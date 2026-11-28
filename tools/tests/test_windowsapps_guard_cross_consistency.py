@@ -1329,6 +1329,11 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "非呼叫：docker image tag 白名單元素（`\"busybox\", \"alpine\", \"python\", "
         "\"python:3.11-slim\"…`）——交給 `docker run` 當 image 名，不經 PATH 解析"
     ),
+    "tools/lib/autopilot/carrier.py": (
+        "非呼叫：`venv / \"bin\" / \"python\"` 的**路徑片段**（組出 clone 內 `.venv` 的絕對路徑，"
+        "供 carrier 自證與 junction 目標解析），不經 PATH 解析；與同表 "
+        "`tools/lib/platform_utils.py` 逐字同型"
+    ),
     "tools/lib/openitems/drive.py": (
         "非呼叫：OIR check 的 argv 資料（`[\"python\", \"tools/realverify.py\", …]`）"
         "與 `console_run` 內的 `argv[0] in (\"python\", \"python3\")` 比對；"

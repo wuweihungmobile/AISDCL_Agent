@@ -367,3 +367,16 @@ python tools/autopilot.py push [--dry-run]
 | R-02 `.env` 同卷硬連結在主控機（暫存 `C:`、repo `D:`）必然失敗，且硬連結使 clone 內寫入改到主樹機密檔 | §3.2 步 4.5 ④ 改為路徑覆寫 `AUTOSDD_LOCAL_ENV_FILE`（`.env` 不進 clone、唯讀讀主樹那一份；採 QA 建議 (b)，主控代決）；步 4.5 失敗分支；§12 WP-MERGE 持有面加三個讀者／拒寫者；§14 三問第 1 問；ADR-XPLAT-018 D5〈`.env` 路徑覆寫〉 |
 | R-02 附帶（SD-3 實測新增）：`git clone --local` 跨卷 rc 128，clone 本身建不起來 | §3.2 步 1 去 `--local`、步 0 跨卷加計物件庫；ADR-XPLAT-018 D1 |
 | R-05 判準 4 動作詞「舊視窗」在 v1.2 收窄為「關閉舊視窗」未記錄 | 本列。**變化**：v1.1 的動作詞表收「舊視窗」，v1.2 改為複合詞「關閉舊視窗」。**WHY**：v1.2 的判準 4 要求「動作詞是被問的對象」（N-04），「舊視窗」本身是名詞——收它會讓「要不要先看舊視窗的輸出？」這類只是提到舊視窗的問題被擋，違反 R-4.5.12-3 勘誤③「不以名詞阻斷」。可代決的那個動作是「關閉」（§8 已改為事件驅動、不交人），所以動作詞取「關閉舊視窗」。**後果**：「要不要重開舊視窗？」不再命中——重開舊視窗不是本機制的任何動作（交棒後舊視窗收到提示由 `forward.py` 轉送或告知），它是一般問題，交由判準 1～3 的類別檢查處理（無合法類別標籤即擋）。PRD 勘誤③ 括號內的「舊視窗」是動作類別的例示（句末「等」），具體字面以本節動作詞表為準，PRD 不改字 |
+
+
+---
+
+## 20. 實作勘誤（只增不改；WP-MERGE 接續棒，主控裁示 2026-11-28）
+
+### 20.1 REQ-AP-WT-01 補充：連結 worktree 的 pre-commit／pre-push 直譯器
+
+- **缺口**：§3.1／ADR-XPLAT-018 D4 只管「代理 worktree 起點」與合入後殘留，沒有涵蓋「代理（或開發者）在連結 worktree 內提交時，`pick_repo_python`／`Get-RepoPython` 找不到該 worktree 自己的 `.venv`」。暴露證據：本 session 每支 worktree 代理提交都必須設 `AUTOSDD_ALLOW_PATH_PYTHON=1`（WP-MERGE 首棒 7 次 wip commit 全靠它；等於每次都用人為逃生口退回 PATH python）。
+- **主控裁示（成因修法，非壓制）**：`tools/lib/windowsapps_guard.sh::pick_repo_python` 與同構的 `tools/lib/WindowsAppsGuard.ps1::Get-RepoPython`，在本 worktree 的 `.venv` 缺席時，若該目錄是**同一 repo 的連結 worktree**（`git rev-parse --absolute-git-dir` ≠ `--git-common-dir`，且共同目錄的 basename 為 `.git`），改用共同目錄所屬主工作樹的 `.venv` 直譯器，stderr 印一行「連結 worktree 無自己的 .venv」說明。**絕不退回 PATH python**（主工作樹也無 `.venv` ⇒ 照舊 fail-loud；CI／逃生口語意不變）。非連結 worktree（git-dir 等於 common-dir）行為逐字不變。
+- **WHY 不動 worktree 建立流程**：在每個 worktree 建 `.venv`／junction 是重複成因處理（磁碟、時間、洩漏面），且 harness 內建隔離不由本 repo 控制；直譯器解析是單一收斂點。
+- **已知邊界**：editable `.pth`（`autoclaude`）仍解析到主樹原始碼；hook 只跑 worktree 內的 `tools/*.py` 腳本，不受影響；要在 worktree 內測 `autoclaude` 套件仍須 `PYTHONPATH` 指向該 worktree（ADR-XPLAT-006 爭點 5，與本修法正交）。
+- **驗收**：`tools/tests/test_windowsapps_guard_bash_parity.py::TestPickRepoPythonBehavior::{test_linked_worktree_uses_main_tree_venv, test_linked_worktree_never_falls_back_to_path_python, test_main_checkout_without_venv_is_unchanged}`（真 `git worktree add`）；E2E＝在真連結 worktree 內、不設 `AUTOSDD_ALLOW_PATH_PYTHON` 由真 pre-commit 提交成功（接續棒報告留實跑輸出）。

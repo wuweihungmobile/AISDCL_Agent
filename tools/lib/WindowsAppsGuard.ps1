@@ -286,6 +286,28 @@ function Get-RepoPython {
     if ($first) { return $cand }
   }
 
+  # REQ-AP-WT-01 實作勘誤（APD 末節）：連結 worktree（git-common-dir ≠ git-dir）改用主工作樹的 .venv，
+  # 與 bash 側 main_worktree_root_of／pick_repo_python 同構；絕不退 PATH python。
+  $gd = (& git -C $RepoRoot rev-parse --absolute-git-dir 2>$null)
+  $cdir = (& git -C $RepoRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
+  if ($gd -and $cdir -and ($gd -ne $cdir) -and ((Split-Path -Leaf $cdir) -eq '.git')) {
+    $mainRoot = Split-Path -Parent $cdir
+    foreach ($cand in @((Join-Path $mainRoot '.venv/bin/python'), (Join-Path $mainRoot '.venv\Scripts\python.exe'))) {
+      if (-not (Test-Path -LiteralPath $cand -PathType Leaf)) { continue }
+      if ($isWindowsHost) {
+        $ext = [System.IO.Path]::GetExtension($cand)
+        if (-not $ext -or (($env:PATHEXT -split ';') -notcontains $ext)) { continue }
+      }
+      $out = $null
+      try { $out = & $cand -c $script:PythonGeMinProbe 2>$null } catch { continue }
+      if ($LASTEXITCODE -ne 0) { continue }
+      if (@($out)[0]) {
+        Write-Host "ℹ️  連結 worktree 無自己的 .venv：改用主工作樹 $mainRoot 的 .venv 直譯器" -ForegroundColor Yellow
+        return $cand
+      }
+    }
+  }
+
   if (Test-RepoPythonPathFallbackAllowed) {
     if (Test-IsRealPython -CandidateName 'python') {
       if ($env:AUTOSDD_ALLOW_PATH_PYTHON -eq '1') {

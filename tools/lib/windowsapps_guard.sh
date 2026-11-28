@@ -150,13 +150,32 @@ repo_python_path_fallback_allowed() {
 }
 # 用法：PY="$(pick_repo_python "<repo 根絕對路徑>")" || { exit 1 或該檔既有 fail-loud 分支 }
 # stdout 印選定直譯器路徑；rc 0 成功／1 失敗（失敗時已在 stderr 印補救指令，呼叫端不必再印）
+#
+# REQ-AP-WT-01 實作勘誤（APD 末節）：同一 repo 的「連結 worktree」（git-common-dir ≠ git-dir）
+# 沒有自己的 .venv，改用共同目錄所屬主工作樹的 .venv 直譯器（印一行說明），絕不退 PATH python。
+# 非連結 worktree：git-dir 等於 common-dir，本函式回空、行為逐字不變。
+main_worktree_root_of() {
+  local gd cd
+  gd="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
+  cd="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  [ -n "$gd" ] && [ -n "$cd" ] && [ "$gd" != "$cd" ] || return 1
+  [ "$(basename "$cd")" = ".git" ] || return 1
+  dirname "$cd"
+}
 pick_repo_python() {
-  local root="$1" cand resolved
+  local root="$1" cand resolved mainroot
   for cand in "$root/.venv/bin/python" "$root/.venv/Scripts/python.exe"; do
     [ -x "$cand" ] || continue
     resolved="$("$cand" -c "$PYTHON_GE_MIN_PROBE" 2>/dev/null)" || continue   # 探針兼驗可執行＋≥3.11＋平台形狀（Windows 形狀的 .exe 在 mac 上探針失敗即跳過）
     [ -n "$resolved" ] && { printf '%s\n' "$cand"; return 0; }
   done
+  if mainroot="$(main_worktree_root_of "$root")"; then
+    for cand in "$mainroot/.venv/bin/python" "$mainroot/.venv/Scripts/python.exe"; do
+      [ -x "$cand" ] || continue
+      resolved="$("$cand" -c "$PYTHON_GE_MIN_PROBE" 2>/dev/null)" || continue
+      [ -n "$resolved" ] && { echo "ℹ️  連結 worktree 無自己的 .venv：改用主工作樹 ${mainroot} 的 .venv 直譯器" >&2; printf '%s\n' "$cand"; return 0; }
+    done
+  fi
   if repo_python_path_fallback_allowed; then
     for cand in python python3; do
       is_real_python_candidate "$cand" || continue

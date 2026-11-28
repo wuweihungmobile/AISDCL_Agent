@@ -574,6 +574,45 @@ class TestPickRepoPythonBehavior(unittest.TestCase):
         self.assertEqual(rc, 1, f"stdout={out}\nstderr={err}")
         self.assertIn("找不到 repo 根層 .venv 直譯器", err)
 
+    _LINKED = (
+        'git init -q "$tmp/main"\n'
+        'git -C "$tmp/main" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i\n'
+        'git -C "$tmp/main" worktree add -q "$tmp/wt" -b wtb\n'
+    )
+    _STUB = (
+        'mkdir -p "$tmp/main/.venv/bin"\n'
+        'printf \'#!/usr/bin/env bash\\necho MAINVENV\\n\' > "$tmp/main/.venv/bin/python"\n'
+        'chmod +x "$tmp/main/.venv/bin/python"\n'
+    )
+
+    def test_linked_worktree_uses_main_tree_venv(self) -> None:
+        """REQ-AP-WT-01 實作勘誤：同一 repo 的連結 worktree 沒有自己的 .venv ⇒ 取主工作樹的
+        .venv 直譯器（rc 0、stderr 說明一行）；不設任何逃生口、不靠 PATH。"""
+        rc, out, err = self._run(self._LINKED + self._STUB + 'pick_repo_python "$tmp/wt"\n')
+        self.assertEqual(rc, 0, f"stdout={out}\nstderr={err}")
+        self.assertIn("main/.venv/bin/python", out.strip().replace("\\", "/"))
+        self.assertIn("連結 worktree", err)
+
+    def test_linked_worktree_never_falls_back_to_path_python(self) -> None:
+        """連結 worktree 且主工作樹也沒有 .venv ⇒ 照舊 fail-loud（rc 1），即使 PATH 上有 python 存根。"""
+        body = (
+            self._LINKED
+            + 'mkdir -p "$tmp/pathbin"\n'
+            'printf \'#!/usr/bin/env bash\\necho real\\n\' > "$tmp/pathbin/python"\n'
+            'chmod +x "$tmp/pathbin/python"\n'
+            'PATH="$tmp/pathbin:$PATH"\n'
+            'pick_repo_python "$tmp/wt"\n'
+        )
+        rc, out, err = self._run(body)
+        self.assertEqual(rc, 1, f"stdout={out}\nstderr={err}")
+        self.assertIn("找不到 repo 根層 .venv 直譯器", err)
+
+    def test_main_checkout_without_venv_is_unchanged(self) -> None:
+        """非連結 worktree（主 checkout）缺 .venv ⇒ 行為逐字不變：fail-loud，不借別處的 .venv。"""
+        rc, out, err = self._run(self._LINKED + 'pick_repo_python "$tmp/main"\n')
+        self.assertEqual(rc, 1, f"stdout={out}\nstderr={err}")
+        self.assertNotIn("連結 worktree", err)
+
 
 class TestHasUnmigratedRawCheck(unittest.TestCase):
     """R43 三審 QA bug-injection 揪出的鑑別力缺口回歸鎖：直接對 `_has_unmigrated_raw_check`
