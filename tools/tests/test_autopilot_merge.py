@@ -641,7 +641,9 @@ class RealCarrierE2ETest(unittest.TestCase):
             self.addCleanup(_rmtree, parent)
         _write(w.main, "AutoClaude/autoclaude/__init__.py", "")
         _write(w.main, "tools/lib/__init__.py", "")
-        _write(w.main, "tools/lib/quota_policy.py", "")
+        # 與真 repo 同形：quota_policy 內 bare `import quota_pace`（DEF-200-675：自證探針曾因此恆 carrier_leak）
+        _write(w.main, "tools/lib/quota_policy.py", "import quota_pace as W\n")
+        _write(w.main, "tools/lib/quota_pace.py", "")
         _write(w.main, "tools/git-hooks/pre-push", _STUB_HOOK)
         _git(w.main, "add", "-A")
         _git(w.main, "commit", "-q", "-m", "carrier stubs")
@@ -793,7 +795,7 @@ SI_LEDGER = "docs/06_quality/SelfImproving_Event_Ledger.jsonl"
 
 
 class MainRootAndRoutineLedgerTest(unittest.TestCase):
-    """DEF-200-670 D-1／D-2：主線根由 git-common-dir 推；SI 例行帳本的未提交列不算髒。
+    """DEF-200-671／672：主線根由 git-common-dir 推；SI 例行帳本的未提交列不算髒。
 
     意圖（Rule 9）：從 linked worktree 執行時，把「主線」誤指到 worktree 會讓合入／推送作用在
     錯的樹（MU-MD-1：`main_root` 改回 show-toplevel ⇒ 本類 D-1 案例紅）；步驟 0 把例行帳本列

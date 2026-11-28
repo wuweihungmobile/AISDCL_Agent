@@ -133,7 +133,7 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual([], _lines_with(c / rp.SKIP_POLICY, "brand-new-class"))
 
     def test_latest_tree_keyed_by_variable_is_found_and_tightened(self) -> None:
-        """DEF-200-670／D-3：LATEST 樹在表裡以變數為鍵（非字串字面）；舊 regex 只認 `"…": {`，
+        """DEF-200-673：LATEST 樹在表裡以變數為鍵（非字串字面）；舊 regex 只認 `"…": {`，
         於是任何 merge 都 repin_blocked。MU-RP-3：`_key_pat` 退回只認字面 ⇒ 本測必紅。"""
         c = _mini_clone(self)
         latest = "AISDLC_SDD/AISDLC_SDD_v9.99/tools/fsm_runtime/tests"
@@ -244,7 +244,7 @@ class RealCloneE2ETest(unittest.TestCase):
         # 若本 worktree 還有未提交修改，clone 看不到——測試只依賴 HEAD 內容，自洽即可
         before = rp.measure(clone, env)
         self.assertTrue(before and "tools/tests" in before["files"], before)
-        # DEF-200-670／D-3：LATEST 樹在表內的鍵是變數，每格都必須讀得到（讀不到＝任何 merge 都 blocked）
+        # DEF-200-673：LATEST 樹在表內的鍵是變數，每格都必須讀得到（讀不到＝任何 merge 都 blocked）
         latest = before["latest_tree"]
         self.assertIn(latest, before["census"])
         src = (clone / rp.SKIP_POLICY).read_text(encoding="utf-8")

@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
         ).stdout.strip()
         return pushgate.ratchet_cli([], Path(top) if top else root)
     # merge／push 作用在**主線工作樹**：從 linked worktree 執行時 `_TOOLS.parent` 是該 worktree，
-    # 不是主線（DEF-200-670／D-1），故由 git-common-dir 推主樹
+    # 不是主線（DEF-200-671），故由 git-common-dir 推主樹
     root = carrier.main_root(root)
     if args.cmd == "merge":
         res = _merge.merge(

@@ -66,7 +66,7 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-#: 主樹上「例行會被改的已追蹤帳本」白名單（DEF-200-670／D-2）：步驟 0／步驟 6 的髒判準略過它們
+#: 主樹上「例行會被改的已追蹤帳本」白名單（DEF-200-672）：步驟 0／步驟 6 的髒判準略過它們
 #: （只略過 ` M`＝工作樹已修改的已追蹤檔，新增／刪除／衝突一律仍算髒）。WHY：SI 巡邏每次執行都
 #: 追加一列（只增列檔），主控機近乎常態「有未提交列」；把它算髒＝合入管線在真機永遠 `dirty`。
 #: 不帶進 clone：clone 取自 HEAD，帳本內容與合入判定無關；ff 時若合入內容也動到同一檔，git 自己
@@ -89,7 +89,7 @@ def dirty_lines(git: Git) -> list[str]:
 
 
 def main_root(start: Path) -> Path:
-    """主線工作樹根（DEF-200-670／D-1）：由 `start` 所在 repo 的 `--git-common-dir` 推。
+    """主線工作樹根（DEF-200-671）：由 `start` 所在 repo 的 `--git-common-dir` 推。
 
     linked worktree 的 `--show-toplevel` 是 worktree 自己，`--git-common-dir` 才指向主樹的 `.git`；
     取其父目錄即主樹。common dir 不叫 `.git`（bare／`--separate-git-dir`）時退回 `--show-toplevel`，
@@ -262,7 +262,16 @@ def _under(path: str, root: Path) -> bool:
 def selfproof(clone: Path, env: Mapping[str, str]) -> tuple[bool, list[str]]:
     """以 clone 的 `.venv` 直譯器、同環境 `import autoclaude, lib.quota_policy` 並印 `__file__`；
     兩者都必須位於 clone 之下，否則 `carrier_leak`（fail-closed）。回 `(ok, 實際路徑)`。"""
-    code = "import autoclaude, lib.quota_policy as q; print(autoclaude.__file__); print(q.__file__)"
+    # `lib.quota_policy` 內有 bare `import quota_pace`（前提＝每個消費者先把 tools/lib 放進
+    # sys.path，各測試檔自己做）；自證探針照同一前提把 clone 的 tools/lib **附在最後**（不蓋掉
+    # 任何較前面的洩漏來源），並把 bare 載入的 `quota_pace` 也列入驗證（DEF-200-675）
+    code = (
+        f"import sys; sys.path.append({str(clone / 'tools' / 'lib')!r})\n"
+        "import autoclaude, lib.quota_policy as q\n"
+        "print('PROOF', autoclaude.__file__); print('PROOF', q.__file__)\n"
+        "w = getattr(q, 'W', None)\n"
+        "if w is not None: print('PROOF', w.__file__)\n"
+    )
     proc = subprocess.run(
         [str(venv_python(clone / ".venv")), "-c", code],
         cwd=clone,
@@ -274,8 +283,8 @@ def selfproof(clone: Path, env: Mapping[str, str]) -> tuple[bool, list[str]]:
         timeout=180,
         creationflags=_NOWIN,
     )
-    paths = proc.stdout.strip().splitlines()[-2:]
-    if proc.returncode != 0 or len(paths) != 2:
+    paths = [ln[6:] for ln in proc.stdout.splitlines() if ln.startswith("PROOF ")]
+    if proc.returncode != 0 or len(paths) < 2:
         return False, [f"自證子行程失敗 rc={proc.returncode}", proc.stderr.strip()[-200:]]
     return all(_under(p, clone) for p in paths), paths
 

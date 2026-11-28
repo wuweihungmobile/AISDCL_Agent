@@ -273,7 +273,7 @@ class PushGateTest(unittest.TestCase):
         self.assertEqual((verdict, pushed), ("ok", [head]))
 
     def test_push_failed_carries_the_output_tail(self) -> None:
-        """DEF-200-670／D-4：push 失敗必須帶 git／pre-push 輸出尾段（結局行帶 brief、尾段 emit、
+        """DEF-200-674：push 失敗必須帶 git／pre-push 輸出尾段（結局行帶 brief、尾段 emit、
         任務書含尾段），不能只剩 rc。MU-PS-1：還原成只回 rc ⇒ 本測必紅。"""
         r, _ = _push_world(self)
         r.commit({"code.py": "x = 1\n"}, "work")

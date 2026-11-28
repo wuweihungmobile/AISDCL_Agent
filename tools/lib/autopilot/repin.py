@@ -92,7 +92,7 @@ def guard_table(clone: Path, env: Mapping[str, str]) -> tuple[int, int, str, int
 
 
 #: skip_tag_policy 內 LATEST 版 fsm_runtime/tests 樹在表裡的鍵是**變數**（不是字串字面）：
-#: 版本目錄改名時四張表一起跟著動（DEF-200-670／D-3）；其值只能問 `skip_tag_policy`（它經
+#: 版本目錄改名時四張表一起跟著動（DEF-200-673）；其值只能問 `skip_tag_policy`（它經
 #: SSOT `sdd_latest` 解析），repin 不自己算 LATEST。
 LATEST_KEY_NAME = "LATEST_FSM_TESTS_TREE"
 
