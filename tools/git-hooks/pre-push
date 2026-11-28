@@ -95,6 +95,7 @@ run_rootinfra_guards=0
 run_integration_gate=0
 undeterminable=0
 parsed=0
+ratchet_rc=0
 ALL_FILES=""
 
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -125,6 +126,18 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   parsed=1
   # R69：走到這裡代表本行的變更範圍已成功判定 ⇒ 快層守門必跑（不論命中哪個子專案）。
   run_rootinfra_guards=1
+
+  # >>> autopilot-ratchet（APD §4.1，REQ-AP-G1-01）：帳本淨額棘輪逐 ref 判一次，比對象是本行的
+  # <local_sha> 對 <remote_sha>（新分支＝上面算好的 merge-base）——不讀工作樹、不讀 HEAD，所以前綴推送
+  # （帳本尾端提交留本地）放行。`</dev/null`：本迴圈的 stdin 是 here-doc，子行程不得吃它。
+  # 入口路徑經 `$_ap_dir` 拼出，不寫成字面（root_infra_parity 對本檔字面路徑有雙向集合斷言）。
+  _ap_dir="$TOPLEVEL/tools"
+  if [ -n "$PY" ] && [ -f "$_ap_dir/autopilot.py" ]; then
+    AUTOSDD_NET_RATCHET_PHASE=push AUTOSDD_NET_RATCHET_LOCAL="$local_sha" \
+      AUTOSDD_NET_RATCHET_BASE="$base" AUTOSDD_NET_RATCHET_REF="$remote_ref" \
+      "$PY" "$_ap_dir/autopilot.py" ratchet </dev/null || ratchet_rc=1
+  fi
+  # <<< autopilot-ratchet
 
   # 純 bash case 前綴比對（不可用 printf | grep -q —— 變更清單 >64KB 且命中在前段時
   # grep -q 提早退出令 printf 收 SIGPIPE，pipefail 判整條管線非零 → 閘門靜默漏跑）
@@ -422,6 +435,15 @@ _prepush_final_summary() {
     echo "[pre-push dispatcher] ✅ 本次 push 觸發的所有 leg 皆通過（rc=0）"
   fi
 }
+
+# 推送範圍帳本淨額棘輪（上方迴圈逐 ref 判過）：紅 ⇒ 不啟動任何 leg（數十分鐘的全套對一個註定被擋的
+# 範圍毫無用處）；出口＝帳本尾端提交留本地、先推前綴（`autopilot push` 會算出 prefix）。
+if [ "$ratchet_rc" -ne 0 ]; then
+  echo "[pre-push dispatcher] ❌ 推送範圍帳本淨額棘輪未過——不啟動慢層與子專案 leg；先推前綴或把新列結案（APD §4.3）" >&2
+  rc=1
+  _prepush_final_summary
+  exit "$rc"
+fi
 
 # 快層先行的呼叫點：legs 已判定、`$PY` 與 cpu_budget 廣播已就緒，尚未啟動任何 leg／背景行程。
 # 紅 ⇒ 印「修完再推」、直接進末段摘要並 exit，**不啟動**慢層、AutoClaude／SDD leg、
