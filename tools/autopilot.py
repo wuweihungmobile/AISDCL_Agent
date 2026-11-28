@@ -23,6 +23,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from lib.autopilot import merge as _merge  # noqa: E402
 from lib.autopilot import pushgate  # noqa: E402
+from lib.autopilot import repin as _repin  # noqa: E402
 
 
 def _ci_wait(root: Path, sha: str) -> int:
@@ -54,7 +55,11 @@ def main(argv: list[str] | None = None) -> int:
         return pushgate.ratchet_cli([], Path(top) if top else root)
     if args.cmd == "merge":
         res = _merge.merge(
-            args.branch, main=root, base_at_dispatch=args.base_at_dispatch, dry_run=args.dry_run
+            args.branch,
+            main=root,
+            base_at_dispatch=args.base_at_dispatch,
+            dry_run=args.dry_run,
+            repin=_repin.repin,
         )
         for ln in res.detail:
             print(ln)
