@@ -48,7 +48,13 @@ def append_row(selection: str, verdict: str, n: int, failed: list[str], evidence
 
 def _regenerate_table(ledger_path: Path) -> None:
     """REQ-WP-102①：同行程重產對照表；母體讀不到或任何失敗只在 stderr 出一行、帳列保留、rc 不受影響。"""  # noqa: E501
-    root = REPO if ledger_path == LEDGER else ledger_path.parent.parent.parent
+    if ledger_path == LEDGER:
+        root = REPO
+    elif ledger_path.parent.name == "06_quality" and ledger_path.parent.parent.name == "docs":
+        root = ledger_path.parent.parent.parent
+    else:  # 不在 <根>/docs/06_quality/ 之下：不猜根（猜錯會在別處寫檔）
+        print("coverage=failed 帳本不在 <根>/docs/06_quality/ 之下，對照表未重產", file=sys.stderr)
+        return
     try:
         from . import coverage  # noqa: PLC0415 — 循環匯入（coverage 讀 ledger 模組常數）
         coverage.write(root)

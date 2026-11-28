@@ -97,10 +97,20 @@ def appendix_rows(root: Path = REPO) -> dict[str, dict]:
             continue
         out[c[0]] = {
             "case": case.group(0),
+            "coord": re.split(r"[（：]", c[1], maxsplit=1)[0].strip(),
             "carriers": frozenset(x for x in re.split(r"[＋+]", c[3].replace(" ", "")) if x),
-            "asserts": frozenset(re.findall(r"`([A-Za-z0-9_]+)`：", c[5])),
+            "asserts": _assert_keys(c[5]),
         }
     return out
+
+
+def _assert_keys(cell: str) -> frozenset[str]:
+    """斷言鍵欄：以「；」分段，每段第一個「：」之前的反引號識別字（改指列的「同 A12：」前綴先剝）。"""  # noqa: E501
+    keys: set[str] = set()
+    for seg in cell.split("；"):
+        head = re.sub(r"^同 \w+：", "", seg.strip()).split("：", 1)[0]
+        keys |= set(re.findall(r"`([A-Za-z0-9_]+)`", head))
+    return frozenset(keys)
 
 
 # ------------------------------------------------------------------ PRD
