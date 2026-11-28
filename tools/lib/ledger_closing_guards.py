@@ -157,12 +157,13 @@ def net_new_vs_closed_problems(
         prev_text, curr_text = _git_show_head_text(repo_root, ledger_path), None
     if prev_text is None:
         _warn_fail_open(
-            f"讀不到 `git show {'<BASE>' if push else 'HEAD'}:{ledger_path.name}`（淺 clone／檔案本次"
-            "才新增進版控／非 git 工作樹／git 執行檔不存在，皆可能），本輪不判斷淨額棘輪")
+            f"讀不到 `git show {'<BASE>' if push else 'HEAD'}:{ledger_path.name}`"
+            "（淺 clone／檔案本次才新增進版控／非 git 工作樹／git 不存在）,本輪不判斷淨額棘輪")
         return []
     prev_status = _parse_status(prev_text, table_layout, row_cells, classify, row_re, id_re)
     if curr_text is not None:
-        curr_ledger = _parse_status(curr_text, table_layout, row_cells, classify, row_re, id_re) or {}
+        curr_ledger = _parse_status(
+            curr_text, table_layout, row_cells, classify, row_re, id_re) or {}
     if prev_status is None:
         _warn_fail_open(f"基準版 {ledger_path.name} 查無合格表頭，本輪不判斷淨額棘輪")
         return []
@@ -344,7 +345,8 @@ def closing_round_problems(
     LOC 限制刻意偏離「回傳、由 caller 印」的既有慣例，故在此明講不是隨手為之。
     """
     problems = list(net_new_vs_closed_problems(
-        repo_root, ledger_path, curr_ledger, table_layout, row_cells, classify, row_re, id_re, block=block))
+        repo_root, ledger_path, curr_ledger, table_layout, row_cells, classify, row_re, id_re,
+        block=block))
     ext_text = _read_track_log(ledger_path.parent)
     unresolved = _idx.UNRESOLVED_CLASSES
     main_unresolved = {i for i, c in curr_ledger.items() if c in unresolved}

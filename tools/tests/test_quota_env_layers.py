@@ -449,5 +449,64 @@ class TestPostMergeHook(unittest.TestCase):
                 self.assertEqual(hit.group(1), "0", line)  # advisory：任何路徑都不得非零
 
 
+class TestLocalEnvOverrideForAutopilotClone(_CleanEnvCase):
+    """`tools/lib/quota_env_layers.py` 與 `config.py::_root_env_file` 的 AUTOSDD_LOCAL_ENV_FILE 覆寫
+    （ADR-XPLAT-018 D5；AC-MG-03i）。WHY：autopilot 合入載具的 clone 內不放 `.env`（硬連結跨卷必敗、
+    且 clone 內改寫會傳到主樹），本機層改從主樹那一份**唯讀**讀；三條件缺一照舊，免得任何行程設變數
+    就能換掉本機層（多一條改額度門檻的路）。"""
+
+    def _clone_root(self, marker: bool = True) -> tuple[Path, Path]:
+        root = _root({"env.shared": f"{_HALT}=70\n", "AutoClaude/.env": ""})
+        main_env = _root({".env": f"{_HALT}=61\n"}) / ".env"
+        if marker:
+            (root / ".git").mkdir()
+            (root / ".git" / "autopilot-clone").write_text("1", encoding="utf-8")
+        return root, main_env
+
+    def test_override_needs_variable_marker_and_default_root(self) -> None:
+        root, main_env = self._clone_root()
+        env = {L.LOCAL_ENV_OVERRIDE: str(main_env)}
+        with mock.patch.object(L, "repo_root", return_value=root):
+            self.assertEqual(L.local_env_path(root, env), main_env)
+            self.assertEqual(L.local_env_path(root, {}), root / ".env")            # 變數缺
+            other = _root({})
+            self.assertEqual(L.local_env_path(other, env), other / ".env")          # 非預設 root
+        bare, main_env2 = self._clone_root(marker=False)                           # 標記缺
+        with mock.patch.object(L, "repo_root", return_value=bare):
+            self.assertEqual(L.local_env_path(bare, {L.LOCAL_ENV_OVERRIDE: str(main_env2)}), bare / ".env")
+
+    def test_layer_order_is_unchanged_when_override_is_active(self) -> None:
+        root, main_env = self._clone_root()
+        with mock.patch.object(L, "repo_root", return_value=root), \
+                mock.patch.dict(os.environ, {L.LOCAL_ENV_OVERRIDE: str(main_env)}):
+            self.assertEqual(L.merged_file_env(root)[_HALT], "61")                  # 覆寫檔贏 env.shared
+            report = "\n".join(L.diagnose(root, os.environ).out)
+            self.assertIn(f"{_HALT:<44} = 61〔.env〕", report)                        # 來源標籤仍是 .env
+            with mock.patch.dict(os.environ, {_HALT: "55"}):
+                self.assertEqual(L.diagnose(root, os.environ).out.count(f"  {_HALT:<44} = 55〔process-env〕"), 1)
+
+    def test_fix_refuses_to_write_the_main_env(self) -> None:
+        root, main_env = self._clone_root()
+        main_env.write_text(f"{_HALT}=70\n", encoding="utf-8")                      # 與 shared 相同＝redundant＝可修
+        before = main_env.read_bytes()
+        with mock.patch.object(L, "repo_root", return_value=root), \
+                mock.patch.dict(os.environ, {L.LOCAL_ENV_OVERRIDE: str(main_env)}), \
+                mock.patch("sys.stdout"):
+            self.assertEqual(L.doctor_cli(["--root", str(root), "--fix"]), 2)
+        self.assertEqual(main_env.read_bytes(), before)
+        self.assertEqual([p.name for p in main_env.parent.iterdir()], [".env"], "不得留 .bak")
+
+    def test_engine_side_mirrors_the_same_three_conditions(self) -> None:
+        from autoclaude.utils import config as cfg
+        root, main_env = self._clone_root()
+        default = root / ".env"
+        with mock.patch.dict(os.environ, {L.LOCAL_ENV_OVERRIDE: str(main_env)}):
+            self.assertEqual(cfg._root_env_file(default), main_env)
+        self.assertEqual(cfg._root_env_file(default), default)                       # 變數缺
+        bare, main_env2 = self._clone_root(marker=False)
+        with mock.patch.dict(os.environ, {L.LOCAL_ENV_OVERRIDE: str(main_env2)}):
+            self.assertEqual(cfg._root_env_file(bare / ".env"), bare / ".env")       # 標記缺
+
+
 if __name__ == "__main__":
     unittest.main()

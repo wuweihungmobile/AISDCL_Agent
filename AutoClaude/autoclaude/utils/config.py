@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..core.ports.quota_meter import DEGRADED_CAP
 
+
 # 🔴 R82（C3／C6，掌舵者訴求 b+c）：**額度門檻的名字與出廠預設不在這裡發明**。
 # 唯一的家＝monorepo 根層 `tools/lib/quota_policy.py` 的 `ENV_SPEC`（50/70/85/95 四個錨點）。
 # AutoClaude **不能** import 它（`.importlinter` 的 autoclaude ↛ tools forbidden contract；
@@ -28,8 +29,15 @@ from ..core.ports.quota_meter import DEGRADED_CAP
 # 全域載入等於把機密灌進行程並隨 subprocess 繼承，那是另一個授權面的決定。
 # 這裡只替**這一族鍵**查檔，白名單就是呼叫點寫死的那兩個名字。
 # 行內註解一律剝掉：`.env.example` 的手寫版會帶 ` # 說明`，不剝就等於把說明餵給 float()。
+def _root_env_file(default: Path) -> Path:
+    # autopilot clone：本機層（根 .env）改由 AUTOSDD_LOCAL_ENV_FILE 指向主樹、唯讀
+    # （ADR-XPLAT-018 D5）；條件＝變數有設＋`.git/autopilot-clone` 標記存在，缺一照舊。
+    override = os.environ.get("AUTOSDD_LOCAL_ENV_FILE", "").strip()
+    marked = (default.parent / ".git" / "autopilot-clone").is_file()
+    return Path(override) if override and marked else default
+
 _ENV_FILES = (Path(__file__).resolve().parents[2] / ".env",
-              Path(__file__).resolve().parents[3] / ".env",
+              _root_env_file(Path(__file__).resolve().parents[3] / ".env"),
               Path(__file__).resolve().parents[3] / "env.shared")
 
 _LOG = logging.getLogger(__name__)

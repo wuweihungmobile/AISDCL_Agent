@@ -39,6 +39,27 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+#: autopilot 合入載具（ADR-XPLAT-018 D5）：clone 內不放 `.env`，本機層改從該路徑**唯讀**讀取。
+LOCAL_ENV_OVERRIDE = "AUTOSDD_LOCAL_ENV_FILE"
+CLONE_MARK = ("autopilot-clone",)   # 住 `<repo 根>/.git/`，由載具寫入；不在工作樹、不被追蹤
+
+
+def override_active(root: Path, environ: Mapping[str, str] | None = None) -> bool:
+    """三條件同時成立才覆寫（缺一照舊讀 `<root>/.env`）：變數有設、`.git/autopilot-clone` 標記存在、
+    呼叫端讀的是預設 repo 根（測試傳入的拋棄式 root 不受影響）。WHY 要標記：沒有它，任何行程設這個
+    變數就能把本機層換成任意檔＝多一條改額度門檻的路。"""
+    env = os.environ if environ is None else environ
+    return bool(str(env.get(LOCAL_ENV_OVERRIDE, "")).strip()
+                and root.resolve() == repo_root()
+                and root.joinpath(".git", *CLONE_MARK).is_file())
+
+
+def local_env_path(root: Path, environ: Mapping[str, str] | None = None) -> Path:
+    """本機層（根 `.env`）實際讀的檔。"""
+    env = os.environ if environ is None else environ
+    return Path(env[LOCAL_ENV_OVERRIDE]) if override_active(root, env) else root / LOCAL_NAME
+
+
 def _read(path: Path) -> tuple[str | None, str]:
     """回 `(文字, 狀態)`；狀態＝ok／absent／unreadable。壞編碼以 U+FFFD 取代照讀——與引擎
     `config.py::_env_file_value` 同一種容錯（cp950 存檔的 ASCII 鍵值兩側都讀得到）；
@@ -56,8 +77,8 @@ def merged_file_env(root: Path) -> dict[str, str]:
     `KEY=` 在本 repo 的語意是「沒設」，舊版 .env.example 複本滿是這種行）；但鍵本身仍列出，
     與舊版單檔 `parse_env_text` 的鍵集合一致。呼叫端再疊 `os.environ`（行程 env 永遠最高）。"""
     merged: dict[str, str] = {}
-    for name in (SHARED_NAME, LOCAL_NAME):
-        text, _ = _read(root / name)
+    for path in (root / SHARED_NAME, local_env_path(root)):
+        text, _ = _read(path)
         for key, value in (qpe.parse_env_text(text) if text else {}).items():
             if value.strip() or key not in merged:
                 merged[key] = value
@@ -98,7 +119,7 @@ def _factory(key: str) -> str:
 
 
 def diagnose(root: Path, environ: Mapping[str, str]) -> Report:
-    paths = {"shared": root / SHARED_NAME, "local": root / LOCAL_NAME,
+    paths = {"shared": root / SHARED_NAME, "local": local_env_path(root, environ),
              "engine": root / ENGINE_DIR / LOCAL_NAME}
     status = {n: _read(p) for n, p in paths.items()}
     ents = {n: _lines(status[n][0]) for n in paths}
@@ -258,6 +279,9 @@ def doctor_cli(argv: Sequence[str]) -> int:
             return 2
     rep = diagnose(root, os.environ)
     print("\n".join(rep.out))
+    if fix and override_active(root):   # 本機層指向主樹 .env：clone 內任何 --fix 都不得寫它
+        print(f"[拒寫] 本機層由 {LOCAL_ENV_OVERRIDE} 指向主樹、唯讀；--fix 不執行（rc 2）")
+        return 2
     if not fix or not any(rep.fixable.values()):
         return 1 if rep.errors else 0
     for _ in range(3):                         # 引擎層的判定依賴本機層的修復結果 ⇒ 重驗到不動點
