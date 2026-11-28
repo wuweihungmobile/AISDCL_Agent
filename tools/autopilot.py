@@ -44,8 +44,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("ratchet")
     args = ap.parse_args(argv)
     root = _TOOLS.parent
-    if args.cmd == "ratchet":
-        return pushgate.ratchet_cli([], root)
+    if args.cmd == "ratchet":  # hook 的 cwd＝被推送 repo 的工作樹頂層（linked worktree 亦然）
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        ).stdout.strip()
+        return pushgate.ratchet_cli([], Path(top) if top else root)
     if args.cmd == "merge":
         res = _merge.merge(
             args.branch, main=root, base_at_dispatch=args.base_at_dispatch, dry_run=args.dry_run
