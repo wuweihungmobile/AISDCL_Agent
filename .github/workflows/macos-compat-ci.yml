@@ -95,6 +95,8 @@ on:
       - "tools/lib/cpu_budget.py"  # DEF-200-289：ci-gate.sh／pre-push 消費的跨 leg CPU 預算 SSOT
       - "tools/lib/dev_platform_provenance.py"  # DEF-200-358：dev_start [1/7] git 平台 provenance，tools/tests 消費
       - "tools/lib/sessionctl/**"  # sessionctl（續跑成本選路、過期 session 不續跑）：tools/tests/test_sessionctl_switch.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
+      - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
+      - "tools/autopilot.py"  # autopilot 入口薄殼
       - "tools/lib/realverify/**"  # realverify（真機自驗載具）：tools/tests/test_realverify_lib.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/openitems/**"  # openitems（待驗項目帳 OIR）：tools/tests/test_openitems_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/openitems.py"  # openitems 入口薄殼
@@ -553,6 +555,7 @@ on:
       - "tools/lib/ci_run_status.py"
       - "tools/lib/guard_line_taxonomy.py"
       - "tools/lib/ledger_closing_guards.py"
+      - "tools/lib/human_escape.py"  # 逃生口族述詞：ledger_closing_guards／autopilot 消費
       - "tools/lib/oversize_repin.py"
       # R114 收尾：v2.1.13 G1~G4 實作批兩支新建 tools/lib/ 共用層（同 R80~R102 連續多輪
       #      的同一形態、同一支判準 test_ci_paths_cover_root_consumers——本次在雲端攔下）。
@@ -626,6 +629,8 @@ on:
       - "tools/lib/cpu_budget.py"  # DEF-200-289：ci-gate.sh／pre-push 消費的跨 leg CPU 預算 SSOT
       - "tools/lib/dev_platform_provenance.py"  # DEF-200-358：dev_start [1/7] git 平台 provenance，tools/tests 消費
       - "tools/lib/sessionctl/**"  # sessionctl（續跑成本選路、過期 session 不續跑）：tools/tests/test_sessionctl_switch.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
+      - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
+      - "tools/autopilot.py"  # autopilot 入口薄殼
       - "tools/lib/realverify/**"  # realverify（真機自驗載具）：tools/tests/test_realverify_lib.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/openitems/**"  # openitems（待驗項目帳 OIR）：tools/tests/test_openitems_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/openitems.py"  # openitems 入口薄殼
@@ -1017,6 +1022,7 @@ on:
       - "tools/lib/ci_run_status.py"
       - "tools/lib/guard_line_taxonomy.py"
       - "tools/lib/ledger_closing_guards.py"
+      - "tools/lib/human_escape.py"  # 逃生口族述詞：ledger_closing_guards／autopilot 消費
       - "tools/lib/oversize_repin.py"
       # R114 收尾：v2.1.13 G1~G4 實作批兩支新建 tools/lib/ 共用層（同 R80~R102 連續多輪
       #      的同一形態、同一支判準 test_ci_paths_cover_root_consumers——本次在雲端攔下）。
