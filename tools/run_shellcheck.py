@@ -75,7 +75,6 @@ _BASELINE: dict[str, int] = {
     "AISDLC_SDD/AISDLC_SDD_v0.30/tools/init_project.sh::SC2011": 4,
     # SC2034：宣告了沒在本檔用到的變數（多為跨檔／呼叫端消費的回傳慣例）。
     "AutoClaude/tools/sd06_w3_staging_dryrun.sh::SC2034": 1,
-    "tools/git-hooks/pre-push::SC2034": 1,
     "tools/lib/git_hooks_install_common.sh::SC2034": 2,
     # SC2254：`case` 的 pattern 沒加引號 ⇒ 會被當 glob 而非字面比對。
     "tools/git-hooks/pre-push::SC2254": 1,
