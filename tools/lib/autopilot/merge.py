@@ -17,8 +17,8 @@ from pathlib import Path
 
 from . import carrier as cr
 from . import outcome
-from .ledgersplit import split_ledger
-from .locks import RepoLock
+from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
+from .locks import SUITE_TIMEOUT_SECONDS, RepoLock
 
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 ZERO = "0" * 40
@@ -67,7 +67,7 @@ def run_prepush(clone: Path, env: Mapping[str, str], stdin: str, log: Path) -> S
             stderr=subprocess.STDOUT,
             text=True,
             encoding="utf-8",
-            timeout=3 * 3600,
+            timeout=SUITE_TIMEOUT_SECONDS,
             creationflags=_NOWIN,
         )
     text = log.read_text(encoding="utf-8", errors="replace")
@@ -170,6 +170,11 @@ def merge(
         return MergeResult(verdict, outcome.line("MERGE", verdict, **kv), extra or [])
 
     lock = RepoLock((home or outcome.home()) / "autopilot.lock")
+
+    def touched_suite(*a, **k):  # 每次全套前續期，長跑中的鎖不被他窗判過期
+        lock.touch()
+        return suite(*a, **k)
+
     with lock:
         if not lock.held:
             return done("busy")
@@ -191,6 +196,13 @@ def merge(
             outcome.trace(
                 home, branch=branch, step="base_drift", merge_base=mb, dispatch=base_at_dispatch
             )
+        if g.out("rev-list", "--merges", f"{mb}..{tip}"):
+            # cherry-pick 只重放非 merge 提交；merge 提交帶的內容會被靜默丟掉 ⇒ 大聲拒絕
+            return done(
+                "conflict",
+                ["代理分支含 merge 提交（內容無法逐提交重放）：請代理 rebase 成線性歷史後再合入"],
+                why="merge_commit_in_branch",
+            )
         mine, absorbed = patch_ids(g, f"{mb}..{tip}"), patch_ids(g, f"{mb}..{head}")
         taken = {sha for pid, sha in mine.items() if pid in absorbed}  # 已被主線吸收的提交
         todo = [
@@ -205,7 +217,9 @@ def merge(
                 [f"pending={len(todo)}", *[f"殘留 {r}" for r in residual_census(main, home)]],
             )
         if not todo:
-            _cleanup_agent(g, branch, tip, all_absorbed=True)
+            left = _cleanup_agent(g, branch, tip, mb, home)
+            if left:
+                return done("noop", left, reason="absorbed_kept", unabsorbed=len(left))
             return done("noop", reason="absorbed")
 
         tmp = Path(tmp_root or tempfile.gettempdir())
@@ -229,7 +243,7 @@ def merge(
                 clone,
                 state,
                 stamp,
-                suite,
+                touched_suite,
                 repin,
                 venv_src,
                 skip_local_state,
@@ -277,7 +291,9 @@ def _run(
         return done("carrier_leak", [rc.stderr.strip()[-300:]], why="clone_failed")
     cg = cr.Git(clone, runner=git_runner)
     ident = ("-c", "user.name=autopilot", "-c", "user.email=autopilot@localhost")
-    cg("checkout", "-q", "-b", "ap-full", head)
+    co = cg("checkout", "-q", "-b", "ap-full", head)
+    if co.returncode != 0:
+        return done("carrier_leak", [co.stderr.strip()[-300:]], why="checkout_failed")
     for sha in todo:
         pick = cg(*ident, "cherry-pick", "--allow-empty", sha)
         if pick.returncode == 0:
@@ -287,7 +303,17 @@ def _run(
             files = _conflict_bundle(cg, sha, bundle)
             cg("cherry-pick", "--abort")
             return done("conflict", files, bundle=bundle)
-        cg(*ident, "cherry-pick", "--skip")
+        if _became_empty(cg):  # 內容已在主線：唯一合法的跳過（判準不吃 git 訊息文字，免受語系影響）
+            sk = cg(*ident, "cherry-pick", "--skip")
+            if sk.returncode == 0:
+                continue
+            pick = sk
+        cg("cherry-pick", "--abort")
+        return done(
+            "conflict",
+            [f"cherry-pick {sha[:12]} 失敗且非空衝突：{pick.stderr.strip()[-300:]}"],
+            why="cherry_pick_failed",
+        )
     full = cg.out("rev-list", "--reverse", f"{head}..ap-full").split()
     new_tip, stats = split_ledger(cg, head, full)
     outcome.trace(home, branch=branch, step="ledger_split", **stats)
@@ -353,19 +379,84 @@ def _run(
     if g("merge", "--ff-only", "FETCH_HEAD").returncode != 0:
         return done("ff_refused")
     cr.unlink_venv(clone)
-    _cleanup_agent(g, branch, tip, all_absorbed=True)
+    left = _cleanup_agent(g, branch, tip, g.out("merge-base", head, tip), home)
+    kv: dict[str, object] = {"branch_tip": tip[:12]}
+    if left:
+        kv["cleanup"] = "kept"
+        kv["unabsorbed"] = len(left)
     return done(
         "ok",
+        left,
         sha=g.out("rev-parse", "HEAD"),
         same_volume=str(cr.same_volume(main, clone.parent)).lower(),
+        **kv,
     )
 
 
-def _cleanup_agent(g: cr.Git, branch: str, tip: str, *, all_absorbed: bool) -> None:
-    """`git worktree remove`（不帶 `--force`）→ `git branch -d`；重寫的提交不是主線祖先，
-    `-d` 必拒絕——此時（已以 patch-id 逐一證明被吸收）改用帶舊值的 `update-ref -d` 收回。"""
+def _became_empty(cg: cr.Git) -> bool:
+    """cherry-pick 停在「套完變空」：CHERRY_PICK_HEAD 在、無未合併檔、index 與工作樹都乾淨。"""
+    if cg("rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD").returncode != 0:
+        return False
+    return (
+        not cg.out("diff", "--name-only", "--diff-filter=U")
+        and cg("diff", "--cached", "--quiet").returncode == 0
+        and cg("diff", "--quiet").returncode == 0
+    )
+
+
+_LEDGER_EXCLUDES = tuple(f":(exclude,glob){p}" for p in LEDGER_GLOBS)
+
+
+def _pids_no_ledger(git: cr.Git, rng: str) -> dict[str, str]:
+    """同 `patch_ids`，但 diff 排除帳本路徑（ledger split 會把帳本變更搬到尾端提交，patch-id 因此
+    與代理原提交不同；帳本內容另由 `_ledger_missing` 驗）。"""
+    out: dict[str, str] = {}
+    for sha in git.out("rev-list", "--no-merges", rng).split():
+        diff = git("diff-tree", "-p", "--no-commit-id", sha, "--", ".", *_LEDGER_EXCLUDES).stdout
+        got = git("patch-id", "--stable", input=diff).stdout.split() if diff else []
+        if got:
+            out[got[0]] = sha
+    return out
+
+
+def _ledger_missing(git: cr.Git, mb: str, tip: str) -> list[str]:
+    """代理在帳本檔新增的每一行，現在的 HEAD 版本都必須還在；缺的回 `ledger:<path>`。"""
+    missing: list[str] = []
+    for path in git.out("diff", "--name-only", mb, tip).splitlines():
+        if not is_ledger(path):
+            continue
+        added = [
+            ln[1:]
+            for ln in git.out("diff", "-U0", mb, tip, "--", path).splitlines()
+            if ln.startswith("+") and not ln.startswith("+++")
+        ]
+        have = set(git("show", f"HEAD:{path}").stdout.splitlines())
+        if any(a not in have for a in added):
+            missing.append(f"ledger:{path}")
+    return missing
+
+
+def unabsorbed(g: cr.Git, mb: str, tip: str) -> list[str]:
+    """分支上沒有證明被目前 HEAD 吸收的提交（patch-id，排除帳本）與帳本缺行；空＝可安全刪分支。"""
+    mine = _pids_no_ledger(g, f"{mb}..{tip}")
+    have = _pids_no_ledger(g, f"{mb}..HEAD")
+    gone = [sha for pid, sha in mine.items() if pid not in have]
+    if g.out("rev-list", "--merges", f"{mb}..{tip}"):  # patch-id 看不到 merge 提交的內容
+        gone.append("merge-commit-in-branch")
+    return gone + _ledger_missing(g, mb, tip)
+
+
+def _cleanup_agent(g: cr.Git, branch: str, tip: str, mb: str, home: Path | None) -> list[str]:
+    """先重驗吸收（`unabsorbed`）；有未證明的提交就**不動**分支與 worktree 並回清單。
+    通過後：`git worktree remove`（不帶 `--force`）→ `git branch -d`；重寫的提交不是主線祖先，
+    `-d` 必拒絕——此時改用帶舊值的 `update-ref -d` 收回，trace 記下舊 tip 供復原。"""
+    left = unabsorbed(g, mb, tip)
+    outcome.trace(home, branch=branch, step="cleanup", branch_tip=tip, unabsorbed=len(left))
+    if left:
+        return left
     wt = agent_worktree(g, branch)
     if wt:
         g("worktree", "remove", wt)
-    if g("branch", "-d", branch).returncode != 0 and all_absorbed and not agent_worktree(g, branch):
+    if g("branch", "-d", branch).returncode != 0 and not agent_worktree(g, branch):
         g("update-ref", "-d", f"refs/heads/{branch}", tip)
+    return []

@@ -281,6 +281,152 @@ class MergeTest(unittest.TestCase):
         self.assertTrue(any("殘留" in d for d in res.detail), res.detail)
 
 
+def _failing_runner(verb: str, rc: int = 1, stderr: str = "boom"):
+    """git_runner 縫：第一個 git 子指令是 `verb` 的呼叫假裝失敗（只對 clone 內的呼叫），其餘照真跑。"""
+
+    def run(cmd, *a, **k):
+        sub = [c for c in cmd[3:] if not c.startswith("-") and "=" not in c]
+        if sub[:1] == [verb] and "autopilot-" in cmd[2] and not {"--skip", "--abort"} & set(cmd):
+            return subprocess.CompletedProcess(cmd, rc, "", stderr)
+        return subprocess.run(cmd, *a, **k)
+
+    return run
+
+
+class MergeSafetyFixTest(unittest.TestCase):
+    """QA 實作審 D4／D6：失敗的 cherry-pick 不得靜默 skip、ok 路徑刪分支前重驗吸收、checkout 檢 rc。"""
+
+    def test_nonempty_cherry_pick_failure_is_loud_not_skipped(self) -> None:
+        """D4：非衝突且非「變空」的 cherry-pick 失敗 ⇒ conflict（why=cherry_pick_failed）、不跑全套、
+        主樹不動、代理分支保留。MU-MG-13：改回靜默 `--skip` ⇒ 結局變 ok、本測紅。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        head = w.head()
+        res, suite = w.run(git_runner=_failing_runner("cherry-pick"))
+        self.assertEqual(res.verdict, "conflict", res)
+        self.assertIn("cherry_pick_failed", res.line)
+        self.assertEqual((suite.calls, w.head()), ([], head))
+        self.assertIn("worktree-agent-x", _git(w.main, "branch", "--list", "worktree-agent-*"))
+
+    def test_became_empty_pick_is_the_only_legit_skip_and_branch_is_kept(self) -> None:
+        """D4：套完變空（內容已在主線、patch-id 不同）可跳過；但 patch-id 無法證明吸收 ⇒ ok 之後
+        分支與 worktree 保留（trace cleanup unabsorbed>0），不得誤刪。"""
+        w = World(self)
+        w.commit(w.agent(), {"a.txt": "a1\n"}, "agent: a1")
+        w.commit(w.main, {"a.txt": "a1\n", "other.txt": "o\n"}, "main: a1 + other")
+        res, _ = w.run()
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertIn("cleanup=kept", res.line)
+        self.assertIn("worktree-agent-x", _git(w.main, "branch", "--list", "worktree-agent-*"))
+        steps = [r for r in outcome.read_trace(w.home) if r.get("step") == "cleanup"]
+        self.assertTrue(steps and steps[-1]["unabsorbed"] >= 1 and steps[-1]["branch_tip"])
+
+    def test_ok_path_records_old_tip_and_deletes_when_proven(self) -> None:
+        """D4：證明吸收後才刪；trace 帶舊 tip（供復原）、unabsorbed=0。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        tip = _git(w.main, "rev-parse", "worktree-agent-x")
+        res, _ = w.run()
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertNotIn("cleanup=kept", res.line)
+        self.assertEqual(_git(w.main, "branch", "--list", "worktree-agent-*"), "")
+        steps = [r for r in outcome.read_trace(w.home) if r.get("step") == "cleanup"]
+        self.assertEqual((steps[-1]["branch_tip"], steps[-1]["unabsorbed"]), (tip, 0))
+
+    def test_cleanup_refuses_to_delete_unabsorbed_branch(self) -> None:
+        """D4：`_cleanup_agent` 自己重驗——分支內容不在 HEAD ⇒ 回清單、分支與 worktree 原封不動。
+        MU-MG-14：拿掉重驗直接刪 ⇒ 本測紅。"""
+        w = World(self)
+        wt = w.agent()
+        w.commit(wt, {"agent.txt": "x\n"}, "agent work")
+        g = cr.Git(w.main)
+        tip = _git(w.main, "rev-parse", "worktree-agent-x")
+        left = mg._cleanup_agent(g, "worktree-agent-x", tip, w.base, w.home)
+        self.assertTrue(left, "主線沒有該提交，必須列為未吸收")
+        self.assertEqual(_git(w.main, "rev-parse", "worktree-agent-x"), tip)
+        self.assertTrue(wt.exists())
+
+    def test_ledger_lines_missing_in_head_block_deletion(self) -> None:
+        """D4：帳本新增行不在 HEAD ⇒ 視為未吸收（ledger split 重寫提交，patch-id 看不到帳本）。"""
+        w = World(self)
+        wt = w.agent()
+        w.commit(wt, {LEDGER: "| ID | 狀態 |\n|---|---|\n| DEF-9-009 | open |\n"}, "ledger only")
+        tip = _git(w.main, "rev-parse", "worktree-agent-x")
+        self.assertIn(f"ledger:{LEDGER}", mg.unabsorbed(cr.Git(w.main), w.base, tip))
+
+    def test_merge_commit_in_branch_is_refused_loudly(self) -> None:
+        """D4：分支含 merge 提交（`--no-merges` 重放會丟內容）⇒ conflict why=merge_commit_in_branch。"""
+        w = World(self)
+        wt = w.agent()
+        w.commit(wt, {"agent.txt": "x\n"}, "agent work")
+        _git(wt, "switch", "-q", "-c", "side", w.base)
+        w.commit(wt, {"side.txt": "s\n"}, "side work")
+        _git(wt, "switch", "-q", "worktree-agent-x")
+        _git(wt, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+        head = w.head()
+        res, suite = w.run()
+        self.assertEqual(res.verdict, "conflict", res)
+        self.assertIn("merge_commit_in_branch", res.line)
+        self.assertEqual((suite.calls, w.head()), ([], head))
+
+    def test_checkout_failure_is_carrier_leak(self) -> None:
+        """D6：clone 內 `checkout -b ap-full` 失敗 ⇒ carrier_leak（why=checkout_failed），不在壞狀態上繼續。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        res, suite = w.run(git_runner=_failing_runner("checkout"))
+        self.assertEqual((res.verdict, suite.calls), ("carrier_leak", []), res)
+        self.assertIn("checkout_failed", res.line)
+
+
+class LockTest(unittest.TestCase):
+    """QA 實作審 D5：鎖過期門檻 ≥ 最壞牆鐘、全套前續期、過期搶鎖前複驗。"""
+
+    def test_stale_threshold_exceeds_worst_case_wall_clock(self) -> None:
+        """最壞牆鐘＝基線＋候選兩次全套（各至多 SUITE_TIMEOUT_SECONDS）；過期門檻必須更大。"""
+        from lib.autopilot import locks
+
+        self.assertGreater(locks.STALE_SECONDS, 2 * locks.SUITE_TIMEOUT_SECONDS)
+
+    def test_prepush_timeout_is_the_same_constant(self) -> None:
+        from lib.autopilot import locks
+
+        seen: dict = {}
+
+        def fake_run(argv, **kw):
+            seen.update(kw)
+            Path(kw["stdout"].name).write_text("ok\n", encoding="utf-8")
+            return subprocess.CompletedProcess(argv, 0)
+
+        tmp = Path(tempfile.mkdtemp(prefix="ap_to_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with (
+            mock.patch.object(cr, "find_bash", return_value="bash"),
+            mock.patch.object(mg.subprocess, "run", fake_run),
+        ):
+            mg.run_prepush(tmp, {}, "", tmp / "log")
+        self.assertEqual(seen["timeout"], locks.SUITE_TIMEOUT_SECONDS)
+
+    def test_fresh_lock_blocks_and_old_lock_is_taken_and_touch_renews(self) -> None:
+        from lib.autopilot import locks
+
+        d = Path(tempfile.mkdtemp(prefix="ap_lk_"))
+        self.addCleanup(shutil.rmtree, d, True)
+        p = d / "autopilot.lock"
+        with locks.RepoLock(p) as a:
+            self.assertTrue(a.held)
+            with locks.RepoLock(p) as b:
+                self.assertFalse(b.held, "未過期的鎖不得被搶")
+            old = os.stat(p).st_mtime - 3600
+            os.utime(p, (old, old))
+            a.touch()
+            self.assertGreater(os.stat(p).st_mtime, old + 1800, "touch 必須續期")
+        p.write_text("pid=1\n", encoding="utf-8")
+        past = os.stat(p).st_mtime - locks.STALE_SECONDS - 10
+        os.utime(p, (past, past))
+        with locks.RepoLock(p) as c:
+            self.assertTrue(c.held, "過期鎖可接手")
+
+
 class CarrierTest(unittest.TestCase):
     """`tools/lib/autopilot/carrier.py`：獨立 clone、自證、連結清理、空間、本地狀態、基線、跨卷。"""
 
@@ -552,6 +698,32 @@ class RealCarrierE2ETest(unittest.TestCase):
         self.assertEqual(synthetic[0].split()[0], "FIELDS:refs/heads/main")
         self.assertEqual(sorted(real[1:]), sorted(synthetic[1:]))
         self.assertEqual(synthetic[1:], ["LEG:fast", "LEG:slow"])
+
+    def test_real_verify_env_override_with_real_dotenv_in_main(self) -> None:
+        """E2E-AP-MG-03（`.env` 段；D1）：主樹**真有** `.env` 時，不注入 `verify_env` 縫、用真 clone＋
+        真 `.venv` 直譯器跑兩側讀者的本機層路徑探針，必須回空清單；沒帶覆寫變數則必須報分歧
+        （證明探針真的在判，不是恆空）。MU-MG-12：拿掉探針字串的 `from pathlib import Path` ⇒ 本測紅。"""
+        tmp = Path(tempfile.mkdtemp(prefix="ap_envprobe_"))
+        self.addCleanup(_rmtree, tmp)
+        main, clone = tmp / "main", tmp / "clone"
+        main.mkdir()
+        (main / ".env").write_text("K=1\n", encoding="utf-8")
+        r = subprocess.run(
+            ["git", "clone", "-q", "--no-hardlinks", str(_REPO), str(clone)],
+            capture_output=True,
+            text=True,
+            env={**os.environ, **_GIT_ENV},
+        )
+        self.assertEqual(r.returncode, 0, r.stderr[-300:])
+        cr.link_venv(clone, self.venv)
+        self.addCleanup(cr.unlink_venv, clone)
+        cr.write_clone_mark(clone)
+        base = {**os.environ, "PYTHONPATH": ""}
+        base.pop(cr.ENV_OVERRIDE, None)
+        good = cr.carrier_env(clone, main, base, env_override=True)
+        self.assertEqual(cr.verify_env_override(main, clone, good), [])
+        bad = cr.carrier_env(clone, main, base, env_override=False)
+        self.assertTrue(cr.verify_env_override(main, clone, bad), "未帶覆寫卻無分歧＝探針是恆空的假綠")
 
     def test_cross_volume_real_clone(self) -> None:
         """E2E-AP-MG-03（跨卷段）：主樹與暫存目錄不同卷時，不帶 `--local` 的真 clone 建得起來並合入成功。

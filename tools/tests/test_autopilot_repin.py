@@ -87,15 +87,35 @@ class ApplyTest(unittest.TestCase):
         self.assertIn('"other": 50,', src)  # 10×0.8=8 < 50：不降
         self.assertEqual(changed, ["_TREE_FILE_FLOORS[tools/tests] 100→160"])
 
-    def test_census_follows_measurement_inside_own_tree_block(self) -> None:
+    def test_census_only_tightens_inside_own_tree_block(self) -> None:
+        """縮小（實測 < 上限）可自動套；別棵樹同名格不受影響。"""
         c = _mini_clone(self)
-        data = {"files": {}, "census": {"tools/tests": {"runtime-skipTest": 5, "unclassified": 0}}}
+        data = {"files": {}, "census": {"tools/tests": {"runtime-skipTest": 2, "unclassified": 0}}}
         changed, missing = rp.apply_skip(c, data)
         src = (c / rp.SKIP_POLICY).read_text(encoding="utf-8")
-        self.assertIn('"runtime-skipTest": 5,', src)
-        self.assertIn('"other": {\n        "runtime-skipTest": 1,', src)  # 別棵樹同名格不受影響
-        self.assertEqual(changed, ["_SITE_CLASS_CENSUS[tools/tests][runtime-skipTest]→5"])
+        self.assertIn('"runtime-skipTest": 2,', src)
+        self.assertIn('"other": {\n        "runtime-skipTest": 1,', src)
+        self.assertEqual(changed, ["_SITE_CLASS_CENSUS[tools/tests][runtime-skipTest]→2"])
         self.assertEqual(missing, [])
+
+    def test_census_growth_is_blocked_never_written(self) -> None:
+        """APD §3.2 步 4：任何上升都不寫、列入擋清單。MU-RP-2：改回自動寫 ⇒ 本測必紅。"""
+        c = _mini_clone(self)
+        before = (c / rp.SKIP_POLICY).read_text(encoding="utf-8")
+        data = {"census": {"tools/tests": {"runtime-skipTest": 99}}}
+        changed, missing = rp.apply_skip(c, data)
+        self.assertEqual(changed, [])
+        self.assertEqual(len(missing), 1)
+        self.assertIn("上限", missing[0])
+        self.assertEqual((c / rp.SKIP_POLICY).read_text(encoding="utf-8"), before)
+
+    def test_unclassified_nonzero_is_blocked(self) -> None:
+        c = _mini_clone(self)
+        before = (c / rp.SKIP_POLICY).read_text(encoding="utf-8")
+        changed, missing = rp.apply_skip(c, {"census": {"tools/tests": {"unclassified": 3}}})
+        self.assertEqual(changed, [])
+        self.assertTrue(any("unclassified" in m for m in missing))
+        self.assertEqual((c / rp.SKIP_POLICY).read_text(encoding="utf-8"), before)
 
     def test_unknown_census_cell_is_reported_not_invented(self) -> None:
         c = _mini_clone(self)
@@ -200,10 +220,12 @@ class RealCloneE2ETest(unittest.TestCase):
         )
         n0 = _commits(clone)
         problems = rp.repin(clone, env)
-        self.assertEqual(_commits(clone), n0 + 1, "重釘必須落成 clone 內的提交")
+        self.assertEqual(_commits(clone), n0 + 1, "逐檔表重釘必須落成 clone 內的提交")
         policy = (clone / rp.SKIP_POLICY).read_text(encoding="utf-8")
         want = after["census"]["tools/tests"]["runtime-skipTest"]
-        self.assertIn(f'"runtime-skipTest": {want},', policy)
+        # 新增 skip 站點＝census 上升：不得被自動寫進棘輪，必須擋下並列出
+        self.assertNotIn(f'"runtime-skipTest": {want},', policy)
+        self.assertTrue(any("高於上限" in p for p in problems), problems)
         table = (clone / rp.C1C2).read_text(encoding="utf-8")
         self.assertIn('"test_zz_repin_sample.py"', table)  # 逐檔表長出新檔
         self.assertTrue(any("淨額" in p for p in problems), problems)  # 新檔行數 ⇒ 淨額 ≠ 0 ⇒ 擋

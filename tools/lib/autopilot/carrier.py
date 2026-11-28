@@ -275,7 +275,8 @@ def verify_env_override(main: Path, clone: Path, env: Mapping[str, str]) -> list
         return []
     problems = [".env 出現在 clone 根（應只靠路徑覆寫）"] if (clone / ".env").exists() else []
     code = (
-        "import sys; sys.path[:0] = [sys.argv[1] + '/tools/lib', sys.argv[1] + '/AutoClaude']\n"
+        "import sys; from pathlib import Path\n"
+        "sys.path[:0] = [sys.argv[1] + '/tools/lib', sys.argv[1] + '/AutoClaude']\n"
         "import quota_env_layers as q; from autoclaude.utils import config as c\n"
         "print(q.local_env_path(Path(sys.argv[1]))); print(c._ENV_FILES[1])"
     )

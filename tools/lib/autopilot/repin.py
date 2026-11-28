@@ -2,12 +2,14 @@
 
 只套「工具自己算得出、且不含人為核准語意」的棘輪值，套在 clone 的 `ap-ts` 分支並自行提交：
   ① `skip_tag_policy._TREE_FILE_FLOORS`（只上修、`int(實測×0.8)`；判準＝`tree_floor_problems`）
-  ② `skip_tag_policy._SITE_CLASS_CENSUS`（「相等」判準：站點分類普查逐格照實測）
+  ② `skip_tag_policy._SITE_CLASS_CENSUS`（只准縮小或不變；上升、unclassified 非 0 ⇒ 擋）
   ③ c1c2 `_FROZEN_GUARD_LINES` 逐檔值（`--print-guard-lines` 當回合實量）
-**不自動套、列清單並回非空 problems（merge ⇒ `repin_blocked`）**：護欄層淨額 ≠ 0 時的 c1c2 重釘日誌鏈
+**不自動套、列清單並回非空 problems（merge ⇒ `repin_blocked`）**：
+護欄層淨額 ≠ 0 時的 c1c2 重釘日誌鏈
 （`_GUARD_LINES_REPIN_LOG`／`_REGRESSION_LANE_LOG`／前綴長度／sha 鏈／兩份 doc-total 站點）——
 理由文字、輪號標籤、回歸鎖軌劃分是人為語意，且淨額超過每輪上限須
-`_REPIN_APPROVED_ROUND_OVERAGE` 四方核准，自動寫入＝偽造核准。其餘無計算輔助者（分桶棘輪、E501 存量、wrapper 薄殼 hash、MIN_TESTS）
+`_REPIN_APPROVED_ROUND_OVERAGE` 四方核准，自動寫入＝偽造核准。
+其餘無計算輔助者（分桶棘輪、E501 存量、wrapper 薄殼 hash、MIN_TESTS）
 同樣列名；它們由全套的紅在 `suite` 步驟如實出聲。
 """
 
@@ -104,8 +106,21 @@ def _sub_dict_value(src: str, tree_key: str | None, key: str, value: int) -> tup
     return src[:lo] + new + src[hi:], n == 1
 
 
+def _read_dict_value(src: str, tree_key: str, key: str) -> int | None:
+    """讀 `"tree_key": {… "key": N …}` 區塊內的 N；找不到回 None。"""
+    m = re.search(rf'^    "{re.escape(tree_key)}": \{{', src, re.M)
+    if not m:
+        return None
+    seg = src[m.end() : src.index("\n    },", m.end())]
+    c = re.search(rf'"{re.escape(key)}": (\d+)', seg)
+    return int(c.group(1)) if c else None
+
+
 def apply_skip(clone: Path, data: Mapping) -> tuple[list[str], list[str]]:
-    """套 ①②；回 (已改的鎖名清單, 表內找不到而無法套的格)。"""
+    """套 ①②；回 (已改的鎖名清單, 不能套的格＝擋)。
+
+    census 只准縮小或不變：實測 > 表值、或 unclassified 非 0 ⇒ 不寫、列入第二項
+    （APD §3.2 步 4）。"""
     path = clone / SKIP_POLICY
     src = path.read_text(encoding="utf-8")
     changed: list[str] = []
@@ -119,8 +134,15 @@ def apply_skip(clone: Path, data: Mapping) -> tuple[list[str], list[str]]:
     for tree, cells in sorted(data.get("census", {}).items()):
         for key, val in sorted(cells.items()):
             src2, found = _sub_dict_value(src, tree, key, val)
-            if not found:
+            old = _read_dict_value(src, tree, key)
+            if not found or old is None:
                 missing.append(f"站點分類普查 {tree}/{key}={val} 不在表內（新格須人工入表）")
+            elif key == "unclassified" and val != 0:
+                missing.append(f"站點分類普查 {tree}/unclassified={val}：不變量須為 0，不自動寫")
+            elif val > old:
+                missing.append(
+                    f"站點分類普查 {tree}/{key} 實測 {val} 高於上限 {old}：上升須人工核准，不自動寫"
+                )
             elif src2 != src:
                 src = src2
                 changed.append(f"_SITE_CLASS_CENSUS[{tree}][{key}]→{val}")
