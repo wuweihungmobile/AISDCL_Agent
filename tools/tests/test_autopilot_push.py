@@ -4,6 +4,7 @@
 `tools/lib/ledger_closing_guards.py`、`tools/lib/human_escape.py`、`tools/lib/autopilot/pushgate.py`。
 意圖（Rule 9）：前綴推送放行與「比 `<local_sha>` 不比工作樹／HEAD」是同一件事，MU-G1-1 還原即紅。
 """
+
 from __future__ import annotations
 
 import ast
@@ -27,9 +28,14 @@ from lib import ledger_closing_guards as lcg  # noqa: E402
 from lib.autopilot import pushgate as pg  # noqa: E402
 
 LEDGER = pg.LEDGER_REL
-_GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t.example", "GIT_COMMITTER_NAME": "t",
-            "GIT_COMMITTER_EMAIL": "t@t.example", "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_CONFIG_SYSTEM": os.devnull}
+_GIT_ENV = {
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@t.example",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@t.example",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_SYSTEM": os.devnull,
+}
 HEAD = "| ID | 日期 | 發現情境 | 現象與證據 | 嚴重度 | 分流去向 | 狀態 |\n|---|---|---|---|---|---|---|\n"
 
 
@@ -41,8 +47,16 @@ def _human_env(case: unittest.TestCase, **extra: str) -> None:
     patcher = mock.patch.dict(os.environ, extra)
     patcher.start()
     case.addCleanup(patcher.stop)
-    for k in ("CLAUDECODE", "AUTOSDD_UNATTENDED", he.NET_RATCHET_OFF, he.SNAPSHOT_GATE_OFF,
-              lcg.PHASE_ENV, lcg.LOCAL_ENV, lcg.BASE_ENV, lcg.REF_ENV):
+    for k in (
+        "CLAUDECODE",
+        "AUTOSDD_UNATTENDED",
+        he.NET_RATCHET_OFF,
+        he.SNAPSHOT_GATE_OFF,
+        lcg.PHASE_ENV,
+        lcg.LOCAL_ENV,
+        lcg.BASE_ENV,
+        lcg.REF_ENV,
+    ):
         if k not in extra:
             os.environ.pop(k, None)
 
@@ -55,8 +69,13 @@ class Repo:
         self.commit({LEDGER: HEAD + _row("DEF-1-001", "fixed")}, "base")
 
     def git(self, *a: str) -> str:
-        p = subprocess.run(["git", "-C", str(self.root), *a], capture_output=True, text=True,
-                           encoding="utf-8", env={**os.environ, **_GIT_ENV})
+        p = subprocess.run(
+            ["git", "-C", str(self.root), *a],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={**os.environ, **_GIT_ENV},
+        )
         if p.returncode:
             raise AssertionError(f"git {a}: {p.stderr}")
         return p.stdout.strip()
@@ -84,7 +103,9 @@ class PushRangeRatchetTest(unittest.TestCase):
         """AC-G1-01a：`local_sha` 比 base 多 1 筆未結 ⇒ 阻斷（MU-G1-1）。"""
         r = Repo(self)
         base = r.git("rev-parse", "HEAD")
-        c1 = r.commit({LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "new open")
+        c1 = r.commit(
+            {LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "new open"
+        )
         got = r.problems(c1, base)
         self.assertEqual(len(got), 1, got)
         self.assertIn("DEF-1-002", got[0])
@@ -97,8 +118,15 @@ class PushRangeRatchetTest(unittest.TestCase):
         buf = io.StringIO()
         with redirect_stderr(buf):
             got = lcg.net_new_vs_closed_problems(
-                r.root, r.root / LEDGER, curr, m._table_layout, m._row_cells, m._classify,
-                m._ROW_RE, m._ID_RE)
+                r.root,
+                r.root / LEDGER,
+                curr,
+                m._table_layout,
+                m._row_cells,
+                m._classify,
+                m._ROW_RE,
+                m._ID_RE,
+            )
         self.assertEqual(got, [])
         self.assertIn("淨額棘輪違反", buf.getvalue())
         self.assertIn("只出聲", buf.getvalue())
@@ -108,7 +136,9 @@ class PushRangeRatchetTest(unittest.TestCase):
         r = Repo(self)
         base = r.git("rev-parse", "HEAD")
         c1 = r.commit({"code.py": "x = 1\n"}, "fix body")
-        c2 = r.commit({LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "ledger tail")
+        c2 = r.commit(
+            {LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "ledger tail"
+        )
         self.assertEqual(r.problems(c1, base), [], "前綴推送必須放行")
         self.assertNotEqual(r.problems(c2, base), [], "整段推送必須擋（工作樹與 HEAD 都含尾端）")
 
@@ -116,7 +146,9 @@ class PushRangeRatchetTest(unittest.TestCase):
         """AC-G1-01e：兩行 stdin（一行淨額 0、一行 >0）⇒ 逐 ref 判，阻斷且訊息列出淨額 >0 那一 ref（MU-G1-4）。"""
         r = Repo(self)
         base = r.git("rev-parse", "HEAD")
-        c1 = r.commit({LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "positive")
+        c1 = r.commit(
+            {LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "positive"
+        )
         ok = pg.net_problems(r.root, base, base, "refs/heads/a")
         bad = pg.net_problems(r.root, c1, base, "refs/heads/b")
         self.assertEqual(ok, [])
@@ -126,7 +158,9 @@ class PushRangeRatchetTest(unittest.TestCase):
         """AC-G1-03a：`CLAUDECODE`／`AUTOSDD_UNATTENDED`＋OFF ⇒ 照常判並出聲；兩者皆無＋OFF ⇒ 放行（MU-G1-3）。"""
         r = Repo(self)
         base = r.git("rev-parse", "HEAD")
-        c1 = r.commit({LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "positive")
+        c1 = r.commit(
+            {LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "positive"
+        )
         for who in ("CLAUDECODE", "AUTOSDD_UNATTENDED"):
             with mock.patch.dict(os.environ, {he.NET_RATCHET_OFF: "1", who: "1"}):
                 buf = io.StringIO()
@@ -172,13 +206,18 @@ class HumanEscapeTest(unittest.TestCase):
                 if "realverify" in path.parts or "probe" in path.parts:
                     continue
                 tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-                hits += [f"{path.relative_to(_REPO)}:{n.lineno}" for n in ast.walk(tree)
-                         if isinstance(n, ast.Constant) and n.value in names]
+                hits += [
+                    f"{path.relative_to(_REPO)}:{n.lineno}"
+                    for n in ast.walk(tree)
+                    if isinstance(n, ast.Constant) and n.value in names
+                ]
         self.assertEqual(hits, [], "族成員名稱的環境讀取只准在 human_escape.py")
 
     def test_family_only_grows(self) -> None:
         """AC-G1-04c：`HUMAN_ONLY_ESCAPES` ⊇ {NET_RATCHET_OFF, SNAPSHOT_GATE_OFF}（只增不減）。"""
-        self.assertTrue({"AUTOSDD_NET_RATCHET_OFF", "AUTOSDD_SNAPSHOT_GATE_OFF"} <= set(he.HUMAN_ONLY_ESCAPES))
+        self.assertTrue(
+            {"AUTOSDD_NET_RATCHET_OFF", "AUTOSDD_SNAPSHOT_GATE_OFF"} <= set(he.HUMAN_ONLY_ESCAPES)
+        )
 
 
 def _push_world(tc: unittest.TestCase) -> tuple[Repo, str]:
@@ -196,16 +235,23 @@ class PushGateTest(unittest.TestCase):
     def _push(self, r: Repo, *, action: str = "CONTINUE", **kw):
         pushed: list[str] = []
         home = r.root / "home"
-        v = pg.push(main=r.root, home=home, quota_fn=lambda root: action,
-                    prepush_fn=lambda root, tgt, base: (0, []),
-                    push_fn=lambda root, sha: (pushed.append(sha), 0)[1], **kw)
+        v = pg.push(
+            main=r.root,
+            home=home,
+            quota_fn=lambda root: action,
+            prepush_fn=lambda root, tgt, base: (0, []),
+            push_fn=lambda root, sha: (pushed.append(sha), 0)[1],
+            **kw,
+        )
         return v, pushed, home
 
     def test_prefix_push_on_net_positive(self) -> None:
         """AC-G1-02a：尾端提交含新未結列 ⇒ net_positive＋prefix＝尾端父提交、產修復任務書、先推前綴。"""
         r, _ = _push_world(self)
         c1 = r.commit({"code.py": "x = 1\n"}, "fix body")
-        r.commit({LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "ledger tail")
+        r.commit(
+            {LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "ledger tail"
+        )
         (verdict, line), pushed, home = self._push(r)
         self.assertEqual(verdict, "net_positive", line)
         self.assertIn(f"prefix={c1}", line)
@@ -216,7 +262,9 @@ class PushGateTest(unittest.TestCase):
         """AC-G1-02b：修復提交把列轉 fixed ⇒ 淨額 0 ⇒ 整段可推。"""
         r, _ = _push_world(self)
         r.commit({LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "tail")
-        head = r.commit({LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "fixed")}, "fixed")
+        head = r.commit(
+            {LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "fixed")}, "fixed"
+        )
         (verdict, _line), pushed, _ = self._push(r)
         self.assertEqual((verdict, pushed), ("ok", [head]))
 
@@ -231,8 +279,16 @@ class PushGateTest(unittest.TestCase):
     def test_prefix_none_when_tail_not_ledger(self) -> None:
         """AC-G1-02d（MU-G1-5）：尾端提交不是純帳本提交 ⇒ prefix=none、不推任何一點。"""
         r, _ = _push_world(self)
-        r.commit({"first.py": "y = 0\n"}, "earlier work")   # 父提交≠base，才分得出「驗尾端」與「一律取父」
-        r.commit({"code.py": "x = 1\n", LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "mix")
+        r.commit(
+            {"first.py": "y = 0\n"}, "earlier work"
+        )  # 父提交≠base，才分得出「驗尾端」與「一律取父」
+        r.commit(
+            {
+                "code.py": "x = 1\n",
+                LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open"),
+            },
+            "mix",
+        )
         (verdict, line), pushed, home = self._push(r)
         self.assertEqual((verdict, pushed), ("net_positive", []))
         self.assertIn("prefix=none", line)
