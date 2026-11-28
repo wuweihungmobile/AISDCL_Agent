@@ -469,7 +469,7 @@ class CarrierTest(unittest.TestCase):
         self.assertTrue(res.verdict in ("ok", "red"))
         for left in w2.tmp.iterdir():  # 測試自己清掉殘留連結（只刪連結本身）
             if (left / ".venv").exists():
-                os.rmdir(left / ".venv")
+                (os.unlink if (left / ".venv").is_symlink() else os.rmdir)(left / ".venv")
             shutil.rmtree(left, ignore_errors=True)
         self.assertEqual((w2.venv / "marker.txt").read_text(encoding="utf-8"), "keep")
 
