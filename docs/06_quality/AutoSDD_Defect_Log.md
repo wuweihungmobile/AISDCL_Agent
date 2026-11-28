@@ -170,6 +170,7 @@
 | DEF-200-666 | 2026-11-29 | WP-MERGE QA 實作審：`repin.apply_skip` 把 skip 普查寫成實測值＝工具自行核准新增 skip（本欄刻意零輪號） | **自動重釘對 skip 普查寫實測值而非「只縮不升」：新增 skip 會被工具默默吸收，等於替人核准** | P2 | census 只縮不升，上升即拒寫並大聲失敗；AT／MU 覆蓋 | fixed：WP-MERGE（d6d0fbae）；`tools/lib/autopilot/repin.py`、`tools/tests/test_autopilot_repin.py` |
 | DEF-200-667 | 2026-11-29 | WP-MERGE 合入窗口全套實跑：`test_autopilot_repin.RealCloneE2ETest` 紅，clone 內植入新測試檔後逐檔表未重釘、淨額非 0 也無人擋（本欄刻意零輪號） | **`repin()` 以「漂移檔數 > 0」當重釘條件：新增測試檔只進淨額、不算漂移，乾淨樹上新檔使整段重釘被跳過且不回報** | P2 | 條件改為 `drift 或 淨額≠0`，新檔進逐檔表並照常擋下淨額非 0；真 clone E2E 為回歸鎖 | fixed：WP-MERGE 合入窗口；`tools/lib/autopilot/repin.py`、`tools/tests/test_autopilot_repin.py::RealCloneE2ETest` |
 | DEF-200-668 | 2026-11-29 | FLK7：`test_openitems_run_died` 真行程 E2E 全套間歇紅 `'attempt' != 'start'`（本欄刻意零輪號） | **載具跟 `taskkill /T` 殺序賽跑：案例子行程先死則驅動器在被殺前寫下 attempt；另以 sleep 1.5 猜時序。產品無誤** | P3 | 案例寫 pid 檔取代牆鐘等待；驅動器先砍並收屍再砍案例行程；舊序必紅、新序綠，未放寬斷言 | fixed：FLK7；`tools/tests/test_openitems_run_died.py` |
+| DEF-200-669 | 2026-11-29 | FLK8：WP-MERGE 合入後 root-infra／windows-compat／macos-compat 三支 CI 紅（skip 天花板 `untagged` 0→1、落款集合漂移；本欄刻意零輪號） | **`RealCarrierE2ETest` 在無主 checkout `.venv` 時整類 skip；CI 結構上沒有 repo `.venv`，恆 skip 並被計成未標籤 skip。產品無誤** | P2 | 無 `.venv` 時沙盒建臨時 venv（`--without-pip --system-site-packages`＋editable `.pth`，Windows／POSIX 佈局分支）讓本類真跑；同卷時跨卷案例不再 skip；未動天花板／落款／豁免表 | fixed：FLK8；`tools/tests/test_autopilot_merge.py` |
 
 > **R41「四方複審裁決總結」敘事段落已搬遷至 [`AutoSDD_Defect_Log_archive_17.md`](AutoSDD_Defect_Log_archive_17.md)（R43 帳本 housekeeping，逐字保全）。**
 
