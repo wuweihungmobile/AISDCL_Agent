@@ -9,7 +9,16 @@ import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import interactive, leases, leases_discover, ledger, sched, snapshot
+from . import (
+    coverage_ledger,
+    coverage_sources,
+    interactive,
+    leases,
+    leases_discover,
+    ledger,
+    sched,
+    snapshot,
+)
 from .cases import Case, CaseContext, discover
 from .driver import EnvMissing
 from .sandbox import REPO
@@ -62,6 +71,16 @@ def _take() -> dict | None:
         return None
 
 
+def _runtime_problem(c: Case, evidences: list[str]) -> str:
+    meta = coverage_sources.case_meta(c.id)
+    wall: dict | None = None
+    try:
+        wall = coverage_sources.params().get("min_wall_seconds")
+    except (OSError, ValueError):
+        wall = None  # 參數檔讀不到：只略過「模組值＝參數檔」那一條，其餘防線照判（CI 鎖兜住參數檔缺席）  # noqa: E501
+    return coverage_ledger.runtime_problem(c.id, evidences, meta, wall)
+
+
 def run_case(c: Case) -> Outcome:
     key = f"{c.fn.__module__.rsplit('.', 1)[-1]}.py::{c.fn.__name__}"
     if key in interactive.UNMIGRATED:  # R217 F5：未改走互動入口的開窗案例不跑（會跳信任框）
@@ -86,6 +105,10 @@ def run_case(c: Case) -> Outcome:
         residue = ctx.close()
     after = _take()  # 一定在 `ctx.close()` 之後（MU-SE-12）：案例自己清掉的東西不算洩漏
     out.evidence, out.notes, out.tokens = ctx.evidences, ctx.notes + residue, ctx.tokens()
+    if out.status == "pass":  # REQ-WP-99／100：空殼案例與等待不足不得拿 PASS
+        why = _runtime_problem(c, out.evidence)
+        if why:
+            out.status, out.detail = "fail", why
     if any(n.startswith("RESIDUE") for n in residue) and out.status == "pass":
         out.status, out.detail = "fail", "清理後仍有殘留：" + "; ".join(residue)
     if before is None or after is None:
@@ -115,7 +138,8 @@ def _preflight() -> tuple[list[str], int | None]:
     return lines, 2
 
 
-def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_path: Path | None = None) -> int:  # noqa: E501
+def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_path: Path | None = None,  # noqa: E501
+        skipped: list[str] | None = None) -> int:
     t0 = time.monotonic()
     head, refuse = _preflight()
     for ln in head:
@@ -154,7 +178,8 @@ def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_
     verdict = "pass" if not failed and not envs else ("env" if not failed else "fail")
     ev = [e for o in outs for e in o.evidence] + ([f"ENV-MISSING {','.join(envs)}"] if envs else [])
     if write_ledger and outs:
-        ledger.append_row(selection, verdict, len(outs), failed + envs, ev, time.monotonic() - t0, ledger_path)  # noqa: E501
+        ledger.append_row(selection, verdict, len(outs), failed + envs, ev, time.monotonic() - t0, ledger_path,  # noqa: E501
+                          executed=[o.case_id for o in outs], skipped=skipped or [])
     print(f"REALVERIFY_VERDICT={'pass' if verdict == 'pass' else 'fail'}{reason} n={len(outs)} fail={failed + envs}")  # noqa: E501
     return 0 if verdict == "pass" else (1 if failed else 2)
 
@@ -179,4 +204,6 @@ def main_run(case_id: str | None, family: str | None, all_: bool, long: bool) ->
         print("REALVERIFY_VERDICT=fail n=0 fail=['no-case-selected']")
         return 3
     sel = case_id or (f"family={family}" if family else "all") + (" +long" if long else "")
-    return run(sel, chosen)
+    everything = select(cases, case_id=case_id, family=family, all_=all_, long=True)
+    skipped = [f"{c.id}(long)" for c in everything if c not in chosen]  # REQ-WP-99：被篩掉者標在帳列同欄  # noqa: E501
+    return run(sel, chosen, skipped=skipped)

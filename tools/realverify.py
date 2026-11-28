@@ -7,6 +7,7 @@
   python tools/realverify.py sweep --abandon <run_id> --why "<至少 8 字>"   人工出口：只把帳記 abandoned
   python tools/realverify.py snapshot --out <檔> | --diff <前> <後> [--tokens <檔>]   唯讀、rc 0
   python tools/realverify.py run --case RV-L1 | --family hooks | --all [--long]
+  python tools/realverify.py coverage [--write | --check | --require-pass]   PRD 全功能 E2E 對照表（rc 0／1）
 末行 `REALVERIFY_VERDICT=pass|fail [reason=orphans|leak] n=… fail=[…]`；rc
 0＝全過、1＝有失敗、2＝環境缺件或孤兒拒跑（如找不到 claude，不算綠）、3＝用法錯誤。
 `run --all` 不含 `sideeffect`／`sideeffect_selftest` 家族（只能 `--family`／`--case` 指名）。
@@ -21,7 +22,7 @@ import argparse
 import sys
 
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作
-from lib.realverify import cli, runner
+from lib.realverify import cli, coverage, runner
 from lib.realverify.driver import EnvMissing, find_claude
 
 
@@ -39,6 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     sn.add_argument("--out", help="寫快照到這個檔")
     sn.add_argument("--diff", nargs=2, metavar=("BEFORE", "AFTER"), help="比對兩份快照")
     sn.add_argument("--tokens", help="--diff 用：每行一個字樣的檔；給了只列含字樣的項")
+    cv = sub.add_parser("coverage", help="PRD 全功能 E2E 對照表（產生／檢查／結案判準）")
+    cv.add_argument("--write", action="store_true", help="產出 docs/06_quality/PRD_E2E_Coverage_Table.md")  # noqa: E501
+    cv.add_argument("--check", action="store_true", help="母體／cases.json／TCS／對照表一致，rc 0／1")  # noqa: E501
+    cv.add_argument("--require-pass", action="store_true", help="R217 結案判準：全部 normal 條目 PASS，rc 0／1")  # noqa: E501
     rp = sub.add_parser("run", help="跑案例")
     g = rp.add_mutually_exclusive_group(required=True)
     g.add_argument("--case")
@@ -49,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.verb == "list":
         print(runner.list_cases())
         return 0
+    if a.verb == "coverage":
+        return coverage.main(write_=a.write, check=a.check, require_pass=a.require_pass)
     if a.verb == "sweep":
         return cli.sweep(dry_run=a.dry_run, legacy=a.legacy, apply=a.apply, abandon=a.abandon, why=a.why)  # noqa: E501
     if a.verb == "snapshot":
