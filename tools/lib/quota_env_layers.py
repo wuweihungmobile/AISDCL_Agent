@@ -50,7 +50,7 @@ def override_active(root: Path, environ: Mapping[str, str] | None = None) -> boo
     變數就能把本機層換成任意檔＝多一條改額度門檻的路。"""
     env = os.environ if environ is None else environ
     return bool(str(env.get(LOCAL_ENV_OVERRIDE, "")).strip()
-                and root.resolve() == repo_root()
+                and root.resolve() == repo_root().resolve()
                 and root.joinpath(".git", *CLONE_MARK).is_file())
 
 
