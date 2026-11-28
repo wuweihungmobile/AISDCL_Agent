@@ -227,3 +227,5 @@
 {"seq":227,"t":"2026-11-28T18:19:56+08:00","kind":"card","by":"main","prop":"PROP-SI-009","rev":1,"digest":"sha256:34911138bcbd8aa087e3647521d154ac8fc200d72c519d825a11a3cef1c3e87a","card_sha256":"sha256:09b03a3b499401d075f8ce20d4b7e7f3bba93fb7a738a839eafff2f5e883600c"}
 {"seq":228,"t":"2026-11-28T21:00:07+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-11-28T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:00 落在黑窗 ['21:00-01:30']"}
 {"seq":229,"t":"2026-11-29T01:30:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-11-28T21:00:00+08:00","reason":"other-driver","detail":"近 30 分鐘內有對話記錄"}
+{"seq":230,"t":"2026-11-29T02:15:12+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-11-28T21:00:00+08:00","reason":"run-open","detail":"已有未關運轉 RUN-SI-018"}
+{"seq":231,"t":"2026-11-29T02:45:03+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-11-28T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=CONTINUE acct=none win=none wk=none cap=2 measured_at=none expires_at=2026-11-29T02:48:02+08:00 vid=bf"}
