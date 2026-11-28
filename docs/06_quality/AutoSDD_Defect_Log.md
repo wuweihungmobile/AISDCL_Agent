@@ -168,6 +168,7 @@
 | DEF-200-664 | 2026-11-28 | WP-SW 第四棒 `test_check_hooks_liveness` 首跑 2 紅（本欄刻意零輪號） | **`windowless_action_problems` 的 `_ACTION_EXEMPT_RE` 在多行窗上無 `re.M`：`# no-window-ok:` 只在窗末行有效，同行註解於多行 Action 無效** | P3 | `_ACTION_EXEMPT_RE` 加 `re.M`，並補多行窗非末行豁免夾具 | fixed：WP-SW 合入窗口；`tools/tests/test_check_hooks_liveness.py::test_the_repo_wide_criterion_honours_a_named_exemption` |
 | DEF-200-665 | 2026-11-29 | WP-MERGE QA 實作審：`carrier.verify_env_override` 探針缺 `Path` import，主樹有 `.env` 時真 merge 必 carrier_divergence（本欄刻意零輪號） | **探針腳本字串用到 `Path` 卻未 import：載具自證在有 `.env` 的主樹上一律失敗** | P1 | 補 import；AT 以真探針載具跑 `.env` 覆寫路徑；合入前修畢 | fixed：WP-MERGE（d6d0fbae）；`tools/lib/autopilot/carrier.py`、`tools/tests/test_autopilot_merge.py` |
 | DEF-200-666 | 2026-11-29 | WP-MERGE QA 實作審：`repin.apply_skip` 把 skip 普查寫成實測值＝工具自行核准新增 skip（本欄刻意零輪號） | **自動重釘對 skip 普查寫實測值而非「只縮不升」：新增 skip 會被工具默默吸收，等於替人核准** | P2 | census 只縮不升，上升即拒寫並大聲失敗；AT／MU 覆蓋 | fixed：WP-MERGE（d6d0fbae）；`tools/lib/autopilot/repin.py`、`tools/tests/test_autopilot_repin.py` |
+| DEF-200-667 | 2026-11-29 | WP-MERGE 合入窗口全套實跑：`test_autopilot_repin.RealCloneE2ETest` 紅，clone 內植入新測試檔後逐檔表未重釘、淨額非 0 也無人擋（本欄刻意零輪號） | **`repin()` 以「漂移檔數 > 0」當重釘條件：新增測試檔只進淨額、不算漂移，乾淨樹上新檔使整段重釘被跳過且不回報** | P2 | 條件改為 `drift 或 淨額≠0`，新檔進逐檔表並照常擋下淨額非 0；真 clone E2E 為回歸鎖 | fixed：WP-MERGE 合入窗口；`tools/lib/autopilot/repin.py`、`tools/tests/test_autopilot_repin.py::RealCloneE2ETest` |
 
 > **R41「四方複審裁決總結」敘事段落已搬遷至 [`AutoSDD_Defect_Log_archive_17.md`](AutoSDD_Defect_Log_archive_17.md)（R43 帳本 housekeeping，逐字保全）。**
 

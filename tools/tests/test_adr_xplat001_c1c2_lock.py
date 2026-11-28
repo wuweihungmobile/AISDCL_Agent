@@ -625,10 +625,10 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_act_local_runner_image.py": 307,
     "test_adr_xplat001_c1c2_lock.py": 9890,
     "test_apply_lock.py": 475,
-    "test_autopilot_hooks.py": 256,
-    "test_autopilot_merge.py": 747,
-    "test_autopilot_push.py": 299,
-    "test_autopilot_repin.py": 235,
+    "test_autopilot_hooks.py": 262,
+    "test_autopilot_merge.py": 756,
+    "test_autopilot_push.py": 303,
+    "test_autopilot_repin.py": 247,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
     "test_bash32_compat.py": 973,
@@ -637,7 +637,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_bootstrap_core.py": 436,
     "test_bootstrap_ps1.py": 160,
     "test_check_archive_required.py": 160,
-    "test_check_defect_log_crossref.py": 3955,
+    "test_check_defect_log_crossref.py": 3956,
     "test_check_gha_action_versions.py": 295,
     "test_check_hooks_liveness.py": 3841,
     "test_check_pending_handoff.py": 397,
@@ -694,7 +694,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_ps_engine_ssot.py": 899,
     "test_python_c_percent_shim.py": 116,
     "test_quota_burndown.py": 300,
-    "test_quota_env_layers.py": 512,
+    "test_quota_env_layers.py": 514,
     "test_quota_pace_floor.py": 338,
     "test_quota_policy.py": 4852,
     "test_quota_reconcile_gap.py": 146,
@@ -3461,7 +3461,7 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "watch +8、hooks_liveness +4、dev_start +4（效能護欄改倍數），加本檔自身漂移 +12。"
      "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
-    ("R214", 193773, 195433, +1660,  # round-label-ok r218wpmg
+    ("R214", 193773, 195467, +1694,  # round-label-ok r218wpmg
      "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
      "的R214 名冊列承接] 同標籤第八十三列（WP-MERGE：自動駕駛合入管線，主控 sid 4290bf58 "
      "核准新增 tools/lib/autopilot 與真載具測試的護欄層淨增，QA 實作審 PASS）："
@@ -3570,7 +3570,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (66921, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (66955, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -3672,7 +3672,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第八十列（r218wpsw）+1630＝65154。第八十一列（r218wpsw2）+79＝65233。"
         "第八十二列（r218wpsw3）+28＝65261。"
         "第八十三列（r218wpmg，WP-MERGE 自動駕駛合入管線，主控 sid 4290bf58 依掌舵者 "
-        "2026-10-31 授權代決與 2026-11-25 真正自動駕駛指令核准）+1660＝66921。"
+        "2026-10-31 授權代決與 2026-11-25 真正自動駕駛指令核准）+1694＝66955。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4547,7 +4547,7 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 _REPIN_LOG_FROZEN_PREFIX_LEN = 430
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "936a67d7c4d502c0d5a3886375dfdb77ba0e764c7513fd49c82797c9b36cd415")
+    "a4a22f716704d1544408a9d013d2ae2f27909b0000eb2b9904021b5f4649968b")
 
 
 def repin_log_history_digest(
@@ -4818,7 +4818,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "1081e19d80c4", "42b85c6e9654", "DEF-200-660"),  # round-label-ok r218wpswledger
     ("R214", "42b85c6e9654", "81b6487bd43d", "DEF-200-660"),  # round-label-ok r218wpsw2ledger
     ("R214", "81b6487bd43d", "c1cb0cb4987b", "DEF-200-663"),  # round-label-ok r218wpsw3ledger
-    ("R214", "c1cb0cb4987b", "936a67d7c4d5", "DEF-200-665"),  # round-label-ok r218wpmgledger
+    ("R214", "c1cb0cb4987b", "a4a22f716704", "DEF-200-665"),  # round-label-ok r218wpmgledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

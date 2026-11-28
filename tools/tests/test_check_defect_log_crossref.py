@@ -3457,7 +3457,8 @@ def _pop_leaked_net_ratchet_env(case: unittest.TestCase) -> None:
     patcher = mock.patch.dict(os.environ)
     patcher.start()
     case.addCleanup(patcher.stop)
-    for _k in (lcg.AUTOSDD_NET_RATCHET_OFF, "CLAUDECODE", "AUTOSDD_UNATTENDED", lcg.PHASE_ENV):  # 人的終端機形狀
+    # 人的終端機形狀
+    for _k in (lcg.AUTOSDD_NET_RATCHET_OFF, "CLAUDECODE", "AUTOSDD_UNATTENDED", lcg.PHASE_ENV):
         os.environ.pop(_k, None)
 
 

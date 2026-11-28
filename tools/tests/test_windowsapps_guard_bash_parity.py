@@ -594,7 +594,7 @@ class TestPickRepoPythonBehavior(unittest.TestCase):
         self.assertIn("連結 worktree", err)
 
     def test_linked_worktree_never_falls_back_to_path_python(self) -> None:
-        """連結 worktree 且主工作樹也沒有 .venv ⇒ 照舊 fail-loud（rc 1），即使 PATH 上有 python 存根。"""
+        """連結 worktree 且主工作樹也沒 .venv ⇒ 照舊 fail-loud（rc 1），即使 PATH 有存根。"""
         body = (
             self._LINKED
             + 'mkdir -p "$tmp/pathbin"\n'

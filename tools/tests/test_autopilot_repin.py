@@ -1,6 +1,7 @@
 """自動重釘（APD §3.2 步驟 4；REQ-AP-MG-01 AC-MG-01g `repin_blocked`）。
 
-受測模組：`tools/lib/autopilot/repin.py`（改寫 `tools/lib/skip_tag_policy.py` 兩張表與 c1c2 逐檔表）。
+受測模組：`tools/lib/autopilot/repin.py`（改寫 `tools/lib/skip_tag_policy.py` 兩張表與
+c1c2 逐檔表）。
 意圖（Rule 9）：下限只准上修、普查照實測、淨額非 0 絕不偽造核准（回 problems）；
 還原任一修法對應 AT 轉紅（MU-RP-1 下限降級、MU-RP-2 淨額不擋；實打皆轉紅）。
 E2E：真 `git clone` 本 repo、植一個含 `self.skipTest` 的新測試檔，真跑 `--print-guard-lines`
@@ -72,14 +73,21 @@ def _commits(c: Path) -> int:
         ["git", "-C", str(c), "rev-list", "--count", "HEAD"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         env={**os.environ, **_GENV},
     )
     return int(r.stdout.strip())
 
 
+def _lines_with(path: Path, needle: str) -> list[str]:
+    """逐行判定（不拿整份檔案當 haystack）：含 needle 的行；空清單＝該字樣不在檔內。"""
+    return [ln for ln in path.read_text(encoding="utf-8").splitlines() if needle in ln]
+
+
 class ApplyTest(unittest.TestCase):
     def test_floor_only_raises(self) -> None:
-        """AC：下限只上修（`int(實測×0.8)`）；實測縮面時不降下限（縮面要紅，不是被自動吞掉）。MU-RP-1。"""
+        """AC：下限只上修（`int(實測×0.8)`）；實測縮面時不降下限（縮面要紅、不被吞掉）。MU-RP-1。"""
         c = _mini_clone(self)
         changed, _ = rp.apply_skip(c, {"files": {"tools/tests": 200, "other": 10}, "census": {}})
         src = (c / rp.SKIP_POLICY).read_text(encoding="utf-8")
@@ -121,11 +129,14 @@ class ApplyTest(unittest.TestCase):
         c = _mini_clone(self)
         _, missing = rp.apply_skip(c, {"census": {"tools/tests": {"brand-new-class": 2}}})
         self.assertEqual(len(missing), 1)
-        self.assertNotIn("brand-new-class", (c / rp.SKIP_POLICY).read_text(encoding="utf-8"))
+        self.assertEqual([], _lines_with(c / rp.SKIP_POLICY, "brand-new-class"))
 
     def test_guard_table_block_replaced_surgically(self) -> None:
         c = _mini_clone(self)
-        new = '_FROZEN_GUARD_LINES: dict[str, int] = {\n    "a.py": 1,\n    "b.py": 9,\n    "c.py": 3,\n}\n'
+        new = (
+            "_FROZEN_GUARD_LINES: dict[str, int] = {\n"
+            '    "a.py": 1,\n    "b.py": 9,\n    "c.py": 3,\n}\n'
+        )
         self.assertTrue(rp.apply_guard_table(c, new))
         src = (c / rp.C1C2).read_text(encoding="utf-8")
         self.assertTrue(src.startswith("X = 1\n") and src.endswith("Y = 2\n"))
@@ -158,7 +169,7 @@ class RepinTest(unittest.TestCase):
             problems = rp.repin(c, {})
         self.assertTrue(any("+49" in p for p in problems))
         self.assertGreaterEqual(sum("未涵蓋" in p for p in problems), len(rp.UNSUPPORTED))
-        self.assertNotIn("_GUARD_LINES_REPIN_LOG", (c / rp.C1C2).read_text(encoding="utf-8"))
+        self.assertEqual([], _lines_with(c / rp.C1C2, "_GUARD_LINES_REPIN_LOG"))
 
     def test_nothing_to_pin_makes_no_commit(self) -> None:
         """沒有任何可套值 ⇒ 不產空提交（git 自己也拒絕空提交，所以「永遠提交」是等價突變）。"""
@@ -192,6 +203,8 @@ class RealCloneE2ETest(unittest.TestCase):
             ["git", "clone", "-q", "--no-hardlinks", str(_REPO), str(clone)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=env,
         )
         self.assertEqual(r.returncode, 0, r.stderr[-300:])
@@ -221,10 +234,9 @@ class RealCloneE2ETest(unittest.TestCase):
         n0 = _commits(clone)
         problems = rp.repin(clone, env)
         self.assertEqual(_commits(clone), n0 + 1, "逐檔表重釘必須落成 clone 內的提交")
-        policy = (clone / rp.SKIP_POLICY).read_text(encoding="utf-8")
         want = after["census"]["tools/tests"]["runtime-skipTest"]
         # 新增 skip 站點＝census 上升：不得被自動寫進棘輪，必須擋下並列出
-        self.assertNotIn(f'"runtime-skipTest": {want},', policy)
+        self.assertEqual([], _lines_with(clone / rp.SKIP_POLICY, f'"runtime-skipTest": {want},'))
         self.assertTrue(any("高於上限" in p for p in problems), problems)
         table = (clone / rp.C1C2).read_text(encoding="utf-8")
         self.assertIn('"test_zz_repin_sample.py"', table)  # 逐檔表長出新檔

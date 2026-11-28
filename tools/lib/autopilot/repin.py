@@ -181,7 +181,7 @@ def repin(clone: Path, env: Mapping[str, str]) -> list[str]:
     net, drift, block, rc = guard_table(clone, env)
     if rc != 0:
         problems.append(f"--print-guard-lines rc={rc}：c1c2 逐檔表無法重量")
-    elif block and drift:
+    elif block and (drift or net != 0):  # 新檔只進淨額、不算「漂移」：只看 drift 會整段跳過
         if apply_guard_table(clone, block):
             applied.append(f"_FROZEN_GUARD_LINES 逐檔表（漂移 {drift} 支、淨額 {net:+d}）")
         if net != 0:

@@ -71,7 +71,13 @@ def find_bash() -> str | None:
     cands = [shutil.which("bash") or ""]
     try:
         exec_path = subprocess.run(
-            ["git", "--exec-path"], capture_output=True, text=True, timeout=20, creationflags=_NOWIN
+            ["git", "--exec-path"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+            creationflags=_NOWIN,
         ).stdout.strip()
         if exec_path:
             root = Path(exec_path).parents[2]

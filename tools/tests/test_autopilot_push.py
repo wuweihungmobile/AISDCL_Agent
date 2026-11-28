@@ -1,7 +1,8 @@
 """推送範圍棘輪、推送閘、逃生口族（TCS-Autopilot-20261125 §2.3 `CR::`／`PS::`；REQ-AP-G1-01～04）。
 
-真 git 於拋棄式 repo；`sessionctl quota`／pre-push／`git push` 以縫注入（AC-G1-02c 明文）。受測模組：
-`tools/lib/ledger_closing_guards.py`、`tools/lib/human_escape.py`、`tools/lib/autopilot/pushgate.py`。
+真 git 於拋棄式 repo；`sessionctl quota`／pre-push／`git push` 以縫注入（AC-G1-02c 明文）。
+受測模組：`tools/lib/ledger_closing_guards.py`、`tools/lib/human_escape.py`、
+`tools/lib/autopilot/pushgate.py`。
 意圖（Rule 9）：前綴推送放行與「比 `<local_sha>` 不比工作樹／HEAD」是同一件事，MU-G1-1 還原即紅。
 """
 
@@ -36,7 +37,10 @@ _GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_SYSTEM": os.devnull,
 }
-HEAD = "| ID | 日期 | 發現情境 | 現象與證據 | 嚴重度 | 分流去向 | 狀態 |\n|---|---|---|---|---|---|---|\n"
+HEAD = (
+    "| ID | 日期 | 發現情境 | 現象與證據 | 嚴重度 | 分流去向 | 狀態 |\n"
+    "|---|---|---|---|---|---|---|\n"
+)
 
 
 def _row(i: str, status: str) -> str:
@@ -132,7 +136,7 @@ class PushRangeRatchetTest(unittest.TestCase):
         self.assertIn("只出聲", buf.getvalue())
 
     def test_prefix_push_allowed_despite_worktree_tail(self) -> None:
-        """AC-G1-01d（F-05）：工作樹與 HEAD 含尾端新未結列，stdin 的 local＝尾端父提交 ⇒ 淨額 0 放行。"""
+        """AC-G1-01d（F-05）：工作樹與 HEAD 含尾端新未結列，local＝尾端父提交 ⇒ 淨額 0 放行。"""
         r = Repo(self)
         base = r.git("rev-parse", "HEAD")
         c1 = r.commit({"code.py": "x = 1\n"}, "fix body")
@@ -143,7 +147,7 @@ class PushRangeRatchetTest(unittest.TestCase):
         self.assertNotEqual(r.problems(c2, base), [], "整段推送必須擋（工作樹與 HEAD 都含尾端）")
 
     def test_multi_ref_stdin(self) -> None:
-        """AC-G1-01e：兩行 stdin（一行淨額 0、一行 >0）⇒ 逐 ref 判，阻斷且訊息列出淨額 >0 那一 ref（MU-G1-4）。"""
+        """AC-G1-01e：兩行 stdin（淨額 0／>0 各一）⇒ 逐 ref 判，阻斷並列出 >0 的 ref（MU-G1-4）。"""
         r = Repo(self)
         base = r.git("rev-parse", "HEAD")
         c1 = r.commit(
@@ -155,7 +159,7 @@ class PushRangeRatchetTest(unittest.TestCase):
         self.assertIn("refs/heads/b", bad[0])
 
     def test_off_ignored_under_claudecode(self) -> None:
-        """AC-G1-03a：`CLAUDECODE`／`AUTOSDD_UNATTENDED`＋OFF ⇒ 照常判並出聲；兩者皆無＋OFF ⇒ 放行（MU-G1-3）。"""
+        """AC-G1-03a：`CLAUDECODE`／`AUTOSDD_UNATTENDED`＋OFF ⇒ 照常判並出聲；皆無＋OFF ⇒ 放行。"""
         r = Repo(self)
         base = r.git("rev-parse", "HEAD")
         c1 = r.commit(
@@ -172,7 +176,7 @@ class PushRangeRatchetTest(unittest.TestCase):
             self.assertEqual(r.problems(c1, base), [], "人的終端機：照舊放行")
 
     def test_new_branch_and_delete_ref_semantics(self) -> None:
-        """AC-G1-01c 的判準側：local 全零（刪 ref）⇒ `ratchet_cli` 跳過、不判；BASE 讀不到 ⇒ fail-open 出聲。"""
+        """AC-G1-01c 判準側：local 全零（刪 ref）⇒ 跳過不判；BASE 讀不到 ⇒ fail-open 出聲。"""
         r = Repo(self)
         env = {lcg.LOCAL_ENV: pg.ZERO, lcg.BASE_ENV: "x", lcg.PHASE_ENV: "push"}
         with mock.patch.dict(os.environ, env):
@@ -197,7 +201,7 @@ class HumanEscapeTest(unittest.TestCase):
         self.assertIn("AUTOSDD_SNAPSHOT_GATE_OFF", he.HUMAN_ONLY_ESCAPES)
 
     def test_family_reads_only_via_predicate(self) -> None:
-        """AC-G1-04b（MU-G1-6）：族成員名稱字串常數只准出現在 `human_escape.py`（其餘一律經它判斷）。"""
+        """AC-G1-04b（MU-G1-6）：族成員名稱字串常數只准出現在 `human_escape.py`（其餘經它判斷）。"""
         names, hits = set(he.HUMAN_ONLY_ESCAPES), []
         for root in (_REPO / "tools", _REPO / ".claude" / "hooks"):
             for path in root.rglob("*.py"):
@@ -246,7 +250,7 @@ class PushGateTest(unittest.TestCase):
         return v, pushed, home
 
     def test_prefix_push_on_net_positive(self) -> None:
-        """AC-G1-02a：尾端提交含新未結列 ⇒ net_positive＋prefix＝尾端父提交、產修復任務書、先推前綴。"""
+        """AC-G1-02a：尾端提交含新未結列 ⇒ net_positive＋prefix＝尾端父提交、產任務書、先推前綴。"""
         r, _ = _push_world(self)
         c1 = r.commit({"code.py": "x = 1\n"}, "fix body")
         r.commit(

@@ -1,8 +1,9 @@
-"""`tools/git-hooks/pre-push` 逐 ref 棘輪與 `post-merge` 唯讀分支的驗收（守衛面：與 hook 同 commit）。
+"""`tools/git-hooks/pre-push` 逐 ref 棘輪與 `post-merge` 唯讀分支的驗收（與 hook 同 commit）。
 
-覆蓋 TCS-Autopilot-20261125：AC-G1-01c／01e、E2E-AP-G1-01（真 `git push` 對拋棄式 bare remote 觸發真
-hook 片段）、AC-MG-03h③／MU-MG-17（post-merge 在覆寫生效時只體檢、不呼叫 `--fix`、rc 0）。
-受測檔：`tools/git-hooks/pre-push`（取 `autopilot-ratchet` 標記區塊原文）、`tools/git-hooks/post-merge`、
+覆蓋 TCS-Autopilot-20261125：AC-G1-01c／01e、E2E-AP-G1-01（真 `git push` 對拋棄式 bare remote
+觸發真 hook 片段）、AC-MG-03h③／MU-MG-17（post-merge 在覆寫生效時只體檢、不呼叫 `--fix`、rc 0）。
+受測檔：`tools/git-hooks/pre-push`（取 `autopilot-ratchet` 標記區塊原文）、
+`tools/git-hooks/post-merge`、
 `tools/lib/autopilot/pushgate.py`。誠實劃界：不在測試裡起整支 pre-push（它會跑全套守門與單元測試）；
 片段原文逐字取自真 hook，迴圈殼（`while read`、base 回退）照抄 hook 同形，兩者由本檔的同形斷言互鎖。
 """
@@ -36,7 +37,10 @@ _GIT_ENV = {
     "GIT_CONFIG_SYSTEM": os.devnull,
 }
 LEDGER = pg.LEDGER_REL
-HEAD = "| ID | 日期 | 發現情境 | 現象與證據 | 嚴重度 | 分流去向 | 狀態 |\n|---|---|---|---|---|---|---|\n"
+HEAD = (
+    "| ID | 日期 | 發現情境 | 現象與證據 | 嚴重度 | 分流去向 | 狀態 |\n"
+    "|---|---|---|---|---|---|---|\n"
+)
 
 
 def _row(i: str, status: str) -> str:
@@ -54,7 +58,7 @@ def _posix(path: Path | str) -> str:
 
 
 class PrePushRatchetSnippetTest(unittest.TestCase):
-    """真 `git push` → 真 hook 片段 → `tools/autopilot.py ratchet`（E2E-AP-G1-01、AC-G1-01c／01e）。"""
+    """真 `git push` → 真 hook 片段 → `tools/autopilot.py ratchet`（E2E-AP-G1-01、AC-G1-01c）。"""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -70,8 +74,8 @@ class PrePushRatchetSnippetTest(unittest.TestCase):
             self.root / "holder",
         )
         holder.mkdir()
-        # holder/tools ⇒ 真 tools（junction／symlink）：hook 片段的 $TOPLEVEL/tools/autopilot.py 找得到入口，
-        # 而 `git rev-parse --show-toplevel`（入口讀被推送 repo）仍指向 work。
+        # holder/tools ⇒ 真 tools（junction／symlink）：hook 片段的 $TOPLEVEL/tools/autopilot.py
+        # 找得到入口，而 `git rev-parse --show-toplevel`（入口讀被推送 repo）仍指向 work。
         cr.link_venv(holder / "x", _REPO / "tools") if False else self._link(
             holder / "tools", _REPO / "tools"
         )
@@ -90,7 +94,8 @@ class PrePushRatchetSnippetTest(unittest.TestCase):
             '  [ -z "${local_ref:-}" ] && continue\n'
             '  if [ "$local_sha" = "$ZERO" ]; then continue; fi\n'
             '  base="$remote_sha"\n'
-            '  if [ "$remote_sha" = "$ZERO" ]; then base="$(git merge-base origin/main "$local_sha")"; fi\n'
+            '  if [ "$remote_sha" = "$ZERO" ]; then '
+            'base="$(git merge-base origin/main "$local_sha")"; fi\n'
             f"{_snippet()}"
             "done\n"
             'exit "$ratchet_rc"\n',
@@ -143,7 +148,7 @@ class PrePushRatchetSnippetTest(unittest.TestCase):
         return self._git(self.remote, "rev-parse", "refs/heads/main").stdout.strip()
 
     def test_whole_push_blocked_prefix_push_allowed(self) -> None:
-        """E2E-AP-G1-01：工作樹與 HEAD 含尾端新列——整段推被擋（remote 不動）、前綴推放行（remote＝前綴）。"""
+        """E2E-AP-G1-01：工作樹與 HEAD 含尾端新列——整段推被擋（remote 不動）、前綴推放行。"""
         c1 = self._commit({"code.py": "x = 1\n"}, "fix body")
         self._commit(
             {LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "ledger tail"
@@ -180,7 +185,7 @@ class PrePushRatchetSnippetTest(unittest.TestCase):
         self.assertEqual(gone.returncode, 0, gone.stderr)  # 刪 ref：跳過、不判
 
     def test_snippet_shape_matches_the_real_hook(self) -> None:
-        """同形互鎖：真 hook 迴圈裡有該區塊、`ratchet_rc` 初始化與早退段都在，且入口路徑不以字面寫出。"""
+        """同形互鎖：真 hook 迴圈有該區塊、`ratchet_rc` 初始化與早退段，入口路徑不寫字面。"""
         self.assertIn("ratchet_rc=0", _PREPUSH)
         self.assertIn('if [ "$ratchet_rc" -ne 0 ]; then', _PREPUSH)
         self.assertIn("</dev/null", _snippet())
@@ -214,7 +219,8 @@ class PostMergeReadOnlyOverrideTest(unittest.TestCase):
         self.fixlog = r / "fix.log"
         (r / "tools" / "lib" / "quota_policy.py").write_text(
             "import sys\n"
-            f"if '--fix' in sys.argv:\n    open({str(self.fixlog)!r}, 'a').write('fix\\n')\n    sys.exit(0)\n"
+            "if '--fix' in sys.argv:\n"
+            f"    open({str(self.fixlog)!r}, 'a').write('fix\\n')\n    sys.exit(0)\n"
             "print('  [redundant] .env:1 X=1：與下一層相同')\nsys.exit(1)\n",
             encoding="utf-8",
         )

@@ -17,10 +17,7 @@ from pathlib import Path
 _TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
-
+import _stdio_utf8  # noqa: E402, F401  # stdio UTF-8 唯一實作（import 期即生效）
 from lib.autopilot import merge as _merge  # noqa: E402
 from lib.autopilot import pushgate  # noqa: E402
 from lib.autopilot import repin as _repin  # noqa: E402

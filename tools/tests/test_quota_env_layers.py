@@ -473,21 +473,23 @@ class TestLocalEnvOverrideForAutopilotClone(_CleanEnvCase):
             self.assertEqual(L.local_env_path(other, env), other / ".env")          # 非預設 root
         bare, main_env2 = self._clone_root(marker=False)                           # 標記缺
         with mock.patch.object(L, "repo_root", return_value=bare):
-            self.assertEqual(L.local_env_path(bare, {L.LOCAL_ENV_OVERRIDE: str(main_env2)}), bare / ".env")
+            env2 = {L.LOCAL_ENV_OVERRIDE: str(main_env2)}
+            self.assertEqual(L.local_env_path(bare, env2), bare / ".env")
 
     def test_layer_order_is_unchanged_when_override_is_active(self) -> None:
         root, main_env = self._clone_root()
         with mock.patch.object(L, "repo_root", return_value=root), \
                 mock.patch.dict(os.environ, {L.LOCAL_ENV_OVERRIDE: str(main_env)}):
-            self.assertEqual(L.merged_file_env(root)[_HALT], "61")                  # 覆寫檔贏 env.shared
+            self.assertEqual(L.merged_file_env(root)[_HALT], "61")  # 覆寫檔贏 env.shared
             report = "\n".join(L.diagnose(root, os.environ).out)
-            self.assertIn(f"{_HALT:<44} = 61〔.env〕", report)                        # 來源標籤仍是 .env
+            self.assertIn(f"{_HALT:<44} = 61〔.env〕", report)  # 來源標籤仍是 .env
             with mock.patch.dict(os.environ, {_HALT: "55"}):
-                self.assertEqual(L.diagnose(root, os.environ).out.count(f"  {_HALT:<44} = 55〔process-env〕"), 1)
+                out = L.diagnose(root, os.environ).out
+                self.assertEqual(out.count(f"  {_HALT:<44} = 55〔process-env〕"), 1)
 
     def test_fix_refuses_to_write_the_main_env(self) -> None:
         root, main_env = self._clone_root()
-        main_env.write_text(f"{_HALT}=70\n", encoding="utf-8")                      # 與 shared 相同＝redundant＝可修
+        main_env.write_text(f"{_HALT}=70\n", encoding="utf-8")  # 與 shared 相同＝redundant＝可修
         before = main_env.read_bytes()
         with mock.patch.object(L, "repo_root", return_value=root), \
                 mock.patch.dict(os.environ, {L.LOCAL_ENV_OVERRIDE: str(main_env)}), \

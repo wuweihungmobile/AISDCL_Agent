@@ -106,4 +106,5 @@
 
 - **DEF-200-665（P1）**：`tools/lib/autopilot/carrier.py::verify_env_override` 的探針腳本字串用到 `Path` 卻未 import，主樹有 `.env` 時真 merge 的載具自證必 carrier_divergence。QA 實作審抓到，d6d0fbae 合入前修畢。
 - **DEF-200-666（P2）**：`tools/lib/autopilot/repin.py::apply_skip` 把 skip 普查寫成實測值，等於工具自行核准新增 skip。修為只縮不升，上升即拒寫並大聲失敗。QA 複審 PASS。
+- **DEF-200-667（P2，合入窗口全套實跑才現形）**：`repin()` 以「漂移檔數 > 0」當重釘條件，乾淨樹上新增測試檔只進淨額、不算漂移，整段重釘被靜默跳過。條件改為 `drift 或 淨額≠0`；真 clone E2E（`RealCloneE2ETest`）為回歸鎖。同批修正新程式碼對既有棘輪的違規：`tools/autopilot.py` 改用 stdio SSOT、五處 `text=True` 補 encoding、51 條新過長行折行、整份文件 `assertNotIn` 改逐行判定、POSIX 絕對路徑字面值改共用變數；`MIN_TESTS` 8276→8448、tools/tests 掃描面下限 148→152／159→189、ONBOARDING 兩格回填。
 - **理論洞清單（P4：不開缺陷列、無暴露證據，登記不立輪）**：①合併鎖（`locks.py`）沒有 pid 存活驗證，持鎖行程被殺後鎖需人工清；②「套完變空但 patch-id 不同」時保守保留分支、不自動刪（偏安全，代價是多留一支分支）；③D7 理論洞：見 WP-MERGE 規格〈D7〉節，屬設計取捨，無真實語料命中。

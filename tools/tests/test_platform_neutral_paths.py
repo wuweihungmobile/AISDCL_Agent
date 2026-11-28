@@ -506,7 +506,7 @@ def _tmpdir_scan_roots() -> list[tuple[Path, bool, int]]:
     return [
         # 🔴 2026-10-25 重釘 89→109（SelfImproving P3 六支新檔，實測 115，過腐化上界 111；
         # 腐化上界逐字指示，照填不推算）。
-        (_TESTS_DIR, False, 159),  # 2026-11-21 重釘 133→159（S1 新鎖檔，實測 167）
+        (_TESTS_DIR, False, 189),  # 2026-11-29 重釘 159→189（WP-MERGE 合入後，實測 199）
         (_REPO_ROOT / "AISDLC_SDD" / "scripts" / "tests", False, 28),  # 實測 29
         (_REPO_ROOT / "AutoClaude" / "tests", True, 319),  # 2026-11-21 重釘 268→319（實測 336）
         (_latest_fsm_tests_dir(), True, 74),                           # 實測 78
