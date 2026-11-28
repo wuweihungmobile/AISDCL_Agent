@@ -101,3 +101,9 @@
 - **成因（載具，非 conftest 產品碼）**：記錄器 `pytest_runtest_logreport` 以 `PYTEST_XDIST_WORKER` 當檔名後綴、每 worker 一檔。但 xdist controller 會把 worker 傳回的報告再 replay 一次呼叫同一 hook，且 controller 繼承外層環境：外層 CI 以 `-n auto` 跑、本測試落在外層 gw1 上時，內層 controller 的標籤也是 gw1，於是把全部 nodeid 寫進與真 gw1 worker 同一個檔，兩個行程同檔 append 交錯（丟行、截斷成 `al`）。丟掉 c1 在 gw1 檔的紀錄後，c1 只剩真 worker 的標籤、c2 卻是 controller 的假 gw1 標籤，判成分到不同 worker。取證：外層設 `PYTEST_XDIST_WORKER=gw1` 後內層 `.gw1` 檔含重複行（c3、o2 各兩筆，c1／c2／o1 為 controller replay），`.gw0` 檔正常。
 - **修法**：記錄器只記自己真的執行該測試的行程（worker 自己的報告沒有 `node` 屬性，controller replay 的有）；測試顯式 `monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")` 重現外層 xdist 情境，並斷言五支測試各被記錄恰一次。沒加 retry、skip，沒動斷言語意、沒改 `-p no:xdist`。
 - **紅綠自證**：記錄器的 `node` 判斷暫改 `False and …`（等同舊載具）⇒ 新斷言必紅（`AssertionError: [... 重複 nodeid ...]`）；還原 ⇒ 該檔 6 支序列綠，`-n 3 --dist loadgroup` 連跑 12 次 0 失敗。
+
+## M 項：WP-MERGE 合入窗口（DEF-200-665／666 與〈理論洞清單〉）
+
+- **DEF-200-665（P1）**：`tools/lib/autopilot/carrier.py::verify_env_override` 的探針腳本字串用到 `Path` 卻未 import，主樹有 `.env` 時真 merge 的載具自證必 carrier_divergence。QA 實作審抓到，d6d0fbae 合入前修畢。
+- **DEF-200-666（P2）**：`tools/lib/autopilot/repin.py::apply_skip` 把 skip 普查寫成實測值，等於工具自行核准新增 skip。修為只縮不升，上升即拒寫並大聲失敗。QA 複審 PASS。
+- **理論洞清單（P4：不開缺陷列、無暴露證據，登記不立輪）**：①合併鎖（`locks.py`）沒有 pid 存活驗證，持鎖行程被殺後鎖需人工清；②「套完變空但 patch-id 不同」時保守保留分支、不自動刪（偏安全，代價是多留一支分支）；③D7 理論洞：見 WP-MERGE 規格〈D7〉節，屬設計取捨，無真實語料命中。

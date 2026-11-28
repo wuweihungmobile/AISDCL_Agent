@@ -166,6 +166,8 @@
 | DEF-200-662 | 2026-11-28 | WP-SW 第一版 crashguard 測試覆寫真 `%TEMP%\AUTOSDD_ATTENTION.md`（本欄刻意零輪號） | **測試密閉缺陷：crashguard `alert` 寫真暫存目錄的注意紙，單元測試未隔離** | P3 | 測試 patch tempdir 到沙盒；E2E 載具以沙盒 .ps1 包住原 Action 先設沙盒 TEMP／TMP（DES §24.15 第 10 項） | fixed：WP-SW；`tools/tests/test_sessionctl_crashguard.py` |
 | DEF-200-663 | 2026-11-28 | watch 額度閂鎖連發兩型：同鍵重發（13:37:51／13:38:15，vid c00347a9）、`acct=none`↔帳號翻轉重發（18:49／18:52）（本欄刻意零輪號） | **watch 額度閂鎖判準對同一 reset 窗同一帶不穩：鍵含帳號欄時 `none`↔帳號翻轉被當新事件，且同鍵可重發** | P3 | `quota_latch` 視帳號量不到為與已知帳號相容（兩已知帳號不同才算換帳號）；同鍵重發型痕跡不足無法重現，再現時另立 | fixed：WP-SW 合入窗口（acct 翻轉型）；`keepwarm.py::quota_latch`、`test_sessionctl_watch.py` |
 | DEF-200-664 | 2026-11-28 | WP-SW 第四棒 `test_check_hooks_liveness` 首跑 2 紅（本欄刻意零輪號） | **`windowless_action_problems` 的 `_ACTION_EXEMPT_RE` 在多行窗上無 `re.M`：`# no-window-ok:` 只在窗末行有效，同行註解於多行 Action 無效** | P3 | `_ACTION_EXEMPT_RE` 加 `re.M`，並補多行窗非末行豁免夾具 | fixed：WP-SW 合入窗口；`tools/tests/test_check_hooks_liveness.py::test_the_repo_wide_criterion_honours_a_named_exemption` |
+| DEF-200-665 | 2026-11-29 | WP-MERGE QA 實作審：`carrier.verify_env_override` 探針缺 `Path` import，主樹有 `.env` 時真 merge 必 carrier_divergence（本欄刻意零輪號） | **探針腳本字串用到 `Path` 卻未 import：載具自證在有 `.env` 的主樹上一律失敗** | P1 | 補 import；AT 以真探針載具跑 `.env` 覆寫路徑；合入前修畢 | fixed：WP-MERGE（d6d0fbae）；`tools/lib/autopilot/carrier.py`、`tools/tests/test_autopilot_merge.py` |
+| DEF-200-666 | 2026-11-29 | WP-MERGE QA 實作審：`repin.apply_skip` 把 skip 普查寫成實測值＝工具自行核准新增 skip（本欄刻意零輪號） | **自動重釘對 skip 普查寫實測值而非「只縮不升」：新增 skip 會被工具默默吸收，等於替人核准** | P2 | census 只縮不升，上升即拒寫並大聲失敗；AT／MU 覆蓋 | fixed：WP-MERGE（d6d0fbae）；`tools/lib/autopilot/repin.py`、`tools/tests/test_autopilot_repin.py` |
 
 > **R41「四方複審裁決總結」敘事段落已搬遷至 [`AutoSDD_Defect_Log_archive_17.md`](AutoSDD_Defect_Log_archive_17.md)（R43 帳本 housekeeping，逐字保全）。**
 
