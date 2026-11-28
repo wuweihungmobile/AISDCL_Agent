@@ -231,6 +231,7 @@ class PushGateTest(unittest.TestCase):
     def test_prefix_none_when_tail_not_ledger(self) -> None:
         """AC-G1-02d（MU-G1-5）：尾端提交不是純帳本提交 ⇒ prefix=none、不推任何一點。"""
         r, _ = _push_world(self)
+        r.commit({"first.py": "y = 0\n"}, "earlier work")   # 父提交≠base，才分得出「驗尾端」與「一律取父」
         r.commit({"code.py": "x = 1\n", LEDGER: HEAD + _row("DEF-1-001", "fixed") + _row("DEF-1-002", "open")}, "mix")
         (verdict, line), pushed, home = self._push(r)
         self.assertEqual((verdict, pushed), ("net_positive", []))

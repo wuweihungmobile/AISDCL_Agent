@@ -143,8 +143,8 @@ class MergeTest(unittest.TestCase):
         wt2 = w.agent("worktree-agent-z")
         w.commit(wt2, {"agent.txt": "x\n", "z.txt": "z\n"}, "same+more")
         w.commit(w.main, {"z.txt": "z\n", "agent.txt": "x\n"}, "same content, different commit")
-        res3, _ = w.run("worktree-agent-z")
-        self.assertIn(res3.verdict, ("ok", "noop"), res3)
+        res3, suite3 = w.run("worktree-agent-z")
+        self.assertEqual((res3.verdict, suite3.calls), ("noop", []), res3)   # patch-id 相同 ⇒ 不重複套用
 
     def test_red_suite_keeps_main(self) -> None:
         """AC-MG-01c：全套紅 ⇒ red、主樹 HEAD 不動（MU-MG-2：紅時仍 ff）。"""
