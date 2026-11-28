@@ -598,7 +598,7 @@ class RealCarrierE2ETest(unittest.TestCase):
 
     @classmethod
     def _build_sandbox_venv(cls) -> Path:
-        """主 checkout 沒有 `.venv`（CI 結構上就沒有）時，在沙盒建最小臨時 venv 讓本類真跑、不 skip。
+        """主 checkout 沒有 `.venv`（CI 結構上沒有）時，沙盒建最小臨時 venv 讓本類真跑、不 skip。
 
         `--without-pip`：載具只需要「有直譯器的 venv 目錄」（pre-push 認 clone 根 `.venv` 連結，
         自證 `import autoclaude, lib.quota_policy`）。`--system-site-packages`：真 clone 的
