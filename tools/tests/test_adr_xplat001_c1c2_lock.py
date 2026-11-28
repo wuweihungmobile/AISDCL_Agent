@@ -3472,8 +3472,8 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
     ("R214", 195467, 195492, +25,  # round-label-ok r218flk7
      "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
      "的R214 名冊列承接] 同標籤第八十四列（FLK7：DEF-200-668 run_died 真行程 E2E 的殺序競態）："
-     "test_openitems_run_died +14（驅動器先砍再砍案例子行程、等案例 pid 檔取代牆鐘等待）、加本檔自身漂移 +11，"
-     "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "test_openitems_run_died +14（驅動器先砍再砍案例子行程、等案例 pid 檔取代牆鐘等待）"
+     "、加本檔自身漂移 +11，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
