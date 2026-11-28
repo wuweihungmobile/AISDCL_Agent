@@ -775,7 +775,9 @@ _SITE_CLASS_CENSUS: dict[str, dict[str, int]] = {
         # 🔴 R218 收尾重釘 `runtime-skipTest` 35→36（**非放寬**）：新增 `test_openitems_run_died.py`
         # 函式體內 `self.skipTest("這個平台量不到開機時間…")`——量不到開機時間時 fail-safe 路徑
         # 已由同檔其他案例覆蓋，明說跳過而非假綠。
-        "runtime-skipTest": 38,
+        # DEF-200-669（FLK8）重釘 38→37（**縮減、非放寬**）：`test_autopilot_merge.py`
+        # 跨卷案例同卷時照跑、不再 `self.skipTest(...)`——站點消失＝讓測試真的跑。
+        "runtime-skipTest": 37,
         "unclassified": 0,
     },
     # 🔴 R81 包 F 重釘 `windows-only` 9→10：並行包在
