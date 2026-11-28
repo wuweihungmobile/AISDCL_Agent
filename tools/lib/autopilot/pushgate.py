@@ -1,0 +1,187 @@
+"""`autopilot push`＋推送範圍棘輪的 pre-push 入口（APD §4；REQ-AP-G1-01、G1-02）。
+
+判決只讀 `sessionctl quota --json` 的 `action`（QV 設計）；淨額棘輪比的是 pre-push stdin 的
+`<local_sha>` 對 `<remote_sha>`（不讀工作樹、不讀 HEAD）；帳本變更在尾端單一提交（`ledgersplit`）⇒
+淨額 > 0 時 `prefix`＝尾端提交的父提交，先推修復本體、帳本尾端留本地。
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import carrier as cr
+from . import outcome
+from .ledgersplit import is_ledger
+
+ZERO = "0" * 40
+LEDGER_REL = "docs/06_quality/AutoSDD_Defect_Log.md"
+_NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def net_problems(root: Path, local: str, base: str, ref: str = "") -> list[str]:
+    """推送範圍淨額棘輪（回問題清單；空＝放行）。pre-push 逐 ref 與 `push` 共用同一個判準。"""
+    import check_defect_log_crossref as m  # tools/ 在 sys.path（`tools/autopilot.py` 所在）
+    from lib import ledger_closing_guards as lcg
+
+    keys = {lcg.PHASE_ENV: "push", lcg.LOCAL_ENV: local, lcg.BASE_ENV: base, lcg.REF_ENV: ref}
+    saved = {k: os.environ.get(k) for k in keys}
+    os.environ.update(keys)
+    try:
+        return lcg.net_new_vs_closed_problems(
+            root,
+            root / LEDGER_REL,
+            {},
+            m._table_layout,
+            m._row_cells,
+            m._classify,
+            m._ROW_RE,
+            m._ID_RE,
+            block=True,
+        )
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def ratchet_cli(argv: list[str], root: Path) -> int:
+    """pre-push 逐 ref 呼叫一次：環境已帶 PHASE／LOCAL／BASE／REF；local 全零（刪 ref）跳過。"""
+    local = os.environ.get("AUTOSDD_NET_RATCHET_LOCAL", "")
+    base = os.environ.get("AUTOSDD_NET_RATCHET_BASE", "")
+    if not local or local == ZERO:
+        return 0
+    problems = net_problems(root, local, base, os.environ.get("AUTOSDD_NET_RATCHET_REF", ""))
+    for p in problems:
+        print(f"[pre-push ratchet] ❌ {p}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+def prefix_for(g: cr.Git, head: str, base: str) -> str | None:
+    """尾端提交是純帳本提交 ⇒ 它的父提交；否則 `None`（帳本未剝離，不推任何一點）。"""
+    files = [
+        p
+        for p in g.out(
+            "-c",
+            "core.quotepath=false",
+            "diff-tree",
+            "--no-commit-id",
+            "--name-only",
+            "-r",
+            "-z",
+            head,
+        ).split("\0")
+        if p
+    ]
+    if not files or not all(is_ledger(p) for p in files):
+        return None
+    parent = g.out("rev-parse", f"{head}^")
+    return parent if parent and parent != base else None
+
+
+def quota_action(root: Path) -> str:
+    """`sessionctl quota --json` 的 `action`；取不到一律 `UNKNOWN`（不推）。"""
+    import json
+
+    proc = subprocess.run(
+        [sys.executable, str(root / "tools" / "sessionctl.py"), "quota", "--json"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        creationflags=_NOWIN,
+    )
+    try:
+        return str(json.loads(proc.stdout.strip().splitlines()[-1]).get("action", "UNKNOWN"))
+    except (ValueError, IndexError, AttributeError):
+        return "UNKNOWN"
+
+
+def write_brief(home: Path | None, kind: str, title: str, lines: list[str]) -> Path:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")  # noqa: UP017
+    path = outcome.state_dir(home) / f"{kind}-{stamp}.md"
+    path.write_text(
+        f"# {title}\n\n" + "\n".join(f"- {ln}" for ln in lines) + "\n", encoding="utf-8"
+    )
+    return path
+
+
+def push(
+    *,
+    main: Path,
+    remote_ref: str = "main",
+    home: Path | None = None,
+    dry_run: bool = False,
+    quota_fn: Callable[[Path], str] | None = None,
+    prepush_fn: Callable[[Path, str, str], tuple[int, list[str]]] | None = None,
+    push_fn: Callable[[Path, str], int] | None = None,
+    ci_fn: Callable[[Path, str], int] | None = None,
+) -> tuple[str, str]:
+    """回 `(verdict, 末行)`。`*_fn` 為測試縫；預設走真 sessionctl／pre-push／git push／ci_wait。"""
+    g = cr.Git(main)
+    act = (quota_fn or quota_action)(main)
+    if act != "CONTINUE":
+        return "not_continue", outcome.line("PUSH", "not_continue", action=act)
+    head = g.out("rev-parse", "HEAD")
+    base = g.out("rev-parse", "--verify", "-q", f"origin/{remote_ref}") or ZERO
+    if head == base:
+        return "nothing", outcome.line("PUSH", "nothing")
+    target, briefs, prefix = head, [], None
+    net = net_problems(main, head, base, f"refs/heads/{remote_ref}")
+    if net:
+        prefix = prefix_for(g, head, base)
+        added = sorted(
+            {
+                i
+                for p in net
+                for i in re.findall(r"DEF-\d+-\d+", p.split("新增：")[-1].split("；")[0])
+            }
+        )
+        briefs = [
+            str(
+                write_brief(
+                    home, "fix", f"同輪修復任務書 {i}", [f"帳本列 {i}（淨額棘輪：推送範圍）"]
+                )
+            )
+            for i in added
+        ]
+        if prefix is None:
+            return "net_positive", outcome.line(
+                "PUSH", "net_positive", briefs=len(briefs), prefix="none"
+            )
+        target = prefix
+    if prepush_fn is not None:
+        rc, legs = prepush_fn(main, target, base)
+        if rc != 0:
+            brief = write_brief(home, "fix", "pre-push 紅", legs or [f"rc={rc}"])
+            return "red", outcome.line("PUSH", "red", brief=brief)
+    if dry_run:
+        return ("net_positive" if net else "ok"), outcome.line(
+            "PUSH",
+            "net_positive" if net else "ok",
+            briefs=len(briefs),
+            prefix=prefix or "none",
+            dry_run=1,
+        )
+    if (push_fn or _git_push)(main, target) != 0:
+        return "push_failed", outcome.line("PUSH", "push_failed", sha=target)
+    if ci_fn is not None and ci_fn(main, target) != 0:
+        brief = write_brief(home, "fix", "CI 失敗", [f"sha={target}"])
+        return "ci_fail", outcome.line("PUSH", "ci_fail", brief=brief)
+    verdict = "net_positive" if net else "ok"
+    return verdict, outcome.line(
+        "PUSH", verdict, sha=target, briefs=len(briefs), prefix=prefix or "none"
+    )
+
+
+def _git_push(root: Path, sha: str) -> int:
+    return cr.Git(root)("push", "origin", f"{sha}:refs/heads/main").returncode

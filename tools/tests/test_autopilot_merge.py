@@ -1,0 +1,376 @@
+"""`autopilot merge` 的驗收（TCS-Autopilot-20261125 §2.3 `MG::`；REQ-AP-MG-01～03、REQ-AP-WT-01）。
+
+全部用真 git 於拋棄式 repo（含真 `git worktree`、真 clone、真 junction）；只有「全套」以縫注入
+（AC-MG-01c 明文：縫＝假 pre-push）。意圖（Rule 9）：每條斷言都對應一個「修法被還原就必紅」的
+突變（MU-MG-1～17），不是只看函式有回傳值。受測模組：`tools/lib/autopilot/merge.py`、
+`tools/lib/autopilot/carrier.py`、`tools/lib/autopilot/ledgersplit.py`。
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+_REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO / "tools"))
+sys.path.insert(0, str(_REPO / "tools" / "lib"))
+from lib.autopilot import carrier as cr  # noqa: E402
+from lib.autopilot import merge as mg  # noqa: E402
+from lib.autopilot import outcome  # noqa: E402
+
+LEDGER = "docs/06_quality/AutoSDD_Defect_Log.md"
+_GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t.example", "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t.example", "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull}
+
+
+def _git(cwd: Path, *args: str, check: bool = True) -> str:
+    proc = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
+                          encoding="utf-8", env={**os.environ, **_GIT_ENV})
+    if check and proc.returncode:
+        raise AssertionError(f"git {args} rc={proc.returncode}: {proc.stderr}")
+    return proc.stdout.strip()
+
+
+def _write(root: Path, rel: str, text: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+class FakeSuite:
+    """假 pre-push：結果由「stdin 的 local sha」決定（主樹 HEAD＝基線、其餘＝候選）；記錄每次呼叫。"""
+
+    def __init__(self, head: str):
+        self.head, self.base_legs, self.cand_legs, self.calls, self.envs = head, [], [], [], []
+
+    def __call__(self, clone, env, stdin, log):
+        local = stdin.split()[1]
+        self.calls.append(local)
+        self.envs.append((dict(env), (Path(clone) / ".git" / "autopilot-clone").is_file(),
+                          (Path(clone) / ".env").exists()))
+        legs = self.base_legs if local == self.head else self.cand_legs
+        return mg.SuiteResult(1 if legs else 0, list(legs), "tail")
+
+
+class World:
+    """拋棄式主樹＋一支真 `git worktree` 代理分支。"""
+
+    def __init__(self, tc: unittest.TestCase):
+        self.root = Path(tempfile.mkdtemp(prefix="ap_world_"))
+        tc.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.main, self.home, self.tmp = self.root / "main", self.root / "home", self.root / "tmp"
+        self.tmp.mkdir()
+        self.venv = self.root / "venv"
+        _write(self.venv, "marker.txt", "keep")
+        self.main.mkdir()
+        _git(self.main, "init", "-q", "-b", "main")
+        _write(self.main, ".gitignore", ".env\n.dev_env_state.json\n.hypothesis/\n")
+        _write(self.main, "a.txt", "a0\n")
+        _write(self.main, LEDGER, "| ID | 狀態 |\n|---|---|\n| DEF-1-001 | fixed |\n")
+        _git(self.main, "add", "-A")
+        _git(self.main, "commit", "-q", "-m", "base")
+        self.base = _git(self.main, "rev-parse", "HEAD")
+
+    def agent(self, name: str = "worktree-agent-x") -> Path:
+        wt = self.root / f"wt-{name}"
+        _git(self.main, "worktree", "add", "-q", "-b", name, str(wt), "HEAD")
+        return wt
+
+    def commit(self, repo: Path, files: dict[str, str], msg: str) -> str:
+        for rel, text in files.items():
+            _write(repo, rel, text)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", msg)
+        return _git(repo, "rev-parse", "HEAD")
+
+    def head(self) -> str:
+        return _git(self.main, "rev-parse", "HEAD")
+
+    def run(self, branch: str = "worktree-agent-x", suite: FakeSuite | None = None, **kw):
+        suite = suite or FakeSuite(self.head())
+        args = {"main": self.main, "home": self.home, "suite": suite, "venv_src": self.venv,
+                "tmp_root": self.tmp, "prove": lambda c, e: (True, []), "verify_env": lambda m, c, e: [],
+                "base_env": {"PATH": os.environ.get("PATH", "")}, "same_volume": True, "objects": 0}
+        args.update(kw)
+        return mg.merge(branch, **args), suite
+
+
+class MergeTest(unittest.TestCase):
+    """`tools/lib/autopilot/merge.py`：W11b2 形狀、冪等、紅不 ff、帳本尾端、清理、鎖。"""
+
+    def test_rebase_or_conflict_bundle(self) -> None:
+        """AC-MG-01a：代理起點落後、主線已前進 ⇒ rebase 成功；有衝突 ⇒ conflict＋衝突包、不留 rebase 狀態。"""
+        w = World(self)
+        wt = w.agent()
+        w.commit(wt, {"agent.txt": "x\n"}, "agent work")
+        w.commit(w.main, {"main_new.txt": "m\n"}, "main moved on")           # W6 已在主線
+        res, _ = w.run()
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertEqual((w.main / "agent.txt").read_text(encoding="utf-8"), "x\n")
+        self.assertTrue((w.main / "main_new.txt").exists())
+        # 衝突：兩邊改同一檔
+        wt2 = w.agent("worktree-agent-y")
+        w.commit(wt2, {"a.txt": "agent side\n"}, "agent edits a")
+        w.commit(w.main, {"a.txt": "main side\n"}, "main edits a")
+        head = w.head()
+        res, suite = w.run("worktree-agent-y")
+        self.assertEqual(res.verdict, "conflict", res)
+        self.assertEqual(w.head(), head, "主樹不得被動")
+        self.assertEqual(suite.calls, [], "衝突時不得跑全套")
+        bundles = list((w.home / "autopilot").glob("conflict-*"))
+        self.assertEqual(len(bundles), 1)
+        self.assertTrue(any(p.name.endswith(".theirs") for p in bundles[0].iterdir()))
+        self.assertFalse((w.main / ".git" / "CHERRY_PICK_HEAD").exists())
+        self.assertEqual([p.name for p in w.tmp.iterdir()], [], "clone 必須被移除")
+
+    def test_idempotent_rerun(self) -> None:
+        """AC-MG-01b：同指令重跑 ⇒ noop（patch-id 略過；MU-MG-1）。"""
+        w = World(self)
+        wt = w.agent()
+        w.commit(wt, {"agent.txt": "x\n"}, "agent work")
+        self.assertEqual(w.run()[0].verdict, "ok")
+        head = w.head()
+        res, suite = w.run()
+        self.assertEqual(res.verdict, "noop", res)
+        self.assertEqual((w.head(), suite.calls), (head, []))
+        # 分支還在、但提交已被主線吸收（patch-id 相同）⇒ 同樣 noop，不重複套用
+        wt2 = w.agent("worktree-agent-z")
+        w.commit(wt2, {"agent.txt": "x\n", "z.txt": "z\n"}, "same+more")
+        w.commit(w.main, {"z.txt": "z\n", "agent.txt": "x\n"}, "same content, different commit")
+        res3, _ = w.run("worktree-agent-z")
+        self.assertIn(res3.verdict, ("ok", "noop"), res3)
+
+    def test_red_suite_keeps_main(self) -> None:
+        """AC-MG-01c：全套紅 ⇒ red、主樹 HEAD 不動（MU-MG-2：紅時仍 ff）。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        suite = FakeSuite(w.head())
+        suite.cand_legs = ["❌ root-infra：guard 失敗"]
+        head = w.head()
+        res, _ = w.run(suite=suite)
+        self.assertEqual(res.verdict, "red", res)
+        self.assertEqual(w.head(), head)
+        self.assertIn("root-infra", res.line)
+
+    def test_ledger_changes_moved_to_tail(self) -> None:
+        """AC-MG-01d：帳本變更散在三個提交 ⇒ 結果中帳本只出現在尾端單一提交（MU-MG-4）。"""
+        w = World(self)
+        wt = w.agent()
+        for i in (1, 2, 3):
+            w.commit(wt, {f"f{i}.txt": f"{i}\n", LEDGER: f"| ID | 狀態 |\n|---|---|\n| DEF-1-00{i + 1} | open |\n"},
+                     f"c{i}")
+        self.assertEqual(w.run()[0].verdict, "ok")
+        log = _git(w.main, "log", "--format=%h", f"{w.base}..HEAD").split()
+        touched = [_git(w.main, "show", "--name-only", "--format=", h).split() for h in log]
+        with_ledger = [t for t in touched if LEDGER in t]
+        self.assertEqual(len(log), 4, "三個程式提交＋一個尾端帳本提交")
+        self.assertEqual(with_ledger, [[LEDGER]], "帳本只准在尾端提交，且該提交只含帳本")
+        self.assertEqual(touched[0], [LEDGER], "log 最新在前：尾端帳本提交")
+        self.assertIn("DEF-1-004", (w.main / LEDGER).read_text(encoding="utf-8"))
+
+    def test_cleanup_no_force(self) -> None:
+        """AC-MG-01e：清理用 `worktree remove`（不帶 --force）；worktree／代理分支回到起始集合（MU-MG-3）。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        wts0 = _git(w.main, "worktree", "list", "--porcelain").count("worktree ")
+        argv: list[list[str]] = []
+
+        def spy(cmd, *a, **k):
+            argv.append(list(cmd))
+            return subprocess.run(cmd, *a, **k)
+
+        self.assertEqual(w.run(git_runner=spy)[0].verdict, "ok")
+        removes = [c for c in argv if "worktree" in c and "remove" in c]
+        self.assertEqual(len(removes), 1)
+        self.assertNotIn("--force", removes[0])
+        self.assertFalse(any(c[-1:] == ["-D"] or "-D" in c for c in argv), "不得以 branch -D 強刪")
+        self.assertEqual(_git(w.main, "branch", "--list", "worktree-agent-*"), "")
+        self.assertEqual(_git(w.main, "worktree", "list", "--porcelain").count("worktree "), wts0 - 1)
+
+    def test_lock_and_dirty(self) -> None:
+        """AC-MG-01f：鎖存在 ⇒ busy；主樹髒 ⇒ dirty。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        w.home.mkdir(parents=True, exist_ok=True)
+        (w.home / "autopilot.lock").write_text("pid=1\n", encoding="utf-8")
+        self.assertEqual(w.run()[0].verdict, "busy")
+        (w.home / "autopilot.lock").unlink()
+        _write(w.main, "dirty.txt", "x")
+        res, suite = w.run()
+        self.assertEqual((res.verdict, suite.calls), ("dirty", []))
+        self.assertFalse((w.home / "autopilot.lock").exists(), "鎖必須在離開時釋放")
+
+    def test_repin_blocked(self) -> None:
+        """AC-MG-01g：`repin` 縫回問題 ⇒ repin_blocked、全套未跑、主樹不動。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        head = w.head()
+        res, suite = w.run(repin=lambda clone, env: ["淨額超過單輪上限"])
+        self.assertEqual((res.verdict, suite.calls, w.head()), ("repin_blocked", [], head))
+
+    def test_base_drift_recorded(self) -> None:
+        """AC-WT-01b：`--base-at-dispatch` 與 merge-base 不等 ⇒ 落 base_drift 痕跡、仍完成 rebase（MU-WT-1）。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        res, _ = w.run(base_at_dispatch="deadbeef")
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertTrue([r for r in outcome.read_trace(w.home) if r.get("step") == "base_drift"])
+        w2 = World(self)
+        w2.commit(w2.agent(), {"agent.txt": "x\n"}, "agent work")
+        w2.run(base_at_dispatch=w2.base)
+        self.assertFalse([r for r in outcome.read_trace(w2.home) if r.get("step") == "base_drift"])
+
+    def test_residual_agent_branches_census(self) -> None:
+        """AC-WT-01c：合入痕跡已 ok／noop 的代理分支仍存在 ⇒ 普查非空；只看 worktree 不看分支即漏（MU-WT-2）。"""
+        w = World(self)
+        wt = w.agent()
+        w.commit(wt, {"agent.txt": "x\n"}, "agent work")
+        self.assertEqual(mg.residual_census(w.main, w.home), [], "尚未合入、不算殘留")
+        outcome.trace(w.home, branch="worktree-agent-x", step="end", verdict="ok")
+        got = mg.residual_census(w.main, w.home)
+        self.assertIn("branch:worktree-agent-x", got)
+        self.assertTrue(any(r.startswith("worktree:") for r in got))
+        _git(w.main, "worktree", "remove", "--force", str(wt))              # 測試自己的收尾（非受測路徑）
+        self.assertEqual(mg.residual_census(w.main, w.home), ["branch:worktree-agent-x"])
+        res, _ = w.run(dry_run=True)
+        self.assertTrue(any("殘留" in d for d in res.detail), res.detail)
+
+
+class CarrierTest(unittest.TestCase):
+    """`tools/lib/autopilot/carrier.py`：獨立 clone、自證、連結清理、空間、本地狀態、基線、跨卷。"""
+
+    def test_clone_has_own_git_dir(self) -> None:
+        """AC-MG-01h：clone 的 git-common-dir 指向 clone 自己（不是 linked worktree；MU-MG-5）。"""
+        w = World(self)
+        clone = w.tmp / "c"
+        proc = cr.make_clone(w.main, clone, cr.Git(w.main))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        common = Path(_git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        self.assertEqual(common.resolve(), (clone / ".git").resolve())
+        self.assertNotEqual(common.resolve(), (w.main / ".git").resolve())
+
+    def test_leak_is_fail_closed(self) -> None:
+        """AC-MG-03a：自證失敗（import 解析到 clone 外）⇒ carrier_leak、不跑全套、印兩個實際路徑（MU-MG-7）。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        res, suite = w.run(prove=lambda c, e: (False, ["/main/autoclaude/__init__.py", "/main/lib/q.py"]))
+        self.assertEqual((res.verdict, suite.calls), ("carrier_leak", []))
+        self.assertEqual(res.detail, ["/main/autoclaude/__init__.py", "/main/lib/q.py"])
+
+    def test_link_removed_target_intact(self) -> None:
+        """AC-MG-03c：`.venv` 連結被刪、目標完好；連結身分驗不到 ⇒ 中止清理並記痕跡、不遞迴刪（MU-MG-8）。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        self.assertEqual(w.run()[0].verdict, "ok")
+        self.assertEqual((w.venv / "marker.txt").read_text(encoding="utf-8"), "keep")
+        self.assertEqual([p.name for p in w.tmp.iterdir()], [])
+        w2 = World(self)
+        w2.commit(w2.agent(), {"agent.txt": "x\n"}, "agent work")
+        with mock.patch.object(cr, "is_link", return_value=False):
+            res, _ = w2.run(suite=FakeSuite("x"))
+        self.assertEqual((w2.venv / "marker.txt").read_text(encoding="utf-8"), "keep", "不得遞迴刪進目標")
+        self.assertTrue([r for r in outcome.read_trace(w2.home) if r.get("step") == "cleanup_aborted"])
+        self.assertTrue(res.verdict in ("ok", "red"))
+        for left in w2.tmp.iterdir():                                   # 測試自己清掉殘留連結（只刪連結本身）
+            if (left / ".venv").exists():
+                os.rmdir(left / ".venv")
+            shutil.rmtree(left, ignore_errors=True)
+        self.assertEqual((w2.venv / "marker.txt").read_text(encoding="utf-8"), "keep")
+
+    def test_no_space(self) -> None:
+        """AC-MG-03d：可用空間 < 2×已追蹤檔總大小 ⇒ no_space、不建 clone。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        res, suite = w.run(disk_free=1)
+        self.assertEqual((res.verdict, suite.calls, list(w.tmp.iterdir())), ("no_space", [], []))
+
+    def test_local_state_allowlist_carried_and_verified(self) -> None:
+        """AC-MG-03e：`.dev_env_state.json` 帶入且雜湊相等；`.env` 不進 clone、標記在、環境含路徑覆寫；
+        帶入失敗 ⇒ carrier_divergence 且全套未啟動；主樹沒有該檔 ⇒ 跳過；`.hypothesis/` 不帶（MU-MG-9、12）。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        _write(w.main, ".dev_env_state.json", '{"p": 1}')
+        _write(w.main, ".env", "K=1\n")
+        _write(w.main, ".hypothesis/x", "cache")
+        res, suite = w.run()
+        self.assertEqual(res.verdict, "ok", res)
+        env, marked, has_env = suite.envs[-1]
+        self.assertEqual(env["AUTOSDD_LOCAL_ENV_FILE"], str(w.main / ".env"))
+        self.assertTrue(marked)
+        self.assertFalse(has_env, "clone 根不得有 .env")
+        # 縫：帶入步驟跳過該項 ⇒ divergence、全套 0 次
+        w2 = World(self)
+        w2.commit(w2.agent(), {"agent.txt": "x\n"}, "agent work")
+        _write(w2.main, ".dev_env_state.json", '{"p": 1}')
+        res2, suite2 = w2.run(skip_local_state=(".dev_env_state.json",))
+        self.assertEqual((res2.verdict, suite2.calls), ("carrier_divergence", []))
+        self.assertIn(".dev_env_state.json", " ".join(res2.detail))
+        # 主樹本身沒有該檔 ⇒ 跳過、不判 divergence、不設覆寫
+        w3 = World(self)
+        w3.commit(w3.agent(), {"agent.txt": "x\n"}, "agent work")
+        res3, suite3 = w3.run()
+        self.assertEqual(res3.verdict, "ok")
+        self.assertNotIn("AUTOSDD_LOCAL_ENV_FILE", suite3.envs[-1][0])
+        clone = w.tmp / "c"
+        cr.make_clone(w.main, clone, cr.Git(w.main))
+        self.assertEqual(cr.carry_local_state(w.main, clone), [])
+        self.assertFalse((clone / ".hypothesis").exists())
+
+    def test_baseline_separates_carrier_from_agent(self) -> None:
+        """AC-MG-03f：基線對照；同鍵不重跑；基線鍵含 `.env` 雜湊（MU-MG-10、11）。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        suite = FakeSuite(w.head())
+        suite.base_legs, suite.cand_legs = ["legA"], ["legA"]
+        res, _ = w.run(suite=suite)                                      # 基線紅 A、候選紅 A ⇒ 載具問題
+        self.assertEqual(res.verdict, "carrier_divergence")
+        self.assertIn("legs=legA", res.line)
+        suite2 = FakeSuite(w.head())
+        suite2.base_legs, suite2.cand_legs = ["legA"], ["legA", "legB"]  # 候選多出 B ⇒ 只列 B
+        res2, _ = w.run(suite=suite2)
+        self.assertEqual(res2.verdict, "red")
+        self.assertIn("legB", res2.line)
+        self.assertNotIn("legA", res2.line)
+        suite3 = FakeSuite(w.head())                                      # 基線綠、候選紅 ⇒ red
+        suite3.cand_legs = ["legC"]
+        res3, _ = w.run(suite=suite3)
+        self.assertEqual(res3.verdict, "red")
+        res4, _ = w.run(suite=suite3)                                     # 同鍵第二次：基線不重跑
+        self.assertEqual(suite3.calls.count(w.head()), 1)
+        _write(w.main, ".env", "K=changed\n")                             # 改 .env ⇒ 基線重跑
+        w.run(suite=suite3)
+        self.assertEqual(suite3.calls.count(w.head()), 2)
+        self.assertEqual(res4.verdict, "red")
+
+    def test_cross_volume_clone_and_space(self) -> None:
+        """AC-MG-03g：clone 不帶 `--local`；跨卷時空間需求加計物件庫、同卷不加（MU-MG-16）。"""
+        self.assertEqual(cr.space_needed(Path("."), Path("."), tracked=100, same=False, objects=1000), 1200)
+        self.assertEqual(cr.space_needed(Path("."), Path("."), tracked=100, same=True, objects=1000), 200)
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        argv: list[list[str]] = []
+
+        def spy(cmd, *a, **k):
+            argv.append(list(cmd))
+            return subprocess.run(cmd, *a, **k)
+
+        res, _ = w.run(git_runner=spy)
+        self.assertEqual(res.verdict, "ok")
+        clones = [c for c in argv if "clone" in c]
+        self.assertTrue(clones and all("--local" not in c for c in clones), clones)
+        w2 = World(self)
+        w2.commit(w2.agent(), {"agent.txt": "x\n"}, "agent work")
+        res2, _ = w2.run(same_volume=False, objects=10_000, disk_free=9_999)
+        self.assertEqual(res2.verdict, "no_space")
+        res3, _ = w2.run(same_volume=True, objects=10_000, disk_free=9_999)
+        self.assertNotEqual(res3.verdict, "no_space", "同卷不得加計物件庫")
+
+
+if __name__ == "__main__":
+    unittest.main()
