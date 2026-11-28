@@ -272,6 +272,41 @@ class PushGateTest(unittest.TestCase):
         (verdict, _line), pushed, _ = self._push(r)
         self.assertEqual((verdict, pushed), ("ok", [head]))
 
+    def test_push_failed_carries_the_output_tail(self) -> None:
+        """DEF-200-670／D-4：push 失敗必須帶 git／pre-push 輸出尾段（結局行帶 brief、尾段 emit、
+        任務書含尾段），不能只剩 rc。MU-PS-1：還原成只回 rc ⇒ 本測必紅。"""
+        r, _ = _push_world(self)
+        r.commit({"code.py": "x = 1\n"}, "work")
+        seen: list[str] = []
+        (verdict, line), home = pg.push(
+            main=r.root,
+            home=r.root / "home",
+            quota_fn=lambda root: "CONTINUE",
+            prepush_fn=lambda root, tgt, base: (0, []),
+            push_fn=lambda root, sha: (1, "pre-push: 紅腿 A\nremote: rejected"),
+            emit=seen.append,
+        ), r.root / "home"
+        self.assertEqual(verdict, "push_failed")
+        self.assertIn("rc=1", line)
+        self.assertEqual(seen, ["pre-push: 紅腿 A", "remote: rejected"])
+        brief = next((home / "autopilot").glob("fix-*.md")).read_text(encoding="utf-8")
+        self.assertIn("rejected", brief)
+
+    def test_real_git_push_failure_returns_hook_output(self) -> None:
+        """E2E：真 git push、真 bare remote、真 pre-push 失敗 ⇒ 回非 0 與 hook 輸出。"""
+        r, _ = _push_world(self)
+        bare = r.root.parent / (r.root.name + "-remote.git")
+        self.addCleanup(shutil.rmtree, bare, True)
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, capture_output=True)
+        r.git("remote", "add", "origin", str(bare))
+        hook = r.root / ".git" / "hooks" / "pre-push"
+        hook.write_text("#!/bin/sh\necho 'HOOK-RED-LEG-XYZ' >&2\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        sha = r.commit({"code.py": "x = 2\n"}, "work")
+        rc, tail = pg._git_push(r.root, sha)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("HOOK-RED-LEG-XYZ", tail)
+
     def test_no_push_unless_continue(self) -> None:
         """AC-G1-02c：判決非 CONTINUE ⇒ 不推。"""
         r, _ = _push_world(self)

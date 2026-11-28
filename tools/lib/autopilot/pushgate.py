@@ -18,6 +18,7 @@ from pathlib import Path
 from . import carrier as cr
 from . import outcome
 from .ledgersplit import is_ledger
+from .locks import SUITE_TIMEOUT_SECONDS
 
 ZERO = "0" * 40
 LEDGER_REL = "docs/06_quality/AutoSDD_Defect_Log.md"
@@ -123,8 +124,9 @@ def push(
     dry_run: bool = False,
     quota_fn: Callable[[Path], str] | None = None,
     prepush_fn: Callable[[Path, str, str], tuple[int, list[str]]] | None = None,
-    push_fn: Callable[[Path, str], int] | None = None,
+    push_fn: Callable[[Path, str], int | tuple[int, str]] | None = None,
     ci_fn: Callable[[Path, str], int] | None = None,
+    emit: Callable[[str], object] | None = None,
 ) -> tuple[str, str]:
     """回 `(verdict, 末行)`。`*_fn` 為測試縫；預設走真 sessionctl／pre-push／git push／ci_wait。"""
     g = cr.Git(main)
@@ -172,8 +174,16 @@ def push(
             prefix=prefix or "none",
             dry_run=1,
         )
-    if (push_fn or _git_push)(main, target) != 0:
-        return "push_failed", outcome.line("PUSH", "push_failed", sha=target)
+    pushed = (push_fn or _git_push)(main, target)
+    rc, tail = pushed if isinstance(pushed, tuple) else (pushed, "")
+    if rc != 0:  # D-4：git／pre-push 的輸出尾段必須帶出，否則診斷得靠人重跑一次全套
+        tail_lines = tail.splitlines()
+        brief = write_brief(
+            home, "fix", "git push 失敗", [f"sha={target} rc={rc}", *(tail_lines or ["（無輸出）"])]
+        )
+        for ln in tail_lines:
+            (emit or (lambda _s: None))(ln)
+        return "push_failed", outcome.line("PUSH", "push_failed", sha=target, rc=rc, brief=brief)
     if ci_fn is not None and ci_fn(main, target) != 0:
         brief = write_brief(home, "fix", "CI 失敗", [f"sha={target}"])
         return "ci_fail", outcome.line("PUSH", "ci_fail", brief=brief)
@@ -183,5 +193,22 @@ def push(
     )
 
 
-def _git_push(root: Path, sha: str) -> int:
-    return cr.Git(root)("push", "origin", f"{sha}:refs/heads/main").returncode
+PUSH_TAIL_LINES = 60
+
+
+def _git_push(root: Path, sha: str) -> tuple[int, str]:
+    """`git push` 回 (rc, 輸出尾段)；牆鐘上限與全套同源（pre-push 會在這一步跑完整全套）。"""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "push", "origin", f"{sha}:refs/heads/main"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=SUITE_TIMEOUT_SECONDS,
+            creationflags=_NOWIN,
+        )
+    except subprocess.TimeoutExpired:
+        return 124, f"git push 逾時（> {SUITE_TIMEOUT_SECONDS} 秒）"
+    text = (proc.stdout or "") + (proc.stderr or "")
+    return proc.returncode, "\n".join(text.splitlines()[-PUSH_TAIL_LINES:])

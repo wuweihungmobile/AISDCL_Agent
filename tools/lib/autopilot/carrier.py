@@ -66,6 +66,42 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+#: 主樹上「例行會被改的已追蹤帳本」白名單（DEF-200-670／D-2）：步驟 0／步驟 6 的髒判準略過它們
+#: （只略過 ` M`＝工作樹已修改的已追蹤檔，新增／刪除／衝突一律仍算髒）。WHY：SI 巡邏每次執行都
+#: 追加一列（只增列檔），主控機近乎常態「有未提交列」；把它算髒＝合入管線在真機永遠 `dirty`。
+#: 不帶進 clone：clone 取自 HEAD，帳本內容與合入判定無關；ff 時若合入內容也動到同一檔，git 自己
+#: 拒絕覆寫未提交變更 ⇒ `ff_refused`（大聲，不靜默）。
+ROUTINE_LOCAL_LEDGERS: tuple[str, ...] = ("docs/06_quality/SelfImproving_Event_Ledger.jsonl",)
+
+
+def dirty_lines(git: Git) -> list[str]:
+    """`git status --porcelain` 扣掉 `ROUTINE_LOCAL_LEDGERS` 的 ` M` 列；空＝主樹乾淨。"""
+    # 不用 `Git.out`：它 `.strip()` 會吃掉第一列開頭的空白（` M` 的 X 欄），列首欄位就錯位
+    proc = git("-c", "core.quotepath=false", "status", "--porcelain")
+    if proc.returncode != 0:  # 讀不到狀態不得當乾淨（fail-closed）
+        return [f"git status rc={proc.returncode}"]
+    raw = proc.stdout
+    return [
+        ln
+        for ln in raw.splitlines()
+        if ln.strip() and not (ln[:2] == " M" and ln[3:] in ROUTINE_LOCAL_LEDGERS)
+    ]
+
+
+def main_root(start: Path) -> Path:
+    """主線工作樹根（DEF-200-670／D-1）：由 `start` 所在 repo 的 `--git-common-dir` 推。
+
+    linked worktree 的 `--show-toplevel` 是 worktree 自己，`--git-common-dir` 才指向主樹的 `.git`；
+    取其父目錄即主樹。common dir 不叫 `.git`（bare／`--separate-git-dir`）時退回 `--show-toplevel`，
+    讓行為對一般 repo 與此前相同（不猜）。"""
+    start = Path(start)
+    common = Git(start).out("rev-parse", "--path-format=absolute", "--git-common-dir")
+    if common and Path(common).name == ".git":
+        return Path(common).parent
+    top = Git(start).out("rev-parse", "--show-toplevel")
+    return Path(top) if top else start
+
+
 def find_bash() -> str | None:
     """Git Bash 的 bash 執行檔（排除 system32 的 WSL 佔位版；`Find-GitBash.ps1` 的對等）。"""
     cands = [shutil.which("bash") or ""]

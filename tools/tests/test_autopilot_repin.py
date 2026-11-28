@@ -11,6 +11,7 @@ E2E：真 `git clone` 本 repo、植一個含 `self.skipTest` 的新測試檔，
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -131,6 +132,38 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(len(missing), 1)
         self.assertEqual([], _lines_with(c / rp.SKIP_POLICY, "brand-new-class"))
 
+    def test_latest_tree_keyed_by_variable_is_found_and_tightened(self) -> None:
+        """DEF-200-670／D-3：LATEST 樹在表裡以變數為鍵（非字串字面）；舊 regex 只認 `"…": {`，
+        於是任何 merge 都 repin_blocked。MU-RP-3：`_key_pat` 退回只認字面 ⇒ 本測必紅。"""
+        c = _mini_clone(self)
+        latest = "AISDLC_SDD/AISDLC_SDD_v9.99/tools/fsm_runtime/tests"
+        p = c / rp.SKIP_POLICY
+        p.write_text(
+            p.read_text(encoding="utf-8")
+            .replace('"other": 50,', f'"other": 50,\n    {rp.LATEST_KEY_NAME}: 70,')
+            .replace(
+                '    "other": {\n',
+                f'    {rp.LATEST_KEY_NAME}: {{   # 註解\n'
+                '        "windows-only": 2,\n        "unclassified": 0,\n    },\n'
+                '    "other": {\n',
+            ),
+            encoding="utf-8",
+        )
+        data = {
+            "latest_tree": latest,
+            "files": {latest: 200},
+            "census": {latest: {"windows-only": 1, "unclassified": 0}},
+        }
+        changed, missing = rp.apply_skip(c, data)
+        src = p.read_text(encoding="utf-8")
+        self.assertEqual(missing, [])
+        self.assertIn(f"{rp.LATEST_KEY_NAME}: 160,", src)
+        self.assertIn('"windows-only": 1,', src)
+        self.assertEqual(len(changed), 2, changed)
+        # 沒有 latest_tree 線索時，變數鍵的格不得被當成已知（不猜）
+        _, missing2 = rp.apply_skip(c, {**data, "latest_tree": None})
+        self.assertTrue(missing2, "無 latest 線索卻認得變數鍵＝regex 過寬")
+
     def test_guard_table_block_replaced_surgically(self) -> None:
         c = _mini_clone(self)
         new = (
@@ -211,7 +244,14 @@ class RealCloneE2ETest(unittest.TestCase):
         # 若本 worktree 還有未提交修改，clone 看不到——測試只依賴 HEAD 內容，自洽即可
         before = rp.measure(clone, env)
         self.assertTrue(before and "tools/tests" in before["files"], before)
-        sample = clone / "tools" / "tests" / "test_zz_repin_sample.py"
+        # DEF-200-670／D-3：LATEST 樹在表內的鍵是變數，每格都必須讀得到（讀不到＝任何 merge 都 blocked）
+        latest = before["latest_tree"]
+        self.assertIn(latest, before["census"])
+        src = (clone / rp.SKIP_POLICY).read_text(encoding="utf-8")
+        for key in before["census"][latest]:
+            self.assertIsNotNone(rp._read_dict_value(src, latest, key, latest), key)
+        self.assertIsNotNone(re.search(rf"^    {rp._key_pat(latest, latest)}: \d+,", src, re.M))
+        sample =clone / "tools" / "tests" / "test_zz_repin_sample.py"
         sample.write_text(
             "import unittest\n\n\nclass T(unittest.TestCase):\n"
             "    def test_x(self) -> None:\n        self.skipTest('sample')\n",

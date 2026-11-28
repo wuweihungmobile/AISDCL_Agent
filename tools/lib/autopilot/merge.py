@@ -178,7 +178,7 @@ def merge(
     with lock:
         if not lock.held:
             return done("busy")
-        if g.out("status", "--porcelain"):
+        if cr.dirty_lines(g):
             return done("dirty")
         head = g.out("rev-parse", "HEAD")
         tip = g.out("rev-parse", "--verify", "-q", f"refs/heads/{branch}")
@@ -373,7 +373,7 @@ def _run(
     if os.path.exists(clone / ".env"):
         outcome.trace(home, branch=branch, step="clone_env_written")
     # 6 ff
-    if g.out("rev-parse", "HEAD") != head or g.out("status", "--porcelain"):
+    if g.out("rev-parse", "HEAD") != head or cr.dirty_lines(g):
         return done("ff_refused")
     g("fetch", str(clone), "ap-ts")
     if g("merge", "--ff-only", "FETCH_HEAD").returncode != 0:

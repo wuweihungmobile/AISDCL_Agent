@@ -789,5 +789,107 @@ class RealCarrierE2ETest(unittest.TestCase):
         self.assertIn(f"same_volume={'false' if cross else 'true'}", res.line)
 
 
+SI_LEDGER = "docs/06_quality/SelfImproving_Event_Ledger.jsonl"
+
+
+class MainRootAndRoutineLedgerTest(unittest.TestCase):
+    """DEF-200-670 D-1／D-2：主線根由 git-common-dir 推；SI 例行帳本的未提交列不算髒。
+
+    意圖（Rule 9）：從 linked worktree 執行時，把「主線」誤指到 worktree 會讓合入／推送作用在
+    錯的樹（MU-MD-1：`main_root` 改回 show-toplevel ⇒ 本類 D-1 案例紅）；步驟 0 把例行帳本列
+    當髒＝真機合入永遠 `dirty`（MU-MD-2：`dirty_lines` 改回裸 porcelain ⇒ D-2 案例紅）。"""
+
+    def test_main_root_from_linked_worktree_is_the_main_tree(self) -> None:
+        w = World(self)
+        wt = w.agent()
+        self.assertEqual(cr.main_root(wt).resolve(), w.main.resolve())
+        self.assertEqual(cr.main_root(w.main).resolve(), w.main.resolve())
+
+    def test_routine_ledger_modification_is_not_dirty_but_anything_else_is(self) -> None:
+        w = World(self)
+        w.commit(w.main, {SI_LEDGER: '{"seq":1}\n'}, "si ledger")
+        g = cr.Git(w.main)
+        _write(w.main, SI_LEDGER, '{"seq":1}\n{"seq":2}\n')
+        self.assertEqual(cr.dirty_lines(g), [], "例行帳本的 ` M` 列不算髒")
+        _write(w.main, "a.txt", "changed\n")
+        self.assertEqual(cr.dirty_lines(g), [" M a.txt"], "其他已追蹤檔的修改仍算髒")
+        _write(w.main, "a.txt", "a0\n")  # 還原內容（不用毀滅性 git 形態）
+        _write(w.main, "x.txt", "new\n")
+        self.assertEqual(cr.dirty_lines(g), ["?? x.txt"], "新增（未追蹤）檔仍算髒")
+
+    def test_merge_runs_with_routine_ledger_modified(self) -> None:
+        """AC：主樹只有 SI 帳本例行列未提交 ⇒ 不是 `dirty`，走完 ok（真 clone、假全套）。"""
+        w = World(self)
+        w.commit(w.main, {SI_LEDGER: '{"seq":1}\n'}, "si ledger")
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        _write(w.main, SI_LEDGER, '{"seq":1}\n{"seq":2}\n')
+        res, _ = w.run()
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertEqual(
+            (w.main / SI_LEDGER).read_text(encoding="utf-8"), '{"seq":1}\n{"seq":2}\n'
+        )
+
+
+_TOOL_FILES = ("tools/autopilot.py", "tools/_stdio_utf8.py")
+
+
+class RealToolFromWorktreeE2ETest(unittest.TestCase):
+    """E2E（真行程）：`python <worktree>/tools/autopilot.py merge` 從 linked worktree 執行。
+
+    主樹與 worktree 都含工具本體（committed）。`--dry-run` 的 `pending=` 是區分「作用在主線」與
+    「作用在 worktree」的探針：代理分支領先主線 1 筆；若誤把 worktree 當主線，worktree 的 HEAD 就是
+    分支 tip，pending 會是 0（D-1 的原始症狀）。步驟 0 的髒判準也走真行程（D-2）。"""
+
+    def _setup(self):
+        w = World(self)
+        for rel in _TOOL_FILES:
+            _write(w.main, rel, (_REPO / rel).read_text(encoding="utf-8"))
+        for src in (_REPO / "tools" / "lib" / "autopilot").glob("*.py"):
+            _write(w.main, f"tools/lib/autopilot/{src.name}", src.read_text(encoding="utf-8"))
+        _write(w.main, SI_LEDGER, '{"seq":1}\n')
+        _git(w.main, "add", "-A")
+        _git(w.main, "commit", "-q", "-m", "tool + si ledger")
+        wt = w.agent()
+        w.commit(wt, {"agent.txt": "x\n"}, "agent work")
+        return w, wt
+
+    def _tool(self, w: World, wt: Path) -> tuple[int, str]:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(wt / "tools" / "autopilot.py"),
+                "merge",
+                "--branch",
+                "worktree-agent-x",
+                "--dry-run",
+            ],
+            cwd=wt,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env={**os.environ, "AUTOSDD_AUTOPILOT_HOME": str(w.home)},
+            timeout=300,
+        )
+        return proc.returncode, proc.stdout.strip().splitlines()[-1] if proc.stdout else ""
+
+    def test_tool_run_from_worktree_acts_on_the_main_tree(self) -> None:
+        w, wt = self._setup()
+        rc, last = self._tool(w, wt)
+        self.assertIn("MERGE_VERDICT=noop", last)
+        self.assertIn("pending=1", last, f"作用在 worktree 而非主線：{last}")
+        self.assertEqual(rc, 0)
+
+    def test_routine_ledger_row_is_tolerated_but_other_dirt_is_not(self) -> None:
+        w, wt = self._setup()
+        _write(w.main, SI_LEDGER, '{"seq":1}\n{"seq":2}\n')  # 主樹（非 worktree）的例行列
+        _, last = self._tool(w, wt)
+        self.assertIn("pending=1", last, last)
+        _write(w.main, "junk.txt", "x\n")
+        rc, last = self._tool(w, wt)
+        self.assertIn("MERGE_VERDICT=dirty", last)
+        self.assertEqual(rc, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -43,9 +43,11 @@ import json, sys
 from pathlib import Path
 root = Path(sys.argv[1])
 sys.path[:0] = [str(root / "tools" / "lib"), str(root / "tools")]
+import skip_tag_policy as p
 import windows_skip_tags as w
 trees = w.scan_tree_sources(root, root / "tools" / "tests", "test_*.py")
 print(json.dumps({
+    "latest_tree": p.LATEST_FSM_TESTS_TREE,
     "files": {t: len(s) for t, s in trees.items()},
     "census": {t: dict(w.site_class_counts(s)) for t, s in trees.items()},
 }))
@@ -89,26 +91,44 @@ def guard_table(clone: Path, env: Mapping[str, str]) -> tuple[int, int, str, int
     )
 
 
-def _sub_dict_value(src: str, tree_key: str | None, key: str, value: int) -> tuple[str, bool]:
+#: skip_tag_policy 內 LATEST 版 fsm_runtime/tests 樹在表裡的鍵是**變數**（不是字串字面）：
+#: 版本目錄改名時四張表一起跟著動（DEF-200-670／D-3）；其值只能問 `skip_tag_policy`（它經
+#: SSOT `sdd_latest` 解析），repin 不自己算 LATEST。
+LATEST_KEY_NAME = "LATEST_FSM_TESTS_TREE"
+
+
+def _key_pat(tree: str, latest: str | None) -> str:
+    """表內某棵樹的鍵的 regex：字串字面；若它就是 LATEST 樹，另接受變數名形態。"""
+    lit = rf'"{re.escape(tree)}"'
+    return rf"(?:{lit}|{LATEST_KEY_NAME})" if latest and tree == latest else lit
+
+
+def _sub_dict_value(
+    src: str, tree_key: str | None, key: str, value: int, latest: str | None = None
+) -> tuple[str, bool]:
     """把 `"key": N` 的 N 換成 value；tree_key 非空時只在 `"tree_key": {…}` 區塊內換。
 
+    tree_key 為空時 key 本身就是樹名（`_TREE_FILE_FLOORS` 的鍵，可能是 LATEST 變數名形態）。
     回 (新原始碼, 該格是否存在於表內)；值本來就相等時原始碼不變、但「存在」為真。"""
     lo, hi = 0, len(src)
     if tree_key:
-        m = re.search(rf'^    "{re.escape(tree_key)}": \{{', src, re.M)
+        m = re.search(rf"^    {_key_pat(tree_key, latest)}: \{{", src, re.M)
         if not m:
             return src, False
         lo = m.end()
         hi = src.index("\n    },", lo)
-    pat = re.compile(rf'("{re.escape(key)}": )(\d+)')
+        kpat = rf'"{re.escape(key)}"'
+    else:
+        kpat = _key_pat(key, latest)
+    pat = re.compile(rf"({kpat}: )(\d+)")
     seg = src[lo:hi]
     new, n = pat.subn(lambda m: f"{m.group(1)}{value}", seg, count=1)
     return src[:lo] + new + src[hi:], n == 1
 
 
-def _read_dict_value(src: str, tree_key: str, key: str) -> int | None:
+def _read_dict_value(src: str, tree_key: str, key: str, latest: str | None = None) -> int | None:
     """讀 `"tree_key": {… "key": N …}` 區塊內的 N；找不到回 None。"""
-    m = re.search(rf'^    "{re.escape(tree_key)}": \{{', src, re.M)
+    m = re.search(rf"^    {_key_pat(tree_key, latest)}: \{{", src, re.M)
     if not m:
         return None
     seg = src[m.end() : src.index("\n    },", m.end())]
@@ -125,16 +145,17 @@ def apply_skip(clone: Path, data: Mapping) -> tuple[list[str], list[str]]:
     src = path.read_text(encoding="utf-8")
     changed: list[str] = []
     missing: list[str] = []
+    latest = data.get("latest_tree")
     for tree, actual in sorted(data.get("files", {}).items()):
-        m = re.search(rf'^    "{re.escape(tree)}": (\d+),', src, re.M)
+        m = re.search(rf"^    {_key_pat(tree, latest)}: (\d+),", src, re.M)
         want = int(actual * RATIO)
         if m and int(m.group(1)) < want:
-            src, _ = _sub_dict_value(src, None, tree, want)
+            src, _ = _sub_dict_value(src, None, tree, want, latest)
             changed.append(f"_TREE_FILE_FLOORS[{tree}] {m.group(1)}→{want}")
     for tree, cells in sorted(data.get("census", {}).items()):
         for key, val in sorted(cells.items()):
-            src2, found = _sub_dict_value(src, tree, key, val)
-            old = _read_dict_value(src, tree, key)
+            src2, found = _sub_dict_value(src, tree, key, val, latest)
+            old = _read_dict_value(src, tree, key, latest)
             if not found or old is None:
                 missing.append(f"站點分類普查 {tree}/{key}={val} 不在表內（新格須人工入表）")
             elif key == "unclassified" and val != 0:

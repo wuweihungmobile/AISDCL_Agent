@@ -18,8 +18,8 @@ _TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
 import _stdio_utf8  # noqa: E402, F401  # stdio UTF-8 唯一實作（import 期即生效）
+from lib.autopilot import carrier, pushgate  # noqa: E402
 from lib.autopilot import merge as _merge  # noqa: E402
-from lib.autopilot import pushgate  # noqa: E402
 from lib.autopilot import repin as _repin  # noqa: E402
 
 
@@ -50,6 +50,9 @@ def main(argv: list[str] | None = None) -> int:
             encoding="utf-8",
         ).stdout.strip()
         return pushgate.ratchet_cli([], Path(top) if top else root)
+    # merge／push 作用在**主線工作樹**：從 linked worktree 執行時 `_TOOLS.parent` 是該 worktree，
+    # 不是主線（DEF-200-670／D-1），故由 git-common-dir 推主樹
+    root = carrier.main_root(root)
     if args.cmd == "merge":
         res = _merge.merge(
             args.branch,
@@ -63,7 +66,10 @@ def main(argv: list[str] | None = None) -> int:
         print(res.line)
         return 0 if res.verdict in ("ok", "noop") else 1
     verdict, line = pushgate.push(
-        main=root, dry_run=args.dry_run, ci_fn=None if args.no_wait or args.dry_run else _ci_wait
+        main=root,
+        dry_run=args.dry_run,
+        ci_fn=None if args.no_wait or args.dry_run else _ci_wait,
+        emit=print,
     )
     print(line)
     return 0 if verdict in ("ok", "nothing") else 1
