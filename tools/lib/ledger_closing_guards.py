@@ -28,6 +28,7 @@ from datetime import date
 from pathlib import Path
 
 from lib import defect_ledger_index as _idx
+from lib import human_escape as _he
 
 # ============================================================== 機械物① 淨額棘輪
 # 規則：本輪新增未結列數不得超過本輪結案列數（淨額 <= 0）。
@@ -52,11 +53,15 @@ from lib import defect_ledger_index as _idx
 #   · 全新 repo／該檔案是本次變更才新增進版本控制（`HEAD:<path>` 查無此路徑）；
 #   · 非 git 工作樹、或 `git` 執行檔不存在。
 # 這些都是「量不到基準」而非「量到基準且它是零」，兩者的正確回應不同——後者才該真的比較。
-AUTOSDD_NET_RATCHET_OFF = "AUTOSDD_NET_RATCHET_OFF"
+AUTOSDD_NET_RATCHET_OFF = _he.NET_RATCHET_OFF  # 讀取點只准經 `human_escape.honored()`（APD §5）
+#: 推送範圍棘輪（APD §4.1）：pre-push 逐 ref 匯出；未設 PHASE＝提交期（只出聲、不阻斷）。
+PHASE_ENV, LOCAL_ENV, BASE_ENV, REF_ENV = (
+    "AUTOSDD_NET_RATCHET_PHASE", "AUTOSDD_NET_RATCHET_LOCAL",
+    "AUTOSDD_NET_RATCHET_BASE", "AUTOSDD_NET_RATCHET_REF")
 
 
-def _git_show_head_text(repo_root: Path, path: Path) -> str | None:
-    """`git show HEAD:<path>` 的內容；任何原因讀不到一律回 `None`（fail-open，見上）。
+def _git_show_rev_text(repo_root: Path, rev: str, path: Path) -> str | None:
+    """`git show <rev>:<path>` 的內容；任何原因讀不到一律回 `None`（fail-open，見上）。
 
     刻意用 `subprocess.run` 而非 `git show` 的 shell 管線：讀 rc 不接管線是本 repo 的
     既有鐵律（CLAUDE.md 鐵律六），這裡直接讀 `CompletedProcess.returncode`，不經任何殼。
@@ -67,13 +72,16 @@ def _git_show_head_text(repo_root: Path, path: Path) -> str | None:
         return None
     try:
         proc = subprocess.run(
-            ["git", "-C", str(repo_root), "show", f"HEAD:{rel}"],
+            ["git", "-C", str(repo_root), "show", f"{rev}:{rel}"],
             capture_output=True, text=True, timeout=20,
             encoding="utf-8", errors="replace")
     except OSError:
         return None
     return proc.stdout if proc.returncode == 0 else None
 
+
+def _git_show_head_text(repo_root: Path, path: Path) -> str | None:
+    return _git_show_rev_text(repo_root, "HEAD", path)
 
 TableLayoutFn = Callable[[str], "tuple[int, int, int] | None"]
 RowCellsFn = Callable[[str], list[str]]
@@ -119,26 +127,44 @@ def _parse_status(
 def net_new_vs_closed_problems(
     repo_root: Path, ledger_path: Path, curr_ledger: dict[str, str | None],
     table_layout: TableLayoutFn, row_cells: RowCellsFn, classify: ClassifyFn,
-    row_re: re.Pattern[str], id_re: re.Pattern[str],
+    row_re: re.Pattern[str], id_re: re.Pattern[str], *, block: bool | None = None,
 ) -> list[str]:
-    """淨額棘輪：本輪新增未結列數不得超過本輪結案列數（回空＝合規或無法判定，見上）。
+    """淨額棘輪：本輪新增未結列數不得超過本輪結案列數（回空＝合規、無法判定或只出聲，見上）。
 
-    判準＝比對「`git show HEAD` 的帳本未結 ID 集合」與「`curr_ledger`（呼叫端已解析好的
-    工作樹現況）」的差集。`curr_ledger` 由呼叫端傳入而不是本函式自己重讀磁碟：呼叫端
-    （`check_defect_log_crossref.main()`）已經算過一次，重複解析同一份帳本兩次除了浪費
-    也違反「同一件事只該有一個答案」的既有紀律。
+    比較對象（APD §4.1，F-05）：**推送期**（`PHASE=push`，pre-push 逐 ref 匯出）＝
+    `git show <LOCAL>:帳本` 對 `git show <BASE>:帳本`，不讀工作樹、不讀 HEAD——前綴推送時
+    工作樹與 HEAD 仍含尾端新未結列，比它們會把前綴推送自己擋下；**提交期**（未設 PHASE）＝
+    `git show HEAD:` 對 `curr_ledger`（呼叫端已解析好的工作樹現況，不重讀磁碟），**只出聲、
+    不阻斷**（發現輪可先提交保全；真正的閘在推送範圍）。`block` 顯式傳值可覆寫「要不要阻斷」。
+    OFF 逃生口經 `human_escape.honored()`：Claude Code／無人窗口衍生行程內設定無效並出聲。
     """
-    if os.environ.get(AUTOSDD_NET_RATCHET_OFF):
+    ok, why = _he.honored(AUTOSDD_NET_RATCHET_OFF, os.environ)
+    if why:
+        print(f"⚠️  {AUTOSDD_NET_RATCHET_OFF}：{why}——照常判定", file=sys.stderr)
+    if ok:
         return []
-    prev_text = _git_show_head_text(repo_root, ledger_path)
+    push = os.environ.get(PHASE_ENV) == "push"
+    if block is None:
+        block = push
+    label = f"{os.environ.get(REF_ENV, '')}（推送範圍）" if push else ""
+    if push:
+        local, base = os.environ.get(LOCAL_ENV, ""), os.environ.get(BASE_ENV, "")
+        prev_text = _git_show_rev_text(repo_root, base, ledger_path) if base else None
+        curr_text = _git_show_rev_text(repo_root, local, ledger_path) if local else None
+        if curr_text is None:
+            prev_text = None
+    else:
+        prev_text, curr_text = _git_show_head_text(repo_root, ledger_path), None
     if prev_text is None:
         _warn_fail_open(
-            f"讀不到 `git show HEAD:{ledger_path.name}`（淺 clone／檔案本次才新增進版控／"
-            "非 git 工作樹／git 執行檔不存在，三者皆可能），本輪不判斷淨額棘輪")
+            f"讀不到 `git show {'<BASE>' if push else 'HEAD'}:{ledger_path.name}`（淺 clone／檔案本次"
+            "才新增進版控／非 git 工作樹／git 執行檔不存在，皆可能），本輪不判斷淨額棘輪")
         return []
     prev_status = _parse_status(prev_text, table_layout, row_cells, classify, row_re, id_re)
+    if curr_text is not None:
+        curr_ledger = _parse_status(curr_text, table_layout, row_cells, classify, row_re, id_re) or {}
     if prev_status is None:
-        _warn_fail_open(f"HEAD 版 {ledger_path.name} 查無合格表頭，本輪不判斷淨額棘輪")
+        _warn_fail_open(f"基準版 {ledger_path.name} 查無合格表頭，本輪不判斷淨額棘輪")
         return []
     unresolved = _idx.UNRESOLVED_CLASSES
     prev_unresolved = {i for i, c in prev_status.items() if c in unresolved}
@@ -148,17 +174,18 @@ def net_new_vs_closed_problems(
     net = len(newly_added) - len(newly_closed)
     if net <= 0:
         return []
-    return [
-        f"淨額棘輪違反：本輪新增未結 {len(newly_added)} 筆 > 結案 {len(newly_closed)} 筆"
+    msg = (
+        f"淨額棘輪違反{label}：本輪新增未結 {len(newly_added)} 筆 > 結案 {len(newly_closed)} 筆"
         f" ⇒ 淨增 {net} 筆（帳本正在變胖，不是變瘦）。"
         f"新增：{'、'.join(newly_added)}；結案：{'、'.join(newly_closed) or '（無）'}。"
-        f"合法出口：① 本輪再多結掉 {net} 筆讓淨額 <= 0；② 若本輪本質是「發現輪」"
-        f"（新缺陷的發現速度本來就快過修復），顯式設定環境變數 "
-        f"`{AUTOSDD_NET_RATCHET_OFF}=1` 並在 commit 訊息／輪次紀錄寫明理由——"
-        f"該逃生口刻意用環境變數而非行內註解：本判準比的是整份帳本前後兩輪的差集，"
-        f"沒有單一一行可以掛豁免"
-    ]
-
+        f"合法出口：① 本輪再多結掉 {net} 筆讓淨額 <= 0；② 帳本尾端提交留本地、先前綴推送"
+        f"（`python tools/autopilot.py push` 會算出 prefix）；③ 發現輪由**人**在自己終端機設 "
+        f"`{AUTOSDD_NET_RATCHET_OFF}=1`（Claude Code／無人窗口衍生行程內無效）"
+    )
+    if block:
+        return [msg]
+    print(f"⚠️  {msg}（提交期只出聲、不阻斷；阻斷在推送範圍）", file=sys.stderr)
+    return []
 
 # ============================================================== 機械物② 外部阻塞軌
 # 新表：`docs/06_quality/AutoSDD_External_Blocked_Log.md`。存在理由：把「真缺陷、可修」
@@ -307,7 +334,7 @@ def print_external_blocked_count(quality_dir: Path) -> None:
 def closing_round_problems(
     repo_root: Path, ledger_path: Path, curr_ledger: dict[str, str | None],
     table_layout: TableLayoutFn, row_cells: RowCellsFn, classify: ClassifyFn,
-    row_re: re.Pattern[str], id_re: re.Pattern[str],
+    row_re: re.Pattern[str], id_re: re.Pattern[str], *, block: bool | None = None,
 ) -> list[str]:
     """機械物①②的單一呼叫入口（caller 只需一次 import＋一次呼叫，見模組 docstring）。
 
@@ -317,7 +344,7 @@ def closing_round_problems(
     LOC 限制刻意偏離「回傳、由 caller 印」的既有慣例，故在此明講不是隨手為之。
     """
     problems = list(net_new_vs_closed_problems(
-        repo_root, ledger_path, curr_ledger, table_layout, row_cells, classify, row_re, id_re))
+        repo_root, ledger_path, curr_ledger, table_layout, row_cells, classify, row_re, id_re, block=block))
     ext_text = _read_track_log(ledger_path.parent)
     unresolved = _idx.UNRESOLVED_CLASSES
     main_unresolved = {i for i, c in curr_ledger.items() if c in unresolved}

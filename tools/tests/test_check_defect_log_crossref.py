@@ -3457,7 +3457,8 @@ def _pop_leaked_net_ratchet_env(case: unittest.TestCase) -> None:
     patcher = mock.patch.dict(os.environ)
     patcher.start()
     case.addCleanup(patcher.stop)
-    os.environ.pop(lcg.AUTOSDD_NET_RATCHET_OFF, None)
+    for _k in (lcg.AUTOSDD_NET_RATCHET_OFF, "CLAUDECODE", "AUTOSDD_UNATTENDED", lcg.PHASE_ENV):  # 人的終端機形狀
+        os.environ.pop(_k, None)
 
 
 class TestNetNewVsClosedRatchet(unittest.TestCase):
@@ -3492,7 +3493,7 @@ class TestNetNewVsClosedRatchet(unittest.TestCase):
     def _problems(self, repo: Path, ledger: Path, curr: dict) -> list[str]:
         return lcg.net_new_vs_closed_problems(
             repo, ledger, curr, m._table_layout, m._row_cells, m._classify,
-            m._ROW_RE, m._ID_RE)
+            m._ROW_RE, m._ID_RE, block=True)
 
     def test_net_positive_growth_is_red(self) -> None:
         repo, ledger = self._repo(self.HEAD + self._row("DEF-1-001", "fixed"))
@@ -3819,7 +3820,7 @@ class TestClosingRoundProblemsWiring(unittest.TestCase):
         curr = {"DEF-1-001": "fixed", "DEF-1-002": "open", "DEF-1-003": "open"}
         problems = lcg.closing_round_problems(
             repo, ledger, curr, m._table_layout, m._row_cells, m._classify,
-            m._ROW_RE, m._ID_RE)
+            m._ROW_RE, m._ID_RE, block=True)
         self.assertTrue(any("淨增" in p for p in problems), problems)
         self.assertTrue(any("不是具名枚舉值" in p for p in problems), problems)
 
