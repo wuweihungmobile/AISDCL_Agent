@@ -403,7 +403,10 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
         shutil.copyfile(_REPO / oi_params.PARAMS_REL, dest)
         params = oi_params.load(root)
         now = datetime.now().astimezone()
-        check = {"argv": [sys.executable, "-c", "import time; time.sleep(300)"], "pass": "rc0"}
+        casepid = root / "case.pid"
+        check = {"argv": [sys.executable, "-c",
+                          f"import os, time; open(r'{casepid}', 'w').write(str(os.getpid())); "
+                          "time.sleep(300)"], "pass": "rc0"}
         item_id = oi_ledger.append(root, lambda ev: [{
             "ev": "open", "id": oi_ledger.next_id(ev, now), "by": "human", "title": "t",
             "source": SRC, "scope": "r217", "kind": "auto", "check": check,
@@ -428,9 +431,20 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
             started = next((e for e in oi_ledger.read_events(path)[0] if e["ev"] == "start"), None)
             time.sleep(0.2)
         self.assertIsNotNone(started, "驅動器沒有在 60 秒內寫出 start")
-        time.sleep(1.5)  # 讓它真的進到睡眠的案例子行程
-        kill_tree(proc)
+        # 等案例子行程真的進到睡眠（它寫出自己的 pid ＝確定狀態），不靠牆鐘猜。
+        while time.monotonic() < deadline and not (casepid.exists() and casepid.read_text().strip()):
+            time.sleep(0.1)
+        self.assertTrue(casepid.exists(), "案例子行程沒有在 60 秒內啟動")
+        case = int(casepid.read_text(encoding="utf-8"))
+        # DEF-200-668：關機時「驅動器先死」才是本測試要重現的狀態。`taskkill /T` 的殺序不保證
+        # 父先子後；子先死則驅動器在被殺前一瞬間讀到案例失敗並寫下 attempt（帳本序＝start→attempt，
+        # 判準分母不同）。故驅動器本體先砍並收屍，確定它不會再寫帳，才砍遺留的案例子行程。
+        proc.kill()
         proc.wait(timeout=30)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(case)] if os.name == "nt"  # noqa: S603,S607
+                       else ["kill", "-9", str(case)], capture_output=True,
+                       creationflags=_NO_WINDOW, check=False)
+        kill_tree(proc)
         rows = oi_ledger.read_events(path)[0]
         self.assertEqual(rows[-1]["ev"], "start", "缺陷重現：被殺後帳本停在 start、沒有 attempt")
         later = datetime.now().astimezone()

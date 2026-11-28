@@ -623,7 +623,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 687,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 9890,
+    "test_adr_xplat001_c1c2_lock.py": 9901,
     "test_apply_lock.py": 475,
     "test_autopilot_hooks.py": 262,
     "test_autopilot_merge.py": 756,
@@ -682,7 +682,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_openitems_gate.py": 547,
     "test_openitems_ledger.py": 440,
     "test_openitems_marker_lock.py": 173,
-    "test_openitems_run_died.py": 450,
+    "test_openitems_run_died.py": 464,
     "test_openitems_scan.py": 119,
     "test_pace_quotawall_line_w11b2.py": 132,
     "test_platform_neutral_paths.py": 5765,
@@ -3469,6 +3469,12 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "windowsapps_guard 兩檔與 defect_log_crossref 的 AT，加本檔自身漂移。逐檔清單見 "
      "CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 195467, 195492, +25,  # round-label-ok r218flk7
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第八十四列（FLK7：DEF-200-668 run_died 真行程 E2E 的殺序競態）："
+     "test_openitems_run_died +14（驅動器先砍再砍案例子行程、等案例 pid 檔取代牆鐘等待）、加本檔自身漂移 +11，"
+     "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
 
@@ -3570,7 +3576,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (66955, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (66980, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4369,6 +4375,10 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
      "WP-MERGE：自動駕駛合入管線 AT 與 DEF-200-665／666 修復的回歸鎖："
      "回歸鎖軌本輪已申報至上限，本列申報 0、全額歸主軌（由 R214 名冊列承接）；"
      "見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
+    ("R214", 0,  # round-label-ok r218flk7
+     "FLK7：DEF-200-668 run_died 真行程 E2E 殺序修復的回歸鎖："
+     "回歸鎖軌本輪已申報至上限，本列申報 0、全額歸主軌（由 R214 名冊列承接）；"
+     "見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
 )
 
 #: 生效輪次＝落地輪（R116）之後的下一輪。**只准調大**——它閘的是一條**減免軌**： round-label-ok
@@ -4544,10 +4554,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 430
+_REPIN_LOG_FROZEN_PREFIX_LEN = 431
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "a4a22f716704d1544408a9d013d2ae2f27909b0000eb2b9904021b5f4649968b")
+    "6c48dc821d8e040cd952a9523fb0e08b199a6d46acbf3576294067aef2050c84")
 
 
 def repin_log_history_digest(
@@ -4819,6 +4829,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "42b85c6e9654", "81b6487bd43d", "DEF-200-660"),  # round-label-ok r218wpsw2ledger
     ("R214", "81b6487bd43d", "c1cb0cb4987b", "DEF-200-663"),  # round-label-ok r218wpsw3ledger
     ("R214", "c1cb0cb4987b", "a4a22f716704", "DEF-200-665"),  # round-label-ok r218wpmgledger
+    ("R214", "a4a22f716704", "6c48dc821d8e", "DEF-200-668"),  # round-label-ok r218flk7ledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
