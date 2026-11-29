@@ -97,6 +97,14 @@ def norm_hits(hit) -> list[tuple]:
     return [tuple(r) + (None,) * (6 - len(r)) for r in rows]
 
 
+def fresh_n_live(plans: PlanCache, now: float) -> int | None:
+    """閂鎖用的在飛數 N＝**當下重量**（FLK9／DEF-200-663 同鍵型）。WHY：節流快取的舊計畫 N 落後於
+    真實在飛數時，首次閂鎖記下偏小的 `n_latched`，重掛的新 watch（快取空、量到真值）比它大 ⇒
+    被誤判為「新派工」而同鍵重發。寫入端與比較端都吃當下重量，兩端才一致。"""
+    qw_plan.drop_proc_cache()
+    return getattr(plans.get(now, force=True), "n_live", None)
+
+
 def fire_hits(sid: str, hits: list[tuple], n: int | None) -> list[tuple]:
     """逐鍵過閂鎖（`keepwarm.quota_latch`，單一序列 `(acct, ACTION, win)`）；回「該觸發」的鍵。"""
     return [h for h in hits if keepwarm.quota_latch(sid, h[0], h[1], acct=h[2], n=n)]

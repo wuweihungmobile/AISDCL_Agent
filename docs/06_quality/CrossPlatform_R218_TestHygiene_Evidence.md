@@ -108,3 +108,11 @@
 - **DEF-200-666（P2）**：`tools/lib/autopilot/repin.py::apply_skip` 把 skip 普查寫成實測值，等於工具自行核准新增 skip。修為只縮不升，上升即拒寫並大聲失敗。QA 複審 PASS。
 - **DEF-200-667（P2，合入窗口全套實跑才現形）**：`repin()` 以「漂移檔數 > 0」當重釘條件，乾淨樹上新增測試檔只進淨額、不算漂移，整段重釘被靜默跳過。條件改為 `drift 或 淨額≠0`；真 clone E2E（`RealCloneE2ETest`）為回歸鎖。同批修正新程式碼對既有棘輪的違規：`tools/autopilot.py` 改用 stdio SSOT、五處 `text=True` 補 encoding、51 條新過長行折行、整份文件 `assertNotIn` 改逐行判定、POSIX 絕對路徑字面值改共用變數；`MIN_TESTS` 8276→8448、tools/tests 掃描面下限 148→152／159→189、ONBOARDING 兩格回填。
 - **理論洞清單（P4：不開缺陷列、無暴露證據，登記不立輪）**：①合併鎖（`locks.py`）沒有 pid 存活驗證，持鎖行程被殺後鎖需人工清；②「套完變空但 patch-id 不同」時保守保留分支、不自動刪（偏安全，代價是多留一支分支）；③D7 理論洞：見 WP-MERGE 規格〈D7〉節，屬設計取捨，無真實語料命中。
+
+## N 項：DEF-200-670 watch 額度閂鎖同鍵連發（FLK9；DEF-200-663 同鍵型再現，依 663 列「再現時另立」立新號）
+
+- **暴露證據**：2026-11-29 06:36:03 與 06:36:17，兩支 watch（watch22／watch23，相隔 14 秒）對同帳號 34cd3507237f、同窗 09:00、同 vid 7dc73f4d 的 NODISPATCH 各判一次 `quota`；閂鎖檔事後 `n_latched=2`（寫於 06:36:17）。11-28 13:37:51／13:38:15 同型。主控每次被叫醒要整份重讀約 45 萬上下文，Stop 監督閘又因 watch 已結束而推回。
+- **成因**：`keepwarm.quota_latch` 以 `n > n_latched` 判「新派工」重發。`watch.run` 寫入端傳的 N 是 `PlanCache`（每 120 秒才重算）的舊計畫 `n_live`，比較端（重掛的新 watch，快取為空）量到當下真值；兩端 N 取自不同時點，快取落後時首次記下偏小值，重掛必判 grown 而同鍵重發。
+- **確定性重現（紅）**：`test_sessionctl_watch.py::QuotaSeriesLatchTests::test_flk9_same_key_rehang_is_not_a_new_dispatch_when_the_cached_n_lagged`——plan 縫首次取數回 1、之後回 2；舊碼事件序列 `['quota','quota']`（應為 `['quota','keepwarm']`）。誠實劃界：現場當時被覆寫掉的首次 `n_latched` 無法回溯，成因是「機制經確定性重現＋與痕跡相符」，不是現場取值證實。
+- **修法**：`watch_wake.fresh_n_live`——閂鎖前以 `qw_plan.drop_proc_cache()` 作廢行程列舉快取（20 秒 TTL）並對計畫強制重算，寫入與比較兩端都吃當下重量。真新派工（N 真的變大）仍重判：對照組 `test_flk9_a_really_new_dispatch_still_retriggers`（REQ-QW-76 不變）。
+- **紅綠自證（MU）**：`fresh_n_live` 暫改回 `plans.get(now)`（等同舊碼）⇒ 上述 AT 紅；還原 ⇒ `test_sessionctl_watch` 60 支全綠。真子行程 E2E `test_cli_flk9_rehang_on_the_same_quota_key_does_not_fire_twice`：真跑兩次 `sessionctl.py watch`（沙盒 TRACE／額度快取），第二次不得以 quota 結束（回歸守，不隨 MU 轉紅：子行程內 N 兩次相同，落後快取只能由 AT 的縫構造）。

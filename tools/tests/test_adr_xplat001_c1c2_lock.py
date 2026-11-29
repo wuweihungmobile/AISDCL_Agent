@@ -786,7 +786,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_sessionctl_switch.py": 592,
     "test_sessionctl_switchplan.py": 738,
     "test_sessionctl_visibility.py": 537,
-    "test_sessionctl_watch.py": 828,
+    "test_sessionctl_watch.py": 879,
     "test_sessionctl_watchlock.py": 250,
     "test_single_venv_identity.py": 162,
     "test_skip_ceiling_ratchet_direction.py": 719,

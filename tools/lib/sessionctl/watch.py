@@ -331,7 +331,7 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
             quota_hit: bool | str = False
             hits = watch_wake.norm_hits(hit)
             if hits:  # 單一序列閂鎖 (acct, ACTION, win)（QVD C5）；在飛代理數 N 做新派工重判
-                fired = watch_wake.fire_hits(sid, hits, getattr(plans.get(now), "n_live", None))
+                fired = watch_wake.fire_hits(sid, hits, watch_wake.fresh_n_live(plans, now))
                 if fired:
                     band = watch_wake.top_band(fired)
                     quota_hit = watch_wake.quota_detail(fired, plans.get(now))

@@ -56,6 +56,11 @@ _proc_cache: list = [0.0, None]
 _outlier_seen: set = set()
 
 
+def drop_proc_cache() -> None:
+    """作廢行程列舉快取（需要當下重量者呼叫；見 `watch_wake.fresh_n_live`）。"""
+    _proc_cache[:] = [0.0, None]
+
+
 def _background_claude(sid: str) -> int | None:
     """背景真 `claude` 行程數（`claude -p` 形態、命令列不含本 sid；與互動視窗無關——額度是帳號
     共用，真機驗證／無人窗口燒的是同一池）。行程身分判準＝`procstop`；列舉失敗 ⇒ None。"""

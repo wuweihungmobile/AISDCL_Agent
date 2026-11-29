@@ -596,6 +596,39 @@ class QuotaSeriesLatchTests(_Fence):
             self._events(([nodis], _plan("NODISPATCH", 2)), ([nodis], _plan("NODISPATCH", 1)),
                          ([nodis], _plan("NODISPATCH", 2))), ["quota", "keepwarm", "keepwarm"])
 
+    def _lagging_plan(self, first: int, later: int):
+        """首次取數回 `first`（節流快取記下的舊值）、之後回 `later`（真實在飛數）的 plan 縫。"""
+        calls: list[int] = []
+
+        def plan_fn(_t):
+            calls.append(1)
+            return _plan("NODISPATCH", first if len(calls) == 1 else later)
+        return plan_fn
+
+    def _fire_once(self, plan_fn) -> str:
+        clock = _Clock()
+        rc, out, _ = _run(lambda c=clock: [_agent(last=c.now(), started=c.now())],
+                          cfg=watch.Cfg(wall_min=9999), clock=clock,
+                          quota=[("NODISPATCH", "R", "a1")], plan_fn=plan_fn)
+        self.assertEqual(rc, 0)
+        return _event(out)
+
+    def test_flk9_same_key_rehang_is_not_a_new_dispatch_when_the_cached_n_lagged(self) -> None:
+        """FLK9（DEF-200-663 同鍵型）。WHY：首次觸發時節流快取的 N 落後於真實在飛數（快取 1、
+        真值 2），閂鎖若記快取值，重掛的新 watch 量到 2 > 1 會被當新派工而同鍵連發，主控剛重掛就
+        被叫醒。閂鎖兩端都必須吃當下重量。MU：還原 `fresh_n_live` ⇒ 第二格轉 quota。"""
+        events = [self._fire_once(self._lagging_plan(1, 2)),
+                  self._fire_once(self._lagging_plan(2, 2))]
+        self.assertEqual(events, ["quota", "keepwarm"])
+        self.assertEqual(json.loads(keepwarm.latch_path(SID).read_text(encoding="utf-8"))
+                         ["n_latched"], 2)
+
+    def test_flk9_a_really_new_dispatch_still_retriggers(self) -> None:
+        """FLK9 對照組（REQ-QW-76）。WHY：修法不得把真新派工吞掉——N 真的從 2 變 3 仍要重判。"""
+        events = [self._fire_once(self._lagging_plan(1, 2)),
+                  self._fire_once(self._lagging_plan(3, 3))]
+        self.assertEqual(events, ["quota", "quota"])
+
     def test_at_qw_91_plan_trigger_text_names_the_wall_not_the_raw_reading(self) -> None:
         """AT-QW-91 改寫（QVD C4）：事件文案＝判決行（一個判決、一句話），末行
         `WATCH_VERDICT=quota action=<A> vid=<v> expires_at=<t>`。"""
@@ -813,6 +846,24 @@ class RealReaderTests(_Fence):
         proc = self._cli()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(_event(proc.stdout), "quota")
+
+    def test_cli_flk9_rehang_on_the_same_quota_key_does_not_fire_twice(self) -> None:
+        """FLK9 真子行程 E2E。WHY：主控照處置表重掛 watch 時，同帳號、同 reset 窗、同動作的額度事件
+        不得第二次叫醒（真跑兩次 `sessionctl.py watch`，沙盒 TRACE／額度快取）。第二次若仍是
+        quota ＝閂鎖兩端的在飛數不一致（成因見 `watch_wake.fresh_n_live`）。"""
+        self._seed_low_quota(99.0)
+        self._seed_main_transcript(20_000)
+        first = self._cli()
+        self.assertEqual((first.returncode, _event(first.stdout)), (0, "quota"))
+        argv = [sys.executable, str(_REPO_ROOT / "tools" / "sessionctl.py"), "watch", "--sid", SID,
+                "--projects-dir", str(self.tmp / "projects"), "--poll-sec", "0.2"]
+        try:  # 第一次 PARK 後保溫點排在 reset 之後 ⇒ 第二次被閂鎖擋住時應「無事件、持續輪詢」
+            second = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                                    env={**os.environ, "PYTHONUTF8": "1"}, timeout=8, check=False)
+        except subprocess.TimeoutExpired:
+            return  # 沒有任何事件＝同鍵未重發（subprocess.run 逾時已殺掉子行程）
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertNotEqual(_event(second.stdout), "quota", second.stdout[-600:])
 
     def test_cli_without_sid_is_rc2(self) -> None:
         """WHY：沒有 sid 就不知道看管誰；靜默亂猜會看管到別的 session。"""
