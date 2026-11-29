@@ -324,6 +324,12 @@ def _run(
         problems = repin(clone, base_env)
         if problems:
             return done("repin_blocked", problems)
+        # DEF-200-684：repin 提交在 ap-ts 上、tip 已前進；範圍 stdin 須取重釘後的 tip，
+        # 否則 repin 動到的檔不在範圍內、消費檔 leg 靜默漏跑。取不到＝紅。
+        new_tip = cg.out("rev-parse", "--verify", "-q", "refs/heads/ap-ts")
+        if not new_tip:
+            msg = "repin 後解析不到 ap-ts tip（範圍 stdin 無法決定）"
+            return done("carrier_leak", [msg], why="no_tip")
     # 4.5 載具組裝與自證
     link_src = venv_src
     if link_src is None:

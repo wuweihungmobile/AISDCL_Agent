@@ -586,6 +586,33 @@ class CarrierTest(unittest.TestCase):
         self.assertEqual(len(calls), 2, "基線＋候選各一次")
         self.assertEqual(calls[0], calls[1], "基線與候選必須吃逐字同一份範圍 stdin")
 
+    def test_scope_stdin_includes_the_repin_commit(self) -> None:
+        """AC-MG-03i（DEF-200-684）：repin 提交在 ap-ts 上，範圍 stdin 的 local 必須是重釘後的 tip，
+        repin 動到的檔才在 pre-push 的差集內（舊碼用重釘前 tip ⇒ 消費檔 leg 靜默漏跑）。
+        （MU-MG-20：範圍 stdin 還原成 split_ledger 回傳的 new_tip）"""
+        w = self._world_with_origin()
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        seen: list[tuple[str, list[str]]] = []
+
+        def repin(clone, env):
+            _write(Path(clone), "pinned.txt", "repinned\n")
+            _git(Path(clone), "add", "-A")
+            _git(Path(clone), "commit", "-q", "-m", "chore(autopilot): 自動重釘 t")
+            return []
+
+        def suite(clone, env, stdin, log):
+            _, local, _, remote = stdin.split()
+            names = _git(Path(clone), "diff", "--name-only", remote, local).splitlines()
+            seen.append((local, names))
+            return mg.SuiteResult(0, [], "tail")
+
+        res, _ = w.run(suite=suite, repin=repin)
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertEqual(len(seen), 2, "基線＋候選各一次")
+        for local, names in seen:
+            self.assertIn("pinned.txt", names, "repin 提交必須在範圍內")
+            self.assertEqual(local, _git(w.main, "rev-parse", "HEAD"), "範圍 tip＝最後 ff 的 tip")
+
     def test_baseline_green_when_carrier_healthy_then_agent_red_is_red(self) -> None:
         """AC-MG-03h 反向：載具健康、候選自己紅 ⇒ 仍是 red（同範圍基線不吞真紅）。"""
         w = self._world_with_origin()

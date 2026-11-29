@@ -388,3 +388,9 @@ python tools/autopilot.py push [--dry-run]
 - **連動**：基線用候選範圍後，推送範圍帳本淨額棘輪（只取決於範圍差集）對基線同樣會紅；該行屬候選而非載具，`carrier.carrier_candidates` 將含「淨額棘輪」的紅行排除出 `base_red`，避免把真紅誤判成 `carrier_divergence`。
 - **已知取捨**：以完整路徑集合指紋（超集、保守）而非三值 leg 旗標，因為 pre-push 另有消費檔清單與整合閘門觸發，旗標會漏；代價是不同變更範圍的候選不共用基線綠。
 - **驗收**：`tools/tests/test_autopilot_merge.py::CarrierTest::{test_baseline_uses_candidate_scope_stdin_when_local_equals_origin, test_baseline_green_when_carrier_healthy_then_agent_red_is_red, test_baseline_key_includes_scope_fingerprint, test_scope_fingerprint_is_order_independent_and_unknown_on_zero_origin, test_ratchet_red_is_candidate_not_carrier}`；MU-MG-18（基線 stdin 還原）、MU-MG-19（鍵去指紋）。
+
+### 20.3 REQ-AP-MG-03 補充：範圍 stdin 的 tip 取重釘後的 ap-ts（DEF-200-684）
+
+- **缺口**：步驟 4.7／5 的 `scope_stdin` 用 `split_ledger` 回傳的 `new_tip`，但步驟 4.4 的 repin 會把重釘值提交在 `ap-ts` 上，tip 已前進。重釘動到的檔（暴露案例：`tools/lib/skip_tag_policy.py` 的 `_TREE_FILE_FLOORS`）不在 `<origin>..<new_tip>` 差集，pre-push 的消費檔 leg（`run_sdd_consumer`，paths 取自 `aisdlc-sdd-ci.yml`）不觸發；合入綠、後續 `autopilot push` 才在同一範圍紅。證據：2026-11-30 `suite-20261129T152737597206Z.log` 無該 leg、`appush4.log` 有且紅。
+- **修法（消除成因）**：repin 之後以 `rev-parse --verify -q refs/heads/ap-ts` 重取 tip 作為範圍 stdin 與基線指紋的 `new_tip`；取不到 ⇒ `carrier_leak`（`why=no_tip`），不靜默沿用舊 tip。
+- **驗收**：`tools/tests/test_autopilot_merge.py::CarrierTest::test_scope_stdin_includes_the_repin_commit`（MU-MG-20：還原為重釘前 tip ⇒ 紅）。
