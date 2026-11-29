@@ -1,10 +1,11 @@
 """PRD 全功能 E2E 覆蓋率 CI 鎖（TCS-WorkProgress REQ-WP-80～85、99、100、102；零容忍）。
 
-WHY：掌舵者要求 PRD 每個功能都有真 E2E，且「覆蓋」不能靠人工稽核維持（會漂移）。本檔把「新增 PRD／TCS
-條目沒有母體列就紅」「母體指向不存在的案例就紅」「帳列判讀回到假綠就紅」「long／soak 的最短牆鐘被調低就紅」
-全部變成可失敗的測試。真 repo 鎖（Locks）以 `RV_COVERAGE_ROOT`（預設 repo 根）為根，E2E-WP-51 以沙盒複本真跑；
-合成測試（Synthetic）驗判準本身不會恆綠。
-"""  # noqa: E501
+WHY：掌舵者要求 PRD 每個功能都有真 E2E，且「覆蓋」不能靠人工稽核維持（會漂移）。
+本檔把「新增 PRD／TCS 條目沒有母體列就紅」「母體指向不存在的案例就紅」
+「帳列判讀回到假綠就紅」「long／soak 的最短牆鐘被調低就紅」全部變成可失敗的測試。
+真 repo 鎖（Locks）以 `RV_COVERAGE_ROOT`（預設 repo 根）為根，
+E2E-WP-51 以沙盒複本真跑；合成測試（Synthetic）驗判準本身不會恆綠。
+"""
 
 from __future__ import annotations
 
@@ -26,17 +27,32 @@ from lib.realverify import coverage, coverage_lock, coverage_sources, runner  # 
 from lib.realverify import coverage_ledger as cl  # noqa: E402
 
 ROOT = Path(os.environ.get("RV_COVERAGE_ROOT") or Path(__file__).resolve().parents[2])
-#: REQ-WP-99 棘輪下界：只准收尾單人窗口上調，不得下調（`test_h_floor_not_below_git_head` 再咬 git HEAD）。  # noqa: E501
-_MIN_WALL_FLOOR = {"RV-PX02": 185, "RV-PX03": 185, "RV-PX16": 370, "RV-PX06": 1850,
-                   "RV-KW8": 6000, "RV-KW9": 10800, "RV-SK1": 21600, "RV-SK2": 86400}
+#: REQ-WP-99 棘輪下界：只准收尾單人窗口上調，不得下調
+#: （`test_h_floor_not_below_git_head` 再咬 git HEAD）。
+_MIN_WALL_FLOOR = {
+    "RV-PX02": 185,
+    "RV-PX03": 185,
+    "RV-PX16": 370,
+    "RV-PX06": 1850,
+    "RV-KW8": 6000,
+    "RV-KW9": 10800,
+    "RV-SK1": 21600,
+    "RV-SK2": 86400,
+}
 
 
 def _head_params() -> dict | None:
-    """git HEAD 版 `min_wall_seconds`；讀不到（無 git／沙盒複本）回 None（只略過 (h)，不假裝比過）。"""  # noqa: E501
+    """git HEAD 版 `min_wall_seconds`；
+    讀不到（無 git／沙盒複本）回 None（只略過 (h)，不假裝比過）。"""
     try:
-        p = subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{coverage_sources.PARAMS_REL.as_posix()}"],  # noqa: E501
-                           capture_output=True, text=True, encoding="utf-8", check=False,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        p = subprocess.run(
+            ["git", "-C", str(ROOT), "show", f"HEAD:{coverage_sources.PARAMS_REL.as_posix()}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
     except OSError:
         return None
     return json.loads(p.stdout).get("min_wall_seconds") if p.returncode == 0 else None
@@ -67,26 +83,39 @@ class Locks(unittest.TestCase):
     def test_h_floor_not_below_git_head(self):
         head = _head_params()
         if head is not None:
-            self.assertEqual([k for k, v in _MIN_WALL_FLOOR.items() if k in head and v < head[k]], [])  # noqa: E501
+            self.assertEqual(
+                [k for k, v in _MIN_WALL_FLOOR.items() if k in head and v < head[k]], []
+            )
 
     def test_pass_debt_ratchet(self):
         self.assertEqual(coverage_lock.pass_debt_problems(ROOT), [])
 
     def test_population_covers_exactly_the_whitelisted_exceptions(self):
         pop = coverage_sources.population(ROOT)
-        self.assertEqual({e["id"] for e in pop if e["class"] != "normal"}, {"C02", "C14", "A53", "A54"})  # noqa: E501
+        self.assertEqual(
+            {e["id"] for e in pop if e["class"] != "normal"}, {"C02", "C14", "A53", "A54"}
+        )
         self.assertEqual(len(pop), 100 + len(coverage_sources.tcs_req_wp(ROOT)))
 
 
-def _mini_root(tmp: Path, entries: list[dict], cases: dict, ledger: str = "", white: dict | None = None,  # noqa: E501
-               debt: list[str] | None = None) -> Path:
+def _mini_root(
+    tmp: Path,
+    entries: list[dict],
+    cases: dict,
+    ledger: str = "",
+    white: dict | None = None,
+    debt: list[str] | None = None,
+) -> Path:
     prot = tmp / "docs" / "06_quality" / "RealVerify_Protocol"
     prot.mkdir(parents=True)
     (prot / "prd_population.json").write_text(json.dumps({"entries": entries}), encoding="utf-8")
     (prot / "cases.json").write_text(json.dumps({"cases": cases}), encoding="utf-8")
-    (prot / "coverage_params.json").write_text(json.dumps({"whitelist": white or {}, "pass_debt": debt or []}),  # noqa: E501
-                                               encoding="utf-8")
-    (tmp / "docs" / "06_quality" / "RealVerify_Result_Ledger.md").write_text(ledger, encoding="utf-8")  # noqa: E501
+    (prot / "coverage_params.json").write_text(
+        json.dumps({"whitelist": white or {}, "pass_debt": debt or []}), encoding="utf-8"
+    )
+    (tmp / "docs" / "06_quality" / "RealVerify_Result_Ledger.md").write_text(
+        ledger, encoding="utf-8"
+    )
     tcs = tmp / "docs" / "03_testing" / "contracts"
     tcs.mkdir(parents=True)
     (tcs / "TCS-WorkProgress-20261119.md").write_text("# stub\n", encoding="utf-8")
@@ -97,8 +126,11 @@ def _entry(i: str, e2e: list[str], cls: str = "normal") -> dict:
     return {"id": i, "prd": f"§{i}", "class": cls, "e2e": e2e, "why": "w"}
 
 
-def _row(ts: str, sel: str, res: str, failed: str, secs: int, executed: str | None, ev: str = "-") -> str:  # noqa: E501
-    """executed=None＝凍結舊 7 欄格式（無封印）；否則 8 欄＋第 9 欄封印（與 ledger.append_row 同一支 seal_of）。"""  # noqa: E501
+def _row(
+    ts: str, sel: str, res: str, failed: str, secs: int, executed: str | None, ev: str = "-"
+) -> str:
+    """executed=None＝凍結舊 7 欄格式（無封印）；
+    否則 8 欄＋第 9 欄封印（與 ledger.append_row 同一支 seal_of）。"""
     cells = [ts, sel, res, "1", failed, ev, str(secs)]
     if executed is None:
         return "| " + " | ".join(cells) + " |\n"
@@ -109,12 +141,17 @@ def _row(ts: str, sel: str, res: str, failed: str, secs: int, executed: str | No
 def _parse(text: str, legacy_rows: int = 0) -> list:
     """解析帳本；前 `legacy_rows` 列視為凍結舊格式（以其整段摘要豁免封印）。"""
     lines = [ln for ln in text.splitlines() if ln.startswith("| 20")]
-    legacy = {"rows": legacy_rows, "sha256": cl.legacy_digest(lines[:legacy_rows])} if legacy_rows else None  # noqa: E501
+    legacy = (
+        {"rows": legacy_rows, "sha256": cl.legacy_digest(lines[:legacy_rows])}
+        if legacy_rows
+        else None
+    )
     return cl.parse_ledger(text, legacy)
 
 
 class Synthetic(unittest.TestCase):
-    """合成帳本／母體：受測模組 tools/lib/realverify/coverage_ledger.py、coverage_lock.py、coverage.py、ledger.py。"""
+    """合成帳本／母體：受測模組 tools/lib/realverify/coverage_ledger.py、
+    coverage_lock.py、coverage.py、ledger.py。"""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="rvcov_"))
@@ -122,24 +159,34 @@ class Synthetic(unittest.TestCase):
 
     # AT-WP-79 / MU-WP-25：PRD §16.6 新增一列、母體不動 ⇒ 鎖紅並指名該列
     def test_at79_new_prd_section_16_6_row_without_population_is_red(self):
-        for rel in (coverage_sources.PRD_REL, coverage_sources.POPULATION_REL, coverage_sources.TCS_WP_REL):  # noqa: E501
+        for rel in (
+            coverage_sources.PRD_REL,
+            coverage_sources.POPULATION_REL,
+            coverage_sources.TCS_WP_REL,
+        ):
             (self.tmp / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, self.tmp / rel)
         ss = ROOT / "docs" / "03_testing" / "contracts"
         for p in ss.glob(coverage_sources.TCS_SS_GLOB):
             shutil.copyfile(p, self.tmp / "docs" / "03_testing" / "contracts" / p.name)
-        self.assertEqual(coverage_lock.source_problems(self.tmp), [])           # 對照組：複本本身一致  # noqa: E501
+        self.assertEqual(coverage_lock.source_problems(self.tmp), [])  # 對照組：複本本身一致
         prd = self.tmp / coverage_sources.PRD_REL
         lines = prd.read_text(encoding="utf-8").splitlines()
         at = next(i for i, ln in enumerate(lines) if ln.startswith("| 2026-10-14 |"))
         lines.insert(at + 1, "| 2026-12-31 | 新需求（測試用） | ✅ | 依據＝測試 |")
         prd.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        self.assertEqual(coverage_lock.source_problems(self.tmp), ["PRD §16.6 ✅ 列「§16.6 2026-12-31」沒有母體列（prd 座標不符）"])  # noqa: E501
+        self.assertEqual(
+            coverage_lock.source_problems(self.tmp),
+            ["PRD §16.6 ✅ 列「§16.6 2026-12-31」沒有母體列（prd 座標不符）"],
+        )
 
     # AT-WP-80
     def test_at80_population_rules_name_the_entry(self):
-        root = _mini_root(self.tmp, [_entry("X1", []), _entry("X2", ["RV-NOPE"]), _entry("X3", [], "human")],  # noqa: E501
-                          {"RV-A": {"refs": []}})
+        root = _mini_root(
+            self.tmp,
+            [_entry("X1", []), _entry("X2", ["RV-NOPE"]), _entry("X3", [], "human")],
+            {"RV-A": {"refs": []}},
+        )
         text = "\n".join(coverage.check_problems(root))
         self.assertIn("X1：normal 條目的 e2e 為空", text)
         self.assertIn("X2：e2e 的 RV-NOPE 不在 cases.json", text)
@@ -147,14 +194,18 @@ class Synthetic(unittest.TestCase):
 
     # AT-WP-81（家族列的判讀）
     def test_at81_family_rows_do_not_count_for_old_format_and_failed_column_wins(self):
-        led = (_row("2026-11-20T01:00:00Z", "family=F", "pass", "-", 5, None)                   # 舊格式家族列  # noqa: E501
-               + _row("2026-11-20T02:00:00Z", "family=F", "pass", "-", 5, "RV-A,RV-B；略過：RV-L(long)")  # noqa: E501
-               + _row("2026-11-20T03:00:00Z", "family=F", "fail", "RV-B", 5, "RV-A,RV-B"))
+        led = (
+            _row("2026-11-20T01:00:00Z", "family=F", "pass", "-", 5, None)  # 舊格式家族列
+            + _row(
+                "2026-11-20T02:00:00Z", "family=F", "pass", "-", 5, "RV-A,RV-B；略過：RV-L(long)"
+            )
+            + _row("2026-11-20T03:00:00Z", "family=F", "fail", "RV-B", 5, "RV-A,RV-B")
+        )
         rows = _parse(led, 1)
         self.assertEqual(cl.judge("RV-A", rows[:1], {}, [])["result"], "none")
         self.assertEqual(cl.judge("RV-A", rows, {}, [])["result"], "pass")
         self.assertEqual(cl.judge("RV-B", rows, {}, [])["result"], "fail")
-        self.assertEqual(cl.judge("RV-L", rows, {}, [])["result"], "none")   # 略過者不受影響
+        self.assertEqual(cl.judge("RV-L", rows, {}, [])["result"], "none")  # 略過者不受影響
 
     def test_at81_long_pass_below_min_wall_and_observe_before_due_do_not_count(self):
         rows = cl.parse_ledger(_row("2026-11-20T01:00:00Z", "RV-L", "pass", "-", 50, "RV-L"))
@@ -180,7 +231,8 @@ class Synthetic(unittest.TestCase):
         root = _mini_root(self.tmp, [_entry("X1", ["RV-A"])], {"RV-A": {"refs": []}}, "")
         self.assertTrue(any("X1" in x for x in coverage_lock.pass_debt_problems(root)))
         (root / coverage_sources.PARAMS_REL).write_text(
-            json.dumps({"whitelist": {}, "pass_debt": ["X1"]}), encoding="utf-8")
+            json.dumps({"whitelist": {}, "pass_debt": ["X1"]}), encoding="utf-8"
+        )
         self.assertEqual(coverage_lock.pass_debt_problems(root), [])
 
     # AT-WP-84
@@ -190,14 +242,22 @@ class Synthetic(unittest.TestCase):
         r1 = _mini_root(self.tmp / "g", [_entry("X1", ["RV-A"])], {"RV-A": {"refs": []}}, ok)
         r2 = _mini_root(self.tmp / "b", [_entry("X1", ["RV-A"])], {"RV-A": {"refs": []}}, bad)
         with mock.patch("builtins.print"):
-            self.assertEqual(coverage.main(write_=False, check=False, require_pass=True, root=r1), 0)  # noqa: E501
-            self.assertEqual(coverage.main(write_=False, check=False, require_pass=True, root=r2), 1)  # noqa: E501
+            self.assertEqual(
+                coverage.main(write_=False, check=False, require_pass=True, root=r1), 0
+            )
+            self.assertEqual(
+                coverage.main(write_=False, check=False, require_pass=True, root=r2), 1
+            )
 
     # AT-WP-90
     def test_at90_new_and_old_format_judgement(self):
-        led = (_row("2026-11-20T01:00:00Z", "RV-B", "pass", "-", 5, None)       # 舊列、選取＝單一案例 ⇒ 有效  # noqa: E501
-               + _row("2026-11-20T02:00:00Z", "family=F", "pass", "-", 5, None)  # 舊列家族 ⇒ 不算
-               + _row("2026-11-20T03:00:00Z", "family=F", "pass", "RV-C", 5, "RV-A,RV-C"))
+        led = (
+            _row(
+                "2026-11-20T01:00:00Z", "RV-B", "pass", "-", 5, None
+            )  # 舊列、選取＝單一案例 ⇒ 有效
+            + _row("2026-11-20T02:00:00Z", "family=F", "pass", "-", 5, None)  # 舊列家族 ⇒ 不算
+            + _row("2026-11-20T03:00:00Z", "family=F", "pass", "RV-C", 5, "RV-A,RV-C")
+        )
         rows = _parse(led, 2)
         self.assertEqual(cl.judge("RV-B", rows, {}, [])["result"], "pass")
         self.assertEqual(cl.judge("RV-A", rows, {}, [])["result"], "pass")
@@ -207,26 +267,48 @@ class Synthetic(unittest.TestCase):
     def test_at91_wall_rules(self):
         floor = {"RV-PX02": 185}
         walls = json.loads((ROOT / coverage_sources.PARAMS_REL).read_text(encoding="utf-8"))
-        walls["min_wall_seconds"]["RV-KW8"] = 1                      # (b) 與模組宣告不等、(d) 低於下界  # noqa: E501
+        walls["min_wall_seconds"]["RV-KW8"] = 1  # (b) 與模組宣告不等、(d) 低於下界
         root = _mini_root(self.tmp, [], {})
         (root / coverage_sources.PARAMS_REL).write_text(json.dumps(walls), encoding="utf-8")
-        out = "\n".join(coverage_lock.wall_problems(root, {**floor, "RV-KW8": 6000}, {"RV-KW8": 7000}))  # noqa: E501
+        out = "\n".join(
+            coverage_lock.wall_problems(root, {**floor, "RV-KW8": 6000}, {"RV-KW8": 7000})
+        )
         self.assertIn("RV-KW8：模組 MIN_WALL_SECONDS=6000≠參數檔 1", out)
         self.assertIn("RV-KW8：參數檔 1 < _MIN_WALL_FLOOR 6000", out)
-        self.assertIn("低於 git HEAD 版參數檔", out)                  # (e)
-        walls["min_wall_seconds"]["RV-L1"] = 5                       # (f) 非 long 案例的鍵
+        self.assertIn("低於 git HEAD 版參數檔", out)  # (e)
+        walls["min_wall_seconds"]["RV-L1"] = 5  # (f) 非 long 案例的鍵
         (root / coverage_sources.PARAMS_REL).write_text(json.dumps(walls), encoding="utf-8")
-        self.assertIn("RV-L1 不是 long／soak 案例", "\n".join(coverage_lock.wall_problems(root, floor)))  # noqa: E501
-        meta = {"kind": "long", "min_wall": 100, "designed": 200, "asserts": ()}   # (c) <0.9×DESIGNED  # noqa: E501
-        with mock.patch.object(coverage_sources, "case_meta", return_value=meta), \
-                mock.patch("lib.realverify.cases.discover", return_value={"RV-X": None}):
-            self.assertIn("< 0.9×DESIGNED_WAIT_SECONDS", "\n".join(coverage_lock.wall_problems(root, {"RV-X": 1})))  # noqa: E501
+        self.assertIn(
+            "RV-L1 不是 long／soak 案例", "\n".join(coverage_lock.wall_problems(root, floor))
+        )
+        meta = {
+            "kind": "long",
+            "min_wall": 100,
+            "designed": 200,
+            "asserts": (),
+        }  # (c) <0.9×DESIGNED
+        with (
+            mock.patch.object(coverage_sources, "case_meta", return_value=meta),
+            mock.patch("lib.realverify.cases.discover", return_value={"RV-X": None}),
+        ):
+            self.assertIn(
+                "< 0.9×DESIGNED_WAIT_SECONDS",
+                "\n".join(coverage_lock.wall_problems(root, {"RV-X": 1})),
+            )
 
     def test_at91_g_runtime_waits_below_designed_fail(self):
         meta = {"kind": "long", "min_wall": 100, "designed": 200, "asserts": ()}
-        self.assertIn("waited_short", cl.runtime_problem("RV-X", ["waits_seconds=150（[150]）"], meta, {"RV-X": 100}))  # noqa: E501
-        self.assertEqual(cl.runtime_problem("RV-X", ["waits_seconds=200（[200]）"], meta, {"RV-X": 100}), "")  # noqa: E501
-        self.assertIn("min_wall_mismatch", cl.runtime_problem("RV-X", ["waits_seconds=200"], meta, {"RV-X": 7}))  # noqa: E501
+        self.assertIn(
+            "waited_short",
+            cl.runtime_problem("RV-X", ["waits_seconds=150（[150]）"], meta, {"RV-X": 100}),
+        )
+        self.assertEqual(
+            cl.runtime_problem("RV-X", ["waits_seconds=200（[200]）"], meta, {"RV-X": 100}), ""
+        )
+        self.assertIn(
+            "min_wall_mismatch",
+            cl.runtime_problem("RV-X", ["waits_seconds=200"], meta, {"RV-X": 7}),
+        )
 
     # AT-WP-92
     def test_at92_long_pass_needs_oir_reconciliation(self):
@@ -236,45 +318,85 @@ class Synthetic(unittest.TestCase):
         ev = f"docs/06_quality/RealVerify_Result_Ledger.md {ts} RV-L"
 
         def oir(start: str, att: str, evid: str = ev) -> list[dict]:
-            return [{"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": start},
-                    {"ev": "attempt", "id": "OI-1", "result": "pass", "drive_seq": 1, "ts": att, "evidence": evid}]  # noqa: E501
-        self.assertEqual(cl.judge("RV-L", rows, meta, [])["result"], "fail")                       # (a)  # noqa: E501
-        self.assertEqual(cl.judge("RV-L", rows, meta, oir("2026-11-20T03:59:30Z", "2026-11-20T04:00:00Z"))["result"],  # noqa: E501
-                         "fail")                                                                    # (b) 跨度 30<100  # noqa: E501
-        self.assertEqual(cl.judge("RV-L", rows, meta, oir("2026-11-20T03:59:00Z", "2026-11-20T04:00:00Z"))["result"],  # noqa: E501
-                         "fail")                                                                    # (c) start 晚於 ts−秒數  # noqa: E501
-        self.assertEqual(cl.judge("RV-L", rows, meta, oir("2026-11-20T03:57:00Z", "2026-11-20T04:00:00Z"))["result"],  # noqa: E501
-                         "pass")                                                                    # (d)  # noqa: E501
+            return [
+                {"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": start},
+                {
+                    "ev": "attempt",
+                    "id": "OI-1",
+                    "result": "pass",
+                    "drive_seq": 1,
+                    "ts": att,
+                    "evidence": evid,
+                },
+            ]
+
+        self.assertEqual(cl.judge("RV-L", rows, meta, [])["result"], "fail")  # (a)
+        self.assertEqual(
+            cl.judge("RV-L", rows, meta, oir("2026-11-20T03:59:30Z", "2026-11-20T04:00:00Z"))[
+                "result"
+            ],
+            "fail",
+        )  # (b) 跨度 30<100
+        self.assertEqual(
+            cl.judge("RV-L", rows, meta, oir("2026-11-20T03:59:00Z", "2026-11-20T04:00:00Z"))[
+                "result"
+            ],
+            "fail",
+        )  # (c) start 晚於 ts−秒數
+        self.assertEqual(
+            cl.judge("RV-L", rows, meta, oir("2026-11-20T03:57:00Z", "2026-11-20T04:00:00Z"))[
+                "result"
+            ],
+            "pass",
+        )  # (d)
         obs = {"kind": "observe", "min_wall": 0, "due": "2026-11-21", "asserts": ()}
-        self.assertEqual(cl.judge("RV-L", rows, obs, oir("2026-11-20T03:57:00Z", "2026-11-20T04:00:00Z"))["result"],  # noqa: E501
-                         "fail")                                                                    # (e) 早於 due  # noqa: E501
+        self.assertEqual(
+            cl.judge("RV-L", rows, obs, oir("2026-11-20T03:57:00Z", "2026-11-20T04:00:00Z"))[
+                "result"
+            ],
+            "fail",
+        )  # (e) 早於 due
 
     # AT-WP-93
     def test_at93_missing_or_empty_assert_key_fails(self):
         meta = {"kind": "normal", "asserts": ("k1", "k2")}
         self.assertEqual(cl.runtime_problem("RV-X", ["k1=1"], meta, None), "assert_missing:k2")
-        self.assertEqual(cl.runtime_problem("RV-X", ["k1=1", "k2="], meta, None), "assert_missing:k2")  # noqa: E501
+        self.assertEqual(
+            cl.runtime_problem("RV-X", ["k1=1", "k2="], meta, None), "assert_missing:k2"
+        )
         self.assertEqual(cl.runtime_problem("RV-X", ["k1=1", "k2=2"], meta, None), "")
         rows = cl.parse_ledger(_row("2026-11-20T01:00:00Z", "RV-X", "pass", "-", 1, "RV-X", "k1=1"))
-        self.assertIn("缺斷言鍵 k2", cl.judge("RV-X", rows, meta, [])["reason"])    # 帳列證據欄也要含全部鍵  # noqa: E501
+        self.assertIn(
+            "缺斷言鍵 k2", cl.judge("RV-X", rows, meta, [])["reason"]
+        )  # 帳列證據欄也要含全部鍵
 
     def test_at93_runner_turns_pass_without_key_into_fail(self):
         fake = mock.Mock(id="RV-X")
-        with mock.patch.object(coverage_sources, "case_meta", return_value={"kind": "normal", "asserts": ("k",)}):  # noqa: E501
+        with mock.patch.object(
+            coverage_sources, "case_meta", return_value={"kind": "normal", "asserts": ("k",)}
+        ):
             self.assertEqual(runner._runtime_problem(fake, []), "assert_missing:k")
             self.assertEqual(runner._runtime_problem(fake, ["k=v"]), "")
 
     # AT-WP-94（附錄 ⇔ 宣告）
     def test_at94_appendix_mismatch_is_named(self):
-        rows = {"A01": {"case": "RV-PX01", "coord": "§4.1.1-T5", "carriers": frozenset("PE"),
-                        "asserts": frozenset({"t5_get_once", "ttl_cached", "zzz_extra"})}}
+        rows = {
+            "A01": {
+                "case": "RV-PX01",
+                "coord": "§4.1.1-T5",
+                "carriers": frozenset("PE"),
+                "asserts": frozenset({"t5_get_once", "ttl_cached", "zzz_extra"}),
+            }
+        }
         with mock.patch.object(coverage_sources, "appendix_rows", return_value=rows):
             out = "\n".join(coverage_lock.appendix_problems(ROOT))
         self.assertIn("A01／RV-PX01：ASSERTS 缺 ['zzz_extra']", out)
         self.assertIn("多 ['token_absent']", out)
         rows["A01"]["case"] = "RV-NONE"
         with mock.patch.object(coverage_sources, "appendix_rows", return_value=rows):
-            self.assertIn("A01 的案例 RV-NONE 不在案例登記", "\n".join(coverage_lock.appendix_problems(ROOT)))  # noqa: E501
+            self.assertIn(
+                "A01 的案例 RV-NONE 不在案例登記", "\n".join(coverage_lock.appendix_problems(ROOT))
+            )
 
     # AT-WP-95
     def test_at95_ledger_append_regenerates_table_or_says_why(self):
@@ -283,10 +405,10 @@ class Synthetic(unittest.TestCase):
         root = _mini_root(self.tmp, [_entry("X1", ["RV-A"])], {"RV-A": {"refs": []}})
         lp = root / "docs" / "06_quality" / "RealVerify_Result_Ledger.md"
         ledger.append_row("RV-A", "pass", 1, [], ["k=v"], 5.0, lp, executed=["RV-A"])
-        self.assertEqual(coverage.check_problems(root), [])                          # (a) 追加後立即一致  # noqa: E501
+        self.assertEqual(coverage.check_problems(root), [])  # (a) 追加後立即一致
         row = lp.read_text(encoding="utf-8").strip().splitlines()[-1]
         self.assertIn(f"| RV-A | {cl.seal_of(row.strip('|').split('|')[:8])} |", row)
-        (root / coverage_sources.POPULATION_REL).unlink()                            # (b) 母體不存在  # noqa: E501
+        (root / coverage_sources.POPULATION_REL).unlink()  # (b) 母體不存在
         with mock.patch("sys.stderr") as err:
             ledger.append_row("RV-A", "pass", 1, [], [], 5.0, lp, executed=["RV-A"])
         self.assertIn("coverage=failed", "".join(c.args[0] for c in err.write.call_args_list))
@@ -297,24 +419,41 @@ class Synthetic(unittest.TestCase):
         meta = {"kind": "normal", "asserts": ("k1", "k2")}
 
         def verdict(evidence: str) -> dict:
-            return cl.judge("RV-X", _parse(_row("2026-11-20T01:00:00Z", "RV-X", "pass", "-", 1, "RV-X", evidence)), meta, [])  # noqa: E501
-        self.assertIn("缺斷言鍵 k2", verdict("k1=1; k2=")["reason"])             # 空值
-        self.assertIn("缺斷言鍵 k2", verdict("k1=1; xk2=5")["reason"])           # 別的鍵的尾巴
-        self.assertIn("缺斷言鍵 k2", verdict("k1=1; note k2=5")["reason"])       # 鍵前綴字不是鍵本身
+            return cl.judge(
+                "RV-X",
+                _parse(_row("2026-11-20T01:00:00Z", "RV-X", "pass", "-", 1, "RV-X", evidence)),
+                meta,
+                [],
+            )
+
+        self.assertIn("缺斷言鍵 k2", verdict("k1=1; k2=")["reason"])  # 空值
+        self.assertIn("缺斷言鍵 k2", verdict("k1=1; xk2=5")["reason"])  # 別的鍵的尾巴
+        self.assertIn("缺斷言鍵 k2", verdict("k1=1; note k2=5")["reason"])  # 鍵前綴字不是鍵本身
         self.assertEqual(verdict("k1=1; k2=2")["result"], "pass")
 
     # QA P3-2：judge 端自己重驗 waits_seconds（舊碼只在 runtime 擋；手寫／舊執行器的 long 列會過）
     def test_p3_2_judge_rechecks_waits_seconds_against_designed(self):
         meta = {"kind": "long", "min_wall": 100, "designed": 200, "asserts": ()}
         ts = "2026-11-20T04:00:00Z"
-        oir = [{"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": "2026-11-20T03:55:00Z"},
-               {"ev": "attempt", "id": "OI-1", "result": "pass", "drive_seq": 1, "ts": ts,
-                "evidence": f"docs/06_quality/RealVerify_Result_Ledger.md {ts} RV-L"}]
+        oir = [
+            {"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": "2026-11-20T03:55:00Z"},
+            {
+                "ev": "attempt",
+                "id": "OI-1",
+                "result": "pass",
+                "drive_seq": 1,
+                "ts": ts,
+                "evidence": f"docs/06_quality/RealVerify_Result_Ledger.md {ts} RV-L",
+            },
+        ]
 
         def verdict(evidence: str) -> dict:
-            return cl.judge("RV-L", _parse(_row(ts, "RV-L", "pass", "-", 150, "RV-L", evidence)), meta, oir)  # noqa: E501
+            return cl.judge(
+                "RV-L", _parse(_row(ts, "RV-L", "pass", "-", 150, "RV-L", evidence)), meta, oir
+            )
+
         self.assertIn("waited_short", verdict("waits_seconds=150")["reason"])
-        self.assertIn("waited_short", verdict("note=1")["reason"])               # 缺 waits_seconds
+        self.assertIn("waited_short", verdict("note=1")["reason"])  # 缺 waits_seconds
         self.assertEqual(verdict("waits_seconds=200（[200]）")["result"], "pass")  # OIR 對帳亦符
 
     # QA P3-3：帳列封印——手寫列、改過的列不計入；append_row 產的列計入；凍結前綴被改紅
@@ -322,25 +461,39 @@ class Synthetic(unittest.TestCase):
         from lib.realverify import ledger  # noqa: PLC0415
 
         meta = {"kind": "normal", "asserts": ()}
-        forged8 = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, "RV-A").rsplit(" | ", 1)[0] + " |\n"  # 8 欄無封印  # noqa: E501
-        forged7 = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, None)               # 舊 7 欄手寫
-        badseal = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, "RV-A").replace("pass", "fail", 1)  # noqa: E501
-        flipped = badseal.replace("fail", "pass", 1).replace("| 5 |", "| 6 |", 1)           # 改動欄位、封印沿用  # noqa: E501
+        forged8 = (
+            _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, "RV-A").rsplit(" | ", 1)[0]
+            + " |\n"
+        )  # 8 欄無封印
+        forged7 = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, None)  # 舊 7 欄手寫
+        badseal = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, "RV-A").replace(
+            "pass", "fail", 1
+        )
+        flipped = badseal.replace("fail", "pass", 1).replace(
+            "| 5 |", "| 6 |", 1
+        )  # 改動欄位、封印沿用
         for text in (forged8, forged7, flipped):
             self.assertEqual(cl.judge("RV-A", _parse(text), meta, [])["result"], "none", text)
         lp = self.tmp / "docs" / "06_quality" / "RealVerify_Result_Ledger.md"
         lp.parent.mkdir(parents=True)
         ledger.append_row("RV-A", "pass", 1, [], ["k=v"], 5.0, lp, executed=["RV-A"])
         rows = _parse(lp.read_text(encoding="utf-8"))
-        self.assertEqual(cl.judge("RV-A", rows, meta, [])["result"], "pass")               # 真產物計入  # noqa: E501
+        self.assertEqual(cl.judge("RV-A", rows, meta, [])["result"], "pass")  # 真產物計入
         legacy = _row("2026-11-19T01:00:00Z", "RV-B", "pass", "-", 5, None)
         lines = [legacy.rstrip("\n")]
         root = _mini_root(self.tmp / "m", [], {}, legacy)
         par = root / coverage_sources.PARAMS_REL
-        par.write_text(json.dumps({"ledger_legacy": {"rows": 1, "sha256": cl.legacy_digest(lines)}}), encoding="utf-8")  # noqa: E501
+        par.write_text(
+            json.dumps({"ledger_legacy": {"rows": 1, "sha256": cl.legacy_digest(lines)}}),
+            encoding="utf-8",
+        )
         self.assertEqual(cl.ledger_problems(root), [])
-        self.assertEqual(cl.judge("RV-B", cl.load_rows(root), meta, [])["result"], "pass")  # 凍結前綴吻合 ⇒ 計入  # noqa: E501
-        (root / cl.LEDGER_REL).write_text(legacy.replace("| 5 |", "| 9 |"), encoding="utf-8")   # 改前綴  # noqa: E501
+        self.assertEqual(
+            cl.judge("RV-B", cl.load_rows(root), meta, [])["result"], "pass"
+        )  # 凍結前綴吻合 ⇒ 計入
+        (root / cl.LEDGER_REL).write_text(
+            legacy.replace("| 5 |", "| 9 |"), encoding="utf-8"
+        )  # 改前綴
         self.assertTrue(any("凍結舊格式" in p for p in cl.ledger_problems(root)))
         self.assertEqual(cl.judge("RV-B", cl.load_rows(root), meta, [])["result"], "none")
 
@@ -354,7 +507,8 @@ class DriverCoverageHook(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def test_at95c_driver_coverage_write_reflects_the_attempt(self):
-        """(c) `run-driver` 寫 `attempt(pass)` 後跑的 `coverage --write`：產物由 not-PASS 變 PASS（long 案例的 OIR 對帳成立）。"""
+        """(c) `run-driver` 寫 `attempt(pass)` 後跑的 `coverage --write`：
+        產物由 not-PASS 變 PASS（long 案例的 OIR 對帳成立）。"""
         from lib.openitems import driver_run  # noqa: PLC0415
 
         ts = "2026-11-20T04:00:00Z"
@@ -368,34 +522,65 @@ class DriverCoverageHook(unittest.TestCase):
             return coverage.main(write_=True, check=False, require_pass=False, root=Path(cwd)), ""
 
         meta = {"kind": "long", "min_wall": 100, "designed": 200, "asserts": ()}
-        with mock.patch.object(coverage_sources, "case_meta", return_value=meta), mock.patch("builtins.print"):
+        with (
+            mock.patch.object(coverage_sources, "case_meta", return_value=meta),
+            mock.patch("builtins.print"),
+        ):
             deps = driver_run.Deps(run=in_process)
             self.assertEqual(driver_run._coverage(root, deps), "ok")
-            self.assertIn("| 未PASS |", (root / coverage_sources.TABLE_REL).read_text(encoding="utf-8"))  # 尚無 attempt
+            self.assertIn(
+                "| 未PASS |", (root / coverage_sources.TABLE_REL).read_text(encoding="utf-8")
+            )  # 尚無 attempt
             ev = f"docs/06_quality/RealVerify_Result_Ledger.md {ts} RV-L"
-            oir.write_text("\n".join(json.dumps(e) for e in (
-                {"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": "2026-11-20T03:55:00Z"},
-                {"ev": "attempt", "id": "OI-1", "result": "pass", "drive_seq": 1, "ts": ts, "evidence": ev})) + "\n",
-                encoding="utf-8")
+            oir.write_text(
+                "\n".join(
+                    json.dumps(e)
+                    for e in (
+                        {"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": "2026-11-20T03:55:00Z"},
+                        {
+                            "ev": "attempt",
+                            "id": "OI-1",
+                            "result": "pass",
+                            "drive_seq": 1,
+                            "ts": ts,
+                            "evidence": ev,
+                        },
+                    )
+                )
+                + "\n",
+                encoding="utf-8",
+            )
             self.assertEqual(driver_run._coverage(root, deps), "ok")
-        self.assertIn("| PASS |", (root / coverage_sources.TABLE_REL).read_text(encoding="utf-8"))   # 產物反映該 attempt
-        self.assertEqual(calls[-1], (["coverage", "--write"], driver_run.COVERAGE_TIMEOUT_SECONDS, root))
+        self.assertIn(
+            "| PASS |", (root / coverage_sources.TABLE_REL).read_text(encoding="utf-8")
+        )  # 產物反映該 attempt
+        self.assertEqual(
+            calls[-1], (["coverage", "--write"], driver_run.COVERAGE_TIMEOUT_SECONDS, root)
+        )
         self.assertEqual(driver_run.COVERAGE_TIMEOUT_SECONDS, 60)
 
     def test_at95d_real_child_timeout_is_failed_not_exception(self):
-        """(d) 真子行程逾時（`drive.console_run` 殺整棵樹回 124）⇒ `_coverage` 回 `failed`、不拋例外、判決行 tag 由呼叫端加。"""
+        """(d) 真子行程逾時（`drive.console_run` 殺整棵樹回 124）⇒ `_coverage` 回 `failed`、
+        不拋例外、判決行 tag 由呼叫端加。"""
         from lib.openitems import drive, driver_run  # noqa: PLC0415
 
         seen: list[float] = []
 
         def hang(argv, timeout_s, env, cwd):
             seen.append(timeout_s)
-            return drive.console_run([sys.executable, "-c", "import time; time.sleep(30)"], 1, dict(os.environ), Path(cwd))
+            return drive.console_run(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                1,
+                dict(os.environ),
+                Path(cwd),
+            )
 
         t0 = __import__("time").monotonic()
         self.assertEqual(driver_run._coverage(self.tmp, driver_run.Deps(run=hang)), "failed")
-        self.assertEqual(seen, [driver_run.COVERAGE_TIMEOUT_SECONDS])        # 驅動器傳的就是 60 秒上限
-        self.assertLess(__import__("time").monotonic() - t0, 25)            # 逾時真的把子行程砍了、沒等滿 30 秒
+        self.assertEqual(seen, [driver_run.COVERAGE_TIMEOUT_SECONDS])  # 驅動器傳的就是 60 秒上限
+        self.assertLess(
+            __import__("time").monotonic() - t0, 25
+        )  # 逾時真的把子行程砍了、沒等滿 30 秒
 
 
 if __name__ == "__main__":
