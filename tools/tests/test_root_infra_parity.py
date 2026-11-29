@@ -53,12 +53,15 @@ _SCAN_MECHANISMS = ("git ls-files", "find tools")
 _QUOTED_PATH_ENTRY_RE = re.compile(r'^\s*-\s*"([^"]+)"\s*$')
 
 
-def _yml_python_tools() -> set[str]:
-    """抽取 root-infra-ci.yml 內的 `python3 tools/<x>.py` 具名守門呼叫。
+#: CI 專屬、結構上沒有 pre-push／檔頭守門對等物的分片彙總工具（DEF-200-677）：unittest 在 CI 切成
+#: matrix 分片後，`tools/shard_census.py` 是「把各片紀錄合併判全集級 skip 判準」的彙總器；本機
+#: pre-push 與 nightly 一律**不分片**（`test_suite_shard.py::LocalGatesStayUnshardedTest`），全集級
+#: 判準在 runner 內直接判，沒有可彙總的分片紀錄，所以本機沒有也不該有它的對等。其「確實有被
+#: 執行」改由 `test_the_ci_only_shard_census_is_really_executed` 守，免得這份豁免變成永久空洞。
+_CI_ONLY_SHARD_TOOLS = frozenset({"tools/shard_census.py"})
 
-    只掃非註解行（yml 檔頭大段說明不算接線）；py_compile 走 `python3 -m`
-    形狀、天然不入集合（其 pre-push 對等由 dispatcher 測試覆蓋）。
-    """
+
+def _yml_python_tools_raw() -> set[str]:
     tools: set[str] = set()
     for line in _CI_YML.read_text(encoding="utf-8").splitlines():
         if line.lstrip().startswith("#"):
@@ -66,6 +69,16 @@ def _yml_python_tools() -> set[str]:
         for match in _PY_TOOL_RE.finditer(line):
             tools.add(match.group(1))
     return tools
+
+
+def _yml_python_tools() -> set[str]:
+    """抽取 root-infra-ci.yml 內的 `python3 tools/<x>.py` 具名守門呼叫。
+
+    只掃非註解行（yml 檔頭大段說明不算接線）；py_compile 走 `python3 -m`
+    形狀、天然不入集合（其 pre-push 對等由 dispatcher 測試覆蓋）。扣掉 CI 專屬的
+    分片彙總器（`_CI_ONLY_SHARD_TOOLS`，WHY 見該常數）。
+    """
+    return _yml_python_tools_raw() - _CI_ONLY_SHARD_TOOLS
 
 
 def _pre_push_exec_text() -> str:
@@ -151,6 +164,14 @@ class TestRootInfraParity(unittest.TestCase):
             f"pre-push root-infra leg 有、root-infra-ci.yml 無："
             f"{sorted(pre_push_tools - ci_tools)}——本地守門必須在雲端有對等兜底",
         )
+
+    def test_the_ci_only_shard_census_is_really_executed(self) -> None:
+        """DEF-200-677：豁免表 `_CI_ONLY_SHARD_TOOLS` 的每一項都必須真的出現在 CI 非註解行（否則該
+        豁免是死的、彙總步驟被刪也沒人紅），且 pre-push 不得誤帶它（本機不分片）。"""
+        self.assertEqual(sorted(_yml_python_tools_raw() & _CI_ONLY_SHARD_TOOLS),
+                         sorted(_CI_ONLY_SHARD_TOOLS))
+        for tool in _CI_ONLY_SHARD_TOOLS:
+            self.assertNotIn(tool, _pre_push_exec_text())
 
     def test_guard_count_claims_match_loop(self) -> None:
         """R56 新增：pre-push 內三處以中文數字宣稱「N 支守門工具」的註解必須等於

@@ -554,7 +554,15 @@ class StalenessAdvisoryTest(unittest.TestCase):
 
 
 class _WorkflowTextMixin:
+    """分片 workflow 結構鎖的共用載具。預設鎖 windows-compat-ci；root-infra-ci（DEF-200-677，
+    ubuntu 同一套分片機制）以子類覆寫下面四個類屬性重放同一批鎖——判準只寫一份、
+    兩條 workflow 各驗一次，避免分片 job 少了彙總／取消語意／retention 保護而沒人發現。"""
+
     _WF = _REAL.parents[1] / ".github" / "workflows" / "windows-compat-ci.yml"
+    _SHARD_JOB = "windows-unittests"
+    _CENSUS_JOB = "windows-unittests-census"
+    #: windows-compat-ci 有 schedule 觸發（分片 job 排程時被 skip）；root-infra-ci 沒有。
+    _HAS_SCHEDULE_TRIGGER = True
 
     @classmethod
     def _jobs(cls) -> dict:
@@ -571,17 +579,18 @@ class CensusJobCancellationTest(_WorkflowTextMixin, unittest.TestCase):
         false），分片紀錄不存在；彙總若照跑會判「缺片」，把舊 run 由 cancelled
         變 failure（假紅，且白燒一台 runner）。matrix 的 `needs.<job>.result` 是聚合值，
         任一 leg 被取消即 'cancelled'。"""
-        cond = self._jobs()["windows-unittests-census"]["if"]
-        self.assertIn("needs.windows-unittests.result != 'cancelled'", cond)
+        cond = self._jobs()[self._CENSUS_JOB]["if"]
+        self.assertIn(f"needs.{self._SHARD_JOB}.result != 'cancelled'", cond)
 
     def test_census_still_runs_after_a_shard_failure_and_never_on_schedule(self) -> None:
         """不弱化保護：條件仍含 `!cancelled()`（分片失敗時彙總照跑、缺紀錄照判紅），且排程觸發
         （分片 job 被 skip）時不跑；而且不得改成只在全綠時才跑（那會讓失敗片之後沒有彙總判準）。"""
-        cond = self._jobs()["windows-unittests-census"]["if"]
+        cond = self._jobs()[self._CENSUS_JOB]["if"]
         self.assertIn("!cancelled()", cond)
-        self.assertIn("github.event_name != 'schedule'", cond)
+        if self._HAS_SCHEDULE_TRIGGER:
+            self.assertIn("github.event_name != 'schedule'", cond)
         self.assertNotIn("success()", cond)
-        self.assertNotIn("needs.windows-unittests.result == 'success'", cond)
+        self.assertNotIn(f"needs.{self._SHARD_JOB}.result == 'success'", cond)
 
 
 class CensusJobMatchesShardCollectionConditionsTest(_WorkflowTextMixin, unittest.TestCase):
@@ -605,7 +614,7 @@ class CensusJobMatchesShardCollectionConditionsTest(_WorkflowTextMixin, unittest
         """discovery 結果若依環境而異（淺層 clone 缺歷史、缺第三方相依使模組塌成佔位測試），
         彙總重算的 plan_sha／全集 id 與各片不同 ⇒ 假紅。兩邊逐項對齊，不靠「現在剛好沒依賴」。"""
         jobs = self._jobs()
-        shard, census = jobs["windows-unittests"], jobs["windows-unittests-census"]
+        shard, census = jobs[self._SHARD_JOB], jobs[self._CENSUS_JOB]
         self.assertEqual(self._checkout_depth(census), self._checkout_depth(shard))
         self.assertEqual(self._checkout_depth(census), 0)
         self.assertEqual(self._third_party_line(census), self._third_party_line(shard))
@@ -613,8 +622,8 @@ class CensusJobMatchesShardCollectionConditionsTest(_WorkflowTextMixin, unittest
     def test_census_job_collects_but_never_executes_tests(self) -> None:
         """F4 的前提：彙總只收集、不跑測試，所以不必備 ruff／舊直譯器／PYENV_ROOT（它們只影響測試
         執行期）。若某天彙總步驟開始跑 runner，這條紅、逼人把那幾項補齊。"""
-        census = self._jobs()["windows-unittests-census"]
-        runs = [s.get("run", "") for s in census["steps"] if "pip install" not in s.get("run", "")]
+        census = self._jobs()[self._CENSUS_JOB]
+        runs =[s.get("run", "") for s in census["steps"] if "pip install" not in s.get("run", "")]
         self.assertTrue(any("tools/shard_census.py" in r for r in runs))
         self.assertFalse(any("run_root_unittests" in r or "unittest" in r or "pytest" in r
                              for r in runs), runs)
@@ -627,7 +636,7 @@ class ShardArtifactRetentionTest(_WorkflowTextMixin, unittest.TestCase):
     def test_every_shard_artifact_sets_a_short_retention(self) -> None:
         """repo 既有「單次 run 診斷物」慣例＝7 天（aisdlc-sdd-ci／fsm-chaos-nightly）；記錄檔與失敗
         明細只供同一 run 消費或當次排錯，每次 push 多留三個 90 天預設檔沒有用途。"""
-        uploads = [s for s in self._jobs()["windows-unittests"]["steps"]
+        uploads = [s for s in self._jobs()[self._SHARD_JOB]["steps"]
                    if str(s.get("uses", "")).startswith("actions/upload-artifact")]
         self.assertEqual(len(uploads), 2)
         for step in uploads:
@@ -656,7 +665,7 @@ class GrowthTripwireTest(_WorkflowTextMixin, unittest.TestCase):
         cls.units = dispatch_granularity.suite_dispatch_units(tests)
         cls.hints = S.parallel_timing_cache.read_json(S.parallel_timing_cache.SEED_PATH)
         cls.weights = S._weights(cls.units, cls.hints)
-        cls.n = len(cls._jobs()["windows-unittests"]["strategy"]["matrix"]["shard"])
+        cls.n = len(cls._jobs()[cls._SHARD_JOB]["strategy"]["matrix"]["shard"])
 
     def test_the_heaviest_shard_stays_within_the_anchored_ceiling(self) -> None:
         """(a) 分片數 N 寫死在 matrix 的 `shard: [1, 2, 3]`：測試與種子成長時每片會變重，而 35 分
@@ -668,7 +677,7 @@ class GrowthTripwireTest(_WorkflowTextMixin, unittest.TestCase):
         self.assertLessEqual(
             max(loads), self._SHARD_LOAD_CEILING_S,
             f"N={self.n} 下最重一片種子負載 {max(loads):.0f} s > 錨定上限 "
-            f"{self._SHARD_LOAD_CEILING_S} s——該加片數（windows-compat-ci.yml 的 matrix.shard）；"
+            f"{self._SHARD_LOAD_CEILING_S} s——該加片數（{self._WF.name} 的 matrix.shard）；"
             "並重量測 CI 牆鐘後視情況重釘本檔錨點")
 
     def test_total_load_stays_within_the_single_runner_anchor(self) -> None:
@@ -684,11 +693,53 @@ class GrowthTripwireTest(_WorkflowTextMixin, unittest.TestCase):
     def test_the_shard_count_comes_from_one_place(self) -> None:
         """N 的單一來源＝matrix.shard 清單；env 用 `strategy.job-total`，不得再寫死第二份數字
         （寫死了，加片數時漏改一處就是「聯集≠全集」的假紅或漏跑）。"""
-        step = [s for s in self._jobs()["windows-unittests"]["steps"]
+        step = [s for s in self._jobs()[self._SHARD_JOB]["steps"]
                 if "AUTOSDD_TEST_SHARD" in s.get("env", {})]
         self.assertEqual(len(step), 1)
         self.assertEqual(step[0]["env"]["AUTOSDD_TEST_SHARD"],
                          "${{ matrix.shard }}/${{ strategy.job-total }}")
+
+
+class _RootInfraShardWorkflow(_WorkflowTextMixin):
+    _WF = _REAL.parents[1] / ".github" / "workflows" / "root-infra-ci.yml"
+    _SHARD_JOB = "root-infra-unittests"
+    _CENSUS_JOB = "root-infra-unittests-census"
+    _HAS_SCHEDULE_TRIGGER = False
+
+
+class RootInfraCensusJobCancellationTest(_RootInfraShardWorkflow, CensusJobCancellationTest):
+    """DEF-200-677：root-infra-ci 的 ubuntu 分片沿用同一批取消語意鎖（見父類）。"""
+
+
+class RootInfraCensusJobCollectionConditionsTest(
+        _RootInfraShardWorkflow, CensusJobMatchesShardCollectionConditionsTest):
+    """DEF-200-677：root-infra-ci 彙總 job 與分片 job 同收集條件、且不跑測試（見父類）。"""
+
+
+class RootInfraShardArtifactRetentionTest(_RootInfraShardWorkflow, ShardArtifactRetentionTest):
+    """DEF-200-677：root-infra-ci 分片 artifact 同樣不留預設 90 天（見父類）。"""
+
+
+class RootInfraGrowthTripwireTest(_RootInfraShardWorkflow, GrowthTripwireTest):
+    """DEF-200-677：root-infra-ci 分片數的成長預警與 N 單一來源（見父類）。
+
+    錨點換算（誠實劃界）：root-infra 單機 ubuntu 現量 1,166 s（334fb7c0 run 46207398605）、
+    種子總量現值約 23,213 s ⇒ 約 20 種子秒＝1 牆鐘秒；N=3 的最重一片 7,737.6 種子秒 ⇒ 約 390 s
+    ＋備置約 2 分 ⇒ 約 8.5～9 分，占 20 分 timeout 的 45% 上下。沿用父類 9,700 上限
+    （≈487 s 執行＋備置 ≈ 10.5 分、約 52% timeout）——超過＝加片數。"""
+
+
+class RootInfraOnlyTheShardJobSetsTheShardVariableTest(unittest.TestCase):
+    """root-infra-ci 內只有分片 job 能帶 AUTOSDD_TEST_SHARD：其餘守門 job（root-infra）若帶了，
+    等於讓某個本來跑全集的步驟悄悄只跑一片。"""
+
+    def test_only_the_shard_job_has_the_variable(self) -> None:
+        import yaml
+
+        wf = _RootInfraShardWorkflow._WF
+        jobs = yaml.safe_load(wf.read_text(encoding="utf-8"))["jobs"]
+        carriers = sorted(name for name, job in jobs.items() if _ENV in str(job.get("steps")))
+        self.assertEqual(carriers, [_RootInfraShardWorkflow._SHARD_JOB])
 
 
 class LocalGatesStayUnshardedTest(unittest.TestCase):
@@ -701,8 +752,7 @@ class LocalGatesStayUnshardedTest(unittest.TestCase):
         "AutoClaude/tools/local_ci_gate.py", "AutoClaude/tools/local_ci_gate.ps1",
         "AutoClaude/tools/local_ci_gate.sh", "AutoClaude/tools/run_local_nightly.ps1",
         "AutoClaude/tools/run_local_nightly.sh", "AISDLC_SDD/scripts/ci-gate.ps1",
-        "AISDLC_SDD/scripts/ci-gate.sh", ".github/workflows/root-infra-ci.yml",
-        ".github/workflows/macos-compat-ci.yml",
+        "AISDLC_SDD/scripts/ci-gate.sh", ".github/workflows/macos-compat-ci.yml",
     )
 
     def test_no_local_gate_or_other_workflow_sets_the_shard_variable(self) -> None:

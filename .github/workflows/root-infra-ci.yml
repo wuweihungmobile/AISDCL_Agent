@@ -65,6 +65,8 @@
 #                      能守住的範圍」，本道步驟收斂該落差。R10 QA-2：改走
 #                      tools/run_root_unittests.py——裸 discover 對 0 個測試回 rc=0，
 #                      數量下限釘選堵住「測試大規模靜默消失仍全綠」fail-open）
+#                      DEF-200-677：本道自 root-infra job 搬到 root-infra-unittests（matrix 分片）
+#                      ＋ root-infra-unittests-census（彙總）兩個並行 job，守門內容不變。
 #   9. 缺陷帳本跨文件狀態一致閘 — tools/check_defect_log_crossref.py：機械比對
 #                      `ONBOARDING.md` 內對 DEF-\d+-\d+ 的狀態宣稱（open/fixed/wontfix/…）
 #                      與 `docs/06_quality/AutoSDD_Defect_Log.md` 該 ID 最新狀態是否矛盾
@@ -229,9 +231,9 @@ permissions:
 
 jobs:
   root-infra:
-    name: root infra guard (bash -n + pwsh parse/BOM + EOL(.sh) + EOL(.ps1) + NTFS + parity + py_compile + unittest + defect-log-crossref + wrapper-thinness + pytest-baseline-sites + gha-action-versions + defect-log-preservation + onboarding-snapshot-fingerprint + nightly-schedule-staleness + ruff(tools/+.claude/hooks/))
+    name: root infra guard (bash -n + pwsh parse/BOM + EOL(.sh) + EOL(.ps1) + NTFS + parity + py_compile + defect-log-crossref + wrapper-thinness + pytest-baseline-sites + gha-action-versions + defect-log-preservation + onboarding-snapshot-fingerprint + nightly-schedule-staleness + ruff(tools/+.claude/hooks/))
     runs-on: ubuntu-latest
-    timeout-minutes: 20   # R68：第 8 道 unittest 現在會真的跑完全套（見檔頭訂正段）
+    timeout-minutes: 20   # R68 原值（當時 unittest 在本 job 內）；DEF-200-677 後 unittest 已分片搬出，本 job 只剩輕量守門，20 分是寬裕上限
     steps:
       # R100：fetch-depth: 0（完整歷史）—— test_sanitize_component_frozen_sdd_versions_lock.py
       # 的 7 支測試需要讀到 commit 5ccccb065a8209e430eaba25c6e8e4ba1727e4e6 這段歷史才能真的
@@ -500,21 +502,11 @@ jobs:
             exit 1
           fi
 
-      - name: unittest（tools/tests/：dev_start.py 純邏輯函式 + 已修復迴歸點；含數量下限釘選）
-        # DEF-200-274 第七輪：四方獨立複審共同點名「CI 從未在平行模式下執行，
-        # 負載不均自動偵測永遠不會被人看見」——本行接上 opt-in 開關（ubuntu-latest
-        # runner）。worker 數沿用 `parallel_shard.worker_count()` 出廠公式，不寫死數字。
-        env:
-          AUTOSDD_PARALLEL_TESTS: "1"
-        run: python3 tools/run_root_unittests.py
-
-      - name: 失敗明細落檔上傳（DEF-200-274 CI 事故：落檔在 runner 臨時工作目錄，job 結束即銷毀）
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: root-infra-ci-last-failure-log
-          path: tools/.last_failure_*.log
-          if-no-files-found: ignore
+      # 第 8 道 unittest（tools/tests/ 全套）**已搬出本 job**：DEF-200-677（單 runner 逼近 20 分
+      # job 上限、334fb7c0 run 46207398605 逾時 cancelled）⇒ 改由 `root-infra-unittests`（matrix
+      # 分片）＋ `root-infra-unittests-census`（全集級判準彙總）兩個 job 承擔，與本 job 並行。
+      # 搬走的是**執行位置**、不是守門：每片仍跑 run_root_unittests.py（多 CPU、數量下限、收集面
+      # 盤存），全集級 skip 判準由彙總 job 對合併紀錄判；分片判準與 WHY＝tools/lib/suite_shard.py。
 
       - name: 缺陷帳本跨文件狀態一致（ONBOARDING.md 對 DEF-* 狀態宣稱 vs 帳本實況）
         run: python3 tools/check_defect_log_crossref.py
@@ -782,3 +774,123 @@ jobs:
           if [ -n "${WAIVER_UNTIL}" ]; then
             echo "::warning::兩軌皆新鮮，WAIVER_UNTIL='${WAIVER_UNTIL}' 已無必要——請刪除該豁免，避免它變成沒人記得的常駐家具（豁免留著＝下次真的死掉時會被靜默吃掉）"
           fi
+
+  root-infra-unittests:
+    name: tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）
+    runs-on: ubuntu-latest
+    # DEF-200-677：原本 root-infra 內的第 8 道 unittest 在單台 ubuntu runner 上已逼近 job 上限
+    # （334fb7c0 run 46207398605：單步 1166 s、整支 job 在 20 分鐘被砍＝cancelled；上一綠 run
+    # 1133 s）。多 CPU 已吃滿，單機再平行也吃不到多台 runner 的核數 ⇒ 依 DEF-200-593 既有分片
+    # 規則把派工單位切成 N 片、各片跑在自己的 runner（N＝strategy.job-total，不寫死第二份數字）。
+    # 其餘守門（bash -n／pwsh／EOL／NTFS／ruff／帳本／哨兵…）留在 root-infra 並行跑，不刪減任何一道。
+    # 不減測試、不放寬門檻：每片仍對全集做 MIN_TESTS／收集面盤存／缺口檢查；全集級 skip 天花板／
+    # M6 id 集合／豁免表 stale 在分片下無法成立，改由 root-infra-unittests-census 對各片紀錄
+    # 合併後判。timeout 20 不變：預期每片約 6.5 分鐘執行＋約 2 分鐘備置（≈單機 1166 s ÷ 3），
+    # 約佔上限 45%；最重一片的成長預警由 test_suite_shard.py::GrowthTripwireTest 以種子負載釘住。
+    timeout-minutes: 20
+    strategy:
+      # 一片紅不取消其餘片：各片的失敗明細都要看得到，取消只會讓修一個紅要多跑一輪才見下一個。
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    concurrency:
+      # group 必須含 matrix.shard：同一 job 的各 leg 共用同一個 group 運算式，缺了它
+      # cancel-in-progress 會讓各片互相取消（只剩最後啟動的那一片）；含 event_name 理由同檔頭 workflow 層。
+      group: root-infra-ci-unittests-${{ github.ref }}-${{ github.event_name }}-${{ matrix.shard }}
+      cancel-in-progress: true
+
+    steps:
+      # fetch-depth: 0 的理由同 root-infra（test_sanitize_component_frozen_sdd_versions_lock
+      # 需要歷史；淺層 clone 會讓那 7 支落入 skip 分支而撐大 tools/tests@linux 的 skip 分群）。
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 _THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）
+        run: python3 -m pip install --quiet --disable-pip-version-check pyyaml pydantic httpx pytest psutil 'pytest-xdist==3.8.0'  # xdist／psutil 的理由同 root-infra 同名 step
+
+      - name: tools/tests 外部工具相依（ruff：test_subprocess_encoding_hygiene 需要 PATH 上有 ruff 才驗得動，沒有就 skip 假綠；清單 SSOT＝tools/tests/test_run_root_unittests.py 的 _EXTERNAL_TOOL_PREREQS）
+        run: python3 -m pip install --quiet --disable-pip-version-check 'ruff==0.15.21'
+
+      - name: unittest 分片（tools/tests/：dev_start.py 純邏輯函式 + 已修復迴歸點；本片只跑 AUTOSDD_TEST_SHARD 指定的那一份派工單位）
+        # AUTOSDD_TEST_SHARD=i/N：N 取 strategy.job-total（matrix 長度，不寫死第二份數字）；
+        # 判準（確定性切分、全集級守門每片都做、全集級 skip 判準延後）全文＝tools/lib/suite_shard.py。
+        # AUTOSDD_TEST_SHARD_OUT：本片紀錄落點，下一步上傳給彙總 job。worker 數沿用
+        # `parallel_shard.worker_count()` 出廠公式，不寫死數字；日誌會印
+        # `[cpu_budget] root-unittest workers=N`（鎖＝多 CPU 常態規則）。
+        env:
+          AUTOSDD_PARALLEL_TESTS: "1"
+          AUTOSDD_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          AUTOSDD_TEST_SHARD_OUT: ${{ runner.temp }}/shard-records
+        run: python3 tools/run_root_unittests.py
+
+      - name: 分片紀錄上傳（供 root-infra-unittests-census 合併判全集級 skip 判準；紅燈時也要上傳）
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: root-infra-unittests-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-records/shard-*-of-*.json
+          if-no-files-found: error
+          # 只供同一 run 的彙總 job 消費的小檔：取 repo 既有「單次 run 診斷物」慣例值 7 天。
+          retention-days: 7
+
+      - name: 失敗明細落檔上傳（DEF-200-274 CI 事故：落檔在 runner 臨時工作目錄，job 結束即銷毀）
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          # 名稱含片號：同一 workflow run 內 artifact 名稱必須唯一，各片同名會互相覆蓋或上傳失敗。
+          name: root-infra-ci-last-failure-log-shard-${{ matrix.shard }}
+          path: tools/.last_failure_*.log
+          if-no-files-found: ignore
+          retention-days: 7  # 單次 run 的診斷物
+
+  root-infra-unittests-census:
+    name: tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 stale）
+    # `!cancelled()` 只看 workflow 層取消；同 ref 連推時舊 run 的分片是被 job 層 concurrency 取消，
+    # 紀錄不存在，彙總照跑會判「缺片」把舊 run 由 cancelled 變 failure（假紅）。matrix job 的
+    # `needs.<job>.result` 是聚合值：任一 leg 被取消 ⇒ 'cancelled'，故再加 `!= 'cancelled'`。
+    # 不削弱保護：某片測試失敗 ⇒ 聚合 failure、彙總照跑（缺紀錄照判紅）；某片逾時被回報 cancelled 時
+    # 該片結論本身即非綠 ⇒ run 不會綠。本 workflow 無 schedule 觸發，故不需 schedule 排除。
+    if: ${{ !cancelled() && needs.root-infra-unittests.result != 'cancelled' }}
+    needs: root-infra-unittests
+    runs-on: ubuntu-latest
+    # 為何存在：分片 runner 把三項全集級判準延後（單片只看得到一部分 skip——天花板永遠不紅、
+    # M6 集合永遠漂移），本 job 把各片紀錄合併後用與未分片時同一組函式判，並先驗分片機制
+    # 本身（缺片／切分摘要不符／各片測試集合有交集或聯集≠全集一律紅）。沒有它，這三項保護
+    # 在 CI 上就沒人跑了——這是它存在的唯一理由，不是附帶檢查。
+    timeout-minutes: 15
+    concurrency:
+      group: root-infra-ci-unittests-census-${{ github.ref }}-${{ github.event_name }}
+      cancel-in-progress: true
+
+    steps:
+      # 本 job **只做收集（discovery）、不跑任何測試**——`shard_census.py` 為重算 `plan_sha` 與全集 id
+      # 而 import 全部測試模組，所以收集面必須與分片 job **完全同條件**：(a) checkout 同為
+      # fetch-depth: 0；(b) 第三方相依同一行。刻意**不**備 ruff（只影響測試執行期的 skip／fail，
+      # 不影響收集）；該前提由 test_suite_shard.py::CensusJobMatchesShardCollectionConditionsTest 機械鎖住。
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 _THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）
+        run: python3 -m pip install --quiet --disable-pip-version-check pyyaml pydantic httpx pytest psutil 'pytest-xdist==3.8.0'  # xdist／psutil 的理由同 root-infra 同名 step
+
+      - name: 下載各片紀錄
+        uses: actions/download-artifact@v6
+        with:
+          pattern: root-infra-unittests-shard-*
+          path: ${{ runner.temp }}/shard-records
+          merge-multiple: true
+
+      - name: 合併各片紀錄並判全集級 skip 判準（tools/shard_census.py）
+        run: python3 tools/shard_census.py "${{ runner.temp }}/shard-records"
