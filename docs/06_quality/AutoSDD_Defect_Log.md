@@ -183,6 +183,7 @@
 | DEF-200-679 | 2026-11-29 | WP-E1 QA 揭露三個 P3：全功能 E2E 覆蓋率判讀可被騙過（本欄刻意零輪號） | **斷言鍵以子字串比對使空值也過、judge 端不重驗 waits_seconds、帳列可手寫一行騙過 PASS** | P3 | 精確鍵＋非空；judge 重驗 waits_seconds；帳列第 9 欄封印，手寫列不計（舊列整段凍結）；`realverify_pass` 未接封印另案 | fixed：WP-E1；`tools/lib/realverify/ledger.py`、`tools/tests/test_realverify_prd_coverage.py` |
 | DEF-200-680 | 2026-11-29 | DEF-200-679 收尾揭露：OIR 判讀仍可被手寫帳列騙過（本欄刻意零輪號） | **`openitems/evidence.py::realverify_pass` 與 `drive._family_last_pass` 未接 realverify 帳列封印** | P3 | 兩處改走 `evidence.trusted_pass_rows`，與 coverage 共用 `Row.trusted` 單一判準；AT 6 案＋MU | fixed；`tools/lib/openitems/evidence.py`、`tools/tests/test_openitems_*` |
 | DEF-200-681 | 2026-11-29 | S4U 無人行程登記的哨兵工作擁有者為 BA、互動身分刪不掉，sentgc 存取被拒（本欄刻意零輪號） | **S4U 登記後排程服務把擁有者記成 BA、本人僅 FR，互動 token（BA 為 deny-only）`Unregister-ScheduledTask` 回 0x80070005；舊哨兵 GC 永遠拆不掉** | P2 | 新增 `tools/lib/sched_acl.py`，兩條登記路徑（planner、engine_resume_job）登記後補本人 FA；disarm 存取被拒附可行動訊息並落 `unregister-denied` 痕跡；sentgc 失敗落 `sentinel_gc_failed` | fixed；`tools/lib/sched_acl.py`、`tools/tests/test_sessionctl_sentgc.py` |
+| DEF-200-683 | 2026-11-30 | autopilot push 被 pre-push 擋：AISDLC_SDD/scripts/tests 的 `test_no_unresolvable_imports` 紅（本欄刻意零輪號） | **`prd_px_lib.py` 延後 import 第三方 `cryptography`，未登記 `_KNOWN_EXTERNAL_MODULES`；推送範圍含 `skip_tag_policy.py` 才觸發該 leg** | P2 | 登記 `cryptography` 並附 WHY；合入管線為何未跑同一 leg 另案追查 | fixed；`AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py` |
 
 > **R41「四方複審裁決總結」敘事段落已搬遷至 [`AutoSDD_Defect_Log_archive_17.md`](AutoSDD_Defect_Log_archive_17.md)（R43 帳本 housekeeping，逐字保全）。**
 
