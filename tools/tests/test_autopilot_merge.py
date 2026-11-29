@@ -55,13 +55,15 @@ def _write(root: Path, rel: str, text: str) -> None:
 
 
 class FakeSuite:
-    """假 pre-push：結果由 stdin 的 local sha 決定（主樹 HEAD＝基線、其餘＝候選）；記錄每次呼叫。"""
+    """假 pre-push：結果由 clone 的**檢出 HEAD** 決定（主樹 HEAD＝基線、其餘＝候選）；記錄每次呼叫。
+
+    WHY 看檢出而非 stdin：WP-MERGE-E 起基線與候選吃逐字同一份範圍 stdin，兩者只差檢出內容。"""
 
     def __init__(self, head: str):
         self.head, self.base_legs, self.cand_legs, self.calls, self.envs = head, [], [], [], []
 
     def __call__(self, clone, env, stdin, log):
-        local = stdin.split()[1]
+        local = _git(Path(clone), "rev-parse", "HEAD")
         self.calls.append(local)
         self.envs.append(
             (
@@ -546,6 +548,87 @@ class CarrierTest(unittest.TestCase):
         w.run(suite=suite3)
         self.assertEqual(suite3.calls.count(w.head()), 2)
         self.assertEqual(res4.verdict, "red")
+
+    def _world_with_origin(self) -> World:
+        """本地 main＝origin/main（空轉重現前提）：裸 origin、推 main、fetch 出 origin/main。"""
+        w = World(self)
+        bare = w.root / "origin.git"
+        _git(w.root, "init", "-q", "--bare", str(bare))
+        _git(w.main, "remote", "add", "origin", str(bare))
+        _git(w.main, "push", "-q", "origin", "main")
+        _git(w.main, "fetch", "-q", "origin")
+        self.assertEqual(_git(w.main, "rev-parse", "origin/main"), w.head())
+        return w
+
+    @staticmethod
+    def _range_triggered_suite(carrier_broken: bool, calls: list[str]):
+        """忠實模擬 pre-push 的觸發判準：只看 stdin 的 `<remote>..<local>` 差集、不讀 HEAD；
+        差集非空才「觸發慢 leg」，載具壞時該 leg 紅。"""
+
+        def suite(clone, env, stdin, log):
+            _, local, _, remote = stdin.split()
+            calls.append(stdin)
+            files = _git(Path(clone), "diff", "--name-only", "--no-renames", remote, local)
+            red = bool(files) and carrier_broken
+            return mg.SuiteResult(1 if red else 0, ["❌ legCarrier"] if red else [], "tail")
+
+        return suite
+
+    def test_baseline_uses_candidate_scope_stdin_when_local_equals_origin(self) -> None:
+        """AC-MG-03h（WP-MERGE-E）：本地 main＝origin 時，載具壞（任何非空範圍都紅）⇒
+        基線必須與候選同範圍而一起紅 ⇒ carrier_divergence；舊碼基線範圍為空＝恆綠 ⇒ 誤判 red。
+        （MU-MG-18：基線 stdin 還原成 `head` 對 origin）"""
+        w = self._world_with_origin()
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        calls: list[str] = []
+        res, _ = w.run(suite=self._range_triggered_suite(True, calls))
+        self.assertEqual(res.verdict, "carrier_divergence", res)
+        self.assertEqual(len(calls), 2, "基線＋候選各一次")
+        self.assertEqual(calls[0], calls[1], "基線與候選必須吃逐字同一份範圍 stdin")
+
+    def test_baseline_green_when_carrier_healthy_then_agent_red_is_red(self) -> None:
+        """AC-MG-03h 反向：載具健康、候選自己紅 ⇒ 仍是 red（同範圍基線不吞真紅）。"""
+        w = self._world_with_origin()
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        suite = FakeSuite(w.head())
+        suite.cand_legs = ["legAgent"]
+        res, _ = w.run(suite=suite)
+        self.assertEqual(res.verdict, "red", res)
+
+    def test_baseline_key_includes_scope_fingerprint(self) -> None:
+        """AC-MG-03h：同一 head、同環境，不同變更範圍 ⇒ 基線不得共用快取（觸發的 leg 集可能不同）；
+        同範圍 ⇒ 重用。（MU-MG-19：鍵拿掉範圍指紋）"""
+        w = self._world_with_origin()
+        w.commit(w.agent("worktree-agent-p"), {"p.txt": "p\n"}, "agent p")
+        w.commit(w.agent("worktree-agent-q"), {"AutoClaude/q.txt": "q\n"}, "agent q")
+        suite = FakeSuite(w.head())
+        suite.cand_legs = ["legC"]  # 候選紅 ⇒ 不 ff、主樹 HEAD 不動，兩次同一 head
+        w.run("worktree-agent-p", suite=suite)
+        w.run("worktree-agent-p", suite=suite)
+        self.assertEqual(suite.calls.count(w.head()), 1, "同範圍同鍵：基線不重跑")
+        w.run("worktree-agent-q", suite=suite)
+        self.assertEqual(suite.calls.count(w.head()), 2, "不同範圍：基線必須重跑")
+
+    def test_scope_fingerprint_is_order_independent_and_unknown_on_zero_origin(self) -> None:
+        """`scope_fingerprint`：路徑集合決定指紋；origin 全零＝`scope-unknown`。"""
+        w = self._world_with_origin()
+        w.commit(w.main, {"b.txt": "b\n", "c.txt": "c\n"}, "two files")
+        g = cr.Git(w.main)
+        tip = w.head()
+        a = mg.scope_fingerprint(g, w.base, tip)
+        self.assertEqual(a, mg.scope_fingerprint(g, w.base, tip))
+        self.assertNotEqual(a, mg.scope_fingerprint(g, tip, tip))
+        self.assertEqual(mg.scope_fingerprint(g, mg.ZERO, tip), "scope-unknown")
+
+    def test_ratchet_red_is_candidate_not_carrier(self) -> None:
+        """AC-MG-03h：棘輪紅行只取決於候選範圍；基線與候選同紅時仍判 red，不算載具問題。"""
+        w = self._world_with_origin()
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        ratchet = "[pre-push dispatcher] ❌ 推送範圍帳本淨額棘輪未過——不啟動慢層"
+        suite = FakeSuite(w.head())
+        suite.base_legs, suite.cand_legs = [ratchet], [ratchet]
+        res, _ = w.run(suite=suite)
+        self.assertEqual(res.verdict, "red", res)
 
     def test_cross_volume_clone_and_space(self) -> None:
         """AC-MG-03g：clone 不帶 `--local`；跨卷時空間需求加計物件庫、同卷不加（MU-MG-16）。"""

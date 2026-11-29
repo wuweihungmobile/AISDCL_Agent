@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import stat
@@ -75,6 +76,31 @@ def run_prepush(clone: Path, env: Mapping[str, str], stdin: str, log: Path) -> S
     return SuiteResult(
         proc.returncode, parse_red_legs(text, proc.returncode), "\n".join(text.splitlines()[-40:])
     )
+
+
+_CANDIDATE_ONLY_MARK = "淨額棘輪"  # pre-push 的帳本淨額棘輪紅行：只看 stdin 範圍的差集、與載具無關
+
+
+def _carrier_candidates(legs: list[str]) -> list[str]:
+    """基線紅 leg 中可能是「載具／主線本來就紅」的那些：排除只取決於候選範圍的棘輪行。
+
+    基線改用候選的範圍 stdin 後，棘輪對同一範圍同樣會紅；那是候選的事、不是載具的事，
+    算進基線紅會把真紅誤判成 `carrier_divergence`。"""
+    return [leg for leg in legs if _CANDIDATE_ONLY_MARK not in leg]
+
+
+def scope_fingerprint(git: cr.Git, origin: str, tip: str) -> str:
+    """變更範圍指紋＝`git diff --name-only --no-renames <origin> <tip>` 路徑清單的 sha256 前 16 碼。
+
+    與 pre-push 用同一個差集決定 leg 觸發；origin 全零（新分支，hook 走 merge-base 回退）或差集
+    取不到＝固定字串 `scope-unknown`（不重用任何已知範圍的快取）。"""
+    if origin == ZERO:
+        return "scope-unknown"
+    proc = git("-c", "core.quotepath=false", "diff", "--name-only", "--no-renames", origin, tip)
+    if proc.returncode != 0:
+        return "scope-unknown"
+    names = sorted(ln for ln in proc.stdout.splitlines() if ln)
+    return hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()[:16]
 
 
 def _rmtree(path: Path) -> None:
@@ -340,32 +366,30 @@ def _run(
     bad = cr.carry_local_state(main, clone, skip=skip_local_state) + verify_env(main, clone, env)
     if bad:
         return done("carrier_divergence", bad)
-    # 4.7 基線（同 clone、同環境、主樹 HEAD；同鍵綠者重用）
+    # 4.7 基線（同 clone、同環境、主樹 HEAD 的檢出內容；同鍵綠者重用）
+    # 範圍 stdin 與候選逐字同一份（WP-MERGE-E：pre-push 依 stdin 的 `<remote>..<local>` 差集
+    # 決定觸發哪些 leg、不讀 HEAD；基線若用 `head` 對 origin，本地 main＝origin 時範圍為空、
+    # 慢 leg 全不觸發、基線恆綠 ⇒ 載具紅被算成代理紅）。基線鍵加「範圍指紋」：同一 head 換
+    # 不同變更範圍＝觸發的 leg 集不同，不得重用別的範圍的綠。
     origin = g.out("rev-parse", "--verify", "-q", "origin/main") or ZERO
-    key = f"{head}|{cr.local_state_digest(main)}|{cr.venv_python(link_src)}"
+    scope_stdin = f"refs/heads/main {new_tip} refs/heads/main {origin}\n"
+    key = (
+        f"{head}|{cr.local_state_digest(main)}|{cr.venv_python(link_src)}"
+        f"|{scope_fingerprint(cg, origin, new_tip)}"
+    )
     cached = cr.baseline_lookup(state / "baseline.jsonl", key)
     if cached is None:
         cg("switch", "-q", "--detach", head)
-        base_res = suite(
-            clone,
-            env,
-            f"refs/heads/main {head} refs/heads/main {origin}\n",
-            state / f"baseline-{stamp}.log",
-        )
+        base_res = suite(clone, env, scope_stdin, state / f"baseline-{stamp}.log")
         cg("switch", "-q", "ap-ts")
         cr.baseline_record(
             state / "baseline.jsonl", key, green=base_res.rc == 0, red_legs=base_res.red_legs
         )
-        base_red = [] if base_res.rc == 0 else base_res.red_legs
+        base_red = [] if base_res.rc == 0 else _carrier_candidates(base_res.red_legs)
     else:
         base_red = []
     # 5 候選全套
-    cand = suite(
-        clone,
-        env,
-        f"refs/heads/main {new_tip} refs/heads/main {origin}\n",
-        state / f"suite-{stamp}.log",
-    )
+    cand = suite(clone, env, scope_stdin, state / f"suite-{stamp}.log")
     if cand.rc != 0:
         extra = [leg for leg in cand.red_legs if leg not in base_red]
         if base_red and not extra:

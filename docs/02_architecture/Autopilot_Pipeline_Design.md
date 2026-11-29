@@ -380,3 +380,11 @@ python tools/autopilot.py push [--dry-run]
 - **WHY 不動 worktree 建立流程**：在每個 worktree 建 `.venv`／junction 是重複成因處理（磁碟、時間、洩漏面），且 harness 內建隔離不由本 repo 控制；直譯器解析是單一收斂點。
 - **已知邊界**：editable `.pth`（`autoclaude`）仍解析到主樹原始碼；hook 只跑 worktree 內的 `tools/*.py` 腳本，不受影響；要在 worktree 內測 `autoclaude` 套件仍須 `PYTHONPATH` 指向該 worktree（ADR-XPLAT-006 爭點 5，與本修法正交）。
 - **驗收**：`tools/tests/test_windowsapps_guard_bash_parity.py::TestPickRepoPythonBehavior::{test_linked_worktree_uses_main_tree_venv, test_linked_worktree_never_falls_back_to_path_python, test_main_checkout_without_venv_is_unchanged}`（真 `git worktree add`）；E2E＝在真連結 worktree 內、不設 `AUTOSDD_ALLOW_PATH_PYTHON` 由真 pre-commit 提交成功（接續棒報告留實跑輸出）。
+
+### 20.2 REQ-AP-MG-03 補充：基線與候選同範圍 stdin、基線鍵含範圍指紋（WP-MERGE-E；缺陷號由主控合入時登記）
+
+- **缺口**：§3 步驟 4.7 的基線用 `refs/heads/main <head> refs/heads/main <origin>` 當 pre-push stdin。pre-push 只依 stdin 的 `<remote>..<local>` 差集決定觸發哪些 leg（不讀 HEAD）；本地 main＝origin/main 時差集為空、慢 leg 全不觸發、基線恆綠，載具造成的紅（`carrier_divergence` 本應攔下）被算成代理的 `red`。證據：WP-MERGE-D 報告〈已知設計缺口〉；座標 `tools/lib/autopilot/merge.py` 步驟 4.7。
+- **修法（消除成因）**：基線與候選共用同一份 `scope_stdin`（`<new_tip>` 對 `<origin>`），兩者只差檢出內容（基線 detach 在 `head`）；基線快取鍵末尾加 `scope_fingerprint`（`git diff --name-only --no-renames <origin> <new_tip>` 路徑集合的 sha256 前 16 碼，origin 全零或取不到＝`scope-unknown`），同一 head 換範圍＝觸發的 leg 集可能不同，不得共用別的範圍的綠。
+- **連動**：基線用候選範圍後，推送範圍帳本淨額棘輪（只取決於範圍差集）對基線同樣會紅；該行屬候選而非載具，`_carrier_candidates` 將含「淨額棘輪」的紅行排除出 `base_red`，避免把真紅誤判成 `carrier_divergence`。
+- **已知取捨**：以完整路徑集合指紋（超集、保守）而非三值 leg 旗標，因為 pre-push 另有消費檔清單與整合閘門觸發，旗標會漏；代價是不同變更範圍的候選不共用基線綠。
+- **驗收**：`tools/tests/test_autopilot_merge.py::CarrierTest::{test_baseline_uses_candidate_scope_stdin_when_local_equals_origin, test_baseline_green_when_carrier_healthy_then_agent_red_is_red, test_baseline_key_includes_scope_fingerprint, test_scope_fingerprint_is_order_independent_and_unknown_on_zero_origin, test_ratchet_red_is_candidate_not_carrier}`；MU-MG-18（基線 stdin 還原）、MU-MG-19（鍵去指紋）。
