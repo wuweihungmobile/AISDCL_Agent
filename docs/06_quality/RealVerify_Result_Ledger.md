@@ -4,9 +4,10 @@
 沙盒逐字稿於案例結束後即刪，座標用於當下對照與帳本回溯；rc 0＝全過、1＝有失敗、2＝環境缺件（不算綠）。
 
 第 8 欄「執行案例」（REQ-WP-99）只認列出的 id；舊 7 欄列只在「選取」恰為單一案例 id 時對該案例有效（判讀規則見 `tools/lib/realverify/coverage_ledger.py`）。
+第 9 欄「封印」由 `ledger.append_row` 產出；前 415 列（舊 7 欄格式）以 `coverage_params.json` 的 `ledger_legacy` 凍結摘要豁免，其後的列沒有吻合的封印一律不計入判讀。
 
-| 時間（UTC） | 選取 | 結果 | n | 失敗案例 | 證據座標／備註 | 秒數 | 執行案例 |
-|---|---|---|---|---|---|---|---|
+| 時間（UTC） | 選取 | 結果 | n | 失敗案例 | 證據座標／備註 | 秒數 | 執行案例 | 封印 |
+|---|---|---|---|---|---|---|---|---|
 | 2026-11-18T12:50:44Z | family=hooks | pass | 2 | - | RV-L1 93316b06:32 stop_hook_summary；debug ok 行 4 條; Stop block 2d5bbe5f:30; UPS block 2d5bbe5f:57 | 17 |
 | 2026-11-18T12:58:32Z | family=hooks | pass | 2 | - | RV-L1 a3cd2657:29 stop_hook_summary；debug ok 行 4 條; Stop block 74e6c188:30; UPS block 74e6c188:56 | 15 |
 | 2026-11-18T12:59:17Z | family=hooks | pass | 2 | - | RV-L1 3d61c7ad:29 stop_hook_summary；debug ok 行 4 條; Stop block c39f16a3:30; UPS block c39f16a3:57 | 15 |

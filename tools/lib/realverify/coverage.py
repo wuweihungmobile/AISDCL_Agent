@@ -115,6 +115,7 @@ def check_problems(root: Path = REPO) -> list[str]:
             for i in white if next((e for e in pop if e.get("id") == i), {}).get("class") != white[i].get("class")]  # noqa: E501
     refs = {r for v in known.values() for r in v.get("refs", [])}
     out += [f"{t} 沒有任何案例的 refs 含它（REQ-WP-86）" for t in src.tcs_e2e_rows(root) if t not in refs]  # noqa: E501
+    out += cl.ledger_problems(root)
     table = Path(root) / src.TABLE_REL
     if not table.is_file():
         out.append(f"對照表不存在：{src.TABLE_REL.as_posix()}（先跑 coverage --write）")
@@ -151,6 +152,8 @@ def main(*, write_: bool, check: bool, require_pass: bool, root: Path = REPO) ->
             f"例外 {c['exception']}")
     if not require_pass:
         print(line)
+        if (n := cl.untrusted_count(root)):
+            print(f"note: 結果帳有 {n} 列沒有有效封印（手寫／改過；不計入判讀）")
         return 0
     bad = not_pass(root)
     for x in bad:

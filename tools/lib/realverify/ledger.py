@@ -11,6 +11,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .coverage_ledger import seal_of
 from .sandbox import REPO
 
 LEDGER = REPO / "docs" / "06_quality" / "RealVerify_Result_Ledger.md"
@@ -18,10 +19,10 @@ HEADER = """# RealVerify 結果帳本
 
 每次 `python tools/realverify.py run …` 追加一列（程式寫入，勿手改既有列）。
 證據座標＝`<sid 前 8 碼>:<逐字稿行號>`；沙盒逐字稿於案例結束後即刪，座標用於當下對照。
-rc 0＝全過、1＝有失敗、2＝環境缺件（不算綠）。第 8 欄「執行案例」只認列出的 id（舊 7 欄列的判讀見 coverage_ledger.py）。
+rc 0＝全過、1＝有失敗、2＝環境缺件（不算綠）。第 8 欄「執行案例」只認列出的 id（舊 7 欄列的判讀見 coverage_ledger.py）；第 9 欄「封印」由程式產、手寫列不計入判讀。
 
-| 時間（UTC） | 選取 | 結果 | n | 失敗案例 | 證據座標／備註 | 秒數 | 執行案例 |
-|---|---|---|---|---|---|---|---|
+| 時間（UTC） | 選取 | 結果 | n | 失敗案例 | 證據座標／備註 | 秒數 | 執行案例 | 封印 |
+|---|---|---|---|---|---|---|---|---|
 """  # noqa: E501
 
 
@@ -38,8 +39,9 @@ def append_row(selection: str, verdict: str, n: int, failed: list[str], evidence
         p.write_text(HEADER, encoding="utf-8", newline="\n")
     ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     ran = ",".join(executed or []) + (f"；略過：{','.join(skipped)}" if skipped else "")
-    row = (f"| {ts} | {_cell(selection)} | {verdict} | {n} | {_cell(','.join(failed) or '-')} | "
-           f"{_cell('; '.join(evidence) or '-')} | {seconds:.0f} | {_cell(ran or '-')} |\n")
+    cells = [ts, _cell(selection), verdict, str(n), _cell(','.join(failed) or '-'),
+             _cell('; '.join(evidence) or '-'), f"{seconds:.0f}", _cell(ran or '-')]
+    row = "| " + " | ".join(cells) + f" | {seal_of(cells)} |\n"  # 第 9 欄封印：判讀只認吻合的列
     with p.open("a", encoding="utf-8", newline="\n") as f:
         f.write(row)
     _regenerate_table(p)

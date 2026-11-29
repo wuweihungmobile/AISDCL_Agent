@@ -98,8 +98,19 @@ def _entry(i: str, e2e: list[str], cls: str = "normal") -> dict:
 
 
 def _row(ts: str, sel: str, res: str, failed: str, secs: int, executed: str | None, ev: str = "-") -> str:  # noqa: E501
-    tail = f" {executed} |" if executed is not None else ""
-    return f"| {ts} | {sel} | {res} | 1 | {failed} | {ev} | {secs} |{tail}\n"
+    """executed=None＝凍結舊 7 欄格式（無封印）；否則 8 欄＋第 9 欄封印（與 ledger.append_row 同一支 seal_of）。"""  # noqa: E501
+    cells = [ts, sel, res, "1", failed, ev, str(secs)]
+    if executed is None:
+        return "| " + " | ".join(cells) + " |\n"
+    cells.append(executed)
+    return "| " + " | ".join(cells) + f" | {cl.seal_of(cells)} |\n"
+
+
+def _parse(text: str, legacy_rows: int = 0) -> list:
+    """解析帳本；前 `legacy_rows` 列視為凍結舊格式（以其整段摘要豁免封印）。"""
+    lines = [ln for ln in text.splitlines() if ln.startswith("| 20")]
+    legacy = {"rows": legacy_rows, "sha256": cl.legacy_digest(lines[:legacy_rows])} if legacy_rows else None  # noqa: E501
+    return cl.parse_ledger(text, legacy)
 
 
 class Synthetic(unittest.TestCase):
@@ -137,7 +148,7 @@ class Synthetic(unittest.TestCase):
         led = (_row("2026-11-20T01:00:00Z", "family=F", "pass", "-", 5, None)                   # 舊格式家族列  # noqa: E501
                + _row("2026-11-20T02:00:00Z", "family=F", "pass", "-", 5, "RV-A,RV-B；略過：RV-L(long)")  # noqa: E501
                + _row("2026-11-20T03:00:00Z", "family=F", "fail", "RV-B", 5, "RV-A,RV-B"))
-        rows = cl.parse_ledger(led)
+        rows = _parse(led, 1)
         self.assertEqual(cl.judge("RV-A", rows[:1], {}, [])["result"], "none")
         self.assertEqual(cl.judge("RV-A", rows, {}, [])["result"], "pass")
         self.assertEqual(cl.judge("RV-B", rows, {}, [])["result"], "fail")
@@ -185,7 +196,7 @@ class Synthetic(unittest.TestCase):
         led = (_row("2026-11-20T01:00:00Z", "RV-B", "pass", "-", 5, None)       # 舊列、選取＝單一案例 ⇒ 有效  # noqa: E501
                + _row("2026-11-20T02:00:00Z", "family=F", "pass", "-", 5, None)  # 舊列家族 ⇒ 不算
                + _row("2026-11-20T03:00:00Z", "family=F", "pass", "RV-C", 5, "RV-A,RV-C"))
-        rows = cl.parse_ledger(led)
+        rows = _parse(led, 2)
         self.assertEqual(cl.judge("RV-B", rows, {}, [])["result"], "pass")
         self.assertEqual(cl.judge("RV-A", rows, {}, [])["result"], "pass")
         self.assertEqual(cl.judge("RV-C", rows, {}, [])["result"], "fail")
@@ -272,12 +283,64 @@ class Synthetic(unittest.TestCase):
         ledger.append_row("RV-A", "pass", 1, [], ["k=v"], 5.0, lp, executed=["RV-A"])
         self.assertEqual(coverage.check_problems(root), [])                          # (a) 追加後立即一致  # noqa: E501
         row = lp.read_text(encoding="utf-8").strip().splitlines()[-1]
-        self.assertTrue(row.endswith("| RV-A |"), row)
+        self.assertIn(f"| RV-A | {cl.seal_of(row.strip('|').split('|')[:8])} |", row)
         (root / coverage_sources.POPULATION_REL).unlink()                            # (b) 母體不存在  # noqa: E501
         with mock.patch("sys.stderr") as err:
             ledger.append_row("RV-A", "pass", 1, [], [], 5.0, lp, executed=["RV-A"])
         self.assertIn("coverage=failed", "".join(c.args[0] for c in err.write.call_args_list))
         self.assertEqual(len(lp.read_text(encoding="utf-8").strip().splitlines()), 2)  # 帳列仍寫入
+
+    # QA P3-1：帳列證據欄的斷言鍵——精確鍵＋非空值（舊碼用子字串，`k2=` 空值與 `xk2=…` 都會過）
+    def test_p3_1_judge_assert_keys_are_exact_and_nonempty(self):
+        meta = {"kind": "normal", "asserts": ("k1", "k2")}
+
+        def verdict(evidence: str) -> dict:
+            return cl.judge("RV-X", _parse(_row("2026-11-20T01:00:00Z", "RV-X", "pass", "-", 1, "RV-X", evidence)), meta, [])  # noqa: E501
+        self.assertIn("缺斷言鍵 k2", verdict("k1=1; k2=")["reason"])             # 空值
+        self.assertIn("缺斷言鍵 k2", verdict("k1=1; xk2=5")["reason"])           # 別的鍵的尾巴
+        self.assertIn("缺斷言鍵 k2", verdict("k1=1; note k2=5")["reason"])       # 鍵前綴字不是鍵本身
+        self.assertEqual(verdict("k1=1; k2=2")["result"], "pass")
+
+    # QA P3-2：judge 端自己重驗 waits_seconds（舊碼只在 runtime 擋；手寫／舊執行器的 long 列會過）
+    def test_p3_2_judge_rechecks_waits_seconds_against_designed(self):
+        meta = {"kind": "long", "min_wall": 100, "designed": 200, "asserts": ()}
+        ts = "2026-11-20T04:00:00Z"
+        oir = [{"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": "2026-11-20T03:55:00Z"},
+               {"ev": "attempt", "id": "OI-1", "result": "pass", "drive_seq": 1, "ts": ts,
+                "evidence": f"docs/06_quality/RealVerify_Result_Ledger.md {ts} RV-L"}]
+
+        def verdict(evidence: str) -> dict:
+            return cl.judge("RV-L", _parse(_row(ts, "RV-L", "pass", "-", 150, "RV-L", evidence)), meta, oir)  # noqa: E501
+        self.assertIn("waited_short", verdict("waits_seconds=150")["reason"])
+        self.assertIn("waited_short", verdict("note=1")["reason"])               # 缺 waits_seconds
+        self.assertEqual(verdict("waits_seconds=200（[200]）")["result"], "pass")  # OIR 對帳亦符
+
+    # QA P3-3：帳列封印——手寫列、改過的列不計入；append_row 產的列計入；凍結前綴被改紅
+    def test_p3_3_hand_written_rows_never_count_and_sealed_rows_do(self):
+        from lib.realverify import ledger  # noqa: PLC0415
+
+        meta = {"kind": "normal", "asserts": ()}
+        forged8 = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, "RV-A").rsplit(" | ", 1)[0] + " |\n"  # 8 欄無封印  # noqa: E501
+        forged7 = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, None)               # 舊 7 欄手寫
+        badseal = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, "RV-A").replace("pass", "fail", 1)  # noqa: E501
+        flipped = badseal.replace("fail", "pass", 1).replace("| 5 |", "| 6 |", 1)           # 改動欄位、封印沿用  # noqa: E501
+        for text in (forged8, forged7, flipped):
+            self.assertEqual(cl.judge("RV-A", _parse(text), meta, [])["result"], "none", text)
+        lp = self.tmp / "docs" / "06_quality" / "RealVerify_Result_Ledger.md"
+        lp.parent.mkdir(parents=True)
+        ledger.append_row("RV-A", "pass", 1, [], ["k=v"], 5.0, lp, executed=["RV-A"])
+        rows = _parse(lp.read_text(encoding="utf-8"))
+        self.assertEqual(cl.judge("RV-A", rows, meta, [])["result"], "pass")               # 真產物計入  # noqa: E501
+        legacy = _row("2026-11-19T01:00:00Z", "RV-B", "pass", "-", 5, None)
+        lines = [legacy.rstrip("\n")]
+        root = _mini_root(self.tmp / "m", [], {}, legacy)
+        par = root / coverage_sources.PARAMS_REL
+        par.write_text(json.dumps({"ledger_legacy": {"rows": 1, "sha256": cl.legacy_digest(lines)}}), encoding="utf-8")  # noqa: E501
+        self.assertEqual(cl.ledger_problems(root), [])
+        self.assertEqual(cl.judge("RV-B", cl.load_rows(root), meta, [])["result"], "pass")  # 凍結前綴吻合 ⇒ 計入  # noqa: E501
+        (root / cl.LEDGER_REL).write_text(legacy.replace("| 5 |", "| 9 |"), encoding="utf-8")   # 改前綴  # noqa: E501
+        self.assertTrue(any("凍結舊格式" in p for p in cl.ledger_problems(root)))
+        self.assertEqual(cl.judge("RV-B", cl.load_rows(root), meta, [])["result"], "none")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,10 @@
 {
   "_comment": "PRD 全功能 E2E 覆蓋率參數（TCS-WorkProgress REQ-WP-80／84／99）。whitelist＝非 normal 條目唯一許可處；min_wall_seconds＝long／soak 案例的最短牆鐘秒數（鍵集合＝已宣告者；min_wall_decl_debt＝尚未宣告者，只縮不增）；assert_decl_debt＝§15.5 範圍內尚未宣告 CARRIER／ASSERTS 的案例（只縮不增）；pass_debt＝目前沒有 PASS 的 normal 條目（只縮不增，重釘只准收尾單人窗口）。",
+  "ledger_legacy": {
+    "_why": "結果帳前 N 列是 7 欄舊格式（無封印）；以整段 sha256 凍結免封印，N 列之後的列必須帶 ledger.append_row 產的第 9 欄封印才計入判讀（P3-c）。只准在收尾單人窗口重釘，且 rows 只增不減。",
+    "rows": 415,
+    "sha256": "cf3746b5e9cb080877a4d3b4cd2080f20a8300a2a51941e146e734117f48d8fc"
+  },
   "whitelist": {
     "C02": {
       "class": "decision_retired",
