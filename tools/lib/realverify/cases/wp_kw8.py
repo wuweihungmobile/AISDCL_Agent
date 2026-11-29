@@ -6,7 +6,8 @@
 時間軸（1 小時快取層，實測 2026-11-20 `-p` 的 usage 為 `ephemeral_1h_input_tokens`）：
   t0 兩組建立；t0＋45 分 A 輕觸（`-r`）；t0＋70 分 B 才第一次 `-r`（>60 分 ⇒ 快取應已過期）；
   t0＋100 分 A 第三次回合（距上次輕觸 55 分 <60 ⇒ 快取應命中）。
-斷言：A 第三次 `cache_read ≥ 0.9×` 前一回合上下文；B 的 t0＋70 回合 `cache_read < 0.1×` 前一回合上下文。
+斷言（皆扣除跨 session 共用的靜態前綴 S＝首回合 cache_read，DEF-200-682）：A 第三次 `(cache_read−S) ≥ 0.9×(前一回合上下文−S)`；
+B 的 t0＋70 回合 `(cache_read−S) < 0.1×(前一回合上下文−S)` 且 cache_creation ≥ 0.5×(前一回合上下文−S)。
 層別：首回合 usage 若非 1h 層（`ephemeral_5m_input_tokens` > 0 且 1h＝0），改量 5m 版（輕觸 t0＋4、
 再 t0＋8；對照 t0＋7）。各段實際等待秒數寫進證據 `waits_seconds`，供驅動器對 `DESIGNED_WAIT_SECONDS` 核對。
 """  # noqa: E501
@@ -53,6 +54,36 @@ def sleep_until(t_abs: float, waits: list[float]) -> None:
     waits.append(time.monotonic() - t0)
 
 
+def _cr(u: dict) -> int:
+    return int(u.get("cache_read_input_tokens", 0))
+
+
+def _cc(u: dict) -> int:
+    return int(u.get("cache_creation_input_tokens", 0))
+
+
+def control_problems(shared: int, prev_b: int, ub: dict) -> list[str]:
+    """對照組（閒置 >60 分、未輕觸）斷言（DEF-200-682）：扣掉跨 session 共用前綴 `shared` 之後，
+    cache_read 應 <10%、且 cache_creation 應 ≥50%（證明 session 專屬部分真的過期重寫）。
+    WHY（2026-11-22 kept 證據 RV-KW8_20261122T160614）：首回合 cache_read 17,647 是靜態系統提示前綴，
+    1h 層全域共享、不隨該 session 閒置過期；舊分母 prev_b≈40,805 含它，17,647／40,805＝43% 使 <10%
+    在 haiku 小上下文下結構上不可能成立；B 專屬部分約 23.2k 確實重寫（cache_creation 23,199）。門檻值不變。"""
+    own = prev_b - shared
+    out = []
+    if _cr(ub) - shared >= 0.1 * own:
+        out.append(f"對照組扣共用前綴 {shared} 後 cache_read 應 <10%：{_cr(ub)}-{shared}／專屬 {own}")
+    if _cc(ub) < 0.5 * own:
+        out.append(f"對照組 cache_creation 應 ≥50% 專屬部分（證明確實重寫）：{_cc(ub)}／專屬 {own}")
+    return out
+
+
+def touched_problems(shared: int, prev_a: int, u3: dict) -> list[str]:
+    """輕觸組第三次回合：扣共用前綴後 cache_read ≥90%（同一分母口徑，免得被前綴稀釋）。"""
+    if _cr(u3) - shared < 0.9 * (prev_a - shared):
+        return [f"輕觸組第三次扣共用前綴 {shared} 後 cache_read 應 ≥90%：{_cr(u3)}／前一回合 {prev_a}"]
+    return []
+
+
 @case("RV-KW8", "workprogress", refs=("E2E-WP-10", "REQ-WP-45", "E2E-SS-04"), long=True)
 def rv_kw8(ctx: CaseContext) -> None:
     a, b = ctx.sandbox(probe_hooks=False), ctx.sandbox(probe_hooks=False)
@@ -73,15 +104,19 @@ def rv_kw8(ctx: CaseContext) -> None:
     ctx.check(rb.rc == 0, f"對照組 rc={rb.rc}")
     ub, ub_prev = last_usage(ctx.transcript(b)), u0  # B 前一回合上下文＝t0 的上下文量級
     prev_b = ctx_tokens(ub_prev)
-    ctx.check(int(ub.get("cache_read_input_tokens", 0)) < 0.1 * prev_b, f"對照組（{control // 60} 分未輕觸）cache_read 應 <10%：{ub.get('cache_read_input_tokens')}／{prev_b}")  # noqa: E501
+    shared = _cr(u0)  # 共用前綴 S＝首回合 cache_read（見 control_problems 的 WHY）
+    probs = control_problems(shared, prev_b, ub)
+    ctx.check(not probs, f"對照組（{control // 60} 分未輕觸）：{probs}")
     u1 = last_usage(ctx.transcript(a))
     sleep_until(t0 + third, waits)
     r3 = ctx.run_claude(a, "Reply with exactly: ok", resume=True)
     ctx.check(r3.rc == 0, f"第三次回合 rc={r3.rc}")
     u3 = last_usage(ctx.transcript(a))
     prev_a = ctx_tokens(u1)
-    ctx.check(int(u3.get("cache_read_input_tokens", 0)) >= 0.9 * prev_a, f"輕觸組第三次 cache_read 應 ≥90%：{u3.get('cache_read_input_tokens')}／{prev_a}")  # noqa: E501
+    probs3 = touched_problems(shared, prev_a, u3)
+    ctx.check(not probs3, f"輕觸組第三次：{probs3}")
     ev(ctx, "tier", tier)
+    ev(ctx, "shared_prefix_cache_read", f"{shared}；對照組 cache_creation={_cc(ub)}")
     ev(ctx, "touched_cache_read", f"{u3.get('cache_read_input_tokens')}／前一回合 {prev_a}＝{int(u3.get('cache_read_input_tokens', 0)) / prev_a:.2f}")  # noqa: E501
     ev(ctx, "control_cache_read", f"{ub.get('cache_read_input_tokens')}／{prev_b}＝{int(ub.get('cache_read_input_tokens', 0)) / prev_b:.2f}")  # noqa: E501
     ev(ctx, "waits_seconds", f"{sum(waits):.0f}（{[round(w) for w in waits]}）")

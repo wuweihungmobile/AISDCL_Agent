@@ -1,0 +1,116 @@
+"""RV-KW8／RV-W6 案例缺陷修復（DEF-200-682）的密閉驗證：不碰真 TEMP、真排程、真 claude。
+
+受測模組：`tools/lib/realverify/cases/wp_kw8.py`（對照組／輕觸組斷言分母）與
+`tools/lib/realverify/cases/sessionctl_watch.py`（`_heartbeat` 讀 pid 化心跳檔）。
+WHY：兩案例在真機各燒 45～100 分鐘才揭露「案例與產品／現實不符」；用 kept 證據的真數字當固定輸入，
+讓同一類錯誤下次在毫秒內紅，而不是再燒一個長牆鐘。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+_TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_TOOLS))
+sys.path.insert(0, str(_TOOLS / "lib"))
+
+from lib.realverify.cases import sessionctl_watch as w6  # noqa: E402
+from lib.realverify.cases import wp_kw8 as kw8  # noqa: E402
+
+# kept 證據 RV-KW8_20261122T160614：首回合 cache_read 17647；B 專屬部分約 23.2k 於 t0+70 分重寫。
+S = 17647
+U0 = {"input_tokens": 2, "cache_read_input_tokens": 17647,
+      "cache_creation_input_tokens": 23159}
+PREV_B = kw8.ctx_tokens(U0)  # 40808
+UB_REAL = {"input_tokens": 2, "cache_read_input_tokens": 17647,
+           "cache_creation_input_tokens": 23199}
+UB_STILL_HOT = {"input_tokens": 2, "cache_read_input_tokens": 40800,
+                "cache_creation_input_tokens": 50}
+U1 = {"input_tokens": 2, "cache_read_input_tokens": 34426,
+      "cache_creation_input_tokens": 6417}
+
+
+def _old_control_ok(ub: dict, prev_b: int) -> bool:
+    """舊斷言（修復前）：分母含共用前綴。"""
+    return int(ub["cache_read_input_tokens"]) < 0.1 * prev_b
+
+
+class Kw8DenominatorTest(unittest.TestCase):
+    def test_old_rule_fails_real_evidence_new_rule_passes(self):
+        self.assertFalse(_old_control_ok(UB_REAL, PREV_B))  # 紅：17647／40808＝43%
+        self.assertEqual(kw8.control_problems(S, PREV_B, UB_REAL), [])  # 綠
+
+    def test_still_hot_control_group_keeps_teeth(self):
+        """對照組快取其實沒過期（B 也命中）⇒ 新斷言仍須紅，否則 KW8 失去鑑別力。"""
+        probs = kw8.control_problems(S, PREV_B, UB_STILL_HOT)
+        self.assertEqual(len(probs), 2, probs)  # cache_read 與 cache_creation 兩條都該紅
+
+    def test_no_rewrite_is_caught_by_cache_creation_assertion(self):
+        """cache_read 只剩共用前綴、但沒有重寫（cc≈0）＝不是「過期重寫」，輔斷言要紅。"""
+        ub = dict(UB_REAL, cache_creation_input_tokens=100)
+        self.assertEqual(len(kw8.control_problems(S, PREV_B, ub)), 1)
+
+    def test_touched_group_subtracts_prefix(self):
+        prev_a = kw8.ctx_tokens(U1)
+        hot = {"cache_read_input_tokens": prev_a - 50}
+        cold = {"cache_read_input_tokens": S}  # 只剩共用前綴＝輕觸組也過期
+        self.assertEqual(kw8.touched_problems(S, prev_a, hot), [])
+        self.assertEqual(len(kw8.touched_problems(S, prev_a, cold)), 1)
+
+    def test_MU_threshold_untouched(self):
+        """突變：把分母還原成含前綴（shared=0）⇒ 真證據判紅（證明修的是分母不是放寬門檻）。"""
+        self.assertNotEqual(kw8.control_problems(0, PREV_B, UB_REAL), [])
+
+
+def _write_hb(d: Path, name: str, row: dict, mtime: float | None = None) -> None:
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / name
+    p.write_text(json.dumps(row), encoding="utf-8")
+    if mtime is not None:
+        import os
+        os.utime(p, (mtime, mtime))
+
+
+class W6HeartbeatTest(unittest.TestCase):
+    """kept 證據 RV-W6_20261123T054222：心跳在 `<sid>.36028.json`，keepwarm_at＝錨＋45 分。"""
+
+    SID = "55e4021a-aaaa-bbbb-cccc-111122223333"
+    ROW = {"pid": 36028, "keepwarm_at": "2026-11-23T06:26:11+08:00"}
+
+    def _sb(self, tmp: str):
+        return SimpleNamespace(root=Path(tmp), sid=self.SID)
+
+    def test_reads_pid_named_heartbeat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_hb(Path(tmp) / "traces" / "watch", f"{self.SID}.36028.json", self.ROW)
+            self.assertEqual(w6._heartbeat(self._sb(tmp)), self.ROW)
+
+    def test_old_reader_would_miss_it(self):
+        """舊讀法（固定 `<sid>.json`）在同一固定輸入上讀不到＝本修復前的紅。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_hb(Path(tmp) / "traces" / "watch", f"{self.SID}.36028.json", self.ROW)
+            old = Path(tmp) / "traces" / "watch" / f"{self.SID}.json"
+            with self.assertRaises(OSError):
+                old.read_text(encoding="utf-8")  # 舊讀法 ⇒ None（紅）；新讀法於上一測試讀到
+
+    def test_ignores_non_heartbeat_siblings_and_picks_newest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "traces" / "watch"
+            _write_hb(d, f"{self.SID}.quota.json", {"pid": 1, "x": "quota"}, 3000)
+            _write_hb(d, f"{self.SID}.111.json", {"pid": 111, "keepwarm_at": "old"}, 1000)
+            _write_hb(d, f"{self.SID}.222.json", {"pid": 222, "keepwarm_at": "new"}, 2000)
+            _write_hb(d, f"{self.SID}.333.json", {"pid": 999, "keepwarm_at": "name-mismatch"}, 4000)
+            self.assertEqual(w6._heartbeat(self._sb(tmp))["keepwarm_at"], "new")
+
+    def test_missing_returns_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(w6._heartbeat(self._sb(tmp)))
+
+
+if __name__ == "__main__":
+    unittest.main()

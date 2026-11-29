@@ -401,7 +401,7 @@ def rv_w6(ctx: CaseContext) -> None:
     sb.procs.append(proc)
     time.sleep(70)
     hb = _heartbeat(sb)
-    ctx.check(hb is not None, "watch 跑了 70 秒仍沒有心跳檔（trace_dir/watch/<sid>.json）")
+    ctx.check(hb is not None, "watch 跑了 70 秒仍沒有心跳檔（trace_dir/watch/<sid>.<pid>.json）")
     kw_at = datetime.fromisoformat(hb["keepwarm_at"])
     ctx.check(abs(kw_at.timestamp() - (anchor + 45 * 60)) < 5, f"心跳 keepwarm_at 不是主控最後記錄＋45 分：{hb}")  # noqa: E501
     out, _ = proc.communicate(timeout=60 * 60)
@@ -427,11 +427,27 @@ def rv_w6(ctx: CaseContext) -> None:
 
 
 def _heartbeat(sb: Sandbox) -> dict | None:
-    p = sb.root / "traces" / "watch" / f"{sb.sid}.json"
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    """讀本沙盒 watch 的心跳（DEF-200-682）。產品自 380b9cfa 起把心跳檔 pid 化（`<sid>.<pid>.json`），
+    案例不複製第二份檔名規則：目錄與檔名一律問 `watch.heartbeat_path`（在沙盒 trace 目錄的環境下解析），
+    候選＝`<sid>.*.json` 內心跳本文 `pid` 欄能還原成「該檔名」者（自然排除 `.quota.json`／`.crons`／
+    `.lock`），取 mtime 最新。pid 是 watch 子行程自己的（Windows venv 啟動器可能多一層，不能用 Popen.pid）。"""  # noqa: E501
+    import os  # noqa: PLC0415
+    from unittest import mock  # noqa: PLC0415
+
+    from lib.sessionctl import watch as _w  # noqa: PLC0415 — 產品心跳路徑的唯一解析處
+
+    with mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(sb.root / "traces")}):
+        d = _w.heartbeat_path(sb.sid, 0).parent
+        rows: list[tuple[float, dict]] = []
+        for p in d.glob(f"{sb.sid}.*.json"):
+            try:
+                row = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(row, dict) and isinstance(row.get("pid"), int) \
+                        and _w.heartbeat_path(sb.sid, row["pid"]).name == p.name:
+                    rows.append((p.stat().st_mtime, row))
+            except (OSError, ValueError):
+                continue
+    return max(rows, key=lambda t: t[0])[1] if rows else None
 
 
 _ = (re, projects_dir)  # 保留給兄弟案例檔 import 的共用符號
