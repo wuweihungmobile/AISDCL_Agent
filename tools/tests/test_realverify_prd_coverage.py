@@ -26,7 +26,7 @@ from lib.realverify import coverage, coverage_lock, coverage_sources, runner  # 
 from lib.realverify import coverage_ledger as cl  # noqa: E402
 
 ROOT = Path(os.environ.get("RV_COVERAGE_ROOT") or Path(__file__).resolve().parents[2])
-#: REQ-WP-99 棘輪下界：只准收尾單人窗口上調，不得下調（`test_floor_not_below_git_head` 再咬 git HEAD）。  # noqa: E501
+#: REQ-WP-99 棘輪下界：只准收尾單人窗口上調，不得下調（`test_h_floor_not_below_git_head` 再咬 git HEAD）。  # noqa: E501
 _MIN_WALL_FLOOR = {"RV-PX02": 185, "RV-PX03": 185, "RV-PX16": 370, "RV-PX06": 1850,
                    "RV-KW8": 6000, "RV-KW9": 10800, "RV-SK1": 21600, "RV-SK2": 86400}
 
@@ -114,6 +114,8 @@ def _parse(text: str, legacy_rows: int = 0) -> list:
 
 
 class Synthetic(unittest.TestCase):
+    """合成帳本／母體：受測模組 tools/lib/realverify/coverage_ledger.py、coverage_lock.py、coverage.py、ledger.py。"""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="rvcov_"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
