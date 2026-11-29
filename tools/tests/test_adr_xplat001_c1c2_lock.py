@@ -4916,7 +4916,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "b019e1ae883b", "c0dd373c4481", "DEF-200-677"),  # round-label-ok r218flk10ledger
     ("R214", "c0dd373c4481", "2c4500cc0843", "DEF-200-678"),  # round-label-ok r218wpmgeledger
     ("R214", "2c4500cc0843", "af140922f9bf", "DEF-200-679"),  # round-label-ok r218wpe1ledger
-    ("R214", "af140922f9bf", "a2c5c7cf56c2", "DEF-200-679"),  # round-label-ok r218oirsealledger
+    ("R214", "af140922f9bf", "a2c5c7cf56c2", "DEF-200-680"),  # round-label-ok r218oirsealledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
