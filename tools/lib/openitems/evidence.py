@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from lib import platform_utils, transcript_activity
+from lib.realverify.coverage_ledger import Row, load_rows
 
 from .ledger import parse_ts
 
@@ -78,25 +79,20 @@ def realverify_pass(root: Path, case: str, since: datetime) -> tuple[datetime, s
     """RealVerify 帳裡 `case` 最近一次晚於 `since` 的 pass 列；沒有回 `None`。
 
     新格式（≥8 欄）只認第 8 欄「執行案例」列出的 id；舊 7 欄只在「選取」恰為該單一案例 id 時有效
-    （`family=…`／`all` 舊列不算——REQ-WP-82 的判讀由 E1 接手時覆寫本函式，介面不變）。"""
-    try:
-        text = (Path(root) / RV_LEDGER_REL).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
+    （`family=…`／`all` 舊列不算）。只認可信列（第 9 欄封印吻合或凍結舊格式前綴；DEF-200-681）。"""
     best: tuple[datetime, str] | None = None
-    for raw in text.splitlines():
-        cells = [c.strip() for c in raw.strip().strip("|").split("|")]
-        if len(cells) < 7 or cells[2] != "pass":
+    for row in trusted_pass_rows(root):  # 封印判準與 coverage 同一份：手寫／改過的列不算
+        if row.ts <= since:
             continue
-        stamp = parse_ts(cells[0])
-        if stamp is None or stamp <= since:
-            continue
-        ran = ({x for x in re.split(r"[,，、\s]+", cells[7]) if x} if len(cells) >= 8
-               else {cells[1]})
-        failed = {x for x in re.split(r"[,，、\s]+", cells[4]) if x}
-        if case in ran and case not in failed and (best is None or stamp > best[0]):
-            best = (stamp, f"{RV_LEDGER_REL} {cells[0]} {case}")
+        ran = row.executed if row.executed is not None else {row.selection}
+        if case in ran and case not in row.failed and (best is None or row.ts > best[0]):
+            best = (row.ts, f"{RV_LEDGER_REL} {row.ts_text} {case}")
     return best
+
+
+def trusted_pass_rows(root: Path) -> list[Row]:
+    """結果帳中「可信」（凍結舊格式前綴或封印吻合）且為 pass 的列；OIR 讀帳共用此入口。"""
+    return [r for r in load_rows(Path(root)) if r.trusted and r.result == "pass"]
 
 
 def run_check(item: dict, root: Path, now: datetime) -> tuple[bool, str]:

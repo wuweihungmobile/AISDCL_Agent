@@ -30,6 +30,12 @@ from lib.openitems import drive, driver_run, evidence, schedcache, throttle  # n
 from lib.openitems import ledger as oi_ledger  # noqa: E402
 from lib.openitems import params as oi_params  # noqa: E402
 from lib.openitems.fold import fold  # noqa: E402
+from lib.realverify.coverage_ledger import seal_of  # noqa: E402
+
+
+def sealed_line(cells: list[str]) -> str:
+    """帳列＋第 9 欄封印（與 `append_row` 同一份 `seal_of`）；手寫無封印列不計入判讀。"""
+    return f"| {' | '.join(cells)} | {seal_of(cells)} |\n"
 
 TZ = timezone(timedelta(hours=8))
 T0 = datetime(2026, 11, 20, 12, 0, tzinfo=TZ)
@@ -100,7 +106,7 @@ class FakeRun:
             path.parent.mkdir(parents=True, exist_ok=True)
             stamp = self.clock().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             with path.open("a", encoding="utf-8", newline="\n") as handle:
-                handle.write(f"| {stamp} | RV-L1 | pass | 1 | - | - | 5 |\n")
+                handle.write(sealed_line([stamp, "RV-L1", "pass", "1", "-", "-", "5", "RV-L1"]))
         return rc, out
 
 
@@ -694,7 +700,8 @@ class StalePassTest(DriverCase):
         path = self.root / evidence.RV_LEDGER_REL
         path.parent.mkdir(parents=True, exist_ok=True)
         stamp = when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        path.write_text(f"| {stamp} | family=fam | pass | 1 | - | - | 5 |\n", encoding="utf-8")
+        path.write_text(sealed_line([stamp, "family=fam", "pass", "1", "-", "-", "5", "-"]),
+                        encoding="utf-8")
 
     def scan(self, src_time: datetime) -> list[str]:
         return drive.stale_pass(self.root, self.params, self.clock(), registry=self.registry(),

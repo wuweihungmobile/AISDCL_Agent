@@ -27,6 +27,7 @@ sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
 from lib.openitems import evidence, fold, ledger, params, verbs  # noqa: E402
+from lib.realverify.coverage_ledger import seal_of  # noqa: E402
 
 CLI = _REPO / "tools" / "openitems.py"
 TZ = timezone(timedelta(hours=8))
@@ -349,14 +350,68 @@ class CliTest(unittest.TestCase):
         rv = self.root / evidence.RV_LEDGER_REL
         rv.parent.mkdir(parents=True, exist_ok=True)
         stamp = (datetime.now(UTC) + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        rv.write_text("| 時間（UTC） | 選取 | 結果 | n | 失敗案例 | 證據座標／備註 | 秒數 |\n"
-                      "|---|---|---|---|---|---|---|\n"
-                      f"| {stamp} | RV-L1 | pass | 1 | - | x | 3 |\n", encoding="utf-8")
+        cells = [stamp, "RV-L1", "pass", "1", "-", "x", "3", "RV-L1"]
+        rv.write_text("| 時間 | 選取 | 結果 | n | 失敗案例 | 備註 | 秒數 | 執行案例 | 封印 |\n"
+                      "|---|---|---|---|---|---|---|---|---|\n"
+                      f"| {' | '.join(cells)} | {seal_of(cells)} |\n", encoding="utf-8")
         done = run_cli(self.root, "close", item, "--by", "sid:t")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn(f"RealVerify_Result_Ledger.md {stamp} RV-L1",
                       self.ledger.read_text(encoding="utf-8"))
         self.assertEqual(run_cli(self.root, "check", "--id", item).returncode, 0)
+
+
+class RealverifyPassSealTest(unittest.TestCase):
+    """DEF-200-681：`tools/lib/openitems/evidence.py::realverify_pass` 與 coverage 共用封印判準
+    （`tools/lib/realverify/coverage_ledger.py`）；手寫／改過的 PASS 列不得讓 OI 判已通過。"""
+
+    SINCE = datetime(2026, 1, 1, tzinfo=UTC)
+    STAMP = "2026-06-01T00:00:00Z"
+    CELLS = [STAMP, "RV-L1", "pass", "1", "-", "x", "3", "RV-L1"]
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="oi_seal_"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.rv = self.root / evidence.RV_LEDGER_REL
+        self.rv.parent.mkdir(parents=True)
+
+    def hit(self, line: str):
+        self.rv.write_text(line + "\n", encoding="utf-8")
+        return evidence.realverify_pass(self.root, "RV-L1", self.SINCE)
+
+    def test_handwritten_seven_column_pass_row_is_not_a_pass(self):
+        self.assertIsNone(self.hit(f"| {self.STAMP} | RV-L1 | pass | 1 | - | x | 3 |"))
+
+    def test_handwritten_row_with_wrong_seal_is_not_a_pass(self):
+        self.assertIsNone(self.hit(f"| {' | '.join(self.CELLS)} | deadbeefdeadbeef |"))
+
+    def test_sealed_row_edited_afterwards_is_not_a_pass(self):
+        line = f"| {' | '.join(self.CELLS)} | {seal_of(self.CELLS)} |"
+        self.assertIsNotNone(self.hit(line))
+        self.assertIsNone(self.hit(line.replace("| 3 |", "| 4 |")))
+
+    def test_sealed_row_is_a_pass_and_names_the_ledger_row(self):
+        hit = self.hit(f"| {' | '.join(self.CELLS)} | {seal_of(self.CELLS)} |")
+        self.assertEqual(hit[1], f"{evidence.RV_LEDGER_REL} {self.STAMP} RV-L1")
+
+    def test_frozen_legacy_prefix_counts_but_rows_after_it_need_a_seal(self):
+        from lib.realverify.coverage_ledger import legacy_digest  # noqa: PLC0415
+        old = f"| {self.STAMP} | RV-L1 | pass | 1 | - | x | 3 |"
+        param = self.root / "docs/06_quality/RealVerify_Protocol/coverage_params.json"
+        param.parent.mkdir(parents=True)
+        param.write_text(json.dumps({"ledger_legacy": {"rows": 1, "sha256": legacy_digest([old])}}),
+                         encoding="utf-8")
+        self.assertIsNotNone(self.hit(old))
+        later = old.replace("2026-06-01", "2026-07-01")
+        self.rv.write_text(old + "\n" + later + "\n", encoding="utf-8")
+        mid = datetime(2026, 6, 15, tzinfo=UTC)
+        self.assertIsNone(evidence.realverify_pass(self.root, "RV-L1", mid))
+
+    def test_family_last_pass_ignores_unsealed_rows_too(self):
+        from lib.openitems import drive  # noqa: PLC0415
+        self.rv.write_text(f"| {self.STAMP} | family=fam | pass | 1 | - | x | 3 | - |\n",
+                           encoding="utf-8")
+        self.assertIsNone(drive._family_last_pass(self.root, "fam", set()))
 
 
 _LOOP = (

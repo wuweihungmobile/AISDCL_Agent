@@ -174,19 +174,12 @@ def _git_time(root: Path, sources: list[str]) -> datetime | None:
 
 
 def _family_last_pass(root: Path, family: str, case_ids: set[str]) -> datetime | None:
-    try:
-        text = (Path(root) / evidence.RV_LEDGER_REL).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
     best = None
-    for raw in text.splitlines():
-        cells = [c.strip() for c in raw.strip().strip("|").split("|")]
-        if len(cells) < 7 or cells[2] != "pass" or (stamp := oi_ledger.parse_ts(cells[0])) is None:
-            continue
-        sel = re.sub(r"\s*\+long$", "", cells[1])
-        ran = {x for x in re.split(r"[,，、\s]+", cells[7]) if x} if len(cells) >= 8 else set()
+    for row in evidence.trusted_pass_rows(root):  # 與 realverify_pass 同一份可信判準
+        sel = re.sub(r"\s*\+long$", "", row.selection)
+        ran = row.executed or set()
         if sel == f"family={family}" or sel in case_ids or ran & case_ids:
-            best = stamp if best is None or stamp > best else best
+            best = row.ts if best is None or row.ts > best else best
     return best
 
 
