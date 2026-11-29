@@ -623,7 +623,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 687,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10000,
+    "test_adr_xplat001_c1c2_lock.py": 10013,
     "test_apply_lock.py": 475,
     "test_autopilot_hooks.py": 262,
     "test_autopilot_merge.py": 990,
@@ -706,6 +706,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_realverify_se_leases.py": 605,
     "test_realverify_se_locks.py": 874,
     "test_realverify_se_snapshot.py": 653,
+    "test_realverify_sched_acl_owner.py": 125,
     "test_recovery_hint_passes_ps_lint.py": 103,
     "test_refresh_nightly_anchor.py": 305,
     "test_resume_cost.py": 197,
@@ -3527,6 +3528,12 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "test_sessionctl_sentgc +65（S4U 登記殘骸的補權限與存取被拒分支）、park 黃金字串 +1，"
      "加本檔自身漂移，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 196739, 196877, +138,  # round-label-ok r218aclowner
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第九十三列（DEF-200-681 S4U 補 FA 真寫入驗收案例）："
+     "test_realverify_sched_acl_owner +125（新鎖檔：判決三分支與突變、案例接線、唯讀鎖），"
+     "加本檔自身漂移，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
 
@@ -3628,7 +3635,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (68227, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (68365, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -3738,6 +3745,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第九十列（r218wpe1，WP-E1 全功能 E2E 覆蓋率機制，含過長行折行重釘）+602＝68075。"
         "第九十一列（r218oirseal，OIR 判讀接 realverify 帳列封印）+74＝68149。"
         "第九十二列（r218sentgc，DEF-200-681 舊哨兵 GC 存取被拒）+78＝68227。"
+        "第九十三列（r218aclowner，DEF-200-681 真寫入驗收案例）+138＝68365。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4470,6 +4478,10 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
      "DEF-200-681 舊哨兵 GC 存取被拒的回歸鎖："
      "回歸鎖軌本輪已申報至上限，本列申報 0、全額歸主軌（由 R214 名冊列承接）；"
      "見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
+    ("R214", 0,  # round-label-ok r218aclowner
+     "DEF-200-681 真寫入驗收案例的回歸鎖："
+     "回歸鎖軌本輪已申報至上限，本列申報 0、全額歸主軌（由 R214 名冊列承接）；"
+     "見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
 )
 
 #: 生效輪次＝落地輪（R116）之後的下一輪。**只准調大**——它閘的是一條**減免軌**： round-label-ok
@@ -4645,10 +4657,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 439
+_REPIN_LOG_FROZEN_PREFIX_LEN = 440
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "123a641ae96b9d19059e3334a45c84b748e2f0b9f0b67d45b75798cc259b583f")
+    "66426d970e4cb3bb54aefac9c69442a5566b19c6cfbadc1d9f8e5c9b11a3ad40")
 
 
 def repin_log_history_digest(
@@ -4929,6 +4941,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "2c4500cc0843", "af140922f9bf", "DEF-200-679"),  # round-label-ok r218wpe1ledger
     ("R214", "af140922f9bf", "a2c5c7cf56c2", "DEF-200-680"),  # round-label-ok r218oirsealledger
     ("R214", "a2c5c7cf56c2", "123a641ae96b", "DEF-200-681"),  # round-label-ok r218sentgcledger
+    ("R214", "123a641ae96b", "66426d970e4c", "DEF-200-681"),  # round-label-ok r218aclownerledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

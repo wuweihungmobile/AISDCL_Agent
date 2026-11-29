@@ -431,3 +431,4 @@
 | 2026-11-29T03:14:44Z | RV-WP68 | env | 1 | RV-WP68 | ENV-MISSING RV-WP68 | 93 | RV-WP68 | 9c96eb27201b5782 |
 | 2026-11-29T03:16:25Z | RV-WP68 | fail | 1 | RV-WP68 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-WP68_20261129T111611 | 68 | RV-WP68 | 93b656a8e9864d1e |
 | 2026-11-29T03:18:36Z | RV-WP68 | pass | 1 | - | executed_column_and_oir_reconcile=①第 8 欄 RV-T-a；略過：RV-T-b(long)；②無 OIR 非 PASS；③OPENITEMS_DRIVER=pass id=OI-20261129-001 n=1、對照表 RV-T-b＝pass | 109 | RV-WP68 | 471c85ce4c8adfbd |
+| 2026-11-29T15:11:46Z | RV-ACL1 | env | 1 | RV-ACL1 | ENV-MISSING RV-ACL1 | 5 | RV-ACL1 | a7a0c3d34e243b59 |

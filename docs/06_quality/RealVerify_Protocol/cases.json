@@ -204,6 +204,7 @@
     "RV-WP56": {"family": "workprogress", "refs": ["E2E-WP-56"], "wp": "R217-E1-planned"},
     "RV-WP67": {"family": "workprogress", "refs": ["E2E-WP-67"], "wp": "R217-E1"},
     "RV-WP68": {"family": "workprogress", "refs": ["E2E-WP-68"], "wp": "R217-E1"},
-    "RV-WP69": {"family": "workprogress", "refs": ["E2E-WP-69"], "wp": "R217-E1"}
+    "RV-WP69": {"family": "workprogress", "refs": ["E2E-WP-69"], "wp": "R217-E1"},
+    "RV-ACL1": {"family": "sched_acl", "refs": ["DEF-200-681"], "wp": "DEF-200-681"}
   }
 }

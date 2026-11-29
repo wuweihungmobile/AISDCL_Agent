@@ -1,0 +1,98 @@
+# ruff: noqa: E501
+# WHY：全檔以中文敘述斷言訊息，東亞寬字元計 2 欄、折行會切斷句意；E501 於本檔整體豁免。
+"""RV-ACL1（observe 型尾巴；DEF-200-681）：S4U 無人行程登記的哨兵排程，SDDL 含本人 SID 的 FA。
+
+成因與修法見 `tools/lib/sched_acl.py`。單元層只驗得到補權限的腳本字串，`SetSecurityDescriptor`
+的**真寫入**要等下一次 S4U 無人窗（SI 巡邏）真的武裝哨兵才有樣本——本案例唯讀列舉那些樣本。
+全程唯讀：只用 `Schedule.Service` COM 取 `GetSecurityDescriptor`，不建立、不刪除、不修改任何排程。
+
+判決三態（純函式 `judge`，AT 以假樣本密閉驗證）：
+- 有樣本（Principal.LogonType=S4U 或 擁有者 O:BA）且全含 `(A;;FA;;;<本人SID>)` ⇒ PASS；
+- 有樣本且任一缺 ⇒ FAIL（列名稱與 SDDL）；
+- 沒有任何樣本 ⇒ ENV（環境缺件，rc 2）——**沒有樣本＝沒驗到，不得算 PASS**。
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+from ..driver import EnvMissing
+from . import CaseContext, case
+from .prd_px_lib import ev
+from .sessionctl_park import ps
+
+ASSERTS = ("s4u_samples", "owner_fa_present")
+
+#: 排除名單：2026-11-29 取證的殘骸（修法上線前以 S4U 登記、擁有者 BA、本人只有 FR；須系統管理員刪除，
+#: 由主控另案處理）。它是**修前**產物，不是修法的樣本；納入只會讓本案例永遠紅。只准收錄已具名取證的殘骸。
+STALE_REMNANTS = frozenset({"AutoSDD_Sentinel_240bcfcd-577e-4322-8fc1-142f8bd00f9a"})
+
+#: `TASK_LOGON_S4U`（Task Scheduler 2.0 的 `Principal.LogonType` 列舉值）。
+LOGON_S4U = 2
+_PREFIX = "AutoSDD_Sentinel_"
+
+
+@dataclass(frozen=True)
+class Sample:
+    name: str
+    logon_type: int
+    sddl: str  # owner＋DACL（`GetSecurityDescriptor(5)`）
+
+
+def qualifies(s: Sample) -> bool:
+    """S4U 登記，或擁有者被記成 BA（未過濾管理員 token 登記的徵狀）。"""
+    return s.logon_type == LOGON_S4U or s.sddl.startswith("O:BA")
+
+
+def judge(samples: list[Sample], self_sid: str) -> tuple[str, str]:
+    """回 `(pass|fail|env, 說明)`。純函式：不碰排程、不讀環境。"""
+    pool = [s for s in samples if s.name not in STALE_REMNANTS and qualifies(s)]
+    if not pool:
+        return "env", f"沒有任何 S4U／擁有者 BA 的 {_PREFIX}* 樣本（已排除殘骸 {len(STALE_REMNANTS)} 筆）；要等下一次 SI 巡邏武裝哨兵，不得算 PASS"
+    ace = f"(A;;FA;;;{self_sid})"
+    bad = [s for s in pool if ace not in s.sddl]
+    if bad:
+        return "fail", "缺本人 FA：" + "；".join(f"{s.name} SDDL={s.sddl}" for s in bad)
+    return "pass", f"{len(pool)} 筆樣本皆含 {ace}"
+
+
+_LIST_PS = (
+    "$svc = New-Object -ComObject Schedule.Service; $svc.Connect()\n"
+    "$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value\n"
+    "Write-Output ('SELF ' + $sid)\n"
+    "foreach ($t in $svc.GetFolder('\\').GetTasks(0)) {\n"
+    f"  if ($t.Name -like '{_PREFIX}*') {{\n"
+    "    $o = [pscustomobject]@{name=$t.Name; logon=[int]$t.Definition.Principal.LogonType; "
+    "sddl=[string]$t.GetSecurityDescriptor(5)}\n"
+    "    Write-Output ('TASK ' + ($o | ConvertTo-Json -Compress))\n"
+    "  }\n"
+    "}\n"
+)
+
+
+def parse_listing(out: str) -> tuple[str, list[Sample]]:
+    """解 `_LIST_PS` 的輸出；沒有 `SELF` 行＝讀取失敗（呼叫端判 ENV，不當成「沒有樣本」的另一種寫法）。"""
+    sid, samples = "", []
+    for ln in out.splitlines():
+        if ln.startswith("SELF "):
+            sid = ln[5:].strip()
+        elif ln.startswith("TASK "):
+            d = json.loads(ln[5:])
+            samples.append(Sample(str(d["name"]), int(d["logon"]), str(d["sddl"])))
+    return sid, samples
+
+
+@case("RV-ACL1", "sched_acl", refs=("DEF-200-681",))
+def rv_acl1(ctx: CaseContext) -> None:
+    rc, out = ps(_LIST_PS)  # 非 Windows 由 sched._ps 擲 EnvMissing
+    sid, samples = parse_listing(out)
+    if rc != 0 or not sid:
+        raise EnvMissing(f"讀不到排程 SDDL（rc={rc}）：{out[-300:]}")
+    verdict, why = judge(samples, sid)
+    if verdict == "env":
+        raise EnvMissing(why)
+    ctx.check(verdict == "pass", why)
+    n = sum(1 for s in samples if s.name not in STALE_REMNANTS and qualifies(s))
+    ev(ctx, "s4u_samples", n)
+    ev(ctx, "owner_fa_present", f"{n}/{n}")
