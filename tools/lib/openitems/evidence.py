@@ -79,7 +79,7 @@ def realverify_pass(root: Path, case: str, since: datetime) -> tuple[datetime, s
     """RealVerify 帳裡 `case` 最近一次晚於 `since` 的 pass 列；沒有回 `None`。
 
     新格式（≥8 欄）只認第 8 欄「執行案例」列出的 id；舊 7 欄只在「選取」恰為該單一案例 id 時有效
-    （`family=…`／`all` 舊列不算）。只認可信列（第 9 欄封印吻合或凍結舊格式前綴；DEF-200-681）。"""
+    （`family=…`／`all` 舊列不算）。只認可信列（第 9 欄封印吻合或凍結舊格式前綴；DEF-200-680）。"""
     best: tuple[datetime, str] | None = None
     for row in trusted_pass_rows(root):  # 封印判準與 coverage 同一份：手寫／改過的列不算
         if row.ts <= since:

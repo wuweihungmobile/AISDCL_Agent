@@ -362,7 +362,7 @@ class CliTest(unittest.TestCase):
 
 
 class RealverifyPassSealTest(unittest.TestCase):
-    """DEF-200-681：`tools/lib/openitems/evidence.py::realverify_pass` 與 coverage 共用封印判準
+    """DEF-200-680：`tools/lib/openitems/evidence.py::realverify_pass` 與 coverage 共用封印判準
     （`tools/lib/realverify/coverage_ledger.py`）；手寫／改過的 PASS 列不得讓 OI 判已通過。"""
 
     SINCE = datetime(2026, 1, 1, tzinfo=UTC)
