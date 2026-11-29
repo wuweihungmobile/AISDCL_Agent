@@ -4609,7 +4609,7 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 437
+_REPIN_LOG_FROZEN_PREFIX_LEN = 436
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
     "2c4500cc08439cbbff282fdd77457d29bff1ee30b236e9249c3a035b5e744ca3")
@@ -4889,7 +4889,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "b2ae2731f39d", "7cd97b6ed399", "DEF-200-671"),  # round-label-ok r218wpmgdledger
     ("R214", "7cd97b6ed399", "b019e1ae883b", "DEF-200-670"),  # round-label-ok r218flk9ledger
     ("R214", "b019e1ae883b", "c0dd373c4481", "DEF-200-677"),  # round-label-ok r218flk10ledger
-    ("R214", "c0dd373c4481", "2c4500cc0843", "DEF-200-677"),  # round-label-ok r218wpmgeledger
+    ("R214", "c0dd373c4481", "2c4500cc0843", "DEF-200-678"),  # round-label-ok r218wpmgeledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
