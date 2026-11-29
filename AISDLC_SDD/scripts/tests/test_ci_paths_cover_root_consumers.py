@@ -639,6 +639,9 @@ _KNOWN_EXTERNAL_MODULES = frozenset({
     # DEF-200-327：tools/lib/cpu_budget.py 的實體核偵測 optional import（psutil
     # 缺席時 ImportError 退回邏輯核，非硬相依）。
     "psutil",
+    # DEF-200-683：tools/lib/realverify/cases/prd_px_lib.py 在函式內延後 import
+    # （自簽憑證產生；僅真機案例執行期用到），第三方套件、非 repo 檔。
+    "cryptography",
 })
 
 # sys.path 是**行程全域**的：A 模組 import B 時把某目錄插進 sys.path，之後 C 模組的
