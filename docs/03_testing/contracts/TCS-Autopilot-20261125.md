@@ -140,6 +140,7 @@
 | AC-MG-01d | 帳本變更散在三個提交 ⇒ 結果中帳本只出現在尾端單一提交、其餘提交不含帳本檔 | `MG::MergeTest::test_ledger_changes_moved_to_tail` |
 | AC-MG-01e | 清理用 `git worktree remove`（不帶 `--force`）與 `git branch -d`；`git worktree list` 與 `git branch --list "worktree-agent-*"` 回到起始集合 | `MG::MergeTest::test_cleanup_no_force` |
 | AC-MG-01f | 鎖：第二個 merge 在鎖存在時回 `busy`；主樹髒 ⇒ `dirty` | `MG::MergeTest::test_lock_and_dirty` |
+| AC-MG-01i | 勘誤一（DEF-200-671／672／673／674／675，首戰缺陷）：主樹根由 git-common-dir 推（從 linked worktree 執行不得把 worktree 當主線）；SI 例行帳本的 ` M` 列不算髒、其他髒仍 `dirty`；LATEST 樹（表內以變數為鍵）的 skip 棘輪格讀得到、不再恆 `repin_blocked`；push 失敗帶 git／pre-push 輸出尾段；自證探針容納 `lib.quota_policy` 的 bare sibling import | `test_autopilot_merge.py::MainRootAndRoutineLedgerTest`／`RealToolFromWorktreeE2ETest`（真行程從 worktree 執行）、`test_autopilot_repin.py::ApplyTest::test_latest_tree_keyed_by_variable_is_found_and_tightened`＋`RealCloneE2ETest`、`test_autopilot_push.py::PushGateTest::test_push_failed_carries_the_output_tail`／`test_real_git_push_failure_returns_hook_output`、`RealCarrierE2ETest::test_real_merge_ok_and_red`；突變 MU-MD-1～5 還原即紅 |
 | AC-MG-01g | `repin_growth_problems()` 非空 ⇒ `repin_blocked`、不改上限常數 | `MG::MergeTest::test_repin_blocked` |
 | AC-MG-01h | 驗證載具是獨立 clone：clone 的 `git rev-parse --git-common-dir` 指向 clone 自己（不是主樹 `.git`） | `MG::CarrierTest::test_clone_has_own_git_dir` |
 | AC-MG-02a | 合成 stdin 呼叫的 pre-push 與真 `git push` 觸發的 pre-push 收到相同四欄、跑相同 leg 集合（以 leg 名稱集合比對） | `MG::PrePushParityTest::test_synthetic_stdin_same_legs` |

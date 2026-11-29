@@ -449,6 +449,14 @@ class CarrierTest(unittest.TestCase):
         self.assertEqual((res.verdict, suite.calls), ("carrier_leak", []))
         self.assertEqual(res.detail, leaked)
 
+    def test_clone_and_scratch_names_are_short_and_not_string_prefixes(self) -> None:
+        """DEF-200-676：clone 目錄名要短（Windows 260 上限，舊長名使 SI 測試群整片假紅）；
+        scratch 路徑不得以 clone 路徑為字串前綴。MU-MD-6：還原舊名即紅。"""
+        clone = Path("/t") / cr.clone_dirname("1a2b3c4d")
+        self.assertLessEqual(len(clone.name), 20)
+        self.assertFalse(str(cr.scratch_dir(clone)).startswith(str(clone)))
+        self.assertEqual(cr.scratch_dir(clone).parent, clone.parent)
+
     def test_link_removed_target_intact(self) -> None:
         """AC-MG-03c：`.venv` 連結被刪、目標完好；連結身分驗不到 ⇒ 中止清理並記痕跡、不遞迴刪。"""
         w = World(self)
@@ -641,7 +649,7 @@ class RealCarrierE2ETest(unittest.TestCase):
             self.addCleanup(_rmtree, parent)
         _write(w.main, "AutoClaude/autoclaude/__init__.py", "")
         _write(w.main, "tools/lib/__init__.py", "")
-        # 與真 repo 同形：quota_policy 內 bare `import quota_pace`（DEF-200-675：自證探針曾因此恆 carrier_leak）
+        # 與真 repo 同形：quota_policy 內 bare `import quota_pace`（DEF-200-675）
         _write(w.main, "tools/lib/quota_policy.py", "import quota_pace as W\n")
         _write(w.main, "tools/lib/quota_pace.py", "")
         _write(w.main, "tools/git-hooks/pre-push", _STUB_HOOK)
@@ -755,7 +763,9 @@ class RealCarrierE2ETest(unittest.TestCase):
         main.mkdir()
         (main / ".env").write_text("K=1\n", encoding="utf-8")
         r = subprocess.run(
-            ["git", "clone", "-q", "--no-hardlinks", str(_REPO), str(clone)],
+            # core.longpaths：本測可能跑在 autopilot clone 內（暫存根很深），Windows 260 上限
+            ["git", "-c", "core.longpaths=true", "clone", "-q", "--no-hardlinks"]
+            + [str(_REPO), str(clone)],
             capture_output=True,
             text=True,
             encoding="utf-8",

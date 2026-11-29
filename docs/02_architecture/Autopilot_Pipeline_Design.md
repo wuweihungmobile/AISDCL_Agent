@@ -76,7 +76,7 @@ python tools/autopilot.py merge --branch <代理分支> [--base-at-dispatch <sha
 
 | 步 | 動作 | 失敗結局（末行 `MERGE_VERDICT=`） |
 |---|---|---|
-| 0 | 取 repo 鎖 `~/.autosdd/autopilot.lock`（單一窗口；鐵律七「收尾單人窗口」的機械化）；主樹須乾淨；暫存目錄可用空間 ≥ 2×（主樹已追蹤檔總大小）（Windows 無 clonefile，工作樹全額佔碟，ADR-XPLAT-006 §2.3）；暫存目錄與主樹不同卷（兩路徑 `os.stat().st_dev` 不等）時再加計物件庫大小（`git count-objects -v` 的 `size-pack`＋`size`；v1.3，R-02：跨卷時 git 複製物件、不硬連結） | `busy`／`dirty`／`no_space` |
+| 0 | 取 repo 鎖 `~/.autosdd/autopilot.lock`（單一窗口；鐵律七「收尾單人窗口」的機械化）；主樹須乾淨（**主樹＝由 `git rev-parse --git-common-dir` 推的主線工作樹，不是工具檔所在的 linked worktree**；髒判準扣除「例行會被改的已追蹤帳本」白名單 `carrier.ROUTINE_LOCAL_LEDGERS`〔現為 SI 事件帳本，只略過 ` M`，新增／刪除／衝突仍算髒〕；v1.4，DEF-200-671／672）；暫存目錄可用空間 ≥ 2×（主樹已追蹤檔總大小）（Windows 無 clonefile，工作樹全額佔碟，ADR-XPLAT-006 §2.3）；暫存目錄與主樹不同卷（兩路徑 `os.stat().st_dev` 不等）時再加計物件庫大小（`git count-objects -v` 的 `size-pack`＋`size`；v1.3，R-02：跨卷時 git 複製物件、不硬連結） | `busy`／`dirty`／`no_space` |
 | 1 | 在 **repo 外**（`tempfile.gettempdir()` 下 `autopilot-<ts>`，避開 `.claude/worktrees` 掃描面）以 `git clone --no-checkout <主樹路徑> <clone>` 建**獨立 clone**（自己的 `.git`：`refs/stash`、`.git/config`、`.git/info/exclude` 結構上不共用；物件同卷時 git 自動硬連結、跨卷時複製）。**不帶 `--local`**（v1.3，R-02）：明寫它會把硬連結失敗變成致命錯誤，主控機（暫存 `C:`、repo `D:`）實測 rc 128，見 ADR-XPLAT-018 D1；clone 內以主樹本地 HEAD 建拋棄式分支，把 `<branch>` 自 merge-base 起的提交逐一套上（`git rebase --onto` 等價） | 衝突 ⇒ 產衝突包（每個衝突檔的三方內容與提交訊息，寫到 `~/.autosdd/autopilot/conflict-<ts>/`），`git rebase --abort`，回 `conflict`；主控派解衝突代理，不手解 |
 | 2 | 已被吸收的提交略過：`git patch-id --stable` 比對主樹本地 HEAD 至 merge-base 之間的提交 | — |
 | 3 | 帳本檔（`docs/06_quality/AutoSDD_Defect_Log*.md`、外部阻塞帳、結構性長債帳）的變更自各提交剝離，集中成**尾端單一提交**（§4.3） | 剝離後某提交為空 ⇒ 丟棄該提交並記痕跡 |

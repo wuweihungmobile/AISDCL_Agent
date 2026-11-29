@@ -88,6 +88,22 @@ def dirty_lines(git: Git) -> list[str]:
     ]
 
 
+CLONE_PREFIX = "autopilot-"
+
+
+def clone_dirname(short: str) -> str:
+    """clone 目錄名：`autopilot-<8 hex>`。WHY 短（DEF-200-676）：Windows 260 字元上限——全套測試
+    把暫存根換成 scratch、再在其下建多層沙盒與以路徑為 slug 的 Claude projects 子目錄，舊名
+    `autopilot-<UTC 微秒戳>`（36 字）使 SI 測試群的路徑超限（FileNotFoundError），整片假紅。"""
+    return f"{CLONE_PREFIX}{short}"
+
+
+def scratch_dir(clone: Path) -> Path:
+    """clone 的暫存根（與 clone **不同名首碼**：`aps-<8 hex>`）。WHY 不是 `<clone>-scratch`：
+    該名以 clone 路徑為字串前綴，「沙盒必須在 repo 外」這類 `startswith(repo)` 判準會誤判。"""
+    return clone.parent / f"aps-{clone.name.removeprefix(CLONE_PREFIX)}"
+
+
 def main_root(start: Path) -> Path:
     """主線工作樹根（DEF-200-671）：由 `start` 所在 repo 的 `--git-common-dir` 推。
 

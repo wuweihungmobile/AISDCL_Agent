@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -230,7 +231,7 @@ def merge(
             return done("no_space", need=need, free=disk_free)
 
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")  # noqa: UP017
-        clone = tmp / f"autopilot-{stamp}"
+        clone = tmp / cr.clone_dirname(uuid.uuid4().hex[:8])
         venv_src = venv_src or cr.venv_source(main)
         try:
             return _run(
@@ -255,7 +256,7 @@ def merge(
                 verify_env or cr.verify_env_override,
             )
         finally:
-            shutil.rmtree(clone.parent / f"{clone.name}-scratch", ignore_errors=True)
+            shutil.rmtree(cr.scratch_dir(clone), ignore_errors=True)
             if clone.exists():
                 if not cr.unlink_venv(clone):
                     outcome.trace(
@@ -330,7 +331,7 @@ def _run(
     cr.link_venv(clone, link_src)
     cr.write_clone_mark(clone)
     has_env = (main / ".env").is_file()
-    scratch = clone.parent / f"{clone.name}-scratch"
+    scratch = cr.scratch_dir(clone)
     scratch.mkdir(exist_ok=True)
     env = cr.carrier_env(clone, main, base_env, env_override=has_env, scratch=scratch)
     ok, paths = prove(clone, env)

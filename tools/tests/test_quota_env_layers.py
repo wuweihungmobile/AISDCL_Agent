@@ -504,7 +504,9 @@ class TestLocalEnvOverrideForAutopilotClone(_CleanEnvCase):
         default = root / ".env"
         with mock.patch.dict(os.environ, {L.LOCAL_ENV_OVERRIDE: str(main_env)}):
             self.assertEqual(cfg._root_env_file(default), main_env)
-        self.assertEqual(cfg._root_env_file(default), default)                       # 變數缺
+        with mock.patch.dict(os.environ):  # 變數缺：載具（autopilot clone）自己會設它，須明確移除
+            os.environ.pop(L.LOCAL_ENV_OVERRIDE, None)
+            self.assertEqual(cfg._root_env_file(default), default)
         bare, main_env2 = self._clone_root(marker=False)
         with mock.patch.dict(os.environ, {L.LOCAL_ENV_OVERRIDE: str(main_env2)}):
             self.assertEqual(cfg._root_env_file(bare / ".env"), bare / ".env")       # 標記缺
