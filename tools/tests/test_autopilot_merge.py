@@ -615,10 +615,10 @@ class CarrierTest(unittest.TestCase):
         w.commit(w.main, {"b.txt": "b\n", "c.txt": "c\n"}, "two files")
         g = cr.Git(w.main)
         tip = w.head()
-        a = mg.scope_fingerprint(g, w.base, tip)
-        self.assertEqual(a, mg.scope_fingerprint(g, w.base, tip))
-        self.assertNotEqual(a, mg.scope_fingerprint(g, tip, tip))
-        self.assertEqual(mg.scope_fingerprint(g, mg.ZERO, tip), "scope-unknown")
+        a = cr.scope_fingerprint(g, w.base, tip)
+        self.assertEqual(a, cr.scope_fingerprint(g, w.base, tip))
+        self.assertNotEqual(a, cr.scope_fingerprint(g, tip, tip))
+        self.assertEqual(cr.scope_fingerprint(g, mg.ZERO, tip), "scope-unknown")
 
     def test_ratchet_red_is_candidate_not_carrier(self) -> None:
         """AC-MG-03h：棘輪紅行只取決於候選範圍；基線與候選同紅時仍判 red，不算載具問題。"""

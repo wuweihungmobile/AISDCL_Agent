@@ -391,3 +391,28 @@ def baseline_record(path: Path, key: str, *, green: bool, red_legs: list[str]) -
             json.dumps({"key": key, "green": green, "red_legs": red_legs}, ensure_ascii=False)
             + "\n"
         )
+
+
+CANDIDATE_ONLY_MARK = "淨額棘輪"  # pre-push 的帳本淨額棘輪紅行：只看 stdin 範圍的差集、與載具無關
+
+
+def carrier_candidates(legs: list[str]) -> list[str]:
+    """基線紅 leg 中可能是「載具／主線本來就紅」的那些：排除只取決於候選範圍的棘輪行。
+
+    基線改用候選的範圍 stdin 後，棘輪對同一範圍同樣會紅；那是候選的事、不是載具的事，
+    算進基線紅會把真紅誤判成 `carrier_divergence`（APD §20.2）。"""
+    return [leg for leg in legs if CANDIDATE_ONLY_MARK not in leg]
+
+
+def scope_fingerprint(git: Git, origin: str, tip: str) -> str:
+    """變更範圍指紋＝`git diff --name-only --no-renames <origin> <tip>` 路徑清單的 sha256 前 16 碼。
+
+    與 pre-push 用同一個差集決定 leg 觸發；origin 全零（新分支，hook 走 merge-base 回退）或差集
+    取不到＝固定字串 `scope-unknown`（不重用任何已知範圍的快取）。"""
+    if not origin.strip("0"):
+        return "scope-unknown"
+    proc = git("-c", "core.quotepath=false", "diff", "--name-only", "--no-renames", origin, tip)
+    if proc.returncode != 0:
+        return "scope-unknown"
+    names = sorted(ln for ln in proc.stdout.splitlines() if ln)
+    return hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()[:16]
