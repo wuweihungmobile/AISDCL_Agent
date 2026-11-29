@@ -343,5 +343,58 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(cl.judge("RV-B", cl.load_rows(root), meta, [])["result"], "none")
 
 
+class DriverCoverageHook(unittest.TestCase):
+    """AT-WP-95 (c)(d)：驅動器（`tools/lib/openitems/driver_run.py::_coverage`）第 7 步重產對照表；
+    受測模組另含 `tools/lib/realverify/coverage.py`（產物）與 `tools/lib/realverify/ledger.py`。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="rvcov95_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_at95c_driver_coverage_write_reflects_the_attempt(self):
+        """(c) `run-driver` 寫 `attempt(pass)` 後跑的 `coverage --write`：產物由 not-PASS 變 PASS（long 案例的 OIR 對帳成立）。"""
+        from lib.openitems import driver_run  # noqa: PLC0415
+
+        ts = "2026-11-20T04:00:00Z"
+        led = _row(ts, "RV-L", "pass", "-", 150, "RV-L", "waits_seconds=200（[200]）")
+        root = _mini_root(self.tmp, [_entry("X1", ["RV-L"])], {"RV-L": {"refs": []}}, led)
+        oir = root / cl.OIR_REL
+        calls: list[tuple] = []
+
+        def in_process(argv, timeout_s, env, cwd):
+            calls.append((argv[-2:], timeout_s, Path(cwd)))
+            return coverage.main(write_=True, check=False, require_pass=False, root=Path(cwd)), ""
+
+        meta = {"kind": "long", "min_wall": 100, "designed": 200, "asserts": ()}
+        with mock.patch.object(coverage_sources, "case_meta", return_value=meta), mock.patch("builtins.print"):
+            deps = driver_run.Deps(run=in_process)
+            self.assertEqual(driver_run._coverage(root, deps), "ok")
+            self.assertIn("| 未PASS |", (root / coverage_sources.TABLE_REL).read_text(encoding="utf-8"))  # 尚無 attempt
+            ev = f"docs/06_quality/RealVerify_Result_Ledger.md {ts} RV-L"
+            oir.write_text("\n".join(json.dumps(e) for e in (
+                {"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": "2026-11-20T03:55:00Z"},
+                {"ev": "attempt", "id": "OI-1", "result": "pass", "drive_seq": 1, "ts": ts, "evidence": ev})) + "\n",
+                encoding="utf-8")
+            self.assertEqual(driver_run._coverage(root, deps), "ok")
+        self.assertIn("| PASS |", (root / coverage_sources.TABLE_REL).read_text(encoding="utf-8"))   # 產物反映該 attempt
+        self.assertEqual(calls[-1], (["coverage", "--write"], driver_run.COVERAGE_TIMEOUT_SECONDS, root))
+        self.assertEqual(driver_run.COVERAGE_TIMEOUT_SECONDS, 60)
+
+    def test_at95d_real_child_timeout_is_failed_not_exception(self):
+        """(d) 真子行程逾時（`drive.console_run` 殺整棵樹回 124）⇒ `_coverage` 回 `failed`、不拋例外、判決行 tag 由呼叫端加。"""
+        from lib.openitems import drive, driver_run  # noqa: PLC0415
+
+        seen: list[float] = []
+
+        def hang(argv, timeout_s, env, cwd):
+            seen.append(timeout_s)
+            return drive.console_run([sys.executable, "-c", "import time; time.sleep(30)"], 1, dict(os.environ), Path(cwd))
+
+        t0 = __import__("time").monotonic()
+        self.assertEqual(driver_run._coverage(self.tmp, driver_run.Deps(run=hang)), "failed")
+        self.assertEqual(seen, [driver_run.COVERAGE_TIMEOUT_SECONDS])        # 驅動器傳的就是 60 秒上限
+        self.assertLess(__import__("time").monotonic() - t0, 25)            # 逾時真的把子行程砍了、沒等滿 30 秒
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -197,13 +197,13 @@
     "RV-WP42": {"family": "workprogress", "refs": ["E2E-WP-42"], "wp": "R217-E1-planned"},
     "RV-WP47": {"family": "workprogress", "refs": ["E2E-WP-47"], "wp": "R217-E1-planned"},
     "RV-WP48": {"family": "workprogress", "refs": ["E2E-WP-48"], "wp": "R217-E1-planned"},
-    "RV-WP51": {"family": "workprogress", "refs": ["E2E-WP-51"], "wp": "R217-E1-planned"},
+    "RV-WP51": {"family": "workprogress", "refs": ["E2E-WP-51"], "wp": "R217-E1"},
     "RV-WP52": {"family": "workprogress", "refs": ["E2E-WP-52"], "wp": "R217-E1-planned"},
     "RV-WP53": {"family": "workprogress", "refs": ["E2E-WP-53"], "wp": "R217-E1-planned"},
     "RV-WP54": {"family": "workprogress", "refs": ["E2E-WP-54"], "wp": "R217-E1-planned"},
     "RV-WP56": {"family": "workprogress", "refs": ["E2E-WP-56"], "wp": "R217-E1-planned"},
-    "RV-WP67": {"family": "workprogress", "refs": ["E2E-WP-67"], "wp": "R217-E1-planned"},
-    "RV-WP68": {"family": "workprogress", "refs": ["E2E-WP-68"], "wp": "R217-E1-planned"},
-    "RV-WP69": {"family": "workprogress", "refs": ["E2E-WP-69"], "wp": "R217-E1-planned"}
+    "RV-WP67": {"family": "workprogress", "refs": ["E2E-WP-67"], "wp": "R217-E1"},
+    "RV-WP68": {"family": "workprogress", "refs": ["E2E-WP-68"], "wp": "R217-E1"},
+    "RV-WP69": {"family": "workprogress", "refs": ["E2E-WP-69"], "wp": "R217-E1"}
   }
 }

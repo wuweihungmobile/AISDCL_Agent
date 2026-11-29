@@ -109,6 +109,7 @@ def run_case(c: Case) -> Outcome:
         why = _runtime_problem(c, out.evidence)
         if why:
             out.status, out.detail = "fail", why
+            out.evidence.append(why)  # 失敗原因入帳（E2E-WP-69：帳列證據欄含 assert_missing:<鍵>）
     if any(n.startswith("RESIDUE") for n in residue) and out.status == "pass":
         out.status, out.detail = "fail", "清理後仍有殘留：" + "; ".join(residue)
     if before is None or after is None:

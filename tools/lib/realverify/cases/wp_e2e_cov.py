@@ -1,0 +1,246 @@
+# ruff: noqa: E501
+# WHY：全檔以中文敘述斷言訊息，東亞寬字元計 2 欄、折行會切斷句意；E501 於本檔整體豁免。
+"""workprogress 家族（WP-E1 覆蓋率機制的 E2E）：RV-WP51（母體／CI 鎖）、RV-WP67（R217 結案判準）、RV-WP68（帳列執行案例＋OIR 對帳）、
+RV-WP69（空殼案例防線）。68／69 在沙盒 repo 副本（含真 `tools/`）真跑 `realverify run`；副本只加三個替身案例（`rvt_cov.py`），
+母體／案例登記／參數檔是副本自己的。不碰真帳本。"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import uuid
+
+from ..driver import EnvMissing
+from ..sandbox import REPO
+from . import CaseContext, case
+from .prd_px_lib import ev
+from .sessionctl_park import PY, run
+from .wp_oir import LEDGER_REL, seed_docs
+
+_PRD = "AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md"
+_TCS = "TCS-WorkProgress-20261119.md"
+_STUB = '''"""替身案例（只存在於沙盒副本）：RV-T-a 一般、RV-T-b long、RV-T-shell 少寫一個斷言鍵（旗標檔出現才補寫）。"""
+import time
+
+from ..sandbox import REPO
+from . import case
+from .prd_px_lib import ev
+
+
+@case("RV-T-a", "rvt")
+def t_a(ctx):
+    ev(ctx, "k", "1")
+
+
+t_a.ASSERTS, t_a.CARRIER = ("k",), "R"
+
+
+@case("RV-T-b", "rvt", long=True)
+def t_b(ctx):
+    time.sleep(5)
+    ev(ctx, "waits_seconds", "5")
+
+
+t_b.KIND, t_b.MIN_WALL_SECONDS, t_b.DESIGNED_WAIT_SECONDS = "long", 4, 5
+t_b.ASSERTS, t_b.CARRIER = ("waits_seconds",), "R"
+
+
+@case("RV-T-shell", "rvt_shell")
+def t_shell(ctx):
+    ev(ctx, "seen", "1")
+    if (REPO / "count.flag").is_file():
+        ev(ctx, "count", "2")
+
+
+t_shell.ASSERTS, t_shell.CARRIER = ("seen", "count"), "R"
+'''
+
+
+def _tail(p) -> str:
+    out = [ln for ln in (p.stdout + p.stderr).splitlines() if ln.strip()]
+    return out[-1][:240] if out else ""
+
+
+def _rv(sb, *args: str, timeout: int = 280):
+    return run([PY, str(sb.root / "tools" / "realverify.py"), *args], cwd=sb.root, env={**os.environ, "PYTHONUTF8": "1"}, timeout=timeout)
+
+
+def _clone(sb, *, population: list[dict] | None = None) -> None:
+    """沙盒＝repo 副本：真 `tools/`（不含 tests／probe）＋替身案例＋副本自己的母體／案例登記／參數檔／TCS 替身。"""
+    shutil.copytree(REPO / "tools", sb.root / "tools", ignore=shutil.ignore_patterns("__pycache__", "tests", "*.pyc"), dirs_exist_ok=True)
+    shutil.copytree(REPO / ".claude" / "hooks", sb.root / ".claude" / "hooks", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"), dirs_exist_ok=True)  # openitems.drive 讀 hook 常數
+    sb.write_file("tools/lib/realverify/cases/rvt_cov.py", _STUB)
+    # 額度表替身（只在副本）：驅動器讀 `--pace`，真額度帶偏高就讓路（那是 E2E-WP-03 的內容），本案例要驗的是帳列／對照表
+    thr = sb.root / "tools" / "lib" / "openitems" / "throttle.py"
+    text = thr.read_text(encoding="utf-8")
+    head = 'def read_pace(now: datetime) -> Pace:\n'
+    assert head in text, "throttle.read_pace 簽名漂移，額度表替身要跟著改"
+    thr.write_text(text.replace(head, head + '    return Pace(True, 3, {"five_hour": "ok", "seven_day": "ok"}, 200.0)  # 沙盒替身\n', 1), encoding="utf-8", newline="\n")
+    prot = "docs/06_quality/RealVerify_Protocol"
+    ids = ["RV-T-a", "RV-T-b", "RV-T-shell"]
+    sb.write_file(f"{prot}/prd_population.json", json.dumps({"entries": population or [{"id": "X1", "prd": "§X1", "class": "normal", "e2e": ids[:2], "why": "w"}]}))
+    sb.write_file(f"{prot}/cases.json", json.dumps({"cases": {i: {"family": "rvt", "refs": []} for i in ids}}))
+    sb.write_file(f"{prot}/coverage_params.json", json.dumps({"whitelist": {}, "pass_debt": ["X1"], "min_wall_seconds": {"RV-T-b": 4}}))
+    sb.write_file(f"docs/03_testing/contracts/{_TCS}", "# stub\n")
+
+
+def _last_row(sb) -> list[str]:
+    p = sb.root / "docs" / "06_quality" / "RealVerify_Result_Ledger.md"
+    rows = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.startswith("| 20")]
+    return [c.strip() for c in re.split(r"(?<!\\)\|", rows[-1].strip().strip("|"))]
+
+
+def _table(sb) -> str:
+    return (sb.root / "docs" / "06_quality" / "PRD_E2E_Coverage_Table.md").read_text(encoding="utf-8")
+
+
+def _lock(sb, name: str, root) -> tuple[int, str]:
+    p = run([PY, "-m", "unittest", f"test_realverify_prd_coverage.Locks.{name}"], cwd=REPO / "tools" / "tests",
+            env={**os.environ, "PYTHONUTF8": "1", "RV_COVERAGE_ROOT": str(root)}, timeout=200)
+    return p.returncode, p.stdout + p.stderr
+
+
+@case("RV-WP51", "workprogress", refs=("E2E-WP-51", "REQ-WP-80", "REQ-WP-81", "REQ-WP-82", "REQ-WP-83", "REQ-WP-84", "REQ-WP-86"))
+def rv_wp51(ctx: CaseContext) -> None:
+    """真 repo `coverage --check` rc 0；沙盒複製 PRD／TCS／母體加一列 §16.6 新列（母體不動）以沙盒為根真跑鎖測試 ⇒ 紅並指名該列；
+    再把母體一條 `e2e` 清空 ⇒ 紅並指名；`coverage --write` 兩次輸出逐位元組相同。"""
+    sb = ctx.sandbox(probe_hooks=False)
+    p = run([PY, str(REPO / "tools" / "realverify.py"), "coverage", "--check"], cwd=REPO, env={**os.environ, "PYTHONUTF8": "1"}, timeout=200)
+    ctx.check(p.returncode == 0 and "COVERAGE_CHECK=ok" in p.stdout, f"真 repo coverage --check 應 rc 0：rc={p.returncode} {_tail(p)}")
+    for rel in ("docs/01_requirements", "docs/03_testing/contracts", "docs/06_quality/RealVerify_Protocol"):
+        shutil.copytree(REPO / rel, sb.root / rel)
+    for f in ("PRD_E2E_Coverage_Table.md", "RealVerify_Result_Ledger.md", "OpenItems_Event_Ledger.jsonl"):
+        shutil.copyfile(REPO / "docs" / "06_quality" / f, sb.root / "docs" / "06_quality" / f)
+    rc0, _ = _lock(sb, "test_a_every_source_entry_has_a_population_row", sb.root)
+    ctx.check(rc0 == 0, "對照組：沙盒原樣複本的 test_a 應綠")
+    prd = sb.root / "docs" / "01_requirements" / _PRD
+    lines = prd.read_text(encoding="utf-8").splitlines()
+    at = next(i for i, ln in enumerate(lines) if ln.startswith("| 2026-10-14 |"))
+    lines.insert(at + 1, "| 2026-12-31 | E2E51 新列 | ✅ | 依據＝測試 |")
+    prd.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rc1, out1 = _lock(sb, "test_a_every_source_entry_has_a_population_row", sb.root)
+    ctx.check(rc1 != 0 and "§16.6 2026-12-31" in out1, f"新列應讓鎖紅並指名：rc={rc1} {out1[-300:]}")
+    pop = sb.root / "docs/06_quality/RealVerify_Protocol/prd_population.json"
+    data = json.loads(pop.read_text(encoding="utf-8"))
+    data["entries"][0]["e2e"] = []
+    pop.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    rc2, out2 = _lock(sb, "test_b_c_population_schema_and_whitelist", sb.root)
+    ctx.check(rc2 != 0 and "A01：normal 條目的 e2e 為空" in out2, f"清空 e2e 應紅並指名：rc={rc2} {out2[-300:]}")
+    table = REPO / "docs" / "06_quality" / "PRD_E2E_Coverage_Table.md"
+    before = table.read_bytes()
+    argv = [PY, str(REPO / "tools" / "realverify.py"), "coverage", "--write"]
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    run(argv, cwd=REPO, env=env, timeout=200)
+    first = table.read_bytes()
+    run(argv, cwd=REPO, env=env, timeout=200)
+    ctx.check(first == table.read_bytes() and first == before, "coverage --write 兩次應逐位元組相同且與已提交產物相同")
+    ev(ctx, "lock_names_new_row", f"真 repo --check rc 0；沙盒新列 §16.6 2026-12-31 ⇒ 鎖紅 rc={rc1}、清空 A01 e2e ⇒ 紅 rc={rc2}；--write 兩次逐位元組相同")
+
+
+rv_wp51.CARRIER, rv_wp51.ASSERTS = "R", ("lock_names_new_row",)
+
+
+@case("RV-WP67", "workprogress", refs=("E2E-WP-67", "REQ-WP-85"))
+def rv_wp67(ctx: CaseContext) -> None:
+    """真 repo：`python tools/realverify.py coverage --require-pass` rc 0；`PRD_E2E_Coverage_Table.md` 未覆蓋 0、未 PASS 0、例外恰 4 條（C02、C14、A53、A54）。
+    R217 結案判準：在 PASS 債清空之前這個案例必然 fail（那正是它的用途——結案前不得有綠燈）。"""
+    p = run([PY, str(REPO / "tools" / "realverify.py"), "coverage", "--require-pass"], cwd=REPO, env={**os.environ, "PYTHONUTF8": "1"}, timeout=200)
+    ctx.check(p.returncode == 0, f"--require-pass 應 rc 0：rc={p.returncode} {_tail(p)}")
+    head = next((ln for ln in _table_head().splitlines() if ln.startswith("條目")), "")
+    ctx.check("未覆蓋 0" in head and "未 PASS 0" in head, f"對照表應未覆蓋 0、未 PASS 0：{head}")
+    exc = sorted(re.findall(r"例外\((?:decision_retired|human)\)", _table_head(full=True)))
+    ctx.check(len(exc) == 4, f"例外應恰 4 條：{exc}")
+    ev(ctx, "require_pass_rc0", f"{_tail(p)}；{head}")
+
+
+rv_wp67.CARRIER, rv_wp67.ASSERTS = "R", ("require_pass_rc0",)
+
+
+def _table_head(full: bool = False) -> str:
+    text = (REPO / "docs" / "06_quality" / "PRD_E2E_Coverage_Table.md").read_text(encoding="utf-8")
+    return text if full else "\n".join(text.splitlines()[:12])
+
+
+@case("RV-WP69", "workprogress", refs=("E2E-WP-69", "REQ-WP-100"))
+def rv_wp69(ctx: CaseContext) -> None:
+    """沙盒副本的替身案例 RV-T-shell 宣告 `ASSERTS=("seen","count")` 但只寫 `seen`：真跑 `realverify run --case RV-T-shell` ⇒ rc 1、
+    帳列 fail、失敗案例含 RV-T-shell、證據含 `assert_missing:count`；補旗標讓它寫 `count` 重跑 ⇒ rc 0、證據欄含 `seen=`、`count=`。"""
+    sb = ctx.sandbox(probe_hooks=False)
+    _clone(sb)
+    r1 = _rv(sb, "run", "--case", "RV-T-shell")
+    row1 = _last_row(sb)
+    ctx.check(r1.returncode == 1 and row1[2] == "fail" and "RV-T-shell" in row1[4] and "assert_missing:count" in row1[5],
+              f"第一次應 rc 1、帳列 fail、失敗案例含 RV-T-shell、證據含 assert_missing:count：rc={r1.returncode} {row1[2:6]} {_tail(r1)}")
+    sb.write_file("count.flag", "1\n")
+    r2 = _rv(sb, "run", "--case", "RV-T-shell")
+    row2 = _last_row(sb)
+    ctx.check(r2.returncode == 0 and row2[2] == "pass" and "seen=1" in row2[5] and "count=2" in row2[5], f"第二次應 rc 0、pass、證據含 seen=／count=：rc={r2.returncode} {row2[2:6]} {_tail(r2)}")
+    ev(ctx, "shell_case_blocked_then_passes", f"第一次 rc={r1.returncode} 帳列 {row1[2]} 證據 {row1[5][:80]}；第二次 rc={r2.returncode} 證據 {row2[5][:80]}")
+
+
+rv_wp69.CARRIER, rv_wp69.ASSERTS = "R", ("shell_case_blocked_then_passes",)
+
+
+@case("RV-WP68", "workprogress", refs=("E2E-WP-68", "REQ-WP-99", "REQ-WP-102", "REQ-WP-82"), sched=True)
+def rv_wp68(ctx: CaseContext) -> None:
+    """沙盒副本（真 `tools/`＋替身家族 rvt：一般案例 RV-T-a、long 案例 RV-T-b〔MIN_WALL 4 秒、DESIGNED 5 秒〕）：
+    ①真跑 `run --family rvt`（不帶 --long）⇒ 第 8 欄＝`RV-T-a；略過：RV-T-b(long)`、對照表 RV-T-b 無有效帳列；
+    ②互動行程直接 `run --case RV-T-b --long`（無 OIR）⇒ 秒數 ≥4 但對照表仍非 PASS（OIR 無對應 attempt）；
+    ③沙盒 OIR 立一列 auto 指向 RV-T-b、真 `drive`（沙盒前綴真排程）後真 `run-driver` 跑完 ⇒ 對照表 X1＝PASS；每步 `coverage --check` rc 0。
+    劃界：③ 用手動呼叫 `run-driver`（與 RV-WP24 等同法），排程自行觸發由 RV-WP02 覆蓋；時間縮短是替身案例的固定參數。"""
+    if os.name != "nt":
+        raise EnvMissing("真 schtasks 載具只在 Windows")
+    from .wp_e2e_drive import _disarm_prefix  # noqa: PLC0415
+
+    sb = ctx.sandbox(probe_hooks=False)
+    _clone(sb)
+    seed_docs(sb)
+    prefix = f"AutoSDD_OpenItemSbx_{uuid.uuid4().hex[:8]}_"
+    sb.write_file("traces/oldwin/task_prefix", prefix + "\n")
+    pp = sb.root / "docs" / "06_quality" / "OpenItems_Protocol" / "params.json"
+    cfg = json.loads(pp.read_text(encoding="utf-8"))
+    cfg.update(task_prefix=prefix, stagger_minutes=0, retry_backoff_minutes=3, busy_backoff_minutes=3)
+    pp.write_text(json.dumps(cfg), encoding="utf-8", newline="\n")
+
+    def check_ok(step: str) -> None:
+        c = _rv(sb, "coverage", "--check")
+        ctx.check(c.returncode == 0, f"{step} coverage --check 應 rc 0：{_tail(c)}")
+
+    try:
+        r1 = _rv(sb, "run", "--family", "rvt")
+        row = _last_row(sb)
+        ctx.check(r1.returncode == 0 and row[7] == "RV-T-a；略過：RV-T-b(long)", f"①第 8 欄應為 `RV-T-a；略過：RV-T-b(long)`：rc={r1.returncode} {row[7]!r} {_tail(r1)}")
+        ctx.check("無有效帳列" in next(ln for ln in _table(sb).splitlines() if "RV-T-b" in ln), "①對照表 RV-T-b 應無有效帳列")
+        check_ok("①")
+        r2 = _rv(sb, "run", "--case", "RV-T-b", "--long")
+        row = _last_row(sb)
+        ctx.check(r2.returncode == 0 and float(row[6]) >= 4, f"②帳列秒數應 ≥4：rc={r2.returncode} {row[6]} {_tail(r2)}")
+        ctx.check("OIR 無對應" in next(ln for ln in _table(sb).splitlines() if "RV-T-b" in ln), "②對照表 RV-T-b 應因無 OIR 對帳而非 PASS")
+        check_ok("②")
+        ctx.grant_side_effects(sb, window=False)  # drive 註冊沙盒前綴排程需要租約（預設拒絕，案例明示授與）
+        cli = [PY, str(sb.root / "tools" / "openitems.py"), "--root", str(sb.root), "--trace-dir", str(sb.root / "traces")]
+        env = sb.env()
+        o = run([*cli, "open", "--title", "沙盒 long 列", "--source", "docs/01_requirements/src.md", "--scope", "REQ-X", "--kind", "auto", "--check", '{"realverify":"RV-T-b"}', "--by", "human"], cwd=sb.root, env=env, timeout=120)
+        m = re.search(r"(OI-\d{8}-\d{3})", o.stdout + o.stderr)
+        ctx.check(o.returncode == 0 and m is not None, f"③立案失敗：rc={o.returncode} {_tail(o)}")
+        d = run([*cli, "drive", m[1]], cwd=sb.root, env=env, timeout=120)
+        ctx.check(d.returncode == 0 and "OPENITEMS_DRIVE=ok" in d.stdout, f"③drive 失敗：rc={d.returncode} {_tail(d)}")
+        rows = [json.loads(ln) for ln in (sb.root / LEDGER_REL).read_text(encoding="utf-8").splitlines() if ln.strip()]
+        task = [r for r in rows if r["ev"] == "drive" and r["id"] == m[1]][-1]["task"]
+        rd = run([*cli, "run-driver", m[1], "--task", task], cwd=sb.root, env=env, timeout=300)
+        last = _tail(rd)
+        if "OPENITEMS_DRIVER=deferred" in last:
+            raise EnvMissing(f"③驅動器讓路（額度或視窗忙）：{last}")
+        ctx.check(rd.returncode == 0 and "OPENITEMS_DRIVER=pass" in last, f"③run-driver 應 pass：rc={rd.returncode} {last}")
+        check_ok("③")
+        line = next(ln for ln in _table(sb).splitlines() if "RV-T-b" in ln)
+        ctx.check("| PASS |" in _table(sb) and "pass" in line, f"③對照表應 PASS：{line}")
+        ev(ctx, "executed_column_and_oir_reconcile", f"①第 8 欄 RV-T-a；略過：RV-T-b(long)；②無 OIR 非 PASS；③{last}、對照表 RV-T-b＝pass")
+    finally:
+        left = _disarm_prefix(prefix)
+        ctx.check(not left, f"沙盒前綴排程殘留：{left}")
+
+
+rv_wp68.CARRIER, rv_wp68.ASSERTS = "R", ("executed_column_and_oir_reconcile",)
