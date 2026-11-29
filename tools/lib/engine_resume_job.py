@@ -45,6 +45,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import endurance_env
+import sched_acl
 import sched_isolation
 import schedule_backend as sb
 import win_spawn
@@ -192,7 +193,7 @@ def _arm_schtasks(planner, label: str, argv: list[str], cwd: str,
         f"$trigger = New-ScheduledTaskTrigger -Once -At '{fire:%Y-%m-%d %H:%M:%S}'\n{end_trigger}"
         f"$settings = {planner._SCHTASKS_SETTINGS}\n{end_settings}$principal = {principal}\n"
         f"$common = @{{TaskName='{q(label)}'; Action=$action; Trigger=$trigger; "
-        f"Settings=$settings; Force=$true}}\n{register}\n"
+        f"Settings=$settings; Force=$true}}\n{register}\n{sched_acl.grant_owner_ps(q(label))}"
         f"{planner._EVIDENCE_TEMPLATE.format(task=q(label))}\n")
     proc = planner.run_powershell(script)
     print(proc.stdout, end="")

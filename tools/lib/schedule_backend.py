@@ -147,6 +147,7 @@ from pathlib import Path
 # 理由是本檔 `count_loc` 落地當回合為 395/400（餘裕 5），而那正是 ROOT-TOOLS
 # `override_reason` 指定的動作（「破線後不是調高預算，而是拆職責／抽共用模組」）。
 import endurance_env
+import sched_acl
 import unattended_authz  # DEF-200-575：`DEFER_WAIT_CAP_SECONDS` 與 planner 牆鐘同源（無第二個數字）
 from schedule_backend_calendar import (
     StatesMixin,  # WP-SW REQ-CTL-58：三後端共用的唯讀 job_states
@@ -358,8 +359,8 @@ class SchtasksBackend(StatesMixin):
             "else { Write-Output 'REMOVED' }\n")
         print(proc.stdout, end="")
         if "REMOVED" not in proc.stdout:
-            print(f"❌ `{task_name}` 沒有真的被移除（rc={proc.returncode}）\n"
-                  + (proc.stderr or ""), file=sys.stderr)
+            print(f"❌ `{task_name}` 沒有真的被移除（rc={proc.returncode}）\n"  # DEF-200-681
+                  + sched_acl.explain(task_name, proc.stderr), file=sys.stderr)
             return 1
         return 0
 

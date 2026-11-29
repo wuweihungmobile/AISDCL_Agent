@@ -412,7 +412,8 @@ _GOLDEN_SCHTASKS = (
     "Force=$true}\n"
     "try { Register-ScheduledTask @common -Principal $principal -EA Stop | Out-Null }\n"
     "catch { Register-ScheduledTask @common | Out-Null; "
-    "Write-Output 'PRINCIPAL-FALLBACK=default-interactive' }\n\nEVIDENCE LBL\n")
+    "Write-Output 'PRINCIPAL-FALLBACK=default-interactive' }\n\n"
+    + __import__("sched_acl").grant_owner_ps("LBL") + "EVIDENCE LBL\n")  # DEF-200-681
 
 
 class _FakePlanner:

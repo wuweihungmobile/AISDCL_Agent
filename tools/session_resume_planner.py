@@ -94,6 +94,7 @@ import quota_reconcile  # noqa: E402  # R100：`--reconcile` 的判準（輸入�
 import relay_machine  # noqa: E402  # v2.1.13 G3+G4：接力狀態機＋哨兵自癒的家（tools/lib）
 import resume_cost  # noqa: E402  # sessionctl D7c：_run_resume 前後五小時軸讀數（只讀快取）
 import resume_route  # noqa: E402  # v2.1.13 G1：喚醒 argv 權限姿態＋A-PRE 預檢的家（tools/lib）
+import sched_acl  # noqa: E402  # DEF-200-681：登記後補本人 FA（S4U 登記的工作擁有者是 BA）
 import sched_isolation  # noqa: E402  # RealVerify 副作用隔離（DES S2）：登記首判／job 環境搬運／到點首判的接點
 import schedule_backend  # noqa: E402  # R83：平台差異（schtasks／launchd）唯一收斂點
 import sentinel_lifecycle  # noqa: E402  # R95 修3：哨兵活性欄（armed stamp vs 現查）
@@ -766,6 +767,7 @@ def endurance_schtasks_script(plan_path: str, task_name: str, at_expr: str,
         "catch { Register-ScheduledTask @common | Out-Null"
         "; Write-Output 'PRINCIPAL-FALLBACK=default-interactive' }\n"
         "\n"
+        f"{sched_acl.grant_owner_ps(task_q)}"  # DEF-200-681：S4U 武裝殘骸本人刪不掉
         f"{_EVIDENCE_TEMPLATE.format(task=task_q)}\n"
         # 🔴 憑證第二段：實際生效的 Principal。刻意接在取證段**之後**——`next_run_time()`
         # 只認「行首是 nextruntime」的那一行，而 LogonType/RunLevel/UserId 三個欄名都不

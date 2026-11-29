@@ -269,5 +269,70 @@ class JobStatesTest(unittest.TestCase):
             self.assertIsNone(launchd.job_states("AutoSDD_Sentinel_"))
 
 
+class S4uOwnerAclTest(_Fence):
+    """DEF-200-681：S4U 無人行程武裝的哨兵，擁有者＝BA、本人只有 FR ⇒ 互動 token 刪不掉。
+    受測：`tools/lib/sched_acl.py`、`schedule_backend.SchtasksBackend.disarm`、`sentgc.sweep`。"""
+
+    DENIED = ("Unregister-ScheduledTask : 存取被拒。\n"
+              "+ FullyQualifiedErrorId : HRESULT 0x80070005,Unregister-ScheduledTask")
+
+    def _scripts(self):
+        import engine_resume_job as erj  # noqa: PLC0415
+
+        import session_resume_planner as planner  # noqa: PLC0415
+        out = [planner.endurance_schtasks_script(str(self.tmp / "p.md"), "AutoSDD_Sentinel_x",
+                                                  "(Get-Date).AddMinutes(30)")]
+        proc = mock.Mock(stdout="", stderr="", returncode=0)
+        with mock.patch.object(planner, "run_powershell", return_value=proc) as run:
+            erj._arm_schtasks(planner, "AutoSDD_Job_x", ["py", "j.py"], str(self.tmp),
+                              NOW + timedelta(hours=1))
+        return out + [run.call_args.args[0]]
+
+    def test_registration_scripts_grant_the_owner_full_control_after_register(self) -> None:
+        for s in self._scripts():
+            reg, grant = s.rfind("Register-ScheduledTask"), s.find("SetSecurityDescriptor")
+            self.assertGreater(grant, reg, "補權限必須在登記之後")
+            self.assertIn("(A;;FA;;;$sid)", s)
+            self.assertIn("OWNER-ACL=failed", s, "補失敗要出聲、不 throw")
+            self.assertLess(grant, s.find("NextRunTime"), "憑證判準之前，不污染 next_run_time")
+
+    def test_denied_hint_is_actionable_and_only_for_access_denied(self) -> None:
+        import sched_acl  # noqa: PLC0415
+
+        hint = sched_acl.denied_hint("AutoSDD_Sentinel_x", self.DENIED)
+        self.assertIn("系統管理員", hint)
+        self.assertIn("Unregister-ScheduledTask -TaskName 'AutoSDD_Sentinel_x'", hint)
+        self.assertEqual(sched_acl.denied_hint("t", "找不到工作"), "")
+
+    def test_disarm_denied_says_what_to_do_and_leaves_a_trace(self) -> None:
+        import io  # noqa: PLC0415
+        from contextlib import redirect_stderr  # noqa: PLC0415
+
+        import schedule_backend as sb  # noqa: PLC0415
+
+        planner = mock.Mock(_ps_single_quote=lambda s: s)
+        planner.run_powershell.return_value = mock.Mock(stdout="STILL-PRESENT\n",
+                                                        stderr=self.DENIED, returncode=0)
+        err = io.StringIO()
+        with mock.patch.object(sb, "_planner", return_value=planner), redirect_stderr(err):
+            rc = sb.SchtasksBackend().disarm("AutoSDD_Sentinel_x")
+        self.assertEqual(rc, 1)
+        self.assertIn("系統管理員", err.getvalue())
+        blob = "".join(p.read_text(encoding="utf-8") for p in (self.tmp / "traces").iterdir())
+        self.assertIn("unregister-denied", blob, "被拒要留持久痕跡")
+
+    def test_gc_failure_leaves_a_sentinel_gc_failed_trace(self) -> None:
+        import json  # noqa: PLC0415
+
+        class _Deny(_Jobs):
+            def disarm(self, name: str) -> int:
+                return 1
+
+        self.assertEqual(self.sweep(_Deny([_row("aaaaaaaa-0001-4000-8000-00000000000a")])), [])
+        path = self.tmp / "traces" / "autosdd_session_switch.jsonl"
+        events = [json.loads(x)["event"] for x in path.read_text(encoding="utf-8").splitlines()]
+        self.assertIn("sentinel_gc_failed", events)
+
+
 if __name__ == "__main__":
     unittest.main()

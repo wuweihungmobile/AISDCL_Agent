@@ -129,6 +129,8 @@ def sweep(acker_sid: str, env=None, *, repo_root, min_idle_s: float, table=..., 
                 continue
             if rc != 0:
                 say(f"⚠️ 舊哨兵 GC：移除 {row['name']} 回 rc={rc}")
+                switch.trace("sentinel_gc_failed", sid=row["sid"], task=row["name"], rc=rc,  # noqa: E501
+                             acker=acker_sid)  # DEF-200-681：失敗要留痕，不能只有一行 stderr
                 continue
             removed.append(row["name"])
             switch.trace("sentinel_gc", sid=row["sid"], task=row["name"], reason="next_run_empty_and_dead",  # noqa: E501
