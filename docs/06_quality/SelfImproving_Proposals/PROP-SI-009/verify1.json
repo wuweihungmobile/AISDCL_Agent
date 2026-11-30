@@ -1,0 +1,44 @@
+{
+  "schema_rev": 1,
+  "prop": "PROP-SI-009",
+  "rev": 1,
+  "k": 1,
+  "base": "a7cba8c255989187eb14e62d2bd9d1b1211510a1",
+  "heldout_digest": "sha256:321d682b2a55f0ad755b4a5479e15199c0f13179e7cd2e613d296a85a1cd669c",
+  "carrier": {},
+  "steps": {
+    "baseline": [
+      {
+        "id": "P1",
+        "cmd": [
+          "{python}",
+          "{heldout}/probe_memory_archive.py",
+          "{sandbox}"
+        ],
+        "rc": 1,
+        "timed_out": false,
+        "out_sha256": "sha256:9145bd4df692b22521a7d276768ab329c806952e51cf3fd3675cd4b02d2327b1",
+        "out_bytes": 119,
+        "n_pop": 1,
+        "tail": "bytes=24574 cap=23040 pointers_new=0\r\nsymptom=present over-cap:24574>=23040; new-pointer-count:0; new-archive-missing\r\n"
+      }
+    ],
+    "patched": [
+      {
+        "id": "P1",
+        "cmd": [
+          "{python}",
+          "{heldout}/probe_memory_archive.py",
+          "{sandbox}"
+        ],
+        "rc": 0,
+        "timed_out": false,
+        "out_sha256": "sha256:3381d708561adfcb6c450dfc64fe346828b0e20d8c5bc7ab9974b32304cf4e31",
+        "out_bytes": 54,
+        "n_pop": 1,
+        "tail": "bytes=19973 cap=23040 pointers_new=1\r\nsymptom=absent\r\n"
+      }
+    ],
+    "mutated": null
+  }
+}
