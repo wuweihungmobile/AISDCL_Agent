@@ -623,7 +623,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 687,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10050,
+    "test_adr_xplat001_c1c2_lock.py": 10052,
     "test_apply_lock.py": 475,
     "test_autopilot_hooks.py": 262,
     "test_autopilot_merge.py": 1017,
@@ -749,12 +749,12 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_selfimproving_props.py": 1556,
     "test_selfimproving_registry.py": 904,
     "test_selfimproving_research_scan.py": 1085,
-    "test_selfimproving_sandbox.py": 859,
+    "test_selfimproving_sandbox.py": 861,
     "test_selfimproving_schedule_advance.py": 679,
     "test_selfimproving_schedule_gate.py": 1225,
     "test_selfimproving_schedule_model.py": 627,
     "test_selfimproving_schedule_patrol.py": 805,
-    "test_selfimproving_verify.py": 1135,
+    "test_selfimproving_verify.py": 1148,
     "test_sentinel_tick_e2e_r145.py": 466,
     "test_session_brief.py": 1570,
     "test_sessionctl_ackevents.py": 221,
@@ -3547,10 +3547,11 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "test_realverify_kw8_w6_fixes +116（新鎖檔：KW8 扣共用前綴分母與突變、W6 pid 化心跳讀取），"
      "加本檔自身漂移，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
-    ("R214", 197045, 197172, +127,  # round-label-ok r218mcpoff
+    ("R214", 197045, 197189, +144,  # round-label-ok r218mcpoff
      "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
-     "的R214 名冊列承接] 同標籤第九十六列（DEF-200-685 RV-W6 沙盒連接器賽跑）："
-     "test_realverify_kw8_w6_fixes +115（連接器開關斷言，含 DEF-200-686 等待口徑測試），"
+     "的R214 名冊列承接] 同標籤第九十六列（DEF-200-685 連接器賽跑與 DEF-200-687 滿載載具）："
+     "test_realverify_kw8_w6_fixes +115（連接器開關斷言，含 DEF-200-686 等待口徑測試）、"
+     "test_selfimproving_sandbox +2、test_selfimproving_verify +13（687 寬限與原值斷言），"
      "加本檔自身漂移，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
@@ -3654,7 +3655,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (68660, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (68677, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -3767,7 +3768,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第九十三列（r218aclowner，DEF-200-681 真寫入驗收案例）+138＝68365。"
         "第九十四列（r218mgleg，DEF-200-684 合入範圍 stdin 漏 repin 提交）+39＝68404。"
         "第九十五列（r218kwfix，DEF-200-682 RV-KW8／RV-W6 案例缺陷修復）+129＝68533。"
-        "第九十六列（r218mcpoff，DEF-200-685 RV-W6 沙盒連接器賽跑）+127＝68660。"
+        "第九十六列（r218mcpoff，DEF-200-685 連接器賽跑與 DEF-200-687 滿載載具）+144＝68677。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4694,7 +4695,7 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 _REPIN_LOG_FROZEN_PREFIX_LEN = 443
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "8cde984a66b8f8921f133f83d05180d3381d84bb17646ae73c15f29135692d41")
+    "f66c9c231bf55d413a2c4c708ae642218c51beada583f9600d06bdf768b670d2")
 
 
 def repin_log_history_digest(
@@ -4979,6 +4980,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "66426d970e4c", "0d0f544e77a2", "DEF-200-684"),  # round-label-ok r218mgglegledger
     ("R214", "0d0f544e77a2", "719a74ef622f", "DEF-200-682"),  # round-label-ok r218kwfixledger
     ("R214", "719a74ef622f", "8cde984a66b8", "DEF-200-685"),  # round-label-ok r218mcpoffledger
+    ("R214", "8cde984a66b8", "f66c9c231bf5", "DEF-200-687"),  # round-label-ok r218mcpoffledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

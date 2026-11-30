@@ -605,7 +605,9 @@ class TestSandbox(P2TestCase):
             seen.append((list(argv), kw.get("timeout")))
             if "apply" in argv:
                 raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
-            return real_run(argv, *a, **kw)
+            # DEF-200-687：匯出（archive）與參數同吃 2 秒；滿載時真 git 逾時會先落成 EXPORT-FAILED，
+            # 非 apply 的真呼叫改給寬限，apply 的 2 秒仍原值記錄並擲逾時
+            return real_run(argv, *a, **{**kw, "timeout": max(kw.get("timeout") or 0, 120)})
         slow = mock.patch.object(si_git.subprocess, "run", timing)
         expect = {
             "bad": ("bad-context", None, None, (False, None, None, None), True),

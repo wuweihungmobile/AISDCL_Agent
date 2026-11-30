@@ -205,11 +205,23 @@ class TestVerify(P2TestCase):
     def test_AT_217_1_1_within_limits_and_endpoint(self):
         R, p = self.fresh(heldout=self.held(probes="slow", delay=1))
         fx.set_params(R, probe_timeout_seconds=4, verify_runs_max=2)
+        real_probe, limits = si_runner.run_probe, []
+
+        real_apply, real_rev = si_sandbox.apply_patch, si_sandbox.reverse_apply
+
+        def wide(argv, **k):  # DEF-200-687：滿載時 1 秒探針連直譯器啟動可超過 4 秒牆鐘；以完成判定
+            limits.append(k["timeout"])
+            return real_probe(argv, **{**k, "timeout": 120})
         for k in (1, 2):
             # 勘誤五（DEF-200-610）：量主行程 CPU 秒數，不量牆鐘——pre-push 滿載時牆鐘量到的是負載
             # （平常 3.5 秒、滿載 15.03 秒）。探針耗時另由下方筆數固定＋每筆未逾時兩條結構性約束。
             t0 = time.process_time()
-            rc, out, err = self.M(R, "verify", p, "--json")
+            with mock.patch.object(si_runner, "run_probe", wide), \
+                    mock.patch.object(si_sandbox, "apply_patch",
+                                      lambda r, pp, timeout=None: real_apply(r, pp, 120)), \
+                    mock.patch.object(si_sandbox, "reverse_apply",
+                                      lambda r, pp, timeout=None: real_rev(r, pp, 120)):
+                rc, out, err = self.M(R, "verify", p, "--json")
             self.assertEqual(rc, 0, out + err)
             self.assertLess(time.process_time() - t0, 5)
             obj = json.loads(out)
@@ -220,6 +232,7 @@ class TestVerify(P2TestCase):
             recs = [r for s in ("baseline", "patched", "mutated") for r in d["steps"][s]]
             self.assertEqual(len(recs), 3)  # 有界：每步恰一筆探針，不重試、不加跑
             self.assertTrue(all(r["timed_out"] is False for r in recs))
+        self.assertEqual(set(limits), {4})  # 產品仍把 probe_timeout_seconds 原值交給探針執行器
         res = self.check(R)
         for item in ("events.transitions", "events.prop_files", "events.verdict"):
             self.assertEqual(self.S(res, item), "PASS", item)
