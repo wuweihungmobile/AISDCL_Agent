@@ -112,10 +112,6 @@ class W6HeartbeatTest(unittest.TestCase):
             self.assertIsNone(w6._heartbeat(self._sb(tmp)))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _attach(t: str, add: list, rm: list) -> str:
     return json.dumps({"attachment": {"type": t, "addedNames": add, "removedNames": rm}})
 
@@ -229,3 +225,7 @@ class WaitAccountingTest(unittest.TestCase):
                 kw8.sleep_until(t0 + i * step, waits, t0 + (i - 1) * step)
                 clk.work(self.WORK)
         self.assertGreaterEqual(sum(waits), 4 * step)
+
+
+if __name__ == "__main__":
+    unittest.main()
