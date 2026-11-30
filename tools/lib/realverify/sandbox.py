@@ -62,6 +62,7 @@ SANDBOX_LOCAL_ONLY: dict[str, str] = {
     "AUTOSDD_QUOTA_MAX_FANOUT": "配速床參數（行程內）", "RV_SHIM_LOG": "替身記錄檔", "RV_STOP_BLOCK": "探針 hook 開關",  # noqa: E501
     "REQUESTS_CA_BUNDLE": "替身 CA（requests 系）", "ANTHROPIC_MODEL": "沙盒被測行程的模型選擇",
     "AUTOSDD_PARK_GUARD_OFF": "只關額度停工推回（Stop hook 面，行程內）",
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "關閉沙盒 claude -p 的 claude.ai 連接器（免連接器賽跑使快取前綴不穩，DEF-200-685）",  # noqa: E501
 }
 
 # 沙盒專用探針 hook（放沙盒裡、不進 repo `.claude/`）：每次觸發把 payload 追加進
@@ -266,6 +267,12 @@ class Sandbox:
             e[key] = str(self.home / name)
         e["AUTOSDD_DESKTOP_NOTIFY"] = ""
         e["AUTOSDD_SENTINEL_OFF"] = "1"
+        # WHY（DEF-200-685）：claude.ai 連接器在 `-p`／`-r` 非阻塞載入、與首個 API 請求賽跑，
+        # 某回合連上就多一則「tools just became available」系統訊息、下回合沒連上又移除，前綴不穩；
+        # 2026-11-30 RV-W6 叫醒回合 cache_read 27584／前回合 31377＝88% 即此因；同日實測
+        # 此變數使 debug log 出現「Disabled via env var」且不再 Fetching；
+        # `--strict-mcp-config`＋空 `--mcp-config` 仍會 Fetching，無效。
+        e["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
         e.update(extra or {})
         return e
 

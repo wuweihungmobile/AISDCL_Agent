@@ -122,6 +122,23 @@ class Transcript:
     def user_prompt_blocked(self, contains: str = "") -> bool:
         return bool(self.blocked_user_prompts(contains))
 
+    def connector_injections(self) -> list[Rec]:
+        """claude.ai 連接器的工具／指示公告（`mcp_instructions_delta`，或名稱含 `mcp__` 的 `deferred_tools_delta`）。
+        內建延遲工具的 delta（無 `mcp__` 名）不算：那是每個 session 固定的。DEF-200-685：連接器賽跑
+        使回合間多／少這類公告，前綴不穩；沙盒已關連接器，出現即環境破功。"""  # noqa: E501
+        out = []
+        for r in self.recs:
+            a = r.data.get("attachment")
+            if not isinstance(a, dict):
+                continue
+            if a.get("type") == "mcp_instructions_delta":
+                out.append(r)
+            elif a.get("type") == "deferred_tools_delta":
+                names = list(a.get("addedNames") or []) + list(a.get("removedNames") or [])
+                if any(str(n).startswith("mcp__") for n in names):
+                    out.append(r)
+        return out
+
     def compact_boundaries(self) -> list[Rec]:
         return [r for r in self.recs if r.data.get("type") == "system" and r.data.get("subtype") == "compact_boundary"]  # noqa: E501
 

@@ -382,7 +382,8 @@ def rv_w6(ctx: CaseContext) -> None:
     # 不同——緊接著 `-r` 也只讀到約 69%（cache_read 18,147／26,318），第二次 `-r` 起才約 100%
     # （26,331／26,358），與閒置時間無關。所以保溫前先做一個 `-r` 暖身回合，讓「保溫前」與
     # 「叫醒後」同屬 `-r` 渲染形態；否則 ≥0.95 斷言在保溫完全有效時也必敗（2026-11-21 10:29 本案
-    # 第二次失敗的真因，證據 realverify_kept/RV-W6_20261121T102940）。
+    # 第二次失敗的真因，證據 realverify_kept/RV-W6_20261121T102940；該次另有一半是連接器賽跑翻面，
+    # 見 DEF-200-685：快取分歧＝連接器公告多／少，非 TTL，沙盒現已關連接器）。
     r1b = ctx.run_claude(sb, "Reply with exactly: ok-b", resume=True)
     ctx.check(r1b.rc == 0, f"暖身 `-r` 回合 rc={r1b.rc} {r1b.stderr[:200]}")
     anchor = max(datetime.fromisoformat(r.ts.replace("Z", "+00:00")).timestamp() for r in ctx.transcript(sb).recs  # noqa: E501
@@ -416,6 +417,11 @@ def rv_w6(ctx: CaseContext) -> None:
     r2 = ctx.run_claude(sb, "Reply with exactly: ok2")
     ctx.check(r2.rc == 0, f"叫醒後回合 rc={r2.rc}")
     tr = ctx.transcript(sb)
+    # WHY（DEF-200-685；證據 kept/RV-W6_20261130T084901）：叫醒回合 88% 的真因不是 TTL，而是
+    # claude.ai 連接器與首個請求賽跑、回合間多／少「tools just became available」公告。沙盒已以
+    # ENABLE_CLAUDEAI_MCP_SERVERS=false 關掉連接器；此處先擋環境變因，失敗時指向它而非「快取已冷」。
+    inj = tr.connector_injections()
+    ctx.check(not inj, f"逐字稿含 claude.ai 連接器公告（環境變因，非保溫缺陷）：{[tr.coords(r) for r in inj]}")  # noqa: E501
     usages = [(r.line, (r.data.get("message") or {}).get("usage")) for r in tr.recs
               if r.data.get("type") == "assistant" and isinstance((r.data.get("message") or {}).get("usage"), dict)]  # noqa: E501
     ctx.check(len(usages) >= 2, "逐字稿 assistant usage 不足兩筆")

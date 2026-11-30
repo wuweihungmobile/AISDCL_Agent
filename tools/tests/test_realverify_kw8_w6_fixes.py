@@ -114,3 +114,44 @@ class W6HeartbeatTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _attach(t: str, add: list, rm: list) -> str:
+    return json.dumps({"attachment": {"type": t, "addedNames": add, "removedNames": rm}})
+
+
+# kept 證據 RV-W6_20261130T084901 記錄形態：內建延遲工具固定；mcp__＋指示＝連接器翻面。
+_DT, _MI, _CN = "deferred_tools_delta", "mcp_instructions_delta", "mcp__claude_ai_Claude_Data__x"
+BUILTIN_DELTA = _attach(_DT, ["CronCreate", "Monitor"], [])
+CONNECTOR_ADD = _attach(_DT, [_CN], [])
+CONNECTOR_INSTR = _attach(_MI, ["claude.ai Claude Data"], [])
+CONNECTOR_RM = _attach(_DT, [], [_CN])
+
+def _transcript(lines: list[str]):
+    from lib.realverify.transcript import Transcript
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "3052c7c7-d7b2-4b6f-945d-98d1e620afa0.jsonl"
+        p.write_text("\n".join(lines), encoding="utf-8")
+        return Transcript(p)
+
+
+class ConnectorRaceStructuralTest(unittest.TestCase):
+    """DEF-200-685：連接器賽跑使回合間公告多／少（RV-W6 88%）；結構斷言要能分辨。"""
+
+    def test_old_transcript_with_connector_flips_is_red(self):
+        tr = _transcript([BUILTIN_DELTA, CONNECTOR_ADD, CONNECTOR_INSTR, CONNECTOR_RM])
+        self.assertEqual([r.line for r in tr.connector_injections()], [2, 3, 4])
+
+    def test_new_transcript_with_only_builtin_delta_is_green(self):
+        self.assertEqual(_transcript([BUILTIN_DELTA]).connector_injections(), [])
+
+
+class SandboxDisablesConnectorsTest(unittest.TestCase):
+    """沙盒子行程環境關掉 claude.ai 連接器（2026-11-30 實測 debug log「Disabled via env」）。"""
+
+    def _env(self):
+        from lib.realverify import sandbox
+        return sandbox.Sandbox(root=Path(tempfile.gettempdir()) / "AutoSDD_RV_sbx_unit0685").env()
+
+    def test_env_carries_the_switch(self):
+        self.assertEqual(self._env()["ENABLE_CLAUDEAI_MCP_SERVERS"], "false")

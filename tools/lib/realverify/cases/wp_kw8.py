@@ -111,6 +111,11 @@ def rv_kw8(ctx: CaseContext) -> None:
     sleep_until(t0 + third, waits)
     r3 = ctx.run_claude(a, "Reply with exactly: ok", resume=True)
     ctx.check(r3.rc == 0, f"第三次回合 rc={r3.rc}")
+    # WHY（DEF-200-685）：同 RV-W6，連接器賽跑會讓輕觸組回合間公告多／少而使 cache_read 假低；沙盒已關連接器，
+    # 先判結構再判比值，失敗時指向環境變因。
+    for nm, sb_ in (("輕觸組", a), ("對照組", b)):
+        inj = ctx.transcript(sb_).connector_injections()
+        ctx.check(not inj, f"{nm}逐字稿含 claude.ai 連接器公告（環境變因）：{[r.line for r in inj]}")
     u3 = last_usage(ctx.transcript(a))
     prev_a = ctx_tokens(u1)
     probs3 = touched_problems(shared, prev_a, u3)

@@ -314,7 +314,7 @@ R3 增量落點（照 Root_Layout §2；`tools/lib/sessionctl/` 套件內新檔�
 | V | 步驟 | 通過憑證 |
 |---|---|---|
 | V-W2 | 互動視窗：派背景子代理後不掛 watch 就結束回合；再掛 watch 結束回合 | 前者見監督閘推回理由、後者見「看管中」字樣（互動畫面是否顯示 block 理由與 `systemMessage` 本身即〔OI-20261120-010〕待驗項） |
-| V-W3 | 掛 watch 後主控閒置至保溫點（**最後一筆主控 usage 記錄＋45 分**，R216 起；原為 watch 啟動後 50 分） | watch 結束叫醒主控、首回合以讀快取為主（M-W2 不新增冷重寫）；保溫點 45 分早於 harness 閒置約 55 分的自動壓縮（`idleCompaction`），判準另須「保溫之前逐字稿沒有 `compact_boundary`」；真機＝RealVerify `RV-W6`（`--long`，nightly）、`RV-KW1`～`RV-KW5` |
+| V-W3 | 掛 watch 後主控閒置至保溫點（**最後一筆主控 usage 記錄＋45 分**，R216 起；原為 watch 啟動後 50 分） | watch 結束叫醒主控、首回合以讀快取為主（M-W2 不新增冷重寫）；保溫點 45 分早於 harness 閒置約 55 分的自動壓縮（`idleCompaction`），判準另須「保溫之前逐字稿沒有 `compact_boundary`」；真機＝RealVerify `RV-W6`（`--long`，nightly）、`RV-KW1`～`RV-KW5`；沙盒前提（DEF-200-685，2026-11-30）：沙盒須關 claude.ai 連接器（`ENABLE_CLAUDEAI_MCP_SERVERS=false`），否則連接器賽跑使回合間前綴不穩、cache_read 假低  |
 | V-W4 | 背景子代理交 interim 卷時看 `meta.finished` 與 `background_tasks` | 記錄實值；all_done 不提早成立 |
 | V-F1 | 封存後等快取冷，在舊視窗打一句真人提示 | 舊視窗畫面顯示轉送說明、新視窗自動開出並讀到轉送原文檔；失敗路徑原文檔仍在；`留：` 開頭的提示留在原視窗 |
 | V-F2 | 已交棒（已 spawn／已 ack）的舊視窗打一句提示 | 畫面顯示「本視窗已交棒」說明與原文檔路徑 |
