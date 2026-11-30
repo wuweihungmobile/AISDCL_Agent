@@ -432,3 +432,5 @@
 | 2026-11-29T03:16:25Z | RV-WP68 | fail | 1 | RV-WP68 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-WP68_20261129T111611 | 68 | RV-WP68 | 93b656a8e9864d1e |
 | 2026-11-29T03:18:36Z | RV-WP68 | pass | 1 | - | executed_column_and_oir_reconcile=①第 8 欄 RV-T-a；略過：RV-T-b(long)；②無 OIR 非 PASS；③OPENITEMS_DRIVER=pass id=OI-20261129-001 n=1、對照表 RV-T-b＝pass | 109 | RV-WP68 | 471c85ce4c8adfbd |
 | 2026-11-29T15:11:46Z | RV-ACL1 | env | 1 | RV-ACL1 | ENV-MISSING RV-ACL1 | 5 | RV-ACL1 | a7a0c3d34e243b59 |
+| 2026-11-30T00:49:04Z | RV-W6 | fail | 1 | RV-W6 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-W6_20261130T084901 | 2729 | RV-W6 | 010c5fdb6fe1b812 |
+| 2026-11-30T02:30:35Z | RV-KW8 | fail | 1 | RV-KW8 | tier=1h; shared_prefix_cache_read=17642；對照組 cache_creation=23460; touched_cache_read=41080／前一回合 41107＝1.00; control_cache_read=17642／41067＝0.43; waits_seconds=5993（[2700, 1497, 1796]）; waited_short:waits_seconds=5993（[2700, 1497, 1796]） < DESIGNED_WAIT_SECONDS=6000 | 6017 | RV-KW8 | 2bb4d5743f468adf |
