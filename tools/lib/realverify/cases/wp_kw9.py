@@ -39,7 +39,7 @@ def rv_kw9(ctx: CaseContext) -> None:
     ratios = []
     for i in range(1, 5):
         prev = ctx_tokens(last_usage(ctx.transcript(sb)))
-        sleep_until(t0 + i * step, waits)
+        sleep_until(t0 + i * step, waits, t0 + (i - 1) * step)
         rr = ctx.run_claude(sb, "Reply with exactly: ok", resume=True)
         ctx.check(rr.rc == 0, f"第 {i} 次輕觸 rc={rr.rc} {rr.stderr[:200]}")
         u = last_usage(ctx.transcript(sb))

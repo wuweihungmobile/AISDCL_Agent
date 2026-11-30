@@ -155,3 +155,77 @@ class SandboxDisablesConnectorsTest(unittest.TestCase):
 
     def test_env_carries_the_switch(self):
         self.assertEqual(self._env()["ENABLE_CLAUDEAI_MCP_SERVERS"], "false")
+
+
+class _FakeClock:
+    """假時鐘：`sleep` 只推進時間；`work()` 模擬兩次叫醒之間的 claude 呼叫耗時。"""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, s: float) -> None:
+        self.now += s
+
+    def work(self, s: float) -> None:
+        self.now += s
+
+
+def _old_sleep_until(clk, t_abs: float, waits: list) -> None:
+    """舊口徑（DEF-200-686 修復前）：只量睡眠段，不含呼叫耗時。"""
+    t0 = clk.monotonic()
+    while clk.monotonic() < t_abs:
+        clk.sleep(min(30.0, max(0.0, t_abs - clk.monotonic())))
+    waits.append(clk.monotonic() - t0)
+
+
+class WaitAccountingTest(unittest.TestCase):
+    """DEF-200-686：`tools/lib/realverify/cases/wp_kw8.py::sleep_until` 等待秒數須含叫醒間呼叫。
+
+    WHY：快取年齡是自 t0 起的真實經過時間；2026-11-30 RV-KW8 實測 [2700, 1497, 1796] 合 5993，
+    被 judge 判 waited_short。用同樣的「每次叫醒後 4 秒工作」固定輸入，讓下次在毫秒內紅。"""
+
+    DESIGNED = 6000.0
+    BOUNDS = (2700.0, 4200.0, 6000.0)  # t0＋45／70／100 分
+    WORK = 4.0
+
+    def _run(self, fn):
+        from unittest import mock
+        clk = _FakeClock()
+        t0 = clk.monotonic()
+        waits: list[float] = []
+        with mock.patch.object(kw8, "time", clk):
+            prev = t0
+            for b in self.BOUNDS:
+                fn(clk, t0 + b, waits, prev)
+                prev = t0 + b
+                clk.work(self.WORK)
+        return waits
+
+    def test_old_accounting_falls_short_of_designed_wait(self):
+        waits = self._run(lambda clk, t, w, since: _old_sleep_until(clk, t, w))
+        self.assertLess(sum(waits), self.DESIGNED)  # 紅：重現 5993 類短少
+
+    def test_new_accounting_reaches_designed_wait(self):
+        waits = self._run(lambda clk, t, w, since: kw8.sleep_until(t, w, since))
+        self.assertGreaterEqual(sum(waits), self.DESIGNED)
+
+    def test_MU_since_reverted_to_segment_start_is_red(self):
+        """突變：`since` 改回「本段起點」（呼叫前一刻）⇒ 等同舊口徑，必須紅。"""
+        def mutated(clk, t, w, since):
+            kw8.sleep_until(t, w, clk.monotonic())
+        self.assertLess(sum(self._run(mutated)), self.DESIGNED)
+
+    def test_kw9_loop_boundaries_accumulate_to_designed_wait(self):
+        """KW9 迴圈同形：每段 `since＝t0+(i-1)*step`，四段合計不得少於 4×step。"""
+        from unittest import mock
+        clk = _FakeClock()
+        t0, step = clk.monotonic(), 2700.0
+        waits: list[float] = []
+        with mock.patch.object(kw8, "time", clk):
+            for i in range(1, 5):
+                kw8.sleep_until(t0 + i * step, waits, t0 + (i - 1) * step)
+                clk.work(self.WORK)
+        self.assertGreaterEqual(sum(waits), 4 * step)

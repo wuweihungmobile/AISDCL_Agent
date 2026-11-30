@@ -47,11 +47,14 @@ def tier_of(u: dict) -> str:
     return "1h" if int(cc.get("ephemeral_1h_input_tokens", 0)) > 0 or not int(cc.get("ephemeral_5m_input_tokens", 0)) else "5m"  # noqa: E501
 
 
-def sleep_until(t_abs: float, waits: list[float]) -> None:
-    t0 = time.monotonic()
+def sleep_until(t_abs: float, waits: list[float], since: float) -> None:
+    """睡到絕對時刻 `t_abs`；本段計時從上一個邊界 `since` 起算（DEF-200-686）。
+
+    WHY：快取年齡是自 t0 起的真實經過時間，兩次叫醒之間的 claude 呼叫也算在內；只量睡眠段會少
+    算那幾秒（2026-11-30 RV-KW8 實測 [2700, 1497, 1796] 合 5993 < 6000，被 judge 判 waited_short）。"""
     while time.monotonic() < t_abs:
         time.sleep(min(30.0, max(0.0, t_abs - time.monotonic())))
-    waits.append(time.monotonic() - t0)
+    waits.append(time.monotonic() - since)
 
 
 def _cr(u: dict) -> int:
@@ -96,10 +99,10 @@ def rv_kw8(ctx: CaseContext) -> None:
     ctx.check(ctx_tokens(u0) >= 4096, f"上下文不足 4,096：{ctx_tokens(u0)}")
     touch, control, third = (45 * 60, 70 * 60, 100 * 60) if tier == "1h" else (4 * 60, 7 * 60, 8 * 60)
     waits: list[float] = []
-    sleep_until(t0 + touch, waits)
+    sleep_until(t0 + touch, waits, t0)
     r1 = ctx.run_claude(a, "Reply with exactly: ok", resume=True)
     ctx.check(r1.rc == 0, f"輕觸 rc={r1.rc}")
-    sleep_until(t0 + control, waits)
+    sleep_until(t0 + control, waits, t0 + touch)
     rb = ctx.run_claude(b, "Reply with exactly: ok", resume=True)
     ctx.check(rb.rc == 0, f"對照組 rc={rb.rc}")
     ub, ub_prev = last_usage(ctx.transcript(b)), u0  # B 前一回合上下文＝t0 的上下文量級
@@ -108,7 +111,7 @@ def rv_kw8(ctx: CaseContext) -> None:
     probs = control_problems(shared, prev_b, ub)
     ctx.check(not probs, f"對照組（{control // 60} 分未輕觸）：{probs}")
     u1 = last_usage(ctx.transcript(a))
-    sleep_until(t0 + third, waits)
+    sleep_until(t0 + third, waits, t0 + control)
     r3 = ctx.run_claude(a, "Reply with exactly: ok", resume=True)
     ctx.check(r3.rc == 0, f"第三次回合 rc={r3.rc}")
     # WHY（DEF-200-685）：同 RV-W6，連接器賽跑會讓輕觸組回合間公告多／少而使 cache_read 假低；沙盒已關連接器，
