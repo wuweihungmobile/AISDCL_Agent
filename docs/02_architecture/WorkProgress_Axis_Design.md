@@ -14,6 +14,7 @@
 ---
 
 > 修訂 r5（2026-12-05，E2E 基礎修復包 S0；Architect 裁定 Q1～Q4，主控代決採用；對應 TCS r5 的 REQ-WP-103～112）：①夾具角色與外層案例（§15.6）；②手跑不計入、OI 結案與覆蓋同一判準、對帳驅動器身分（§15.6）；③吞吐成因修復——無人取數 fail-closed（§5.7）、`openitems kick`（§5.6）、sched 鎖縮範圍（§8.3），否決調高每窗上限、暫緩 light-long 通道；④helm 期 B 成本護欄（§9.1 補一句）；⑤期 E 工作包表（§11）與落點補列（§12）。
+> 修訂 r5.1（2026-12-06，對應 TCS r5.1）：§5.7 補 P4 第 0 步結論（C1 權杖過期為主因、C2 端點 429、C3 名額目錄未建＝DEF-200-701；S4U 身分本身非成因）與 P4 修法、持有面、第 0b 步（零推論刷新權杖的 CLI 實測）；P4 入口條件自此成立。
 
 ## 0. 結論與代決
 
@@ -258,6 +259,13 @@ OIR 只收「已立案功能的驗收項」：TCS 的 E2E／V 項、帳本 DEF �
 - **禁止**：不調上限；不以「最近互動讀數＋經過時間」外推放行——若成因只能靠外推，**停下來**走 Token PRD v2.1 §16.5 修憲程序（修訂表列＋§16.6 列），本包不自行決定。
 - **模組與面**：`tools/lib/quota_gate.py`（守衛面，主控親套）、取數相鄰模組（`quota_meter` 等，依第 0 步結論）、SI `selfimproving/{sched,patrol,runner}.py` 的 detail 字面、`openitems/throttle.py::read_pace`。暴露證據：同上事實段（真實 5 天 deferral 序列、SI 巡邏 seq 243～252），符合〈守衛面准入〉。
 - **本節判準**：TCS REQ-WP-108、AT-WP-102、E2E-WP-71、MU-WP-39。
+- **（r5.1）第 0 步結論**（2026-12-06，唯讀重現；證據座標與逐筆時刻見 TCS 修訂 r5.1）：S4U 身分本身**不是**成因——S4U 行程的家目錄、TEMP、憑證檔與網路皆與互動身分相同，2026-12-05T17:15／17:30／17:45 三次巡邏自己補量成功。成因有三：**C1 存取權杖過期（主因）**：`accessToken` 壽命 8 小時，只由 Claude Code 行程刷新；12-01 01:24～12-05 08:16 全機無 Claude Code 行程 ⇒ 該段無人讀數 100% 失敗（端點 401）。**C2 端點限流 429**（權杖有效時偶發，12-05T17:00:02 S4U 實例）。**C3 名額戳記目錄未建**（DEF-200-688 引入、DEF-200-701 修；正式環境家目錄恆存在故未命中，沙盒／新機器必中）。12-05 前的 `pace_unreadable` 屬 C1＋C2；C3 只在 688 之後、且只在快取家改指時出現。另：12-06 巡邏讀到的 `measured_at` 皆早於巡邏當刻——那是**讀到互動 session 剛寫的快取**，不是無人身分自己量得到；互動 session 一走、權杖 8 小時後過期，症狀即復發。
+- **（r5.1）P4 修法與持有面**（仍 fail-closed、不外推、不調上限）：
+  1. **具名原因（觀測面）**：`quota_meter.token_detail` 在讀到憑證後先比 `expiresAt`，≤ 現在即回 `token-expired`、不打端點（省一次必 401 的呼叫、也不佔 429 配額）；`quota_gate.pace_state` 搶不到名額且等不到贏家時把 `MEASURE_NOTE.reason` 記為 `slot-lost`；`--pace` 的 `QUOTA_VERDICT` 行在 `deg=unmeasured` 時追加 ` why=<detail>`〔`quota_meter.py`、`quota_gate.py`、`session_resume_planner.py` 皆守衛面，**主控親套**〕；`openitems/throttle.py::parse_pace`／`read_pace` 把 `why=` 與三種驅動器端失敗拆成 `Pace.reason`；`openitems/driver_run.py:198-236` 的 `attempt()`／`defer()` 加 `detail` 參數，quota 分支傳 `pace.deferral()`（`reason` 維持 `"quota"`）；SI `selfimproving/sched.py::quota_verdict` 與 `patrol.py` 的 `sched.skip` 帶同一 `detail`。值域以 TCS REQ-WP-108 r5.1 段為唯一真相源。
+  2. **C3**：採 fix-px-regress 的 DEF-200-701 修法（`claim_refresh_slot()` 前 `mkdir(parents=True, exist_ok=True)`），P4 不另修，只以 AT-WP-102(e) 釘住〔`quota_gate.py`，主控親套／合入〕。
+  3. **C2**：429 時 `quota_meter.write_retry_hint` 已落恢復時刻旁檔；驅動器的 quota 重排時刻取 `max(既有退避, retry hint)`（AT-WP-102(g)）〔`driver_run.py::_after_reset` 呼叫點、`throttle.py`〕。
+  4. **C1 的恢復（真正讓無人窗口跑得動的那一步）**：權杖刷新只能交給 Claude Code 自己——**禁止** P4 自行以 `refreshToken` 打 OAuth 端點或改寫 `.credentials.json`（該檔與互動 Claude Code 共用，refresh token 輪替會讓互動 session 的副本失效，屬不可預期的整體毀壞面）。P4 實作棒的**第 0b 步**：實測哪一條 Claude Code CLI 指令在**零模型推論**下會刷新 `expiresAt`（候選：`claude auth status` 等帳號類子指令；判準＝執行前後 `expiresAt` 變大、逐字稿與額度讀數不增加）。有 ⇒ `detail`＝`token-expired` 時無人行程先跑該指令一次（每個權杖壽命至多一次、結果入 degraded 痕跡 `source`＝`token-refresh-ok|token-refresh-failed`）再重量一次；沒有 ⇒ 停下，把「以最小 `claude -p`（haiku）換取刷新」的成本決策交主控依〈只有兩類要問掌舵者〉代決並記 WHY，不得默默改成外推。
+  5. **不能做**：以互動讀數＋經過時間外推（走 Token PRD v2.1 §16.5）；把 `token-expired` 當成「額度充足」放行；調 `max_runs_per_window`／`max_deferrals`。
 
 ## 6. 叫醒預算與事件源合一
 
