@@ -934,6 +934,7 @@ class MainRootAndRoutineLedgerTest(unittest.TestCase):
         g = cr.Git(w.main)
         _write(w.main, SI_LEDGER, '{"seq":1}\n{"seq":2}\n')
         self.assertEqual(cr.dirty_lines(g), [], "例行帳本的 ` M` 列不算髒")
+        self.assertIn("docs/06_quality/OpenItems_Event_Ledger.jsonl", cr.ROUTINE_LOCAL_LEDGERS)
         _write(w.main, "a.txt", "changed\n")
         self.assertEqual(cr.dirty_lines(g), [" M a.txt"], "其他已追蹤檔的修改仍算髒")
         _write(w.main, "a.txt", "a0\n")  # 還原內容（不用毀滅性 git 形態）
@@ -948,9 +949,8 @@ class MainRootAndRoutineLedgerTest(unittest.TestCase):
         _write(w.main, SI_LEDGER, '{"seq":1}\n{"seq":2}\n')
         res, _ = w.run()
         self.assertEqual(res.verdict, "ok", res)
-        self.assertEqual(
-            (w.main / SI_LEDGER).read_text(encoding="utf-8"), '{"seq":1}\n{"seq":2}\n'
-        )
+        self.assertEqual((w.main / SI_LEDGER).read_text(encoding="utf-8"),
+                         '{"seq":1}\n{"seq":2}\n')
 
 
 _TOOL_FILES = ("tools/autopilot.py", "tools/_stdio_utf8.py")

@@ -67,12 +67,11 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-#: 主樹上「例行會被改的已追蹤帳本」白名單（DEF-200-672）：步驟 0／步驟 6 的髒判準略過它們
-#: （只略過 ` M`＝工作樹已修改的已追蹤檔，新增／刪除／衝突一律仍算髒）。WHY：SI 巡邏每次執行都
-#: 追加一列（只增列檔），主控機近乎常態「有未提交列」；把它算髒＝合入管線在真機永遠 `dirty`。
-#: 不帶進 clone：clone 取自 HEAD，帳本內容與合入判定無關；ff 時若合入內容也動到同一檔，git 自己
-#: 拒絕覆寫未提交變更 ⇒ `ff_refused`（大聲，不靜默）。
-ROUTINE_LOCAL_LEDGERS: tuple[str, ...] = ("docs/06_quality/SelfImproving_Event_Ledger.jsonl",)
+#: 主樹「例行會被改的已追蹤帳本」白名單（DEF-200-672／694）：步驟 0／6 的髒判準只略過其 ` M`
+#: （新增／刪除／衝突仍算髒）。WHY：SI 巡邏與 OI 驅動器每次到點都追加一列，算髒＝真機合入常態
+#: `dirty`。不帶進 clone（取自 HEAD）；ff 若也動到同一檔，git 拒絕覆寫 ⇒ `ff_refused`（大聲）。
+ROUTINE_LOCAL_LEDGERS: tuple[str, ...] = ("docs/06_quality/SelfImproving_Event_Ledger.jsonl",
+                                          "docs/06_quality/OpenItems_Event_Ledger.jsonl")
 
 
 def dirty_lines(git: Git) -> list[str]:
