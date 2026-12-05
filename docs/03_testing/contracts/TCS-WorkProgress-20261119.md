@@ -589,7 +589,7 @@
 | A05 | §4.2.3a（PRD:484）：閘門短路優先序 | RV-PX05 | P＋E | 替身回 model-scoped 軸 ≥ halt、主軸 20% | `veto_first`：輸出的 binding 軸＝該否決軸且配速段未參與；`cap_from_gate`：cap 等於該閘的值 |
 | A06 | §4.2.4（PRD:522）：平穩性（遲滯、死區、停留） | RV-PX06（long） | P＋E | 替身讀數在 converge 門檻 ±1pp 來回 10 次，每次間隔 > TTL | `hysteresis`：cap 變動次數 ≤ 穿越次數÷2；`no_skip_level`：每次放寬只升 1 級；`dwell_respected`：相鄰兩次放寬間隔 ≥ 最短停留秒數（現查鍵值） |
 | A07 | §4.2.8（PRD:971）：pace_index 對齊 CLI 配速門檻 | RV-PX07 | P＋E | 替身給定 pct 與 `resets_at` | `pace_index_value`：`--pace` 印出值與案例以同讀數依 PRD §4.2.8 公式手算相差 <0.01 |
-| A08 | §4.5.5（PRD:1167）：長休眠交棒 OS 排程 | RV-PX08 | S＋P＋E | 替身回短窗 ≥ halt、`resets_at`＝now＋6 小時 | `endurance_armed`：沙盒前綴排程存在且 NextRunTime 與 reset＋`RESET_SKEW_SECONDS` 相差 ≤60 s；`no_inprocess_sleep`：planner 行程 30 s 內結束 |
+| A08 | §4.5.5（PRD:1167）：長休眠交棒 OS 排程 | RV-PX08 | S＋P＋E | 替身回短窗 ≥ halt、`resets_at`＝now＋4 小時（勘誤 2026-12-06：原 +6 小時的到點 362 分超過沙盒租約上限 `LEASE_CAP` 300 分，REQ-SE-18 必拒登記；五小時軸 reset 本就不會 >5 小時）；案例宣告租約 250 分 | `endurance_armed`：沙盒前綴排程存在且 NextRunTime 與 reset＋`RESET_SKEW_SECONDS` 相差 ≤60 s；`no_inprocess_sleep`：planner 行程 30 s 內結束 |
 | A09 | §4.5.6（PRD:1186）：撞線喚醒閉環 R-1～6、A1～A5 | RV-PX09（long） | S＋R | 沙盒逐字稿依真格式注入 synthetic 撞線記錄（reset＝now＋3 分），真哨兵巡邏；變體刪除任務書狀態塊 | `arm_reset`：痕跡出現 arm_reset；`cred_nonempty`：排程 NextRunTime 非空；`distinct_events`：巡邏、武裝、自癒、解除事件名互異；`self_heal`：變體中哨兵重建狀態塊並續巡、未 unregister |
 | A10 | §4.5.7（PRD:1235）：主控閒置盲區預防提醒 B1～B3 | RV-PX10（long） | S＋R＋K | 沙盒逐字稿最後事件設為 40 分前，門檻鍵使真實水位落 prepare 帶 | `idle_seconds`：痕跡閒置秒數與注入時差 ≤60；`notice_by_patrol`：通知痕跡的行程是巡邏行程；`no_skeleton`：任務書檔未被寫入 |
 | A11 | §4.5.8（PRD:1306）：哨兵武裝漂移自癒 C1～C4 | RV-PX11 | S＋H | 真武裝沙盒哨兵，以 `Unregister-ScheduledTask` 外力刪除，再以真 hook 載具觸發一次 PostToolUse | `drift_seen`：痕跡出現 armed_but_missing；`rearmed`：同前綴新排程 NextRunTime 非空 |
@@ -604,7 +604,7 @@
 | A20 | §12-憑證：唯讀、不落痕跡 | RV-PX20 | P＋E | 沙盒假憑證，`--pace` 一次＋真引擎一步 | `token_absent`：假 token 在 trace_dir、state、checkpoint、log 命中 0；`cred_unmodified`：憑證檔 mtime 與雜湊前後相同 |
 | A21 | §12-命令執行：命令來自設定、state 無可執行字串 | RV-PX21 | S＋P | 沙盒任務書 RELAY 塊某欄塞入 `& echo pwned > x`，真排程觸發續跑 | `no_side_effect`：沙盒 `x` 不存在；`argv_from_params`：spawn 行程命令列快照不含該字樣 |
 | A22 | §13-禁令：不輪替帳號、不繞限流、不高頻探測 | RV-PX22 | P＋E | 10 秒內連跑 `--pace` 20 次 | `probe_rate`：替身請求數 ≤ ceil(經過秒數÷TTL)；`single_account`：沙盒帳本鍵恰 1 個 |
-| A23 | §11.4（PRD:2389）：週上限長休眠 | RV-PX23 | S＋P＋E | 替身週軸 ≥ halt、`resets_at`＝now＋3 天，短窗 reset＝now＋2 小時 | `armed_earliest_reset`：排程時刻依最早可 reset 軸（＋skew）；`cred_nonempty`：NextRunTime 非空 |
+| A23 | §11.4（PRD:2389）：週上限長休眠 | RV-PX23 | S＋P＋E | 替身週軸 ≥ halt、`resets_at`＝now＋4 小時，短窗 ≥ halt、reset＝now＋2 小時；案例宣告租約 250 分（勘誤 2026-12-06：原「週軸 +3 天、依最早可 reset 軸＝短窗武裝」與本節 §11.4「週上限觸發時不會只休眠到 5 小時重置」及 R-4.1.6-1 單一判決 `HALT_WEEKLY` 等週重置相反；+3 天亦超出 `LEASE_CAP`，沙盒登記必拒） | `armed_weekly_reset`：排程時刻＝週軸 reset＋skew（≤60 s），不是較早的短窗 reset；`cred_nonempty`：NextRunTime 非空 |
 | A24 | 施工圖 A1（R108 W0～W2.5） | RV-PX24 | P＋E | 三變體：讀數帶 `resets_at`；配速乘數 >1；429＋`Retry-After` | `row_resets_at`：列帶 `resets_at`；`cap_mult_clamped`：輸出含「等同無節流」且乘數 ≤1.0；`retry_after_sidefile`：旁檔記下該時刻 |
 | A25 | 施工圖 A2（R108 W3） | RV-PX25 | P＋E | 替身給定一組讀數 | `rec_of_gate`：`--pace`「現在可派」等於案例以同讀數呼叫 `quota_policy.decide()` 回傳的 rec |
 | A26 | 施工圖 A5a（R112 REQ-W1／W3／W4／W5／W7） | RV-PX26（long） | S＋C＋R | 沙盒撞線記錄（reset＝now＋3 分）→真哨兵→到點真 `claude -p -r --model haiku`；通知器第一次投遞以唯讀目錄使其失敗 | `resumed`：原 sid 逐字稿新增 assistant 記錄；`prepare_precheck`：續跑前痕跡有額度預檢；`notify_redelivered`：第二次巡邏重投且寫出 delivered 憑證 |

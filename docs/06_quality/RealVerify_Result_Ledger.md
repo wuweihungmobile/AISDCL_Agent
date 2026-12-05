@@ -441,3 +441,12 @@
 | 2026-12-05T01:16:06Z | RV-W6 | pass | 1 | - | RV-W6 WATCH_VERDICT=keepwarm n=0；等 45.4 分；98102204:59 cache_read=28928／前回合 28955 | 2754 | RV-W6 | 03bee53ddcf92d48 |
 | 2026-12-05T10:14:15Z | RV-K2B | env | 1 | RV-K2B | ENV-MISSING RV-K2B | 11 | RV-K2B | 7c1308cbf266725f |
 | 2026-12-05T20:11:17Z | RV-OB4 | fail | 1 | RV-OB4 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-OB4_20261206T041113 | 13 | RV-OB4 | cfb5481766d215a6 |
+| 2026-12-05T20:27:08Z | RV-PX08 | fail | 1 | RV-PX08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX08_20261206T042700 | 24 | RV-PX08 | 841461105adfa1cb |
+| 2026-12-05T20:29:14Z | RV-PX08 | fail | 1 | RV-PX08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX08_20261206T042906 | 25 | RV-PX08 | 95ec50eb5e2df657 |
+| 2026-12-05T20:29:38Z | RV-PX23 | fail | 1 | RV-PX23 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX23_20261206T042929 | 24 | RV-PX23 | 3335ff4884a07801 |
+| 2026-12-05T20:32:35Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_8d3e7c11 NextRunTime=2026-12-06T08:34:09.0000000+08:00 reset+120s 差=-1s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=5.3s <30 | 31 | RV-PX08 | 5fce294ada29e5fc |
+| 2026-12-05T20:33:00Z | RV-PX23 | fail | 1 | RV-PX23 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX23_20261206T043251 | 24 | RV-PX23 | 91141ce7faca4031 |
+| 2026-12-05T20:35:22Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_ec467a15 NextRunTime=2026-12-06T08:36:56.0000000+08:00 reset+120s 差=-0s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=5.3s <30 | 31 | RV-PX08 | 83491444f4167ba9 |
+| 2026-12-05T20:35:52Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:37:27.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset（+2 小時）未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_bf7253b4 NextRunTime=2026-12-06T08:37:27.0000000+08:00（排程器自報，非空） | 30 | RV-PX23 | f57d5fbd91b98539 |
+| 2026-12-05T20:39:59Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_d4d95ff3 NextRunTime=2026-12-06T08:41:29.0000000+08:00 reset+120s 差=-1s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=6.2s <30 | 36 | RV-PX08 | 47e23a9978b5c935 |
+| 2026-12-05T20:40:35Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:42:06.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset 未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_c03fc543 NextRunTime=2026-12-06T08:42:06.0000000+08:00（排程器自報，非空） | 35 | RV-PX23 | 0e82c36372c244ec |

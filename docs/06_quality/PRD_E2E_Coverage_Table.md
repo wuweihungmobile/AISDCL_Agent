@@ -20,7 +20,7 @@
 | A05 | §4.2.3a | RV-PX05 | 2026-11-19T12:44:31Z RV-PX05 | pass | PASS |
 | A06 | §4.2.4 | RV-PX06 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
 | A07 | §4.2.8 | RV-PX07 | 2026-11-19T16:44:44Z RV-PX07 | pass | PASS |
-| A08 | §4.5.5 | RV-PX08 | 2026-11-19T17:22:21Z RV-PX08 | pass | PASS |
+| A08 | §4.5.5 | RV-PX08 | 2026-12-05T20:39:59Z RV-PX08 | pass | PASS |
 | A09 | §4.5.6 | RV-PX09 | 2026-11-19T21:52:51Z RV-PX09 | pass | PASS |
 | A10 | §4.5.7 | RV-PX10 | 2026-11-19T21:53:12Z RV-PX10 | pass | PASS |
 | A11 | §4.5.8 | RV-PX11 | 2026-11-19T23:00:18Z RV-PX11 | pass | PASS |
@@ -35,7 +35,7 @@
 | A20 | §12-憑證 | RV-PX20 | 2026-11-19T17:14:39Z RV-PX20 | pass | PASS |
 | A21 | §12-命令執行 | RV-PX21 | 2026-11-19T21:53:36Z RV-PX21 | pass | PASS |
 | A22 | §13-禁令 | RV-PX22 | 2026-11-19T12:43:11Z RV-PX22 | pass | PASS |
-| A23 | §11.4 | RV-PX23 | 2026-11-19T17:22:36Z RV-PX23 | pass | PASS |
+| A23 | §11.4 | RV-PX23 | 2026-12-05T20:40:35Z RV-PX23 | pass | PASS |
 | A24 | A1 | RV-PX24 | 2026-11-19T12:44:35Z RV-PX24 | pass | PASS |
 | A25 | A2 | RV-PX25 | 2026-11-19T12:44:57Z RV-PX25 | pass | PASS |
 | A26 | A5a | RV-PX26 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
@@ -273,7 +273,7 @@
 |  |  | RV-PX05 | 2026-11-19T12:44:31Z RV-PX05 | pass |  |
 |  |  | RV-PX06 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
 |  |  | RV-PX07 | 2026-11-19T16:44:44Z RV-PX07 | pass |  |
-|  |  | RV-PX08 | 2026-11-19T17:22:21Z RV-PX08 | pass |  |
+|  |  | RV-PX08 | 2026-12-05T20:39:59Z RV-PX08 | pass |  |
 |  |  | RV-PX09 | 2026-11-19T21:52:51Z RV-PX09 | pass |  |
 |  |  | RV-PX10 | 2026-11-19T21:53:12Z RV-PX10 | pass |  |
 |  |  | RV-PX11 | 2026-11-19T23:00:18Z RV-PX11 | pass |  |
@@ -286,7 +286,7 @@
 |  |  | RV-PX20 | 2026-11-19T17:14:39Z RV-PX20 | pass |  |
 |  |  | RV-PX21 | 2026-11-19T21:53:36Z RV-PX21 | pass |  |
 |  |  | RV-PX22 | 2026-11-19T12:43:11Z RV-PX22 | pass |  |
-|  |  | RV-PX23 | 2026-11-19T17:22:36Z RV-PX23 | pass |  |
+|  |  | RV-PX23 | 2026-12-05T20:40:35Z RV-PX23 | pass |  |
 |  |  | RV-PX24 | 2026-11-19T12:44:35Z RV-PX24 | pass |  |
 |  |  | RV-PX25 | 2026-11-19T12:44:57Z RV-PX25 | pass |  |
 |  |  | RV-PX26 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
@@ -323,7 +323,7 @@
 |  |  | RV-PX05 | 2026-11-19T12:44:31Z RV-PX05 | pass |  |
 |  |  | RV-PX06 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
 |  |  | RV-PX07 | 2026-11-19T16:44:44Z RV-PX07 | pass |  |
-|  |  | RV-PX08 | 2026-11-19T17:22:21Z RV-PX08 | pass |  |
+|  |  | RV-PX08 | 2026-12-05T20:39:59Z RV-PX08 | pass |  |
 |  |  | RV-PX09 | 2026-11-19T21:52:51Z RV-PX09 | pass |  |
 |  |  | RV-PX10 | 2026-11-19T21:53:12Z RV-PX10 | pass |  |
 |  |  | RV-PX11 | 2026-11-19T23:00:18Z RV-PX11 | pass |  |
@@ -336,7 +336,7 @@
 |  |  | RV-PX20 | 2026-11-19T17:14:39Z RV-PX20 | pass |  |
 |  |  | RV-PX21 | 2026-11-19T21:53:36Z RV-PX21 | pass |  |
 |  |  | RV-PX22 | 2026-11-19T12:43:11Z RV-PX22 | pass |  |
-|  |  | RV-PX23 | 2026-11-19T17:22:36Z RV-PX23 | pass |  |
+|  |  | RV-PX23 | 2026-12-05T20:40:35Z RV-PX23 | pass |  |
 |  |  | RV-PX24 | 2026-11-19T12:44:35Z RV-PX24 | pass |  |
 |  |  | RV-PX25 | 2026-11-19T12:44:57Z RV-PX25 | pass |  |
 |  |  | RV-PX26 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |

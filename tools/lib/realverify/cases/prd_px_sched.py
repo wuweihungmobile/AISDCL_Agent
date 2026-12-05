@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from . import CaseContext
 from .prd_px_lib import ev, ok_responder, px, t5, t5_sandbox_env
-from .sentinel import planner
+from .sentinel import ensure_fake_claude, planner
 from .sessionctl_park import get_task, install_tools, remove_tasks_like, seed_session
 
 SKEW = 120  # session_resume_planner.RESET_SKEW_SECONDS
@@ -36,9 +36,12 @@ def _arm(ctx: CaseContext, payload: dict, tag: str) -> tuple[dict, float, str]:
             extra = {k: e[k] for k in keys} | {"AUTOSDD_QUOTA_CACHE_DIR": str(sb.root / "qcache")}
             p = planner(sb, "--pace", **extra)
             ctx.check(p.returncode == 0, f"--pace rc={p.returncode} {p.stderr[-300:]}")
+            # 登記站點 `_register_and_record` 判租約（REQ-SE-18，9cfd408b 起）：宣告租約須蓋過
+            # 到點（reset＋skew）；排程目標指沙盒假 claude（D-18），案例內不會到點。
+            ctx.grant_side_effects(sb, window=False)
             t0 = time.monotonic()
             r = planner(sb, "--register-schtasks", "--session-id", sb.sid, "--transcript", str(tp),
-                        "--task-name", name, **extra)
+                        "--task-name", name, "--claude", str(ensure_fake_claude(sb)), **extra)
             wall = time.monotonic() - t0
         ctx.check(r.returncode == 0, f"--register-schtasks rc={r.returncode}\n{r.stdout[-500:]}{r.stderr[-400:]}")  # noqa: E501
         t = get_task(name)
@@ -49,11 +52,13 @@ def _arm(ctx: CaseContext, payload: dict, tag: str) -> tuple[dict, float, str]:
         remove_tasks_like(f"AutoSDD_Sentinel_{sb.sid}")
 
 
-@px("RV-PX08", "S＋P＋E", ("endurance_armed", "no_inprocess_sleep"), refs=("§4.5.5",), sched=True)
+@px("RV-PX08", "S＋P＋E", ("endurance_armed", "no_inprocess_sleep"), refs=("§4.5.5",), sched=True,
+    lease_minutes=250)
 def px08(ctx: CaseContext) -> None:
-    """§4.5.5：替身回短窗 ≥ halt、`resets_at`＝now＋6 小時 ⇒ 沙盒前綴排程存在且
-    NextRunTime 與 reset＋skew 相差 ≤60 s；planner 行程 30 s 內結束（不在行程內睡等）。"""
-    reset = datetime.now().astimezone() + timedelta(hours=6)
+    """§4.5.5：替身回短窗 ≥ halt、`resets_at`＝now＋4 小時 ⇒ 沙盒前綴排程存在且
+    NextRunTime 與 reset＋skew 相差 ≤60 s；planner 行程 30 s 內結束（不在行程內睡等）。
+    （TCS 勘誤：原 +6 小時的到點 362 分超過 `LEASE_CAP` 300 分，沙盒登記必被拒；租約 250 分。）"""
+    reset = datetime.now().astimezone() + timedelta(hours=4)
     t, wall, name = _arm(ctx, _axes(five_hour=(97, reset), seven_day=(40, reset + timedelta(days=3))), "px08")  # noqa: E501
     nrt = datetime.fromisoformat(t["next_run_time"])
     diff = (nrt - (reset + timedelta(seconds=SKEW))).total_seconds()
@@ -63,17 +68,19 @@ def px08(ctx: CaseContext) -> None:
     ev(ctx, "no_inprocess_sleep", f"--register-schtasks 牆鐘={wall:.1f}s <30")
 
 
-@px("RV-PX23", "S＋P＋E", ("armed_earliest_reset", "cred_nonempty"), refs=("§11.4",), sched=True)
+@px("RV-PX23", "S＋P＋E", ("armed_weekly_reset", "cred_nonempty"), refs=("§11.4",), sched=True,
+    lease_minutes=250)
 def px23(ctx: CaseContext) -> None:
-    """§11.4：週軸 ≥ halt（reset＝now＋3 天）、短窗 ≥ halt（reset＝now＋2 小時）
-    ⇒ 排程依「最早可 reset 軸」武裝＝短窗 reset＋skew（不是 3 天後）。
-    PRD R-4.5.6-5：取其他 ≥halt 且有 reset 的軸之最早者。"""
+    """§11.4：週軸 ≥ halt（reset＝now＋4 小時）、短窗 ≥ halt（reset＝now＋2 小時）
+    ⇒ 判決 `HALT_WEEKLY`，排程＝週軸 reset＋skew；**不是**較早的短窗 reset（§11.4「週上限觸發時
+    不會只休眠到 5 小時重置」、R-4.1.6-1）。週 reset 取 +4 小時：沙盒租約上限 300 分。"""
     now = datetime.now().astimezone()
-    short, week = now + timedelta(hours=2), now + timedelta(days=3)
+    short, week = now + timedelta(hours=2), now + timedelta(hours=4)
     t, _wall, name = _arm(ctx, _axes(five_hour=(97, short), seven_day=(97, week)), "px23")
     nrt = datetime.fromisoformat(t["next_run_time"])
-    diff = (nrt - (short + timedelta(seconds=SKEW))).total_seconds()
-    ctx.check(abs(diff) <= 60, f"應依最早 reset 軸（短窗）武裝：NextRunTime={nrt} 與短窗 reset＋skew 差 {diff:.0f}s")  # noqa: E501
-    ev(ctx, "armed_earliest_reset", f"NextRunTime={t['next_run_time']} 短窗 reset+{SKEW}s 差={diff:+.0f}s；"  # noqa: E501
-                                    "週軸 reset 在 +3 天（未採用）")
+    diff = (nrt - (week + timedelta(seconds=SKEW))).total_seconds()
+    ctx.check(abs(diff) <= 60, f"應等週重置：NextRunTime={nrt} 與週軸 reset＋skew 差 {diff:.0f}s")
+    early = (nrt - (short + timedelta(seconds=SKEW))).total_seconds()
+    ev(ctx, "armed_weekly_reset", f"NextRunTime={t['next_run_time']} 週軸 reset+{SKEW}s "
+                                  f"差={diff:+.0f}s；短窗 reset 未採用、晚於它 {early:+.0f}s")
     ev(ctx, "cred_nonempty", f"{name} NextRunTime={t['next_run_time']}（排程器自報，非空）")

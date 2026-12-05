@@ -599,9 +599,17 @@ def claim_refresh_slot() -> bool:
     失效。原子性住在共用層的 `claim_once()`（`O_CREAT|O_EXCL`）。
     DEF-200-451：搶輸時若名額戳記 1 秒內到期（快取 `measured_at` 截斷到秒，先於名額過期的
     次秒視窗），`claim_once_within()` 等到換屆再搶一次——仍是每個 TTL 一次補量。
+    DEF-200-688 後戳記住快取家（`write_cache()` 才建它）⇒ 搶之前先建目錄：家還不存在時
+    `O_EXCL` 失敗會被讀成「搶輸」，於是沒人補量、永遠 no-cache（RV-PX08／PX23 真跑重現）。
     """
-    return (quota_ledger.claim_once_within(refresh_stamp_path(), QUOTA_CACHE_TTL_SECONDS)
-            if quota_ledger is not None else False)
+    if quota_ledger is None:
+        return False
+    stamp = refresh_stamp_path()
+    try:
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass  # 建不了目錄 ⇒ 下面 O_EXCL 照舊失敗、判搶輸（量不到），不升級為例外
+    return quota_ledger.claim_once_within(stamp, QUOTA_CACHE_TTL_SECONDS)
 
 
 def settled_quota(won: bool) -> quota_policy.QuotaState:

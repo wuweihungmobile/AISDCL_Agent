@@ -16197,8 +16197,7 @@ class RefreshSlotScopeFollowsTheCacheHomeTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = _tmpdir(self, "slot-scope-")
         self.home = {name: self.tmp / name for name in "AB"}
-        for path in self.home.values():
-            path.mkdir()
+        self.home["A"].mkdir()  # B 不建：首次用的快取家（新機器／沙盒空 qcache/，RV-PX08／23）
         self.cache = self.home["A"] / "c.json"
         good = json.loads(_quota_cache(self.tmp, 40.0).read_text(encoding="utf-8"))
         self.meter = _FakeMeter("ok", good)
@@ -16226,6 +16225,7 @@ class RefreshSlotScopeFollowsTheCacheHomeTest(unittest.TestCase):
         self.cache = self.home["B"] / "c.json"                     # 沙盒：另一個快取家
         state = qg.pace_state(datetime.now().astimezone())
         self.assertTrue(state.usable(), "沙盒須用自己的名額補量到真讀數，而不是 no-cache")
+        self.assertTrue(self.cache.is_file(), "家目錄尚未建立時仍須佔到名額並寫出快取")
 
     def test_a_failed_measure_by_the_winner_leaves_a_trace(self) -> None:
         self.meter.reading, self.meter.reason = None, "http-401"
