@@ -16163,6 +16163,51 @@ class SentinelParkTakeoverWiringTest(unittest.TestCase):
         self.assertTrue(takeover and woke, (takeover, woke))
         self.assertLess(takeover[0], woke[0])
 
+
+class RefreshSlotScopeFollowsTheCacheHomeTest(unittest.TestCase):
+    """DEF-200-688（`tools/lib/quota_gate.py`）：補量名額的範圍＝快取家，不是全機。
+    WHY：名額全機一份、讀數卻可改指別處（RealVerify 沙盒的 `qcache/`）時，搶輸者等的是寫進
+    **另一個**目錄的讀數 ⇒ 永遠 `no-cache`（RV-K2B ENV 的成因）。無人行程補量失敗也必須留痕。"""
+
+    def setUp(self) -> None:
+        self.tmp = _tmpdir(self, "slot-scope-")
+        self.home = {name: self.tmp / name for name in "AB"}
+        for path in self.home.values():
+            path.mkdir()
+        self.cache = self.home["A"] / "c.json"
+        good = json.loads(_quota_cache(self.tmp, 40.0).read_text(encoding="utf-8"))
+        self.meter = _FakeMeter("ok", good)
+        for name, value in (("quota_cache_path", lambda: self.cache), ("quota_meter", self.meter),
+                            ("quota_trace_path", lambda: self.tmp / "trace.jsonl"),
+                            ("degraded_stamp_path", lambda source: self.tmp / f"s-{source}"),
+                            ("burn_ledger_path", lambda: self.tmp / "burn.jsonl"),
+                            ("fanout_ledger_path", lambda: self.tmp / "l.d"),
+                            ("quota_latch_path", lambda: self.tmp / "latch.json")):
+            old = getattr(qg, name)
+            setattr(qg, name, value)
+            self.addCleanup(setattr, qg, name, old)
+        old = qg.pace_contract.contract_path
+        qg.pace_contract.contract_path = lambda: self.tmp / "autosdd_pace.json"
+        self.addCleanup(setattr, qg.pace_contract, "contract_path", old)
+
+    def test_stamp_sits_beside_the_cache_it_guards(self) -> None:
+        a = qg.refresh_stamp_path()
+        self.cache = self.home["B"] / "c.json"
+        b = qg.refresh_stamp_path()
+        self.assertEqual((a.parent, b.parent), (self.home["A"], self.home["B"]))
+
+    def test_another_cache_home_gets_its_own_slot_and_measures(self) -> None:
+        qg.refresh_stamp_path().write_text("", encoding="utf-8")   # 家 A 的名額已被佔
+        self.cache = self.home["B"] / "c.json"                     # 沙盒：另一個快取家
+        state = qg.pace_state(datetime.now().astimezone())
+        self.assertTrue(state.usable(), "沙盒須用自己的名額補量到真讀數，而不是 no-cache")
+
+    def test_a_failed_measure_by_the_winner_leaves_a_trace(self) -> None:
+        self.meter.reading, self.meter.reason = None, "http-401"
+        qg.pace_state(datetime.now().astimezone())
+        self.assertIn("http-401", (self.tmp / "trace.jsonl").read_text(encoding="utf-8"))
+
+
 def tearDownModule() -> None:
     """把測試期間累積、卻沒有任何斷言在讀的模型訊息**排掉**（R91）。
     史料搬至 CrossPlatform_R189_SessionGate_Family_Lock_Audit_Evidence.md〈九-F〉§64。"""

@@ -629,8 +629,18 @@ def settled_quota(won: bool) -> quota_policy.QuotaState:
 # 鎖的立案）：它是額度軸第三個落在生產暫存的檔，而唯一的差別是它此前**沒有注入點**
 # ⇒ 任何走到刷新路徑的測試都會吃掉真的那個 180 秒名額，此後真的需要補量時靜默不補。
 def refresh_stamp_path() -> Path:
-    """成本節流器的痕跡檔（本 TTL 視窗內「已經有人試過量」的那一格）。"""
-    return Path(tempfile.gettempdir()) / "autosdd_quota_refresh.stamp"
+    """成本節流器的痕跡檔（本 TTL 視窗內「已經有人試過量」的那一格）。
+
+    🔴 DEF-200-688：**名額的範圍必須等於讀數落腳處的範圍。** 此前戳記住 `tempfile.gettempdir()`
+    （全機一份）、讀數住 `quota_meter.cache_path()`（可由 `AUTOSDD_QUOTA_CACHE_DIR` 改指）。
+    兩者範圍不同時，搶輸者等的是「贏家寫進自己那份快取」，而贏家寫的是另一個目錄 ⇒ 輸家永遠
+    等不到、`reason=no-cache`。RealVerify 沙盒（快取指向空的 `qcache/`、TEMP 沒改）就是這樣在互動
+    視窗 hook 剛佔名額的 180 秒內讀不到真實五小時水位（RV-K2B ENV，2026-12-05 00:30；同日以沙盒
+    等效環境重現）。改成與快取同目錄：一個快取家＝一個名額，沙盒有自己的名額與自己的一次補量。
+    """
+    if quota_meter is None:
+        return Path(tempfile.gettempdir()) / "autosdd_quota_refresh.stamp"
+    return quota_cache_path().with_name("autosdd_quota_refresh.stamp")
 
 
 def quota_trace_path() -> Path:
@@ -906,7 +916,22 @@ def pace_state(now: datetime) -> quota_policy.QuotaState:
         reading, MEASURE_NOTE["reason"] = quota_meter.measure_detail(QUOTA_SYNC_TIMEOUT_SECONDS)
         if reading is not None:
             quota_meter.write_cache(reading, quota_cache_path())
+        else:
+            trace_measure_failure(MEASURE_NOTE["reason"])
     return settled_quota(won)
+
+
+def trace_measure_failure(reason: str) -> None:
+    """DEF-200-688：補量失敗只留**一行痕跡**（不出聲、不寫 stdout——`--pace`／`quota --json` 的
+    輸出契約不能被多印一行）。無人行程（SI 巡邏、OI 驅動器、哨兵）走的就是 `pace_state`，
+    此前它失敗時零痕跡，5 天 skip 只看得到 `measured_at=none`，看不出是 401（token 過期）、
+    429 還是斷網。痕跡讀不到＝不可偵測，正是此函式要補的那一格。"""
+    if quota_ledger is None:
+        return
+    quota_ledger.append_record(quota_trace_path(), {
+        "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "source": reason or "unknown", "detail": "pace_state 補量失敗（贏得名額仍無讀數）",
+        "pid": os.getpid(), "state": quota_policy.BAND_UNMEASURED})
 
 
 def quota_throttle_message(decision: quota_policy.Decision, tool: str, live: int,
