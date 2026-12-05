@@ -25,7 +25,7 @@ p50_ms = 0.509
 p95_ms = 0.617
 p99_ms = 0.617
 samples = 20
-git_sha = "3810e5ee"
-captured_at = "2026-12-04T14:47:39.649034+00:00"
+git_sha = "cc3b81c9"
+captured_at = "2026-12-05T14:48:13.740867+00:00"
 environment = "win32-local"
 
