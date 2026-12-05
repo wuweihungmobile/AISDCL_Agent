@@ -184,6 +184,19 @@ def _do_drive(a, params, now) -> int:
     return 0
 
 
+def _do_kick(a, params, now) -> int:
+    """排隊項重排到 now＋grace（DES §5.6）；判決只看末行、一律 rc 0（失敗＝`kick=failed`）。"""
+    try:
+        n = drive.kick(a.root, params, backend=schedcache.select_backend(), now=now,
+                       by=_by(a.by))
+    except (drive.DriveFailed, oi_ledger.Reject) as exc:  # DriveRefused 是 DriveFailed 的子類
+        sys.stderr.write(f"kick 沒有成功（已寫入的重排保留）：{exc}\n")
+        sys.stdout.write("OPENITEMS_KICK=failed kick=failed\n")
+        return 0
+    sys.stdout.write(f"OPENITEMS_KICK=ok kick=ok n={n}\n")
+    return 0
+
+
 def _do_run_driver(a, params, now) -> int:
     deps = driver_run.Deps(backend=schedcache.select_backend())
     # DES S3 到點首判（REQ-SE-14）：沙盒租約過期／主人已死／家已刪 ⇒ 不執行案例、自拆排程、落痕跡
@@ -252,6 +265,8 @@ def _parser() -> argparse.ArgumentParser:
     dv.add_argument("id")
     dv.add_argument("--at", help="期望觸發時刻（帶 offset 的 ISO；預設現在＋2 分，observe＝due）")
     dv.add_argument("--by")
+    kk = sub.add_parser("kick", help="排隊中的 deferred(interactive／quota) 項重排到 now＋15 分")
+    kk.add_argument("--by")
     rd = sub.add_parser("run-driver", help="（排程呼叫）執行一次驅動器")
     rd.add_argument("id")
     rd.add_argument("--task", help="觸發本次執行的排程工作名（用完即刪）")
@@ -260,7 +275,7 @@ def _parser() -> argparse.ArgumentParser:
 
 _WRITERS = {"open": _do_open, "close": _do_close, "convert": _do_convert, "retire": _do_retire}
 _READERS = {"list": _do_list, "check": _do_check, "scan": _do_scan, "drive": _do_drive,
-            "run-driver": _do_run_driver}
+            "kick": _do_kick, "run-driver": _do_run_driver}
 
 
 def main(argv: list[str] | None = None) -> int:

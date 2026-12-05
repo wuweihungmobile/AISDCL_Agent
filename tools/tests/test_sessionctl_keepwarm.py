@@ -237,6 +237,25 @@ class RunTest(_Base):
         self.assertIn("不重掛", keepwarm.DISPOSAL["cap"])
         self.assertFalse(hasattr(keepwarm, "RC"), "不再留一張會被誤用的 rc 表")
 
+    def test_at_wp_103f_cap_calls_kick_before_the_verdict_and_a_failing_kick_changes_nothing(
+            self) -> None:
+        """AT-WP-103(f)。WHY：保溫放手＝人和主控都要離開，讓排隊的 OI 驅動器提前跑；但 kick
+        掛了不得改 rc 或把判決行擠出末行（harness 只看末行）。"""
+        sites: list[str] = []
+
+        def failing(site: str, **_kw) -> str:
+            sites.append(site)
+            raise RuntimeError("kick 掛了")
+        self.write(_asst(T0))
+        self.ledger(pings=9)
+        got = self.run_kw(_Clock(T0 + 1 * MIN), kick=lambda site, **kw: sites.append(site))
+        self.assertEqual((got[0], got[1].splitlines()[-1]), (0, "KEEPWARM_VERDICT=cap k=9"))
+        self.assertEqual(sites, ["keepwarm_cap"])
+        self.write(_asst(T0))
+        self.ledger(pings=3)  # 非 cap（ping）路徑不叫 kick
+        self.run_kw(_Clock(T0 + 44 * MIN), kick=failing)
+        self.assertEqual(sites, ["keepwarm_cap"])
+
     def test_a_ledger_already_at_the_cap_ends_without_waiting(self) -> None:
         """WHY：被誤重掛時不得再常駐一小時才說「已達上限」——立刻 cap，省下一個空等的背景任務。"""
         self.write(_asst(T0))

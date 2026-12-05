@@ -18,6 +18,7 @@ import sandbox_scope
 
 from . import (
     handoff,
+    oi_kick,
     park,
     park_fire,
     park_register,
@@ -213,6 +214,7 @@ def _cmd_done(opts, sid: str, env, S: dict, now: datetime) -> int:
         return 1
     switch.trace("park_done", sid=sid, why=opts.why.strip(), valid_until=limit.isoformat())
     print(f"有效到 {limit.isoformat()}（reset 或 5 小時，取早者）；到期後 Stop 守衛恢復判準")
+    (S.get("kick") or oi_kick.kick)("park_done", env=env)  # REQ-WP-109：收工＝讓排隊項提前跑
     return 0
 
 

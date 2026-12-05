@@ -2,7 +2,7 @@
 
 用法：python tools/openitems.py [--root <根>] <動詞> [旗標]
   A1 動詞：open｜close｜convert｜retire｜list｜check｜scan；A2 動詞：drive｜run-driver
-  （另有 list --verify、scan --stale-pass）
+  （另有 list --verify、scan --stale-pass）；kick＝排隊中的 deferred 項重排到 now＋15 分
 rc：0＝已執行；1＝check／close 的檢查不成立；2＝輸入被拒（帳本不變）；3＝params.json 讀不到；
 4＝drive 的排程沒有成立（載具缺／憑證空，帳本不變）。
 """

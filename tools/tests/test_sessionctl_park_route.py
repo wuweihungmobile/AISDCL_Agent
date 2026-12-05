@@ -73,6 +73,29 @@ class FireRouteTest(unittest.TestCase):
         self.assertIn("960,000", why)  # 480,000 × (1+1)
 
 
+class ParkDoneKickTest(_CliFence, unittest.TestCase):
+    """AT-WP-103(f)：`park --done` 成功後叫 kick（收工＝讓排隊的 OI 驅動器提前跑）；
+    拒絕路徑（缺 --why）不叫；kick 的結果不改 rc。"""
+
+    def test_done_calls_kick_once_and_refusal_does_not(self) -> None:
+        sites: list[str] = []
+
+        def kick(site, **_kw):
+            sites.append(site)
+            raise RuntimeError("kick 掛了")  # 呼叫點必須自己吞：此處由 oi_kick 真實作負責
+        from lib.sessionctl import oi_kick  # noqa: PLC0415
+
+        def guarded(site, **kw):
+            sites.append(site)
+            return oi_kick.kick(site, runner=lambda _a: (_ for _ in ()).throw(OSError("x")),
+                                env={}, err=io.StringIO())
+        rc, _out, _err = self.run_cli("--done", "--why", "沒有剩餘工作了啦", kick=guarded)
+        self.assertEqual((rc, sites), (0, ["park_done"]))
+        sites.clear()
+        rc, _out, _err = self.run_cli("--done", "--why", "短", kick=kick)
+        self.assertEqual((rc, sites), (2, []))
+
+
 def _assistant(at, *, cc=0, cr=0, inp=1) -> str:
     return json.dumps({"type": "assistant", "timestamp": at.isoformat(),
                        "message": {"model": "claude-x", "usage": {

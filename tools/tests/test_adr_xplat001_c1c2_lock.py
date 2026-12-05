@@ -3663,6 +3663,13 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "test_sessionctl_switchplan +5、test_waste_census_snapshot_v2 +14，加本檔自身漂移 +13，"
      "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 197529, 197794, +265,  # round-label-ok e2ep3a
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百列（E2E 基礎修復 P3a openitems kick，REQ-WP-109）："
+     "test_openitems_drive +204、test_sessionctl_park_route +23、test_sessionctl_keepwarm +19、"
+     "test_sessionctl_handoff +10，加本檔自身漂移 +9，"
+     "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
 

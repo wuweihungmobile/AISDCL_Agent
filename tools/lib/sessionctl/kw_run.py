@@ -15,7 +15,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import holder, kw_ledger, kw_wake, qw_calc, qw_schema, roster, seal, switch
+from . import holder, kw_ledger, kw_wake, oi_kick, qw_calc, qw_schema, roster, seal, switch
 
 
 def _stamp(epoch: float) -> str:
@@ -37,9 +37,10 @@ def mark_resumed_if_owner(sid: str, env) -> bool:
 def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sleep_fn=time.sleep,
         poll_sec: float | None = None, out=None, pid: int | None = None,
         idle_min: float | None = None, heartbeat_min: float | None = None, read_quota=None,
-        refresh=None, platform_name: str | None = None) -> int:
+        refresh=None, platform_name: str | None = None, kick=None) -> int:
     """見檔頭。縫（全可注入，不開任何測試用環境變數）：`now_fn`／`sleep_fn`／`read_quota`
-    （短窗讀數）／`refresh`（補量）／`platform_name`（darwin 心跳與 `backup=absent(platform)`）。"""
+    （短窗讀數）／`refresh`（補量）／`platform_name`（darwin 心跳與 `backup=absent(platform)`）／
+    `kick`（判 cap 時叫 `openitems kick` 的替身，簽名同 `oi_kick.kick`）。"""
     from . import keepwarm  # noqa: PLC0415
 
     env, out = os.environ if env is None else env, out or sys.stdout
@@ -51,6 +52,8 @@ def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sl
         print(f"[{_stamp(now_fn())}] {verdict}：{detail}", file=out)
         print(f"處置：{keepwarm.DISPOSAL[verdict]}", file=out)
         switch.trace(keepwarm.EV_VERDICT, sid=sid, verdict=verdict, **fields)
+        if verdict == "cap":  # REQ-WP-109：保溫放手＝人和主控都要離開 ⇒ 讓排隊的 OI 驅動器提前跑
+            (kick or oi_kick.kick)("keepwarm_cap", env=env, err=out)  # 先於末行；不改 rc／判決
         print(f"KEEPWARM_VERDICT={verdict} {tail}".rstrip(), file=out, flush=True)
         return 0
 

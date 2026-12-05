@@ -168,6 +168,48 @@ def drive_item(root: Path, params: dict, item_id: str, *, backend, now: datetime
     return written[0]
 
 
+#: `kick` 只動這兩種讓路／額度造成的排隊；window_cap／busy／interrupted 是別的成因，不動
+KICK_REASONS = ("interactive", "quota")
+
+
+def queued_ids(events: list[dict], items: dict[str, dict]) -> list[str]:
+    """排隊中（deferred）且成因∈`KICK_REASONS` 的 driven 項，依排隊鍵 `(open.ts, id)` 遞增。
+
+    deferred 後 run-driver 會立刻重掛（新 `drive` 事件、`attempt` 被 fold 重置），所以「排隊」要從
+    原始事件判：目前這個 `drive` 事件之前的最後一筆 `attempt` 是 deferred(KICK_REASONS)，
+    且該 drive 之後沒有 `start`。"""
+    last: dict[str, dict] = {}
+    before_drive: dict[str, dict | None] = {}
+    for ev in sorted(events, key=lambda e: (oi_ledger.parse_ts(e["ts"]), e["seq"])):
+        if ev["ev"] == "attempt":
+            last[ev["id"]] = ev
+        elif ev["ev"] == "drive":
+            before_drive[ev["id"]] = last.get(ev["id"])
+    rows = []
+    for item in items.values():
+        prior = before_drive.get(item["id"])
+        if (item["state"] == "driven" and item["drive"] and item["start"] is None
+                and prior and prior.get("result") == "deferred"
+                and prior.get("reason") in KICK_REASONS):
+            rows.append(item)
+    rows.sort(key=lambda i: (oi_ledger.parse_ts(i["opened"]), i["id"]))
+    return [i["id"] for i in rows]
+
+
+def kick(root: Path, params: dict, *, backend, now: datetime, by: str) -> int:
+    """事件驅動讓出（REQ-WP-109）：把排隊項重排到 `now＋followup_grace_minutes` 起算的錯開時槽，
+    回重排項數。只改「何時再試」：觸發後仍走 run-driver 的互動靜默／鎖／名額／額度全套判準。
+    走 `drive_item` 同一條路（憑證回讀、錯開、隔離首判）；失敗拋 `DriveFailed`（已重排者保留）。"""
+    events, _bad = oi_ledger.read_events(oi_params.ledger_path(root))
+    ids = queued_ids(events, fold(events, params, now).items)
+    floor = now + timedelta(minutes=params["followup_grace_minutes"])
+    want = floor
+    for item_id in ids:
+        ev = drive_item(root, params, item_id, backend=backend, now=now, by=by, at=want)
+        want = max(floor, oi_ledger.parse_ts(ev["at"]))  # 後一項不早於前一項：保持排隊鍵順序
+    return len(ids)
+
+
 def _git_time(root: Path, sources: list[str]) -> datetime | None:
     proc = git_paths.run(root, "log", "-1", "--format=%cI", "--", *sources)
     return oi_ledger.parse_ts(proc.stdout.strip()) if proc.returncode == 0 else None

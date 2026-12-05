@@ -603,6 +603,16 @@ class SpawnTest(_Base):
         self.assertIn("wip-preserved", err)
         self.assertFalse([c for c in runner.calls if not c["wait"]])
 
+    def test_at_wp_103f_success_calls_kick_once_failure_does_not(self) -> None:
+        """AT-WP-103(f)：spawn 成功才叫 kick（一次）；拒絕路徑不叫；kick 的結果不改 rc。"""
+        sites: list[str] = []
+        rc, _err = self.run_spawn(self.good_runner(), kick=lambda s, **kw: sites.append(s))
+        self.assertEqual((rc, sites), (0, ["handoff_spawn"]))
+        self.make_unfinalized()
+        sites.clear()
+        rc, _err = self.run_spawn(self.good_runner(), kick=lambda s, **kw: sites.append(s))
+        self.assertEqual((rc, sites), (1, []))
+
     def test_at52_dirty_tree_with_wip_tag_passes_that_gate(self) -> None:
         """AT-SC-52：工作樹髒但 HEAD 有 `r1-wip-preserved` ⇒ 該條通過（整體成功）。"""
         rc, err = self.run_spawn(self.good_runner(status=" M a.py\n", tags="r1-wip-preserved\n"))

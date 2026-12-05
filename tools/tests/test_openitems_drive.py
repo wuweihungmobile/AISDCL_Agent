@@ -1024,5 +1024,209 @@ class ManualCloseRealProcessTest(unittest.TestCase):
                 self.assertNotIn('"ev":"close"', text.replace(" ", ""))
 
 
+class KickTest(DriverCase):
+    """AT-WP-103(a)～(e)／MU-WP-40：kick 只改「何時再試」，讓路、額度、名額照舊（REQ-WP-109）。
+    WHY：驅動器排隊項只能等下次到點；kick 提前它，但若順手跳過判準就會在人還在用時開 claude。"""
+
+    GRACE = timedelta(minutes=15)
+
+    def defer(self, item_id: str, reason: str) -> None:
+        """寫成「deferred(reason) 且已重掛到 +360 分」的真實事件形態（同 run_driver 的 defer）。"""
+        d, ts = self.item(item_id)["drive"], self.clock().isoformat(timespec="seconds")
+        base = {"id": item_id, "by": "driver:t", "ts": ts, "drive_seq": d["seq"]}
+        oi_ledger.append(self.root, lambda _e: [
+            {"ev": "start", **base, "pid": 1, "proc_start": "T", "budget_minutes": 60},
+            {"ev": "attempt", **base, "n": 1, "result": "deferred", "reason": reason}])
+        self.drive_item(item_id, at=self.clock() + timedelta(minutes=360))
+
+    def build(self) -> dict[str, str]:
+        """(a) 帳本：interactive×2、quota×1、window_cap×1、driven×1、closed×1。
+        I1 的 id 比 I2 小、但 open.ts 比 I2 晚（排隊鍵看 open.ts）。"""
+        ids = {"I1": self.open_item(minutes=5), "I2": self.open_item(minutes=0),
+               "Q": self.open_item(minutes=2), "W": self.open_item(minutes=3),
+               "D": self.open_item(minutes=4), "C": self.open_item(minutes=6)}
+        for key in ("I1", "I2", "Q", "W", "D", "C"):
+            self.drive_item(ids[key], at=self.clock() + timedelta(minutes=360))
+        for key, reason in (("I1", "interactive"), ("I2", "interactive"), ("Q", "quota"),
+                            ("W", "window_cap")):
+            self.defer(ids[key], reason)
+        oi_ledger.append(self.root, lambda _e: [
+            {"ev": "close", "id": ids["C"], "by": "human", "evidence": "x"}])
+        return ids
+
+    def kick(self) -> int:
+        self.clock.t = T0 + timedelta(minutes=30)
+        return drive.kick(self.root, self.params, backend=self.backend, now=self.clock(),
+                          by="driver:kick")
+
+    def at(self, item_id: str) -> datetime:
+        return oi_ledger.parse_ts(self.item(item_id)["drive"]["at"])
+
+    def test_only_interactive_and_quota_items_are_rescheduled(self):  # AT-WP-103(a)(b)
+        ids = self.build()
+        before = {k: self.item(v)["drive"]["seq"] for k, v in ids.items()}
+        self.assertEqual(self.kick(), 3)
+        floor, gap = self.clock() + self.GRACE, timedelta(minutes=self.params["stagger_minutes"])
+        moved = sorted(self.at(ids[k]) for k in ("I1", "I2", "Q"))
+        self.assertGreaterEqual(moved[0], floor)
+        self.assertTrue(all(b - a >= gap for a, b in zip(moved, moved[1:], strict=False)))
+        for key in ("W", "D", "C"):  # window_cap／driven／closed 一律不動
+            self.assertEqual(self.item(ids[key])["drive"]["seq"], before[key], key)
+        self.assertEqual(self.item(ids["C"])["state"], "closed")
+
+    def test_slots_follow_the_queue_key_not_the_id(self):  # AT-WP-103(e)
+        ids = self.build()
+        self.kick()
+        order = sorted(("I1", "I2", "Q"), key=lambda k: self.at(ids[k]))
+        self.assertEqual(order, ["I2", "Q", "I1"])  # open.ts 0、2、5 分；I1 的 id 反而最小
+
+    def test_kicked_items_still_defer_when_the_old_gates_say_no(self):  # AT-WP-103(c)／MU-WP-40
+        ids = self.build()
+        self.kick()
+        runner = FakeRun(self.root, self.clock)
+        self.fire(ids["I2"], self.deps(interactive=lambda _r, _n: True, run=runner))
+        hot = throttle.Pace(True, 2, {**OK_PACE.bands, "session": "converge"}, 40.0)
+        self.fire(ids["Q"], self.deps(pace=lambda _n: hot, run=runner))
+        for _ in range(2):  # 本窗名額已滿
+            throttle.record_run(self.clock() - timedelta(minutes=10), "OI-other")
+        self.fire(ids["I1"], self.deps(run=runner))
+        got = [self.evs(ids[k], "attempt")[-1] for k in ("I2", "Q", "I1")]
+        self.assertEqual([(a["result"], a["reason"]) for a in got],
+                         [("deferred", "interactive"), ("deferred", "quota"),
+                          ("deferred", "window_cap")])
+        self.assertEqual(runner.calls, [])  # 三道判準都沒被跳過：一次案例都沒跑
+
+    def test_unreadable_credential_writes_nothing_and_raises(self):  # AT-WP-103(d)
+        ids = self.build()
+        drives = len(self.evs(ids["I2"], "drive"))
+        self.backend.credential = ""
+        with self.assertRaises(drive.DriveFailed):
+            self.kick()
+        self.assertEqual(len(self.evs(ids["I2"], "drive")), drives)
+
+    def test_nothing_queued_is_ok_with_zero(self):
+        self.open_item()
+        self.assertEqual(self.kick(), 0)
+        self.assertEqual(self.backend.registered, 0)
+
+
+_STUB = '''import json, sys
+from pathlib import Path
+tools, store, cred = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+sys.path[:0] = [str(tools), str(tools / "lib")]
+from lib.openitems import schedcache, verbs
+class Stub:
+    name = "stub"
+    def load(self):
+        return json.loads(store.read_text("utf-8")) if store.exists() else {}
+    def register(self, task, at, argv, cwd, **kw):
+        data = self.load(); data[task] = at.isoformat()
+        store.write_text(json.dumps(data), "utf-8")
+        return at.isoformat() if cred == "ok" else ""
+    def unregister(self, task):
+        data = self.load(); data.pop(task, None); store.write_text(json.dumps(data), "utf-8")
+        return True
+    def list_tasks(self, prefix):
+        return {t: "" for t in self.load() if t.startswith(prefix)}
+schedcache.select_backend = lambda *a, **k: Stub()
+sys.exit(verbs.main(sys.argv[4:]))
+'''
+
+
+class KickRealProcessTest(unittest.TestCase):
+    """E2E-WP-72（真 openitems 行程＋沙盒 OIR＋替身排程載具；不動真排程器）。
+    (v) 的真 `claude -p` 活動由案例 RV-WP72（δ 包）承接；此處 (v) 以 AT-WP-103(c) 的
+    三道判準判決代驗。(w) 呼叫點：`oi_kick.kick` 經真行程重排；呼叫點接線見各 sessionctl 測試。"""
+
+    def setUp(self) -> None:
+        self.root, self.tmp = make_root(), Path(tempfile.mkdtemp(prefix="oi_kick_"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.stub, self.store = self.tmp / "stub.py", self.tmp / "tasks.json"
+        self.stub.write_text(_STUB, encoding="utf-8")
+        self.params = oi_params.load(self.root)
+
+    def cli(self, *args: str, cred: str = "ok") -> subprocess.CompletedProcess:
+        env = {**os.environ, "AUTOSDD_TRACE_DIR": str(self.tmp / "_trace")}
+        return subprocess.run([sys.executable, str(self.stub), str(_REPO / "tools"),
+                               str(self.store), cred, "--root", str(self.root), *args],
+                              text=True, capture_output=True, encoding="utf-8", env=env,
+                              timeout=120, check=False,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def queued(self, n: int = 3) -> list[str]:
+        far = (datetime.now().astimezone() + timedelta(hours=6)).isoformat(timespec="seconds")
+        ids = []
+        for _ in range(n):
+            out = self.cli("open", "--title", "t", "--source", SRC, "--scope", "s", "--kind",
+                           "auto", "--check", json.dumps({"argv": ["python", "-c", "1"],
+                                                          "pass": "rc0"}), "--by", "human")
+            self.assertEqual(out.returncode, 0, out.stderr)
+            ids.append(out.stdout.split()[1])
+        for item_id in ids:
+            self.assertEqual(self.cli("drive", item_id, "--at", far).returncode, 0)
+            seq = self.drive_seq(item_id)
+            base = {"id": item_id, "by": "driver:t", "drive_seq": seq,
+                    "ts": datetime.now().astimezone().isoformat(timespec="seconds")}
+            oi_ledger.append(self.root, lambda _e, b=base: [
+                {"ev": "start", **b, "pid": 1, "proc_start": "T", "budget_minutes": 60},
+                {"ev": "attempt", **b, "n": 1, "result": "deferred", "reason": "interactive"}])
+            self.assertEqual(self.cli("drive", item_id, "--at", far).returncode, 0)
+        return ids
+
+    def drive_seq(self, item_id: str) -> int:
+        events = oi_ledger.read_events(oi_params.ledger_path(self.root))[0]
+        return max(e["seq"] for e in events if e["id"] == item_id and e["ev"] == "drive")
+
+    def slots(self, ids: list[str]) -> list[datetime]:
+        events = oi_ledger.read_events(oi_params.ledger_path(self.root))[0]
+        return [oi_ledger.parse_ts([e for e in events if e["id"] == i and e["ev"] == "drive"
+                                    ][-1]["at"]) for i in ids]
+
+    def test_real_process_kick_moves_three_queued_items_staggered_in_order(self):  # E2E-WP-72
+        ids = self.queued()
+        start = datetime.now().astimezone()
+        out = self.cli("kick")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.splitlines()[-1], "OPENITEMS_KICK=ok kick=ok n=3")
+        slots = self.slots(ids)
+        self.assertGreaterEqual(slots[0], start + timedelta(minutes=15))
+        gap = timedelta(minutes=self.params["stagger_minutes"])
+        self.assertTrue(all(b - a >= gap for a, b in zip(slots, slots[1:], strict=False)))
+        self.assertEqual(len(json.loads(self.store.read_text("utf-8"))), 3)  # 舊工作都已撤
+
+    def test_real_process_kick_with_unreadable_credential_is_failed_rc0_no_event(self):
+        ids = self.queued(2)
+        events_before = len(oi_ledger.read_events(oi_params.ledger_path(self.root))[0])
+        out = self.cli("kick", cred="fail")
+        self.assertEqual(out.returncode, 0)
+        self.assertEqual(out.stdout.splitlines()[-1], "OPENITEMS_KICK=failed kick=failed")
+        self.assertEqual(len(oi_ledger.read_events(oi_params.ledger_path(self.root))[0]),
+                         events_before)
+        self.assertEqual(len(ids), 2)
+
+    def test_call_site_kick_through_a_real_process_and_failure_is_swallowed(self):  # E2E-WP-72(w)
+        import io  # noqa: PLC0415 — 只此測試用
+
+        from lib.sessionctl import oi_kick  # noqa: PLC0415
+        ids = self.queued(2)
+
+        def runner(cred):
+            def run(argv):  # argv＝[py, openitems.py, --root, <根>, kick]：換成替身載具入口
+                got = self.cli(*argv[4:], cred=cred)
+                return got.returncode, got.stdout
+            return run
+        env, err = {"CLAUDE_PROJECT_DIR": str(self.root)}, io.StringIO()
+        before = self.slots(ids)
+        self.assertEqual(oi_kick.kick("park_done", env=env, runner=runner("fail"), err=err),
+                         "kick=failed")
+        self.assertEqual(self.slots(ids), before)
+        self.assertEqual(oi_kick.kick("handoff_spawn", env=env, runner=runner("ok"), err=err),
+                         "kick=ok n=2")
+        self.assertNotEqual(self.slots(ids), before)
+        self.assertIn("kick=ok n=2", err.getvalue())
+        self.assertEqual(oi_kick.kick("x", env={}), "kick=skipped")  # 自給 env＝不碰真實 OIR
+
+
 if __name__ == "__main__":
     unittest.main()

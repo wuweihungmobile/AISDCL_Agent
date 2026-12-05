@@ -22,7 +22,7 @@ import resume_route
 import sandbox_scope
 
 from . import handoff_build as build
-from . import owned, switch, switchplan
+from . import oi_kick, owned, switch, switchplan
 from .spawn_dedup import SPAWN_DEDUP_SECONDS, _duplicate_refusals, _new_files  # noqa: F401
 
 MAIN_MARK = "## 主控層"
@@ -389,9 +389,10 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
           projects_dir: Path | None = None, roster_mod=None, alive=None, sleep=None,
           disarm=None, wait_seconds: float = SPAWN_WAIT_SECONDS,
           claude: str | None = None, extra_prompt_file: Path | None = None,
-          origin: str | None = None) -> int:
+          origin: str | None = None, kick=None) -> int:
     """另開可見互動視窗接手。成功憑證＝行程存活**且**專案逐字稿目錄在限時內出現新檔；
     沒出現回非零並照實說「未見逐字稿」。非 Windows 與 `notify`／`off` 只印手動指令（不外呼）。
+    成功後呼叫 `kick`（縫；預設 `oi_kick.kick`）：只出聲、不改 rc。
     `extra_prompt_file`（轉送用）：起步提示多一句指向掌舵者在舊視窗的最新指令原文，並聲明其中
     K=1 決定不算已表態；不給時起步提示逐字不變。`origin`：誰觸發的
     （`stop_fallback`＝C 列備援 worker），只進 `session_switch_spawned` 痕跡
@@ -457,6 +458,7 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
     print(f"✅ 新 session 已起（pid={pid}，逐字稿 {fresh[0]}）。\n"
           "🔴 本 session 請於本回合收尾，之後不得再動工作樹（避免同工作樹雙駕駛）。\n"
           + HANDOVER_CLOSING_RULE + "\n" + CLOSE_OLD_WINDOW_HINT)
+    (kick or oi_kick.kick)("handoff_spawn", env=env)  # REQ-WP-109：交棒成功＝讓排隊項提前跑
     return 0
 
 
