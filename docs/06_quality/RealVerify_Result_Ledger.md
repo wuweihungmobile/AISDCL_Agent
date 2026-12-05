@@ -439,3 +439,4 @@
 | 2026-12-05T00:29:39Z | RV-SC3 | pass | 1 | - | event_set_equal=['keepwarm_stop_block', 'keepwarm_verdict', 'longwait_block', 'watch_quota_latched']; no_hold_set=輸出與常數皆無 hold_set | 33 | RV-SC3 | fcc5a30ad492804f |
 | 2026-12-05T00:30:10Z | RV-K2B | env | 1 | RV-K2B | ENV-MISSING RV-K2B | 29 | RV-K2B | 8fa647ede5c812a6 |
 | 2026-12-05T01:16:06Z | RV-W6 | pass | 1 | - | RV-W6 WATCH_VERDICT=keepwarm n=0；等 45.4 分；98102204:59 cache_read=28928／前回合 28955 | 2754 | RV-W6 | 03bee53ddcf92d48 |
+| 2026-12-05T10:14:15Z | RV-K2B | env | 1 | RV-K2B | ENV-MISSING RV-K2B | 11 | RV-K2B | 7c1308cbf266725f |
