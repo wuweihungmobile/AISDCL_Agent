@@ -338,3 +338,6 @@
 {"ev":"start","id":"OI-20261129-001","by":"driver:AutoSDD_OpenItem_OI-20261129-001_202612050817","ts":"2026-12-05T08:17:01+08:00","drive_seq":333,"pid":15544,"proc_start":"2026-12-05T00:17:00.7188658Z","budget_minutes":30}
 {"ev":"attempt","id":"OI-20261129-001","by":"driver:AutoSDD_OpenItem_OI-20261129-001_202612050817","ts":"2026-12-05T08:17:22+08:00","n":1,"result":"fail","drive_seq":333,"evidence":"rc=2 REALVERIFY_VERDICT=fail n=1 fail=['RV-ACL1']"}
 {"ev":"drive","id":"OI-20261129-001","by":"driver:OI-20261129-001","ts":"2026-12-05T08:17:22+08:00","task":"AutoSDD_OpenItem_OI-20261129-001_202612051418","credential":"2026/12/5 下午 02:18:00","at":"2026-12-05T14:18:00+08:00"}
+{"ev":"start","id":"OI-20261120-008","by":"driver:AutoSDD_OpenItem_OI-20261120-008_202612050827","ts":"2026-12-05T08:27:05+08:00","drive_seq":335,"pid":27372,"proc_start":"2026-12-05T00:27:00.5803793Z","budget_minutes":30}
+{"ev":"attempt","id":"OI-20261120-008","by":"driver:AutoSDD_OpenItem_OI-20261120-008_202612050827","ts":"2026-12-05T08:27:09+08:00","n":1,"result":"deferred","drive_seq":335,"reason":"interactive"}
+{"ev":"drive","id":"OI-20261120-008","by":"driver:OI-20261120-008","ts":"2026-12-05T08:27:09+08:00","task":"AutoSDD_OpenItem_OI-20261120-008_202612051428","credential":"2026/12/5 下午 02:28:00","at":"2026-12-05T14:28:00+08:00"}

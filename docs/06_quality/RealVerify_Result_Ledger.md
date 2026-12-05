@@ -435,3 +435,7 @@
 | 2026-11-30T00:49:04Z | RV-W6 | fail | 1 | RV-W6 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-W6_20261130T084901 | 2729 | RV-W6 | 010c5fdb6fe1b812 |
 | 2026-11-30T02:30:35Z | RV-KW8 | fail | 1 | RV-KW8 | tier=1h; shared_prefix_cache_read=17642；對照組 cache_creation=23460; touched_cache_read=41080／前一回合 41107＝1.00; control_cache_read=17642／41067＝0.43; waits_seconds=5993（[2700, 1497, 1796]）; waited_short:waits_seconds=5993（[2700, 1497, 1796]） < DESIGNED_WAIT_SECONDS=6000 | 6017 | RV-KW8 | 2bb4d5743f468adf |
 | 2026-12-05T00:17:22Z | RV-ACL1 | env | 1 | RV-ACL1 | ENV-MISSING RV-ACL1 | 16 | RV-ACL1 | 68315ab940bd7a0b |
+| 2026-12-05T00:29:05Z | RV-BC1 | pass | 1 | - | inv8=bypass 無旗標⇒拒絕；旗標真無容器⇒拒絕; inv9=未 ignore⇒問題；補 .gitignore 後⇒通過; inv11=讀不出⇒狀態不明；未知 status⇒狀態不明；非法 policy⇒problem; inv12=版本不可讀⇒DRY_RUN 不阻止；真 CLI 判定行=CLI 2.1.337 不在逐版清單、同家族 2.1.x 已驗證至 2.1.296 ⇒ 視為已驗證（patch 級差異不; inv13=預估 10^18 位元組⇒可用空間不足 problem; boundary_inv5_inv10=不變式 5（量測值 median）、10（遙測／防休眠來源探測）屬已知邊界：本案不判綠，由 PRD §6.1 邊界註記承接 | 26 | RV-BC1 | a97f7697f890d47f |
+| 2026-12-05T00:29:39Z | RV-SC3 | pass | 1 | - | event_set_equal=['keepwarm_stop_block', 'keepwarm_verdict', 'longwait_block', 'watch_quota_latched']; no_hold_set=輸出與常數皆無 hold_set | 33 | RV-SC3 | fcc5a30ad492804f |
+| 2026-12-05T00:30:10Z | RV-K2B | env | 1 | RV-K2B | ENV-MISSING RV-K2B | 29 | RV-K2B | 8fa647ede5c812a6 |
+| 2026-12-05T01:16:06Z | RV-W6 | pass | 1 | - | RV-W6 WATCH_VERDICT=keepwarm n=0；等 45.4 分；98102204:59 cache_read=28928／前回合 28955 | 2754 | RV-W6 | 03bee53ddcf92d48 |
