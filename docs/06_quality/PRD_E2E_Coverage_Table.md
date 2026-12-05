@@ -101,7 +101,7 @@
 |  |  | RV-PR3 | 2026-11-20T00:03:13Z RV-PR3 | pass |  |
 | C20 | REQ-SS-20 | RV-SC1 | — | 無有效帳列 | 未PASS |
 |  |  | RV-SC2 | — | 無有效帳列 |  |
-|  |  | RV-OB4 | — | 無有效帳列 |  |
+|  |  | RV-OB4 | — | fail（帳列失敗案例欄含此案例） |  |
 | C21 | REQ-SS-21 | RV-SC3 | 2026-12-05T00:29:39Z RV-SC3 | pass | PASS |
 | D01 | ADR-XPLAT-004 §2.10 | RV-N1 | — | 無有效帳列 | 未PASS |
 |  |  | RV-N2 | 2026-11-22T17:15:47Z RV-N2 | pass |  |
@@ -258,7 +258,7 @@
 | REQ-WP-87 | TCS-WorkProgress REQ-WP-87 | RV-SK1 | — | 無有效帳列 | 未PASS |
 | REQ-WP-88 | TCS-WorkProgress REQ-WP-88 | RV-SK2 | — | 無有效帳列 | 未PASS |
 | REQ-WP-89 | TCS-WorkProgress REQ-WP-89 | RV-K2B | 2026-11-21T02:31:42Z RV-K2B | fail（帳列失敗案例欄含此案例） | 未PASS |
-| REQ-WP-90 | TCS-WorkProgress REQ-WP-90 | RV-OB4 | — | 無有效帳列 | 未PASS |
+| REQ-WP-90 | TCS-WorkProgress REQ-WP-90 | RV-OB4 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-OB5 | — | 無有效帳列 |  |
 |  |  | RV-WP42 | — | 無有效帳列 |  |
 | REQ-WP-91 | TCS-WorkProgress REQ-WP-91 | RV-UI1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |

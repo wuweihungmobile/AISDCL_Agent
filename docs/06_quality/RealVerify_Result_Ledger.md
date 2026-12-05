@@ -440,3 +440,4 @@
 | 2026-12-05T00:30:10Z | RV-K2B | env | 1 | RV-K2B | ENV-MISSING RV-K2B | 29 | RV-K2B | 8fa647ede5c812a6 |
 | 2026-12-05T01:16:06Z | RV-W6 | pass | 1 | - | RV-W6 WATCH_VERDICT=keepwarm n=0；等 45.4 分；98102204:59 cache_read=28928／前回合 28955 | 2754 | RV-W6 | 03bee53ddcf92d48 |
 | 2026-12-05T10:14:15Z | RV-K2B | env | 1 | RV-K2B | ENV-MISSING RV-K2B | 11 | RV-K2B | 7c1308cbf266725f |
+| 2026-12-05T20:11:17Z | RV-OB4 | fail | 1 | RV-OB4 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-OB4_20261206T041113 | 13 | RV-OB4 | cfb5481766d215a6 |
