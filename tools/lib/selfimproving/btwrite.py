@@ -83,11 +83,17 @@ def _next_batch(repo: Path, root: Path) -> int:
 
 def _remove_worktrees(git: Git, paths: list[Path]) -> list[Path]:
     """逐一 `git worktree remove`（不帶強制旗標）；回被 git 拒絕而保留者。最後 `prune`。"""
+    # DEF-200-702：先拆樹內連結再交給 git（junction 會被穿透刪到目標）；延遲 import 讓
+    # engine-bridge 的 CLI／寫入閉包不必多帶一檔（只有 backtest 動詞走到這裡）。
+    from lib import link_safe_remove  # noqa: PLC0415
+
     kept = []
     for p in paths:
         if not p.exists():
             continue
-        cp = git.run("worktree", "remove", str(p), timeout=_WT_TIMEOUT)
+        cp = link_safe_remove.remove_worktree(
+            p, lambda a: git.run(*a, timeout=_WT_TIMEOUT)
+        )
         if cp is None or cp.returncode != 0:
             kept.append(p)
     git.run("worktree", "prune")

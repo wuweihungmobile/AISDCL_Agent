@@ -20,6 +20,7 @@ from pathlib import Path
 from ..core.ports.quota_meter import BAND_HALT, BAND_PREPARE
 from ..core.ports.state_repository import CheckpointCorruptError
 from ..utils.disk_space import DEFAULT_MARGIN_BYTES, SpaceVerdict, check_space
+from ..utils.link_safe import detach_links
 from ..utils.platform_caps import is_linux
 from ..utils.verified_cli_versions import VERIFIED_CLI_VERSIONS, family_verdict
 
@@ -254,6 +255,8 @@ def cleanup_merged_worktrees(repo: str | Path, integration_ref: str = "integrati
     removed: list[str] = []
     for path, _branch in merged_worktrees(repo, integration_ref):
         if dry_run:                           # G5：DRY_RUN 真的不動作
+            continue
+        if os.path.isdir(path) and detach_links(path):  # DEF-200-702：junction 會被 git 穿透
             continue
         p = subprocess.run(["git", "-C", str(repo), "worktree", "remove", path],
                            capture_output=True, check=False)

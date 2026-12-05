@@ -953,7 +953,7 @@ class MainRootAndRoutineLedgerTest(unittest.TestCase):
                          '{"seq":1}\n{"seq":2}\n')
 
 
-_TOOL_FILES = ("tools/autopilot.py", "tools/_stdio_utf8.py")
+_TOOL_FILES = ("tools/autopilot.py", "tools/_stdio_utf8.py", "tools/lib/link_safe_remove.py")
 
 
 class RealToolFromWorktreeE2ETest(unittest.TestCase):

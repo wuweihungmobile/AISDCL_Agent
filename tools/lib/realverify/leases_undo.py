@@ -14,7 +14,7 @@ import signal
 import subprocess
 from pathlib import Path
 
-from lib import sandbox_scope
+from lib import link_safe_remove, sandbox_scope
 
 from . import sched
 
@@ -98,7 +98,9 @@ def revoke_worktree(path: str, host: str) -> tuple[bool, str]:
     """`git worktree remove --force`＋`prune`；宿主本身不動。回（已不在登記, 說明）。"""
     if not name_is_ours(path):
         return False, f"拒絕處理非載具前綴的 worktree：{path}"
-    run_git(["worktree", "remove", "--force", path], Path(host))
+    # DEF-200-702：先拆 worktree 內連結（junction 會被 git 穿透刪到目標）；拆不掉不交給 git。
+    if link_safe_remove.remove_worktree(path, lambda a: run_git(a, Path(host)), force=True) is None:
+        return False, "worktree 內連結拆不掉，未移除"
     run_git(["worktree", "prune"], Path(host))
     listed = run_git(["worktree", "list", "--porcelain"], Path(host)).stdout
     norm = lambda s: os.path.normcase(str(s).replace("\\", "/")).rstrip("/")  # noqa: E731

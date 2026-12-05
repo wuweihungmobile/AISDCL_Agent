@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from lib import link_safe_remove
+
 from . import carrier as cr
 from . import outcome
 from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
@@ -460,8 +462,10 @@ def _cleanup_agent(g: cr.Git, branch: str, tip: str, mb: str, home: Path | None)
     if left:
         return left
     wt = agent_worktree(g, branch)
-    if wt:
-        g("worktree", "remove", wt)
+    # DEF-200-702：代理 worktree 的 `.venv` 常是指向主樹的 junction，`git worktree remove` 會穿透
+    # 刪光主 `.venv`；先拆連結，拆不掉就不交給 git、保留 worktree 並記痕跡。
+    if wt and link_safe_remove.remove_worktree(wt, lambda a: g(*a)) is None:
+        outcome.trace(home, branch=branch, step="cleanup_aborted", why="worktree 內連結拆不掉")
     if g("branch", "-d", branch).returncode != 0 and not agent_worktree(g, branch):
         g("update-ref", "-d", f"refs/heads/{branch}", tip)
     return []
