@@ -191,7 +191,7 @@
     "RV-WP23": {"family": "workprogress", "refs": ["E2E-WP-23"], "wp": "R217-E1-planned"},
     "RV-WP30": {"family": "workprogress", "refs": ["E2E-WP-30"], "wp": "R217-E1-planned"},
     "RV-WP31": {"family": "workprogress", "refs": ["E2E-WP-31"], "wp": "R217-E1-planned"},
-    "RV-WP32": {"family": "workprogress", "refs": ["E2E-WP-32"], "wp": "R217-E1-planned"},
+    "RV-WP32": {"family": "workprogress", "refs": ["E2E-WP-32", "REQ-WP-112"], "wp": "R217-E1-planned"},
     "RV-WP34": {"family": "workprogress", "refs": ["E2E-WP-34"], "wp": "R217-E1-planned"},
     "RV-WP36": {"family": "workprogress", "refs": ["E2E-WP-36"], "wp": "R217-E1-planned"},
     "RV-WP42": {"family": "workprogress", "refs": ["E2E-WP-42"], "wp": "R217-E1-planned"},
