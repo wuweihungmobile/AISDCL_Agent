@@ -582,18 +582,18 @@ class TestStatusExitCodeRuntime(unittest.TestCase):
         )
 
     def _task_presence(self, names: tuple[str, ...]) -> str:
-        """回傳 `name=0/1;...` 的 ASCII 快照（0＝不存在、1＝存在），唯讀查詢。"""
+        """`name=0/1;...` 快照（唯讀）。查無才記 0；其他錯誤記 `?` 重查（DEF-200-395）。"""
         name_list = ",".join(f"'{n}'" for n in names)
-        proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command",
-             f"$o = @(); foreach ($n in @({name_list})) {{ "
-             "$t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; "
-             'if ($t) { $o += "$n=1" } else { $o += "$n=0" } }; '
-             'Write-Output ($o -join ";")'],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=30,  # 唯讀查詢，30 秒遠高於正常耗時
-        )
-        self.assertEqual(proc.returncode, 0, f"排程存在性查詢失敗：{proc.stderr}")
+        cmd = (f"$o = @(); foreach ($n in @({name_list})) {{ try {{ $null = Get-ScheduledTask "
+               '-TaskName $n -ErrorAction Stop; $o += "$n=1" } catch { $o += $(if ($_.CategoryInfo.'
+               "Category -eq 'ObjectNotFound') { \"$n=0\" } else { \"$n=?\" }) } }; $o -join ';'")
+        for _ in range(3):  # 高負載下 CIM 偶發失敗被 SilentlyContinue 吞成「不存在」＝假紅的成因
+            proc = subprocess.run(["powershell.exe", "-NoProfile", "-Command", cmd], timeout=30,
+                                  capture_output=True, encoding="utf-8", errors="replace")
+            self.assertEqual(proc.returncode, 0, f"排程存在性查詢失敗：{proc.stderr}")
+            if "?" not in proc.stdout:
+                break
+        self.assertNotIn("?", proc.stdout, f"排程存在性量不到（≠不存在）：{proc.stdout}")
         return proc.stdout.strip()
 
     @staticmethod
