@@ -4525,8 +4525,8 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
      "回歸鎖軌本輪已申報至上限，本列申報 0、全額歸主軌（由 R214 名冊列承接）；"
      "見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
     ("R214", 0,  # round-label-ok r218wpqm
-     "DEF-200-688 補量名額範圍回歸鎖：回歸鎖軌本輪已申報至上限，"
-     "本列申報 0、全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
+     "DEF-200-688 補量名額範圍回歸鎖：回歸鎖軌本輪已申報至上限，本列申報 0、全額歸主軌"
+     "（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
 )
 
 #: 生效輪次＝落地輪（R116）之後的下一輪。**只准調大**——它閘的是一條**減免軌**： round-label-ok
