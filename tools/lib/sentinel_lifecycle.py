@@ -564,7 +564,8 @@ def _live_armed(labels: list[str], since: float, projects_dir=None, oi_ledger=No
 def leak_fence(run, projects_dir: Path | None = None, oi_ledger: Path | None = None):
     """底線防護 ＋ **決定性**排程洩漏判死（M-04 A 面）。`projects_dir`＝逐字稿根目錄的注入縫
     （預設 `claude_home()/projects`；測試不讀真實家目錄）；`oi_ledger`＝OI 事件帳本的注入縫
-    （預設 repo 真帳本）。
+    （預設 repo 真帳本；autopilot clone 內另讀 `AUTOSDD_MAIN_WORKTREE` 指向的主樹帳本——真 driver
+    寫主樹那份，只讀 clone 自己的帳本會把圍籬期間的合法重排誤判成洩漏）。
 
     三件事，會讓 rc 變非零的只有第二件：
 

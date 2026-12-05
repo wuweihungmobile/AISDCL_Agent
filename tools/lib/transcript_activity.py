@@ -319,25 +319,41 @@ def sessions_active_since(sids, since_epoch: float, projects_dir: Path | None = 
 OI_LEDGER_REL = "docs/06_quality/OpenItems_Event_Ledger.jsonl"
 
 
+#: autopilot 的獨立 clone 內，真 driver 寫的是 `--root` 指向的主工作樹帳本、不是 clone 自己那份；
+#: carrier 注入此變數（值＝主樹絕對路徑，與 `autopilot/carrier.py::MAIN_TREE_ENV` 字面相等，
+#: `LeakFenceTest` 文字鎖）。未設＝只讀本 repo 帳本。
+MAIN_TREE_ENV = "AUTOSDD_MAIN_WORKTREE"
+
+
+def _oi_ledgers() -> list[Path]:
+    """預設要讀的 OI 帳本：本 repo 帳本，加 `MAIN_TREE_ENV` 指向且不同的主樹帳本。"""
+    own = Path(__file__).resolve().parents[2] / OI_LEDGER_REL
+    main = os.environ.get(MAIN_TREE_ENV, "").strip()
+    extra = Path(main) / OI_LEDGER_REL if main else None
+    return [own] if extra is None or extra == own else [own, extra]
+
+
 def driver_rearmed_since(labels, since_epoch: float, ledger: Path | None = None) -> set[str]:
     """DEF-200-649：`labels` 中 `since_epoch` 之後由真 driver 在 OI 事件帳本（`ledger`）登記
     重排者（`ev=drive`、`by=driver:*`、`task`＝該 label）。OpenItem label 沒有 session id，
-    進不了 `sessions_active_since`；測試種的假 job 不寫真帳本。讀不到／壞行 ⇒ 不算。"""
-    path = ledger or Path(__file__).resolve().parents[2] / OI_LEDGER_REL
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return set()
+    進不了 `sessions_active_since`；測試種的假 job 不寫真帳本。讀不到／壞行 ⇒ 不算。
+    `ledger` 缺省＝`_oi_ledgers()`（本 repo ＋ autopilot clone 時的主樹帳本）；明給則只讀它。"""
     hit: set[str] = set()
-    for line in lines:
+    for path in [ledger] if ledger else _oi_ledgers():
         try:
-            ev = json.loads(line)
-            ok = (ev["ev"] == "drive" and ev["task"] in labels and ev["by"].startswith("driver:")
-                  and datetime.fromisoformat(ev["ts"]).timestamp() >= since_epoch)
-        except (ValueError, KeyError, TypeError, AttributeError):
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
             continue
-        if ok:
-            hit.add(ev["task"])
+        for line in lines:
+            try:
+                ev = json.loads(line)
+                ok = (ev["ev"] == "drive" and ev["task"] in labels
+                      and ev["by"].startswith("driver:")
+                      and datetime.fromisoformat(ev["ts"]).timestamp() >= since_epoch)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            if ok:
+                hit.add(ev["task"])
     return hit
 
 

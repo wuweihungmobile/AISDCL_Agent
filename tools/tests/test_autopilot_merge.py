@@ -503,6 +503,7 @@ class CarrierTest(unittest.TestCase):
         self.assertEqual(res.verdict, "ok", res)
         env, marked, has_env = suite.envs[-1]
         self.assertEqual(env["AUTOSDD_LOCAL_ENV_FILE"], str(w.main / ".env"))
+        self.assertEqual(env["AUTOSDD_MAIN_WORKTREE"], str(w.main))
         self.assertTrue(marked)
         self.assertFalse(has_env, "clone 根不得有 .env")
         # 縫：帶入步驟跳過該項 ⇒ divergence、全套 0 次

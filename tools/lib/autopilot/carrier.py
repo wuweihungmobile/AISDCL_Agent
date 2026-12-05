@@ -23,6 +23,7 @@ CARRIER_LOCAL_STATE: tuple[tuple[str, str], ...] = (
 )
 CLONE_MARK = Path(".git") / "autopilot-clone"
 ENV_OVERRIDE = "AUTOSDD_LOCAL_ENV_FILE"
+MAIN_TREE_ENV = "AUTOSDD_MAIN_WORKTREE"  # 與 transcript_activity.MAIN_TREE_ENV 字面相等（文字鎖）
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -256,6 +257,7 @@ def carrier_env(
         [str(clone / "AutoClaude"), str(clone / "tools"), env.get("PYTHONPATH", "")]
     ).strip(os.pathsep)
     env["PYTHONUTF8"], env["PYTHONIOENCODING"] = "1", "utf-8"
+    env[MAIN_TREE_ENV] = str(main)  # 圍籬的 OI driver 重排豁免唯讀讀主樹帳本（真 driver 寫那裡）
     if env_override:
         env[ENV_OVERRIDE] = str(main / ".env")
     else:

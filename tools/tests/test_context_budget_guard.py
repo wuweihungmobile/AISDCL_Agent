@@ -15047,6 +15047,31 @@ class LeakFenceTest(unittest.TestCase):
         self.assertIn(f'LEDGER_REL = "{transcript_activity.OI_LEDGER_REL}"',
                       params.read_text(encoding="utf-8"))
 
+    def test_the_main_worktree_oi_ledger_is_read_too_inside_an_autopilot_clone(self) -> None:
+        """clone 內真 driver 寫主樹帳本：變數未設＝舊行為（判死）；設了且有 driver 事件＝豁免；
+        `by` 非 driver 或指向無帳本目錄＝仍判死；carrier 常數字面相等。"""
+        import transcript_activity as ta  # noqa: PLC0415
+
+        label = "AutoSDD_OpenItem_OI-20261120-003_209912312359"
+        main = _tmpdir(self, "leak-fence-main-")
+        ledger = main / ta.OI_LEDGER_REL
+        ledger.parent.mkdir(parents=True)
+        since = datetime.now(UTC).timestamp() - 5
+        for by, env_value, want in (("driver:OI-20261120-003", None, set()),
+                                    ("driver:OI-20261120-003", str(main), {label}),
+                                    ("human", str(main), set()),
+                                    ("driver:OI-20261120-003", str(main / "nope"), set())):
+            stamp = datetime.now(UTC).isoformat()
+            ledger.write_text(json.dumps({"ev": "drive", "by": by, "ts": stamp, "task": label}),
+                              encoding="utf-8")
+            env = {} if env_value is None else {ta.MAIN_TREE_ENV: env_value}
+            with self.subTest(by=by, env=env_value), unittest.mock.patch.dict(os.environ, env):
+                if env_value is None:
+                    os.environ.pop(ta.MAIN_TREE_ENV, None)
+                self.assertEqual(ta.driver_rearmed_since([label], since), want)
+        carrier = Path(ta.__file__).parent / "autopilot" / "carrier.py"
+        self.assertIn(f'MAIN_TREE_ENV = "{ta.MAIN_TREE_ENV}"', carrier.read_text(encoding="utf-8"))
+
     def test_unmeasurable_enumeration_is_said_out_loud_and_never_reds(self) -> None:
         """控制組（fail-open）：`list_jobs()` 回 `None`＝量不到 ⇒ **不判死**（沒有證據不能
         扣帽子，同 `_arm_sentinel` 對 `None` 的既有紀律），但必須出聲說「量不到」——把它
