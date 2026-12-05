@@ -1,6 +1,7 @@
 """結果帳判讀（TCS-WorkProgress REQ-WP-82）：哪些帳列對哪個案例「有效」、PASS 還要過哪些條件。
 
-判讀規則（單一實作；`tools/lib/openitems/evidence.py::realverify_pass` 對 OIR 結案的判讀介面不變、規則同源）：
+判讀規則（單一實作；`tools/lib/openitems/evidence.py::realverify_pass` 委派本檔 `judge`，OI 結案與覆蓋帳
+同一判準，REQ-WP-105；對帳另要求驅動器身分，REQ-WP-106）：
   1. 新格式（≥8 欄）只認第 8 欄「執行案例」列出的 id；舊 7 欄只在「選取」恰為該單一案例 id 時有效，
      `family=…`／`all` 舊列一律不算（無從得知 long 案例有沒有被篩掉——舊判讀的假綠）。
   2. 有效列：結果 pass 且 id 不在失敗案例欄 ⇒ pass；id 在失敗案例欄 ⇒ fail；其餘（別人失敗而本案沒列失敗）不採信。
@@ -145,12 +146,14 @@ def load_oir(root: Path) -> list[dict]:
     out: list[dict] = []
     if not p.is_file():
         return out
-    for ln in p.read_text(encoding="utf-8", errors="replace").splitlines():
+    # `seq`＝行號（1 起算、與 openitems.ledger.read_events 同算法）：drive_seq 指向 drive 的 seq
+    for seq, ln in enumerate(p.read_text(encoding="utf-8", errors="replace").split("\n"), start=1):
         try:
             ev = json.loads(ln)
         except ValueError:
             continue
         if isinstance(ev, dict):
+            ev["seq"] = seq
             out.append(ev)
     return out
 
@@ -178,30 +181,64 @@ def _applies(row: Row, cid: str) -> bool:
     return row.selection == cid
 
 
-def oir_reconciles(row: Row, cid: str, min_wall: float, oir: list[dict]) -> bool:
-    """存在 `attempt(pass)` 引此帳列（時間戳＋案例 id），且同 drive_seq 的 start 夠早、跨度夠長。"""
-    for att in oir:
-        if att.get("ev") != "attempt" or att.get("result") != "pass":
-            continue
-        evid = str(att.get("evidence", ""))
-        if row.ts_text not in evid or cid not in evid:
-            continue
-        seq, item = att.get("drive_seq"), att.get("id")
+def _identity_problem(att: dict, st: dict, oir: list[dict]) -> str:
+    """REQ-WP-106：對帳要驅動器身分——`by` 皆 `driver:`、start 帶 pid／proc_start、drive 帶 credential。"""  # noqa: E501
+    for who, ev in (("attempt", att), ("start", st)):
+        if not str(ev.get("by", "")).startswith("driver:"):
+            return f"{who}.by={ev.get('by', '缺')!r} 不是 driver:（手跑或非驅動器）"
+    miss = [k for k in ("pid", "proc_start") if not st.get(k)]
+    if miss:
+        return f"start 缺 {','.join(miss)}"
+    drv = [d for d in oir if d.get("ev") == "drive" and d.get("id") == st.get("id")
+           and d.get("seq") == st.get("drive_seq")]
+    if not any(str(d.get("credential") or "").strip() for d in drv):
+        return "drive 事件缺排程器 credential"
+    return ""
+
+
+def reconcile_problem(row: Row, cid: str, min_wall: float, oir: list[dict],
+                      attest: dict | None = None, now: datetime | None = None) -> str:
+    """對帳不成立的原因；空字串＝成立。
+
+    `attest`＝驅動器「本次執行」的 `start` 事件：此刻 `attempt` 還沒寫，以它代表待寫的
+    `attempt(pass)`（`by`＝start.by、時間＝`now`，視為引用此帳列）參與對帳，免得先有雞還是先有蛋。"""
+    events = [*oir, attest] if attest else list(oir)
+    pending = {"ev": "attempt", "result": "pass", "id": attest["id"], "by": attest.get("by"),
+               "drive_seq": attest.get("drive_seq"), "evidence": f"{row.ts_text} {cid}",
+               "ts": (now or datetime.now().astimezone()).isoformat()} if attest else None
+    cands = [a for a in oir if a.get("ev") == "attempt" and a.get("result") == "pass"
+             and row.ts_text in str(a.get("evidence", "")) and cid in str(a.get("evidence", ""))]
+    why = "OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）"
+    for att in [*cands, *([pending] if pending else [])]:
         a_ts = parse_ts(att.get("ts"))
-        for st in oir:
-            if st.get("ev") != "start" or st.get("id") != item or st.get("drive_seq") != seq:
-                continue
+        for st in (s for s in events if s.get("ev") == "start" and s.get("id") == att.get("id")
+                   and s.get("drive_seq") == att.get("drive_seq")):
             s_ts = parse_ts(st.get("ts"))
-            if a_ts and s_ts and (row.ts - s_ts).total_seconds() >= row.seconds \
-                    and (a_ts - s_ts).total_seconds() >= min_wall:
-                return True
-    return False
+            if not (a_ts and s_ts):
+                continue
+            if (row.ts - s_ts).total_seconds() < row.seconds \
+                    or (a_ts - s_ts).total_seconds() < min_wall:
+                why = "OIR 對帳時間不足（start 太晚或跨度小於 MIN_WALL_SECONDS）"
+                continue
+            miss = _identity_problem(att, st, oir)
+            if not miss:
+                return ""
+            why = f"OIR 對帳缺驅動器身分：{miss}"
+    return why
 
 
-def judge(cid: str, rows: list[Row], meta: dict, oir: list[dict]) -> dict:
-    """回 `{result: pass|fail|none, reason, last_pass: Row|None, last: Row|None}`。
+def oir_reconciles(row: Row, cid: str, min_wall: float, oir: list[dict],
+                   attest: dict | None = None, now: datetime | None = None) -> bool:
+    return not reconcile_problem(row, cid, min_wall, oir, attest, now)
 
-    `result=none`＝沒有任何有效帳列；`fail` 也涵蓋「有 pass 列但條件不符」（reason 說明）。"""
+
+def judge(cid: str, rows: list[Row], meta: dict, oir: list[dict], attest: dict | None = None,
+          now: datetime | None = None) -> dict:
+    """單一案例判讀的唯一入口（覆蓋帳與 OI 結案共用，REQ-WP-105）。
+
+    回 `{result: pass|fail|none, reason, last_pass: Row|None, last: Row|None}`。
+    `result=none`＝沒有任何有效帳列；`fail` 也涵蓋「有 pass 列但條件不符」（reason 說明）。
+    `attest`／`now`：驅動器本次 `start` 事件與當下時間，見 `reconcile_problem`。"""
     last = last_pass = None
     verdict, reason = "none", ""
     for row in sorted((r for r in rows if r.trusted and _applies(r, cid)), key=lambda r: r.ts):
@@ -210,7 +247,7 @@ def judge(cid: str, rows: list[Row], meta: dict, oir: list[dict]) -> dict:
             continue
         if row.result != "pass":
             continue
-        why = _unqualified(cid, row, meta, oir)
+        why = _unqualified(cid, row, meta, oir, attest, now)
         last = row
         if why:
             verdict, reason = "fail", f"pass 列不算：{why}"
@@ -219,7 +256,8 @@ def judge(cid: str, rows: list[Row], meta: dict, oir: list[dict]) -> dict:
     return {"result": verdict, "reason": reason, "last_pass": last_pass, "last": last}
 
 
-def _unqualified(cid: str, row: Row, meta: dict, oir: list[dict]) -> str:
+def _unqualified(cid: str, row: Row, meta: dict, oir: list[dict], attest: dict | None = None,
+                 now: datetime | None = None) -> str:
     have = evidence_map(row.evidence.split("; "))  # 證據欄＝各證據項以「; 」連接（ledger.append_row）  # noqa: E501
     miss = [k for k in meta.get("asserts", ()) if k not in have]
     if miss:
@@ -236,6 +274,5 @@ def _unqualified(cid: str, row: Row, meta: dict, oir: list[dict]) -> str:
         due = parse_ts(meta.get("due")) if meta.get("due") else None
         if kind == "observe" and due is not None and row.ts < due:
             return f"帳列時間早於 due {meta['due']}"
-        if not oir_reconciles(row, cid, float(meta.get("min_wall") or 0), oir):
-            return "OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）"
+        return reconcile_problem(row, cid, float(meta.get("min_wall") or 0), oir, attest, now)
     return ""

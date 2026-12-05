@@ -76,6 +76,11 @@ def _do_close(a, params, now) -> list[dict]:
                 raise oi_ledger.Reject([why])
             proof = why
         else:
+            case = (item.get("check") or {}).get("realverify")
+            kind = evidence.case_kind(case) if case else "normal"
+            if kind in ("long", "soak", "observe"):
+                raise oi_ledger.Reject([f"{case} 是 {kind} 案例："
+                                        "此案例只能由驅動器結案（手跑不計入覆蓋）"])
             ok, proof = evidence.run_check(item, a.root, now)
             if not ok:
                 raise _CheckFailed(proof)

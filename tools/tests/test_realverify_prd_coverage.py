@@ -138,6 +138,16 @@ def _row(
     return "| " + " | ".join(cells) + f" | {cl.seal_of(cells)} |\n"
 
 
+def _driver_chain(start: str, att: str, evid: str, item: str = "OI-1") -> list[dict]:
+    """drive(帶 credential)→start(帶 pid／proc_start)→attempt，`by` 皆 `driver:`（REQ-WP-106）"""
+    who = {"by": "driver:t", "id": item}
+    return [
+        {"ev": "drive", "seq": 1, "credential": "c", **who},
+        {"ev": "start", "drive_seq": 1, "ts": start, "pid": 1, "proc_start": "T", **who},
+        {"ev": "attempt", "result": "pass", "drive_seq": 1, "ts": att, "evidence": evid, **who},
+    ]
+
+
 def _parse(text: str, legacy_rows: int = 0) -> list:
     """解析帳本；前 `legacy_rows` 列視為凍結舊格式（以其整段摘要豁免封印）。"""
     lines = [ln for ln in text.splitlines() if ln.startswith("| 20")]
@@ -318,17 +328,7 @@ class Synthetic(unittest.TestCase):
         ev = f"docs/06_quality/RealVerify_Result_Ledger.md {ts} RV-L"
 
         def oir(start: str, att: str, evid: str = ev) -> list[dict]:
-            return [
-                {"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": start},
-                {
-                    "ev": "attempt",
-                    "id": "OI-1",
-                    "result": "pass",
-                    "drive_seq": 1,
-                    "ts": att,
-                    "evidence": evid,
-                },
-            ]
+            return _driver_chain(start, att, evid)
 
         self.assertEqual(cl.judge("RV-L", rows, meta, [])["result"], "fail")  # (a)
         self.assertEqual(
@@ -435,17 +435,9 @@ class Synthetic(unittest.TestCase):
     def test_p3_2_judge_rechecks_waits_seconds_against_designed(self):
         meta = {"kind": "long", "min_wall": 100, "designed": 200, "asserts": ()}
         ts = "2026-11-20T04:00:00Z"
-        oir = [
-            {"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": "2026-11-20T03:55:00Z"},
-            {
-                "ev": "attempt",
-                "id": "OI-1",
-                "result": "pass",
-                "drive_seq": 1,
-                "ts": ts,
-                "evidence": f"docs/06_quality/RealVerify_Result_Ledger.md {ts} RV-L",
-            },
-        ]
+        oir = _driver_chain(
+            "2026-11-20T03:55:00Z", ts, f"docs/06_quality/RealVerify_Result_Ledger.md {ts} RV-L"
+        )
 
         def verdict(evidence: str) -> dict:
             return cl.judge(
@@ -535,17 +527,7 @@ class DriverCoverageHook(unittest.TestCase):
             oir.write_text(
                 "\n".join(
                     json.dumps(e)
-                    for e in (
-                        {"ev": "start", "id": "OI-1", "drive_seq": 1, "ts": "2026-11-20T03:55:00Z"},
-                        {
-                            "ev": "attempt",
-                            "id": "OI-1",
-                            "result": "pass",
-                            "drive_seq": 1,
-                            "ts": ts,
-                            "evidence": ev,
-                        },
-                    )
+                    for e in _driver_chain("2026-11-20T03:55:00Z", ts, ev)
                 )
                 + "\n",
                 encoding="utf-8",

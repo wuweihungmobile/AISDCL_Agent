@@ -10,6 +10,7 @@ WHY：驅動器是「還有什麼沒做完」真的被做完的唯一手腳，�
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -26,10 +27,18 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
-from lib.openitems import drive, driver_run, evidence, schedcache, throttle  # noqa: E402
+from lib.openitems import (  # noqa: E402
+    drive,
+    driver_run,
+    evidence,
+    schedcache,
+    throttle,
+    verbs,  # noqa: E402
+)
 from lib.openitems import ledger as oi_ledger  # noqa: E402
 from lib.openitems import params as oi_params  # noqa: E402
 from lib.openitems.fold import fold  # noqa: E402
+from lib.realverify import coverage_ledger as cl  # noqa: E402
 from lib.realverify.coverage_ledger import seal_of  # noqa: E402
 
 
@@ -762,6 +771,257 @@ class CaseInfoTest(unittest.TestCase):
         self.assertEqual((info.kind, info.wall_minutes, info.sources), ("soak", 360, ("a.py",)))
         self.assertEqual(drive.case_info("RV-L", reg).wall_minutes, 180)
         self.assertEqual(drive.case_info("RV-nope", reg), drive.CaseInfo())
+
+
+LONG = {"kind": "long", "min_wall": 600, "designed": None, "asserts": ()}
+S0 = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+def _stamp(sec: float) -> str:
+    return (S0 + timedelta(seconds=sec)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _chain(*, by_att="driver:t", by_start="driver:t", pid=1, proc="T", cred="c", attempt=True):
+    """合成 OIR：drive → start(S0) → attempt(S0+720s)，引帳列 `_stamp(700)`。"""
+    ev = [{"ev": "drive", "id": "OI-1", "seq": 1, "by": "human", "ts": _stamp(-60),
+           "task": "t", "credential": cred, "at": _stamp(0)},
+          {"ev": "start", "id": "OI-1", "seq": 2, "by": by_start, "ts": _stamp(0), "drive_seq": 1,
+           "pid": pid, "proc_start": proc, "budget_minutes": 60}]
+    if attempt:
+        ev.append({"ev": "attempt", "id": "OI-1", "seq": 3, "by": by_att, "ts": _stamp(720),
+                   "n": 1, "drive_seq": 1, "result": "pass", "evidence": f"x {_stamp(700)} RV-X"})
+    return ev
+
+
+def _row(cid="RV-X", secs=600.0, result="pass", failed="-", evid="-", at=700):
+    return cl.Row(_stamp(at), S0 + timedelta(seconds=at), cid, result,
+                  frozenset(failed.split(",")) - {"-"}, evid, secs, frozenset({cid}), True)
+
+
+class DriverIdentityJudgeTest(unittest.TestCase):
+    """REQ-WP-106／AT-WP-100：對帳要驅動器身分（`by`／pid／proc_start／credential）。"""
+
+    def verdict(self, **kw):
+        return cl.judge("RV-X", [_row()], LONG, _chain(**kw))
+
+    def test_full_driver_chain_passes(self):  # (d)
+        self.assertEqual(self.verdict()["result"], "pass")
+
+    def test_attempt_by_human_or_sid_is_not_a_pass(self):  # (a)
+        for who in ("human", "sid:abc"):
+            with self.subTest(who=who):
+                got = self.verdict(by_att=who)
+                self.assertEqual(got["result"], "fail")
+                self.assertIn("attempt.by", got["reason"])
+
+    def test_start_without_pid_or_proc_start_is_not_a_pass(self):  # (b)
+        for kw, miss in (({"pid": 0}, "pid"), ({"proc": ""}, "proc_start")):
+            with self.subTest(miss=miss):
+                got = self.verdict(**kw)
+                self.assertEqual(got["result"], "fail")
+                self.assertIn(miss, got["reason"])
+
+    def test_drive_without_scheduler_credential_is_not_a_pass(self):  # (c)
+        for cred in ("", "  ", None):
+            with self.subTest(cred=cred):
+                got = self.verdict(cred=cred)
+                self.assertEqual(got["result"], "fail")
+                self.assertIn("credential", got["reason"])
+
+    def test_driver_start_but_manual_attempt_is_not_a_pass(self):  # (e)
+        got = self.verdict(by_att="human")
+        self.assertIn("attempt.by", got["reason"])
+        self.assertEqual(self.verdict(by_start="human", by_att="driver:t")["result"], "fail")
+
+
+class AttestJudgeTest(unittest.TestCase):
+    """REQ-WP-105／AT-WP-99：驅動器首次判定（尚無 attempt）以本次 start 當待寫 attempt。"""
+
+    def test_attest_makes_the_first_judgement_pass_and_no_attest_does_not(self):
+        oir = _chain(attempt=False)
+        start = oir[1]
+        now = S0 + timedelta(seconds=720)
+        self.assertEqual(cl.judge("RV-X", [_row()], LONG, oir)["result"], "fail")
+        self.assertEqual(cl.judge("RV-X", [_row()], LONG, oir, start, now)["result"], "pass")
+
+    def test_attest_from_a_manual_start_still_fails(self):
+        oir = _chain(attempt=False, by_start="human")
+        got = cl.judge("RV-X", [_row()], LONG, oir, oir[1], S0 + timedelta(seconds=720))
+        self.assertEqual(got["result"], "fail")
+
+
+class SameSourceTest(unittest.TestCase):
+    """AT-WP-99：`realverify_pass` 與 `coverage_ledger.judge` 同一判準（不得各自判讀）。"""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="oi_same_"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def both(self, meta, *, result="pass", failed="-", secs="600", evid="-", oir=None, at=700):
+        cells = [_stamp(at), "RV-X", result, "1", failed, evid, secs, "RV-X"]
+        rv = self.root / evidence.RV_LEDGER_REL
+        rv.parent.mkdir(parents=True, exist_ok=True)
+        rv.write_text(sealed_line(cells), encoding="utf-8")
+        log = self.root / cl.OIR_REL
+        log.write_text("".join(json.dumps(e) + "\n" for e in (oir or [])), encoding="utf-8")
+        with mock.patch.object(evidence.coverage_sources, "case_meta", return_value=meta):
+            via_evidence = evidence.realverify_pass(self.root, "RV-X", S0 - timedelta(days=1))
+            via_judge = cl.judge("RV-X", cl.load_rows(self.root), meta, cl.load_oir(self.root))
+        self.assertEqual(via_evidence is not None, via_judge["result"] == "pass")
+        return via_judge["result"]
+
+    def test_every_kind_and_variant_gives_the_same_verdict(self):
+        normal = {"kind": "normal", "asserts": ("k",)}
+        soak = {"kind": "soak", "min_wall": 600, "designed": None, "asserts": ()}
+        early = {"kind": "observe", "min_wall": 600, "asserts": (), "due": _stamp(900)}
+        ripe = {**early, "due": _stamp(100)}
+        table = [("normal pass", normal, {"evid": "k=1"}, "pass"),
+                 ("normal 缺斷言鍵", normal, {"evid": "-"}, "fail"),
+                 ("normal 失敗列", normal,
+                  {"result": "fail", "failed": "RV-X", "evid": "k=1"}, "fail"),
+                 ("long 手跑", LONG, {}, "fail"),
+                 ("long 驅動器", LONG, {"oir": _chain()}, "pass"),
+                 ("soak 秒數不足", soak, {"secs": "100", "oir": _chain()}, "fail"),
+                 ("soak 驅動器", soak, {"oir": _chain()}, "pass"),
+                 ("observe 早於 due", early, {"oir": _chain()}, "fail"),
+                 ("observe 到期後", ripe, {"oir": _chain()}, "pass")]
+        for name, meta, kw, want in table:
+            with self.subTest(name):
+                self.assertEqual(self.both(meta, **kw), want)
+
+    def test_evidence_module_has_no_judgement_code_of_its_own(self):
+        import ast  # noqa: PLC0415
+        tree = ast.parse(Path(evidence.__file__).read_text(encoding="utf-8"))
+        banned = {"min_wall", "asserts", "MIN_WALL_SECONDS", "ASSERTS", "evidence_map",
+                  "waited_problem", "oir_reconciles"}
+        seen = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        seen |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+        seen |= {n.value for n in ast.walk(tree)
+                 if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        self.assertEqual(seen & banned, set())
+
+
+class ManualCloseTest(DriverCase):
+    """REQ-WP-105／AT-WP-98：人工 close 遇 long／soak／observe 一律拒；normal 仍須 judge 通過。"""
+
+    def close(self, item_id: str):
+        a = types.SimpleNamespace(id=item_id, by="human", evidence=None, projects_dir=None,
+                                  root=self.root)
+        return verbs._do_close(a, self.params, self.clock())
+
+    def test_long_soak_observe_are_refused_and_ledger_gains_no_close(self):
+        for kind in ("long", "soak", "observe"):
+            with self.subTest(kind=kind):
+                item_id = self.open_item(check={"realverify": "RV-X"})
+                meta = {"kind": kind, "min_wall": 600, "asserts": ()}
+                with mock.patch.object(evidence.coverage_sources, "case_meta", return_value=meta):
+                    with self.assertRaises(oi_ledger.Reject) as ctx:
+                        self.close(item_id)
+                self.assertIn("此案例只能由驅動器結案", "；".join(ctx.exception.problems))
+                self.assertEqual(self.evs(item_id, "close"), [])
+
+    def _normal(self, evid: str) -> str:
+        item_id = self.open_item(check={"realverify": "RV-X"})
+        stamp = self.clock().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        path = self.root / evidence.RV_LEDGER_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(sealed_line([stamp, "RV-X", "pass", "1", "-", evid, "3", "RV-X"]),
+                        encoding="utf-8")
+        self.clock.t += timedelta(minutes=1)
+        return item_id
+
+    def test_normal_case_with_trusted_pass_closes_and_missing_assert_is_refused(self):
+        meta = {"kind": "normal", "asserts": ("k",)}
+        with mock.patch.object(evidence.coverage_sources, "case_meta", return_value=meta):
+            good = self._normal("k=1")
+            self.assertEqual(self.close(good)[0]["ev"], "close")
+            bad = self._normal("-")
+            with self.assertRaises(verbs._CheckFailed):
+                self.close(bad)
+
+    def test_a_manually_closed_case_can_be_opened_again(self):  # AT-WP-101 的帳本面
+        meta = {"kind": "normal", "asserts": ()}
+        with mock.patch.object(evidence.coverage_sources, "case_meta", return_value=meta):
+            first = self._normal("-")
+            self.close(first)
+            again = self.open_item(check={"realverify": "RV-X"}, minutes=5)
+        self.assertNotEqual(first, again)
+        self.assertEqual(self.item(first)["state"], "closed")
+        self.assertEqual(self.item(again)["state"], "open")
+
+
+class LongCaseDriverTest(DriverCase):
+    """AT-WP-99 首次判定／E2E 面：驅動器跑 long 案例，帳本帶全套身分欄；手跑列不使其結案。"""
+
+    META = {"kind": "long", "min_wall": 600, "designed": None, "asserts": (), "long": True}
+
+    def real_root(self):
+        """沙盒根會退認 stdout 末行（既有行為）；要驗帳列對帳就讓本根冒充真 repo 根。"""
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(driver_run, "_TOOLS", self.root / "tools"))
+        stack.enter_context(mock.patch.object(evidence.coverage_sources, "case_meta",
+                                              return_value=self.META))
+        return stack
+
+    def runner(self, secs: int):
+        def run(argv, timeout_s, env, cwd):
+            self.clock.t += timedelta(seconds=secs)
+            path = Path(self.root) / evidence.RV_LEDGER_REL
+            path.parent.mkdir(parents=True, exist_ok=True)
+            stamp = self.clock().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            with path.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(sealed_line([stamp, "RV-L1", "pass", "1", "-", "-", str(secs),
+                                          "RV-L1"]))
+            return 0, "REALVERIFY_VERDICT=pass"
+        return run
+
+    def test_driver_pass_closes_a_long_case_through_attest(self):
+        item_id = self.open_item()
+        self.drive_item(item_id)
+        with self.real_root():
+            line = self.fire(item_id, self.deps(run=self.runner(700)))
+        self.assertIn("OPENITEMS_DRIVER=pass", line)
+        start = self.evs(item_id, "start")[0]
+        self.assertTrue(start["pid"] and start["proc_start"])
+        self.assertTrue(self.evs(item_id, "drive")[0]["credential"])
+        self.assertEqual(self.item(item_id)["state"], "closed")
+
+    def test_driver_without_process_identity_cannot_close_a_long_case(self):
+        item_id = self.open_item()
+        self.drive_item(item_id)
+        deps = self.deps(run=self.runner(700), identity=lambda _p: "")
+        with self.real_root():
+            line = self.fire(item_id, deps)
+        self.assertIn("OPENITEMS_DRIVER=fail", line)
+        self.assertEqual(self.evs(item_id, "close"), [])
+
+
+class ManualCloseRealProcessTest(unittest.TestCase):
+    """E2E-WP-70② 的真行程面：真 `openitems` 行程對真案例（RV-KW9 long／RV-SK1 soak／RV-OB4
+    observe）人工結案，一律 rc 2、訊息指名驅動器、帳本沒有 close。"""
+
+    def run_cli(self, *args: str):
+        env = {**os.environ, "AUTOSDD_TRACE_DIR": str(self.root / "_trace")}
+        return subprocess.run([sys.executable, str(_REPO / "tools" / "openitems.py"), "--root",
+                               str(self.root), *args], text=True, capture_output=True,
+                              encoding="utf-8", env=env, timeout=120, check=False,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def test_real_process_refuses_manual_close_of_long_soak_observe(self):
+        self.root = make_root()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for case in ("RV-KW9", "RV-SK1", "RV-OB4"):
+            with self.subTest(case=case):
+                opened = self.run_cli("open", "--title", "t", "--source", SRC, "--scope", "s",
+                                      "--kind", "auto", "--check", json.dumps({"realverify": case}),
+                                      "--by", "human")
+                self.assertEqual(opened.returncode, 0, opened.stderr)
+                item_id = opened.stdout.split()[1]
+                closed = self.run_cli("close", item_id, "--by", "human")
+                self.assertEqual(closed.returncode, 2, closed.stderr)
+                self.assertIn("此案例只能由驅動器結案", closed.stderr)
+                text = oi_params.ledger_path(self.root).read_text(encoding="utf-8")
+                self.assertNotIn('"ev":"close"', text.replace(" ", ""))
 
 
 if __name__ == "__main__":

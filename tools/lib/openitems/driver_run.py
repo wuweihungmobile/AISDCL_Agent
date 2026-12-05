@@ -62,7 +62,8 @@ def _rule_ok(check: dict, rc: int, out: str) -> bool:
     return rc == 0 if rule == "rc0" else bool(re.search(rule[6:], out))
 
 
-def _judge(item: dict, root: Path, rc: int, out: str, now: datetime) -> tuple[bool, str]:
+def _judge(item: dict, root: Path, rc: int, out: str, now: datetime,
+           attest: dict | None = None) -> tuple[bool, str]:
     """執行結果→`(通過, 證據或失敗理由)`。realverify 案例：子行程 rc 0 且帳本有晚於 open 的
     pass 列；
     帳本在別的根（沙盒）時退認 `REALVERIFY_VERDICT=pass` 末行（誠實標出證據不是帳列）。"""
@@ -70,7 +71,7 @@ def _judge(item: dict, root: Path, rc: int, out: str, now: datetime) -> tuple[bo
     if "realverify" not in check:
         return _rule_ok(check, rc, out), f"argv rc={rc} pass={check['pass']} {_tail(out)}".strip()
     ok_run = rc == 0 and "REALVERIFY_VERDICT=pass" in out
-    ok_row, proof = evidence.run_check(item, root, now)
+    ok_row, proof = evidence.run_check(item, root, now, attest)  # attest＝本次 start
     if ok_run and ok_row:
         return True, proof
     if ok_run and Path(root).resolve() != _TOOLS.parent.resolve():
@@ -185,9 +186,9 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
         return {"ev": name, "id": item_id, "by": who, "ts": stamp, **fields}
 
     guard.update(seq=d["seq"], n=n, who=who)  # 從這裡起，任何例外都由 run_driver 補 attempt
-    oi_ledger.append(root, lambda _e: [event(
-        "start", drive_seq=d["seq"], pid=deps.pid, proc_start=deps.identity(deps.pid) or "",
-        budget_minutes=budget)])
+    start_ev = event("start", drive_seq=d["seq"], pid=deps.pid,
+                     proc_start=deps.identity(deps.pid) or "", budget_minutes=budget)
+    oi_ledger.append(root, lambda _e: [start_ev])
     schedcache.refresh(params, deps.backend, now)
     if deps.stale is not None:
         try:
@@ -249,7 +250,7 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
         if held:
             throttle.release(lane, deps.pid)
     end = deps.now()
-    ok, proof = _judge(item, root, rc, out, end)
+    ok, proof = _judge(item, root, rc, out, end, start_ev)
     exhausted = n >= params["max_attempts"]
     if ok:
         oi_ledger.append(root, lambda _e: [attempt("pass", proof), event("close", evidence=proof)])

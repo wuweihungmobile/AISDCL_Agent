@@ -16,7 +16,8 @@ from datetime import datetime
 from pathlib import Path
 
 from lib import platform_utils, transcript_activity
-from lib.realverify.coverage_ledger import Row, load_rows
+from lib.realverify import coverage_sources
+from lib.realverify.coverage_ledger import Row, judge, load_oir, load_rows
 
 from .ledger import parse_ts
 
@@ -75,19 +76,23 @@ def human_proof(evidence: str, projects_dir: Path | None = None) -> tuple[bool, 
     return True, f"{sid} L{line_no}"
 
 
-def realverify_pass(root: Path, case: str, since: datetime) -> tuple[datetime, str] | None:
-    """RealVerify 帳裡 `case` 最近一次晚於 `since` 的 pass 列；沒有回 `None`。
+def case_kind(case: str) -> str:
+    """案例宣告的種類（normal／long／soak／observe）；未登記的案例視為 normal。"""
+    return coverage_sources.case_meta(case).get("kind") or "normal"
 
-    新格式（≥8 欄）只認第 8 欄「執行案例」列出的 id；舊 7 欄只在「選取」恰為該單一案例 id 時有效
-    （`family=…`／`all` 舊列不算）。只認可信列（第 9 欄封印吻合或凍結舊格式前綴；DEF-200-680）。"""
-    best: tuple[datetime, str] | None = None
-    for row in trusted_pass_rows(root):  # 封印判準與 coverage 同一份：手寫／改過的列不算
-        if row.ts <= since:
-            continue
-        ran = row.executed if row.executed is not None else {row.selection}
-        if case in ran and case not in row.failed and (best is None or row.ts > best[0]):
-            best = (row.ts, f"{RV_LEDGER_REL} {row.ts_text} {case}")
-    return best
+
+def realverify_pass(root: Path, case: str, since: datetime, attest: dict | None = None,
+                    now: datetime | None = None) -> tuple[datetime, str] | None:
+    """RealVerify 帳裡 `case` 通過判準、晚於 `since` 的最近 pass 列；沒有回 `None`。
+
+    判準全在 `coverage_ledger.judge`（與覆蓋帳同源，REQ-WP-105）；本函式只負責取 meta／帳列／OIR
+    並把結果翻成 `(時間, 證據)`。`attest`＝驅動器本次 `start` 事件（待寫 attempt 參與對帳）。"""
+    rows = [r for r in load_rows(Path(root)) if r.ts > since]
+    verdict = judge(case, rows, coverage_sources.case_meta(case), load_oir(Path(root)), attest, now)
+    hit = verdict["last_pass"]
+    if verdict["result"] != "pass" or hit is None:
+        return None
+    return hit.ts, f"{RV_LEDGER_REL} {hit.ts_text} {case}"
 
 
 def trusted_pass_rows(root: Path) -> list[Row]:
@@ -95,8 +100,10 @@ def trusted_pass_rows(root: Path) -> list[Row]:
     return [r for r in load_rows(Path(root)) if r.trusted and r.result == "pass"]
 
 
-def run_check(item: dict, root: Path, now: datetime) -> tuple[bool, str]:
-    """auto／observe 項目的 `check` 是否成立；回 `(成立, 證據或失敗理由)`。"""
+def run_check(item: dict, root: Path, now: datetime,
+              attest: dict | None = None) -> tuple[bool, str]:
+    """auto／observe 項目的 `check` 是否成立；回 `(成立, 證據或失敗理由)`。
+    `attest`＝驅動器本次 `start` 事件（只有驅動器自己結案時帶）。"""
     check = item.get("check")
     if not isinstance(check, dict):
         return False, "此項目沒有 check（人工項目請用 --by human 與掌舵者發言座標結案）"
@@ -104,7 +111,7 @@ def run_check(item: dict, root: Path, now: datetime) -> tuple[bool, str]:
     if due is not None and now < due:
         return False, f"尚未到期（due={item['due']}）"
     if "realverify" in check:
-        hit = realverify_pass(root, check["realverify"], parse_ts(item["opened"]))
+        hit = realverify_pass(root, check["realverify"], parse_ts(item["opened"]), attest, now)
         if hit is None or (due is not None and hit[0] < due):
             return False, f"RealVerify 帳沒有晚於 open 的 {check['realverify']} pass 列"
         return True, hit[1]
