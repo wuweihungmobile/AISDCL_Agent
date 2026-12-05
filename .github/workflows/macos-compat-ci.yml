@@ -96,6 +96,7 @@ on:
       - "tools/lib/dev_platform_provenance.py"  # DEF-200-358：dev_start [1/7] git 平台 provenance，tools/tests 消費
       - "tools/lib/sessionctl/**"  # sessionctl（續跑成本選路、過期 session 不續跑）：tools/tests/test_sessionctl_switch.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
+      - "tools/lib/link_safe_remove.py"  # junction-safe worktree 移除唯一入口（DEF-200-702）：tools/tests/test_link_safe_remove.py 消費
       - "tools/autopilot.py"  # autopilot 入口薄殼
       - "tools/lib/realverify/**"  # realverify（真機自驗載具）：tools/tests/test_realverify_lib.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/openitems/**"  # openitems（待驗項目帳 OIR）：tools/tests/test_openitems_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
@@ -631,6 +632,7 @@ on:
       - "tools/lib/dev_platform_provenance.py"  # DEF-200-358：dev_start [1/7] git 平台 provenance，tools/tests 消費
       - "tools/lib/sessionctl/**"  # sessionctl（續跑成本選路、過期 session 不續跑）：tools/tests/test_sessionctl_switch.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
+      - "tools/lib/link_safe_remove.py"  # junction-safe worktree 移除唯一入口（DEF-200-702）：tools/tests/test_link_safe_remove.py 消費
       - "tools/autopilot.py"  # autopilot 入口薄殼
       - "tools/lib/realverify/**"  # realverify（真機自驗載具）：tools/tests/test_realverify_lib.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/openitems/**"  # openitems（待驗項目帳 OIR）：tools/tests/test_openitems_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
