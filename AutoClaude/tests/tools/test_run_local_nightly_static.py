@@ -2625,6 +2625,22 @@ def test_pg_contract_selection_covers_alembic_migration_contracts(ps1_content: s
     )
 
 
+def test_pg_e2e_alembic_runs_via_python_m_with_toolchain_preflight(ps1_content: str) -> None:
+    """DEF-200-689：pg-e2e 的 alembic 必須走 `python -m alembic` 並先 preflight 整條 PG 工具鏈。
+
+    WHY：根層 .venv 依 ONBOARDING §5 只裝 `.[dev,notifications]`，`alembic.exe` 殼不存在是
+    常態；舊寫法 `Test-Path $alembicExe` 失敗只印一行 ERROR 就往下撞 seed_kb 的 traceback，
+    2026-11-26 起連 7 夜 LastTaskResult=1 卻看不出缺什麼。判準：可執行行不得再 `& $alembicExe`，
+    必須有 `-m alembic upgrade head` 與 import preflight，缺件訊息必須帶可貼的補裝指令。
+    """
+    assert "& $alembicExe" not in ps1_content, "不得再依賴 alembic.exe 殼（DEF-200-689）"
+    assert "-m alembic upgrade head" in ps1_content, "alembic 必須走 python -m alembic"
+    assert "import alembic.config, sqlalchemy, psycopg2, asyncpg, pgvector" in ps1_content, (
+        "必須 preflight 整條 PG 工具鏈，缺件才能大聲失敗"
+    )
+    assert "uv pip install --python" in ps1_content, "缺件訊息必須附補裝指令"
+
+
 def test_pg_contract_alembic_floor_is_neither_fail_open_nor_permanently_red() -> None:
     """列舉下限必須雙邊帶：> 0（不得 fail-open）且 ≤ 磁碟實況（不得結構上永紅）。
 

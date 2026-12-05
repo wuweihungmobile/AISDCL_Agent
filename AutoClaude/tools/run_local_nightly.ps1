@@ -1326,42 +1326,26 @@ if ($script:DockerOK) {
     # （StrictMode 3.0 對 $null.Property 嚴格）→ 整個 stage 36ms 內 crash。
     # 修復：兩步式拆解 — 先 Get-Command 賦值至變數，再 if 判斷後取 .Source。
     # 同 line 376 fallback path（-ErrorAction Stop）也對齊兩步式（避免 cmdlet exception 走 catch）。
-    # alembic：必須走 alembic.exe（sys.path[0]=Scripts/）；用 `python -c` 會被 repo `alembic/` 目錄 import-shadow
-    $alembicCmd = Get-Command alembic.exe -ErrorAction SilentlyContinue
-    $alembicExe = $null
-    if ($alembicCmd) { $alembicExe = $alembicCmd.Source }
-    if (-not $alembicExe) {
-      # R44 二審修復（P1 收斂）：原本此處自行重新偵測 python（Test-IsRealPython +
-      # Get-Command + 再次 dot-source guard），與腳本開頭新增的統一驗證重複。
-      # 改為直接沿用腳本開頭已解析、驗證過的 $script:PyExe（SSOT，避免同一支
-      # 腳本內對「python 是否為 WindowsApps 空殼」重複偵測兩次）。
-      if ($script:PyExe) {
-        try {
-          $realPy = & $script:PyExe -c "import sys; print(sys.executable)" 2>$null
-          if ($realPy) {
-            # ARCH-2 修復（複審）：DEF-200-302 後 $realPy 本身就已在 .venv\Scripts\
-            # 底下（釘死根層 venv），alembic.exe 與 python.exe 是同層 sibling，不是
-            # 巢狀 Scripts\Scripts\——原寫法 Join-Path ... 'Scripts\alembic.exe' 會
-            # 多組一層 Scripts，組出不存在的 .venv\Scripts\Scripts\alembic.exe
-            # （主控複審實測 Test-Path False）。改為同層取檔名。
-            $alembicExe = Join-Path (Split-Path $realPy -Parent) 'alembic.exe'
-          }
-        } catch {
-          Log "python 解析 sys.executable 失敗：$_" 'WARN'
-        }
-      } else {
-        Log 'python 命令在 PATH 上找不到，或為 WindowsApps 空殼別名（schtasks SYSTEM 帳號需檢查 PATH）' 'ERROR'
-      }
+    # DEF-200-689：alembic 一律走 `python -m alembic`（與 local_ci_gate／run_local_nightly.sh 同形），
+    # 不再依賴 .venv\Scripts\alembic.exe 殼——根層 .venv 依 ONBOARDING §5 只裝 `.[dev,notifications]`、
+    # 沒有 PG extras，exe 殼不存在是常態；舊寫法只印一行 ERROR 就往下撞 seed_kb 的 traceback，
+    # 連 4 夜 LastTaskResult=1 卻看不出缺什麼。改為先 preflight 整條 PG 工具鏈（alembic／sqlalchemy／
+    # psycopg2／asyncpg／pgvector），缺件即大聲印出補裝指令；nightly 的 cwd 是 AutoClaude/，
+    # 其下 alembic/ 目錄無 __init__.py（namespace），不會遮蔽 site-packages 的正式套件（真機實測 -m 可跑）。
+    $pgToolchainOk = $false
+    if ($script:PyExe) {
+      & $script:PyExe -c "import alembic.config, sqlalchemy, psycopg2, asyncpg, pgvector" 2>$null
+      $pgToolchainOk = ($LASTEXITCODE -eq 0)
     }
-    if (Test-Path $alembicExe) {
+    if ($pgToolchainOk) {
       # P1-4：DSN 預設已是 sync，alembic 跑完後 swap 為 asyncpg
       $syncDsn  = 'postgresql://autoclaude:autoclaude@localhost:5432/autoclaude'
       $asyncDsn = 'postgresql+asyncpg://autoclaude:autoclaude@localhost:5432/autoclaude'
       $env:AUTOCLAUDE_DB_DSN = $syncDsn
-      Invoke-Native { & $alembicExe upgrade head }
+      Invoke-Native { & $script:PyExe -m alembic upgrade head }
       $env:AUTOCLAUDE_DB_DSN = $asyncDsn
     } else {
-      Log "alembic.exe 找不到（嘗試: $alembicExe）；跳過 alembic upgrade" 'ERROR'
+      Log "PG 工具鏈缺件（解譯器 $($script:PyExe) 無法 import alembic／sqlalchemy／psycopg2／asyncpg／pgvector）；跳過 alembic upgrade，本 stage 必紅。補裝：uv pip install --python <根層 .venv 的 python> 'sqlalchemy>=2.0,<2.1' 'asyncpg>=0.29' 'psycopg2-binary>=2.9' 'alembic>=1.13' 'mako<1.4' 'pgvector>=0.3'（清單同 AutoClaude/pyproject.toml 的 postgres＋pgvector extras）" 'ERROR'
     }
     # seed 100 筆 1024-dim mock 向量（idempotent；已有資料時自動跳過）
     $syncDsn = 'postgresql://autoclaude:autoclaude@localhost:5432/autoclaude'
