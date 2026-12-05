@@ -6,6 +6,7 @@
 > 修訂 r3（2026-11-19）：回應規格獨立審查第二次退件（P2：N-1 有 attempt 之後的空窗、N-2 window_cap 計入 deferrals、N-3 同 sid 雙視窗；P3×6），併入掌舵者兩則新指令：①結案判準「PRD 全功能 E2E」（scratchpad `r217_acceptance_rule.md`，新增 §1.9、§10）；②舊視窗有條件自動關閉（2026-11-19 互動選項「有條件自動關 (Recommended)」，新增 §1.5b）。新增／改寫的列以「（r3）」標示。計數：REQ 90、AT 81、E2E 62、MU 27。
 > 修訂 r4（2026-11-19）：回應規格獨立審查第三次退件（P2×4＋P3×7），對應 DES 檔頭 r4 註記與 D-15～D-18。主要變更：§10.3 附錄逐列寫出 A01～A46、B01～B03 的載具與斷言鍵（49／49）；帳列判讀改認「執行案例」欄並與 OIR 對帳（REQ-WP-82、99）；空殼案例防線（REQ-WP-100）；`留：` 否決（REQ-WP-98）；舊窗關閉的 TOCTOU、條件 ② 與重試統一（REQ-WP-55～57）；`AutoSDD_OldWinClose_*` 現查與回收（REQ-WP-101）；對照表重產（REQ-WP-102）；沙盒圍籬改快照比對（§4.1）。新增／改寫的列以「（r4）」標示。計數：REQ 95、AT 92、E2E 64、MU 34。
 > 🔴 （r3）結案判準取代舊 §9 第 2 條：TCS 全部 E2E 與 PRD 全功能 E2E 對照表的全部條目，在 `RealVerify_Result_Ledger.md` 最近一次結果都必須是 PASS；long、soak、時間閘案例由驅動器真的跑完；「已排程」與 OIR `driven`／`escalated` 都不算 PASS。例外只限 4 條（C02 軟線、C14 hold、A53 §13 法務、A54 A7），理由見 §10.2。
+> 修訂 r5（2026-12-05，E2E 基礎修復包 S0；依 Architect 裁定報告 Q1～Q4，主控代決採用，掌舵者 2026-11-18 兩則指令為上位）：①夾具角色與外層案例（REQ-WP-103、104；RV-OI1＝必敗夾具、外層案例 RV-WP04／RV-WP33／RV-WP46 才是 E2E-WP-04／33／46 的載具）；②手跑不計入覆蓋、OI 結案與覆蓋同一判準、對帳要求驅動器身分（REQ-WP-105～107，改寫 REQ-WP-82 句尾）；③吞吐成因修復（REQ-WP-108 無人取數 fail-closed、109 `openitems kick`、110 sched 鎖縮範圍；否決調高上限、暫緩 light-long 通道）；④缺程式案例全數「做」與 long 宣告實證（REQ-WP-111）。新增／改寫的列以「（r5）」標示。新增 REQ-WP-103～112、AT-WP-96～105、E2E-WP-70～73、MU-WP-35～41。
 > 前綴：`REQ-WP-`、`AT-WP-`（單元／整合，縫注入）、`E2E-WP-`（真機）、`MU-WP-`（突變，必須讓指定測試轉紅）。
 > 🔴 掌舵者 2026-11-18 指令：每個功能都要有 E2E（真行程／真排程／真 `claude -p` 子行程／真 hook／真逐字稿重放才算，單元測試不算）；待真機尾巴＝未完成。E2E 結果一律入 `docs/06_quality/RealVerify_Result_Ledger.md`，未入帳＝未結，且本身就是 OIR 的 `auto` 列。
 > 測試慣例沿用 sessionctl：時間注入 `now`、路徑圍籬 tmp、不讀本機真實 `~/.claude`（E2E 除外）、不開測試用環境變數鉤、禁用 skip。E2E 一律在 repo 外沙盒（`tools/lib/realverify/sandbox.py`），結束後沙盒與 `~/.claude/projects/<沙盒 slug>` 必須不存在（REQ-WP-44）。
@@ -131,7 +132,7 @@
 |---|---|---|---|
 | REQ-WP-80 | 母體 `docs/06_quality/RealVerify_Protocol/prd_population.json`：SA 矩陣 100 條＋本檔全部 REQ-WP，每條 `id`、`prd`、`class ∈ {normal, decision_retired, human}`、`e2e`（≥1 個案例 id）、`why`；非 `normal` 只准 `coverage_params.json` 白名單（C02、C14、A53、A54），且必附裁決座標與理由（§10.2） | §15.1 | E1 |
 | REQ-WP-81 | 產生器 `python tools/realverify.py coverage --write` 產出 `docs/06_quality/PRD_E2E_Coverage_Table.md`：欄位＝條目、PRD 座標、E2E id、最近一次 PASS 帳列（時間＋選取）、最近一次結果、狀態；檔頭標「程式產生、勿手改」；同輸入逐位元組相同；`--check` 比對產物新鮮度 | §15.4 | E1 |
-| REQ-WP-82 | （r4 改寫，審查 P2-2）帳列判讀：帳列只對第 8 欄「執行案例」**列出的 id** 有效；結果 pass 且 id 不在失敗案例欄 ⇒ PASS，在 ⇒ fail；舊 7 欄帳列只在「選取」恰為單一案例 id 時對該 id 有效，`family=…`／`all` 舊列一律不算；最近一次結果取最晚有效帳列。不符則 PASS 不算：long／soak 秒數 ≥ `MIN_WALL_SECONDS`；long／soak／observe 須與 OIR 對帳（`attempt(pass)` 的 `evidence` 引此帳列，同 `drive_seq` 的 `start.ts` ≤ 帳列時間−秒數，`attempt.ts − start.ts ≥ MIN_WALL_SECONDS`；observe 另須帳列時間 ≥ `due`）；證據欄含該案例全部 `ASSERTS` 鍵 | §15.4 | E1 |
+| REQ-WP-82 | （r4 改寫，審查 P2-2）帳列判讀：帳列只對第 8 欄「執行案例」**列出的 id** 有效；結果 pass 且 id 不在失敗案例欄 ⇒ PASS，在 ⇒ fail；舊 7 欄帳列只在「選取」恰為單一案例 id 時對該 id 有效，`family=…`／`all` 舊列一律不算；最近一次結果取最晚有效帳列。不符則 PASS 不算：long／soak 秒數 ≥ `MIN_WALL_SECONDS`；long／soak／observe 須與 OIR 對帳（`attempt(pass)` 的 `evidence` 引此帳列，同 `drive_seq` 的 `start.ts` ≤ 帳列時間−秒數，`attempt.ts − start.ts ≥ MIN_WALL_SECONDS`；observe 另須帳列時間 ≥ `due`）；證據欄含該案例全部 `ASSERTS` 鍵。（r5）互動 session 手跑不計入覆蓋；對帳另要求驅動器身分，見 REQ-WP-105／106 | §15.4 | E1 |
 | REQ-WP-83 | CI 鎖 `tools/tests/test_realverify_prd_coverage.py`（零容忍）：(a) PRD §16.2 表列、PRD:2690 ✅ ID 清單、§16.6 各列、TCS-SessionSwitch REQ-SS、本檔 REQ-WP 解析出的條目 ⊆ 母體鍵，新增 PRD 條目沒有 E2E 就紅；(b) `normal` 條目 `e2e` 非空且 id 皆在 `cases.json`；(c) 非 `normal` 只准白名單；(d) `coverage --check` 綠；(e) 母體改指既有案例時，該案例 `refs` 必含此條目的 PRD 座標；（r4）(f) 案例 `CARRIER`／`ASSERTS` 與 §10.3 附錄逐列相同（REQ-WP-100）；(g)(h) `MIN_WALL_SECONDS` 兩道鎖（REQ-WP-99） | §15.2、§15.4、§15.5 | E1 |
 | REQ-WP-84 | PASS 債棘輪：`coverage_params.json` 的 `pass_debt`＝目前沒有 PASS 的 `normal` 條目；測試要求實測集合 ⊆ `pass_debt`（只縮不增），重釘只准收尾單人窗口 | §15.4 | E1 |
 | REQ-WP-85 | R217 結案＝`realverify coverage --require-pass` rc 0：全部 `normal` 條目的每個 E2E 最近一次結果為 PASS 且符合 REQ-WP-82 的條件，`pass_debt` 為空；OIR `driven`／`escalated` 不算；不符 ⇒ rc 1 並列出條目 | §15.4 | E1 |
@@ -151,7 +152,21 @@
 | REQ-WP-102 | （r4，D-18）對照表重產：`ledger.py` 追加帳列後行程內呼叫 `coverage.write()`（讀不到母體 ⇒ stderr 一行、帳列保留）；`run-driver` 第 7 步寫完 OIR 事件後跑 `realverify coverage --write`（逾時 60 秒，失敗只記 `coverage=failed`）；`driver_own_prefixes` 含產物 | §15.4、§5.1-7、§5.5 | E1、A2 |
 | REQ-WP-97 | soak 通道：`KIND="soak"` 案例不取 `driver.lock`、不佔每窗名額，改取 `soak.lock`（同時至多 1 支，判活規則同 `driver.lock`） | §5.4-5 | A2 |
 
-**REQ 計數：95**（1.1＝10、1.2＝11、1.3＝7、1.4＝7、1.5＝5、1.5b＝8、1.6＝9、1.7＝7、1.8＝10、1.9＝21）。r4 新增 REQ-WP-98～102，改寫 54～57、82、83、96。r2 新增 REQ-WP-08／09／19／26／36，改寫 03／17／32／33／35／41／60／70／72／76／77；r3 新增 REQ-WP-27／28／54～59／80～97，改寫 03／05／19／30／53／76／77。
+**REQ 計數：95**（1.1＝10、1.2＝11、1.3＝7、1.4＝7、1.5＝5、1.5b＝8、1.6＝9、1.7＝7、1.8＝10、1.9＝21）。r4 新增 REQ-WP-98～102，改寫 54～57、82、83、96。r2 新增 REQ-WP-08／09／19／26／36，改寫 03／17／32／33／35／41／60／70／72／76／77；r3 新增 REQ-WP-27／28／54～59／80～97，改寫 03／05／19／30／53／76／77。（r5）新增 REQ-WP-103～111（§1.10），改寫 82。
+
+### 1.10 E2E 基礎修復包（r5；DES §5.6～§5.8、§8.3、§15.6、§11 期 E；Architect Q1～Q4）
+| REQ | 內容 | DES | WP |
+|---|---|---|---|
+| REQ-WP-103 | （r5，Q1）夾具角色：`cases.json` 案例物件可帶 `"role":"fixture"`（預設缺省＝一般案例）。夾具＝結構上刻意必敗、只作為內層被驅動物的案例；RV-OI1 標為夾具且 `refs` 清空。`coverage.py::check_problems` 加兩條鎖：(a) 夾具 id 不得出現在 `prd_population.json` 任何條目的 `e2e` 欄；(b) 夾具的 `refs` 必須為空。`coverage_sources` 讀出 `role`。`realverify run` 對夾具照常可跑（夾具被外層案例驅動）；覆蓋判讀不為夾具產生 E2E 債 | §15.6 | P2 |
+| REQ-WP-104 | （r5，Q1）外層正面案例：新增 RV-WP04、RV-WP46（期 A）與 RV-WP33（期 B，隨 helm 包 ζ），各自在沙盒 OIR 驅動夾具 RV-OI1，並斷言 §4 中 E2E-WP-04／46／33 寫定的行為，斷言成立即 PASS（外層應 PASS、內層夾具維持必敗）。`cases.json` 的 `refs` 各含 `E2E-WP-04`／`46`／`33`。母體五條改指（同一 commit，PZ 單人寫）：REQ-WP-03＝[RV-WP03、RV-WP46]、REQ-WP-05＝[RV-WP04、RV-WP33]、REQ-WP-08＝[RV-WP03、RV-WP46]、REQ-WP-15＝[RV-WP04、RV-WP21]、REQ-WP-64＝[RV-WP32、RV-WP33]；改指後 `pass_debt` 不增不減（仍未 PASS，鎖 now⊆debt 合規） | §15.6 | P2、ζ、PZ |
+| REQ-WP-105 | （r5，Q2）手跑不計入覆蓋，且 OI 結案與覆蓋同一判準：`coverage_ledger` 對外提供單一案例判讀入口 `judge(case_id, …)`（內含 `_unqualified`：封印、第 8 欄執行案例、ASSERTS、`MIN_WALL_SECONDS`、waits、OIR 對帳）。`openitems/evidence.py::realverify_pass` 改為委派 `judge`，取 meta 的方式與 `runner` 相同；`driver_run._judge` 以 `attest=`（本次 `start` 事件）傳入「本次執行」當待寫 `attempt` 參與對帳，避免先有雞還是先有蛋。不帶 attest 的人工 `close`，遇 `long`／`soak`／`observe` 案例一律拒絕（rc≠0，訊息含「此案例只能由驅動器結案」）；一般（normal）案例的人工 `close` 仍須 `judge` 通過。`coverage_ledger.py` 檔頭「兩者規則同源」字面依實況改寫 | §15.6 | P1 |
+| REQ-WP-106 | （r5，Q2）對帳要求驅動器身分（REQ-WP-82 的補強）：`oir_reconciles` 另要求 (a) 該 `attempt` 與其 `start` 的 `by` 皆以 `driver:` 開頭；(b) `start` 帶非空 `pid` 與 `proc_start`；(c) 同一 `drive_seq` 的 `drive` 事件帶非空 `credential`（排程器自報）。OIR jsonl 沒有封印：依〈守衛面准入〉「量、不挖」只把「手寫一行 attempt 即可偽造」登記為理論洞（Defect 草稿附註），本輪不加封印 | §15.6 | P1 |
+| REQ-WP-107 | （r5，Q2）OI-20261120-002 的處置（只能追加、不改既有帳列）：保留原 close（如實記錄一次手跑 PASS），另開一項新 auto 列 `check={"realverify":"RV-W6"}`（scope＝REQ-WP-53／C08，source＝本 TCS r5 修訂列），交驅動器。**前置驗證已查（2026-12-05，唯讀）**：`tools/lib/openitems/verbs.py::_do_open` 與 `ledger` 驗證層沒有「同一案例已有 closed 項」的拒絕，`open` 不會被擋；新項的結案走 REQ-WP-105 判準（舊手跑列不算）。實作窗口開列前仍現跑一次 `openitems open` 確認 rc 0 | §15.6 | PZ |
+| REQ-WP-108 | （r5，Q3-B）無人取數：S4U／排程身分執行的 `--pace`、`throttle.read_pace`、SI `sched.quota_verdict` 必須讀到有效額度（同帳號、同窗口），讀不到仍 fail-closed（`throttle.py` 讀不到＝defer 的語意不動、**不外推、不調上限**）。第 0 步先在 S4U 下重現一次並判明原因（401／429／網路／憑證檔不可讀）；`measure_detail` 的 reason 寫進 `deferred` 事件的 detail 與 degraded 痕跡（補觀測缺口）。若修法只能走「最近互動讀數＋經過時間」的保守外推，必須走 Token PRD v2.1 §16.5 修憲程序（不由本包決定）。屬守衛面（`quota_gate` 等），暴露證據：近 5 天 29 筆 attempt 全為 deferred，其中 quota 23 筆、主因 `pace_unreadable`；SI 巡邏 seq 243～252 | §5.7 | P4 |
+| REQ-WP-109 | （r5，Q3-C）事件驅動讓出：新動詞 `python tools/openitems.py kick`：把已排隊的 `deferred(interactive／quota)` 項依排隊鍵 `(open.ts, id)` 重排到 `now＋followup_grace_minutes`（出廠 15，`params.json`）起算的錯開時槽。**不新增門檻、不跳過讓路判準**：觸發時仍要過互動靜默（900 秒）、額度閘、名額（先進先出）、錯開、全域鎖。只動 deferred 且 reason∈{interactive,quota} 的項，其餘（含 `window_cap`、`busy`、driven、closed）不動；憑證回讀不到 ⇒ 不寫 `drive`、末行 `kick=failed`、rc 0。呼叫點（守衛面 `sessionctl/**`，子代理只產 diff、主控親套）：`keepwarm` 判 `cap` 時、`park --done` 時、`handoff --spawn` 成功後；呼叫以子行程進行，失敗只記 `kick=failed`、不改原指令 rc | §5.6 | P3a |
+| REQ-WP-110 | （r5，Q3-D）sched 鎖縮範圍：`runner.py` 不再對 `uses_sched` 案例「整案」持有 schtasks 全域鎖；改由案例內部只在實際改動排程的區段以 `with sched.sched_lock():` 包住，soak 的長等待不持鎖。WHY：RV-SK2 現行整案持鎖約 25 小時，期間其他 sched 案例 1800 秒逾時誤紅並消耗 attempts，違反 DES §5.4-5「soak 不卡住其他列」。各 `uses_sched` 案例（`wp_sk1.py`、`wp_sk2.py` 及其他）同批改 | §8.3 | P3b |
+| REQ-WP-111 | （r5，Q4）缺程式案例全部「做」（無「刪需求」）：RV-WP03／05／04／46／23／47／48／56／19／20／52／53／54／42、RV-UI1 比對碼＝做測試；RV-WP30／31／32／33／34／36＝做功能（期 B：`helm-check`、`helm-status`、`helm.py`、`OPENITEMS_HELM`）加案例；RV-PR3 登記由 planned 改為與帳實況一致（帳上有 pass）。**long 宣告實證**：案例標 `long` 必須有設計等待（`DESIGNED_WAIT_SECONDS ≥ 60`）。依 2026-12-05 唯讀查證（結果帳第 213、216、224 列、`prd_px_wake2.py:99`、`prd_px_wake3.py:86`）：RV-PX49 全程 35 秒、無真實 sleep（docstring 的「≥600 s」是逐字稿時間戳造假）⇒ 宣告錯誤，改為 normal（`long=False`，附錄改 normal 並寫 WHY，自 `min_wall_decl_debt` 移除）；RV-PX26／27 有真實等待（reset＝now＋3～4 分，再等 reset＋125 秒；實測 346／488 秒）⇒ 維持 long，宣告 `DESIGNED_WAIT_SECONDS`＝300、`MIN_WALL_SECONDS`＝270（≥0.9×300）並寫入 `coverage_params.json`，自債表移除，改由驅動器跑。不得為了繞過 OIR 而降級真正有等待的案例。新增 CI 鎖 (i)：`long` 案例未宣告 `DESIGNED_WAIT_SECONDS` 或其值 <60 且不在 `min_wall_decl_debt` ⇒ 紅 | §15.6 | P2、θ、PZ |
+| REQ-WP-112 | （r5，Q4）helm 成本護欄：包 ζ 的 B3 真機前，先跑 DRY_RUN 並把單次花費量測寫進證據；推估 B3＋B4 合計超過 50 美元（helm 用 MiniMax 非訂閱，DES §9.1）才回問掌舵者，否則主控代決照跑。量測口徑與推估算式在 ζ 任務書寫明，結果寫入 `RealVerify_Result_Ledger.md` 證據欄 `est_cost_usd=` | §9.1 | ζ |
 
 ## 2. PRD 追溯表（行號＝2026-11-19 HEAD）
 | REQ | PRD 座標 | 關係 |
@@ -267,8 +282,18 @@
 | AT-WP-93 | 100 | （r4）`RUN` 案例宣告 `ASSERTS=("k1","k2")`：(a) 回 pass、只寫 k1；(b) 回 pass、k2 值為空字串；(c) 兩鍵皆寫；(d) 模組未宣告 `ASSERTS`（屬 §15.5 範圍） | (a)(b) 帳列 fail、失敗原因 `assert_missing:k2`；(c) pass 且證據欄含 `k1=…`、`k2=…`；(d) 鎖紅 |
 | AT-WP-94 | 83、100 | （r4）以 §10.3 附錄的解析結果比對：(a) 模組 `ASSERTS` 少一鍵；(b) 多一鍵；(c) `CARRIER` 不同；(d) 附錄列在 `cases.json` 不存在；(e) 改指列（A17）指向的案例 `refs` 缺 §8-8 | 各自紅並指名列與案例 |
 | AT-WP-95 | 102 | （r4）(a) `ledger.py` 追加一列後立即 `coverage --check`；(b) 母體檔不存在時追加；(c) `run-driver` 寫 `attempt(pass)` 後；(d) `coverage --write` 子行程逾時 | (a) 綠、子行程 0 個；(b) 帳列已寫、stderr 一行、rc 不變；(c) 產物反映該 `attempt`；(d) 末行含 `coverage=failed`、判決不變、rc 0 |
+| AT-WP-96 | 103 | （r5）`check_problems` 紅綠自證：(a) 夾具 id（role=fixture）出現在母體某條目 `e2e` 欄；(b) 夾具 `refs` 非空；(c) 夾具 `refs` 空且不在母體；(d) 無 `role` 欄的舊案例（`refs` 非空）；(e) `coverage_sources` 讀 `role` | (a)(b) 各自紅並指名夾具與條目；(c)(d) 綠；(e) role 正確讀出、缺省＝一般案例 |
+| AT-WP-97 | 104 | （r5）母體解析：REQ-WP-03／05／08／15／64 的 `e2e` 欄；對應外層案例 `refs` | 五條不含 RV-OI1，且依 REQ-WP-104 清單相等；RV-WP04／46／33 的 `refs` 各含 `E2E-WP-04`／`46`／`33`；`pass_debt` 集合前後相同 |
+| AT-WP-98 | 105 | （r5）人工 `openitems close`：(a) long 案例項目（帳上有可信手跑 pass）；(b) soak；(c) observe；(d) normal 案例項目、帳上有可信 pass；(e) normal 案例但 pass 列缺 ASSERTS 鍵 | (a)(b)(c) rc≠0、訊息含「此案例只能由驅動器結案」、帳本不新增 `close`；(d) 結案成功；(e) 拒絕 |
+| AT-WP-99 | 105 | （r5）同源鎖：同一組合成帳本與 OIR，比對 `realverify_pass` 與 `coverage_ledger.judge` 在 normal／long／soak／observe 各 pass／fail 變體上的結果；驅動器 `_judge` 帶 `attest` 的首次判定 | 全部變體兩者相同；驅動器首次判定（尚無 `attempt`）以 attest 判 pass，不帶 attest 同情境判 fail；`evidence.py` 內無自有 MIN_WALL／ASSERTS 判讀碼（AST 掃描） |
+| AT-WP-100 | 106 | （r5）AT-WP-92f，long 案例帳列＋OIR：(a) `attempt.by`＝`human` 或 `sid:…`；(b) `start` 缺 `pid` 或 `proc_start`；(c) 同 `drive_seq` 的 `drive` 無 `credential`／空字串；(d) 全部具備（`by` 皆 `driver:`）；(e) `start.by` 為 `driver:` 但 `attempt.by` 不是 | (a)(b)(c)(e) 不算 PASS 並指名缺項；(d) PASS |
+| AT-WP-101 | 107 | （r5）合成帳本：OI-A（RV-W6）已被人工手跑 `close`，再 `open` 同案例新項 OI-B | `open` rc 0；OI-A 保持 closed；OI-B 以 REQ-WP-105 判準，手跑列不使其結案，驅動器 `attempt` 對帳成立後才結案 |
+| AT-WP-102 | 108 | （r5）縫注入：(a) 取數來源回 401；(b) 回 429；(c) 憑證檔不可讀；(d) 回有效讀數；(e) S4U 行程環境（`USERPROFILE`／`HOME` 指向非互動目錄）下的取數入口 | (a)(b)(c) `deferred(quota)`，detail 含具名 reason（非空泛 `pace_unreadable`），degraded 痕跡一筆，仍 fail-closed、不外推；(d) 不 defer；(e) 依實測成因的修法判準（第 0 步結論寫入 detail 字面） |
+| AT-WP-103 | 109 | （r5）`kick`：(a) 帳本含 deferred(interactive)×2、deferred(quota)×1、deferred(window_cap)×1、driven×1、closed×1；(b) kick 後 `drive` 時槽；(c) kick 後觸發時互動靜默未滿、額度閘關、名額已滿各一情境；(d) 憑證回讀失敗；(e) 排隊鍵順序 | (a)(b) 僅 interactive／quota 三項重排，時槽 ≥ now＋`followup_grace_minutes` 且彼此相距 ≥`stagger_minutes`，其餘不動；(c) 觸發時仍各自 deferred（不跳過任何判準）；(d) 不寫 drive、末行 `kick=failed`、rc 0；(e) 時槽依 `(open.ts,id)` 遞增 |
+| AT-WP-104 | 110 | （r5）`runner`：(a) `uses_sched` 案例整案期間另一執行緒取 `sched_lock`；(b) soak 案例長等待期間另一 sched 案例取鎖；(c) 案例內區段持鎖、離開即釋放；(d) AST：`runner.py` 不再含 `if c.uses_sched: with sched.sched_lock()` 的整案持鎖 | (a) 整案不持鎖，其他取鎖不逾時；(b) 不逾時、attempts 不消耗；(c) 區段內互斥成立；(d) 通過 |
+| AT-WP-105 | 111 | （r5）long 宣告：(a) `long=True` 但無 `DESIGNED_WAIT_SECONDS` 且不在債表；(b) `DESIGNED_WAIT_SECONDS`＝30；(c) RV-PX49 宣告改 normal 後 `min_wall_decl_debt` 仍列它；(d) RV-PX26／27 宣告 300／270 且債表已移除；(e) 母體 `e2e` 內無 RV-OI1 | (a)(b) 鎖紅指名；(c) 鎖紅（債只縮、不得殘留）；(d)(e) 綠 |
 
-**AT 計數：92**（01～29＝29、30～37＝8、40～48＝9、50～59＝10、60～65＝6、66～84＝19、85～95＝11）。r2 新增 AT-WP-29／37／50～59，改寫 04／60；r3 新增 AT-WP-66～84，改寫 07；r4 新增 AT-WP-85～95。
+**AT 計數：92**（01～29＝29、30～37＝8、40～48＝9、50～59＝10、60～65＝6、66～84＝19、85～95＝11）。r2 新增 AT-WP-29／37／50～59，改寫 04／60；r3 新增 AT-WP-66～84，改寫 07；r4 新增 AT-WP-85～95。（r5）新增 AT-WP-96～105（共 10 條；檔頭計數為各版快照、不回頭重算）。
 
 ## 4. 真機 E2E（每個功能至少一個；載具與斷言）
 
@@ -279,7 +304,7 @@
 | E2E-WP-01 | 04 | 真 repo：`python tools/openitems.py scan` | rc 0；末行格式；與 ARC E6（143 處／61 檔）對帳，差異逐條列出原因；A8 後 unmapped＝0 |
 | E2E-WP-02 | 10、18 | 沙盒 OIR＋真 `drive`（Windows 真 schtasks） | `Get-ScheduledTask AutoSDD_OpenItem_*` 存在；`NextRunTime` 非空且等於 `drive` 事件憑證；`sessionctl status` 排程區列出；撤銷後工作不存在 |
 | E2E-WP-03 | 11、53、03、08 | 沙盒 OIR 一列 auto（check＝RV-L1）；真排程 now＋2 分觸發 `run-driver` | 執行中取樣一次：`Get-ScheduledTaskInfo` 的 `NextRunTime` 為空、`openitems list` 仍判 driven、帳本已有 `start`；結束後排程 LastTaskResult 0；RealVerify 帳新增 RV-L1 pass 列；OIR `close` 證據引該列；排程已自刪；log 末行 `OPENITEMS_DRIVER=pass` |
-| E2E-WP-04 | 05、15 | 沙盒 auto 列 check＝必敗案例 RV-OI1；真排程兩次（重排間隔以 `params.json` 設 3 分） | 第 1 次 fail＋新 drive；第 2 次 `escalated`；之後真 `claude -p` 於沙盒的 SessionStart 簡報含該 id |
+| E2E-WP-04 | 05、15 | 沙盒 auto 列 check＝必敗案例 RV-OI1；真排程兩次（重排間隔以 `params.json` 設 3 分） | 第 1 次 fail＋新 drive；第 2 次 `escalated`；之後真 `claude -p` 於沙盒的 SessionStart 簡報含該 id。（r5）載具＝**外層案例 RV-WP04**：要求失敗的是內層夾具 RV-OI1（`role=fixture`，必敗），外層案例斷言上述行為成立即 PASS（REQ-WP-103／104） |
 | E2E-WP-05 | 14 | observe 列 due＝now＋2 分，argv＝`waste_census --switch-metrics` 對沙盒夾具 | 真排程觸發；`close` 證據含量測輸出路徑 |
 | E2E-WP-06 | 20～25 | 沙盒掛真 `check_pending_handoff.py`＋`sessionctl_guard.py`；真 `claude -p` 四變體：(a) 回覆宣告完成＋1 undriven＋背景 keepwarm shell；(b) 同 (a) 但項目已 drive；(c) 只讀回合；(d) 回覆「接下來要做 X」＋只有 keepwarm shell running | 逐字稿 Stop 推回：(a) 一次且含 OI id、第二次 Stop 放行、`.gate` 存在且無「掛保溫」推回；(b) 無；(c) 無；(d) 半路停工推回一次 |
 | E2E-WP-07 | 40 | 真逐字稿重放：05d1b770 逐字稿複本放沙盒 projects 目錄，呼叫 roster API | ab573c773ef06f035 不列；第二次呼叫讀取量＜新增位元組＋1 行 |
@@ -306,14 +331,14 @@
 | E2E-WP-43 | 07、01 | 沙盒 OIR：同時起 2 個真 `python tools/openitems.py open` 行程，各連開 20 列；（r3）之後追加一行壞 JSON，真跑 `openitems list` | 40 個 id 互不相同且當日連號；帳本 40 行皆可 fold；`list` 末行 `bad=1` |
 | E2E-WP-44 | 16 | 真逐字稿重放：從本機 `~/.claude/projects` 現查一筆 AskUserQuestion 的 tool_result 行與一筆真人打字的 user 行（記 sid＋行號），複本放沙盒 projects；沙盒 OIR 一列 k1，真 CLI `close --by human --evidence "<sid> L<行>"` 兩次 | AskUserQuestion 座標 ⇒ rc 2、帳本無 close；真人打字座標 ⇒ rc 0、`close` 證據引該座標；`--by` 非 human ⇒ rc 2 |
 | E2E-WP-45 | 25 | 沙盒掛真 `check_pending_handoff.py`；OIR 路徑改放成一個**目錄**（讀檔必失敗）；真 `claude -p --debug hooks` 做一次寫檔回合 | Stop 未被完成閘推回（逐字稿無完成閘字樣）；debug log 的 hook stderr 含 OIR 讀取失敗一行；hook `success` |
-| E2E-WP-46 | 03、08 | 沙盒 OIR 一列 auto（check＝RV-OI1 長版，`budget_minutes` 經沙盒 params 縮到 3）；真排程觸發後約 30 秒以 `taskkill /T` 殺掉 run-driver | 殺後立即 `openitems list`：driven；`start.ts`＋3 分後：undriven 且 `NextRunTime` 仍為空（證明判準不靠它）；真 Stop 完成閘列出該 id |
+| E2E-WP-46 | 03、08 | 沙盒 OIR 一列 auto（check＝RV-OI1 長版，`budget_minutes` 經沙盒 params 縮到 3）；真排程觸發後約 30 秒以 `taskkill /T` 殺掉 run-driver | 殺後立即 `openitems list`：driven；`start.ts`＋3 分後：undriven 且 `NextRunTime` 仍為空（證明判準不靠它）；真 Stop 完成閘列出該 id。（r5）載具＝**外層案例 RV-WP46**（內層夾具 RV-OI1 長版，期 A） |
 | E2E-WP-47 | 19 | 沙盒 OIR 4 列 auto（check＝RV-L1），`drive` 期望時刻皆 now＋2 分、`max_runs_per_window`＝2（沙盒 params）；真 schtasks | 4 個排程的 NextRunTime 兩兩相距 ≥`stagger_minutes`；每 5 秒取樣 run-driver 行程數恆 ≤1；窗內真跑 2 次，其餘帳本為 deferred(window_cap)；RealVerify 帳只多 2 列 |
 | E2E-WP-48 | 26 | （r3）沙盒 `params.json` 的 `task_prefix` 設為 `AutoSDD_OpenItemSbx_<沙盒 8 碼>_`，建 50 個該前綴的真排程（觸發時刻在遠期；案例結束全數撤銷並斷言該前綴 0 殘留；案例前後各列一次真的 `AutoSDD_OpenItem_*`，兩次結果必須相同，證明沒碰到真排程）＋50 列 driven；真 `list --verify` 一次；再以真 hook 載具（`_hook_launcher` → `check_pending_handoff.py`，真 Stop payload）在「50 列」與「0 列」兩種帳本下各跑 5 次計時 | `list --verify` 期間 powershell 子行程恰 1 個；hook 期間 powershell 子行程 0 個；hook 牆鐘每次 ≤15 秒，且 50 列與 0 列的中位數差 ≤2 秒 |
 | E2E-WP-49 | 09 | 沙盒真 git repo（含兩本帳的初始 commit）：追加兩本帳各一行後，以真 `git status --porcelain` 輸出餵 spawn 前置的工作樹判準（`handoff._auto_owned` 逐行）與真 SI `sched.dirty_paths`（指向沙盒 repo）；再另改一個非自有檔重跑 | 只有兩本帳髒時：spawn 前置不因髒拒絕、`dirty_paths` 回空；加非自有檔後：兩者都指名該檔 |
 | E2E-WP-30 | 60、61 | 真根層 `.venv`：`openitems helm-check`（出廠 `storage.mode: yaml_only`） | rc 0；輸出含 import origin、鍵名存在；alembic 與容器狀態以資訊列印出（不影響 rc）；不含任何金鑰值（輸出 grep 金鑰值命中 0） |
 | E2E-WP-31 | 63 | 真引擎 DRY_RUN（`dry_run_executor`）跑生成的 playbook | rc 0；checkpoint 落 `~/.autosdd/openitems/checkpoints/` |
 | E2E-WP-32 | 64 | 沙盒 OIR 一列 auto（RV-L1）、`OPENITEMS_HELM=autoclaude`、真排程觸發 | 引擎 log 有 GOAL_SYNTHESIS 與 evaluator rc 0；OIR closed；RealVerify 帳新列 |
-| E2E-WP-33 | 64、05 | 同上但 check＝RV-OI1（必敗） | 引擎 escalation；OIR 兩次後 escalated；`AutoClaude/checkpoints/` 檔數不變 |
+| E2E-WP-33 | 64、05 | 同上但 check＝RV-OI1（必敗） | 引擎 escalation；OIR 兩次後 escalated；`AutoClaude/checkpoints/` 檔數不變。（r5）載具＝**外層案例 RV-WP33**（期 B，包 ζ；內層夾具 RV-OI1） |
 | E2E-WP-34 | 65 | 引擎跑到第 2 步時沙盒起真 `claude -p` | 引擎收尾、OIR `deferred(interactive)` |
 | E2E-WP-35 | 62 | 真跑 AutoClaude `tests/`（xdist） | 跑前跑後 `AutoClaude/checkpoints/` 檔數相同 |
 | E2E-WP-36 | 66 | 真帳本：B3 三次真跑後 `openitems helm-status` | 印資格＝是並列三筆帳列；翻預設 commit 引這三筆 |
@@ -347,8 +372,12 @@
 
 | E2E-WP-68 | 99、102、82 | （r4）真 repo 外沙盒副本（含真 `ledger.py`、母體與參數檔副本）：一個家族含一般案例 RV-T-a 與 long 案例 RV-T-b（`MIN_WALL_SECONDS`＝120、`DESIGNED_WAIT_SECONDS`＝130）。①真跑 `realverify run --family <該家族>`（不帶 `--long`）；②真跑 `run --case RV-T-b --long` 但由互動行程直接跑（無 OIR）；③沙盒 OIR 一列 auto 指向 RV-T-b，真排程觸發 `run-driver` 跑完；每步之後真跑 `realverify coverage --check` | ①帳列第 8 欄＝`RV-T-a；略過：RV-T-b(long)`、對照表 RV-T-b 仍非 PASS；②帳列秒數 ≥120 但對照表 RV-T-b 仍非 PASS（無 OIR 對帳）；③對照表 RV-T-b＝PASS，證據引 `attempt` 與帳列時間；三步後 `coverage --check` 皆 rc 0（重產有效）；`git status` 只見三個驅動器自有路徑 |
 | E2E-WP-69 | 100 | （r4）沙盒副本放一個宣告 `ASSERTS=("seen","count")` 但只寫 `seen` 的案例 RV-T-shell；真跑 `realverify run --case RV-T-shell`；再補寫 `count` 重跑 | 第一次帳列結果 fail、失敗案例含 RV-T-shell、證據含 `assert_missing:count`、rc 1；第二次 pass 且證據欄含 `seen=…`、`count=…` |
+| E2E-WP-70 | 105、106、107 | （r5，RV-WP70）沿用 E2E-WP-68 的沙盒副本與 long 案例 RV-T-b（`MIN_WALL_SECONDS`＝120、`DESIGNED_WAIT_SECONDS`＝130）。①互動行程真跑 `run --case RV-T-b --long`，再於 OIR 手寫一行 `attempt(pass)`（`by`＝`human`）引該帳列；②真跑 `openitems close` 結案 RV-T-b 的 auto 項；③沙盒 OIR 再開一列 auto 指向 RV-T-b，真排程觸發 `run-driver` 跑完；每步後真跑 `realverify coverage --check` | ①對照表 RV-T-b 仍非 PASS（by 非 `driver:`）；②rc≠0、訊息含「此案例只能由驅動器結案」、帳本無新 `close`；③對照表 RV-T-b＝PASS、`start` 帶 `pid`／`proc_start`、`drive` 帶 `credential`（排程器自報 NextRunTime）；另對 normal 案例的人工 `close`（帳上有可信 pass）成功；`git status` 只見三個驅動器自有路徑 |
+| E2E-WP-71 | 108 | （r5，RV-WP71）真 Windows 排程：以 S4U 身分登記一次性排程（沙盒前綴）執行 `python tools/session_resume_planner.py --pace` 與 `throttle.read_pace`，輸出落檔；同時間互動身分跑同一指令；排程器自報 NextRunTime 為憑證。另一變體：把憑證檔改成唯讀不可讀（沙盒副本）再跑一次 | 修復後 S4U 輸出為「可讀」，短窗／週軸百分比與互動讀數差 ≤2pp、同帳號；變體：`deferred(quota)` 的 detail 含具名 reason、degraded 痕跡一筆、仍 defer（fail-closed）；案例結束沙盒前綴排程 0 殘留。真環境量不到額度（無憑證）⇒ EnvMissing、不得判 PASS |
+| E2E-WP-72 | 109 | （r5，RV-WP72）沙盒 OIR 3 列 auto 皆 `deferred(interactive)`（重排＋360 分）；真跑 `openitems kick`；真排程；變體 (v)：kick 後 5 分內在沙盒起真 `claude -p` 活動；變體 (w)：真跑 `sessionctl keepwarm`（`AUTOSDD_KEEPWARM_MINUTES`＝1、保溫帳預置到 cap）與 `park --done`，各自在輸出之後呼叫 kick | 三個排程 NextRunTime（排程器自報）≥ now＋15 分、彼此相距 ≥`stagger_minutes`、依排隊鍵順序；(v)：觸發時仍 `deferred(interactive)`（沒有跳過讓路）；(w)：`cap`／`park --done` 之後 OIR 出現 kick 重排事件，原指令 rc 與末行判決不變；kick 失敗（排程器不可用）時末行 `kick=failed`、原 rc 不變 |
+| E2E-WP-73 | 110 | （r5，RV-WP73）沙盒副本兩個 `uses_sched` 夾具：RV-T-soak（先短暫持鎖建排程，再 90 秒不持鎖等待，再持鎖撤銷）與 RV-T-sched（需持鎖建／撤一個沙盒前綴排程）；兩者經真驅動器並行（soak 通道＋一般通道）；對照組：把 RV-T-soak 改回整案持鎖版 | 修復版：RV-T-sched 在 RV-T-soak 等待期間取鎖不逾時、`attempts` 不增、兩案例皆 PASS；對照組：RV-T-sched 取鎖逾時失敗（證明本案例能觸發 bug）；結束沙盒前綴排程 0 殘留 |
 
-**E2E 計數：64**（期 A 34＋r3 新增 18＋r4 新增 2、期 B 7、期 C 3）。r2 新增 E2E-WP-43～49，改寫 03／08／23／26／30／42；r3 新增 E2E-WP-50～67，改寫 18／42／43／48；r4 新增 E2E-WP-68、69，改寫 52～54 的圍籬、53、66。
+**E2E 計數：64**（期 A 34＋r3 新增 18＋r4 新增 2、期 B 7、期 C 3）。r2 新增 E2E-WP-43～49，改寫 03／08／23／26／30／42；r3 新增 E2E-WP-50～67，改寫 18／42／43／48；r4 新增 E2E-WP-68、69，改寫 52～54 的圍籬、53、66。（r5）新增 E2E-WP-70～73，E2E-WP-04／33／46 載具改指外層案例（RV-WP04／33／46）。
 
 ## 5. 突變（MU；每條必須讓指定測試轉紅）
 | MU | 突變 | 必紅 |
@@ -388,8 +417,15 @@
 | MU-WP-32 | （r4）long 案例 PASS 不做 OIR 對帳 | AT-WP-92、E2E-WP-68② |
 | MU-WP-33 | （r4）執行器接受缺 `ASSERTS` 鍵的 pass | AT-WP-93、E2E-WP-69 |
 | MU-WP-34 | （r4）登記檔 `status` 缺欄時當成 `idle` | AT-WP-87(a) |
+| MU-WP-35 | （r5）拿掉 `check_problems` 的夾具入母體鎖（a） | AT-WP-96(a) |
+| MU-WP-36 | （r5）`realverify_pass` 不委派 `judge`、自行判讀（回到舊寬判準） | AT-WP-99、AT-WP-98(a)、E2E-WP-70② |
+| MU-WP-37 | （r5）人工 `close` 遇 long／soak／observe 不拒 | AT-WP-98(a)(b)(c)、E2E-WP-70② |
+| MU-WP-38 | （r5）`oir_reconciles` 不看 `by`／`credential` | AT-WP-100(a)(c)(e)、E2E-WP-70① |
+| MU-WP-39 | （r5）取數失敗改為外推放行（不 defer） | AT-WP-102(a)(b)(c)、E2E-WP-71 變體 |
+| MU-WP-40 | （r5）`kick` 重排時跳過互動靜默判準（直接 drive 到 now） | AT-WP-103(c)、E2E-WP-72(v) |
+| MU-WP-41 | （r5）`runner` 恢復 `uses_sched` 整案持鎖 | AT-WP-104(a)(b)(d)、E2E-WP-73 對照組 |
 
-**MU 計數：34**（r2 新增 MU-WP-11～16；r3 新增 MU-WP-17～27；r4 新增 MU-WP-28～34）。
+**MU 計數：34**（r2 新增 MU-WP-11～16；r3 新增 MU-WP-17～27；r4 新增 MU-WP-28～34；r5 新增 MU-WP-35～41）。
 
 ## 6. SA 26 項未結對應（對應率 26／26＝100%）
 | SA # | 項目 | 對應 |
@@ -477,6 +513,13 @@
 | （r4）`留：` 否決、`AutoSDD_OldWinClose_*` 現查與回收 | E2E-WP-53 |
 | （r4）帳列執行案例、long 案例 OIR 對帳、對照表重產 | E2E-WP-68 |
 | （r4）空殼案例防線 | E2E-WP-69 |
+| （r5）夾具角色與外層案例（REQ-WP-103、104） | E2E-WP-04、33、46（載具＝RV-WP04／33／46）；鎖＝AT-WP-96、97 |
+| （r5）手跑不計入、結案同源、對帳驅動器身分、OI-002 處置（REQ-WP-105～107） | E2E-WP-70、42 |
+| （r5）無人身分取額度（REQ-WP-108） | E2E-WP-71 |
+| （r5）`openitems kick`（REQ-WP-109） | E2E-WP-72 |
+| （r5）sched 鎖縮範圍（REQ-WP-110） | E2E-WP-73 |
+| （r5）缺程式案例全做、long 宣告實證（REQ-WP-111） | E2E-WP-66、42；鎖＝AT-WP-105 |
+| （r5）helm 成本護欄（REQ-WP-112） | E2E-WP-32、33（證據含 `est_cost_usd=`） |
 
 ## 9. 交卷判準（各期收尾窗口）
 1. 該期全部 AT 綠（根層全套以 `sessionctl runlong`／`waitfor` 跑，附 Ran／OK／rc）。
@@ -486,6 +529,7 @@
 5. 修復不留後遺症三問逐條作答。
 6. （r2，stale-pass 觸發事件 (a)）收尾窗口在最後一個 commit 之後跑 `python tools/openitems.py scan --stale-pass`，新開列同窗口 `drive`，交卷附其末行與新列 id。
 7. （r3）**R217 結案**＝E2E-WP-67 PASS：`python tools/realverify.py coverage --require-pass` rc 0，`PRD_E2E_Coverage_Table.md` 未覆蓋 0、未 PASS 0，例外恰為 §10.2 的 4 條。long、soak、時間閘案例的 PASS 必須是驅動器真的跑完的帳列（秒數與 `due` 條件見 REQ-WP-82）。
+8. （r5）OI 結案與覆蓋同一判準（REQ-WP-105）：任何 OIR 項目的 `close` 一律經 `coverage_ledger.judge`；long／soak／observe 案例只能由驅動器結案。互動 session 手跑的帳列保留為史料、不計入覆蓋，也不構成結案證據。
 
 ## 10. PRD 全功能 E2E 對照（r3；母體種子，E1① 據此建 `prd_population.json`）
 編號＝SA 矩陣（scratchpad `r217_sa_report.md` §1）。每條至少一個 E2E（RealVerify 案例 id）；「新」＝本版新增的案例。對照表產物由程式產生（REQ-WP-81），本節只是母體種子，不是對照表本身。
@@ -607,8 +651,8 @@
 | A23 | §11.4（PRD:2389）：週上限長休眠 | RV-PX23 | S＋P＋E | 替身週軸 ≥ halt、`resets_at`＝now＋4 小時，短窗 ≥ halt、reset＝now＋2 小時；案例宣告租約 250 分（勘誤 2026-12-06：原「週軸 +3 天、依最早可 reset 軸＝短窗武裝」與本節 §11.4「週上限觸發時不會只休眠到 5 小時重置」及 R-4.1.6-1 單一判決 `HALT_WEEKLY` 等週重置相反；+3 天亦超出 `LEASE_CAP`，沙盒登記必拒） | `armed_weekly_reset`：排程時刻＝週軸 reset＋skew（≤60 s），不是較早的短窗 reset；`cred_nonempty`：NextRunTime 非空 |
 | A24 | 施工圖 A1（R108 W0～W2.5） | RV-PX24 | P＋E | 三變體：讀數帶 `resets_at`；配速乘數 >1；429＋`Retry-After` | `row_resets_at`：列帶 `resets_at`；`cap_mult_clamped`：輸出含「等同無節流」且乘數 ≤1.0；`retry_after_sidefile`：旁檔記下該時刻 |
 | A25 | 施工圖 A2（R108 W3） | RV-PX25 | P＋E | 替身給定一組讀數 | `rec_of_gate`：`--pace`「現在可派」等於案例以同讀數呼叫 `quota_policy.decide()` 回傳的 rec |
-| A26 | 施工圖 A5a（R112 REQ-W1／W3／W4／W5／W7） | RV-PX26（long） | S＋C＋R | 沙盒撞線記錄（reset＝now＋3 分）→真哨兵→到點真 `claude -p -r --model haiku`；通知器第一次投遞以唯讀目錄使其失敗 | `resumed`：原 sid 逐字稿新增 assistant 記錄；`prepare_precheck`：續跑前痕跡有額度預檢；`notify_redelivered`：第二次巡邏重投且寫出 delivered 憑證 |
-| A27 | 施工圖 A6（R113 G1～G4） | RV-PX27（long） | S＋C | 同 A26 的喚醒鏈 | `unattended_posture`：spawn 命令列含 `settings.unattended.json`；`handback_visible`：下一個真 `claude -p` 的 SessionStart 公告該 handback；`relay_progress`：RELAY 狀態依序前進；`sentinel_rearmed`：fire 後新排程 NextRunTime 非空 |
+| A26 | 施工圖 A5a（R112 REQ-W1／W3／W4／W5／W7） | RV-PX26（long；r5：`DESIGNED_WAIT_SECONDS`＝300、`MIN_WALL_SECONDS`＝270，REQ-WP-111） | S＋C＋R | 沙盒撞線記錄（reset＝now＋3 分）→真哨兵→到點真 `claude -p -r --model haiku`；通知器第一次投遞以唯讀目錄使其失敗 | `resumed`：原 sid 逐字稿新增 assistant 記錄；`prepare_precheck`：續跑前痕跡有額度預檢；`notify_redelivered`：第二次巡邏重投且寫出 delivered 憑證 |
+| A27 | 施工圖 A6（R113 G1～G4） | RV-PX27（long；r5：`DESIGNED_WAIT_SECONDS`＝300、`MIN_WALL_SECONDS`＝270，REQ-WP-111） | S＋C | 同 A26 的喚醒鏈 | `unattended_posture`：spawn 命令列含 `settings.unattended.json`；`handback_visible`：下一個真 `claude -p` 的 SessionStart 公告該 handback；`relay_progress`：RELAY 狀態依序前進；`sentinel_rearmed`：fire 後新排程 NextRunTime 非空 |
 | A28 | 施工圖 A8（R126 gate 聚合面） | RV-PX28 | P＋E | 替身回應含 model-scoped 軸 | `gate_excluded_printed`：輸出含 `gate_excluded=` 且列出該軸 |
 | A29 | 施工圖 A9（R127 環境鍵前綴） | RV-PX29 | P | 真引擎三次，各設 `AUTOCLAUDE_CONFLICT_POLICY`、`AUTOCLAUDE_STATE_RETAIN_VERSIONS`＝2、`AUTOCLAUDE_DIRTY_SAVE_RETRIES` 為非預設值 | `conflict_policy`：自檢輸出採用設定值；`retain_versions`：checkpoint 版本檔數＝2；`dirty_retries`：救援重試次數＝設定值 |
 | A30 | §4.1.1 T3（PRD:2697）：statusLine 回寫額度欄與後備 | RV-PX30 | P＋F＋R | 以本機真 feed 樣本為輸入跑真 producer `tools/statusline_context_feed.py`；沙盒無憑證跑 `--pace`；再把 feed `ts` 改成逾 TTL | `feed_rate_limits`：feed 檔含 `rate_limits` 兩窗；`fallback_statusline`：`--pace` reason＝statusline-fallback；`stale_ignored`：逾 TTL 後不採用 feed |
@@ -630,7 +674,7 @@
 | A46 | §4.4.3（PRD:2719）：Agent 硬性預算三軸 | RV-PX46 | P＋C | 真引擎設 `claude.max_turns_per_step`＝3、`step_timeout_seconds`＝20；一步為真 `claude -p --model haiku`，另一步 sleep 60 | `max_turns_argv`：claude 子行程命令列含 `--max-turns 3`；`step_timeout`：sleep 步在 20 s＋寬限內終止並記 timeout |
 | B01 | §16.6 2026-10-10（PRD:2784）：CLI 家族判定 | RV-PX47 | P＋X | shim 依序回同家族較高 patch、新 minor | `patch_family_ok`：前者不 DRY_RUN、無通知；`new_minor_dryrun`：後者 DRY_RUN 且通知 |
 | B02 | §16.6 2026-10-11（PRD:2785）：env 跨機同步四層載入鏈 | RV-PX48 | P＋H | 沙盒四層（行程 env、`AutoClaude/.env`、根 `.env`、`env.shared`）放同一鍵不同值；真跑 `tools/lib/quota_policy.py --env-doctor` 與引擎設定載入；`AUTOSDD_UNATTENDED=1` 下真 hook 載具送一筆寫 `env.shared` 的 PreToolUse | `layer_order`：生效值依四層順序；`doctor_reports`：doctor 列出衝突鍵；`gov_protected`：寫 `env.shared` 被 hook 拒絕（rc 2） |
-| B03 | §16.6 2026-10-14（PRD:2786）：halt 標記辨識他 session 接手 | RV-PX49（long） | S＋R | 沙盒 halt 標記，另一沙盒 session 逐字稿於標記後累積 ≥24 回合且 ≥600 s 活動，真哨兵巡邏 | `disarm_superseded`：`sentinel_decided` 理由含「接手」且 `cleared_halt=true`；`marker_removed`：halt 標記檔已移除 |
+| B03 | §16.6 2026-10-14（PRD:2786）：halt 標記辨識他 session 接手 | RV-PX49（r5：改 normal；全程 35 秒、無真實等待，原 long 宣告錯誤，REQ-WP-111） | S＋R | 沙盒 halt 標記，另一沙盒 session 逐字稿於標記後累積 ≥24 回合且 ≥600 s 活動，真哨兵巡邏 | `disarm_superseded`：`sentinel_decided` 理由含「接手」且 `cleared_halt=true`；`marker_removed`：halt 標記檔已移除 |
 
 **本附錄判準**：CI 鎖 (f) 逐列比對本表與案例模組（REQ-WP-100）；E2E-WP-66 要求每列最近一次有效結果為 PASS 且證據含本表的全部斷言鍵。標「long」者另依 REQ-WP-99 宣告 `MIN_WALL_SECONDS`／`DESIGNED_WAIT_SECONDS`，並只認驅動器跑完的帳列。
 
