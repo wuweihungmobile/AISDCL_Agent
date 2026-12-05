@@ -434,3 +434,4 @@
 | 2026-11-29T15:11:46Z | RV-ACL1 | env | 1 | RV-ACL1 | ENV-MISSING RV-ACL1 | 5 | RV-ACL1 | a7a0c3d34e243b59 |
 | 2026-11-30T00:49:04Z | RV-W6 | fail | 1 | RV-W6 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-W6_20261130T084901 | 2729 | RV-W6 | 010c5fdb6fe1b812 |
 | 2026-11-30T02:30:35Z | RV-KW8 | fail | 1 | RV-KW8 | tier=1h; shared_prefix_cache_read=17642；對照組 cache_creation=23460; touched_cache_read=41080／前一回合 41107＝1.00; control_cache_read=17642／41067＝0.43; waits_seconds=5993（[2700, 1497, 1796]）; waited_short:waits_seconds=5993（[2700, 1497, 1796]） < DESIGNED_WAIT_SECONDS=6000 | 6017 | RV-KW8 | 2bb4d5743f468adf |
+| 2026-12-05T00:17:22Z | RV-ACL1 | env | 1 | RV-ACL1 | ENV-MISSING RV-ACL1 | 16 | RV-ACL1 | 68315ab940bd7a0b |
