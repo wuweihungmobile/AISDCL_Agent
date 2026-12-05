@@ -901,7 +901,7 @@ class RealCarrierE2ETest(unittest.TestCase):
         並合入成功。同卷機器（`st_dev` 相同；Linux／macOS CI runner 通常如此）無法重現跨卷，
         此時**不 skip**：同一條真 clone＋合入路徑照跑，只把「跨卷才成立」的斷言降為
         如實反映偵測結果（`same_volume=true`）——不假綠，也不讓 skip 天花板多一筆。"""
-        outer = Path(tempfile.mkdtemp(prefix="ap_xvol_", dir=_REPO))  # 與 repo 同卷
+        outer = Path(tempfile.mkdtemp(prefix="ap_xvol_", dir=_REPO.parent))  # 同卷、不在 repo 內
         cross = os.stat(outer).st_dev != os.stat(tempfile.gettempdir()).st_dev
         w = self._world(parent=outer)
         w.tmp = Path(tempfile.mkdtemp(prefix="ap_xvol_tmp_"))  # 暫存目錄在系統暫存卷
