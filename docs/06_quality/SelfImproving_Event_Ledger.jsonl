@@ -254,3 +254,4 @@
 {"seq":254,"t":"2026-12-05T09:46:30+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-04T21:00:00+08:00","reason":"other-driver","detail":"近 30 分鐘內有對話記錄"}
 {"seq":255,"t":"2026-12-05T13:00:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-04T21:00:00+08:00","reason":"run-open","detail":"已有未關運轉 RUN-SI-018"}
 {"seq":256,"t":"2026-12-05T13:12:30+08:00","kind":"card","by":"main","prop":"PROP-SI-009","rev":1,"digest":"sha256:34911138bcbd8aa087e3647521d154ac8fc200d72c519d825a11a3cef1c3e87a","card_sha256":"sha256:66b465e5e905eb55a5d65d75197635dee50591feb0f42b826eb7e07685bbc5bc"}
+{"seq":257,"t":"2026-12-05T21:00:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-05T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:00 落在黑窗 ['21:00-01:30']"}
