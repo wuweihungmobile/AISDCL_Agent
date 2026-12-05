@@ -440,16 +440,6 @@
 | 2026-12-05T00:30:10Z | RV-K2B | env | 1 | RV-K2B | ENV-MISSING RV-K2B | 29 | RV-K2B | 8fa647ede5c812a6 |
 | 2026-12-05T01:16:06Z | RV-W6 | pass | 1 | - | RV-W6 WATCH_VERDICT=keepwarm n=0；等 45.4 分；98102204:59 cache_read=28928／前回合 28955 | 2754 | RV-W6 | 03bee53ddcf92d48 |
 | 2026-12-05T10:14:15Z | RV-K2B | env | 1 | RV-K2B | ENV-MISSING RV-K2B | 11 | RV-K2B | 7c1308cbf266725f |
-| 2026-12-05T20:11:17Z | RV-OB4 | fail | 1 | RV-OB4 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-OB4_20261206T041113 | 13 | RV-OB4 | cfb5481766d215a6 |
-| 2026-12-05T20:27:08Z | RV-PX08 | fail | 1 | RV-PX08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX08_20261206T042700 | 24 | RV-PX08 | 841461105adfa1cb |
-| 2026-12-05T20:29:14Z | RV-PX08 | fail | 1 | RV-PX08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX08_20261206T042906 | 25 | RV-PX08 | 95ec50eb5e2df657 |
-| 2026-12-05T20:29:38Z | RV-PX23 | fail | 1 | RV-PX23 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX23_20261206T042929 | 24 | RV-PX23 | 3335ff4884a07801 |
-| 2026-12-05T20:32:35Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_8d3e7c11 NextRunTime=2026-12-06T08:34:09.0000000+08:00 reset+120s 差=-1s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=5.3s <30 | 31 | RV-PX08 | 5fce294ada29e5fc |
-| 2026-12-05T20:33:00Z | RV-PX23 | fail | 1 | RV-PX23 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX23_20261206T043251 | 24 | RV-PX23 | 91141ce7faca4031 |
-| 2026-12-05T20:35:22Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_ec467a15 NextRunTime=2026-12-06T08:36:56.0000000+08:00 reset+120s 差=-0s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=5.3s <30 | 31 | RV-PX08 | 83491444f4167ba9 |
-| 2026-12-05T20:35:52Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:37:27.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset（+2 小時）未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_bf7253b4 NextRunTime=2026-12-06T08:37:27.0000000+08:00（排程器自報，非空） | 30 | RV-PX23 | f57d5fbd91b98539 |
-| 2026-12-05T20:39:59Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_d4d95ff3 NextRunTime=2026-12-06T08:41:29.0000000+08:00 reset+120s 差=-1s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=6.2s <30 | 36 | RV-PX08 | 47e23a9978b5c935 |
-| 2026-12-05T20:40:35Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:42:06.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset 未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_c03fc543 NextRunTime=2026-12-06T08:42:06.0000000+08:00（排程器自報，非空） | 35 | RV-PX23 | 0e82c36372c244ec |
 | 2026-12-05T15:24:16Z | RV-AS03 | fail | 1 | RV-AS03 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS03_20261205T232412 | 15 | RV-AS03 | 07095806d03d29ff |
 | 2026-12-05T15:25:28Z | RV-AS03 | pass | 1 | - | RV-AS03 0ab2305a 阻斷 1 次；0ab2305a-443b-4924-a970-37a85e590b27_20261205T152512Z.dispatch-1.json prompt 逐字相符；plan=boundary | 26 | RV-AS03 | 33098c99450c59bf |
 | 2026-12-05T15:27:50Z | RV-AS04 | fail | 1 | RV-AS04 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS04_20261205T232745 | 43 | RV-AS04 | b6e9d0230cb1184a |
@@ -505,8 +495,24 @@
 | 2026-12-05T16:38:28Z | RV-C2 | pass | 1 | - | RV-C2 fa6656e3:60 冷叫醒閘；對照自續跑不推回 | 60 | RV-C2 | b3969a8a4133df10 |
 | 2026-12-05T16:40:26Z | family=sessionctl_forward | fail | 3 | RV-F1,RV-F2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-F1_20261206T004015; RV-F3 留：放行 | 39 | RV-F1,RV-F2,RV-F3 | 267e642fc2a70b1d |
 | 2026-12-05T16:41:33Z | RV-C3 | fail | 1 | RV-C3 | - | 11 | RV-C3 | cb9d2358e3a84852 |
+| 2026-12-05T16:42:34Z | RV-N1 | pass | 1 | - | RV-N1 AutoSDD_Sentinel_da2e9759-4e1f-4eff-8a51-9d57ff64d772 NextRunTime=2026-12-06T00:57:15.0000000+08:00；--remove-schtasks 後查不到 | 31 | RV-N1 | 9855676972bac80e |
 | 2026-12-05T16:43:13Z | RV-C3 | pass | 1 | - | RV-C3 重放 290,000 擋、850,000 不擋（空間 165.5 回合）；沙盒 1d81f9d1:50 推回未封存包 | 50 | RV-C3 | 31e88903a473d2b6 |
+| 2026-12-05T16:43:20Z | RV-CTL25 | pass | 1 | - | RV-CTL25 pythonw stderr=None 前提成立；修後 rc=0 痕跡 ['sentinel_armed', 'sentinel_decided', 'sentinel_rearmed', 'sentinel_woken'] NextRunTime=2026-12-06T00:57:55.0000000+08:00；oracle rc=1 痕跡 ['sentinel_woken']（與 ARCH-Q34 G-1 證據 2 同形） | 41 | RV-CTL25 | 9018433842d21786 |
+| 2026-12-05T20:11:17Z | RV-OB4 | fail | 1 | RV-OB4 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-OB4_20261206T041113 | 13 | RV-OB4 | cfb5481766d215a6 |
 | 2026-12-05T20:15:19Z | RV-C2 | pass | 1 | - | RV-C2 5dcc7d11:61 冷叫醒閘；對照自續跑不推回 | 58 | RV-C2 | 3fbce1df29b966dd |
+| 2026-12-05T20:15:20Z | RV-PX08 | fail | 1 | RV-PX08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX08_20261206T041509 | 26 | RV-PX08 | d8396ab71e663cc8 |
+| 2026-12-05T20:16:01Z | RV-PX23 | fail | 1 | RV-PX23 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX23_20261206T041550 | 27 | RV-PX23 | 99b56abd7a470a57 |
 | 2026-12-05T20:16:12Z | family=sessionctl_forward | fail | 3 | RV-F1,RV-F2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-F1_20261206T041559; RV-F3 留：放行 | 44 | RV-F1,RV-F2,RV-F3 | 6bbf07e77f63bf4f |
+| 2026-12-05T20:17:04Z | RV-N1 | pass | 1 | - | RV-N1 AutoSDD_Sentinel_bbd2b1f7-1bd7-451a-a341-2c28ade701fa NextRunTime=2026-12-06T04:31:46.0000000+08:00；--remove-schtasks 後查不到 | 29 | RV-N1 | c7f8a97a685ca82c |
+| 2026-12-05T20:17:44Z | RV-CTL25 | pass | 1 | - | RV-CTL25 pythonw stderr=None 前提成立；修後 rc=0 痕跡 ['sentinel_armed', 'sentinel_decided', 'sentinel_rearmed', 'sentinel_woken'] NextRunTime=2026-12-06T04:32:19.0000000+08:00；oracle rc=1 痕跡 ['sentinel_woken']（與 ARCH-Q34 G-1 證據 2 同形） | 40 | RV-CTL25 | af5a3fbfd6c75e43 |
 | 2026-12-05T20:22:20Z | RV-C3 | fail | 1 | RV-C3 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-C3_20261206T042215 | 277 | RV-C3 | d59d61183988b082 |
+| 2026-12-05T20:27:08Z | RV-PX08 | fail | 1 | RV-PX08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX08_20261206T042700 | 24 | RV-PX08 | 841461105adfa1cb |
 | 2026-12-05T20:28:26Z | RV-C3 | pass | 1 | - | RV-C3 重放 290,000 擋、850,000 不擋（空間 165.5 回合）；沙盒 fc944a84:50 推回未封存包 | 43 | RV-C3 | 60151dfe733e9246 |
+| 2026-12-05T20:29:14Z | RV-PX08 | fail | 1 | RV-PX08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX08_20261206T042906 | 25 | RV-PX08 | 95ec50eb5e2df657 |
+| 2026-12-05T20:29:38Z | RV-PX23 | fail | 1 | RV-PX23 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX23_20261206T042929 | 24 | RV-PX23 | 3335ff4884a07801 |
+| 2026-12-05T20:32:35Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_8d3e7c11 NextRunTime=2026-12-06T08:34:09.0000000+08:00 reset+120s 差=-1s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=5.3s <30 | 31 | RV-PX08 | 5fce294ada29e5fc |
+| 2026-12-05T20:33:00Z | RV-PX23 | fail | 1 | RV-PX23 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PX23_20261206T043251 | 24 | RV-PX23 | 91141ce7faca4031 |
+| 2026-12-05T20:35:22Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_ec467a15 NextRunTime=2026-12-06T08:36:56.0000000+08:00 reset+120s 差=-0s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=5.3s <30 | 31 | RV-PX08 | 83491444f4167ba9 |
+| 2026-12-05T20:35:52Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:37:27.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset（+2 小時）未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_bf7253b4 NextRunTime=2026-12-06T08:37:27.0000000+08:00（排程器自報，非空） | 30 | RV-PX23 | f57d5fbd91b98539 |
+| 2026-12-05T20:39:59Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_d4d95ff3 NextRunTime=2026-12-06T08:41:29.0000000+08:00 reset+120s 差=-1s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=6.2s <30 | 36 | RV-PX08 | 47e23a9978b5c935 |
+| 2026-12-05T20:40:35Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:42:06.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset 未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_c03fc543 NextRunTime=2026-12-06T08:42:06.0000000+08:00（排程器自報，非空） | 35 | RV-PX23 | 0e82c36372c244ec |

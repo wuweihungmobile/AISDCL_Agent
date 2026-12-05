@@ -689,5 +689,164 @@ class SealHelperSingleSourceTest(unittest.TestCase):
         self.assertFalse(hasattr(al, "seal_new"), "第二份封存 helper 不得復活")
 
 
+class SchedLockScopeTest(unittest.TestCase):
+    """REQ-WP-110／AT-WP-104：sched 鎖只包改排程的區段，soak 長等待不持鎖。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        p = mock.patch.object(sched, "LOCK_PATH", Path(self._tmp.name) / "rv_sched.lock")
+        p.start()
+        self.addCleanup(p.stop)
+        # 短逾時：萬一有人恢復整案持鎖（MU-WP-41），巢狀取鎖要 3 秒內紅，不是卡 1800 秒
+        e = mock.patch.dict("os.environ", {sched.LOCK_TIMEOUT_ENV: "3"})
+        e.start()
+        self.addCleanup(e.stop)
+
+    def _held_elsewhere(self, timeout_s=1):
+        try:
+            with sched.sched_lock(timeout_s=timeout_s):
+                return False
+        except TimeoutError:
+            return True
+
+    def _run_with_probe(self, scope, body):
+        """跑一個 uses_sched 案例；`body(ctx, probe)` 內 probe() 從別的執行緒取鎖。"""
+        import threading  # noqa: PLC0415
+        seen = []
+
+        def probe():
+            t = threading.Thread(target=lambda: seen.append(self._held_elsewhere()))
+            t.start()
+            t.join()
+            return seen[-1]
+
+        fn = rv_cases._locked_whole_case(lambda ctx: body(ctx, probe)) if scope == "case" \
+            else (lambda ctx: body(ctx, probe))
+        c = rv_cases.Case("RV-T-s", "fake", fn, (), False, True, 0, scope)
+        return runner.run_case(c), seen
+
+    def test_runner_itself_holds_no_lock_for_a_sched_case(self):
+        """AT-WP-104(a)：Case 直接 uses_sched，runner 不替它持鎖。"""
+        out, seen = self._run_with_probe("section", lambda ctx, probe: probe())
+        self.assertEqual(out.status, "pass", out.detail)
+        self.assertEqual(seen, [False])
+
+    def test_runner_source_has_no_whole_case_lock(self):
+        """AT-WP-104(d)：AST——runner.py 不再碰 sched_lock。"""
+        import ast  # noqa: PLC0415
+        src = Path(runner.__file__).read_text(encoding="utf-8")
+        names = {n.attr for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Attribute)}
+        self.assertNotIn("sched_lock", names)
+
+    def test_soak_case_does_not_hold_the_lock_while_waiting(self):
+        """AT-WP-104(b)：section 案例長等待期間別人取鎖不逾時，區段內互斥成立（c）。"""
+        inside, waiting = [], []
+
+        def body(ctx, probe):
+            with ctx.sched_section():
+                inside.append(probe())
+            waiting.append(probe())  # 長等待（區段外）
+
+        out, _ = self._run_with_probe("section", body)
+        self.assertEqual(out.status, "pass", out.detail)
+        self.assertEqual((inside, waiting), ([True], [False]))
+        self.assertFalse(sched.LOCK_PATH.exists())
+
+    def test_short_case_scope_keeps_whole_case_exclusion(self):
+        """預設 scope=case 的短案例仍整案互斥（行為不退步），離開釋放。"""
+        out, seen = self._run_with_probe("case", lambda ctx, probe: probe())
+        self.assertEqual((out.status, seen), ("pass", [True]))
+        self.assertFalse(sched.LOCK_PATH.exists())
+
+    def test_decorator_wraps_by_scope_and_rejects_unknown(self):
+        with self.assertRaises(ValueError):
+            rv_cases.case("RV-T-bad", "fake", sched=True, sched_scope="x")
+        for cid in ("RV-SK1", "RV-SK2", "RV-CTL34"):
+            rv_cases.discover()
+            self.assertEqual(rv_cases.REGISTRY[cid].sched_scope, "section", cid)
+
+    def test_timeout_env_injection_seam(self):
+        with mock.patch.dict("os.environ", {}, clear=False):
+            import os  # noqa: PLC0415
+            os.environ.pop(sched.LOCK_TIMEOUT_ENV, None)
+            self.assertEqual(sched.lock_timeout_s(), 1800)
+            self.assertEqual(sched.lock_timeout_s(5), 5)
+            os.environ[sched.LOCK_TIMEOUT_ENV] = "30"
+            self.assertEqual(sched.lock_timeout_s(), 30)
+            self.assertEqual(sched.lock_timeout_s(7), 7)
+            for bad in ("abc", "0", "-3"):
+                os.environ[sched.LOCK_TIMEOUT_ENV] = bad
+                with self.assertRaises(ValueError):
+                    sched.lock_timeout_s()
+
+
+_SOAK_SRC = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from lib.realverify import sched
+mode, soak = sys.argv[2], float(sys.argv[3])
+if mode == "case":  # 舊行為：整案持鎖
+    with sched.sched_lock():
+        time.sleep(soak)
+else:  # 修復後：只在建／撤排程的區段持鎖，等待不持鎖
+    with sched.sched_lock():
+        time.sleep(1)
+    time.sleep(soak)
+    with sched.sched_lock():
+        time.sleep(1)
+"""
+_PEER_SRC = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from lib.realverify import sched
+time.sleep(float(sys.argv[2]))
+try:
+    with sched.sched_lock():  # 逾時由環境變數注入
+        pass
+except TimeoutError:
+    print("TIMEOUT")
+    sys.exit(1)
+print("OK")
+"""
+
+
+class SchedLockRealProcessE2ETest(unittest.TestCase):
+    """E2E-WP-73／MU-WP-41：真行程互相取鎖。soak 秒數與逾時可由環境變數放大成規格值 90／30。"""
+
+    SOAK = float(__import__("os").environ.get("REALVERIFY_P3B_SOAK_S", "20"))
+    TIMEOUT = float(__import__("os").environ.get("REALVERIFY_P3B_TIMEOUT_S", "6"))
+
+    def _run(self, mode):
+        import os  # noqa: PLC0415
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env = dict(os.environ, TEMP=tmp, TMP=tmp, TMPDIR=tmp)
+        env[sched.LOCK_TIMEOUT_ENV] = str(self.TIMEOUT)
+        lock = Path(tmp) / "AutoSDD_RV_sched.lock"
+        soak = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-c", _SOAK_SRC, str(_TOOLS), mode, str(self.SOAK)], env=env)
+        self.addCleanup(soak.kill)
+        for _ in range(100):
+            if lock.exists():
+                break
+            time.sleep(0.1)
+        self.assertTrue(lock.exists(), "soak 行程沒取到鎖")
+        peer = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", _PEER_SRC, str(_TOOLS), "3"], env=env,
+            capture_output=True, text=True, encoding="utf-8", timeout=self.SOAK + self.TIMEOUT + 60)
+        soak.kill()
+        soak.wait()
+        return peer.returncode, peer.stdout.strip()
+
+    def test_control_whole_case_lock_times_out_the_peer(self):
+        """對照組（舊行為）必紅：整案持鎖 > 逾時 ⇒ 對方逾時。"""
+        self.assertEqual(self._run("case"), (1, "TIMEOUT"))
+
+    def test_fixed_section_lock_lets_the_peer_through(self):
+        """修復版必綠：等待期間不持鎖，對方在同樣逾時內取到鎖。"""
+        self.assertEqual(self._run("section"), (0, "OK"))
+
+
 if __name__ == "__main__":
     unittest.main()

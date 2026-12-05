@@ -15,11 +15,10 @@ from .sentinel import append_limit_event, arm
 from .sessionctl_park import (
     axis,
     install_tools,
-    park_cleanup,
     seed_session,
     write_quota,
 )
-from .wp_soak import SENTINEL_INTERVAL_S, real_log_events
+from .wp_soak import SENTINEL_INTERVAL_S, real_log_events, soak_cleanup
 
 KIND = "soak"
 MIN_WALL_SECONDS = 86_400
@@ -30,7 +29,7 @@ SECS = 86_400
 WALL_SECONDS = SECS + 60 * 60
 
 
-@case("RV-SK2", "workprogress", refs=("E2E-WP-58", "REQ-WP-88", "§11.8"), sched=True, long=True)
+@case("RV-SK2", "workprogress", refs=("E2E-WP-58", "REQ-WP-88", "§11.8"), sched=True, long=True, sched_scope="section")
 def rv_sk2(ctx: CaseContext) -> None:
     """每約 5 小時注入一筆真格式撞線記錄（reset＝now＋3～4 分），真哨兵＋真 schtasks 在 reset 後以
     `claude -p -r --model haiku` 續跑；4 次續跑都在原逐字稿寫出新的 assistant 記錄，且每次距 reset ≤ 一個巡邏間隔。"""  # noqa: E501
@@ -44,9 +43,10 @@ def rv_sk2(ctx: CaseContext) -> None:
         fh.write("\n.env\n")
     write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
     secs, cycles = SECS, 4
-    with park_cleanup(sb):
+    with soak_cleanup(ctx, sb):  # 收尾（撤排程）才持鎖；25 小時等待不持鎖
         tp = seed_session(ctx, sb)
-        arm(ctx, sb, tp)
+        with ctx.sched_section():  # 只有武裝（建排程）在鎖內
+            arm(ctx, sb, tp)
         t0 = time.monotonic()
         gaps, resumed_after = [], []
         for i in range(cycles):

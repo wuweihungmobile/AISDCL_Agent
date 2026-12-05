@@ -14,11 +14,10 @@ from .sessionctl_park import (
     claude_procs,
     get_task,
     install_tools,
-    park_cleanup,
     seed_session,
     write_quota,
 )
-from .wp_soak import SENTINEL_INTERVAL_S, real_log_events, touch_alive
+from .wp_soak import SENTINEL_INTERVAL_S, real_log_events, soak_cleanup, touch_alive
 
 KIND = "soak"
 MIN_WALL_SECONDS = 21_600
@@ -30,16 +29,17 @@ SECS = 21_600
 WALL_SECONDS = SECS + 30 * 60
 
 
-@case("RV-SK1", "workprogress", refs=("E2E-WP-57", "REQ-WP-87", "§11.1"), sched=True, long=True)
+@case("RV-SK1", "workprogress", refs=("E2E-WP-57", "REQ-WP-87", "§11.1"), sched=True, long=True, sched_scope="section")
 def rv_sk1(ctx: CaseContext) -> None:
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
     write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
     secs = SECS
-    with park_cleanup(sb):
+    with soak_cleanup(ctx, sb):  # 收尾（撤排程）才持鎖；6 小時等待不持鎖
         tp = seed_session(ctx, sb)
-        arm(ctx, sb, tp)
-        t = get_task(task_name(sb))
+        with ctx.sched_section():  # 只有武裝（建排程）與回讀在鎖內
+            arm(ctx, sb, tp)
+            t = get_task(task_name(sb))
         ctx.check(t is not None and bool(t["next_run_time"]), f"哨兵排程不在或無 NextRunTime：{t}")
         t0 = time.monotonic()
         last_alive, spawned = t0, []

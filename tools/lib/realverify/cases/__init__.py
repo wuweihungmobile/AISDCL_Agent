@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import functools
 import importlib
 import pkgutil
 import time
@@ -36,19 +37,34 @@ class Case:
     fn: Callable[[CaseContext], None]
     refs: tuple[str, ...] = ()
     long: bool = False  # 長等案例（如保溫 55 分鐘）：只在 --long／nightly 跑
-    uses_sched: bool = False  # 用真 schtasks：runner 以全域鎖串行
+    uses_sched: bool = False  # 用真 schtasks（掃殘用；取鎖看 sched_scope，runner 不持鎖）  # noqa: E501
     lease_minutes: int = 0  # 宣告的租約上限（分；0＝用 `sandbox_scope.LEASE_MAX`，上限 `LEASE_CAP`，REQ-SE-03）  # noqa: E501
+    sched_scope: str = "case"  # case＝@case 包整案取鎖（短案例）；section＝案例內 ctx.sched_section() 自包  # noqa: E501
 
 
 REGISTRY: dict[str, Case] = {}
 
 
+def _locked_whole_case(fn: Callable[[CaseContext], None]) -> Callable[[CaseContext], None]:
+    """短 sched 案例（無長等待）的包法：整個案例函式在 `sched_lock` 內。
+    取鎖點由 runner 移到案例登記處，soak／長等待案例改 `sched_scope="section"` 自包（REQ-WP-110）。"""  # noqa: E501
+    @functools.wraps(fn)
+    def inner(ctx: CaseContext) -> None:
+        with sched.sched_lock():
+            fn(ctx)
+    return inner
+
+
 def case(case_id: str, family: str, *, refs: tuple[str, ...] = (), long: bool = False, sched: bool = False,  # noqa: E501
-         lease_minutes: int = 0):
+         lease_minutes: int = 0, sched_scope: str = "case"):
+    if sched_scope not in ("case", "section"):
+        raise ValueError(f"sched_scope 只收 case／section：{sched_scope!r}")
+
     def deco(fn: Callable[[CaseContext], None]):
         if case_id in REGISTRY:
             raise ValueError(f"重複的案例 id：{case_id}")
-        REGISTRY[case_id] = Case(case_id, family, fn, tuple(refs), long, sched, lease_minutes)
+        body = _locked_whole_case(fn) if sched and sched_scope == "case" else fn
+        REGISTRY[case_id] = Case(case_id, family, body, tuple(refs), long, sched, lease_minutes, sched_scope)  # noqa: E501
         return fn
     return deco
 
@@ -82,6 +98,11 @@ class CaseContext:
         n = sched.rv_name(name)
         self.sched_names.append(n)
         return leases.register_once(n, run_at_local_iso, arguments)
+
+    def sched_section(self, timeout_s: float | None = None):
+        """`sched_scope="section"` 案例用：只在實際改動排程的區段取全域鎖，離開即釋放；
+        長等待放在區段外。區段不可巢狀（鎖是 O_EXCL 檔，不可重入）。"""  # noqa: E501
+        return sched.sched_lock(timeout_s)
 
     def sched_track(self, name: str) -> str:
         """被測產品代為註冊排程時（案例只知道名字）：**註冊前**先把名字記上租約帳，收尾由帳撤銷。"""

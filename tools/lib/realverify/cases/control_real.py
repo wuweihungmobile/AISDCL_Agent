@@ -44,6 +44,7 @@ from .sessionctl_park import (
     seed_session,
     wait_until,
 )
+from .wp_soak import soak_cleanup
 
 OWNER = "406454ea-91fc-4481-9c11-b28ed7d9e95f"
 OLD_ACCT, NEW_ACCT = "eaf5241f6fe2", "34cd3507237f"
@@ -296,7 +297,7 @@ def rv_ctl29(ctx: CaseContext) -> None:
 
 
 # ───────────────────────────────────────────────────────────── E2E-CTL-34
-@case("RV-CTL34", "control", refs=("E2E-CTL-34", "REQ-CTL-58", "MU-CTL-66", "MU-CTL-67", "MU-CTL-68", "MU-CTL-75"), sched=True, lease_minutes=60, long=True)
+@case("RV-CTL34", "control", refs=("E2E-CTL-34", "REQ-CTL-58", "MU-CTL-66", "MU-CTL-67", "MU-CTL-68", "MU-CTL-75"), sched=True, lease_minutes=60, long=True, sched_scope="section")
 def rv_ctl34(ctx: CaseContext) -> None:
     """真排程殘骸 GC 兩階段：殘骸＝排程器自己跑完、結果非 0、不再重排的沙盒名稱任務（NextRunTime 空）；對照＝NextRunTime 非空的沙盒哨兵。
     階段 1（LastRunTime 距今 < 1500 s）ack ⇒ 不拆；階段 2（等過 1500 s）ack ⇒ 拆、對照不動、sentinel_gc 恰 1 筆、再 ack 冪等。
@@ -306,51 +307,58 @@ def rv_ctl34(ctx: CaseContext) -> None:
     grant_default(sb)
     before_real = real_sentinels(sb)
     ctl_name = f"AutoSDD_Sentinel_{sb.sid}-ctl"
-    with park_cleanup(sb):
+    with soak_cleanup(ctx, sb):  # 收尾才持鎖；25 分鐘等待不持鎖（REQ-WP-110）
         try:
-            tp = seed_session(ctx, sb)
-            arm(ctx, sb, tp)
-            regrant(sb, 58)
-            control = task_name(sb)
-            ct = get_task(control)
-            register_once(ctx, control, ct['execute'], ct['arguments'], 6 * 3600, workdir=ct['workdir'] or str(sb.root))
-            ctl_info0 = task_info(control)
-            ctx.check(bool(ctl_info0 and ctl_info0["next_run"]), f"對照哨兵應有 NextRunTime：{ctl_info0}")
-            ctx.sched_track(ctl_name)
-            ps1 = _norm(sb) / "ctl_exit1.ps1"
-            ps1.write_text("exit 1\r\n", encoding="utf-8", newline="")
-            register_once(ctx, ctl_name, 'powershell.exe', f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{ps1}"', 40)
-            rem = wait_ran(ctl_name, "")
-            ctx.check(rem["last_result"] != 0 and rem["next_run"] == "" and rem["state"] == "Ready", f"殘骸應為 NextRunTime 空／結果非 0／Ready：{rem}")
-            pk1 = make_package(ctx, sb)
-            time.sleep(1.2)
-            pk2 = make_package(ctx, sb)
-            acker = "11111111-2222-4333-8444-555555555555"
-            sess = {"CLAUDE_CODE_SESSION_ID": acker}
-            # ── 階段 1
-            a1 = ctl(sb, "handoff", "--ack", str(pk1), extra=sess)
-            ctx.check(a1.returncode == 0, f"階段 1 ack rc={a1.returncode} {a1.stderr[-300:]}")
-            ctx.check(task_info(ctl_name) is not None and task_info(control) is not None, "階段 1 殘骸與對照皆應仍在")
-            ctx.check(not [e for e in trace_events(sb) if e.get("event") == "sentinel_gc"], "階段 1 不該有 sentinel_gc")
-            ph1_age = (datetime.now().astimezone() - datetime.fromisoformat(rem["last_run"])).total_seconds()
-            ctx.check(ph1_age < 1500, f"階段 1 時 LastRunTime 應 < 1500 s：{ph1_age}")
-            # ── 等到 LastRunTime＋1500 s 之後（sleep 分段）
+            with ctx.sched_section():  # 登記排程＋階段 1
+                tp = seed_session(ctx, sb)
+                arm(ctx, sb, tp)
+                regrant(sb, 58)
+                control = task_name(sb)
+                ct = get_task(control)
+                register_once(ctx, control, ct['execute'], ct['arguments'], 6 * 3600, workdir=ct['workdir'] or str(sb.root))
+                ctl_info0 = task_info(control)
+                ctx.check(bool(ctl_info0 and ctl_info0["next_run"]), f"對照哨兵應有 NextRunTime：{ctl_info0}")
+                ctx.sched_track(ctl_name)
+                ps1 = _norm(sb) / "ctl_exit1.ps1"
+                ps1.write_text("exit 1\r\n", encoding="utf-8", newline="")
+                register_once(ctx, ctl_name, 'powershell.exe', f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{ps1}"', 40)
+                rem = wait_ran(ctl_name, "")
+                ctx.check(rem["last_result"] != 0 and rem["next_run"] == "" and rem["state"] == "Ready", f"殘骸應為 NextRunTime 空／結果非 0／Ready：{rem}")
+                pk1 = make_package(ctx, sb)
+                time.sleep(1.2)
+                pk2 = make_package(ctx, sb)
+                acker = "11111111-2222-4333-8444-555555555555"
+                sess = {"CLAUDE_CODE_SESSION_ID": acker}
+                # ── 階段 1
+                a1 = ctl(sb, "handoff", "--ack", str(pk1), extra=sess)
+                ctx.check(a1.returncode == 0, f"階段 1 ack rc={a1.returncode} {a1.stderr[-300:]}")
+                ctx.check(task_info(ctl_name) is not None and task_info(control) is not None, "階段 1 殘骸與對照皆應仍在")
+                ctx.check(not [e for e in trace_events(sb) if e.get("event") == "sentinel_gc"], "階段 1 不該有 sentinel_gc")
+                ph1_age = (datetime.now().astimezone() - datetime.fromisoformat(rem["last_run"])).total_seconds()
+                ctx.check(ph1_age < 1500, f"階段 1 時 LastRunTime 應 < 1500 s：{ph1_age}")
+            # ── 等到 LastRunTime＋1500 s 之後（sleep 分段；不持鎖）
             due = datetime.fromisoformat(rem["last_run"]) + timedelta(seconds=1500 + 20)
             while datetime.now().astimezone() < due:
                 time.sleep(min(30.0, max(1.0, (due - datetime.now().astimezone()).total_seconds())))
-            # ── 階段 2
-            a2 = ctl(sb, "handoff", "--ack", str(pk2), extra=sess)
-            ctx.check(a2.returncode == 0, f"階段 2 ack rc={a2.returncode} {a2.stderr[-300:]}")
-            ctx.check(task_info(ctl_name) is None, f"階段 2 殘骸應已拆（0 殘留）：{task_info(ctl_name)}")
-            ctl_info1 = task_info(control)
-            ctx.check(ctl_info1 is not None and ctl_info1["next_run"] == ctl_info0["next_run"], f"對照哨兵 NextRunTime 應逐字不變：{ctl_info0} → {ctl_info1}")
-            gcs = [e for e in trace_events(sb) if e.get("event") == "sentinel_gc"]
-            ctx.check(len(gcs) == 1 and gcs[0].get("next_run") == "" and gcs[0].get("state") and gcs[0].get("last_run"), f"sentinel_gc 痕跡不合：{gcs}")
-            a3 = ctl(sb, "handoff", "--ack", str(pk2), extra=sess)
-            ctx.check(len([e for e in trace_events(sb) if e.get("event") == "sentinel_gc"]) == 1, f"冪等：再 ack 不該有第二筆 sentinel_gc（rc={a3.returncode}）")
-            ctx.check(real_sentinels(sb) == before_real, f"真實 AutoSDD_Sentinel_* 清單前後不同：{before_real} → {real_sentinels(sb)}")
-            ctx.evidence(f"RV-CTL34 殘骸 LastRunTime={rem['last_run']} LastTaskResult={rem['last_result']}；階段 1（{ph1_age:.0f}s）不拆；階段 2 拆（Get-ScheduledTask 0 殘留）；"
-                         f"對照 NextRunTime {ctl_info0['next_run']} 不變；sentinel_gc 恰 1 筆；再 ack 冪等；真實哨兵 {len(before_real)} 筆逐字不變。"
-                         "偏離：殘骸以「沙盒名稱、排程器自己跑完 exit 1、不重排」造（非 sentinel 崩潰迴圈），GC 判準只讀排程器自報欄位；State=Running 夾具依規格備援 AT-CTL-136")
+            with ctx.sched_section():  # 階段 2 起到取證
+                _ctl34_phase2(ctx, sb, ctl_name, control, ctl_info0, rem, ph1_age, before_real, pk2, sess)
         finally:
-            leases.revoke_sched_like(ctl_name)
+            with ctx.sched_section():
+                leases.revoke_sched_like(ctl_name)
+
+
+def _ctl34_phase2(ctx, sb, ctl_name, control, ctl_info0, rem, ph1_age, before_real, pk2, sess) -> None:
+    """RV-CTL34 階段 2（原案例後半，逐字搬出以便鎖只包這一段）。"""
+    a2 = ctl(sb, "handoff", "--ack", str(pk2), extra=sess)
+    ctx.check(a2.returncode == 0, f"階段 2 ack rc={a2.returncode} {a2.stderr[-300:]}")
+    ctx.check(task_info(ctl_name) is None, f"階段 2 殘骸應已拆（0 殘留）：{task_info(ctl_name)}")
+    ctl_info1 = task_info(control)
+    ctx.check(ctl_info1 is not None and ctl_info1["next_run"] == ctl_info0["next_run"], f"對照哨兵 NextRunTime 應逐字不變：{ctl_info0} → {ctl_info1}")
+    gcs = [e for e in trace_events(sb) if e.get("event") == "sentinel_gc"]
+    ctx.check(len(gcs) == 1 and gcs[0].get("next_run") == "" and gcs[0].get("state") and gcs[0].get("last_run"), f"sentinel_gc 痕跡不合：{gcs}")
+    a3 = ctl(sb, "handoff", "--ack", str(pk2), extra=sess)
+    ctx.check(len([e for e in trace_events(sb) if e.get("event") == "sentinel_gc"]) == 1, f"冪等：再 ack 不該有第二筆 sentinel_gc（rc={a3.returncode}）")
+    ctx.check(real_sentinels(sb) == before_real, f"真實 AutoSDD_Sentinel_* 清單前後不同：{before_real} → {real_sentinels(sb)}")
+    ctx.evidence(f"RV-CTL34 殘骸 LastRunTime={rem['last_run']} LastTaskResult={rem['last_result']}；階段 1（{ph1_age:.0f}s）不拆；階段 2 拆（Get-ScheduledTask 0 殘留）；"
+                 f"對照 NextRunTime {ctl_info0['next_run']} 不變；sentinel_gc 恰 1 筆；再 ack 冪等；真實哨兵 {len(before_real)} 筆逐字不變。"
+                 "偏離：殘骸以「沙盒名稱、排程器自己跑完 exit 1、不重排」造（非 sentinel 崩潰迴圈），GC 判準只讀排程器自報欄位；State=Running 夾具依規格備援 AT-CTL-136")

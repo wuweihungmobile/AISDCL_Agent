@@ -5,15 +5,31 @@
 
 from __future__ import annotations
 
+import contextlib
 import glob
 import json
 import tempfile
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
+from ..sandbox import Sandbox
+from . import CaseContext
 from .sentinel import append_limit_event
+from .sessionctl_park import park_cleanup
 
 SENTINEL_INTERVAL_S = 900  # session_resume_planner.SENTINEL_INTERVAL_SECONDS（schedule_backend 以它登記重複間隔）
+
+
+@contextlib.contextmanager
+def soak_cleanup(ctx: CaseContext, sb: Sandbox) -> Iterator[None]:
+    """soak 案例的收尾：只在撤排程／收沙盒的區段取全域鎖（REQ-WP-110），長等待本身不持鎖。
+    等同 `park_cleanup`，但清理放進 `ctx.sched_section()`。"""
+    try:
+        yield
+    finally:
+        with ctx.sched_section(), park_cleanup(sb):
+            pass
 
 
 def real_log_events(sid: str) -> list[dict]:

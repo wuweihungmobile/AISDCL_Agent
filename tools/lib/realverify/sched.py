@@ -44,9 +44,30 @@ def _ps(script: str, timeout: int = 60) -> tuple[int, str]:
     return pr.returncode, pr.stdout.decode("utf-8", errors="replace").strip()
 
 
+LOCK_TIMEOUT_ENV = "REALVERIFY_SCHED_LOCK_TIMEOUT_S"
+LOCK_TIMEOUT_DEFAULT_S = 1800
+
+
+def lock_timeout_s(timeout_s: float | None = None) -> float:
+    """取鎖逾時秒數：明給者優先；否則讀 `REALVERIFY_SCHED_LOCK_TIMEOUT_S`
+    （E2E-WP-73 縮短逾時的注入縫），未設＝1800。設了但不是正數即 ValueError
+    （fail loud，不退回預設而讓注入悄悄失效）。"""
+    if timeout_s is not None:
+        return timeout_s
+    raw = os.environ.get(LOCK_TIMEOUT_ENV)
+    if raw is None or not raw.strip():
+        return LOCK_TIMEOUT_DEFAULT_S
+    val = float(raw)  # 非數字 ⇒ ValueError
+    if val <= 0:
+        raise ValueError(f"{LOCK_TIMEOUT_ENV} 必須為正數：{raw!r}")
+    return val
+
+
 @contextlib.contextmanager
-def sched_lock(timeout_s: int = 1800) -> Iterator[None]:
-    """全域檔案鎖：真 schtasks 案例彼此串行（同一排程器命名空間）。"""
+def sched_lock(timeout_s: float | None = None) -> Iterator[None]:
+    """全域檔案鎖：真 schtasks 案例彼此串行（同一排程器命名空間）。
+    只包「改動排程」的區段（REQ-WP-110），soak 的長等待不得持鎖；`timeout_s=None` 走 `lock_timeout_s()`。"""  # noqa: E501
+    timeout_s = lock_timeout_s(timeout_s)
     t0 = time.monotonic()
     while True:
         try:

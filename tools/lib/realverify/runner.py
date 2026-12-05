@@ -16,7 +16,6 @@ from . import (
     leases,
     leases_discover,
     ledger,
-    sched,
     snapshot,
 )
 from .cases import Case, CaseContext, discover
@@ -88,11 +87,7 @@ def run_case(c: Case) -> Outcome:
     ctx = CaseContext(c.id, lease_minutes=c.lease_minutes)
     before = _take()
     try:
-        if c.uses_sched:
-            with sched.sched_lock():
-                c.fn(ctx)
-        else:
-            c.fn(ctx)
+        c.fn(ctx)  # 排程鎖不在這裡持有（REQ-WP-110）：短案例由 `@case` 包整案、soak 案例區段自包
         out = Outcome(c.id, "pass")
     except EnvMissing as e:
         out = Outcome(c.id, "env", str(e))

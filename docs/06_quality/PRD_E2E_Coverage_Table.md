@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 104**｜PASS 97
+條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 103**｜PASS 98
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -103,7 +103,7 @@
 |  |  | RV-SC2 | — | 無有效帳列 |  |
 |  |  | RV-OB4 | — | fail（帳列失敗案例欄含此案例） |  |
 | C21 | REQ-SS-21 | RV-SC3 | 2026-12-05T00:29:39Z RV-SC3 | pass | PASS |
-| D01 | ADR-XPLAT-004 §2.10 | RV-N1 | — | 無有效帳列 | 未PASS |
+| D01 | ADR-XPLAT-004 §2.10 | RV-N1 | 2026-12-05T20:17:04Z RV-N1 | pass | PASS |
 |  |  | RV-N2 | 2026-11-22T17:15:47Z RV-N2 | pass |  |
 |  |  | RV-N3 | 2026-11-18T15:14:31Z RV-N3 | pass |  |
 | D02 | ADR-XPLAT-004 §2.11 | RV-N3 | 2026-11-18T15:14:31Z RV-N3 | pass | PASS |
