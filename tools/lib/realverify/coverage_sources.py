@@ -164,8 +164,11 @@ def case_meta(case_id: str) -> dict:
     single = sum(1 for x in reg.values() if x.fn.__module__ == fn.__module__) == 1
 
     def pick(name: str):
-        if hasattr(fn, name):
-            return getattr(fn, name)
+        f = fn  # `@case(sched=True)` 會用 functools.wraps 包整案：宣告掛在原函式，沿 __wrapped__ 找
+        while f is not None:
+            if hasattr(f, name):
+                return getattr(f, name)
+            f = getattr(f, "__wrapped__", None)
         return getattr(mod, name, None) if (mod and single) else None
 
     kind = pick("KIND") or ("long" if c.long else "normal")

@@ -283,8 +283,8 @@ class LinkageSurfaceTest(unittest.TestCase):
     LEAVES = ("ackevents", "crashguard", "othersession", "sentgc", "schedstates", "parkwhy")
     TESTS = ("test_sessionctl_ackevents", "test_sessionctl_crashguard",
              "test_sessionctl_othersession", "test_sessionctl_sentgc")
-    #: 動工前基線（a7cba8c2）行數；park_cli 403→407＝AS-3d（DEF-200-691）三欄診斷（park_diag）
-    PLANNER_BASE_LINES, PARK_CLI_BASE_LINES = 1666, 407
+    #: 基線（a7cba8c2）；park_cli 403→407 AS-3d 診斷、→409 REQ-WP-109 kick（P3a）
+    PLANNER_BASE_LINES, PARK_CLI_BASE_LINES = 1666, 409
     MIN_TESTS_BASE = 8276
 
     @staticmethod
