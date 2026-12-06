@@ -85,13 +85,21 @@ def clear_due(sid: str, base: Path | None = None) -> None:
 
 
 def keepwarm_skip(sid: str, env=None) -> bool:
-    """封存且 C 到期 ⇒ keepwarm 不掛（REQ-AS-09；`skip_reason` 回 `switch_due`）：有到期標記 ∧
-    最新包的 `.sealed` 還在（續跑／自 ack 會刪 `.sealed`，標記即自動失效）。純讀檔。"""
+    """封存且 C 到期 ∧ **備援真的會開窗** ⇒ keepwarm 不掛（REQ-AS-09；`skip_reason` 回
+    `switch_due`）：
+    有到期標記 ∧ 最新包的 `.sealed` 還在（續跑／自 ack 會刪 `.sealed`，標記即自動失效）∧
+    `sealhandover.launch_gate` 為 ok（與 spawn 同一謂詞的靜態半邊：模式／平台／前置／attempts）。
+    推回／notify／非 Windows／attempts 用盡時沒有叫醒源，保溫照掛（DEF-200-703 QA P2-2）。"""
     try:
         if read_due(sid) is None:
             return False
         row = seal.latest_package(sid, env)
-        return row is not None and seal.sealed_path(row["path"]).exists()
+        if row is None or not seal.sealed_path(row["path"]).exists():
+            return False
+        from . import sealhandover  # noqa: PLC0415 — lazy：它反向 import 本檔
+
+        gate = sealhandover.launch_gate(Path(row["path"]), os.environ if env is None else env)
+        return gate[0] == "ok"
     except Exception:  # noqa: BLE001
         return False
 
@@ -162,6 +170,14 @@ _WAIT_HUMAN = ("只等掌舵者、沒有自主工作 ⇒ "
                "python tools/sessionctl.py park --done --why \"<≥8 字>\"，不要靠結束回合")
 
 
+def _after_seal(env, pkg) -> str:
+    """封存之後怎麼出：只在 hook 真的會開窗（`switch.opens_window`）時才說「代為開新視窗」。"""
+    if switch.opens_window(env):
+        return f"封存後直接結束回合，hook 會代為開新視窗（須無背景任務在跑；{_WAIT_HUMAN}）。"
+    return ("本平台／總開關模式下 hook 不會代為開窗：封存後請自己跑 python tools/sessionctl.py "
+            f"handoff --spawn {pkg or '<包路徑>'}；{_WAIT_HUMAN}。")
+
+
 def _escape(sid: str) -> str:
     return ("需要保留這段上下文：python tools/sessionctl.py hold --why \"<≥8 字>\"（下一則真人提示"
             "自動失效）；或把 AUTOSDD_SWITCH_BOUNDARY_MODE 設 notify。")
@@ -174,10 +190,12 @@ def _block(payload, env, inputs, sid, tp, ensure) -> Verdict:
               attempts=0)
     _trace(sid, "pretool", "block", package=str(pkg), dispatch=str(side))
     done = inputs.sealed == control.SEAL_EFFECTIVE
-    todo = ("交接包已封存：請現在結束回合，hook 會在回合結束時代為開新視窗（也可自己 --spawn）；"
-            f"{_WAIT_HUMAN}"
-            if done else f"請這一回合：{_seal_steps(pkg)}，然後結束回合（hook 會代為 spawn；"
-            f"{_WAIT_HUMAN}）。")
+    if done:
+        todo = ("交接包已封存：請現在結束回合，hook 會在回合結束時代為開新視窗"
+                f"（也可自己 --spawn）；{_WAIT_HUMAN}" if switch.opens_window(env)
+                else _after_seal(env, pkg))
+    else:
+        todo = f"請這一回合：{_seal_steps(pkg)}。{_after_seal(env, pkg)}"
     return Verdict("block", (
         f"🔴 邊界換手：{_facts(inputs, env)}，現在是換手邊界（派工前），不再展開 "
         f"{payload.get('tool_name')}。只擋 Agent／Task／Workflow，讀、改、跑測試不擋。\n"
@@ -189,8 +207,7 @@ def _push_text(inputs, env, sid, pkg, notify: bool) -> str:
     head = NOTIFY_LABEL if notify else "邊界換手"
     return (f"{head}（Stop）：{_facts(inputs, env)}，快取熱時續用每次請求仍多付讀取費。"
             f"現在結束回合是換手邊界——請這一回合封存：{_seal_steps(pkg)}。"
-            + ("" if notify else "封存後直接結束回合，hook 會代為開新視窗（須無背景任務在跑；"
-                                 f"{_WAIT_HUMAN}）。")
+            + ("" if notify else _after_seal(env, pkg))
             + f"{_escape(sid)}（只推回這一次；第二次 Stop 放行。）")
 
 
@@ -307,8 +324,8 @@ def preseal_text(payload: dict, sid: str, ctx: int, pings: int, star: int, env) 
         return (f"預封存（Stop）：保溫帳已達上限（{pings}／{star} 次），上下文 {ctx:,} 已超過"
                 f" F4 臨界（{costmodel.fresh_ctx_threshold(env):,.0f}），"
                 "快取一冷續跑重寫比換新貴。"
-                f"請現在預封存：{_seal_steps(row['path'] if row else None)}，"
-                f"封存後結束回合 ⇒ hook 代為開新視窗；{_WAIT_HUMAN}。"
+                f"請現在預封存：{_seal_steps(row['path'] if row else None)}。"
+                f"{_after_seal(env, row['path'] if row else None)}"
                 "（只推回這一次；第二次 Stop 放行。）")
     except Exception:  # noqa: BLE001
         return ""

@@ -1463,6 +1463,10 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "Stop／預封存推回訊息的顯示用提示字串（給人／模型看，由 `_block` 回傳），本檔不 spawn 它；"
         "同 `tools/lib/session_brief.py`"
     ),
+    "tools/lib/sessionctl/sealhandover.py": (
+        "非呼叫：`_text()` 的 `cmd = \"python tools/sessionctl.py\"` 只拼進封存交棒推回訊息的"
+        "顯示用提示字串（給人／模型看），本檔不 spawn 它；同 `switchexec.py`"
+    ),
     "tools/lib/realverify/cases/sessionctl_handoff.py": (
         "非呼叫：`fill_main_layer`／`seal_session` 的預設參數 `next_step` 只寫進交接包主控層"
         "「## 下一步確切指令」的文字欄（供封存判準⑤驗證至少一條指令），本檔不 spawn 它；"

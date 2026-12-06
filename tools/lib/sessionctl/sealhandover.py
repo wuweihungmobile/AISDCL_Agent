@@ -23,7 +23,6 @@ from pathlib import Path
 
 from . import (
     control,
-    costmodel,
     handoff,
     park,
     park_chain,
@@ -63,12 +62,15 @@ def _human_after(stamp: str | None, transcript) -> bool:
 
     try:
         floor = datetime.fromisoformat(str(stamp).strip().replace("Z", "+00:00")).timestamp()
-        for prompt in transcript_activity.all_human_prompts(Path(transcript)):
-            at = datetime.fromisoformat(str(prompt["at"]).replace("Z", "+00:00")).timestamp()
-            if at > floor:
-                return True
+        prompts = transcript_activity.all_human_prompts(Path(transcript))
     except (ValueError, TypeError, OSError):
         return False
+    for prompt in prompts:
+        try:  # 單筆壞時戳只略過該筆，不讓它吞掉後面真的有人說話的證據
+            if datetime.fromisoformat(str(prompt["at"]).replace("Z", "+00:00")).timestamp() > floor:
+                return True
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
     return False
 
 
@@ -85,9 +87,8 @@ def _quota_wait(decision) -> str:
 
 
 def _assess(payload, env, now, plan_fn, preflight, platform_name) -> Assessment:
-    if not isinstance(payload, dict) or env.get("AUTOSDD_UNATTENDED") \
-            or switch.switch_mode(env) != "auto" or costmodel.boundary_mode(env) == "off":
-        return NONE
+    if not isinstance(payload, dict) or env.get("AUTOSDD_UNATTENDED"):
+        return NONE  # 模式（auto／notify／off）不在範圍判準：封存＝交棒，只有「怎麼接手」看模式
     sid, tp = roster._payload_sid(payload), payload.get("transcript_path")
     if not sid or not isinstance(tp, str) or not tp.strip() or not Path(tp).is_file():
         return NONE
@@ -128,16 +129,28 @@ def _assess(payload, env, now, plan_fn, preflight, platform_name) -> Assessment:
     waiting = _quota_wait((plan_fn or controlfacts.plan)(payload, sid, env, now, trace=False)[1])
     if waiting:
         return out("skip", f"quota:{waiting}")
+    gate, why, detail = launch_gate(pkg, env, platform_name, preflight)
+    if gate == "skip":
+        return out("skip", why, detail)
+    return stuck(why, detail) if gate == "stuck" else out("spawn")
+
+
+def launch_gate(pkg, env, platform_name=None, preflight=None) -> tuple[str, str, str]:
+    """「這包會不會被開窗」的無 payload 靜態半邊（`_assess` 與 `switchexec.keepwarm_skip` 共用，
+    保溫停掛的前提＝本謂詞為 `ok`）。回 `(ok｜skip｜stuck, why, detail)`：次序 attempts → 總開關模式
+    → 平台 → 前置。模式只看 `AUTOSDD_SESSION_SWITCH_MODE`（notify／off＝hook 不開窗）；
+    `AUTOSDD_SWITCH_BOUNDARY_MODE` 只管 C 列要不要觸發換手，與封存交棒脫鉤（QA P2-1）。"""
+    if env.get("AUTOSDD_UNATTENDED"):
+        return "skip", "unattended", ""
     if attempts(pkg) >= switchexec.MAX_ATTEMPTS:
-        return out("skip", "attempts_exhausted")
+        return "skip", "attempts_exhausted", ""
+    mode = switch.switch_mode(env)
+    if mode != "auto":
+        return "stuck", f"mode_{mode}", ""
     if (platform_name or sys.platform) != "win32":
-        return stuck("platform")
-    if costmodel.boundary_mode(env) == "notify":  # D-3：notify＝只出聲不開窗
-        return stuck("boundary_notify")
+        return "stuck", "platform", ""
     left = (preflight or handoff.spawn_preflight)(pkg)
-    if left:
-        return stuck("preflight", "；".join(left)[:300])
-    return out("spawn")
+    return ("stuck", "preflight", "；".join(left)[:300]) if left else ("ok", "", "")
 
 
 def assess(payload, env=None, *, now: datetime | None = None, plan_fn=None, preflight=None,
@@ -153,7 +166,8 @@ def assess(payload, env=None, *, now: datetime | None = None, plan_fn=None, pref
 
 def _recall(payload, seams: dict) -> Assessment | None:
     """同一個 hook 行程內 `execute` 已判過同一份 payload ⇒ 沿用（git status／額度讀取只付一次）。"""
-    return _MEMO.get("assessment") if not seams and _MEMO.get("payload") is payload else None
+    real = any(v is not None for v in seams.values())  # converge 帶 `now=None` 不算真縫
+    return _MEMO.get("assessment") if not real and _MEMO.get("payload") is payload else None
 
 
 def _sid_of(payload) -> str:
@@ -166,8 +180,10 @@ def _text(a: Assessment) -> str:
     done = f"沒有自主工作、只是在等掌舵者 ⇒ `{cmd} park --done --why \"<至少 8 字>\"`"
     why = {"platform": "本平台沒有已驗證的自動開窗載具（非 Windows），hook 不會代為開窗。"
                        f"請照實寫明需{manual}。",
-           "boundary_notify": "AUTOSDD_SWITCH_BOUNDARY_MODE=notify＝只出聲不開窗，"
-                              f"hook 不會代為開窗。請{manual}。",
+           "mode_notify": "AUTOSDD_SESSION_SWITCH_MODE=notify＝只出聲不開窗，"
+                          f"hook 不會代為開窗。請{manual}。",
+           "mode_off": "AUTOSDD_SESSION_SWITCH_MODE=off＝換手機制關閉，hook 不會代為開窗，"
+                       f"也不會再出聲。請{manual}。",
            "preflight": f"交接包已封存，但自動開窗的前置不過：{a.detail}。"
                         "修法：commit，或 `git stash create` ＋ tag `*-wip-preserved`，再結束回合，"
                         "hook 會代為開窗。"}.get(a.why, a.why)

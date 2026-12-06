@@ -188,6 +188,26 @@ class SpawnScopeTest(_Box):
         self.assertEqual(len(calls), 1, "preflight（git status）一次 Stop 只能付一次")
 
 
+class MemoAndHumanTest(_Box):
+    def test_the_memo_survives_the_real_converge_call_shape(self) -> None:
+        """QA P3-1：converge 以 `now=None` 呼叫；None 縫不是真縫，必須沿用 execute 的判決（舊碼
+        `not seams` 對 `{"now": None}` 永遠 miss，一次 Stop 付兩次 git status）。"""
+        payload = self.payload()
+        sealhandover.execute(payload, self.env, launcher=lambda p: 4242, **self.seams())
+        with mock.patch.object(sealhandover, "assess", side_effect=AssertionError("重判")):
+            self.assertEqual(sealhandover.stop_push(payload, self.env, now=None), "")
+            self.assertTrue(sealhandover.will_launch(payload, self.env, now=None))
+
+    def test_one_bad_prompt_timestamp_only_skips_that_prompt(self) -> None:
+        """QA P3-2：單筆壞時戳不得吞掉後面真的有人說話的證據（舊碼整段回 False ⇒ 偏向開窗）。"""
+        later = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
+        for prompts, want in (([{"at": "壞"}, {"at": later}], True), ([{"at": "壞"}], False),
+                              ([{}, {"at": later}], True)):
+            with self.subTest(prompts), mock.patch("transcript_activity.all_human_prompts",
+                                                   return_value=prompts):
+                self.assertEqual(sealhandover._human_after(self.stamp, self.transcript), want)
+
+
 class SkipBranchTest(_Box):
     """REQ-AS-16：每個合法不開窗的分支都有原因代號與痕跡（舊碼在 :259 靜默 PASS）。"""
 
@@ -253,12 +273,11 @@ class SkipBranchTest(_Box):
         self.assertEqual(self.assess().kind, "spawn")
 
     def test_out_of_scope_sessions_leave_no_trace(self) -> None:
-        """kind=none 不是「跳過」而是範圍外：沒有 `.sealed`、無人窗口、模式非 auto、C 模式 off。"""
+        """kind=none 不是「跳過」而是範圍外：沒有 `.sealed`、無人窗口（模式與 C 模式不是範圍）。"""
         seal.sealed_path(self.pkg).unlink()
         self.assertEqual(self.execute().kind, "none")
         seal.sealed_path(self.pkg).write_text(self.stamp + "\n", encoding="utf-8")
-        for key, value in (("AUTOSDD_UNATTENDED", "1"), ("AUTOSDD_SESSION_SWITCH_MODE", "notify"),
-                           ("AUTOSDD_SWITCH_BOUNDARY_MODE", "off")):
+        for key, value in (("AUTOSDD_UNATTENDED", "1"),):
             with self.subTest(key), mock.patch.dict(os.environ, {key: value}):
                 env = {**self.env, key: value}
                 got = sealhandover.execute(self.payload(), env, **self.seams())
@@ -280,18 +299,48 @@ class StuckTest(_Box):
         self.assertEqual((again.kind, again.why), ("skip", "platform"))
         self.assertEqual(self.launched, [])
 
-    def test_boundary_notify_never_opens_a_window(self) -> None:
-        """D-3（主控代決）：notify＝只出聲不開窗；推回一次、指路手動 --spawn 或 park --done。"""
-        env = {**self.env, "AUTOSDD_SWITCH_BOUNDARY_MODE": "notify"}
-        got = sealhandover.execute(self.payload(), env, launcher=lambda p: self.launched.append(p),
-                                   **self.seams())
-        self.assertEqual((got.kind, got.why), ("push", "boundary_notify"))
-        text = sealhandover.stop_push(self.payload(), env, **self.seams())
-        self.assertIn("notify", text)
-        self.assertIn("handoff --spawn", text)
-        again = sealhandover.execute(self.payload(stop_hook_active=True), env, **self.seams())
-        self.assertEqual((again.kind, again.why), ("skip", "boundary_notify"))
+    def test_session_switch_mode_notify_or_off_pushes_once_and_never_opens_a_window(self) -> None:
+        """QA P2-1：總開關 notify／off＝hook 不開窗，但**不得無聲**（off 也推回一次、指路手動）。"""
+        for mode in ("notify", "off"):
+            with self.subTest(mode):
+                sealhandover._MEMO.clear()
+                env = {**self.env, "AUTOSDD_SESSION_SWITCH_MODE": mode}
+                got = sealhandover.execute(self.payload(), env, **self.seams(),
+                                           launcher=lambda p: self.launched.append(p))
+                self.assertEqual((got.kind, got.why), ("push", f"mode_{mode}"))
+                text = sealhandover.stop_push(self.payload(), env, **self.seams())
+                for needle in (mode, "handoff --spawn", "park --done"):
+                    self.assertIn(needle, text)
+                self.assertNotIn("已代為開新視窗", text)
+                r = sealhandover.execute(self.payload(stop_hook_active=True), env, **self.seams())
+                self.assertEqual((r.kind, r.why), ("skip", f"mode_{mode}"))
         self.assertEqual(self.launched, [])
+
+    def test_boundary_mode_is_decoupled_from_the_handover(self) -> None:
+        """QA P2-1：`AUTOSDD_SWITCH_BOUNDARY_MODE` 只管 C 列觸發；任何值下有效封存都被接手。"""
+        for mode in ("notify", "off", "auto"):
+            with self.subTest(mode):
+                env = {**self.env, "AUTOSDD_SWITCH_BOUNDARY_MODE": mode}
+                self.assertEqual(sealhandover.assess(self.payload(), env, **self.seams()).kind,
+                                 "spawn")
+
+    def test_every_after_seal_promise_follows_the_same_predicate(self) -> None:
+        """QA P2-1：HARD 封存閘／C 推回／C 擋派工／預封存四處文案，只在 hook 真的會開窗時才說
+        「代為開新視窗」；notify／非 Windows 改指路手動 --spawn。"""
+        premium = mock.Mock(premium=1.0, ctx=1, sealed="none")
+        off = {**self.env, "AUTOSDD_SESSION_SWITCH_MODE": "notify"}
+        for env, plat, promised in ((self.env, "win32", True), (off, "win32", False),
+                                    (self.env, "linux", False)):
+            with self.subTest(env=env.get("AUTOSDD_SESSION_SWITCH_MODE"), plat=plat), \
+                    mock.patch.object(sealhandover.sys, "platform", plat), \
+                    mock.patch.object(switchexec.switch.sys, "platform", plat):
+                texts = [switchexec._push_text(premium, env, SID, self.pkg, False),
+                         seal._seal_text(500_000, 400_000, "未封存", None, env),
+                         switchexec._after_seal(env, self.pkg)]
+                for text in texts:
+                    self.assertEqual("代為開新視窗" in text, promised, text)
+                    if not promised:
+                        self.assertIn("--spawn", text)
 
     def test_a_dirty_tree_is_pushed_once_then_alerted_and_skipped(self) -> None:
         with mock.patch.object(switchexec, "_alert") as alert:
@@ -361,7 +410,7 @@ class Replay75c537aaTest(_Box):
         """真 hook 行程（hook 版本無關的事實）：notify 下不開窗——既不會誤開真視窗，也驗到
         「已封存」現場在真 hook 內被判到、推回一次、第二次放行且留 skip 痕跡。"""
         home = {"HOME": str(self.tmp / "home"), "USERPROFILE": str(self.tmp / "home")}
-        env = {**os.environ, **self.env, **home, "AUTOSDD_SWITCH_BOUNDARY_MODE": "notify"}
+        env = {**os.environ, **self.env, **home, "AUTOSDD_SESSION_SWITCH_MODE": "notify"}
         env.pop("AUTOSDD_UNATTENDED", None)
 
         def run(**extra) -> subprocess.CompletedProcess:
@@ -376,7 +425,7 @@ class Replay75c537aaTest(_Box):
         self.assertIn("handoff --spawn", out["reason"])
         second = run(stop_hook_active=True)
         self.assertEqual((second.returncode, second.stdout.strip()), (0, ""), second.stderr)
-        self.assertIn("boundary_notify", [r.get("why") for r in self.exec_rows("skip")])
+        self.assertIn("mode_notify", [r.get("why") for r in self.exec_rows("skip")])
         self.assertEqual(self.exec_rows("spawned"), [])
 
 

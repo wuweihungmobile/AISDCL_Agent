@@ -348,12 +348,12 @@ def stop_verdict(payload: dict, env=None) -> str:
                 return ""
             why = "封存後有工作" if state == control.SEAL_INVALIDATED else "未封存"
         switch.trace("seal_stop_block", sid=sid, ctx=ctx, hard=hard, reason=why)
-        return _seal_text(ctx, hard, why, row)
+        return _seal_text(ctx, hard, why, row, env)
     except Exception:  # noqa: BLE001 — hook 內任何例外一律放行
         return ""
 
 
-def _seal_text(ctx: int, hard: int, why: str, row: dict | None) -> str:
+def _seal_text(ctx: int, hard: int, why: str, row: dict | None, env=None) -> str:
     step = (f"  {_SEAL_CMD} --build（產生機械層），再把主控層六節寫完，\n"
             f"  然後 {_SEAL_CMD} --finalize <包路徑>\n"
             if row is None else
@@ -362,7 +362,8 @@ def _seal_text(ctx: int, hard: int, why: str, row: dict | None) -> str:
             "再長就會撞上 autocompact（一次砍到 1～2 萬，比交接包更失真），"
             "現在結束回合也只會閒置在大上下文裡。請這一回合就封存交接包：\n"
             + step
-            + "封存後：結束回合 ⇒ hook 會代為開新視窗（也可自己 "
+            + ("封存後：結束回合 ⇒ hook 會代為開新視窗（也可自己 " if switch.opens_window(env)
+               else "封存後：本平台／模式下 hook 不會代為開窗，請自己跑（")
             + f"{_SEAL_CMD} --spawn <包路徑>）；只等掌舵者、沒有自主工作 ⇒ "
             "python tools/sessionctl.py park --done --why \"<≥8 字>\"。\n"
             "主控層寫過的內容就在交接包裡，回覆不必重抄。（只推回這一次；第二次 Stop 放行。）")

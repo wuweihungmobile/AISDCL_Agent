@@ -221,11 +221,11 @@ class FallbackTest(_Box):
 
     def test_each_blocker_keeps_the_marker_and_leaves_a_reason(self) -> None:
         shell = [{"type": "shell", "status": "running", "command": "ci_wait"}]
-        notify = {**self.env, "AUTOSDD_SWITCH_BOUNDARY_MODE": "notify"}
+        notify = {**self.env, "AUTOSDD_SESSION_SWITCH_MODE": "notify"}
         cases = (("bg_tasks", dict(tasks=shell)),
                  ("not_sealed:none", dict(sealed=control.SEAL_NONE)),
                  ("platform", dict(plat="linux")), ("preflight", dict(left=["工作樹髒"])),
-                 ("boundary_notify", dict(env=notify)))
+                 ("mode_notify", dict(env=notify)))
         for why, kw in cases:
             with self.subTest(why):
                 self.assertEqual(self.run_stop(**kw).why, why)
@@ -247,6 +247,15 @@ class FallbackTest(_Box):
         switchexec.due_path(SID).write_text(json.dumps({"origin": "stop"}), encoding="utf-8")
         self.assertEqual(self.run_stop().kind, "spawn")
         self.assertEqual(self.launched, [self.pkg])
+
+    def test_the_boundary_off_mode_never_gates_a_sealed_handover(self) -> None:
+        """DEF-200-703 QA P2-1：邊界模式只管 C 列觸發；封存不論來源，有效封存即交棒。"""
+        got = self.run_stop(env={**self.env, "AUTOSDD_SWITCH_BOUNDARY_MODE": "off"})
+        self.assertEqual(got.kind, "spawn")
+
+    def test_the_boundary_notify_mode_never_gates_a_sealed_handover_either(self) -> None:
+        got = self.run_stop(env={**self.env, "AUTOSDD_SWITCH_BOUNDARY_MODE": "notify"})
+        self.assertEqual(got.kind, "spawn")
 
     def test_the_worker_argv_is_detached_and_carries_the_origin(self) -> None:
         seen: dict = {}
@@ -274,7 +283,28 @@ class KeepwarmAndForwardTest(_Box):
         switchexec.write_due(SID, "stop")
         self.assertNotEqual(keepwarm.skip_reason(SID, self.env, ctx=self.ctx), "switch_due")
         seal.sealed_path(pkg).write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
-        self.assertEqual(keepwarm.skip_reason(SID, self.env, ctx=self.ctx), "switch_due")
+        with mock.patch.object(handoff, "spawn_preflight", return_value=[]), \
+                mock.patch.object(sys, "platform", "win32"):
+            self.assertEqual(keepwarm.skip_reason(SID, self.env, ctx=self.ctx), "switch_due")
+
+    def test_keepwarm_stays_when_the_stop_fallback_would_not_open_a_window(self) -> None:
+        """DEF-200-703 QA P2-2：停掛保溫的前提是備援真的會 spawn；推回／非 Windows／前置不過／
+        attempts 用盡時沒有任何叫醒源，保溫照掛（否則快取冷掉卻沒人接手）。"""
+        pkg = self.ensure(SID, self.transcript)
+        switchexec.write_due(SID, "stop")
+        seal.sealed_path(pkg).write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
+        exhausted = [("spawned", {})] * switchexec.MAX_ATTEMPTS
+        cases = (("platform", "linux", [], {}, []), ("preflight", "win32", ["工作樹髒"], {}, []),
+                 ("mode_notify", "win32", [], {"AUTOSDD_SESSION_SWITCH_MODE": "notify"}, []),
+                 ("attempts", "win32", [], {}, exhausted))
+        for w, plat, lf, extra, prior in cases:
+            with self.subTest(w), mock.patch.object(handoff, "spawn_preflight", return_value=lf), \
+                    mock.patch.object(sys, "platform", plat):
+                for outcome, _ in prior:
+                    switchexec._trace(SID, "stop_fallback", outcome, package=str(pkg))
+                self.assertFalse(switchexec.keepwarm_skip(SID, {**self.env, **extra}), w)
+                self.assertNotEqual(keepwarm.skip_reason(SID, {**self.env, **extra}, ctx=self.ctx),
+                                    "switch_due", w)
 
     def test_full_pings_and_big_context_push_a_preseal(self) -> None:
         """REQ-AS-09：帳滿 ∧ c＞F4 臨界 ∧ 未封存 ⇒ 預封存；已封存／小上下文／hold ⇒ 不推。"""

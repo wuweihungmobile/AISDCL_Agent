@@ -205,6 +205,12 @@ def switch_mode(env=None) -> str:
     return "auto"
 
 
+def opens_window(env=None, platform_name: str | None = None) -> bool:
+    """hook 會不會代為開新視窗（只看總開關與平台；前置另判）。所有「封存後 hook 代為開窗」的
+    文案據此分流，承諾與實作同一謂詞（DEF-200-703）。"""
+    return switch_mode(env) == "auto" and (platform_name or sys.platform) == "win32"
+
+
 def trace(event: str, **fields) -> None:
     """落一列痕跡到 `trace_dir()/autosdd_session_switch.jsonl`（`fields` 可覆寫 `at`）；不拋。"""
     try:
