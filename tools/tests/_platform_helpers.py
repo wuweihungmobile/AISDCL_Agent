@@ -296,6 +296,30 @@ def hermetic_quota_env(tmp: Path) -> dict[str, str]:
     return {"AUTOSDD_QUOTA_CACHE_DIR": str(cache), "CLAUDE_CONFIG_DIR": str(claude)}
 
 
+def sandbox_git_repo(root: Path, unpushed: int = 0) -> Path:
+    """沙盒 git repo（有上游 origin，領先上游 `unpushed` 筆），回工作目錄。
+
+    WHY：交接包的「第 14 欄未推提交」量的是 repo 現況；測試若量真 repo，綠紅就取決於本機有沒有
+    未推提交（推送前紅、獨立 clone 綠）。凡驗交接封存的真行程測試，改量這個可控的 repo。
+    """
+    base = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+
+    def run(cwd: Path, *args: str) -> None:
+        subprocess.run([*base, *args], cwd=str(cwd), check=True, capture_output=True, timeout=60)
+
+    bare, work = Path(root) / "origin.git", Path(root) / "work"
+    bare.mkdir(parents=True)
+    work.mkdir()
+    run(bare, "init", "--bare", "-q")
+    run(work, "init", "-q", "-b", "main")
+    run(work, "commit", "-q", "--allow-empty", "-m", "base")
+    run(work, "remote", "add", "origin", str(bare))
+    run(work, "push", "-q", "-u", "origin", "main")
+    for i in range(unpushed):
+        run(work, "commit", "-q", "--allow-empty", "-m", f"local {i}")
+    return work
+
+
 _NO_CLAUDE_PROCS_SITE = (
     "import subprocess\n"
     "_real_run = subprocess.run\n\n\n"

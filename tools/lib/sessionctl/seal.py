@@ -114,7 +114,7 @@ def seal(path, *, transcript: Path | None = None, repo: Path | None = None,
     rc, problems = handoff.finalize(path)
     if rc != 0:
         return 1, problems
-    repo, now = Path(repo or handoff._REPO), handoff._aware(now)
+    repo, now = handoff.repo_of(path, repo), handoff._aware(now)
     text = path.read_text(encoding="utf-8", errors="replace")
     mark = re.search(rf"(?m)^{re.escape(handoff.MAIN_MARK)}[ \t]*$", text)
     if mark is None:  # finalize 已驗過；防禦

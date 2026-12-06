@@ -112,7 +112,8 @@ def check(path, *, repo: Path | None = None, now: datetime | None = None,
     `quota_fn`／`oi_fn`／`temp_root`／`env`／`platform_name`）；現況只產生一次（git、排程查詢不重複付）。"""
     from . import handoff  # noqa: PLC0415 — lazy：handoff 反向 import 本檔
 
-    path, repo, now = Path(path), Path(repo or handoff._REPO), handoff._aware(now)  # noqa: SLF001
+    path, now = Path(path), handoff._aware(now)  # noqa: SLF001
+    repo = handoff.repo_of(path, repo)
     text = path.read_text(encoding="utf-8", errors="replace")
     fresh = handoff_build.build_mechanical(
         handoff._sid_of(path), _transcript_path(text), repo=repo, now=now, **seams)  # noqa: SLF001

@@ -137,6 +137,16 @@ def _skeleton() -> str:
     return "\n\n".join(f"{h}\nTODO: {hint}" for h, hint in zip(SECTIONS, hints, strict=True))
 
 
+def repo_of(path, repo: Path | None = None) -> Path:
+    """量測 git 狀態的 repo 根：明給的 ＞ 交接包檔頭 `repo 根：`（現存目錄）＞ 本檔所在 repo。
+    WHY：封存／重驗／接手要量**產包當時那個 repo**；一律量 `_REPO` 會讓非本 repo 的包
+    （沙盒、測試）的未推提交數取決於本機現況。"""
+    if repo:
+        return Path(repo)
+    recorded = sandbox_scope.pkg_root(path)
+    return recorded if recorded is not None and recorded.is_dir() else _REPO
+
+
 def ensure_mechanical(session_id: str, transcript: Path | None, *, repo: Path | None = None,
                       now: datetime | None = None, env=None, runner=None,
                       base: Path | None = None, roster_mod=None, quota_fn=None,
@@ -462,6 +472,7 @@ def cli(argv: list[str] | None = None) -> int:
     group.add_argument("--list", action="store_true")
     parser.add_argument("--session-id")
     parser.add_argument("--claude")  # 驗證用：到點／spawn 用這個執行檔（未給＝claude）
+    parser.add_argument("--repo", metavar="目錄")  # `--build` 量測的 repo 根（缺＝本 repo；沙盒用）
     parser.add_argument("--origin")  # 觸發來源（`stop_fallback`：C 列備援 worker；只進痕跡）
     opts = parser.parse_args(args)
     if opts.list:
@@ -496,6 +507,7 @@ def cli(argv: list[str] | None = None) -> int:
     if not _SID_RE.match(sid):  # 擋路徑穿越：sid 直接進檔名
         print("❌ session id 格式不合（只收英數與 -_）", file=sys.stderr)
         return 2
-    transcript, _src = harness_feed.pick_transcript(_project_dir(_REPO), sid, os.environ)
-    print(ensure_mechanical(sid, transcript))
+    repo = Path(opts.repo) if opts.repo else _REPO
+    transcript, _src = harness_feed.pick_transcript(_project_dir(repo), sid, os.environ)
+    print(ensure_mechanical(sid, transcript, repo=repo))
     return 0

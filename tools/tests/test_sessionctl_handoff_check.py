@@ -24,6 +24,7 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(_REPO / "tools"), str(_REPO / "tools" / "lib")]
 
 import endurance_env  # noqa: E402
+from _platform_helpers import sandbox_git_repo  # noqa: E402
 
 from lib.sessionctl import handoff, handoff_check, handoff_cols, handoff_pad, seal  # noqa: E402
 from lib.sessionctl import handoff_build as build  # noqa: E402
@@ -319,6 +320,19 @@ class SealGate(_Fs):
         self.assertIn("git branch --no-merged", text)
 
 
+class RepoOfTest(_Fs):
+    """量測 repo 根的優先序：明給 ＞ 包檔頭記的現存目錄 ＞ 本 repo（封存不再量錯 repo）。"""
+
+    def test_explicit_then_recorded_then_own_repo(self) -> None:
+        pkg = self.tmp / "p.md"
+        pkg.write_text(f"## 機械層\n\n### 1 x\n- repo 根：{self.tmp}\n", encoding="utf-8")
+        self.assertEqual(handoff.repo_of(pkg), self.tmp)
+        self.assertEqual(handoff.repo_of(pkg, self.tmp / "e"), self.tmp / "e")
+        pkg.write_text("- repo 根：" + str(self.tmp / "gone") + "\n", encoding="utf-8")
+        self.assertEqual(handoff.repo_of(pkg), handoff._REPO)
+        self.assertEqual(handoff.repo_of(self.tmp / "none.md"), handoff._REPO)
+
+
 class RealProcessE2E(_Fs):
     """E2E-AS-09／10 的真行程段：`tools/sessionctl.py handoff --build／--finalize` 在沙盒目錄跑
     （AUTOSDD_HANDOFF_DIR、CLAUDE_CONFIG_DIR 皆指向 tmp，不碰真的 `~/.autosdd`）。"""
@@ -332,31 +346,56 @@ class RealProcessE2E(_Fs):
                                *args], env=env, capture_output=True, text=True, encoding="utf-8",
                               timeout=120, check=False, cwd=str(_REPO))
 
-    def test_build_finalize_with_a_real_process(self) -> None:
-        slug = re.sub(r"[^A-Za-z0-9]", "-", str(_REPO.resolve()))
+    def build_pkg(self, repo: Path) -> tuple[Path, str]:
+        """在沙盒 repo（`--repo`）上真行程 `--build`；回 `(包路徑, 機械層全文)`。"""
+        slug = re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve()))
         pad = self.pad("claude", "s", "9001")
         _write_jsonl(self.tmp / "claude_home" / "projects" / slug / f"{SID}.jsonl", [
             _env_att(str(pad)), _human("一", 1), _human("二", 2), _human("三", 3)])
-        built = self.run_cli("--build", "--session-id", SID)
+        built = self.run_cli("--build", "--session-id", SID, "--repo", str(repo))
         self.assertEqual(built.returncode, 0, built.stderr)
         pkg = Path(built.stdout.strip().splitlines()[-1])
         self.assertTrue(str(pkg).startswith(str(self.tmp / "handoff")), pkg)  # 沙盒圍籬
-        text = pkg.read_text(encoding="utf-8")
+        return pkg, pkg.read_text(encoding="utf-8")
+
+    @staticmethod
+    def write_main(pkg: Path, sections: dict) -> None:
+        lead = pkg.read_text(encoding="utf-8").split(handoff.MAIN_MARK)[0]
+        pkg.write_text(f"{lead}{handoff.MAIN_MARK}\n\n" + "\n\n".join(
+            f"{h}\n{b}" for h, b in sections.items()) + "\n", encoding="utf-8")
+
+    def test_build_finalize_with_a_real_process(self) -> None:
+        repo = sandbox_git_repo(self.tmp / "r0")  # 領先上游 0：結果不受本機真 repo 現況影響
+        pkg, text = self.build_pkg(repo)
         self.assertIn("RESTART_POINT.md", text, "新佈局 scratchpad 在真行程下也量得到")
         self.assertEqual(text.count("\n### "), 17)
-        lead = text.split(handoff.MAIN_MARK)[0]
+        self.assertIn(handoff_cols.NO_UNPUSHED, text)
         sections = {h: f"內容 `cmd` {i}" for i, h in enumerate(handoff.SECTIONS)}
         sections["## 提示對帳"] = "#1 已答\n#3 已答"
-        write = lambda: pkg.write_text(  # noqa: E731
-            f"{lead}{handoff.MAIN_MARK}\n\n" + "\n\n".join(f"{h}\n{b}" for h, b in sections.items())
-            + "\n", encoding="utf-8")
-        write()
+        self.write_main(pkg, sections)
         bad = self.run_cli("--finalize", str(pkg))
         self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
         self.assertIn("#2", bad.stdout)
         self.assertFalse(seal.sealed_path(pkg).exists())
         sections["## 提示對帳"] = "#1-#3 已答"
-        write()
+        self.write_main(pkg, sections)
+        good = self.run_cli("--finalize", str(pkg))
+        self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+        self.assertTrue(seal.sealed_path(pkg).exists())
+
+    def test_unpushed_commits_block_a_real_finalize_until_the_push_status_is_stated(self) -> None:
+        """REQ-AS-12 檢查③的擋／放兩個方向（沙盒 repo 領先上游 2 筆；與本機真 repo 現況無關）。"""
+        pkg, text = self.build_pkg(sandbox_git_repo(self.tmp / "r2", unpushed=2))
+        self.assertIn("未推提交：2 筆", text)
+        sections = {h: f"內容 `cmd` {i}" for i, h in enumerate(handoff.SECTIONS)}
+        sections["## 提示對帳"] = "#1-#3 已答"
+        self.write_main(pkg, sections)
+        bad = self.run_cli("--finalize", str(pkg))
+        self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+        self.assertIn("2 筆未推提交", bad.stdout)
+        self.assertFalse(seal.sealed_path(pkg).exists())
+        sections["## 未完成"] = "未推 2 筆，推送由 autopilot push 負責"
+        self.write_main(pkg, sections)
         good = self.run_cli("--finalize", str(pkg))
         self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
         self.assertTrue(seal.sealed_path(pkg).exists())
