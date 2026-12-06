@@ -623,7 +623,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 687,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10174,
+    "test_adr_xplat001_c1c2_lock.py": 10185,
     "test_apply_lock.py": 475,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -818,7 +818,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_windows_nightly_anchor_parity.py": 119,
     "test_windows_smoke_heartbeat_doc_sync.py": 197,
     "test_windowsapps_guard_bash_parity.py": 1055,
-    "test_windowsapps_guard_cross_consistency.py": 2129,
+    "test_windowsapps_guard_cross_consistency.py": 2139,
     "test_workflow_permission_concurrency_lock.py": 1808,
     "test_workflow_schedule_sync.py": 305,
     "test_workflow_timeout_coverage.py": 158,
@@ -3637,6 +3637,12 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "兩分支各自重釘的本檔列、名冊、lane 列與接鏈列合併後，本檔 +11、snapshot_v2 +1，"
      "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 200179, 200200, +21,  # round-label-ok r218zgbp
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百零九列（land-int 合入全套唯一紅，零守衛裸 python 站點登記）："
+     "test_windowsapps_guard_cross_consistency +10（switchexec 與 realverify sessionctl_handoff "
+     "兩筆非呼叫登記），加本檔自身漂移 +11，逐檔清單見 CrossPlatform_R145_Scan_Findings.md "
+     "尾端 R214 標記行；證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
 
@@ -3738,7 +3744,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (71667, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (71688, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -3864,6 +3870,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百零六列（r218asfix，AutoSwitch 審查修補）+123＝71569。"
         "第一百零七列（r218qe，Q-E 額度牆測試圍籬）+86＝71655。"
         "第一百零八列（r218landint，兩分支整合 squash 的本檔自身漂移）+12＝71667。"
+        "第一百零九列（r218zgbp，零守衛裸 python 站點登記）+21＝71688。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4627,6 +4634,9 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
     ("R214", 0,  # round-label-ok r218landint
      "兩分支整合 squash 的本檔自身漂移：回歸鎖軌本輪已申報至上限，本列申報 0、"
      "全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
+    ("R214", 0,  # round-label-ok r218zgbp
+     "零守衛裸 python 站點登記：回歸鎖軌本輪已申報至上限，本列申報 0、"
+     "全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
 )
 
 #: 生效輪次＝落地輪（R116）之後的下一輪。**只准調大**——它閘的是一條**減免軌**： round-label-ok
@@ -4802,10 +4812,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 455
+_REPIN_LOG_FROZEN_PREFIX_LEN = 456
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "8f5b52a3d31a98fc77c6c3d64709977a455e42f3cddb627fc6a5a90a17389423")
+    "432ae66baba3d1f72e2e3551d6aafb272247b93824db37539ea67816fd257205")
 
 
 def repin_log_history_digest(
@@ -5103,6 +5113,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "a7ec13fa823f", "8a2b3858b4f3", "DEF-200-691"),  # round-label-ok r218asfixledger
     ("R214", "8a2b3858b4f3", "4f5138d90a75", "DEF-200-690"),  # round-label-ok r218qeledger
     ("R214", "4f5138d90a75", "8f5b52a3d31a", "DEF-200-691"),  # round-label-ok r218landintledger
+    ("R214", "8f5b52a3d31a", "432ae66baba3", "DEF-200-691"),  # round-label-ok r218zgbpledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

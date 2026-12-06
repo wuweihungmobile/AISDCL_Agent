@@ -1458,6 +1458,16 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "非呼叫：`_STATUSLINE_INSTALL_HINT` 是 `_install_command()` 組不出絕對路徑時退回的顯示用"
         "提示字串（給人／模型看），本檔不 spawn 它；同 `tools/probe/xplat_injection_matrix.py`"
     ),
+    "tools/lib/sessionctl/switchexec.py": (
+        "非呼叫：`_seal_steps()` 的 `cmd = \"python tools/sessionctl.py handoff\"` 只拼進"
+        "Stop／預封存推回訊息的顯示用提示字串（給人／模型看，由 `_block` 回傳），本檔不 spawn 它；"
+        "同 `tools/lib/session_brief.py`"
+    ),
+    "tools/lib/realverify/cases/sessionctl_handoff.py": (
+        "非呼叫：`fill_main_layer`／`seal_session` 的預設參數 `next_step` 只寫進交接包主控層"
+        "「## 下一步確切指令」的文字欄（供封存判準⑤驗證至少一條指令），本檔不 spawn 它；"
+        "同 `tools/lib/session_brief.py`"
+    ),
     "tools/sync_onboarding_baselines.py": (
         "非呼叫：`argparse.ArgumentParser(prog=\"python tools/sync_onboarding_baselines.py\")`"
         "——只用於 usage/help 輸出，與上面 `AutoClaude/autoclaude/tools/sdd_compile.py` 同型。"
