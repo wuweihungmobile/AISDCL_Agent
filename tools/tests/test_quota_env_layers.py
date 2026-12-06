@@ -48,7 +48,7 @@ def _root(files: dict[str, str | bytes]) -> Path:
 
 class _CleanEnvCase(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = mock.patch.dict(os.environ, {}, clear=False)
+        patcher = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(_root({}))}, clear=False)
         patcher.start()
         self.addCleanup(patcher.stop)
         for spec in Q.ENV_SPEC:
