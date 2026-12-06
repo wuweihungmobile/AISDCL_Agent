@@ -98,11 +98,14 @@ def norm_hits(hit) -> list[tuple]:
 
 
 def fresh_n_live(plans: PlanCache, now: float) -> int | None:
-    """閂鎖用的在飛數 N＝**當下重量**（FLK9／DEF-200-663 同鍵型）。WHY：節流快取的舊計畫 N 落後於
+    """閂鎖用的在飛數 N＝**當下重量**、只計 roster 子代理（FLK9／DEF-200-663 同鍵型；PRD v2.1.33：
+    `claude -p` 行程數起伏不是新派工）。WHY：節流快取的舊計畫 N 落後於
     真實在飛數時，首次閂鎖記下偏小的 `n_latched`，重掛的新 watch（快取空、量到真值）比它大 ⇒
     被誤判為「新派工」而同鍵重發。寫入端與比較端都吃當下重量，兩端才一致。"""
     qw_plan.drop_proc_cache()
-    return getattr(plans.get(now, force=True), "n_live", None)
+    plan = plans.get(now, force=True)
+    n = getattr(plan, "n_agents", None)  # 只計子代理，行程數不是新派工
+    return n if n is not None else getattr(plan, "n_live", None)
 
 
 def fire_hits(sid: str, hits: list[tuple], n: int | None) -> list[tuple]:

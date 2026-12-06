@@ -44,6 +44,7 @@ class Plan:
     ping_pp_src: str = "scaled"
     wall: dict | None = None
     n_live: int | None = None        # N：在飛子代理＋背景 claude 行程；None＝量不到（算 0）
+    n_agents: int | None = None      # 只計 roster 在飛子代理（watch 閂鎖的新派工訊號）
 
 
 def _warn(msg: str) -> None:
@@ -84,6 +85,16 @@ def live_count(sid: str, transcript) -> tuple[int, bool]:
         return agents + (procs or 0), procs is not None
     except Exception:  # noqa: BLE001 — fail-open：量不到＝不加燒量（與 r8 公式同）
         return 0, False
+
+
+def _agents_running(sid: str, transcript) -> int | None:
+    """只數 roster 在飛子代理（純讀檔）；量不到 ⇒ None。`claude -p` 行程（合入全套／runlong／
+    測試起的）燒額度、算進 `n_live`，但不是「主控又派了一支」，閂鎖不吃它（PRD v2.1.33）。"""
+    try:
+        slug_dir = Path(transcript).parent if transcript is not None else None
+        return len(roster.running(sid, projects_dir=slug_dir))
+    except Exception:  # noqa: BLE001 — 量不到＝退回 n_live（舊行為）
+        return None
 
 
 def _ledger_row(sid: str) -> dict:
@@ -172,7 +183,7 @@ def plan(sid: str, transcript, env, now: datetime, *, read_quota=None, refresh=N
         stage = (WALL if wall["wall"] else CLOSE if r <= v else NODISPATCH if r <= limit else FREE)
         return Plan(stage, "", d_min, k, v, limit, r, reset, ctx, cal_pp, cal_burn, cal_agent,
                     invariant, reading.reading_at, age, reading.stale, pp, src, wall,
-                    n_live if n_known else None)
+                    n_live if n_known else None, _agents_running(sid, transcript))
     except Exception as exc:  # noqa: BLE001 — fail-open：量不到＝不擋
         switch.trace("quotawall_unmeasured", sid=sid, reason=f"error:{type(exc).__name__}")
         return Plan(NONE, "error")

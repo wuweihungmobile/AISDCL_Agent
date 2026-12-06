@@ -637,7 +637,7 @@ SE 產品面 L1 拒絕（喚醒對象合法性，PRD §11.9 R-VER-4）→ §7.2 
 
 #### W11d　watch／keepwarm 閂鎖拆兩條序列（結構正解；持有面＝`watch_wake`／`keepwarm.quota_latch`／`watch.py` 文案）
 - **判準**（對 REQ-QW-17「閂鎖四級」加限定）：閂鎖鍵改 `(序列, 級別, reset 分鐘)`，兩條序列各自閂鎖——**原始讀數序列** prepare＜halt、**計畫序列** nodispatch＜close；任一序列升級即重新觸發；同序列同級或較低級不出聲（原規則在序列內不變）。
-- **新派工重新評估**：閂鎖之後在飛代理數（含背景 claude 行程）增加，且當下 stage ≥ nodispatch ⇒ 重新觸發一次（閂鎖記 `n_latched`，只在 N 增加時再觸發；N 不增不連發）。
+- **新派工重新評估**：閂鎖之後在飛代理數（含背景 claude 行程）增加，且當下 stage ≥ nodispatch ⇒ 重新觸發一次（閂鎖記 `n_latched`，只在 N 增加時再觸發；N 不增不連發）。**2026-12-06 修訂（PRD v2.1.33）**：閂鎖比較的 N 只計 roster 在飛子代理（`Plan.n_agents`），`claude -p` 行程數起伏不算新派工；行程仍計入可行性算式的 `n_live`。
 - **事件文案依來源分開**（修 `watch.py` 寫死句）：原始讀數觸發 ⇒「短窗原始讀數 N% 已達 prepare」；計畫階段觸發 ⇒「額度牆判 nodispatch／close（R=…、L=…；ping_pp 來源=…）」；兩者同時 ⇒ 兩句並陳。**原始讀數未達 prepare 時，禁止出現「原始讀數已達」字樣**。`quota_disposal` 本已依階段分，不變。
 - **常數**：無新增。**閂鎖檔升 schema**（舊檔讀回視為無閂鎖，fail-open）。**序**：W11b ∥ W11d ∥ W11e 三者檔不相交可並行；W11d 不與 Q4（`converge`／hook）同檔，但 `watch.py` 同被 Q2 持有，Q2 commit 後做。
 

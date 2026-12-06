@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import os
@@ -637,6 +638,16 @@ class QuotaSeriesLatchTests(_Fence):
         events = [self._fire_once(self._lagging_plan(1, 2)),
                   self._fire_once(self._lagging_plan(3, 3))]
         self.assertEqual(events, ["quota", "quota"])
+
+    def test_def_200_692_background_processes_are_not_new_dispatches(self) -> None:
+        """2026-12-06 watch 重複叫醒（09:16／09:41 同窗同動作連兩次 NODISPATCH）。WHY：閂鎖的 N 是
+        「新派工」訊號，只計 roster 在飛子代理；合入全套／runlong 起的 `claude -p` 行程使 `n_live`
+        1→4 並不是新派工，不得同窗重發。對照：子代理真的 1→2 仍重判（FLK9 對照組）。"""
+        def plan(live: int, agents: int):
+            return lambda _t: dataclasses.replace(_plan("NODISPATCH", live), n_agents=agents)
+        events = [self._fire_once(plan(1, 1)), self._fire_once(plan(4, 1))]
+        self.assertEqual(events, ["quota", "keepwarm"])
+        self.assertEqual(self._fire_once(plan(5, 2)), "quota")
 
     def test_at_qw_91_plan_trigger_text_names_the_wall_not_the_raw_reading(self) -> None:
         """AT-QW-91 改寫（QVD C4）：事件文案＝判決行（一個判決、一句話），末行

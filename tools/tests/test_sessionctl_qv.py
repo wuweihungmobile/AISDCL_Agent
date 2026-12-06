@@ -608,6 +608,26 @@ class ParkTest(_Fenced):
         self.assertEqual(rc, 2)
         self.assertIn("--next-est", buf.getvalue())
 
+    def test_park_judges_with_the_session_transcript_like_the_quota_command(self):
+        """Q-H（2026-12-06 05:47 暴露）。WHY：`quota` 帶逐字稿算計畫（ctx 進 V 與 stage）
+        判 PARK；park 前置不帶逐字稿算出 free⇒CONTINUE 而 rc 4，Stop 守衛推 park、park 卻拒絕。兩者
+        必須同源：同一讀數下判決 PARK 就接受。MU：不傳 transcript ⇒ rc 4。"""
+        from lib.sessionctl import park_reset  # noqa: PLC0415
+        tx = self.tmp / "t.jsonl"
+        seen = []
+
+        def plan(_sid, transcript, *_a, **_k):
+            seen.append(transcript)
+            return qw_plan.Plan("close" if transcript is not None else "free")
+        S = {"quota": lambda _n: _state(_short(84, 203)), "plan": plan,
+             "transcript": lambda _s: tx}
+        err = __import__("io").StringIO()
+        with mock.patch("sys.stderr", err):
+            (reset, _a, _s, rc) = park_reset.resolve(SimpleNamespace(next_est=None, at=None),
+                                                    SID, S, NOW)
+        self.assertEqual((rc, seen[0]), (0, tx), err.getvalue())
+        self.assertIsNotNone(reset)
+
     def test_next_est_drives_park_or_wait(self):
         """AC-QV-04b／MU-QV-10：`--next-est` ≥ R−V 且 D>45 ⇒ PARK（回 reset＝win）；D≤45 ⇒
         WAIT_RESET 不登記；`next_est` < R−V（且缺省下界也小於）⇒ CONTINUE。"""

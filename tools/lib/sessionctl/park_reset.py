@@ -30,9 +30,22 @@ def _reset_from_at(opts, now: datetime):
     return at, ""
 
 
+def _transcript_of(sid: str, S: dict, env):
+    """本 session 逐字稿（ctx 進 V 與 stage，與 `sessionctl quota` 同源）；找不到＝None。"""
+    from . import park_cli  # noqa: PLC0415 — 惰性：park_cli 反向呼叫本檔
+
+    find = S.get("transcript") or (lambda s: park_cli._find_transcript(s, env))  # noqa: SLF001
+    try:
+        return find(sid)
+    except Exception:  # noqa: BLE001 — 讀不到逐字稿只是少一個計畫輸入
+        return None
+
+
 def ruling_for(sid: str, S: dict, now: datetime, env=None, next_est: float | None = None, *,
                default_est: bool = True):
     """當下判決（縫：`S["quota"](now)` 取讀數、`S["plan"]` 取計畫；缺＝`ruling_io.gather`）。
+    與 `sessionctl quota` 同源：兩邊都帶本 session 逐字稿算計畫，否則同一讀數 quota 判 PARK、
+    park 卻判 CONTINUE 而拒絕（2026-12-06 05:47 暴露）。
     park 前置的 `next_est` 一律取 `max(給的值, 缺省值)`（F-25：方向保守，多 park、不少 park）；
     提前恢復（C21）不帶下一棒估計（`default_est=False`）。"""
     import quota_gate  # noqa: PLC0415
@@ -41,14 +54,16 @@ def ruling_for(sid: str, S: dict, now: datetime, env=None, next_est: float | Non
 
     run_env = dict(quota_gate.policy_env())
     run_env.update(env or {})
+    transcript = _transcript_of(sid, S, env)
     if S.get("quota"):
         state = S["quota"](now)
         dec = quota_gate.dispatch_decision(state, now, run_env, peek=True)
-        plan = (S["plan"](sid, None, run_env, now, read_quota=lambda _n: state)
+        plan = (S["plan"](sid, transcript, run_env, now, read_quota=lambda _n: state)
                 if S.get("plan") else None)
-        snap = ruling_io.compose(state, dec, now, sid=sid, env=run_env, plan=plan)
+        snap = ruling_io.compose(state, dec, now, sid=sid, transcript=transcript, env=run_env,
+                                 plan=plan)
     else:
-        snap = ruling_io.gather(sid, env=run_env, now=now)
+        snap = ruling_io.gather(sid, transcript, env=run_env, now=now)
     est = (max(float(next_est or 0.0), ruling_io.default_next_est(snap.plan, run_env))
            if default_est else next_est)
     return ruling_io.compose(snap.state, snap.decision, now, sid=sid, env=run_env,
