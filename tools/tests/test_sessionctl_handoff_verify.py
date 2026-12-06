@@ -230,8 +230,8 @@ class RealProcessE2E(_Pkg):
 
     def test_build_finalize_verify_ack_in_real_processes(self) -> None:
         repo = sandbox_git_repo(self.tmp / "sbx")  # 量沙盒 repo，不量本機真 repo 的未推提交
-        slug = re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve()))
-        target = self.tmp / "claude_home" / "projects" / slug
+        # 短他 slug（同層查找）：真 slug 重複沙盒路徑，巢狀暫存下超過 MAX_PATH
+        target = self.tmp / "claude_home" / "projects" / "s"
         target.mkdir(parents=True)
         (target / f"{SID}.jsonl").write_text(self.ts.read_text(encoding="utf-8"), encoding="utf-8")
         entry = [sys.executable, str(_REPO / "tools" / "sessionctl.py"), "handoff"]

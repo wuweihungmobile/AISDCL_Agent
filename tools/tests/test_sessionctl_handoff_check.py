@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -348,9 +347,10 @@ class RealProcessE2E(_Fs):
 
     def build_pkg(self, repo: Path) -> tuple[Path, str]:
         """在沙盒 repo（`--repo`）上真行程 `--build`；回 `(包路徑, 機械層全文)`。"""
-        slug = re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve()))
+        # 逐字稿放短他 slug（harness_feed 依 sid 查同層 slug）：真 slug 會把沙盒路徑
+        # 再重複一次，autopilot 巢狀暫存目錄下超過 Windows MAX_PATH（2026-12-06 合入實紅）
         pad = self.pad("claude", "s", "9001")
-        _write_jsonl(self.tmp / "claude_home" / "projects" / slug / f"{SID}.jsonl", [
+        _write_jsonl(self.tmp / "claude_home" / "projects" / "s" / f"{SID}.jsonl", [
             _env_att(str(pad)), _human("一", 1), _human("二", 2), _human("三", 3)])
         built = self.run_cli("--build", "--session-id", SID, "--repo", str(repo))
         self.assertEqual(built.returncode, 0, built.stderr)
