@@ -21,11 +21,11 @@ captured_at = "2026-11-25T14:52:22.208422+00:00"
 environment = "win32-local"
 
 [token_halt_roundtrip]
-p50_ms = 0.509
-p95_ms = 0.617
-p99_ms = 0.617
+p50_ms = 0.833
+p95_ms = 0.84
+p99_ms = 0.84
 samples = 20
-git_sha = "cc3b81c9"
-captured_at = "2026-12-05T14:48:13.740867+00:00"
+git_sha = "2aee1552"
+captured_at = "2026-12-06T14:47:26.625559+00:00"
 environment = "win32-local"
 
