@@ -54,7 +54,7 @@ LOCAL_EXCLUDES: tuple[str, ...] = (
 #: `Sandbox.env()` 與案例 env 輔助函式設定的每一鍵 ⊆ `endurance_env.JOB_ENV_KEYS` ∪ 本表；新鍵未分類即紅。  # noqa: E501
 SANDBOX_LOCAL_ONLY: dict[str, str] = {
     "PYTHONUTF8": "只影響案例子行程的輸出編碼", "PYTHONDONTWRITEBYTECODE": "免得沙盒工作樹被 .pyc 弄髒",  # noqa: E501
-    "TEMP": "把暫存目錄導到沙盒（只影響被測行程）", "TMP": "同 TEMP",
+    "TEMP": "把暫存目錄導到沙盒（只影響被測行程）", "TMP": "同 TEMP", "TMPDIR": "同 TEMP（tempfile 先讀它）",  # noqa: E501
     "USERPROFILE": "沙盒家目錄（只影響被測行程）", "HOME": "同 USERPROFILE",
     "CLAUDE_CODE_SESSION_ID": "讓被測行程認得自己的沙盒 sid", "CLAUDE_CONFIG_DIR": "沙盒內的假憑證家",  # noqa: E501
     "HTTPS_PROXY": "把額度取數導到本機替身", "SSL_CERT_FILE": "替身 CA", "AUTOSDD_UNATTENDED": "模擬無人窗口",  # noqa: E501

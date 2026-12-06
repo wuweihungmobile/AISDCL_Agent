@@ -35,7 +35,9 @@ def job_env(spec: dict, base: dict, *, rp: bool = False) -> dict:
     """子行程／本行程環境：快取、TEMP、痕跡指到沙盒；`rp` 取 `read_pace` 那一段的快取與 TEMP。"""
     e = dict(base)
     e["AUTOSDD_QUOTA_CACHE_DIR"] = spec["rp_cache" if rp else "cache"]
-    e["TEMP"] = e["TMP"] = spec["rp_tmp" if rp else "tmp"]
+    # 三個一起指：Python `tempfile` 讀序是 TMPDIR→TEMP→TMP，全套的隔離根（temp_fence）設的是
+    # TMPDIR，只改 TEMP／TMP 時痕跡與名額戳會落進全套隔離根而不是本沙盒（全套紅、單測綠的成因）
+    e["TEMP"] = e["TMP"] = e["TMPDIR"] = spec["rp_tmp" if rp else "tmp"]
     e["AUTOSDD_TRACE_DIR"] = spec["trace"]
     e["PYTHONUTF8"] = "1"
     e.pop("AUTOSDD_QUOTA_TOKEN_REFRESH", None)  # 只有 read_pace 自己會設（無人消費端的明示旗標）

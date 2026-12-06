@@ -34,13 +34,16 @@ def _q(text: str) -> str:
 
 
 def register_script(name: str, run_at_local_iso: str, arguments: str, working_dir: str,
-                    expire_at_local_iso: str | None, python: str) -> str:
-    """純函式：組註冊腳本（單測以字串驗；真註冊走 `register_once`）。"""
+                    expire_at_local_iso: str | None, python: str | None = None) -> str:
+    """純函式：組註冊腳本（單測以字串驗；真註冊走 `register_once`）。
+
+    `python` 省略＝repo 單一無視窗載具（`repo_quiet_python()`）；只有單測會明傳。"""
+    carrier = _q(python or repo_quiet_python())  # 載具 SSOT（無視窗 Action 判準認此符號）
     end = (f"$t.EndBoundary = '{_q(expire_at_local_iso)}'; $s.DeleteExpiredTaskAfter = 'PT0S'; "
            if expire_at_local_iso else "")
     return (
         "$ErrorActionPreference = 'Stop'; "
-        f"$a = New-ScheduledTaskAction -Execute '{_q(python)}' -Argument '{_q(arguments)}' "
+        f"$a = New-ScheduledTaskAction -Execute '{carrier}' -Argument '{_q(arguments)}' "
         f"-WorkingDirectory '{_q(working_dir)}'; "
         f"$t = New-ScheduledTaskTrigger -Once -At ([datetime]'{_q(run_at_local_iso)}'); "
         "$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries "
@@ -61,8 +64,7 @@ def register_once(name: str, run_at_local_iso: str, arguments: str, *, working_d
     `OWNER-ACL=` 行必須是 `granted`／`already`。低階原語；正式入口是
     `leases.register_once(..., s4u_workdir=…)`。"""
     name = sched.rv_name(name)
-    script = register_script(name, run_at_local_iso, arguments, working_dir, expire_at_local_iso,
-                             repo_quiet_python())
+    script = register_script(name, run_at_local_iso, arguments, working_dir, expire_at_local_iso)
     rc, out = sched._ps(script)
     if rc == 3 or DENIED_MARK in out:
         raise S4UUnavailable(f"S4U 註冊被拒（多半需要提權的 PowerShell）：{out[-300:]}")

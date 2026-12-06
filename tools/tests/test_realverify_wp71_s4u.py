@@ -113,7 +113,7 @@ class JobEnvTest(unittest.TestCase):
         self.assertEqual(e["PATH"], "FB" + os.pathsep + "P")
         self.assertNotIn("AUTOSDD_QUOTA_TOKEN_REFRESH", e)
         rp = job.job_env(spec, base, rp=True)
-        self.assertEqual((rp["AUTOSDD_QUOTA_CACHE_DIR"], rp["TEMP"]), ("RC", "RT"))
+        self.assertEqual((rp["AUTOSDD_QUOTA_CACHE_DIR"], rp["TMPDIR"]), ("RC", "RT"))
         self.assertNotIn("CLAUDE_CONFIG_DIR", job.job_env({**spec, "cfg": None}, base))
 
 

@@ -105,6 +105,7 @@ import quota_policy  # noqa: E402
 import quota_ruling  # noqa: E402  # QVD §8：判決行與阻斷訊息（純函式；只 import quota_policy）
 import quota_rush  # noqa: E402  # §2.15：趕工戳記疊入 policy_env()／gate 落款（內部已 fail-soft）
 import quota_stability  # noqa: E402  # R102／PRD §4.2.4(b)(c)(d)：死區／變化率／最小停留時間  round-label-ok
+import quota_token_refresh  # noqa: E402  # P4 C1：無人消費端明示要額度時的權杖過期恢復（只 import stdlib）
 import session_brief  # noqa: E402,F401  # DEF-200-561：`--pace` 的續跑逃生口出聲（純函式 escape_hatch_note，單向相依）
 
 # 🔴 R91：「送進模型 context」這件事的唯一發射口搬到 `platform_utils`（hook I/O 的既有
@@ -919,20 +920,16 @@ def pace_state(now: datetime) -> quota_policy.QuotaState:
     state = read_quota(now)
     if state.usable() or quota_meter is None:
         return state
-    MEASURE_NOTE.update(won=(won := claim_refresh_slot()), reason="")  # WP-SW REQ-CTL-51：提前探針的 `why` 取證（唯讀旁記）  # noqa: E501
+    # WP-SW REQ-CTL-51：提前探針的 `why` 取證（唯讀旁記）。P4 r5.1：搶輸者的具名原因＝`slot-lost`
+    # （旁記只在讀不到時被消費：`ruling_io` 只在 `not usable` 才取、`parkwhy` 先看 `won is False`）
+    MEASURE_NOTE.update(won=(won := claim_refresh_slot()), reason="" if won else "slot-lost")
     if won:
-        import quota_token_refresh  # noqa: PLC0415 — P4 C1：無人消費端明示要額度時的過期恢復
-
-        reading, MEASURE_NOTE["reason"] = quota_token_refresh.measure_with_refresh(
-            lambda: quota_meter.measure_detail(QUOTA_SYNC_TIMEOUT_SECONDS))
+        reading, MEASURE_NOTE["reason"] = quota_token_refresh.measure_with_refresh(lambda: quota_meter.measure_detail(QUOTA_SYNC_TIMEOUT_SECONDS))  # noqa: E501
         if reading is not None:
             quota_meter.write_cache(reading, quota_cache_path())
         else:
             trace_measure_failure(MEASURE_NOTE["reason"])
-    state = settled_quota(won)
-    if not won and not state.usable():
-        MEASURE_NOTE["reason"] = "slot-lost"  # P4 r5.1：搶輸且等不到贏家讀數（具名原因，非空泛）
-    return state
+    return settled_quota(won)
 
 
 def trace_measure_failure(reason: str) -> None:
