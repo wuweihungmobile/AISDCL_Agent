@@ -372,3 +372,9 @@
 {"ev":"start","id":"OI-20261120-007","by":"driver:AutoSDD_OpenItem_OI-20261120-007_202612060411","ts":"2026-12-06T04:11:00+08:00","drive_seq":365,"pid":10400,"proc_start":"2026-12-05T20:11:00.0364690Z","budget_minutes":30}
 {"ev":"attempt","id":"OI-20261120-007","by":"driver:AutoSDD_OpenItem_OI-20261120-007_202612060411","ts":"2026-12-06T04:11:17+08:00","n":1,"result":"fail","drive_seq":365,"evidence":"rc=1 REALVERIFY_VERDICT=fail n=1 fail=['RV-OB4']"}
 {"ev":"drive","id":"OI-20261120-007","by":"driver:OI-20261120-007","ts":"2026-12-06T04:11:17+08:00","task":"AutoSDD_OpenItem_OI-20261120-007_202612061012","credential":"2026/12/6 上午 10:12:00","at":"2026-12-06T10:12:00+08:00"}
+{"ev":"start","id":"OI-20261129-001","by":"driver:AutoSDD_OpenItem_OI-20261129-001_202612060821","ts":"2026-12-06T08:21:01+08:00","drive_seq":368,"pid":16508,"proc_start":"2026-12-06T00:21:00.6462047Z","budget_minutes":30}
+{"ev":"attempt","id":"OI-20261129-001","by":"driver:AutoSDD_OpenItem_OI-20261129-001_202612060821","ts":"2026-12-06T08:21:04+08:00","n":2,"result":"deferred","drive_seq":368,"reason":"quota"}
+{"ev":"drive","id":"OI-20261129-001","by":"driver:OI-20261129-001","ts":"2026-12-06T08:21:04+08:00","task":"AutoSDD_OpenItem_OI-20261129-001_202612060911","credential":"2026/12/6 上午 09:11:00","at":"2026-12-06T09:11:00+08:00"}
+{"ev":"start","id":"OI-20261129-001","by":"driver:AutoSDD_OpenItem_OI-20261129-001_202612060911","ts":"2026-12-06T09:11:00+08:00","drive_seq":377,"pid":8996,"proc_start":"2026-12-06T01:11:00.3800585Z","budget_minutes":30}
+{"ev":"attempt","id":"OI-20261129-001","by":"driver:AutoSDD_OpenItem_OI-20261129-001_202612060911","ts":"2026-12-06T09:11:03+08:00","n":2,"result":"deferred","drive_seq":377,"reason":"quota"}
+{"ev":"drive","id":"OI-20261129-001","by":"driver:OI-20261129-001","ts":"2026-12-06T09:11:03+08:00","task":"AutoSDD_OpenItem_OI-20261129-001_202612061512","credential":"2026/12/6 下午 03:12:00","at":"2026-12-06T15:12:00+08:00"}
