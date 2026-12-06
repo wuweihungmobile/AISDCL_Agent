@@ -316,7 +316,7 @@ class SchedulerCarrierTest(unittest.TestCase):
             with mock.patch.object(win_spawn, "__file__", fake), \
                     mock.patch.object(win_spawn, "quiet_python", lambda: "PYENV-pythonw"):
                 got = win_spawn.repo_quiet_python()
-            want = str(venv / "pythonw.exe") if os.name == "nt" else "PYENV-pythonw"
+            want = str((venv / "pythonw.exe").resolve()) if os.name == "nt" else "PYENV-pythonw"
             self.assertEqual(got, want)
 
     def test_without_a_repo_venv_it_falls_back_to_quiet_python(self) -> None:

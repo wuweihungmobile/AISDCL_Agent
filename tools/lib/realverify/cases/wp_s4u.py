@@ -204,9 +204,14 @@ def _py() -> str:
     return str(exe) if exe.is_file() else sys.executable
 
 
+def _on_windows() -> bool:
+    """平台縫：案例流程測試在各平台以假排程器跑完整判決（不得被平台閘提早擋成 ENV）。"""
+    return os.name == "nt"
+
+
 @case("RV-WP71", "workprogress", refs=("E2E-WP-71", "REQ-WP-108"), sched=True)
 def rv_wp71(ctx: CaseContext) -> None:
-    if os.name != "nt":
+    if not _on_windows():
         raise EnvMissing("S4U 排程只在 Windows 可跑")
     now = datetime.now().astimezone()
     creds = real_credentials(now)
@@ -244,8 +249,9 @@ def rv_wp71(ctx: CaseContext) -> None:
         ctx.evidence(f"排程器自報 NextRunTime（憑證）：{ {n: t.isoformat() for n, t in triggers.items()} }")
         got = wait_done({n: specs[n] for n in VARIANTS}, time.monotonic() + LEAD_SECONDS + WAIT_AFTER_FIRE_S)
         for name, state in got.items():
-            ctx.check(state == "ok", f"{name} job {state}：{_text(Path(specs[name]['out']) / job.ERROR)[-400:]}"
-                      f" 排程器回讀={sched.read_back(f'wp71_{name}_{sb.sid[:8]}')}")
+            if state != "ok":  # 回讀排程器只在失敗時做（f-string 會先求值：成功也打 PowerShell）
+                ctx.check(False, f"{name} job {state}：{_text(Path(specs[name]['out']) / job.ERROR)[-400:]}"
+                          f" 排程器回讀={sched.read_back(f'wp71_{name}_{sb.sid[:8]}')}")
         # ── 正面
         pos = Path(specs["pos"]["out"])
         s4u_text = _text(pos / "pace.txt")

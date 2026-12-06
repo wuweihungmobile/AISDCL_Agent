@@ -235,12 +235,12 @@ class CaseFlowTest(unittest.TestCase):
     """案例本體對假排程器：三變體的 job 輸出由假 `sched_register` 當場寫成，驗判決與 ENV 分流。"""
 
     def setUp(self):
-        td = tempfile.TemporaryDirectory()
-        self.addCleanup(td.cleanup)
-        for p in (mock.patch.object(leases, "LEASE_DIR", Path(td.name)),
-                  mock.patch.object(fakeclaude, "build", return_value=Path(td.name) / "c.exe"),
+        td = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for p in (mock.patch.object(leases, "LEASE_DIR", td),
+                  mock.patch.object(fakeclaude, "build", return_value=td / "c.exe"),
                   mock.patch.object(fakeclaude, "configure"),
                   mock.patch.object(fakeclaude, "calls", return_value=[{}]),
+                  mock.patch.object(m, "_on_windows", return_value=True),
                   mock.patch.object(m, "real_credentials", return_value={"claudeAiOauth": {}}),
                   mock.patch.object(m, "run_inter", side_effect=self.fake_inter)):
             p.start()
