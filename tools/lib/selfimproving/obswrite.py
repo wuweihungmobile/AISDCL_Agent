@@ -5,6 +5,9 @@
 失敗時僅在帳本長度仍等於改寫後長度才還原，否則不動並於 stderr 印 `OBS-ORPHAN`（由 `check` 的
 `obs.console_audit` 標紅承接）。改檔＝同目錄 tmp 檔寫完、flush、fsync 後 `os.replace`，
 單次嘗試不重試；任何 `OSError` 就地轉 `LEDGER-WRITE-FAILED` 拒收（R97）。
+同行程互斥（`_INPROC`，DEF-200-704）：預檢讀帳本在檔案鎖之外；Windows 上另一執行緒的 `os.replace`
+撞到這個開著的讀取 handle ⇒ `PermissionError`（AT-235-1-E-2 (c) 間歇紅）。R97 禁重試，故以同行程
+整段互斥消除成因；跨行程撞上共享違規仍照 R97 拒收。
 OBS 寫入動詞只有 `obs-add` 與 `obs-close`：沒有刪除、改號、編輯（AC-SI-35-3）。
 """
 
@@ -13,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+import threading
 from pathlib import Path
 
 from . import check as si_check
@@ -25,6 +29,7 @@ from .decwrite import ok_out, refuse_unattended
 from .ledger import parse_ledger, split_lines
 
 PAUSE_HOOK = None  # 測試鉤子：預檢之後、鎖內重讀之前
+_INPROC = threading.Lock()  # 同行程 obs 寫入整段互斥（預檢讀＋改寫）；見模組說明
 _KEYS = ("event_max_bytes", "row_max_bytes")
 _DISP_CODES = {"DISP-ENUM": "DISPOSITION-INVALID", "DISP-DEFER-LATER": "DISPOSITION-INVALID",
                "DISP-TEXT-MISSING": "DISPOSITION-TEXT-MISSING"}
@@ -108,7 +113,8 @@ def _ledger_path(repo: Path) -> Path:
 
 
 def add_console_row(repo: Path, audit_ref: str, by: str, as_json: bool = False) -> tuple[int, str]:
-    out = _add(repo, audit_ref, by, as_json)
+    with _INPROC:
+        out = _add(repo, audit_ref, by, as_json)
     return out.rc, out.text
 
 
@@ -177,7 +183,8 @@ def _close_codes(body: dict, params: dict, line: str, tz: str | None) -> list:
 
 def close_console_row(repo: Path, audit_ref: str, by: str,
                       as_json: bool = False) -> tuple[int, str]:
-    out = _close(repo, audit_ref, by, as_json)
+    with _INPROC:
+        out = _close(repo, audit_ref, by, as_json)
     return out.rc, out.text
 
 

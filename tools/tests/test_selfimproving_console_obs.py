@@ -697,7 +697,6 @@ class TestObsAdd(ObsCase):
             refs_ = [new_uuid(), new_uuid()]
             for r in refs_:
                 self.audit("obs-add", fx2.body_obs_add(r), None)
-            # 執行緒內的例外由 future.result() 重新拋出（pre-push 18 worker 下曾只見 KeyError）
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                 futs = {r: pool.submit(obswrite.add_console_row, R, r, "ops1") for r in refs_}
             results = {r: f.result() for r, f in futs.items()}
@@ -711,7 +710,8 @@ class TestObsAdd(ObsCase):
         with self.subTest("d"):
             R = self.obs_repo(prose=False)
 
-            def other_process():
+            def other_process():  # 兼驗 DEF-200-704：預檢後仍持同行程鎖
+                self.assertTrue(obswrite._INPROC.locked(), "obs 寫入整段須持同行程鎖")
                 row = ("| OBS-SI-050 | 2026-10-21 10:00 +08:00 | 並行 | 並行症狀 | tools/a.py:1 "
                        "| bug | P3 | open | 面=流程;來源=人;回報者=x |")
                 with (R / OBS_REL).open("ab") as fh:
