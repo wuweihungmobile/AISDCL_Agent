@@ -433,7 +433,7 @@ _TREE_FILE_FLOORS: dict[str, int] = {
     # SelfImproving P5 2026-11-10（收尾單人窗口）：新增 `_selfimproving_p5_fixtures.py`、
     # `test_selfimproving_fourq_{model,gate}.py` 後實測 127 支，99 只剩實測的 78%，
     # `tree_floor_problems` 重釘為 101 ⇒ 照填（只升不降）。
-    "tools/tests": 154,  # 2026-11-29 重釘 148→152（WP-MERGE 新檔 4 支，實測 190）
+    "tools/tests": 160,  # 2026-11-29 重釘 148→152（WP-MERGE 新檔 4 支，實測 190）
     # 🔴 R82 包 A2（DEBT-01）：204 → 205。新增 `AutoClaude/tests/contract/test_w6_deletion.py`
     # （AC2-2 的真斷言落點）後掃描面變 257，下限只剩實測的 79% ⇒ 依 `TREE_FLOOR_RATIO` 的
     # 防腐那一向轉紅。這正是它的設計意圖：下限不跟著長就會愈來愈鬆而沒有任何東西說話。
@@ -515,7 +515,7 @@ _TREE_FILE_FLOORS: dict[str, int] = {
     # 前置掃描逐字指示重釘為 231 ⇒ 照填，零加減推算）。
     # 🔴 2026-10-20 重釘 242→243（實測 304，前置掃描逐字指示重釘為 243 ⇒ 照填；成長來源含
     # 工作樹既有的未追蹤 `tests/contract/test_evolution_propose_only.py`，非本包新增）。
-    "AutoClaude/tests": 244,  # 243→244（TTY 判定測試檔後實測 305；逐字指示）  round-label-ok
+    "AutoClaude/tests": 245,  # 243→244（TTY 判定測試檔後實測 305；逐字指示）  round-label-ok
     # 🔴 R84 包 W5：23 → 24。**非本包造成**——`AISDLC_SDD/scripts/tests` 由 29 支長到 30
     # （並行包新增鎖檔），下限只剩實測的 77%、低於 `TREE_FLOOR_RATIO` 的 80% ⇒
     # `tree_floor_problems()` 的第三向（下限已過期）當場判紅並**逐字**指示重釘為 24，本行
