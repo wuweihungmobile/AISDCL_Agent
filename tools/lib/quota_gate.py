@@ -921,12 +921,18 @@ def pace_state(now: datetime) -> quota_policy.QuotaState:
         return state
     MEASURE_NOTE.update(won=(won := claim_refresh_slot()), reason="")  # WP-SW REQ-CTL-51：提前探針的 `why` 取證（唯讀旁記）  # noqa: E501
     if won:
-        reading, MEASURE_NOTE["reason"] = quota_meter.measure_detail(QUOTA_SYNC_TIMEOUT_SECONDS)
+        import quota_token_refresh  # noqa: PLC0415 — P4 C1：無人消費端明示要額度時的過期恢復
+
+        reading, MEASURE_NOTE["reason"] = quota_token_refresh.measure_with_refresh(
+            lambda: quota_meter.measure_detail(QUOTA_SYNC_TIMEOUT_SECONDS))
         if reading is not None:
             quota_meter.write_cache(reading, quota_cache_path())
         else:
             trace_measure_failure(MEASURE_NOTE["reason"])
-    return settled_quota(won)
+    state = settled_quota(won)
+    if not won and not state.usable():
+        MEASURE_NOTE["reason"] = "slot-lost"  # P4 r5.1：搶輸且等不到贏家讀數（具名原因，非空泛）
+    return state
 
 
 def trace_measure_failure(reason: str) -> None:

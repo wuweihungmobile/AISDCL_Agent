@@ -1533,7 +1533,7 @@ _UNMEASURABLE_REASONS = (
     "no-credentials", "no-credentials-darwin", "keychain-timeout",
     "http-401", "http-5xx", "meter-unreachable", "no-buckets",
     "stale-cache", "expired-cache", "schema-mismatch", "no-cache",
-    "http-429-unmeasured",
+    "http-429-unmeasured", "token-expired",
 )
 
 

@@ -100,7 +100,9 @@ def _quota(ctx) -> tuple[str, dict]:
         env = dict(getattr(ctx, "environ", os.environ))  # 判決子行程的明示環境
         ruling = (ctx.deps.quota(ctx.now) if ctx.deps.quota
                   else runner.ruling_json(ctx.now, env=env))
-        return sched.ruling_note(ruling), sched.quota_verdict(ruling)
+        verdict = sched.quota_verdict(ruling)
+        ctx.quota_why = verdict.get("why", "")
+        return sched.ruling_note(ruling), verdict
     except Exception:  # noqa: BLE001  # 量不到一律跳過（fail-closed）
         return "unmeasured", {"skip": True, "degrade": False}
 
@@ -108,7 +110,7 @@ class Ctx:
     def __init__(self, repo: Path, now: datetime, dry: bool, deps: Deps, params: dict) -> None:
         self.repo, self.now, self.dry, self.deps, self.params = repo, now, dry, deps, params
         self.si, self.environ = si_events.si_dir(), os.environ
-        self.band, self.degrade = "unmeasured", False
+        self.band, self.degrade, self.quota_why = "unmeasured", False, ""
         self.drafts: list[str] = []
         self._git = Git(repo)
         # 快照素材（TCS-P7 AC-SI-47-9／10／15）：只活一個心跳，由 `patrolreport` 讀、不進日誌
@@ -239,7 +241,8 @@ def _inputs(ctx: Ctx, events: list[dict], exclude: str | None) -> sched.Inputs:
         other_driver=not quiet, dirty=bool(dirty), run_open=bool(opened), spawn_problem=problem,
         details={"blackout": f"本機時分 {sched.local_hm(ctx.now)} 落在黑窗 "
                               f"{p['sched_blackout_local']}",
-                 "quota-band": f"額度帶 {ctx.band}",
+                 "quota-band": f"額度帶 {ctx.band}" + (
+                     f" why={ctx.quota_why}" if ctx.quota_why else ""),
                  "other-driver": f"近 {p['sched_driver_quiet_minutes']} 分鐘內有對話記錄",
                  "dirty-tree": f"工作樹有非 SI 自有改動：{', '.join(dirty[:3])}",
                  "run-open": f"已有未關運轉 {'、'.join(opened)}", "spawn-failed": problem or ""})

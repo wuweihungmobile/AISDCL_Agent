@@ -103,3 +103,14 @@ def quiet_python() -> str:
 #: `quiet_python()` 的一次性痕跡旗標（見該函式）。模組層而非函式屬性：後者在
 #: `runpy` 重載時會被靜默重置，而重載正是哨兵 tick 每次都會做的事。
 _QUIET_PYTHON_FALLBACK_ANNOUNCED = False
+
+
+def repo_quiet_python() -> str:
+    """登記**排程載具**用：repo `.venv` 的 `pythonw.exe`（單一載具）；沒有則退回 `quiet_python()`。
+
+    WHY（OI-20261129-001）：`quiet_python()` 取「登記者自己的 `sys.executable`」同目錄，登記者若
+    是 pyenv／系統直譯器（無人行程以 PATH 的 python 起）⇒ 排程載具就長成 pyenv 的 pythonw，與
+    其他列不一致、也不帶 repo 依賴。載具與「誰登記」無關，只取決於 repo 本身。worktree／CI／
+    POSIX 沒有 `.venv` 的 pythonw 時行為與原先逐字相同（不改別條路）。"""
+    venv = Path(__file__).resolve().parents[2] / ".venv" / "Scripts" / "pythonw.exe"
+    return str(venv) if os.name == "nt" and venv.is_file() else quiet_python()

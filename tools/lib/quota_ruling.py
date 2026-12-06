@@ -50,6 +50,8 @@ class Ruling:
     voided: int = 0
     #: `HALT_WEEKLY` 且命中的週軸全是模型分軌軸（換派別家族有用；`--pace` 換模型提示的依據）
     scoped: bool = False
+    #: P4 r5.1：量不到的具名原因（`REASON_*`／`slot-lost`）；只在 `degraded` 時附在判決行 `why=`
+    detail: str = ""
 
     def line(self) -> str:
         return line(self)
@@ -195,7 +197,8 @@ def _three_way(win: datetime | None, now: datetime, wait_min: float) -> str:
 
 def ruling(state, decision, *, model, policy, now: datetime, markers=(), plan=None,
            next_est: float | None = None, wait_min: float = 45.0, ttl: int = TTL_SECONDS,
-           billing: str = "unknown", voided: int = 0, no_carrier: bool = False) -> Ruling:
+           billing: str = "unknown", voided: int = 0, no_carrier: bool = False,
+           detail: str = "") -> Ruling:
     """QVD §3.2 決策表（由上而下第一個命中即短路）。`decision`＝`quota_gate.dispatch_decision()`
     的輸出（cap 唯一來源）；`plan`＝`qw_plan.Plan`（只經第 3～5 列影響動作，從不影響 cap）。"""
     acct = getattr(state, "account_key", None) or None
@@ -259,7 +262,8 @@ def ruling(state, decision, *, model, policy, now: datetime, markers=(), plan=No
     vid = hashlib.sha256("|".join(fields).encode("utf-8")).hexdigest()[:8]
     return Ruling(action, acct, _iso(win, now), _iso(wk, now), int(cap), _iso(m_at, now),
                   _iso(expires, now), vid, fam, degraded,
-                  str(getattr(decision, "band", "") or ""), why, billing, voided, scoped)
+                  str(getattr(decision, "band", "") or ""), why, billing, voided, scoped,
+                  "".join(str(detail).split()))
 
 
 def _short_reason(action: str, src: str, win, now: datetime, wait_min: float) -> str:
@@ -276,7 +280,9 @@ def head(r: Ruling) -> str:
     text = (f"{PREFIX}{r.action} acct={(r.acct or 'none')[:12]} win={r.win or 'none'} "
             f"wk={r.wk or 'none'} cap={r.cap} measured_at={r.measured_at or 'none'} "
             f"expires_at={r.expires_at} vid={r.vid} mdl={r.mdl}")
-    return text + (f" deg={DEG_UNMEASURED}" if r.degraded else "")
+    if r.degraded:
+        text += f" deg={DEG_UNMEASURED}" + (f" why={r.detail}" if r.detail else "")
+    return text
 
 
 def line(r: Ruling) -> str:
@@ -311,10 +317,11 @@ def expired(fields: dict | None, now: datetime) -> bool:
 
 def as_json(r: Ruling) -> dict:
     """`--json` 形狀（判決行欄位＋`band`／`reason`／`billing`）。"""
-    return {"line": head(r), "action": r.action, "acct": r.acct, "win": r.win, "wk": r.wk,
-            "cap": r.cap, "measured_at": r.measured_at, "expires_at": r.expires_at,
-            "vid": r.vid, "mdl": r.mdl, "deg": DEG_UNMEASURED if r.degraded else None,
-            "band": r.band, "reason": r.reason, "billing": r.billing, "voided": r.voided}
+    out = {"line": head(r), "action": r.action, "acct": r.acct, "win": r.win, "wk": r.wk,
+           "cap": r.cap, "measured_at": r.measured_at, "expires_at": r.expires_at,
+           "vid": r.vid, "mdl": r.mdl, "deg": DEG_UNMEASURED if r.degraded else None,
+           "band": r.band, "reason": r.reason, "billing": r.billing, "voided": r.voided}
+    return {**out, "why": r.detail} if r.degraded and r.detail else out  # P4 r5.1
 
 
 def block_message(r: Ruling, tool: str) -> str:

@@ -104,7 +104,7 @@ def _round_up_minute(moment: datetime) -> datetime:
 def action_argv(root: Path, item_id: str, task: str) -> list[str]:
     """排程要跑的指令；居所與行為開關經 `--job-env` 帶進引數（排程行程不繼承我們的環境；DES S3
     取代舊的 `--trace-dir`，入口仍相容舊旗標一版）。正式且無顯式 env ⇒ 沒有任何 `--job-env`。"""
-    argv = [win_spawn.quiet_python(), str(_TOOLS / "openitems.py"), "--root", str(root)]
+    argv = [win_spawn.repo_quiet_python(), str(_TOOLS / "openitems.py"), "--root", str(root)]
     return [*argv, *sched_isolation.job_env_pairs(root, os.environ), "run-driver", item_id,
             "--task", task]
 

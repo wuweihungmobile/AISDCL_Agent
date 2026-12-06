@@ -34,6 +34,8 @@ WEEK_AXES = ("weekly_all", "seven_day")
 BANDS_BLOCKING = ("converge", "prepare", "halt", "unmeasured")
 _AXIS_RE = re.compile(r"kind=(\w+) [\d.]+% (?:剩 (\d+) 分鐘|reset 距離不明) band=(\w+)")
 _DISPATCH_RE = re.compile(r"現在可派 (\d+) 個")
+#: P4 r5.1：判決行在 `deg=unmeasured` 時帶的具名原因（`quota_ruling.head`）
+_WHY_RE = re.compile(r"QUOTA_VERDICT=[^\n]*\bdeg=unmeasured why=(\S+)")
 
 
 def oi_dir() -> Path:
@@ -213,11 +215,13 @@ class Pace:
     bands: dict[str, str] = field(default_factory=dict)
     short_reset_min: float | None = None
     reason: str = ""
+    #: P4 r5.1（C2）：429 時伺服器自報的恢復時刻（旁檔 `read_retry_hint`）；重排不得早於它
+    retry_at: datetime | None = None
 
     def deferral(self) -> str:
         """非空＝該 deferred(quota) 的原因（PRD §1.2 原則 3 雙軸、原則 5 失效即保守）。"""
         if not self.ok:
-            return self.reason or "pace_unreadable"
+            return self.reason or "pace-unparsed"
         if self.dispatchable is None or self.dispatchable < 1:
             return "dispatchable<1"
         hot = [k for k, b in self.bands.items() if b in BANDS_BLOCKING]
@@ -236,7 +240,8 @@ def parse_pace(text: str, now: datetime) -> Pace:
                 short.append(float(minutes))
     seen = lambda axes: any(k in bands for k in axes)  # noqa: E731
     if not match or not seen(SHORT_AXES) or not seen(WEEK_AXES):
-        return Pace(False, reason="pace_unreadable")
+        why = _WHY_RE.search(text)
+        return Pace(False, reason=why.group(1) if why else "pace-unparsed")
     return Pace(True, int(match.group(1)), bands, min(short) if short else None)
 
 
@@ -246,10 +251,25 @@ def read_pace(now: datetime) -> Pace:
         argv = [console_python(), str(_TOOLS / "session_resume_planner.py"), "--pace"]
         proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=120, check=False,
-                              creationflags=_NO_WINDOW, cwd=str(_TOOLS.parent))
+                              creationflags=_NO_WINDOW, cwd=str(_TOOLS.parent),
+                              env={**os.environ, "AUTOSDD_QUOTA_TOKEN_REFRESH": "1"})  # P4 C1
     except (OSError, subprocess.SubprocessError):
-        return Pace(False, reason="pace_failed")
-    return parse_pace(proc.stdout, now) if proc.returncode == 0 else Pace(False, reason="pace_rc")
+        return Pace(False, reason="pace-failed")
+    if proc.returncode != 0:
+        return Pace(False, reason="pace-rc")
+    pace = parse_pace(proc.stdout, now)
+    if not pace.ok and pace.reason == "http-429-unmeasured":
+        pace.retry_at = rate_limit_resume_at()
+    return pace
+
+
+def rate_limit_resume_at() -> datetime | None:
+    """429 旁檔裡伺服器自報的恢復時刻（帶 offset 才算數）；讀不到／不可解 ⇒ None（不猜）。"""
+    try:
+        import quota_meter  # noqa: PLC0415 — 與 quota_limits 同一個 sys.path 家
+        return parse_ts(quota_meter.read_retry_hint())
+    except Exception:  # noqa: BLE001 — 提示讀不到只少一個下限，不擋驅動
+        return None
 
 
 def interactive_active(root: Path, now: datetime, projects_dir: Path | None = None,

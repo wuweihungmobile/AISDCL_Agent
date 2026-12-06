@@ -139,6 +139,9 @@ REASON_NO_BUCKETS = "no-buckets"
 #: 轉譯成「量到 100%」的地板讀數（一次遙測限流會變成全面停工；見本輪證據檔〈九〉）。字面獨立於
 #: `http-{status}`，好讓痕跡分得出「被限流」與其他 HTTP 失敗；伺服器報的恢復時刻走旁檔。
 REASON_RATE_LIMITED_UNMEASURED = "http-429-unmeasured"
+#: P4／REQ-WP-108 r5.1（C1）：`expiresAt`（毫秒 epoch）≤ 現在 ⇒ 不打端點（必得 401）。
+#: 只有 Claude Code 行程會刷新權杖；本程式不刷新、不改憑證檔。欄位缺／型別不對＝不預檢。
+REASON_TOKEN_EXPIRED = "token-expired"
 
 #: 快取檔。🔴 **刻意不帶 session id**：額度是 **per-account** 的單一池，而
 #: `%TEMP%` 實測有 20 個以上相異 session 各持一份自己的狀態檔。帶 sid 的快取會讓
@@ -213,6 +216,17 @@ def _token_of(blob: object) -> str:
     return token if isinstance(token, str) else ""
 
 
+def _vetted(blob: object, fallback: str) -> tuple[str, str]:
+    """`_token_of` ＋ `expiresAt` 預檢：已過期 ⇒ `("", REASON_TOKEN_EXPIRED)`；其餘照舊。"""
+    token = _token_of(blob)
+    oauth = blob.get("claudeAiOauth") if isinstance(blob, dict) else None
+    exp = oauth.get("expiresAt") if isinstance(oauth, dict) else None
+    if token and isinstance(exp, (int, float)) and not isinstance(exp, bool) \
+            and exp <= time.time() * 1000:
+        return "", REASON_TOKEN_EXPIRED
+    return token, fallback
+
+
 def _keychain_token(runner: object = None) -> tuple[str, str]:
     """macOS：從 login Keychain 取憑證。回 `(token, 取不到時該叫什麼名字)`。
 
@@ -239,7 +253,7 @@ def _keychain_token(runner: object = None) -> tuple[str, str]:
     if rc != 0:
         return "", REASON_NO_CREDENTIALS_DARWIN
     try:
-        return _token_of(json.loads(out)), REASON_NO_CREDENTIALS_DARWIN
+        return _vetted(json.loads(out), REASON_NO_CREDENTIALS_DARWIN)
     except ValueError:
         # Keychain 也可能存的是裸 token 而不是 JSON（本機實測是 JSON，見 `KEYCHAIN_SERVICE`
         # 的實測欄；但一台機器的形態不是常數，另一種形態的機器仍要收）⇒ 兩種都收，
@@ -292,7 +306,7 @@ def _fetch_token(plat: str, runner: object = None) -> tuple[str, str]:
         data = json.loads(CREDENTIALS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return "", REASON_NO_CREDENTIALS
-    return _token_of(data), REASON_NO_CREDENTIALS
+    return _vetted(data, REASON_NO_CREDENTIALS)
 
 
 def access_token(platform: str | None = None, runner: object = None) -> str:

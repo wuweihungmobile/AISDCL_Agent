@@ -406,7 +406,9 @@ def ruling_json(now: datetime | None = None, *, env: dict | None = None,
             "--json"]
     try:
         if run is None:
-            res = run_argv(argv, env=dict(env or {}), timeout=RULING_TIMEOUT_SECONDS)
+            # P4 C1：無人巡邏明示要額度 ⇒ 權杖過期時由 quota_token_refresh 以最小 claude -p 換刷新
+            res = run_argv(argv, env={**(env or {}), "AUTOSDD_QUOTA_TOKEN_REFRESH": "1"},
+                           timeout=RULING_TIMEOUT_SECONDS)
             rc, out = res.rc, res.out
         else:
             rc, out = run(argv)

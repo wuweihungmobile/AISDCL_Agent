@@ -499,6 +499,22 @@ class YieldAndQuotaTest(DriverCase):
         gap = oi_ledger.parse_ts(self.item(item_id)["drive"]["at"]) - self.clock()
         self.assertGreaterEqual(gap, timedelta(minutes=self.params["retry_backoff_minutes"] - 1))
 
+    def test_quota_defer_records_the_named_detail_and_keeps_reason_quota(self):  # AT-WP-102(h)
+        for why in ("token-expired", "pace-rc", "http-401"):
+            item_id = self.open_item()
+            self.drive_item(item_id)
+            self.fire(item_id, self.deps(pace=lambda _n, w=why: throttle.Pace(False, reason=w)))
+            attempt = self.evs(item_id, "attempt")[0]
+            self.assertEqual((attempt["reason"], attempt["detail"]), ("quota", why))
+
+    def test_429_redrive_is_not_earlier_than_the_server_resume_time(self):  # AT-WP-102(g)
+        item_id = self.open_item()
+        self.drive_item(item_id)
+        resume = self.clock() + timedelta(minutes=self.params["retry_backoff_minutes"] + 30)
+        blind = throttle.Pace(False, reason="http-429-unmeasured", retry_at=resume)
+        self.fire(item_id, self.deps(pace=lambda _n: blind))
+        self.assertGreaterEqual(oi_ledger.parse_ts(self.item(item_id)["drive"]["at"]), resume)
+
     def test_parse_pace_reads_the_real_report_shape(self):
         pace = throttle.parse_pace(REAL_PACE_TEXT, T0)
         self.assertTrue(pace.ok)

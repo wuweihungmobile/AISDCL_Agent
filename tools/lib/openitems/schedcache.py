@@ -62,7 +62,7 @@ class WindowsBackend:
         )
         end_trigger, end_settings = expiry_ps(at.astimezone(), expire_at)
         # 載具一律由 SSOT 算（pythonw、無 console）；argv[0] 只是呼叫端的同源預填，不另信。
-        python = q(win_spawn.quiet_python())
+        python = q(win_spawn.repo_quiet_python())  # 單一載具：repo .venv（OI-20261129-001）
         argument = " ".join(f'"{a}"' for a in argv[1:])
         stamp = at.astimezone().strftime("%Y-%m-%dT%H:%M:%S")  # 排程器吃本地 naive 時刻
         script = (

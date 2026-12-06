@@ -101,7 +101,9 @@ def _after_reset(now: datetime, pace: throttle.Pace | None, fallback_minutes: in
     """量到短窗 reset ⇒ reset＋1 分；量不到 ⇒ 退避分鐘（不假設 5 小時）。"""
     if pace is not None and pace.ok and pace.short_reset_min is not None:
         return now + timedelta(minutes=pace.short_reset_min + 1)
-    return _delay(now, fallback_minutes)
+    when = _delay(now, fallback_minutes)
+    hint = pace.retry_at if pace is not None else None  # P4 r5.1：取 max(退避, 伺服器恢復時刻)
+    return max(when, hint) if hint is not None else when
 
 
 def run_driver(root: Path, params: dict, item_id: str, task: str | None, deps: Deps) -> str:
@@ -196,13 +198,14 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
         except Exception as exc:  # noqa: BLE001 — 附帶掃描失敗不得吃掉本次驅動
             log(item_id, f"stale-pass failed: {exc!r}", now)
 
-    def attempt(result: str, evidence_text: str = "", reason: str = "") -> dict:
-        extra = {k: v for k, v in (("reason", reason), ("evidence", evidence_text)) if v}
+    def attempt(result: str, evidence_text: str = "", reason: str = "", detail: str = "") -> dict:
+        extra = {k: v for k, v in (("reason", reason), ("detail", detail),
+                                   ("evidence", evidence_text)) if v}
         return event("attempt", n=n, result=result, drive_seq=d["seq"], **extra)
 
-    def defer(reason: str, at: datetime) -> str:
+    def defer(reason: str, at: datetime, detail: str = "") -> str:
         spent = item["deferrals"] + 1 >= params["max_deferrals"] and reason == "interactive"
-        batch = [attempt("deferred", reason=reason)]
+        batch = [attempt("deferred", reason=reason, detail=detail)]
         if spent:
             batch.append(event("escalate", reason="deferrals_exhausted"))
         oi_ledger.append(root, lambda _e: batch)
@@ -234,7 +237,7 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
             log(item_id, f"quota deferral: {why}", now)
             throttle.release(lane, deps.pid)
             held = False
-            return defer("quota", _after_reset(now, pace, params["retry_backoff_minutes"]))
+            return defer("quota", _after_reset(now, pace, params["retry_backoff_minutes"]), why)
         if not soak:
             throttle.record_run(now, item_id)
         check = item["check"]
