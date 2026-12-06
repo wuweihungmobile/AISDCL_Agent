@@ -326,13 +326,19 @@ class HookSubprocessTest(_Box):
         """E2E-AS-03／16（hook 層，真 `controlfacts.plan`）：到期 ⇒ rc 2、文案含「邊界換手」、
         `switch_plan` 末筆 `SWITCH_NOW boundary`；notify ⇒ rc 0、不落 sidecar。"""
         proc = self.run_hook(self.payload(), AUTOSDD_SESSION_SWITCH_MODE="auto")
-        self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
-        self.assertIn("邊界換手", proc.stderr)
         last = [r for r in self.trace_rows() if r.get("event") == control.EV_SWITCH_PLAN][-1]
-        self.assertEqual((last["action"], last["reason"]), ("SWITCH_NOW", "boundary"))
         self.assertIn("flags", last)
         side = list((self.tmp / "handoff").glob("*.dispatch-*.json"))
-        self.assertEqual(len(side), 1)
+        if sys.platform == "win32":  # 只有 Windows 有已驗證的開窗載具（鐵律三）：auto 才真擋
+            self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
+            self.assertIn("邊界換手", proc.stderr)
+            self.assertEqual((last["action"], last["reason"]), ("SWITCH_NOW", "boundary"))
+            self.assertEqual(len(side), 1)
+        else:  # 其他平台：同一份到期事實只降成出聲（notify），不擋、不落 sidecar
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            self.assertEqual((last["action"], last["reason"]),
+                             ("SWITCH_NOW", "boundary(notify)"))
+            self.assertEqual(side, [])
         for f in side:
             f.unlink()
         quiet = self.run_hook(self.payload(), AUTOSDD_SWITCH_BOUNDARY_MODE="notify")

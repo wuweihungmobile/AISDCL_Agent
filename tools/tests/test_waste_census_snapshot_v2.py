@@ -231,17 +231,31 @@ class WallClockIndependenceTest(_Fixture):
 class BoundaryReplayTest(_Fixture):
     """E2E-AS-01：`--replay-switch-boundary` 對凍結快照（判準＝`switchplan.decide`）。"""
 
+    # 報表刻意印「操作員本地時間＋明確 offset」（`boundary_replay._stamp`）；黃金檔是在 UTC+8 錄的。
+    # 本地時區是行程環境輸入，所以逐案以子行程注入 POSIX 形時區（CRT 與 glibc／BSD 皆認，不依賴
+    # 只有 POSIX 才有的 `time.tzset`），產品輸出不改。
+    _ZONE_UTC8 = {"TZ": "CST-8"}
+
     def test_safe_boundary_equals_golden_in_a_real_process(self) -> None:
-        done = self.probe("--replay-switch-boundary", "--q", "2", "--boundary", "safe", *_COMMON)
+        done = self.probe("--replay-switch-boundary", "--q", "2", "--boundary", "safe", *_COMMON,
+                          env={**self.env, **self._ZONE_UTC8})
         self.assertEqual(done.returncode, 0, msg=done.stderr)
         self.assertEqual(done.stdout, _gold()["boundary"]["safe"])
 
     def test_human_and_round_equal_golden(self) -> None:
         for kind in ("human", "round"):
-            rc, out, err = self.inproc("--replay-switch-boundary", "--q", "2", "--boundary", kind,
-                                       *_COMMON)
-            self.assertEqual(rc, 0, msg=err)
-            self.assertEqual(out, _gold()["boundary"][kind], msg=kind)
+            done = self.probe("--replay-switch-boundary", "--q", "2", "--boundary", kind,
+                              *_COMMON, env={**self.env, **self._ZONE_UTC8})
+            self.assertEqual(done.returncode, 0, msg=done.stderr)
+            self.assertEqual(done.stdout, _gold()["boundary"][kind], msg=kind)
+
+    def test_the_printed_offset_follows_the_process_zone_not_the_golden(self) -> None:
+        """產品輸出確實隨本地時區而變（上面三案要注入時區的理由）：UTC 行程印 +00:00。"""
+        done = self.probe("--replay-switch-boundary", "--q", "2", "--boundary", "safe", *_COMMON,
+                          env={**self.env, "TZ": "UTC0"})
+        self.assertEqual(done.returncode, 0, msg=done.stderr)
+        self.assertIn("+00:00", done.stdout)
+        self.assertNotIn("+08:00", done.stdout)
 
     def test_current_mechanism_never_switches_and_e58a7f3a_is_due_before_its_pack(self) -> None:
         out = self.tmp / "b.json"

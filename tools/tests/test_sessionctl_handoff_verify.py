@@ -100,9 +100,11 @@ class _Pkg(unittest.TestCase):
         self.ts = self.tmp / f"{SID}.jsonl"
         self.ts.write_text(json.dumps(rec, ensure_ascii=False) + "\n", encoding="utf-8")
 
+    platform_name = "win32"  # 排程列舉只在 Windows 外呼 powershell；平台屬輸入
+
     def seams(self, **runner) -> dict:
         return {"runner": _Runner(**runner), "roster_mod": _Roster(), "quota_fn": _quota,
-                "temp_root": self.tmp / "none", "env": {}}
+                "temp_root": self.tmp / "none", "env": {}, "platform_name": self.platform_name}
 
     def sealed_package(self, main: str = MAIN, **runner) -> Path:
         s = self.seams(**runner)
@@ -140,6 +142,13 @@ class DiffTest(_Pkg):
         self.assertIn("工作樹 0→2 行", text)
         self.assertIn("新增 AutoSDD_HandoffSpawn_x_1", text)
         self.assertLessEqual(len(rows), handoff_verify.MAX_LINES)
+
+    def test_non_windows_schedule_is_unknown_and_never_claims_a_diff(self) -> None:
+        """非 Windows 沒有排程列舉：寫「量不到」，不得把假 runner 的輸出當成排程差異。"""
+        self.platform_name = "linux"
+        path = self.sealed_package()
+        rows, _ = self.diff(path, sched="AutoSDD_HandoffSpawn_x_1\t2026-12-06 01:00")
+        self.assertNotIn("AutoSDD_HandoffSpawn_x_1", "\n".join(rows))
 
     def test_head_change_warns_unless_the_main_layer_mentions_it(self) -> None:
         quiet = self.sealed_package()

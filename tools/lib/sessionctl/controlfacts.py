@@ -152,10 +152,12 @@ def control_state(payload: Mapping | None = None, sid: str | None = None,
 
 # ───────────────────────────────────────────────────────── 換手決策（DES §7；REQ-CTL-22、30）
 def plan(payload: Mapping | None = None, sid: str | None = None, env: Mapping | None = None,
-         now: datetime | None = None, S: Mapping | None = None, trace: bool = True):
+         now: datetime | None = None, S: Mapping | None = None, trace: bool = True,
+         platform: str | None = None):
     """組出 `switchplan.Inputs`（全部取自既有真相源）並 `decide`；回 `(Inputs, Decision)`。
     在飛代理＝running＋quiet（都還沒交卷）；`ensure_pending` 經 `control_state` 惰性建立；`trace`
-    為真時落 `switch_plan` 痕跡（非 STAY 與每 session 首次 STAY 理由）。"""
+    為真時落 `switch_plan` 痕跡（非 STAY 與每 session 首次 STAY 理由）。`platform`＝C 列模式的
+    平台注入縫（缺省 `sys.platform`；非 win32 一律 notify，見 `switchfacts.boundary_mode_of`）。"""
     payload = payload if isinstance(payload, Mapping) else {}
     env = os.environ if env is None else env
     now = (now or datetime.now()).astimezone()
@@ -181,7 +183,7 @@ def plan(payload: Mapping | None = None, sid: str | None = None, env: Mapping | 
         keepwarm_ok=not busy and not _guard(lambda: keepwarm.skip_reason(sid, env, ctx=ctx), "x"),
         premium=switchfacts.premium_of(sid, transcript, env),
         hold=switchfacts.hold_of(sid, transcript), k1_pending=switchfacts.k1_of(transcript),
-        boundary_mode=switchfacts.boundary_mode_of(env), env=env)
+        boundary_mode=switchfacts.boundary_mode_of(env, platform), env=env)
     decision = switchplan.decide(inputs)
     if trace:
         switchplan.trace_plan(sid, decision)

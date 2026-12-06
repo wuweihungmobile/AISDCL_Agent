@@ -848,11 +848,14 @@ class BoundaryFactsTest(_GateFence):
         rows += extra or []
         self.transcript.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
 
-    def plan(self, **env):
+    def plan(self, platform: str = "win32", **env):
+        """非 Windows 的 C 列預設只出聲（notify，鐵律三）；本類測決策接線，平台注入為 win32，
+        平台規則另由 `test_boundary_mode_env_and_platform` 逐平台判。"""
         from lib.sessionctl import controlfacts  # noqa: PLC0415
 
         return controlfacts.plan({"transcript_path": str(self.transcript)}, SID,
-                                 {**self.env, **self.SMALL_ENV, **env}, trace=False)
+                                 {**self.env, **self.SMALL_ENV, **env}, trace=False,
+                                 platform=platform)
 
     def test_plan_reaches_switch_now_boundary_from_a_real_transcript(self) -> None:
         self.turns()
@@ -878,6 +881,8 @@ class BoundaryFactsTest(_GateFence):
         self.assertEqual(self.plan(AUTOSDD_SWITCH_BOUNDARY_MODE="off")[1].reason, "ok")
         self.assertEqual(self.plan(AUTOSDD_SWITCH_BOUNDARY_MODE="notify")[1].reason,
                          "boundary(notify)")
+        for plat in ("linux", "darwin"):  # 非 Windows：環境缺省 auto 也被平台規則壓成 notify
+            self.assertEqual(self.plan(plat)[1].reason, "boundary(notify)", msg=plat)
         for plat, env, expect in (("win32", {}, "auto"), ("darwin", {}, "notify"),
                                   ("linux", {}, "notify"),
                                   ("linux", {"AUTOSDD_SWITCH_BOUNDARY_MODE": "off"}, "off"),

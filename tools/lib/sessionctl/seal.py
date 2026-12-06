@@ -105,7 +105,7 @@ def refresh_prompts(path, *, transcript: Path | None = None, now: datetime | Non
 
 def seal(path, *, transcript: Path | None = None, repo: Path | None = None,
          now: datetime | None = None, env=None, runner=None, roster_mod=None, quota_fn=None,
-         temp_root: Path | None = None) -> tuple[int, list[str]]:
+         temp_root: Path | None = None, platform_name: str = "") -> tuple[int, list[str]]:
     """封存交接包；回 `(rc, 問題清單)`。主控層驗不過 ⇒ `(1, 缺項)`，**什麼都不寫**（不重建、無
     sidecar、無 `.sealed`）：半成品不得被誤認為已交棒。通過 ⇒ 重建機械層（主控層原文逐字保留）、
     寫 sidecar、最後才寫 `.sealed`（寫失敗 ⇒ rc 1，同樣沒有封存戳）。完整性五條（`handoff_check`）
@@ -125,7 +125,8 @@ def seal(path, *, transcript: Path | None = None, repo: Path | None = None,
     try:
         mech = build.build_mechanical(sid, tpath, repo=repo, now=now, runner=runner,
                                       roster_mod=roster_mod, quota_fn=quota_fn,
-                                      temp_root=temp_root, package=path)
+                                      temp_root=temp_root, package=path,
+                                      platform_name=platform_name)
     except Exception as exc:  # noqa: BLE001 — 與 ensure_mechanical 同契約：量不到寫明、不拋
         mech = f"### 機械層產生失敗\n量不到：{type(exc).__name__}: {exc}"
     prompts = transcript_activity.all_human_prompts(tpath)

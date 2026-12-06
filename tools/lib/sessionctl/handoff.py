@@ -150,9 +150,10 @@ def repo_of(path, repo: Path | None = None) -> Path:
 def ensure_mechanical(session_id: str, transcript: Path | None, *, repo: Path | None = None,
                       now: datetime | None = None, env=None, runner=None,
                       base: Path | None = None, roster_mod=None, quota_fn=None,
-                      temp_root: Path | None = None) -> Path:
+                      temp_root: Path | None = None, platform_name: str = "") -> Path:
     """該 sid 已有「未 ack、未過期」的交接包就回它，否則產生機械層（附主控層骨架）並回路徑。
-    任何欄位取不到寫「量不到：<原因>」；本函式不拋例外（寫檔失敗只出聲、仍回該回的路徑）。"""
+    任何欄位取不到寫「量不到：<原因>」；本函式不拋例外（寫檔失敗只出聲、仍回該回的路徑）。
+    `platform_name`＝排程列舉欄的平台注入縫（缺＝`sys.platform`）。"""
     now, base = _aware(now), _base(base)
     env, repo = os.environ if env is None else env, Path(repo or _REPO)
     sid = str(session_id or "unknown")
@@ -164,7 +165,8 @@ def ensure_mechanical(session_id: str, transcript: Path | None, *, repo: Path | 
     try:
         mech = build.build_mechanical(sid, transcript, repo=repo, now=now, runner=runner,
                                       roster_mod=roster_mod, quota_fn=quota_fn,
-                                      temp_root=temp_root, package=path)
+                                      temp_root=temp_root, package=path,
+                                      platform_name=platform_name)
     except Exception as exc:  # noqa: BLE001 — 契約：不拋
         mech = f"### 機械層產生失敗\n量不到：{type(exc).__name__}: {exc}"
     _write(path, f"# 交接包 <!-- sessionctl-handoff sid={sid} at={now.isoformat()} -->\n\n"
