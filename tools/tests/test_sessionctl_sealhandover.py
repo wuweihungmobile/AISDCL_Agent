@@ -133,11 +133,11 @@ class SpawnScopeTest(_Box):
                 self.assertEqual((got.kind, got.pkg), ("spawn", self.pkg))
                 self.assertEqual(got.origin, origin or "seal")
 
+    @mock.patch("sys.platform", "win32")  # 承諾依平台分流：釘 Windows
     def test_the_push_text_promise_matches_the_fallback_scope(self) -> None:
         """承諾（推回文字說會代為開窗）⇔ 存在會 spawn 的狀態；兩者不一致正是 75c537aa 的成因。"""
         text = switchexec._push_text(mock.Mock(premium=1.0, ctx=1), self.env, SID, self.pkg, False)
-        self.assertIn("代為開新視窗", text)
-        self.assertIn("park --done", text)
+        self.assertTrue(all(w in text for w in ("代為開新視窗", "park --done")), text)
         switchexec.write_due(SID, "stop")
         self.assertEqual(self.assess().kind, "spawn")
 
