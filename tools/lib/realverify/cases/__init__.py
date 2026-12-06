@@ -94,10 +94,12 @@ class CaseContext:
     def transcript(self, sb: Sandbox) -> Transcript:
         return Transcript.for_sid(sb.sid)
 
-    def sched_register(self, name: str, run_at_local_iso: str, arguments: str) -> dict:
+    def sched_register(self, name: str, run_at_local_iso: str, arguments: str, *,
+                       s4u_workdir: str | None = None) -> dict:
+        """登記一次性排程（先記租約帳）。`s4u_workdir` 給了＝S4U 身分登記（RV-WP71，需提權；否則 `EnvMissing`）。"""  # noqa: E501
         n = sched.rv_name(name)
         self.sched_names.append(n)
-        return leases.register_once(n, run_at_local_iso, arguments)
+        return leases.register_once(n, run_at_local_iso, arguments, s4u_workdir=s4u_workdir)
 
     def sched_section(self, timeout_s: float | None = None):
         """`sched_scope="section"` 案例用：只在實際改動排程的區段取全域鎖，離開即釋放；

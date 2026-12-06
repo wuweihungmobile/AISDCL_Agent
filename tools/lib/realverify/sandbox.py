@@ -62,7 +62,8 @@ SANDBOX_LOCAL_ONLY: dict[str, str] = {
     "AUTOSDD_QUOTA_MAX_FANOUT": "配速床參數（行程內）", "RV_SHIM_LOG": "替身記錄檔", "RV_STOP_BLOCK": "探針 hook 開關",  # noqa: E501
     "REQUESTS_CA_BUNDLE": "替身 CA（requests 系）", "ANTHROPIC_MODEL": "沙盒被測行程的模型選擇",
     "AUTOSDD_PARK_GUARD_OFF": "只關額度停工推回（Stop hook 面，行程內）",
-    "ENABLE_CLAUDEAI_MCP_SERVERS": "關閉沙盒 claude -p 的 claude.ai 連接器（免連接器賽跑使快取前綴不穩，DEF-200-685）",  # noqa: E501
+    "PATH": "把沙盒假 claude 排在 PATH 前，免得額度權杖恢復備案（quota_token_refresh）叫到真 claude（RV-WP71）",  # noqa: E501
+    "ENABLE_CLAUDEAI_MCP_SERVERS":"關閉沙盒 claude -p 的 claude.ai 連接器（免連接器賽跑使快取前綴不穩，DEF-200-685）",  # noqa: E501
 }
 
 # 沙盒專用探針 hook（放沙盒裡、不進 repo `.claude/`）：每次觸發把 payload 追加進

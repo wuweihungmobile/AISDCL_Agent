@@ -185,14 +185,20 @@ def track_process(keys: list[str], *, pid: int | None = None, run_id: str | None
 
 
 def register_once(name: str, run_at_local_iso: str, arguments: str, *,
-                  expire_minutes: int = SCHED_EXPIRY_MIN) -> dict:
+                  expire_minutes: int = SCHED_EXPIRY_MIN, s4u_workdir: str | None = None) -> dict:
     """帳列 intent → 登記（觸發器帶 EndBoundary＋DeleteExpiredTaskAfter，OS 自毀雙保險）→ made。
-    登記失敗時帳上留著 intent，replay 會撤（也許半登記）。"""
+    登記失敗時帳上留著 intent，replay 會撤（也許半登記）。`s4u_workdir` 給了＝改走 S4U 登記
+    （`sched_s4u`，RV-WP71；登記後補本人 FA，撤銷仍只走本檔），沒給＝原路徑逐字不變。"""
     fire = datetime.fromisoformat(run_at_local_iso)
     expire_at = fire + timedelta(minutes=expire_minutes)
     name = track(name, expires_at=expire_at.astimezone())  # naive 視為本機時間
     end_local = expire_at.replace(tzinfo=None).isoformat(timespec="seconds")
-    rb = sched.register_once(name, run_at_local_iso, arguments, expire_at_local_iso=end_local)
+    if s4u_workdir is not None:
+        from . import sched_s4u  # noqa: PLC0415 — lazy：它 import sched／driver，頂層會成環
+        rb = sched_s4u.register_once(name, run_at_local_iso, arguments, working_dir=s4u_workdir,
+                                     expire_at_local_iso=end_local)
+    else:
+        rb = sched.register_once(name, run_at_local_iso, arguments, expire_at_local_iso=end_local)
     append(current_run_id(), "sched_job", name, "made", expires_at=None)
     return rb
 

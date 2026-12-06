@@ -63,6 +63,8 @@ SITES: tuple[Site, ...] = (
     Site("selfimproving", "_patrol", "fire"),
     Site("lib.quota_escalation", "patrol_housekeeping", "notify"),
     Site("lib.quota_escalation", "alert", "notify"),
+    # P4（REQ-WP-108 r5.1）：權杖過期時無人消費端明示要額度才叫起的最小 `claude -p`
+    Site("lib.quota_token_refresh", "refresh_once", "headless"),
     # sessionctl 站點（DES S2；模組名＝`tools/` 起算的匯入路徑）
     Site("lib.sessionctl.park_cli", "_cmd_fire", "fire"),
     Site("lib.sessionctl.park_cli", "spawn_resume", "spawn"),

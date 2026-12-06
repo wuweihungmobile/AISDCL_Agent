@@ -623,7 +623,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 687,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10243,
+    "test_adr_xplat001_c1c2_lock.py": 10256,
     "test_apply_lock.py": 475,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -710,6 +710,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_realverify_se_leases.py": 605,
     "test_realverify_se_locks.py": 874,
     "test_realverify_se_snapshot.py": 653,
+    "test_realverify_wp71_s4u.py": 318,
     "test_recovery_hint_passes_ps_lint.py": 103,
     "test_refresh_nightly_anchor.py": 305,
     "test_resume_cost.py": 197,
@@ -3678,6 +3679,12 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "REQ-WP-108 r5.1）：新增 test_quota_unattended_detail_p4 342、test_openitems_drive +16，"
      "加本檔自身漂移 +13，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 201403, 201734, +331,  # round-label-ok wp71s4u
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百一十五列（RV-WP71 S4U 無人身分額度取數真排程載具，"
+     "E2E-WP-71／REQ-WP-108）：新增 test_realverify_wp71_s4u 318，"
+     "加本檔自身漂移 +13，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
 
@@ -3779,7 +3786,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (72891, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (73222, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -3909,6 +3916,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百一十二列（r218xplat，AutoSwitch 測試跨平台）+47＝71853。"
         "第一百一十三列（e2eint，E2E 基礎修復整合 P1／P3a／P3b）+667＝72520。"
         "第一百一十四列（e2ep4，P4 無人行程額度取數具名原因）+371＝72891。"
+        "第一百一十五列（wp71s4u，RV-WP71 S4U 額度取數真排程載具）+331＝73222。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4690,6 +4698,10 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
      "P4 無人行程額度取數具名原因的回歸鎖：回歸鎖軌本輪已申報至上限，"
      "本列申報 0、全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md "
      "尾端 R214 標記行。"),
+    ("R214", 0,  # round-label-ok wp71s4u
+     "RV-WP71 S4U 無人身分額度取數載具自測：回歸鎖軌本輪已申報至上限，"
+     "本列申報 0、全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md "
+     "尾端 R214 標記行。"),
 )
 
 #: 生效輪次＝落地輪（R116）之後的下一輪。**只准調大**——它閘的是一條**減免軌**： round-label-ok
@@ -4865,10 +4877,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 461
+_REPIN_LOG_FROZEN_PREFIX_LEN = 462
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "681161ec486fe7041303c5cd353b7d6efaec05d2681f70c026160cd92b73b1fe")
+    "be1494702781ad97c32ec1f90afa80c89cdfabf33a22d4d5a14678da4dab3237")
 
 
 def repin_log_history_digest(
@@ -5172,6 +5184,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "e402d8673508", "6af50522efd0", "DEF-200-691"),  # round-label-ok r218xplatledger
     ("R214", "6af50522efd0", "66dd8fec1b6a", "DEF-200-688"),  # round-label-ok e2eintledger
     ("R214", "66dd8fec1b6a", "681161ec486f", "DEF-200-688"),  # round-label-ok e2ep4ledger
+    ("R214", "681161ec486f", "be1494702781", "DEF-200-688"),  # round-label-ok wp71s4uledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
