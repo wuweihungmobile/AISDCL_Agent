@@ -12,6 +12,7 @@ WHY：機械層第 10／13 欄原本只用 `claude/*/<sid>/scratchpad` 目錄 gl
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
 from pathlib import Path
@@ -66,17 +67,62 @@ def transcript_for(sid: str, transcript: Path | None) -> Path | None:
     return sibling if sibling.is_file() else None
 
 
+def walk_files(top: Path) -> tuple[list[Path], list[Path]]:
+    """`top` 底下的檔案與壞項（排序）。逐目錄容錯：讀不動的子目錄（懸空 junction／symlink、
+    權限）記為壞項後略過，不讓單一壞項拖垮整欄。WHY：2026-12-07 sid 66c8a0a7 真機——代理留下
+    指向已刪 worktree 的 junction，`Path.rglob` 對它 scandir 拋 FileNotFoundError，整欄「量不到」、
+    finalize 被擋。`top` 本身讀不動仍拋 OSError（那是「可解析卻讀不到」，交給呼叫端判）。"""
+    files: list[Path] = []
+    bad: list[Path] = []
+    top = Path(top)
+    stack = [top]
+    while stack:
+        cur = stack.pop()
+        try:
+            entries = list(os.scandir(cur))
+        except OSError:
+            if cur == top:
+                raise
+            bad.append(cur)
+            continue
+        for entry in entries:
+            path = Path(entry.path)
+            if entry.is_dir():
+                stack.append(path)
+            elif entry.is_file():
+                files.append(path)
+            else:  # 懸空連結：既非檔也非目錄
+                bad.append(path)
+    return sorted(files), sorted(bad)
+
+
+def pad_bad_entries(sid: str, temp_root: Path | None, transcript: Path | None = None) -> list[Path]:
+    """第 10 欄附列的壞項（讀不動的子目錄、懸空連結）；量不到時回空。"""
+    root = Path(temp_root) if temp_root is not None else Path(tempfile.gettempdir())
+    declared = env_scratchpad(transcript_for(sid, transcript))
+    tops = ([declared] if declared is not None and declared.is_dir()
+            else sorted(root.glob(f"claude/*/{sid}/scratchpad")))
+    bad: list[Path] = []
+    for top in tops:
+        try:
+            bad.extend(walk_files(top)[1])
+        except OSError:
+            continue
+    return bad
+
+
 def pad_files(sid: str, temp_root: Path | None, transcript: Path | None = None
               ) -> tuple[list[Path] | None, str]:
     """該 sid 的 scratchpad 檔案（排序）；`(None, 原因)`＝找不到／讀不動。順序：逐字稿宣告的
-    路徑 ＞ 舊佈局 glob。路徑已宣告卻讀不到時，原因以 `UNREADABLE` 起頭。"""
+    路徑 ＞ 舊佈局 glob。路徑已宣告卻讀不到時，原因以 `UNREADABLE` 起頭。子目錄壞項不算讀不動
+    （`walk_files` 逐項略過，另由 `pad_bad_entries` 列出）。"""
     root = Path(temp_root) if temp_root is not None else Path(tempfile.gettempdir())
     declared = env_scratchpad(transcript_for(sid, transcript))
     try:
         if declared is not None and declared.is_dir():
-            return sorted(p for p in declared.rglob("*") if p.is_file()), ""
+            return walk_files(declared)[0], ""
         pads = sorted(root.glob(f"claude/*/{sid}/scratchpad"))
-        files = sorted(p for pad in pads for p in pad.rglob("*") if p.is_file())
+        files = sorted(p for pad in pads for p in walk_files(pad)[0])
     except OSError as exc:
         why = f"scratchpad 讀不動（{type(exc).__name__}）"
         return None, (f"{UNREADABLE}：{declared} {why}" if declared else why)
@@ -109,5 +155,7 @@ def pad_text(sid: str, temp_root: Path | None, transcript: Path | None = None) -
     files, why = pad_files(sid, temp_root, transcript)
     if files is None:
         return f"量不到：{why}"
-    return "\n".join(f"- {'★ ' if any(m in p.name for m in STAR_MARKS) else ''}{p}"
-                     for p in files[:60]) or "（scratchpad 內沒有檔案）"
+    lines = [f"- {'★ ' if any(m in p.name for m in STAR_MARKS) else ''}{p}" for p in files[:60]]
+    lines += [f"- ⚠ 壞項已略過（懸空連結或讀不動）：{p}"
+              for p in pad_bad_entries(sid, temp_root, transcript)]
+    return "\n".join(lines) or "（scratchpad 內沒有檔案）"

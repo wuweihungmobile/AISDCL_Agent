@@ -176,6 +176,21 @@ class ScratchpadLayouts(_Fs):
         _, plain = handoff_pad.pad_files(SID, self.tmp / "none", None)
         self.assertNotIn(handoff_pad.UNREADABLE, plain)
 
+    def test_one_dangling_link_does_not_blind_the_whole_column(self) -> None:
+        """WHY：2026-12-07 sid 66c8a0a7 真機——指向已刪 worktree 的 junction 讓舊碼 `rglob` 拋
+        FileNotFoundError、整欄「量不到」、finalize 被擋；壞項要略過並具名列出。"""
+        pad, target = self.pad("claude", "s", "88"), self.tmp / "gone_target"
+        link = (target.mkdir(), pad / "dead")[1]
+        if sys.platform == "win32":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True)
+        else:
+            os.symlink(target, link, target_is_directory=True)
+        target.rmdir()
+        ts = _write_jsonl(self.tmp / f"{SID}.jsonl", [_env_att(str(pad))])
+        self.assertEqual(len(handoff_pad.pad_files(SID, self.tmp, ts)[0]), 2)
+        text = handoff_pad.pad_text(SID, self.tmp, ts)
+        self.assertIn(f"壞項已略過（懸空連結或讀不動）：{link}", text)
+
     def test_text_form_of_the_attachment_is_accepted_too(self) -> None:
         pad = self.pad("claude", "s", "5")
         att = {"type": "attachment", "attachment": {
