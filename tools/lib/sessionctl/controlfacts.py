@@ -179,7 +179,9 @@ def plan(payload: Mapping | None = None, sid: str | None = None, env: Mapping | 
         sealed=control.sealed_raw(state.sealed), handed_over=bool(state.handed_over),
         pending_age_min=switchplan.age_min(pending, now),
         keepwarm_ok=not busy and not _guard(lambda: keepwarm.skip_reason(sid, env, ctx=ctx), "x"),
-        env=env)
+        premium=switchfacts.premium_of(sid, transcript, env),
+        hold=switchfacts.hold_of(sid, transcript), k1_pending=switchfacts.k1_of(transcript),
+        boundary_mode=switchfacts.boundary_mode_of(env), env=env)
     decision = switchplan.decide(inputs)
     if trace:
         switchplan.trace_plan(sid, decision)

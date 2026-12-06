@@ -239,9 +239,10 @@ class MW1AgentShellSplitTest(unittest.TestCase):
         self.assertEqual(sv.m_w1(short)["agent"]["gt_30min"], 0, "gap=30 分整不算 >1800 秒")
 
     def test_at_ctl_132_sections_reads_the_agent_subset_for_th2(self) -> None:
+        """WHY：§2.21 D3 起 TH-2 改讀 M-W1a（子代理、剔除額度牆／中斷）；舊 agent 仍含被剔除者。"""
         dual = sc.m_w1_dual(self.sessions())
-        self.assertEqual(dual["th2_basis"], "agent.gt_30min")
-        self.assertEqual(dual["th2_gt_30min"], dual["corrected"]["agent"]["gt_30min"])
+        self.assertEqual(dual["th2_basis"], "w1a.gt_30min")
+        self.assertEqual(dual["th2_gt_30min"], dual["corrected"]["w1a"]["gt_30min"])
 
 
 # ───────────────────────────────────────────────────────── M-C1（AT-CTL-71）
@@ -287,6 +288,21 @@ class MC2to6Test(unittest.TestCase):
         self.assertEqual(got["reread_median"], 2)
         self.assertEqual(got["reread_nonzero"], 1)
         self.assertEqual(got["paste_pct"], 50.0)
+
+    def test_m_c2_prime_excludes_own_pack_and_its_sidecars_but_not_older_packs(self) -> None:
+        """WHY：接手 SOP 本來就要讀本包、本包 sidecar、dispatch sidecar，把它們算成「回頭讀舊資料」
+        會讓目標（中位 ≤1）永遠達不到；前一棒更早的包才是真的回頭讀。"""
+        stem = "65389f03-0000-4000-8000-000000000000_20261121T095211Z"
+        h = "/u/.autosdd/handoff/"
+        first = _rec(0, "user", ok="human", tool_result=False, text=f"按交接包繼續：{h}{stem}.md")
+        fresh = {"sid": "n1", "interactive": True, "recs": [
+            first,
+            dict(_assistant(1), reads=[f"{h}{stem}.md", f"{h}{stem}.prompts.md"]),
+            dict(_assistant(2), reads=[f"{h}{stem}.dispatch-a1.md"]),
+            dict(_assistant(3), reads=[f"{h}aaaaaaaa-0000-4000-8000-000000000000_20261101T0Z.md"])]}
+        got = sc.m_c2([fresh], ctl_load.OLD_DATA)
+        self.assertEqual(sc.own_pack_stem(fresh["recs"]), stem)
+        self.assertEqual((got["reread_median"], got["reread_median_incl_own"]), (1, 4))
 
     def test_m_c3_sums_saved_minutes_and_unmeasured_ratio(self) -> None:
         trace = [{"event": control.EV_PARK_EARLY_RECOVERED, "saved_min": 120.5},

@@ -163,6 +163,15 @@ ENV_SPEC: tuple[EnvVar, ...] = (
            "換 session 硬線（唯一的上下文換窗線）：主控上下文達此 token 數 ⇒ 擋 Agent／Task／"
            "Workflow、回合結束推回封存一次、PostToolUse 出聲建議換窗（只准下修；須低於觀測到的"
            "流程內 autocompact 最小點 881,938）", "policy"),
+    EnvVar("AUTOSDD_SWITCH_STEADY_CTX_TOKENS", None, 150000, "int", 1000.0, 150000.0,
+           "邊界成本換手 C 列：新 session 的穩態上下文 B（超出 B 的那一段才累計讀取溢價；"
+           "環境覆寫只准下修，調高＝改出廠值，走 PRD §16.5）", "policy"),
+    EnvVar("AUTOSDD_SWITCH_BOUNDARY_Q", None, 2.0, "float", 0.0, 2.0,
+           "邊界成本換手 C 列：q_b（到期 R＝F×(1+q_b)；治理值，只准下修，越小越早換；"
+           "要更保守＝把 AUTOSDD_SWITCH_BOUNDARY_MODE 降到 notify）", "policy"),
+    EnvVar("AUTOSDD_SWITCH_BOUNDARY_MODE", None, "auto", "str", None, None,
+           "邊界成本換手 C 列模式：auto（到期即機械換手）／notify（只出聲＋推回封存）／off"
+           "（C 列不評；總開關仍是 AUTOSDD_SESSION_SWITCH_MODE）", "policy"),
     EnvVar("AUTOSDD_HANDOFF_TTL_HOURS", None, 72, "int", 1.0, None,
            "交接包公告的存活小時數（逾時不再於 SessionStart 出聲）", "policy"),
     EnvVar("AUTOSDD_ROSTER_QUIET_MINUTES", None, 10, "int", 1.0, None,

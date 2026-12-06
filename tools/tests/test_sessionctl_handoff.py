@@ -67,7 +67,7 @@ def tearDownModule() -> None:
 
 SID = "aaaaaaaa-1111-2222-3333-444444444444"
 NOW = datetime(2026, 11, 14, 12, 0, 0, tzinfo=UTC)
-FULL_MAIN = "\n\n".join(f"{h}\n內容 {i}" for i, h in enumerate(handoff.SECTIONS))
+FULL_MAIN = "\n\n".join(f"{h}\n內容 {i} `cmd`" for i, h in enumerate(handoff.SECTIONS))
 
 
 def _write_jsonl(path: Path, records: list[dict]) -> Path:
@@ -178,9 +178,11 @@ class MechanicalLayerTest(_Base):
         legacy = ("來源與時刻", "Git 分支與 HEAD", "工作樹狀態", "wip-preserved 標籤",
                   "最近真人提示", "最近 assistant 收尾", "背景代理名冊", "排程與 NextRunTime",
                   "額度各軸", "舊 scratchpad 檔案", "逐字稿路徑")
-        self.assertEqual(len(build.MECH_HEADINGS), 13)
+        self.assertEqual(len(build.MECH_HEADINGS), 17)  # AS-3a：第 14～17 欄只准附加
         self.assertEqual(build.MECH_HEADINGS[:11], legacy)
-        self.assertEqual(build.MECH_HEADINGS[11:], ("在飛／被切代理", "鏈上前幾棒"))
+        self.assertEqual(build.MECH_HEADINGS[11:13], ("在飛／被切代理", "鏈上前幾棒"))
+        self.assertEqual(build.MECH_HEADINGS[13:], ("未推提交與 CI", "背景 shell 與輸出檔",
+                                                    "環境綁定", "K=1 待決"))
         for number, title in enumerate(build.MECH_HEADINGS, 1):
             self.assertIn(f"### {number} {title}\n", text, f"機械層缺欄：{number} {title}")
         self.assertIn("- 主控模型：claude-fable-5", text)
@@ -396,7 +398,10 @@ class AnnounceTest(_Base):
             self.assertIn(str(shown), text)
         for hidden in (acked, old):
             self.assertNotIn(str(hidden), text)
-        self.assertLessEqual(max(len(chunk.splitlines()) for chunk in text.split("🔴")[1:]), 3)
+        for chunk in text.split("🔴")[1:]:  # 本體 ≤3 行；AS-4 開場差異區塊另計（標題＋≤5 行）
+            body, _sep, diff = chunk.partition("\n  開場差異")
+            self.assertLessEqual(len(body.splitlines()), 3)
+            self.assertLessEqual(len(diff.splitlines()), 8)
 
     def test_at46_failed_emit_writes_no_sidecar(self) -> None:
         """AT-SC-46：emit 回 False ⇒ 不寫任何 sidecar；出聲本身也從不 ack。"""
@@ -876,7 +881,8 @@ class SpawnTest(_Base):
         """回歸鎖：不給 `extra_prompt_file` ⇒ 起步提示逐字等於升級前的字面（既有呼叫端與測試
         依賴它；轉送功能不得改變一般換手的提示）。"""
         want = (f"按交接包繼續：讀 {self.pkg}（機械層＋主控層）。{switch.FRESH_HARD_RULES}"
-                f"第一個動作之前先讀完交接包全文。{handoff._DATA_NOTICE}")
+                f"第一個動作：先執行 `{handoff._CMD} --verify {self.pkg}` 重驗封存後的差異，"
+                f"再讀完交接包全文（含〈提示對帳〉與 dispatch sidecar）。{handoff._DATA_NOTICE}")
         self.assertEqual(self._spawn_prompt(), want)
 
     def test_spawn_prompt_with_extra_file_points_at_it_and_says_k1_is_not_expressed(self) -> None:

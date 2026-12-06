@@ -34,9 +34,10 @@ def _factory(name: str) -> float:
     return float(next(spec.default for spec in quota_policy_env.ENV_SPEC if spec.name == name))
 
 
-def _param(name: str, env, *, minimum: float) -> float:
+def _param(name: str, env, *, minimum: float, downward_only: bool = False) -> float:
     """一個有限實數參數：env 缺席／空＝出廠值；非數字、NaN／inf、< `minimum` 一律退回出廠值
-    並 stderr 出聲一次（同 `switch.threshold` 的紀律；壞值不拋、不靜默吞）。"""
+    並 stderr 出聲一次（同 `switch.threshold` 的紀律；壞值不拋、不靜默吞）。`downward_only`：
+    方向鎖鍵（B、q_b）大於出廠值也退回出廠值（調高＝改出廠值，走 PRD §16.5）。"""
     base = _factory(name)
     raw = str((os.environ if env is None else env).get(name) or "").strip()
     if not raw:
@@ -45,9 +46,10 @@ def _param(name: str, env, *, minimum: float) -> float:
         val = float(raw)
     except ValueError:
         val = math.nan
-    if math.isfinite(val) and val >= minimum:
+    if math.isfinite(val) and val >= minimum and not (downward_only and val > base):
         return val
-    print(f"⚠️ {name}={raw!r} 不是 ≥ {minimum:g} 的有限數 ⇒ 退回出廠值 {base:g}", file=sys.stderr)
+    why = f"不是 ≥ {minimum:g} 的有限數" + ("且不得大於出廠值（只准下修）" if downward_only else "")
+    print(f"⚠️ {name}={raw!r} {why} ⇒ 退回出廠值 {base:g}", file=sys.stderr)
     return base
 
 
@@ -82,6 +84,49 @@ def fresh_is_cheaper(c: int | float | None, *, cold: bool, env=None) -> bool:
     if not cold or c is None or c <= 0:
         return False
     return W_CC1 * c > fresh_total(env)
+
+
+# ───────────────────────────────────────── 邊界成本換手 C 列（ADR-XPLAT-004 §2.20.1 D1）
+STEADY_CTX_KEY = "AUTOSDD_SWITCH_STEADY_CTX_TOKENS"
+BOUNDARY_Q_KEY = "AUTOSDD_SWITCH_BOUNDARY_Q"
+BOUNDARY_MODE_KEY = "AUTOSDD_SWITCH_BOUNDARY_MODE"
+BOUNDARY_MODES = ("auto", "notify", "off")
+BOUNDARY_FLOOR_DIV = 3  # 到期另需 c−B ≥ B/3（放這裡而非 switchplan：不動 AT-CTL-48 常數集合鎖）
+
+
+def steady_ctx(env=None) -> float:
+    """`B`：新 session 的穩態上下文（出廠 150,000；下限 1,000；只准下修）。"""
+    return _param(STEADY_CTX_KEY, env, minimum=1000.0, downward_only=True)
+
+
+def boundary_q(env=None) -> float:
+    """`q_b`：邊界換手的品質損失係數（出廠 2.0；下限 0；只准下修）。"""
+    return _param(BOUNDARY_Q_KEY, env, minimum=0.0, downward_only=True)
+
+
+def boundary_total(env=None) -> float:
+    """`R＝F·(1+q_b)`：累計讀取溢價達此值即到期。"""
+    return fresh_cost(env) * (1.0 + boundary_q(env))
+
+
+def boundary_mode(env=None) -> str:
+    """`AUTOSDD_SWITCH_BOUNDARY_MODE`：auto／notify／off；缺席或未知值退出廠值 `auto` 並出聲。"""
+    raw = str((os.environ if env is None else env).get(BOUNDARY_MODE_KEY) or "").strip().lower()
+    if raw in BOUNDARY_MODES:
+        return raw
+    if raw:
+        print(f"⚠️ {BOUNDARY_MODE_KEY}={raw!r} 不是 {'／'.join(BOUNDARY_MODES)} ⇒ 退回 auto",
+              file=sys.stderr)
+    return "auto"
+
+
+def boundary_due(premium: float | None, ctx: int | float | None, env=None) -> bool:
+    """C 列到期條件：`A ≥ F·(1+q_b)` ∧ `c−B ≥ B/3`。`premium` 或 `ctx` 量不到（None）⇒ False
+    （偏續跑，C 列整列不評）。"""
+    if premium is None or ctx is None:
+        return False
+    steady = steady_ctx(env)
+    return premium >= boundary_total(env) and ctx - steady >= steady / BOUNDARY_FLOOR_DIV
 
 
 def f4_reason(c: int | float, env=None) -> str:

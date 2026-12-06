@@ -13,6 +13,10 @@ import statistics
 from collections import Counter
 from collections.abc import Callable
 
+from lib.sessionctl import switch
+
+from . import fgblock
+
 # ── 痕跡事件名（autosdd_session_switch.jsonl 的 event 欄；後續工作包依此命名寫入）
 EV_SUPERVISE_STOP_BLOCK = "supervise_stop_block"  # M-W3：監督閘推回
 EV_WATCH_VERDICT = "watch_verdict"  # M-W4：watch 判決（stall／overrun／budget…）喚醒主控
@@ -28,13 +32,12 @@ NO_DATA = "尚無資料"
 COLD_IDLE_S = 60 * 60  # 快取壽命實測 1 小時（普查 2c）
 COLD_MIN_CTX = 100_000  # 上一刻上下文 ≥ 此值的喚醒才算冷重寫
 MIN_WAKE_IDLE_S = 5 * 60
-R1_DEFAULT = 250_000  # 換 session 提醒門檻（預設；入口可由 switch.threshold 現查後傳入）
 PASTE_MIN_CHARS = 1500  # 第一則真人提示超過此字數視為手貼上輪總結
 PASTE_HINTS = ("以下是上輪", "上輪資訊", "上輪總結", "上一輪")
 MACHINE_FIRST = ("按交接包繼續：", "按磁碟任務書繼續：")
 STOP_VOICE = "本回合結束時仍有"
 _INJECTED = ("<system-reminder>", "<command-", "<local-command-", "<task-notification>")
-HOOK_MERGE_S = 10.0  # turn_duration 與 Stop 出聲相距這麼近視為同一事件
+HOOK_MERGE_S = fgblock.HOOK_MERGE_S  # turn_duration 與 Stop 出聲相距這麼近視為同一事件
 
 NoCredential = Callable[[dict], bool]
 
@@ -78,10 +81,22 @@ def _voice_kind(content: str) -> str:
     return "agent" if "支背景代理" in content or "個背景 shell" not in content else "shell"
 
 
+def turn_end_kind(recs: list[dict], i: int) -> str:
+    """第 `i` 筆事件之前，結束這個回合的是什麼：`wall`（synthetic 額度訊息）、`interrupt`（使用者
+    中斷；兩者 Stop hook 都不跑，不是守衛能管的缺口）或 `normal`（正常的 assistant 收尾）。"""
+    for j in range(i - 1, -1, -1):
+        r = recs[j]
+        if r["type"] == "assistant":
+            return "normal" if _is_real_assistant(r) else "wall"
+        if r["type"] == "user" and not r.get("tool_result"):
+            return "interrupt" if r.get("interrupt") else "normal"
+    return "normal"
+
+
 def stop_events(recs: list[dict]) -> list[dict]:
     """回合結束時仍有背景工作的事件：A＝Stop hook 出聲（含「仍有 N 支背景代理」）、B＝harness 自記
     的 turn_duration.pendingBackgroundAgentCount>0（與 A 相距 <10 秒者併入 A）。每筆帶到主控下一筆
-    assistant 的間隔 `gap_s`（None＝再也沒回來）。"""
+    assistant 的間隔 `gap_s`（None＝再也沒回來）與結束原因 `end`（`turn_end_kind`）。"""
     ev: list[dict] = []
     for i, r in enumerate(recs):
         if r["type"] == "attachment" and r.get("hook_event") == "Stop" \
@@ -95,17 +110,21 @@ def stop_events(recs: list[dict]) -> list[dict]:
     for e in ev:
         nxt = next((r for r in recs[e["i"] + 1:] if _is_real_assistant(r)), None)
         e["gap_s"] = (nxt["t"] - e["t"]) if nxt else None
+        e["end"] = turn_end_kind(recs, e["i"])
     return ev
 
 
 def m_w1(sessions: list[dict], credential: NoCredential = _no_credential) -> dict:
-    """無看管區間：有在飛背景工作、且 `credential(event)` 為假的 Stop→下一筆 assistant。"""
+    """無看管區間：有在飛背景工作、且 `credential(event)` 為假的 Stop→下一筆 assistant。
+    §2.21 D3：`w1a`＝只計子代理、且剔除額度牆／使用者中斷收尾者（`excluded` 另列計數）；`w1b`＝背景
+    shell 等待（非子代理，參考）。既有鍵逐字不變（`agent` 仍含被剔除者，只供對帳）。"""
     events = []
     for s in sessions:
         for e in stop_events(s["recs"]):
             e["sid"] = s["sid"]
             if not credential(e):
                 events.append(e)
+    agent_events = [e for e in events if e.get("kind", "agent") == "agent"]
     gaps = [e["gap_s"] / 60 for e in events if e["gap_s"] is not None]
     voiced = [e for e in events if e["src"] == "A"]
     return {"n": len(events), "n_hook_voiced": len(voiced),
@@ -114,7 +133,10 @@ def m_w1(sessions: list[dict], credential: NoCredential = _no_credential) -> dic
             "never_returned": sum(1 for e in events if e["gap_s"] is None),
             # WP-SW REQ-CTL-56：既有鍵逐字不變；另列只計子代理／只計 shell 的子集（agent.n + shell.n == n）  # noqa: E501
             "agent": _subset([e for e in events if e.get("kind", "agent") == "agent"]),
-            "shell": _subset([e for e in events if e.get("kind", "agent") == "shell"])}
+            "shell": _subset([e for e in events if e.get("kind", "agent") == "shell"]),
+            "w1a": _subset([e for e in agent_events if e.get("end") == "normal"]),
+            "excluded": dict(Counter(e["end"] for e in agent_events if e.get("end") != "normal")),
+            "w1b": _subset([e for e in events if e.get("kind", "agent") == "shell"])}
 
 
 def _subset(events: list[dict]) -> dict:
@@ -128,7 +150,7 @@ def _subset(events: list[dict]) -> dict:
 def cold_wakes(recs: list[dict]) -> list[dict]:
     """互動 session 內「閒置 ≥ MIN_WAKE_IDLE_S 後被喚醒」的事件；首回合以 cache_creation 為主者
     `rewrite=True`。woke＝human／task-notification／peer／auto-continuation。"""
-    out, prev = [], None
+    out, prev, seen = [], None, set()
     for i, r in enumerate(recs):
         if _is_real_assistant(r) and r.get("use"):
             prev = r
@@ -143,8 +165,9 @@ def cold_wakes(recs: list[dict]) -> list[dict]:
         if not woke or prev is None or r["t"] - prev["t"] < MIN_WAKE_IDLE_S:
             continue
         nxt = next((x for x in recs[i + 1:] if _is_real_assistant(x) and x.get("use")), None)
-        if nxt is None:
+        if nxt is None or id(nxt) in seen:  # 去重：同一次喚醒（同一個回來後的首回合）只算一次
             continue
+        seen.add(id(nxt))
         use = nxt["use"]
         cc, cr = use.get("cache_creation_input_tokens", 0), use.get("cache_read_input_tokens", 0)
         out.append({"woke": woke, "idle_s": r["t"] - prev["t"], "prev_ctx": ctx_of(prev["use"]),
@@ -177,10 +200,16 @@ def m_f3(sessions: list[dict], trace: list[dict]) -> dict:
     return {"spawned": len(spawns), "human_prompts_after_spawn": hits}
 
 
-def m_s1(sessions: list[dict], packs: list[dict], r1: int = R1_DEFAULT,
+def hard_line() -> int:
+    """硬線＝換 session 的唯一上下文門檻（舊 R1 已退役，ADR-XPLAT-004 §2.19）；現查 `switch`。"""
+    return switch.threshold(switch.HARD_CTX_KEY, None)[0]
+
+
+def m_s1(sessions: list[dict], packs: list[dict], hard: int | None = None,
          since: float | None = None) -> dict:
-    """回合結束時上下文 ≥ R1、無在飛代理、且當時沒有已 finalize 的交接包（封存閘上線後應為 0）。
+    """回合結束時上下文 ≥ 硬線、無在飛代理、且當時沒有已 finalize 的交接包（封存閘上線後應為 0）。
     `since`＝機制第一次留下痕跡的時刻；只計其後（之前機制不存在，計入會把「沒有」誤當缺口）。"""
+    hard = hard_line() if hard is None else hard
     total = without = 0
     for s in sessions:
         if not s.get("interactive"):
@@ -192,13 +221,13 @@ def m_s1(sessions: list[dict], packs: list[dict], r1: int = R1_DEFAULT,
                 last_ctx = ctx_of(r["use"])
             if r["type"] == "system" and r.get("sub") == "turn_duration" and last_ctx is not None:
                 before = since is not None and r["t"] < since
-                if before or last_ctx < r1 or (r.get("pending") or 0) > 0:
+                if before or last_ctx < hard or (r.get("pending") or 0) > 0:
                     continue
                 total += 1
                 if not any(p["finalized"] and p["built_at"] is not None and p["built_at"] <= r["t"]
                            for p in mine):
                     without += 1
-    return {"turn_ends_ge_r1": total, "without_finalized_pack": without}
+    return {"turn_ends_ge_hard": total, "without_finalized_pack": without, "hard": hard}
 
 
 def first_prompt_class(recs: list[dict]) -> str:
@@ -245,7 +274,8 @@ def dispatch_waves(sessions: list[dict]) -> int:
 
 
 def compute(sessions: list[dict], packs: list[dict], trace: list[dict], *,
-            r1: int = R1_DEFAULT, credential: NoCredential = _no_credential) -> dict:
+            hard: int | None = None, credential: NoCredential = _no_credential,
+            window_from: float | None = None) -> dict:
     """彙整全部指標；事件不存在的指標標 NO_DATA（量到 0 與「機制還沒寫痕跡」是兩回事）。"""
     since = min((e["_at"] for e in trace if e.get("_at") is not None), default=None)
     w2, f1 = m_w2_f1(sessions)
@@ -262,7 +292,8 @@ def compute(sessions: list[dict], packs: list[dict], trace: list[dict], *,
         "m_f1": f1,
         "m_f2": {**fwd, "note": NO_DATA if not any(fwd.values()) else None},
         "m_f3": m_f3(sessions, trace),
-        "m_s1": {**m_s1(sessions, packs, r1, since), "seal_stop_block": ev[EV_SEAL_STOP_BLOCK],
+        "m_w5": fgblock.m_w5(sessions), "m_w6": fgblock.m_w6(sessions, trace, window_from),
+        "m_s1": {**m_s1(sessions, packs, hard, since), "seal_stop_block": ev[EV_SEAL_STOP_BLOCK],
                  "since": since},
         "m_s2": m_s2(sessions), "m_s3": m_s3(sessions, packs),
     }

@@ -417,7 +417,7 @@ class BuildMechanicalWiringTest(_Fence):
 
     def test_thirteen_numbered_sections_and_model_and_worktree(self) -> None:
         text = self.mech()
-        self.assertEqual(text.count("\n### ") + 1, 13)
+        self.assertEqual(text.count("\n### ") + 1, 17)  # 第 14～17 欄為 AS-3a 附加
         self.assertIn("### 12 在飛／被切代理\n", text)
         self.assertIn("### 13 鏈上前幾棒\n量不到：未給交接包目錄", text)  # 沒給 package／chain_base
         self.assertIn("- 主控模型：claude-fable-5", text)
@@ -489,7 +489,7 @@ class SourceContractTest(unittest.TestCase):
     """tools/lib/sessionctl/{agentbrief,promptchain}.py 的原始碼契約（MU-CTL-22／24）。"""
 
     def test_new_columns_are_appended_not_inserted(self) -> None:
-        self.assertEqual(build.MECH_HEADINGS[-2:], ("在飛／被切代理", "鏈上前幾棒"))
+        self.assertEqual(build.MECH_HEADINGS[11:13], ("在飛／被切代理", "鏈上前幾棒"))
         self.assertEqual(build.MECH_HEADINGS.index("逐字稿路徑"), 10)
 
     def test_size_caps_match_the_frozen_design(self) -> None:

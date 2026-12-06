@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""`handoff_check`／`handoff_pad`／`handoff_cols` 與 `seal` 掛點的驗收測試
+（AutoSwitch AS-3：REQ-AS-11／12、E2E-AS-09／10；ADR-XPLAT-004 §2.20.1 D5）。
+
+守的判準：交接包不只驗「有寫」，要驗「交代了什麼」——每則真人提示有處置、每支在飛代理被提及、
+有未推提交就交代推送、有 K=1 待決卡就列進〈待掌舵者決定〉、下一步有指令、scratchpad 量不到不得
+無聲通過。scratchpad 要新舊兩種佈局都量得到（新版 harness 路徑不含 sid）。
+縫：假 runner／假名冊／tmp 圍籬；E2E 段用真行程（`tools/sessionctl.py handoff`）在沙盒目錄跑。
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+
+_REPO = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(_REPO / "tools"), str(_REPO / "tools" / "lib")]
+
+import endurance_env  # noqa: E402
+
+from lib.sessionctl import handoff, handoff_check, handoff_cols, handoff_pad, seal  # noqa: E402
+from lib.sessionctl import handoff_build as build  # noqa: E402
+
+SID = "cccccccc-1111-2222-3333-444444444444"
+AID = "a1b2c3d4e5f6a7b8c"
+NOW = datetime(2026, 12, 5, 12, 0, 0, tzinfo=UTC)
+OK_MAIN = {"## 下一步確切指令": "`python tools/x.py`", "## 提示對帳": "#1-#3 已答"}
+
+
+def _text(*, col10="- x", col12="（無）", col14="", col17="無", main=None) -> str:
+    """最小交接包全文：機械層指定欄 ＋ 主控層（`main` 覆寫各節；預設節都有內容）。"""
+    secs = {h: f"內容 {i}" for i, h in enumerate(handoff.SECTIONS)} | OK_MAIN | (main or {})
+    body = "\n\n".join(f"{h}\n{b}" for h, b in secs.items() if b is not None)
+    cols = {10: ("舊 scratchpad 檔案", col10), 12: ("在飛／被切代理", col12),
+            14: ("未推提交與 CI", col14), 17: ("K=1 待決", col17)}
+    mech = "\n\n".join(f"### {n} {t}\n{b}" for n, (t, b) in cols.items())
+    return f"# 交接包\n\n## 機械層\n\n{mech}\n\n## 主控層\n\n{body}\n"
+
+
+def _row(aid=AID, desc="Dev-WP6｜sessionctl") -> str:
+    return f"- {aid}｜{desc}｜claude-x｜running｜ctx 1,000｜最後 2026-12-05"
+
+
+class Recon(unittest.TestCase):
+    """檢查①：〈提示對帳〉覆蓋 `.prompts.md` 每一則，且每則帶處置字樣（內容斷言）。"""
+
+    def test_a_missing_number_is_named_and_a_range_covers_many(self) -> None:
+        text = _text(main={"## 提示對帳": "#1 已答\n#3 進行中"})
+        out = handoff_check.problems(text, 3)
+        self.assertEqual(len(out), 1)
+        self.assertIn("#2", out[0])
+        self.assertEqual(handoff_check.problems(_text(), 3), [])  # `#1-#3 已答` 區間寫法
+
+    def test_a_row_without_a_disposition_does_not_count(self) -> None:
+        """WHY：只寫 `#2` 不交代處置＝等於沒對帳；舊碼只驗「存在」會放行。"""
+        out = handoff_check.problems(_text(main={"## 提示對帳": "#1 已答\n#2 看過\n#3 已代決"}), 3)
+        self.assertEqual(len(out), 1)
+        self.assertIn("#2", out[0])
+        self.assertIn("處置", out[0])
+
+    def test_a_missing_section_and_zero_prompts(self) -> None:
+        out = handoff_check.problems(_text(main={"## 提示對帳": None}), 2)
+        self.assertTrue(any("缺〈提示對帳〉" in p for p in out))
+        self.assertEqual(handoff_check.problems(_text(main={"## 提示對帳": None}), 0), [])
+
+
+class AgentsPushK1Next(unittest.TestCase):
+    def test_check2_every_column12_agent_must_be_named_in_the_main_layer(self) -> None:
+        """檢查②：只在機械層出現不算（第 12 欄本來就列全部代理）；主控層提 id 前 8 碼或描述首詞。"""
+        base = dict(col12=_row())
+        out = handoff_check.problems(_text(**base), 3)
+        self.assertEqual(len(out), 1)
+        self.assertIn(AID[:8], out[0])
+        for said in (f"{AID[:8]} 已交卷", "Dev-WP6 已重派"):
+            ok = handoff_check.problems(_text(**base, main={"## 未完成": said}), 3)
+            self.assertEqual(ok, [], said)
+
+    def test_check3_unpushed_commits_need_a_push_status_in_the_main_layer(self) -> None:
+        col14 = "- 未推提交：2 筆（`git log`）\n  - abc123 x\n  - def456 y"
+        out = handoff_check.problems(_text(col14=col14), 3)
+        self.assertEqual(len(out), 1)
+        self.assertIn("2 筆", out[0])
+        self.assertEqual(handoff_check.problems(
+            _text(col14=col14, main={"## 未完成": "未推 2 筆，待 autopilot push"}), 3), [])
+        self.assertEqual(handoff_check.problems(_text(col14="- 無未推提交（領先上游 0）"), 3), [])
+
+    def test_check4_k1_cards_must_appear_in_the_pending_decision_section(self) -> None:
+        col17 = "有 K=1 待決：\n- 待決卡號：PROP-SI-007"
+        empty = handoff_check.problems(_text(col17=col17, main={"## 待掌舵者決定": ""}), 3)
+        self.assertEqual(len(empty), 1)
+        wrong = handoff_check.problems(_text(col17=col17, main={"## 待掌舵者決定": "別張卡"}), 3)
+        self.assertEqual(len(wrong), 1)
+        self.assertIn("PROP-SI-007", wrong[0])
+        good = {"## 待掌舵者決定": "PROP-SI-007 須掌舵者親打"}
+        self.assertEqual(handoff_check.problems(_text(col17=col17, main=good), 3), [])
+
+    def test_check5_next_step_needs_a_command_and_unreadable_pad_is_a_defect(self) -> None:
+        none = handoff_check.problems(_text(main={"## 下一步確切指令": "再看看"}), 3)
+        self.assertEqual(len(none), 1)
+        fence = {"## 下一步確切指令": "```\ngit status\n```"}
+        self.assertEqual(handoff_check.problems(_text(main=fence), 3), [])
+        pad = f"量不到：{handoff_pad.UNREADABLE}：X 不存在"
+        bad = handoff_check.problems(_text(col10=pad), 3)
+        self.assertTrue(any("scratchpad" in p for p in bad))
+        ack = {"## 禁止事項": f"{handoff_pad.ACKNOWLEDGED}：已被清掉"}
+        self.assertEqual(handoff_check.problems(_text(col10=pad, main=ack), 3), [])
+        plain = "量不到：找不到 X（逐字稿也無 environment 附件）"
+        self.assertEqual(handoff_check.problems(_text(col10=plain), 3), [])  # 根本解析不到不算缺陷
+
+
+def _write_jsonl(path: Path, rows: list) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                    encoding="utf-8")
+    return path
+
+
+def _env_att(pad: str) -> dict:
+    return {"type": "attachment", "attachment": {
+        "type": "environment", "snapshot": {"scratchpadDirectory": pad}}}
+
+
+def _human(text: str, n: int = 0) -> dict:
+    return {"type": "user", "origin": {"kind": "human"}, "timestamp": f"2026-12-05T01:0{n}:00Z",
+            "message": {"role": "user", "content": text}}
+
+
+class _Fs(unittest.TestCase):
+    def setUp(self) -> None:
+        holder = tempfile.TemporaryDirectory(prefix="hcheck-")
+        self.addCleanup(holder.cleanup)
+        self.tmp = Path(holder.name)
+
+    def pad(self, *parts: str) -> Path:
+        pad = self.tmp.joinpath(*parts, "scratchpad")
+        pad.mkdir(parents=True)
+        (pad / "RESTART_POINT.md").write_text("x", encoding="utf-8")
+        (pad / "note.txt").write_text("y", encoding="utf-8")
+        return pad
+
+
+class ScratchpadLayouts(_Fs):
+    """AS-3c：scratchpad 由逐字稿 `environment` 附件解析，新舊佈局皆可（E2E-AS-10 的沙盒形態）。"""
+
+    def test_new_layout_without_sid_in_the_path_is_found_via_the_attachment(self) -> None:
+        pad = self.pad("claude", "s", "914408378633")
+        ts = _write_jsonl(self.tmp / f"{SID}.jsonl", [_env_att(str(pad)), _human("hi")])
+        files, why = handoff_pad.pad_files(SID, self.tmp, ts)
+        names = sorted(p.name for p in files)
+        self.assertEqual((names, why), (["RESTART_POINT.md", "note.txt"], ""))
+        self.assertIsNone(handoff_pad.pad_files(SID, self.tmp, None)[0], "沒有附件＝舊碼的失明")
+        stars, _ = handoff_pad.star_files(SID, self.tmp, ts)
+        self.assertEqual([p.name for p in stars], ["RESTART_POINT.md"])
+
+    def test_legacy_layout_still_works_and_the_last_attachment_wins(self) -> None:
+        self.pad("claude", "480c0aec144051b3", SID)
+        files, _ = handoff_pad.pad_files(SID, self.tmp, None)
+        self.assertEqual(len(files), 2)
+        new = self.pad("claude", "s", "777")
+        ts = _write_jsonl(self.tmp / f"{SID}.jsonl",
+                          [_env_att(str(self.tmp / "gone")), _env_att(str(new))])
+        self.assertEqual(handoff_pad.env_scratchpad(ts), new)
+
+    def test_declared_but_unreadable_is_marked_and_undeclared_is_not(self) -> None:
+        ts = _write_jsonl(self.tmp / f"{SID}.jsonl", [_env_att(str(self.tmp / "gone"))])
+        files, why = handoff_pad.pad_files(SID, self.tmp / "none", ts)
+        self.assertIsNone(files)
+        self.assertIn(handoff_pad.UNREADABLE, why)
+        _, plain = handoff_pad.pad_files(SID, self.tmp / "none", None)
+        self.assertNotIn(handoff_pad.UNREADABLE, plain)
+
+    def test_text_form_of_the_attachment_is_accepted_too(self) -> None:
+        pad = self.pad("claude", "s", "5")
+        att = {"type": "attachment", "attachment": {
+            "type": "environment", "text": f"Scratchpad directory: {pad}\nother"}}
+        self.assertEqual(handoff_pad.env_scratchpad(_write_jsonl(self.tmp / "t.jsonl", [att])), pad)
+
+
+class Cols(_Fs):
+    """AS-3a：第 14～17 欄的最小內容（有內容與「無」兩態）。"""
+
+    @staticmethod
+    def git(rows):
+        return lambda *args: (rows, "" if rows is not None else "no upstream")
+
+    def test_col14_lists_unpushed_commits_or_says_none_or_unknown(self) -> None:
+        text = handoff_cols.col14(self.git(["abc1234 feat: x", "def5678 fix: y"]))
+        self.assertIn("未推提交：2 筆", text)
+        self.assertIn("abc1234", text)
+        self.assertIn("量不到：", text.split("origin CI")[1])  # CI 誠實寫量不到並指路 ci_wait
+        self.assertIn(handoff_cols.NO_UNPUSHED, handoff_cols.col14(self.git([])))
+        self.assertIn("量不到：no upstream", handoff_cols.col14(self.git(None)))
+        self.assertIn("無", handoff_cols.no_merged(self.git([])))
+        self.assertIn("as-wp6", handoff_cols.no_merged(self.git(["* as-wp6", "  x"])))
+
+    def test_col15_lists_background_shell_output_files(self) -> None:
+        pad = self.pad("claude", "480c", SID)
+        ts = _write_jsonl(self.tmp / f"{SID}.jsonl", [_env_att(str(pad))])
+        self.assertTrue(handoff_cols.col15(SID, self.tmp, ts).startswith("無"))
+        tasks = pad.parent / "tasks"
+        tasks.mkdir()
+        (tasks / "bg1.output").write_text("out", encoding="utf-8")
+        text = handoff_cols.col15(SID, self.tmp, ts)
+        self.assertIn("bg1.output", text)
+        self.assertIn("3 bytes", text)
+        self.assertIn("量不到", handoff_cols.col15(SID, self.tmp / "none", None))
+
+    def test_col16_names_the_sdd_triple_overrides_and_masks_secrets(self) -> None:
+        env = {"SDD_ACTIVE_VERSION": "0.99", "AUTOSDD_FOO": "1", "AUTOSDD_API_KEY": "s3cret"}
+        text = handoff_cols.col16(env, SID, NOW)
+        self.assertIn("SDD_ACTIVE_VERSION=0.99", text)
+        self.assertIn("SDD_STATE_DIR=未設", text)
+        self.assertIn("AUTOSDD_FOO=1", text)
+        self.assertNotIn("s3cret", text)
+        self.assertIn("無覆寫", handoff_cols.col16({}, SID, NOW))
+
+    def test_col17_names_the_card_while_pending_and_clears_after_a_human_prompt(self) -> None:
+        card = ("[PROP-SI-007] 提案｜x\n決定：核准 ／ 否決\n" + handoff.MAIN_MARK
+                + "\n--- 以下不計入核心區 ---\n證據")
+        say = {"type": "assistant", "message": {"content": [{"type": "text", "text": card}]}}
+        ts = _write_jsonl(self.tmp / "a.jsonl", [_human("go"), say])
+        self.assertIn("待決卡號：PROP-SI-007", handoff_cols.col17(ts))
+        ts2 = _write_jsonl(self.tmp / "b.jsonl", [_human("go"), say, _human("核准", 5)])
+        self.assertEqual(handoff_cols.col17(ts2), "無")
+        self.assertIn("量不到", handoff_cols.col17(None))
+
+
+class _Roster:
+    def __init__(self, agents=()):
+        self.agents = list(agents)
+
+    def snapshot(self, session_id=None, **_kw):
+        return {"session": session_id, "agents": self.agents}
+
+    def render_snapshot(self, snap) -> str:
+        return "（假名冊）"
+
+
+def _quota(_now):
+    axis = types.SimpleNamespace(kind="five_hour", pct=1.0, resets_at="x")
+    return types.SimpleNamespace(axes=(axis,), measured_at="m", source="s")
+
+
+class _Runner:
+    """git log 回兩筆未推提交；其餘 git 回空。"""
+
+    def __call__(self, argv, *, cwd=None, env=None, creationflags=0, wait=True):
+        if "log" in argv:
+            return 0, "abc1234 feat\ndef5678 fix\n", None
+        return 0, "main\n" if "--abbrev-ref" in argv else "", None
+
+
+class SealGate(_Fs):
+    """E2E-AS-09（真 seal、假名冊與 runner）：缺項 rc 1、不寫 `.sealed`；補齊 rc 0 並寫封存戳。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        pad = self.pad("claude", "s", "42")
+        self.ts = _write_jsonl(self.tmp / f"{SID}.jsonl", [
+            _env_att(str(pad)), _human("一", 1), _human("二", 2), _human("三", 3)])
+        self.base, self.repo = self.tmp / "h", self.tmp / "repo"
+        self.repo.mkdir()
+        agent = {"id": AID, "description": "Dev-WP6", "state": "running", "owner_sid": SID}
+        self.seams = {"runner": _Runner(), "roster_mod": _Roster([agent]), "quota_fn": _quota,
+                      "temp_root": self.tmp, "repo": self.repo, "env": {}}
+
+    def package(self, main: dict) -> Path:
+        extra = {k: v for k, v in self.seams.items() if k not in ("repo", "env")}
+        path = handoff.ensure_mechanical(SID, self.ts, now=NOW, base=self.base, repo=self.repo,
+                                         env={}, **extra)
+        head = path.read_text(encoding="utf-8").split(handoff.MAIN_MARK)[0]
+        body = "\n\n".join(f"{h}\n{b}" for h, b in main.items())
+        path.write_text(f"{head}{handoff.MAIN_MARK}\n\n{body}\n", encoding="utf-8")
+        return path
+
+    def main(self, **over) -> dict:
+        base = {h: f"內容 {i} `cmd`" for i, h in enumerate(handoff.SECTIONS)}
+        done = f"{AID[:8]} 已交卷；未推 2 筆"
+        base.update({"## 提示對帳": "#1 已答\n#3 已答", "## 未完成": done})
+        return base | over
+
+    def test_missing_number_blocks_the_seal_and_filling_it_passes(self) -> None:
+        path = self.package(self.main())
+        rc, problems = seal.seal(path, transcript=self.ts, now=NOW, **self.seams)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("#2" in p for p in problems), problems)
+        self.assertFalse(seal.sealed_path(path).exists())
+        self.assertFalse(seal.sidecar_path(path).exists(), "驗不過什麼都不寫")
+        fixed = self.main(**{"## 提示對帳": "#1 已答\n#2 進行中\n#3 已答"})
+        path.write_text(path.read_text(encoding="utf-8").split(handoff.MAIN_MARK)[0]
+                        + f"{handoff.MAIN_MARK}\n\n" + "\n\n".join(
+                            f"{h}\n{b}" for h, b in fixed.items()) + "\n", encoding="utf-8")
+        self.assertEqual(seal.seal(path, transcript=self.ts, now=NOW, **self.seams)[0], 0)
+        self.assertTrue(seal.sealed_path(path).exists())
+
+    def test_an_unmentioned_agent_and_unpushed_commits_each_block_the_seal(self) -> None:
+        silent = self.main(**{"## 提示對帳": "#1-#3 已答", "## 未完成": "無"})
+        path = self.package(silent)
+        rc, problems = seal.seal(path, transcript=self.ts, now=NOW, **self.seams)
+        self.assertEqual(rc, 1)
+        joined = "\n".join(problems)
+        self.assertIn(AID[:8], joined)  # 檢查②
+        self.assertIn("2 筆未推提交", joined)  # 檢查③
+
+    def test_the_mechanical_layer_has_the_seventeen_columns_with_real_content(self) -> None:
+        path = self.package(self.main())
+        text = path.read_text(encoding="utf-8")
+        for number, title in enumerate(build.MECH_HEADINGS, 1):
+            self.assertIn(f"### {number} {title}\n", text)
+        self.assertIn("RESTART_POINT.md", text.split("### 11 ")[0].split("### 10 ")[1])
+        self.assertIn("未推提交：2 筆", text)
+        self.assertIn("git branch --no-merged", text)
+
+
+class RealProcessE2E(_Fs):
+    """E2E-AS-09／10 的真行程段：`tools/sessionctl.py handoff --build／--finalize` 在沙盒目錄跑
+    （AUTOSDD_HANDOFF_DIR、CLAUDE_CONFIG_DIR 皆指向 tmp，不碰真的 `~/.autosdd`）。"""
+
+    def run_cli(self, *args: str) -> subprocess.CompletedProcess:
+        env = {**os.environ, endurance_env.HANDOFF_DIR_ENV: str(self.tmp / "handoff"),
+               "CLAUDE_CONFIG_DIR": str(self.tmp / "claude_home"),
+               endurance_env.TRACE_DIR_ENV: str(self.tmp / "trace"), "PYTHONUTF8": "1"}
+        env.pop("CLAUDE_CODE_SESSION_ID", None)
+        return subprocess.run([sys.executable, str(_REPO / "tools" / "sessionctl.py"), "handoff",
+                               *args], env=env, capture_output=True, text=True, encoding="utf-8",
+                              timeout=120, check=False, cwd=str(_REPO))
+
+    def test_build_finalize_with_a_real_process(self) -> None:
+        slug = re.sub(r"[^A-Za-z0-9]", "-", str(_REPO.resolve()))
+        pad = self.pad("claude", "s", "9001")
+        _write_jsonl(self.tmp / "claude_home" / "projects" / slug / f"{SID}.jsonl", [
+            _env_att(str(pad)), _human("一", 1), _human("二", 2), _human("三", 3)])
+        built = self.run_cli("--build", "--session-id", SID)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        pkg = Path(built.stdout.strip().splitlines()[-1])
+        self.assertTrue(str(pkg).startswith(str(self.tmp / "handoff")), pkg)  # 沙盒圍籬
+        text = pkg.read_text(encoding="utf-8")
+        self.assertIn("RESTART_POINT.md", text, "新佈局 scratchpad 在真行程下也量得到")
+        self.assertEqual(text.count("\n### "), 17)
+        lead = text.split(handoff.MAIN_MARK)[0]
+        sections = {h: f"內容 `cmd` {i}" for i, h in enumerate(handoff.SECTIONS)}
+        sections["## 提示對帳"] = "#1 已答\n#3 已答"
+        write = lambda: pkg.write_text(  # noqa: E731
+            f"{lead}{handoff.MAIN_MARK}\n\n" + "\n\n".join(f"{h}\n{b}" for h, b in sections.items())
+            + "\n", encoding="utf-8")
+        write()
+        bad = self.run_cli("--finalize", str(pkg))
+        self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+        self.assertIn("#2", bad.stdout)
+        self.assertFalse(seal.sealed_path(pkg).exists())
+        sections["## 提示對帳"] = "#1-#3 已答"
+        write()
+        good = self.run_cli("--finalize", str(pkg))
+        self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+        self.assertTrue(seal.sealed_path(pkg).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

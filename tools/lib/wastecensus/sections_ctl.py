@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import re
 import statistics
 from collections import Counter
 from datetime import datetime
@@ -18,6 +19,7 @@ import transcript_activity
 
 from lib.sessionctl import cachestate, control, parkprobe, switch, switchplan
 
+from . import fgblock
 from . import supervision as sv
 from .sections_keep import ctx as turn_ctx
 
@@ -26,15 +28,14 @@ REREAD_WINDOW_S = 3600  # M-C2：新 session 的「第一小時」
 COLD_GAP_MIN = (cachestate.TTL_SECONDS["1h"] - cachestate.CACHE_MARGIN_SECONDS) / 60
 _NO_WORK = frozenset(transcript_activity.READ_ONLY_TOOLS) | control.SUPERVISION_TOOLS
 UPPER_BOUND = "上界（舊口徑：恆無憑證）"
+_PACK_STEM = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}_\d{8}T\d{4,6}Z?")
 
 
 # ───────────────────────────────────────────────────────── M-W1（修正）
 def credential_intervals(recs: list[dict]) -> list[tuple[float, float, str]]:
-    """逐字稿能還原的歷史憑證：Stop 出聲含「看管中」＝該刻 payload 憑證有效（`supervise` 只在憑證
-    valid 時改這個字樣）。心跳／watchlock 的區間由 `ctl_load` 另供（它們不在逐字稿裡）。"""
-    return [(r["t"] - sv.HOOK_MERGE_S, r["t"] + sv.HOOK_MERGE_S, "payload") for r in recs
-            if r["type"] == "attachment" and r.get("hook_event") == "Stop"
-            and "看管中" in r.get("content", "")]
+    """逐字稿能還原的歷史憑證：Stop 出聲含「看管中」（payload 憑證有效）加上逐字稿證實在跑的 watch
+    shell（§2.21 D3；判準住 `fgblock`）。心跳／watchlock 區間由 `ctl_load` 另供（不在逐字稿裡）。"""
+    return fgblock.all_credentials(recs)
 
 
 def m_w1_dual(sessions: list[dict], extra: dict | None = None) -> dict:
@@ -53,13 +54,19 @@ def m_w1_dual(sessions: list[dict], extra: dict | None = None) -> dict:
                    if e["gap_s"] is not None and e["gap_s"] > 1800
                    and not cred(dict(e, sid=s["sid"])))
 
+    old_spans = {s["sid"]: [x for x in spans[s["sid"]] if x[2] != "watch"] for s in sessions}
     corrected = dict(sv.m_w1(sessions, covered), gt_30min=over_30(covered))
+    # 對帳用：同口徑但不認逐字稿 watch 憑證（§2.21 D3 之前的修正版）；M-W1b 基線 107 筆即此口徑
+    pre_watch = sv.m_w1(sessions, lambda e: any(
+        a <= e["t"] <= b for a, b, _k in old_spans.get(e["sid"], ())))
+    corrected["w1b_before_watch_credential"] = pre_watch["w1b"]
+    corrected["w1a_before_watch_credential"] = pre_watch["w1a"]
     return {"corrected": corrected,
             "upper_bound": dict(sv.m_w1(sessions), label=UPPER_BOUND,
                                 gt_30min=over_30(lambda _e: False)),
             "credential_spans": dict(kinds),
             # WP-SW REQ-CTL-56：TH-2 升級觸發改以「只計子代理」口徑判讀（shell 事件不是無看管的子代理）  # noqa: E501
-            "th2_basis": "agent.gt_30min", "th2_gt_30min": corrected["agent"]["gt_30min"]}
+            "th2_basis": "w1a.gt_30min", "th2_gt_30min": corrected["w1a"]["gt_30min"]}
 
 
 # ───────────────────────────────────────────────────────── M-C1（A4 回歸率）
@@ -80,27 +87,38 @@ def m_c1(trace: list[dict], judge) -> dict:
 
 
 # ───────────────────────────────────────────────────────── M-C2／M-C3／M-C4
-def _reread_count(recs: list[dict], pattern) -> int:
+def own_pack_stem(recs: list[dict]) -> str | None:
+    """機器交接開場的第一則提示裡指到的交接包 stem（`<sid>_<時刻>`）；本包、本包 sidecar
+    （`.prompts.md`／`.forward-*.md`）、dispatch sidecar 都以它開頭——接手 SOP 本來就要讀。"""
+    first = next((r for r in recs if sv.is_human(r)), None)
+    found = _PACK_STEM.search(first["text"]) if first else None
+    return found.group(0) if found else None
+
+
+def _reread_count(recs: list[dict], pattern, own: str | None = None) -> int:
     first = next((r for r in recs if sv.is_human(r)), None)
     if first is None:
         return 0
     return sum(1 for r in recs
                if r["type"] == "assistant" and r["t"] - first["t"] <= REREAD_WINDOW_S
-               for text in r.get("reads", ()) if pattern.search(text))
+               for text in r.get("reads", ()) if pattern.search(text) and not (own and own in text))
 
 
 def m_c2(sessions: list[dict], pattern) -> dict:
     """接續完整度：M-S2 手貼接續比率（基線 9／37＝24%，目標 ≤5%）與機器交接開場的新 session 第一
-    小時回頭讀舊資料次數（基線中位 2.5、非零 18／26，目標中位 ≤1）。`pattern`＝舊資料路徑樣式。"""
+    小時回頭讀舊資料次數（M-C2′：排除本包、本包 sidecar、dispatch sidecar；目標中位 ≤1）。
+    `reread_median_incl_own`＝舊口徑（含必讀，基線中位 2.5），只供對帳。`pattern`＝舊資料樣式。"""
     s2 = sv.m_s2(sessions)
     fresh = [s for s in sessions if s.get("interactive") and s["recs"]
              and sv.first_prompt_class(s["recs"]) == "machine_handoff_prompt"]
-    counts = [_reread_count(s["recs"], pattern) for s in fresh]
+    counts = [_reread_count(s["recs"], pattern, own_pack_stem(s["recs"])) for s in fresh]
+    old = [_reread_count(s["recs"], pattern) for s in fresh]
     return {"pasted": s2["pasted"], "n_interactive": s2["n_interactive"],
             "paste_pct": round(100 * s2["pasted"] / s2["n_interactive"], 1)
             if s2["n_interactive"] else None,
             "machine_start": len(fresh),
             "reread_median": statistics.median(counts) if counts else None,
+            "reread_median_incl_own": statistics.median(old) if old else None,
             "reread_nonzero": sum(1 for c in counts if c)}
 
 

@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from . import control, keepwarm, roster, seal, supervise, switch
+from . import control, keepwarm, roster, seal, supervise, switch, switchexec
 
 EXPAND_TOOLS = frozenset({"Agent", "Task", "Workflow"})
 _LATCHLESS = "（不寫閂鎖：上下文降到門檻下即自動解除）"
@@ -76,8 +76,12 @@ def converge_verdict(payload: dict, env, *, now=None, **seams) -> tuple[int, str
         if got is None:
             if wall_rc == 2:
                 return 2, wall_msg
+            bound = switchexec.verdict(payload, "pretool", env, now=now)  # C 列邊界擋（AS-2）
+            if bound.kind == "block":
+                return 2, bound.text
             # FR-W8：放行時帶一行掛監督附註；notify 模式的額度牆訊息（rc 0）一併帶出
-            return 0, "\n".join(t for t in (wall_msg, supervise.dispatch_note(payload, env)) if t)
+            return 0, "\n".join(t for t in (wall_msg, supervise.dispatch_note(payload, env),
+                                            bound.text if bound.kind == "note" else "") if t)
         sid, ctx, hard = got
         switch.trace("converge_block", sid=sid, ctx=ctx, hard=hard, tool=payload.get("tool_name"))
         summary = f"額度牆摘要：{wall_msg.splitlines()[0]}\n" if wall_rc == 2 and wall_msg else ""
@@ -164,8 +168,11 @@ def stop_verdict(payload: dict, env=None, *, mute: str | None = None, raw_env=No
         quota, covers = qw_guard.idle(payload, env, **seams)
         gate = "" if (quota or covers) else qw_guard.primary_gate(
             payload, env, raw_env=raw_env, now=seams.get("now"))
-        keep = "" if (covers or gate) else keepwarm.stop_verdict(payload, env)
-        return "\n\n".join(x for x in (seal.stop_verdict(payload, env), quota, gate, keep) if x)
+        sealed = seal.stop_verdict(payload, env)
+        # C 列到期推回封存（AS-2；與硬線封存互斥，同次只出一則）；C 到期時不推保溫
+        bound = "" if sealed else switchexec.stop_push(payload, env, now=seams.get("now"))
+        keep = "" if (covers or gate or bound) else keepwarm.stop_verdict(payload, env)
+        return "\n\n".join(x for x in (sealed, bound, quota, gate, keep) if x)
     except Exception:  # noqa: BLE001 — fail-open
         return ""
 

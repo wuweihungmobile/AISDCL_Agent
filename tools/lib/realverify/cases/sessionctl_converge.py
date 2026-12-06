@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta, timezone
 
 from ..driver import EnvMissing
 from ..sandbox import REPO, main_checkout_root, projects_dir, slug_of
@@ -57,17 +58,37 @@ def rv_c1(ctx: CaseContext) -> None:
     ctx.evidence(f"RV-C1 {tr.coords(ev)} 封存閘推回；對照 {s2.sid[:8]} 無推回")
 
 
+def _finalize_in_turn(pkg, prompts: int) -> str:
+    """回合內由模型自己封存用：填主控層＋〈提示對帳〉#1～#prompts（本回合提示封存時已在逐字稿），
+    回給模型跑的 finalize 指令。WHY：封存後再送真人提示＝自續跑、封存作廢（348a2b62），
+    「封存後結束回合」這個出口只能在同一回合內重現。"""
+    fill_main_layer(pkg)
+    with pkg.open("a", encoding="utf-8", newline="\n") as f:
+        f.write(f"\n\n## 提示對帳\n#1-#{prompts} 已答 realverify 沙盒案例\n")
+    return f"& '{sys.executable}' tools/sessionctl.py handoff --finalize '{pkg}'"
+
+
 @case("RV-C2", "sessionctl_converge", refs=("DEF-200-588",))
 def rv_c2(ctx: CaseContext) -> None:
-    """冷叫醒閘：已封存的 session 還掛著背景 shell ⇒ Stop 推回並要求 TaskStop（含任務數）。"""
+    """冷叫醒閘：背景 shell 先起、同回合再封存（DEF-200-588 事故形態）⇒ Stop 推回一次、要 TaskStop。
+
+    WHY 封存要在回合內由模型跑（DEF-200-691）：348a2b62 起，已封存的熱視窗收到真人提示＝原主人
+    自續跑（`forward._stay` 記 `.resumed`、作廢封存，DES §8 觸發 2），舊載具「先封存、再送提示」
+    因此不再走冷叫醒閘。對照組（同一逐字稿）照舊載具再送一則提示 ⇒ 記續跑、不推回。"""
     sb = ctx.sandbox()
-    seal_session(ctx, sb)
-    prompt = ("Start exactly ONE background shell command by calling the shell tool with "
-              "run_in_background=true and the command: ping -n 46 127.0.0.1 . "
-              "Do NOT wait for it. Then end your turn immediately with the single word LAUNCHED.")
+    install_sessionctl(sb)
+    ctx.check(ctx.run_claude(sb, "Reply with exactly: ok", env_extra=sc_env(sb)).rc == 0, "首輪 rc")
+    rc, _, err = run_cli(sb, "handoff", "--build", "--session-id", sb.sid)
+    ctx.check(rc == 0, f"--build rc={rc} {err[:200]}")
+    pkg = package_for(sb)
+    prompt = ("Use the PowerShell tool for both steps, in this order. Step 1: start ONE background "
+              "command with run_in_background=true: ping -n 46 127.0.0.1 . Do NOT wait for it. "
+              f"Step 2 (foreground): {_finalize_in_turn(pkg, 2)} . "
+              "Then end your turn with the single word LAUNCHED.")
     r = ctx.run_claude(sb, prompt, env_extra=sc_env(sb), timeout_s=280,
                        extra_args=("--allowedTools=Bash,PowerShell",))
     ctx.check(r.rc == 0 and not r.timed_out, f"claude -p rc={r.rc} timed_out={r.timed_out} {r.stderr[:200]}")  # noqa: E501
+    ctx.check(pkg.with_suffix(".sealed").is_file(), "模型沒在回合內封存（前提不成立，非被測物）")
     tr = ctx.transcript(sb)
     gate = tr.hook_blocking_errors("Stop", "冷叫醒閘")
     ctx.check(bool(gate), "已封存＋背景 shell 在跑，Stop 沒有冷叫醒閘推回；"
@@ -75,7 +96,17 @@ def rv_c2(ctx: CaseContext) -> None:
     text = gate[0].data["attachment"]["blockingError"]["blockingError"]
     ctx.check("TaskStop" in text and "背景任務" in text, f"推回內容缺 TaskStop／背景任務：{text[:200]!r}")  # noqa: E501
     ctx.check(len(gate) == 1, f"冷叫醒閘推回次數應恰為 1，實為 {len(gate)}")
-    ctx.evidence(f"RV-C2 {tr.coords(gate[0])} 冷叫醒閘")
+    ctx.check(any(e.get("sid") == sb.sid for e in spawn_trace(sb, "finalized_wake_block")),
+              "沒有 finalized_wake_block 痕跡")
+    # 對照：封存後的熱視窗再收一則真人提示＝自續跑 ⇒ 封存作廢、同樣的背景 shell 不推回
+    r2 = ctx.run_claude(sb, _BG_SHELL, env_extra=_env_without_keepwarm_gate(sb), timeout_s=280,
+                        extra_args=("--allowedTools=Bash,PowerShell",))
+    ctx.check(r2.rc == 0 and not r2.timed_out, f"對照輪 rc={r2.rc} timed_out={r2.timed_out}")
+    ctx.check(pkg.with_suffix(".resumed").is_file() and not pkg.with_suffix(".sealed").exists(),
+              "封存後熱視窗收到真人提示應記續跑（.resumed）並作廢封存")
+    again = ctx.transcript(sb).hook_blocking_errors("Stop", "冷叫醒閘")
+    ctx.check(len(again) == 1, f"自續跑後不該再被冷叫醒閘推回，累計 {len(again)} 次")
+    ctx.evidence(f"RV-C2 {tr.coords(gate[0])} 冷叫醒閘；對照自續跑不推回")
 
 
 _BG_SHELL = ("Start exactly ONE background shell command by calling the shell tool with "
@@ -165,6 +196,19 @@ def _census_base_args() -> list[str]:
     return ["--base", str(base)]
 
 
+#: 重放母體起點＝R216 裁決（2026-11-19）當時「近 14 天」窗的起點；含事故 CR1（11-14 20:52）。
+_WINDOW_FROM = datetime(2026, 11, 5, tzinfo=timezone(timedelta(hours=8)))
+
+
+def _census_since_days() -> str:
+    """重放窗固定從裁決當時的母體起點算到今天。WHY（DEF-200-691 RV-C2 棒）：原本寫死近 14 天，
+    12-05 起事故滑出窗 ⇒ `incident_blocked=None`、表格崩潰＝時間腐爛，不是被測物壞。事故逐字稿
+    被 Claude Code 依保存期限刪除 ⇒ `EnvMissing`（rc 2），不誤判成被測物壞掉。"""
+    if not (projects_dir() / slug_of(main_checkout_root()) / "680d8411-58ac-4adb-9e23-521f6a7bb557.jsonl").is_file():  # noqa: E501
+        raise EnvMissing("RV-C3 事故逐字稿 680d8411 已不在（Claude Code 保存期限），重放無母體")
+    return str((datetime.now(UTC) - _WINDOW_FROM).days + 1)
+
+
 @case("RV-C3", "sessionctl_converge", refs=("CR1", "DEF-200-621"))
 def rv_c3(ctx: CaseContext) -> None:
     """事故重放 CR1（2026-11-14 20:52）：大上下文＋無背景代理＋有交接包但沒 finalize ⇒ 結束回合被推回。
@@ -174,7 +218,8 @@ def rv_c3(ctx: CaseContext) -> None:
     """  # noqa: E501
     out = subprocess.run(  # noqa: S603
         [sys.executable, str(REPO / "tools" / "probe" / "waste_census.py"), "--replay-hard-ctx",
-         "--since-days", "14", "--candidates", "290000,850000", *_census_base_args()],
+         "--since-days", _census_since_days(), "--candidates", "290000,850000",
+         *_census_base_args()],
         cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=180, creationflags=_NOWIN)
     ctx.check(out.returncode == 0, f"waste_census 重放 rc={out.returncode}")
@@ -182,6 +227,9 @@ def rv_c3(ctx: CaseContext) -> None:
     ctx.check(bool(row) and row.split()[-1] == "True",
               f"重放工具對 290,000 沒擋到真實事故（incident_blocked 非 True，重放本身壞了）：{row!r}")  # noqa: E501
     new = next((ln for ln in out.stdout.splitlines() if re.match(r"\s*850,000\s", ln)), "")
+    # 保存期限刪掉了到 85 萬的 session：無資料，不是 PASS 也不是壞
+    if new and new.split()[2] == "None":
+        raise EnvMissing(f"重放母體已無 session 到 850,000（逐字稿保存期限）：{new!r}")
     ctx.check(bool(new) and new.split()[-1] == "False" and float(new.split()[2]) > float(row.split()[2]),  # noqa: E501
               f"出廠硬線 850,000 應不再擋該事故、且留給工作的空間（room_med）大於 29 萬線：{new!r} vs {row!r}")  # noqa: E501
     sb = ctx.sandbox()
@@ -200,12 +248,14 @@ def rv_c3(ctx: CaseContext) -> None:
     text = gate[0].data["attachment"]["blockingError"]["blockingError"]
     ctx.check("未封存" in text and str(pkg) in text and "--finalize" in text,
               f"推回沒指向未 finalize 的交接包：{text[:240]!r}")
-    # 對照：封存後同樣硬線下修 ⇒ 不再推回（封存是出口）
-    fill_main_layer(pkg)
-    rc, _, _ = run_cli(sb, "handoff", "--finalize", str(pkg))
-    ctx.check(rc == 0, "finalize 失敗")
-    r2 = ctx.run_claude(sb, "Reply with exactly: RV_C3_AFTER", env_extra=sc_env(sb, **_LOW_R1))
-    ctx.check(r2.rc == 0, f"封存後對照輪 rc={r2.rc}")
+    # 對照：同一回合內封存後結束回合、同樣硬線下修 ⇒ 不再推回（封存是出口；見 `_finalize_in_turn`）
+    # 保溫閘關掉（同 RV-C4 `_env_without_keepwarm_gate` 的 WHY；被測的是封存閘）：12-06 保留證據
+    # RV-C3_20261206T042215 debug 行 308 保溫閘推回 → 模型掛 keepwarm → 行 370 等背景 → rc=-9。
+    r2 = ctx.run_claude(sb, f"Use the PowerShell tool to run: {_finalize_in_turn(pkg, 3)} . "
+                        "Then reply with exactly: RV_C3_AFTER",
+                        env_extra=sc_env(sb, **_LOW_R1, AUTOSDD_KEEPWARM_OFF="1"),
+                        extra_args=("--allowedTools=Bash,PowerShell",))
+    ctx.check(r2.rc == 0 and pkg.with_suffix(".sealed").is_file(), f"對照輪 rc={r2.rc}／未封存")
     after = [t for t in blocking_texts(ctx.transcript(sb), "Stop") if "封存閘" in t]
     ctx.check(len(after) == 1, f"封存後不該再被推回封存閘（出口失效？），累計 {len(after)} 次")
     ctx.evidence(f"RV-C3 重放 290,000 擋、850,000 不擋（空間 {new.split()[2]} 回合）；沙盒 {tr.coords(gate[0])} 推回未封存包")  # noqa: E501

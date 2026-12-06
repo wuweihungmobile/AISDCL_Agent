@@ -34,6 +34,8 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
+from _platform_helpers import hermetic_quota_env  # noqa: E402
+
 from lib.openitems import gate, ledger, params  # noqa: E402
 from lib.selfimproving import sched  # noqa: E402
 from lib.sessionctl import handoff, midwork  # noqa: E402
@@ -91,9 +93,12 @@ def drive_row(i: int, seq: int, minutes_ahead: int = 60) -> dict:
 class _Env(unittest.TestCase):
     def setUp(self) -> None:
         self.root = make_root()
+        fence = tempfile.TemporaryDirectory(prefix="oi_gate_q_")  # Q-E：額度快取／憑證不碰真機
+        self.addCleanup(fence.cleanup)
         patcher = mock.patch.dict(
             os.environ,
-            {"AUTOSDD_TRACE_DIR": str(self.root / "_trace"), "CLAUDE_PROJECT_DIR": str(self.root)},
+            {"AUTOSDD_TRACE_DIR": str(self.root / "_trace"), "CLAUDE_PROJECT_DIR": str(self.root),
+             **hermetic_quota_env(Path(fence.name))},
         )
         patcher.start()
         self.addCleanup(patcher.stop)

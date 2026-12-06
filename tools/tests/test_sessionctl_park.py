@@ -31,6 +31,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
 import quota_policy  # noqa: E402
 import quota_policy_env  # noqa: E402
+from _platform_helpers import fence_background_claude, no_claude_procs_child_env  # noqa: E402
 from test_sessionctl_handoff import FakeRoster, FakeRunner  # noqa: E402
 
 from lib.sessionctl import converge, handoff, park  # noqa: E402
@@ -207,9 +208,13 @@ class _Fence(unittest.TestCase):
             "AUTOSDD_HANDBACK_DIR": str(self.bdir), "AUTOSDD_KEEPWARM_MINUTES": "15",
             # DEF-200-652 圍籬：判決取數（`ruling_io.gather`）不得讀真快取、不得拿真憑證線上補量
             "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp / "qcache"),
-            "CLAUDE_CONFIG_DIR": str(self.tmp / "claude")})
+            "CLAUDE_CONFIG_DIR": str(self.tmp / "claude"),
+            # Q-E：子行程（CLI）的行程列舉縫
+            **no_claude_procs_child_env(self.tmp)})
         patch.start()
         self.addCleanup(patch.stop)
+        # Q-E 圍籬：額度牆 n_live 不得數本機真在飛的 `claude -p`（否則判決被推成 NODISPATCH）
+        fence_background_claude(self)
 
     def traces(self) -> list[dict]:
         target = self.tdir / "autosdd_session_switch.jsonl"

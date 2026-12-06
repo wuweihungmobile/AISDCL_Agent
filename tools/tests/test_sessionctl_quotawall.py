@@ -29,6 +29,7 @@ import quota_gate  # noqa: E402
 import quota_messages  # noqa: E402
 import quota_policy  # noqa: E402
 import quota_policy_env  # noqa: E402
+from _platform_helpers import fence_background_claude, hermetic_quota_env  # noqa: E402
 
 from lib.sessionctl import (  # noqa: E402
     handoff,
@@ -91,9 +92,11 @@ class _Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         patcher = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.tmp / "trace"),
-                                               "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff")})
+                                               "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff"),
+                                               **hermetic_quota_env(self.tmp)})  # Q-E
         patcher.start()
         self.addCleanup(patcher.stop)
+        fence_background_claude(self)  # Q-E：未明給 live_fn 的判決不得數到本機真在飛的 claude -p
         for key in ("AUTOSDD_UNATTENDED", "AUTOSDD_QUOTAWALL_OFF", "AUTOSDD_SESSION_SWITCH_MODE"):
             os.environ.pop(key, None)
         self.env: dict = {}

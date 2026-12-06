@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -17,9 +18,12 @@ from pathlib import Path
 from . import (
     cachestate,
     control,
+    costmodel,
     handoff,
+    hold,
     park,
     parkprobe,
+    premium,
     qw_plan,
     roster,
     seal,
@@ -156,6 +160,28 @@ def account_changed(sid: str, now: datetime, S: Mapping | None = None) -> bool:
         return False
     state = _guard(lambda: ((S or {}).get("state") or park._pace_state)(now), None)  # noqa: SLF001
     return parkprobe.account_changed(marker, getattr(state, "account_key", None))
+
+
+def premium_of(sid: str, transcript, env=None) -> float | None:
+    """C 列的讀取溢價 A（`premium.accumulate`）；讀不到 ⇒ `None`（C 列不評）。"""
+    return _guard(lambda: premium.accumulate(transcript, sid, env), None)
+
+
+def hold_of(sid: str, transcript) -> bool:
+    return bool(_guard(lambda: hold.active(sid, transcript), False))
+
+
+def k1_of(transcript) -> bool:
+    return bool(_guard(lambda: hold.k1_pending(transcript), False))
+
+
+def boundary_mode_of(env=None, platform: str | None = None) -> str:
+    """C 列模式。非 Windows 沒有已驗證的開窗載具（鐵律三）⇒ 一律只出聲（`notify`）；環境明設
+    `off` 仍是 `off`（比 notify 更保守，不得被平台規則抬高）。"""
+    mode = costmodel.boundary_mode(env)
+    if (sys.platform if platform is None else platform) != "win32" and mode != "off":
+        return "notify"
+    return mode
 
 
 def cache_of(transcript, now: datetime) -> str:

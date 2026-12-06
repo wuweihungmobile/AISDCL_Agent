@@ -28,7 +28,7 @@ from pathlib import Path
 import endurance_env
 import transcript_activity
 
-from . import cachestate, costmodel, handoff, oldwin, roster, seal, supervise, switch
+from . import cachestate, costmodel, handoff, oldwin, roster, seal, supervise, switch, switchexec
 
 EV_PASS = "forward_pass"
 EV_SPAWNED = "forward_spawned"
@@ -143,31 +143,35 @@ def _forward_verdict(pkg: Path, payload: dict, env, now: datetime, *, spawn, ali
     """路徑一的條件 5～9（1～4 已由呼叫端判過）＋條件 10（R216 F4：冷但續跑較便宜 ⇒ 留原視窗）。"""
     sid, tpath = payload["session_id"], Path(payload["transcript_path"])
     state = cache(tpath, now)
-    if not state.get("cold"):  # 熱：留在原地較便宜（ARCH §2.4 例二）；原主人自續跑（DES §8 觸發 2）
+    cold = bool(state.get("cold"))
+    # AS-2（REQ-AS-08）：C 列到期（不論快取冷熱；K=1 待決／hold／額度由 decide 判）也轉送
+    due = switchexec.forward_due(payload, env, now)
+    if not cold and not due:  # 熱：留在原地較便宜（ARCH §2.4 例二）；原主人自續跑（DES §8 觸發 2）
         return _passed(5, sid, resumed=_stay(sid, env))
     if crons(sid) is not False:
         return _passed(6, sid)  # 有排程或讀不到 ⇒ 不轉送（偏放行）
     # D9／F4（R216）：快取冷了也未必該換——上下文不夠大時續跑重寫比換新便宜，
-    # 留在原視窗（量不到＝不轉送）。
+    # 留在原視窗（量不到＝不轉送）。C 到期者不受此限（已多付夠了，ski-rental）。
     held = roster._scan(tpath, False).get("ctx_tokens")
-    if not costmodel.fresh_is_cheaper(held, cold=True, env=env):
+    lead = "快取已冷" if cold else "邊界成本已到"
+    if not due and not costmodel.fresh_is_cheaper(held, cold=True, env=env):
         why = ("上下文量不到" if held is None else
                f"上下文 {held:,} tokens 續跑重寫（{costmodel.W_CC1 * held:,.0f} 單位）比換新"
                f"（{costmodel.fresh_total(env):,.0f} 單位）便宜")
         note = f"快取已冷，但{why}，所以這句照常送進本視窗（沒有轉送）。"
         return _passed(10, sid, context=note, show=f"ℹ️ {note}", why="f4_resume_cheaper", ctx=held,
                        resumed=_stay(sid, env))
-    hint = f"建議改到新 session（快取已冷）：python tools/sessionctl.py handoff --spawn {pkg}"
+    hint = f"建議改到新 session（{lead}）：python tools/sessionctl.py handoff --spawn {pkg}"
     # 7／8 放行時掌舵者也要看得到「沒轉送、原因是 X」（DEF-200-609：原本只進模型 context，
     # 真機畫面一片空白，無從得知轉送為何沒發生）。
     if mode != "auto" or plat != "win32":
         why = f"模式＝{mode}" if mode != "auto" else f"平台＝{plat}（只有 Windows 自動開窗）"
         return _passed(7, sid, context=hint,
-                       show=f"ℹ️ 快取已冷但沒有自動轉到新 session：{why}。這句照常送進本視窗。")
+                       show=f"ℹ️ {lead}但沒有自動轉到新 session：{why}。這句照常送進本視窗。")
     left = preflight(pkg)
     if left:
         return _passed(8, sid, context=hint + "（目前不能自動開：" + "；".join(left) + "）",
-                       show="ℹ️ 快取已冷但沒有自動轉到新 session：" + "；".join(left)
+                       show=f"ℹ️ {lead}但沒有自動轉到新 session：" + "；".join(left)
                        + "。這句照常送進本視窗。")
     refresh(pkg, transcript=tpath)  # A-2：封存後才打的真人提示補進 sidecar
     saved = write_forward(pkg, payload, now)
@@ -189,11 +193,16 @@ def _forward_verdict(pkg: Path, payload: dict, env, now: datetime, *, spawn, ali
     switch.trace(EV_SPAWNED, sid=sid, handoff=str(pkg), forward=str(saved), pid=rec.get("pid"),
                  ctx=ctx, idle_s=idle, confirmed=not pending)
     wait = "" if not pending else "若 1 分鐘內沒看到新視窗，請加 `留：` 重打。"
+    tail = (f"新視窗（pid {rec.get('pid')}）已帶著交接包與你剛打的原文開始做；原文存於 {saved}。"
+            f"要留在這個視窗：重打並以 `留：` 開頭。{wait}")
+    if not cold:  # C 到期的熱快取轉送：不得說「快取已冷」（REQ-AS-08 文案分兩套）
+        return {"kind": "block", "text": (
+            "🔁 本視窗上下文已超過邊界成本（快取仍熱，續用每次請求仍多付讀取費），已轉送新視窗："
+            f"上下文 {ctx / 10_000:.1f} 萬 token。{tail}")}
     return {"kind": "block", "text": (
         f"🔁 已轉到新 session：本視窗上下文 {ctx / 10_000:.1f} 萬 token、閒置 "
         f"{int((idle or 0) // 60)} 分（快取已冷，續用要整份重寫約 {ctx * PP_PER_TOKEN:.1f} pp）。"
-        f"新視窗（pid {rec.get('pid')}）已帶著交接包與你剛打的原文開始做；原文存於 {saved}。"
-        f"要留在這個視窗：重打並以 `留：` 開頭。{wait}")}
+        + tail)}
 
 
 def prompt_verdict(payload, env=None, *, now: datetime | None = None, spawn=None, alive=None,

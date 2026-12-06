@@ -244,7 +244,15 @@ class DispatchNoteTests(_Env):
     """AT-W14：派工附註三格。"""
 
     def pre(self, **extra) -> dict:
-        return {"hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": SID, **extra}
+        return {"hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": SID,
+                "tool_input": {"run_in_background": True}, **extra}
+
+    def test_foreground_dispatch_gets_no_watch_note(self):
+        """QA P3-13：前景派工不附掛 watch 提示（照做會讓 -p 拖到逾時）。"""
+        quiet = {"heartbeat_reader": lambda _s: None}
+        for tin in ({}, {"run_in_background": False}):
+            self.assertEqual(supervise.dispatch_note(self.pre(tool_input=tin), self.env, NOW,
+                                                     **quiet), "")
 
     def test_note_when_no_fresh_heartbeat(self):
         """WHY：派工瞬間就提醒「同一回合掛監督」，比等 Stop 才推回早一步。"""

@@ -78,7 +78,7 @@
 | C04 | REQ-SS-04 | RV-KW1 | — | 無有效帳列 | 未PASS |
 | C05 | REQ-SS-05 | RV-C4 | 2026-11-19T08:06:00Z RV-C4 | pass | PASS |
 | C06 | REQ-SS-06 | RV-KW5 | — | 無有效帳列 | 未PASS |
-| C07 | REQ-SS-07 | RV-C2 | 2026-11-18T13:17:10Z RV-C2 | pass | PASS |
+| C07 | REQ-SS-07 | RV-C2 | 2026-12-05T20:15:19Z RV-C2 | pass | PASS |
 |  |  | RV-C4 | 2026-11-19T08:06:00Z RV-C4 | pass |  |
 | C08 | REQ-SS-08 | RV-W6 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
 | C08b | REQ-SS-08 | RV-LW3 | — | 無有效帳列 | 未PASS |
@@ -89,13 +89,13 @@
 | C12 | REQ-SS-12 | RV-LW2 | — | 無有效帳列 | 未PASS |
 |  |  | RV-LW4 | — | 無有效帳列 |  |
 | C13 | REQ-SS-13 | RV-CM1 | — | 無有效帳列 | 未PASS |
-|  |  | RV-C1 | 2026-11-18T13:18:08Z RV-C1 | pass |  |
+|  |  | RV-C1 | 2026-12-05T16:16:24Z RV-C1 | pass |  |
 | C14 | REQ-SS-14 | — | — | — | 例外(decision_retired) |
 | C15 | REQ-SS-15 | RV-CM2 | — | 無有效帳列 | 未PASS |
 | C16 | REQ-SS-16 | RV-CM1 | — | 無有效帳列 | 未PASS |
 | C17 | REQ-SS-17 | RV-CM3 | — | 無有效帳列 | 未PASS |
 | C18 | REQ-SS-18 | RV-CM4 | — | 無有效帳列 | 未PASS |
-|  |  | RV-F1 | — | 無有效帳列 |  |
+|  |  | RV-F1 | — | fail（帳列失敗案例欄含此案例） |  |
 | C19 | REQ-SS-19 | RV-PR1 | — | 無有效帳列 | 未PASS |
 |  |  | RV-PR2 | — | 無有效帳列 |  |
 |  |  | RV-PR3 | 2026-11-20T00:03:13Z RV-PR3 | pass |  |
@@ -112,10 +112,10 @@
 | D04 | ADR-XPLAT-004 §2.13.2 | RV-CM3 | — | 無有效帳列 | 未PASS |
 | D05 | ADR-XPLAT-004 §2.13.3 | RV-N4 | — | 無有效帳列 | 未PASS |
 | D06 | ADR-XPLAT-004 §2.13.4-5 | RV-H1 | 2026-11-18T13:15:26Z RV-H1 | pass | PASS |
-|  |  | RV-H2 | 2026-11-18T13:15:35Z RV-H2 | pass |  |
+|  |  | RV-H2 | 2026-12-05T16:12:26Z RV-H2 | pass |  |
 |  |  | RV-H3 | 2026-11-18T13:24:51Z RV-H3 | pass |  |
 |  |  | RV-H4 | 2026-11-18T13:15:58Z RV-H4 | pass |  |
-|  |  | RV-H5 | 2026-11-18T13:16:13Z RV-H5 | pass |  |
+|  |  | RV-H5 | 2026-12-05T16:12:53Z RV-H5 | pass |  |
 |  |  | RV-WP13 | 2026-11-21T06:11:29Z RV-WP13 | pass |  |
 | D07 | ADR-XPLAT-004 §2.13.6 D6 | RV-M1 | — | 無有效帳列 | 未PASS |
 | D08 | ADR-XPLAT-004 §2.13.6 D7 | RV-T1 | 2026-11-18T21:17:12Z RV-T1 | pass | 未PASS |
@@ -124,7 +124,7 @@
 |  |  | RV-WP27 | 2026-11-21T06:23:11Z RV-WP27 | pass |  |
 | D09 | ADR-XPLAT-004 §2.13.7 | RV-T3 | 2026-11-18T13:30:57Z RV-T3 | pass | PASS |
 | D10 | ADR-XPLAT-004 §2.14 | RV-M2 | — | 無有效帳列 | 未PASS |
-|  |  | RV-C3 | 2026-11-18T13:17:39Z RV-C3 | pass |  |
+|  |  | RV-C3 | 2026-12-05T20:28:26Z RV-C3 | pass |  |
 | D11 | ADR-XPLAT-004 §2.14 G3 | RV-LW3 | — | 無有效帳列 | 未PASS |
 |  |  | RV-LW2 | — | 無有效帳列 |  |
 | D12 | ADR-XPLAT-004 §2.14 推送快層 | RV-PP1 | 2026-11-20T02:52:23Z RV-PP1 | pass | PASS |
@@ -149,10 +149,10 @@
 |  |  | RV-W4 | 2026-11-18T13:24:46Z RV-W4 | pass |  |
 |  |  | RV-W5 | 2026-11-18T13:27:50Z RV-W5 | pass |  |
 |  |  | RV-W6 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
-| D17 | ADR-XPLAT-004 §2.18 D2 | RV-C1 | 2026-11-18T13:18:08Z RV-C1 | pass | PASS |
-| D18 | ADR-XPLAT-004 §2.18 D3-4 | RV-F1 | — | 無有效帳列 | 未PASS |
-|  |  | RV-F2 | — | 無有效帳列 |  |
-|  |  | RV-F3 | — | 無有效帳列 |  |
+| D17 | ADR-XPLAT-004 §2.18 D2 | RV-C1 | 2026-12-05T16:16:24Z RV-C1 | pass | PASS |
+| D18 | ADR-XPLAT-004 §2.18 D3-4 | RV-F1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+|  |  | RV-F2 | — | fail（帳列失敗案例欄含此案例） |  |
+|  |  | RV-F3 | 2026-12-05T16:18:08Z RV-F3 | pass |  |
 |  |  | RV-WP62 | 2026-11-21T06:11:49Z RV-WP62 | pass |  |
 |  |  | RV-UI1 | — | fail（帳列失敗案例欄含此案例） |  |
 | D19 | 半路停工判準 | RV-P2 | — | 無有效帳列 | 未PASS |

@@ -2,7 +2,10 @@
 
 用法：python tools/sessionctl.py <子指令> [旗標]
   子指令：handoff|status|stop|advice|rush|park|watch|keepwarm|quota|quotawall|runlong|waitfor
-          |oldwin|switch-plan
+          |oldwin|switch-plan|hold
+  hold --why "<≥8 字>" [--sid]｜--off｜--status
+      宣告「本任務需要上下文」：只擋邊界成本換手 C 列，到下一則真人提示自動失效；無人窗口 rc 4
+      （lib/sessionctl/hold）
   quota [--json] [--next-est <pp>] [--model <family>] [--sid]
       單一權威額度判決（lib/quota_ruling＋lib/sessionctl/ruling_io；印 `QUOTA_VERDICT=` 行與理由）
   switch-plan [--sid] [--json]
@@ -116,6 +119,10 @@ def main(argv: list[str] | None = None) -> int:
         if "--retry" in rest:  # WP-SW REQ-CTL-50：排程到點的舊窗重試 job 也過崩潰護欄
             return crashguard.run("oldwin-job", lambda: oldwin_sched.cli(rest))
         return oldwin_sched.cli(rest)
+    if verb == "hold":  # ADR-XPLAT-004 §2.20.1 D4：宣告本任務需要上下文（只擋邊界換手 C 列）
+        from lib.sessionctl import hold
+
+        return hold.cli(rest)
     if verb == "advice":
         return _advice(rest)
     if verb == "rush":  # ADR-XPLAT-004 §2.15 D2：趕工戳記（判準與讀寫全在 `lib/quota_rush.py`）
@@ -148,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         return longwait.cli_runlong(rest) if verb == "runlong" else longwait.cli_waitfor(rest)
     sys.stderr.write("sessionctl: 用法錯誤：子指令須為 "
                      "handoff／status／stop／advice／rush／park／watch／keepwarm／quota／quotawall／"
-                     "runlong／waitfor／oldwin／switch-plan\n")
+                     "runlong／waitfor／oldwin／switch-plan／hold\n")
     return _USAGE_RC
 
 

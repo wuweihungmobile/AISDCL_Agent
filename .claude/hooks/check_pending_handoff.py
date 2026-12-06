@@ -66,6 +66,13 @@
   不得演變成阻斷）。
 · 詞表裡的「掌舵者」「您」是本 repo 的稱謂慣例；換稱謂就要改表。
 
+背景代理在飛時改推代決（ADR-XPLAT-004 §2.21 D2，DEF-200-690）
+------------------------------------------------------------
+AskUserQuestion 會讓回合不結束、代理交卷通知與 watch 叫醒全部排隊（sid 4a45bc75 2026-11-20 卡
+418.9 分鐘）。有在飛背景代理（`askgate.inflight_agents`）時，散文交棒的推回文字改為
+「代決＋WHY 入帳」（不含該工具名；`inflight_block_message`），並與 `sessionctl_guard.py` 的
+PreToolUse 閘同一 commit；無在飛代理時文字逐字不變。
+
 逃生口
 ------
 `AUTOSDD_HANDOFF_GUARD_OFF=1`（刻意不與其他守衛共用開關）；句內寫明「須掌舵者親打」等
@@ -271,6 +278,40 @@ def block_message(hits: list[dict]) -> str:
             ".claude/hooks/check_pending_handoff.py；關閉：AUTOSDD_HANDOFF_GUARD_OFF=1）")
 
 
+def inflight_block_message(hits: list[dict]) -> str:
+    """背景代理在飛時的推回（ADR-XPLAT-004 §2.21 D2、DEF-200-690）：AskUserQuestion 會讓回合不結束、
+    代理交卷通知與 watch 叫醒全部排隊（sid 4a45bc75 卡 418.9 分鐘），所以改推代決；文字刻意不含
+    該工具名，免得與 `sessionctl_guard.py` 的 PreToolUse 閘給出互相矛盾的指令。"""
+    words = "／".join(sorted({str(h.get("word")) for h in hits}))
+    return (f"🔴 這一則把決定或待辦用散文留給掌舵者（命中：{words}），而仍有背景代理在飛。"
+            "請代決（依最適方案決定，並把 WHY 寫進帳本或 commit）；真屬兩類人決（不可復原的整體"
+            "毀壞、非訂閱制且費用 > 50 美元）⇒ 先停掉在飛代理（TaskStop）或等它們交卷（watch 會"
+            "叫醒你）再問。若這是只能由掌舵者親打的 K=1 決定，請在回覆寫明「須掌舵者親打」再結束。"
+            "（判準：.claude/hooks/check_pending_handoff.py；關閉：AUTOSDD_HANDOFF_GUARD_OFF=1）")
+
+
+def handoff_inflight(payload: dict, now=None) -> bool:
+    """有在飛背景代理（判準單一家＝`askgate.inflight_agents`）；import／判準失敗＝False。"""
+    try:
+        from lib.sessionctl import askgate  # type: ignore[import-not-found]  # noqa: PLC0415
+
+        return bool(askgate.inflight_agents(payload, str(payload.get("session_id") or ""), now=now))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def handoff_reason(hits: list[dict], payload: dict, now=None) -> str:
+    """散文交棒那一段的推回文字：有在飛背景代理改推代決，否則維持原文逐字不變。"""
+    return inflight_block_message(hits) if handoff_inflight(payload, now) else block_message(hits)
+
+
+def system_headline(hits: list[dict], payload: dict) -> str:
+    """畫面上的 systemMessage 開頭：在飛代理時與推回本文一致（請代決），不再說「沒給互動選項」。"""
+    if hits and handoff_inflight(payload):
+        return "⏸ check_pending_handoff：收尾把決定留給掌舵者而仍有背景代理在飛，請代決（本文已述）"
+    return "⏸ check_pending_handoff：收尾把決定留給掌舵者卻沒給互動選項"
+
+
 def midwork_hits(claim_text: str) -> list[dict]:
     """半路停工的措辭那一半（判準住 `tools/lib/sessionctl/midwork.py`；供本檔與普查探針共用）。"""
     return midwork.midwork_hits(claim_text, _is_quoted) if midwork else []
@@ -373,9 +414,10 @@ def main() -> int:
         if oi:
             gate.mark_pushed(sid)  # 供保溫閘讓路（同回合不再叫主控掛保溫）
         reason = "\n".join(part for part in (midwork.block_message(mid) if mid else "",
-                                            block_message(hits) if hits else "", oi, note) if part)
+                                            handoff_reason(hits, payload) if hits else "",
+                                            oi, note) if part)
         doc = {"decision": "block", "reason": reason,
-               "systemMessage": ("⏸ check_pending_handoff：收尾把決定留給掌舵者卻沒給互動選項，"
+               "systemMessage": (system_headline(hits, payload) + "，"
                                  "、說要接著做卻沒有任何背景工作會叫醒主控，"
                                  "或 OIR 有未驅動的未結項；已推回主控一次"
                                  "（第二次 Stop 放行）。")}

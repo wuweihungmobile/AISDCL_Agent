@@ -136,8 +136,11 @@ EV_PENDING_SET, EV_PENDING_DUE, EV_PENDING_CLEARED = (
     "pending_switch_set", "pending_switch_due", "pending_switch_cleared")
 EV_WATCH_DUPLICATE, EV_COLD_WAKE_EXEMPT = "watch_duplicate", "control_cold_wake_exempt"
 EV_PARK_EARLY_PROBE, EV_PARK_EARLY_RECOVERED = "park_early_probe", "park_early_recovered"
+EV_HOLD_SET, EV_HOLD_OFF = "hold_set", "hold_off"  # ADR-XPLAT-004 §2.20 D4（`hold.py` 發射）
+EV_HOLD_EXPIRED, EV_HOLD_REFUSED = "hold_expired", "hold_refused"
 CTL_EVENTS = (EV_SWITCH_ADVISE, EV_SWITCH_PLAN, EV_PENDING_SET, EV_PENDING_DUE, EV_PENDING_CLEARED,
-              EV_WATCH_DUPLICATE, EV_PARK_EARLY_PROBE, EV_PARK_EARLY_RECOVERED, EV_COLD_WAKE_EXEMPT)
+              EV_WATCH_DUPLICATE, EV_PARK_EARLY_PROBE, EV_PARK_EARLY_RECOVERED, EV_COLD_WAKE_EXEMPT,
+              EV_HOLD_SET, EV_HOLD_OFF, EV_HOLD_EXPIRED, EV_HOLD_REFUSED)
 
 
 # ───────────────────────────────────────────────────────── ControlState（DES §3.4）

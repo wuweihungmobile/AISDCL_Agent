@@ -25,6 +25,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
 import quota_meter  # noqa: E402
 import sentinel_lifecycle as SL  # noqa: E402
+from _platform_helpers import hermetic_quota_env, no_claude_procs_child_env  # noqa: E402
 
 from lib.sessionctl import holder, supervise, watch, watchlock  # noqa: E402
 
@@ -65,7 +66,8 @@ class _Fence(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {
             "AUTOSDD_TRACE_DIR": str(self.tmp / "trace"),
             "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff"),
-            "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp / "quota")})
+            **hermetic_quota_env(self.tmp),  # Q-E：空快取＋無憑證（真子行程 watch 不補量真端點）
+            **no_claude_procs_child_env(self.tmp)})  # 且數不到本機真在飛的 claude -p
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop("AUTOSDD_UNATTENDED", None)

@@ -24,6 +24,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 import quota_policy_env  # noqa: E402
 import sentinel_lifecycle as SL  # noqa: E402  # 模組級圍籬原語（本模組寫額度快取＝寫端）
 import unattended_authz  # noqa: E402
+from _platform_helpers import hermetic_quota_env, no_claude_procs_child_env  # noqa: E402
 
 from lib.sessionctl import keepwarm, switch, watch  # noqa: E402
 from lib.wastecensus import supervision  # noqa: E402
@@ -64,7 +65,8 @@ class _Fence(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {
             "AUTOSDD_TRACE_DIR": str(self.tmp / "trace"),
             "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff"),
-            "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp / "quota")})
+            **hermetic_quota_env(self.tmp),  # Q-E：空快取＋無憑證（真子行程 CLI 不補量真端點）
+            **no_claude_procs_child_env(self.tmp)})  # 且數不到本機真在飛的 claude -p
         patcher.start()
         self.addCleanup(patcher.stop)
         for key in (switch.WATCH_STALL_KEY, switch.WATCH_WALL_KEY, switch.WATCH_CTX_KEY,
@@ -550,6 +552,13 @@ class QuotaSeriesLatchTests(_Fence):
         self.assertEqual(self._events(([("PARK", "R", None)], p), ([("PARK", "R", "a1")], p),
                                       ([("PARK", "R", None)], p), ([("PARK", "R", "a2")], p)),
                          ["quota", "keepwarm", "keepwarm", "quota"])
+
+    def test_the_latch_key_ignores_the_measurement_version(self) -> None:
+        """QA P3-10。WHY：vid（量測版本）每次重量都會變；閂鎖鍵只認 `(acct, 動作, 窗)`，
+        同窗同動作換 vid 不得重觸發（處置表：同窗同動作不再觸發）。"""
+        a, b = ("NODISPATCH", "R", "a1", "v1"), ("NODISPATCH", "R", "a1", "v2")
+        self.assertEqual(self._events(([a], _plan("nodispatch")), ([b], _plan("nodispatch"))),
+                         ["quota", "keepwarm"])
 
     def test_at_qw_89_raw_halt_still_outranks_raw_prepare(self) -> None:
         """AT-QW-89。WHY：原始讀數序列內 prepare＜halt，升級照樣再觸發。"""

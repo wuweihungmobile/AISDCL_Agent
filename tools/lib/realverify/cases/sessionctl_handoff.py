@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -133,8 +134,10 @@ def package_for(sb: Sandbox) -> Path:
     return ps[-1]
 
 
-def fill_main_layer(path: Path, *, drop: str | None = None, next_step: str = "回報完成。") -> None:
-    """把交接包主控層骨架的 `TODO:` 填成真內容；`drop` 指定的節標題（如「## 禁止事項」）整節刪除。"""  # noqa: E501
+def fill_main_layer(path: Path, *, drop: str | None = None,
+                    next_step: str = "python tools/sessionctl.py status") -> None:
+    """把交接包主控層骨架的 `TODO:` 填成真內容；`drop` 指定的節標題（如「## 禁止事項」）整節刪除。
+    〈下一步確切指令〉須含至少一條指令（handoff_check 封存判準⑤），預設值即一條。"""  # noqa: E501
     text = path.read_text(encoding="utf-8")
     body = {"## 已驗證": "RV 沙盒：build 已跑、機械層含真 HEAD。", "## 未完成": "無（realverify 案例）。",  # noqa: E501
             "## 下一步確切指令": next_step, "## 禁止事項": "不准 --no-verify；不准動沙盒以外的檔。",
@@ -258,8 +261,26 @@ def blocking_texts(tr, hook_event: str) -> list[str]:
             for r in tr.hook_blocking_errors(hook_event)]
 
 
+def finalize_reconciled(sb: Sandbox, pkg: Path) -> tuple[int, str, str]:
+    """真 CLI finalize；AS-3 起本 session 有真人提示 ⇒ 主控層須有〈提示對帳〉逐則處置。
+    被點名缺哪則（`缺 #N`）就補哪則再 finalize 一次（只補被點名的）；回最後一次 `(rc, out, err)`。
+    所有家族的封存都走這支（單一來源）。"""
+    rc, out, err = run_cli(sb, "handoff", "--finalize", str(pkg))
+    if rc != 0:
+        miss = sorted({int(n) for n in re.findall(r"缺 #(\d+)", out + err)})
+        if miss:
+            rows = "\n".join(f"#{n} 已答 realverify 沙盒案例，無實際工作" for n in miss)
+            text = pkg.read_text(encoding="utf-8")  # 再封存：補進既有節（判準只讀第一個同名節）
+            head = "## 提示對帳\n"
+            text = (text.replace(head, f"{head}{rows}\n", 1) if head in text
+                    else f"{text}\n\n{head}{rows}\n")
+            pkg.write_text(text, encoding="utf-8", newline="\n")
+            rc, out, err = run_cli(sb, "handoff", "--finalize", str(pkg))
+    return rc, out, err
+
+
 def seal_session(ctx: CaseContext, sb: Sandbox, *, announce: bool = False, first_prompt: str = "Reply with exactly: ok",  # noqa: E501
-                 next_step: str = "回報完成。") -> Path:
+                 next_step: str = "python tools/sessionctl.py status") -> Path:
     """裝 sessionctl → 真 `claude -p` 產逐字稿 → 真 CLI build → 填主控層 → 真 CLI finalize（封存）。"""  # noqa: E501
     install_sessionctl(sb, announce=announce)
     r = ctx.run_claude(sb, first_prompt, env_extra=sc_env(sb))
@@ -268,7 +289,7 @@ def seal_session(ctx: CaseContext, sb: Sandbox, *, announce: bool = False, first
     ctx.check(rc == 0, f"handoff --build rc={rc} {err[:200]}")
     pkg = package_for(sb)
     fill_main_layer(pkg, next_step=next_step)
-    rc, out, err = run_cli(sb, "handoff", "--finalize", str(pkg))
+    rc, out, err = finalize_reconciled(sb, pkg)
     ctx.check(rc == 0, f"handoff --finalize rc={rc} {out[:200]} {err[:200]}")
     return pkg
 
@@ -321,7 +342,7 @@ def rv_h2(ctx: CaseContext) -> None:
     ctx.check(rc != 0 and "禁止事項" in out, f"缺節卻通過／沒指出缺項：rc={rc} {out[:200]}")
     ctx.check(not sealed.exists() and not side.exists(), "缺節卻寫了 .sealed／.prompts.md")
     fill_main_layer(pkg)
-    rc, out, err = run_cli(sb, "handoff", "--finalize", str(pkg))
+    rc, out, err = finalize_reconciled(sb, pkg)
     ctx.check(rc == 0, f"補齊後 finalize rc={rc} {out[:200]} {err[:200]}")
     ctx.check(sealed.is_file() and side.is_file(), "補齊後沒有 .sealed／.prompts.md")
     stamp = datetime.fromisoformat(sealed.read_text(encoding="utf-8").strip())
@@ -406,7 +427,7 @@ def rv_h5(ctx: CaseContext) -> None:
     """交接包足以接續：新 claude -p 只憑包內「下一步確切指令」做出可驗證的小事。"""
     sb = ctx.sandbox()
     token = "RV_H5_TOKEN_7731"
-    step = f"在沙盒根目錄建立檔案 rv_h5_done.txt，內容恰為 {token}（Write 工具；做完回覆 DONE）。"
+    step = f"在沙盒根目錄建立檔案 `rv_h5_done.txt`，內容恰為 {token}（Write 工具；做完回覆 DONE）。"
     pkg = seal_session(ctx, sb, next_step=step)
     s2 = new_session(sb)
     prompt = (f"按交接包繼續：讀 {pkg}（只讀這一個檔）。照其中「下一步確切指令」做，"

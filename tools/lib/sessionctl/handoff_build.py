@@ -10,24 +10,24 @@ WHY 獨立一檔：`handoff.py`（公告、ack、finalize、spawn、CLI）已近
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
-import tempfile
 from datetime import datetime
 from pathlib import Path
 
 import sandbox_scope
 import transcript_activity
 
-from . import agentbrief, promptchain
+from . import agentbrief, handoff_cols, handoff_pad, promptchain
+from .handoff_pad import STAR_MARKS, star_files  # noqa: F401 — 舊名保留（第 13 欄／測試共用）
 
-#: 交接包機械層的 13 個欄位標題（順序即輸出順序；測試逐一斷言它們都在）。
+#: 交接包機械層的 17 個欄位標題（順序即輸出順序；**只准附加**，欄 1～13 編號不變）。
 MECH_HEADINGS = (
     "來源與時刻", "Git 分支與 HEAD", "工作樹狀態", "wip-preserved 標籤", "最近真人提示",
     "最近 assistant 收尾", "背景代理名冊", "排程與 NextRunTime", "額度各軸", "舊 scratchpad 檔案",
-    "逐字稿路徑", "在飛／被切代理", "鏈上前幾棒")
-#: scratchpad 檔名含這些字樣者標 ★（第 10 欄與第 13 欄共用辨識）。
-STAR_MARKS = ("BRIEF", "RESTART_POINT", "HB_", "_report")
+    "逐字稿路徑", "在飛／被切代理", "鏈上前幾棒",
+    "未推提交與 CI", "背景 shell 與輸出檔", "環境綁定", "K=1 待決")
 STATUS_LIMIT = 40  # `git status --short` 最多列幾行（其餘只報總數）
 WIP_SUFFIX = "-wip-preserved"
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -156,51 +156,20 @@ def _quota_text(now: datetime, quota_fn, sid: str = "") -> str:
     except Exception as exc:  # noqa: BLE001 — 取不到寫「量不到」，不拋
         return _unknown(f"{type(exc).__name__}: {exc}")
 
-def _pad_files(sid: str, temp_root: Path | None) -> tuple[list[Path] | None, str]:
-    """該 sid 的 scratchpad 檔案（排序）；`(None, 原因)`＝找不到／讀不動。"""
-    root = Path(temp_root) if temp_root is not None else Path(tempfile.gettempdir())
-    try:
-        pads = sorted(root.glob(f"claude/*/{sid}/scratchpad"))
-        files = sorted(p for pad in pads for p in pad.rglob("*") if p.is_file())
-    except OSError as exc:
-        return None, f"scratchpad 讀不動（{type(exc).__name__}）"
-    return (files, "") if pads else (None, f"找不到 {root}/claude/*/{sid}/scratchpad")
-
-
-def star_files(sid: str, temp_root: Path | None) -> tuple[list[Path] | None, str]:
-    """該 sid scratchpad 內的 ★檔（`STAR_MARKS`），最近修改者在前（第 13 欄用）。"""
-    files, why = _pad_files(sid, temp_root)
-    if files is None:
-        return None, why
-
-    def _mtime(path: Path) -> float:
-        try:
-            return path.stat().st_mtime
-        except OSError:
-            return 0.0
-
-    return sorted((p for p in files if any(m in p.name for m in STAR_MARKS)),
-                  key=_mtime, reverse=True), ""
-
-
-def _scratchpad_text(sid: str, temp_root: Path | None) -> str:
-    files, why = _pad_files(sid, temp_root)
-    if files is None:
-        return _unknown(why)
-    return "\n".join(f"- {'★ ' if any(m in p.name for m in STAR_MARKS) else ''}{p}"
-                     for p in files[:60]) or "（scratchpad 內沒有檔案）"
-
-
 def build_mechanical(session_id: str, transcript: Path | None, *, repo: Path, now: datetime,
                      runner=None, roster_mod=None, quota_fn=None, temp_root: Path | None = None,
                      platform_name: str = "", package: Path | None = None, oi_fn=None,
-                     chain_base: Path | None = None) -> str:
+                     chain_base: Path | None = None, env=None) -> str:
     """交接包機械層全文（只含 `### ` 欄位，不含主控層）。`now` 須帶 offset。
     `package` 給了就在「最近真人提示」欄末指向全文 sidecar（該欄只留 3 則摘錄，全文在 sidecar）。
-    第 13 欄的交接包目錄＝`chain_base`，缺則取 `package` 所在目錄（W4）；`oi_fn`＝OI 摘要注入縫。"""
+    第 13 欄的交接包目錄＝`chain_base`，缺則取 `package` 所在目錄（W4）；`oi_fn`＝OI 摘要注入縫；
+    `env`＝第 16 欄讀環境綁定的縫（缺＝`os.environ`）。"""
     runner = runner or default_runner
     plat = platform_name or sys.platform
+    env = os.environ if env is None else env
+    git = lambda *args: git_lines(runner, repo, *args)  # noqa: E731
     branch_head, tree, tags = _git_sections(runner, repo, session_id)
+    tags += "\n" + handoff_cols.no_merged(git)
     humans = transcript_activity.human_prompts(transcript)
     tail = transcript_activity.assistant_tail(transcript)
     agents, why_roster = None, ""
@@ -222,9 +191,12 @@ def build_mechanical(session_id: str, transcript: Path | None, *, repo: Path, no
         + (f"\n\n全文見 {package.stem}.prompts.md" if package is not None else ""),
         "\n\n".join(_quote(t) for t in tail) or _unknown("逐字稿無 assistant 文字或讀不到"),
         roster_text, _schedule_rows(runner, plat), _quota_text(now, quota_fn, session_id),
-        _scratchpad_text(session_id, temp_root),
+        handoff_pad.pad_text(session_id, temp_root, transcript),
         str(transcript) if transcript else _unknown("逐字稿路徑未知"),
         agentbrief.column12(agents, session_id, transcript, why=why_roster, oi_fn=oi_fn),
-        promptchain.column13(session_id, base, lambda sid: star_files(sid, temp_root)))
+        promptchain.column13(session_id, base, lambda sid: star_files(
+            sid, temp_root, handoff_pad.transcript_for(sid, transcript))),
+        handoff_cols.col14(git), handoff_cols.col15(session_id, temp_root, transcript),
+        handoff_cols.col16(env, session_id, now), handoff_cols.col17(transcript))
     return "\n\n".join(f"### {i} {title}\n{text}"
                        for i, (title, text) in enumerate(zip(MECH_HEADINGS, body), 1))

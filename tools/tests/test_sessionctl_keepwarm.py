@@ -27,6 +27,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
 import quota_policy_env  # noqa: E402
+from _platform_helpers import hermetic_quota_env  # noqa: E402
 
 from lib.sessionctl import converge, holder, keepwarm, midwork, switch, watch  # noqa: E402
 
@@ -84,7 +85,8 @@ class _Base(unittest.TestCase):
             folder.mkdir()
         self.env = {"AUTOSDD_HANDOFF_DIR": str(self.hdir)}
         patch = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.tdir),
-                                             "AUTOSDD_HANDOFF_DIR": str(self.hdir)})
+                                             "AUTOSDD_HANDOFF_DIR": str(self.hdir),
+                                             **hermetic_quota_env(self.tmp)})  # Q-E 子行程圍籬
         patch.start()
         self.addCleanup(patch.stop)
         for key in ("AUTOSDD_UNATTENDED", keepwarm.OFF_ENV, keepwarm.MINUTES_KEY,

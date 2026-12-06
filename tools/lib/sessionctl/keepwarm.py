@@ -141,6 +141,10 @@ def skip_reason(sid: str, env, *, ctx, now: datetime | None = None) -> str:
         return "off"
     if seal.handed_over(sid, env) is not None:
         return "handed_over"
+    from . import switchexec  # noqa: PLC0415 — lazy
+
+    if switchexec.keepwarm_skip(sid, env):  # 封存且 C 到期：等換手，不再保溫（AS-2，REQ-AS-09）
+        return "switch_due"
     if ctx is None:
         return "no_usage"
     return "small_ctx" if ctx < switch.threshold(MIN_CTX_KEY, env)[0] else ""
@@ -180,8 +184,10 @@ def stop_verdict(payload: dict, env=None, now: datetime | None = None, *, ruling
         if running or why:
             return ""
         star, pings = n_star(ctx), load_ledger(sid, raw)["pings"]
-        if pings >= star:
-            return ""
+        if pings >= star:  # 帳滿：c 已超過 F4 臨界卻未封存 ⇒ 預封存（AS-2；修 TH-5 F′ 無載具）
+            from . import switchexec  # noqa: PLC0415 — lazy：switchexec 依賴本檔的鄰居
+
+            return switchexec.preseal_text(payload, sid, int(ctx or 0), pings, star, env)
         switch.trace(EV_STOP_BLOCK, sid=sid, ctx=ctx, pings=pings, n_star=star)
         return (f"保溫閘（Stop）：本 session 上下文 {ctx:,} token，現在結束回合後沒有任何背景工作"
                 "會叫醒它。主控快取壽命 1 小時、閒置約 55 分鐘 harness 還會自動壓縮——下次回來整份"

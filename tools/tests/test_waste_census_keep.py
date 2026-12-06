@@ -131,6 +131,58 @@ class KeepWarmCostIsBookedTest(unittest.TestCase):
         self.assertAlmostEqual(sk.m_k5([], [sub])["units"], units(turns[0]) + units(turns[1]))
 
 
+class KeepWarmSplitTest(unittest.TestCase):
+    """§2.20 D7：M-K5 拆 a（主控 keepwarm）／b（子代理 waitfor），各配自己的反事實。"""
+
+    def _chain(self, return_min):
+        turns = [_turn(0, cr=200_000), _turn(50, cr=200_000, cause="task_notification"),
+                 _turn(50.1, cr=200_000, cause="tool_result"),
+                 _turn(return_min, cr=100_000, cc=100_000)]
+        calls = [{"ts": _T0 + 49 * _MIN, "kind": "keepwarm", "bg": True,
+                  "notif_ts": _T0 + 50 * _MIN}]
+        return _main("m", turns, kw_calls=calls), turns
+
+    def test_a_chain_that_reaches_the_return_books_the_avoided_rewrite(self) -> None:
+        """WHY：舊比值分母是殘餘重寫，保溫越有效比值越大；反事實要取「沒有它會重寫的那份」。"""
+        main, turns = self._chain(100)
+        got = sk.m_k5([main], [])["a"]
+        want = reader.W_CC1 * sk.ctx(turns[3]) - units(turns[1]) - units(turns[2])
+        self.assertEqual((got["chains"], got["chains_saved"]), (1, 1))
+        self.assertAlmostEqual(got["avoided"], want)
+        self.assertAlmostEqual(got["ratio"], round(got["units"] / want, 3))
+
+    def test_a_chain_that_misses_the_return_has_cost_but_no_avoided(self) -> None:
+        main, _ = self._chain(130)  # 最後一次保溫到回來已 >55 分：快取仍過期
+        got = sk.m_k5([main], [])["a"]
+        self.assertEqual((got["chains"], got["chains_saved"], got["avoided"]), (1, 0, 0))
+        self.assertIsNone(got["ratio"])
+
+    def test_b_uses_the_s2_formula_and_a_plus_b_is_the_old_total(self) -> None:
+        turns = [_turn(0, cr=100_000), dict(_turn(30, cc=90_000, cr=10_000, cause="tool_result"))]
+        turns[0]["tools"] = ["PowerShell"]
+        sub = {"sid": "s", "turns": turns, "kw_calls": [
+            {"ts": turns[0]["ts_first"] + 1, "kind": "waitfor", "bg": False, "notif_ts": None}]}
+        main, _ = self._chain(100)
+        got, s2 = sk.m_k5([main], [sub]), sk.replay_subs([sub])
+        self.assertAlmostEqual(got["b"]["avoided"], max(0.0, s2["s2_base"] - s2["s2_cost"]))
+        self.assertAlmostEqual(got["units"], got["a"]["units"] + got["b"]["units"])
+        self.assertEqual(got["calls"], got["a"]["calls"] + got["b"]["calls"])
+
+
+class TraceWindowTest(unittest.TestCase):
+    def test_only_traces_inside_since_days_count_and_untimed_rows_are_kept(self) -> None:
+        """WHY：痕跡檔是全史，`--since-days` 原本只濾逐字稿——全史換手 24 次、14 天內實為 5 次。"""
+        now = datetime(2026, 12, 5, tzinfo=UTC).timestamp()
+        rows = [{"event": "e", "at": "2026-12-04T00:00:00+00:00"},
+                {"event": "e", "at": "2026-11-01T00:00:00+00:00"},
+                {"event": "e", "at": "2026-12-06T00:00:00+00:00"}, {"event": "e"}]
+        got = sk.in_window(rows, 14, now)
+        self.assertEqual([r.get("at") for r in got], ["2026-12-04T00:00:00+00:00", None])
+        spawns = [{"event": sk.EV_SESSION_SPAWNED, "ok": True, "at": r["at"]} for r in rows[:2]]
+        self.assertEqual(sk.m_k6([], sk.in_window(spawns, 14, now))["spawns"], 1)
+        self.assertEqual(sk.m_k6([], spawns)["spawns"], 2)
+
+
 class SubagentBucketsTest(unittest.TestCase):
     def _sub(self, prev_tools, cause="tool_result", cc=50_000, cr=0):
         turns = [_turn(0, cr=60_000, tools=prev_tools), _turn(10, cc=cc, cr=cr, cause=cause)]
@@ -292,13 +344,16 @@ class SnapshotAndEntryPointTest(unittest.TestCase):
                                             "--dump-population", str(snap), *flags)
             self.assertEqual(rc0, 0, err0)
             direct = direct.replace(f"母體快照已寫：{snap}\n", "")
+            # M-C2′ 要讀檔案路徑（去內容快照不存）：只有即時模式印這一行
+            direct = "".join(x for x in direct.splitlines(True) if not x.startswith("   M-C2 "))
             rc1, one, _ = self._probe("--population", str(snap), *flags)
             rc2, two, _ = self._probe("--population", str(snap), *flags)
             self.assertEqual((rc1, rc2), (0, 0))
             self.assertEqual(one, two)
             self.assertEqual(one.replace("近 14.0 天", "近 3650.0 天"), direct)
             self.assertIn("M-K1 主控可保溫閒置後重寫：1 件／300,000 tok", one)
-            body = json.loads(snap.read_text(encoding="utf-8"))
+            from lib.wastecensus import keep_load  # noqa: PLC0415 — 檔內 turn 為欄式，讀回才是逐列
+            body = keep_load.read_population(snap)
             # 沒有對話內容：每個 session 只有結構欄位，回合只有 usage／時間戳／起因／工具名
             self.assertEqual(sorted(body["main"][0]),
                              ["compactions", "handoff_start", "kw_calls", "sid", "turns", "walls"])

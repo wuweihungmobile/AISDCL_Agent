@@ -30,6 +30,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
 import sentinel_lifecycle as SL  # noqa: E402  # 模組級圍籬原語（watch 會寫額度快取）
+from _platform_helpers import fence_background_claude  # noqa: E402
 
 from lib.sessionctl import (  # noqa: E402
     control,
@@ -205,6 +206,8 @@ class _GateFence(unittest.TestCase):
         carrier = mock.patch("lib.sessionctl.park._has_carrier", return_value=False)
         carrier.start()
         self.addCleanup(carrier.stop)
+        # Q-E 圍籬：額度牆 n_live 不數本機真在飛的 `claude -p`（代理並行時判決會被推成 NODISPATCH）
+        fence_background_claude(self)
         self.transcript = self.tmp / f"{SID}.jsonl"
 
     def write_transcript(self, ctx: int, *, work_after_stamp: bool = False,
@@ -732,6 +735,160 @@ class RenderCutHasNoExecutableCallsTest(unittest.TestCase):
         text = (_SESSIONCTL / "agentbrief.py").read_text(encoding="utf-8")
         self.assertEqual(_imported_names(_SESSIONCTL / "agentbrief.py") & {"subprocess"}, set())
         self.assertIsNone(re.search(r"Popen|os\.system|spawn\(", text))
+
+
+# ─────────────────────── C 列：邊界成本換手（ADR-XPLAT-004 §2.20；TCS E2E-AS-19 純函式重放）
+#: 到期條件成立的輸入：A 遠大於 R、c−B 遠大於 B/3（出廠 B＝150,000、R＝1,440,000）
+_DUE = {"ctx": 300_000, "premium": 2_000_000.0, "env": {}}
+_F4_ENV = {"AUTOSDD_SWITCH_FRESH_COST_UNITS": "1000",
+           "AUTOSDD_SWITCH_STEADY_CTX_TOKENS": "1000"}
+
+
+class BoundaryRowTest(unittest.TestCase):
+    def check(self, got, action: str, reason: str) -> None:
+        self.assertEqual((got.action, got.reason), (action, reason), msg=str(got))
+
+    def d(self, **kw):
+        return switchplan.decide(_inp(**{**_DUE, **kw}))
+
+    def test_matrix_cases_1_to_9(self) -> None:
+        """E2E-AS-19 ①～⑨ 逐案期望值（TCS §2.1）；抑制案一律不落到 keepwarm／ok。"""
+        stay = Action.STAY
+        rows = [
+            ("①在飛代理", self.d(agents=1), stay, "boundary_drain"),
+            ("②hold", self.d(hold=True), stay, "hold"),
+            ("③k1", self.d(k1_pending=True), stay, "k1_pending"),
+            ("④NODISPATCH", self.d(quota=Quota(action="NODISPATCH")), stay, "boundary_quota"),
+            ("⑤防抖先於 C", self.d(since_takeover_min=10), stay, "debounce"),
+            ("⑥WAIT_RESET 先於 C",
+             self.d(quota=Quota(action="WAIT_RESET", win=W, wait_min=14)), stay, "wait_reset"),
+            ("⑧C 列 off", self.d(boundary_mode="off"), stay, "ok"),
+            ("⑨mode notify", self.d(mode="notify"), Action.SWITCH_NOW, "boundary(notify)"),
+            ("無抑制", self.d(), Action.SWITCH_NOW, "boundary"),
+        ]
+        for name, got, action, reason in rows:
+            with self.subTest(case=name):
+                self.check(got, action, reason)
+        for name, kw in (("①", {"agents": 1}), ("②", {"hold": True}), ("③", {"k1_pending": True}),
+                         ("④", {"quota": Quota(action="NODISPATCH")})):
+            with self.subTest(never_falls_to_keepwarm=name):
+                self.assertNotIn(self.d(keepwarm_ok=True, **kw).reason, ("keepwarm", "ok"))
+        self.check(self.d(boundary_mode="off", keepwarm_ok=True), Action.STAY, "keepwarm")
+
+    def test_f4_beats_the_suppression_reply_case_7(self) -> None:
+        """⑦／⑦′／⑦″：冷快取且已封存 ⇒ hold 也擋不住 F4（`cold_fresh`）；不設 hold ⇒ 列序 C 先於 F
+        ⇒ `boundary`；未封存 ⇒ F′ `cold_unsealed`。（B 一併下修到 1000：出廠 B＝150,000 時
+        ctx=50,000 沒有 c−B，到期條件不成立——TCS 該案只列了 F，這是規格出入。）"""
+        base = {"ctx": 50_000, "premium": 5_000.0, "env": _F4_ENV, "cache": "cold",
+                "sealed": control.SEAL_EFFECTIVE}
+        self.check(switchplan.decide(_inp(**base, hold=True)), Action.SWITCH_NOW, "cold_fresh")
+        self.check(switchplan.decide(_inp(**base)), Action.SWITCH_NOW, "boundary")
+        unsealed = {**base, "sealed": control.SEAL_NONE}
+        self.check(switchplan.decide(_inp(**unsealed, hold=True)), Action.STAY, "cold_unsealed")
+
+    def test_suppression_order_is_k1_then_hold_then_drain_then_quota(self) -> None:
+        every = {"k1_pending": True, "hold": True, "agents": 2,
+                 "quota": Quota(action="NODISPATCH")}
+        self.check(self.d(**every), Action.STAY, "k1_pending")
+        self.check(self.d(**{**every, "k1_pending": False}), Action.STAY, "hold")
+        self.check(self.d(**{**every, "k1_pending": False, "hold": False}), Action.STAY,
+                   "boundary_drain")
+
+    def test_not_due_never_evaluates_c(self) -> None:
+        """A 不夠、c−B 不夠、A／ctx 量不到 ⇒ C 列整列不評：連抑制 reason 都不出現。"""
+        for name, kw in (("A 不夠", {"premium": 1.0}), ("c 不夠", {"ctx": 199_999}),
+                         ("A 量不到", {"premium": None}), ("ctx 量不到", {"ctx": None})):
+            with self.subTest(name):
+                self.check(self.d(hold=True, k1_pending=True, **kw), Action.STAY, "ok")
+
+    def test_notify_suffix_on_every_c_reason_and_hard_line_is_unchanged(self) -> None:
+        for kw, reason in (({}, "boundary"), ({"hold": True}, "hold"),
+                           ({"k1_pending": True}, "k1_pending"), ({"agents": 1}, "boundary_drain"),
+                           ({"quota": Quota(action="NODISPATCH")}, "boundary_quota")):
+            with self.subTest(reason=reason):
+                self.assertEqual(self.d(boundary_mode="notify", **kw).reason, reason + "(notify)")
+        for kw in ({"mode": "off"}, {"unattended": True}):  # 總開關 off／無人窗口：G0
+            self.check(self.d(**kw), Action.STAY, "gate")
+        hard = self.d(ctx=HARD, hold=True, k1_pending=True)  # hold／K=1 不影響硬線
+        self.check(hard, Action.SWITCH_NOW, "hard")
+
+    def test_drain_note_is_in_the_trace_row_only_when_present(self) -> None:
+        """`boundary_drain` 帶提示行（AS-2 的 hook 原文附上）；其他決策的 `switch_plan` 痕跡列
+        不多出 `note` 鍵（既有痕跡列逐字不變）。"""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch(
+                "lib.sessionctl.switch.trace") as tr:
+            drain, plain = self.d(agents=1), self.d(hold=True)
+            self.assertIn("邊界換手已到期，待在飛代理交卷後的下一個邊界執行", drain.note or "")
+            self.assertIsNone(plain.note)
+            for sid, dec in (("a", drain), ("b", plain)):
+                switchplan.trace_plan(sid, dec, base=Path(tmp))
+        rows = {c.kwargs["sid"]: c.kwargs for c in tr.call_args_list}
+        self.assertIn("note", rows["a"])
+        self.assertNotIn("note", rows["b"])
+
+    def test_c_row_does_not_change_old_behaviour_without_the_new_inputs(self) -> None:
+        """新四欄全是預設（premium＝None）⇒ 與加 C 列之前逐案相同（回歸）。"""
+        for kw, reason in (({"ctx": HARD}, "hard"), ({"keepwarm_ok": True}, "keepwarm"),
+                           ({}, "ok")):
+            self.assertEqual(switchplan.decide(_inp(**kw)).reason, reason)
+
+
+class BoundaryFactsTest(_GateFence):
+    """`switchfacts`／`controlfacts.plan` 把 premium／hold／k1／模式接進 `Inputs`（真逐字稿、真
+    `hold` 指令、真 `decide`；不碰真實 ~/.claude）。"""
+
+    SMALL_ENV = {"AUTOSDD_SWITCH_STEADY_CTX_TOKENS": "1000",
+                 "AUTOSDD_SWITCH_FRESH_COST_UNITS": "1000", "AUTOSDD_SWITCH_BOUNDARY_Q": "0"}
+
+    def turns(self, n: int = 3, extra: list[dict] | None = None) -> None:
+        use = {"input_tokens": 1, "cache_read_input_tokens": 19_999,
+               "cache_creation_input_tokens": 0}
+        rows = [{"type": "assistant", "timestamp": _ts(2 - 0.1 * i),  # 快取仍熱（不走 F4）
+                 "message": {"id": f"m{i}", "usage": use}} for i in range(n)]
+        rows += extra or []
+        self.transcript.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+    def plan(self, **env):
+        from lib.sessionctl import controlfacts  # noqa: PLC0415
+
+        return controlfacts.plan({"transcript_path": str(self.transcript)}, SID,
+                                 {**self.env, **self.SMALL_ENV, **env}, trace=False)
+
+    def test_plan_reaches_switch_now_boundary_from_a_real_transcript(self) -> None:
+        self.turns()
+        inputs, got = self.plan()
+        self.assertGreaterEqual(inputs.premium, 1000)
+        self.assertEqual((got.action, got.reason), (Action.SWITCH_NOW, "boundary"), msg=str(got))
+
+    def test_hold_suppresses_until_the_next_human_prompt(self) -> None:
+        from lib.sessionctl import hold  # noqa: PLC0415
+
+        self.turns()
+        with mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(hold.cli(["--sid", SID, "--why", "這個任務需要上下文"], env={}), 0)
+        self.assertEqual(self.plan()[1].reason, "hold")
+        human = {"type": "user", "origin": {"kind": "human"}, "timestamp": _ts(-2),
+                 "message": {"content": "下一個問題"}}
+        self.turns(extra=[human])
+        self.assertEqual(self.plan()[1].reason, "boundary")  # hold 到下一則真人提示失效
+        self.assertFalse(hold.state_path(SID).exists())
+
+    def test_boundary_mode_env_and_platform(self) -> None:
+        self.turns()
+        self.assertEqual(self.plan(AUTOSDD_SWITCH_BOUNDARY_MODE="off")[1].reason, "ok")
+        self.assertEqual(self.plan(AUTOSDD_SWITCH_BOUNDARY_MODE="notify")[1].reason,
+                         "boundary(notify)")
+        for plat, env, expect in (("win32", {}, "auto"), ("darwin", {}, "notify"),
+                                  ("linux", {}, "notify"),
+                                  ("linux", {"AUTOSDD_SWITCH_BOUNDARY_MODE": "off"}, "off"),
+                                  ("win32", {"AUTOSDD_SWITCH_BOUNDARY_MODE": "notify"}, "notify")):
+            with self.subTest(plat=plat, env=env):
+                self.assertEqual(switchfacts.boundary_mode_of(env, platform=plat), expect)
+
+    def test_unreadable_transcript_never_triggers_c(self) -> None:
+        inputs, got = self.plan()  # 逐字稿不存在
+        self.assertIsNone(inputs.premium)
+        self.assertNotEqual(got.reason, "boundary")
 
 
 if __name__ == "__main__":

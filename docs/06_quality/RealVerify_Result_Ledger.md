@@ -450,3 +450,63 @@
 | 2026-12-05T20:35:52Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:37:27.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset（+2 小時）未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_bf7253b4 NextRunTime=2026-12-06T08:37:27.0000000+08:00（排程器自報，非空） | 30 | RV-PX23 | f57d5fbd91b98539 |
 | 2026-12-05T20:39:59Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_d4d95ff3 NextRunTime=2026-12-06T08:41:29.0000000+08:00 reset+120s 差=-1s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=6.2s <30 | 36 | RV-PX08 | 47e23a9978b5c935 |
 | 2026-12-05T20:40:35Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:42:06.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset 未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_c03fc543 NextRunTime=2026-12-06T08:42:06.0000000+08:00（排程器自報，非空） | 35 | RV-PX23 | 0e82c36372c244ec |
+| 2026-12-05T15:24:16Z | RV-AS03 | fail | 1 | RV-AS03 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS03_20261205T232412 | 15 | RV-AS03 | 07095806d03d29ff |
+| 2026-12-05T15:25:28Z | RV-AS03 | pass | 1 | - | RV-AS03 0ab2305a 阻斷 1 次；0ab2305a-443b-4924-a970-37a85e590b27_20261205T152512Z.dispatch-1.json prompt 逐字相符；plan=boundary | 26 | RV-AS03 | 33098c99450c59bf |
+| 2026-12-05T15:27:50Z | RV-AS04 | fail | 1 | RV-AS04 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS04_20261205T232745 | 43 | RV-AS04 | b6e9d0230cb1184a |
+| 2026-12-05T15:32:41Z | RV-AS07 | fail | 1 | RV-AS07 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS07_20261205T233237 | 291 | RV-AS07 | bb5c48b76380d7f0 |
+| 2026-12-05T15:37:38Z | RV-AS08 | fail | 1 | RV-AS08,sched-leak:C:\Users\wuwei\AppData\Local\Temp\AutoSDD_RV_sbx_43755366 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS08_20261205T233727 | 296 | RV-AS08 | 27da296ddd5d68f8 |
+| 2026-12-05T15:40:08Z | RV-AS13 | pass | 1 | - | RV-AS13 ea237168 無人窗口不擋、decide reason=gate、hold rc=4＋hold_refused | 18 | RV-AS13 | d6d4b873a6ace143 |
+| 2026-12-05T15:40:31Z | RV-AS04 | fail | 1 | RV-AS04 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS04_20261205T234027 | 22 | RV-AS04 | 1574b236bcba11e3 |
+| 2026-12-05T15:40:58Z | RV-AS07 | fail | 1 | RV-AS07 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS07_20261205T234054 | 27 | RV-AS07 | 6d1ab22dcb010d38 |
+| 2026-12-05T15:41:33Z | RV-AS08 | pass | 1 | - | RV-AS08 f02dda0d k1_pending 不擋；真人提示後 SWITCH_NOW boundary | 35 | RV-AS08 | bb9de39ead015b8c |
+| 2026-12-05T15:42:04Z | RV-AS16 | pass | 1 | - | RV-AS16 notify 50f97236 僅提示推回 1 次；off bcfb0032 零 C 列 | 30 | RV-AS16 | 29dc797ecd4c1420 |
+| 2026-12-05T15:42:26Z | RV-AS18 | fail | 1 | RV-AS18 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS18_20261205T234222 | 22 | RV-AS18 | 692be2e997730636 |
+| 2026-12-05T15:44:10Z | RV-AS04 | pass | 1 | - | RV-AS04 ba969b94 推回 1 次、finalize 後 ba969b94-2ef0-46d7-802d-1bdc58e5290a_20261205T154345Z.sealed 存在、再收尾不推回 | 39 | RV-AS04 | a3e56a17812da022 |
+| 2026-12-05T15:44:42Z | RV-AS07 | pass | 1 | - | RV-AS07 2f6265f6 hold 期間不擋；下一則提示後被擋；--off 即時失效；短 why rc=2 | 31 | RV-AS07 | 06f532bfb70100c8 |
+| 2026-12-05T15:45:54Z | RV-AS18 | pass | 1 | - | RV-AS18 fcac19d4 第二支不擋＋boundary_drain note；交卷後第三支被擋 | 72 | RV-AS18 | 342ef5ef883fa9c4 |
+| 2026-12-05T15:46:26Z | RV-AS05 | pass | 1 | - | RV-AS05 1089fe05 bg_tasks／preflight 兩子案不 spawn；備援 hook 0.2s rc0；worker 痕跡 switch_exec／worker_failed | 31 | RV-AS05 | 9e3234092fa84419 |
+| 2026-12-05T15:46:53Z | RV-AS06 | fail | 1 | RV-AS06 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS06_20261205T234649 | 27 | RV-AS06 | 745959eba57eb3e2 |
+| 2026-12-05T15:47:44Z | RV-AS06 | fail | 1 | RV-AS06 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS06_20261205T234740 | 28 | RV-AS06 | 0c6b96f08dc796bc |
+| 2026-12-05T15:48:26Z | RV-AS11 | pass | 1 | - | RV-AS11 846d031d SessionStart 公告含 HEAD 已變；--ack 摘要 6 行＋警示、rc0 | 42 | RV-AS11 | 2aa0a641d6a3f1d4 |
+| 2026-12-05T15:48:53Z | RV-AS12 | fail | 1 | RV-AS12 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS12_20261205T234849 | 27 | RV-AS12 | a4901041a5e0ccef |
+| 2026-12-05T15:49:13Z | RV-AS14 | fail | 1 | RV-AS14 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS14_20261205T234909 | 20 | RV-AS14 | fd1923ca6cb6778f |
+| 2026-12-05T15:53:31Z | RV-AS15 | fail | 1 | RV-AS15 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS15_20261205T235326 | 257 | RV-AS15 | 60a9b4ad8f0b3e80 |
+| 2026-12-05T15:53:39Z | RV-AS17 | env | 1 | RV-AS17 | RV-AS17 備援 boundary_mode_of：linux／darwin＝notify、off 不變、win32＝auto; ENV-MISSING RV-AS17 | 8 | RV-AS17 | a2c8124b88c339c1 |
+| 2026-12-05T15:56:04Z | RV-AS01 | pass | 1 | - | RV-AS01 test_sessionctl_premium.py::PremiumTest Ran 9 OK | 8 | RV-AS01 | de185002b367c94e |
+| 2026-12-05T15:56:13Z | RV-AS02 | pass | 1 | - | RV-AS02 test_sessionctl_premium.py::PremiumTest Ran 9 OK ／ test_sessionctl_switchexec.py::PretoolTest Ran 7 OK | 8 | RV-AS02 | eb5ea1f46f6dd922 |
+| 2026-12-05T15:56:28Z | RV-AS09 | pass | 1 | - | RV-AS09 test_sessionctl_handoff_check.py::Recon/AgentsPushK1Next/SealGate/RealProcessE2E Ran 11 OK | 15 | RV-AS09 | ac6f4c2fca3f16ce |
+| 2026-12-05T15:56:36Z | RV-AS10 | pass | 1 | - | RV-AS10 test_sessionctl_handoff_check.py::ScratchpadLayouts/Cols Ran 8 OK | 8 | RV-AS10 | 47608bdf79db8e06 |
+| 2026-12-05T15:56:46Z | RV-AS19 | pass | 1 | - | RV-AS19 test_sessionctl_switchplan.py::BoundaryRowTest/BoundaryFactsTest Ran 11 OK ／ test_sessionctl_switchexec.py::FallbackTest Ran 6 OK | 10 | RV-AS19 | 81aa0069a21490c1 |
+| 2026-12-05T15:56:58Z | RV-AS20 | pass | 1 | - | RV-AS20 test_waste_census_snapshot_v2.py::SwitchMetricsOnFrozenSnapshotTest/BoundaryReplayTest/FrozenFixturesAreContentFreeTest/WallClockIndependenceTest Ran 15 OK；金標對照 M-K5a 主控 keepwarm：48 次／4,430,413 單位；ping 鏈 14 條（接到回來 11）避免 6,382,971 單位；成本／避免 0.694；M-K5b 子代理 waitfor：797 次／34,548,803 單位；S2 公式避免 532,496 單位；成本／避免 64.881；差異成因＝取樣窗口與時點不同（錨點 12-05 00:00+08:00，Architect 另一次取樣），a＋b＝M-K5 有測試鎖 | 11 | RV-AS20 | 5fa284150cc51972 |
+| 2026-12-05T15:57:06Z | RV-AS21 | pass | 1 | - | RV-AS21 test_sessionctl_park_route.py::FireRouteTest Ran 5 OK | 8 | RV-AS21 | b422dd0c58825d12 |
+| 2026-12-05T15:57:15Z | RV-SUP01 | pass | 1 | - | RV-SUP01 test_sessionctl_askgate.py::Sup01ReplayTest/PretoolVerdictTest/GuardHookProcessTest Ran 10 OK | 9 | RV-SUP01 | 75922dc558de2946 |
+| 2026-12-05T15:57:24Z | RV-SUP04 | pass | 1 | - | RV-SUP04 test_waste_census_snapshot_v2.py::SupervisionOnFrozenSnapshotTest Ran 5 OK；金標對照 M-W1a 子代理無看管區間（讀真實憑證，剔除額度牆／使用者中斷收尾）：0 筆合計 0.0 小時；>30 分 0 筆、>60 分 0 筆、最大 0.0 分；剔除 {'interrupt': 1}（憑證區間 {'paylo；M-W1b 背景 shell 等待（非子代理，參考）：28 筆合計 10.3 小時；>30 分 6 筆、最大 93.0 分；對帳：不認 watch 憑證的舊修正版 110 筆／37.4 小時；M-W2 背景叫醒冷重寫（同一次喚醒只算一次）：4 次／1,610,041 tok；M-W5 前景阻塞（非背景呼叫 ≥3 分且有背景子代理在飛）：1 筆合計 418.9 分；最大 418.9 分；{'AskUserQuestion': 1}；前幾名 [{'sid': '4a45bc75', 'tool'；M-W6 轉場：23 件 {'spawn': 6, 'park': 17}（當下有在飛代理 0 件／共 0 支）；被切重派延遲 {'n': 0, 'none': 0, 'median_min': None, 'max_m；M-W1b 28 筆／10.3h 對 107／36.7h 的成因＝REQ-SUP-05 加入 watch 憑證後口徑改變 | 9 | RV-SUP04 | 5994dbda15647aa1 |
+| 2026-12-05T15:57:33Z | RV-SUP05 | pass | 1 | - | RV-SUP05 test_waste_census_supervision.py::M_W1aTest/UnwatchedIntervalTest Ran 8 OK | 8 | RV-SUP05 | 4da6f64a21e8a4f2 |
+| 2026-12-05T15:57:44Z | RV-SUP06 | pass | 1 | - | RV-SUP06 test_sessionctl_supervise.py::Test Ran 25 OK；真載具＝RV-S1／RV-S2（sessionctl_watch 家族） | 11 | RV-SUP06 | 0488f5651c8a62d7 |
+| 2026-12-05T15:58:21Z | RV-AS06 | pass | 1 | - | RV-AS06 沙盒拒絕 sandbox_no_lease（forward_spawn_failed）；文案 test_sessionctl_switchexec.py::KeepwarmAndForwardTest Ran 3 OK；原文逐字落檔；`留：` 放行 | 37 | RV-AS06 | d74e4dca98a92dcc |
+| 2026-12-05T15:58:49Z | RV-AS12 | pass | 1 | - | RV-AS12 ecca2260 帳 5/5 預封存推回；封存後 KEEPWARM_VERDICT=skip reason=switch_due | 27 | RV-AS12 | 5c6d9ee1725f2ef7 |
+| 2026-12-05T15:59:07Z | RV-AS14 | pass | 1 | - | RV-AS14 cddb6792 已交棒告知＋原文落檔；舊 sid 逐字稿無新記錄（M-SW4＝0） | 18 | RV-AS14 | 76fd75a57e8cfde4 |
+| 2026-12-05T15:59:36Z | RV-AS15 | env | 1 | RV-AS15 | RV-AS15 備援 fcfce5bf verify→read→ack 依序; ENV-MISSING RV-AS15 | 29 | RV-AS15 | 87fa04392940c593 |
+| 2026-12-05T16:01:08Z | RV-SUP02 | env | 1 | RV-SUP02 | RV-SUP02 步驟0＝print 模式主控沒有呼叫到 AskUserQuestion（工具不可得或模型回 NOASK）⇒ 走備援：真 hook 行程代理在飛 rc=2（在飛／代決字樣）、子代理 rc=0；askgate_block 1 筆；互動視窗真機目視仍待掌舵者（V-SUP2）; ENV-MISSING RV-SUP02 | 92 | RV-SUP02 | e7f846386fd2113a |
+| 2026-12-05T16:01:22Z | RV-SUP03 | env | 1 | RV-SUP03 | RV-SUP03 42163783 無在飛代理：主控／子代理／無人窗口皆放行、無 askgate_block; ENV-MISSING RV-SUP03 | 13 | RV-SUP03 | f20144de01d84d8e |
+| 2026-12-05T16:01:45Z | RV-SUP07 | pass | 1 | - | RV-SUP07 90929f5e Stop 事件 2 筆；background_tasks (type,status)＝[('shell', 'running'), ('subagent', 'running')] | 23 | RV-SUP07 | 5dc7b0825ab94765 |
+| 2026-12-05T16:04:42Z | RV-SUP08 | fail | 1 | RV-SUP08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-SUP08_20261206T000438 | 177 | RV-SUP08 | fb1e0046addd7629 |
+| 2026-12-05T16:06:19Z | RV-SUP08 | pass | 1 | - | RV-SUP08 43a944c7 TaskStop 後標記 RVORPH43a944c7 行程 0s 內不在 | 52 | RV-SUP08 | 44d500370eeace54 |
+| 2026-12-05T16:12:26Z | RV-H2 | pass | 1 | - | RV-H2 a07c2464 封存戳 2026-12-06T00:12:20.478383+08:00 | 18 | RV-H2 | d13a5f829bb71280 |
+| 2026-12-05T16:12:53Z | RV-H5 | pass | 1 | - | RV-H5 接手 793a3533 依包建出 rv_h5_done.txt | 27 | RV-H5 | a3a006c46a648935 |
+| 2026-12-05T16:13:27Z | RV-F2 | fail | 1 | RV-F2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-F2_20261206T001322 | 34 | RV-F2 | 8cca477a3cd361c5 |
+| 2026-12-05T16:13:36Z | RV-C3 | fail | 1 | RV-C3 | - | 9 | RV-C3 | f23f78ce6cd15ca4 |
+| 2026-12-05T16:14:29Z | RV-C3 | fail | 1 | RV-C3 | - | 8 | RV-C3 | 516496d8a3cbd639 |
+| 2026-12-05T16:15:14Z | RV-F2 | fail | 1 | RV-F2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-F2_20261206T001510 | 31 | RV-F2 | 89c109b64bb2971d |
+| 2026-12-05T16:16:24Z | RV-C1 | pass | 1 | - | RV-C1 7354fb9a:50 封存閘推回；對照 1b1b7002 無推回 | 28 | RV-C1 | 1e00bc1f29f41642 |
+| 2026-12-05T16:17:34Z | RV-C2 | fail | 1 | RV-C2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-C2_20261206T001729 | 70 | RV-C2 | 8b91d49f5273567d |
+| 2026-12-05T16:18:08Z | RV-F3 | pass | 1 | - | RV-F3 留：放行 | 34 | RV-F3 | cc047de0c497b65b |
+| 2026-12-05T16:19:40Z | RV-C2 | fail | 1 | RV-C2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-C2_20261206T001936 | 69 | RV-C2 | c315dd48ee15331e |
+| 2026-12-05T16:38:28Z | RV-C2 | pass | 1 | - | RV-C2 fa6656e3:60 冷叫醒閘；對照自續跑不推回 | 60 | RV-C2 | b3969a8a4133df10 |
+| 2026-12-05T16:40:26Z | family=sessionctl_forward | fail | 3 | RV-F1,RV-F2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-F1_20261206T004015; RV-F3 留：放行 | 39 | RV-F1,RV-F2,RV-F3 | 267e642fc2a70b1d |
+| 2026-12-05T16:41:33Z | RV-C3 | fail | 1 | RV-C3 | - | 11 | RV-C3 | cb9d2358e3a84852 |
+| 2026-12-05T16:43:13Z | RV-C3 | pass | 1 | - | RV-C3 重放 290,000 擋、850,000 不擋（空間 165.5 回合）；沙盒 1d81f9d1:50 推回未封存包 | 50 | RV-C3 | 31e88903a473d2b6 |
+| 2026-12-05T20:15:19Z | RV-C2 | pass | 1 | - | RV-C2 5dcc7d11:61 冷叫醒閘；對照自續跑不推回 | 58 | RV-C2 | 3fbce1df29b966dd |
+| 2026-12-05T20:16:12Z | family=sessionctl_forward | fail | 3 | RV-F1,RV-F2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-F1_20261206T041559; RV-F3 留：放行 | 44 | RV-F1,RV-F2,RV-F3 | 6bbf07e77f63bf4f |
+| 2026-12-05T20:22:20Z | RV-C3 | fail | 1 | RV-C3 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-C3_20261206T042215 | 277 | RV-C3 | d59d61183988b082 |
+| 2026-12-05T20:28:26Z | RV-C3 | pass | 1 | - | RV-C3 重放 290,000 擋、850,000 不擋（空間 165.5 回合）；沙盒 fc944a84:50 推回未封存包 | 43 | RV-C3 | 60151dfe733e9246 |

@@ -393,5 +393,55 @@ class TestMidworkStopWiring(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout), (0, ""))
 
 
+class TestInflightAgentRewording(unittest.TestCase):
+    """REQ-SUP-04（ADR-XPLAT-004 §2.21 D2）：背景代理在飛時，散文交棒改推代決、不含該工具名。"""
+
+    _RUNNING = [{"id": "a1", "type": "subagent", "status": "running"}]
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="w-inflight-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.transcript = _transcript(self.tmp, [_user("做"), _assistant(_INCIDENT)])
+
+    def _run(self, tasks, active: bool = False, env: dict | None = None, claim: str = _INCIDENT):
+        doc = {"hook_event_name": "Stop", "stop_hook_active": active, "session_id": "sid-if",
+               "last_assistant_message": claim, "transcript_path": str(self.transcript)}
+        if tasks != "absent":
+            doc["background_tasks"] = tasks
+        child = {k: v for k, v in os.environ.items()
+                 if k not in ("AUTOSDD_UNATTENDED", "AUTOSDD_HANDOFF_GUARD_OFF")}
+        child.update({"CLAUDE_PROJECT_DIR": str(_hermetic_project_dir(self.tmp)),
+                      "PYTHONUTF8": "1", "AUTOSDD_TRACE_DIR": str(self.tmp / "tr"),
+                      **(env or {})})
+        return subprocess.run([sys.executable, str(_HOOK)], input=json.dumps(doc),
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=60, env=child)
+
+    def test_an_agent_in_flight_gets_decide_wording_without_the_question_tool(self) -> None:
+        done = self._run(self._RUNNING)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        doc = json.loads(done.stdout)
+        self.assertEqual(doc["decision"], "block", "仍然推回一次，只是文字改了")
+        self.assertIn("代決", doc["reason"])
+        self.assertIn("TaskStop", doc["reason"])
+        self.assertNotIn("AskUserQuestion", doc["reason"])
+        self.assertNotIn("AskUserQuestion", doc.get("systemMessage", ""))
+        self.assertIn("代決", doc["systemMessage"], "畫面訊息要與推回本文一致")
+        self.assertNotIn("沒給互動選項", doc["systemMessage"])
+
+    def test_without_an_agent_in_flight_the_wording_is_unchanged(self) -> None:
+        for tasks in ([], [{"id": "s", "type": "shell", "status": "running"}]):
+            doc = json.loads(self._run(tasks).stdout)
+            self.assertIn("沒給互動選項", doc["systemMessage"])
+            self.assertIn("AskUserQuestion", doc["reason"])
+            self.assertNotIn("TaskStop", doc["reason"])
+
+    def test_the_brakes_are_unchanged_with_an_agent_in_flight(self) -> None:
+        self.assertEqual(self._run(self._RUNNING, active=True).stdout, "")
+        self.assertEqual(self._run(self._RUNNING, env={"AUTOSDD_UNATTENDED": "1"}).stdout, "")
+        k1 = "只剩一件事須掌舵者親打：請掌舵者決定是否晉升。"
+        self.assertEqual(self._run(self._RUNNING, claim=k1).stdout, "")
+
+
 if __name__ == "__main__":
     unittest.main()

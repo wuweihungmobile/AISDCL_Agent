@@ -23,7 +23,7 @@ from pathlib import Path
 import endurance_env
 import transcript_activity
 
-from . import control, handoff, promptchain, qw_schema, roster, switch
+from . import control, handoff, handoff_check, promptchain, qw_schema, roster, switch
 from . import handoff_build as build
 
 #: prompts sidecar 的總字數上限；超過就只留第一則＋最後 `KEEP_TAIL` 則全文，中段改列索引。
@@ -108,7 +108,8 @@ def seal(path, *, transcript: Path | None = None, repo: Path | None = None,
          temp_root: Path | None = None) -> tuple[int, list[str]]:
     """封存交接包；回 `(rc, 問題清單)`。主控層驗不過 ⇒ `(1, 缺項)`，**什麼都不寫**（不重建、無
     sidecar、無 `.sealed`）：半成品不得被誤認為已交棒。通過 ⇒ 重建機械層（主控層原文逐字保留）、
-    寫 sidecar、最後才寫 `.sealed`（寫失敗 ⇒ rc 1，同樣沒有封存戳）。"""
+    寫 sidecar、最後才寫 `.sealed`（寫失敗 ⇒ rc 1，同樣沒有封存戳）。完整性五條（`handoff_check`）
+    在重建之後、寫檔之前判：缺項 ⇒ `(1, 缺項)`，同樣什麼都不寫。"""
     path, env = Path(path), os.environ if env is None else env
     rc, problems = handoff.finalize(path)
     if rc != 0:
@@ -130,6 +131,8 @@ def seal(path, *, transcript: Path | None = None, repo: Path | None = None,
     prompts = transcript_activity.all_human_prompts(tpath)
     head = f"# 交接包 <!-- sessionctl-handoff sid={sid} at={now.isoformat()} -->"
     whole = f"{head}\n\n## 機械層\n\n{handoff._DATA_NOTICE}\n\n{mech}\n\n{main_raw}"
+    if missing := handoff_check.problems(whole, len(prompts)):  # AS-3b：驗不過不寫任何檔
+        return 1, missing
     ok = (handoff._write(path, whole)
           and handoff._write(sidecar_path(path), render_prompts(
               sid, prompts, now, promptchain.prompt_paths(sid, path.parent, env)))
@@ -308,12 +311,11 @@ def wake_package(sid: str, env=None, transcript=None) -> Path | None:
 
 
 def agents_running(payload: dict, sid: str) -> bool:
-    """本回合結束時仍有背景**代理**在跑（背景 shell 不算）；優先讀 payload `background_tasks`。"""
-    tasks = roster._tasks(payload)
-    if tasks is not None:
-        return any(t.get("type") == "subagent" and str(t.get("status") or "running") == "running"
-                   for t in tasks)
-    return bool(roster.running(sid, projects_dir=roster._payload_projects(payload)))
+    """本回合結束時仍有背景**代理**在跑（背景 shell 不算）；優先讀 payload `background_tasks`。
+    判準單一家＝`askgate.inflight_agents`（§2.21 D1；本函式只是它的布林形態）。"""
+    from . import askgate  # noqa: PLC0415 — lazy：askgate 反向 import roster，避免載入期成環
+
+    return bool(askgate.inflight_agents(payload, sid))
 
 
 def stop_verdict(payload: dict, env=None) -> str:

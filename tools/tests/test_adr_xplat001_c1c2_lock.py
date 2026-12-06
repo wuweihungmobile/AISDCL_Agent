@@ -613,7 +613,7 @@ _GUARD_LINE_STALE_SLACK = 0.02
 #: 寫出淨額與理由——讓方向在 diff 上一望即知。
 #: 🔴 本表含**本檔自己**，所以動本檔就會動到本表 ⇒ 改完必須重跑一次並用實測值收斂。
 _FROZEN_GUARD_LINES: dict[str, int] = {
-    "_platform_helpers.py": 393,
+    "_platform_helpers.py": 444,
     "_ps_engine.py": 83,
     "_selfimproving_fixtures.py": 1725,
     "_selfimproving_p2_fixtures.py": 879,
@@ -623,14 +623,14 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 687,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10083,
+    "test_adr_xplat001_c1c2_lock.py": 10174,
     "test_apply_lock.py": 475,
+    "test_archive_apply_locked.py": 102,
+    "test_archive_defect_log.py": 4068,
     "test_autopilot_hooks.py": 262,
     "test_autopilot_merge.py": 1018,
     "test_autopilot_push.py": 338,
     "test_autopilot_repin.py": 287,
-    "test_archive_apply_locked.py": 102,
-    "test_archive_defect_log.py": 4068,
     "test_bash32_compat.py": 973,
     "test_bash_probe_spec_contract.py": 862,
     "test_block_destructive_git_r83.py": 3496,
@@ -640,7 +640,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_check_defect_log_crossref.py": 3956,
     "test_check_gha_action_versions.py": 295,
     "test_check_hooks_liveness.py": 3841,
-    "test_check_pending_handoff.py": 397,
+    "test_check_pending_handoff.py": 447,
     "test_check_pytest_baseline_sites.py": 315,
     "test_check_script_parity.py": 2007,
     "test_check_wrapper_thinness.py": 1153,
@@ -680,7 +680,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_ntfs_trailing_space_device_name.py": 698,
     "test_onboarding_parity_interlock.py": 233,
     "test_openitems_drive.py": 768,
-    "test_openitems_gate.py": 547,
+    "test_openitems_gate.py": 552,
     "test_openitems_ledger.py": 495,
     "test_openitems_marker_lock.py": 173,
     "test_openitems_run_died.py": 464,
@@ -702,13 +702,13 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_quota_rush.py": 486,
     "test_quota_short_window_w11b.py": 69,
     "test_realverify_kw8_w6_fixes.py": 231,
-    "test_realverify_leases.py":221,
+    "test_realverify_leases.py": 221,
+    "test_realverify_lib.py": 693,
     "test_realverify_prd_coverage.py": 587,
-    "test_realverify_lib.py": 656,
+    "test_realverify_sched_acl_owner.py": 125,
     "test_realverify_se_leases.py": 605,
     "test_realverify_se_locks.py": 874,
     "test_realverify_se_snapshot.py": 653,
-    "test_realverify_sched_acl_owner.py": 125,
     "test_recovery_hint_passes_ps_lint.py": 103,
     "test_refresh_nightly_anchor.py": 305,
     "test_resume_cost.py": 197,
@@ -761,37 +761,43 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_sessionctl_ackevents.py": 221,
     "test_sessionctl_ackhook.py": 371,
     "test_sessionctl_agentbrief.py": 587,
+    "test_sessionctl_askgate.py": 227,
     "test_sessionctl_cachegate.py": 292,
     "test_sessionctl_control.py": 446,
     "test_sessionctl_converge.py": 542,
-    "test_sessionctl_costmodel.py": 158,
+    "test_sessionctl_costmodel.py": 215,
     "test_sessionctl_crashguard.py": 345,
     "test_sessionctl_forward.py": 415,
-    "test_sessionctl_handoff.py": 1330,
-    "test_sessionctl_hooks.py": 609,
-    "test_sessionctl_keepwarm.py": 612,
+    "test_sessionctl_handoff.py": 1336,
+    "test_sessionctl_handoff_check.py": 366,
+    "test_sessionctl_handoff_verify.py": 264,
+    "test_sessionctl_hold.py": 169,
+    "test_sessionctl_hooks.py": 648,
+    "test_sessionctl_keepwarm.py": 614,
     "test_sessionctl_keepwarm_q2.py": 675,
     "test_sessionctl_longwait.py": 324,
     "test_sessionctl_modelmix.py": 94,
     "test_sessionctl_oldwin.py": 1246,
     "test_sessionctl_othersession.py": 367,
-    "test_sessionctl_park.py": 1034,
+    "test_sessionctl_park.py": 1039,
     "test_sessionctl_park_q3.py": 648,
-    "test_sessionctl_park_route.py": 262,
+    "test_sessionctl_park_route.py": 304,
     "test_sessionctl_parkprobe.py": 759,
-    "test_sessionctl_quotawall.py": 1091,
+    "test_sessionctl_premium.py": 161,
+    "test_sessionctl_quotawall.py": 1094,
     "test_sessionctl_quotawall_q4.py": 494,
-    "test_sessionctl_qv.py": 1568,
+    "test_sessionctl_qv.py": 1574,
     "test_sessionctl_roster.py": 953,
     "test_sessionctl_se_isolation.py": 694,
-    "test_sessionctl_seal.py": 394,
+    "test_sessionctl_seal.py": 396,
     "test_sessionctl_sentgc.py": 338,
-    "test_sessionctl_supervise.py": 316,
+    "test_sessionctl_supervise.py": 324,
     "test_sessionctl_switch.py": 592,
-    "test_sessionctl_switchplan.py": 738,
+    "test_sessionctl_switchexec.py": 363,
+    "test_sessionctl_switchplan.py": 895,
     "test_sessionctl_visibility.py": 537,
-    "test_sessionctl_watch.py": 879,
-    "test_sessionctl_watchlock.py": 250,
+    "test_sessionctl_watch.py": 888,
+    "test_sessionctl_watchlock.py": 252,
     "test_single_venv_identity.py": 162,
     "test_skip_ceiling_ratchet_direction.py": 719,
     "test_skip_discoverability_r83.py": 731,
@@ -802,10 +808,11 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_suite_shard.py": 806,
     "test_tlc_runner_timeout.py": 313,
     "test_wake_chain_halt_r278.py": 1275,
-    "test_waste_census_ctl.py": 476,
-    "test_waste_census_keep.py": 348,
+    "test_waste_census_ctl.py": 492,
+    "test_waste_census_keep.py": 403,
     "test_waste_census_metrics.py": 686,
-    "test_waste_census_supervision.py": 173,
+    "test_waste_census_snapshot_v2.py": 366,
+    "test_waste_census_supervision.py": 336,
     "test_waste_census_wall.py": 523,
     "test_windows_forbidden_filename_parity.py": 931,
     "test_windows_nightly_anchor_parity.py": 119,
@@ -3573,6 +3580,63 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "test_link_safe_remove +166（真 git＋真連結行為與站點鎖），加本檔自身漂移 +12，"
      "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝缺陷帳本 DEF-200-702。"),
+    ("R214", 197457, 197696, +239,  # round-label-ok r218wpsupm
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百列（DEF-200-690 WP-SUP-M／AS-0a 浪費帳量測口徑）："
+     "test_waste_census_supervision +163、test_waste_census_keep +52、test_waste_census_ctl +16，"
+     "加本檔自身漂移 +8，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 197696, 198251, +555,  # round-label-ok r218as1
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百零一列（DEF-200-691 AutoSwitch AS-1 邊界成本換手決策核心）："
+     "test_sessionctl_hold +169、test_sessionctl_premium +161（新鎖檔）、"
+     "test_sessionctl_switchplan 與 test_sessionctl_costmodel 增補 C 列矩陣與新三鍵案，"
+     "加本檔自身漂移，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 198251, 198628, +377,  # round-label-ok r218as0b
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百零二列（DEF-200-690 AutoSwitch AS-0b 邊界重放、快照 "
+     "schema v2 與凍結 fixture）：新鎖檔 test_waste_census_snapshot_v2 +365、"
+     "test_waste_census_keep +3，加本檔自身漂移，逐檔清單見 CrossPlatform_R145_Scan_Findings.md "
+     "尾端 R214 標記行；證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 198628, 198914, +286,  # round-label-ok r218supg
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百零三列（DEF-200-690 WP-SUP-G AskUserQuestion 閘）："
+     "test_sessionctl_askgate +227（新鎖檔）、test_check_pending_handoff +47（在飛改推代決），"
+     "加本檔自身漂移，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 198914, 199277, +363,  # round-label-ok r218as2
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百零四列（DEF-200-691 AutoSwitch AS-2 執行面）："
+     "test_sessionctl_switchexec +354（新鎖檔），加本檔自身漂移，"
+     "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 199277, 199958, +681,  # round-label-ok r218as3
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百零五列（DEF-200-691 AutoSwitch AS-3／AS-4 交接完整性）："
+     "test_sessionctl_handoff_check +366、_verify +264（皆新鎖檔）、"
+     "test_sessionctl_park_route +31，加本檔自身漂移，"
+     "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 199958, 200081, +123,  # round-label-ok r218asfix
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百零六列（DEF-200-690／691 AutoSwitch 審查修補）："
+     "test_realverify_lib +37、test_sessionctl_hooks +39、park_route +11、switchexec +9、"
+     "supervise +8、watch +7、check_pending_handoff +3，加本檔自身漂移，"
+     "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 200081, 200167, +86,  # round-label-ok r218qe
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百零七列（Q-E 額度牆 n_live 測試圍籬）："
+     "_platform_helpers +51（共用圍籬）與 openitems_gate／keepwarm／quotawall／qv／watch 等圍籬，"
+     "加本檔自身漂移 +7，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 200167, 200179, +12,  # round-label-ok r218landint
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百零八列（fix-venv-wipe 三修補與 autoswitch-land 整合 squash）："
+     "兩分支各自重釘的本檔列、名冊、lane 列與接鏈列合併後，本檔 +11、snapshot_v2 +1，"
+     "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
 
@@ -3674,7 +3738,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (68945, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (71667, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -3791,6 +3855,15 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第九十七列（r218wpqm，DEF-200-688 補量名額範圍對齊快取家）+56＝68733。"
         "第九十八列（r218lfmain，leak_fence 豁免讀主工作樹 OI 帳本）+34＝68767。"
         "第九十九列（r218vwipe，DEF-200-702 主 .venv 遭 junction 穿透刪除）+178＝68945。"
+        "第一百列（r218wpsupm，WP-SUP-M／AS-0a 浪費帳量測口徑）+239＝69184。"
+        "第一百零一列（r218as1，DEF-200-691 AutoSwitch AS-1 決策核心）+555＝69739。"
+        "第一百零二列（r218as0b，DEF-200-690 AS-0b 邊界重放與快照 v2）+377＝70116。"
+        "第一百零三列（r218supg，DEF-200-690 WP-SUP-G AskUserQuestion 閘）+286＝70402。"
+        "第一百零四列（r218as2，DEF-200-691 AutoSwitch AS-2 執行面）+363＝70765。"
+        "第一百零五列（r218as3，DEF-200-691 AutoSwitch AS-3／AS-4 交接完整性）+681＝71446。"
+        "第一百零六列（r218asfix，AutoSwitch 審查修補）+123＝71569。"
+        "第一百零七列（r218qe，Q-E 額度牆測試圍籬）+86＝71655。"
+        "第一百零八列（r218landint，兩分支整合 squash 的本檔自身漂移）+12＝71667。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4545,6 +4618,15 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
     ("R214", 0,  # round-label-ok r218vwipe
      "DEF-200-702 junction 穿透刪除回歸鎖：回歸鎖軌本輪已申報至上限，本列申報 0、全額歸主軌"
      "（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
+    ("R214", 0,  # round-label-ok r218as1
+     "DEF-200-691 AutoSwitch AS-1 決策核心回鎖：回歸鎖軌本輪已申報至上限，本列申報 0、"
+     "全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
+    ("R214", 0,  # round-label-ok r218supg
+     "DEF-200-690 WP-SUP-G AskUserQuestion 閘回歸鎖：回歸鎖軌本輪已申報至上限，本列申報 0、"
+     "全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
+    ("R214", 0,  # round-label-ok r218landint
+     "兩分支整合 squash 的本檔自身漂移：回歸鎖軌本輪已申報至上限，本列申報 0、"
+     "全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"),
 )
 
 #: 生效輪次＝落地輪（R116）之後的下一輪。**只准調大**——它閘的是一條**減免軌**： round-label-ok
@@ -4720,10 +4802,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 446
+_REPIN_LOG_FROZEN_PREFIX_LEN = 455
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "83501a180e5ef6e262ddf2279b9a1d525324789cac91d29ab3a0b76d3f4ea44b")
+    "8f5b52a3d31a98fc77c6c3d64709977a455e42f3cddb627fc6a5a90a17389423")
 
 
 def repin_log_history_digest(
@@ -5012,6 +5094,15 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "f66c9c231bf5", "a6cb1324ded8", "DEF-200-688"),  # round-label-ok r218wpqmledger
     ("R214", "a6cb1324ded8", "25cfaf07334a", "DEF-200-649"),  # round-label-ok r218lfmainledger
     ("R214", "25cfaf07334a", "83501a180e5e", "DEF-200-702"),  # round-label-ok r218vwipeledger
+    ("R214", "83501a180e5e", "c2edd59d45d3", "DEF-200-690"),  # round-label-ok r218wpsupmledger
+    ("R214", "c2edd59d45d3", "bb93119c319a", "DEF-200-691"),  # round-label-ok r218as1ledger
+    ("R214", "bb93119c319a", "db5695da03a0", "DEF-200-690"),  # round-label-ok r218as0bledger
+    ("R214", "db5695da03a0", "9f6d50eb3147", "DEF-200-690"),  # round-label-ok r218supgledger
+    ("R214", "9f6d50eb3147", "cf17c1a9abff", "DEF-200-691"),  # round-label-ok r218as2ledger
+    ("R214", "cf17c1a9abff", "a7ec13fa823f", "DEF-200-691"),  # round-label-ok r218as3ledger
+    ("R214", "a7ec13fa823f", "8a2b3858b4f3", "DEF-200-691"),  # round-label-ok r218asfixledger
+    ("R214", "8a2b3858b4f3", "4f5138d90a75", "DEF-200-690"),  # round-label-ok r218qeledger
+    ("R214", "4f5138d90a75", "8f5b52a3d31a", "DEF-200-691"),  # round-label-ok r218landintledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

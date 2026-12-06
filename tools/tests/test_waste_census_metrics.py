@@ -420,7 +420,7 @@ class ResumeMetricsTest(_Base):
 
     def test_at_pk_81_resume_metrics_cli_coexists_with_replay_and_writes_nothing(self) -> None:
         """waste_census.py：`--replay-hard-ctx` 優先於 `--resume-metrics`（既有行為不變）；單用
-        `--resume-metrics` 印 unmeasured 欄，且不在 repo 內留下任何檔。"""
+        `--resume-metrics` 印 unmeasured 欄，不在 repo 內留檔；無人到 H（room＝None）重放不崩。"""
         self._main("s1", self._incident(_u(_INC_HUMAN, "請繼續")))
         burn = self.tmp / "burn.jsonl"
         burn.write_text(json.dumps(_burn()) + "\n", encoding="utf-8")
@@ -431,10 +431,10 @@ class ResumeMetricsTest(_Base):
             return subprocess.run(
                 [sys.executable, str(_PROBE), "--base", str(self.base), "--since-days", "36500",
                  "--trace-file", str(self.tmp / "no-trace.jsonl"), "--burn-file", str(burn),
-                 *extra],
-                capture_output=True, env=env, cwd=str(self.tmp), timeout=120)
+                 *extra], capture_output=True, env=env, cwd=str(self.tmp), timeout=120)
         both = run("--replay-hard-ctx", "--resume-metrics")
         self.assertIn("收斂硬門檻重放", both.stdout.decode("utf-8"))
+        self.assertEqual(run("--replay-hard-ctx", "--candidates", "99000000").returncode, 0)
         only = run("--resume-metrics")
         text = only.stdout.decode("utf-8")
         self.assertEqual(only.returncode, 0, only.stderr.decode("utf-8", "replace"))

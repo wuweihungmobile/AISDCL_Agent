@@ -46,7 +46,9 @@ def tearDownModule() -> None:
 
 SID = "bbbbbbbb-1111-2222-3333-444444444444"
 NOW = datetime(2026, 11, 17, 3, 0, 0, tzinfo=UTC)
-FULL_MAIN = "\n\n".join(f"{h}\n內容 {i}" for i, h in enumerate(handoff.SECTIONS))
+FULL_MAIN = "\n\n".join(  # 本檔逐字稿有 2 則真人提示：〈提示對帳〉逐則有處置、下一步有指令（AS-3b）
+    f"{h}\n" + ("#1 已答\n#2 已答" if h == "## 提示對帳" else f"內容 {i} `cmd`")
+    for i, h in enumerate(handoff.SECTIONS))
 
 
 def _rec(kind: str, text, ts: str, **extra) -> dict:

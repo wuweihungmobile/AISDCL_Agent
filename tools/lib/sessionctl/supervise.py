@@ -164,14 +164,17 @@ def watching_text(payload: dict, sid: str, n_agents: int, now=None, *,
 
 
 def dispatch_note(payload: dict, env=None, now=None, *, heartbeat_reader=read_heartbeat) -> str:
-    """PreToolUse／Agent｜Task 放行時的一行附註（FR-W8）：沒有新鮮心跳才出；子代理自己的呼叫、
-    無人窗口、模式 off ⇒ 空字串。"""
+    """PreToolUse／Agent｜Task 放行時的一行附註（FR-W8）：只在 `run_in_background` 派工且沒有新鮮
+    心跳才出；前景派工、子代理自己的呼叫、無人窗口、模式 off ⇒ 空字串。"""
     env = os.environ if env is None else env
     try:
         if not isinstance(payload, dict) or payload.get("tool_name") not in ("Agent", "Task"):
             return ""
         if payload.get("agent_id") or env.get("AUTOSDD_UNATTENDED"):
             return ""
+        tin = payload.get("tool_input")
+        if not (isinstance(tin, dict) and tin.get("run_in_background") is True):
+            return ""  # 前景派工本回合就等得到交卷，不需要 watch（掛了反而讓 -p 拖到逾時）
         if switch.switch_mode(env) == "off":
             return ""
         sid = roster._payload_sid(payload)

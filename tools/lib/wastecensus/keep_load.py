@@ -8,9 +8,11 @@
 from __future__ import annotations
 
 import json
+import sys
+import time
 from pathlib import Path
 
-from . import ctl_load
+from . import boundary_replay, ctl_load, popv2, supervision_load
 from . import sections_ctl as sc
 from . import sections_keep as sk
 from . import sections_wall as sw
@@ -121,15 +123,31 @@ def load_population(base: Path, since_days: float) -> dict:
     return {"schema": _SNAPSHOT_SCHEMA, "since_days": since_days, "main": mains, "sub": subs}
 
 
+def _columnar(turns: list[dict]) -> dict:
+    """turn 列表 → `{"cols": 欄名, "rows": 列}`（欄名只寫一次；快照檔小一半，讀回逐位相同）。"""
+    return {"cols": list(_TURN_KEYS), "rows": [[t[k] for k in _TURN_KEYS] for t in turns]}
+
+
+def _rowwise(turns) -> list[dict]:
+    if isinstance(turns, dict) and "cols" in turns:  # 舊快照（逐列字典）原樣放行
+        return [dict(zip(turns["cols"], row)) for row in turns["rows"]]
+    return turns
+
+
 def read_population(path: Path) -> dict:
     pop = json.loads(path.read_text(encoding="utf-8"))
     if pop.get("schema") != _SNAPSHOT_SCHEMA:
         raise ValueError(f"快照 schema 不符：{pop.get('schema')!r}（要 {_SNAPSHOT_SCHEMA}）")
+    for item in (*pop.get("main", ()), *pop.get("sub", ())):
+        item["turns"] = _rowwise(item["turns"])
     return pop
 
 
 def write_population(pop: dict, path: Path) -> None:
-    path.write_text(json.dumps(pop, ensure_ascii=False), encoding="utf-8", newline="\n")
+    packed = {**pop, **{key: [{**x, "turns": _columnar(x["turns"])} for x in pop[key]]
+                        for key in ("main", "sub")}}
+    path.write_text(json.dumps(packed, ensure_ascii=False, separators=(",", ":")),
+                    encoding="utf-8", newline="\n")
 
 
 def _jsonl(path: Path | None) -> list[dict]:
@@ -155,6 +173,10 @@ def _u(x) -> str:
     return "—" if x is None else f"{x:,.0f}"
 
 
+def _q(x) -> str:
+    return "—" if x is None else str(x)
+
+
 def print_metrics(got: dict, pop: dict) -> None:
     k1, k2, k3, k4, k5, k6 = (got[f"m_k{i}"] for i in range(1, 7))
     n_main, n_sub = len(pop["main"]), len(pop["sub"])
@@ -167,8 +189,14 @@ def print_metrics(got: dict, pop: dict) -> None:
           f"（基線 9，目標 0）；壓縮前 {k2['pre_tokens']}")
     print(f"   M-K3 子代理執行中長等待重寫：{k3['count']} 件／{k3['tokens']:,} tok（基線 77 件）")
     print(f"   M-K4 子代理冷續棒重寫：{k4['count']} 件／{k4['tokens']:,} tok（目標：不升）")
-    print(f"   M-K5 保溫自身成本：{k5['calls']} 次指令／{_u(k5['units'])} 單位"
-          f"（對 M-K1 重寫單位比 {k5['ratio_vs_k1']}；目標 ≤0.5）")
+    a, b = k5["a"], k5["b"]
+    print(f"   M-K5 保溫自身成本：{k5['calls']} 次指令／{_u(k5['units'])} 單位（a＋b 合計；"
+          f"對 M-K1 比 {k5['ratio_vs_k1']} 只供對帳、不是判讀口徑）")
+    print(f"   M-K5a 主控 keepwarm：{a['calls']} 次／{_u(a['units'])} 單位；"
+          f"ping 鏈 {a['chains']} 條（接到回來 {a['chains_saved']}）"
+          f"避免 {_u(a['avoided'])} 單位；成本／避免 {_q(a['ratio'])}")
+    print(f"   M-K5b 子代理 waitfor：{b['calls']} 次／{_u(b['units'])} 單位；S2 公式避免 "
+          f"{_u(b['avoided'])} 單位；成本／避免 {_q(b['ratio'])}")
     paid = k6["f_paid"]
     print(f"   M-K6 換手 {k6['spawns']} 次；新 session 前 {sk.F_TURNS} 回合實付 "
           f"n={k6['f_paid_n']} 中位 {_u(paid['median'])} 單位")
@@ -255,20 +283,90 @@ def print_wall_calibration(c: dict) -> None:
     print(f"   PP 區間來源：{c['pp']['sources']}；Δ 合計 {c['pp']['sum_delta']:g} pp")
 
 
+def _open_population(args) -> tuple[dict | None, float]:
+    """`--population`（若有）與時間錨（`--now` ＞ 快照 `dumped_at` ＞ 牆鐘）；失敗拋 ValueError。"""
+    pop = read_population(Path(args.population)) if args.population else None
+    return pop, popv2.anchor_epoch(pop, args.now, time.time())
+
+
+def _gate(args, pop: dict | None) -> str | None:
+    """快照形狀檢查（REQ-AS-14）：舊快照餵邊界重放、`--switch-metrics` 缺 ctl ⇒ 回要印的訊息。"""
+    if pop is None:
+        return None
+    if args.replay_switch_boundary and not popv2.has_v2(pop):
+        return popv2.MISSING
+    if args.switch_metrics and "ctl" not in pop:
+        return popv2.MISSING_CTL  # 有快照就只讀快照 ctl，不退回讀本機 ~/.autosdd/handoff
+    return None
+
+
+def run_supervision(args, base: Path, trace_file: Path) -> int:
+    """`--supervision-metrics --population`：全程只讀快照（schema v2）與痕跡檔。"""
+    try:
+        pop, now = _open_population(args)
+    except (OSError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    if not popv2.has_v2(pop):
+        print(popv2.MISSING, file=sys.stderr)
+        return 2
+    if "sv_packs" not in (pop.get("ctl") or {}):
+        print(popv2.MISSING_CTL, file=sys.stderr)
+        return 2
+    return supervision_load.run(base, args.since_days, trace_file, base, args.out, now=now, pop=pop)
+
+
+def _clipped_light(now: float, explicit):
+    """`ctl_load.light`；`--now` 明給時丟掉錨點之後的記錄（與快照傾印同口徑）。"""
+    if explicit is None:
+        return ctl_load.light
+
+    def fn(raw: dict):
+        got = ctl_load.light(raw)
+        return got if got is not None and got["t"] <= now else None
+    return fn
+
+
+def _replay_boundary(args, pop: dict, traces: list[dict]) -> dict:
+    kinds = [k.strip() for k in args.boundary.split(",") if k.strip()]
+    got = {}
+    for kind in kinds:
+        got[kind] = boundary_replay.run_kind(pop, kind, args.q, traces)
+        boundary_replay.print_kind(got[kind])
+    return got
+
+
 def run(args, base: Path, trace_file: Path) -> int:
-    """四個旗標共用的進入點；`args` 來自 report 的 parser。回 rc（量測探針，成功恆 0）。"""
-    if args.population:
-        pop = read_population(Path(args.population))
-    else:
+    """各旗標共用的進入點；`args` 來自 report 的 parser。回 rc（成功恆 0；快照形狀不符 2）。"""
+    try:
+        pop, now = _open_population(args)
+    except (OSError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    if (why := _gate(args, pop)) is not None:
+        print(why, file=sys.stderr)
+        return 2
+    kinds = [k.strip() for k in args.boundary.split(",") if k.strip()]
+    bad = [k for k in kinds if k not in boundary_replay.KINDS]
+    if args.replay_switch_boundary and bad:
+        print(f"--boundary 只認 {','.join(boundary_replay.KINDS)}：{bad}", file=sys.stderr)
+        return 2
+    handoff = Path(args.handoff_dir) if args.handoff_dir else Path.home() / ".autosdd" / "handoff"
+    live = pop is None
+    if live:
         pop = load_population(base, args.since_days)
     if (args.replay_plan or args.switch_metrics) and "ctl" not in pop:  # W5：決策重放／M-C 的輸入
-        pop["ctl"] = ctl_load.load_ctl(Path(args.handoff_dir) if args.handoff_dir
-                                       else Path.home() / ".autosdd" / "handoff", trace_file.parent)
+        pop["ctl"] = ctl_load.load_ctl(handoff, trace_file.parent)
+    if live and (args.dump_population or args.replay_switch_boundary):
+        popv2.extend(pop, base, args.since_days, now, handoff, trace_file.parent)
     if args.dump_population:
         write_population(pop, Path(args.dump_population))
         print(f"母體快照已寫：{args.dump_population}")
-    traces = _jsonl(trace_file)
+    # M-K6／M-C4 只看近 N 天（痕跡檔是全史）；窗口錨＝時間錨，不吃牆鐘
+    traces = sk.in_window(_jsonl(trace_file), args.since_days, now)
     body: dict = {}
+    if args.replay_switch_boundary:
+        body["replay_switch_boundary"] = _replay_boundary(args, pop, traces)
     if args.replay_plan:
         body["replay_plan"] = sc.replay_plan(pop)
         ctl_load.print_replay_plan(body["replay_plan"], {
@@ -277,11 +375,15 @@ def run(args, base: Path, trace_file: Path) -> int:
     if args.switch_metrics:
         oldwin = _jsonl(Path(args.oldwin_file) if args.oldwin_file
                         else trace_file.parent / "oldwin" / "events.jsonl")
-        body["metrics"] = sk.switch_metrics(pop, traces, oldwin)
+        body["metrics"] = sk.switch_metrics(pop, traces, oldwin, now)
         print_metrics(body["metrics"], pop)
         body["ctl"] = sc.switch_ctl_metrics(pop, [dict(r, _at=ctl_load._epoch(r.get("at")))  # noqa: SLF001
                                                   for r in traces])
         ctl_load.print_switch_ctl(body["ctl"])
+        if live:  # M-C2′ 要讀檔案路徑（快照不存）⇒ 只有讀逐字稿的即時模式量得到
+            body["m_c2"] = sc.m_c2(supervision_load.load_sessions(
+                base, args.since_days, _clipped_light(now, args.now), now), ctl_load.OLD_DATA)
+            ctl_load.print_c2(body["m_c2"])
     if args.calibrate_quotawall:
         burn = _jsonl(Path(args.burn_file) if args.burn_file
                       else trace_file.parent / "quota_burn.jsonl")

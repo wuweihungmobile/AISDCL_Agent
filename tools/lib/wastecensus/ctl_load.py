@@ -195,22 +195,37 @@ def _q(x) -> str:
     return "—" if x is None else str(x)
 
 
-def print_ctl(got: dict) -> None:
-    w1, c1, c2, c6 = got["m_w1"], got["m_c1"], got["m_c2"], got["m_c6"]
+def print_w1(got: dict) -> None:
+    """監督表第一行起：M-W1a（子代理口徑）、M-W1b（背景 shell，參考）、舊口徑上界。"""
+    w1 = got["m_w1"]
     fixed, bound = w1["corrected"], w1["upper_bound"]
-    print(f"   M-W1（修正，讀真實憑證）無看管區間：{fixed['n']} 筆合計 "
-          f"{fixed['total_hours']} 小時；"
-          f">30 分 {fixed['gt_30min']} 筆、>60 分 {fixed['gt_60min']} 筆、最大 "
-          f"{fixed['gap_min'].get('max')} 分（憑證區間 {w1['credential_spans'] or '無'}）")
+    a, b = fixed["w1a"], fixed["w1b"]
+    print(f"   M-W1a 子代理無看管區間（讀真實憑證，剔除額度牆／使用者中斷收尾）：{a['n']} 筆合計 "
+          f"{a['total_hours']} 小時；>30 分 {a['gt_30min']} 筆、>60 分 {a['gt_60min']} 筆、最大 "
+          f"{a['max_min']} 分；剔除 {fixed['excluded'] or '無'}（憑證區間 "
+          f"{w1['credential_spans'] or '無'}）")
+    print(f"   M-W1b 背景 shell 等待（非子代理，參考）：{b['n']} 筆合計 {b['total_hours']} 小時；"
+          f">30 分 {b['gt_30min']} 筆、最大 {b['max_min']} 分；對帳：不認 watch 憑證的舊修正版 "
+          f"{fixed['w1b_before_watch_credential']['n']} 筆／"
+          f"{fixed['w1b_before_watch_credential']['total_hours']} 小時")
     print(f"   M-W1（{bound['label']}）：{bound['n']} 筆／{bound['total_hours']} 小時、>30 分 "
           f"{bound['gt_30min']} 筆——只當上界、不與修正版相減（口徑不同）")
+
+
+def print_c2(c2: dict) -> None:
+    print(f"   M-C2 接續完整度：手貼 {c2['pasted']}／{c2['n_interactive']}"
+          f"（{_q(c2['paste_pct'])}%；"
+          f"目標 ≤5%）；機器交接開場 {c2['machine_start']} 個 session，M-C2′ 第一小時回頭讀舊資料"
+          f"（排除本包／本包 sidecar／dispatch sidecar）中位 {_q(c2['reread_median'])}"
+          f"（舊口徑含必讀 {_q(c2['reread_median_incl_own'])}）、非零 {c2['reread_nonzero']}")
+
+
+def print_ctl(got: dict) -> None:
+    c1, c6 = got["m_c1"], got["m_c6"]
     print(f"   M-C1 A4 回歸：封存後派工被冷叫醒推回 {c1['after_seal_work']}／推回 {c1['blocks']}"
           f"（分母 exempt {c1['exempt']}；W1 後回歸 {_q(c1['regression'])}；目標 0）"
           f"{'（' + c1['note'] + '）' if c1['note'] else ''}")
-    print(f"   M-C2 接續完整度：手貼 {c2['pasted']}／{c2['n_interactive']}"
-          f"（{_q(c2['paste_pct'])}%；"
-          f"目標 ≤5%）；機器交接開場 {c2['machine_start']} 個 session，第一小時回頭讀舊資料中位 "
-          f"{_q(c2['reread_median'])}、非零 {c2['reread_nonzero']}")
+    print_c2(got["m_c2"])
     print(f"   M-C6 無人窗口子代理被終止：{c6['killed']} 件／{c6['sessions']} 個 session（目標 0）")
 
 

@@ -32,6 +32,7 @@ import quota_gate  # noqa: E402
 import quota_policy  # noqa: E402
 import quota_ruling as QR  # noqa: E402
 import sentinel_lifecycle as SL  # noqa: E402  # 模組級圍籬原語（判決取數會寫額度快取／痕跡）
+from _platform_helpers import fence_background_claude, no_claude_procs_child_env  # noqa: E402
 
 from lib.sessionctl import qw_plan, ruling_io  # noqa: E402
 
@@ -329,8 +330,12 @@ class _Fenced(unittest.TestCase):
                "TMP": str(self.tmp), "TMPDIR": str(self.tmp),
                "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp / "cache"),
                "CLAUDE_CONFIG_DIR": str(self.tmp / "claude"), "AUTOSDD_SESSION_SWITCH_MODE": "auto"}
+        # Q-E 圍籬：額度牆 n_live 不數本機真在飛的 `claude -p`（並行代理會把判決推成 NODISPATCH）；
+        # 行程內走 mock 縫，子行程（CLI E2E）走 sitecustomize 縫
+        env.update(no_claude_procs_child_env(self.tmp))
         self.enterContext(mock.patch.dict(os.environ, env))
         self.enterContext(mock.patch.object(tempfile, "tempdir", str(self.tmp)))
+        fence_background_claude(self)
 
 
 class GatherTest(_Fenced):
@@ -902,7 +907,8 @@ class SingleHouseLockE2ETest(unittest.TestCase):
         for path in (_REPO_ROOT / "tools").glob("*.py"):
             shutil.copy2(path, root / "tools" / path.name)
         (root / "tools" / "tests").mkdir()
-        shutil.copy2(Path(__file__), root / "tools" / "tests" / Path(__file__).name)
+        for name in (Path(__file__).name, "_platform_helpers.py"):  # 沙盒要能 import 共用夾具
+            shutil.copy2(Path(__file__).parent / name, root / "tools" / "tests" / name)
         planted = root / "tools" / "lib" / "zz_private_peek.py"
         planted.write_text("import quota_gate\n\n\ndef peek(now):\n"
                            "    return quota_gate.read_quota(now)\n", encoding="utf-8")

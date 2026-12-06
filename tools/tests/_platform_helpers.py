@@ -283,6 +283,57 @@ def ps_utf8_command(snippet: str) -> str:
     return PS_UTF8_PRELUDE + snippet
 
 
+def hermetic_quota_env(tmp: Path) -> dict[str, str]:
+    """子行程（hook／CLI）用：額度快取與憑證目錄圍到 tmp 內的空目錄，回要併入 env 的 dict。
+
+    WHY（Q-E）：預設取數讀 `~/.autosdd` 的真快取、快取過期再拿真憑證外呼真端點；本機真額度
+    在 PARK／端點 429 時，子行程判決隨機翻面（Stop 推回與保溫 ping 全變形）。空快取＋無憑證
+    ＝量不到＝判決確定。凡新寫「真行程跑 hook／CLI 又不是在測額度」的測試，env 一律先併這份。
+    """
+    cache, claude = Path(tmp) / "quota-cache", Path(tmp) / "claude-home"
+    cache.mkdir(parents=True, exist_ok=True)
+    claude.mkdir(parents=True, exist_ok=True)
+    return {"AUTOSDD_QUOTA_CACHE_DIR": str(cache), "CLAUDE_CONFIG_DIR": str(claude)}
+
+
+_NO_CLAUDE_PROCS_SITE = (
+    "import subprocess\n"
+    "_real_run = subprocess.run\n\n\n"
+    "def _run(cmd, *args, **kwargs):\n"
+    "    text = ' '.join(map(str, cmd)) if isinstance(cmd, (list, tuple)) else str(cmd)\n"
+    "    if 'Win32_Process' in text or 'ps -axo' in text:\n"
+    "        return subprocess.CompletedProcess(cmd, 0, stdout='', stderr='')\n"
+    "    return _real_run(cmd, *args, **kwargs)\n\n\n"
+    "subprocess.run = _run\n")
+
+
+def no_claude_procs_child_env(tmp: Path) -> dict[str, str]:
+    """子行程用：該行程的行程列舉（Windows `Win32_Process`／POSIX `ps -axo`）一律回空表，
+    額度牆 `n_live` 數不到本機真在飛的 `claude -p`。做法＝tmp 內放 `sitecustomize.py` 並排進
+    `PYTHONPATH` 最前（子行程無法接 mock，只剩這條縫；只攔列舉指令，其餘外呼照舊）。"""
+    site = Path(tmp) / "no-claude-procs-site"
+    site.mkdir(parents=True, exist_ok=True)
+    (site / "sitecustomize.py").write_text(_NO_CLAUDE_PROCS_SITE, encoding="utf-8")
+    import os
+
+    return {"PYTHONPATH": os.pathsep.join(
+        p for p in (str(site), os.environ.get("PYTHONPATH", "")) if p)}
+
+
+def fence_background_claude(case: unittest.TestCase) -> None:
+    """行程內測試用：額度牆 `n_live` 不得數到本機真在飛的 `claude -p`（並行代理會把判決推成
+    NODISPATCH）。列舉縫＝`qw_plan.procstop.list_processes`；行程列舉快取前後都作廢。"""
+    from unittest import mock
+
+    from lib.sessionctl import qw_plan
+
+    fence = mock.patch.object(qw_plan.procstop, "list_processes", lambda *_a, **_k: [])
+    fence.start()
+    case.addCleanup(fence.stop)
+    qw_plan.drop_proc_cache()
+    case.addCleanup(qw_plan.drop_proc_cache)
+
+
 # `#` 只在引號外、且位於行首或這些字元之後才算註解起點（避免誤剝 `$#`、`c#`）。
 #
 # 收尾字元集合含右括號類與引號類（ground truth＝pwsh 7 parser 的 Comment token；`c#`／`$#` 等要保

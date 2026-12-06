@@ -1,0 +1,98 @@
+{
+ "population_schema": 2,
+ "dumped_at": "2026-11-20T10:47:47+08:00",
+ "decision_at": "2026-11-20T10:47:40+08:00",
+ "verdict_now": "2026-11-20T10:47:47+08:00",
+ "sessions": [
+  {
+   "sid": "4a45bc75-afdb-4e86-82de-be508230e99b",
+   "interactive": true,
+   "records": [
+    {
+     "ts": "2026-11-20T02:47:40.806+00:00",
+     "type": "assistant",
+     "uuid": "7c9a8d1f-0310-406c-bf81-c663b029b44e",
+     "msg_id": "msg_011ChDR6xbx6vU6WurshxMQR",
+     "usage": {
+      "input": 4,
+      "output": 778,
+      "cache_read": 327408,
+      "cache_creation": 2194
+     },
+     "tools": []
+    },
+    {
+     "ts": "2026-11-20T02:47:40.922+00:00",
+     "type": "user",
+     "uuid": "99677546-55f0-4a5e-a322-f76f1afd9235",
+     "meta": true,
+     "textlen": 309
+    },
+    {
+     "ts": "2026-11-20T02:47:40.922+00:00",
+     "type": "attachment",
+     "uuid": "218a3992-c690-48a5-a8d6-5c7983dadb90",
+     "attachment_type": "hook_blocking_error"
+    },
+    {
+     "ts": "2026-11-20T02:47:40.924+00:00",
+     "type": "attachment",
+     "uuid": "1df02c41-b4fe-4ec7-a276-22d0be226bee",
+     "attachment_type": "hook_system_message",
+     "hook_event": "Stop"
+    },
+    {
+     "ts": "2026-11-20T02:47:40.941+00:00",
+     "type": "attachment",
+     "uuid": "d51db207-4b22-4e9b-b46a-f71b2e732185",
+     "attachment_type": "hook_success"
+    },
+    {
+     "ts": "2026-11-20T02:47:40.943+00:00",
+     "type": "attachment",
+     "uuid": "ad126aaf-ab4e-4a7a-bf30-9666997adf23",
+     "attachment_type": "hook_system_message",
+     "hook_event": "Stop",
+     "watching": true
+    },
+    {
+     "ts": "2026-11-20T02:47:40.944+00:00",
+     "type": "system",
+     "uuid": "7159bb14-4404-448d-a19a-79c5fe94b6f2",
+     "subtype": "stop_hook_summary"
+    },
+    {
+     "ts": "2026-11-20T02:47:41.010+00:00",
+     "type": "api-request"
+    },
+    {
+     "ts": "2026-11-20T02:47:43.119+00:00",
+     "type": "assistant",
+     "uuid": "684b99c0-0de1-4fff-b287-4a2948367dc3",
+     "msg_id": "msg_011ChDR7gTsmiMEZhWzNGH4T",
+     "usage": {
+      "input": 2,
+      "output": 495,
+      "cache_read": 329602,
+      "cache_creation": 1412
+     },
+     "tools": []
+    }
+   ]
+  }
+ ],
+ "agents": [
+  {
+   "first_ts": "2026-11-20T02:42:11.500Z",
+   "last_ts": "2026-11-20T02:58:49.790Z"
+  },
+  {
+   "first_ts": "2026-11-20T02:46:43.467Z",
+   "last_ts": "2026-11-20T03:02:52.112Z"
+  },
+  {
+   "first_ts": "2026-11-20T02:45:32.885Z",
+   "last_ts": "2026-11-20T02:49:40.406Z"
+  }
+ ]
+}

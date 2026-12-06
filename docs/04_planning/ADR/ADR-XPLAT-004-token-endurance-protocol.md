@@ -555,6 +555,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 
 ### 2.13.2 D2 無人選路：量「續跑成本」不量檔案大小（已落地）
 
+> 🔴 【v2.1.32 註記】本節的選路與 §2.19 的 F4 只管「快取已冷／硬線」；快取仍熱、未達硬線時的「邊界成本換手」（C 列）另見 §2.20，不改本節判準。
+
 **判準**（任一成立 ⇒ FRESH；理由字串逐條列出命中者，皆不成立 ⇒ RESUME）：
 
 | 規則 | 資料來源（讀檔、零 token） | 預設門檻 | 缺值時 |
@@ -1099,6 +1101,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 
 #### 2.18.1 決策
 
+> 🔴 【v2.1.32 註記】監督閘與 watch 的叫醒源依賴「回合結束」；主控停在 AskUserQuestion 時回合不結束、通知只進佇列（2026-11-20 4a45bc75 實例 418.9 分）。有在飛代理時 AskUserQuestion 改由 PreToolUse 擋下、收尾守衛改推代決，見 §2.21；本節決策不變。
+
 - **D1 監督（`watch.py`、`supervise.py`）**：派出背景子代理的同一回合，主控掛 `python tools/sessionctl.py watch`（`run_in_background`、輸出導檔）——它是 harness 追蹤的背景 shell，結束即以 task-notification 叫醒主控，是文件有依據的「主控閒置時叫醒它」載具（本節否決所有外部行程叫醒方案）。輪詢純讀檔、零 token；第一個成立的事件即印判決與處置表對應列、末行 `WATCH_VERDICT=<事件>` 並以 rc 0 結束（原「表定 rc」2～6 於 DEF-200-622 取消，見 §2.19.1 D8）。事件先後＝quota ＞ budget ＞ stall ＞ overrun ＞ all_done ＞ keepwarm。門檻三鍵（stall 下限、單支牆鐘、單支上下文只准下修）在 `quota_policy_env.ENV_SPEC`／`switch.py`；**keepwarm 原為常數、不開 env**（🔴 v2.1.22 起保溫點＝主控最後一筆帶 usage 的 assistant 記錄＋`AUTOSDD_KEEPWARM_MINUTES`〔出廠 45、只准下修〕，見 §2.19 D3；無人窗口取 harness 背景等待上限減餘裕）。stall 不判「最後一筆為 end_turn」的代理（它在等自己的背景 shell）。quota 重用 `park.prepare_hits`（原始讀數，不吃配速床墊高）。**憑證**：主證＝Stop payload `background_tasks` 內 running 的 `sessionctl.py watch` shell（harness 自己作證「它結束會叫醒我」），副證＝心跳檔新鮮（判卡死）；payload 無該欄的舊 harness 退回 pid＋心跳；例外一律視為有效（fail-open）。**監督閘**（Stop）：有在飛子代理 ∧ 憑證非有效 ⇒ 推回一次並指路 watch（背景 shell／workflow／monitor 不觸發）；有效時改出「看管中」字樣；PreToolUse（Agent／Task）放行時沒有新鮮心跳附一行提醒。`sessionctl status` 多一行「監督」（只能用心跳副證）。
 - **D2 封存閘（`seal.py`；取代 `converge._converge_stop`）**：Stop 時無在飛代理 ∧ 主控上下文 ≥ R1（直接量逐字稿，不依賴 `.advised` 閂鎖；🔴 v2.1.22 起門檻改硬線 HARD、R1 退役，見 §2.19 D1）∧ 尚未交棒 ∧ 封存無效 ⇒ 推回一次，要求寫主控層後 `handoff --finalize`。**`--finalize` 升級為封存**：主控層驗不過 ⇒ rc≠0、什麼都不寫；通過 ⇒ 重建機械層（主控層原文逐字保留）→ 全部真人提示全文寫 `<包 stem>.prompts.md` → 最後才寫 `<包 stem>.sealed`。**封存效期（裁決 A-1）**：封存有效 ⇔ 封存戳之後主逐字稿沒有「工作」（主控非唯讀 tool_use；唯讀集合 Read／Grep／Glob，判準 `transcript_activity.worked_since`），否則 ≥R1 的熱快取短追問會每回合被推回。**已交棒判準（E-HD-1；`seal.handed_over`，單一家）**：最新包已寫完 ∧〔已 ack ∨ 痕跡有該包的 `session_switch_spawned`〕——包一被 ack 就變 `acked`，舊判準只認 `live` 會讓已交棒的 session 被當成沒交棒；封存閘對已交棒放行，PreToolUse 收斂閘對已交棒 session 仍擋派工但訊息改為「已交棒，請到新視窗」。**冷叫醒閘前提（E-CW-1；`seal.wake_package`）**：已交棒，或「`.sealed` 存在且包仍 live」；只寫完主控層不算——代理仍在飛時先備好包、等交卷親驗才封存是合理路徑，不該被叫去砍代理。Stop 兩組以「有無在飛子代理」互斥：有 ⇒ 冷叫醒閘優先、其次監督閘；無 ⇒ 冷叫醒閘優先，否則封存閘與 park 合併成一則（先封存再 park；v2.1.22 起再加保溫閘，次序 封存→park→保溫，見 §2.19 D3）。
 - **D3 轉送（`forward.py`；hook 只有 `UserPromptSubmit` 分支，零判準）**：路徑一（冷窗轉送）——最新包 live、已封存、尚未 spawn，且本 session 快取已冷（`cachestate`）∧ 提示可轉送（`transcript_activity.is_forwardable_prompt`；機器注入前綴永不擋、`<pasted_content` 長貼可轉；裁決 A-6 把「交接包收錄用 `is_machine_prompt`」與「轉送用 `is_forwardable_prompt`」拆開，後者判不出來不轉）∧ 非 `留：` 前綴 ∧ 沒有 `session_crons`（Stop 時記錄；讀不到＝當作有 ⇒ 不轉送）∧ Windows ∧ 模式 auto ∧ spawn 前置 OK ⇒ 補寫 sidecar（裁決 A-2，封存後才打的真人提示不漏）→ 原文逐字落檔 → `handoff.spawn(extra_prompt_file=, wait_seconds=)` → `decision:block` 擋下舊窗該則並說明；spawn 失敗、行程未見、落檔失敗一律放行、原文檔保留。路徑二（已交棒告知，M-F3 改判）——包已 spawn／ack 的舊窗收到真人提示 ⇒ 新視窗活著且 auto 時擋下並說「本視窗已交棒」、存原文；否則放行並附一行現況。**不上鎖**：`留：` 前綴永遠放行。**熱快取不轉送**（留原地較便宜）。成本條件由「已封存」蘊含（封存門檻 R1 遠大於新 session 起步成本），不另設門檻。
@@ -1179,6 +1183,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 
 #### 2.19.1 決策（掌舵者裁決後的落地版；與 DES §4.4 軟線／hold 草案牴觸處從本節）
 
+> 🔴 【v2.1.32 註記】D1「只留硬線，不設軟線、不做 hold」自 2026-12-05 起**被 §2.20 部分再開**：硬線不變，另加「邊界成本換手」C 列（成本線、不是大小線）與 `sessionctl hold`；D2 F4、D3 保溫、D5～D8 不變。再開 WHY 與掌舵者 T1 推翻權見 §2.20.4。原決策文字保留作史料。
+
 - **D1 只留硬線，不設軟線、不做 hold**（掌舵者 D-1＝③、D-2）：換 session 的上下文線只剩 `AUTOSDD_SWITCH_HARD_CTX_TOKENS`（出廠值現查；低於觀測到的流程內 autocompact 最小點 881,938，只准下修）。到線 ⇒ PreToolUse 擋 `Agent`／`Task`／`Workflow`、Stop 封存閘推回、PostToolUse 出聲；**不再要求「已出聲」**（舊收斂閘的前置）。25 萬固定換手（原 R1）與「上次續跑寫入 ≥10 萬 ⇒ FRESH」（原 R3）**退役**：`AUTOSDD_SWITCH_R1_CTX_TOKENS`／`..._R3_CACHE_CREATION_TOKENS` 出廠值移除，有設值只出聲「已退役」、不生效、不拋（舊 `.env` 不壞）。R2（壓縮 ≥2 次 ⇒ 續跑改 FRESH）保留——它是品質訊號。
 - **D2 F4 成本選路（取代 R1／R3，只在快取已冷後判）**：`costmodel.fresh_is_cheaper`＝`W_CC1·c > F·(1+q)`（`W_CC1`＝2.0；F、q 出廠值現查 `AUTOSDD_SWITCH_FRESH_COST_UNITS`／`AUTOSDD_SWITCH_CONTEXT_VALUE_Q`；`q`＝失去上下文的品質損失係數、治理決定）。快取仍熱 ⇒ 不判（讀價必小於 F）；量不到 ⇒ 當熱（FRESH 的代價是丟上下文）。消費端：無人續跑選路 `switch.fresh_reasons`、UserPromptSubmit 冷窗轉送（`forward.py` 條件 10：冷但續跑較便宜 ⇒ 留原視窗並顯示原因）。`handoff.advise_once` 的出聲判準走硬線（`fresh_reasons(advise=True)`），與快取冷熱無關。
 - **D3 主控保溫 `sessionctl keepwarm`（`keepwarm.py`）**：截止＝主控**最後一筆帶 usage 的 assistant 記錄**＋`T_kw`（`AUTOSDD_KEEPWARM_MINUTES`，出廠 45、只准下修、下限 15；不是任何程序的啟動時刻）；末行 `KEEPWARM_VERDICT=ping|cap|skip`（三者一律 rc 0；原 rc 6／7 於 DEF-200-622 取消，見 D8）。保溫帳 `trace_dir()/keepwarm/<sid>.json` 記 `pings`，真人提示一出現歸零；上限 `n*` 依 F1（ski-rental，約 9～10 次）。不掛的情形：無人窗口、模式非 auto、`AUTOSDD_KEEPWARM_OFF`、已交棒、park 標記有效、上下文低於 `AUTOSDD_KEEPWARM_MIN_CTX_TOKENS`。**Stop 保溫閘**（`converge` 合成，次序 封存→park→保溫）：無任何 running 背景任務 ∧ 非不掛情形 ∧ `pings < n*` ⇒ 推回一次。**冷叫醒閘**：已交棒照舊全停；只封存、在等掌舵者 ⇒ `sessionctl.py keepwarm` shell 豁免（`seal.handed_over` 判）。`watch` 的保溫點改用同一錨點函式。
@@ -1199,6 +1205,147 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 - F、q、`P_FIX` 為量測／治理值，不當常數。**量測端（R216 WP-G）已實作**：`python tools/probe/waste_census.py --switch-metrics`（M-K1～M-K6）、`--replay-switch`（重現 DES §7 全表：P1 保溫／P3 F4 選路／P4b 軟線掃描〔史料〕／S1 冷續棒／S2 分段等待）、`--calibrate-switch`（F、B、N_lo、P_fix 建議值＋`autosdd_resume_cost.jsonl` 驗 F4 前提）；判準在 `tools/lib/wastecensus/sections_keep.py`、I/O 在 `keep_load.py`，母體可存快照 JSON（`--dump-population`／`--population`，CI 無真逐字稿時用）。當日對帳：M-K1 21 件／7,362,729 tok、M-K2 9 次、M-K3 77 件／31,263,469 tok、M-K4 146 件／70,155,830 tok、P1 14,725,458→7,069,932（保溫 86 次）、S2 39,079,336→6,017,201，皆與 DES §7 逐位相符；P3／P4b／S1 差異＝母體多一支交接包開場 session（F 中位 480,734→467,949，n 23→24）與 `annotate.units` 對「分層未標」寫入記 1.25 而 DES 腳本記 2.0（F_a 差 6 單位），已逐項核過。M-K5 的 P_fix 目前只有 waitfor／少量 keepwarm 回合的實測，keepwarm 痕跡 0 筆＝尚無資料（不是好消息）。
 - 🔴 **仍未結（不得宣稱已驗）**：E2E-SS-05（上線 14 天後 M-K2＝0；`--switch-metrics` 已能量，等時間）；park RESUME 路「到點真的開出 `claude -r` 互動視窗並續寫原逐字稿」（受 folder trust 限制且禁開窗；選路、痕跡、失敗 handback 已由真排程＋真行程驗，RealVerify RV-PR1／PR2，開窗那一步〔OI-20261120-009〕待掌舵者目視 V-SS5）。
 - 立案缺陷：DEF-200-613（watch 額度條件一掛上即觸發）、DEF-200-614（reset 抖動閂鎖）、DEF-200-615（監督憑證字面子字串比對落空；§2.18.3 的 P6H F5 理論洞由此轉實例並已修）、DEF-200-612（缺真機自驗載具）、DEF-200-617（自續跑被判已交棒，D7）、DEF-200-618（reset 抖動邊界無測試釘住）；座標見缺陷帳本。
+
+### 2.20 邊界成本換手與機械執行、交接完整性（2026-12-05；規格階段，未實作；缺陷 DEF-200-691）
+
+> 設計全文＝本節（不另立 DES；最小文件集）；方案來源＝Architect 報告 ARCH-SW（會話暫存檔，數字標〔Architect 報告〕，引用前重跑）；驗收契約＝`docs/03_testing/contracts/TCS-AutoSwitch-20261205.md`（REQ-AS-01～15、E2E-AS-01～21）；上游需求＝PRD v2.1 修訂表 v2.1.32 列。數字一律現查：`python tools/lib/quota_policy.py --print-env-example`、`python tools/probe/waste_census.py --switch-metrics --since-days 14`。
+
+#### 2.20.0 立案與暴露證據（守衛面准入：三取一，三者皆成立）
+
+- **掌舵者原話**（2026-12-05，sid 9d9d3c66 第 4 問；同句 2026-11-22、11-28 已立案，自 11-22 起每輪重貼）：「自動化機制會適時的自動切換新Sesseion嗎?若不會,請設計自動切換新Sesseion演算法, 並且做好新Session的接續機制, 不要遺漏必要資訊! ==> 請Architect / SA / SD / QA 四方專家進行規劃，分析，設計，實作」。
+- **非構造性逐字稿**〔Architect 報告〕：14 天主控 13 支，硬線 850,000 類觸發 0 次（最大峰值 816,486）；痕跡 `switch_advise`、`converge_block`、`seal_stop_block`、`switch_plan` 皆 0；14 天 spawn 5 次中手動 3、park 1、轉送 1；`switchplan.decide` 唯一呼叫端是手動 `sessionctl status`（`statuscmd.py:74`）⇒ M-C4＝0。成本面：上下文超出新 session 穩態 B＝150K 那一段的讀取溢價合計 65,782,800 單位，占主控加權總量 132,537,873 的 49.6%；e58a7f3a 長到 602,966 仍靠掌舵者一句「明天我可以自己跑新Sesseion, 請寫切換任務書給我」才交接。再開症狀：M-S2 手貼接續 3／14＝21.4%（目標 ≤5%）、TH-5 升級條件同窗成立（M-K1 6 件、M-K2 1 次、M-C5 2）。
+- **真實語料命中**：Architect 當回合實跑 `handoff_build._pad_files("9d9d3c66-…")` 回「找不到」（新版 harness scratchpad 目錄型態為 `…\Temp\claude\s\<數字>\scratchpad`，舊碼 glob `claude/*/<sid>/scratchpad` 量不到）；同函式對舊佈局 e58a7f3a 回 191 檔。
+
+#### 2.20.1 決策
+
+- **D1 C 列「邊界成本換手」（`switchplan.decide` 新增一列；ski-rental 形）**：epoch 起點 e＝session 開始／壓縮（`c_i < 0.6·c_{i−1}` 或 `compact_boundary`）／換手後新 session；`A(t) = Σ_{i=e..t} 0.1·max(0, c_i − B)`（只算主控執行緒、`message.id` 去重）；`R = F·(1+q_b)`；**C 到期 ⇔ `A ≥ R` ∧ `c−B ≥ B/3` ∧ 安全邊界成立（D2）**。不看上下文大小本身——大但很快結束的 session 累積不到 A；對任何未來，總成本不超過事後最優的 2 倍。參數：`B`＝150,000（新鍵 `AUTOSDD_SWITCH_STEADY_CTX_TOKENS`）、`F`＝480,000（既有 `AUTOSDD_SWITCH_FRESH_COST_UNITS`）、`q_b`＝2.0（新鍵 `AUTOSDD_SWITCH_BOUNDARY_Q`；治理值，與 F4 的 `q`＝1 分開——熱邊界的上下文正在被使用，價值高於冷回來時）、`B/3` 寫在 `costmodel`（避免動 `switchplan` 常數集合鎖 AT-CTL-48）、防抖 30 分沿用、模式新鍵 `AUTOSDD_SWITCH_BOUNDARY_MODE=auto｜notify｜off`（`AUTOSDD_SESSION_SWITCH_MODE` 仍是總開關；值域與方向鎖見 TCS §1.1.2：B 下限 1000、q_b 下限 0，兩者環境覆寫只准下修）。列序 G0（無人／off）→ G1（已交棒）→ W（額度牆）→ D（防抖）→ H（硬線，不變）→ **C** → F／F′（冷 F4，不變）→ **C 抑制回覆** → K（保溫）→ Z。`Inputs` 加 `premium`、`hold`、`k1_pending`、`boundary_mode` 四欄（由 `switchfacts` 讀；`boundary_mode` 讀 `AUTOSDD_SWITCH_BOUNDARY_MODE`，非 Windows 一律填 `notify`；`switchplan` 仍是葉模組）；`Action` 值域不新增。**C 列語意（寫死，TCS REQ-AS-02 同文）**：到期條件（`A ≥ R ∧ c−B ≥ B/3`）成立時依序判抑制項：`k1_pending`→`STAY k1_pending`；`hold`→`STAY hold`；`agents>0`→`STAY boundary_drain`；`NODISPATCH`→`STAY boundary_quota`；全無抑制→`SWITCH_NOW boundary`（W 列已先回的 `WAIT_RESET`／`PARK`／`HALT_WEEKLY` 不到 C，reason 沿用）。`SWITCH_NOW` 直接回；抑制決策**先暫存、續評 F／F′**（F4 優先、判準逐字不變——hold／k1 不改冷路行為，與「hold 不影響硬線」同理；此為既有 F4 行為的保留，非新增風險），F／F′ 皆未命中才回暫存的抑制決策，**取代 K 與 Z**（到期被擋的 session 不落到 `keepwarm`／`ok`）。`notify`（總開關或 `boundary_mode`）⇒ 所有 C 列 reason 加既有 `"(notify)"` 字尾；`boundary_mode=off` ⇒ C 列不評（F4／K／Z 照舊）。快取冷熱皆可判 C；`ctx` 或 A 量不到 ⇒ C 列不評（偏續跑）。**硬線 HARD、F4、保溫判準逐字不變。**
+- **D2 安全邊界八條（全部成立才執行 C；條件×掛點矩陣＝TCS §1.1.1，唯一真相源，本節只列條文）**：①互動窗口（非 `AUTOSDD_UNATTENDED`）、模式 auto、守衛未關；②無在飛背景子代理（Stop 讀 payload `background_tasks`、PreToolUse 用 `roster.running`；到期但有在飛代理 ⇒ 不擋、不推回，只附一行提示，最後一支交卷後的下一個派工或 Stop 即成立，不另設 pending 標記）；③無 running 背景 shell（merge／push／ci_wait／realverify 須先結束；依設計掛著的 keepwarm／watch 由推回文案要求先 TaskStop）；④工作樹乾淨或 HEAD 有 `*-wip-preserved`（沿用 spawn 前置）；⑤非已交棒、已過防抖；⑥**無 K=1 待決**（主控最後一則 assistant 文字含 SI 卡核心區標記 `--- 以下不計入核心區 ---` 且其後無真人提示 ⇒ 自動 hold；DEC 只認掌舵者在本視窗親打，轉走即失效）；⑦無 `hold`（`sessionctl hold --why "<≥8 字>"`；到下一則真人提示自動失效或 `--off`；不設時間上限〔2026-11-18 D-2 註記〕；不影響硬線；無人窗口下 rc 4、不寫狀態檔、痕跡 `hold_refused`）；⑧額度判決為 CONTINUE（或量不到；WAIT_RESET／PARK／HALT 交 park／keepwarm，撞牆前換新是白付 F）。
+- **D3 執行面：決策交給 hook 算，由 hook 強制；模型只做不可取代的一步（寫主控層）**。所有點經 `switchexec.verdict(payload, point)` → `switchplan.decide`，落 `switch_plan` 痕跡：①PreToolUse（Agent／Task／Workflow，主控）C 到期 ∧ 無在飛代理 ⇒ rc 2 擋，被擋 `tool_input` 原文落 `<包 stem>.dispatch-<n>.json`、確保機械層、寫 `<sid>.switch_due`（origin＝dispatch）；②Stop（無在飛代理）C 到期 ∧ 未有效封存 ⇒ 推回一次，併入既有合成（次序 封存→park→保溫，C 到期時不推保溫）；③Stop（任何次，含 `stop_hook_active`）已有效封存 ∧ `switch_due`(dispatch) ∧ 未 spawn ∧ 前置通過 ∧ 無 running 背景任務 ⇒ **備援**：detached 行程執行 `handoff --spawn <包> --origin stop_fallback`（CREATE_NO_WINDOW；碼住 `tools/lib/sessionctl/switchexec.py`，不在 hooks 目錄，避開 `ConsoleFreeSpawnTest`），hook rc 0、不阻斷；失敗留痕＋桌面告警交轉送兜底；**不改 `settings.json` 的 Stop timeout 15 秒**（spawn 等新逐字稿最多 30 秒，故 Stop 端不能同步 spawn）；④UserPromptSubmit 已有效封存 ∧ C 到期（不論冷熱）∧ 非 K=1 待決 ∧ 非 `留：` ⇒ 轉送（沿用 `forward._forward_verdict` 條件 6～9；熱快取分支改用新文案「本視窗上下文已超過邊界成本……」，不沿用寫死「快取已冷」的冷文案）；⑤keepwarm／Stop：`pings ≥ n*` ∧ `c >` F4 臨界 ∧ 未封存 ⇒ 推回預封存（修 TH-5「F′ 無載具」）；封存且 C 到期後 keepwarm `skip=switch_due`；⑥非 Windows／notify ⇒ 只出聲＋推回封存，不擋派工、不 spawn（鐵律三：無已驗證的開窗載具）。累積器用增量狀態檔 `trace_dir()/switch/<sid>.premium.json`（offset、A、prev_ctx、epoch），只讀新增位元組；寫不進 ⇒ 每次全掃，逾時放行。
+- **D4 hold 與 K=1 自動 hold**（見 D2 ⑥⑦）；hold 是「本任務需要上下文」的宣告（回應掌舵者 2026-11-18「有些任務需要上下文」）。
+- **D5 交接完整性：必要資訊定為 17 項（現況缺 6 項：N2、N4、N5、N7、N13、N14，加 N16 新需求）**：
+
+| # | 項目 | 現況 | 落點／動作 |
+|---|---|---|---|
+| N1 | 掌舵者本 session 全部原話＋鏈上前棒原話 | ✅ `.prompts.md`、第 13 欄 | — |
+| N2 | 每則提示的處置（已答／進行中／已代決／待掌舵者） | ❌ | 主控層新節〈提示對帳〉＋finalize 逐則覆蓋檢查 |
+| N3 | 在飛／被切代理、任務書、輸出 | ✅ 第 12 欄 | finalize 要求主控層逐一交代 |
+| N4 | 背景 shell 與輸出檔 | ❌ | 新第 15 欄（payload `background_tasks`／`claude/<hash>/<sid>/tasks/*.output`） |
+| N5 | 未推提交清單＋origin CI 狀態 | ⚠ 只有計數 | 新第 14 欄（`git log @{u}..HEAD --oneline`；CI 量不到寫量不到） |
+| N6 | 工作樹、wip／halfwork 標籤、worktree | ✅ 第 3／4 欄 | 加 `git branch --no-merged` 一行（代理分支未合） |
+| N7 | K=1 待決 | ❌ | 新第 17 欄（`selfimproving.py status` 待親打卡）＋〈待掌舵者決定〉交代 |
+| N8 | 已代決與 WHY | ✅ 主控層第 5 節 | — |
+| N9 | 禁止事項 | ✅ 主控層第 4 節 | — |
+| N10 | 下一步確切指令 | ✅ 主控層第 3 節 | finalize 檢查至少一行指令（反引號或 code block） |
+| N11 | 排程與 NextRunTime | ✅ 第 8 欄 | 加 park 標記／保溫帳一行（第 16 欄） |
+| N12 | 額度判決 | ✅ 第 9 欄 | — |
+| N13 | scratchpad 指標與 ★ 檔 | ❌（新佈局失明） | 第 10／13 欄改由逐字稿 `environment` 附件解析（新舊佈局皆可） |
+| N14 | 環境綁定（SDD 三件組、`AUTOSDD_*` 覆寫、rush、hold） | ❌ | 新第 16 欄 |
+| N15 | 未結 OI | ✅ 第 12 欄尾 | — |
+| N16 | 被擋下的派工原文 | ❌（新需求） | `<stem>.dispatch-<n>.json`，第 12 欄列出 |
+| N17 | 交接前提快照（HEAD、樹、排程、額度） | ✅ 封存時重建 | 開場用來比對差異（D6） |
+
+  新欄一律**附加在第 13 欄之後**（第 14～17 欄），維持 1～13 欄編號（TCS-SessionCtl AT-SC-34 逐欄斷言、`seal._transcript_of` 用 regex 找「### 11 逐字稿路徑」）；`MECH_HEADINGS` 只附加。finalize／seal 機械完整性檢查（`handoff_check.py`，驗不過 rc 1、列缺項、不寫 `.sealed`）五條：①〈提示對帳〉覆蓋 `.prompts.md` 每一則；②第 12 欄每支在飛／被切代理在主控層被提及；③第 14 欄非空時主控層交代推送狀態；④第 17 欄非空時〈待掌舵者決定〉非空且含該卡號；⑤〈下一步確切指令〉含至少一行指令，且 scratchpad 可解析卻量不到判缺陷。
+- **D6 新 session 開場重驗**：SessionStart 既有公告點（`tools/lib/sentinel_lifecycle.py::_announce_handoffs` → `handoff.announce`）每份未接手包附 ≤5 行差異（`handoff_verify.diff`，零 token：HEAD 變動、領先／落後、工作樹行數、排程 NextRunTime 增減、額度判決、在飛代理、OI 增減、封存後經過時間）；spawn 起步提示加「先 `python tools/sessionctl.py handoff --verify <包>`，再讀主控層、〈提示對帳〉與 dispatch sidecar」；`--ack` 先 verify、摘要寫入 `.ack` 第二行起（與 `ackevents.summary` 合併印出），HEAD 已變動而主控層未提及時印警示（不擋）。新 session 累積器自己 session 開始歸零；防抖 30 分內不連換。
+- **D7 量測口徑修正（WP AS-0a）**：M-K5 拆 M-K5a（主控 keepwarm；反事實＝ping 鏈在快取壽命內接到回來 ⇒ 避免 2.0c−Σp）／M-K5b（子代理 waitfor；S2 公式）——原 M-K5 43,426,226 其中子代理 waitfor 826 次／37,260,434（85.8%），比值 9.228 的分母是殘餘重寫 M-K1 而非被避免的重寫，保溫越有效比值越大，口徑錯誤；M-C2′ 排除本包、本包 sidecar、dispatch sidecar（`ctl_load.OLD_DATA` 含 `handoff` 與 `.prompts.md`，接手 SOP 本來就要讀）；M-K6／M-C4 依 `--since-days` 過濾（`keep_load.py:270` 讀整份痕跡，全史「換手 24 次」其中 14 天內實為 5 次）；M-S1／監督表頭改硬線口徑（R1 已退役）。**母體快照擴為去內容 schema v2**（`population_schema: 2`；逐欄清單＝TCS REQ-AS-14，只留時戳／型別／id／tool 名／背景標記／queue-operation／attachment 型別等判準欄位，不含訊息文字、tool_input、指令、路徑）：現行 `--dump-population` 只含 usage（`report.py` 第 137 行），算不出 M-W1a／M-W5 與「在飛代理追蹤」；`--supervision-metrics` 與 `--replay-switch-boundary` 皆補 `--population`（現行 `--supervision-metrics` 直讀逐字稿目錄）；舊快照餵這兩條路徑 ⇒ rc 2「快照缺欄」。快照凍結入庫 `tools/tests/fixtures/autoswitch/`（取樣窗口 2026-11-21～2026-12-05 共 14 天、於 2026-12-05 傾印；含金標與痕跡快照），E2E 對凍結 fixture／金標斷言，Architect 報告數字僅作對帳參考，避免期望值隨日期漂移。
+
+#### 2.20.2 模組落點表（照 Root_Layout SSOT §2；落點規則對得上，不改 SSOT）
+
+| 模組 | 路徑 | §2 格 |
+|---|---|---|
+| premium（增量累積器） | `tools/lib/sessionctl/premium.py` | sessionctl 套件內子模組 |
+| hold | `tools/lib/sessionctl/hold.py`（入口 `tools/sessionctl.py hold`） | 同上 |
+| switchexec（verdict、dispatch sidecar、推回文案、detached 備援 spawn） | `tools/lib/sessionctl/switchexec.py` | 同上 |
+| switchfacts（既有；加 premium／hold／k1_pending／boundary_mode 讀取） | `tools/lib/sessionctl/switchfacts.py` | 同上 |
+| handoff_check（五條完整性檢查） | `tools/lib/sessionctl/handoff_check.py` | 同上 |
+| handoff_verify（開場差異） | `tools/lib/sessionctl/handoff_verify.py` | 同上 |
+| askgate（§2.21；判準住此、hook 薄殼） | `tools/lib/sessionctl/askgate.py` | 同上 |
+| 測試 | `tools/tests/test_sessionctl_<name>*.py`（`<name>`＝上列各模組） | 測試 |
+| handoff_pad／handoff_cols（實作時自 `handoff_build` 抽出：scratchpad 解析；機械層第 14～17 欄與未合併分支行） | `tools/lib/sessionctl/handoff_pad.py`、`handoff_cols.py` | 同上 |
+| park_diag（AS-3d 診斷；DEF-200-696 壓縮後估計常數） | `tools/lib/sessionctl/park_diag.py` | 同上 |
+| 量測（邊界重放實作名＝`boundary_replay`，非原擬 `sections_switch`） | `tools/lib/wastecensus/boundary_replay.py`（`--replay-switch-boundary`、M-SW1～5）、`fgblock.py`（前景長等待與禁問量測）、`popv2.py`（母體快照 schema v2）＋既有 `sections_keep／sections_ctl／supervision／ctl_load／keep_load／supervision_load` | 既有量測套件 |
+| 真機載具 | `tools/lib/realverify/cases/`（新家族 `autoswitch`，案例 `RV-AS01～`、`RV-SUP01～`） | 既有載具 |
+| 規格／帳本 | 本節；`docs/03_testing/contracts/TCS-AutoSwitch-20261205.md`；缺陷帳本 DEF-200-690、DEF-200-691 | 規格依編號制 |
+
+compat-ci `paths`、`non_evolvable_globs`、`tools/tests` 棘輪重釘（12 道鎖與重釘儀式）、CI paths 覆蓋鎖、`tools/lib/` 新模組若被 `quota_policy`／`transcript_activity` 頂層 import 則 engine-bridge CLI 閉包三處，皆在**同一 commit** 收齊（根 CLAUDE.md〈修復不留後遺症〉）。
+
+#### 2.20.3 已否決（續 §2.18.2 的 X39～X46；本節 X47～X51；ARCH-SW 為會話暫存檔、不入庫，**以本節摘要為準**）
+
+- **X47 headless 摘要器自動寫主控層＋自動 spawn**：要把 10～60 萬 token 逐字稿餵給新模型，等於 F 的 20%～100%＋；摘要器不知道主控意圖，容易把沒驗過的寫成「已驗證」（違反鐵律四）；主控還在跑時產包會造成雙駕駛。只保留猝死路（主控層缺席用機械層＋逐字稿尾段，現行 ABSENT）。
+- **X48 只出聲（現行 advise）**：M-C4＝0；手動 3／5；P1 出聲閂鎖一被吃掉就再也不提醒。
+- **X49 壓低 autocompact 讓 harness 壓縮代替換窗**：摘要只剩 1～2 萬 token，帶不走逐字提示與機械事實（DES X-2），R2 也把多次壓縮視為品質危險訊號；HARD 仍維持在 autocompact 之前。
+- **X50 固定上下文線（25 萬／40 萬／50 萬）**：掌舵者 2026-11-18 否決；不看剩餘壽命；同母體重放不比 C 好。
+- **X51 PostToolUse 任意時點換**：不是邊界，可能有在飛代理與半成品。
+
+#### 2.20.4 誠實劃界
+
+- 重放（14 天、B=150K、F=480K、q_b=2）〔Architect 報告，一次性記憶體腳本，正式版以 `--replay-switch-boundary` 為準〕：邊界＝真人提示（下界）3 次、淨省 13,266,682（扣 q_b·F 後 10,386,682）；邊界＝任一起因回合（上界）13 次、淨省 38,357,000（25,877,000）；現行機制 0 次；真實「安全邊界」介於兩欄之間。F 是上界（含真實工作，偏向不換）；q_b 是治理值、品質面模型量不到；這是加權單位推估，不是帳單。
+- **再開 2026-11-18 D-1③（不設軟線）**：WHY——D-1 的論據「25 萬換手想省的讀取溢價只占 0.2%」是在 R1 截斷下量的，R1 退役（§2.19）後實測 49.6%；C 列回應掌舵者當時的關切（不看上下文大小、不在任務中途切、只在邊界切、需要上下文有 hold）；硬線、F4、keepwarm 全不變。授權：掌舵者 2026-11-25 詢問類別規則下主控代決（不屬必問類別）；**掌舵者可隨時以 T1 推翻**。與 Control_Handover「刻意不做：軟線／便宜線／階段邊界大就換」及裁 3（hook 不代 finalize／spawn）的關係：C 列不是「大就換」而是「已多付夠了才換」；hook **仍不寫主控層**（TH-1 理由「hook 沒有 LLM」續成立），新增的只是「模型封存後由 hook 執行 spawn」——先例是 UserPromptSubmit 轉送早已在 hook 內 spawn。
+- 未查證：PreToolUse payload 有無 `background_tasks`（本設計 PreToolUse 改用 `roster.running`，不依賴）；detached 子行程在 Stop hook 結束後是否穩定存活、harness 會否回收（E2E-AS-05 要實測）；harness 是否另有環境變數暴露 scratchpad 路徑；真實安全邊界分佈；`ackevents.summary` 逐行內容；E2E token 實耗；814608d1 那次 spawn 是否其實由 park 流程引起。
+- **park 13:12 FRESH 路由印「上下文量不到（-r 需要讀得到逐字稿）ctx=0」是否同一成因**：**不確定，傾向「不是同一成因」**。scratchpad 失明是 `handoff_build._pad_files` 的目錄 glob；該字樣由 `park._fire_route`（`held is None or held <= 0`）印出，`held` 來自 `park_cli._fire_route` 的 `roster._scan(transcript).get("ctx_tokens")`，`ctx=0` 有兩個候選成因：①§2.18.6 D-1 的壓縮後尚無新 usage ⇒ `ctx_tokens=0`；②`_find_transcript(sid)` 回 `None` 或非檔案（逐字稿解析路徑問題，可能與新版 harness 目錄型態有關，待查）。處置：列入 AS-3（子項 AS-3d）診斷範圍——`park_cli._fire_route` 在 `held` 量不到時於 `park_route` 痕跡加記 transcript 路徑、`is_file()`、是否壓縮後態，先診斷再決定是否另立缺陷；不先猜修。〔就地註記 2026-12-05：AS-3d 診斷證實 sid 9d9d3c66 是候選①（最後 `compact_boundary` 之後無帶 usage 記錄，`ctx_tokens=0`＝DEF-200-611 的「小」，被 `held<=0` 誤歸量不到）；另立 DEF-200-696 修復——壓縮後態量測值取 `park_diag.POST_COMPACT_CTX_ESTIMATE` 交 F4 判成本，逐字稿讀不到／無 usage 且無壓縮邊界仍 FRESH 並記三欄。〕
+- 真互動開窗畫面（E2E-AS-15）仍待掌舵者目視〔OI-20261206-001，V-AS1〕；備援＝headless 替身驗新 session 前三動作。
+- 載具限制（2026-12-06 RealVerify 實測）：`claude -p` 的 user 記錄**沒有 `origin` 欄**（互動視窗才有），故以 `origin.kind=human` 為判準的「真人提示」在 headless 逐字稿恆為空——要在 `-p` 載具上驗「下一則真人提示後 hold 失效」之類的路徑，只能於沙盒自己的逐字稿補一筆帶 `origin.kind=human` 的 user 記錄；產品碼不改（互動視窗的記錄形態才是真實母體）。
+
+#### 2.20.5 指標、基線與撤回門檻（觀察期 14 天；入口 `python tools/probe/waste_census.py --switch-metrics --supervision-metrics --since-days 14`；基線〔Architect 報告〕）
+
+| 指標 | 現值 | 目標 |
+|---|---|---|
+| M-S2 手貼接續 | 3／14＝21.4% | ≤ 5% |
+| M-C2′ 機器交接開場第一小時讀**舊**資料（排除本包、本包 sidecar、dispatch sidecar） | 舊口徑中位 2.5（含必讀） | 中位 ≤ 1 |
+| M-SW3 機械觸發占比（C／H／轉送／park／stop_fallback ÷ 全部 spawn） | 2／5 | ≥ 80% |
+| M-SW1 C 到期後 30 分內換手（扣 hold、在飛代理件數） | 無資料 | ≥ 80% |
+| M-SW2 到期後到換手前多付溢價中位 | 無資料 | ≤ 0.5·R |
+| M-SW4 雙駕駛（spawn 後舊 sid 出現非唯讀工具呼叫） | — | 0 |
+| M-SW5 自動換手後新 session 第一小時讀舊逐字稿／10 分內用 `留：` | — | 中位 0／≤ 10% |
+| 完整性：ack 時包仍缺〈提示對帳〉列 | — | 0 |
+
+M-K5a／M-K5b 口徑登記（2026-12-06 QA P3-9）：M-K5a＝主控 keepwarm，反事實＝ping 鏈（相鄰保溫回合間隔 < `IDLE_MIN_MIN`）在快取壽命內接到回來所避免的重寫單位（`sections_keep._chain_avoided`，依 D7 推導，規格原未逐字定義）；M-K5b＝子代理 waitfor，反事實＝S2 公式（現有長等待重寫單位減分段等待成本）；a＋b＝舊 M-K5（有測試鎖）。金標 M-K5a 4,430,413／M-K5b 34,548,803（797 次）與 Architect 6,165,792／37,260,434（826 次）之差＝取樣窗口與時點不同，口徑一致。
+
+撤回門檻（再開症狀）：M-S2 > 5%；C 到期後 30 分內未換手（扣 hold、在飛代理）者 > 20%；任一雙駕駛；自動換手後新 session 第一小時讀舊逐字稿中位 > 0 ⇒ 模式降 `notify`（`AUTOSDD_SWITCH_BOUNDARY_MODE`）並重評 q_b。
+
+#### 2.20.6 實作序與工作包（鎖持有面；序列依主控代決；代理分支一律走 `python tools/autopilot.py merge --branch <分支>`；Developer 任務書必列七道合入前守門）
+
+| 序 | WP | 要動的檔 | 鎖持有面（常數／史料／消費端） | 守衛面 |
+|---|---|---|---|---|
+| ① | **WP-SUP-M**（§2.21 D3 量測）∥ **AS-0a**（D7 口徑修正） | `tools/lib/wastecensus/{supervision,sections_ctl,ctl_load,supervision_load,sections_keep,keep_load}.py`（＋必要時新 `fgblock.py`）、對應 `tools/tests/` 量測測試、`tools/probe/waste_census.py` 說明行 | 常數＝各 sections 模組；史料＝ADR §2.18.4、TCS-SessionSwitch／TCS-Control（M-C2 定義）；消費端＝`--supervision-metrics`／`--switch-metrics` 輸出、`test_waste_census_*`。兩包檔案有交集（`ctl_load`／`supervision`），同一 Developer 串行做或先切檔再派（鐵律七） | 否 |
+| ② | **AS-0b**（邊界重放、M-SW1～5）＋ **AS-1**（決策核心：`premium.py`、`costmodel.boundary_due()`、`switchplan` C 列＋`Inputs` 四欄、`switchfacts`、`controlfacts.plan`、`hold.py`＋`tools/sessionctl.py hold`、ENV_SPEC 三鍵〔值域與方向鎖見 TCS §1.1.2〕、`.env.example` 重生） | AS-1：`tools/lib/sessionctl/{premium,hold,costmodel,switchplan,switchfacts,controlfacts}.py`、`tools/lib/quota_policy_env.py`、`tools/sessionctl.py`；AS-0b：`tools/lib/wastecensus/{boundary_replay,popv2,keep_load,report}.py`（實作名；原擬 `sections_switch`）（含快照 schema v2 與 `--population` 接線）、凍結 fixture `tools/tests/fixtures/autoswitch/*`（本機傾印一次後入庫） | 常數＝`quota_policy_env.ENV_SPEC`（出廠值）＋`costmodel`（B/3）；史料＝本節、PRD v2.1.32；消費端＝`switchplan.decide`、AS-2 全部、`boundary_replay` 重放。**AS-1 先、AS-0b 後**（AS-0b 消費 `decide`，REQ-CTL-42）；`switchplan` 常數集合鎖 AT-CTL-48 不動 | AS-1 是（`sessionctl/**`；`quota_policy_env` 與 `quota_policy` 同族比照處理） |
+| ③ | **WP-SUP-G**（§2.21 D1／D2：askgate、hook、matcher） | `tools/lib/sessionctl/askgate.py`（新）、`.claude/hooks/sessionctl_guard.py`、`.claude/settings.json`、`.claude/hooks/check_pending_handoff.py`、`tools/tests/test_sessionctl_askgate.py`＋既有 check_pending_handoff 測試、根 `CLAUDE.md`（機械守衛總表兩列＋〈收尾常態規則〉補一句）、`tools/tests/test_doc_loc_baseline_freshness_r60.py`（hook 宣稱鎖） | 常數＝無新常數（痕跡事件名 `askgate_block`）；史料＝本 ADR §2.18、TCS-SessionCtl；消費端＝兩支 hook、E2E-SUP-01～03。**`.claude/**` 由主控親套**（acceptEdits 流程，見根 CLAUDE.md〈權限姿態〉）；與 AS-2 共用 `sessionctl_guard.py`／`settings.json` ⇒ **必須先於 AS-2、不得並行** | **是** |
+| ④ | **AS-2**（執行面：`switchexec.py`、`converge`、`seal.stop_verdict`、`forward`、`keepwarm`、`handoff.spawn --origin`、`sessionctl_guard.py` Stop 分支在 `stop_hook_active` 短路之前呼叫備援） | `tools/lib/sessionctl/{switchexec,converge,seal,forward,keepwarm,handoff}.py`、`.claude/hooks/sessionctl_guard.py`、`tools/tests/test_sessionctl_hooks.py` 等 | 常數＝AS-1；史料＝本節、根 CLAUDE.md 機械守衛總表；消費端＝hook 三事件、RealVerify。與 WP-SUP-G 重疊檔：`sessionctl_guard.py`、`converge.py`（`stop_verdict` 合成）、`seal.py`（`agents_running`）、`supervise.py`、`roster.py` | **是**（主控親套） |
+| ⑤ | **AS-3**（交接完整性）＋ **AS-4**（開場重驗與 ack） | AS-3：`tools/lib/sessionctl/{handoff_build,handoff_check,handoff,seal,promptchain}.py`（**含子項 AS-3a 機械層 14～17 欄、AS-3b〈提示對帳〉＋`handoff_check`、AS-3c scratchpad 改讀逐字稿 `environment` 附件〔新舊佈局皆可〕、AS-3d park ctx=0 診斷，見 §2.20.4**）；AS-4：`handoff_verify.py`、`handoff.py`、`ackhook.py`、`tools/lib/sentinel_lifecycle.py`（公告呼叫點，如需改簽章） | 常數＝`MECH_HEADINGS`（只附加）／`SECTIONS`；史料＝TCS-SessionCtl AT-SC-34、TCS-Control 第 12／13 欄、§8（ackevents）；消費端＝`seal._transcript_of`（第 11 欄 regex）、`promptchain`、`agentbrief`、M-C2、SessionStart 公告、`--ack`。`seal.py` 掛點一行排在 AS-2 之後（本序已保證）；AS-4 在 AS-3 之後 | 是 |
+| ⑥ | **AS-5** 文件收尾（單人窗口） | 根 `CLAUDE.md`〈換 session 的 SOP〉「何時該換」加第三種、〈機械守衛總表〉sessionctl_guard 列、現查速查表（hold、replay）；`docs/02_architecture/Root_Layout_and_Module_Placement.md` 模組登記；RealVerify `cases.json` 新家族；`tools/tests` 棘輪重釘；PRD 結案格依證據更新 | 史料面全部；淨減法與守衛線重釘只准收尾單人窗口（鐵律七） | 部分（CLAUDE.md） |
+| ⑦（增列） | **AS-6／WP-SUP-QA**：獨立審查（規格與實作）＋E2E-AS-01～21、E2E-SUP-01～08 真跑入帳 | `tools/lib/realverify/`、`docs/06_quality/RealVerify_Result_Ledger.md` | 讀守衛面、不寫 | 否 |
+
+AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論上可並行，但本序依主控代決串行，以守「修復棒串行」（鐵律七檢查表第 2 條）；`.claude/**` 改動一律主控親套，子代理成品 staged 到 scratchpad 交主控。
+
+修訂紀錄（2026-12-06，AutoSwitch 審查修補）：§2.20.6 序②消費端欄 `sections_switch` 更正為實作名 `boundary_replay`；§2.20.5 補登 M-K5a／b 反事實口徑；§2.20.4 補載具限制（`claude -p` user 記錄無 `origin` 欄）。
+
+### 2.21 背景代理在飛時禁止 AskUserQuestion、收尾守衛改推代決，並修正監督量測口徑（2026-12-05；規格階段，未實作；缺陷 DEF-200-690）
+
+> 方案來源＝Architect 報告 ARCH-SUP（會話暫存檔，數字標〔Architect 報告〕）；驗收契約＝`docs/03_testing/contracts/TCS-AutoSwitch-20261205.md`（REQ-SUP-01～06、E2E-SUP-01～08）；上游需求＝PRD v2.1 修訂表 v2.1.32 列。
+
+#### 2.21.0 立案與暴露證據（守衛面准入：非構造性逐字稿實際發生）
+
+- **掌舵者原話**：「有背景Subagent執行, 沒有主Agent去掌控Subagent! 這是嚴重問題」（2026-11-28 立案、至 2026-12-05 重貼）。
+- **根因重估**〔Architect 報告〕：M-W1 修正版 111 筆／41.7 h 量的不是「子代理沒人管」——107 筆／36.7 h 是背景 shell 事件，子代理口徑只有 4 筆／5.0 h，且 4 筆全是量測假象（額度牆 2、使用者中斷 1、憑證不可見 1）；M-W1 定義下近 14 天真缺口＝0。**真缺口在 M-W1 量不到之處：主控被前景工具卡住**。sid `4a45bc75-afdb-4e86-82de-be508230e99b`，2026-11-20 10:47:40 `check_pending_handoff` 推回「本回合沒有用 AskUserQuestion」→ 10:47:47 主控呼叫 AskUserQuestion → 17:46:40 掌舵者中斷，**418.9 分鐘**；期間 3 支背景代理交卷（10:49:40、10:58:49、11:02:52）與 watch 結束（11:32:54）等 **12 則通知全進佇列叫不醒主控**；醒來冷重寫 313,174 token。14 天 `check_pending_handoff` 推回 7 次，其中 5 次當下有子代理在飛。M-W2 重複計數：10 次／3,489,085 tok 實為 4 次喚醒，去重後 4 次／1,610,041 tok。
+- **根因**＝兩個機制互相打架：收尾規則要求「同回合 AskUserQuestion」，而 AskUserQuestion 阻塞主控、讓 watch 這個唯一叫醒源失效。
+
+#### 2.21.1 決策
+
+- **D1 AskUserQuestion 閘（WP-SUP-G；碰守衛面）**：新判準 `tools/lib/sessionctl/askgate.py`：`inflight_agents(payload, sid)`＝payload `background_tasks` 內 running 的 subagent，payload 無此欄退 `roster.running(sid)`（純讀檔），任何例外 ⇒ 空清單（fail-open）；`pretool_verdict(payload, env)`：工具＝AskUserQuestion ∧ 主控本人（無 `agent_id`）∧ 非 `AUTOSDD_UNATTENDED` ∧ `switch_mode=="auto"` ∧ 在飛代理 ≥1 ⇒ rc 2，訊息：「有 N 支背景代理在飛：AskUserQuestion 會讓你停在等人，交卷與 watch 叫醒全部排隊（2026-11-20 4a45bc75 實例 7 小時）。①能代決就代決並把 WHY 寫進帳本／commit；②真屬只能由人決定的兩類（不可復原毀壞、非訂閱且 >50 美元）⇒ 先 TaskStop 在飛代理或等它們交卷（watch 會叫醒你）再問；K=1 須掌舵者親打者照舊寫在回覆。」寫痕跡 `askgate_block`。`.claude/hooks/sessionctl_guard.py` PreToolUse 加一分支（約 5 行薄殼）；`.claude/settings.json` 該 PreToolUse matcher（Architect 報告座標＝第 137 行，現查）加 `|AskUserQuestion`。
+- **D2 `check_pending_handoff` 改推代決**：決定分支用同一個 `askgate.inflight_agents`：判出在飛代理時推回文字改為「代決（WHY 入帳）；真屬兩類人決 ⇒ 先停代理或等交卷再問」，不含「AskUserQuestion」字樣；仍推回一次、第二次放行，行為不變。兩處**同一 commit**（避免兩支守衛給出互相矛盾的指令）。根 CLAUDE.md〈收尾常態規則〉補一句「代理在飛時不得 AskUserQuestion」；ADR §2.18 就地註記。
+- **D3 量測口徑修正（WP-SUP-M；不碰守衛面）**：①首行改印 M-W1a（子代理口徑）；背景 shell 另起一行 M-W1b（非子代理，參考）；②M-W1a 剔除回合由 synthetic 額度訊息或使用者中斷結束者（Stop hook 不跑），另列計數；③憑證加一種：逐字稿證實在跑的 watch shell（背景 tool_use 指令符合 `roster.WATCH_CMD_RE`，到完成通知／TaskStop 為止；完成通知要同時讀 `queue-operation enqueue` 與 `attachment queued_command`，只讀 user 記錄會漏約九成〔Architect 報告：154 支代理中 141 支完成通知只在佇列記錄〕）；④新 M-W5 前景阻塞（只讀逐字稿；基線 1 筆 418.9 分）；⑤新 M-W6 轉場；⑥M-W2 去重。可證偽目標（14 天母體重放）：M-W1a >30 分＝0、M-W1b＝107 筆／36.7 h、M-W2＝4／1,610,041、M-W5＝1／418.9 分（修前）；修後 M-W5＝0。
+- **D4 WP-SUP-W 登記 P4、不實作**：子代理「在等自己背景工作」時 payload 不列為 running，監督閘看不到（6 筆／2.04 h，皆有 watch 在跑 ⇒ 無看管 0 次）；依〈守衛面准入〉登記 `docs/06_quality/FiveQuestion_Audit_Protocol/` 證據檔〈理論洞清單〉（P4），待 M-W1a 出現第一筆「S-W 且無 watch」再立修。額度牆／使用者中斷時 Stop hook 不跑：只做量測剔除、登記 P4。轉場被停代理的重派義務：字樣已於 2026-11-28 `2d689642`（REQ-CTL-55）修好，不加新守衛。
+
+#### 2.21.2 誠實劃界
+
+- 未查證：PreToolUse payload 是否帶 `background_tasks`（故退路用 roster 讀檔，讀不到放行）；harness 是否對 AskUserQuestion 觸發 PreToolUse；print 模式是否提供 AskUserQuestion（E2E-SUP-02 不可達時的備援見 TCS）；「在等自己背景工作」子代理的 payload status 實際值；406454ea 11-26 01:07:12 Stop 為何沒出聲。
+- 誤擋風險：14 天 AskUserQuestion 4 次中只會擋到這 1 次；主控有三條合法出路不會卡死。
+- 與 §2.20 重疊檔（`sessionctl_guard.py`、`settings.json`、`converge.py`、`seal.py`、`supervise.py`、`roster.py`、根 CLAUDE.md、本 ADR、PRD、TCS）⇒ WP-SUP-G 先於 AS-2、串行（見 §2.20.6）。實作序見 §2.20.6 的 ①③。
+- 立案缺陷：DEF-200-690（本節）、DEF-200-691（§2.20）。
+- 真機：E2E-SUP-01～08 結果入 `RealVerify_Result_Ledger.md`，未入帳＝未結。
+
+#### 2.20／2.21 對既有章節的修正（就地註記指向本節）
+
+§2.13.2 D2、§2.18.1、§2.19.1 D1 已各加「v2.1.32 起另見 §2.20／§2.21」註記；原決策文字保留作史料。
 
 ## 3. 被否決的方案（各記為何否決）
 

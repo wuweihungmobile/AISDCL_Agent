@@ -56,7 +56,7 @@ def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sl
 
     ctx = roster._scan(Path(transcript), False)["ctx_tokens"] if transcript is not None else None
     why = "no_transcript" if transcript is None else keepwarm.skip_reason(sid, env, ctx=ctx)
-    if why and (why in kw_wake.HARD_SKIPS or why == "no_transcript"):
+    if why and (why in kw_wake.HARD_SKIPS or why in ("no_transcript", "switch_due")):
         return finish("skip", f"reason={why}", f"不掛保溫（{why}）", reason=why)
     car = kw_wake.begin(sid, transcript, env, now_fn(), t_kw_min, idle, soft=why,
                         read_quota=read_quota, refresh=refresh)

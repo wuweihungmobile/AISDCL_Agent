@@ -51,12 +51,14 @@ class FactoryTest(unittest.TestCase):
         self.assertEqual(got[Q], 1.0)
 
     def test_no_soft_line_and_no_hold_exist(self) -> None:
-        """依裁決（D-1＝③、D-2）：沒有軟線函式、沒有 `B`／`N_lo` 參數、sessionctl 沒有 hold 模組。
-        WHY：掌舵者「Context 的容量本來就很大，25 萬就切換是自我閹割」——軟線被悄悄加回來，
-        人在 25～85 萬之間又會被推著換窗。"""
+        """依裁決（D-1＝③）：沒有軟線函式、沒有 `N_lo` 參數。WHY：掌舵者「Context 的容量本來就
+        很大，25 萬就切換是自我閹割」——軟線被悄悄加回來，人在 25～85 萬之間又會被推著換窗。
+        D-2（hold 不實作）已由 ADR-XPLAT-004 §2.20.4 再開並落地：`hold.py` 必須存在（邊界成本
+        換手 C 列的抑制項，只擋 C、不動硬線）；穩態上下文 B 以 `steady_ctx()` 函式存在，
+        不是名為 `B` 的常數。"""
         for name in ("t_soft", "soft_line", "n_lo", "B"):
             self.assertFalse(hasattr(costmodel, name), name)
-        self.assertFalse((_REPO / "tools" / "lib" / "sessionctl" / "hold.py").exists())
+        self.assertTrue((_REPO / "tools" / "lib" / "sessionctl" / "hold.py").exists())
         names = {s.name for s in quota_policy_env.ENV_SPEC}
         for key in ("AUTOSDD_SWITCH_FRESH_CTX_TOKENS", "AUTOSDD_SWITCH_MIN_REMAINING_TURNS"):
             self.assertNotIn(key, names, key)
@@ -152,6 +154,61 @@ class HardLineInvariantTest(unittest.TestCase):
             with self.subTest(raw), contextlib.redirect_stderr(io.StringIO()):
                 got = switch.threshold(switch.HARD_CTX_KEY, {switch.HARD_CTX_KEY: raw})[0]
                 self.assertEqual(got, 850_000)
+
+
+class BoundaryDueTest(unittest.TestCase):
+    """邊界成本換手 C 列的到期判準與新三鍵（ADR-XPLAT-004 §2.20.1；TCS REQ-AS-02、§1.1.2）。"""
+
+    B, QB, MODE = costmodel.STEADY_CTX_KEY, costmodel.BOUNDARY_Q_KEY, costmodel.BOUNDARY_MODE_KEY
+
+    def test_factory_values_come_from_env_spec_only(self) -> None:
+        """B＝150,000、q_b＝2.0、R＝F(1+q_b)＝1,440,000、模式 auto；出廠值只有 ENV_SPEC 一個家。"""
+        got = {s.name: s.default for s in quota_policy_env.ENV_SPEC}
+        self.assertEqual((got[self.B], got[self.QB], got[self.MODE]), (150_000, 2.0, "auto"))
+        self.assertEqual((costmodel.steady_ctx({}), costmodel.boundary_q({})), (150_000, 2.0))
+        self.assertEqual(costmodel.boundary_total({}), 1_440_000)
+        self.assertEqual(costmodel.boundary_mode({}), "auto")
+
+    def test_due_needs_both_the_premium_and_the_ctx_floor(self) -> None:
+        """A≥R 且 c−B≥B/3（c≥200,000）缺一不可：只有溢價夠但 c 回到 B 附近 ⇒ 不到期（剛壓縮完的
+        session 不能因為舊帳而換）；只有 c 大但 A 不夠 ⇒ 不到期（大而短命的 session 不換）。"""
+        r = costmodel.boundary_total({})
+        self.assertTrue(costmodel.boundary_due(r, 200_000, {}))
+        self.assertFalse(costmodel.boundary_due(r - 0.01, 200_000, {}), "A 差一點")
+        self.assertFalse(costmodel.boundary_due(r, 199_999, {}), "c−B 差一點")
+        self.assertFalse(costmodel.boundary_due(r * 10, 160_000, {}), "A 很大但 c 已回落")
+
+    def test_unmeasured_inputs_never_trigger(self) -> None:
+        """A 或 ctx 量不到（None）⇒ 不到期（偏續跑，不單方面造成資訊損失）。"""
+        self.assertFalse(costmodel.boundary_due(None, 900_000, {}))
+        self.assertFalse(costmodel.boundary_due(9e9, None, {}))
+
+    def test_overrides_may_only_go_down(self) -> None:
+        """方向鎖：B、q_b 調高（>出廠）一律退回出廠值並出聲；越下限（B<1000、q_b<0）同；
+        合法下修生效。WHY：調高＝讓換手更晚＝悄悄改治理值，必須走 PRD §16.5 改出廠值。"""
+        cases = ((self.B, "200000", costmodel.steady_ctx, 150_000, True),
+                 (self.B, "999", costmodel.steady_ctx, 150_000, True),
+                 (self.B, "1000", costmodel.steady_ctx, 1000, False),
+                 (self.QB, "2.5", costmodel.boundary_q, 2.0, True),
+                 (self.QB, "-0.1", costmodel.boundary_q, 2.0, True),
+                 (self.QB, "0", costmodel.boundary_q, 0.0, False))
+        for key, raw, fn, expect, loud in cases:
+            with self.subTest(key=key, raw=raw), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(fn({key: raw}), expect)
+                self.assertEqual(bool(err.getvalue()), loud, err.getvalue())
+
+    def test_small_b_and_zero_q_make_a_small_session_due(self) -> None:
+        """E2E 載具用值（B=1000、F=1000、q_b=0）：R＝1000，c＝12,000 的一個回合溢價 1,100 ≥ R。"""
+        env = {self.B: "1000", F: "1000", self.QB: "0"}
+        self.assertTrue(costmodel.boundary_due(1_100.0, 12_000, env))
+        self.assertFalse(costmodel.boundary_due(999.0, 12_000, env))
+
+    def test_mode_values_and_illegal_value_falls_back_to_auto(self) -> None:
+        for raw, expect in (("notify", "notify"), ("OFF", "off"), (" auto ", "auto"), ("", "auto")):
+            self.assertEqual(costmodel.boundary_mode({self.MODE: raw}), expect)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(costmodel.boundary_mode({self.MODE: "yes"}), "auto")
+        self.assertIn(self.MODE, err.getvalue())
 
 
 if __name__ == "__main__":

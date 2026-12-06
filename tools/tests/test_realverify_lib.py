@@ -652,5 +652,42 @@ class TrustGateTest(unittest.TestCase):
             interactive.open_window(Sandbox(root=self.tmp), ["hi"])
 
 
+class SealHelperSingleSourceTest(unittest.TestCase):
+    """tools/lib/realverify/cases/sessionctl_handoff.py：封存共用 helper 補齊 AS-3 新增的兩項驗證
+    （〈提示對帳〉與「下一步含指令」），autoswitch 家族不另存第二份（QA P2-11）。"""
+
+    def setUp(self) -> None:
+        holder = tempfile.TemporaryDirectory(prefix="rv-seal-")
+        self.addCleanup(holder.cleanup)
+        self.pkg = Path(holder.name) / "pkg.md"
+        self.pkg.write_text("# 交接包\n\n## 主控層\n", encoding="utf-8")
+
+    def test_default_main_layer_next_step_passes_the_handoff_check(self) -> None:
+        from lib.realverify.cases import sessionctl_handoff as sh  # noqa: PLC0415
+        from lib.sessionctl import handoff_check  # noqa: PLC0415
+
+        sh.fill_main_layer(self.pkg)
+        text = self.pkg.read_text(encoding="utf-8")
+        self.assertEqual(handoff_check._check_next(text, handoff_check._main(text)), [])
+
+    def test_finalize_reconciled_answers_only_the_prompts_it_is_told_are_missing(self) -> None:
+        from lib.realverify.cases import sessionctl_handoff as sh  # noqa: PLC0415
+
+        replies = [(1, "〈提示對帳〉缺 #2（須寫…）", ""), (0, "ok", "")]
+        with mock.patch.object(sh, "run_cli", side_effect=replies) as cli:
+            rc, _out, _err = sh.finalize_reconciled(None, self.pkg)
+        self.assertEqual((rc, cli.call_count), (0, 2))
+        text = self.pkg.read_text(encoding="utf-8")
+        self.assertIn("#2 已答", text)
+        self.assertEqual([], [ln for ln in text.splitlines() if "#1 " in ln])
+
+    def test_the_autoswitch_family_uses_the_shared_helper(self) -> None:
+        from lib.realverify.cases import autoswitch_lib as al  # noqa: PLC0415
+        from lib.realverify.cases import sessionctl_handoff as sh  # noqa: PLC0415
+
+        self.assertIs(al.finalize_reconciled, sh.finalize_reconciled)
+        self.assertFalse(hasattr(al, "seal_new"), "第二份封存 helper 不得復活")
+
+
 if __name__ == "__main__":
     unittest.main()

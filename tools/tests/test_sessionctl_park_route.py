@@ -25,7 +25,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
 from test_sessionctl_park import NOW, RESET, SID, _CliFence, _marker  # noqa: E402
 
-from lib.sessionctl import costmodel, park, park_cli  # noqa: E402
+from lib.sessionctl import costmodel, park, park_cli, park_diag  # noqa: E402
 
 LATE = NOW + timedelta(hours=1)
 _FACTORY_ENV = {costmodel.FRESH_COST_KEY: "480000", costmodel.VALUE_Q_KEY: "1"}
@@ -156,6 +156,48 @@ class FireRoutingEndToEndTest(_CliFence, unittest.TestCase):
         """逐字稿不存在 ⇒ 量不到 ⇒ 走既有交接包路（不呼叫 `-r`）。"""
         self.assertEqual(self.fire(), 0)
         self.assertEqual((self.resumed, self.spawned), ([], [self.pkg]))
+
+    def route_trace(self) -> dict:
+        return next(t for t in self.traces() if t["event"] == "park_route")
+
+    def test_context_after_a_compaction_is_small_and_goes_through_f4(self) -> None:
+        """DEF-200-696（sid 9d9d3c66 形狀）：compact_boundary 後無 usage ⇒ ctx 記 0（小）。
+        舊碼當量不到落 FRESH；現取壓縮後估計交 F4：冷快取＋小上下文續跑便宜 ⇒ RESUME。"""
+        stamp = LATE - timedelta(hours=5)
+        boundary = {"type": "system", "subtype": "compact_boundary", "timestamp": stamp.isoformat()}
+        self.transcript.write_text(_assistant(stamp, cc=1, cr=170_000) + "\n"
+                                   + json.dumps(boundary) + "\n", encoding="utf-8")
+        self.assertEqual(self.fire(), 0)
+        self.assertEqual((self.resumed, self.spawned), ([SID], []))
+        route = self.route_trace()
+        self.assertEqual((route["route"], route["ctx"]),
+                         ("RESUME", park_diag.POST_COMPACT_CTX_ESTIMATE))
+        self.assertIn("壓縮後尚無新 usage", route["why"])
+        self.assertNotIn("post_compact", route)
+
+    def test_unresolvable_transcript_is_diagnosed_as_not_a_file(self) -> None:
+        """案二：逐字稿解析不到檔 ⇒ `transcript_is_file` 為假、`post_compact` 為假；選路不變。"""
+        self.assertEqual(self.fire(), 0)
+        route = self.route_trace()
+        self.assertEqual(route["route"], "FRESH")
+        self.assertEqual((route["transcript_is_file"], route["post_compact"]), (False, False))
+
+    def test_no_usage_and_no_compaction_boundary_stays_fresh(self) -> None:
+        """對照：沒有任何 usage、也沒有壓縮邊界 ⇒ 不是壓縮後態 ⇒ 仍 FRESH，並記三欄。"""
+        stamp = LATE - timedelta(hours=5)
+        self.transcript.write_text(json.dumps({"type": "user", "timestamp": stamp.isoformat()})
+                                   + "\n", encoding="utf-8")
+        self.assertEqual(self.fire(), 0)
+        route = self.route_trace()
+        self.assertEqual(route["route"], "FRESH")
+        self.assertEqual((route["transcript_is_file"], route["post_compact"]), (True, False))
+        self.assertFalse(park_diag.post_compact(self.transcript))
+
+    def test_a_measurable_context_adds_no_diagnostic_fields(self) -> None:
+        """量得到時痕跡逐字不變（診斷欄只在量不到時出現）。"""
+        self.transcript_with(170_000, hours_idle=5)
+        self.assertEqual(self.fire(), 0)
+        self.assertNotIn("post_compact", self.route_trace())
 
     def test_a_failed_resume_falls_back_to_the_handoff_spawn_and_records_both(self) -> None:
         """QW Q3（DES §7.5）：續跑失敗 ⇒ 改試另一條路（交接包 spawn），逐次嘗試記實際 rc；

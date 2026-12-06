@@ -134,7 +134,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--ping-min", type=float, default=45.0, help="重放／校準用的主控保溫間隔（分）")
     ap.add_argument("--population", default=None, help="讀母體快照 JSON，不讀逐字稿（CI 用）")
-    ap.add_argument("--dump-population", default=None, help="母體存成快照 JSON（只含 usage）")
+    ap.add_argument("--dump-population", default=None,
+                    help="母體存成快照 JSON（schema v2 去內容版：無訊息文字／指令／路徑）")
+    ap.add_argument("--now", default=None,
+                    help="時間錨 ISO（含 offset）；優先於快照 dumped_at")
+    ap.add_argument("--replay-switch-boundary", action="store_true",
+                    help="把 C 列（邊界成本換手）判準重放回逐字稿母體並出 M-SW1～M-SW5（零 token）")
+    ap.add_argument("--q", type=float, default=2.0, help="邊界重放用的 q_b（只准 ≤ 出廠值 2.0）")
+    ap.add_argument("--boundary", default="safe", help="邊界種類，逗號分隔：human,safe,round")
     ap.add_argument("--resume-cost-file", default=None, help="resume_cost 痕跡檔（預設痕跡目錄）")
     ap.add_argument("--handoff-dir", default=None, help="交接包目錄（預設 ~/.autosdd/handoff）")
     ap.add_argument("--burn-file", default=None, help="quota_burn.jsonl（預設痕跡目錄下）")
@@ -244,8 +251,8 @@ def _run_replay(args: argparse.Namespace, base: Path) -> int:
             "{:>9,} {:>8} {:>9} {:>9} {:>13} {:>14} {:>17}".format(
                 r["H"],
                 r["sessions_reaching_H"],
-                r["room_turns_median"],
-                r["room_turns_p25"],
+                str(r["room_turns_median"]),  # str：無人到 H 時為 None，原樣印出而非崩潰
+                str(r["room_turns_p25"]),
                 r["blocked_dispatches"],
                 r["dispatches_after_r1"],
                 str(r["incident_blocked"]),
@@ -263,13 +270,18 @@ def main(argv: list[str]) -> int:
     args = _build_parser().parse_args(argv)
     base = Path(args.base)
     if (args.switch_metrics or args.replay_switch or args.calibrate_switch
-            or args.calibrate_quotawall or args.replay_plan):
+            or args.calibrate_quotawall or args.replay_plan or args.replay_switch_boundary
+            or args.dump_population):
         from . import keep_load  # noqa: PLC0415 — lazy
 
         if not args.population and not base.is_dir():
             print(f"逐字稿目錄不存在：{base}（或改用 --population 快照）", file=sys.stderr)
             return 1
         return keep_load.run(args, base, _trace_path(args.trace_file))
+    if args.supervision_metrics and args.population:
+        from . import keep_load  # noqa: PLC0415 — lazy
+
+        return keep_load.run_supervision(args, base, _trace_path(args.trace_file))
     if not base.is_dir():
         print(f"逐字稿目錄不存在：{base}", file=sys.stderr)
         return 1
@@ -295,12 +307,18 @@ def main(argv: list[str]) -> int:
                      else trace_dir / "autosdd_pace_floor.jsonl")
         return pace_metrics.run(base, args.since_days, halt_dir, burn_path, pace_file, args.out)
     if args.supervision_metrics:
-        from . import supervision_load  # noqa: PLC0415 — lazy
+        from . import popv2, supervision_load  # noqa: PLC0415 — lazy
 
         handoff_dir = (Path(args.handoff_dir) if args.handoff_dir
                        else Path.home() / ".autosdd" / "handoff")
         trace = _trace_path(args.trace_file)
-        return supervision_load.run(base, args.since_days, trace, handoff_dir, args.out)
+        try:
+            now = popv2.anchor_epoch(None, args.now, time.time())
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        return supervision_load.run(base, args.since_days, trace, handoff_dir, args.out, now=now,
+                                    clip=args.now is not None)
     if args.resume_metrics:
         trace = _trace_path(args.trace_file)
         return resume.run(base, args.since_days, trace, args.burn_file, args.out)

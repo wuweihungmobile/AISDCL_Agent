@@ -22,6 +22,7 @@ from .sessionctl_handoff import (
     backdate_transcript,
     blocking_texts,  # noqa: F401
     cmdline_of,
+    finalize_reconciled,
     kill_verified,
     pid_alive,
     run_cli,
@@ -96,6 +97,9 @@ def _scenario(ctx: CaseContext) -> dict:
         win = {"pid": None}
 
         def f1() -> None:
+            # F1b 熱提示＝原主人自續跑（348a2b62 起作廢封存）⇒ 先重新封存（DEF-200-691）
+            rc, out, _ = finalize_reconciled(sb, pkg)
+            ctx.check(rc == 0 and pkg.with_suffix(".sealed").is_file(), f"重新封存：{out[:160]!r}")
             # R216 F4：快取冷時只有上下文夠大（> 480,000）才轉送；沙盒真上下文約 2 萬，這裡只改沙盒自己  # noqa: E501
             # 逐字稿的 usage 數字成 60 萬（小上下文冷窗不轉送由 RV-CM4 驗）
             set_ctx(tpath, 600_000)

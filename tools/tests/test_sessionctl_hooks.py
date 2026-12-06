@@ -592,7 +592,7 @@ class GuardRegistrationTest(unittest.TestCase):
         """AT-TW-38：恰一條 PreToolUse 條目、matcher 含四個工具名；Stop 條目不變。"""
         pre, stop = self._entries("PreToolUse"), self._entries("Stop")
         self.assertEqual([e.get("matcher") for e in pre],
-                         ["SendMessage|Agent|Task|Workflow|PowerShell|Bash"])
+                         ["SendMessage|Agent|Task|Workflow|PowerShell|Bash|AskUserQuestion"])
         self.assertEqual(len(stop), 1)
         self.assertNotIn("matcher", stop[0])
         for entry in (*pre, *stop):
@@ -603,6 +603,45 @@ class GuardRegistrationTest(unittest.TestCase):
         text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn("sessionctl_guard.py", text)
         self.assertIn("AUTOSDD_SESSIONCTL_GUARD_OFF", text)
+
+
+class StopSwitchexecHelpersFailOpenTest(unittest.TestCase):
+    """QA P3-1：Stop 分支的 `switchexec.stop_note`／`show_fields` 出錯不得吞掉其他附註與推回。"""
+
+    def _main(self, payload: dict, **patches) -> dict:
+        import contextlib  # noqa: PLC0415
+        import importlib.util  # noqa: PLC0415
+        import io  # noqa: PLC0415
+
+        from lib.sessionctl import converge, oldwin, switchexec  # noqa: PLC0415
+
+        spec = importlib.util.spec_from_file_location("sc_guard_failopen", HOOK)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        boom = mock.Mock(side_effect=RuntimeError("boom"))
+        out = io.StringIO()
+        with contextlib.ExitStack() as st:
+            st.enter_context(mock.patch.object(mod, "read_hook_payload", return_value=payload))
+            st.enter_context(mock.patch.object(switchexec, "stop_fallback", return_value=None))
+            st.enter_context(mock.patch.object(oldwin, "take_unread_notice", return_value=""))
+            st.enter_context(mock.patch.object(oldwin, "pending_manual_close", return_value=""))
+            st.enter_context(mock.patch.object(roster, "stop_message", return_value="在飛附註"))
+            st.enter_context(mock.patch.object(converge, "stop_notice", return_value=""))
+            st.enter_context(mock.patch.object(converge, "stop_verdict",
+                                               return_value=patches.get("why", "")))
+            for name in ("stop_note", "show_fields"):
+                st.enter_context(mock.patch.object(switchexec, name, boom))
+            st.enter_context(contextlib.redirect_stdout(out))
+            self.assertEqual(mod.main(), 0)
+        return json.loads(out.getvalue()) if out.getvalue().strip() else {}
+
+    def test_a_broken_stop_note_keeps_the_other_notes(self) -> None:
+        doc = self._main({"hook_event_name": "Stop", "session_id": SID})
+        self.assertIn("在飛附註", doc.get("systemMessage", ""))
+
+    def test_a_broken_show_fields_still_pushes_back(self) -> None:
+        doc = self._main({"hook_event_name": "Stop", "session_id": SID}, why="推回本文")
+        self.assertEqual((doc.get("decision"), doc.get("reason")), ("block", "推回本文"))
 
 
 if __name__ == "__main__":

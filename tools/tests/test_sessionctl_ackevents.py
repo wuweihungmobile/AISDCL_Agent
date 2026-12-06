@@ -213,7 +213,7 @@ class MechanicalColumnsTest(unittest.TestCase):
         self.assertIn("本 owner 保全標籤", tags, "其餘欄不受影響")
 
     def test_at_ctl_122_mech_headings_unchanged(self) -> None:
-        self.assertEqual(len(handoff_build.MECH_HEADINGS), 13)
+        self.assertEqual(len(handoff_build.MECH_HEADINGS), 17)  # AS-3a：只准附加
         self.assertIn("wip-preserved 標籤", handoff_build.MECH_HEADINGS[3])
 
 

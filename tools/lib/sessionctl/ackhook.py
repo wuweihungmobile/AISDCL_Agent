@@ -62,7 +62,13 @@ def summarize_and_gc(pkg, acker: str, env=None, *, table=..., backend=None) -> N
 
         if table is ...:
             table = sentgc.job_table(env, repo_root=park_cli._REPO, backend=backend)  # noqa: SLF001
-        print(ackevents.summary(pkg, acker, env, table=table))
+        note = ""  # AS-4：`handoff --ack` 已把開場差異寫進 .ack 第二行起，與封存後事件摘要合併印出
+        try:
+            note = "".join(Path(pkg).with_suffix(".ack").read_text(encoding="utf-8").splitlines(True)[1:])  # noqa: E501
+        except OSError:
+            pass
+        print((f"── 交接前提重驗（ack 當下）──\n{note}" if note else "")
+              + ackevents.summary(pkg, acker, env, table=table))
         sentgc.sweep(acker, env, repo_root=park_cli._REPO, table=table, backend=backend,  # noqa: SLF001
                      min_idle_s=othersession.SENTINEL_INTERVAL_SECONDS + parkearly.CHILD_TIMEOUT_SECONDS)  # noqa: E501
     except Exception as exc:  # noqa: BLE001 — 不得讓已成功的 ack 變 rc≠0

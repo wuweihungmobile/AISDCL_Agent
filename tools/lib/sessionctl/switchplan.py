@@ -2,9 +2,9 @@
 
 WHY：換不換 session 的判準原本散在三個閘（封存閘、park 停工閘、保溫閘）與轉送條件 10，沒有任何一處
 能回答「此刻整體上該做什麼」，也就無從重放歷史、驗證新判準與舊行為的差異。本檔把它寫成**純函式**
-`decide(Inputs) -> Decision`：自上而下第一個命中即回（G0、G1、W、D、H、F、F′、K、Z），輸入全是已有
-真相源的量（`switchfacts` 負責讀），本檔不讀檔案系統以外的任何狀態、不 spawn、不呼叫 `handoff.spawn`
-（hook 不代主控 finalize／spawn，TH-1）。
+`decide(Inputs) -> Decision`：自上而下第一個命中即回（G0、G1、W、D、H、C、F、F′、C 抑制回覆、
+K、Z），輸入全是已有真相源的量（`switchfacts` 負責讀），本檔不讀檔案系統以外的任何狀態、
+不 spawn、不呼叫 `handoff.spawn`（hook 不代主控 finalize／spawn，TH-1）。
 
 葉模組：只 import `switch`／`control`／`costmodel`（含門檻）與 `endurance_env`（痕跡目錄），
 **不 import
@@ -77,6 +77,12 @@ class Inputs:
     pending_age_min: float | None = None  # 有效 pending 標記的年齡（分）；沒有 ⇒ None
     # K 列：主控閒置、無背景任務、非「不掛的情形」（keepwarm.skip_reason 為空）
     keepwarm_ok: bool = False
+    # C 列（邊界成本換手，ADR-XPLAT-004 §2.20.1 D1）：讀取溢價 A（`premium`；None＝量不到）、
+    # 本任務 hold、K=1 待決、C 列模式 auto｜notify｜off（`switchfacts` 讀 env；不是總開關 `mode`）
+    premium: float | None = None
+    hold: bool = False
+    k1_pending: bool = False
+    boundary_mode: str = "auto"
     env: object = None  # `costmodel` 的門檻注入縫
 
 
@@ -94,6 +100,30 @@ class Decision:
     carrier: str | None = None
     credential: str | None = None
     target: str | None = None  # PARK_*：目標 reset 的 ISO 字串
+    note: str | None = None  # 給人看的附註（`boundary_drain` 的提示行）；`None` 不進痕跡
+
+
+def _boundary(i: Inputs, flags: Flags) -> tuple[Decision | None, Decision | None]:
+    """C 列（邊界成本換手）：回 `(立即回的決策, 暫存的抑制決策)`。到期條件不成立（含量不到 A／ctx、
+    `boundary_mode=off`）⇒ 兩者皆 None。抑制項依序：k1_pending → hold → 在飛代理 → NODISPATCH；
+    抑制決策由呼叫端在 F／F′ 之後才回（F4 優先）、並取代 K 與 Z。"""
+    if i.boundary_mode == "off" or not costmodel.boundary_due(i.premium, i.ctx, i.env):
+        return None, None
+    note = "(notify)" if i.mode == "notify" or i.boundary_mode == "notify" else ""
+    if i.k1_pending:
+        why = "k1_pending"
+    elif i.hold:
+        why = "hold"
+    elif i.agents > 0:
+        why = "boundary_drain"
+    elif i.quota.action == "NODISPATCH":
+        why = "boundary_quota"
+    else:
+        return Decision(Action.SWITCH_NOW, "boundary" + note, flags, "switchexec.verdict",
+                        "switch_plan 痕跡／.sealed"), None
+    return None, Decision(Action.STAY, why + note, flags, None, "switch_plan",
+                          note="邊界換手已到期，待在飛代理交卷後的下一個邊界執行"
+                          if why == "boundary_drain" else None)  # 常數集合鎖：字面不升格為常數
 
 
 def _wall(i: Inputs, flags: Flags, note: str) -> Decision | None:
@@ -138,12 +168,17 @@ def decide(i: Inputs) -> Decision:
                             "seal.stop_verdict", "pending 標記檔")
         return Decision(Action.SWITCH_AFTER_DRAIN, "hard_drain" + note, flags,
                         "seal.stop_verdict＋watch switch_due", "pending 標記檔")
+    now_switch, held = _boundary(i, flags)  # C 列：SWITCH_NOW 直接回；抑制決策先暫存
+    if now_switch is not None:
+        return now_switch
     cold = i.cache == "cold" or i.account_changed  # D-CT-8：換帳號只把快取視為已冷
     if cold and costmodel.fresh_is_cheaper(i.ctx, cold=True, env=i.env):
         if i.sealed == control.SEAL_EFFECTIVE:
             return Decision(Action.SWITCH_NOW, "cold_fresh" + note, flags, "forward.py",
                             "forward_spawned")
         return Decision(Action.STAY, "cold_unsealed", flags)  # F′：無載具（TH-5）
+    if held is not None:  # C 抑制回覆：F4 優先；取代 K 與 Z（到期被擋的 session 不落到保溫／ok）
+        return held
     if i.keepwarm_ok:
         return Decision(Action.STAY, "keepwarm", Flags(True, flags.prefer_fresh), "keepwarm",
                         "holder／KEEPWARM_PLAN")
@@ -283,4 +318,6 @@ def trace_plan(sid: str, d: Decision, base: Path | None = None) -> None:
         except OSError:
             pass
     switch.trace(control.EV_SWITCH_PLAN, sid=sid,
-                 **{k: v for k, v in asdict(d).items() if k != "flags"}, **asdict(d.flags))
+                 **{k: v for k, v in asdict(d).items()
+                    if k != "flags" and not (k == "note" and v is None)}, **asdict(d.flags),
+                 flags=asdict(d.flags))  # TCS E2E-AS-18 判定載體：action／reason／flags 三欄

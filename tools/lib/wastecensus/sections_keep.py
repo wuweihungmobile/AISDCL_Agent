@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import statistics
 import time
+from datetime import datetime
 
 from . import sections_wall as sw
 from .annotate import units
@@ -145,20 +146,68 @@ def _kw_indices(turns: list[dict], calls: list[dict]) -> set[int]:
     return used
 
 
-def m_k5(mains: list[dict], subs: list[dict], k1_units: float = 0.0) -> dict:
-    """保溫自身成本（keepwarm＋waitfor 回合的加權單位）。成本入帳：不得用「快取命中」掩蓋保溫
-    花掉的錢。`ratio_vs_k1`＝保溫單位 ÷ 同期 M-K1 重寫單位（僅參照：被避免掉的重寫量不到）。"""
+def _kw_group(group: list[dict]) -> dict:
+    """一組（主控或子代理）的保溫指令成本：次數、加權單位、固定成本（扣掉讀快取＝P_fix 對象）。"""
     calls = units_sum = fixed = 0
-    for group in (mains, subs):
-        for item in group:
-            turns = [t for t in item["turns"] if t["ts_first"]]
-            kws = item.get("kw_calls") or []
-            calls += len(kws)
-            for i in _kw_indices(turns, kws):
-                units_sum += units(turns[i])
-                fixed += units(turns[i]) - W_CR * turns[i]["cr"]  # 扣掉讀快取那一份＝P_fix 的對象
-    return {"calls": calls, "units": units_sum, "fixed_units": fixed,
-            "ratio_vs_k1": round(units_sum / k1_units, 3) if k1_units else None}
+    for item in group:
+        turns = [t for t in item["turns"] if t["ts_first"]]
+        kws = item.get("kw_calls") or []
+        calls += len(kws)
+        for i in _kw_indices(turns, kws):
+            units_sum += units(turns[i])
+            fixed += units(turns[i]) - W_CR * turns[i]["cr"]
+    return {"calls": calls, "units": units_sum, "fixed_units": fixed}
+
+
+def _chain_avoided(mains: list[dict]) -> dict:
+    """M-K5a 反事實：ping 鏈（相鄰保溫回合間隔 < `IDLE_MIN_MIN`）在快取壽命內接到回來，而沒有它
+    前一個真實回合到回來已 ≥ `IDLE_MIN_MIN` ⇒ 避免一次整份重寫，淨避免 `W_CC1·c − Σp`
+    （c＝回來那回合的上下文，Σp＝這條鏈各保溫回合的加權單位）。鏈沒接到回來＝只有成本、避免 0。"""
+    chains = saved = 0
+    avoided = 0.0
+    for main in mains:
+        turns = [t for t in main["turns"] if t["ts_first"]]
+        used = sorted(_kw_indices(turns, main.get("kw_calls") or []))
+        groups: list[list[int]] = []
+        for i in used:
+            last = groups[-1][-1] if groups else None
+            near = last is not None and (turns[i]["ts_first"] - (turns[last]["ts_last"]
+                                         or turns[last]["ts_first"])) / 60 < IDLE_MIN_MIN
+            if near:
+                groups[-1].append(i)
+            else:
+                groups.append([i])
+        for grp in groups:
+            chains += 1
+            before, back = grp[0] - 1, grp[-1] + 1
+            if before < 0 or back >= len(turns) or back in used:
+                continue
+            end = turns[grp[-1]]["ts_last"] or turns[grp[-1]]["ts_first"]
+            span = (turns[back]["ts_first"] - (turns[before]["ts_last"]
+                                               or turns[before]["ts_first"])) / 60
+            reached = (turns[back]["ts_first"] - end) / 60 < IDLE_MIN_MIN
+            if reached and span >= IDLE_MIN_MIN:
+                saved += 1
+                avoided += W_CC1 * ctx(turns[back]) - sum(units(turns[i]) for i in grp)
+    return {"chains": chains, "chains_saved": saved, "avoided": avoided}
+
+
+def m_k5(mains: list[dict], subs: list[dict], k1_units: float = 0.0) -> dict:
+    """保溫自身成本，拆兩口徑（舊 M-K5 的分母是殘餘重寫 M-K1，保溫越有效比值越大，口徑錯誤）：
+    M-K5a＝主控 keepwarm，反事實＝ping 鏈接到回來避免的重寫（`_chain_avoided`）；
+    M-K5b＝子代理 waitfor，反事實＝S2 公式（`replay_subs`：現有長等待重寫單位 − 分段等待成本）。
+    `ratio`＝成本 ÷ 避免量（<1＝划算）。既有鍵（calls／units／fixed_units／ratio_vs_k1）不變＝a＋b
+    合計；`ratio_vs_k1` 只留作對帳，不再是判讀口徑。"""
+    a, b = _kw_group(mains), _kw_group(subs)
+    a.update(_chain_avoided(mains))
+    s2 = replay_subs(subs)
+    b["avoided"] = max(0.0, s2["s2_base"] - s2["s2_cost"])
+    for part in (a, b):
+        part["ratio"] = round(part["units"] / part["avoided"], 3) if part["avoided"] > 0 else None
+    total = a["units"] + b["units"]
+    return {"calls": a["calls"] + b["calls"], "units": total,
+            "fixed_units": a["fixed_units"] + b["fixed_units"], "a": a, "b": b,
+            "ratio_vs_k1": round(total / k1_units, 3) if k1_units else None}
 
 
 def is_handoff_start(first_prompt: str) -> bool:
@@ -194,6 +243,21 @@ def m_k6(mains: list[dict], traces: list[dict]) -> dict:
             if turns:
                 paid.append(sum(units(t) for t in turns[:F_TURNS]))
     return {"spawns": len(spawns), "f_paid": _quantiles(paid), "f_paid_n": len(paid)}
+
+
+def in_window(traces: list[dict], since_days: float, now: float) -> list[dict]:
+    """痕跡列只留 `at` 落在 `[now − since_days, now]` 的（痕跡檔是全史，`--since-days` 原本只濾
+    逐字稿，全史「換手 24 次」其中 14 天內實為 5 次）；沒有可解析 `at` 的列照舊保留（不擅自丟）。"""
+    floor, out = now - since_days * 86400, []
+    for row in traces:
+        try:
+            at = datetime.fromisoformat(str(row["at"])).timestamp()
+        except (KeyError, ValueError):
+            out.append(row)
+            continue
+        if floor <= at <= now:
+            out.append(row)
+    return out
 
 
 def trace_counts(traces: list[dict]) -> dict:

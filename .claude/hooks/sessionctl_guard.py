@@ -17,6 +17,12 @@ PreToolUse／PowerShell、Bash：子代理（payload 有 `agent_id`）的前景�
 `# keepwarm-ok: <WHY>`）；主控的 shell 呼叫不判、不付 import 成本。
 UserPromptSubmit：呼叫 `forward.hook_output`（冷舊窗的真人提示自動轉送新 session；已交棒舊窗回
 說明；R3 WP-5，ADR-XPLAT-004 §2.13）；輸出 block／additionalContext JSON，其餘無輸出。
+PreToolUse／AskUserQuestion：主控本人在背景代理在飛時 rc 2（`askgate.pretool_verdict`；ADR-XPLAT-004
+§2.21 D1、DEF-200-690——AskUserQuestion 讓回合不結束，代理交卷通知與 watch 叫醒全部排隊）。
+AS-2（ADR §2.20.1 D3）：PreToolUse 派工擋併判 C 列邊界換手（`converge_verdict` 內呼叫
+`switchexec.verdict`，文案「邊界換手」、痕跡 `switch_plan`）；Stop 在 `stop_hook_active`
+短路**之前**呼叫 `switchexec.stop_fallback`（已封存＋到期標記 ⇒ detached worker
+spawn，rc 0 不阻斷）。
 任何例外 rc 0（fail-open，P0）；不 import planner（轉送的 spawn 在 `forward`／`handoff` 內）。
 逃生口：`AUTOSDD_SESSIONCTL_GUARD_OFF`（刻意不與其他守衛共用）。回歸鎖
 `tools/tests/test_sessionctl_hooks.py`；設計＝ADR-XPLAT-004 §2.13.6、§2.14。
@@ -71,13 +77,25 @@ def main() -> int:
                     sys.stderr.write(text)
                     return 2
             return 0
+        if event == "PreToolUse" and tool == "AskUserQuestion":  # §2.21 D1：代理在飛時不得停在等人
+            from lib.sessionctl import askgate  # noqa: PLC0415
+
+            rc, text = askgate.pretool_verdict(payload, os.environ)
+            if rc == 2:
+                sys.stderr.write(text)
+            return rc
         from lib.sessionctl import (  # noqa: PLC0415 — 真的要判才付 import 成本
             converge,
             oldwin,
             roster,
+            switchexec,
         )
 
         if event == "Stop":
+            try:  # AS-2 備援（ADR §2.20.1 D3③）：任何次 Stop（含 active）；detached、不阻斷
+                switchexec.stop_fallback(payload, os.environ)
+            except Exception:  # noqa: BLE001 — 備援壞了不得連累其他 Stop 閘
+                pass
             env, mute = os.environ, None  # mute：QuotaWall §6.4 靜音分類（判準在 qw_guard）
             if not payload.get("stop_hook_active"):  # 完成閘讓路：OIR undriven 不叫掛保溫（§4.4）
                 try:
@@ -93,8 +111,12 @@ def main() -> int:
                     pass
             # 先判推回：背景 shell 不得蓋掉它；raw_env＝主載具閘判 off 的原始環境（OIR 注入不算）
             why = converge.stop_verdict(payload, env, mute=mute, raw_env=os.environ)
+            try:  # 到期但有在飛代理：只附一行（附註壞了不得連累其他附註，同備援的 fail-open 紀律）
+                bound_note = switchexec.stop_note(payload, os.environ)
+            except Exception:  # noqa: BLE001
+                bound_note = ""
             msg = "" if why else "\n".join(filter(None, (
-                roster.stop_message(payload), converge.stop_notice(payload, env))))
+                roster.stop_message(payload), converge.stop_notice(payload, env), bound_note)))
             sid = str(payload.get("session_id") or "")
             if not why and (note := "\n".join(filter(None, (
                     oldwin.take_unread_notice(sid), oldwin.pending_manual_close(sid))))):
@@ -102,7 +124,11 @@ def main() -> int:
                 # 「請手動關閉」每回合重提醒、直到舊視窗真的關掉為止——R217 F7，不得無聲）
                 msg = f"{msg}\n{note}".strip()
             if why:
-                _emit({"decision": "block", "reason": why})
+                try:
+                    extra = switchexec.show_fields(why)
+                except Exception:  # noqa: BLE001 — 僅提示欄壞了仍要推回
+                    extra = {}
+                _emit({"decision": "block", "reason": why, **extra})
             elif msg:
                 _emit({"systemMessage": msg})
             return 0

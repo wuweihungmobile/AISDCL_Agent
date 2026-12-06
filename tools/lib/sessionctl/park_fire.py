@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from . import handoff, park, park_announce, park_chain, park_yield, qw_schema, switch
+from . import handoff, park, park_announce, park_chain, park_diag, park_yield, qw_schema, switch
 
 _RC_REFUSED = 4
 
@@ -95,7 +95,8 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
         # failed：排不出重排 ⇒ 不能把備援丟掉，往下走（舊窗晚醒時 keepwarm 的交棒重判兜住）
     stuck = verdict["stuck"] and qw_schema.marker_primary(marker).close_stuck_window
     route, why, held = park_cli._fire_route(transcript, env, now)
-    switch.trace("park_route", sid=sid, job=label, route=route, why=why, ctx=held)
+    switch.trace("park_route", sid=sid, job=label, route=route, why=why, ctx=held,
+                 **park_diag.fields(transcript, held))  # AS-3d：量不到時加記三欄，選路不變
     out = park_chain.run(sid, pkg, route, claude=opts.claude, env=env, S=S, clock=clock,
                          stuck_close=stuck)
     if out.kind == "skipped":
