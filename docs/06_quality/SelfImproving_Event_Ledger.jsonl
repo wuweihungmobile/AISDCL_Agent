@@ -260,3 +260,4 @@
 {"seq":260,"t":"2026-12-06T00:37:39+08:00","kind":"app.promote","by":"main","id":"APP-SI-019","prop":"PROP-SI-009","rev":1,"head_sha":"cc3b81c9506aeae13534db0e6dd22dd1792b3bb6","pre_sha256":"sha256:02baaf3d0d54e6d8da59d9f7cd8ebe3b87175f9a83ea0856a02c57f1ec58878e","post_sha256":"sha256:6c96a233272dca9567bf113dcd17f2a35d8e4fa43ceb4ddc9fbb35f4cbe59652","unverified_ack":false}
 {"seq":261,"t":"2026-12-06T00:45:05+08:00","kind":"run.close","by":"patrol","run":"RUN-SI-018","outcomes":{"PROP-SI-009":"promoted"}}
 {"seq":262,"t":"2026-12-06T01:30:05+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-05T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=PARK acct=34cd3507237f win=2026-12-06T04:09:59+08:00 wk=none cap=0 measured_at=2026-12-06T01:30:03+08:"}
+{"seq":263,"t":"2026-12-06T05:45:08+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-05T21:00:00+08:00","reason":"other-driver","detail":"近 30 分鐘內有對話記錄"}
