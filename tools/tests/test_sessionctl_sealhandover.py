@@ -166,15 +166,15 @@ class SpawnScopeTest(_Box):
         self.assertFalse(seal._spawned(self.pkg), "失敗列要讓意圖立即失效，不等 90 秒 TTL")
 
     def test_a_failed_worker_frees_the_package_and_attempts_are_capped(self) -> None:
-        """E2E-AS-29 鏈：spawn → worker 失敗 → 同 attempt 失敗列 → 可再試；第 3 次起 exhausted。"""
+        """E2E-AS-29 鏈：spawn → worker 失敗 → 可再試；第 3 次起 exhausted ⇒ 推回指路（P3-1）。"""
         for attempt in (1, 2):
-            got = self.execute()
-            self.assertEqual(got.kind, "spawn", f"第 {attempt} 次")
+            self.assertEqual(self.execute().kind, "spawn", f"第 {attempt} 次")
             self.assertTrue(seal._spawned(self.pkg))
             switchexec.on_worker_result(self.pkg, 1, "stop_fallback")
             self.assertFalse(seal._spawned(self.pkg), "worker 失敗後意圖須立即失效")
         third = self.execute()
-        self.assertEqual((third.kind, third.why), ("skip", "attempts_exhausted"))
+        self.assertEqual((third.kind, third.why), ("push", "attempts_exhausted"))
+        self.assertIn("handoff --spawn", sealhandover._text(third))
         self.assertEqual(len(self.launched), 2)
 
     def test_one_stop_pays_for_the_assessment_once(self) -> None:

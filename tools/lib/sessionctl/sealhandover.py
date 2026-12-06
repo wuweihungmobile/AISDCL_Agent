@@ -142,8 +142,8 @@ def launch_gate(pkg, env, platform_name=None, preflight=None) -> tuple[str, str,
     `AUTOSDD_SWITCH_BOUNDARY_MODE` 只管 C 列要不要觸發換手，與封存交棒脫鉤（QA P2-1）。"""
     if env.get("AUTOSDD_UNATTENDED"):
         return "skip", "unattended", ""
-    if attempts(pkg) >= switchexec.MAX_ATTEMPTS:
-        return "skip", "attempts_exhausted", ""
+    if attempts(pkg) >= switchexec.MAX_ATTEMPTS:  # QA2 P3-1：用盡也推回指路手動，不得只告警
+        return "stuck", "attempts_exhausted", ""
     mode = switch.switch_mode(env)
     if mode != "auto":
         return "stuck", f"mode_{mode}", ""
@@ -184,6 +184,8 @@ def _text(a: Assessment) -> str:
                           f"hook 不會代為開窗。請{manual}。",
            "mode_off": "AUTOSDD_SESSION_SWITCH_MODE=off＝換手機制關閉，hook 不會代為開窗，"
                        f"也不會再出聲。請{manual}。",
+           "attempts_exhausted": "自動開窗已試到上限仍未成功（桌面已告警），hook 不會再試。"
+                                 f"請{manual}。",
            "preflight": f"交接包已封存，但自動開窗的前置不過：{a.detail}。"
                         "修法：commit，或 `git stash create` ＋ tag `*-wip-preserved`，再結束回合，"
                         "hook 會代為開窗。"}.get(a.why, a.why)
