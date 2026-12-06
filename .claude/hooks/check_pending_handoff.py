@@ -381,9 +381,13 @@ def main() -> int:
         # 已交棒（新視窗已 ack 或 spawn）的舊 session：收尾只寫「決定請到新視窗回答」，不推回
         # （R217 F7：推回會逼舊視窗再問一次，兩個視窗問同一件事）。判準單一家＝seal.handed_over。
         try:
-            from lib.sessionctl import seal  # type: ignore[import-not-found]  # noqa: PLC0415
+            from lib.sessionctl import (  # type: ignore[import-not-found]  # noqa: PLC0415
+                seal,
+                sealhandover,
+            )
 
-            if sid and seal.handed_over(sid) is not None:
+            # DEF-200-703 D-5：本次 Stop 備援會開窗（與 sessionctl_guard 同一謂詞）＝視同已交棒
+            if sid and (seal.handed_over(sid) is not None or sealhandover.will_launch(payload)):
                 return 0
         except Exception:  # noqa: BLE001 — 判不出就照常判（fail-open 方向＝維持既有守衛）
             pass

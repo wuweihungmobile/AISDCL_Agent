@@ -5,6 +5,7 @@ WHY：`switchplan.decide` 的 C 列只是純函式；沒有人在 hook 邊界呼
 spawn、UserPromptSubmit 轉送）都經 `verdict(payload, point)`，判準一律取 `decide`（不複製）。
 模型只做不可取代的一步（寫主控層並 `--finalize`）；hook 不寫主控層（TH-1 理由續成立），封存後的
 spawn 由 detached worker 執行（Stop timeout 15 秒，spawn 要等新逐字稿最多 30 秒，故不能同步）。
+Stop 備援的判準自 DEF-200-703 起住 `sealhandover.py`（任何有效封存，不論起點）；本檔留薄委派。
 
 八條安全邊界在各掛點的歸屬見 TCS §1.1.1：①②⑤⑥⑦⑧ 經 `decide`（G0／G1／D／k1／hold／quota／agents）；
 ③背景 shell、④工作樹只有備援 spawn 判（`roster._tasks`、`handoff.spawn_preflight`）。
@@ -71,6 +72,14 @@ def write_due(sid: str, origin: str, base: Path | None = None, **fields) -> None
         path = due_path(sid, base)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(row, ensure_ascii=False), encoding="utf-8", newline="\n")
+    except OSError:
+        pass
+
+
+def clear_due(sid: str, base: Path | None = None) -> None:
+    """備援已開窗（到期標記已完成任務）⇒ 刪標記，免得殘留（sid 75c537aa 的檔就是實例）。"""
+    try:
+        due_path(sid, base).unlink(missing_ok=True)
     except OSError:
         pass
 
@@ -148,6 +157,11 @@ def _seal_steps(pkg) -> str:
             if pkg else f"{cmd} --build，再寫主控層 → {cmd} --finalize <包路徑>")
 
 
+#: 封存後的出口（D-2）：封存本身不是叫醒源；沒有自主工作要用 park --done 明示，機械可見。
+_WAIT_HUMAN = ("只等掌舵者、沒有自主工作 ⇒ "
+               "python tools/sessionctl.py park --done --why \"<≥8 字>\"，不要靠結束回合")
+
+
 def _escape(sid: str) -> str:
     return ("需要保留這段上下文：python tools/sessionctl.py hold --why \"<≥8 字>\"（下一則真人提示"
             "自動失效）；或把 AUTOSDD_SWITCH_BOUNDARY_MODE 設 notify。")
@@ -160,8 +174,10 @@ def _block(payload, env, inputs, sid, tp, ensure) -> Verdict:
               attempts=0)
     _trace(sid, "pretool", "block", package=str(pkg), dispatch=str(side))
     done = inputs.sealed == control.SEAL_EFFECTIVE
-    todo = ("交接包已封存：請現在結束回合，hook 會在回合結束時代為開新視窗（也可自己 --spawn）。"
-            if done else f"請這一回合：{_seal_steps(pkg)}，然後結束回合（hook 會代為 spawn）。")
+    todo = ("交接包已封存：請現在結束回合，hook 會在回合結束時代為開新視窗（也可自己 --spawn）；"
+            f"{_WAIT_HUMAN}"
+            if done else f"請這一回合：{_seal_steps(pkg)}，然後結束回合（hook 會代為 spawn；"
+            f"{_WAIT_HUMAN}）。")
     return Verdict("block", (
         f"🔴 邊界換手：{_facts(inputs, env)}，現在是換手邊界（派工前），不再展開 "
         f"{payload.get('tool_name')}。只擋 Agent／Task／Workflow，讀、改、跑測試不擋。\n"
@@ -173,7 +189,8 @@ def _push_text(inputs, env, sid, pkg, notify: bool) -> str:
     head = NOTIFY_LABEL if notify else "邊界換手"
     return (f"{head}（Stop）：{_facts(inputs, env)}，快取熱時續用每次請求仍多付讀取費。"
             f"現在結束回合是換手邊界——請這一回合封存：{_seal_steps(pkg)}。"
-            + ("" if notify else "封存後直接結束回合，hook 會代為開新視窗（須無背景任務在跑）。")
+            + ("" if notify else "封存後直接結束回合，hook 會代為開新視窗（須無背景任務在跑；"
+                                 f"{_WAIT_HUMAN}）。")
             + f"{_escape(sid)}（只推回這一次；第二次 Stop 放行。）")
 
 
@@ -186,8 +203,12 @@ def verdict(payload, point: str, env=None, *, now: datetime | None = None, plan_
         if point not in POINTS or (point == "pretool" and isinstance(payload, dict)
                                    and payload.get("agent_id")):
             return PASS
-        if point == "stop_fallback":
-            return _fallback(payload, env, now, plan_fn, launcher, preflight, platform_name)
+        if point == "stop_fallback":  # 通用封存交棒完成閘（§2.20.7）：不再只認 dispatch 起點
+            from . import sealhandover  # noqa: PLC0415 — lazy：它反向 import 本檔
+
+            a = sealhandover.execute(payload, env, now=now, plan_fn=plan_fn, launcher=launcher,
+                                     preflight=preflight, platform_name=platform_name)
+            return Verdict("spawn", why=a.why) if a.kind == "spawn" else Verdict("pass", why=a.why)
         got = _decide(payload, env, now, plan_fn)
         if got is None:
             return PASS
@@ -206,7 +227,7 @@ def verdict(payload, point: str, env=None, *, now: datetime | None = None, plan_
             return _block(payload, env, inputs, sid, tp, ensure)
         if point == "stop_note":  # 附註掛點只認排空附註：不寫 due、不留 push 痕跡
             return PASS
-        if read_due(sid) is None:  # 已有 dispatch 標記者保留其 origin（備援只認 dispatch）
+        if read_due(sid) is None:  # 已有 dispatch 標記者保留其 origin（起點只進痕跡，M-SW3）
             write_due(sid, "stop")
         if inputs.sealed in _SEALED_OK:
             return PASS
@@ -251,46 +272,6 @@ def launch_worker(pkg, *, runner=None) -> int | None:
     return pid if rc == 0 else None
 
 
-def _fallback(payload, env, now, plan_fn, launcher, preflight, platform_name) -> Verdict:
-    """已有效封存 ∧ `switch_due`(dispatch) ∧ 尚未 spawn ∧ 前置通過 ∧ 無 running 背景任務 ⇒ worker。
-    任何一項不成立 ⇒ 不 spawn、留痕（`switch_due` 保留，交轉送兜底）。rc 0、永不阻斷。"""
-    sid = roster._payload_sid(payload) if isinstance(payload, dict) else ""
-    due = read_due(sid) if sid else None
-    if not due or due.get("origin") != "dispatch" or not due.get("package"):
-        return PASS
-    pkg, tp = Path(str(due["package"])), payload.get("transcript_path")
-
-    def skip(why: str, **fields) -> Verdict:
-        _trace(sid, "stop_fallback", "skip", why=why, **fields)
-        return Verdict("pass", why=why)
-
-    tasks = roster._tasks(payload)
-    running = [t for t in (tasks or []) if str(t.get("status") or "running") == "running"]
-    if tasks is None or running:
-        return skip("bg_tasks" if running else "no_tasks_field", running=len(running))
-    if seal.handed_over(sid, env) is not None or seal._spawned(pkg):
-        return skip("handed_over")
-    if not isinstance(tp, str) or seal.effective(pkg, Path(tp)) != control.SEAL_EFFECTIVE:
-        return skip("not_sealed")
-    if (platform_name or sys.platform) != "win32":
-        return skip("platform")
-    got = _decide(payload, env, now, plan_fn)
-    if got is None or _split(got[3].reason) != ("boundary", False):
-        return skip("not_due" if got is None else got[3].reason)
-    left = (preflight or handoff.spawn_preflight)(pkg)
-    if left:
-        _alert("交接包無法自動 spawn", "；".join(left)[:200])
-        return skip("preflight", detail="；".join(left)[:300])
-    if int(due.get("attempts") or 0) >= MAX_ATTEMPTS:
-        return skip("attempts_exhausted")
-    write_due(sid, "dispatch", attempts=int(due.get("attempts") or 0) + 1)
-    pid = (launcher or launch_worker)(pkg)
-    _trace(sid, "stop_fallback", "spawned" if pid else "launch_failed", pid=pid, package=str(pkg))
-    if not pid:
-        _alert("備援 spawn 啟動失敗", str(pkg))
-    return Verdict("spawn", why="launched" if pid else "launch_failed")
-
-
 def stop_fallback(payload, env=None, **seams) -> Verdict:
     return verdict(payload, "stop_fallback", env, **seams)
 
@@ -301,6 +282,9 @@ def on_worker_result(pkg, rc: int, origin: str | None) -> None:
         return
     sid = handoff._sid_of(Path(pkg))
     _trace(sid, "stop_fallback", "worker_failed", rc=rc, package=str(pkg))
+    from . import sealhandover  # noqa: PLC0415 — lazy：它反向 import 本檔
+
+    sealhandover.worker_failed(pkg, rc)  # 同 attempt 失敗列：意圖立即失效，不等 TTL
     _alert("備援 spawn 失敗", f"rc={rc}，請手動 --spawn 或在舊視窗打字讓轉送兜底：{pkg}")
 
 
@@ -324,6 +308,7 @@ def preseal_text(payload: dict, sid: str, ctx: int, pings: int, star: int, env) 
                 f" F4 臨界（{costmodel.fresh_ctx_threshold(env):,.0f}），"
                 "快取一冷續跑重寫比換新貴。"
                 f"請現在預封存：{_seal_steps(row['path'] if row else None)}，"
-                "之後下一則真人提示會被轉送到新視窗。（只推回這一次；第二次 Stop 放行。）")
+                f"封存後結束回合 ⇒ hook 代為開新視窗；{_WAIT_HUMAN}。"
+                "（只推回這一次；第二次 Stop 放行。）")
     except Exception:  # noqa: BLE001
         return ""

@@ -27,6 +27,7 @@ from lib.sessionctl import (  # noqa: E402
     keepwarm,
     seal,
     switchexec,
+    switchfacts,
     switchplan,
 )
 
@@ -194,11 +195,12 @@ class StopTest(_Box):
 
 
 class FallbackTest(_Box):
-    """REQ-AS-07：Stop 備援 spawn（任何次，含 stop_hook_active）。"""
+    """REQ-AS-07／16：Stop 備援 spawn（任何次，含 stop_hook_active；判準住 `sealhandover`）。"""
 
     def setUp(self) -> None:
         super().setUp()
         self.pkg = self.ensure(SID, self.transcript)
+        seal.sealed_path(self.pkg).write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
         switchexec.write_due(SID, "dispatch", package=str(self.pkg), attempts=0)
         self.launched: list = []
 
@@ -219,25 +221,32 @@ class FallbackTest(_Box):
 
     def test_each_blocker_keeps_the_marker_and_leaves_a_reason(self) -> None:
         shell = [{"type": "shell", "status": "running", "command": "ci_wait"}]
-        cases = (("bg_tasks", dict(tasks=shell)), ("not_sealed", dict(sealed=control.SEAL_NONE)),
+        notify = {**self.env, "AUTOSDD_SWITCH_BOUNDARY_MODE": "notify"}
+        cases = (("bg_tasks", dict(tasks=shell)),
+                 ("not_sealed:none", dict(sealed=control.SEAL_NONE)),
                  ("platform", dict(plat="linux")), ("preflight", dict(left=["工作樹髒"])),
-                 ("k1_pending", dict(k1_pending=True)), ("hold", dict(hold=True)),
-                 ("boundary(notify)", dict(mode="notify")))
+                 ("boundary_notify", dict(env=notify)))
         for why, kw in cases:
             with self.subTest(why):
                 self.assertEqual(self.run_stop(**kw).why, why)
+        for why, fact in (("k1_pending", "k1_of"), ("hold", "hold_of")):  # 封存後才出現的事實
+            with self.subTest(why), mock.patch.object(switchfacts, fact, return_value=True):
+                self.assertEqual(self.run_stop().why, why)
         self.assertEqual(self.launched, [])
         self.assertIsNotNone(switchexec.read_due(SID))
 
     def test_attempts_are_capped_so_a_dead_worker_is_not_retried_every_stop(self) -> None:
-        switchexec.write_due(SID, "dispatch", attempts=switchexec.MAX_ATTEMPTS)
+        for _ in range(switchexec.MAX_ATTEMPTS):  # 以痕跡計數，不靠到期標記欄位
+            switchexec._trace(SID, "stop_fallback", "spawned", package=str(self.pkg))
         self.assertEqual(self.run_stop().why, "attempts_exhausted")
 
-    def test_stop_origin_marker_never_triggers_the_fallback(self) -> None:
+    def test_stop_origin_sealed_session_is_spawned(self) -> None:
+        """DEF-200-703：sid 75c537aa 形態（origin=stop、無 package 欄）舊碼靜默 PASS、閒置 176 分；
+        備援不再問起點，只問「封存已完成、有沒有人接手」。"""
         switchexec.write_due(SID, "stop")
         switchexec.due_path(SID).write_text(json.dumps({"origin": "stop"}), encoding="utf-8")
-        self.assertEqual(self.run_stop().kind, "pass")
-        self.assertEqual(self.launched, [])
+        self.assertEqual(self.run_stop().kind, "spawn")
+        self.assertEqual(self.launched, [self.pkg])
 
     def test_the_worker_argv_is_detached_and_carries_the_origin(self) -> None:
         seen: dict = {}
@@ -312,6 +321,7 @@ class HookSubprocessTest(_Box):
     def test_real_stop_with_a_running_shell_does_not_spawn_nor_block(self) -> None:
         """E2E-AS-05 真 Stop 子案：背景 shell 在跑 ⇒ rc 0、不 block、標記保留、痕跡留因。"""
         pkg = self.ensure(SID, self.transcript)
+        seal.sealed_path(pkg).write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
         switchexec.write_due(SID, "dispatch", package=str(pkg), attempts=0)
         stop = {"hook_event_name": "Stop", "session_id": SID, "stop_hook_active": True,
                 "transcript_path": str(self.transcript),

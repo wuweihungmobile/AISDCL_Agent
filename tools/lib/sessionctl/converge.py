@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from . import control, keepwarm, roster, seal, supervise, switch, switchexec
+from . import control, keepwarm, roster, seal, sealhandover, supervise, switch, switchexec
 
 EXPAND_TOOLS = frozenset({"Agent", "Task", "Workflow"})
 _LATCHLESS = "（不寫閂鎖：上下文降到門檻下即自動解除）"
@@ -169,10 +169,12 @@ def stop_verdict(payload: dict, env=None, *, mute: str | None = None, raw_env=No
         gate = "" if (quota or covers) else qw_guard.primary_gate(
             payload, env, raw_env=raw_env, now=seams.get("now"))
         sealed = seal.stop_verdict(payload, env)
+        # 已封存卻開不了窗（非 Windows／前置不過／notify）：推回一次並指路（§2.20.7）；此時不推保溫
+        hand = "" if sealed else sealhandover.stop_push(payload, env, now=seams.get("now"))
         # C 列到期推回封存（AS-2；與硬線封存互斥，同次只出一則）；C 到期時不推保溫
-        bound = "" if sealed else switchexec.stop_push(payload, env, now=seams.get("now"))
-        keep = "" if (covers or gate or bound) else keepwarm.stop_verdict(payload, env)
-        return "\n\n".join(x for x in (sealed, bound, quota, gate, keep) if x)
+        bound = "" if (sealed or hand) else switchexec.stop_push(payload, env, now=seams.get("now"))
+        keep = "" if (covers or gate or bound or hand) else keepwarm.stop_verdict(payload, env)
+        return "\n\n".join(x for x in (sealed, hand, bound, quota, gate, keep) if x)
     except Exception:  # noqa: BLE001 — fail-open
         return ""
 

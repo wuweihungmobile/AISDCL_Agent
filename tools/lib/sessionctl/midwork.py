@@ -46,10 +46,13 @@ _OTHER_OWNER_RE = re.compile(
     r"(掌舵者|您|新 ?session|新視窗|新代理|新對話|接手|由.{0,6}負責|親打|說一聲|請你|等你|"
     r"若|如果|假如|萬一|[？?]\s*$)")
 _SENTENCE_RE = re.compile(r"(?<=[。！？!?\n])")
-#: 合法換手標記：回覆自述已封存／已 park／已 spawn ⇒ 這個停是續航協定的正規出口。
+#: 合法換手標記：回覆自述已 park／已 spawn／已交棒 ⇒ 這個停是續航協定的正規出口。
+#: DEF-200-703：「已封存」「handoff --finalize」不在此列——封存本身不產生任何叫醒源（只有 spawn、
+#: park、park --done 才是），把它當出口，就是 sid 75c537aa 閒置 176 分的漏網；封存後的真實
+#: 狀態改由 `sealhandover.will_launch`（check_pending_handoff 讓路）判。
 HANDOFF_EXIT_RE = re.compile(
-    r"(handoff\s+--(?:spawn|finalize)|sessionctl\.py\s+park|PARK_VERDICT=|park\s+--done|"
-    r"已封存|已交棒|已\s*park|已\s*spawn)", re.IGNORECASE)
+    r"(handoff\s+--spawn|sessionctl\.py\s+park|PARK_VERDICT=|park\s+--done|"
+    r"已交棒|已\s*park|已\s*spawn)", re.IGNORECASE)
 
 
 def midwork_hits(text: str, is_quoted: Callable[[str, int, int], bool]) -> list[dict]:

@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _HOOK = _REPO_ROOT / ".claude" / "hooks" / "check_pending_handoff.py"
@@ -207,6 +208,29 @@ class TestStopHookWiring(unittest.TestCase):
         return subprocess.run([sys.executable, str(_HOOK)], input=payload, capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=60, env=child)
 
+    def test_a_launching_seal_handover_counts_as_handed_over(self) -> None:
+        # DEF-200-703 D-5：備援這次會開窗時再推回 ⇒ 新舊兩窗同時動工；對照組（不開窗）照常推回
+        import contextlib  # noqa: PLC0415
+        import io  # noqa: PLC0415
+
+        from lib.sessionctl import sealhandover  # noqa: PLC0415
+
+        hook = _load(_HOOK)
+        payload = {"hook_event_name": "Stop", "session_id": "sid-handoff",
+                   "last_assistant_message": _INCIDENT, "transcript_path": str(self.transcript)}
+        env = {"CLAUDE_PROJECT_DIR": str(_hermetic_project_dir(self.tmp)),
+               "AUTOSDD_TRACE_DIR": str(self.tmp / "tr")}
+        outs = []
+        for launching in (True, False):
+            out = io.StringIO()
+            with mock.patch.object(hook, "read_hook_payload", return_value=payload), \
+                    mock.patch.object(sealhandover, "will_launch", return_value=launching), \
+                    mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+                self.assertEqual(hook.main(), 0)
+            outs.append(out.getvalue())
+        self.assertNotIn("block", outs[0])
+        self.assertIn('"block"', outs[1])
+
     def test_a_prose_handoff_without_a_question_is_pushed_back_once(self) -> None:
         done = self._run()
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -291,9 +315,16 @@ class TestMidworkWording(unittest.TestCase):
     def test_legitimate_handoff_markers_silence_the_whole_reply(self) -> None:
         for claim in (_MIDWORK + "\n已執行 handoff --spawn。", _MIDWORK + " PARK_VERDICT=armed",
                       _MIDWORK + " python tools/sessionctl.py park 已掛。",
-                      _MIDWORK + " 交接包已封存。"):
+                      _MIDWORK + " 已交棒。", _MIDWORK + " python tools/sessionctl.py park --done"):
             with self.subTest(claim=claim):
                 self.assertEqual(self.hook.midwork_hits(claim), [], claim)
+
+    def test_sealing_alone_is_not_a_legitimate_exit(self) -> None:
+        """DEF-200-703：封存本身不產生叫醒源（sid 75c537aa 封存後閒置 176 分），不得整則豁免；
+        封存後備援會不會開窗由 `sealhandover.will_launch` 的狀態判準負責。"""
+        for claim in (_MIDWORK + " 交接包已封存。", _MIDWORK + "\n已執行 handoff --finalize。"):
+            with self.subTest(claim=claim):
+                self.assertTrue(self.hook.midwork_hits(claim), claim)
 
 
 class TestMidworkStopWiring(unittest.TestCase):

@@ -27,7 +27,7 @@
 |---|---|---|
 | 裁1 封存後派工＝封存失效，不禁止派工；真交棒維持要求 TaskStop；單一謂詞住 `control.py` | `control.sealed_effective`（四值，r2）；冷叫醒閘與封存閘共用；`wake_package` 吃它 | §3、§4；REQ-CTL-01～04 |
 | 裁2 換手遇在飛代理＝排空後換；牆內例外沿用 QW「先 TaskStop 再封存」，重派資訊入第 12 欄 | `pending_switch` 標記（只認硬線）＋watch `switch_due`；W 列走 QW D-D；**主控裁決 2 的代決，暴露證據標註見 §7.7（情境成立、損害未證）；最小實作＝watch 提示＋標記，封存閘觸發條件不改** | §7；REQ-CTL-22～25 |
-| 裁3 hook 不代主控 finalize／spawn；登記理論洞＋升級條件寫死 | TH-1 | §13 |
+| 裁3 hook 不代主控 finalize／spawn；登記理論洞＋升級條件寫死〔2026-12-06 註記：hook 仍不寫主控層、不代 finalize；「模型封存之後由 hook 執行 spawn」的範圍自 ADR-XPLAT-004 §2.20.4 的 C 到期 dispatch 擴到任何有效封存（DEF-200-703，見該 ADR §2.20.7）〕 | TH-1 | §13 |
 | 裁4 名冊預設限本 repo 專案 slug、排除沙盒 slug；`--all-projects` 保留舊行為；slug 判準取 `sandbox_scope`；新 `rosterscope.py` | `rosterscope.py`；常數 `SLUG_FRAGMENT` import 自 `sandbox_scope` | §6；REQ-CTL-11～13 |
 | 裁5 可見：statusLine 區段（載具 `tools/statusline_context_feed.py`）＋SessionStart 殘局／被切代理公告＋`sessionctl status` 一行；憑證值取自排程器／心跳，不取自述 | `control.status_line`、`controlfacts.segment` | §6.3～§6.5；REQ-CTL-14～16 |
 | 裁6 排序：QW Q1 先；W1 在 Q1 之上；不得新增 QW 十一欄名字面；`converge.py` W1 先、QW Q4 後；watch／keepwarm 與 Q2 二擇一 | §15 全局排序；**W2 排在 Q2 之後（獨立包）**，理由見 §15.2 | §15 |

@@ -92,10 +92,13 @@ def main() -> int:
         )
 
         if event == "Stop":
-            try:  # AS-2 備援（ADR §2.20.1 D3③）：任何次 Stop（含 active）；detached、不阻斷
-                switchexec.stop_fallback(payload, os.environ)
+            try:  # 封存交棒完成閘（ADR §2.20.7）：任何次 Stop（含 active）；detached、不阻斷
+                spawned = switchexec.stop_fallback(payload, os.environ).kind == "spawn"
             except Exception:  # noqa: BLE001 — 備援壞了不得連累其他 Stop 閘
-                pass
+                spawned = False
+            if spawned:  # D-5 互斥：新視窗已在開，再推回會讓新舊兩窗同時動工作樹
+                _emit({"systemMessage": "封存交棒：hook 已代為開新視窗接手；本視窗到此收尾。"})
+                return 0
             env, mute = os.environ, None  # mute：QuotaWall §6.4 靜音分類（判準在 qw_guard）
             if not payload.get("stop_hook_active"):  # 完成閘讓路：OIR undriven 不叫掛保溫（§4.4）
                 try:

@@ -275,7 +275,7 @@ class StopVerdictTest(_Fence):
         draft = self.package(finalized=False)
         why = converge.stop_verdict(self.stop(), self.env)
         for needle in ("封存閘（Stop）", "916,687", str(draft), "handoff --finalize", "--spawn",
-                       "結束回合即可", "不必重抄", "只推回這一次"):
+                       "park --done", "不必重抄", "只推回這一次"):
             self.assertIn(needle, why)
         row = [r for r in self.traces() if r["event"] == "seal_stop_block"]
         self.assertEqual([(r["sid"], r["ctx"], r["hard"], r["reason"]) for r in row],

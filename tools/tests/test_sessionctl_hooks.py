@@ -622,7 +622,8 @@ class StopSwitchexecHelpersFailOpenTest(unittest.TestCase):
         out = io.StringIO()
         with contextlib.ExitStack() as st:
             st.enter_context(mock.patch.object(mod, "read_hook_payload", return_value=payload))
-            st.enter_context(mock.patch.object(switchexec, "stop_fallback", return_value=None))
+            st.enter_context(mock.patch.object(switchexec, "stop_fallback",
+                                               return_value=patches.get("fallback")))
             st.enter_context(mock.patch.object(oldwin, "take_unread_notice", return_value=""))
             st.enter_context(mock.patch.object(oldwin, "pending_manual_close", return_value=""))
             st.enter_context(mock.patch.object(roster, "stop_message", return_value="在飛附註"))
@@ -642,6 +643,15 @@ class StopSwitchexecHelpersFailOpenTest(unittest.TestCase):
     def test_a_broken_show_fields_still_pushes_back(self) -> None:
         doc = self._main({"hook_event_name": "Stop", "session_id": SID}, why="推回本文")
         self.assertEqual((doc.get("decision"), doc.get("reason")), ("block", "推回本文"))
+
+    def test_a_launched_handover_suppresses_every_other_push_back(self) -> None:
+        # DEF-200-703 D-5：備援已開新窗時再推回 ⇒ 新舊兩窗同時動同一棵工作樹
+        from lib.sessionctl import switchexec  # noqa: PLC0415
+
+        doc = self._main({"hook_event_name": "Stop", "session_id": SID}, why="推回本文",
+                         fallback=switchexec.Verdict("spawn", why="launched"))
+        self.assertNotIn("decision", doc)
+        self.assertIn("新視窗", doc.get("systemMessage", ""))
 
 
 if __name__ == "__main__":

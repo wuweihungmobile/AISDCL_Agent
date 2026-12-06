@@ -362,6 +362,7 @@ def _seal_text(ctx: int, hard: int, why: str, row: dict | None) -> str:
             "再長就會撞上 autocompact（一次砍到 1～2 萬，比交接包更失真），"
             "現在結束回合也只會閒置在大上下文裡。請這一回合就封存交接包：\n"
             + step
-            + "封存後：還有自主工作要做 ⇒ " + f"{_SEAL_CMD} --spawn <包路徑>；"
-            "在等掌舵者 ⇒ 結束回合即可。\n"
+            + "封存後：結束回合 ⇒ hook 會代為開新視窗（也可自己 "
+            + f"{_SEAL_CMD} --spawn <包路徑>）；只等掌舵者、沒有自主工作 ⇒ "
+            "python tools/sessionctl.py park --done --why \"<≥8 字>\"。\n"
             "主控層寫過的內容就在交接包裡，回覆不必重抄。（只推回這一次；第二次 Stop 放行。）")
