@@ -516,3 +516,6 @@
 | 2026-12-05T20:35:52Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:37:27.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset（+2 小時）未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_bf7253b4 NextRunTime=2026-12-06T08:37:27.0000000+08:00（排程器自報，非空） | 30 | RV-PX23 | f57d5fbd91b98539 |
 | 2026-12-05T20:39:59Z | RV-PX08 | pass | 1 | - | endurance_armed=AutoSDD_RV_px08_d4d95ff3 NextRunTime=2026-12-06T08:41:29.0000000+08:00 reset+120s 差=-1s（≤60）; no_inprocess_sleep=--register-schtasks 牆鐘=6.2s <30 | 36 | RV-PX08 | 47e23a9978b5c935 |
 | 2026-12-05T20:40:35Z | RV-PX23 | pass | 1 | - | armed_weekly_reset=NextRunTime=2026-12-06T08:42:06.0000000+08:00 週軸 reset+120s 差=-0s；短窗 reset 未採用、晚於它 +7200s; cred_nonempty=AutoSDD_RV_px23_c03fc543 NextRunTime=2026-12-06T08:42:06.0000000+08:00（排程器自報，非空） | 35 | RV-PX23 | 0e82c36372c244ec |
+| 2026-12-07T08:26:24Z | RV-AS03 | pass | 1 | - | RV-AS03 3001e886 阻斷 1 次；3001e886-5f84-4905-91e0-caabc847cb7f_20261207T082605Z.dispatch-1.json prompt 逐字相符；plan=boundary | 42 | RV-AS03 | e82f7e9e5e0a814d |
+| 2026-12-07T08:27:12Z | RV-AS08 | pass | 1 | - | RV-AS08 be1ac124 k1_pending 不擋；真人提示後 SWITCH_NOW boundary | 47 | RV-AS08 | bd3f1b4461a29b49 |
+| 2026-12-07T08:27:58Z | RV-AS16 | pass | 1 | - | RV-AS16 notify 783987ef 僅提示推回 1 次；off 924893f5 零 C 列 | 45 | RV-AS16 | 44e64592131cb338 |
