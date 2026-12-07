@@ -828,7 +828,7 @@ class RealReaderTests(_Fence):
             "measured_at": now.isoformat(timespec="seconds")}, quota_meter.cache_path()))
 
     def _cli(self, *extra: str) -> subprocess.CompletedProcess:
-        env = {**os.environ, "PYTHONUTF8": "1"}
+        env = {**os.environ, "PYTHONUTF8": "1", "CLAUDE_PROJECT_DIR": str(self.tmp)}  # 隔離 OIR 積壓
         return subprocess.run(
             [sys.executable, str(_REPO_ROOT / "tools" / "sessionctl.py"), "watch", "--sid", SID,
              "--projects-dir", str(self.tmp / "projects"), "--poll-sec", "0.2", *extra],
