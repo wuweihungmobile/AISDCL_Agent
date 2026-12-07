@@ -206,8 +206,14 @@ class SchemaAndLedgerTest(unittest.TestCase):
         for event in bad:
             with self.subTest(event=event.get("kind"), check=event.get("check")):
                 self.assertTrue(ledger.event_problems(event, self.params))
-        self.assertEqual(ledger.event_problems(self.good_open(
-            kind="human", why_not_auto="須掌舵者目視畫面"), self.params), [])
+        human = {"kind": "human", "why_not_auto": "須掌舵者目視畫面"}
+        # 第七類停：human 必帶列舉理由；「需要開發」不在列舉內（那是 work）
+        for reason in (None, "need_dev", ""):
+            with self.subTest(reason=reason):
+                self.assertTrue(ledger.event_problems(
+                    self.good_open(**human, human_reason=reason), self.params))
+        self.assertEqual(ledger.event_problems(
+            self.good_open(**human, human_reason="eyes"), self.params), [])
 
     def test_source_whitelist_blocks_coverage_gap_style_sources(self):
         # AT-WP-08：source 指向 README.md（或路徑穿越）⇒ 拒收；白名單內座標放行

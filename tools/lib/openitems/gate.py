@@ -38,6 +38,7 @@ class State:
     undriven: list[dict] = field(default_factory=list)
     human: list[dict] = field(default_factory=list)
     human_cap: int = 7
+    work: list[dict] = field(default_factory=list)  # kind=work 且 queued（backlog 讀它）
 
 
 def default_root() -> Path:
@@ -67,7 +68,8 @@ def load_state(root: Path | None = None, now: datetime | None = None) -> State |
         return None
     human = sorted((i for i in folded.items.values() if i["state"] in _HUMAN_STATES),
                    key=lambda i: (i["opened"], i["id"]))
-    return State(folded.undriven(), human, params["human_cap"])
+    work = [i for i in folded.items.values() if i["kind"] == "work" and i["state"] == "queued"]
+    return State(folded.undriven(), human, params["human_cap"], work)
 
 
 def stop_verdict(state: State | None, payload: dict, env=None, *, evidence: bool) -> str:

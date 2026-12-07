@@ -23,7 +23,16 @@ from pathlib import Path
 import endurance_env
 import transcript_activity
 
-from . import control, handoff, handoff_check, promptchain, qw_schema, roster, switch
+from . import (
+    control,
+    handoff,
+    handoff_backlog,
+    handoff_check,
+    promptchain,
+    qw_schema,
+    roster,
+    switch,
+)
 from . import handoff_build as build
 
 #: prompts sidecar 的總字數上限；超過就只留第一則＋最後 `KEEP_TAIL` 則全文，中段改列索引。
@@ -105,11 +114,14 @@ def refresh_prompts(path, *, transcript: Path | None = None, now: datetime | Non
 
 def seal(path, *, transcript: Path | None = None, repo: Path | None = None,
          now: datetime | None = None, env=None, runner=None, roster_mod=None, quota_fn=None,
-         temp_root: Path | None = None, platform_name: str = "") -> tuple[int, list[str]]:
+         temp_root: Path | None = None, platform_name: str = "",
+         backlog_runner=None) -> tuple[int, list[str]]:
     """封存交接包；回 `(rc, 問題清單)`。主控層驗不過 ⇒ `(1, 缺項)`，**什麼都不寫**（不重建、無
     sidecar、無 `.sealed`）：半成品不得被誤認為已交棒。通過 ⇒ 重建機械層（主控層原文逐字保留）、
     寫 sidecar、最後才寫 `.sealed`（寫失敗 ⇒ rc 1，同樣沒有封存戳）。完整性五條（`handoff_check`）
-    在重建之後、寫檔之前判：缺項 ⇒ `(1, 缺項)`，同樣什麼都不寫。"""
+    在重建之後、寫檔之前判：缺項 ⇒ `(1, 缺項)`，同樣什麼都不寫。唯一例外（第七類停）：
+    〈未完成〉條列項先由 `handoff_backlog` 登記進 OIR、把 OI id 回寫進包本身
+    （冪等；之後任何缺項失敗重試也不重複登記）。"""
     path, env = Path(path), os.environ if env is None else env
     rc, problems = handoff.finalize(path)
     if rc != 0:
@@ -121,7 +133,12 @@ def seal(path, *, transcript: Path | None = None, repo: Path | None = None,
         return 1, [f"缺「{handoff.MAIN_MARK}」節"]
     main_raw = text[mark.start():]  # 主控層原文逐字（含結尾換行）
     sid = handoff._sid_of(path)
-    tpath = _transcript_of(text, sid, repo, env, transcript)
+    new_main, _notes = handoff_backlog.register(  # 第七類停：〈未完成〉逐條落成 OIR 項
+        main_raw, package=path.name, sid=sid, repo=repo, env=env, runner=backlog_runner)
+    if new_main != main_raw:  # 先把 OI id 回寫進包：之後任何缺項失敗，重試也不會重複登記
+        main_raw = new_main
+        handoff._write(path, text[:mark.start()] + main_raw)
+    tpath =_transcript_of(text, sid, repo, env, transcript)
     try:
         mech = build.build_mechanical(sid, tpath, repo=repo, now=now, runner=runner,
                                       roster_mod=roster_mod, quota_fn=quota_fn,

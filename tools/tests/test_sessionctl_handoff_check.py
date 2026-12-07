@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -263,6 +264,26 @@ def _quota(_now):
     return types.SimpleNamespace(axes=(axis,), measured_at="m", source="s")
 
 
+class BacklogCheck(unittest.TestCase):
+    """第 ⑥ 條（第七類停）：〈未完成〉條列項須帶 OI id；指標行判缺；「無」與散文不判。"""
+
+    @staticmethod
+    def check(body: str) -> list[str]:
+        main = f"## 主控層\n## 未完成\n{body}\n## 下一步\nx"
+        return handoff_check._check_backlog(main)  # noqa: SLF001
+
+    def test_every_list_item_needs_an_oi_id(self) -> None:
+        self.assertEqual(self.check("- 做 A（OI-20261207-001）\n2) 做 B OI-20261207-002"), [])
+        self.assertEqual(len(self.check("- 做 A\n- 做 B（OI-20261207-001）")), 1)
+        self.assertEqual(self.check("- 無\n無需處理的散文"), [])
+
+    def test_pointer_to_a_previous_package_is_rejected(self) -> None:
+        got = self.check("見 75c537aa_20261206T093913Z.md〈未完成〉2、4、5")
+        self.assertTrue(got and "指標" in got[0], got)
+        src = "75c537aa_20261206T093913Z"
+        self.assertEqual(self.check(f"- 做 A（OI-20261207-001；源自 {src}）"), [])
+
+
 class _Runner:
     """git log 回兩筆未推提交；其餘 git 回空。"""
 
@@ -323,6 +344,28 @@ class SealGate(_Fs):
         joined = "\n".join(problems)
         self.assertIn(AID[:8], joined)  # 檢查②
         self.assertIn("2 筆未推提交", joined)  # 檢查③
+
+    def test_undone_items_are_registered_in_oir_and_pointers_block_the_seal(self) -> None:
+        # 第七類停：〈未完成〉逐條落成 OIR（id 回寫進包）；「見某交接包」指標不得跨棒傳遞
+        calls: list[list[str]] = []
+
+        def oir(argv):
+            calls.append(argv)
+            return 0, f"open OI-20261207-{len(calls):03d}\n"
+        undone = (f"{AID[:8]} 已交卷；未推 2 筆\n1. 修 X\n2. 〔人決:eyes〕目視 Y\n"
+                  "3. 見 75c537aa_20261206T093913Z.md〈未完成〉2、4、5")
+        path = self.package(self.main(**{"## 提示對帳": "#1-#3 已答", "## 未完成": undone}))
+        rc, problems = seal.seal(path, transcript=self.ts, now=NOW, backlog_runner=oir,
+                                 **self.seams)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("指標" in p for p in problems), problems)
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("修 X （OI-20261207-001）", text)
+        self.assertIn("--human-reason", calls[1])
+        self.assertEqual(len(calls), 2, "指標行不登記")
+        path.write_text(re.sub(r"(?m)^3\. 見.*\n", "", text), encoding="utf-8")
+        rc, _ = seal.seal(path, transcript=self.ts, now=NOW, backlog_runner=oir, **self.seams)
+        self.assertEqual((rc, len(calls)), (0, 2), "重試不得重複登記")
 
     def test_the_mechanical_layer_has_the_seventeen_columns_with_real_content(self) -> None:
         path = self.package(self.main())

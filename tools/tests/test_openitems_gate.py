@@ -73,7 +73,7 @@ def open_row(i: int, kind: str = "auto", **kw) -> dict:
     }
     if kind == "human":
         base.pop("check")
-        base["why_not_auto"] = "只有掌舵者能目視確認"
+        base.update(why_not_auto="只有掌舵者能目視確認", human_reason="eyes")
     base.update(kw)
     return base
 

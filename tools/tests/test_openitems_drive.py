@@ -212,7 +212,8 @@ class DriveVerbTest(DriverCase):
         self.assertIn(first["task"], self.backend.unregistered)
 
     def test_terminal_human_and_escalated_items_are_rejected(self):
-        human = self.open_item("human", why_not_auto="只能由掌舵者目視畫面", check=None)
+        human = self.open_item("human", why_not_auto="只能由掌舵者目視畫面", check=None,
+                               human_reason="eyes")
         with self.assertRaises(oi_ledger.Reject):
             self.drive_item(human)
         self.assertEqual(self.backend.registered, 0)
@@ -761,6 +762,7 @@ class StalePassTest(DriverCase):
         (first,) = self.scan(T0 - timedelta(days=1))
         oi_ledger.append(self.root, lambda _e: [{"ev": "convert", "id": first, "by": "human",
                                                 "kind": "human", "why": "只能掌舵者目視畫面",
+                                                "human_reason": "eyes",
                                                 "ts": T0.isoformat(timespec="seconds")}])
         self.assertEqual(self.scan(T0 - timedelta(hours=1)), [])
 

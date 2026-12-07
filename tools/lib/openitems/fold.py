@@ -34,10 +34,16 @@ def _new_item(ev: dict) -> dict:
         "id": ev["id"], "title": ev.get("title", ""), "source": ev.get("source", ""),
         "scope": ev.get("scope", ""), "kind": kind, "check": ev.get("check"), "due": ev.get("due"),
         "why_not_auto": ev.get("why_not_auto"), "opened": ev["ts"], "opened_seq": ev["seq"],
-        "state": "listed" if kind in ("human", "k1") else "open",
+        "state": _initial_state(kind), "human_reason": ev.get("human_reason"),
         "attempts": 0, "deferrals": 0, "drive": None, "start": None, "attempt": None,
         "evidence": None, "undriven": False, "undriven_reason": "",
+        "snooze_until": None, "claim": None,
     }
+
+
+def _initial_state(kind: str | None) -> str:
+    """human／k1＝人工清單；work＝可自主積壓（queued：不算 undriven，不要求 drive）；其餘＝open。"""
+    return "listed" if kind in ("human", "k1") else "queued" if kind == "work" else "open"
 
 
 def _reset_life(item: dict) -> None:
@@ -79,8 +85,13 @@ def _apply(item: dict, ev: dict) -> bool:
         item["due"] = ev.get("due", item["due"])
         item["why_not_auto"] = ev.get("why", item["why_not_auto"]) if ev["kind"] in (
             "human", "k1") else item["why_not_auto"]
+        item["human_reason"] = ev.get("human_reason") if ev["kind"] == "human" else None
         _reset_life(item)
-        item["state"] = "listed" if ev["kind"] in ("human", "k1") else "open"
+        item["state"] = _initial_state(ev["kind"])
+    elif kind == "snooze":
+        item["snooze_until"] = ev.get("until")  # 最新一筆為準；過期自動回到可做（backlog 判）
+    elif kind == "claim":
+        item["claim"] = {"by": ev["by"], "ts": ev["ts"]}
     return True
 
 

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from lib import endurance_env
 
-from . import drive, driver_run, evidence, liveness, scan, schedcache
+from . import backlog, drive, driver_run, evidence, liveness, scan, schedcache
 from . import ledger as oi_ledger
 from . import params as oi_params
 from .fold import fold
@@ -58,7 +58,7 @@ def _do_open(a, params, now) -> list[dict]:
         ev = {"ev": "open", "id": oi_ledger.next_id(events), "by": _by(a.by), "title": a.title,
               "source": a.source, "scope": a.scope, "kind": a.kind}
         for key, val in (("check", _json_arg(a.check, "check")), ("due", a.due),
-                         ("why_not_auto", a.why_not_auto)):
+                         ("why_not_auto", a.why_not_auto), ("human_reason", a.human_reason)):
             if val is not None:
                 ev[key] = val
         return [ev]
@@ -75,6 +75,11 @@ def _do_close(a, params, now) -> list[dict]:
             if not ok:
                 raise oi_ledger.Reject([why])
             proof = why
+        elif item["kind"] == "work":  # 無 check：結案證據＝commit SHA／帳列／檔案座標（人讀）
+            if len((a.evidence or "").strip()) < oi_ledger.WHY_MIN_CHARS:
+                raise oi_ledger.Reject([f"work 結案須 --evidence（≥{oi_ledger.WHY_MIN_CHARS} 字："
+                                        "commit SHA、帳列或檔案座標）"])
+            proof = a.evidence.strip()
         else:
             case = (item.get("check") or {}).get("realverify")
             kind = evidence.case_kind(case) if case else "normal"
@@ -97,6 +102,8 @@ def _do_convert(a, params, now) -> list[dict]:
     def make(events: list[dict]) -> list[dict]:
         item = _live(_find(events, params, a.id))
         ev = {"ev": "convert", "id": a.id, "by": _by(a.by), "kind": a.kind, "why": a.why}
+        if a.human_reason is not None:
+            ev["human_reason"] = a.human_reason
         check, due = _json_arg(a.check, "check"), a.due
         if check is not None:
             ev["check"] = check
@@ -116,6 +123,28 @@ def _do_retire(a, params, now) -> list[dict]:
     def make(events: list[dict]) -> list[dict]:
         _live(_find(events, params, a.id))
         return [{"ev": "retire", "id": a.id, "by": _by(a.by), "why": a.why, "basis": a.basis}]
+    return oi_ledger.append(a.root, make)
+
+
+def _work_item(events: list[dict], params: dict, item_id: str) -> None:
+    item = _live(_find(events, params, item_id))
+    if item["kind"] != "work":
+        raise oi_ledger.Reject([f"{item_id} 是 {item['kind']}，snooze／claim 只用於 work 項"])
+
+
+def _do_snooze(a, params, now) -> list[dict]:
+    """有期限暫緩（至多 SNOOZE_MAX_DAYS）：「現在不可做」的唯一記錄，過期自動回到可做。"""
+    def make(events: list[dict]) -> list[dict]:
+        _work_item(events, params, a.id)
+        return [{"ev": "snooze", "id": a.id, "by": _by(a.by), "until": a.until, "why": a.why}]
+    return oi_ledger.append(a.root, make)
+
+
+def _do_claim(a, params, now) -> list[dict]:
+    """宣告本 session 在做這項：他 session 的可做清單在 CLAIM_TTL_MIN 內排除它。"""
+    def make(events: list[dict]) -> list[dict]:
+        _work_item(events, params, a.id)
+        return [{"ev": "claim", "id": a.id, "by": _by(a.by)}]
     return oi_ledger.append(a.root, make)
 
 
@@ -149,7 +178,11 @@ def _do_list(a, params, now) -> int:
 def _do_check(a, params, now) -> int:
     events, bad = oi_ledger.read_events(oi_params.ledger_path(a.root))
     if not a.id:  # 無 --id＝帳本體檢
-        sys.stdout.write(f"OPENITEMS_CHECK bad={bad}\n")
+        # 資訊欄：舊 human 列沒有 human_reason（相容讀，不判失敗）；新立案已強制
+        missing = sum(1 for i in fold(events, params, now).items.values()
+                      if i["kind"] == "human" and i["state"] not in ("closed", "retired")
+                      and i["human_reason"] not in oi_ledger.HUMAN_REASONS)
+        sys.stdout.write(f"OPENITEMS_CHECK bad={bad} human_reason_missing={missing}\n")
         return 0 if bad == 0 else 1
     item = fold(events, params, now).items.get(a.id)
     if item is None:
@@ -237,6 +270,8 @@ def _parser() -> argparse.ArgumentParser:
     o.add_argument("--check", help='JSON：{"realverify":"RV-x"} 或 {"argv":[…],"pass":"rc0"}')
     o.add_argument("--due")
     o.add_argument("--why-not-auto", dest="why_not_auto")
+    o.add_argument("--human-reason", dest="human_reason",
+                   help="kind=human 必填：" + "｜".join(oi_ledger.HUMAN_REASONS))
     c = sub.add_parser("close", help="結案")
     c.add_argument("id")
     c.add_argument("--evidence")
@@ -247,11 +282,21 @@ def _parser() -> argparse.ArgumentParser:
     v.add_argument("--why", required=True)
     v.add_argument("--check")
     v.add_argument("--due")
+    v.add_argument("--human-reason", dest="human_reason")
+    sz = sub.add_parser("snooze", help="work 項有期限暫緩（現在不可做的唯一記錄）")
+    sz.add_argument("id")
+    sz.add_argument("--until", required=True, help="帶 offset 的 ISO 時間，至多 7 天")
+    sz.add_argument("--why", required=True)
+    cl = sub.add_parser("claim", help="宣告本 session 正在做這個 work 項（防多視窗搶同一項）")
+    cl.add_argument("id")
+    bl = sub.add_parser("backlog", help="可自主做的積壓清單（末行 OPENITEMS_BACKLOG=）")
+    bl.add_argument("--json", action="store_true")
+    bl.add_argument("--sid", help="排除他 session 的有效 claim（預設取 CLAUDE_CODE_SESSION_ID）")
     r = sub.add_parser("retire", help="依設計不做")
     r.add_argument("id")
     r.add_argument("--why", required=True)
     r.add_argument("--basis", required=True)
-    for p in (o, c, v, r):
+    for p in (o, c, v, r, sz, cl):
         p.add_argument("--by", help="human｜sid:<id>｜driver:<名>（預設取 CLAUDE_CODE_SESSION_ID）")
     ls = sub.add_parser("list", help="列出現態")
     ls.add_argument("--undriven", action="store_true")
@@ -273,9 +318,10 @@ def _parser() -> argparse.ArgumentParser:
     return ap
 
 
-_WRITERS = {"open": _do_open, "close": _do_close, "convert": _do_convert, "retire": _do_retire}
+_WRITERS = {"open": _do_open, "close": _do_close, "convert": _do_convert, "retire": _do_retire,
+            "snooze": _do_snooze, "claim": _do_claim}
 _READERS = {"list": _do_list, "check": _do_check, "scan": _do_scan, "drive": _do_drive,
-            "kick": _do_kick, "run-driver": _do_run_driver}
+            "kick": _do_kick, "run-driver": _do_run_driver, "backlog": backlog.do_backlog}
 
 
 def main(argv: list[str] | None = None) -> int:

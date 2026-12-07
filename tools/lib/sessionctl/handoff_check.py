@@ -1,7 +1,7 @@
 """交接包完整性檢查（AutoSwitch AS-3b／REQ-AS-12；ADR-XPLAT-004 §2.20.1 D5）。
 
 WHY：`handoff.finalize` 只驗主控層前四節非空，驗不到「交代了什麼」。2026-12-05 暴露證據：手貼接續
-3／14、新 session 開場讀舊資料中位 2.5。本檔補五條**內容**斷言（不只驗「存在」）：
+3／14、新 session 開場讀舊資料中位 2.5。本檔補六條**內容**斷言（不只驗「存在」）：
 
 ① 〈提示對帳〉覆蓋 `.prompts.md` 每一則提示（`#N` ＋處置字樣：已答／進行中／已代決／待掌舵者；
   支援 `#2-#5` 區間寫法）。
@@ -11,6 +11,9 @@ WHY：`handoff.finalize` 只驗主控層前四節非空，驗不到「交代了�
 ④ 第 17 欄有 K=1 待決卡號時，〈待掌舵者決定〉非空且逐一含該卡號。
 ⑤ 〈下一步確切指令〉含至少一行指令（反引號片段、程式碼區塊，或 python／git／& 開頭行）；
   且 scratchpad「可解析卻量不到」判缺陷（主控層寫明 `scratchpad 不可用` 者視為已確認）。
+⑥ 〈未完成〉每個條列項行內帶 OI id（已登記 OIR）；「見某交接包〈未完成〉」這類指標一律判缺
+  （第七類停：前棒佇列以指標傳了兩棒，沒人做）。`seal.seal` 在判之前先由 `handoff_backlog`
+  自動登記（預設 `work`；行首 `〔人決:<理由>〕` ⇒ `human`），所以這條只擋「登記失敗／指標」。
 
 純函式：輸入封存後的整份交接包文字與提示則數，回缺項清單（空＝通過）。不讀檔、不寫檔、不外呼。
 掛點＝`seal.seal`（重建機械層之後、寫任何檔之前）；`handoff.finalize` 維持純驗證、不呼叫本檔。
@@ -30,7 +33,12 @@ _REF = re.compile(r"#(\d+)(?:\s*[-–～~]\s*#?(\d+))?")
 _CMD_LINE = re.compile(
     r"(?m)^\s*(?:[-*]\s+|\d+[.)]\s+)?(?:python|py|git|&|\.\\|pwsh|powershell|uv|claude)\b")
 _UNPUSHED = re.compile(r"未推提交：(\d+) 筆")
-_AGENT_ROW = re.compile(r"(?m)^- ([A-Za-z0-9_-]{6,})｜([^｜\n]*)｜")
+UNDONE_HEAD = "## 未完成"
+_ITEM = re.compile(r"(?m)^[ \t]*(?:\d+[.)]|[-*])[ \t]+(\S.*)$")
+_NONE_ITEM = re.compile(r"無[。.]?")
+_OI_ID = re.compile(r"OI-\d{8}-\d{3,}")
+_POINTER = re.compile(r"[0-9a-f]{8}[\w-]*_\d{8}T\d{6}Z")
+_AGENT_ROW =re.compile(r"(?m)^- ([A-Za-z0-9_-]{6,})｜([^｜\n]*)｜")
 
 
 def _column(text: str, number: int, title: str) -> str:
@@ -132,8 +140,37 @@ def _check_next(text: str, main: str) -> list[str]:
     return out
 
 
+def undone_items(main: str) -> list[tuple[int, str]]:
+    """〈未完成〉節的條列項（序號從 1 起、項目全文）；「無」不算項目。自動登記與第 ⑥ 條共用。"""
+    body = _section(main, UNDONE_HEAD) or ""
+    items = [m.group(1).strip() for m in _ITEM.finditer(body)]
+    return [(n, t) for n, t in enumerate(items, 1) if not _NONE_ITEM.fullmatch(t)]
+
+
+def has_oi_id(text: str) -> bool:
+    return bool(_OI_ID.search(text))
+
+
+def is_pointer(line: str) -> bool:
+    """「見某交接包〈未完成〉…」式指標（含交接包檔名、不含 OI id）。"""
+    return bool(_POINTER.search(line)) and not _OI_ID.search(line)
+
+
+def _check_backlog(main: str) -> list[str]:
+    """⑥ 〈未完成〉每條須已在 OIR 登記（行內帶 OI id）；前棒佇列不得以指標傳遞（第七類停）。"""
+    out = [f"〈未完成〉第 {n} 條沒有 OIR 編號（須 `python tools/openitems.py open --kind work …` "
+           f"登記後把 OI id 寫在行內；真需人決標 `〔人決:<eyes|permission|irreversible|cost|"
+           f"external>〕`）：{t[:40]}" for n, t in undone_items(main) if not _OI_ID.search(t)]
+    for line in (_section(main, UNDONE_HEAD) or "").splitlines():
+        if is_pointer(line):
+            out.append("〈未完成〉含前棒佇列指標（" + line.strip()[:40] + "）：指標不得跨棒傳遞，"
+                       "須逐項登記 OIR 並寫出 OI id")
+    return out
+
+
 def problems(text: str, prompt_count: int) -> list[str]:
     """完整性缺項清單（空＝通過）。`text`＝重建機械層後的整份交接包；`prompt_count`＝真人提示則數。"""
     main = _main(text)
     return [*_check_recon(main, prompt_count), *_check_agents(text, main),
-            *_check_push(text, main), *_check_k1(text, main), *_check_next(text, main)]
+            *_check_push(text, main), *_check_k1(text, main), *_check_next(text, main),
+            *_check_backlog(main)]

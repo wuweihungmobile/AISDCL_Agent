@@ -22,8 +22,15 @@ from lib import apply_lock, endurance_env
 from . import params as oi_params
 
 ID_RE = re.compile(r"^OI-(\d{8})-(\d{3,})$")
-KINDS = ("auto", "observe", "human", "k1")
-EVENTS = ("open", "drive", "start", "attempt", "close", "escalate", "convert", "retire")
+KINDS = ("auto", "observe", "human", "k1", "work")
+EVENTS = ("open", "drive", "start", "attempt", "close", "escalate", "convert", "retire",
+          "snooze", "claim")
+#: `human` 立案的封閉理由集（第七類停）：刻意沒有「需要開發」——那是 `work`（主控可自主做）。
+HUMAN_REASONS = ("eyes", "permission", "irreversible", "cost", "external")
+#: `work` 的 source 除了白名單文件座標，也收交接包與缺陷號（積壓的餵入者）。
+WORK_SOURCE_PREFIXES = ("handoff:", "DEF-")
+SNOOZE_MAX_DAYS = 7
+CLAIM_TTL_MIN = 90
 RESULTS = ("pass", "fail", "deferred")
 DEFER_REASONS = ("interactive", "quota", "busy", "window_cap", "interrupted")
 WHY_MIN_CHARS = 8
@@ -89,7 +96,8 @@ def _open_problems(ev: dict, params: dict) -> list[str]:
         return [*out, f"kind 必須是 {'／'.join(KINDS)}"]
     source = ev.get("source") if _nonempty(ev.get("source")) else ""
     norm = source.replace("\\", "/")
-    allowed = norm.startswith(tuple(params["source_prefixes"]))
+    allowed = norm.startswith(tuple(params["source_prefixes"])) or (
+        kind == "work" and norm.startswith(WORK_SOURCE_PREFIXES))
     if source and (".." in norm.split("/") or not allowed):
         out.append("source 必須指向 TCS／缺陷帳本／ADR／PRD 等已立案文件的座標（收件範圍白名單，"
                    "REQ-WP-06）")
@@ -100,6 +108,26 @@ def _open_problems(ev: dict, params: dict) -> list[str]:
     if kind == "human" and (not _nonempty(ev.get("why_not_auto"))
                             or len(ev["why_not_auto"].strip()) < WHY_MIN_CHARS):
         out.append(f"human 必有 why_not_auto（至少 {WHY_MIN_CHARS} 字）")
+    if kind == "human":
+        out += _human_reason_problems(ev)
+    return out
+
+
+def _human_reason_problems(ev: dict) -> list[str]:
+    if ev.get("human_reason") in HUMAN_REASONS:
+        return []
+    return [f"human 必有 human_reason（{'／'.join(HUMAN_REASONS)}；開發工作請用 kind=work）"]
+
+
+def _snooze_problems(ev: dict) -> list[str]:
+    until, at = parse_ts(ev.get("until")), parse_ts(ev.get("ts"))
+    if until is None:
+        return ["snooze.until 必須是帶 offset 的 ISO 時間"]
+    out = []
+    if at is not None and (until - at).total_seconds() > SNOOZE_MAX_DAYS * 86400:
+        out.append(f"snooze.until 至多暫緩 {SNOOZE_MAX_DAYS} 天（永遠不做請 retire）")
+    if len((ev.get("why") or "").strip()) < WHY_MIN_CHARS:
+        out.append(f"snooze 缺 why（至少 {WHY_MIN_CHARS} 字）")
     return out
 
 
@@ -153,11 +181,15 @@ def event_problems(ev: object, params: dict) -> list[str]:
         if ev.get("kind") not in KINDS:
             out.append("convert.kind 必須是四型之一")
         out += [] if _nonempty(ev.get("why")) else ["convert 缺 why"]
+        if ev.get("kind") == "human":
+            out += _human_reason_problems(ev)
         out += _check_spec_problems(ev["check"]) if "check" in ev else []
         if "due" in ev and parse_ts(ev["due"]) is None:
             out.append("convert.due 必須是帶 offset 的 ISO 時間")
     elif kind == "retire":
         out += [f"retire 缺 `{k}`" for k in ("why", "basis") if not _nonempty(ev.get(k))]
+    elif kind == "snooze":
+        out += _snooze_problems(ev)
     return out
 
 
