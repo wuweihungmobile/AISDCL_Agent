@@ -774,7 +774,8 @@ class RulingWaitResetTest(_Fenced):
 
     def test_stop_pushes_keepwarm_on_wait_reset_despite_small_ctx(self):
         """AC-QV-11e／MU-QV-34～36：WAIT_RESET＋小上下文＋無 running ⇒ 推回（含 `keepwarm --sid`
-        與判決行）；no_usage、pings ≥ n*、只有 watch 在跑也推；有 running keepwarm ⇒ 不推；
+        與判決行）；no_usage、pings ≥ n*、只有無關背景 shell 在跑也推；有 running keepwarm 或
+        running watch（同 sid 的保溫持有者，OI-20261207-011）⇒ 不推；已結束的 watch 照推；
         `stop_hook_active` ⇒ 不推；`park.stop_verdict` 對同一讀數回空（C7）。"""
         from lib.sessionctl import keepwarm, park  # noqa: PLC0415
         why = self._stop([], ctx=5000)
@@ -785,7 +786,10 @@ class RulingWaitResetTest(_Fenced):
             self.assertTrue(self._stop([], ctx=5000))
         watch_task = {"type": "shell", "status": "running",
                       "command": f"python tools/sessionctl.py watch --sid {SID}"}
-        self.assertTrue(self._stop([watch_task], ctx=5000))
+        self.assertEqual(self._stop([watch_task], ctx=5000), "")
+        self.assertTrue(self._stop([{**watch_task, "status": "completed"}], ctx=5000))
+        self.assertTrue(self._stop([{"type": "shell", "status": "running",
+                                     "command": "python build.py"}], ctx=5000))
         kw_task = {"type": "shell", "status": "running",
                    "command": f"python tools/sessionctl.py keepwarm --sid {SID}"}
         self.assertEqual(self._stop([kw_task], ctx=5000), "")
@@ -847,6 +851,42 @@ class QuotaCliE2ETest(_Fenced):
 
     def _json(self) -> dict:
         return json.loads(self.stdout.strip().splitlines()[-1])
+
+    def test_e2e_oi011_real_stop_hook_wait_reset_respects_the_holder(self):
+        """OI-20261207-011 E2E：真 Stop hook 子行程＋沙盒快取（短窗 87%、reset＝now＋14 分 ⇒
+        WAIT_RESET）：無持有者 ⇒ block 並要求掛 keepwarm；running watch／keepwarm 在跑 ⇒ 不推回；
+        已結束的 watch（負控）⇒ 照推回。"""
+        import subprocess  # noqa: PLC0415
+        self._cache([("five_hour", 87.0, 14), ("session", 87.0, 14), ("seven_day", 15.0, 9000)])
+        tr = self.tmp / f"{SID}.jsonl"
+        tr.write_text(json.dumps({"type": "user", "timestamp": _iso(NOW),
+                                  "message": {"content": "x"}}) + "\n", encoding="utf-8")
+        hook = _REPO_ROOT / ".claude" / "hooks" / "sessionctl_guard.py"
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("AUTOSDD_UNATTENDED", "CLAUDE_CODE_SESSION_ID")}
+        env["PYTHONUTF8"] = "1"
+
+        def stop(tasks):
+            done = subprocess.run([sys.executable, str(hook)], capture_output=True, env=env,
+                                  input=json.dumps({"hook_event_name": "Stop", "session_id": SID,
+                                                    "transcript_path": str(tr),
+                                                    "background_tasks": tasks}),
+                                  encoding="utf-8", errors="replace", timeout=120,
+                                  cwd=str(_REPO_ROOT), check=False)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return json.loads(done.stdout) if done.stdout.strip() else {}
+
+        def shell(verb, status="running"):
+            return {"id": "b1", "type": "shell", "status": status,
+                    "command": f"python tools/sessionctl.py {verb} --sid {SID}"}
+
+        pushed = stop([])
+        self.assertEqual(pushed.get("decision"), "block", pushed)
+        self.assertIn("WAIT_RESET", pushed.get("reason", ""))
+        for verb in ("watch", "keepwarm"):
+            with self.subTest(holder=verb):
+                self.assertNotEqual(stop([shell(verb)]).get("decision"), "block")
+        self.assertEqual(stop([shell("watch", "completed")]).get("decision"), "block")
 
     def test_json_verdict_survives_trailing_stderr(self):
         """FLK4 回歸鎖（DEF-200-657）：子行程結束時 stderr 多印一行（模擬 macOS 的 T① 缺席

@@ -222,7 +222,9 @@ def _wait_reset_push(sid: str, transcript: Path, running: list, ruling_fn) -> st
         return None
     if getattr(r, "action", None) != "WAIT_RESET":
         return None
-    if any(is_keepwarm_task(t) for t in running):
+    # 保溫持有者＝watch 或 keepwarm（REQ-WP-31 同 sid 只准一個；與 `kw_run` 同判準）：
+    # 任一在跑即已有叫醒載具，再推回只會得 `skip reason=holder_running`（OI-20261207-011）。
+    if any(t.get("type") == "shell" and roster.is_supervision_shell(t) for t in running):
         return ""
     switch.trace(EV_STOP_BLOCK, sid=sid, ruling="WAIT_RESET", vid=getattr(r, "vid", None))
     return (f"判決 WAIT_RESET（短窗 {r.win} 重置）：請掛 `python tools/sessionctl.py keepwarm "
