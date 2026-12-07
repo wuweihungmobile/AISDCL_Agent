@@ -22,6 +22,10 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _quota_fence import calm_quota_env  # noqa: E402
+
 from lib.sessionctl import (  # noqa: E402
     converge,
     handoff,
@@ -63,7 +67,7 @@ class _Box(unittest.TestCase):
         self.tmp = Path(holder.name)
         (self.tmp / "handoff").mkdir()
         self.env = {"AUTOSDD_TRACE_DIR": str(self.tmp / "tr"),
-                    "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff")}
+                    "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff"), **calm_quota_env(self.tmp)}
         fence = mock.patch.dict(os.environ, self.env)
         fence.start()
         self.addCleanup(fence.stop)

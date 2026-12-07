@@ -20,7 +20,10 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import quota_policy_env  # noqa: E402
+from _quota_fence import calm_quota_env  # noqa: E402
 
 from lib.sessionctl import converge, costmodel, handoff, seal, switch  # noqa: E402
 
@@ -49,9 +52,10 @@ class _Fence(unittest.TestCase):
         self.hdir.mkdir()
         self.tdir = self.tmp / "traces"
         self.tdir.mkdir()
-        self.env = {"AUTOSDD_HANDOFF_DIR": str(self.hdir)}
+        quota_env = calm_quota_env(self.tmp)
+        self.env = {"AUTOSDD_HANDOFF_DIR": str(self.hdir), **quota_env}
         patch = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.tdir),
-                                             "AUTOSDD_HANDOFF_DIR": str(self.hdir)})
+                                             "AUTOSDD_HANDOFF_DIR": str(self.hdir), **quota_env})
         patch.start()
         self.addCleanup(patch.stop)
         # park 判準（converge.stop_verdict 尾端）預設會讀真實額度快取：本檔只測收斂閘，圍住它
