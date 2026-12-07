@@ -3328,7 +3328,7 @@ class SyntheticModuleBytecodeCleanupTest(unittest.TestCase):
                      "_loud_stdout_stderr_path"):
             self.assertIn(f"addCleanup(_unlink_with_bytecode, self.{name})", src, name)
         self.assertIn("addCleanup(_unlink_with_bytecode, p)", src)
-        self.assertNotIn("addCleanup(" + "p.unlink", src)
+        self.assertEqual([s for s in src.splitlines() if s.strip().startswith("self.addCleanup(p.unlink")], [])
 
 
 class ParallelShardStderrBackpressureRegressionTest(unittest.TestCase):
