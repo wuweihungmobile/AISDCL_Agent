@@ -18,6 +18,7 @@ import sandbox_scope
 
 from . import (
     handoff,
+    idlework,
     oi_kick,
     park,
     park_fire,
@@ -191,6 +192,10 @@ def _cmd_done(opts, sid: str, env, S: dict, now: datetime) -> int:
     if env.get(park.UNATTENDED_ENV):
         _err("❌ park 拒絕：無人窗口不宣告收工。")
         return _RC_REFUSED
+    stop = (opts.human_stop or "").strip()
+    if refusal := idlework.done_refusal(env, stop, S.get("backlog_runner")):  # 第七類停
+        _err(refusal)
+        return _RC_REFUSED
     limit = now + timedelta(seconds=park.DONE_MAX_SECONDS)
     try:
         import quota_gate  # noqa: PLC0415
@@ -207,7 +212,7 @@ def _cmd_done(opts, sid: str, env, S: dict, now: datetime) -> int:
     marker = {"schema": park.SCHEMA, "sid": sid, "route": park.ROUTE_DONE, "status": "armed",
               "parked_at": now.isoformat(), "reset_at": None, "fire_at": None, "axis": None,
               "pkg": None, "why": opts.why.strip(), "valid_until": limit.isoformat(), "jobs": [],
-              "reason": "收工宣告", "outcome": None}
+              "reason": "收工宣告", "outcome": None, **({"human_stop": stop} if stop else {})}
     ok, msg = park.write_marker(marker)
     if not ok:
         _err(f"❌ park 標記寫不進去：{msg}")
@@ -365,7 +370,8 @@ def _parser() -> argparse.ArgumentParser:
     group = ap.add_mutually_exclusive_group()
     for flag in ("done", "cancel", "status", "fire"):
         group.add_argument(f"--{flag}", action="store_true")
-    for flag in ("session-id", "pkg", "at", "why", "note", "job", "fire-at", "claude"):
+    for flag in ("session-id", "pkg", "at", "why", "note", "job", "fire-at", "claude",
+                 "human-stop"):
         ap.add_argument(f"--{flag}")
     ap.add_argument("--next-est", type=float, default=None)  # QVD §5：取代 --why（只能往上調）
     ap.add_argument("--verify", action="store_true")

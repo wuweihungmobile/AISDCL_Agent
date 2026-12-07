@@ -19,7 +19,18 @@ from pathlib import Path
 import endurance_env
 import unattended_authz
 
-from . import cutvoice, holder, keepwarm, procstop, qw_plan, roster, switch, watch_wake, watchlock
+from . import (
+    cutvoice,
+    holder,
+    idlework,
+    keepwarm,
+    procstop,
+    qw_plan,
+    roster,
+    switch,
+    watch_wake,
+    watchlock,
+)
 
 #: 痕跡事件名；測試斷言它等於 supervision 的 `EV_WATCH_VERDICT`（兩邊各自定義、不互 import）。
 EV_WATCH_VERDICT = "watch_verdict"
@@ -47,7 +58,7 @@ POLL_SECONDS = 30.0
 #: 判決後主控該做什麼（ARCH §1.5 處置表；R217 §6.4）；判決行之後印對應那一列。
 #: 代理交卷不在此表：它由 harness 的子代理完成通知叫醒主控（根 CLAUDE.md〈派背景代理〉）。
 DISPOSAL = {
-    "keepwarm": "重掛同一指令並結束回合，不做任何判斷（重掛的是 watch；`python tools/sessionctl.py status` 也不必跑；本回合輸出 ≤ 50 token）",  # noqa: E501
+    "keepwarm": "重掛同一指令並結束回合，不做任何判斷（程式已先判過 OIR 積壓，有可做的會是 work 判決；重掛的是 watch；本回合輸出 ≤ 50 token）",  # noqa: E501
     "cap": "已到保溫損益點（再保溫比放冷重寫更貴）：不重掛、直接結束回合讓快取過期；若仍有背景子代理在跑，才重掛 watch（它不再為保溫叫醒）",  # noqa: E501
     "idle": "本情形不需要保溫（無人窗口／模式非 auto／已交棒／上下文太小…）：不重掛 keepwarm、結束回合；若仍有背景子代理在跑，才重掛 watch",  # noqa: E501
     "stall": "`sessionctl status` 看該代理最後一筆；確定卡住 ⇒ TaskStop 它、派新代理＋短任務書（指向它的 HB 檔；不得 SendMessage 冷續，`resume_gate` 也會擋）；重掛 watch",  # noqa: E501
@@ -55,6 +66,7 @@ DISPOSAL = {
     "budget": "TaskStop（續下去每輪都更貴）＋派新代理接它的 HB",
     "quota": "先 `python tools/sessionctl.py quota` 重算（判決過期一律重算），再依新 ACTION 查 watch_wake.QUOTA_DISPOSAL 對應列",  # noqa: E501
     "resume": keepwarm.DISPOSAL["resume"],
+    "work": keepwarm.DISPOSAL["work"],
     "handed_over": keepwarm.DISPOSAL["handed_over"],
     "switch_due": "到換手點（硬線待換、在飛代理已全數交卷）：寫完交接包主控層 → `handoff --finalize <包>` → `--spawn`；不再派新代理",  # noqa: E501
     # 入口判決（不是 decide 的事件，ORDER 不含它）：同 sid 已有活 watch。
@@ -350,6 +362,9 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
                 extra: dict = {}
                 if event == "quota":
                     print("\n".join(qw_plan.plan_lines(plans.get(now, force=True))), file=out)
+                elif event == "keepwarm" and not agents and idlework.wake_verdict(
+                        sid, transcript(), env, datetime.fromtimestamp(now).astimezone()).kind:
+                    event, detail = "work", "OIR 有可自主進行的積壓且額度許可（第七類停）"
                 elif event in KEEPWARM_FAMILY:
                     extra = {"pings": state["pings"], "n_star": state["star"]}
                     if wctl.settle(event, now, state) != event:

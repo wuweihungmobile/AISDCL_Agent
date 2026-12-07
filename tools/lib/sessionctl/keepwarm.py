@@ -46,11 +46,15 @@ POLL_SECONDS = 60.0
 #: 2.0；P_FIX＝每次保溫的固定單位（叫醒＋重掛兩回合的輸出與新增上下文；推估值，M-K5 實測回寫）。
 W_CR, W_CC1, P_FIX = 0.1, 2.0, 4500.0
 DISPOSAL = {
-    "ping": "重掛同一指令並結束回合，不做任何判斷（`python tools/sessionctl.py status` 也不必跑；"
-            "run_in_background、輸出導檔；本回合輸出 ≤ 50 token）",
+    "ping": "重掛同一指令並結束回合，不做任何判斷（程式已先判過 OIR 積壓：無可自主工作或額度不許，"
+            "有就會是 work 判決；run_in_background、輸出導檔；本回合輸出 ≤ 50 token）",
+    "work": "OIR 有可自主進行的積壓且額度許可：**不要重掛保溫**，先 "
+            "`python tools/openitems.py backlog` 看清單，claim 第一項並做；不可做者逐項 snooze／"
+            "convert（human-reason 列舉）；全部處置完才重掛 keepwarm（第七類停，DEF-200-706）",
     "cap": "已到保溫損益點（再保溫比放冷重寫更貴）：不重掛，直接結束回合讓快取過期",
     "skip": "本情形不需要保溫：什麼都不做、不要重掛",
-    "resume": "已到預定時刻：照停工前計畫繼續；交接包已自動記為續跑（DES §8）；park 備援會自行讓路",
+    "resume": "已到預定時刻：照停工前計畫繼續（做完依 `openitems backlog` 接下一件）；"
+              "交接包已自動記為續跑（DES §8）；park 備援會自行讓路",
     "handed_over": "本視窗已交棒（備援已在別的 session 接手）：不得動工作樹、不得重掛，"
                    "直接結束回合",
 }

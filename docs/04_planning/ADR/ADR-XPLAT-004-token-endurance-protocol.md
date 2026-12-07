@@ -1363,6 +1363,35 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 
 §2.13.2 D2、§2.18.1、§2.19.1 D1 已各加「v2.1.32 起另見 §2.20／§2.21」註記；原決策文字保留作史料。
 
+### 2.22 工作推進 × 保溫：第七類停「自認完成、積壓在、額度足」（2026-12-07；缺陷 DEF-200-706；上游＝PRD v2.1 修訂表 v2.1.36、§4.5.13）
+
+> 方案來源＝Architect／SD 報告 ARCH-IW（會話暫存檔，座標以本節為準）；驗收契約＝`docs/03_testing/contracts/TCS-WorkProgress-20261119.md` r6（REQ-WP-113～120、E2E-WP-74～81）。本節只記**第七類停判準與接線**（`tools/lib/sessionctl/idlework.py`）；OIR 的 `work` 類與 `backlog` 取數屬 openitems 套件，見 WorkProgress_Axis_Design r6。
+
+#### 2.22.0 立案與暴露證據（守衛面准入：掌舵者真機回報＋非構造性逐字稿實際發生）
+
+- **掌舵者原話**（2026-12-07 10:3x）：「請問目前是否還有再進行任務, 若沒有就是嚴重BUG, 請進行檢討, 為何到現在還還會出現這樣的情形, AutoClaude沒有作用, 請落實完全自動化機制…」。
+- **逐字稿**：sid `8636385a-a6eb-4e2f-a230-3cad8f3f1cfb`。04:46 收尾列出「還沒結的」四項、額度判決 CONTINUE（seven_day 12%）→ Stop 只有保溫閘推回 → 其後 7 次 `KEEPWARM_VERDICT=ping`（k=1..7）閒置約 6 小時 → 10:34 掌舵者發現。
+- **根因**：完成閘只看 `undriven`、`human`／`listed` 一律算有驅動器；保溫閘只量快取成本、不讀任何工作來源；`ping` 處置字面把「叫醒」規格成保快取。三者合起來，「主控自認做完」與「真的沒事做」在機械面上無法區分。
+
+#### 2.22.1 決策
+
+- **D1 權威＝OIR `work` 類**：積壓清單以參數注入 `idlework`（sessionctl 不 import openitems，Root_Layout）；hook 組合層讀 `openitems.backlog.load`，叫醒端（keepwarm／watch／`park --done`）走子行程 `python tools/openitems.py backlog --json`（逾時 30 s，同 `oi_kick` 先例；非真環境不外呼）。讀不到一律不判（fail-open）。
+- **D2 合成次序**：`converge.stop_verdict` 無在飛代理側＝封存→hand→bound→quota→gate→**第七類停（`idlework.stop_verdict`）**→保溫；第七類停成立時**取代**保溫閘那一則（兩者同現時只出第七類停，不得讓保溫閘再把閒置合法化）。完成閘本回合已推（`yield_oi`）時讓路，避免兩份清單。
+- **D3 判準（`idlework.judge`，純函式）**：非無人窗口 ∧ 模式 auto ∧ 未交棒 ∧ 無在飛代理（payload 帶時）∧ 上下文未達硬線 ∧ 無「掌舵者明示停」∧ 判決非 degraded 且 `action==CONTINUE` ∧ 可做積壓 ≥ 1 ∧ 未達推回上限。看狀態不看措辭。
+- **D4 keepwarm／watch 叫醒**：到保溫點先 `wake_verdict`；成立 ⇒ `KEEPWARM_VERDICT=work n=<N> top=<id>`（watch 為 `WATCH_VERDICT=work`），rc 0、不計保溫帳、不重掛；處置字面＝claim 第一項並做、不可做者 snooze／convert、全部處置完才重掛。`ping` 仍「不做任何判斷」——因為程式已先判過（AT-WP-34 字面保留，附註已判）。無在飛代理才升格（watch 有在飛代理時照舊）。
+- **D5 合法的停**：積壓全屬人決／阻塞（`actionable` 為空，snooze 未到期不算）；額度不許（判決非 CONTINUE 或 `unmeasured`）；掌舵者明示停＝有效的 `park --done` 標記帶 `human_stop` 且晚於最後一則真人提示；上下文達硬線／C 到期（先交棒，新 session 由 OIR 接）。`park --done` 在有可做積壓時**必帶** `--human-stop "<sid> L<行>"`，否則 rc 4 並列積壓項（自述收工不算）。
+- **D6 防迴圈**：每回合至多一次（`stop_hook_active`）；同項 `ITEM_CAP`＝3、整 session `SESSION_CAP`＝10（只准下修）；真人提示歸零（沿用 `kw_ledger.human_mark`）；帳寫不進去視為已達上限（失效往少推走）；達上限落痕跡 `idlework_ignored`（量測用）。
+- **D7 無人窗口全程 no-op**：不可 commit（DES D-9、PRD §16.2 A7 ⏸）；互動視窗關閉後，積壓等下一個互動 session（SessionStart 簡報＋第一次 Stop）。
+
+#### 2.22.2 已否決
+
+- 擴大 midwork／HANDOFF_RE 詞表收「還沒結的」「請你」（靠猜散文，「請你」已有真實面假紅）；直接解析交接包〈未完成〉當權威（無完成狀態、以指標跨棒傳遞）；ping 醒來「自己判斷要不要做」（叫模型做路由，違 Rule 5）；日曆式「每 N 分鐘查積壓」（PRD §16.5 禁日曆觸發，本設計掛在既有事件上）。
+
+#### 2.22.3 誠實劃界
+
+- 真機未驗：真 hook 行程（需 Dev-A 的 `backlog.load` 合入後以沙盒 OIR 重放）、`work` 判決後主控是否真的開工；E2E 以 RealVerify 入帳，未入帳＝未結。
+- 互動畫面是否顯示推回理由沿用〔OI-20261120-010〕待掌舵者目視。
+
 ## 3. 被否決的方案（各記為何否決）
 
 | 方案 | 出處 | 否決理由 |

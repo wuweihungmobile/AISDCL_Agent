@@ -17,9 +17,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +30,17 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 import quota_policy_env  # noqa: E402
 from _platform_helpers import hermetic_quota_env  # noqa: E402
 
-from lib.sessionctl import converge, holder, keepwarm, midwork, switch, watch  # noqa: E402
+from lib.sessionctl import (  # noqa: E402
+    converge,
+    holder,
+    idlework,
+    keepwarm,
+    midwork,
+    park,
+    park_cli,
+    switch,
+    watch,
+)
 
 SID = "5b0c2f6e-7a41-4c1d-9d0e-3a52c1d8e911"
 T0 = datetime(2026, 11, 18, 12, 0, 0, tzinfo=UTC).timestamp()
@@ -627,6 +638,118 @@ class ProcessLevelTest(_Base):
         bare = subprocess.run(cli, capture_output=True, text=True, encoding="utf-8", env=env,
                               timeout=60, check=False)
         self.assertEqual(bare.returncode, 2)
+
+
+_ITEMS = [{"id": "OI-20261206-002", "title": "RV-AS22～31 沙盒載具"}]
+_NOW = datetime.now(UTC)
+
+
+def _ruling(action="CONTINUE", degraded=False):
+    return SimpleNamespace(action=action, degraded=degraded, line=lambda: f"QUOTA_VERDICT={action}")
+
+
+_CONT = lambda _sid, _tx: _ruling()  # noqa: E731 — 判決縫
+
+
+class IdleworkTest(_Base):
+    """第七類停 idlework（DEF-200-706；ADR-XPLAT-004 §2.22；TCS-WorkProgress r6 REQ-WP-117～119）：
+    額度 CONTINUE、積壓在，卻 7 次 ping 閒置約 6 小時（sid 8636385a）。夾具＝同形狀去內容逐字稿
+    （最後 assistant 上下文 196,553）；縫＝ruling_fn／backlog／runner。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write(_human(T0), _asst(T0 + MIN, ctx=196_553))
+        self.payload = self.stop(background_tasks=[])
+
+    def push(self, backlog=_ITEMS, **kw) -> str:
+        return idlework.stop_verdict(self.payload, self.env, backlog=backlog, ruling_fn=_CONT,
+                                     now=_NOW, **kw)
+
+    def test_rv_iw1_stop_pushes_work_and_replaces_the_keepwarm_gate(self) -> None:
+        """修前（無積壓來源）出保溫閘；修後同一夾具出第七類停且不再出保溫閘。"""
+        old = converge.stop_verdict(self.payload, self.env, backlog=[], ruling_fn=_CONT)
+        self.assertIn("保溫閘", old)
+        new = converge.stop_verdict(self.payload, self.env, backlog=_ITEMS, ruling_fn=_CONT)
+        self.assertIn("第七類停", new)
+        self.assertIn("OI-20261206-002", new)
+        self.assertNotIn("保溫閘", new)
+
+    def test_no_push_unless_quota_says_continue(self) -> None:
+        """額度不許（原則 5：量不到不加派）時叫去做事＝把窗燒穿；判決非 CONTINUE 一律不推。"""
+        for bad in (_ruling("WAIT_RESET"), _ruling("PARK"), _ruling(degraded=True), None):
+            got = idlework.stop_verdict(self.payload, self.env, backlog=_ITEMS, now=_NOW,
+                                        ruling_fn=lambda _s, _t, r=bad: r)
+            self.assertEqual(got, "", bad)
+
+    def test_inapplicable_paths_stay_silent(self) -> None:
+        """讀不到／完成閘已推／第二次 Stop／無人窗口都不得推（無人窗口不可 commit）。"""
+        self.assertEqual(self.push(backlog=None), "")
+        self.assertEqual(self.push(yield_oi=True), "")
+        self.assertEqual(self.push(backlog=[]), "")
+        self.payload["stop_hook_active"] = True
+        self.assertEqual(self.push(), "")
+        self.payload["stop_hook_active"] = False
+        self.env["AUTOSDD_UNATTENDED"] = "1"
+        self.assertEqual(self.push(), "")
+
+    def test_loop_guard_caps_per_item_and_resets_on_a_human_prompt(self) -> None:
+        """同項 ITEM_CAP 次後不再推（防永動）；掌舵者一出現就歸零。"""
+        pushed = [bool(self.push()) for _ in range(idlework.ITEM_CAP + 1)]
+        self.assertEqual(pushed, [True] * idlework.ITEM_CAP + [False])
+        self.append(_human(T0 + 5 * MIN, "我回來了"))
+        self.assertTrue(self.push())
+
+    def test_only_a_human_stop_marker_after_the_last_prompt_is_a_legal_stop(self) -> None:
+        """自述收工（無 human_stop）不算；明示停且晚於最後真人提示才算，之後再開口即失效。"""
+        marker = {"schema": park.SCHEMA, "sid": SID, "route": park.ROUTE_DONE, "status": "armed",
+                  "parked_at": _NOW.isoformat(), "reset_at": None, "fire_at": None, "axis": None,
+                  "pkg": None, "why": "沒有剩餘工作可以做了", "jobs": [], "reason": "收工宣告",
+                  "valid_until": (_NOW + timedelta(hours=1)).isoformat(), "outcome": None}
+        self.assertTrue(park.write_marker(marker)[0])
+        self.assertTrue(self.push())
+        self.assertTrue(park.write_marker({**marker, "human_stop": f"{SID} L9"})[0])
+        self.assertEqual(self.push(), "")
+        self.append(_human(_NOW.timestamp() + 60, "繼續"))
+        self.assertTrue(self.push())
+
+    def test_wake_verdict_and_fetch_backlog_seams(self) -> None:
+        """叫醒端：積壓在且 CONTINUE ⇒ work；讀不到 ⇒ 不判（退回 ping）；取數失敗一律 None。"""
+        kw = {"ruling_fn": _CONT}
+        self.assertEqual(idlework.wake_verdict(SID, self.path, self.env, _NOW,
+                                               backlog_fn=lambda: _ITEMS, **kw).kind, "work")
+        self.assertEqual(idlework.wake_verdict(SID, self.path, self.env, _NOW,
+                                               backlog_fn=lambda: None, **kw).kind, "")
+        ok = lambda _argv: (0, json.dumps(_ITEMS))  # noqa: E731
+        self.assertEqual(idlework.fetch_backlog(self.env, runner=ok), _ITEMS)
+        self.assertIsNone(idlework.fetch_backlog(self.env, runner=lambda _a: (1, "[]")))
+        self.assertIsNone(idlework.fetch_backlog(self.env, runner=lambda _a: (0, "oops")))
+        self.assertIsNone(idlework.fetch_backlog(self.env))  # 非真環境不碰真 OIR
+
+    def test_rv_iw2_keepwarm_wakes_with_work_not_ping(self) -> None:
+        """work 不重掛、不計保溫帳；無積壓時照舊 ping（回歸）。"""
+        work = idlework.Verdict("work", "", tuple(_ITEMS), 1)
+        with mock.patch.object(idlework, "wake_verdict", return_value=work):
+            rc, out = self.run_kw(_Clock(T0 + 10 * MIN))
+        self.assertEqual((rc, out.splitlines()[-1]), (0, "KEEPWARM_VERDICT=work n=1 top="
+                                                      "OI-20261206-002"))
+        self.assertIn("不要重掛保溫", out)
+        self.assertEqual(keepwarm.load_ledger(SID, self.path)["pings"], 0)
+        rc, out = self.run_kw(_Clock(T0 + 10 * MIN))
+        self.assertEqual(out.splitlines()[-1], "KEEPWARM_VERDICT=ping k=1 n=8")
+
+    def test_park_done_needs_a_human_stop_while_work_remains(self) -> None:
+        """有可自主積壓時自述收工被拒（rc 4）；掌舵者明示停才放行，並把座標寫進標記。"""
+        seams = {"backlog_runner": lambda _a: (0, json.dumps(_ITEMS)),
+                 "quota": lambda _n: SimpleNamespace(axes=[]), "kick": lambda *a, **k: ""}
+        base = ["park", "--done", "--why", "沒有剩餘工作可以做了", "--session-id", SID]
+        buf = io.StringIO()
+        with redirect_stderr(buf):
+            self.assertEqual(park_cli.run(base, env=os.environ, seams=seams), 4)
+        self.assertIn("OI-20261206-002", buf.getvalue())
+        with redirect_stdout(io.StringIO()):
+            rc = park_cli.run([*base, "--human-stop", f"{SID} L9"], env=os.environ, seams=seams)
+        self.assertEqual(rc, 0)
+        self.assertEqual(park.read_marker(SID)["human_stop"], f"{SID} L9")
 
 
 if __name__ == "__main__":

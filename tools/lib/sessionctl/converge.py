@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from . import control, keepwarm, roster, seal, sealhandover, supervise, switch, switchexec
+from . import control, idlework, keepwarm, roster, seal, sealhandover, supervise, switch, switchexec
 
 EXPAND_TOOLS = frozenset({"Agent", "Task", "Workflow"})
 _LATCHLESS = "（不寫閂鎖：上下文降到門檻下即自動解除）"
@@ -134,7 +134,7 @@ def _finalized_wake(payload: dict, env) -> str:
 
 
 def stop_verdict(payload: dict, env=None, *, mute: str | None = None, raw_env=None,
-                 **seams) -> str:
+                 backlog=None, yield_oi: bool = False, **seams) -> str:
     """Stop 推回的合成（ARCH §1.4 互斥兩組；QuotaWall §6.2～§6.4）；回 reason，不成立 ⇒ `""`；
     任何例外 `""`。`mute`＝呼叫端（hook）已算好的 `qw_guard.mute` 結果（缺省自己算）；
     `raw_env`＝hook 行程的原始環境（主載具閘的 `off` 判準用，OIR 讓路注入不算）；其餘為測試縫。
@@ -145,7 +145,9 @@ def stop_verdict(payload: dict, env=None, *, mute: str | None = None, raw_env=No
     · 無在飛子代理：冷叫醒閘（已交棒卻掛背景 shell）優先；否則封存閘、額度類（close 的收尾步驟／
       none 階段的既有 park 推回，主載具在跑時套 S-18 閂鎖／主載具閘）、保溫閘
       （`keepwarm.stop_verdict`：沒有任何背景任務在跑、人離開後快取會冷）成立者 **合併成一則**，
-      次序 封存→park→主載具→保溫，只一個成立就出那一個；額度類已涵蓋 keepwarm 時不再重複保溫閘。"""
+      次序 封存→park→主載具→第七類停→保溫，只一個成立就出那一個；額度類已涵蓋 keepwarm 時不再
+      重複保溫閘。第七類停（`idlework.stop_verdict`，DEF-200-706）：`backlog`＝hook 讀 OIR 的可做
+      積壓（`None`＝讀不到）、`yield_oi`＝完成閘本回合已推；成立時**取代**保溫閘那一則。"""
     env = os.environ if env is None else env
     try:
         if not isinstance(payload, dict) or payload.get("stop_hook_active"):
@@ -173,8 +175,12 @@ def stop_verdict(payload: dict, env=None, *, mute: str | None = None, raw_env=No
         hand = "" if sealed else sealhandover.stop_push(payload, env, now=seams.get("now"))
         # C 列到期推回封存（AS-2；與硬線封存互斥，同次只出一則）；C 到期時不推保溫
         bound = "" if (sealed or hand) else switchexec.stop_push(payload, env, now=seams.get("now"))
-        keep = "" if (covers or gate or bound or hand) else keepwarm.stop_verdict(payload, env)
-        return "\n\n".join(x for x in (sealed, hand, bound, quota, gate, keep) if x)
+        idle = "" if (sealed or hand or bound or quota or gate) else idlework.stop_verdict(
+            payload, env, backlog=backlog, yield_oi=yield_oi, ruling_fn=seams.get("ruling_fn"),
+            now=seams.get("now"))
+        keep = "" if (covers or gate or bound or hand or idle) else keepwarm.stop_verdict(
+            payload, env)
+        return "\n\n".join(x for x in (sealed, hand, bound, quota, gate, idle, keep) if x)
     except Exception:  # noqa: BLE001 — fail-open
         return ""
 

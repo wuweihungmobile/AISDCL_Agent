@@ -15,7 +15,18 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import holder, kw_ledger, kw_wake, oi_kick, qw_calc, qw_schema, roster, seal, switch
+from . import (
+    holder,
+    idlework,
+    kw_ledger,
+    kw_wake,
+    oi_kick,
+    qw_calc,
+    qw_schema,
+    roster,
+    seal,
+    switch,
+)
 
 
 def _stamp(epoch: float) -> str:
@@ -124,6 +135,11 @@ def _conclude(sid, transcript, env, car, oc, now, finish, ctx0) -> int:
         resumed = mark_resumed_if_owner(sid, env)
         return finish("resume", "", oc.detail, source=car.source, early=oc.kind == "early",
                       resumed=resumed)
+    work = idlework.wake_verdict(sid, transcript, env, datetime.now().astimezone())
+    if work.kind == "work":  # 第七類停：有事做就做、不計保溫（DEF-200-706）
+        top = work.top[0]["id"]
+        return finish("work", f"n={work.n} top={top}", f"OIR 有 {work.n} 項可自主積壓",
+                      n=work.n, top=top)
     star, row = keepwarm.n_star(ctx), kw_ledger.load_ledger(sid, transcript)
     k = row["pings"] + 1
     last, costs, last_reset = kw_wake.ping_cost(sid, row, oc.plan, now, transcript=transcript)

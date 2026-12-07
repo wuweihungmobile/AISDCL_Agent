@@ -11,6 +11,9 @@
 PreToolUse 於 `converge_verdict` 內併判 `quotawall.pretool_verdict`（W11a，逃生口
 `AUTOSDD_QUOTAWALL_OFF`）；Stop 先算牆中／準備帶靜音（`qw_guard.mute`，牆中整體不推回）、
 OIR 讓路在準備帶不設 KEEPWARM_OFF，無推回時帶出「備援缺席」（`converge.stop_notice`）。
+第七類停（DEF-200-706，ADR §2.22）：Stop 讀 OIR 可自主積壓（`openitems.backlog.load`，讀不到＝
+None），經 `converge.stop_verdict` 交 `idlework`——判決 CONTINUE ∧ 積壓在 ⇒ 推回「做下一件」並
+取代保溫閘。
 PreToolUse：rc 2 ＝阻斷（stderr 回饋模型）；解析不到一律放行。
 PreToolUse／PowerShell、Bash：子代理（payload 有 `agent_id`）的前景呼叫 timeout > 270000 ms ⇒ rc 2，
 指路 `sessionctl runlong`／`waitfor`（`longwait.pretool_verdict`；R216 WP-D、設計 §4.5 D13；行內豁免
@@ -47,6 +50,17 @@ except Exception:  # noqa: BLE001 — 共用層不可達＝退化，不是崩潰
 
 def _emit(doc: dict) -> None:
     sys.stdout.write(json.dumps(doc, ensure_ascii=True) + "\n")
+
+
+def _backlog() -> list | None:
+    """OIR 可自主積壓 `[{id, title}]`；`openitems.backlog` 讀不到／尚不存在 ⇒ `None`（不判）。"""
+    try:
+        from lib.openitems import backlog  # noqa: PLC0415
+
+        rows = backlog.load()
+        return None if rows is None else [{"id": r.id, "title": r.title} for r in rows]
+    except Exception:  # noqa: BLE001 — 取數壞了不得連累其他 Stop 閘
+        return None
 
 
 def main() -> int:
@@ -99,7 +113,7 @@ def main() -> int:
             if spawned:  # D-5 互斥：新視窗已在開，再推回會讓新舊兩窗同時動工作樹
                 _emit({"systemMessage": "封存交棒：hook 已代為開新視窗接手；本視窗到此收尾。"})
                 return 0
-            env, mute = os.environ, None  # mute：QuotaWall §6.4 靜音分類（判準在 qw_guard）
+            env, mute, backlog, yield_oi = os.environ, None, None, False
             if not payload.get("stop_hook_active"):  # 完成閘讓路：OIR undriven 不叫掛保溫（§4.4）
                 try:
                     from lib.openitems import gate  # noqa: PLC0415
@@ -109,11 +123,13 @@ def main() -> int:
                     # 額度準備帶（quota）時不讓路：close 階段正需要掛主載具（REQ-QW-16）
                     sid_ = str(payload.get("session_id") or "")
                     if mute != "quota" and gate.keepwarm_yields(sid_):
-                        env = {**os.environ, "AUTOSDD_KEEPWARM_OFF": "1"}
+                        env, yield_oi = {**os.environ, "AUTOSDD_KEEPWARM_OFF": "1"}, True
                 except Exception:  # noqa: BLE001 — 讓路壞了不得連累其他 Stop 閘
                     pass
+                backlog = _backlog()  # 第七類停（DEF-200-706）：OIR 可自主積壓；讀不到 ⇒ None
             # 先判推回：背景 shell 不得蓋掉它；raw_env＝主載具閘判 off 的原始環境（OIR 注入不算）
-            why = converge.stop_verdict(payload, env, mute=mute, raw_env=os.environ)
+            why = converge.stop_verdict(payload, env, mute=mute, raw_env=os.environ,
+                                        backlog=backlog, yield_oi=yield_oi)
             try:  # 到期但有在飛代理：只附一行（附註壞了不得連累其他附註，同備援的 fail-open 紀律）
                 bound_note = switchexec.stop_note(payload, os.environ)
             except Exception:  # noqa: BLE001
