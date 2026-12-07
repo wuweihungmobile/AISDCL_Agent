@@ -132,6 +132,7 @@
     "RV-IW3": {"family": "wp_idlework", "refs": ["DEF-200-706", "E2E-WP-76", "REQ-WP-117"], "wp": "DEF-200-706"},
     "RV-IW4": {"family": "wp_idlework", "refs": ["DEF-200-706", "E2E-WP-77", "REQ-WP-120"], "wp": "DEF-200-706"},
     "RV-IW5": {"family": "wp_idlework", "refs": ["DEF-200-706", "E2E-WP-75", "REQ-WP-118"], "wp": "DEF-200-706"},
+    "RV-IW6": {"family": "workprogress", "refs": ["OI-20261207-001", "E2E-WP-82", "REQ-WP-121"], "wp": "OI-20261207-001"},
     "RV-UI1": {"family": "workprogress", "refs": ["E2E-WP-61", "REQ-WP-91", "V-SS4", "V-PK4", "V5", "V-W2", "V-C2", "V-F1"], "wp": "R217-A6f"},
     "RV-WP22": {"family": "workprogress", "refs": ["E2E-WP-22", "REQ-WP-23"], "wp": "R217-A6f"},
     "RV-WP09": {"family": "workprogress", "refs": ["E2E-WP-09", "REQ-WP-44"], "wp": "R217-A6f"},

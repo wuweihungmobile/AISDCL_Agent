@@ -303,6 +303,12 @@ watch 的 `keepwarm` 事件與 `keepwarm` 指令的 `ping` 共用 REQ-SS-04 的�
 - **防迴圈與 fail-open**：每回合至多一次（`stop_hook_active`）、同項 ITEM_CAP 3、整 session SESSION_CAP 10、真人提示歸零；額度非 CONTINUE（含量不到）、無人窗口、模式非 auto、已交棒、有在飛代理、達硬線、有效 `human_stop`、任何例外一律不推。
 - **本節判準**：ADR-XPLAT-004 §2.22；TCS r6 的 REQ-WP-113～120、E2E-WP-74～81（RV-IW1～IW5 住 `tools/lib/realverify/cases/wp_idlework.py`）。
 
+### 6.6 escalated 重驅動：被排隊擠出的升級項由 kick 帶回（r6.1；OI-20261207-001；REQ-WP-121；PRD R-4.5.13-6）
+- **成因**：`run-driver` 的 `defer("interactive")` 計滿 `max_deferrals` 次即寫 `escalate(reason=deferrals_exhausted)`；`fold` 對 `escalated` 項拒收 `drive`、`drive_item` 也拒掛，項目從此只躺人工清單。但該升級的成因是互動 session 一直在動（被排隊擠出），不是驗證失敗；放著＝積壓永遠不被做完，違反「剩餘工作由機制驅動」。
+- **設計決策**：①新增 OIR 事件 `requeue`（`reason=deferrals_exhausted`）：`fold` 只在「`escalated` ∧ 最後一次 `escalate.reason`＝`deferrals_exhausted`」時接受，`_reset_life` 並使項目回 `open`、`requeues`＋1；其他升級原因（`attempts_exhausted` 等＝驗證真的失敗）手寫事件也越不過；②觸發點＝既有 `openitems kick`（主控與人都離開時叫：`handoff --spawn`、keepwarm cap、`park --done`）：`kick` 先在 OIR 寫入鎖內對符合者 `requeue_all`，再與原本的排隊項一起走 `drive_item` 重排到 `now＋followup_grace_minutes`（`tools/lib/openitems/requeue.py`）；③**不跳過任何判準**：重掛後仍由 run-driver 判互動靜默／鎖／名額／額度，所以「互動 session 靜默且額度 CONTINUE」才真的跑，仍忙就再 deferred；④**防迴圈**：每項至多 `max_requeues` 次（`params.json`，預設 2；需要時只准下修），用盡後留在 `escalated` 進人工清單，不再自動重驅。
+- **否決**：(a) 把 `escalate` 對 `deferrals_exhausted` 改成不升級——改變既有事件語意、舊帳本重放結果不同；(b) 新增獨立排程／常駐掃描——kick 已是「人與主控都離開」的事件源，另掛排程就是第二個叫醒源；(c) 讓 `drive_item` 直接接受 escalated——繞過 `requeues` 帳與上限。
+- **判準**：TCS r6.1 REQ-WP-121、AT-WP-121(a)～(d)、E2E-WP-82（RV-IW6，住 `tools/lib/realverify/cases/wp_requeue.py`）、MU-WP-46。
+
 ---
 
 ## 7. 名冊修正（R217-DEF-01～03；帳本編號由收尾窗口取 DEF-200-624 起現查最大號＋1）

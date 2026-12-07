@@ -30,6 +30,7 @@
   ],
   "task_prefix": "AutoSDD_OpenItem_",
   "followup_grace_minutes": 15,
+  "max_requeues": 2,
   "source_prefixes": [
     "docs/01_requirements/",
     "docs/02_architecture/",

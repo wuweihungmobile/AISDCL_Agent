@@ -13,6 +13,8 @@ from datetime import datetime, timedelta
 from .ledger import parse_ts
 
 TERMINAL = ("closed", "retired")
+#: `escalate.reason`：互動讓路次數用盡＝被排隊擠出（非驗證失敗）；唯一可 `requeue` 的升級原因
+DEFERRALS_EXHAUSTED = "deferrals_exhausted"
 
 
 @dataclass
@@ -37,7 +39,7 @@ def _new_item(ev: dict) -> dict:
         "state": _initial_state(kind), "human_reason": ev.get("human_reason"),
         "attempts": 0, "deferrals": 0, "drive": None, "start": None, "attempt": None,
         "evidence": None, "undriven": False, "undriven_reason": "",
-        "snooze_until": None, "claim": None,
+        "snooze_until": None, "claim": None, "escalate_reason": None, "requeues": 0,
     }
 
 
@@ -78,7 +80,12 @@ def _apply(item: dict, ev: dict) -> bool:
     elif kind == "retire":
         item["state"] = "retired"
     elif kind == "escalate":
-        item["state"] = "escalated"
+        item.update(state="escalated", escalate_reason=ev.get("reason"))
+    elif kind == "requeue":  # R-4.5.13-6：只有「被排隊擠出」的升級可回到 open，其餘升級原因不動
+        if item["state"] != "escalated" or item["escalate_reason"] != DEFERRALS_EXHAUSTED:
+            return False
+        _reset_life(item)
+        item.update(state="open", escalate_reason=None, requeues=item["requeues"] + 1)
     elif kind == "convert":
         item["kind"] = ev["kind"]
         item["check"] = ev.get("check", item["check"])

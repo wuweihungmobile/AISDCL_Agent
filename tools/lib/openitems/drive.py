@@ -18,7 +18,7 @@ from pathlib import Path
 
 from lib import git_paths, win_spawn
 
-from . import evidence, schedcache, throttle
+from . import evidence, requeue, schedcache, throttle
 from . import ledger as oi_ledger
 from . import params as oi_params
 from .fold import fold
@@ -200,8 +200,11 @@ def kick(root: Path, params: dict, *, backend, now: datetime, by: str) -> int:
     """事件驅動讓出（REQ-WP-109）：把排隊項重排到 `now＋followup_grace_minutes` 起算的錯開時槽，
     回重排項數。只改「何時再試」：觸發後仍走 run-driver 的互動靜默／鎖／名額／額度全套判準。
     走 `drive_item` 同一條路（憑證回讀、錯開、隔離首判）；失敗拋 `DriveFailed`（已重排者保留）。"""
+    requeued = requeue.requeue_all(root, params, now=now, by=by)  # R-4.5.13-6：擠出的升級項回 open
     events, _bad = oi_ledger.read_events(oi_params.ledger_path(root))
-    ids = queued_ids(events, fold(events, params, now).items)
+    items = fold(events, params, now).items
+    ids = sorted({*queued_ids(events, items), *requeued},
+                 key=lambda i: (oi_ledger.parse_ts(items[i]["opened"]), i))
     floor = now + timedelta(minutes=params["followup_grace_minutes"])
     want = floor
     for item_id in ids:

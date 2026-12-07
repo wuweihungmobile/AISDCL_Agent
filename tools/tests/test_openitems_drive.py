@@ -1246,5 +1246,68 @@ class KickRealProcessTest(unittest.TestCase):
         self.assertEqual(oi_kick.kick("x", env={}), "kick=skipped")  # 自給 env＝不碰真實 OIR
 
 
+class RequeueTest(DriverCase):
+    """AT-WP-121(a)～(d)／MU-WP-46：讓路用盡的升級項由 kick 重驅（REQ-WP-121）。
+    WHY：升級後 drive 不再掛、只躺人工清單；成因是互動 session 一直在動，不是驗證失敗。"""
+
+    def exhaust(self, item_id: str) -> None:
+        busy = self.deps(interactive=lambda _r, _n: True)
+        for _ in range(self.params["max_deferrals"]):
+            self.fire(item_id, busy)
+
+    def kick(self) -> int:
+        self.clock.t = max(self.clock.t, T0 + timedelta(minutes=30)) + timedelta(minutes=1)
+        return drive.kick(self.root, self.params, backend=self.backend, now=self.clock(),
+                          by="driver:kick")
+
+    def test_exhausted_item_is_requeued_redriven_and_budget_reset(self):  # AT-WP-121(a)
+        item_id = self.open_item()
+        self.drive_item(item_id)
+        self.exhaust(item_id)
+        self.assertEqual(self.item(item_id)["state"], "escalated")
+        self.assertEqual(self.kick(), 1)
+        item = self.item(item_id)
+        self.assertEqual((item["state"], item["requeues"], item["deferrals"]), ("driven", 1, 0))
+        grace = timedelta(minutes=self.params["followup_grace_minutes"])
+        self.assertGreaterEqual(oi_ledger.parse_ts(item["drive"]["at"]), self.clock() + grace)
+        self.assertEqual(len(self.evs(item_id, "requeue")), 1)
+
+    def test_requeued_item_still_yields_to_a_busy_session(self):  # AT-WP-121(b)／MU-WP-46
+        item_id = self.open_item()
+        self.drive_item(item_id)
+        self.exhaust(item_id)
+        self.kick()
+        runner = FakeRun(self.root, self.clock)
+        self.fire(item_id, self.deps(interactive=lambda _r, _n: True, run=runner))
+        self.assertEqual(self.evs(item_id, "attempt")[-1]["reason"], "interactive")
+        self.assertEqual(runner.calls, [])
+        self.assertEqual(self.item(item_id)["state"], "driven")
+
+    def test_other_escalation_reasons_are_never_requeued(self):  # AT-WP-121(c)
+        item_id = self.open_item()
+        self.drive_item(item_id)
+        oi_ledger.append(self.root, lambda _e: [
+            {"ev": "escalate", "id": item_id, "by": "driver:t", "reason": "attempts_exhausted"}])
+        self.assertEqual(self.kick(), 0)
+        self.assertEqual(self.item(item_id)["state"], "escalated")
+        self.assertEqual(self.evs(item_id, "requeue"), [])
+
+    def test_requeue_is_capped_per_item(self):  # AT-WP-121(d)
+        item_id = self.open_item()
+        self.drive_item(item_id)
+        for _ in range(self.params["max_requeues"]):
+            self.exhaust(item_id)
+            self.assertEqual(self.kick(), 1)
+        self.exhaust(item_id)
+        self.assertEqual(self.kick(), 0)
+        self.assertEqual(self.item(item_id)["state"], "escalated")
+
+    def test_requeue_event_is_ignored_unless_exhausted(self):  # fold 層保險：手寫事件也越不過
+        item_id = self.open_item()
+        oi_ledger.append(self.root, lambda _e: [
+            {"ev": "requeue", "id": item_id, "by": "human", "reason": "x"}])
+        self.assertEqual(self.item(item_id)["requeues"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

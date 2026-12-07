@@ -218,7 +218,9 @@ def _do_drive(a, params, now) -> int:
 
 
 def _do_kick(a, params, now) -> int:
-    """排隊項重排到 now＋grace（DES §5.6）；判決只看末行、一律 rc 0（失敗＝`kick=failed`）。"""
+    """排隊項重排到 now＋grace（DES §5.6；含讓路用盡升級項的 requeue，DES §6.6）。
+
+    判決只看末行、一律 rc 0（失敗＝`kick=failed`）。"""
     try:
         n = drive.kick(a.root, params, backend=schedcache.select_backend(), now=now,
                        by=_by(a.by))

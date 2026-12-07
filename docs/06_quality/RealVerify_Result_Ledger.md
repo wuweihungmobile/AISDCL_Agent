@@ -575,3 +575,6 @@
 | 2026-12-07T08:56:16Z | RV-AS03 | fail | 1 | RV-AS03 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS03_20261207T165610 | 24 | RV-AS03 | 8f54017d70b7be88 |
 | 2026-12-07T08:57:59Z | RV-AS03 | pass | 1 | - | RV-AS03 629f62a0 阻斷 1 次；629f62a0-545b-4a09-8c10-1dd8b14a645c_20261207T085740Z.dispatch-1.json prompt 逐字相符；plan=boundary | 41 | RV-AS03 | b690fa70a223c57c |
 | 2026-12-07T10:18:09Z | RV-AS03 | pass | 1 | - | RV-AS03 d9abe83e 阻斷 1 次；d9abe83e-39f1-44a7-a7c6-02e93b515d49_20261207T101752Z.dispatch-1.json prompt 逐字相符；plan=boundary | 43 | RV-AS03 | 0e3728d5663778b8 |
+| 2026-12-07T09:03:51Z | RV-IW6 | fail | 1 | RV-IW6 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-IW6_20261207T170334 | 39 | RV-IW6 | 99cfbfc15c09e5eb |
+| 2026-12-07T09:05:34Z | RV-IW6 | fail | 1 | RV-IW6 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-IW6_20261207T170521 | 39 | RV-IW6 | e07411979d5d6367 |
+| 2026-12-07T09:07:20Z | RV-IW6 | pass | 1 | - | escalated_requeue=run-driver OPENITEMS_DRIVER=escalated id=OI-20261207-003 n=1 reason=interactive；kick n=1：requeue→新 drive AutoSDD_OpenItemSbx_b7a6dc09_OI-20261207-003_202612071722 NextRunTime=2026-12-07T17:22:00.0000000+08:00；負控 attempts_exhausted／已達上限 kick n=0 | 69 | RV-IW6 | 8e762aeeb0da77a2 |

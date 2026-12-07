@@ -24,7 +24,7 @@ from . import params as oi_params
 ID_RE = re.compile(r"^OI-(\d{8})-(\d{3,})$")
 KINDS = ("auto", "observe", "human", "k1", "work")
 EVENTS = ("open", "drive", "start", "attempt", "close", "escalate", "convert", "retire",
-          "snooze", "claim")
+          "snooze", "claim", "requeue")
 #: `human` 立案的封閉理由集（第七類停）：刻意沒有「需要開發」——那是 `work`（主控可自主做）。
 HUMAN_REASONS = ("eyes", "permission", "irreversible", "cost", "external")
 #: `work` 的 source 除了白名單文件座標，也收交接包與缺陷號（積壓的餵入者）。
@@ -192,6 +192,8 @@ def event_problems(ev: object, params: dict) -> list[str]:
         out += [] if _nonempty(ev.get("evidence")) else ["close 缺 evidence"]
     elif kind == "escalate":
         out += [] if _nonempty(ev.get("reason")) else ["escalate 缺 reason"]
+    elif kind == "requeue":
+        out += [] if _nonempty(ev.get("reason")) else ["requeue 缺 reason"]
     elif kind == "convert":
         if ev.get("kind") not in KINDS:
             out.append("convert.kind 必須是四型之一")
