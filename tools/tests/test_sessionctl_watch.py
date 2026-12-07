@@ -219,6 +219,27 @@ class EventTests(_Fence):
         self.assertEqual(watch.decide(agents, T0, T0 - 45 * MIN, cfg, False)[0], "keepwarm")
         self.assertIsNone(watch.decide(agents, T0, T0 - 45 * MIN + 1, cfg, False))
 
+    def test_idlework_work_verdict_replaces_keepwarm_only_when_no_agents(self) -> None:
+        """第七類停 watch 接點（DEF-200-706、QA P2-1）：`tools/lib/sessionctl/watch.py` 到保溫點時
+        問 `idlework.wake_verdict`；成立且無在飛代理 ⇒ `work`（不是 keepwarm）。有代理在飛、
+        或判準不成立 ⇒ 仍是 keepwarm。WHY：拿掉這個分支，主控只會被叫醒去重掛保溫（事故原樣）。"""
+        from lib.sessionctl import idlework  # noqa: PLC0415
+
+        yes = idlework.Verdict("work", "", ({"id": "OI-1", "title": "t"},), 1)
+        with mock.patch.object(idlework, "wake_verdict", return_value=yes) as called:
+            rc, out, _ = _run(lambda: [], cfg=watch.Cfg(wall_min=9999))
+        self.assertEqual((rc, _event(out)), (0, "work"))
+        self.assertEqual(called.call_count, 1)
+        self.assertIn("WATCH_VERDICT=work", out.splitlines()[-1])
+        with mock.patch.object(idlework, "wake_verdict", return_value=yes):
+            clock = _Clock()  # 有在飛代理：不問積壓，維持保溫判決
+            rc, out, _ = _run(lambda: [_agent(last=clock.now(), started=clock.now())],
+                              cfg=watch.Cfg(wall_min=9999), clock=clock)
+        self.assertEqual((rc, _event(out)), (0, "keepwarm"))
+        with mock.patch.object(idlework, "wake_verdict", return_value=idlework.Verdict("")):
+            rc, out, _ = _run(lambda: [], cfg=watch.Cfg(wall_min=9999))
+        self.assertEqual((rc, _event(out)), (0, "keepwarm"))
+
     def test_at_ss_24_keepwarm_is_anchored_on_the_last_main_record_not_on_watch_start(self) -> None:
         """AT-SS-24（MU-05）。WHY：主控在 watch 執行前已閒置 10 分鐘——快取是從主控最後一筆請求起算
         的，不是從 watch 啟動起算；錨 started_at 會晚 10 分鐘叫醒、越過閒置自動壓縮的邊緣。"""

@@ -284,6 +284,44 @@ class BacklogCheck(unittest.TestCase):
         self.assertEqual(self.check(f"- 做 A（OI-20261207-001；源自 {src}）"), [])
 
 
+class UndoneEntrySlicing(unittest.TestCase):
+    """自動登記只收〈未完成〉頂層條列項（QA P3-1；`handoff_check.undone_entries`）。
+    WHY：子步驟、程式碼區塊內的 `- …`、「無（…）」變體被當獨立 work 項會污染 git 追蹤的 OIR。"""
+
+    @staticmethod
+    def items(body: str) -> list[str]:
+        main = f"## 未完成\n{body}\n## 下一步\n- 不屬本節"
+        return [t for _, t in handoff_check.undone_items(main)]
+
+    def test_only_top_level_bullets_outside_code_fences_count(self) -> None:
+        body = ("1. 修 X\n   - 子步驟 a\n\t- 子步驟 b\n```\n- 程式碼內的 dash\n```\n"
+                "~~~\n2. 波浪圍欄內\n~~~\n- 修 Y")
+        self.assertEqual(self.items(body), ["修 X", "修 Y"])
+
+    def test_none_variants_are_not_items_but_still_occupy_a_number(self) -> None:
+        for none in ("無", "無。", "無（已全數結案）", "無(見上)", "None", "n/a", "N/A。"):
+            self.assertEqual(self.items(f"- {none}"), [], none)
+        main = "## 未完成\n- 無\n- 修 Z\n## 下一步\nx"
+        self.assertEqual(handoff_check.undone_items(main), [(2, "修 Z")])
+
+    def test_register_opens_only_real_items_and_writes_ids_on_their_lines(self) -> None:
+        from lib.sessionctl import handoff_backlog  # noqa: PLC0415
+
+        seen: list[str] = []
+
+        def runner(argv):
+            seen.append(argv[argv.index("--title") + 1])
+            return 0, f"open OI-20261207-{len(seen):03d}\n"
+        main = "## 未完成\n- 無\n```\n- 程式碼內\n```\n1. 真項\n   - 子步驟\n## 下一步\n- 他節"
+        new, _ = handoff_backlog.register(main, package="p.md", sid="s", repo=Path("."),
+                                          env={}, runner=runner)
+        self.assertEqual(seen, ["真項"])
+        self.assertIn("1. 真項 （OI-20261207-001）", new)
+        self.assertIn("- 程式碼內\n", new)
+        self.assertIn("   - 子步驟", new)
+        self.assertNotIn("他節 （", new)
+
+
 class _Runner:
     """git log 回兩筆未推提交；其餘 git 回空。"""
 

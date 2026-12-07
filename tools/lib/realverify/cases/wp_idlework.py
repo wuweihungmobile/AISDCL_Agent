@@ -143,6 +143,26 @@ def rv_iw2(ctx: CaseContext) -> None:
     ctx.evidence(f"RV-IW2 {sb.sid[:8]} {last}；pings={pings}；負控 {last0}")
 
 
+@case("RV-IW5", "wp_idlework", refs=("DEF-200-706", "E2E-WP-75", "REQ-WP-118"))
+def rv_iw5(ctx: CaseContext) -> None:
+    """真 `sessionctl.py watch` CLI（無在飛代理、保溫點已過）：有 work 積壓 ⇒ 末行
+    `WATCH_VERDICT=work n=0`、rc 0；負控：同夾具無積壓 ⇒ `WATCH_VERDICT=keepwarm`（事故當時的行為）。"""  # noqa: E501
+    def watch(sb: Sandbox, tp: Path) -> tuple[int, str, str]:
+        r = _run([sys.executable, SESSIONCTL, "watch", "--sid", sb.sid, "--projects-dir", tp.parent,
+                  "--poll-sec", "1"], sb, timeout=150)
+        last = [ln for ln in r.stdout.splitlines() if ln.startswith("WATCH_VERDICT=")]
+        return r.returncode, last[-1] if last else "", r.stdout[-300:]
+
+    sb, _tp, _oid = _scenario(ctx, work=True)
+    rc, last, tail = watch(sb, _seed(ctx, sb, age_min=50))  # 錨點＋45 分已過 ⇒ 立即叫醒
+    ctx.check(rc == 0 and last == "WATCH_VERDICT=work n=0",
+              f"watch rc={rc} 末行={last!r}：{tail!r}")
+    sb0, _tp0, _ = _scenario(ctx, work=False)
+    rc0, last0, tail0 = watch(sb0, _seed(ctx, sb0, age_min=50))
+    ctx.check(rc0 == 0 and last0.startswith("WATCH_VERDICT=keepwarm"), f"負控應 keepwarm：rc={rc0} {last0!r}：{tail0!r}")  # noqa: E501
+    ctx.evidence(f"RV-IW5 {sb.sid[:8]} {last}；負控 {last0}")
+
+
 @case("RV-IW3", "wp_idlework", refs=("DEF-200-706", "E2E-WP-76", "REQ-WP-117"))
 def rv_iw3(ctx: CaseContext) -> None:
     """合法停負控（不把合法的停推成工作）：①唯一 work 項 snooze 到未來 ⇒ 出保溫閘、不出第七類停；

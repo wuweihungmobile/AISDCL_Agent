@@ -15,6 +15,7 @@
 
 > 修訂 r5（2026-12-05，E2E 基礎修復包 S0；Architect 裁定 Q1～Q4，主控代決採用；對應 TCS r5 的 REQ-WP-103～112）：①夾具角色與外層案例（§15.6）；②手跑不計入、OI 結案與覆蓋同一判準、對帳驅動器身分（§15.6）；③吞吐成因修復——無人取數 fail-closed（§5.7）、`openitems kick`（§5.6）、sched 鎖縮範圍（§8.3），否決調高每窗上限、暫緩 light-long 通道；④helm 期 B 成本護欄（§9.1 補一句）；⑤期 E 工作包表（§11）與落點補列（§12）。
 > 修訂 r5.1（2026-12-06，對應 TCS r5.1）：§5.7 補 P4 第 0 步結論（C1 權杖過期為主因、C2 端點 429、C3 名額目錄未建＝DEF-200-701；S4U 身分本身非成因）與 P4 修法、持有面、第 0b 步（零推論刷新權杖的 CLI 實測）；P4 入口條件自此成立。
+> 修訂 r6（2026-12-07，DEF-200-706，對應 TCS r6 的 REQ-WP-113～120）：OIR 加 `work` 類與 `human_reason` 封閉集（§3）、新增 §6.5「第七類停」（Stop 閘、keepwarm／watch 的 `work` 判決、`park --done` 須明示停、交接包〈未完成〉逐條對帳），§6.4「一叫一回合」改限 `ping`；§11 C3 的舊稱「第七類停＝宣告式完成」作廢（名稱區分見 §6.5）。
 
 ## 0. 結論與代決
 
@@ -290,10 +291,17 @@ watch 的 `keepwarm` 事件與 `keepwarm` 指令的 `ping` 共用 REQ-SS-04 的�
 所以全部交卷後 watch 至多再叫醒一次，且那一次落在保溫點（不與 harness 的子代理完成通知重疊）。
 
 ### 6.4 一叫一回合（REQ-WP-34）與量測（REQ-WP-33）
-- 處置表的 `ping` 列文字明定「重掛同一指令並結束回合，不做任何判斷」。
+- 處置表的 `ping` 列文字明定「重掛同一指令並結束回合，不做任何判斷」；**（r6）限 `ping`**：到保溫點先問 `idlework.wake_verdict`，OIR 有可自主 `work` 且額度 CONTINUE 時判決是 `work`（`KEEPWARM_VERDICT=work`／`WATCH_VERDICT=work`，不計保溫、不重掛），處置是「claim 第一項並做」，不屬「一叫一回合」；`ping` 的處置字面改為「程式已先判過 OIR 積壓，有可做的會是 work 判決」。
 - waste_census 新增 M-WB1（每次保溫叫醒後主控 assistant 回合數；**資訊欄**，觀察目標 ≤1，不作任何閘門或結案條件——它取決於 LLM 行為）、M-WB2（task-notification 在子代理完成通知後 60 秒內的重複叫醒數，目標 0；由 §6.1 機械保證）。判準住 `tools/lib/wastecensus/sections_wake.py`，旗標 `--wake-metrics`。
 
 **本節判準**：TCS AT-WP-30～37、E2E-WP-19／20、MU-WP-06／11；M-WB2 在上線後真逐字稿量到 0。
+
+### 6.5 第七類停：自認完成、積壓在、額度足（r6；DEF-200-706；REQ-WP-113～120）
+- **名稱區分（撞名裁定）**：「**宣告式完成**」＝§1 P1／ARC S7 的**現象名**（主控宣告沒事做，而 OIR 有未結項）；「**第七類停**」＝根 CLAUDE.md〈收尾常態規則〉第四～六類停之後的**第七個停法**，是宣告式完成在「回合結束後閒置」面的機械可判子型。兩者不是兩套機制：宣告當下的攔截由完成閘（§4，`gate.py::stop_verdict`，看 OIR 可驅動未結項）負責；結束回合後仍有可自主 `work` 積壓、額度判決 CONTINUE 卻閒置，由第七類停（`idlework.py`）負責。TCS REQ-WP-74 登記的「第七類停（宣告式完成）」字面以本節為準。
+- **事故**：sid 8636385a 04:46 收尾列出未結項後，Stop 保溫閘（只量快取成本）要求掛 keepwarm，之後 7 次 `KEEPWARM_VERDICT=ping`、額度 CONTINUE，閒置約 6 小時。
+- **機制**：①OIR 新增 `work` 類（可自主進行的積壓；`human` 類須帶 `human_reason`∈{eyes, permission, irreversible, cost, external}，缺者仍算 listed）與動詞 `snooze`／`claim`／`backlog`（§3）；②Stop：`converge` 次序 封存→hand→bound→quota→gate→**第七類停**→保溫，成立時取代保溫閘，推回「去做第一項」；③保溫點：keepwarm 與 watch（僅無在飛代理）先問 `idlework.wake_verdict`，成立 ⇒ `work` 判決（見 §6.4）；④`park --done` 有積壓須帶 `--human-stop "<sid> L<行>"`；⑤交接包〈未完成〉每條須含 OI id，無 id 者 `--finalize` 自動登記 `work`（只登記頂層條列項；程式碼區塊、空白／「無」及其變體、非條列行不登記；`handoff:` 前綴的 human 來源只由封存自動登記路徑寫入）。
+- **防迴圈與 fail-open**：每回合至多一次（`stop_hook_active`）、同項 ITEM_CAP 3、整 session SESSION_CAP 10、真人提示歸零；額度非 CONTINUE（含量不到）、無人窗口、模式非 auto、已交棒、有在飛代理、達硬線、有效 `human_stop`、任何例外一律不推。
+- **本節判準**：ADR-XPLAT-004 §2.22；TCS r6 的 REQ-WP-113～120、E2E-WP-74～81（RV-IW1～IW5 住 `tools/lib/realverify/cases/wp_idlework.py`）。
 
 ---
 
@@ -492,7 +500,7 @@ OIR auto 列 ─drive─▶ AutoSDD_OpenItem_<id> 排程 ─▶ run-driver <id>
 |---|---|---|---|---|
 | C1 | PRD 修憲（附錄 A 全部列）、§16.6 補登 8 族；v2.1.22 修訂表 QA 座標（SA a15）與 §16.2 A47／A48 兩列（PRD:2696、:2720）的陳舊字面**只以追加註記處理、原文一字不動**（附錄 A-1、A-10；PRD:2776、N1 判例 PRD:2764） | PRD | 期 A、B 收尾（✅ 條件要有證據） | 單人（收尾窗口） |
 | C2 | 文件陳舊清理（SA a14、C21 `hold_set`）、G3 退役註記（D-6）；PRD 不在本包 | ADR-XPLAT-004、TCS-SessionCtl／Park／SessionSwitch、帳本 DEF-200-594／596／597 | C1 | 與 C3 並行（檔不相交） |
-| C3 | ADR-XPLAT-004 新 §2.20 工作推進軸；根 CLAUDE.md〈收尾常態規則〉加「第七類停＝宣告式完成」、機械守衛總表 `check_pending_handoff` 列補完成閘、現查速查表加 `openitems` | ADR、根 CLAUDE.md | C1 | 與 C2 並行 |
+| C3 | ADR-XPLAT-004 新 §2.20 工作推進軸；根 CLAUDE.md〈收尾常態規則〉加「第七類停」（r6 註：此處原稱「第七類停＝宣告式完成」的字面作廢，名稱與涵義以 §6.5 為準——「宣告式完成」是 §1 P1 的現象名，第七類停是它在閒置面的機械可判子型）、機械守衛總表 `check_pending_handoff` 列補完成閘、現查速查表加 `openitems` | ADR、根 CLAUDE.md | C1 | 與 C2 並行 |
 
 ### 新增一包：全量 E2E 執行與對照表（r3，掌舵者結案判準）
 | WP | 內容 | 檔 | 前置 | 並行 |

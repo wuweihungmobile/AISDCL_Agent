@@ -29,8 +29,13 @@ EVENTS = ("open", "drive", "start", "attempt", "close", "escalate", "convert", "
 HUMAN_REASONS = ("eyes", "permission", "irreversible", "cost", "external")
 #: `work` 的 source 除了白名單文件座標，也收交接包與缺陷號（積壓的餵入者）。
 WORK_SOURCE_PREFIXES = ("handoff:", "DEF-")
-#: 交接包〈未完成〉的人決項（`〔人決:<理由>〕`）同樣由封存自動登記，來源為 `handoff:<包>#…`。
-HUMAN_SOURCE_PREFIXES = ("handoff:",)
+#: 交接包〈未完成〉的人決項（`〔人決:<理由>〕`）由封存自動登記（`handoff_backlog`）；`human` 沒有
+#: 開放 `handoff:` 前綴，只認該路徑獨有的整組形狀：source＝`handoff:<包>#未完成-<N>`、scope＝
+#: `handoff`、by＝`sid:…`、why_not_auto 以固定開頭起。任一不符 ⇒ 仍走文件座標白名單（不可成為
+#: 任意繞過白名單的出口）。`handoff_backlog._argv` 與此同形（sessionctl 不 import 本套件，
+#: 兩處由測試釘住一致）。
+HANDOFF_HUMAN_SOURCE = re.compile(r"^handoff:[^#\s/\\]+#未完成-\d+$")
+HANDOFF_HUMAN_WHY = "交接包〈未完成〉標記人決（"
 SNOOZE_MAX_DAYS = 7
 CLAIM_TTL_MIN = 90
 RESULTS = ("pass", "fail", "deferred")
@@ -91,6 +96,13 @@ def _check_spec_problems(check: object) -> list[str]:
     return ["check.pass 必須是 rc0 或 regex:<式>"]
 
 
+def _is_seal_human(ev: dict, norm_source: str) -> bool:
+    """封存自動登記的 `human` 項整組形狀（見 `HANDOFF_HUMAN_SOURCE` 註解）。"""
+    return (HANDOFF_HUMAN_SOURCE.match(norm_source) is not None and ev.get("scope") == "handoff"
+            and str(ev.get("by") or "").startswith("sid:")
+            and str(ev.get("why_not_auto") or "").startswith(HANDOFF_HUMAN_WHY))
+
+
 def _open_problems(ev: dict, params: dict) -> list[str]:
     out = [f"open 缺 `{k}`" for k in ("title", "source", "scope") if not _nonempty(ev.get(k))]
     kind = ev.get("kind")
@@ -100,7 +112,7 @@ def _open_problems(ev: dict, params: dict) -> list[str]:
     norm = source.replace("\\", "/")
     allowed = norm.startswith(tuple(params["source_prefixes"])) or (
         kind == "work" and norm.startswith(WORK_SOURCE_PREFIXES)) or (
-        kind == "human" and norm.startswith(HUMAN_SOURCE_PREFIXES))
+        kind == "human" and _is_seal_human(ev, norm))
     if source and (".." in norm.split("/") or not allowed):
         out.append("source 必須指向 TCS／缺陷帳本／ADR／PRD 等已立案文件的座標（收件範圍白名單，"
                    "REQ-WP-06）")

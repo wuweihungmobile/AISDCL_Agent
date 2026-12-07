@@ -25,7 +25,6 @@ TIMEOUT_SECONDS = 30
 TITLE_MAX = 120
 _TAG = re.compile(r"^〔人決[:：]\s*([A-Za-z]+)〕\s*")
 _OPENED = re.compile(r"(?m)^open (OI-\d{8}-\d{3,})\s*$")
-_ITEM_LINE = re.compile(r"^([ \t]*(?:\d+[.)]|[-*])[ \t]+)(\S.*)$")
 
 
 def _run(argv: list[str]) -> tuple[int, str]:
@@ -61,19 +60,14 @@ def register(main_raw: str, *, package: str, sid: str, repo: Path, env=None,
             if not handoff_check.has_oi_id(t) and not handoff_check.is_pointer(t)}
     if not todo:
         return main_raw, []
-    lines, notes, number, in_section = main_raw.split("\n"), [], 0, False
-    for at, line in enumerate(lines):
-        if line.startswith("## "):
-            in_section = line.startswith(handoff_check.UNDONE_HEAD)
-            continue
-        hit = _ITEM_LINE.match(line) if in_section else None
-        if hit is None:
-            continue
-        number += 1  # 與 `undone_items` 同一套編號（「無」也占序號）
+    lines, notes = main_raw.split("\n"), []
+    # 與 `undone_items` 同一份切法（頂層條列、跳過程式碼區塊；「無」也占序號）
+    for number, (at, text) in enumerate(handoff_check.undone_entries(main_raw), 1):
         if number not in todo:
             continue
+        line = lines[at]
         try:
-            rc, out = (runner or _run)(_argv(repo, sid, package, number, hit.group(2).strip()))
+            rc, out = (runner or _run)(_argv(repo, sid, package, number, text))
         except Exception:  # noqa: BLE001 — 登記失敗不得炸掉封存；缺項由 handoff_check 判
             rc, out = 1, ""
         opened = _OPENED.search(out)

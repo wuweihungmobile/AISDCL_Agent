@@ -34,8 +34,11 @@ _CMD_LINE = re.compile(
     r"(?m)^\s*(?:[-*]\s+|\d+[.)]\s+)?(?:python|py|git|&|\.\\|pwsh|powershell|uv|claude)\b")
 _UNPUSHED = re.compile(r"未推提交：(\d+) 筆")
 UNDONE_HEAD = "## 未完成"
-_ITEM = re.compile(r"(?m)^[ \t]*(?:\d+[.)]|[-*])[ \t]+(\S.*)$")
-_NONE_ITEM = re.compile(r"無[。.]?")
+#: 只認頂層條列（行首無縮排）：縮排的子步驟、程式碼區塊內的 `- …`、散文行都不是獨立工作項。
+_ITEM = re.compile(r"^(?:\d+[.)]|[-*])[ \t]+(\S.*)$")
+_FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
+#: 「無」「無。」「無（…）」「none」「N/A」：明示沒有項目，不登記。
+_NONE_ITEM = re.compile(r"(?i)(?:無|none|n/?a)(?:[（(][^）)]*[）)])?[。.]?")
 _OI_ID = re.compile(r"OI-\d{8}-\d{3,}")
 _POINTER = re.compile(r"[0-9a-f]{8}[\w-]*_\d{8}T\d{6}Z")
 _AGENT_ROW =re.compile(r"(?m)^- ([A-Za-z0-9_-]{6,})｜([^｜\n]*)｜")
@@ -140,11 +143,29 @@ def _check_next(text: str, main: str) -> list[str]:
     return out
 
 
+def undone_entries(main: str) -> list[tuple[int, str]]:
+    """〈未完成〉節的頂層條列項 `(main.split("\\n") 的行索引, 項目全文)`；序號＝清單順序＋1（「無」
+    也占序號）。跳過程式碼區塊。自動登記（行回寫）與 `undone_items` 共用這一份切法，編號不會漂。"""
+    lines = main.split("\n")
+    start = next((i for i, ln in enumerate(lines) if ln.startswith(UNDONE_HEAD)), None)
+    if start is None:
+        return []
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    out, fenced = [], False
+    for at in range(start + 1, end):
+        if _FENCE.match(lines[at]):
+            fenced = not fenced
+            continue
+        hit = None if fenced else _ITEM.match(lines[at])
+        if hit:
+            out.append((at, hit.group(1).strip()))
+    return out
+
+
 def undone_items(main: str) -> list[tuple[int, str]]:
-    """〈未完成〉節的條列項（序號從 1 起、項目全文）；「無」不算項目。自動登記與第 ⑥ 條共用。"""
-    body = _section(main, UNDONE_HEAD) or ""
-    items = [m.group(1).strip() for m in _ITEM.finditer(body)]
-    return [(n, t) for n, t in enumerate(items, 1) if not _NONE_ITEM.fullmatch(t)]
+    """〈未完成〉節的頂層條列項（序號從 1 起、項目全文）；「無」類不算項目。自動登記與第 ⑥ 條共用"""
+    return [(n, t) for n, (_, t) in enumerate(undone_entries(main), 1)
+            if not _NONE_ITEM.fullmatch(t)]
 
 
 def has_oi_id(text: str) -> bool:

@@ -100,14 +100,34 @@ class BacklogCliE2E(unittest.TestCase):
         self.assertEqual(self.cli(*common)[0], 2)
         self.assertEqual(self.cli(*common, "--human-reason", "need_dev")[0], 2)
         self.assertEqual(self.cli(*common, "--human-reason", "eyes")[0], 0)
-        feed = ("open", "--kind", "human", "--title", "手刪", "--source", "handoff:x.md#未完成-3",
-                "--scope", "t", "--why-not-auto", "交接包標記人決（permission）", "--human-reason",
-                "permission")
-        self.assertEqual(self.cli(*feed)[0], 0)  # 封存自動登記的人決項來源是 handoff:
         oid = self.open_work("其實是開發")
         rc, out = self.cli("convert", oid, "--kind", "human", "--why", "先當人決試試看")
         self.assertEqual(rc, 2, out)  # convert 同樣強制理由
         self.assertIn("human_reason_missing=0", self.cli("check")[1])
+
+    def test_handoff_human_source_is_only_for_the_seal_registration_shape(self) -> None:
+        """`handoff:` 前綴的 human 來源不是任意繞過白名單的出口（QA P3-4；`ledger.py`）。
+        封存自動登記（`handoff_backlog._argv`）產生的整組形狀放行；任何一處不同 ⇒ rc 2。"""
+        from lib.sessionctl import handoff_backlog  # noqa: PLC0415
+
+        argv = handoff_backlog._argv(self.root, "sid1", "pkg.md", 3, "〔人決:permission〕手刪舊樹")
+        sent = argv[argv.index("open"):]  # 與封存同一組參數，經真 CLI 立案
+        sent = [a for a in sent if a != "--by"]
+        by = sent.index("sid:sid1")
+        del sent[by]
+        self.assertEqual(self.cli(*sent)[0], 0, sent)
+        for flag, bad in (("--scope", "t"), ("--source", "handoff:../x#未完成-1"),
+                          ("--why-not-auto", "我就是想繞過白名單的理由")):
+            tweaked = list(sent)
+            tweaked[tweaked.index(flag) + 1] = bad
+            rc, out = self.cli(*tweaked)
+            self.assertEqual(rc, 2, f"{flag} 改成 {bad!r} 仍放行：{out}")
+        from lib.openitems import ledger  # noqa: PLC0415
+
+        ev = {"source": "handoff:p.md#未完成-1", "scope": "handoff", "by": "human",
+              "why_not_auto": ledger.HANDOFF_HUMAN_WHY + "x）"}
+        self.assertFalse(ledger._is_seal_human(ev, ev["source"]))  # by 不是 sid:
+        self.assertTrue(ledger._is_seal_human({**ev, "by": "sid:a"}, ev["source"]))
 
 
 if __name__ == "__main__":
