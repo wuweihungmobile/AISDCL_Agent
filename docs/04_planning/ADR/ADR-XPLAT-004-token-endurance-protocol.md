@@ -702,6 +702,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 
 **fail 方向**：讀不到逐字稿目錄 ⇒ 沿用舊行為（判洩漏），不放寬；代價是讀不到時假陽性仍可能重現，由痕跡檔的 `fence_rc` 與 `live_session_jobs` 兩欄事後可辨。
 
+**補（OI-20261208-013，2026-12-08）**：autopilot merge 全套期間（02:09:58～02:36:23）主控 `sessionctl park` 登記的 `AutoSDD_HandoffSpawn_ad3c5c9d_202612080522` 被判洩漏（`MERGE_VERDICT=carrier_divergence`）。成因＝`session_of` 只認 `AutoSDD_Sentinel_` 前綴，park 排程不在豁免射程。修法：`transcript_activity.park_live`（形狀與 `park_cli` 命名 `AutoSDD_HandoffSpawn_<sid[:8]>_<12 位時刻>` 同形，`_live_armed` 呼叫）取出 sid 前 8 碼，以 `sessions_active_since(..., prefix=True)` 比對 `<前綴>*.jsonl` 在圍籬起點後有對話記錄者＝發起 `park` 的活 session 合法登記，只出聲、不判死。區分依據＝與哨兵相同的「真實逐字稿活動」尺（測試種的假 job 沒有真逐字稿）。**偏安全**：名稱不合 park 形狀、前綴不足 8 碼、無對應逐字稿、活動早於圍籬起點一律仍判洩漏。同案的無人 session 哨兵（`AutoSDD_Sentinel_17a2edc9-…`）已由既有全 sid 路徑豁免（其逐字稿 02:13:16 晚於圍籬起點），不需改動。鎖＝`tools/tests/test_sessionctl_idlework_shells.py::LeakFenceParkLabelTest`（子行程內替身排程器，不碰真排程器）。
+
 ### 2.13.12 暴露證據與已接受的劃界（第一段）
 
 - 暴露證據三取一皆成立：E1、E3 為掌舵者真機回報，E2 與圍籬事故為非構造性實況（見 §2.13.0）；第二段各項的暴露證據同表，實作時各自再附。
@@ -1382,6 +1384,7 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 - **D5 合法的停**：積壓全屬人決／阻塞（`actionable` 為空，snooze 未到期不算）；額度不許（判決非 CONTINUE 或 `unmeasured`）；掌舵者明示停＝有效的 `park --done` 標記帶 `human_stop` 且晚於最後一則真人提示；上下文達硬線／C 到期（先交棒，新 session 由 OIR 接）。`park --done` 在有可做積壓時**必帶** `--human-stop "<sid> L<行>"`，否則 rc 4 並列積壓項（自述收工不算）。
 - **D6 防迴圈**：每回合至多一次（`stop_hook_active`）；同項 `ITEM_CAP`＝3、整 session `SESSION_CAP`＝10（只准下修）；真人提示歸零（沿用 `kw_ledger.human_mark`）；帳寫不進去視為已達上限（失效往少推走）；達上限落痕跡 `idlework_ignored`（量測用）。
 - **D7 無人窗口全程 no-op**：不可 commit（DES D-9、PRD §16.2 A7 ⏸）；互動視窗關閉後，積壓等下一個互動 session（SessionStart 簡報＋第一次 Stop）。
+- **D8 在飛背景 shell 也算在飛（OI-20261208-007，2026-12-08）**：暴露證據＝sid ad3c5c9d 02:12 掛著 `runlong … autopilot merge` 與 310 秒叫醒計時兩支 running shell（結束時 harness 會叫醒主控），Stop 閘仍推回＝假紅。D3 的「無在飛代理」改為「無在飛代理 ∧ 無 running 背景 shell」；判準單一家＝`idlework.shells_running`（payload `background_tasks` 內 `type==shell` ∧ running ∧ 非 `roster.is_supervision_shell`；欄位缺席＝不判）。**依設計掛著的 `sessionctl watch`／`keepwarm` shell 不算**：keepwarm 本來就是第七類停之後才要掛的東西、其到點叫醒就是閒置本身（算在飛會讓它豁免第七類停、重演 8636385a 事故）；watch 在無代理時只是監督，皆不會帶工作回來。鎖＝`tools/tests/test_sessionctl_idlework_shells.py`（真 hook 子行程＋沙盒 OIR／額度，含負控）。
 
 #### 2.22.2 已否決
 

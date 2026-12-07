@@ -82,6 +82,20 @@ def human_stop(sid: str, transcript, now: datetime) -> bool:
     return not (at is not None and parked is not None and at > parked)
 
 
+def shells_running(payload: dict) -> bool:
+    """payload `background_tasks` 內有 running 的背景 shell，且不是依設計掛著的 watch／keepwarm
+    （DEF-200-706 補洞、OI-20261208-007：2026-12-08 02:12 sid ad3c5c9d 掛著 `runlong … autopilot
+    merge` 與 310 秒叫醒計時兩支 running shell，結束時 harness 會叫醒主控，閘仍推回＝假紅）。
+    WHY 不豁免 watch／keepwarm：keepwarm 正是第七類停之後才要掛的東西，它的叫醒（到保溫點）本身
+    就是「閒置」；watch 無代理在飛時也只是監督，兩者都不是會帶工作回來的事件源。欄位缺席／例外
+    ⇒ False（舊 harness 不判）。"""
+    try:
+        return any(t.get("type") == "shell" and str(t.get("status") or "running") == "running"
+                   and not roster.is_supervision_shell(t) for t in roster._tasks(payload) or [])
+    except Exception:  # noqa: BLE001 — 判不出＝當作沒有
+        return False
+
+
 def judge(sid: str, transcript, items, ruling, env, *, payload: dict | None = None,
           now: datetime) -> Verdict:
     """純判準（Stop 與叫醒共用）；次序見 ADR §2.22 D2，`why_not` 為落痕跡的原因代號。"""
@@ -94,8 +108,8 @@ def judge(sid: str, transcript, items, ruling, env, *, payload: dict | None = No
         return no("mode")
     if seal.handed_over(sid, env) is not None:
         return no("handed_over")
-    if payload is not None and seal.agents_running(payload, sid):
-        return no("inflight")  # 交卷通知會叫醒主控
+    if payload is not None and (seal.agents_running(payload, sid) or shells_running(payload)):
+        return no("inflight")  # 交卷／背景 shell 結束的通知會叫醒主控
     ctx = roster._scan(Path(transcript), False)["ctx_tokens"] if transcript is not None else None
     if ctx is not None and ctx >= switch.threshold(switch.HARD_CTX_KEY, env)[0]:
         return no("hard_ctx")  # 封存閘負責；新 session 從 OIR 接

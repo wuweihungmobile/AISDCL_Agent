@@ -558,7 +558,7 @@ def _live_armed(labels: list[str], since: float, projects_dir=None, oi_ledger=No
     sids = {session_of(label): label for label in labels if session_of(label)}
     return sorted({sids[sid] for sid in transcript_activity.sessions_active_since(
         list(sids), since, projects_dir)} | transcript_activity.driver_rearmed_since(
-            labels, since, oi_ledger))
+            labels, since, oi_ledger) | transcript_activity.park_live(labels, since, projects_dir))
 
 
 def leak_fence(run, projects_dir: Path | None = None, oi_ledger: Path | None = None):

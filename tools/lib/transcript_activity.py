@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -288,7 +289,8 @@ def assistant_tail(path: Path | None, k: int = 2, limit: int = EXCERPT_LIMIT) ->
     return [_excerpt(t, limit) for t in found[-k:]] if k > 0 else []
 
 
-def sessions_active_since(sids, since_epoch: float, projects_dir: Path | None = None) -> set[str]:
+def sessions_active_since(sids, since_epoch: float, projects_dir: Path | None = None,
+                          *, prefix: bool = False) -> set[str]:
     """這些 sid 裡，**真實**逐字稿（`<projects>/<slug>/<sid>.jsonl`，跨 slug 找）在
     `since_epoch` 之後有對話記錄者（尺與 `newest_conversation_at` 同一把）。
     `projects_dir` 缺省＝`claude_home()/projects`。
@@ -296,6 +298,7 @@ def sessions_active_since(sids, since_epoch: float, projects_dir: Path | None = 
     消費者＝`sentinel_lifecycle.leak_fence`（測試期間另一個真 session 合法武裝的哨兵不算洩漏）：
     測試種下的假 sid 沒有真實逐字稿 ⇒ 不在回傳集合內；sid 含非 ASCII 英數／`-`／`_` 一律不查
     （不讓它變成 glob 樣式）；目錄讀不動 ⇒ 空集合（量不到不替任何 job 脫罪）。
+    `prefix=True`：`sids` 是 sid 前綴，比 `<前綴>*.jsonl`（見 `park_live`）。
     """
     import platform_utils  # noqa: PLC0415 — lazy：只有圍籬這條冷路徑需要
 
@@ -305,7 +308,7 @@ def sessions_active_since(sids, since_epoch: float, projects_dir: Path | None = 
         if not (sid.replace("-", "").replace("_", "").isalnum() and sid.isascii()):
             continue
         try:
-            hits = [p for p in root.glob(f"*/{sid}.jsonl") if p.is_file()]
+            hits = [p for p in root.glob(f"*/{sid}{'*' if prefix else ''}.jsonl") if p.is_file()]
         except OSError:
             return set()
         for path in hits:
@@ -313,6 +316,19 @@ def sessions_active_since(sids, since_epoch: float, projects_dir: Path | None = 
             if stamp is not None and stamp > since_epoch:
                 found.add(sid)
     return found
+
+
+#: `sessionctl park` 登記的排程名（OI-20261208-013；與 `sessionctl/park_cli.py` 命名同形：
+#: `AutoSDD_HandoffSpawn_<sid[:8]>_<12 位時刻>`）。
+_PARK_JOB_RE = re.compile(r"^AutoSDD_HandoffSpawn_([0-9a-f]{8})_\d{12}$")
+
+
+def park_live(labels, since_epoch: float, projects_dir: Path | None = None) -> set[str]:
+    """`labels` 中屬 `park` 登記、且發起 session（名稱只帶 sid 前 8 碼，故以前綴比對逐字稿）在
+    `since_epoch` 之後有對話記錄者＝活 session 的合法登記。形狀不合／無逐字稿／活動較舊 ⇒ 不收。"""
+    parks = {m.group(1): label for label in labels if (m := _PARK_JOB_RE.match(label))}
+    live = sessions_active_since(list(parks), since_epoch, projects_dir, prefix=True)
+    return {parks[p] for p in live}
 
 
 #: OI 事件帳本；與 `openitems/params.py::LEDGER_REL` 相等（`LeakFenceTest` 文字鎖）。
