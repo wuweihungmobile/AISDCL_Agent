@@ -519,3 +519,7 @@
 | 2026-12-07T08:26:24Z | RV-AS03 | pass | 1 | - | RV-AS03 3001e886 阻斷 1 次；3001e886-5f84-4905-91e0-caabc847cb7f_20261207T082605Z.dispatch-1.json prompt 逐字相符；plan=boundary | 42 | RV-AS03 | e82f7e9e5e0a814d |
 | 2026-12-07T08:27:12Z | RV-AS08 | pass | 1 | - | RV-AS08 be1ac124 k1_pending 不擋；真人提示後 SWITCH_NOW boundary | 47 | RV-AS08 | bd3f1b4461a29b49 |
 | 2026-12-07T08:27:58Z | RV-AS16 | pass | 1 | - | RV-AS16 notify 783987ef 僅提示推回 1 次；off 924893f5 零 C 列 | 45 | RV-AS16 | 44e64592131cb338 |
+| 2026-12-07T03:17:29Z | RV-IW2 | fail | 1 | RV-IW2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-IW2_20261207T111727 | 7 | RV-IW2 | 7f739ff6af583b60 |
+| 2026-12-07T03:18:59Z | family=wp_idlework | fail | 4 | RV-IW4 | RV-IW1 b593150f Stop 推回「第七類停」含 OI-20261207-001；無積壓負控出「保溫閘」; RV-IW2 31c1ee27 KEEPWARM_VERDICT=work n=1 top=OI-20261207-001；pings=0；負控 KEEPWARM_VERDICT=ping k=1 n=8; RV-IW3 b5432a44 snooze 中⇒保溫閘；3c79451e 96%⇒無第七類停、20%⇒有; 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-IW4_20261207T111856 | 32 | RV-IW1,RV-IW2,RV-IW3,RV-IW4 | 3511409aa48a19b1 |
+| 2026-12-07T03:20:14Z | RV-IW4 | fail | 1 | RV-IW4 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-IW4_20261207T112011 | 14 | RV-IW4 | abfb02daac8bdb74 |
+| 2026-12-07T03:20:57Z | RV-IW4 | pass | 1 | - | RV-IW4 162e00d1 指標⇒rc≠0；自動登記 work＋human(permission)；改具體項⇒封存；OIR ['human', 'work', 'work'] | 16 | RV-IW4 | 0c839a19d683c777 |

@@ -1,4 +1,4 @@
-"""第七類停：OIR `work` 類（可自主積壓）、`human_reason` 列舉、`snooze`／`claim`、`backlog`。
+"""`tools/lib/openitems/backlog.py`：OIR `work` 類可自主積壓、`human_reason`、`snooze`／`claim`。
 
 WHY：human 曾是開發工作的停車場，完成閘只數 undriven，主控自認完成而積壓閒置六小時。這裡釘死：
 「需要開發」不能偽裝成人決；暫緩有期限；他 session 的 claim 排除；積壓清單由真 CLI 讀得到。
@@ -54,7 +54,7 @@ class ActionableTest(unittest.TestCase):
 
 
 class BacklogCliE2E(unittest.TestCase):
-    """真行程：`python tools/openitems.py`（沙盒根）走完 立案→claim→snooze→close。"""
+    """真行程 `tools/openitems.py`＋`tools/lib/openitems/verbs.py`：立案→claim→snooze→close。"""
 
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp(prefix="oi706_"))
@@ -100,6 +100,10 @@ class BacklogCliE2E(unittest.TestCase):
         self.assertEqual(self.cli(*common)[0], 2)
         self.assertEqual(self.cli(*common, "--human-reason", "need_dev")[0], 2)
         self.assertEqual(self.cli(*common, "--human-reason", "eyes")[0], 0)
+        feed = ("open", "--kind", "human", "--title", "手刪", "--source", "handoff:x.md#未完成-3",
+                "--scope", "t", "--why-not-auto", "交接包標記人決（permission）", "--human-reason",
+                "permission")
+        self.assertEqual(self.cli(*feed)[0], 0)  # 封存自動登記的人決項來源是 handoff:
         oid = self.open_work("其實是開發")
         rc, out = self.cli("convert", oid, "--kind", "human", "--why", "先當人決試試看")
         self.assertEqual(rc, 2, out)  # convert 同樣強制理由

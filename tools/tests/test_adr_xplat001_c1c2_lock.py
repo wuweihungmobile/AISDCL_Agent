@@ -623,7 +623,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 687,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10284,
+    "test_adr_xplat001_c1c2_lock.py": 10294,
     "test_apply_lock.py": 475,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -679,9 +679,10 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_no_invalid_escape_sequences.py": 308,
     "test_ntfs_trailing_space_device_name.py": 698,
     "test_onboarding_parity_interlock.py": 233,
-    "test_openitems_drive.py": 1248,
+    "test_openitems_backlog.py": 114,
+    "test_openitems_drive.py": 1250,
     "test_openitems_gate.py": 552,
-    "test_openitems_ledger.py": 495,
+    "test_openitems_ledger.py": 501,
     "test_openitems_marker_lock.py": 173,
     "test_openitems_run_died.py": 464,
     "test_openitems_scan.py": 119,
@@ -771,11 +772,11 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_sessionctl_crashguard.py": 345,
     "test_sessionctl_forward.py": 415,
     "test_sessionctl_handoff.py": 1346,
-    "test_sessionctl_handoff_check.py": 420,
+    "test_sessionctl_handoff_check.py": 463,
     "test_sessionctl_handoff_verify.py": 275,
     "test_sessionctl_hold.py": 169,
     "test_sessionctl_hooks.py": 658,
-    "test_sessionctl_keepwarm.py": 633,
+    "test_sessionctl_keepwarm.py": 761,
     "test_sessionctl_keepwarm_q2.py": 675,
     "test_sessionctl_longwait.py": 324,
     "test_sessionctl_modelmix.py": 94,
@@ -821,7 +822,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_windows_nightly_anchor_parity.py": 119,
     "test_windows_smoke_heartbeat_doc_sync.py": 197,
     "test_windowsapps_guard_bash_parity.py": 1055,
-    "test_windowsapps_guard_cross_consistency.py": 2143,
+    "test_windowsapps_guard_cross_consistency.py": 2147,
     "test_workflow_permission_concurrency_lock.py": 1808,
     "test_workflow_schedule_sync.py": 305,
     "test_workflow_timeout_coverage.py": 158,
@@ -3707,6 +3708,13 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "handoff_pad 逐目錄容錯）：test_sessionctl_handoff_check +15，加本檔自身漂移，"
      "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 202295, 202602, +307,  # round-label-ok iw706
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百一十九列（DEF-200-706 第七類停：OIR work 類積壓、"
+     "idlework 判準與 keepwarm work 判決）：test_sessionctl_keepwarm +128、"
+     "test_openitems_backlog 新檔 +114、test_sessionctl_handoff_check +43，加本檔自身漂移，"
+     "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
 
@@ -3808,7 +3816,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (73783, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (74090, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -3942,6 +3950,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百一十六列（dsealho，DEF-200-703 封存交棒完成閘）+445＝73667。"
         "第一百一十七列（dsealqa，DEF-200-703 QA 修補）+93＝73760。"
         "第一百一十八列（padjunc，交接包第 10 欄懸空 junction 容錯）+23＝73783。"
+        "第一百一十九列（iw706，DEF-200-706 第七類停積壓判準）+307＝74090。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4902,10 +4911,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 465
+_REPIN_LOG_FROZEN_PREFIX_LEN = 466
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "8552a19ed9902605c142ab1a42e3f7a3e63134aff061cba811a4b552deb25bd7")
+    "94a99c64b1235ce2a50f073cc8e9ef874941a0e574769834c3e6b73cca254cb7")
 
 
 def repin_log_history_digest(
@@ -5213,6 +5222,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "be1494702781", "2755035d09ed", "DEF-200-703"),  # round-label-ok dsealholedger
     ("R214", "2755035d09ed", "584175089aa9", "DEF-200-703"),  # round-label-ok dsealqaledger
     ("R214", "584175089aa9", "8552a19ed990", "DEF-200-705"),  # round-label-ok padjuncledger
+    ("R214", "8552a19ed990", "94a99c64b123", "DEF-200-706"),  # round-label-ok iw706ledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

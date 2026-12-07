@@ -166,7 +166,7 @@ def stop_verdict(payload: dict, env=None, *, backlog=None, yield_oi: bool = Fals
         return ""
 
 
-def fetch_backlog(env=None, *, runner=None) -> list | None:
+def fetch_backlog(env=None, *, runner=None, sid: str = "") -> list | None:
     """叫醒端取數：子行程 `openitems.py backlog --json`（逾時 30 s）；失敗 ⇒ `None`。真行程才外呼
     （同 `oi_kick`：測試給 `env` 字典時不碰真實 OIR，要驗就注入 `runner(argv)->(rc, out)`）。"""
     env = os.environ if env is None else env
@@ -174,7 +174,7 @@ def fetch_backlog(env=None, *, runner=None) -> list | None:
         return None
     root = Path(env.get("CLAUDE_PROJECT_DIR") or _REPO)
     argv = [sys.executable, str(_REPO / "tools" / "openitems.py"), "--root", str(root),
-            "backlog", "--json"]
+            "backlog", "--json", *(["--sid", sid] if sid else [])]
     try:
         if runner is not None:
             rc, out = runner(argv)
@@ -183,7 +183,9 @@ def fetch_backlog(env=None, *, runner=None) -> list | None:
                                   errors="replace", timeout=FETCH_TIMEOUT, check=False,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             rc, out = proc.returncode, proc.stdout or ""
-        rows = json.loads(out)
+        # `backlog --json` 的 JSON 清單在倒數第二行，末行是 `OPENITEMS_BACKLOG=…` 判決行
+        rows = json.loads(next((ln for ln in reversed(out.splitlines())
+                                if ln.lstrip().startswith("[")), ""))
         ok = rc == 0 and isinstance(rows, list) and all(isinstance(r, dict) and r.get("id")
                                                         for r in rows)
         return rows if ok else None
@@ -207,7 +209,7 @@ def wake_verdict(sid: str, transcript, env, now: datetime, *, backlog_fn=None, r
                  payload: dict | None = None) -> Verdict:
     """keepwarm／watch 到保溫點時問一次；成立（`kind=="work"`）即記帳並落痕跡。永不拋。"""
     try:
-        items = (backlog_fn or (lambda: fetch_backlog(env)))()
+        items = (backlog_fn or (lambda: fetch_backlog(env, sid=sid)))()
         if items is None:
             return Verdict("", "unreadable")
         v = judge(sid, transcript, items, _ruling(sid, transcript, payload, ruling_fn, "Stop"),

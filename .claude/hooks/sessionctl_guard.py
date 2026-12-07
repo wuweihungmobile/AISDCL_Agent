@@ -52,12 +52,12 @@ def _emit(doc: dict) -> None:
     sys.stdout.write(json.dumps(doc, ensure_ascii=True) + "\n")
 
 
-def _backlog() -> list | None:
-    """OIR 可自主積壓 `[{id, title}]`；`openitems.backlog` 讀不到／尚不存在 ⇒ `None`（不判）。"""
+def _backlog(sid: str = "") -> list | None:
+    """OIR 可自主積壓 `[{id, title}]`（排除他 sid 有效 claim）；讀不到 ⇒ `None`（不判）。"""
     try:
         from lib.openitems import backlog  # noqa: PLC0415
 
-        rows = backlog.load()
+        rows = backlog.load(sid=sid)
         return None if rows is None else [{"id": r.id, "title": r.title} for r in rows]
     except Exception:  # noqa: BLE001 — 取數壞了不得連累其他 Stop 閘
         return None
@@ -126,7 +126,8 @@ def main() -> int:
                         env, yield_oi = {**os.environ, "AUTOSDD_KEEPWARM_OFF": "1"}, True
                 except Exception:  # noqa: BLE001 — 讓路壞了不得連累其他 Stop 閘
                     pass
-                backlog = _backlog()  # 第七類停（DEF-200-706）：OIR 可自主積壓；讀不到 ⇒ None
+                # 第七類停（DEF-200-706）：OIR 可自主積壓（排除他 sid 的有效 claim）；讀不到 ⇒ None
+                backlog = _backlog(str(payload.get("session_id") or ""))
             # 先判推回：背景 shell 不得蓋掉它；raw_env＝主載具閘判 off 的原始環境（OIR 注入不算）
             why = converge.stop_verdict(payload, env, mute=mute, raw_env=os.environ,
                                         backlog=backlog, yield_oi=yield_oi)

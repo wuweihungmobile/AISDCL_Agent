@@ -1398,6 +1398,10 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "spawn 前把 `python` 換成當前直譯器絕對路徑，裸名不經 PATH 解析；與同表 "
         "`tools/probe/openitems_drive_e2e.py`／`tools/lib/openitems/drive.py` 同型"
     ),
+    "tools/lib/sessionctl/idlework.py": (
+        "非呼叫：`CMD = \"python tools/openitems.py\"` 是組進第七類停推回訊息、給主控照抄的指令"
+        "前綴，本行程只輸出文字；真取數用 `sys.executable`＋絕對路徑；與同表 `keepwarm.py` 同型"
+    ),
     "tools/lib/sessionctl/keepwarm.py": (
         "非呼叫：`CMD = \"python tools/sessionctl.py keepwarm\"` 是組進 Stop 保溫閘推回訊息、給主控"
         "照抄的指令前綴，本行程只輸出文字、不 spawn；與同表 `supervise.py`／`park.py` 同型"

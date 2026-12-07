@@ -29,6 +29,8 @@ EVENTS = ("open", "drive", "start", "attempt", "close", "escalate", "convert", "
 HUMAN_REASONS = ("eyes", "permission", "irreversible", "cost", "external")
 #: `work` 的 source 除了白名單文件座標，也收交接包與缺陷號（積壓的餵入者）。
 WORK_SOURCE_PREFIXES = ("handoff:", "DEF-")
+#: 交接包〈未完成〉的人決項（`〔人決:<理由>〕`）同樣由封存自動登記，來源為 `handoff:<包>#…`。
+HUMAN_SOURCE_PREFIXES = ("handoff:",)
 SNOOZE_MAX_DAYS = 7
 CLAIM_TTL_MIN = 90
 RESULTS = ("pass", "fail", "deferred")
@@ -97,7 +99,8 @@ def _open_problems(ev: dict, params: dict) -> list[str]:
     source = ev.get("source") if _nonempty(ev.get("source")) else ""
     norm = source.replace("\\", "/")
     allowed = norm.startswith(tuple(params["source_prefixes"])) or (
-        kind == "work" and norm.startswith(WORK_SOURCE_PREFIXES))
+        kind == "work" and norm.startswith(WORK_SOURCE_PREFIXES)) or (
+        kind == "human" and norm.startswith(HUMAN_SOURCE_PREFIXES))
     if source and (".." in norm.split("/") or not allowed):
         out.append("source 必須指向 TCS／缺陷帳本／ADR／PRD 等已立案文件的座標（收件範圍白名單，"
                    "REQ-WP-06）")

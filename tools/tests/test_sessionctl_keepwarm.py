@@ -723,6 +723,11 @@ class IdleworkTest(_Base):
         self.assertEqual(idlework.fetch_backlog(self.env, runner=ok), _ITEMS)
         self.assertIsNone(idlework.fetch_backlog(self.env, runner=lambda _a: (1, "[]")))
         self.assertIsNone(idlework.fetch_backlog(self.env, runner=lambda _a: (0, "oops")))
+        real = lambda _a: (0, json.dumps(_ITEMS) + "\nOPENITEMS_BACKLOG=n=1 top=x\n")  # noqa: E731
+        self.assertEqual(idlework.fetch_backlog(self.env, runner=real), _ITEMS)  # 真 CLI 兩行輸出
+        seen = []
+        idlework.fetch_backlog(self.env, runner=lambda a: seen.append(a) or (0, "[]"), sid=SID)
+        self.assertEqual(seen[0][-2:], ["--sid", SID])  # 排除他 sid 的有效 claim
         self.assertIsNone(idlework.fetch_backlog(self.env))  # 非真環境不碰真 OIR
 
     def test_rv_iw2_keepwarm_wakes_with_work_not_ping(self) -> None:
