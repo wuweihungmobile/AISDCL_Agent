@@ -3297,6 +3297,40 @@ class ParallelShardCrashLeakFenceIntegrationTest(unittest.TestCase):
         self.assertTrue(trace.is_file(), "leak_fence 沒有落痕跡——收尾沒跑完")
 
 
+def _unlink_with_bytecode(path: Path) -> None:
+    """合成測試模組的清理：.py 與 worker 子行程 import 時寫出的 __pycache__ .pyc 一起刪
+    （OI-20261207-007：只刪 .py 會讓 .pyc 每跑一次全套累積，pid 命名使其永不覆寫）。"""
+    path.unlink(missing_ok=True)
+    for pyc in (path.parent / "__pycache__").glob(f"{path.stem}.*.pyc"):
+        pyc.unlink(missing_ok=True)
+
+
+class SyntheticModuleBytecodeCleanupTest(unittest.TestCase):
+    """OI-20261207-007：清理 helper 必須連 .pyc 一起移除，且三組合成模組都改用它。"""
+
+    def test_helper_removes_pyc_written_by_a_real_import_subprocess(self) -> None:
+        tests_dir = Path(__file__).resolve().parent
+        mod = tests_dir / f"_zzz_bytecode_cleanup_probe_{os.getpid()}.py"
+        mod.write_text("X = 1\n", encoding="utf-8")
+        self.addCleanup(_unlink_with_bytecode, mod)
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+        subprocess.run([sys.executable, "-c", f"import {mod.stem}"], cwd=tests_dir,
+                       env=env, check=True)
+        pycs = list((tests_dir / "__pycache__").glob(f"{mod.stem}.*.pyc"))
+        self.assertTrue(pycs, "探針前提：子行程 import 應寫出 .pyc")
+        _unlink_with_bytecode(mod)
+        self.assertFalse(mod.exists())
+        self.assertEqual(list((tests_dir / "__pycache__").glob(f"{mod.stem}.*.pyc")), [])
+
+    def test_every_synthetic_module_cleanup_uses_the_bytecode_helper(self) -> None:
+        src = Path(__file__).read_text(encoding="utf-8")
+        for name in ("_slow_path", "_loud_path", "_mixed_path", "_loud_stderr_path",
+                     "_loud_stdout_stderr_path"):
+            self.assertIn(f"addCleanup(_unlink_with_bytecode, self.{name})", src, name)
+        self.assertIn("addCleanup(_unlink_with_bytecode, p)", src)
+        self.assertNotIn("addCleanup(" + "p.unlink", src)
+
+
 class ParallelShardStderrBackpressureRegressionTest(unittest.TestCase):
     """DEF-200-274 第三輪複審 Problem 1：stderr backpressure 真實子行程回歸測試。
     史料搬至 CrossPlatform_R190_FixRound_Evidence.md〈九-F〉§98。"""
@@ -3334,8 +3368,8 @@ class ParallelShardStderrBackpressureRegressionTest(unittest.TestCase):
             "        _RESULT.write_text(str(time.monotonic() - start), encoding='utf-8')\n",
             encoding="utf-8",
         )
-        self.addCleanup(self._slow_path.unlink, missing_ok=True)
-        self.addCleanup(self._loud_path.unlink, missing_ok=True)
+        self.addCleanup(_unlink_with_bytecode, self._slow_path)
+        self.addCleanup(_unlink_with_bytecode, self._loud_path)
         self.addCleanup(self._result_path.unlink, missing_ok=True)
 
     def test_loud_shard_stderr_write_does_not_block_on_slow_shard_sleep(self) -> None:
@@ -3400,7 +3434,7 @@ class LoadBalancingRegressionTest(unittest.TestCase):
             self._paths.extend((slow_path, slow_path.with_suffix(".span")))
 
         for p in self._paths:
-            self.addCleanup(p.unlink, missing_ok=True)
+            self.addCleanup(_unlink_with_bytecode, p)
 
     def test_two_slow_modules_run_concurrently_not_sequentially(self) -> None:
         parallel_shard = run_root_unittests.parallel_shard
@@ -3782,9 +3816,9 @@ class ParallelShardRealSubprocessProtocolIntegrationTest(unittest.TestCase):
             "    def test_pass(self):\n        pass\n",
             encoding="utf-8",
         )
-        self.addCleanup(self._mixed_path.unlink, missing_ok=True)
-        self.addCleanup(self._loud_stderr_path.unlink, missing_ok=True)
-        self.addCleanup(self._loud_stdout_stderr_path.unlink, missing_ok=True)
+        self.addCleanup(_unlink_with_bytecode, self._mixed_path)
+        self.addCleanup(_unlink_with_bytecode, self._loud_stderr_path)
+        self.addCleanup(_unlink_with_bytecode, self._loud_stdout_stderr_path)
         self.addCleanup(self._result_path_b.unlink, missing_ok=True)
         self.addCleanup(self._result_path_c.unlink, missing_ok=True)
 
