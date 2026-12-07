@@ -1005,18 +1005,15 @@ def main() -> int:
                     session_brief.statusline_system_message(payload))
             return 0
         blocking = event == "PreToolUse"
-        # 🔴 R83：額度軸只在真的推理過的這兩個事件上動作（白名單，不是「不是 PreToolUse
-        # 就當 PostToolUse」）；且必須在下面五道 context 早退**之前**求值（SA-B1 判過的
-        # 死碼：撞額度那刻水位常只有 ~18%，掛在早退之後一次都到不了）。全文搬 moved_lore.md。
+        # 🔴 R83：額度軸只在這兩個事件上動作（白名單），且必須在下面五道 context 早退**之前**求值
+        # （SA-B1 死碼：撞額度那刻水位常只有 ~18%，掛早退之後到不了）。全文搬 moved_lore.md。
         measuring = event in ("PreToolUse", "PostToolUse")
         raw_path = payload.get("transcript_path")
         transcript = Path(raw_path) if isinstance(raw_path, str) and raw_path.strip() else None
-        # 🔴 DEF-200-202／433：模型分軌軸要有 `active_model` 才進 cap 聚合（依據見
-        # `quota_gate.quota_gate` 檔頭）；逐字稿無 model（新視窗首輪）退用 feed 的 model.id。
+        # 🔴 DEF-200-202／433：分軌軸須有 `active_model` 才進 cap（見 `quota_gate` 檔頭）
         scanned = (scan_transcript(transcript) if measuring and transcript
                   and transcript.is_file() else None)
-        # 🔴 DEF-200-436：派 Agent／Task 帶 `model` 時問**目標**家族（fork 忽略 model、吃父模型；
-        # inherit／缺席／認不出／Workflow ⇒ 退回視窗模型）。PostToolUse 量的永遠是視窗自己的燃燒。
+        # 🔴 DEF-200-436：派 Agent／Task 帶 `model` 問目標家族（fork／inherit／缺席 ⇒ 視窗模型）
         ti = payload.get("tool_input")
         target = (ti.get("model") if blocking and isinstance(ti, dict)
                   and payload.get("tool_name") in ("Agent", "Task")
@@ -1027,7 +1024,10 @@ def main() -> int:
         if measuring and quota_gate is not None and (quota_stop := quota_gate.quota_gate(
                 payload, blocking=BLOCKING_TOOLS, latch_read=announced_latches,
                 latch_write=remember_latch, plan_writer=write_resume_plan,
-                waker=arm_quota_wakeup, event=event, active_model=active_model or None)):
+                waker=arm_quota_wakeup, event=event, active_model=active_model or None,
+                # QVD C1：派工閘判決注入（session_brief 或其 oi 子模組不可達 ⇒ None ⇒ band 判讀）
+                rule=getattr(session_brief and session_brief.session_brief_oi,
+                             "dispatch_rule", None))):
             return quota_stop  # 只有 PreToolUse 的扇出阻斷回非 0；PostToolUse 的 halt 是 rc=0 提醒
         if transcript is None:
             return 0  # 量測暫時不可得 ≠ 輸入壞掉，見模組 docstring 的行為契約

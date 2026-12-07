@@ -10269,8 +10269,8 @@ class QuotaGateIsIndependentOfContextTest(unittest.TestCase):
         self.assertEqual(self._call()[0], 0)
 
     def test_quota_85_blocks_a_fanout_call_at_18_percent_context(self) -> None:
-        _quota_cache(self.tmp, 85.0)
-        for _ in range(_decision((("session", 85.0, 3600.0),)).cap):
+        _quota_cache(self.tmp, 75.0)
+        for _ in range(_decision((("session", 75.0, 3600.0),)).cap):
             self.assertEqual(self._call()[0], 0, "節流帶的前幾次派發應該放行")
         rc, err = self._call()
         self.assertEqual(rc, 2, "quota=85 × 超出預算 ⇒ 那次工具呼叫必須不發生")
@@ -10306,8 +10306,8 @@ class QuotaGateIsIndependentOfContextTest(unittest.TestCase):
     def test_denied_calls_do_not_leak_into_the_real_ledger(self) -> None:
         """🔴 SA-B6 的**端到端**版（純函式版對這個缺陷零鑑別力，本包注入實測坐實）。
         史料搬至 CrossPlatform_R189_SessionGate_Family_Lock_Audit_Evidence.md〈九-F〉§51。"""
-        _quota_cache(self.tmp, 85.0)
-        cap = _decision((("session", 85.0, 3600.0),)).cap
+        _quota_cache(self.tmp, 75.0)
+        cap = _decision((("session", 75.0, 3600.0),)).cap
         for _ in range(cap):
             self.assertEqual(self._call()[0], 0)
         denied = 5
@@ -10411,7 +10411,7 @@ class WorkflowFanoutIsOutOfReachTest(unittest.TestCase):
         self.transcript = _write_jsonl(self.tmp / "s.jsonl", [36_000])
 
     def test_workflow_is_denied_in_the_throttle_band_even_on_the_first_call(self) -> None:
-        _quota_cache(self.tmp, 85.0)
+        _quota_cache(self.tmp, 75.0)
         rc, err = _run_hook({"hook_event_name": "PreToolUse", "tool_name": "Workflow",
                              "transcript_path": str(self.transcript)}, self.tmp)
         self.assertEqual(rc, 2)
@@ -10419,7 +10419,7 @@ class WorkflowFanoutIsOutOfReachTest(unittest.TestCase):
 
     def test_agent_is_still_allowed_up_to_the_cap(self) -> None:
         """對照組：政策只針對**界不住**的那一個，不是把節流帶變成全面停機。"""
-        _quota_cache(self.tmp, 85.0)
+        _quota_cache(self.tmp, 75.0)
         rc, _ = _run_hook({"hook_event_name": "PreToolUse", "tool_name": "Agent",
                            "transcript_path": str(self.transcript)}, self.tmp)
         self.assertEqual(rc, 0)
@@ -10441,7 +10441,7 @@ class WebReadsAreNotDispatchesTest(unittest.TestCase):
                           "transcript_path": self.transcript}, self.tmp)[0]
 
     def test_many_web_reads_in_the_throttle_band_are_never_denied_nor_booked(self) -> None:
-        _quota_cache(self.tmp, 85.0)
+        _quota_cache(self.tmp, 75.0)
         codes = [self._call(t) for t in ("WebFetch", "WebSearch") * 6]
         self.assertEqual(codes, [0] * 12, "網頁讀取被當成扇出擋下")
         live = qg.live_dispatches(self.tmp / qg.FANOUT_LEDGER_NAME,
@@ -10449,13 +10449,13 @@ class WebReadsAreNotDispatchesTest(unittest.TestCase):
         self.assertEqual(live, 0, "網頁讀取不得進派發帳")
 
     def test_web_reads_do_not_eat_the_agent_dispatch_budget(self) -> None:
-        _quota_cache(self.tmp, 85.0)
+        _quota_cache(self.tmp, 75.0)
         for _ in range(8):
             self._call("WebFetch")
         self.assertEqual(self._call("Agent"), 0, "WebFetch 吃掉了 Agent 的名額")
 
     def test_exhausted_agent_budget_does_not_block_web_reads(self) -> None:
-        _quota_cache(self.tmp, 85.0)
+        _quota_cache(self.tmp, 75.0)
         for _ in range(20):
             if self._call("Agent") == 2:
                 break

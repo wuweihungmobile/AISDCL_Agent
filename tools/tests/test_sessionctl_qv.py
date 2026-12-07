@@ -1630,5 +1630,63 @@ class AcctSwitchE2ETest(_Fenced):
         self.assertIn("已作廢 1 個舊帳號標記", err.getvalue())
 
 
+class HookDispatchGateWiringTest(unittest.TestCase):
+    """C1 接線鎖（DEF-200-706）：`.claude/hooks/context_budget_guard.py` 必把
+    `session_brief_oi.dispatch_rule`（`tools/lib/session_brief_oi.py`）交給 `quota_gate(rule=)`。
+    WHY：單元層都對、hook 沒傳 ⇒ 判決 NODISPATCH 時派工閘其實不擋（E2E-QW-03′ 修前紅）。"""
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory(prefix="c1wire-")
+        self.addCleanup(self._td.cleanup)
+        self.tmp = Path(self._td.name)
+
+    def _run(self, tool, event, pct, reset_min):
+        import subprocess  # noqa: PLC0415
+
+        import quota_meter  # noqa: PLC0415
+        from test_context_budget_guard import _HOOK, _isolated_env  # noqa: PLC0415
+        now = datetime.now(UTC).astimezone()
+        axes = [{"kind": k, "pct": pct, "group": None, "via": "limits[].percent",
+                 "resets_at": (now + timedelta(minutes=reset_min)).isoformat()}
+                for k in ("session", "five_hour")]
+        body = {"schema": quota_meter.SCHEMA, "axes": axes, "source": "endpoint",
+                "measured_at": now.isoformat(timespec="seconds")}
+        (self.tmp / "quota").mkdir(exist_ok=True)
+        (self.tmp / "quota" / quota_meter.CACHE_NAME).write_text(json.dumps(body), encoding="utf-8")
+        env = {**_isolated_env(self.tmp), quota_meter.CACHE_DIR_ENV: str(self.tmp / "quota")}
+        payload = {"hook_event_name": event, "tool_name": tool, "session_id": "c1wire-sid",
+                   "tool_input": {"prompt": "x"}, "transcript_path": str(self.tmp / "c1.jsonl")}
+        proc = subprocess.run([sys.executable, str(_HOOK)], input=json.dumps(payload), env=env,
+                              capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=180, check=False)
+        return proc.returncode, proc.stderr
+
+    def test_hook_call_carries_rule_keyword(self):
+        """靜態：舊碼（呼叫不帶 `rule=`）必紅。"""
+        tree = ast.parse((_REPO_ROOT / ".claude" / "hooks" / "context_budget_guard.py")
+                         .read_text(encoding="utf-8"))
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute) and n.func.attr == "quota_gate"
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "quota_gate"]
+        self.assertTrue(calls, "hook 找不到 quota_gate.quota_gate(...) 呼叫")
+        for call in calls:
+            self.assertIn("rule", [k.arg for k in call.keywords], "hook 沒傳 dispatch_rule")
+
+    def test_real_hook_blocks_fanout_on_wait_reset_verdict(self):
+        """E2E-QW-03′ 對應（真 hook 子行程）：WAIT_RESET 擋 Agent／Task／Workflow。"""
+        for tool in ("Agent", "Task", "Workflow"):
+            with self.subTest(tool):
+                rc, err = self._run(tool, "PreToolUse", 87, 14)
+                self.assertEqual(rc, 2, err)
+                self.assertIn("QUOTA_VERDICT=WAIT_RESET", err)
+
+    def test_real_hook_spares_convergent_tools_posttooluse_and_continue(self):
+        """收斂型工具與 PostToolUse 不受影響；CONTINUE（低水位）放行（負控）。"""
+        self.assertEqual(self._run("Read", "PreToolUse", 87, 14)[0], 0)
+        self.assertEqual(self._run("Agent", "PostToolUse", 87, 14)[0], 0)
+        rc, err = self._run("Agent", "PreToolUse", 5, 240)
+        self.assertEqual((rc, "QUOTA_VERDICT=" in err), (0, False), err)
+
+
 if __name__ == "__main__":
     unittest.main()
