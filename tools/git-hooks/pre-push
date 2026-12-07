@@ -272,7 +272,9 @@ fi
 # 呼叫端已預設其一 ⇒ "skipped: ... source=env"；本段自己算出來並匯出 ⇒
 # "broadcast workers=... source=cpu_budget"。`$PY` 缺席（既有安靜跳過分支）不印
 # 任何一行——那不是「被 env 蓋過」，硬印 source=env 會誤導審查者。
+_cpu_budget_user_preset=0
 if [ -n "${AUTOSDD_PARALLEL_TESTS_WORKERS:-}" ] || [ -n "${PYTEST_XDIST_AUTO_NUM_WORKERS:-}" ]; then
+  _cpu_budget_user_preset=1
   _cpu_budget_preset="${AUTOSDD_PARALLEL_TESTS_WORKERS:-${PYTEST_XDIST_AUTO_NUM_WORKERS:-}}"
   echo "[cpu_budget] broadcast skipped: workers=${_cpu_budget_preset} source=env"
 elif [ -n "$PY" ]; then
@@ -598,6 +600,20 @@ if [ "$run_parallel_legs" -eq 1 ]; then
   # 防孤兒＋防洩漏：Ctrl-C 時把還在跑的背景 leg 一併收掉（不留下失去追蹤的子行程），
   # 並清掉並行 log 暫存目錄（QA-2 V5 ③：修前只 kill 不 rm -rf，中斷路徑會洩漏目錄）。
   trap '[ -n "$pid_ac" ] && kill "$pid_ac" 2>/dev/null; [ -n "$pid_sdd" ] && kill "$pid_sdd" 2>/dev/null; rm -rf "$_prepush_log_dir"; true' INT TERM
+  # OI-20261207-017 證據 11：root 前景 leg 與背景 leg 同時搶核——root 18＋AutoClaude 2＋SDD 2＝22 超過
+  # 20 邏輯核。W 的利用率目標不動，只把「同時並行的背景 worker 數」從 root 預算扣掉（SSOT 仍在
+  # cpu_budget.py `--reserve`），合計 ≤ 邏輯核；使用者顯式預設者尊重。算不出來照舊安靜跳過。
+  if [ "$run_rootinfra" -eq 1 ] &&[ "$_cpu_budget_user_preset" -eq 0 ] && [ -n "$PY" ]; then
+    _bg_workers=$(( (run_autoclaude + run_sdd) * 2 ))
+    _root_w="$("$PY" "$TOPLEVEL/tools/lib/cpu_budget.py" --legs 1 --reserve "$_bg_workers" 2>/dev/null || true)"
+    case "$_root_w" in
+      ''|*[!0-9]*) ;;
+      *)
+        export AUTOSDD_PARALLEL_TESTS_WORKERS="$_root_w" PYTEST_XDIST_AUTO_NUM_WORKERS="$_root_w"
+        echo "[cpu_budget] root leg workers=$_root_w（背景 leg 佔 $_bg_workers，合計不超過邏輯核）"
+        ;;
+    esac
+  fi
   _prepush_parallel_t0=$(date +%s)
   if [ "$run_autoclaude" -eq 1 ]; then
     (

@@ -325,6 +325,7 @@ on:
       # DEF-200-593：tools/tests 跨機分片（AUTOSDD_TEST_SHARD）的判準與彙總薄殼；run_root_unittests.py
       # 無條件 import suite_shard，shard_census.py 由分片 job 的彙總步驟執行。
       - "tools/lib/suite_shard.py"
+      - "tools/lib/suite_lock.py"
       - "tools/shard_census.py"
       # DEF-200-274 第九輪：parallel_shard.py 的新相依（歷史耗時快取／LPT 排序）
       - "tools/lib/parallel_timing_cache.py"
@@ -845,6 +846,7 @@ on:
       # DEF-200-593：tools/tests 跨機分片（AUTOSDD_TEST_SHARD）的判準與彙總薄殼；run_root_unittests.py
       # 無條件 import suite_shard，shard_census.py 由分片 job 的彙總步驟執行。
       - "tools/lib/suite_shard.py"
+      - "tools/lib/suite_lock.py"
       - "tools/shard_census.py"
       # DEF-200-274 第九輪：parallel_shard.py 的新相依（歷史耗時快取／LPT 排序）
       - "tools/lib/parallel_timing_cache.py"

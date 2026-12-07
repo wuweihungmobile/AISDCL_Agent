@@ -296,14 +296,27 @@ def per_leg_budget(n_legs: int, total: int | None = None) -> int:
     return max(1, t // max(1, n_legs))
 
 
+def budget_beside(reserved: int, total: int | None = None, logical: int | None = None) -> int:
+    """前景 leg 的 worker 數：`total_budget()` 與「邏輯核 - 並行背景 worker 數」取小（至少 1）。
+
+    OI-20261207-017 證據 11：pre-push 把 root leg 廣播 W=18、AutoClaude／SDD 兩背景 leg 各 2，
+    合計 22 > 20 邏輯核。`reserved` 是其他並行 leg 已佔的 worker 總數；`reserved=0` 時等於
+    `total_budget()`（單跑不變）。W 本身（利用率目標）不動，只在別人佔了核時讓出。"""
+    t = total if total is not None else total_budget()
+    cores = logical if logical is not None else _detect_logical_count()
+    return max(1, min(t, cores - max(0, reserved)))
+
+
 def _main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="cpu_budget.py",
         description="印出跨 leg CPU 預算（單一 leg 應分配的 worker 數）到 stdout。",
     )
     parser.add_argument("--legs", type=int, required=True, help="平行 leg 數（今日恆為 1）")
+    parser.add_argument("--reserve", type=int, default=0,
+                        help="並行的其他 leg 已佔的 worker 總數；前景預算扣掉它（合計不超邏輯核）")
     args = parser.parse_args(argv)  # 未知參數：argparse 自行印 usage 至 stderr 並 exit(2)
-    print(per_leg_budget(args.legs))
+    print(budget_beside(args.reserve, per_leg_budget(args.legs)))
     return 0
 
 

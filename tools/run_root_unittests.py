@@ -758,7 +758,7 @@ def cli(argv: list[str]) -> int:
     `tools/tests/test_check_wrapper_thinness.py::TestRootGateToolsRejectUnknownFlags`。
     """
     rc = _cli_flags.reject_unknown_argv("run_root_unittests.py", argv, _KNOWN_ARGV)
-    return main() if rc is None else rc
+    import suite_lock; return suite_lock.guard(main) if rc is None else rc  # noqa: E401,E702,I001,PLC0415 — OI-20261207-017：全機單套互斥（同行取代單行＝零行數成本；本檔 special tier 零餘裕棘輪），CI／分片／持鎖者子行程不上鎖，判準與 WHY 全在 tools/lib/suite_lock.py
 
 
 if __name__ == "__main__":
