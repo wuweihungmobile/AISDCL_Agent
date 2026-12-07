@@ -668,3 +668,13 @@ W11b／W11c／W11d／W11e 與進行中 WP 的持有面關係見上；Q4 持有 `
 - TH-2（理論洞，只登記）：`MIN_CLEAN_SAMPLES＝3` 在低頻保溫（一天 < 3 次乾淨 ping）下量測值長期不被採用、恆用縮放／校準值。為何不修：縮放值已是保守側且 Q7 校準列上線閘；再開症狀＝連續 3 天乾淨樣本 < 3 且校準值偏離實測 > 3 倍（附 `ping_cost_outlier` 痕跡）。
 - OI-g：W11e②「harness 撞額度原文字樣」的實查結果入證據檔前不得宣稱 E2E-QW-35(b) 已驗字樣分支；承接＝W11e 實作棒附證據檔座標。
 - OI-h：W11a 真機 hook 畫面是否顯示 rc 2 訊息（沿用〔OI-20261120-010〕待掌舵者目視）。
+
+## 附錄 I：r10 註記——QuotaVerdict 取代與 Q6 落檔（2026-12-07，SA／WP-0；只追加，本稿以前每行不動）
+
+【v2.1.28／v2.1.29 註記】依 `docs/02_architecture/QuotaVerdict_AccountSwitch_Design.md`（QVD）§6「QuotaWall DES 與 TCS-QuotaWall 由 CLOSE 追加註記（只增不改）」補記：
+
+1. **被取代的部分**：§6.1 擋派（`qw_guard`／`qw_verdict.pretool_verdict` 的 rc 2、`續派理由：` 逃生語、`quotawall_override`）、附錄 H W11a 的擋派接線、W11d 的兩序列閂鎖與依來源分開的文案、W11b 後半的 `--pace` 首行。新條文＝QVD §3.2 決策表、§3.5 C1（派工閘唯一致動器：`context_budget_guard.py` → `quota_gate(rule=…)`）、C2（QuotaWall 擋派退役、提示與靜音以判決為準）、C3（`--pace` 首行＝`QUOTA_VERDICT=`）、C4／C5（watch 單一序列 `(acct, ACTION, win)`）、C7 與 §3.6（`WAIT_RESET` 不推 park、由保溫閘推掛 keepwarm）。本稿 §3～§5、§7 的計畫判準（stage、k、V、L、ping_pp、保溫鏈、park 備援）**不受影響**，改為判決的輸入（QVD §3.1 `plan`）。
+2. **驗收以 TCS 為準**：逐條「被取代 ID → 新條文座標 → 新期望」與 E2E／MU 改寫列住 `docs/03_testing/contracts/TCS-QuotaWall-20261120.md` §9（r10）；本稿不重抄。
+3. **§12 Q6 列與 §13 落點表 E2E 列的落檔更正**：QW 家族案例改落 `tools/lib/realverify/cases/quotawall_<主題>.py`（依 `<家族>_<主題>.py` 慣例分檔，`pkgutil` 自動載入）；E2E-SE-17 改落新檔 `tools/lib/realverify/cases/sideeffect_qw.py`——Q6 列寫的 `cases/sideeffect.py` 不存在（SE S6 落地為 `sideeffect_*.py` 多檔），且「改既有檔」會與 SE 重跑修復包同檔。
+4. **S-15／OI-e 的資料不足處置**：見 TCS-QuotaWall §9.5（不手填、不造資料；REQ-QW-55 拆成 OIR `observe` 項承接，PRD §16.6 本列維持〔OI〕至其結案；判準＝`--calibrate-quotawall` 兩次輸出逐位元組相同且三鍵皆有值）。
+5. **已知實作缺口**：C1 的 hook 注入未接線（`context_budget_guard.py` 未傳 `rule=`），詳 TCS-QuotaWall §9.7-1；修好前 QVD 的「致動器只留 C1 一處」在現行執行面上等於沒有判決致動器（只剩舊 band 判讀的 halt 擋派）。

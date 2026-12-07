@@ -518,3 +518,9 @@
 | B-P3-2 09(c) 不敲 toast 的理由 | 寫明 (c) 模式＝`notify`：到點只到 `park_route` 後模式拒絕、不 spawn、不進失敗鏈，故 `desktop_notify`＝1 也不會呼叫 `notify` | TCS E2E-SE-09 |
 | Q-P3-2／Q-P3-3（QW 報告，屬本表） | X-4 的 QW 座標改為 §0.4-8 與 TCS 共通；X-11 寫明 Q3 前 `--why`／短窗登記＝reset＋s；補 X-20（痕跡名與 reason 詞彙）、X-21（`ctl_env(arm_sentinel=True)`）、X-22（`park --status` 兩稿加列） | §10.2.1 |
 | 計數 | REQ 42、AT 50、E2E 18 不變；MU 33→34（+MU-SE-34）；覆蓋 42／42 | TCS 表頭；PRD §16.6 第二列 |
+
+## 附錄 F：r6 註記——E2E-SE-17 落檔更正（2026-12-07，SA／WP-0；只追加，本稿以前每行不動）
+
+- §10.1 S6 列、§10.2 第 4 項、§10.2.1 末段「本節判準」與 §11 模組落點表 E2E 列寫的 `tools/lib/realverify/cases/sideeffect.py` 不存在：S6 落地時分成 `sideeffect_{gate,lib,misc,prod,replay,selftest,sites,sweep}.py`（案例模組由 `cases/__init__.py` 以 `pkgutil.iter_modules` 自動載入，慣例 `<家族>_<主題>.py`）。凡本稿寫 `cases/sideeffect.py` 處，讀作「`cases/sideeffect_*.py` 家族檔」。
+- E2E-SE-17（RV-SE17）由 QW Q6 落 **新檔** `tools/lib/realverify/cases/sideeffect_qw.py`（家族 `sideeffect`），不改既有 `sideeffect_*.py`。WHY：避免與 SE 重跑修復包同檔，cases 單一持有面仍成立（新檔只屬 Q6）。
+- coverage 母體收 REQ-SE、19 項 OI 併入 OI-20261121-003 的結案證據寫法：見 `docs/03_testing/contracts/TCS-SideEffectIsolation-20261120.md` §8（r6）。

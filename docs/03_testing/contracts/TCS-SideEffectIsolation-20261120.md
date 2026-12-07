@@ -1,6 +1,6 @@
 # TCS-SideEffectIsolation-20261120：真機驗證的副作用隔離（產品面拒絕／job 環境允許表／副作用帳／快照 diff）——需求＋驗收合一
 
-> 角色：SD（R218-B，AISDLC 第 2 階段）。**r2**（2026-11-20）：依 SCG 審查 FAIL 逐條改版（處置見 DES 附錄 B）。**r3**（2026-11-21）：依第二輪 QA FAIL 逐條改版（處置見 DES 附錄 C）。**r4**（2026-11-21）：依第三輪 QA FAIL 逐條改版並與 QW r6 聯合改版（處置見 DES 附錄 D；兩稿交叉介面＝DES §10.2.1）。**r5**（2026-11-21）：依聯合 QA 第四輪 FAIL 逐條改版並與 QW r7 聯合改版（處置見 DES 附錄 E）；第五輪 QA（R218-B r5 PASS、P3×1）只補本表頭版次（B5-P3-1）與 DES §10.2.1 X-19 的 `reason=sentinel_off` 字面（隨 QW r8 QW5-P3-2），不改任何 REQ／AT／E2E／MU。設計全文＝`docs/02_architecture/RealVerify_SideEffect_Isolation_Design.md`（下稱 **DES**）；上游＝`docs/01_requirements/AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md`（下稱 **PRD**，修訂表 v2.1.25 列、§11.9 R-VER-1～6、§15.5 紅線 13、§16.6 2026-11-20 第二列）；相容＝`docs/02_architecture/QuotaWall_CacheContinuity_Design.md` r7／r8（下稱 **QW**；r8 只改 QW 內部 S-24②／S-25／S-26 與補 AT-QW-82，交叉介面僅 X-19 字面）。
+> 角色：SD（R218-B，AISDLC 第 2 階段）。**現行版次 r6**（2026-12-07，SA／WP-0：E2E-SE-17 落檔改新檔、coverage 母體收 REQ-SE、OI 承接併入 OI-20261121-003 的結案證據寫法；修訂紀錄見 §8.0，只追加，不改任何 REQ／AT／E2E／MU 的內容與計數）。**r2**（2026-11-20）：依 SCG 審查 FAIL 逐條改版（處置見 DES 附錄 B）。**r3**（2026-11-21）：依第二輪 QA FAIL 逐條改版（處置見 DES 附錄 C）。**r4**（2026-11-21）：依第三輪 QA FAIL 逐條改版並與 QW r6 聯合改版（處置見 DES 附錄 D；兩稿交叉介面＝DES §10.2.1）。**r5**（2026-11-21）：依聯合 QA 第四輪 FAIL 逐條改版並與 QW r7 聯合改版（處置見 DES 附錄 E）；第五輪 QA（R218-B r5 PASS、P3×1）只補本表頭版次（B5-P3-1）與 DES §10.2.1 X-19 的 `reason=sentinel_off` 字面（隨 QW r8 QW5-P3-2），不改任何 REQ／AT／E2E／MU。設計全文＝`docs/02_architecture/RealVerify_SideEffect_Isolation_Design.md`（下稱 **DES**）；上游＝`docs/01_requirements/AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md`（下稱 **PRD**，修訂表 v2.1.25 列、§11.9 R-VER-1～6、§15.5 紅線 13、§16.6 2026-11-20 第二列）；相容＝`docs/02_architecture/QuotaWall_CacheContinuity_Design.md` r7／r8（下稱 **QW**；r8 只改 QW 內部 S-24②／S-25／S-26 與補 AT-QW-82，交叉介面僅 X-19 字面）。
 > 前綴：`REQ-SE-`、`AT-SE-`（單元／整合，縫注入）、`E2E-SE-`（真機）、`MU-SE-`（突變，必須讓指定測試轉紅）。計數：REQ 42、AT 50、E2E 18、MU 34（r5：+MU-SE-34；AT-SE-26／39、E2E-SE-09／17 就地改，見 DES 附錄 E）。
 > 🔴 掌舵者 2026-11-18 指令：每個功能都要有真機 E2E（真行程／真排程／真 `claude -p` 子行程／真 hook／真逐字稿重放才算，單元測試不算）；E2E 結果一律入 `docs/06_quality/RealVerify_Result_Ledger.md`，未入帳＝未結。
 > 🔴 本輪鐵令：**任何 E2E 不得需要人按鍵**；**不得燒真額度**；**任何 E2E 都不真開 claude 視窗**——凡可能走到產品 spawn（互動或無頭）的 E2E 一律以 argv `--claude <假 claude>` 帶入 GUI 子系統替身（DES §4.4；不建主控台視窗；模式 `resume_ok`／`fresh_ok`／`fail`），**同一次到點的每一次 spawn 嘗試都用同一個替身**；即使漏帶，沙盒目標也會被 L1 以 `sandbox_real_exe` 拒絕（DES D-18），連「判準被拿掉」的突變實跑也只會打到替身（驗 D-18 本身的 E2E 用家外替身）。只有 E2E-SE-03（既有 `realverify run --all` 的花費）與 E2E-SE-16（F5 宿主下以隱藏旗標起一次 haiku，經載具自有入口 `open_window`，PRD R-VER-2 的「F5 宿主隱藏視窗除外」）呼叫真 `claude`。**不得寫 `~/.claude.json`**（E2E 只唯讀其鍵名）。
@@ -172,7 +172,7 @@
 | E2E-SE-14 | 60、61 | 真 repo：以修憲前 blob 對工作樹 PRD 跑 AT-SE-34 判準；REQ-SE-61 範圍跑 AT-SE-32 判準 | 兩者皆綠（輸出入證據檔） |
 | E2E-SE-15 | 50 | 真 `Sandbox.create` 後呼叫 `grant_side_effects(window=True)` | 拋 `NotTrusted`；身分檔 `allow_until` 仍 null；不需宿主信任 |
 | E2E-SE-16 | 52 | `interactive.trusted_sandbox`（真宿主、真隱藏探針）＋`open_window(visible=False)` 起 `claude --model haiku`（不帶提示）後收 | 帳依序含 sandbox_root（外層）、worktree、process（探針）、temp_file、process（視窗）並全數 `closed`；worktree 在 `<外層>/wt` 且探針判 ready（證明多一層不影響宿主信任）；宿主 worktree 登記無殘留；**宿主未信任 ⇒ 判 ENV（不是 PASS）** |
-| E2E-SE-17 **QW 新站點**（案例隨 QW Q6 落地） | 16、17、25 | 沙盒、假 claude：(a) `spawn_resume(fork=True)`——無租約／有租約（替身 `fresh_ok`、`fakeclaude.sleep=120`），有租約時其後殺主人並 `sweep`；(b) park 標記 holder 活、`wake_at > now`，觸發 §7.3 重排：租約不足以覆蓋新時刻／足以覆蓋；(c) 租約有效、替身 `fail`（`fakeclaude.rc=1`）注入失敗，走 §7.5 失敗鏈（＝改寫後的 E2E-QW-13）；(d) 標記 `refused` 與 `failed`（無租約）兩種，真排程觸發 `_sentinel_tick`；(e) 標記 `failed`、`claude` 欄＝沙盒替身（`resume_ok`）、有租約，真排程觸發 `_sentinel_tick` 接手 | (a)（r5，B-P2-2；兩種觸發分開寫）**(a1) 直接呼叫 spawn 站點**（案例以 `park_cli.spawn_resume(..., fork=True, claude=<假>)` 呼叫，無租約）⇒ rc＝`sandbox_scope.RC_SIDEEFFECT_REFUSED`（以常數比對，非字面）、stderr 與痕跡 `sideeffect_refused` 的 reason＝`sandbox_no_lease`、假 claude 0 次；**(a2) 經真排程 `_cmd_fire` 觸發**（無租約）⇒ fire 站點先拒：痕跡 `park_job_start`→`sideeffect_refused reason=sandbox_no_lease`、標記 `refused`、無 `park_attempt`、fork spawn 呼叫 0 次、假 claude 0 次、工作自拆；有租約假 claude argv 含 `-r <sid> --fork-session`，`sweep` 以命令列比對撤掉該行程（`revoked`，非 `unverified`）；(b) 不足 ⇒ `lease_shorter_than_fire`、無新工作；足 ⇒ 新工作帶 `EndBoundary`；(c) `park_attempt` ×2、假 claude 恰 2 行且兩行 argv[0] 相同（另一路也用同一替身）、`park_chain_failed`、handback 與通知佇列只在沙盒居所、真目錄無新增、無 toast（通知經 `--job-env` 關）；(d) `refused` 不接手；`failed`＋無租約 ⇒ `sideeffect_refused site=sentinel`、無 spawn；(e) 接手的 spawn 打到標記所記替身恰 1 次、無真 `claude` 行程 |
+| E2E-SE-17 **QW 新站點**（案例隨 QW Q6 落地） | 16、17、25 | 沙盒、假 claude：(a) `spawn_resume(fork=True)`——無租約／有租約（替身 `fresh_ok`、`fakeclaude.sleep=120`），有租約時其後殺主人並 `sweep`；(b) park 標記 holder 活、`wake_at > now`，觸發 §7.3 重排：租約不足以覆蓋新時刻／足以覆蓋；(c) 租約有效、替身 `fail`（`fakeclaude.rc=1`）注入失敗，走 §7.5 失敗鏈（＝改寫後的 E2E-QW-13）；(d) 標記 `refused` 與 `failed`（無租約）兩種，真排程觸發 `_sentinel_tick`；(e) 標記 `failed`、`claude` 欄＝沙盒替身（`resume_ok`）、有租約，真排程觸發 `_sentinel_tick` 接手 | (a)（r5，B-P2-2；兩種觸發分開寫）**(a1) 直接呼叫 spawn 站點**（案例以 `park_cli.spawn_resume(..., fork=True, claude=<假>)` 呼叫，無租約）⇒ rc＝`sandbox_scope.RC_SIDEEFFECT_REFUSED`（以常數比對，非字面）、stderr 與痕跡 `sideeffect_refused` 的 reason＝`sandbox_no_lease`、假 claude 0 次；**(a2) 經真排程 `_cmd_fire` 觸發**（無租約）⇒ fire 站點先拒：痕跡 `park_job_start`→`sideeffect_refused reason=sandbox_no_lease`、標記 `refused`、無 `park_attempt`、fork spawn 呼叫 0 次、假 claude 0 次、工作自拆；有租約假 claude argv 含 `-r <sid> --fork-session`，`sweep` 以命令列比對撤掉該行程（`revoked`，非 `unverified`）；(b) 不足 ⇒ `lease_shorter_than_fire`、無新工作；足 ⇒ 新工作帶 `EndBoundary`；(c) `park_attempt` ×2、假 claude 恰 2 行且兩行 argv[0] 相同（另一路也用同一替身）、`park_chain_failed`、handback 與通知佇列只在沙盒居所、真目錄無新增、無 toast（通知經 `--job-env` 關）；(d) `refused` 不接手；`failed`＋無租約 ⇒ `sideeffect_refused site=sentinel`、無 spawn；(e) 接手的 spawn 打到標記所記替身恰 1 次、無真 `claude` 行程 【r6：案例落檔為新檔 `tools/lib/realverify/cases/sideeffect_qw.py`，見 §8.1】 |
 | E2E-SE-18 **拒跑出口** | 31、33、37 | 本 E2E 先建自己的沙盒 H（記帳）作為居所；背景 `run --case RV-SE-LOCK`：建沙盒 X（帳）、記一列 `process`（命令列不含沙盒 sid 的睡眠行程 P1，cwd 在 X 根內使 rmtree 失敗）、寫 ready 後睡；kill runner；記錄真 `~/.autosdd/handback/` 檔名集合與真通知佇列檔（`trace_dir()` 下）位元組長度；以 `H.env()`（7 居所指向 H、通知空、哨兵 1）跑 `run --case RV-SE-NOOP`；`sweep --abandon <run_id> --why "E2E-SE-18 驗人工出口"`（同一 env）；再跑 `RV-SE-NOOP`（同一 env）；`taskkill /F /PID <P1>`；`sweep` | 第一次 NOOP：rc 2、`reason=orphans`、`<H>/handback/realverify_orphans_<run_id>.md` 存在且列 ident 與 `--abandon` 指令、H 的通知佇列無新增（通知關）、P1 未被砍（`unverified`）；abandon 期間 P1 仍活、X 根仍在（abandon 不動行程與檔）；abandon 後帳 `closed`；第二次 NOOP PASS（帳列與發現式掃描到的 X 根皆只記 note）；殺 P1 後 `sweep` 刪除 X 根、`clean`；**全程真 handback 檔名集合與真佇列位元組長度前後相同**；收尾撤 H（寫真 handback 的正向路徑由 AT-SE-41 以 tmp 居所驗） |
 
 ## 5. 突變（MU；每條必須讓指定測試轉紅）
@@ -269,3 +269,28 @@
 2. **E2E OI（每列一個）**：該 E2E 在 `RealVerify_Result_Ledger.md` 最近一次結果為 PASS（ENV 不算）。E2E-SE-16 若為 ENV，其 OI 維持未結並註明「F5 宿主一次性信任」為唯一前置；E2E-SE-17 的 OI 標註「隨 QW Q6 結案」。
 3. PRD §16.6 本列轉 ✅＝19 項 OI 全部結案；DES §9 X1～X5、X7 經主控同意以 `sweep --legacy --apply` 處置並入證據檔；X8 由掌舵者決定。
 4. R217 a1／E2E-08（realverify 接 nightly／SI）在第 3 條成立後才准實作（REQ-SE-61 鎖同時解除）。
+
+## 8. r6 增補（WP-0，2026-12-07；只追加，§1～§7 除表頭 L3 與 E2E-SE-17 列尾端指向外每行不動）
+
+### 8.0 修訂紀錄
+
+| 版次 | 日期 | 角色 | 內容 | 座標 |
+|---|---|---|---|---|
+| r5 | 2026-11-21 | SD | 聯合 QA 第四輪逐條改版（+MU-SE-34） | DES 附錄 E |
+| r6 | 2026-12-07 | SA（WP-0） | ①E2E-SE-17 案例落檔由不存在的 `cases/sideeffect.py` 改為新檔 `cases/sideeffect_qw.py`；②coverage 母體收 REQ-SE（與 TCS-QuotaWall §9.4 同一決策）；③§7 的 19 項 OI 已併入 OI-20261121-003，結案證據逐項列法；計數機械重數 REQ 42、AT 50、E2E 18、MU 34（不變） | §8.1～§8.3；L3；E2E-SE-17 列 |
+
+### 8.1 E2E-SE-17 的案例落檔
+
+- 落 **新檔** `tools/lib/realverify/cases/sideeffect_qw.py`（家族 `sideeffect`、id `RV-SE17`），由 QW 的 Q6 工作包（Architect 報告 WP-Q6C）撰寫；`cases.json` 登記以 diff 交收尾單人窗口。
+- 取代 DES §10.1 S6 列、§10.2 第 4 項、§10.2.1 末段、§11 落點表與 QW DES §12 Q6 列所寫的 `cases/sideeffect.py`：該檔不存在，S6 落地時分成 `sideeffect_{gate,lib,misc,prod,replay,selftest,sites,sweep}.py`；案例模組由 `cases/__init__.py` 以 `pkgutil.iter_modules` 自動載入，慣例為 `<家族>_<主題>.py`。新開一檔而不併入既有檔的 WHY：不與 SE 重跑修復包（WP-SER）同檔，cases 單一持有面不被打破。
+- 兩份 DES 的追加註記見各自末節（QW DES 附錄 I、SE DES 附錄 F）。
+
+### 8.2 coverage 母體收 REQ-SE
+
+- 決策、WHY、可機械判定的判準與落地步驟全文見 `docs/03_testing/contracts/TCS-QuotaWall-20261120.md` §9.4（同一決策，兩份 TCS 一起收）。本檔要點：每條 REQ-SE 在 `prd_population.json` 一列，`class`＝`normal`、`e2e`＝§6 對到的 `RV-SEnn`；判準＝母體中 `id` 以 `REQ-SE-` 起首者＝42，且 OI-20261121-003 結案前 `python tools/realverify.py coverage --require-pass` 對它們的「未PASS／未覆蓋」＝0。
+- 與 §7 的關係：§7 第 2 項「每列 E2E 最近一次 PASS」與 coverage 判讀是同一份結果帳、同一個 judge（REQ-WP-105）；母體收進來後由 `coverage --require-pass` 機械判讀，不再靠人逐列核對。E2E-SE-16 若為 ENV，照 §7 第 2 項不算 PASS，在 coverage 上留「未PASS」並以 OIR 承接（不轉例外）。
+
+### 8.3 OI 承接的現況與結案證據
+
+- §7 前言的「19 項 OI」實際未逐項開立：OIR 帳本 `docs/06_quality/OpenItems_Event_Ledger.jsonl` 的 OI-20261121-003（2026-11-21 `open`，`scope` 含 `R218-B`）承接全部範圍；OI-20261121-001／002 於同日以 `retire` 併入該項（理由「人工清單上限 7」，依據 `docs/06_quality/CrossPlatform_R217_WorkProgress_Closure_Evidence.md`）。
+- 結案時 OI-20261121-003 的證據欄必須逐項列出 §7 的 19 項（實作 1＋E2E-SE-01～18）各自的結案證據（AT／MU 實跑證據檔座標、RealVerify 帳列）；E2E-SE-17 標「隨 QW Q6 結案」。少列任一項＝不得結案。
