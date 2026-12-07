@@ -2,7 +2,8 @@
 
 WHY：同一組判準（pid 存活＋建立時間防 pid 重用）原先住在 `sessionctl`（`handoff._alive`、
 `procstop.created_filetime`、`holder.pid_alive／start_token`）；autopilot 鎖要用它時只能跨套件
-import `lib.sessionctl`，違反落點 SSOT「跨模組只准 import `tools/lib/` 共用單檔」。判準抽成本扁平單檔，
+import `lib.sessionctl`，違反落點 SSOT「跨模組只准 import `tools/lib/` 共用單檔」。
+判準抽成本扁平單檔，
 sessionctl 各處改委派，autopilot 直接 import 本檔——整個 repo 只留一份實作，
 不會兩邊漂移。只依賴標準庫（不 import 任何套件），
 Windows 走 ctypes、POSIX 走 `os.kill`／`ps`。
