@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -71,20 +72,29 @@ def sha256_file(path: Path) -> str:
 #: （新增／刪除／衝突仍算髒）。WHY：SI 巡邏與 OI 驅動器每次到點都追加一列，算髒＝真機合入常態
 #: `dirty`。不帶進 clone（取自 HEAD）；ff 若也動到同一檔，git 拒絕覆寫 ⇒ `ff_refused`（大聲）。
 ROUTINE_LOCAL_LEDGERS: tuple[str, ...] = ("docs/06_quality/SelfImproving_Event_Ledger.jsonl",
+                                          "docs/06_quality/SelfImproving_Observation_Ledger.md",
                                           "docs/06_quality/OpenItems_Event_Ledger.jsonl")
+#: SI 巡邏一次運轉另新增的四問答案檔（`selfimproving/evspec.py` 的 `_fourq/<RUN>.md`，`O_EXCL`
+#: 新建；OI-20261208-006）：只略過 `??` 且路徑完全符合此樣式者。ff 若帶同名檔，git 拒絕覆寫
+#: 未追蹤檔 ⇒ `ff_refused`（大聲），不丟資料；其他新增／刪除／衝突仍算髒。
+ROUTINE_LOCAL_NEW_FILE = re.compile(
+    r"docs/06_quality/SelfImproving_Proposals/_fourq/RUN-SI-[A-Za-z0-9_-]+\.md")
 
 
 def dirty_lines(git: Git) -> list[str]:
-    """`git status --porcelain` 扣掉 `ROUTINE_LOCAL_LEDGERS` 的 ` M` 列；空＝主樹乾淨。"""
+    """`git status --porcelain` 扣掉例行寫入面（帳本 ` M`、巡邏答案檔 `??`）；空＝主樹乾淨。"""
     # 不用 `Git.out`：它 `.strip()` 會吃掉第一列開頭的空白（` M` 的 X 欄），列首欄位就錯位
-    proc = git("-c", "core.quotepath=false", "status", "--porcelain")
+    # `-uall`：新目錄不折疊成 `?? dir/`，才能逐檔比對樣式
+    proc = git("-c", "core.quotepath=false", "status", "--porcelain", "-uall")
     if proc.returncode != 0:  # 讀不到狀態不得當乾淨（fail-closed）
         return [f"git status rc={proc.returncode}"]
     raw = proc.stdout
     return [
         ln
         for ln in raw.splitlines()
-        if ln.strip() and not (ln[:2] == " M" and ln[3:] in ROUTINE_LOCAL_LEDGERS)
+        if ln.strip()
+        and not (ln[:2] == " M" and ln[3:] in ROUTINE_LOCAL_LEDGERS)
+        and not (ln[:2] == "??" and ROUTINE_LOCAL_NEW_FILE.fullmatch(ln[3:]))
     ]
 
 

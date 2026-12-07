@@ -1,6 +1,6 @@
 # 自動駕駛開發管線設計（Autopilot Pipeline Design）
 
-- 版本：v1.3（SD-3，2026-11-25；依 QA 第三輪 FAIL〔P2×2、P3×4〕修訂；規格階段，實作未開始）。v1.0（SD-0）→ v1.1 的逐條處置見 §17；v1.1 → v1.2 見 §18；v1.2 → v1.3 見 §19。
+- 版本：v1.3（SD-3，2026-11-25；依 QA 第三輪 FAIL〔P2×2、P3×4〕修訂；規格階段，實作未開始）。v1.0（SD-0）→ v1.1 的逐條處置見 §17；v1.1 → v1.2 見 §18；v1.2 → v1.3 見 §19。v1.5（2026-12-08）：步驟 0 死者鎖接管＋例行寫入白名單補齊 SI 觀察帳本與四問答案檔（OI-20261208-005／006）。
 - 立案：掌舵者 2026-11-25 原文「以後這種不用詢問, 我要達到是真正的自動駕駛開發, 若無法達到這個目標, 請派出Architect / SA / SD / QA 四方專家進行規劃，分析，設計，實作，與獨立審查,請確認以上功能都已經解決完備！」；授權最佳化、不顧成本的方案由主控代決。
 - 上游：AP-A Architect＋SA 報告（sid `406454ea-91fc-4481-9c11-b28ed7d9e95f` scratchpad `ap_arch_report.md`，CLOSE 窗口轉存證據檔）。PRD 只收本檔 §7（詢問類別閘）與 §8（舊視窗）兩項＝`docs/01_requirements/AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md` §4.5.12（R-4.5.12-1～5，及其【v2.1.29 勘誤】）與 §16.6 2026-11-25 第二列；其餘（合入、推送、帳本棘輪、CI 等待、測試圍籬）屬開發管線，只住本檔。
 - 架構決策：合入管線的驗證載具與 harness 內建隔離的使用，由 `docs/04_planning/ADR/ADR-XPLAT-018-autopilot-merge-carrier.md` 定案（**部分取代** ADR-XPLAT-006 §7 兩列與爭點 4 的裁決，逐條回應見該 ADR）。
@@ -76,7 +76,7 @@ python tools/autopilot.py merge --branch <代理分支> [--base-at-dispatch <sha
 
 | 步 | 動作 | 失敗結局（末行 `MERGE_VERDICT=`） |
 |---|---|---|
-| 0 | 取 repo 鎖 `~/.autosdd/autopilot.lock`（單一窗口；鐵律七「收尾單人窗口」的機械化）；主樹須乾淨（**主樹＝由 `git rev-parse --git-common-dir` 推的主線工作樹，不是工具檔所在的 linked worktree**；髒判準扣除「例行會被改的已追蹤帳本」白名單 `carrier.ROUTINE_LOCAL_LEDGERS`〔現為 SI 事件帳本，只略過 ` M`，新增／刪除／衝突仍算髒〕；v1.4，DEF-200-671／672）；暫存目錄可用空間 ≥ 2×（主樹已追蹤檔總大小）（Windows 無 clonefile，工作樹全額佔碟，ADR-XPLAT-006 §2.3）；暫存目錄與主樹不同卷（兩路徑 `os.stat().st_dev` 不等）時再加計物件庫大小（`git count-objects -v` 的 `size-pack`＋`size`；v1.3，R-02：跨卷時 git 複製物件、不硬連結） | `busy`／`dirty`／`no_space` |
+| 0 | 取 repo 鎖 `~/.autosdd/autopilot.lock`（單一窗口；鐵律七「收尾單人窗口」的機械化）；主樹須乾淨（**主樹＝由 `git rev-parse --git-common-dir` 推的主線工作樹，不是工具檔所在的 linked worktree**；髒判準扣除「例行會被改的已追蹤帳本」白名單 `carrier.ROUTINE_LOCAL_LEDGERS`〔SI 事件帳本、SI 觀察帳本、OI 事件帳本，只略過 ` M`；另 SI 巡邏新建的四問答案檔 `_fourq/RUN-SI-*.md` 的 `??` 列亦略過；其餘新增／刪除／衝突仍算髒；ff 若也動到同檔，git 拒絕覆寫 ⇒ `ff_refused`，不丟資料；v1.4，DEF-200-671／672；v1.5，OI-20261208-006：依 SI 巡邏實際寫入面 evspec／fourq 補齊〕；鎖檔記錄的持有者已死（pid 不在，或 pid 在但行程建立時間與鎖檔 `start=` 不符＝pid 被重用）⇒ 自動接管並在 `merge.jsonl` 留 `lock_takeover` 痕跡，持有者活著照舊 `busy`（v1.5，OI-20261208-005：只靠 mtime 過期，崩潰的持有者會讓合入卡 8 小時）；暫存目錄可用空間 ≥ 2×（主樹已追蹤檔總大小）（Windows 無 clonefile，工作樹全額佔碟，ADR-XPLAT-006 §2.3）；暫存目錄與主樹不同卷（兩路徑 `os.stat().st_dev` 不等）時再加計物件庫大小（`git count-objects -v` 的 `size-pack`＋`size`；v1.3，R-02：跨卷時 git 複製物件、不硬連結） | `busy`／`dirty`／`no_space` |
 | 1 | 在 **repo 外**（`tempfile.gettempdir()` 下 `autopilot-<ts>`，避開 `.claude/worktrees` 掃描面）以 `git clone --no-checkout <主樹路徑> <clone>` 建**獨立 clone**（自己的 `.git`：`refs/stash`、`.git/config`、`.git/info/exclude` 結構上不共用；物件同卷時 git 自動硬連結、跨卷時複製）。**不帶 `--local`**（v1.3，R-02）：明寫它會把硬連結失敗變成致命錯誤，主控機（暫存 `C:`、repo `D:`）實測 rc 128，見 ADR-XPLAT-018 D1；clone 內以主樹本地 HEAD 建拋棄式分支，把 `<branch>` 自 merge-base 起的提交逐一套上（`git rebase --onto` 等價） | 衝突 ⇒ 產衝突包（每個衝突檔的三方內容與提交訊息，寫到 `~/.autosdd/autopilot/conflict-<ts>/`），`git rebase --abort`，回 `conflict`；主控派解衝突代理，不手解 |
 | 2 | 已被吸收的提交略過：`git patch-id --stable` 比對主樹本地 HEAD 至 merge-base 之間的提交 | — |
 | 3 | 帳本檔（`docs/06_quality/AutoSDD_Defect_Log*.md`、外部阻塞帳、結構性長債帳）的變更自各提交剝離，集中成**尾端單一提交**（§4.3） | 剝離後某提交為空 ⇒ 丟棄該提交並記痕跡 |

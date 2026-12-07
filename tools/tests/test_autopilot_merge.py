@@ -239,7 +239,7 @@ class MergeTest(unittest.TestCase):
         w = World(self)
         w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
         w.home.mkdir(parents=True, exist_ok=True)
-        (w.home / "autopilot.lock").write_text("pid=1\n", encoding="utf-8")
+        (w.home / "autopilot.lock").write_text(f"pid={os.getpid()}\n", encoding="utf-8")
         self.assertEqual(w.run()[0].verdict, "busy")
         (w.home / "autopilot.lock").unlink()
         _write(w.main, "dirty.txt", "x")
@@ -1012,6 +1012,82 @@ class RealToolFromWorktreeE2ETest(unittest.TestCase):
         rc, last = self._tool(w, wt)
         self.assertIn("MERGE_VERDICT=dirty", last)
         self.assertEqual(rc, 1)
+
+
+_DRIVER = (
+    "import sys; sys.path[:0] = [sys.argv[1] + '/tools', sys.argv[1] + '/tools/lib']\n"
+    "from pathlib import Path\n"
+    "from lib.autopilot import merge\n"
+    "print(merge.merge(sys.argv[3], main=Path(sys.argv[2])).line)\n"
+)
+OBS_LEDGER = "docs/06_quality/SelfImproving_Observation_Ledger.md"
+FOURQ = "docs/06_quality/SelfImproving_Proposals/_fourq/RUN-SI-021.md"
+
+
+class DeadLockAndPatrolWritesE2ETest(unittest.TestCase):
+    """OI-20261208-005／006：真子行程跑 `merge.merge`（`tools/lib/autopilot/merge.py`）的
+    鎖取得（`tools/lib/autopilot/locks.py`）與主樹髒判準（`tools/lib/autopilot/carrier.py`）。
+
+    意圖（Rule 9）：持有者崩潰後鎖不得卡 8 小時回 `busy`（死者接管）；活持有者仍須 `busy`；
+    SI 巡邏一次運轉的真實寫入面（事件帳本＋觀察帳本的 ` M`、四問答案檔 `??`）不算髒，
+    其餘新增檔仍算髒。分支故意不存在：過了鎖與髒判準才會走到 `no_branch`。"""
+
+    def _drive(self, repo: Path, home: Path) -> str:
+        proc = subprocess.run(
+            [sys.executable, "-c", _DRIVER, str(_REPO), str(repo), "nobranch"],
+            capture_output=True, text=True, encoding="utf-8", cwd=repo,
+            env={**os.environ, **_GIT_ENV, "AUTOSDD_AUTOPILOT_HOME": str(home)},
+        )
+        return proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else proc.stderr
+
+    def _repo(self) -> tuple[Path, Path]:
+        root = Path(tempfile.mkdtemp(prefix="ap_e2e_"))
+        self.addCleanup(shutil.rmtree, root, True)
+        repo = root / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "main")
+        for rel in (SI_LEDGER, OBS_LEDGER):
+            _write(repo, rel, "a\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "init")
+        return repo, root / "home"
+
+    def test_dead_pid_lock_is_taken_over_and_live_pid_is_busy(self) -> None:
+        repo, home = self._repo()
+        home.mkdir()
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        (home / "autopilot.lock").write_text(f"pid={dead.pid}\n", encoding="utf-8")
+        self.assertIn("MERGE_VERDICT=no_branch", self._drive(repo, home), "死者鎖應被接管")
+        live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(live.wait)
+        self.addCleanup(live.kill)
+        (home / "autopilot.lock").write_text(f"pid={live.pid}\n", encoding="utf-8")
+        self.assertIn("MERGE_VERDICT=busy", self._drive(repo, home), "活持有者必須 busy")
+
+    def test_reused_pid_with_other_start_time_is_taken_over(self) -> None:
+        repo, home = self._repo()
+        home.mkdir()
+        (home / "autopilot.lock").write_text(
+            f"pid={os.getpid()}\nstart=1\n", encoding="utf-8")  # pid 活著但建立時間不符＝被重用
+        self.assertIn("MERGE_VERDICT=no_branch", self._drive(repo, home))
+
+    def test_si_patrol_write_surface_is_not_dirty_but_other_new_files_are(self) -> None:
+        repo, home = self._repo()
+        _write(repo, SI_LEDGER, "a\nb\n")
+        _write(repo, OBS_LEDGER, "a\nobs\n")
+        _write(repo, FOURQ, "answers\n")
+        self.assertIn("MERGE_VERDICT=no_branch", self._drive(repo, home))
+        _write(repo, "docs/06_quality/SelfImproving_Proposals/_fourq/other.md", "x\n")
+        self.assertIn("MERGE_VERDICT=dirty", self._drive(repo, home), "非樣式新增檔仍算髒")
+
+    def test_other_tracked_modification_beside_patrol_writes_is_dirty(self) -> None:
+        repo, home = self._repo()
+        _write(repo, SI_LEDGER, "a\nb\n")
+        _write(repo, OBS_LEDGER, "a\nobs\nmore\n")
+        self.assertIn("MERGE_VERDICT=no_branch", self._drive(repo, home))
+        _write(repo, "docs/x.md", "new\n")
+        self.assertIn("MERGE_VERDICT=dirty", self._drive(repo, home))
 
 
 if __name__ == "__main__":

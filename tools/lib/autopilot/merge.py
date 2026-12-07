@@ -181,6 +181,8 @@ def merge(
     with lock:
         if not lock.held:
             return done("busy")
+        if lock.took_over:  # 前持有者已死（OI-20261208-005）：留痕，不靜默
+            outcome.trace(home, branch=branch, step="lock_takeover", dead_holder=lock.took_over)
         if cr.dirty_lines(g):
             return done("dirty")
         head = g.out("rev-parse", "HEAD")

@@ -21,13 +21,35 @@ class RepoLock:
         self.path = path
         self.stale = stale_seconds
         self.held = False
+        self.took_over = ""  # 非空＝本次接管了死者的鎖（內容為前持有者記錄，供 merge 留痕）
+
+    def _dead_holder(self) -> str:
+        """鎖檔記錄的持有者已死（pid 不在，或 pid 被他人重用＝建立時間不符）⇒ 回該記錄；
+        活著、讀不到、舊格式無法判斷 ⇒ 空字串（照舊 busy／等 mtime 過期）。OI-20261208-005：
+        只靠 mtime 過期，持有者崩潰後最久要卡 `STALE_SECONDS`（8 小時）而全程 `busy`。"""
+        try:
+            raw = self.path.read_text(encoding="utf-8")
+            fields = dict(ln.split("=", 1) for ln in raw.splitlines() if "=" in ln)
+            pid = int(fields["pid"])
+            from lib.sessionctl import holder  # noqa: PLC0415 — tools/lib 在 sys.path（入口載入）
+
+            row = {"pid": pid, "proc_start": fields.get("start", "")}
+            return "" if holder.is_live(row) else raw.strip().replace("\n", " ")
+        except (OSError, ValueError, KeyError, ImportError):
+            return ""
 
     def __enter__(self) -> RepoLock:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        for _ in range(2):
+        for _ in range(3):
             try:
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
+                dead = self._dead_holder()
+                if dead:  # 刪前複驗內容未變：兩窗同時接管時，後到者不得刪掉先到者剛建的新鎖
+                    if self._dead_holder() == dead:
+                        self.took_over = dead
+                        self.path.unlink(missing_ok=True)
+                    continue
                 try:
                     age = time.time() - self.path.stat().st_mtime
                 except OSError:
@@ -43,6 +65,12 @@ class RepoLock:
                 continue
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(f"pid={os.getpid()}\n")
+                try:  # 建立時間記號：pid 被重用時才認得出持有者已換人
+                    from lib.sessionctl import holder  # noqa: PLC0415
+
+                    fh.write(f"start={holder.start_token(os.getpid()) or ''}\n")
+                except ImportError:
+                    pass
             self.held = True
             return self
         return self
