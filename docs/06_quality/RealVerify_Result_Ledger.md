@@ -569,3 +569,6 @@
 | 2026-12-07T08:22:42Z | RV-AS29 | pass | 1 | - | RV-AS29 f2957e74 2 次真 worker 皆 worker_failed 且 _spawned 立即 False；第 3 次 push/attempts_exhausted；成功列負控 True | 30 | RV-AS29 | 406a2f5644732b25 |
 | 2026-12-07T08:23:17Z | RV-AS30 | pass | 1 | - | RV-AS30 e35f82e1 封存可開窗：pending hook 放行（無輸出）、guard spawn＋systemMessage；對照未封存現場 midwork 推回 | 34 | RV-AS30 | dbf614dac649574f |
 | 2026-12-07T08:23:46Z | RV-AS31 | pass | 1 | - | RV-AS31 352b3c30 notify／off：推回含 --spawn、active 留痕 mode_notify／mode_off、零 spawning；邊界 notify／off 與總開關 auto：照常 spawned | 28 | RV-AS31 | 66db783bb646cfd5 |
+| 2026-12-07T08:24:30Z | RV-AS03 | fail | 1 | RV-AS03 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS03_20261207T162424 | 22 | RV-AS03 | 122b85e0a387d974 |
+| 2026-12-07T08:24:57Z | RV-AS08 | fail | 1 | RV-AS08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS08_20261207T162450 | 26 | RV-AS08 | e4578ab7d1c4b88c |
+| 2026-12-07T08:25:22Z | RV-AS16 | fail | 1 | RV-AS16,sched-leak:sid:adce2a81-e470-4239-bbb4-25585ddab8e3 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS16_20261207T162515 | 24 | RV-AS16 | 35d52482ca53aa84 |
