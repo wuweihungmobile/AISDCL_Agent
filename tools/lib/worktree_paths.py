@@ -85,3 +85,45 @@ def is_under_disposable_worktree(path: str) -> bool:
         return False
     wt_root = disposable_worktree_root()
     return target == wt_root or target.startswith(wt_root + os.path.sep)
+
+
+#: `git worktree remove --force` 的危害說明（搬出 hook 是為了守衛面不增行）。
+_WT_FORCE_NOTE = (
+    "git worktree remove --force（把整棵 linked worktree 連同裡面未提交的改動與"
+    "未追蹤檔一起刪掉；不進 stash、不進 reflog ⇒ 沒有還原路徑）"
+)
+
+
+def worktree_remove_note(victim: str, forced: bool) -> str | None:
+    """hook `_worktree_hit` 對 `git worktree remove <victim>` 的判決文字；放行回 None。
+
+    `forced`＝呼叫端已套完放寬（`--force` 且目標樹不在放行範圍）。連結穿透（DEF-200-702）
+    不受放寬影響，優先於 `--force` 那一臂。
+    """
+    return worktree_link_hazard(victim) or (_WT_FORCE_NOTE if forced else None)
+
+
+def worktree_link_hazard(victim: str) -> str | None:
+    """`git worktree remove <victim>` 會不會穿透樹內連結刪掉別處的內容（DEF-200-702）；不會回 None。
+
+    Windows 的 Git（實測 2.51.0）遞迴刪除會穿透 junction，`<wt>\\.venv` 指向主 `.venv` 時整個主
+    環境被刪（2026-12-06 事故）；帶不帶 `--force`、樹在不在專案內皆然 ⇒ 不受放寬影響。判準唯一
+    來源是 `link_safe_remove.first_link`（與收尾拆連結同一份）。非 Windows、路徑不存在、讀不了
+    一律 None（fail-open：本臂只對「已看見連結」說話）。
+    """
+    if not victim or os.name != "nt":
+        return None
+    try:
+        import link_safe_remove  # noqa: PLC0415 — 守衛 hook 以 tools/lib 為 sys.path 載入本模組
+
+        link = link_safe_remove.first_link(victim)
+    except (OSError, ImportError):
+        return None
+    if not link:
+        return None
+    return (
+        f"git worktree remove（Windows 上 git 會穿透連結 `{link}` 把它指向的目錄一起刪掉，"
+        "2026-12-06 主 `.venv` 即因此被毀，DEF-200-702）。先在**另一次呼叫**拆連結再 remove："
+        "`cmd /c rmdir <連結路徑>`（只拆連結本身），或改走 "
+        "`tools/lib/link_safe_remove.py::remove_worktree`（程式碼收樹的唯一入口）"
+    )

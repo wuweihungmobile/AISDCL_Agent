@@ -10,6 +10,7 @@ hook 載具 fail-open。本檔三面：①真 git＋真連結＋拋棄式假 ven
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -128,6 +129,74 @@ class RmtreeKeepsLinkTargetTest(_Sandbox):
         self.assertTrue(mod.is_link(str(tree / ".venv")))
         self.assertEqual(mod.detach_links(str(tree)), [])
         self.assertFalse(os.path.lexists(tree / ".venv"))
+        self.assertTrue(self.venv_alive())
+
+
+_HOOK = _REPO / ".claude" / "hooks" / "block_destructive_git.py"
+_WIN = sys.platform == "win32"  # 連結穿透只在 Windows 的 git 發生；他平台 hook 不判（放行）
+
+
+def _run_hook(command: str) -> subprocess.CompletedProcess:
+    """以真 hook 子行程餵 PowerShell 的 PreToolUse payload（同 production 的 spawn 形態）。"""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("AUTOSDD_GIT_GUARD_OFF", "AUTOSDD_UNATTENDED")}
+    env["CLAUDE_PROJECT_DIR"] = str(_REPO)
+    payload = {"tool_name": "PowerShell", "tool_input": {"command": command}}
+    return subprocess.run([sys.executable, str(_HOOK)], input=json.dumps(payload),
+                          capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          env=env, cwd=str(_REPO), timeout=60, check=False)
+
+
+class FirstLinkTest(_Sandbox):
+    """`first_link` 是守衛的判準來源：唯讀、與 `detach_links` 同走訪、不進連結目標。"""
+
+    def test_finds_nested_link_and_never_enters_it(self) -> None:
+        tree = self.root / "t" / "a"
+        tree.mkdir(parents=True)
+        (self.venv / "inner").mkdir()
+        _link(self.venv, tree / ".venv")
+        self.assertEqual(Path(lsr.first_link(self.root / "t")), tree / ".venv")
+        self.assertTrue(self.venv_alive(), "唯讀判準不得動到連結或目標")
+        self.assertTrue(os.path.lexists(tree / ".venv"))
+
+    def test_none_without_link_or_missing_root(self) -> None:
+        (self.root / "plain" / "d").mkdir(parents=True)
+        self.assertIsNone(lsr.first_link(self.root / "plain"))
+        self.assertIsNone(lsr.first_link(self.root / "absent"))
+
+
+class WorktreeRemoveGuardE2ETest(_Sandbox):
+    """DEF-200-702：真 git worktree＋真 junction＋真 hook 子行程；連結目標是拋棄式假 venv。"""
+
+    def test_blocks_remove_with_junction_with_or_without_force(self) -> None:
+        main, wt = self.make_worktree()
+        for cmd in (f'git worktree remove "{wt}"', f'git -C "{main}" worktree remove -f "{wt}"',
+                    f'git worktree remove --force "{wt}"'):
+            cp = _run_hook(cmd)
+            self.assertEqual(cp.returncode, 2 if _WIN or "-f" in cmd else 0, cmd + cp.stderr)
+            self.assertEqual("DEF-200-702" in cp.stderr, _WIN, cp.stderr)
+        self.assertTrue(wt.exists() and self.venv_alive(), "擋下後樹與連結目標都不得被動")
+
+    def test_allows_after_detach_and_for_other_verbs(self) -> None:
+        main, wt = self.make_worktree()
+        self.assertEqual(_run_hook(f'git -C "{main}" worktree list').returncode, 0)
+        self.assertEqual(lsr.detach_links(wt), [])
+        self.assertEqual(_run_hook(f'git worktree remove "{wt}"').returncode, 0)
+
+    def test_exemption_and_missing_path_pass(self) -> None:
+        _main, wt = self.make_worktree()
+        ok = _run_hook(f'git worktree remove "{wt}"  # git-guard-ok: 測試豁免')
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        gone = self.root / "never_created"
+        self.assertEqual(_run_hook(f'git worktree remove "{gone}"').returncode, 0)
+
+    def test_real_remove_via_entry_point_after_block(self) -> None:
+        """被擋後依指示走唯一入口，樹收乾淨且假 venv 完好。"""
+        main, wt = self.make_worktree()
+        self.assertEqual(_run_hook(f'git worktree remove "{wt}"').returncode, 2 if _WIN else 0)
+        cp = lsr.remove_worktree(wt, lambda a: _git(main, *a))
+        self.assertEqual(cp.returncode, 0, cp.stderr)
+        self.assertFalse(wt.exists())
         self.assertTrue(self.venv_alive())
 
 

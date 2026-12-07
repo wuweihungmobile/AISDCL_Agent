@@ -72,9 +72,21 @@ def unquote_exe_paths(text: str) -> str:
     誠實劃界：只認**帶路徑分隔符**的形態。裸的 `& 'git' push`（引號包住純指令名）
     不在射程內——它不是鐵律二要求的絕對路徑寫法，而放寬到那裡會讓 `-f 'git'` 這類
     把指令名當資料的參數一起被解讀成呼叫。
+
+    同一個原語順帶還原 `worktree remove "<路徑>"` 的引號 operand（見 `_QUOTED_WT_RE`）。
     """
-    return _QUOTED_EXE_RE.sub(
+    text =_QUOTED_EXE_RE.sub(
         lambda m: re.split(r"[\\/]", m.group(2))[-1].ljust(len(m.group(0))), text)
+    return _QUOTED_WT_RE.sub(lambda m: f"{m.group(1)} {m.group(3)} ", text)
+
+
+#: `git -C "<路徑>"`、`worktree remove [選項] "<路徑>"` 的引號 operand 會被 `mask_inert()` 抹掉：
+#: 守衛看不到被拆的是哪棵樹（DEF-200-702 連結穿透判準要路徑），`-C` 的值被抹掉還會讓下一個
+#: token（子指令）被當成它的值。只換引號為空白、長度不變；含空白的 operand 不處理（切成兩
+#: token 會指到別的目錄，寧可看不見也不誤指 ⇒ fail-open）。
+_QUOTED_WT_RE = re.compile(
+    r"""((?<![\w.-])(?:git(?:\.exe)?\s+(?:-\S+\s+)*-C|worktree\s+remove(?:\s+-{1,2}[\w-]+)*)\s+)"""
+    r"""(['"])([^'"\s]+)\2""", re.IGNORECASE)
 
 
 # ── 判準⑤（迴圈內輪詢 `gh run`）──────────────────────────────────────────────────

@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 import shutil
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TypeVar
 
@@ -46,18 +46,13 @@ def _unlink_one(path: str) -> None:
         os.rmdir(path)  # 非空的真目錄 rmdir 必失敗，不會誤刪內容
 
 
-def detach_links(root: str | os.PathLike[str]) -> list[str]:
-    """拆掉 `root` 樹內（含 `root` 本身）全部連結、不進入連結目標；回拆不掉者的說明。"""
-    root = os.fspath(root)
-    failed: list[str] = []
+def _iter_links(root: str, failed: list[str]) -> Iterator[str]:
+    """逐一產出 `root` 樹內（含 `root` 本身）的連結、不進入連結目標；讀不了的目錄記進 `failed`。"""
     stack = [root]
     while stack:
         cur = stack.pop()
         if is_link(cur):
-            try:
-                _unlink_one(cur)
-            except OSError as exc:
-                failed.append(f"{cur}: {exc}")
+            yield cur
             continue
         try:
             with os.scandir(cur) as it:
@@ -71,7 +66,22 @@ def detach_links(root: str | os.PathLike[str]) -> list[str]:
         for p in entries:
             if is_link(p) or os.path.isdir(p):
                 stack.append(p)
+
+
+def detach_links(root: str | os.PathLike[str]) -> list[str]:
+    """拆掉 `root` 樹內（含 `root` 本身）全部連結、不進入連結目標；回拆不掉者的說明。"""
+    failed: list[str] = []
+    for link in _iter_links(os.fspath(root), failed):
+        try:
+            _unlink_one(link)
+        except OSError as exc:
+            failed.append(f"{link}: {exc}")
     return failed
+
+
+def first_link(root: str | os.PathLike[str]) -> str | None:
+    """`detach_links` 的唯讀版：回樹內第一個連結的路徑，沒有或樹不存在回 None（守衛的判準來源）。"""
+    return next(_iter_links(os.fspath(root), []), None)
 
 
 def _chmod_retry(func: Callable[..., object], p: str, _exc: object) -> None:

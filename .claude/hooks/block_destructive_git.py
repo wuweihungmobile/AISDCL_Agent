@@ -137,6 +137,12 @@ mac 清掉的檔案與 Windows 一模一樣，而事故就發生在 macOS——�
   （前四者毀的不是未提交的工作樹內容；`apply -R` 是把剛套上的 patch 退回去的正當手法而且
   可逆 ⇒ 擋它是製造誤擋）。R84 起**在**射程內的新成員：`git worktree remove --force`
   （不帶 `--force` 時 git 自己會因樹是髒的而拒絕）與 `git checkout-index -f`。
+· **`git worktree remove` 穿透連結**（DEF-200-702，2026-12-06 主 `.venv` 被刪的事故）：Windows
+  上目標樹內有 junction／symlink 時，**帶不帶 `--force`、樹在不在專案內一律擋**（判準
+  `worktree_paths.worktree_link_hazard` → `link_safe_remove.first_link`；放寬不適用，因為被毀的
+  是連結目標而非本樹）。非 Windows、路徑不存在、讀不了＝放行（fail-open）。仍擋不到：連結在指令
+  執行**之後**才建、同一條指令串內先 `rmdir` 再 `remove`（PreToolUse 看到的是執行前狀態，要
+  分兩次呼叫）、`-C`／`cd` 之外以變數組路徑（解析不到 ⇒ 放行）、經 `-c` operand 或腳本內部的呼叫。
 · **判準③的 call operator 邊界**（DEF-200-429，續 DEF-200-158）：`&` 之前（引號／註解
   遮蔽後以 `_` 佔位、去尾端空白）為空，或以 `&><|{(=` 收尾，一律當 PowerShell 呼叫運算子放行。
   仍會**誤放**：`cmd --opt= &`（尾端 `=` 被當賦值右值 ⇒ 漏擋）。仍會**誤擋**：`return & exe`
@@ -265,6 +271,7 @@ from unattended_authz import (  # type: ignore[import-not-found] # noqa: E402
 # try/except：這是安全判準，import 失敗要 traceback 而不是靜默退化成放行。
 from worktree_paths import (  # type: ignore[import-not-found] # noqa: E402
     is_under_disposable_worktree,
+    worktree_remove_note,
 )
 
 #: 行內豁免：`# git-guard-ok: <WHY>`，WHY 必填（空白理由不算豁免，讓「刻意這樣寫」
@@ -860,11 +867,9 @@ def _switch_hit(args: list[str], target: str | None = None) -> str | None:
 def _worktree_hit(args: list[str], target: str | None = None) -> str | None:
     pos = [a for a in args if not a.startswith("-")]
     victim = _resolve_dir(target, pos[1] if len(pos) > 1 else "") or ""
-    if pos[:1] != ["remove"] or not ("--force" in args or "f" in _all_shorts(args)) or \
-            is_foreign_tree(victim) or is_under_disposable_worktree(victim):
-        return None
-    return ("git worktree remove --force（把整棵 linked worktree 連同裡面未提交的改動與"
-            "未追蹤檔一起刪掉；不進 stash、不進 reflog ⇒ 沒有還原路徑）")
+    forced = ("--force" in args or "f" in _all_shorts(args)) and not (
+        is_foreign_tree(victim) or is_under_disposable_worktree(victim))
+    return pos[:1] == ["remove"] and worktree_remove_note(victim, forced) or None  # DEF-200-702
 
 
 # 🔴 R84／SD-07 同族：`git checkout-index -f -a` 用 index 的內容強制覆寫工作樹。它是
