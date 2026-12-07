@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import shutil
 import sys
 import tempfile
@@ -647,17 +648,13 @@ class GrowthTripwireTest(_WorkflowTextMixin, unittest.TestCase):
     """F5：成長要有東西出聲。任務是在「CI 逼近 timeout」之前由測試轉紅，而不是等人發現。
 
     刻度說明（誠實劃界）：以種子權重（本機量測的秒，合計約 23,213 s）為尺。它與 CI 實際牆鐘不是
-    同一個單位（CI 實測總工作量約 10,294 s），所以兩個門檻都是**以現況實測錨定的比例外推**，
+    同一個單位（CI 實測總工作量約 10,294 s），所以每片負載上限是**以現況實測錨定的比例外推**，
     不是牆鐘預測；用途是「新增測試或重刷種子後，負載比錨定當下多了 25%」這個事件觸發複核，
     複核的內容是重量測 CI 牆鐘後在本檔重釘錨點（寫 WHY）。"""
 
     #: 錨定：N=3 時最重一片的種子負載現值 7,737.6 s ⇔ 預期每片 CI 牆鐘約 15～18 分（timeout 35）。
     #: ×1.25 ⇒ 約 19～22.5 分，仍 ≤ timeout 的 65%。超過這個數字＝加片數。
     _SHARD_LOAD_CEILING_S = 9_700
-    #: 錨定：macOS 單 runner（不分片）現約 24 分（證據檔 DEF-200-274 Evidence 2〈DEF-200-593〉），
-    #: 其 timeout 35、再評觸發條件「逼近 30 分」。種子總量現值 23,212.6 s ⇔ 24 分 ⇒ 30 分對應
-    #: 23,212.6×30/24≈29,016 s，取 29,000。超過＝評估把 macOS 也分片（機制平台中立）或重釘錨點。
-    _SINGLE_RUNNER_TOTAL_CEILING_S = 29_000
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -680,16 +677,6 @@ class GrowthTripwireTest(_WorkflowTextMixin, unittest.TestCase):
             f"{self._SHARD_LOAD_CEILING_S} s——該加片數（{self._WF.name} 的 matrix.shard）；"
             "並重量測 CI 牆鐘後視情況重釘本檔錨點")
 
-    def test_total_load_stays_within_the_single_runner_anchor(self) -> None:
-        """(b) macOS（與其他不分片的 leg）單 runner 跑全集：靜態算不出牆鐘，但「全集負載比錨定當下
-        多 25%」是可機械偵測的事件——現約 24 分、timeout 35，逼近 30 分前就在這裡紅。"""
-        total = sum(self.weights.values()) / 1000
-        self.assertLessEqual(
-            total, self._SINGLE_RUNNER_TOTAL_CEILING_S,
-            f"全集種子負載 {total:.0f} s > {self._SINGLE_RUNNER_TOTAL_CEILING_S} s——"
-            "不分片的 CI leg（macos-compat-ci 約 24 分／timeout 35）將逼近 30 分："
-            "評估把 macOS 也分片，或重量測後重釘錨點並寫 WHY")
-
     def test_the_shard_count_comes_from_one_place(self) -> None:
         """N 的單一來源＝matrix.shard 清單；env 用 `strategy.job-total`，不得再寫死第二份數字
         （寫死了，加片數時漏改一處就是「聯集≠全集」的假紅或漏跑）。"""
@@ -698,6 +685,90 @@ class GrowthTripwireTest(_WorkflowTextMixin, unittest.TestCase):
         self.assertEqual(len(step), 1)
         self.assertEqual(step[0]["env"]["AUTOSDD_TEST_SHARD"],
                          "${{ matrix.shard }}/${{ strategy.job-total }}")
+
+
+class NoCiLegRunsTheFullSuiteOnOneRunnerTest(unittest.TestCase):
+    """(b) 原「不分片 leg 的全集負載錨點」的結構版（OI-20261208-015，macOS 分片後改守）。
+
+    舊 (b) 以 `_SINGLE_RUNNER_TOTAL_CEILING_S`（全集種子負載 ≤ 29,000 s）守「macOS 單 runner
+    約 24 分、逼近 30 分前紅」；實測證明那個前提失真（最近三次 push 牆鐘 29.4／30.5／33.2 分、
+    timeout 35），且它紅時唯一正解是分片而非調高錨點。macOS 分片後 CI 上已沒有任何跑全集的單
+    runner leg，負載錨點失去對象；但「負載成長會被機械偵測」的意圖必須保留，拆成兩半：
+    ① 成長 ⇒ 每片負載（GrowthTripwireTest (a)，windows／root-infra／macOS 三條 workflow 各自重放）；
+    ② 本類——**不得有任何 CI step 在單 runner 上跑全集**：新增或改寫的 workflow 若直接跑
+    `run_root_unittests.py` 而不帶 AUTOSDD_TEST_SHARD，就繞過了①的每片守門（全集負載無人看管），
+    此處當場紅。誠實劃界：本機閘門與 nightly（local_ci_gate／run_local_nightly）本來就單機跑全集、
+    不在 CI 逾時風險內，由 LocalGatesStayUnshardedTest 另行守它們不被誤設分片。"""
+
+    _WORKFLOWS = _REAL.parents[1] / ".github" / "workflows"
+    #: 只認真正執行 runner 的 run 本體（`ruff check --show-settings tools/run_root_unittests.py`
+    #: 之類只是引用檔名，不算）。
+    _INVOKE_RE = re.compile(r"^\s*python3?\s+tools/run_root_unittests\.py\s*$", re.MULTILINE)
+
+    def _invocations(self) -> list[tuple[str, str, dict]]:
+        import yaml
+
+        found = []
+        for wf in sorted(self._WORKFLOWS.glob("*.yml")):
+            jobs = (yaml.safe_load(wf.read_text(encoding="utf-8")) or {}).get("jobs") or {}
+            for name, job in jobs.items():
+                for step in (job or {}).get("steps") or []:
+                    if isinstance(step, dict) and self._INVOKE_RE.search(step.get("run") or ""):
+                        found.append((wf.name, name, step.get("env") or {}))
+        return found
+
+    def test_every_ci_step_running_the_runner_is_sharded(self) -> None:
+        calls = self._invocations()
+        # 下限：至少 windows／root-infra／macOS 三處；抽取式漂移讓它掉到 0 時本鎖不得空轉全綠。
+        self.assertGreaterEqual(len(calls), 3, calls)
+        unsharded = [(wf, job) for wf, job, env in calls if _ENV not in env]
+        self.assertEqual(
+            unsharded, [],
+            "這些 CI step 在單 runner 上跑全集（沒有 AUTOSDD_TEST_SHARD）——全集負載成長無人看管、"
+            "逼近 job timeout 時只會以逾時紅燈現形；請改成 matrix 分片＋彙總 job（參照 "
+            "windows-unittests／macos-unittests），不得調高任何錨點了事")
+
+
+class _MacosShardWorkflow(_WorkflowTextMixin):
+    _WF = _REAL.parents[1] / ".github" / "workflows" / "macos-compat-ci.yml"
+    _SHARD_JOB = "macos-unittests"
+    _CENSUS_JOB = "macos-unittests-census"
+    _HAS_SCHEDULE_TRIGGER = True
+
+
+class MacosCensusJobCancellationTest(_MacosShardWorkflow, CensusJobCancellationTest):
+    """OI-20261208-015：macos-compat-ci 的分片沿用同一批取消語意鎖（見父類）。"""
+
+
+class MacosCensusJobCollectionConditionsTest(
+        _MacosShardWorkflow, CensusJobMatchesShardCollectionConditionsTest):
+    """OI-20261208-015：macOS 彙總 job 與分片 job 同收集條件、且不跑測試（見父類）。"""
+
+
+class MacosShardArtifactRetentionTest(_MacosShardWorkflow, ShardArtifactRetentionTest):
+    """OI-20261208-015：macOS 分片 artifact 同樣不留預設 90 天（見父類）。"""
+
+
+class MacosOnlyTheShardJobSetsTheShardVariableTest(unittest.TestCase):
+    """macos-compat-ci 內只有分片 job 能帶 AUTOSDD_TEST_SHARD（其餘 job 帶了＝某步悄悄只跑一片）。
+    原 LocalGatesStayUnshardedTest 把整個 macos-compat-ci.yml 列為「不得設變數」；分片後改成
+    與 root-infra-ci 同款的「只有分片 job」判準，掃描面不縮小。"""
+
+    def test_only_the_shard_job_has_the_variable(self) -> None:
+        import yaml
+
+        jobs = yaml.safe_load(_MacosShardWorkflow._WF.read_text(encoding="utf-8"))["jobs"]
+        carriers = sorted(name for name, job in jobs.items() if _ENV in str(job.get("steps")))
+        self.assertEqual(carriers, [_MacosShardWorkflow._SHARD_JOB])
+
+
+class MacosGrowthTripwireTest(_MacosShardWorkflow, GrowthTripwireTest):
+    """OI-20261208-015：macOS 分片數的成長預警與 N 單一來源（見父類）。
+
+    錨點換算（誠實劃界）：macOS 單 runner 實測 29.4～33.2 分（含非 tools/tests 的其餘步驟，
+    tools/tests 一步約 25 分以上），種子總量約 29,000 s ⇒ 約 19 種子秒＝1 牆鐘秒；N=3 的最重一片
+    ≈ 全集 1/3 ⇒ 約 9～10 分＋備置約 2 分，占 30 分 timeout 的 40% 上下。沿用父類 9,700 上限
+    ——超過＝加片數（只改 matrix 清單）。CI 實跑牆鐘待主控推送後回填，不在此臆測。"""
 
 
 class _RootInfraShardWorkflow(_WorkflowTextMixin):
@@ -752,7 +823,7 @@ class LocalGatesStayUnshardedTest(unittest.TestCase):
         "AutoClaude/tools/local_ci_gate.py", "AutoClaude/tools/local_ci_gate.ps1",
         "AutoClaude/tools/local_ci_gate.sh", "AutoClaude/tools/run_local_nightly.ps1",
         "AutoClaude/tools/run_local_nightly.sh", "AISDLC_SDD/scripts/ci-gate.ps1",
-        "AISDLC_SDD/scripts/ci-gate.sh", ".github/workflows/macos-compat-ci.yml",
+        "AISDLC_SDD/scripts/ci-gate.sh",
     )
 
     def test_no_local_gate_or_other_workflow_sets_the_shard_variable(self) -> None:

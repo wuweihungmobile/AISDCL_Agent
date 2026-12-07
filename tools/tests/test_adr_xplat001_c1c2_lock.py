@@ -624,7 +624,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 687,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10340,
+    "test_adr_xplat001_c1c2_lock.py": 10350,
     "test_apply_lock.py": 475,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -807,11 +807,11 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_single_venv_identity.py": 162,
     "test_skip_ceiling_ratchet_direction.py": 719,
     "test_skip_discoverability_r83.py": 731,
-    "test_smoke_ci_sync.py": 1646,
+    "test_smoke_ci_sync.py": 1699,
     "test_statusline_context_feed.py": 230,
     "test_stdio_utf8.py": 210,
     "test_subprocess_encoding_hygiene.py": 1521,
-    "test_suite_shard.py": 806,
+    "test_suite_shard.py": 877,
     "test_tlc_runner_timeout.py": 313,
     "test_wake_chain_halt_r278.py": 1275,
     "test_waste_census_ctl.py": 492,
@@ -3751,6 +3751,14 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "新檔 test_sessionctl_quota_fence +82、三圍籬各 +4，加本檔自身漂移 +11，"
      "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 202970, 203104, +134,  # round-label-ok macshard
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百二十五列（OI-20261208-015：macos-compat-ci 的 tools/tests "
+     "一步改 matrix 分片，與 windows／root-infra 同一套機制）：test_suite_shard +71（macOS "
+     "分片 workflow 鎖四類重放、全集單 runner 錨點改為「無單 runner 全集 CI step」結構鎖）、"
+     "test_smoke_ci_sync +53（新兩個 job 的本地載具登記與 act 零通道登記），"
+     "加本檔自身漂移 +10，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
 
@@ -3852,7 +3860,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (74458, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (74592, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -3992,6 +4000,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百二十二列（oi010，OI-20261207-010 載具驗存在）+51＝74271。"
         "第一百二十三列（oi011，OI-20261207-011 WAIT_RESET 推回認 watch）+48＝74319。"
         "第一百二十四列（iw706c，DEF-200-706 額度洩入圍籬）+139＝74458。"
+        "第一百二十五列（macshard，OI-20261208-015 macOS 分片）+134＝74592。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4952,10 +4961,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 471
+_REPIN_LOG_FROZEN_PREFIX_LEN = 472
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "f09a88d3b9985add8898a3b5eb1565ea1ce2c696fd4cc8974938aad494511594")
+    "43b25dac4d4a0605a35ecc6c4f19f3a0f46dd011ae9e3cf058b6d64b2c1a7646")
 
 
 def repin_log_history_digest(
@@ -5269,6 +5278,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "f3bd5dea3c9c", "55cb16598495", "DEF-200-706"),  # round-label-ok oi010ledger
     ("R214", "55cb16598495", "e9e621b173fc", "DEF-200-706"),  # round-label-ok oi011ledger
     ("R214", "e9e621b173fc", "f09a88d3b998", "DEF-200-706"),  # round-label-ok iw706cledger
+    ("R214", "f09a88d3b998", "43b25dac4d4a", "DEF-200-593"),  # round-label-ok macshardledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

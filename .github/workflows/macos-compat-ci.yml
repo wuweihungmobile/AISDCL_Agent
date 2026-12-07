@@ -1148,37 +1148,9 @@ jobs:
         # 在一句「測試疑似大規模靜默消失」上——三平台實測同一數字，是環境維度不是平台維度。
         run: python3 -m pip install --quiet --disable-pip-version-check pyyaml pydantic httpx pytest psutil 'pytest-xdist==3.8.0'  # xdist：DEF-200-274 第九輪起 pre-push SDD consumer leg 以 -n auto 跑（test_pre_push_dispatcher 真跑 dispatcher）；psutil：DEF-200-366 平台分支 oracle 交叉比對
 
-      - name: tools/tests 外部工具相依（清單 SSOT＝tools/tests/test_run_root_unittests.py 的 _EXTERNAL_TOOL_PREREQS；runner 無此層 fail-fast，漏裝時由 ExternalToolPrereqDeclarationTest 多紅一支點名）
-        # R69：tools/tests/test_pre_push_dispatcher.py 有 5 支測試在 tmp repo 內**真跑**根層
-        # dispatcher 並斷言 rc==0，而其 root-infra 快層第 ④ 段對缺 ruff 是 fail-loud（刻意不
-        # 軟跳過，見 tools/ruff.toml 檔頭）⇒ 本目錄自此隱性需要 PATH 上有 ruff。此前只有
-        # root-infra-ci.yml 裝 ruff，本 job 沒裝 ⇒ 同一批 tools/tests 在三平台有兩種結果
-        # （SD 單變因 A/B 實測：有 ruff → Ran 17 OK；唯一差別拿掉 ruff → failures=5）。
-        # 版本釘選對齊 root-infra-ci.yml 與 AutoClaude/pyproject.toml（勿單邊升版）。
-        # 本 job 刻意**不**跑 `ruff check tools/`（那是 root-infra-ci.yml 第 16 道的職責）：
-        # 這裡要的只是「跑 runner 的環境前置一致」，不是把 lint 閘門複製三份。
-        run: python3 -m pip install --quiet --disable-pip-version-check 'ruff==0.15.21'
-
-      - name: tools/tests/（SIGPIPE 回歸鎖 + dev_start.py 平台邏輯；R3 QA 發現：paths 雖已涵蓋 tools/tests/**，但先前從未有任何 step 真的執行過，只在 root-infra-ci.yml 的 ubuntu-latest 上以 mock 跑過）
-        # R10 QA-2（DEF-101-127）：裸 discover 對「發現 0 個測試」回 rc=0——改走
-        # tools/run_root_unittests.py（數量下限釘選，低於下限紅燈不執行）。
-        # DEF-200-274 第七輪：四方獨立複審共同點名「CI 從未在平行模式下執行，
-        # 負載不均自動偵測永遠不會被人看見」——本行接上 opt-in 開關，讓
-        # `tools/lib/dispatch_imbalance.py` 的警告真的有機會出現在 CI log。
-        # worker 數沿用 `parallel_shard.worker_count()` 出廠公式（依 runner 實際
-        # cpu_count 自動調整），不寫死數字。
-        env:
-          AUTOSDD_PARALLEL_TESTS: "1"
-        run: python3 tools/run_root_unittests.py
-
-      - name: 失敗明細落檔上傳（DEF-200-274 CI 事故：落檔在 runner 臨時工作目錄，job 結束即銷毀）
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: macos-compat-ci-last-failure-log
-          path: tools/.last_failure_*.log
-          if-no-files-found: ignore
-
+      # DEF-200-593／OI-20261208-015：ruff 外部工具相依安裝、tools/tests 一步與失敗明細上傳已搬到
+      # 下方分片 job `macos-unittests`（matrix，與本 job 並行）；本 job 只留第三方相依一步，
+      # 因為後面的 AutoClaude pytest 步驟仰賴其中的 pytest／pyyaml。
       - name: install_mac_nightly.sh --render-only（plist 產出＋plutil -lint；鏡射本機 smoke [6]，QA-R13-3 補齊四向互鎖缺角）
         run: |
           bash tools/install_mac_nightly.sh --render-only "$RUNNER_TEMP/com.autoclaude.nightly.plist"
@@ -1537,6 +1509,131 @@ jobs:
 
       - name: tools/check_ntfs_paths.py（NTFS 敵意檔名，全量 tracked 路徑）
         run: python3 tools/check_ntfs_paths.py
+
+  macos-unittests:
+    name: macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）
+    if: github.event_name != 'schedule'
+    runs-on: macos-latest
+    # OI-20261208-015（沿 DEF-200-593／677 同一套機制）：原本 macos-smoke 內的「tools/tests/」一步
+    # 單 runner 跑全集，整支 job 最近三次 push 牆鐘 29.4／30.5／33.2 分、上限 35，已逼近逾時；
+    # 全集種子負載亦越過 test_suite_shard 舊「單 runner 錨點」（該絆線觸發了這次分片，見該檔）。
+    # 單機再怎麼平行都吃不到多台 runner 的核數 ⇒ 把派工單位切成 N 片、各片跑在自己的 runner：
+    # 本 job 是 matrix（N＝strategy.job-total，不寫死第二份數字；片數與 windows 同為 3，
+    # 原因：最重一片的種子負載受 test_suite_shard.GrowthTripwireTest 的同一上限管轄，N=3 時約為
+    # 全集的 1/3，預期每片約 10～12 分），ci-gate／bootstrap 等其餘步驟留在 macos-smoke 與本 job
+    # **並行**，牆鐘＝max(兩者)＋彙總 job。
+    # 不減任何測試、不放寬任何門檻：每片仍對全集做 MIN_TESTS／收集面盤存／缺口檢查；全集級的
+    # skip 天花板／M6 id 集合／豁免表 stale 在分片下無法成立，改由 macos-unittests-census 對
+    # 各片紀錄合併後判（見該 job）。timeout 30：不超過 macos-smoke 的 35、對預期約 10～12 分
+    # 留 2.5 倍以上餘裕。
+    timeout-minutes: 30
+    strategy:
+      # 一片紅不取消其餘片：各片的失敗明細都要看得到，取消只會讓修一個紅要多跑一輪才見下一個。
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    concurrency:
+      # group 必須含 matrix.shard：同一 job 的各 leg 共用同一個 group 運算式，缺了它
+      # cancel-in-progress 會讓各片互相取消（只剩最後啟動的那一片）。
+      group: macos-compat-ci-unittests-${{ github.ref }}-${{ matrix.shard }}
+      cancel-in-progress: true
+
+    steps:
+      # fetch-depth: 0 的理由同 macos-smoke（test_sanitize_component_frozen_sdd_versions_lock
+      # 需要歷史；淺層 clone 會讓那 7 支落入 skip 分支而撐大 tools/tests@darwin 的 skip 分群）。
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 _THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）
+        run: python3 -m pip install --quiet --disable-pip-version-check pyyaml pydantic httpx pytest psutil 'pytest-xdist==3.8.0'
+
+      - name: tools/tests 外部工具相依（清單 SSOT＝tools/tests/test_run_root_unittests.py 的 _EXTERNAL_TOOL_PREREQS；runner 無此層 fail-fast，漏裝時由 ExternalToolPrereqDeclarationTest 多紅一支點名）
+        # R69：test_pre_push_dispatcher 在 tmp repo 內真跑 dispatcher，其快層對缺 ruff fail-loud；
+        # 版本釘選對齊 root-infra-ci.yml 與 AutoClaude/pyproject.toml（勿單邊升版）。
+        run: python3 -m pip install --quiet --disable-pip-version-check 'ruff==0.15.21'
+
+      - name: tools/tests/ 分片（SIGPIPE 回歸鎖 + dev_start.py 平台邏輯；本片只跑 AUTOSDD_TEST_SHARD 指定的那一份派工單位）
+        # R10 QA-2（DEF-101-127）：裸 discover 對「發現 0 個測試」回 rc=0——改走
+        # tools/run_root_unittests.py（數量下限釘選，低於下限紅燈不執行）。
+        # AUTOSDD_TEST_SHARD=i/N：N 取 strategy.job-total（matrix 長度，不寫死第二份數字）；
+        # 判準（確定性切分、全集級守門每片都做、全集級 skip 判準延後）全文＝tools/lib/suite_shard.py。
+        # AUTOSDD_TEST_SHARD_OUT：本片紀錄落點，下一步上傳給彙總 job。worker 數沿用
+        # `parallel_shard.worker_count()` 出廠公式（依 runner 實際 cpu_count），不寫死數字；
+        # 日誌會印 `[cpu_budget] root-unittest workers=N`（鎖＝多 CPU 常態規則）。
+        env:
+          AUTOSDD_PARALLEL_TESTS: "1"
+          AUTOSDD_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          AUTOSDD_TEST_SHARD_OUT: ${{ runner.temp }}/shard-records
+        run: python3 tools/run_root_unittests.py
+
+      - name: 分片紀錄上傳（供 macos-unittests-census 合併判全集級 skip 判準；紅燈時也要上傳）
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-unittests-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-records/shard-*-of-*.json
+          if-no-files-found: error
+          # 只供同一 run 的彙總 job 消費的小檔：取 repo 既有「單次 run 診斷物」慣例值 7 天。
+          retention-days: 7
+
+      - name: 失敗明細落檔上傳（DEF-200-274 CI 事故：落檔在 runner 臨時工作目錄，job 結束即銷毀）
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          # 名稱含片號：同一 workflow run 內 artifact 名稱必須唯一，各片同名會互相覆蓋或上傳失敗。
+          name: macos-compat-ci-last-failure-log-shard-${{ matrix.shard }}
+          path: tools/.last_failure_*.log
+          if-no-files-found: ignore
+          retention-days: 7  # 單次 run 的診斷物
+
+  macos-unittests-census:
+    name: macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 stale）
+    # 取消語意與 windows-unittests-census 逐字同款（DEF-200-593 F1）：同 ref 連推時舊 run 的分片
+    # 被 job 層 concurrency 取消、分片紀錄不存在，彙總若照跑會判「缺片」而把舊 run 由 cancelled
+    # 變 failure；matrix 的 `needs.<job>.result` 是聚合值，任一 leg 被取消即 'cancelled'。
+    # 不削弱保護：某片測試失敗 ⇒ 聚合為 failure、彙總照跑（缺紀錄照樣判紅）。
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.macos-unittests.result != 'cancelled' }}
+    needs: macos-unittests
+    runs-on: macos-latest
+    # 為何存在：分片 runner 把三項全集級判準延後，本 job 把各片紀錄合併後用與未分片時同一組
+    # 函式判，並先驗分片機制本身（缺片／切分摘要不符／交集／聯集≠全集一律紅）。
+    timeout-minutes: 15
+    concurrency:
+      group: macos-compat-ci-unittests-census-${{ github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      # 本 job **只做收集（discovery）、不跑任何測試**——收集面須與分片 job 完全同條件：
+      # (a) checkout 同為 fetch-depth: 0；(b) 第三方相依同一行。刻意不備 ruff：它只影響測試
+      # 執行期，不影響收集；該前提由 test_suite_shard.py::CensusJobMatchesShardCollectionConditionsTest
+      # 機械鎖住（本 job 的重放類別見 MacosCensusJobCollectionConditionsTest）。
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 _THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）
+        run: python3 -m pip install --quiet --disable-pip-version-check pyyaml pydantic httpx pytest psutil 'pytest-xdist==3.8.0'
+
+      - name: 下載各片紀錄
+        uses: actions/download-artifact@v6
+        with:
+          pattern: macos-unittests-shard-*
+          path: ${{ runner.temp }}/shard-records
+          merge-multiple: true
+
+      - name: 合併各片紀錄並判全集級 skip 判準（tools/shard_census.py）
+        run: python3 tools/shard_census.py "${{ runner.temp }}/shard-records"
 
   macos-nightly-full:
     name: macOS nightly full suite（深度回歸，非阻斷）

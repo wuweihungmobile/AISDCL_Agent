@@ -589,24 +589,8 @@ _CI_STEP_LOCAL_CARRIER: dict[str, dict[str, str]] = {
             "故無需對應載具；「CI 有沒有裝」這件事本身由 "
             "tools/tests/test_run_root_unittests.py::CiPrereqInstallLockTest 機械看守"
         ),
-        # key 刻意折行（隱式字串串接）：本檔 `tools/tests/` 的 E501 存量債走 shrink-only
-        # 棘輪（test_subprocess_encoding_hygiene.TestRootToolsLintPolicy），新寫的行不得
-        # 加高天花板——舊 key 的過長是存量債，不是可照抄的體例。
-        (
-            "tools/tests 外部工具相依（清單 SSOT＝tools/tests/test_run_root_unittests.py 的 "
-            "_EXTERNAL_TOOL_PREREQS；runner 無此層 fail-fast，漏裝時由 "
-            "ExternalToolPrereqDeclarationTest 多紅一支點名）"
-        ): (
-            f"{_INFRA}: 環境設定，非驗證步——本機開發 .venv 早已具備 ruff（pre-push 快層"
-            "第 ④ 段本來就要求它），故無需對應載具；「CI 有沒有裝」由 "
-            "tools/tests/test_run_root_unittests.py::CiPrereqInstallLockTest::"
-            "test_every_ci_job_running_the_runner_installs_all_external_tools 機械看守"
-        ),
-        "tools/tests/（SIGPIPE 回歸鎖 + dev_start.py 平台邏輯；R3 QA 發現：paths 雖已涵蓋 tools/tests/**，但先前從未有任何 step 真的執行過，只在 root-infra-ci.yml 的 ubuntu-latest 上以 mock 跑過）": "nightly:run_root_unittests.py@AutoClaude/tools/run_local_nightly.sh（stage 2 root_unittests）＋ pre-push root-infra leg",
-        "失敗明細落檔上傳（DEF-200-274 CI 事故：落檔在 runner 臨時工作目錄，job 結束即銷毀）": (
-            f"{_NO_CARRIER}: actions/upload-artifact 是 GitHub Actions 專屬機制，"
-            "本機執行時失敗明細本來就留在磁碟、不會隨 job 結束銷毀，無對應動作可跑"
-        ),
+        # OI-20261208-015：ruff 外部工具相依、tools/tests 一步與失敗明細上傳搬到 macos-unittests
+        # （分片 matrix），登記見下方 `macos-compat-ci.yml::macos-unittests`。
         "install_mac_nightly.sh --render-only（plist 產出＋plutil -lint；鏡射本機 smoke [6]，QA-R13-3 補齊四向互鎖缺角）": "macos_smoke_local.sh [6/7]",
         "執行 tools/bootstrap.sh（全新 .venv 建立情境）": (
             f"{_NO_CARRIER}: 需在乾淨 checkout 上建立**全新** .venv；在開發者機器上跑會覆蓋"
@@ -654,6 +638,65 @@ _CI_STEP_LOCAL_CARRIER: dict[str, dict[str, str]] = {
             "nightly:sdd_gate@AutoClaude/tools/run_local_nightly.sh（stage 4 sdd_ci_gate）",
         "tools/check_script_parity.py（雙平台腳本對等 + pytest 釘選一致）": "macos_smoke_local.sh [5/7]",
         "tools/check_ntfs_paths.py（NTFS 敵意檔名，全量 tracked 路徑）": "macos_smoke_local.sh [5/7]",
+    },
+    # OI-20261208-015：自 macos-smoke 搬出的 tools/tests 分片 job（沿 windows-unittests 同款登記）。
+    "macos-compat-ci.yml::macos-unittests": {
+        "uses:actions/checkout": f"{_INFRA}: 取原始碼",
+        "Set up Python 3.11": f"{_INFRA}: 準備直譯器",
+        (
+            "tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 "
+            "_THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）"
+        ): (
+            f"{_INFRA}: 裝依賴，非驗證步——本機開發環境早已具備這些相依；"
+            "「CI 有沒有裝」由 tools/tests/test_run_root_unittests.py::"
+            "CiPrereqInstallLockTest 機械看守"
+        ),
+        (
+            "tools/tests 外部工具相依（清單 SSOT＝tools/tests/test_run_root_unittests.py 的 "
+            "_EXTERNAL_TOOL_PREREQS；runner 無此層 fail-fast，漏裝時由 "
+            "ExternalToolPrereqDeclarationTest 多紅一支點名）"
+        ): (
+            f"{_INFRA}: 裝依賴，非驗證步——本機開發環境早已具備 ruff（pre-push 快層"
+            "第 ④ 段本來就要求它）；「CI 有沒有裝」由 "
+            "tools/tests/test_run_root_unittests.py::CiPrereqInstallLockTest::"
+            "test_every_ci_job_running_the_runner_installs_all_external_tools 機械看守"
+        ),
+        (
+            "tools/tests/ 分片（SIGPIPE 回歸鎖 + dev_start.py 平台邏輯；本片只跑 "
+            "AUTOSDD_TEST_SHARD 指定的那一份派工單位）"
+        ): (
+            "nightly:run_root_unittests.py@AutoClaude/tools/run_local_nightly.sh"
+            "（stage 2 root_unittests，不分片）＋ pre-push root-infra leg（不分片）"
+        ),
+        "分片紀錄上傳（供 macos-unittests-census 合併判全集級 skip 判準；紅燈時也要上傳）": (
+            f"{_NO_CARRIER}: actions/upload-artifact 是 GitHub Actions 專屬機制；本機不分片、"
+            "全集級 skip 判準在 runner 內直接判，沒有「跨 runner 合併紀錄」這件事可跑"
+        ),
+        "失敗明細落檔上傳（DEF-200-274 CI 事故：落檔在 runner 臨時工作目錄，job 結束即銷毀）": (
+            f"{_NO_CARRIER}: actions/upload-artifact 是 GitHub Actions 專屬機制，"
+            "本機執行時失敗明細本來就留在磁碟、不會隨 job 結束銷毀，無對應動作可跑"
+        ),
+    },
+    "macos-compat-ci.yml::macos-unittests-census": {
+        "uses:actions/checkout": f"{_INFRA}: 取原始碼",
+        "Set up Python 3.11": f"{_INFRA}: 準備直譯器",
+        (
+            "tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 "
+            "_THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）"
+        ): (
+            f"{_INFRA}: 裝依賴，非驗證步——本機開發環境早已具備這些相依；"
+            "「CI 有沒有裝」由 tools/tests/test_run_root_unittests.py::"
+            "CiPrereqInstallLockTest 機械看守"
+        ),
+        "下載各片紀錄": (
+            f"{_NO_CARRIER}: actions/download-artifact 是 GitHub Actions 專屬機制；本機不分片，"
+            "沒有跨 runner 的分片紀錄可下載"
+        ),
+        "合併各片紀錄並判全集級 skip 判準（tools/shard_census.py）": (
+            "tools/tests/test_suite_shard.py（MergeRecordsTest：缺片／切分摘要不符／交集／"
+            "聯集≠全集四向＋正控組；本機等價判準＝未分片時 run_root_unittests.py 內的"
+            "天花板／M6／豁免表）"
+        ),
     },
     "windows-compat-ci.yml::windows-smoke": {
         "uses:actions/checkout": f"{_INFRA}: 取原始碼",
@@ -803,6 +846,8 @@ _MIN_CI_STEPS = 20
 _MIN_CI_STEPS_BY_SPEC = {
     "windows-compat-ci.yml::windows-unittests": 9,
     "windows-compat-ci.yml::windows-unittests-census": 5,
+    "macos-compat-ci.yml::macos-unittests": 7,
+    "macos-compat-ci.yml::macos-unittests-census": 5,
 }
 
 # 一個 step 起始行：`      - name: …` / `      - uses: …`（steps 清單縮排 6 空格）。
@@ -1174,6 +1219,14 @@ _ACT_NO_LOCAL_RUNNER_JOBS: dict[str, str] = {
     "macos-compat-ci.yml::macos-nightly-full": (
         "runs-on=macos-latest —— 同上。"
         "替代＝mac 真機直接跑 AutoClaude/tools/run_local_nightly.sh"
+    ),
+    "macos-compat-ci.yml::macos-unittests": (
+        "runs-on=macos-latest —— 同上（OI-20261208-015：tools/tests 分片 matrix）。"
+        "替代＝mac 真機直接跑 python3 tools/run_root_unittests.py（不設 AUTOSDD_TEST_SHARD＝全集）"
+    ),
+    "macos-compat-ci.yml::macos-unittests-census": (
+        "runs-on=macos-latest —— 同上（OI-20261208-015：分片彙總）。"
+        "替代＝本機全集單跑 run_root_unittests.py 本身就判全集級 skip 判準，無分片紀錄可合併"
     ),
     "windows-compat-ci.yml::windows-smoke": (
         "runs-on=windows-latest —— act 只起 Linux 容器，Windows runner 無此通道。"
