@@ -690,7 +690,7 @@ class GrowthTripwireTest(_WorkflowTextMixin, unittest.TestCase):
 class NoCiLegRunsTheFullSuiteOnOneRunnerTest(unittest.TestCase):
     """(b) 原「不分片 leg 的全集負載錨點」的結構版（OI-20261208-015，macOS 分片後改守）。
 
-    舊 (b) 以 `_SINGLE_RUNNER_TOTAL_CEILING_S`（全集種子負載 ≤ 29,000 s）守「macOS 單 runner
+    舊 (b) 以單 runner 全集負載錨點（全集種子負載 ≤ 29,000 s）守「macOS 單 runner
     約 24 分、逼近 30 分前紅」；實測證明那個前提失真（最近三次 push 牆鐘 29.4／30.5／33.2 分、
     timeout 35），且它紅時唯一正解是分片而非調高錨點。macOS 分片後 CI 上已沒有任何跑全集的單
     runner leg，負載錨點失去對象；但「負載成長會被機械偵測」的意圖必須保留，拆成兩半：
