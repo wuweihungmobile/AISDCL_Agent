@@ -1871,7 +1871,7 @@ distinct = ['arm_reset', 'disarm', 'escalate', 'patrol', 'probe']   count = 5
 
 **R-4.5.13-5（合法的停與防迴圈）** 合法的停只有：積壓全屬人決／阻塞、額度不許、掌舵者明示停、上下文達硬線或 C 到期（先交棒）。`park --done` 在有可自主積壓時必帶 `--human-stop "<sid> L<行>"`（引用該則真人提示座標），否則 rc 4；該標記須晚於最後一則真人提示才有效。`snooze` 有期限（≤ 7 天）與 WHY。防迴圈：每回合至多一次、同項 3 次、整 session 10 次、真人提示歸零、帳寫不進去視為已達上限；無人窗口全程 no-op（不可 commit，A7 ⏸）。
 
-**R-4.5.13-6（escalated 重驅動；v2.1.37 已實作）** auto／observe 項因 `deferrals_exhausted` 升級者視為「被排隊擠出」而非失敗，互動 session 靜默且額度 CONTINUE 時應重新驅動。〔歷史註記：v2.1.36 時 `drive` 對 `escalated` 不再驅動，依 §16.5 (i) 另案，以 OIR `work` 項（題名以「R-4.5.13-6」起首）登記、由第七類停判準驅動。〕**實作座標（v2.1.37）**：`tools/lib/openitems/requeue.py`（`requeue` 事件＋`kick` 先重驅）、`fold.py`（只接受 `deferrals_exhausted` 升級者）、防迴圈 `max_requeues`（`params.json`）；設計 WorkProgress_Axis_Design §6.6、驗收 TCS-WorkProgress REQ-WP-121。WHY：未實作需求是積壓而非缺陷，積壓權威只認 OIR（R-4.5.13-1）。
+**R-4.5.13-6（escalated 重驅動；v2.1.37 已實作）** auto／observe 項因 `deferrals_exhausted` 升級者視為「被排隊擠出」而非失敗，互動 session 靜默且額度 CONTINUE 時應重新驅動。〔歷史註記：v2.1.36 時 `drive` 對 `escalated` 不再驅動，依 §16.5 (i) 另案，以 OIR `work` 項（題名以「R-4.5.13-6」起首）登記、由第七類停判準驅動。〕**實作座標（v2.1.37）**：`tools/lib/openitems/requeue.py`（`requeue` 事件＋`kick` 先重驅）、`fold.py`（只接受 `deferrals_exhausted` 升級者）、防迴圈 `max_requeues`（`params.json`）；**觸發點＝`openitems kick`**（handoff spawn／keepwarm cap／park done，即主控與人皆離開時），重掛後「互動靜默、額度 CONTINUE」由 run-driver 在執行當下把關；主控仍在線時積壓由第七類停閘看見，不另掛純時間排程（第二叫醒源，設計 §6.6 否決理由）；設計 WorkProgress_Axis_Design §6.6、驗收 TCS-WorkProgress REQ-WP-121。WHY：未實作需求是積壓而非缺陷，積壓權威只認 OIR（R-4.5.13-1）。
 
 **R-4.5.13-7（無人舵手接手閒置主控；登記未實作）** 互動主控已閒置且有可自主積壓、判決 CONTINUE 時，由 AutoClaude 無人窗口接手；範圍與 commit 權限受 §16.2 A7（⏸）約束。現況無 `helm`；另案、分階段；登記載體＝OIR `work` 項（題名以「R-4.5.13-7」起首，於 DEF-200-706 結案同批立案）。
 
