@@ -65,7 +65,7 @@ class _Fence(unittest.TestCase):
         self.tmp = Path(holder.name)
         patcher = mock.patch.dict(os.environ, {
             "AUTOSDD_TRACE_DIR": str(self.tmp / "trace"),
-            "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff"),
+            "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff"), "CLAUDE_PROJECT_DIR": str(self.tmp),
             **hermetic_quota_env(self.tmp),  # Q-E：空快取＋無憑證（真子行程 CLI 不補量真端點）
             **no_claude_procs_child_env(self.tmp)})  # 且數不到本機真在飛的 claude -p
         patcher.start()
@@ -828,7 +828,7 @@ class RealReaderTests(_Fence):
             "measured_at": now.isoformat(timespec="seconds")}, quota_meter.cache_path()))
 
     def _cli(self, *extra: str) -> subprocess.CompletedProcess:
-        env = {**os.environ, "PYTHONUTF8": "1", "CLAUDE_PROJECT_DIR": str(self.tmp)}  # 隔離 OIR 積壓
+        env = {**os.environ, "PYTHONUTF8": "1"}
         return subprocess.run(
             [sys.executable, str(_REPO_ROOT / "tools" / "sessionctl.py"), "watch", "--sid", SID,
              "--projects-dir", str(self.tmp / "projects"), "--poll-sec", "0.2", *extra],
