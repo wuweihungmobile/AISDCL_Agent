@@ -301,7 +301,10 @@ def spawn_markers(fn: ast.AST) -> list[str]:
               and isinstance(n.value, ast.Constant) and n.value.value == 0x10):
             out.append(f"L{n.value.lineno} creationflags=0x10")
         elif isinstance(n, ast.Call):
-            if any(isinstance(a, ast.Constant) and a.value == "--spawn" for a in n.args):
+            # 同一呼叫帶 `--claude <替身>`＝被測碼只能起沙盒家內的假 claude
+            # （`sandbox_real_exe` 圍籬拒沙盒外執行檔、替身不建主控台），非開真窗（RV-AS22）。
+            consts = {a.value for a in n.args if isinstance(a, ast.Constant)}
+            if "--spawn" in consts and "--claude" not in consts:
                 out.append(f"L{n.lineno} --spawn")
             if _call_name(n) == "spawn_resume" or _is_handoff_spawn(n):
                 out.append(f"L{n.lineno} {_call_name(n)}()")

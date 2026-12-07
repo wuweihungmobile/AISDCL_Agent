@@ -499,9 +499,8 @@ class InteractiveWindowEntryLockTest(unittest.TestCase):
         "a.py::resume": "def resume(ctx):\n    park_cli.spawn_resume(sid)\n",
         "a.py::bare_claude": "def bare_claude(ctx):\n    exe = find_claude()\n"
         "    subprocess.Popen([exe, '--model', 'haiku', 'hi'])\n",
-        "a.py::literal_claude": (
-            "def literal_claude(ctx):\n    subprocess.Popen(['claude', 'hi'])\n"
-        ),
+        "a.py::literal_claude": "def literal_claude(ctx):\n"
+        "    subprocess.Popen(['claude', 'hi'])\n",
         "a.py::_helper": "def _helper(sb):\n    subprocess.Popen(['claude', 'hi'])\n",
         "a.py::uses_helper": "def uses_helper(ctx):\n    _helper(ctx.sandbox())\n",
     }
@@ -514,6 +513,7 @@ class InteractiveWindowEntryLockTest(unittest.TestCase):
         "def _h2(sb):\n    open_it(['claude', 'x'], creationflags=CREATE_NEW_CONSOLE)\n"
         "def ok_via_helper(ctx):\n    sb = trusted_sandbox(ctx)\n    _h2(sb)\n"
         "def ok_needle(ctx):\n    for needle in ('--spawn', '--fire'):\n        pass\n"
+        "def ok_fake(ctx):\n    run_cli(sb, 'handoff', '--spawn', p, '--claude', exe)\n"
     )
 
     def test_scan_of_the_real_tree_equals_the_unmigrated_list(self):
