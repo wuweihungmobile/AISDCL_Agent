@@ -20,6 +20,8 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
+import proc_identity
+
 #: 命令列含 sid 之外，行程建立時刻與痕跡記錄 spawn 時刻的容許差（秒；ADR §2.13.6 步驟 2）。
 CREATED_TOLERANCE = 120.0
 SENTINEL_PREFIX = "AutoSDD_Sentinel_"
@@ -151,16 +153,7 @@ def registry_rows(folder: Path | None = None) -> list[dict]:
 
 def created_filetime(pid) -> int | None:
     """行程建立時刻的 FILETIME（GetProcessTimes，只在 Windows；其餘平台或取不到＝`None`）。"""
-    if sys.platform != "win32" or not isinstance(pid, int):
-        return None
-    from . import winproc  # noqa: PLC0415 — lazy
-
-    api = winproc.WinApi()
-    handle = api.open(pid)
-    try:
-        return api.created(handle)
-    finally:
-        api.close(handle)
+    return proc_identity.created_filetime(pid)  # 判準單一家（autopilot 鎖共用）
 
 
 def _stamp_matches(row: dict, exact: int | None, cim: int | None) -> bool:

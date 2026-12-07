@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import endurance_env
+import proc_identity
 import resume_route
 import sandbox_scope
 
@@ -326,16 +327,7 @@ def _alive(pid) -> bool:
     """行程還活著嗎（只在 Windows 實作；其餘平台本來就不會走到 spawn）。"""
     if sys.platform != "win32" or not isinstance(pid, int):
         return False
-    import ctypes  # noqa: PLC0415
-
-    kernel = ctypes.windll.kernel32
-    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return False
-    code = ctypes.c_ulong()
-    ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
-    kernel.CloseHandle(handle)
-    return bool(ok) and code.value == 259  # STILL_ACTIVE
+    return proc_identity.pid_alive(pid)  # 判準單一家（autopilot 鎖共用）
 
 
 def _disarm_sentinel(sid: str) -> int:

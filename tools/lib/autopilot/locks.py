@@ -31,10 +31,10 @@ class RepoLock:
             raw = self.path.read_text(encoding="utf-8")
             fields = dict(ln.split("=", 1) for ln in raw.splitlines() if "=" in ln)
             pid = int(fields["pid"])
-            from lib.sessionctl import holder  # noqa: PLC0415 — tools/lib 在 sys.path（入口載入）
+            import proc_identity  # noqa: PLC0415 — tools/lib 在 sys.path（入口載入）
 
-            row = {"pid": pid, "proc_start": fields.get("start", "")}
-            return "" if holder.is_live(row) else raw.strip().replace("\n", " ")
+            alive = proc_identity.same_process(pid, fields.get("start", ""))
+            return "" if alive else raw.strip().replace("\n", " ")
         except (OSError, ValueError, KeyError, ImportError):
             return ""
 
@@ -66,9 +66,9 @@ class RepoLock:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(f"pid={os.getpid()}\n")
                 try:  # 建立時間記號：pid 被重用時才認得出持有者已換人
-                    from lib.sessionctl import holder  # noqa: PLC0415
+                    import proc_identity  # noqa: PLC0415
 
-                    fh.write(f"start={holder.start_token(os.getpid()) or ''}\n")
+                    fh.write(f"start={proc_identity.start_token(os.getpid()) or ''}\n")
                 except ImportError:
                     pass
             self.held = True

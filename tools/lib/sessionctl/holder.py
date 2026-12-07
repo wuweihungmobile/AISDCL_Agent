@@ -11,47 +11,24 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from pathlib import Path
 
 import endurance_env
+import proc_identity
 
-from . import procstop, qw_schema
+from . import qw_schema
 
 SCHEMA = "autosdd.keepwarm.holder/1"
 
 
 def pid_alive(pid) -> bool:
-    """Windows 沿 `handoff._alive`；其他平台 `os.kill(pid, 0)`（sys.platform 守衛內）。"""
-    if sys.platform == "win32":
-        from . import handoff  # noqa: PLC0415 — lazy：handoff 的依賴面大，只有 Windows 判活才付
-
-        return handoff._alive(pid)
-    if not isinstance(pid, int) or pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True  # PermissionError 等：行程存在
-    return True
+    """判準單一家＝`lib/proc_identity.py`（autopilot 鎖共用，不得在此另寫一份）。"""
+    return proc_identity.pid_alive(pid)
 
 
 def start_token(pid) -> str | None:
-    """行程建立時間的字串記號：Windows＝GetProcessTimes FILETIME；POSIX＝`ps -o lstart=`。
-    取不到 ⇒ `None`（呼叫端不比對，退回只看 pid 存在）。"""
-    if not isinstance(pid, int) or pid <= 0:
-        return None
-    if sys.platform == "win32":
-        stamp = procstop.created_filetime(pid)
-        return None if stamp is None else str(stamp)
-    try:
-        proc = procstop.default_runner(["ps", "-o", "lstart=", "-p", str(pid)])
-    except (OSError, ValueError):
-        return None
-    text = (proc.stdout or "").strip()
-    return text if proc.returncode == 0 and text else None
+    """行程建立時間記號；判準單一家＝`lib/proc_identity.py`。取不到 ⇒ `None`。"""
+    return proc_identity.start_token(pid)
 
 
 def path(sid: str, *, write: bool = False) -> Path:
@@ -70,11 +47,8 @@ def read(sid: str) -> dict | None:
 
 def is_live(row: dict | None, *, alive=pid_alive, token=start_token) -> bool:
     """記錄指向的行程還是**同一個**行程：pid 存在且（記錄有建立時間 ∧ 現在也取得到 ⇒ 必須相等）。"""
-    if row is None or not alive(row["pid"]):
-        return False
-    stored = row.get("proc_start")
-    now = token(row["pid"]) if isinstance(stored, str) and stored else None
-    return now is None or now == stored
+    return row is not None and proc_identity.same_process(
+        row["pid"], row.get("proc_start"), alive=alive, token=token)
 
 
 def live_other(sid: str, pid: int, *, alive=pid_alive, token=start_token) -> dict | None:

@@ -1090,5 +1090,43 @@ class DeadLockAndPatrolWritesE2ETest(unittest.TestCase):
         self.assertIn("MERGE_VERDICT=dirty", self._drive(repo, home))
 
 
+class ProcIdentityTest(unittest.TestCase):
+    """`tools/lib/proc_identity.py`：autopilot 鎖與 sessionctl.holder 共用的行程身分判準。
+    意圖（Rule 9）：判準只留一份；真子行程活著判活、結束判死、記號不符即「被重用」。"""
+
+    def test_real_child_alive_then_dead_and_token_mismatch_means_reuse(self) -> None:
+        import proc_identity as pi
+
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        token = pi.start_token(child.pid)
+        self.assertTrue(pi.pid_alive(child.pid))
+        self.assertTrue(pi.same_process(child.pid, token))
+        if token:  # 取得到建立時間的平台才有「重用」這一格
+            self.assertFalse(pi.same_process(child.pid, token + "x"))
+        child.kill()
+        child.wait()
+        self.assertFalse(pi.pid_alive(child.pid))
+        self.assertFalse(pi.same_process(child.pid, token))
+
+    def test_garbage_pid_is_dead_and_missing_token_falls_back_to_alive(self) -> None:
+        import proc_identity as pi
+
+        for bad in (None, 0, -1, "7"):
+            self.assertFalse(pi.pid_alive(bad))
+            self.assertIsNone(pi.start_token(bad))
+        self.assertTrue(pi.same_process(os.getpid(), ""))
+
+    def test_holder_and_procstop_delegate_to_the_single_implementation(self) -> None:
+        import proc_identity as pi
+
+        from lib.sessionctl import holder, procstop
+
+        self.assertEqual(holder.start_token(os.getpid()), pi.start_token(os.getpid()))
+        self.assertEqual(procstop.created_filetime(os.getpid()), pi.created_filetime(os.getpid()))
+        self.assertTrue(holder.pid_alive(os.getpid()))
+
+
 if __name__ == "__main__":
     unittest.main()
