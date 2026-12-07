@@ -422,3 +422,8 @@
 {"ev":"convert","id":"OI-20261120-009","by":"sid:8636385a-a6eb-4e2f-a230-3cad8f3f1cfb","kind":"human","why":"DEF-200-706 資料遷移：舊人決項補理由類別（內容確屬人在場目視或外部判斷）","human_reason":"eyes","ts":"2026-12-07T15:06:40+08:00"}
 {"ev":"convert","id":"OI-20261206-001","by":"sid:8636385a-a6eb-4e2f-a230-3cad8f3f1cfb","kind":"human","why":"DEF-200-706 資料遷移：舊人決項補理由類別（內容確屬人在場目視或外部判斷）","human_reason":"eyes","ts":"2026-12-07T15:06:41+08:00"}
 {"ev":"convert","id":"OI-20261120-010","by":"sid:8636385a-a6eb-4e2f-a230-3cad8f3f1cfb","kind":"human","why":"DEF-200-706 資料遷移：舊人決項補理由類別（內容確屬人在場目視或外部判斷）","human_reason":"eyes","ts":"2026-12-07T15:06:41+08:00"}
+{"ev":"claim","id":"OI-20261206-002","by":"sid:f134d675-8a54-4228-8524-874404b23ede","ts":"2026-12-07T16:53:38+08:00"}
+{"ev":"claim","id":"OI-20261207-001","by":"sid:f134d675-8a54-4228-8524-874404b23ede","ts":"2026-12-07T16:53:48+08:00"}
+{"ev":"claim","id":"OI-20261207-007","by":"sid:f134d675-8a54-4228-8524-874404b23ede","ts":"2026-12-07T16:53:49+08:00"}
+{"ev":"open","id":"OI-20261207-010","by":"sid:f134d675-8a54-4228-8524-874404b23ede","title":"realverify 沙盒在無 .venv 的 worktree 執行時 hook 載具缺席卻靜默 fail-open（假紅／假綠），須 fail-loud","source":"docs/06_quality/RealVerify_Result_Ledger.md（RV-AS03／08／16 2026-12-07T08:24～25Z fail 列；主線同案 pass 列 38d9a730）","scope":"tools/lib/realverify/sandbox.py","kind":"work","ts":"2026-12-07T16:54:30+08:00"}
+{"ev":"claim","id":"OI-20261207-010","by":"sid:f134d675-8a54-4228-8524-874404b23ede","ts":"2026-12-07T16:54:35+08:00"}
