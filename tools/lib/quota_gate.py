@@ -1141,16 +1141,16 @@ def quota_gate(payload: dict, *, blocking, latch_read, latch_write,
     # ⇒ 兩個條件互斥，先後不影響任何一條路。併成一道是為了不多佔 tier 餘裕（本檔只剩
     # 2 行），而語意上它們確實是同一件事：**這一次不是「派發邊緣」，所以沒有帳要記、
     # 也沒有節流要擋**——派發帳只屬於 PreToolUse 那一刻（見本函式 docstring）。
-    if verdict is not None and verdict.action != "CONTINUE" and event == "PreToolUse":
-        sys.stderr.write(quota_ruling.block_message(verdict, tool))  # QVD C1
-        return 2
     if verdict is not None:  # AC-QV-01g：派發帳與判決行同一 cap（free 帶 None ⇒ max_fanout）
-        decision = replace(decision, cap=verdict.cap)
+        decision = replace(decision, cap=verdict.cap)  # 判決非 CONTINUE ⇒ cap 恆 0、不會 None
     cap = decision.cap
     if cap is None or event != "PreToolUse":
         return 0
-    if tool in WEB_READ_TOOLS and cap > 0:
-        return 0  # DEF-200-590：不記帳、不比 cap（halt 已在上面擋；cap=0 落到下面照擋）
+    if tool in WEB_READ_TOOLS and (cap > 0 or (verdict and verdict.action != "HALT_WEEKLY")):
+        return 0  # DEF-200-590：不記帳、不比 cap；判決只擋派工（在飛照跑），halt 帶在上面擋
+    if verdict and verdict.action != "CONTINUE":  # QVD C1：在 PostToolUse／網頁豁免之後
+        sys.stderr.write(quota_ruling.block_message(verdict, tool))
+        return 2
     quota_rush.log_floor(decision, now)  # §2.15：只在派發邊緣落一列（M-P4 分子；失敗吞掉）
     root = fanout_ledger_path()
     # 🔴 R82 訂正判準（舊版是「只要不是 normal 帶就擋 Workflow」）：那條在新階梯下會讓

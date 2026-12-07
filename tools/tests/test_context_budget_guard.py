@@ -10441,7 +10441,7 @@ class WebReadsAreNotDispatchesTest(unittest.TestCase):
                           "transcript_path": self.transcript}, self.tmp)[0]
 
     def test_many_web_reads_in_the_throttle_band_are_never_denied_nor_booked(self) -> None:
-        _quota_cache(self.tmp, 75.0)
+        _quota_cache(self.tmp, 85.0)  # PARK 帶：C1 判決只擋派工，在飛代理讀網頁照放
         codes = [self._call(t) for t in ("WebFetch", "WebSearch") * 6]
         self.assertEqual(codes, [0] * 12, "網頁讀取被當成扇出擋下")
         live = qg.live_dispatches(self.tmp / qg.FANOUT_LEDGER_NAME,
@@ -10455,7 +10455,7 @@ class WebReadsAreNotDispatchesTest(unittest.TestCase):
         self.assertEqual(self._call("Agent"), 0, "WebFetch 吃掉了 Agent 的名額")
 
     def test_exhausted_agent_budget_does_not_block_web_reads(self) -> None:
-        _quota_cache(self.tmp, 75.0)
+        _quota_cache(self.tmp, 85.0)  # Agent 被 C1 判決擋（rc 2）後，WebFetch 仍放行
         for _ in range(20):
             if self._call("Agent") == 2:
                 break
