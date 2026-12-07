@@ -90,10 +90,32 @@ sys.exit(0)
 _DROP_ENV = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_DIR", "AUTOSDD_UNATTENDED")
 
 
-def venv_python() -> str:
-    """hook 載具：Windows 用 pythonw（與根 settings 同形，零視窗），POSIX 用 .venv/bin/python。"""
-    cand = REPO / ".venv" / "Scripts" / "pythonw.exe" if os.name == "nt" else REPO / ".venv" / "bin" / "python"  # noqa: E501
-    return str(cand)
+def _carrier_under(root: Path) -> Path:
+    return root / ".venv" / ("Scripts/pythonw.exe" if os.name == "nt" else "bin/python")
+
+
+def venv_python(repo: Path | None = None) -> str:
+    """hook 載具：Windows 用 pythonw（與根 settings 同形，零視窗），POSIX 用 .venv/bin/python。
+
+    WHY 驗存在（OI-20261207-010）：Claude Code 對 exec form 載具解析不到時 **fail-open**（只記 ERROR、
+    工具照跑）⇒ 沙盒內全部 hook 靜默失效，正控案例假紅、「不該擋」的負控案例**假綠**。
+    linked worktree 沒有自己的 `.venv` 時退主工作樹的（只有直譯器共用；hook 腳本仍由被測 worktree 的
+    絕對路徑載入，守衛判準照被測碼跑）。兩處皆無 ⇒ 以 `EnvMissing` 大聲失敗（runner 判 env、rc 2、入帳）。"""  # noqa: E501
+    from .driver import EnvMissing  # noqa: PLC0415 — driver→sandbox 會成環
+
+    repo = REPO if repo is None else repo
+    own = _carrier_under(repo)
+    if own.is_file():
+        return str(own)
+    main = _carrier_under(main_checkout_root(repo))
+    if main.is_file():
+        return str(main)
+    raise EnvMissing(
+        f"hook 載具不存在：{own}（主工作樹亦無：{main}）。"
+        "Claude Code 對解析不到的 exec form 載具會 fail-open"
+        "（hook 靜默失效、判定不可信），故拒跑。"
+        "修法：在主工作樹跑 dev_start 建 `.venv`，"
+        "或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。")
 
 
 def slug_of(path: Path | str) -> str:

@@ -463,6 +463,53 @@ class MainCheckoutRootTest(unittest.TestCase):
                            check=True, capture_output=True)
 
 
+class VenvPythonCarrierTest(unittest.TestCase):
+    """sandbox.venv_python：載具缺席必須大聲（CC 對解析不到的 exec form 載具 fail-open，
+    hook 靜默失效 ⇒ 負控假綠）；linked worktree 無自己的 .venv 時退主工作樹的直譯器。"""
+
+    @staticmethod
+    def _carrier(root: Path) -> Path:
+        from lib.realverify.sandbox import _carrier_under  # noqa: PLC0415
+        return _carrier_under(root)
+
+    def _repo_with_worktree(self, d: str) -> tuple[Path, Path]:
+        main, wt = Path(d).resolve() / "main", Path(d).resolve() / "wt"
+        main.mkdir()
+        git = ["git", "-c", "user.email=a@b.c", "-c", "user.name=t"]
+        for argv in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"],
+                     ["worktree", "add", "-q", str(wt)]):
+            subprocess.run([*git, "-C", str(main), *argv], check=True, capture_output=True)
+        return main, wt
+
+    def test_no_carrier_anywhere_fails_loudly_as_env_missing(self):
+        from lib.realverify.sandbox import venv_python  # noqa: PLC0415
+        with tempfile.TemporaryDirectory() as d:
+            main, wt = self._repo_with_worktree(d)
+            with self.assertRaises(EnvMissing) as cm:
+                venv_python(wt)
+            self.assertIn("fail-open", str(cm.exception))
+            self.assertIn(str(self._carrier(wt)), str(cm.exception))
+
+    def test_worktree_without_venv_borrows_the_main_checkout_interpreter(self):
+        from lib.realverify.sandbox import venv_python  # noqa: PLC0415
+        with tempfile.TemporaryDirectory() as d:
+            main, wt = self._repo_with_worktree(d)
+            self._carrier(main).parent.mkdir(parents=True)
+            self._carrier(main).write_text("", encoding="utf-8")
+            self.assertEqual(venv_python(wt), str(self._carrier(main)))
+            self._carrier(wt).parent.mkdir(parents=True)  # 自己有載具時優先用自己的
+            self._carrier(wt).write_text("", encoding="utf-8")
+            self.assertEqual(venv_python(wt), str(self._carrier(wt)))
+
+    def test_missing_carrier_is_an_env_verdict_not_pass_or_fail(self):
+        from lib.realverify.sandbox import venv_python  # noqa: PLC0415
+        with tempfile.TemporaryDirectory() as d:
+            c = rv_cases.Case("RV-X", "hooks", lambda ctx: venv_python(Path(d)))
+            out = runner.run_case(c)
+        self.assertEqual(out.status, "env")
+        self.assertIn("fail-open", out.detail)
+
+
 class RegistryTest(unittest.TestCase):
     def test_discovered_cases_are_all_listed_in_protocol_json(self):
         reg = rv_cases.discover()

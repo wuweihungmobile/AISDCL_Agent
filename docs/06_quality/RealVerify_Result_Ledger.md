@@ -572,3 +572,6 @@
 | 2026-12-07T08:24:30Z | RV-AS03 | fail | 1 | RV-AS03 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS03_20261207T162424 | 22 | RV-AS03 | 122b85e0a387d974 |
 | 2026-12-07T08:24:57Z | RV-AS08 | fail | 1 | RV-AS08 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS08_20261207T162450 | 26 | RV-AS08 | e4578ab7d1c4b88c |
 | 2026-12-07T08:25:22Z | RV-AS16 | fail | 1 | RV-AS16,sched-leak:sid:adce2a81-e470-4239-bbb4-25585ddab8e3 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS16_20261207T162515 | 24 | RV-AS16 | 35d52482ca53aa84 |
+| 2026-12-07T08:56:16Z | RV-AS03 | fail | 1 | RV-AS03 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-AS03_20261207T165610 | 24 | RV-AS03 | 8f54017d70b7be88 |
+| 2026-12-07T08:57:59Z | RV-AS03 | pass | 1 | - | RV-AS03 629f62a0 阻斷 1 次；629f62a0-545b-4a09-8c10-1dd8b14a645c_20261207T085740Z.dispatch-1.json prompt 逐字相符；plan=boundary | 41 | RV-AS03 | b690fa70a223c57c |
+| 2026-12-07T10:18:09Z | RV-AS03 | pass | 1 | - | RV-AS03 d9abe83e 阻斷 1 次；d9abe83e-39f1-44a7-a7c6-02e93b515d49_20261207T101752Z.dispatch-1.json prompt 逐字相符；plan=boundary | 43 | RV-AS03 | 0e3728d5663778b8 |
