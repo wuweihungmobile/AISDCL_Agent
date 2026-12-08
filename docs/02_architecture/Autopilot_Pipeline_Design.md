@@ -1,6 +1,7 @@
 # 自動駕駛開發管線設計（Autopilot Pipeline Design）
 
 - 版本：v1.3（SD-3，2026-11-25；依 QA 第三輪 FAIL〔P2×2、P3×4〕修訂；規格階段，實作未開始）。v1.0（SD-0）→ v1.1 的逐條處置見 §17；v1.1 → v1.2 見 §18；v1.2 → v1.3 見 §19。v1.5（2026-12-08）：步驟 0 死者鎖接管＋例行寫入白名單補齊 SI 觀察帳本與四問答案檔（OI-20261208-005／006）。
+- 版本註記（v1.5，2026-12-08，OI-20261208-019）：步驟 5 候選紅（`red`／`carrier_divergence`）時，在 clone 刪除前把 `<clone>/tools/.last_failure_*.log` 與本次 `suite-<stamp>.log` 複製到 `~/.autosdd/autopilot/failure-evidence-<stamp>/`（套件 `tools/lib/autopilot/failure_evidence.py`），末行與 `merge.jsonl` 的 `end` 列追加 `evidence=<目錄> failed_count=<N> failed_tests=<前 5 個以 | 連接>`（只追加欄位、舊消費端不受影響；取證失敗不改判決）。WHY：失敗測試名原本隨 clone 消失，只能重跑 20 分鐘全套，非決定性翻紅的成因永久不可知。
 - 立案：掌舵者 2026-11-25 原文「以後這種不用詢問, 我要達到是真正的自動駕駛開發, 若無法達到這個目標, 請派出Architect / SA / SD / QA 四方專家進行規劃，分析，設計，實作，與獨立審查,請確認以上功能都已經解決完備！」；授權最佳化、不顧成本的方案由主控代決。
 - 上游：AP-A Architect＋SA 報告（sid `406454ea-91fc-4481-9c11-b28ed7d9e95f` scratchpad `ap_arch_report.md`，CLOSE 窗口轉存證據檔）。PRD 只收本檔 §7（詢問類別閘）與 §8（舊視窗）兩項＝`docs/01_requirements/AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md` §4.5.12（R-4.5.12-1～5，及其【v2.1.29 勘誤】）與 §16.6 2026-11-25 第二列；其餘（合入、推送、帳本棘輪、CI 等待、測試圍籬）屬開發管線，只住本檔。
 - 架構決策：合入管線的驗證載具與 harness 內建隔離的使用，由 `docs/04_planning/ADR/ADR-XPLAT-018-autopilot-merge-carrier.md` 定案（**部分取代** ADR-XPLAT-006 §7 兩列與爭點 4 的裁決，逐條回應見該 ADR）。
@@ -225,7 +226,7 @@ python tools/autopilot.py push [--dry-run]
 
 | 內容 | 落點 | SSOT §2 對應 | 備註 |
 |---|---|---|---|
-| 合入／推送判準 | 新套件 `tools/lib/autopilot/`（`__init__.py`、`merge.py`、`carrier.py`、`pushgate.py`、`ledgersplit.py`、`locks.py`、`outcome.py`） | 函式庫列（兩支以上檔 ⇒ 第一天成套件） | 不 import 其他套件；判決以子行程呼叫 `tools/sessionctl.py quota --json` 取得（走資料）。`outcome.py`＝`MERGE_VERDICT`／`PUSH_VERDICT` 末行組字（v1.0 名 `verdict.py`，改名以免與 `quota_ruling`、`qw_verdict` 混淆，F-26）；`carrier.py`＝§3.2 步 4.5 的 clone、連結與自證 |
+| 合入／推送判準 | 新套件 `tools/lib/autopilot/`（`__init__.py`、`merge.py`、`carrier.py`、`pushgate.py`、`ledgersplit.py`、`locks.py`、`outcome.py`） | 函式庫列（兩支以上檔 ⇒ 第一天成套件） | 不 import 其他套件；判決以子行程呼叫 `tools/sessionctl.py quota --json` 取得（走資料）。`failure_evidence.py`＝紅燈失敗明細保全（v1.5）；`outcome.py`＝`MERGE_VERDICT`／`PUSH_VERDICT` 末行組字（v1.0 名 `verdict.py`，改名以免與 `quota_ruling`、`qw_verdict` 混淆，F-26）；`carrier.py`＝§3.2 步 4.5 的 clone、連結與自證 |
 | 指令入口 | 新 `tools/autopilot.py`（`merge`／`push`；薄殼） | 指令入口列 | 指令字面寫進本檔後即對外契約 |
 | 推送範圍棘輪 | 既有 `tools/lib/ledger_closing_guards.py` | 存量扁平（缺陷帳本家族） | — |
 | 治理閘逃生口述詞 | 新扁平 `tools/lib/human_escape.py`（`honored()`、`HUMAN_ONLY_ESCAPES`） | 函式庫：單檔共用工具（`human` 前綴 1 支） | 守衛面（CLOSE 加入根 CLAUDE.md〈守衛面准入〉清單） |

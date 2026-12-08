@@ -20,6 +20,7 @@ from lib import link_safe_remove
 
 from . import carrier as cr
 from . import outcome
+from .failure_evidence import preserve_failure_evidence
 from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
 from .locks import SUITE_TIMEOUT_SECONDS, RepoLock
 
@@ -375,10 +376,13 @@ def _run(
     # 5 候選全套
     cand = suite(clone, env, scope_stdin, state / f"suite-{stamp}.log")
     if cand.rc != 0:
+        # OI-20261208-019：clone 隨後會被刪，失敗明細要先搬到持久痕跡目錄並把測試名附進末行
+        found = preserve_failure_evidence(clone, state, stamp, state / f"suite-{stamp}.log")
+        proof = found.verdict_fields()
         extra = [leg for leg in cand.red_legs if leg not in base_red]
         if base_red and not extra:
-            return done("carrier_divergence", [cand.tail], legs="|".join(base_red))
-        return done("red", [cand.tail], legs="|".join(extra or cand.red_legs))
+            return done("carrier_divergence", [cand.tail], legs="|".join(base_red), **proof)
+        return done("red", [cand.tail], legs="|".join(extra or cand.red_legs), **proof)
     if os.path.exists(clone / ".env"):
         outcome.trace(home, branch=branch, step="clone_env_written")
     # 6 ff
