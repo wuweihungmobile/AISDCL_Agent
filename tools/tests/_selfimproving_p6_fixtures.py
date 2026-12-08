@@ -594,8 +594,8 @@ def clean_lines(nonce: str, snap: Path, answer: str = "{}") -> list[dict]:
 @contextlib.contextmanager
 def claude_home(repo: Path, sid: str, agents: dict, *, model: str | None = "sonnet",
                 folder: str = "subagents"):
-    """`CLAUDE_CONFIG_DIR` 下造 projects/<slug>/<sid>/<folder>/agent-<id>.jsonl。"""
-    root = Path(tempfile.mkdtemp(prefix="si_ch_"))
+    """`CLAUDE_CONFIG_DIR` 下造 projects/<slug>/<sid>/<folder>/agent-<id>.jsonl（根放磁碟機根）。"""
+    root = Path(tempfile.mkdtemp(prefix="si_home_", dir=repo.anchor if os.name == "nt" else None))
     base = root / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve())) / sid / folder
     try:
         worst = max((len(str(base / f"agent-{a}.meta.json")) for a in agents), default=0)
