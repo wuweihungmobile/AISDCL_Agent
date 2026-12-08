@@ -624,7 +624,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 687,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10459,
+    "test_adr_xplat001_c1c2_lock.py": 10499,
     "test_apply_lock.py": 475,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -3846,6 +3846,13 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "加本檔自身漂移 +10，"
      "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
+    ("R214", 204424, 204464, +40,  # round-label-ok oi026
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百三十七列（OI-20261208-026：重釘草稿印的 "
+     "_REPIN_LOG_FROZEN_PREFIX_LEN 在新列已貼或乾淨 HEAD 時不再多算一列）："
+     "本檔 repin_prefix_len_after_append 與回歸鎖自身漂移（見下方逐檔清單），"
+     "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
+     "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
 )
 
 
@@ -3947,7 +3954,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (75912, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (75952, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4099,6 +4106,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百三十四列（oi019，OI-20261208-019：autopilot merge 紅燈保全失敗明細）+125＝75833。"
         "第一百三十五列（oi018，OI-20261208-018：解除 wastecensus 越界）+6＝75839。"
         "第一百三十六列（oi024，OI-20261208-024：waste_census 空母體）+73＝75912。"
+        "第一百三十七列（oi026，OI-20261208-026 重釘草稿前綴長度）+40＝75952。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4884,6 +4892,10 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
      "RV-WP71 S4U 無人身分額度取數載具自測：回歸鎖軌本輪已申報至上限，"
      "本列申報 0、全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md "
      "尾端 R214 標記行。"),
+    ("R214", 0,  # round-label-ok oi026lane
+     "重釘草稿前綴長度不多算一列的回歸鎖：回歸鎖軌本輪已申報至上限，"
+     "本列申報 0、全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md "
+     "尾端 R214 標記行。"),
 )
 
 #: 生效輪次＝落地輪（R116）之後的下一輪。**只准調大**——它閘的是一條**減免軌**： round-label-ok
@@ -5059,10 +5071,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 483
+_REPIN_LOG_FROZEN_PREFIX_LEN = 484
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "114ae6f4f0d51942985de3f5cac793ac92b71c1bbee2638353b67ff699ef8fe4")
+    "12956d72d450f5fb52a1e0e6d30a06fdf9104c75e6e78e82c451a6e9219e2530")
 
 
 def repin_log_history_digest(
@@ -5388,6 +5400,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "b9d0577dc6f3", "ba1824d0487f", "DEF-200-706"),  # round-label-ok oi019ledger
     ("R214", "ba1824d0487f", "5d214372c8a5", "DEF-200-706"),  # round-label-ok oi018ledger
     ("R214", "5d214372c8a5", "114ae6f4f0d5", "DEF-200-702"),  # round-label-ok oi024ledger
+    ("R214", "114ae6f4f0d5", "12956d72d450", "DEF-200-706"),  # round-label-ok oi026ledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
@@ -9889,6 +9902,21 @@ def guard_line_composition() -> dict[str, tuple[int, int]]:
     return out
 
 
+def repin_prefix_len_after_append(log: tuple, old: int, new: int, has_drift: bool) -> int:
+    """草稿印的 `_REPIN_LOG_FROZEN_PREFIX_LEN`：新列「已貼」時不再多算一列（OI-20261208-026）。
+
+    修前成因：一律印 `len(log) + 1`，只對「新列尚未貼」成立；新列貼上後重跑（本工具自己的
+    指示）或乾淨 HEAD 上，印值恆比 `test_the_frozen_prefix_covers_every_row_this_round`
+    要的 `len(log)` 多一，照貼即紅。判準＝稽核列鏈尾的結果值等於現況總額 ⇒ 該列已在表內。
+    淨額為 0 且有逐檔漂移時鏈尾必然也等於現況，但那一列確實尚待追加，故仍加一。
+    """
+    if not log:
+        return 1
+    if new == old:
+        return len(log) + 1 if has_drift else len(log)
+    return len(log) if log[-1][2] == new else len(log) + 1
+
+
 def _print_guard_lines() -> None:
     """印出可直接貼回 `_FROZEN_GUARD_LINES` 的 dict 字面 ＋ 淨額 ＋ 稽核列草稿。
 
@@ -9915,7 +9943,7 @@ def _print_guard_lines() -> None:
     print(f'# _GUARD_LINES_REPIN_LOG 新列：("R<n>", {old}, {new}, {new - old:+d}, "<理由>"),')
     # append-only 的機械面（R79）：草稿一律以「追加那一列之後」的狀態算——
     # 前綴涵蓋含新列在內的全部列，指紋即該張表的指紋。追加後照貼這兩行即可。
-    after = len(_GUARD_LINES_REPIN_LOG) + 1
+    after = repin_prefix_len_after_append(_GUARD_LINES_REPIN_LOG, old, new, bool(drift))
     print(f"# _REPIN_LOG_FROZEN_PREFIX_LEN = {after}  # 追加新列後的總列數")
     print("#   （下面這個 sha 要在**貼上新列之後**重跑本指令才算得出來；"
           "本次印的是尚未追加時的值）")
@@ -10155,6 +10183,18 @@ class TestObservationColumnsAreDisplayOnly(unittest.TestCase):
         with redirect_stdout(buf):
             _print_guard_lines()
         self.assertIn("[觀測欄][D-4]", buf.getvalue())
+
+    def test_printed_prefix_len_matches_the_value_the_lock_demands_on_clean_head(self) -> None:
+        """OI-20261208-026：乾淨 HEAD 上印值必須等於釘住值；新列已貼／未貼各算對一次。"""
+        total = sum(_FROZEN_GUARD_LINES.values())
+        self.assertEqual(
+            repin_prefix_len_after_append(_GUARD_LINES_REPIN_LOG, total, total, False),
+            _REPIN_LOG_FROZEN_PREFIX_LEN, "乾淨 HEAD：印值必須等於釘住值，不得多算一列")
+        log = (("Ra", 0, 10, 10, "x"), ("Rb", 10, 15, 5, "x"))
+        self.assertEqual(repin_prefix_len_after_append(log, 15, 20, False), 3, "新列未貼")
+        self.assertEqual(repin_prefix_len_after_append(log, 10, 15, True), 2, "新列已貼")
+        self.assertEqual(repin_prefix_len_after_append(log, 15, 15, True), 3, "淨額 0 有漂移")
+        self.assertEqual(repin_prefix_len_after_append(log, 15, 15, False), 2, "無需重釘")
 
     def test_the_observation_line_does_not_gate_anything(self) -> None:
         """反 vacuity：`guard_line_composition()` 只能被 `_print_guard_lines()` 消費——
