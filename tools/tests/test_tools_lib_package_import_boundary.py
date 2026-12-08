@@ -41,9 +41,6 @@ _BASELINE: frozenset[tuple[str, str]] = frozenset({
     ("realverify/leases_discover.py", "sessionctl"),
     ("realverify/s4u_pace_job.py", "openitems"),
     ("sessionctl/owned.py", "selfimproving"),
-    ("wastecensus/report.py", "sessionctl"),
-    ("wastecensus/supervision.py", "sessionctl"),
-    ("wastecensus/supervision_load.py", "sessionctl"),
 })
 
 #: 具名單向例外（OI-20261208-025 主控代決，SSOT 第 30 行禁令旁同文）。

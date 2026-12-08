@@ -20,7 +20,7 @@ import resume_route
 import unattended_authz  # DEF-200-575：harness 背景等待上限的唯一家
 
 # 門檻鍵名與 threshold() 住扁平單檔（OI-20261208-018：wastecensus 也要取）；此處原名重新匯出
-from session_switch_thresholds import (  # noqa: F401
+from switch_thresholds import (  # noqa: F401
     _DOWNWARD_ONLY,
     AGENT_TOKENS_KEY,
     HANDOFF_TTL_KEY,
@@ -143,7 +143,7 @@ def choose_resume_route(claude: str, session_id: str, transcript: Path | None,
 
 
 # ───────────────────────── WP1（D2）：成本選路——量「續跑成本」不量檔案大小（ADR §2.13.2）
-#: 門檻鍵名與 `threshold()` 取值住扁平單檔 `session_switch_thresholds`（匯入見檔頭）。
+#: 門檻鍵名與 `threshold()` 取值住扁平單檔 `switch_thresholds`（匯入見檔頭）。
 #: 退役鍵→一句理由。有設值時 `retired_notes` 出聲「已退役」，不生效、不拋（舊 .env 不會因此壞掉）。
 RETIRED_KEYS = {R1_KEY: "25 萬不再換窗，換窗只看硬線 AUTOSDD_SWITCH_HARD_CTX_TOKENS",
                 R3_KEY: "改由 F4 成本選路取代，見 costmodel.fresh_is_cheaper"}

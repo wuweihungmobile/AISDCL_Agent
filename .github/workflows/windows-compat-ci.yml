@@ -240,7 +240,7 @@ on:
       - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/link_safe_remove.py"  # junction-safe worktree 移除唯一入口（DEF-200-702）：tools/tests/test_link_safe_remove.py 消費
       - "tools/lib/proc_identity.py"  # 行程身分判準單一家（OI-20261208-005）：tools/tests/test_autopilot_merge.py 消費
-      - "tools/lib/session_switch_thresholds.py"  # 換 session／監督門檻鍵與 threshold()（OI-20261208-018）：sessionctl.switch 重新匯出，tools/tests 消費
+      - "tools/lib/switch_thresholds.py"  # 換 session／監督門檻鍵與 threshold()（OI-20261208-018）：sessionctl.switch 重新匯出，tools/tests 消費
       - "tools/lib/supervision_command_patterns.py"  # watch／keepwarm 背景 shell 指令字樣（OI-20261208-018）：sessionctl.roster 重新匯出，tools/tests 消費
       - "tools/autopilot.py"  # autopilot 入口薄殼
       - "tools/lib/realverify/**"  # realverify（真機自驗載具）：tools/tests/test_realverify_lib.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
@@ -773,7 +773,7 @@ on:
       - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/link_safe_remove.py"  # junction-safe worktree 移除唯一入口（DEF-200-702）：tools/tests/test_link_safe_remove.py 消費
       - "tools/lib/proc_identity.py"  # 行程身分判準單一家（OI-20261208-005）：tools/tests/test_autopilot_merge.py 消費
-      - "tools/lib/session_switch_thresholds.py"  # 換 session／監督門檻鍵與 threshold()（OI-20261208-018）：sessionctl.switch 重新匯出，tools/tests 消費
+      - "tools/lib/switch_thresholds.py"  # 換 session／監督門檻鍵與 threshold()（OI-20261208-018）：sessionctl.switch 重新匯出，tools/tests 消費
       - "tools/lib/supervision_command_patterns.py"  # watch／keepwarm 背景 shell 指令字樣（OI-20261208-018）：sessionctl.roster 重新匯出，tools/tests 消費
       - "tools/autopilot.py"  # autopilot 入口薄殼
       - "tools/lib/realverify/**"  # realverify（真機自驗載具）：tools/tests/test_realverify_lib.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md

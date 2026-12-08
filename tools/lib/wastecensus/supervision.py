@@ -13,7 +13,7 @@ import statistics
 from collections import Counter
 from collections.abc import Callable
 
-import session_switch_thresholds as thresholds
+import switch_thresholds as thresholds
 
 from . import fgblock
 
