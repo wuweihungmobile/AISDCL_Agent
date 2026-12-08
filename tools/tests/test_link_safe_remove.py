@@ -173,7 +173,10 @@ class WorktreeRemoveGuardE2ETest(_Sandbox):
         for cmd in (f'git worktree remove "{wt}"', f'git -C "{main}" worktree remove -f "{wt}"',
                     f'git worktree remove --force "{wt}"'):
             cp = _run_hook(cmd)
-            self.assertEqual(cp.returncode, 2 if _WIN or "-f" in cmd else 0, cmd + cp.stderr)
+            # Windows：連結穿透守衛一律 2（含 force）。他平台：沙盒樹在專案外（foreign tree），
+            # R84 的 `--force` 阻擋對它放寬、連結守衛不判 ⇒ 全部放行 0（force 對專案內樹照擋，另由
+            # test_block_destructive_git_r83 覆蓋）
+            self.assertEqual(cp.returncode, 2 if _WIN else 0, cmd + cp.stderr)
             self.assertEqual("DEF-200-702" in cp.stderr, _WIN, cp.stderr)
         self.assertTrue(wt.exists() and self.venv_alive(), "擋下後樹與連結目標都不得被動")
 
