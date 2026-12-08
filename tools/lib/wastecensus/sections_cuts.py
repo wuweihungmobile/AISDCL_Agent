@@ -81,7 +81,13 @@ def sec_cuts(cx: SimpleNamespace) -> None:
     )
     if sub_cuts:
         spans = sorted(c["spawn_to_cut_min"] for c in sub_cuts if c["spawn_to_cut_min"] is not None)
-        print(f"   派出→切斷分鐘：min {spans[0]}／中位 {statistics.median(spans)}／max {spans[-1]}")
+        if spans:
+            print(
+                f"   派出→切斷分鐘：min {spans[0]}／中位 {statistics.median(spans)}"
+                f"／max {spans[-1]}"
+            )
+        else:
+            print("   派出→切斷分鐘：樣本 0（無派出時間可算），無中位數")
         print(
             "   切斷前 token：中位 "
             f"{statistics.median(c['tokens_before'] for c in sub_cuts):,.0f}／最大 "
@@ -106,14 +112,17 @@ def sec_cuts(cx: SimpleNamespace) -> None:
                 f"{sum(c['resume_rewrite_tokens'] or 0 for c in rs):,} tok（切斷前的已做工作不計）",
             )
         )
-        print(
-            f"   續跑後第一回合（{len(rs)} 支）：間隔中位 "
-            f"{statistics.median(c['resume_gap_min'] for c in rs):.0f} 分；"
-            f"cache_creation 合計 {sum(c['resume_cc'] for c in rs):,} tok（中位 "
-            f"{statistics.median(c['resume_cc'] for c in rs):,.0f}）；"
-            f"重寫 {sum(c['resume_rewrite_tokens'] or 0 for c in rs):,} tok；起因 "
-            f"{dict(Counter(c['resume_cause'] for c in rs))}"
-        )
+        if rs:
+            print(
+                f"   續跑後第一回合（{len(rs)} 支）：間隔中位 "
+                f"{statistics.median(c['resume_gap_min'] for c in rs):.0f} 分；"
+                f"cache_creation 合計 {sum(c['resume_cc'] for c in rs):,} tok（中位 "
+                f"{statistics.median(c['resume_cc'] for c in rs):,.0f}）；"
+                f"重寫 {sum(c['resume_rewrite_tokens'] or 0 for c in rs):,} tok；起因 "
+                f"{dict(Counter(c['resume_cause'] for c in rs))}"
+            )
+        else:
+            print("   續跑後第一回合：樣本 0（被切斷的子代理無一續跑），無中位數")
     main_cuts = []
     for sid, _p, t in data["main"]:
         for c in t["cuts"]:
