@@ -39,7 +39,9 @@ SID = "00000000-0000-4000-8000-000000000001"
 
 
 def setUpModule() -> None:
-    fx.setup("si_bt_")
+    # repo 與假家目錄同放短根：slug 會把 repo 路徑再算一次，repo 若疊在 suite_tmp_* 底下，
+    # 未設 AUTOSDD_TEST_TMP_ROOT 的機器（autopilot 深暫存根）就超過 MAX_PATH（2026-12-08 merge 實紅 259～261）
+    fx.setup("si_bt_", parent=px.short_home_parent())
 
 
 def tearDownModule() -> None:

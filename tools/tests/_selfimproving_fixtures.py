@@ -115,9 +115,9 @@ def _rmtree(path: Path) -> None:
     shutil.rmtree(path, onerror=fix)
 
 
-def setup(prefix: str = "si_p1_") -> None:
+def setup(prefix: str = "si_p1_", parent: Path | None = None) -> None:
     global TMP, _GCONF
-    TMP = Path(tempfile.mkdtemp(prefix=prefix))
+    TMP = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
     _GCONF = TMP / "gitconfig"
     _GCONF.write_bytes(b"[gc]\n\tauto=0\n[maintenance]\n\tauto=false\n")
     _COUNTER[0] = 0
