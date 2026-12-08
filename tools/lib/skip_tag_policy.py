@@ -777,7 +777,10 @@ _SITE_CLASS_CENSUS: dict[str, dict[str, int]] = {
         # 已由同檔其他案例覆蓋，明說跳過而非假綠。
         # DEF-200-669（FLK8）重釘 38→37（**縮減、非放寬**）：`test_autopilot_merge.py`
         # 跨卷案例同卷時照跑、不再 `self.skipTest(...)`——站點消失＝讓測試真的跑。
-        "runtime-skipTest": 37,
+        # CI 紅閉環 WP-LNX 重釘 37→38（**非放寬**，同上：本表判準是「相等」）：
+        # `test_autopilot_merge.py::RealLinuxLegE2ETest.setUp` 在 docker 缺席或 Linux 腿映像
+        # 未建時 `self.skipTest(...)`（真容器 E2E，雲端 runner 無該映像；本機建映像後真跑 2 案 OK）。
+        "runtime-skipTest": 38,
         "unclassified": 0,
     },
     # 🔴 R81 包 F 重釘 `windows-only` 9→10：並行包在
