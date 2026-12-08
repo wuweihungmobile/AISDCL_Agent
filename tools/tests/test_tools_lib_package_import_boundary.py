@@ -41,13 +41,22 @@ _BASELINE: frozenset[tuple[str, str]] = frozenset({
     ("realverify/leases_discover.py", "sessionctl"),
     ("realverify/s4u_pace_job.py", "openitems"),
     ("sessionctl/owned.py", "selfimproving"),
-    ("wastecensus/boundary_replay.py", "sessionctl"),
-    ("wastecensus/ctl_load.py", "sessionctl"),
     ("wastecensus/report.py", "sessionctl"),
-    ("wastecensus/sections_ctl.py", "sessionctl"),
-    ("wastecensus/sections_wall.py", "sessionctl"),
     ("wastecensus/supervision.py", "sessionctl"),
     ("wastecensus/supervision_load.py", "sessionctl"),
+})
+
+#: 具名單向例外（OI-20261208-025 主控代決，SSOT 第 30 行禁令旁同文）。
+#: WHY：wastecensus 是量測工具，天生要重放 sessionctl 的判準（REQ-CTL-42：量測必須與實況
+#: 同一份判準）；複製一份判準會讓量測與實況漂移，扁平化又把整套判準拆散。所以只准這個方向：
+#: wastecensus → sessionctl；反向（sessionctl → wastecensus）與其他套件一律不在例外內。
+#: 例外表不是存量債：不隨棘輪消失，但每一列都必須真的存在（過期即紅）。
+_EXCEPTION_DIRECTION: tuple[str, str] = ("wastecensus", "sessionctl")
+_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset({
+    ("wastecensus/boundary_replay.py", "sessionctl"),
+    ("wastecensus/ctl_load.py", "sessionctl"),
+    ("wastecensus/sections_ctl.py", "sessionctl"),
+    ("wastecensus/sections_wall.py", "sessionctl"),
 })
 
 
@@ -102,15 +111,26 @@ class TestPackageImportBoundary(unittest.TestCase):
     """`tools/lib/` 全部套件（見 tools/lib/*/__init__.py）的越界 import 鎖與存量棘輪。"""
 
     def test_no_new_cross_package_import(self) -> None:
-        new = scan(_LIB) - _BASELINE
+        new = scan(_LIB) - _BASELINE - _EXCEPTIONS
         self.assertEqual(set(), new, _guidance(new))
 
     def test_baseline_only_shrinks(self) -> None:
         stale = sorted(_BASELINE - scan(_LIB))
         self.assertEqual([], stale, f"已清掉的存量要同 commit 從 _BASELINE 刪列：{stale}")
 
+    def test_exceptions_are_only_the_named_one_way_direction(self) -> None:
+        """例外只准 wastecensus → sessionctl；反向或別的套件對一律不算例外。"""
+        src, dst = _EXCEPTION_DIRECTION
+        wrong = sorted(r for r in _EXCEPTIONS if not (r[0].startswith(src + "/") and r[1] == dst))
+        self.assertEqual([], wrong, f"例外表只准 {src} → {dst}：{wrong}")
+        self.assertEqual(set(), _EXCEPTIONS & _BASELINE, "同一列不得同時在例外與存量棘輪")
+
+    def test_exceptions_still_exist(self) -> None:
+        stale = sorted(_EXCEPTIONS - scan(_LIB))
+        self.assertEqual([], stale, f"例外列已無 import，同 commit 刪列：{stale}")
+
     def test_baseline_rows_point_at_real_files_and_packages(self) -> None:
-        bad = [(f, t) for f, t in sorted(_BASELINE)
+        bad = [(f, t) for f, t in sorted(_BASELINE | _EXCEPTIONS)
                if not (_LIB / f).is_file() or not _is_pkg(_LIB, t)]
         self.assertEqual([], bad)
 
