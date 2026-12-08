@@ -3803,7 +3803,7 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "證據＝docs/06_quality/CrossPlatform_R218_TestHygiene_Evidence.md。"),
     ("R214", 203857, 203980, +123,  # round-label-ok oi005
      "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
-     "的R214 名冊列承接] 同標籤第第一百三十一列（OI-20261208-005：autopilot 鎖死者接管與例行寫入白名單補 SI 寫入面）："
+     "的R214 名冊列承接] 同標籤第一百三十一列（OI-20261208-005 鎖死者接管）："
      "`test_autopilot_merge.py` +114，"
      "加本檔自身漂移 +9，"
      "逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行；"
@@ -4055,7 +4055,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百二十八列（oi017，OI-20261207-017 全機單套鎖）+298＝75042。"
         "第一百二十九列（c1wire，DEF-200-706 C1 派工閘接線）+68＝75110。"
         "第一百三十列（oi013，OI-20261208-007／013 第七類停認在飛 shell）+235＝75345。"
-        "第第一百三十一列（oi005，OI-20261208-005：autopilot 鎖死者接管與例行寫入白名單補 SI 寫入面）++123＝75468。"
+        "第一百三十一列（oi005，OI-20261208-005 鎖死者接管）+123＝75468。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -5019,7 +5019,7 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 _REPIN_LOG_FROZEN_PREFIX_LEN = 478
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "a82e28996ced558e525fb953b21824f481faa38b78d03cd4488442398dd2f8d6")
+    "a605b0adea8b112bbfde351d252b8e8bd43b93b72e88f1c6495011842ae5112d")
 
 
 def repin_log_history_digest(
@@ -5339,7 +5339,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "e3a5ff6584c2", "399f16e9fb4e", "DEF-200-702"),  # round-label-ok oi017ledger
     ("R214", "399f16e9fb4e", "d56741f90557", "DEF-200-706"),  # round-label-ok c1wireledger
     ("R214", "d56741f90557", "ffd03ebdb486", "DEF-200-706"),  # round-label-ok oi013ledger
-    ("R214", "ffd03ebdb486", "a82e28996ced", "DEF-200-706"),  # round-label-ok oi005ledger
+    ("R214", "ffd03ebdb486", "a605b0adea8b", "DEF-200-706"),  # round-label-ok oi005ledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
