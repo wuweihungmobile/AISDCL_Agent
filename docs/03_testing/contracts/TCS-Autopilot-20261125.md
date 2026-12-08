@@ -399,3 +399,196 @@
 | R-04 `sections_ctl.py` L321、`parkprobe.baseline` | §0 既有改動列；`baseline` 由 AC-QV-10f 白名單（B8）覆蓋 |
 | R-05 動作詞「舊視窗」收窄 | APD §19 記錄（AC-ASK-01j 的 13 詞後設鎖不變） |
 | R-06 credential 行為變更 | AC-QV-12b 加兩例；MU-QV-40 |
+
+## 9. 推送後 CI 紅閉環（REQ-AP-CI-02～09；只增不改；SD 第 3 棒 2026-12-09；v1.4）
+
+> 上游：PRD v2.1 §4.5.14（R-4.5.14-1～8，修訂表 v2.1.38）；ADR-018 §6（D6～D10）；APD §21。§1～§8 一字不改。**狀態**：規格階段，所有 AT／MU／E2E＝「待實作」，未跑不得寫成已驗。
+> 座標約定（本節）：`CW`＝`tools/tests/test_ci_wait.py`（既有）、`CF`＝`tools/tests/test_ciwait_failures.py`（新）、`CC`＝`tools/tests/test_ciwait_capacity.py`（新）、`CE`＝`tools/tests/test_autopilot_childenv.py`（新）、`PS`／`MG`＝既有 push／merge 測試檔、`OL`＝`test_openitems_ledger.py`、`OD`＝`test_openitems_drive.py`、`OG`＝`test_openitems_gate.py`（皆既有）、`PP`＝pre-push 站點鎖（實作棒以 `git grep -ln "pre-push" tools/tests` 現查既有檔，不另開檔）。單元測試一律注入 runner／now／sleep、圍籬到 tmp、不打真 gh、不 rerun 真 run、禁用 skip。
+> 夾具（凍結、標來源 run id、去敏）住 `tools/tests/fixtures/ciwait/`：`be02a8ed_logfailed_{windows,macos,aggregate}.txt`（三 job `--log-failed`）、`run48110959155_attempt1_jobs.json`＋`_annotations.json`（錄製的 `gh api …/attempts/1/jobs` 與 check-runs annotations）、`c75a40d5_linux_red.txt`（Linux 腿反事實預期輸出，實作棒首跑後凍結）、`gh_run_list_2026-11-25_12-08.json`（CI-09 母體，25 筆紅／11 SHA）。
+
+### 9.0 凍結契約（Developer 不得自行更動；要改走 SD 增修）
+
+**(a) `python tools/ci_wait.py` 新旗標與語意**
+
+| 旗標 | 語意 |
+|---|---|
+| `--once` | 單次查詢、**不輪詢、不睡眠**（`sleep` 縫被呼叫即測試紅）；仍執行容量判準（會 rerun，見 CI-04，受共用 ≤2 計數限制）；`--timeout-min`／`--interval-sec`／`--grace-min` 在 `--once` 下忽略 |
+| `--since-commit <rev>` | 只與 `--once` 併用。S＝解成完整 SHA；結案判準＝APD §21.2〈結案判準〉：對 `--workflow` 清單中每條 w，取 `--branch` 上「是 S 本身或其後代」且有 w 的 run 的**最新提交 X**，X 上 w 最新 attempt `conclusion∈PASS_CONCLUSIONS` ⇒ w 綠；全綠 ⇒ rc 0。與 `--commit` 互斥 |
+| `--branch <b>` | 預設 `main`；後代判準取 `origin/<b>`（`once` 先 `git fetch --quiet origin <b>`，失敗 ⇒ rc 3 `reason=fetch_failed`） |
+| `--workflow <名>` | 既有旗標，可重複（**不是** APD §21.1 寫的逗號 `--workflows`，見 §9.7 上游問題 U-1）；`--since-commit` 下必填至少一個 |
+| `--failures-json <檔>` | 結束前把失敗明細寫入該檔（UTF-8、LF、原子寫：先寫 `.tmp` 再 `os.replace`）；綠或無失敗也寫（`overall=pass`，空陣列）；寫失敗 ⇒ rc 3 `reason=failures_json_unwritable`（不吞） |
+| usage 錯誤 | 一律 rc 3 並印 `CI_WAIT_VERDICT=no-runs reason=usage …`：argparse 預設 `exit(2)` 會與下列 rc 2 撞，`ci_wait.py` 必須覆寫 `ArgumentParser.error` |
+
+**rc 語意（沿用既有，APD §21.1 寫反了，見 U-1）：0＝pass｜1＝fail｜2＝未完成（wait 模式＝`timeout`；once 模式＝`pending`）｜3＝查不到／無法讀取（`no-runs`：SHA 解不出、gh 缺席或連續失敗、寬限後 0 支 run、fetch 失敗、孤兒 SHA、usage）。**
+
+**末行格式**（恆為最後一行，token 以空白分隔、`key=value`、消費端一律以 key 取值不依賴位置）：
+`CI_WAIT_VERDICT=<pass|fail|timeout|pending|no-runs> [reason=<代號>] [category=<七值之一>] [rerun=<規則>×<n>] sha=<40 碼|?> runs=<n> [mode=once] [branch=<b>] [green=<w>=<run_id>@<sha12>,…] [red=<w>=<run_id>@<sha12>,…]`
+- `reason` 代號封閉集：`queue_timeout_exhausted`、`cloud_capacity_exhausted`、`usage`、`fetch_failed`、`orphan_sha`、`query_failed`、`no_runs`、`failures_json_unwritable`；`category` 只在 rc 1 出現。`green=` 只在 rc 0／部分綠時列；`red=` 只在 rc 1。
+- `pending` 只由 `--once` 產生；`timeout` 只由 wait 產生。
+
+**`--failures-json` schema v1**（`tools/tests` 內以手寫驗證函式斷言，缺鍵／型別錯即紅）：
+`{"schema":1,"sha":"<40>","branch":"main","generated_at":"<帶 offset ISO>","overall":"pass|fail|pending|no-runs","category":"<七值>|null","reruns":[{"run":int,"attempt":int,"job":int,"rule":"annotation|window"}],"workflows":[{"name":str,"run_id":int,"attempt":int,"status":str,"conclusion":str|null,"category":"<七值>|null","jobs":[{"job_id":int,"name":str,"conclusion":str,"failed_tests":[str],"tail":[str(≤40 行、每行≤300 字)],"extract":"ok|failed|none"}]}]}`
+
+**(b) 成因類別（`tools/lib/ciwait/classify.py`；封閉集七值，順序即定義序）**：`platform`、`env-missing`、`ratchet`、`flaky`、`cloud-capacity`、`regression`、`unknown`。
+- 規則表＝有序 `RULES`（先中先贏，常數只在 classify.py；判不出＝`unknown`）：①`cloud-capacity`＝只認 capacity 判準的輸出（不看文字）；②`ratchet`＝尾段／失敗名命中 `棘輪|ratchet|重釘|repin|過長行|MIN_TESTS|行數預算`；③`env-missing`＝命中 `\.venv.*(No such file|not found)|ModuleNotFoundError|No suitable Python|py(thon)? ?-?3\.\d+.*(not found|找不到)|command not found`；④`platform`＝命中 `WinError 206|MAX_PATH|File name too long|path too long|/private/var|bad interpreter|illegal option|unrecognized option|CRLF|\\r\\n|RUNNER~\d`；⑤`regression`＝`failed_tests` 非空 ∧ 尾段含 `AssertionError`／unittest 失敗標頭 ∧ ①～④皆未中 ∧ **同一失敗測試名在同 SHA 的 ≥2 條 workflow 皆紅**（證據式，單一條件不成立 ⇒ `unknown`，不猜）；⑥其餘 `unknown`。
+- `flaky` **不由 classify 產生**：只由 `census`／OIR 結案時事後標註（同 SHA 重跑後翻綠 ∧ 無 `ci_rerun` 容量規則痕跡 ∧ 無新提交）。
+- 多 workflow 的整體 `category`：全部相同取該值；不同時取優先序 `regression > ratchet > platform > env-missing > unknown > flaky > cloud-capacity`（WHY：越需要人改程式越優先，容量最後以免誤標「非程式錯」）。
+- `tools/lib/failure_patterns.py`：匯出 `UNITTEST_HEADER`、`PYTEST_SUMMARY`（自 `autopilot/failure_evidence.py` 原樣搬出，行為逐字相同）與 `extract_failed_tests(text)`；`autopilot/failure_evidence.py`、`ciwait/failures.py` 皆 import 之，regex 字面只准在此檔。
+- `tools/lib/suite_shard.py` 常數 `MISSING_SHARD_PREFIXES: tuple[str, …]`＝`("分片紀錄不完整或 N 不一致", "各片聯集 ≠ 全集", "沒有任何分片紀錄")`（取自 `merge_records` 現行 problems 字面；與 APD 寫的單數 `MISSING_SHARD_PREFIX` 差異見 U-3），`merge_records` 以該常數組字、`ciwait.capacity` 以同常數比對。
+- `CAPACITY_PATTERNS`（`capacity.py`，字面子字串、不分大小寫）：`not acquired by Runner`、`capacity constraints`。
+
+**(c) OIR `ci` check 子型與狀態（`tools/lib/openitems/`）**
+- 形狀（`_check_spec_problems` 新增分支，與 `realverify` 互斥、鍵集合必須恰為下列）：`{"ci":"<40 碼小寫 hex>","workflows":["<名>",…非空、各為非空字串、不含控制字元],"branch":"<名，預設 main>"}`；任何 `argv`／`pass` 鍵並存 ⇒ 拒（不得夾帶命令）。`open` 事件對 ci 項新增**選填**鍵：`category`（七值）、`brief`（任務書絕對路徑字串）、`failed_tests`（字串陣列，≤10）；`source` 固定填 `docs/03_testing/contracts/TCS-Autopilot-20261125.md`（走既有白名單前綴；任務書放 `brief` 欄，見 §9.5 與 U-2）。
+- 冪等：同 `(sha, branch)` 已有**未結** ci 項且其 `workflows` ⊇ 新集合 ⇒ `open` 不寫帳、rc 0、stdout `OPEN_VERDICT=exists id=<既有 id>`；否則新開並印 `OPEN_VERDICT=opened id=<id>`。
+- `attempt` 新增 `result="pending"`（`RESULTS` 加值）＋選填 `ci_state∈{pending,red,cloud-capacity}`、`category`、`failed_tests`、`red`（同末行 `red=` 字串）；**ci 項的 attempt 一律不計入 `max_attempts`、`max_deferrals`**（ci 項不會因「失敗兩次」被升級；唯一上限是 `ci_max_open_hours`）。
+- 驅動器每一跳（不受 `interactive／quota／window_cap／busy` 延後，因為只是零 token gh 讀取；不起 `claude`）：執行 `[python, tools/ci_wait.py, --once, --since-commit S, --branch B, --workflow W…, --failures-json <暫存>]`（argv 由程式組、不來自帳本字串）→ rc0：`attempt pass`＋`close`（by `driver:openitems`，`evidence`＝`ci green since <sha12>: <w>=<run_id>@<sha12>,…`）；rc1：`attempt pending ci_state=red`（附 category／failed_tests）或（capacity 用盡）`ci_state=cloud-capacity`；rc2／rc3：`attempt pending ci_state=pending`（rc3 另帶 reason）；下一跳 `ci_poll_minutes` 後；`ts_now − open.ts > ci_max_open_hours` 且仍未結 ⇒ 一次性 `escalate reason=ci_stale`（`reason=ci_orphan` 於 rc3 `orphan_sha`）。
+- 拒絕：`convert`、`retire`、`close --by human`、`close --evidence <任意字串>`（非驅動器／sweep-ci／`--by check` 通過者）對 ci 項一律 rc≠0、帳不變、訊息指向「CI 綠才可結案（R-4.5.14-4）」。
+- 新動詞 `python tools/openitems.py sweep-ci [--sha <40>] [--branch main]`：對（符合的）全部未結 ci 項各執行一次同上 check；綠者 `close by driver:ci-sweep`；末行 `SWEEP_CI_VERDICT=closed=<n> open=<n> red=<n>`；rc 0（紅不使其非 0）。
+- `backlog --json` 納入「ci 項 ∧ 最近 attempt `ci_state=red`」；排除 `pending`、`cloud-capacity`；項目形狀新增 `ci:{sha,workflows,branch,category,brief}`（其餘鍵與現行一致）。
+- `autopilot push` 末行新值：`PUSH_VERDICT=ci_fail oi=<id|none> category=<七值> [oi_error=<rc>] brief=<路徑>`、`PUSH_VERDICT=ci_pending oi=<id> reason=<timeout|budget>`、成功時 `PUSH_VERDICT=ok … ci=<pass|no_runs>`；`outcome.PUSH_VERDICTS` 加 `ci_pending`。
+
+**(d) 參數定案（量測依據）**
+
+| 參數 | 定案值 | 依據 |
+|---|---|---|
+| `ci_poll_minutes`（`params.json`＋`params.py` 必填表） | **20** | 現查 `gh run list --branch main --limit 60`（2026-12-09）：compat 兩支平均 25～27 分、最大 33.2；root-infra 平均 8.7、最大 10.6；AutoClaude CI 5.3；sdd 2.4；agentconsole 平均 45（單筆 126.7，離群）。20 分使一次 CI 週期約 2 次輪詢（40 分內多半結案），單次輪詢只是 1～數個 gh 讀取（零 token）；Architect 建議 30 會讓 33 分的 compat 在 60 分才被收，延遲上限 27 分；10 分以下與 `stagger_minutes=10` 同量級、排程登記成本高於收益。方向鎖：≥ `2×stagger_minutes` 且 ≤ 30 |
+| `ci_max_open_hours` | **72** | 涵蓋週五晚推送到週一早上的修復空窗（約 60 小時）；遠大於實測最長單 run（2.1 小時）與重跑排隊（本案 attempt 2 自 17:14 起排數小時）；超過即 `ci_stale` 升級而非無限掛著。方向鎖：≥ 24 |
+| 無人窗口前景等待預算 B | `min(40, X)` 分鐘，X＝環境 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` 存在且 >0 ⇒ `ceiling_min − 10`；存在且為 0（無限）⇒ 40；**不存在（harness 預設 10 分鐘）⇒ 7**。互動窗口 B＝40（既有預設不變） | 現查 `tools/lib/unattended_authz.py`：`RESUME_BG_WAIT_CEILING_SECONDS=4*3600`（spawn 注入，故 resume 窗口 X＝230 ⇒ B＝40）；未注入時 harness 預設 10 分鐘，前景工具 timeout 上限亦 10 分，故取 7。函式 `cifail.foreground_budget_min(unattended, env)`；`--timeout-min` 必須 < 工具 timeout |
+| Linux 腿 Dockerfile 落點 | **`tools/act/Dockerfile.linuxleg`**（同目錄第二檔） | SSOT §2 既有列 `tools/act/`＝「本機 act 載具」，Linux 腿是同類「本機容器載具」，不新增目錄列；CLOSE 時把該列說明補「／Linux 腿容器」並寫 WHY。`FROM` 與既有 `tools/act/Dockerfile` 同基底 `catthehacker/ubuntu:act-latest`（GitHub ubuntu runner 的近似映像，已本機拉過 ⇒ merge 期間零網路）；build 為顯式動作 `python tools/autopilot.py linux-image build`，merge 不 build、不 pull；映像標籤＝`autosdd-linuxleg:<Dockerfile 內容 sha12>`，缺該標籤 ⇒ `linux=skip reason=no_image` |
+| 任務書路徑放哪 | OIR `open` 事件新增選填鍵 **`brief`** | 既有 `source` 受白名單前綴限制（`~/.autosdd/autopilot/` 不在內），見 U-2；`unknown keys` 現行不被拒，新鍵走 `OL` 的形狀測試 |
+| Linux 腿模式 | `AUTOSDD_LINUX_LEG_MODE=observe\|gate\|off`，預設 `observe` | 升級判準＝APD §21.6（連續 ≥10 次 merge、precision=1、漏抓率 ≤20%），由主控依普查改預設並入帳 |
+| 受影響檔上限 | 60 檔（超過取排序後前 60、末行 `linux_capped=1`）；容器牆鐘 900 秒 | 全集 15 分鐘級；受影響腿必須明顯短於全套 |
+
+### 9.1 AC → AT
+
+| AC | 判準 | AT 座標 |
+|---|---|---|
+| AC-CI-02a | `--once` 以假 runner 回：全綠⇒rc0；任一失敗⇒1；有 `in_progress`⇒2（verdict `pending`）；`gh run list` 回 `[]`（短 SHA 形，DEF-200-586）⇒3 `no-runs`；末行逐字符合 §9.0(a) 格式正規式 | `CW::OnceModeTest::test_exit_codes_and_last_line` |
+| AC-CI-02b | `--once` 不呼叫 `sleep`（縫拋例外仍過）；每條 workflow 的 `gh run list` 呼叫 ≤1 次（呼叫計數） | `CW::OnceModeTest::test_never_sleeps_never_polls` |
+| AC-CI-02c | usage 錯誤（`--since-commit` 缺 `--once`、與 `--commit` 併用、缺 `--workflow`）一律 rc 3＋`reason=usage`，**不得是 2**（子行程真跑 argparse） | `CW::OnceModeTest::test_usage_errors_are_rc3` |
+| AC-CI-02d | `push` 在 ci_fn rc0⇒`PUSH_VERDICT=ok … ci=pass`；rc1⇒`ci_fail`；rc2⇒`ci_pending oi=<id> reason=timeout` 且 OIR 多一列 `check.ci=S`（真 openitems 子行程於 tmp 帳）；rc3 `no_runs`⇒`ok ci=no_runs` 且不開項；rc3 `query_failed`⇒開 `kind=work` 項（標題含 S、進 backlog）＋痕跡，`ci_pending oi=<id> ci=unreadable`（主控裁決 U-5：不得 `oi=none`） | `PS::CiPendingHandoffTest` |
+| AC-CI-02e | 無人窗口（`AUTOSDD_UNATTENDED=1`）：`foreground_budget_min` 對 env 三態（>0／0／不存在）回 `ceiling−10`→min 40／40／7；互動回 40；`--timeout-min` 傳入值＝B；B 恆 < `unattended_authz` 現值換算的上限 | `PS::CiPendingHandoffTest::test_foreground_budget` |
+| AC-CI-02f | pre-push advisory 段：原始碼不再含 `gh run list --limit 1`；含 `ci_wait.py --once`；以 PATH 假 `gh`／假 `ci_wait` 真跑該段：紅且無 CI 項⇒呼叫 `openitems.py open`；綠⇒不開；gh 缺席／逾時⇒仍 exit 0（advisory 不擋推送） | `PP::AdvisoryOnceTest` |
+| AC-CI-03a | be02a8ed 三 job 夾具 ⇒ 抽出 3 支失敗測試名（與夾具內 `===== FAIL:` 標頭逐一相等）；類別 ∈ {`platform`,`env-missing`}（具體對應由實作棒首跑後寫進夾具旁 `expected.json` 並凍結） | `CF::RealLogFixtureTest` |
+| AC-CI-03b | `classify` 回傳值恆 ∈ 七值閉集；無規則命中⇒`unknown`；`regression` 須「≥2 條 workflow 同測試名皆紅」否則 `unknown`；`flaky` 不由 classify 回傳 | `CF::ClosedCategoryTest` |
+| AC-CI-03c | 站點鎖：`write_brief(…"CI 失敗"…)` 呼叫點只有 `cifail` 一處，且同函式內其後必呼叫 `open_ci_item`（AST）；`ci_fail` 末行必含 `oi=` | `PS::CiFailOpensOiTest` |
+| AC-CI-03d | 冪等：同 `(sha,branch)` 第二次 `open`（workflows 相等或子集）⇒ `OPEN_VERDICT=exists`、帳不變；workflows 有新增者 ⇒ 另開一列 | `OL::CiCheckSpecTest::test_open_idempotent_by_sha` |
+| AC-CI-03e | `--failures-json` 產物符合 schema v1（手寫驗證）；綠時 `overall=pass`；原子寫（寫入中途不留半檔：測試於 `.tmp` 存在時殺行程模擬）；不可寫⇒rc3 | `CW::FailuresJsonTest` |
+| AC-CI-03f | regex 單一家：`failure_patterns.py` 外無 `UNITTEST_HEADER`／`PYTEST_SUMMARY` 字面；`failure_evidence.py`、`failures.py` 皆 import 它；搬出後 `extract_failed_tests` 對 `test_autopilot_merge_failure_evidence.py` 既有案例輸出逐字相同 | `CF::FailurePatternsSingleHomeTest` |
+| AC-CI-03g | 擷取失敗（假 gh 對 `--log-failed` 回 rc≠0）⇒ `extract=failed`、category `unknown`、任務書與 OIR 題名含 `failed_tests=unknown extract=failed`，**仍開 OI**（不因診斷失敗而不立案） | `CF::ExtractFailureStillOpensTest` |
+| AC-CI-03h | 任務書含 SHA、各失敗 job 名、失敗測試名、尾段、run id、類別；OIR 的 `brief` 指向該檔且檔存在；題名含 SHA 前 12 碼與類別 | `PS::CiFailOpensOiTest::test_brief_content_and_oi_title` |
+| AC-CI-03i | 分片 job（名稱帶 `(i/N)` 或 matrix 後綴）逐 job 抓 log：3 片各抽自己的失敗名、不串片、不漏片 | `CF::ShardedJobsTest` |
+| AC-CI-04a | run 48110959155 attempt 1 錄製（jobs＋annotations＋彙總 job `--log-failed` 僅缺片行）⇒ `cloud-capacity`；`gh run rerun <run> --failed` 恰 1 次；痕跡 `ci_rerun` 含 run／attempt／job／rule=annotation | `CC::Run48110959155ReplayTest` |
+| AC-CI-04b | 負控全部不重跑：同 run 另有一 job 程式紅（問題行非缺片字樣）；annotation 讀不到（gh 失敗）；容量 job 有步驟（`steps≠[]`）；`runner_name≠""`；第 3 次同 SHA ⇒ `exhausted`（rc1、`reason=cloud_capacity_exhausted`、category `cloud-capacity`）；`skipped` 的衍生 job 不破壞判準 | `CC::NegativeControlTest` |
+| AC-CI-04c | 缺片字樣同源：實呼叫 `suite_shard.merge_records` 於缺一片的假紀錄，其 problems 每一行都以 `MISSING_SHARD_PREFIXES` 之一開頭；`capacity` 與 `shard_census` 皆經該常數 | `CC::MarkerSingleHomeTest` |
+| AC-CI-04d | 重跑配額跨行程：`wait`、兩次 `once` 各為獨立行程（共用痕跡檔讀回去重）合計 ≤2；同一 `(run,attempt)` 不重複重跑 | `CC::RerunBudgetSharedTest` |
+| AC-CI-04e | `gh run rerun` 的 argv 字面只准出現在 `capacity.py`（AST 站點鎖）；`core.queue_rerun` 改委派 capacity（REQ-AP-CI-01 既有 AT `CW::QueueTimeoutTest` 全數照舊綠） | `CC::RerunSingleHomeTest` |
+| AC-CI-04f | 用盡後立案題名含「非程式錯」、category `cloud-capacity`、不進 `backlog --json`；其後代 SHA 該 workflow 綠 ⇒ 驅動器結案（證據同 05d） | `OD::CiPendingNotCountedTest::test_capacity_not_in_backlog` |
+| AC-CI-05a | `{"ci":…}` 子型：sha 非 40 碼小寫 hex、workflows 空／含空字串、帶 `argv`／`pass`／未知鍵 ⇒ 拒；正例通過 | `OL::CiCheckSpecTest` |
+| AC-CI-05b | ci 項 `convert`／`retire`／`close --by human`／`close` 帶任意 evidence ⇒ rc≠0、帳不變；`close --by check` 以假 gh 回綠才結、回紅拒 | `OG::CiItemClosureRefusalTest` |
+| AC-CI-05c | 後代語意（假 git＋假 gh）：S 紅、後代 X 的 w 綠 ⇒ rc0；後代沒有 w 的 run ⇒ rc2 `pending`；X 綠但更新的 Y 紅 ⇒ rc1；S 不在 `origin/<b>` 祖先鏈（改寫歷史）⇒ rc3 `orphan_sha`；多 workflow 時逐條判（A 綠、B 無後代 run ⇒ rc2，不是 rc0） | `CW::SinceCommitDescendantTest` |
+| AC-CI-05d | 驅動器於 rc0 `close`，`evidence` 符合 `ci green since <sha12>: <w>=<run_id>@<sha12>,…`（含 run id 與綠 SHA）；`attempt pass` 先於 `close` | `OD::CiPendingNotCountedTest::test_green_closes_with_evidence` |
+| AC-CI-05e | `sweep-ci` 對綠項關、紅／pending 項不動；末行格式；`--sha` 過濾 | `OG::SweepCiTest` |
+| AC-CI-06a | 受影響檔算法（純函式，樹用 tmp）：變更測試檔直接入列；變更 `tools/lib/x.py` ⇒ import 它的測試檔（一層 AST，含 `import x`／`from x import`／`from lib.x import`）；變更 `tools/y.py` 同；0 支 ⇒ `skip reason=no_affected`；>60 ⇒ 前 60＋`linux_capped=1` | `MG::LinuxLegTest::test_affected_algorithm` |
+| AC-CI-06b | `linux=` 值集合 `{ok,red,skip}`；skip 的 `linux_reason` ∈ `{docker_absent,no_image,no_affected,no_tests,mode_off,non_linux_capable}`；docker 缺席、標籤缺席、容器內收集 0 支 ⇒ 皆 skip，**絕不印 ok** | `MG::LinuxLegTest::test_skip_reasons_never_ok` |
+| AC-CI-06c | 模式：`observe` 時 `linux=red` 不改 ff 判決（仍 ff、`MERGE_VERDICT=ok linux=red`）；`gate` 時 red 擋 ff；`off` 不啟動容器 | `MG::LinuxLegTest::test_modes` |
+| AC-CI-06d | 容器指令形狀（注入 runner 擷取 argv）：含 `--rm`、`--network none`、`:ro` 掛載、`TMPDIR=/tmp`、不含 `.venv` 掛載；映像標籤含 Dockerfile sha12 並寫入 verdict `linux_img=` | `MG::LinuxLegTest::test_container_argv_shape` |
+| AC-CI-06e | 序列：Linux 腿在 Windows 全套之後、同一把 `suite_lock` 持有期間內（呼叫序列斷言：lock 取得 < 全套 < linux 腿 < lock 釋放）；merge 期間不呼叫 `docker pull`／`docker build` | `MG::LinuxLegTest::test_runs_under_suite_lock_after_suite` |
+| AC-CI-07a | 驅動器對 ci 項 rc2／rc3／rc1：寫 `attempt result=pending`，`attempts`／`deferrals` 計數不增（跑 10 跳仍不因 `max_attempts` 升級）；下一跳排程＝`ci_poll_minutes` | `OD::CiPendingNotCountedTest::test_pending_not_counted_and_rescheduled` |
+| AC-CI-07b | 在 `interactive`／`quota`／`window_cap`／`busy` 四種延後條件成立時，ci 項仍照常執行 check（不寫 `deferred`）；非 ci 的 auto 項行為不變（既有 AT 照綠） | `OD::CiPendingNotCountedTest::test_not_deferred` |
+| AC-CI-07c | `open` 後超過 `ci_max_open_hours` 仍未結 ⇒ 恰一次 `escalate reason=ci_stale`（再跑不重複）；`orphan_sha` ⇒ `ci_orphan` | `OD::CiPendingNotCountedTest::test_ci_stale_once` |
+| AC-CI-07d | `backlog --json`：紅 ci 項在列且形狀含 `ci:{…}`；`pending`、`cloud-capacity` 不在；`idlework` 既有讀取形狀測試（現查 `git grep -ln idlework tools/tests`）不改仍綠 | `OG::BacklogIncludesRedCiTest` |
+| AC-CI-07e | 驅動器 ci check 的行程鏈不含 `claude`（子行程 argv 只有 `python`／`git`／`gh`）、不要求任何互動 session 存活 | `OD::CiPendingNotCountedTest::test_no_claude_in_chain` |
+| AC-CI-08a | `childenv.build(parent_env)` 的鍵集合 ⊆ 登記表（`SYSTEM_KEYS_BY_PLATFORM`＋D5 鍵含 `AUTOSDD_LOCAL_ENV_FILE`＋`TEST_KEYS`）；白名單外變數存在與否不改輸出（雙向：加 `FOO_X=1`、拿掉 `AUTOSDD_TEST_TMP_ROOT`，結果集合不因 FOO_X 而變） | `CE::AllowlistTest` |
+| AC-CI-08b | AST 掃 `tools/tests/**` 與 `tools/lib/**` 的環境讀取鍵（`os.environ[…]`／`.get`／`getenv`，限 `AUTOSDD_TEST_*` 與已登記前綴），未登記即紅；表內鍵無任何讀取者 ⇒ 亦紅（過期登記） | `CE::TestsEnvKeysRegisteredTest` |
+| AC-CI-08c | 缺 `AUTOSDD_TEST_TMP_ROOT` 時測試暫存根解析自給可攜短預設（長度 ≤ 預設上限，現查該 helper），不得落在 `suite_tmp_*` 之下再疊深路徑 | `CE::PortableDefaultTmpRootTest` |
+| AC-CI-08d | `merge.jsonl` 該次紀錄含 `env_keys`（排序後鍵名陣列，不含值）；測試以假 clone 子行程驗證 | `MG::EnvKeysTraceTest` |
+| AC-CI-09a | 重放 `gh_run_list_2026-11-25_12-08.json`：紅 25 筆／11 SHA、類別計數與立案覆蓋率與 PRD 修訂表 v2.1.38 列／SA 報告一致（SA 報告座標由實作棒現查 `docs/06_quality/` 後寫入夾具旁 `expected.json`） | `CW::CensusSampleReplayTest` |
+| AC-CI-09b | 普查唯讀（執行前後 OIR 帳與缺陷帳 sha 相同）；輸出含各類別計數、`unknown` 計數、紅到綠時差、「未覆蓋紅」清單、「已結案但後代仍紅」（應為 0）；`head_branch≠main`（含 `ci-e2e/**`）不計入母體 | `CW::CensusReadOnlyAndShapeTest` |
+
+### 9.2 突變清單（MU；QA 逐條實打，每條至少一條 AT 轉紅，未轉紅＝補斷言）
+
+| MU | 突變 | 應轉紅 |
+|---|---|---|
+| MU-CI-4 | `ci_wait.py` 拿掉 `ArgumentParser.error` 覆寫（usage 回 2） | AC-CI-02c |
+| MU-CI-5 | `--once` 內加輪詢迴圈／呼叫 sleep | AC-CI-02b |
+| MU-CI-6 | pending 與 no-runs 的 rc 對調（照 APD §21.1 字面） | AC-CI-02a、AC-CI-05c |
+| MU-CI-7 | `push` 的 `ci_fail` 分支不呼叫開項 | AC-CI-03c |
+| MU-CI-8 | `ci_pending` 分支不開項（只回判決） | AC-CI-02d |
+| MU-CI-9 | pre-push advisory 改回 `gh run list --limit 1` | AC-CI-02f |
+| MU-CI-10 | classify 在 ⑤ 拿掉「≥2 條 workflow」條件（一律 `regression`） | AC-CI-03b |
+| MU-CI-11 | 擷取失敗時不開 OI | AC-CI-03g |
+| MU-CI-12 | 冪等鍵改成不含 workflows 集合（⊇ 判準拿掉） | AC-CI-03d |
+| MU-CI-13 | capacity 拿掉「其餘 job 全是衍生失敗」條件 | AC-CI-04b |
+| MU-CI-14 | capacity 不查 annotation 一律吃零步驟取消 | AC-CI-04b |
+| MU-CI-15 | 重跑配額改成每行程各自計（不讀痕跡） | AC-CI-04d |
+| MU-CI-16 | `MISSING_SHARD_PREFIXES` 與 `merge_records` 字面脫鉤（改其一） | AC-CI-04c |
+| MU-CI-17 | `convert`／`close --by human` 對 ci 項放行 | AC-CI-05b |
+| MU-CI-18 | 結案改「最新 SHA 每條 workflow 皆綠」（不看 paths 過濾） | AC-CI-05c |
+| MU-CI-19 | `--since-commit` 不驗祖先（任何較新提交的綠都算） | AC-CI-05c |
+| MU-CI-20 | 驅動器 ci 項的 `fail`／`pending` 計入 `max_attempts` | AC-CI-07a |
+| MU-CI-21 | ci 項受 `interactive`／`quota` 延後 | AC-CI-07b |
+| MU-CI-22 | 拿掉 `ci_stale` 升級（或每跳重複升級） | AC-CI-07c |
+| MU-CI-23 | `backlog` 納入 pending／capacity 項，或排除 red 項 | AC-CI-07d |
+| MU-CI-24 | Linux 腿 docker 缺席時印 `linux=ok` | AC-CI-06b |
+| MU-CI-25 | `observe` 模式下 `linux=red` 擋 ff | AC-CI-06c |
+| MU-CI-26 | 容器指令改為有網路／掛 `.venv`／可寫掛載 | AC-CI-06d |
+| MU-CI-27 | 受影響檔算法漏掉「import 變更模組的測試」那一層 | AC-CI-06a |
+| MU-CI-28 | `childenv` 改回繼承全部環境（或漏登記 `AUTOSDD_LOCAL_ENV_FILE`） | AC-CI-08a |
+| MU-CI-29 | `TestsEnvKeysRegistered` 的 AST 掃描範圍縮成只掃 `tools/tests/` 一個檔 | AC-CI-08b |
+| MU-CI-30 | 普查把 `ci-e2e/**` 分支計入 main 母體，或寫入帳本 | AC-CI-09b |
+| MU-CI-31 | 無人窗口 `foreground_budget_min` 忽略 env（恆 40） | AC-CI-02e |
+
+### 9.3 E2E 覆蓋表（一功能一列；全部入帳 `RealVerify_Result_Ledger.md` 才算結；案例 id 登記 `docs/06_quality/RealVerify_Protocol/cases.json`，家族檔 `tools/lib/realverify/cases/autopilot_ci.py`）
+
+載具共通：**真 GitHub**（`ci-e2e/<ts>` 一次性分支＋`.github/workflows/ci-e2e-probe.yml`，紅綠由分支內旗標檔決定）、真 `gh`、真 `git push`、真 `tools/autopilot.py push`、真 `tools/openitems.py`（沙盒帳＋R-VER 隔離的排程命名空間）。收尾：刪遠端 `ci-e2e/*` 分支、OI 以機械結案（不作廢）、暫存放 `D:\tmp\ci_e2e\`（mac `tmp`）用完即刪。禁用 `gh run rerun`（容量類改錄製重放，不得對真 run 重跑製造資料）。
+
+| 功能 | E2E | 載具與步驟 | realverify | 斷言 | 不可達與備援 |
+|---|---|---|---|---|---|
+| CI-02／03 互動 | E2E-CI-1 | 互動形態（前景真 `autopilot push --branch ci-e2e/<ts>`）：旗標設紅→推→等 | `RV-AP-CI02` | 末行 `PUSH_VERDICT=ci_fail oi=<id>`；任務書含探針失敗測試名與 run id；OIR 多一列 `check.ci`；類別為 `regression` 或 `unknown`（探針只在單一 workflow 紅，依規則不得宣稱 platform） | 無 |
+| CI-05 互動 | E2E-CI-2 | 承上：旗標改綠再推新 SHA→手動觸發一次真驅動器一跳（`openitems.py drive` 真排程路徑） | `RV-AP-CI05` | 先試 `close --by human`、`convert`、`retire` 皆被拒；驅動器巡邏後 OI 結案，`evidence` 含綠 SHA 與 run id | 無 |
+| CI-02／07 無人 | E2E-CI-3 | 無人面：`AUTOSDD_UNATTENDED=1` 下真 `claude -p`（realverify 沙盒，載具 C；B 設小使前景等待先逾時）執行 `autopilot push`，session 在 CI 完成前結束；其後推綠 | `RV-AP-CI07` | `PUSH_VERDICT=ci_pending oi=<id>`；session 結束後**無任何 claude 行程存活**；OI 仍由排程巡邏（driver）結案；`last_check` 時間戳在 2×`ci_poll_minutes` 內 | 無人窗口額度吃真 `claude -p`：以 `--model haiku` 最短任務書；額度帶不允許時案例記 `deferred_quota` 不算結 |
+| CI-04 | E2E-CI-4 | ① 真 `gh api` 讀 run 48110959155（保存期內）的 jobs＋annotations，餵真 `ciwait.capacity` 判準（不 rerun）；② 以假 `gh` 載具回放 attempt 1→attempt 2 綠，真 `ci_wait` 行程 | `RV-AP-CI04` | ① 判 `cloud-capacity`；② 恰 1 次 `rerun --failed`、痕跡 `ci_rerun`、最終 rc0 | 容量現象無法誘發：①②合為備援；run 超過 GitHub 保存期（約 90 天）則 ① 記 `expired`、改以夾具為主證並照實記錄 |
+| CI-06 | E2E-CI-5 | 真 docker＋真 `autopilot merge --linux-affected`：候選＝c75a40d5（修復前）；再以修復分支 | `RV-AP-CI06` | 前者 `linux=red` 至少重現 2 類（路徑上限、無 `.venv`，以 `classify` 類別為證）；後者 `linux=ok`；docker 缺席 ⇒ 案例記 `skip_docker_absent`（不算 PASS） | macOS 專屬與 runner 映像漂移不可本機重現（已劃界）；Docker Desktop 缺席的機器改於有 docker 的機器補跑，未補跑前不算結 |
+| CI-08 | E2E-CI-6 | 真 `autopilot merge`，由「刻意不帶使用者層 `AUTOSDD_TEST_TMP_ROOT`」的行程鏈啟動（清掉該變數的父行程） | `RV-AP-CI08` | 全套綠；`merge.jsonl.env_keys` 不含白名單外鍵；同條件對照：直接繼承全環境的舊行為（突變版 `childenv`）紅 | Windows 全額佔碟與全機單套鎖：開跑前查空間與 `suite_lock`；只准一支跑全套 |
+| CI-09 | E2E-CI-7 | 真 gh：`python tools/probe/ciwait_red_census.py --since-days 14` | `RV-AP-CI09` | 輸出類別計數、`unknown` 計數、未覆蓋紅、已結案但後代仍紅＝0；E2E-CI-1 的 `ci-e2e/*` 分支不計入；執行前後帳本 sha 不變 | 無 |
+| CI-02 裸推 | E2E-CI-8 | 真裸 `git push origin ci-e2e/<ts>`（不經 autopilot），旗標紅，真 pre-push advisory 站點 | `RV-AP-CI02B` | 下一次推送時 advisory 偵測紅且無 CI 項 ⇒ 子行程開項（不擋推送、rc 0） | pre-push 對 `ci-e2e/**` 分支的 advisory 只看該分支（E2E 載具設環境讓它查該分支，不查 main，避免污染） |
+
+覆蓋檢查：REQ-AP-CI-02～09 每條至少一列（02＝E2E-CI-1／3／8、03＝1、04＝4、05＝2、06＝5、07＝3、08＝6、09＝7）；互動與無人面各有案例（CI-1／CI-2 互動、CI-3 無人）。
+
+### 9.4 工作包任務（給 Developer；鐵律七持有面已切；並行性依 APD §21.10，兩處修正見 U-4）
+
+共通「合入前守門」（每個 WP 的任務書逐字帶；代理自稱綠不可信，`python tools/autopilot.py merge --branch <分支>` 全套才現形）：①`tools/tests` 過長行棘輪（ruff 量**東亞字寬**，新測試行寬 ≤ 現行上限，中文行用 `ruff check` 實跑）；②護欄層行數棘輪重釘（`SPECIAL_FILES`、c1c2、`_TREE_FILE_FLOORS`、`MIN_TESTS`＋`sync_onboarding_baselines`）**只准收尾單人窗口（CLOSE）做**，並行包只回報建議值；③帳本（缺陷／OIR／RealVerify 結果）**只准 CLOSE 寫**，代理禁寫；缺陷號用暫號、帳本識別碼形字面不寫進程式註解；④新 `tools/lib` 檔與新目錄必須進 `windows-compat-ci.yml`／`macos-compat-ci.yml` 的 `paths`（`tools/lib/ciwait/**`、`tools/lib/failure_patterns.py`、`tools/lib/autopilot/**`、`tools/lib/openitems/**`、`tools/act/**`），同 commit 由 CLOSE 收；⑤新測試檔 docstring 指名受測模組（`tools/tests` 結構鎖）；⑥LOC 分級現查 `python AutoClaude/tools/check_loc_budget.py --json`（merge 477／carrier 429／pushgate 214／core 323／verbs 354 已高，新邏輯不進這些檔）；⑦只跑受影響測試檔（同機只准一套全套，OI-20261207-017）；⑧並行包不重釘、不寫帳本、不 git 操作（commit 由主控）。
+
+| WP | 動的檔 | 寫的測試檔 | 鎖持有面 | 並行 |
+|---|---|---|---|---|
+| WP-CIW | 新 `tools/lib/ciwait/{once,capacity,failures,classify,census}.py`；`ciwait/core.py`（`queue_rerun` 委派 capacity、`wait` 共用判準）；`tools/ci_wait.py`（旗標、usage rc 3、`--failures-json`）；新 `tools/lib/failure_patterns.py`；`autopilot/failure_evidence.py`（改 import，**唯一允許跨 WP 動 autopilot 的檔**，且僅限該一行）；`suite_shard.py`（常數＋`merge_records` 組字）；`shard_census.py`（用常數）；新 `tools/probe/ciwait_red_census.py`；夾具目錄 | `CF`（新）、`CC`（新）、`CW` 增量（OnceModeTest／SinceCommitDescendantTest／FailuresJsonTest／CensusSampleReplayTest／CensusReadOnlyAndShapeTest） | 常數 `CAPACITY_PATTERNS`、`MISSING_SHARD_PREFIXES`、`QUEUE_RERUN_MAX`、`RULES`；史料＝夾具；消費端＝`failure_evidence.py`、`shard_census` | 可與 WP-OIR、WP-ENV 並行 |
+| WP-OIR | `openitems/{ledger,evidence,driver_run,verbs,backlog,params}.py`（verbs 逼近 400 即拆 `verbs_ci.py`）；新動詞 `sweep-ci`；`tools/openitems.py`；`OpenItems_Protocol/params.json`（兩新鍵）；schema 加 `attempt.result=pending`／選填鍵 | `OL`／`OD`／`OG` 增量 | 常數：`params.json` 與 `params.py` 必填表；`RESULTS` 加值——**實作前必須 `git grep` 全部 `RESULTS`／`result ==`／`"fail"` 的讀者（含 `sessionctl`／`handoff_backlog`／覆蓋帳）逐一確認對 `pending` 的處置並在交卷列出**；消費端 `idlework` 只驗 `backlog --json` 形狀不改碼 | 可與 WP-CIW 並行（只依 §9.0 契約；整合用假 `ci_wait`） |
+| WP-ENV | 新 `autopilot/childenv.py`＋登記表；`autopilot/carrier.py`／`merge.py` 子行程建構點（env 傳遞、`merge.jsonl.env_keys`）；測試暫存根自給預設 helper（現查 `7f7dac34` 所動的檔） | `CE`（新）、`MG::EnvKeysTraceTest` | `carrier.py`／`merge.py` 子行程建構點（與 WP-LNX 同面）；登記表單一家 | 可與 WP-CIW／WP-OIR 並行；**與 WP-LNX／WP-AP 串行**；`merge.py` 順序 WP-ENV → WP-LNX |
+| WP-AP | 新 `autopilot/cifail.py`（`foreground_budget_min`、`open_ci_item` 走子行程 `openitems.py open`、`write_brief` 呼叫點）；`pushgate.py`（接線、`ci_pending`）；`outcome.py`（`PUSH_VERDICTS`）；`tools/git-hooks/pre-push`（advisory 段，**唯一持有者**）；新 `.github/workflows/ci-e2e-probe.yml`＋`tools/probe/ciwait_e2e_probe.py`；`tools/lib/realverify/cases/autopilot_ci.py`＋`cases.json` 登記（案例登記屬 CLOSE 可延，WP-AP 只寫案例檔） | `PS` 增量（CiPendingHandoffTest／CiFailOpensOiTest）、`PP` 增量 | 消費 WP-CIW 的 `--failures-json` schema 與 WP-OIR 的 `open` 介面（§9.0）；`pushgate.py` 屬本包 | WP-CIW、WP-OIR **收工親驗後**才開；與 WP-ENV 串行（同動 carrier／merge 的環境？本包不動，故可與 WP-ENV 並行——見 U-4） |
+| WP-LNX | 新 `autopilot/linuxleg.py`；新 `tools/act/Dockerfile.linuxleg`；`merge.py` 接線點（一處）；`autopilot.py` 新子指令 `linux-image build`、旗標 `--linux-affected` | `MG::LinuxLegTest` | `merge.py` 接線點（WP-ENV 之後）；映像標籤規則單一家＝`linuxleg.py` | 在 WP-ENV 之後；與 WP-AP 因同套件但不同檔可並行，**唯 `autopilot.py` 子指令表需合併時由主控串行** |
+| CLOSE | 全部鎖檔重釘、compat-ci `paths`、SSOT §3 三列（ciwait／autopilot／openitems）補檔名與 `tools/act/` 列說明、根 CLAUDE.md 鐵律六 `ci_wait` 列與現查表（補 `--once`／`--since-commit`／`--failures-json`）、帳本、本 TCS 狀態欄、PRD §16.6 回填 | — | 全部 | 前述全部之後，單人窗口 |
+| QA | 獨立審查（唯讀）、E2E-CI-1～8 真跑入帳、MU-CI-4～31 實打 | — | 唯讀 | CLOSE 之後 |
+
+### 9.5 與既有節的關係與不變式
+
+- §2.5 AC-CI-01a／b、MU-CI-1～3 照舊且必須在 WP-CIW 後仍綠（`queue_rerun` 委派不得改變其可觀察行為）。
+- 任務書 `fix-*.md` 仍住 `~/.autosdd/autopilot/`（`write_brief` 現址）；OIR 以 `brief` 欄引用，不複製內文進帳本。
+- 守衛面：本節全部落在 APD §21.7 列的非守衛面；實作期若需動 `.claude/**` 或 `sessionctl/**`，先停、回報主控（暴露證據門檻，根 CLAUDE.md〈守衛面准入〉）。
+
+### 9.6 修復不留後遺症三問（本節）
+
+1. 另一台機器會不會回來？判準只吃 GitHub API 欄位、OIR 帳、git 祖先；docker 缺席誠實 `skip`；`ArgumentParser.error` 覆寫與 rc 表跨平台一致；Dockerfile 以內容雜湊標籤、不依賴機器狀態。
+2. 文件／座標一致？rc 語意以**既有程式**為準（本節 §9.0），APD §21.1 與 §21.8 的 rc 寫法、`--workflows`、`MISSING_SHARD_PREFIX` 單數、「attempt result=red」「source＝任務書座標」等差異由 SD 在 §9.7 列出，Architect 於 CLOSE 前以勘誤節（只增不改）收齊，不得留兩套說法。
+3. 之後再看？無；裸推且 gh 不可讀的殘餘（U-5）有明確症狀閘（CI-09「未覆蓋紅」＞0 即暴露證據）。
+
+### 9.7 上游發現（不改上游檔；Rule 7）
+
+| 編號 | 位置 | 問題 | 建議 |
+|---|---|---|---|
+| U-1 | APD §21.1「`ciwait.once`」列、§21.8 `OnceModeTest` | 寫「rc 3＝未完成、2＝查不到（沿用既有 rc 語意）」——**與既有程式相反**（`core.py` L31：`EXIT_TIMEOUT=2`、`EXIT_NO_RUNS=3`；`ci_wait.py` 檔頭同）。另 APD 寫 `--workflows a,b`，既有旗標是可重複的 `--workflow`。照字面實作會破壞所有現有消費者（`pushgate`、`PS` 測試、根 CLAUDE.md 鐵律六 rc 列） | 本 TCS §9.0 已以既有語意凍結（2＝未完成、3＝查不到）；APD 以勘誤節更正 |
+| U-2 | APD §21.2／§21.1「OIR…`source` 為任務書座標」 | OIR `open` 的 `source` 受白名單前綴限制（`params.json` `source_prefixes`），`~/.autosdd/autopilot/fix-*.md` 不在內，會被 `_open_problems` 拒 | 已定案：`source` 固定填本 TCS 座標，任務書路徑放新選填 `brief` 欄（§9.0(c)） |
+| U-3 | ADR §6 D6／APD §21.1「`MISSING_SHARD_PREFIX` 單一前綴」 | `suite_shard.merge_records` 實際輸出多種缺片相關 problems（`分片紀錄不完整或 N 不一致`、`各片聯集 ≠ 全集：缺…`、`沒有任何分片紀錄`），單一前綴蓋不全；且我**未能取得**彙總 job `147646536471` 的 `--log-failed` 原文驗證實況字樣（gh 讀取只做了 run 表） | 改為 `MISSING_SHARD_PREFIXES` 元組（已寫入 §9.0）；WP-CIW 首件工作＝取該 job 真 log 凍結為夾具 `be02a8ed_logfailed_aggregate`／`run48110959155_*`，若實況另有衍生行，擴充元組並同步本節 |
+| U-4 | APD §21.10 WP-AP／WP-ENV／WP-LNX 並行欄 | WP-AP 不動 `carrier.py`／`merge.py` 子行程建構點，故與 WP-ENV 無持有面交集，APD 把 WP-AP 排在 WP-ENV「串行」過嚴；而 `autopilot.py` 子指令表（`linux-image`、`--linux-affected`、push 旗標）會被 WP-AP／WP-LNX 兩包同時動 | WP-AP 與 WP-ENV 可並行；`tools/autopilot.py` 與 `pushgate.py` 的新增接線限定各只屬一包（WP-AP 持 pushgate、WP-LNX 持 `autopilot.py` 子指令）；若兩包都要動 `autopilot.py`，由主控串行 |
+| U-5 | PRD R-4.5.14-6／APD §21.2 rc3 路徑 | 推送內前景等待遇 `no-runs`：若是「gh 不可讀」，因 `workflows` 清單無從得知，check 子型（要求非空 workflows）開不出項；若是「該 SHA 因 `paths` 過濾根本沒觸發任何 workflow」，開項只會永遠 pending 到 `ci_stale`（雜訊） | 本 TCS：no_runs（gh 可讀、寬限後 0 支）⇒ `ok ci=no_runs` 不開項；`query_failed` ⇒ 開 `kind=work` 項＋痕跡，`ci_pending oi=<id> ci=unreadable`。**主控裁決 2026-12-09**：採兩分法；unreadable 改為必立案（work 類進 backlog，不用 ci 子型），不留「之後再補」；APD §21.2 已同步 |
+| U-6 | APD §21.1 `ciwait.failures`「（／`classify`）SD 依 LOC 定」 | 已定：`classify.py` 獨立檔（類別規則表＋優先序），`failures.py` 只做擷取 | 無需改，APD 勘誤節補檔名即可 |

@@ -408,7 +408,7 @@ python tools/autopilot.py push [--dry-run]
 | 元件 | 職責 | 落點 |
 |---|---|---|
 | `ciwait.core.wait`（既有） | 阻塞等某 SHA 的 CI 終態 | `tools/lib/ciwait/core.py` |
-| `ciwait.once`（新） | 單次查詢、不輪詢：`--once [--since-commit <sha>] [--workflows a,b] [--branch main]`；rc 0＝綠、1＝紅、3＝未完成（pending）、2＝查不到（沿用既有 rc 語意） | `tools/lib/ciwait/once.py` |
+| `ciwait.once`（新） | 單次查詢、不輪詢：`--once [--since-commit <sha>] [--workflow <名>]… [--branch main]`；rc 0＝綠、1＝紅、2＝未完成（pending）、3＝查不到（沿用既有 `ciwait/core.py` 的 `EXIT_TIMEOUT=2`／`EXIT_NO_RUNS=3`）【勘誤 2026-12-09：初稿寫反 2／3 並寫成 `--workflows`，SD 報告 U-1 抓出；CLI 契約以 TCS-Autopilot-20261125 §9.0 為準】 | `tools/lib/ciwait/once.py` |
 | `ciwait.capacity`（新） | job 級雲端容量判準＋衍生失敗判準＋有上限重跑；`wait` 與 `once` 共用 | `tools/lib/ciwait/capacity.py` |
 | `ciwait.failures`（新） | 逐失敗 job 抓 `--log-failed`（分片逐片），抽失敗測試名與尾段，`classify` 判類別 | `tools/lib/ciwait/failures.py`（類別規則表同檔或 `classify.py`，SD 依 LOC 定） |
 | `ciwait.census`（新） | CI-09 歸因普查（唯讀） | `tools/lib/ciwait/census.py`＋探針 `tools/probe/ciwait_red_census.py` |
@@ -432,13 +432,15 @@ autopilot push ──git push──▶ ci_wait --commit S --failures-json F（�
    │            └─否／用盡─▶ failures(F) ─▶ 任務書 fix-*.md（失敗名＋尾段＋run id＋類別）
    │                          └─▶ openitems open --kind auto --check {"ci":S,"workflows":[紅者]}
    │                               （同 S 已有未結項＝不重開）─▶ PUSH_VERDICT=ci_fail oi=<id> category=<c>
-   └─ rc3 逾時／無人窗口預算不足 ─▶ 同上開項（狀態 pending、無任務書）─▶ PUSH_VERDICT=ci_pending oi=<id>
+   ├─ rc2 逾時／無人窗口預算不足 ─▶ 同上開項（狀態 pending、無任務書）─▶ PUSH_VERDICT=ci_pending oi=<id>
+   └─ rc3 ─┬─ no_runs（gh 可讀、寬限後 0 支：paths 過濾未觸發）─▶ PUSH_VERDICT=ok ci=no_runs（不開項）
+           └─ query_failed（gh 不可讀）─▶ 開 kind=work 項「CI 狀態無法查詢：S」（進 backlog，不用 ci 子型——workflows 清單無從得知）＋痕跡 ─▶ PUSH_VERDICT=ci_pending oi=<id> ci=unreadable（主控裁決 U-5，2026-12-09：查不到≠綠，不得靜默；採 SD 的兩分法，但 unreadable 必立案）
 
 OIR 驅動器（排程，session 外；CI 子型不受 interactive／quota／window_cap 延後）
-   每 ci_poll_minutes：ci_wait --once --since-commit S --workflows W --failures-json <attempt 檔>
+   每 ci_poll_minutes：ci_wait --once --since-commit S --workflow W… --failures-json <attempt 檔>
    ├─ rc0 ─▶ attempt pass ＋ close（證據＝綠 SHA＋各 workflow run id）
    ├─ rc1 ─▶ capacity 判準（同上，共用 ≤2 上限）；否則 attempt result=red（附失敗名）─▶ 進 backlog
-   ├─ rc3 ─▶ attempt result=pending（不計 max_attempts）
+   ├─ rc2／rc3 ─▶ attempt result=pending（不計 max_attempts）
    └─ 開立逾 ci_max_open_hours ─▶ escalate reason=ci_stale
 
 主控／第七類停閘 ─▶ openitems backlog（含紅的 CI 項）─▶ claim ─▶ 修復分支 ─▶ autopilot merge（＋Linux 腿）─▶ autopilot push（新 SHA）─▶ 回到上圖
@@ -502,7 +504,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 
 | REQ | 測試鎖（檔::建議類名） | 判準 |
 |---|---|---|
-| CI-02 | `test_autopilot_push.py::CiPendingHandoffTest` | 前景等待 rc3 ⇒ `PUSH_VERDICT=ci_pending oi=<id>` 且 OIR 多一列 `check.ci=S`；無人窗口預算 B 不超過 print 上限 |
+| CI-02 | `test_autopilot_push.py::CiPendingHandoffTest` | 前景等待 rc2 ⇒ `PUSH_VERDICT=ci_pending oi=<id>` 且 OIR 多一列 `check.ci=S`；無人窗口預算 B 不超過 print 上限 |
 | CI-02 | `test_ci_wait.py::OnceModeTest` | `--once` 對全綠／紅／未完成／短 SHA（DEF-200-586）回 0／1／3／2 且末行 `CI_WAIT_VERDICT=` |
 | CI-02 | `tools/tests` pre-push 站點鎖（併入既有 pre-push 測試檔，SD 現查） | advisory 段不得再出現 `--limit 1` 跨 workflow 取數；必呼叫 `ci_wait --once` |
 | CI-03 | `test_ciwait_failures.py::RealLogFixtureTest` | be02a8ed 三 job 真 log 夾具抽出三支失敗測試名、類別 ∈ {platform, env-missing}；拿掉 regex（突變）必紅 |
