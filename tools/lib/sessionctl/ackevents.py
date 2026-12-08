@@ -75,11 +75,12 @@ def _window(owner: str, proc_fn) -> str:
 
 
 def _default_proc(owner: str) -> tuple[str, object]:
-    from . import procstop, roster  # noqa: PLC0415
+    from . import procstop  # noqa: PLC0415
 
-    snap = roster.snapshot(None, runner=procstop.default_runner, full=False, all_projects=True)
-    for win in snap["windows"]:
-        if win.get("sid") == owner:
+    # 身分來源＝登記檔 sessionId＋procStart 全等（與 oldwin.eligible 同源）；不用命令列 UUID：
+    # 交棒開出的新視窗命令列含舊 sid，會把新視窗誤認成舊視窗（OI-20261208-033，DEF-200-611 同型）。
+    for win in procstop.live_windows_of(owner):
+        if win.get("entrypoint") == "cli":
             return "alive", win["pid"]
     return "dead", None
 

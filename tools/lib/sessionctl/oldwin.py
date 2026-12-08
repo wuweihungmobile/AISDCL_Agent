@@ -440,6 +440,11 @@ def _retry_or_note(ev, res, old_sid, new_sid, pkg, same_sid, notify, env, now, s
     quiet = quiet_seconds(env)
     when = max(ev["retry_at"] or 0.0, now.timestamp() + 60) if ev.get("retry_at") else (
         now.timestamp() + max(quiet, 60))
+    # WHY（OI-20261208-033）：not_idle＝舊窗登記檔 status=busy，是剛 spawn 完還在收尾的回合，
+    # 通常一分鐘內轉 idle；首次重試不等 5 分鐘安靜窗（掌舵者看到舊視窗多開 6 分鐘）。真人安靜條件
+    # 另有 retry_at，不受影響；只作用於本包第一次重試，之後回原算法，MAX_RETRIES 不變。
+    if reason == "not_idle" and retry_count(pkg) == 0:
+        when = now.timestamp() + 60
     res["retry_at"] = when
     if retry_count(pkg) >= MAX_RETRIES:
         res.update(abandoned=True, text=_manual_text((ev.get("target") or {}).get("pid"), reason,

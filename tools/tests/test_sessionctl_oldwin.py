@@ -468,6 +468,16 @@ class R217RetryTest(Base):
         self.assertTrue(oldwin.events("oldwin_retry_abandoned"))
         self.assertIn("請手動關閉舊視窗", oldwin.take_unread_notice(NEW))  # R217 F7：白話＋指名 pid
 
+    def test_busy_old_window_first_retry_is_one_minute_then_back_to_quiet_rule(self) -> None:
+        """OI-20261208-033：舊窗 busy（not_idle）首次重試＝60 秒；第二次起回原算法（quiet 5 分）。"""
+        self.registry(status="busy")
+        self.write_transcript(OLD, [_human(10.0)])
+        first = self.close()
+        self.assertEqual(first["retry_at"], NOW.timestamp() + 60)
+        self.assertEqual(self.sched_calls[0], NOW.timestamp() + 60)
+        second = self.close()
+        self.assertGreaterEqual(second["retry_at"], NOW.timestamp() + 300)
+
     def test_the_real_scheduler_path_reads_back_a_credential_or_fails_loudly(self) -> None:
         """`schedule_retry` 本體（假排程器）：同舊 sid 前綴的既有工作先刪、新名字含 HHmm；憑證空 ⇒
         rc≠0。

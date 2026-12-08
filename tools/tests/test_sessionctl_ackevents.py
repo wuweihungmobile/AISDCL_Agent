@@ -64,6 +64,26 @@ class _Fence(unittest.TestCase):
         return ackevents.summary(self.pkg, ACKER, os.environ, **kw)
 
 
+class DefaultProcIdentityTest(unittest.TestCase):
+    """OI-20261208-033：舊視窗身分只認登記檔 sessionId；命令列含舊 sid 的新視窗不得被認成舊視窗。"""
+
+    def _rows(self, *rows: dict):
+        from lib.sessionctl import procstop  # noqa: PLC0415
+        return mock.patch.multiple(procstop, registry_rows=lambda folder=None: list(rows),
+            created_filetime=lambda pid: 111)
+
+    def test_a_window_whose_registry_session_differs_is_not_the_owner(self) -> None:
+        new_window = {"pid": 42896, "sessionId": ACKER, "procStart": 111, "entrypoint": "cli"}
+        with self._rows(new_window):
+            self.assertEqual(ackevents._default_proc(OWNER), ("dead", None))  # noqa: SLF001
+
+    def test_the_registered_owner_window_is_alive_with_its_own_pid(self) -> None:
+        old = {"pid": 34108, "sessionId": OWNER, "procStart": 111, "entrypoint": "cli"}
+        new_window = {"pid": 42896, "sessionId": ACKER, "procStart": 111, "entrypoint": "cli"}
+        with self._rows(new_window, old):
+            self.assertEqual(ackevents._default_proc(OWNER), ("alive", 34108))  # noqa: SLF001
+
+
 class SummaryTest(_Fence):
     def test_at_ctl_115_only_owner_after_seal_in_prefix_whitelist_ascending(self) -> None:
         self.write_trace(
