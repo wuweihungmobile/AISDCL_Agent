@@ -792,7 +792,7 @@ jobs:
       # 一片紅不取消其餘片：各片的失敗明細都要看得到，取消只會讓修一個紅要多跑一輪才見下一個。
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     concurrency:
       # group 必須含 matrix.shard：同一 job 的各 leg 共用同一個 group 運算式，缺了它
       # cancel-in-progress 會讓各片互相取消（只剩最後啟動的那一片）；含 event_name 理由同檔頭 workflow 層。

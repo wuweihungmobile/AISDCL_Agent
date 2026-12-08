@@ -1522,7 +1522,7 @@ jobs:
     # 單 runner 跑全集，整支 job 最近三次 push 牆鐘 29.4／30.5／33.2 分、上限 35，已逼近逾時；
     # 全集種子負載亦越過 test_suite_shard 舊「單 runner 錨點」（該絆線觸發了這次分片，見該檔）。
     # 單機再怎麼平行都吃不到多台 runner 的核數 ⇒ 把派工單位切成 N 片、各片跑在自己的 runner：
-    # 本 job 是 matrix（N＝strategy.job-total，不寫死第二份數字；片數與 windows 同為 3，
+    # 本 job 是 matrix（N＝strategy.job-total，不寫死第二份數字；片數與 windows 同為 4，
     # 原因：最重一片的種子負載受 test_suite_shard.GrowthTripwireTest 的同一上限管轄，N=3 時約為
     # 全集的 1/3，預期每片約 10～12 分），ci-gate／bootstrap 等其餘步驟留在 macos-smoke 與本 job
     # **並行**，牆鐘＝max(兩者)＋彙總 job。
@@ -1535,7 +1535,7 @@ jobs:
       # 一片紅不取消其餘片：各片的失敗明細都要看得到，取消只會讓修一個紅要多跑一輪才見下一個。
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     concurrency:
       # group 必須含 matrix.shard：同一 job 的各 leg 共用同一個 group 運算式，缺了它
       # cancel-in-progress 會讓各片互相取消（只剩最後啟動的那一片）。
