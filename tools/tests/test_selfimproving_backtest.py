@@ -408,8 +408,8 @@ class TestLeakAudit(BtCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.repo = fx.new_dir("auditrepo")
-        self.repo.mkdir()
+        # repo 只供算 slug、不落檔；放暫存根下會讓暫存根長度被算兩次（深暫存根 ⇒ WinError 206）
+        self.repo = Path(Path.home().anchor) / "auditrepo"
         self.snap = fx.new_dir("snap")
         (self.snap / "src").mkdir(parents=True)
         self.aid = "abcdef0123"

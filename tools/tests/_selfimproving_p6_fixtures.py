@@ -594,21 +594,21 @@ def clean_lines(nonce: str, snap: Path, answer: str = "{}") -> list[dict]:
 @contextlib.contextmanager
 def claude_home(repo: Path, sid: str, agents: dict, *, model: str | None = "sonnet",
                 folder: str = "subagents"):
-    """暫存 `claude_home()`（`CLAUDE_CONFIG_DIR`）下造
-    `projects/<slug>/<sid>/<folder>/agent-<id>.jsonl`；
-    `agents`＝{agent_id: [line…]}。測試不讀真實家目錄。"""
+    """`CLAUDE_CONFIG_DIR` 下造 projects/<slug>/<sid>/<folder>/agent-<id>.jsonl。"""
     root = Path(tempfile.mkdtemp(prefix="si_ch_"))
     base = root / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve())) / sid / folder
-    base.mkdir(parents=True)
-    for aid, lines in agents.items():
-        raw = "".join(json.dumps({"agentId": aid, "sessionId": sid, "isSidechain": True,
-                                  "cwd": str(repo), **ln}, ensure_ascii=False) + "\n"
-                      for ln in lines)
-        (base / f"agent-{aid}.jsonl").write_bytes(raw.encode("utf-8"))
-        if model:
-            (base / f"agent-{aid}.meta.json").write_bytes(
-                json.dumps({"agentType": "general-purpose", "model": model}).encode("utf-8"))
     try:
+        worst = max((len(str(base / f"agent-{a}.meta.json")) for a in agents), default=0)
+        assert worst <= 255, f"路徑 {worst} 字元逼近 MAX_PATH（repo 路徑算兩次）：{repo}"
+        base.mkdir(parents=True)
+        for aid, lines in agents.items():
+            raw = "".join(json.dumps({"agentId": aid, "sessionId": sid, "isSidechain": True,
+                                      "cwd": str(repo), **ln}, ensure_ascii=False) + "\n"
+                          for ln in lines)
+            (base / f"agent-{aid}.jsonl").write_bytes(raw.encode("utf-8"))
+            if model:
+                (base / f"agent-{aid}.meta.json").write_bytes(
+                    json.dumps({"agentType": "general-purpose", "model": model}).encode("utf-8"))
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(root)}):
             yield root
     finally:
