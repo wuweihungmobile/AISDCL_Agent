@@ -469,7 +469,10 @@ class R217RetryTest(Base):
         self.assertIn("請手動關閉舊視窗", oldwin.take_unread_notice(NEW))  # R217 F7：白話＋指名 pid
 
     def test_busy_old_window_first_retry_is_one_minute_then_back_to_quiet_rule(self) -> None:
-        """OI-20261208-033：舊窗 busy（not_idle）首次重試＝60 秒；第二次起回原算法（quiet 5 分）。"""
+        """OI-20261208-033：舊窗 busy（not_idle）首次重試＝60 秒。
+
+        第二次起回原算法（quiet 5 分）。
+        """
         self.registry(status="busy")
         self.write_transcript(OLD, [_human(10.0)])
         first = self.close()
