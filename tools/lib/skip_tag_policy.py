@@ -779,7 +779,7 @@ _SITE_CLASS_CENSUS: dict[str, dict[str, int]] = {
         # 跨卷案例同卷時照跑、不再 `self.skipTest(...)`——站點消失＝讓測試真的跑。
         # CI 紅閉環 WP-LNX 重釘 37→38（**非放寬**，同上：本表判準是「相等」）：
         # `test_autopilot_merge.py::RealLinuxLegE2ETest.setUp` 在 docker 缺席或 Linux 腿映像
-        # 未建時 `self.skipTest(...)`（真容器 E2E，雲端 runner 無該映像；本機建映像後真跑 2 案 OK）。
+        # 未建時 `self.skipTest(...)`（真容器 E2E，雲端 runner 無該映像；本機建映像後真跑）。
         "runtime-skipTest": 38,
         "unclassified": 0,
     },
