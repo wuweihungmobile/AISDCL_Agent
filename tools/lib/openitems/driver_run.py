@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import drive, evidence, schedcache, throttle
+from . import drive, driver_ci, evidence, schedcache, throttle
+from . import fold as oi_fold
 from . import ledger as oi_ledger
 from . import params as oi_params
 from .fold import fold
@@ -33,6 +34,7 @@ class Deps:
     identity: Callable = throttle.proc_identity
     run: Callable = drive.console_run
     case_info: Callable = drive.case_info
+    ci_script: Path | None = None  # CI 項的 ci_wait 腳本；None＝tools/ci_wait.py（測試換假的）
     stale: Callable | None = None  # (root, params, now) -> list[id]；None＝不跑 stale-pass
     coverage: Callable[[Path], str] | None = None  # 預設：呼叫 `realverify coverage --write`
     pid: int = field(default_factory=os.getpid)
@@ -137,7 +139,10 @@ def _seal_attempt(root: Path, params: dict, item_id: str, deps: Deps, guard: dic
         interrupted = not isinstance(exc, Exception)
         base = {"ev": "attempt", "id": item_id, "by": guard["who"], "ts": _iso(now),
                 "n": guard["n"], "drive_seq": guard["seq"]}
-        if interrupted:
+        if guard.get("ci"):  # CI 項：任何中斷／例外都只是「這跳沒量到」，不計次、不升級
+            batch = [{**base, "result": "pending", "ci_state": "pending",
+                      "reason": f"error:{type(exc).__name__}"}]
+        elif interrupted:
             batch = [{**base, "result": "deferred", "reason": "interrupted"}]
         else:
             batch = [{**base, "result": "fail", "reason": f"error:{type(exc).__name__}",
@@ -147,7 +152,9 @@ def _seal_attempt(root: Path, params: dict, item_id: str, deps: Deps, guard: dic
                               "ts": _iso(now), "reason": "attempts_exhausted"})
         oi_ledger.append(root, lambda _e: batch)
         log(item_id, f"sealed attempt after {type(exc).__name__}", now)
-        if interrupted:
+        if guard.get("ci"):
+            _redrive(root, params, item_id, deps, now, _delay(now, params["ci_poll_minutes"]))
+        elif interrupted:
             _redrive(root, params, item_id, deps, now, _delay(now, params["retry_backoff_minutes"]))
     except Exception as inner:  # noqa: BLE001 — 補寫失敗不得遮蔽原例外
         log(item_id, f"seal attempt failed: {inner!r}", None)
@@ -177,6 +184,8 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
         log(item_id, f"noop: {why}", now)
         return finish("noop", item["attempts"] if item else 0)
 
+    if oi_fold.is_ci(item):  # CI 項：零 token 的 gh 讀取，不受延後條件約束（REQ-AP-CI-07）
+        return driver_ci.run_hop(root, params, item, task, deps, guard, finish, _redrive, log)
     n = item["attempts"] + 1
     info = deps.case_info(drive.case_of(item))
     budget = drive.budget_minutes(item, info, params)

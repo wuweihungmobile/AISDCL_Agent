@@ -12,11 +12,11 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
-from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 
 from . import carrier as cr
-from . import outcome
+from . import cifail, outcome
 from .ledgersplit import is_ledger
 from .locks import SUITE_TIMEOUT_SECONDS
 
@@ -107,13 +107,7 @@ def quota_action(root: Path) -> str:
         return "UNKNOWN"
 
 
-def write_brief(home: Path | None, kind: str, title: str, lines: list[str]) -> Path:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")  # noqa: UP017
-    path = outcome.state_dir(home) / f"{kind}-{stamp}.md"
-    path.write_text(
-        f"# {title}\n\n" + "\n".join(f"- {ln}" for ln in lines) + "\n", encoding="utf-8"
-    )
-    return path
+write_brief = outcome.write_brief  # 任務書寫檔只有 outcome 一家；舊名保留給既有呼叫點
 
 
 def push(
@@ -125,10 +119,12 @@ def push(
     quota_fn: Callable[[Path], str] | None = None,
     prepush_fn: Callable[[Path, str, str], tuple[int, list[str]]] | None = None,
     push_fn: Callable[[Path, str], int | tuple[int, str]] | None = None,
-    ci_fn: Callable[[Path, str], int] | None = None,
+    ci_fn: Callable[[Path, str], cifail.CiOutcome | int] | None = None,
+    ci_ctx: cifail.CiContext | None = None,
     emit: Callable[[str], object] | None = None,
 ) -> tuple[str, str]:
-    """回 `(verdict, 末行)`。`*_fn` 為測試縫；預設走真 sessionctl／pre-push／git push／ci_wait。"""
+    """回 `(verdict, 末行)`。`*_fn` 為測試縫；預設走真 sessionctl／pre-push／git push／ci_wait。
+    `ci_fn` 回 `CiOutcome`（或舊式整數 rc）；CI 終態的處置（立案、末行）全在 `cifail.settle`。"""
     g = cr.Git(main)
     act = (quota_fn or quota_action)(main)
     if act != "CONTINUE":
@@ -174,7 +170,7 @@ def push(
             prefix=prefix or "none",
             dry_run=1,
         )
-    pushed = (push_fn or _git_push)(main, target)
+    pushed = (push_fn or partial(_git_push, remote_ref=remote_ref))(main, target)
     rc, tail = pushed if isinstance(pushed, tuple) else (pushed, "")
     if rc != 0:  # D-4：git／pre-push 的輸出尾段必須帶出，否則診斷得靠人重跑一次全套
         tail_lines = tail.splitlines()
@@ -184,23 +180,29 @@ def push(
         for ln in tail_lines:
             (emit or (lambda _s: None))(ln)
         return "push_failed", outcome.line("PUSH", "push_failed", sha=target, rc=rc, brief=brief)
-    if ci_fn is not None and ci_fn(main, target) != 0:
-        brief = write_brief(home, "fix", "CI 失敗", [f"sha={target}"])
-        return "ci_fail", outcome.line("PUSH", "ci_fail", brief=brief)
+    ci_tag: dict[str, str] = {}
+    if ci_fn is not None:
+        settled = cifail.settle(
+            main, target, cifail.as_outcome(ci_fn(main, target)), home=home, ctx=ci_ctx
+        )
+        if settled.verdict != "ok":
+            return settled.verdict, settled.line
+        ci_tag = {"ci": settled.ci}
     verdict = "net_positive" if net else "ok"
     return verdict, outcome.line(
-        "PUSH", verdict, sha=target, briefs=len(briefs), prefix=prefix or "none"
+        "PUSH", verdict, sha=target, briefs=len(briefs), prefix=prefix or "none", **ci_tag
     )
 
 
 PUSH_TAIL_LINES = 60
 
 
-def _git_push(root: Path, sha: str) -> tuple[int, str]:
-    """`git push` 回 (rc, 輸出尾段)；牆鐘上限與全套同源（pre-push 會在這一步跑完整全套）。"""
+def _git_push(root: Path, sha: str, remote_ref: str = "main") -> tuple[int, str]:
+    """`git push` 回 (rc, 輸出尾段)；牆鐘上限與全套同源（pre-push 會在這一步跑完整全套）。
+    `remote_ref` 預設 main；E2E 載具推一次性分支 `ci-e2e/<時戳>` 時才不同。"""
     try:
         proc = subprocess.run(
-            ["git", "-C", str(root), "push", "origin", f"{sha}:refs/heads/main"],
+            ["git", "-C", str(root), "push", "origin", f"{sha}:refs/heads/{remote_ref}"],
             capture_output=True,
             text=True,
             encoding="utf-8",

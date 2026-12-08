@@ -38,7 +38,7 @@ class State:
     undriven: list[dict] = field(default_factory=list)
     human: list[dict] = field(default_factory=list)
     human_cap: int = 7
-    work: list[dict] = field(default_factory=list)  # kind=work 且 queued（backlog 讀它）
+    work: list[dict] = field(default_factory=list)  # work queued＋紅的 CI 項（backlog 讀）
 
 
 def default_root() -> Path:
@@ -52,6 +52,13 @@ def _warn(text: str) -> None:
         sys.stderr.write(f"openitems 完成閘：{text}\n")
     except Exception:  # noqa: BLE001 — 出聲失敗不得變成故障
         pass
+
+
+def _red_ci(item: dict) -> bool:
+    """CI 項且最近一跳＝紅（需要人／主控改程式）；pending 與 cloud-capacity（非程式錯）不進積壓。"""
+    last = item.get("ci_last")
+    return (oi_fold.is_ci(item) and item["state"] not in oi_fold.TERMINAL
+            and bool(last) and last.get("ci_state") == "red")
 
 
 def load_state(root: Path | None = None, now: datetime | None = None) -> State | None:
@@ -68,7 +75,8 @@ def load_state(root: Path | None = None, now: datetime | None = None) -> State |
         return None
     human = sorted((i for i in folded.items.values() if i["state"] in _HUMAN_STATES),
                    key=lambda i: (i["opened"], i["id"]))
-    work = [i for i in folded.items.values() if i["kind"] == "work" and i["state"] == "queued"]
+    work = [i for i in folded.items.values() if (i["kind"] == "work" and i["state"] == "queued")
+            or _red_ci(i)]
     return State(folded.undriven(), human, params["human_cap"], work)
 
 

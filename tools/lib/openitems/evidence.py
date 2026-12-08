@@ -19,6 +19,7 @@ from lib import platform_utils, transcript_activity
 from lib.realverify import coverage_sources
 from lib.realverify.coverage_ledger import Row, judge, load_oir, load_rows
 
+from . import ci_check
 from .ledger import parse_ts
 
 _COORD = re.compile(r"^(?P<sid>[0-9A-Za-z._-]+)\s+L(?P<line>\d+)$")
@@ -110,6 +111,8 @@ def run_check(item: dict, root: Path, now: datetime,
     due = parse_ts(item.get("due")) if item.get("kind") == "observe" else None
     if due is not None and now < due:
         return False, f"尚未到期（due={item['due']}）"
+    if "ci" in check:  # CI 項：後代綠才算（REQ-AP-CI-05）；判準在 ci_check，與驅動器同源
+        return ci_check.judge(check, ci_check.evaluate(check, root))
     if "realverify" in check:
         hit = realverify_pass(root, check["realverify"], parse_ts(item["opened"]), attest, now)
         if hit is None or (due is not None and hit[0] < due):

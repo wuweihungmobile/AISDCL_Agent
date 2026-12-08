@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import shutil
 import subprocess
@@ -21,8 +22,12 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 from lib.autopilot import carrier as cr  # noqa: E402
+from lib.autopilot import (  # noqa: E402
+    childenv,
+    linuxleg,
+    outcome,
+)
 from lib.autopilot import merge as mg  # noqa: E402
-from lib.autopilot import outcome  # noqa: E402
 
 LEDGER = "docs/06_quality/AutoSDD_Defect_Log.md"
 _GIT_ENV = {
@@ -293,6 +298,24 @@ def _failing_runner(verb: str, rc: int = 1, stderr: str = "boom"):
         return subprocess.run(cmd, *a, **k)
 
     return run
+
+
+class EnvKeysTraceTest(unittest.TestCase):
+    """AC-CI-08d：`merge.jsonl` 該次紀錄含 `env_keys`（排序鍵名、不含值）；受測
+    `tools/lib/autopilot/merge.py`＋`childenv.py`。假 clone 子行程＝`FakeSuite` 縫拿到的環境。"""
+
+    def test_env_keys_match_what_the_suite_child_received(self) -> None:
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        res, suite = w.run(base_env={"PATH": "/bin", "FOO_X": "1", "SECRET": "hush-value"})
+        self.assertEqual(res.verdict, "ok", res)
+        recs = [r for r in outcome.read_trace(w.home) if r.get("step") == "env"]
+        self.assertEqual(len(recs), 1, "一次合入一筆環境痕跡")
+        keys = recs[0]["env_keys"]
+        self.assertEqual(keys, sorted(keys))
+        self.assertEqual(keys, sorted(suite.envs[0][0]), "痕跡鍵集合＝全套子行程實得")
+        self.assertNotIn("FOO_X", keys)
+        self.assertNotIn("hush-value", str(recs[0]), "只記鍵名，不記值")
 
 
 class MergeSafetyFixTest(unittest.TestCase):
@@ -798,6 +821,30 @@ class RealCarrierE2ETest(unittest.TestCase):
         self.assertIn("guardX", res2.line)
         self.assertEqual(w.head(), head)
 
+    def test_real_whitelist_env_reaches_the_bash_suite(self) -> None:
+        """E2E-CI-6（真行程鏈版）／AC-CI-08a／08d：真 Git Bash 子行程實際拿到的環境——白名單外
+        變數（`FOO_X`、機密樣式）不在、父行程無 `AUTOSDD_TEST_TMP_ROOT` 時由預設補上、
+        `merge.jsonl.env_keys` 不含值。受測：`merge.py`／`carrier.py`／`childenv.py`。"""
+        w = self._world()
+        dump = (w.root / "envdump.txt").as_posix()
+        _write(w.main, "tools/git-hooks/pre-push", f"#!/bin/bash\nenv > '{dump}'\nexit 0\n")
+        _git(w.main, "add", "-A")
+        _git(w.main, "commit", "-q", "-m", "env dump hook")
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        base = {**os.environ, "PYTHONPATH": "", "FOO_X": "1", "SECRET_TOKEN": "s3cr3t-value"}
+        base.pop(childenv.TMP_ROOT_KEY, None)
+        res = self._real(w, base_env=base)
+        self.assertEqual(res.verdict, "ok", res)
+        got = {ln.split("=", 1)[0] for ln in (w.root / "envdump.txt").read_text(
+            encoding="utf-8", errors="replace").splitlines() if "=" in ln}
+        self.assertFalse({"FOO_X", "SECRET_TOKEN"} & got, "白名單外變數不得進全套子行程")
+        self.assertIn("AUTOSDD_TEST_TMP_ROOT", got, "缺鍵時預設由載具補上")
+        self.assertIn("PYTHONUTF8", got)
+        rec = [r for r in outcome.read_trace(w.home) if r.get("step") == "env"][-1]
+        self.assertNotIn("FOO_X", rec["env_keys"])
+        self.assertNotIn("s3cr3t-value", str(rec), "痕跡只記鍵名、不記值")
+        self.assertTrue({"AUTOSDD_TEST_TMP_ROOT", "PYTHONUTF8"} <= set(rec["env_keys"]))
+
     def test_real_selfproof_and_carrier_leak(self) -> None:
         """E2E-AP-MG-03（自證段）＋MU-MG-6：不注入 PYTHONPATH ⇒ import 落 clone 外 ⇒ leak。"""
         w = self._world()
@@ -953,7 +1000,15 @@ class MainRootAndRoutineLedgerTest(unittest.TestCase):
                          '{"seq":1}\n{"seq":2}\n')
 
 
-_TOOL_FILES = ("tools/autopilot.py", "tools/_stdio_utf8.py", "tools/lib/link_safe_remove.py")
+# merge 路徑真實載入的套件外依賴：cifail→unattended_authz、
+# failure_evidence→failure_patterns；少一支＝最小副本 import 失敗、merge 無輸出（WP-AP 合入實證）。
+_TOOL_FILES = (
+    "tools/autopilot.py",
+    "tools/_stdio_utf8.py",
+    "tools/lib/link_safe_remove.py",
+    "tools/lib/unattended_authz.py",
+    "tools/lib/failure_patterns.py",
+)
 
 
 class RealToolFromWorktreeE2ETest(unittest.TestCase):
@@ -1126,6 +1181,346 @@ class ProcIdentityTest(unittest.TestCase):
         self.assertEqual(holder.start_token(os.getpid()), pi.start_token(os.getpid()))
         self.assertEqual(procstop.created_filetime(os.getpid()), pi.created_filetime(os.getpid()))
         self.assertTrue(holder.pid_alive(os.getpid()))
+
+
+def _cp(rc: int = 0, out: str = "") -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess([], rc, out, "")
+
+
+class FakeDocker:
+    """`runner` 縫：git 查詢回固定變更檔、docker 子指令回設定值；記錄每次 argv。"""
+
+    def __init__(self, changed: str = "tools/lib/x.py", **cfg: object):
+        self.calls: list[list[str]] = []
+        self.changed = changed
+        self.cfg = {"os": "linux", "image_rc": 0, "run": _cp(0, "Ran 2 tests in 0.1s\n\nOK\n")}
+        self.cfg.update(cfg)
+
+    def __call__(self, argv, **_kw):
+        self.calls.append(list(argv))
+        if argv[0] == "git":
+            return _cp(0, self.changed.replace(",", "\0") + "\0")
+        sub = argv[1]
+        if sub == "info":
+            rc = 1 if self.cfg["os"] is None else 0
+            return _cp(rc, f"{self.cfg['os']}\n")
+        if sub == "image":
+            return _cp(int(self.cfg["image_rc"]))
+        if sub == "run":
+            return self.cfg["run"]
+        return _cp(0)
+
+    def docker_subcommands(self) -> list[str]:
+        return [c[1] for c in self.calls if c[0] == "docker"]
+
+
+def _leg_tree(tc: unittest.TestCase) -> Path:
+    """拋棄式「clone」：Dockerfile＋被測試 import 的模組＋測試檔（Linux 腿只讀它）。"""
+    root = Path(tempfile.mkdtemp(prefix="ap_leg_"))
+    tc.addCleanup(shutil.rmtree, root, ignore_errors=True)
+    _write(root, "tools/act/Dockerfile.linuxleg", "FROM x\n")
+    _write(root, "tools/lib/x.py", "VALUE = 1\n")
+    _write(root, "tools/tests/test_x.py", "import x\n")
+    return root
+
+
+def _leg(tc: unittest.TestCase, fake: FakeDocker, **kw):
+    root = _leg_tree(tc)
+    args = {"runner": fake, "which": lambda _n: "docker", "guard": lambda body: body()}
+    args.update(kw)
+    return linuxleg.run_leg(root, "b", "t", **args), root
+
+
+class LinuxLegTest(unittest.TestCase):
+    """REQ-AP-CI-06 Linux 腿（AC-CI-06a～06e、MU-CI-24～27）；受測
+    `tools/lib/autopilot/linuxleg.py`、`tools/lib/autopilot/merge.py` 接線點、
+    `tools/autopilot.py` 子指令。docker 以 `runner` 縫假造，真容器見 `RealLinuxLegE2ETest`。"""
+
+    def test_affected_algorithm(self) -> None:
+        """AC-CI-06a：變更測試檔入列；變更模組 ⇒ import 它的測試檔（一層 AST）；>60 截斷。"""
+        root = Path(tempfile.mkdtemp(prefix="ap_aff_"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        tests = {
+            "test_a.py": "from lib.x import foo\n",
+            "test_b.py": "import x\n",
+            "test_c.py": "from lib.pkg import mod\n",
+            "test_d.py": "import unrelated\n",
+            "test_e.py": "import y\n",
+            "test_f.py": "import lib.pkg.other\n",
+            "test_g.py": "from lib import x as xx\n",
+        }
+        for name, src in tests.items():
+            _write(root, f"tools/tests/{name}", src)
+        for rel in ("tools/lib/x.py", "tools/lib/pkg/mod.py", "tools/y.py"):
+            _write(root, rel, "pass\n")
+
+        def got(*changed: str) -> list[str]:
+            return [Path(p).name for p in linuxleg.affected_tests(root, changed)[0]]
+
+        self.assertEqual(got("tools/tests/test_d.py"), ["test_d.py"], "變更的測試檔直接入列")
+        self.assertEqual(got("tools/tests/test_gone.py"), [], "已刪除的測試檔不入列")
+        self.assertEqual(got("tools/lib/x.py"), ["test_a.py", "test_b.py", "test_g.py"])
+        self.assertEqual(got("tools/lib/pkg/mod.py"), ["test_c.py"], "子模組只中 import 它的")
+        self.assertEqual(got("tools/lib/pkg/__init__.py"), ["test_c.py", "test_f.py"])
+        self.assertEqual(got("tools/y.py"), ["test_e.py"])
+        self.assertEqual(got("README.md", "tools/lib/none.py"), [], "0 支 ⇒ 空清單")
+        for i in range(70):
+            _write(root, f"tools/tests/test_n{i:02d}.py", "import x\n")
+        files, capped = linuxleg.affected_tests(root, ["tools/lib/x.py"])
+        self.assertEqual((len(files), capped), (60, True))
+        self.assertEqual(files, sorted(files))
+
+    def test_skip_reasons_never_ok(self) -> None:
+        """AC-CI-06b／MU-CI-24：每個前置不齊都 skip＋合法原因代號，絕不印 ok。"""
+        cases = {
+            "docker_absent": ({}, {"which": lambda _n: None}),
+            "docker_absent ": ({"os": None}, {}),  # 引擎沒起來
+            "non_linux_capable": ({"os": "windows"}, {}),
+            "no_image": ({"image_rc": 1}, {}),
+            "no_affected": ({"changed": "README.md"}, {}),
+            "mode_off": ({}, {"mode": "off"}),
+            "no_tests": ({"run": _cp(0, "Ran 0 tests in 0.0s\n\nNO TESTS RAN\n")}, {}),
+            "no_tests  ": ({"run": _cp(0, "Ran 3 tests in 0.0s\n\nOK (skipped=3)\n")}, {}),
+            "no_tests   ": ({"run": _cp(0, "")}, {}),
+        }
+        for want, (cfg, kw) in cases.items():
+            with self.subTest(want):
+                res, _ = _leg(self, FakeDocker(**cfg), **kw)
+                self.assertEqual(res.value, "skip", res)
+                self.assertEqual(res.reason, want.strip())
+                self.assertIn(res.reason, linuxleg.REASONS)
+                self.assertEqual(res.fields()["linux"], "skip")
+                self.assertNotEqual(res.fields()["linux"], "ok")
+        fake = FakeDocker()
+        res, _ = _leg(self, fake, which=lambda _n: None)
+        self.assertEqual(fake.docker_subcommands(), [], "docker 缺席時不得呼叫 docker")
+        ok, _ = _leg(self, FakeDocker())
+        red, _ = _leg(self, FakeDocker(run=_cp(1, "Ran 2 tests in 0.1s\n\nFAILED (failures=1)\n")))
+        self.assertEqual((ok.value, red.value), ("ok", "red"))
+        self.assertIn("FAILED", red.tail)
+        for v in (ok.value, red.value, "skip"):
+            self.assertIn(v, linuxleg.VALUES)
+
+    def test_lock_timeout_and_container_timeout_are_red_not_green(self) -> None:
+        """body 沒跑（鎖逾時）或容器逾時 ⇒ red（fail-loud），並移除逾時的容器。"""
+        res, _ = _leg(self, FakeDocker(), guard=lambda _body: 1)
+        self.assertEqual(res.value, "red")
+        self.assertIn("沒有執行", res.tail)
+
+        class Slow(FakeDocker):
+            def __call__(self, argv, **kw):
+                if argv[:2] == ["docker", "run"]:
+                    self.calls.append(list(argv))
+                    raise subprocess.TimeoutExpired(argv, 1)
+                return super().__call__(argv, **kw)
+
+        slow = Slow()
+        res, _ = _leg(self, slow)
+        self.assertEqual(res.value, "red")
+        self.assertIn("rm", slow.docker_subcommands())
+
+    def test_modes(self) -> None:
+        """AC-CI-06c／MU-CI-25：observe 紅不擋 ff；gate 紅擋 ff 且主樹不動；off 不啟動容器。"""
+        for mode, verdict, moved in (("observe", "ok", True), ("gate", "red", False)):
+            with self.subTest(mode):
+                w = World(self)
+                w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+                head = w.head()
+
+                def red_leg(_clone, _base, _tip, mode=mode):
+                    return linuxleg.LegResult("red", img="autosdd-linuxleg:abc", mode=mode, files=2)
+
+                res, _ = w.run(linux_leg=red_leg)
+                self.assertEqual(res.verdict, verdict, res)
+                self.assertEqual(w.head() != head, moved)
+                self.assertIn("linux=red", res.line)
+                self.assertIn("linux_img=autosdd-linuxleg:abc", res.line)
+        fake = FakeDocker()
+        res, _ = _leg(self, fake, mode="off")
+        self.assertEqual((res.value, res.reason), ("skip", "mode_off"))
+        self.assertEqual(fake.calls, [], "off 不得起任何子行程")
+        self.assertEqual(linuxleg.resolve_mode({}), "observe", "預設 observe")
+        self.assertEqual(linuxleg.resolve_mode({linuxleg.MODE_ENV: "GATE"}), "gate")
+        self.assertEqual(linuxleg.resolve_mode({linuxleg.MODE_ENV: "bogus"}), "observe")
+        off = {linuxleg.MODE_ENV: "off"}
+        self.assertEqual(linuxleg.resolve_mode(off), "off")
+        self.assertEqual(linuxleg.resolve_mode(off, force=True), "observe", "--linux-affected")
+
+    def test_container_argv_shape(self) -> None:
+        """AC-CI-06d／MU-CI-26：--rm／無網路／唯讀掛載／TMPDIR=/tmp／不掛 .venv／非 root。"""
+        fake = FakeDocker()
+        res, root = _leg(self, fake)
+        run = next(c for c in fake.calls if c[:2] == ["docker", "run"])
+        self.assertIn("--rm", run)
+        self.assertEqual(run[run.index("--network") + 1], "none")
+        mounts = [run[i + 1] for i, a in enumerate(run) if a == "-v"]
+        self.assertEqual(len(mounts), 1, "只掛一個來源")
+        self.assertTrue(mounts[0].endswith(":/src:ro"), mounts)
+        self.assertIn("TMPDIR=/tmp", run)
+        self.assertFalse([a for a in run if ".venv" in a], "不得掛或引用 .venv")
+        self.assertNotEqual(run[run.index("--user") + 1].split(":")[0], "0", "不得以 root 跑")
+        tag = linuxleg.image_tag(root)
+        self.assertIn(tag, run)
+        self.assertEqual(res.fields()["linux_img"], tag)
+        self.assertRegex(tag, r"^autosdd-linuxleg:[0-9a-f]{12}$")
+        self.assertEqual(run[-1], "test_x", "容器內以模組名跑受影響檔")
+
+    def test_image_tag_follows_dockerfile_content_not_line_endings(self) -> None:
+        """標籤＝內容雜湊：改內容換標籤；CRLF／LF 不換（另一台機器 autocrlf 不得改標籤）。"""
+        root = _leg_tree(self)
+        base = linuxleg.image_tag(root)
+        _write(root, "tools/act/Dockerfile.linuxleg", "FROM y\n")
+        self.assertNotEqual(linuxleg.image_tag(root), base)
+        (root / "tools/act/Dockerfile.linuxleg").write_bytes(b"FROM x\r\n")
+        self.assertEqual(linuxleg.image_tag(root), base)
+        (root / "tools/act/Dockerfile.linuxleg").unlink()
+        self.assertEqual(linuxleg.image_tag(root), "")
+
+    def test_runs_under_suite_lock_after_suite(self) -> None:
+        """AC-CI-06e：repo 鎖取得 < 全套 < 單套鎖內 Linux 腿 < 鎖釋放；merge 期間不 pull／build。"""
+        w = World(self)
+        base_files = {"tools/act/Dockerfile.linuxleg": "FROM x\n", "tools/lib/x.py": "V=1\n"}
+        w.commit(w.main, base_files, "d")
+        w.commit(w.main, {"tools/tests/test_x.py": "import x\n"}, "t")
+        w.commit(w.agent(), {"tools/lib/x.py": "V=2\n"}, "touch x")
+        lock = w.home / "autopilot.lock"
+        events: list[tuple[str, bool]] = []
+        inner = FakeSuite(w.head())
+
+        def suite(clone, env, stdin, log):
+            events.append(("suite", lock.exists()))
+            return inner(clone, env, stdin, log)
+
+        def guard(body):
+            events.append(("guard_enter", lock.exists()))
+            rc = body()
+            events.append(("guard_exit", lock.exists()))
+            return rc
+
+        fake = FakeDocker(changed="tools/lib/x.py")
+        leg = functools.partial(
+            linuxleg.run_leg, runner=fake, which=lambda _n: "docker", guard=guard
+        )
+        res, _ = w.run(suite=suite, linux_leg=leg)
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertIn("linux=ok", res.line)
+        names = [n for n, _ in events]
+        self.assertEqual(names, ["suite", "suite", "guard_enter", "guard_exit"])
+        self.assertTrue(all(held for _, held in events), "全部發生在 repo 鎖持有期間")
+        self.assertIn("run", fake.docker_subcommands())
+        self.assertFalse({"pull", "build"} & set(fake.docker_subcommands()))
+        self.assertFalse(lock.exists(), "合入結束後鎖已釋放")
+
+    def test_build_image_is_explicit_and_idempotent(self) -> None:
+        """build 只在 `linux-image build`：標籤已在不重建；缺檔／缺 docker 誠實回報。"""
+        root = _leg_tree(self)
+        tag = linuxleg.image_tag(root)
+        have = FakeDocker(image_rc=0)
+        with mock.patch.object(linuxleg.shutil, "which", return_value="docker"):
+            self.assertEqual(linuxleg.build_image(root, have), ("exists", tag))
+            self.assertNotIn("build", have.docker_subcommands())
+            missing = FakeDocker(image_rc=1)
+            self.assertEqual(linuxleg.build_image(root, missing), ("built", tag))
+            argv = next(c for c in missing.calls if c[1] == "build")
+            self.assertEqual(argv[argv.index("-t") + 1], tag)
+            self.assertTrue(argv[argv.index("-f") + 1].endswith("Dockerfile.linuxleg"))
+        with mock.patch.object(linuxleg.shutil, "which", return_value=None):
+            self.assertEqual(linuxleg.build_image(root, have)[0], "docker_absent")
+        (root / "tools/act/Dockerfile.linuxleg").unlink()
+        self.assertEqual(linuxleg.build_image(root, have), ("no_dockerfile", ""))
+
+    def test_cli_wires_flag_and_subcommand(self) -> None:
+        """`--linux-affected` 把 off 升為 observe 並交給 merge；`linux-image build` 回 rc。"""
+        import importlib.util  # `autopilot` 名稱在 sys.path 上也是 tools/lib 套件：以路徑載入
+
+        cli = _REPO / "tools" / "autopilot.py"
+        spec = importlib.util.spec_from_file_location("autopilot_cli", cli)
+        autopilot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(autopilot)
+        seen: dict = {}
+
+        def fake_merge(branch, **kw):
+            seen.update(kw)
+            return mg.MergeResult("ok", "MERGE_VERDICT=ok")
+
+        for flag, env_mode, want in ((False, "off", "off"), (True, "off", "observe")):
+            with (
+                mock.patch.dict(os.environ, {linuxleg.MODE_ENV: env_mode}),
+                mock.patch.object(autopilot._merge, "merge", fake_merge),
+            ):
+                argv = ["merge", "--branch", "b", *(["--linux-affected"] if flag else [])]
+                self.assertEqual(autopilot.main(argv), 0)
+            self.assertEqual(seen["linux_leg"].keywords["mode"], want)
+        for status, rc in (("built", 0), ("exists", 0), ("failed", 1), ("docker_absent", 1)):
+            with mock.patch.object(autopilot.linuxleg, "build_image", return_value=(status, "t:1")):
+                self.assertEqual(autopilot.main(["linux-image", "build"]), rc)
+
+
+class RealLinuxLegE2ETest(unittest.TestCase):
+    """E2E-CI-5 的本機部分：真 docker 容器、真 `run_leg`（映像標籤取自本 repo 的 Dockerfile）。
+    受測 `tools/lib/autopilot/linuxleg.py`；映像缺席（未跑 `linux-image build`）⇒ 大聲 skip。"""
+
+    PROBE = (
+        "import os, socket, sys, unittest\n"
+        "class Probe(unittest.TestCase):\n"
+        "    def test_isolation_matches_the_contract(self):\n"
+        "        self.assertTrue(sys.platform.startswith('linux'))\n"
+        "        self.assertNotEqual(os.getuid(), 0)\n"
+        "        self.assertEqual(os.environ['TMPDIR'], '/tmp')\n"
+        "        self.assertFalse(os.path.exists('/src/.venv'))\n"
+        "        with self.assertRaises(OSError):\n"
+        "            open('/src/should_not_be_writable', 'w')\n"
+        "        with self.assertRaises(OSError):\n"
+        "            socket.create_connection(('1.1.1.1', 53), timeout=2)\n"
+        "        open('/tmp/w/scratch_is_writable', 'w').close()\n"
+    )
+
+    def setUp(self) -> None:
+        if shutil.which("docker") is None:
+            self.skipTest("docker 缺席（誠實 skip，不算 PASS）")
+        self.tag = linuxleg.image_tag(_REPO)
+        probe = subprocess.run(["docker", "image", "inspect", self.tag], capture_output=True)
+        if probe.returncode:
+            self.skipTest(f"映像 {self.tag} 不存在：先跑 `autopilot.py linux-image build`")
+
+    def _repo(self, files: dict[str, str]) -> tuple[Path, str, str]:
+        root = Path(tempfile.mkdtemp(prefix="ap_e2e_"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        _git(root, "init", "-q", "-b", "main")
+        dockerfile = (_REPO / linuxleg.DOCKERFILE).read_text(encoding="utf-8")
+        _write(root, "tools/act/Dockerfile.linuxleg", dockerfile)
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", "base")
+        base = _git(root, "rev-parse", "HEAD")
+        for rel, text in files.items():
+            _write(root, rel, text)
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", "change")
+        return root, base, _git(root, "rev-parse", "HEAD")
+
+    def test_real_container_runs_affected_file_in_isolation(self) -> None:
+        root, base, tip = self._repo({"tools/tests/test_probe_iso.py": self.PROBE})
+        res = linuxleg.run_leg(root, base, tip, guard=lambda body: body())
+        self.assertEqual(res.value, "ok", res.tail)
+        self.assertEqual(res.img, self.tag)
+        self.assertEqual(res.files, 1)
+
+    def test_real_container_reports_red_for_a_linux_only_failure(self) -> None:
+        crlf = "#!/bin/sh\r\necho hi\r\n"
+        probe = (
+            "import subprocess, unittest\n"
+            "class P(unittest.TestCase):\n"
+            "    def test_crlf_script_runs(self):\n"
+            "        import pathlib, tempfile\n"
+            "        d = pathlib.Path(tempfile.mkdtemp()) / 's.sh'\n"
+            f"        d.write_bytes({crlf.encode()!r})\n"
+            "        d.chmod(0o755)\n"
+            "        self.assertEqual(subprocess.run([str(d)]).returncode, 0)\n"
+        )
+        root, base, tip = self._repo({"tools/tests/test_probe_crlf.py": probe})
+        res = linuxleg.run_leg(root, base, tip, guard=lambda body: body())
+        self.assertEqual(res.value, "red", res.tail)
+        self.assertIn("FAILED", res.tail)
 
 
 if __name__ == "__main__":

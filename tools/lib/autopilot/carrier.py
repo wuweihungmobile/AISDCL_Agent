@@ -17,6 +17,8 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from . import childenv
+
 #: 機器本地狀態白名單：只有「全套會讀它當判定輸入、缺席會改變判定」者才入表，每筆附 WHY。
 #: `.env` 不在此表：**不進 clone**，改以 `AUTOSDD_LOCAL_ENV_FILE` 路徑覆寫唯讀讀主樹（D5，R-02）。
 CARRIER_LOCAL_STATE: tuple[tuple[str, str], ...] = (
@@ -261,10 +263,8 @@ def carrier_env(
     scratch: Path | None = None,
 ) -> dict[str, str]:
     """全套環境：`PYTHONPATH` 讓 clone 原始碼排在 editable `.pth` 之前；`.env` 路徑覆寫指向主樹。"""
-    env = dict(base)
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(clone / "AutoClaude"), str(clone / "tools"), env.get("PYTHONPATH", "")]
-    ).strip(os.pathsep)
+    env = childenv.build(base)  # 白名單環境（REQ-AP-CI-08）：父行程其餘變數一律不繼承
+    env["PYTHONPATH"] = os.pathsep.join([str(clone / "AutoClaude"), str(clone / "tools")])
     env["PYTHONUTF8"], env["PYTHONIOENCODING"] = "1", "utf-8"
     env[MAIN_TREE_ENV] = str(main)  # 圍籬的 OI driver 重排豁免唯讀讀主樹帳本（真 driver 寫那裡）
     if env_override:

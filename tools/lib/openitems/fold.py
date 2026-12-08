@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from .ledger import parse_ts
+from .ledger import is_ci_check, parse_ts
 
 TERMINAL = ("closed", "retired")
 #: `escalate.reason`：互動讓路次數用盡＝被排隊擠出（非驗證失敗）；唯一可 `requeue` 的升級原因
@@ -40,7 +40,16 @@ def _new_item(ev: dict) -> dict:
         "attempts": 0, "deferrals": 0, "drive": None, "start": None, "attempt": None,
         "evidence": None, "undriven": False, "undriven_reason": "",
         "snooze_until": None, "claim": None, "escalate_reason": None, "requeues": 0,
+        # CI 項（check.ci）專用：任務書路徑／成因類別／失敗測試（open 帶入）、最近一次 attempt 的
+        # CI 結論（`ci_last`：redrive 會重置 `attempt`，所以另存）、輪詢次數（不計入 attempts）
+        "brief": ev.get("brief"), "category": ev.get("category"),
+        "failed_tests": ev.get("failed_tests") or [], "ci_last": None, "ci_polls": 0,
     }
+
+
+def is_ci(item: dict) -> bool:
+    """CI 項：check 是 `{"ci":…}` 子型。其 attempt 不計 max_attempts／max_deferrals。"""
+    return is_ci_check(item.get("check"))
 
 
 def _initial_state(kind: str | None) -> str:
@@ -68,7 +77,10 @@ def _apply(item: dict, ev: dict) -> bool:
         item["start"] = ev
     elif kind == "attempt":
         d = item["drive"]
-        if ev.get("result") == "fail":
+        if is_ci(item):  # REQ-AP-CI-07：唯一上限是 ci_max_open_hours，不因失敗／讓路次數升級
+            item["ci_polls"] += 1
+            item["ci_last"] = ev if ev.get("result") == "pending" else None
+        elif ev.get("result") == "fail":
             item["attempts"] += 1
         elif ev.get("result") == "deferred" and ev.get("reason") == "interactive":
             item["deferrals"] += 1  # 只有 interactive 計；quota／busy／window_cap 不計（D-11）

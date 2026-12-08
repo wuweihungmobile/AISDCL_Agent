@@ -1,0 +1,179 @@
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6154918Z [progress] 140/140 test_openitems_gate rc=0 26.2s
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6222906Z # run_root_unittests 失敗明細（2 failures / 3 errors / 0 unexpected successes）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6223262Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6223840Z ===== FAIL: test_realverify_lib.FailureEvidenceIsKeptTest.test_a_failed_case_keeps_transcript_and_hook_output_a_passing_one_keeps_nothing =====
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6224779Z Traceback (most recent call last):
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6229943Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_realverify_lib.py", line 262, in test_a_failed_case_keeps_transcript_and_hook_output_a_passing_one_keeps_nothing
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6230587Z     self.assertEqual(ok.status, "pass")
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6230831Z AssertionError: 'env' != 'pass'
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6231024Z - env
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6231188Z + pass
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6231280Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6231284Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6231322Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6231633Z ===== FAIL: test_link_safe_remove.WorktreeRemoveGuardE2ETest.test_blocks_remove_with_junction_with_or_without_force =====
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6232065Z Traceback (most recent call last):
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6232609Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_link_safe_remove.py", line 176, in test_blocks_remove_with_junction_with_or_without_force
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6233223Z     self.assertEqual(cp.returncode, 2 if _WIN or "-f" in cmd else 0, cmd + cp.stderr)
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6233787Z AssertionError: 0 != 2 : git -C "/tmp/suite_tmp_d3d0tk8o/lsr_fwk8jwnt/main" worktree remove -f "/tmp/suite_tmp_d3d0tk8o/lsr_fwk8jwnt/wt"
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6234141Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6234144Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6234686Z ===== ERROR: test_realverify_lib.SandboxTest.test_create_and_cleanup_roundtrip_leaves_nothing =====
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6235066Z Traceback (most recent call last):
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6235580Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_realverify_lib.py", line 147, in test_create_and_cleanup_roundtrip_leaves_nothing
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6236302Z     sb.add_probe_hooks()
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6236697Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 273, in add_probe_hooks
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6237111Z     self.add_hook(ev, self.root / PROBE_HOOK_REL)
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6237521Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 265, in add_hook
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6237979Z     group: dict = {"hooks": [self.hook_entry(script, *args, timeout=timeout)]}
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6238299Z                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6238722Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 261, in hook_entry
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6239136Z     return {"type": "command", "command": venv_python(),
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6239389Z                                           ^^^^^^^^^^^^^
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6239803Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 113, in venv_python
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6240188Z     raise EnvMissing(
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6241349Z lib.realverify.driver.EnvMissing: hook 載具不存在：/home/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python（主工作樹亦無：/home/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python）。Claude Code 對解析不到的 exec form 載具會 fail-open（hook 靜默失效、判定不可信），故拒跑。修法：在主工作樹跑 dev_start 建 `.venv`，或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6242243Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6242247Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6242468Z ===== ERROR: test_realverify_lib.SandboxTest.test_repo_hook_entry_is_absolute_not_launcher =====
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6242829Z Traceback (most recent call last):
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6243334Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_realverify_lib.py", line 158, in test_repo_hook_entry_is_absolute_not_launcher
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6244032Z     sb.add_repo_hook("Stop", ".claude/hooks/check_claim_provenance.py")
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6244735Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 280, in add_repo_hook
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6245180Z     self.add_hook(event, script, matcher=matcher, timeout=timeout)
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6245616Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 265, in add_hook
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6246058Z     group: dict = {"hooks": [self.hook_entry(script, *args, timeout=timeout)]}
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6246381Z                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6246806Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 261, in hook_entry
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6247216Z     return {"type": "command", "command": venv_python(),
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6247472Z                                           ^^^^^^^^^^^^^
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6247872Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 113, in venv_python
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6248262Z     raise EnvMissing(
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6249276Z lib.realverify.driver.EnvMissing: hook 載具不存在：/home/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python（主工作樹亦無：/home/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python）。Claude Code 對解析不到的 exec form 載具會 fail-open（hook 靜默失效、判定不可信），故拒跑。修法：在主工作樹跑 dev_start 建 `.venv`，或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6250027Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6250031Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6250267Z ===== ERROR: test_realverify_lib.TrustGateTest.test_ready_builds_a_host_worktree_sandbox_and_cleans_it =====
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6250647Z Traceback (most recent call last):
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6251158Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_realverify_lib.py", line 668, in test_ready_builds_a_host_worktree_sandbox_and_cleans_it
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6251706Z     sb = interactive.trusted_sandbox(host=self.host, claude_json=self.cfg,
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6252148Z          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6252607Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/interactive.py", line 210, in trusted_sandbox
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6253006Z     sb.add_probe_hooks()
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6253380Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 273, in add_probe_hooks
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6253787Z     self.add_hook(ev, self.root / PROBE_HOOK_REL)
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6254185Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 265, in add_hook
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6254802Z     group: dict = {"hooks": [self.hook_entry(script, *args, timeout=timeout)]}
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6255113Z                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6255528Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 261, in hook_entry
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6255939Z     return {"type": "command", "command": venv_python(),
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6256191Z                                           ^^^^^^^^^^^^^
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6256584Z   File "/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 113, in venv_python
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6256961Z     raise EnvMissing(
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6257940Z lib.realverify.driver.EnvMissing: hook 載具不存在：/home/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python（主工作樹亦無：/home/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python）。Claude Code 對解析不到的 exec form 載具會 fail-open（hook 靜默失效、判定不可信），故拒跑。修法：在主工作樹跑 dev_start 建 `.venv`，或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6258686Z 
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6277503Z ⏱ 模組耗時排行（前 5，共 140 模組，平行模式，worker=4）：
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6277878Z    - test_selfimproving_schedule_gate: 104.5s
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6278404Z    - test_doc_loc_baseline_freshness_r60.TestR69AdrMeasurementTokensAreLive: 72.6s
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6279042Z    - test_selfimproving_events: 59.9s
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6279284Z    - test_check_defect_log_crossref: 35.1s
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6279506Z    - test_openitems_gate: 26.2s
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6280073Z 📊 派工摘要：worker=4｜S=760.8s｜ideal=max(S/W, 最長單位)=190.2s（S/W-bound）｜loss=1.02x｜slot 利用率=97.8%｜最長單位：test_selfimproving_schedule_gate 104.5s
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6280639Z ⚠️  10 個 Windows 專屬測試本次「未在原生 Windows 環境驗證」（非一般 skip，見 DEF-101-348/R43）：
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6281052Z    - test_context_budget_guard.SentinelWiringTest.test_a_short_lived_session_never_spawns
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6281548Z    - test_context_budget_guard.SentinelWiringTest.test_an_earned_session_actually_spawns_the_arming_run
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6282058Z    - test_context_budget_guard.SentinelWiringTest.test_sessionstart_no_longer_spawns_the_arming_run
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6282516Z    - test_context_budget_guard.SentinelWiringTest.test_the_off_switch_really_stops_it
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6283143Z    - test_windowsapps_guard_cross_consistency.TestDevStartPs1WindowsAppsGuard.test_windowsapps_stub_present_first_is_rejected_not_silently_bypassed
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6283952Z    - test_context_budget_guard.PlannerCheckIsConsoleFreeTest.test_planner_check_does_not_spawn_a_visible_terminal
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6284791Z    - test_ps51_compat.TestPs51BehaviouralLockCannotSilentlyVanish.test_native_ps51_predicate_holds_on_windows
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6285407Z    - test_ps51_compat.TestPs51NativeArgvRoundTrip.test_carrier_has_teeth_embedded_double_quotes_really_are_eaten
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6285981Z    - test_ps51_compat.TestPs51NativeArgvRoundTrip.test_production_version_probe_survives_native_argv_round_trip
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6286547Z    - test_context_budget_guard.ConsoleFreeSpawnTest.test_the_prelude_really_stops_the_evidence_from_degrading
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6287011Z ℹ️  本次 skip 明細（共 10 支；DEF-101-510 要求全列不得只印計數）：
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6287500Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.SentinelWiringTest.test_a_short_lived_session_never_spawns
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6287992Z        理由：[WINDOWS-NATIVE-ONLY] 同上：本分支只在 Windows 有行為
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6288513Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.SentinelWiringTest.test_an_earned_session_actually_spawns_the_arming_run
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6288999Z        理由：[WINDOWS-NATIVE-ONLY] 同上：本分支只在 Windows 有行為
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6289503Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.SentinelWiringTest.test_sessionstart_no_longer_spawns_the_arming_run
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6290049Z        理由：[WINDOWS-NATIVE-ONLY] schtasks 武裝只在 Windows 成立（鐵律三：單平台判準不外推）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6290544Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.SentinelWiringTest.test_the_off_switch_really_stops_it
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6290980Z        理由：[WINDOWS-NATIVE-ONLY] 同上：本分支只在 Windows 有行為
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6291642Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_windowsapps_guard_cross_consistency.TestDevStartPs1WindowsAppsGuard.test_windowsapps_stub_present_first_is_rejected_not_silently_bypassed
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6292866Z        理由：[WINDOWS-NATIVE-ONLY] 此測試用 .cmd 假直譯器驗證 WindowsApps guard，依賴 Windows PATHEXT 解析語意，僅能在真 Windows 平台上跑（見 _windows_pwsh_available 說明；R43 DEF-101-348 標籤，供 run_root_unittests.py 彙整可見度）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6293726Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.PlannerCheckIsConsoleFreeTest.test_planner_check_does_not_spawn_a_visible_terminal
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6294498Z        理由：[WINDOWS-NATIVE-ONLY] console 配置是 Windows 專屬概念——鐵律三：單平台判準不外推
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6295105Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_ps51_compat.TestPs51BehaviouralLockCannotSilentlyVanish.test_native_ps51_predicate_holds_on_windows
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6295808Z        理由：[WINDOWS-NATIVE-ONLY] 本鎖問的是「Windows 上 5.1 行為鎖有沒有被 skip 掉」，非 Windows 平台不適用（該平台上 skip 是正確語意，不是覆蓋損失）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6296478Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_ps51_compat.TestPs51NativeArgvRoundTrip.test_carrier_has_teeth_embedded_double_quotes_really_are_eaten
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6297473Z        理由：[WINDOWS-NATIVE-ONLY] 需要 Windows 真機上的原生 powershell.exe（5.1）：本鎖量的是 5.1 專屬的原生引數重組行為，pwsh 7.3+ 已改用新的 argv 傳遞、在它身上跑會恆綠＝零鑑別力（刻意不 fallback，理由同 _ps_engine 語意④）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6298269Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_ps51_compat.TestPs51NativeArgvRoundTrip.test_production_version_probe_survives_native_argv_round_trip
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6299070Z        理由：[WINDOWS-NATIVE-ONLY] 需要 Windows 真機上的原生 powershell.exe（5.1）：本鎖量的是 5.1 專屬的原生引數重組行為，pwsh 7.3+ 已改用新的 argv 傳遞、在它身上跑會恆綠＝零鑑別力（刻意不 fallback，理由同 _ps_engine 語意④）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6299809Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.ConsoleFreeSpawnTest.test_the_prelude_really_stops_the_evidence_from_degrading
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6300436Z        理由：[WINDOWS-NATIVE-ONLY] powershell.exe 5.1 的主控台 codepage 行為只在 Windows 成立（鐵律三：單平台判準不外推）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6300969Z [suite_shard] report_windows_skip_tag_exemption_problems：全集級判準，分片模式下延後到彙總步驟（tools/shard_census.py）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6301437Z [suite_shard] report_skip_census：全集級判準，分片模式下延後到彙總步驟（tools/shard_census.py）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6302013Z [suite_shard] 分片紀錄已落檔：/home/runner/work/_temp/shard-records/shard-2-of-4.json
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6302612Z 🔍 失敗明細已落檔：/home/runner/work/AISDCL_Agent/AISDCL_Agent/tools/.last_failure_be02a8ed_20261208T140549Z.log（供非決定性翻紅時定位，見 DEF-101-499）
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.6303276Z ✅ 真實 TEMP 圍籬：全套期間真實契約目錄（與 autosdd_quota.json 同目錄）下 autosdd_pace*.json 零變動（前 0／後 0 份；目錄 /home/runner）；隔離根已建立並清除。
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7900675Z ##[error]Process completed with exit code 1.
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7969395Z ##[group]Run actions/upload-artifact@v6
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7969635Z with:
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7969809Z   name: root-infra-unittests-shard-2
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7970087Z   path: /home/runner/work/_temp/shard-records/shard-*-of-*.json
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7970368Z   if-no-files-found: error
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7970555Z   retention-days: 7
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7970730Z   compression-level: 6
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7970906Z   overwrite: false
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7971080Z   include-hidden-files: false
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7971267Z env:
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7971493Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7971829Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7972153Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7972455Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7972749Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7973088Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.7973346Z ##[endgroup]
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.9358924Z With the provided path, there will be 1 file uploaded
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.9381765Z Artifact name is valid!
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:49.9382208Z Root directory input is valid!
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:50.3226202Z Beginning upload of artifact content to blob storage
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:50.7466302Z Uploaded bytes 46054
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:50.8185821Z Finished uploading artifact content to blob storage!
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:50.8186459Z SHA256 digest of uploaded artifact zip is c7b3fb8614f0dc60aca826fd181b70c55a60f9d008251d0136ecb02f34c91429
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:50.8187677Z Finalizing artifact upload
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3616675Z Artifact root-infra-unittests-shard-2.zip successfully finalized. Artifact ID 16173889870
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3617628Z Artifact root-infra-unittests-shard-2 has been successfully uploaded! Final size is 46054 bytes. Artifact ID is 16173889870
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3625291Z Artifact download URL: https://github.com/wuweihungmobile/AISDCL_Agent/actions/runs/48076564202/artifacts/16173889870
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3791236Z ##[group]Run actions/upload-artifact@v6
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3791484Z with:
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3791684Z   name: root-infra-ci-last-failure-log-shard-2
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3791937Z   path: tools/.last_failure_*.log
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3792157Z   if-no-files-found: ignore
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3792350Z   retention-days: 7
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3792528Z   compression-level: 6
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3792709Z   overwrite: false
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3793083Z   include-hidden-files: false
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3793294Z env:
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3793515Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3793858Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3794374Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3794747Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3795049Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3795389Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.3795654Z ##[endgroup]
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.5221721Z No files were found with the provided path: tools/.last_failure_*.log. No artifacts will be uploaded.
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.5458150Z Post job cleanup.
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6217411Z [command]/usr/bin/git version
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6258281Z git version 2.56.1
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6291389Z Temporarily overriding HOME='/home/runner/work/_temp/5fbd83e8-c477-452d-a827-bc6fb9f3773a' before making global git config changes
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6292642Z Adding repository directory to the temporary git global config as a safe directory
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6297702Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/AISDCL_Agent/AISDCL_Agent
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6343032Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6387079Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6740738Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6779912Z http.https://github.com/.extraheader
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6805609Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.6855147Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.7207313Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.7241669Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+tools/tests 分片（ubuntu 跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）...	UNKNOWN STEP	2026-12-08T14:05:51.7680603Z Cleaning up orphan processes

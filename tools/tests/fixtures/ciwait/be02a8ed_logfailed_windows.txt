@@ -1,0 +1,142 @@
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.3763150Z [progress] 140/140 test_autopilot_merge rc=0 194.5s
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4332049Z # run_root_unittests 失敗明細（1 failures / 3 errors / 0 unexpected successes）
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4332994Z 
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4333828Z ===== FAIL: test_realverify_lib.FailureEvidenceIsKeptTest.test_a_failed_case_keeps_transcript_and_hook_output_a_passing_one_keeps_nothing =====
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4334561Z Traceback (most recent call last):
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4344186Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\tests\test_realverify_lib.py", line 262, in test_a_failed_case_keeps_transcript_and_hook_output_a_passing_one_keeps_nothing
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4345219Z     self.assertEqual(ok.status, "pass")
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4345595Z AssertionError: 'env' != 'pass'
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4345883Z - env
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4346145Z + pass
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4346292Z 
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4346298Z 
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4346302Z 
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4346609Z ===== ERROR: test_realverify_lib.SandboxTest.test_create_and_cleanup_roundtrip_leaves_nothing =====
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4347151Z Traceback (most recent call last):
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4347915Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\tests\test_realverify_lib.py", line 147, in test_create_and_cleanup_roundtrip_leaves_nothing
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4348548Z     sb.add_probe_hooks()
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4349049Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 273, in add_probe_hooks
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4349599Z     self.add_hook(ev, self.root / PROBE_HOOK_REL)
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4350612Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 265, in add_hook
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4351225Z     group: dict = {"hooks": [self.hook_entry(script, *args, timeout=timeout)]}
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4351720Z                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4352281Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 261, in hook_entry
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4352826Z     return {"type": "command", "command": venv_python(),
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4353191Z                                           ^^^^^^^^^^^^^
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4353720Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 113, in venv_python
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4354223Z     raise EnvMissing(
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4356101Z lib.realverify.driver.EnvMissing: hook 載具不存在：D:\a\AISDCL_Agent\AISDCL_Agent\.venv\Scripts\pythonw.exe（主工作樹亦無：D:\a\AISDCL_Agent\AISDCL_Agent\.venv\Scripts\pythonw.exe）。Claude Code 對解析不到的 exec form 載具會 fail-open（hook 靜默失效、判定不可信），故拒跑。修法：在主工作樹跑 dev_start 建 `.venv`，或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4357185Z 
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4357190Z 
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4357521Z ===== ERROR: test_realverify_lib.SandboxTest.test_repo_hook_entry_is_absolute_not_launcher =====
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4358042Z Traceback (most recent call last):
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4358686Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\tests\test_realverify_lib.py", line 158, in test_repo_hook_entry_is_absolute_not_launcher
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4359429Z     sb.add_repo_hook("Stop", ".claude/hooks/check_claim_provenance.py")
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4360194Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 280, in add_repo_hook
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4360773Z     self.add_hook(event, script, matcher=matcher, timeout=timeout)
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4361346Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 265, in add_hook
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4361942Z     group: dict = {"hooks": [self.hook_entry(script, *args, timeout=timeout)]}
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4363263Z                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4363945Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 261, in hook_entry
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4364506Z     return {"type": "command", "command": venv_python(),
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4364881Z                                           ^^^^^^^^^^^^^
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4365415Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 113, in venv_python
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4366041Z     raise EnvMissing(
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4367388Z lib.realverify.driver.EnvMissing: hook 載具不存在：D:\a\AISDCL_Agent\AISDCL_Agent\.venv\Scripts\pythonw.exe（主工作樹亦無：D:\a\AISDCL_Agent\AISDCL_Agent\.venv\Scripts\pythonw.exe）。Claude Code 對解析不到的 exec form 載具會 fail-open（hook 靜默失效、判定不可信），故拒跑。修法：在主工作樹跑 dev_start 建 `.venv`，或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4368459Z 
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4368464Z 
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4368821Z ===== ERROR: test_realverify_lib.TrustGateTest.test_ready_builds_a_host_worktree_sandbox_and_cleans_it =====
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4369398Z Traceback (most recent call last):
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4370603Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\tests\test_realverify_lib.py", line 668, in test_ready_builds_a_host_worktree_sandbox_and_cleans_it
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4371393Z     sb = interactive.trusted_sandbox(host=self.host, claude_json=self.cfg,
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4371850Z          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4372480Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\interactive.py", line 210, in trusted_sandbox
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4373013Z     sb.add_probe_hooks()
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4373500Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 273, in add_probe_hooks
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4374109Z     self.add_hook(ev, self.root / PROBE_HOOK_REL)
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4374641Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 265, in add_hook
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4375264Z     group: dict = {"hooks": [self.hook_entry(script, *args, timeout=timeout)]}
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4375725Z                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4376268Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 261, in hook_entry
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4376805Z     return {"type": "command", "command": venv_python(),
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4377168Z                                           ^^^^^^^^^^^^^
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4377673Z   File "D:\a\AISDCL_Agent\AISDCL_Agent\tools\lib\realverify\sandbox.py", line 113, in venv_python
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4378168Z     raise EnvMissing(
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4379528Z lib.realverify.driver.EnvMissing: hook 載具不存在：D:\a\AISDCL_Agent\AISDCL_Agent\.venv\Scripts\pythonw.exe（主工作樹亦無：D:\a\AISDCL_Agent\AISDCL_Agent\.venv\Scripts\pythonw.exe）。Claude Code 對解析不到的 exec form 載具會 fail-open（hook 靜默失效、判定不可信），故拒跑。修法：在主工作樹跑 dev_start 建 `.venv`，或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:44.4380548Z 
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3018489Z ⏱ 模組耗時排行（前 5，共 140 模組，平行模式，worker=4）：
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3018913Z    - test_selfimproving_events: 772.2s
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3019323Z    - test_selfimproving_p7_push.TestSecAcceptance: 460.0s
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3019731Z    - test_selfimproving_schedule_gate: 405.0s
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3020160Z    - test_selfimproving_p7_push.TestGuardRefuses: 275.8s
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3020556Z    - test_selfimproving_capacity_retire: 223.9s
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3021528Z 📊 派工摘要：worker=4｜S=3904.7s｜ideal=max(S/W, 最長單位)=976.2s（S/W-bound）｜loss=1.09x｜slot 利用率=91.5%｜最長單位：test_selfimproving_events 772.2s
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3022263Z ℹ️  本次 skip 明細（共 1 支；DEF-101-510 要求全列不得只印計數）：
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3023051Z    - [已標籤 [ENV-DISABLED]] test_context_budget_guard.ConsoleFreeSpawnTest.test_the_prelude_really_stops_the_evidence_from_degrading
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3024100Z        理由：[ENV-DISABLED] 本機 codepage 已是 UTF-8（或 PS 的算繪不含非 ASCII）⇒ 缺陷在這台機器上重現不了；不得把『重現不了』讀成『已修好』
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3025139Z [suite_shard] report_windows_skip_tag_exemption_problems：全集級判準，分片模式下延後到彙總步驟（tools/shard_census.py）
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3025840Z [suite_shard] report_skip_census：全集級判準，分片模式下延後到彙總步驟（tools/shard_census.py）
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3026444Z [suite_shard] 分片紀錄已落檔：D:\a\_temp\shard-records\shard-2-of-4.json
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3027181Z 🔍 失敗明細已落檔：D:\a\AISDCL_Agent\AISDCL_Agent\tools\.last_failure_be02a8ed_20261208T142144Z.log（供非決定性翻紅時定位，見 DEF-101-499）
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3060455Z ✅ 真實 TEMP 圍籬：全套期間真實契約目錄（與 autosdd_quota.json 同目錄）下 autosdd_pace*.json 零變動（前 0／後 0 份；目錄 C:\Users\runneradmin）；隔離根已建立並清除。
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.3061664Z ✅ 孤兒 console 普查：零增長（前 1／後 1）。
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5515695Z ##[error]Process completed with exit code 1.
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5734672Z ##[group]Run actions/upload-artifact@v6
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5735197Z with:
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5735456Z   name: windows-unittests-shard-2
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5736006Z   path: D:\a\_temp\shard-records\shard-*-of-*.json
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5736395Z   if-no-files-found: error
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5736708Z   retention-days: 7
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5736982Z   compression-level: 6
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5737251Z   overwrite: false
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5737515Z   include-hidden-files: false
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5737816Z env:
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5738138Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.11.9\x64
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5739062Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.11.9\x64/lib/pkgconfig
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5739974Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.11.9\x64
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5740766Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.11.9\x64
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5741698Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.11.9\x64
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.5742111Z ##[endgroup]
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.7688043Z With the provided path, there will be 1 file uploaded
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.7693870Z Artifact name is valid!
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.7695665Z Root directory input is valid!
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:46.9654223Z Beginning upload of artifact content to blob storage
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.0625799Z Uploaded bytes 45163
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.0811437Z Finished uploading artifact content to blob storage!
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.0813326Z SHA256 digest of uploaded artifact zip is d93802687db087d47d3d9e2baea64e9d2a28448cb96dbb4d84dd1893a4192615
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.0815881Z Finalizing artifact upload
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.4858232Z Artifact windows-unittests-shard-2.zip successfully finalized. Artifact ID 16175413167
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.4859453Z Artifact windows-unittests-shard-2 has been successfully uploaded! Final size is 45163 bytes. Artifact ID is 16175413167
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.4866910Z Artifact download URL: https://github.com/wuweihungmobile/AISDCL_Agent/actions/runs/48076564193/artifacts/16175413167
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5179194Z ##[group]Run actions/upload-artifact@v6
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5179582Z with:
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5179897Z   name: windows-compat-ci-last-failure-log-shard-2
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5180283Z   path: tools/.last_failure_*.log
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5180624Z   if-no-files-found: ignore
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5180900Z   retention-days: 7
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5181152Z   compression-level: 6
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5181409Z   overwrite: false
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5181667Z   include-hidden-files: false
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5181970Z env:
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5182280Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.11.9\x64
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5182993Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.11.9\x64/lib/pkgconfig
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5183495Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.11.9\x64
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5183984Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.11.9\x64
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5184521Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.11.9\x64
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.5184890Z ##[endgroup]
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.7200535Z No files were found with the provided path: tools/.last_failure_*.log. No artifacts will be uploaded.
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.7549888Z Post job cleanup.
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.9515314Z [command]"C:\Program Files\Git\bin\git.exe" version
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.9899106Z git version 2.56.1.windows.1
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.9974655Z Temporarily overriding HOME='D:\a\_temp\4a61f275-4881-4428-bc66-03155ca6d529' before making global git config changes
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.9975921Z Adding repository directory to the temporary git global config as a safe directory
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:47.9989552Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\AISDCL_Agent\AISDCL_Agent
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:48.0420856Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:48.0804369Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:48.6357810Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:48.6718576Z http.https://github.com/.extraheader
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:48.6778006Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:48.7166024Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:49.2833770Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:49.3258493Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+Windows tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py...	UNKNOWN STEP	2026-12-08T14:21:49.8766645Z Cleaning up orphan processes

@@ -37,6 +37,17 @@ import parallel_timing_cache
 ENV = "AUTOSDD_TEST_SHARD"
 ENV_OUT = "AUTOSDD_TEST_SHARD_OUT"
 _SPEC_RE = re.compile(r"([1-9][0-9]*)/([1-9][0-9]*)")
+#: 「缺片」類 problems 的開頭字樣（`merge_records` 以此組字、`ciwait.capacity` 以此比對）。
+#: WHY：某片因 GitHub 雲端容量沒拿到 runner 而取消時，彙總 job 只會看到這三類（紀錄不完整／
+#: 聯集≠全集／沒有任何紀錄），那是**容量取消的衍生失敗**而非程式紅；兩端若各寫一份字面，
+#: 一邊改字另一邊就靜默把衍生失敗當真紅（或反過來把真紅吸收成容量）。真 log 凍結夾具＝
+#: tools/tests/fixtures/ciwait/run48110959155_attempt1_aggregate_logfailed.txt
+#: （TCS-Autopilot §9.7 U-3）。
+MISSING_SHARD_PREFIXES: tuple[str, ...] = (
+    "分片紀錄不完整或 N 不一致", "各片聯集 ≠ 全集", "沒有任何分片紀錄")
+#: `shard_census` 印問題清單的標頭與逐行前綴（`ciwait.capacity` 由此剖析彙總 job 的 log）。
+SELFCHECK_HEADER_PREFIX = "❌ 分片機制自檢失敗"
+PROBLEM_LINE_PREFIX = "   - "
 #: 本次 `restrict()` 的結果（供 `record()` 寫紀錄）；`None`＝未分片或不是真實樹。
 _LAST: dict | None = None
 
@@ -191,11 +202,11 @@ def merge_records(directory: Path, tests: list[unittest.TestCase]):
             for p in sorted(Path(directory).glob("shard-*-of-*.json"))]
     problems: list[str] = []
     if not recs:
-        return None, [f"{directory} 沒有任何分片紀錄（shard-*-of-*.json）"]
+        return None, [f"{MISSING_SHARD_PREFIXES[2]}：{directory}（shard-*-of-*.json）"]
     total = recs[0]["shard"][1]
     got = sorted(r["shard"][0] for r in recs)
     if any(r["shard"][1] != total for r in recs) or got != list(range(1, total + 1)):
-        problems.append(f"分片紀錄不完整或 N 不一致：預期 1..{total}，實得 {got}")
+        problems.append(f"{MISSING_SHARD_PREFIXES[0]}：預期 1..{total}，實得 {got}")
     units = dispatch_granularity.suite_dispatch_units(tests)
     sha = plan_digest(plan(units, total))
     for r in recs:
@@ -211,7 +222,7 @@ def merge_records(directory: Path, tests: list[unittest.TestCase]):
     full = {t.id() for t in tests}
     if set(seen) != full:
         missing, extra = full - set(seen), set(seen) - full
-        problems.append(f"各片聯集 ≠ 全集：缺 {len(missing)} 支、多 {len(extra)} 支"
+        problems.append(f"{MISSING_SHARD_PREFIXES[1]}：缺 {len(missing)} 支、多 {len(extra)} 支"
                         f"（例：{sorted(missing)[:3]}）")
     for r in recs:
         # 每片「計畫跑的」與「實際跑的」必須對上（DEF-200-593 P2-2）：分片 runner 自己的

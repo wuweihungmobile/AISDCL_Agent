@@ -1,0 +1,35 @@
+# CI 紅閉環 E2E 探針（TCS-Autopilot-20261125 §9.3；REQ-AP-CI-02／03／05／07）。
+#
+# 只在一次性分支 `ci-e2e/**` 觸發——main 與一般分支永遠不跑它，故不污染 main 的 CI 歷史與
+# CI-09 普查母體（普查以 head_branch=main 為母體）。E2E 載具（realverify 家族
+# `tools/lib/realverify/cases/autopilot_ci.py`）推一個 `ci-e2e/<時戳>` 分支、把 `ci-e2e/flag`
+# 設成 red 或 green，由本 workflow 的真 GitHub Actions run 產生真紅／真綠，驗證：
+# `autopilot push` 的 ci_fail 立案、OIR 驅動器綠才結案、裸 `git push` 的 pre-push advisory 補立案。
+#
+# 單一 job、單一步驟、ubuntu；牆鐘約 1 分鐘級，屬訂閱制額度內。不使用任何 secret、不寫任何東西。
+# 不得以 `gh run rerun` 對它造資料（TCS §9.3 載具共通）。
+name: ci-e2e-probe
+
+on:
+  push:
+    branches:
+      - 'ci-e2e/**'
+
+concurrency:
+  group: ci-e2e-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: probe (flag red|green decides the verdict)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      # 名稱含「: 」必須加引號，否則 YAML 解析失敗、GitHub 拒收整支 workflow（CLOSE 勘誤）
+      - name: '探針判決（旗標檔 ci-e2e/flag；red ⇒ 刻意失敗並印 `===== FAIL: <名> =====`）'
+        run: python3 tools/probe/ciwait_e2e_probe.py

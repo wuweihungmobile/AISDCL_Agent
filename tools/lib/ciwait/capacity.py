@@ -1,0 +1,295 @@
+"""雲端容量取消的判準與有上限重跑（REQ-AP-CI-01／04；`wait` 與 `once` 共用，重跑指令只住這裡）。
+
+兩條判準（APD §6、§21.3）：
+- window 規則（CI-01）：`cancelled ∧ 零步驟 ∧ runner 未指派 ∧ 14.5～16 分取消`，
+  且同 ref 沒有更新的 run（那是 concurrency 自取消）。
+- annotation 規則（CI-04）：同形態的 job，其 check-run annotation 命中 `CAPACITY_PATTERNS`
+  （`not acquired by Runner…`）。優先於 window 規則（證據較直接，不需猜時間窗）。
+容量取消常被下游**彙總 job** 蓋成 run 級 `failure`（本案 run 48110959155：macOS 分片 3
+沒拿到 runner，彙總 job 因缺片而紅）；因此還要求**其餘非綠 job 全是衍生失敗**——其
+`--log-failed` 的問題行只有 `suite_shard.MISSING_SHARD_PREFIXES` 開頭者。任何一支 job 讀不到、
+或有一支不是衍生失敗 ⇒ 不判容量（寧可判紅，不把真紅吸收成重跑）。
+
+重跑上限 `QUEUE_RERUN_MAX` 對同一 SHA 合計、**跨行程**：每次重跑落一列持久痕跡，`wait` 與兩次
+`once` 各是獨立行程，靠讀回痕跡去重與計次，才不會各燒各的額度。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from lib import suite_shard
+
+from .ghio import Runner, fetch_job_log, fetch_jobs, gh_json, parse_ts, run_key
+
+#: 容量類 job annotation 的字面子字串（不分大小寫；字樣表只在此處定義）。
+#: `not acquired by Runner`＝本案 failure 級 annotation；`capacity constraints`＝GitHub notice。
+CAPACITY_PATTERNS = ("not acquired by Runner", "capacity constraints")
+
+#: 同一 SHA 至多重跑幾輪。WHY：外部現象重跑通常一次就拿到 runner；超過 2 輪仍中＝不是偶發，
+#: 要大聲失敗而非無限重跑。
+QUEUE_RERUN_MAX = 2
+#: 排隊逾時的時間窗（分鐘）：GitHub 在排隊恰 15 分鐘取消零步驟 job；上下界各留 0.5～1 分鐘量測誤差。
+QUEUE_WINDOW_MIN = (14.5, 16.0)
+
+#: 持久痕跡檔名（退役判準「連續 7 天零命中」的取數面；也是跨行程重跑計次的讀取面）。
+TRACE_FILE = "autosdd_ci_queue.jsonl"
+#: 痕跡事件名：window 規則沿用 REQ-AP-CI-01 既有名，annotation 規則用新名；兩者同計一個預算。
+EVENT_WINDOW, EVENT_ANNOTATION = "ci_queue_timeout", "ci_rerun"
+_EVENTS = (EVENT_WINDOW, EVENT_ANNOTATION)
+_JOB_OK = frozenset({"success", "skipped", "neutral"})
+
+
+def trace_to_file(row: dict) -> None:
+    """落持久痕跡；不拋（痕跡寫不進去不得讓等待流程失敗）。"""
+    try:
+        import endurance_env  # tools/lib 已由套件 __init__ 補進 sys.path
+        target = endurance_env.trace_dir() / TRACE_FILE
+        with target.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except (OSError, ImportError):
+        pass
+
+
+def read_trace_rows() -> list[dict]:
+    """讀回痕跡檔全部列；檔不存在或壞行一律略過。"""
+    try:
+        import endurance_env
+        text = (endurance_env.trace_dir() / TRACE_FILE).read_text(encoding="utf-8")
+    except (OSError, ImportError):
+        return []
+    rows: list[dict] = []
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+class RerunLedger:
+    """重跑的計次與去重。`trace` 為 None＝持久痕跡檔（跨行程共用）；注入 `trace` 則只認本物件
+    自己記過的列（測試用，不讀真痕跡）。"""
+
+    def __init__(self, trace: Callable[[dict], None] | None = None) -> None:
+        self._file_backed = trace is None
+        self._trace = trace or trace_to_file
+        self._mem: list[dict] = []
+
+    def rows(self, sha: str) -> list[dict]:
+        base = read_trace_rows() if self._file_backed else self._mem
+        return [r for r in base if r.get("sha") == sha and r.get("event") in _EVENTS]
+
+    def used(self, sha: str) -> int:
+        """已用掉的重跑輪數＝不同 `batch` 的個數（同一輪重跑多支 run 只算一輪；
+        無 batch 的舊列各算一輪）。"""
+        return len({r.get("batch") or f"legacy-{r.get('run')}-{r.get('attempt')}"
+                    for r in self.rows(sha)})
+
+    def done_keys(self, sha: str) -> set[tuple[int, int]]:
+        """已重跑過的 (run, attempt)——GitHub 狀態翻起來之前不得對同一 attempt 再重跑。"""
+        return {(int(r.get("run") or 0), int(r.get("attempt") or 1)) for r in self.rows(sha)}
+
+    def record(self, row: dict) -> None:
+        self._mem.append(row)
+        self._trace(row)
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """判為容量取消的一支 job：run／attempt／job id、哪條規則、排隊分鐘。"""
+    run: int
+    attempt: int
+    job: int
+    rule: str  # annotation | window
+    minutes: float
+
+
+def _minutes(job: dict) -> float | None:
+    start, end = parse_ts(job.get("created_at")), parse_ts(job.get("completed_at"))
+    return (end - start).total_seconds() / 60 if start and end else None
+
+
+def _is_capacity_shape(job: dict) -> bool:
+    """容量候選形態：cancelled ∧ 零步驟 ∧ runner 未指派（缺欄位不命中）。"""
+    return (job.get("conclusion") == "cancelled" and job.get("steps") == []
+            and job.get("runner_name") == "")
+
+
+def queue_job(jobs_json: object) -> tuple[dict, float] | None:
+    """attempt 的 jobs JSON 中第一支符合 window 形態的 job（回 job 與排隊分鐘），否則 None。"""
+    jobs = jobs_json.get("jobs") if isinstance(jobs_json, dict) else jobs_json
+    for job in jobs if isinstance(jobs, list) else []:
+        if not isinstance(job, dict) or not _is_capacity_shape(job):
+            continue
+        minutes = _minutes(job)
+        if minutes is not None and QUEUE_WINDOW_MIN[0] <= minutes <= QUEUE_WINDOW_MIN[1]:
+            return job, minutes
+    return None
+
+
+def classify_attempt(jobs_json: object, newer_run: bool = False) -> str:
+    """`queue_timeout`＝window 形態零步驟取消；其餘 `other`。
+    `newer_run`＝同 ref 在該 job 存活期間有更新的 run（concurrency 自取消，不是排隊逾時）。"""
+    return "queue_timeout" if queue_job(jobs_json) and not newer_run else "other"
+
+
+def has_newer_run(job: dict, run: Runner) -> bool:
+    """同 ref 在 job 存活區間內是否有不同 SHA 的 run 被建立。查不到＝當作有（保守）。"""
+    branch = job.get("head_branch")
+    data = gh_json(["gh", "run", "list", "--branch", str(branch), "--json",
+                    "databaseId,headSha,createdAt", "--limit", "50"], run) if branch else None
+    if not isinstance(data, list):
+        return True
+    start, end = parse_ts(job.get("created_at")), parse_ts(job.get("completed_at"))
+    for item in data:
+        made = parse_ts(item.get("createdAt")) if isinstance(item, dict) else None
+        if made and start and end and start <= made <= end \
+                and item.get("headSha") != job.get("head_sha"):
+            return True
+    return False
+
+
+def _annotation_hit(job: dict, run: Runner) -> bool:
+    """job 的 check-run annotation 是否命中容量字樣；讀不到一律 False（保守）。"""
+    jid = job.get("id")
+    if not jid:
+        return False
+    data = gh_json(["gh", "api", f"repos/{{owner}}/{{repo}}/check-runs/{jid}/annotations"], run)
+    if not isinstance(data, list):
+        return False
+    needles = [p.lower() for p in CAPACITY_PATTERNS]
+    return any(isinstance(a, dict) and any(n in str(a.get("message", "")).lower() for n in needles)
+               for a in data)
+
+
+def _is_derived_failure(job: dict, run: Runner) -> bool:
+    """失敗的彙總 job 是否**只**因缺片而紅：log 內有自檢標頭，且其下每一行問題都以缺片字樣開頭。"""
+    jid = job.get("id")
+    lines = fetch_job_log(int(jid), run) if jid else None
+    if not lines:
+        return False
+    head = next((i for i, ln in enumerate(lines)
+                 if ln.startswith(suite_shard.SELFCHECK_HEADER_PREFIX)), None)
+    if head is None:
+        return False
+    problems: list[str] = []
+    for ln in lines[head + 1:]:
+        if not ln.startswith(suite_shard.PROBLEM_LINE_PREFIX):
+            break
+        problems.append(ln[len(suite_shard.PROBLEM_LINE_PREFIX):])
+    return bool(problems) and all(p.startswith(suite_shard.MISSING_SHARD_PREFIXES)
+                                  for p in problems)
+
+
+def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None) -> list[Evidence] | None:
+    """某個非綠 run 是否純屬容量取消：是回證據清單，否 None。
+    容量 job 至少一支；其餘非綠 job 全是衍生失敗（或 skipped）；run 級 `failure` 必須有衍生失敗
+    的 job 來解釋它（否則是沒人解釋得了的紅，不吸收）。"""
+    jobs = jobs if jobs is not None else fetch_jobs(r, run)
+    if jobs is None:
+        return None
+    rid, att = run_key(r)
+    found: list[Evidence] = []
+    derived = 0
+    for job in jobs:
+        conclusion = job.get("conclusion")
+        if conclusion in _JOB_OK:
+            continue
+        if _is_capacity_shape(job):
+            minutes = _minutes(job) or 0.0
+            if _annotation_hit(job, run):
+                rule = "annotation"
+            elif (_minutes(job) is not None
+                  and QUEUE_WINDOW_MIN[0] <= minutes <= QUEUE_WINDOW_MIN[1]
+                  and not has_newer_run(job, run)):
+                rule = "window"
+            else:
+                return None
+            found.append(Evidence(rid, att, int(job.get("id") or 0), rule, minutes))
+        elif conclusion == "failure" and _is_derived_failure(job, run):
+            derived += 1
+        else:
+            return None
+    if not found or (r.get("conclusion") == "failure" and derived == 0):
+        return None
+    return found
+
+
+def queue_timeout_minutes(r: dict, run: Runner) -> float | None:
+    """（相容舊介面）該 run 是否為 window 規則的排隊逾時取消：是回排隊分鐘，否 None。"""
+    if r.get("conclusion") != "cancelled":
+        return None
+    found = judge_run(r, run)
+    return found[0].minutes if found else None
+
+
+@dataclass
+class Decision:
+    """`handle` 的結果。verdict：`rerun`（已重跑或等 GitHub 翻狀態，繼續等）｜`exhausted`｜
+    `other`（含重跑指令失敗；照舊判 fail）。`rerun_rounds`＝本次呼叫新發的重跑輪數（0 或 1）。"""
+    verdict: str
+    rules: tuple[str, ...] = ()
+    rerun_rounds: int = 0
+    evidence: list[Evidence] = field(default_factory=list)
+
+    @property
+    def exhausted_reason(self) -> str:
+        """用盡時的 reason 代號：有 annotation 證據用新代號，純 window 沿用 CI-01 既有代號。"""
+        return ("cloud_capacity_exhausted" if "annotation" in self.rules
+                else "queue_timeout_exhausted")
+
+
+def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
+           now: Callable[[], datetime], say: Callable[[str], None]) -> Decision:
+    """對全部非綠 run 做判準；全部屬容量取消才重跑（同 SHA 合計 ≤ `QUEUE_RERUN_MAX`）。"""
+    done = ledger.done_keys(sha)
+    fresh: dict[str, tuple[dict, list[Evidence]]] = {}
+    for name, r in bad.items():
+        if run_key(r) in done:
+            continue
+        found = judge_run(r, run)
+        if found is None:
+            return Decision("other")
+        fresh[name] = (r, found)
+    if not fresh:
+        say("容量取消已重跑，等 GitHub 更新 run 狀態")
+        return Decision("rerun")
+    rules = tuple(sorted({e.rule for _r, evs in fresh.values() for e in evs}))
+    all_ev = [e for _r, evs in fresh.values() for e in evs]
+    if ledger.used(sha) >= QUEUE_RERUN_MAX:
+        return Decision("exhausted", rules, evidence=all_ev)
+    stamp = now().astimezone(UTC).isoformat(timespec="seconds")
+    # 每輪唯一：同行程同秒的兩輪不得併成一輪
+    batch = f"{stamp}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
+    for name, (r, evs) in sorted(fresh.items()):
+        rid, att = run_key(r)
+        try:
+            rc, _out, err = run(["gh", "run", "rerun", str(rid), "--failed"])
+        except (OSError, subprocess.SubprocessError) as exc:
+            rc, err = 1, str(exc)
+        if rc != 0:
+            say(f"容量取消重跑失敗 run={rid}：{err.strip()}")
+            return Decision("other")
+        first = evs[0]
+        ledger.record({"event": EVENT_ANNOTATION if first.rule == "annotation" else EVENT_WINDOW,
+                       "run": rid, "attempt": att, "job": first.job, "rule": first.rule,
+                       "minutes": round(first.minutes, 2), "workflow": name, "sha": sha,
+                       "batch": batch, "at": stamp})
+        say(f"ci_rerun run={rid} attempt={att} rule={first.rule} minutes={first.minutes:.1f}"
+            " ⇒ gh run rerun --failed")
+    return Decision("rerun", rules, 1, all_ev)
+
+
+def rerun_label(rules: Sequence[str]) -> str:
+    """末行 `rerun=<規則>×<n>` 的規則名：window 沿用 CI-01 既有名 `queue_timeout`。"""
+    names = sorted({"queue_timeout" if r == "window" else "cloud_capacity" for r in rules})
+    return "+".join(names)

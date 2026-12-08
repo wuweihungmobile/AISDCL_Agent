@@ -756,41 +756,47 @@ fi
 # 三支轉紅正是這個落差的活體標本）。純 advisory：`gh` 缺席／未登入／逾時／解析
 # 失敗一律靜默降級，不得影響 rc 或擋下本次 push（不消耗 Actions 額度，只讀
 # read-only API，同 DEF-101-208 既有哨兵的額度紀律）。
+#
+# REQ-AP-CI-02（R-4.5.14-1）：原本 `--limit 1` 跨 workflow 只看最新一筆，別的 workflow 紅了
+# 看不見（粒度缺陷）。改為逐 workflow 單次查詢 `python tools/ci_wait.py --once`（不睡眠、不輪詢），
+# 紅且該 SHA 尚無 CI 項 ⇒ 補立案（`cifail.advise`，冪等）。仍是純 advisory：查詢／立案失敗一律
+# 靜默降級，不影響 rc、不擋 push。查詢分支預設 main；E2E 載具以 AUTOSDD_CI_ADVISORY_BRANCH 指到
+# 一次性分支（不污染 main）、以 AUTOSDD_ADVISORY_OI_ROOT 指到沙盒帳。
+# ci-advisory-begin
 if command -v gh >/dev/null 2>&1 && [ -n "$PY" ]; then
-  GH_RUN_JSON="$(gh run list --limit 1 --json status,conclusion,workflowName,updatedAt 2>/dev/null)"
-  if [ -n "$GH_RUN_JSON" ]; then
-    # 用環境變數而非 stdin 重導向餵資料：`"$PY" -` 本身就是「從 stdin 讀程式碼」，
-    # 若再把 JSON 資料也接到同一條 stdin（管線或 heredoc）會與程式碼搶同一個 fd，
-    # 兩者哪個先被讀完全看 shell 怎麼合併，親測會把 JSON 併進程式碼字面前段造成
-    # SyntaxError。環境變數是資料與程式碼分開通道的最小改法。
-    export GH_RUN_JSON
-    "$PY" - <<'PYEOF'
-import json
+  CI_ADV_BRANCH="${AUTOSDD_CI_ADVISORY_BRANCH:-main}"
+  CI_ADV_SHA="$(git -C "$TOPLEVEL" rev-parse --verify -q "refs/remotes/origin/$CI_ADV_BRANCH" 2>/dev/null)"
+  CI_ADV_REPORT="$(mktemp "${TMPDIR:-/tmp}/ci_adv.XXXXXX" 2>/dev/null)"
+  if [ -n "$CI_ADV_SHA" ] && [ -n "$CI_ADV_REPORT" ]; then
+    CI_ADV_OUT="$("$PY" "$TOPLEVEL/tools/ci_wait.py" --once --commit "$CI_ADV_SHA" \
+      --failures-json "$CI_ADV_REPORT" 2>/dev/null)"
+    CI_ADV_RC=$?
+    CI_ADV_LAST="$(printf '%s\n' "$CI_ADV_OUT" | tail -n 1)"
+    if [ "$CI_ADV_RC" -eq 1 ]; then
+      export CI_ADV_BRANCH CI_ADV_SHA CI_ADV_REPORT TOPLEVEL
+      "$PY" - <<'PYEOF' || true
 import os
 import sys
+from pathlib import Path
 
-try:
-    runs = json.loads(os.environ.get("GH_RUN_JSON", "") or "")
-except ValueError:
-    runs = None
-if isinstance(runs, list) and runs and isinstance(runs[0], dict):
-    r = runs[0]
-    status = r.get("status")
-    conclusion = r.get("conclusion")
-    workflow = r.get("workflowName", "?")
-    if status != "completed":
-        print(f"[pre-push dispatcher] 雲端 CI 現況（DEF-101-733）：最新 run（{workflow}）"
-              f"執行中，status={status}")
-    elif conclusion == "success":
-        print(f"[pre-push dispatcher] 雲端 CI 現況（DEF-101-733）：最新 run（{workflow}）= success")
-    else:
-        print(f"[pre-push dispatcher] ⚠ 雲端 CI 現況（DEF-101-733）：最新 run（{workflow}）"
-              f"= {conclusion}（{r.get('updatedAt', '?')}）——本機閘門全過不代表雲端全過",
-              file=sys.stderr)
+top = Path(os.environ["TOPLEVEL"])
+sys.path[:0] = [str(top / "tools" / "lib"), str(top / "tools")]
+from lib.autopilot import cifail  # noqa: E402
+
+oi_root = os.environ.get("AUTOSDD_ADVISORY_OI_ROOT") or None
+msg = cifail.advise(
+    top, os.environ["CI_ADV_SHA"], os.environ["CI_ADV_BRANCH"],
+    Path(os.environ["CI_ADV_REPORT"]), oi_root=Path(oi_root) if oi_root else None)
+print(f"[pre-push dispatcher] ⚠ 雲端 CI 現況：{msg}——本機閘門全過不代表雲端全過", file=sys.stderr)
 PYEOF
-    unset GH_RUN_JSON
+    else
+      echo "[pre-push dispatcher] 雲端 CI 現況（${CI_ADV_BRANCH}）：rc=${CI_ADV_RC} ${CI_ADV_LAST}"
+    fi
   fi
+  rm -f "$CI_ADV_REPORT" 2>/dev/null
+  unset CI_ADV_BRANCH CI_ADV_SHA CI_ADV_REPORT CI_ADV_OUT CI_ADV_RC CI_ADV_LAST
 fi
+# ci-advisory-end
 
 _prepush_final_summary
 exit $rc

@@ -257,6 +257,14 @@
     "RV-SUP04": {"family": "autoswitch", "refs": ["E2E-SUP-04", "REQ-SUP-06"], "wp": "AS-5-replay"},
     "RV-SUP05": {"family": "autoswitch", "refs": ["E2E-SUP-05", "REQ-SUP-05"], "wp": "AS-5-replay"},
     "RV-SUP06": {"family": "autoswitch", "refs": ["E2E-SUP-06", "ADR-2.18"], "wp": "AS-5-replay"},
-    "RV-SUP08": {"family": "autoswitch", "refs": ["E2E-SUP-08"], "wp": "AS-5"}
+    "RV-SUP08": {"family": "autoswitch", "refs": ["E2E-SUP-08"], "wp": "AS-5"},
+    "RV-AP-CI02": {"family": "autopilot-ci", "refs": ["E2E-CI-1", "REQ-AP-CI-02", "REQ-AP-CI-03"], "wp": "WP-AP"},
+    "RV-AP-CI05": {"family": "autopilot-ci", "refs": ["E2E-CI-2", "REQ-AP-CI-05"], "wp": "WP-AP"},
+    "RV-AP-CI07": {"family": "autopilot-ci", "refs": ["E2E-CI-3", "REQ-AP-CI-02", "REQ-AP-CI-07"], "wp": "WP-AP"},
+    "RV-AP-CI02B": {"family": "autopilot-ci", "refs": ["E2E-CI-8", "REQ-AP-CI-02"], "wp": "WP-AP"},
+    "RV-AP-CI04": {"family": "autopilot-ci", "refs": ["E2E-CI-4", "REQ-AP-CI-04"], "wp": "WP-CIW"},
+    "RV-AP-CI06": {"family": "autopilot-ci", "refs": ["E2E-CI-5", "REQ-AP-CI-06"], "wp": "WP-LNX"},
+    "RV-AP-CI08": {"family": "autopilot-ci", "refs": ["E2E-CI-6", "REQ-AP-CI-08"], "wp": "WP-ENV"},
+    "RV-AP-CI09": {"family": "autopilot-ci", "refs": ["E2E-CI-7", "REQ-AP-CI-09"], "wp": "WP-CIW"}
   }
 }

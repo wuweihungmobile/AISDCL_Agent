@@ -1,0 +1,28 @@
+{
+ "_why": "夾具旁凍結的預期值：be02a8ed 各 job 類別由真 log 首跑後凍結（TCS-Autopilot §9.1 AC-CI-03a）；census 母體取自 SA 報告 docs 外的錄製 gh run list（2026-11-25 02:41～12-08 16:50）。",
+ "be02a8ed": {
+  "sha": "be02a8eda2eed08fa8bc8dd42de848be1a565e20",
+  "overall": "platform",
+  "workflows": {"macos-compat-ci": "platform", "windows-compat-ci": "env-missing", "root-infra-ci": "env-missing"},
+  "jobs": {
+   "147513001837": {"category": "platform", "failed_count": 6},
+   "147513002473": {"category": "env-missing", "failed_count": 5},
+   "147513004133": {"category": "env-missing", "failed_count": 4},
+   "147513003141": {"category": "env-missing", "failed_count": 5}
+  }
+ },
+ "census_2026-11-25_12-08": {
+  "red_runs": 25,
+  "red_shas": 11,
+  "red_by_workflow": {"root-infra-ci": 8, "windows-compat-ci": 8, "macos-compat-ci": 8, "shellcheck-ci": 1},
+  "sa_report": "SA 報告第 1 節實證統計表（成因為依提交主旨推定，非逐 job 讀 log）",
+  "sa_categories": {
+   "094720db": "flaky", "33ea299d": "env-missing", "96ff7665": "platform", "9dd8293c": "env-missing",
+   "dd9f8c54": "env-missing", "bc10b125": "platform", "334fb7c0": "cloud-capacity",
+   "9dbd0068": "platform", "2aee1552": "platform", "3c7a89b9": "ratchet", "be02a8ed": "platform"
+  },
+  "sa_by_category": {"platform": 5, "env-missing": 3, "ratchet": 1, "flaky": 1, "cloud-capacity": 1, "regression": 0, "unknown": 0},
+  "sa_covered_shas": ["33ea299d", "96ff7665", "9dd8293c", "9dbd0068", "be02a8ed"],
+  "hours_to_green": {"094720db": 0.8, "33ea299d": 4.9, "334fb7c0": 1.7, "9dbd0068": 1.4, "3c7a89b9": 3.0, "be02a8ed": 2.8}
+ }
+}

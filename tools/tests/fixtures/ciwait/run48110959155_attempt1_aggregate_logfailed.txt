@@ -1,0 +1,40 @@
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.4128420Z Artifact download completed successfully.
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.4954610Z SHA256 digest of downloaded artifact is 11e3db3de6421e5f10b9ef7c871e4402a91cb41e87198903610457f8eae6af36
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.4955450Z Artifact download completed successfully.
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5215660Z SHA256 digest of downloaded artifact is 716f212a1a012dcf8c89305a1eaa31f047bd3d44f1ec0e543874a9c775108ae9
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5217010Z Artifact download completed successfully.
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5218920Z Total of 3 artifact(s) downloaded
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5220720Z Download artifact has finished successfully
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5312250Z ##[group]Run python3 tools/shard_census.py "/Users/runner/work/_temp/shard-records"
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5314290Z [36;1mpython3 tools/shard_census.py "/Users/runner/work/_temp/shard-records"[0m
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5372420Z shell: /bin/bash -e {0}
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5372640Z env:
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5372930Z   pythonLocation: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5373440Z   PKG_CONFIG_PATH: /Users/runner/hostedtoolcache/Python/3.11.9/arm64/lib/pkgconfig
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5374000Z   Python_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5374490Z   Python2_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5374920Z   Python3_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:12.5375310Z ##[endgroup]
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.0421960Z keyboard 未安裝，ESC+F12 全域中斷將無法使用
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.0465330Z wexpect 未安裝，改用 subprocess 模式（部分互動提示可能無法自動回應）
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.1726470Z ❌ 分片機制自檢失敗（2 項）：
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.1727000Z    - 分片紀錄不完整或 N 不一致：預期 1..4，實得 [1, 2, 4]
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.1728810Z    - 各片聯集 ≠ 全集：缺 2369 支、多 0 支（例：['test_archive_defect_log.TestArchiveFallbackResolvesClaims.test_archive_ids_are_disjoint_from_or_consistent_with_main', 'test_archive_defect_log.TestArchiveFallbackResolvesClaims.test_archive_status_map_is_substantial', 'test_archive_defect_log.TestArchiveFallbackResolvesClaims.test_claim_about_archived_id_resolves_instead_of_erroring']）
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.3149450Z ##[error]Process completed with exit code 1.
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.3366780Z Post job cleanup.
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.4430720Z [command]/opt/homebrew/bin/git version
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.4508980Z git version 2.56.1
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.4557700Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/ca9ac94a-fbc0-427b-b424-1b5834e0987c/.gitconfig'
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.4573950Z Temporarily overriding HOME='/Users/runner/work/_temp/ca9ac94a-fbc0-427b-b424-1b5834e0987c' before making global git config changes
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.4579370Z Adding repository directory to the temporary git global config as a safe directory
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.4581800Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/runner/work/AISDCL_Agent/AISDCL_Agent
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.4682730Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.4764570Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.6222580Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.6312130Z http.https://github.com/.extraheader
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.6318360Z [command]/opt/homebrew/bin/git config --local --unset-all http.https://github.com/.extraheader
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.6398360Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.7616900Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.7696290Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:17.9120860Z Cleaning up orphan processes
+macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...	UNKNOWN STEP	2026-12-08T17:06:18.0486150Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@v6. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

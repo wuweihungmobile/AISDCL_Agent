@@ -1,0 +1,446 @@
+{
+ "total_count": 8,
+ "jobs": [
+  {
+   "id": 147635524013,
+   "run_id": 48110959155,
+   "run_attempt": 1,
+   "name": "macOS smoke（實際執行關鍵腳本，非僅語法解析）",
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-08T16:50:40Z",
+   "started_at": "2026-12-08T17:00:43Z",
+   "completed_at": "2026-12-08T17:05:28Z",
+   "head_sha": "bac716a5ac95e2a22618589ad193ad2fe66c6871",
+   "head_branch": "main",
+   "runner_name": "GitHub Actions 1000008590",
+   "runner_id": 1000008590,
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Set up Python 3.11",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 _THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）",
+     "conclusion": "success"
+    },
+    {
+     "name": "install_mac_nightly.sh --render-only（plist 產出＋plutil -lint；鏡射本機 smoke [6]，QA-R13-3 補齊四向互鎖缺角）",
+     "conclusion": "success"
+    },
+    {
+     "name": "執行 tools/bootstrap.sh（全新 .venv 建立情境）",
+     "conclusion": "success"
+    },
+    {
+     "name": "將 .venv/bin 加入 PATH（比照本機開發慣例，供後續步驟裸呼叫 python）",
+     "conclusion": "success"
+    },
+    {
+     "name": "重跑 tools/bootstrap.sh（既有 .venv 沿用情境）",
+     "conclusion": "success"
+    },
+    {
+     "name": "執行 tools/dev_start.sh（一般 checkout 情境，首次記錄依賴基準）",
+     "conclusion": "success"
+    },
+    {
+     "name": "觸發 tools/dev_start.py 的 cross_same_flavor 分支（linux→mac，僅 macOS runner 可測）",
+     "conclusion": "success"
+    },
+    {
+     "name": "zsh source tools/dev_start.sh（macOS 預設 shell 的 source 路徑；R9 Fix-E）",
+     "conclusion": "success"
+    },
+    {
+     "name": "AutoClaude/tools/install_git_hooks.sh 安裝／解除往返驗證（一般 checkout）",
+     "conclusion": "success"
+    },
+    {
+     "name": "AutoClaude/tools/install_git_hooks.sh 於 linked worktree 下應正確拒絕（fail-loud）",
+     "conclusion": "success"
+    },
+    {
+     "name": "AISDLC_SDD/scripts/install-hooks.sh 安裝／解除往返驗證（一般 checkout）",
+     "conclusion": "success"
+    },
+    {
+     "name": "AISDLC_SDD/scripts/install-hooks.sh 於 linked worktree 下應正確拒絕（fail-loud）",
+     "conclusion": "success"
+    },
+    {
+     "name": "根層 dispatcher hooks：安裝 + 真實 git commit 觸發 pre-commit（經 core.hooksPath）",
+     "conclusion": "success"
+    },
+    {
+     "name": "根層 dispatcher hooks：/bin/bash（系統 bash 3.2，非 Homebrew 新版）直接執行驗證",
+     "conclusion": "success"
+    },
+    {
+     "name": "AISDLC_SDD LATEST/tools/install_hooks/install_post_commit.sh 於 worktree 執行，驗證寫入共用 .git/hooks/post-commit",
+     "conclusion": "success"
+    },
+    {
+     "name": "pty_wrapper / hotkey_handler 平台解析單元測試（AutoClaude tests/test_perception.py）",
+     "conclusion": "success"
+    },
+    {
+     "name": "AutoClaude 平台敏感測試子集（R76-11：push 閘門對 AutoClaude 生產樹此前零執行證據）",
+     "conclusion": "success"
+    },
+    {
+     "name": "執行 tools/integration_gate.sh --skip-full（實際執行，非僅語法解析；R34 Scan-C 發現修正）",
+     "conclusion": "success"
+    },
+    {
+     "name": "執行（非僅解析）AISDLC_SDD/scripts/ci-gate.sh（凍結基線 v0.01 + LATEST 雙軌）",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/check_script_parity.py（雙平台腳本對等 + pytest 釘選一致）",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/check_ntfs_paths.py（NTFS 敵意檔名，全量 tracked 路徑）",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Set up Python 3.11",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 147635524962,
+   "run_id": 48110959155,
+   "run_attempt": 1,
+   "name": "macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)",
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-08T16:50:40Z",
+   "started_at": "2026-12-08T16:55:43Z",
+   "completed_at": "2026-12-08T17:03:17Z",
+   "head_sha": "bac716a5ac95e2a22618589ad193ad2fe66c6871",
+   "head_branch": "main",
+   "runner_name": "GitHub Actions 1000008587",
+   "runner_id": 1000008587,
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Set up Python 3.11",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 _THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests 外部工具相依（清單 SSOT＝tools/tests/test_run_root_unittests.py 的 _EXTERNAL_TOOL_PREREQS；runner 無此層 fail-fast，漏裝時由 ExternalToolPrereqDeclarationTest 多紅一支點名）",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests/ 分片（SIGPIPE 回歸鎖 + dev_start.py 平台邏輯；本片只跑 AUTOSDD_TEST_SHARD 指定的那一份派工單位）",
+     "conclusion": "success"
+    },
+    {
+     "name": "分片紀錄上傳（供 macos-unittests-census 合併判全集級 skip 判準；紅燈時也要上傳）",
+     "conclusion": "success"
+    },
+    {
+     "name": "失敗明細落檔上傳（DEF-200-274 CI 事故：落檔在 runner 臨時工作目錄，job 結束即銷毀）",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Set up Python 3.11",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 147635525059,
+   "run_id": 48110959155,
+   "run_attempt": 1,
+   "name": "macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (1)",
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-08T16:50:40Z",
+   "started_at": "2026-12-08T16:50:43Z",
+   "completed_at": "2026-12-08T16:58:36Z",
+   "head_sha": "bac716a5ac95e2a22618589ad193ad2fe66c6871",
+   "head_branch": "main",
+   "runner_name": "GitHub Actions 1000008570",
+   "runner_id": 1000008570,
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Set up Python 3.11",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 _THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests 外部工具相依（清單 SSOT＝tools/tests/test_run_root_unittests.py 的 _EXTERNAL_TOOL_PREREQS；runner 無此層 fail-fast，漏裝時由 ExternalToolPrereqDeclarationTest 多紅一支點名）",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests/ 分片（SIGPIPE 回歸鎖 + dev_start.py 平台邏輯；本片只跑 AUTOSDD_TEST_SHARD 指定的那一份派工單位）",
+     "conclusion": "success"
+    },
+    {
+     "name": "分片紀錄上傳（供 macos-unittests-census 合併判全集級 skip 判準；紅燈時也要上傳）",
+     "conclusion": "success"
+    },
+    {
+     "name": "失敗明細落檔上傳（DEF-200-274 CI 事故：落檔在 runner 臨時工作目錄，job 結束即銷毀）",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Set up Python 3.11",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 147635525325,
+   "run_id": 48110959155,
+   "run_attempt": 1,
+   "name": "macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)",
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-08T16:50:40Z",
+   "started_at": "2026-12-08T16:50:43Z",
+   "completed_at": "2026-12-08T16:59:49Z",
+   "head_sha": "bac716a5ac95e2a22618589ad193ad2fe66c6871",
+   "head_branch": "main",
+   "runner_name": "GitHub Actions 1000008579",
+   "runner_id": 1000008579,
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Set up Python 3.11",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 _THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests 外部工具相依（清單 SSOT＝tools/tests/test_run_root_unittests.py 的 _EXTERNAL_TOOL_PREREQS；runner 無此層 fail-fast，漏裝時由 ExternalToolPrereqDeclarationTest 多紅一支點名）",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests/ 分片（SIGPIPE 回歸鎖 + dev_start.py 平台邏輯；本片只跑 AUTOSDD_TEST_SHARD 指定的那一份派工單位）",
+     "conclusion": "success"
+    },
+    {
+     "name": "分片紀錄上傳（供 macos-unittests-census 合併判全集級 skip 判準；紅燈時也要上傳）",
+     "conclusion": "success"
+    },
+    {
+     "name": "失敗明細落檔上傳（DEF-200-274 CI 事故：落檔在 runner 臨時工作目錄，job 結束即銷毀）",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Set up Python 3.11",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 147635525486,
+   "run_id": 48110959155,
+   "run_attempt": 1,
+   "name": "macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (3)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-08T16:50:40Z",
+   "started_at": "2026-12-08T16:50:40Z",
+   "completed_at": "2026-12-08T17:05:41Z",
+   "head_sha": "bac716a5ac95e2a22618589ad193ad2fe66c6871",
+   "head_branch": "main",
+   "runner_name": "",
+   "runner_id": 0,
+   "runner_group_name": "",
+   "labels": [
+    "macos-latest"
+   ],
+   "steps": []
+  },
+  {
+   "id": 147635527051,
+   "run_id": 48110959155,
+   "run_attempt": 1,
+   "name": "macOS nightly full suite（深度回歸，非阻斷）",
+   "status": "completed",
+   "conclusion": "skipped",
+   "created_at": "2026-12-08T16:50:40Z",
+   "started_at": "2026-12-08T16:50:40Z",
+   "completed_at": "2026-12-08T16:50:40Z",
+   "head_sha": "bac716a5ac95e2a22618589ad193ad2fe66c6871",
+   "head_branch": "main",
+   "runner_name": null,
+   "runner_id": null,
+   "runner_group_name": null,
+   "labels": [
+    "macos-latest"
+   ],
+   "steps": []
+  },
+  {
+   "id": 147635529679,
+   "run_id": 48110959155,
+   "run_attempt": 1,
+   "name": "macOS nightly 失敗提醒（best-effort，不影響 nightly-full 本身的 continue-on-error）",
+   "status": "completed",
+   "conclusion": "skipped",
+   "created_at": "2026-12-08T16:50:40Z",
+   "started_at": "2026-12-08T16:50:40Z",
+   "completed_at": "2026-12-08T16:50:40Z",
+   "head_sha": "bac716a5ac95e2a22618589ad193ad2fe66c6871",
+   "head_branch": "main",
+   "runner_name": null,
+   "runner_id": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "steps": []
+  },
+  {
+   "id": 147646536471,
+   "run_id": 48110959155,
+   "run_attempt": 1,
+   "name": "macOS tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 sta...",
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-08T17:05:42Z",
+   "started_at": "2026-12-08T17:05:44Z",
+   "completed_at": "2026-12-08T17:06:20Z",
+   "head_sha": "bac716a5ac95e2a22618589ad193ad2fe66c6871",
+   "head_branch": "main",
+   "runner_name": "GitHub Actions 1000008592",
+   "runner_id": 1000008592,
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Set up Python 3.11",
+     "conclusion": "success"
+    },
+    {
+     "name": "tools/tests 第三方相依（清單 SSOT＝tools/run_root_unittests.py 的 _THIRD_PARTY_PREREQS；漏裝時該 runner 會 fail-fast 指路）",
+     "conclusion": "success"
+    },
+    {
+     "name": "下載各片紀錄",
+     "conclusion": "success"
+    },
+    {
+     "name": "合併各片紀錄並判全集級 skip 判準（tools/shard_census.py）",
+     "conclusion": "failure"
+    },
+    {
+     "name": "Post Set up Python 3.11",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  }
+ ]
+}

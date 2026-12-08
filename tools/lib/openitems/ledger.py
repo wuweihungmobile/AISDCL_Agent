@@ -38,7 +38,15 @@ HANDOFF_HUMAN_SOURCE = re.compile(r"^handoff:[^#\s/\\]+#未完成-\d+$")
 HANDOFF_HUMAN_WHY = "交接包〈未完成〉標記人決（"
 SNOOZE_MAX_DAYS = 7
 CLAIM_TTL_MIN = 90
-RESULTS = ("pass", "fail", "deferred")
+#: `pending`＝CI 項該跳「還沒綠、也不是驗證失敗」（REQ-AP-CI-07）：不計 max_attempts 等上限。
+RESULTS = ("pass", "fail", "deferred", "pending")
+CI_STATES = ("pending", "red", "cloud-capacity")
+#: 成因類別封閉集（定義序；SSOT＝`ciwait/classify.py`，本套件不 import 它，兩處由測試對照）。
+CI_CATEGORIES = ("platform", "env-missing", "ratchet", "flaky", "cloud-capacity", "regression",
+                 "unknown")
+CI_FAILED_TESTS_MAX = 10
+_CI_SHA = re.compile(r"^[0-9a-f]{40}$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 DEFER_REASONS = ("interactive", "quota", "busy", "window_cap", "interrupted")
 WHY_MIN_CHARS = 8
 LOCK_TIMEOUT_SECONDS = 30.0
@@ -76,9 +84,51 @@ def _int(value: object) -> bool:
     return type(value) is int
 
 
+def _ci_spec_problems(check: dict) -> list[str]:
+    """`{"ci":<40 碼小寫 hex>,"workflows":[非空字串…],"branch":<名，可省略＝main>}`；不夾帶命令。"""
+    if not set(check) <= {"ci", "workflows", "branch"} or "workflows" not in check:
+        return ["check.ci 的鍵必須是 ci／workflows／（選填）branch，不得夾帶 argv／pass 等其他鍵"]
+    out = []
+    if not (isinstance(check["ci"], str) and _CI_SHA.match(check["ci"])):
+        out.append("check.ci 必須是 40 碼小寫 hex 的完整 SHA")
+    flows = check["workflows"]
+    if not (isinstance(flows, list) and flows and all(
+            isinstance(w, str) and w.strip() and not _CONTROL.search(w) for w in flows)):
+        out.append("check.workflows 必須是非空字串清單（不含控制字元）")
+    branch = check.get("branch", "main")
+    if not (isinstance(branch, str) and branch.strip() and not _CONTROL.search(branch)):
+        out.append("check.branch 必須是非空字串（不含控制字元）")
+    return out
+
+
+def ci_spec_ok(check: object) -> bool:
+    """`check` 是格式合格的 ci 子型。"""
+    return isinstance(check, dict) and "ci" in check and not _ci_spec_problems(check)
+
+
+def is_ci_check(check: object) -> bool:
+    return isinstance(check, dict) and "ci" in check
+
+
+def _ci_extra_problems(ev: dict) -> list[str]:
+    """`open`／`attempt` 共用的 CI 選填鍵：category（七值）、failed_tests（≤10 筆）、brief。"""
+    out = []
+    if "category" in ev and ev["category"] not in CI_CATEGORIES:
+        out.append(f"category 必須是 {'／'.join(CI_CATEGORIES)}")
+    if "failed_tests" in ev and not (
+            isinstance(ev["failed_tests"], list) and len(ev["failed_tests"]) <= CI_FAILED_TESTS_MAX
+            and all(isinstance(t, str) for t in ev["failed_tests"])):
+        out.append(f"failed_tests 必須是字串陣列（至多 {CI_FAILED_TESTS_MAX} 筆）")
+    if "brief" in ev and not _nonempty(ev["brief"]):
+        out.append("brief 必須是非空字串（任務書路徑）")
+    return out
+
+
 def _check_spec_problems(check: object) -> list[str]:
     if not isinstance(check, dict):
         return ["check 必須是物件"]
+    if "ci" in check:
+        return _ci_spec_problems(check)
     if "realverify" in check:
         return [] if _nonempty(check["realverify"]) and set(check) == {"realverify"} \
             else ["check.realverify 必須是非空字串且不得夾帶其他鍵"]
@@ -120,6 +170,9 @@ def _open_problems(ev: dict, params: dict) -> list[str]:
         out += _check_spec_problems(ev.get("check")) if "check" in ev else [f"{kind} 必有 check"]
     if kind == "observe" and parse_ts(ev.get("due")) is None:
         out.append("observe 必有 due（帶 offset 的 ISO 時間）")
+    if kind != "auto" and is_ci_check(ev.get("check")):
+        out.append("ci check 只能用於 kind=auto（驅動器週期性重驗）")
+    out += _ci_extra_problems(ev)
     if kind == "human" and (not _nonempty(ev.get("why_not_auto"))
                             or len(ev["why_not_auto"].strip()) < WHY_MIN_CHARS):
         out.append(f"human 必有 why_not_auto（至少 {WHY_MIN_CHARS} 字）")
@@ -151,7 +204,12 @@ def _attempt_problems(ev: dict) -> list[str]:
     if not _int(ev.get("n")) or ev["n"] < 0:
         out.append("attempt 缺 n")
     if ev.get("result") not in RESULTS:
-        out.append("attempt.result 必須是 pass／fail／deferred")
+        out.append("attempt.result 必須是 pass／fail／deferred／pending")
+    if "ci_state" in ev and ev["ci_state"] not in CI_STATES:
+        out.append(f"attempt.ci_state 必須是 {'／'.join(CI_STATES)}")
+    if "red" in ev and not isinstance(ev["red"], str):
+        out.append("attempt.red 必須是字串")
+    out += _ci_extra_problems(ev)
     if ev.get("result") == "deferred" and ev.get("reason") not in DEFER_REASONS:
         out.append("deferred 必有 reason（interactive／quota／busy／window_cap／interrupted）")
     if not _int(ev.get("drive_seq")):

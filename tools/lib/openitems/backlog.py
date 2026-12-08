@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import fold as oi_fold
 from . import gate
 from . import ledger as oi_ledger
 
@@ -26,6 +27,16 @@ class Item:
     title: str
     source: str
     opened: str
+    ci: dict | None = None  # 只有 CI 項帶：{sha, workflows, branch, category, brief}
+
+
+def _ci_view(item: dict) -> dict | None:
+    if not oi_fold.is_ci(item):
+        return None
+    check, last = item["check"], item.get("ci_last") or {}
+    return {"sha": check["ci"], "workflows": check["workflows"],
+            "branch": check.get("branch") or "main",
+            "category": last.get("category") or item.get("category"), "brief": item.get("brief")}
 
 
 def _snoozed(item: dict, now: datetime) -> bool:
@@ -55,7 +66,7 @@ def actionable(state: gate.State | None, sid: str, now: datetime,
     rows = [i for i in state.work
             if not _snoozed(i, now) and not _claimed_by_other(i, sid, now, claim_alive)]
     rows.sort(key=lambda i: (i["opened"], i["id"]))
-    return [Item(i["id"], i["title"], i["source"], i["opened"]) for i in rows]
+    return [Item(i["id"], i["title"], i["source"], i["opened"], _ci_view(i)) for i in rows]
 
 
 def load(root: Path | None = None, now: datetime | None = None, sid: str = "",
@@ -75,7 +86,9 @@ def do_backlog(a, params, now) -> int:
         sys.stdout.write("OPENITEMS_BACKLOG=unreadable\n")
         return 0
     if a.json:
-        sys.stdout.write(json.dumps([i.__dict__ for i in items], ensure_ascii=False) + "\n")
+        # 非 CI 項的形狀與舊版逐鍵相同（不帶 ci 鍵）
+        rows = [{k: v for k, v in i.__dict__.items() if k != "ci" or v is not None} for i in items]
+        sys.stdout.write(json.dumps(rows, ensure_ascii=False) + "\n")
     else:
         for i in items:
             sys.stdout.write(f"{i.id}｜{i.title}｜{i.source}\n")

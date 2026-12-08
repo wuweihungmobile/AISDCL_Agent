@@ -1,12 +1,20 @@
-"""推送後等 GitHub CI（薄殼：只組 argparse；判準全在 `lib/ciwait/core.py`）。
+"""推送後等 GitHub CI（薄殼：只組 argparse；判準全在 `lib/ciwait/`）。
 
 用法（背景跑、輸出導檔；**不要**手寫 `gh run list` 輪詢迴圈，那個形態會被守衛擋下）：
-    python tools/ci_wait.py --commit <rev> > ci_wait.log 2>&1
+    python tools/ci_wait.py --commit <rev> > ci_wait.log 2>&1      # 阻塞等到跑完
+    python tools/ci_wait.py --once --commit <rev>                   # 單次快照，不睡眠
+    python tools/ci_wait.py --once --since-commit <rev> --branch main \
+        --workflow <名> [--workflow …]                              # 結案判準：S 或其後代綠
 
-結束碼：0＝全部通過｜1＝有 workflow 失敗或被取消｜2＝到截止時間仍有未完成｜3＝查不到 run、
-查詢持續失敗、gh 缺席或 SHA 解不出。最後一行恆為 `CI_WAIT_VERDICT=<pass|fail|timeout|no-runs>
-sha=<完整 SHA> runs=<n>`。`--timeout-min` 是硬上限，須小於背景工具自己的 timeout，讓本工具
-自己結束而不是被收掉。
+結束碼：0＝全部通過｜1＝有 workflow 失敗或被取消｜2＝未完成（wait＝到截止時間仍有未完成；
+once＝pending）｜3＝查不到 run、查詢持續失敗、gh 缺席、SHA 解不出、fetch 失敗、孤兒 SHA、
+**usage 錯誤**（argparse 預設的 exit 2 會與「未完成」撞碼，故覆寫成 3）。最後一行恆為
+`CI_WAIT_VERDICT=<pass|fail|timeout|pending|no-runs> [reason=…] [category=…] [rerun=…]
+sha=<完整 SHA> runs=<n> [mode=once] [branch=…] [green=…] [red=…]`
+（key=value，以 key 取值，不依賴位置）。
+`--failures-json <檔>` 在結束前把失敗明細寫成 schema v1（綠也寫；原子寫；寫失敗 rc 3）。
+`--timeout-min` 是硬上限，須小於背景工具自己的 timeout，讓本工具自己結束而不是被收掉。
+契約全文＝`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0。
 """
 from __future__ import annotations
 
@@ -14,17 +22,30 @@ import argparse
 import sys
 
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作，本檔不另寫
-from lib.ciwait import core
+from lib.ciwait import core, once
 
 _USAGE_RC = core.EXIT_NO_RUNS
 
 
+class _Parser(argparse.ArgumentParser):
+    """usage 錯誤一律 rc 3＋`reason=usage` 末行（argparse 預設 exit(2)，會與「未完成」撞碼）。"""
+
+    def error(self, message: str) -> None:  # type: ignore[override]
+        raise SystemExit(_usage(message))
+
+
+def _usage(message: str) -> int:
+    print(f"ci_wait: {message}", file=sys.stderr)
+    print("CI_WAIT_VERDICT=no-runs reason=usage sha=? runs=0")
+    return _USAGE_RC
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         description="等某個提交的 GitHub workflow 全部跑完。結束碼：0 全過｜1 有失敗或取消｜"
-                    "2 到截止時間仍有未完成｜3 查不到 run／查詢持續失敗／SHA 解不出。",
+                    "2 未完成｜3 查不到 run／查詢持續失敗／SHA 解不出／usage 錯誤。",
         epilog="--timeout-min 是硬上限，必須小於背景工具的 timeout。")
-    ap.add_argument("--commit", default="HEAD", help="提交（預設 HEAD；一律先解成完整 SHA）")
+    ap.add_argument("--commit", default=None, help="提交（預設 HEAD；一律先解成完整 SHA）")
     ap.add_argument("--timeout-min", type=float, default=40.0, help="硬截止時間（分鐘，預設 40）")
     ap.add_argument("--interval-sec", type=float, default=60.0, help="輪詢間隔（秒，預設 60）")
     ap.add_argument("--grace-min", type=float, default=5.0,
@@ -32,16 +53,35 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--expect", type=int, default=0, help="至少要有幾支 workflow（選填）")
     ap.add_argument("--workflow", action="append", default=[],
                     help="只等這幾支（可重複；每支都必須出現）")
+    ap.add_argument("--once", action="store_true", help="單次查詢：不輪詢、不睡眠")
+    ap.add_argument("--since-commit", default=None, metavar="REV",
+                    help="（僅 --once）結案判準：REV 或其後代的最新提交上，每條 --workflow 皆綠")
+    ap.add_argument("--branch", default="main", help="後代判準取 origin/<branch>（預設 main）")
+    ap.add_argument("--failures-json", default="", metavar="FILE",
+                    help="結束前把失敗明細寫成 schema v1 JSON（綠也寫）")
     ns = ap.parse_args(argv)
-    sha, err = core.resolve_sha(ns.commit, core.default_runner)
+    if ns.since_commit is not None:
+        if not ns.once:
+            return _usage("--since-commit 只能與 --once 併用")
+        if ns.commit is not None:
+            return _usage("--since-commit 與 --commit 互斥")
+        if not ns.workflow:
+            return _usage("--since-commit 至少要一個 --workflow")
+    rev = ns.since_commit if ns.since_commit is not None else (ns.commit or "HEAD")
+    sha, err = core.resolve_sha(rev, core.default_runner)
     if sha is None:
         print(err, file=sys.stderr)
         print("CI_WAIT_VERDICT=no-runs sha=? runs=0")
         return _USAGE_RC
+    emit = lambda s: print(s, flush=True)  # noqa: E731
+    common = {"sha": sha, "workflows": tuple(ns.workflow), "failures_json": ns.failures_json,
+              "branch": ns.branch}
+    if ns.once:
+        return once.run_once(once.OnceOptions(since=ns.since_commit is not None, **common),
+                             emit=emit)
     return core.wait(core.Options(
-        sha=sha, timeout_min=ns.timeout_min, interval_sec=ns.interval_sec,
-        grace_min=ns.grace_min, expect=ns.expect, workflows=tuple(ns.workflow)),
-        emit=lambda s: print(s, flush=True))
+        timeout_min=ns.timeout_min, interval_sec=ns.interval_sec, grace_min=ns.grace_min,
+        expect=ns.expect, **common), emit=emit)
 
 
 if __name__ == "__main__":

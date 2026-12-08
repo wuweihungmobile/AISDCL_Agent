@@ -8,16 +8,14 @@ WHY：`run_root_unittests` 的失敗測試名只落在 clone 的 `tools/.last_fa
 
 from __future__ import annotations
 
-import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from lib.failure_patterns import extract_failed_tests  # noqa: F401  # 擷取判準單一家，本檔沿用舊名
+
 #: 末行與 `merge.jsonl` 最多列出幾個失敗測試名（其餘看複製出來的明細檔）。
 MAX_NAMES_IN_VERDICT = 5
-
-_UNITTEST_HEADER = re.compile(r"^===== (?:FAIL|ERROR|UNEXPECTED SUCCESS): (\S+) =====$")
-_PYTEST_SUMMARY = re.compile(r"^(?:FAILED|ERROR) (\S+)")
 
 
 @dataclass
@@ -36,17 +34,6 @@ class FailureEvidence:
             out["failed_count"] = len(self.failed_tests)
             out["failed_tests"] = "|".join(shown)
         return out
-
-
-def extract_failed_tests(text: str) -> list[str]:
-    """從 unittest 失敗明細（`===== FAIL: <id> =====`）與 pytest 摘要（`FAILED <nodeid>`）取名。"""
-    names: list[str] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        hit = _UNITTEST_HEADER.match(line) or _PYTEST_SUMMARY.match(line)
-        if hit and hit.group(1) not in names:
-            names.append(hit.group(1))
-    return names
 
 
 def preserve_failure_evidence(

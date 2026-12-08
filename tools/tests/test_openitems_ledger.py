@@ -497,5 +497,124 @@ class VerbsInProcessTest(unittest.TestCase):
         self.assertIn("params.json", err.getvalue())
 
 
+class CiCheckSpecTest(unittest.TestCase):
+    """`tools/lib/openitems/ledger.py`＋`fold.py`＋`params.py`：`{"ci":…}` check 子型的格式驗證、
+    冪等立案、attempt `pending` 與兩個新參數（TCS-Autopilot §9.1 AC-CI-03d／05a、MU-CI-12／20）。
+
+    WHY：CI 項由程式（推送閘）自動開，格式若放寬，一個帶 `argv` 的 ci 規格就成了任意命令執行的
+    入口（驅動器會照帳本跑）；冪等鍵若不含 workflows 集合，後來才紅的另一條 workflow 會被吞掉。"""
+
+    SHA = "c" * 40
+    P: dict = {}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.P = json.loads((_REPO / params.PARAMS_REL).read_text(encoding="utf-8"))
+
+    def problems(self, check, kind="auto", **extra) -> list[str]:
+        base = {"ev": "open", "id": "OI-20261209-001", "by": "human", "ts": T0.isoformat(),
+                "title": "t", "source": SRC, "scope": "ci", "kind": kind, "check": check, **extra}
+        return ledger.event_problems(base, self.P)
+
+    def test_valid_shapes_pass(self):
+        flows = ["windows-compat-ci", "root-infra-ci"]
+        self.assertEqual(self.problems({"ci": self.SHA, "workflows": flows}), [])
+        self.assertEqual(self.problems({"ci": self.SHA, "workflows": flows, "branch": "main"}), [])
+
+    def test_invalid_shapes_are_rejected(self):  # AC-CI-05a
+        bad = [{"ci": "abc", "workflows": ["w"]}, {"ci": self.SHA.upper(), "workflows": ["w"]},
+               {"ci": "c" * 39, "workflows": ["w"]}, {"ci": 5, "workflows": ["w"]},
+               {"ci": self.SHA, "workflows": []}, {"ci": self.SHA, "workflows": [""]},
+               {"ci": self.SHA, "workflows": ["a\nb"]}, {"ci": self.SHA, "workflows": "w"},
+               {"ci": self.SHA}, {"ci": self.SHA, "workflows": ["w"], "branch": ""},
+               {"ci": self.SHA, "workflows": ["w"], "argv": ["rm", "-rf", "x"]},
+               {"ci": self.SHA, "workflows": ["w"], "pass": "rc0"},
+               {"ci": self.SHA, "workflows": ["w"], "realverify": "RV-1"},
+               {"ci": self.SHA, "workflows": ["w"], "x": 1}]
+        for check in bad:
+            self.assertTrue(self.problems(check), f"應拒收：{check}")
+
+    def test_ci_check_is_only_for_kind_auto(self):
+        check = {"ci": self.SHA, "workflows": ["w"]}
+        self.assertTrue(self.problems(check, "work"))
+        self.assertTrue(self.problems(check, "observe", due=T0.isoformat()))
+
+    def test_optional_ci_keys_are_validated(self):
+        check = {"ci": self.SHA, "workflows": ["w"]}
+        self.assertEqual(self.problems(check, category="regression", brief="fix.md",
+                                       failed_tests=["a"] * 10), [])
+        for extra in ({"category": "bogus"}, {"failed_tests": ["a"] * 11}, {"failed_tests": [1]},
+                      {"brief": " "}, {"failed_tests": "a"}):
+            self.assertTrue(self.problems(check, **extra), f"應拒收：{extra}")
+
+    def test_attempt_pending_and_ci_state(self):
+        att = {"ev": "attempt", "id": "OI-20261209-001", "by": "driver:t", "ts": T0.isoformat(),
+               "n": 1, "drive_seq": 1, "result": "pending"}
+        self.assertEqual(ledger.event_problems(att, self.P), [])
+        for state in ("pending", "red", "cloud-capacity"):
+            self.assertEqual(ledger.event_problems({**att, "ci_state": state}, self.P), [])
+        self.assertTrue(ledger.event_problems({**att, "ci_state": "green"}, self.P))
+        self.assertTrue(ledger.event_problems({**att, "result": "waiting"}, self.P))
+
+    def test_ci_attempts_never_count_toward_limits(self):  # MU-CI-20 的 fold 面
+        def run(check):
+            events = [opened(check=check, kind="auto"),
+                      ev(2, "drive", 1, task="t", credential="c", at=T0.isoformat())]
+            for i, extra in enumerate(({"result": "fail"}, {"result": "pending"},
+                                       {"result": "deferred", "reason": "interactive"}), start=3):
+                events.append(ev(i, "attempt", i, n=i, drive_seq=2, **extra))
+            return fold.fold(events, self.P, T0 + timedelta(minutes=10))
+        ci = run({"ci": self.SHA, "workflows": ["w"]}).items["OI-20261119-001"]
+        self.assertEqual((ci["attempts"], ci["deferrals"], ci["ci_polls"]), (0, 0, 3))
+        plain = run(CHECK).items["OI-20261119-001"]
+        self.assertEqual((plain["attempts"], plain["deferrals"]), (1, 1))  # 對照：一般 auto 照計
+
+    def test_open_idempotent_by_sha(self):  # AC-CI-03d／MU-CI-12
+        root = make_root()
+        self.addCleanup(shutil.rmtree, root, True)
+
+        def open_ci(flows, branch="main", sha=None):
+            check = {"ci": sha or self.SHA, "workflows": flows, "branch": branch}
+            proc = run_cli(root, "open", "--kind", "auto", "--title", "CI 紅", "--source", SRC,
+                           "--scope", "ci", "--by", "human", "--check", json.dumps(check))
+            return proc.returncode, proc.stdout.strip().splitlines()
+
+        def lines() -> int:
+            return len(ledger.read_events(root / params.LEDGER_REL)[0])
+        rc, out = open_ci(["a", "b"])
+        self.assertEqual(rc, 0)
+        self.assertRegex(out[-1], r"^OPEN_VERDICT=opened id=OI-\d{8}-001$")
+        first = out[-1].split("id=")[1]
+        self.assertEqual(lines(), 1)
+        rc, out = open_ci(["b", "a"])  # 同集合
+        self.assertEqual((rc, out[-1]), (0, f"OPEN_VERDICT=exists id={first}"))
+        rc, out = open_ci(["a"])  # 子集
+        self.assertEqual((rc, out[-1]), (0, f"OPEN_VERDICT=exists id={first}"))
+        self.assertEqual(lines(), 1)  # 冪等：帳不變
+        rc, out = open_ci(["a", "c"])  # workflows 有新增者 ⇒ 另開一列
+        self.assertRegex(out[-1], r"^OPEN_VERDICT=opened id=OI-\d{8}-002$")
+        self.assertIn("opened", open_ci(["a"], sha="d" * 40)[1][-1])  # 不同 SHA
+        self.assertIn("opened", open_ci(["a"], branch="dev")[1][-1])  # 不同分支
+        self.assertEqual(lines(), 4)
+        shown = run_cli(root, "list", "--json").stdout
+        self.assertEqual(sum(1 for r in json.loads(shown.rsplit("OPENITEMS_LIST", 1)[0])
+                             if r["brief"] is None), 4)
+
+    def test_params_ci_keys_are_required_and_direction_locked(self):
+        poll, hours = self.P["ci_poll_minutes"], self.P["ci_max_open_hours"]
+        self.assertGreaterEqual(poll, 2 * self.P["stagger_minutes"])  # 方向鎖：不得小於兩倍錯開間隔
+        self.assertLessEqual(poll, 30)
+        self.assertGreaterEqual(hours, 24)
+        for key in ("ci_poll_minutes", "ci_max_open_hours"):
+            root = make_root()
+            self.addCleanup(shutil.rmtree, root, True)
+            dest = root / params.PARAMS_REL
+            data = json.loads(dest.read_text(encoding="utf-8"))
+            del data[key]
+            dest.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(params.ParamError):
+                params.load(root)
+
+
 if __name__ == "__main__":
     unittest.main()

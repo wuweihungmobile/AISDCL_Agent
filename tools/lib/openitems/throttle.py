@@ -22,7 +22,7 @@ from pathlib import Path
 from lib import endurance_env, platform_utils, quota_limits, quota_messages, transcript_activity
 
 from . import schedcache
-from .ledger import parse_ts
+from .ledger import is_ci_check, parse_ts
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _TOOLS = Path(__file__).resolve().parents[2]
@@ -174,6 +174,8 @@ def ahead_in_queue(me: dict, items: dict[str, dict], end: datetime | None, now: 
     for other in items.values():
         if other["id"] == me["id"] or other["state"] != "driven" or other["undriven"]:
             continue
+        if is_ci_check(other.get("check")):
+            continue  # CI 項不取名額（零 token 的 gh 讀取，不 record_run），不得佔別人的排隊位
         at = parse_ts(other["drive"].get("at")) if other["drive"] else None
         if (queue_key(other) < queue_key(me) and other["start"] is None and at is not None
                 and at < horizon):

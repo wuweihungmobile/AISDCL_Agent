@@ -16,7 +16,7 @@ _INT_KEYS = (
     "max_attempts", "max_deferrals", "human_cap", "retry_backoff_minutes", "start_grace_minutes",
     "run_budget_margin_minutes", "observe_timeout_minutes", "max_runs_per_window",
     "cap_window_minutes", "stagger_minutes", "busy_backoff_minutes", "sched_cache_ttl_seconds",
-    "followup_grace_minutes", "max_requeues",
+    "followup_grace_minutes", "max_requeues", "ci_poll_minutes", "ci_max_open_hours",
 )
 _LIST_KEYS = ("scan_globs", "vocabulary_definers", "driver_own_prefixes", "source_prefixes")
 _STR_KEYS = ("marker_regex", "task_prefix")

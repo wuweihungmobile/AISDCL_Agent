@@ -1,6 +1,9 @@
 """推送後等 GitHub CI 的專用等待工具。
 
-本體在 `lib/ciwait/core.py`，命令列薄殼在 `tools/ci_wait.py`；落點見根層模組落點 SSOT。
+本體在 `lib/ciwait/core.py`（等待迴圈）與 `once.py`（`--once` 單次查詢），命令列薄殼在
+`tools/ci_wait.py`；`capacity.py`＝雲端容量判準與有上限重跑、`failures.py`＋`classify.py`＝
+失敗擷取與成因分類、`census.py`＝CI-09 歸因普查、`ghio.py`＝gh／git 執行縫與共用小工具。
+落點見根層模組落點 SSOT。
 
 `tools/lib/*` 的同層模組一律以裸名 import（見 `lib/sessionctl/__init__.py`），所以這裡把 `tools/lib`
 補進 `sys.path`（只在缺席時 append）；本套件用它取痕跡目錄 SSOT `endurance_env.trace_dir()`。

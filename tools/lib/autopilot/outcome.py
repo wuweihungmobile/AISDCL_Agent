@@ -24,7 +24,30 @@ MERGE_VERDICTS = (
     "ff_refused",
     "no_branch",
 )
-PUSH_VERDICTS = ("ok", "red", "net_positive", "not_continue", "push_failed", "ci_fail", "nothing")
+PUSH_VERDICTS = (
+    "ok",
+    "red",
+    "net_positive",
+    "not_continue",
+    "push_failed",
+    "ci_fail",
+    "ci_pending",
+    "nothing",
+)
+
+
+def push_exit_code(verdict: str, line: str) -> int:
+    """`autopilot push` 的 rc：0＝推送完成且後續有人接手；1＝需要處理。
+
+    `ci_pending` 只在 OIR 項確實開成（末行 `oi=<id>`、無 `oi_error=`）時回 0：推送已完成、CI 終態
+    已交給 OIR 驅動器（R-4.5.14-6），此時回 1 會讓無人窗口把「交棒成功」當成失敗去修；立案失敗
+    （`oi=none`）則沒人追蹤這個 SHA，必須回 1 大聲失敗。判決仍以末行為準，rc 只是摘要。"""
+    if verdict in ("ok", "nothing"):
+        return 0
+    if verdict != "ci_pending":
+        return 1
+    kv = dict(p.split("=", 1) for p in line.split()[1:] if "=" in p)
+    return 0 if kv.get("oi", "none") != "none" and "oi_error" not in kv else 1
 
 
 def home() -> Path:
@@ -37,6 +60,16 @@ def state_dir(base: Path | None = None) -> Path:
     d = (base or home()) / "autopilot"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def write_brief(home: Path | None, kind: str, title: str, lines: list[str]) -> Path:
+    """任務書 `<kind>-<時戳>.md` 寫進 `~/.autosdd/autopilot/`；`pushgate`、`cifail` 共用。"""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")  # noqa: UP017
+    path = state_dir(home) / f"{kind}-{stamp}.md"
+    path.write_text(
+        f"# {title}\n\n" + "\n".join(f"- {ln}" for ln in lines) + "\n", encoding="utf-8"
+    )
+    return path
 
 
 def line(kind: str, verdict: str, **kv: object) -> str:

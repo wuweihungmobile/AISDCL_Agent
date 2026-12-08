@@ -1,0 +1,364 @@
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9227280Z [progress] 139/139 test_autopilot_repin rc=0 36.6s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9687820Z # run_root_unittests 失敗明細（6 failures / 0 errors / 0 unexpected successes）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9698560Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9699240Z ===== FAIL: test_selfimproving_backtest.TestLeakAudit.test_AT_646_5_E_2_missing_dir_or_renamed_layout_fails_closed =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9700040Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9764610Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 542, in test_AT_646_5_E_2_missing_dir_or_renamed_layout_fails_closed
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9769140Z     with px.claude_home(repo, SID, agents, folder="workers"):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9774380Z   File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/contextlib.py", line 137, in __enter__
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9777100Z     return next(self.gen)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9778140Z            ^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9780200Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/_selfimproving_p6_fixtures.py", line 602, in claude_home
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9783610Z     assert worst <= 255, f"路徑 {worst} 字元逼近 MAX_PATH（repo 路徑算兩次）：{repo}"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9785060Z            ^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9787970Z AssertionError: 路徑 262 字元逼近 MAX_PATH（repo 路徑算兩次）：/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/suite_tmp_5fnewa80/si_bt_x6dvq1bj/v43
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9789590Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9789990Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9790920Z ===== FAIL: test_selfimproving_backtest.TestLedger.test_AT_646_6_1_ledger_row_and_event_agree =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9793380Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9798210Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 554, in test_AT_646_6_1_ledger_row_and_event_agree
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9803080Z     _, _, _, res = self.scored(repo, 3, 3)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9804390Z                    ^^^^^^^^^^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9805770Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 93, in scored
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9806460Z     with px.claude_home(repo, SID, agents):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9807150Z   File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/contextlib.py", line 137, in __enter__
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9807680Z     return next(self.gen)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9808030Z            ^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9808610Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/_selfimproving_p6_fixtures.py", line 602, in claude_home
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9809500Z     assert worst <= 255, f"路徑 {worst} 字元逼近 MAX_PATH（repo 路徑算兩次）：{repo}"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9809990Z            ^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9812970Z AssertionError: 路徑 264 字元逼近 MAX_PATH（repo 路徑算兩次）：/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/suite_tmp_5fnewa80/si_bt_x6dvq1bj/v53
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9815550Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9815600Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9815980Z ===== FAIL: test_selfimproving_backtest.TestLedger.test_AT_646_6_2_check_binds_rows_events_and_cases =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9816540Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9817300Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 591, in test_AT_646_6_2_check_binds_rows_events_and_cases
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9817980Z     self.scored(repo, 0, 3, cases=real)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9819150Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 93, in scored
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9826660Z     with px.claude_home(repo, SID, agents):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9827330Z   File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/contextlib.py", line 137, in __enter__
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9827970Z     return next(self.gen)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9828240Z            ^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9829690Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/_selfimproving_p6_fixtures.py", line 602, in claude_home
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9830470Z     assert worst <= 255, f"路徑 {worst} 字元逼近 MAX_PATH（repo 路徑算兩次）：{repo}"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9830950Z            ^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9831620Z AssertionError: 路徑 264 字元逼近 MAX_PATH（repo 路徑算兩次）：/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/suite_tmp_5fnewa80/si_bt_x6dvq1bj/v55
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9832150Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9832150Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9832630Z ===== FAIL: test_selfimproving_backtest.TestLedger.test_AT_646_6_E_1_rescore_and_failed_event_leave_ledger_intact =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9833300Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9834080Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 573, in test_AT_646_6_E_1_rescore_and_failed_event_leave_ledger_intact
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9834850Z     batch, _, _, _ = self.scored(repo, 3, 3)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9835170Z                      ^^^^^^^^^^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9835790Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 93, in scored
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9836410Z     with px.claude_home(repo, SID, agents):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9836990Z   File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/contextlib.py", line 137, in __enter__
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9837680Z     return next(self.gen)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9837950Z            ^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9838560Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/_selfimproving_p6_fixtures.py", line 602, in claude_home
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9839250Z     assert worst <= 255, f"路徑 {worst} 字元逼近 MAX_PATH（repo 路徑算兩次）：{repo}"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9839670Z            ^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9840330Z AssertionError: 路徑 264 字元逼近 MAX_PATH（repo 路徑算兩次）：/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/suite_tmp_5fnewa80/si_bt_x6dvq1bj/v57
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9840770Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9840780Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9841140Z ===== FAIL: test_selfimproving_backtest.TestScoreFlow.test_AT_646_4_2_only_ok_cases_enter_the_denominator =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9841820Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9842570Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 374, in test_AT_646_4_2_only_ok_cases_enter_the_denominator
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9844220Z     _, _, _, res = self.scored(repo, 5, 5, tamper={"s2": use_bash}, skip=("s5",))
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9844720Z                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9845370Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 93, in scored
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9846040Z     with px.claude_home(repo, SID, agents):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9846710Z   File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/contextlib.py", line 137, in __enter__
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9847320Z     return next(self.gen)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9847660Z            ^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9848200Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/_selfimproving_p6_fixtures.py", line 602, in claude_home
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9848960Z     assert worst <= 255, f"路徑 {worst} 字元逼近 MAX_PATH（repo 路徑算兩次）：{repo}"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9849320Z            ^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9850030Z AssertionError: 路徑 264 字元逼近 MAX_PATH（repo 路徑算兩次）：/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/suite_tmp_5fnewa80/si_bt_x6dvq1bj/v67
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9850720Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9850730Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9851060Z ===== FAIL: test_selfimproving_backtest.TestStatusAndGuards.test_AT_646_8_2_measures_do_not_read_backtest_results =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9853160Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9854310Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 703, in test_AT_646_8_2_measures_do_not_read_backtest_results
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9856120Z     self.scored(repo, 3, 3)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9857170Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_selfimproving_backtest.py", line 93, in scored
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9857830Z     with px.claude_home(repo, SID, agents):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9860650Z   File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/contextlib.py", line 137, in __enter__
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9862490Z     return next(self.gen)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9863550Z            ^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9869080Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/_selfimproving_p6_fixtures.py", line 602, in claude_home
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9872090Z     assert worst <= 255, f"路徑 {worst} 字元逼近 MAX_PATH（repo 路徑算兩次）：{repo}"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9874140Z            ^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9875430Z AssertionError: 路徑 264 字元逼近 MAX_PATH（repo 路徑算兩次）：/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/suite_tmp_5fnewa80/si_bt_x6dvq1bj/v71
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:46.9877290Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0227290Z ⏱ 模組耗時排行（前 5，共 139 模組，平行模式，worker=3）：
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0230900Z    - test_doc_loc_baseline_freshness_r60.TestR67R3NoUnstatedPlatformAssumptionWin32: 120.1s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0235820Z    - test_doc_loc_baseline_freshness_r60.TestR67R3NoUnstatedPlatformAssumptionLinux: 117.9s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0237790Z    - test_selfimproving_verify: 92.2s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0239300Z    - test_run_root_unittests.CarrierVerdictParityTest: 69.9s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0239930Z    - test_selfimproving_capability: 57.7s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0241730Z 📊 派工摘要：worker=3｜S=1081.8s｜ideal=max(S/W, 最長單位)=360.6s（S/W-bound）｜loss=1.04x｜slot 利用率=96.4%｜最長單位：test_doc_loc_baseline_freshness_r60.TestR67R3NoUnstatedPlatformAssumptionWin32 120.1s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0243120Z ⚠️  6 個 Windows 專屬測試本次「未在原生 Windows 環境驗證」（非一般 skip，見 DEF-101-348/R43）：
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0244110Z    - test_install_windows_nightly.TestInstallWindowsNightlySettingsConstruction.test_settings_construction_snippet_executes_with_expected_property_values
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0245380Z    - test_install_windows_nightly.TestStatusExitCodeRuntime.test_status_exits_nonzero_when_tasks_absent
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0246350Z    - test_install_windows_nightly.TestStatusExitCodeRuntime.test_uninstall_whatif_succeeds_when_carrier_scripts_are_unreachable
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0247590Z    - test_install_windows_nightly.TestStatusExitCodeRuntime.test_whatif_previews_every_task_without_touching_scheduler
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0248480Z    - test_install_windows_nightly.TestSyntaxGateEngineSelection.test_syntax_gate_is_not_skipped_on_windows
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0249670Z    - test_nightly_interpreter_determinism.TestWindowsPs1ParseCleanly.test_both_windows_carriers_parse_with_zero_errors
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0250440Z ℹ️  本次 skip 明細（共 6 支；DEF-101-510 要求全列不得只印計數）：
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0251680Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_install_windows_nightly.TestInstallWindowsNightlySettingsConstruction.test_settings_construction_snippet_executes_with_expected_property_values
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0254070Z        理由：[WINDOWS-NATIVE-ONLY] New-ScheduledTaskSettingsSet 屬 ScheduledTasks 模組，只在 Windows 上真的可呼叫（R43 DEF-101-348 標籤，供 run_root_unittests.py 彙整可見度）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0255290Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_install_windows_nightly.TestStatusExitCodeRuntime.test_status_exits_nonzero_when_tasks_absent
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0257300Z        理由：[WINDOWS-NATIVE-ONLY] 本組鎖真的執行安裝器（-Status / -WhatIf），需 Windows 的 ScheduledTasks 模組（R43 DEF-101-348 標籤，供 run_root_unittests.py 彙整可見度）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0258770Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_install_windows_nightly.TestStatusExitCodeRuntime.test_uninstall_whatif_succeeds_when_carrier_scripts_are_unreachable
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0260840Z        理由：[WINDOWS-NATIVE-ONLY] 本組鎖真的執行安裝器（-Status / -WhatIf），需 Windows 的 ScheduledTasks 模組（R43 DEF-101-348 標籤，供 run_root_unittests.py 彙整可見度）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0262150Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_install_windows_nightly.TestStatusExitCodeRuntime.test_whatif_previews_every_task_without_touching_scheduler
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0263490Z        理由：[WINDOWS-NATIVE-ONLY] 本組鎖真的執行安裝器（-Status / -WhatIf），需 Windows 的 ScheduledTasks 模組（R43 DEF-101-348 標籤，供 run_root_unittests.py 彙整可見度）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0264530Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_install_windows_nightly.TestSyntaxGateEngineSelection.test_syntax_gate_is_not_skipped_on_windows
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0270750Z        理由：[WINDOWS-NATIVE-ONLY] 本鎖驗的性質是「Windows 上不得 skip」，非 Windows 平台上該 skip 本身是正確行為（R43 DEF-101-348 標籤，供 run_root_unittests.py 彙整可見度）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0274590Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_nightly_interpreter_determinism.TestWindowsPs1ParseCleanly.test_both_windows_carriers_parse_with_zero_errors
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0277600Z        理由：[WINDOWS-NATIVE-ONLY] 需要原生 PowerShell 引擎解析 .ps1
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0280040Z [suite_shard] report_windows_skip_tag_exemption_problems：全集級判準，分片模式下延後到彙總步驟（tools/shard_census.py）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0282690Z [suite_shard] report_skip_census：全集級判準，分片模式下延後到彙總步驟（tools/shard_census.py）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0287490Z [suite_shard] 分片紀錄已落檔：/Users/runner/work/_temp/shard-records/shard-4-of-4.json
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0291770Z 🔍 失敗明細已落檔：/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/.last_failure_be02a8ed_20261208T141346Z.log（供非決定性翻紅時定位，見 DEF-101-499）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.0319440Z ✅ 真實 TEMP 圍籬：全套期間真實契約目錄（與 autosdd_quota.json 同目錄）下 autosdd_pace*.json 零變動（前 0／後 0 份；目錄 /Users/runner）；隔離根已建立並清除。
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2343660Z ##[error]Process completed with exit code 1.
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2489370Z ##[group]Run actions/upload-artifact@v6
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2489760Z with:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2490020Z   name: macos-unittests-shard-4
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2490390Z   path: /Users/runner/work/_temp/shard-records/shard-*-of-*.json
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2490760Z   if-no-files-found: error
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2491050Z   retention-days: 7
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2491260Z   compression-level: 6
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2491570Z   overwrite: false
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2491780Z   include-hidden-files: false
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2492050Z env:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2492420Z   pythonLocation: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2492970Z   PKG_CONFIG_PATH: /Users/runner/hostedtoolcache/Python/3.11.9/arm64/lib/pkgconfig
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2493410Z   Python_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2493870Z   Python2_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2494360Z   Python3_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.2494730Z ##[endgroup]
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.7513520Z With the provided path, there will be 1 file uploaded
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.7514250Z Artifact name is valid!
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:47.7515000Z Root directory input is valid!
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:48.1920310Z Beginning upload of artifact content to blob storage
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:48.5699300Z Uploaded bytes 45726
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:48.6503230Z Finished uploading artifact content to blob storage!
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:48.6604880Z SHA256 digest of uploaded artifact zip is 753c6065ccd02d8ddf88e4314a5ebb767d597780aa810bcfc5c03f1e97ef2f2a
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:48.6705180Z Finalizing artifact upload
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2214510Z Artifact macos-unittests-shard-4.zip successfully finalized. Artifact ID 16175344539
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2224940Z Artifact macos-unittests-shard-4 has been successfully uploaded! Final size is 45726 bytes. Artifact ID is 16175344539
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2252010Z Artifact download URL: https://github.com/wuweihungmobile/AISDCL_Agent/actions/runs/48076564154/artifacts/16175344539
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2520430Z ##[group]Run actions/upload-artifact@v6
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2520700Z with:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2520890Z   name: macos-compat-ci-last-failure-log-shard-4
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2521180Z   path: tools/.last_failure_*.log
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2521420Z   if-no-files-found: ignore
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2521610Z   retention-days: 7
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2521800Z   compression-level: 6
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2521990Z   overwrite: false
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2522190Z   include-hidden-files: false
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2522390Z env:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2522670Z   pythonLocation: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2523170Z   PKG_CONFIG_PATH: /Users/runner/hostedtoolcache/Python/3.11.9/arm64/lib/pkgconfig
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2523660Z   Python_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2524050Z   Python2_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2524520Z   Python3_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.2524810Z ##[endgroup]
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.4439230Z No files were found with the provided path: tools/.last_failure_*.log. No artifacts will be uploaded.
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.4594450Z Post job cleanup.
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.6176080Z [command]/opt/homebrew/bin/git version
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.6177830Z git version 2.56.1
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.6221040Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/13bab893-4271-44dc-855c-ffe20d400796/.gitconfig'
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.6224900Z Temporarily overriding HOME='/Users/runner/work/_temp/13bab893-4271-44dc-855c-ffe20d400796' before making global git config changes
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.6227250Z Adding repository directory to the temporary git global config as a safe directory
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.6228020Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/runner/work/AISDCL_Agent/AISDCL_Agent
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.6309050Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.6823290Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.7913210Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.7998490Z http.https://github.com/.extraheader
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.8011690Z [command]/opt/homebrew/bin/git config --local --unset-all http.https://github.com/.extraheader
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.8092310Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.8991950Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:49.9061630Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (4)	UNKNOWN STEP	2026-12-08T14:13:50.0916140Z Cleaning up orphan processes
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.1952710Z [progress] 140/140 test_autopilot_merge rc=0 61.9s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2369490Z # run_root_unittests 失敗明細（2 failures / 3 errors / 0 unexpected successes）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2370090Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2370640Z ===== FAIL: test_realverify_lib.FailureEvidenceIsKeptTest.test_a_failed_case_keeps_transcript_and_hook_output_a_passing_one_keeps_nothing =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2371410Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2396370Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_realverify_lib.py", line 262, in test_a_failed_case_keeps_transcript_and_hook_output_a_passing_one_keeps_nothing
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2399010Z     self.assertEqual(ok.status, "pass")
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2399830Z AssertionError: 'env' != 'pass'
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2400550Z - env
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2401220Z + pass
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2401560Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2401580Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2401590Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2402570Z ===== FAIL: test_link_safe_remove.WorktreeRemoveGuardE2ETest.test_blocks_remove_with_junction_with_or_without_force =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2404010Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2405890Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_link_safe_remove.py", line 176, in test_blocks_remove_with_junction_with_or_without_force
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2407990Z     self.assertEqual(cp.returncode, 2 if _WIN or "-f" in cmd else 0, cmd + cp.stderr)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2409210Z AssertionError: 0 != 2 : git -C "/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/suite_tmp_ej9hx6ga/lsr_d0uoxxd2/main" worktree remove -f "/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/suite_tmp_ej9hx6ga/lsr_d0uoxxd2/wt"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2409990Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2410000Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2410400Z ===== ERROR: test_realverify_lib.SandboxTest.test_create_and_cleanup_roundtrip_leaves_nothing =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2410930Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2413510Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_realverify_lib.py", line 147, in test_create_and_cleanup_roundtrip_leaves_nothing
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2414260Z     sb.add_probe_hooks()
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2414910Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 273, in add_probe_hooks
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2415560Z     self.add_hook(ev, self.root / PROBE_HOOK_REL)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2416410Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 265, in add_hook
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2417130Z     group: dict = {"hooks": [self.hook_entry(script, *args, timeout=timeout)]}
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2417670Z                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2418400Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 261, in hook_entry
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2419040Z     return {"type": "command", "command": venv_python(),
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2419490Z                                           ^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2420990Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 113, in venv_python
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2421540Z     raise EnvMissing(
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2424050Z lib.realverify.driver.EnvMissing: hook 載具不存在：/Users/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python（主工作樹亦無：/Users/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python）。Claude Code 對解析不到的 exec form 載具會 fail-open（hook 靜默失效、判定不可信），故拒跑。修法：在主工作樹跑 dev_start 建 `.venv`，或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2425220Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2425240Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2425620Z ===== ERROR: test_realverify_lib.SandboxTest.test_repo_hook_entry_is_absolute_not_launcher =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2426080Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2427560Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_realverify_lib.py", line 158, in test_repo_hook_entry_is_absolute_not_launcher
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2429320Z     sb.add_repo_hook("Stop", ".claude/hooks/check_claim_provenance.py")
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2430260Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 280, in add_repo_hook
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2431070Z     self.add_hook(event, script, matcher=matcher, timeout=timeout)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2431750Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 265, in add_hook
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2432440Z     group: dict = {"hooks": [self.hook_entry(script, *args, timeout=timeout)]}
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2432820Z                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2434030Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 261, in hook_entry
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2434710Z     return {"type": "command", "command": venv_python(),
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2435090Z                                           ^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2435780Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 113, in venv_python
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2436330Z     raise EnvMissing(
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2437760Z lib.realverify.driver.EnvMissing: hook 載具不存在：/Users/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python（主工作樹亦無：/Users/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python）。Claude Code 對解析不到的 exec form 載具會 fail-open（hook 靜默失效、判定不可信），故拒跑。修法：在主工作樹跑 dev_start 建 `.venv`，或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2438870Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2438880Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2439290Z ===== ERROR: test_realverify_lib.TrustGateTest.test_ready_builds_a_host_worktree_sandbox_and_cleans_it =====
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2439820Z Traceback (most recent call last):
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2440720Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/tests/test_realverify_lib.py", line 668, in test_ready_builds_a_host_worktree_sandbox_and_cleans_it
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2441550Z     sb = interactive.trusted_sandbox(host=self.host, claude_json=self.cfg,
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2442130Z          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2442870Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/interactive.py", line 210, in trusted_sandbox
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2443560Z     sb.add_probe_hooks()
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2444270Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 273, in add_probe_hooks
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2444850Z     self.add_hook(ev, self.root / PROBE_HOOK_REL)
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2445580Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 265, in add_hook
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2446250Z     group: dict = {"hooks": [self.hook_entry(script, *args, timeout=timeout)]}
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2446800Z                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2447560Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 261, in hook_entry
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2448730Z     return {"type": "command", "command": venv_python(),
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2450470Z                                           ^^^^^^^^^^^^^
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2452050Z   File "/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/lib/realverify/sandbox.py", line 113, in venv_python
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2453740Z     raise EnvMissing(
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2457300Z lib.realverify.driver.EnvMissing: hook 載具不存在：/Users/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python（主工作樹亦無：/Users/runner/work/AISDCL_Agent/AISDCL_Agent/.venv/bin/python）。Claude Code 對解析不到的 exec form 載具會 fail-open（hook 靜默失效、判定不可信），故拒跑。修法：在主工作樹跑 dev_start 建 `.venv`，或在 worktree 建 `.venv` junction 指向主工作樹的 `.venv`。
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2459820Z 
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2781780Z ⏱ 模組耗時排行（前 5，共 140 模組，平行模式，worker=3）：
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2782340Z    - test_selfimproving_schedule_gate: 132.2s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2782700Z    - test_selfimproving_events: 123.3s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2783510Z    - test_autopilot_merge: 61.9s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2784000Z    - test_doc_loc_baseline_freshness_r60.TestR69AdrMeasurementTokensAreLive: 55.3s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2784620Z    - test_selfimproving_p7_push.TestSecAcceptance: 49.2s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2785710Z 📊 派工摘要：worker=3｜S=979.1s｜ideal=max(S/W, 最長單位)=326.4s（S/W-bound）｜loss=1.01x｜slot 利用率=98.8%｜最長單位：test_selfimproving_schedule_gate 132.2s
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2786510Z ⚠️  10 個 Windows 專屬測試本次「未在原生 Windows 環境驗證」（非一般 skip，見 DEF-101-348/R43）：
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2787170Z    - test_context_budget_guard.SentinelWiringTest.test_a_short_lived_session_never_spawns
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2787880Z    - test_context_budget_guard.SentinelWiringTest.test_an_earned_session_actually_spawns_the_arming_run
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2788670Z    - test_context_budget_guard.SentinelWiringTest.test_sessionstart_no_longer_spawns_the_arming_run
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2789440Z    - test_context_budget_guard.SentinelWiringTest.test_the_off_switch_really_stops_it
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2790440Z    - test_windowsapps_guard_cross_consistency.TestDevStartPs1WindowsAppsGuard.test_windowsapps_stub_present_first_is_rejected_not_silently_bypassed
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2791570Z    - test_context_budget_guard.PlannerCheckIsConsoleFreeTest.test_planner_check_does_not_spawn_a_visible_terminal
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2792410Z    - test_ps51_compat.TestPs51BehaviouralLockCannotSilentlyVanish.test_native_ps51_predicate_holds_on_windows
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2793280Z    - test_ps51_compat.TestPs51NativeArgvRoundTrip.test_carrier_has_teeth_embedded_double_quotes_really_are_eaten
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2794130Z    - test_ps51_compat.TestPs51NativeArgvRoundTrip.test_production_version_probe_survives_native_argv_round_trip
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2794900Z    - test_context_budget_guard.ConsoleFreeSpawnTest.test_the_prelude_really_stops_the_evidence_from_degrading
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2795540Z ℹ️  本次 skip 明細（共 10 支；DEF-101-510 要求全列不得只印計數）：
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2796250Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.SentinelWiringTest.test_a_short_lived_session_never_spawns
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2797450Z        理由：[WINDOWS-NATIVE-ONLY] 同上：本分支只在 Windows 有行為
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2798190Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.SentinelWiringTest.test_an_earned_session_actually_spawns_the_arming_run
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2798900Z        理由：[WINDOWS-NATIVE-ONLY] 同上：本分支只在 Windows 有行為
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2799520Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.SentinelWiringTest.test_sessionstart_no_longer_spawns_the_arming_run
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2800290Z        理由：[WINDOWS-NATIVE-ONLY] schtasks 武裝只在 Windows 成立（鐵律三：單平台判準不外推）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2800950Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.SentinelWiringTest.test_the_off_switch_really_stops_it
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2801670Z        理由：[WINDOWS-NATIVE-ONLY] 同上：本分支只在 Windows 有行為
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2803100Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_windowsapps_guard_cross_consistency.TestDevStartPs1WindowsAppsGuard.test_windowsapps_stub_present_first_is_rejected_not_silently_bypassed
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2804600Z        理由：[WINDOWS-NATIVE-ONLY] 此測試用 .cmd 假直譯器驗證 WindowsApps guard，依賴 Windows PATHEXT 解析語意，僅能在真 Windows 平台上跑（見 _windows_pwsh_available 說明；R43 DEF-101-348 標籤，供 run_root_unittests.py 彙整可見度）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2805950Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.PlannerCheckIsConsoleFreeTest.test_planner_check_does_not_spawn_a_visible_terminal
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2807000Z        理由：[WINDOWS-NATIVE-ONLY] console 配置是 Windows 專屬概念——鐵律三：單平台判準不外推
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2807910Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_ps51_compat.TestPs51BehaviouralLockCannotSilentlyVanish.test_native_ps51_predicate_holds_on_windows
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2808900Z        理由：[WINDOWS-NATIVE-ONLY] 本鎖問的是「Windows 上 5.1 行為鎖有沒有被 skip 掉」，非 Windows 平台不適用（該平台上 skip 是正確語意，不是覆蓋損失）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2809750Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_ps51_compat.TestPs51NativeArgvRoundTrip.test_carrier_has_teeth_embedded_double_quotes_really_are_eaten
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2810880Z        理由：[WINDOWS-NATIVE-ONLY] 需要 Windows 真機上的原生 powershell.exe（5.1）：本鎖量的是 5.1 專屬的原生引數重組行為，pwsh 7.3+ 已改用新的 argv 傳遞、在它身上跑會恆綠＝零鑑別力（刻意不 fallback，理由同 _ps_engine 語意④）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2811930Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_ps51_compat.TestPs51NativeArgvRoundTrip.test_production_version_probe_survives_native_argv_round_trip
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2813050Z        理由：[WINDOWS-NATIVE-ONLY] 需要 Windows 真機上的原生 powershell.exe（5.1）：本鎖量的是 5.1 專屬的原生引數重組行為，pwsh 7.3+ 已改用新的 argv 傳遞、在它身上跑會恆綠＝零鑑別力（刻意不 fallback，理由同 _ps_engine 語意④）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2814230Z    - [已標籤 [WINDOWS-NATIVE-ONLY]] test_context_budget_guard.ConsoleFreeSpawnTest.test_the_prelude_really_stops_the_evidence_from_degrading
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2815230Z        理由：[WINDOWS-NATIVE-ONLY] powershell.exe 5.1 的主控台 codepage 行為只在 Windows 成立（鐵律三：單平台判準不外推）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2816060Z [suite_shard] report_windows_skip_tag_exemption_problems：全集級判準，分片模式下延後到彙總步驟（tools/shard_census.py）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2816760Z [suite_shard] report_skip_census：全集級判準，分片模式下延後到彙總步驟（tools/shard_census.py）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2817450Z [suite_shard] 分片紀錄已落檔：/Users/runner/work/_temp/shard-records/shard-2-of-4.json
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2818280Z 🔍 失敗明細已落檔：/Users/runner/work/AISDCL_Agent/AISDCL_Agent/tools/.last_failure_be02a8ed_20261208T141316Z.log（供非決定性翻紅時定位，見 DEF-101-499）
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.2819310Z ✅ 真實 TEMP 圍籬：全套期間真實契約目錄（與 autosdd_quota.json 同目錄）下 autosdd_pace*.json 零變動（前 0／後 0 份；目錄 /Users/runner）；隔離根已建立並清除。
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4697620Z ##[error]Process completed with exit code 1.
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4920330Z ##[group]Run actions/upload-artifact@v6
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4920690Z with:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4921140Z   name: macos-unittests-shard-2
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4921470Z   path: /Users/runner/work/_temp/shard-records/shard-*-of-*.json
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4921910Z   if-no-files-found: error
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4922130Z   retention-days: 7
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4922460Z   compression-level: 6
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4922740Z   overwrite: false
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4922950Z   include-hidden-files: false
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4923580Z env:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4923900Z   pythonLocation: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4924420Z   PKG_CONFIG_PATH: /Users/runner/hostedtoolcache/Python/3.11.9/arm64/lib/pkgconfig
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4924860Z   Python_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4925370Z   Python2_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4925960Z   Python3_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:16.4926330Z ##[endgroup]
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.0550470Z With the provided path, there will be 1 file uploaded
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.0552110Z Artifact name is valid!
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.0552620Z Root directory input is valid!
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.3139850Z Beginning upload of artifact content to blob storage
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.3612150Z Uploaded bytes 46054
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.3815310Z Finished uploading artifact content to blob storage!
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.3828220Z SHA256 digest of uploaded artifact zip is b72461232593038cb617440a94f4feae5bb10a0875334f067d8a5a315d14b0da
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.3828970Z Finalizing artifact upload
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8089690Z Artifact macos-unittests-shard-2.zip successfully finalized. Artifact ID 16176297017
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8108480Z Artifact macos-unittests-shard-2 has been successfully uploaded! Final size is 46054 bytes. Artifact ID is 16176297017
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8109560Z Artifact download URL: https://github.com/wuweihungmobile/AISDCL_Agent/actions/runs/48076564154/artifacts/16176297017
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8170530Z ##[group]Run actions/upload-artifact@v6
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8170830Z with:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8171010Z   name: macos-compat-ci-last-failure-log-shard-2
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8171300Z   path: tools/.last_failure_*.log
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8171520Z   if-no-files-found: ignore
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8171770Z   retention-days: 7
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8171990Z   compression-level: 6
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8172190Z   overwrite: false
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8172390Z   include-hidden-files: false
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8172600Z env:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8172870Z   pythonLocation: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8173350Z   PKG_CONFIG_PATH: /Users/runner/hostedtoolcache/Python/3.11.9/arm64/lib/pkgconfig
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8173810Z   Python_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8174200Z   Python2_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8174640Z   Python3_ROOT_DIR: /Users/runner/hostedtoolcache/Python/3.11.9/arm64
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:17.8174920Z ##[endgroup]
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.0977300Z No files were found with the provided path: tools/.last_failure_*.log. No artifacts will be uploaded.
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.1326770Z Post job cleanup.
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.2408440Z [command]/opt/homebrew/bin/git version
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.2497760Z git version 2.56.1
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.2521500Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/2353ba63-a65a-458c-bf5d-4c6b4a44f29f/.gitconfig'
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.2536120Z Temporarily overriding HOME='/Users/runner/work/_temp/2353ba63-a65a-458c-bf5d-4c6b4a44f29f' before making global git config changes
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.2541290Z Adding repository directory to the temporary git global config as a safe directory
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.2541920Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/runner/work/AISDCL_Agent/AISDCL_Agent
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.2618490Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.2719160Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.4159310Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.4199740Z http.https://github.com/.extraheader
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.4208400Z [command]/opt/homebrew/bin/git config --local --unset-all http.https://github.com/.extraheader
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.4333240Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.5772440Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.6144460Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py） (2)	UNKNOWN STEP	2026-12-08T14:13:18.7696810Z Cleaning up orphan processes

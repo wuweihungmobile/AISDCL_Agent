@@ -1,0 +1,350 @@
+"""雲端容量取消的判準與有上限重跑的行為鎖（REQ-AP-CI-04；TCS-Autopilot §9.1 AC-CI-04a～e）。
+
+受測模組：`tools/lib/ciwait/capacity.py`（判準、重跑配額、痕跡）、`tools/lib/ciwait/core.py`
+（`wait` 委派）、`tools/lib/ciwait/once.py`（`--once` 共用同一判準）、`tools/lib/suite_shard.py`
+（缺片字樣常數）。意圖：GitHub macOS runner 容量不足而取消分片、被彙總 job 蓋成紅時，只有
+「容量 job＋其餘全是衍生失敗」才重跑；任何一點對不上都照舊判紅（真紅不得被吸收成重跑），
+且同一 SHA 的重跑額度跨行程共用（`wait` 與兩次 `once` 各燒各的就會失控）。
+夾具＝run 48110959155 attempt 1 的真 jobs／annotations／彙總 job log（唯讀錄製）。
+"""
+from __future__ import annotations
+
+import ast
+import copy
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest import mock
+
+_REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO / "tools"))
+sys.path.insert(0, str(_REPO / "tools" / "lib"))
+sys.path.insert(0, str(_REPO / "tools" / "tests"))
+
+import _ciwait_replay as rp  # noqa: E402
+
+from lib import suite_shard  # noqa: E402
+from lib.ciwait import capacity, core, once  # noqa: E402
+
+NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+
+
+class _ListGh(rp.ReplayGh):
+    """在 `ReplayGh` 之上加 `gh run list --commit` 的逐次回應（最後一筆重複）。"""
+
+    def __init__(self, listing, **kw):
+        super().__init__(**kw)
+        self.listing = list(listing)
+
+    def __call__(self, argv):
+        if argv[:3] == ["gh", "run", "list"] and "--commit" in argv:
+            self.calls.append(list(argv))
+            step = self.listing.pop(0) if len(self.listing) > 1 else self.listing[0]
+            return 0, json.dumps(step), ""
+        return super().__call__(argv)
+
+
+def _wait(gh, traces, **kw):
+    lines: list[str] = []
+    t = {"v": NOW}
+
+    def sleep(sec):
+        t["v"] = t["v"].replace(minute=(t["v"].minute + 1) % 60)
+    rc = core.wait(core.Options(sha=rp.SHA_CAP, interval_sec=30, **kw), run=gh,
+                   now=lambda: t["v"], sleep=sleep, emit=lines.append, trace=traces.append)
+    return rc, lines
+
+
+class Run48110959155ReplayTest(unittest.TestCase):
+    """AC-CI-04a：錄製的 run 48110959155 attempt 1 ⇒ cloud-capacity；
+    `gh run rerun --failed` 恰 1 次。"""
+
+    def test_the_recorded_attempt_is_judged_capacity_by_the_annotation_rule(self) -> None:
+        gh = rp.ReplayGh()
+        found = capacity.judge_run(rp.cap_run(), gh)
+        self.assertEqual([(e.run, e.attempt, e.job, e.rule) for e in found],
+                         [(rp.RUN_CAP, 1, rp.JOB_CANCELLED, "annotation")])
+        self.assertEqual(gh.reruns(), [], "判準本身不重跑")
+
+    def test_wait_reruns_exactly_once_and_leaves_a_ci_rerun_trace(self) -> None:
+        gh = _ListGh([[rp.cap_run()], [rp.cap_run()], [rp.cap_run("success", 2)]])
+        traces: list[dict] = []
+        rc, lines = _wait(gh, traces)
+        self.assertEqual(rc, core.EXIT_PASS)
+        self.assertEqual(gh.reruns(), [["gh", "run", "rerun", str(rp.RUN_CAP), "--failed"]])
+        self.assertEqual(len(traces), 1)
+        row = traces[0]
+        self.assertEqual((row["event"], row["run"], row["attempt"], row["job"], row["rule"]),
+                         ("ci_rerun", rp.RUN_CAP, 1, rp.JOB_CANCELLED, "annotation"))
+        self.assertEqual(row["sha"], rp.SHA_CAP)
+        self.assertTrue(lines[-1].startswith("CI_WAIT_VERDICT=pass rerun=cloud_capacity×1 sha="))
+
+    def test_the_replay_only_reads_except_the_single_rerun(self) -> None:
+        gh = _ListGh([[rp.cap_run()], [rp.cap_run("success", 2)]])
+        _wait(gh, [])
+        for argv in gh.calls:
+            self.assertNotIn("POST", argv)
+            self.assertNotIn("-X", argv)
+            self.assertTrue(argv[:2] == ["gh", "api"] or argv[:3] in (
+                ["gh", "run", "list"], ["gh", "run", "view"], ["gh", "run", "rerun"]), argv)
+
+    def test_once_mode_shares_the_judgement_and_reports_pending_after_the_rerun(self) -> None:
+        gh = _ListGh([[rp.cap_run()]])
+        lines: list[str] = []
+        rc = once.run_once(once.OnceOptions(sha=rp.SHA_CAP), run=gh, now=lambda: NOW,
+                           emit=lines.append, trace=[].append)
+        self.assertEqual(rc, core.EXIT_TIMEOUT)
+        self.assertTrue(lines[-1].startswith("CI_WAIT_VERDICT=pending rerun=cloud_capacity×1"))
+        self.assertEqual(len(gh.reruns()), 1)
+
+
+class NegativeControlTest(unittest.TestCase):
+    """AC-CI-04b：負控全部不重跑（真紅不得被吸收成重跑）。"""
+
+    _REAL = object()
+
+    def _judge(self, jobs=None, ann=None, log=_REAL, run=None):
+        """`log=None`＝彙總 job 的 log 讀不到；預設用錄製的真 log。"""
+        gh = rp.ReplayGh(jobs=jobs, annotations=ann)
+        if log is not self._REAL:
+            gh.log = log
+        return capacity.judge_run(run or rp.cap_run(), gh), gh
+
+    def _jobs(self):
+        return copy.deepcopy(rp.load("run48110959155_attempt1_jobs.json"))
+
+    def _cancelled(self, jobs):
+        return next(j for j in jobs["jobs"] if j["id"] == rp.JOB_CANCELLED)
+
+    def test_positive_control(self) -> None:
+        self.assertIsNotNone(self._judge()[0])
+
+    def test_another_job_is_a_program_failure_not_a_derived_one(self) -> None:
+        jobs = self._jobs()
+        jobs["jobs"].append({"id": 9, "name": "unit", "status": "completed",
+                             "conclusion": "failure", "steps": [{"name": "t"}],
+                             "runner_name": "GitHub Actions 7"})
+        self.assertIsNone(self._judge(jobs)[0])
+
+    def test_the_aggregate_log_has_a_non_missing_shard_problem_line(self) -> None:
+        log = rp.text("run48110959155_attempt1_aggregate_logfailed.txt").replace(
+            suite_shard.MISSING_SHARD_PREFIXES[1], "片 [1, 3] 的切分摘要 abc ≠ 本機重算 def")
+        self.assertIsNone(self._judge(log=log)[0])
+
+    def test_the_aggregate_log_cannot_be_read(self) -> None:
+        self.assertIsNone(self._judge(log=None)[0], "任何一支 job 讀不到 ⇒ 不判容量")
+
+    def test_annotation_unreadable_and_outside_the_queue_window(self) -> None:
+        jobs = self._jobs()
+        self._cancelled(jobs)["completed_at"] = "2026-12-08T17:30:00Z"
+        self.assertIsNone(self._judge(jobs, ann={})[0])
+
+    def test_annotation_unreadable_inside_the_window_falls_back_to_window(self) -> None:
+        found, _gh = self._judge(ann={})
+        self.assertEqual([e.rule for e in found], ["window"])
+
+    def test_window_only_evidence_is_dropped_when_a_newer_run_exists(self) -> None:
+        gh = rp.ReplayGh(annotations={})
+        newer = [{"databaseId": 1, "headSha": "f" * 40, "createdAt": "2026-12-08T17:00:00Z"}]
+        orig = gh.__call__
+
+        def call(argv):
+            if argv[:3] == ["gh", "run", "list"] and "--branch" in argv:
+                return 0, json.dumps(newer), ""
+            return orig(argv)
+        self.assertIsNone(capacity.judge_run(rp.cap_run(), call))
+
+    def test_the_cancelled_job_has_steps_or_a_runner(self) -> None:
+        for key, value in (("steps", [{"name": "checkout"}]), ("runner_name", "GitHub Actions 3")):
+            jobs = self._jobs()
+            self._cancelled(jobs)[key] = value
+            self.assertIsNone(self._judge(jobs)[0], key)
+
+    def test_a_run_level_failure_nobody_can_explain(self) -> None:
+        jobs = self._jobs()
+        jobs["jobs"] = [j for j in jobs["jobs"] if j["id"] != rp.JOB_AGGREGATE]
+        self.assertIsNone(self._judge(jobs)[0])
+        self.assertIsNotNone(self._judge(jobs, run=rp.cap_run("cancelled"))[0],
+                             "run 級 cancelled（沒有彙總 job）仍是 CI-01 既有形態")
+
+    def test_the_rerun_command_failing_degrades_to_plain_fail_without_a_trace(self) -> None:
+        gh = _ListGh([[rp.cap_run()]], rerun_rc=1)
+        traces: list[dict] = []
+        rc, lines = _wait(gh, traces)
+        self.assertEqual((rc, traces), (core.EXIT_FAIL, []))
+        self.assertTrue(lines[-1].startswith(f"CI_WAIT_VERDICT=fail sha={rp.SHA_CAP}"))
+
+    def test_the_third_rerun_of_the_same_sha_is_exhausted(self) -> None:
+        gh = _ListGh([[rp.cap_run(attempt=1)], [rp.cap_run(attempt=2)], [rp.cap_run(attempt=3)]])
+        traces: list[dict] = []
+        rc, lines = _wait(gh, traces)
+        self.assertEqual(rc, core.EXIT_FAIL)
+        self.assertEqual(len(gh.reruns()), capacity.QUEUE_RERUN_MAX)
+        last = lines[-1]
+        self.assertIn("reason=cloud_capacity_exhausted", last)
+        self.assertIn("category=cloud-capacity", last)
+
+    def test_a_pure_window_exhaustion_keeps_the_ci01_reason_code(self) -> None:
+        jobs = {"jobs": [{"id": 1, "conclusion": "cancelled", "steps": [], "runner_name": "",
+                          "created_at": "2026-12-08T16:50:40Z",
+                          "completed_at": "2026-12-08T17:05:41Z", "head_branch": "main",
+                          "head_sha": rp.SHA_CAP}]}
+        gh = _ListGh([[rp.cap_run("cancelled", a)] for a in (1, 2, 3)], jobs=jobs,
+                     annotations={})
+        rc, lines = _wait(gh, [])
+        self.assertEqual(rc, core.EXIT_FAIL)
+        self.assertIn("reason=queue_timeout_exhausted", lines[-1])
+
+
+class MarkerSingleHomeTest(unittest.TestCase):
+    """AC-CI-04c：缺片字樣同源——`merge_records` 的每一條缺片 problems 都以常數組開頭。"""
+
+    def _tests(self):
+        mod = {"__module__": "test_ciwait_capacity_synth", "test_a": lambda s: None,
+               "test_b": lambda s: None}
+        classes = [type(f"T{i}", (unittest.TestCase,), dict(mod)) for i in range(3)]
+        return [c(m) for c in classes for m in ("test_a", "test_b")]
+
+    def _records(self, tests, directory: Path, *, drop=None, mutate=None):
+        import dispatch_granularity
+        units = dispatch_granularity.suite_dispatch_units(tests)
+        assign = suite_shard.plan(units, 3)
+        sha = suite_shard.plan_digest(assign)
+        for i in (1, 2, 3):
+            if i == drop:
+                continue
+            ids = sorted(t.id() for t in tests
+                         if assign[dispatch_granularity.dispatch_key(t)] == i)
+            rec = {"shard": [i, 3], "plan_sha": sha, "planned_ids": ids,
+                   "tests_run": len(ids), "skipped": []}
+            if mutate:
+                mutate(i, rec)
+            (directory / f"shard-{i}-of-3.json").write_text(json.dumps(rec), encoding="utf-8")
+        return assign
+
+    def test_every_missing_shard_problem_starts_with_a_registered_prefix(self) -> None:
+        tests = self._tests()
+        with tempfile.TemporaryDirectory() as td:
+            _m, empty = suite_shard.merge_records(Path(td), tests)
+            self.assertEqual(len(empty), 1)
+            import dispatch_granularity
+            owner = suite_shard.plan(dispatch_granularity.suite_dispatch_units(tests), 3)
+            full = self._records(tests, Path(td), drop=next(iter(owner.values())))
+            _m, probs = suite_shard.merge_records(Path(td), tests)
+        self.assertTrue(full)
+        self.assertGreaterEqual(len(probs), 2, probs)
+        for line in empty + probs:
+            self.assertTrue(line.startswith(suite_shard.MISSING_SHARD_PREFIXES), line)
+        self.assertTrue(any(p.startswith(suite_shard.MISSING_SHARD_PREFIXES[0]) for p in probs))
+        self.assertTrue(any(p.startswith(suite_shard.MISSING_SHARD_PREFIXES[1]) for p in probs))
+        self.assertTrue(empty[0].startswith(suite_shard.MISSING_SHARD_PREFIXES[2]))
+
+    def test_a_plan_digest_mismatch_is_not_a_missing_shard_line(self) -> None:
+        tests = self._tests()
+        with tempfile.TemporaryDirectory() as td:
+            self._records(tests, Path(td),
+                          mutate=lambda i, r: r.update(plan_sha="deadbeef0000") if i == 1 else None)
+            _m, probs = suite_shard.merge_records(Path(td), tests)
+        self.assertTrue(probs)
+        self.assertFalse(any(p.startswith(suite_shard.MISSING_SHARD_PREFIXES) for p in probs),
+                         "切分摘要不符是真壞掉，不是容量取消的衍生失敗")
+
+    def test_the_prefixes_cover_the_real_aggregate_log_verbatim(self) -> None:
+        lines = capacity_problem_lines(rp.text("run48110959155_attempt1_aggregate_logfailed.txt"))
+        self.assertEqual(len(lines), 2)
+        for line in lines:
+            self.assertTrue(line.startswith(suite_shard.MISSING_SHARD_PREFIXES), line)
+
+    def test_census_and_capacity_both_go_through_the_constants(self) -> None:
+        census_src = (_REPO / "tools" / "shard_census.py").read_text(encoding="utf-8")
+        self.assertIn("suite_shard.SELFCHECK_HEADER_PREFIX", census_src)
+        self.assertIn("suite_shard.PROBLEM_LINE_PREFIX", census_src)
+        self.assertEqual([], [ln for ln in census_src.splitlines() if "分片機制自檢失敗" in ln])
+        cap_src = (_REPO / "tools" / "lib" / "ciwait" / "capacity.py").read_text(encoding="utf-8")
+        self.assertIn("suite_shard.MISSING_SHARD_PREFIXES", cap_src)
+        for needle in ("各片聯集", "分片紀錄不完整", "沒有任何分片紀錄"):
+            self.assertEqual([], [ln for ln in cap_src.splitlines() if needle in ln], needle)
+
+
+def capacity_problem_lines(log_text: str) -> list[str]:
+    """用 `ghio.log_lines` 還原內容行後取自檢標頭之下的問題行（與 `capacity` 同一剖析法）。"""
+    from lib.ciwait import ghio
+    lines = ghio.log_lines(log_text)
+    head = next(i for i, ln in enumerate(lines)
+                if ln.startswith(suite_shard.SELFCHECK_HEADER_PREFIX))
+    out = []
+    for ln in lines[head + 1:]:
+        if not ln.startswith(suite_shard.PROBLEM_LINE_PREFIX):
+            break
+        out.append(ln[len(suite_shard.PROBLEM_LINE_PREFIX):])
+    return out
+
+
+class RerunBudgetSharedTest(unittest.TestCase):
+    """AC-CI-04d：重跑配額跨行程——`wait` 與兩次 `once` 各是獨立行程（共用痕跡檔讀回去重）合計 ≤2；
+    同一 (run, attempt) 不重複重跑。"""
+
+    def test_three_independent_processes_share_one_budget_of_two(self) -> None:
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": td}):
+            total = []
+            gh1 = _ListGh([[rp.cap_run(attempt=1)], [rp.cap_run("success", 2)]])
+            lines: list[str] = []
+            rc = core.wait(core.Options(sha=rp.SHA_CAP, interval_sec=1), run=gh1,
+                           now=lambda: NOW, sleep=lambda s: None, emit=lines.append)
+            self.assertEqual(rc, core.EXIT_PASS)
+            total += gh1.reruns()
+
+            def once_run(listing):
+                gh = _ListGh([listing])
+                out: list[str] = []
+                rc = once.run_once(once.OnceOptions(sha=rp.SHA_CAP), run=gh, now=lambda: NOW,
+                                   emit=out.append)
+                return rc, out[-1], gh.reruns()
+
+            rc2, last2, r2 = once_run([rp.cap_run(attempt=2)])
+            total += r2
+            self.assertEqual((rc2, len(r2)), (core.EXIT_TIMEOUT, 1), last2)
+            rc3, last3, r3 = once_run([rp.cap_run(attempt=2)])
+            self.assertEqual((rc3, r3), (core.EXIT_TIMEOUT, []), "同一 (run, attempt) 不重複重跑")
+            rc4, last4, r4 = once_run([rp.cap_run(attempt=3)])
+            total += r4
+            self.assertEqual((rc4, r4), (core.EXIT_FAIL, []))
+            self.assertIn("reason=cloud_capacity_exhausted", last4)
+            self.assertEqual(len(total), capacity.QUEUE_RERUN_MAX, "跨行程合計不得超過上限")
+            rows = capacity.read_trace_rows()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len({r["batch"] for r in rows}), 2)
+
+
+class RerunSingleHomeTest(unittest.TestCase):
+    """AC-CI-04e：`gh run rerun` 的 argv 字面只准出現在 `capacity.py`；`core` 委派它。"""
+
+    def test_the_rerun_literal_lives_only_in_capacity(self) -> None:
+        hits = []
+        for base in (_REPO / "tools" / "lib", _REPO / "tools"):
+            for path in base.rglob("*.py"):
+                if "tests" in path.parts or path in hits:
+                    continue
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.List) and any(
+                            isinstance(e, ast.Constant) and e.value == "rerun" for e in node.elts) \
+                            and any(isinstance(e, ast.Constant) and e.value == "gh"
+                                    for e in node.elts):
+                        hits.append(path)
+        self.assertEqual({p.name for p in hits}, {"capacity.py"}, hits)
+
+    def test_core_delegates_the_judgement_to_capacity(self) -> None:
+        src = (_REPO / "tools" / "lib" / "ciwait" / "core.py").read_text(encoding="utf-8")
+        self.assertIn("capacity.handle(", src)
+        self.assertEqual([], [ln for ln in src.splitlines() if "queue_rerun" in ln],
+                         "舊的就地重跑函式已移除，不留第二份")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -226,7 +226,7 @@ from unittest import mock  # noqa: E402
 
 import _selfimproving_fixtures as fx  # noqa: E402
 
-from lib import endurance_env  # noqa: E402
+from lib.autopilot import childenv  # noqa: E402
 from lib.selfimproving import fetch as si_fetch  # noqa: E402
 
 KEY = "si-test-key-g-s1-0123456789abcdef"
@@ -595,13 +595,13 @@ def clean_lines(nonce: str, snap: Path, answer: str = "{}") -> list[dict]:
 def short_home_parent() -> Path:
     """假家目錄的父目錄：夠短（repo 路徑會在 slug 裡再算一次）、絕不落在磁碟機根。
 
-    順序：`AUTOSDD_TEST_TMP_ROOT`（本機測試暫存根，如 Windows `D:\\tmp`；機器相依不寫常數，鐵律三）→
-    suite 圍籬根的上一層（repo 在圍籬根裡，再疊一層 `suite_tmp_*` 即「算兩次」）→ 系統暫存。"""
-    configured = os.environ.get("AUTOSDD_TEST_TMP_ROOT", "").strip()
+    順序：`AUTOSDD_TEST_TMP_ROOT`（本機測試暫存根，如 Windows `D:\\tmp`；機器相依不寫常數）→
+    `childenv.default_test_tmp_root`（可攜短預設 `<家>/.autosdd/tmp`，自給、不落
+    `suite_tmp_*` 之下；REQ-AP-CI-08 ③：缺鍵不得靜默退回深路徑）。"""
+    configured = os.environ.get(childenv.TMP_ROOT_KEY, "").strip()
     if configured and Path(configured).is_dir():
         return Path(configured)
-    fenced = endurance_env.fenced_root()
-    return fenced.parent if fenced is not None else Path(tempfile.gettempdir())
+    return childenv.default_test_tmp_root(create=True)
 
 
 @contextlib.contextmanager

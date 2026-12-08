@@ -1195,6 +1195,14 @@ _COUNTERFACTUAL_CARRIER_REFS: dict[str, str] = {
         "取這個名字是為了不把任何**真實**的死檔名寫進樹裡：真死名一旦留下，下一個人 grep 到"
         "會以為那是待建的容器（本輪修的 DEF-101-787 就含這個形態）。見 "
         "tools/tests/test_check_hooks_liveness.py 的 TestHooksDoNotSignpostMissingLocks",
+    **{
+        name: "test_autopilot_merge.py 的 Linux 腿（tools/lib/autopilot/linuxleg.py）受影響檔"
+              "算法與容器真跑案例，在拋棄式 git repo 內合成的測試檔路徑——算法只認 "
+              "tools/tests/test_*.py 形態，故必須寫成路徑；它們只存在於暫存 repo，不是本樹的"
+              "守門容器（CI 紅閉環 CLOSE 登記）"
+        for name in ("test_x.py", "test_d.py", "test_gone.py", "test_probe_iso.py",
+                     "test_probe_crlf.py")
+    },
 }
 
 
@@ -1316,6 +1324,107 @@ class TestIntegrationGateCorePgDistArgs(unittest.TestCase):
         mutated, n = re.subn(r"\s+\+ _pg_dist_args\(cwd\),", ",", source, count=1)
         self.assertEqual(n, 1, "突變 regex 未命中——判準與實際格式脫節")
         self.assertNotIn("_pg_dist_args(cwd)", _function_body(mutated, "sec_bridge"))
+
+
+_ADV_FAKE_GH_SITE = '''\
+import json, os, subprocess
+_real = subprocess.run
+
+
+def _fake(argv, *a, **kw):
+    if argv and argv[0] == "gh":
+        mode, sha = os.environ["FAKE_MODE"], os.environ["FAKE_SHA"]
+        if mode == "broken" or argv[1:3] != ["run", "list"]:
+            return subprocess.CompletedProcess(argv, 1, "", "fake gh: not available")
+        row = {"databaseId": 4242, "workflowName": "windows-compat-ci", "headSha": sha,
+               "status": "completed", "attempt": 1,
+               "conclusion": "success" if mode == "green" else "failure"}
+        return subprocess.CompletedProcess(argv, 0, json.dumps([row]), "")
+    return _real(argv, *a, **kw)
+
+
+subprocess.run = _fake
+'''
+
+
+class AdvisoryOnceTest(unittest.TestCase):
+    """`tools/git-hooks/pre-push` 的雲端 CI advisory 段（AC-CI-02f；REQ-AP-CI-02）＋受測
+    `tools/lib/autopilot/cifail.py::advise`。意圖：逐 workflow 看（不是 `--limit 1` 跨 workflow
+    取最新一筆），紅且無 CI 項就補立案，且永遠不擋推送。"""
+
+    def _section(self) -> str:
+        text = DISPATCHER.read_text(encoding="utf-8")
+        return text.split("# ci-advisory-begin\n")[1].split("# ci-advisory-end")[0]
+
+    def test_source_uses_once_and_not_limit_one(self) -> None:
+        """AC-CI-02f（MU-CI-9）：原始碼不再含 `gh run list --limit 1`；含 `ci_wait.py` `--once`。"""
+        text = DISPATCHER.read_text(encoding="utf-8")
+        self.assertEqual([], [ln for ln in text.splitlines() if "gh run list --limit 1" in ln])
+        self.assertIn("python tools/ci_wait.py --once", text)
+        self.assertRegex(self._section(), r'ci_wait\.py" --once --commit')
+
+    def _run(self, mode: str, *, preexisting: bool = False) -> tuple[int, str, list[dict]]:
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        from lib.openitems import ledger, params  # noqa: PLC0415
+
+        tmp = Path(tempfile.mkdtemp(prefix="pp_adv_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "site").mkdir()
+        (tmp / "site" / "sitecustomize.py").write_text(_ADV_FAKE_GH_SITE, encoding="utf-8")
+        oi = tmp / "oi"
+        (oi / params.PARAMS_REL).parent.mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / params.PARAMS_REL, oi / params.PARAMS_REL)
+        branch = f"ci-adv-test-{os.getpid()}-{mode}-{int(preexisting)}"
+        ref = f"refs/remotes/origin/{branch}"
+        subprocess.run(["git", "-C", str(REPO_ROOT), "update-ref", ref, "HEAD"], check=True)
+        self.addCleanup(subprocess.run, ["git", "-C", str(REPO_ROOT), "update-ref", "-d", ref])
+        sha = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", ref], check=True,
+                             capture_output=True, text=True, encoding="utf-8").stdout.strip()
+        fwd = lambda p: Path(p).as_posix()  # noqa: E731
+        prelude = "\n".join([
+            f"TOPLEVEL='{fwd(REPO_ROOT)}'", f"PY='{fwd(sys.executable)}'",
+            "gh() { return 0; }",  # `command -v gh` 只需要它存在；真呼叫由 sitecustomize 攔截
+            f"export PYTHONPATH='{fwd(tmp / 'site')}' FAKE_MODE='{mode}' FAKE_SHA='{sha}'",
+            "export PYTHONUTF8=1",
+            f"export AUTOSDD_CI_ADVISORY_BRANCH='{branch}' AUTOSDD_ADVISORY_OI_ROOT='{fwd(oi)}'",
+            f"export AUTOSDD_AUTOPILOT_HOME='{fwd(tmp / 'home')}' AUTOSDD_TRACE_DIR='{fwd(tmp)}'",
+            "set -uo pipefail", ""])
+        script = tmp / "adv.sh"
+        script.write_text(prelude + self._section() + "\necho ADV_RC=$?\n", encoding="utf-8",
+                          newline="\n")
+        times = 2 if preexisting else 1
+        outs = [subprocess.run([_BASH, fwd(script)], cwd=REPO_ROOT, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=300, check=False)
+                for _ in range(times)]
+        events = ledger.read_events(oi / params.LEDGER_REL)[0]
+        return outs[-1].returncode, outs[-1].stdout + outs[-1].stderr, events
+
+    def test_red_without_item_opens_one_and_never_blocks(self) -> None:
+        """AC-CI-02f：該 SHA 紅且無 CI 項 ⇒ 補立案（OIR 多一列 `check.ci=<sha>`）、hook 段 rc 0。"""
+        rc, out, events = self._run("red")
+        self.assertEqual(rc, 0, out)
+        opened = [e for e in events if e["ev"] == "open"]
+        self.assertEqual(len(opened), 1, out)
+        self.assertEqual(opened[0]["check"]["workflows"], ["windows-compat-ci"])
+        self.assertIn("ADV_RC=0", out)
+
+    def test_second_push_does_not_duplicate_the_item(self) -> None:
+        """AC-CI-02f：已有 CI 項時再推 ⇒ 不重開（輸出指出既有項）。"""
+        rc, out, events = self._run("red", preexisting=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len([e for e in events if e["ev"] == "open"]), 1)
+        self.assertIn("已有 CI 項", out)
+
+    def test_green_opens_nothing(self) -> None:
+        """AC-CI-02f：綠 ⇒ 不開項。"""
+        rc, out, events = self._run("green")
+        self.assertEqual((rc, [e for e in events if e["ev"] == "open"]), (0, []), out)
+
+    def test_unreadable_gh_stays_exit_zero(self) -> None:
+        """AC-CI-02f：gh 讀不到（所有呼叫失敗）⇒ 靜默降級，仍 exit 0、不開項、不擋推送。"""
+        rc, out, events = self._run("broken")
+        self.assertEqual((rc, [e for e in events if e["ev"] == "open"]), (0, []), out)
+        self.assertIn("ADV_RC=0", out)
 
 
 if __name__ == "__main__":

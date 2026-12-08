@@ -1,0 +1,27 @@
+# autopilot merge 的 Linux 腿容器映像（REQ-AP-CI-06；TCS-Autopilot §9.0 參數表；落點 SSOT＝
+# docs/02_architecture/Root_Layout_and_Module_Placement.md 的 tools/act/ 列）。
+#
+# 唯一消費者＝`tools/lib/autopilot/linuxleg.py`：映像標籤＝`autosdd-linuxleg:<本檔內容 sha12>`
+# （規則只在該檔，改本檔任何一個位元組＝新標籤＝merge 時查無標籤而 `linux=skip reason=no_image`，
+# 直到顯式重建）。建置是顯式動作，merge 期間不 build、不 pull、無網路：
+#   python tools/autopilot.py linux-image build
+#
+# FROM 與 tools/act/Dockerfile 同基底（GitHub ubuntu runner 的近似映像；本機已拉過）。
+# 只補 root-infra-ci 在 runner 上 `pip install` 的那組第三方相依，版本號與 workflow 同源——
+# 清單 SSOT＝tools/run_root_unittests.py 的 `_THIRD_PARTY_PREREQS` 與 root-infra-ci.yml 的 pip 步驟，
+# 兩者改了本檔要同步（標籤會因此改變，是有意的）。
+#
+# 誠實劃界：基底的 python3 是 Ubuntu 24.04 系統版（3.12），CI 的 root-infra 用 setup-python 3.11；
+# macOS 專屬行為、runner 映像漂移、pwsh／gh 專屬測試不可由本映像重現，Linux 腿只負責
+# 「路徑上限、無 .venv、CRLF、行尾、POSIX 工具差異」這一類 Windows 看不見的紅。
+
+FROM catthehacker/ubuntu:act-latest
+
+# Ubuntu 24.04 的系統 python 是 externally-managed（PEP 668），容器內專用映像可安全 override。
+RUN set -eux; \
+    python3 -m pip install --quiet --disable-pip-version-check --break-system-packages \
+      pyyaml pydantic httpx pytest psutil 'pytest-xdist==3.8.0' 'ruff==0.15.21'; \
+    git config --system --add safe.directory '*'; \
+    python3 -c "import yaml, pydantic, httpx, pytest, psutil, xdist"
+
+# 容器以非 root 執行（--user 1000:1000，見 linuxleg.container_argv）：映像內不放使用者資料。

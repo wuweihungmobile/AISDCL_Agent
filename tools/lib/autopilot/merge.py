@@ -19,7 +19,8 @@ from pathlib import Path
 from lib import link_safe_remove
 
 from . import carrier as cr
-from . import outcome
+from . import childenv, linuxleg, outcome
+from .conflictbundle import write_bundle
 from .failure_evidence import preserve_failure_evidence
 from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
 from .locks import SUITE_TIMEOUT_SECONDS, RepoLock
@@ -131,20 +132,6 @@ def residual_census(main: Path, base: Path | None = None) -> list[str]:
     return res
 
 
-def _conflict_bundle(clone_git: cr.Git, sha: str, dest: Path) -> list[str]:
-    dest.mkdir(parents=True, exist_ok=True)
-    files = clone_git.out("diff", "--name-only", "--diff-filter=U").splitlines()
-    for i, f in enumerate(files):
-        for stage, tag in ((1, "base"), (2, "ours"), (3, "theirs")):
-            body = clone_git("show", f":{stage}:{f}").stdout
-            (dest / f"{i:02d}-{Path(f).name}.{tag}").write_text(body, encoding="utf-8")
-    (dest / "message.txt").write_text(
-        clone_git.out("log", "-1", "--format=%B", sha), encoding="utf-8"
-    )
-    (dest / "files.txt").write_text("\n".join(files) + "\n", encoding="utf-8")
-    return files
-
-
 def merge(
     branch: str,
     *,
@@ -164,6 +151,7 @@ def merge(
     base_env: Mapping[str, str] | None = None,
     prove: Callable | None = None,
     verify_env: Callable | None = None,
+    linux_leg: Callable[[Path, str, str], linuxleg.LegResult] | None = None,
 ) -> MergeResult:
     suite = suite or run_prepush
     g = cr.Git(main, runner=git_runner)
@@ -259,6 +247,7 @@ def merge(
                 git_runner,
                 prove or cr.selfproof,
                 verify_env or cr.verify_env_override,
+                linux_leg,
             )
         finally:
             shutil.rmtree(cr.scratch_dir(clone), ignore_errors=True)
@@ -291,6 +280,7 @@ def _run(
     git_runner,
     prove,
     verify_env,
+    linux_leg,
 ) -> MergeResult:
     rc = cr.make_clone(main, clone, g)
     if rc.returncode != 0:
@@ -306,7 +296,7 @@ def _run(
             continue
         if cg.out("diff", "--name-only", "--diff-filter=U"):
             bundle = state / f"conflict-{stamp}"
-            files = _conflict_bundle(cg, sha, bundle)
+            files = write_bundle(cg, sha, bundle)
             cg("cherry-pick", "--abort")
             return done("conflict", files, bundle=bundle)
         if _became_empty(cg):  # 內容已在主線：唯一合法的跳過（判準不吃 git 訊息文字，免受語系影響）
@@ -345,6 +335,8 @@ def _run(
     scratch = cr.scratch_dir(clone)
     scratch.mkdir(exist_ok=True)
     env = cr.carrier_env(clone, main, base_env, env_override=has_env, scratch=scratch)
+    # REQ-AP-CI-08：實際傳給全套子行程的環境鍵集合（只記鍵名）；先於自證，carrier_leak 也有紀錄
+    outcome.trace(home, branch=branch, step="env", env_keys=childenv.env_keys(env))
     ok, paths = prove(clone, env)
     if not ok:
         return done("carrier_leak", paths)
@@ -385,6 +377,12 @@ def _run(
         return done("red", [cand.tail], legs="|".join(extra or cand.red_legs), **proof)
     if os.path.exists(clone / ".env"):
         outcome.trace(home, branch=branch, step="clone_env_written")
+    leg = linux_leg(clone, head, new_tip) if linux_leg else None  # 5.5 Linux 腿（REQ-AP-CI-06）
+    leg_kv = leg.fields() if leg else {}
+    if leg:
+        outcome.trace(home, branch=branch, step="linux_leg", **leg_kv)
+        if leg.blocks:
+            return done("red", [leg.tail], legs="linux", **leg_kv)
     # 6 ff
     if g.out("rev-parse", "HEAD") != head or cr.dirty_lines(g):
         return done("ff_refused")
@@ -393,7 +391,7 @@ def _run(
         return done("ff_refused")
     cr.unlink_venv(clone)
     left = _cleanup_agent(g, branch, tip, g.out("merge-base", head, tip), home)
-    kv: dict[str, object] = {"branch_tip": tip[:12]}
+    kv: dict[str, object] = {"branch_tip": tip[:12], **leg_kv}
     if left:
         kv["cleanup"] = "kept"
         kv["unabsorbed"] = len(left)

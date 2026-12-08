@@ -592,3 +592,25 @@
 | U-4 | APD §21.10 WP-AP／WP-ENV／WP-LNX 並行欄 | WP-AP 不動 `carrier.py`／`merge.py` 子行程建構點，故與 WP-ENV 無持有面交集，APD 把 WP-AP 排在 WP-ENV「串行」過嚴；而 `autopilot.py` 子指令表（`linux-image`、`--linux-affected`、push 旗標）會被 WP-AP／WP-LNX 兩包同時動 | WP-AP 與 WP-ENV 可並行；`tools/autopilot.py` 與 `pushgate.py` 的新增接線限定各只屬一包（WP-AP 持 pushgate、WP-LNX 持 `autopilot.py` 子指令）；若兩包都要動 `autopilot.py`，由主控串行 |
 | U-5 | PRD R-4.5.14-6／APD §21.2 rc3 路徑 | 推送內前景等待遇 `no-runs`：若是「gh 不可讀」，因 `workflows` 清單無從得知，check 子型（要求非空 workflows）開不出項；若是「該 SHA 因 `paths` 過濾根本沒觸發任何 workflow」，開項只會永遠 pending 到 `ci_stale`（雜訊） | 本 TCS：no_runs（gh 可讀、寬限後 0 支）⇒ `ok ci=no_runs` 不開項；`query_failed` ⇒ 開 `kind=work` 項＋痕跡，`ci_pending oi=<id> ci=unreadable`。**主控裁決 2026-12-09**：採兩分法；unreadable 改為必立案（work 類進 backlog，不用 ci 子型），不留「之後再補」；APD §21.2 已同步 |
 | U-6 | APD §21.1 `ciwait.failures`「（／`classify`）SD 依 LOC 定」 | 已定：`classify.py` 獨立檔（類別規則表＋優先序），`failures.py` 只做擷取 | 無需改，APD 勘誤節補檔名即可 |
+
+### 9.8 實作勘誤與狀態（只增不改；CLOSE 收尾窗口 2026-12-09，OI-20261209-005）
+
+**狀態**：§9.1 全部 AT 已實作，受影響測試檔於整合分支 `ci-close-integration` 全綠；§9.2 MU 由各 WP 實打（WP-CIW：4～6、10、13～16、18、19、30；WP-OIR：12、17a／b、20～23；WP-ENV：28、29；WP-AP：7～9、31；WP-LNX：24～27），QA 棒逐條複打；§9.3 E2E-CI-1～8 待 QA 真跑入帳（案例 id 已登記 `docs/06_quality/RealVerify_Protocol/cases.json`，`autopilot-ci` 家族；未實作載具的 RV-AP-CI04／06／08／09 於 `realverify list` 顯示 planned），未入帳不算結。
+
+| # | 位置 | 原字面 | 實作（WHY） |
+|---|---|---|---|
+| T-1 | §9.0(b) 規則③ `env-missing` | 只認英文字樣 | regex 追加 `EnvMissing\|載具不存在`：be02a8ed 真 log 的缺 `.venv` 載具訊息是中文，原 regex 會判成 `regression`，AC-CI-03a 的 {platform, env-missing} 就不成立（`CF::RealLogFixtureTest` 以真 log 鎖） |
+| T-2 | §9.0(a) 末行 | `reason=no_runs` 一律出現 | 只在 `--once`；wait 模式 0 支 run 仍是既有 `no-runs sha=… runs=0`、`queue_timeout_exhausted` 末行不帶 `category=`——既有 `ExitCodeTest` 逐字釘死，改字面會破壞既有消費者；`category=` 只在 `cloud_capacity_exhausted` 與有 `--failures-json` 時帶 |
+| T-3 | §9.0(a) 末行 token | 空白分隔，未規定轉義 | workflow 名含空白（如 `AutoClaude CI`）時以百分號轉義（`green=AutoClaude%20CI=<run>@<sha12>`）；消費端（OIR 綠證據）以 key 取值、原樣寫入證據 |
+| T-4 | §9.0(c) 驅動器 rc0 | — | 綠證據取自末行 `green=`；rc 0 卻無 `green=` 視為契約破壞，寫 `attempt pending`（reason=`malformed_verdict`），不編造證據、不結案 |
+| T-5 | §9.0(c) `autopilot push` | 未規定 rc 與分支旗標 | `--branch <b>`（預設 main）；rc 表見 APD §21.11 E-9（`ci_pending` 已交接 ⇒ 0、立案失敗 ⇒ 1），鎖＝`PS::PushCliContractTest` |
+| T-6 | AC-CI-03e | 「`.tmp` 存在時殺行程」 | 以 `os.replace` 注入失敗證原子性（目標不留半檔、rc 3 `failures_json_unwritable`）；真殺行程的時序不可重現，注入點與殺行程落在同一個「`.tmp` 已寫、未 replace」狀態 |
+| T-7 | AC-CI-06e 呼叫序列 | 「同一把 `suite_lock`：lock 取得 < 全套 < linux 腿」 | 序列斷言為 suite, suite, guard_enter, guard_exit 且全程 repo 鎖在（理由見 APD §21.11 E-5）；鎖取得逾時記 `linux=red`（E-6） |
+| T-8 | AC-CI-09a 覆蓋率 | SA 報告「有立案者 4/11」 | SA 報告文字與表格不一致（表格列 5 筆座標）；`expected.json` 依表格 5 筆（33ea299d／96ff7665／9dd8293c／9dbd0068／be02a8ed）。另：現行 OIR 帳以 SHA 前 8 碼比對只命中 1 筆（真探針輸出「覆蓋 1 個」），其餘是人工立案座標、不在 OIR——普查「未覆蓋紅」以 OIR 為準 |
+| T-9 | §9.0(b) 類別常數 | 「常數只在 classify.py」 | 七值另有一份在 `openitems/ledger.py::CI_CATEGORIES`（套件間不互相 import，OIR 形狀驗證要用）；兩份以 `CF::ClosedCategoryTest::test_oir_ledger_category_set_mirrors_classify` 對照鎖，任一邊增刪改序即紅 |
+| T-10 | §9.0(c) OIR 驅動器時間戳 | — | `driver_ci` 事件 `ts` 一律帶 offset（`astimezone()`），與 `ledger.now_iso` 同；`test_platform_neutral_paths::TestNaiveLocalTimestampsAreNotPersisted` 守 |
+| T-11 | §9.3 E2E-CI-1 載具 | 真 `autopilot push --branch` | 見 APD §21.11 E-13（沙盒內同一 `pushgate.push`；指令列轉送另有鎖） |
+| T-12 | §9.3 E2E-CI-5 | — | WP-LNX 已以 detached worktree 在 be02a8ed 做過一次反事實真跑（受影響 56 檔、`linux=red`、704 秒），但未做 classify 類別對照與真假紅分辨，`autopilot merge --linux-affected` 真跑亦未做 ⇒ RV-AP-CI06 仍屬 QA 待跑，不得以該次記錄入帳；受影響檔廣時 704 秒已逼近 900 秒牆鐘（逾時記 red），是 `observe` 預設的另一理由 |
+| T-13 | AC-CI-09b 唯讀斷言 | 「執行前後 OIR 帳與缺陷帳 sha 不變」 | 單元測試改為兩半：行為面＝`--ledger` 副本一字未變；結構面＝探針與 `ciwait/census.py` 無寫檔原語（逐行判定）。真帳 sha 不變只在 E2E-CI-7 真跑驗——WHY：單元測試以字面讀真帳會被 compat-ci `paths` 覆蓋鎖（`AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py`）判為真帳的消費者，要求把 `OpenItems_Event_Ledger.jsonl` 列入兩支 compat-ci 的 `paths`，等於讓每一次例行帳本提交都觸發全套 CI |
+| T-14 | §9.3 E2E 探針 | — | 同 APD §21.11 E-14：`ci-e2e-probe.yml` YAML 語法錯（步驟名「: 」未加引號）收尾已修 |
+| T-15 | AC-CI-06a～06e 案例 | — | Linux 腿算法案例在拋棄式 repo 內合成 `tools/tests/test_*.py` 路徑（`test_x.py` 等五個名字），被 `test_pre_push_dispatcher.py::TestNamedCarrierFilesActuallyExist` 判為死信；登記進該檔 `_COUNTERFACTUAL_CARRIER_REFS` 並寫明理由（暫存 repo 內的合成檔，不是本樹守門容器；登記帶 stale 自檢） |

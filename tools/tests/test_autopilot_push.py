@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -26,6 +27,7 @@ sys.path.insert(0, str(_REPO / "tools" / "lib"))
 import check_defect_log_crossref as m  # noqa: E402
 from lib import human_escape as he  # noqa: E402
 from lib import ledger_closing_guards as lcg  # noqa: E402
+from lib.autopilot import cifail  # noqa: E402
 from lib.autopilot import pushgate as pg  # noqa: E402
 
 LEDGER = pg.LEDGER_REL
@@ -332,6 +334,338 @@ class PushGateTest(unittest.TestCase):
         self.assertEqual((verdict, pushed), ("net_positive", []))
         self.assertIn("prefix=none", line)
         self.assertTrue(list((home / "autopilot").glob("fix-*.md")))
+
+
+_SHA = "a" * 40
+
+
+class _CiWorld(unittest.TestCase):
+    """CI 終態處置共用世界（受測 `tools/lib/autopilot/cifail.py`、`pushgate.py`）：拋棄式 OIR 帳根
+    （真 `python tools/openitems.py` 子行程）＋拋棄式痕跡根；gh 以 `workflows_fn` 縫替身。"""
+
+    def setUp(self) -> None:
+        from lib.openitems import params as oi_params  # noqa: PLC0415
+
+        _human_env(self, AUTOSDD_TRACE_DIR=tempfile.mkdtemp(prefix="ap_ci_trace_"))
+        self.oi = Path(tempfile.mkdtemp(prefix="ap_ci_oi_"))
+        self.home = Path(tempfile.mkdtemp(prefix="ap_ci_home_"))
+        for d in (self.oi, self.home, Path(os.environ["AUTOSDD_TRACE_DIR"])):
+            self.addCleanup(shutil.rmtree, d, True)
+        dest = self.oi / oi_params.PARAMS_REL
+        dest.parent.mkdir(parents=True)
+        shutil.copyfile(_REPO / oi_params.PARAMS_REL, dest)
+        self.params = oi_params
+        self.ctx = cifail.CiContext(oi_root=self.oi, workflows_fn=lambda _r, _s: ["w1", "w2"])
+
+    def events(self) -> list[dict]:
+        from lib.openitems import ledger  # noqa: PLC0415
+
+        return ledger.read_events(self.oi / self.params.LEDGER_REL)[0]
+
+    def settle(self, outcome_: cifail.CiOutcome, sha: str = _SHA) -> cifail.Settled:
+        return cifail.settle(self.oi, sha, outcome_, home=self.home, ctx=self.ctx)
+
+
+def _failures(extract: str = "ok", cat: str = "platform") -> dict:
+    return {
+        "schema": 1, "sha": _SHA, "branch": "main", "overall": "fail", "category": cat,
+        "workflows": [{
+            "name": "windows-compat-ci", "run_id": 9002, "attempt": 1, "status": "completed",
+            "conclusion": "failure", "category": cat,
+            "jobs": [{
+                "job_id": 7, "name": "tools-unittests (3/4)", "conclusion": "failure",
+                "failed_tests": ["test_a (m.A)", "test_b (m.B)"] if extract == "ok" else [],
+                "tail": ["Traceback", "WinError 206"], "extract": extract}]}]}
+
+
+class CiPendingHandoffTest(_CiWorld):
+    """`tools/lib/autopilot/cifail.py`＋`pushgate.py`：推送後 CI 終態的交接（AC-CI-02d／02e；
+    REQ-AP-CI-02／07）。意圖：任何非綠終態都有人（OIR 項）接手，查不到也不得靜默。"""
+
+    def test_green_is_ok_and_opens_nothing(self) -> None:
+        """AC-CI-02d：rc0 ⇒ ok／`ci=pass`，帳不變。"""
+        res = self.settle(cifail.CiOutcome(0))
+        self.assertEqual((res.verdict, res.ci, res.line), ("ok", "pass", ""))
+        self.assertEqual(self.events(), [])
+
+    def test_timeout_opens_ci_item_and_hands_over(self) -> None:
+        """AC-CI-02d（MU-CI-8）：rc2 ⇒ `ci_pending oi=<id> reason=timeout`＋帳多一列 `check.ci`。"""
+        res = self.settle(cifail.CiOutcome(2, {"verdict": "timeout"}))
+        self.assertEqual(res.verdict, "ci_pending")
+        self.assertRegex(res.line, r"^PUSH_VERDICT=ci_pending oi=OI-\S+ reason=timeout$")
+        opened = [e for e in self.events() if e["ev"] == "open"]
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(opened[0]["check"]["ci"], _SHA)
+        self.assertEqual(opened[0]["check"]["workflows"], ["w1", "w2"])
+        self.assertEqual(opened[0]["kind"], "auto")
+
+    def test_budget_exhaustion_is_reported_as_budget(self) -> None:
+        """AC-CI-02e：預算被無人窗口壓小（B<40）而逾時 ⇒ `reason=budget`（與互動逾時分得開）。"""
+        res = self.settle(cifail.CiOutcome(2, {}, None, budget_min=7))
+        self.assertIn("reason=budget", res.line)
+
+    def test_same_sha_pending_twice_opens_one_item(self) -> None:
+        """AC-CI-03d：同 SHA 兩次 rc2 ⇒ 帳只有一列 open（冪等由 OIR 保證）。"""
+        first = self.settle(cifail.CiOutcome(2))
+        second = self.settle(cifail.CiOutcome(2))
+        self.assertEqual(first.line, second.line)
+        self.assertEqual(len([e for e in self.events() if e["ev"] == "open"]), 1)
+
+    def test_no_runs_with_readable_gh_is_ok_without_item(self) -> None:
+        """U-5：gh 可讀、寬限後 0 支 run（paths 過濾沒觸發）⇒ `ok ci=no_runs`，不開項。"""
+        for reason in ("", "no_runs"):
+            res = self.settle(cifail.CiOutcome(3, {"reason": reason} if reason else {}))
+            self.assertEqual((res.verdict, res.ci), ("ok", "no_runs"))
+        self.assertEqual(self.events(), [])
+
+    def test_unreadable_opens_work_item_never_oi_none(self) -> None:
+        """U-5（主控裁決）：`query_failed` ⇒ 立 `kind=work` 項、進 backlog；絕不 `oi=none`。"""
+        res = self.settle(cifail.CiOutcome(3, {"reason": "query_failed"}))
+        self.assertEqual(res.verdict, "ci_pending")
+        self.assertRegex(res.line, r"oi=OI-\S+ ci=unreadable$")
+        self.assertNotIn("oi=none", res.line)
+        opened = [e for e in self.events() if e["ev"] == "open"]
+        self.assertEqual((opened[0]["kind"], _SHA[:12] in opened[0]["title"]), ("work", True))
+        proc = subprocess.run(
+            [sys.executable, str(_REPO / "tools" / "openitems.py"), "--root", str(self.oi),
+             "backlog", "--json"],
+            capture_output=True, text=True, encoding="utf-8", check=False)
+        self.assertIn(opened[0]["id"], proc.stdout)
+
+    def test_unknown_rc3_reason_is_not_mistaken_for_no_runs(self) -> None:
+        """MU 對照：`fetch_failed`／`usage`／缺末行的 rc3 一律當查不到（保守），不能 ok。"""
+        for tokens in ({"reason": "fetch_failed"}, {"reason": "usage"}, {"reason": "orphan_sha"}):
+            self.assertEqual(self.settle(cifail.CiOutcome(3, tokens)).verdict, "ci_pending")
+
+    def test_open_failure_is_loud_not_silent(self) -> None:
+        """立案子行程失敗（帳根壞）⇒ `oi=none oi_error=<rc>` 大聲，並留痕跡。"""
+        bad = cifail.CiContext(oi_root=self.oi / "nope", workflows_fn=lambda _r, _s: ["w"])
+        res = cifail.settle(self.oi, _SHA, cifail.CiOutcome(2), home=self.home, ctx=bad)
+        self.assertRegex(res.line, r"oi=none .*oi_error=\d+")
+        trace = cifail.outcome.read_trace(self.home)
+        self.assertTrue(any(r.get("ev") == "ci_open_failed" for r in trace))
+
+    def test_foreground_budget(self) -> None:
+        """AC-CI-02e（MU-CI-31）：互動 40；無人＝env 三態（>0 ⇒ 上限−10 取 ≤40／0 ⇒ 40／缺 ⇒ 7）"""
+        env = cifail.HARNESS_BG_WAIT_ENV
+        self.assertEqual(cifail.foreground_budget_min(False, {env: "1"}), 40)
+        self.assertEqual(cifail.foreground_budget_min(True, {env: str(30 * 60000)}), 20)
+        self.assertEqual(cifail.foreground_budget_min(True, {env: str(240 * 60000)}), 40)
+        self.assertEqual(cifail.foreground_budget_min(True, {env: "0"}), 40)
+        self.assertEqual(cifail.foreground_budget_min(True, {}), 7)
+        self.assertEqual(cifail.foreground_budget_min(True, {env: "abc"}), 7)
+        from lib.unattended_authz import RESUME_BG_WAIT_CEILING_SECONDS  # noqa: PLC0415
+
+        ceiling = {env: str(RESUME_BG_WAIT_CEILING_SECONDS * 1000)}
+        limit_min = RESUME_BG_WAIT_CEILING_SECONDS / 60
+        self.assertLess(cifail.foreground_budget_min(True, ceiling), limit_min)
+
+    def test_run_ci_wait_real_subprocess_carries_budget_and_reads_report(self) -> None:
+        """真子行程：`run_ci_wait` 組的 argv 含 `--timeout-min B`／`--failures-json`，並把假
+        ci_wait 寫的 failures-json 與末行 key=value 帶回（無人窗口 B＝7）。"""
+        fake = self.oi / "fake_ci_wait.py"
+        log = self.oi / "calls.json"
+        fake.write_text(
+            "import json, sys\n"
+            f"open({str(log)!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+            "i = sys.argv.index('--failures-json') + 1\n"
+            "open(sys.argv[i], 'w', encoding='utf-8').write(json.dumps({'category': 'ratchet'}))\n"
+            "print('CI_WAIT_VERDICT=fail category=ratchet sha=' + sys.argv[2] + ' runs=1')\n"
+            "sys.exit(1)\n", encoding="utf-8")
+        seen: list[str] = []
+        res = cifail.run_ci_wait(
+            self.oi, _SHA, env={cifail.UNATTENDED_ENV: "1"}, script=fake, emit=seen.append)
+        argv = json.loads(log.read_text(encoding="utf-8"))
+        self.assertEqual(argv[argv.index("--timeout-min") + 1], "7")
+        self.assertEqual((res.rc, res.category, res.budget_min), (1, "ratchet", 7))
+        self.assertTrue(seen[-1].startswith("CI_WAIT_VERDICT=fail"))
+
+    def test_push_end_to_end_hands_over_on_timeout(self) -> None:
+        """AC-CI-02d：`pushgate.push` 全流程（真 git、推送縫替身）：ci_fn 回逾時 ⇒ 末行
+        `ci_pending oi=<id>`，OIR 多一列。"""
+        r, _ = _push_world(self)
+        r.commit({"code.py": "x = 1\n"}, "work")
+        verdict, line = pg.push(
+            main=r.root, home=self.home, quota_fn=lambda root: "CONTINUE",
+            prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
+            ci_fn=lambda root, sha: cifail.CiOutcome(2), ci_ctx=self.ctx)
+        self.assertEqual(verdict, "ci_pending")
+        self.assertIn("oi=OI-", line)
+        self.assertEqual(len([e for e in self.events() if e["ev"] == "open"]), 1)
+
+    def test_git_push_targets_the_given_remote_ref(self) -> None:
+        """真 git、真 bare remote：`_git_push(remote_ref=…)` 推到一次性分支（E2E 載具用），
+        預設仍是 main；不再把 `refs/heads/main` 寫死。"""
+        r, _ = _push_world(self)
+        bare = r.root.parent / (r.root.name + "-remote.git")
+        self.addCleanup(shutil.rmtree, bare, True)
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, capture_output=True)
+        r.git("remote", "add", "origin", str(bare))
+        sha = r.commit({"code.py": "x = 3\n"}, "work")
+        self.assertEqual(pg._git_push(r.root, sha, remote_ref="ci-e2e/x")[0], 0)
+        self.assertEqual(pg._git_push(r.root, sha)[0], 0)
+        heads = subprocess.run(["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"],
+                               capture_output=True, text=True, encoding="utf-8").stdout.split()
+        self.assertEqual(sorted(heads), ["refs/heads/ci-e2e/x", "refs/heads/main"])
+
+    def test_probe_script_red_and_green(self) -> None:
+        """`tools/probe/ciwait_e2e_probe.py`：旗標 red ⇒ rc 1 且印可被 ci_wait 抽名的
+        `===== FAIL: <名> =====`；green／缺檔 ⇒ rc 0。"""
+        probe = _REPO / "tools" / "probe" / "ciwait_e2e_probe.py"
+        for flag, rc in (("red", 1), ("green", 0), (None, 0)):
+            d = Path(tempfile.mkdtemp(prefix="ap_probe_"))
+            self.addCleanup(shutil.rmtree, d, True)
+            if flag:
+                (d / "ci-e2e").mkdir()
+                (d / "ci-e2e" / "flag").write_text(flag + "\n", encoding="utf-8")
+            p = subprocess.run([sys.executable, str(probe), str(d)], capture_output=True, text=True,
+                               encoding="utf-8", check=False)
+            self.assertEqual(p.returncode, rc, p.stdout + p.stderr)
+            if rc:
+                from lib.failure_patterns import extract_failed_tests  # noqa: PLC0415
+
+                self.assertEqual(extract_failed_tests(p.stdout),
+                                 ["ciwait_e2e_probe.ProbeTest.test_flag_must_be_green"])
+
+    def test_push_ok_line_carries_ci_state(self) -> None:
+        """AC-CI-02d：綠 ⇒ `PUSH_VERDICT=ok … ci=pass`；`no_runs` ⇒ `ci=no_runs`。"""
+        r, _ = _push_world(self)
+        r.commit({"code.py": "x = 1\n"}, "work")
+        for out, want in ((cifail.CiOutcome(0), "ci=pass"), (cifail.CiOutcome(3), "ci=no_runs")):
+            verdict, line = pg.push(
+                main=r.root, home=self.home, quota_fn=lambda root: "CONTINUE",
+                prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
+                ci_fn=lambda root, sha, o=out: o, ci_ctx=self.ctx)
+            self.assertEqual(verdict, "ok", line)
+            self.assertTrue(line.endswith(want), line)
+
+
+class CiFailOpensOiTest(_CiWorld):
+    """`tools/lib/autopilot/cifail.py`：`ci_fail` 必伴隨 OIR 立案與任務書（AC-CI-03c／03g／03h；
+    REQ-AP-CI-03）。意圖：紅的 CI 不得只留下一個含 sha 的檔案。"""
+
+    def test_write_brief_ci_site_lives_only_in_cifail_and_is_followed_by_open(self) -> None:
+        """AC-CI-03c（MU-CI-7）：AST——`write_brief(…"CI 失敗"…)` 呼叫點全 `autopilot/` 只有 cifail
+        一處，且同函式內其後必呼叫 `open_ci_item`。"""
+        def name(call: ast.Call) -> str:
+            f = call.func
+            return f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+
+        sites = []
+        for path in sorted((_REPO / "tools" / "lib" / "autopilot").glob("*.py")):
+            for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not isinstance(fn, ast.FunctionDef):
+                    continue
+                calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
+                for c in calls:
+                    if name(c) == "write_brief" and any(
+                            isinstance(a, ast.Constant) and a.value == "CI 失敗" for a in c.args):
+                        later = any(
+                            name(k) == "open_ci_item" and k.lineno > c.lineno for k in calls)
+                        sites.append((path.name, fn.name, later))
+        self.assertEqual(sites, [("cifail.py", "_on_red", True)])
+
+    def test_red_opens_item_with_brief_and_title(self) -> None:
+        """AC-CI-03h：任務書含 SHA／job 名／失敗測試名／尾段／run id／類別；OIR 的 `brief`
+        指向存在的檔；題名含 SHA 前 12 碼與類別；`ci_fail` 末行含 `oi=`。"""
+        res = self.settle(cifail.CiOutcome(1, {"category": "platform"}, _failures()))
+        self.assertEqual(res.verdict, "ci_fail")
+        self.assertRegex(res.line, r"^PUSH_VERDICT=ci_fail oi=OI-\S+ category=platform brief=\S+")
+        opened = [e for e in self.events() if e["ev"] == "open"][0]
+        brief = Path(opened["brief"])
+        self.assertTrue(brief.is_file())
+        text = brief.read_text(encoding="utf-8")
+        for needle in (_SHA, "tools-unittests (3/4)", "test_a (m.A)", "test_b (m.B)",
+                       "WinError 206", "run_id=9002", "category=platform"):
+            self.assertIn(needle, text)
+        self.assertIn(_SHA[:12], opened["title"])
+        self.assertIn("platform", opened["title"])
+        self.assertEqual(opened["failed_tests"], ["test_a (m.A)", "test_b (m.B)"])
+        self.assertEqual(opened["check"]["workflows"], ["windows-compat-ci"])
+
+    def test_extraction_failure_still_opens_item(self) -> None:
+        """AC-CI-03g（MU-CI-11）：擷取失敗（extract=failed 或沒有 failures-json）⇒ 仍開項，題名與
+        任務書都寫 `failed_tests=unknown extract=failed`，類別 unknown。"""
+        for failures in (_failures("failed", "unknown"), None):
+            self.setUp()
+            res = self.settle(cifail.CiOutcome(1, {}, failures))
+            self.assertEqual(res.verdict, "ci_fail", res.line)
+            opened = [e for e in self.events() if e["ev"] == "open"]
+            self.assertEqual(len(opened), 1)
+            self.assertIn("failed_tests=unknown extract=failed", opened[0]["title"])
+            self.assertIn("failed_tests=unknown extract=failed",
+                          Path(opened[0]["brief"]).read_text(encoding="utf-8"))
+            self.assertIn("category=unknown", res.line)
+
+    def test_cloud_capacity_title_says_not_a_code_error(self) -> None:
+        """AC-CI-04f：容量用盡 ⇒ 題名含「非程式錯」、category=cloud-capacity。"""
+        res = self.settle(cifail.CiOutcome(1, {"category": "cloud-capacity",
+                                               "reason": "cloud_capacity_exhausted"}, None))
+        self.assertIn("category=cloud-capacity", res.line)
+        self.assertIn("非程式錯", [e for e in self.events() if e["ev"] == "open"][0]["title"])
+
+    def test_red_without_any_workflow_list_still_opens_work_item(self) -> None:
+        """failures-json 缺且 gh 列不出 workflow ⇒ 仍立案（work 項），不留「有紅無人知」。"""
+        self.ctx.workflows_fn = lambda _r, _s: []
+        res = self.settle(cifail.CiOutcome(1, {}, None))
+        self.assertRegex(res.line, r"oi=OI-\S+")
+        self.assertEqual([e for e in self.events() if e["ev"] == "open"][0]["kind"], "work")
+
+    def test_push_end_to_end_ci_fail(self) -> None:
+        """`pushgate.push` 全流程：ci_fn 回紅 ⇒ `ci_fail`，OIR 多一列、任務書落在 home。"""
+        r, _ = _push_world(self)
+        r.commit({"code.py": "x = 1\n"}, "work")
+        verdict, line = pg.push(
+            main=r.root, home=self.home, quota_fn=lambda root: "CONTINUE",
+            prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
+            ci_fn=lambda root, sha: cifail.CiOutcome(1, {}, _failures()), ci_ctx=self.ctx)
+        self.assertEqual(verdict, "ci_fail")
+        self.assertIn("oi=OI-", line)
+        self.assertTrue(list((self.home / "autopilot").glob("fix-*.md")))
+
+
+class PushCliContractTest(unittest.TestCase):
+    """`tools/autopilot.py` push 子指令與 `tools/lib/autopilot/outcome.py::push_exit_code`
+    （TCS §9.3 E2E-CI-1 的 `--branch`、§9.8 CLOSE 勘誤的 rc 表）。意圖：E2E 推一次性分支時
+    目標 ref 與 OIR 項的 branch 必須同源；`ci_pending` 只在 OIR 確實接手時回 0。"""
+
+    def test_branch_flag_reaches_push_ref_and_oi_branch(self) -> None:
+        """`push --branch ci-e2e/x` ⇒ `remote_ref` 與 `ci_ctx.branch` 皆為該分支；預設 main。"""
+        sys.path.insert(0, str(_REPO / "tools"))
+        import autopilot as cli  # noqa: PLC0415
+
+        seen: list[dict] = []
+
+        def fake_push(**kw):
+            seen.append(kw)
+            return "nothing", "PUSH_VERDICT=nothing"
+
+        with mock.patch.object(cli.pushgate, "push", fake_push), \
+                mock.patch.object(cli.carrier, "main_root", lambda r: r), \
+                redirect_stderr(io.StringIO()), mock.patch("builtins.print"):
+            self.assertEqual(cli.main(["push", "--no-wait", "--branch", "ci-e2e/x"]), 0)
+            self.assertEqual(cli.main(["push", "--no-wait"]), 0)
+        self.assertEqual([k["remote_ref"] for k in seen], ["ci-e2e/x", "main"])
+        self.assertEqual([k["ci_ctx"].branch for k in seen], ["ci-e2e/x", "main"])
+
+    def test_exit_code_table(self) -> None:
+        """ok／nothing／已交接的 ci_pending ⇒ 0；立案失敗的 ci_pending 與其餘判決 ⇒ 1。"""
+        from lib.autopilot import outcome  # noqa: PLC0415
+
+        cases = {
+            ("ok", "PUSH_VERDICT=ok sha=a ci=pass"): 0,
+            ("nothing", "PUSH_VERDICT=nothing"): 0,
+            ("ci_pending", "PUSH_VERDICT=ci_pending oi=OI-1 reason=timeout"): 0,
+            ("ci_pending", "PUSH_VERDICT=ci_pending oi=OI-1 ci=unreadable"): 0,
+            ("ci_pending", "PUSH_VERDICT=ci_pending oi=none reason=timeout oi_error=2"): 1,
+            ("ci_pending", "PUSH_VERDICT=ci_pending oi=none ci=unreadable"): 1,
+            ("ci_fail", "PUSH_VERDICT=ci_fail oi=OI-1 category=platform brief=x"): 1,
+            ("red", "PUSH_VERDICT=red brief=x"): 1,
+            ("push_failed", "PUSH_VERDICT=push_failed sha=a rc=1 brief=x"): 1,
+        }
+        for (verdict, line), rc in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual(outcome.push_exit_code(verdict, line), rc)
 
 
 if __name__ == "__main__":

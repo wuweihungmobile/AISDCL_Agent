@@ -34,9 +34,9 @@ def main(argv: list[str]) -> int:
     known_ids = {t.id() for t in tests}  # 取在任何 run() 之前（見 windows_skip_tags 同款陷阱）
     merged, problems = suite_shard.merge_records(Path(argv[0]), tests)
     if problems:
-        print(f"❌ 分片機制自檢失敗（{len(problems)} 項）：", file=sys.stderr)
+        print(f"{suite_shard.SELFCHECK_HEADER_PREFIX}（{len(problems)} 項）：", file=sys.stderr)
         for msg in problems:
-            print(f"   - {msg}", file=sys.stderr)
+            print(f"{suite_shard.PROBLEM_LINE_PREFIX}{msg}", file=sys.stderr)
         return 1
     print(f"✅ 分片機制自檢通過：{len(known_ids)} 支測試、各片無交集、聯集＝全集、"
           f"合併後實跑 {merged.testsRun} 支、skip {len(merged.skipped)} 支")

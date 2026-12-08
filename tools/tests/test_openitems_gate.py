@@ -15,6 +15,7 @@ hook 檔 `.claude/hooks/*` 由主控親套 diff；套用前以環境變數 `OPEN
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -34,9 +35,10 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
+import _oi_ci_fake as ciw  # noqa: E402
 from _platform_helpers import hermetic_quota_env  # noqa: E402
 
-from lib.openitems import gate, ledger, params  # noqa: E402
+from lib.openitems import ci_check, gate, ledger, params, verbs  # noqa: E402
 from lib.selfimproving import sched  # noqa: E402
 from lib.sessionctl import handoff, midwork  # noqa: E402
 
@@ -546,6 +548,165 @@ class SessionBriefTest(_Env):
         oldwin.notice("sidA", "已關閉舊視窗 pid=99（sid 11112222）")
         self.assertIn("pid=99", session_brief.oldwin_line("sidA"))
         self.assertNotIn("pid=99", session_brief.oldwin_line("sidA"))
+
+
+class _CiOir(unittest.TestCase):
+    """CI 項動詞測試共用（受測 `tools/lib/openitems/verbs_ci.py`、`verbs.py`）：
+    暫存根（params 複本）＋進程內 `verbs.main`＋假 `ci_wait` 腳本。"""
+
+    SRC = "docs/03_testing/contracts/TCS-Autopilot-20261125.md"
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="oi_cig_"))
+        self.addCleanup(_rmtree, self.root)
+        dest = self.root / params.PARAMS_REL
+        dest.parent.mkdir(parents=True)
+        shutil.copyfile(_REPO / params.PARAMS_REL, dest)
+        patcher = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.root / "_trace")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def cli(self, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stderr(err), contextlib.redirect_stdout(out):
+            rc = verbs.main(["--root", str(self.root), *args])
+        return rc, out.getvalue(), err.getvalue()
+
+    def events(self) -> list[dict]:
+        return ledger.read_events(self.root / params.LEDGER_REL)[0]
+
+    def open_ci(self, sha: str, flows=("w",), **extra) -> str:
+        check = {"ci": sha, "workflows": list(flows)}
+        flags = [x for k, v in extra.items() for x in (f"--{k.replace('_', '-')}", v)]
+        rc, out, err = self.cli("open", "--kind", "auto", "--title", f"CI 紅 {sha[:12]}",
+                                "--source", self.SRC, "--scope", "ci", "--by", "human",
+                                "--check", json.dumps(check), *flags)
+        self.assertEqual(rc, 0, err)
+        return out.split("OPEN_VERDICT=opened id=")[1].split()[0]
+
+    def append(self, *evs: dict) -> None:
+        ledger.append(self.root, lambda _e: [dict(e) for e in evs])
+
+    def fake(self, outcome, **kw) -> ciw.FakeCiWait:
+        fake = ciw.FakeCiWait(self.root, outcome[0], outcome[1], **kw)
+        patcher = mock.patch.object(ci_check, "CI_WAIT_SCRIPT", fake.path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return fake
+
+
+class CiItemClosureRefusalTest(_CiOir):
+    """`tools/lib/openitems/verbs.py`＋`verbs_ci.py`：CI 項只有 CI 綠才可結案
+    （TCS-Autopilot §9.1 AC-CI-05b、MU-CI-17；R-4.5.14-4）。
+
+    WHY：手動結案是「紅 CI 被當成處理完」的唯一後門；`convert`／`retire` 則是把它移出追蹤。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.oid = self.open_ci(ciw.SHA)
+
+    def test_convert_retire_and_human_close_are_refused(self):
+        before = self.events()
+        for args in (("convert", self.oid, "--kind", "work", "--why", "想手動處理這個紅燈"),
+                     ("retire", self.oid, "--why", "不想追了不想追", "--basis", "docs/x.md"),
+                     ("close", self.oid, "--by", "human", "--evidence", "我看過了沒問題"),
+                     ("close", self.oid, "--by", "sid:abc", "--evidence", "commit 1234567890"),
+                     ("close", self.oid, "--evidence", "任意證據字串")):
+            rc, _out, err = self.cli(*args)
+            self.assertEqual(rc, 2, args)
+            self.assertIn("CI 綠才可結案", err)
+        self.assertEqual(self.events(), before)  # 帳不變
+
+    def test_close_by_check_closes_only_on_green(self):
+        self.fake(ciw.red())
+        before = self.events()
+        rc, _out, err = self.cli("close", self.oid, "--by", "check", "--evidence", "騙你的")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(self.events(), before)
+        self.fake(ciw.green())
+        rc, _out, err = self.cli("close", self.oid, "--by", "check", "--evidence", "騙你的")
+        self.assertEqual(rc, 0, err)
+        close = self.events()[-1]
+        self.assertEqual((close["ev"], close["by"]), ("close", "driver:check"))
+        short = ciw.SHA[:12]
+        want = f"ci green since {short}: windows-compat-ci=9001@{short}"
+        self.assertEqual(close["evidence"], want)
+
+    def test_snooze_and_claim_work_on_ci_items(self):  # 紅了進 backlog，第七類停要能 claim／snooze
+        self.assertEqual(self.cli("claim", self.oid, "--by", "sid:me")[0], 0)
+
+
+class SweepCiTest(_CiOir):
+    """`tools/lib/openitems/verbs_ci.py`：`sweep-ci`（TCS-Autopilot §9.1 AC-CI-05e）。"""
+
+    def test_closes_green_leaves_red_and_pending_and_filters_sha(self):
+        ids = {k: self.open_ci(sha) for k, sha in (("g", "1" * 40), ("r", "2" * 40),
+                                                   ("p", "3" * 40))}
+        table = {"1" * 40: ciw.green("1" * 40), "2" * 40: ciw.red("2" * 40),
+                 "3" * 40: ciw.pending("3" * 40)}
+        self.fake(ciw.pending(), by_sha=table)
+        rc, out, err = self.cli("sweep-ci")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out.strip().splitlines()[-1], "SWEEP_CI_VERDICT=closed=1 open=1 red=1")
+        by = {e["id"]: e for e in self.events() if e["ev"] == "close"}
+        self.assertEqual(set(by), {ids["g"]})
+        self.assertEqual(by[ids["g"]]["by"], "driver:ci-sweep")
+        rc, out, _err = self.cli("sweep-ci", "--sha", "2" * 40)  # --sha 過濾：只驗該 SHA
+        self.assertEqual(out.strip().splitlines()[-1], "SWEEP_CI_VERDICT=closed=0 open=0 red=1")
+        self.assertEqual(self.cli("sweep-ci", "--sha", "zz")[0], 2)
+        rc, out, _err = self.cli("sweep-ci", "--branch", "dev")  # 沒有 dev 分支的項
+        self.assertEqual(out.strip().splitlines()[-1], "SWEEP_CI_VERDICT=closed=0 open=0 red=0")
+
+
+class BacklogIncludesRedCiTest(_CiOir):
+    """`tools/lib/openitems/backlog.py`＋`gate.py`：紅的 CI 項進 `backlog --json`，pending 與
+    cloud-capacity 不進（TCS-Autopilot §9.1 AC-CI-07d、MU-CI-23；idlework 只吃 id／title）。"""
+
+    def mark(self, oid: str, state: str, **extra) -> None:
+        drive_seq = [e["seq"] for e in self.events() if e["id"] == oid and e["ev"] == "drive"][-1]
+        self.append({"ev": "attempt", "id": oid, "by": "driver:t", "n": 1, "drive_seq": drive_seq,
+                     "result": "pending", "ci_state": state, **extra})
+
+    def drive(self, oid: str) -> None:
+        self.append({"ev": "drive", "id": oid, "by": "human", "task": "t_" + oid, "credential": "c",
+                     "at": ledger.now_iso()})
+
+    def listing(self) -> list[dict]:
+        out = self.cli("backlog", "--json", "--sid", "other")[1].strip().splitlines()
+        return json.loads(out[-2])
+
+    def test_only_red_ci_items_are_listed_with_ci_shape(self):
+        brief = str(Path(tempfile.gettempdir()) / "fix-1.md")
+        red = self.open_ci(ciw.SHA, ("a", "b"), brief=brief, category="regression")
+        pend, cap = self.open_ci("1" * 40), self.open_ci("2" * 40)
+        rc, _o, _e = self.cli("open", "--kind", "work", "--title", "開發 A", "--source", self.SRC,
+                              "--scope", "t", "--by", "human")
+        self.assertEqual(rc, 0)
+        for oid, state in ((red, "red"), (pend, "pending"), (cap, "cloud-capacity")):
+            self.drive(oid)
+            self.mark(oid, state, **({"category": "platform"} if oid == red else {}))
+        rows = {r["id"]: r for r in self.listing()}
+        self.assertEqual(len(rows), 2)  # 紅的 ci 項＋一般 work 項
+        self.assertIn(red, rows)
+        self.assertNotIn(pend, rows)
+        self.assertNotIn(cap, rows)
+        self.assertEqual(rows[red]["ci"], {"sha": ciw.SHA, "workflows": ["a", "b"],
+                                            "branch": "main", "category": "platform",
+                                            "brief": brief})
+        work = next(r for i, r in rows.items() if i != red)
+        self.assertEqual(set(work), {"id", "title", "source", "opened"})  # 非 CI 項形狀不變
+        self.assertIn("OPENITEMS_BACKLOG=n=2", self.cli("backlog", "--sid", "other")[1])
+
+    def test_red_item_leaves_backlog_when_next_hop_is_pending_or_claimed(self):
+        red = self.open_ci(ciw.SHA)
+        self.drive(red)
+        self.mark(red, "red")
+        self.assertEqual([r["id"] for r in self.listing()], [red])
+        self.assertEqual(self.cli("claim", red, "--by", "sid:someone")[0], 0)
+        self.assertEqual(self.listing(), [])  # 他 session 有效 claim ⇒ 排除
+        self.drive(red)  # 重掛後新一跳 pending（修復已推、後代 run 還在跑）⇒ 離開積壓
+        self.mark(red, "pending")
+        self.assertEqual(self.listing(), [])
 
 
 if __name__ == "__main__":

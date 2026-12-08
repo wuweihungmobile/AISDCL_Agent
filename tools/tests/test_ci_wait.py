@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -18,8 +19,11 @@ from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
+sys.path.insert(0, str(_REPO_ROOT / "tools" / "tests"))
 
-from lib.ciwait import core  # noqa: E402
+import _ciwait_replay as rp  # noqa: E402
+
+from lib.ciwait import census, core, failures, once  # noqa: E402
 
 FULL = "43b4b0f9" + "a" * 32
 OTHER = "deadbeef" + "b" * 32
@@ -459,6 +463,378 @@ class QueueTimeoutRealProcessTest(unittest.TestCase):
         reruns = [c for c in calls if " rerun " in c]
         self.assertEqual(reruns, ["gh run rerun 45427135743 --failed"])
         self.assertIn('"event": "ci_queue_timeout"', trace)
+
+
+_VERDICT_RE = re.compile(
+    r"^CI_WAIT_VERDICT=(pass|fail|timeout|pending|no-runs)( reason=[a-z_0-9]+)?"
+    r"( category=[a-z-]+)?( rerun=\S+)? sha=([0-9a-f]{40}|\?) runs=\d+"
+    r"( mode=once)?( branch=\S+)?( green=\S+)?( red=\S+)?$")
+
+
+def kv(line: str) -> dict[str, str]:
+    """末行 `key=value` 以空白分隔 ⇒ dict（消費端一律以 key 取值）。"""
+    return dict(tok.split("=", 1) for tok in line.split())
+
+
+def run_once_with(world, **kw):
+    lines: list[str] = []
+    opts = once.OnceOptions(sha=kw.pop("sha", FULL), **kw)
+    rc = once.run_once(opts, run=world, now=lambda: datetime(2026, 12, 9, tzinfo=UTC),
+                       emit=lines.append, trace=[].append)
+    return rc, lines
+
+
+def _cli(*args: str) -> subprocess.CompletedProcess:
+    import os
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    return subprocess.run([sys.executable, str(_REPO_ROOT / "tools" / "ci_wait.py"), *args],
+                          capture_output=True, encoding="utf-8", env=env, cwd=_REPO_ROOT,
+                          timeout=120, check=False)
+
+
+class OnceModeTest(unittest.TestCase):
+    """`tools/lib/ciwait/once.py`＋`tools/ci_wait.py --once`（AC-CI-02a／b／c）：單次查詢、
+    不輪詢、不睡眠；rc 0 綠｜1 紅｜2 未完成〔verdict `pending`〕｜3 查不到；usage 一律 rc 3。"""
+
+    def test_exit_codes_and_last_line(self):
+        """AC-CI-02a：全綠 0／任一失敗 1／有 in_progress 2（pending）／`[]` 3（no-runs）；
+        末行逐字符合 §9.0(a) 格式。"""
+        cases = [
+            ([r("a"), r("b")], core.EXIT_PASS, "pass"),
+            ([r("a"), r("b", conclusion="failure", rid=2)], core.EXIT_FAIL, "fail"),
+            ([r("a"), r("b", "in_progress", None, rid=2)], core.EXIT_TIMEOUT, "pending"),
+            ([], core.EXIT_NO_RUNS, "no-runs"),
+        ]
+        for runs, want_rc, name in cases:
+            rc, lines = run_once_with(_World([runs]).run)
+            self.assertEqual(rc, want_rc, name)
+            self.assertRegex(lines[-1], _VERDICT_RE)
+            got = kv(lines[-1])
+            self.assertEqual(got["CI_WAIT_VERDICT"], name)
+            self.assertEqual((got["sha"], got["mode"], got["branch"]), (FULL, "once", "main"))
+        self.assertIn("reason=no_runs", lines[-1])
+        self.assertIn("red=b=2@" + FULL[:12], run_once_with(_World([cases[1][0]]).run)[1][-1])
+        self.assertIn("green=a=1@" + FULL[:12], run_once_with(_World([cases[0][0]]).run)[1][-1])
+
+    def test_workflow_names_with_spaces_stay_one_token(self):
+        rc, lines = run_once_with(_World([[r("AutoClaude CI")]]).run)
+        self.assertEqual(rc, 0)
+        self.assertRegex(lines[-1], _VERDICT_RE)
+        self.assertIn("green=AutoClaude%20CI=1@", lines[-1])
+
+    def test_gh_failure_is_no_runs_with_query_failed(self):
+        rc, lines = run_once_with(_World([None]).run)
+        self.assertEqual(rc, core.EXIT_NO_RUNS)
+        self.assertIn("reason=query_failed", lines[-1])
+
+    def test_never_sleeps_never_polls(self):
+        """AC-CI-02b：睡眠一被呼叫就紅；每條 workflow 的 `gh run list` 至多 1 次。"""
+        w = _World([[r("a", "in_progress", None)]])
+        with mock.patch("time.sleep", side_effect=AssertionError("--once 不得睡眠")):
+            rc, _ = run_once_with(w.run)
+        self.assertEqual(rc, core.EXIT_TIMEOUT)
+        self.assertEqual(sum(1 for c in w.gh_calls if c[:3] == ["gh", "run", "list"]), 1)
+
+    def test_usage_errors_are_rc3(self):
+        """AC-CI-02c：usage 錯誤（真行程跑 argparse）一律 rc 3＋`reason=usage`，不得是 2。"""
+        bad = [("--since-commit", "HEAD", "--workflow", "a"),
+               ("--once", "--since-commit", "HEAD", "--commit", "HEAD", "--workflow", "a"),
+               ("--once", "--since-commit", "HEAD"),
+               ("--bogus",), ("--timeout-min", "abc")]
+        for args in bad:
+            proc = _cli(*args)
+            self.assertEqual(proc.returncode, 3, (args, proc.stdout, proc.stderr))
+            self.assertRegex(proc.stdout.strip().splitlines()[-1],
+                             r"^CI_WAIT_VERDICT=no-runs reason=usage sha=\? runs=0$")
+
+    def test_cli_once_with_an_unresolvable_rev_is_rc3_in_a_real_process(self):
+        """真行程：`--once --commit <不存在的 rev>` ⇒ rc 3、末行仍合 §9.0(a) 格式（sha=?）。"""
+        proc = _cli("--once", "--commit", "no-such-rev-for-ci-wait")
+        self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
+        last = proc.stdout.strip().splitlines()[-1]
+        self.assertRegex(last, _VERDICT_RE)
+        self.assertTrue(last.startswith("CI_WAIT_VERDICT=no-runs"))
+
+
+S_, X_, Y_, Z_ = "1" * 40, "2" * 40, "3" * 40, "4" * 40
+_ANCESTORS = {S_: {S_}, X_: {S_, X_}, Y_: {S_, X_, Y_}, Z_: {Z_}}
+
+
+def sr(name, sha, conclusion="success", rid=1, created="2026-12-09T10:00:00Z", status=None):
+    """`gh run list --branch --workflow` 的一列（含 createdAt）。"""
+    return {"databaseId": rid, "workflowName": name, "status": status or (
+        "completed" if conclusion else "in_progress"), "conclusion": conclusion or None,
+        "headSha": sha, "attempt": 1, "createdAt": created}
+
+
+class _SinceWorld:
+    """假 git／gh：祖先關係表＋逐 workflow 的 run 清單；記下每次呼叫。"""
+
+    def __init__(self, runs, *, tip=Y_, fetch_rc=0, merge_base_rc=None):
+        self.runs, self.tip, self.fetch_rc, self.mb_rc = runs, tip, fetch_rc, merge_base_rc
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv):
+        self.calls.append(list(argv))
+        if argv[:2] == ["git", "fetch"]:
+            return self.fetch_rc, "", "net"
+        if argv[:3] == ["git", "merge-base", "--is-ancestor"]:
+            if self.mb_rc is not None:
+                return self.mb_rc, "", ""
+            a, b = argv[3], self.tip if argv[4] == "origin/main" else argv[4]
+            return (0 if a in _ANCESTORS.get(b, {b}) else 1), "", ""
+        if argv[:3] == ["gh", "run", "list"]:
+            return 0, json.dumps(self.runs.get(argv[argv.index("--workflow") + 1], [])), ""
+        return 1, "", "no"
+
+
+class SinceCommitDescendantTest(unittest.TestCase):
+    """AC-CI-05c：`--since-commit` 的結案判準＝S 本身或其後代的最新提交上，每條 workflow
+    最新 attempt 皆綠；沒有後代 run ⇒ pending；X 綠但更新的 Y 紅 ⇒ 紅；
+    S 不在 origin 祖先鏈 ⇒ rc 3 orphan_sha。"""
+
+    def _go(self, runs, workflows=("A",), **kw):
+        w = _SinceWorld(runs, **kw)
+        rc, lines = run_once_with(w, sha=S_, since=True, workflows=workflows)
+        return rc, lines[-1], w
+
+    def test_red_at_s_but_green_at_a_descendant_closes(self):
+        rc, last, _w = self._go({"A": [sr("A", S_, "failure", 10, "2026-12-09T08:00:00Z"),
+                                       sr("A", X_, "success", 11)]})
+        self.assertEqual(rc, core.EXIT_PASS, last)
+        self.assertRegex(last, _VERDICT_RE)
+        self.assertIn(f"green=A=11@{X_[:12]}", last)
+
+    def test_green_at_s_itself_counts(self):
+        self.assertEqual(self._go({"A": [sr("A", S_)]})[0], core.EXIT_PASS)
+
+    def test_no_run_of_the_workflow_at_s_or_descendants_is_pending_not_red(self):
+        rc, last, _w = self._go({"A": [sr("A", Z_, "success", 12)]})  # Z 不是 S 的後代
+        self.assertEqual(rc, core.EXIT_TIMEOUT, last)
+        self.assertIn("CI_WAIT_VERDICT=pending", last)
+        self.assertEqual(self._go({"A": []})[0], core.EXIT_TIMEOUT)
+
+    def test_a_newer_red_descendant_wins_over_an_older_green_one(self):
+        rc, last, _w = self._go({"A": [sr("A", X_, "success", 11, "2026-12-09T09:00:00Z"),
+                                       sr("A", Y_, "failure", 12, "2026-12-09T11:00:00Z")]})
+        self.assertEqual(rc, core.EXIT_FAIL, last)
+        self.assertIn(f"red=A=12@{Y_[:12]}", last)
+
+    def test_a_non_descendant_green_does_not_count(self):
+        """MU-CI-19：任何較新提交的綠都算（不驗祖先）會把別的分支線的綠當結案。"""
+        rc, _last, _w = self._go({"A": [sr("A", S_, "failure", 10, "2026-12-09T08:00:00Z"),
+                                        sr("A", Z_, "success", 12, "2026-12-09T12:00:00Z")]})
+        self.assertEqual(rc, core.EXIT_FAIL, "Z 較新但不是 S 的後代，S 的紅仍在")
+
+    def test_each_workflow_is_judged_on_its_own_descendants(self):
+        """MU-CI-18：A 綠、B 在後代沒有 run ⇒ rc 2，不是 0（paths 過濾讓 B 沒跑，不是 B 綠）。"""
+        runs = {"A": [sr("A", X_, "success", 11)], "B": []}
+        rc, last, _w = self._go(runs, workflows=("A", "B"))
+        self.assertEqual(rc, core.EXIT_TIMEOUT, last)
+        self.assertIn("green=A=11@", last)
+        runs["B"] = [sr("B", X_, "failure", 13)]
+        self.assertEqual(self._go(runs, workflows=("A", "B"))[0], core.EXIT_FAIL)
+        runs["B"] = [sr("B", Y_, "success", 14)]
+        self.assertEqual(self._go(runs, workflows=("A", "B"))[0], core.EXIT_PASS)
+
+    def test_orphan_sha_and_fetch_failure_are_rc3_with_their_own_reason(self):
+        rc, last, _w = self._go({"A": [sr("A", S_)]}, tip=Z_)
+        self.assertEqual((rc, "reason=orphan_sha" in last), (core.EXIT_NO_RUNS, True), last)
+        rc, last, _w = self._go({"A": [sr("A", S_)]}, fetch_rc=1)
+        self.assertEqual((rc, "reason=fetch_failed" in last), (core.EXIT_NO_RUNS, True), last)
+        rc, last, _w = self._go({"A": [sr("A", S_)]}, merge_base_rc=128)
+        self.assertIn("reason=fetch_failed", last)
+
+    def test_one_gh_run_list_per_workflow_and_fetch_first(self):
+        _rc, _last, w = self._go({"A": [sr("A", S_)], "B": [sr("B", X_)]}, workflows=("A", "B"))
+        listed = [c for c in w.calls if c[:3] == ["gh", "run", "list"]]
+        self.assertEqual(len(listed), 2)
+        self.assertEqual(w.calls[0], ["git", "fetch", "--quiet", "origin", "main"])
+
+
+class _Be02List(rp.Be02Gh):
+    """`Be02Gh` ＋ `gh run list --commit`：三條 workflow 紅、`AutoClaude CI` 綠。"""
+
+    def __call__(self, argv):
+        if argv[:3] == ["gh", "run", "list"] and "--commit" in argv:
+            runs = list(self.runs().values()) + [{
+                "databaseId": 5, "workflowName": "AutoClaude CI", "status": "completed",
+                "conclusion": "success", "headSha": rp.SHA_BE02, "attempt": 1}]
+            return 0, json.dumps(runs), ""
+        return super().__call__(argv)
+
+
+class FailuresJsonTest(unittest.TestCase):
+    """AC-CI-03e：`--failures-json` 符合 schema v1（手寫驗證）；綠時 `overall=pass`；原子寫；
+    不可寫 ⇒ rc 3。"""
+
+    def _tmp(self):
+        import tempfile
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        return Path(td.name)
+
+    def test_a_red_run_produces_a_schema_valid_report_with_a_category(self):
+        out = self._tmp() / "f.json"
+        rc, lines = run_once_with(_Be02List(), sha=rp.SHA_BE02, failures_json=str(out))
+        self.assertEqual(rc, core.EXIT_FAIL)
+        rep = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(failures.validate_report(rep), [])
+        self.assertEqual((rep["overall"], rep["category"]), ("fail", "platform"))
+        self.assertEqual(sorted(w["name"] for w in rep["workflows"]),
+                         ["macos-compat-ci", "root-infra-ci", "windows-compat-ci"])
+        self.assertIn("category=platform", lines[-1])
+        self.assertRegex(lines[-1], _VERDICT_RE)
+        self.assertFalse(out.with_name("f.json.tmp").exists(), "原子寫完不留 .tmp")
+
+    def test_green_also_writes_overall_pass_with_empty_arrays(self):
+        out = self._tmp() / "g.json"
+        rc, _ = run_once_with(_World([[r("a")]]).run, failures_json=str(out))
+        self.assertEqual(rc, 0)
+        rep = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual((rep["overall"], rep["workflows"], rep["reruns"], rep["category"]),
+                         ("pass", [], [], None))
+        self.assertEqual(failures.validate_report(rep), [])
+
+    def test_wait_mode_writes_the_report_too(self):
+        out = self._tmp() / "w.json"
+        w = _World([[r("a"), r("b", conclusion="failure", rid=2)]])
+        rc = w.wait(failures_json=str(out))
+        self.assertEqual(rc, core.EXIT_FAIL)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["overall"], "fail")
+
+    def test_unwritable_target_is_rc3_and_leaves_no_half_file(self):
+        out = self._tmp() / "x.json"
+        with mock.patch.object(failures.os, "replace", side_effect=OSError("boom")):
+            rc, lines = run_once_with(_World([[r("a")]]).run, failures_json=str(out))
+        self.assertEqual(rc, core.EXIT_NO_RUNS)
+        self.assertIn("reason=failures_json_unwritable", lines[-1])
+        self.assertFalse(out.exists())
+        rc, lines = run_once_with(_World([[r("a")]]).run,
+                                  failures_json=str(self._tmp() / "no_such_dir" / "y.json"))
+        self.assertEqual(rc, core.EXIT_NO_RUNS)
+        self.assertIn("reason=failures_json_unwritable", lines[-1])
+
+    def test_the_validator_can_fail(self):
+        """驗證函式自己要能紅：缺鍵、型別錯、未知類別、尾段超長都被指出。"""
+        from datetime import UTC as _U
+        good = failures.build_report(sha=FULL, branch="main", overall="pass", flows=[],
+                                     reruns=[], now=datetime(2026, 12, 9, tzinfo=_U))
+        self.assertEqual(failures.validate_report(good), [])
+        for key in ("schema", "sha", "overall", "workflows", "reruns", "generated_at"):
+            bad = dict(good)
+            del bad[key]
+            self.assertTrue(failures.validate_report(bad), key)
+        self.assertTrue(failures.validate_report({**good, "overall": "weird"}))
+        self.assertTrue(failures.validate_report({**good, "category": "made-up"}))
+        self.assertTrue(failures.validate_report({**good, "generated_at": "2026-12-09T00:00:00"}))
+        job = {"job_id": 1, "name": "j", "conclusion": "failure", "failed_tests": [],
+               "tail": ["x"] * 41, "extract": "ok"}
+        wf = {"name": "w", "run_id": 1, "attempt": 1, "status": "completed",
+              "conclusion": "failure", "category": "unknown", "jobs": [job]}
+        self.assertTrue(failures.validate_report({**good, "workflows": [wf]}))
+
+
+class CensusSampleReplayTest(unittest.TestCase):
+    """AC-CI-09a：重放錄製的 2026-11-25～12-08 `gh run list` 母體：紅 25 筆／11 SHA，類別計數與覆蓋
+    率與 SA 報告的實證表一致（預期值凍結於夾具旁 expected.json）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runs = rp.load("gh_run_list_2026-11-25_12-08.json")
+        cls.want = rp.load("expected.json")["census_2026-11-25_12-08"]
+
+    def _events(self):
+        return [{"ev": "open", "id": f"OI-X-{i}", "title": f"CI 紅 {sha}（人工立案）",
+                 "check": {}, "ts": "2026-12-09T00:00:00+00:00"}
+                for i, sha in enumerate(self.want["sa_covered_shas"])]
+
+    def test_population_categories_coverage_and_hours_match_the_sa_report(self):
+        c = census.build(self.runs, self._events(), categories={
+            next(r["headSha"] for r in self.runs if r["headSha"].startswith(k)): v
+            for k, v in self.want["sa_categories"].items()})
+        self.assertEqual((c.red_runs, c.red_shas), (self.want["red_runs"], self.want["red_shas"]))
+        self.assertEqual(c.by_category, self.want["sa_by_category"])
+        self.assertEqual(c.covered, len(self.want["sa_covered_shas"]))
+        uncovered = set(self.want["sa_categories"]) - set(self.want["sa_covered_shas"])
+        self.assertEqual(sorted(s[:8] for s in c.uncovered), sorted(uncovered))
+        for short, hours in self.want["hours_to_green"].items():
+            sha = next(s for s in c.hours if s.startswith(short))
+            self.assertEqual(c.hours[sha], hours, short)
+        self.assertEqual(c.closed_still_red, [])
+
+    def test_the_population_by_workflow_matches(self):
+        from collections import Counter
+        pop = census.red_population(self.runs)
+        self.assertEqual(Counter(census._wf(r) for r in pop), Counter(self.want["red_by_workflow"]))
+
+    def test_without_a_category_map_everything_is_honestly_unknown(self):
+        c = census.build(self.runs, [])
+        self.assertEqual((c.unknown, c.covered), (11, 0))
+
+
+class CensusReadOnlyAndShapeTest(unittest.TestCase):
+    """AC-CI-09b（受測 `tools/lib/ciwait/census.py`＋探針 `tools/probe/ciwait_red_census.py`）：
+    普查唯讀；輸出含各類別計數、unknown 計數、紅到綠時差、未覆蓋紅、已結案但後代仍紅；
+    `head_branch≠main`（含 `ci-e2e/**`）不計入母體。"""
+
+    def test_probe_is_read_only_and_prints_every_required_section(self):
+        """唯讀分兩半：行為面＝帳檔副本執行後一字未變；結構面＝探針與 census 模組沒有任何寫檔
+        原語。不對真帳取 sha：那會讓本測試成為真帳的消費者（compat-ci `paths` 覆蓋鎖要求
+        把每次例行帳本提交都接成全套觸發），真帳 sha 不變由 E2E-CI-7 真跑驗。"""
+        import os
+        import re
+        import tempfile
+        writes = re.compile(r"write_text|write_bytes|os\.replace|\.unlink\(|open\([^)]*['\"][wax]")
+        for src in (_REPO_ROOT / "tools" / "probe" / "ciwait_red_census.py",
+                    _REPO_ROOT / "tools" / "lib" / "ciwait" / "census.py"):
+            hits = [ln for ln in src.read_text(encoding="utf-8").splitlines() if writes.search(ln)]
+            self.assertEqual(hits, [], f"{src.name} 出現寫檔原語")
+        env = {**os.environ, "PYTHONUTF8": "1"}
+        with tempfile.TemporaryDirectory() as td:
+            ledger = Path(td) / "ledger.jsonl"
+            ledger.write_text("", encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(_REPO_ROOT / "tools" / "probe" / "ciwait_red_census.py"),
+                 "--runs-json", str(rp.FIX / "gh_run_list_2026-11-25_12-08.json"),
+                 "--no-classify", "--ledger", str(ledger)],
+                capture_output=True, encoding="utf-8", env=env, cwd=_REPO_ROOT, timeout=60,
+                check=False)
+            self.assertEqual(ledger.read_text(encoding="utf-8"), "", "唯讀：連帳檔副本都沒被寫")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        for needle in ("類別計數", "unknown 計數", "紅到綠時差", "未覆蓋紅", "已結案但後代仍紅",
+                       "紅 run 25 筆／11 個 SHA"):
+            self.assertIn(needle, proc.stdout)
+        self.assertTrue(proc.stdout.strip().splitlines()[-1].startswith("CI_CENSUS_VERDICT="))
+
+    def test_other_branches_never_enter_the_main_population(self):
+        runs = [{**x, "headBranch": "main"} for x in rp.load("gh_run_list_2026-11-25_12-08.json")]
+        extra = [{**runs[0], "databaseId": 999, "conclusion": "failure", "headBranch": b,
+                  "headSha": "e" * 40} for b in ("ci-e2e/20261209", "feature/x")]
+        c = census.build(runs + extra, [])
+        self.assertEqual((c.red_runs, c.red_shas), (25, 11))
+        self.assertEqual(census.build(runs + extra, [], branch="feature/x").red_runs, 1)
+
+    def test_a_closed_ci_item_whose_workflow_is_still_red_is_listed(self):
+        def mk(rid, concl, ts, sha):
+            return {"databaseId": rid, "workflowName": "w", "headSha": sha,
+                    "conclusion": concl, "createdAt": ts}
+        runs = [mk(1, "failure", "2026-12-09T01:00:00Z", S_),
+                mk(2, "failure", "2026-12-09T03:00:00Z", X_)]
+        opened = {"ev": "open", "id": "OI-1", "title": "t", "ts": "2026-12-09T01:30:00Z",
+                  "check": {"ci": S_, "workflows": ["w"], "branch": "main"}}
+        closed = {"ev": "close", "id": "OI-1", "by": "driver", "ts": "2026-12-09T04:00:00Z"}
+        self.assertEqual(census.closed_but_still_red(runs, [opened, closed]), ["OI-1"])
+        runs.append(mk(3, "success", "2026-12-09T03:30:00Z", X_))
+        self.assertEqual(census.closed_but_still_red(runs, [opened, closed]), [])
+
+    def test_flaky_is_a_post_hoc_label_only_without_rerun_traces(self):
+        base = {"workflowName": "w", "headSha": S_}
+        t1, t2 = "2026-12-09T01:00:00Z", "2026-12-09T02:00:00Z"
+        runs = [{**base, "databaseId": 1, "conclusion": "failure", "createdAt": t1},
+                {**base, "databaseId": 2, "conclusion": "success", "createdAt": t2}]
+        self.assertEqual(census.build(runs, []).flaky_shas, [S_])
+        self.assertEqual(census.build(runs, [], rerun_shas={S_}).flaky_shas, [])
 
 
 if __name__ == "__main__":

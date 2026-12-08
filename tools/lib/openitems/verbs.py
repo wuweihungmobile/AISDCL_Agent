@@ -15,7 +15,8 @@ from pathlib import Path
 
 from lib import endurance_env
 
-from . import backlog, drive, driver_run, evidence, liveness, scan, schedcache
+from . import backlog, drive, driver_run, evidence, liveness, scan, schedcache, verbs_ci
+from . import fold as fold_mod
 from . import ledger as oi_ledger
 from . import params as oi_params
 from .fold import fold
@@ -54,21 +55,41 @@ def _json_arg(raw: str | None, name: str):
 
 
 def _do_open(a, params, now) -> list[dict]:
+    check = _json_arg(a.check, "check")
+    a.open_verdict = ""  # CI 項專用末行（冪等：同 (sha, branch) 已有未結項 ⇒ exists、不寫帳）
+
     def make(events: list[dict]) -> list[dict]:
+        if oi_ledger.ci_spec_ok(check) and (
+                hit := verbs_ci.existing_item(fold(events, params, now).items.values(), check)):
+            a.open_verdict = f"OPEN_VERDICT=exists id={hit}"
+            return []
         ev = {"ev": "open", "id": oi_ledger.next_id(events), "by": _by(a.by), "title": a.title,
               "source": a.source, "scope": a.scope, "kind": a.kind}
-        for key, val in (("check", _json_arg(a.check, "check")), ("due", a.due),
-                         ("why_not_auto", a.why_not_auto), ("human_reason", a.human_reason)):
+        for key, val in (("check", check), ("due", a.due), ("why_not_auto", a.why_not_auto),
+                         ("human_reason", a.human_reason),
+                         ("category", getattr(a, "category", None)),
+                         ("brief", getattr(a, "brief", None)),
+                         ("failed_tests", _json_arg(getattr(a, "failed_tests", None),
+                                                    "failed-tests"))):
             if val is not None:
                 ev[key] = val
         return [ev]
-    return oi_ledger.append(a.root, make)
+    written = oi_ledger.append(a.root, make)
+    if written and oi_ledger.is_ci_check(check):
+        a.open_verdict = f"OPEN_VERDICT=opened id={written[0]['id']}"
+    return written
 
 
 def _do_close(a, params, now) -> list[dict]:
     def make(events: list[dict]) -> list[dict]:
         item = _live(_find(events, params, a.id))
-        if item["kind"] in ("human", "k1"):
+        by = _by(a.by)
+        if fold_mod.is_ci(item):
+            ok, proof = verbs_ci.close_proof(item, a.by, a.root, now)
+            if not ok:
+                raise _CheckFailed(proof)
+            by = verbs_ci.CHECK_CLOSE_BY
+        elif item["kind"] in ("human", "k1"):
             if a.by != "human":
                 raise oi_ledger.Reject([f"{item['kind']} 項目只能 --by human 結案"])
             ok, why = evidence.human_proof(a.evidence or "", a.projects_dir)
@@ -90,7 +111,7 @@ def _do_close(a, params, now) -> list[dict]:
             if not ok:
                 raise _CheckFailed(proof)
             proof = a.evidence or proof
-        return [{"ev": "close", "id": a.id, "by": _by(a.by), "evidence": proof}]
+        return [{"ev": "close", "id": a.id, "by": by, "evidence": proof}]
     return oi_ledger.append(a.root, make)
 
 
@@ -101,6 +122,7 @@ class _CheckFailed(Exception):
 def _do_convert(a, params, now) -> list[dict]:
     def make(events: list[dict]) -> list[dict]:
         item = _live(_find(events, params, a.id))
+        verbs_ci.refuse_if_ci(item, "convert")
         ev = {"ev": "convert", "id": a.id, "by": _by(a.by), "kind": a.kind, "why": a.why}
         if a.human_reason is not None:
             ev["human_reason"] = a.human_reason
@@ -121,15 +143,15 @@ def _do_convert(a, params, now) -> list[dict]:
 
 def _do_retire(a, params, now) -> list[dict]:
     def make(events: list[dict]) -> list[dict]:
-        _live(_find(events, params, a.id))
+        verbs_ci.refuse_if_ci(_live(_find(events, params, a.id)), "retire")
         return [{"ev": "retire", "id": a.id, "by": _by(a.by), "why": a.why, "basis": a.basis}]
     return oi_ledger.append(a.root, make)
 
 
 def _work_item(events: list[dict], params: dict, item_id: str) -> None:
     item = _live(_find(events, params, item_id))
-    if item["kind"] != "work":
-        raise oi_ledger.Reject([f"{item_id} 是 {item['kind']}，snooze／claim 只用於 work 項"])
+    if item["kind"] != "work" and not fold_mod.is_ci(item):  # CI 項紅了也進 backlog，要能 claim
+        raise oi_ledger.Reject([f"{item_id} 是 {item['kind']}，snooze／claim 只用於 work／CI 項"])
 
 
 def _do_snooze(a, params, now) -> list[dict]:
@@ -271,6 +293,9 @@ def _parser() -> argparse.ArgumentParser:
     o.add_argument("--kind", required=True)
     o.add_argument("--check", help='JSON：{"realverify":"RV-x"} 或 {"argv":[…],"pass":"rc0"}')
     o.add_argument("--due")
+    o.add_argument("--category", help="CI 項成因類別（七值，見 ledger.CI_CATEGORIES）")
+    o.add_argument("--brief", help="CI 項任務書的絕對路徑")
+    o.add_argument("--failed-tests", dest="failed_tests", help="JSON 字串陣列（至多 10 筆）")
     o.add_argument("--why-not-auto", dest="why_not_auto")
     o.add_argument("--human-reason", dest="human_reason",
                    help="kind=human 必填：" + "｜".join(oi_ledger.HUMAN_REASONS))
@@ -294,6 +319,9 @@ def _parser() -> argparse.ArgumentParser:
     bl = sub.add_parser("backlog", help="可自主做的積壓清單（末行 OPENITEMS_BACKLOG=）")
     bl.add_argument("--json", action="store_true")
     bl.add_argument("--sid", help="排除他 session 的有效 claim（預設取 CLAUDE_CODE_SESSION_ID）")
+    sw = sub.add_parser("sweep-ci", help="對未結 CI 項各驗一次，綠者結案（末行 SWEEP_CI_VERDICT=）")
+    sw.add_argument("--sha", help="只掃此 40 碼 SHA 的 CI 項")
+    sw.add_argument("--branch", default="main")
     r = sub.add_parser("retire", help="依設計不做")
     r.add_argument("id")
     r.add_argument("--why", required=True)
@@ -323,7 +351,8 @@ def _parser() -> argparse.ArgumentParser:
 _WRITERS = {"open": _do_open, "close": _do_close, "convert": _do_convert, "retire": _do_retire,
             "snooze": _do_snooze, "claim": _do_claim}
 _READERS = {"list": _do_list, "check": _do_check, "scan": _do_scan, "drive": _do_drive,
-            "kick": _do_kick, "run-driver": _do_run_driver, "backlog": backlog.do_backlog}
+            "kick": _do_kick, "run-driver": _do_run_driver, "backlog": backlog.do_backlog,
+            "sweep-ci": verbs_ci.do_sweep_ci}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -351,4 +380,6 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for ev in written:
         sys.stdout.write(f"{ev['ev']} {ev['id']}\n")
+    if getattr(a, "open_verdict", ""):
+        sys.stdout.write(a.open_verdict + "\n")
     return 0

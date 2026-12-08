@@ -61,6 +61,12 @@ _QUOTED_PATH_ENTRY_RE = re.compile(r'^\s*-\s*"([^"]+)"\s*$')
 _CI_ONLY_SHARD_TOOLS = frozenset({"tools/shard_census.py"})
 
 
+#: pre-push 專屬的 advisory 工具（REQ-AP-CI-02）：本機推送時順便查雲端 CI 現況，CI 自己不需要
+#: （也不可能）在 CI 裡查自己。其「確實在 pre-push 執行」由
+#: `test_pre_push_dispatcher.py::AdvisoryOnceTest` 真跑該段守住，所以這份豁免不會變成死表。
+_PRE_PUSH_ADVISORY_ONLY = frozenset({"tools/ci_wait.py"})
+
+
 def _yml_python_tools_raw() -> set[str]:
     tools: set[str] = set()
     for line in _CI_YML.read_text(encoding="utf-8").splitlines():
@@ -160,9 +166,10 @@ class TestRootInfraParity(unittest.TestCase):
         # 完全沒有兜底）。兩份硬編清單的存在理由是彼此鏡射，斷言集合相等。
         pre_push_tools = set(_ANY_TOOL_PATH_RE.findall(pre_push_exec_text))
         self.assertEqual(
-            sorted(pre_push_tools - ci_tools), [],
+            sorted(pre_push_tools - ci_tools - _PRE_PUSH_ADVISORY_ONLY), [],
             f"pre-push root-infra leg 有、root-infra-ci.yml 無："
-            f"{sorted(pre_push_tools - ci_tools)}——本地守門必須在雲端有對等兜底",
+            f"{sorted(pre_push_tools - ci_tools - _PRE_PUSH_ADVISORY_ONLY)}"
+            f"——本地守門必須在雲端有對等兜底",
         )
 
     def test_the_ci_only_shard_census_is_really_executed(self) -> None:

@@ -27,10 +27,17 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
+from _oi_ci_fake import FAILURES, SHA, FakeCiWait  # noqa: E402
+from _oi_ci_fake import green as ci_green  # noqa: E402
+from _oi_ci_fake import no_runs as ci_no_runs  # noqa: E402
+from _oi_ci_fake import pending as ci_pending  # noqa: E402
+from _oi_ci_fake import red as ci_red  # noqa: E402
+
 from lib.openitems import (  # noqa: E402
     drive,
     driver_run,
     evidence,
+    gate,
     schedcache,
     throttle,
     verbs,  # noqa: E402
@@ -1307,6 +1314,169 @@ class RequeueTest(DriverCase):
         oi_ledger.append(self.root, lambda _e: [
             {"ev": "requeue", "id": item_id, "by": "human", "reason": "x"}])
         self.assertEqual(self.item(item_id)["requeues"], 0)
+
+
+class CiPendingNotCountedTest(DriverCase):
+    """`tools/lib/openitems/driver_ci.py`＋`fold.py`＋`ci_check.py`：CI 項的驅動器一跳
+    （TCS-Autopilot §9.1 AC-CI-04f／05d／07a～07e、MU-CI-20／21／22）。
+
+    WHY：CI 項的紅／pending 是「還沒綠」不是「驗證失敗」——若照 auto 項計 max_attempts，
+    修復空窗期間會被升級而無人追；若受讓路／額度延後，掌舵者開著視窗時永遠不重驗。"""
+
+    CI = {"ci": SHA, "workflows": ["windows-compat-ci"]}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.fakes = Path(tempfile.mkdtemp(prefix="oi_ciw_"))
+        self.addCleanup(shutil.rmtree, self.fakes, True)
+
+    def fake(self, outcome, name="w.py", failures=None) -> FakeCiWait:
+        rc, last = outcome
+        return FakeCiWait(self.fakes, rc, last, failures, name)
+
+    def ci_deps(self, fake: FakeCiWait, **kw) -> driver_run.Deps:
+        return self.deps(**{"ci_script": fake.path, "run": drive.console_run, **kw})  # 真子行程
+
+    def ci_item(self, **kw) -> str:
+        item_id = self.open_item(check=dict(self.CI), **kw)
+        self.drive_item(item_id)
+        return item_id
+
+    def test_pending_not_counted_and_rescheduled(self):  # AC-CI-07a／MU-CI-20
+        item_id = self.ci_item()
+        outcomes = [ci_pending(), ci_red(), ci_no_runs(), ci_pending(), ci_red(), ci_no_runs(),
+                    ci_pending(), ci_red(), ci_no_runs(), ci_pending()]
+        for i, outcome in enumerate(outcomes):
+            line = self.fire(item_id, self.ci_deps(self.fake(outcome, f"w{i}.py")))
+            self.assertTrue(line.startswith("OPENITEMS_DRIVER=pending"), line)
+        got = self.item(item_id)
+        self.assertEqual((got["attempts"], got["deferrals"], got["state"]), (0, 0, "driven"))
+        self.assertEqual(self.evs(item_id, "escalate"), [])  # 跑 10 跳仍不因 max_attempts 升級
+        att = self.evs(item_id, "attempt")
+        self.assertEqual({a["result"] for a in att}, {"pending"})
+        self.assertEqual(len(att), 10)
+        drives = self.evs(item_id, "drive")
+        want = oi_ledger.parse_ts(att[-1]["ts"]) + timedelta(minutes=self.params["ci_poll_minutes"])
+        self.assertEqual(oi_ledger.parse_ts(drives[-1]["at"]), want)  # 下一跳＝ci_poll_minutes 後
+
+    def test_not_deferred(self):  # AC-CI-07b／MU-CI-21
+        ci_id, plain = self.ci_item(), self.open_item()
+        self.drive_item(plain)
+        blocked = {"interactive": lambda _r, _n: True,
+                   "pace": lambda _n: throttle.Pace(False, reason="pace_rc")}
+        line = self.fire(ci_id, self.ci_deps(self.fake(ci_pending()), **blocked))
+        self.assertTrue(line.startswith("OPENITEMS_DRIVER=pending"), line)
+        self.assertEqual([a["result"] for a in self.evs(ci_id, "attempt")], ["pending"])
+        with mock.patch.object(throttle, "acquire", return_value=False):  # busy 同樣不攔 CI 項
+            line = self.fire(ci_id, self.ci_deps(self.fake(ci_pending(), "w2.py")))
+        self.assertTrue(line.startswith("OPENITEMS_DRIVER=pending"), line)
+        # 對照：非 CI 的 auto 項照舊被讓路延後
+        plain_line = self.fire(plain, self.deps(**blocked))
+        self.assertTrue(plain_line.startswith("OPENITEMS_DRIVER=deferred"), plain_line)
+
+    def test_green_closes_with_evidence(self):  # AC-CI-05d
+        item_id = self.ci_item()
+        fake = self.fake(ci_green())
+        line = self.fire(item_id, self.ci_deps(fake))
+        self.assertTrue(line.startswith("OPENITEMS_DRIVER=pass"), line)
+        names = [e["ev"] + ":" + e.get("result", "") for e in self.events(item_id)
+                 if e["ev"] in ("attempt", "close")]
+        self.assertEqual(names, ["attempt:pass", "close:"])  # attempt pass 先於 close
+        close = self.evs(item_id, "close")[0]
+        self.assertEqual(close["by"], "driver:openitems")
+        self.assertRegex(close["evidence"],
+                         rf"^ci green since {SHA[:12]}: windows-compat-ci=9001@{SHA[:12]}$")
+        self.assertEqual(self.item(item_id)["state"], "closed")
+        argv = fake.calls()[0]  # argv 由程式組：--once／--since-commit／--branch／--workflow
+        for flag, value in (("--once", None), ("--since-commit", SHA), ("--branch", "main"),
+                            ("--workflow", "windows-compat-ci")):
+            self.assertIn(flag, argv)
+            if value:
+                self.assertEqual(argv[argv.index(flag) + 1], value)
+
+    def test_green_without_green_token_is_not_closed(self):  # rc0 卻無 green=：不編造證據
+        item_id = self.ci_item()
+        self.fire(item_id, self.ci_deps(self.fake((0, "CI_WAIT_VERDICT=pass sha=x runs=1"))))
+        self.assertEqual(self.item(item_id)["state"], "driven")
+        self.assertEqual(self.evs(item_id, "attempt")[0]["reason"], "malformed_verdict")
+
+    def test_red_attempt_carries_category_and_failed_tests(self):
+        item_id = self.ci_item()
+        self.fire(item_id, self.ci_deps(self.fake(ci_red(), failures=FAILURES)))
+        att = self.evs(item_id, "attempt")[0]
+        self.assertEqual((att["result"], att["ci_state"], att["category"]),
+                         ("pending", "red", "platform"))
+        self.assertEqual(att["failed_tests"], ["test_a (m.A)", "test_b (m.B)"])
+        self.assertTrue(att["red"].startswith("windows-compat-ci=9002@"))
+        self.assertEqual(self.item(item_id)["ci_last"]["ci_state"], "red")
+
+    def test_ci_stale_once(self):  # AC-CI-07c／MU-CI-22
+        item_id = self.ci_item()
+        self.clock.t = T0 + timedelta(hours=self.params["ci_max_open_hours"] + 1)
+        self.drive_item(item_id)
+        deps = self.ci_deps(self.fake(ci_pending()))
+        self.assertTrue(self.fire(item_id, deps).startswith("OPENITEMS_DRIVER=escalated"))
+        self.assertTrue(self.fire(item_id, deps).startswith("OPENITEMS_DRIVER=noop"))
+        esc = self.evs(item_id, "escalate")
+        self.assertEqual([e["reason"] for e in esc], ["ci_stale"])  # 恰一次、再跑不重複
+        self.assertEqual(self.item(item_id)["state"], "escalated")
+
+    def test_young_item_is_not_escalated_at_the_boundary(self):
+        item_id = self.ci_item()
+        limit = self.params["ci_max_open_hours"]
+        self.clock.t = T0 - timedelta(hours=1) + timedelta(hours=limit - 1)
+        self.drive_item(item_id)
+        self.fire(item_id, self.ci_deps(self.fake(ci_pending())))
+        self.assertEqual(self.evs(item_id, "escalate"), [])
+
+    def test_orphan_sha_escalates_ci_orphan(self):
+        item_id = self.ci_item()
+        self.fire(item_id, self.ci_deps(self.fake(ci_no_runs("orphan_sha"))))
+        self.assertEqual([e["reason"] for e in self.evs(item_id, "escalate")], ["ci_orphan"])
+
+    def test_capacity_not_in_backlog(self):  # AC-CI-04f：容量用盡不進 backlog；後代綠則結案
+        item_id = self.ci_item()
+        cap = (1, f"CI_WAIT_VERDICT=fail reason=cloud_capacity_exhausted category=cloud-capacity "
+                  f"sha={SHA} runs=1 mode=once red=windows-compat-ci=9003@{SHA[:12]}")
+        self.fire(item_id, self.ci_deps(self.fake(cap)))
+        self.assertEqual(self.evs(item_id, "attempt")[0]["ci_state"], "cloud-capacity")
+        self.assertEqual(gate.load_state(self.root, self.clock()).work, [])
+        self.fire(item_id, self.ci_deps(self.fake(ci_green(), "g.py")))
+        self.assertEqual(self.item(item_id)["state"], "closed")
+
+    def test_ci_items_do_not_take_a_queue_slot_ahead_of_other_items(self):
+        """`throttle.ahead_in_queue`：CI 項不取名額，不得讓較晚開的一般項因它排隊而 window_cap。"""
+        ci_id = self.ci_item()
+        plain = self.open_item(minutes=5)
+        self.drive_item(plain)
+        self.clock.t = T0 + timedelta(minutes=10)  # 在 start_grace 內：ci 項仍是有效 driven
+        items = fold(self.events(), self.params, self.clock()).items
+        self.assertEqual(throttle.ahead_in_queue(items[plain], items, None, self.clock()), 0)
+        self.assertEqual(items[ci_id]["state"], "driven")
+
+    def test_no_claude_in_chain(self):  # AC-CI-07e：行程鏈只有 python／ci_wait，不起 claude
+        item_id = self.ci_item()
+        seen: list[list[str]] = []
+
+        def record(argv, timeout_s, env, cwd):
+            seen.append(list(argv))
+            return drive.console_run(argv, timeout_s, env, cwd)
+        self.fire(item_id, self.ci_deps(self.fake(ci_pending()), run=record))
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0][0], "python")
+        self.assertFalse([a for a in seen[0] if "claude" in a.lower()])
+
+    def test_exception_in_a_hop_is_pending_never_fail_or_escalation(self):
+        item_id = self.ci_item()
+
+        def boom(*_a):
+            raise RuntimeError("gh exploded")
+        with self.assertRaises(RuntimeError):
+            self.fire(item_id, self.ci_deps(self.fake(ci_pending()), run=boom))
+        att = self.evs(item_id, "attempt")
+        self.assertEqual([(a["result"], a["ci_state"]) for a in att], [("pending", "pending")])
+        self.assertEqual(self.evs(item_id, "escalate"), [])
+        self.assertEqual(self.item(item_id)["attempts"], 0)
 
 
 if __name__ == "__main__":

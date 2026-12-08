@@ -551,3 +551,24 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 | QA | 獨立審查（唯讀）＋E2E-CI-1～7 真跑入帳＋突變 | 唯讀 | CLOSE 之後 |
 
 紀律：並行包不重釘、不寫帳本；`tools/git-hooks/pre-push` 只屬 WP-AP；`tools/lib/autopilot/merge.py` 依序只屬 WP-ENV → WP-LNX。
+
+### 21.11 實作勘誤（只增不改；CLOSE 收尾窗口 2026-12-09，OI-20261209-005）
+
+五包（WP-CIW／OIR／ENV／AP／LNX）實作與本節字面的差異逐條收齊；以下皆「實作為準、語意不變或更保守」，契約細節以 `docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0 與 §9.8 為準，不留兩套說法。
+
+| # | 位置 | 原字面 | 實作（WHY） |
+|---|---|---|---|
+| E-1 | §21.1 缺片字樣常數、§21.3 第 2 點、§21.7、§21.8 `MarkerSingleHomeTest`、§21.10 | 單數 `MISSING_SHARD_PREFIX` | 元組 `suite_shard.MISSING_SHARD_PREFIXES`（三種缺片 problems 字樣）；`merge_records` 以它組字、`ciwait.capacity` 以它比對，並以真彙總 job log 逐字鎖（TCS U-3：單一前綴蓋不全） |
+| E-2 | §21.1 `ciwait.failures`「類別規則表同檔或 classify.py」 | 未定 | 獨立 `tools/lib/ciwait/classify.py`；另新增 `tools/lib/ciwait/ghio.py`（gh 讀取純函式與型別別名）——WHY：`core` 與 `capacity`／`failures`／`once` 互相需要 gh 讀取，抽出才不循環 import（TCS U-6） |
+| E-3 | §21.1 OIR 參數 | `ci_poll_minutes` 建議 30 | 定案 20（量測依據見 TCS §9.0(d)） |
+| E-4 | §21.1 Linux 腿映像落點 | 「既有 Dockerfile 擴充或新目錄，SD 定」 | `tools/act/Dockerfile.linuxleg`（同目錄第二檔）；SSOT §2 `tools/act/` 列說明已補「／Linux 腿容器」與 WHY |
+| E-5 | §21.6 「於持有 `suite_lock` 期間、Windows 全套之後串行」 | 同一把 `suite_lock` 包住全套與腿 | 全套在 pre-push 子行程內**自取** `suite_lock`（`childenv` 白名單刻意不轉送「已持有」旗標，否則子行程會繞過全機互斥）；merge 外層全程持 repo 鎖 `autopilot.lock`，全套結束後 Linux 腿在 `suite_lock.guard` 內執行。可觀察語意不變：全機同時只一套重測試、腿恆在全套之後（WP-LNX U-1；外層先持 `suite_lock` 會讓全套自鎖） |
+| E-6 | §21.6 | 未規定腿取鎖逾時 | 腿取 `suite_lock` 逾時（腿本體沒跑）記 `linux=red` 並在尾段寫明逾時，**不**記 skip、不擴 REASONS 封閉集——WHY：skip 會被普查當成「此候選無 Linux 問題」，偽綠；observe 模式下 red 不擋 ff（WP-LNX U-2） |
+| E-7 | §21.6〈抓不到〉 | — | 補列：容器基底 python 為 3.12（CI root-infra 為 3.11）、容器內無 `pwsh`／`gh`；需要它們的測試在 Linux 腿上的紅不代表 CI 紅——這是預設 `observe`、升級 `gate` 需普查 precision=1 的理由之一（WP-LNX U-4；Dockerfile 檔頭同載） |
+| E-8 | §21.1 `autopilot merge` Linux 腿 | — | `python tools/autopilot.py linux-image build` 與 merge 一樣作用在**主線工作樹**（`carrier.main_root`），從 linked worktree 執行亦然；映像只能在 Dockerfile 合入主線後建（WP-LNX U-3）。函式 API `merge.merge(..., linux_leg=None)` 預設不跑腿，只有 CLI 恆傳入——WHY：既有呼叫者與測試不因新增功能多起 docker |
+| E-9 | §21.2 `autopilot push` | 未規定 rc；無分支旗標 | `push --branch <b>`（預設 main）同時決定推送目標 ref 與 OIR 項的 `branch`；rc＝`outcome.push_exit_code`：`ok`／`nothing`／**已交接的** `ci_pending`（末行 `oi=<id>` 且無 `oi_error=`）⇒ 0，其餘（含立案失敗的 `ci_pending oi=none`）⇒ 1。WHY：`ci_pending` 是「推送完成、CI 終態已交 OIR 驅動器」，回 1 會讓無人窗口把交棒成功當失敗去修；立案失敗則沒人追蹤該 SHA，必須大聲失敗。判決仍以末行為準 |
+| E-10 | §21.2 pre-push advisory | — | advisory 段讀 `AUTOSDD_CI_ADVISORY_BRANCH`（預設 main）與 `AUTOSDD_ADVISORY_OI_ROOT`（預設主樹）——只供 E2E-CI-8 載具把查詢與立案導到一次性分支與沙盒帳；`tools/tests/test_root_infra_parity.py` 以 `_PRE_PUSH_ADVISORY_ONLY` 登記 advisory 對 `tools/ci_wait.py` 的消費（自證測試在同檔） |
+| E-11 | §21.3 第 4 點計次 | 「同 SHA 合計 ≤ `QUEUE_RERUN_MAX`」 | 以「輪」計（同一輪重跑多支 run 算一輪、以 `batch` 去重），沿用 CI-01 既有語意；痕跡事件名 window 規則沿用既有 `ci_queue_timeout`、annotation 規則用 `ci_rerun`，兩者讀回合計同一預算（WP-CIW 偏離 5） |
+| E-12 | §21.4〈結案旁路〉偵測物 | 「已結案但 W 在後代 SHA 仍紅」 | 普查探針無 git 祖先資訊，以 run 建立時間近似「後代」；錄製資料缺 `headBranch` 欄時視為目標分支；預設只對最多 `--max-classify` 個紅 SHA 抓 log 分類，其餘誠實計 `unknown`（不猜）——普查是量測、不接閘門，近似方向偏多報（WP-CIW 偏離 7、8） |
+| E-13 | §21.9 E2E-CI-1 載具 | 真 `autopilot push --branch` | realverify 案例在淺複本沙盒內呼叫同一個 `pushgate.push`（`remote_ref`＝一次性分支、`oi_root`＝沙盒帳），不經 `tools/autopilot.py` 指令列——WHY：指令列作用在主線工作樹與真 OIR 帳，會把整棵主線推到 `ci-e2e/*` 並把測試項寫進真帳；指令列 `--branch` 轉送與 rc 表由 `test_autopilot_push.py::PushCliContractTest` 鎖住，兩者走同一函式與同一 rc 表（`outcome.push_exit_code`） |
+| E-14 | §21.1 E2E 探針 workflow | — | `.github/workflows/ci-e2e-probe.yml` 的步驟名含「: 」（`===== FAIL: <名> =====`）未加引號，YAML 解析失敗、GitHub 會拒收整支 workflow——收尾以 `test_suite_shard.py` 的 workflow 解析抓到並加引號修掉（WP-AP 交卷時未經任何 YAML 解析器）；E2E-CI-1～3／8 因此在合入前根本無法觸發 |

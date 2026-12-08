@@ -31,6 +31,8 @@
   "task_prefix": "AutoSDD_OpenItem_",
   "followup_grace_minutes": 15,
   "max_requeues": 2,
+  "ci_poll_minutes": 20,
+  "ci_max_open_hours": 72,
   "source_prefixes": [
     "docs/01_requirements/",
     "docs/02_architecture/",
