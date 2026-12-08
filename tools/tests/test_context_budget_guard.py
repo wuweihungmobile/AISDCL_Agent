@@ -458,6 +458,11 @@ def _isolated_env(tmp: Path, *, real_scheduler: bool = False) -> dict[str, str]:
                  # line，子行程會讀到真實 feed 檔而讓 window 判定的測試變得不確定。
                  "AUTOSDD_CONTEXT_FEED_DIR", "CLAUDE_CODE_SESSION_ID"):  # 後者：DEF-200-431
         env.pop(flag, None)
+    # OI-20261208-014：交接包目錄也是輸入。整檔直跑時前面的 FRESH 選路測試會在行程級圍籬的
+    # 交接包目錄留下真交接包，環境變數一路繼承進 SessionStart hook ⇒ `handoff.announce`
+    # 讀到它、在簡報的 stderr 吞噬區之外觸發 OIR 閘警告，「恆靜默」斷言（rc,stderr）才紅。
+    # 清掉後 hook 退回 `HOME`（＝本測試 tmp）下的空目錄；需要交接包的測試自己 `env.update`。
+    env.pop("AUTOSDD_HANDOFF_DIR", None)
     # 🔴 R84／C3-P4c：**預設不准碰真的排程器**，要碰得自己具名（`real_scheduler=True`）。
     # 立案實測（launchctl 孤兒哨兵）原文＝Resume 證據檔 §L-3.3；TMPDIR 隔離為何擋不住
     # bootstrap、為何沿用 `AUTOSDD_SENTINEL_OFF` 且先 pop 再設＝Resume 證據檔 §L-4.10。
@@ -2842,6 +2847,20 @@ class SentinelWiringTest(unittest.TestCase):
                          "SessionStart 這一支必須恆靜默、恆 exit 0")
         self.assertFalse(_wait_for(marker, _SENTINEL_NO_ARM_WAIT_S),
                          "SessionStart 又在武裝了 ⇒ 每一支短命探針都會留一支排程")
+
+    def test_sessionstart_stays_silent_with_a_leftover_handoff_in_the_ambient_env(self) -> None:
+        """OI-20261208-014 的成因面：行程環境帶著指向「有真交接包」目錄的 `AUTOSDD_HANDOFF_DIR`
+        （整檔直跑時前面的 FRESH 選路測試留下的），`_isolated_env` 必須把它隔離掉，否則
+        SessionStart 公告交接包時會在 stderr 吐 OIR 閘警告。鑑別力：拿掉隔離即紅。"""
+        leftover = _tmpdir(self, "leftover-handoff-")
+        (leftover / "sidx_20261208T000000Z.md").write_text(
+            "# 交接包\n## 主控層\n", encoding="utf-8", newline="\n")
+        _transcript(self.tmp, "live.jsonl", 40, 900.0)
+        with unittest.mock.patch.dict(
+                os.environ, {endurance_env.HANDOFF_DIR_ENV: str(leftover)}):
+            proc = self._sessionstart(self._fake_repo(self.tmp / "argv_lo.json"))
+        self.assertEqual((proc.returncode, proc.stderr), (0, ""),
+                         "環境殘留的交接包目錄漏進了 hook ⇒ 沙箱沒有隔離交接包輸入")
 
     def test_an_earned_session_actually_spawns_the_arming_run(self) -> None:
         """🔴 端到端的**接線**證明：夠格的 session 在 PostToolUse 上真的把 planner 叫起來。
