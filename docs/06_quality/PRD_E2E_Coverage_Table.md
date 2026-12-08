@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 103**｜PASS 98
+條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 101**｜PASS 100
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -64,7 +64,7 @@
 | A49 | §6.1 啟動自檢不變式 1～13 | RV-BC1 | 2026-12-05T00:29:05Z RV-BC1 | pass | PASS |
 | A50 | §8 列 3 git index.lock 陳舊檢查 | RV-IL1 | 2026-11-20T02:58:30Z RV-IL1 | pass | PASS |
 | A51 | §11.1 零 Token 遙測 6h 驗證 | RV-SK1 | — | 無有效帳列 | 未PASS |
-| A52 | §11.8 24h 端到端 | RV-SK2 | — | 無有效帳列 | 未PASS |
+| A52 | §11.8 24h 端到端 | RV-SK2 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 | A53 | §13 使用條款人工檢核 | — | — | — | 例外(human) |
 | A54 | 施工圖 A7：R121 無人續跑受控 commit／push（擬 §4.5.11） | — | — | — | 例外(human) |
 | B01 | §16.6 2026-10-10 | RV-PX47 | — | 無有效帳列 | 未PASS |
@@ -81,7 +81,7 @@
 | C07 | REQ-SS-07 | RV-C2 | 2026-12-05T20:15:19Z RV-C2 | pass | PASS |
 |  |  | RV-C4 | 2026-11-19T08:06:00Z RV-C4 | pass |  |
 | C08 | REQ-SS-08 | RV-W6 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
-| C08b | REQ-SS-08 | RV-LW3 | — | 無有效帳列 | 未PASS |
+| C08b | REQ-SS-08 | RV-LW3 | 2026-12-08T13:48:33Z RV-LW3 | pass | PASS |
 | C09 | REQ-SS-09 | RV-KW3 | 2026-11-19T17:36:54Z RV-KW3 | pass | PASS |
 |  |  | RV-KW4 | 2026-11-19T17:36:59Z RV-KW4 | pass |  |
 | C10 | REQ-SS-10 | RV-LW1 | — | 無有效帳列 | 未PASS |
@@ -125,7 +125,7 @@
 | D09 | ADR-XPLAT-004 §2.13.7 | RV-T3 | 2026-11-18T13:30:57Z RV-T3 | pass | PASS |
 | D10 | ADR-XPLAT-004 §2.14 | RV-M2 | — | 無有效帳列 | 未PASS |
 |  |  | RV-C3 | 2026-12-05T20:28:26Z RV-C3 | pass |  |
-| D11 | ADR-XPLAT-004 §2.14 G3 | RV-LW3 | — | 無有效帳列 | 未PASS |
+| D11 | ADR-XPLAT-004 §2.14 G3 | RV-LW3 | 2026-12-08T13:48:33Z RV-LW3 | pass | 未PASS |
 |  |  | RV-LW2 | — | 無有效帳列 |  |
 | D12 | ADR-XPLAT-004 §2.14 推送快層 | RV-PP1 | 2026-11-20T02:52:23Z RV-PP1 | pass | PASS |
 | D13 | ADR-XPLAT-004 §2.15 | RV-R1 | 2026-11-18T13:29:58Z RV-R1 | pass | PASS |
@@ -257,8 +257,8 @@
 | REQ-WP-85 | TCS-WorkProgress REQ-WP-85 | RV-WP67 | — | 無有效帳列 | 未PASS |
 | REQ-WP-86 | TCS-WorkProgress REQ-WP-86 | RV-WP51 | 2026-11-29T03:08:35Z RV-WP51 | pass | PASS |
 | REQ-WP-87 | TCS-WorkProgress REQ-WP-87 | RV-SK1 | — | 無有效帳列 | 未PASS |
-| REQ-WP-88 | TCS-WorkProgress REQ-WP-88 | RV-SK2 | — | 無有效帳列 | 未PASS |
-| REQ-WP-89 | TCS-WorkProgress REQ-WP-89 | RV-K2B | 2026-11-21T02:31:42Z RV-K2B | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-WP-88 | TCS-WorkProgress REQ-WP-88 | RV-SK2 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-WP-89 | TCS-WorkProgress REQ-WP-89 | RV-K2B | 2026-12-08T14:21:36Z RV-K2B | pass | PASS |
 | REQ-WP-90 | TCS-WorkProgress REQ-WP-90 | RV-OB4 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-OB5 | — | 無有效帳列 |  |
 |  |  | RV-WP42 | — | 無有效帳列 |  |
@@ -314,7 +314,7 @@
 |  |  | RV-PX48 | 2026-11-19T17:14:45Z RV-PX48 | pass |  |
 |  |  | RV-PX49 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
 | REQ-WP-97 | TCS-WorkProgress REQ-WP-97 | RV-SK1 | — | 無有效帳列 | 未PASS |
-|  |  | RV-SK2 | — | 無有效帳列 |  |
+|  |  | RV-SK2 | — | fail（帳列失敗案例欄含此案例） |  |
 | REQ-WP-98 | TCS-WorkProgress REQ-WP-98 | RV-WP53 | — | 無有效帳列 | 未PASS |
 | REQ-WP-99 | TCS-WorkProgress REQ-WP-99 | RV-WP68 | 2026-11-29T03:18:36Z RV-WP68 | pass | PASS |
 | REQ-WP-100 | TCS-WorkProgress REQ-WP-100 | RV-PX01 | 2026-11-19T12:41:31Z RV-PX01 | pass | 未PASS |
