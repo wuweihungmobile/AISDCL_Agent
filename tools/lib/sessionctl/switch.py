@@ -19,6 +19,24 @@ import endurance_env
 import resume_route
 import unattended_authz  # DEF-200-575：harness 背景等待上限的唯一家
 
+# 門檻鍵名與 threshold() 住扁平單檔（OI-20261208-018：wastecensus 也要取）；此處原名重新匯出
+from session_switch_thresholds import (  # noqa: F401
+    _DOWNWARD_ONLY,
+    AGENT_TOKENS_KEY,
+    HANDOFF_TTL_KEY,
+    HARD_CTX_KEY,
+    R1_KEY,
+    R2_KEY,
+    R3_KEY,
+    ROSTER_QUIET_KEY,
+    STALE_HOURS_KEY,
+    WATCH_CTX_KEY,
+    WATCH_STALL_KEY,
+    WATCH_WALL_KEY,
+    _factory,
+    threshold,
+)
+
 from . import costmodel
 
 #: ── R95／Pkg-D：喚醒降級選路（PRD §4.5.4／§8-10）─────────────────────────────
@@ -125,30 +143,11 @@ def choose_resume_route(claude: str, session_id: str, transcript: Path | None,
 
 
 # ───────────────────────── WP1（D2）：成本選路——量「續跑成本」不量檔案大小（ADR §2.13.2）
-#: 門檻的環境變數名；出廠值與說明只有 `quota_policy_env.ENV_SPEC` 一個家（本檔不寫第二份數字）。
-R1_KEY = "AUTOSDD_SWITCH_R1_CTX_TOKENS"  # 退役（R216）：25 萬換窗由硬線承接，只剩讀取＋出聲
-R2_KEY = "AUTOSDD_SWITCH_R2_COMPACTIONS"
-R3_KEY = "AUTOSDD_SWITCH_R3_CACHE_CREATION_TOKENS"  # 退役（R216）：由 F4 成本選路取代
+#: 門檻鍵名與 `threshold()` 取值住扁平單檔 `session_switch_thresholds`（匯入見檔頭）。
 #: 退役鍵→一句理由。有設值時 `retired_notes` 出聲「已退役」，不生效、不拋（舊 .env 不會因此壞掉）。
 RETIRED_KEYS = {R1_KEY: "25 萬不再換窗，換窗只看硬線 AUTOSDD_SWITCH_HARD_CTX_TOKENS",
                 R3_KEY: "改由 F4 成本選路取代，見 costmodel.fresh_is_cheaper"}
-STALE_HOURS_KEY = "AUTOSDD_STALE_SESSION_HOURS"
-AGENT_TOKENS_KEY = "AUTOSDD_RESUME_AGENT_TOKENS"  # D6 續棒閘（下一包的消費端用 `threshold()` 取）
-HANDOFF_TTL_KEY = "AUTOSDD_HANDOFF_TTL_HOURS"  # D4 公告存活（下一包）
-ROSTER_QUIET_KEY = "AUTOSDD_ROSTER_QUIET_MINUTES"  # D7 名冊「安靜」門檻（下一包）
 MODE_KEY = "AUTOSDD_SESSION_SWITCH_MODE"
-#: 換 session 的唯一上下文線（R216 起 850,000，低於流程內 autocompact 最小點 881,938；
-#: 不再要求「已出聲」）：主控上下文達此值 ⇒ 擋 Agent／Task／Workflow、Stop 推回封存、
-#: `advise_once` 出聲。判準住 `converge.py`／`seal.py`／`handoff.py`。
-HARD_CTX_KEY = "AUTOSDD_SWITCH_HARD_CTX_TOKENS"
-#: 方向鎖：這四個只准下修（放寬＝退回 E1：20 MB／60 萬 token 的舊 session 仍被整份重讀；
-#: 硬線放寬＝越過 autocompact 點、上下文被摘要砍光）。R1／R3 已退役，不在此列。
-#: `STALE_SESSION_HOURS` 刻意不在內：調小更積極拆哨兵、調大更晚拆，兩向都有風險（主控裁決 7）。
-#: 背景代理監督（`watch.py`）的三個門檻鍵；只有 ctx 上限方向鎖（放大＝代理可無限長大）。
-WATCH_STALL_KEY = "AUTOSDD_WATCH_STALL_MINUTES"
-WATCH_WALL_KEY = "AUTOSDD_WATCH_AGENT_WALL_MINUTES"
-WATCH_CTX_KEY = "AUTOSDD_WATCH_AGENT_CTX_TOKENS"
-_DOWNWARD_ONLY = (R2_KEY, AGENT_TOKENS_KEY, HARD_CTX_KEY, WATCH_CTX_KEY)
 #: 上下文在 feed 與逐字稿 usage 皆缺時的估計比值（位元組／token）。🔴 這是量測值不是定律：E1 的
 #: 20,518,438 B 逐字稿對應約 60 萬 token ⇒ ≈34 B/token，取 40 偏保守（少估一點）；結果一律標
 #: `estimated`，要重量由 `tools/probe/`（現查）做，本檔不當它是真值。
@@ -160,32 +159,6 @@ FRESH_HARD_RULES = (
     "🔴 硬規則一：不得用 SendMessage 續舊 session 的任何代理"
     "（其上下文動輒數十萬 token，續一次就整份重讀）；一律派新代理＋短任務書。"
     "🔴 硬規則二：第一個動作＝重驗 git status／HEAD，以及交接內一切「已通過」宣稱，不採信。")
-
-
-def _factory(name: str) -> object:
-    import quota_policy_env  # noqa: PLC0415 — lazy：純資料模組，只有取出廠值時才需要
-
-    return next(spec.default for spec in quota_policy_env.ENV_SPEC if spec.name == name)
-
-
-def threshold(name: str, env=None) -> tuple[int, str]:
-    """一個正整數門檻：`(值, note)`。env 缺席／空＝出廠值；病態值（非整數／<1）與方向鎖鍵的放寬值
-    （> 出廠值）一律退回出廠值並 stderr 出聲一次（`note` 非空；同 `_transcript_cap` 的紀律）。"""
-    base, raw = int(_factory(name)), str((os.environ if env is None else env).get(name) or "").strip()  # noqa: E501
-    if not raw:
-        return base, ""
-    try:
-        val = int(raw)
-    except ValueError:
-        val = 0
-    if val < 1:
-        note = f"{name}={raw!r} 是病態值（非正整數）⇒ 退回出廠值 {base:,}"
-    elif name in _DOWNWARD_ONLY and val > base:
-        note = f"{name}={val:,} 大於出廠值 {base:,}（只准下修、不准放寬）⇒ 退回出廠值"
-    else:
-        return val, ""
-    print(f"⚠️ {note}", file=sys.stderr)
-    return base, note
 
 
 def retired_notes(env=None) -> list[str]:

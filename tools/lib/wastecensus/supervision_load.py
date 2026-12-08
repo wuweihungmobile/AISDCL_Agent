@@ -12,9 +12,8 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+import supervision_command_patterns as cmdpat
 import transcript_activity as ta
-
-from lib.sessionctl import roster
 
 from . import fgblock
 from . import supervision as sv
@@ -56,7 +55,7 @@ def _call(block: dict) -> dict:
     name, bg = block.get("name"), data.get("run_in_background") is True
     return {"id": block.get("id"), "name": name, "bg": bg,
             "watch": bool(bg and name in ("Bash", "PowerShell")
-                          and roster.WATCH_CMD_RE.search(str(data.get("command") or ""))),
+                          and cmdpat.WATCH_CMD_RE.search(str(data.get("command") or ""))),
             "desc": str(data.get("description") or "")[:80] if name in fgblock.AGENT_TOOLS else "",
             "task_id": str(data.get("task_id") or data.get("shell_id") or "")
             if name == "TaskStop" else ""}

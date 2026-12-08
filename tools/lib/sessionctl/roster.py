@@ -22,6 +22,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from supervision_command_patterns import KEEPWARM_CMD_RE, WATCH_CMD_RE  # noqa: F401 — 原名重新匯出
+
 from . import procstop, rosterscan, rosterscope
 
 OWNER_IDLE_SECONDS = 900  # 擁有者逐字稿閒置的「巡邏間隔」（哨兵每 15 分鐘巡邏一次）
@@ -400,10 +402,7 @@ def _tasks(payload: dict) -> list[dict] | None:
     return [r for r in rows if isinstance(r, dict)]
 
 
-# 判準唯一的家（supervise 的監督憑證、keepwarm 的冷叫醒閘豁免、Stop 出聲共用）：容忍腳本路徑後的
-# 引號（PowerShell 形態 `& 'py' 'C:\..\sessionctl.py' watch`，DEF-200-615）。
-WATCH_CMD_RE = re.compile(r"sessionctl\.py[\"']?\s+watch\b")
-KEEPWARM_CMD_RE = re.compile(r"sessionctl\.py[\"']?\s+keepwarm\b")
+# WATCH_CMD_RE／KEEPWARM_CMD_RE 的判準家＝扁平單檔 `supervision_command_patterns`（檔頭匯入）。
 
 
 def is_supervision_shell(task: dict) -> bool:

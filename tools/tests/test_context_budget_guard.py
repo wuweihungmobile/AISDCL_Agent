@@ -10903,8 +10903,8 @@ class QuotaEnvFileIsActuallyLoadedTest(unittest.TestCase):
             _QUOTA_GATE, _HOOK, _REPO_ROOT / "tools" / "session_resume_planner.py",
             # v2.1.13 G3：新逃生口二枚（AUTOSDD_RELAY_*）的消費端住這裡，不在上面三支裡。
             _REPO_ROOT / "tools" / "lib" / "relay_machine.py",
-            # improving_113 W1：三個模型角色鍵（AUTOSDD_MODEL_*）由 model_roles.py 讀。
-            _REPO_ROOT / "tools" / "lib" / "model_roles.py",
+            *(_REPO_ROOT / "tools" / "lib" / n for n in (  # W1 模型角色鍵；OI-018 換手門檻鍵
+                "model_roles.py", "session_switch_thresholds.py")),
             _REPO_ROOT / "tools" / "lib" / "quota_burndown.py",  # DEF-200-528：清倉 kill-switch
             # sessionctl WP0：喚醒選路本體（含 AUTOSDD_RESUME_MAX_TRANSCRIPT_BYTES 的讀取點）自
             # planner 搬到這裡；WP1 的成本門檻鍵也由它讀。讀取點搬家，判準（要有消費者）不放寬。

@@ -13,7 +13,7 @@ import statistics
 from collections import Counter
 from collections.abc import Callable
 
-from lib.sessionctl import switch
+import session_switch_thresholds as thresholds
 
 from . import fgblock
 
@@ -202,7 +202,7 @@ def m_f3(sessions: list[dict], trace: list[dict]) -> dict:
 
 def hard_line() -> int:
     """硬線＝換 session 的唯一上下文門檻（舊 R1 已退役，ADR-XPLAT-004 §2.19）；現查 `switch`。"""
-    return switch.threshold(switch.HARD_CTX_KEY, None)[0]
+    return thresholds.threshold(thresholds.HARD_CTX_KEY, None)[0]
 
 
 def m_s1(sessions: list[dict], packs: list[dict], hard: int | None = None,

@@ -163,9 +163,9 @@ def _trace_path(arg: str | None) -> Path:
 
 def _print_metrics(cx: SimpleNamespace) -> dict:
     """指標摘要（M1／M2b／M2c／M2d／M3a／M3d／M4／M5）；回傳整包供寫 jsonl。"""
-    from lib.sessionctl import switch  # noqa: PLC0415 — lazy：與 tools 同層的套件，路徑由入口設定
+    import session_switch_thresholds as thresholds  # noqa: PLC0415 — lazy：與 tools/lib 同層的共用單檔
 
-    limit = switch.threshold(switch.AGENT_TOKENS_KEY)[0]
+    limit = thresholds.threshold(thresholds.AGENT_TOKENS_KEY)[0]
     rows = cx.rows
     types = metrics.agent_types(cx.data)
     got = {
