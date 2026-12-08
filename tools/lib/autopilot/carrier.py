@@ -109,9 +109,9 @@ def clone_dirname(short: str) -> str:
 
 
 def scratch_dir(clone: Path) -> Path:
-    """clone 的暫存根（與 clone **不同名首碼**：`aps-<8 hex>`）。WHY 不是 `<clone>-scratch`：
-    該名以 clone 路徑為字串前綴，「沙盒必須在 repo 外」這類 `startswith(repo)` 判準會誤判。"""
-    return clone.parent / f"aps-{clone.name.removeprefix(CLONE_PREFIX)}"
+    """暫存根 `autopilot-scratch-<8 hex>`（OI-20261208-023；舊 `aps-` 看不出用途，無前綴 GC）。
+    WHY 非 `<clone>-scratch`：以 clone 路徑為字串前綴，`startswith(repo)` 判準會誤判。"""
+    return clone.parent / f"autopilot-scratch-{clone.name.removeprefix(CLONE_PREFIX)}"
 
 
 def main_root(start: Path) -> Path:

@@ -457,7 +457,7 @@ class CarrierTest(unittest.TestCase):
         clone = Path("/t") / cr.clone_dirname("1a2b3c4d")
         self.assertLessEqual(len(clone.name), 20)
         self.assertFalse(str(cr.scratch_dir(clone)).startswith(str(clone)))
-        self.assertEqual(cr.scratch_dir(clone).parent, clone.parent)
+        self.assertEqual(cr.scratch_dir(clone), clone.parent / "autopilot-scratch-1a2b3c4d")
 
     def test_link_removed_target_intact(self) -> None:
         """AC-MG-03c：`.venv` 連結被刪、目標完好；連結身分驗不到 ⇒ 中止清理並記痕跡、不遞迴刪。"""
