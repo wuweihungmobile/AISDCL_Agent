@@ -159,13 +159,13 @@ class SuiteLockE2ETestCase(unittest.TestCase):
                 self.assertNotIn("[suite_lock]", out)
 
 
-@unittest.skipIf(_BASH is None, "pre-push is a bash script")
 class PrePushWorkerBudgetTestCase(unittest.TestCase):
     """pre-push（tools/git-hooks/pre-push）真跑：root＋背景 leg 合計 worker 不超邏輯核。"""
 
     CORES = 20
 
     def setUp(self) -> None:
+        self.assertIsNotNone(_BASH, "pre-push 是 bash 腳本：缺 bash 要大聲失敗，不靜默 skip")
         self.tmp = Path(tempfile.mkdtemp(prefix="pp_budget_"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.repo = self.tmp / "repo"
