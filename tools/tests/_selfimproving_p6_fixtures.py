@@ -226,6 +226,7 @@ from unittest import mock  # noqa: E402
 
 import _selfimproving_fixtures as fx  # noqa: E402
 
+from lib import endurance_env  # noqa: E402
 from lib.selfimproving import fetch as si_fetch  # noqa: E402
 
 KEY = "si-test-key-g-s1-0123456789abcdef"
@@ -591,15 +592,31 @@ def clean_lines(nonce: str, snap: Path, answer: str = "{}") -> list[dict]:
             line("say", answer)]
 
 
+def short_home_parent() -> Path:
+    """假家目錄的父目錄：夠短（repo 路徑會在 slug 裡再算一次）、絕不落在磁碟機根。
+
+    順序：Windows 的 `D:\\tmp`（掌舵者 2026-12-08 規則；存在才用，CI runner 沒有）→ suite 圍籬根的
+    上一層（repo 就建在圍籬根裡，再疊一層 `suite_tmp_*` 即「算兩次」變長）→ 系統暫存。"""
+    win_tmp = Path("D:/tmp")
+    if os.name == "nt" and win_tmp.is_dir():
+        return win_tmp
+    fenced = endurance_env.fenced_root()
+    return fenced.parent if fenced is not None else Path(tempfile.gettempdir())
+
+
 @contextlib.contextmanager
 def claude_home(repo: Path, sid: str, agents: dict, *, model: str | None = "sonnet",
                 folder: str = "subagents"):
-    """`CLAUDE_CONFIG_DIR` 下造 projects/<slug>/<sid>/<folder>/agent-<id>.jsonl（根放磁碟機根）。"""
-    root = Path(tempfile.mkdtemp(prefix="si_home_", dir=repo.anchor if os.name == "nt" else None))
+    """`CLAUDE_CONFIG_DIR` 下造 projects/<slug>/<sid>/<folder>/agent-<id>.jsonl（根短路徑）"""
+    root = Path(tempfile.mkdtemp(prefix="si_home_", dir=short_home_parent()))
     base = root / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve())) / sid / folder
     try:
         worst = max((len(str(base / f"agent-{a}.meta.json")) for a in agents), default=0)
-        assert worst <= 255, f"路徑 {worst} 字元逼近 MAX_PATH（repo 路徑算兩次）：{repo}"
+        # 上限依平台：Windows MAX_PATH=260（留 5 餘裕）；POSIX 看 PATH_MAX（macOS 1024、Linux 4096，
+        # 取較小者再留 24 餘裕）與單一元件 NAME_MAX=255（slug 元件即 repo 路徑換字元）
+        limit = 255 if os.name == "nt" else 1000
+        assert worst <= limit, f"路徑 {worst} 字元逼近路徑上限 {limit}（repo 路徑算兩次）：{repo}"
+        assert os.name == "nt" or len(base.parts[-3]) <= 255, f"slug 元件超過 NAME_MAX：{repo}"
         base.mkdir(parents=True)
         for aid, lines in agents.items():
             raw = "".join(json.dumps({"agentId": aid, "sessionId": sid, "isSidechain": True,
