@@ -610,7 +610,7 @@ if [ "$run_parallel_legs" -eq 1 ]; then
       ''|*[!0-9]*) ;;
       *)
         export AUTOSDD_PARALLEL_TESTS_WORKERS="$_root_w" PYTEST_XDIST_AUTO_NUM_WORKERS="$_root_w"
-        echo "[cpu_budget] root leg workers=$_root_w（背景 leg 佔 $_bg_workers，合計不超過邏輯核）"
+        echo "[cpu_budget] root leg workers=${_root_w}（背景 leg 佔 ${_bg_workers}，合計不超過邏輯核）"
         ;;
     esac
   fi
