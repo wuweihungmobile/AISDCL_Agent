@@ -121,7 +121,20 @@ class TranscriptAssertionsTest(unittest.TestCase):
             self.assertIsNone(find_transcript("00000000-0000-0000-0000-000000000000", Path(d)))
 
 
-class SandboxTest(unittest.TestCase):
+class _FakeCarrierMixin:
+    """組沙盒設定（寫 hook 條目）的測試不真跑 claude，不該依賴 repo `.venv` 存在（CI runner 沒有）。
+
+    WHY：`venv_python()` 載具缺席拒跑是生產行為（OI-20261207-010，`VenvPythonCarrierTest` 鎖住）；
+    這裡只把「載具路徑」換成假字串，驗的是沙盒組態邏輯。"""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch("lib.realverify.sandbox.venv_python", return_value="fake-carrier-python")
+        p.start()
+        self.addCleanup(p.stop)
+
+
+class SandboxTest(_FakeCarrierMixin, unittest.TestCase):
     def test_slug_matches_claude_code_rule(self):
         got = slug_of(r"C:\Users\a b\T_1")  # platform-ok: 純字串轉換
         self.assertEqual(got, "C--Users-a-b-T-1")
@@ -238,7 +251,7 @@ def _kept_to(d: str):
     return mock.patch.object(rv_cases, "kept_dir", lambda: Path(d))
 
 
-class FailureEvidenceIsKeptTest(unittest.TestCase):
+class FailureEvidenceIsKeptTest(_FakeCarrierMixin, unittest.TestCase):
     """tools/lib/realverify/runner.py＋sandbox.py：失敗時沙盒逐字稿與 hook 輸出在清理前被保留。
 
     WHY（R216 複審 P3-c）：RV-C4 低頻逾時 291 秒，沙盒逐字稿隨清理一起刪掉，根因再也查不到。
@@ -592,12 +605,13 @@ class InteractiveWindowEntryLockTest(unittest.TestCase):
         self.assertEqual(runner.run_case(c).status, "pass")  # 不在名單就照常跑
 
 
-class TrustGateTest(unittest.TestCase):
+class TrustGateTest(_FakeCarrierMixin, unittest.TestCase):
     """interactive.trusted_sandbox：確認不了「不跳信任框」就拒絕（ENV），絕不建出可開窗的沙盒。
 
     WHY：入口若在未信任時放行，開出的視窗就停在信任框——正是要根治的事故。"""
 
     def setUp(self):
+        super().setUp()
         self.tmp = Path(tempfile.mkdtemp()).resolve()
         self.host = self.tmp / "host"
         self.cfg = self.tmp / "claude.json"
