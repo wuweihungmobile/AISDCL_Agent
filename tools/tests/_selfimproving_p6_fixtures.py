@@ -595,11 +595,11 @@ def clean_lines(nonce: str, snap: Path, answer: str = "{}") -> list[dict]:
 def short_home_parent() -> Path:
     """假家目錄的父目錄：夠短（repo 路徑會在 slug 裡再算一次）、絕不落在磁碟機根。
 
-    順序：Windows 的 `D:\\tmp`（掌舵者 2026-12-08 規則；存在才用，CI runner 沒有）→ suite 圍籬根的
-    上一層（repo 就建在圍籬根裡，再疊一層 `suite_tmp_*` 即「算兩次」變長）→ 系統暫存。"""
-    win_tmp = Path("D:/tmp")
-    if os.name == "nt" and win_tmp.is_dir():
-        return win_tmp
+    順序：`AUTOSDD_TEST_TMP_ROOT`（本機測試暫存根，如 Windows `D:\\tmp`；機器相依不寫常數，鐵律三）→
+    suite 圍籬根的上一層（repo 在圍籬根裡，再疊一層 `suite_tmp_*` 即「算兩次」）→ 系統暫存。"""
+    configured = os.environ.get("AUTOSDD_TEST_TMP_ROOT", "").strip()
+    if configured and Path(configured).is_dir():
+        return Path(configured)
     fenced = endurance_env.fenced_root()
     return fenced.parent if fenced is not None else Path(tempfile.gettempdir())
 
