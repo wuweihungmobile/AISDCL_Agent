@@ -70,7 +70,7 @@ def fence(run: Callable[[], int]) -> int:
     設在 runner 的 `os.environ`，平行 worker 與測試生出的子行程都繼承到。
     """
     had, kept = TEMPLATE_ENV in os.environ, os.environ.get(TEMPLATE_ENV)
-    tmp = Path(tempfile.mkdtemp(prefix="autosdd_git_tpl_"))
+    tmp = Path(tempfile.mkdtemp(prefix="autosdd_git_template_"))
     try:
         os.environ[TEMPLATE_ENV] = str(build_template(tmp / "t", kept))
         return run()

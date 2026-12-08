@@ -299,7 +299,7 @@ def rv_w3(ctx: CaseContext) -> None:
     _install_watch_guard(sb)
     bg = _Bg(sb, _bg_agent_prompt(40), extra_args=BYPASS, timeout_s=420)
     agent = _wait_running_agent(ctx, sb, bg)
-    tmp = Path(tempfile.mkdtemp(prefix="AutoSDD_RV_w3_"))
+    tmp = Path(tempfile.mkdtemp(prefix="AutoSDD_RV_watch_stall_"))
     try:
         sub = tmp / "slug" / sb.sid / "subagents"
         sub.mkdir(parents=True)

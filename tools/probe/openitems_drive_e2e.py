@@ -82,7 +82,7 @@ def events(sandbox: Path) -> list[dict]:
 
 
 def make_sandbox(prefix: str) -> tuple[Path, dict]:
-    sandbox = Path(tempfile.mkdtemp(prefix="oi_e2e_"))
+    sandbox = Path(tempfile.mkdtemp(prefix="openitems_drive_e2e_"))
     dest = sandbox / oi_params.PARAMS_REL
     dest.parent.mkdir(parents=True)
     shutil.copyfile(_REPO / oi_params.PARAMS_REL, dest)

@@ -77,7 +77,7 @@ class _Stub:
 
 class _Case(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="erj_"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="engine_resume_job_sim_"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.pb, self.cwd = self.tmp / "play book.yaml", self.tmp / "cwd"
         self.pb.write_text("version: '1.0'\n", encoding="utf-8")

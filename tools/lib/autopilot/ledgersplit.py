@@ -52,7 +52,7 @@ def split_ledger(git: Git, base: str, commits: Sequence[str]) -> tuple[str, dict
         return base, stats
     base_tree = git.out("rev-parse", f"{base}^{{tree}}")
     prev, prev_tree = base, base_tree
-    fd, idx = tempfile.mkstemp(prefix="ap-index-")
+    fd, idx = tempfile.mkstemp(prefix="autopilot-ledger-index-")
     os.close(fd)
     os.unlink(idx)  # 讓 git 自己建立空 index
     ienv = {"GIT_INDEX_FILE": idx}

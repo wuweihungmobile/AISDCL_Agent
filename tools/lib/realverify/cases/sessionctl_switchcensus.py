@@ -49,7 +49,7 @@ def rv_sc1(ctx: CaseContext) -> None:
     同一份快照重放兩次逐字相同（決定性）；重放的 P3 FRESH 決定與正式 `costmodel.fresh_is_cheaper` 對
     同一批真實事件逐筆一致；M-K3 件數＝S2 事件數、M-K4 件數＝S1 事件數（兩個入口量的是同一批事件）；
     快照不含對話內容（只有 usage／時間戳／起因／工具名）。"""  # noqa: E501
-    with tempfile.TemporaryDirectory(prefix="rv-sc1-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="rv-switch-replay-") as tmp:
         snap, out = _real_population(ctx, Path(tmp))
         for needle in ("P1 主控保溫", "P3 額度續跑選路（q=1）", "P4b 邊界軟線掃描", "S1 冷續棒", "S2 子代理分段等待"):  # noqa: E501
             ctx.check(needle in out, f"重放輸出缺「{needle}」：{out[-400:]}")
@@ -87,7 +87,7 @@ def rv_sc2(ctx: CaseContext) -> None:
     數≥5；B 中位落在 10 萬～30 萬 tokens（接手後穩定上下文的合理量級）；resume_cost 區段讀到真列
     （n≥1，且冷窗的寫入占比有算）；校準值只印、不改任何 env 或檔案（唯讀）。出廠 F 是否落在實測
     p25～p75 內寫進證據（漂移訊號，不當失敗）。"""  # noqa: E501
-    with tempfile.TemporaryDirectory(prefix="rv-sc2-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="rv-switch-calibrate-") as tmp:
         out_json = Path(tmp) / "cal.jsonl"
         rc, out, err = _census("--since-days", _DAYS, "--calibrate-switch", "--out", str(out_json))
         if rc == 1 and "逐字稿目錄不存在" in err:

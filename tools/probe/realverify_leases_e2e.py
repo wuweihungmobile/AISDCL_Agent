@@ -47,7 +47,7 @@ def main() -> int:
     names = {k: f"AutoSDD_RV_leasee2e_{k}_{tag}" for k in ("kill", "live", "stray")}
     fire = (datetime.now() + timedelta(hours=2)).replace(microsecond=0)
     at = fire.isoformat(timespec="seconds")
-    lease_dir = Path(tempfile.mkdtemp(prefix="rv_leases_e2e_")) / "leases"
+    lease_dir = Path(tempfile.mkdtemp(prefix="realverify_leases_e2e_")) / "leases"
     with mock.patch.object(leases, "LEASE_DIR", lease_dir):
         try:
             # E2E-S5-01

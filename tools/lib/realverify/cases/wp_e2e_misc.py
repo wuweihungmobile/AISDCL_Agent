@@ -106,7 +106,7 @@ def rv_wp09(ctx: CaseContext) -> None:
     ctx.check(not [n for n in notes if n.startswith("RESIDUE")], f"cleanup 回報殘留：{notes}")
     ctx.check(not sb.root.exists() and not slug_dir.exists(), f"cleanup 後沙盒根或 slug 目錄仍在：{sb.root.exists()} {slug_dir.exists()}")
     # ② sweep 夾具（全在拋棄式目錄，不碰真 projects）
-    base = Path(tempfile.mkdtemp(prefix=f"{SANDBOX_PREFIX}wp09fx_"))
+    base = Path(tempfile.mkdtemp(prefix=f"{SANDBOX_PREFIX}orphan_sweep_fixture_"))
     try:
         projects, sessions, tmp = base / "projects", base / "sessions", base / "tmp"
         for d in (projects, sessions, tmp):
