@@ -283,3 +283,5 @@
 {"seq":283,"t":"2026-12-08T02:12:02+08:00","kind":"attr.confirm","by":"reviewer-a2aac377","att":"ATT-SI-020"}
 {"seq":284,"t":"2026-12-08T02:15:02+08:00","kind":"run.close","by":"patrol","run":"RUN-SI-021","no_event":true}
 {"seq":285,"t":"2026-12-08T21:00:05+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-08T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:00 落在黑窗 ['21:00-01:30']"}
+{"seq":286,"t":"2026-12-09T01:30:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-08T21:00:00+08:00","reason":"other-driver","detail":"近 30 分鐘內有對話記錄"}
+{"seq":287,"t":"2026-12-09T01:45:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-08T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=NODISPATCH acct=eaf5241f6fe2 win=2026-12-09T06:10:00+08:00 wk=none cap=0 measured_at=2026-12-09T01:42:"}
