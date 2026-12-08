@@ -27,7 +27,7 @@
 
 | 內容 | 落點 | 規則 |
 |------|------|------|
-| 函式庫（判準、解析、I/O） | `tools/lib/<module>/`（套件：`__init__.py` 寫一句用途；依職責分檔，例 `ledger.py`、`rows.py`、`check.py`） | 🔴 **兩支以上函式庫檔、或 PRD 已排定後續階段會長**的模組，第一天就成套件；單檔共用工具才准扁平放 `tools/lib/<name>.py`。套件內用相對 import；跨模組只准 import `tools/lib/` 的共用單檔，不得互相 import 對方套件（走資料檔／帳本） |
+| 函式庫（判準、解析、I/O） | `tools/lib/<module>/`（套件：`__init__.py` 寫一句用途；依職責分檔，例 `ledger.py`、`rows.py`、`check.py`） | 🔴 **兩支以上函式庫檔、或 PRD 已排定後續階段會長**的模組，第一天就成套件；單檔共用工具才准扁平放 `tools/lib/<name>.py`。套件內用相對 import；跨模組只准 import `tools/lib/` 的共用單檔，不得互相 import 對方套件（走資料檔／帳本）。機械物＝`tools/tests/test_tools_lib_package_import_boundary.py`（AST 掃套件內全部 import，含函式內惰性 import；存量違規登記於該檔 `_BASELINE`，shrink-only） |
 | 套件內 SQL 遷移資料目錄 | `tools/lib/<module>/sql/`（檔名 `V<NNN>__<slug>.sql`；資料目錄，不是子套件，不放 `__init__.py`） | **WHY**：遷移檔是資料不是程式；套件的能力登記鎖只掃套件根層 `*.py`，子套件會成鎖的盲區，資料目錄則不造成盲區。規則：檔名 `V<NNN>__<slug>.sql`、`UTF-8` 無 BOM、`LF` 行尾（根 `.gitattributes` 使 sha256 跨平台一致）；**只追加**：已發佈的檔不得改寫，改寫即讓執行器回 `MIGRATION-CHECKSUM`；**不含密碼**：連線憑證只走 `SI_DB_DSN` 與 `PGPASSFILE`；`sql/` 隨套件 glob（SelfImproving 為 `tools/lib/selfimproving/**`）一併列入 `non_evolvable_globs`，不另加 glob（改 `params.json` 即判準指紋變動） |
 | 指令入口 | `tools/<module>.py`（薄殼：argparse、stdio UTF-8、輸出格式；**不含判準**） | 指令字面 `python tools/<module>.py <verb>` 是對外契約，寫進 PRD／TCS／SOP 後不得因搬遷改變 |
 | 量測探針 | `tools/probe/<module>_*.py` | 不接閘門 rc；檔頭自述 |
