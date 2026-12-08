@@ -103,7 +103,7 @@ def _scan_roots() -> list[tuple[Path, bool, int]]:
         # 腐化上界逐字指示，照填不推算）。
         # 🔴 2026-11-15 重釘 116→139（Token 浪費與額度配速新鎖檔，實測 146，過腐化上界；
         # 腐化上界逐字指示，照填不推算）。
-        (_TESTS_DIR, True, 175),
+        (_TESTS_DIR, True, 208),  # 2026-12-08 重釘 175→208（OI-20261208-017，實測 219）
         (_REPO_ROOT / "AISDLC_SDD" / "scripts" / "tests", True, 28),
         (_REPO_ROOT / "AutoClaude" / "tests", True, 319),  # 重釘 268→319（實測 336）
         # LATEST fsm_runtime **整棵遞迴**（原本 tests/ 與頂層分兩列、頂層還是 flat
