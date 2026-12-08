@@ -531,3 +531,34 @@
 {"ev":"start","id":"OI-20261129-001","by":"driver:AutoSDD_OpenItem_OI-20261129-001_202612081650","ts":"2026-12-08T16:50:01+08:00","drive_seq":506,"pid":30880,"proc_start":"2026-12-08T08:50:00.4009786Z","budget_minutes":30}
 {"ev":"attempt","id":"OI-20261129-001","by":"driver:AutoSDD_OpenItem_OI-20261129-001_202612081650","ts":"2026-12-08T16:50:04+08:00","n":1,"result":"deferred","drive_seq":506,"reason":"interactive"}
 {"ev":"drive","id":"OI-20261129-001","by":"driver:OI-20261129-001","ts":"2026-12-08T16:50:04+08:00","task":"AutoSDD_OpenItem_OI-20261129-001_202612082251","credential":"2026/12/8 下午 10:51:00","at":"2026-12-08T22:51:00+08:00"}
+{"ev":"close","id":"OI-20261207-001","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 16fdf5b0（R-4.5.13-6 escalated 重驅動）、合入 5f70ef52","ts":"2026-12-08T19:45:05+08:00"}
+{"ev":"close","id":"OI-20261207-006","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 75050bf5（block_destructive_git 擋含連結 worktree remove）、合入 d13c2234","ts":"2026-12-08T19:45:05+08:00"}
+{"ev":"close","id":"OI-20261207-010","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 f62ab0a2（realverify 沙盒 hook 載具驗存在）","ts":"2026-12-08T19:45:06+08:00"}
+{"ev":"close","id":"OI-20261207-011","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 ef6c3ecd（WAIT_RESET 推回認 running watch）","ts":"2026-12-08T19:45:06+08:00"}
+{"ev":"close","id":"OI-20261207-012","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 91215276（sessionctl 真 hook 測試圍籬改指測試自有額度快取）","ts":"2026-12-08T19:45:06+08:00"}
+{"ev":"close","id":"OI-20261207-014","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"合入鏈完成：f62ab0a2／ef6c3ecd／91215276／5f70ef52／d13c2234／8f1bd013／c1-wire 6905b22e","ts":"2026-12-08T19:45:06+08:00"}
+{"ev":"close","id":"OI-20261207-016","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 229cbab2＋8940e329（C1 派工閘接線，合入 6905b22e）","ts":"2026-12-08T19:45:06+08:00"}
+{"ev":"close","id":"OI-20261207-017","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 133e13f5（suite_lock 全機單套鎖＋pre-push worker 扣減，合入 5a75ba7d）","ts":"2026-12-08T19:45:06+08:00"}
+{"ev":"close","id":"OI-20261208-001","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"兩棒已重派並合入（後段 A cb206cdd、B1 3058de10）","ts":"2026-12-08T19:45:06+08:00"}
+{"ev":"close","id":"OI-20261208-003","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 229cbab2＋8940e329（同 OI-20261207-016）","ts":"2026-12-08T19:45:07+08:00"}
+{"ev":"close","id":"OI-20261208-004","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"合入鏈完成：f62ab0a2→d13c2234→8f1bd013","ts":"2026-12-08T19:45:07+08:00"}
+{"ev":"close","id":"OI-20261208-005","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 8b7e5cf4（proc_identity＋autopilot.lock 死者接管，合入 d112be4c）","ts":"2026-12-08T19:45:07+08:00"}
+{"ev":"close","id":"OI-20261208-006","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 oi-005 合入 d112be4c（ROUTINE_LOCAL_LEDGERS 補 SI 寫入面）","ts":"2026-12-08T19:45:07+08:00"}
+{"ev":"close","id":"OI-20261208-007","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 517ede63（第七類停認在飛背景 shell，合入 cb206cdd）","ts":"2026-12-08T19:45:07+08:00"}
+{"ev":"close","id":"OI-20261208-008","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"oi-001 合入 ok：5f70ef52","ts":"2026-12-08T19:45:07+08:00"}
+{"ev":"close","id":"OI-20261208-009","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"oi-006 d13c2234、oi003-wp0 8f1bd013、oi-017 5a75ba7d、c1-wire 6905b22e","ts":"2026-12-08T19:45:07+08:00"}
+{"ev":"close","id":"OI-20261208-010","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"oi-005 d112be4c、oi-013 cb206cdd 已合入","ts":"2026-12-08T19:45:07+08:00"}
+{"ev":"close","id":"OI-20261208-013","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 517ede63（洩漏圍籬認 park 排程發起 session，合入 cb206cdd）","ts":"2026-12-08T19:45:08+08:00"}
+{"ev":"close","id":"OI-20261208-014","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 85afcb1d（SessionStart 測試沙箱隔離交接包目錄，合入 3058de10）","ts":"2026-12-08T19:45:08+08:00"}
+{"ev":"close","id":"OI-20261208-015","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 72bf755d＋caff259d（macOS tools/tests 分片），d7987d00 三條 workflow 3→4 片","ts":"2026-12-08T19:45:08+08:00"}
+{"ev":"close","id":"OI-20261208-017","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"oi-016 合入 c5d45fd1（tools/lib 套件 import AST 邊界鎖）","ts":"2026-12-08T19:45:08+08:00"}
+{"ev":"close","id":"OI-20261208-019","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 a813f9e3（merge 紅燈保全失敗明細，合入 e83e84d8）","ts":"2026-12-08T19:45:08+08:00"}
+{"ev":"close","id":"OI-20261208-020","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"三棒皆已落地：後段 A cb206cdd、OI-019 e83e84d8、OI-018 第一批 4c961c11","ts":"2026-12-08T19:45:08+08:00"}
+{"ev":"close","id":"OI-20261208-021","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"後段 B 合入完成：d112be4c／c5d45fd1／3058de10","ts":"2026-12-08T19:45:08+08:00"}
+{"ev":"close","id":"OI-20261208-024","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 79f1c1ae（waste_census 第 5 節空母體不崩潰）","ts":"2026-12-08T19:45:09+08:00"}
+{"ev":"close","id":"OI-20261208-025","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 bb87c9c9（wastecensus→sessionctl 具名單向例外＋SSOT 例外句）","ts":"2026-12-08T19:45:09+08:00"}
+{"ev":"close","id":"OI-20261208-026","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 58218281（print-guard-lines 前綴長度不再多算一列；乾淨主線印 484＝釘住 484，主控親驗）","ts":"2026-12-08T19:45:09+08:00"}
+{"ev":"open","id":"OI-20261208-027","by":"sid:347750da-e633-4482-943c-e5d856a039ff","title":"selfimproving backtest 其他測試類別（TestLedger／TestScoreFlow／TestStatusAndGuards 等）在深暫存根下真 git repo 路徑可達 275 字元超過 MAX_PATH：夾具改在短路徑建 repo，讓路徑長度不隨暫存根深度疊加（TestLeakAudit 已於 3fdf67e3 修）","source":"docs/01_requirements/SelfImproving_PRD.md","scope":"repo","kind":"work","ts":"2026-12-08T20:30:09+08:00"}
+{"ev":"start","id":"OI-20261120-001","by":"driver:AutoSDD_OpenItem_OI-20261120-001_202612082141","ts":"2026-12-08T21:41:02+08:00","drive_seq":512,"pid":45960,"proc_start":"2026-12-08T13:41:00.9122448Z","budget_minutes":195}
+{"ev":"close","id":"OI-20261208-012","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 aec73e0a（根 CLAUDE.md 補本機全套全機互斥 suite_lock）","ts":"2026-12-08T21:47:56+08:00"}
+{"ev":"close","id":"OI-20261208-027","by":"sid:347750da-e633-4482-943c-e5d856a039ff","evidence":"主線 972dab91＋f449670b（backtest 夾具不再疊加暫存根深度；真實 merge 深度 34 tests OK，主控親驗）","ts":"2026-12-08T21:47:57+08:00"}

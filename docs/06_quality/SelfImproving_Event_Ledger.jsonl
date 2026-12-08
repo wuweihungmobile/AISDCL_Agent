@@ -282,3 +282,4 @@
 {"seq":282,"t":"2026-12-08T02:06:40+08:00","kind":"attr","by":"attributor-a75c564d","id":"ATT-SI-020","type":"root","obs":["OBS-SI-481"],"items":[["DOC","docs/01_requirements/SelfImproving_PRD.md:247"],["DOC","docs/05_development/SelfImproving_Operations_SOP.md:374"]],"root_cause":"selfimproving/premortem-not-named-but-rollback-recipe-exists"}
 {"seq":283,"t":"2026-12-08T02:12:02+08:00","kind":"attr.confirm","by":"reviewer-a2aac377","att":"ATT-SI-020"}
 {"seq":284,"t":"2026-12-08T02:15:02+08:00","kind":"run.close","by":"patrol","run":"RUN-SI-021","no_event":true}
+{"seq":285,"t":"2026-12-08T21:00:05+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-08T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:00 落在黑窗 ['21:00-01:30']"}
