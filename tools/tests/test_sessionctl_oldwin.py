@@ -1198,12 +1198,15 @@ class OI022UserCarriedNotificationTest(Base):
         text = "<task-notification><tool-use-id>t</tool-use-id></task-notification>"
         user = _user_notification("t", "k", "completed")
         self.assertTrue(rosterscan.notification_text(user))
-        self.assertEqual(rosterscan.notification_text({"type": "queue-operation", "content": text}),
-                         text)
-        self.assertEqual(rosterscan.notification_text(
-            {"type": "attachment", "attachment": {"prompt": text}}), text)
+        for rec in ({"type": "queue-operation", "content": text},
+                    {"type": "attachment", "attachment": {"prompt": text}},
+                    {"type": "user", "origin": {"kind": "task-notification"},  # text 區塊列形態
+                     "message": {"content": [{"type": "text", "text": text}]}}):
+            self.assertEqual(rosterscan.notification_text(rec), text)
         self.assertIsNone(rosterscan.notification_text(
             _user_notification("t", "k", "completed", origin=False)))
+        # 看不懂就不關：前導空白非 harness 形態 ⇒ 不認（保守側＝shell 仍算在跑）
+        self.assertIsNone(rosterscan.notification_text({**user, "message": {"content": f" {text}"}}))
         self.assertIsNone(rosterscan.notification_text(
             {"type": "user", "origin": {"kind": "human"}, "message": {"content": text}}))
 
