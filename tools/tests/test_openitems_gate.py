@@ -636,6 +636,22 @@ class CiItemClosureRefusalTest(_CiOir):
         self.assertEqual(self.cli("claim", self.oid, "--by", "sid:me")[0], 0)
 
 
+class CiChildInterpreterTest(unittest.TestCase):
+    """`tools/lib/openitems/ci_check.py::build_argv`：ci_wait 子行程直譯器取套件 SSOT
+    `throttle.console_python()`。WHY：判決只在子行程 stdout 末行；排程驅動器跑在 pythonw，
+    argv[0] 若是裸名（交給 PATH）或 `sys.executable`（pythonw 接不到 stdout），
+    CI 項會永遠讀成 pending。"""
+
+    def test_argv0_is_the_console_interpreter_even_under_pythonw(self):
+        with tempfile.TemporaryDirectory(prefix="oi_ci_py_") as raw:
+            pyw, py = Path(raw) / "pythonw.exe", Path(raw) / "python.exe"
+            for exe in (pyw, py):
+                exe.write_bytes(b"")
+            with mock.patch.object(sys, "executable", str(pyw)):
+                argv = ci_check.build_argv({"ci": ciw.SHA, "workflows": ["w"]}, Path("f.json"))
+        self.assertEqual(argv[0], str(py))
+
+
 class SweepCiTest(_CiOir):
     """`tools/lib/openitems/verbs_ci.py`：`sweep-ci`（TCS-Autopilot §9.1 AC-CI-05e）。"""
 

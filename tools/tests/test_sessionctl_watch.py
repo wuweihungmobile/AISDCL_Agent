@@ -388,9 +388,18 @@ class HolderInterplayTests(_Fence):
     指令同時掛著＝同一個保溫點被叫醒兩次。"""
 
     def _live_other(self) -> int:
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        """活著的別人＝一支睡眠中的直譯器；清理時終止並等到它結束，暫存目錄才清理。
+        WHY 用基底直譯器：Windows venv 的 `Scripts\\python.exe` 是啟動器，真直譯器是它的子行程；
+        kill＋wait 只等到啟動器，孫行程隨 job 非同步收掉、還握著繼承的 PYTHONPATH（本測暫存）下的
+        sitecustomize ⇒ 清理 WinError 32（2026-12-09 合入全套）。握手斷言它就是直接子行程。"""
+        exe = getattr(sys, "_base_executable", None) or sys.executable
+        code = "import os, time; print(os.getpid(), flush=True); time.sleep(120)"
+        proc = subprocess.Popen([exe, "-c", code], stdout=subprocess.PIPE, encoding="utf-8",
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.addCleanup(proc.stdout.close)
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
+        self.assertEqual(int(proc.stdout.readline()), proc.pid, "睡眠直譯器須是直接子行程")
         from lib.sessionctl import holder  # noqa: PLC0415
         target = holder.path(SID, write=True)
         target.parent.mkdir(parents=True, exist_ok=True)

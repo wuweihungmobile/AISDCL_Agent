@@ -145,19 +145,23 @@ class PortableDefaultTmpRootTest(unittest.TestCase):
             self.assertFalse(any(p.startswith("suite_tmp_") for p in root.parts))
 
     def test_short_home_parent_ignores_a_deep_fenced_tempdir_when_key_missing(self) -> None:
-        deep = tempfile.mkdtemp(prefix="suite_tmp_")
-        home = tempfile.mkdtemp(prefix="ce_home_")
+        """圍籬與家目錄都建在本測試自己的基底下，判準是「不在本測試造的圍籬之下」。
+        WHY：環境暫存根本身可能已在別人的 `suite_tmp_*` 內（合入全套即如此），對整條絕對
+        路徑做子字串比對，綠紅就取決於在哪跑（2026-12-09 合入全套紅、單跑綠）。"""
+        base = Path(tempfile.mkdtemp(prefix="ce_fence_"))
+        self.addCleanup(shutil.rmtree, base, True)
+        deep, home = base / "suite_tmp_fence" / "deeper", base / "ce_home"
         for d in (deep, home):
-            self.addCleanup(shutil.rmtree, d, True)
-        env = {"HOME": home, "USERPROFILE": home}
-        with mock.patch.dict(os.environ, env), mock.patch.object(tempfile, "tempdir", deep):
+            d.mkdir(parents=True)
+        env = {"HOME": str(home), "USERPROFILE": str(home)}
+        with mock.patch.dict(os.environ, env), mock.patch.object(tempfile, "tempdir", str(deep)):
             os.environ.pop(childenv.TMP_ROOT_KEY, None)
             with warnings.catch_warnings():  # 本測的假家目錄在暫存下、必超長；警告另有專測
                 warnings.simplefilter("ignore")
                 got = px.short_home_parent()
-        self.assertEqual(got, Path(home) / ".autosdd" / "tmp")
+        self.assertEqual(got, home / ".autosdd" / "tmp")
         self.assertTrue(got.is_dir(), "預設根由 helper 自建，呼叫端不需先建")
-        self.assertNotIn("suite_tmp_", str(got))
+        self.assertFalse(got.is_relative_to(deep), "缺鍵時不得落在 TEMP 圍籬之下")
 
     def test_configured_existing_dir_wins_and_missing_dir_falls_back(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ce_cfg_") as cfg:

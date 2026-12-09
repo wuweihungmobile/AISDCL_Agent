@@ -1463,7 +1463,7 @@ class CiPendingNotCountedTest(DriverCase):
             return drive.console_run(argv, timeout_s, env, cwd)
         self.fire(item_id, self.ci_deps(self.fake(ci_pending()), run=record))
         self.assertEqual(len(seen), 1)
-        self.assertEqual(seen[0][0], "python")
+        self.assertEqual(seen[0][0], throttle.console_python())  # 直譯器 SSOT，非裸名、非 claude
         self.assertFalse([a for a in seen[0] if "claude" in a.lower()])
 
     def test_exception_in_a_hop_is_pending_never_fail_or_escalation(self):

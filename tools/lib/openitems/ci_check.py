@@ -11,13 +11,13 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .ledger import CI_FAILED_TESTS_MAX
+from .throttle import console_python
 
 #: 預設的 ci_wait 腳本；測試以 `script=` 參數（或 patch 本常數）換成假腳本。
 CI_WAIT_SCRIPT = Path(__file__).resolve().parents[2] / "ci_wait.py"
@@ -82,15 +82,16 @@ def parse_verdict(out: str) -> dict[str, str]:
 
 
 def build_argv(check: dict, failures_json: Path, script: Path | None = None) -> list[str]:
-    argv = ["python", str(script or CI_WAIT_SCRIPT), "--once", "--since-commit", check["ci"],
-            "--branch", check.get("branch") or DEFAULT_BRANCH]
+    """argv[0]＝`throttle.console_python()`（套件內子行程直譯器 SSOT，絕對路徑）。WHY：判決只在
+    子行程 stdout 末行；排程驅動器跑在 pythonw，`sys.executable` 會是接不到 stdout 的 pythonw。"""
+    argv = [console_python(), str(script or CI_WAIT_SCRIPT), "--once", "--since-commit",
+            check["ci"], "--branch", check.get("branch") or DEFAULT_BRANCH]
     for name in check["workflows"]:
         argv += ["--workflow", name]
     return [*argv, "--failures-json", str(failures_json)]
 
 
 def _default_run(argv: list, timeout_s: float, env: dict, cwd: Path) -> tuple[int, str]:
-    argv = [sys.executable if argv[0] in ("python", "python3") else argv[0], *argv[1:]]
     try:
         proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", env=env, cwd=str(cwd), timeout=timeout_s,
