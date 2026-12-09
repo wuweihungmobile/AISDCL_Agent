@@ -62,11 +62,20 @@ def _last_usage_at(tr: Transcript) -> float:
     return best
 
 
+def _sandbox_oir_root(sb: Sandbox) -> dict:
+    """第七類停（DEF-200-706，`idlework.fetch_backlog`）叫醒時讀 OIR 積壓，根取
+    `CLAUDE_PROJECT_DIR`；沙盒 env 把它丟掉（`_DROP_ENV`）⇒ 退回被測 `sessionctl.py`
+    所在 repo＝真 repo 的積壓，判決變 `work`。本家族驗的是保溫計時，所以把 OIR 根釘在沙盒
+    （沙盒沒有 OIR ⇒ `openitems backlog` rc 3 ⇒ 取數失敗 ⇒ 依設計退回 ping）；
+    積壓判決另由 `wp_idlework` 家族驗。"""
+    return {"CLAUDE_PROJECT_DIR": str(sb.root)}
+
+
 def _start_keepwarm(sb: Sandbox, transcript: Path, minutes: int, env_extra: dict | None = None) -> subprocess.Popen:  # noqa: E501
     argv = [sys.executable, str(SESSIONCTL), "keepwarm", "--sid", sb.sid, "--projects-dir", str(transcript.parent),  # noqa: E501
             "--min", str(minutes), "--poll-sec", "5"]
     proc = subprocess.Popen(  # noqa: S603
-        argv, cwd=str(sb.root), env=sb.env({**NO_QUOTA, **LOW_CTX, **(env_extra or {})}), stdin=subprocess.DEVNULL,  # noqa: E501
+        argv, cwd=str(sb.root), env=sb.env({**NO_QUOTA, **LOW_CTX, **_sandbox_oir_root(sb), **(env_extra or {})}), stdin=subprocess.DEVNULL,  # noqa: E501
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # noqa: E501
     sb.procs.append(proc)
     return proc

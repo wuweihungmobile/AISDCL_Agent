@@ -142,11 +142,16 @@ def ensure_fake_claude(sb: Sandbox) -> Path:
 K5_LEASE_MIN = 150  # RV-K5 的 reset 在 +120 分，租約須涵蓋 fire（≤ sandbox_scope.LEASE_CAP）
 
 
-def ctl(sb: Sandbox, *args: str, extra: dict | None = None, timeout: int = 180, lease_min: int = sandbox_scope.LEASE_MAX) -> subprocess.CompletedProcess:  # noqa: E501
+def ctl(sb: Sandbox, *args: str, extra: dict | None = None, timeout: int = 180, lease_min: int = sandbox_scope.LEASE_MAX, park_quota: bool = False) -> subprocess.CompletedProcess:  # noqa: E501
     """跑沙盒內的 `sessionctl.py`。會**登記 park 排程**的呼叫（`park` 且非 done／cancel／status）先授與預設
     租約並帶 `--claude <沙盒假 claude>`：沙盒目標預設拒絕（L1），到點 job 的每次 spawn 嘗試都只准打替身
-    （D-14／D-18）——案例不得靠真 `claude` 通過。"""  # noqa: E501
+    （D-14／D-18）——案例不得靠真 `claude` 通過。
+    `park_quota=True`：呼叫前先刷新沙盒額度快取為「短窗已達準備門檻」（`write_park_grade_quota`）——
+    `park` 只在當下判決為 PARK／HALT_WEEKLY 才登記（PRD v2.1 §4.1.6、QVD §3.5 C6），快取 TTL 只有
+    180 秒，所以每次呼叫前都要刷新。"""  # noqa: E501
     argv = list(args)
+    if park_quota:
+        write_park_grade_quota(sb)
     if argv[:1] == ["park"] and not any(a in argv for a in _NO_REGISTER) and "--claude" not in argv:
         now = datetime.now().astimezone()
         sandbox_scope.grant(sb.home, until=now + timedelta(minutes=lease_min), now=now, max_minutes=lease_min)  # noqa: E501
@@ -163,6 +168,15 @@ def write_quota(sb: Sandbox, axes: list[dict]) -> None:
     body = {"schema": "autosdd.quota/2", "source": "endpoint", "http_status": 200,
             "measured_at": now.isoformat(timespec="seconds"), "axes": axes}
     (d / "autosdd_quota.json").write_text(json.dumps(body), encoding="utf-8")
+
+
+# 短窗 97%（≥ 準備門檻）、reset 在 +120 分（> 等待上限 45 分）⇒ 判決 PARK
+PARK_GRADE_PCT, PARK_GRADE_RESET_MIN = 97, 120
+
+
+def write_park_grade_quota(sb: Sandbox) -> None:
+    """讓沙盒的 `sessionctl park` 當下判決為 PARK（短窗達準備門檻、reset 遠於 wait_min）。"""
+    write_quota(sb, [axis("five_hour", PARK_GRADE_PCT, PARK_GRADE_RESET_MIN)])
 
 
 def axis(kind: str, pct: float, minutes_left: float, scope_model: str | None = None) -> dict:
@@ -264,7 +278,7 @@ def park_arm(ctx: CaseContext, sb: Sandbox, *, lead_s: float = 100, why: str = "
     pkg = make_package(ctx, sb)
     dirty = tree_clean(sb)
     ctx.check(not dirty, f"沙盒工作樹不乾淨，park 前置會拒：{dirty[:200]}")
-    r = ctl(sb, "park", "--session-id", sb.sid, "--at", iso_in(lead_s), "--why", why, "--pkg", str(pkg))  # noqa: E501
+    r = ctl(sb, "park", "--session-id", sb.sid, "--at", iso_in(lead_s), "--note", why, "--pkg", str(pkg), park_quota=True)  # noqa: E501
     ctx.check(r.returncode == 0, f"park rc={r.returncode} stdout={r.stdout[-300:]} stderr={r.stderr[-400:]}")  # noqa: E501
     base = sb.home / "traces"
     mk = read_marker(sb.sid, base)
@@ -343,7 +357,7 @@ def rv_k2(ctx: CaseContext) -> None:
         seed_session(ctx, sb)
         age_transcript(transcript_path(sb), 7200)  # 先老化：證明「跳過」是下一句話造成的、不是本來就老  # noqa: E501
         pkg = make_package(ctx, sb)
-        r = ctl(sb, "park", "--session-id", sb.sid, "--at", iso_in(100), "--why", "realverify K2 有人在動", "--pkg", str(pkg))  # noqa: E501
+        r = ctl(sb, "park", "--session-id", sb.sid, "--at", iso_in(100), "--note", "realverify K2 有人在動", "--pkg", str(pkg), park_quota=True)  # noqa: E501
         ctx.check(r.returncode == 0, f"park rc={r.returncode} {r.stderr[-300:]}")
         mk = read_marker(sb.sid, sb.home / "traces")
         label = mk["jobs"][0]["label"]
@@ -404,7 +418,7 @@ def rv_k4(ctx: CaseContext) -> None:
 
 @case("RV-K5", "sessionctl_park", refs=(), sched=True, lease_minutes=K5_LEASE_MIN)
 def rv_k5(ctx: CaseContext) -> None:
-    """`park --why`（無 --at）：額度未達準備門檻、但主控判斷放不下 ⇒ reset 取短窗觀測值；不帶 --why ⇒ rc 4（反向）。
+    """`park`（無 --at）：短窗達準備門檻（判決 PARK）⇒ reset 取短窗觀測值；額度未達門檻 ⇒ rc 4（反向）。`--why` 已退役（QVD §5），見 RV-K6。
 
     租約：reset ＋120 分的 job 遠於預設 30 分租約，L1 會以 `lease_shorter_than_fire` 拒絕登記（產品判準正確：
     沙盒 job 不得活得比租約久，REQ-SE-18）；本案例據實宣告 150 分租約（≤ `LEASE_CAP`）。"""  # noqa: E501
@@ -415,10 +429,10 @@ def rv_k5(ctx: CaseContext) -> None:
         pkg = make_package(ctx, sb)
         write_quota(sb, [axis("five_hour", 30, 120)])
         no = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg))
-        ctx.check(no.returncode == 4, f"未達門檻且無 --why 應 rc 4，實得 {no.returncode} {no.stderr[-200:]}")  # noqa: E501
+        ctx.check(no.returncode == 4, f"未達門檻應 rc 4，實得 {no.returncode} {no.stderr[-200:]}")  # noqa: E501
         ctx.check(read_marker(sb.sid, sb.root / "traces") is None and not tasks_like(f"AutoSDD_HandoffSpawn_{sb.sid[:8]}_*"), "拒絕時不該留標記／排程")  # noqa: E501
-        r = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--why", "realverify K5 下一棒放不下", lease_min=K5_LEASE_MIN)  # noqa: E501
-        ctx.check(r.returncode == 0, f"--why rc={r.returncode} {r.stderr[-300:]}")
+        r = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), lease_min=K5_LEASE_MIN, park_quota=True)  # noqa: E501
+        ctx.check(r.returncode == 0, f"park rc={r.returncode} {r.stderr[-300:]}")
         mk = read_marker(sb.sid, sb.root / "traces")
         ctx.check(mk["axis"]["kind"] == "five_hour" and mk["status"] == "armed", f"標記不合：{mk}")
         reset = datetime.fromisoformat(mk["reset_at"])
@@ -430,7 +444,7 @@ def rv_k5(ctx: CaseContext) -> None:
 
 @case("RV-K6", "sessionctl_park", refs=(), sched=True)
 def rv_k6(ctx: CaseContext) -> None:
-    """`park --at`：註冊值與排程器 NextRunTime 一致；過去時刻／缺 --why ⇒ rc 2（反向）；再 park 取代舊排程不雙掛。"""  # noqa: E501
+    """`park --at`：註冊值與排程器 NextRunTime 一致；過去時刻／已退役的 --why ⇒ rc 2（反向）；再 park 取代舊排程不雙掛。"""  # noqa: E501
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
     with park_cleanup(sb):
@@ -439,11 +453,11 @@ def rv_k6(ctx: CaseContext) -> None:
         fire = datetime.fromisoformat(mk["fire_at"])
         nrt = datetime.fromisoformat(t["next_run_time"])
         ctx.check(abs((nrt - fire).total_seconds()) < 60, f"NextRunTime {nrt} 與標記 fire_at {fire} 不一致")  # noqa: E501
-        past = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(-60), "--why", "realverify K6 過去時刻")  # noqa: E501
+        past = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(-60), "--note", "realverify K6 過去時刻", park_quota=True)  # noqa: E501
         ctx.check(past.returncode == 2, f"過去時刻應 rc 2，實得 {past.returncode}")
-        nowhy = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(900))
-        ctx.check(nowhy.returncode == 2, f"--at 缺 --why 應 rc 2，實得 {nowhy.returncode}")
-        r = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(1200), "--why", "realverify K6 改期")  # noqa: E501
+        retired = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(900), "--why", "realverify K6 已退役旗標", park_quota=True)  # noqa: E501
+        ctx.check(retired.returncode == 2 and "--next-est" in retired.stderr, f"--why 已退役應 rc 2 並指路 --next-est，實得 {retired.returncode} {retired.stderr[-200:]}")  # noqa: E501
+        r = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(1200), "--note", "realverify K6 改期", park_quota=True)  # noqa: E501
         ctx.check(r.returncode == 0, f"改期 rc={r.returncode} {r.stderr[-300:]}")
         left = tasks_like(f"AutoSDD_HandoffSpawn_{sb.sid[:8]}_*")
         ctx.check(len(left) == 1 and left[0] != mk["jobs"][0]["label"], f"改期後應只剩新排程：{left}")  # noqa: E501

@@ -39,6 +39,7 @@ from .sessionctl_park import (
     run,
     trace_lines,
     tree_clean,
+    write_park_grade_quota,
 )
 
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -136,7 +137,10 @@ def new_box(ctx: CaseContext, *, mode: str = "fail", sleep: int = 60, tools: boo
 
 
 def sessionctl(sb: Sandbox, *args: str, extra_env: dict | None = None, timeout: int = 180) -> subprocess.CompletedProcess:
-    """跑沙盒內的 `sessionctl.py`（不自動授租約、不自動帶 `--claude`——本家族要精確控制）。"""
+    """跑沙盒內的 `sessionctl.py`（不自動授租約、不自動帶 `--claude`——本家族要精確控制）。
+    登記型 `park --at` 先刷新沙盒額度快取為 PARK 級（`park` 只在當下判決 PARK／HALT_WEEKLY 才登記；TTL 180 秒）。"""
+    if args[:1] == ("park",) and "--at" in args:
+        write_park_grade_quota(sb)
     return run([PY, str(sb.root / "tools" / "sessionctl.py"), *args], cwd=sb.root,
                env=ctl_env(sb, extra=extra_env), timeout=timeout)
 
@@ -154,7 +158,7 @@ def arm_park(ctx: CaseContext, sb: Sandbox, exe: Path, *, at: datetime, ctx_toke
     pkg = prep_pkg(ctx, sb, ctx_tokens=ctx_tokens, age_s=age_s)
     if grant_minutes is not None:
         ctx.grant_side_effects(sb, minutes=grant_minutes, window=False)
-    r = sessionctl(sb, "park", "--session-id", sb.sid, "--at", iso_at(at), "--why", why, "--pkg", str(pkg),
+    r = sessionctl(sb, "park", "--session-id", sb.sid, "--at", iso_at(at), "--note", why, "--pkg", str(pkg),
                    "--claude", claude or str(exe), extra_env=extra_env)
     ctx.check(r.returncode == 0, f"park rc={r.returncode} stdout={r.stdout[-300:]} stderr={r.stderr[-400:]}")
     mk = marker_of(sb)

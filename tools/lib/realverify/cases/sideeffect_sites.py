@@ -90,7 +90,7 @@ def _six_sites(ctx: CaseContext, sb, exe, pkg, tp, oid: str, at: datetime, pb: P
     old_sid, new_sid = "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"
     sb.oldwin_prefix()  # 沙盒專屬重試排程前綴：收尾由 Sandbox.cleanup 撤
     return {
-        "park": sessionctl(sb, "park", "--session-id", sb.sid, "--at", iso_at(at), "--why", "realverify SE06 登記站點", "--pkg", str(pkg),
+        "park": sessionctl(sb, "park", "--session-id", sb.sid, "--at", iso_at(at), "--note", "realverify SE06 登記站點", "--pkg", str(pkg),
                            "--claude", str(exe), extra_env=_AUTO),
         "oldwin": product_call(sb, f"import time; from lib.sessionctl import oldwin_sched; rc, cred = oldwin_sched.schedule_retry({old_sid!r}, {new_sid!r}, {str(pkg)!r}, time.time()+900); sys.exit(rc)"),
         "sentinel": run([PY, str(sb.root / "tools" / "session_resume_planner.py"), "--arm-sentinel", "--session-id", sb.sid, "--transcript", str(tp), "--claude", str(exe)],

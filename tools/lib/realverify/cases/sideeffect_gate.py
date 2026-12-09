@@ -63,7 +63,7 @@ def rv_se04(ctx: CaseContext) -> None:
     sb_b, exe_b = new_box(ctx, mode="resume_ok")
     pkg_b = prep_pkg(ctx, sb_b, ctx_tokens=resume_ctx)
     ctx.grant_side_effects(sb_b, minutes=30, window=False)
-    rb = sessionctl(sb_b, "park", "--session-id", sb_b.sid, "--at", iso_at(now() + timedelta(minutes=40)), "--why", "realverify SE04 租約短於到點",
+    rb = sessionctl(sb_b, "park", "--session-id", sb_b.sid, "--at", iso_at(now() + timedelta(minutes=40)), "--note", "realverify SE04 租約短於到點",
                     "--pkg", str(pkg_b), "--claude", str(exe_b), extra_env=_AUTO)
     ctx.check(rb.returncode == 4 and "lease_shorter_than_fire" in rb.stderr, f"(b) 應 rc 4 且 stderr 帶 lease_shorter_than_fire：rc={rb.returncode} {rb.stderr[-300:]}")
     ref = refusal(sb_b)
@@ -192,7 +192,7 @@ def rv_se10(ctx: CaseContext) -> None:
     sb2, exe2 = new_box(ctx, mode="fail")
     pkg2 = prep_pkg(ctx, sb2, ctx_tokens=resume_ctx)
     ctx.grant_side_effects(sb2, minutes=30, window=False)
-    r = sessionctl(sb2, "park", "--session-id", sb2.sid, "--at", iso_at(now() + timedelta(minutes=5)), "--why", "realverify SE10 通知開啟值", "--pkg", str(pkg2),
+    r = sessionctl(sb2, "park", "--session-id", sb2.sid, "--at", iso_at(now() + timedelta(minutes=5)), "--note", "realverify SE10 通知開啟值", "--pkg", str(pkg2),
                    "--claude", str(exe2), extra_env={**_AUTO, "AUTOSDD_DESKTOP_NOTIFY": "1"})
     ctx.check(r.returncode == 2 and "AUTOSDD_DESKTOP_NOTIFY" in r.stderr, f"通知開啟值登記應 rc 2 並點名 AUTOSDD_DESKTOP_NOTIFY：rc={r.returncode} {r.stderr[-300:]}")
     ctx.check(not tasks_like(f"AutoSDD_HandoffSpawn_{sb2.sid[:8]}_*"), "通知開啟值登記不該有新工作（登記時就失敗，不等到點）")

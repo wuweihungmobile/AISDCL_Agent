@@ -61,8 +61,11 @@ def rv_sc1(ctx: CaseContext) -> None:
         # costmodel 要 lazy import tools/lib 的 quota_policy_env，所以路徑保留到行程結束（runner 一案一行程）  # noqa: E501
         sys.path[:0] = [str(REPO / "tools"), str(REPO / "tools" / "lib")]
         from lib.sessionctl import costmodel
+        from lib.wastecensus import keep_load
         from lib.wastecensus import sections_keep as sk
-        pop = json.loads(snap.read_text(encoding="utf-8"))
+        # 快照檔的 turns 是欄式壓縮（`{"cols","rows"}`，write_population）；一律經正式讀取器
+        # 還原成逐列字典，不得自己 json.loads 後餵 sections_keep（2026-12-09 RV-SC1 TypeError 成因）
+        pop = keep_load.read_population(snap)
         rep = sk.replay_all(pop, 45.0)
         f_cost = rep["f_cost"]
         events = [g for g in sk.idle_gaps(pop["main"]) if g["cause"] == "quota_resume" and g["rew"]]

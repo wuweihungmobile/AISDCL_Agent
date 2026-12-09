@@ -23,7 +23,7 @@ from .. import fakeclaude, leases
 from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox, projects_dir, slug_of
 from . import CaseContext, case
-from .sessionctl_park import PY, get_task, install_tools, run
+from .sessionctl_park import PY, get_task, install_tools, run, write_park_grade_quota
 from .sideeffect_lib import (
     NOWIN,
     calls,
@@ -79,7 +79,8 @@ def _prepare(ctx: CaseContext, box: SimpleNamespace, ctx_tokens: int) -> Path:
 
 
 def _park(ctx: CaseContext, box: SimpleNamespace, pkg: Path, at, env_extra: dict) -> str:
-    r = run([PY, str(box.root / "tools" / "sessionctl.py"), "park", "--session-id", box.sid, "--at", iso_at(at), "--why", "realverify SE09 正式目標替身",
+    write_park_grade_quota(box)  # park 只在判決 PARK 時登記；box 的居所＝repo（root＝home）
+    r = run([PY, str(box.root / "tools" / "sessionctl.py"), "park", "--session-id", box.sid, "--at", iso_at(at), "--note", "realverify SE09 正式目標替身",
              "--pkg", str(pkg), "--claude", str(box.exe)], cwd=box.root, env=_env(box, env_extra), timeout=180)
     ctx.check(r.returncode == 0, f"正式目標登記應成功 rc={r.returncode} stderr={r.stderr[-300:]} stdout={r.stdout[-200:]}")
     ctx.check(not r.stderr.strip().replace("\n", "") or "known_model_windows" in r.stderr, f"正式目標登記不該有 stderr：{r.stderr[-300:]}")

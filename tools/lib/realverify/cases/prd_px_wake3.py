@@ -148,7 +148,7 @@ def px44(ctx: CaseContext) -> None:
         seed_session(ctx, sb3)
         pkg = make_package(ctx, sb3)
         at = iso_in(4 * 3600)  # 沙盒租約上限 LEASE_CAP＝300 分（fire 須 ≤ allow_until，D-15），故由 now＋5h 改 now＋4h；驗的仍是「等待由 OS 排程承擔」
-        r = ctl(sb3, "park", "--session-id", sb3.sid, "--at", at, "--why", "realverify PX44 紅線3/4", "--pkg", str(pkg), lease_min=300)
+        r = ctl(sb3, "park", "--session-id", sb3.sid, "--at", at, "--note", "realverify PX44 紅線3/4", "--pkg", str(pkg), lease_min=300, park_quota=True)
         ctx.check(r.returncode == 0, f"park rc={r.returncode} {r.stderr[-300:]}")
         names = tasks_like(f"AutoSDD_HandoffSpawn_{sb3.sid[:8]}_*")
         ctx.check(len(names) == 1, f"應恰有 1 支 park 排程：{names}")

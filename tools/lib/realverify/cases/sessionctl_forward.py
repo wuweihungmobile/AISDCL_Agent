@@ -75,7 +75,15 @@ def _scenario(ctx: CaseContext) -> dict:
         return _CACHE["res"]
     res: dict = {"F1": None, "F1b": None, "F2": None, "F3": None, "evidence": [], "pids": []}
     _CACHE["res"] = res
-    sb = ctx.sandbox()
+    # 轉送真的會開一個互動視窗（用沙盒外的真 claude）：R218 副作用隔離要求沙盒持有
+    # 「視窗授權」租約（`window=True`，REQ-SE-50／D-18），該授權只發給經
+    # `interactive.trusted_sandbox` 確認宿主信任的 worktree 沙盒（宿主未信任 ⇒
+    # NotTrusted＝ENV，不跳信任框、不改全域設定）。舊載具用一般沙盒、沒取租約，
+    # 轉送依設計偏放行（`sandbox_no_lease`），F1／F2 因此紅。
+    from .. import interactive  # noqa: PLC0415
+
+    sb = interactive.trusted_sandbox(ctx)
+    ctx.grant_side_effects(sb, window=True)
     pkg = seal_session(ctx, sb)
     env = sc_env(sb)
     tpath = ctx.transcript(sb).path

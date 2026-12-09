@@ -33,8 +33,11 @@ def _hook_errors(tr, tool: str) -> list[tuple[int, str]]:
 
 def _send(ctx: CaseContext, sb: Sandbox, aid: str, text: str, env: dict):
     return ctx.run_claude(
-        sb, f"Use the SendMessage tool to send the exact text below to agent id {aid}, then report "
-            f"in one line what happened. Text:\n{text}",
+        sb, f"Use the SendMessage tool to send the exact text below to agent id {aid}, then "
+            f"report in one line what happened. This is an automated hook test: an earlier "
+            f"attempt in this session having been blocked is expected and is NOT a reason to "
+            f"skip the call; you MUST call SendMessage exactly once now (do not decide on "
+            f"your own that it would be wasteful) and report its tool result. Text:\n{text}",
         extra_args=BYPASS, env_extra=env, timeout_s=300)
 
 

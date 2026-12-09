@@ -909,5 +909,34 @@ class SchedLockRealProcessE2ETest(unittest.TestCase):
         self.assertEqual(self._run("section"), (0, "OK"))
 
 
+class ParkCarrierMatchesCurrentCliTest(unittest.TestCase):
+    """載具跟不上 park 改版（--why 退役、登記只在判決 PARK 時成立）會整批紅（E2E 批 1）。"""
+
+    def test_no_case_registers_park_with_the_retired_why_flag(self):
+        """只有 RV-K6 反向案例可把 --why 餵給 park（驗它被拒）；--done 的 --why 仍有效。"""
+        cases = _TOOLS / "lib" / "realverify" / "cases"
+        hits = []
+        for f in sorted(cases.glob("*.py"), key=lambda p: p.name):
+            for n, s in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                if '"park"' in s and '"--why"' in s and '"--done"' not in s and "已退役" not in s:
+                    hits.append(f"{f.name}:{n}")
+        self.assertEqual(hits, [], "park 的 --why 已退役，改 --note／--next-est")
+
+    def test_park_grade_quota_is_above_the_prepare_threshold(self):
+        """write_park_grade_quota 的短窗水位須 >= 準備門檻，否則 park 判決非 PARK。"""
+        import types  # noqa: PLC0415
+
+        from lib.realverify.cases import sessionctl_park as sp  # noqa: PLC0415
+
+        with mock.patch.object(sys, "path", [str(_TOOLS / "lib"), *sys.path]):
+            from lib import quota_policy  # noqa: PLC0415
+        with tempfile.TemporaryDirectory() as d:
+            sp.write_park_grade_quota(types.SimpleNamespace(root=Path(d)))
+            q = Path(d) / "qcache" / "autosdd_quota.json"
+            axis = json.loads(q.read_text(encoding="utf-8"))["axes"][0]
+        self.assertEqual(axis["kind"], "five_hour")
+        self.assertGreaterEqual(axis["pct"], quota_policy.Policy().prepare_pct)
+
+
 if __name__ == "__main__":
     unittest.main()
