@@ -556,8 +556,8 @@ class RealProcessE2E(_Fs):
         """OI-20261209-007／-009 的真行程重放：原文擋封存、沙盒 OIR 無 open 事件；改寫後放行。"""
         repo = sandbox_git_repo(self.tmp / "rp")
         # 沙盒 OIR 要真能 open（缺協定參數檔時 open rc 3，下面「無 open 事件」會是空洞斷言）
-        shutil.copytree(_REPO / "docs" / "06_quality" / "OpenItems_Protocol",
-                        repo / "docs" / "06_quality" / "OpenItems_Protocol")
+        src = _REPO / "docs" / "06_quality" / "OpenItems_Protocol"  # 唯讀來源；寫入目的在沙盒
+        shutil.copytree(src, repo / "docs" / "06_quality" / "OpenItems_Protocol")
         pkg, _ = self.build_pkg(repo)
         sections = {h: f"內容 `cmd` {i}" for i, h in enumerate(handoff.SECTIONS)}
         sections["## 提示對帳"] = "#1-#3 已答"

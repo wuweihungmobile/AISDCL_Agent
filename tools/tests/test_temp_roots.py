@@ -12,12 +12,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 _REPO = Path(__file__).resolve().parents[2]
 _LIB = _REPO / "tools" / "lib"
 sys.path.insert(0, str(_LIB))
+import endurance_env  # noqa: E402
 import temp_roots as tr  # noqa: E402
 
 _CHILD = (
@@ -78,10 +79,13 @@ class ConfiguredRootDecidesLocationTest(unittest.TestCase):
 
 class FenceLandsUnderConfiguredRootTest(unittest.TestCase):
     def test_outermost_fence_uses_configured_root_and_nested_stays_inside(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td) / "cfg"
+        # 「最外層」前提：子行程的 TEMP 系列不得落在全套 runner 自己的圍籬內（否則判成巢狀）
+        fenced = endurance_env.fenced_root()
+        with tempfile.TemporaryDirectory(dir=fenced.parent if fenced else None) as td:
+            root, plain = Path(td) / "cfg", Path(td)
+            temps = dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(plain))
             outer_parent, outer_actual, inner_parent, inner_actual = _child(
-                _FENCE_CHILD, {tr.TEST_TMP_ROOT_ENV: str(root)})
+                _FENCE_CHILD, {tr.TEST_TMP_ROOT_ENV: str(root), **temps})
             self.assertEqual(Path(outer_parent), root)
             self.assertEqual(Path(outer_actual), root)
             # 巢狀：內層建在外層隔離根之內，而不是跳回設定根
@@ -134,9 +138,10 @@ class DriveRootCensusTest(unittest.TestCase):
 
     def test_windows_roots_include_the_repo_and_system_drives(self) -> None:
         """各平台都跑：以 platform 縫模擬 Windows（勘誤 E-78 同型，不 skip）。"""
-        env = {"SystemDrive": "Q:"}
+        env, repo = {"SystemDrive": "Q:"}, str(PureWindowsPath("R:/"))
         with mock.patch.object(tr.sys, "platform", "win32"), mock.patch.dict(tr.os.environ, env):
-            self.assertEqual({str(p).lower() for p in tr.drive_roots("R:\\")}, {"r:\\", "q:\\"})
+            got = {str(p).lower() for p in tr.drive_roots(repo)}
+        self.assertEqual(got, {str(PureWindowsPath(d)).lower() for d in ("R:/", "Q:/")})
 
 
 class AutopilotWorkAreasUseTheSingleCriterionTest(unittest.TestCase):

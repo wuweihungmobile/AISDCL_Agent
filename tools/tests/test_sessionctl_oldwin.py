@@ -1168,7 +1168,7 @@ def _user_notification(tool_use_id: str, task_id: str, status: str, *, origin: b
 
 
 class OI022UserCarriedNotificationTest(Base):
-    """OI-20261209-022（掌舵者 2026-12-09「為何舊視窗沒有自動關閉」）：`tools/lib/sessionctl/oldwin.py`
+    """OI-20261209-022（掌舵者 12-09 問舊視窗為何沒自動關閉）：`tools/lib/sessionctl/oldwin.py`
     的 `bg_shells` 經 `tools/lib/sessionctl/rosterscan.py::notification_text` 認完成通知。harness 在
     主控閒置時把通知寫成 `user` 記錄（`origin.kind=task-notification`）；漏認時已結束的 merge shell
     被判仍在跑，舊視窗重試三次後放棄。人貼的同字樣 `user` 記錄沒有 origin，仍不得放行（防偽）。"""
