@@ -15,7 +15,7 @@ import re
 import subprocess
 import tempfile
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -125,7 +125,10 @@ def rv_se09(ctx: CaseContext) -> None:
         ctx.check("<EndBoundary>" not in task_xml(label), f"({tag}) 正式目標的工作 XML 不該有 EndBoundary（MU-SE-07）")
     args_c = (get_task(lc) or {}).get("arguments", "")
     ctx.check("AUTOSDD_DESKTOP_NOTIFY" not in args_c and "AUTOSDD_SENTINEL_OFF" not in args_c, f"(c) Arguments 不該含通知／哨兵鍵（不合法值不轉送）：{args_c[:400]}")
-    watch_no_window(ctx, [a, b, c], at + timedelta(seconds=75))
+    # 到點＝排程器自報的 NextRunTime（R218 Q3 起＝`--at`＋備援寬限），不是 `--at` 本身；取三支最晚者再＋75s
+    fires = [datetime.fromisoformat(t["next_run_time"]) for t in (get_task(x) for x in (la, lb, lc)) if t and t.get("next_run_time")]
+    ctx.check(len(fires) == 3, f"三支 park 工作都應有 NextRunTime：{fires}")
+    watch_no_window(ctx, [a, b, c], max([at, *fires]) + timedelta(seconds=75))
     left = wait_gone([la, lb, lc], 90)
     ctx.check(not left, f"到點後工作應自拆：{left}")
     for tag, box in (("a", a), ("c", c)):
