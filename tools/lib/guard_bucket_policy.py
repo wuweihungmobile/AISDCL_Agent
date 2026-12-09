@@ -416,8 +416,13 @@ _FROZEN_SHRINK_ONLY_BUCKET_LINES: dict[str, int] = {
     # 自檢，受測對象就是該檔自己）與 test_selfimproving_fourq_model.py 的 TestSopRole（受測
     # 為測試夾具 _selfimproving_p5_fixtures.py 的判準函式），守自己＝只能是 guard_self、無法
     # 移出。值取自當回合 `guard_layer_bucket_census.py --grain chunk` 實測（exclusive）。
-    "prose": 5253,
-    "guard_self": 3416,
+    # 🔴 OI-20261209-013／011、OI-20261210-002 三支合併收尾單人窗口（主控裁定，2026-12-10）：
+    # prose 5253→5252 實測、guard_self 3416→3446（+30）——新 chunk 為 test_platform_neutral_paths.py
+    # 的 TestVenvLauncherChildIsNotKilledViaLauncher（51 行；AST 掃 tools/tests/*.py 的 venv 啟動器
+    # 殺子行程形態，守測試衛生＝只能是 guard_self，與上列 DEF-200-476 圍籬鎖同判例），其餘
+    # guard_self chunk 淨減 21。值取自當回合 `guard_layer_bucket_census.py --grain chunk` 實測。
+    "prose": 5252,
+    "guard_self": 3446,
 }
 
 #: 棘輪吃的粒度與估計量。寫成常數而不是散文，是為了讓 probe 與棘輪不可能各讀一種
