@@ -626,7 +626,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 704,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10569,
+    "test_adr_xplat001_c1c2_lock.py": 10581,
     "test_apply_lock.py": 475,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -795,7 +795,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_sessionctl_park_route.py": 327,
     "test_sessionctl_parkprobe.py": 759,
     "test_sessionctl_premium.py": 161,
-    "test_sessionctl_quota_fence.py": 82,
+    "test_sessionctl_quota_fence.py": 86,
     "test_sessionctl_quotawall.py": 1094,
     "test_sessionctl_quotawall_q4.py": 494,
     "test_sessionctl_qv.py": 1692,
@@ -3893,6 +3893,12 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "以額度縫注入低水位，不再依賴執行當下的真實額度；真實額度在 PARK 帶時曾讓合入基線"
      "與候選同紅），加本檔自身漂移，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 "
      "R214 標記行；受測＝tools/lib/sessionctl/controlfacts.py 的 S 縫。"),
+    ("R214", 207221, 207237, +16,  # round-label-ok rosterfence
+     "[非淨減法輪][回歸鎖軌已滿軌上限，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE "
+     "的R214 名冊列承接] 同標籤第一百四十三列（OI-20261209-005：額度圍籬測試隔離真名冊"
+     "在飛數；主控有背景代理在飛時曾把圍籬內判決推成 NODISPATCH 而擋推送），"
+     "加本檔自身漂移，逐檔清單見 CrossPlatform_R145_Scan_Findings.md 尾端 "
+     "R214 標記行；受測＝tools/lib/sessionctl/ruling_io.py 的 _file_live。"),
 )
 
 
@@ -3994,7 +4000,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (78709, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (78725, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4152,6 +4158,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百四十列（ciclose，OI-20261209-005：推送後 CI 紅閉環收尾）+2618＝78667。"
         "第一百四十一列（cirepair，OI-20261209-005：CI 紅閉環合入前修復）+20＝78687。"
         "第一百四十二列（quotaseam，OI-20261209-005：switchplan 測試額度縫隔離）+22＝78709。"
+        "第一百四十三列（rosterfence，OI-20261209-005：額度圍籬測試隔離真名冊）+16＝78725。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -4961,6 +4968,10 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
      "switchplan 測試額度縫隔離：回歸鎖軌本輪已申報至上限，"
      "本列申報 0、全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md "
      "尾端 R214 標記行。"),
+    ("R214", 0,  # round-label-ok rosterfencelane
+     "額度圍籬測試隔離真名冊：回歸鎖軌本輪已申報至上限，"
+     "本列申報 0、全額歸主軌（由 R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings.md "
+     "尾端 R214 標記行。"),
 )
 
 #: 生效輪次＝落地輪（R116）之後的下一輪。**只准調大**——它閘的是一條**減免軌**： round-label-ok
@@ -5136,10 +5147,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 489
+_REPIN_LOG_FROZEN_PREFIX_LEN = 490
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "fb8d76d878a02e198e0deb5af5e0543010920f75b7da7511b4bf418e672cdf18")
+    "1998330e4cabde63e2394002037f30338148c3fcc4e25133187add12f424e754")
 
 
 def repin_log_history_digest(
@@ -5471,6 +5482,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "c7852360413f", "9e778f69dbb5", "DEF-200-586"),  # round-label-ok ciclosedger
     ("R214", "9e778f69dbb5", "b9bbd84fc7b4", "DEF-200-586"),  # round-label-ok cirepairledger
     ("R214", "b9bbd84fc7b4", "fb8d76d878a0", "DEF-200-586"),  # round-label-ok quotaseamledger
+    ("R214", "fb8d76d878a0", "1998330e4cab", "DEF-200-586"),  # round-label-ok rosterfenceledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

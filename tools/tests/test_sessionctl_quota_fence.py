@@ -53,6 +53,10 @@ class _ExternalWaitReset:
         outer.start()
         self.addCleanup(outer.stop)
         super().setUp()
+        # 在飛數（真名冊）也是外部狀態：代理在飛時曾推成 NODISPATCH（12-09 推送假紅）
+        live = mock.patch.object(ruling_io, "_file_live", lambda *_a, **_k: (0, False))
+        live.start()
+        self.addCleanup(live.stop)
 
     def assert_calm(self) -> None:
         action = ruling_io.cached(sid="", now=datetime.now().astimezone()).ruling.action
