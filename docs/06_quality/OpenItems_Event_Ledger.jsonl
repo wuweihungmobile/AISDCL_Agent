@@ -659,3 +659,4 @@
 {"ev":"attempt","id":"OI-20261120-005","by":"driver:AutoSDD_OpenItem_OI-20261120-005_202612090631","ts":"2026-12-09T06:31:02+08:00","n":2,"result":"deferred","drive_seq":651,"reason":"interactive"}
 {"ev":"drive","id":"OI-20261120-005","by":"driver:OI-20261120-005","ts":"2026-12-09T06:31:02+08:00","task":"AutoSDD_OpenItem_OI-20261120-005_202612091232","credential":"2026/12/9 下午 12:32:00","at":"2026-12-09T12:32:00+08:00"}
 {"ev":"close","id":"OI-20261209-007","by":"sid:0fa05f9f-98a3-4ac2-afc7-46e9e538857a","evidence":"誤立案：handoff 解析器把交接包〈未完成〉第 5 條指路句『既有積壓見 backlog』當成工作項；非工作，原積壓各自已在 OIR","ts":"2026-12-09T07:39:58+08:00"}
+{"ev":"close","id":"OI-20261206-002","by":"sid:0fa05f9f-98a3-4ac2-afc7-46e9e538857a","evidence":"9c87d026：RealVerify 帳 2026-12-08T18:09:51Z family=autoswitch 列含 RV-AS22～RV-AS31 實跑結果，失敗／缺環境欄只有 RV-AS15、RV-AS17、RV-SUP02、RV-SUP03（不含 22～31）","ts":"2026-12-09T07:41:19+08:00"}
