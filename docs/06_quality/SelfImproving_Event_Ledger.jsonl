@@ -290,3 +290,5 @@
 {"seq":290,"t":"2026-12-09T07:37:59+08:00","kind":"fourq.review","by":"fourq-reviewer","run":"RUN-SI-022","path":"docs/06_quality/SelfImproving_Proposals/_fourq/RUN-SI-022.md","sha256":"sha256:7cd4203a3604672fd822e08aa2c2a1a3b4f4cdfc7d5c1698e342423ce2e49dfc","q1":1,"q2":1,"q3":1,"q4":1,"gaps":0,"qhits":"0,0","loop":"M1=NE(no-evaluable-window);M4=read(0);M5a=NE(sample-below-w-min);M5b=NE(sample-below-w-min)"}
 {"seq":291,"t":"2026-12-09T07:45:02+08:00","kind":"run.close","by":"patrol","run":"RUN-SI-022","no_event":true}
 {"seq":292,"t":"2026-12-09T21:00:06+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-09T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:00 落在黑窗 ['21:00-01:30']"}
+{"seq":293,"t":"2026-12-10T01:30:06+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-09T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=PARK acct=eaf5241f6fe2 win=2026-12-10T02:19:59+08:00 wk=none cap=0 measured_at=2026-12-10T01:30:03+08:"}
+{"seq":294,"t":"2026-12-10T02:30:05+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-09T21:00:00+08:00","reason":"other-driver","detail":"近 30 分鐘內有對話記錄"}

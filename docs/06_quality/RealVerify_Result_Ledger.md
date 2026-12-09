@@ -614,3 +614,5 @@
 | 2026-12-09T15:51:54Z | RV-PR1 | fail | 1 | RV-PR1 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PR1_20261209T235144 | 31 | RV-PR1 | 5c46a6c46bc0035d |
 | 2026-12-09T15:52:26Z | RV-PR2 | fail | 1 | RV-PR2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-PR2_20261209T235216 | 32 | RV-PR2 | cd387579f6b8db40 |
 | 2026-12-09T15:52:43Z | RV-UI1 | env | 1 | RV-UI1 | ENV-MISSING RV-UI1 | 17 | RV-UI1 | 4b345a5a422126e8 |
+| 2026-12-09T16:39:44Z | RV-UI1 | env | 1 | RV-UI1 | ENV-MISSING RV-UI1 | 15 | RV-UI1 | 4432e9b6cfb58d0c |
+| 2026-12-09T17:09:04Z | RV-KW8 | pass | 1 | - | tier=1h; shared_prefix_cache_read=14970；對照組 cache_creation=25415; touched_cache_read=40320／前一回合 40387＝1.00; control_cache_read=14970／40307＝0.37; waits_seconds=6000（[2700, 1500, 1800]） | 6029 | RV-KW8 | d3713cd4cd9ccb4e |

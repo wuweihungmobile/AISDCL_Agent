@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 75**｜PASS 126
+條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 73**｜PASS 128
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -74,7 +74,7 @@
 | C02 | REQ-SS-02 | — | — | — | 例外(decision_retired) |
 | C03 | REQ-SS-03 | RV-KW1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-KW6 | 2026-11-19T10:55:20Z RV-KW6 | pass |  |
-| C03b | REQ-SS-03 | RV-KW8 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| C03b | REQ-SS-03 | RV-KW8 | 2026-12-09T17:09:04Z RV-KW8 | pass | PASS |
 | C04 | REQ-SS-04 | RV-KW1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 | C05 | REQ-SS-05 | RV-C4 | 2026-11-19T08:06:00Z RV-C4 | pass | PASS |
 | C06 | REQ-SS-06 | RV-KW5 | 2026-12-09T15:45:02Z RV-KW5 | pass | PASS |
@@ -210,7 +210,7 @@
 |  |  | RV-WP27 | 2026-11-21T06:23:11Z RV-WP27 | pass |  |
 | REQ-WP-43 | TCS-WorkProgress REQ-WP-43 | RV-WP27 | 2026-11-21T06:23:11Z RV-WP27 | pass | PASS |
 | REQ-WP-44 | TCS-WorkProgress REQ-WP-44 | RV-WP09 | 2026-11-21T01:44:09Z RV-WP09 | pass | PASS |
-| REQ-WP-45 | TCS-WorkProgress REQ-WP-45 | RV-KW8 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-WP-45 | TCS-WorkProgress REQ-WP-45 | RV-KW8 | 2026-12-09T17:09:04Z RV-KW8 | pass | PASS |
 | REQ-WP-46 | TCS-WorkProgress REQ-WP-46 | RV-KW9 | — | 無有效帳列 | 未PASS |
 | REQ-WP-47 | TCS-WorkProgress REQ-WP-47 | RV-IL1 | 2026-11-20T02:58:30Z RV-IL1 | pass | PASS |
 | REQ-WP-48 | TCS-WorkProgress REQ-WP-48 | RV-WP13 | 2026-11-21T06:11:29Z RV-WP13 | pass | PASS |
