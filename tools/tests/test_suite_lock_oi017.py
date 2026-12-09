@@ -17,7 +17,10 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _platform_helpers import usable_bash_for_fixture  # noqa: E402
+from _platform_helpers import (
+    stdlib_child_python,  # noqa: E402
+    usable_bash_for_fixture,  # noqa: E402
+)
 
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = REPO / "tools"
@@ -34,6 +37,7 @@ def log(what):
         f.write(f"{os.environ['T_TAG']} {what} {time.time()}\\n")
 
 def fake_main():
+    log(f"pid{os.getpid()}")  # 握手：測試端核對 Popen.pid 就是這個真直譯器（OI-20261209-013）
     log("start")
     if os.environ.get("T_NEST"):
         env = dict(os.environ, T_NEST="", T_TAG=os.environ["T_TAG"] + "-nested")
@@ -75,8 +79,9 @@ class SuiteLockE2ETestCase(unittest.TestCase):
                    AUTOSDD_SUITE_LOCK_PATH=str(self.lock),
                    AUTOSDD_SUITE_LOCK_NOTE_SEC="0.5", PYTHONUTF8="1")
         env.update(extra)
+        # 只用標準庫 ⇒ 基底直譯器（venv 啟動器的孫行程 kill 後仍握鎖檔，OI-20261209-013）
         proc = subprocess.Popen(
-            [sys.executable, str(self.script)], env=env, stdout=subprocess.PIPE,
+            [stdlib_child_python(), str(self.script)], env=env, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         self.procs.append(proc)
         return proc
@@ -113,6 +118,7 @@ class SuiteLockE2ETestCase(unittest.TestCase):
     def test_killed_holder_is_taken_over_not_deadlocked(self) -> None:
         first = self._spawn("A", T_HOLD="120")
         self._wait_event("A:start")
+        self.assertIn(f"A:pid{first.pid}", self._events(), "持鎖者須是直接子行程")
         first.kill()
         first.communicate(timeout=30)
         self.assertTrue(self.lock.exists(), "被殺的持鎖者留下殘鎖才是要測的情境")

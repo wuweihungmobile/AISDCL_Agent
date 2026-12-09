@@ -25,6 +25,7 @@ sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from _platform_helpers import kill_process_tree  # noqa: E402
 from test_openitems_drive import (  # noqa: E402
     OK_PACE,
     RV_CHECK,
@@ -41,7 +42,6 @@ from lib.openitems import drive, driver_run, gate, liveness, throttle  # noqa: E
 from lib.openitems import ledger as oi_ledger  # noqa: E402
 from lib.openitems import params as oi_params  # noqa: E402
 from lib.openitems.fold import fold  # noqa: E402
-from lib.realverify.sandbox import kill_tree  # noqa: E402
 
 ITEM = "OI-20261119-001"
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -423,7 +423,7 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
             [sys.executable, str(launcher), str(_REPO), str(root), item_id, task], env=env,
             cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             creationflags=_NO_WINDOW, start_new_session=os.name != "nt")
-        self.addCleanup(lambda: (kill_tree(proc), proc.communicate()))
+        self.addCleanup(lambda: (kill_process_tree(proc), proc.communicate()))
         path = oi_params.ledger_path(root)
         deadline = time.monotonic() + 60
         started = None
@@ -444,7 +444,7 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
                 else ["kill", "-9", str(case)])
         subprocess.run(argv, capture_output=True, creationflags=_NO_WINDOW,  # noqa: S603
                        check=False)
-        kill_tree(proc)
+        self.assertEqual(kill_process_tree(proc), [], "驅動器行程樹須全數結束")
         rows = oi_ledger.read_events(path)[0]
         self.assertEqual(rows[-1]["ev"], "start", "缺陷重現：被殺後帳本停在 start、沒有 attempt")
         later = datetime.now().astimezone()

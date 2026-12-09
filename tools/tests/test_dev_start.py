@@ -32,6 +32,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _platform_helpers import spawn_stdlib_sleeper  # noqa: E402
+
 import dev_start  # noqa: E402
 
 # R68：`tools/lib/` 由 dev_start 自己 insert 進 sys.path，故此處經它取得同一個模組
@@ -654,8 +656,7 @@ class TestAcquireBootstrapLockPartialAliveMiddleState(DevStartTestCase):
             dead_pid = os.getpid() + 100000
             while dev_start._pid_alive(dead_pid):
                 dead_pid += 1
-            alive_proc = subprocess.Popen(
-                [sys.executable, "-c", "import time; time.sleep(5)"])
+            alive_proc = spawn_stdlib_sleeper(5)
             try:
                 lock_file.write_text(json.dumps([dead_pid, alive_proc.pid]),
                                       encoding="utf-8")
@@ -670,6 +671,7 @@ class TestAcquireBootstrapLockPartialAliveMiddleState(DevStartTestCase):
             finally:
                 alive_proc.kill()
                 alive_proc.wait()
+                alive_proc.stdout.close()
 
     def test_all_dead_in_list_is_cleared_and_acquired_for_contrast(self):
         """對照組：清單中全部 PID 皆死透時，才應被視為真正陳舊、可清除重新
@@ -1407,7 +1409,7 @@ class TestOrphanChildLockRegression(DevStartTestCase):
     def test_peek_reflects_real_child_process_lifetime(self):
         with tempfile.TemporaryDirectory() as td:
             lock_file = Path(td) / ".dev_start.lock"
-            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)"])
+            proc = spawn_stdlib_sleeper(2)
             pid = proc.pid
             try:
                 lock_file.write_text(str(pid), encoding="utf-8")
@@ -1485,7 +1487,7 @@ class TestOrphanChildLockRegression(DevStartTestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             lock_file = root / ".dev_start.lock"
-            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)"])
+            proc = spawn_stdlib_sleeper(2)
             shape_calls = []
             bootstrap_calls = []
             try:

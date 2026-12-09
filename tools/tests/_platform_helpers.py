@@ -27,10 +27,12 @@ Guard_Line_History_2.md〈R186 淨減法搬遷〉§1。  round-label-ok
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path, PureWindowsPath
 
@@ -466,3 +468,92 @@ def strip_ps_comments(text: str) -> str:
             cut = cut.rstrip()
         out.append(cut)
     return "\n".join(ln for ln in out if ln.strip())
+
+# ── OI-20261209-013：測試起「直譯器子行程」的共用輔助（venv 啟動器孫行程）─────────────────────
+# 成因：Windows venv 的 `Scripts\python.exe` 是啟動器，真直譯器是它的子行程；
+# `kill()`＋`wait()` 只等到啟動器，孫行程非同步收掉、期間仍握著暫存檔 ⇒ 清理 WinError 32。
+# 兩條正解：子行程只用標準庫 ⇒
+# `stdlib_child_python()`（基底直譯器）＋握手斷言；需要 venv 套件 ⇒ 清理走 `kill_process_tree()`。
+# 機械鎖＝test_platform_neutral_paths.py::TestVenvLauncherChildIsNotKilledViaLauncher。
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def stdlib_child_python() -> str:
+    """基底直譯器（`pyvenv.cfg` home；非 venv 時即 `sys.executable`）。只准給只用標準庫的子行程。"""
+    return getattr(sys, "_base_executable", None) or sys.executable
+
+
+def spawn_stdlib_sleeper(seconds: float, **popen_kwargs) -> subprocess.Popen:
+    """起睡 `seconds` 秒的基底直譯器，握手斷言 `Popen.pid` 就是它自報的 pid。stdout 歸本函式。"""
+    code = f"import os, time; print(os.getpid(), flush=True); time.sleep({seconds})"
+    kwargs = {"creationflags": _NO_WINDOW, **popen_kwargs,
+              "stdout": subprocess.PIPE, "encoding": "utf-8"}
+    proc = subprocess.Popen([stdlib_child_python(), "-c", code], **kwargs)  # noqa: S603
+    printed = int(proc.stdout.readline())
+    if printed != proc.pid:
+        proc.kill()
+        proc.wait()
+        raise AssertionError(f"不是直接子行程：Popen.pid={proc.pid} 自報 pid={printed}")
+    return proc
+
+
+def descendant_pids(root_pid: int) -> list[int]:
+    """`root_pid` 的後代 pid（Windows ToolHelp 快照；根已死也找得到孤兒）。非 Windows 回空表。"""
+    if os.name != "nt":
+        return []
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    class _Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG),
+                    ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snap = api.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snap in (None, wintypes.HANDLE(-1).value):
+        return []
+    kids: dict[int, list[int]] = {}
+    try:
+        entry = _Entry()
+        entry.dwSize = ctypes.sizeof(_Entry)
+        more = api.Process32FirstW(wintypes.HANDLE(snap), ctypes.byref(entry))
+        while more:
+            kids.setdefault(entry.th32ParentProcessID, []).append(entry.th32ProcessID)
+            more = api.Process32NextW(wintypes.HANDLE(snap), ctypes.byref(entry))
+    finally:
+        api.CloseHandle(wintypes.HANDLE(snap))
+    found: list[int] = []
+    todo = [root_pid]
+    while todo:
+        for kid in kids.get(todo.pop(), []):
+            if kid not in found and kid != root_pid:
+                found.append(kid)
+                todo.append(kid)
+    return found
+
+
+def kill_process_tree(proc: subprocess.Popen, *, timeout: float = 15.0) -> list[int]:
+    """殺 `proc` 整棵行程樹並等本人與所有後代真的結束；回逾時仍活著的 pid（空表＝乾淨）。
+    Windows：先拍後代快照、`taskkill /T /F`、再以 `proc_identity.pid_alive` 逐一判活。"""
+    import proc_identity  # noqa: PLC0415  # tools/lib 的單一判活實作
+
+    descendants = descendant_pids(proc.pid)
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],  # noqa: S603,S607
+                       capture_output=True, creationflags=_NO_WINDOW, check=False)
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    proc.wait(timeout=timeout)
+    deadline = time.monotonic() + timeout
+    alive = list(descendants)
+    while alive and time.monotonic() < deadline:
+        alive = [pid for pid in alive if proc_identity.pid_alive(pid)]
+        if alive:
+            time.sleep(0.05)
+    return alive

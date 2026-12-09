@@ -25,7 +25,11 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
 import quota_meter  # noqa: E402
 import sentinel_lifecycle as SL  # noqa: E402
-from _platform_helpers import hermetic_quota_env, no_claude_procs_child_env  # noqa: E402
+from _platform_helpers import (  # noqa: E402
+    hermetic_quota_env,
+    kill_process_tree,  # noqa: E402
+    no_claude_procs_child_env,
+)
 
 from lib.sessionctl import holder, supervise, watch, watchlock  # noqa: E402
 
@@ -222,7 +226,7 @@ class RealProcessSmoke(_Fence):
         """WHY：端到端驗 A3——第二支 rc 0＋duplicate、第一支心跳不受影響；殺第一支後可接手。"""
         self._seed_low_quota()
         first = self._spawn()
-        self.addCleanup(lambda: first.poll() is None and first.kill())
+        self.addCleanup(lambda: kill_process_tree(first))
         first_pid = self._wait_beat(set())
         self.addCleanup(_kill, first_pid)
         second = subprocess.run(
@@ -234,14 +238,12 @@ class RealProcessSmoke(_Fence):
         self.assertEqual(second.stdout.strip().splitlines()[-1], "WATCH_VERDICT=duplicate n=0")
         self.assertTrue(watch.heartbeat_path(SID, first_pid).exists())  # 第二支沒刪第一支的心跳
         self.assertEqual(watchlock.read(SID)["pid"], first_pid)
-        first.kill()
-        _kill(first_pid)
-        first.wait(timeout=20)
+        self.assertEqual(kill_process_tree(first), [], "第一支 watch 的行程樹須全數結束")
         end = time.time() + 20
         while time.time() < end and holder.pid_alive(first_pid):
             time.sleep(0.2)
         third = self._spawn()
-        self.addCleanup(lambda: third.poll() is None and third.kill())
+        self.addCleanup(lambda: kill_process_tree(third))
         third_pid = self._wait_beat({first_pid})  # 第一支被殺（鎖陳舊）後，新的一支可正常運作
         self.addCleanup(_kill, third_pid)
         self.assertEqual(watchlock.read(SID)["pid"], third_pid)

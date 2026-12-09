@@ -391,7 +391,10 @@ class WakeBudgetTest(_Base):
     同一 sid 不會被兩個行程各叫醒一次（M-WB2：舊 session 14 天 21 次重複叫醒）。"""
 
     def _foreign_holder(self, *, start: str | None = None) -> int:
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        from _platform_helpers import spawn_stdlib_sleeper  # noqa: PLC0415
+
+        proc = spawn_stdlib_sleeper(120)  # 基底直譯器＋握手（OI-20261209-013）
+        self.addCleanup(proc.stdout.close)
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
         target = holder.path(SID, write=True)

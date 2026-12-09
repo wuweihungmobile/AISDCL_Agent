@@ -860,8 +860,10 @@ class R217RealProcessTreeTest(unittest.TestCase):
     def _spawn(self, code: str):
         import subprocess  # noqa: PLC0415
 
-        proc = subprocess.Popen(
-            [sys.executable, "-c", code],
+        from _platform_helpers import stdlib_child_python  # noqa: PLC0415
+
+        proc = subprocess.Popen(  # 只用標準庫 ⇒ 基底直譯器：樹根就是真直譯器（OI-20261209-013）
+            [stdlib_child_python(), "-c", code],
             stdout=subprocess.PIPE,
             text=True,
             encoding="utf-8",
@@ -873,18 +875,9 @@ class R217RealProcessTreeTest(unittest.TestCase):
 
     @staticmethod
     def _reap(proc) -> None:
-        import subprocess  # noqa: PLC0415
+        from _platform_helpers import kill_process_tree  # noqa: PLC0415
 
-        if sys.platform == "win32" and proc.poll() is None:  # 只砍自己開的 pid 的樹
-            subprocess.run(
-                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                capture_output=True,
-                check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait(timeout=10)
+        kill_process_tree(proc, timeout=10)  # 只砍自己開的 pid 的樹，並等後代真的結束
         proc.stdout.close()
 
     def test_a_real_tree_dies_leaf_first_and_a_bystander_survives(self) -> None:
@@ -951,19 +944,11 @@ class R217RealSleeperIsNeverKilledTest(Base):
     sleeper 全程活著。非 Windows 取不到 handle ⇒ 以平台理由拒絕，同樣不砍（兩個分支都斷言）。"""
 
     def _sleeper(self):
-        import subprocess  # noqa: PLC0415
 
-        code = "import time; print(1, flush=True); time.sleep(120)"
-        proc = subprocess.Popen(
-            [sys.executable, "-c", code],
-            stdout=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+        from _platform_helpers import spawn_stdlib_sleeper  # noqa: PLC0415
+
+        proc = spawn_stdlib_sleeper(120, errors="replace")  # 基底直譯器＋握手（OI-20261209-013）
         self.addCleanup(lambda: (proc.kill(), proc.wait(timeout=10), proc.stdout.close()))
-        proc.stdout.readline()
         api = winproc.WinApi()
         handle = api.open(proc.pid)
         born = api.created(handle)

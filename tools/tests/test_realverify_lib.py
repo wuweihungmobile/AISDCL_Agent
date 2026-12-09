@@ -843,9 +843,10 @@ class SchedLockScopeTest(unittest.TestCase):
 
 
 _SOAK_SRC = """
-import sys, time
+import os, sys, time
 sys.path.insert(0, sys.argv[1])
 from lib.realverify import sched
+print(os.getpid(), flush=True)  # 握手：Popen.pid 必須就是真直譯器（OI-20261209-013）
 mode, soak = sys.argv[2], float(sys.argv[3])
 if mode == "case":  # 舊行為：整案持鎖
     with sched.sched_lock():
@@ -885,9 +886,14 @@ class SchedLockRealProcessE2ETest(unittest.TestCase):
         env = dict(os.environ, TEMP=tmp, TMP=tmp, TMPDIR=tmp)
         env[sched.LOCK_TIMEOUT_ENV] = str(self.TIMEOUT)
         lock = Path(tmp) / "AutoSDD_RV_sched.lock"
-        soak = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-c", _SOAK_SRC, str(_TOOLS), mode, str(self.SOAK)], env=env)
+        from _platform_helpers import stdlib_child_python  # noqa: PLC0415
+
+        soak = subprocess.Popen(  # noqa: S603  # 只用標準庫 ⇒ 基底直譯器，清理才等得到真行程
+            [stdlib_child_python(), "-c", _SOAK_SRC, str(_TOOLS), mode, str(self.SOAK)], env=env,
+            stdout=subprocess.PIPE, encoding="utf-8")
+        self.addCleanup(soak.stdout.close)
         self.addCleanup(soak.kill)
+        self.assertEqual(int(soak.stdout.readline()), soak.pid, "soak 須是直接子行程")
         for _ in range(100):
             if lock.exists():
                 break

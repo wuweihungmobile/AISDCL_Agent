@@ -25,6 +25,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
+from _platform_helpers import kill_process_tree  # noqa: E402
+
 from lib.sessionctl import longwait  # noqa: E402
 
 SESSIONCTL = _REPO_ROOT / "tools" / "sessionctl.py"
@@ -169,7 +171,7 @@ class RunlongTest(unittest.TestCase):
                                  "--out", str(self.out), "--",
                                  sys.executable, "-c", code], creationflags=NOWIN,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(proc.kill)
+        self.addCleanup(lambda: kill_process_tree(proc))  # runlong→子行程整棵樹，暫存目錄才清得掉
         done, seen_early = longwait.done_path(self.out), False
         deadline = time.monotonic() + 30
         while not done.exists() and time.monotonic() < deadline:
@@ -188,7 +190,7 @@ class RunlongTest(unittest.TestCase):
                                  sys.executable, "-c", "import time;time.sleep(3)"],
                                 creationflags=NOWIN,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(proc.kill)
+        self.addCleanup(lambda: kill_process_tree(proc))
         deadline = time.monotonic() + 15
         while self.out.exists() is False and time.monotonic() < deadline:
             time.sleep(0.05)

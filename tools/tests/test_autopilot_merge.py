@@ -1111,11 +1111,15 @@ class DeadLockAndPatrolWritesE2ETest(unittest.TestCase):
     def test_dead_pid_lock_is_taken_over_and_live_pid_is_busy(self) -> None:
         repo, home = self._repo()
         home.mkdir()
-        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        from _platform_helpers import spawn_stdlib_sleeper  # noqa: PLC0415
+
+        dead = spawn_stdlib_sleeper(0)  # 基底直譯器＋握手：記下的死 pid 就是真直譯器的
         dead.wait()
+        dead.stdout.close()
         (home / "autopilot.lock").write_text(f"pid={dead.pid}\n", encoding="utf-8")
         self.assertIn("MERGE_VERDICT=no_branch", self._drive(repo, home), "死者鎖應被接管")
-        live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        live = spawn_stdlib_sleeper(60)
+        self.addCleanup(live.stdout.close)
         self.addCleanup(live.wait)
         self.addCleanup(live.kill)
         (home / "autopilot.lock").write_text(f"pid={live.pid}\n", encoding="utf-8")
@@ -1152,8 +1156,10 @@ class ProcIdentityTest(unittest.TestCase):
 
     def test_real_child_alive_then_dead_and_token_mismatch_means_reuse(self) -> None:
         import proc_identity as pi
+        from _platform_helpers import spawn_stdlib_sleeper
 
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        child = spawn_stdlib_sleeper(60)  # 基底直譯器＋握手（OI-20261209-013）
+        self.addCleanup(child.stdout.close)
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
         token = pi.start_token(child.pid)

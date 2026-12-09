@@ -588,9 +588,10 @@ class LockTest(DriverCase):
         self.assertFalse((throttle.oi_dir() / "driver.lock").exists())
 
     def test_real_processes_exclude_each_other_and_a_killed_holder_is_taken_over(self):
-        sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
-        child = subprocess.Popen(sleeper,  # noqa: S603
-                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        from _platform_helpers import spawn_stdlib_sleeper  # noqa: PLC0415
+
+        child = spawn_stdlib_sleeper(60)  # 基底直譯器＋握手（OI-20261209-013）
+        self.addCleanup(child.stdout.close)
         self.addCleanup(child.kill)
         self.assertIsNotNone(throttle.proc_identity(os.getpid()))
         self.assertIsNone(throttle.proc_identity(2**30))

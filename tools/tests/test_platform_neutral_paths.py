@@ -5753,6 +5753,96 @@ class TestDigestSortKeyIsPlatformNeutral(unittest.TestCase):
                 self.assertEqual(digest_sort_problems(source, "probe.py"), [], source)
 
 
+def venv_launcher_kill_scopes(source: str) -> list[str]:
+    """違規的最外層範圍名：範圍內 `Popen(<第一引數含 sys.executable，含區域變數轉手>)` ∧
+    有對非 `os`／`signal` 物件的 `.kill`／`.terminate` 引用 ∧ 沒呼叫 `kill_process_tree`
+    （OI-20261209-013）。"""
+
+    def uses_exe(node: ast.AST, tainted: set[str]) -> bool:
+        subs = list(ast.walk(node))
+        if any(isinstance(s, ast.Constant) and s.value == "_base_executable" for s in subs):
+            return False  # `getattr(sys, "_base_executable", None) or sys.executable`＝基底慣用式
+        return any((isinstance(s, ast.Attribute) and s.attr == "executable"
+                    and isinstance(s.value, ast.Name) and s.value.id == "sys")
+                   or (isinstance(s, ast.Name) and s.id in tainted) for s in subs)
+
+    found: list[str] = []
+    for scope in ast.parse(source).body:
+        if not isinstance(scope, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        tainted: set[str] = set()
+        for node in ast.walk(scope):  # 轉手：`cmd = [sys.executable, ...]` 之後 `Popen(cmd)`
+            if isinstance(node, ast.Assign) and uses_exe(node.value, tainted):
+                tainted.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        popen = kill = safe = False
+        for node in ast.walk(scope):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "attr", None) or getattr(node.func, "id", "")
+                popen = popen or (name == "Popen" and bool(node.args)
+                                  and uses_exe(node.args[0], tainted))
+                safe = safe or name == "kill_process_tree"
+            if (isinstance(node, ast.Attribute) and node.attr in ("kill", "terminate")
+                    and not (isinstance(node.value, ast.Name)
+                             and node.value.id in ("os", "signal"))):
+                kill = True
+        if popen and kill and not safe:
+            found.append(scope.name)
+    return found
+
+
+class TestVenvLauncherChildIsNotKilledViaLauncher(unittest.TestCase):
+    """OI-20261209-013：Windows venv 啟動器的真直譯器是它的子行程；測試以 `sys.executable`
+    起子行程又 `kill()`＋`wait()` 只等到啟動器，孫行程仍握著暫存檔 ⇒ 清理 WinError 32。
+    正解兩條（`_platform_helpers.py`）：只用標準庫 ⇒ `stdlib_child_python()`＋握手；
+    需要 venv 套件 ⇒ 清理走 `kill_process_tree()`。存量基線 shrink-only（全部修完＝空）。"""
+
+    _KNOWN_UNFIXED: frozenset[str] = frozenset()
+    _SHAPES = {
+        "red_class": ("import subprocess, sys\nclass T:\n    def t(self):\n"
+                      "        p = subprocess.Popen([sys.executable, '-c', 'pass'])\n"
+                      "        self.addCleanup(p.kill)\n", ["T"]),
+        "red_via_variable": ("import subprocess, sys\ndef t():\n    cmd = [sys.executable]\n"
+                             "    p = subprocess.Popen(cmd)\n    p.terminate()\n", ["t"]),
+        "green_base_interpreter": (
+            "import subprocess\ndef t():\n"
+            "    p = subprocess.Popen([stdlib_child_python(), '-c', 'pass'])\n"
+            "    p.kill()\n", []),
+        "green_tree_kill": ("import subprocess, sys\ndef t():\n"
+                            "    p = subprocess.Popen([sys.executable, '-c', 'pass'])\n"
+                            "    kill_process_tree(p)\n    p.kill()\n", []),
+        "green_os_kill": ("import os, subprocess, sys\ndef t():\n"
+                          "    p = subprocess.Popen([sys.executable])\n"
+                          "    os.kill(p.pid, 9)\n", []),
+    }
+
+    def _scan_tests(self) -> set[str]:
+        out: set[str] = set()
+        for path in sorted(_TESTS_DIR.glob("test_*.py"), key=lambda p: p.name):
+            source = path.read_text(encoding="utf-8")
+            if "Popen" in source:
+                out.update(f"{path.name}::{n}" for n in venv_launcher_kill_scopes(source))
+        return out
+
+    def test_no_site_kills_a_launcher_child_and_the_baseline_only_shrinks(self):
+        found = self._scan_tests()
+        self.assertEqual(
+            found - self._KNOWN_UNFIXED, set(),
+            "新站點：只用標準庫 ⇒ stdlib_child_python()／spawn_stdlib_sleeper()；需要 venv 套件"
+            " ⇒ 清理走 kill_process_tree()（tools/tests/_platform_helpers.py）")
+        self.assertEqual(self._KNOWN_UNFIXED - found, set(),
+                         "基線內站點已修好：請自 _KNOWN_UNFIXED 移除")
+
+    def test_the_scan_is_red_on_hazard_shapes_and_green_on_fixes_in_a_throwaway_dir(self):
+        from temp_roots import configured_tmp_root  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory(dir=configured_tmp_root()) as raw:
+            for label, (source, want) in self._SHAPES.items():
+                target = Path(raw) / f"test_{label}.py"
+                target.write_text(source, encoding="utf-8", newline="\n")
+                got = venv_launcher_kill_scopes(target.read_text(encoding="utf-8"))
+                self.assertEqual(got, want, label)
+
+
 if __name__ == "__main__":
     # R78：本檔被當 entry point 直接起（M5 的載具出口就在 TestXplatInjectionMatrix
     # 的 setUpClass），而檔內多處印中文 ⇒ `test_subprocess_encoding_hygiene` 判準要求

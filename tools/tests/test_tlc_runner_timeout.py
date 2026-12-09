@@ -24,6 +24,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools" / "lib"))
 import sdd_latest  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _platform_helpers import stdlib_child_python  # noqa: E402
+
 SDD_ROOT = REPO_ROOT / "AISDLC_SDD"
 TLC_RUNNER_PATH = (
     sdd_latest.resolve_latest_root(SDD_ROOT) / "tools" / "fsm_runtime" / "tlc_runner.py"
@@ -133,17 +136,19 @@ class BehaviorTimeoutLockTest(unittest.TestCase):
             # 子行程「已寫出 partial 並 flush」後才建立 ready 檔；計時起點延後到 ready 之後，
             # 成因（直譯器冷啟動 > timeout_s，負載下 partial 尚未寫出）即消除，不靠加大逾時。
             code = (
-                "import sys,time,pathlib;"
+                "import os,sys,time,pathlib;"
                 "print('partial');sys.stdout.flush();"
-                "pathlib.Path(sys.argv[1]).write_text('1');time.sleep(30)"
+                "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()));time.sleep(30)"
             )
             timeout = kwargs.pop("timeout")
             kwargs.pop("capture_output", None)
             kwargs.pop("check", None)
-            with popen([sys.executable, "-c", code, str(ready)],
+            # 只用標準庫 ⇒ 基底直譯器（venv 啟動器孫行程 kill 後仍握暫存檔，OI-20261209-013）；
+            # 握手：ready 檔內容＝子行程自報 pid，必須等於 Popen.pid（直接子行程）才算就緒。
+            with popen([stdlib_child_python(), "-c", code, str(ready)],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs) as proc:
                 deadline = time.monotonic() + 60
-                while not ready.exists():
+                while not (ready.exists() and ready.read_text(encoding="utf-8") == str(proc.pid)):
                     if time.monotonic() > deadline or proc.poll() is not None:
                         proc.kill()
                         raise AssertionError("假子行程未能寫出 partial（測試載具故障，非受測行為）")
