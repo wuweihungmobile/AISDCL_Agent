@@ -17,7 +17,7 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
-from test_autopilot_merge import World, _git, _write  # noqa: E402
+from test_autopilot_merge import FakeSuite, World, _git, _write  # noqa: E402
 
 from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import failure_evidence as fe  # noqa: E402
@@ -63,6 +63,52 @@ class ExtractFailedTestsTest(unittest.TestCase):
             root = Path(raw)
             got = fe.preserve_failure_evidence(root / "clone", root / "state", "S", root / "no.log")
             self.assertEqual((got.directory, got.failed_tests), (None, []))
+
+
+class BaselineDetailIsNotCandidateTest(unittest.TestCase):
+    """APD §21.11 E-15（受測 `failure_evidence.py` 切分、`merge.py` 候選全套前記名）：基線全套跑在
+    同一個 clone，它的 `.last_failure_*` 只能另標保存、不得算進候選判決。WHY：2026-12-09 末行
+    `failed_count=8` 混入基線 4 支，主控因此把基線紅當成候選紅、追錯方向。"""
+
+    BASE_ID, CAND_ID = "t.Base.test_red_only_on_main", "t.Cand.test_red_only_on_branch"
+
+    def _log(self, clone: Path, tag: str, ident: str) -> None:
+        _write(clone, f"tools/.last_failure_{tag}_T.log", f"===== FAIL: {ident} =====\nboom\n")
+
+    def test_preserve_keeps_baseline_detail_apart(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            clone = Path(raw) / "clone"
+            self._log(clone, "base", self.BASE_ID)
+            prior = fe.failure_logs(clone)
+            self._log(clone, "cand", self.CAND_ID)
+            got = fe.preserve_failure_evidence(
+                clone, Path(raw) / "state", "S", Path(raw) / "no.log", baseline=prior
+            )
+            names = sorted(p.name for p in got.directory.iterdir())
+        self.assertEqual(got.failed_tests, [self.CAND_ID])
+        self.assertEqual(names, ["baseline-last_failure_base_T.log", "last_failure_cand_T.log"])
+
+    def test_red_line_names_only_the_candidate(self) -> None:
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        fake = FakeSuite(w.head())
+        fake.base_legs, fake.cand_legs = ["aisdlc"], ["root-infra"]
+
+        def suite(clone, env, stdin, log):
+            res = fake(clone, env, stdin, log)
+            on_main = fake.calls[-1] == fake.head
+            tag, ident = ("base", self.BASE_ID) if on_main else ("cand", self.CAND_ID)
+            self._log(Path(clone), tag, ident)
+            return res
+
+        res, _ = w.run(suite=suite)
+        self.assertEqual(res.verdict, "red", res)
+        self.assertEqual(len(fake.calls), 2, "基線與候選各跑一次全套（同一個 clone）")
+        self.assertIn(f"failed_tests={self.CAND_ID}", res.line)
+        self.assertIn("failed_count=1", res.line)
+        self.assertNotIn(self.BASE_ID, res.line)
+        folder = next((w.home / "autopilot").glob("failure-evidence-*"))
+        self.assertTrue((folder / "baseline-last_failure_base_T.log").is_file())
 
 
 class RedMergeKeepsEvidenceE2ETest(unittest.TestCase):

@@ -21,7 +21,7 @@ from lib import link_safe_remove
 from . import carrier as cr
 from . import childenv, linuxleg, outcome
 from .conflictbundle import write_bundle
-from .failure_evidence import preserve_failure_evidence
+from .failure_evidence import failure_logs, preserve_failure_evidence
 from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
 from .locks import SUITE_TIMEOUT_SECONDS, RepoLock
 
@@ -365,11 +365,12 @@ def _run(
         base_red = [] if base_res.rc == 0 else cr.carrier_candidates(base_res.red_legs)
     else:
         base_red = []
-    # 5 候選全套
-    cand = suite(clone, env, scope_stdin, state / f"suite-{stamp}.log")
+    # 5 候選全套（基線同 clone 先跑：其明細先記名、取證時另標不算候選，APD §21.11 E-15）
+    base_logs, cand_log = failure_logs(clone), state / f"suite-{stamp}.log"
+    cand = suite(clone, env, scope_stdin, cand_log)
     if cand.rc != 0:
         # OI-20261208-019：clone 隨後會被刪，失敗明細要先搬到持久痕跡目錄並把測試名附進末行
-        found = preserve_failure_evidence(clone, state, stamp, state / f"suite-{stamp}.log")
+        found = preserve_failure_evidence(clone, state, stamp, cand_log, baseline=base_logs)
         proof = found.verdict_fields()
         extra = [leg for leg in cand.red_legs if leg not in base_red]
         if base_red and not extra:
