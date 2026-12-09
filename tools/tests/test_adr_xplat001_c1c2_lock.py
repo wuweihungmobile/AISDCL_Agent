@@ -4173,7 +4173,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百四十二列（quotaseam，OI-20261209-005：switchplan 測試額度縫隔離）+22＝78709。"
         "第一百四十三列（rosterfence，OI-20261209-005：額度圍籬測試隔離真名冊）+16＝78725。"
         "第一百四十四列（wave1，OI-20261208-029／OI-20261209-012／014 第一波三包整合）+308＝79033。"
-        "第一百四十五列（oldwinnotif，OI-20261209-022：舊窗認得 user 型完成通知＋合入前修正）+82＝79115。"
+        "第一百四十五列（oldwinnotif，OI-20261209-022：舊窗認得 user 型完成通知）+82＝79115。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
