@@ -37,6 +37,7 @@ import endurance_env
 import harness_feed
 import quota_meter
 import schedule_backend
+import temp_roots
 from sentinel_lifecycle_arm import (
     ARM_MARKER_PREFIX,
     MIN_SPAN_SECONDS,  # noqa: F401  ← 再匯出
@@ -697,17 +698,16 @@ def fence_enter(parent: Path | None = None) -> dict:
 
     `temp_fence`（經 runner 的全套）與測試模組的 `setUpModule`／`tearDownModule`（單模組直跑，
     DEF-200-446）共用這組進出原語：環境變數的設定與還原只有這一處，不准有第二份。
-    隔離根建在 `parent` 之下，預設＝**當下**的 `tempfile.gettempdir()`——所以巢狀合法：runner
-    圍籬在外、模組圍籬在內時，內層建在外層隔離根之下，各自 `fence_exit` 各還各的（後進先出）。
+    隔離根建在 `parent` 之下，預設見 `temp_roots.fence_parent`（最外層落設定根）——所以巢狀合法：
+    runner 圍籬在外、模組圍籬在內時，內層建在外層隔離根之下，各自 `fence_exit` 各還各的。
     原值先記再改：`tempfile.tempdir` 也在內，含「尚未被快取」那個狀態（還原目標是原本的狀態）。
     handle 必須留到 `fence_exit`：丟掉最後一個參照，`TemporaryDirectory` 的 finalizer 會把仍在
     使用的隔離根提前刪掉（巢狀時用單一變數存放即踩到，所以模組層要用堆疊存放）。
-    建不起隔離根＝handle 的 `root` 記 `None`、環境一個字不動、⚠️ 出聲不拋（量測器故障不得反過來
-    變成測試跑不完的故障源）。
+    建不起隔離根＝`root` 記 `None`、環境不動、⚠️ 出聲不拋（量測器故障不得變成測試跑不完的故障源）。
     """
     handle: dict = {"tempdir": tempfile.tempdir, "root": None, "saved": {
         n: os.environ.get(n) for n in TEMP_FENCE_ENV + CACHE_FENCE_ENV}}
-    handle["parent"] = Path(parent or tempfile.gettempdir())
+    handle["parent"] = Path(parent or temp_roots.fence_parent())  # 最外層落設定根；WHY 見其定義
     try:
         handle["root"] = tempfile.TemporaryDirectory(
             prefix=TEMP_FENCE_PREFIX, dir=str(handle["parent"]), ignore_cleanup_errors=True)
@@ -716,8 +716,7 @@ def fence_enter(parent: Path | None = None) -> dict:
               "測試會直接碰真實 TEMP 與快取目錄。", file=sys.stderr)
     else:
         os.environ.update(dict.fromkeys(TEMP_FENCE_ENV + CACHE_FENCE_ENV, handle["root"].name))
-        # 持久痕跡釘到隔離根的子目錄：與 TEMP 同目錄時，讀取端的第二候選 `gettempdir()` 會讀到
-        # 別支測試剛寫的結局檔（複審鏡 A R-1）。
+        # 持久痕跡釘隔離根子目錄：免與 TEMP 同格，第二候選會讀到別支結局檔（複審鏡 A R-1）
         traces = endurance_env.fence_trace_dir(handle["root"].name)
         traces.mkdir(parents=True, exist_ok=True)
         os.environ[endurance_env.TRACE_DIR_ENV] = str(traces)
@@ -744,8 +743,7 @@ def fence_exit(handle: dict) -> None:
                   if os.environ.get(n) is not None)]  # 被測試清掉的變數不算亂序（複審鏡 A N-11）
         if any(value != expect for value, expect in held):
             print(f"[temp_fence] ⚠️  fence_exit 亂序：目前隔離根 {tempfile.tempdir} ≠ 本 handle "
-                  f"{root.name}（後進先出被打破；外層根已被清掉時，本層不再把環境還原進它）",
-                  file=sys.stderr)
+                  f"{root.name}（後進先出被打破；外層根已清時不再還原進它）", file=sys.stderr)
         if not handle["parent"].exists():
             root.cleanup()
             return
@@ -809,7 +807,7 @@ def temp_fence(run, real_tmp: Path | None = None):
     watched = watched or handle["parent"]
     before = _watched_digests(watched)
     try:
-        rc = run()
+        rc = temp_roots.drive_root_census(run)  # 磁碟機根新增項目判紅（Windows 限定）
     finally:
         fence_exit(handle)
     left = (root := handle["root"]) is not None and Path(root.name).exists()

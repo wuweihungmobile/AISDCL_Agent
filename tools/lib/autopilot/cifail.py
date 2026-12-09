@@ -21,6 +21,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from lib import temp_roots
 from lib.unattended_authz import HARNESS_BG_WAIT_ENV, UNATTENDED_ENV
 
 from . import outcome
@@ -117,7 +118,7 @@ def run_ci_wait(
     """前景跑 `ci_wait --commit <sha> --timeout-min B --failures-json <暫存>`；輸出逐行 `emit`。"""
     env = env if env is not None else os.environ
     budget = foreground_budget_min(is_unattended(env), env)
-    workdir = Path(tempfile.mkdtemp(prefix="ap_ci_failures_"))
+    workdir = Path(tempfile.mkdtemp(prefix="ap_ci_failures_", dir=temp_roots.configured_tmp_root()))
     report = workdir / "failures.json"
     argv = [
         sys.executable,

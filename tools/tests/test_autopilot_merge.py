@@ -1006,6 +1006,7 @@ _TOOL_FILES = (
     "tools/autopilot.py",
     "tools/_stdio_utf8.py",
     "tools/lib/link_safe_remove.py",
+    "tools/lib/temp_roots.py",
     "tools/lib/unattended_authz.py",
     "tools/lib/failure_patterns.py",
 )

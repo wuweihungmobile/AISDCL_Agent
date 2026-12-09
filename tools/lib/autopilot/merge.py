@@ -9,14 +9,13 @@ import os
 import shutil
 import stat
 import subprocess
-import tempfile
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from lib import link_safe_remove
+from lib import link_safe_remove, temp_roots
 
 from . import carrier as cr
 from . import childenv, linuxleg, outcome
@@ -216,7 +215,7 @@ def merge(
                 return done("noop", left, reason="absorbed_kept", unabsorbed=len(left))
             return done("noop", reason="absorbed")
 
-        tmp = Path(tmp_root or tempfile.gettempdir())
+        tmp = Path(tmp_root or temp_roots.configured_tmp_root())
         if disk_free is None:
             disk_free = shutil.disk_usage(tmp).free
         need = cr.space_needed(main, tmp, same=same_volume, objects=objects)

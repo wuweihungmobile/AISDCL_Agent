@@ -13,6 +13,8 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from lib import temp_roots
+
 from .carrier import Git
 
 #: 三本帳（缺陷／外部阻塞／結構性長債）；SSOT＝`ledger_closing_guards` 的檔名常數。
@@ -52,7 +54,8 @@ def split_ledger(git: Git, base: str, commits: Sequence[str]) -> tuple[str, dict
         return base, stats
     base_tree = git.out("rev-parse", f"{base}^{{tree}}")
     prev, prev_tree = base, base_tree
-    fd, idx = tempfile.mkstemp(prefix="autopilot-ledger-index-")
+    fd, idx = tempfile.mkstemp(
+        prefix="autopilot-ledger-index-", dir=temp_roots.configured_tmp_root())
     os.close(fd)
     os.unlink(idx)  # 讓 git 自己建立空 index
     ienv = {"GIT_INDEX_FILE": idx}

@@ -18,9 +18,10 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
+
+from lib import temp_roots
 
 from ..driver import EnvMissing
 from ..sandbox import REPO
@@ -58,9 +59,7 @@ def _git(cwd: Path, *args: str) -> str:
 
 
 def _tmp_root() -> Path:
-    if os.name == "nt":
-        return Path("D:/tmp/ci_e2e")  # platform-ok: 掌舵者指定的 Windows 測試暫存根（D:\tmp）
-    return Path(tempfile.gettempdir()) / "ci_e2e"
+    return temp_roots.configured_tmp_root() / "ci_e2e"  # 設定根→系統暫存
 
 
 class _World:

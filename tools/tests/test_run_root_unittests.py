@@ -385,7 +385,7 @@ class TempFenceTest(unittest.TestCase):
     def test_the_isolated_root_is_built_under_real_temp_never_under_the_watched_dir(self) -> None:
         """DEF-200-445：比對面搬到快取目錄（預設＝家目錄）後，隔離根仍必須建在真實 TEMP 下——
         建進比對面會讓全套每個暫存檔都變成「契約目錄的新增內容」，清不掉時污染的是家目錄。"""
-        real_tmp = Path(tempfile.gettempdir())
+        real_tmp = Path(__import__("temp_roots").fence_parent())  # OI-20261208-029
         os.environ[quota_meter.CACHE_DIR_ENV] = str(self.real)
         seen: dict[str, Path] = {}
 
