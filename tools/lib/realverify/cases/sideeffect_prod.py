@@ -117,6 +117,9 @@ def rv_se09(ctx: CaseContext) -> None:
     lb = _park(ctx, b, pk_b, at, {**_AUTO, **off})
     (b.root / "RVPROD_DIRTY.txt").write_text("rv sideeffect SE09(b)：使任何 FRESH 嘗試被 handoff._refusals 在 runner 前拒絕\n", encoding="utf-8", newline="\n")
     lc = _park(ctx, c, pk_c, at, {**_AUTO, "AUTOSDD_DESKTOP_NOTIFY": "1", "AUTOSDD_SENTINEL_OFF": ""})
+    # (c) 的 `AUTOSDD_SENTINEL_OFF=`（顯式空值）不算「關閉」：QW Q3 後 park 登記會同時武裝 `AutoSDD_Sentinel_<替身 sid>`
+    # （park_register.ensure_sentinel）；該工作是被測產品代登記的，名字記上租約帳、收尾由帳撤銷，否則洩漏到真排程器
+    ctx.sched_track(f"AutoSDD_Sentinel_{c.sid}")
     flip_task_arg(lc, "AUTOSDD_SESSION_SWITCH_MODE=auto", "AUTOSDD_SESSION_SWITCH_MODE=notify")
     for tag, label in (("a", la), ("b", lb), ("c", lc)):
         ctx.check("<EndBoundary>" not in task_xml(label), f"({tag}) 正式目標的工作 XML 不該有 EndBoundary（MU-SE-07）")

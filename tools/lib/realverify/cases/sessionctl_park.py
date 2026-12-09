@@ -368,7 +368,10 @@ def rv_k2(ctx: CaseContext) -> None:
         def done():
             return get_task(label) is None and (read_marker(sb.sid, sb.home / "traces") or {}).get("status") != "armed"  # noqa: E501
 
-        ctx.check(bool(wait_until(done, 330, 3.0)), "到點後 job 沒自拆")
+        # job 到點＝標記 fire_at（--at 加備援寬限 BACKUP_GRACE_MIN，R218 Q3），
+        # 等待上限依標記算、不寫死
+        wait_s = max(0.0, (datetime.fromisoformat(mk["fire_at"]) - datetime.now().astimezone()).total_seconds()) + 180  # noqa: E501
+        ctx.check(bool(wait_until(done, wait_s, 3.0)), f"到點後 job 沒自拆（等了 {wait_s:.0f}s，fire_at={mk['fire_at']}）")  # noqa: E501
         mk2 = read_marker(sb.sid, sb.home / "traces")
         skips = [r for r in trace_lines(sb.home / "traces", "autosdd_session_switch.jsonl", sb.sid) if r.get("event") == "handoff_spawn_skipped"]  # noqa: E501
         ctx.check(any(s.get("reason") == "live_driver" for s in skips), f"痕跡沒有 handoff_spawn_skipped reason=live_driver：{skips}")  # noqa: E501
@@ -457,7 +460,7 @@ def rv_k6(ctx: CaseContext) -> None:
         ctx.check(past.returncode == 2, f"過去時刻應 rc 2，實得 {past.returncode}")
         retired = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(900), "--why", "realverify K6 已退役旗標", park_quota=True)  # noqa: E501
         ctx.check(retired.returncode == 2 and "--next-est" in retired.stderr, f"--why 已退役應 rc 2 並指路 --next-est，實得 {retired.returncode} {retired.stderr[-200:]}")  # noqa: E501
-        r = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(1200), "--note", "realverify K6 改期", park_quota=True)  # noqa: E501
+        r = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(1200), "--note", "realverify K6 改期", park_quota=True, lease_min=60)  # noqa: E501
         ctx.check(r.returncode == 0, f"改期 rc={r.returncode} {r.stderr[-300:]}")
         left = tasks_like(f"AutoSDD_HandoffSpawn_{sb.sid[:8]}_*")
         ctx.check(len(left) == 1 and left[0] != mk["jobs"][0]["label"], f"改期後應只剩新排程：{left}")  # noqa: E501

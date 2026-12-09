@@ -179,7 +179,10 @@ def kill_verified(pid: int, needle: str) -> bool:
 
 
 def spawn_trace(sb: Sandbox, event: str) -> list[dict]:
-    p = sb.root / "traces" / "autosdd_session_switch.jsonl"
+    # 痕跡目錄在沙盒「居所」（home）之下；一般沙盒 home＝root，worktree 沙盒
+    # （interactive.trusted_sandbox，F1／F2 轉送案例用）home＝外層目錄、root＝其下 wt，
+    # 所以必須讀 home 才兩種沙盒都對
+    p = sb.home / "traces" / "autosdd_session_switch.jsonl"
     if not p.is_file():
         return []
     out = []

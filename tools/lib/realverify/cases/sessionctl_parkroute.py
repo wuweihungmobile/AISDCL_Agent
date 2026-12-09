@@ -53,11 +53,18 @@ def _route_event(ctx: CaseContext, sb: Sandbox) -> dict:
     return rows[0]
 
 
+def _attempt_events(sb: Sandbox) -> list[tuple[str, str]]:
+    """沙盒痕跡 `park_attempt` 依 attempt 序號排序的 (route, reason) 串（R218 Q3 失敗鏈）。"""
+    rows = [r for r in trace_lines(sb.root / "traces", "autosdd_session_switch.jsonl", sb.sid)
+            if r.get("event") == "park_attempt"]
+    return [(r.get("route"), r.get("reason")) for r in sorted(rows, key=lambda r: r.get("attempt", 0))]  # noqa: E501
+
+
 @case("RV-PR1", "sessionctl_parkroute", refs=("REQ-SS-19", "E2E-SS-14"), sched=True)
 def rv_pr1(ctx: CaseContext) -> None:
     """快取已冷（3 小時）＋上下文 17 萬：續跑重寫 34 萬 < 換新 96 萬 ⇒ job 選 RESUME（痕跡
     `park_route route=RESUME ctx=170000`），走續跑路（拒絕訊息指向 `claude -r`、痕跡
-    `park_resume_failed`、**沒有** `park_spawned`）；標記 failed、失敗 handback 寫明「續跑原 session」；
+    首次 `park_attempt` route=RESUME／resume_failed、終局 `park_chain_failed`、**沒有** `park_spawned`）；標記 failed、失敗 handback 逐次表列出 RESUME；
     job 自拆（排程器查不到）；沒有任何含沙盒 sid 的 claude 行程。舊判準（R3／一律 spawn）會走交接包。"""  # noqa: E501
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
@@ -68,13 +75,17 @@ def rv_pr1(ctx: CaseContext) -> None:
         ctx.check(ev["route"] == "RESUME" and ev["ctx"] == 170_000, f"選路不符（要 RESUME、ctx 170000）：{ev}")  # noqa: E501
         ctx.check("續跑重寫" in ev["why"] and "換新" in ev["why"], f"理由缺兩個成本數字：{ev['why']}")  # noqa: E501
         base = sb.root / "traces"
+        attempts = _attempt_events(sb)
         names = {x["event"] for x in trace_lines(base, "autosdd_session_switch.jsonl", sb.sid)}
-        ctx.check("park_resume_failed" in names and "park_spawned" not in names, f"痕跡不符：{names}")  # noqa: E501
+        # R218 Q3 失敗鏈：首選路失敗後自動換另一路；任一路成功才有 park_resumed／park_spawned，
+    # 本案全失敗 ⇒ park_chain_failed
+        ctx.check(attempts[:1] == [("RESUME", "resume_failed")] and "park_chain_failed" in names, f"失敗鏈痕跡不符（首次嘗試要 RESUME/resume_failed、終局 park_chain_failed）：{attempts} {names}")  # noqa: E501
+        ctx.check(not names & {"park_resumed", "park_spawned"}, f"全失敗卻有成功痕跡：{names}")
         ctx.check("claude -r" in r.stderr, f"拒絕訊息沒有指向 claude -r：{r.stderr[-300:]}")
         mk2 = read_marker(sb.sid, base)
         ctx.check(mk2 and mk2["status"] == "failed", f"標記應為 failed：{mk2 and mk2['status']}")
         hb = next((p for p in ((sb.home / "handback").glob(f"{sb.sid}_park_failed.md"))), None)
-        ctx.check(hb is not None and "續跑原 session" in hb.read_text(encoding="utf-8"), "沒有寫明續跑路的失敗 handback")  # noqa: E501
+        ctx.check(hb is not None and "RESUME" in hb.read_text(encoding="utf-8") and "resume_failed" in hb.read_text(encoding="utf-8"), "失敗 handback 沒有逐次嘗試表列出續跑路（RESUME／resume_failed）")  # noqa: E501
         ctx.check(get_task(label) is None, "job 沒有自拆（排程器仍查得到）")
         ctx.check(not claude_procs(sb.sid), "不該有任何含沙盒 sid 的 claude 行程（本案例不開窗）")
         ctx.evidence(f"RV-PR1 {sb.sid[:8]} 冷＋170,000 ⇒ route=RESUME；{ev['why']}；job 自拆；標記 failed（開窗被 notify 擋）")  # noqa: E501
@@ -83,8 +94,8 @@ def rv_pr1(ctx: CaseContext) -> None:
 @case("RV-PR2", "sessionctl_parkroute", refs=("REQ-SS-19", "E2E-SS-14"), sched=True)
 def rv_pr2(ctx: CaseContext) -> None:
     """反向：同樣冷快取、上下文 60 萬：續跑重寫 120 萬 > 換新 96 萬 ⇒ job 選 FRESH（`park_route
-    route=FRESH`，理由含 F4），走既有交接包 spawn 路（痕跡 `park_spawn_failed`、沒有 `park_resume_*`、
-    拒絕訊息指向交接包而不是 `claude -r`）。同一支程式、只差上下文大小，選路必須翻轉。"""  # noqa: E501
+    route=FRESH`，理由含 F4），走既有交接包 spawn 路（首次 `park_attempt` route=FRESH／spawn_failed、
+    終局 `park_chain_failed`、拒絕訊息指向交接包）。同一支程式、只差上下文大小，選路必須翻轉。"""  # noqa: E501
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
     with park_cleanup(sb):
@@ -92,8 +103,11 @@ def rv_pr2(ctx: CaseContext) -> None:
         ctx.check(r.returncode == 1, f"notify 模式下開窗被擋，job 應 rc 1：rc={r.returncode} {r.stderr[-300:]}")  # noqa: E501
         ev = _route_event(ctx, sb)
         ctx.check(ev["route"] == "FRESH" and ev["ctx"] == 600_000 and "F4" in ev["why"], f"選路不符（要 FRESH、含 F4）：{ev}")  # noqa: E501
+        attempts = _attempt_events(sb)
         names = {x["event"] for x in trace_lines(sb.root / "traces", "autosdd_session_switch.jsonl", sb.sid)}  # noqa: E501
-        ctx.check("park_spawn_failed" in names and not {n for n in names if n.startswith("park_resume")}, f"痕跡不符：{names}")  # noqa: E501
+        # 與 PR1 對稱：首選路翻成 FRESH（交接包 spawn、spawn_failed），之後失敗鏈才換 RESUME
+        ctx.check(attempts[:1] == [("FRESH", "spawn_failed")] and "park_chain_failed" in names, f"失敗鏈痕跡不符（首次嘗試要 FRESH/spawn_failed、終局 park_chain_failed）：{attempts} {names}")  # noqa: E501
+        ctx.check(not names & {"park_resumed", "park_spawned"}, f"全失敗卻有成功痕跡：{names}")
         ctx.check("交接包" in r.stderr or "handoff" in r.stderr, f"拒絕訊息沒有指向交接包：{r.stderr[-300:]}")  # noqa: E501
         ctx.check(get_task(label) is None, "job 沒有自拆（排程器仍查得到）")
         ctx.check(not claude_procs(sb.sid), "不該有任何含沙盒 sid 的 claude 行程（本案例不開窗）")

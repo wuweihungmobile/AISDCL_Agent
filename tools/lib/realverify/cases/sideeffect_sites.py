@@ -156,6 +156,9 @@ def rv_se06(ctx: CaseContext) -> None:
     out_home = fakeclaude.outside_home()
     out_exe = fakeclaude.build(out_home)
     fakeclaude.configure(out_home, "fail")
+    # `sessionctl()` 在 park --at 前會寫 PARK 級（97%）沙盒額度快取；快取新鮮＋每軸 <100% 時 L0 零成本端點直接判「額度通」，
+    # 不會走付費探測（也就不會起 --claude 替身）。本組驗的正是付費探測路，所以先清掉快取，讓 L0 給不出結論。
+    shutil.rmtree(sb.root / "qcache", ignore_errors=True)
     penv = ctl_env(sb, extra={"HTTPS_PROXY": "http://127.0.0.1:9"})  # 擋掉真額度端點（L0 讀不到 ⇒ 才會走付費探測＝起 --claude；同時不對真端點發請求）
     g1 = run([PY, planner, "--probe-quota", "--claude", str(exe)], cwd=sb.root, env=penv, timeout=180)
     ctx.grant_side_effects(sb, minutes=30, window=False)

@@ -41,6 +41,10 @@ from .sideeffect_lib import (
 _AUTO = {"AUTOSDD_SESSION_SWITCH_MODE": "auto"}
 
 
+# (c) 的縮短租約：到點＝`--at`（約 +3～4 分）＋備援寬限 BACKUP_GRACE_MIN（10 分）≈ +14～15 分，租約須涵蓋到點才不被 L1 拒絕
+_SHORT_LEASE_MIN = 16
+
+
 def _minute_after(seconds: float):
     return (now() + timedelta(seconds=seconds) + timedelta(minutes=1)).replace(second=0, microsecond=0)
 
@@ -49,7 +53,7 @@ def _minute_after(seconds: float):
 def rv_se04(ctx: CaseContext) -> None:
     """(a) 租約 30 分、`park --at +3`、登記後 revoke：XML `EndBoundary` ≥ `StartBoundary`＝租約；到點 `sandbox_no_lease`、自拆、假 claude 0 次。
     (b) 租約 30 分、`park --at +40`：rc 4＋stderr `lease_shorter_than_fire`＋痕跡 `sideeffect_refused`、排程器無新工作。
-    (c) 租約縮短（+6 分，到點仍在其內）、登記後 `Disable-ScheduledTask`、等過 EndBoundary 輪詢 15 分：工作被 OS 刪除（實測秒數入帳）。
+    (c) 租約縮短（+16 分，備援到點仍在其內）、登記後 `Disable-ScheduledTask`、等過 EndBoundary 輪詢 15 分：工作被 OS 刪除（實測秒數入帳）。
     (d) 案例宣告 `lease_minutes=300`：`grant(200 分)`／`grant(400 分)` 各存 +200／+300。"""
     resume_ctx, _why = pick_resume_ctx()
     # (d) 最快，先驗
@@ -79,7 +83,7 @@ def rv_se04(ctx: CaseContext) -> None:
     sandbox_scope.revoke(sb_a.home)
     # (c) 租約縮短、登記後停用、等 EndBoundary
     sb_c, exe_c = new_box(ctx, mode="resume_ok")
-    arm_c = arm_park(ctx, sb_c, exe_c, at=at, ctx_tokens=resume_ctx, extra_env=_AUTO, grant_minutes=6)
+    arm_c = arm_park(ctx, sb_c, exe_c, at=at, ctx_tokens=resume_ctx, extra_env=_AUTO, grant_minutes=_SHORT_LEASE_MIN)
     end_c = lease_allow_until(sb_c)
     rc, out = ps(f"Disable-ScheduledTask -TaskName '{arm_c.label}' | Out-Null")
     ctx.check(rc == 0, f"(c) Disable-ScheduledTask rc={rc} {out[:200]}")

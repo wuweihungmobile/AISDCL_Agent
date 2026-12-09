@@ -241,7 +241,7 @@ def rv_n5(ctx: CaseContext) -> None:
         age_transcript(tp, 6 * 3600)
         pkg = make_package(ctx, sb)
         plan = arm(ctx, sb, tp)
-        p = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(1500), "--note", "realverify N5 讓路", park_quota=True,  # noqa: E501
+        p = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(1500), "--note", "realverify N5 讓路", park_quota=True, lease_min=60,  # noqa: E501
                 extra={"TEMP": str(sb.root / "tmp"), "TMP": str(sb.root / "tmp")})
         ctx.check(p.returncode == 0, f"park rc={p.returncode} {p.stderr[-300:]}")
         r1 = tick(sb, plan)

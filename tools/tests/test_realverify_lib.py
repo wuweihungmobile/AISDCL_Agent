@@ -944,5 +944,42 @@ class ParkCarrierMatchesCurrentCliTest(unittest.TestCase):
         self.assertGreaterEqual(axis["pct"], quota_policy.Policy().prepare_pct)
 
 
+class ParkBackupGraceCarrierTest(unittest.TestCase):
+    """park 排程到點＝`--at`＋備援寬限（R218 Q3，`BACKUP_GRACE_MIN`）；
+    載具的租約、等待上限、NextRunTime 期望值若仍按 `--at` 算，
+    K6／N5／SE04／K2／PX44 合入後重跑會紅（E2E 批 1 重跑 11 案）。"""
+
+    def test_short_lease_in_se04_covers_the_backup_fire(self):
+        """SE04(c) 縮短租約須蓋得住 `--at`（約 +3～4 分）＋寬限，
+        否則 L1 以 lease_shorter_than_fire 拒登記。"""
+        from lib.realverify.cases import sideeffect_gate as sg  # noqa: PLC0415
+        from lib.sessionctl.qw_calc import BACKUP_GRACE_MIN  # noqa: PLC0415
+
+        self.assertGreaterEqual(sg._SHORT_LEASE_MIN, 5 + BACKUP_GRACE_MIN)
+
+    def test_px44_expected_next_run_time_includes_the_backup_grace(self):
+        from lib.realverify.cases import prd_px_wake3  # noqa: PLC0415
+        from lib.sessionctl import qw_calc  # noqa: PLC0415
+
+        self.assertIs(prd_px_wake3.BACKUP_GRACE_MIN, qw_calc.BACKUP_GRACE_MIN)
+
+    def test_spawn_trace_reads_the_home_of_a_worktree_sandbox(self):
+        """worktree 沙盒（home＝外層、root＝其下 wt）痕跡在 home；
+        讀 root 會讓 F1b／F1 痕跡斷言永遠空手。"""
+        import types  # noqa: PLC0415
+
+        from lib.realverify.cases.sessionctl_handoff import spawn_trace  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home / "wt").mkdir()
+            (home / "traces").mkdir()
+            (home / "traces" / "autosdd_session_switch.jsonl").write_text(
+                json.dumps({"event": "forward_pass", "cond": 5}) + "\n", encoding="utf-8")
+            sb = types.SimpleNamespace(home=home, root=home / "wt")
+            self.assertEqual(
+                spawn_trace(sb, "forward_pass"), [{"event": "forward_pass", "cond": 5}])
+
+
 if __name__ == "__main__":
     unittest.main()

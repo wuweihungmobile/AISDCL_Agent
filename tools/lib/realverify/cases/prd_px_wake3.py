@@ -8,6 +8,8 @@ import json
 import time
 from datetime import datetime, timedelta
 
+from lib.sessionctl.qw_calc import BACKUP_GRACE_MIN
+
 from ..sandbox import REPO, Sandbox
 from . import CaseContext
 from .prd_px_lib import ev, px, t5, t5_sandbox_env
@@ -153,9 +155,11 @@ def px44(ctx: CaseContext) -> None:
         names = tasks_like(f"AutoSDD_HandoffSpawn_{sb3.sid[:8]}_*")
         ctx.check(len(names) == 1, f"應恰有 1 支 park 排程：{names}")
         t = get_task(names[0])
-        diff = (datetime.fromisoformat(t["next_run_time"]) - datetime.fromisoformat(at)).total_seconds()
-        ctx.check(abs(diff) <= 60, f"NextRunTime 與 now＋4h 相差 {diff:.0f}s（>60）")
-        ev(ctx, "rl3_4_os_schedule", f"{names[0]} NextRunTime={t['next_run_time']} 與 now＋4h 差 {diff:+.0f}s（≤60；等待由作業系統排程承擔，不在行程內睡）")
+        # park 排程的到點＝--at（主載具預定醒來）＋備援寬限（R218 Q3；park_register.backup_time），期望值須含寬限
+        expected_fire = datetime.fromisoformat(at) + timedelta(minutes=BACKUP_GRACE_MIN)
+        diff = (datetime.fromisoformat(t["next_run_time"]) - expected_fire).total_seconds()
+        ctx.check(abs(diff) <= 60, f"NextRunTime 與 now＋4h＋備援寬限 {BACKUP_GRACE_MIN} 分相差 {diff:.0f}s（>60）")
+        ev(ctx, "rl3_4_os_schedule", f"{names[0]} NextRunTime={t['next_run_time']} 與 now＋4h＋備援寬限 差 {diff:+.0f}s（≤60；等待由作業系統排程承擔，不在行程內睡）")
     ctx.evidence("rl5／rl7：依矩陣判 ➖（不判）")
     for key, fn in (("rl6_degrade", px04), ("rl8_429", px35), ("rl9_bypass", px38), ("rl10_gov", px39), ("rl11_cli", px34), ("rl12_token", px20)):
         n0 = len(ctx.evidences)
