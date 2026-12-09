@@ -41,6 +41,11 @@ _FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
 _NONE_ITEM = re.compile(r"(?i)(?:無|none|n/?a)(?:[（(][^）)]*[）)])?[。.]?")
 _OI_ID = re.compile(r"OI-\d{8}-\d{3,}")
 _POINTER = re.compile(r"[0-9a-f]{8}[\w-]*_\d{8}T\d{6}Z")
+_BACKLOG_CMD = re.compile(
+    r"`?(?:python\s+)?(?:tools[/\\])?openitems\.py\s+(?:backlog|list)(?:\s+--\S+)*`?"
+    r"|`?OPENITEMS_BACKLOG`?")
+_PUNCT = re.compile(r"[\s。.，,、:：;；()（）\-]")
+_BACKLOG_RESIDUE_MAX = 12
 _AGENT_ROW =re.compile(r"(?m)^- ([A-Za-z0-9_-]{6,})｜([^｜\n]*)｜")
 
 
@@ -177,13 +182,30 @@ def is_pointer(line: str) -> bool:
     return bool(_POINTER.search(line)) and not _OI_ID.search(line)
 
 
+def is_backlog_pointer(line: str) -> bool:
+    """「其他積壓：`python tools/openitems.py backlog`」式指路句：條列項的可執行內容只指向 OIR
+    清單查詢、無 OI id、其餘字面不超過 `_BACKLOG_RESIDUE_MAX` 字（含其他動詞／路徑者是真工作項）。
+    WHY：它不是工作項而是查詢指令，登記進 OIR 會長出誤立案（OI-20261209-007／-009 兩次重犯）。"""
+    hit = _ITEM.match(line.strip())
+    text = hit.group(1) if hit else line
+    if _OI_ID.search(text) or len(_BACKLOG_CMD.findall(text)) != 1:
+        return False
+    residue = _PUNCT.sub("", _BACKLOG_CMD.sub("", text))
+    return len(residue) <= _BACKLOG_RESIDUE_MAX and not re.search(r"[`/\\]", residue)
+
+
 def _check_backlog(main: str) -> list[str]:
-    """⑥ 〈未完成〉每條須已在 OIR 登記（行內帶 OI id）；前棒佇列不得以指標傳遞（第七類停）。"""
+    """⑥ 〈未完成〉每條須已在 OIR 登記（行內帶 OI id）；前棒佇列不得以指標傳遞（第七類停）；
+    積壓查詢指令不屬〈未完成〉（寫在〈下一步確切指令〉）。"""
     out = [f"〈未完成〉第 {n} 條沒有 OIR 編號（須 `python tools/openitems.py open --kind work …` "
            f"登記後把 OI id 寫在行內；真需人決標 `〔人決:<eyes|permission|irreversible|cost|"
-           f"external>〕`）：{t[:40]}" for n, t in undone_items(main) if not _OI_ID.search(t)]
+           f"external>〕`）：{t[:40]}" for n, t in undone_items(main)
+           if not _OI_ID.search(t) and not is_backlog_pointer(t)]
     for line in (_section(main, UNDONE_HEAD) or "").splitlines():
-        if is_pointer(line):
+        if is_backlog_pointer(line):
+            out.append("〈未完成〉只列工作項：積壓查詢指令（" + line.strip()[:40] + "）請移到"
+                       "〈下一步確切指令〉，不要寫在〈未完成〉")
+        elif is_pointer(line):
             out.append("〈未完成〉含前棒佇列指標（" + line.strip()[:40] + "）：指標不得跨棒傳遞，"
                        "須逐項登記 OIR 並寫出 OI id")
     return out

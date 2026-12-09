@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -284,6 +285,61 @@ class BacklogCheck(unittest.TestCase):
         self.assertEqual(self.check(f"- 做 A（OI-20261207-001；源自 {src}）"), [])
 
 
+#: 兩份真實交接包（sid 0fa05f9f，2026-12-08／09）〈未完成〉第 5 條原文：OI-20261209-007／-009 的成因
+REAL_POINTER_LINES = ("5. 既有積壓見 `python tools/openitems.py backlog`。",
+                      "5. 其他積壓：`python tools/openitems.py backlog`。")
+
+
+class BacklogQueryPointer(unittest.TestCase):
+    """指向 OIR 清單的指路句不是工作項：不登記，封存時推回要求移到〈下一步確切指令〉。"""
+
+    def test_the_two_real_sentences_are_pointers_and_real_items_are_not(self) -> None:
+        for line in REAL_POINTER_LINES:
+            self.assertTrue(handoff_check.is_backlog_pointer(line), line)
+        self.assertTrue(handoff_check.is_backlog_pointer("- 見 OPENITEMS_BACKLOG"))
+        for work in ("- 修 OI-20261209-009 後跑 `python tools/openitems.py backlog`",  # OI id
+                     "- 見 75c537aa_20261206T093913Z.md〈未完成〉2、4、5",  # 包名指標
+                     "- 把 openitems.py backlog 的輸出逐項檢查並逐一結案處理後回報",  # 多餘動詞
+                     "- 修 tools/lib/x.py 並跑 `python tools/openitems.py backlog`",  # 路徑
+                     "- 修 A 的測試",
+                     "- `python tools/openitems.py backlog` 與 `openitems.py list`"):
+            self.assertFalse(handoff_check.is_backlog_pointer(work), work)
+
+    def test_register_skips_it_but_still_registers_ordinary_items(self) -> None:
+        from lib.sessionctl import handoff_backlog  # noqa: PLC0415
+
+        seen: list[str] = []
+
+        def runner(argv):
+            seen.append(argv[argv.index("--title") + 1])
+            return 0, f"open OI-20261207-{len(seen):03d}\n"
+        for line in REAL_POINTER_LINES:
+            main = f"## 未完成\n1. 修 X\n{line}\n## 下一步\nx"
+            new, _ = handoff_backlog.register(main, package="p.md", sid="s", repo=Path("."),
+                                              env={}, runner=runner)
+            self.assertEqual(seen[-1], "修 X")
+            self.assertIn(line, new.split("\n"), "指路句原樣保留、不回寫 OI id")
+        self.assertEqual(len(seen), 2)
+
+    def test_the_seal_check_names_the_fix_instead_of_a_missing_oi_id(self) -> None:
+        for line in REAL_POINTER_LINES:
+            got = BacklogCheck.check(f"1. 修 X（OI-20261207-001）\n{line}")
+            self.assertEqual(len(got), 1, got)
+            self.assertIn("〈下一步確切指令〉", got[0])
+            self.assertNotIn("沒有 OIR 編號", got[0])
+        self.assertEqual(len(BacklogCheck.check("1. 修 X")), 1, "一般無 id 工作項仍判缺")
+
+    def test_long_titles_are_cut_at_punctuation_with_a_source_note(self) -> None:
+        from lib.sessionctl import handoff_backlog  # noqa: PLC0415
+
+        long = "，".join(f"第{i}段說明文字" for i in range(40))
+        title = handoff_backlog._title(long)  # noqa: SLF001
+        self.assertTrue(title.endswith("…（全文見 source）"), title)
+        self.assertTrue(long.startswith(title.removesuffix("…（全文見 source）")), title)
+        self.assertTrue(title.removesuffix("…（全文見 source）").endswith("文字"), "不斷在半句")
+        self.assertEqual(handoff_backlog._title("短題名"), "短題名")  # noqa: SLF001
+
+
 class UndoneEntrySlicing(unittest.TestCase):
     """自動登記只收〈未完成〉頂層條列項（QA P3-1；`handoff_check.undone_entries`）。
     WHY：子步驟、程式碼區塊內的 `- …`、「無（…）」變體被當獨立 work 項會污染 git 追蹤的 OIR。"""
@@ -495,6 +551,36 @@ class RealProcessE2E(_Fs):
         good = self.run_cli("--finalize", str(pkg))
         self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
         self.assertTrue(seal.sealed_path(pkg).exists())
+
+    def replay_backlog_pointer(self, line: str) -> None:
+        """OI-20261209-007／-009 的真行程重放：原文擋封存、沙盒 OIR 無 open 事件；改寫後放行。"""
+        repo = sandbox_git_repo(self.tmp / "rp")
+        # 沙盒 OIR 要真能 open（缺協定參數檔時 open rc 3，下面「無 open 事件」會是空洞斷言）
+        shutil.copytree(_REPO / "docs" / "06_quality" / "OpenItems_Protocol",
+                        repo / "docs" / "06_quality" / "OpenItems_Protocol")
+        pkg, _ = self.build_pkg(repo)
+        sections = {h: f"內容 `cmd` {i}" for i, h in enumerate(handoff.SECTIONS)}
+        sections["## 提示對帳"] = "#1-#3 已答"
+        sections["## 未完成"] = line
+        self.write_main(pkg, sections)
+        bad = self.run_cli("--finalize", str(pkg))
+        self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+        self.assertIn("〈下一步確切指令〉", bad.stdout)
+        ledgers = list(repo.rglob("OpenItems_Event_Ledger.jsonl"))
+        self.assertTrue(
+            all('"ev": "open"' not in p.read_text(encoding="utf-8") for p in ledgers), ledgers)
+        self.assertFalse(seal.sealed_path(pkg).exists())
+        sections["## 未完成"] = "無"
+        sections["## 下一步確切指令"] = "`python tools/openitems.py backlog`"
+        self.write_main(pkg, sections)
+        good = self.run_cli("--finalize", str(pkg))
+        self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+
+    def test_the_007_sentence_blocks_a_real_finalize(self) -> None:
+        self.replay_backlog_pointer(REAL_POINTER_LINES[0])
+
+    def test_the_009_sentence_blocks_a_real_finalize(self) -> None:
+        self.replay_backlog_pointer(REAL_POINTER_LINES[1])
 
 
 if __name__ == "__main__":

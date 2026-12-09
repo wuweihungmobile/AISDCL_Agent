@@ -37,9 +37,18 @@ def _run(argv: list[str]) -> tuple[int, str]:
     return proc.returncode, proc.stdout or ""
 
 
+def _title(text: str) -> str:
+    """題名上限 `TITLE_MAX`；超長時在句讀處截斷並註明全文在 source（硬截會斷在半句）。"""
+    if len(text) <= TITLE_MAX:
+        return text
+    head = text[:TITLE_MAX]
+    cut = max(head.rfind(ch) for ch in "。；;，,、：:")
+    return (head[:cut] if cut >= TITLE_MAX // 3 else head).rstrip() + "…（全文見 source）"
+
+
 def _argv(root: Path, sid: str, package: str, number: int, text: str) -> list[str]:
     tag = _TAG.match(text)
-    title = _TAG.sub("", text, count=1).strip()[:TITLE_MAX] or text[:TITLE_MAX]
+    title = _title(_TAG.sub("", text, count=1).strip() or text)
     argv = [sys.executable, str(_REPO / "tools" / "openitems.py"), "--root", str(root), "open",
             "--title", title, "--source", f"handoff:{package}#未完成-{number}",
             "--scope", "handoff", "--by", f"sid:{sid}"]
@@ -57,7 +66,8 @@ def register(main_raw: str, *, package: str, sid: str, repo: Path, env=None,
     if runner is None and env is not os.environ:
         return main_raw, []
     todo = {n for n, t in handoff_check.undone_items(main_raw)
-            if not handoff_check.has_oi_id(t) and not handoff_check.is_pointer(t)}
+            if not handoff_check.has_oi_id(t) and not handoff_check.is_pointer(t)
+            and not handoff_check.is_backlog_pointer(t)}
     if not todo:
         return main_raw, []
     lines, notes = main_raw.split("\n"), []
