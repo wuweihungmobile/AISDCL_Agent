@@ -42,7 +42,7 @@ from .sideeffect_lib import (
 )
 
 _AUTO = {"AUTOSDD_SESSION_SWITCH_MODE": "auto"}
-PARK_ATTEMPTS = 0  # 同 sideeffect_replay：QW Q3 同 commit 改 1
+PARK_ATTEMPTS = 1  # 同 sideeffect_replay：QW Q3 落地後每次 spawn 嘗試 1 筆（成功也記）
 
 
 def _prod_box(ctx: CaseContext, tag: str, *, mode: str) -> SimpleNamespace:
@@ -103,7 +103,7 @@ def _guard_unit_tests(ctx: CaseContext) -> None:
 @kills_runners
 def rv_se09(ctx: CaseContext) -> None:
     """(a) 模式 notify（以 auto 登記後把工作 argv 改成 notify）、登記行程哨兵關：序列 park_job_start→park_route→模式拒絕、假 claude 0 次。
-    (b) 模式 auto、替身 resume_ok：RESUME 恰 1 次（argv 含 -r、cwd＝替身 repo）、park_resumed、park_attempt＝QW Q3 前 0 筆、無失敗鏈；
+    (b) 模式 auto、替身 resume_ok：RESUME 恰 1 次（argv 含 -r、cwd＝替身 repo）、park_resumed、park_attempt 恰 1 筆（QW Q3 起成功也記）、無失敗鏈；
     任何 FRESH 嘗試必被前置拒絕（repo 根有未追蹤檔）。(c) 登記行程另設 `AUTOSDD_DESKTOP_NOTIFY=1` 與顯式空 `AUTOSDD_SENTINEL_OFF=`：登記 rc 0、
     Arguments 不含這兩鍵、無 stderr（D-20：正式目標不得因不合法值而失敗）。三者工作 XML **無** EndBoundary、無 `sideeffect_*`。"""
     _guard_unit_tests(ctx)

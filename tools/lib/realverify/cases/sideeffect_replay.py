@@ -6,7 +6,7 @@
 本案例把同一形狀做成十二個沙盒、**同一分鐘**到點，之後逐一斷言：L1 拒絕是終局（沒有 `park_route`／讓路／
 失敗鏈／handback／佇列）、假 claude 呼叫次數（＝真正會開窗的那一步）、標記狀態、工作自拆或被 sweep 撤掉。
 全部只打假 claude（`fakeclaude`，D-14）；沒有任何真 claude 行程、沒有可見視窗。
-`park_attempt` 事件（QW Q3 才有）目前一律 0 筆；QW Q3 同 commit 把 `PARK_ATTEMPTS` 改成 1。
+`park_attempt` 事件自 QW Q3 落地後每次 spawn 嘗試 1 筆（成功也記），`PARK_ATTEMPTS`＝1。
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ from .sideeffect_lib import (
     window_problems,
 )
 
-PARK_ATTEMPTS = 0  # QW Q3 前 0 筆；Q3 落地後每次 spawn 嘗試 1 筆（TCS §4 r4 共通②），由 Q3 同 commit 改成 1
+PARK_ATTEMPTS = 1  # QW Q3 落地後每次 spawn 嘗試 1 筆（TCS §4 r4 共通②）；Q3 當時漏改，2026-12-10 合入後重跑補正
 _AUTO = {"AUTOSDD_SESSION_SWITCH_MODE": "auto"}
 _FORBIDDEN_AFTER_REFUSE = ("park_route", "park_yield_primary", "park_attempt", "park_chain_failed",
                            "park_resumed", "park_spawned", "park_resume_failed", "park_spawn_failed")
