@@ -8,8 +8,6 @@ import json
 import time
 from datetime import datetime, timedelta
 
-from lib.sessionctl.qw_calc import BACKUP_GRACE_MIN
-
 from ..sandbox import REPO, Sandbox
 from . import CaseContext
 from .prd_px_lib import ev, px, t5, t5_sandbox_env
@@ -21,6 +19,7 @@ from .sessionctl_park import (
     get_task,
     install_tools,
     park_cleanup,
+    read_marker,
     run,
     seed_session,
 )
@@ -155,11 +154,15 @@ def px44(ctx: CaseContext) -> None:
         names = tasks_like(f"AutoSDD_HandoffSpawn_{sb3.sid[:8]}_*")
         ctx.check(len(names) == 1, f"應恰有 1 支 park 排程：{names}")
         t = get_task(names[0])
-        # park 排程的到點＝--at（主載具預定醒來）＋備援寬限（R218 Q3；park_register.backup_time），期望值須含寬限
-        expected_fire = datetime.fromisoformat(at) + timedelta(minutes=BACKUP_GRACE_MIN)
+        # park 排程的到點＝--at（主載具預定醒來）＋備援寬限（R218 Q3；park_register.backup_time）：期望值取產品自己寫的
+        # 標記 fire_at（不 import lib.sessionctl 常數——套件邊界鎖 OI-20261208-017），並另驗寬限落在 [0, 30] 分
+        mk = read_marker(sb3.sid, sb3.home / "traces") or {}
+        expected_fire = datetime.fromisoformat(mk.get("fire_at") or at)
+        grace = (expected_fire - datetime.fromisoformat(at)).total_seconds()
+        ctx.check(0 <= grace <= 1800, f"標記 fire_at 應為 --at＋備援寬限（0～30 分）：fire_at={mk.get('fire_at')} at={at}")
         diff = (datetime.fromisoformat(t["next_run_time"]) - expected_fire).total_seconds()
-        ctx.check(abs(diff) <= 60, f"NextRunTime 與 now＋4h＋備援寬限 {BACKUP_GRACE_MIN} 分相差 {diff:.0f}s（>60）")
-        ev(ctx, "rl3_4_os_schedule", f"{names[0]} NextRunTime={t['next_run_time']} 與 now＋4h＋備援寬限 差 {diff:+.0f}s（≤60；等待由作業系統排程承擔，不在行程內睡）")
+        ctx.check(abs(diff) <= 60, f"NextRunTime 與標記 fire_at（now＋4h＋寬限 {grace / 60:.0f} 分）相差 {diff:.0f}s（>60）")
+        ev(ctx, "rl3_4_os_schedule", f"{names[0]} NextRunTime={t['next_run_time']} 與 fire_at 差 {diff:+.0f}s（≤60；寬限 {grace / 60:.0f} 分；等待由作業系統排程承擔，不在行程內睡）")
     ctx.evidence("rl5／rl7：依矩陣判 ➖（不判）")
     for key, fn in (("rl6_degrade", px04), ("rl8_429", px35), ("rl9_bypass", px38), ("rl10_gov", px39), ("rl11_cli", px34), ("rl12_token", px20)):
         n0 = len(ctx.evidences)

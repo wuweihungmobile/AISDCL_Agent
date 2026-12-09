@@ -958,10 +958,10 @@ class ParkBackupGraceCarrierTest(unittest.TestCase):
         self.assertGreaterEqual(sg._SHORT_LEASE_MIN, 5 + BACKUP_GRACE_MIN)
 
     def test_px44_expected_next_run_time_includes_the_backup_grace(self):
-        from lib.realverify.cases import prd_px_wake3  # noqa: PLC0415
-        from lib.sessionctl import qw_calc  # noqa: PLC0415
+        from lib.realverify.cases import prd_px_wake3, sessionctl_park  # noqa: PLC0415
 
-        self.assertIs(prd_px_wake3.BACKUP_GRACE_MIN, qw_calc.BACKUP_GRACE_MIN)
+        # 期望到點取產品標記 fire_at（含寬限），不 import lib.sessionctl 常數（套件邊界鎖）
+        self.assertIs(prd_px_wake3.read_marker, sessionctl_park.read_marker)
 
     def test_spawn_trace_reads_the_home_of_a_worktree_sandbox(self):
         """worktree 沙盒（home＝外層、root＝其下 wt）痕跡在 home；
