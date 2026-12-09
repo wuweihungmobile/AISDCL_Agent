@@ -1234,7 +1234,8 @@ def _leg(tc: unittest.TestCase, fake: FakeDocker, **kw):
 class LinuxLegTest(unittest.TestCase):
     """REQ-AP-CI-06 Linux 腿（AC-CI-06a～06e、MU-CI-24～27）；受測
     `tools/lib/autopilot/linuxleg.py`、`tools/lib/autopilot/merge.py` 接線點、
-    `tools/autopilot.py` 子指令。docker 以 `runner` 縫假造，真容器見 `RealLinuxLegE2ETest`。"""
+    `tools/autopilot.py` 子指令。docker 以 `runner` 縫假造；真容器 E2E 歸 realverify
+    `RV-AP-CI06`（TCS §9.3／§9.8 T-16：依賴本機映像的測試不住 tools/tests，免新增 skip）。"""
 
     def test_affected_algorithm(self) -> None:
         """AC-CI-06a：變更測試檔入列；變更模組 ⇒ import 它的測試檔（一層 AST）；>60 截斷。"""
@@ -1454,73 +1455,6 @@ class LinuxLegTest(unittest.TestCase):
         for status, rc in (("built", 0), ("exists", 0), ("failed", 1), ("docker_absent", 1)):
             with mock.patch.object(autopilot.linuxleg, "build_image", return_value=(status, "t:1")):
                 self.assertEqual(autopilot.main(["linux-image", "build"]), rc)
-
-
-class RealLinuxLegE2ETest(unittest.TestCase):
-    """E2E-CI-5 的本機部分：真 docker 容器、真 `run_leg`（映像標籤取自本 repo 的 Dockerfile）。
-    受測 `tools/lib/autopilot/linuxleg.py`；映像缺席（未跑 `linux-image build`）⇒ 大聲 skip。"""
-
-    PROBE = (
-        "import os, socket, sys, unittest\n"
-        "class Probe(unittest.TestCase):\n"
-        "    def test_isolation_matches_the_contract(self):\n"
-        "        self.assertTrue(sys.platform.startswith('linux'))\n"
-        "        self.assertNotEqual(os.getuid(), 0)\n"
-        "        self.assertEqual(os.environ['TMPDIR'], '/tmp')\n"
-        "        self.assertFalse(os.path.exists('/src/.venv'))\n"
-        "        with self.assertRaises(OSError):\n"
-        "            open('/src/should_not_be_writable', 'w')\n"
-        "        with self.assertRaises(OSError):\n"
-        "            socket.create_connection(('1.1.1.1', 53), timeout=2)\n"
-        "        open('/tmp/w/scratch_is_writable', 'w').close()\n"
-    )
-
-    def setUp(self) -> None:
-        if shutil.which("docker") is None:
-            self.skipTest("docker 缺席（誠實 skip，不算 PASS）")
-        self.tag = linuxleg.image_tag(_REPO)
-        probe = subprocess.run(["docker", "image", "inspect", self.tag], capture_output=True)
-        if probe.returncode:
-            self.skipTest(f"映像 {self.tag} 不存在：先跑 `autopilot.py linux-image build`")
-
-    def _repo(self, files: dict[str, str]) -> tuple[Path, str, str]:
-        root = Path(tempfile.mkdtemp(prefix="ap_e2e_"))
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        _git(root, "init", "-q", "-b", "main")
-        dockerfile = (_REPO / linuxleg.DOCKERFILE).read_text(encoding="utf-8")
-        _write(root, "tools/act/Dockerfile.linuxleg", dockerfile)
-        _git(root, "add", "-A")
-        _git(root, "commit", "-q", "-m", "base")
-        base = _git(root, "rev-parse", "HEAD")
-        for rel, text in files.items():
-            _write(root, rel, text)
-        _git(root, "add", "-A")
-        _git(root, "commit", "-q", "-m", "change")
-        return root, base, _git(root, "rev-parse", "HEAD")
-
-    def test_real_container_runs_affected_file_in_isolation(self) -> None:
-        root, base, tip = self._repo({"tools/tests/test_probe_iso.py": self.PROBE})
-        res = linuxleg.run_leg(root, base, tip, guard=lambda body: body())
-        self.assertEqual(res.value, "ok", res.tail)
-        self.assertEqual(res.img, self.tag)
-        self.assertEqual(res.files, 1)
-
-    def test_real_container_reports_red_for_a_linux_only_failure(self) -> None:
-        crlf = "#!/bin/sh\r\necho hi\r\n"
-        probe = (
-            "import subprocess, unittest\n"
-            "class P(unittest.TestCase):\n"
-            "    def test_crlf_script_runs(self):\n"
-            "        import pathlib, tempfile\n"
-            "        d = pathlib.Path(tempfile.mkdtemp()) / 's.sh'\n"
-            f"        d.write_bytes({crlf.encode()!r})\n"
-            "        d.chmod(0o755)\n"
-            "        self.assertEqual(subprocess.run([str(d)]).returncode, 0)\n"
-        )
-        root, base, tip = self._repo({"tools/tests/test_probe_crlf.py": probe})
-        res = linuxleg.run_leg(root, base, tip, guard=lambda body: body())
-        self.assertEqual(res.value, "red", res.tail)
-        self.assertIn("FAILED", res.tail)
 
 
 if __name__ == "__main__":

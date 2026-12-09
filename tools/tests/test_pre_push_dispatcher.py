@@ -1197,11 +1197,10 @@ _COUNTERFACTUAL_CARRIER_REFS: dict[str, str] = {
         "tools/tests/test_check_hooks_liveness.py 的 TestHooksDoNotSignpostMissingLocks",
     **{
         name: "test_autopilot_merge.py 的 Linux 腿（tools/lib/autopilot/linuxleg.py）受影響檔"
-              "算法與容器真跑案例，在拋棄式 git repo 內合成的測試檔路徑——算法只認 "
+              "算法案例，在拋棄式 git repo 內合成的測試檔路徑——算法只認 "
               "tools/tests/test_*.py 形態，故必須寫成路徑；它們只存在於暫存 repo，不是本樹的"
-              "守門容器（CI 紅閉環 CLOSE 登記）"
-        for name in ("test_x.py", "test_d.py", "test_gone.py", "test_probe_iso.py",
-                     "test_probe_crlf.py")
+              "守門容器（CI 紅閉環 CLOSE 登記；容器真跑案例已移往 RV-AP-CI06，TCS §9.8 T-16）"
+        for name in ("test_x.py", "test_d.py", "test_gone.py")
     },
 }
 
