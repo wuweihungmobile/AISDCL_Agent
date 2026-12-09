@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 101**｜PASS 100
+條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 75**｜PASS 126
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -25,13 +25,13 @@
 | A10 | §4.5.7 | RV-PX10 | 2026-11-19T21:53:12Z RV-PX10 | pass | PASS |
 | A11 | §4.5.8 | RV-PX11 | 2026-11-19T23:00:18Z RV-PX11 | pass | PASS |
 | A12 | §4.5.9 | RV-PX12 | 2026-11-19T17:36:41Z RV-PX12 | pass | PASS |
-| A13 | §6.2-3 | RV-PX13 | — | 無有效帳列 | 未PASS |
+| A13 | §6.2-3 | RV-PX13 | 2026-12-09T15:40:51Z RV-PX13 | pass | PASS |
 | A14 | §8-1b | RV-PX14 | 2026-11-19T12:44:58Z RV-PX14 | pass | PASS |
 | A15 | §8-4 | RV-PX15 | 2026-11-19T17:19:30Z RV-PX15 | pass | PASS |
 | A16 | §8-6 | RV-PX16 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
 | A17 | §8-8 | RV-PX12 | 2026-11-19T17:36:41Z RV-PX12 | pass | PASS |
 | A18 | §8-10 | RV-PX18 | 2026-11-19T23:29:15Z RV-PX18 | pass | PASS |
-| A19 | §8-14 | RV-PX13 | — | 無有效帳列 | 未PASS |
+| A19 | §8-14 | RV-PX13 | 2026-12-09T15:40:51Z RV-PX13 | pass | PASS |
 | A20 | §12-憑證 | RV-PX20 | 2026-11-19T17:14:39Z RV-PX20 | pass | PASS |
 | A21 | §12-命令執行 | RV-PX21 | 2026-11-19T21:53:36Z RV-PX21 | pass | PASS |
 | A22 | §13-禁令 | RV-PX22 | 2026-11-19T12:43:11Z RV-PX22 | pass | PASS |
@@ -46,11 +46,11 @@
 | A31 | §4.3 上下文壓縮策略（三 AND） | RV-PX31 | 2026-11-19T17:27:27Z RV-PX31 | pass | PASS |
 | A32 | §4.5.4 喚醒策略 AUTO／RESUME／FRESH | RV-PX32 | 2026-11-19T21:54:18Z RV-PX32 | pass | PASS |
 | A33 | §4.5.10 醒來確認額度 E1～E5 | RV-PX33 | 2026-11-19T22:06:04Z RV-PX33 | pass | PASS |
-| A34 | §6.2 R-6.2-2 CLI 版本相容＋DRY_RUN | RV-PX34 | — | 無有效帳列 | 未PASS |
+| A34 | §6.2 R-6.2-2 CLI 版本相容＋DRY_RUN | RV-PX34 | 2026-12-09T15:41:18Z RV-PX34 | pass | PASS |
 | A35 | §8 列 1 非預期 429（推論端） | RV-PX35 | 2026-11-19T17:08:29Z RV-PX35 | pass | PASS |
 | A36 | §8 列 12 Prompt injection | RV-PX36 | 2026-11-19T17:16:46Z RV-PX36 | pass | PASS |
-| A37 | §8 列 13 CLI 版本升級 | RV-PX34 | — | 無有效帳列 | 未PASS |
-| A38 | §12 權限旗標（不預設 skip-permissions／bypass 需容器偵測） | RV-PX38 | — | 無有效帳列 | 未PASS |
+| A37 | §8 列 13 CLI 版本升級 | RV-PX34 | 2026-12-09T15:41:18Z RV-PX34 | pass | PASS |
+| A38 | §12 權限旗標（不預設 skip-permissions／bypass 需容器偵測） | RV-PX38 | 2026-12-09T15:41:44Z RV-PX38 | pass | PASS |
 | A39 | §12 寫入範圍／治理檔禁寫 | RV-PX39 | 2026-11-19T17:17:54Z RV-PX39 | pass | PASS |
 | A40 | §12 日誌遮蔽 | RV-PX40 | 2026-11-19T21:50:08Z RV-PX40 | pass | PASS |
 | A41 | §11.2 離線模擬器＋性質測試 | RV-PX41 | 2026-11-19T16:48:28Z RV-PX41 | pass | PASS |
@@ -67,40 +67,40 @@
 | A52 | §11.8 24h 端到端 | RV-SK2 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 | A53 | §13 使用條款人工檢核 | — | — | — | 例外(human) |
 | A54 | 施工圖 A7：R121 無人續跑受控 commit／push（擬 §4.5.11） | — | — | — | 例外(human) |
-| B01 | §16.6 2026-10-10 | RV-PX47 | — | 無有效帳列 | 未PASS |
+| B01 | §16.6 2026-10-10 | RV-PX47 | 2026-12-09T15:42:05Z RV-PX47 | pass | PASS |
 | B02 | §16.6 2026-10-11 | RV-PX48 | 2026-11-19T17:14:45Z RV-PX48 | pass | PASS |
 | B03 | §16.6 2026-10-14 | RV-PX49 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
-| C01 | REQ-SS-01 | RV-CM1 | — | 無有效帳列 | 未PASS |
+| C01 | REQ-SS-01 | RV-CM1 | 2026-12-09T15:38:49Z RV-CM1 | pass | PASS |
 | C02 | REQ-SS-02 | — | — | — | 例外(decision_retired) |
-| C03 | REQ-SS-03 | RV-KW1 | — | 無有效帳列 | 未PASS |
+| C03 | REQ-SS-03 | RV-KW1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-KW6 | 2026-11-19T10:55:20Z RV-KW6 | pass |  |
 | C03b | REQ-SS-03 | RV-KW8 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
-| C04 | REQ-SS-04 | RV-KW1 | — | 無有效帳列 | 未PASS |
+| C04 | REQ-SS-04 | RV-KW1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 | C05 | REQ-SS-05 | RV-C4 | 2026-11-19T08:06:00Z RV-C4 | pass | PASS |
-| C06 | REQ-SS-06 | RV-KW5 | — | 無有效帳列 | 未PASS |
+| C06 | REQ-SS-06 | RV-KW5 | 2026-12-09T15:45:02Z RV-KW5 | pass | PASS |
 | C07 | REQ-SS-07 | RV-C2 | 2026-12-05T20:15:19Z RV-C2 | pass | PASS |
 |  |  | RV-C4 | 2026-11-19T08:06:00Z RV-C4 | pass |  |
 | C08 | REQ-SS-08 | RV-W6 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
 | C08b | REQ-SS-08 | RV-LW3 | 2026-12-08T13:48:33Z RV-LW3 | pass | PASS |
 | C09 | REQ-SS-09 | RV-KW3 | 2026-11-19T17:36:54Z RV-KW3 | pass | PASS |
 |  |  | RV-KW4 | 2026-11-19T17:36:59Z RV-KW4 | pass |  |
-| C10 | REQ-SS-10 | RV-LW1 | — | 無有效帳列 | 未PASS |
-| C11 | REQ-SS-11 | RV-LW1 | — | 無有效帳列 | 未PASS |
-| C12 | REQ-SS-12 | RV-LW2 | — | 無有效帳列 | 未PASS |
-|  |  | RV-LW4 | — | 無有效帳列 |  |
-| C13 | REQ-SS-13 | RV-CM1 | — | 無有效帳列 | 未PASS |
+| C10 | REQ-SS-10 | RV-LW1 | 2026-12-09T15:42:29Z RV-LW1 | pass | PASS |
+| C11 | REQ-SS-11 | RV-LW1 | 2026-12-09T15:42:29Z RV-LW1 | pass | PASS |
+| C12 | REQ-SS-12 | RV-LW2 | 2026-12-09T15:42:46Z RV-LW2 | pass | PASS |
+|  |  | RV-LW4 | 2026-12-09T15:43:17Z RV-LW4 | pass |  |
+| C13 | REQ-SS-13 | RV-CM1 | 2026-12-09T15:38:49Z RV-CM1 | pass | PASS |
 |  |  | RV-C1 | 2026-12-05T16:16:24Z RV-C1 | pass |  |
 | C14 | REQ-SS-14 | — | — | — | 例外(decision_retired) |
-| C15 | REQ-SS-15 | RV-CM2 | — | 無有效帳列 | 未PASS |
-| C16 | REQ-SS-16 | RV-CM1 | — | 無有效帳列 | 未PASS |
-| C17 | REQ-SS-17 | RV-CM3 | — | 無有效帳列 | 未PASS |
-| C18 | REQ-SS-18 | RV-CM4 | — | 無有效帳列 | 未PASS |
+| C15 | REQ-SS-15 | RV-CM2 | 2026-12-09T15:39:20Z RV-CM2 | pass | PASS |
+| C16 | REQ-SS-16 | RV-CM1 | 2026-12-09T15:38:49Z RV-CM1 | pass | PASS |
+| C17 | REQ-SS-17 | RV-CM3 | 2026-12-09T15:39:52Z RV-CM3 | pass | PASS |
+| C18 | REQ-SS-18 | RV-CM4 | 2026-12-09T15:40:28Z RV-CM4 | pass | 未PASS |
 |  |  | RV-F1 | — | fail（帳列失敗案例欄含此案例） |  |
-| C19 | REQ-SS-19 | RV-PR1 | — | 無有效帳列 | 未PASS |
-|  |  | RV-PR2 | — | 無有效帳列 |  |
+| C19 | REQ-SS-19 | RV-PR1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+|  |  | RV-PR2 | — | fail（帳列失敗案例欄含此案例） |  |
 |  |  | RV-PR3 | 2026-11-20T00:03:13Z RV-PR3 | pass |  |
-| C20 | REQ-SS-20 | RV-SC1 | — | 無有效帳列 | 未PASS |
-|  |  | RV-SC2 | — | 無有效帳列 |  |
+| C20 | REQ-SS-20 | RV-SC1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+|  |  | RV-SC2 | 2026-12-09T15:34:40Z RV-SC2 | pass |  |
 |  |  | RV-OB4 | — | fail（帳列失敗案例欄含此案例） |  |
 | C21 | REQ-SS-21 | RV-SC3 | 2026-12-05T00:29:39Z RV-SC3 | pass | PASS |
 | D01 | ADR-XPLAT-004 §2.10 | RV-N1 | 2026-12-05T20:17:04Z RV-N1 | pass | PASS |
@@ -109,29 +109,29 @@
 | D02 | ADR-XPLAT-004 §2.11 | RV-N3 | 2026-11-18T15:14:31Z RV-N3 | pass | PASS |
 |  |  | RV-N5 | 2026-11-18T15:13:25Z RV-N5 | pass |  |
 | D03 | ADR-XPLAT-004 §2.12 | RV-PB1 | 2026-11-19T23:56:27Z RV-PB1 | pass | PASS |
-| D04 | ADR-XPLAT-004 §2.13.2 | RV-CM3 | — | 無有效帳列 | 未PASS |
-| D05 | ADR-XPLAT-004 §2.13.3 | RV-N4 | — | 無有效帳列 | 未PASS |
+| D04 | ADR-XPLAT-004 §2.13.2 | RV-CM3 | 2026-12-09T15:39:52Z RV-CM3 | pass | PASS |
+| D05 | ADR-XPLAT-004 §2.13.3 | RV-N4 | 2026-12-09T15:51:22Z RV-N4 | pass | PASS |
 | D06 | ADR-XPLAT-004 §2.13.4-5 | RV-H1 | 2026-11-18T13:15:26Z RV-H1 | pass | PASS |
 |  |  | RV-H2 | 2026-12-05T16:12:26Z RV-H2 | pass |  |
 |  |  | RV-H3 | 2026-11-18T13:24:51Z RV-H3 | pass |  |
 |  |  | RV-H4 | 2026-11-18T13:15:58Z RV-H4 | pass |  |
 |  |  | RV-H5 | 2026-12-05T16:12:53Z RV-H5 | pass |  |
 |  |  | RV-WP13 | 2026-11-21T06:11:29Z RV-WP13 | pass |  |
-| D07 | ADR-XPLAT-004 §2.13.6 D6 | RV-M1 | — | 無有效帳列 | 未PASS |
-| D08 | ADR-XPLAT-004 §2.13.6 D7 | RV-T1 | 2026-11-18T21:17:12Z RV-T1 | pass | 未PASS |
+| D07 | ADR-XPLAT-004 §2.13.6 D6 | RV-M1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| D08 | ADR-XPLAT-004 §2.13.6 D7 | RV-T1 | 2026-11-18T21:17:12Z RV-T1 | pass | PASS |
 |  |  | RV-T4 | 2026-11-20T02:51:15Z RV-T4 | pass |  |
-|  |  | RV-T5 | — | fail（帳列失敗案例欄含此案例） |  |
+|  |  | RV-T5 | 2026-12-09T15:49:42Z RV-T5 | pass |  |
 |  |  | RV-WP27 | 2026-11-21T06:23:11Z RV-WP27 | pass |  |
 | D09 | ADR-XPLAT-004 §2.13.7 | RV-T3 | 2026-11-18T13:30:57Z RV-T3 | pass | PASS |
-| D10 | ADR-XPLAT-004 §2.14 | RV-M2 | — | 無有效帳列 | 未PASS |
+| D10 | ADR-XPLAT-004 §2.14 | RV-M2 | 2026-12-09T15:38:15Z RV-M2 | pass | PASS |
 |  |  | RV-C3 | 2026-12-05T20:28:26Z RV-C3 | pass |  |
-| D11 | ADR-XPLAT-004 §2.14 G3 | RV-LW3 | 2026-12-08T13:48:33Z RV-LW3 | pass | 未PASS |
-|  |  | RV-LW2 | — | 無有效帳列 |  |
+| D11 | ADR-XPLAT-004 §2.14 G3 | RV-LW3 | 2026-12-08T13:48:33Z RV-LW3 | pass | PASS |
+|  |  | RV-LW2 | 2026-12-09T15:42:46Z RV-LW2 | pass |  |
 | D12 | ADR-XPLAT-004 §2.14 推送快層 | RV-PP1 | 2026-11-20T02:52:23Z RV-PP1 | pass | PASS |
 | D13 | ADR-XPLAT-004 §2.15 | RV-R1 | 2026-11-18T13:29:58Z RV-R1 | pass | PASS |
 |  |  | RV-R2 | 2026-11-21T02:31:14Z RV-R2 | pass |  |
 |  |  | RV-R2 | 2026-11-21T02:31:14Z RV-R2 | pass |  |
-| D14 | ADR-XPLAT-004 §2.16 | RV-WB1 | 2026-11-20T00:13:33Z RV-WB1 | fail（帳列失敗案例欄含此案例） | 未PASS |
+| D14 | ADR-XPLAT-004 §2.16 | RV-WB1 | 2026-12-09T15:50:31Z RV-WB1 | pass | PASS |
 | D15 | ADR-XPLAT-004 §2.17 | RV-K1 | 2026-11-18T13:23:08Z RV-K1 | pass | 未PASS |
 |  |  | RV-K2 | 2026-11-23T00:10:14Z RV-K2 | pass |  |
 |  |  | RV-K3 | 2026-11-22T17:08:46Z RV-K3 | pass |  |
@@ -142,7 +142,7 @@
 |  |  | RV-N5 | 2026-11-18T15:13:25Z RV-N5 | pass |  |
 |  |  | RV-OB5 | — | fail（帳列失敗案例欄含此案例） |  |
 | D16 | ADR-XPLAT-004 §2.18 D1 | RV-S1 | 2026-11-18T13:09:33Z RV-S1 | pass | 未PASS |
-|  |  | RV-S2 | — | fail（帳列失敗案例欄含此案例） |  |
+|  |  | RV-S2 | 2026-12-09T15:49:17Z RV-S2 | pass |  |
 |  |  | RV-W1 | 2026-11-19T17:38:03Z RV-W1 | pass |  |
 |  |  | RV-W2 | 2026-11-18T13:22:38Z RV-W2 | pass |  |
 |  |  | RV-W3 | 2026-11-18T13:23:28Z RV-W3 | pass |  |
@@ -156,8 +156,8 @@
 |  |  | RV-F3 | 2026-12-05T16:18:08Z RV-F3 | pass |  |
 |  |  | RV-WP62 | 2026-11-21T06:11:49Z RV-WP62 | pass |  |
 |  |  | RV-UI1 | — | fail（帳列失敗案例欄含此案例） |  |
-| D19 | 半路停工判準 | RV-P2 | — | 無有效帳列 | 未PASS |
-| D20 | 散文交棒 Stop 守衛 | RV-P1 | — | 無有效帳列 | 未PASS |
+| D19 | 半路停工判準 | RV-P2 | 2026-12-09T15:36:47Z RV-P2 | pass | PASS |
+| D20 | 散文交棒 Stop 守衛 | RV-P1 | 2026-12-09T15:35:57Z RV-P1 | pass | PASS |
 | REQ-WP-01 | TCS-WorkProgress REQ-WP-01 | RV-T4 | 2026-11-20T02:51:15Z RV-T4 | pass | PASS |
 |  |  | RV-WP43 | 2026-11-20T00:10:41Z RV-WP43 | pass |  |
 | REQ-WP-02 | TCS-WorkProgress REQ-WP-02 | RV-WP50 | 2026-11-20T00:10:36Z RV-WP50 | pass | PASS |
@@ -205,8 +205,8 @@
 | REQ-WP-35 | TCS-WorkProgress REQ-WP-35 | RV-R2 | 2026-11-21T02:31:14Z RV-R2 | pass | PASS |
 | REQ-WP-36 | TCS-WorkProgress REQ-WP-36 | RV-WP20 | — | 無有效帳列 | 未PASS |
 | REQ-WP-40 | TCS-WorkProgress REQ-WP-40 | RV-T4 | 2026-11-20T02:51:15Z RV-T4 | pass | PASS |
-| REQ-WP-41 | TCS-WorkProgress REQ-WP-41 | RV-T5 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
-| REQ-WP-42 | TCS-WorkProgress REQ-WP-42 | RV-T5 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-WP-41 | TCS-WorkProgress REQ-WP-41 | RV-T5 | 2026-12-09T15:49:42Z RV-T5 | pass | PASS |
+| REQ-WP-42 | TCS-WorkProgress REQ-WP-42 | RV-T5 | 2026-12-09T15:49:42Z RV-T5 | pass | PASS |
 |  |  | RV-WP27 | 2026-11-21T06:23:11Z RV-WP27 | pass |  |
 | REQ-WP-43 | TCS-WorkProgress REQ-WP-43 | RV-WP27 | 2026-11-21T06:23:11Z RV-WP27 | pass | PASS |
 | REQ-WP-44 | TCS-WorkProgress REQ-WP-44 | RV-WP09 | 2026-11-21T01:44:09Z RV-WP09 | pass | PASS |
@@ -215,7 +215,7 @@
 | REQ-WP-47 | TCS-WorkProgress REQ-WP-47 | RV-IL1 | 2026-11-20T02:58:30Z RV-IL1 | pass | PASS |
 | REQ-WP-48 | TCS-WorkProgress REQ-WP-48 | RV-WP13 | 2026-11-21T06:11:29Z RV-WP13 | pass | PASS |
 | REQ-WP-49 | TCS-WorkProgress REQ-WP-49 | RV-PB1 | 2026-11-19T23:56:27Z RV-PB1 | pass | PASS |
-| REQ-WP-50 | TCS-WorkProgress REQ-WP-50 | RV-WB1 | 2026-11-20T00:13:33Z RV-WB1 | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-WP-50 | TCS-WorkProgress REQ-WP-50 | RV-WB1 | 2026-12-09T15:50:31Z RV-WB1 | pass | PASS |
 | REQ-WP-51 | TCS-WorkProgress REQ-WP-51 | RV-PR3 | 2026-11-20T00:03:13Z RV-PR3 | pass | PASS |
 | REQ-WP-52 | TCS-WorkProgress REQ-WP-52 | RV-L3 | 2026-11-20T00:14:32Z RV-L3 | pass | 未PASS |
 |  |  | RV-UI1 | — | fail（帳列失敗案例欄含此案例） |  |
@@ -255,7 +255,7 @@
 |  |  | RV-WP68 | 2026-11-29T03:18:36Z RV-WP68 | pass |  |
 | REQ-WP-83 | TCS-WorkProgress REQ-WP-83 | RV-WP51 | 2026-11-29T03:08:35Z RV-WP51 | pass | PASS |
 | REQ-WP-84 | TCS-WorkProgress REQ-WP-84 | RV-WP51 | 2026-11-29T03:08:35Z RV-WP51 | pass | PASS |
-| REQ-WP-85 | TCS-WorkProgress REQ-WP-85 | RV-WP67 | — | 無有效帳列 | 未PASS |
+| REQ-WP-85 | TCS-WorkProgress REQ-WP-85 | RV-WP67 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 | REQ-WP-86 | TCS-WorkProgress REQ-WP-86 | RV-WP51 | 2026-11-29T03:08:35Z RV-WP51 | pass | PASS |
 | REQ-WP-87 | TCS-WorkProgress REQ-WP-87 | RV-SK1 | — | 無有效帳列 | 未PASS |
 | REQ-WP-88 | TCS-WorkProgress REQ-WP-88 | RV-SK2 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
@@ -280,7 +280,7 @@
 |  |  | RV-PX10 | 2026-11-19T21:53:12Z RV-PX10 | pass |  |
 |  |  | RV-PX11 | 2026-11-19T23:00:18Z RV-PX11 | pass |  |
 |  |  | RV-PX12 | 2026-11-19T17:36:41Z RV-PX12 | pass |  |
-|  |  | RV-PX13 | — | 無有效帳列 |  |
+|  |  | RV-PX13 | 2026-12-09T15:40:51Z RV-PX13 | pass |  |
 |  |  | RV-PX14 | 2026-11-19T12:44:58Z RV-PX14 | pass |  |
 |  |  | RV-PX15 | 2026-11-19T17:19:30Z RV-PX15 | pass |  |
 |  |  | RV-PX16 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
@@ -299,10 +299,10 @@
 |  |  | RV-PX31 | 2026-11-19T17:27:27Z RV-PX31 | pass |  |
 |  |  | RV-PX32 | 2026-11-19T21:54:18Z RV-PX32 | pass |  |
 |  |  | RV-PX33 | 2026-11-19T22:06:04Z RV-PX33 | pass |  |
-|  |  | RV-PX34 | — | 無有效帳列 |  |
+|  |  | RV-PX34 | 2026-12-09T15:41:18Z RV-PX34 | pass |  |
 |  |  | RV-PX35 | 2026-11-19T17:08:29Z RV-PX35 | pass |  |
 |  |  | RV-PX36 | 2026-11-19T17:16:46Z RV-PX36 | pass |  |
-|  |  | RV-PX38 | — | 無有效帳列 |  |
+|  |  | RV-PX38 | 2026-12-09T15:41:44Z RV-PX38 | pass |  |
 |  |  | RV-PX39 | 2026-11-19T17:17:54Z RV-PX39 | pass |  |
 |  |  | RV-PX40 | 2026-11-19T21:50:08Z RV-PX40 | pass |  |
 |  |  | RV-PX41 | 2026-11-19T16:48:28Z RV-PX41 | pass |  |
@@ -311,7 +311,7 @@
 |  |  | RV-PX44 | 2026-11-19T22:47:49Z RV-PX44 | pass |  |
 |  |  | RV-PX45 | 2026-11-19T16:53:04Z RV-PX45 | pass |  |
 |  |  | RV-PX46 | 2026-11-19T21:50:44Z RV-PX46 | pass |  |
-|  |  | RV-PX47 | — | 無有效帳列 |  |
+|  |  | RV-PX47 | 2026-12-09T15:42:05Z RV-PX47 | pass |  |
 |  |  | RV-PX48 | 2026-11-19T17:14:45Z RV-PX48 | pass |  |
 |  |  | RV-PX49 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
 | REQ-WP-97 | TCS-WorkProgress REQ-WP-97 | RV-SK1 | — | 無有效帳列 | 未PASS |
@@ -330,7 +330,7 @@
 |  |  | RV-PX10 | 2026-11-19T21:53:12Z RV-PX10 | pass |  |
 |  |  | RV-PX11 | 2026-11-19T23:00:18Z RV-PX11 | pass |  |
 |  |  | RV-PX12 | 2026-11-19T17:36:41Z RV-PX12 | pass |  |
-|  |  | RV-PX13 | — | 無有效帳列 |  |
+|  |  | RV-PX13 | 2026-12-09T15:40:51Z RV-PX13 | pass |  |
 |  |  | RV-PX14 | 2026-11-19T12:44:58Z RV-PX14 | pass |  |
 |  |  | RV-PX15 | 2026-11-19T17:19:30Z RV-PX15 | pass |  |
 |  |  | RV-PX16 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
@@ -349,10 +349,10 @@
 |  |  | RV-PX31 | 2026-11-19T17:27:27Z RV-PX31 | pass |  |
 |  |  | RV-PX32 | 2026-11-19T21:54:18Z RV-PX32 | pass |  |
 |  |  | RV-PX33 | 2026-11-19T22:06:04Z RV-PX33 | pass |  |
-|  |  | RV-PX34 | — | 無有效帳列 |  |
+|  |  | RV-PX34 | 2026-12-09T15:41:18Z RV-PX34 | pass |  |
 |  |  | RV-PX35 | 2026-11-19T17:08:29Z RV-PX35 | pass |  |
 |  |  | RV-PX36 | 2026-11-19T17:16:46Z RV-PX36 | pass |  |
-|  |  | RV-PX38 | — | 無有效帳列 |  |
+|  |  | RV-PX38 | 2026-12-09T15:41:44Z RV-PX38 | pass |  |
 |  |  | RV-PX39 | 2026-11-19T17:17:54Z RV-PX39 | pass |  |
 |  |  | RV-PX40 | 2026-11-19T21:50:08Z RV-PX40 | pass |  |
 |  |  | RV-PX41 | 2026-11-19T16:48:28Z RV-PX41 | pass |  |
@@ -361,7 +361,7 @@
 |  |  | RV-PX44 | 2026-11-19T22:47:49Z RV-PX44 | pass |  |
 |  |  | RV-PX45 | 2026-11-19T16:53:04Z RV-PX45 | pass |  |
 |  |  | RV-PX46 | 2026-11-19T21:50:44Z RV-PX46 | pass |  |
-|  |  | RV-PX47 | — | 無有效帳列 |  |
+|  |  | RV-PX47 | 2026-12-09T15:42:05Z RV-PX47 | pass |  |
 |  |  | RV-PX48 | 2026-11-19T17:14:45Z RV-PX48 | pass |  |
 |  |  | RV-PX49 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
 |  |  | RV-WP69 | 2026-11-29T03:08:05Z RV-WP69 | pass |  |
