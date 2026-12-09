@@ -33,6 +33,7 @@ from pathlib import Path
 
 import apply_lock
 import endurance_env
+import proc_identity
 
 PATH_ENV = "AUTOSDD_SUITE_LOCK_PATH"
 HELD_ENV = "AUTOSDD_SUITE_LOCK_HELD"
@@ -60,9 +61,7 @@ def _float_env(name: str, default: float) -> float:
 
 
 def _pid_alive(pid: object) -> bool:
-    from lib.sessionctl import holder  # noqa: PLC0415 — lazy：只有真要判活才付依賴
-
-    return holder.pid_alive(pid)
+    return proc_identity.pid_alive(pid)  # 判準單一家（holder.pid_alive 亦委派同一處）
 
 
 def _holder_alive(info: dict) -> bool:
