@@ -23,6 +23,7 @@
     "RV-W4": {"family": "sessionctl_watch", "refs": [], "wp": "WP-3"},
     "RV-W5": {"family": "sessionctl_watch", "refs": [], "wp": "WP-3"},
     "RV-W6": {"family": "sessionctl_watch", "refs": ["V-W3", "DEF-200-597"], "wp": "WP-3", "long": true},
+    "RV-W7": {"family": "sessionctl_watch", "refs": ["OI-20261209-014"], "wp": "WP-3"},
     "RV-M1": {"family": "sessionctl_gates", "refs": ["V4"], "wp": "WP-3"},
     "RV-M2": {"family": "sessionctl_gates", "refs": [], "wp": "WP-3"},
     "RV-P1": {"family": "pending_handoff", "refs": [], "wp": "WP-3"},

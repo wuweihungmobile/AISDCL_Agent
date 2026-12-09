@@ -342,6 +342,30 @@ def rv_w4(ctx: CaseContext) -> None:
     ctx.evidence(f"RV-W4 {last}；代理 {_agent_id(agent)[:10]}")
 
 
+@case("RV-W7", "sessionctl_watch", refs=("OI-20261209-014",))
+def rv_w7(ctx: CaseContext) -> None:
+    """出廠門檻（不帶 --ctx-max）＋30 萬上下文的合成子代理逐字稿 ⇒ budget（rc 0）。
+
+    暴露證據：2026-12-09 主控 sid 5f0769df，兩支 Opus 子代理 30～35 萬、22 分鐘燒 48pp，舊出廠 70 萬
+    不叫醒。真 `sessionctl.py watch` 子行程讀合成逐字稿（不需 claude；不改被測物）。"""
+    sb = ctx.sandbox()
+    tmp = Path(tempfile.mkdtemp(prefix="AutoSDD_RV_watch_ctx_"))
+    try:
+        sub = tmp / "slug" / sb.sid / "subagents"
+        sub.mkdir(parents=True)
+        now = datetime.now().astimezone().isoformat()
+        use = {"input_tokens": 1, "cache_read_input_tokens": 299_999, "cache_creation_input_tokens": 0, "output_tokens": 5}  # noqa: E501
+        rec = {"type": "assistant", "timestamp": now, "message": {"id": "rv-w7", "stop_reason": "tool_use", "usage": use}}  # noqa: E501
+        (sub / "agent-rvw7.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+        (sub / "agent-rvw7.meta.json").write_text(json.dumps({"agentType": "general-purpose", "description": "rv ctx"}), encoding="utf-8")  # noqa: E501
+        got = _watch(sb, "--projects-dir", str(tmp), "--stall-min", "20", "--poll-sec", "1", timeout_s=60)  # noqa: E501
+        last = _check_verdict(ctx, got, "budget", "RV-W7")
+        ctx.check("300,000" in got[1], "budget 明細沒有 30 萬 token 數")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    ctx.evidence(f"RV-W7 {last}（出廠門檻、300k 合成子代理）")
+
+
 @case("RV-W5", "sessionctl_watch")
 def rv_w5(ctx: CaseContext) -> None:
     """短窗額度原始讀數 ≥ prepare 門檻 ⇒ quota（rc 0）。

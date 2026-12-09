@@ -55,7 +55,7 @@ def _beat(pid: int, age_s: float) -> dict:
             "started_at": (now - timedelta(minutes=5)).isoformat(timespec="seconds"),
             "heartbeat_at": (now - timedelta(seconds=age_s)).isoformat(timespec="seconds"),
             "keepwarm_at": (now + timedelta(minutes=40)).isoformat(timespec="seconds"),
-            "stall_min": 15, "wall_min": 120, "ctx_max": 700000}
+            "stall_min": 15, "wall_min": 120, "ctx_max": 200000}
 
 
 class _Fence(unittest.TestCase):

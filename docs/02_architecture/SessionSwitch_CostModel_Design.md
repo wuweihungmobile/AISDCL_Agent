@@ -33,7 +33,7 @@
 | 封存閘（Stop） | `seal.stop_verdict` | 無在飛代理 ∧ ctx ≥ R1 ∧ 未封存 | 同 R1 |
 | 收斂閘（PreToolUse 派工擋） | `converge.converge_verdict` | 已出聲 ∧ ctx ≥ HARD | `AUTOSDD_SWITCH_HARD_CTX_TOKENS=290000` |
 | 冷續棒閘 | `sessionctl_guard.py` SendMessage 分支＋`cachestate.py` | 目標代理快取冷 ∧ ctx ≥ | `AUTOSDD_RESUME_AGENT_TOKENS=150000` |
-| 監督 watch | `watch.py` | 交卷／停滯／逾時／預算／額度／保溫（啟動後 50 分） | `WATCH_AGENT_CTX=700000` |
+| 監督 watch | `watch.py` | 交卷／停滯／逾時／預算／額度／保溫（啟動後 50 分） | `WATCH_AGENT_CTX=200000`（2026-12-09 自 700000 下修，OI-20261209-014） |
 | 冷窗轉送 | `forward.py` | 已封存 ∧ 快取冷 | — |
 | park | `park.py`／`park_cli.py` | 短窗原始讀數 ≥ prepare 而無續航憑證 | — |
 
@@ -158,7 +158,7 @@ FRESH ⇔ `W_CC1·c > F·(1+q)` ⇔ `c > F(1+q)/2 = 480,000`（出廠）。快�
   - **長前景閘（PreToolUse，新）**：呼叫帶 `agent_id`（子代理）∧ 工具＝PowerShell／Bash ∧ 非 `run_in_background` ∧ `timeout > 270000` ⇒ rc 2，訊息指路 runlong／waitfor。依據：工具預設 timeout 120 秒，要跑超過 5 分鐘**必須**顯式設大 timeout ⇒ 這個判準精確、零猜測。行內豁免 `# keepwarm-ok: <WHY>`（無人窗口無效，同其他守衛）。主控不判（1h TTL）。
   - 暴露證據（守衛面准入）：77 件真實逐字稿長等待重寫（非構造），`waste_census` §1 子代理前一工具 PowerShell 52 件。
 - **冷續棒閘**：**不改**。重放：現行「冷 ∧ ctx≥150k 擋」淨省 44,939,955；成本式（ctx > F_a/1.25 = 238,363）淨省 45,873,225，差 2%、在量測雜訊內（Rule 2：不為 2% 換判準）。
-- **WATCH_AGENT_CTX（70 萬）**：不改（它是預算超支、不是換窗）。
+- **WATCH_AGENT_CTX（20 萬）**：它是預算超支、不是換窗。2026-12-09 自 70 萬下修為專案規則「子代理上下文 ≤ 20 萬」（暴露證據：主控 sid 5f0769df 兩支 Opus 子代理 30～35 萬、22 分鐘燒短窗 48pp，watch 未叫醒；OI-20261209-014）。與 `status` 顯示的「上下文」同欄（roster `ctx_tokens`＝最後一筆 assistant usage 的 input＋cache_read＋cache_creation）。
 
 ### 4.6 park 的選路（F4 套到自願停工）
 

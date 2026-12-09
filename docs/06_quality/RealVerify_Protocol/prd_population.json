@@ -96,7 +96,7 @@
     {"id": "D13", "prd": "ADR-XPLAT-004 §2.15", "class": "normal", "e2e": ["RV-R1", "RV-R2", "RV-R2"], "why": "配速床＋趕工戳記"},
     {"id": "D14", "prd": "ADR-XPLAT-004 §2.16", "class": "normal", "e2e": ["RV-WB1"], "why": "網頁讀取不進派發帳"},
     {"id": "D15", "prd": "ADR-XPLAT-004 §2.17", "class": "normal", "e2e": ["RV-K1", "RV-K2", "RV-K3", "RV-K4", "RV-K5", "RV-K6", "RV-K7", "RV-N5", "RV-OB5"], "why": "park 登記／到點／讓路／撤銷"},
-    {"id": "D16", "prd": "ADR-XPLAT-004 §2.18 D1", "class": "normal", "e2e": ["RV-S1", "RV-S2", "RV-W1", "RV-W2", "RV-W3", "RV-W4", "RV-W5", "RV-W6"], "why": "watch 監督（全交卷／停滯／逾時／額度）"},
+    {"id": "D16", "prd": "ADR-XPLAT-004 §2.18 D1", "class": "normal", "e2e": ["RV-S1", "RV-S2", "RV-W1", "RV-W2", "RV-W3", "RV-W4", "RV-W5", "RV-W6", "RV-W7"], "why": "watch 監督（全交卷／停滯／逾時／額度／單支上下文 20 萬）"},
     {"id": "D17", "prd": "ADR-XPLAT-004 §2.18 D2", "class": "normal", "e2e": ["RV-C1"], "why": "封存閘"},
     {"id": "D18", "prd": "ADR-XPLAT-004 §2.18 D3-4", "class": "normal", "e2e": ["RV-F1", "RV-F2", "RV-F3", "RV-WP62", "RV-UI1"], "why": "冷窗轉送／已交棒告知／畫面可見"},
     {"id": "D19", "prd": "半路停工判準", "class": "normal", "e2e": ["RV-P2"], "why": "check_pending_handoff 半路停工"},

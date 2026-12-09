@@ -197,6 +197,15 @@ class EventTests(_Fence):
                           cfg=watch.Cfg(ctx_max=700_000))
         self.assertEqual((rc, _event(out)), (0, "budget"))
 
+    def test_w4b_factory_threshold_is_the_subagent_rule_200k(self) -> None:
+        """OI-20261209-014。WHY：2026-12-09 兩支 30～35 萬子代理在舊 70 萬門檻下 watch 不叫醒；
+        出廠 Cfg 必須在 20 萬規則線上判 budget，19 萬不判。"""
+        rc, out, _ = _run(lambda: [_agent("a1", last=T0 + 29, ctx=300_000),
+                                   _agent("a2", last=T0 + 29, ctx=350_000)])
+        self.assertEqual((rc, _event(out)), (0, "budget"))
+        rc, out, _ = _run(lambda: [_agent(last=T0 + 29, ctx=190_000)])
+        self.assertNotEqual(_event(out), "budget")
+
     def test_w5_quota(self) -> None:
         """AT-W5。WHY：主控閒置期間額度警報沒人聽（PostToolUse 只在主控呼叫工具時出聲）。"""
         rc, out, _ = _run(lambda: [_agent(last=T0 + 29)], quota=True)
@@ -729,11 +738,11 @@ class ConfigTests(_Fence):
         """AT-W9。WHY：放大上限＝代理可無限長大，每輪都更貴；只准下修（env 與 CLI 兩處）。"""
         buf = io.StringIO()
         with redirect_stderr(buf):
-            self.assertEqual(watch.resolve_cfg({switch.WATCH_CTX_KEY: "900000"}).ctx_max, 700_000)
-            self.assertEqual(watch.resolve_cfg({}, ctx_max=900_000).ctx_max, 700_000)
-        self.assertEqual(watch.resolve_cfg({switch.WATCH_CTX_KEY: "500000"},
-        ctx_max=400_000).ctx_max,
-                         400_000)
+            self.assertEqual(watch.resolve_cfg({switch.WATCH_CTX_KEY: "900000"}).ctx_max, 200_000)
+            self.assertEqual(watch.resolve_cfg({}, ctx_max=900_000).ctx_max, 200_000)
+        self.assertEqual(watch.resolve_cfg({switch.WATCH_CTX_KEY: "150000"},
+        ctx_max=100_000).ctx_max,
+                         100_000)
         self.assertIn(switch.WATCH_CTX_KEY, switch._DOWNWARD_ONLY)
 
     def test_wall_and_defaults_come_from_env_spec(self) -> None:
@@ -796,7 +805,7 @@ class HeartbeatTests(_Fence):
             for key in ("started_at", "heartbeat_at", "keepwarm_at"):
                 self.assertIsNotNone(datetime.fromisoformat(row[key]).tzinfo, key)
             self.assertEqual((row["stall_min"], row["wall_min"], row["ctx_max"]), (15, 9999,
-                                                                                   700_000))
+                                                                                   200_000))
         self.assertFalse(watch.heartbeat_path(SID, 4242).exists())  # 結束時刪除（只刪自己的）
 
     def test_heartbeat_path_lives_under_trace_dir_watch(self) -> None:
@@ -914,6 +923,47 @@ class RealReaderTests(_Fence):
             return  # 沒有任何事件＝同鍵未重發（subprocess.run 逾時已殺掉子行程）
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertNotEqual(_event(second.stdout), "quota", second.stdout[-600:])
+
+    def _seed_running_subagent(self, ctx: int) -> None:
+        """未交卷子代理：最後一筆 assistant（stop_reason tool_use）剛寫、usage 合計 `ctx`。"""
+        folder = self.tmp / "projects" / SID / "subagents"
+        folder.mkdir(parents=True, exist_ok=True)
+        now = datetime.now().astimezone().isoformat()
+        rec = {"type": "assistant", "timestamp": now,
+               "message": {"id": "s1", "stop_reason": "tool_use",
+                           "usage": {"input_tokens": 1, "cache_read_input_tokens": ctx - 1,
+                                     "cache_creation_input_tokens": 0, "output_tokens": 5}}}
+        (folder / "agent-a1.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+        (folder / "agent-a1.meta.json").write_text(
+            json.dumps({"agentType": "general-purpose", "description": "ctx-guard-e2e"}),
+            encoding="utf-8")
+
+    def test_cli_default_threshold_wakes_on_a_300k_subagent(self) -> None:
+        """OI-20261209-014 的真子行程 E2E（暴露證據：2026-12-09 主控 sid 5f0769df，兩支 Opus 子代理
+        上下文 30～35 萬、22 分鐘燒 48pp，舊出廠 70 萬門檻不叫醒）。WHY：出廠門檻須與專案規則
+        「子代理上下文 ≤ 20 萬」一致；不帶 `--ctx-max` 的真 watch 讀 30 萬逐字稿即 budget。"""
+        self._seed_low_quota(1.0)
+        self._seed_running_subagent(300_000)
+        proc = self._cli("--stall-min", "20")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(_event(proc.stdout), "budget", proc.stdout[-600:])
+        self.assertIn("300,000", proc.stdout)
+
+    def test_cli_default_threshold_ignores_a_190k_subagent(self) -> None:
+        """反向（防門檻被調成過敏）。WHY：19 萬未達 20 萬規則線 ⇒ 不得判 budget；watch 持續輪詢＝
+        逾時被殺，stdout 不含 budget 判決。"""
+        self._seed_low_quota(1.0)
+        self._seed_running_subagent(190_000)
+        with self.assertRaises(subprocess.TimeoutExpired) as cm:
+            subprocess.run(
+                [sys.executable, str(_REPO_ROOT / "tools" / "sessionctl.py"), "watch", "--sid", SID,
+                 "--projects-dir", str(self.tmp / "projects"), "--poll-sec", "0.2",
+                 "--stall-min", "20"],
+                capture_output=True, text=True, encoding="utf-8",
+                env={**os.environ, "PYTHONUTF8": "1"}, timeout=6, check=False)
+        out = cm.exception.stdout or b""
+        out = out.decode("utf-8", errors="replace") if isinstance(out, bytes) else out
+        self.assertNotIn("WATCH_VERDICT=budget", out)
 
     def test_cli_without_sid_is_rc2(self) -> None:
         """WHY：沒有 sid 就不知道看管誰；靜默亂猜會看管到別的 session。"""

@@ -149,6 +149,7 @@
 |  |  | RV-W4 | 2026-11-18T13:24:46Z RV-W4 | pass |  |
 |  |  | RV-W5 | 2026-11-18T13:27:50Z RV-W5 | pass |  |
 |  |  | RV-W6 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
+|  |  | RV-W7 | — | 無有效帳列 |  |
 | D17 | ADR-XPLAT-004 §2.18 D2 | RV-C1 | 2026-12-05T16:16:24Z RV-C1 | pass | PASS |
 | D18 | ADR-XPLAT-004 §2.18 D3-4 | RV-F1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-F2 | — | fail（帳列失敗案例欄含此案例） |  |

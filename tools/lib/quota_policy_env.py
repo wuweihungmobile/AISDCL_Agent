@@ -182,8 +182,11 @@ ENV_SPEC: tuple[EnvVar, ...] = (
     EnvVar("AUTOSDD_WATCH_AGENT_WALL_MINUTES", None, 120, "int", 1.0, None,
            "背景代理監督：代理自啟動起達此分鐘數仍未交卷 ⇒ 判逾時（--wall-min 可逐次覆寫）",
            "policy"),
-    EnvVar("AUTOSDD_WATCH_AGENT_CTX_TOKENS", None, 700000, "int", 1.0, None,
-           "背景代理監督：代理上下文達此 token 數 ⇒ 判預算超支（只准下修）", "policy"),
+    # OI-20261209-014 暴露證據（主控 sid 5f0769df 2026-12-09）：兩支 Opus 子代理上下文 30～35 萬、
+    # 22 分鐘燒掉短窗 48pp，舊門檻 70 萬下 watch 不叫醒；出廠值＝專案規則「子代理上下文 ≤ 20 萬」。
+    EnvVar("AUTOSDD_WATCH_AGENT_CTX_TOKENS", None, 200000, "int", 1.0, None,
+           "背景代理監督：代理上下文達此 token 數 ⇒ 判預算超支（只准下修；出廠＝子代理上限 20 萬）",
+           "policy"),
     # R216 快取保溫：消費端＝`tools/lib/sessionctl/keepwarm.py`（設計 SessionSwitch_CostModel）。
     EnvVar("AUTOSDD_KEEPWARM_MINUTES", None, 45, "int", 15.0, 45.0,
            "主控快取保溫（sessionctl keepwarm）：距主控最後一筆 assistant 記錄這麼多分鐘就叫醒一次"

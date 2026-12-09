@@ -79,7 +79,7 @@ UNKNOWN_DISPOSAL = "watch 自己壞了（rc≠0 或無判決行）：重掛；�
 class Cfg:
     stall_min: float = STALL_DEFAULT_MINUTES
     wall_min: float = WALL_DEFAULT_MINUTES
-    ctx_max: int = 700000
+    ctx_max: int = 200000  # 同 quota_policy_env 的 WATCH_AGENT_CTX 出廠值（測試釘住）
     keepwarm_min: float = KEEPWARM_MINUTES
 
 
