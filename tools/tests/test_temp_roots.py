@@ -132,11 +132,11 @@ class DriveRootCensusTest(unittest.TestCase):
             self.assertEqual(tr.drive_roots(), [])
             self.assertEqual(tr.drive_root_census(lambda: 3), 3)
 
-    @unittest.skipUnless(
-        sys.platform == "win32", "[WINDOWS-NATIVE-ONLY] 磁碟機根判準只在 Windows 實施")
-    def test_windows_roots_include_the_repo_drive(self) -> None:
-        anchors = {str(p).lower() for p in tr.drive_roots()}
-        self.assertIn(_REPO.anchor.lower(), anchors)
+    def test_windows_roots_include_the_repo_and_system_drives(self) -> None:
+        """各平台都跑：以 platform 縫模擬 Windows（勘誤 E-78 同型，不 skip）。"""
+        env = {"SystemDrive": "Q:"}
+        with mock.patch.object(tr.sys, "platform", "win32"), mock.patch.dict(tr.os.environ, env):
+            self.assertEqual({str(p).lower() for p in tr.drive_roots("R:\\")}, {"r:\\", "q:\\"})
 
 
 class AutopilotWorkAreasUseTheSingleCriterionTest(unittest.TestCase):
