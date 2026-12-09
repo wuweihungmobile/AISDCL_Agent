@@ -26,7 +26,7 @@ def _info(quiet: bool, spends: bool, kind: str = "normal") -> drive.CaseInfo:
                           spends_claude_tokens=spends)
 
 
-class DeferralPolicyTest(base.DriverCase):
+class DeferralPolicyTest(base.DriverTestCase):
     def _fire(self, quiet: bool, spends: bool, *, interactive: bool, pace=base.OK_PACE) -> str:
         item_id = self.open_item()
         self.drive_item(item_id)
@@ -126,7 +126,7 @@ class HumanPresenceTest(unittest.TestCase):
         self.assertFalse(self._active())
 
 
-class RealDeclarationsAndRealTranscriptsTest(base.DriverCase):
+class RealDeclarationsAndRealTranscriptsTest(base.DriverTestCase):
     """端到端（驅動器入口 `run_driver` 全程走真值：真案例模組宣告經 `drive.case_info`、真逐字稿檔經
     `throttle.interactive_active`，用 CLAUDE_CONFIG_DIR 指到拋棄式目錄）。只換三個外部縫：排程後端、
     runner、`--pace`（讀不到額度＝會 quota 延後）。劃界：不起真 claude、不建真排程。"""

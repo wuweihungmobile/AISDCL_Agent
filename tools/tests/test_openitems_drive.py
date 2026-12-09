@@ -136,7 +136,7 @@ def make_root(**overrides) -> Path:
     return root
 
 
-class DriverCase(unittest.TestCase):
+class DriverTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.root = make_root()
         self.params = oi_params.load(self.root)
@@ -193,7 +193,7 @@ class DriverCase(unittest.TestCase):
         return [e for e in self.events(item_id) if e["ev"] == name]
 
 
-class DriveVerbTest(DriverCase):
+class DriveVerbTest(DriverTestCase):
     def test_empty_credential_means_no_drive_event_and_task_revoked(self):  # AT-WP-10／MU-WP-05
         self.backend.credential = ""
         item_id = self.open_item()
@@ -245,7 +245,7 @@ class DriveVerbTest(DriverCase):
                          T0 + timedelta(minutes=45))
 
 
-class SchedCacheTest(DriverCase):
+class SchedCacheTest(DriverTestCase):
     def test_cache_gives_exists_missing_and_unknown_when_stale(self):  # AT-WP-04
         item_id = self.open_item()
         ev = self.drive_item(item_id, at=T0 + timedelta(minutes=60))
@@ -332,7 +332,7 @@ class SchedCacheTest(DriverCase):
         self.assertEqual(self.backend.listed, 1)
 
 
-class RunDriverTest(DriverCase):
+class RunDriverTest(DriverTestCase):
     def test_start_event_precedes_everything_with_budget(self):  # AT-WP-29／REQ-WP-08
         item_id = self.open_item()
         d = self.drive_item(item_id)
@@ -439,7 +439,7 @@ class RunDriverTest(DriverCase):
         self.assertIn("OPENITEMS_DRIVER=pass", self.fire(item_id, self.deps(stale=boom)))
 
 
-class YieldAndQuotaTest(DriverCase):
+class YieldAndQuotaTest(DriverTestCase):
     def test_interactive_three_minutes_ago_defers_without_an_attempt(self):  # AT-WP-14
         projects = self.root / "projects"
         projects.mkdir()
@@ -535,7 +535,7 @@ class YieldAndQuotaTest(DriverCase):
         self.assertFalse(throttle.parse_pace("亂碼", T0).ok)
 
 
-class LockTest(DriverCase):
+class LockTest(DriverTestCase):
     def hold(self, pid: int, budget: int = 60, started: datetime | None = None,
              lane="normal") -> None:
         path = throttle.oi_dir() / throttle.LOCK_FILES[lane]
@@ -604,7 +604,7 @@ class LockTest(DriverCase):
         throttle.release("normal")
 
 
-class WindowCapTest(DriverCase):
+class WindowCapTest(DriverTestCase):
     def test_full_window_defers_window_cap_after_observed_reset(self):  # AT-WP-54
         item_id = self.open_item()
         self.drive_item(item_id)
@@ -684,7 +684,7 @@ class WindowCapTest(DriverCase):
         self.assertEqual(self.item(item_id)["state"], "escalated")
 
 
-class FifoSimulationTest(DriverCase):
+class FifoSimulationTest(DriverTestCase):
     def test_thirty_rows_over_fifteen_windows_run_two_per_window_oldest_first(self):  # AT-WP-67
         ids = [self.open_item(minutes=i / 60) for i in range(30)]
         for item_id in ids:
@@ -720,7 +720,7 @@ class FifoSimulationTest(DriverCase):
         self.assertEqual([i for w in sorted(by_window) for i in by_window[w]], ids)  # 排隊鍵順序
 
 
-class StalePassTest(DriverCase):
+class StalePassTest(DriverTestCase):
     def registry(self, sources=("tools/x.py",)):
         mod = types.ModuleType("oi_fake_family")
         mod.SOURCES = sources
@@ -929,7 +929,7 @@ class SameSourceTest(unittest.TestCase):
         self.assertEqual(seen & banned, set())
 
 
-class ManualCloseTest(DriverCase):
+class ManualCloseTest(DriverTestCase):
     """REQ-WP-105／AT-WP-98：人工 close 遇 long／soak／observe 一律拒；normal 仍須 judge 通過。"""
 
     def close(self, item_id: str):
@@ -978,7 +978,7 @@ class ManualCloseTest(DriverCase):
         self.assertEqual(self.item(again)["state"], "open")
 
 
-class LongCaseDriverTest(DriverCase):
+class LongCaseDriverTest(DriverTestCase):
     """AT-WP-99 首次判定／E2E 面：驅動器跑 long 案例，帳本帶全套身分欄；手跑列不使其結案。"""
 
     META = {"kind": "long", "min_wall": 600, "designed": None, "asserts": (), "long": True}
@@ -1052,7 +1052,7 @@ class ManualCloseRealProcessTest(unittest.TestCase):
                 self.assertNotIn('"ev":"close"', text.replace(" ", ""))
 
 
-class KickTest(DriverCase):
+class KickTest(DriverTestCase):
     """AT-WP-103(a)～(e)／MU-WP-40：kick 只改「何時再試」，讓路、額度、名額照舊（REQ-WP-109）。
     WHY：驅動器排隊項只能等下次到點；kick 提前它，但若順手跳過判準就會在人還在用時開 claude。"""
 
@@ -1256,7 +1256,7 @@ class KickRealProcessTest(unittest.TestCase):
         self.assertEqual(oi_kick.kick("x", env={}), "kick=skipped")  # 自給 env＝不碰真實 OIR
 
 
-class RequeueTest(DriverCase):
+class RequeueTest(DriverTestCase):
     """AT-WP-121(a)～(d)／MU-WP-46：讓路用盡的升級項由 kick 重驅（REQ-WP-121）。
     WHY：升級後 drive 不再掛、只躺人工清單；成因是互動 session 一直在動，不是驗證失敗。"""
 
@@ -1319,7 +1319,7 @@ class RequeueTest(DriverCase):
         self.assertEqual(self.item(item_id)["requeues"], 0)
 
 
-class CiPendingNotCountedTest(DriverCase):
+class CiPendingNotCountedTest(DriverTestCase):
     """`tools/lib/openitems/driver_ci.py`＋`fold.py`＋`ci_check.py`：CI 項的驅動器一跳
     （TCS-Autopilot §9.1 AC-CI-04f／05d／07a～07e、MU-CI-20／21／22）。
 
