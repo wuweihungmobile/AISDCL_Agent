@@ -1205,8 +1205,8 @@ class OI022UserCarriedNotificationTest(Base):
             self.assertEqual(rosterscan.notification_text(rec), text)
         self.assertIsNone(rosterscan.notification_text(
             _user_notification("t", "k", "completed", origin=False)))
-        # 看不懂就不關：前導空白非 harness 形態 ⇒ 不認（保守側＝shell 仍算在跑）
-        self.assertIsNone(rosterscan.notification_text({**user, "message": {"content": f" {text}"}}))
+        spaced = {**user, "message": {"content": f" {text}"}}  # 前導空白非 harness 形態：不認
+        self.assertIsNone(rosterscan.notification_text(spaced))  # 看不懂就不關（保守側）
         self.assertIsNone(rosterscan.notification_text(
             {"type": "user", "origin": {"kind": "human"}, "message": {"content": text}}))
 
