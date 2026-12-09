@@ -29,12 +29,30 @@ def _dir(write: bool) -> Path:
     return base / "roster"
 
 
-def _notification_text(rec: dict) -> str | None:
-    """只認 harness 自己寫的記錄型別（`queue-operation` 的 `content`、`attachment` 的 `prompt`）；
-    人貼的文字是 `user` 記錄，不算。"""
-    kind, att = rec.get("type"), rec.get("attachment")
-    text = (rec.get("content") if kind == "queue-operation" else
-            att.get("prompt") if kind == "attachment" and isinstance(att, dict) else None)
+def _user_text(rec: dict) -> str | None:
+    content = (rec.get("message") or {}).get("content")
+    if isinstance(content, list):
+        content = "".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
+    return content if isinstance(content, str) else None
+
+
+def notification_text(rec: dict) -> str | None:
+    """一筆逐字稿記錄 → 背景任務完成通知文字（`<task-notification>…`），不是則 `None`。完成通知的
+    唯一判準（`oldwin.bg_shells` 與 `killed_ids` 共用）。只認 harness 自己寫的三種載體：
+    `queue-operation` 的 `content`、`attachment` 的 `prompt`、以及主控閒置時 harness 直接開新回合
+    送入的 `user` 記錄——後者只在 harness 自填 `origin.kind == "task-notification"` 時才算。人貼的
+    文字也是 `user` 記錄但沒有這個欄位，不算（防偽）。OI-20261209-022：漏認第三種載體時，已結束
+    的背景 shell 被當成仍在跑，舊視窗永遠不關。"""
+    kind, att, origin = rec.get("type"), rec.get("attachment"), rec.get("origin")
+    if kind == "queue-operation":
+        text = rec.get("content")
+    elif kind == "attachment" and isinstance(att, dict):
+        text = att.get("prompt")
+    elif (kind == "user" and isinstance(origin, dict)
+          and origin.get("kind") == "task-notification"):
+        text = _user_text(rec)
+    else:
+        text = None
     return text if isinstance(text, str) and text.startswith("<task-notification>") else None
 
 
@@ -73,7 +91,7 @@ def killed_ids(main: Path | None, owner: str) -> set[str]:
             rec = json.loads(line)
         except ValueError:
             continue
-        text = _notification_text(rec) if isinstance(rec, dict) else None
+        text = notification_text(rec) if isinstance(rec, dict) else None
         if text:
             ids.update(_KILLED_RE.findall(text))
     try:

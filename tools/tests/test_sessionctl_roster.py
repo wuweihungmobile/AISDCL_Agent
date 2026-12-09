@@ -805,6 +805,15 @@ class R217KilledScanIsIncrementalTest(unittest.TestCase):
                         encoding="utf-8")
         self.assertEqual(rosterscan.killed_ids(main, SID), set())
 
+    def test_a_harness_user_carried_killed_note_is_found(self) -> None:
+        """OI-20261209-022：主控閒置時 harness 以 `user` 記錄送通知、帶 `origin.kind=task-notification`
+        （`tools/lib/sessionctl/rosterscan.py::notification_text`）；漏認＝被停的代理一直掛在名冊。"""
+        _trace, _root, main = self._fixture()
+        rec = {"type": "user", "origin": {"kind": "task-notification"},
+               "message": {"content": _note("a3")}}
+        main.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+        self.assertEqual(rosterscan.killed_ids(main, SID), {"a3"})
+
 
 def _snap_at(case: unittest.TestCase, root: Path, **kw) -> dict:
     """沿用 `_snap`（已把 trace 圍到 tmp 的版本會另開 tmp；這裡要沿用呼叫端已設的 trace）。"""

@@ -28,7 +28,7 @@ from pathlib import Path
 import endurance_env
 import transcript_activity
 
-from . import handoff, procstop, roster, seal, switch
+from . import handoff, procstop, roster, rosterscan, seal, switch
 
 QUIET_ENV = "AUTOSDD_OLDWIN_QUIET_MINUTES"
 QUIET_DEFAULT_MINUTES = 5.0
@@ -184,13 +184,9 @@ def bg_shells(path: Path | None) -> tuple[dict[str, str], set[str]]:
                                 and blk.get("name") in _BG_TOOLS and inp.get("run_in_background")):
                             calls[str(blk.get("id"))] = str(inp.get("command") or "")
                     continue
-                att = rec.get("attachment")
-                text = (rec.get("content") if rec.get("type") == "queue-operation" else
-                        att.get("prompt") if isinstance(att, dict) else None)
-                if isinstance(text, str) and text.startswith("<task-notification>"):
-                    found = _TOOL_ID_RE.search(text)
-                    if found:
-                        done.add(found.group(1))
+                text = rosterscan.notification_text(rec)  # 完成通知的唯一判準（含 user 型載體）
+                if text:
+                    done.update(_TOOL_ID_RE.findall(text))
     except (OSError, TypeError):
         return {}, set()
     running = {tid: cmd for tid, cmd in calls.items() if tid not in done

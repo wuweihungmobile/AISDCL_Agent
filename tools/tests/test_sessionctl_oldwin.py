@@ -31,6 +31,7 @@ from lib.sessionctl import (  # noqa: E402
     park,
     park_cli,
     procstop,
+    rosterscan,
     winproc,
 )
 
@@ -1150,6 +1151,61 @@ class R218F7TaskStopIsNotRunningTest(Base):
             ],
         )
         self.assertEqual(self.eligible()["reason"], "agents_or_shell_running")
+
+
+def _user_notification(tool_use_id: str, task_id: str, status: str, *, origin: bool = True) -> dict:
+    """主控閒置時 harness 直接開新回合送入的完成通知（真逐字稿 5467dae9 第 682／829 行形態）。"""
+    rec = {
+        "type": "user",
+        "timestamp": _iso(12),
+        "message": {"role": "user", "content": (
+            f"<task-notification>\n<task-id>{task_id}</task-id>\n<tool-use-id>{tool_use_id}"
+            f"</tool-use-id>\n<status>{status}</status>\n</task-notification>")},
+    }
+    if origin:
+        rec |= {"origin": {"kind": "task-notification"}, "promptSource": "system"}
+    return rec
+
+
+class OI022UserCarriedNotificationTest(Base):
+    """OI-20261209-022（掌舵者 2026-12-09「為何舊視窗沒有自動關閉」）：`tools/lib/sessionctl/oldwin.py`
+    的 `bg_shells` 經 `tools/lib/sessionctl/rosterscan.py::notification_text` 認完成通知。harness 在
+    主控閒置時把通知寫成 `user` 記錄（`origin.kind=task-notification`）；漏認時已結束的 merge shell
+    被判仍在跑，舊視窗重試三次後放棄。人貼的同字樣 `user` 記錄沒有 origin，仍不得放行（防偽）。"""
+
+    cmd = "python tools/autopilot.py merge --branch x > D:/tmp/m.log 2>&1"
+
+    def _write(self, **kw) -> Path:
+        return self.write_transcript(OLD, [
+            _human(self.human_minutes), _bg_call("toolu_bg", self.cmd),
+            _started("toolu_bg", "bz7qkbkx5"), _user_notification("toolu_bg", "bz7qkbkx5", **kw)])
+
+    def test_completed_and_failed_user_notifications_end_the_shell(self) -> None:
+        for status in ("completed", "failed", "killed"):
+            with self.subTest(status=status):
+                self.assertEqual(oldwin.bg_shells(self._write(status=status)),
+                                 ({}, {"toolu_bg"}), "完成＝不在跑；呼叫 id 仍留給 TOCTOU")
+                self.assertTrue(self.eligible()["ok"])
+
+    def test_a_pasted_lookalike_without_origin_does_not_end_the_shell(self) -> None:
+        """MU：拿掉 origin 判準（任何 user 字樣都算）時此案必紅。"""
+        path = self._write(status="completed", origin=False)
+        self.assertEqual(list(oldwin.bg_shells(path)[0].values()), [self.cmd])
+        self.assertEqual(self.eligible()["reason"], "agents_or_shell_running")
+
+    def test_the_notification_judgement_has_a_single_home(self) -> None:
+        """三種載體同一個函式：queue-operation／attachment／user＋origin；其餘一律 None。"""
+        text = "<task-notification><tool-use-id>t</tool-use-id></task-notification>"
+        user = _user_notification("t", "k", "completed")
+        self.assertTrue(rosterscan.notification_text(user))
+        self.assertEqual(rosterscan.notification_text({"type": "queue-operation", "content": text}),
+                         text)
+        self.assertEqual(rosterscan.notification_text(
+            {"type": "attachment", "attachment": {"prompt": text}}), text)
+        self.assertIsNone(rosterscan.notification_text(
+            _user_notification("t", "k", "completed", origin=False)))
+        self.assertIsNone(rosterscan.notification_text(
+            {"type": "user", "origin": {"kind": "human"}, "message": {"content": text}}))
 
 
 class R218F7ImageFamilyTest(unittest.TestCase):
