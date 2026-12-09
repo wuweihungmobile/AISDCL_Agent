@@ -853,9 +853,19 @@ class BoundaryFactsTest(_GateFence):
         平台規則另由 `test_boundary_mode_env_and_platform` 逐平台判。"""
         from lib.sessionctl import controlfacts  # noqa: PLC0415
 
+        # 額度讀數經縫注入低水位：本類不測額度牆；真實額度在 PARK 帶時 decide 先回 park
+        # （2026-12-09 autopilot 合入基線與候選同紅三支即此），測試不得依賴當下真實額度。
         return controlfacts.plan({"transcript_path": str(self.transcript)}, SID,
                                  {**self.env, **self.SMALL_ENV, **env}, trace=False,
-                                 platform=platform)
+                                 platform=platform, S={"state": self._low_quota})
+
+    @staticmethod
+    def _low_quota(now):
+        import quota_policy  # noqa: PLC0415
+
+        reset = (now + timedelta(hours=4)).isoformat()
+        return quota_policy.QuotaState((quota_policy.Axis("five_hour", 10.0, reset),),
+                                       now.isoformat(), "t", "ok")
 
     def test_plan_reaches_switch_now_boundary_from_a_real_transcript(self) -> None:
         self.turns()
