@@ -38,7 +38,7 @@ import sentinel_lifecycle as SL  # noqa: E402
 import transcript_activity  # noqa: E402
 
 from lib import sessionctl as sessionctl_pkg  # noqa: E402
-from lib.sessionctl import handoff, procstop, roster, switch  # noqa: E402
+from lib.sessionctl import handoff, oldwin, procstop, roster, switch  # noqa: E402
 from lib.sessionctl import handoff_build as build  # noqa: E402
 
 
@@ -59,9 +59,14 @@ _MODULE_FENCES: list[dict] = []  # 單模組直跑也不得碰真實 TEMP／快�
 def setUpModule() -> None:
     _MODULE_FENCES.append(SL.fence_enter())
     os.environ[guard.SENTINEL_OFF_ENV] = "1"  # 全程不准碰真排程器
+    # OI-20261209-023：`ack` 的 `oldwin.on_ack` 會 sweep 真排程、列舉真行程（SENTINEL_OFF 管不到）
+    patcher = unittest.mock.patch.object(oldwin, "on_ack", return_value="")
+    patcher.start()
+    _MODULE_FENCES.append(patcher)
 
 
 def tearDownModule() -> None:
+    _MODULE_FENCES.pop().stop()
     SL.fence_exit(_MODULE_FENCES.pop())
 
 

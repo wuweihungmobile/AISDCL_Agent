@@ -271,5 +271,18 @@ class RealProcessE2E(_Pkg):
         self.assertTrue(any("HEAD 已變動" in ln for ln in lines[1:]), lines)
 
 
+class AckCallersNeutralizeOldwinTest(unittest.TestCase):
+    """OI-20261209-023 回歸鎖：測試裡真呼叫 `handoff.ack`／`cli(['--ack'…])` 的檔，必須把
+    `oldwin.on_ack` 換成空操作——否則它以執行者真 sid sweep 真排程、列舉真行程、寫真痕跡
+    （2026-12-09T17:09:08 test_sessionctl_roster 寫進真機 traces/oldwin/events.jsonl）。"""
+
+    CALL = re.compile(r"""handoff\.(?:ack\(|cli\(\[\s*["']--ack)""")
+
+    def test_every_ack_caller_neutralizes_on_ack(self) -> None:
+        bad = [p.name for p in sorted((_REPO / "tools" / "tests").glob("test_*.py"), key=str)
+               if self.CALL.search(t := p.read_text(encoding="utf-8")) and "on_ack" not in t]
+        self.assertEqual(bad, [], "這些測試檔呼叫 handoff.ack 卻沒把 oldwin.on_ack 換掉")
+
+
 if __name__ == "__main__":
     unittest.main()

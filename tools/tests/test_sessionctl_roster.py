@@ -23,10 +23,28 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 import endurance_env  # noqa: E402
 import relay_machine  # noqa: E402
 import resume_cost  # noqa: E402
+import sentinel_lifecycle as SL  # noqa: E402
 import session_brief  # noqa: E402
 
 import lib.sessionctl as sessionctl_pkg  # noqa: E402
-from lib.sessionctl import procstop, roster, rosterscan, winproc  # noqa: E402
+from lib.sessionctl import oldwin, procstop, roster, rosterscan, winproc  # noqa: E402
+
+_MODULE_FENCES: list = []  # 單模組直跑也不碰真 TEMP／痕跡目錄（DEF-200-446 同型）
+
+
+def setUpModule() -> None:
+    """OI-20261209-023：`handoff.ack` 會呼叫 `oldwin.on_ack`（真排程 sweep＋真行程列舉＋寫痕跡），
+    且以執行者的 CLAUDE_CODE_SESSION_ID 當新 sid——2026-12-09T17:09:08 曾寫進真機 traces。"""
+    _MODULE_FENCES.append(SL.fence_enter())
+    patcher = unittest.mock.patch.object(oldwin, "on_ack", return_value="")
+    patcher.start()
+    _MODULE_FENCES.append(patcher)
+
+
+def tearDownModule() -> None:
+    _MODULE_FENCES.pop().stop()
+    SL.fence_exit(_MODULE_FENCES.pop())
+
 
 NOW = datetime(2026, 11, 14, 12, 0, 0, tzinfo=UTC)
 SID = "d4ed2654-9181-4df1-a6e6-2d712956e23b"
