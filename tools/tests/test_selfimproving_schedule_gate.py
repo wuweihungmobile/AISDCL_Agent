@@ -817,11 +817,11 @@ class TestCapabilityP4(unittest.TestCase):
         self.assertEqual(cap.capability_problems(cap.PKG, cap.CAPABILITY, cap.ENTRY), [])
         n = len(cap.CAPABILITY)
         counts = tuple(sum(1 for v in cap.CAPABILITY.values() if v == k) for k in cap.CATEGORIES)
-        self.assertIn((n, counts), {(75, (54, 14, 2, 5)), (76, (55, 14, 2, 5)),
+        self.assertIn((n, counts), {(76, (54, 15, 2, 5)), (76, (55, 14, 2, 5)),
                                     (77, (56, 14, 2, 5)),
                                     # P7：RD +3、MM +1、PU +1（pushguard）、+1（patrolpush）
                                     (78, (56, 14, 2, 6)),
-                                    (79, (57, 14, 2, 6))})  # +1（pushcontent，自 pushguard 拆出）
+                                    (80, (57, 15, 2, 6))})  # +1（pushcontent，自 pushguard 拆出）
         if n >= 62:
             self.assertEqual(cap.CAPABILITY["evspec.py"], "ro")
         self.assertEqual({p.name for p in cap.PKG.glob("*.py")}, set(cap.CAPABILITY))
@@ -1095,20 +1095,20 @@ class TestZeroRegression(P4TestCase):
         from lib.selfimproving import check as si_check
         from lib.selfimproving import events as si_events
         from lib.selfimproving import params as si_params
-        self.assertEqual(len(selfimproving._HELP), 30)
+        self.assertEqual(len(selfimproving._HELP), 31)
         self.assertEqual(len(si_events.KINDS), 27)
         self.assertEqual(len(si_check.ITEM_IDS), 35)
         self.assertEqual(len(si_params.PARAM_SPECS), 47)  # P7：44→47
         self.assertEqual(si_params.CHECK_RULES_REV, 6)
         # P7 RD +3、MM +1、PU +1（pushguard）、+1（patrolpush）
-        self.assertEqual(len(cap.CAPABILITY), 79)
+        self.assertEqual(len(cap.CAPABILITY), 80)
         self.assertEqual(len(self.status(fx4.p4_base())), 20)
         spec = json.loads(EXPECT.read_text(encoding="utf-8"))
         self.assertEqual(len(spec["tasks"]), 3)
         tests = ROOT / "tools" / "tests"
-        for name, needle in (("test_selfimproving_p3_meta.py", "len(selfimproving._HELP), 30"),
-                             ("test_selfimproving_issues.py", "len(verbs), 30"),
-                             ("test_selfimproving_console_obs.py", "len(verbs), 30")):
+        for name, needle in (("test_selfimproving_p3_meta.py", "len(selfimproving._HELP), 31"),
+                             ("test_selfimproving_issues.py", "len(verbs), 31"),
+                             ("test_selfimproving_console_obs.py", "len(verbs), 31")):
             self.assertIn(needle, (tests / name).read_text(encoding="utf-8"), name)
         new_files = {f"tools/tests/test_selfimproving_schedule_{x}.py" for x in
                      ("model", "patrol", "advance",
@@ -1178,7 +1178,7 @@ class TestEntry(P4TestCase):
 
     def test_AT_440_7_1_twenty_six_verbs_and_new_flags(self):
         import selfimproving
-        self.assertEqual(len(selfimproving._HELP), 30)
+        self.assertEqual(len(selfimproving._HELP), 31)
         rc, out, _ = self.run_main(["--help"])
         self.assertEqual(rc, 0)
         self.assertTrue(all(v in out for v in selfimproving._HELP), out)

@@ -128,7 +128,8 @@ def build_items(repo: Path, ledger: Path, params: dict, text: str, size: int,
             repo, events, [text, *si_refs.archive_texts(repo)])
     f["ref.orig_notes"] = si_refs.orig_findings(led, repo)
     mig = si_history.evaluate_migration(params.get("migration_base_sha"), led, git, rel)
-    muts, mut_detail = si_history.evaluate_mutations(git, rel, text, mig)
+    muts, mut_detail = si_history.evaluate_mutations(
+        git, rel, text, mig, si_refs.archive_rels(repo), si_refs.archive_texts(repo))
     f["params.keys"] = si_params.param_findings(params)
     f["params.globs"] = si_params.glob_findings(params, valid, repo)
     f["params.coupling"] = si_params.coupling_findings(params, valid)

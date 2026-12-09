@@ -21,9 +21,10 @@ from unittest import mock
 
 import _selfimproving_fixtures as fx
 import _selfimproving_p2_fixtures as fx2
-from _selfimproving_p2_fixtures import P2TestCase, new_uuid, write_audit
+from _selfimproving_fixtures import SiTestCase
+from _selfimproving_p2_fixtures import P2TestCase, new_uuid, obs_row, write_audit
 
-from lib.selfimproving import consoleaudit
+from lib.selfimproving import consoleaudit, obsarchive
 from lib.selfimproving import events as si_events
 
 KEY = fx2.AUDIT_KEY
@@ -920,8 +921,8 @@ class TestObsClose(ObsCase):
         import selfimproving
         verbs = set(selfimproving._build_parser()._subparsers._group_actions[0].choices)
         # P5 加 fourq；P6 加 registry-ingest、backtest；P7 加 push-run
-        self.assertEqual(len(verbs), 30)
-        self.assertEqual({v for v in verbs if "obs" in v}, {"obs-add", "obs-close"})
+        self.assertEqual(len(verbs), 31)
+        self.assertEqual({v for v in verbs if "obs" in v}, {"obs-add", "obs-close", "obs-archive"})
         R = self.obs_repo(extra=open_rows(11, 1))
         snap0, l0 = fx.snap(R), obs_ledger(R)
         for name in ("obs-delete", "obs-remove", "obs-rm", "obs-edit", "obs-update", "obs-renumber",
@@ -1458,6 +1459,136 @@ def imported_modules(argv, env) -> set[str]:
             if len(parts) >= 2 and parts[-2] == "selfimproving":
                 names.add(parts[-1])
     return names
+
+
+# ----------------------------------------------------------- obs-archive（OI-20261210-008）
+# 受測面：tools/lib/selfimproving/obsarchive.py（TCS-SelfImproving-ObsArchive；歸檔工具的程式碼鎖）
+OA_LEDGER = "docs/06_quality/SelfImproving_Observation_Ledger.md"
+OA_ARCH1 = "docs/06_quality/SelfImproving_Observation_Ledger_archive01.md"
+OA_PAD = "填充" * 60  # 讓每列有足夠位元組，目標值才好切
+
+
+def oa_rows(disps: list[str]) -> list[list[str]]:
+    """造 tools/lib/selfimproving/obsarchive.py 受測用的填充觀察列（每列位元組夠大）。"""
+    out = []
+    for n, d in enumerate(disps, start=1):
+        r = obs_row(n, f"docs/notes/n{n}.md:1", days_ago=20 - n, disp=d)
+        r[3] = f"{r[3]} {OA_PAD}"
+        out.append(r)
+    return out
+
+
+def oa_lines(text: str) -> list[str]:
+    return [ln for ln in text.split("\n") if ln.startswith("| OBS-SI-")]
+
+
+class TestObsArchive(SiTestCase):
+    def repo_with(self, disps: list[str]) -> Path:
+        repo = fx.make_p1_repo(fx.new_dir("r"), rows=0)
+        fx.put(repo, OA_LEDGER, fx.render_ledger(oa_rows(disps)))
+        fx.commit_all(repo, "ledger rows")
+        return repo
+
+    def archive(self, repo: Path, *extra: str):
+        return self.M(repo, "obs-archive", *extra)
+
+    def to_keep(self, repo: Path, keep: int) -> int:
+        return self.archive(repo, "--target-bytes", str(self.target_after(repo, keep)))[0]
+
+    def main_text(self, repo: Path) -> str:
+        return (repo / OA_LEDGER).read_text(encoding="utf-8")
+
+    def arch_text(self, repo: Path) -> str:
+        return (repo / OA_ARCH1).read_text(encoding="utf-8")
+
+    def target_after(self, repo: Path, keep: int) -> int:
+        """目標＝只留 `keep` 列以上的位元組：先量全文再扣掉前面幾列。"""
+        text = self.main_text(repo)
+        lines = text.split("\n")
+        drop = [ln for ln in lines if ln.startswith("| OBS-SI-")][: -keep or None]
+        return len(text.encode("utf-8")) - sum(len(ln.encode("utf-8")) + 1 for ln in drop)
+
+    def test_AT_OA_1_1_moves_oldest_closed_rows_verbatim(self) -> None:
+        repo = self.repo_with(["fixed@abc1", "decided：x", "fixed@abc2", "open", "fixed@abc3"])
+        before = oa_lines(self.main_text(repo))
+        target = self.target_after(repo, 3)
+        rc, out, err = self.archive(repo, "--target-bytes", str(target))
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(oa_lines(self.arch_text(repo)), before[:2])  # 逐字、依序
+        self.assertEqual(oa_lines(self.main_text(repo)), before[2:])
+        # 歸檔檔沿用主檔表頭與 tz 宣告
+        arch = self.arch_text(repo)
+        self.assertIn("<!-- si-ledger: tz=+08:00 -->", arch)
+        self.assertIn(fx.HDR, arch)
+
+    def test_AT_OA_1_2_skips_open_and_deferred(self) -> None:
+        repo = self.repo_with(["open", "deferred：等外部", "fixed@abc1234", "proposed@PROP-SI-001"])
+        before = oa_lines(self.main_text(repo))
+        rc, out, err = self.archive(repo, "--target-bytes", "1")
+        self.assertEqual(rc, 1, out + err)  # 已結列用盡仍未達標＝rc 1、說明原因
+        self.assertIn("已結列用盡", out)
+        self.assertEqual(oa_lines(self.arch_text(repo)), [before[2]])
+        self.assertEqual(oa_lines(self.main_text(repo)), [before[0], before[1], before[3]])
+
+    def test_AT_OA_1_3_idempotent_and_stops_below_target(self) -> None:
+        repo = self.repo_with(["fixed@a1", "fixed@a2", "fixed@a3", "fixed@a4"])
+        target = self.target_after(repo, 3)
+        self.assertEqual(self.archive(repo, "--target-bytes", str(target))[0], 0)
+        main1, arch1 = self.main_text(repo), self.arch_text(repo)
+        self.assertEqual(len(oa_lines(arch1)), 1)  # 剛好夠就停，不多搬
+        rc, out, _ = self.archive(repo, "--target-bytes", str(target))  # 重跑
+        self.assertEqual(rc, 0)
+        self.assertEqual((self.main_text(repo), self.arch_text(repo)), (main1, arch1))
+
+    def test_AT_OA_1_4_dry_run_touches_nothing(self) -> None:
+        repo = self.repo_with(["fixed@a1", "fixed@a2", "open"])
+        main0 = self.main_text(repo)
+        rc, out, _ = self.archive(repo, "--dry-run", "--target-bytes", "1", "--json")
+        self.assertEqual(json.loads(out)["moved"], 2)
+        self.assertEqual(self.main_text(repo), main0)
+        self.assertFalse((repo / OA_ARCH1).exists())
+
+    def test_AT_OA_1_5_second_run_appends_to_existing_archive(self) -> None:
+        repo = self.repo_with(["fixed@a1", "fixed@a2", "fixed@a3", "open"])
+        before = oa_lines(self.main_text(repo))
+        self.assertEqual(self.to_keep(repo, 3), 0)
+        self.assertEqual(self.to_keep(repo, 2), 0)
+        self.assertEqual(oa_lines(self.arch_text(repo)), before[:2])  # 同一份封存檔、列序不變
+
+    def test_AT_OA_1_6_archive_move_is_not_row_mutated_but_edit_after_is(self) -> None:
+        repo = self.repo_with(["fixed@a1", "fixed@a2", "open"])
+        self.assertEqual(self.to_keep(repo, 2), 0)
+        res = self.check(repo)
+        msg = res["_item"]["history.row_mutated"]
+        self.assertNotEqual(self.S(res, "history.row_mutated"), "FAIL", msg)
+        # 搬走後原地改寫封存檔內的列 ⇒ 判變動
+        arch = self.arch_text(repo)
+        fx.put(repo, OA_ARCH1.replace("\\", "/"), arch.replace("夾具", "竄改", 1))
+        res = self.check(repo)
+        self.assertEqual(self.S(res, "history.row_mutated"), "FAIL")
+
+    def test_AT_OA_1_7_deleting_an_archived_row_is_still_flagged(self) -> None:
+        repo = self.repo_with(["fixed@a1", "fixed@a2", "open"])
+        self.assertEqual(self.to_keep(repo, 2), 0)
+        arch = self.arch_text(repo)
+        kept = "\n".join(ln for ln in arch.split("\n") if not ln.startswith("| OBS-SI-001 "))
+        fx.put(repo, OA_ARCH1, kept)
+        self.assertEqual(self.S(self.check(repo), "history.row_mutated"), "FAIL")
+
+    def test_AT_OA_1_8_refused_when_unattended(self) -> None:
+        repo = self.repo_with(["fixed@a1", "open"])
+        main0 = self.main_text(repo)
+        with mock.patch.dict(os.environ, {"AUTOSDD_UNATTENDED": "1"}):
+            rc, out, err = self.archive(repo, "--target-bytes", "1")
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(self.main_text(repo), main0)
+        self.assertFalse((repo / OA_ARCH1).exists())
+
+    def test_AT_OA_1_9_is_closed_classification(self) -> None:
+        for cell, want in (("fixed@abc", True), ("DEF-200-702", True), ("merged@abc", True),
+                           ("retired", True), ("decided：x", True), ("open", False),
+                           ("deferred：x", False), ("proposed@PROP-SI-001", False), ("", False)):
+            self.assertEqual(obsarchive.is_closed(cell), want, cell)
 
 
 if __name__ == "__main__":

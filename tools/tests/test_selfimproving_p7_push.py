@@ -1727,7 +1727,7 @@ MINUTE = timedelta(minutes=1)
 class TestAuthAndRc(RunTestCase):
     def test_AT_749_11_1_unattended_environments_are_refused_with_zero_writes(self):
         self.assertIn("push-run", unattended.C_CLASS)
-        self.assertEqual(len(unattended.C_CLASS), 16)
+        self.assertEqual(len(unattended.C_CLASS), 17)
         self.assertEqual(unattended.gate("push-run", None, {}), [])
         self.assertNotIn("push-run", unattended.READONLY)
         rr = self.prr()
@@ -1798,7 +1798,7 @@ class TestAuthAndRc(RunTestCase):
         self.assertEqual(rc, 0, err)
         for flag in ("--repo", "--json", "--dry-run"):
             self.assertIn(flag, out)
-        self.assertEqual(len(selfimproving._HELP), 30)  # noqa: SLF001
+        self.assertEqual(len(selfimproving._HELP), 31)  # noqa: SLF001
         self.assertIn("push-run", selfimproving._HELP)  # noqa: SLF001
         rr = self.prr()
         rr.patrol()

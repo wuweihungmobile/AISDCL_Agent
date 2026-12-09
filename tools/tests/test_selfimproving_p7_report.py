@@ -1180,10 +1180,10 @@ class TestSystem(P7TestCase):
         import test_selfimproving_capability as cap
         reg = cap.CAPABILITY
         self.assertEqual(cap.capability_problems(cap.PKG, reg, cap.ENTRY), [])
-        self.assertEqual(len(reg), 72 + 7)  # P6 現值 72＋本鍵六個新檔＋資安修復拆出的 pushcontent
+        self.assertEqual(len(reg), 72 + 8)  # P6 現值 72＋六個新檔＋pushcontent＋obsarchive
         want = {"nextstep.py": "ro", "propdetail.py": "ro", "memdir.py": "ro",
                 "pushguard.py": "ro", "patrolreport.py": "rw", "patrolpush.py": "exec",
-                "pushcontent.py": "ro"}
+                "pushcontent.py": "ro", "obsarchive.py": "rw"}
         self.assertEqual({k: reg.get(k) for k in want}, want)
         texts = {p.name: p.read_text(encoding="utf-8") for p in cap.PKG.glob("*.py")}
         self.assertEqual({n for n, t in texts.items() if "subprocess" in t},
@@ -1201,8 +1201,8 @@ class TestSystem(P7TestCase):
         import selfimproving
         from lib.selfimproving import unattended
         self.assertEqual(len(si_params.PARAM_SPECS), 47)
-        self.assertEqual(len(unattended.C_CLASS), 16)
-        self.assertEqual(len(selfimproving._HELP), 30)
+        self.assertEqual(len(unattended.C_CLASS), 17)
+        self.assertEqual(len(selfimproving._HELP), 31)
         self.assertEqual((len(si_events.KINDS), len(si_check.ITEM_IDS)), (27, 35))
         self.assertEqual(si_params.CHECK_RULES_REV, 6)
         self.assertEqual(sorted(si_params.FINGERPRINT_EXCLUDED),

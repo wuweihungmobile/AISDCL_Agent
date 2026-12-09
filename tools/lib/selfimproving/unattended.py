@@ -20,7 +20,7 @@ UNATTENDED_ENV = "AUTOSDD_UNATTENDED"
 PATROL_RUN_ENV = "AUTOSDD_SI_PATROL_RUN"
 A_CLASS = ("research", "attr", "attr-confirm", "attr-reject", "prop-new", "prop-revise",
            "heldout-freeze", "card-issue", "fourq")
-C_CLASS = ("run-open", "run-close", "obs-add", "obs-close", "sched-set", "sched-arm",
+C_CLASS = ("run-open", "run-close", "obs-add", "obs-close", "obs-archive", "sched-set", "sched-arm",
            "sched-disarm", "sandbox", "verify", "promote", "rollback", "measure", "patrol",
            "registry-ingest", "backtest", "push-run")
 READONLY = ("check", "status", "scan", "card", "export", "capacity", "issues", "sched-show",

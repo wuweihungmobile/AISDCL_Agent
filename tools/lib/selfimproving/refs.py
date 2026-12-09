@@ -167,6 +167,13 @@ def family_findings(repo: Path, events: list[dict], obs_texts: list[str]) -> lis
     return out
 
 
+def archive_rels(repo: Path) -> list[str]:
+    """封存檔（`…_archive*.md`）的 repo 相對路徑（POSIX、依檔名排序）；歷史比對據此併成同一本帳。"""
+    qdir = repo / _QUALITY
+    pat = "SelfImproving_Observation_Ledger_archive*.md"
+    return [f"{_QUALITY}/{f.name}" for f in sorted(qdir.glob(pat))] if qdir.is_dir() else []
+
+
 def archive_texts(repo: Path) -> list[str]:
     qdir = repo / _QUALITY
     return [_read(f) for f in sorted(qdir.glob("SelfImproving_Observation_Ledger_archive*.md"))

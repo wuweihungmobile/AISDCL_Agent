@@ -47,6 +47,7 @@ _HELP = {
     "rollback": "把已晉升的提案逐位元還原（不 commit）",
     "obs-add": "Console 稽核檔入帳為一列 OBS（或 --dry-run 預檢）",
     "obs-close": "Console 稽核檔把一個 open 的 OBS 列關成終值",
+    "obs-archive": "把主檔最舊的已結 OBS 列逐字搬進封存檔（主檔低於 warn 線；或 --dry-run 預檢）",
     "measure": "採納後量測窗：基線、開窗、關窗、更正與回滾提案卡（只追加 mea.* 事件）",
     "capacity": "有上限載入面的容量與截斷風險（唯讀）",
     "issues": "議題中心：三類帳本的中文議題清單（唯讀）",
@@ -172,6 +173,9 @@ def _build_parser() -> argparse.ArgumentParser:
         ob.add_argument("--carrier", choices=("console",))
         ob.add_argument("--audit-ref", dest="audit_ref")
         ob.add_argument("--by", default="main")
+    ar = _verb(sub, "obs-archive")
+    ar.add_argument("--dry-run", dest="dry_run", action="store_true")
+    ar.add_argument("--target-bytes", dest="target_bytes", type=int)
     oa = sub.choices["obs-add"]
     oa.add_argument("--dry-run", dest="dry_run", action="store_true")
     oa.add_argument("--body-file", dest="body_file")
@@ -636,6 +640,15 @@ def _registry_ingest(repo: Path, args: argparse.Namespace) -> int:
     return rc
 
 
+def _obs_archive(repo: Path, args: argparse.Namespace) -> int:
+    from lib.selfimproving import obsarchive
+
+    out = obsarchive.archive(repo, dry_run=args.dry_run, target_bytes=args.target_bytes,
+                             as_json=args.json)
+    _emit(out.text)
+    return out.rc
+
+
 def _measure(repo: Path, args: argparse.Namespace) -> int:
     from lib.selfimproving import meawrite
 
@@ -652,7 +665,8 @@ def _capacity(repo: Path, args: argparse.Namespace) -> int:
 
 
 _HANDLERS = {"check": _check, "status": _status, "scan": _scan, "card": _card, "export": _export,
-             "obs-add": _obs_write, "obs-close": _obs_write, "measure": _measure,
+             "obs-add": _obs_write, "obs-close": _obs_write, "obs-archive": _obs_archive,
+             "measure": _measure,
              "capacity": _capacity, "issues": _issues, "sched": _sched, "patrol": _patrol,
              "push-run": _push_run, "fourq": _fourq, "registry-ingest": _registry_ingest,
              "backtest": _backtest}

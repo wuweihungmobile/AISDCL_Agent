@@ -588,6 +588,14 @@ launchctl list | grep AutoSDD_SI_Patrol
 
 **M 類自動推進**：approve 後巡邏器對 M 類同 P 類一樣 `sandbox`→`verify`→`card --issue`，掌舵者決定 promote／rollback 後 `promote`／`rollback`→commit→`measure`；差別只有四個動詞自動帶 `--memory-dir <claude_home()/projects/<slug>/memory>`（`<slug>` 由 repo 路徑算，與〈M 類旗標〉同式）。目錄不存在、不是目錄或無 `MEMORY.md`＝記 `MEMORY-DIR-UNRESOLVED`、**不呼叫任何動詞**。S4U 巡邏任務與互動視窗是同一使用者、同一 `USERPROFILE`；若你在互動視窗用 `CLAUDE_CONFIG_DIR` 把記憶挪到別處，巡邏任務看不到該變數會解析到預設位置——此時把該變數設進使用者環境（不是只設在 shell），不要寫死路徑。M 類不需要「互動視窗安靜」前置：記憶被他人改動由前像（`PREIMAGE-MISMATCH`）與後像比對偵測。
 
+## 觀察帳本歸檔（`obs-archive`；PRD NFR-SI-08-1、Issue_Center_PRD §437；判準的唯一真相源是 TCS-SelfImproving-ObsArchive）
+
+**何時做**：`python tools/selfimproving.py check` 的 `ledger.volume` 出 warn（≥ `ledger_warn_bytes`）就做；到 `ledger_fail_bytes` 才做＝已經擋住 `test_selfimproving_schedule_gate`／`test_selfimproving_issues` 與主線合入。**不得靠調高 `params.json` 的門檻解決**。
+
+**做法**（只准互動視窗；`AUTOSDD_UNATTENDED` 有設時拒收）：①`python tools/selfimproving.py obs-archive --dry-run`（唯讀，印搬哪幾列、搬後位元組）；②去掉 `--dry-run` 實跑：把主檔**已結**（處置首詞為 `fixed@`／`DEF-`／`merged@`／`retired`／`decided`）的**最舊**列逐字搬進 `SelfImproving_Observation_Ledger_archive<NN>.md`，搬到主檔低於 warn 線的 90% 為止（`--target-bytes` 可覆寫）；`open`／`deferred`／`proposed@` 與遷移確認列不搬，已結列用盡仍未達標＝rc 1，先處置那些未結列；③`check` 與 `issues` 確認 `ledger.volume` 通過、被搬走的列仍讀得到；④程式與帳本搬移**同一個 commit**。
+
+**要點**：逐字、ID 不改；重跑冪等（已達標＝零搬移）；封存檔與主檔同一本帳——搬進封存檔不是 `ROW-MUTATED`，搬走後再改寫或刪除才是；要更正已歸檔列走主檔追加 `rel=corrects:<ID>`，不原地改封存檔。
+
 ## 反事實回測（P6；PRD FR-SI-46；只在掌舵者或主控明示要量提案器基準時做，不是啟動事件、不排程）
 
 目的：給「診斷與提案」能力一條可重跑的歷史基準——從已修好缺陷的**修復前快照**出發，只給當時的症狀，看子代理能否定位到實際被改的程式檔。分數只量檔案層定位（命中實際被改的檔），評分全確定性、不用 LLM 當評審；「根因假說」「修法方向」只記錄給人讀、不計分。前置：派工前 `python tools/session_resume_planner.py --pace` 現查（每案一支 Sonnet 子代理，K=5 即 5 支）；不在無人運轉內做（`backtest` 是 C 類動詞，`AUTOSDD_UNATTENDED` 有設一律拒收）；全程零網路。

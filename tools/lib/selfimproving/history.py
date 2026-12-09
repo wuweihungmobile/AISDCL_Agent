@@ -79,9 +79,23 @@ def _allowed(prev: list[str], nxt: list[str]) -> bool:
         and all(a == b for i, (a, b) in enumerate(zip(prev, nxt)) if i != 7)
 
 
+def _book_cells(main_text: str, archives: list[str]) -> dict[str, list[str]]:
+    """一個版本的整本帳：主檔列在前、封存檔列在後（同號先見者為準）。列由主檔搬進封存檔，
+    欄位逐字不變＝不是變動（OI-20261210-008）；搬走後又被改寫或刪除，才是變動。"""
+    out = _cells_by_id(main_text)
+    for text in archives:
+        for ident, cells in _cells_by_id(text).items():
+            out.setdefault(ident, cells)
+    return out
+
+
 def evaluate_mutations(git: Git, ledger_rel: str | None, ledger_text: str,
-                       migration: Migration) -> tuple[list[Finding], str]:
-    """回（findings, 項目層 detail）。findings 內 level 為 info 者表 NE。"""
+                       migration: Migration, archive_rels: list[str] | None = None,
+                       archive_work: list[str] | None = None) -> tuple[list[Finding], str]:
+    """回（findings, 項目層 detail）。findings 內 level 為 info 者表 NE。
+
+    `archive_rels`／`archive_work`：封存檔的 repo 相對路徑與其工作樹全文（同序）；各歷史版本的封存檔
+    內容取該 commit 的版本（不存在視為空），讓「搬進封存檔」與「原地改寫」可區分。"""
     if ledger_rel is None:
         return [Finding("-", "SOURCE-UNAVAILABLE", "info", "帳本不在 repo 內，無歷史可比")], ""
     if not git.available:
@@ -93,17 +107,25 @@ def evaluate_mutations(git: Git, ledger_rel: str | None, ledger_text: str,
         if not log:
             return [], "no-history"
         base = log[0]
-    versions: list[tuple[str, str]] = []
-    first = git.show(base, ledger_rel)
-    versions.append((base[:7], first or ""))
+    rels = archive_rels or []
+
+    def at(commit: str) -> tuple[str, list[str]]:
+        return (git.show(commit, ledger_rel) or "",
+                [git.show(commit, rel) or "" for rel in rels])
+
+    versions: list[tuple[str, str, list[str]]] = []
+    versions.append((base[:7], *at(base)))
     for commit in git.log_first_parent(ledger_rel, f"{base}..HEAD") or []:
-        versions.append((commit[:7], git.show(commit, ledger_rel) or ""))
+        versions.append((commit[:7], *at(commit)))
     work = ledger_text.replace("\r\n", "\n")
-    if work != versions[-1][1].replace("\r\n", "\n"):
-        versions.append(("WORKTREE", work))
+    work_arch = list(archive_work or [])
+    last = versions[-1]
+    if work != last[1].replace("\r\n", "\n") or [a.replace("\r\n", "\n") for a in work_arch] != \
+            [a.replace("\r\n", "\n") for a in last[2]]:
+        versions.append(("WORKTREE", work, work_arch))
     findings: list[Finding] = []
-    for (_, old), (label, new) in zip(versions, versions[1:]):
-        before, after = _cells_by_id(old), _cells_by_id(new)
+    for (_, old, old_arch), (label, new, new_arch) in zip(versions, versions[1:]):
+        before, after = _book_cells(old, old_arch), _book_cells(new, new_arch)
         for ident, cells in before.items():
             if ident not in after:
                 cause = "deleted"
