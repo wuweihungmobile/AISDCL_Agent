@@ -19,6 +19,9 @@ from .prd_px_lib import ev
 from .sessionctl_park import PY, run
 
 KIND = "observe"
+# 延後性質（OI-20261209-011）：只讀本機逐字稿跑 waste_census（唯讀、零 token）；互動活動是它的資料而非干擾。
+NEEDS_QUIET_WINDOW = False
+SPENDS_CLAUDE_TOKENS = False
 DUE = "2026-11-30"
 BASELINE_P90_MIN = 294.4
 

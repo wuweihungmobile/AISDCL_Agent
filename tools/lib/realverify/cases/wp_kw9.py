@@ -16,6 +16,9 @@ from .prd_px_lib import ev
 from .wp_kw8 import FILLER, ctx_tokens, last_usage, sleep_until, tier_of
 
 KIND = "long"
+# 延後性質（OI-20261209-011）：量自己沙盒 session 的快取命中（與互動視窗無關）；真 `claude -p --model haiku` 花 token。
+NEEDS_QUIET_WINDOW = False
+SPENDS_CLAUDE_TOKENS = True
 MIN_WALL_SECONDS = 10_800
 DESIGNED_WAIT_SECONDS = 10_800  # 4 次 × 45 分
 # WHY：驅動器的逾時牆＝宣告值最大者；只宣告設計等待秒數時，案例在 t0＋設計等待之後才收尾（外加建立 session 與

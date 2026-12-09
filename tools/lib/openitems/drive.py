@@ -60,6 +60,9 @@ class CaseInfo:
     kind: str = "normal"  # normal｜soak（模組常數 KIND）
     wall_minutes: int = DEFAULT_WALL_MINUTES["normal"]
     sources: tuple[str, ...] = ()
+    # 延後性質（OI-20261209-011）：案例模組以同名常數宣告；沒宣告＝保守值（照舊會被延後）。
+    needs_quiet_window: bool = True  # False＝不受「互動中」延後（只碰自己沙盒、不量帳號級數字）
+    spends_claude_tokens: bool = True  # False＝不受 quota／window_cap 延後（零 token 不吃額度）
 
 
 def case_info(case_id: str | None, registry: dict | None = None) -> CaseInfo:
@@ -81,7 +84,9 @@ def case_info(case_id: str | None, registry: dict | None = None) -> CaseInfo:
               else DEFAULT_WALL_MINUTES["long" if case.long else "normal"])
     wall = -(-max(declared) // 60) if declared else default
     return CaseInfo(case.family, bool(case.long), kind, wall,
-                    tuple(getattr(mod, "SOURCES", ()) if mod else ()))
+                    tuple(getattr(mod, "SOURCES", ()) if mod else ()),
+                    bool(getattr(mod, "NEEDS_QUIET_WINDOW", True)),
+                    bool(getattr(mod, "SPENDS_CLAUDE_TOKENS", True)))
 
 
 def case_of(item: dict) -> str | None:

@@ -21,6 +21,9 @@ from .sessionctl_park import (
 from .wp_soak import SENTINEL_INTERVAL_S, real_log_events, soak_cleanup
 
 KIND = "soak"
+# 延後性質（OI-20261209-011）：只碰自己沙盒（互動視窗不影響斷言）；但 4 次真 `claude -p -r --model haiku` 續跑花 token。
+NEEDS_QUIET_WINDOW = False
+SPENDS_CLAUDE_TOKENS = True
 MIN_WALL_SECONDS = 86_400
 DESIGNED_WAIT_SECONDS = 86_400
 SECS = 86_400

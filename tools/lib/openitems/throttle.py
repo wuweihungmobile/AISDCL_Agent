@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from lib import endurance_env, platform_utils, quota_limits, quota_messages, transcript_activity
+from lib import endurance_env, platform_utils, quota_messages, transcript_activity
 
 from . import schedcache
 from .ledger import is_ci_check, parse_ts
@@ -276,8 +276,10 @@ def rate_limit_resume_at() -> datetime | None:
 
 def interactive_active(root: Path, now: datetime, projects_dir: Path | None = None,
                        interval_seconds: int = quota_messages.HALT_QUIESCE_SECONDS) -> bool:
-    """同專案有互動 session 在 `interval_seconds` 內做過真實工作（判準＝`transcript_activity`
-    的對話記錄，與哨兵雙駕駛同一家；檔案 mtime 只作成本預篩）。目錄讀不到＝當作沒有。"""
+    """同專案 `interval_seconds` 內有**真人提示**（OI-20261209-011 D2：只認真人在場）。判準＝
+    `transcript_activity.all_human_prompts`（`origin.kind=human` 且非 harness 注入）；保溫 ping、
+    watch 叫醒、任務完成通知、assistant 回合都不算——它們不代表有人在用機器。檔案 mtime 只作成本
+    預篩。目錄讀不到＝當作沒有。"""
     slug = re.sub(r"[^A-Za-z0-9]", "-", str(Path(root).resolve()))
     base = (projects_dir if projects_dir is not None
             else platform_utils.claude_home() / "projects" / slug)
@@ -287,7 +289,8 @@ def interactive_active(root: Path, now: datetime, projects_dir: Path | None = No
     except OSError:
         return False
     for path in files:
-        stamp = transcript_activity.newest_conversation_at(quota_limits.session_transcripts(path))
-        if stamp is not None and stamp >= cutoff:
-            return True
+        for prompt in transcript_activity.all_human_prompts(path):
+            stamp = parse_ts(prompt["at"])
+            if stamp is not None and stamp.timestamp() >= cutoff:
+                return True
     return False

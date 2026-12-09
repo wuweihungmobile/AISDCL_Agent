@@ -20,6 +20,9 @@ from .sessionctl_park import (
 from .wp_soak import SENTINEL_INTERVAL_S, real_log_events, soak_cleanup, touch_alive
 
 KIND = "soak"
+# 延後性質（OI-20261209-011）：只看自己沙盒的 sid／逐字稿／哨兵事件、不起 claude、不呼叫 API。
+NEEDS_QUIET_WINDOW = False
+SPENDS_CLAUDE_TOKENS = False
 MIN_WALL_SECONDS = 21_600
 DESIGNED_WAIT_SECONDS = 21_600
 SECS = 21_600

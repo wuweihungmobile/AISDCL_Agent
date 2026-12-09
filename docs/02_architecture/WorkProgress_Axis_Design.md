@@ -209,6 +209,7 @@ OIR 只收「已立案功能的驗收項」：TCS 的 E2E／V 項、帳本 DEF �
 0. 寫 `start`（`drive_seq`、`pid`、`proc_start`、`budget_minutes`）；接著跑一次 `scan --stale-pass`（§8-4 觸發事件 (b)；零 token，只讀 `git log` 與帳本）。
 1. 讀 OIR；項目已 closed／retired ⇒ 記一行、刪除自己的排程、rc 0。
 2. **讓路**：同專案有互動 session 在一個巡邏間隔內做過真實工作（判準＝`tools/lib/transcript_activity.py`，與哨兵雙駕駛同一家）⇒ `attempt(result=deferred, reason=interactive)`，重排 `retry_backoff_minutes` 後（錯開規則見 §5.4），rc 0。
+   （r7，OI-20261209-011）**延後性質分級**：本步與第 4 步依案例自宣告判定。案例模組常數 `NEEDS_QUIET_WINDOW=False` ⇒ 略過本步（只碰自己沙盒、不量帳號級數字者）；`SPENDS_CLAUDE_TOKENS=False` ⇒ 略過第 3 步的 window_cap 與第 4 步額度、也不記每窗計數（零 token 不吃額度）；busy 照舊；未宣告＝保守值（兩者皆 True）。KIND 為 long／soak／observe 的案例模組必須顯式宣告兩常數（`test_openitems_deferral_policy.py` 機械鎖）。「互動中」的判準同時收緊為**真人在場**：同專案一個巡邏間隔內有 `origin.kind=human` 且非 harness 注入的提示（`transcript_activity.all_human_prompts`）；保溫 ping、watch 叫醒、任務完成通知、assistant 回合都不算。`deferrals_exhausted` 仍只由 interactive 延後累計（D-11 不變）。被否決：固定夜間安靜窗、一律取消互動延後、放寬 `max_deferrals`（理由見 PRD v2.1.39 列）。
 3. **全域互斥與每窗上限**（§5.4）：拿不到全域鎖 ⇒ `deferred(reason=busy)`；依 §5.4-2 的先進先出規則拿不到本窗名額 ⇒ `deferred(reason=window_cap)`。soak 類案例（§8-5）走 §5.4-5 的獨立通道，不經本步。
 4. **額度**（PRD §1.2 原則 3 雙軸、原則 5 失效即保守）：`python tools/session_resume_planner.py --pace` 的短窗或週軸任一帶在「收斂」以上、或可派數 <1、或 `--pace` 讀不到 ⇒ `deferred(reason=quota)`，重排到短窗 reset 後（reset 量不到 ⇒ 重排 `retry_backoff_minutes`），rc 0。
 5. 執行：auto＝`python tools/realverify.py run --case <RV>`（帶 `--long` 若案例標 long）；observe＝argv。環境走 `resume_route.spawn_env()`（無人 print 模式上限，ADR-XPLAT-004 §2.12）並設 `AUTOSDD_UNATTENDED=1`。執行前在每窗計數檔記一筆（§5.4）。

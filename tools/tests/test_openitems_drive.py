@@ -448,7 +448,8 @@ class YieldAndQuotaTest(DriverCase):
         d = self.advance(item_id)
         seen = self.clock().astimezone(UTC) - timedelta(minutes=3)
         transcript = projects / "s1.jsonl"
-        record = {"type": "assistant", "timestamp": seen.isoformat().replace("+00:00", "Z")}
+        record = {"type": "user", "origin": {"kind": "human"}, "message": {"content": "hi"},
+                  "timestamp": seen.isoformat().replace("+00:00", "Z")}  # D2：只認真人提示
         transcript.write_text(json.dumps(record) + "\n", encoding="utf-8")
         os.utime(transcript, (seen.timestamp(), seen.timestamp()))  # 假時鐘下 mtime 預篩也要對得上
         deps = self.deps(interactive=lambda r, n: throttle.interactive_active(r, n, projects))
@@ -463,7 +464,8 @@ class YieldAndQuotaTest(DriverCase):
         projects.mkdir()
         stamp = self.clock().astimezone(UTC) - timedelta(minutes=40)
         transcript = projects / "s1.jsonl"
-        record = {"type": "assistant", "timestamp": stamp.isoformat().replace("+00:00", "Z")}
+        record = {"type": "user", "origin": {"kind": "human"}, "message": {"content": "hi"},
+                  "timestamp": stamp.isoformat().replace("+00:00", "Z")}
         transcript.write_text(json.dumps(record) + "\n", encoding="utf-8")
         now_ts = self.clock().timestamp()
         os.utime(transcript, (now_ts, now_ts))  # mtime 新、記錄舊

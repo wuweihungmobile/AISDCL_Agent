@@ -223,16 +223,18 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
             extra_tags.extend([] if ok else ["redrive=failed"])
         return finish("escalated" if spent else "deferred", n, f"reason={reason}")
 
-    if deps.interactive(root, now):
+    # 延後性質由案例自己宣告（OI-20261209-011）：不需安靜窗者不讓路給互動，零 token 者不受額度延後。
+    if info.needs_quiet_window and deps.interactive(root, now):
         return defer("interactive", _delay(now, params["retry_backoff_minutes"]))
     soak = info.kind == "soak"
+    spends = info.spends_claude_tokens
     lane = "soak" if soak else "normal"
     if not throttle.acquire(lane, item_id, budget, now, identity=deps.identity, pid=deps.pid):
         return defer("busy", _delay(now, params["busy_backoff_minutes"]))
     held = True
     try:
-        pace = deps.pace(now)
-        if not soak:
+        pace = deps.pace(now) if spends else None
+        if spends and not soak:
             reset = (now + timedelta(minutes=pace.short_reset_min)
                      if pace.ok and pace.short_reset_min is not None else None)
             w_start, w_end = throttle.window(now, reset, params)
@@ -242,12 +244,12 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
                 throttle.release(lane, deps.pid)
                 held = False
                 return defer("window_cap", _after_reset(now, pace, params["retry_backoff_minutes"]))
-        if (why := pace.deferral()):
+        if pace is not None and (why := pace.deferral()):
             log(item_id, f"quota deferral: {why}", now)
             throttle.release(lane, deps.pid)
             held = False
             return defer("quota", _after_reset(now, pace, params["retry_backoff_minutes"]), why)
-        if not soak:
+        if spends and not soak:
             throttle.record_run(now, item_id)
         check = item["check"]
         if "realverify" in check:

@@ -1,7 +1,7 @@
 # ruff: noqa: E501
 # WHY：全檔以中文敘述斷言訊息，東亞寬字元計 2 欄、折行會切斷句意；E501 於本檔整體豁免。
 """workprogress 家族（OI-20261207-001；R-4.5.13-6／REQ-WP-121／E2E-WP-82）：被排隊擠出的升級項由 `kick` 重驅動。
-全部真行程：真 `claude -p`（讓沙盒呈現互動中）＋真 `run-driver`／`kick` CLI＋真排程器（沙盒前綴、finally 全撤、斷言 0 殘留）；
+全部真行程：真 `claude -p`＋補一筆真人提示記錄（讓沙盒呈現互動中；D2 只認 origin.kind=human）＋真 `run-driver`／`kick` CLI＋真排程器（沙盒前綴、finally 全撤、斷言 0 殘留）；
 負控在另一個沙盒：其他升級原因、已達 `max_requeues` 上限者 kick 都不得重驅。"""
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from .wp_e2e_drive import (
     _open_and_drive,
     _prefix_tasks,
     _run_driver,
+    mark_human_present,
 )
 from .wp_oir import LEDGER_REL, oi
 
@@ -73,6 +74,7 @@ def rv_iw6(ctx: CaseContext) -> None:
         ctx.check(seeded == 2, f"負控 kick 不得新增 requeue（只應有種子的 2 筆）：{seeded}")
         r = ctx.run_claude(sb, "Reply with exactly: RV_IW6_BUSY", timeout_s=150)
         ctx.check(r.rc == 0, f"主控回合 rc={r.rc}")
+        mark_human_present(ctx, sb)
         item, drv = _open_and_drive(sb)
         out = _run_driver(sb, item, drv["task"])
         last = _last(out.stdout)

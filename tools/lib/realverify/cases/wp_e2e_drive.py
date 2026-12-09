@@ -46,6 +46,17 @@ def rv_wp02(ctx: CaseContext) -> None:
     ev(ctx, "drive_credential_and_cleanup", f"{m[0]}（獨立回讀 NextRunTime＝drive 憑證；沙盒前綴排程 0 殘留；真 AutoSDD_OpenItem_* 未碰）")
 
 
+def mark_human_present(ctx: CaseContext, sb) -> None:
+    """讓沙盒呈現「有真人在場」：OIR 的互動判準只認 `origin.kind=human` 提示（OI-20261209-011 D2），
+    而真 `claude -p` 的逐字稿沒有 `origin`（entrypoint=sdk-cli），所以真回合之後補一筆真人提示記錄。"""
+    path = ctx.transcript(sb).path
+    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    record = {"type": "user", "origin": {"kind": "human"}, "timestamp": stamp,
+              "message": {"role": "user", "content": "RV 沙盒：真人提示（互動在場）"}}
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
 # ───────────────────────── 驅動器讓路（真 run-driver 行程；沙盒前綴排程） ─────────────────────────
 def _drive_setup(ctx: CaseContext, sb) -> str:
     """沙盒 OIR＋沙盒前綴；前綴寫進 `traces/oldwin/task_prefix`，讓 runner 的 `Sandbox.cleanup` 也會撤掉該前綴全部排程。"""
@@ -108,6 +119,7 @@ def rv_wp24(ctx: CaseContext) -> None:
     try:
         r = ctx.run_claude(sb, "Reply with exactly: RV_WP24_BUSY", timeout_s=150)
         ctx.check(r.rc == 0, f"主控回合 rc={r.rc}")
+        mark_human_present(ctx, sb)
         item, drv = _open_and_drive(sb)
         out = _run_driver(sb, item, drv["task"])
         last = _last(out.stdout)
