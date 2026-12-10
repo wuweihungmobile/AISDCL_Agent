@@ -75,7 +75,9 @@ def sha256_file(path: Path) -> str:
 #: `dirty`。不帶進 clone（取自 HEAD）；ff 若也動到同一檔，git 拒絕覆寫 ⇒ `ff_refused`（大聲）。
 ROUTINE_LOCAL_LEDGERS: tuple[str, ...] = ("docs/06_quality/SelfImproving_Event_Ledger.jsonl",
                                           "docs/06_quality/SelfImproving_Observation_Ledger.md",
-                                          "docs/06_quality/OpenItems_Event_Ledger.jsonl")
+                                          "docs/06_quality/OpenItems_Event_Ledger.jsonl",
+                                          # realverify 到點重跑追加列（12-10 ff_refused×2）
+                                          "docs/06_quality/RealVerify_Result_Ledger.md")
 #: SI 巡邏一次運轉另新增的四問答案檔（`selfimproving/evspec.py` 的 `_fourq/<RUN>.md`，`O_EXCL`
 #: 新建；OI-20261208-006）：只略過 `??` 且路徑完全符合此樣式者。ff 若帶同名檔，git 拒絕覆寫
 #: 未追蹤檔 ⇒ `ff_refused`（大聲），不丟資料；其他新增／刪除／衝突仍算髒。
