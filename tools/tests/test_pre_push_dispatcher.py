@@ -181,6 +181,7 @@ class TestPrePushDispatcher(unittest.TestCase):
         self.marker_rootinfra_guards = self.tmp / "MARKER_ROOTINFRA_GUARDS"
         self.marker_consumer = self.tmp / "MARKER_SDD_SCRIPTS_TESTS_PYTEST"
         self.marker_integration_gate = self.tmp / "MARKER_INTEGRATION_GATE"
+        self.marker_syspath_lock = self.tmp / "MARKER_SYSPATH_LOCK"
         # DEF-200-293：census 收到「有內容的檔案路徑」的鐵證（bytes 數，供斷言 > 0）。
         self.marker_census_bytes = self.tmp / "MARKER_CENSUS_BYTES"
 
@@ -215,19 +216,15 @@ class TestPrePushDispatcher(unittest.TestCase):
             "check_gha_action_versions", "check_handoff_carriers",
         ):
             self._write(f"tools/{guard}.py", "raise SystemExit(0)\n")
-        # R60：leg ③ 的守門迴圈項自此可帶子指令（`archive_defect_log.py --check`），
-        # 實作靠「`python $guard` 不加引號以分詞」。本 stub 刻意**檢查 argv**：少了
-        # `--check` 就回非零 → 這支 fake-repo 測試同時成為那個分詞機制的端到端驗證，
-        # 而不只是讓迴圈有檔可跑（不檢查 argv 的 stub 會讓「參數被吃掉」靜默通過）。
+        # R60：leg ③ 守門項可帶子指令（`archive_defect_log.py --check`，靠不加引號分詞）。
+        # 本 stub 刻意檢查 argv：少了 `--check` 即非零，使本測試成為分詞機制的端到端驗證。
         self._write(
             "tools/archive_defect_log.py",
             "import sys\n"
             'raise SystemExit(0 if "--check" in sys.argv else 3)\n',
         )
         # R60 round 3：leg ③ 第 8 支＝`sync_onboarding_baselines.py --check-snapshot`
-        # （ONBOARDING §7 表② 的測試樹指紋觸發器，DEF-101-563）。同上以 argv 檢查
-        # 當 stub，讓「子指令被吃掉」不可能靜默通過——這一支的子指令與前一支不同字樣，
-        # 故兩支併看即證明分詞機制對「多個各帶不同子指令的項目」都成立。
+        # （ONBOARDING §7 表② 指紋觸發器，DEF-101-563）。同上檢查 argv，子指令與前一支不同。
         self._write(
             "tools/sync_onboarding_baselines.py",
             "import sys\n"
@@ -253,13 +250,9 @@ class TestPrePushDispatcher(unittest.TestCase):
         )
         self._write(".claude/hooks/trivial_hook.py", "OK = True\n")
 
-        # R67-C18：整合閘門 leg 的受測面。真薄殼→核心委派由
-        # tools/tests/test_find_git_bash_parity.py 的 TestIntegrationGateShellDelegation
-        # 實跑覆蓋（R67 round 2 QA-R67-03 訂正：原指名一支名為
-        # test_integration_gate_local_carrier.py 的鎖檔，該檔從未存在）；本檔只驗
-        # 「dispatcher 有沒有在對的 push 範圍下把它叫起來」，故用 marker stub。
-        # `--skip-full` 的透傳一併以 argv 檢查（不檢查 argv 的 stub 會讓「參數被吃掉」
-        # 靜默通過，同 leg ③ 兩支帶子指令守門 stub 的手法）。
+        # R67-C18：整合閘門 leg 受測面。薄殼委派由 test_find_git_bash_parity.py 的
+        # TestIntegrationGateShellDelegation 實跑覆蓋；本檔只驗 dispatcher 有沒有在對的
+        # push 範圍叫起它（marker stub），`--skip-full` 透傳以 argv 檢查（同 leg ③ 手法）。
         self._write(
             "tools/integration_gate.sh",
             "#!/usr/bin/env bash\n"
@@ -269,6 +262,12 @@ class TestPrePushDispatcher(unittest.TestCase):
         )
         os.chmod(self.repo / "tools" / "integration_gate.sh", 0o755)
         self._write("tools/integration_gate_core.py", "OK = True\n")
+
+        # sys.path 解析鎖 leg（OI-20261210-013）替身鎖檔：寫 marker＝dispatcher 真的叫起它。
+        self._write(
+            "AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py",
+            f'def test_stub():\n    open("{self.marker_syspath_lock.as_posix()}", "w").close()\n',
+        )
 
         # 消費檔清單來源 + 消費檔 leg 的 pytest 目標（conftest 寫 marker＝執行鐵證）。
         self._write(".github/workflows/aisdlc-sdd-ci.yml", _FAKE_SDD_CI_YML)
@@ -592,6 +591,7 @@ class TestPrePushDispatcher(unittest.TestCase):
             "整合閘門未被實跑（marker 不存在）——閘門本體被改動時仍零活體驗證"
             "（R67-C18 回歸）",
         )
+        self.assertTrue(self.marker_syspath_lock.exists(), "push 涉 tools/ 未跑 sys.path 解析鎖")
         self.assertFalse(self.marker_autoclaude.exists(), "未涉 AutoClaude/ 不應觸發其子 hook")
 
     def test_integration_gate_failure_blocks_push(self) -> None:

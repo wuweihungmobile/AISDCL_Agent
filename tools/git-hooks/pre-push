@@ -755,7 +755,7 @@ if [ "$run_sdd_syspath_lock" -eq 1 ]; then
   if [ -z "$PY" ]; then
     echo "[pre-push dispatcher] ❌ 找不到 python／python3 — sys.path 解析鎖無法執行；請先啟用 venv（見 ONBOARDING.md §3）" >&2
     rc=1
-  elif ! (cd "$TOPLEVEL/AISDLC_SDD" && "$PY" -m pytest scripts/tests/test_ci_paths_cover_root_consumers.py -q -p no:xdist -o addopts=); then
+  elif ! (cd "$TOPLEVEL/AISDLC_SDD" && "$PY" -m pytest scripts/tests/test_ci_paths_cover_root_consumers.py -q -n auto --dist worksteal); then
     echo "[pre-push dispatcher] ❌ sys.path 解析鎖失敗（AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py）" >&2
     rc=1
   fi
