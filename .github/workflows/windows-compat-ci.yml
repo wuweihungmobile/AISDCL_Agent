@@ -236,6 +236,7 @@ on:
       - "tools/run_root_unittests.py"
       - "tools/lib/cpu_budget.py"  # DEF-200-289：ci-gate.sh／pre-push 消費的跨 leg CPU 預算 SSOT
       - "tools/lib/dev_platform_provenance.py"  # DEF-200-358：dev_start [1/7] git 平台 provenance，tools/tests 消費
+      - "tools/lib/system_file_guard/**"  # 系統檔保護守衛（TCS-SystemFileGuard）：tools/tests/test_system_file_guard.py 消費
       - "tools/lib/sessionctl/**"  # sessionctl（續跑成本選路、過期 session 不續跑）：tools/tests/test_sessionctl_switch.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/link_safe_remove.py"  # junction-safe worktree 移除唯一入口（DEF-200-702）：tools/tests/test_link_safe_remove.py 消費
@@ -771,6 +772,7 @@ on:
       - "tools/run_root_unittests.py"
       - "tools/lib/cpu_budget.py"  # DEF-200-289：ci-gate.sh／pre-push 消費的跨 leg CPU 預算 SSOT
       - "tools/lib/dev_platform_provenance.py"  # DEF-200-358：dev_start [1/7] git 平台 provenance，tools/tests 消費
+      - "tools/lib/system_file_guard/**"  # 系統檔保護守衛（TCS-SystemFileGuard）：tools/tests/test_system_file_guard.py 消費
       - "tools/lib/sessionctl/**"  # sessionctl（續跑成本選路、過期 session 不續跑）：tools/tests/test_sessionctl_switch.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/link_safe_remove.py"  # junction-safe worktree 移除唯一入口（DEF-200-702）：tools/tests/test_link_safe_remove.py 消費

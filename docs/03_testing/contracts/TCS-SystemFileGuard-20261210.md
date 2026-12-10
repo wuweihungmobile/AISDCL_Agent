@@ -72,4 +72,13 @@ MU-1 拿掉任一受保護根；MU-2 環境變數展開失效；MU-3 大小寫�
 
 ## 8. 實作勘誤與狀態（只增不改）
 
-（Developer 填）
+### 8.1 實作摘要（第 1b 棒，2026-12-10）
+- 判準函式庫自單檔 752 行改為套件 `tools/lib/system_file_guard/`：`vocabulary.py`（詞彙表）、`path_rules.py`（路徑正規化／受保護根／允許根）、`command_scan.py`（遮蔽、切分、動詞判準）、`__init__.py`（對外 API、出口、阻斷訊息、hook 入口 `report_sysfile_block`）。判準邏輯未動，44 測試照過。
+- hook `block_destructive_git.py`：只 import `report_sysfile_block` 並呼叫一次（rc 2 阻斷）；淨增 3 行。因該檔原已貼近 guardrail_cli 750 行上限，另把兩處等價的雙行寫法併成單行（`raw_cwd`／`start_dir` 併一行；`sys.stderr.write` 的「沒有 command 字串」診斷訊息併單行並略去「payload」一詞——純診斷字樣、無測試釘住），未改任何判斷邏輯。
+
+### 8.2 假紅普查判讀（原文，主控）
+假紅普查（`D:\tmp\round_20261210_reports\sfg_census.jsonl`）18 筆命中；#1 提權（REQ-SFG-03）與 #9 `C:\` 根（REQ-SFG-01）為真紅；其餘 16 筆 REQ-SFG-04 全是本專案過去在 `D:\tmp` 以外散建的暫存／worktree 的清理（2026-12-08 起已禁止在 `D:\tmp` 以外建暫存），依掌舵者指令此類刪除須同意，判為政策內真紅；假紅 0。
+
+### 8.3 LOC 處置
+上限不調高。`tools/lib/system_file_guard.py` 原 610 LOC（guardrail_lib 上限 400）→ 拆成上述四檔，每檔 ≤ 400；hook 原 755 → ≤ 750（guardrail_cli）。以 `python AutoClaude/tools/check_loc_budget.py --json` 驗：`root_tools_violations` 為空。
+

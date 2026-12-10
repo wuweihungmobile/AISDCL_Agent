@@ -2547,7 +2547,7 @@ class TestUnattendedAuthzHasTeethOnEveryPlatform(unittest.TestCase):
 
     #: 有訊號時**必須擋**。前 5 筆是 mac 專有形態（Windows 那支姊妹鎖沒有的）。
     MUST_BLOCK = (
-        ("sudo 前綴", "sudo git push"),
+        ("nohup 前綴（sudo 已由系統檔守衛先擋，不再適合當 git 前綴樣本）", "nohup git push"),
         ("殼 -c operand（字串內，殼文字看不到）", "bash -c 'git push origin main'"),
         ("argv 序列（不經殼）", 'python -c \'subprocess.run(["git","push"])\''),
         ("帶路徑前綴的 git", "/usr/bin/git commit -m x"),

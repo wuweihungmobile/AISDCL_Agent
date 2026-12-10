@@ -258,7 +258,7 @@ GUARD_OFF_ENV = "AUTOSDD_GIT_GUARD_OFF"
 # 🔴 **刻意不包 try/except**：理由與 `context_budget_guard.py` 對 `quota_limits` 的
 # 處置逐字同構——授權邊界不是能力提供者，給它 fallback stub 等於在共用層不可達時
 # 靜默放行。硬 import 失敗＝traceback ＋ 非 0/2 的 rc＝出聲但不阻斷（看得見的失效）。
-from system_file_guard import block_message_for  # type: ignore[import-not-found] # noqa: E402
+from system_file_guard import report_sysfile_block  # type: ignore[import-not-found] # noqa: E402
 from unattended_authz import (  # type: ignore[import-not-found] # noqa: E402
     UNATTENDED_ENV,
     authz_header,
@@ -1580,12 +1580,7 @@ def main() -> int:
                 "本次不檢查。刻意不阻斷：硬擋唯一的 shell 載具，代價遠大於漏掉一次檢查；"
                 "但也不靜默——守衛失效必須看得見。\n")
             return 1  # degraded-payload: tool_name 讀不出，本次沒檢查
-        # 系統檔與專案外檔案保護（TCS-SystemFileGuard-20261210）：判準全住 system_file_guard，
-        # 自帶總開關 AUTOSDD_SYSFILE_GUARD_OFF；先於治理面唯讀與 git／等待兩族（各有自己的開關）。
-        sysfile_msg = block_message_for(
-            tool, payload.get("tool_input"), os.environ, payload.get("cwd"))
-        if sysfile_msg:
-            sys.stderr.write(sysfile_msg)
+        if report_sysfile_block(tool, payload, os.environ, sys.stderr):  # TCS-SystemFileGuard
             return 2
         # 🔴 R95 治理面唯讀（GOV_TOOLS 一族）。刻意判在 GUARD_OFF_ENV **之前**：那個
         # 開關是 git／等待兩族的逃生口，不得順手把治理面唯讀一起關掉（兩族各自有開關，
@@ -1612,15 +1607,13 @@ def main() -> int:
         tool_input = payload.get("tool_input")
         command = tool_input.get("command") if isinstance(tool_input, dict) else None
         if not isinstance(command, str) or not command.strip():
-            sys.stderr.write(
-                f"[block_destructive_git] {tool} payload 沒有 command 字串 ⇒ 本次不檢查。\n")
+            sys.stderr.write(f"[block_destructive_git] {tool} 沒有 command 字串 ⇒ 本次不檢查。\n")
             return 1  # degraded-payload: 沒有 command 字串，本次沒檢查
 
         # payload 的 `cwd` 只是**起點**：實測它恆為專案根（即使指令自己 `cd` 去別處），
         # 所以真正的落腳目錄一律由指令字串推導（見模組 docstring）。傳它進去是為了讓
         # 相對路徑的 `cd` 有基準——而那個基準指向共用工作樹，方向正是 fail-closed。
-        raw_cwd = payload.get("cwd")
-        start_dir = raw_cwd if isinstance(raw_cwd, str) else None
+        start_dir = payload["cwd"] if isinstance(payload.get("cwd"), str) else None
         hits = destructive_git_hits(command, start_dir=start_dir)
         # 🔴 鐵律六那一族的旗標來源是 payload 自己（本輪實測：前景呼叫**沒有**這個 key、
         # `run_in_background: true` 的呼叫有 ⇒ `bool(...)` 兩向都正確，不需要預設值特判）。

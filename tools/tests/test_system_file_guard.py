@@ -1,6 +1,6 @@
 """TCS-SystemFileGuard-20261210 的驗收測試（AT-SFG）。
 
-所有輸入都是**純字串**丟給判準函式庫 `tools/lib/system_file_guard.py`——絕不對真實路徑執行任何
+所有輸入都是**純字串**丟給判準函式庫 `tools/lib/system_file_guard/`——絕不對真實路徑執行任何
 刪除或寫入。判準不依賴執行平台（Windows 與 macOS CI 都跑這支）。
 """
 
@@ -41,7 +41,7 @@ def rules(hits: list) -> set[str]:
 
 
 class SystemFileGuardCase(unittest.TestCase):
-    """跨檔基底：`tools/lib/system_file_guard.py` 判準的共用斷言。"""
+    """跨檔基底：`tools/lib/system_file_guard/` 判準的共用斷言。"""
 
     def assertHit(self, hits, rule=None):
         self.assertTrue(hits, "應命中卻放行")
@@ -53,7 +53,7 @@ class SystemFileGuardCase(unittest.TestCase):
 
 
 class TestAT01WindowsRoots(SystemFileGuardCase):
-    """REQ-SFG-01 Windows 根與環境變數等價（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-01 Windows 根與環境變數等價（`tools/lib/system_file_guard/`）。"""
 
     def test_AT_SFG_01_literal_path_is_blocked(self):
         self.assertHit(ps(win("Remove-Item -Recurse C:/Windows/System32/x")), "REQ-SFG-01")
@@ -73,7 +73,7 @@ class TestAT01WindowsRoots(SystemFileGuardCase):
         for c in (
             r"Remove-Item \\?\C:\Windows\x",
             "remove-item c:/WINDOWS/system32/x",
-            r"Remove-Item 'C:\PROGRA~1\x'",
+            r"Remove-Item 'C:\PROGRA~1\x'",  # platform-ok: 被測指令字面（8.3 短名）
             r"Remove-Item C:\Windows\..\Windows\x",
         ):
             self.assertHit(ps(c), "REQ-SFG-01")
@@ -97,7 +97,7 @@ class TestAT01WindowsRoots(SystemFileGuardCase):
 
 
 class TestAT01PosixRoots(SystemFileGuardCase):
-    """REQ-SFG-01 POSIX 根與暫存例外（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-01 POSIX 根與暫存例外（`tools/lib/system_file_guard/`）。"""
 
     def test_AT_SFG_07_usr_blocked(self):
         self.assertHit(sh("rm -rf /usr/local/x"), "REQ-SFG-01")
@@ -125,7 +125,7 @@ class TestAT01PosixRoots(SystemFileGuardCase):
 
 
 class TestAT02Verbs(SystemFileGuardCase):
-    """REQ-SFG-02 系統破壞性動詞（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-02 系統破壞性動詞（`tools/lib/system_file_guard/`）。"""
 
     def test_AT_SFG_12_registry_hives(self):
         for c in (
@@ -201,7 +201,7 @@ class TestAT02Verbs(SystemFileGuardCase):
 
 
 class TestAT03ElevationAndEncoding(SystemFileGuardCase):
-    """REQ-SFG-03 提權與隱藏內容（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-03 提權與隱藏內容（`tools/lib/system_file_guard/`）。"""
 
     @staticmethod
     def _enc(s: str) -> str:
@@ -228,7 +228,7 @@ class TestAT03ElevationAndEncoding(SystemFileGuardCase):
 
 
 class TestAT04OutsideProject(SystemFileGuardCase):
-    """REQ-SFG-04 專案外刪除（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-04 專案外刪除（`tools/lib/system_file_guard/`）。"""
 
     def test_AT_SFG_21_outside_absolute_delete_blocked(self):
         self.assertHit(
@@ -280,7 +280,7 @@ class TestAT04OutsideProject(SystemFileGuardCase):
 
 
 class TestAT05ReadOnly(SystemFileGuardCase):
-    """REQ-SFG-05 唯讀放行（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-05 唯讀放行（`tools/lib/system_file_guard/`）。"""
 
     def test_AT_SFG_25_reads_and_copy_sources_pass(self):
         for c in (
@@ -324,20 +324,19 @@ class TestAT05ReadOnly(SystemFileGuardCase):
 
 
 class TestAT06WriteEdit(SystemFileGuardCase):
-    """REQ-SFG-06 Write／Edit／NotebookEdit（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-06 Write／Edit／NotebookEdit（`tools/lib/system_file_guard/`）。"""
 
     def test_AT_SFG_26_protected_file_path_blocked(self):
         self.assertHit(
             G.system_file_hits("Write", {"file_path": "C:" + BS + "Windows" + BS + "x.txt"}, ENV),
             "REQ-SFG-06",
         )
-        self.assertHit(
-            G.system_file_hits("Edit", {"file_path": "/etc/hosts"}, POSIX_ENV), "REQ-SFG-06"
-        )
-        self.assertHit(
-            G.system_file_hits("NotebookEdit", {"notebook_path": "/usr/x.ipynb"}, POSIX_ENV),
-            "REQ-SFG-06",
-        )
+        hosts = "/etc/hosts"  # platform-ok: 被測 payload 字面（純字串判準）
+        nb = "/usr/x.ipynb"  # platform-ok: 同上
+        edit_hits = G.system_file_hits("Edit", {"file_path": hosts}, POSIX_ENV)
+        self.assertHit(edit_hits, "REQ-SFG-06")
+        nb_hits = G.system_file_hits("NotebookEdit", {"notebook_path": nb}, POSIX_ENV)
+        self.assertHit(nb_hits, "REQ-SFG-06")
 
     def test_AT_SFG_27_repo_and_other_paths_pass(self):
         self.assertClean(
@@ -345,16 +344,15 @@ class TestAT06WriteEdit(SystemFileGuardCase):
                 "Write", {"file_path": "D:" + BS + "work" + BS + "repo" + BS + "a.py"}, ENV
             )
         )
-        self.assertClean(
-            G.system_file_hits("Edit", {"file_path": "/Users/me/repo/a.py"}, POSIX_ENV)
-        )
+        repo_file = "/Users/me/repo/a.py"  # platform-ok: 被測 payload 字面（純字串判準）
+        self.assertClean(G.system_file_hits("Edit", {"file_path": repo_file}, POSIX_ENV))
         self.assertClean(
             G.system_file_hits("Read", {"file_path": "C:" + BS + "Windows" + BS + "x"}, ENV)
         )
 
 
 class TestAT07Exit(SystemFileGuardCase):
-    """REQ-SFG-07 同意出口與總開關（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-07 同意出口與總開關（`tools/lib/system_file_guard/`）。"""
 
     CMD = "Remove-Item C:" + BS + "Windows" + BS + "x"
 
@@ -387,7 +385,7 @@ class TestAT07Exit(SystemFileGuardCase):
 
 
 class TestAT08Message(SystemFileGuardCase):
-    """REQ-SFG-08 阻斷訊息（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-08 阻斷訊息（`tools/lib/system_file_guard/`）。"""
 
     def test_AT_SFG_35_message_has_rule_and_steward_consent_wording(self):
         msg = G.block_message_for(
@@ -408,7 +406,7 @@ class TestAT08Message(SystemFileGuardCase):
 
 
 class TestAT09FalseRedBudget(SystemFileGuardCase):
-    """REQ-SFG-09 已知真實安全指令樣本零命中（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-09 已知真實安全指令樣本零命中（`tools/lib/system_file_guard/`）。"""
 
     SAFE_PS = (
         "git status",
@@ -427,7 +425,8 @@ class TestAT09FalseRedBudget(SystemFileGuardCase):
         + "Scripts"
         + BS
         + "python.exe' -m pytest -q",
-        "Get-ScheduledTask | Where-Object TaskName -like 'AutoSDD_Sentinel_*' | Get-ScheduledTaskInfo",
+        "Get-ScheduledTask | Where-Object TaskName -like 'AutoSDD_Sentinel_*' "
+        "| Get-ScheduledTaskInfo",
         'git commit -m "fix: remove C:' + BS + 'Windows mention; sudo not used"',
         "Get-Content C:" + BS + "Windows" + BS + "win.ini | Select-String x",
         "Copy-Item a.txt D:" + BS + "tmp" + BS + "b.txt -Force",
@@ -462,7 +461,7 @@ class TestAT09FalseRedBudget(SystemFileGuardCase):
 
 
 class TestAT10FailOpenAndSpeed(SystemFileGuardCase):
-    """REQ-SFG-10 效能與失效模式（`tools/lib/system_file_guard.py`）。"""
+    """REQ-SFG-10 效能與失效模式（`tools/lib/system_file_guard/`）。"""
 
     def test_AT_SFG_39_garbage_inputs_fail_open(self):
         for tn, ti in (
@@ -492,7 +491,7 @@ class TestAT10FailOpenAndSpeed(SystemFileGuardCase):
 
 
 class TestAT11HookWiring(SystemFileGuardCase):
-    """hook 接線（`tools/lib/system_file_guard.py` 經 `block_destructive_git.py`）：只餵 JSON 字串，hook 不執行該指令。"""
+    """hook 接線（經 `block_destructive_git.py`）：只餵 JSON 字串，不執行指令。"""
 
     HOOK = _REPO_ROOT / ".claude" / "hooks" / "block_destructive_git.py"
 
