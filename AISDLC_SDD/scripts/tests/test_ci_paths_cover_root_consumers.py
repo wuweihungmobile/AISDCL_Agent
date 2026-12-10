@@ -1630,3 +1630,17 @@ def test_root_infra_ci_bash_and_py_scan_roots_have_no_stray_scripts():
             f"仍一併鎖「無主目錄」以防新目錄逃過其餘守門）"
             f"（DEF-101-068(a) 同構盲區）：{stray}"
         )
+
+
+def test_pre_push_runs_this_lock_when_root_tools_change():
+    """OI-20261210-013：windows-/macos-compat-ci 掃 tools/tests 的 import 閉包，tools/** 任何改動
+    都可能讓 `test_no_unresolvable_sys_path_inserts` 轉紅；本鎖住在 SDD suite，純 tools/ 的 push
+    原本不會跑到它（2026-12-10 ba95b9fb 兩支 compat CI 因此紅在雲端）。pre-push 必須在 push 涉
+    tools/ 時單跑這一支（不擴大成 SDD 全套），把紅燈拉回推送前。"""
+    path = os.path.join(_monorepo_root(), "tools", "git-hooks", "pre-push")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    assert "tools/*) run_sdd_syspath_lock=1" in text, "tools/** 變動必須觸發 sys.path 解析鎖 leg"
+    assert "scripts/tests/test_ci_paths_cover_root_consumers.py" in text, (
+        "觸發後必須實跑本檔（只跑這一支、不擴大成 SDD 全套）"
+    )

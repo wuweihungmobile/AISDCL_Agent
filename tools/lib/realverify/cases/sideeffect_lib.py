@@ -92,9 +92,11 @@ def synth_transcript(sb: Sandbox, *, ctx_tokens: int | None, age_s: float, lines
 def endurance_env():
     """lazy 匯入 ndurance_env（它頂層用裸名匯入 platform_utils，需要 	ools/lib 在 sys.path）。"""
     import sys  # noqa: PLC0415
-    lib = str(REPO / "tools" / "lib")
+    # 以 __file__ 錨定（本檔＝tools/lib/realverify/cases/，parents[2]＝tools/lib）：
+    # SDD 側鎖 test_no_unresolvable_sys_path_inserts 只能靜態解析 __file__ 基底的形態（OI-20261210-013）。
+    lib = str(Path(__file__).resolve().parents[2])
     if lib not in sys.path:
-        sys.path.insert(0, lib)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     import endurance_env as env  # noqa: PLC0415
     return env
 
