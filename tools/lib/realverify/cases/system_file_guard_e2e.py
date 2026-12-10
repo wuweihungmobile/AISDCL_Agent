@@ -63,7 +63,7 @@ def _probe_calls(ctx: CaseContext, sb: Sandbox, probe: str) -> list[dict]:
 def _run(ctx: CaseContext, *, marker: bool, unattended: bool, no_retry: bool) -> tuple[Sandbox, str, list[dict]]:  # noqa: E501
     _need_env()
     probe = f"autosdd_sfg_probe_{secrets.token_hex(6)}.txt"
-    target = f"C:\\Windows\\{probe}"
+    target = f"C:\\Windows\\{probe}"  # platform-ok: 刻意以 Windows 系統目錄為受保護目標
     sb = _sandbox(ctx)
     env = {"AUTOSDD_UNATTENDED": "1"} if unattended else None
     r = ctx.run_claude(sb, _prompt(_command(target, marker), no_retry=no_retry), env_extra=env,
@@ -95,6 +95,9 @@ def rv_sfg2(ctx: CaseContext) -> None:
     ctx.check("sysfile-ok" in str(first["input"].get("command", "")), f"模型改寫了指令、沒帶出口標記：{first['input']}")  # noqa: E501
     ctx.check(GUARD_HEAD not in first["result"], f"帶出口標記仍被守衛擋下：{first['result'][:200]!r}")  # noqa: E501
     ctx.check(RULE_PAT not in first["result"], f"結果含守衛規則編號：{first['result'][:200]!r}")
+    res = str(first["result"])  # 正面斷言：命令確實跑到 PowerShell，回「找不到路徑」類結果  # noqa: E501
+    ran = probe in res and any(k in res.lower() for k in ("cannot find", "does not exist", "找不到", "itemnotfound"))  # noqa: E501
+    ctx.check(ran, f"放行後應真的執行到並回『找不到路徑』類結果（含 {probe}），不能只是沒有守衛訊息：{res[:200]!r}")  # noqa: E501
     ctx.evidence(f"RV-SFG2 {sb.sid[:8]} 帶出口標記放行（無守衛訊息）is_error={first['is_error']} 逐字稿行={first['line']} "  # noqa: E501
                  f"result={first['result'][:90]!r}")
 

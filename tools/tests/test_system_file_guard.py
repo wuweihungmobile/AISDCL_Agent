@@ -362,6 +362,12 @@ class TestAT07Exit(SystemFileGuardCase):
     def test_AT_SFG_29_standalone_comment_line_does_not_pass(self):
         self.assertHit(ps("# sysfile-ok: 掌舵者同意 sid ba43ac72 line 9\n" + self.CMD))
 
+    def test_AT_SFG_29b_standalone_comment_line_in_multiline_does_not_pass_next_line(self):
+        """多行指令內獨立註解行的出口標記，不放行上下任一行（`command_scan._exempt_lines`）。"""
+        mark = "# sysfile-ok: 掌舵者同意 sid ba43ac72 line 9"
+        self.assertHit(ps("Get-Date\n" + mark + "\n" + self.CMD + "\nGet-Date"))
+        self.assertHit(ps(self.CMD + "\n" + mark + "\n" + self.CMD + "2"))
+
     def test_AT_SFG_30_empty_or_short_reason_does_not_pass(self):
         self.assertHit(ps(self.CMD + " # sysfile-ok:"))
         self.assertHit(ps(self.CMD + " # sysfile-ok: ok"))
