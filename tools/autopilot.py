@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--files-from", required=True, help="換行分隔的變更路徑檔；`-` 讀 stdin")
     lr = sub.add_parser("leg-run", help="逐字執行 workflow 內該執行者的 pytest 步驟")
     lr.add_argument("executor")
-    li =sub.add_parser("linux-image", help="Linux 腿容器映像（顯式建置；merge 期間不 build）")
+    li = sub.add_parser("linux-image", help="Linux 腿容器映像（顯式建置；merge 期間不 build）")
     li.add_argument("action", choices=("build",))
     args = ap.parse_args(argv)
     root = _TOOLS.parent
