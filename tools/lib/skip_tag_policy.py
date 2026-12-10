@@ -433,7 +433,7 @@ _TREE_FILE_FLOORS: dict[str, int] = {
     # SelfImproving P5 2026-11-10（收尾單人窗口）：新增 `_selfimproving_p5_fixtures.py`、
     # `test_selfimproving_fourq_{model,gate}.py` 後實測 127 支，99 只剩實測的 78%，
     # `tree_floor_problems` 重釘為 101 ⇒ 照填（只升不降）。
-    "tools/tests": 173,  # 2026-12-09 重釘 168→171（CI 紅閉環新增測試檔，實測 214）
+    "tools/tests": 174,  # 2026-12-09 重釘 168→171（CI 紅閉環新增測試檔，實測 214）
     # 🔴 R82 包 A2（DEBT-01）：204 → 205。新增 `AutoClaude/tests/contract/test_w6_deletion.py`
     # （AC2-2 的真斷言落點）後掃描面變 257，下限只剩實測的 79% ⇒ 依 `TREE_FLOOR_RATIO` 的
     # 防腐那一向轉紅。這正是它的設計意圖：下限不跟著長就會愈來愈鬆而沒有任何東西說話。
@@ -780,7 +780,7 @@ _SITE_CLASS_CENSUS: dict[str, dict[str, int]] = {
         # CI 紅閉環 WP-LNX 曾重釘 37→38（真容器 E2E 類在 docker／映像缺席時 skipTest），
         # 合入全套撞 S3（untagged 2>0）與 M6 漂移；同輪回填 38→37（**縮減、非放寬**）：
         # 該類移出 tools/tests，真容器驗證歸 realverify RV-AP-CI06（TCS §9.8 T-16）。
-        "runtime-skipTest": 37,
+        "runtime-skipTest": 36,
         "unclassified": 0,
     },
     # 🔴 R81 包 F 重釘 `windows-only` 9→10：並行包在
