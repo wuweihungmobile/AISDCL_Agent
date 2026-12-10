@@ -1334,6 +1334,10 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "供 carrier 自證與 junction 目標解析），不經 PATH 解析；與同表 "
         "`tools/lib/platform_utils.py` 逐字同型"
     ),
+    "tools/lib/autopilot/cimap.py": (
+        "非呼叫：`line.startswith(\"python -m pytest\")` 比對 workflow 文字擷取參數；"
+        "`leg_run` 一律 `[sys.executable, \"-m\", …]`，不經 PATH 解析（OI-20261210-019）"
+    ),
     "tools/lib/openitems/drive.py": (
         "非呼叫：OIR check 的 argv 資料（`[\"python\", \"tools/realverify.py\", …]`）"
         "與 `console_run` 內的 `argv[0] in (\"python\", \"python3\")` 比對；"

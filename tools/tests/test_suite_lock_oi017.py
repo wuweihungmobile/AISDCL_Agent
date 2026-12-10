@@ -201,6 +201,10 @@ class PrePushWorkerBudgetTestCase(unittest.TestCase):
                       "archive_defect_log", "sync_onboarding_baselines",
                       "refresh_nightly_anchor", "_script_scan_surface"):
             self._write(f"tools/{guard}.py", "raise SystemExit(0)\n")
+        # OI-20261210-019：缺 autopilot.py ⇒ pre-push 依設計 fail-safe 四 leg 全跑；
+        # 本測試量 worker 預算，stub `legs` 回空集合＋ok，leg 由前綴下限決定。
+        self._write("tools/autopilot.py",
+                    "print('LEGS=')\nprint('UNCOVERED=')\nprint('LEGS_VERDICT=ok')\n")
         self._write(".claude/hooks/trivial_hook.py", "OK = True\n")
         self._write(".github/workflows/aisdlc-sdd-ci.yml",
                     'name: x\non:\n  push:\n    paths:\n      - "AISDLC_SDD/**"\n')
