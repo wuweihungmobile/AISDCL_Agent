@@ -174,7 +174,7 @@ class CounterfactualReplayTest(unittest.TestCase):
 
 
 class LegsCommandContractTest(unittest.TestCase):
-    """TCS §10.0(a)：stdout 恰三行；ok rc 0、error rc 2。"""
+    """TCS §10.0(a)：`tools/lib/autopilot/cimap.py` 經 legs 恰三行；ok rc 0、error rc 2。"""
 
     def test_cli_prints_exactly_three_lines_in_order(self) -> None:
         r = subprocess.run(
