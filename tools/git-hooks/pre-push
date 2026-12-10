@@ -176,60 +176,50 @@ if [ "$undeterminable" -eq 1 ] || [ "$parsed" -eq 0 ]; then
   run_integration_gate=1
 fi
 
-# 根層消費檔偵測（R10 ARCH-1 / DEF-101-125）：aisdlc-sdd-ci.yml paths 承認的
-# 非 AISDLC_SDD/ 條目（NTFS 閘、pre-commit、settings.json、sdd_hook_router.py 等）
-# 之回歸鎖住在 AISDLC_SDD/scripts/tests/，但 SDD leg 只在 push 涉 AISDLC_SDD/ 時
-# 觸發——CI 停擺期間改壞這些檔可零機械訊號直推 main。清單機械讀取該 yml
-# （單一真相源，勿手抄第二份）；SDD leg 已觸發時 ci-gate.sh 內含 scripts/tests，
-# 免重複跑。消費檔條目以 bash case glob 語意比對（現行皆字面路徑）。
-run_sdd_consumer=0
-if [ "$run_sdd" -eq 0 ] && [ -n "$ALL_FILES" ]; then
-  SDD_CI_YML="$TOPLEVEL/.github/workflows/aisdlc-sdd-ci.yml"
-  if [ ! -f "$SDD_CI_YML" ]; then
-    echo "[pre-push dispatcher] ❌ 找不到 ${SDD_CI_YML}（根層消費檔清單來源；hooks 體系損壞）" >&2
-    rc=1
-  else
-    consumer_paths="$( { grep -E '^[[:space:]]*-[[:space:]]*"' "$SDD_CI_YML" || true; } \
-      | sed 's/^[^"]*"//; s/".*$//' \
-      | { grep -v '^AISDLC_SDD/' || true; } \
-      | { grep -v '^\.github/workflows/' || true; } \
-      | sort -u)"
-    while IFS= read -r f; do
-      [ -z "${f:-}" ] && continue
-      # 清單 SSOT 自身變更也觸發（R10 二審 SD P3）：守這份清單的 meta 鎖
-      # （test_ci_paths_cover_root_consumers）住在 SDD suite——CI 停擺期間單獨
-      # 改壞本 yml 直推 main 原本零機械訊號、且會讓後續消費檔 push 漏跑本 leg。
-      case "$f" in
-        .github/workflows/aisdlc-sdd-ci.yml) run_sdd_consumer=1 ;;
-      esac
-      while IFS= read -r c; do
-        [ -z "${c:-}" ] && continue
-        case "$f" in
-          $c) run_sdd_consumer=1 ;;
-        esac
-      done <<CONSUMER_EOF
-$consumer_paths
-CONSUMER_EOF
-    done <<ALLFILES_EOF
-$ALL_FILES
-ALLFILES_EOF
+# CI 對應（OI-20261210-019；APD §22.3 D-2、TCS-Autopilot §10.0）：本機該跑哪些 leg，由 `.github/workflows/`
+# 各 job 的 push 觸發條件機械推導（`autopilot.py legs`），不再靠這裡手抄路徑前綴。
+# 上方「AutoClaude／AISDLC_SDD／非子專案／整合閘門本體」四條前綴判準保留為**下限**：
+# run_x = 前綴 ∨ cimap，只會多跑、不會少跑。`legs` 缺席、rc≠0 或末行不是 LEGS_VERDICT=ok
+# ⇒ fail-safe 四 leg 全跑並出聲（同 `undeterminable`）。UNCOVERED（沒有本機執行者的 CI job，
+# 例：macOS 主機）每次出聲、不擋推送——那一塊由推送後的 CI 閉環兜底（APD §21）。
+# 本段取代原「根層消費檔 leg」與「sys.path 解析鎖 leg」：兩者的觸發條件都被 SDD 全套
+# （ci-gate.sh，含 scripts/tests）包含，而 SDD 全套現在由 cimap 在 CI 會跑它時觸發。
+run_shellcheck=0
+run_ac_smoke=0
+if [ "$undeterminable" -eq 0 ] && [ "$parsed" -eq 1 ] && [ -n "$ALL_FILES" ]; then
+  _ap_dir="$TOPLEVEL/tools"
+  _legs_out=""
+  _legs_ok=0
+  if [ -n "$PY" ] && [ -f "$_ap_dir/autopilot.py" ]; then
+    if _legs_out="$("$PY" "$_ap_dir/autopilot.py" legs --files-from - <<<"$ALL_FILES")"; then
+      case $'\n'"$_legs_out" in *$'\nLEGS_VERDICT=ok'*) _legs_ok=1 ;; esac
+    fi
   fi
-fi
-
-# 根層 tools/ 變動的 sys.path 解析鎖（OI-20261210-013）：windows-/macos-compat-ci 的測試掃描面是
-# tools/tests，其 import 閉包涵蓋整個 tools/ 樹，任何 tools/** 的 `sys.path.insert` 寫法都可能讓
-# SDD 側的 test_no_unresolvable_sys_path_inserts 轉紅；該鎖住在 SDD suite，純 tools/ push 原本不會跑它
-# （2026-12-10 ba95b9fb 兩支 compat CI 因此紅）。只補跑這一支（不擴大成 SDD 全套）；SDD leg 或消費檔
-# leg 已觸發者（兩者皆含 scripts/tests）免重複。
-run_sdd_syspath_lock=0
-if [ "$run_sdd" -eq 0 ] && [ "$run_sdd_consumer" -eq 0 ] && [ -n "$ALL_FILES" ]; then
-  while IFS= read -r f; do
-    case "$f" in
-      tools/*) run_sdd_syspath_lock=1; break ;;
-    esac
-  done <<TOOLSFILES_EOF
-$ALL_FILES
-TOOLSFILES_EOF
+  if [ "$_legs_ok" -eq 0 ]; then
+    echo "[pre-push dispatcher] ⚠ CI 對應（autopilot.py legs）不可用或回報 error → fail-safe：四 leg 閘門全跑（兩子專案 + root-infra + 整合閘門）"
+    run_autoclaude=1
+    run_sdd=1
+    run_rootinfra=1
+    run_rootinfra_guards=1
+    run_integration_gate=1
+  else
+    _legs_line="$(sed -n 's/^LEGS=//p' <<<"$_legs_out")"
+    _legs_unc="$(sed -n 's/^UNCOVERED=//p' <<<"$_legs_out")"
+    echo "[pre-push dispatcher] CI 對應：LEGS=${_legs_line}"
+    case ",$_legs_line," in *,pp:autoclaude,*) run_autoclaude=1 ;; esac
+    case ",$_legs_line," in *,pp:sdd_gate,*) run_sdd=1 ;; esac
+    case ",$_legs_line," in *,pp:rootinfra,*) run_rootinfra=1 ;; esac
+    case ",$_legs_line," in *,pp:integration_gate,*) run_integration_gate=1 ;; esac
+    case ",$_legs_line," in *,pp:shellcheck,*) run_shellcheck=1 ;; esac
+    # smoke 子集 ⊂ AutoClaude 全套；全套已啟動（且未被 AUTOCLAUDE_PUSH_PYTEST_ARGS 縮限）免重複
+    case ",$_legs_line," in *,pp:autoclaude_smoke,*) run_ac_smoke=1 ;; esac
+    if [ "$run_autoclaude" -eq 1 ] && [ -z "${AUTOCLAUDE_PUSH_PYTEST_ARGS:-}" ]; then
+      run_ac_smoke=0
+    fi
+    if [ -n "$_legs_unc" ]; then
+      echo "[pre-push dispatcher] ⚠ 本機未覆蓋：${_legs_unc}（推送後由 CI 閉環兜底）"
+    fi
+  fi
 fi
 
 # 整合閘門偵測（R67-C18）：tools/integration_gate.{sh,ps1,_core.py} 是 monorepo
@@ -731,32 +721,31 @@ if [ "$run_parallel_legs" -eq 1 ]; then
   rm -rf "$_prepush_log_dir"
 fi
 
-# 根層消費檔 leg（R10 ARCH-1 / DEF-101-125）：於「消費檔命中且 SDD leg 未觸發」時
-# 補跑 AISDLC_SDD/scripts/tests（test_ntfs_length_gate 六道防線、hook wiring cwd
-# 安全、router 家族等回歸鎖的唯一住址）。
-if [ "$run_sdd_consumer" -eq 1 ]; then
-  echo "[pre-push dispatcher] push 涉根層消費檔（aisdlc-sdd-ci.yml paths）→ 執行 AISDLC_SDD/scripts/tests 回歸鎖"
+# CI 對應新增的兩個 leg（OI-20261210-019）：shellcheck 棘輪（shellcheck-ci 的本機執行者）與 AutoClaude
+# 平台敏感子集（compat smoke 的 pytest 步驟；指令逐字取自 workflow，見 `autopilot.py leg-run`）。
+# 兩者的觸發判準都由上方 cimap 段決定；python 缺席 fail-loud（同整合閘門 leg）。
+if [ "$run_shellcheck" -eq 1 ]; then
+  echo "[pre-push dispatcher] CI 的 shellcheck-ci 會跑 → 實跑 shellcheck 棘輪"
+  _ap_dir="$TOPLEVEL/tools"
   if [ -z "$PY" ]; then
-    echo "[pre-push dispatcher] ❌ 找不到 python／python3 — 消費檔回歸鎖無法執行；請先啟用 venv（見 ONBOARDING.md §3）" >&2
+    echo "[pre-push dispatcher] ❌ 找不到 python／python3 — shellcheck 棘輪無法執行；請先啟用 venv（見 ONBOARDING.md §3）" >&2
     rc=1
-  # `-rs`（R59 ARCH-R59-NB1）：與 AISDLC_SDD/scripts/ci-gate.sh 跑的是**同一套**
-  # scripts/tests，本輪若只補 ci-gate.sh 那一邊，就是本輪自己在抓的「N 份複本只改 1 份」。
-  # DEF-200-274 D6：scripts/tests 的 rootdir 無 ini，呼叫端顯式加 -n auto --dist worksteal
-  # （pytest.ini 一律不動，掌舵者裁決；效果須與 ci-gate.sh 那一軌一致，見上方註解）。
-  elif ! (cd "$TOPLEVEL/AISDLC_SDD" && "$PY" -m pytest scripts/tests -q -rs -n auto --dist worksteal); then
-    echo "[pre-push dispatcher] ❌ 根層消費檔回歸鎖失敗（AISDLC_SDD/scripts/tests）" >&2
+  elif [ ! -f "$_ap_dir/run_shellcheck.py" ]; then
+    echo "[pre-push dispatcher] ❌ shellcheck 閘門缺失：$_ap_dir/run_shellcheck.py（閘門體系損壞）" >&2
+    rc=1
+  elif ! (cd "$TOPLEVEL" && "$PY" "$_ap_dir/run_shellcheck.py"); then
+    echo "[pre-push dispatcher] ❌ shellcheck 棘輪未通過" >&2
     rc=1
   fi
 fi
-
-# sys.path 解析鎖 leg（OI-20261210-013）：push 涉 tools/** 且 SDD／消費檔 leg 皆未觸發時，單跑一支鎖。
-if [ "$run_sdd_syspath_lock" -eq 1 ]; then
-  echo "[pre-push dispatcher] push 涉 tools/ → 執行 test_ci_paths_cover_root_consumers（sys.path 解析鎖）"
+if [ "$run_ac_smoke" -eq 1 ]; then
+  echo "[pre-push dispatcher] CI 的 compat smoke 會跑 → 實跑 AutoClaude 平台敏感子集（指令取自 workflow）"
+  _ap_dir="$TOPLEVEL/tools"
   if [ -z "$PY" ]; then
-    echo "[pre-push dispatcher] ❌ 找不到 python／python3 — sys.path 解析鎖無法執行；請先啟用 venv（見 ONBOARDING.md §3）" >&2
+    echo "[pre-push dispatcher] ❌ 找不到 python／python3 — AutoClaude smoke 子集無法執行；請先啟用 venv（見 ONBOARDING.md §3）" >&2
     rc=1
-  elif ! (cd "$TOPLEVEL/AISDLC_SDD" && "$PY" -m pytest scripts/tests/test_ci_paths_cover_root_consumers.py -q -n auto --dist worksteal); then
-    echo "[pre-push dispatcher] ❌ sys.path 解析鎖失敗（AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py）" >&2
+  elif ! "$PY" "$_ap_dir/autopilot.py" leg-run pp:autoclaude_smoke; then
+    echo "[pre-push dispatcher] ❌ AutoClaude 平台敏感子集（compat smoke 的 pytest 步驟）未通過" >&2
     rc=1
   fi
 fi

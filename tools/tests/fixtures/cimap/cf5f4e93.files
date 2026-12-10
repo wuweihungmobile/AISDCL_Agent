@@ -1,0 +1,13 @@
+.github/workflows/macos-compat-ci.yml
+.github/workflows/windows-compat-ci.yml
+AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py
+ONBOARDING.md
+docs/04_planning/AutoSDD_improving_112.md
+docs/06_quality/AutoSDD_Defect_Log.md
+docs/06_quality/CrossPlatform_R145_Scan_Findings.md
+docs/06_quality/CrossPlatform_R218_QuotaWall_Control_Closure_Evidence.md
+tools/tests/test_adr_xplat001_c1c2_lock.py
+tools/tests/test_model_roles.py
+tools/tests/test_realverify_se_locks.py
+tools/tests/test_sandbox_scope.py
+tools/tests/test_sessionctl_se_isolation.py

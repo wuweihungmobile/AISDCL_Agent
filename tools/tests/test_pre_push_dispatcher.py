@@ -23,7 +23,6 @@ root-infra-ci / windows-compat-ci / macos-compat-ci 對應 step）
 """
 from __future__ import annotations
 
-import importlib.util
 import os
 import re
 import shutil
@@ -57,16 +56,36 @@ import integration_gate_core  # noqa: E402
 
 _IGC_PATH = REPO_ROOT / "tools" / "integration_gate_core.py"
 
-# fake 消費檔清單來源：格式鏡真實 aisdlc-sdd-ci.yml（`- "..."` 雙引號條目）。
-# dispatcher 機械解析此檔（單一真相源），本測試據此鎖住「解析→比對→補跑」全鏈。
-_FAKE_SDD_CI_YML = """\
-name: fake-aisdlc-sdd-ci
-on:
-  push:
-    paths:
-      - "AISDLC_SDD/**"
-      - "tools/check_ntfs_paths.py"
-      - ".github/workflows/aisdlc-sdd-ci.yml"
+# CI 對應替身（OI-20261210-019）：合成樹沒有 autopilot 套件，`tools/autopilot.py` 以此替身回應。
+# FAKE_LEGS＝直接回的 LEGS 字串（預設空＝只剩前綴下限）；"error"＝回報 error；"REAL"＝委派真 cimap
+# 對合成樹內的 workflow 檔判定（AT-CI-10-7 的端到端形態）。
+_FAKE_AUTOPILOT = """\
+import os
+import sys
+from pathlib import Path
+
+cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+marker_dir = Path(os.environ["FAKE_MARKER_DIR"])
+if cmd == "ratchet":
+    raise SystemExit(0)
+if cmd == "leg-run":
+    (marker_dir / "MARKER_AC_SMOKE").write_text(sys.argv[2], encoding="utf-8")
+    raise SystemExit(0)
+if cmd == "legs":
+    mode = os.environ.get("FAKE_LEGS", "")
+    if mode == "REAL":
+        sys.path.insert(0, os.environ["REAL_TOOLS_DIR"])
+        from lib.autopilot import cimap
+        raise SystemExit(cimap.legs_cli(Path.cwd(), "-"))
+    sys.stdin.read()
+    if mode == "error":
+        print("LEGS=\\nUNCOVERED=\\nLEGS_VERDICT=error")
+        raise SystemExit(2)
+    print("LEGS=" + mode)
+    print("UNCOVERED=" + os.environ.get("FAKE_UNCOVERED", ""))
+    print("LEGS_VERDICT=ok")
+    raise SystemExit(0)
+raise SystemExit(9)
 """
 
 
@@ -179,9 +198,10 @@ class TestPrePushDispatcher(unittest.TestCase):
         # （run_root_unittests／py_compile）分開量測——快慢分層的整個意義就在
         # 「同一次 push 裡兩層可以有不同答案」，用同一個 marker 量不出來。
         self.marker_rootinfra_guards = self.tmp / "MARKER_ROOTINFRA_GUARDS"
-        self.marker_consumer = self.tmp / "MARKER_SDD_SCRIPTS_TESTS_PYTEST"
         self.marker_integration_gate = self.tmp / "MARKER_INTEGRATION_GATE"
-        self.marker_syspath_lock = self.tmp / "MARKER_SYSPATH_LOCK"
+        # CI 對應（OI-20261210-019）：新增兩 leg 的執行鐵證
+        self.marker_shellcheck = self.tmp / "MARKER_SHELLCHECK"
+        self.marker_ac_smoke = self.tmp / "MARKER_AC_SMOKE"
         # DEF-200-293：census 收到「有內容的檔案路徑」的鐵證（bytes 數，供斷言 > 0）。
         self.marker_census_bytes = self.tmp / "MARKER_CENSUS_BYTES"
 
@@ -263,22 +283,9 @@ class TestPrePushDispatcher(unittest.TestCase):
         os.chmod(self.repo / "tools" / "integration_gate.sh", 0o755)
         self._write("tools/integration_gate_core.py", "OK = True\n")
 
-        # sys.path 解析鎖 leg（OI-20261210-013）替身鎖檔：寫 marker＝dispatcher 真的叫起它。
-        self._write(
-            "AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py",
-            f'def test_stub():\n    open("{self.marker_syspath_lock.as_posix()}", "w").close()\n',
-        )
-
-        # 消費檔清單來源 + 消費檔 leg 的 pytest 目標（conftest 寫 marker＝執行鐵證）。
-        self._write(".github/workflows/aisdlc-sdd-ci.yml", _FAKE_SDD_CI_YML)
-        self._write(
-            "AISDLC_SDD/scripts/tests/conftest.py",
-            "from pathlib import Path\n"
-            f'Path("{self.marker_consumer.as_posix()}").write_text("ran", encoding="utf-8")\n',
-        )
-        self._write(
-            "AISDLC_SDD/scripts/tests/test_ok.py", "def test_ok():\n    assert True\n"
-        )
+        # CI 對應替身（OI-20261210-019）：autopilot.py 依 FAKE_LEGS 回 legs；預設空＝前綴下限。
+        self._write("tools/autopilot.py", _FAKE_AUTOPILOT)
+        self._write("tools/run_shellcheck.py", _py_marker_stub(self.marker_shellcheck))
 
         self._write("docs/x.md", "# base\n")
 
@@ -342,6 +349,10 @@ class TestPrePushDispatcher(unittest.TestCase):
         # `.venv`（本測試鎖的是分流路由邏輯，不是直譯器挑選邏輯本身，後者已由
         # `test_windowsapps_guard_bash_parity.py` 的行為測試覆蓋）。
         env["AUTOSDD_ALLOW_PATH_PYTHON"] = "1"
+        env.pop("FAKE_LEGS", None)
+        env.pop("FAKE_UNCOVERED", None)
+        env["FAKE_MARKER_DIR"] = str(self.tmp)
+        env["REAL_TOOLS_DIR"] = str(REPO_ROOT / "tools")
         # production 下 git 會幫 hook 把自家 usr/bin（GNU find/sed/sort/grep）prepend
         # 進 PATH；直接 spawn bash.exe 時 Windows 會把 find/sort 解析到 System32 版、
         # sed/grep 直接缺席（本機實測）→ 比照 git 行為 prepend bash 所在目錄。
@@ -393,8 +404,6 @@ class TestPrePushDispatcher(unittest.TestCase):
         )
         self.assertFalse(self.marker_autoclaude.exists(), "純根層變更不應觸發 AutoClaude 子 hook")
         self.assertFalse(self.marker_sdd.exists(), "純根層變更不應觸發 AISDLC_SDD 子 hook")
-        self.assertFalse(self.marker_consumer.exists(), "docs/ 非消費檔，不應觸發消費檔 leg")
-        self.assertNotIn("根層消費檔", out)
         self.assertFalse(
             self.marker_integration_gate.exists(),
             "docs/ 未動到整合閘門本體，不應付整合閘門的執行成本（R67-C18 路徑範圍觸發）",
@@ -421,7 +430,6 @@ class TestPrePushDispatcher(unittest.TestCase):
             "未涉根層檔不應觸發 root-infra **慢層**（py_compile + run_root_unittests，"
             "同機實測 111.89s）——那正是「pre-push 變慢到沒人用」的路",
         )
-        self.assertFalse(self.marker_consumer.exists(), "未涉消費檔不應觸發消費檔 leg")
         self.assertFalse(
             self.marker_integration_gate.exists(),
             "僅 AutoClaude/ 變更不應觸發整合閘門 leg——那正是「pre-push 變慢到沒人用」的路",
@@ -498,43 +506,117 @@ class TestPrePushDispatcher(unittest.TestCase):
         self.assertTrue(self.marker_autoclaude.exists(), "fail-safe 應執行 AutoClaude 子 hook")
         self.assertTrue(self.marker_sdd.exists(), "fail-safe 應執行 AISDLC_SDD 子 hook")
         self.assertTrue(self.marker_rootinfra.exists(), "fail-safe 應執行 root-infra leg")
-        # SDD leg 已含 scripts/tests（ci-gate.sh 內），消費檔 leg 依設計免重複跑。
-        self.assertFalse(self.marker_consumer.exists(), "SDD leg 已觸發時消費檔 leg 不應重複跑")
         self.assertTrue(
             self.marker_integration_gate.exists(),
             "fail-safe 應執行整合閘門 leg——無法判定範圍時該 push 可能正好動到閘門本體，"
             "「寧可多跑不可漏跑」對這一 leg 同樣適用（R67-C18）",
         )
 
-    def test_consumer_file_change_runs_sdd_regression_and_rootinfra(self) -> None:
-        """情境 4：根層消費檔變更（tools/check_ntfs_paths.py、不碰 AISDLC_SDD/）
-        → 補跑 AISDLC_SDD/scripts/tests 回歸鎖，且 root-infra leg 同時觸發。
+    # ------------------------------- CI 對應（OI-20261210-019；TCS §10 AT-CI-10-7／11-1）
 
-        WHY：R10 ARCH-1 / DEF-101-125——消費檔的回歸鎖住在 SDD suite，而 SDD
-        leg 只在 push 涉 AISDLC_SDD/ 時觸發；沒有本 leg，改壞消費檔可零機械
-        訊號直推 main。消費檔清單是機械解析 yml 而來，解析被改壞的症狀是
-        「空集合＝leg 永不觸發」，同樣全綠無聲，只有本測試能抓。
+    def _seed_real_workflows(self) -> None:
+        """把本 repo 真的 workflow 檔放進合成樹並設為新基準（REAL 模式讓真 cimap 判定）。"""
+        real_wf = REPO_ROOT.joinpath(".github", "workflows")
+        shutil.copytree(real_wf, self.repo.joinpath(".github", "workflows"))
+        self.base_sha = self._commit_all("seed real workflows")
+
+    def test_at_ci_10_7_tools_only_change_starts_sdd_leg_via_cimap(self) -> None:
+        """只改 tools/check_ntfs_paths.py（不在 AISDLC_SDD/ 下）：前綴判準只跑 root-infra；
+        CI 的 windows-smoke 會跑 ci-gate ⇒ SDD leg 必須啟動。
+
+        WHY：2026-12-10 ba95b9fb 的 compat smoke 因 tools/ 變動而紅在雲端，本機 SDD leg 不會跑
+        （手寫前綴只認 AISDLC_SDD/）。本測在合成樹以真 cimap＋真 workflow 重現該反事實。
         """
-        if importlib.util.find_spec("pytest") is None:
-            # 消費檔 leg 以 `python -m pytest` 真跑（非 mock）；root-infra CI 的
-            # 純 stdlib 環境無 pytest → 誠實 skip（本機 venv / 開發環境必真跑）。
-            self.skipTest("消費檔 leg 需 pytest；當前直譯器無 pytest（純 stdlib CI 環境）")
-        self._write("tools/check_ntfs_paths.py", "# changed by test\nraise SystemExit(0)\n")
-        sha = self._commit_all("consumer file change")
+        self._seed_real_workflows()
+        self._write("tools/check_ntfs_paths.py", "raise SystemExit(0)  # changed by test\n")
+        sha = self._commit_all("tools-only change")
+        rc, out, err = self._run_dispatcher(
+            self._push_line(sha, self.base_sha), {"FAKE_LEGS": "REAL"}
+        )
+        self.assertEqual(rc, 0, f"stdout={out}\nstderr={err}")
+        self.assertIn("CI 對應：LEGS=", out)
+        self.assertIn("pp:sdd_gate", out)
+        self.assertTrue(self.marker_sdd.exists(), "cimap 判 pp:sdd_gate 但 SDD leg 沒啟動")
+
+    def test_at_ci_11_1_uncovered_units_are_said_aloud_and_do_not_change_rc(self) -> None:
+        """變更集觸發 macos-compat-ci ⇒ 印「⚠ 本機未覆蓋」指名 macOS 單位，rc 不因此變。"""
+        self._seed_real_workflows()
+        self._write("tools/check_ntfs_paths.py", "raise SystemExit(0)  # changed by test\n")
+        sha = self._commit_all("tools-only change")
+        rc, out, err = self._run_dispatcher(
+            self._push_line(sha, self.base_sha), {"FAKE_LEGS": "REAL"}
+        )
+        self.assertEqual(rc, 0, f"stdout={out}\nstderr={err}")
+        self.assertIn("⚠ 本機未覆蓋：", out)
+        self.assertIn("macos-compat-ci/macos-smoke", out)
+
+    def test_cimap_legs_alone_start_a_leg_the_prefix_floor_would_not(self) -> None:
+        """前綴下限之外的 leg 完全由 legs 輸出決定（docs 變更＋pp:sdd_gate ⇒ 只多跑 SDD）。"""
+        self._write("docs/x.md", "# changed\n")
+        sha = self._commit_all("docs change")
+        rc, out, err = self._run_dispatcher(
+            self._push_line(sha, self.base_sha),
+            {"FAKE_LEGS": "pp:sdd_gate", "FAKE_UNCOVERED": "wf/job"},
+        )
+        self.assertEqual(rc, 0, f"stdout={out}\nstderr={err}")
+        self.assertTrue(self.marker_sdd.exists())
+        self.assertFalse(self.marker_autoclaude.exists())
+        self.assertIn("⚠ 本機未覆蓋：wf/job", out)
+
+    def test_legs_error_failsafe_runs_all_four_legs(self) -> None:
+        """AT-CI-10-7：legs 回 error ⇒ 四 leg 全跑並出聲（寧可多跑不可漏跑）。"""
+        self._write("docs/x.md", "# changed\n")
+        sha = self._commit_all("docs change")
+        rc, out, err = self._run_dispatcher(
+            self._push_line(sha, self.base_sha), {"FAKE_LEGS": "error"}
+        )
+        self.assertEqual(rc, 0, f"stdout={out}\nstderr={err}")
+        self.assertIn("fail-safe", out)
+        markers = (self.marker_autoclaude, self.marker_sdd, self.marker_rootinfra)
+        for m in (*markers, self.marker_integration_gate):
+            self.assertTrue(m.exists(), f"fail-safe 漏跑 {m.name}")
+
+    def test_legs_command_absent_failsafe_runs_all_four_legs(self) -> None:
+        """legs 指令缺席（autopilot.py 不在）同 error：fail-safe 全跑，不得退回純前綴。"""
+        self._write("docs/x.md", "# changed\n")
+        sha = self._commit_all("docs change")
+        (self.repo / "tools" / "autopilot.py").unlink()
         rc, out, err = self._run_dispatcher(self._push_line(sha, self.base_sha))
         self.assertEqual(rc, 0, f"stdout={out}\nstderr={err}")
-        self.assertIn("根層消費檔", out)
-        self.assertTrue(
-            self.marker_consumer.exists(),
-            "AISDLC_SDD/scripts/tests 未被 pytest 真跑（conftest marker 不存在）——"
-            "消費檔回歸鎖靜默漏跑（R10 ARCH-1 回歸）",
+        self.assertIn("fail-safe", out)
+        self.assertTrue(self.marker_autoclaude.exists() and self.marker_sdd.exists())
+
+    def test_shellcheck_and_autoclaude_smoke_legs_run_when_cimap_says_so(self) -> None:
+        self._write("docs/x.md", "# changed\n")
+        sha = self._commit_all("docs change")
+        rc, out, err = self._run_dispatcher(
+            self._push_line(sha, self.base_sha), {"FAKE_LEGS": "pp:shellcheck,pp:autoclaude_smoke"}
         )
-        self.assertTrue(
-            self.marker_rootinfra.exists(),
-            "消費檔同時是根層檔，root-infra leg 也必須觸發",
+        self.assertEqual(rc, 0, f"stdout={out}\nstderr={err}")
+        self.assertTrue(self.marker_shellcheck.exists(), "pp:shellcheck 沒有實跑")
+        self.assertEqual(self.marker_ac_smoke.read_text(encoding="utf-8"), "pp:autoclaude_smoke")
+
+    def test_autoclaude_smoke_is_skipped_when_the_full_autoclaude_leg_runs(self) -> None:
+        """smoke 子集 ⊂ AutoClaude 全套：全套已跑就免重複（沒有 PYTEST_ARGS 縮限時）。"""
+        self._write("docs/x.md", "# changed\n")
+        sha = self._commit_all("docs change")
+        rc, out, err = self._run_dispatcher(
+            self._push_line(sha, self.base_sha), {"FAKE_LEGS": "pp:autoclaude,pp:autoclaude_smoke"}
         )
-        self.assertFalse(self.marker_autoclaude.exists(), "未涉 AutoClaude/ 不應觸發其子 hook")
-        self.assertFalse(self.marker_sdd.exists(), "未涉 AISDLC_SDD/ 不應觸發 SDD 子 hook 本體")
+        self.assertEqual(rc, 0, f"stdout={out}\nstderr={err}")
+        self.assertTrue(self.marker_autoclaude.exists())
+        self.assertFalse(self.marker_ac_smoke.exists())
+
+    def test_failing_shellcheck_leg_blocks_push(self) -> None:
+        self._write("tools/run_shellcheck.py", "raise SystemExit(1)\n")
+        base = self._commit_all("break shellcheck stub (not part of pushed diff)")
+        self._write("docs/x.md", "# changed\n")
+        sha = self._commit_all("docs change")
+        rc, out, err = self._run_dispatcher(
+            self._push_line(sha, base), {"FAKE_LEGS": "pp:shellcheck"}
+        )
+        self.assertEqual(rc, 1, f"stdout={out}\nstderr={err}")
+        self.assertIn("shellcheck 棘輪未通過", out + err)
 
     def test_branch_deletion_runs_no_legs(self) -> None:
         """情境 5：刪除遠端分支（local_sha 全零）→ 所有 leg 不跑、且不落入 fail-safe。
@@ -555,7 +637,6 @@ class TestPrePushDispatcher(unittest.TestCase):
             "刪分支無東西可驗證，root-infra 快層守門亦不應觸發（R69 快慢分層不得擴散"
             "到已判定的明確跳過情境）",
         )
-        self.assertFalse(self.marker_consumer.exists(), "刪分支不應觸發消費檔 leg")
         self.assertFalse(
             self.marker_integration_gate.exists(), "刪分支不應觸發整合閘門 leg"
         )
@@ -591,7 +672,6 @@ class TestPrePushDispatcher(unittest.TestCase):
             "整合閘門未被實跑（marker 不存在）——閘門本體被改動時仍零活體驗證"
             "（R67-C18 回歸）",
         )
-        self.assertTrue(self.marker_syspath_lock.exists(), "push 涉 tools/ 未跑 sys.path 解析鎖")
         self.assertFalse(self.marker_autoclaude.exists(), "未涉 AutoClaude/ 不應觸發其子 hook")
 
     def test_integration_gate_failure_blocks_push(self) -> None:

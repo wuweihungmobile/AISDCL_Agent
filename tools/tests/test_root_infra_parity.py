@@ -318,23 +318,18 @@ class TestRootInfraParity(unittest.TestCase):
             f"（否則消費檔 leg 靜默蒸發）",
         )
 
-    def test_pre_push_consumer_list_reads_sdd_ci_yml(self) -> None:
+    def test_pre_push_derives_legs_from_workflows_via_cimap(self) -> None:
+        """OI-20261210-019：原「消費檔清單機械讀 aisdlc-sdd-ci.yml」的手寫抽取管線（R10 ARCH-1）與其
+        sys.path 點修 leg 已由 `autopilot.py legs`（cimap：解析全部 workflow 的 push.paths）取代——
+        pre-push 必須呼叫它，且不得再自帶抽取管線或第二份清單。"""
         pre_push_text = _PRE_PUSH.read_text(encoding="utf-8")
-        self.assertIn(
-            "aisdlc-sdd-ci.yml", pre_push_text,
-            "pre-push 的根層消費檔清單必須機械讀取 aisdlc-sdd-ci.yml（單一真相源），"
-            "不得退化為手抄清單（R10 ARCH-1）",
+        code = "\n".join(
+            ln for ln in pre_push_text.splitlines() if not ln.lstrip().startswith("#")
         )
-        self.assertIn(
-            "scripts/tests", pre_push_text,
-            "消費檔命中時必須補跑 AISDLC_SDD/scripts/tests 回歸鎖（R10 ARCH-1）",
-        )
-        # R10 二審 SD P3 錨點：清單 SSOT 自身變更也必須觸發消費檔 leg
-        self.assertIn(
-            ".github/workflows/aisdlc-sdd-ci.yml) run_sdd_consumer=1", pre_push_text,
-            "pre-push 必須在 push 涉 aisdlc-sdd-ci.yml 自身時觸發消費檔 leg——"
-            "清單被改壞時守它的 meta 鎖住在 SDD suite，否則零機械訊號",
-        )
+        self.assertIn("autopilot.py\" legs --files-from", code,
+                      "pre-push 必須呼叫 autopilot.py legs（本機檢查集由 workflow 檔推導）")
+        for gone in ("SDD_CI_YML", "run_sdd_consumer", "run_sdd_syspath_lock", "consumer_paths"):
+            self.assertNotIn(gone, code, f"{gone} 應已隨 cimap 接線移除（不得回到手寫抽取管線）")
 
 
 class TestCountFloorsDoNotDriftBehindReality(unittest.TestCase):

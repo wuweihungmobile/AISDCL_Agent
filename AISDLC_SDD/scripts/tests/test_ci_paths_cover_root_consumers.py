@@ -1633,14 +1633,24 @@ def test_root_infra_ci_bash_and_py_scan_roots_have_no_stray_scripts():
 
 
 def test_pre_push_runs_this_lock_when_root_tools_change():
-    """OI-20261210-013：windows-/macos-compat-ci 掃 tools/tests 的 import 閉包，tools/** 任何改動
-    都可能讓 `test_no_unresolvable_sys_path_inserts` 轉紅；本鎖住在 SDD suite，純 tools/ 的 push
-    原本不會跑到它（2026-12-10 ba95b9fb 兩支 compat CI 因此紅在雲端）。pre-push 必須在 push 涉
-    tools/ 時單跑這一支（不擴大成 SDD 全套），把紅燈拉回推送前。"""
-    path = os.path.join(_monorepo_root(), "tools", "git-hooks", "pre-push")
-    with open(path, encoding="utf-8") as f:
+    """OI-20261210-013 → OI-20261210-019：windows-/macos-compat-ci 掃 tools/tests 的 import 閉包，
+    tools/** 的改動可能讓 `test_no_unresolvable_sys_path_inserts` 轉紅（2026-12-10 ba95b9fb 兩支 compat
+    CI 因此紅在雲端）。原解法是 pre-push 的 tools/* 前綴點修 leg；現由 cimap 取代——CI 的 windows-smoke
+    會跑 ci-gate 全套（含本鎖）時，`autopilot.py legs` 回 `pp:sdd_gate`，pre-push 啟動 SDD 全套。
+    本測鎖三件事：pre-push 呼叫 legs、`pp:sdd_gate` 觸發 SDD leg、表內 smoke job 仍指向 `pp:sdd_gate`。"""
+    root = _monorepo_root()
+    with open(os.path.join(root, "tools", "git-hooks", "pre-push"), encoding="utf-8") as f:
         text = f.read()
-    assert "tools/*) run_sdd_syspath_lock=1" in text, "tools/** 變動必須觸發 sys.path 解析鎖 leg"
-    assert "scripts/tests/test_ci_paths_cover_root_consumers.py" in text, (
-        "觸發後必須實跑本檔（只跑這一支、不擴大成 SDD 全套）"
-    )
+    assert "autopilot.py\" legs --files-from" in text, "pre-push 必須呼叫 autopilot.py legs"
+    assert "*,pp:sdd_gate,*) run_sdd=1" in text, "legs 回 pp:sdd_gate 必須觸發 SDD leg（ci-gate 全套，含本鎖）"
+    # 純資料模組以檔案路徑載入（不經 sys.path，免得本檔另一把「import 可解析」鎖誤判）
+    import importlib.util  # noqa: PLC0415
+
+    table_path = os.path.join(root, "tools", "lib", "autopilot", "cimap_table.py")
+    spec = importlib.util.spec_from_file_location("cimap_table_under_test", table_path)
+    cimap_table = importlib.util.module_from_spec(spec)
+    sys.modules["cimap_table_under_test"] = cimap_table  # dataclass／註記解析需要
+    spec.loader.exec_module(cimap_table)
+
+    for key in (("windows-compat-ci", "windows-smoke"), ("macos-compat-ci", "macos-smoke")):
+        assert "pp:sdd_gate" in cimap_table.EXECUTORS[key], f"{key} 必須由 pp:sdd_gate 負責"

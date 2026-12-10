@@ -5,6 +5,8 @@
   linux-image build                                                   末行 LINUX_IMAGE_VERDICT=
   push [--dry-run] [--no-wait] [--branch <b>]                         末行 PUSH_VERDICT=
   ratchet                                                             pre-push 逐 ref 呼叫
+  legs --files-from <檔|->                           末行 LEGS_VERDICT=（pre-push 呼叫）
+  leg-run <pp:autoclaude_smoke>                      執行 workflow 內該腿的 pytest 步驟
 
 判準與步驟全在 `tools/lib/autopilot/`（設計＝`Autopilot_Pipeline_Design.md` §3～§4）。
 """
@@ -22,13 +24,20 @@ _TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
 import _stdio_utf8  # noqa: E402, F401  # stdio UTF-8 唯一實作（import 期即生效）
-from lib.autopilot import carrier, cifail, linuxleg, outcome, pushgate  # noqa: E402
+from lib.autopilot import carrier, cifail, cimap, linuxleg, outcome, pushgate  # noqa: E402
 from lib.autopilot import merge as _merge  # noqa: E402
 from lib.autopilot import repin as _repin  # noqa: E402
 
 
 def _ci_wait(root: Path, sha: str):  # 前景等待與預算（互動 40／無人依 harness 上限）住 cifail
     return cifail.run_ci_wait(root, sha, emit=print)
+
+
+def _toplevel() -> Path | None:
+    out = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, encoding="utf-8"
+    ).stdout.strip()
+    return Path(out) if out else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -52,18 +61,21 @@ def main(argv: list[str] | None = None) -> int:
         help="本次合入強制啟用 Linux 腿（AUTOSDD_LINUX_LEG_MODE=off 時升為 observe）",
     )
     sub.add_parser("ratchet")
-    li = sub.add_parser("linux-image", help="Linux 腿容器映像（顯式建置；merge 期間不 build）")
+    lg = sub.add_parser("legs", help="由 workflow 檔推導本機該跑的 leg（末行 LEGS_VERDICT=）")
+    lg.add_argument("--files-from", required=True, help="換行分隔的變更路徑檔；`-` 讀 stdin")
+    lr = sub.add_parser("leg-run", help="逐字執行 workflow 內該執行者的 pytest 步驟")
+    lr.add_argument("executor")
+    li =sub.add_parser("linux-image", help="Linux 腿容器映像（顯式建置；merge 期間不 build）")
     li.add_argument("action", choices=("build",))
     args = ap.parse_args(argv)
     root = _TOOLS.parent
     if args.cmd == "ratchet":  # hook 的 cwd＝被推送 repo 的工作樹頂層（linked worktree 亦然）
-        top = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        ).stdout.strip()
-        return pushgate.ratchet_cli([], Path(top) if top else root)
+        return pushgate.ratchet_cli([], _toplevel() or root)
+    if args.cmd in ("legs", "leg-run"):  # 作用在被推送 repo 的工作樹（pre-push 的 cwd）
+        tree = _toplevel() or root
+        if args.cmd == "legs":
+            return cimap.legs_cli(tree, args.files_from)
+        return cimap.leg_run(tree, args.executor)
     # merge／push 作用在**主線工作樹**：從 linked worktree 執行時 `_TOOLS.parent` 是該 worktree，
     # 不是主線（DEF-200-671），故由 git-common-dir 推主樹
     root = carrier.main_root(root)
