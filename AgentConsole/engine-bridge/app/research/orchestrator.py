@@ -35,7 +35,7 @@ from .. import fsutil
 from ..errors import ApiError
 from ..locks import AdvisoryLock
 from ..models import PlaybookIn, RunCreateIn
-from ..runner import RunHandle, RunManager
+from ..runner import _KILL_GIVE_UP_SECONDS, RunHandle, RunManager
 from ..sdd_state import ESCALATION_STATES
 from ..security import AuditLog
 from ..settings import Settings
@@ -685,6 +685,7 @@ class Orchestrator:
         since = time.monotonic()
         while handle.rec.status not in TERMINAL_ENGINE:
             if plan.run_id in self._cancelled:
+                self._halt(handle)
                 raise StageCancelled
             now = time.monotonic()
             key = (handle.rec.current_step, handle.rec.attempt)
@@ -694,10 +695,10 @@ class Orchestrator:
                 # 引擎的 Kernel 路徑固定以 600 秒為步驟逾時（`playbook.global_invariants` 沒有
                 # `step_timeout_seconds` 欄位，`config.playbook.step_timeout_seconds` 只有
                 # 舊路徑讀）：`BRIDGE_RESEARCH_STEP_TIMEOUT_SECONDS` 由這裡的看門狗負責執行。
-                handle.stop()
+                self._halt(handle)
                 raise StageFailed("step_timeout", f"步驟 {key[0]} 超過牆鐘 {limit} 秒")
             if now > deadline:
-                handle.stop()
+                self._halt(handle)
                 raise StageFailed("step_timeout", "stage 牆鐘用盡")
             time.sleep(self._poll)
         tokens = int(getattr(handle.rec, "tokens_used", 0) or 0)
@@ -708,6 +709,22 @@ class Orchestrator:
                            handle.rec.status, reason[:300] + "｜" + tail[-600:])
             raise StageFailed(derive_exit_reason(reason, tail), reason[:300])
         return tokens
+
+    def _halt(self, handle: RunHandle) -> None:
+        """停掉這個 stage run 的引擎並等到它真的結束（專案鎖已放）才回（OI-20261210-013）。
+
+        取消端點的 `stop()` 可能打在 `mgr.create` 還沒登記 handle 的空窗（`mgr.get` 回 None）或
+        handle 尚未啟動（`stop` 回 invalid_state）：那時沒有任何人停引擎，行程樹繼續跑、繼續持有
+        `(project, execution_path)` 鎖，下一次 research 的 `mgr.create` 被 `lock_held` 拒絕＝
+        FAILED `engine_rejected`。所以 stage 執行緒自己再停一次；`stop()` 只標 CANCELLING（監督
+        執行緒才終止行程並放鎖），所以也要等監督執行緒收尾，stage 鏈結束＝引擎已不在。"""
+        try:
+            handle.stop()
+        except ApiError:
+            pass                                   # 已在 CANCELLING 或終態：只剩等它收尾
+        supervisor = handle.supervisor
+        if supervisor is not None:
+            supervisor.join(self.cfg.stop_grace_seconds + _KILL_GIVE_UP_SECONDS + 5)
 
     @staticmethod
     def _log_tail(handle: RunHandle) -> str:

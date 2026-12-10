@@ -11,6 +11,7 @@ import ipaddress
 import json
 import shutil
 import socket
+import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -24,7 +25,7 @@ import pytest
 from app.research import fsm_ops
 from app.research.db import ResearchDb
 from app.research.fetch import FetchClient
-from app.research.orchestrator import Orchestrator
+from app.research.orchestrator import TERMINAL_ENGINE, Orchestrator
 from app.research.outbox import DurableWriter, Outbox
 from app.routers.research import ResearchContext
 from app.settings import Settings
@@ -412,6 +413,45 @@ def test_D_77_cancelling_a_research_run_leaves_a_retryable_failed_cursor(
     flow = project(rig, rid)
     assert (flow["flow_phase"], flow["flow_status"], flow["flow_detail"]) == (
         "EVIDENCE_READY", "IDLE", ""), "成功收尾：FAILED 自然衍生掉"
+
+
+def test_D_77_a_cancel_landing_while_the_engine_run_is_being_created_does_not_leak_it(
+        make_bridge: Callable[..., Any], settings: Settings, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch, rdb: ThrowawayDb) -> None:
+    """OI-20261210-013（agentconsole-ci 紅的真因）：取消若打在 `mgr.create` 尚未登記 handle 的空窗，
+    `Orchestrator.stop()` 找不到 handle、什麼都沒停；舊碼的 stage 執行緒看到取消標記就直接離開，
+    引擎行程樹沒人收、繼續持有專案鎖，使用者下一次按「再研究」＝FAILED `engine_rejected`（CI 上
+    test_D_77 第三輪的 FAILED 即此）。以事件把取消確定性地卡進那個空窗：取消後 stage 鏈結束時
+    引擎必須已終止、鎖已放，下一次 research 才會 SUCCEEDED。"""
+    fake = install_framework(make_fake_sdd(tmp_path / "sdd"))
+    script = custom_script(tmp_path, lambda steps: None)
+    rig = build_rig(make_bridge, settings, tmp_path, monkeypatch, fake, rdb, script=script)
+    mgr, real = rig.orch.mgr, rig.orch.mgr._materialize
+    entered, release = threading.Event(), threading.Event()
+
+    def held_materialize(*args: Any, **kwargs: Any) -> Any:
+        entered.set()                       # 已進 mgr.create、handle 尚未登記（mgr.get 回 None）
+        assert release.wait(30), "測試沒有放行引擎建立"
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mgr, "_materialize", held_materialize)
+    rid = create(rig)
+    patch_step(script, "research", 0, delay=30)
+    run_stage(rig, rid, "research", wait=False)
+    assert entered.wait(60), "stage 沒有走到引擎建立"
+    resp = rig.post(f"/research/projects/{rid}:cancel", {"actor": ALICE})
+    assert resp.status_code == 200, resp.text
+    monkeypatch.setattr(mgr, "_materialize", real)
+    release.set()
+    assert rig.orch.join(rid, 90), "取消後 stage 鏈在期限內結束"
+    leaked = {k: h.rec.status for k, h in mgr._runs.items()
+              if h.rec.status not in TERMINAL_ENGINE}
+    assert leaked == {}, "取消後 stage 鏈已結束，引擎 run 卻仍在跑（持有專案鎖）"
+    patch_step(script, "research", 0, delay=0)
+    run_stage(rig, rid, "research")
+    runs = runs_of(rig, rid, "RESEARCH")
+    assert [(r["status"], r["exit_reason"] or "") for r in runs] == [
+        ("CANCELLED", "cancelled"), ("SUCCEEDED", "")], "鎖沒放＝第二次 engine_rejected"
 
 
 def test_D_77_a_cancelled_rerun_returns_to_the_phase_it_started_from(
