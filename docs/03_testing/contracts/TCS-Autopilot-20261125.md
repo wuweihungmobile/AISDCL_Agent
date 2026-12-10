@@ -615,3 +615,65 @@
 | T-14 | §9.3 E2E 探針 | — | 同 APD §21.11 E-14：`ci-e2e-probe.yml` YAML 語法錯（步驟名「: 」未加引號）收尾已修 |
 | T-15 | AC-CI-06a～06e 案例 | — | Linux 腿算法案例在拋棄式 repo 內合成 `tools/tests/test_*.py` 路徑（`test_x.py` 等五個名字），被 `test_pre_push_dispatcher.py::TestNamedCarrierFilesActuallyExist` 判為死信；登記進該檔 `_COUNTERFACTUAL_CARRIER_REFS` 並寫明理由（暫存 repo 內的合成檔，不是本樹守門容器；登記帶 stale 自檢） |
 | T-16 | §9.3 E2E-CI-5 本機部分 | `MG::RealLinuxLegE2ETest`（真 docker 容器兩支，映像缺席即 skip） | 整類移出 `tools/tests`，真容器驗證歸 `RV-AP-CI06`（realverify `autopilot-ci` 家族，載具由後續工作包實作）。WHY：前提是本機先 `linux-image build` 的映像，GitHub Windows runner 與一般開發機上只能 skip；合入全套因此 S3 紅（skip 分群天花板 `untagged` 2>0、總量 48>47，合法出口只有讓測試真的跑、不准調上限）且 M6 id 集合漂移；`tools/tests` 的 tool-absence 群為 0，依賴 docker 的測試本來就不住這裡。確定性部分照舊由 `MG::LinuxLegTest::test_skip_reasons_never_ok`（`no_image` 等 skip 原因，AC-CI-06b）與 `test_container_argv_shape`（隔離 argv，AC-CI-06d）覆蓋；runtime-skipTest 普查回填 38→37（`tools/lib/skip_tag_policy.py`）；T-15 的合成檔名由五個減為三個（`test_probe_iso.py`／`test_probe_crlf.py` 隨類移除）。原碼座標：標籤 `ci-close-integration-premerge-preserved`（或提交 `6474d226`）的 `tools/tests/test_autopilot_merge.py::RealLinuxLegE2ETest`，含容器內隔離探針，供 RV-AP-CI06 載具移植 |
+
+## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）
+
+> 上游：PRD v2.1 R-4.5.14-9～13（v2.1.41）；設計：APD §22。§9 原文不動。SD 第 2 棒可增修本節（標「SD 增修」），不得刪 AT／E2E。
+
+### 10.0 凍結契約
+
+- (a) `python tools/autopilot.py legs --files-from <檔|->`：stdin／檔為換行分隔的 repo 相對路徑；stdout 恰三行 `LEGS=<執行者 id 逗號串，排序>`、`UNCOVERED=<workflow/job 逗號串，排序，可空>`、`LEGS_VERDICT=ok|error`；rc 0（ok）／2（error：workflow 解析失敗、表缺列）。判決看末行。
+- (b) 執行者 id 封閉集：`pp:autoclaude`、`pp:autoclaude_smoke`、`pp:sdd_gate`、`pp:rootinfra`、`pp:integration_gate`、`pp:shellcheck`、`ct:linux_unittests`、`ct:engine_bridge`、`ct:agentconsole_backend`、`none:macos_host_absent`、`none:nightly_only`、`none:cloud_probe`、`none:no_evidence`、`none:no_local_toolchain`（最後一個只在 D-4 實測不可行時使用）。
+- (c) GitHub paths 語意：`*` 不跨 `/`、`**` 跨（`**/` 可匹配零層）、`?` 單字元、`!` 前綴反向；同一清單後者覆蓋前者；無 `paths`＝全觸發；`schedule`／`workflow_dispatch`／`pull_request` 不納入推送前範圍。
+- (d) `MERGE_VERDICT=` 新增鍵 `uncovered=<n>`（恆出現，0 也印）與 `uncovered_units=<逗號串>`（n>0 才印）；既有鍵順序不變、新鍵附加在末端。
+- (e) pre-push：`LEGS_VERDICT=error` 或指令缺席 ⇒ fail-safe 全跑（同 `undeterminable`）；前綴下限四條（`AutoClaude/`、`AISDLC_SDD/`、非兩子專案路徑→rootinfra、`tools/integration_gate*`）保留。
+
+### 10.1 AC → AT
+
+| REQ | AT | 判準（一句話；突變必紅） |
+|---|---|---|
+| CI-10 | AT-CI-10-1 `cimap` 解析 | 對 repo 真 workflows，`ci_units` 含 agentconsole-ci/engine-bridge、shellcheck-ci/shellcheck、windows-compat-ci/windows-smoke；不含 COE 與 schedule-only job |
+| CI-10 | AT-CI-10-2 glob 語意 | `tools/**` 匹配 `tools/a/b.py`；`tools/*.py` 不匹配 `tools/a/b.py`；`!x/**` 在後覆蓋前者；`**/*.sh` 匹配根層 `a.sh` |
+| CI-10 | AT-CI-10-3 雙向一致（D-7 ①②） | 合成 workflow 多一個 job 未登記 ⇒ 紅；表內鍵改名不存在 ⇒ 紅 |
+| CI-10 | AT-CI-10-4 `none` 原因封閉集（D-7 ③） | 非封閉集原因或缺再開症狀 ⇒ 紅 |
+| CI-10 | AT-CI-10-5 反事實重放（D-7 ⑤） | 夾具 ba95b9fb 推送範圍 ⇒ 含 `pp:sdd_gate`；cf5f4e93 ⇒ 含 `ct:engine_bridge`；dd9f8c54 ⇒ 含 `pp:shellcheck` |
+| CI-10 | AT-CI-10-6 pre-push 不再手抄 paths（D-7 ④） | pre-push 非註解行的 leg 用 `case` 只剩前綴下限白名單；`run_sdd_syspath_lock`、消費檔清單讀 yml 段不存在；必呼叫 `autopilot.py legs` |
+| CI-10 | AT-CI-10-7 pre-push 吃 legs | 合成樹真跑 dispatcher（既有 `test_pre_push_dispatcher.py` 載具）：只改 `tools/lib/x.py` 時 SDD leg 啟動；`legs` 回 error 時四 leg 全跑 |
+| CI-10 | AT-CI-10-8 成本 | 同機量：tools-only 推送 pre-push wall 增量 ≤ 15%（基線＝改動前同範圍實測；量測輸出附 SD 報告，不入單元測試） |
+| CI-11 | AT-CI-11-1 未覆蓋出聲 | 變更集觸發 macos-compat-ci ⇒ `UNCOVERED` 含 macos 單位；pre-push 印 `⚠ 本機未覆蓋` 且 rc 不因此變 |
+| CI-11 | AT-CI-11-2 merge 末行 | 假 docker（映像缺、建置失敗）⇒ `uncovered=` ≥1 且 `uncovered_units` 含 Linux 單位；建置成功 ⇒ 該腿照跑 |
+| CI-11 | AT-CI-11-3 自動建置 | 映像缺席 ⇒ 呼叫 `build_image` 恰一次；執行 argv 仍 `--network none` |
+| CI-12 | AT-CI-12-1 engine-bridge 容器 argv | `ct:engine_bridge` 的 argv 跑與 agentconsole-ci 同一條 pytest 指令（逐字取自 workflow，不手抄）；PG sidecar 私網；非 Windows 原生 |
+| CI-12 | AT-CI-12-2 backend 分支 | `ct:agentconsole_backend` 或 `none:no_local_toolchain` 二擇一存在；後者時 SD 報告附實測輸出座標（文件鎖讀該座標存在） |
+| CI-13 | AT-CI-13-1 先證後修 | SD 報告逐案列 22.2 (d) 六筆的兩姿態重現結果（輸出檔座標）；落地的姿態必對應「重現成立」之案；未成立者出現在 APD §22.2〈理論洞〉 |
+| CI-14 | AT-CI-14-1 普查 M-PD1／M-PD2 | 錄製 `gh run list`＋合入痕跡夾具重放：兩量與手算一致；`unknown` 不得計入 M-PD2 |
+
+### 10.2 突變清單（QA 逐條實打）
+
+| MU | 突變 | 必紅 AT |
+|---|---|---|
+| MU-PD-1 | glob `*` 改為跨 `/` | AT-CI-10-2 |
+| MU-PD-2 | 忽略 `!` 反向 | AT-CI-10-2 |
+| MU-PD-3 | `ci_units` 不排除 COE | AT-CI-10-1 |
+| MU-PD-4 | 表刪 engine-bridge 列 | AT-CI-10-3、AT-CI-10-5 |
+| MU-PD-5 | pre-push 拿掉 `legs` 呼叫、退回純前綴 | AT-CI-10-6、AT-CI-10-7 |
+| MU-PD-6 | `legs` error 時不 fail-safe | AT-CI-10-7 |
+| MU-PD-7 | merge 映像缺席直接 skip 不建 | AT-CI-11-3 |
+| MU-PD-8 | `uncovered=0` 時省略鍵 | AT-CI-11-2 |
+| MU-PD-9 | engine-bridge 指令改為手抄字串 | AT-CI-12-1 |
+
+### 10.3 E2E 覆蓋表（一功能一列；全部入帳 `RealVerify_Result_Ledger.md` 才算結；案例 id 登記 `cases.json`，家族 `autopilot-pd`）
+
+| 功能 | E2E | 載具與步驟 | 案例 id | 斷言 | 可達性 |
+|---|---|---|---|---|---|
+| leg 推導（pre-push） | E2E-PD-1 | 真 `git push` 到沙盒 bare remote（`D:\tmp\` 下一次性），觸發真 pre-push；變更集＝ba95b9fb 範圍內 `tools/lib/realverify/cases/sideeffect_lib.py` 的修復前版本 | `RV-AP-PD01` | 真 pre-push 啟動 SDD 全套並紅、push 被擋；修復版綠 | 本機可達 |
+| shellcheck leg | E2E-PD-2 | 同載具，變更集＝植入一支違反基線的 `.sh` | `RV-AP-PD02` | pre-push 紅於 shellcheck leg | 本機可達（無 shellcheck 時走 docker，`run_shellcheck.py` 既有退路） |
+| 未覆蓋出聲 | E2E-PD-3 | 同載具，變更集只碰 macos-compat-ci 專屬路徑 | `RV-AP-PD03` | stdout 含 `⚠ 本機未覆蓋` 與 macos 單位；rc 0 | 本機可達 |
+| merge 自動建映像＋uncovered | E2E-PD-4 | 真 `autopilot merge`（沙盒 clone），事先 `docker image rm` 該標籤 | `RV-AP-PD04` | 映像被重建、Linux 腿真跑；末行 `uncovered=0`；再以斷網建置失敗 ⇒ `uncovered≥1` | 本機可達（需 Docker Desktop） |
+| engine-bridge 容器腿 | E2E-PD-5 | 真 `autopilot merge`，候選＝b80e3cea 之前的 orchestrator（加上 b80e3cea 的回歸測試）；再以 b80e3cea | `RV-AP-PD05` | 前者 `ct:engine_bridge` 紅於 `test_D_77_a_cancel_landing…`；後者綠；Windows 原生零 `WinError 10048` | 本機可達（需 Docker） |
+| backend 容器腿 | E2E-PD-6 | 真 `autopilot merge`，候選＝68829fc6 範圍的 backend 變更 | `RV-AP-PD06` | 腿紅且失敗步驟同 CI 42820053546；或（D-4 不可行時）末行 `uncovered_units` 含 agentconsole-ci/backend | 依 D-4 實測 |
+| 普查 | E2E-PD-7 | 真 gh：`python tools/probe/ciwait_red_census.py --since-days 30` | `RV-AP-PD07` | 輸出 M-PD1、M-PD2 兩行；與 APD §22.1 B 的 43 筆母體對得上（保存期內） | 本機可達 |
+
+收尾：沙盒 bare remote、clone、容器、映像以外的暫存一律放 `D:\tmp\`、用完即刪；映像保留（下次 merge 用）。
+
+### 10.4 修復不留後遺症三問：同 APD §22.6。

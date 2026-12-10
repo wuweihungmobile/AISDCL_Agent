@@ -573,3 +573,88 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 | E-13 | §21.9 E2E-CI-1 載具 | 真 `autopilot push --branch` | realverify 案例在淺複本沙盒內呼叫同一個 `pushgate.push`（`remote_ref`＝一次性分支、`oi_root`＝沙盒帳），不經 `tools/autopilot.py` 指令列——WHY：指令列作用在主線工作樹與真 OIR 帳，會把整棵主線推到 `ci-e2e/*` 並把測試項寫進真帳；指令列 `--branch` 轉送與 rc 表由 `test_autopilot_push.py::PushCliContractTest` 鎖住，兩者走同一函式與同一 rc 表（`outcome.push_exit_code`） |
 | E-14 | §21.1 E2E 探針 workflow | — | `.github/workflows/ci-e2e-probe.yml` 的步驟名含「: 」（`===== FAIL: <名> =====`）未加引號，YAML 解析失敗、GitHub 會拒收整支 workflow——收尾以 `test_suite_shard.py` 的 workflow 解析抓到並加引號修掉（WP-AP 交卷時未經任何 YAML 解析器）；E2E-CI-1～3／8 因此在合入前根本無法觸發 |
 | E-15 | 檔頭 v1.5 版本註記（步驟 5 候選紅取證，`failure_evidence.py`） | 「把 `<clone>/tools/.last_failure_*.log` 複製」＝glob 收 clone 內全部失敗明細 | 基線全套與候選全套跑在**同一個 clone**（基線明細留到候選之後），glob 全收會把基線的失敗測試混進 `failed_tests`／`failed_count`：2026-12-09 合入第 4 次紅，末行 `failed_count=8`（候選實際 3 failures＋1 error），基線的 R81 系 4 支被當成候選紅，主控追錯方向。定案：`merge` 在候選全套開跑前以 `failure_evidence.failure_logs(clone)` 記下已存在的明細檔名，取證時這批照樣複製但檔名加 `baseline-` 前綴、不擷取測試名——`failed_tests`／`failed_count` 只代表候選，末行格式不變。鎖＝`test_autopilot_merge_failure_evidence.py::BaselineDetailIsNotCandidateTest`（突變「退回 glob 全收」與「merge 不傳基線記名」皆轉紅） |
+
+## 22. 推送前偵測：本機檢查集由 workflow 檔機械推導（只增不改；2026-12-10 Architect＋SA 第 1 棒；OI-20261210-019；REQ-AP-CI-10～14）
+
+- 上游：PRD v2.1 §4.5.14 R-4.5.14-9～13（v2.1.41 增列）。驗收：`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §10。§21 是「推上去之後」的閉環（已上線且有效：ba95b9fb 10:47 推、11:11 自動立案 OI-20261210-013）；本節治「推上去之前沒擋住」。§21 任何字不改。
+- 掌舵者原話（2026-12-10）：「為何沒有偵測出CI, 請徹底解決, 以AISDLC的程序, 請派出Architect / SA / SD / QA 四方專家進行規劃，分析，設計，實作，與獨立審查」。
+
+### 22.1 量化（程式答，不用猜；探針與輸出皆在 `D:\tmp\round_20261210_reports\`，唯讀）
+
+**A. 30 天重放（`cdg_replay.py`：main first-parent 620 個提交，每個提交的變更集 × 各 workflow `push.paths` × 現行 pre-push 第 144～271 行 leg 判準逐字模擬）**
+
+| 檢查族（CI 端執行者） | CI 會跑（提交數） | 本機 pre-push 不跑 | 本機執行者 |
+|---|---:|---:|---|
+| SDD `ci-gate` 全套（aisdlc-sdd-ci、windows／macos-compat-ci smoke） | 519 | 516 | `run_sdd`（只認 `AISDLC_SDD/` 前綴）；消費檔 leg 與 syspath 點修只跑 `scripts/tests` 的一部分 |
+| AutoClaude pytest（autoclaude-ci；compat smoke 的 `-k path or encoding…` 子集） | 539 | 508 | `run_autoclaude`（只認 `AutoClaude/` 前綴） |
+| AgentConsole engine-bridge／backend／frontend（agentconsole-ci） | 92 | 92 | **無**（pre-push 全檔無 AgentConsole 字樣） |
+| 整合閘門 `--skip-full`（compat smoke） | 519 | 519 | `run_integration_gate`（只認 `tools/integration_gate*`） |
+| tools/tests 全集 Linux／macOS（root-infra-ci、macos-compat-ci） | 619 | 619 | **無**（Linux 只有 merge 的受影響腿，常 `skip no_image`；macOS 無） |
+| tools/tests 全集 Windows（windows-compat-ci） | 619 | 21 | `run_rootinfra` |
+| shellcheck 棘輪（shellcheck-ci） | 9 | 9 | **無** |
+
+**B. 30 天真紅（`gh run list --status failure` main；`cdg_red_jobs.txt`／`cdg_fail_<sha>.json`）**：43 筆紅 run／17 個 SHA；`ciwait_red_census --since-days 30` 另印 `red_runs=25 red_shas=10 uncovered=8`（保存期與 `--max-classify` 截斷，見 §21.11 E-12）。逐 job 歸類（第 22.2 節）。
+
+### 22.2 根因分類（每類附暴露證據；無證據者入〈理論洞〉）
+
+| 類 | 成因 | 暴露證據（run id／SHA） | 判定 |
+|---|---|---|---|
+| (a) leg 選擇判準與 CI 觸發不同源 | pre-push 的 leg 由**手寫路徑前綴**決定（`AutoClaude/`、`AISDLC_SDD/`、消費檔清單、`tools/integration_gate*`、f38c7ba3 的 `tools/*` 點修），CI 由**各 workflow 的 `paths`** 決定；兩者無機械對應，CI 每加一條 paths 或 job 加一個 step，本機就多一個盲區。f38c7ba3 是同型第 N 個點修（R10 ARCH-1 消費檔 leg、R67 整合閘門 leg 皆同型） | 48459359171／48459359229（ba95b9fb compat smoke 的 `ci-gate`：`test_no_unresolvable_sys_path_inserts`）；46192192484（dd9f8c54 shellcheck） | 立修（消除成因） |
+| (a′) CI job 在本機**沒有任何執行者** | AgentConsole 三個 job、shellcheck、Linux／macOS 平台腿無本機對應，且無任何出聲 | 45193226601（cf5f4e93 engine-bridge `test_si_console_ingest` 黃金複本＋backend gradle）、43695563408（2a881802 engine-bridge）、43455917670（5327bfe8 `test_si_deploy_config`）、42820053546（68829fc6 backend） | 立修（engine-bridge、shellcheck）；backend 見 22.3 D-4 |
+| (b) 平台腿缺 | Linux：merge 的 Linux 腿只跑一層 import 的受影響檔，且映像缺席 `linux=skip no_image` 不出聲、`MERGE_VERDICT=ok` 照放（本輪三次合入皆如此）；macOS：本機無 | Linux＋macOS 同測紅而 Windows 綠：3c7a89b9（47677421468／451 `test_sessionctl_sealhandover`）、2aee1552（47653534645／690 `test_realverify_wp71_s4u`）、9dbd0068（47613634513／561 `test_sessionctl_switchplan`）；macOS 獨紅：be02a8ed（48076564154 `test_selfimproving_backtest`）、96ff7665（45789188660）、9dd8293c（45800889508 `test_sessionctl_qv`） | Linux 立修；macOS 誠實劃界（22.3 D-6） |
+| (c) 不穩（產品競態） | test_D_77：取消打在引擎建立空窗，引擎與專案鎖洩漏（`ci_b_rootcause_report.md`，b80e3cea 修 `Orchestrator._halt()`）。本機抓不到的兩重原因：①本機**根本不跑** engine-bridge（類 a′）；②即使跑，Windows 高平行下 DB 連線 `WinError 10048`（動態埠 TIME_WAIT 耗盡，OI-20261210-021）會先造成每次不同的假紅，蓋掉真訊號 | 48459359100（ba95b9fb；CI 前三次綠） | 不另立偵測器：競態屬機率事件，本機任何單次執行都不能保證命中（反重放證據：舊碼 `-n 12` 15 次 0 失敗，需專用回歸測試才 1/1 紅）；處置＝engine-bridge 腿在 **Linux 容器**跑（避開 OI-021 假紅、與 CI 同 OS），事後由 §21 閉環兜底（實證 24 分鐘立案） |
+| (d) 乾淨 runner 與開發機環境差（推定） | Windows CI 紅、而本機 Windows pre-push 同一批測試照理會跑：疑為開發機狀態滲入（使用者層 env、`~/.autosdd`、`.venv\Scripts\pythonw.exe` 存在、`claude` 在 PATH）或分片後的測試間相依 | 47653534685（2aee1552 `test_quota_unattended_detail_p4…repo_venv_pythonw_wins…`）、46192192491（dd9f8c54 `test_quota_env_layers.TestLocalEnvOverrideForAutopilotClone` ×3）、48076564193（be02a8ed `test_realverify_lib`）、47613634562（9dbd0068 `test_waste_census_snapshot_v2`）、45193226396（cf5f4e93 `test_sessionctl_keepwarm`）、45789188599（96ff7665 `test_sessionctl_qv`） | **紅有證據、成因未證**：SD 棒第一步逐案重現（22.3 D-5），重現成立的成因才立修；不成立者入理論洞 |
+
+〈理論洞〉（無暴露證據，不立修；再開症狀＝出現對應真紅 run）：TH-1 frontend（npm lint／tsc／vitest）30 天零紅；TH-2 Linux 腿一層 import 漏抓（三筆 Linux 紅是否在受影響集合外無法事後判定，因當時腿全為 `skip`）；TH-3 nightly／schedule-only job（chaos、mutation、perf）不在推送前範圍；TH-4 GitHub runner 映像漂移（§21.6 已列）。
+
+### 22.3 設計（消除成因優先）
+
+**D-1 CI 對應表 `cimap`：workflow 檔是唯一真相源。** 新檔 `tools/lib/autopilot/cimap.py`：
+- `ci_units(root)`：解析 `.github/workflows/*.yml`，對每個 `push` 觸發、非 `continue-on-error` 的 job 產出單位 `(workflow, job, os, trigger)`；`trigger` 直接取該 workflow 的 `push.paths`（GitHub glob：`*` 不跨 `/`、`**` 跨、`!` 反向，後者覆蓋前者；無 `paths`＝全觸發）。本機**不得手抄任何 paths**。
+- `EXECUTORS`：`(workflow, job) → [執行者 id…]` 的唯一表。執行者封閉集：`pp:autoclaude`、`pp:autoclaude_smoke`（compat smoke 的 `-k` 子集，逐字取同一運算式常數）、`pp:sdd_gate`（`ci-gate.sh` 全套）、`pp:rootinfra`、`pp:integration_gate`、`pp:shellcheck`（`tools/run_shellcheck.py`）、`ct:linux_unittests`、`ct:engine_bridge`、`ct:agentconsole_backend`（D-4）、`none:<原因>`（原因封閉集：`macos_host_absent`、`nightly_only`、`cloud_probe`、`no_evidence`；`none` 必帶 WHY 與再開症狀）。compat smoke 一個 job 可對多個執行者。
+- `select(root, files) → (executors, uncovered)`：變更集觸發的單位 → 執行者聯集；落在 `none:*` 的單位列為 `uncovered`。
+- 入口：`python tools/autopilot.py legs --files-from <檔|->`，印 `LEGS=<逗號>`、`UNCOVERED=<workflow/job…>` 兩行（末行 `LEGS_VERDICT=ok|error`；解析失敗＝error＝pre-push fail-safe 全跑，同既有 `undeterminable` 語意）。
+
+**D-2 pre-push 改吃 `cimap`（消除 (a) 的成因，不再點修）。** `tools/git-hooks/pre-push` 在算完 `ALL_FILES` 後呼叫 `autopilot.py legs`，以其輸出設 `run_*`；既有前綴判準保留為**下限**（`run_x = 前綴 ∨ cimap`，只會多跑、不會少跑），f38c7ba3 的 `run_sdd_syspath_lock` 與 R10 消費檔 leg 被 `pp:sdd_gate` 包含後移除（同一 commit 收齊其回歸鎖與 `test_root_infra_parity` 登記）。新增 `pp:shellcheck` 與 `pp:autoclaude_smoke` 兩 leg。`UNCOVERED` 非空時印 `⚠ 本機未覆蓋：…（推送後由 CI 閉環兜底）`，不擋推送。成本：重放顯示 SDD 全套將由 3／620 升到約 519／620 次推送觸發；它在既有並行段背景跑（workers=2，同機實測 67.5 s，與 root leg 174.65 s 重疊），驗收以「pre-push wall 增量 ≤ 15%」量（TCS AT-CI-10-6）。
+
+**D-3 容器腿一般化（消除 (b) Linux 與 (a′) engine-bridge）。** `linuxleg` 擴為依 `cimap` 選出的 `ct:*` 執行者在 `autopilot merge` 的 Windows 全套之後、`suite_lock` 內串行跑：
+- `ct:linux_unittests`：既有受影響腿；`affected_tests` 改用 `cimap` 觸發集合判定「該不該跑」（`root-infra-ci` 觸發＝必跑），受影響檔演算法不變（TH-2 未證，不擴）。
+- `ct:engine_bridge`：同一 Linux 映像家族加 PG18 sidecar（`AgentConsole/docker` 既有 compose 或 CI 同版服務容器），跑 agentconsole-ci engine-bridge 的同一條 pytest 指令（`cpu_budget` workers）；`--network` 限 sidecar 私網。Windows 原生不跑（OI-20261210-021 假紅）。
+- **映像缺席不得靜默**：merge 先 `image inspect`，缺席即在 merge 內**自動建置**（`build_image`，建置階段允許網路，執行階段仍 `--network none`／私網）；建置失敗 ⇒ 該執行者記 `skip reason=no_image` **且**列入 `UNCOVERED`。`MERGE_VERDICT=` 新增 `uncovered=<n>` 與 `uncovered_units=`；`linux=skip` 而 `cimap` 判定 Linux 單位被觸發 ⇒ 落痕跡 `merge_uncovered` 並由 `ciwait_red_census` 計數（「本機未覆蓋而 CI 紅」＝M-PD2）。
+- 模式沿用 §21.6 `observe → gate`；升級判準不變，量測改吃 M-PD1／M-PD2。
+
+**D-4 AgentConsole backend。** 30 天兩筆真紅（45193226601、42820053546）＝有暴露證據，必須有執行者或明列原因。`ct:agentconsole_backend`：`gradle:jdk21` 系映像、掛宿主 docker socket 讓 Testcontainers 可用，只在 `AgentConsole/backend/**` 觸發時跑。SD 若實測不可行（Docker Desktop socket 權限／牆鐘 > 15 分），改 `none:no_local_toolchain` 並在 SD 報告附實測輸出——這是唯一允許 SD 改執行者種類的格，WHY＝可行性只有實跑能答。
+
+**D-5 乾淨環境差 (d)：先證後修。** SD 第一步以兩種姿態在本機重現 22.2 (d) 的 6 筆失敗測試：① `childenv` 嚴格白名單＋暫時 `USERPROFILE`／`HOME`、無 `~/.autosdd`、PATH 去掉 `claude`；② `AUTOSDD_TEST_SHARD=i/N` 依 CI 片數逐片跑（分片後測試間相依）。重現成立的姿態才落為 merge 全套的固定姿態（①→擴 `childenv`；②→merge 全套改分片順序跑、或該測試修相依），並登記缺陷；兩者都不重現者入 22.2〈理論洞〉，附輸出。**不准**未證先加姿態（三問：會不會在另一台機器回來＝未證的修法必然會）。
+
+**D-6 macOS 誠實劃界。** 本機無 mac 主機可自動驅動（launchd／BSD 差異不可容器化）；`macos-compat-ci` 各 job 在 `EXECUTORS` 為 `pp:*`（可跨平台部分）＋`none:macos_host_absent`，`UNCOVERED` 每次出聲；兜底＝§21 閉環。再開條件＝出現可遠端驅動的 mac 主機。
+
+**D-7 雙向一致鎖（機械物）。** `tools/tests/test_autopilot_cimap.py`：①每個 push 觸發、非 COE 的 job ∈ `EXECUTORS`（新 job 沒登記即紅）；②`EXECUTORS` 的每個鍵存在於 workflow（job 改名即紅）；③`none:*` 必帶封閉集原因與再開症狀；④pre-push 非註解行不得再出現 leg 用的手寫路徑 `case`（除前綴下限四條，逐字白名單）；⑤以凍結夾具（ba95b9fb 推送範圍的檔案清單、cf5f4e93、dd9f8c54）重放 `select`，斷言分別含 `pp:sdd_gate`、`ct:engine_bridge`、`pp:shellcheck`——三者皆為本節暴露證據的反事實。
+
+### 22.4 失效模式與「失效可偵測」
+
+| 失效 | 偵測物 |
+|---|---|
+| 新 workflow／job 沒登記執行者 | D-7 ①紅 |
+| `cimap` 解析失敗 | `LEGS_VERDICT=error` ⇒ pre-push fail-safe 全跑並出聲 |
+| 容器腿缺映像／docker 缺席 | 自動建置；失敗 ⇒ `uncovered=` 非零、`merge_uncovered` 痕跡 |
+| 本機宣稱覆蓋、CI 仍紅 | 普查 M-PD1（本機已跑同一執行者卻 CI 紅）——指向 (c)／(d) 類 |
+| 本機未覆蓋而 CI 紅 | 普查 M-PD2；>0 且同一單位連續 2 次 ⇒ 該 `none:*` 須重審（`no_evidence` 失效） |
+
+### 22.5 模組落點（依 SSOT §2；不新增模組列）
+
+| 內容 | 落點 | 備註 |
+|---|---|---|
+| `cimap.py`（解析、表、選擇） | `tools/lib/autopilot/` | §3 autopilot 列補檔名；LOC 超 tier 時拆 `cimap_table.py` |
+| 容器腿一般化 | `tools/lib/autopilot/linuxleg.py`（擴）＋`ctlegs.py`（新，若 linuxleg 逼近上限） | Dockerfile 仍住 `tools/act/` |
+| `legs` 子指令 | `tools/autopilot.py`（薄殼一行分派） | — |
+| pre-push 接線 | `tools/git-hooks/pre-push` | 非守衛面 |
+| 鎖 | 新 `tools/tests/test_autopilot_cimap.py` | 新測試檔走重釘儀式（CLOSE） |
+| 普查 M-PD1／M-PD2 | `tools/lib/ciwait/census.py`（擴） | 探針不變 |
+| 夾具 | `tools/tests/fixtures/cimap/`（三組推送範圍檔案清單，凍結、標來源 SHA） | — |
+
+### 22.6 修復不留後遺症三問
+
+1. 另一台機器會不會回來？——判準讀 repo 內 workflow 檔與 repo 內表，不讀機器狀態；容器映像以 Dockerfile 雜湊命名、缺席自動建置。mac 主機缺席是明列劃界，每次出聲。
+2. 有沒有文件／座標不一致？——PRD v2.1.41 列、R-4.5.14-9～13、§16.6 列、TCS §10、SSOT autopilot 列、`test_root_infra_parity` 對 pre-push 字面登記、compat-ci `paths`（新檔 `cimap.py` 須進 windows／macos-compat-ci 與 root-infra 對應 paths）同一 commit 收齊。
+3. 有沒有「之後再看」？——(d) 與 backend 的可行性是**先證後修**的明確分支，兩條出路都有交卷標準；理論洞四條各附再開症狀。
