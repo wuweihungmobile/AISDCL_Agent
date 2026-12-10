@@ -354,10 +354,20 @@ def test_AT_960_7_5_a_stage_run_left_over_by_a_restart_is_reaped_as_orphaned(rig
 # ── D-77（INT-02／04）：失敗與取消的游標＝FAILED＋原因，相態退回可重入狀態，之後可重試 ───────────
 def start_slow_research(rig: Rig, script: str, rid: str) -> None:
     """啟動一個假 claude 長時間不結束的 research，等它真的在跑（RUNNING 且 FC 已被呼叫）。"""
+    def fc_research_calls() -> int:
+        # 軌跡每次 FC 呼叫 append 一行：以「次數增加」判定「這一次」FC 真的起來了。舊判準只看
+        # 軌跡內有沒有 "research" 字樣，重試第二次時前一輪的殘留行就讓它立即成立，取消可能打在 FC
+        # 尚未啟動之前，慢載荷（CI xdist）下第三輪因而偶發 FAILED（OI-20261210-013）。
+        if not rig.trace.is_file():
+            return 0
+        return sum(1 for line in rig.trace.read_text(encoding="utf-8").splitlines()
+                   if "research" in line)
+
+    before = fc_research_calls()
     patch_step(script, "research", 0, delay=30)
     run_stage(rig, rid, "research", wait=False)
     wait_until(lambda: any(r["status"] == "RUNNING" for r in runs_of(rig, rid, "RESEARCH"))
-               and rig.trace.is_file() and "research" in rig.trace.read_text(encoding="utf-8"))
+               and fc_research_calls() > before)
 
 
 def cancel_and_settle(rig: Rig, rid: str) -> dict[str, Any]:
