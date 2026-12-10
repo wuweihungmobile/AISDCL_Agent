@@ -258,6 +258,7 @@ GUARD_OFF_ENV = "AUTOSDD_GIT_GUARD_OFF"
 # 🔴 **刻意不包 try/except**：理由與 `context_budget_guard.py` 對 `quota_limits` 的
 # 處置逐字同構——授權邊界不是能力提供者，給它 fallback stub 等於在共用層不可達時
 # 靜默放行。硬 import 失敗＝traceback ＋ 非 0/2 的 rc＝出聲但不阻斷（看得見的失效）。
+from system_file_guard import block_message_for  # type: ignore[import-not-found] # noqa: E402
 from unattended_authz import (  # type: ignore[import-not-found] # noqa: E402
     UNATTENDED_ENV,
     authz_header,
@@ -1579,6 +1580,13 @@ def main() -> int:
                 "本次不檢查。刻意不阻斷：硬擋唯一的 shell 載具，代價遠大於漏掉一次檢查；"
                 "但也不靜默——守衛失效必須看得見。\n")
             return 1  # degraded-payload: tool_name 讀不出，本次沒檢查
+        # 系統檔與專案外檔案保護（TCS-SystemFileGuard-20261210）：判準全住 system_file_guard，
+        # 自帶總開關 AUTOSDD_SYSFILE_GUARD_OFF；先於治理面唯讀與 git／等待兩族（各有自己的開關）。
+        sysfile_msg = block_message_for(
+            tool, payload.get("tool_input"), os.environ, payload.get("cwd"))
+        if sysfile_msg:
+            sys.stderr.write(sysfile_msg)
+            return 2
         # 🔴 R95 治理面唯讀（GOV_TOOLS 一族）。刻意判在 GUARD_OFF_ENV **之前**：那個
         # 開關是 git／等待兩族的逃生口，不得順手把治理面唯讀一起關掉（兩族各自有開關，
         # 同本檔「不與既有變數共用」的既有論述；具名測試釘住兩個方向）。
