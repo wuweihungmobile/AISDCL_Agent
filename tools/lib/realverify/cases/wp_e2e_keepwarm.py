@@ -105,7 +105,10 @@ def rv_wp19(ctx: CaseContext) -> None:
     time.sleep(60)
     ctx.check(proc.poll() is None, f"子代理交卷後 60 秒內 watch 不該通知／結束：rc={proc.returncode}")
     raw = ctx.transcript(sb).path.read_text(encoding="utf-8", errors="replace")
-    ctx.check("WATCH_VERDICT" not in raw, "主控逐字稿出現 WATCH_VERDICT（watch 的 task-notification 不該在交卷後 60 秒內到）")
+    # 停止守衛會讓模型自己再掛一支 watch，持有者（測試端那支）還活著 ⇒ 它秒回 `WATCH_VERDICT=duplicate`（正確的互斥行為，
+    # 2026-12-16 真機證據 RV-WP19_20261216T072346）；判「watch 通知提前到」只看**非 duplicate** 的判決行。
+    verdicts = re.findall(r"WATCH_VERDICT=(\w+)", raw)
+    ctx.check(all(v == "duplicate" for v in verdicts), f"主控逐字稿出現非 duplicate 的 WATCH_VERDICT（watch 判決通知不該在交卷後 60 秒內到）：{sorted(set(verdicts))}")
     ev(ctx, "no_watch_notification_60s", f"子代理交卷後 {time.monotonic() - done_at:.0f}s：watch 行程仍在、無 WATCH_VERDICT、逐字稿無 watch 通知")
     kw = _finish(_start_keepwarm(sb, ctx.transcript(sb).path, 15, {"AUTOSDD_KEEPWARM_MINUTES": "15"}), 90)
     ctx.check(proc.poll() is None, "再起 keepwarm 之前 watch 已結束，無法驗持有者互斥")
@@ -158,6 +161,7 @@ rv_wp20.CARRIER, rv_wp20.ASSERTS = "S＋R", ("ping_row_in_output", "wake_then_ca
 # ───────────────────────── E2E-WP-72：`openitems kick`（REQ-WP-109） ─────────────────────────
 _KICK_FLOOR_MIN = 15  # params followup_grace_minutes 出廠值
 _STAGGER_MIN = 3
+_BACKOFF_MIN = 30  # 初始 deferred 重排間隔；須 < 案例租約（45 分）
 
 
 def _latest_drives(sb, items: list[str]) -> dict[str, dict]:
@@ -177,7 +181,7 @@ def _sessionctl(sb, args: list[str], env_extra: dict) -> tuple[int, str, str]:
 
 @case("RV-WP72", "workprogress", lease_minutes=45, refs=("E2E-WP-72", "REQ-WP-109"), sched=True)
 def rv_wp72(ctx: CaseContext) -> None:
-    """E2E-WP-72：沙盒 OIR 3 列 auto 皆 `deferred(interactive)`（重排＋360 分）；真跑 `openitems kick`；真排程（沙盒前綴）。
+    """E2E-WP-72：沙盒 OIR 3 列 auto 皆 `deferred(interactive)`（重排＋30 分；TCS 原 360 超租約上限，見下）；真跑 `openitems kick`；真排程（沙盒前綴）。
     ①三個排程 NextRunTime（排程器自報）≥ kick＋15 分、彼此相距 ≥ stagger、依排隊鍵順序；(v)：到點真觸發時仍 deferred(interactive)；
     (w)：keepwarm `cap`、`park --done`、handoff 呼叫點（`spawn=stub`）之後 OIR 出現 drive 重排、kick 成功末行 `kick=ok n=3`、原 rc 不變；
     kick 失敗（OIR 根不可用）時 `kick=failed`、keepwarm 末行判決與 rc 0 不變。排程名一律沙盒前綴、finally 全撤並斷言 0 殘留。"""
@@ -188,7 +192,9 @@ def rv_wp72(ctx: CaseContext) -> None:
     ctx.grant_side_effects(sb, window=False)
     pp = sb.root / "docs" / "06_quality" / "OpenItems_Protocol" / "params.json"
     cfg = json.loads(pp.read_text(encoding="utf-8"))
-    cfg.update(retry_backoff_minutes=360, stagger_minutes=_STAGGER_MIN, followup_grace_minutes=_KICK_FLOOR_MIN)
+    # TCS 原寫 360 分，但沙盒登記要 fire ≤ 租約（≤ LEASE_CAP＝300 分，D-15）：360 必被 L1 `lease_shorter_than_fire` 拒絕
+    # ⇒ 重排失敗、kick 找不到 deferred 列（n=0）。改 30 分（< 租約 45 分，且仍遠於 kick 的 ≥15 分，kick 提前語意不變）。
+    cfg.update(retry_backoff_minutes=_BACKOFF_MIN,stagger_minutes=_STAGGER_MIN, followup_grace_minutes=_KICK_FLOOR_MIN)
     pp.write_text(json.dumps(cfg), encoding="utf-8", newline="\n")
     try:
         r = ctx.run_claude(sb, "Reply with exactly: RV_WP72_BUSY", timeout_s=150)

@@ -65,7 +65,10 @@ def _box(ctx: CaseContext):
 def _world(ctx: CaseContext, sb, env: dict, *, status: str = "idle", prompt_age_s: float = 1800, stopped: bool = True) -> dict:
     """一套舊窗世界：替身舊窗（登記檔＋逐字稿）、新 session 逐字稿、交接包。cwd＝沙盒根（圍籬認得它是本案例建立）。"""
     old, new = f"0ld{os.urandom(4).hex()}-aaaa-4aaa-8aaa-000000000001", f"9ew{os.urandom(4).hex()}-bbbb-4bbb-8bbb-000000000002"
-    proc = _fake_claude(ctx, sb, IMAGE)
+    # 同沙盒同時存在多個世界（RV-WP53 三個並存）：映像名必須各自唯一，否則第二次複製覆寫仍在跑的 exe ⇒ Windows 檔案鎖 PermissionError。
+    # 仍合家族格式 claude.exe.old.<數字>.<數字>（procstop._IMAGE_FAMILY_RE）。
+    image = f"{IMAGE.rsplit('.', 1)[0]}.{40000 + int.from_bytes(os.urandom(2), 'big') % 20000}"
+    proc = _fake_claude(ctx, sb, image)
     time.sleep(0.5)
     born = _born_of(proc.pid)
     ctx.check(born > 0 and proc.poll() is None, "替身行程應活著且取得到建立時刻")
