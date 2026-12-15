@@ -24,7 +24,15 @@ _TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
 import _stdio_utf8  # noqa: E402, F401  # stdio UTF-8 唯一實作（import 期即生效）
-from lib.autopilot import carrier, cifail, cimap, linuxleg, outcome, pushgate  # noqa: E402
+from lib.autopilot import (  # noqa: E402
+    carrier,
+    cifail,
+    cimap,
+    container_legs,
+    linuxleg,
+    outcome,
+    pushgate,
+)
 from lib.autopilot import merge as _merge  # noqa: E402
 from lib.autopilot import repin as _repin  # noqa: E402
 
@@ -91,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             base_at_dispatch=args.base_at_dispatch,
             dry_run=args.dry_run,
             repin=_repin.repin,
-            linux_leg=functools.partial(linuxleg.run_leg, mode=mode),
+            linux_leg=functools.partial(container_legs.run_container_legs, mode=mode),
         )
         for ln in res.detail:
             print(ln)

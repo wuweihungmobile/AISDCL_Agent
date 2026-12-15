@@ -2,8 +2,9 @@
 
 成因（2026-12-08 實證）：Windows 全套綠、推上去 Linux／macOS CI 紅（路徑上限、無 `.venv`、CRLF、
 工具缺席…）。本檔在 Windows 全套之後、ff 之前，用固定映像在容器內只跑「受影響的測試檔」，把
-Linux 才會現形的紅提早到本機。映像標籤規則（Dockerfile 內容雜湊）只在本檔；merge 期間不 build、
-不 pull、無網路（`--network none`），缺什麼就誠實 `skip`，**永不偽綠**。
+Linux 才會現形的紅提早到本機。映像標籤規則（Dockerfile 內容雜湊）只在本檔；**執行**一律無網路
+（`--network none`），缺什麼就誠實 `skip`，**永不偽綠**。WP-PD-3 增修：映像缺席時 merge 內自動
+建置一次（只有建置可上網；建置失敗＝skip `build_failed` 並出聲、計入 `uncovered`），不再靜默 skip。
 
 模式 `AUTOSDD_LINUX_LEG_MODE=observe|gate|off`（預設 observe：只記錄不擋 ff；gate：紅擋 ff）。
 受影響檔算法只做**一層** import 展開（變更模組 → import 它的測試檔）；動態載入（importlib、
@@ -17,6 +18,7 @@ import hashlib
 import re
 import shutil
 import subprocess
+import sys
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -33,12 +35,16 @@ REASONS = (
     "no_tests",
     "mode_off",
     "non_linux_capable",
+    "build_failed",  # 映像缺席、merge 內自動建置失敗（WP-PD-3；大聲 skip，計入 uncovered）
+    "workflow_unreadable",  # 容器腿的指令取自 workflow，讀不到＝不猜、不手抄
+    "sidecar_failed",  # engine-bridge 腿的 PG sidecar 起不來／未就緒
 )
 IMAGE_REPO = "autosdd-linuxleg"
 DOCKERFILE = PurePosixPath("tools/act/Dockerfile.linuxleg")
 TESTS_DIR = PurePosixPath("tools/tests")
 MAX_FILES = 60
 TIMEOUT_SECONDS = 900  # 容器牆鐘；全集 15 分鐘級，受影響腿必須明顯短於全套
+BUILD_TIMEOUT_SECONDS = 1200  # 自動建置牆鐘（可上網；逾時＝建置失敗，不是卡住 merge）
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 Runner = Callable[..., subprocess.CompletedProcess]
@@ -65,6 +71,12 @@ class LegResult:
     capped: bool = False
     tail: str = ""
     mode: str = DEFAULT_MODE
+    name: str = "linux"  # 末行鍵前綴；engine_bridge 腿共用本結局型別（WP-PD-3）
+
+    @property
+    def label(self) -> str:
+        """`MERGE_VERDICT=red legs=` 的腿名。"""
+        return self.name
 
     @property
     def blocks(self) -> bool:
@@ -72,15 +84,16 @@ class LegResult:
         return self.mode == "gate" and self.value == "red"
 
     def fields(self) -> dict[str, object]:
-        out: dict[str, object] = {"linux": self.value}
+        p = self.name
+        out: dict[str, object] = {p: self.value}
         if self.value == "skip":
-            out["linux_reason"] = self.reason
+            out[f"{p}_reason"] = self.reason
         if self.img:
-            out["linux_img"] = self.img
+            out[f"{p}_img"] = self.img
         if self.files:
-            out["linux_files"] = self.files
+            out[f"{p}_files"] = self.files
         if self.capped:
-            out["linux_capped"] = 1
+            out[f"{p}_capped"] = 1
         return out
 
 
@@ -244,8 +257,13 @@ def run_leg(
     runner: Runner | None = None,
     which: Callable[[str], str | None] = shutil.which,
     guard: Guard | None = None,
+    auto_build: bool = True,
 ) -> LegResult:
-    """在 `clone` 上對 `base..tip` 的受影響測試檔跑容器；只回結局，不改任何檔、不拉不建映像。
+    """在 `clone` 上對 `base..tip` 的受影響測試檔跑容器；只回結局，不改任何檔。
+
+    映像缺席時自動建置一次（`auto_build`；WP-PD-3／MU-PD-7：缺映像不得靜默 skip——這正是 Linux 紅
+    漏到 CI 的洞）：建置可上網，**執行**仍 `--network none`；建置失敗＝skip `build_failed` 並在
+    stderr 出聲，由上層計入 `uncovered`。`auto_build=False` 保留舊行為（缺標籤＝skip `no_image`）。
 
     前置不齊一律 skip 並寫明原因（docker 缺席／非 Linux 容器模式／缺標籤／0 支受影響／0 支收集），
     絕不印 ok。容器在 `guard`（預設全機單套鎖）內跑：Windows 全套已結束、與別套全套不並行。"""
@@ -270,9 +288,18 @@ def run_leg(
         if info.stdout.strip() != "linux":
             res.reason = "non_linux_capable"
             return res
-        if not res.img or _docker(runner, "image", "inspect", res.img).returncode != 0:
+        if not res.img:
             res.reason = "no_image"
             return res
+        if _docker(runner, "image", "inspect", res.img).returncode != 0:
+            if not auto_build:
+                res.reason = "no_image"
+                return res
+            status, _tag = build_image(clone, runner, which, capture=True)
+            if status not in ("built", "exists"):
+                print(f"[linuxleg] 映像 {res.img} 自動建置失敗（{status}）", file=sys.stderr)
+                res.reason = "build_failed"
+                return res
     except (OSError, subprocess.TimeoutExpired):
         res.reason = "docker_absent"
         return res
@@ -306,18 +333,34 @@ def run_leg(
     return _classify_run(proc.returncode, (proc.stdout or "") + (proc.stderr or ""), res)
 
 
-def build_image(root: Path, runner: Runner | None = None) -> tuple[str, str]:
-    """顯式建置（`autopilot linux-image build`；merge 期間絕不呼叫）。回（狀態, 標籤）：
-    `exists`（標籤已在，不重建）｜`built`｜`failed`｜`no_dockerfile`｜`docker_absent`。"""
+def build_image(
+    root: Path,
+    runner: Runner | None = None,
+    which: Callable[[str], str | None] | None = None,
+    *,
+    capture: bool = False,
+) -> tuple[str, str]:
+    """建置映像（`autopilot linux-image build` 顯式呼叫；merge 內缺映像時由 `run_leg` 自動呼叫）。
+    回（狀態, 標籤）：`exists`（標籤已在，不重建）｜`built`｜`failed`｜`no_dockerfile`｜
+    `docker_absent`。`capture`＝合入內自動建置：輸出收進緩衝，失敗時把末 30 行印到 stderr。"""
     runner = runner or subprocess.run
     tag = image_tag(root)
     if not tag:
         return "no_dockerfile", ""
-    if shutil.which("docker") is None:
+    if (which or shutil.which)("docker") is None:
         return "docker_absent", tag
     if _docker(runner, "image", "inspect", tag).returncode == 0:
         return "exists", tag
     root = Path(root)
     argv = ["docker", "build", "-f", str(root / DOCKERFILE), "-t", tag, str(root / "tools" / "act")]
-    proc = runner(argv, creationflags=_NOWIN)
+    if not capture:
+        proc = runner(argv, creationflags=_NOWIN)
+        return ("built" if proc.returncode == 0 else "failed"), tag
+    proc = runner(
+        argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=BUILD_TIMEOUT_SECONDS, creationflags=_NOWIN,
+    )  # fmt: skip
+    if proc.returncode != 0:
+        tail = "\n".join(((proc.stdout or "") + (proc.stderr or "")).splitlines()[-30:])
+        print(f"[linuxleg] docker build 失敗 rc={proc.returncode}\n{tail}", file=sys.stderr)
     return ("built" if proc.returncode == 0 else "failed"), tag

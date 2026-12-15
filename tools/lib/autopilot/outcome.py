@@ -24,6 +24,20 @@ MERGE_VERDICTS = (
     "ff_refused",
     "no_branch",
 )
+# 末行「本機未覆蓋」鍵（TCS-Autopilot §10.0(d)；恆出現，0 也印；單位名＝`<workflow>/<job>`）
+UNCOVERED_KEY = "uncovered"
+UNCOVERED_UNITS_KEY = "uncovered_units"
+
+
+def uncovered_fields(units: list[str]) -> dict[str, object]:
+    """未覆蓋單位 → 末行鍵值：`uncovered=<n>` 恆有；`uncovered_units=<逗號串>` 只在 n>0 時有。"""
+    names = sorted(set(units))
+    out: dict[str, object] = {UNCOVERED_KEY: len(names)}
+    if names:
+        out[UNCOVERED_UNITS_KEY] = ",".join(names)
+    return out
+
+
 PUSH_VERDICTS = (
     "ok",
     "red",

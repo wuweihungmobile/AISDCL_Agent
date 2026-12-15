@@ -216,20 +216,25 @@ def _all_job_keys(root: Path) -> set[tuple[str, str]]:
 
 def select(root: Path, files: list[str], table: dict | None = None) -> tuple[list[str], list[str]]:
     """回 (執行者 id 排序串, 未覆蓋單位排序串)。表缺列／workflow 解析失敗 ⇒ CimapError。"""
+    execs: set[str] = set()
+    uncovered: set[str] = set()
+    for label, ids in triggered_units(root, files, table):
+        execs.update(x for x in ids if not x.startswith("none:"))
+        if any(x.startswith("none:") for x in ids):
+            uncovered.add(label)
+    return sorted(execs), sorted(uncovered)
+
+
+def triggered_units(
+    root: Path, files: list[str], table: dict | None = None
+) -> list[tuple[str, tuple[str, ...]]]:
+    """這批變更觸發的 CI 單位 → [(`workflow/job`, 執行者 id 元組)]；表缺列或 workflow 壞 ⇒
+    CimapError。容器腿（`container_legs`）據此判斷哪個單位的哪個執行者沒有真的跑（uncovered）。"""
     table = T.EXECUTORS if table is None else table
     problems = validate(root, table)
     if problems:
         raise CimapError("；".join(problems))
-    execs: set[str] = set()
-    uncovered: set[str] = set()
-    for u in ci_units(root):
-        if not triggered(u, files):
-            continue
-        ids = table[u.key]
-        execs.update(x for x in ids if not x.startswith("none:"))
-        if any(x.startswith("none:") for x in ids):
-            uncovered.add(u.label)
-    return sorted(execs), sorted(uncovered)
+    return [(u.label, table[u.key]) for u in ci_units(root) if triggered(u, files)]
 
 
 # ---------------------------------------------------------------- 入口

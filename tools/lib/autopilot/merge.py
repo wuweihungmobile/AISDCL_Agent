@@ -382,7 +382,7 @@ def _run(
     if leg:
         outcome.trace(home, branch=branch, step="linux_leg", **leg_kv)
         if leg.blocks:
-            return done("red", [leg.tail], legs="linux", **leg_kv)
+            return done("red", [leg.tail], legs=leg.label, **leg_kv)
     # 6 ff
     if g.out("rev-parse", "HEAD") != head or cr.dirty_lines(g):
         return done("ff_refused")
