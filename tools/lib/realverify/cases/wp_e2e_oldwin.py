@@ -22,11 +22,11 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from ..sandbox import REPO, claude_home, slug_of
+from ..sandbox import claude_home, slug_of
 from . import CaseContext, case
 from .prd_px_lib import ev
 from .sessionctl_handoff import pid_alive
-from .sessionctl_oldwin import IMAGE, _events, _fake_claude, _iso, _jsonl, _old_transcript
+from .sessionctl_oldwin import IMAGE, _events, _fake_claude, _iso, _jsonl, _old_transcript, winapi
 from .sessionctl_park import PY, ctl_env, get_task, install_tools, ps, run, tasks_like
 
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -35,16 +35,8 @@ _NOTICE_GONE = "未送出的文字不會保留"
 
 
 # ───────────────────────── 沙盒世界 ─────────────────────────
-def _winapi():
-    sys.path.insert(0, str(REPO / "tools"))
-    sys.path.insert(0, str(REPO / "tools" / "lib"))
-    from lib.sessionctl import winproc  # noqa: PLC0415
-
-    return winproc.WinApi()
-
-
 def _born_of(pid: int) -> int:
-    api = _winapi()
+    api = winapi()
     handle = api.open(pid)
     born = api.created(handle)
     api.close(handle)

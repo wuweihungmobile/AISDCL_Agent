@@ -13,17 +13,16 @@ import types
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lib.openitems import drive
-from lib.openitems import ledger as oi_ledger
-from lib.openitems import params as oi_params
-from lib.openitems.fold import fold
-
 from .. import coverage_ledger as cl
 from .. import coverage_sources as src
 from ..sandbox import REPO
 from . import CaseContext, case
 from .prd_px_lib import ev
+from .wp_e2e_drive import oi_api
 from .wp_oir import CLI, seed_docs
+
+_OI = oi_api()
+drive, oi_ledger, oi_params, fold = _OI.drive, _OI.ledger, _OI.params, _OI.fold
 
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _RV_PROTOCOL = Path("docs") / "06_quality" / "RealVerify_Protocol"

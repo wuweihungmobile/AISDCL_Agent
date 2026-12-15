@@ -70,19 +70,25 @@ def _fake_claude(ctx: CaseContext, sb, name: str) -> subprocess.Popen:
     return proc
 
 
-def _world(ctx: CaseContext, sb, *, stopped: bool, preseed_retries: int = 0) -> dict:
-    """一套沙盒世界：替身舊視窗（登記檔＋逐字稿）、新 session 逐字稿、交接包。回 {proc, pkg, env, old, new}。"""
-    import time  # noqa: PLC0415
-
+def winapi():
+    """真 `lib.sessionctl.winproc.WinApi()`。realverify 案例要 sessionctl 的行程原語一律經此閘（存量邊界已登記在本檔），
+    不在別檔另開越界 import（OI-20261208-017 套件邊界鎖）。"""
     sys.path.insert(0, str(REPO / "tools"))
     sys.path.insert(0, str(REPO / "tools" / "lib"))
     from lib.sessionctl import winproc  # noqa: PLC0415
+
+    return winproc.WinApi()
+
+
+def _world(ctx: CaseContext, sb, *, stopped: bool, preseed_retries: int = 0) -> dict:
+    """一套沙盒世界：替身舊視窗（登記檔＋逐字稿）、新 session 逐字稿、交接包。回 {proc, pkg, env, old, new}。"""
+    import time  # noqa: PLC0415
 
     old, new = f"0ld{os.urandom(4).hex()}-aaaa-4aaa-8aaa-000000000001", f"9ew{os.urandom(4).hex()}-bbbb-4bbb-8bbb-000000000002"
     home = sb.root / "home"
     proc = _fake_claude(ctx, sb, IMAGE)
     time.sleep(0.5)
-    api = winproc.WinApi()
+    api = winapi()
     handle = api.open(proc.pid)
     born = api.created(handle)
     api.close(handle)

@@ -79,6 +79,31 @@ def _prefix_tasks(prefix: str) -> dict:
     return schedcache.WindowsBackend().list_tasks(prefix) or {}
 
 
+def oi_api():
+    """`lib.openitems` 的 drive／ledger／params／fold 四個模組（命名空間）。要在行程內重演 OIR 判準的案例（RV-WP23）一律經此閘；
+    openitems 越界 import 只開在本檔（存量已登記），別檔不另開（OI-20261208-017 套件邊界鎖）。"""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from lib.openitems import drive, ledger, params  # noqa: PLC0415
+    from lib.openitems.fold import fold  # noqa: PLC0415
+
+    return SimpleNamespace(drive=drive, ledger=ledger, params=params, fold=fold)
+
+
+def _prefix_next_runs(prefix: str) -> list:
+    """前綴下各排程 NextRunTime（aware datetime，已排序）；解析判準與 OIR 帳本同一份（`lib.openitems.ledger.parse_ts`）。"""
+    from lib.openitems.ledger import parse_ts  # noqa: PLC0415
+
+    return sorted(parse_ts(v) for v in _prefix_tasks(prefix).values())
+
+
+def _register_far_task(task: str, at, argv: list[str], cwd: str, expire_at):
+    """真 `schedcache.WindowsBackend().register`（回讀的 NextRunTime 憑證；失敗回空）。openitems 越界 import 只開在本檔（存量已登記）。"""
+    from lib.openitems import schedcache  # noqa: PLC0415
+
+    return schedcache.WindowsBackend().register(task, at, argv, cwd, expire_at=expire_at)
+
+
 def _disarm_prefix(prefix: str) -> list[str]:
     from lib.openitems import schedcache  # noqa: PLC0415
 

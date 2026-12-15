@@ -25,8 +25,16 @@ from ..ledger import LEDGER
 from ..sandbox import REPO
 from . import CaseContext, case
 from .prd_px_lib import ev
+from .sessionctl_oldwin import winapi
 from .sessionctl_park import PY, install_tools
-from .wp_e2e_drive import _disarm_prefix, _drive_setup, _open_item, _prefix_tasks
+from .wp_e2e_drive import (
+    _disarm_prefix,
+    _drive_setup,
+    _open_item,
+    _prefix_next_runs,
+    _prefix_tasks,
+    _register_far_task,
+)
 from .wp_e2e_gate import _iso, _ledger_append
 from .wp_oir import CLI, LEDGER_REL
 
@@ -72,15 +80,11 @@ def _rl1_rows() -> int:
 
 def _real_driver_tasks() -> set[str]:
     """真的 `AutoSDD_OpenItem_*` 排程名（前後各列一次，證明沙盒案例沒碰到真排程）。"""
-    from lib.openitems import schedcache  # noqa: PLC0415
-
-    return set(schedcache.WindowsBackend().list_tasks("AutoSDD_OpenItem_") or {})
+    return set(_prefix_tasks("AutoSDD_OpenItem_"))
 
 
 def _pid_table() -> tuple[object, list[tuple[int, int]]]:
-    from lib.sessionctl.winproc import WinApi  # noqa: PLC0415
-
-    api = WinApi()
+    api = winapi()
     return api, api.snapshot()
 
 
@@ -156,9 +160,7 @@ def rv_wp47(ctx: CaseContext) -> None:
         ids = [_open_item(sb, "auto", {"realverify": "RV-L1"}) for _ in range(4)]
         live = _prefix_tasks(prefix)
         ctx.check(len(live) == 4 and all(live.values()), f"4 列 drive 後前綴應有 4 個帶 NextRunTime 的排程：{live}")
-        from lib.openitems.ledger import parse_ts  # noqa: PLC0415
-
-        times = sorted(parse_ts(v) for v in live.values())
+        times = _prefix_next_runs(prefix)
         gaps = [(b - a).total_seconds() for a, b in zip(times, times[1:], strict=False)]
         ctx.check(all(g >= stagger * 60 for g in gaps), f"NextRunTime 相鄰間距應 ≥{stagger * 60} 秒（錯開）：{gaps}")
         ev(ctx, "stagger_gaps", f"4 個排程 NextRunTime 排序後相鄰間距（秒）{gaps} ≥ stagger_minutes×60＝{stagger * 60}")
@@ -201,9 +203,6 @@ _HOOK_RUNS = 5
 
 def _seed_driven_rows(sb, prefix: str, n: int) -> list[str]:
     """沙盒 OIR 放 n 列 driven：每列一個真排程（觸發時刻在 2 天後、OS 自毀雙保險）＋對應 drive 事件（憑證＝排程器回讀的 NextRunTime）。"""
-    from lib.openitems import schedcache  # noqa: PLC0415
-
-    backend = schedcache.WindowsBackend()
     day = datetime.now().astimezone().strftime("%Y%m%d")
     base = (datetime.now().astimezone() + timedelta(days=2)).replace(second=0, microsecond=0)
     ids: list[str] = []
@@ -211,7 +210,7 @@ def _seed_driven_rows(sb, prefix: str, n: int) -> list[str]:
         oid = f"OI-{day}-{k + 1:03d}"
         at = base + timedelta(minutes=k)
         task = f"{prefix}{oid}_{at:%Y%m%d%H%M}"
-        credential = backend.register(task, at, [PY, "-c", "pass"], str(sb.root), expire_at=at + timedelta(minutes=10))
+        credential = _register_far_task(task, at, [PY, "-c", "pass"], str(sb.root), at + timedelta(minutes=10))
         if not credential:
             raise AssertionError(f"註冊 {task} 後回讀不到 NextRunTime")
         _ledger_append(sb, [
