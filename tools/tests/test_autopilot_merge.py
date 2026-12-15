@@ -1746,8 +1746,11 @@ class ContainerLegsAndUncoveredTest(unittest.TestCase):
         """`none:*` 與尚未實作的腿（backend）不得被當成已驗；engine-bridge 觸發才跑橋接腿。"""
         fake = FakeBridgeDocker(changed="AgentConsole/engine-bridge/a.py")
         res = self._drive("AgentConsole/engine-bridge/a.py", fake)
-        self.assertEqual([r.name for r in res.legs], ["linux", "engine_bridge"])
+        # agentconsole-ci 是整個 workflow 觸發：同一份變更也觸發 backend 腿（假 docker 不會真跑 Gradle）
+        names = [r.name for r in res.legs]
+        self.assertEqual(names, ["linux", "engine_bridge", "agentconsole_backend"])
         self.assertEqual(res.fields()["engine_bridge"], "ok")
+        self.assertIn("agentconsole-ci/backend", res.uncovered, "backend 沒真的跑通＝未覆蓋")
         self.assertNotIn("agentconsole-ci/engine-bridge", res.uncovered)
         win = FakeBridgeDocker(os="windows", changed="AgentConsole/engine-bridge/a.py")
         down = self._drive("AgentConsole/engine-bridge/a.py", win)

@@ -54,7 +54,8 @@ _PASSED = re.compile(r"(\d+) passed")
 # `checkout -B main`：整合測試以 `main` 為 worktree 基底（CI 在 main 上 checkout），候選分支名不同。
 # venv：conftest 在 sys.executable 旁找 aisdlc-mock-claude，所以腳本要裝進以 system-site 疊出的 venv
 _SETUP = (
-    "set -e; mkdir -p /tmp/w /tmp/home; git clone -q --depth 1 file:///src /tmp/w; cd /tmp/w; git checkout -q -B main; "
+    "set -e; mkdir -p /tmp/w /tmp/home; git clone -q --depth 1 file:///src /tmp/w; cd /tmp/w; "
+    "git checkout -q -B main; "
     "python -m venv --system-site-packages /tmp/venv; "
     'export PATH="/tmp/venv/bin:$PATH"; '
     "python -m pip install --quiet --disable-pip-version-check --no-deps "
