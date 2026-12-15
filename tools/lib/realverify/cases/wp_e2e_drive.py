@@ -11,6 +11,7 @@ import re
 import subprocess
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from ..driver import EnvMissing
 from ..sandbox import REPO
@@ -270,17 +271,33 @@ def rv_wp04(ctx: CaseContext) -> None:
 rv_wp04.CARRIER, rv_wp04.ASSERTS = "S＋C＋R", ("first_fail_redrive", "escalated", "briefing_has_id")
 
 
+def _census_base_args() -> list[str]:
+    """`waste_census` 的逐字稿目錄：本 repo 的 slug 目錄；在 git worktree 內它不存在（逐字稿屬主 repo），改指主 repo 的 slug 目錄；
+    都沒有＝環境缺件（不偽造）。回要附加的 argv 片段。"""
+    def slug_dir(root) -> Path:
+        return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(root))
+    if slug_dir(REPO).is_dir():
+        return []
+    r = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--path-format=absolute", "--git-common-dir"],  # noqa: S603, S607
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    main_root = Path(r.stdout.strip()).parent if r.returncode == 0 and r.stdout.strip() else None
+    if main_root and slug_dir(main_root).is_dir():
+        return ["--base", str(slug_dir(main_root))]
+    raise EnvMissing(f"無真逐字稿目錄可供 waste_census 量測：{slug_dir(REPO)}")
+
+
 @case("RV-WP05", "workprogress", lease_minutes=30, refs=("E2E-WP-05",), sched=True)
 def rv_wp05(ctx: CaseContext) -> None:
     """E2E-WP-05：沙盒 observe 列 due＝現在，argv＝`waste_census --switch-metrics`；真排程觸發 ⇒ close，證據含量測輸出（路徑／內容）。"""
     if os.name != "nt":
         raise EnvMissing("真 schtasks 載具只在 Windows")
+    base_args = _census_base_args()
     sb = ctx.sandbox(probe_hooks=False)
     prefix = _drive_setup(ctx, sb)
     ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
     try:
         due = (datetime.now().astimezone() - timedelta(minutes=1)).isoformat(timespec="seconds")
-        check = {"argv": [PY, str(REPO / "tools" / "probe" / "waste_census.py"), "--switch-metrics"], "pass": "regex:."}
+        check = {"argv": [PY, str(REPO / "tools" / "probe" / "waste_census.py"), "--switch-metrics", *base_args], "pass": "regex:."}
         item = _open_item(sb, "observe", check, ("--due", due))
         evs = _wait_events(sb, item, lambda e: any(x["ev"] in ("close", "escalate") for x in e) or bool(_attempts(e)))
         att = _attempts(evs)
