@@ -7191,7 +7191,7 @@ class TestAutosddSpecialistAgentLock(unittest.TestCase):
     WHY：內建 general-purpose 開場載入整份根 CLAUDE.md（首呼叫約 9.2 萬 token，
     2026-12-09／12-15 兩度撞 20 萬被停）。專職代理靠前置欄位 `omitClaudeMd: true`
     省掉它；欄位被刪或派工規則被改回通用代理，症狀要到下一輪撞線才現形。
-    E2E 對應 RV-SA1（真量首呼叫上下文）。
+    E2E 對應 RV-SA1（tools/lib/realverify/cases/subagent_lean_startup.py 真量首呼叫上下文）。
     """
 
     _AGENT = _REPO_ROOT / ".claude" / "agents" / "autosdd-specialist.md"
