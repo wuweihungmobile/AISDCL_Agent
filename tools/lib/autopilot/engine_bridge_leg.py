@@ -18,6 +18,7 @@ workflow 讀不到、建置失敗）一律誠實 skip＋原因代號，由上層
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -44,12 +45,16 @@ CONTEXT_FILES = (
 )
 TIMEOUT_SECONDS = 1500  # 與 workflow 的 timeout-minutes: 25 同量級
 READY_SECONDS = 90
+# GitHub ubuntu-latest 為 4 vCPU；cpu_budget 讀 sched_getaffinity，所以用 cpuset 把容器釘成同核數，
+# xdist worker 數才與 CI 相同（本機 20 核會開 18 worker，行程生滅類測試在該負載下逾時而假紅）。
+CI_RUNNER_CPUS = 4
 _PASSED = re.compile(r"(\d+) passed")
 # 來源＝候選 clone 的 HEAD 淺複製（與 CI checkout 同構：有 .git、無未追蹤檔；有些測試要 git
 # 倉庫）；實測 5 秒，`cp -a` 整棵（3.2 萬檔）走 Windows 綁定掛載要 5 分鐘以上，故不用 cp。
+# `checkout -B main`：整合測試以 `main` 為 worktree 基底（CI 在 main 上 checkout），候選分支名不同。
 # venv：conftest 在 sys.executable 旁找 aisdlc-mock-claude，所以腳本要裝進以 system-site 疊出的 venv
 _SETUP = (
-    "set -e; mkdir -p /tmp/w /tmp/home; git clone -q --depth 1 file:///src /tmp/w; cd /tmp/w; "
+    "set -e; mkdir -p /tmp/w /tmp/home; git clone -q --depth 1 file:///src /tmp/w; cd /tmp/w; git checkout -q -B main; "
     "python -m venv --system-site-packages /tmp/venv; "
     'export PATH="/tmp/venv/bin:$PATH"; '
     "python -m pip install --quiet --disable-pip-version-check --no-deps "
@@ -163,6 +168,7 @@ def container_argv(tag: str, clone: Path, spec: Spec, name: str, pg_name: str) -
         "docker", "run", "--rm", "--init", "--name", name,
         "--network", f"container:{pg_name}",
         "--user", "1000:1000",
+        "--cpuset-cpus", f"0-{min(CI_RUNNER_CPUS, os.cpu_count() or 1) - 1}",
         "-v", f"{clone}:/src:ro",
         "--tmpfs", "/tmp:exec,mode=1777,size=4g",
         *flat,
