@@ -207,7 +207,7 @@ def rv_wp03(ctx: CaseContext) -> None:
         raise EnvMissing("真 schtasks 載具只在 Windows")
     sb = ctx.sandbox(probe_hooks=False)
     prefix = _drive_setup(ctx, sb)
-    ctx.grant_side_effects(sb, window=True)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
+    ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
     try:
         item = _open_item(sb, "auto", {"realverify": "RV-L1"})
         evs = _wait_events(sb, item, lambda e: any(x["ev"] == "start" for x in e) or bool(_attempts(e)))
@@ -223,7 +223,10 @@ def rv_wp03(ctx: CaseContext) -> None:
         att, closes = _attempts(evs), [e for e in evs if e["ev"] == "close"]
         ctx.check(att and att[-1].get("result") == "pass" and closes, f"應 attempt(pass)＋close：{[(e['ev'], e.get('result')) for e in evs]}（額度讓路時為 ENV，非功能失敗）")
         led = (sb.root / "docs" / "06_quality" / "RealVerify_Result_Ledger.md")
-        ctx.check(led.is_file() and "RV-L1" in led.read_text(encoding="utf-8") and "RV-L1" in json.dumps(closes[-1], ensure_ascii=False), "close 證據應引沙盒結果帳 RV-L1 pass 列")
+        cited = json.dumps(closes[-1], ensure_ascii=False)
+        # 內層 RV-L1 的結果帳寫在驅動器的 repo 根、不在沙盒根（_judge 的沙盒根分支）：證據認沙盒帳列，或內層 stdout 的 pass 判決末行
+        sandbox_row = led.is_file() and "RV-L1" in led.read_text(encoding="utf-8")
+        ctx.check("RV-L1" in cited and (sandbox_row or "REALVERIFY_VERDICT=pass" in cited), f"close 證據應引 RV-L1 pass（沙盒帳列或內層 pass 判決）：{cited[:200]}")
         ev(ctx, "close_cites_ledger", f"close 證據引 RV-L1 帳列：{json.dumps(closes[-1].get('evidence', ''), ensure_ascii=False)[:160]}")
         time.sleep(5)
         ctx.check(not _prefix_tasks(prefix), f"一次性排程應自刪：{_prefix_tasks(prefix)}")
