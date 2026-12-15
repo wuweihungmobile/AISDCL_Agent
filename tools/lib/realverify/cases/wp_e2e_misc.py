@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ import uuid
 from pathlib import Path
 
 from ..driver import EnvMissing
-from ..sandbox import REPO, SANDBOX_PREFIX, Sandbox, projects_dir, slug_of
+from ..sandbox import REPO, SANDBOX_PREFIX, Sandbox, kept_dir, projects_dir, slug_of
 from . import CaseContext, case
 from .prd_px_lib import ev
 from .sessionctl_park import PY, run
@@ -45,22 +46,86 @@ _OCR_PROBE = (
 )
 
 
+# 沙盒 Stop hook：第一次 Stop 推回（decision=block＋systemMessage），第二次（stop_hook_active）放行並寫痕跡。
+# 字樣刻意用純 ASCII 大寫單字：OCR 對空白與中文標點不穩，比對前一律壓成小寫英數。
+_UI1_HOOK_REL = ".claude/rv_ui1_stop_hook.py"
+_UI1_PUSH_TOKEN = "rvuiguardstoppushback"
+_UI1_SYS_TOKEN = "rvuiguardsystemmessage"
+_UI1_HOOK_SRC = '''\
+import json, sys, time
+from pathlib import Path
+d = json.loads(sys.stdin.read() or "{}")
+active = bool(d.get("stop_hook_active"))
+out = {"decision": "allow"} if active else {"decision": "block"}
+with (Path(__file__).resolve().parent.parent / "ui1_stop_hook.jsonl").open("a", encoding="utf-8", newline="\\n") as f:
+    f.write(json.dumps({"ts": time.time(), "decision": out["decision"]}) + "\\n")
+if not active:
+    out["reason"] = "RV UI GUARD STOP PUSHBACK: reply once more with exactly RV_UI1_AGAIN before stopping"
+    out["systemMessage"] = "RV UI GUARD SYSTEM MESSAGE: stop hook pushed back"
+    print(json.dumps(out))
+'''
+
+
 @case("RV-UI1", "workprogress", refs=("E2E-WP-61", "REQ-WP-91", "V-SS4", "V-PK4", "V5", "V-W2", "V-C2", "V-F1"))
 def rv_ui1(ctx: CaseContext) -> None:
     """畫面可見：沙盒互動視窗觸發 Stop 推回與 `systemMessage`，PrintWindow 擷圖＋Windows.Media.Ocr 比對守衛字樣。
     互動視窗只准經 `interactive.trusted_sandbox`（宿主未受信任＝拒絕開窗＝ENV，不得跳信任框，也不得代寫 `~/.claude.json`）；
-    OCR 元件不可用也是 ENV（TCS REQ-WP-91：不算綠）。擷圖與 OCR 比對須在可用桌面互動工作階段真跑——
-    目前環境缺任一項即 ENV，這是誠實的未完成，不是通過。"""
-    from .. import interactive  # noqa: PLC0415
+    OCR 元件不可用也是 ENV（TCS REQ-WP-91：不算綠）。沙盒 Stop hook 第一次推回（reason）並帶 systemMessage，第二次放行；
+    視窗走完兩次後以 `ui_capture` 擷取新出現的頂層視窗並 OCR，兩段守衛字樣各須讀到一次，截圖存 `kept_dir()`。"""
+    from .. import interactive, ui_capture  # noqa: PLC0415
 
     if os.name != "nt":
         raise EnvMissing("RV-UI1 的擷圖＋OCR 載具只在 Windows（PrintWindow／Windows.Media.Ocr）")
     r = run(["powershell.exe", "-NoProfile", "-Command", _OCR_PROBE], cwd=REPO, env=dict(os.environ), timeout=60)
     if r.returncode != 0 or not r.stdout.strip().startswith("OK"):
         raise EnvMissing(f"Windows.Media.Ocr 不可用（rc={r.returncode} out={r.stdout.strip()[:80]!r} err={r.stderr.strip()[:120]!r}）⇒ 不算綠")
-    sb = interactive.trusted_sandbox(ctx)  # 宿主未信任 ⇒ NotTrusted(EnvMissing)，不開窗
-    raise EnvMissing(f"宿主已受信任（{sb.trust_verdict}），但「開窗＋擷圖＋OCR」互動載具需在可用桌面工作階段由掌舵者在場驗證；"
-                     "開發棒不得開可見視窗代跑（會干擾使用者桌面），故不假裝通過")
+    sb = interactive.trusted_sandbox(ctx, probe_hooks=False)  # 宿主未信任 ⇒ NotTrusted(EnvMissing)，不開窗
+    ctx.grant_side_effects(sb, window=True)
+    sb.write_file(_UI1_HOOK_REL, _UI1_HOOK_SRC)
+    sb.add_hook("Stop", sb.root / _UI1_HOOK_REL)
+    work = Path(tempfile.mkdtemp(prefix=f"{SANDBOX_PREFIX}ui1_capture_"))
+    shot_dir = kept_dir() / f"RV-UI1_{time.strftime('%Y%m%dT%H%M%S')}"
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        before = set(ui_capture.list_windows(work))
+        interactive.open_window(sb, ["--model", "haiku", "Reply with exactly: RV_UI1_OK"])
+        log = sb.root / "ui1_stop_hook.jsonl"
+        deadline = time.time() + 180
+        rows: list[dict] = []
+        while time.time() < deadline:
+            if log.is_file():
+                rows = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if len(rows) >= 2:
+                break
+            time.sleep(3)
+        ctx.check(len(rows) >= 2 and rows[0].get("decision") == "block" and rows[1].get("decision") == "allow",
+                  f"Stop hook 沒走完「推回→放行」兩次（rows={rows}）；視窗沒進到第二次 Stop")
+        time.sleep(4)  # 讓終端把兩次 Stop 的畫面渲染完
+        new = {h: w for h, w in ui_capture.list_windows(work).items() if h not in before and w["title"].strip()}
+        ctx.check(bool(new), "開窗後沒有任何新的可見頂層視窗（無法擷圖）")
+        hwnd = next((h for h, w in new.items() if "rv_ui1" in w["title"].lower() or "claude" in w["title"].lower()), next(iter(new)))
+        texts: list[str] = []
+        got_push = got_sys = False
+        for n in range(1, 4):
+            png = shot_dir / f"rv_ui1_{n}.png"
+            ui_capture.screenshot(hwnd, png, work)
+            squeezed = re.sub(r"[^a-z0-9]", "", ui_capture.ocr_text(png, work).lower())
+            texts.append(squeezed)
+            got_push = got_push or _UI1_PUSH_TOKEN in squeezed
+            got_sys = got_sys or _UI1_SYS_TOKEN in squeezed
+            if got_push and got_sys:
+                break
+            time.sleep(3)
+        ctx.check(got_push, f"OCR 沒讀到 Stop 推回字樣 {_UI1_PUSH_TOKEN}（截圖＝{shot_dir}；OCR 尾段={texts[-1][-200:]!r}）")
+        ctx.check(got_sys, f"OCR 沒讀到 systemMessage 字樣 {_UI1_SYS_TOKEN}（截圖＝{shot_dir}）")
+        ev(ctx, "ocr_stop_pushback", _UI1_PUSH_TOKEN)
+        ev(ctx, "ocr_system_message", _UI1_SYS_TOKEN)
+        ev(ctx, "screenshot_dir", shot_dir)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+rv_ui1.CARRIER, rv_ui1.ASSERTS = "S＋R", ("ocr_stop_pushback", "ocr_system_message", "screenshot_dir")
 
 
 # ───────────────────────────── RV-WP22：待驗標記鎖的真行程 E2E ─────────────────────────────
