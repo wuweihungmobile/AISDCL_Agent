@@ -1636,7 +1636,8 @@ class BackendLegTest(unittest.TestCase):
         self.assertEqual((res.value, res.name), ("ok", "agentconsole_backend"), res)
         run = next(c for c in fake.calls if c[:2] == ["docker", "run"])
         self.assertIn(cmd, run)
-        self.assertIn("/var/run/docker.sock:/var/run/docker.sock", run)
+        sock = "/var/run/docker.sock:/var/run/docker.sock"
+        self.assertIn(sock, run)
         self.assertTrue(any(a.endswith(":/src.tar:ro") for a in run))
         self.assertFalse([a for a in run if a.endswith(":/src:ro")], "不掛來源目錄")
         self.assertEqual(res.fields()["agentconsole_backend"], "ok")
