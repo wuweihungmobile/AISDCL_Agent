@@ -84,7 +84,7 @@ def other_session(ctx: CaseContext, sb: Sandbox, *, span_s: float = 900) -> tupl
     return sb2.sid, turns
 
 
-@px("RV-PX49", "S＋R", ("disarm_superseded", "marker_removed"), refs=("§16.6 2026-10-14",), long=True, sched=True, min_wall=None)
+@px("RV-PX49", "S＋R", ("disarm_superseded", "marker_removed"), refs=("§16.6 2026-10-14",), sched=True)
 def px49(ctx: CaseContext) -> None:
     """§16.6 2026-10-14（TCS:633）：halt 標記辨識他 session 接手。沙盒 halt 標記（`at`＝2 小時前、reset 在 3 小時後），同專案另一個真
     session（≥24 回合、≥600 s）於標記之後活動，巡邏 ⇒ `sentinel_decided` 理由含「接手」、`sentinel_disarm.cleared_halt=true`、

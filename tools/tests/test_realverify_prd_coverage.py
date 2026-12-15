@@ -38,6 +38,8 @@ _MIN_WALL_FLOOR = {
     "RV-KW9": 10800,
     "RV-SK1": 21600,
     "RV-SK2": 86400,
+    "RV-PX26": 270,
+    "RV-PX27": 270,
 }
 
 
@@ -488,6 +490,97 @@ class Synthetic(unittest.TestCase):
         )  # 改前綴
         self.assertTrue(any("凍結舊格式" in p for p in cl.ledger_problems(root)))
         self.assertEqual(cl.judge("RV-B", cl.load_rows(root), meta, [])["result"], "none")
+
+
+def _meta_of(table: dict):
+    return lambda cid: table.get(cid, {})
+
+
+class FixtureRolesAndLongDecl(unittest.TestCase):
+    """AT-WP-96／97／105（REQ-WP-103／104／111）：夾具角色鎖、外層案例母體、long 宣告鎖。
+    受測模組 tools/lib/realverify/coverage_lock.py、coverage_sources.py、coverage.py。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="rvcov96_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _root(self, entries, cases, debt=None):
+        self.n = getattr(self, "n", 0) + 1
+        root = _mini_root(self.tmp / f"r{self.n}", entries, cases)
+        par = root / coverage_sources.PARAMS_REL
+        par.write_text(json.dumps({"whitelist": {}, "pass_debt": [], "min_wall_decl_debt": debt or []}), encoding="utf-8")
+        return root
+
+    def test_at96_a_fixture_in_population_is_red_and_named(self):
+        root = self._root([_entry("X1", ["RV-FIX"])], {"RV-FIX": {"refs": [], "role": "fixture"}})
+        bad = coverage.check_problems(root)
+        self.assertTrue(any("夾具 RV-FIX" in p and "X1" in p for p in bad), bad)
+
+    def test_at96_b_fixture_with_refs_is_red_and_named(self):
+        root = self._root([], {"RV-FIX": {"refs": ["E2E-WP-04"], "role": "fixture"}})
+        bad = coverage.check_problems(root)
+        self.assertTrue(any("夾具 RV-FIX 的 refs 必須為空" in p for p in bad), bad)
+
+    def test_at96_c_d_clean_fixture_and_legacy_case_are_green(self):
+        root = self._root(
+            [_entry("X1", ["RV-OLD"])],
+            {"RV-FIX": {"refs": [], "role": "fixture"}, "RV-OLD": {"refs": ["E2E-WP-01"]}},
+        )
+        self.assertEqual(coverage_lock.fixture_problems(root), [])
+        self.assertEqual([p for p in coverage.check_problems(root) if "夾具" in p], [])
+
+    def test_at96_e_sources_read_role_and_default_is_plain_case(self):
+        root = self._root([], {"RV-FIX": {"refs": [], "role": "fixture"}, "RV-OLD": {"refs": ["E2E-WP-01"]}})
+        self.assertEqual(coverage_sources.fixture_ids(root), ["RV-FIX"])
+        cases = coverage_sources.cases_json(root)
+        self.assertEqual(coverage_sources.case_role(cases["RV-FIX"]), "fixture")
+        self.assertEqual(coverage_sources.case_role(cases["RV-OLD"]), "case")
+
+    def test_at97_outer_cases_replace_the_fixture_in_population(self):
+        pop = {e["id"]: e for e in coverage_sources.population(ROOT)}
+        want = {
+            "REQ-WP-03": ["RV-WP03", "RV-WP46"],
+            "REQ-WP-05": ["RV-WP04", "RV-WP33"],
+            "REQ-WP-08": ["RV-WP03", "RV-WP46"],
+            "REQ-WP-15": ["RV-WP04", "RV-WP21"],
+            "REQ-WP-64": ["RV-WP32", "RV-WP33"],
+        }
+        for rid, ids in want.items():
+            self.assertEqual(sorted(pop[rid]["e2e"]), sorted(ids), rid)
+            self.assertNotIn("RV-OI1", pop[rid]["e2e"], rid)
+        cases = coverage_sources.cases_json(ROOT)
+        for cid, tag in (("RV-WP04", "E2E-WP-04"), ("RV-WP46", "E2E-WP-46"), ("RV-WP33", "E2E-WP-33")):
+            self.assertIn(tag, cases[cid]["refs"], cid)
+        self.assertEqual(coverage_lock.pass_debt_problems(ROOT), [])  # now ⊆ debt：改指不新增債
+
+    def test_at105_a_long_without_designed_wait_and_not_in_debt_is_red(self):
+        root = self._root([], {"RV-L": {"refs": []}})
+        meta = _meta_of({"RV-L": {"kind": "long", "designed": None}})
+        self.assertTrue(any("RV-L" in p and "未宣告 DESIGNED_WAIT_SECONDS" in p for p in coverage_lock.long_decl_problems(root, meta)))
+        root2 = self._root([], {"RV-L": {"refs": []}}, debt=["RV-L"])
+        self.assertEqual(coverage_lock.long_decl_problems(root2, meta), [])  # 住債表者不紅
+
+    def test_at105_b_designed_wait_30_is_red(self):
+        root = self._root([], {"RV-L": {"refs": []}})
+        bad = coverage_lock.long_decl_problems(root, _meta_of({"RV-L": {"kind": "long", "designed": 30}}))
+        self.assertTrue(any("RV-L" in p and "DESIGNED_WAIT_SECONDS=30" in p for p in bad), bad)
+
+    def test_at105_c_debt_cannot_keep_a_case_downgraded_to_normal(self):
+        root = self._root([], {"RV-N": {"refs": []}}, debt=["RV-N"])
+        bad = coverage_lock.long_decl_problems(root, _meta_of({"RV-N": {"kind": "normal", "designed": None}}))
+        self.assertTrue(any("RV-N" in p and "min_wall_decl_debt" in p for p in bad), bad)
+
+    def test_at105_d_wake_cases_declare_designed_wait_and_px49_is_normal(self):
+        for cid, wall in (("RV-PX26", 270), ("RV-PX27", 270)):
+            meta = coverage_sources.case_meta(cid)
+            self.assertEqual((meta["kind"], meta["designed"], meta["min_wall"]), ("long", 300, wall), cid)
+        self.assertEqual(coverage_sources.case_meta("RV-PX49")["kind"], "normal")
+
+    def test_at105_e_population_never_names_the_fixture(self):
+        for e in coverage_sources.population(ROOT):
+            for fid in coverage_sources.fixture_ids(ROOT):
+                self.assertNotIn(fid, e.get("e2e", []), e["id"])
+        self.assertIn("RV-OI1", coverage_sources.fixture_ids(ROOT))
 
 
 class DriverCoverageHook(unittest.TestCase):

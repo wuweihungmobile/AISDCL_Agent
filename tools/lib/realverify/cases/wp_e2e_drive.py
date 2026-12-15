@@ -166,6 +166,164 @@ def rv_wp25(ctx: CaseContext) -> None:
     ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
 
 
+# ───────────────────────── E2E-WP-03／04／05／46：驅動器外層載具（真排程觸發 run-driver；r5 REQ-WP-103／104） ─────────────────────────
+_WAIT_TRIGGER_S = 480  # 排程器真觸發＋驅動器跑完的上界（一次性排程約 now＋1～2 分；retry_backoff 3 分）
+
+
+def _wait_events(sb, item: str, pred, timeout_s: float = _WAIT_TRIGGER_S, poll_s: float = 2.0) -> list[dict]:
+    """輪詢沙盒 OIR 帳本，直到該項事件滿足 `pred(events)`；逾時回最後一次事件（呼叫端斷言）。"""
+    end = time.monotonic() + timeout_s
+    evs = _events_of(sb, item)
+    while time.monotonic() < end:
+        evs = _events_of(sb, item)
+        if pred(evs):
+            break
+        time.sleep(poll_s)
+    return evs
+
+
+def _open_item(sb, kind: str, check: dict, extra: tuple[str, ...] = ()) -> str:
+    o = oi(sb, "open", "--title", "沙盒外層載具列", "--source", "docs/01_requirements/src.md", "--scope", "REQ-X", "--kind", kind,
+           "--check", json.dumps(check), *extra, "--by", "human")
+    m = re.search(r"(OI-\d{8}-\d{3})", o.stdout + o.stderr)
+    if o.returncode != 0 or m is None:
+        raise AssertionError(f"立案失敗 rc={o.returncode} {o.stdout[-200:]}{o.stderr[-200:]}")
+    d = oi(sb, "drive", m[1])
+    if d.returncode != 0 or "OPENITEMS_DRIVE=ok" not in d.stdout:
+        raise AssertionError(f"drive 失敗 rc={d.returncode} {d.stdout[-300:]}{d.stderr[-300:]}")
+    return m[1]
+
+
+def _attempts(evs: list[dict]) -> list[dict]:
+    return [e for e in evs if e["ev"] == "attempt"]
+
+
+@case("RV-WP03", "workprogress", refs=("E2E-WP-03",), sched=True)
+def rv_wp03(ctx: CaseContext) -> None:
+    """E2E-WP-03：沙盒 OIR 一列 auto（check＝RV-L1），真排程觸發 `run-driver`。執行中取樣一次（`start` 已落、尚無 attempt）：
+    排程器該工作 NextRunTime 為空、`openitems list` 仍判 driven；結束後帳本有 attempt(pass)＋close、證據引沙盒結果帳 RV-L1 pass 列、一次性排程已自刪。"""
+    if os.name != "nt":
+        raise EnvMissing("真 schtasks 載具只在 Windows")
+    sb = ctx.sandbox(probe_hooks=False)
+    prefix = _drive_setup(ctx, sb)
+    try:
+        item = _open_item(sb, "auto", {"realverify": "RV-L1"})
+        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "start" for x in e) or bool(_attempts(e)))
+        if not _attempts(evs):  # 取樣窗：已 start、尚無 attempt
+            live = _prefix_tasks(prefix)
+            lst = oi(sb, "list").stdout
+            ctx.check(not any(live.values()) and re.search(re.escape(item) + r".*driven", lst) is not None and "undriven" not in lst.split(item)[-1].split("\n")[0],
+                      f"執行中應 NextRunTime 為空且 list 判 driven：{live} / {lst[-300:]}")
+            ev(ctx, "driven_during_run", f"start 已落、尚無 attempt 時取樣：排程 NextRunTime 為空、list 判 driven（{item}）")
+        else:
+            ev(ctx, "driven_during_run", f"驅動器在首次輪詢前已跑完（{item}）；取樣窗被錯過，僅憑帳本事件序判 driven→attempt")
+        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "close" for x in e))
+        att, closes = _attempts(evs), [e for e in evs if e["ev"] == "close"]
+        ctx.check(att and att[-1].get("result") == "pass" and closes, f"應 attempt(pass)＋close：{[(e['ev'], e.get('result')) for e in evs]}（額度讓路時為 ENV，非功能失敗）")
+        led = (sb.root / "docs" / "06_quality" / "RealVerify_Result_Ledger.md")
+        ctx.check(led.is_file() and "RV-L1" in led.read_text(encoding="utf-8") and "RV-L1" in json.dumps(closes[-1], ensure_ascii=False), "close 證據應引沙盒結果帳 RV-L1 pass 列")
+        ev(ctx, "close_cites_ledger", f"close 證據引 RV-L1 帳列：{json.dumps(closes[-1].get('evidence', ''), ensure_ascii=False)[:160]}")
+        time.sleep(5)
+        ctx.check(not _prefix_tasks(prefix), f"一次性排程應自刪：{_prefix_tasks(prefix)}")
+        ev(ctx, "task_self_deleted", "觸發完成後前綴排程 0 殘留")
+    finally:
+        left = _disarm_prefix(prefix)
+    ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
+
+
+rv_wp03.CARRIER, rv_wp03.ASSERTS = "S＋R", ("driven_during_run", "close_cites_ledger", "task_self_deleted")
+
+
+@case("RV-WP04", "workprogress", refs=("E2E-WP-04", "REQ-WP-05", "REQ-WP-15", "REQ-WP-103", "REQ-WP-104"), sched=True)
+def rv_wp04(ctx: CaseContext) -> None:
+    """E2E-WP-04 外層案例：沙盒 auto 列 check＝必敗夾具 RV-OI1（`role=fixture`），真排程兩次（重排間隔 3 分）：第 1 次 attempt(fail)＋新 drive；
+    第 2 次 escalated；之後真 `claude -p` 於沙盒的 SessionStart 簡報含該 id。外層成立即 PASS（內層夾具維持必敗）。"""
+    if os.name != "nt":
+        raise EnvMissing("真 schtasks 載具只在 Windows")
+    sb = ctx.sandbox(probe_hooks=False)
+    prefix = _drive_setup(ctx, sb)
+    try:
+        item = _open_item(sb, "auto", {"realverify": "RV-OI1"})
+        evs = _wait_events(sb, item, lambda e: len(_attempts(e)) >= 1)
+        a1 = _attempts(evs)
+        ctx.check(a1 and a1[0].get("result") == "fail", f"第 1 次應 attempt(fail)：{[(e['ev'], e.get('result'), e.get('reason')) for e in evs]}")
+        drives = [e for e in evs if e["ev"] == "drive"]
+        ctx.check(len(drives) >= 2 and drives[-1]["task"] != drives[0]["task"], f"第 1 次失敗後應重排新 drive：{[d['task'] for d in drives]}")
+        ev(ctx, "first_fail_redrive", f"attempt#1 fail；新 drive {drives[-1]['task']}")
+        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "escalate" for x in e))
+        esc = [e for e in evs if e["ev"] == "escalate"]
+        ctx.check(len(_attempts(evs)) == 2 and esc, f"第 2 次失敗應 escalate：{[(e['ev'], e.get('result')) for e in evs]}")
+        ev(ctx, "escalated", f"attempt×{len(_attempts(evs))} 後 escalate reason={esc[-1].get('reason')}")
+        sb.add_repo_hook("SessionStart", ".claude/hooks/context_budget_guard.py")
+        r = ctx.run_claude(sb, "Reply with exactly: ok", timeout_s=150)
+        ctx.check(r.rc == 0, f"真 claude -p rc={r.rc} {r.stderr[:200]}")
+        raw = ctx.transcript(sb).path.read_text(encoding="utf-8", errors="replace")
+        ctx.check(item in raw, f"SessionStart 簡報應含 escalated 項 {item}")
+        ev(ctx, "briefing_has_id", f"真 claude -p 的 SessionStart 簡報含 {item}")
+    finally:
+        left = _disarm_prefix(prefix)
+    ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
+
+
+rv_wp04.CARRIER, rv_wp04.ASSERTS = "S＋C＋R", ("first_fail_redrive", "escalated", "briefing_has_id")
+
+
+@case("RV-WP05", "workprogress", refs=("E2E-WP-05",), sched=True)
+def rv_wp05(ctx: CaseContext) -> None:
+    """E2E-WP-05：沙盒 observe 列 due＝現在，argv＝`waste_census --switch-metrics`；真排程觸發 ⇒ close，證據含量測輸出（路徑／內容）。"""
+    if os.name != "nt":
+        raise EnvMissing("真 schtasks 載具只在 Windows")
+    sb = ctx.sandbox(probe_hooks=False)
+    prefix = _drive_setup(ctx, sb)
+    try:
+        due = (datetime.now().astimezone() - timedelta(minutes=1)).isoformat(timespec="seconds")
+        check = {"argv": [PY, str(REPO / "tools" / "probe" / "waste_census.py"), "--switch-metrics"], "pass": "regex:."}
+        item = _open_item(sb, "observe", check, ("--due", due))
+        evs = _wait_events(sb, item, lambda e: any(x["ev"] in ("close", "escalate") for x in e) or bool(_attempts(e)))
+        att = _attempts(evs)
+        ctx.check(att and att[-1].get("result") == "pass", f"observe 應 attempt(pass)：{[(e['ev'], e.get('result'), e.get('reason')) for e in evs]}")
+        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "close" for x in e), timeout_s=60)
+        closes = [e for e in evs if e["ev"] == "close"]
+        ctx.check(bool(closes) and str(closes[-1].get("evidence", "")).strip() != "", f"close 應帶量測輸出證據：{closes}")
+        ev(ctx, "close_has_metrics", f"observe 經真排程觸發 close；證據={str(closes[-1].get('evidence'))[:160]}")
+    finally:
+        left = _disarm_prefix(prefix)
+    ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
+
+
+rv_wp05.CARRIER, rv_wp05.ASSERTS = "S＋R", ("close_has_metrics",)
+
+
+@case("RV-WP46", "workprogress", refs=("E2E-WP-46", "REQ-WP-03", "REQ-WP-08", "REQ-WP-103", "REQ-WP-104"), sched=True)
+def rv_wp46(ctx: CaseContext) -> None:
+    """E2E-WP-46 外層案例：真排程觸發 run-driver（check＝夾具 RV-OI1）；`start` 一落立即 `taskkill /T /F` 殺驅動器行程樹（等同關機）⇒
+    帳本末列為 start、`openitems list` 立即判 undriven(run_died)（r5 修訂：不等預算）。"""
+    if os.name != "nt":
+        raise EnvMissing("真 schtasks 載具只在 Windows")
+    sb = ctx.sandbox(probe_hooks=False)
+    prefix = _drive_setup(ctx, sb)
+    try:
+        item = _open_item(sb, "auto", {"realverify": "RV-OI1"})
+        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "start" for x in e), poll_s=0.3)
+        starts = [e for e in evs if e["ev"] == "start"]
+        ctx.check(bool(starts), "排程器應已真觸發 run-driver（帳本有 start）")
+        pid = starts[-1].get("pid")
+        ctx.check(isinstance(pid, int) and pid > 0, f"start 應帶 pid：{starts[-1]}")
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, text=True, creationflags=_NOWIN)
+        time.sleep(1)
+        last = _events_of(sb, item)[-1]
+        ctx.check(last["ev"] == "start", f"殺後帳本末列應為 start（驅動器沒機會寫 attempt）：{last['ev']}")
+        lst = oi(sb, "list", "--verify").stdout
+        ctx.check("undriven(run_died)" in lst and item in lst, f"殺後 list 應立即判 undriven(run_died)：{lst[-400:]}")
+        ev(ctx, "run_died_detected", f"taskkill /T /F pid={pid} 後 list 判 undriven(run_died)、帳本末列 start（{item}）")
+    finally:
+        left = _disarm_prefix(prefix)
+    ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
+
+
+rv_wp46.CARRIER, rv_wp46.ASSERTS = "S＋R", ("run_died_detected",)
+
+
 # ───────────────────────── E2E-WP-35：AutoClaude 測試不污染 checkpoints ─────────────────────────
 @case("RV-WP35", "workprogress", refs=("E2E-WP-35", "REQ-WP-62"), long=True)
 def rv_wp35(ctx: CaseContext) -> None:

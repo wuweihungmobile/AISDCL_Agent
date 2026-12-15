@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from . import coverage_ledger as cl
+from . import coverage_lock as lock
 from . import coverage_sources as src
 from .sandbox import REPO
 
@@ -115,6 +116,7 @@ def check_problems(root: Path = REPO) -> list[str]:
             for i in white if next((e for e in pop if e.get("id") == i), {}).get("class") != white[i].get("class")]  # noqa: E501
     refs = {r for v in known.values() for r in v.get("refs", [])}
     out += [f"{t} 沒有任何案例的 refs 含它（REQ-WP-86）" for t in src.tcs_e2e_rows(root) if t not in refs]  # noqa: E501
+    out += lock.fixture_problems(root) + lock.long_decl_problems(root)
     out += cl.ledger_problems(root)
     table = Path(root) / src.TABLE_REL
     if not table.is_file():

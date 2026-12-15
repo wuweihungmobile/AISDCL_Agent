@@ -49,6 +49,16 @@ def cases_json(root: Path = REPO) -> dict:
     return read_json(root, CASES_REL).get("cases", {})
 
 
+def case_role(entry: dict) -> str:
+    """案例物件的 `role`（REQ-WP-103）；缺省＝`"case"`（一般案例）。"""
+    return str(entry.get("role") or "case")
+
+
+def fixture_ids(root: Path = REPO) -> list[str]:
+    """`cases.json` 內 `role=fixture` 的案例 id（結構上刻意必敗、只作內層被驅動物，不是任何 E2E 的載具）。"""  # noqa: E501
+    return sorted(k for k, v in cases_json(root).items() if case_role(v) == "fixture")
+
+
 # ------------------------------------------------------------------ TCS-WorkProgress
 def tcs_req_wp(root: Path = REPO) -> list[str]:
     """本檔全部 REQ-WP-nn（依出現序、去重）。"""

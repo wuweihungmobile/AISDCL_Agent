@@ -128,6 +128,51 @@ def wall_problems(root: Path, floor: dict[str, int], head_params: dict | None = 
     return out
 
 
+def fixture_problems(root: Path = REPO) -> list[str]:
+    """REQ-WP-103 夾具鎖：(a) 夾具 id 不得出現在母體任何條目的 `e2e` 欄；(b) 夾具的 `refs` 必須為空。"""  # noqa: E501
+    known = src.cases_json(root)
+    out: list[str] = []
+    for cid in src.fixture_ids(root):
+        out += [f"夾具 {cid} 出現在母體條目 {e.get('id')} 的 e2e 欄（夾具不是任何 E2E 的載具，REQ-WP-103）"  # noqa: E501
+                for e in src.population(root) if cid in e.get("e2e", [])]
+        if known[cid].get("refs"):
+            out.append(f"夾具 {cid} 的 refs 必須為空（現為 {list(known[cid]['refs'])}，REQ-WP-103）")  # noqa: E501
+    return out
+
+
+#: REQ-WP-111：標 long／soak 必須有的設計等待下限（秒）
+MIN_DESIGNED_WAIT_SECONDS = 60
+#: REQ-WP-111 之前就已宣告 `MIN_WALL_SECONDS`（真等待 185～1850 秒）、尚未補 `DESIGNED_WAIT_SECONDS` 的 long 案例；  # noqa: E501
+#: 只縮不增（補宣告後必須自此移除，否則鎖紅）。待 PZ 評估是否併入 `coverage_params.json`。
+DESIGNED_DECL_LEGACY = frozenset({"RV-PX02", "RV-PX03", "RV-PX06", "RV-PX16"})
+
+
+def long_decl_problems(root: Path = REPO, meta_of=None) -> list[str]:
+    """REQ-WP-111 長宣告鎖 (i)：①long／soak 案例須宣告 `DESIGNED_WAIT_SECONDS ≥ 60`，未宣告者只准住
+    `min_wall_decl_debt`；②`min_wall_decl_debt` 內不得殘留已降為一般案例（非 long／soak）的案例（債只縮不增）。  # noqa: E501
+    `meta_of`＝案例中繼資料查詢（預設 `coverage_sources.case_meta`；合成測試注入）。"""  # noqa: E501
+    meta_of = meta_of or src.case_meta
+    debt = set(src.params(root).get("min_wall_decl_debt", []))
+    out: list[str] = []
+    for cid in sorted(src.cases_json(root)):
+        meta = meta_of(cid)
+        if not meta or meta.get("kind") not in ("long", "soak"):
+            continue
+        designed = meta.get("designed")
+        if designed is not None and cid in DESIGNED_DECL_LEGACY:
+            out.append(f"{cid} 已宣告 DESIGNED_WAIT_SECONDS，請自 DESIGNED_DECL_LEGACY 移除（債只縮不增）")  # noqa: E501
+        if designed is None:
+            if cid not in debt and cid not in DESIGNED_DECL_LEGACY:
+                out.append(f"{cid}（{meta['kind']}）未宣告 DESIGNED_WAIT_SECONDS，也不在 min_wall_decl_debt（REQ-WP-111）")  # noqa: E501
+        elif designed < MIN_DESIGNED_WAIT_SECONDS:
+            out.append(f"{cid}：DESIGNED_WAIT_SECONDS={designed} < {MIN_DESIGNED_WAIT_SECONDS}（沒有設計等待不得標 {meta['kind']}，REQ-WP-111）")  # noqa: E501
+    for cid in sorted(debt):
+        meta = meta_of(cid)
+        if meta and meta.get("kind") not in ("long", "soak"):
+            out.append(f"{cid} 已不是 long／soak，請自 min_wall_decl_debt 移除（債只縮不增，REQ-WP-111）")  # noqa: E501
+    return out
+
+
 def pass_debt_problems(root: Path = REPO) -> list[str]:
     """REQ-WP-84 棘輪：目前沒有 PASS 的 normal 條目 ⊆ `pass_debt`（只縮不增）。"""
     from . import coverage  # noqa: PLC0415

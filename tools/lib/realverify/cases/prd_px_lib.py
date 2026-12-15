@@ -225,8 +225,9 @@ _CASE_META: dict[str, tuple[str, tuple[str, ...], int | None]] = {}
 
 def px(case_id: str, carrier: str, asserts: tuple[str, ...], *, refs: tuple[str, ...] = (),
        long: bool = False, sched: bool = False, min_wall: int | None = None,
-       lease_minutes: int = 0):
+       lease_minutes: int = 0, designed: int | None = None):
     """登記 RV-PX 案例並把 TCS §10.3 附錄的 `CARRIER`／`ASSERTS` 掛在函式上。
+`designed`＝long 案例的設計等待秒數（`DESIGNED_WAIT_SECONDS`，REQ-WP-111：標 long 必須有設計等待）。
 
 XX已以 `ev()` 寫出非空 `鍵=值` 證據，缺任何一鍵 ⇒ 判 fail。"""
     from . import case  # noqa: PLC0415
@@ -243,6 +244,8 @@ XX已以 `ev()` 寫出非空 `鍵=值` 證據，缺任何一鍵 ⇒ 判 fail。"
         wrapped.CARRIER = carrier
         wrapped.ASSERTS = asserts
         wrapped.MIN_WALL_SECONDS = min_wall
+        if designed is not None:
+            wrapped.DESIGNED_WAIT_SECONDS = designed
         _CASE_META[case_id] = (carrier, asserts, min_wall)
         return case(case_id, "prd_px", refs=refs, long=long, sched=sched,
                     lease_minutes=lease_minutes)(wrapped)

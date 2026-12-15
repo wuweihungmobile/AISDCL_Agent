@@ -97,6 +97,7 @@ def wake_chain(ctx: CaseContext, sb: Sandbox, *, notify: bool) -> dict:
         ctx.check(q.is_file() and len(json.loads(q.read_text(encoding="utf-8"))) == 1, "第一次投遞（無東西可救的 loud 告警）應入列失投佇列")
         out["queued"] = json.loads(q.read_text(encoding="utf-8"))
     _wait_until(reset.timestamp() + 125)  # reset＋skew（120 s）之後
+    out["waited_seconds"] = time.time() - ev_at.timestamp()  # 撞線記錄→等到 reset＋skew 的真實牆鐘等待（≥ 3 分＋125 秒）
     fresh_quota(sb)  # 刷新 TTL，免得 L0 零成本探針因快取過期而走付費探針
     seen: list = []
     stop = threading.Event()
@@ -128,7 +129,7 @@ def _after_ts(tp: Path, t: float) -> int:
     return n
 
 
-@px("RV-PX26", "S＋C＋R", ("resumed", "prepare_precheck", "notify_redelivered"), refs=("R112 REQ-W1/W3/W4/W5/W7",), long=True, sched=True)
+@px("RV-PX26", "S＋C＋R", ("resumed", "prepare_precheck", "notify_redelivered"), refs=("R112 REQ-W1/W3/W4/W5/W7",), long=True, sched=True, min_wall=270, designed=300)
 def px26(ctx: CaseContext) -> None:
     """施工圖 A5a（TCS:610）：撞線記錄（reset＝now＋3～4 分）→哨兵 arm_reset→到 reset＋skew 巡邏→探針→真 `claude -p -r --model haiku`；
     第一次通知投遞失敗（無東西可救的 loud 告警 ⇒ 失投佇列，`AUTOSDD_DESKTOP_NOTIFY=1`），下一次巡邏重投並寫出 delivered 憑證。"""
@@ -136,6 +137,7 @@ def px26(ctx: CaseContext) -> None:
     install_tools(sb)
     with park_cleanup(sb):
         o = wake_chain(ctx, sb, notify=True)
+        ev(ctx, "waits_seconds", f"{o['waited_seconds']:.0f}")  # REQ-WP-111：驅動器以此核對 DESIGNED_WAIT_SECONDS＝300
         evs = events(sb)
         names = [e["event"] for e in evs]
         res = [e for e in evs if e["event"] == "resumed"]
@@ -153,7 +155,7 @@ def px26(ctx: CaseContext) -> None:
         ev(ctx, "notify_redelivered", f"首投入列 {len(o['queued'])} 則（失投）→ notify_redelivered delivered=True rc={red[-1].get('rc')}")
 
 
-@px("RV-PX27", "S＋C", ("unattended_posture", "handback_visible", "relay_progress", "sentinel_rearmed"), refs=("R113 G1~G4",), long=True, sched=True)
+@px("RV-PX27", "S＋C", ("unattended_posture", "handback_visible", "relay_progress", "sentinel_rearmed"), refs=("R113 G1~G4",), long=True, sched=True, min_wall=270, designed=300)
 def px27(ctx: CaseContext) -> None:
     """施工圖 A6（TCS:611）：同 A26 的喚醒鏈。spawn 命令列含 `settings.unattended.json`；下一個真 `claude -p` 的 SessionStart 公告該 handback；
     RELAY 狀態依序前進；fire 後新排程 NextRunTime 非空。"""
@@ -161,6 +163,7 @@ def px27(ctx: CaseContext) -> None:
     install_tools(sb)
     with park_cleanup(sb):
         o = wake_chain(ctx, sb, notify=False)
+        ev(ctx, "waits_seconds", f"{o['waited_seconds']:.0f}")  # REQ-WP-111：驅動器以此核對 DESIGNED_WAIT_SECONDS＝300
         evs = events(sb)
         names = [e["event"] for e in evs]
         res = [e for e in evs if e["event"] == "resumed"]

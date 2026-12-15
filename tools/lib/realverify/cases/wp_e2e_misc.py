@@ -26,9 +26,9 @@ _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 # ───────────────────────────── RV-OI1：OIR 必敗夾具 ─────────────────────────────
-@case("RV-OI1", "workprogress", refs=("E2E-WP-04", "E2E-WP-33", "E2E-WP-46"))
+@case("RV-OI1", "workprogress", refs=())  # role=fixture（cases.json）：夾具不是任何 E2E 的載具，refs 必為空（REQ-WP-103）
 def rv_oi1(ctx: CaseContext) -> None:
-    """OIR 驅動器 E2E 的「必敗」check（E2E-WP-04／33／46 以沙盒 OIR 的 auto 列指向它）。
+    """OIR 驅動器 E2E 的「必敗」夾具（`role=fixture`）：外層案例 RV-WP04／46（與期 B 的 RV-WP33）在沙盒 OIR 的 auto 列指向它。
     只在驅動器環境（驅動器一律注入 `AUTOSDD_UNATTENDED=1`）執行時敗；其他情形判 ENV——
     絕不 PASS：PASS 會讓人誤以為「必敗夾具」有一筆綠色帳列可引。"""
     if not os.environ.get("AUTOSDD_UNATTENDED"):
