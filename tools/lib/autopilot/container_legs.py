@@ -2,13 +2,14 @@
 
 merge 在全套之後、ff 之前呼叫 `run_container_legs`：依這批變更觸發的 CI 單位
 （`cimap.triggered_units`，workflow 檔為唯一真相源）決定跑哪些容器腿：
-`ct:linux_unittests`（`linuxleg`，受影響測試檔）與 `ct:engine_bridge`（`engine_bridge_leg`，
-workflow 的 ruff＋pytest 逐字重跑）；並算出**本機未覆蓋單位**：
+`ct:linux_unittests`（`linuxleg`，受影響測試檔）、`ct:engine_bridge`（`engine_bridge_leg`，
+workflow 的 ruff＋pytest 逐字重跑）、`ct:agentconsole_backend`（`backend_leg`，Gradle build）；
+並算出**本機未覆蓋單位**：
 
 - 單位的執行者是 `none:*`（本機沒有執行者：macOS 主機等）⇒ 未覆蓋；
 - 單位的執行者是 `ct:*` 但該腿沒有真的跑（docker 缺席、建置失敗、sidecar 起不來、模式 off…）
   ⇒ 未覆蓋；
-- 尚未實作的容器腿（`ct:agentconsole_backend`）⇒ 未覆蓋，不得靜默當成已驗。
+- backend 腿（`ct:agentconsole_backend`，`backend_leg`）同理：沒真的跑＝未覆蓋。
 
 未覆蓋單位進 `MERGE_VERDICT=` 末行 `uncovered=<n>`（恆有）與 `uncovered_units=<逗號串>`，
 並在 stderr 出聲。結果物件與 `linuxleg.LegResult` 同介面（`fields`／`blocks`／`tail`／`label`），
@@ -23,10 +24,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cimap, engine_bridge_leg, outcome
+from . import backend_leg, cimap, engine_bridge_leg, outcome
 from . import linuxleg as ll
 
 _LINUX_ID, _BRIDGE_ID = "ct:linux_unittests", "ct:engine_bridge"
+_BACKEND_ID = "ct:agentconsole_backend"
 
 
 def ran(res: ll.LegResult | None) -> bool:
@@ -93,6 +95,12 @@ def run_container_legs(
         )
         out.legs.append(bridge)
         results[_BRIDGE_ID] = bridge
+    if _BACKEND_ID in wanted:
+        backend = backend_leg.run_leg(
+            clone, mode=backend_leg.resolve_mode(env), runner=runner, guard=guard, **which_kw
+        )
+        out.legs.append(backend)
+        results[_BACKEND_ID] = backend
     for label, ids in units:
         for x in ids:
             if x.startswith("none:") or (x.startswith("ct:") and not ran(results.get(x))):

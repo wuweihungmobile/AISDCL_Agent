@@ -676,4 +676,12 @@
 
 收尾：沙盒 bare remote、clone、容器、映像以外的暫存一律放 `D:\tmp\`、用完即刪；映像保留（下次 merge 用）。
 
+### 10.5 SD 增修：WP-PD-3 容器腿落地（第 2b 棒 2026-12-15；只增不改）
+
+- (a) **映像缺席自動建置**：`linuxleg.run_leg` 缺標籤時 `build_image(capture=True)` 一次；建置可上網、**執行**仍 `--network none`；建置失敗＝skip `build_failed`＋stderr 末 30 行，計入 `uncovered`，不再有靜默 `no_image`（`auto_build=False` 才保留舊行為，僅測試用）。`REASONS` 增 `build_failed`／`workflow_unreadable`／`sidecar_failed`。
+- (b) **容器腿總成** `container_legs.run_container_legs`：依 `cimap.triggered_units` 觸發的執行者決定跑 `ct:linux_unittests`（`linuxleg`）、`ct:engine_bridge`（`engine_bridge_leg`）、`ct:agentconsole_backend`（`backend_leg`）；某單位的 `ct:*` 執行者沒真的跑（skip 且非 `no_affected`）或執行者為 `none:*` ⇒ 該單位入 `uncovered`；對應表讀不到＝`cimap/unreadable` 也入 `uncovered`。`merge` 末行：任何腿結局型別都補 `uncovered=0`（`merge.py` 的 `setdefault`），容器總成照實印 `uncovered_units`。
+- (c) **engine-bridge 腿**（AT-CI-12-1）：ruff／pytest 步驟、PG 映像與 env 逐字取自 workflow（`engine_bridge_leg.read_spec`）；PG sidecar 在 `--internal` 私網，測試容器 `--network container:<pg>`，來源以候選 clone 的 `git archive HEAD` 解到 tmpfs（`cp -a` 整棵經 Windows 綁定掛載 5 分鐘以上，實測棄用）；預設 `gate`（`AUTOSDD_ENGINE_BRIDGE_LEG_MODE`）。映像 `tools/act/Dockerfile.engine_bridge_leg`，標籤＝`autosdd-engine-bridge-leg:<Dockerfile＋兩份 pyproject 內容 sha12>`。
+- (d) **backend 腿**（AT-CI-12-2 取「可行」支）：實測 Gradle 容器掛 docker.sock＋`host.docker.internal` 跑 Testcontainers，2583 測試、牆鐘 7 分 39 秒（輸出座標見 SD 報告 `ci_detect_gap_2b_report.md`）；`ct:agentconsole_backend` 保留，不登記 `none:no_local_toolchain`。本腿**執行期有網路**（Gradle 依賴；CI 同）且掛 docker.sock（容器可操作本機 Docker），故預設 `observe`（`AUTOSDD_BACKEND_LEG_MODE`），來源只以唯讀 tar 掛入。
+- (e) `autopilot.py linux-image build` 同時預建 Linux 與 engine-bridge 兩映像，末行 `LINUX_IMAGE_VERDICT=<s> tag=<t> engine_bridge=<s> engine_bridge_tag=<t>`；任一非 built／exists 則 rc 1。
+- (f) 對應測試（`tools/tests/test_autopilot_merge.py`）：`EngineBridgeLegTest`（AT-CI-12-1、MU-PD-9）、`BackendLegTest`（AT-CI-12-2）、`ContainerLegsAndUncoveredTest`（AT-CI-11-2／11-3、MU-PD-7／8）。
 ### 10.4 修復不留後遺症三問：同 APD §22.6。

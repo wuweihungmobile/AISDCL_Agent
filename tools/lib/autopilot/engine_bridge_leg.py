@@ -45,10 +45,14 @@ CONTEXT_FILES = (
 TIMEOUT_SECONDS = 1500  # 與 workflow 的 timeout-minutes: 25 同量級
 READY_SECONDS = 90
 _PASSED = re.compile(r"(\d+) passed")
+# 來源＝候選 clone 的 HEAD 淺複製（與 CI checkout 同構：有 .git、無未追蹤檔；有些測試要 git
+# 倉庫）；實測 5 秒，`cp -a` 整棵（3.2 萬檔）走 Windows 綁定掛載要 5 分鐘以上，故不用 cp。
+# venv：conftest 在 sys.executable 旁找 aisdlc-mock-claude，所以腳本要裝進以 system-site 疊出的 venv
 _SETUP = (
-    "set -e; mkdir -p /tmp/w /tmp/home; cp -a /src/. /tmp/w/; cd /tmp/w; "
-    'export PATH="$HOME/.local/bin:$PATH"; '
-    "python -m pip install --quiet --user --disable-pip-version-check --no-deps "
+    "set -e; mkdir -p /tmp/w /tmp/home; git clone -q --depth 1 file:///src /tmp/w; cd /tmp/w; "
+    "python -m venv --system-site-packages /tmp/venv; "
+    'export PATH="/tmp/venv/bin:$PATH"; '
+    "python -m pip install --quiet --disable-pip-version-check --no-deps "
     "--no-build-isolation -e AgentConsole/engine-bridge -e AutoClaude; "
     'aisdlc-mock-claude --version; bash -c "$1"; exec bash -c "$2"'
 )
@@ -156,7 +160,7 @@ def container_argv(tag: str, clone: Path, spec: Spec, name: str, pg_name: str) -
     }
     flat = [x for k, v in envs.items() for x in ("-e", f"{k}={v}")]
     return [
-        "docker", "run", "--rm", "--name", name,
+        "docker", "run", "--rm", "--init", "--name", name,
         "--network", f"container:{pg_name}",
         "--user", "1000:1000",
         "-v", f"{clone}:/src:ro",

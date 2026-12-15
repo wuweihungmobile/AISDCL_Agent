@@ -21,8 +21,8 @@ from unittest import mock
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
-from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import (  # noqa: E402
+    backend_leg,
     childenv,
     cimap,
     container_legs,
@@ -30,6 +30,7 @@ from lib.autopilot import (  # noqa: E402
     linuxleg,
     outcome,
 )
+from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import merge as mg  # noqa: E402
 
 LEDGER = "docs/06_quality/AutoSDD_Defect_Log.md"
@@ -1598,6 +1599,77 @@ class EngineBridgeLegTest(unittest.TestCase):
             engine_bridge_leg.image_tag(_REPO), builds[0][builds[0].index("-t") + 1]
         )
 
+
+class FakeBackendDocker(FakeDocker):
+    """backend 腿的假 docker／git：`git archive` 落一個 tar 檔；`docker pull` 可設失敗。"""
+
+    def __call__(self, argv, **kw):
+        if argv[:1] == ["git"] and "archive" in argv:
+            Path(argv[argv.index("-o") + 1]).write_bytes(b"tar")
+            self.calls.append(list(argv))
+            return _cp(0)
+        if argv[:2] == ["docker", "pull"]:
+            self.calls.append(list(argv))
+            return _cp(int(self.cfg.get("pull_rc", 0)))
+        return super().__call__(argv, **kw)
+
+class BackendLegTest(unittest.TestCase):
+    """REQ-AP-CI-12 AT-CI-12-2：backend 容器腿（可行性實測後接上）；受測
+    `tools/lib/autopilot/backend_leg.py`。docker 以 `runner` 縫假造；真跑數字見交卷報告。"""
+
+    @staticmethod
+    def _fake(**cfg: object) -> FakeDocker:
+        return FakeBackendDocker(**{"run": _cp(0, "BUILD SUCCESSFUL in 7m\n"), **cfg})
+
+    def _run(self, fake, **kw):
+        args = {"runner": fake, "which": lambda _n: "docker", "guard": lambda body: body()}
+        args.update(kw)
+        return backend_leg.run_leg(_REPO, **args)
+
+    def test_spec_comes_from_workflow_and_argv_shape(self) -> None:
+        """指令、工作目錄、JDK 版本逐字取自 workflow；docker.sock＋唯讀 tar；不掛原始碼目錄。"""
+        image, workdir, cmd = backend_leg.read_spec(_REPO)
+        self.assertEqual((image, workdir), ("eclipse-temurin:21-jdk", "AgentConsole/backend"))
+        self.assertTrue(cmd.startswith("sh gradlew clean build"))
+        fake = self._fake()
+        res = self._run(fake)
+        self.assertEqual((res.value, res.name), ("ok", "agentconsole_backend"), res)
+        run = next(c for c in fake.calls if c[:2] == ["docker", "run"])
+        self.assertIn(cmd, run)
+        self.assertIn("/var/run/docker.sock:/var/run/docker.sock", run)
+        self.assertTrue(any(a.endswith(":/src.tar:ro") for a in run))
+        self.assertFalse([a for a in run if a.endswith(":/src:ro")], "不掛來源目錄")
+        self.assertEqual(res.fields()["agentconsole_backend"], "ok")
+
+    def test_skip_reasons_and_red_never_green(self) -> None:
+        cases = {
+            "docker_absent": ({}, {"which": lambda _n: None}),
+            "non_linux_capable": ({"os": "windows"}, {}),
+            "mode_off": ({}, {"mode": "off"}),
+            "build_failed": ({"image_rc": 1, "pull_rc": 1}, {}),
+            "no_tests": ({"run": _cp(0, "nothing\n")}, {}),
+        }
+        for want, (cfg, kw) in cases.items():
+            with self.subTest(want):
+                res = self._run(self._fake(**cfg), **kw)
+                self.assertEqual((res.value, res.reason), ("skip", want), res)
+                self.assertIn(res.reason, linuxleg.REASONS)
+        red = self._run(self._fake(run=_cp(1, "BUILD FAILED\n")))
+        self.assertEqual(red.value, "red")
+        self.assertFalse(red.blocks, "預設 observe：紅不擋 ff")
+        self.assertTrue(self._run(self._fake(run=_cp(1, "x")), mode="gate").blocks)
+        self.assertEqual(backend_leg.resolve_mode({}), "observe")
+
+    def test_container_legs_runs_backend_only_when_triggered(self) -> None:
+        """backend 路徑變更 ⇒ 多一條 backend 腿；其單位在腿真跑後不再算未覆蓋。"""
+        fake = self._fake(changed="AgentConsole/backend/x.java")
+        with mock.patch.object(engine_bridge_leg.time, "sleep", lambda _s: None):
+            res = container_legs.run_container_legs(
+                _REPO, "b", "t", env={}, runner=fake, which=lambda _n: "docker",
+                guard=lambda body: body(),
+            )  # fmt: skip
+        self.assertIn("agentconsole_backend", [r.name for r in res.legs])
+        self.assertNotIn("agentconsole-ci/backend", res.uncovered)
 
 class ContainerLegsAndUncoveredTest(unittest.TestCase):
     """REQ-AP-CI-11（AT-CI-11-2／11-3、MU-PD-7／8）：容器腿總成、`uncovered` 末行鍵、自動建置。
