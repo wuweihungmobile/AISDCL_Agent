@@ -250,11 +250,14 @@ def rv_wp04(ctx: CaseContext) -> None:
     ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
     try:
         item = _open_item(sb, "auto", {"realverify": "RV-OI1"})
-        evs = _wait_events(sb, item, lambda e: len(_attempts(e)) >= 1)
+        # attempt 先落帳、之後才重排新 drive（driver_run 的 fail 路徑）：等兩者都在，免得讀到中間態
+        evs = _wait_events(sb, item, lambda e: len(_attempts(e)) >= 1 and sum(x["ev"] == "drive" for x in e) >= 2)
         a1 = _attempts(evs)
         ctx.check(a1 and a1[0].get("result") == "fail", f"第 1 次應 attempt(fail)：{[(e['ev'], e.get('result'), e.get('reason')) for e in evs]}")
         drives = [e for e in evs if e["ev"] == "drive"]
-        ctx.check(len(drives) >= 2 and drives[-1]["task"] != drives[0]["task"], f"第 1 次失敗後應重排新 drive：{[d['task'] for d in drives]}")
+        logs = " | ".join(p.read_text(encoding="utf-8", errors="replace")[-300:] for p in sb.home.rglob("driver_*.log"))
+        ctx.check(len(drives) >= 2 and drives[-1]["task"] != drives[0]["task"],
+                  f"第 1 次失敗後應重排新 drive：{[d['task'] for d in drives]}；事件={[(e['ev'], e.get('result'), e.get('reason')) for e in evs]}；驅動器日誌={logs}")
         ev(ctx, "first_fail_redrive", f"attempt#1 fail；新 drive {drives[-1]['task']}")
         evs = _wait_events(sb, item, lambda e: any(x["ev"] == "escalate" for x in e))
         esc = [e for e in evs if e["ev"] == "escalate"]
