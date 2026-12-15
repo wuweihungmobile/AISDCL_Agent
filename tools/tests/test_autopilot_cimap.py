@@ -227,6 +227,49 @@ class CommandsComeFromWorkflowTest(unittest.TestCase):
         self.assertTrue(any("-k" in argv for _, argv in win))
 
 
+class SmokeLegRunsWithoutPgLikeCiTest(unittest.TestCase):
+    """smoke 腿的環境要與 CI runner 一致（無 PG）。
+
+    WHY：2026-12-15 autopilot push 被擋——本機常駐 PG 被 AutoClaude conftest 自動偵測，撞上
+    workflow 逐字的 `--dist worksteal`，競態防護拒絕啟動；CI 端沒有 PG 永遠不會撞。
+    指令同 CI、環境不同 CI ＝ 本機假紅。"""
+
+    PG_VARS = {
+        "SD07_REAL_PG_E2E_ENABLED": "true",
+        "AUTOCLAUDE_TEST_PG_DSN": "postgresql://x",
+        "AUTOCLAUDE_DB_DSN": "postgresql://y",
+        "AUTOCLAUDE_PG_DSN": "postgresql://z",
+    }
+
+    def test_parity_env_drops_pg_and_disables_autodetect(self) -> None:
+        env = cimap.ci_parity_env({**self.PG_VARS, "KEEP_ME": "1"})
+        for k in self.PG_VARS:
+            self.assertNotIn(k, env)
+        self.assertEqual(env["AUTOCLAUDE_NO_PG_AUTODETECT"], "1")
+        self.assertEqual(env["KEEP_ME"], "1")
+
+    def test_leg_run_passes_the_parity_env_to_pytest(self) -> None:
+        seen: list[dict] = []
+
+        def fake_run(argv, cwd, env, check):  # noqa: ARG001
+            seen.append(env)
+            return subprocess.CompletedProcess(argv, 0)
+
+        orig_run, orig_env = cimap.subprocess.run, dict(cimap.os.environ)
+        cimap.subprocess.run = fake_run
+        cimap.os.environ.update(self.PG_VARS)
+        try:
+            self.assertEqual(cimap.leg_run(REPO_ROOT, "pp:autoclaude_smoke"), 0)
+        finally:
+            cimap.subprocess.run = orig_run
+            cimap.os.environ.clear()
+            cimap.os.environ.update(orig_env)
+        self.assertTrue(seen)
+        for env in seen:
+            self.assertEqual(env.get("AUTOCLAUDE_NO_PG_AUTODETECT"), "1")
+            self.assertFalse(set(self.PG_VARS) & set(env))
+
+
 class PrePushDoesNotHandCopyPathsTest(unittest.TestCase):
     """AT-CI-10-6：pre-push 的 leg 判準只剩前綴下限＋cimap；不再有第二份手寫 paths。"""
 

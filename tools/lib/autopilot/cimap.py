@@ -11,6 +11,7 @@ workflow 檔是唯一真相源——本檔**不手抄任何 paths**；只有「j
 from __future__ import annotations
 
 import ast
+import os
 import re
 import shlex
 import subprocess
@@ -278,6 +279,25 @@ def pytest_commands(root: Path, workflow: str, job: str) -> list[tuple[str, list
     return out
 
 
+# compat smoke 的 CI runner 沒有 PG（job 無 services、無 PG 環境變數）；本機常駐的 PG 會被
+# AutoClaude conftest 自動偵測並注入 DSN，再撞上 workflow 逐字的 `--dist worksteal` ⇒ conftest
+# 的 PG 競態防護（DEF-200-274 X1）以 UsageError 拒絕啟動。2026-12-15 autopilot push 實證。
+# 指令照 workflow 逐字跑，環境也要照 CI：關掉自動偵測、拿掉會讓 conftest 認定 PG 在場的變數。
+_NO_PG_ENV_DROP = (
+    "SD07_REAL_PG_E2E_ENABLED",
+    "AUTOCLAUDE_TEST_PG_DSN",
+    "AUTOCLAUDE_DB_DSN",
+    "AUTOCLAUDE_PG_DSN",
+)
+
+
+def ci_parity_env(base: dict[str, str]) -> dict[str, str]:
+    """compat smoke 腿的執行環境：與 CI runner 一樣沒有 PG。"""
+    env = {k: v for k, v in base.items() if k not in _NO_PG_ENV_DROP}
+    env["AUTOCLAUDE_NO_PG_AUTODETECT"] = "1"
+    return env
+
+
 def leg_run(root: Path, executor: str) -> int:
     """逐字執行 workflow 內該執行者對應的 pytest 步驟（目前只有 `pp:autoclaude_smoke`）。"""
     if executor != "pp:autoclaude_smoke":
@@ -288,9 +308,12 @@ def leg_run(root: Path, executor: str) -> int:
         print(f"[cimap] {_SMOKE_SOURCE} 內找不到 pytest 步驟（workflow 被改壞？）", file=sys.stderr)
         return 2
     rc = 0
+    env = ci_parity_env(dict(os.environ))
     for cwd, argv in cmds:
         shown = " ".join(shlex.quote(a) for a in argv)
-        print(f"[cimap] leg-run {executor}: (cd {cwd}) python -m {shown}")
-        r = subprocess.run([sys.executable, "-m", *argv], cwd=str(Path(root) / cwd), check=False)
+        print(f"[cimap] leg-run {executor}: (cd {cwd}) python -m {shown}（環境同 CI：無 PG）")
+        r = subprocess.run(
+            [sys.executable, "-m", *argv], cwd=str(Path(root) / cwd), env=env, check=False
+        )
         rc = rc or r.returncode
     return rc
