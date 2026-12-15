@@ -29,6 +29,7 @@ from lib.autopilot import (  # noqa: E402
     cifail,
     cimap,
     container_legs,
+    engine_bridge_leg,
     linuxleg,
     outcome,
     pushgate,
@@ -73,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--files-from", required=True, help="換行分隔的變更路徑檔；`-` 讀 stdin")
     lr = sub.add_parser("leg-run", help="逐字執行 workflow 內該執行者的 pytest 步驟")
     lr.add_argument("executor")
-    li = sub.add_parser("linux-image", help="Linux 腿容器映像（顯式建置；merge 期間不 build）")
+    li = sub.add_parser("linux-image", help="容器腿映像預建（Linux＋engine-bridge）")
     li.add_argument("action", choices=("build",))
     args = ap.parse_args(argv)
     root = _TOOLS.parent
@@ -89,8 +90,12 @@ def main(argv: list[str] | None = None) -> int:
     root = carrier.main_root(root)
     if args.cmd == "linux-image":
         status, tag = linuxleg.build_image(root)
-        print(f"LINUX_IMAGE_VERDICT={status} tag={tag or 'none'}")
-        return 0 if status in ("built", "exists") else 1
+        eb_status, eb_tag = engine_bridge_leg.build_image(root)
+        print(
+            f"LINUX_IMAGE_VERDICT={status} tag={tag or 'none'} "
+            f"engine_bridge={eb_status} engine_bridge_tag={eb_tag or 'none'}"
+        )
+        return 0 if {status, eb_status} <= {"built", "exists"} else 1
     if args.cmd == "merge":
         mode = linuxleg.resolve_mode(os.environ, force=args.linux_affected)
         res = _merge.merge(

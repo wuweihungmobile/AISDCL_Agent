@@ -2,7 +2,7 @@
 
 merge 在全套之後、ff 之前呼叫 `run_container_legs`：依這批變更觸發的 CI 單位
 （`cimap.triggered_units`，workflow 檔為唯一真相源）決定跑哪些容器腿：
-`ct:linux_unittests`（`linuxleg`，受影響測試檔）與 `ct:engine_bridge`（`engbridge_leg`，
+`ct:linux_unittests`（`linuxleg`，受影響測試檔）與 `ct:engine_bridge`（`engine_bridge_leg`，
 workflow 的 ruff＋pytest 逐字重跑）；並算出**本機未覆蓋單位**：
 
 - 單位的執行者是 `none:*`（本機沒有執行者：macOS 主機等）⇒ 未覆蓋；
@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cimap, engbridge_leg, outcome
+from . import cimap, engine_bridge_leg, outcome
 from . import linuxleg as ll
 
 _LINUX_ID, _BRIDGE_ID = "ct:linux_unittests", "ct:engine_bridge"
@@ -88,8 +88,8 @@ def run_container_legs(
     out.legs.append(linux)
     results: dict[str, ll.LegResult | None] = {_LINUX_ID: linux}
     if _BRIDGE_ID in wanted:
-        bridge = engbridge_leg.run_leg(
-            clone, mode=engbridge_leg.resolve_mode(env), runner=runner, guard=guard, **which_kw
+        bridge = engine_bridge_leg.run_leg(
+            clone, mode=engine_bridge_leg.resolve_mode(env), runner=runner, guard=guard, **which_kw
         )
         out.legs.append(bridge)
         results[_BRIDGE_ID] = bridge

@@ -380,6 +380,7 @@ def _run(
     leg = linux_leg(clone, head, new_tip) if linux_leg else None  # 5.5 Linux 腿（REQ-AP-CI-06）
     leg_kv = leg.fields() if leg else {}
     if leg:
+        leg_kv.setdefault(outcome.UNCOVERED_KEY, 0)  # 單腿結局型別亦恆印（TCS §10.0(d)）
         outcome.trace(home, branch=branch, step="linux_leg", **leg_kv)
         if leg.blocks:
             return done("red", [leg.tail], legs=leg.label, **leg_kv)

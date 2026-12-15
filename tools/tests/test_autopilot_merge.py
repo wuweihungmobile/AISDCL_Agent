@@ -24,6 +24,9 @@ sys.path.insert(0, str(_REPO / "tools" / "lib"))
 from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import (  # noqa: E402
     childenv,
+    cimap,
+    container_legs,
+    engine_bridge_leg,
     linuxleg,
     outcome,
 )
@@ -1284,7 +1287,7 @@ class LinuxLegTest(unittest.TestCase):
             "docker_absent": ({}, {"which": lambda _n: None}),
             "docker_absent ": ({"os": None}, {}),  # 引擎沒起來
             "non_linux_capable": ({"os": "windows"}, {}),
-            "no_image": ({"image_rc": 1}, {}),
+            "no_image": ({"image_rc": 1}, {"auto_build": False}),
             "no_affected": ({"changed": "README.md"}, {}),
             "mode_off": ({}, {"mode": "off"}),
             "no_tests": ({"run": _cp(0, "Ran 0 tests in 0.0s\n\nNO TESTS RAN\n")}, {}),
@@ -1416,7 +1419,7 @@ class LinuxLegTest(unittest.TestCase):
         self.assertEqual(names, ["suite", "suite", "guard_enter", "guard_exit"])
         self.assertTrue(all(held for _, held in events), "全部發生在 repo 鎖持有期間")
         self.assertIn("run", fake.docker_subcommands())
-        self.assertFalse({"pull", "build"} & set(fake.docker_subcommands()))
+        self.assertFalse({"pull", "build"} & set(fake.docker_subcommands()), "映像在＝不建")
         self.assertFalse(lock.exists(), "合入結束後鎖已釋放")
 
     def test_build_image_is_explicit_and_idempotent(self) -> None:
@@ -1460,8 +1463,225 @@ class LinuxLegTest(unittest.TestCase):
                 self.assertEqual(autopilot.main(argv), 0)
             self.assertEqual(seen["linux_leg"].keywords["mode"], want)
         for status, rc in (("built", 0), ("exists", 0), ("failed", 1), ("docker_absent", 1)):
-            with mock.patch.object(autopilot.linuxleg, "build_image", return_value=(status, "t:1")):
+            with (
+                mock.patch.object(autopilot.linuxleg, "build_image", return_value=(status, "t:1")),
+                mock.patch.object(
+                    autopilot.engine_bridge_leg, "build_image", return_value=("built", "e:1")
+                ),
+            ):
                 self.assertEqual(autopilot.main(["linux-image", "build"]), rc)
+        with (
+            mock.patch.object(autopilot.linuxleg, "build_image", return_value=("built", "t:1")),
+            mock.patch.object(
+                autopilot.engine_bridge_leg, "build_image", return_value=("failed", "e:1")
+            ),
+        ):
+            rc = autopilot.main(["linux-image", "build"])
+            self.assertEqual(rc, 1, "engine-bridge 映像失敗也紅")
+
+
+_REAL_MODULE = "tools/lib/autopilot/linuxleg.py"  # 真有測試檔 import 它（Linux 腿受影響檔非空）
+
+
+class FakeBridgeDocker(FakeDocker):
+    """engine-bridge 腿的假 docker：記錄每條 argv；可設 PG 就緒與測試容器結局。"""
+
+    def __init__(self, **cfg: object):
+        passed = _cp(0, "== 12 passed in 3.2s ==\n")
+        super().__init__(**{"ready": True, "build_rc": 0, "net_rc": 0, "run": passed, **cfg})
+
+    def __call__(self, argv, **kw):
+        sub = argv[1] if argv[0] == "docker" else ""
+        if sub == "build":
+            self.calls.append(list(argv))
+            return _cp(int(self.cfg["build_rc"]))
+        if sub == "network" and argv[2] == "create":
+            self.calls.append(list(argv))
+            return _cp(int(self.cfg["net_rc"]))
+        if sub == "exec":
+            self.calls.append(list(argv))
+            return _cp(0 if self.cfg["ready"] else 1)
+        if sub == "run" and "-d" in argv:
+            self.calls.append(list(argv))
+            return _cp(0)
+        return super().__call__(argv, **kw)
+
+
+def _bridge(tc: unittest.TestCase, fake: FakeDocker, **kw):
+    args = {"runner": fake, "which": lambda _n: "docker", "guard": lambda body: body()}
+    args.update(kw)
+    return engine_bridge_leg.run_leg(_REPO, **args)
+
+
+class EngineBridgeLegTest(unittest.TestCase):
+    """REQ-AP-CI-12（AT-CI-12-1、MU-PD-9）：engine-bridge 容器腿；受測
+    `tools/lib/autopilot/engine_bridge_leg.py`。docker 以 `runner` 縫假造；真容器腿由
+    realverify E2E-PD-4 與交卷報告的真跑輸出把關。"""
+
+    def setUp(self) -> None:
+        patcher = mock.patch.object(engine_bridge_leg.time, "sleep", lambda _s: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_commands_come_verbatim_from_workflow_not_hand_copied(self) -> None:
+        """AT-CI-12-1／MU-PD-9：容器內 ruff／pytest 指令＝workflow 文字；workflow 改，腿跟著改。"""
+        spec = engine_bridge_leg.read_spec(_REPO)
+        cmds = cimap.pytest_commands(_REPO, "agentconsole-ci", "engine-bridge")
+        self.assertTrue(cmds and "python -m pytest" in spec.pytest_run)
+        self.assertEqual(spec.ruff_run, "ruff check AgentConsole/engine-bridge")
+        argv = engine_bridge_leg.container_argv("img:1", Path("/c"), spec, "run", "pg")
+        self.assertIn(spec.pytest_run, argv)
+        self.assertIn(spec.ruff_run, argv)
+        self.assertIn("BRIDGE_TEST_DSN=postgresql://bridge:bridge@127.0.0.1:5432/bridge", argv)
+        root = Path(tempfile.mkdtemp(prefix="ap_ebwf_"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        wf = (_REPO / ".github/workflows/agentconsole-ci.yml").read_text(encoding="utf-8")
+        self.assertIn("--dist worksteal", wf)
+        _write(root, ".github/workflows/agentconsole-ci.yml", wf.replace("worksteal", "loadfile"))
+        self.assertIn("--dist loadfile", engine_bridge_leg.read_spec(root).pytest_run)
+
+    def test_argv_is_private_network_readonly_nonroot(self) -> None:
+        """PG sidecar 走 --internal 私網、測試容器共用其網路；來源唯讀、非 root、無 host 網路。"""
+        fake = FakeBridgeDocker()
+        res = _bridge(self, fake)
+        self.assertEqual((res.value, res.name), ("ok", "engine_bridge"), res)
+        net = next(c for c in fake.calls if c[1:3] == ["network", "create"])
+        self.assertIn("--internal", net)
+        pg = next(c for c in fake.calls if c[1] == "run" and "-d" in c)
+        self.assertEqual(pg[pg.index("--network") + 1], net[-1])
+        run = next(c for c in fake.calls if c[1] == "run" and "-d" not in c)
+        self.assertTrue(run[run.index("--network") + 1].startswith("container:"))
+        self.assertNotIn("host", run)
+        self.assertTrue(next(a for a in run if a.endswith(":/src:ro")))
+        self.assertNotEqual(run[run.index("--user") + 1].split(":")[0], "0")
+        self.assertEqual(res.fields()["engine_bridge"], "ok")
+        img = res.fields()["engine_bridge_img"]
+        self.assertRegex(img, r"^autosdd-engine-bridge-leg:[0-9a-f]{12}$")
+        cleaned = [c for c in fake.calls if c[1] in ("rm", "network") and "rm" in c[1:3]]
+        self.assertEqual(len(cleaned), 2, "容器／PG 與私網都要清")
+
+    def test_skip_reasons_and_red_never_green(self) -> None:
+        """前置不齊＝skip＋原因；0 passed＝skip；pytest 非 0＝red；gate 紅擋 ff。"""
+        cases = {
+            "docker_absent": ({}, {"which": lambda _n: None}),
+            "non_linux_capable": ({"os": "windows"}, {}),
+            "mode_off": ({}, {"mode": "off"}),
+            "sidecar_failed": ({"ready": False}, {}),
+            "build_failed": ({"image_rc": 1, "build_rc": 1}, {}),
+            "no_image": ({"image_rc": 1}, {"auto_build": False}),
+            "no_tests": ({"run": _cp(0, "no tests ran\n")}, {}),
+        }
+        for want, (cfg, kw) in cases.items():
+            with self.subTest(want), mock.patch.object(
+                engine_bridge_leg, "READY_SECONDS", 0 if want == "sidecar_failed" else 90
+            ):
+                res = _bridge(self, FakeBridgeDocker(**cfg), **kw)
+                self.assertEqual((res.value, res.reason), ("skip", want), res)
+                self.assertIn(res.reason, linuxleg.REASONS)
+        red = _bridge(self, FakeBridgeDocker(run=_cp(1, "1 failed, 3 passed\n")))
+        self.assertEqual(red.value, "red")
+        self.assertIn("1 failed", red.tail)
+        self.assertTrue(red.blocks, "預設 gate：紅擋 ff")
+        self.assertEqual(engine_bridge_leg.resolve_mode({}), "gate")
+        self.assertFalse(_bridge(self, FakeBridgeDocker(run=_cp(1, "x")), mode="observe").blocks)
+
+    def test_missing_image_is_built_once_then_runs_offline(self) -> None:
+        """MU-PD-7：映像缺＝建一次（上下文只含兩份 pyproject）後照跑；執行容器無外網。"""
+        fake = FakeBridgeDocker(image_rc=1)
+        res = _bridge(self, fake)
+        self.assertEqual(res.value, "ok", res)
+        builds = [c for c in fake.calls if c[1] == "build"]
+        self.assertEqual(len(builds), 1)
+        dockerfile = builds[0][builds[0].index("-f") + 1]
+        self.assertTrue(dockerfile.endswith("Dockerfile.engine_bridge_leg"))
+        self.assertEqual(
+            engine_bridge_leg.image_tag(_REPO), builds[0][builds[0].index("-t") + 1]
+        )
+
+
+class ContainerLegsAndUncoveredTest(unittest.TestCase):
+    """REQ-AP-CI-11（AT-CI-11-2／11-3、MU-PD-7／8）：容器腿總成、`uncovered` 末行鍵、自動建置。
+    受測 `container_legs.py`、`outcome.uncovered_fields`、`linuxleg.run_leg` 自動建置。"""
+
+    def _drive(self, changed: str, fake: FakeDocker, **kw) -> container_legs.ContainerLegsResult:
+        args = {"runner": fake, "which": lambda _n: "docker", "guard": lambda body: body()}
+        args.update(kw)
+        with mock.patch.object(engine_bridge_leg.time, "sleep", lambda _s: None):
+            return container_legs.run_container_legs(_REPO, "b", "t", env={}, **args)
+
+    def test_uncovered_fields_always_printed_even_zero(self) -> None:
+        """MU-PD-8：`uncovered=0` 也印、`uncovered_units` 只在 n>0 時印；單位去重排序。"""
+        self.assertEqual(outcome.uncovered_fields([]), {"uncovered": 0})
+        got = outcome.uncovered_fields(["b/y", "a/x", "a/x"])
+        self.assertEqual(got, {"uncovered": 2, "uncovered_units": "a/x,b/y"})
+
+    def test_merge_last_line_carries_uncovered_for_any_leg_type(self) -> None:
+        """merge 末行恆有 `uncovered=`：單腿結局型別（不認識 uncovered）補 0；容器總成照實印。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+
+        def plain(_c, _b, _t):
+            return linuxleg.LegResult("ok", img="autosdd-linuxleg:abc")
+
+        res, _ = w.run(linux_leg=plain)
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertIn("uncovered=0", res.line)
+        self.assertNotIn("uncovered_units", res.line)
+        w2 = World(self)
+        w2.commit(w2.agent(), {"agent.txt": "x\n"}, "agent work")
+
+        def holes(_c, _b, _t):
+            return container_legs.ContainerLegsResult([linuxleg.LegResult("ok")], ["a/x"])
+
+        res2, _ = w2.run(linux_leg=holes)
+        self.assertIn("uncovered=1 uncovered_units=a/x", res2.line)
+
+    def test_build_failure_is_loud_and_counted_uncovered(self) -> None:
+        """AT-CI-11-2：映像缺＋建置失敗 ⇒ `build_failed`、`uncovered≥1` 含 Linux 單位，不靜默。"""
+        fake = FakeDocker(changed=_REAL_MODULE, image_rc=1)
+        orig = fake.__call__
+
+        def failing(argv, **kw):
+            if argv[:2] == ["docker", "build"]:
+                fake.calls.append(list(argv))
+                return _cp(1, "boom\n")
+            return orig(argv, **kw)
+
+        res = self._drive(_REAL_MODULE, fake)
+        res2 = container_legs.run_container_legs(
+            _REPO, "b", "t", env={}, runner=failing, which=lambda _n: "docker",
+            guard=lambda body: body(),
+        )  # fmt: skip
+        self.assertEqual(res.legs[0].value, "ok", "建置成功＝該腿照跑")
+        self.assertEqual((res2.legs[0].value, res2.legs[0].reason), ("skip", "build_failed"))
+        self.assertGreaterEqual(res2.fields()["uncovered"], 1)
+        self.assertIn("root-infra-ci/root-infra-unittests", res2.fields()["uncovered_units"])
+        self.assertNotEqual(res2.legs[0].reason, "no_image")
+
+    def test_auto_build_exactly_once_and_run_stays_offline(self) -> None:
+        """AT-CI-11-3／MU-PD-7：映像缺 ⇒ build 恰一次；執行 argv 仍 `--network none`。"""
+        fake = FakeDocker(changed=_REAL_MODULE, image_rc=1)
+        res = container_legs.run_container_legs(
+            _REPO, "b", "t", env={}, runner=fake, which=lambda _n: "docker",
+            guard=lambda body: body(),
+        )  # fmt: skip
+        self.assertEqual(res.legs[0].value, "ok", res.legs[0])
+        self.assertEqual(fake.docker_subcommands().count("build"), 1)
+        run = next(c for c in fake.calls if c[:2] == ["docker", "run"])
+        self.assertEqual(run[run.index("--network") + 1], "none")
+
+    def test_none_and_unimplemented_executors_count_as_uncovered(self) -> None:
+        """`none:*` 與尚未實作的腿（backend）不得被當成已驗；engine-bridge 觸發才跑橋接腿。"""
+        fake = FakeBridgeDocker(changed="AgentConsole/engine-bridge/a.py")
+        res = self._drive("AgentConsole/engine-bridge/a.py", fake)
+        self.assertEqual([r.name for r in res.legs], ["linux", "engine_bridge"])
+        self.assertEqual(res.fields()["engine_bridge"], "ok")
+        self.assertNotIn("agentconsole-ci/engine-bridge", res.uncovered)
+        win = FakeBridgeDocker(os="windows", changed="AgentConsole/engine-bridge/a.py")
+        down = self._drive("AgentConsole/engine-bridge/a.py", win)
+        self.assertIn("agentconsole-ci/engine-bridge", down.uncovered, "腿沒真的跑＝未覆蓋")
+        mac = self._drive(_REAL_MODULE, FakeDocker(changed=_REAL_MODULE))
+        self.assertTrue(any(u.startswith("macos-compat-ci/") for u in mac.uncovered), mac.uncovered)
 
 
 if __name__ == "__main__":

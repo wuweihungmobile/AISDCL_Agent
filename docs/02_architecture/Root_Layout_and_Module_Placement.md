@@ -16,7 +16,7 @@
 | `tools/probe/` | 量測與探針（事後量測、不接任何閘門 rc）；模組專屬探針以 `<module>_*.py` 命名 | 各探針檔頭自述 |
 | `tools/tests/` | 根層 unittest（`run_root_unittests.py` discover；護欄層行數棘輪 `test_adr_xplat001_c1c2_lock.py` 管轄） | `guard-ratchet-repin-ritual`（記憶）／該鎖檔檔頭 |
 | `tools/tests_pg/` | PG 專屬契約測試（需真 PostgreSQL；`tools/tests/` 的兄弟目錄，**不進 runner discover 根**，由專屬 CI 工作另跑；規範先於目錄，目錄隨 SelfImproving 帳本改 DB 案 P1 的首個 PG 測試檔建立） | 本檔 §2〈PG 專屬契約測試〉列 |
-| `tools/git-hooks/`、`tools/act/` | git hook dispatcher、本機 act 載具／Linux 腿容器（`tools/act/Dockerfile.linuxleg`，2026-12-09 CI 紅閉環 REQ-AP-CI-06；WHY：與 act 映像同屬「本機容器載具」，同目錄第二檔、不新增目錄列，TCS-Autopilot §9.0(d)） | `AutoClaude/tools/install_git_hooks.ps1`／`.sh`（安裝器住 AutoClaude，裝的是根層 dispatcher） |
+| `tools/git-hooks/`、`tools/act/` | git hook dispatcher、本機 act 載具／Linux 腿容器（`tools/act/Dockerfile.linuxleg`，2026-12-09 CI 紅閉環 REQ-AP-CI-06）、engine-bridge 腿容器（`tools/act/Dockerfile.engine_bridge_leg`，2026-12-15 REQ-AP-CI-12 WP-PD-3；WHY：與 act 映像同屬「本機容器載具」，同目錄第二檔、不新增目錄列，TCS-Autopilot §9.0(d)） | `AutoClaude/tools/install_git_hooks.ps1`／`.sh`（安裝器住 AutoClaude，裝的是根層 dispatcher） |
 | `.claude/`（hooks、settings、skills） | 守衛面；auto mode 受保護路徑，任何改動走〈權限姿態〉 | 根 `CLAUDE.md`〈機械守衛總表〉 |
 | `.github/workflows/` | 全部 CI（含子專案）；根層消費檔必列入 compat-ci `paths` | `AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py` |
 | `build/`、`logs/`、`checkpoints/`、`.act-runs/` | 執行期產物（FSM 狀態、日誌、快照）；不入庫或 ignore | `.gitignore` |

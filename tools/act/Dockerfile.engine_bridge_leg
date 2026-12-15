@@ -1,7 +1,7 @@
 # autopilot merge 的 engine-bridge 容器腿映像（WP-PD-3；TCS-Autopilot §10 AT-CI-12-1；落點 SSOT＝
 # docs/02_architecture/Root_Layout_and_Module_Placement.md 的 tools/act/ 列）。
 #
-# 消費者＝`tools/lib/autopilot/engbridge_leg.py`：映像標籤＝`autosdd-engbridge:<sha12>`，雜湊涵蓋
+# 消費者＝`tools/lib/autopilot/engine_bridge_leg.py`：映像標籤＝`autosdd-engine-bridge-leg:<sha12>`，雜湊涵蓋
 # 本檔＋`AgentConsole/engine-bridge/pyproject.toml`＋`AutoClaude/pyproject.toml`（依賴一變、標籤即變、
 # 下次 merge 自動重建）。第三方相依**不手抄**：建置期從兩份 pyproject 的 dependencies 解出再 pip install，
 # 與 agentconsole-ci 的 `pip install -e AgentConsole/engine-bridge -e AutoClaude` 同源（鎖版同一份）。
@@ -10,7 +10,7 @@
 # --no-deps --no-build-isolation -e` 以離線方式裝兩個專案（執行期無網路）。
 #
 # 基底 python:3.11＝與 CI 的 setup-python 3.11 同一小版本線（含 git、gcc；不像 slim 缺 git）。
-# 建置上下文＝執行端組的暫存目錄，只含兩份 pyproject（見 engbridge_leg.build_context），不是整個 repo。
+# 建置上下文＝執行端組的暫存目錄，只含兩份 pyproject（見 engine_bridge_leg.build_image），不是整個 repo。
 
 FROM python:3.11
 
@@ -24,4 +24,4 @@ RUN set -eux; \
     git config --system --add safe.directory '*'; \
     python -c "import fastapi, uvicorn, psycopg, httpx, pytest, xdist, psutil, yaml, pydantic"
 
-# 容器以非 root 執行（--user 1000:1000，見 engbridge_leg.container_argv）：映像內不放使用者資料。
+# 容器以非 root 執行（--user 1000:1000，見 engine_bridge_leg.container_argv）：映像內不放使用者資料。

@@ -35,8 +35,8 @@ from . import linuxleg as ll
 WORKFLOW, JOB = "agentconsole-ci", "engine-bridge"
 MODE_ENV = "AUTOSDD_ENGINE_BRIDGE_LEG_MODE"
 DEFAULT_MODE = "gate"
-IMAGE_REPO = "autosdd-engbridge"
-DOCKERFILE = PurePosixPath("tools/act/Dockerfile.engbridge")
+IMAGE_REPO = "autosdd-engine-bridge-leg"
+DOCKERFILE = PurePosixPath("tools/act/Dockerfile.engine_bridge_leg")
 # 建置上下文檔名（Dockerfile 的 COPY 名）→ repo 相對來源；標籤雜湊涵蓋這些檔，依賴一變即換標籤
 CONTEXT_FILES = (
     ("engine-bridge.pyproject.toml", PurePosixPath("AgentConsole/engine-bridge/pyproject.toml")),
@@ -75,7 +75,7 @@ def _lf(path: Path) -> bytes:
 
 
 def image_tag(root: Path) -> str:
-    """`autosdd-engbridge:<sha12>`：Dockerfile＋兩份 pyproject 的內容雜湊（行尾正規化）。
+    """`autosdd-engine-bridge-leg:<sha12>`：Dockerfile＋兩份 pyproject 的內容雜湊（行尾正規化）。
     缺任何一檔回空字串。"""
     h = hashlib.sha256()
     try:
@@ -114,9 +114,14 @@ def _docker(runner: ll.Runner, *args: str, timeout: float = 120) -> subprocess.C
     return ll._docker(runner, *args, timeout=timeout)
 
 
-def build_image(root: Path, runner: ll.Runner, which=None) -> tuple[str, str]:  # noqa: ANN001 — which 縫與 linuxleg 同形
+def build_image(
+    root: Path,
+    runner: ll.Runner | None = None,
+    which=None,  # noqa: ANN001 — 縫與 linuxleg 同形
+) -> tuple[str, str]:
     """建置（merge 內自動呼叫；可上網）。狀態同 `linuxleg.build_image`；
     上下文＝只含兩份 pyproject 的暫存目錄。"""
+    runner = runner or subprocess.run
     tag = image_tag(root)
     if not tag:
         return "no_dockerfile", ""
@@ -124,7 +129,7 @@ def build_image(root: Path, runner: ll.Runner, which=None) -> tuple[str, str]:  
         return "docker_absent", tag
     if _docker(runner, "image", "inspect", tag).returncode == 0:
         return "exists", tag
-    with tempfile.TemporaryDirectory(prefix="autosdd_engbridge_ctx_") as ctx:
+    with tempfile.TemporaryDirectory(prefix="autosdd_engine_bridge_ctx_") as ctx:
         for name, rel in CONTEXT_FILES:
             shutil.copyfile(Path(root) / rel, Path(ctx) / name)
         proc = runner(
@@ -134,7 +139,9 @@ def build_image(root: Path, runner: ll.Runner, which=None) -> tuple[str, str]:  
         )  # fmt: skip
     if proc.returncode != 0:
         tail = "\n".join(((proc.stdout or "") + (proc.stderr or "")).splitlines()[-30:])
-        print(f"[engbridge_leg] docker build 失敗 rc={proc.returncode}\n{tail}", file=sys.stderr)
+        print(
+            f"[engine_bridge_leg] docker build 失敗 rc={proc.returncode}\n{tail}", file=sys.stderr
+        )
     return ("built" if proc.returncode == 0 else "failed"), tag
 
 
@@ -210,7 +217,7 @@ def run_leg(
     try:
         spec = read_spec(clone)
     except (cimap.CimapError, ImportError) as e:
-        print(f"[engbridge_leg] workflow 讀不到：{e}", file=sys.stderr)
+        print(f"[engine_bridge_leg] workflow 讀不到：{e}", file=sys.stderr)
         res.reason = "workflow_unreadable"
         return res
     if (which or shutil.which)("docker") is None:
@@ -233,14 +240,16 @@ def run_leg(
                 return res
             status, _t = build_image(clone, runner, which)
             if status not in ("built", "exists"):
-                print(f"[engbridge_leg] 映像 {res.img} 自動建置失敗（{status}）", file=sys.stderr)
+                print(
+                    f"[engine_bridge_leg] 映像 {res.img} 自動建置失敗（{status}）", file=sys.stderr
+                )
                 res.reason = "build_failed"
                 return res
     except (OSError, subprocess.TimeoutExpired):
         res.reason = "docker_absent"
         return res
     uid = uuid.uuid4().hex[:8]
-    net, pg, run = (f"autosdd-engbridge-{k}-{uid}" for k in ("net", "pg", "run"))
+    net, pg, run = (f"autosdd-engine-bridge-leg-{k}-{uid}" for k in ("net", "pg", "run"))
     box: dict[str, object] = {}
 
     def body() -> int:
@@ -262,7 +271,7 @@ def run_leg(
 
     (guard or ll._default_guard)(body)
     if "sidecar" in box:
-        print("[engbridge_leg] PG sidecar 未就緒，本腿沒有執行", file=sys.stderr)
+        print("[engine_bridge_leg] PG sidecar 未就緒，本腿沒有執行", file=sys.stderr)
         res.reason = "sidecar_failed"
         return res
     if "timeout" in box:
