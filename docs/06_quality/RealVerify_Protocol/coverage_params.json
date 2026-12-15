@@ -34,15 +34,14 @@
     "RV-PX03": 185,
     "RV-PX06": 1850,
     "RV-PX16": 370,
+    "RV-PX26": 270,
+    "RV-PX27": 270,
     "RV-SK1": 21600,
     "RV-SK2": 86400
   },
   "min_wall_decl_debt": [
     "RV-CTL34",
     "RV-LW3",
-    "RV-PX26",
-    "RV-PX27",
-    "RV-PX49",
     "RV-W6",
     "RV-WP35"
   ],

@@ -508,7 +508,8 @@ class FixtureRolesAndLongDecl(unittest.TestCase):
         self.n = getattr(self, "n", 0) + 1
         root = _mini_root(self.tmp / f"r{self.n}", entries, cases)
         par = root / coverage_sources.PARAMS_REL
-        par.write_text(json.dumps({"whitelist": {}, "pass_debt": [], "min_wall_decl_debt": debt or []}), encoding="utf-8")
+        params = {"whitelist": {}, "pass_debt": [], "min_wall_decl_debt": debt or []}
+        par.write_text(json.dumps(params), encoding="utf-8")
         return root
 
     def test_at96_a_fixture_in_population_is_red_and_named(self):
@@ -530,7 +531,8 @@ class FixtureRolesAndLongDecl(unittest.TestCase):
         self.assertEqual([p for p in coverage.check_problems(root) if "夾具" in p], [])
 
     def test_at96_e_sources_read_role_and_default_is_plain_case(self):
-        root = self._root([], {"RV-FIX": {"refs": [], "role": "fixture"}, "RV-OLD": {"refs": ["E2E-WP-01"]}})
+        root = self._root(
+            [], {"RV-FIX": {"refs": [], "role": "fixture"}, "RV-OLD": {"refs": ["E2E-WP-01"]}})
         self.assertEqual(coverage_sources.fixture_ids(root), ["RV-FIX"])
         cases = coverage_sources.cases_json(root)
         self.assertEqual(coverage_sources.case_role(cases["RV-FIX"]), "fixture")
@@ -549,31 +551,36 @@ class FixtureRolesAndLongDecl(unittest.TestCase):
             self.assertEqual(sorted(pop[rid]["e2e"]), sorted(ids), rid)
             self.assertNotIn("RV-OI1", pop[rid]["e2e"], rid)
         cases = coverage_sources.cases_json(ROOT)
-        for cid, tag in (("RV-WP04", "E2E-WP-04"), ("RV-WP46", "E2E-WP-46"), ("RV-WP33", "E2E-WP-33")):
+        pairs = (("RV-WP04", "E2E-WP-04"), ("RV-WP46", "E2E-WP-46"), ("RV-WP33", "E2E-WP-33"))
+        for cid, tag in pairs:
             self.assertIn(tag, cases[cid]["refs"], cid)
         self.assertEqual(coverage_lock.pass_debt_problems(ROOT), [])  # now ⊆ debt：改指不新增債
 
     def test_at105_a_long_without_designed_wait_and_not_in_debt_is_red(self):
         root = self._root([], {"RV-L": {"refs": []}})
         meta = _meta_of({"RV-L": {"kind": "long", "designed": None}})
-        self.assertTrue(any("RV-L" in p and "未宣告 DESIGNED_WAIT_SECONDS" in p for p in coverage_lock.long_decl_problems(root, meta)))
+        got = coverage_lock.long_decl_problems(root, meta)
+        self.assertTrue(any("RV-L" in p and "未宣告 DESIGNED_WAIT_SECONDS" in p for p in got))
         root2 = self._root([], {"RV-L": {"refs": []}}, debt=["RV-L"])
         self.assertEqual(coverage_lock.long_decl_problems(root2, meta), [])  # 住債表者不紅
 
     def test_at105_b_designed_wait_30_is_red(self):
         root = self._root([], {"RV-L": {"refs": []}})
-        bad = coverage_lock.long_decl_problems(root, _meta_of({"RV-L": {"kind": "long", "designed": 30}}))
+        meta = _meta_of({"RV-L": {"kind": "long", "designed": 30}})
+        bad = coverage_lock.long_decl_problems(root, meta)
         self.assertTrue(any("RV-L" in p and "DESIGNED_WAIT_SECONDS=30" in p for p in bad), bad)
 
     def test_at105_c_debt_cannot_keep_a_case_downgraded_to_normal(self):
         root = self._root([], {"RV-N": {"refs": []}}, debt=["RV-N"])
-        bad = coverage_lock.long_decl_problems(root, _meta_of({"RV-N": {"kind": "normal", "designed": None}}))
+        meta = _meta_of({"RV-N": {"kind": "normal", "designed": None}})
+        bad = coverage_lock.long_decl_problems(root, meta)
         self.assertTrue(any("RV-N" in p and "min_wall_decl_debt" in p for p in bad), bad)
 
     def test_at105_d_wake_cases_declare_designed_wait_and_px49_is_normal(self):
         for cid, wall in (("RV-PX26", 270), ("RV-PX27", 270)):
             meta = coverage_sources.case_meta(cid)
-            self.assertEqual((meta["kind"], meta["designed"], meta["min_wall"]), ("long", 300, wall), cid)
+            got = (meta["kind"], meta["designed"], meta["min_wall"])
+            self.assertEqual(got, ("long", 300, wall), cid)
         self.assertEqual(coverage_sources.case_meta("RV-PX49")["kind"], "normal")
 
     def test_at105_e_population_never_names_the_fixture(self):

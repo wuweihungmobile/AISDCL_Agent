@@ -304,7 +304,7 @@
 |---|---|---|---|
 | E2E-WP-01 | 04 | 真 repo：`python tools/openitems.py scan` | rc 0；末行格式；與 ARC E6（143 處／61 檔）對帳，差異逐條列出原因；A8 後 unmapped＝0 |
 | E2E-WP-02 | 10、18 | 沙盒 OIR＋真 `drive`（Windows 真 schtasks） | `Get-ScheduledTask AutoSDD_OpenItem_*` 存在；`NextRunTime` 非空且等於 `drive` 事件憑證；`sessionctl status` 排程區列出；撤銷後工作不存在 |
-| E2E-WP-03 | 11、53、03、08 | 沙盒 OIR 一列 auto（check＝RV-L1）；真排程 now＋2 分觸發 `run-driver` | 執行中取樣一次：`Get-ScheduledTaskInfo` 的 `NextRunTime` 為空、`openitems list` 仍判 driven、帳本已有 `start`；結束後排程 LastTaskResult 0；RealVerify 帳新增 RV-L1 pass 列；OIR `close` 證據引該列；排程已自刪；log 末行 `OPENITEMS_DRIVER=pass` |
+| E2E-WP-03 | 11、53、03、08 | 沙盒 OIR 一列 auto（check＝RV-L1）；真排程 now＋2 分觸發 `run-driver` | 執行中取樣一次：`Get-ScheduledTaskInfo` 的 `NextRunTime` 為空、`openitems list` 仍判 driven、帳本已有 `start`；結束後排程 LastTaskResult 0；RealVerify 帳新增 RV-L1 pass 列；OIR `close` 證據引該列（2026-12-15 修訂：實作改認內層 `REALVERIFY_VERDICT=pass` 判決，因內層 RV-L1 帳列寫在驅動器 repo 根、不在沙盒根，見 `D:\tmp\round_20261215_reports\e2e_p2_theta_report.md`）；排程已自刪；log 末行 `OPENITEMS_DRIVER=pass` |
 | E2E-WP-04 | 05、15 | 沙盒 auto 列 check＝必敗案例 RV-OI1；真排程兩次（重排間隔以 `params.json` 設 3 分） | 第 1 次 fail＋新 drive；第 2 次 `escalated`；之後真 `claude -p` 於沙盒的 SessionStart 簡報含該 id。（r5）載具＝**外層案例 RV-WP04**：要求失敗的是內層夾具 RV-OI1（`role=fixture`，必敗），外層案例斷言上述行為成立即 PASS（REQ-WP-103／104） |
 | E2E-WP-05 | 14 | observe 列 due＝now＋2 分，argv＝`waste_census --switch-metrics` 對沙盒夾具 | 真排程觸發；`close` 證據含量測輸出路徑 |
 | E2E-WP-06 | 20～25 | 沙盒掛真 `check_pending_handoff.py`＋`sessionctl_guard.py`；真 `claude -p` 四變體：(a) 回覆宣告完成＋1 undriven＋背景 keepwarm shell；(b) 同 (a) 但項目已 drive；(c) 只讀回合；(d) 回覆「接下來要做 X」＋只有 keepwarm shell running | 逐字稿 Stop 推回：(a) 一次且含 OI id、第二次 Stop 放行、`.gate` 存在且無「掛保溫」推回；(b) 無；(c) 無；(d) 半路停工推回一次 |

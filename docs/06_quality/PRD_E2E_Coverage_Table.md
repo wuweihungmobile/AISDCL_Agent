@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 68**｜PASS 133
+條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 67**｜PASS 134
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -38,8 +38,8 @@
 | A23 | §11.4 | RV-PX23 | 2026-12-05T20:40:35Z RV-PX23 | pass | PASS |
 | A24 | A1 | RV-PX24 | 2026-11-19T12:44:35Z RV-PX24 | pass | PASS |
 | A25 | A2 | RV-PX25 | 2026-11-19T12:44:57Z RV-PX25 | pass | PASS |
-| A26 | A5a | RV-PX26 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
-| A27 | A6 | RV-PX27 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
+| A26 | A5a | RV-PX26 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） | 未PASS |
+| A27 | A6 | RV-PX27 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） | 未PASS |
 | A28 | A8 | RV-PX28 | 2026-11-19T12:41:59Z RV-PX28 | pass | PASS |
 | A29 | A9 | RV-PX29 | 2026-11-19T17:07:45Z RV-PX29 | pass | PASS |
 | A30 | §4.1.1 T3（statusLine 回寫） | RV-PX30 | 2026-11-19T17:14:44Z RV-PX30 | pass | PASS |
@@ -69,7 +69,7 @@
 | A54 | 施工圖 A7：R121 無人續跑受控 commit／push（擬 §4.5.11） | — | — | — | 例外(human) |
 | B01 | §16.6 2026-10-10 | RV-PX47 | 2026-12-09T15:42:05Z RV-PX47 | pass | PASS |
 | B02 | §16.6 2026-10-11 | RV-PX48 | 2026-11-19T17:14:45Z RV-PX48 | pass | PASS |
-| B03 | §16.6 2026-10-14 | RV-PX49 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
+| B03 | §16.6 2026-10-14 | RV-PX49 | 2026-11-19T22:00:07Z RV-PX49 | pass | PASS |
 | C01 | REQ-SS-01 | RV-CM1 | 2026-12-09T15:38:49Z RV-CM1 | pass | PASS |
 | C02 | REQ-SS-02 | — | — | — | 例外(decision_retired) |
 | C03 | REQ-SS-03 | RV-KW1 | 2026-12-09T19:36:29Z RV-KW1 | pass | PASS |
@@ -291,8 +291,8 @@
 |  |  | RV-PX23 | 2026-12-05T20:40:35Z RV-PX23 | pass |  |
 |  |  | RV-PX24 | 2026-11-19T12:44:35Z RV-PX24 | pass |  |
 |  |  | RV-PX25 | 2026-11-19T12:44:57Z RV-PX25 | pass |  |
-|  |  | RV-PX26 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
-|  |  | RV-PX27 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
+|  |  | RV-PX26 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） |  |
+|  |  | RV-PX27 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） |  |
 |  |  | RV-PX28 | 2026-11-19T12:41:59Z RV-PX28 | pass |  |
 |  |  | RV-PX29 | 2026-11-19T17:07:45Z RV-PX29 | pass |  |
 |  |  | RV-PX30 | 2026-11-19T17:14:44Z RV-PX30 | pass |  |
@@ -313,7 +313,7 @@
 |  |  | RV-PX46 | 2026-11-19T21:50:44Z RV-PX46 | pass |  |
 |  |  | RV-PX47 | 2026-12-09T15:42:05Z RV-PX47 | pass |  |
 |  |  | RV-PX48 | 2026-11-19T17:14:45Z RV-PX48 | pass |  |
-|  |  | RV-PX49 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
+|  |  | RV-PX49 | 2026-11-19T22:00:07Z RV-PX49 | pass |  |
 | REQ-WP-97 | TCS-WorkProgress REQ-WP-97 | RV-SK1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-SK2 | — | fail（帳列失敗案例欄含此案例） |  |
 | REQ-WP-98 | TCS-WorkProgress REQ-WP-98 | RV-WP53 | — | 無有效帳列 | 未PASS |
@@ -341,8 +341,8 @@
 |  |  | RV-PX23 | 2026-12-05T20:40:35Z RV-PX23 | pass |  |
 |  |  | RV-PX24 | 2026-11-19T12:44:35Z RV-PX24 | pass |  |
 |  |  | RV-PX25 | 2026-11-19T12:44:57Z RV-PX25 | pass |  |
-|  |  | RV-PX26 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
-|  |  | RV-PX27 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
+|  |  | RV-PX26 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） |  |
+|  |  | RV-PX27 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） |  |
 |  |  | RV-PX28 | 2026-11-19T12:41:59Z RV-PX28 | pass |  |
 |  |  | RV-PX29 | 2026-11-19T17:07:45Z RV-PX29 | pass |  |
 |  |  | RV-PX30 | 2026-11-19T17:14:44Z RV-PX30 | pass |  |
@@ -363,7 +363,7 @@
 |  |  | RV-PX46 | 2026-11-19T21:50:44Z RV-PX46 | pass |  |
 |  |  | RV-PX47 | 2026-12-09T15:42:05Z RV-PX47 | pass |  |
 |  |  | RV-PX48 | 2026-11-19T17:14:45Z RV-PX48 | pass |  |
-|  |  | RV-PX49 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
+|  |  | RV-PX49 | 2026-11-19T22:00:07Z RV-PX49 | pass |  |
 |  |  | RV-WP69 | 2026-11-29T03:08:05Z RV-WP69 | pass |  |
 | REQ-WP-101 | TCS-WorkProgress REQ-WP-101 | RV-WP53 | — | 無有效帳列 | 未PASS |
 | REQ-WP-103 | TCS-WorkProgress REQ-WP-103 | RV-WP04 | — | 無有效帳列 | 未PASS |
@@ -377,9 +377,9 @@
 | REQ-WP-108 | TCS-WorkProgress REQ-WP-108 | RV-WP71 | — | 無有效帳列 | 未PASS |
 | REQ-WP-109 | TCS-WorkProgress REQ-WP-109 | RV-WP72 | — | 無有效帳列 | 未PASS |
 | REQ-WP-110 | TCS-WorkProgress REQ-WP-110 | RV-WP73 | — | 無有效帳列 | 未PASS |
-| REQ-WP-111 | TCS-WorkProgress REQ-WP-111 | RV-PX26 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
-|  |  | RV-PX27 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
-|  |  | RV-PX49 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
+| REQ-WP-111 | TCS-WorkProgress REQ-WP-111 | RV-PX26 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） | 未PASS |
+|  |  | RV-PX27 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） |  |
+|  |  | RV-PX49 | 2026-11-19T22:00:07Z RV-PX49 | pass |  |
 |  |  | RV-WP42 | — | 無有效帳列 |  |
 | REQ-WP-112 | TCS-WorkProgress REQ-WP-112 | RV-WP33 | — | 無有效帳列 | 未PASS |
 |  |  | RV-WP32 | — | 無有效帳列 |  |

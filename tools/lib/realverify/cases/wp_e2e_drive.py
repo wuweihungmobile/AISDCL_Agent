@@ -336,7 +336,8 @@ def rv_wp46(ctx: CaseContext) -> None:
         ctx.check(bool(starts), "排程器應已真觸發 run-driver（帳本有 start）")
         pid = starts[-1].get("pid")
         ctx.check(isinstance(pid, int) and pid > 0, f"start 應帶 pid：{starts[-1]}")
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, text=True, creationflags=_NOWIN)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", creationflags=_NOWIN)
         time.sleep(1)
         last = _events_of(sb, item)[-1]
         ctx.check(last["ev"] == "start", f"殺後帳本末列應為 start（驅動器沒機會寫 attempt）：{last['ev']}")
