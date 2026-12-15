@@ -1395,6 +1395,31 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 - 真機未驗：真 hook 行程（需 Dev-A 的 `backlog.load` 合入後以沙盒 OIR 重放）、`work` 判決後主控是否真的開工；E2E 以 RealVerify 入帳，未入帳＝未結。
 - 互動畫面是否顯示推回理由沿用〔OI-20261120-010〕待掌舵者目視。
 
+### 2.23 子代理開場精簡：專職代理 `autosdd-specialist`＋`omitClaudeMd`（2026-12-15；OI-20261210-001／003；上游＝PRD v2.1 修訂表 v2.1.42）
+
+**問題**：內建 `general-purpose` 子代理開場就載入整份根 `CLAUDE.md`（約 11 萬位元組）＋記憶，首呼叫約 9.2 萬 token；2026-12-09 四支代理 3～16 分鐘、2026-12-15 兩支 8～11 分鐘即撞 §2.18 D1 的單支 20 萬線被停。
+
+**決策**（主控 2026-12-15 代決 Architect）：新增單一角色代理 `.claude/agents/autosdd-specialist.md`，前置欄位 `omitClaudeMd: true`（Claude Code ≥ 2.1.271；來源 `https://code.claude.com/docs/en/sub-agents.md`），本文只帶必要規則（平台、禁令、15 萬上下文預算、品質自檢、交卷）；根 `CLAUDE.md`〈派工模型〉規定「派工一律 `subagent_type: autosdd-specialist`」。
+
+**被否決的方案**：
+- `claudeMdExcludes`：全域設定，連主控自己一併排除根 `CLAUDE.md`，主控失去全部專案規則。
+- 調高 watch 門檻（20 萬以上）：治標不治本，開場固定成本不變，撞線只是延後，且快取重寫成本照付。
+- 拆根 `CLAUDE.md`：同時影響主控與大量依章節字樣斷言的鎖，改動面遠大於收益。
+
+**量測前後**（`~/.claude/projects/**/subagents/agent-*.jsonl` 近 14 天，逐支第一筆帶 usage 的 assistant 記錄，`input＋cache_creation＋cache_read`）：
+
+| 組別 | n | 中位數 | p90 |
+| :---- | :----: | :----: | :----: |
+| 之前（內建／general-purpose 等） | 181 | 91572 | 92859 |
+| 之後（`autosdd-specialist`，真派工） | 1 | 33532 | —（n=1） |
+| RV-SA1 沙盒（含 120KB 假 CLAUDE.md）：專職 vs 內建 | 1 vs 1 | 24196 vs 78677 | 差 54481 |
+
+「之後」組在落款當日只有 1 支真實派工，樣本不足以談分佈；之後每輪以同一量測腳本口徑續累積，不另設待辦。
+
+**驗收**：RealVerify `RV-SA1`（`tools/lib/realverify/cases/subagent_lean_startup.py`）真跑兩支子代理比對首呼叫上下文（天花板 60000、與內建差 ≥ 15000）；定義檔與派工規則的靜態鎖＝`tools/tests/test_doc_loc_baseline_freshness_r60.py::TestAutosddSpecialistAgentLock`。
+
+**再開症狀**：專職代理首呼叫總上下文 ≥ 6 萬（開場又變重）、`omitClaudeMd` 在新版 Claude Code 失效或更名（RV-SA1 紅）、或專職代理因缺規則重現已被禁止的行為（裸 `cd`、跑全套、寫帳本）。
+
 ## 3. 被否決的方案（各記為何否決）
 
 | 方案 | 出處 | 否決理由 |

@@ -7185,5 +7185,63 @@ class TestMainGuardIsTheLastTopLevelStatement(unittest.TestCase):
         self.assertTrue(problems[0].startswith("test_bad.py:"), problems)
 
 
+class TestAutosddSpecialistAgentLock(unittest.TestCase):
+    """OI-20261210-001／003：專職子代理（omitClaudeMd）的定義檔與派工規則不得被悄悄改掉。
+
+    WHY：內建 general-purpose 開場載入整份根 CLAUDE.md（首呼叫約 9.2 萬 token，
+    2026-12-09／12-15 兩度撞 20 萬被停）。專職代理靠前置欄位 `omitClaudeMd: true`
+    省掉它；欄位被刪或派工規則被改回通用代理，症狀要到下一輪撞線才現形。
+    E2E 對應 RV-SA1（真量首呼叫上下文）。
+    """
+
+    _AGENT = _REPO_ROOT / ".claude" / "agents" / "autosdd-specialist.md"
+    _RULE = "派工一律 `subagent_type: autosdd-specialist`"
+    _BODY_KEYS = ("PowerShell", "禁裸 `cd`", "全套", "帳本", ".claude/**", "15 萬")
+
+    @staticmethod
+    def _split(text: str) -> tuple[dict[str, str], str]:
+        parts = text.split("---", 2)
+        front = {}
+        for ln in parts[1].splitlines():
+            key, sep, val = ln.partition(":")
+            if sep:
+                front[key.strip()] = val.strip()
+        return front, parts[2]
+
+    def _defects(self, text: str, root_md: str) -> list[str]:
+        front, body = self._split(text)
+        out = []
+        if front.get("name") != "autosdd-specialist":
+            out.append("前置欄位 name 不是 autosdd-specialist")
+        if front.get("omitClaudeMd") != "true":
+            out.append("前置欄位 omitClaudeMd 不是 true")
+        if not front.get("model"):
+            out.append("前置欄位缺 model")
+        out += [f"本文缺關鍵規則字樣 {k!r}" for k in self._BODY_KEYS if k not in body]
+        if self._RULE not in root_md:
+            out.append("根 CLAUDE.md 缺派工規則字樣")
+        return out
+
+    def _live(self) -> tuple[str, str]:
+        root_md = (_REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        return self._AGENT.read_text(encoding="utf-8"), root_md
+
+    def test_the_live_definition_and_dispatch_rule_are_intact(self) -> None:
+        self.assertTrue(self._AGENT.is_file(), f"缺 {self._AGENT}")
+        self.assertEqual(self._defects(*self._live()), [])
+
+    def test_the_check_goes_red_when_each_clause_is_broken(self) -> None:
+        text, root_md = self._live()
+        broken = {
+            "omit": (text.replace("omitClaudeMd: true", "omitClaudeMd: false"), root_md),
+            "name": (text.replace("name: autosdd-specialist", "name: other", 1), root_md),
+            "model": (text.replace("model: sonnet\n", "", 1), root_md),
+            "body": (text.replace("15 萬", "N 萬"), root_md),
+            "rule": (text, root_md.replace(self._RULE, "派工用通用代理")),
+        }
+        for label, (t, r) in broken.items():
+            with self.subTest(label):
+                self.assertTrue(self._defects(t, r), f"{label} 被破壞卻未判紅")
+
 if __name__ == "__main__":
     unittest.main()
