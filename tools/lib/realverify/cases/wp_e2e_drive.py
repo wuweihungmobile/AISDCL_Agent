@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..driver import EnvMissing
-from ..sandbox import REPO
+from ..sandbox import REPO, projects_dir
 from . import CaseContext, case
 from .prd_px_lib import ev
 from .sessionctl_park import PY, run
@@ -281,7 +281,7 @@ def _census_base_args() -> list[str]:
     """`waste_census` 的逐字稿目錄：本 repo 的 slug 目錄；在 git worktree 內它不存在（逐字稿屬主 repo），改指主 repo 的 slug 目錄；
     都沒有＝環境缺件（不偽造）。回要附加的 argv 片段。"""
     def slug_dir(root) -> Path:
-        return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(root))
+        return projects_dir() / re.sub(r"[^A-Za-z0-9]", "-", str(root))
     if slug_dir(REPO).is_dir():
         return []
     r = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--path-format=absolute", "--git-common-dir"],  # noqa: S603, S607
