@@ -219,7 +219,11 @@ def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None) -> list[E
             derived += 1
         else:
             return None
-    if not found or (r.get("conclusion") == "failure" and derived == 0):
+    # run 級 failure 的解釋有兩種：缺片衍生失敗（彙總 job 紅），或 failure 級 annotation 本身——
+    # GitHub 對「not acquired by Runner」寫 failure 級 annotation 並把整個 run 判 failure
+    # （run 49592695319：全部 job 皆 cancelled、無任何衍生失敗，run 級仍是 failure）
+    explained = derived > 0 or any(e.rule == "annotation" for e in found)
+    if not found or (r.get("conclusion") == "failure" and not explained):
         return None
     return found
 

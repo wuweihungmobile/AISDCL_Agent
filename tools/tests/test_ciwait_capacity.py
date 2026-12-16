@@ -167,7 +167,10 @@ class NegativeControlTest(unittest.TestCase):
     def test_a_run_level_failure_nobody_can_explain(self) -> None:
         jobs = self._jobs()
         jobs["jobs"] = [j for j in jobs["jobs"] if j["id"] != rp.JOB_AGGREGATE]
-        self.assertIsNone(self._judge(jobs)[0])
+        self.assertIsNone(self._judge(jobs, ann={})[0],
+                          "只有 window 證據、無 failure 級 annotation：run 級 failure 無從解釋")
+        self.assertIsNotNone(self._judge(jobs)[0],
+                             "failure 級 annotation 本身就解釋了 run 級 failure（run 49592695319）")
         self.assertIsNotNone(self._judge(jobs, run=rp.cap_run("cancelled"))[0],
                              "run 級 cancelled（沒有彙總 job）仍是 CI-01 既有形態")
 
@@ -198,6 +201,48 @@ class NegativeControlTest(unittest.TestCase):
         rc, lines = _wait(gh, [])
         self.assertEqual(rc, core.EXIT_FAIL)
         self.assertIn("reason=queue_timeout_exhausted", lines[-1])
+
+
+class Run49592695319AllCancelledTest(unittest.TestCase):
+    """OI-20261216-003：全部非綠 job 都是容量取消（含彙總 job 自己也沒拿到 runner）、
+    GitHub 因 failure 級 annotation 把 run 級判成 `failure`。
+    WHY：舊判準要求 run 級 failure 必須有「缺片衍生失敗」job 解釋，此形態沒有 ⇒ 被當成沒人解釋的
+    紅而不重跑、成因類別落成 unknown。夾具＝run 49592695319 attempt 1 的真 jobs／annotations。"""
+
+    @staticmethod
+    def _gh():
+        jobs = rp.load("run49592695319_attempt1_jobs.json")
+        return rp.ReplayGh(jobs=jobs, annotations=rp.load(
+            "run49592695319_attempt1_annotations.json"), log="")
+
+    @staticmethod
+    def _run(conclusion="failure", attempt=1):
+        return {"databaseId": 49592695319, "workflowName": "macos-compat-ci",
+                "status": "completed", "conclusion": conclusion, "headSha": rp.SHA_CAP,
+                "attempt": attempt}
+
+    def test_run_level_failure_with_only_capacity_jobs_is_capacity(self) -> None:
+        found = capacity.judge_run(self._run(), self._gh())
+        self.assertEqual(sorted(e.job for e in found),
+                         [152714160554, 152714161148, 152714161422, 152726060153])
+        self.assertEqual({e.rule for e in found}, {"annotation"})
+
+    def test_wait_reruns_failed_and_ends_pass_instead_of_unknown_fail(self) -> None:
+        gh = _ListGh([[self._run()], [self._run("success", 2)]], jobs=self._gh().jobs,
+                     annotations=self._gh().ann, log="")
+        traces: list[dict] = []
+        rc, lines = _wait(gh, traces)
+        self.assertEqual(rc, core.EXIT_PASS)
+        self.assertEqual(gh.reruns(), [["gh", "run", "rerun", "49592695319", "--failed"]])
+        self.assertTrue(lines[-1].startswith("CI_WAIT_VERDICT=pass rerun=cloud_capacity×1"))
+        self.assertNotIn("category=unknown", lines[-1])
+
+    def test_a_real_failure_job_next_to_the_capacity_ones_is_still_red(self) -> None:
+        gh = self._gh()
+        gh.jobs["jobs"].append({"id": 9, "name": "unit", "status": "completed",
+                                "conclusion": "failure", "steps": [{"name": "t"}],
+                                "runner_name": "GitHub Actions 7"})
+        self.assertIsNone(capacity.judge_run(self._run(), gh))
 
 
 class MarkerSingleHomeTest(unittest.TestCase):

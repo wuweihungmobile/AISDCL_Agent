@@ -1,0 +1,139 @@
+{
+ "total_count": 8,
+ "jobs": [
+  {
+   "id": 152714160554,
+   "name": "macOS smoke",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "runner_name": "",
+   "created_at": "2026-12-15T16:42:21Z",
+   "completed_at": "2026-12-15T16:57:21Z",
+   "head_branch": "main",
+   "head_sha": "398839c82458d00f7f7b6cf45b2054c102618fcb",
+   "run_id": 49592695319,
+   "run_attempt": 1,
+   "steps": []
+  },
+  {
+   "id": 152714160967,
+   "name": "macOS tools/tests 分片",
+   "status": "completed",
+   "conclusion": "success",
+   "runner_name": "GitHub Actions 1000008894",
+   "created_at": "2026-12-15T16:42:21Z",
+   "completed_at": "2026-12-15T16:51:53Z",
+   "head_branch": "main",
+   "head_sha": "398839c82458d00f7f7b6cf45b2054c102618fcb",
+   "run_id": 49592695319,
+   "run_attempt": 1,
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success",
+     "number": 1
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "conclusion": "success",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "id": 152714161148,
+   "name": "macOS tools/tests 分片",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "runner_name": "",
+   "created_at": "2026-12-15T16:42:21Z",
+   "completed_at": "2026-12-15T16:57:21Z",
+   "head_branch": "main",
+   "head_sha": "398839c82458d00f7f7b6cf45b2054c102618fcb",
+   "run_id": 49592695319,
+   "run_attempt": 1,
+   "steps": []
+  },
+  {
+   "id": 152714161422,
+   "name": "macOS tools/tests 分片",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "runner_name": "",
+   "created_at": "2026-12-15T16:42:21Z",
+   "completed_at": "2026-12-15T16:57:21Z",
+   "head_branch": "main",
+   "head_sha": "398839c82458d00f7f7b6cf45b2054c102618fcb",
+   "run_id": 49592695319,
+   "run_attempt": 1,
+   "steps": []
+  },
+  {
+   "id": 152714161624,
+   "name": "macOS tools/tests 分片",
+   "status": "completed",
+   "conclusion": "success",
+   "runner_name": "GitHub Actions 1000008897",
+   "created_at": "2026-12-15T16:42:21Z",
+   "completed_at": "2026-12-15T16:51:32Z",
+   "head_branch": "main",
+   "head_sha": "398839c82458d00f7f7b6cf45b2054c102618fcb",
+   "run_id": 49592695319,
+   "run_attempt": 1,
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success",
+     "number": 1
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "conclusion": "success",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "id": 152714164355,
+   "name": "macOS nightly 失敗提醒",
+   "status": "completed",
+   "conclusion": "skipped",
+   "runner_name": null,
+   "created_at": "2026-12-15T16:42:21Z",
+   "completed_at": "2026-12-15T16:42:21Z",
+   "head_branch": "main",
+   "head_sha": "398839c82458d00f7f7b6cf45b2054c102618fcb",
+   "run_id": 49592695319,
+   "run_attempt": 1,
+   "steps": []
+  },
+  {
+   "id": 152714164927,
+   "name": "macOS nightly full suite",
+   "status": "completed",
+   "conclusion": "skipped",
+   "runner_name": null,
+   "created_at": "2026-12-15T16:42:21Z",
+   "completed_at": "2026-12-15T16:42:20Z",
+   "head_branch": "main",
+   "head_sha": "398839c82458d00f7f7b6cf45b2054c102618fcb",
+   "run_id": 49592695319,
+   "run_attempt": 1,
+   "steps": []
+  },
+  {
+   "id": 152726060153,
+   "name": "macOS tools/tests 分片彙總",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "runner_name": "",
+   "created_at": "2026-12-15T16:57:22Z",
+   "completed_at": "2026-12-15T17:12:22Z",
+   "head_branch": "main",
+   "head_sha": "398839c82458d00f7f7b6cf45b2054c102618fcb",
+   "run_id": 49592695319,
+   "run_attempt": 1,
+   "steps": []
+  }
+ ]
+}
