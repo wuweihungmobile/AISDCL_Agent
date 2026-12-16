@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 320（normal 316、例外 4）｜**未覆蓋 0**｜**未 PASS 128**｜PASS 188
+條目 320（normal 316、例外 4）｜**未覆蓋 0**｜**未 PASS 126**｜PASS 190
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -452,9 +452,9 @@
 | REQ-QW-47 | TCS-QuotaWall REQ-QW-47（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW18 | 2026-12-16T22:55:39Z RV-QW18 | pass | PASS |
 | REQ-QW-50 | TCS-QuotaWall REQ-QW-50（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW02 | — | 無有效帳列 | 未PASS |
 | REQ-QW-51 | TCS-QuotaWall REQ-QW-51（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW19 | — | 無有效帳列 | 未PASS |
-| REQ-QW-52 | TCS-QuotaWall REQ-QW-52（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW20 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-QW-52 | TCS-QuotaWall REQ-QW-52（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW20 | 2026-12-16T23:13:31Z RV-QW20 | pass | PASS |
 | REQ-QW-54 | TCS-QuotaWall REQ-QW-54（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW22 | — | 無有效帳列 | 未PASS |
-| REQ-QW-55 | TCS-QuotaWall REQ-QW-55（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW20 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-QW-55 | TCS-QuotaWall REQ-QW-55（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW20 | 2026-12-16T23:13:31Z RV-QW20 | pass | PASS |
 | REQ-QW-53 | TCS-QuotaWall REQ-QW-53（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW19 | — | 無有效帳列 | 未PASS |
 | REQ-QW-60 | TCS-QuotaWall REQ-QW-60（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW21 | 2026-12-16T22:02:56Z RV-QW21 | pass | PASS |
 | REQ-QW-61 | TCS-QuotaWall REQ-QW-61（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW22 | — | 無有效帳列 | 未PASS |
