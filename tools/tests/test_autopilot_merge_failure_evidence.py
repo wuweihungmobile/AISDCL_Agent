@@ -195,9 +195,9 @@ class ContainerLegTailKeptTest(unittest.TestCase):
     def test_container_bundle_keeps_each_red_leg_under_its_own_name(self) -> None:
         from lib.autopilot import container_legs, linuxleg  # noqa: PLC0415
 
-        bundle = container_legs.ContainerLegsResult(
-            [linuxleg.LegResult("red", tail="L"), linuxleg.LegResult("red", name="backend", tail="B")]
-        )
+        legs = [linuxleg.LegResult("red", tail="L"),
+                linuxleg.LegResult("red", name="backend", tail="B")]
+        bundle = container_legs.ContainerLegsResult(legs)
         with tempfile.TemporaryDirectory() as td:
             got = fe.preserve_leg_tails(bundle, Path(td), "S")
             self.assertEqual(sorted(got), ["backend_tail", "linux_tail"])
