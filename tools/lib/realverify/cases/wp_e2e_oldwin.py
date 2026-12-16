@@ -224,6 +224,15 @@ rv_wp52.CARRIER, rv_wp52.ASSERTS = "S＋R", ("close_intent_then_tree_gone", "ack
 
 
 # ───────────────────────── RV-WP53 ─────────────────────────
+# 三個世界的重試「手動觸發」順序。WHY（OI-20261207-004 第三輪）：三個世界共用同一沙盒前綴，而產品的
+# `oldwin_sched.run_retry` 一啟動就 `sweep()`，`_is_stale` 依 DES §7.1／AT-WP-89 把「對應交接包已否決」
+# 的工作判 stale 刪掉。W2 送過 `留：` 後，任何別的世界先跑重試都會把 W2 尚未觸發的排程掃掉（2026-12-16
+# 真跑：W3 重試 13:48:13 掃掉 W2，13:48:29 取 W2 排程不存在）。TCS E2E-WP-53(v) 是單一世界「排程觸發後
+# 才看否決」，所以否決世界必須第一個觸發；W1／W3 不是否決、未關閉、NextRunTime 非空 ⇒ pending，W2 的
+# sweep 不會動它們。鎖：test_sessionctl_oldwin 的 RV-WP53 觸發順序測試以真 `sweep` 驗此順序。
+RV_WP53_RETRY_ORDER = ("w2", "w3", "w1")
+
+
 def _run_task_action(sb, env: dict, label: str) -> subprocess.CompletedProcess:
     """取排程動作的 Execute＋Arguments 在沙盒環境真跑一次（排程到點觸發的等價呼叫；env 見模組說明②）。"""
     task = get_task(label)
@@ -273,24 +282,34 @@ def rv_wp53(ctx: CaseContext) -> None:
     ev(ctx, "keep_veto_recorded", f"{veto.name} 存在、oldwin_keep_veto 1 筆")
     # 等 W1／W2 的安靜窗剛過（真人記錄寫入時刻＋quiet＋2 秒；仍早於排程自己的觸發時刻＝記錄＋quiet＋60 秒）
     time.sleep(max(0.0, max(w["t0"] for w in (w1, w2, w3)) + _QUIET_MIN * 60 + 2 - time.time()))
-    with w3["old_tr"].open("a", encoding="utf-8", newline="\n") as fh:  # W3：舊窗在重試前又打了一句
-        fh.write(json.dumps({"type": "user", "timestamp": _iso(0), "origin": {"kind": "human"}, "message": {"role": "user", "content": "再補一句"}}, ensure_ascii=False) + "\n")
-    r3 = _run_task_action(sb, w3["env"], labels["w3"])
-    ctx.check(r3.returncode == 0 and pid_alive(w3["pid"]), f"W3 再打字後重判應不關：rc={r3.returncode} {r3.stdout[-200:]}")
-    ev(ctx, "reprompt_not_closed", f"A pid={w3['pid']} 重判後仍活（重試帳 {len([e for e in _events(sb, 'oldwin_retry_scheduled') if e.get('old') == w3['old']])} 筆）")
-    r1 = _run_task_action(sb, w1["env"], labels["w1"])
-    ctx.check(r1.returncode == 0, f"W1 重試 rc={r1.returncode} {r1.stderr[-300:]}")
-    _gone(w1, ctx, "W1 重試後")
-    note = _hook(sb, w1["env"], w1["new"], w1["new_tr"], "繼續")
-    ctx.check(f"pid={w1['pid']}" in note and _NOTICE_GONE in note, f"W1 新窗出聲應含 pid={w1['pid']} 與「{_NOTICE_GONE}」：{note[-400:]}")
-    ev(ctx, "closed_after_retry_with_notice", f"A pid={w1['pid']} 重試後被關；新窗出聲含 pid 與「{_NOTICE_GONE}」")
-    r2 = _run_task_action(sb, w2["env"], labels["w2"])
-    ctx.check(r2.returncode == 0 and pid_alive(w2["pid"]) and _born_of(w2["pid"]) == w2["born"], f"W2 否決後重試應不關（pid＋建立時間不變）：rc={r2.returncode} {r2.stdout[-200:]}")
-    ctx.check(get_task(labels["w2"]) is None and not [t for t in tasks_like(f"{sb.oldwin_prefix()}{w2['old'][:8]}*")], "W2 重試排程應已自刪、該前綴 0 殘留")
-    n1 = _hook(sb, w2["env"], w2["new"], w2["new_tr"], "繼續")
-    n2 = _hook(sb, w2["env"], w2["new"], w2["new_tr"], "再來")
-    ctx.check("掌舵者以『留：』保留舊窗" in n1 and "保留舊窗" not in n2, f"W2 新窗出聲應恰一次：{n1[-200:]} / {n2[-200:]}")
-    ev(ctx, "veto_keeps_window_task_deleted", f"A pid={w2['pid']} 不變、排程自刪、新窗出聲一次")
+
+    def step_w2() -> None:
+        r2 = _run_task_action(sb, w2["env"], labels["w2"])
+        ctx.check(r2.returncode == 0 and pid_alive(w2["pid"]) and _born_of(w2["pid"]) == w2["born"], f"W2 否決後重試應不關（pid＋建立時間不變）：rc={r2.returncode} {r2.stdout[-200:]}")
+        ctx.check(get_task(labels["w2"]) is None and not [t for t in tasks_like(f"{sb.oldwin_prefix()}{w2['old'][:8]}*")], "W2 重試排程應已自刪、該前綴 0 殘留")
+        n1 = _hook(sb, w2["env"], w2["new"], w2["new_tr"], "繼續")
+        n2 = _hook(sb, w2["env"], w2["new"], w2["new_tr"], "再來")
+        ctx.check("掌舵者以『留：』保留舊窗" in n1 and "保留舊窗" not in n2, f"W2 新窗出聲應恰一次：{n1[-200:]} / {n2[-200:]}")
+        ev(ctx, "veto_keeps_window_task_deleted", f"A pid={w2['pid']} 不變、排程自刪、新窗出聲一次")
+
+    def step_w3() -> None:
+        with w3["old_tr"].open("a", encoding="utf-8", newline="\n") as fh:  # W3：舊窗在重試前又打了一句
+            fh.write(json.dumps({"type": "user", "timestamp": _iso(0), "origin": {"kind": "human"}, "message": {"role": "user", "content": "再補一句"}}, ensure_ascii=False) + "\n")
+        r3 = _run_task_action(sb, w3["env"], labels["w3"])
+        ctx.check(r3.returncode == 0 and pid_alive(w3["pid"]), f"W3 再打字後重判應不關：rc={r3.returncode} {r3.stdout[-200:]}")
+        ev(ctx, "reprompt_not_closed", f"A pid={w3['pid']} 重判後仍活（重試帳 {len([e for e in _events(sb, 'oldwin_retry_scheduled') if e.get('old') == w3['old']])} 筆）")
+
+    def step_w1() -> None:
+        r1 = _run_task_action(sb, w1["env"], labels["w1"])
+        ctx.check(r1.returncode == 0, f"W1 重試 rc={r1.returncode} {r1.stderr[-300:]}")
+        _gone(w1, ctx, "W1 重試後")
+        note = _hook(sb, w1["env"], w1["new"], w1["new_tr"], "繼續")
+        ctx.check(f"pid={w1['pid']}" in note and _NOTICE_GONE in note, f"W1 新窗出聲應含 pid={w1['pid']} 與「{_NOTICE_GONE}」：{note[-400:]}")
+        ev(ctx, "closed_after_retry_with_notice", f"A pid={w1['pid']} 重試後被關；新窗出聲含 pid 與「{_NOTICE_GONE}」")
+
+    steps = {"w1": step_w1, "w2": step_w2, "w3": step_w3}
+    for tag in RV_WP53_RETRY_ORDER:
+        steps[tag]()
     ctx.check(not sb._disarm_oldwin_tasks() and not tasks_like(f"{sb.oldwin_prefix()}*"), "案例結束該沙盒前綴應 0 殘留")
     _fence_check(ctx, sb, before, [w1, w2, w3])
 

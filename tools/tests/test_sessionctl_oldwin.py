@@ -1040,6 +1040,51 @@ class R217StatusAndSweepTest(Base):
         self.assertEqual((sorted(removed), be.jobs), (sorted(labels[1:]), [labels[0]]))
         self.assertTrue(oldwin.vetoed(vetoed), "否決檔不被刪")
 
+    def test_rv_wp53_retry_order_lets_the_vetoed_world_fire_before_any_sweep(self) -> None:
+        """OI-20261207-004：RV-WP53 三世界共用前綴；任一重試啟動的 `sweep` 會刪掉已否決包的
+        待觸發工作。以真 `sweep` 走案例的觸發順序：每個世界輪到時自己的工作都還在；舊順序
+        （W3→W1→W2）則 W2 輪到時已被掃掉（2026-12-16 真跑失敗型）。"""
+        from lib.realverify.cases import wp_e2e_oldwin  # noqa: PLC0415
+
+        pkgs, labels = {}, {}
+        for tag in ("w1", "w2", "w3"):
+            pkgs[tag] = self.dir / "handoff" / f"{tag}-{OLDWIN_TEST_SID_MARK}_20261119T100000Z.md"
+            pkgs[tag].write_text(f"sid={tag}\n", encoding="utf-8")
+            labels[tag] = f"AutoSDD_OldWinCloseSbx_0000abcd_{tag}_1349"
+        oldwin_sched._index({labels[t]: {"handoff": str(pkgs[t])} for t in labels})
+        veto = oldwin.veto_path(pkgs["w2"], True)
+        veto.parent.mkdir(parents=True, exist_ok=True)
+        veto.write_text("{}", encoding="utf-8")
+        infos = {label: {"next": "2026-12-16T13:49:00", "last": ""} for label in labels.values()}
+
+        def missing_at_turn(order) -> list[str]:
+            jobs = list(labels.values())
+
+            class Backend:
+                def list_jobs(self, prefix):
+                    return [j for j in jobs if j.startswith(prefix)]
+
+                def disarm(self, name):
+                    if name not in jobs:
+                        return 1
+                    jobs.remove(name)
+                    return 0
+
+            be, lost = Backend(), []
+            with unittest.mock.patch.object(oldwin_sched, "task_prefix",
+                                            return_value="AutoSDD_OldWinCloseSbx_0000abcd_"):
+                for tag in order:
+                    if labels[tag] not in jobs:  # 案例 `_run_task_action` 取不到排程
+                        lost.append(tag)
+                        continue
+                    oldwin_sched.sweep(backend=be, info=infos.get)  # run_retry 第一步
+                    be.disarm(labels[tag])  # run_retry 的 finally 刪自己
+            return lost
+
+        self.assertEqual(missing_at_turn(("w3", "w1", "w2")), ["w2"], "舊順序重現失敗型")
+        self.assertEqual(missing_at_turn(wp_e2e_oldwin.RV_WP53_RETRY_ORDER), [])
+        self.assertEqual(sorted(wp_e2e_oldwin.RV_WP53_RETRY_ORDER), ["w1", "w2", "w3"])
+
 
 class R217NoticeTest(Base):
     def test_a_notice_is_voiced_once_then_marked_read(self) -> None:
