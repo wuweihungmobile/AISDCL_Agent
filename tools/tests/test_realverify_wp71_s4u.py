@@ -313,6 +313,61 @@ class CaseFlowTest(unittest.TestCase):
         with self.assertRaises(EnvMissing):
             self.run_case()
 
+    def test_job_error_is_one_line_named_and_whole_tree_is_kept_without_credentials(self):
+        tb = ('Traceback (most recent call last):\n  File "/x/ledger.py", line 322, in append\n'
+              "    new = [dict(e) for e in make(events)]\n"
+              '  File "/x/drive.py", line 150, in make\n'
+              "TypeError: register() got an unexpected keyword argument 'expire_at'\n")
+        orig = self.fake_register
+
+        def broken(name, run_at, arguments, *, s4u_workdir=None):
+            rb = orig(name, run_at, arguments, s4u_workdir=s4u_workdir)
+            spec = json.loads(Path(arguments.rsplit('"', 2)[1]).read_text("utf-8"))
+            if "unreadable" in name:
+                (Path(spec["out"]) / job.ERROR).write_text(tb, encoding="utf-8")
+                (Path(spec["out"]) / job.DONE).write_text("error", encoding="utf-8")
+            return rb
+
+        self.fake_register = broken
+        kept = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        ctx = CaseContext("RV-WP71")
+        self.addCleanup(ctx.close)
+        with mock.patch.object(CaseContext, "sched_register", autospec=True,
+                               side_effect=lambda _s, *a, **k: broken(*a, **k)), \
+                mock.patch.object(m.sched, "read_back", return_value={"state": "Ready"}):
+            with self.assertRaises(CaseFail) as cm:
+                m.rv_wp71(ctx)
+            first = str(cm.exception).splitlines()[0]
+            self.assertIn("unreadable job error：TypeError: register() got", first)
+            self.assertIn("drive.py:150 in make", first)
+            self.assertIn("排程器回讀=", first)
+            self.assertEqual(len(str(cm.exception).splitlines()), 1)
+            self.assertTrue(ctx.keep_failure_evidence(base=kept, stamp="t"))
+        got = kept / "RV-WP71_t" / "s4u"
+        self.assertTrue((got / "unreadable" / "out" / job.ERROR).is_file())
+        self.assertTrue((got / "pos" / "out" / "pace.txt").is_file())
+        self.assertFalse(list(got.rglob(".credentials.json")), "含 token 的憑證副本不得外帶")
+
+
+class FailureEvidenceHelpersTest(unittest.TestCase):
+    def test_error_summary_keeps_exception_line_and_innermost_frame_on_one_line(self):
+        tb = ('Traceback (most recent call last):\n  File "/a/b.py", line 3, in f\n    x()\n'
+              '  File "/a/c.py", line 9, in g\n    y()\nKeyError: \'k\'\n')
+        self.assertEqual(m.error_summary(tb), "KeyError: 'k' @ c.py:9 in g")
+        self.assertIn("空", m.error_summary(""))
+        self.assertLessEqual(len(m.error_summary("E: " + "x" * 5000)), 320)
+
+    def test_fake_oi_backend_register_signature_matches_the_real_backends(self):
+        import inspect  # noqa: PLC0415
+
+        from lib.openitems import schedcache  # noqa: PLC0415
+
+        mine = inspect.signature(job._FakeBackend.register).parameters
+        for real in (schedcache.WindowsBackend.register, schedcache.LaunchdBackend.register):
+            missing = set(inspect.signature(real).parameters) - set(mine)
+            self.assertEqual(missing, set(), "假後端缺真後端的參數：沙盒租約有效時 drive_item 會帶 expire_at")
+        job._FakeBackend().register("t", datetime.now(), [], "c", expire_at=datetime.now())
+
 
 if __name__ == "__main__":
     unittest.main()

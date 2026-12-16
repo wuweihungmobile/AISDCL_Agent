@@ -12,6 +12,7 @@ from __future__ import annotations
 import functools
 import importlib
 import pkgutil
+import shutil
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -78,6 +79,7 @@ class CaseContext:
     notes: list[str] = field(default_factory=list)
     lease_minutes: int = 0
     extra_tokens: list[str] = field(default_factory=list)  # 快照字樣補充（例：正式目標替身 repo 的名稱／sid）  # noqa: E501
+    kept_trees: list[tuple[str, Path, tuple[str, ...]]] = field(default_factory=list)  # 失敗才複製的額外目錄  # noqa: E501
 
     # ---- 建構 ----
     def sandbox(self, probe_hooks: bool = True) -> Sandbox:
@@ -156,7 +158,20 @@ class CaseContext:
                 kept = bool(sb.preserve(root / f"sandbox{i}_{sb.sid[:8]}")) or kept
             except OSError as e:
                 self.notes.append(f"保留證據失敗（sandbox{i}）：{e}")
+        for label, src, ignore in self.kept_trees:
+            try:
+                if src.is_dir():
+                    shutil.copytree(src, root / label, dirs_exist_ok=True,
+                                    ignore=shutil.ignore_patterns(*ignore))
+                    kept = True
+            except (OSError, shutil.Error) as e:
+                self.notes.append(f"保留證據失敗（{label}）：{e}")
         return str(root) if kept else ""
+
+    def keep_tree_on_failure(self, label: str, src: Path, ignore: tuple[str, ...] = ()) -> None:
+        """登記案例自有的證據目錄（例：RV-WP71 各變體的 job 輸出）：判失敗時 `keep_failure_evidence`
+        連同沙盒證據複製到 `<保留根>/<label>`。`ignore`＝不外帶的樣式（如含真 token 的檔）。"""
+        self.kept_trees.append((label, src, tuple(ignore)))
 
     # ---- 收尾（runner 的 finally 呼叫；案例本身不用管）----
     def close(self) -> list[str]:

@@ -177,6 +177,23 @@ def _lines(path: Path) -> list[str]:
     return _text(path).splitlines()
 
 
+def error_summary(text: str, limit: int = 300) -> str:
+    """`job_error.txt`（traceback）濃縮成**單行**：例外行（`型別: 訊息`，傳統 traceback 的末行）＋最內層
+    `檔:行 in 函式`。WHY：runner 只印失敗訊息的第一行；舊版 `text[-400:]` 從 traceback 中間切入，第一行只剩
+    `vents)]` 這種殘尾，真因與「排程器回讀」全在被丟掉的後續行（OI-20261207-009）。"""
+    lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return "（job_error.txt 空或不存在）"
+    exc = lines[-1].strip()
+    frames = [ln.strip() for ln in lines if ln.lstrip().startswith("File ")]
+    where = ""
+    if frames:
+        m = re.match(r'File "(?:.*[\\/])?([^"\\/]+)", line (\d+), in (\S+)', frames[-1])
+        where = f" @ {m.group(1)}:{m.group(2)} in {m.group(3)}" if m else f" @ {frames[-1][:80]}"
+    one = exc if len(exc) <= limit else exc[:limit // 2] + "…" + exc[-(limit // 2):]
+    return one + where
+
+
 def wait_done(specs: dict[str, dict], deadline: float) -> dict[str, str]:
     """等每個變體的 `done` 檔；回 `{變體: ok|error|timeout}`。"""
     state: dict[str, str] = {}
@@ -220,6 +237,9 @@ def rv_wp71(ctx: CaseContext) -> None:
     ctx.fake_claude(sb, "fail")
     fakebin = sb.home / fakeclaude.EXE_REL.parent
     py = _py()
+    # 失敗時把整個 s4u 目錄（各變體 out／trace／oi_root／pace.txt／job_error.txt）外帶到保留證據；
+    # `cfg` 內有真憑證副本（含 token）不外帶。沙盒清理會刪光這些，不登記就再也查不到（OI-20261207-009）
+    ctx.keep_tree_on_failure("s4u", sb.root / "s4u", ignore=("cfg",))
     cfg_bad, cfg_exp = sb.root / "s4u" / "unreadable" / "cfg", sb.root / "s4u" / "expired" / "cfg"
     (cfg_bad / ".credentials.json").mkdir(parents=True)  # 路徑被目錄佔住 ⇒ 讀檔必得 OSError（不可讀，免動 ACL）
     cred_copy = cfg_exp / ".credentials.json"
@@ -236,7 +256,7 @@ def rv_wp71(ctx: CaseContext) -> None:
         inter_text = _text(inter_out / "pace.txt")
         iv = parse_verdict(inter_text) or {}
         if rc != 0 or iv.get("deg") == "unmeasured" or iv.get("acct") in (None, "none"):
-            raise EnvMissing(f"互動基準量不到額度（rc={rc} why={iv.get('why')}）：{_text(inter_out / job.ERROR)[-300:]}")
+            raise EnvMissing(f"互動基準量不到額度（rc={rc} why={iv.get('why')}）：{error_summary(_text(inter_out / job.ERROR))}")
         # ── S4U 一次性登記（需提權；失敗 ⇒ S4UUnavailable＝EnvMissing）
         fire = (datetime.now() + timedelta(seconds=LEAD_SECONDS)).replace(microsecond=0)
         triggers: dict[str, datetime] = {}
@@ -248,10 +268,14 @@ def rv_wp71(ctx: CaseContext) -> None:
         ev(ctx, "s4u_logon", f"S4U×{len(VARIANTS)}")
         ctx.evidence(f"排程器自報 NextRunTime（憑證）：{ {n: t.isoformat() for n, t in triggers.items()} }")
         got = wait_done({n: specs[n] for n in VARIANTS}, time.monotonic() + LEAD_SECONDS + WAIT_AFTER_FIRE_S)
+        broken = []
         for name, state in got.items():
-            if state != "ok":  # 回讀排程器只在失敗時做（f-string 會先求值：成功也打 PowerShell）
-                ctx.check(False, f"{name} job {state}：{_text(Path(specs[name]['out']) / job.ERROR)[-400:]}"
-                          f" 排程器回讀={sched.read_back(f'wp71_{name}_{sb.sid[:8]}')}")
+            if state != "ok":  # 回讀排程器只在失敗時做
+                err = error_summary(_text(Path(specs[name]["out"]) / job.ERROR))
+                back = " ".join(str(sched.read_back(f"wp71_{name}_{sb.sid[:8]}")).split())[:200]
+                broken.append(f"{name} job {state}：{err} ｜排程器回讀={back}")
+        # 單行（runner 只印第一行）、全變體一次報；完整 job 輸出由 keep_failure_evidence 外帶（見上方登記）
+        ctx.check(not broken, " ‖ ".join(broken))
         # ── 正面
         pos = Path(specs["pos"]["out"])
         s4u_text = _text(pos / "pace.txt")
