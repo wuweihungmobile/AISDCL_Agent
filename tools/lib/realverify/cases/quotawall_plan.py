@@ -48,8 +48,11 @@ def _group_cases() -> list[dict]:
         {"name": "five_hour 94% reset+40 c<MIN_CTX", "axes": {"five_hour": (94, 40)},
          "env": {"AUTOSDD_KEEPWARM_MIN_CTX_TOKENS": "1000000"},
          "want": {"stage": "close", "k": "0", "V": "6.00", "R": "6.0"}},
-        {"name": "seven_day 99% 單獨", "axes": {"seven_day": (99, 3000)}, "env": {}, "want": {"stage": "free"}},
-        {"name": "seven_day_opus 99% 單獨", "axes": {"seven_day_opus": (99, 3000)}, "env": {},
+        # 「單獨」＝只有週軸高、短窗低（AT-QW-12：seven_day 99％＋five_hour 40％）；短窗缺席是 `none`（REQ-QW-01）。
+        {"name": "seven_day 99% 單獨（five_hour 40%）", "axes": {"seven_day": (99, 3000), "five_hour": (40, 150)},
+         "env": {}, "want": {"stage": "free"}},
+        {"name": "seven_day_opus 99% 單獨（five_hour 40%）",
+         "axes": {"seven_day_opus": (99, 3000), "five_hour": (40, 150)}, "env": {},
          "want": {"stage": "free"}},
         {"name": "端點 500", "axes": None, "env": {}, "want": {"stage": "none"}},
         {"name": "five_hour 88% 三鍵使 V>=15",

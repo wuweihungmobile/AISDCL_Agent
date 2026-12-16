@@ -82,9 +82,11 @@ def compose(state, decision, now: datetime, *, sid: str = "", transcript=None, e
 
 def gather(sid: str = "", transcript=None, *, env=None, now: datetime | None = None,
            model=None, next_est: float | None = None, payload: dict | None = None,
-           event: str = "PostToolUse") -> Snapshot:
+           event: str = "PostToolUse", plan=None) -> Snapshot:
     """QVD §3.4：讀快取；不可用（含逾 TTL）⇒ 既有 `pace_state()` 補量一次（每 TTL 至多一次）；
-    量不到且有 payload ⇒ L3 地板。halt 標記**不**壓住補量。"""
+    量不到且有 payload ⇒ L3 地板。halt 標記**不**壓住補量。
+    `plan`＝呼叫端已算好的計畫（同 `compose`；不重算，免得 `invariant=broken` 的 stderr
+    印兩次，REQ-QW-04「一行」）。"""
     env = qg.policy_env() if env is None else env
     now = now or datetime.now().astimezone()
     pending = acctswitch.tick(sid, transcript, now)[0]  # QVD §7.1 T①T②：只負責「該重量了」
@@ -96,7 +98,7 @@ def gather(sid: str = "", transcript=None, *, env=None, now: datetime | None = N
         state = qg.quota_floor_reading(payload, now) or state
     decision = qg.dispatch_decision(state, now, env, model, event, peek=True)
     return compose(state, decision, now, sid=sid, transcript=transcript, env=env, model=model,
-                   next_est=next_est)
+                   next_est=next_est, plan=plan)
 
 
 def current(sid: str, transcript, env, now: datetime, *, read_quota=None, plan=None,
@@ -104,7 +106,7 @@ def current(sid: str, transcript, env, now: datetime, *, read_quota=None, plan=N
     """消費端的當下判決：縫 `read_quota(now)` 換讀數（同一條派工閘管線、唯讀一步組 cap）；
     缺＝`gather`（真取數，逾 TTL 補量一次）。"""
     if read_quota is None:
-        return gather(sid, transcript, now=now, model=model)
+        return gather(sid, transcript, now=now, model=model, plan=plan)
     run_env = dict(qg.policy_env())
     run_env.update(env or {})
     state = read_quota(now)
