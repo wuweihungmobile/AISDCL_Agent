@@ -1448,7 +1448,7 @@ class LinuxLegTest(unittest.TestCase):
         fake = FakeDocker()
         res, root = _leg(self, fake)
         run = next(c for c in fake.calls if c[:2] == ["docker", "run"])
-        self.assertIn("--rm", run)
+        self.assertLessEqual({"--rm", "--init"}, set(run), "--init：PID 1 須是 tini（收孤兒）")
         self.assertEqual(run[run.index("--network") + 1], "none")
         mounts = [run[i + 1] for i, a in enumerate(run) if a == "-v"]
         self.assertEqual(len(mounts), 1, "只掛一個來源")

@@ -200,10 +200,14 @@ def changed_files(clone: Path, base: str, tip: str, runner: Runner | None = None
 
 
 def container_argv(tag: str, clone: Path, files: Sequence[str], name: str) -> list[str]:
-    """`docker run` 的 argv：用完即棄、無網路、來源唯讀、tmpfs 暫存、不掛 `.venv`、非 root。"""
+    """`docker run` 的 argv：用完即棄、無網路、來源唯讀、tmpfs 暫存、不掛 `.venv`、非 root。
+
+    `--init`：讓 tini 當 PID 1（與 engine_bridge 腿同）。沒有它時 `exec python3` 自己是 PID 1：
+    ①孤兒孫行程被收養給不收屍的 python，砍樹後仍以殭屍態「活著」（test_openitems_run_died）；
+    ②測試以 `os.getpid()==1` 對撞 `holder.live_other(sid, 1)` 的哨兵值（test_sessionctl_watch）。"""
     mods = [PurePosixPath(f).stem for f in files]
     return [
-        "docker", "run", "--rm", "--name", name,
+        "docker", "run", "--rm", "--init", "--name", name,
         "--network", "none",
         "--user", "1000:1000",
         "-v", f"{clone}:/src:ro",
