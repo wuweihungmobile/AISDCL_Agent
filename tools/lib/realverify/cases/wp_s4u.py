@@ -120,6 +120,30 @@ def judge_failure(detail: str, pace_text: str, read: dict, oi: dict, traces: dic
     return bad
 
 
+#: 觸發時刻離互動基準量測的額外餘裕（秒）；底數是產品自己的補量節流 `QUOTA_CACHE_TTL_SECONDS`
+RATE_GAP_SLACK_S = 30
+
+
+def fire_time(now: datetime, inter_measured_at: str | None, lead_s: int = LEAD_SECONDS) -> datetime:
+    """S4U 觸發時刻：至少 `now+lead_s`，且晚於互動基準量測 `QUOTA_CACHE_TTL_SECONDS+餘裕`。
+    WHY（OI-20261207-009，RV-WP71_20261216T210140）：基準 21:00:28 量完、pos 在 64 秒後 21:01:32 同帳號再打
+    usage 端點 ⇒ 429（`http-429-unmeasured`）。產品自己每個快取家至多每 TTL 補量一次、遇 429 刻意不重試；
+    案例兩個沙盒快取各打一次，等於繞過該節流。pos 必須自己量（`pos_cache_fresh`），故改錯開時序而非共用快取。"""
+    from lib.quota_gate import (
+        QUOTA_CACHE_TTL_SECONDS,  # noqa: PLC0415 — lazy：與 throttle 同理，免拖重依賴進案例載入
+    )
+
+    fire = now + timedelta(seconds=lead_s)
+    try:
+        measured = datetime.fromisoformat(str(inter_measured_at))
+    except ValueError:
+        return fire.replace(microsecond=0)
+    if measured.tzinfo is None:
+        measured = measured.astimezone()
+    gap = measured.astimezone(fire.tzinfo) + timedelta(seconds=QUOTA_CACHE_TTL_SECONDS + RATE_GAP_SLACK_S)
+    return max(fire, gap).replace(microsecond=0)
+
+
 def expired_copy(creds: dict, now: datetime, ago: timedelta = timedelta(hours=1)) -> dict:
     """憑證副本：只改 `claudeAiOauth.expiresAt`（毫秒 epoch）為過去時刻，其餘原樣。"""
     out = json.loads(json.dumps(creds))
@@ -258,16 +282,18 @@ def rv_wp71(ctx: CaseContext) -> None:
         if rc != 0 or iv.get("deg") == "unmeasured" or iv.get("acct") in (None, "none"):
             raise EnvMissing(f"互動基準量不到額度（rc={rc} why={iv.get('why')}）：{error_summary(_text(inter_out / job.ERROR))}")
         # ── S4U 一次性登記（需提權；失敗 ⇒ S4UUnavailable＝EnvMissing）
-        fire = (datetime.now() + timedelta(seconds=LEAD_SECONDS)).replace(microsecond=0)
+        start = datetime.now().astimezone()
+        fire = fire_time(start, iv.get("measured_at"))
+        ctx.evidence(f"S4U 觸發時刻 {fire.isoformat()}（互動基準 measured_at={iv.get('measured_at')}；錯開補量節流避 429）")
         triggers: dict[str, datetime] = {}
         for name in VARIANTS:
-            rb = ctx.sched_register(f"wp71_{name}_{sb.sid[:8]}", fire.isoformat(timespec="seconds"),
+            rb = ctx.sched_register(f"wp71_{name}_{sb.sid[:8]}", fire.replace(tzinfo=None).isoformat(timespec="seconds"),
                                     f'"{Path(job.__file__)}" "{paths[name]}"', s4u_workdir=str(REPO))
             triggers[name] = datetime.fromisoformat(rb["next_run_time"])
             ctx.check(rb.get("logon_type") == "S4U", f"{name} 回讀 LogonType={rb.get('logon_type')!r}，不是 S4U")
         ev(ctx, "s4u_logon", f"S4U×{len(VARIANTS)}")
         ctx.evidence(f"排程器自報 NextRunTime（憑證）：{ {n: t.isoformat() for n, t in triggers.items()} }")
-        got = wait_done({n: specs[n] for n in VARIANTS}, time.monotonic() + LEAD_SECONDS + WAIT_AFTER_FIRE_S)
+        got = wait_done({n: specs[n] for n in VARIANTS}, time.monotonic() + (fire - start).total_seconds() + WAIT_AFTER_FIRE_S)
         broken = []
         for name, state in got.items():
             if state != "ok":  # 回讀排程器只在失敗時做

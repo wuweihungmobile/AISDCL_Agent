@@ -68,6 +68,18 @@ class PureJudgeTest(unittest.TestCase):
                 f.write_text(json.dumps({"measured_at": at}), encoding="utf-8")
                 self.assertEqual(m.cache_fresh_problem(f, trig) == "", ok, delta)
 
+    def test_fire_waits_out_the_refresh_ttl_after_the_baseline(self):
+        # 證據 RV-WP71_20261216T210140：基準 21:00:28 量、pos 21:01:32 再量 ⇒ 429
+        from lib.quota_gate import QUOTA_CACHE_TTL_SECONDS as ttl  # noqa: PLC0415
+        now = datetime(2026, 12, 16, 21, 0, 31).astimezone()
+        base = datetime(2026, 12, 16, 21, 0, 28).astimezone()
+        fire = m.fire_time(now, base.isoformat(timespec="seconds"))
+        self.assertGreaterEqual((fire - base).total_seconds(), ttl + m.RATE_GAP_SLACK_S)
+        old = (base - timedelta(hours=1)).isoformat()
+        lead = now + timedelta(seconds=m.LEAD_SECONDS)
+        self.assertEqual(m.fire_time(now, old), lead)
+        self.assertEqual(m.fire_time(now, "none"), lead)
+
     def test_failure_needs_named_detail_everywhere_and_exactly_one_trace(self):
         trace = [json.dumps({"source": "no-credentials"})]
         traces = {"pace": trace, "read_pace": trace}
