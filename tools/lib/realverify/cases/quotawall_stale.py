@@ -1,9 +1,11 @@
 # ruff: noqa: E501
 """quotawall 家族：E2E-QW-29(c)(d)（r7 陳舊讀數；(a)(b) 在 `quotawall_plan.rv_qw29`，本檔供 (c)(d) 兩段）。
 
-(c) 真 keepwarm chain：第 1 次 ping 前把快取量測時戳改早、替身改回 95％ ⇒ 該次 ping 的帳上讀數＝95、替身補量請求 +1。
+(c) 真 keepwarm chain（TCS r11 改寫列 (c)′：93％、reset+150、`--min 30`、錨點推早使第 1 個 chain ping 約 40 秒後到期）：
+    第 1 次 ping 前把快取量測時戳改早、替身改回 95％ ⇒ `mode=chain`、該次 ping 的帳上讀數＝95、替身補量請求 +1。
 (d) 真 `sessionctl_guard.py`（Stop）餵真 Stop payload＋真 keepwarm（holder 活、background_tasks 含 running shell）：
-    第 1 次 95％ 閂鎖 block；快取改 86％ 且時戳早於閂鎖＋替身 500 ⇒ 第 2 次 `systemMessage`「備援缺席」無 block；
+    第 1 次 95％ 閂鎖 block；快取改 86％ 且時戳早於閂鎖（閂鎖前 30 秒，仍在判決 TTL 內——TCS r11 澄清）＋替身 500
+    ⇒ 第 2 次 `systemMessage`「備援缺席」無 block；
     負控：快取 86％、時戳晚於閂鎖 ⇒ 第 3 次 block。案例自有的快取操作（時戳、讀數值）與前後位元組一律記入證據檔。
 """
 from __future__ import annotations
@@ -23,6 +25,8 @@ from .quotawall_plan import LOW_MIN_CTX, SESSIONCTL, _cache_path, age_cache_read
 from .sideeffect_lib import synth_transcript
 
 CTX_TOKENS = 150_000
+CHAIN_T_KW_MIN = 30  # (c)′：T_kw＝30 分 ⇒ k＝ceil((D＋s−idle)/T_kw) ≤ n*，93％ 付得起 ⇒ chain
+CHAIN_ANCHOR_AGE_S = CHAIN_T_KW_MIN * 60 - 40  # 錨點（逐字稿末筆）推早到「第 1 個 chain ping 約 40 秒後到期」
 HOOK = REPO / ".claude" / "hooks" / "sessionctl_guard.py"
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -69,12 +73,12 @@ def _set_cache(ctx: CaseContext, sb: Sandbox, pct: float, measured: datetime, ta
 def stale_c(ctx: CaseContext) -> list[str]:
     """(c)：回不符清單。"""
     sb = ctx.sandbox(probe_hooks=False)
-    tr = synth_transcript(sb, ctx_tokens=CTX_TOKENS, age_s=10)
-    state: dict = {"axes": {"five_hour": (90, 150)}}  # 偏離 TCS 字面 reset+6：r10 起 reset ≤ 等待上限＝WAIT_RESET 走 single（實測 mode=single、不 ping），要 chain 的 ping 路徑須 reset 距今 > 等待上限
+    tr = synth_transcript(sb, ctx_tokens=CTX_TOKENS, age_s=CHAIN_ANCHOR_AGE_S)
+    state: dict = {"axes": {"five_hour": (93, 150)}}  # TCS r11 改寫列 E2E-QW-29(c)′：93％／reset+150 ⇒ close、來源 reset、chain（r10 起 reset ≤ 等待上限＝WAIT_RESET 只單跳不 ping）
     bad: list[str] = []
     with t5(sb, _responder_for(state)) as stub:
         env = t5_sandbox_env(sb, stub, **LOW_MIN_CTX)
-        proc = _start_kw(sb, env, tr.parent, "--min", "1", "--idle-min", "2")
+        proc = _start_kw(sb, env, tr.parent, "--min", str(CHAIN_T_KW_MIN), "--idle-min", "2")
         if not _wait_cache(sb):
             proc.kill()
             return ["(c) 40 秒內快取未出現（keepwarm 啟動未量額度）"]
@@ -93,6 +97,8 @@ def stale_c(ctx: CaseContext) -> list[str]:
         led = sb.root / "traces" / "keepwarm" / f"{sb.sid}.json"
         row = json.loads(led.read_text(encoding="utf-8")) if led.is_file() else {}
         ctx.evidence(f"c_ledger {row}")
+        if "KEEPWARM_PLAN mode=chain" not in text or "KEEPWARM_VERDICT=ping" not in text:
+            bad.append(f"(c) 期望真 chain 且 ping 一次、實得 {text[-300:]!r}")
         if row.get("last_ping_pct") != 95:
             bad.append(f"(c) 該次 ping 的痕跡讀數期望 95、實得 {row.get('last_ping_pct')!r}（帳 {row}）")
         if inc != 1:
@@ -136,7 +142,7 @@ def stale_d(ctx: CaseContext) -> list[str]:
             bad.append(f"(d) 第 1 次 Stop 期望 block（缺 park）、實得 {d1}")
         latch_at = datetime.now().astimezone()
         state["axes"] = None
-        _set_cache(ctx, sb, 86, latch_at - timedelta(minutes=20), "d2")
+        _set_cache(ctx, sb, 86, latch_at - timedelta(seconds=30), "d2")  # 早於閂鎖、但在判決 TTL（180 秒）內：逾 TTL＋補量失敗＝QVD §3.2 第 6 列量不到（TCS r11 澄清）
         rc2, d2, e2 = _hook(sb, env, payload)
         ctx.evidence(f"d_stop2 rc={rc2} decision={d2.get('decision')} systemMessage={str(d2.get('systemMessage'))[:160]!r} err={e2[-120:]!r}")
         if d2.get("decision") == "block" or "備援缺席" not in str(d2.get("systemMessage") or ""):

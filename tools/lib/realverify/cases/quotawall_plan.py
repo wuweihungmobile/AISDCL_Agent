@@ -195,7 +195,10 @@ def rv_qw29(ctx: CaseContext) -> None:
                 bad.append(f"(b) reading_age 期望 300±5、實得 {age!r}")
         except ValueError:
             bad.append(f"(b) reading_age 不是數字：{age!r}")
-    from .quotawall_stale import stale_c, stale_d  # noqa: PLC0415 — 兩檔互引（stale 用本檔的快取操作輔助），lazy 破環
+    from .quotawall_stale import (  # noqa: PLC0415 — 兩檔互引（stale 用本檔的快取操作輔助），lazy 破環
+        stale_c,
+        stale_d,
+    )
 
     bad += stale_c(ctx)
     bad += stale_d(ctx)
