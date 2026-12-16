@@ -80,14 +80,14 @@ def _prefix_tasks(prefix: str) -> dict:
 
 
 def oi_api():
-    """`lib.openitems` 的 drive／ledger／params／fold 四個模組（命名空間）。要在行程內重演 OIR 判準的案例（RV-WP23）一律經此閘；
+    """`lib.openitems` 的 drive／ledger／params／throttle／fold 五個模組（命名空間）。要在行程內重演 OIR 判準的案例（RV-WP23）一律經此閘；
     openitems 越界 import 只開在本檔（存量已登記），別檔不另開（OI-20261208-017 套件邊界鎖）。"""
     from types import SimpleNamespace  # noqa: PLC0415
 
-    from lib.openitems import drive, ledger, params  # noqa: PLC0415
+    from lib.openitems import drive, ledger, params, throttle  # noqa: PLC0415
     from lib.openitems.fold import fold  # noqa: PLC0415
 
-    return SimpleNamespace(drive=drive, ledger=ledger, params=params, fold=fold)
+    return SimpleNamespace(drive=drive, ledger=ledger, params=params, throttle=throttle, fold=fold)
 
 
 def _prefix_next_runs(prefix: str) -> list:

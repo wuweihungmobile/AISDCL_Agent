@@ -34,6 +34,7 @@ from .wp_e2e_drive import (
     _prefix_next_runs,
     _prefix_tasks,
     _register_far_task,
+    oi_api,
 )
 from .wp_e2e_gate import _iso, _ledger_append
 from .wp_oir import CLI, LEDGER_REL
@@ -76,9 +77,8 @@ def _align_to_cap_cell(span_min: int, *, measure=None, sleep=time.sleep, max_rou
     """真量短窗 reset，餘量不足就睡到下一格起點後 1 分，**睡完重量**（睡過真 reset 時錨會換、格相位全變，
     所以不能只量一次）；直到餘量足夠才回。回累計等待秒數（供證據）；`max_rounds` 輪仍不穩就拋 EnvMissing（不放行）。"""
     if measure is None:
-        from lib.openitems import (
-            throttle,  # noqa: PLC0415 — lazy：頂層會把 openitems 帶進所有案例載入
-        )
+        throttle = oi_api().throttle  # 經存量閘門取產品真 throttle（格錨與 `throttle.window` 同一真相；OI-20261216-006 根治前不另開越界）
+
 
         def measure():
             pace = throttle.read_pace(datetime.now().astimezone())
