@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 320（normal 316、例外 4）｜**未覆蓋 0**｜**未 PASS 132**｜PASS 184
+條目 320（normal 316、例外 4）｜**未覆蓋 0**｜**未 PASS 128**｜PASS 188
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -394,7 +394,7 @@
 | REQ-QW-08 | TCS-QuotaWall REQ-QW-08（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW03 | — | 無有效帳列 | 未PASS |
 |  |  | RV-QW25 | — | 無有效帳列 |  |
 | REQ-QW-09 | TCS-QuotaWall REQ-QW-09（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-16T20:51:17Z RV-QW01 | pass | PASS |
-| REQ-QW-64 | TCS-QuotaWall REQ-QW-64（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW29 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-QW-64 | TCS-QuotaWall REQ-QW-64（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW29 | 2026-12-16T22:01:56Z RV-QW29 | pass | PASS |
 | REQ-QW-10 | TCS-QuotaWall REQ-QW-10（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW03 | — | 無有效帳列 | 未PASS |
 | REQ-QW-11 | TCS-QuotaWall REQ-QW-11（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW03 | — | 無有效帳列 | 未PASS |
 | REQ-QW-12 | TCS-QuotaWall REQ-QW-12（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW04 | — | 無有效帳列 | 未PASS |
@@ -456,7 +456,7 @@
 | REQ-QW-54 | TCS-QuotaWall REQ-QW-54（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW22 | — | 無有效帳列 | 未PASS |
 | REQ-QW-55 | TCS-QuotaWall REQ-QW-55（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW20 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 | REQ-QW-53 | TCS-QuotaWall REQ-QW-53（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW19 | — | 無有效帳列 | 未PASS |
-| REQ-QW-60 | TCS-QuotaWall REQ-QW-60（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW21 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-QW-60 | TCS-QuotaWall REQ-QW-60（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW21 | 2026-12-16T22:02:56Z RV-QW21 | pass | PASS |
 | REQ-QW-61 | TCS-QuotaWall REQ-QW-61（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW22 | — | 無有效帳列 | 未PASS |
 |  |  | RV-QW23 | — | 無有效帳列 |  |
 |  |  | RV-QW13 | — | 無有效帳列 |  |
@@ -464,8 +464,8 @@
 |  |  | RV-QW07 | — | 無有效帳列 |  |
 |  |  | RV-QW12 | — | 無有效帳列 |  |
 |  |  | RV-QW28 | — | 無有效帳列 |  |
-| REQ-QW-63 | TCS-QuotaWall REQ-QW-63（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW21 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
-| REQ-QW-62 | TCS-QuotaWall REQ-QW-62（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW21 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-QW-63 | TCS-QuotaWall REQ-QW-63（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW21 | 2026-12-16T22:02:56Z RV-QW21 | pass | PASS |
+| REQ-QW-62 | TCS-QuotaWall REQ-QW-62（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW21 | 2026-12-16T22:02:56Z RV-QW21 | pass | PASS |
 | REQ-QW-70 | TCS-QuotaWall REQ-QW-70（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW03 | — | 無有效帳列 | 未PASS |
 | REQ-QW-71 | TCS-QuotaWall REQ-QW-71（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW31 | — | 無有效帳列 | 未PASS |
 | REQ-QW-72 | TCS-QuotaWall REQ-QW-72（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW32 | — | 無有效帳列 | 未PASS |

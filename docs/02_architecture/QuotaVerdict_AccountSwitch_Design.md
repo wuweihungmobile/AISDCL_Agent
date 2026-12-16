@@ -191,7 +191,7 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 | `sessionctl/qw_cli.py::cli`、`::pace_line` | L44；L59 | C17（診斷） | 是 |
 | `sessionctl/qw_guard.py::_park_facts`、`::_plan` | L123～L124；L106 | C2 | 否（擋派分支退役） |
 | `sessionctl/qw_verdict.py::pretool_verdict`、`::stop_verdict`、`::absent_notice`、`::stop_mute` | L74；L105；L132；L157 | C2 | 否 |
-| `sessionctl/qw_wall.py::default_read`、`::default_refresh` | L39；L53 | B1（包裝入口） | 是 |
+| `sessionctl/qw_wall.py::default_read`、`::default_refresh` | L39；L53 | B1（包裝入口；2026-12-17 `default_read` 另引 `read_quota(max_age=inf)` 先取快取原值——年齡判準與外推歸 `fresh_reading`〔TCS-QuotaWall REQ-QW-64／S-23〕，讀不到才退回 `_pace_state`；RV-QW29(b) 真機實證舊路徑讓外推永遠走不到） | 是 |
 | `sessionctl/qw_wall.py::fresh_reading`、`::wall_state`、`::_quota_reset` | L89、L97；L184；L197 | B1（計畫內部取數；`_quota_reset` v1.3 補列） | 是 |
 | `sessionctl/switchfacts.py::quota_facts` | L116～L117 | C13 | （`quota_facts`, `plan`）＝是（L117，只取 `d_min`／`stale`）；（`quota_facts`, `_pace_state`）移除 |
 | `sessionctl/switchfacts.py::account_changed` | L141 | B8（v1.3 補列） | 是 |

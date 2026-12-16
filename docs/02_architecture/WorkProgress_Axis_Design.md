@@ -46,7 +46,7 @@
 | D-11（r3） | 只有 `interactive` 讓路計入 deferrals；`window_cap`、`quota`、`busy` 都不計，改以先進先出（FIFO）保證每窗先跑最舊的列 | 後三者是系統排隊或額度節流，不是該項的問題。舊稿每窗 2 次、`max_deferrals`＝6，A8 種下 30 列時約 30 小時內多數列只因排隊就被 escalate（審查 N-2） |
 | D-12（r3） | §11.1（6 小時）、§11.8（24 小時／4 次 reset）、V-K2 不再「等自然事件」，改成由驅動器主動跑完的案例（RV-SK1／RV-SK2 用真牆鐘＋真排程；RV-K2B 用 `quota_policy` 既有門檻鍵把帶別移到當下真實水位） | 掌舵者結案判準要求每條都要有 PASS 帳列，「已排程」不算。自然事件不保證會發生，等它就永遠結不了案 |
 | D-13（r3） | 「PRD 全功能 E2E 對照表」產生器放在 realverify 底下（`tools/lib/realverify/coverage.py`，動詞 `realverify coverage`），母體放 `RealVerify_Protocol/prd_population.json` | 對照表的三個輸入（案例表、結果帳、母體）都屬 realverify 的持有面。另開模組，就得跨套件讀它的私有格式 |
-| D-14（r3） | 同 sid 雙視窗的處置改照掌舵者裁決：五個條件全部成立才自動關閉閒置舊窗；同 sid 的 park 續跑改成「先關閒置舊窗，再 `claude -r`」，不跳過。條件不成立時不開第二個同 sid 視窗，排一次重試（§7.1） | 掌舵者 2026-11-19 互動選項「有條件自動關 (Recommended)」。這取代 r3 草稿原本的 `skip(live_window)`：直接跳過會讓 park 在舊窗還開著時永遠不觸發，又是一個空窗 |
+| D-14（r3） | 同 sid 雙視窗的處置改照掌舵者裁決：五個條件全部成立才自動關閉閒置舊窗；同 sid 的 park 續跑改成「先關閒置舊窗，再 `claude -r`」，不跳過。條件不成立時不開第二個同 sid 視窗，排一次重試（§7.1） | 掌舵者 2026-11-19 互動選項「有條件自動關 (Recommended)」。這取代 r3 草稿原本的 `skip(live_window)`：直接跳過會讓 park 在舊窗還開著時永遠不觸發，又是一個空窗。追加註記（2026-12-17，REQ-QW-62）：同 sid park 續跑的選路改見 `QuotaWall_CacheContinuity_Design.md` §7.4 |
 | D-15（r4） | 每個 PRD 逐列案例（RV-PX01～49）與每個 R217 新案例都要在模組宣告 `CARRIER`（載具代號）與 `ASSERTS`（斷言鍵）；執行器在案例回 pass 時，若 `ASSERTS` 有任一鍵沒有寫出證據值，就把結果改判 fail（`assert_missing`）；CI 鎖再比對模組宣告與 TCS §10.3 附錄逐格相同 | 審查指出 A01～A46 只有 id、沒有斷言，是「之後再看」。只靠文件寫斷言，實作時仍可交一個空殼案例拿到 pass；把斷言鍵變成執行期與 CI 都會檢查的資料，空殼在結構上拿不到 PASS |
 | D-16（r4） | 結果帳新增「執行案例」欄，判讀只認列出該 id 的列；long／soak 案例的 PASS 還要與 OIR 的 `start`／`attempt(pass)` 對帳，且時間跨度 ≥ `MIN_WALL_SECONDS`；`MIN_WALL_SECONDS` 釘在 `coverage_params.json`，下修受兩道鎖 | 現況 `run --family` 不帶 `--long` 會略過 long 案例（`tools/tests/test_realverify_lib.py:195-200`），但帳列只寫 `family=<家族>`（`RealVerify_Result_Ledger.md:8-11`），舊判讀會把沒跑的 long 案例也判 PASS（假綠） |
 | D-17（r4） | 舊窗收到以 `留：` 開頭的提示 ⇒ 永久否決「該交接包」的自動關閉，並留痕；之後重試排程、park、ack 都不再關這個窗 | `留：` 是掌舵者明示「我要留在這個視窗」的既有契約（ADR-XPLAT-004 §2.18）。自動關閉若蓋過它，就違反掌舵者的明示意思。這是對掌舵者「有條件自動關」裁決的細化，只多保護掌舵者明說要留下的視窗，不放寬五條件中的任何一條 |
@@ -323,6 +323,8 @@ watch 的 `keepwarm` 事件與 `keepwarm` 指令的 `ping` 共用 REQ-SS-04 的�
 | 殘局只隱藏不收斂（ARC E4c） | 殘局滿 `RESIDUE_MAX_AGE_SECONDS` ⇒ 寫一行 `retired` 到 `trace_dir()/roster/retired.jsonl`，之後 `--all` 也只顯示計數；不刪任何逐字稿 | `roster.py` |
 
 ### 7.1 同 sid 雙視窗與舊視窗有條件自動關閉（r3；審查 N-3＋掌舵者 2026-11-19 裁決；D-14）
+
+> **追加註記（QuotaWall，2026-12-17；TCS-QuotaWall REQ-QW-62）**：park 到點的**同 sid** 選路與活窗處置已改由 `QuotaWall_CacheContinuity_Design.md` §7.4 規定（R-3 改語意、S-10）；本節與 D-14 的**跨 sid** 關閉閒置舊窗用途不變。
 
 **現查**（主控任務書，2026-11-19）：主控 pid 22096 是 09:02 park 到點以 `claude -r 31ea79d4` 開出的；舊視窗 pid 15660 是 05d1b770 交棒時開出的，同一個 sid，閒置但還活著。本棒當回合查 `park_cli.py:404-408`，到點時只判 `transcript_activity.live_driver`（逐字稿有沒有人在動），沒有查同 sid 是否還有活著的行程。所以閒置的舊窗會被當成不存在，結果同一個 sid 開了第二個行程，兩個行程寫同一份逐字稿。本棒當回合查 `~/.claude/sessions/`：只剩 `22096.json`，欄位含 `sessionId`、`procStart`、`status`（值 `busy`）、`statusUpdatedAt`，15660 已不在。
 

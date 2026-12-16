@@ -1150,6 +1150,7 @@ RULING_INPUT_SITES: dict[tuple[str, str, str], tuple[str, str]] = {
     ("tools/sessionctl.py", "_advice", "read_quota"): ("B3", "模型平衡建議（advice 動詞）"),
     ("tools/lib/sessionctl/park.py", "_pace_state", "pace_state"): ("B1", _B1W),
     (_QW, "default_read", "_pace_state"): ("B1", _B1W),
+    (_QW, "default_read", "read_quota"): ("B1", "快取原值；年齡與外推歸 fresh_reading"),
     (_QW, "default_refresh", "settled_quota"): ("B1", _B1W),
     (_QW, "fresh_reading", "default_read"): ("B1", _B1P),
     (_QW, "fresh_reading", "default_refresh"): ("B1", _B1P),

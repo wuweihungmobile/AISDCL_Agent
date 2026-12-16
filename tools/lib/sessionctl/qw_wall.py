@@ -34,9 +34,15 @@ class Reading(NamedTuple):
 
 
 def default_read(now: datetime):
+    """S-23①：先讀快取原值（不套 TTL 降級），年齡判準、補量一次與外推由 `fresh_reading` 自己做；
+    經 `pace_state` 讀會在 TTL 外把舊讀數清空，補量失敗時 REQ-QW-64 的外推路徑永遠走不到
+    （RV-QW29(b) 真機實證）。快取讀不到（無檔／schema 不符／跨窗）才退回 `pace_state`（含補量）。"""
+    import quota_gate  # noqa: PLC0415
+
     from . import park  # noqa: PLC0415 — park 不 import 本模組；lazy 只為縮小匯入面
 
-    return park._pace_state(now)
+    raw = quota_gate.read_quota(now, max_age=float("inf"))
+    return raw if raw.axes else park._pace_state(now)
 
 
 def default_refresh(now: datetime):

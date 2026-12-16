@@ -420,8 +420,11 @@ def _blank(source: str, reason: str = "") -> quota_policy.QuotaState:
 # 現在每一軸自帶自己的 `resets_at`，判讀層才有辦法算 `cap = f(pct, horizon)`。
 # `resets_at` 一律**原字串原封不動**帶過去：轉本地／重新格式化會製造 naive 時間戳，
 # 而跨 DST 的 naive 相減實測差 3600 秒且完全靜默（本 repo 已有具名機械物禁止持久化它）。
-def read_quota(now: datetime, path: Path | None = None) -> quota_policy.QuotaState:
-    """讀快取並判新鮮度。回 `QuotaState`；`axes == ()`＝量不到（`source` 說得出原因）。"""
+def read_quota(now: datetime, path: Path | None = None, *,
+               max_age: float | None = None) -> quota_policy.QuotaState:
+    """讀快取並判新鮮度。回 `QuotaState`；`axes == ()`＝量不到（`source` 說得出原因）。
+    `max_age`＝年齡上限秒數（缺＝`QUOTA_CACHE_TTL_SECONDS`）；只給自帶年齡判準與外推的呼叫端
+    （`sessionctl/qw_wall.default_read`，REQ-QW-64／S-23）放寬，其餘消費端一律照 TTL 降級。"""
     try:
         data = json.loads((path or quota_cache_path()).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -444,7 +447,8 @@ def read_quota(now: datetime, path: Path | None = None) -> quota_policy.QuotaSta
         if isinstance(a, dict) and type(a.get("pct")) in (int, float))
     if measured is None or not axes:
         return _blank("bad-cache")
-    if (now - measured).total_seconds() > QUOTA_CACHE_TTL_SECONDS:
+    if (now - measured).total_seconds() > (QUOTA_CACHE_TTL_SECONDS if max_age is None
+                                           else max_age):
         # 🔴 SA-B4：過期的舊值**不得直接被採信**。這個量非單調（視窗翻頁會驟降）也非
         # 等速（率完全取決於當下在做什麼），所以「上調一個安全邊際」同樣是猜。
         # ⇒ 降級到「量不到」，而量不到有自己的 cap（`degraded_cap`），不是不設限。
