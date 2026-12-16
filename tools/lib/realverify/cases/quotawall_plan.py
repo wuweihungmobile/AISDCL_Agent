@@ -166,7 +166,7 @@ def _stale_arm(ctx: CaseContext, sb: Sandbox, stub, state: dict, tr_path: Path, 
 
 @case("RV-QW29", "quotawall", refs=("E2E-QW-29",))
 def rv_qw29(ctx: CaseContext) -> None:
-    """E2E-QW-29（r7，E10 ①重放）：(a) 讀數量測時戳改 now−15 分、替身回 95％ ⇒ 第二次輸出 `stage=close`、`stale=no`、
+    """E2E-QW-29（r7，E10 ①重放；(c)(d) 在 quotawall_stale）：(a) 讀數量測時戳改 now−15 分、替身回 95％ ⇒ 第二次輸出 `stage=close`、`stale=no`、
     替身補量請求 +1；(b) 時戳 now−5 分、替身回 500 ⇒ `stage=nodispatch`、`stale=yes reading_age=` 300±5。"""
     sb = ctx.sandbox(probe_hooks=False)
     tr_path = synth_transcript(sb, ctx_tokens=CTX_TOKENS, age_s=30)
@@ -195,8 +195,12 @@ def rv_qw29(ctx: CaseContext) -> None:
                 bad.append(f"(b) reading_age 期望 300±5、實得 {age!r}")
         except ValueError:
             bad.append(f"(b) reading_age 不是數字：{age!r}")
-    ctx.check(not bad, f"{len(bad)} 項與 TCS E2E-QW-29(a)(b) 期望不符：\n" + "\n".join(bad))
-    ev(ctx, "qw29_ab", "(a) close/stale=no/補量+1；(b) nodispatch/stale=yes/age≈300")
+    from .quotawall_stale import stale_c, stale_d  # noqa: PLC0415 — 兩檔互引（stale 用本檔的快取操作輔助），lazy 破環
+
+    bad += stale_c(ctx)
+    bad += stale_d(ctx)
+    ctx.check(not bad, f"{len(bad)} 項與 TCS E2E-QW-29(a)～(d) 期望不符：\n" + "\n".join(bad))
+    ev(ctx, "qw29_abcd", "(a) close/stale=no/補量+1；(b) nodispatch/stale=yes/age≈300；(c) ping 讀數 95/補量+1；(d) block／備援缺席／負控 block")
 
 
 PACE_QCACHE_AXES = (("five_hour", 80, 38), ("seven_day", 58, 8233))
