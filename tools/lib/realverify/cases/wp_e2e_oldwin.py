@@ -104,7 +104,30 @@ def _hook(sb, env: dict, sid: str, transcript: Path, prompt: str) -> str:
     payload = {"hook_event_name": "UserPromptSubmit", "session_id": sid, "transcript_path": str(transcript), "prompt": prompt, "cwd": str(sb.root)}
     r = subprocess.run([PY, str(sb.root / ".claude" / "hooks" / "sessionctl_guard.py")], input=json.dumps(payload), cwd=str(sb.root), env=env,  # noqa: S603
                        capture_output=True, creationflags=_NOWIN, encoding="utf-8", errors="replace", timeout=90)
-    return r.stdout
+    return _decoded_hook_text(r.stdout)
+
+
+def _decoded_hook_text(raw: str) -> str:
+    """hook stdout 是 `json.dumps` 預設（中文成 `\\uXXXX`）；解析後把所有字串欄位（systemMessage／additionalContext…）
+    以換行串回，案例才能直接比對中文。非 JSON（空或雜訊）原樣回傳。"""
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        return raw
+    out: list[str] = []
+
+    def walk(node) -> None:
+        if isinstance(node, str):
+            out.append(node)
+        elif isinstance(node, dict):
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(doc)
+    return "\n".join(out)
 
 
 def _product(sb, env: dict, code: str) -> subprocess.CompletedProcess:

@@ -299,5 +299,10 @@ def _trigger_still_deferred(ctx: CaseContext, sb, items: list[str]) -> None:
         evs = _events_of(sb, i)
         att = [e for e in evs if e["ev"] == "attempt"][base[i]:]
         ctx.check(bool(att) and att[0].get("result") == "deferred" and att[0].get("reason") == "interactive", f"{i} 觸發時應仍 deferred(interactive)（不得跳過讓路）：{[(e.get('result'), e.get('reason')) for e in att]}")
-        ctx.check(sum(e["ev"] == "start" for e in evs) == base_start[i], f"{i} 不應有新的 start 實跑：{[e['ev'] for e in evs[-6:]]}")
+        # 驅動器每次觸發先記 start 再判讓路（driver_run._run），讓路那一跳必有「start＋deferred attempt」成對；
+        # 「沒有實跑」＝新 start 數恰等於新 attempt 數且每筆 attempt 皆 deferred(interactive)，不是 start 零筆
+        n_start = sum(e["ev"] == "start" for e in evs) - base_start[i]
+        shapes = [(e.get("result"), e.get("reason")) for e in att]
+        ctx.check(n_start == len(att) and all(s == ("deferred", "interactive") for s in shapes),
+                  f"{i} 不應有實跑（新 start={n_start} 應等於新 attempt={len(att)} 且皆 deferred(interactive)）：{shapes}")
     ev(ctx, "trigger_still_deferred_interactive", f"三列於 {first.isoformat(timespec='minutes')}～{last_at.isoformat(timespec='minutes')} 真觸發，attempt 皆 deferred(interactive)、無 start")
