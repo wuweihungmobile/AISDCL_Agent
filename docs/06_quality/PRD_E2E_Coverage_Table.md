@@ -392,7 +392,7 @@
 | REQ-QW-06 | TCS-QuotaWall REQ-QW-06（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-16T20:51:17Z RV-QW01 | pass | PASS |
 | REQ-QW-07 | TCS-QuotaWall REQ-QW-07（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-16T20:51:17Z RV-QW01 | pass | PASS |
 | REQ-QW-08 | TCS-QuotaWall REQ-QW-08（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW03 | — | 無有效帳列 | 未PASS |
-|  |  | RV-QW25 | — | 無有效帳列 |  |
+|  |  | RV-QW25 | 2026-12-16T23:18:23Z RV-QW25 | pass |  |
 | REQ-QW-09 | TCS-QuotaWall REQ-QW-09（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-16T20:51:17Z RV-QW01 | pass | PASS |
 | REQ-QW-64 | TCS-QuotaWall REQ-QW-64（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW29 | 2026-12-16T22:55:52Z RV-QW29 | pass | PASS |
 | REQ-QW-10 | TCS-QuotaWall REQ-QW-10（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW03 | — | 無有效帳列 | 未PASS |
@@ -460,7 +460,7 @@
 | REQ-QW-61 | TCS-QuotaWall REQ-QW-61（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW22 | — | 無有效帳列 | 未PASS |
 |  |  | RV-QW23 | — | 無有效帳列 |  |
 |  |  | RV-QW13 | — | 無有效帳列 |  |
-|  |  | RV-QW25 | — | 無有效帳列 |  |
+|  |  | RV-QW25 | 2026-12-16T23:18:23Z RV-QW25 | pass |  |
 |  |  | RV-QW07 | — | 無有效帳列 |  |
 |  |  | RV-QW12 | — | 無有效帳列 |  |
 |  |  | RV-QW28 | — | 無有效帳列 |  |
