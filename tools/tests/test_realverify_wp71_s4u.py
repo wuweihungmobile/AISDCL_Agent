@@ -365,7 +365,7 @@ class FailureEvidenceHelpersTest(unittest.TestCase):
         mine = inspect.signature(job._FakeBackend.register).parameters
         for real in (schedcache.WindowsBackend.register, schedcache.LaunchdBackend.register):
             missing = set(inspect.signature(real).parameters) - set(mine)
-            self.assertEqual(missing, set(), "假後端缺真後端的參數：沙盒租約有效時 drive_item 會帶 expire_at")
+            self.assertEqual(missing, set(), "假後端缺真後端參數：drive_item 會帶 expire_at")
         job._FakeBackend().register("t", datetime.now(), [], "c", expire_at=datetime.now())
 
 
