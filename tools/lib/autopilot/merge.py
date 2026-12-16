@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import stat
 import subprocess
 import uuid
 from collections.abc import Callable, Mapping
@@ -18,7 +17,7 @@ from pathlib import Path
 from lib import link_safe_remove, temp_roots
 
 from . import carrier as cr
-from . import childenv, linuxleg, outcome
+from . import childenv, linuxleg, outcome, scratchgc
 from .conflictbundle import write_bundle
 from .failure_evidence import failure_logs, preserve_failure_evidence, preserve_leg_tails
 from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
@@ -78,14 +77,6 @@ def run_prepush(clone: Path, env: Mapping[str, str], stdin: str, log: Path) -> S
     return SuiteResult(
         proc.returncode, parse_red_legs(text, proc.returncode), "\n".join(text.splitlines()[-40:])
     )
-
-
-def _rmtree(path: Path) -> None:
-    def _chmod(func, p, _exc):  # Windows 的唯讀 .git 物件
-        os.chmod(p, stat.S_IWRITE)
-        func(p)
-
-    shutil.rmtree(path, onerror=_chmod)
 
 
 def patch_ids(git: cr.Git, rng: str) -> dict[str, str]:
@@ -216,6 +207,7 @@ def merge(
             return done("noop", reason="absorbed")
 
         tmp = Path(tmp_root or temp_roots.configured_tmp_root())
+        scratchgc.gc_stale(tmp, home)  # 持鎖＝無他窗合入；回收被殺行程遺留的舊根
         if disk_free is None:
             disk_free = shutil.disk_usage(tmp).free
         need = cr.space_needed(main, tmp, same=same_volume, objects=objects)
@@ -249,14 +241,14 @@ def merge(
                 linux_leg,
             )
         finally:
-            shutil.rmtree(cr.scratch_dir(clone), ignore_errors=True)
+            scratchgc.remove_root(cr.scratch_dir(clone), home, branch)
             if clone.exists():
                 if not cr.unlink_venv(clone):
                     outcome.trace(
                         home, branch=branch, step="cleanup_aborted", why="連結身分驗不到，不遞迴刪"
                     )
                 else:
-                    _rmtree(clone)
+                    scratchgc.remove_root(clone, home, branch)
 
 
 def _run(

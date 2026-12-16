@@ -97,6 +97,14 @@ python tools/autopilot.py merge --branch <代理分支> [--base-at-dispatch <sha
 
 pre-push 本身不改。「乾跑」＝以合成 stdin 呼叫它，leg 集合天然相同；`tools/git-hooks/pre-push` 已逐行解析 stdin 的 `<local_ref> <local_sha> <remote_ref> <remote_sha>`（現行第 100 行 `while read -r local_ref local_sha remote_ref remote_sha`），不需新旗標。§4.1 的推送範圍棘輪在同一個逐行迴圈內對每一 ref 呼叫。
 
+### 3.5 暫存根收尾與孤兒回收（OI-20261215-002；`tools/lib/autopilot/scratchgc.py`）
+
+合入載具在暫存根（`configured_tmp_root()`）下有兩個根：clone `autopilot-<8hex>` 與 scratch `autopilot-scratch-<8hex>`（全套的 TEMP／快取，內含測試建的假 git repo）。
+
+- **收尾（成功、失敗、例外一律）**：`merge()` 的 `finally` 兩根都走 `scratchgc.remove_root`＝`link_safe_remove.rmtree`（先拆 junction、唯讀 `.git/objects/*` chmod 後重試）。刪不掉（如 WinError 32 被占用）不丟例外蓋掉結局，但 `merge.jsonl` 必寫 `step=cleanup_failed`（含殘留路徑）。
+- **成因（為何舊版殘留）**：舊 `shutil.rmtree(scratch, ignore_errors=True)` 遇 Windows 唯讀檔靜默整批失敗；每次合入留一個 scratch（約 30 MB）。另行程被殺（`finally` 不執行）會留下 clone＋scratch 孤兒。
+- **孤兒回收（不靠手動）**：每次合入持鎖後、建新 clone 前，`scratchgc.gc_stale` 刪暫存根下 mtime 超過 4 小時（大於全套逾時 3 小時）且名稱符 `autopilot-[scratch-]<8hex>` 的目錄，並寫 `step=orphan_gc`。持鎖＝無他窗合入，故超齡者必為遺留。不保留失敗現場：失敗明細已由 `preserve_failure_evidence` 搬到持久痕跡目錄（§21.11）。
+
 ---
 
 ## 4. 推送閘 `autopilot push` 與推送範圍棘輪（G1）

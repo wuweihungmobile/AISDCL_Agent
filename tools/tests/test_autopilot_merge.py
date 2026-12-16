@@ -724,7 +724,9 @@ exit 0
 
 
 def _rmtree(path: Path) -> None:
-    mg._rmtree(path)
+    from lib import link_safe_remove
+
+    link_safe_remove.rmtree(path)
 
 
 class RealCarrierE2ETest(unittest.TestCase):
@@ -839,8 +841,13 @@ class RealCarrierE2ETest(unittest.TestCase):
         base.pop(childenv.TMP_ROOT_KEY, None)
         res = self._real(w, base_env=base)
         self.assertEqual(res.verdict, "ok", res)
-        got = {ln.split("=", 1)[0] for ln in (w.root / "envdump.txt").read_text(
-            encoding="utf-8", errors="replace").splitlines() if "=" in ln}
+        got = {
+            ln.split("=", 1)[0]
+            for ln in (w.root / "envdump.txt")
+            .read_text(encoding="utf-8", errors="replace")
+            .splitlines()
+            if "=" in ln
+        }
         self.assertFalse({"FOO_X", "SECRET_TOKEN"} & got, "白名單外變數不得進全套子行程")
         self.assertIn("AUTOSDD_TEST_TMP_ROOT", got, "缺鍵時預設由載具補上")
         self.assertIn("PYTHONUTF8", got)
@@ -1000,8 +1007,7 @@ class MainRootAndRoutineLedgerTest(unittest.TestCase):
         _write(w.main, SI_LEDGER, '{"seq":1}\n{"seq":2}\n')
         res, _ = w.run()
         self.assertEqual(res.verdict, "ok", res)
-        self.assertEqual((w.main / SI_LEDGER).read_text(encoding="utf-8"),
-                         '{"seq":1}\n{"seq":2}\n')
+        self.assertEqual((w.main / SI_LEDGER).read_text(encoding="utf-8"), '{"seq":1}\n{"seq":2}\n')
 
 
 # merge 路徑真實載入的套件外依賴：cifail→unattended_authz、
@@ -1095,7 +1101,10 @@ class DeadLockAndPatrolWritesE2ETest(unittest.TestCase):
     def _drive(self, repo: Path, home: Path) -> str:
         proc = subprocess.run(
             [sys.executable, "-c", _DRIVER, str(_REPO), str(repo), "nobranch"],
-            capture_output=True, text=True, encoding="utf-8", cwd=repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=repo,
             env={**os.environ, **_GIT_ENV, "AUTOSDD_AUTOPILOT_HOME": str(home)},
         )
         return proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else proc.stderr
@@ -1133,7 +1142,8 @@ class DeadLockAndPatrolWritesE2ETest(unittest.TestCase):
         repo, home = self._repo()
         home.mkdir()
         (home / "autopilot.lock").write_text(
-            f"pid={os.getpid()}\nstart=1\n", encoding="utf-8")  # pid 活著但建立時間不符＝被重用
+            f"pid={os.getpid()}\nstart=1\n", encoding="utf-8"
+        )  # pid 活著但建立時間不符＝被重用
         self.assertIn("MERGE_VERDICT=no_branch", self._drive(repo, home))
 
     def test_si_patrol_write_surface_is_not_dirty_but_other_new_files_are(self) -> None:
@@ -1152,6 +1162,81 @@ class DeadLockAndPatrolWritesE2ETest(unittest.TestCase):
         self.assertIn("MERGE_VERDICT=no_branch", self._drive(repo, home))
         _write(repo, "docs/x.md", "new\n")
         self.assertIn("MERGE_VERDICT=dirty", self._drive(repo, home))
+
+
+class ScratchRootCleanupTest(unittest.TestCase):
+    """OI-20261215-002：成功／失敗／例外三路徑收尾後，暫存根（clone＋scratch）都不得殘留。
+
+    WHY 唯讀檔：測試在 scratch 下建的假 git repo 有唯讀 `.git/objects/*`，Windows 上
+    `rmtree(ignore_errors=True)` 對它們靜默失敗，D:\\tmp 逐次累積 `autopilot-scratch-*`。"""
+
+    @staticmethod
+    def _dirty_suite(suite: FakeSuite, boom: bool = False):
+        def run(clone, env, stdin, log):
+            obj = cr.scratch_dir(Path(clone)) / "coe_test_x" / ".git" / "objects" / "ab" / "cd"
+            if not obj.exists():  # 基線與候選各呼叫一次
+                obj.parent.mkdir(parents=True, exist_ok=True)
+                obj.write_text("x", encoding="utf-8")
+                os.chmod(obj, 0o444)
+            if boom:
+                raise RuntimeError("suite crashed")
+            return suite(clone, env, stdin, log)
+
+        return run
+
+    def _roots_left(self, w: World) -> list[str]:
+        return [p.name for p in w.tmp.iterdir()]
+
+    def test_roots_removed_on_ok_red_and_exception(self) -> None:
+        for mode in ("ok", "red", "boom"):
+            with self.subTest(mode=mode):
+                w = World(self)
+                w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+                inner = FakeSuite(w.head())
+                if mode == "red":
+                    inner.cand_legs = ["❌ root-infra：guard 失敗"]
+                run = self._dirty_suite(inner, boom=mode == "boom")
+                if mode == "boom":
+                    with self.assertRaises(RuntimeError):
+                        w.run(suite=run)
+                else:
+                    self.assertEqual(w.run(suite=run)[0].verdict, mode)
+                self.assertEqual(self._roots_left(w), [], "clone／scratch 必須被刪")
+
+    def test_undeletable_root_is_traced_loudly(self) -> None:
+        """刪不掉不得靜默：trace 必須有 cleanup_failed，且不丟例外蓋掉合入結局。"""
+        from lib.autopilot import scratchgc
+
+        w = World(self)
+        root = w.tmp / "autopilot-scratch-0a1b2c3d"
+        root.mkdir()
+        with mock.patch.object(
+            scratchgc.link_safe_remove, "rmtree", side_effect=PermissionError("32")
+        ):
+            self.assertFalse(scratchgc.remove_root(root, w.home, "br"))
+        trace = (w.home / "autopilot" / "merge.jsonl").read_text(encoding="utf-8")
+        self.assertIn("cleanup_failed", trace)
+
+    def test_stale_orphans_collected_fresh_and_foreign_kept(self) -> None:
+        """被殺行程遺留的舊根（超齡）下次合入前被回收；新根與非本工具目錄不碰。"""
+        from lib.autopilot import scratchgc
+
+        w = World(self)
+        old, fresh, foreign = (
+            w.tmp / "autopilot-d82ffc35",
+            w.tmp / "autopilot-scratch-0a1b2c3d",
+            w.tmp / "autopilot-notes",
+        )
+        for d in (old, fresh, foreign):
+            _write(d, ".git/objects/ab/cd", "x")
+        os.chmod(old / ".git" / "objects" / "ab" / "cd", 0o444)
+        future = Path(old).stat().st_mtime + scratchgc.ORPHAN_MAX_AGE_SECONDS + 10
+        # now 設在「old 與 fresh 之間」：只有 mtime 早於 now-max_age 者超齡
+        os.utime(fresh, (future, future))
+        os.utime(foreign, (0, 0))
+        removed = scratchgc.gc_stale(w.tmp, w.home, now=future)
+        self.assertEqual(removed, ["autopilot-d82ffc35"])
+        self.assertTrue(fresh.exists() and foreign.exists() and not old.exists())
 
 
 class ProcIdentityTest(unittest.TestCase):
@@ -1573,8 +1658,11 @@ class EngineBridgeLegTest(unittest.TestCase):
             "no_tests": ({"run": _cp(0, "no tests ran\n")}, {}),
         }
         for want, (cfg, kw) in cases.items():
-            with self.subTest(want), mock.patch.object(
-                engine_bridge_leg, "READY_SECONDS", 0 if want == "sidecar_failed" else 90
+            with (
+                self.subTest(want),
+                mock.patch.object(
+                    engine_bridge_leg, "READY_SECONDS", 0 if want == "sidecar_failed" else 90
+                ),
             ):
                 res = _bridge(self, FakeBridgeDocker(**cfg), **kw)
                 self.assertEqual((res.value, res.reason), ("skip", want), res)
@@ -1595,9 +1683,7 @@ class EngineBridgeLegTest(unittest.TestCase):
         self.assertEqual(len(builds), 1)
         dockerfile = builds[0][builds[0].index("-f") + 1]
         self.assertTrue(dockerfile.endswith("Dockerfile.engine_bridge_leg"))
-        self.assertEqual(
-            engine_bridge_leg.image_tag(_REPO), builds[0][builds[0].index("-t") + 1]
-        )
+        self.assertEqual(engine_bridge_leg.image_tag(_REPO), builds[0][builds[0].index("-t") + 1])
 
 
 class FakeBackendDocker(FakeDocker):
@@ -1612,6 +1698,7 @@ class FakeBackendDocker(FakeDocker):
             self.calls.append(list(argv))
             return _cp(int(self.cfg.get("pull_rc", 0)))
         return super().__call__(argv, **kw)
+
 
 class BackendLegTest(unittest.TestCase):
     """REQ-AP-CI-12 AT-CI-12-2：backend 容器腿（可行性實測後接上）；受測
@@ -1671,6 +1758,7 @@ class BackendLegTest(unittest.TestCase):
             )  # fmt: skip
         self.assertIn("agentconsole_backend", [r.name for r in res.legs])
         self.assertNotIn("agentconsole-ci/backend", res.uncovered)
+
 
 class ContainerLegsAndUncoveredTest(unittest.TestCase):
     """REQ-AP-CI-11（AT-CI-11-2／11-3、MU-PD-7／8）：容器腿總成、`uncovered` 末行鍵、自動建置。
