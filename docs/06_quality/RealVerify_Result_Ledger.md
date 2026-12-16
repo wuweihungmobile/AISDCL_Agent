@@ -701,3 +701,4 @@
 | 2026-12-16T10:04:19Z | RV-L1 | pass | 1 | - | RV-L1 3eced52e:38 stop_hook_summary；debug ok 行 4 條 | 13 | RV-L1 | d1d3d1f8512cbbb6 |
 | 2026-12-16T10:06:17Z | RV-L1 | pass | 1 | - | RV-L1 8ff25fa3:38 stop_hook_summary；debug ok 行 4 條 | 13 | RV-L1 | dad65e4615e0c86f |
 | 2026-12-16T10:06:30Z | RV-WP56 | pass | 1 | - | all_closed_none_escalated=6 列全 closed、0 列 escalated；共 2 次 window_cap 排隊; fifo_start_order=首次 start 順序 ['OI-20261216-001', 'OI-20261216-002', 'OI-20261216-003', 'OI-20261216-004', 'OI-20261216-005', 'OI-20261216-006'] ＝ 排隊鍵順序; zero_deferrals=interactive 讓路次數＝0（window_cap 排隊不計 deferrals，D-11） | 1034 | RV-WP56 | 21251cc950f80f5f |
+| 2026-12-16T13:01:54Z | RV-WP71 | fail | 1 | RV-WP71 | s4u_logon=S4U×3; 排程器自報 NextRunTime（憑證）：{'pos': '2026-12-16T21:01:32+08:00', 'unreadable': '2026-12-16T21:01:32+08:00', 'expired': '2026-12-16T21:01:32+08:00'}; 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-WP71_20261216T210140 | 92 | RV-WP71 | b3e82442d5b93bce |

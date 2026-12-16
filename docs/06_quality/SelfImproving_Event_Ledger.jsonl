@@ -306,3 +306,4 @@
 {"seq":306,"t":"2026-12-16T01:30:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-15T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=PARK acct=eaf5241f6fe2 win=2026-12-16T02:39:59+08:00 wk=none cap=0 measured_at=2026-12-16T01:30:02+08:"}
 {"seq":307,"t":"2026-12-16T02:45:24+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-15T21:00:00+08:00","reason":"other-driver","detail":"近 30 分鐘內有對話記錄"}
 {"seq":308,"t":"2026-12-16T10:45:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-15T21:00:00+08:00","reason":"run-open","detail":"已有未關運轉 RUN-SI-023"}
+{"seq":309,"t":"2026-12-16T21:00:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-16T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:00 落在黑窗 ['21:00-01:30']"}
