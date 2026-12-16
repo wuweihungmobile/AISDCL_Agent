@@ -636,6 +636,27 @@ class WindowCapTest(DriverTestCase):
         span = timedelta(minutes=self.params["cap_window_minutes"])
         self.assertEqual((self.clock() - start, end), (span, None))
 
+    def test_window_shorter_than_time_to_reset_still_contains_now(self):  # RV-WP47 14:36
+        # cap_window 60 分、reset 遠在 206 分後：舊碼窗＝(reset−60, reset) 不含 now，名額恆空
+        self.params["cap_window_minutes"] = 60
+        item_id = self.open_item()
+        self.drive_item(item_id)
+        d = self.item(item_id)["drive"]
+        self.clock.t = oi_ledger.parse_ts(d["at"]) + timedelta(minutes=1)
+        for back in (6, 4):
+            throttle.record_run(self.clock() - timedelta(minutes=back), "OI-other")
+        pace = throttle.Pace(True, 2, OK_PACE.bands, 206.0)
+        driver_run.run_driver(self.root, self.params, item_id, d["task"],
+                              self.deps(pace=lambda _n: pace))
+        self.assertEqual(self.evs(item_id, "attempt")[0]["reason"], "window_cap")
+        start, end = throttle.window(self.clock(), self.clock() + timedelta(minutes=206),
+                                     self.params)
+        self.assertEqual((start, end), (self.clock() - timedelta(minutes=34),
+                                        self.clock() + timedelta(minutes=26)))
+        redo = oi_ledger.parse_ts(self.item(item_id)["drive"]["at"])  # 重排＝下一窗起點
+        self.assertGreaterEqual(redo, end)
+        self.assertLess(redo, self.clock() + timedelta(minutes=206))
+
     def test_older_queued_item_keeps_the_last_slot_over_a_newer_one(self):  # AT-WP-68／MU-WP-19
         old = self.open_item(minutes=0)
         new = self.open_item(minutes=1)

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -141,10 +142,16 @@ def record_run(now: datetime, item_id: str) -> None:
 def window(now: datetime, reset_at: datetime | None,
            params: dict) -> tuple[datetime, datetime | None]:
     """當前窗 `(起點, 終點)`：量到短窗 reset ⇒ `(reset − cap_window, reset)`；量不到 ⇒ 滾動區間
-    `(now − cap_window, None)`（限速口徑，不是預測 reset；DES §5.4-2）。"""
+    `(now − cap_window, None)`（限速口徑，不是預測 reset；DES §5.4-2）。
+
+    cap_window 短於「距 reset」時，`(reset − cap_window, reset)` 整段落在未來、不含 now，名額恆空
+    （RV-WP47 14:36 真跑：60 分窗、reset 在 3 小時後，4 列全真跑）。窗必含 now：以 reset 為錨、
+    往回每 cap_window 一格，取含 now 的那格；cap_window ≥ 距 reset（出廠 300）時即原窗。"""
     span = timedelta(minutes=params["cap_window_minutes"])
     if reset_at is not None and reset_at > now:
-        return reset_at - span, reset_at
+        steps = math.ceil((reset_at - now) / span) - 1
+        end = reset_at - span * steps
+        return end - span, end
     return now - span, None
 
 

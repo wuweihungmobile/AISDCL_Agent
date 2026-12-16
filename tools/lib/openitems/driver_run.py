@@ -243,7 +243,9 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
                                         throttle.runs_in_window(w_start), w_end, now, params):
                 throttle.release(lane, deps.pid)
                 held = False
-                return defer("window_cap", _after_reset(now, pace, params["retry_backoff_minutes"]))
+                nxt = (w_end + timedelta(minutes=1) if w_end is not None  # 下一窗起點（DES §5.4-2）
+                       else _after_reset(now, pace, params["retry_backoff_minutes"]))
+                return defer("window_cap", nxt)
         if pace is not None and (why := pace.deferral()):
             log(item_id, f"quota deferral: {why}", now)
             throttle.release(lane, deps.pid)
