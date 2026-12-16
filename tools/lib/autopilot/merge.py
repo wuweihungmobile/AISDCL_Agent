@@ -20,7 +20,7 @@ from lib import link_safe_remove, temp_roots
 from . import carrier as cr
 from . import childenv, linuxleg, outcome
 from .conflictbundle import write_bundle
-from .failure_evidence import failure_logs, preserve_failure_evidence
+from .failure_evidence import failure_logs, preserve_failure_evidence, preserve_leg_tails
 from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
 from .locks import SUITE_TIMEOUT_SECONDS, RepoLock
 
@@ -380,6 +380,7 @@ def _run(
     leg = linux_leg(clone, head, new_tip) if linux_leg else None  # 5.5 Linux 腿（REQ-AP-CI-06）
     leg_kv = leg.fields() if leg else {}
     if leg:
+        leg_kv.update(preserve_leg_tails(leg, state, stamp))  # 紅尾段落檔（OI-20261216-010）
         leg_kv.setdefault(outcome.UNCOVERED_KEY, 0)  # 單腿結局型別亦恆印（TCS §10.0(d)）
         outcome.trace(home, branch=branch, step="linux_leg", **leg_kv)
         if leg.blocks:

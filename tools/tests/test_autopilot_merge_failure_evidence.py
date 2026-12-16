@@ -157,5 +157,52 @@ class RedMergeKeepsEvidenceE2ETest(unittest.TestCase):
         self.assertEqual(end["failed_tests"], FAILED_ID)
 
 
+class ContainerLegTailKeptTest(unittest.TestCase):
+    """OI-20261216-010：容器腿判紅（observe 也算）時完整尾段落檔、末行／末筆帶指向鍵。"""
+
+    def _run(self, leg):
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        res, _ = w.run(linux_leg=leg)
+        return w, res
+
+    def test_observe_red_writes_tail_file_and_points_to_it(self) -> None:
+        from lib.autopilot import linuxleg  # noqa: PLC0415
+
+        def red(_c, _b, _t):
+            return linuxleg.LegResult("red", mode="observe", files=2, tail="FAIL: a.B.test_x\nboom")
+
+        w, res = self._run(red)
+        self.assertEqual(res.verdict, "ok", res)
+        files = list((w.home / "autopilot").glob("failure-evidence-*/linux_leg_tail_*.log"))
+        self.assertEqual(len(files), 1, files)
+        self.assertIn("FAIL: a.B.test_x", files[0].read_text(encoding="utf-8"))
+        self.assertIn(f"linux_tail={files[0].as_posix()}", res.line)
+        end = [r for r in outcome.read_trace(w.home) if r.get("step") == "end"][-1]
+        self.assertEqual(end["linux_tail"], files[0].as_posix())
+
+    def test_ok_and_skip_write_nothing(self) -> None:
+        from lib.autopilot import linuxleg  # noqa: PLC0415
+
+        for leg in (
+            linuxleg.LegResult("ok", tail="Ran 3 tests\nOK"),
+            linuxleg.LegResult("skip", reason="no_docker", tail="x"),
+        ):
+            w, res = self._run(lambda _c, _b, _t, leg=leg: leg)
+            self.assertNotIn("_tail=", res.line)
+            self.assertEqual(list((w.home / "autopilot").glob("failure-evidence-*")), [])
+
+    def test_container_bundle_keeps_each_red_leg_under_its_own_name(self) -> None:
+        from lib.autopilot import container_legs, linuxleg  # noqa: PLC0415
+
+        bundle = container_legs.ContainerLegsResult(
+            [linuxleg.LegResult("red", tail="L"), linuxleg.LegResult("red", name="backend", tail="B")]
+        )
+        with tempfile.TemporaryDirectory() as td:
+            got = fe.preserve_leg_tails(bundle, Path(td), "S")
+            self.assertEqual(sorted(got), ["backend_tail", "linux_tail"])
+            self.assertEqual(Path(got["backend_tail"]).read_text(encoding="utf-8"), "B\n")
+
+
 if __name__ == "__main__":
     unittest.main()

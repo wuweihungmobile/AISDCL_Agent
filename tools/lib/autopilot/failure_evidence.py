@@ -42,6 +42,28 @@ def failure_logs(clone: Path) -> frozenset[str]:
     return frozenset(p.name for p in (clone / "tools").glob(".last_failure_*.log"))
 
 
+def preserve_leg_tails(legs: object, state_dir: Path, stamp: str) -> dict[str, object]:
+    """容器腿（linux／engine_bridge／backend）判紅時，尾段寫進 `failure-evidence-<stamp>/`。
+
+    OI-20261216-010：observe 紅不擋 ff、merge 走 ok 路徑，尾段原本隨記憶體消失；此處一律落檔，
+    回傳併入 `MERGE_VERDICT=` 末行與 `merge.jsonl` 的鍵 `<腿名>_tail=<檔路徑>`（紅且有尾段才有）。
+    `legs` 為單一 `LegResult` 或帶 `.legs` 的 `ContainerLegsResult`。寫檔失敗不改判決。
+    """
+    out: dict[str, object] = {}
+    for leg in getattr(legs, "legs", [legs]):
+        if getattr(leg, "value", "") != "red" or not getattr(leg, "tail", ""):
+            continue
+        target = state_dir / f"failure-evidence-{stamp}"
+        dest = target / f"{leg.name}_leg_tail_{stamp}.log"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            dest.write_text(leg.tail + "\n", encoding="utf-8")
+        except OSError:
+            continue
+        out[f"{leg.name}_tail"] = dest.as_posix()
+    return out
+
+
 def preserve_failure_evidence(
     clone: Path,
     state_dir: Path,
