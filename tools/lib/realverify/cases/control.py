@@ -71,8 +71,9 @@ def rv_ctl30(ctx: CaseContext) -> None:
 @case("RV-CTL32", "control", refs=("E2E-CTL-32", "REQ-CTL-56", "MU-CTL-63"))
 def rv_ctl32(ctx: CaseContext) -> None:
     """真母體量測（零 token、只讀真逐字稿；量測型不入閘）：M-W1 corrected 的 agent／shell 子集不變式與出聲字樣。"""
-    sys.path.insert(0, str(REPO / "tools"))
-    sys.path.insert(0, str(REPO / "tools" / "lib"))
+    # 路徑用本檔位置推（cases→realverify→lib→tools），讓 AISDLC_SDD 的 sys.path.insert 靜態解析鎖讀得懂
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     if not _HOME_PROJECTS.is_dir():
         from ..driver import EnvMissing
         raise EnvMissing(f"真逐字稿母體不存在：{_HOME_PROJECTS}")
