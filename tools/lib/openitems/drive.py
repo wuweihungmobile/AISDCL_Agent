@@ -305,3 +305,36 @@ def console_run(argv: list[str], timeout_s: float, env: dict, cwd: Path) -> tupl
         kill_tree(proc)
         raise
     return proc.returncode, out or ""
+
+
+def console_run_watched(argv: list[str], timeout_s: float, env: dict, cwd: Path,
+                        should_stop, poll_seconds: float = 5.0) -> tuple[int, str, bool]:
+    """`console_run` 的可中止版（舵手引擎用，REQ-WP-65）：每 `poll_seconds` 問一次 `should_stop()`，
+    真就整棵樹砍掉並回 `(124, 已收輸出, True)`；牆鐘到點回 `(124, "timeout", False)`。"""
+    import time  # noqa: PLC0415
+
+    from lib.realverify.sandbox import kill_tree  # noqa: PLC0415
+    argv = [throttle.console_python() if argv[0] in ("python", "python3") else argv[0], *argv[1:]]
+    try:
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                encoding="utf-8", errors="replace", env=env, cwd=str(cwd),
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                start_new_session=os.name != "nt")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 127, exc.__class__.__name__, False
+    deadline = time.monotonic() + timeout_s
+    try:
+        while True:
+            try:
+                out, _err = proc.communicate(timeout=poll_seconds)
+                return proc.returncode, out or "", False
+            except subprocess.TimeoutExpired:
+                pass
+            stop = bool(should_stop())
+            if stop or time.monotonic() >= deadline:
+                kill_tree(proc)
+                out, _err = proc.communicate()
+                return 124, (out or "") if stop else "timeout", stop
+    except BaseException:  # 含 KeyboardInterrupt／SystemExit：不留孤兒子樹
+        kill_tree(proc)
+        raise

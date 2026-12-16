@@ -1,0 +1,44 @@
+# OIR 無人舵手 playbook 範本（DES §9.2、TCS REQ-WP-63）。
+# 消費端：tools/lib/openitems/helm.py（build_playbook 載入後把 {…} 欄位代入每個字串值）。
+# 可代入欄位：item_id／title／check_command（驗收指令全文）／evaluator_command／handback_dir。
+# 🔴 不准在這裡用其他大括號：代入用 str.format_map，多出來的 { } 會讓生成失敗（測試鎖住）。
+# 完成判準只有一個：最後一步的 evaluator_command（rc 0 ⇔ OIR 該列 closed），LLM 說完成不算。
+version: "1.0"
+project: "OpenItemsHelm"
+
+global_goal: |
+  OI {item_id} 關閉：{title}
+  關閉的唯一判準是 `{evaluator_command}` 回 rc 0；不是你宣告完成。
+
+global_invariants:
+  max_retries_per_step: 1       # 驗收類步驟重試只會重複花費；失敗就走診斷與升級
+  auto_compact_interval: 0
+
+tasks:
+  - step_id: "H01"
+    name: "跑驗收"
+    prompt: |
+      在 repo 根執行下列驗收指令一次，並把結果（rc 與最後 20 行輸出）簡述給我：
+      {check_command}
+      完成後嚴格輸出 Keyword: `[H01_DONE]`。
+    expected_output_regex: "\\[H01_DONE\\]"
+    maintain_context: false
+
+  - step_id: "H02"
+    name: "判斷失敗成因"
+    prompt: |
+      若上一步驗收 rc 為 0，直接輸出 `[H02_DONE] pass`。
+      否則讀失敗輸出與相關 log，判斷是「環境缺件」（缺檔、缺服務、額度、逾時）還是「真失敗」
+      （程式或測試行為不符）。只判斷，不改任何檔案。輸出 `[H02_DONE] env` 或
+      `[H02_DONE] real` 加一行理由。
+    expected_output_regex: "\\[H02_DONE\\]"
+    maintain_context: true
+
+  - step_id: "H03"
+    name: "真失敗寫缺陷草稿"
+    prompt: |
+      若上一步是 `pass` 或 `env`，什麼都不寫，輸出 `[H03_DONE] skip`。
+      若是 `real`，把缺陷草稿（現象、重現指令、你判斷的成因）寫到
+      `{handback_dir}/{item_id}.md`，只准寫這一個檔案；輸出 `[H03_DONE] drafted`。
+    expected_output_regex: "\\[H03_DONE\\]"
+    maintain_context: true

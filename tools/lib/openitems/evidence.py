@@ -27,6 +27,11 @@ RV_LEDGER_REL = "docs/06_quality/RealVerify_Result_Ledger.md"
 ARGV_TIMEOUT_SECONDS = 600
 
 
+def ledger_rows(root: Path) -> list[Row]:
+    """RealVerify 結果帳全部列（`helm-status` 算連續成功用；唯讀）。"""
+    return load_rows(Path(root))
+
+
 def _find_transcript(sid: str, projects_dir: Path | None) -> Path | None:
     base = (Path(projects_dir) if projects_dir is not None
             else platform_utils.claude_home() / "projects")

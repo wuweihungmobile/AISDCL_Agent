@@ -204,6 +204,11 @@ ENV_SPEC: tuple[EnvVar, ...] = (
            "額度牆：一支在飛代理收尾預估 pp；空＝未校準（5）", "policy"),
     EnvVar("AUTOSDD_SESSION_SWITCH_MODE", None, "auto", "str", None, None,
            "互動視窗自動切換 session：auto（出聲＋可 spawn）／notify（只出聲）／off", "policy"),
+    # OI-20261217-001 期 B：OIR 無人舵手開關，消費端＝`tools/lib/openitems/helm.py`（`attr=None`）。
+    # 出廠 off；WP-B4 依 D-10（DRY_RUN 一次＋連續 3 次真跑成功，helm-status）才翻 env.shared。
+    EnvVar("OPENITEMS_HELM", None, "off", "str", None, None,
+           "OIR 無人舵手：off（run-driver 自己執行 check）／autoclaude（委派 AutoClaude 引擎，"
+           "完成與否仍由 evaluator 判；翻預設資格見 `openitems helm-status`）", "policy"),
     # 🔴 v2.1.13 G3（PRD_Amendment_R113_WakeChain_LastMile.md §3(c)）：接力狀態機的
     # 兩個常數。消費端＝`tools/lib/relay_machine.py`（`attr=None`：不進 `Policy`，那支
     # 檔自己讀 `os.environ`，同 `AUTOSDD_RESUME_MAX_TRANSCRIPT_BYTES` 既有判例）。

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import drive, driver_ci, evidence, schedcache, throttle
+from . import drive, driver_ci, evidence, helm, schedcache, throttle
 from . import fold as oi_fold
 from . import ledger as oi_ledger
 from . import params as oi_params
@@ -37,6 +37,8 @@ class Deps:
     ci_script: Path | None = None  # CI 項的 ci_wait 腳本；None＝tools/ci_wait.py（測試換假的）
     stale: Callable | None = None  # (root, params, now) -> list[id]；None＝不跑 stale-pass
     coverage: Callable[[Path], str] | None = None  # 預設：呼叫 `realverify coverage --write`
+    helm_mode: Callable[[Path], str] = helm.mode  # `OPENITEMS_HELM`：off｜autoclaude（REQ-WP-64）
+    helm_engine: Callable = helm.default_engine  # 舵手引擎縫；測試換假的
     pid: int = field(default_factory=os.getpid)
 
 
@@ -190,6 +192,7 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
     info = deps.case_info(drive.case_of(item))
     budget = drive.budget_minutes(item, info, params)
     who = f"driver:{task or 'manual'}"
+    helm_on = deps.helm_mode(root) == helm.AUTOCLAUDE  # 無人舵手＝AutoClaude 引擎（REQ-WP-64）
 
     def event(name: str, **fields) -> dict:
         """帶注入時鐘時間戳的事件（測試撥得動時鐘；生產即真時鐘）。"""
@@ -224,10 +227,10 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
         return finish("escalated" if spent else "deferred", n, f"reason={reason}")
 
     # 延後性質由案例自己宣告（OI-20261209-011）：不需安靜窗者不讓路給互動，零 token 者不受額度延後。
-    if info.needs_quiet_window and deps.interactive(root, now):
+    if (info.needs_quiet_window or helm_on) and deps.interactive(root, now):  # 引擎必讓路（REQ-65）
         return defer("interactive", _delay(now, params["retry_backoff_minutes"]))
     soak = info.kind == "soak"
-    spends = info.spends_claude_tokens
+    spends = info.spends_claude_tokens or helm_on  # 引擎的 claude 步驟一律花訂閱額度
     lane = "soak" if soak else "normal"
     if not throttle.acquire(lane, item_id, budget, now, identity=deps.identity, pid=deps.pid):
         return defer("busy", _delay(now, params["busy_backoff_minutes"]))
@@ -261,12 +264,25 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
             argv = list(check["argv"])
         wall = params["observe_timeout_minutes"] if item["kind"] == "observe" else info.wall_minutes
         env = {**os.environ, **_spawn_env(), "AUTOSDD_UNATTENDED": "1", "PYTHONUTF8": "1"}
-        rc, out = deps.run(argv, wall * 60, env, root)
+        verdict = None
+        if helm_on:  # 判決只看 evaluator（evidence.run_check），引擎 rc 0 不算通過
+            outcome = helm.delegate(
+                root, item, argv, wall * 60, env, now,
+                evaluate=lambda: evidence.run_check(item, root, deps.now(), start_ev),
+                yield_now=lambda: deps.interactive(root, deps.now()), engine=deps.helm_engine)
+            if outcome.yielded:  # 互動 session 出現 ⇒ 收尾、記 deferred
+                throttle.release(lane, deps.pid)
+                held = False
+                return defer("interactive", _delay(deps.now(), params["retry_backoff_minutes"]),
+                             outcome.proof)
+            verdict = (outcome.ok, outcome.proof)
+        else:
+            rc, out = deps.run(argv, wall * 60, env, root)
     finally:
         if held:
             throttle.release(lane, deps.pid)
     end = deps.now()
-    ok, proof = _judge(item, root, rc, out, end, start_ev)
+    ok, proof = verdict if verdict is not None else _judge(item, root, rc, out, end, start_ev)
     exhausted = n >= params["max_attempts"]
     if ok:
         oi_ledger.append(root, lambda _e: [attempt("pass", proof), event("close", evidence=proof)])

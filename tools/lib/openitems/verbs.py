@@ -15,7 +15,7 @@ from pathlib import Path
 
 from lib import endurance_env
 
-from . import backlog, drive, driver_run, evidence, liveness, scan, schedcache, verbs_ci
+from . import backlog, drive, driver_run, evidence, helm, liveness, scan, schedcache, verbs_ci
 from . import fold as fold_mod
 from . import ledger as oi_ledger
 from . import params as oi_params
@@ -342,6 +342,8 @@ def _parser() -> argparse.ArgumentParser:
     dv.add_argument("--by")
     kk = sub.add_parser("kick", help="排隊中的 deferred(interactive／quota) 項重排到 now＋15 分")
     kk.add_argument("--by")
+    sub.add_parser("helm-check", help="無人舵手（AutoClaude 引擎）前置檢查；缺件 rc 2")
+    sub.add_parser("helm-status", help="翻預設資格（DRY_RUN 一次＋連續 3 次真跑成功）")
     rd = sub.add_parser("run-driver", help="（排程呼叫）執行一次驅動器")
     rd.add_argument("id")
     rd.add_argument("--task", help="觸發本次執行的排程工作名（用完即刪）")
@@ -352,7 +354,8 @@ _WRITERS = {"open": _do_open, "close": _do_close, "convert": _do_convert, "retir
             "snooze": _do_snooze, "claim": _do_claim}
 _READERS = {"list": _do_list, "check": _do_check, "scan": _do_scan, "drive": _do_drive,
             "kick": _do_kick, "run-driver": _do_run_driver, "backlog": backlog.do_backlog,
-            "sweep-ci": verbs_ci.do_sweep_ci}
+            "sweep-ci": verbs_ci.do_sweep_ci, "helm-check": helm.do_helm_check,
+            "helm-status": helm.do_helm_status}
 
 
 def main(argv: list[str] | None = None) -> int:
