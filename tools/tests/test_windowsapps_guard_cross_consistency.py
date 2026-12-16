@@ -1437,6 +1437,10 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "本鎖的掃描面只看 git-tracked ⇒ 它在 commit 的那一刻才首次進入射程並當場轉紅。"
         "「commit 改變 tracked 狀態使掃描面漂移」在本 repo 已是第二次（R78 收輪同型）"
     ),
+    "tools/lib/openitems/helm.py": (
+        "非直接呼叫：`evaluator_command` 的 playbook 判準字串（DES §9.2 規定逐字），由引擎 shell "
+        "執行、env 的 PATH 前綴已是 venv；helm 自己的子行程一律走 `throttle.console_python()`"
+    ),
     "tools/lib/platform_utils.py": (
         "非呼叫：`venv_dir / \"bin\" / \"python\"` 的**路徑片段**（組出 venv 內絕對路徑），"
         "不經 PATH 解析。粗粒度判準看不出「字面值當路徑片段」與「當指令首 token」的差別，"

@@ -199,7 +199,7 @@ def delegate(root: Path, item: dict, check_argv: list[str], wall_seconds: int, b
     playbook = write_playbook(root, item, check_argv, wall_seconds, now)
     config = _dump(playbook.with_suffix(".config.yaml"),
                    engine_config(_subagent_model(root, environ)))
-    argv = ["python", "-m", "autoclaude", str(playbook), "--config", str(config)]
+    argv = [throttle.console_python(), "-m", "autoclaude", str(playbook), "--config", str(config)]
     env = engine_env(root, base_env, environ)
     rc, out, yielded = engine(argv, env, Path(root), float(wall_seconds), yield_now)
     if env.get(KEY_ENV):  # 金鑰值不得經引擎輸出滲進帳本證據
@@ -232,13 +232,14 @@ def check_requirements(root: Path, run: Callable, environ: Mapping[str, str] | N
     info: list[str] = []
     env = engine_env(root, os.environ if environ is None else environ, environ)
     cwd = Path(root)
-    rc, out = run(["python", "-c", "import autoclaude;print(autoclaude.__file__)"],
+    py = throttle.console_python()  # argv[0] 走父行程 PATH 解析，env 的 PATH 前綴管不到它
+    rc, out = run([py, "-c", "import autoclaude;print(autoclaude.__file__)"],
                   CHECK_TIMEOUT_SECONDS, env, cwd)
     if rc == 0:
         info.append(f"engine import origin: {_tail(out, 300)}")
     else:
         missing.append("engine_import")
-    rc, _out = run(["python", "-m", "autoclaude", "--help"], CHECK_TIMEOUT_SECONDS, env, cwd)
+    rc, _out = run([py, "-m", "autoclaude", "--help"], CHECK_TIMEOUT_SECONDS, env, cwd)
     if rc != 0:
         missing.append("engine_help")
     if KEY_ENV in env:
@@ -248,7 +249,7 @@ def check_requirements(root: Path, run: Callable, environ: Mapping[str, str] | N
     storage = _storage_mode(root)
     needed = storage != STORAGE_YAML_ONLY  # PG 只在 storage.mode≠yaml_only 時升為必要條件
     info.append(f"storage.mode: {storage}")
-    probes = (("alembic_head", ["python", "-m", "alembic", "current"], cwd / ENGINE_DIR,
+    probes = (("alembic_head", [py, "-m", "alembic", "current"], cwd / ENGINE_DIR,
                lambda o: "(head)" in o),
               ("autoclaude_pg_healthy", ["docker", "inspect", "-f", "{{.State.Health.Status}}",
                                          PG_CONTAINER], cwd, lambda o: o.strip() == "healthy"))
