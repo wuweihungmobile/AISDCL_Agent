@@ -105,7 +105,7 @@ class HelmCheckTest(unittest.TestCase):
         self.assertIn("engine_help", err)
         self.assertNotIn("engine import origin", out)
 
-    def test_output_never_carries_the_key_value(self):  # E2E-WP-30 的單元面：輸出 grep 金鑰值 0 命中
+    def test_output_never_carries_the_key_value(self):  # E2E-WP-30 單元面：輸出無金鑰值
         self.storage("yaml_only")
         rc, out, err = self.run_cli({"MINIMAX_API_KEY": SECRET}, _check_run({"docker": 1}))
         self.assertEqual(rc, 0)
@@ -229,7 +229,7 @@ class FakeEngine:
 
 
 class HelmDelegationTest(base.DriverTestCase):
-    """tools/lib/openitems/helm.py＋driver_run.py：`OPENITEMS_HELM=autoclaude` 的委派（AT-WP-63～64）。"""
+    """helm.py＋driver_run.py：OPENITEMS_HELM=autoclaude 委派（AT-WP-63～64）。"""
 
     def setUp(self) -> None:
         super().setUp()

@@ -97,8 +97,8 @@ class Locks(unittest.TestCase):
         self.assertEqual(
             {e["id"] for e in pop if e["class"] != "normal"}, {"C02", "C14", "A53", "A54"}
         )
-        want = (100 + len(coverage_sources.tcs_req_wp(ROOT)) + len(coverage_sources.tcs_req_qw(ROOT))
-                + len(coverage_sources.tcs_req_se(ROOT)))
+        want = (100 + len(coverage_sources.tcs_req_wp(ROOT))
+                + len(coverage_sources.tcs_req_qw(ROOT)) + len(coverage_sources.tcs_req_se(ROOT)))
         self.assertEqual(len(pop), want)
 
 
