@@ -193,7 +193,7 @@ def _is_derived_failure(job: dict, run: Runner) -> bool:
 def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None) -> list[Evidence] | None:
     """某個非綠 run 是否純屬容量取消：是回證據清單，否 None。
     容量 job 至少一支；其餘非綠 job 全是衍生失敗（或 skipped）；run 級 `failure` 必須有衍生失敗
-    的 job 來解釋它（否則是沒人解釋得了的紅，不吸收）。"""
+    的 job 或 failure 級容量 annotation 來解釋它（否則是沒人解釋得了的紅，不吸收）。"""
     jobs = jobs if jobs is not None else fetch_jobs(r, run)
     if jobs is None:
         return None

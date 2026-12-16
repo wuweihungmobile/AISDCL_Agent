@@ -455,7 +455,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 對 `conclusion≠success` 的 run，取最新 attempt 的 jobs：
 1. 容量 job：`conclusion=cancelled ∧ steps=[] ∧ runner_name=="" ∧`（該 job 的 check-run annotations 任一則命中 `CAPACITY_PATTERNS`〔初值兩條：`not acquired by Runner`、`capacity constraints`，字樣表一處定義〕∨ §6 的 14.5～16 分窗）。
 2. 其餘非綠 job 必須全是**衍生失敗**：`--log-failed` 的問題行僅有以 `suite_shard.MISSING_SHARD_PREFIX` 開頭者；或 `conclusion=skipped`。
-3. 1 成立至少一支且 2 對其餘全成立 ⇒ `cloud-capacity`；任何一支 job 讀不到（gh 失敗）⇒ 不判容量（保守）。
+3. 1 成立至少一支且 2 對其餘全成立 ⇒ `cloud-capacity`；任何一支 job 讀不到（gh 失敗）⇒ 不判容量（保守）。run 級 `conclusion=failure` 必須有人解釋：至少一支衍生失敗，或至少一則容量證據來自 failure 級 annotation（GitHub 會因 `not acquired by Runner` 直接把 run 判 failure，即使所有 job 都是 cancelled；實例 run 49592695319，OI-20261216-003）；只有 §6 時間窗證據者不吸收。
 4. 重跑：`gh run rerun <run> --failed`；同 SHA 合計 ≤ `QUEUE_RERUN_MAX`（與 §6 共用計數，痕跡讀回去重，`wait` 與 `once` 跨行程不重複燒額度）；痕跡 `ci_rerun {sha, run, attempt, job, rule: annotation|window}`。
 5. 重跑後 attempt 長時間 queued（本案 attempt 2 自 17:14 起排隊）⇒ `once` 回 pending，由 `ci_max_open_hours` 兜底，不另設重跑。
 
