@@ -1009,6 +1009,18 @@ def test_sys_path_insert_forms_resolve_equivalently_under_windows_semantics(
     test_sys_path_insert_forms_resolve_equivalently(form_name)
 
 
+def _realverify_case_files() -> list[str]:
+    """tools/lib/realverify/cases 下動態載入的案例檔（僅該目錄第一層 .py）。"""
+    cases_dir = os.path.join(_monorepo_root(), "tools", "lib", "realverify", "cases")
+    if not os.path.isdir(cases_dir):
+        return []
+    return [
+        os.path.join(cases_dir, n)
+        for n in sorted(os.listdir(cases_dir))
+        if n.endswith(".py")
+    ]
+
+
 def test_no_unresolvable_sys_path_inserts():
     """R67 fail-loud（Rule 12）：掃描器看不懂的 `sys.path.insert` 必須當場列名。
 
@@ -1021,6 +1033,14 @@ def test_no_unresolvable_sys_path_inserts():
     unresolved: list[str] = []
     for directory in _WORKFLOW_TEST_DIRS.values():
         _scan_import_consumed_paths(directory, unresolved_out=unresolved)
+    # OI-20261216-011：realverify 案例檔由註冊機制**動態載入**，沒有任何 test_*.py 的靜態
+    # import 鏈會走到它們，上面的 BFS 對整個 cases 目錄隱形（sessionctl_oldwin.py 只因恰好
+    # 被靜態 import 才現形）。故對該目錄每支 .py 直接做同一個解析，不經 BFS。
+    # 擇「目錄直掃」而非「讀註冊表」：註冊表要先 import 才能列舉（有副作用）、且漏註冊的
+    # 檔照樣會被動態載入；直掃目錄不依賴任何註冊狀態，新增案例檔自動入面。
+    for case_file in _realverify_case_files():
+        with open(case_file, encoding="utf-8") as f:
+            unresolved.extend(_parse_sys_path_inserts(f.read(), case_file)[1])
     assert not unresolved, (
         "以下 sys.path.insert 陳述式無法被 _eval_path_expr() 靜態解析，其指向的目錄"
         "不會納入 import 解析候選，該路徑下的根層消費檔將對本鎖隱形（R67 盲區 E 同構"
