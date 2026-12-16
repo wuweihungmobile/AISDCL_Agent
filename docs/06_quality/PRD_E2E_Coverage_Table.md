@@ -8,8 +8,6 @@
 
 
 條目 320（normal 316、例外 4）｜**未覆蓋 0**｜**未 PASS 126**｜PASS 190
-條目 320（normal 316、例外 4）｜**未覆蓋 0**｜**未 PASS 129**｜PASS 187
-條目 320（normal 316、例外 4）｜**未覆蓋 0**｜**未 PASS 128**｜PASS 188
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
