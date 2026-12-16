@@ -384,7 +384,7 @@ class GatherTest(_Fenced):
         self.assertGreater(datetime.fromisoformat(r.expires_at), now + timedelta(seconds=590))
 
     def test_current_reuses_caller_plan(self):
-        """REQ-QW-04：`sessionctl quotawall` 已算好的計畫不得在取數路徑重算（重算＝invariant 警告印兩行）。"""
+        """REQ-QW-04：`sessionctl quotawall` 已算好的計畫不得在取數路徑重算（重算＝警告印兩行）。"""
         self._cache(30, age=0)
         given = ruling_io.qw_plan.Plan(ruling_io.qw_plan.FREE, "")
         with mock.patch.object(ruling_io.qw_plan, "plan", side_effect=AssertionError("重算")):

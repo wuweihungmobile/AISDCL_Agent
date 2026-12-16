@@ -1048,7 +1048,8 @@ def _qw_proc(out: str = "", err: str = "", rc: int = 0) -> subprocess.CompletedP
 
 class QuotawallPlanParseTest(unittest.TestCase):
     def test_takes_last_plan_line(self):
-        text = "a\nQUOTAWALL_PLAN=stage=free k=1\nQUOTAWALL_PLAN=stage=close k=3 V=7.50\nQUOTAWALL_TARGET=none"
+        text = ("a\nQUOTAWALL_PLAN=stage=free k=1\nQUOTAWALL_PLAN=stage=close k=3 V=7.50\n"
+                "QUOTAWALL_TARGET=none")
         self.assertEqual(qw_plan.parse_plan(text), {"stage": "close", "k": "3", "V": "7.50"})
 
     def test_none_stage_keeps_reason(self):
