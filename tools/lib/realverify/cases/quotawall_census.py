@@ -1,0 +1,162 @@
+"""quotawall 家族（TCS-QuotaWall-20261120 §4）：普查與原始碼／文件面的真機案例。
+
+RV-QW18＝E2E-QW-18（真跑 oldwin 測試，真痕跡檔不得被污染）、RV-QW20＝E2E-QW-20（真本機資料跑
+`waste_census --calibrate-quotawall` 兩次）、RV-QW21＝E2E-QW-21（PRD 只追加＋連動文件註記＋AT-QW-61 掃描）。
+三案都不開沙盒、不碰排程、零 token；期望照 TCS §4 原文，產品或文件與期望不符＝如實 FAIL。
+"""
+# ruff: noqa: E501
+from __future__ import annotations
+
+import difflib
+import importlib.util
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from ..driver import EnvMissing
+from ..sandbox import REPO
+from . import CaseContext, case
+from .prd_px_lib import ev
+
+TESTS = REPO / "tools" / "tests"
+PRD = REPO / "docs" / "01_requirements" / "AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md"
+PRD_REL = "docs/01_requirements/AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md"
+R217_CLOSE_SHA = "553d3fe5"   # R217 收尾 commit（feat(r217) 工作推進軸期 A 收尾）
+BASELINE_SHA = "133c3a38"     # DES 附錄 A 量測基準 HEAD
+DES_NAME = "QuotaWall_CacheContinuity_Design"
+
+
+def _run(argv: list[str], *, cwd: Path, timeout: int = 280) -> subprocess.CompletedProcess:
+    return subprocess.run(  # noqa: S603
+        argv, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, stdin=subprocess.DEVNULL, check=False)
+
+
+def _real_oldwin_events() -> Path:
+    sys.path.insert(0, str(REPO / "tools"))
+    try:
+        import lib.endurance_env as endurance_env  # noqa: PLC0415
+        return endurance_env.trace_dir_peek()[0] / "oldwin" / "events.jsonl"
+    finally:
+        sys.path.remove(str(REPO / "tools"))
+
+
+def _load_test_module():
+    spec = importlib.util.spec_from_file_location("rv_qw18_oldwin_tests", TESTS / "test_sessionctl_oldwin.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(TESTS))
+    sys.path.insert(0, str(REPO / "tools"))
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.remove(str(TESTS))
+        sys.path.remove(str(REPO / "tools"))
+    return mod
+
+
+@case("RV-QW18", "quotawall", refs=("E2E-QW-18",))
+def rv_qw18(ctx: CaseContext) -> None:
+    """E2E-QW-18：真跑 oldwin 測試檔 rc 0；真 `~/.autosdd/traces/oldwin/events.jsonl` 測試期間新增段
+    不含 `OLDWIN_TEST_SID_MARK`／tmp 路徑／沙盒字樣（真 session 同時追加不算失敗）。"""
+    mark = _load_test_module().OLDWIN_TEST_SID_MARK
+    ctx.check(bool(mark), "標記失效：OLDWIN_TEST_SID_MARK 為空")
+    src = (TESTS / "test_sessionctl_oldwin.py").read_text(encoding="utf-8")
+    ctx.check(src.count("OLDWIN_TEST_SID_MARK") >= 3 and "{OLDWIN_TEST_SID_MARK}" in src, "標記失效：測試未實際使用該常數組 sid")
+    path = _real_oldwin_events()
+    before = path.stat().st_size if path.is_file() else 0
+    ctx.evidence(f"real_events={path} before_bytes={before} mark={mark}")
+    r = _run([sys.executable, "-m", "unittest", "discover", "-s", "tools/tests", "-p", "test_sessionctl_oldwin.py"], cwd=REPO)
+    tail = (r.stderr or r.stdout)[-300:]
+    ctx.evidence(f"unittest rc={r.returncode} tail={tail!r}")
+    ctx.check(r.returncode == 0, f"oldwin 測試 rc={r.returncode}：{tail}")
+    fresh = path.read_bytes()[before:].decode("utf-8", errors="replace") if path.is_file() else ""
+    ctx.evidence(f"after_new_bytes={len(fresh.encode('utf-8'))}")
+    leaked = [w for w in (mark, tempfile.gettempdir(), "AutoSDD_RV_sbx", "sandbox", "沙盒") if w and w in fresh]
+    ctx.check(not leaked, f"真痕跡檔新增段含測試殘跡：{leaked}")
+    ev(ctx, "qw18_real_trace_clean", f"oldwin 測試 rc 0；真痕跡新增 {len(fresh.encode('utf-8'))} bytes 不含標記／tmp／沙盒字樣")
+
+
+@case("RV-QW20", "quotawall", refs=("E2E-QW-20",))
+def rv_qw20(ctx: CaseContext) -> None:
+    """E2E-QW-20：真本機資料跑 `waste_census --calibrate-quotawall` 兩次：rc 0、印區間數與建議或「未校準」、
+    兩次輸出逐位元組相同、`git status` 顯示 `env.shared` 未被工具改動（上線閘結果只入證據，未校準仍 PASS）。"""
+    argv = [sys.executable, "tools/probe/waste_census.py", "--calibrate-quotawall"]
+
+    def dirty() -> str:
+        return _run(["git", "status", "--porcelain", "--", "env.shared"], cwd=REPO).stdout
+
+    d0 = dirty()
+    a = _run(argv, cwd=REPO)
+    b = _run(argv, cwd=REPO)
+    ctx.evidence(f"run1 rc={a.returncode} bytes={len(a.stdout.encode('utf-8'))}；run2 rc={b.returncode}")
+    if a.returncode == 1 and "逐字稿目錄不存在" in a.stderr:
+        raise EnvMissing("本機沒有此專案的真實逐字稿目錄（~/.claude/projects/<slug>）；真資料只在主樹有")
+    ctx.check(a.returncode == 0 and b.returncode == 0, f"rc 期望 0／0、實得 {a.returncode}／{b.returncode}：{(a.stderr or b.stderr)[-300:]!r}")
+    ctx.check(a.stdout.encode("utf-8") == b.stdout.encode("utf-8"), "兩次輸出不是逐位元組相同")
+    keys = [ln.strip() for ln in a.stdout.splitlines() if ln.strip().startswith("AUTOSDD_QUOTAWALL_")]
+    ctx.check(len(keys) == 3 and all(("未校準" in k) or re.search(r"=\S+\s+區間 n=\d+", k) for k in keys),
+              f"三鍵行應各為『建議值＋區間 n』或『未校準』：{keys}")
+    for k in keys:
+        ctx.evidence(f"gate_key {k}")
+    ctx.check(dirty() == d0 == "", f"env.shared 在 git status 顯示被改動：before={d0!r} after={dirty()!r}")
+    ev(ctx, "qw20_calibrate", f"兩次逐位元組相同；三鍵={'未校準' if any('未校準' in k for k in keys) else '皆有建議值'}；env.shared 未動")
+
+
+def _blob_lines(sha: str) -> list[str]:
+    r = subprocess.run(["git", "-C", str(REPO), "show", f"{sha}:{PRD_REL}"], capture_output=True, check=False)  # noqa: S603
+    if r.returncode != 0:
+        raise AssertionError(f"git show {sha} rc={r.returncode}：{r.stderr[-200:]!r}")
+    return r.stdout.decode("utf-8").split("\n")
+
+
+# DES 附錄 A 七處的行首字面（A-5／A-6 兩處註記同為 `> 🔴 【v2.1.24 註記】`，依序各一）
+SEVEN_PLACES = (("A-1", "| **v2.1.24（"), ("A-2", "> 🔴 【v2.1.24 新增｜"), ("A-3", "> 🔴 【v2.1.24 新增】**R-4.5.7-4"),
+                ("A-4", "#### 4.5.11 "), ("A-5", "> 🔴 【v2.1.24 註記】"), ("A-6", "> 🔴 【v2.1.24 註記】"),
+                ("A-7", "| 2026-11-20 | 額度牆前的快取續航"))
+
+
+@case("RV-QW21", "quotawall", refs=("E2E-QW-21",))
+def rv_qw21(ctx: CaseContext) -> None:
+    """E2E-QW-21：PRD 對修憲前 blob 只追加（每行同位元組、同相對次序）、新增含 DES 附錄 A 七處；三處連動註記存在；
+    AT-QW-61 原始碼掃描於實作 HEAD 真跑綠。"""
+    bad: list[str] = []
+    new = PRD.read_bytes().decode("utf-8").split("\n")
+    # ① 對 R217 收尾 blob：零刪除、同序
+    old_r217 = _blob_lines(R217_CLOSE_SHA)
+    dels = [(i1, i2) for t, i1, i2, _j1, _j2 in difflib.SequenceMatcher(None, old_r217, new, autojunk=False).get_opcodes() if t in ("delete", "replace")]
+    ctx.evidence(f"vs_{R217_CLOSE_SHA} old={len(old_r217)} new={len(new)} 刪改段={len(dels)}")
+    if dels:
+        bad.append(f"對 {R217_CLOSE_SHA} 有 {len(dels)} 段被刪改（首段原行 {dels[0][0] + 1}）")
+    # ② 對 DES 量測基準：刪改僅限 R217 三個 hunk（共 3 行），七處新增各在新檔中、舊檔中沒有、且依序
+    old = _blob_lines(BASELINE_SHA)
+    dels0 = [(i1, i2) for t, i1, i2, _j1, _j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes() if t in ("delete", "replace")]
+    ctx.evidence(f"vs_{BASELINE_SHA} old={len(old)} 刪改段={len(dels0)} 行數={sum(b - a for a, b in dels0)}")
+    if len(dels0) > 3 or sum(b - a for a, b in dels0) > 3:
+        bad.append(f"對 {BASELINE_SHA} 刪改超出 R217 三個 hunk：{dels0}")
+    pos = -1
+    for name, prefix in SEVEN_PLACES:
+        idx = next((i for i, ln in enumerate(new) if i > pos and ln.startswith(prefix)), -1)
+        if idx < 0:
+            bad.append(f"{name} 落點缺席或次序錯：{prefix!r}")
+            continue
+        pos = idx
+        if any(ln.startswith(prefix) for ln in old):
+            bad.append(f"{name} 在修憲前 blob 就已存在（非新增）：{prefix!r}")
+    # ③ 三份連動文件的追加註記（Q7 面）
+    arch = REPO / "docs" / "02_architecture"
+    for fname in ("WorkProgress_Axis_Design.md", "SessionSwitch_CostModel_Design.md"):
+        if DES_NAME not in (arch / fname).read_text(encoding="utf-8"):
+            bad.append(f"{fname} 沒有指向 {DES_NAME} 的追加註記（REQ-QW-62；DES §12 Q7 項）")
+    cl = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
+    sop = cl[cl.find("因額度停工走"):][:6000] if "因額度停工走" in cl else ""
+    if not ("主載具" in sop and "雙憑證" in sop):
+        bad.append("根 CLAUDE.md〈因額度停工走 park〉段缺主載具／雙憑證（REQ-QW-62）")
+    # ④ AT-QW-61 掃描真跑
+    r = _run([sys.executable, "-m", "unittest", "test_sessionctl_quotawall.FieldNameScanLockTest"], cwd=TESTS)
+    ctx.evidence(f"at_qw_61 rc={r.returncode} {(r.stderr or r.stdout)[-160:]!r}")
+    if r.returncode != 0:
+        bad.append(f"AT-QW-61 掃描 rc={r.returncode}：{(r.stderr or r.stdout)[-300:]}")
+    ctx.check(not bad, f"{len(bad)} 項與 TCS E2E-QW-21 期望不符：\n" + "\n".join(bad))
+    ev(ctx, "qw21_prd_append_only", "PRD 只追加＋七處＋三處連動註記＋AT-QW-61 綠")
