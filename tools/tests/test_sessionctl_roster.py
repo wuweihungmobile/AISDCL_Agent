@@ -247,6 +247,25 @@ class RosterStateTest(unittest.TestCase):
         self.assertEqual(states, ["quiet"], "擁有者行程還在 ⇒ 不是殘局")
         self.assertEqual([a["state"] for a in _snap(self, root)["agents"]], ["quiet"])
 
+    def test_started_at_skips_inherited_queued_command_records(self) -> None:
+        """OI-20261216-008：代理逐字稿開頭夾帶 2 小時前的主控佇列提示 ⇒ 啟動時刻取第一筆真記錄，
+        剛派的代理不得被 watch 判 overrun。"""
+        from lib.sessionctl import watch
+        root = _tmp(self)
+        path = make_agent(root, SID, "a1", minutes_ago=1)
+        old = NOW - timedelta(hours=2)
+        queued = [json.dumps({"type": "attachment", "timestamp": t.isoformat(),
+                              "attachment": {"type": "queued_command", "prompt": "x"}})
+                  for t in (old, old + timedelta(minutes=2))]
+        path.write_text("\n".join(queued) + "\n" + path.read_text(encoding="utf-8"),
+                        encoding="utf-8")
+        agent = _snap(self, root)["agents"][0]
+        began = datetime.fromisoformat(agent["started_at"])
+        self.assertEqual(began, NOW - timedelta(minutes=6))
+        verdict = watch.decide([agent], NOW.timestamp(), NOW.timestamp(), watch.Cfg(), False,
+                               kw_enabled=False)
+        self.assertIsNone(verdict)
+
     def test_at_sc_69_finished_agent_is_not_listed(self) -> None:
         """AT-SC-69：`finished:true` ⇒ 不列、`running()` 也不回。"""
         root = _tmp(self)

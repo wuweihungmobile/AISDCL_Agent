@@ -129,9 +129,16 @@ def _records_head(path: Path):
                     rec = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(rec, dict) and rec.get("timestamp"):
-                    yield rec
-                    return
+                if not isinstance(rec, dict) or not rec.get("timestamp"):
+                    continue
+                # OI-20261216-008：代理逐字稿開頭會夾帶主控佇列提示（queued_command 附件），其時戳
+                # 是主控 session 當時的時刻，不是該代理的啟動時刻 ⇒ 略過，取第一筆真正的記錄
+                att = rec.get("attachment")
+                if rec.get("type") == "attachment" and isinstance(att, dict) \
+                        and att.get("type") == "queued_command":
+                    continue
+                yield rec
+                return
     except OSError:
         return
 
