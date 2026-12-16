@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 58**｜PASS 143
+條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 53**｜PASS 148
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -151,11 +151,11 @@
 |  |  | RV-W6 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
 |  |  | RV-W7 | — | 無有效帳列 |  |
 | D17 | ADR-XPLAT-004 §2.18 D2 | RV-C1 | 2026-12-05T16:16:24Z RV-C1 | pass | PASS |
-| D18 | ADR-XPLAT-004 §2.18 D3-4 | RV-F1 | 2026-12-09T21:17:21Z RV-F1 | pass | 未PASS |
+| D18 | ADR-XPLAT-004 §2.18 D3-4 | RV-F1 | 2026-12-09T21:17:21Z RV-F1 | pass | PASS |
 |  |  | RV-F2 | 2026-12-09T21:18:11Z RV-F2 | pass |  |
 |  |  | RV-F3 | 2026-12-05T16:18:08Z RV-F3 | pass |  |
 |  |  | RV-WP62 | 2026-11-21T06:11:49Z RV-WP62 | pass |  |
-|  |  | RV-UI1 | — | fail（帳列失敗案例欄含此案例） |  |
+|  |  | RV-UI1 | 2026-12-16T03:12:40Z RV-UI1 | pass |  |
 | D19 | 半路停工判準 | RV-P2 | 2026-12-09T15:36:47Z RV-P2 | pass | PASS |
 | D20 | 散文交棒 Stop 守衛 | RV-P1 | 2026-12-09T15:35:57Z RV-P1 | pass | PASS |
 | REQ-WP-01 | TCS-WorkProgress REQ-WP-01 | RV-T4 | 2026-11-20T02:51:15Z RV-T4 | pass | PASS |
@@ -182,7 +182,7 @@
 |  |  | RV-WP44 | 2026-11-21T06:03:18Z RV-WP44 | pass |  |
 | REQ-WP-17 | TCS-WorkProgress REQ-WP-17 | RV-WP23 | — | 無有效帳列 | 未PASS |
 | REQ-WP-18 | TCS-WorkProgress REQ-WP-18 | RV-WP02 | 2026-11-21T06:18:40Z RV-WP02 | pass | PASS |
-| REQ-WP-19 | TCS-WorkProgress REQ-WP-19 | RV-WP47 | — | 無有效帳列 | 未PASS |
+| REQ-WP-19 | TCS-WorkProgress REQ-WP-19 | RV-WP47 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 | REQ-WP-20 | TCS-WorkProgress REQ-WP-20 | RV-WP06 | 2026-11-21T06:10:54Z RV-WP06 | pass | PASS |
 |  |  | RV-WP41 | 2026-11-21T06:07:54Z RV-WP41 | pass |  |
 | REQ-WP-21 | TCS-WorkProgress REQ-WP-21 | RV-WP06 | 2026-11-21T06:10:54Z RV-WP06 | pass | PASS |
@@ -196,9 +196,9 @@
 | REQ-WP-26 | TCS-WorkProgress REQ-WP-26 | RV-WP48 | 2026-12-15T23:30:44Z RV-WP48 | pass | PASS |
 | REQ-WP-27 | TCS-WorkProgress REQ-WP-27 | RV-WP55 | 2026-11-21T06:10:01Z RV-WP55 | pass | PASS |
 | REQ-WP-28 | TCS-WorkProgress REQ-WP-28 | RV-WP55 | 2026-11-21T06:10:01Z RV-WP55 | pass | 未PASS |
-|  |  | RV-WP56 | — | 無有效帳列 |  |
-| REQ-WP-30 | TCS-WorkProgress REQ-WP-30 | RV-WP19 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
-| REQ-WP-31 | TCS-WorkProgress REQ-WP-31 | RV-WP19 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+|  |  | RV-WP56 | — | fail（帳列失敗案例欄含此案例） |  |
+| REQ-WP-30 | TCS-WorkProgress REQ-WP-30 | RV-WP19 | 2026-12-16T03:12:21Z RV-WP19 | pass | PASS |
+| REQ-WP-31 | TCS-WorkProgress REQ-WP-31 | RV-WP19 | 2026-12-16T03:12:21Z RV-WP19 | pass | PASS |
 | REQ-WP-32 | TCS-WorkProgress REQ-WP-32 | RV-WP20 | 2026-12-15T23:24:59Z RV-WP20 | pass | PASS |
 | REQ-WP-33 | TCS-WorkProgress REQ-WP-33 | RV-WP26 | 2026-11-21T06:03:50Z RV-WP26 | pass | PASS |
 | REQ-WP-34 | TCS-WorkProgress REQ-WP-34 | RV-WP20 | 2026-12-15T23:24:59Z RV-WP20 | pass | PASS |
@@ -217,8 +217,8 @@
 | REQ-WP-49 | TCS-WorkProgress REQ-WP-49 | RV-PB1 | 2026-11-19T23:56:27Z RV-PB1 | pass | PASS |
 | REQ-WP-50 | TCS-WorkProgress REQ-WP-50 | RV-WB1 | 2026-12-09T15:50:31Z RV-WB1 | pass | PASS |
 | REQ-WP-51 | TCS-WorkProgress REQ-WP-51 | RV-PR3 | 2026-11-20T00:03:13Z RV-PR3 | pass | PASS |
-| REQ-WP-52 | TCS-WorkProgress REQ-WP-52 | RV-L3 | 2026-11-20T00:14:32Z RV-L3 | pass | 未PASS |
-|  |  | RV-UI1 | — | fail（帳列失敗案例欄含此案例） |  |
+| REQ-WP-52 | TCS-WorkProgress REQ-WP-52 | RV-L3 | 2026-11-20T00:14:32Z RV-L3 | pass | PASS |
+|  |  | RV-UI1 | 2026-12-16T03:12:40Z RV-UI1 | pass |  |
 | REQ-WP-53 | TCS-WorkProgress REQ-WP-53 | RV-WP03 | — | 無有效帳列 | 未PASS |
 |  |  | RV-WP42 | — | 無有效帳列 |  |
 | REQ-WP-54 | TCS-WorkProgress REQ-WP-54 | RV-WP52 | 2026-12-15T23:21:27Z RV-WP52 | pass | PASS |
@@ -263,7 +263,7 @@
 | REQ-WP-90 | TCS-WorkProgress REQ-WP-90 | RV-OB4 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-OB5 | — | fail（帳列失敗案例欄含此案例） |  |
 |  |  | RV-WP42 | — | 無有效帳列 |  |
-| REQ-WP-91 | TCS-WorkProgress REQ-WP-91 | RV-UI1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-WP-91 | TCS-WorkProgress REQ-WP-91 | RV-UI1 | 2026-12-16T03:12:40Z RV-UI1 | pass | PASS |
 | REQ-WP-92 | TCS-WorkProgress REQ-WP-92 | RV-WP62 | 2026-11-21T06:11:49Z RV-WP62 | pass | PASS |
 | REQ-WP-93 | TCS-WorkProgress REQ-WP-93 | RV-PP1 | 2026-11-20T02:52:23Z RV-PP1 | pass | PASS |
 | REQ-WP-94 | TCS-WorkProgress REQ-WP-94 | RV-BC1 | 2026-12-05T00:29:05Z RV-BC1 | pass | PASS |
