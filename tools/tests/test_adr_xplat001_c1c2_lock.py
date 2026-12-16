@@ -5635,7 +5635,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "c563275f2b1f", "d0de54b3376e", "DEF-200-586"),  # round-label-ok ci2bcontainerledger
     ("R214", "d0de54b3376e", "c7946f4d9f15", "DEF-200-586"),  # round-label-ok ci2brepinledger
     ("R214", "c7946f4d9f15", "4820abbb39b3", "DEF-200-586"),  # round-label-ok p2thetarepinledger
-    ("R214", "4820abbb39b3", "98369d517945", "DEF-200-586"),  # round-label-ok watchoverrunstartledger
+    ("R214", "4820abbb39b3", "98369d517945", "DEF-200-586"),  # round-label-ok wosledger
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
