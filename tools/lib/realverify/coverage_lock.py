@@ -14,7 +14,8 @@ from .sandbox import REPO
 
 
 def source_problems(root: Path = REPO) -> list[str]:
-    """(a) PRD §16.2 表列／✅ ID 清單／§16.6 ✅ 列、TCS-SessionSwitch 的 REQ-SS、本檔 REQ-WP ⊆ 母體。
+    """(a) PRD §16.2 表列／✅ ID 清單／§16.6 ✅ 列、TCS-SessionSwitch 的 REQ-SS、
+    TCS-QuotaWall 的 REQ-QW、TCS-SideEffectIsolation 的 REQ-SE、本檔 REQ-WP ⊆ 母體。
     新增來源條目卻沒有母體列（也就沒有 E2E）＝紅。"""  # noqa: E501
     pop = src.population(root)
     prds = [str(e.get("prd", "")) for e in pop]
@@ -30,6 +31,12 @@ def source_problems(root: Path = REPO) -> list[str]:
     out += [f"TCS-SessionSwitch {r} 沒有母體列（任一條目的 prd 須含它）" for r in ss
             if not any(re.search(re.escape(r) + r"(?!\d)", p) for p in prds)]
     out += [f"TCS-WorkProgress {r} 沒有母體列" for r in src.tcs_req_wp(root) if r not in ids]
+    for label, reqs in (("TCS-QuotaWall", src.tcs_req_qw(root)),
+                        ("TCS-SideEffectIsolation", src.tcs_req_se(root))):
+        if not reqs:
+            out.append(f"{label}：解析不到任何 REQ（來源格式漂移？鎖不得靜默變空）")
+        out += [f"{label} {r} 沒有母體列（任一條目的 prd 須含它）" for r in reqs
+                if not any(re.search(re.escape(r) + r"(?!\d)", p) for p in prds)]
     return out
 
 

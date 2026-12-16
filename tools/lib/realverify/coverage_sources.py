@@ -22,6 +22,8 @@ TABLE_REL = Path("docs") / "06_quality" / "PRD_E2E_Coverage_Table.md"
 PRD_REL = Path("docs") / "01_requirements" / "AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md"
 TCS_WP_REL = Path("docs") / "03_testing" / "contracts" / "TCS-WorkProgress-20261119.md"
 TCS_SS_GLOB = "TCS-SessionSwitch*.md"
+TCS_QW_GLOB = "TCS-QuotaWall*.md"
+TCS_SE_GLOB = "TCS-SideEffectIsolation*.md"
 CLASSES = ("normal", "decision_retired", "human")
 
 
@@ -92,6 +94,26 @@ def tcs_req_ss(root: Path = REPO) -> list[str]:
             if m:
                 seen.setdefault(m.group(1))
     return list(seen)
+
+
+def _tcs_req_ids(root: Path, glob: str, prefix: str) -> list[str]:
+    seen: dict[str, None] = {}
+    for p in sorted((Path(root) / "docs" / "03_testing" / "contracts").glob(glob)):
+        for ln in p.read_text(encoding="utf-8").splitlines():
+            m = re.match(rf"\| (REQ-{prefix}-\d+) \|", ln)
+            if m:
+                seen.setdefault(m.group(1))
+    return list(seen)
+
+
+def tcs_req_qw(root: Path = REPO) -> list[str]:
+    """TCS-QuotaWall 全部 REQ-QW-nn（TCS §9.4 決策 A；表格第一欄、去重）。"""
+    return _tcs_req_ids(root, TCS_QW_GLOB, "QW")
+
+
+def tcs_req_se(root: Path = REPO) -> list[str]:
+    """TCS-SideEffectIsolation 全部 REQ-SE-nn（TCS-QuotaWall §9.4 決策 A；同法）。"""
+    return _tcs_req_ids(root, TCS_SE_GLOB, "SE")
 
 
 def appendix_rows(root: Path = REPO) -> dict[str, dict]:

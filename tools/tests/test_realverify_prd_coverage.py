@@ -97,7 +97,9 @@ class Locks(unittest.TestCase):
         self.assertEqual(
             {e["id"] for e in pop if e["class"] != "normal"}, {"C02", "C14", "A53", "A54"}
         )
-        self.assertEqual(len(pop), 100 + len(coverage_sources.tcs_req_wp(ROOT)))
+        want = (100 + len(coverage_sources.tcs_req_wp(ROOT)) + len(coverage_sources.tcs_req_qw(ROOT))
+                + len(coverage_sources.tcs_req_se(ROOT)))
+        self.assertEqual(len(pop), want)
 
 
 def _mini_root(
@@ -179,8 +181,10 @@ class Synthetic(unittest.TestCase):
             (self.tmp / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, self.tmp / rel)
         ss = ROOT / "docs" / "03_testing" / "contracts"
-        for p in ss.glob(coverage_sources.TCS_SS_GLOB):
-            shutil.copyfile(p, self.tmp / "docs" / "03_testing" / "contracts" / p.name)
+        for glob in (coverage_sources.TCS_SS_GLOB, coverage_sources.TCS_QW_GLOB,
+                     coverage_sources.TCS_SE_GLOB):
+            for p in ss.glob(glob):
+                shutil.copyfile(p, self.tmp / "docs" / "03_testing" / "contracts" / p.name)
         self.assertEqual(coverage_lock.source_problems(self.tmp), [])  # 對照組：複本本身一致
         prd = self.tmp / coverage_sources.PRD_REL
         lines = prd.read_text(encoding="utf-8").splitlines()
@@ -191,6 +195,35 @@ class Synthetic(unittest.TestCase):
             coverage_lock.source_problems(self.tmp),
             ["PRD §16.6 ✅ 列「§16.6 2026-12-31」沒有母體列（prd 座標不符）"],
         )
+
+    # OI-20261217-002（TCS-QuotaWall §9.4 判準 b）：母體缺 REQ-QW／REQ-SE 列 ⇒ 鎖紅並指名
+    def test_qw_se_population_rows_are_locked_to_their_tcs(self):
+        qw, se = coverage_sources.tcs_req_qw(ROOT), coverage_sources.tcs_req_se(ROOT)
+        self.assertGreater(len(qw), 0)
+        self.assertGreater(len(se), 0)
+        pop = coverage_sources.population(ROOT)
+        for pfx, reqs in (("REQ-QW-", qw), ("REQ-SE-", se)):
+            self.assertEqual(sorted(e["id"] for e in pop if e["id"].startswith(pfx)), sorted(reqs))
+        for rel in (coverage_sources.PRD_REL, coverage_sources.TCS_WP_REL):
+            (self.tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, self.tmp / rel)
+        cdir = self.tmp / "docs" / "03_testing" / "contracts"
+        for glob in (coverage_sources.TCS_SS_GLOB, coverage_sources.TCS_QW_GLOB,
+                     coverage_sources.TCS_SE_GLOB):
+            for p in (ROOT / "docs" / "03_testing" / "contracts").glob(glob):
+                shutil.copyfile(p, cdir / p.name)
+        pop_path = self.tmp / coverage_sources.POPULATION_REL
+        pop_path.parent.mkdir(parents=True, exist_ok=True)
+        data = json.loads((ROOT / coverage_sources.POPULATION_REL).read_text(encoding="utf-8"))
+        full = list(data["entries"])
+        pop_path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(coverage_lock.source_problems(self.tmp), [])  # 對照組
+        for victim in (qw[0], se[-1]):  # 突變：拿掉收編的一列
+            data["entries"] = [e for e in full if e["id"] != victim]
+            pop_path.write_text(json.dumps(data), encoding="utf-8")
+            got = coverage_lock.source_problems(self.tmp)
+            self.assertEqual(len(got), 1, got)
+            self.assertIn(victim, got[0])
 
     # AT-WP-80
     def test_at80_population_rules_name_the_entry(self):
