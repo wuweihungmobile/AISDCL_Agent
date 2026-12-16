@@ -1010,15 +1010,16 @@ def test_sys_path_insert_forms_resolve_equivalently_under_windows_semantics(
 
 
 def _realverify_case_files() -> list[str]:
-    """tools/lib/realverify/cases 下動態載入的案例檔（僅該目錄第一層 .py）。"""
+    """tools/lib/realverify/cases 下動態載入的案例檔（遞迴，含日後子目錄）。"""
     cases_dir = os.path.join(_monorepo_root(), "tools", "lib", "realverify", "cases")
     if not os.path.isdir(cases_dir):
         return []
-    return [
-        os.path.join(cases_dir, n)
-        for n in sorted(os.listdir(cases_dir))
+    return sorted(
+        os.path.join(dirpath, n)
+        for dirpath, _dirs, names in os.walk(cases_dir)
+        for n in names
         if n.endswith(".py")
-    ]
+    )
 
 
 def test_no_unresolvable_sys_path_inserts():
