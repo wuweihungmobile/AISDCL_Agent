@@ -957,6 +957,19 @@ class ParkBackupGraceCarrierTest(unittest.TestCase):
 
         self.assertGreaterEqual(sg._SHORT_LEASE_MIN, 5 + BACKUP_GRACE_MIN)
 
+    def test_wp72_lease_covers_the_requeue_of_the_last_triggered_slot(self):
+        """WP72 觸發時槽讓路後要再重排＋退避；租約蓋不到 ⇒ L1 拒登記 rc 4、
+        驅動器只落 redrive=failed（OI-20261216-009）。宣告租約須 ≤ LEASE_CAP。"""
+        from lib import sandbox_scope  # noqa: PLC0415
+        from lib.realverify.cases import REGISTRY  # noqa: PLC0415
+        from lib.realverify.cases import wp_e2e_keepwarm as kw  # noqa: PLC0415
+
+        need = (kw._SETUP_MAX_MIN + kw._KICK_FLOOR_MIN + 2 * kw._STAGGER_MIN
+                + kw._BACKOFF_MIN + 2)
+        lease = REGISTRY["RV-WP72"].lease_minutes
+        self.assertTrue(need <= lease <= sandbox_scope.LEASE_CAP, (need, lease))
+        self.assertGreater(kw._BACKOFF_MIN, kw._KICK_FLOOR_MIN + 2 * kw._STAGGER_MIN)
+
     def test_px44_expected_next_run_time_includes_the_backup_grace(self):
         from lib.realverify.cases import prd_px_wake3, sessionctl_park  # noqa: PLC0415
 

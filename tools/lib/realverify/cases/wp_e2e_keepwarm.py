@@ -161,7 +161,11 @@ rv_wp20.CARRIER, rv_wp20.ASSERTS = "S＋R", ("ping_row_in_output", "wake_then_ca
 # ───────────────────────── E2E-WP-72：`openitems kick`（REQ-WP-109） ─────────────────────────
 _KICK_FLOOR_MIN = 15  # params followup_grace_minutes 出廠值
 _STAGGER_MIN = 3
-_BACKOFF_MIN = 30  # 初始 deferred 重排間隔；須 < 案例租約（45 分）
+_BACKOFF_MIN = 30  # deferred 重排間隔；須 > kick 底線＋兩個錯開，kick 提前才看得出來
+_SETUP_MAX_MIN = 5  # 授租約→kick：一個 claude -p 回合（≤150 秒）＋三次 drive
+# 租約要蓋住「觸發時槽的讓路重排」：最晚時槽＝kick＋底線＋2×錯開，重排再＋退避；排程器取整分鐘與觸發延遲容 2 分。
+# 原 45 分只蓋到 kick＋39 分，觸發那跳的重排（約 kick＋51 分）被 L1 `lease_shorter_than_fire` 拒絕（rc 4，OI-20261216-009）
+_LEASE_MIN = 75  # 下限由 test_realverify_lib 鎖住
 
 
 def _latest_drives(sb, items: list[str]) -> dict[str, dict]:
@@ -179,7 +183,7 @@ def _sessionctl(sb, args: list[str], env_extra: dict) -> tuple[int, str, str]:
     return r.returncode, r.stdout, r.stderr
 
 
-@case("RV-WP72", "workprogress", lease_minutes=45, refs=("E2E-WP-72", "REQ-WP-109"), sched=True)
+@case("RV-WP72", "workprogress", lease_minutes=_LEASE_MIN,refs=("E2E-WP-72", "REQ-WP-109"), sched=True)
 def rv_wp72(ctx: CaseContext) -> None:
     """E2E-WP-72：沙盒 OIR 3 列 auto 皆 `deferred(interactive)`（重排＋30 分；TCS 原 360 超租約上限，見下）；真跑 `openitems kick`；真排程（沙盒前綴）。
     ①三個排程 NextRunTime（排程器自報）≥ kick＋15 分、彼此相距 ≥ stagger、依排隊鍵順序；(v)：到點真觸發時仍 deferred(interactive)；
@@ -193,7 +197,7 @@ def rv_wp72(ctx: CaseContext) -> None:
     pp = sb.root / "docs" / "06_quality" / "OpenItems_Protocol" / "params.json"
     cfg = json.loads(pp.read_text(encoding="utf-8"))
     # TCS 原寫 360 分，但沙盒登記要 fire ≤ 租約（≤ LEASE_CAP＝300 分，D-15）：360 必被 L1 `lease_shorter_than_fire` 拒絕
-    # ⇒ 重排失敗、kick 找不到 deferred 列（n=0）。改 30 分（< 租約 45 分，且仍遠於 kick 的 ≥15 分，kick 提前語意不變）。
+    # ⇒ 重排失敗、kick 找不到 deferred 列（n=0）。改 30 分（仍遠於 kick 的 ≥15 分，kick 提前語意不變；租約見 _LEASE_MIN）。
     cfg.update(retry_backoff_minutes=_BACKOFF_MIN,stagger_minutes=_STAGGER_MIN, followup_grace_minutes=_KICK_FLOOR_MIN)
     pp.write_text(json.dumps(cfg), encoding="utf-8", newline="\n")
     try:
@@ -285,6 +289,7 @@ def _trigger_still_deferred(ctx: CaseContext, sb, items: list[str]) -> None:
     last_at = max(datetime.fromisoformat(d["at"]) for d in drives.values())
     base = {i: len([e for e in _events_of(sb, i) if e["ev"] == "attempt"]) for i in items}
     base_start = {i: sum(e["ev"] == "start" for e in _events_of(sb, i)) for i in items}
+    base_drive = {i: sum(e["ev"] == "drive" for e in _events_of(sb, i)) for i in items}
     while datetime.now().astimezone() < first - timedelta(seconds=75):
         time.sleep(15)
     r = ctx.run_claude(sb, "Reply with exactly: RV_WP72_ACTIVE", timeout_s=150)
@@ -305,4 +310,7 @@ def _trigger_still_deferred(ctx: CaseContext, sb, items: list[str]) -> None:
         shapes = [(e.get("result"), e.get("reason")) for e in att]
         ctx.check(n_start == len(att) and all(s == ("deferred", "interactive") for s in shapes),
                   f"{i} 不應有實跑（新 start={n_start} 應等於新 attempt={len(att)} 且皆 deferred(interactive)）：{shapes}")
-    ev(ctx, "trigger_still_deferred_interactive", f"三列於 {first.isoformat(timespec='minutes')}～{last_at.isoformat(timespec='minutes')} 真觸發，attempt 皆 deferred(interactive)、無 start")
+        # 讓路＝記 deferred＋重排；重排被拒（例：租約短於觸發時刻 rc 4）時驅動器只落 `redrive=failed`、該列沒有下一跳
+        n_drive = sum(e["ev"] == "drive" for e in evs) - base_drive[i]
+        ctx.check(n_drive >= len(att) > 0, f"{i} 每次讓路都應重排成功（新 drive={n_drive} 應 ≥ 新 attempt={len(att)}）")
+    ev(ctx, "trigger_still_deferred_interactive", f"三列於 {first.isoformat(timespec='minutes')}～{last_at.isoformat(timespec='minutes')} 真觸發，attempt 皆 deferred(interactive)、start 與 attempt 成對且皆重排成功")
