@@ -303,3 +303,5 @@
 {"seq":303,"t":"2026-12-14T20:57:23+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-13T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=CONTINUE acct=none win=none wk=none cap=2 measured_at=none expires_at=2026-12-14T21:00:01+08:00 vid=bf"}
 {"seq":304,"t":"2026-12-14T21:12:02+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-14T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:12 落在黑窗 ['21:00-01:30']"}
 {"seq":305,"t":"2026-12-15T21:45:07+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-15T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:45 落在黑窗 ['21:00-01:30']"}
+{"seq":306,"t":"2026-12-16T01:30:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-15T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=PARK acct=eaf5241f6fe2 win=2026-12-16T02:39:59+08:00 wk=none cap=0 measured_at=2026-12-16T01:30:02+08:"}
+{"seq":307,"t":"2026-12-16T02:45:24+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-15T21:00:00+08:00","reason":"other-driver","detail":"近 30 分鐘內有對話記錄"}
