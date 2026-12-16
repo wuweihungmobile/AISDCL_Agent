@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 53**｜PASS 148
+條目 205（normal 201、例外 4）｜**未覆蓋 0**｜**未 PASS 51**｜PASS 150
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -195,8 +195,8 @@
 |  |  | RV-WP45 | 2026-11-21T06:07:19Z RV-WP45 | pass |  |
 | REQ-WP-26 | TCS-WorkProgress REQ-WP-26 | RV-WP48 | 2026-12-15T23:30:44Z RV-WP48 | pass | PASS |
 | REQ-WP-27 | TCS-WorkProgress REQ-WP-27 | RV-WP55 | 2026-11-21T06:10:01Z RV-WP55 | pass | PASS |
-| REQ-WP-28 | TCS-WorkProgress REQ-WP-28 | RV-WP55 | 2026-11-21T06:10:01Z RV-WP55 | pass | 未PASS |
-|  |  | RV-WP56 | — | fail（帳列失敗案例欄含此案例） |  |
+| REQ-WP-28 | TCS-WorkProgress REQ-WP-28 | RV-WP55 | 2026-11-21T06:10:01Z RV-WP55 | pass | PASS |
+|  |  | RV-WP56 | 2026-12-16T06:50:31Z RV-WP56 | pass |  |
 | REQ-WP-30 | TCS-WorkProgress REQ-WP-30 | RV-WP19 | 2026-12-16T03:12:21Z RV-WP19 | pass | PASS |
 | REQ-WP-31 | TCS-WorkProgress REQ-WP-31 | RV-WP19 | 2026-12-16T03:12:21Z RV-WP19 | pass | PASS |
 | REQ-WP-32 | TCS-WorkProgress REQ-WP-32 | RV-WP20 | 2026-12-15T23:24:59Z RV-WP20 | pass | PASS |
@@ -375,7 +375,7 @@
 | REQ-WP-106 | TCS-WorkProgress REQ-WP-106 | RV-WP70 | — | 無有效帳列 | 未PASS |
 | REQ-WP-107 | TCS-WorkProgress REQ-WP-107 | RV-WP70 | — | 無有效帳列 | 未PASS |
 | REQ-WP-108 | TCS-WorkProgress REQ-WP-108 | RV-WP71 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
-| REQ-WP-109 | TCS-WorkProgress REQ-WP-109 | RV-WP72 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-WP-109 | TCS-WorkProgress REQ-WP-109 | RV-WP72 | 2026-12-16T06:11:40Z RV-WP72 | pass | PASS |
 | REQ-WP-110 | TCS-WorkProgress REQ-WP-110 | RV-WP73 | 2026-12-15T23:28:39Z RV-WP73 | pass | PASS |
 | REQ-WP-111 | TCS-WorkProgress REQ-WP-111 | RV-PX26 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） | 未PASS |
 |  |  | RV-PX27 | — | fail（pass 列不算：waited_short:waits_seconds=缺 < DESIGNED_WAIT_SECONDS=300） |  |
