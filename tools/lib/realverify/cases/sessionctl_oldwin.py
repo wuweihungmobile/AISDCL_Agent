@@ -73,8 +73,9 @@ def _fake_claude(ctx: CaseContext, sb, name: str) -> subprocess.Popen:
 def winapi():
     """真 `lib.sessionctl.winproc.WinApi()`。realverify 案例要 sessionctl 的行程原語一律經此閘（存量邊界已登記在本檔），
     不在別檔另開越界 import（OI-20261208-017 套件邊界鎖）。"""
-    sys.path.insert(0, str(REPO / "tools"))
-    sys.path.insert(0, str(REPO / "tools" / "lib"))
+    # 路徑用本檔位置推（cases→realverify→lib→tools），讓 AISDLC_SDD 的 sys.path.insert 靜態解析鎖讀得懂
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from lib.sessionctl import winproc  # noqa: PLC0415
 
     return winproc.WinApi()
