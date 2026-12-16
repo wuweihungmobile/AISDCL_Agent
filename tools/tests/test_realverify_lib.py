@@ -22,6 +22,7 @@ if str(_TOOLS) not in sys.path:
 
 from lib.realverify import cases as rv_cases  # noqa: E402
 from lib.realverify import interactive, ledger, runner, sched  # noqa: E402
+from lib.realverify.cases import quotawall_plan as qw_plan  # noqa: E402
 from lib.realverify.driver import EnvMissing, _kill_tree  # noqa: E402
 from lib.realverify.sandbox import (  # noqa: E402
     PROBE_HOOK_SRC,
@@ -1039,6 +1040,48 @@ class Wp47CapCellAlignmentTest(unittest.TestCase):
         self.assertEqual(sched_cases.cell_wait_seconds(120.0, 60), 0.0)  # 整除＝整格
         with self.assertRaises(ValueError):
             sched_cases.cell_wait_seconds(30.0, 6)
+
+
+def _qw_proc(out: str = "", err: str = "", rc: int = 0) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess(["x"], rc, out, err)
+
+
+class QuotawallPlanParseTest(unittest.TestCase):
+    def test_takes_last_plan_line(self):
+        text = "a\nQUOTAWALL_PLAN=stage=free k=1\nQUOTAWALL_PLAN=stage=close k=3 V=7.50\nQUOTAWALL_TARGET=none"
+        self.assertEqual(qw_plan.parse_plan(text), {"stage": "close", "k": "3", "V": "7.50"})
+
+    def test_none_stage_keeps_reason(self):
+        self.assertEqual(qw_plan.parse_plan("QUOTAWALL_PLAN=stage=none reason=unmeasured\n"),
+                         {"stage": "none", "reason": "unmeasured"})
+
+    def test_missing_line_is_empty(self):
+        self.assertEqual(qw_plan.parse_plan("nothing"), {})
+
+
+class QuotawallGroupMismatchTest(unittest.TestCase):
+    GROUP = {"name": "g", "want": {"stage": "close", "k": "3"}}
+
+    def test_match_has_no_mismatch(self):
+        plan = {"stage": "close", "k": "3", "calibrated": "no"}
+        self.assertEqual(qw_plan.group_mismatches(1, self.GROUP, _qw_proc(), 0, plan), [])
+
+    def test_field_and_rc_mismatch_reported(self):
+        plan = {"stage": "free", "k": "3", "calibrated": "no"}
+        out = qw_plan.group_mismatches(1, self.GROUP, _qw_proc(rc=1), 0, plan)
+        self.assertEqual(len(out), 2)
+
+    def test_missing_calibrated_reported(self):
+        out = qw_plan.group_mismatches(1, self.GROUP, _qw_proc(), 0, {"stage": "close", "k": "3"})
+        self.assertEqual(len(out), 1)
+        self.assertIn("calibrated", out[0])
+
+    def test_invariant_needs_exactly_one_stderr_line(self):
+        grp = {"name": "g", "want": {"stage": None, "invariant": "broken"}}
+        plan = {"stage": "close", "invariant": "broken", "calibrated": "yes"}
+        warn = "x invariant=broken y\n"
+        self.assertEqual(qw_plan.group_mismatches(8, grp, _qw_proc(err=warn), 0, plan), [])
+        self.assertEqual(len(qw_plan.group_mismatches(8, grp, _qw_proc(err=warn * 2), 0, plan)), 1)
 
 
 if __name__ == "__main__":
