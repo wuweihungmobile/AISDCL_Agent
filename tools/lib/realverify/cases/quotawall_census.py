@@ -35,24 +35,28 @@ def _run(argv: list[str], *, cwd: Path, timeout: int = 280) -> subprocess.Comple
 
 
 def _real_oldwin_events() -> Path:
-    sys.path.insert(0, str(REPO / "tools"))
+    # 路徑用本檔位置推（cases→realverify→lib→tools），讓 AISDLC_SDD 的 sys.path.insert 靜態解析鎖讀得懂
+    tools = str(Path(__file__).resolve().parents[3])
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     try:
         import lib.endurance_env as endurance_env  # noqa: PLC0415
         return endurance_env.trace_dir_peek()[0] / "oldwin" / "events.jsonl"
     finally:
-        sys.path.remove(str(REPO / "tools"))
+        sys.path.remove(tools)
 
 
 def _load_test_module():
     spec = importlib.util.spec_from_file_location("rv_qw18_oldwin_tests", TESTS / "test_sessionctl_oldwin.py")
     mod = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(TESTS))
-    sys.path.insert(0, str(REPO / "tools"))
+    tools = str(Path(__file__).resolve().parents[3])
+    tests = str(Path(__file__).resolve().parents[3] / "tests")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     try:
         spec.loader.exec_module(mod)
     finally:
-        sys.path.remove(str(TESTS))
-        sys.path.remove(str(REPO / "tools"))
+        sys.path.remove(tests)
+        sys.path.remove(tools)
     return mod
 
 
