@@ -57,6 +57,43 @@ def _tune_params(sb, **overrides: object) -> None:
     path.write_text(json.dumps(cfg), encoding="utf-8", newline="\n")
 
 
+CELL_NEED_MIN = 12  # 4 列觸發（stagger 2 分：0／2／4／6 分）＋ 2 次真跑耗時 ＋ 餘裕，須全落在同一個 cap_window 格內
+
+
+def cell_wait_seconds(reset_in_min: float | None, span_min: int, need_min: int = CELL_NEED_MIN) -> float:
+    """OIR 每窗上限以 reset 為錨、每 `span_min` 分一格（`throttle.window`）。量到距 reset `reset_in_min` 分時，
+    當前格尚餘 `reset_in_min mod span`（整除＝整格）；餘量不足 `need_min` 就等到下一格起點後 1 分再開列，
+    使全部觸發必落同一格（不放寬斷言，只移動起跑點）；量不到 reset ＝滾動窗，無格界，不必等。"""
+    if span_min < need_min + 1:
+        raise ValueError(f"cap_window {span_min} 分裝不下 {need_min} 分觸發跨度")
+    if reset_in_min is None:
+        return 0.0
+    left = reset_in_min % span_min or span_min
+    return 0.0 if left >= need_min else (left + 1) * 60.0
+
+
+def _align_to_cap_cell(span_min: int, *, measure=None, sleep=time.sleep, max_rounds: int = 4) -> float:
+    """真量短窗 reset，餘量不足就睡到下一格起點後 1 分，**睡完重量**（睡過真 reset 時錨會換、格相位全變，
+    所以不能只量一次）；直到餘量足夠才回。回累計等待秒數（供證據）；`max_rounds` 輪仍不穩就拋 EnvMissing（不放行）。"""
+    if measure is None:
+        from lib.openitems import (
+            throttle,  # noqa: PLC0415 — lazy：頂層會把 openitems 帶進所有案例載入
+        )
+
+        def measure():
+            pace = throttle.read_pace(datetime.now().astimezone())
+            return pace.short_reset_min if pace.ok else None
+
+    total = 0.0
+    for _ in range(max_rounds):
+        wait = cell_wait_seconds(measure(), span_min)
+        if not wait:
+            return total
+        sleep(wait)
+        total += wait
+    raise EnvMissing(f"連續 {max_rounds} 輪仍對不齊 cap_window {span_min} 分格（短窗 reset 一直在變）：ENV，不放行")
+
+
 def _all_events(sb) -> list[dict]:
     path = sb.root / LEDGER_REL
     if not path.is_file():
@@ -145,7 +182,7 @@ def _run_watched(argv: list[str], *, cwd, env: dict, stdin_text: str | None = No
 
 
 # ───────────────────────── E2E-WP-47：扇出上界（互斥／每窗上限／錯開） ─────────────────────────
-@case("RV-WP47", "workprogress", lease_minutes=45, refs=("E2E-WP-47", "REQ-WP-19"), sched=True)
+@case("RV-WP47", "workprogress", lease_minutes=60, refs=("E2E-WP-47", "REQ-WP-19"), sched=True)
 def rv_wp47(ctx: CaseContext) -> None:
     """沙盒 OIR 4 列 auto（check＝RV-L1）、`max_runs_per_window`＝2、`stagger_minutes`＝2，真 schtasks：4 個排程的 NextRunTime 兩兩相距 ≥stagger；
     每 5 秒取樣驅動器行程數恆 ≤1；窗內真跑 2 次，其餘 2 列帳本為 deferred(window_cap)；RealVerify 帳只多 2 列。"""
@@ -157,6 +194,8 @@ def rv_wp47(ctx: CaseContext) -> None:
     ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
     rows_before = _rl1_rows()
     try:
+        waited = _align_to_cap_cell(60)  # 4 列觸發必落同一個 60 分格（量到 reset 才有格界；餘量不足就等下一格起點）
+        ctx.evidence(f"cap_window 60 分格對齊：開列前等待 {waited:.0f} 秒（0＝當前格餘量已足 {CELL_NEED_MIN} 分或滾動窗）")
         ids = [_open_item(sb, "auto", {"realverify": "RV-L1"}) for _ in range(4)]
         live = _prefix_tasks(prefix)
         ctx.check(len(live) == 4 and all(live.values()), f"4 列 drive 後前綴應有 4 個帶 NextRunTime 的排程：{live}")

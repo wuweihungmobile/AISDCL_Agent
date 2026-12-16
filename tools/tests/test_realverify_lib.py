@@ -994,5 +994,52 @@ class ParkBackupGraceCarrierTest(unittest.TestCase):
                 spawn_trace(sb, "forward_pass"), [{"event": "forward_pass", "cond": 5}])
 
 
+class Wp47CapCellAlignmentTest(unittest.TestCase):
+    """RV-WP47 的 4 列觸發跨約 6 分，須全落在同一個 60 分窗格；以產品真 `throttle.window` 驗證
+    對齊後當前格餘量恆 ≥ 觸發跨度（OI-20261216-009 鄰案，原約 10% 機率跨格界誤紅）。"""
+
+    def test_every_reset_phase_ends_with_enough_room_in_the_cell(self):
+        from datetime import datetime, timedelta  # noqa: PLC0415
+
+        from lib.openitems import throttle  # noqa: PLC0415
+        from lib.realverify.cases import wp_e2e_sched as sched_cases  # noqa: PLC0415
+
+        now = datetime(2026, 12, 16, 12, 0).astimezone()
+        for tenth in range(1, 3000):  # 距 reset 0.1～300 分，每 0.1 分一格相位
+            reset_in = tenth / 10
+            wait = sched_cases.cell_wait_seconds(reset_in, 60)
+            if wait >= reset_in * 60:
+                continue  # 睡過真 reset：錨換了，由下一輪重量處理（見 test_realign_*）
+            later = now + timedelta(seconds=wait)
+            reset_at = now + timedelta(minutes=reset_in)
+            _start, end = throttle.window(later, reset_at, {"cap_window_minutes": 60})
+            room = (end - later).total_seconds() / 60
+            self.assertGreaterEqual(room, sched_cases.CELL_NEED_MIN, reset_in)
+
+    def test_realign_remeasures_after_sleeping_past_a_real_reset(self):
+        from lib.realverify.cases import wp_e2e_sched as sched_cases  # noqa: PLC0415
+
+        seen = iter([5.0, 200.0])  # 第一次距 reset 5 分（餘量不足）→ 睡完重量，新錨 200 分 → 餘 20 分足夠
+        slept: list[float] = []
+        total = sched_cases._align_to_cap_cell(60, measure=lambda: next(seen), sleep=slept.append)
+        self.assertEqual(slept, [360.0])
+        self.assertEqual(total, 360.0)
+
+    def test_realign_gives_up_loudly_instead_of_letting_a_bad_phase_through(self):
+        from lib.realverify.cases import wp_e2e_sched as sched_cases  # noqa: PLC0415
+        from lib.realverify.driver import EnvMissing  # noqa: PLC0415
+
+        with self.assertRaises(EnvMissing):
+            sched_cases._align_to_cap_cell(60, measure=lambda: 5.0, sleep=lambda _s: None)
+
+    def test_rolling_window_needs_no_wait_and_tiny_cell_is_refused(self):
+        from lib.realverify.cases import wp_e2e_sched as sched_cases  # noqa: PLC0415
+
+        self.assertEqual(sched_cases.cell_wait_seconds(None, 60), 0.0)
+        self.assertEqual(sched_cases.cell_wait_seconds(120.0, 60), 0.0)  # 整除＝整格
+        with self.assertRaises(ValueError):
+            sched_cases.cell_wait_seconds(30.0, 6)
+
+
 if __name__ == "__main__":
     unittest.main()
