@@ -24,7 +24,9 @@ from .sandbox import slug_of
 
 SBX = sandbox_scope.SBX_PREFIX
 PROD = "AutoSDD_RVprod_"
-_SBX_ROOT_RE = re.compile(r"[^\s\"']*" + re.escape(SBX) + r"[A-Za-z0-9]+", re.I)
+# 路徑 token 以空白／引號／`=` 為界：`--job-env KEY=<沙盒家>\traces` 的 `KEY=` 不得併入沙盒根
+# （併入後解成不存在的路徑＝誤判主人已死，活沙盒的排程被撤；RV-WP47／56，OI-20261216-009 鄰案）。
+_SBX_ROOT_RE = re.compile(r"(?<![^\s\"'=])[^\s\"'=]*" + re.escape(SBX) + r"[A-Za-z0-9]+", re.I)
 _PROD_RUN_RE = re.compile(re.escape(PROD) + r"(\d{8}T\d{6}-\d+-[0-9a-f]{6})", re.I)
 _PROD_SLUG_RE = re.compile(r"AutoSDD-RVprod-(\d{8}T\d{6}-\d+-[0-9a-f]{6})", re.I)
 

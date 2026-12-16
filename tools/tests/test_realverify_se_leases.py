@@ -334,6 +334,20 @@ class DiscoverTest(_Fake):
             {"AutoSDD_HandoffSpawn_a"},
         )
 
+    def test_job_env_pair_in_action_does_not_fake_a_dead_sandbox(self):
+        # OI-20261216-009 鄰案（RV-WP47／56）：OIR 驅動器 Action 帶
+        # `--job-env AUTOSDD_TRACE_DIR=<家>\traces`；`KEY=` 不得被吃進沙盒根
+        # （否則解成不存在的路徑＝主人已死，活沙盒的排隊排程被別的 realverify 撤掉）。
+        live = self.ours("AutoSDD_RV_sbx_live0007")
+        self.alive[100] = (True, None)
+        self.identity(live, 100)
+        action = (
+            f'pythonw "openitems.py" "--root" "{live}" "--job-env" '
+            f'"AUTOSDD_TRACE_DIR={live}\\traces" "run-driver" {live}'
+        )
+        self.sched_tasks["AutoSDD_OpenItemSbx_x_OI-1"] = action
+        self.assertEqual([f for f in self.scan() if f.kind == "sched"], [])
+
     def test_rvprod_follows_the_run_account_owner(self):
         rid = [
             "20261122T100000-11-aaaaaa",
