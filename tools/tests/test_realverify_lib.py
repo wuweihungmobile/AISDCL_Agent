@@ -1019,7 +1019,7 @@ class Wp47CapCellAlignmentTest(unittest.TestCase):
     def test_realign_remeasures_after_sleeping_past_a_real_reset(self):
         from lib.realverify.cases import wp_e2e_sched as sched_cases  # noqa: PLC0415
 
-        seen = iter([5.0, 200.0])  # 第一次距 reset 5 分（餘量不足）→ 睡完重量，新錨 200 分 → 餘 20 分足夠
+        seen = iter([5.0, 200.0])  # 距 reset 5 分（餘量不足）→ 睡完重量，新錨 200 分 → 足夠
         slept: list[float] = []
         total = sched_cases._align_to_cap_cell(60, measure=lambda: next(seen), sleep=slept.append)
         self.assertEqual(slept, [360.0])
