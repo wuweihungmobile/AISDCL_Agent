@@ -6,7 +6,8 @@
 〔係數表區塊 起／止〕之間。
 本檔只有純函式、只讀檔、不 import sessionctl（量測套件不得反向依賴守衛碼）；下半部是固定上下文線
 盤點（REQ-CT-12）：`tools/lib/**`、`.claude/agents/**`、根 `CLAUDE.md` 派工段裡所有「上下文 ≥ N 即
-停／即換」，白名單＝兩條品質硬線與成本判準參數鍵；`run()` 是 `waste_census --ctx-line-audit` 的本體。
+停／即換」，白名單＝兩條品質硬線與成本判準參數鍵；`run()` 是
+`waste_census --ctx-line-audit` 的本體。
 """
 from __future__ import annotations
 
@@ -109,7 +110,8 @@ RETIRED_KEYS = ("AUTOSDD_WATCH_AGENT_CTX_TOKENS",)
 ALLOWED_KEYS = HARD_KEYS + COST_KEYS + RETIRED_KEYS
 MIN_FIXED_LINE = 100_000   # 比較對象是 ≥ 這個字面數值 ⇒ 視為固定線（比它小的是技術閾值，如 5_000）
 _KEY_RE = re.compile(r"^AUTOSDD_[A-Z_]*(?:CTX|AGENT)_?[A-Z_]*TOKENS$")
-_CTX_NAME_RE = re.compile(r"^(ctx|ctx_tokens|context_tokens|ctx_now|used_tokens|used|held|peak_ctx)$")
+_CTX_NAME_RE = re.compile(
+    r"^(ctx|ctx_tokens|context_tokens|ctx_now|used_tokens|used|held|peak_ctx)$")
 #: 比較對象的文字含這些詞＝成本判準／硬線本身（合法）；含下列鍵形詞而不在其中＝非白名單的線。
 _OK_WORDS = ("hard", "steady", "rent", "boundary", "ctx_max", "resume_agent")
 _KEYISH_RE = re.compile(r"CTX_TOKENS|AGENT_TOKENS|_KEY\b|threshold\(|environ", re.IGNORECASE)
@@ -187,7 +189,7 @@ def _scan_doc(rel: str, numbered: list[tuple[int, str]]) -> list[str]:
 
 
 def fixed_lines(root=None) -> dict:
-    """固定上下文線盤點：`{"violations": ["相對路徑:行 說明", …], "allowed": {白名單鍵: 出現次數}}`。
+    """固定上下文線盤點：`{"violations": ["相對路徑:行 說明", …], "allowed": {白名單鍵: 次數}}`。
     掃 `tools/lib/**/*.py`（AST：`ctx ≥ 字面／非白名單鍵` 比較、非白名單的上下文線環境鍵）、
     `.claude/agents/**/*.md`（全文）、根 `CLAUDE.md` 的〈派工模型〉段（文字規則）。"""
     base = Path(root) if root is not None else repo_root()

@@ -341,7 +341,7 @@ def _replay_boundary(args, pop: dict, traces: list[dict]) -> dict:
 
 def run(args, base: Path, trace_file: Path, sink: dict | None = None) -> int:
     """各旗標共用的進入點；`args` 來自 report 的 parser。回 rc（成功恆 0；快照形狀不符 2）。
-    `sink`（選用）：成功時收 `{"body": 各指標, "pop": 母體}`，供 `--agent-rent-metrics` 的觀察期判讀取數。"""
+    `sink`（選用）：成功時收 `{"body": 各指標, "pop": 母體}`，供 `--agent-rent-metrics` 取數。"""
     try:
         pop, now = _open_population(args)
     except (OSError, ValueError) as exc:

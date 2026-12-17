@@ -30,6 +30,26 @@ MECHANICAL_ORIGINS = ("dispatch", "stop_fallback")  # 新機制 spawn 痕跡的 
 MECHANICAL_KINDS = ("forward", "park", "seal_gate")  # `trigger_sources` 的機械類
 
 
+def c_row_due_median(mains: list[dict]) -> tuple[float | None, int]:
+    """`--agent-rent-metrics` 觀察期判讀用：主控 turn 級母體（`{turns:[…]}`，快照或即時皆可）逐回合
+    以 `premium._step` 累積、`costmodel.boundary_due` 判到期；回（到期上下文中位, 到期數）。
+    壓縮回合歸零；回合帶 `model` 才有依模型的讀價（舊快照缺欄 ⇒ 0.1）。"""
+    step, due = costmodel.steady_ctx({}), []
+    for main in mains:
+        acc, prev = 0.0, None
+        for turn in main["turns"]:
+            if not turn.get("ts_first"):
+                continue
+            if turn.get("cause") == "compaction":
+                acc, prev = 0.0, None
+            c = turn["inp"] + turn["cc"] + turn["cr"]
+            acc, prev, _ = premium._step(acc, prev, 0, c, step, turn.get("model"))  # noqa: SLF001
+            if costmodel.boundary_due(acc, c, {}):
+                due.append(c)
+                break
+    return (median(due) if due else None), len(due)
+
+
 def _ctx(use: dict) -> int:
     keys = ("input", "cache_creation", "cache_read")
     return sum(int(use.get(k, 0)) for k in keys)

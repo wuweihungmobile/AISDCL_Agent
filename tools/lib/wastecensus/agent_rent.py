@@ -1,9 +1,11 @@
 """`--agent-rent-metrics`：子代理租金量測 M-CT1～M-CT5、`COEFF` 行與觀察期判讀（TCS-CtxThreshold
 REQ-CT-10／15；ADR-XPLAT-004 §2.24.1／§2.24.5）。量測探針，不接任何閘門 rc。
 
-判準全取單一家：讀價 `lib.claude_price_weights`、租金參數 `sessionctl.costmodel`（`sub_steady_ctx`、
-`sub_rebuild_total`），本檔不寫任何讀價字面。母體＝子代理逐字稿（`reader.collect`），每支萃取成一列
-（不含對話內容）；可存成凍結快照（`--dump-agent-population`）並以 `--population` 重放（CI 形態）。
+判準全取單一家：讀價 `lib.claude_price_weights`、租金參數（S_sub／R_sub／q_sub、硬線）取
+`quota_policy_env.ENV_SPEC` 出廠值，本檔不寫任何讀價字面、也不 import sessionctl（套件越界基線不
+加列；要 sessionctl 判準的主控 C 列到期放在 `boundary_replay.c_row_due_median`）。母體＝子代理
+逐字稿（`reader.collect`），每支萃取成一列（不含對話內容）；可存成凍結快照
+（`--dump-agent-population`）並以 `--agent-population` 重放（CI 形態）。
 
 名詞（與 ADR 表同口徑）：越線＝峰值 ≥ X（X＝舊固定線 200,000）；越線後剩餘呼叫＝越線那次呼叫之後
 的呼叫數；M-CT4 換新划算＝`剩餘呼叫 × rc × (X − S1) > R`（每次呼叫省 `rc·(X−S1)`，一次付 R）。
@@ -20,8 +22,8 @@ from datetime import datetime
 from pathlib import Path
 
 from lib.claude_price_weights import SYNTHETIC_MODEL, price_tier, read_weight, write_weight
-from lib.sessionctl import costmodel
 
+from . import boundary_replay
 from .annotate import ctx as turn_ctx
 from .annotate import units
 from .reader import W_IN, W_OUT, collect
@@ -35,17 +37,32 @@ MIN_BURN_INTERVALS = 8   # M-CT5 區間數下限，不足印「資料不足」
 M_K6_MANUAL_BASELINE = 20 / 22   # ADR §2.24.1 (e)：14 天換手 22 次中手動 20 次
 _TAKEOVER_RE = re.compile(r"接手|接棒|接續|takeover|\bHB\b", re.IGNORECASE)
 _HARD_KEY = "AUTOSDD_WATCH_AGENT_HARD_CTX_TOKENS"
+_STEADY_KEY = "AUTOSDD_WATCH_AGENT_STEADY_CTX_TOKENS"
+_REBUILD_KEY = "AUTOSDD_WATCH_AGENT_REBUILD_UNITS"
+_Q_KEY = "AUTOSDD_WATCH_AGENT_Q"
+
+
+def _factory(name: str) -> float:
+    """出廠值（`quota_policy_env.ENV_SPEC` 單一家；普查量的是出廠判準，不吃當下 env）。"""
+    import quota_policy_env  # noqa: PLC0415 — lazy：純資料模組
+
+    return float(next(s.default for s in quota_policy_env.ENV_SPEC if s.name == name))
 
 
 def _hard_line() -> int:
-    import quota_policy_env  # noqa: PLC0415 — lazy：純資料模組
+    return int(_factory(_HARD_KEY))
 
-    return int(next(s.default for s in quota_policy_env.ENV_SPEC if s.name == _HARD_KEY))
+
+def _rent_threshold() -> float:
+    """`R_sub·(1+q_sub)`（同 `costmodel.sub_rebuild_total` 的出廠值）。"""
+    return _factory(_REBUILD_KEY) * (1 + _factory(_Q_KEY))
 
 
 def _pick(values: list[float], frac: float):
     ordered = sorted(values)
-    return ordered[min(len(ordered) - 1, max(0, math.ceil(frac * len(ordered)) - 1))] if ordered else None
+    if not ordered:
+        return None
+    return ordered[min(len(ordered) - 1, max(0, math.ceil(frac * len(ordered)) - 1))]
 
 
 # ───────────────────────────────────────────────────────────── 母體（逐字稿 → 每支代理一列）
@@ -63,9 +80,9 @@ def _agent_row(sid: str, path: Path, thread: dict, status_by_tool: dict[str, str
         return None
     meta = thread.get("meta") or {}
     ctxs = [turn_ctx(t) for t in turns]
-    steady = costmodel.sub_steady_ctx({})
-    rent = sum(read_weight(t.get("model"), c) * (c - steady) for t, c in zip(turns, ctxs, strict=True)
-               if c > steady)
+    steady = _factory(_STEADY_KEY)
+    pairs = list(zip(turns, ctxs, strict=True))
+    rent = sum(read_weight(t.get("model"), c) * (c - steady) for t, c in pairs if c > steady)
 
     def after(line: int):
         hit = next((i for i, c in enumerate(ctxs) if c >= line), None)
@@ -90,8 +107,8 @@ def _agent_row(sid: str, path: Path, thread: dict, status_by_tool: dict[str, str
 
 
 def load_population(base: Path, since_days: float) -> dict:
-    """讀逐字稿 ⇒ `{schema, agents:[列], models:{模型: 最大觀測上下文}, turns:[…]}`；`turns`（M-CT5 用）
-    不進快照。"""
+    """讀逐字稿 ⇒ `{schema, agents:[列], models:{模型: 最大觀測上下文}, turns:[…]}`；
+    `turns`（M-CT5 用）不進快照。"""
     data = collect(base, since_days, None)
     status: dict[str, str] = {}
     for group in (data["main"], data["sub"]):
@@ -132,7 +149,7 @@ def read_population(path: Path) -> dict:
 def metrics(pop: dict, x: int = X_OLD, s1: int = S1) -> dict:
     agents = pop["agents"]
     hard = pop.get("hard") or _hard_line()
-    rent_thr = costmodel.sub_rebuild_total({})
+    rent_thr = _rent_threshold()
     crossed = [a for a in agents if a["after_x"] is not None]
     fates = Counter(a["outcome"] for a in crossed)
     killed = [a for a in agents if a["outcome"] == "killed"]
@@ -154,8 +171,10 @@ def metrics(pop: dict, x: int = X_OLD, s1: int = S1) -> dict:
                     "completed": fates["completed"], "unknown": fates["unknown"],
                     "paid_killed_crossed": round(sum(a["units"] for a in crossed
                                                      if a["outcome"] == "killed")),
-                    "killed_all": len(killed), "paid_killed_all": round(sum(a["units"] for a in killed))},
-        "ct1_new": {"hard_stops": len(hard_stops), "hard_paid": round(sum(a["units"] for a in hard_stops)),
+                    "killed_all": len(killed),
+                    "paid_killed_all": round(sum(a["units"] for a in killed))},
+        "ct1_new": {"hard_stops": len(hard_stops),
+                    "hard_paid": round(sum(a["units"] for a in hard_stops)),
                     "rent_wakes": len(woke), "rent_then_killed": len(woke_killed),
                     "value": len(hard_stops) + len(woke_killed)},
         "ct2": {"n": len(takeovers), "median": statistics.median(takeovers) if takeovers else None,
@@ -208,7 +227,7 @@ def quota_weight_fit(burn: list[dict], turns: list[dict], min_n: int = MIN_BURN_
     有效讀價 `rc_fit`。百分比下降（視窗重置）與跨度 > 3 小時的區間略過；區間數 < `min_n` ⇒ `n`
     照實回報、`leans` 為 None（呼叫端印「資料不足」）。"""
     pts = _burn_points(burn)
-    parts = sorted(((t["ts_first"], *_split_units(t)) for t in turns if t.get("ts_first")))
+    parts = sorted((t["ts_first"], *_split_units(t)) for t in turns if t.get("ts_first"))
     ys, nonread, reads = [], [], []
     for (t0, p0), (t1, p1) in zip(pts, pts[1:], strict=False):
         if not (0 < t1 - t0 <= 3 * 3600) or p1 < p0:
@@ -247,33 +266,16 @@ def coeff_lines(models: dict[str, int]) -> list[str]:
         if not str(model).strip() or model == SYNTHETIC_MODEL:
             continue
         out.append(f"COEFF model={model} rc={read_weight(model, peak):g} "
-                   f"wc5={write_weight(model, peak, '5m'):g} wc1={write_weight(model, peak, '1h'):g} "
+                   f"wc5={write_weight(model, peak, '5m'):g} "
+                   f"wc1={write_weight(model, peak, '1h'):g} "
                    f"tier={price_tier(model, peak)} at_ctx={peak}")
     return out
 
 
 # ───────────────────────────────────────────────────────────── 觀察期判讀（REQ-CT-15）
-def c_row_due_median(mains: list[dict]) -> tuple[float | None, int]:
-    """主控 C 列到期上下文中位與到期 session 數（逐回合讀價依模型；壓縮歸零；同 `premium._step`）。"""
-    step, due_ctx = costmodel.steady_ctx({}), []
-    for main in mains:
-        acc = 0.0
-        for t in main["turns"]:
-            if not t.get("ts_first"):
-                continue
-            if t.get("cause") == "compaction":
-                acc = 0.0
-            c = turn_ctx(t)
-            acc += read_weight(t.get("model"), c) * max(0.0, c - step)
-            if costmodel.boundary_due(acc, c, {}):
-                due_ctx.append(c)
-                break
-    return (statistics.median(due_ctx) if due_ctx else None), len(due_ctx)
-
-
 def observe(m: dict) -> tuple[str, list[str]]:
-    """`CT_OBSERVE_VERDICT`：只判讀、不接任何閘。`m` 的鍵缺席或值 None ＝「未量」（不算未達、也不單獨
-    觸發 reopen）。回 `(ok｜reopen, 逐項行)`。"""
+    """`CT_OBSERVE_VERDICT`：只判讀、不接任何閘。`m` 的鍵缺席或值 None ＝「未量」
+    （不算未達、也不單獨觸發 reopen）。回 `(ok｜reopen, 逐項行)`。"""
     goals = (
         ("M-CT1 硬線停 ≤ 1", m.get("m_ct1"), lambda v: v <= 1, "{:g}"),
         ("子代理越 20 萬完成率 ≥ 95%", m.get("completion_rate"), lambda v: v >= 0.95, "{:.1%}"),
@@ -301,7 +303,8 @@ def observe(m: dict) -> tuple[str, list[str]]:
             continue
         fired = hit(value)
         failed = failed or fired
-        lines.append(f"   [{'觸發' if fired else '未觸發'}] reopen 條件：{name}：{fmt.format(value)}")
+        tag = "觸發" if fired else "未觸發"
+        lines.append(f"   [{tag}] reopen 條件：{name}：{fmt.format(value)}")
     return ("reopen" if failed else "ok"), lines
 
 
@@ -312,16 +315,19 @@ def _fmt(x, spec: str = ",.0f") -> str:
 
 def print_metrics(m: dict, since_days: float) -> None:
     o, n = m["ct1_old"], m["ct1_new"]
-    print(f"\n== 子代理租金量測 M-CT1～M-CT5（近 {since_days:g} 天；母體：子代理 {m['agents']} 支）==")
+    print(f"\n== 子代理租金量測 M-CT1～M-CT5（近 {since_days:g} 天；"
+          f"母體：子代理 {m['agents']} 支）==")
     print(f"   M-CT1 舊線（≥{m['x']:,}）：越線 {o['crossed']} 支；被停 {o['killed']}／完成 "
           f"{o['completed']}／不明 {o['unknown']}；越線被停已付 {o['paid_killed_crossed']:,} 單位"
           f"（全部被停 {o['killed_all']} 支／{o['paid_killed_all']:,} 單位）")
-    print(f"   M-CT1′ 新判準重放（硬線 {m['hard']:,}＋rent 門檻 {m['rent_threshold']:,.0f}）：硬線停 "
-          f"{n['hard_stops']} 支／{n['hard_paid']:,} 單位；rent 叫醒 {n['rent_wakes']} 支（叫醒後被停 "
+    print(f"   M-CT1′ 新判準重放（硬線 {m['hard']:,}＋rent 門檻 {m['rent_threshold']:,.0f}）："
+          f"硬線停 {n['hard_stops']} 支／{n['hard_paid']:,} 單位；"
+          f"rent 叫醒 {n['rent_wakes']} 支（叫醒後被停 "
           f"{n['rent_then_killed']}）；M-CT1（新）＝{n['value']}")
     c2 = m["ct2"]
     print("   M-CT2 接手代理重建成本 R_sub（描述指向接手；開場到上下文 "
-          f"≥{m['s1']:,} 已付單位）：" + (f"n={c2['n']} 中位 {c2['median']:,.0f} p75 {c2['p75']:,.0f} "
+          f"≥{m['s1']:,} 已付單位）：" + (f"n={c2['n']} 中位 {c2['median']:,.0f} "
+                                        f"p75 {c2['p75']:,.0f} "
                                         f"max {c2['max']:,.0f}" if c2["n"] else "資料不足"))
     c3 = m["ct3"]
     print(f"   M-CT3 越線後剩餘呼叫：n={c3['n']} 中位 {_fmt(c3['median'], 'g')} p75 "
@@ -352,7 +358,7 @@ def _manual_share(body: dict | None) -> float | None:
 
 
 def run(args, base: Path, trace_file: Path) -> int:
-    """`--agent-rent-metrics` 本體（同旗標 `--switch-metrics` 時先跑換 session 量測、取其 M-K6／母體）。"""
+    """`--agent-rent-metrics` 本體（併 `--switch-metrics` 時先跑它、取 M-K6 與主控母體）。"""
     sink: dict = {}
     if args.switch_metrics:
         from . import keep_load  # noqa: PLC0415 — lazy
@@ -360,11 +366,8 @@ def run(args, base: Path, trace_file: Path) -> int:
         if (rc := keep_load.run(args, base, trace_file, sink=sink)) != 0:
             return rc
     try:
-        if args.population and Path(args.population).is_file() and "agents" in json.loads(
-                Path(args.population).read_text(encoding="utf-8")):
-            pop = read_population(Path(args.population))
-        else:
-            pop = load_population(base, args.since_days)
+        pop = (read_population(Path(args.agent_population)) if args.agent_population
+               else load_population(base, args.since_days))
     except (OSError, ValueError) as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -372,10 +375,12 @@ def run(args, base: Path, trace_file: Path) -> int:
     print_metrics(m, args.since_days)
     fit = None
     if pop["turns"]:
-        burn_path = Path(args.burn_file) if args.burn_file else trace_file.parent / "quota_burn.jsonl"
+        burn_path = (Path(args.burn_file) if args.burn_file
+                     else trace_file.parent / "quota_burn.jsonl")
         burn = []
         try:
-            burn = [json.loads(x) for x in burn_path.read_text(encoding="utf-8").splitlines() if x.strip()]
+            raw = burn_path.read_text(encoding="utf-8").splitlines()
+            burn = [json.loads(x) for x in raw if x.strip()]
         except (OSError, ValueError):
             pass
         fit = quota_weight_fit(burn, pop["turns"])
@@ -386,13 +391,13 @@ def run(args, base: Path, trace_file: Path) -> int:
         write_population(pop, Path(args.dump_agent_population))
         print(f"子代理母體快照已寫：{args.dump_agent_population}")
     mains = (sink.get("pop") or {}).get("main")
-    c_med, c_n = c_row_due_median(mains) if mains else (None, 0)
+    c_med, c_n = boundary_replay.c_row_due_median(mains) if mains else (None, 0)
     verdict, lines = observe({
         "m_ct1": m["ct1_new"]["value"], "completion_rate": m["completion_rate"],
         "c_median": (math.inf if mains and c_n == 0 else c_med),
         "manual_share": _manual_share(sink.get("body")),
         "quota_leans": None if fit is None else fit["leans"],
-        "sub_autocompact": m["sub_autocompact"] if pop["turns"] else None})
+        "sub_autocompact": m["sub_autocompact"]})
     c_note = f"主控 C 列到期 {c_n} 支" if mains else "主控 C 列未量：加 --switch-metrics"
     print(f"\n== 觀察期判讀（R-4.5.15-7；只判讀、不接任何閘；{c_note}）==")
     print("\n".join(lines))

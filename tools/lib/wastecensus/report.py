@@ -110,11 +110,13 @@ def _build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--agent-rent-metrics",
         action="store_true",
-        help="子代理租金量測 M-CT1～M-CT5＋COEFF 行＋CT_OBSERVE_VERDICT（TCS-CtxThreshold REQ-CT-10／15；"
-        "可併 --switch-metrics；--population 可餵子代理母體快照）",
+        help="子代理租金量測 M-CT1～M-CT5＋COEFF 行＋CT_OBSERVE_VERDICT（REQ-CT-10／15）；"
+        "可併 --switch-metrics（末段判讀才有主控 C 列與 M-K6）",
     )
     ap.add_argument("--dump-agent-population", default=None,
                     help="（併 --agent-rent-metrics）子代理母體存成凍結快照 JSON（不含對話內容）")
+    ap.add_argument("--agent-population", default=None,
+                    help="（併 --agent-rent-metrics）讀子代理母體快照 JSON，不讀逐字稿（CI 用）")
     ap.add_argument(
         "--ctx-line-audit",
         action="store_true",
@@ -124,10 +126,11 @@ def _build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--agent-checkpoints",
         action="store_true",
-        help="專職代理檢查點遵守度（REQ-CT-11；rc 1＝有 miss／stopped；--projects-dir 指定逐字稿根）",
+        help="專職代理檢查點遵守度（REQ-CT-11；rc 1＝有 miss／stopped；--projects-dir 指定根）",
     )
     ap.add_argument("--projects-dir", default=None,
-                    help="--agent-checkpoints 掃的逐字稿根（遞迴找 subagents/agent-*.jsonl；預設 --base）")
+                    help="--agent-checkpoints 掃的逐字稿根（遞迴找 subagents/agent-*.jsonl；"
+                    "預設 --base）")
     ap.add_argument(
         "--calibrate-quotawall",
         action="store_true",
@@ -302,7 +305,7 @@ def main(argv: list[str]) -> int:
     if args.agent_rent_metrics:
         from . import agent_rent  # noqa: PLC0415 — lazy
 
-        if not (args.population or base.is_dir()):
+        if not (args.agent_population or base.is_dir()):
             print(f"逐字稿目錄不存在：{base}（或改用 --population 快照）", file=sys.stderr)
             return 1
         return agent_rent.run(args, base, _trace_path(args.trace_file))

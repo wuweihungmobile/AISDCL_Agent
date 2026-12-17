@@ -1,14 +1,18 @@
-"""`--agent-checkpoints`：專職代理「檢查點制」遵守度（TCS-CtxThreshold REQ-CT-11③④；PRD R-4.5.15-5）。
+"""`--agent-checkpoints`：專職代理「檢查點制」遵守度（TCS-CtxThreshold REQ-CT-11③④；
+PRD R-4.5.15-5）。
 
-專職代理本文規定：上下文每跨過 15 萬、30 萬、45 萬就 `git commit -m "wip: …"` 並對報告檔追加進度、然後
-**繼續做**；到 60 萬收尾交卷。本檔對專職代理逐字稿（子代理 meta `agentType＝autosdd-specialist`）判定：
+專職代理本文規定：上下文每跨過 15 萬、30 萬、45 萬就 `git commit -m "wip: …"` 並對報告檔追加
+進度、然後**繼續做**；到 60 萬收尾交卷。本檔對專職代理逐字稿（子代理 meta
+`agentType＝autosdd-specialist`）判定：
 
 - 跨過門檻那一次呼叫起算，窗口 `WINDOW_CALLS`（20）次呼叫內須有：①`git commit` 且訊息含 `wip` 的
-  Bash／PowerShell `tool_use`；②對報告檔的追加寫（Write／Edit 於檔名含 report／報告者，或 shell 追加重導
+  Bash／PowerShell `tool_use`；②對報告檔的追加寫（Write／Edit 於檔名含 report／報告者，或
+  shell 追加重導
   `>>`／`Add-Content`／`tee -a`／`-Append` 指向同型檔名）；
 - 且「之後仍有後續 `tool_use`」（未停手）；60 萬門檻改驗「收尾」：最後一則 assistant 無 `tool_use`
   或呼叫 `SubagentHandback`。
-- 逐門檻判：`continued` 不成立＝`stopped`；有繼續但缺 wip 或報告＝`miss`；其餘 `ok`。每支代理取最差。
+- 逐門檻判：`continued` 不成立＝`stopped`；有繼續但缺 wip 或報告＝`miss`；其餘 `ok`。
+  每支代理取最差。
 
 量測探針：只印不接閘；rc 僅表示「有 miss／stopped」（1）或否（0），供 E2E 判讀。
 另附任務書靜態盤點（REQ-CT-11④）：近 N 天 Agent／Task 呼叫的 `prompt` 內含「N 萬…停手」型字樣者。
@@ -78,7 +82,8 @@ def _is_report_write(tool: tuple) -> bool:
     if not isinstance(inp, dict):
         return False
     if name in ("Write", "Edit", "NotebookEdit"):
-        return bool(_REPORT_RE.search(Path(str(inp.get("file_path") or inp.get("path") or "")).name))
+        target = str(inp.get("file_path") or inp.get("path") or "")
+        return bool(_REPORT_RE.search(Path(target).name))
     cmd = str(inp.get("command") or "")
     return name in _SHELLS and bool(_APPEND_RE.search(cmd)) and bool(_REPORT_RE.search(cmd))
 
