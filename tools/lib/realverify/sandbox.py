@@ -66,6 +66,9 @@ SANDBOX_LOCAL_ONLY: dict[str, str] = {
     "CLAUDE_PROJECT_DIR": "OIR 根指向沙盒（`gate.default_root` 的正式入口；沙盒 E2E 靠它）",
     "PATH": "把沙盒假 claude 排在 PATH 前，免得額度權杖恢復備案（quota_token_refresh）叫到真 claude（RV-WP71）",  # noqa: E501
     "ENABLE_CLAUDEAI_MCP_SERVERS":"關閉沙盒 claude -p 的 claude.ai 連接器（免連接器賽跑使快取前綴不穩，DEF-200-685）",  # noqa: E501
+    "FAKE_GH_LOG": "假 gh 後端的呼叫記錄檔（RV-AP-CI23～26；只在沙盒被測行程內，不是真 gh 設定）",  # noqa: E501
+    "FAKE_GH_SPEC": "假 gh 後端的回放腳本路徑（sitecustomize 讀；只影響沙盒被測行程）",  # noqa: E501
+    "PYTHONPATH": "把沙盒內 sitecustomize 假 gh 墊片排進被測行程的 import 路徑（只影響沙盒子行程）",  # noqa: E501
 }
 
 # 沙盒專用探針 hook（放沙盒裡、不進 repo `.claude/`）：每次觸發把 payload 追加進

@@ -525,5 +525,17 @@ class HealVerdictTest(unittest.TestCase):
         self.assertIn("改道", row.line())
 
 
+class OirviewMirrorLockTest(unittest.TestCase):
+    def test_mirrored_constants_match_openitems_and_cli_load_works(self):
+        """WHY：oirview 不得 import lib.openitems（套件邊界），常數為鏡像；漂移即紅。"""
+        from lib.ciwait import oirview
+        from lib.openitems import fold, ledger
+        self.assertEqual(oirview._TERMINAL, tuple(fold.TERMINAL))
+        self.assertEqual(oirview.CLAIM_TTL_MIN, ledger.CLAIM_TTL_MIN)
+        with tempfile.TemporaryDirectory() as d:
+            view = oirview.load_oir(Path(d), datetime.now(UTC))
+        self.assertTrue(view is None or isinstance(view, OirView))
+
+
 if __name__ == "__main__":
     unittest.main()

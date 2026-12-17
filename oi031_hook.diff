@@ -1,0 +1,52 @@
+diff --git a/.claude/hooks/check_pending_handoff.py b/.claude/hooks/check_pending_handoff.py
+index 0356ac2..4714634 100644
+--- a/.claude/hooks/check_pending_handoff.py
++++ b/.claude/hooks/check_pending_handoff.py
+@@ -127,6 +127,12 @@ try:
+     from lib.openitems import gate  # type: ignore[import-not-found]
+ except Exception:  # noqa: BLE001
+     gate = None  # type: ignore[assignment]
++# 無主紅閘（APD §21.14 ⑩；REQ-AP-CI-24；OI-20261217-031）：只讀 `ci_red_audit.json` 快取（≤60 分），
++# 零子行程；import 不到或快取舊＝放行（fail-open）。
++try:
++    from lib.ciwait import redaudit  # type: ignore[import-not-found]
++except Exception:  # noqa: BLE001
++    redaudit = None  # type: ignore[assignment]
+ 
+ #: 交棒詞：把決定／待辦留給掌舵者的說法。「掌舵者」「您」「你」是本 repo 的稱謂（「你」＝ADR X31；
+ #: 「請你」「等你」在真實面普查造成 3 回合假紅，不收）。
+@@ -396,7 +402,8 @@ def main() -> int:
+         hits = pending_handoff_hits(claim)
+         mid = midwork_hits(claim) if midwork and midwork.background_idle(payload) else []
+         und = bool(state and state.undriven)
+-        if not hits and not mid and not und:
++        red = redaudit.gate_reason(datetime.now(timezone.utc).timestamp()) if redaudit else ""
++        if not hits and not mid and not und and not red:
+             return _say(note)
+         mute = _quota_mute(payload)  # 只在「有東西要推」時才算（plan 讀額度，不是每次 Stop 都付）
+         if mute == "wall":  # 牆中：三種推回全部不出（REQ-QW-15；牆中推回只會燒冷重寫）
+@@ -409,7 +416,9 @@ def main() -> int:
+         oi = gate.stop_verdict(state, payload, os.environ, evidence=evidence) if und else ""
+         if oi and mute == "quota":  # 準備帶：完成閘只出一行 systemMessage，不推回、不 mark_pushed
+             note, oi = "\n".join(filter(None, (note, oi.splitlines()[0][:200]))), ""
+-        if not hits and not mid and not oi:
++        if red and mute == "quota":  # 無主紅同上：準備帶只出一行
++            note, red = "\n".join(filter(None, (note, red.splitlines()[0][:200]))), ""
++        if not hits and not mid and not oi and not red:
+             return _say(note)
+         if hits:
+             _trace(hits, sid)
+@@ -419,11 +428,11 @@ def main() -> int:
+             gate.mark_pushed(sid)  # 供保溫閘讓路（同回合不再叫主控掛保溫）
+         reason = "\n".join(part for part in (midwork.block_message(mid) if mid else "",
+                                             handoff_reason(hits, payload) if hits else "",
+-                                            oi, note) if part)
++                                            oi, red, note) if part)
+         doc = {"decision": "block", "reason": reason,
+                "systemMessage": (system_headline(hits, payload) + "，"
+                                  "、說要接著做卻沒有任何背景工作會叫醒主控，"
+-                                 "或 OIR 有未驅動的未結項；已推回主控一次"
++                                 "或 OIR 有未驅動的未結項、或 main 有無主紅 CI；已推回主控一次"
+                                  "（第二次 Stop 放行）。")}
+         sys.stdout.write(json.dumps(doc, ensure_ascii=True) + "\n")
+         sys.stdout.flush()

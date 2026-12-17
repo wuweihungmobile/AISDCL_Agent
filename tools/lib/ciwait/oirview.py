@@ -6,9 +6,18 @@ WHY 獨立一檔：兩個消費者都要「與完成閘同一份 fold」的未�
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+
+#: 與 `lib.openitems.fold.TERMINAL`／`ledger.CLAIM_TTL_MIN` 同值（不能 import；改值須同步，
+#: test_ciwait_redaudit 有對照鎖）。
+_TERMINAL = ("closed", "retired")
+CLAIM_TTL_MIN = 90
+_CLI_TIMEOUT_SEC = 60
 
 
 @dataclass
@@ -30,30 +39,46 @@ WORK_FRESH_HOURS = 48
 def work_owned(item: dict, now: datetime) -> bool:
     """未結 work 項是否有人負責：claim 在 `CLAIM_TTL_MIN` 內，或立案未滿 `WORK_FRESH_HOURS`。"""
     try:
-        from lib.openitems import ledger as oi_ledger  # noqa: PLC0415 — 與 load_oir 同：延遲載入
-
         claim = item.get("claim") or {}
-        at = oi_ledger.parse_ts(claim.get("ts")) if claim else None
-        if at is not None and now < at + timedelta(minutes=oi_ledger.CLAIM_TTL_MIN):
+        at = _parse_ts(claim.get("ts")) if claim else None
+        if at is not None and now < at + timedelta(minutes=CLAIM_TTL_MIN):
             return True
-        opened = oi_ledger.parse_ts(item.get("opened"))
+        opened = _parse_ts(item.get("opened"))
     except Exception:  # noqa: BLE001 — 判不出＝不算有主（寧可多叫）
         return False
     return opened is not None and now - opened < timedelta(hours=WORK_FRESH_HOURS)
 
 
-def load_oir(root: Path, now: datetime) -> OirView | None:
-    """OIR fold（與完成閘同一份：帳本＋參數＋排程快取＋執行者存活）；讀不到回 None。"""
+def _parse_ts(raw: object) -> datetime | None:
+    """帶 offset 的 ISO 時間→aware datetime；缺 offset 或非字串回 None（同 openitems 帳本口徑）。"""
+    if not isinstance(raw, str):
+        return None
     try:
-        from lib.openitems import fold as oi_fold  # noqa: PLC0415 — 只在稽核時載入
-        from lib.openitems import ledger as oi_ledger
-        from lib.openitems import liveness, schedcache
-        from lib.openitems import params as oi_params
+        out = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return out if out.tzinfo is not None else None
 
-        params = oi_params.load(root)
-        events, _bad = oi_ledger.read_events(oi_params.ledger_path(root))
-        folded = oi_fold.fold(events, params, now, schedcache.exists_fn(params, now),
-                              liveness.default_run_alive(now))
+
+def load_oir(root: Path, now: datetime) -> OirView | None:
+    """OIR 未結項；讀不到回 None。
+
+    WHY 走 CLI 子行程：`lib.ciwait` 不得 import 套件 `lib.openitems`（套件邊界鎖，SSOT
+    Root_Layout_and_Module_Placement §2）。`openitems list --json` 與完成閘同一份 fold；
+    `now` 僅供 `work_owned` 判斷，fold 的存活判定由子行程以真實時鐘做。
+    """
+    cli = Path(__file__).resolve().parents[2] / "openitems.py"
+    try:
+        proc = subprocess.run(  # noqa: S603 — 固定 argv、無 shell
+            [sys.executable, str(cli), "--root", str(root), "list", "--json"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=_CLI_TIMEOUT_SEC, check=False)
+        if proc.returncode != 0:
+            return None
+        body = proc.stdout.rstrip("\n").rsplit("\n", 1)[0]  # 末行是 OPENITEMS_LIST 摘要
+        rows = json.loads(body)
     except Exception:  # noqa: BLE001 — 讀不到＝None（verdict 標 oir=unreadable）
         return None
-    return OirView([i for i in folded.items.values() if i["state"] not in oi_fold.TERMINAL])
+    if not isinstance(rows, list):
+        return None
+    return OirView([i for i in rows if isinstance(i, dict) and i.get("state") not in _TERMINAL])
