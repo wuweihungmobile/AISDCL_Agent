@@ -551,16 +551,15 @@ def _leak_fence_jobs(backend) -> list[str] | None:
         return None
 
 
-def _live_armed(labels: list[str], since: float, projects_dir=None, oi_ledger=None) -> list[str]:
+def _live_armed(labels: list[str], since: float, pdir=None, ledger=None) -> list[str]:
     """`labels` 裡「真 session 在 `since` 後有對話記錄」或「真 driver 在 OI 帳本登記重排」者
     （DEF-200-649；判準唯一的家＝`transcript_activity`）。讀不動 ⇒ 空（量不到不脫罪）。"""
-    import transcript_activity  # noqa: PLC0415 — lazy：圍籬是 CLI／測試側，hook 鏈不載入
+    import transcript_activity as ta  # noqa: PLC0415 — lazy：圍籬是 CLI／測試側，hook 鏈不載入
 
     sids = {session_of(label): label for label in labels if session_of(label)}
-    return sorted({sids[sid] for sid in transcript_activity.sessions_active_since(
-        list(sids), since, projects_dir)} | transcript_activity.driver_rearmed_since(
-            labels, since, oi_ledger) | transcript_activity.park_live(labels, since, projects_dir)
-        | transcript_activity.oldwin_retry_registered_since(labels, since))
+    live = {sids[sid] for sid in ta.sessions_active_since(list(sids), since, pdir)}
+    live |= ta.driver_rearmed_since(labels, since, ledger) | ta.park_live(labels, since, pdir)
+    return sorted(live | ta.oldwin_retry_registered_since(labels, since))
 
 
 def leak_fence(run, projects_dir: Path | None = None, oi_ledger: Path | None = None):
