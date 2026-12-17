@@ -265,7 +265,7 @@ class MarkerSingleHomeTest(unittest.TestCase):
             ids = sorted(t.id() for t in tests
                          if assign[dispatch_granularity.dispatch_key(t)] == i)
             rec = {"shard": [i, 3], "plan_sha": sha, "planned_ids": ids,
-                   "tests_run": len(ids), "skipped": []}
+                   "tests_run": len(ids), "skipped": [], "platform": sys.platform}
             if mutate:
                 mutate(i, rec)
             (directory / f"shard-{i}-of-3.json").write_text(json.dumps(rec), encoding="utf-8")
