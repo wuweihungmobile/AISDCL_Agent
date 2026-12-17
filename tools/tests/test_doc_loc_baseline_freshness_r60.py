@@ -7196,7 +7196,7 @@ class TestAutosddSpecialistAgentLock(unittest.TestCase):
 
     _AGENT = _REPO_ROOT / ".claude" / "agents" / "autosdd-specialist.md"
     _RULE = "派工一律 `subagent_type: autosdd-specialist`"
-    _BODY_KEYS = ("PowerShell", "禁裸 `cd`", "全套", "帳本", ".claude/**", "15 萬")
+    _BODY_KEYS = ("PowerShell", "禁裸 `cd`", "全套", "帳本", ".claude/**", "檢查點")
 
     @staticmethod
     def _split(text: str) -> tuple[dict[str, str], str]:
@@ -7236,7 +7236,7 @@ class TestAutosddSpecialistAgentLock(unittest.TestCase):
             "omit": (text.replace("omitClaudeMd: true", "omitClaudeMd: false"), root_md),
             "name": (text.replace("name: autosdd-specialist", "name: other", 1), root_md),
             "model": (text.replace("model: sonnet\n", "", 1), root_md),
-            "body": (text.replace("15 萬", "N 萬"), root_md),
+            "body": (text.replace("檢查點", "N 點"), root_md),
             "rule": (text, root_md.replace(self._RULE, "派工用通用代理")),
         }
         for label, (t, r) in broken.items():
