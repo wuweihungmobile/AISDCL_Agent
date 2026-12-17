@@ -114,7 +114,9 @@ def schedule_retry(old_sid: str, new_sid: str, pkg, when: float, *, env=None,
         label, job_argv(label, old_sid, new_sid, pkg, env, reg.extra), str(_REPO), fire,
         **({"expire_at": reg.expire} if reg.expire else {}))
     if rc == 0 and str(cred).strip():
-        _index({label: {"handoff": str(pkg), "old": old_sid, "new": new_sid}})
+        # `at`＝登記時刻 epoch：leak_fence 靠它區分「圍籬後真登記」與歷史殘索引（OI-20261217-026）
+        _index({label: {"handoff": str(pkg), "old": old_sid, "new": new_sid,
+                        "at": datetime.now().timestamp()}})
     return rc, str(cred)
 
 

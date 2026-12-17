@@ -15068,6 +15068,42 @@ class LeakFenceTest(unittest.TestCase):
                          (1, [seeded], [label]))
         self.assertNotIn(label, err)
 
+    def test_a_real_oldwin_retry_is_legit_but_unindexed_or_sandbox_labels_stay_red(self) -> None:
+        """OI-20261217-026 同型漏網（merge int1 假紅）：`handoff --ack` 的舊窗關閉重試
+        每次「刪舊登新」，label 無 session 記錄、不在 OI 帳本。索引
+        （trace_dir/oldwin/tasks.json）有記載且 at 在圍籬後 ⇒ 放行；同前綴但索引沒記載／
+        at 太舊／無 at／沙盒前綴 ⇒ 仍判死（不得整個前綴放行）。"""
+        real = "AutoSDD_OldWinClose_a1896666_0113"
+        unindexed = "AutoSDD_OldWinClose_a1896666_0114"
+        stale = "AutoSDD_OldWinClose_a1896666_0115"
+        legacy = "AutoSDD_OldWinClose_a1896666_0116"
+        sandbox = "AutoSDD_OldWinSandbox_a1896666_0117"
+        ledger = self._oi_ledger(None)
+        soon, long_ago = time.time() + 60, time.time() - 3600
+        index = {real: {"at": soon}, stale: {"at": long_ago}, legacy: {"handoff": "x"},
+                 sandbox: {"at": soon}}
+        for name, label, want in (
+                ("real", real, (0, [])), ("unindexed", unindexed, (1, [unindexed])),
+                ("stale", stale, (1, [stale])), ("legacy", legacy, (1, [legacy])),
+                ("sandbox", sandbox, (1, [sandbox]))):
+            with self.subTest(name):
+                trace = _tmpdir(self, "leak-fence-oldwin-")
+                (trace / "oldwin").mkdir()
+                (trace / "oldwin" / "tasks.json").write_text(json.dumps(index), encoding="utf-8")
+                with unittest.mock.patch.object(endurance_env, "trace_dir_peek",
+                                                return_value=(trace, False)):
+                    rc, record, _err, _out = self._fence_oi([label], ledger)
+                self.assertEqual((rc, record["leaked_jobs"]), want)
+
+    def test_the_oldwin_literals_match_oldwin_sched(self) -> None:
+        """字面相等鎖：`transcript_activity` 的舊窗前綴／索引檔名與 `oldwin_sched` 同值。"""
+        import transcript_activity  # noqa: PLC0415
+
+        sched = Path(sentinel_lifecycle.__file__).parent / "sessionctl" / "oldwin_sched.py"
+        text = sched.read_text(encoding="utf-8")
+        self.assertIn(f'DEFAULT_PREFIX = "{transcript_activity.OLDWIN_DEFAULT_PREFIX}"', text)
+        self.assertIn(f'_INDEX = "{transcript_activity.OLDWIN_INDEX_REL[1]}"', text)
+
     def test_the_oi_ledger_path_literal_matches_the_openitems_params(self) -> None:
         """字面相等鎖：`transcript_activity.OI_LEDGER_REL` 與 `openitems/params.py::LEDGER_REL`
         是同一條路徑（平面匯入不能跨進該套件，改以文字鎖防漂移）。"""

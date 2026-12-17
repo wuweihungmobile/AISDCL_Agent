@@ -381,6 +381,46 @@ def driver_rearmed_since(labels, since_epoch: float, ledger: Path | None = None)
     return hit
 
 
+#: 舊視窗關閉重試排程的字面（與 `sessionctl/oldwin_sched.py` 的 `DEFAULT_PREFIX`／`_INDEX` 同值；
+#: 平面匯入不能跨進該套件，改以 `LeakFenceTest` 文字鎖防漂移）。
+OLDWIN_DEFAULT_PREFIX = "AutoSDD_OldWinClose_"
+OLDWIN_INDEX_REL = ("oldwin", "tasks.json")
+OLDWIN_PREFIX_REL = ("oldwin", "task_prefix")
+
+
+def oldwin_retry_registered_since(labels, since_epoch: float) -> set[str]:
+    """OI-20261217-026 同型漏網：`labels` 中 `since_epoch` 之後由真 `schedule_retry` 登記者。
+
+    WHY：`sessionctl handoff --ack` 為舊視窗登記關閉重試，舊窗未閒置時每次重試「刪舊登新」，全套
+    期間合法冒出新 `AutoSDD_OldWinClose_*` label，不是測試洩漏；它沒有 session 對話記錄也不在 OI
+    帳本，舊判準判死＝假紅。判準**不是**放行整個前綴：label 必須（1）以真機 trace_dir 的
+    `oldwin/task_prefix`（缺省 `DEFAULT_PREFIX`）開頭，且（2）在同一 trace_dir 的
+    `oldwin/tasks.json` 索引有記載、其 `at`（`schedule_retry` 成功登記時寫入的 epoch）
+    >= `since_epoch`。測試以假後端／沙盒 trace_dir 種的 job 不寫真索引（沙盒另有前綴），仍判死；
+    舊版索引無 `at`＝無法證明在圍籬後登記 ⇒ 不算。trace_dir 恆為家目錄 `~/.autosdd/traces`
+    （autopilot clone 內亦同，不需主樹轉接）。
+    讀不到／壞檔 ⇒ 空（量不到不脫罪）。"""
+    import endurance_env  # noqa: PLC0415 — lazy：與本檔其餘 CLI／測試側判準同
+    folder = endurance_env.trace_dir_peek()[0]
+    try:
+        prefix = folder.joinpath(*OLDWIN_PREFIX_REL).read_text(encoding="utf-8").strip()
+    except OSError:
+        prefix = ""
+    prefix = prefix or OLDWIN_DEFAULT_PREFIX
+    try:
+        index = json.loads(folder.joinpath(*OLDWIN_INDEX_REL).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    hit: set[str] = set()
+    for label in labels:
+        rec = index.get(label) if isinstance(index, dict) else None
+        at = rec.get("at") if isinstance(rec, dict) else None
+        if (label.startswith(prefix) and isinstance(at, (int, float))
+                and not isinstance(at, bool) and at >= since_epoch):
+            hit.add(label)
+    return hit
+
+
 def _driver_kind(record: dict) -> str:
     """非合成的對話記錄回其種類（`assistant`／`human`／`auto-continuation`）；其餘回 `""`。
 
