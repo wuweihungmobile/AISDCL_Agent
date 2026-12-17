@@ -699,6 +699,47 @@
 | E2E-CI-21 | 真 `tools/sessionctl.py watch` 行程、真 `WatchProbe`，gh 由 sitecustomize 重放（run 50012001015 形狀、40 分前結束），痕跡目錄有過期探針快取 | `WATCH_VERDICT=ci_red`、明細含 run 與 attempt、處置含 `--heal-red`、閂鎖寫入；gh 只被呼叫一次。座標 `SW::CiRedCliTest::test_cli_wakes_on_main_red_once_per_attempt`（真行程，本棒不另立 RV 案） |
 
 **既知取捨**：退避期間（最長 24h）main 紅仍可能存在，但每 120 分 `ci_red` 叫醒主控一次，不再靜默；退避只套容量類，真缺陷重跑仍只一次（重跑舊碼多半仍紅，持續重跑會掩蓋回歸）。
+### 9.11 紅燈防範完整架構（REQ-AP-CI-23～27；只追加；2026-12-18；OI-20261218-005／OI-20261217-031／OI-20261218-001）
+
+**緣起**：掌舵者原話「請全面檢討Github CI遇紅燈的修復流程, 不要讓紅燈都沒人去檢討與修復, 請設計出完整程式架構防範!」。main 三紅（c6aade97、63cb10b1、11755c0b 的 macos-compat-ci）、63cb10b1 agentconsole-ci 偶發無人登記、14 天普查 `uncovered=2 cloud-capacity=0`。生命週期表＝APD §21.14。
+
+**REQ**
+
+| REQ | 內容 |
+|---|---|
+| REQ-AP-CI-23 | `tools/lib/autopilot/cipreflight.py`：`SURFACE`（`.github/workflows/**`、`tools/shard_census.py`、`tools/lib/suite_shard.py`、`tools/lib/skip_profile_key.py`、`tools/run_root_unittests.py`〔僅差異行／hunk 脈絡命中 `shard|census|profile|sys.platform`〕）命中 ⇒ merge 步驟 5.7（Linux 腿之後、ff 之前）推 `ci-preflight/<sha12>`，以 `ci_wait --commit <tip> --workflow <受影響 name>…` 等綠；`state∈{skip,green,red,capacity,error}`，red／capacity／error ⇒ `MERGE_VERDICT=red legs=ci_preflight`；容量紅以 `--once` 退避，總時限 `HORIZON_MIN=240`；結束一律刪暫存分支。受影響 workflow 的 `on.push.branches` 須含 `ci-preflight/**`，否則 `error reason=workflow_not_preflightable` |
+| REQ-AP-CI-24 | `tools/lib/ciwait/redaudit.py`：`audit` 純函式（負責狀態：`fixed_by`／`in_progress`〔後代或同 SHA 較晚 run〕／`superseded`／`backoff`〔即時、退避或 `ci_reroute_dispatch` 痕跡 ≤ `BACKOFF_FRESH_MIN` 且未升級〕／`oir_ci`〔未結且非 undriven〕／`oir_work`／`fix_branch`）；`ci_wait --red-audit [--since-days N] [--oi-root DIR]` 末行 `CI_RED_AUDIT=<ok｜orphan｜unknown> n=<無主數> red=<紅數>[ oir=unreadable]`，rc 0／1／3；快取 `ci_red_audit.json`（痕跡目錄）由 `--red-audit` 與 watch 探針（真 gh 時）刷新；`gate_reason(now)` 只讀 ≤ `GATE_FRESH_MIN=60` 分的快取 |
+| REQ-AP-CI-25 | `tools/lib/ciwait/reroute.py`：`ROUTES={"macos-compat-ci": (macos-compat-ci.yml, macos_runner, macos-15-intel)}`；`capacity_streak`（GitHub 事實逐 attempt）≥ `REROUTE_AFTER=QUEUE_RERUN_MAX` 且 SHA＝分支頂端（`gh api …/branches/<b>`）⇒ `gh workflow run <檔> --ref <b> -f <輸入>=<標籤>`，落 `ci_reroute_dispatch{run,attempt,workflow,sha,label,at}`；同 (SHA, workflow) 一次。heal 即時路徑與 `backoff.act` 到點時呼叫；`CI_HEAL_VERDICT` 增 `reroute=`；`once` 視 `reroute-dispatch` 為 pending。workflow：`workflow_dispatch.inputs.macos_runner`（choice：macos-latest／macos-15-intel，預設 macos-latest），`macos-smoke`／`macos-unittests` 的 `runs-on: ${{inputs.macos_runner||'macos-latest'}}`，nightly-full／alert 只在 `inputs.macos_runner == 'macos-latest'` 的 dispatch 跑 |
+| REQ-AP-CI-26 | `tools/lib/ciwait/flaky.py`：`candidates`（success 且 attempt>1、未判過）→ `judge`（往回最近非綠 attempt：讀不到＝None；容量＝`capacity`；只有取消＝`clean`；否則 `flaky`＋該 attempt job log〔`ghio.fetch_attempt_job_log`＝GET `actions/jobs/<id>/logs`〕抽名）→ `register`（每名至多 `MAX_ITEMS_PER_RUN=3` 項，OIR 未結項標題未涵蓋才經 `openitems.py open --kind work --source <本 TCS> --scope ci --by driver:ci-flaky` 立案；全部成立或已涵蓋才落 `ci_flaky` 痕跡）。`failure_patterns.GRADLE_FAILED` 認 `<Class> > <method>() FAILED` ⇒ `<Class>.<method>`。`CI_HEAL_VERDICT` 增 `flaky=` |
+| REQ-AP-CI-27 | `failures.classify_reds(bad, run)`：先以 `capacity.judge_run` 認容量取消，再 `collect(..., capacity_runs=)`；`tools/probe/ciwait_red_census.py` 改用它 |
+
+**AC → AT**（`RA`＝`tools/tests/test_ciwait_redaudit.py`、`PF`＝`tools/tests/test_autopilot_cipreflight.py`、`GA`＝`tools/tests/test_gha_action_versions.py`）
+
+| AC | 判準 | AT 座標 |
+|---|---|---|
+| AC-CI-23a | 結構面表必備五列且各有 WHY；runner 檔只在剖面／分片 hunk 命中 | `PF::SurfaceLockTest` 兩條 |
+| AC-CI-23b | 全部 main push workflow 也被 `ci-preflight/**` 觸發；只認 main 者報 blind | `PF::WorkflowBranchLockTest` 兩條 |
+| AC-CI-23c | 無結構變更不推；綠 ⇒ 推暫存分支、等受影響 workflow、刪分支；紅擋並附明細；容量退避後綠或逾時擋；推送失敗／不可預跑＝error | `PF::RunTest` 五條 |
+| AC-CI-24a | 今天三紅無負責狀態 ⇒ orphan n=3；頂端新鮮退避 ⇒ 鏈上 superseded | `RA::AuditOwnerTest::test_today_three_reds_without_any_owner_are_all_orphans`、`test_fresh_backoff_on_tip_owns_whole_superseded_chain` |
+| AC-CI-24b | 退避停擺／升級不算；改道痕跡算；同 SHA dispatch run＝in_progress；undriven OIR CI 項不算；work 項／修復分支／後代綠算；OIR 讀不到標 unreadable | `RA::AuditOwnerTest` 其餘六條 |
+| AC-CI-24c | 未覆蓋 SHA 2aee1552 在其紅窗內被判無主（時間重放） | `RA::AuditOwnerTest::test_replay_uncovered_2aee1552_is_caught_during_its_red_window` |
+| AC-CI-24d | 收尾閘只信 ≤60 分快取 | `RA::AuditCacheGateTest::test_gate_reason_reads_fresh_cache_only` |
+| AC-CI-25a | 連續 2 個 attempt 容量取消的頂端 SHA dispatch Intel 一次；短連續／非頂端／他 workflow 不改道；dry-run／dispatch 失敗不落痕跡；backoff 到點先改道 | `RA::RerouteTest` 四條 |
+| AC-CI-25b | workflow 輸入選項含改道標籤、兩個 macOS job 讀輸入、彙總留 ubuntu、週檢不被改道觸發；可解運算式的取值面全在白名單 | `RA::RerouteWorkflowLockTest` 兩條、`GA::TestRunnerLabelWhitelist::test_resolvable_input_runner_values_are_whitelisted`、`test_input_runner_expr_resolver_rejects_other_shapes`、`test_no_unresolvable_matrix_runner_sneaks_in` |
+| AC-CI-26a | Gradle 名可抽；首次立 work 項、同 run 不重判；已涵蓋不重開；立案失敗／OIR 讀不到不落痕跡 | `RA::FlakyTest` 前四條 |
+| AC-CI-26b | 容量取消翻綠、只有取消者非偶發；`CI_HEAL_VERDICT` 帶 `reroute=`／`flaky=` | `RA::FlakyTest::test_capacity_or_cancel_only_first_attempt_is_not_flaky`、`RA::HealVerdictTest` |
+| AC-CI-27a | 容量取消分類為 cloud-capacity（修前 unknown）；普查計數 | `RA::CensusCapacityTest` 兩條 |
+
+**E2E**（RealVerify 家族 autopilot-ci；載具檔 `tools/lib/realverify/cases/autopilot_ci_redguard.py`；gh 一律 sitecustomize 依 JSON 規格回放，**不對真 GitHub 寫入**）
+
+| E2E | 載具與步驟 | 斷言 |
+|---|---|---|
+| E2E-CI-23 | 真 git（本機 bare origin）＋真 `cipreflight.run`＋真 `ci_wait.py` 子行程；workflow 變更提交 | 綠 ⇒ `state=green`、`branch=ci-preflight/<sha12>`、受影響＝demo-ci、暫存分支已刪；同提交紅 ⇒ `state=red`。RV-AP-CI23 |
+| E2E-CI-24 | 真 `ci_wait.py --red-audit --oi-root <沙盒>`，三紅祖先鏈 | rc 1 `CI_RED_AUDIT=orphan n=3`、快取列 3 支；頂端預種新鮮退避 ⇒ rc 0 `ok n=0`、輸出含 `superseded:`。RV-AP-CI24 |
+| E2E-CI-25 | 真 `ci_wait.py --heal-red`，頂端 macOS run 兩 attempt 容量取消 | 一次 `gh workflow run macos-compat-ci.yml --ref main -f macos_runner=macos-15-intel`、無 rerun、`ci_reroute_dispatch` 痕跡、末行 `reroute=1`；再跑不重發。RV-AP-CI25 |
+| E2E-CI-26 | 真 `ci_wait.py --heal-red --oi-root <沙盒>`＋真 `openitems.py`，agentconsole-ci attempt 1 Gradle 紅、attempt 2 綠 | 末行 `flaky=1`、沙盒 OIR 帳一筆 work 項含測試名；再跑 `flaky=0`、不重複立案。RV-AP-CI26 |
+
+**既知取捨**：預跑閘把 CI 結構變更的合入時間拉長到 GitHub 一輪（macOS 40～70 分，容量紅最長 240 分）——只對結構面差異收這個成本；`workflow_dispatch` 只能指 ref，故改道只做分支頂端，舊紅交給後代（稽核 `superseded`）；`backoff` 有主判準依賴本機痕跡，換機後首輪會判無主直到該機跑一次 `--heal-red`（寧可多叫，不可漏）。
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）
 
 > 上游：PRD v2.1 R-4.5.14-9～13（v2.1.41）；設計：APD §22。§9 原文不動。SD 第 2 棒可增修本節（標「SD 增修」），不得刪 AT／E2E。

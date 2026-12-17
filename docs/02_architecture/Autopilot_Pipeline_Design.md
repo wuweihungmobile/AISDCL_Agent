@@ -633,6 +633,51 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 **修復不留後遺症三問**：換機／換人——退避痕跡與探針快取都在 `endurance_env.trace_dir()`，新 session 讀回即延續排程；判準只住 `backoff.py`／`mainred.py`。文件一致——PRD R-4.5.14-18～22、TCS §9.10 同步；`exhausted=` 欄退役寫在本節。之後再看——④ 刻意不做（理由如上）；⑤ 本機與 ⑦ 屬 OI-027／026。
 
 驗收座標：`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.10（REQ-AP-CI-19～22、AC-CI-19a～22c、E2E-CI-19～21）。
+### 21.14 紅燈防範完整架構：main 上每一支紅從出現到「轉綠／被證明已修」的全生命週期（只增不改；2026-12-18；OI-20261218-005／OI-20261217-031／OI-20261218-001；REQ-AP-CI-23～27）
+
+**WHY（暴露證據）**：掌舵者原話（2026-12-17～18，四度）「Github CI 又遇紅, 之前的CI QA修復架構還是有漏洞…必續維持Github CI全部為綠!」「請全面檢討Github CI遇紅燈的修復流程, 不要讓紅燈都沒人去檢討與修復, 請設計出完整程式架構防範!」「我看CI還有三個問題, 請問有偵測到嗎? 會修復嗎?」。§21.13 補上「紅了會叫醒」與「容量紅一直重跑」之後，main 上仍同時掛著三支 macos-compat-ci 紅（c6aade97 run 50012001015、63cb10b1 run 50053356748、11755c0b run 50100418765），63cb10b1 的 agentconsole-ci 偶發紅無人登記，14 天普查 `uncovered=2`（2aee1552、3c7a89b9）、`cloud-capacity=0`。§21.13 的每一段都「在自己的觸發點上」正確；缺的是**以單一紅 run 為主體的生命週期**——它現在在哪一步、由誰負責、憑什麼結案。
+
+**生命週期（五步；每步一個判準住處，每步失效都有機械出聲）**
+
+| 步 | 問題 | 判準住處 | 出聲／閘 |
+|---|---|---|---|
+| 0 預防 | 只有 GitHub 驗得到的變更（workflow 結構）能不能先驗再進 main？ | `autopilot/cipreflight.py`（斷點⑨） | merge 5.7：`MERGE_VERDICT=red legs=ci_preflight` |
+| 1 偵測 | main 紅了沒有？ | `ciwait/mainred.py`（§21.13 ③） | watch `ci_red`、`ci_wait --main-red` |
+| 2 分類 | 容量取消／真回歸／偶發／外部？ | `ciwait/capacity.judge_run`（容量，唯一）＋`classify.py`（文字規則）＋`failures.classify_reds`（普查入口，斷點⑪）＋`flaky.judge`（重跑轉綠，斷點⑬） | `CI_CENSUS_VERDICT` 的 `cloud-capacity=`、`unknown=` |
+| 3 負責狀態 | 這支紅**現在**由誰負責？ | `ciwait/redaudit.audit`（斷點⑩，唯一） | `ci_wait --red-audit` 末行 `CI_RED_AUDIT=`；快取 `ci_red_audit.json` ⇒ 收尾閘（hook diff，主控親套） |
+| 4 處置 | 容量 ⇒ 即時重跑→退避→**改道**（斷點⑫）；真回歸 ⇒ OIR CI 項＋驅動器／work 項＋修復分支；偶發 ⇒ 立 work 追因項（斷點⑬）；外部 ⇒ OIR human 項 | `capacity`／`backoff`／`reroute`／`heal`／`flaky`／`cifail` | `CI_HEAL_VERDICT` 的 `backoff_*`／`reroute=`／`flaky=`；痕跡 `ci_backoff_rerun`／`ci_reroute_dispatch`／`ci_flaky` |
+| 5 結案證據 | 憑什麼說它已修？ | 同 run 重跑轉綠（`unhealed_reds` 退出母體）或同 workflow 後代綠（`heal.fixed_by_map`，git 祖先判準） | `redaudit` 的 `fixed_by:<sha12>`；`--heal-red` 的「修復提交＝」 |
+
+**新斷點表**（接 §21.13 ①～⑧）
+
+| # | 斷點 | 修前 | 修法 |
+|---|---|---|---|
+| ⑨ | CI 結構變更只有 GitHub 驗得到，本機全綠即進 main | OI-016 搬彙總：本機全套＋Linux 腿綠，c6aade97 首跑即紅 | `cipreflight`：`SURFACE`（workflow、`shard_census`、`suite_shard`、`skip_profile_key`、runner 剖面／分片 hunk；單一家＋`test_autopilot_cipreflight` 鎖）命中 ⇒ merge 步驟 5.7 推 `ci-preflight/<sha12>`、`ci_wait` 等受影響 workflow 綠才准 ff；容量紅走 `--once` 退避、總時限 240 分仍擋；`finally` 刪暫存分支。六條 main push workflow 的 `on.push.branches` 補 `ci-preflight/**`（鎖：`WorkflowBranchLockTest`）。推送從 merge 的載具 clone 發出、不帶跳過 hook 旗標 |
+| ⑩ | 紅在帳上卻沒人推（「先不掛驅動器」）、沒有任何判準回答「現在誰負責」 | 三紅同時掛數小時，掌舵者先發現 | `redaudit.audit`：每支未轉綠且紅 ≥ 門檻的 run 須對得到 `fixed_by`／`in_progress`（後代或同 SHA 較晚 run）／`superseded`（後代紅且有主＝「已由後代修復但後代驗證未完成」，一路追到後代綠）／`backoff`（即時、退避、改道痕跡 ≤150 分且未升級）／`oir_ci`（未結且**有效驅動器**）／`oir_work`／`fix_branch`；否則＝無主紅。`--red-audit` rc 1；watch 探針（真 gh）與 CLI 刷新快取，收尾閘只讀 ≤60 分快取（零子行程）。讀不到 gh＝unknown，讀不到 OIR＝`oir=unreadable` |
+| ⑪ | 普查分類器認不出容量取消 | 14 天 `cloud-capacity=0`；零步驟 job 無 log ⇒ 全落 `unknown` | `failures.classify_reds`：先以 `capacity.judge_run` 認容量，再 `collect(capacity_runs=)`；探針改用它。重跑：`cloud-capacity=2 unknown=3`（修前 0／5） |
+| ⑫ | macOS arm64 連續缺容量，退避只會在同一標籤排隊 | 11755c0b attempt 1、2 皆 `not acquired by Runner`（annotation 明說 arm64 容量） | `reroute`：頂端 SHA 最新 attempt 往回連續 2 個（＝`QUEUE_RERUN_MAX`）容量取消 ⇒ `gh workflow run macos-compat-ci.yml --ref main -f macos_runner=macos-15-intel`，同 (SHA, workflow) 一次；heal 即時路徑與 backoff 到點時呼叫。workflow 新 `choice` 輸入、兩個 macOS job `runs-on: ${{inputs.macos_runner||'macos-latest'}}`、週檢只在 macos-latest 時跑 |
+| ⑬ | 重跑轉綠＝偶發，沒人登記、沒人追因 | 63cb10b1 agentconsole-ci `ResearchWatchSourceApiIT > AT_965_5_1_…() FAILED` 重跑轉綠 | `flaky`：success 且 attempt>1 的 run 往回找非綠 attempt；非容量且有失敗 ⇒ 以**該 attempt** 的 job log 抽名（`gh run view --job <舊 id> --log-failed` 實測回最新 attempt，故改 GET `actions/jobs/<id>/logs`）、Gradle 形態入 `failure_patterns`；首次即 `openitems.py open --kind work`；全成立才落 `ci_flaky` 痕跡 |
+
+**今天三紅與兩個未覆蓋 SHA 的落點**
+
+| 實例 | 卡在哪一步（修前） | 新架構在哪一步接住 | 現態（2026-12-18 查） |
+|---|---|---|---|
+| c6aade97 macos-compat-ci run 50012001015（真回歸，剖面鍵） | 步 0（無預跑：結構變更直接進 main）＋步 5（修正 4234699e 已在 main，但後代 macOS run 排不到機器 ⇒ 結構上無後代綠） | 步 0 ⑨ 預跑閘會在合入前擋下；步 3 ⑩ `superseded`→後代 11755c0b 的負責狀態；步 5 等改道 run 綠 ⇒ `fixed_by` | attempt 4 failure；有主與否取決於鏈頂 11755c0b |
+| 63cb10b1 macos-compat-ci run 50053356748（同上回歸；attempt 2 cancelled） | 同上 | 同上（`superseded`） | 同上 |
+| 11755c0b macos-compat-ci run 50100418765（容量） | 步 2（普查不認容量）＋步 4（退避只會在 arm64 排隊）＋步 3（無退避痕跡時無人負責） | 步 2 ⑪ 判 `cloud-capacity`；步 4 ⑫ 連續 2 attempt 容量 ⇒ 改道 Intel；步 3 ⑩ `backoff`（改道痕跡）／`in_progress`（改道 run） | attempt 2 仍 smoke＋3 分片 `cancelled steps=0`（gh 唯讀查證） |
+| 2aee1552（2026-12-06，macos／windows-compat-ci 紅，無任何立案） | 步 3：紅窗 2.3 小時內無人負責、無判準出聲 | ⑩ 紅 ≥30 分即判無主（`RA::…test_replay_uncovered_2aee1552…` 時間重放） | 今已有後代綠 ⇒ `fixed_by`；普查仍計 uncovered（量測口徑：無立案座標） |
+| 3c7a89b9（2026-12-06，同型） | 同上（紅窗 3.0 小時） | 同上 | 同上 |
+| 63cb10b1 agentconsole-ci run 50053356317（偶發） | 步 2／4：重跑轉綠後即從紅母體消失，無登記 | ⑬ `flaky=1`、立 work 追因項（RV-AP-CI26 以同形夾具真行程驗） | attempt 2 success |
+
+**macOS 改道的查證依據與待真 CI 驗證項**：①標籤——GitHub docs「GitHub-hosted runners」標準 runner 表（2026-12-18 讀）列 Intel x64：`macos-15-intel`、`macos-26-intel`；arm64：`macos-latest`、`macos-15`、`macos-26`；選 `macos-15-intel`（與 arm64 `macos-latest` 同為 macOS 15 世代，套件面差異最小）。②`inputs` 於 push 事件為空 ⇒ `||` 回落 `macos-latest`（GitHub 運算式語意；push 路徑的 runner 不變）。③待真 CI 驗證（本棒禁止任何 GitHub 寫入，未實跑）：Intel runner 上 smoke 與四分片綠、`setup-python 3.11` 可用、分片紀錄 `platform=darwin` 與彙總鍵一致；首次改道 dispatch 的 run 須由主控觀察並入帳。④預跑分支：新分支 push 的 `paths` 篩選比對基準以 GitHub 行為為準，首次預跑由主控觀察是否觸發預期 workflow。
+
+**收尾閘接線**：`.claude/hooks/**` 屬守衛面，本棒只交 diff（`oi031_hook.diff`，接在 `check_pending_handoff.py` 完成閘：`redaudit.gate_reason(time.time())` 非空即推回），主控親套。
+
+**失效可偵測**：`CI_RED_AUDIT=orphan|unknown`（rc 1／3）；`MERGE_VERDICT=… legs=ci_preflight ci_preflight=<state> ci_preflight_reason=`；痕跡 `ci_reroute_dispatch`／`ci_flaky`；`CI_HEAL_VERDICT … reroute= flaky=`；普查 `cloud-capacity=`。快取超過 60 分 ⇒ 閘門不信（不會以舊資料擋或放）。
+
+**修復不留後遺症三問**：換機／換人——判準全在 repo；`backoff` 有主依賴本機痕跡，換機首輪判無主（寧可多叫）；改道與偶發以 GitHub 事實判（人手重跑也算）。文件一致——PRD v2.1.47、R-4.5.14-23～27、§16.6 列、TCS §9.11、cases.json（diff 交主控）同批。之後再看——改道與預跑的首次真 CI 行為列為待驗（上段③④），承接 OI-20261218-001／OI-20261218-005。
+
+驗收座標：`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.11（REQ-AP-CI-23～27、AC-CI-23a～27a、E2E-CI-23～26）。
 ## 22. 推送前偵測：本機檢查集由 workflow 檔機械推導（只增不改；2026-12-10 Architect＋SA 第 1 棒；OI-20261210-019；REQ-AP-CI-10～14）
 
 - 上游：PRD v2.1 §4.5.14 R-4.5.14-9～13（v2.1.41 增列）。驗收：`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §10。§21 是「推上去之後」的閉環（已上線且有效：ba95b9fb 10:47 推、11:11 自動立案 OI-20261210-013）；本節治「推上去之前沒擋住」。§21 任何字不改。

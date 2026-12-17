@@ -32,7 +32,8 @@ from .ghio import Runner, fetch_attempt_job_log, fetch_jobs, run_key
 EVENT_FLAKY = capacity.EVENT_FLAKY
 _JOB_OK = frozenset({"success", "skipped", "neutral"})
 _TOOLS = Path(__file__).resolve().parents[2]
-OI_SOURCE = "ci_wait --heal-red（重跑轉綠＝偶發；REQ-AP-CI-26）"
+#: 收件範圍白名單（`params.json` 的 `source_prefixes`）認 TCS 座標；與 `cifail.SOURCE` 同一份契約。
+OI_SOURCE = "docs/03_testing/contracts/TCS-Autopilot-20261125.md"
 OI_BY = "driver:ci-flaky"
 #: 一支偶發 run 至多為幾個測試名各立一項（其餘寫進同 run 痕跡；防一次洪水立數十項）。
 MAX_ITEMS_PER_RUN = 3

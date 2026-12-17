@@ -632,6 +632,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_archive_defect_log.py": 4068,
     "test_autopilot_childenv.py": 182,
     "test_autopilot_cimap.py": 306,
+    "test_autopilot_cipreflight.py": 155,
     "test_autopilot_hooks.py": 262,
     "test_autopilot_merge.py": 1853,
     "test_autopilot_merge_failure_evidence.py": 208,
@@ -655,6 +656,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_ci_wait.py": 842,
     "test_ciwait_capacity.py": 739,
     "test_ciwait_failures.py": 225,
+    "test_ciwait_redaudit.py": 373,
     "test_claim_provenance_r86.py": 2006,
     "test_clean_venv_carrier.py": 281,
     "test_component_sanitizer_shared_layer_lock.py": 274,
@@ -675,7 +677,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_extras_quoting_zsh_safety.py": 319,
     "test_failure_log_rotation.py": 80,
     "test_find_git_bash_parity.py": 1291,
-    "test_gha_action_versions.py": 676,
+    "test_gha_action_versions.py": 723,
     "test_git_hooks_install_common.py": 485,
     "test_guard_line_taxonomy_r99.py": 148,
     "test_hook_carrier_symlink.py": 153,
@@ -5284,6 +5286,8 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
     ("R214", 0,  # round-label-ok ci029repin176lane
      "回歸鎖軌已滿，申報 0、全額歸主軌（R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings。"),
     ("R214", 0,  # round-label-ok int1repin177lane
+     "回歸鎖軌已滿，申報 0、全額歸主軌（R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings。"),
+    ("R214", 0,  # round-label-ok oi031repin178lane
      "回歸鎖軌已滿，申報 0、全額歸主軌（R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings。"),
 )
 
