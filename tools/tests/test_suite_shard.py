@@ -396,7 +396,7 @@ class MergeRecordsTest(_RecordsMixin, unittest.TestCase):
         merged, problems = S.merge_records(d, self.tests)
         self.assertEqual((problems, merged.platform), ([], "darwin"))
         for bad in (lambda i, rec: rec.pop("platform"),
-                    lambda i, rec: rec.update(platform="linux") if i == 2 else None):
+                    lambda i, rec: rec.update(platform="linux" if i == 2 else "darwin")):
             d = self._dir()
             self._write(d, mutate=bad)
             self.assertTrue(any("platform" in p for p in S.merge_records(d, self.tests)[1]))
