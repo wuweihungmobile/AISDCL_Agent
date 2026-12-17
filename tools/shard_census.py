@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import suite_shard  # noqa: E402
+import windows_skip_tags  # noqa: E402
 
 import _stdio_utf8  # noqa: E402,F401  # Windows 非 UTF-8 終端 print(✅/❌) 防崩潰保護
 import run_root_unittests as runner  # noqa: E402
@@ -33,6 +34,12 @@ def main(argv: list[str]) -> int:
     tests = runner._flatten(runner.discover_suite(runner._TESTS_DIR))
     known_ids = {t.id() for t in tests}  # 取在任何 run() 之前（見 windows_skip_tags 同款陷阱）
     merged, problems = suite_shard.merge_records(Path(argv[0]), tests)
+    # OI-20261217-029：豁免表 stale 判準以「執行機是否 Windows」早退；彙總機與分片的 Windows 性
+    # 不同時它判的不是分片的平台 ⇒ 直接紅（剖面鍵則由紀錄平台帶入，見下方 report_skip_census）。
+    plat = getattr(merged, "platform", None)
+    if plat and plat.startswith("win") != windows_skip_tags.running_on_windows():
+        problems.append(f"彙總 job 與分片的 Windows 性不同（分片={plat}、彙總={sys.platform}）"
+                        "：豁免表判準須在同屬性的 OS 上跑")
     if problems:
         print(f"{suite_shard.SELFCHECK_HEADER_PREFIX}（{len(problems)} 項）：", file=sys.stderr)
         for msg in problems:
@@ -40,7 +47,7 @@ def main(argv: list[str]) -> int:
         return 1
     print(f"✅ 分片機制自檢通過：{len(known_ids)} 支測試、各片無交集、聯集＝全集、"
           f"合併後實跑 {merged.testsRun} 支、skip {len(merged.skipped)} 支")
-    census_rc = runner.report_skip_census(merged, runner._TESTS_DIR)
+    census_rc = runner.report_skip_census(merged, runner._TESTS_DIR, platform=plat)
     exempt = runner.report_windows_skip_tag_exemption_problems(merged, known_ids=known_ids)
     return 1 if census_rc or exempt else 0
 

@@ -24,6 +24,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_root_unittests as R  # noqa: E402, I001  # import 時把 tools/lib 放進 sys.path
 import suite_shard as S  # noqa: E402, I001  # 須與 R 同一個（bare 名）物件：`_LAST` 在其上
+import windows_skip_tags  # noqa: E402, I001  # 與 shard_census 同一個 bare 名物件（mock 縫）
 
 dispatch_granularity = R.dispatch_granularity
 _REAL = R._TESTS_DIR
@@ -301,7 +302,8 @@ class _RecordsMixin:
             ids = sorted(t.id() for t in self.tests
                          if self.assign[dispatch_granularity.dispatch_key(t)] == i)
             rec = {"shard": [i, 3], "plan_sha": self.sha, "planned_ids": ids,
-                   "tests_run": len(ids), "skipped": [[ids[0], "[ENV-DISABLED] x"]]}
+                   "tests_run": len(ids), "skipped": [[ids[0], "[ENV-DISABLED] x"]],
+                   "platform": sys.platform}
             if mutate:
                 mutate(i, rec)
             (d / f"shard-{i}-of-3.json").write_text(json.dumps(rec), encoding="utf-8")
@@ -385,6 +387,30 @@ class MergeRecordsTest(_RecordsMixin, unittest.TestCase):
         self._write(d, mutate=lambda i, rec: rec.update(tests_run=rec["tests_run"] + 1)
                     if i == 1 else None)
         self.assertTrue(any("實跑" in p for p in S.merge_records(d, self.tests)[1]))
+
+    def test_platform_is_read_from_the_records_and_must_be_present_and_uniform(self) -> None:
+        """OI-20261217-029：彙總 job 可跑在別的 OS（macOS 分片＋ubuntu 彙總），剖面平台只能取自
+        分片紀錄。缺欄位（舊格式）或各片不一致 ⇒ 問題；一致 ⇒ `merged.platform` 帶出該值。"""
+        d = self._dir()
+        self._write(d, mutate=lambda i, rec: rec.update(platform="darwin"))
+        merged, problems = S.merge_records(d, self.tests)
+        self.assertEqual((problems, merged.platform), ([], "darwin"))
+        for bad in (lambda i, rec: rec.pop("platform"),
+                    lambda i, rec: rec.update(platform="linux") if i == 2 else None):
+            d = self._dir()
+            self._write(d, mutate=bad)
+            self.assertTrue(any("platform" in p for p in S.merge_records(d, self.tests)[1]))
+
+    def test_record_writes_the_platform_the_shard_ran_on(self) -> None:
+        """修前紅：紀錄沒有 platform，彙總只能拿執行機 `sys.platform` 當剖面鍵。"""
+        d = self._dir()
+        with mock.patch.object(S, "_LAST", {"shard": [1, 3], "plan_sha": "x",
+                                            "planned_ids": []}), \
+                mock.patch.dict(os.environ, {S.ENV_OUT: str(d)}), \
+                mock.patch.object(sys, "stdout", new=mock.MagicMock()):
+            S.record(0, unittest.TestResult())
+        body = json.loads((d / "shard-1-of-3.json").read_text(encoding="utf-8"))
+        self.assertEqual(body["platform"], sys.platform)
 
     def test_shard_census_cli_rejects_missing_argument(self) -> None:
         """薄殼的用法錯誤＝rc 2（與 `_cli_flags` 族一致：不讓缺引數被當成通過）。"""
@@ -503,6 +529,34 @@ class CensusMainEndToEndTest(_RecordsMixin, unittest.TestCase):
         self._write(d)
         self.assertEqual(self._real_census_with(d, ceiling_problems=[], m6_rc=1), 1)
 
+    def test_census_on_another_os_uses_the_shard_platform_profile_key(self) -> None:
+        """OI-20261217-029（run 50012001015）：分片在 darwin、彙總在別的 OS ⇒ M6／天花板的剖面鍵
+        仍是 `tools/tests@darwin`。修前紅：鍵取執行機 `sys.platform`（linux 鍵比 macOS 集合）。"""
+        d = self._dir()
+        self._write(d, mutate=lambda i, rec: rec.update(platform="darwin"))
+        with mock.patch.object(windows_skip_tags, "running_on_windows", return_value=False):
+            with mock.patch.object(R.skip_runtime_report, "report_m6_id_sets",
+                                   return_value=0) as m6, \
+                    mock.patch.object(R.skip_group_policy, "skip_group_census_problems",
+                                      return_value=[]), \
+                    mock.patch.object(R, "discover_suite", return_value=self.suite), \
+                    mock.patch.object(R, "report_windows_skip_tag_exemption_problems",
+                                      return_value=[]), \
+                    mock.patch.object(sys, "stdout", new=mock.MagicMock()):
+                import shard_census
+                shard_census.main([str(d)])
+        self.assertEqual(m6.call_args.args[0], "tools/tests@darwin")
+        self.assertEqual(R.skip_census_profile("darwin"), "tools/tests@darwin")
+        self.assertEqual(R.skip_census_profile(), f"tools/tests@{sys.platform}")  # 本機不變
+
+    def test_windows_ness_mismatch_between_shards_and_census_fails(self) -> None:
+        """豁免表 stale 判準以執行機是否 Windows 早退：分片 win32、彙總非 Windows ⇒ rc 1。"""
+        d = self._dir()
+        self._write(d, mutate=lambda i, rec: rec.update(platform="win32"))
+        with mock.patch.object(windows_skip_tags, "running_on_windows", return_value=False):
+            rc, census, _e = self._main(d)
+        self.assertEqual(rc, 1)
+        census.assert_not_called()
     def test_usage_error_is_rc_2(self) -> None:
         """無引數／多引數 ⇒ rc 2，不跑 discovery、不被當成通過。"""
         import shard_census
@@ -620,6 +674,13 @@ class CensusJobMatchesShardCollectionConditionsTest(_WorkflowTextMixin, unittest
         self.assertEqual(self._checkout_depth(census), 0)
         self.assertEqual(self._third_party_line(census), self._third_party_line(shard))
 
+    def test_census_runner_has_the_same_windows_ness_as_the_shard_runner(self) -> None:
+        """OI-20261217-029：彙總可搬到別的 OS（剖面鍵由分片紀錄帶入），但豁免表判準看執行機是否
+        Windows，Windows 性必須與分片相同；`shard_census` 執行期另有同一判準（雙重）。"""
+        jobs = self._jobs()
+        on_win = [str(jobs[j]["runs-on"]).startswith("windows")
+                  for j in (self._SHARD_JOB, self._CENSUS_JOB)]
+        self.assertEqual(on_win[0], on_win[1], on_win)
     def test_census_job_collects_but_never_executes_tests(self) -> None:
         """F4 的前提：彙總只收集、不跑測試，所以不必備 ruff／舊直譯器／PYENV_ROOT（它們只影響測試
         執行期）。若某天彙總步驟開始跑 runner，這條紅、逼人把那幾項補齊。"""

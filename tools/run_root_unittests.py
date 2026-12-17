@@ -293,16 +293,16 @@ def report_execution_gap(collected: int, result: unittest.TestResult) -> int:
     return gap
 
 
-def skip_census_profile() -> str:
-    """本棵樹的剖面鍵。刻意**不**帶 `AutoClaude/tests` 那邊的 `+nested` 維度：
-    當回合以 Grep 對 `tools/tests` 全樹搜 `CLAUDECODE` 命中 0 ⇒ 這棵樹的 skip 集合
-    不隨「是否巢狀 Claude Code session」改變（誠實劃界，不是漏寫）。
-    🔴 DEF-200-183：鍵改由文法 SSOT `skip_profile_key` 產生，本樹的「零能力軸」因此是
-    那張表裡的一筆**宣告**，不再只是這裡的一句註解（註解不會因為情況變了而轉紅）。"""
-    return skip_profile_key.census_profile("tools/tests", sys.platform)
+def skip_census_profile(platform: str | None = None) -> str:
+    """本棵樹的剖面鍵。刻意**不**帶 `AutoClaude/tests` 那邊的 `+nested` 維度（`CLAUDECODE` 0 命中
+    ⇒ skip 集合不隨巢狀 session 改變）。DEF-200-183：鍵由文法 SSOT `skip_profile_key` 產生。
+    🔴 OI-20261217-029：`platform`＝**測試實際跑的平台**；分片彙總（`shard_census`）傳分片紀錄的
+    平台——彙總 job 可跑在別的 OS（macOS 分片＋ubuntu 彙總），用執行機 `sys.platform` 會拿
+    linux 鍵比 macOS 的 skip 集合而假紅（run 50012001015）。None＝本機未分片路徑，行為不變。"""
+    return skip_profile_key.census_profile("tools/tests", platform or sys.platform)
 
 
-def report_skip_census(result: unittest.TestResult, start_dir: Path | None = None) -> int:
+def report_skip_census(result, start_dir: Path | None = None, platform: str | None = None) -> int:
     """印 skip 分群普查並判天花板；回 0／1（呼叫端併進 rc）。
 
     🔴 R80 包 A（S3-04）為何非有不可：本 runner 此前對 43 支 skip **只印不判**——
@@ -316,7 +316,7 @@ def report_skip_census(result: unittest.TestResult, start_dir: Path | None = Non
     從來沒人量過的平台是誤擋而不是嚴格（沿用 `local_ci_gate.census_only` 已付過學費
     的判斷，同一份理由不另寫一套）。
     """
-    profile = skip_census_profile()
+    profile = skip_census_profile(platform)
     reasons = [reason for _, reason in all_skips(result)]
     census = skip_group_policy.skip_group_census(reasons)
     print(f"[skip census] {profile} 共 {len(reasons)} 支："

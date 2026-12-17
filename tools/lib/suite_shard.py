@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import unittest
 from pathlib import Path
 
@@ -168,7 +169,8 @@ def record(ran: int, result: unittest.TestResult) -> int:
     out = os.environ.get(ENV_OUT)
     if _LAST is not None and out:
         import skip_runtime_report
-        body = dict(_LAST, tests_run=result.testsRun,
+        # platform＝本片實際跑的 OS：彙總 job 可在別的 OS 跑，剖面鍵須取自紀錄（OI-20261217-029）
+        body = dict(_LAST, tests_run=result.testsRun, platform=sys.platform,
                     skipped=[list(s) for s in skip_runtime_report.all_skips(result)])
         path = Path(out) / f"shard-{_LAST['shard'][0]}-of-{_LAST['shard'][1]}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -235,7 +237,13 @@ def merge_records(directory: Path, tests: list[unittest.TestCase]):
         if gap < 0 or (gap > 0 and not fixture_lvl):
             problems.append(f"片 {r['shard']} 計畫 {len(r['planned_ids'])} 支、實跑 "
                             f"{r['tests_run']} 支，差額 {gap} 無 fixture 層條目可歸因")
+    # 剖面平台取自紀錄（OI-20261217-029）：彙總 job 跑在哪個 OS 與分片無關（macOS 分片＋ubuntu
+    # 彙總，run 50012001015 以 linux 鍵比 macOS skip 集合而假紅）；缺欄位或各片不一致 ⇒ 紅。
+    plats = sorted({str(r.get("platform") or "") for r in recs})
+    if len(plats) != 1 or not plats[0]:
+        problems.append(f"分片紀錄的 platform 缺欄位或各片不一致：{plats}（剖面鍵須取自分片平台）")
     merged = parallel_shard._MergedResult()
+    merged.platform = plats[0] if len(plats) == 1 and plats[0] else None
     for r in recs:
         merged.testsRun += r["tests_run"]
         merged.skipped += [(parallel_shard._FixtureStub(i), why) for i, why in r["skipped"]]
