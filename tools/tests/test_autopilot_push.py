@@ -539,6 +539,42 @@ class CiPendingHandoffTest(_CiWorld):
             self.assertEqual(verdict, "ok", line)
             self.assertTrue(line.endswith(want), line)
 
+    def _push_with_heal(self, ci_rc: int, heal_fn, remote_ref: str = "main"):
+        r, _ = _push_world(self)
+        r.commit({"code.py": "x = 1\n"}, "work")
+        return pg.push(
+            main=r.root, home=self.home, quota_fn=lambda root: "CONTINUE", remote_ref=remote_ref,
+            prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
+            ci_fn=lambda root, sha: cifail.CiOutcome(ci_rc), ci_ctx=self.ctx, heal_fn=heal_fn)
+
+    def test_green_push_runs_heal_once_and_tags_line(self) -> None:
+        """AC-CI-15f（REQ-AP-CI-17）：CI 判綠 ⇒ heal 恰跑一次，末行附 `heal=<結局字>`。"""
+        calls: list[Path] = []
+        verdict, line = self._push_with_heal(0, lambda root: calls.append(root) or "done")
+        self.assertEqual(verdict, "ok", line)
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(line.endswith("ci=pass heal=done"), line)
+
+    def test_heal_exception_never_changes_push_verdict(self) -> None:
+        """AC-CI-15f：heal 例外 ⇒ PUSH 仍 ok，末行 `heal=error`（失敗可稽核、不改判）。"""
+
+        def boom(_root: Path) -> str:
+            raise RuntimeError("gh down")
+
+        verdict, line = self._push_with_heal(0, boom)
+        self.assertEqual(verdict, "ok", line)
+        self.assertTrue(line.endswith("heal=error"), line)
+
+    def test_heal_skipped_when_ci_not_green_or_not_main(self) -> None:
+        """AC-CI-15f：CI 非綠（ci_pending）或推送目標非 main ⇒ 不跑 heal、末行無 `heal=`。"""
+        calls: list[Path] = []
+        _verdict, line = self._push_with_heal(2, lambda root: calls.append(root) or "done")
+        self.assertNotIn("heal=", line)
+        _verdict, line = self._push_with_heal(
+            0, lambda root: calls.append(root) or "done", remote_ref="ci-e2e/x")
+        self.assertNotIn("heal=", line)
+        self.assertEqual(calls, [])
+
 
 class CiFailOpensOiTest(_CiWorld):
     """`tools/lib/autopilot/cifail.py`：`ci_fail` 必伴隨 OIR 立案與任務書（AC-CI-03c／03g／03h；

@@ -42,7 +42,26 @@ def _ci_wait(root: Path, sha: str):  # 前景等待與預算（互動 40／無�
     return cifail.run_ci_wait(root, sha, emit=print)
 
 
-def _toplevel() -> Path | None:
+def _heal_red(root: Path) -> str:
+    """推送 CI 判綠後對 main 紅 run 重跑一次（`ciwait.heal` 直接呼叫、不另起子行程）。
+    回 `CI_HEAL_VERDICT=` 的結局字；rc≠0 時附 `-rcN`，讀不到清單則回 `no-runs`。"""
+    from lib.ciwait import core, heal
+
+    verdicts: list[str] = []
+
+    def _say(text: str) -> None:
+        print(text)
+        if text.startswith(heal.VERDICT_PREFIX):
+            verdicts.append(text[len(heal.VERDICT_PREFIX) :].split()[0])
+
+    rc = heal.heal_main_reds(
+        since_days=14, branch="main", dry_run=False, run=core.default_runner, emit=_say
+    )
+    word = verdicts[-1] if verdicts else "unknown"
+    return word if rc == 0 else f"{word}-rc{rc}"
+
+
+def _toplevel()-> Path | None:
     out = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, encoding="utf-8"
     ).stdout.strip()
@@ -117,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         ci_fn=None if args.no_wait or args.dry_run else _ci_wait,
         ci_ctx=cifail.CiContext(branch=args.branch),
         emit=print,
+        heal_fn=None if args.no_wait or args.dry_run else _heal_red,
     )
     print(line)
     return outcome.push_exit_code(verdict, line)
