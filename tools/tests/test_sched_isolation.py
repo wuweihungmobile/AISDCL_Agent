@@ -58,12 +58,14 @@ NOW =datetime.now().astimezone().replace(microsecond=0)
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def _sandbox(parent: Path, lease_min: int | None = 20, *, owner_pid: int | None = None) -> Path:
+def _sandbox(parent: Path, lease_min: int | None = 20, *, owner_pid: int | None = None,
+             now: datetime | None = None) -> Path:
+    now = now or NOW
     home = parent / f"AutoSDD_RV_sbx_{uuid.uuid4().hex[:8]}"
     (home / ".git").mkdir(parents=True)
-    ss.write_identity(home, run_id="r1", sid="s1", owner_pid=owner_pid or os.getpid(), now=NOW)
+    ss.write_identity(home, run_id="r1", sid="s1", owner_pid=owner_pid or os.getpid(), now=now)
     if lease_min is not None:
-        ss.grant(home, until=NOW + timedelta(minutes=lease_min), now=NOW)
+        ss.grant(home, until=now + timedelta(minutes=lease_min), now=now)
     return home
 
 
@@ -117,6 +119,13 @@ class CarriageTest(_Tmp):
 
 
 class RegisterGateTest(_Tmp):
+    # WHY（OI-20261218-012）：register_gate 讀「真時鐘」判租約是否過期，故沙盒與 fire 的基準必須是
+    # 每個測試現取的時刻；若沿用模組載入時刻 NOW，全套跑逾租約分鐘數後 lease 已過期，reason
+    # 會變 sandbox_lease_expired 而假紅（Linux 容器腿 546s 實證）。本類結果因此與執行時長無關。
+    def setUp(self) -> None:
+        super().setUp()
+        self.now = datetime.now().astimezone().replace(microsecond=0)
+
     def _gate(self, root: Path, env=None, fire=None) -> int:
         return si.register_gate(root, env or {}, fire, self.trace, "_register_and_record")
 
@@ -134,17 +143,17 @@ class RegisterGateTest(_Tmp):
                          ("sandbox_no_lease", "_register_and_record"))
 
     def test_lease_shorter_than_fire_is_refused(self) -> None:
-        home = _sandbox(self.tmp, lease_min=5)
+        home = _sandbox(self.tmp, lease_min=5, now=self.now)
         with mock.patch("sys.stderr"):
-            rc = self._gate(home, fire=NOW + timedelta(minutes=15))
+            rc = self._gate(home, fire=self.now + timedelta(minutes=15))
         self.assertEqual((rc, self.traces[0][1]["reason"]), (4, "lease_shorter_than_fire"))
 
     def test_sandbox_with_valid_lease_passes(self) -> None:
-        home = _sandbox(self.tmp)
-        self.assertEqual(self._gate(home, fire=NOW + timedelta(minutes=15)), 0)
+        home = _sandbox(self.tmp, now=self.now)
+        self.assertEqual(self._gate(home, fire=self.now + timedelta(minutes=15)), 0)
 
     def test_job_env_with_a_forbidden_value_in_a_sandbox_is_rc2(self) -> None:
-        home = _sandbox(self.tmp)
+        home = _sandbox(self.tmp, now=self.now)
         with mock.patch("sys.stderr"):
             rc = self._gate(home, {"AUTOSDD_DESKTOP_NOTIFY": "1"})
         self.assertEqual(rc, endurance_env.JobEnvValueError.rc)
