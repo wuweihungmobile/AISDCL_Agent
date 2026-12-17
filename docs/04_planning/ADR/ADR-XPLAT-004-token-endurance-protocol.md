@@ -648,6 +648,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 
 **D6 閘**（PreToolUse／`SendMessage`）：解析 `tool_input` 的目標（欄位名待沙盒驗，V-S2）→ 本 session `subagents/agent-<id>.meta.json`；上下文 ≥ `RESUME_AGENT_TOKENS`（150,000）⇒ 互動：stderr＋`additionalContext` 出聲、rc 0；`AUTOSDD_UNATTENDED` 有設 ⇒ exit 2 阻斷，訊息「改派新代理＋短任務書（handback／交卷檔路徑）」。解析不到目標／檔讀不動 ⇒ 放行（fail-open：誤擋只差一步的代理代價可能更高；E1 那種長代理在名冊裡一定解析得到）。
 
+> 🔴 【2026-12-17 註記】固定 150,000 門檻由 §2.24 D5 取代：熱一律放行（含無人窗口）、冷依 `W_CC5·c > R_sub·(1+q_sub)`；`續棒理由：` 逃生口與跨 session 舊代理不續維持。
+
 **D7 指令**：`sessionctl status`（唯讀）列：子代理（三態）、無人窗口（pid、sid、起訖、路線、花費百分點、handback 路徑）、`AutoSDD_*` 排程與 NextRunTime、**過期哨兵**（`waiting` 且 D3 判準成立者，§2.13.3 兜底）、未 ack 交接包。`sessionctl stop --window <sid>｜--all-unattended`：
 1. 列舉候選行程（Windows：`Get-CimInstance Win32_Process` 取 `ProcessId,CreationDate,CommandLine`，經 `console_orphan_census` 既有的外呼形態；POSIX：`ps -o pid=,lstart=,args=`）；
 2. **身分驗證**：命令列含該 sid（RESUME 的 `-r <sid>`、FRESH／互動 spawn 的 prompt 內交接或 handback 路徑含 sid）**且**建立時刻與痕跡記錄（`resumed`／`session_switch_spawned` 前後 120s 內）相符，且痕跡帶 pid 者 pid 相符（無 pid 的續跑日誌錨點只認 print 模式行程；`--all-unattended` 另限 print 模式；§2.13.13）；任一不符 ⇒ 不砍、rc≠0、印候選讓人判斷；
@@ -1105,6 +1107,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 
 > 🔴 【v2.1.32 註記】監督閘與 watch 的叫醒源依賴「回合結束」；主控停在 AskUserQuestion 時回合不結束、通知只進佇列（2026-11-20 4a45bc75 實例 418.9 分）。有在飛代理時 AskUserQuestion 改由 PreToolUse 擋下、收尾守衛改推代決，見 §2.21；本節決策不變。
 
+> 🔴 【2026-12-17 註記】D1 的「單支上下文」門檻（`AUTOSDD_WATCH_AGENT_CTX_TOKENS`＝200,000、`budget` 處置 TaskStop）**由 §2.24 D2 取代**：固定線退役，`budget` 改為 70 萬品質硬線，另加只叫醒不停的 `rent` 成本事件。原文保留作史料。
+
 - **D1 監督（`watch.py`、`supervise.py`）**：派出背景子代理的同一回合，主控掛 `python tools/sessionctl.py watch`（`run_in_background`、輸出導檔）——它是 harness 追蹤的背景 shell，結束即以 task-notification 叫醒主控，是文件有依據的「主控閒置時叫醒它」載具（本節否決所有外部行程叫醒方案）。輪詢純讀檔、零 token；第一個成立的事件即印判決與處置表對應列、末行 `WATCH_VERDICT=<事件>` 並以 rc 0 結束（原「表定 rc」2～6 於 DEF-200-622 取消，見 §2.19.1 D8）。事件先後＝quota ＞ budget ＞ stall ＞ overrun ＞ all_done ＞ keepwarm。門檻三鍵（stall 下限、單支牆鐘、單支上下文只准下修）在 `quota_policy_env.ENV_SPEC`／`switch.py`；**keepwarm 原為常數、不開 env**（🔴 v2.1.22 起保溫點＝主控最後一筆帶 usage 的 assistant 記錄＋`AUTOSDD_KEEPWARM_MINUTES`〔出廠 45、只准下修〕，見 §2.19 D3；無人窗口取 harness 背景等待上限減餘裕）。stall 不判「最後一筆為 end_turn」的代理（它在等自己的背景 shell）。quota 重用 `park.prepare_hits`（原始讀數，不吃配速床墊高）。**憑證**：主證＝Stop payload `background_tasks` 內 running 的 `sessionctl.py watch` shell（harness 自己作證「它結束會叫醒我」），副證＝心跳檔新鮮（判卡死）；payload 無該欄的舊 harness 退回 pid＋心跳；例外一律視為有效（fail-open）。**監督閘**（Stop）：有在飛子代理 ∧ 憑證非有效 ⇒ 推回一次並指路 watch（背景 shell／workflow／monitor 不觸發）；有效時改出「看管中」字樣；PreToolUse（Agent／Task）放行時沒有新鮮心跳附一行提醒。`sessionctl status` 多一行「監督」（只能用心跳副證）。
 - **D2 封存閘（`seal.py`；取代 `converge._converge_stop`）**：Stop 時無在飛代理 ∧ 主控上下文 ≥ R1（直接量逐字稿，不依賴 `.advised` 閂鎖；🔴 v2.1.22 起門檻改硬線 HARD、R1 退役，見 §2.19 D1）∧ 尚未交棒 ∧ 封存無效 ⇒ 推回一次，要求寫主控層後 `handoff --finalize`。**`--finalize` 升級為封存**：主控層驗不過 ⇒ rc≠0、什麼都不寫；通過 ⇒ 重建機械層（主控層原文逐字保留）→ 全部真人提示全文寫 `<包 stem>.prompts.md` → 最後才寫 `<包 stem>.sealed`。**封存效期（裁決 A-1）**：封存有效 ⇔ 封存戳之後主逐字稿沒有「工作」（主控非唯讀 tool_use；唯讀集合 Read／Grep／Glob，判準 `transcript_activity.worked_since`），否則 ≥R1 的熱快取短追問會每回合被推回。**已交棒判準（E-HD-1；`seal.handed_over`，單一家）**：最新包已寫完 ∧〔已 ack ∨ 痕跡有該包的 `session_switch_spawned`〕——包一被 ack 就變 `acked`，舊判準只認 `live` 會讓已交棒的 session 被當成沒交棒；封存閘對已交棒放行，PreToolUse 收斂閘對已交棒 session 仍擋派工但訊息改為「已交棒，請到新視窗」。**冷叫醒閘前提（E-CW-1；`seal.wake_package`）**：已交棒，或「`.sealed` 存在且包仍 live」；只寫完主控層不算——代理仍在飛時先備好包、等交卷親驗才封存是合理路徑，不該被叫去砍代理。Stop 兩組以「有無在飛子代理」互斥：有 ⇒ 冷叫醒閘優先、其次監督閘；無 ⇒ 冷叫醒閘優先，否則封存閘與 park 合併成一則（先封存再 park；v2.1.22 起再加保溫閘，次序 封存→park→保溫，見 §2.19 D3）。
 - **D3 轉送（`forward.py`；hook 只有 `UserPromptSubmit` 分支，零判準）**：路徑一（冷窗轉送）——最新包 live、已封存、尚未 spawn，且本 session 快取已冷（`cachestate`）∧ 提示可轉送（`transcript_activity.is_forwardable_prompt`；機器注入前綴永不擋、`<pasted_content` 長貼可轉；裁決 A-6 把「交接包收錄用 `is_machine_prompt`」與「轉送用 `is_forwardable_prompt`」拆開，後者判不出來不轉）∧ 非 `留：` 前綴 ∧ 沒有 `session_crons`（Stop 時記錄；讀不到＝當作有 ⇒ 不轉送）∧ Windows ∧ 模式 auto ∧ spawn 前置 OK ⇒ 補寫 sidecar（裁決 A-2，封存後才打的真人提示不漏）→ 原文逐字落檔 → `handoff.spawn(extra_prompt_file=, wait_seconds=)` → `decision:block` 擋下舊窗該則並說明；spawn 失敗、行程未見、落檔失敗一律放行、原文檔保留。路徑二（已交棒告知，M-F3 改判）——包已 spawn／ack 的舊窗收到真人提示 ⇒ 新視窗活著且 auto 時擋下並說「本視窗已交棒」、存原文；否則放行並附一行現況。**不上鎖**：`留：` 前綴永遠放行。**熱快取不轉送**（留原地較便宜）。成本條件由「已封存」蘊含（封存門檻 R1 遠大於新 session 起步成本），不另設門檻。
@@ -1187,6 +1191,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 
 > 🔴 【v2.1.32 註記】D1「只留硬線，不設軟線、不做 hold」自 2026-12-05 起**被 §2.20 部分再開**：硬線不變，另加「邊界成本換手」C 列（成本線、不是大小線）與 `sessionctl hold`；D2 F4、D3 保溫、D5～D8 不變。再開 WHY 與掌舵者 T1 推翻權見 §2.20.4。原決策文字保留作史料。
 
+> 🔴 【2026-12-17 註記】D2／D3／D5 公式中的讀價 0.1（`W_CR`、F1 的 `2·W_CR·c`、F2 的 `0.1c`）對 Opus／Sonnet 5.5 高估一倍（官方 5%）；自 §2.24 D1 起一律改讀 `costmodel.read_weight(model, ctx)`。判準形式不變。
+
 - **D1 只留硬線，不設軟線、不做 hold**（掌舵者 D-1＝③、D-2）：換 session 的上下文線只剩 `AUTOSDD_SWITCH_HARD_CTX_TOKENS`（出廠值現查；低於觀測到的流程內 autocompact 最小點 881,938，只准下修）。到線 ⇒ PreToolUse 擋 `Agent`／`Task`／`Workflow`、Stop 封存閘推回、PostToolUse 出聲；**不再要求「已出聲」**（舊收斂閘的前置）。25 萬固定換手（原 R1）與「上次續跑寫入 ≥10 萬 ⇒ FRESH」（原 R3）**退役**：`AUTOSDD_SWITCH_R1_CTX_TOKENS`／`..._R3_CACHE_CREATION_TOKENS` 出廠值移除，有設值只出聲「已退役」、不生效、不拋（舊 `.env` 不壞）。R2（壓縮 ≥2 次 ⇒ 續跑改 FRESH）保留——它是品質訊號。
 - **D2 F4 成本選路（取代 R1／R3，只在快取已冷後判）**：`costmodel.fresh_is_cheaper`＝`W_CC1·c > F·(1+q)`（`W_CC1`＝2.0；F、q 出廠值現查 `AUTOSDD_SWITCH_FRESH_COST_UNITS`／`AUTOSDD_SWITCH_CONTEXT_VALUE_Q`；`q`＝失去上下文的品質損失係數、治理決定）。快取仍熱 ⇒ 不判（讀價必小於 F）；量不到 ⇒ 當熱（FRESH 的代價是丟上下文）。消費端：無人續跑選路 `switch.fresh_reasons`、UserPromptSubmit 冷窗轉送（`forward.py` 條件 10：冷但續跑較便宜 ⇒ 留原視窗並顯示原因）。`handoff.advise_once` 的出聲判準走硬線（`fresh_reasons(advise=True)`），與快取冷熱無關。
 - **D3 主控保溫 `sessionctl keepwarm`（`keepwarm.py`）**：截止＝主控**最後一筆帶 usage 的 assistant 記錄**＋`T_kw`（`AUTOSDD_KEEPWARM_MINUTES`，出廠 45、只准下修、下限 15；不是任何程序的啟動時刻）；末行 `KEEPWARM_VERDICT=ping|cap|skip`（三者一律 rc 0；原 rc 6／7 於 DEF-200-622 取消，見 D8）。保溫帳 `trace_dir()/keepwarm/<sid>.json` 記 `pings`，真人提示一出現歸零；上限 `n*` 依 F1（ski-rental，約 9～10 次）。不掛的情形：無人窗口、模式非 auto、`AUTOSDD_KEEPWARM_OFF`、已交棒、park 標記有效、上下文低於 `AUTOSDD_KEEPWARM_MIN_CTX_TOKENS`。**Stop 保溫閘**（`converge` 合成，次序 封存→park→保溫）：無任何 running 背景任務 ∧ 非不掛情形 ∧ `pings < n*` ⇒ 推回一次。**冷叫醒閘**：已交棒照舊全停；只封存、在等掌舵者 ⇒ `sessionctl.py keepwarm` shell 豁免（`seal.handed_over` 判）。`watch` 的保溫點改用同一錨點函式。
@@ -1219,6 +1225,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 - **真實語料命中**：Architect 當回合實跑 `handoff_build._pad_files("9d9d3c66-…")` 回「找不到」（新版 harness scratchpad 目錄型態為 `…\Temp\claude\s\<數字>\scratchpad`，舊碼 glob `claude/*/<sid>/scratchpad` 量不到）；同函式對舊佈局 e58a7f3a 回 191 檔。
 
 #### 2.20.1 決策
+
+> 🔴 【2026-12-17 註記】D1 的 `A = Σ 0.1·max(0, c_i − B)` 讀價係數改依模型（§2.24 D1／D6；Opus 主控為 0.05），B、q_b、安全邊界不變；重放到期點中位 330,057→468,068。F 須依新係數重校。
 
 - **D1 C 列「邊界成本換手」（`switchplan.decide` 新增一列；ski-rental 形）**：epoch 起點 e＝session 開始／壓縮（`c_i < 0.6·c_{i−1}` 或 `compact_boundary`）／換手後新 session；`A(t) = Σ_{i=e..t} 0.1·max(0, c_i − B)`（只算主控執行緒、`message.id` 去重）；`R = F·(1+q_b)`；**C 到期 ⇔ `A ≥ R` ∧ `c−B ≥ B/3` ∧ 安全邊界成立（D2）**。不看上下文大小本身——大但很快結束的 session 累積不到 A；對任何未來，總成本不超過事後最優的 2 倍。參數：`B`＝150,000（新鍵 `AUTOSDD_SWITCH_STEADY_CTX_TOKENS`）、`F`＝480,000（既有 `AUTOSDD_SWITCH_FRESH_COST_UNITS`）、`q_b`＝2.0（新鍵 `AUTOSDD_SWITCH_BOUNDARY_Q`；治理值，與 F4 的 `q`＝1 分開——熱邊界的上下文正在被使用，價值高於冷回來時）、`B/3` 寫在 `costmodel`（避免動 `switchplan` 常數集合鎖 AT-CTL-48）、防抖 30 分沿用、模式新鍵 `AUTOSDD_SWITCH_BOUNDARY_MODE=auto｜notify｜off`（`AUTOSDD_SESSION_SWITCH_MODE` 仍是總開關；值域與方向鎖見 TCS §1.1.2：B 下限 1000、q_b 下限 0，兩者環境覆寫只准下修）。列序 G0（無人／off）→ G1（已交棒）→ W（額度牆）→ D（防抖）→ H（硬線，不變）→ **C** → F／F′（冷 F4，不變）→ **C 抑制回覆** → K（保溫）→ Z。`Inputs` 加 `premium`、`hold`、`k1_pending`、`boundary_mode` 四欄（由 `switchfacts` 讀；`boundary_mode` 讀 `AUTOSDD_SWITCH_BOUNDARY_MODE`，非 Windows 一律填 `notify`；`switchplan` 仍是葉模組）；`Action` 值域不新增。**C 列語意（寫死，TCS REQ-AS-02 同文）**：到期條件（`A ≥ R ∧ c−B ≥ B/3`）成立時依序判抑制項：`k1_pending`→`STAY k1_pending`；`hold`→`STAY hold`；`agents>0`→`STAY boundary_drain`；`NODISPATCH`→`STAY boundary_quota`；全無抑制→`SWITCH_NOW boundary`（W 列已先回的 `WAIT_RESET`／`PARK`／`HALT_WEEKLY` 不到 C，reason 沿用）。`SWITCH_NOW` 直接回；抑制決策**先暫存、續評 F／F′**（F4 優先、判準逐字不變——hold／k1 不改冷路行為，與「hold 不影響硬線」同理；此為既有 F4 行為的保留，非新增風險），F／F′ 皆未命中才回暫存的抑制決策，**取代 K 與 Z**（到期被擋的 session 不落到 `keepwarm`／`ok`）。`notify`（總開關或 `boundary_mode`）⇒ 所有 C 列 reason 加既有 `"(notify)"` 字尾；`boundary_mode=off` ⇒ C 列不評（F4／K／Z 照舊）。快取冷熱皆可判 C；`ctx` 或 A 量不到 ⇒ C 列不評（偏續跑）。**硬線 HARD、F4、保溫判準逐字不變。**
 - **D2 安全邊界八條（全部成立才執行 C；條件×掛點矩陣＝TCS §1.1.1，唯一真相源，本節只列條文）**：①互動窗口（非 `AUTOSDD_UNATTENDED`）、模式 auto、守衛未關；②無在飛背景子代理（Stop 讀 payload `background_tasks`、PreToolUse 用 `roster.running`；到期但有在飛代理 ⇒ 不擋、不推回，只附一行提示，最後一支交卷後的下一個派工或 Stop 即成立，不另設 pending 標記）；③無 running 背景 shell（merge／push／ci_wait／realverify 須先結束；依設計掛著的 keepwarm／watch 由推回文案要求先 TaskStop）；④工作樹乾淨或 HEAD 有 `*-wip-preserved`（沿用 spawn 前置）；⑤非已交棒、已過防抖；⑥**無 K=1 待決**（主控最後一則 assistant 文字含 SI 卡核心區標記 `--- 以下不計入核心區 ---` 且其後無真人提示 ⇒ 自動 hold；DEC 只認掌舵者在本視窗親打，轉走即失效）；⑦無 `hold`（`sessionctl hold --why "<≥8 字>"`；到下一則真人提示自動失效或 `--off`；不設時間上限〔2026-11-18 D-2 註記〕；不影響硬線；無人窗口下 rc 4、不寫狀態檔、痕跡 `hold_refused`）；⑧額度判決為 CONTINUE（或量不到；WAIT_RESET／PARK／HALT 交 park／keepwarm，撞牆前換新是白付 F）。
@@ -1419,6 +1427,177 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 **驗收**：RealVerify `RV-SA1`（`tools/lib/realverify/cases/subagent_lean_startup.py`）真跑兩支子代理比對首呼叫上下文（天花板 60000、與內建差 ≥ 15000）；定義檔與派工規則的靜態鎖＝`tools/tests/test_doc_loc_baseline_freshness_r60.py::TestAutosddSpecialistAgentLock`。
 
 **再開症狀**：專職代理首呼叫總上下文 ≥ 6 萬（開場又變重）、`omitClaudeMd` 在新版 Claude Code 失效或更名（RV-SA1 紅）、或專職代理因缺規則重現已被禁止的行為（裸 `cd`、跑全套、寫帳本）。
+
+> 🔴 【2026-12-17 註記】本節「被否決的方案」第二條「調高 watch 門檻（20 萬以上）：治標不治本」的前提（20 萬是成本線）經 §2.24 量測不成立；專職代理本文的「15 萬停手」與 watch「20 萬停掉」一併由 §2.24 取代。開場精簡（`omitClaudeMd`）本身不變、仍有效。
+
+### 2.24 上下文線全面改成本判準：子代理 20 萬停掉、15 萬自停、SendMessage 15 萬、C 列讀價係數（2026-12-17；嚴重度最高；上游＝PRD v2.1 修訂表 v2.1.43〔待 SA 立列〕；OI 待主控配號）
+
+> 量測原始輸出一律在 `D:\tmp\round_20261217_reports\ctx_threshold_review\`（下稱 CTR；腳本 `scan_ctx.py`／`agent_fate.py`／`analyze_ctx.py`／`replay_switch_sub.py`／`session_agents.py` 與其輸出、`wc_*.txt`＝`waste_census` 當回合輸出）。本節數字全部出自那些檔，引用前以同一指令重跑；CTR 是暫存檔，入庫的只有本節摘要。單位＝「該模型 input 單價 × token」加權；表中凡未註明者以現行程式係數（cache_read 0.1）計，註「rc=0.05」者以官方 5.5 世代價目計。
+
+#### 2.24.0 立案與暴露證據（守衛面准入：三取一，三者皆成立）
+
+- **掌舵者原話（2026-12-17，要求列最嚴重、盡速解決）**：「模型有1百萬, 你每次20萬就有Reset, 有時候又沒有善用100萬的優勢, 請把這個問題, 提升至最嚴重, 請盡速解決! … 請檢討context 20萬就切換Sesseion的合理性, 是否應該專注在不要讓Cache過期! … 現在變成25萬就切換, 是否變成自我閹割功能, 本末倒置!」同方向前令＝2026-11-18（§2.19.0），當時只退役了主控 R1，**子代理的同型固定線（§2.18 D1 單支上下文 20 萬）與任務書的 15 萬沒有跟著退役**——這是本案的結構成因。
+- **非構造性逐字稿（今天）**：主控 sid `a830f4cc-948c-445b-b172-70b88b492a3d`，`sessionctl watch` 日誌 `C:\Users\wuwei\AppData\Local\Temp\claude\s\019303965582\scratchpad\watch1.log` 第 1～4 行：`[2026-12-17T09:33:33+08:00] budget：上下文達 200,000：a94db9e537 sonnet｜RV-QW02/09/23/33 E2E 案例實作｜202,008 token`、`WATCH_VERDICT=budget`；處置表 `watch.py:66` 字面「TaskStop（續下去每輪都更貴）＋派新代理接它的 HB」。被停代理 a94db9e537：67 次呼叫、27 分鐘、已付 1,401,618 單位（Sonnet）、task-notification `killed`；接手代理 a08787fc33（Opus）前 38 次呼叫付 513,627 單位（Opus 單價為 Sonnet 2 倍，約合 103 萬 Sonnet 單位）才把上下文重建到 102,770（CTR `session_agents.txt`）。
+- **同型前例（2026-12-09，sid d7a2c6fb）**：watch 日誌 `D:\tmp\round_20261209_reports\watch_d7a2c6fb_wave1b/1c/2b/3/3b/3c.out` 共 6 次 `WATCH_VERDICT=budget`；4 支代理 201,844～220,591 被停（合計 4,994,866 單位）。其中 aed7e5b3a0「OI-011 接手」本身就是 ae49a621ee 的**接手代理**，重建背景後又長到 210,772、**再次被同一條線停掉**——換新代理不但沒省，還把重建成本付了兩次。
+- **主控面**：前一棒主控 3bfd4537 在約 32 萬換手（交接包〈已代決〉末條）；`--replay-switch-boundary` 顯示現行 C 列在 14 天內 18 支主控 session 於 316,490～419,173 到期（CTR `wc_replay_boundary.txt`），與掌舵者感受到的「25 萬／30 萬就切換」一致。
+
+#### 2.24.1 量測結果
+
+**(a) 模型上下文窗（問題 1）**
+
+| 項目 | 結果 | 來源 |
+|---|---|---|
+| 官方窗 | Opus 5.5、Sonnet 5.5、Haiku 5.5、Fable 5.2 皆 **1M**；Haiku 5.5 也是 1M（不需分開處理窗大小） | platform.claude.com `models/haiku-5-5/overview`、`models/sonnet-5-5/overview`（比較表含 Opus 5.5；2026-12-17 查） |
+| 本機逐字稿最大觀測（30 天，無壓縮） | 子代理 Opus 704,337、Sonnet 628,128、Haiku 176,167（只有 20 次呼叫）；主控 Opus 816,486 | CTR `analyze_30d.md` Q1 |
+| autocompact | 30 天全部 4 次都在主控、子代理 0 次：pre＝259,847／255,860（2026-11-18，閒置約 55 分的 harness 壓縮，§2.19.0 M-K2 同型）、422,998（2026-12-05 9d9d3c66，`--switch-metrics` M-K2 判為閒置壓縮）、722,268（814608d1）；流程內最小點仍以 §2.19 D1 的 881,938 為準 | CTR `analyze_30d.md`、`wc_switch_metrics.txt` |
+| 讀價係數 | 官方：快取讀取＝基價 **5%**（Opus 5.5、Sonnet 5.5）、2.5%（Fable 5.x）、10%（其他）；5 分鐘寫 1.25×、1 小時寫 2×、輸出 5×；Sonnet 5.5 無長上下文加價；**Haiku 5.5 分級**：提示 >100,000 token 時所有單價 ×5 | 同上二頁 |
+
+⇒ 子代理與主控在本機都是 1M 窗；20 萬只用到 20%。現行程式 `costmodel.W_CR`／`premium.READ_WEIGHT`／`keepwarm.W_CR`／`wastecensus/reader.W_CR`／`longwait` F2 一律寫死 0.1，對 5.5 世代**高估讀取溢價一倍**。
+
+**(b) 每次呼叫成本依上下文分段（問題 2；14 天，子代理 235 支、主控 32 支；rc=0.05）**
+
+| 段 | 子代理 呼叫數 | 子代理 每呼叫平均 | 主控 呼叫數 | 主控 每呼叫平均 |
+|---|---|---|---|---|
+| 0～10 萬 | 1,702 | 20,382（開場寫入為主） | 15 | 59,350 |
+| 10～15 萬 | 3,531 | 12,274 | 684 | 19,570 |
+| 15～20 萬 | 3,283 | 14,568 | 925 | 15,144 |
+| 20～30 萬 | 2,310 | 18,908 | 1,809 | 18,082 |
+| 30～40 萬 | 752 | 24,523 | 962 | 24,001 |
+| 40～60 萬 | 73 | 26,877 | 284 | 34,155 |
+| 60～85 萬 | — | — | 171 | 39,229 |
+
+（CTR `segment_rc005_14d.md`；rc=0.1 版見 `analyze_14d.md` Q2。）20～30 萬的一次呼叫只比 15～20 萬貴 1.3 倍，而子代理**開場前幾次呼叫**每次 2 萬以上——換新代理是在重付最貴的那一段。
+
+**(c) 子代理越過 20 萬之後（14 天／30 天）**
+
+| 指標 | 14 天 | 30 天 |
+|---|---|---|
+| 峰值越過 20 萬的子代理 | 87 支：21 支被停、**其餘 66 支全部完成** | 248 支：50 支被停、其餘 195 支完成、3 支下場不明 |
+| 越線後剩餘呼叫數 | 中位 24、p75 62、max 128 | 中位 33.5、p75 70、max 291 |
+| 被停子代理已付單位（半成品沉沒成本上界） | 30 支／42,972,645（峰值 ≥19.5 萬者 22 支／38,148,574）＝子代理總量 15.0% | 65 支／152,006,556（≥19.5 萬者 51 支／143,801,494）＝18.7% |
+
+（CTR `analyze_*.md` Q2b、`replay_sub_*.md`；下場＝主控逐字稿 `<task-notification>` 的 status 與 TaskStop 目標，`agent_fate.py`。）越線未被停者完成率 100%（14 天），**沒有「大上下文做不完」的證據**；被停的那些是被線停的，不是自己壞的。
+
+**(d) 換新代理划不划算（ski-rental 重放；`replay_switch_sub.py`；接手後工作上下文 S1＝10 萬，取自今天接手代理 102,770）**
+
+在 20 萬換新：每次呼叫省 rc·(20萬−S1)；代價 R＝接手代理重建背景。R 的實測：純開場長到 10 萬中位 148,826、長到 15 萬中位 482,940（`analyze_14d.md` Q2c）；真實接手含重新推導——今天 513,627 Opus 單位、12-09 aed7e5b3 1,280,912 且又被停。
+
+| rc | R | 打平所需剩餘呼叫 | 14 天 87 支中換新划算 | 14 天淨省合計 |
+|---|---|---|---|---|
+| **0.05（官方）** | 500,000 | 100 | **4／87** | **−27,825,000**（換新反而虧） |
+| 0.05 | 150,000（下界） | 30 | 37／87 | +2,625,000 |
+| 0.1（現行程式） | 500,000 | 50 | 26／87 | −12,150,000 |
+
+上表尚未計入被停代理的半成品損失（14 天 3,815 萬單位上界）與品質損失（接手代理重新推導、重讀）。**結論：子代理 20 萬固定停掉在成本上淨虧，不是省；15 萬更差**（同表 X＝15 萬：rc=0.05、R=50 萬時 0／144 划算，淨 −55,955,000）。
+
+**(e) 主控 C 列（§2.20）在正確讀價下**（`main_c_row_rc_14d.md`；B＝150,000、R＝F·(1+q_b)＝1,440,000）
+
+| 讀價係數 | 到期 session | 到期上下文 | 到期後剩餘呼叫中位 |
+|---|---|---|---|
+| 0.1（現行） | 18／32 | 中位 330,057（316,490～419,173） | 15.5 |
+| **0.05（官方）** | **2／32** | 中位 468,068（399,085～537,051） | 176.5 |
+
+另：校準 F 中位 445,881、B 中位 138,792（`wc_calibrate_switch.txt`，仍以 0.1 計，需依新係數重校）；換手 22 次中手動 20 次（M-K6）。現行 C 列在主控 33 萬上下就換，主因是係數高估一倍，**不是**成本模型本身錯。
+
+**(f) 額度面**：同窗另有 `watch_quota_latched` 53 次、2026-12-09 那一波同時出現 `QUOTA_VERDICT=NODISPATCH`（五小時窗緊）——額度約束是真的。訂閱方案的額度計量是否與價目同比例加權快取讀取，**未查證**（官方文件只寫 API 價目）。
+
+#### 2.24.2 決策（逐條線：現值 → 新判準）
+
+> 原則（回應掌舵者「專注在不要讓 Cache 過期」）：**上下文大小本身永遠不是停或換的理由**；只有三種理由——①快取將冷或已冷時的成本選路（§2.19 F4、保溫，原樣保留）；②熱快取下累積多付的讀價已超過重建代價（ski-rental，總成本不超過事後最優的 2 倍）；③接近模型窗、autocompact 會毀掉上下文的**品質硬線**。額度（五小時窗／週）是獨立的一條軸，由既有額度判決管，不靠上下文線代管。
+
+- **D1 讀價係數依模型（單一家）**：新增純函式 `costmodel.read_weight(model, ctx)`（及同家的 `write_weight`、`price_tier`），係數表照官方價目：Opus 5.5／Sonnet 5.5＝0.05、Fable 5.x／Mythos 5.x＝0.025、Haiku 5.5 提示 >100,000 時整組 ×5、其他或量不到＝0.1（保守，stderr 一次出聲「未知模型」）。所有寫死 0.1 的地方（`costmodel.W_CR`、`premium.READ_WEIGHT`、`keepwarm.W_CR`、`longwait` F2、`wastecensus/reader.W_CR`）改讀這一家；`wastecensus` 可 import `sessionctl.costmodel`（反向仍禁，裁決 A-8）。WHY：同一個係數被抄成 5 份才會一起錯；係數是價目事實，不是治理值。效果（重放）：主控 C 列到期 18→2 支、到期點中位 33 萬→47 萬；保溫上限 n*＝`floor(2c/(2·rc·c+P_fix))` 由約 9～10 升到約 19（快取保得更久，正是掌舵者主軸）。
+- **D2 `AUTOSDD_WATCH_AGENT_CTX_TOKENS`＝200,000（TaskStop）→ 退役**。比照 §2.19 D1 對 R1 的退役方式：出廠值移除；有設值只出聲「已退役」、不生效、不拋（舊 `.env` 不壞）。取而代之兩件：
+  - **D2a 子代理品質硬線 `AUTOSDD_WATCH_AGENT_HARD_CTX_TOKENS`＝700,000（新鍵，只准下修）**：watch 判 `budget` 事件（事件名沿用，語意改為硬線），處置「代理接近模型窗（autocompact 會丟上下文）：TaskStop＋派新代理接它最後的 WIP 提交與報告」。WHY 取 70 萬：1M 窗、主控流程內 autocompact 最小點 881,938；子代理在兩次 watch 輪詢之間實測可再長 20 萬以上（12-09 四支在線上被停時已到 201,844～220,591，30 天另有代理從 20 萬一路長到 70 萬），70 萬留約 18 萬餘裕。30 天母體 486 支子代理中峰值 ≥70 萬者 2 支（704,337、703,245）、≥60 萬者 5 支（CTR `sub_peaks_top.txt`）。
+  - **D2b 子代理租金事件 `rent`（新；只叫醒、不停）**：`A_agent＝Σ_i read_weight(model_i, c_i)·max(0, c_i − S_sub)`（逐呼叫、`message.id` 去重），`A_agent ≥ R_sub·(1+q_sub)` 時 watch 結束並叫醒主控一次，同代理以 `trace_dir()/watch/<sid>.rent.json` 閂鎖（同 §2.19 D4 閂鎖寫法）。新鍵：`AUTOSDD_WATCH_AGENT_STEADY_CTX_TOKENS`＝100,000（S_sub；今天接手代理 102,770）、`AUTOSDD_WATCH_AGENT_REBUILD_UNITS`＝500,000（R_sub；今天 513,627、Q2c 長到 15 萬 482,940）、`AUTOSDD_WATCH_AGENT_Q`＝1.0（q_sub＝半成品與重新推導的品質損失，治理值）。處置文字：「它已多付一次重建成本的讀價。讀它的報告／最後提交：工作已過半或可在 30 次呼叫內收尾 ⇒ 重掛 watch 讓它做完；仍在早期且可切分 ⇒ TaskStop＋拆小重派。預設是讓它做完。」WHY 不直接 TaskStop：剩餘呼叫數事前不可知，只有主控讀得到進度；而 (c) 顯示越線代理完成率 100%。以 rc=0.05 計，S_sub＝10 萬、門檻 100 萬單位約等於「在 30 萬上下再跑 100 次呼叫」，14 天母體不會觸發——這是刻意的：成本上它本來就不該觸發。
+  - 事件先後改為 handed_over ＞ quota ＞ budget（硬線）＞ stall ＞ overrun ＞ **rent** ＞ resume ＞ keepwarm ＞ cap ＞ idle（額度永遠優先；rent 排在 overrun 之後，因牆鐘超時已含更強的訊號）。
+- **D3 專職代理本文「到 15 萬就停手」→ 改「檢查點，不停手」**：`.claude/agents/autosdd-specialist.md` 上下文預算段改為：每跨過 15 萬、30 萬、45 萬……先把 WIP 提交到自己的分支（訊息標 wip）並把已做／未做追加到報告，然後**繼續做**；到 60 萬（低於 D2a 硬線 10 萬，留給交卷本身）才收尾交卷。仍保留省上下文的讀檔習慣（大檔 Grep 後取段、不整讀 JSONL）——那條是品質與速度規則，不是成本線（§2.23 量測：開場固定量才是大頭）。WHY：檢查點讓被停或猝死時半成品可接（解掉 (c) 的沉沒成本），又不切斷需要上下文的工作。**`.claude/**` 由主控親套。**
+- **D4 主控任務書手寫「15 萬內停手」→ 刪除**：任務書不再寫上下文數字，改一句「上下文規則依專職代理本文（檢查點制）」。WHY：手寫數字是第二份真相源，正是 20 萬線退役後還會殘留的原因。記憶條目「子代理成本＝上下文×呼叫數：上限 ≤20 萬」（2026-11-28）改寫為「成本＝Σ 每呼叫讀價；換新只有在累積多付超過重建代價時才划算；見 ADR-XPLAT-004 §2.24」（主控處理）。
+- **D5 `AUTOSDD_RESUME_AGENT_TOKENS`＝150,000（SendMessage 冷代理阻斷）→ 改成本判準**：`roster.resume_gate` 現況＝互動熱放行、互動冷 ≥15 萬擋（可帶 `續棒理由：` 放行）、無人窗口 ≥15 萬不論冷熱一律擋（`roster.py:357-398`）。改為先判冷熱（`cachestate`，子代理 5 分鐘）：**熱 ⇒ 一律放行，互動與無人窗口一致**（只付讀價；無人窗口擋熱代理沒有成本依據）；**冷 ⇒ `W_CC5·c > R_sub·(1+q_sub)` 才阻斷**（出廠值下約 c > 800,000；鍵語意改為「冷續棒臨界上下文」，出廠值由公式導出、env 只准下修）。WHY：冷續一支 30 萬代理要重寫 37.5 萬單位，仍低於換新代理的 50 萬重建＋品質損失。**跨 session 的舊代理一律不續**（交接包硬規則一）維持——那是「代理握有過期的工作樹狀態」的品質問題，不是成本線，本節不動。
+- **D6 `AUTOSDD_SWITCH_STEADY_CTX_TOKENS`＝150,000（主控 C 列 B）→ 值不變，累積器改用 D1 係數**：B 實測中位 138,792，數值站得住；錯在 `premium.READ_WEIGHT` 寫死 0.1。F（`AUTOSDD_SWITCH_FRESH_COST_UNITS`）須以新係數重校（`--calibrate-switch` 改讀 D1 後重跑；重校前沿用 480,000）。q_b＝2.0、hold、安全邊界八條、防抖全不變。
+- **D7 `AUTOSDD_SWITCH_HARD_CTX_TOKENS`＝850,000 → 不變**（低於流程內 autocompact 最小點 881,938；仍是唯一的主控大小線，屬品質硬線）。`AUTOSDD_KEEPWARM_MIN_CTX_TOKENS`＝30,000 不變。
+- **D8 主控快取 1 小時、子代理 5 分鐘的差異**：只表現在 D1 的寫入係數（主控 `W_CC1`＝2.0、子代理 `W_CC5`＝1.25）與冷熱判準（`cachestate`），不另設線。實測 14 天主控寫入 100% 走 1h 層、子代理 0%（`analyze_14d.md` Q2d）。子代理長等待仍走 `runlong`／`waitfor`（§2.19 D5），F2 分段上限改讀 D1 係數。
+- **D9 額度約束（問題 4）——成本判準不放寬任何額度閘**：①watch 事件先後 quota 永遠最先（D2）；②配速床、park、HALT、`NODISPATCH` 擋派工全部原樣；③單支牆鐘 `overrun`（`wall_min`）原樣，仍是失控代理的第一道閘；④ski-rental 保證每支代理多付不超過重建代價的 (1+q_sub) 倍；⑤新量測 M-CT5「額度計量權重」（見 D10）：以 `quota_burn.jsonl` 的五小時百分比增量對同窗加權單位做回歸，比較 rc＝0.05 與 0.1 兩組係數的擬合度；若訂閱額度實際以較高權重計讀取，係數表加「額度模式」欄、以量測值為準（再開條件，見 2.24.5）。
+- **D10 量測（不碰守衛面）**：`waste_census --agent-rent-metrics`（新）出 M-CT1 被 budget／rent 停掉的子代理件數與已付單位、M-CT2 接手代理重建成本 R_sub 校準（同描述或任務書指向前代理 HB 者配對）、M-CT3 越線後剩餘呼叫分佈、M-CT4 rent 重放（本節 (d) 表）、M-CT5 額度權重回歸；判準住 `tools/lib/wastecensus/agent_rent.py`。`reader.py` 改讀 D1 係數後，M-K1～M-K9、M-SW1～5 的金標需同 commit 重算（凍結 fixture 的期望值會動）。
+
+#### 2.24.3 已否決
+
+- **X52 把 20 萬調高到 40 萬／50 萬（只改數字）**：仍是大小線，不看剩餘壽命；同母體重放 X＝30 萬時 rc=0.05、R=50 萬也只有 6／27 換新划算（`replay_sub_14d.md`），一樣淨虧；掌舵者 2026-11-18 已否決固定上下文線（§2.20.3 X50）。
+- **X53 watch 不設任何上下文閘、全靠牆鐘**：失去 autocompact 前的品質防線（30 天有 2 支子代理到 70 萬以上）；D2a 硬線成本為零（幾乎不觸發）而保護是真的。
+- **X54 rent 到期直接 TaskStop（純 ski-rental 自動化）**：剩餘呼叫數事前不可知、進度只有主控讀得到；(c) 顯示越線未被停者 100% 完成，自動停掉的期望損失大於多付的讀價。
+- **X55 只改係數、不退役 20 萬線**：20 萬線是大小線，與係數無關；係數改了它照樣在 20 萬停掉代理。
+- **X56 降低開場以外的讀檔（強化讀檔預算散文）**：§2.23 已處理開場；工作中讀檔是任務需要的上下文，限制它就是掌舵者說的「自我閹割」。
+
+#### 2.24.4 誠實劃界
+
+- R_sub、S_sub、q_sub 是**小樣本**：R_sub 只有今天一對（513,627，接手者是 Opus、被停者是 Sonnet，跨模型）與 12-09 一對（接手者又被停，只能給下界 1,280,912）；以 M-CT2 上線 14 天後重校，未重校前出廠值是推估。
+- 「越線未被停者 100% 完成」只量了**完成**，沒量完成品質（是否被 QA 退件）；品質損失係數 q_sub、q_b 是治理值。
+- 訂閱額度是否照價目比例計讀取：未查證（D9 ⑤ 量測）。Haiku 分級價在 Claude Code 訂閱下如何計：未查證；Haiku 30 天只 20 次子代理呼叫，影響可忽略。
+- 子代理會不會被 harness autocompact、在哪一點：30 天 0 次、未查證；D2a 70 萬以主控的 881,938 類推。
+- 單位是 API 價目加權推估，不是帳單；跨模型（Opus vs Sonnet）比較需乘單價比（Opus 5.5／Sonnet 5.5＝2）。
+- 本 Architect 棒自身即在 1M 窗內工作、未設停手線（任務書授權），作為本決策的 dogfooding 樣本之一。
+
+#### 2.24.5 指標、撤回門檻（觀察期 14 天；入口 `python tools/probe/waste_census.py --agent-rent-metrics --switch-metrics --since-days 14`）
+
+| 指標 | 基線（本節） | 目標 |
+|---|---|---|
+| M-CT1 被上下文線停掉的子代理 | 14 天 21 支／3,815 萬單位（≥19.5 萬） | 硬線停 ≤1 支；rent 叫醒後主控 TaskStop 者另列 |
+| 子代理越線（20 萬）完成率 | 66／87（含被停者） | ≥ 95% |
+| 主控 C 列到期點中位 | 330,057（rc 0.1） | ≥ 45 萬（rc 依 D1） |
+| 主控手動換手占比（M-K6） | 20／22 | 不升 |
+| 額度：五小時窗 NODISPATCH 次數、週額度百分比斜率 | 現值以 `--pace-metrics` 量 | 不升；升則再開 |
+
+撤回／再開：M-CT5 顯示訂閱額度以 ≥0.1 權重計讀取 ⇒ 係數表改額度模式並重放；任一子代理在 D2a 硬線前被 harness autocompact ⇒ 硬線下修；越線代理 QA 退件率顯著高於未越線者 ⇒ 重評 q_sub 並考慮 rent 處置改預設停。
+
+#### 2.24.6 給 SA：PRD v2.1 §16.5 (i) 修訂需求清單（修訂表 v2.1.43 列＋§16.6 結案格）
+
+1. 原則條：「上下文大小不是停或換的理由；只有快取成本選路、累積多付超過重建代價、模型窗品質硬線三種」適用於主控與子代理（目前只寫主控，§2.19 D1）。
+2. 讀價係數是價目事實、依模型取值、單一家；列出 5.5 世代係數與 Haiku 分級。
+3. 子代理：退役固定上下文停線；新增品質硬線（只准下修）與租金叫醒（不停）；事件先後中額度永遠最先。
+4. SendMessage 續棒：熱一律放行、冷依成本；跨 session 舊代理不續（品質，維持）。
+5. 子代理自律：檢查點制（每 15 萬提交 WIP＋追加報告，繼續做；60 萬收尾）；主控任務書不得手寫上下文數字。
+6. 額度不變式：成本判準不得放寬任何額度閘；新增額度權重量測與再開條件。
+7. 需求追溯：掌舵者 2026-11-18、2026-12-17 原話；暴露證據＝2.24.0 三組。
+
+#### 2.24.7 給 SD：TCS 骨架（建議新契約 `docs/03_testing/contracts/TCS-CtxThreshold-20261217.md`；或併入 TCS-AutoSwitch 新章，SD 依編號制決定）
+
+- **REQ-CT-01** `read_weight` 係數表與官方價目一致（每個模型家族一列、Haiku >100k 分級、未知模型 0.1＋出聲）；**AT** 表驅動逐列斷言。
+- **REQ-CT-02** 寫死 0.1 的五處全部改讀單一家；**AT** 靜態鎖：`tools/lib/**` 不得再出現讀價常數字面（白名單＝costmodel 係數表）。
+- **REQ-CT-03** `AUTOSDD_WATCH_AGENT_CTX_TOKENS` 退役：設值只出聲不生效；**AT** 設 150000 時 202,008 的代理不觸發 budget。
+- **REQ-CT-04** 子代理硬線 `budget`：≥ `WATCH_AGENT_HARD_CTX_TOKENS` 觸發、只准下修；**AT** 699,999 不觸發／700,000 觸發／env 設 900,000 退出廠值。
+- **REQ-CT-05** `rent`：A_agent 公式、閂鎖一次、量不到不判、處置字面「預設讓它做完」；**AT** 合成逐字稿跨門檻前後、同代理第二次不觸發、不同代理各觸發一次。
+- **REQ-CT-06** 事件先後（quota 最先、rent 在 overrun 之後）；**AT** 同輪多事件並存。
+- **REQ-CT-07** resume_gate：熱放行、冷依 `W_CC5·c > R_sub(1+q_sub)`；**AT** 熱 600k 放行、冷 300k 放行、冷 850k 擋（無人窗口 rc 2）。
+- **REQ-CT-08** C 列累積器用 D1 係數（Opus 主控 0.05）；**AT** 同一逐字稿 rc 0.1／0.05 到期點不同；凍結 fixture 金標重算。
+- **REQ-CT-09** 保溫 n* 與 F2 分段上限用 D1 係數；**AT** c＝30 萬時 n* 隨係數變化。
+- **REQ-CT-10** 量測 M-CT1～M-CT5；**AT** 對凍結母體快照斷言本節 (c)(d) 表。
+- **E2E-CT-01**（RealVerify，真 `claude -p` 子代理＋真背景 watch）：子代理上下文長過 20 萬（沙盒讀大檔撐上去），watch **不**出 `budget`、代理完成交卷。
+- **E2E-CT-02** 同上以 `--ctx-max` 下修到硬線替身（例 120,000）⇒ 出 `budget` 且處置字面為硬線版。
+- **E2E-CT-03** rent 替身參數（R_sub 調小）⇒ `WATCH_VERDICT=rent`、閂鎖檔存在、重掛後不再觸發。
+- **E2E-CT-04** 真 SendMessage：熱代理放行；冷代理（等 >5 分）小上下文放行（PreToolUse 真 hook）。
+- **E2E-CT-05** 專職代理檢查點：沙盒任務跨 15 萬時出現 wip 提交與報告追加、且繼續工作（逐字稿重放判）。
+- **E2E-CT-06** 舊 env 設 `AUTOSDD_WATCH_AGENT_CTX_TOKENS=200000` ⇒ stderr「已退役」、行為同未設。
+- **E2E-CT-07** 真逐字稿重放：14 天母體在新判準下 M-CT1 由 21 降至 ≤1。
+- **E2E-CT-08** 額度優先：quota 與 rent 同輪成立 ⇒ 只出 quota。
+
+#### 2.24.8 工作包與鎖持有面（鐵律七；代理分支一律 `python tools/autopilot.py merge --branch <分支>`）
+
+| 序 | WP | 要動的檔 | 鎖持有面（常數／史料／消費端） | 守衛面 |
+|---|---|---|---|---|
+| ① | **CT-0 量測**（D10） | `tools/lib/wastecensus/{reader,agent_rent(新)}.py`、`tools/probe/waste_census.py`、`tools/tests/test_waste_census_*`、凍結 fixture 金標 | 常數＝reader 係數（改讀 D1，故**在 CT-1 之後**）；消費端＝所有 M-K／M-SW 金標 | 否 |
+| ② | **CT-1 係數單一家＋env**（D1、D5 鍵、D6、D8、D2 新鍵與退役） | `tools/lib/sessionctl/{costmodel,premium,keepwarm,longwait,roster}.py`、`tools/lib/quota_policy_env.py`（ENV_SPEC：退役 1 鍵、新增 4 鍵、RESUME 鍵改語意）、`.env.example` 重生 | 常數＝`costmodel` 係數表（唯一家）、ENV_SPEC；史料＝§2.19／§2.20、TCS-SessionSwitch（n*、F2 數值）、TCS-AutoSwitch（REQ-AS-01 A 公式）；消費端＝C 列、keepwarm、forward／park 文案、resume_gate。**先做** | **是**（`sessionctl/**`） |
+| ③ | **CT-2 watch**（D2a／D2b／事件先後） | `tools/lib/sessionctl/{watch,watch_wake}.py`、`tools/tests/test_sessionctl_watch*.py`、`tools/lib/realverify/cases/`（現有 watch budget 案例改硬線替身） | 常數＝`watch.ORDER`、`DISPOSAL`、`Cfg.ctx_max`（測試釘 200000 的鎖要同 commit 改）；史料＝§2.18 D1、根 CLAUDE.md 處置表；消費端＝RealVerify watch 案例。CT-1 之後 | **是** |
+| ④ | **CT-3 文件與守衛面**（D3、D4） | `.claude/agents/autosdd-specialist.md`（主控親套）、根 `CLAUDE.md`〈派工模型〉〈機械守衛總表〉sessionctl watch 列、`tools/tests/test_doc_loc_baseline_freshness_r60.py::TestAutosddSpecialistAgentLock`（若斷言 15 萬字樣）、PRD v2.1.43、TCS | 史料面全部；單人收尾窗口 | 是（`.claude/**`、CLAUDE.md） |
+| ⑤ | **CT-4 QA**：獨立審查＋E2E-CT-01～08 入帳 | `tools/lib/realverify/`、`docs/06_quality/RealVerify_Result_Ledger.md`（主控寫） | 讀守衛面、不寫 | 否 |
+
+順序 CT-1 → CT-2 → CT-0 → CT-3 → CT-4（CT-0 與 CT-2 檔案不交集，CT-1 合入後可並行）。`tools/tests` 新增檔動前綴計數鎖、棘輪重釘、compat-ci paths 在同一 commit 收齊。
+
+#### 2.24.9 需同步的文件與設定（主控處理）
+
+- 根 `CLAUDE.md`：第 69 行〈派工模型〉（專職代理說明，加「上下文規則＝檢查點制」）；第 89 行〈機械守衛總表〉`sessionctl_guard.py`／watch 處置相關敘述；第 176 行〈何時該換〉補「子代理同理：大小不是停的理由（§2.24）」。
+- `.claude/agents/autosdd-specialist.md` 第 28 行（15 萬停手／watch 20 萬）→ D3 文字。
+- 記憶：2026-11-28「子代理成本＝上下文×呼叫數：上限 ≤20 萬」→ D4 改寫；派工任務書範本刪「15 萬內停手」。
+- `env.shared`／`.env`：若設了 `AUTOSDD_WATCH_AGENT_CTX_TOKENS` 或 `AUTOSDD_RESUME_AGENT_TOKENS` 請刪（前者退役、後者改語意）；新四鍵不必設（出廠值即決策值）。
+- ADR 本檔：§2.18.1 D1、§2.13（D6 閘，第 649 行附近）、§2.19.1 D3／D5、§2.20.1 D1、§2.23 已就地加註指向本節。
 
 ## 3. 被否決的方案（各記為何否決）
 
