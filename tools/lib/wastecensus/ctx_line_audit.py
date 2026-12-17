@@ -2,7 +2,8 @@
 
 `tools/lib/**/*.py` 以 AST 掃描：任何名稱（`W_CR`、`READ_WEIGHT`、`RC`、`READ_W*`…）被賦以讀價數值
 字面（0.1／0.05／0.025），或算式含「`0.1 *`／`* 0.1`」且另一運算元是上下文量（`c`、`ctx`、`cr`…）
-的讀價用法，一律列為違規；白名單只有 `sessionctl/costmodel.py` 的〔係數表區塊 起／止〕之間。
+的讀價用法，一律列為違規；白名單只有 `tools/lib/claude_price_weights.py` 的
+〔係數表區塊 起／止〕之間。
 本檔只有純函式、只讀檔、不 import sessionctl（量測套件不得反向依賴守衛碼）；固定上下文線盤點
 （`--ctx-line-audit` 的其餘部分）由 CT-0 在本檔擴充。
 """
@@ -15,7 +16,7 @@ from pathlib import Path
 READ_PRICE_LITERALS = (0.1, 0.05, 0.025)
 _NAME_RE = re.compile(r"^(W_CR|READ_WEIGHT|RC|READ_W\w*)$")
 _CTX_RE = re.compile(r"^(c|ctx|cr|ctx_tokens|cache_read\w*|read_tokens?)$", re.IGNORECASE)
-_ALLOWED_FILE = "sessionctl/costmodel.py"
+_ALLOWED_FILE = "claude_price_weights.py"
 _BLOCK_BEGIN, _BLOCK_END = "〔係數表區塊 起〕", "〔係數表區塊 止〕"
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from lib.sessionctl.costmodel import read_weight
+from lib.claude_price_weights import read_weight
 
 from .reader import W_CC1, W_CC5, W_IN, W_OUT, Turn
 

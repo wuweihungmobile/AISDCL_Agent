@@ -20,7 +20,7 @@ import statistics
 import time
 from datetime import datetime
 
-from lib.sessionctl.costmodel import read_weight
+from lib.claude_price_weights import read_weight
 
 from . import sections_wall as sw
 from .annotate import read_rate, units

@@ -16,70 +16,19 @@ import math
 import os
 import sys
 
-#: 寫入加權（各世代同值：5 分鐘層 1.25、1 小時層 2.0；以基價 input＝1.0 為單位）。
-W_CC1, W_CC5 = 2.0, 1.25
-
-# ───────────────────────────────────────── 讀價係數表（唯一的家；OI-20261217-017、ADR §2.24 D1）
-# 快取讀取價依模型：Opus／Sonnet 5.5＝基價 5%、Fable／Mythos 5.x＝2.5%、其餘 10%（官方價目）。
-# 全專案只准從 `read_weight`／`write_weight`／`price_tier` 取讀價；`tools/lib/**` 其他處不得再
-# 寫讀價字面（靜態鎖＝`wastecensus/ctx_line_audit.coefficient_literals`，白名單只有本區塊）。
-# 〔係數表區塊 起〕
-_READ_FAMILIES = (("opus-5-5", 0.05), ("sonnet-5-5", 0.05), ("fable-5", 0.025),
-                  ("mythos-5", 0.025), ("haiku-5-5", 0.1))
-_READ_DEFAULT = 0.1      # 其他／量不到的模型（含舊世代 4.x 的 10%）
-_LEGACY_FAMILIES = ("opus-4", "sonnet-4", "haiku-4", "opus-3", "sonnet-3", "haiku-3")
-_TIER_FAMILIES = ("haiku-5-5",)   # 提示 > 100,000 tokens 時整組單價 ×5
-_TIER_THRESHOLD, _TIER_MULTIPLIER = 100_000, 5
-_TTL_WRITE = {"5m": W_CC5, "1h": W_CC1}
-#: 額度面（`qw_calc.p_of`）的讀取權重：與成本面 `read_weight` **分開的具名來源**，維持 0.1
-#: （TCS-CtxThreshold §9 C 主控裁決②；M-CT5 量到訂閱額度照價目比例計時再開）。
-QUOTA_READ_WEIGHT = 0.1
-# 〔係數表區塊 止〕
-SYNTHETIC_MODEL = "<synthetic>"
-_warned_unknown: list[bool] = []
-
-
-def _family(model) -> str:
-    return str(model or "").strip().lower().replace(".", "-").replace("_", "-")
-
-
-def _unknown_once(model) -> None:
-    if _warned_unknown:
-        return
-    _warned_unknown.append(True)
-    shown = repr(str(model)) if str(model or "").strip() else "（量不到模型名）"
-    print(f"⚠️ 未知模型 {shown}：讀價係數取 {_READ_DEFAULT}（每行程只出聲一次；"
-          "新模型請補 costmodel 係數表）", file=sys.stderr)
-
-
-def price_tier(model, ctx) -> int:
-    """Haiku 5.5 提示 > 100,000 tokens 時整組單價 ×5（回 5），其餘一律 1。"""
-    fam = _family(model)
-    big = ctx is not None and ctx > _TIER_THRESHOLD
-    return _TIER_MULTIPLIER if big and any(t in fam for t in _TIER_FAMILIES) else 1
-
-
-def read_weight(model, ctx=None) -> float:
-    """快取讀取的加權係數（以該模型 tier-1 input 單價為單位，**已含** `price_tier` 乘數）。
-    `<synthetic>`＝0（不計）；未知或量不到＝0.1 並每行程出聲一次。"""
-    fam = _family(model)
-    if str(model or "") == SYNTHETIC_MODEL:
-        return 0.0
-    for key, weight in _READ_FAMILIES:
-        if key in fam:
-            return weight * price_tier(model, ctx)
-    if not any(key in fam for key in _LEGACY_FAMILIES):
-        _unknown_once(model)
-    return _READ_DEFAULT
-
-
-def write_weight(model, ctx=None, ttl: str = "5m") -> float:
-    """快取寫入的加權係數：5 分鐘層 1.25／1 小時層 2.0，已含 `price_tier` 乘數。"""
-    if ttl not in _TTL_WRITE:
-        raise ValueError(f"ttl 必須是 {sorted(_TTL_WRITE)}：{ttl!r}")
-    if str(model or "") == SYNTHETIC_MODEL:
-        return 0.0
-    return _TTL_WRITE[ttl] * price_tier(model, ctx)
+# 讀寫價目係數的唯一的家＝`tools/lib/claude_price_weights.py`（扁平單檔，wastecensus 也直接取用，
+# 不越界 import 本套件；OI-20261217-017、ADR §2.24 D1）。本模組沿用既有名稱轉出，呼叫端不變。
+from lib.claude_price_weights import (  # noqa: F401 — 轉出供 sessionctl 既有呼叫端與測試沿用
+    _READ_DEFAULT,
+    QUOTA_READ_WEIGHT,
+    SYNTHETIC_MODEL,
+    W_CC1,
+    W_CC5,
+    _warned_unknown,
+    price_tier,
+    read_weight,
+    write_weight,
+)
 
 FRESH_COST_KEY = "AUTOSDD_SWITCH_FRESH_COST_UNITS"
 VALUE_Q_KEY = "AUTOSDD_SWITCH_CONTEXT_VALUE_Q"

@@ -234,7 +234,8 @@ class EnvSurfaceTest(unittest.TestCase):
     def test_at_ct_29_env_example_is_fresh_and_lists_the_new_keys(self) -> None:
         text = (_REPO_ROOT / ".env.example").read_text(encoding="utf-8")
         self.assertEqual(Q.env_example_problems(text), [])
-        self.assertNotIn("AUTOSDD_WATCH_AGENT_CTX_TOKENS", text)
+        retired = "AUTOSDD_WATCH_AGENT_CTX_TOKENS"
+        self.assertEqual([ln for ln in text.splitlines() if retired in ln], [])
         for key in ("AUTOSDD_WATCH_AGENT_HARD_CTX_TOKENS", "AUTOSDD_WATCH_AGENT_STEADY_CTX_TOKENS",
                     "AUTOSDD_WATCH_AGENT_REBUILD_UNITS", "AUTOSDD_WATCH_AGENT_Q"):
             self.assertIn(key + "=", text)
