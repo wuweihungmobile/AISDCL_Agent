@@ -1616,7 +1616,11 @@ jobs:
     # 不削弱保護：某片測試失敗 ⇒ 聚合為 failure、彙總照跑（缺紀錄照樣判紅）。
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.macos-unittests.result != 'cancelled' }}
     needs: macos-unittests
-    runs-on: macos-latest
+    # WHY ubuntu-latest（OI-20261217-016）：本 job 只做收集＋合併 JSON 紀錄（shard_census.py 為純
+    # Python、無 macOS 專屬依賴；Windows 版跑 windows-latest、root-infra 版跑 ubuntu-latest 可對照）。
+    # 2026-12-16 run 49914159340：三分片全綠，但彙總 job 在稀缺的 macOS runner 排隊 15 分鐘被
+    # cancelled ⇒ 整支 workflow 紅。macOS 的覆蓋價值全在分片 job；彙總不綁稀缺 runner。
+    runs-on: ubuntu-latest
     # 為何存在：分片 runner 把三項全集級判準延後，本 job 把各片紀錄合併後用與未分片時同一組
     # 函式判，並先驗分片機制本身（缺片／切分摘要不符／交集／聯集≠全集一律紅）。
     timeout-minutes: 15

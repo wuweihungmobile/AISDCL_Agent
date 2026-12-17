@@ -1224,10 +1224,6 @@ _ACT_NO_LOCAL_RUNNER_JOBS: dict[str, str] = {
         "runs-on=macos-latest —— 同上（OI-20261208-015：tools/tests 分片 matrix）。"
         "替代＝mac 真機直接跑 python3 tools/run_root_unittests.py（不設 AUTOSDD_TEST_SHARD＝全集）"
     ),
-    "macos-compat-ci.yml::macos-unittests-census": (
-        "runs-on=macos-latest —— 同上（OI-20261208-015：分片彙總）。"
-        "替代＝本機全集單跑 run_root_unittests.py 本身就判全集級 skip 判準，無分片紀錄可合併"
-    ),
     "windows-compat-ci.yml::windows-smoke": (
         "runs-on=windows-latest —— act 只起 Linux 容器，Windows runner 無此通道。"
         "替代＝Windows 真機直接跑 tools/windows_smoke_local.ps1"
