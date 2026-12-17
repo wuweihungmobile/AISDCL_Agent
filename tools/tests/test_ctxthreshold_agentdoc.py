@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import unittest
 
-from test_doc_loc_baseline_freshness_r60 import TestAutosddSpecialistAgentLock as _Lock
+import test_doc_loc_baseline_freshness_r60 as _r60
 
 _STOP_PHRASE = re.compile(r"\d+\s*萬[^。\n]{0,12}停手")
 _RULE_SENTENCE = "上下文規則依專職代理本文（檢查點制）"
@@ -18,7 +18,8 @@ _RULE_SENTENCE = "上下文規則依專職代理本文（檢查點制）"
 
 def _texts() -> tuple[str, str]:
     """(專職代理定義檔全文, 根規則檔全文)；路徑與讀法借既有鎖的 `_live`，不另抄一份路徑。"""
-    return _Lock("test_the_live_definition_and_dispatch_rule_are_intact")._live()
+    lock_cls = _r60.TestAutosddSpecialistAgentLock
+    return lock_cls("test_the_live_definition_and_dispatch_rule_are_intact")._live()
 
 
 def _dispatch_section(root_md: str) -> str:
@@ -62,8 +63,9 @@ class AgentLockMutationTest(unittest.TestCase):
     """AT-CT-48：TestAutosddSpecialistAgentLock 換鍵（15 萬→檢查點）後鎖力不降。"""
 
     def test_at_ct_48_each_mutation_still_turns_the_lock_red(self) -> None:
-        """WHY：換鍵若讓某個突變不再轉紅，鎖就名存實亡；這裡獨立重跑 name／body／root_md 三種突變。"""
-        lock = _Lock
+        """WHY：換鍵若讓某個突變不再轉紅，鎖就名存實亡；
+        這裡獨立重跑 name／body／root_md 三種突變。"""
+        lock = _r60.TestAutosddSpecialistAgentLock
         probe = lock("test_the_live_definition_and_dispatch_rule_are_intact")
         text, root_md = _texts()
         self.assertEqual(probe._defects(text, root_md), [])

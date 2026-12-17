@@ -1,7 +1,8 @@
 """CT-0 量測與盤點驗收（TCS-CtxThreshold §3.4 D 組＋AT-CT-47；REQ-CT-10／11／12／15）。
 
-期望值一律對**凍結 fixture** 斷言（`fixtures/ctxthreshold/agent_population_20261217.json`＝2026-12-17 對
-近 14 天本機子代理逐字稿一次傾印；`fixtures/autoswitch/` 金標＝補上 model 欄後以新讀價重算），不隨
+期望值一律對**凍結 fixture** 斷言（`fixtures/ctxthreshold/agent_population_20261217.json`
+＝2026-12-17 對近 14 天本機子代理逐字稿一次傾印；
+`fixtures/autoswitch/` 金標＝補上 model 欄後以新讀價重算），不隨
 14 天窗口漂移。與 ADR §2.24.1 的差異（窗口錨不同，不為湊數改口徑）：
 
     越線子代理 87→89；被停 21→21；完成 66→67（另 1 支下場不明）；越線後剩餘呼叫中位 24→23、
@@ -88,7 +89,8 @@ class FrozenAgentPopulationTest(unittest.TestCase):
         self.assertLessEqual(new["value"], 1)
 
     def test_at_ct_36_positive_control_hard_line_and_rent_are_counted(self) -> None:
-        """WHY：上一案若重放函式恆回 0 也會綠；植入「峰值 700,000」與「rent 叫醒後被停」各一支必須被數到。"""
+        """WHY：上一案若重放函式恆回 0 也會綠；
+        植入「峰值 700,000」與「rent 叫醒後被停」各一支必須被數到。"""
         pop = _pop([_agent(peak=700_000, after_hard=0, units=123.0),
                     _agent(rent_units=1_000_000.0, outcome="killed"),
                     _agent(rent_units=999_999.0, outcome="killed")])
@@ -97,7 +99,8 @@ class FrozenAgentPopulationTest(unittest.TestCase):
         self.assertEqual((new["rent_wakes"], new["rent_then_killed"], new["value"]), (1, 1, 2))
 
     def test_at_ct_38_remaining_calls_distribution_on_frozen_population(self) -> None:
-        """WHY：越線後剩餘呼叫分佈決定 rent 是否「來得及」；ADR 中位 24／p75 62／max 128，快照 23／61／127。"""
+        """WHY：越線後剩餘呼叫分佈決定 rent 是否「來得及」；
+        ADR 中位 24／p75 62／max 128，快照 23／61／127。"""
         ct3 = agent_rent.metrics(_snapshot())["ct3"]
         self.assertEqual((ct3["n"], ct3["median"], ct3["p75"], ct3["max"]), (89, 23, 61, 127))
 
@@ -130,7 +133,8 @@ class RentReplayTableTest(unittest.TestCase):
             self.assertEqual(rows[key]["n"], 87)
 
     def test_at_ct_37_on_frozen_population_table(self) -> None:
-        """WHY：真快照上的表要與 `--agent-rent-metrics` 輸出一致，且 rc＝0.05、R＝500,000 仍是虧的。"""
+        """WHY：真快照上的表要與 `--agent-rent-metrics` 輸出一致，
+        且 rc＝0.05、R＝500,000 仍是虧的。"""
         rows = {(r["rc"], r["R"]): r for r in agent_rent.metrics(_snapshot())["ct4"]}
         self.assertEqual((rows[(0.05, 500_000)]["gain"], rows[(0.05, 500_000)]["net"]),
                          (4, -28_780_000))
@@ -168,7 +172,8 @@ class QuotaWeightFitTest(unittest.TestCase):
         return burn, turns
 
     def test_at_ct_39_regression_leans_to_the_generating_weight(self) -> None:
-        """WHY：額度是否照價目比例計讀取是 M-CT5 要回答的問題；已知用 0.1 生成就必須偏向 0.1，用 0.05
+        """WHY：額度是否照價目比例計讀取是 M-CT5 要回答的問題；
+        已知用 0.1 生成就必須偏向 0.1，用 0.05
         生成就偏向 0.05（MU-CT-30：回歸恆回 0.05 必紅），且解出的有效讀價貼近生成值。"""
         for weight in (0.1, 0.05):
             burn, turns = self._series(weight)
@@ -200,7 +205,8 @@ class CoeffLinesTest(unittest.TestCase):
     """AT-CT-40：每個見到的模型一行 COEFF。"""
 
     def setUp(self) -> None:
-        claude_price_weights._warned_unknown.clear()  # noqa: SLF001 — 每行程一次的旗標，測試要能重置
+        # 每行程一次的旗標，測試要能重置
+        claude_price_weights._warned_unknown.clear()  # noqa: SLF001
         self.addCleanup(claude_price_weights._warned_unknown.clear)  # noqa: SLF001
 
     def test_at_ct_40_one_coeff_line_per_model(self) -> None:
@@ -254,7 +260,7 @@ class RecalculatedGoldTest(unittest.TestCase):
         self.assertEqual(rc, 0, msg=err)
         return out
 
-    def test_at_ct_41_switch_metrics_equal_the_recalculated_gold_and_not_the_old_values(self) -> None:
+    def test_at_ct_41_switch_metrics_equal_recalculated_gold_not_old_values(self) -> None:
         """WHY：快照原本沒有 model 欄，讀價一律落 0.1，金標等於沒重算；補欄後 M-K5／M-K6 的單位
         應整批下降（舊 38,979,216／545,435 不得再出現）。"""
         gold = json.loads((_FX / "autoswitch" / "population-20261205.golden.json")
@@ -325,7 +331,8 @@ class CtxLineAuditTest(unittest.TestCase):
             agents.mkdir(parents=True)
             (agents / "x.md").write_text("# x\n- 到 15 萬就停手\n", encoding="utf-8")
             (root / "CLAUDE.md").write_text(
-                "## 派工模型\n- 超過 20 萬 token 就換 session\n## 其他\n- 到 30 萬就停手（不在派工段）\n",
+                "## 派工模型\n- 超過 20 萬 token 就換 session\n## 其他\n"
+                "- 到 30 萬就停手（不在派工段）\n",
                 encoding="utf-8")
             got = ctx_line_audit.audit(root)["violations"]
         text = "\n".join(got)
@@ -384,7 +391,8 @@ class ObserveVerdictTest(unittest.TestCase):
         """WHY：末行格式固定（E2E-CT-07(d)）；快照形態只有子代理半，C 列／M-K6 標未量。"""
         rc, out, _ = _cli("--agent-rent-metrics", "--agent-population", str(_AGENTS))
         self.assertEqual(rc, 0)
-        self.assertIn(out.strip().splitlines()[-1], ("CT_OBSERVE_VERDICT=ok", "CT_OBSERVE_VERDICT=reopen"))
+        self.assertIn(out.strip().splitlines()[-1],
+                      ("CT_OBSERVE_VERDICT=ok", "CT_OBSERVE_VERDICT=reopen"))
         self.assertIn("[未量] 主控 C 列到期中位", out)
 
     def test_at_ct_44_c_row_median_helper(self) -> None:
@@ -443,21 +451,23 @@ class AgentCheckpointsTest(unittest.TestCase):
 
     def test_at_ct_47_reaching_600k_without_wrapping_up_is_miss(self) -> None:
         """WHY：④到 60 萬仍在做事沒收尾＝miss；收尾（最後一則無 tool_use）才是 ok。"""
-        self.assertEqual(self._verdict(self._full((610_000, [rv._READ], "")))["verdict"],  # noqa: SLF001
-                         "miss")
+        got = self._verdict(self._full((610_000, [rv._READ], "")))  # noqa: SLF001
+        self.assertEqual(got["verdict"], "miss")
         got = self._verdict(self._full((612_000, [], "交卷：已完成與未完成如下")))
         self.assertEqual((got["verdict"], got["crossed"]), ("ok", [15, 30, 45, 60]))
 
     def test_at_ct_47_cli_output_format_and_exit_codes(self) -> None:
         """WHY：輸出行格式固定、rc：全 ok 0、有 miss／stopped 1（E2E-CT-05(a) 以此判讀）。"""
         rv.put_specialist(self.root, "sidok", "agok", rv.steps_compliant())
-        rc, out, _ = _cli("--agent-checkpoints", "--projects-dir", str(self.root), "--since-days", "1")
+        rc, out, _ = _cli("--agent-checkpoints", "--projects-dir", str(self.root),
+                          "--since-days", "1")
         self.assertEqual(rc, 0)
         self.assertRegex(out, r"CHECKPOINT sid=sidok agent=agok crossed=\[15\] wip=yes report=yes "
                               r"continued=yes verdict=ok")
         rv.put_specialist(self.root, "sidstop", "agstop", rv.steps_stopped())
         rv.put_specialist(self.root, "sidmiss", "agmiss", rv.steps_missed())
-        rc, out, _ = _cli("--agent-checkpoints", "--projects-dir", str(self.root), "--since-days", "1")
+        rc, out, _ = _cli("--agent-checkpoints", "--projects-dir", str(self.root),
+                          "--since-days", "1")
         self.assertEqual(rc, 1)
         self.assertRegex(out, r"agent=agstop .*verdict=stopped")
         self.assertRegex(out, r"agent=agmiss .*wip=no .*verdict=miss")
@@ -465,7 +475,8 @@ class AgentCheckpointsTest(unittest.TestCase):
 
     def test_at_ct_47_only_specialists_are_judged_and_in_process_entry_matches(self) -> None:
         """WHY：一般代理（general-purpose）不受檢查點制約束；入口用 `report.main` 同樣可呼叫。"""
-        rv.put_specialist(self.root, "sidgp", "aggp", rv.steps_stopped(), agent_type="general-purpose")
+        rv.put_specialist(self.root, "sidgp", "aggp", rv.steps_stopped(),
+                          agent_type="general-purpose")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             rc = report.main(["--agent-checkpoints", "--projects-dir", str(self.root),
@@ -476,10 +487,10 @@ class AgentCheckpointsTest(unittest.TestCase):
     def test_at_ct_47_brief_numbers_are_listed(self) -> None:
         """WHY：REQ-CT-11④ 抽樣：近 14 天任務書含「N 萬…停手」者要列出（只列不擋）。"""
         main = self.root / "sidmain.jsonl"
-        main.write_text(json.dumps({"type": "assistant", "message": {"id": "m", "model": "x", "usage": {},
-                                    "content": [{"type": "tool_use", "name": "Agent", "input": {
-                                        "prompt": "請做事。到 15 萬 token 就停手，然後交卷。"}}]}}) + "\n",
-                        encoding="utf-8")
+        rec = {"type": "assistant", "message": {"id": "m", "model": "x", "usage": {}, "content": [
+            {"type": "tool_use", "name": "Agent",
+             "input": {"prompt": "請做事。到 15 萬 token 就停手，然後交卷。"}}]}}
+        main.write_text(json.dumps(rec) + "\n", encoding="utf-8")
         got = checkpoints.brief_stop_numbers(self.root, 1)
         self.assertEqual(len(got), 1)
         self.assertIn("15 萬", got[0]["text"])
