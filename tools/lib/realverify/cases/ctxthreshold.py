@@ -58,15 +58,28 @@ def _put_agent(slug_dir: Path, sid: str, agent_id: str, model: str, ctx_tokens: 
         encoding="utf-8")
 
 
-def _heartbeats(sb: Sandbox, pid: int) -> list[dict]:
-    """只讀指定 watch pid 自己的心跳檔（先前被 kill 的 watch 留下的舊檔不算）。"""
+def _beat_files(sb: Sandbox) -> set[str]:
+    """沙盒 watch 心跳目錄現有的 `<sid>.*.json` 檔名（起新 watch 前先拍快照）。"""
+    return {p.name for p in (sb.root / "traces" / "watch").glob(f"{sb.sid}.*.json")}
+
+
+def _heartbeats(sb: Sandbox, before: set[str]) -> list[dict]:
+    """讀「起新 watch 之後才出現」的心跳檔（先前被 kill 的 watch 留下的舊檔不算）。
+
+    WHY 不用 `Popen.pid` 拼檔名：Windows venv 的 `python.exe` 是啟動器，`Popen.pid` ≠ watch 自己的
+    `os.getpid()`，檔名 `<sid>.<watch pid>.json` 永遠對不上。改以快照差集＋本文 `pid` 欄還原檔名
+    （自然排除 `.quota.json`／`.crons`／`.lock`），同 `sessionctl_watch._heartbeat` 的作法。"""
     rows = []
-    for path in sorted((sb.root / "traces" / "watch").glob(f"{sb.sid}.{pid}.json")):
+    d = sb.root / "traces" / "watch"
+    for path in sorted(d.glob(f"{sb.sid}.*.json"), key=lambda p: p.stat().st_mtime):
+        if path.name in before:
+            continue
         try:
             row = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(row, dict) and "heartbeat_at" in row:
+        if (isinstance(row, dict) and "heartbeat_at" in row
+                and path.name == f"{sb.sid}.{row.get('pid')}.json"):
             rows.append(row)
     return rows
 
@@ -77,7 +90,8 @@ def _quiet_watch(ctx: CaseContext, sb: Sandbox, projects: Path, *extra: str,
     (輸出, 最後一筆心跳)。中途自己結束（出了判決）⇒ check 失敗。"""
     out_path = Path(tempfile.mkdtemp(prefix="AutoSDD_RV_ct_")) / "watch.out"
     handle = out_path.open("wb")
-    proc = subprocess.Popen(  # noqa: S603
+    before = _beat_files(sb)
+    proc =subprocess.Popen(  # noqa: S603
         [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, "--projects-dir", str(projects),
          "--stall-min", "20", "--poll-sec", "1", *extra], cwd=str(sb.root),
         env=sb.env({**NO_QUOTA, **(env_extra or {})}), stdin=subprocess.DEVNULL, stdout=handle,
@@ -85,12 +99,17 @@ def _quiet_watch(ctx: CaseContext, sb: Sandbox, projects: Path, *extra: str,
     sb.procs.append(proc)
     stamps: set[str] = set()
     last = None
-    deadline = time.monotonic() + 45
+    # WHY 兩段期限：冷啟動（import、首輪心跳）不該吃掉觀察窗；寬限 90 秒等第一筆心跳，
+    # 之後從第一筆起算 45 秒收 ≥ QUIET_BEATS 輪。
+    start_by = time.monotonic() + 90
+    deadline = start_by
     try:
         while time.monotonic() < deadline and len(stamps) < QUIET_BEATS + 1:
             if proc.poll() is not None:
                 break
-            beats = _heartbeats(sb, proc.pid)
+            beats = _heartbeats(sb, before)
+            if beats and deadline == start_by:
+                deadline = time.monotonic() + 45
             if beats:
                 last = beats[-1]
                 stamps.add(str(last.get("heartbeat_at")))

@@ -406,6 +406,37 @@ class ObserveVerdictTest(unittest.TestCase):
         self.assertEqual((n_new, n_old), (1, 1))
         self.assertGreater(new, old)
 
+    def test_at_ct_44b_quota_trend_measured(self) -> None:
+        """WHY：額度趨勢項不得永遠「未量」（QA CT-4 P2-1）。觀察窗切前後兩半：週軸燒量與五小時窗
+        撞牆件數後半都不高於前半 ⇒ True；任一升 ⇒ False；一半無相鄰讀數 ⇒ None（未量、不拋）。"""
+        now = 1_800_000_000.0
+        reset = "2027-01-15T08:00:00+00:00"
+
+        def burn(*points: tuple[float, float]) -> list[dict]:
+            return [{"ts": now - days * 86400, "pct": {"seven_day": pct},
+                     "resets_at": {"seven_day": reset}} for days, pct in points]
+
+        def trend(rows: list[dict], halts: tuple[int, int] = (0, 0)) -> object:
+            with tempfile.TemporaryDirectory() as tmp:
+                for half, n in enumerate(halts):
+                    for i in range(n):
+                        age = (10.0 if half == 0 else 3.0) * 86400
+                        (Path(tmp) / f"halt_{half}_{i}.json").write_text(
+                            json.dumps({"at": now - age, "binding": "five_hour"}),
+                            encoding="utf-8")
+                return agent_rent.quota_trend_ok(rows, Path(tmp), 14.0, now)
+
+        calm = burn((13, 10), (9, 20), (6, 22), (2, 24))   # 前半 +10、後半 +2
+        hot = burn((13, 10), (9, 12), (6, 20), (2, 40))    # 前半 +2、後半 +20
+        self.assertIs(trend(calm), True)
+        self.assertIs(trend(hot), False)
+        self.assertIs(trend(calm, halts=(1, 3)), False)
+        self.assertIs(trend(calm, halts=(3, 1)), True)
+        self.assertIsNone(trend(burn((13, 10), (9, 20))))
+        self.assertIsNone(trend([]))
+        _, lines = agent_rent.observe({"quota_trend_ok": trend(calm)})
+        self.assertIn("[達標] 額度 NODISPATCH", "\n".join(lines))
+
 
 class AgentCheckpointsTest(unittest.TestCase):
     """AT-CT-47：`--agent-checkpoints` 對合成專職逐字稿。"""

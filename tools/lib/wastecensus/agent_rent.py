@@ -17,6 +17,7 @@ import math
 import re
 import statistics
 import sys
+import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -272,6 +273,63 @@ def coeff_lines(models: dict[str, int]) -> list[str]:
     return out
 
 
+# ───────────────────────────────────────────────────────────── 額度趨勢（REQ-CT-15 末項）
+def _half_burn(rows: list[tuple[float, str, float]], lo: float, hi: float) -> float | None:
+    """`[lo, hi)` 內同一長窗（同軸、同 reset 整點）相鄰讀數的正向增量總和（pp）；無相鄰對 ⇒ None。
+    reset 換窗時水位歸零，故只在「同一窗」內取差，且負增量（換窗／雜訊）不計。"""
+    total, pairs, prev = 0.0, 0, {}
+    for ts, key, pct in rows:
+        if not lo <= ts < hi:
+            continue
+        if key in prev:
+            total, pairs = total + max(0.0, pct - prev[key]), pairs + 1
+        prev[key] = pct
+    return total if pairs else None
+
+
+def quota_trend_ok(burn: list[dict], halt_dir: Path, since_days: float,
+                   now: float | None = None) -> bool | None:
+    """額度趨勢「不升」判讀：觀察窗切前後兩半，後半 ≤ 前半 ⇒ True。兩項都要成立——
+    (1) 五小時窗撞牆（`halt_*.json` 標記；NODISPATCH 擋派工的持久痕跡，與 `pace_metrics.m_p1` 同源）
+    件數；(2) 長窗（週）軸燒量＝同窗相鄰讀數的正向增量和。WHY 不直接數 NODISPATCH：該判決只印在
+    watch／quota 輸出，沒有落檔；撞牆標記是它的持久後果。燒量任一半量不到（落款不足）⇒ None
+    （「未量」，不當未達也不單獨觸發 reopen）；不拋。"""
+    import quota_pace  # noqa: PLC0415 — lazy：與 pace_metrics 同源的窗長文法
+
+    from . import pace_metrics as pm  # noqa: PLC0415 — lazy
+
+    now =time.time() if now is None else now
+    floor, mid = now - since_days * 86400, now - since_days * 43200
+    halts = [0, 0]
+    try:
+        paths = sorted(halt_dir.glob("halt_*.json")) if halt_dir.is_dir() else []
+    except OSError:
+        paths = []
+    for path in paths:
+        try:
+            marker = json.loads(path.read_text(encoding="utf-8"))
+            at = pm.epoch(marker["at"])
+            win = quota_pace.window_minutes(str(marker.get("binding")))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if at is not None and floor <= at <= now and win == 300.0:
+            halts[0 if at < mid else 1] += 1
+    rows: list[tuple[float, str, float]] = []
+    for row in burn:
+        pcts, resets, ts = row.get("pct") or {}, row.get("resets_at") or {}, pm.epoch(row.get("ts"))
+        for kind, raw in (resets.items() if isinstance(resets, dict) else ()):
+            win, key = quota_pace.window_minutes(kind), pm.hour_key(raw)
+            if (ts is not None and floor <= ts <= now and win is not None
+                    and win >= pm.WEEK_MINUTES and key is not None
+                    and isinstance(pcts.get(kind), (int, float))):
+                rows.append((ts, f"{kind}@{key}", float(pcts[kind])))
+    rows.sort()
+    first, second = _half_burn(rows, floor, mid), _half_burn(rows, mid, now + 1)
+    if first is None or second is None:
+        return None
+    return halts[1] <= halts[0] and second <= first
+
+
 # ───────────────────────────────────────────────────────────── 觀察期判讀（REQ-CT-15）
 def observe(m: dict) -> tuple[str, list[str]]:
     """`CT_OBSERVE_VERDICT`：只判讀、不接任何閘。`m` 的鍵缺席或值 None ＝「未量」
@@ -357,6 +415,10 @@ def _manual_share(body: dict | None) -> float | None:
     return trig.get("manual", 0) / sum(trig.values())
 
 
+def burn_path_of(args, trace_file: Path) -> Path:
+    return Path(args.burn_file) if args.burn_file else trace_file.parent / "quota_burn.jsonl"
+
+
 def run(args, base: Path, trace_file: Path) -> int:
     """`--agent-rent-metrics` 本體（併 `--switch-metrics` 時先跑它、取 M-K6 與主控母體）。"""
     sink: dict = {}
@@ -375,8 +437,7 @@ def run(args, base: Path, trace_file: Path) -> int:
     print_metrics(m, args.since_days)
     fit = None
     if pop["turns"]:
-        burn_path = (Path(args.burn_file) if args.burn_file
-                     else trace_file.parent / "quota_burn.jsonl")
+        burn_path = burn_path_of(args, trace_file)
         burn = []
         try:
             raw = burn_path.read_text(encoding="utf-8").splitlines()
@@ -390,12 +451,21 @@ def run(args, base: Path, trace_file: Path) -> int:
     if args.dump_agent_population:
         write_population(pop, Path(args.dump_agent_population))
         print(f"子代理母體快照已寫：{args.dump_agent_population}")
+    halt_dir = (Path(args.halt_dir) if getattr(args, "halt_dir", None) else trace_file.parent)
+    try:
+        from .pace_metrics import load_jsonl  # noqa: PLC0415 — lazy
+
+        trend = quota_trend_ok(load_jsonl(burn_path_of(args, trace_file)), halt_dir,
+                               args.since_days)
+    except Exception:  # noqa: BLE001 — 量測探針：判讀失敗＝未量，不拋
+        trend = None
     mains = (sink.get("pop") or {}).get("main")
     c_med, c_n = boundary_replay.c_row_due_median(mains) if mains else (None, 0)
     verdict, lines = observe({
         "m_ct1": m["ct1_new"]["value"], "completion_rate": m["completion_rate"],
         "c_median": (math.inf if mains and c_n == 0 else c_med),
         "manual_share": _manual_share(sink.get("body")),
+        "quota_trend_ok": trend,
         "quota_leans": None if fit is None else fit["leans"],
         "sub_autocompact": m["sub_autocompact"]})
     c_note = f"主控 C 列到期 {c_n} 支" if mains else "主控 C 列未量：加 --switch-metrics"

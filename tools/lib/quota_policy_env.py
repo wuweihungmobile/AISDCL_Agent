@@ -195,8 +195,9 @@ ENV_SPEC: tuple[EnvVar, ...] = (
     EnvVar("AUTOSDD_WATCH_AGENT_REBUILD_UNITS", None, 500000, "int", 1.0, None,
            "子代理租金叫醒 rent：換新代理的重建成本 R_sub（加權單位；累計租金達 R_sub×(1+q) 即"
            "叫醒主控，只叫醒不停代理）", "policy"),
-    EnvVar("AUTOSDD_WATCH_AGENT_Q", None, 1.0, "float", 0.0, None,
-           "子代理租金叫醒 rent：失去上下文的品質損失係數 q_sub（治理值，出廠 1.0）", "policy"),
+    EnvVar("AUTOSDD_WATCH_AGENT_Q", None, 1.0, "float", 0.001, None,
+           "子代理租金叫醒 rent：失去上下文的品質損失係數 q_sub（治理值，出廠 1.0；"
+           "執行期 costmodel 只收 >0，0 或負值會退回出廠，故此處下界取 0.001 而非 0）", "policy"),
     # R216 快取保溫：消費端＝`tools/lib/sessionctl/keepwarm.py`（設計 SessionSwitch_CostModel）。
     EnvVar("AUTOSDD_KEEPWARM_MINUTES", None, 45, "int", 15.0, 45.0,
            "主控快取保溫（sessionctl keepwarm）：距主控最後一筆 assistant 記錄這麼多分鐘就叫醒一次"

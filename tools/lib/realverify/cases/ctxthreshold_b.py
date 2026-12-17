@@ -249,6 +249,8 @@ def rv_ct10(ctx: CaseContext) -> None:
          str(tmp / "slug"), "--out", str(tmp / "census_out.jsonl")], capture_output=True,
         text=True, encoding="utf-8", errors="replace", timeout=240, cwd=str(REPO), env=sb.env(),
         creationflags=NOWIN)
+    # WHY 不斷言輸出內 n*：census F1 段只印加權單位彙總，不印 n*（見 sections_keep.replay_p1）；
+    # n* 同源由上方「同行程 import sections_keep.n_star」比對保證，這裡只驗真行程 rc 0＋M-K 段。
     ctx.check(run.returncode == 0 and "M-K" in run.stdout,
               f"CT10(c)：waste_census --switch-metrics rc={run.returncode} {run.stderr[-300:]!r}")
     ctx.evidence(f"RV-CT10 n* opus={want['opus']}／未知={want['unknown']}（保溫帳）；census 同值；"
