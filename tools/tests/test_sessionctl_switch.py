@@ -272,12 +272,16 @@ class ThresholdTest(_Env):
     """AT-SC-14～18：門檻住 ENV_SPEC、方向鎖、病態值。"""
 
     def test_at_sc_14_factory_values_are_pinned_downward_only(self) -> None:
-        """AT-SC-14：出廠 R2≤2、RESUME_AGENT_TOKENS≤150,000、HARD＝850,000 且嚴格小於觀測到的
+        """AT-SC-14：出廠 R2≤2、RESUME_AGENT_TOKENS≤800,000（OI-20261217-017：冷續棒臨界，由
+        重建代價公式導出）、HARD＝850,000 且嚴格小於觀測到的
         autocompact 最小點（方向鎖：改大即紅）；R1／R3 已退役＝無出廠值、不在 `_DOWNWARD_ONLY`。"""
         got = {s.name: s.default for s in quota_policy_env.ENV_SPEC}
-        for key, ceiling in ((switch.R2_KEY, 2), (switch.AGENT_TOKENS_KEY, 150_000),
-                             (switch.HARD_CTX_KEY, 850_000)):
+        for key, ceiling in ((switch.R2_KEY, 2), (switch.AGENT_TOKENS_KEY, 800_000),
+                             (switch.HARD_CTX_KEY, 850_000),
+                             (switch.WATCH_HARD_CTX_KEY, 700_000)):
             self.assertLessEqual(got[key], ceiling, f"{key} 出廠值被放寬＝退回 E1")
+        self.assertNotIn(switch.WATCH_CTX_KEY, got, "退役鍵不得留在 ENV_SPEC")
+        self.assertIn(switch.WATCH_HARD_CTX_KEY, switch._DOWNWARD_ONLY)
         self.assertLess(got[switch.HARD_CTX_KEY], costmodel.OBSERVED_AUTOCOMPACT_MIN)
         for key in (switch.R1_KEY, switch.R3_KEY):
             self.assertIsNone(got[key], f"{key} 已退役，出廠值必須移除")

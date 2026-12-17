@@ -71,6 +71,13 @@ def _anchor(c: Carrier):
     return keepwarm.anchor(c.transcript)
 
 
+def _model(c: Carrier):
+    """主控逐字稿最後一筆真呼叫的模型名（`costmodel.read_weight` 的輸入）；讀不到＝None。"""
+    from . import keepwarm  # noqa: PLC0415 — 同 `_anchor`
+
+    return keepwarm.model_of(c.transcript)
+
+
 def _measure(c: Carrier, now: float):
     """補量讀短窗後的 `Plan`（S-23：陳舊先補量一次）；記在 `c.plan`。"""
     c.plan = qw_plan.plan(c.sid, c.transcript, c.env, dt_of(now), read_quota=c.read_quota,
@@ -102,7 +109,7 @@ def kind_of(c: Carrier, anchor) -> tuple[str, int, bool]:
         return "single", 0, False
     k = qw_calc.k_of((c.target - anchor) / 60 - qw_calc.skew_min(), p.ctx, c.env,
                      t_kw_min=c.t_kw, idle=c.idle)
-    ok = qw_calc.affordable(p.r, k, p.ping_pp, p.ctx)
+    ok = qw_calc.affordable(p.r, k, p.ping_pp, p.ctx, _model(c))
     return ("chain" if ok and k > 0 else "single"), k, ok
 
 
@@ -173,6 +180,13 @@ def at_due(c: Carrier, now: float, due: float) -> Outcome:
         return Outcome("handed_over", f"交接包已交棒（{handed}）")
     p = _measure(c, now)
     wall = p.wall if p.stage == qw_plan.WALL and p.wall else None
+    pct = _pct(p)
+    if (wall is not None and pct is not None and pct < 100 and not p.stale
+            and p.reset is not None and c.target is not None and p.reset > c.target):
+        # REQ-QW-26：到目標先讀短窗，只有 ≥100 才延到新 reset＋s。逐字稿牆要等主控續上才消失；
+        # 讀數新鮮且 <100、reset 晚於目標＝伺服器已換新窗，wall.reset 是新窗 reset，
+        # 據以 defer 會多等一整窗（E2E-QW-02 真跑暴露，OI-20261217-003）
+        wall = None
     if wall is not None:
         reset = wall.get("reset")
         if reset is None:

@@ -1,8 +1,9 @@
 """讀取溢價 A 的增量累積器（ADR-XPLAT-004 §2.20.1 D1；TCS-AutoSwitch REQ-AS-01）。
 
 WHY：邊界成本換手（C 列）要回答「這個 session 因為上下文偏大，已經多付了多少讀取費」。
-`A = Σ 0.1·max(0, c_i − B)`：每一個主控回合 i，超出新 session 穩態 B 的那一段上下文，在快取熱時
-每次請求仍要付一次讀價 0.1。A 累計到 `R = F·(1+q_b)` 才到期——大但很快結束的 session 累積不到 A。
+`A = Σ rc_i·max(0, c_i − B)`：每一個主控回合 i，超出新 session 穩態 B 的那一段上下文，在快取熱時
+每次請求仍要付一次讀價 `rc_i＝costmodel.read_weight(model_i, c_i)`（Opus／Sonnet 5.5＝0.05）。
+A 累計到 `R = F·(1+q_b)` 才到期——大但很快結束的 session 累積不到 A。
 
 口徑（與 `wastecensus/reader.py::read_thread` 的主控回合同一定義，但本檔自帶一份、不 import
 量測套件：判準模組不依賴量測模組）：只算主控執行緒（`isSidechain` 不算）、合成額度訊息
@@ -28,8 +29,7 @@ import endurance_env
 
 from . import costmodel
 
-STATE_VERSION = 1
-READ_WEIGHT = 0.1       # 熱快取讀價（＝`costmodel.W_CR`；單位同 `wastecensus/reader.py` 加權）
+STATE_VERSION = 2       # v2：讀價改逐呼叫依模型（`costmodel.read_weight`）；舊版累積值不得混加
 COMPACT_RATIO = 0.6     # c_i < 0.6·c_{i−1} ⇒ 新 epoch
 SEEN_KEEP = 256         # 記住最近這麼多個已提交 id，擋非相鄰的重複列
 SYNTHETIC_MODEL = "<synthetic>"
@@ -41,7 +41,7 @@ def state_path(sid: str, base: Path | None = None) -> Path:
 
 def _fresh(steady: float) -> dict:
     return {"v": STATE_VERSION, "offset": 0, "A": 0.0, "prev": None, "epoch": 0, "B": steady,
-            "pend_id": None, "pend_ctx": 0, "seen": [], "n": 0}
+            "pend_id": None, "pend_ctx": 0, "pend_model": None, "seen": [], "n": 0}
 
 
 def _usable(st: object, steady: float, size: int) -> bool:
@@ -56,20 +56,21 @@ def _ctx(use: dict) -> int:
                if type(v := use.get(k)) is int)
 
 
-def _step(a: float, prev: int | None, epoch: int, c: int, steady: float):
-    """提交一個回合：回 `(A, prev, epoch)`（純函式；`value` 也用它預覽尚未提交的回合）。"""
+def _step(a: float, prev: int | None, epoch: int, c: int, steady: float, model=None):
+    """提交一個回合：回 `(A, prev, epoch)`（純函式；`value` 也用它預覽尚未提交的回合）。
+    讀價逐呼叫取 `costmodel.read_weight(model, c)`（單一家；Opus／Sonnet 5.5＝0.05）。"""
     if prev is not None and c < COMPACT_RATIO * prev:
         a, epoch = 0.0, epoch + 1
-    return a + READ_WEIGHT * max(0.0, c - steady), c, epoch
+    return a + costmodel.read_weight(model, c) * max(0.0, c - steady), c, epoch
 
 
 def _commit(st: dict) -> None:
     if st["pend_id"] is None:
         return
     st["A"], st["prev"], st["epoch"] = _step(st["A"], st["prev"], st["epoch"], st["pend_ctx"],
-                                             st["B"])
+                                             st["B"], st.get("pend_model"))
     st["seen"] = [*st["seen"], st["pend_id"]][-SEEN_KEEP:]
-    st["pend_id"], st["pend_ctx"] = None, 0
+    st["pend_id"], st["pend_ctx"], st["pend_model"] = None, 0, None
 
 
 def _feed(st: dict, rec: dict) -> None:
@@ -92,7 +93,7 @@ def _feed(st: dict, rec: dict) -> None:
         st["pend_ctx"] = max(st["pend_ctx"], ctx)
     elif mid not in st["seen"]:
         _commit(st)
-        st["pend_id"], st["pend_ctx"] = mid, ctx
+        st["pend_id"], st["pend_ctx"], st["pend_model"] = mid, ctx, msg.get("model")
 
 
 def _consume(st: dict, raw: bytes) -> None:
@@ -119,7 +120,8 @@ def value(st: dict) -> float:
     """目前的 A（含尚未提交的最後一個回合；不改 `st`）。"""
     if st["pend_id"] is None:
         return float(st["A"])
-    return float(_step(st["A"], st["prev"], st["epoch"], st["pend_ctx"], st["B"])[0])
+    return float(_step(st["A"], st["prev"], st["epoch"], st["pend_ctx"], st["B"],
+                       st.get("pend_model"))[0])
 
 
 def accumulate(transcript, sid: str, env=None, base: Path | None = None) -> float | None:

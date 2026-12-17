@@ -25,7 +25,7 @@ from pathlib import Path
 
 import endurance_env
 
-from . import kw_ledger, procstop, roster, seal, switch
+from . import costmodel, kw_ledger, procstop, roster, seal, switch
 from .kw_ledger import SCHEMA as SCHEMA  # 再匯出：保溫帳 schema 對外仍以 `keepwarm.SCHEMA` 取用
 
 EV_VERDICT = "keepwarm_verdict"
@@ -42,9 +42,10 @@ CMD = "python tools/sessionctl.py keepwarm"
 #: 判決一律 rc 0、只看末行 `KEEPWARM_VERDICT=`（DEF-200-622：ping／cap 是設計內的正常叫醒，harness
 #: 卻把非 0 的背景指令顯示成「failed」）。非 0 只留給真錯誤（缺 --sid／形態不合＝2）。
 POLL_SECONDS = 60.0
-#: F1 的單位（`tools/lib/wastecensus/reader.py` 同一組）：cache_read 0.1、主控 1h 層 cache_write
-#: 2.0；P_FIX＝每次保溫的固定單位（叫醒＋重掛兩回合的輸出與新增上下文；推估值，M-K5 實測回寫）。
-W_CR, W_CC1, P_FIX = 0.1, 2.0, 4500.0
+#: F1 的單位（`tools/lib/wastecensus/reader.py` 同一組）：cache_read 依模型
+#: （`costmodel.read_weight`，本檔不留讀價常數）、主控 1h 層 cache_write 2.0；P_FIX＝每次保溫的
+#: 固定單位（叫醒＋重掛兩回合的輸出與新增上下文；推估值，M-K5 實測回寫）。
+W_CC1, P_FIX = costmodel.W_CC1, 4500.0
 DISPOSAL = {
     "ping": "重掛同一指令並結束回合，不做任何判斷（程式已先判過 OIR 積壓：無可自主工作或額度不許，"
             "有就會是 work 判決；run_in_background、輸出導檔；本回合輸出 ≤ 50 token）",
@@ -88,16 +89,24 @@ def t_kw_minutes(env=None) -> float:
     return val
 
 
-def n_star(ctx) -> int:
-    """F1：最多保溫次數 `floor(R(c)/p(c))`，`R=W_CC1·c`（放冷後整份重寫）、`p=2·W_CR·c+P_FIX`
-    （叫醒回合＋重掛回合各讀一次）。c=40 萬 ⇒ 9、15 萬 ⇒ 8、3 萬 ⇒ 5。"""
+def n_star(ctx, model=None) -> int:
+    """F1：最多保溫次數 `floor(R(c)/p(c))`，`R=W_CC1·c`（放冷後整份重寫）、`p=2·rc·c+P_FIX`
+    （叫醒回合＋重掛回合各讀一次；`rc＝costmodel.read_weight(model, c)`）。Opus／Sonnet 5.5
+    c=30 萬 ⇒ 17；未知模型（rc 0.1）c=40 萬 ⇒ 9、15 萬 ⇒ 8、3 萬 ⇒ 5。"""
     c = max(int(ctx or 0), 0)
-    return math.floor(W_CC1 * c / (2 * W_CR * c + P_FIX))
+    return math.floor(W_CC1 * c / (2 * costmodel.read_weight(model, c) * c + P_FIX))
 
 
 # ───────────────────────────────────────────────────────────── 錨點
 def find_transcript(sid: str, projects_dir=None) -> Path | None:
     return roster._main_transcript(roster._projects(projects_dir), sid)
+
+
+def model_of(transcript) -> str | None:
+    """主控逐字稿最後一筆真呼叫（非 `<synthetic>`）的模型名；讀不到＝None（n* 取未知模型係數）。"""
+    if transcript is None:
+        return None
+    return roster._scan(Path(transcript), False).get("model")
 
 
 def anchor(transcript) -> float | None:
@@ -177,7 +186,8 @@ def stop_verdict(payload: dict, env=None, now: datetime | None = None, *, ruling
         tasks = roster._tasks(payload)
         if not sid or not isinstance(raw, str) or not Path(raw).is_file() or tasks is None:
             return ""
-        ctx = roster._scan(Path(raw), False)["ctx_tokens"]
+        scan = roster._scan(Path(raw), False)
+        ctx = scan["ctx_tokens"]
         why = skip_reason(sid, env, ctx=ctx, now=now)
         if why in HARD_SKIPS:
             return ""
@@ -187,7 +197,7 @@ def stop_verdict(payload: dict, env=None, now: datetime | None = None, *, ruling
             return pushed
         if running or why:
             return ""
-        star, pings = n_star(ctx), load_ledger(sid, raw)["pings"]
+        star, pings = n_star(ctx, scan.get("model")), load_ledger(sid, raw)["pings"]
         if pings >= star:  # 帳滿：c 已超過 F4 臨界卻未封存 ⇒ 預封存（AS-2；修 TH-5 F′ 無載具）
             from . import switchexec  # noqa: PLC0415 — lazy：switchexec 依賴本檔的鄰居
 
@@ -255,9 +265,11 @@ class WakeBudget:
         transcript = find_transcript(self.sid, self.projects_dir)
         if transcript is None:
             return "no_transcript", 0, 0, 0
-        ctx = roster._scan(Path(transcript), False)["ctx_tokens"]
+        scan = roster._scan(Path(transcript), False)
+        ctx = scan["ctx_tokens"]
         why = skip_reason(self.sid, self.env, ctx=ctx)
-        return why, load_ledger(self.sid, transcript)["pings"], n_star(ctx), int(ctx or 0)
+        return (why, load_ledger(self.sid, transcript)["pings"], n_star(ctx, scan.get("model")),
+                int(ctx or 0))
 
     def charge(self, pings: int, ctx: int, star: int, *, plan=None,
                now: float | None = None) -> bool:

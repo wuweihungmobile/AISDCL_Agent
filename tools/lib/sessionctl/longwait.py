@@ -20,6 +20,7 @@ WHY：子代理的提示快取壽命只有 5 分鐘。子代理用前景 PowerSh
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -27,6 +28,8 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+
+from . import costmodel
 
 EV_BLOCK = "longwait_block"
 SCHEMA = "autosdd.runlong/1"
@@ -41,9 +44,22 @@ WAIT_CEIL_SEC = 255.0
 #: 否則被閘擋。
 WAIT_FG_TIMEOUT_MS = LONG_FG_MS
 TAIL_LINES = 40
-#: F2 `n_s*＝floor(1.25c/(0.1c+1500))`，c 大時趨近 12；超過仍未完成 ⇒ 不再分段
-#: （放冷重寫比續分段便宜）。
-N_S_STAR = 12
+#: F2 `n_s*＝floor(W_CC5·c/(rc·c+1500))`，`rc＝costmodel.read_weight(model, c)`；c 大時趨近
+#: `W_CC5/rc`（Opus／Sonnet 5.5＝25）；超過仍未完成 ⇒ 不再分段（放冷重寫比續分段便宜）。
+#: waitfor 不知道呼叫者的上下文與模型，段數上限取預設子代理模型的漸近值（單一家：讀價只從
+#: `costmodel.read_weight` 取，不在此寫字面）。
+N_S_PER_POLL_FIXED = 1500.0
+N_S_REF_MODEL = "claude-sonnet-5-5"
+
+
+def n_s_star(ctx, model=None) -> int:
+    """F2 分段上限 `floor(W_CC5·c/(rc·c+1500))`（`rc` 讀 `costmodel.read_weight`）。"""
+    c = max(int(ctx or 0), 0)
+    return math.floor(costmodel.W_CC5 * c / (costmodel.read_weight(model, c) * c
+                                             + N_S_PER_POLL_FIXED))
+
+
+N_S_STAR = math.floor(costmodel.W_CC5 / costmodel.read_weight(N_S_REF_MODEL))
 EXEMPT_RE = re.compile(r"(?:^|\s)#\s*keepwarm-ok:\s*(\S.{3,})$", re.MULTILINE)
 POLL_SEC = 0.5
 _TOOLS = ("PowerShell", "Bash")

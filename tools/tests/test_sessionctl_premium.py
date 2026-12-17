@@ -22,13 +22,17 @@ from lib.wastecensus import reader  # noqa: E402
 
 B = 150_000.0
 ENV = {}
+#: 讀價係數（OI-20261217-017）：主控回合的模型＝Opus 5.5 ⇒ 0.05；`RC_UNKNOWN`＝未知模型的 0.1 對照。
+RC = 0.05
+RC_UNKNOWN = 0.1
+MODEL = "claude-opus-5-5"
 
 
-def _turn(mid: str, ctx: int, **extra) -> dict:
+def _turn(mid: str, ctx: int, model: str = MODEL, **extra) -> dict:
     use = {"input_tokens": 1, "cache_read_input_tokens": ctx - 1, "cache_creation_input_tokens": 0,
            "output_tokens": 5}
     return {"type": "assistant", "timestamp": "2026-12-05T00:00:00+08:00",
-            "message": {"id": mid, "model": "claude-x", "usage": use}, **extra}
+            "message": {"id": mid, "model": model, "usage": use}, **extra}
 
 
 def _jsonl(rows: list[dict]) -> str:
@@ -45,7 +49,7 @@ def _reference(rows: list[dict], steady: float = B) -> float:
         c = turn
         if prev is not None and c < 0.6 * prev:
             a = 0.0
-        a += 0.1 * max(0.0, c - steady)
+        a += RC * max(0.0, c - steady)
         prev = c
     return a
 
@@ -62,10 +66,35 @@ class PremiumTest(unittest.TestCase):
         return premium.accumulate(self.path, sid, env, base=self.state)
 
     def test_formula_counts_only_the_part_above_b(self) -> None:
-        """A＝Σ 0.1·max(0, c−B)：c≤B 的回合貢獻 0；c＝B+10 萬貢獻 1 萬。"""
+        """A＝Σ rc·max(0, c−B)（Opus 5.5 rc＝0.05）：c≤B 的回合貢獻 0；c＝B+10 萬貢獻 5,000。"""
         self.path.write_text(_jsonl([_turn("a", 100_000), _turn("b", 250_000),
                                      _turn("c", 350_000)]), encoding="utf-8")
-        self.assertAlmostEqual(self.a(), 0.1 * (100_000 + 200_000))
+        self.assertAlmostEqual(self.a(), RC * (100_000 + 200_000))
+
+    def test_read_weight_follows_the_model_and_unknown_is_the_old_one_tenth(self) -> None:
+        """TCS-CtxThreshold AT-CT-09（REQ-CT-08）：同一逐字稿 Opus（0.05）與未知模型（0.1）的 A
+        正好差 2 倍；逐呼叫帶模型（同檔混合模型各算各的）。"""
+        rows = [_turn("a", 450_000), _turn("b", 450_000), _turn("c", 450_000)]
+        self.path.write_text(_jsonl(rows), encoding="utf-8")
+        opus = self.a("opus")
+        self.path.write_text(_jsonl([_turn(m["message"]["id"], 450_000, "claude-foo-9")
+                                     for m in rows]), encoding="utf-8")
+        unknown = self.a("unknown")
+        self.assertAlmostEqual(unknown, 2 * opus)
+        self.assertAlmostEqual(opus, RC * 3 * 300_000)
+        mixed = [_turn("a", 450_000), _turn("b", 450_000, "claude-foo-9")]
+        self.path.write_text(_jsonl(mixed), encoding="utf-8")
+        self.assertAlmostEqual(self.a("mixed"), (RC + RC_UNKNOWN) * 300_000)
+
+    def test_an_old_version_state_file_is_dropped_not_mixed_in(self) -> None:
+        """AT-CT-10：`STATE_VERSION` 升到 2（舊累積值以 0.1 算，不得與新係數混加）：舊版狀態檔
+        被丟棄、全掃重算、不拋。"""
+        self.assertGreaterEqual(premium.STATE_VERSION, 2)
+        self.path.write_text(_jsonl([_turn("a", 450_000)]), encoding="utf-8")
+        stale = {**premium._fresh(B), "v": 1, "A": 123456.0, "offset": 1}
+        premium.state_path("s", self.state).parent.mkdir(parents=True, exist_ok=True)
+        premium.state_path("s", self.state).write_text(json.dumps(stale), encoding="utf-8")
+        self.assertAlmostEqual(self.a(), RC * 300_000)
 
     def test_message_id_dedupe_main_thread_only_and_synthetic_skipped(self) -> None:
         """同 message.id 的串流多列只算一次（取最大 usage）；子代理與合成額度訊息不算。"""
@@ -75,20 +104,20 @@ class PremiumTest(unittest.TestCase):
                                                       "model": "<synthetic>"}},
                 _turn("b", 300_000), _turn("a", 999_999)]  # 末列＝非相鄰的重複 id
         self.path.write_text(_jsonl(rows), encoding="utf-8")
-        self.assertAlmostEqual(self.a(), 0.1 * (110_000 + 150_000))
+        self.assertAlmostEqual(self.a(), RC * (110_000 + 150_000))
 
     def test_epoch_resets_on_compact_boundary_and_on_a_sharp_drop(self) -> None:
         """壓縮後 epoch 重置、A 歸零：`compact_boundary`、或 c_i＜0.6·c_{i−1}（第 i 回合屬新）。"""
         boundary = {"type": "system", "subtype": "compact_boundary"}
         self.path.write_text(_jsonl([_turn("a", 400_000), boundary, _turn("b", 200_000)]),
                              encoding="utf-8")
-        self.assertAlmostEqual(self.a(), 0.1 * 50_000)
+        self.assertAlmostEqual(self.a(), RC * 50_000)
         self.path.write_text(_jsonl([_turn("a", 400_000), _turn("b", 200_000)]),
                              encoding="utf-8")  # 0.5<0.6 ⇒ 新 epoch，b 自己算進新 epoch
-        self.assertAlmostEqual(self.a("s2"), 0.1 * 50_000)
+        self.assertAlmostEqual(self.a("s2"), RC * 50_000)
         self.path.write_text(_jsonl([_turn("a", 400_000), _turn("b", 250_000)]),
                              encoding="utf-8")  # 0.625≥0.6 ⇒ 不重置
-        self.assertAlmostEqual(self.a("s3"), 0.1 * (250_000 + 100_000))
+        self.assertAlmostEqual(self.a("s3"), RC * (250_000 + 100_000))
 
     def test_incremental_equals_full_bitwise_on_a_long_transcript(self) -> None:
         """E2E-AS-02（純函式面）：≥200 回合、含壓縮；全量與分 N 段增量逐位相同；且與獨立對照算法、
@@ -137,9 +166,9 @@ class PremiumTest(unittest.TestCase):
 
     def test_changing_b_rescans_and_a_shrunk_file_rescans(self) -> None:
         self.path.write_text(_jsonl([_turn("a", 250_000)]), encoding="utf-8")
-        self.assertAlmostEqual(self.a(), 10_000)
+        self.assertAlmostEqual(self.a(), RC * 100_000)
         env = {"AUTOSDD_SWITCH_STEADY_CTX_TOKENS": "100000"}
-        self.assertAlmostEqual(self.a(env=env), 15_000)  # B 改了 ⇒ 舊累計作廢
+        self.assertAlmostEqual(self.a(env=env), RC * 150_000)  # B 改了 ⇒ 舊累計作廢
         self.path.write_text(json.dumps({"type": "user"}) + "\n", encoding="utf-8")  # 比 offset 短
         self.assertEqual(self.a(env=env), 0.0)  # 全掃（舊累計 15,000 不得殘留）
 
@@ -149,13 +178,13 @@ class PremiumTest(unittest.TestCase):
         blocker = self.tmp / "file"
         blocker.write_text("x", encoding="utf-8")
         got = premium.accumulate(self.path, "s", ENV, base=blocker / "sub")
-        self.assertAlmostEqual(got, 10_000)
+        self.assertAlmostEqual(got, RC * 100_000)
 
     def test_partial_last_line_is_left_for_the_next_call(self) -> None:
         """寫到一半的末行不消化、也不推進 offset；補完後下一次呼叫才算進去。"""
         whole = json.dumps(_turn("b", 350_000))
         self.path.write_text(_jsonl([_turn("a", 250_000)]) + whole[:20], encoding="utf-8")
-        self.assertAlmostEqual(self.a(), 10_000)
+        self.assertAlmostEqual(self.a(), RC * 100_000)
         with self.path.open("a", encoding="utf-8", newline="") as handle:
             handle.write(whole[20:] + "\n")
-        self.assertAlmostEqual(self.a(), 10_000 + 20_000)
+        self.assertAlmostEqual(self.a(), RC * (100_000 + 200_000))

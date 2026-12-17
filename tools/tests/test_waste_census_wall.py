@@ -191,7 +191,7 @@ class KeepwarmEffectivenessTest(unittest.TestCase):
     def test_saved_units_is_two_c_minus_pings(self) -> None:
         """WHY：省下＝「若放冷會重寫的 2c」減「保溫實際付的 Σp」；只對真的保住快取的 run 計。"""
         got = sw.m_k8(self._mains(), self._traces())
-        p = 2 * keepwarm.W_CR * self.CTX + keepwarm.P_FIX
+        p = qw_calc.p_of(self.CTX)  # 額度面單價（讀價 0.1 維持；TCS-CtxThreshold §9 C②）
         self.assertAlmostEqual(got["saved_units"], W_CC1 * (self.CTX + 1) - 2 * p, places=3)
 
     def test_backup_fired_yield_muted_and_walls_without_trigger(self) -> None:
@@ -364,7 +364,7 @@ class CalibrateQuotawallTest(unittest.TestCase):
 
     def test_pp_is_the_ratio_of_summed_delta_to_summed_kunits(self) -> None:
         got = sw.calibrate_quotawall(_pop(), self._ping_rows(8), [])
-        kunits = 8 * (2 * keepwarm.W_CR * self.CTX + keepwarm.P_FIX) / 1000.0
+        kunits = 8 * qw_calc.p_of(self.CTX) / 1000.0
         self.assertAlmostEqual(got["pp"]["rec"], 8 / kunits, places=9)
         self.assertEqual(got["pp"]["sources"], {"ping_cost": 8, "legacy_readings": 0})
 

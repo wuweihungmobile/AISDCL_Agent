@@ -39,10 +39,14 @@ class FactoryTest(unittest.TestCase):
         self.assertEqual(costmodel.fresh_ctx_threshold({}), 480_000)
 
     def test_weights_agree_with_keepwarm_and_the_census_units(self) -> None:
-        """加權單位在 keepwarm 與本檔各一份（keepwarm 本棒不動）：兩處必須相等，否則 F1（保溫）與
-        F4（換窗）用兩套價目表、同一個上下文的帳對不上。MU-01：把主控重寫誤寫成 5m 層 1.25 必紅。"""
-        self.assertEqual((costmodel.W_CR, costmodel.W_CC1), (keepwarm.W_CR, keepwarm.W_CC1))
-        self.assertEqual((costmodel.W_CR, costmodel.W_CC1, costmodel.W_CC5), (0.1, 2.0, 1.25))
+        """寫入係數（`W_CC1`／`W_CC5`）住 `tools/lib/sessionctl/costmodel.py` 係數表，
+        keepwarm 取同一個值；讀價 `W_CR` 已改成函式（OI-20261217-017），任何模組都不再有讀價常數。
+        MU-01：把主控重寫誤寫成 5m 層 1.25 必紅。"""
+        self.assertEqual(costmodel.W_CC1, keepwarm.W_CC1)
+        self.assertEqual((costmodel.W_CC1, costmodel.W_CC5), (2.0, 1.25))
+        self.assertFalse(hasattr(costmodel, "W_CR"))
+        self.assertFalse(hasattr(keepwarm, "W_CR"))
+        self.assertEqual(costmodel.read_weight("claude-opus-5-5", 300_000), 0.05)
 
     def test_env_spec_declares_the_keys_with_the_same_defaults(self) -> None:
         """出廠值只有 ENV_SPEC 一個家：本檔讀它、不寫第二份數字。"""

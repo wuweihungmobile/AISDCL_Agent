@@ -326,6 +326,22 @@ class WallAndDeferTest(_Base):
         self.assertEqual(wakes, {reset + SKEW, later + SKEW}, "defer 後 holder 的 wake_at 跟著改")
         self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
 
+    def test_a_transcript_wall_with_a_fresh_new_window_resumes_on_the_target(self) -> None:
+        """REQ-QW-26（逐字稿牆那格；E2E-QW-02 真跑暴露）。WHY：主鏈最後一筆是 `<synthetic>` 限額
+        記錄時，牆要等主控續上才消失；到目標讀數已降到 20、reset 晚於目標＝伺服器已換新窗，若仍以
+        新窗 reset 當牆 defer，主控會多睡一整個五小時窗。"""
+        reset = T0 + 40 * MIN
+        quota = _Quota(lambda t: (100, reset) if t < reset else (20, reset + 300 * MIN))
+        self.write(_asst(T0), {"type": "assistant", "timestamp": _iso(T0 + 1),
+                               "message": {"id": "syn", "model": "<synthetic>", "content": [
+                                   {"type": "text", "text": "You've hit your usage limit"}]}})
+        clock = _Clock(T0 + 1 * MIN)
+        _rc, out = self.run_kw(clock, quota)
+        self.assertNotIn("KEEPWARM_DEFER", out)
+        self.assertEqual(self.traces("keepwarm_defer"), [])
+        self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
+        self.assertAlmostEqual(clock.t, reset + SKEW, delta=60)
+
     def test_reading_unmeasurable_at_the_target_resumes_on_the_original_target(self) -> None:
         """REQ-QW-26（讀不到那格）。WHY：PRD §4.5.10 不猜時刻——讀不到就照原目標叫醒。"""
         reset = T0 + 100 * MIN

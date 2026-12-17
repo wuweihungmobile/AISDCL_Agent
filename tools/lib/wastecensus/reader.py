@@ -20,8 +20,8 @@ import quota_limits
 SYNTHETIC_MODEL = quota_limits.SYNTHETIC_MODEL
 
 
-#: 價格比（推估用；見檔頭）
-W_IN, W_OUT, W_CR, W_CC5, W_CC1 = 1.0, 5.0, 0.1, 1.25, 2.0
+#: 價格比（推估用；見檔頭）。快取讀價依模型，不在此寫常數：一律取 `costmodel.read_weight`。
+W_IN, W_OUT, W_CC5, W_CC1 = 1.0, 5.0, 1.25, 2.0
 #: hook 出聲換 session 的字樣（context_budget_guard.switch_advice）
 VOICE_MARKS = ("續跑成本已高", "建議收斂到可重啟點後換新 session")
 CAUSE_PRIO = {

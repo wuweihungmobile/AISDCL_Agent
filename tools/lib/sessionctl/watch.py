@@ -20,6 +20,7 @@ import endurance_env
 import unattended_authz
 
 from . import (
+    costmodel,
     cutvoice,
     holder,
     idlework,
@@ -28,6 +29,7 @@ from . import (
     qw_plan,
     roster,
     switch,
+    watch_rent,
     watch_wake,
     watchlock,
 )
@@ -38,14 +40,17 @@ SCHEMA = "autosdd.watch/1"
 #: 判決一律 rc 0、事件只看末行 `WATCH_VERDICT=`（DEF-200-622：harness 把背景指令的任何非 0 結束
 #: 都顯示成「failed」，掌舵者真機看到十多次「exit code 5／6」以為是錯誤；叫醒事件是設計內的正常
 #: 結果）。非 0 只留給真錯誤（缺 --sid＝2、內部例外）。
-#: 同一輪多事件並存時的先後：quota（跨代理、不可逆的額度牆）＞ budget（每多一輪都更貴）＞
-#: stall（代理已死，繼續等純浪費）＞ overrun（慢但可能仍在做事）＞ 保溫族（keepwarm／cap／idle，
-#: 純保溫，任何實質事件都比它重要；三者互斥，由叫醒預算決定是哪一個）。
+#: 同一輪多事件並存時的先後：quota（跨代理、不可逆的額度牆）＞ budget（品質硬線：接近模型窗、
+#: autocompact 會丟上下文）＞ stall（代理已死，繼續等純浪費）＞ overrun（慢但可能仍在做事）＞
+#: rent（累計租金越過重建代價；只叫醒、不停代理，預設讓它做完）＞ 保溫族（keepwarm／cap／idle，
+#: 純保溫，任何實質事件都比它重要；三者互斥，由叫醒預算決定是哪一個）。額度永遠最先
+#: （REQ-CT-13：成本判準不放寬任何額度閘）。
 #: REQ-WP-30：**沒有 `all_done`**——harness 對每支背景子代理完成都會送 task-notification，watch
 #: 再因「全部交卷」退出＝同一事件叫醒主控兩次（M-WB2：14 天 21 次，每次冷讀 40 萬～99 萬 token）。
 #: R218 Q2：`handed_over`（本視窗已交棒，別的 session 在動工作樹）最優先；`resume`（主載具到預定
 #: 時刻）排在保溫族之前——它不是保溫，是「該接著做事了」。
-ORDER = ("handed_over", "quota", "budget", "stall", "overrun", "resume", "keepwarm", "cap", "idle")
+ORDER = ("handed_over", "quota", "budget", "stall", "overrun", "rent", "resume", "keepwarm", "cap",
+         "idle")
 KEEPWARM_FAMILY = ("keepwarm", "cap", "idle")
 #: 保溫點＝主控**最後一筆帶 usage 的 assistant 記錄**＋45 分（R216：早於閒置約 55 分的自動壓縮與
 #: 1 小時快取壽命；錨點不是 watch 啟動時刻）。數字與錨點函式唯一的家＝`keepwarm.py`。
@@ -63,7 +68,8 @@ DISPOSAL = {
     "idle": "本情形不需要保溫（無人窗口／模式非 auto／已交棒／上下文太小…）：不重掛 keepwarm、結束回合；若仍有背景子代理在跑，才重掛 watch",  # noqa: E501
     "stall": "`sessionctl status` 看該代理最後一筆；確定卡住 ⇒ TaskStop 它、派新代理＋短任務書（指向它的 HB 檔；不得 SendMessage 冷續，`resume_gate` 也會擋）；重掛 watch",  # noqa: E501
     "overrun": "讀它的 HB：快完成 ⇒ 重掛 watch 並 `--wall-min <現值+30>`（每支至多一次）；否則 TaskStop＋拆小重派",  # noqa: E501
-    "budget": "TaskStop（續下去每輪都更貴）＋派新代理接它的 HB",
+    "budget": "代理接近模型窗（autocompact 會丟上下文）：TaskStop＋派新代理接它最後的 WIP 提交與報告",  # noqa: E501
+    "rent": "預設是讓它做完（只叫醒、不停它；換新要付重建成本，已付的讀價收不回）。僅兩種例外才介入：①HB 檔連續無新產出、原地打轉 ⇒ TaskStop＋拆小重派；②預估剩餘工作很長 ⇒ 熱代理 SendMessage 要它 30 次呼叫內收尾（WIP 提交＋報告），收不了再 TaskStop＋拆小重派（冷代理被續棒閘擋 ⇒ 直接改派新代理）；重掛 watch（同代理不再為租金叫醒）",  # noqa: E501
     "quota": "先 `python tools/sessionctl.py quota` 重算（判決過期一律重算），再依新 ACTION 查 watch_wake.QUOTA_DISPOSAL 對應列",  # noqa: E501
     "resume": keepwarm.DISPOSAL["resume"],
     "work": keepwarm.DISPOSAL["work"],
@@ -79,8 +85,10 @@ UNKNOWN_DISPOSAL = "watch 自己壞了（rc≠0 或無判決行）：重掛；�
 class Cfg:
     stall_min: float = STALL_DEFAULT_MINUTES
     wall_min: float = WALL_DEFAULT_MINUTES
-    ctx_max: int = 200000  # 同 quota_policy_env 的 WATCH_AGENT_CTX 出廠值（測試釘住）
+    ctx_max: int = 700000  # 同 quota_policy_env 的 WATCH_AGENT_HARD_CTX 出廠值（測試釘住）
     keepwarm_min: float = KEEPWARM_MINUTES
+    #: 子代理累計租金門檻 `R_sub·(1+q_sub)`（出廠 1,000,000；`costmodel.sub_rebuild_total`）
+    rent_total: float = 1_000_000.0
 
 
 def keepwarm_minutes(env=None) -> float:
@@ -126,14 +134,17 @@ def resolve_cfg(env=None, *, stall_min=None, wall_min=None, ctx_max=None) -> Cfg
     wall = wall if wall and wall > 0 else float(WALL_DEFAULT_MINUTES)
     if wall_min is not None and wall_min > 0:
         wall = float(wall_min)
-    ctx = switch.threshold(switch.WATCH_CTX_KEY, env)[0]
+    if str(env.get(switch.WATCH_CTX_KEY) or "").strip():
+        print(f"⚠️ {switch.WATCH_CTX_KEY} 已退役、不生效（子代理上下文線改成本判準；"
+              f"硬線見 {switch.WATCH_HARD_CTX_KEY}）", file=sys.stderr)
+    ctx = switch.threshold(switch.WATCH_HARD_CTX_KEY, env)[0]
     if ctx_max is not None:
         if ctx_max > ctx or ctx_max < 1:
             print(f"⚠️ --ctx-max={ctx_max} 不得大於生效值 {ctx:,}（只准下修）⇒ 沿用 {ctx:,}",
                   file=sys.stderr)
         else:
             ctx = int(ctx_max)
-    return Cfg(stall, wall, ctx, keepwarm_minutes(env))
+    return Cfg(stall, wall, ctx, keepwarm_minutes(env), costmodel.sub_rebuild_total(env))
 
 
 def _epoch(iso) -> float | None:
@@ -143,6 +154,28 @@ def _epoch(iso) -> float | None:
 def _label(agent: dict) -> str:
     return (f"{str(agent.get('id'))[:10]} {agent.get('model') or '?'}"
             f"｜{agent.get('description') or '?'}")
+
+
+def budget_found(agents: list[dict], cfg: Cfg) -> str | None:
+    """品質硬線事件明細：任一代理上下文 ≥ `cfg.ctx_max`（`>=`）；純代理欄位判，不讀額度。"""
+    over = [a for a in agents if isinstance(a.get("ctx_tokens"), int)
+            and a["ctx_tokens"] >= cfg.ctx_max]
+    if not over:
+        return None
+    rows = "\n".join(f"  - {_label(a)}｜{a['ctx_tokens']:,} token" for a in over)
+    return f"上下文達品質硬線 {cfg.ctx_max:,}：\n{rows}"
+
+
+def rent_found(agents: list[dict], cfg: Cfg) -> str | None:
+    """租金事件明細：任一代理自帶的 `rent_units`（`watch_rent.RentMeter` 補的 A_agent；已閂鎖者
+    不帶）≥ `cfg.rent_total`（含等號）；純代理欄位判，不讀額度（REQ-CT-13）。"""
+    rented = [a for a in agents if isinstance(a.get("rent_units"), (int, float))
+              and a["rent_units"] >= cfg.rent_total]
+    if not rented:
+        return None
+    rows = "\n".join(f"  - {_label(a)}｜累計多付讀價 A_agent＝{a['rent_units']:,.0f} 單位 ≥ "
+                     f"門檻 {cfg.rent_total:,.0f}（重建代價×(1+q)）" for a in rented)
+    return f"子代理累計租金已越過重建代價（只叫醒、不停）：\n{rows}"
 
 
 def decide(agents: list[dict], now: float, started_at: float, cfg: Cfg, quota_hit: bool | str, *,
@@ -163,11 +196,8 @@ def decide(agents: list[dict], now: float, started_at: float, cfg: Cfg, quota_hi
     found: dict[str, str] = {}
     if quota_hit:  # 字串＝依來源分開的文案（watch_wake.quota_detail）；裸 True 不知來源，不冒稱
         found["quota"] = quota_hit if isinstance(quota_hit, str) else "額度事件成立（短窗額度）"
-    over = [a for a in agents if isinstance(a.get("ctx_tokens"), int)
-            and a["ctx_tokens"] >= cfg.ctx_max]
-    if over:
-        rows = "\n".join(f"  - {_label(a)}｜{a['ctx_tokens']:,} token" for a in over)
-        found["budget"] = f"上下文達 {cfg.ctx_max:,}：\n{rows}"
+    if (budget_detail := budget_found(agents, cfg)) is not None:
+        found["budget"] = budget_detail
     stalled = []
     for a in agents:
         last = _epoch(a.get("last_at"))
@@ -184,6 +214,8 @@ def decide(agents: list[dict], now: float, started_at: float, cfg: Cfg, quota_hi
     if late:
         rows = "\n".join(f"  - {_label(a)}｜已跑 {m:.1f} 分" for a, m in late)
         found["overrun"] = f"自啟動起已 ≥ {cfg.wall_min:g} 分仍未交卷：\n{rows}"
+    if (rent_detail := rent_found(agents, cfg)) is not None:
+        found["rent"] = rent_detail
     ref = started_at if kw_anchor is None else kw_anchor
     due = ref + cfg.keepwarm_min * 60 if kw_due is None else kw_due
     if kw_enabled and now >= due:
@@ -323,10 +355,12 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
     started, latched, holding, state, band = now_fn(), False, False, {}, "NODISPATCH"
     tail = ""
     resolver = _kw_resolver(budget, state)
+    meter = watch_rent.RentMeter(sid, projects_dir, env)
     try:
         while True:
             now = now_fn()
             agents = [dict(a) for a in roster_fn()]
+            meter.annotate(agents)  # 補未閂鎖代理的 rent_units（A_agent）
             for a in agents:  # 只對靜默夠久者讀尾端（省 I/O）
                 last = _epoch(a.get("last_at"))
                 if last is not None and now - last >= cfg.stall_min * 60:
@@ -372,6 +406,9 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
                 elif event == "resume":
                     wctl.settle(event, now, state)
                     wctl.trace_early(now, state)
+                elif event == "rent":  # 閂鎖：同代理只叫醒一次（各代理各自觸發）
+                    watch_rent.record_fired(sid, [str(a.get("id")) for a in agents
+                                                  if rent_found([a], cfg)], now)
                 print(f"[{_stamp(now)}] {event}：{detail}", file=out)
                 how = DISPOSAL[event]
                 if event == "quota":

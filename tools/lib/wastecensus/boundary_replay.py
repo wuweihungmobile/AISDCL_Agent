@@ -60,7 +60,8 @@ def turns_of(records: list[dict]) -> list[dict]:
         elif mid not in seen:
             cur = _flush(items, cur)
             seen.add(mid)
-            cur = {"id": mid, "ctx": ctx, "i": i, "human_after": False}
+            cur = {"id": mid, "ctx": ctx, "i": i, "human_after": False,
+                   "model": rec.get("model")}
     _flush(items, cur)
     return items
 
@@ -85,7 +86,7 @@ def replay_session(sid: str, records: list[dict], light: list[dict], kind: str, 
         if item.get("reset"):
             a, prev = 0.0, None
             continue
-        a, prev, _ = premium._step(a, prev, 0, item["ctx"], step)  # noqa: SLF001
+        a, prev, _ = premium._step(a, prev, 0, item["ctx"], step, item.get("model"))  # noqa: SLF001, E501
         row["turns"] += 1
         t, ctx = light[item["i"]]["t"], item["ctx"]
         inflight = len(fgblock.inflight_at(flights, t))

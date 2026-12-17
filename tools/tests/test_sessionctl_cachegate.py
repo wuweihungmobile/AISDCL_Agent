@@ -22,7 +22,8 @@ from lib.sessionctl import cachestate, roster  # noqa: E402
 
 SID = "d4ed2654-9181-4df1-a6e6-2d712956e23b"
 NOW = datetime(2026, 11, 14, 12, 0, 0, tzinfo=UTC)
-LIMIT = 150_000
+LIMIT = 800_000  # 冷續棒臨界（成本判準：R_sub·(1+q_sub)÷1.25；OI-20261217-017）；> LIMIT 才擋
+BIG = LIMIT + 1
 
 
 def _rec(ctx: int, minutes_ago: float, *, h1: int = 0, kind: str = "assistant",
@@ -183,11 +184,11 @@ class ResumeGateTest(_Fence):
 
     def test_at_tw_09_interactive_cold_big_agent_is_blocked_with_the_next_step(self) -> None:
         """tools/lib/sessionctl/roster.py：
-        互動、冷、150,000 ⇒ rc 2，訊息給確切下一步與逃生口寫法。"""
-        self.agent("a1", _rec(LIMIT, 10))
+        互動、冷、800,001 ⇒ rc 2，訊息給確切下一步與逃生口寫法。"""
+        self.agent("a1", _rec(BIG, 10))
         rc, text = self.gate(self.send(), self.INTERACTIVE)
         self.assertEqual(rc, 2)
-        for needle in ("續棒成本閘", "改派新代理＋短任務書", "續棒理由：", "a1", "150,000",
+        for needle in ("續棒成本閘", "改派新代理＋短任務書", "續棒理由：", "a1", f"{BIG:,}",
                        "閒置 10 分鐘（快取壽命 5m）", "交卷檔／handback 路徑"):
             self.assertIn(needle, text)
 
@@ -198,25 +199,26 @@ class ResumeGateTest(_Fence):
 
     def test_at_tw_11_cold_but_below_threshold_passes(self) -> None:
         """tools/lib/sessionctl/roster.py：
-        冷但 149,999 ⇒ 放行（小上下文重寫成本低於新代理啟動成本）。"""
-        self.agent("a1", _rec(LIMIT - 1, 10))
-        self.assertEqual(self.gate(self.send(), self.INTERACTIVE), (0, ""))
+        冷但 ≤ 800,000（含 150,000 與恰 800,000）⇒ 放行（冷續重寫成本不高於換新代理的重建代價）。"""
+        for ctx in (150_000, LIMIT - 1, LIMIT):
+            self.agent("a1", _rec(ctx, 10))
+            self.assertEqual(self.gate(self.send(), self.INTERACTIVE), (0, ""), ctx)
 
     def test_at_tw_12_a_stated_reason_overrides_and_leaves_a_trace(self) -> None:
         """tools/lib/sessionctl/roster.py：
         合格 `續棒理由：` ⇒ 放行並落 resume_gate_override 痕跡。"""
-        self.agent("a1", _rec(LIMIT, 10))
+        self.agent("a1", _rec(BIG, 10))
         send = self.send(message="續棒理由：上一棒只差一個檔未寫完")
         self.assertEqual(self.gate(send, self.INTERACTIVE), (0, ""))
         rows = [r for r in self.traces() if r["event"] == "resume_gate_override"]
         self.assertEqual(len(rows), 1)
-        self.assertEqual((rows[0]["target"], rows[0]["ctx"]), ("a1", LIMIT))
+        self.assertEqual((rows[0]["target"], rows[0]["ctx"]), ("a1", BIG))
         self.assertIn("上一棒", rows[0]["reason"])
 
     def test_at_tw_13_a_too_short_reason_does_not_override(self) -> None:
         """tools/lib/sessionctl/roster.py：
         理由少於 8 字仍阻斷（理由必填，逃生口才不淪為整包 noqa）。"""
-        self.agent("a1", _rec(LIMIT, 10))
+        self.agent("a1", _rec(BIG, 10))
         send = self.send(message="續棒理由：因為")
         self.assertEqual(self.gate(send, self.INTERACTIVE)[0], 2)
 
@@ -227,7 +229,7 @@ class ResumeGateTest(_Fence):
         self.assertEqual(cachestate.OVERRIDE_MIN_CHARS, 8)
         self.assertEqual(cachestate.override_reason(f"續棒理由：  {eight}  "), eight)
         self.assertIsNone(cachestate.override_reason(f"續棒理由：  {seven}  "))
-        self.agent("a1", _rec(LIMIT, 10))
+        self.agent("a1", _rec(BIG, 10))
         self.assertEqual(self.gate(self.send(message=f"續棒理由：{eight}"), self.INTERACTIVE),
                          (0, ""))
         self.assertEqual(self.gate(self.send(message=f"續棒理由：{seven}"),
@@ -235,15 +237,19 @@ class ResumeGateTest(_Fence):
 
     def test_at_tw_14_unattended_ignores_the_override(self) -> None:
         """tools/lib/sessionctl/roster.py：無人窗口沒有人可問——合格理由也無效。"""
-        self.agent("a1", _rec(LIMIT, 10))
+        self.agent("a1", _rec(BIG, 10))
         send = self.send(message="續棒理由：上一棒只差一個檔未寫完")
         self.assertEqual(self.gate(send, self.UNATTENDED)[0], 2)
         self.assertEqual([r for r in self.traces() if r["event"] == "resume_gate_override"], [])
 
-    def test_at_tw_15_unattended_warm_agent_is_still_blocked(self) -> None:
-        """tools/lib/sessionctl/roster.py：
-        無人熱代理 450,000 照舊阻斷（不放寬既有 AT-SC-62／65）。"""
-        self.agent("a1", _rec(450_000, 1))
+    def test_at_tw_15_unattended_warm_agent_passes_and_cold_big_one_is_blocked(self) -> None:
+        """tools/lib/sessionctl/roster.py（OI-20261217-017 改判準）：無人窗口熱代理一律放行
+        （450,000、60 萬皆然；熱代理只付讀價）；冷且超臨界才阻斷。"""
+        self.agent("a1", _rec(600_000, 1))
+        self.assertEqual(self.gate(self.send(), self.UNATTENDED), (0, ""))
+        self.agent("a1", _rec(450_000, 10))
+        self.assertEqual(self.gate(self.send(), self.UNATTENDED), (0, ""))
+        self.agent("a1", _rec(BIG, 10))
         rc, text = self.gate(self.send(), self.UNATTENDED)
         self.assertEqual(rc, 2)
         self.assertIn("🔴 已阻斷（無人窗口）。", text)
@@ -251,18 +257,18 @@ class ResumeGateTest(_Fence):
 
     def test_at_tw_16_recipient_is_the_fallback_target_field(self) -> None:
         """tools/lib/sessionctl/roster.py：目標欄 `to` 缺則 `recipient`（沙盒 V-S2）。"""
-        self.agent("a1", _rec(LIMIT, 10))
+        self.agent("a1", _rec(BIG, 10))
         self.assertEqual(self.gate(self.send(field="recipient"), self.INTERACTIVE)[0], 2)
 
     def test_at_tw_17_a_block_leaves_a_trace_with_the_measured_fields(self) -> None:
         """tools/lib/sessionctl/roster.py：
         阻斷落 resume_gate_block（target／ctx／idle_s／tier）。"""
-        self.agent("a1", _rec(LIMIT, 10))
+        self.agent("a1", _rec(BIG, 10))
         self.gate(self.send(), self.INTERACTIVE)
         rows = [r for r in self.traces() if r["event"] == "resume_gate_block"]
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["target"], rows[0]["ctx"], rows[0]["tier"]),
-                         ("a1", LIMIT, "5m"))
+                         ("a1", BIG, "5m"))
         self.assertAlmostEqual(rows[0]["idle_s"], 600, delta=1)
 
     def test_at_tw_18_unresolvable_targets_fail_open_in_both_modes(self) -> None:

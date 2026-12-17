@@ -160,9 +160,14 @@ class _Base(unittest.TestCase):
 
 class CostAndConfigTest(_Base):
     def test_at_ss_02_n_star_matches_the_f1_ski_rental_table(self) -> None:
-        """AT-SS-02（MU-01／02）。WHY：n*＝floor(放冷重寫價 W_CC1·c ÷ 每次保溫價 2·W_CR·c＋P_FIX)；
-        用 5m 層寫價 1.25 或漏乘 2（只算一回合讀取）都會得到別的數，保溫次數就不再是損益平衡點。"""
-        self.assertEqual([keepwarm.n_star(c) for c in (400_000, 150_000, 30_000)], [9, 8, 5])
+        """AT-SS-02（MU-01／02；OI-20261217-017 讀價依模型）。WHY：n*＝floor(放冷重寫價 W_CC1·c ÷
+        每次保溫價 2·rc·c＋P_FIX)，`rc＝costmodel.read_weight(model, c)`；用 5m 層寫價 1.25 或漏乘 2
+        （只算一回合讀取）都會得到別的數，保溫次數就不再是損益平衡點。Opus 5.5（rc 0.05）較多，
+        未知模型（rc 0.1）保持舊表 9／8／5；c＝30 萬 Opus＝⌊600000÷(30000＋4500)⌋＝17。"""
+        grid = (400_000, 150_000, 30_000)
+        self.assertEqual([keepwarm.n_star(c, "claude-opus-5-5") for c in grid], [17, 15, 8])
+        self.assertEqual([keepwarm.n_star(c, "claude-foo-9") for c in grid], [9, 8, 5])
+        self.assertEqual(keepwarm.n_star(300_000, "claude-sonnet-5-5"), 17)
         self.assertEqual(keepwarm.n_star(0), 0)
 
     def test_t_kw_is_45_and_env_only_lowers_it_with_a_floor_of_15(self) -> None:

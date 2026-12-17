@@ -89,10 +89,16 @@ def _ctx(use: dict) -> int:
 
 def _scan(path: Path, full: bool) -> dict:
     """`last_at`（最後一筆記錄時刻 epoch）、`ctx_tokens`（最後一筆 assistant usage）、`started_at`
-    與（`full` 時）`total_tokens`。讀不到的欄位為 `None`。"""
-    out: dict = {"last_at": None, "ctx_tokens": None, "started_at": None, "total_tokens": None}
+    與（`full` 時）`total_tokens`；`model`＝最後一筆帶 usage 的 assistant 記錄的模型名（略過
+    `<synthetic>`；讀價係數 `costmodel.read_weight` 的輸入）。讀不到的欄位為 `None`。"""
+    out: dict = {"last_at": None, "ctx_tokens": None, "started_at": None, "total_tokens": None,
+                 "model": None}
     recs = list(_records(path, tail=not full))
     for rec in reversed(recs):
+        if out["model"] is None and _usage(rec) is not None:
+            name = (rec.get("message") or {}).get("model")
+            if isinstance(name, str) and name and name != "<synthetic>":
+                out["model"] = name
         if out["last_at"] is None:
             out["last_at"] = procstop.parse_iso(rec.get("timestamp"))
         if out["ctx_tokens"] is None:
@@ -355,13 +361,16 @@ def _payload_sid(payload: dict) -> str:
 
 
 def resume_gate(payload: dict, env, now: datetime | None = None) -> tuple[int, str]:
-    """PreToolUse／SendMessage 成本閘（D6＋快取冷熱）。目標＝`tool_input.to`（缺則 `recipient`）；
-    解析不到、meta／逐字稿讀不動、payload 退化、任何例外一律 `(0, "")`（fail-open）。
-    上下文 < `RESUME_AGENT_TOKENS` ⇒ 放行。≥ 門檻時：`AUTOSDD_UNATTENDED` 有設 ⇒ 不論冷熱
-    `(2, 訊息)`（逃生口無效）；互動 ⇒ 熱＝放行不出聲；冷＝`(2, 訊息)`，除非 message 帶合格的
-    `續棒理由：<≥8 字>`（放行並落痕跡 `resume_gate_override`；阻斷落 `resume_gate_block`）。"""
+    """PreToolUse／SendMessage 成本閘（ADR-XPLAT-004 §2.24 D5：先判冷熱再算成本）。目標＝
+    `tool_input.to`（缺則 `recipient`）；解析不到、meta／逐字稿讀不動、payload 退化、任何例外一律
+    `(0, "")`（fail-open）。**快取仍熱 ⇒ 一律放行**（互動與無人窗口一致：熱代理只付讀價）。
+    **冷** ⇒ 僅當冷續重寫成本 `write_weight(model, c, 5m)·c` 大於換新代理的重建代價
+    `R_sub·(1+q_sub)`（出廠＝c > 800,000），或 c 大於 `RESUME_AGENT_TOKENS`（冷續棒臨界上下文，
+    只准下修）才阻斷：`AUTOSDD_UNATTENDED` 有設 ⇒ `(2, 訊息)`（逃生口無效）；互動 ⇒ `(2, 訊息)`，
+    除非 message 帶合格的 `續棒理由：<≥8 字>`（放行並落痕跡 `resume_gate_override`；阻斷落
+    `resume_gate_block`）。跨 session 舊代理（roster 查不到）＝fail-open（TCS §9 D）。"""
     try:
-        from . import cachestate, switch  # noqa: PLC0415 — lazy
+        from . import cachestate, costmodel, switch  # noqa: PLC0415 — lazy
 
         tool_input = payload.get("tool_input")
         target = (tool_input.get("to") or tool_input.get("recipient")) if isinstance(
@@ -370,30 +379,37 @@ def resume_gate(payload: dict, env, now: datetime | None = None) -> tuple[int, s
         if not isinstance(target, str) or not sid:
             return 0, ""
         path = _agent_path(sid, target, _payload_projects(payload))
-        ctx = _scan(path, False)["ctx_tokens"] if path is not None else None
-        limit = switch.threshold(switch.AGENT_TOKENS_KEY, env)[0]
-        if ctx is None or ctx < limit:
+        if path is None:
             return 0, ""
-        if env.get("AUTOSDD_UNATTENDED"):
-            text = (f"續棒成本閘：代理 {target} 上下文約 {ctx:,} tokens（≥ {limit:,}），"
-                    "SendMessage 會把它整份重讀"
-                    "（E1：無人窗口續 40～60 萬 token 的舊代理 44 分鐘）。"
-                    "請改派新代理＋短任務書（handback／交卷檔路徑）。")
-            return 2, "🔴 已阻斷（無人窗口）。" + text.replace("請改派", "改派") + "\n"
+        scan = _scan(path, False)
+        ctx = scan["ctx_tokens"]
+        if ctx is None:
+            return 0, ""
         state = cachestate.cache_state(path, now)
         if not state["cold"]:
             return 0, ""
+        limit = switch.threshold(switch.AGENT_TOKENS_KEY, env)[0]
+        rewrite = costmodel.write_weight(scan.get("model"), ctx, "5m") * ctx
+        if ctx <= limit and rewrite <= costmodel.sub_rebuild_total(env):
+            return 0, ""
         fields = {"target": target, "ctx": ctx, "idle_s": round(state["idle_s"]),
                   "tier": state["tier"]}
+        if env.get("AUTOSDD_UNATTENDED"):
+            return 2, (
+                f"🔴 已阻斷（無人窗口）。續棒成本閘：代理 {target} 上下文約 {ctx:,} tokens，"
+                f"已閒置 {round(state['idle_s'] / 60)} 分鐘（快取壽命 {state['tier']}）⇒ 快取已冷，"
+                f"重寫成本 {rewrite:,.0f} 單位超過換新代理的重建代價。"
+                "改派新代理＋短任務書（handback／交卷檔路徑）。\n")
         reason = cachestate.override_reason(tool_input.get("message"))
         if reason:
             switch.trace("resume_gate_override", reason=reason, **fields)
             return 0, ""
         switch.trace("resume_gate_block", **fields)
         return 2, (
-            f"🔴 續棒成本閘：代理 {target} 上下文約 {ctx:,} tokens（≥ {limit:,}），"
+            f"🔴 續棒成本閘：代理 {target} 上下文約 {ctx:,} tokens，"
             f"已閒置 {round(state['idle_s'] / 60)} 分鐘（快取壽命 {state['tier']}）⇒ 快取已冷，"
-            "SendMessage 會把它整份重寫。請改派新代理＋短任務書（指向它的交卷檔／handback 路徑）。"
+            f"SendMessage 會把它整份重寫（{rewrite:,.0f} 單位，超過換新代理的重建代價）。"
+            "請改派新代理＋短任務書（指向它的交卷檔／handback 路徑）。"
             f"\n確有必要續棒時，在 message 內加一行 `{cachestate.OVERRIDE_PREFIX}<原因，至少 "
             f"{cachestate.OVERRIDE_MIN_CHARS} 字>`（互動才有效，會落痕跡）。\n")
     except Exception:  # noqa: BLE001 — hook 內任何例外一律放行

@@ -274,8 +274,9 @@ class ParityWithSessionctlTest(unittest.TestCase):
 
     def test_keepwarm_command_marks_and_weights_equal_sessionctl(self) -> None:
         self.assertIn((keepwarm.CMD_MARK, "keepwarm"), reader.KW_MARKS)
-        self.assertEqual((reader.W_CR, reader.W_CC1, reader.W_CC5),
-                         (costmodel.W_CR, costmodel.W_CC1, costmodel.W_CC5))
+        self.assertEqual((reader.W_CC1, reader.W_CC5), (costmodel.W_CC1, costmodel.W_CC5))
+        self.assertFalse(hasattr(reader, "W_CR"), "讀價單一家：reader 不再有讀價常數（AT-CT-08）")
+        self.assertFalse(hasattr(keepwarm, "W_CR"))
 
 
 def _rec(kind, at_min, **extra):

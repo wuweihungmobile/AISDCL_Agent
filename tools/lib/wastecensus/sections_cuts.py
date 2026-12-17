@@ -8,9 +8,9 @@ import statistics
 from collections import Counter, defaultdict
 from types import SimpleNamespace
 
-from .annotate import ctx, units
+from .annotate import ctx, read_rate, units
 from .metrics import fmt_pct
-from .reader import W_CC5, W_CR, iso
+from .reader import W_CC5, iso
 
 
 def sec_cuts(cx: SimpleNamespace) -> None:
@@ -175,7 +175,7 @@ def sec_voice(cx: SimpleNamespace) -> None:
                 "units_session_total": sum(units(x) for x in t["turns"]),
             }
             fresh = args.fresh_baseline_ctx
-            excess = sum(max(0, x["cr"] - fresh) * W_CR for x in after)
+            excess = sum(max(0, x["cr"] - fresh) * read_rate(x) for x in after)
             row["excess_read_units_vs_fresh"] = excess
             rank.append(
                 (

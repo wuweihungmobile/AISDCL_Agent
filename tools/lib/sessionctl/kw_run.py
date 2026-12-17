@@ -68,7 +68,8 @@ def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sl
         print(f"KEEPWARM_VERDICT={verdict} {tail}".rstrip(), file=out, flush=True)
         return 0
 
-    ctx = roster._scan(Path(transcript), False)["ctx_tokens"] if transcript is not None else None
+    scan = roster._scan(Path(transcript), False) if transcript is not None else {}
+    ctx, model = scan.get("ctx_tokens"), scan.get("model")
     why = "no_transcript" if transcript is None else keepwarm.skip_reason(sid, env, ctx=ctx)
     if why and (why in kw_wake.HARD_SKIPS or why in ("no_transcript", "switch_due")):
         return finish("skip", f"reason={why}", f"不掛保溫（{why}）", reason=why)
@@ -76,7 +77,7 @@ def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sl
                         read_quota=read_quota, refresh=refresh)
     if why and car.periodic:  # no_usage／small_ctx 且沒有目標：沒有東西值得等
         return finish("skip", f"reason={why}", f"不掛保溫（{why}）", reason=why)
-    row, star = kw_ledger.load_ledger(sid, transcript), keepwarm.n_star(ctx)
+    row, star = kw_ledger.load_ledger(sid, transcript), keepwarm.n_star(ctx, model)
     if car.periodic and row["pings"] >= star:
         return finish("cap", f"k={star}", f"保溫帳已達上限 {star} 次", k=star, n_star=star)
     me = os.getpid() if pid is None else pid
@@ -117,21 +118,22 @@ def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sl
                 print(f"KEEPWARM_HEARTBEAT {_stamp(now)}", file=out, flush=True)
             # 已過截止卻還不能結束（牆內 reset 不明）⇒ 睡一整輪再判，不得空轉
             sleep_fn(poll if now >= due else max(min(poll, due - now), 0.0))
-        return _conclude(sid, transcript, env, car, oc, now_fn(), finish, ctx)
+        return _conclude(sid, transcript, env, car, oc, now_fn(), finish, ctx, model)
     finally:
         holder.release(sid, me)
 
 
-def _conclude(sid, transcript, env, car, oc, now, finish, ctx0) -> int:
+def _conclude(sid, transcript, env, car, oc, now, finish, ctx0, model0=None) -> int:
     from . import keepwarm  # noqa: PLC0415
 
-    ctx = roster._scan(Path(transcript), False)["ctx_tokens"] or ctx0
+    scan = roster._scan(Path(transcript), False)
+    ctx, model = scan["ctx_tokens"] or ctx0, scan.get("model") or model0
     if oc.kind == "handed_over":  # 不計 pings、不呼叫 mark_resumed（S-13）
         return finish("handed_over", "", oc.detail, reason="handed_over")
     if oc.kind in ("early", "resume"):  # 視窗翻新：帳歸零、記原主人續跑（DES §8 觸發 1）
         if oc.kind == "early":
             switch.trace(kw_wake.EV_EARLY_RESET, sid=sid, reset=getattr(oc.plan, "reset", None))
-        kw_ledger.clear(sid, transcript, ctx, keepwarm.n_star(ctx))
+        kw_ledger.clear(sid, transcript, ctx, keepwarm.n_star(ctx, model))
         resumed = mark_resumed_if_owner(sid, env)
         return finish("resume", "", oc.detail, source=car.source, early=oc.kind == "early",
                       resumed=resumed)
@@ -140,7 +142,7 @@ def _conclude(sid, transcript, env, car, oc, now, finish, ctx0) -> int:
         top = work.top[0]["id"]
         return finish("work", f"n={work.n} top={top}", f"OIR 有 {work.n} 項可自主積壓",
                       n=work.n, top=top)
-    star, row = keepwarm.n_star(ctx), kw_ledger.load_ledger(sid, transcript)
+    star, row = keepwarm.n_star(ctx, model), kw_ledger.load_ledger(sid, transcript)
     k = row["pings"] + 1
     last, costs, last_reset = kw_wake.ping_cost(sid, row, oc.plan, now, transcript=transcript)
     saved = kw_ledger.record_ping(sid, k, ctx, star, kw_ledger.human_mark(transcript),

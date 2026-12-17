@@ -207,8 +207,9 @@ class WakeCtl:
     def settle(self, event: str, now: float, state: dict) -> str:
         """判決成立後的帳務；回最終事件名（記帳失敗 ⇒ `cap`，失效往少花走）。"""
         if event == "resume":
-            ctx = int(state.get("ctx") or 0)
-            kw_ledger.clear(self.sid, self.transcript_fn(), ctx, keepwarm.n_star(ctx))
+            ctx, tx = int(state.get("ctx") or 0), self.transcript_fn()
+            model = roster._scan(Path(tx), False).get("model") if tx is not None else None
+            kw_ledger.clear(self.sid, tx, ctx, keepwarm.n_star(ctx, model))
             kw_run.mark_resumed_if_owner(self.sid, self.env)
             return event
         if event != "keepwarm":

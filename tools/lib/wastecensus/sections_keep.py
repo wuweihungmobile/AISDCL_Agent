@@ -20,9 +20,11 @@ import statistics
 import time
 from datetime import datetime
 
+from lib.sessionctl.costmodel import read_weight
+
 from . import sections_wall as sw
-from .annotate import units
-from .reader import W_CC1, W_CC5, W_CR
+from .annotate import read_rate, units
+from .reader import W_CC1, W_CC5
 
 #: 痕跡事件名（字面同 sessionctl 的 keepwarm／longwait／watch／handoff 常數；wastecensus 不 import
 #: 守衛碼，兩邊相等由 `test_waste_census_keep.py` 斷言，REQ-SS-21）。
@@ -74,7 +76,8 @@ def idle_gaps(mains: list[dict]) -> list[dict]:
             wall = sw.wall_between(main.get("walls"), prev["ts_last"] or prev["ts_first"],
                                    cur["ts_first"])
             out.append({"sid": main["sid"][:8], "gap": gap, "ctx": ctx(prev), "cause": cur["cause"],
-                        "rew": rew, "cc": cur["cc"] if rew else 0, "wall": wall})
+                        "rew": rew, "cc": cur["cc"] if rew else 0, "wall": wall,
+                        "model": prev.get("model")})
     return out
 
 
@@ -89,7 +92,8 @@ def sub_rewrites(subs: list[dict]) -> tuple[list[dict], list[dict]]:
                 continue
             gap = (cur["ts_first"] - (prev["ts_last"] or prev["ts_first"])) / 60
             last_tool = prev["tools"][-1] if prev["tools"] else "(none)"
-            row = {"gap": gap, "ctx": ctx(prev), "cc": cur["cc"], "cause": cur["cause"]}
+            row = {"gap": gap, "ctx": ctx(prev), "cc": cur["cc"], "cause": cur["cause"],
+                   "model": prev.get("model")}
             (hand if last_tool == "SubagentHandback" or cur["cause"] == "other_user"
              else wait).append(row)
     return hand, wait
@@ -155,7 +159,7 @@ def _kw_group(group: list[dict]) -> dict:
         calls += len(kws)
         for i in _kw_indices(turns, kws):
             units_sum += units(turns[i])
-            fixed += units(turns[i]) - W_CR * turns[i]["cr"]
+            fixed += units(turns[i]) - read_rate(turns[i]) * turns[i]["cr"]
     return {"calls": calls, "units": units_sum, "fixed_units": fixed}
 
 
@@ -281,17 +285,18 @@ def switch_metrics(pop: dict, traces: list[dict], oldwin: list[dict] | None = No
 # ───────────────────────────────────────────────────────────────────────────── 重放
 def _kw_cost(x: dict, cap_min: float, ping_min: float) -> tuple[float, int, bool]:
     n = int(min(x["gap"], cap_min) // ping_min)
-    cost, cx = 0.0, x["ctx"]
+    cost, cx, model = 0.0, x["ctx"], x.get("model")
     for _ in range(n):
-        cost += PING_TURNS * W_CR * cx + PING_FIXED
+        cost += PING_TURNS * read_weight(model, cx) * cx + PING_FIXED
         cx += PING_GROWTH
     expired = x["gap"] > n * ping_min + IDLE_MIN_MIN  # 觀測：閒置約 55 分 harness 自動壓縮
     return cost + (W_CC1 * cx if expired else 0.0), n, expired
 
 
-def n_star(c: float) -> int:
-    """F1：最多保溫次數 `floor(R/p)`，R＝放冷代價 `W_CC1·c`、p＝每次保溫 `2·W_CR·c + P_fix`。"""
-    return int(W_CC1 * c / (PING_TURNS * W_CR * c + PING_FIXED))
+def n_star(c: float, model=None) -> int:
+    """F1：最多保溫次數 `floor(R/p)`，R＝放冷代價 `W_CC1·c`、p＝每次保溫 `2·rc·c + P_fix`
+    （`rc＝costmodel.read_weight(model, c)`；與 `keepwarm.n_star` 同源）。"""
+    return int(W_CC1 * c / (PING_TURNS * read_weight(model, c) * c + PING_FIXED))
 
 
 def replay_p1(mains: list[dict], ping_min: float) -> dict:
@@ -301,7 +306,7 @@ def replay_p1(mains: list[dict], ping_min: float) -> dict:
     base = sum(W_CC1 * g["cc"] for g in kp)
     total = pings = missed = 0
     for g in kp:
-        cost, n, expired = _kw_cost(g, n_star(g["ctx"]) * ping_min, ping_min)
+        cost, n, expired = _kw_cost(g, n_star(g["ctx"], g.get("model")) * ping_min, ping_min)
         total, pings, missed = total + cost, pings + n, missed + expired
     return {"idle_ge_55": len(gaps), "keepable": len(kp),
             "rewrites": sum(g["rew"] for g in kp), "base": base, "cost": total,
@@ -320,8 +325,9 @@ def replay_p3(mains: list[dict], f_cost: float, qs=(0.0, 0.5, 1.0)) -> list[dict
     return out
 
 
-def _remaining(turns: list[dict], threshold: int) -> tuple[int, int] | None:
-    """首次跨過 `threshold` 的回合：`(跨越時上下文, 其後到壓縮／結束的回合數)`；沒跨過 ⇒ None。"""
+def _remaining(turns: list[dict], threshold: int) -> tuple[int, int, object] | None:
+    """首次跨過 `threshold` 的回合：`(跨越時上下文, 其後到壓縮／結束的回合數, 該回合模型)`；
+    沒跨過 ⇒ None。"""
     hit = next((i for i, t in enumerate(turns) if ctx(t) >= threshold), None)
     if hit is None:
         return None
@@ -330,7 +336,7 @@ def _remaining(turns: list[dict], threshold: int) -> tuple[int, int] | None:
         if ctx(t) < HARD_COMPACT_BELOW * prev:
             break
         prev, n = ctx(t), n + 1
-    return ctx(turns[hit]), n
+    return ctx(turns[hit]), n, turns[hit].get("model")
 
 
 def replay_p4b(mains: list[dict], f_cost: float, b: float, thresholds=P4B_THRESHOLDS,
@@ -342,8 +348,9 @@ def replay_p4b(mains: list[dict], f_cost: float, b: float, thresholds=P4B_THRESH
     out = []
     for th in thresholds:
         crossed = [r for r in (_remaining(turns, th) for turns in pre) if r]
-        rems = [n for _c, n in crossed]
-        net = {q: sum(n * W_CR * max(0, c - b) - f_cost * (1 + q) for c, n in crossed)
+        rems = [n for _c, n, _m in crossed]
+        net = {q: sum(n * read_weight(m, c) * max(0, c - b) - f_cost * (1 + q)
+                      for c, n, m in crossed)
                for q in (0, 1, 2)}
         out.append({"T": th, "crossed": len(crossed), "rem_min": min(rems, default=None),
                     "rem_median": statistics.median(rems) if rems else None,
@@ -368,10 +375,11 @@ def replay_subs(subs: list[dict]) -> dict:
     base = sum(W_CC5 * r["cc"] for r in wait)
     total = polls = missed = 0
     for r in wait:
-        nstar = int(W_CC5 * r["ctx"] / (W_CR * r["ctx"] + SUB_POLL_FIXED))
+        poll = read_weight(r.get("model"), r["ctx"]) * r["ctx"] + SUB_POLL_FIXED
+        nstar = int(W_CC5 * r["ctx"] / poll)
         need = max(0, int(r["gap"] // SUB_POLL_MIN))
         n = min(need, nstar)
-        total, polls = total + n * (W_CR * r["ctx"] + SUB_POLL_FIXED), polls + n
+        total, polls = total + n * poll, polls + n
         if need > nstar:
             total, missed = total + W_CC5 * r["ctx"], missed + 1
     gaps = sorted(r["gap"] for r in wait)
@@ -409,7 +417,7 @@ def resume_cost_summary(rows: list[dict]) -> dict:
         cc, cr = r["cache_creation_input_tokens"], r["cache_read_input_tokens"]
         if cc + cr <= 0:
             continue
-        units_.append(r["input_tokens"] + W_CC1 * cc + W_CR * cr)
+        units_.append(r["input_tokens"] + W_CC1 * cc + read_weight(r.get("model"), cc + cr) * cr)
         shares.append((cc / (cc + cr), r.get("relay_seq")))
     cold = [s for s, relay in shares if relay in (0, None)]
     return {"n": len(units_), "units": _quantiles(units_),

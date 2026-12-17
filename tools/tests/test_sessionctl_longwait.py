@@ -244,7 +244,8 @@ class WaitforTest(unittest.TestCase):
         rc, text = self._run(5, clock)
         self.assertEqual(rc, 0)
         self.assertFalse(hasattr(longwait, "RC_PENDING"))
-        self.assertEqual(text.splitlines()[-1], "WAITFOR_VERDICT=pending seg=1/12")
+        # 段數上限＝F2 漸近值 W_CC5/rc（OI-20261217-017：Sonnet／Opus 5.5 讀價 0.05 ⇒ 25，原 12）
+        self.assertEqual(text.splitlines()[-1], "WAITFOR_VERDICT=pending seg=1/25")
         self.assertAlmostEqual(clock.t, 5.0, places=6,
                                msg="要把 max-sec 等滿才回（每段都續命快取）")
 

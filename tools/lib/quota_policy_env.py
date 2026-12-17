@@ -156,9 +156,12 @@ ENV_SPEC: tuple[EnvVar, ...] = (
     EnvVar("AUTOSDD_STALE_SESSION_HOURS", None, 24, "int", 1.0, None,
            "過期 session：閒置達此小時數且同專案有更新的 session 做過事 ⇒ 不續跑、"
            "哨兵自我解除", "policy"),
-    EnvVar("AUTOSDD_RESUME_AGENT_TOKENS", None, 150000, "int", 1.0, None,
-           "續棒成本閘：SendMessage 目標代理上下文達此 token 數 ⇒ 無人窗口阻斷；"
-           "互動僅在其快取已冷時阻斷（只准下修）", "policy"),
+    # OI-20261217-017（ADR-XPLAT-004 §2.24 D5）：語意改「冷續棒臨界上下文」，出廠值由公式導出
+    # `R_sub·(1+q_sub) ÷ W_CC5 ＝ 500,000×2 ÷ 1.25 ＝ 800,000`（AT-CT-34b 鎖等式）。
+    EnvVar("AUTOSDD_RESUME_AGENT_TOKENS", None, 800000, "int", 1.0, None,
+           "續棒成本閘（冷續棒臨界上下文）：SendMessage 目標代理快取已冷且上下文大於此 token 數 ⇒ "
+           "阻斷（無人窗口不可逃；互動可帶續棒理由）；快取仍熱一律放行。出廠值＝重建單位×(1+q)÷"
+           "5 分鐘寫價 1.25（只准下修）", "policy"),
     EnvVar("AUTOSDD_SWITCH_HARD_CTX_TOKENS", None, 850000, "int", 1.0, None,
            "換 session 硬線（唯一的上下文換窗線）：主控上下文達此 token 數 ⇒ 擋 Agent／Task／"
            "Workflow、回合結束推回封存一次、PostToolUse 出聲建議換窗（只准下修；須低於觀測到的"
@@ -182,11 +185,18 @@ ENV_SPEC: tuple[EnvVar, ...] = (
     EnvVar("AUTOSDD_WATCH_AGENT_WALL_MINUTES", None, 120, "int", 1.0, None,
            "背景代理監督：代理自啟動起達此分鐘數仍未交卷 ⇒ 判逾時（--wall-min 可逐次覆寫）",
            "policy"),
-    # OI-20261209-014 暴露證據（主控 sid 5f0769df 2026-12-09）：兩支 Opus 子代理上下文 30～35 萬、
-    # 22 分鐘燒掉短窗 48pp，舊門檻 70 萬下 watch 不叫醒；出廠值＝專案規則「子代理上下文 ≤ 20 萬」。
-    EnvVar("AUTOSDD_WATCH_AGENT_CTX_TOKENS", None, 200000, "int", 1.0, None,
-           "背景代理監督：代理上下文達此 token 數 ⇒ 判預算超支（只准下修；出廠＝子代理上限 20 萬）",
-           "policy"),
+    # OI-20261217-017（ADR-XPLAT-004 §2.24 D2）：原 `AUTOSDD_WATCH_AGENT_CTX_TOKENS`（20 萬固定線）
+    # 退役、不再列於本表（有設只出聲「已退役」）；改為子代理品質硬線＋租金叫醒三參數。
+    EnvVar("AUTOSDD_WATCH_AGENT_HARD_CTX_TOKENS", None, 700000, "int", 1.0, None,
+           "背景代理監督：代理上下文達此 token 數 ⇒ 判 budget（接近模型窗，autocompact 會丟上下文；"
+           "只准下修；出廠 70 萬）", "policy"),
+    EnvVar("AUTOSDD_WATCH_AGENT_STEADY_CTX_TOKENS", None, 100000, "int", 1.0, None,
+           "子代理租金叫醒 rent：新代理的穩態上下文 S_sub（超出的那一段才累計讀取租金）", "policy"),
+    EnvVar("AUTOSDD_WATCH_AGENT_REBUILD_UNITS", None, 500000, "int", 1.0, None,
+           "子代理租金叫醒 rent：換新代理的重建成本 R_sub（加權單位；累計租金達 R_sub×(1+q) 即"
+           "叫醒主控，只叫醒不停代理）", "policy"),
+    EnvVar("AUTOSDD_WATCH_AGENT_Q", None, 1.0, "float", 0.0, None,
+           "子代理租金叫醒 rent：失去上下文的品質損失係數 q_sub（治理值，出廠 1.0）", "policy"),
     # R216 快取保溫：消費端＝`tools/lib/sessionctl/keepwarm.py`（設計 SessionSwitch_CostModel）。
     EnvVar("AUTOSDD_KEEPWARM_MINUTES", None, 45, "int", 15.0, 45.0,
            "主控快取保溫（sessionctl keepwarm）：距主控最後一筆 assistant 記錄這麼多分鐘就叫醒一次"

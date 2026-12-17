@@ -178,7 +178,7 @@ def _print_metrics(cx: SimpleNamespace) -> dict:
         "m4": metrics.m4(rows),
         "m5": metrics.m5(rows),
     }
-    print("\n== 指標摘要（可重跑量測值；M2b 的門檻取自 AUTOSDD_RESUME_AGENT_TOKENS）==")
+    print("\n== 指標摘要（可重跑量測值；M2b 的門檻取自 AUTOSDD_RESUME_AGENT_TOKENS＝冷續棒臨界）==")
     print(
         f"   M1  主控閒置>1h 且 prev_ctx>=250k 的重寫：{got['m1']['count']} 件／"
         f"{got['m1']['tokens']:,} tok"

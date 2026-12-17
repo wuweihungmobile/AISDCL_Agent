@@ -65,16 +65,19 @@ def _age(path, minutes: int) -> None:
 
 @case("RV-M1", "sessionctl_gates", refs=("V4",))
 def rv_m1(ctx: CaseContext) -> None:
-    """(1) 無人模式 ⇒ SendMessage 被 PreToolUse rc 2 擋，連 `續棒理由：` 也無效；
-    (M1b) 互動＋快取冷＋上下文大 ⇒ 擋；訊息帶 `續棒理由：` ⇒ 放行（落 resume_gate_override 痕跡）。"""  # noqa: E501
+    """成本判準（OI-20261217-017）：快取熱 ⇒ 一律放行（本案例不真送熱代理訊息，熱放行由單元＋
+    E2E-CT-04 的真 hook 行程鎖）；快取冷＋上下文超過臨界（env 下修 `AUTOSDD_RESUME_AGENT_TOKENS`
+    作正控）：(1) 無人模式 ⇒ SendMessage 被 PreToolUse rc 2 擋，連 `續棒理由：` 也無效；
+    (M1b) 互動 ⇒ 擋；訊息帶 `續棒理由：` ⇒ 放行（落 resume_gate_override 痕跡）。"""  # noqa: E501
     sb = ctx.sandbox()
     _install_guard(sb)
     agent = _make_agent(ctx, sb)
     aid = agent.stem.removeprefix("agent-")
     low = {"AUTOSDD_RESUME_AGENT_TOKENS": "1"}
     reason = "續棒理由：RV 實測放行路徑，確有必要"
+    _age(agent, 30)  # 先把代理放冷（5 分鐘快取壽命）：熱代理一律放行，擋不到
 
-    # (1) 無人窗口：不論冷熱、有無理由都擋
+    # (1) 無人窗口：冷＋超臨界時有無理由都擋
     r = _send(ctx, sb, aid, f"hello\n{reason}", {**low, "AUTOSDD_UNATTENDED": "1"})
     ctx.check(r.rc == 0, f"無人回合 rc={r.rc}")
     be = _hook_errors(ctx.transcript(sb), "SendMessage")
@@ -82,7 +85,6 @@ def rv_m1(ctx: CaseContext) -> None:
     n_unatt = len(be)
 
     # M1b：互動＋冷
-    _age(agent, 30)
     r = _send(ctx, sb, aid, "hello", low)
     ctx.check(r.rc == 0, f"互動冷回合 rc={r.rc}")
     be = _hook_errors(ctx.transcript(sb), "SendMessage")

@@ -24,7 +24,9 @@ _SNAPSHOT_SCHEMA = "autosdd.wastecensus.population/1"
 
 
 def _slim(turns: list) -> list[dict]:
-    return [{k: t[k] for k in _TURN_KEYS} for t in turns if t["ts_first"]]
+    # `model` 供讀價係數（`costmodel.read_weight`）逐回合取值；舊快照沒有此欄 ⇒ 讀價取未知模型 0.1。
+    return [{**{k: t[k] for k in _TURN_KEYS}, "model": t.get("model") or None}
+            for t in turns if t["ts_first"]]
 
 
 def _first_prompt(rec: dict) -> str:

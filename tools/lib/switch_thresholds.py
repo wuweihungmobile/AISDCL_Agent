@@ -25,11 +25,18 @@ HARD_CTX_KEY = "AUTOSDD_SWITCH_HARD_CTX_TOKENS"
 #: 背景代理監督（`watch.py`）的三個門檻鍵；只有 ctx 上限方向鎖（放大＝代理可無限長大）。
 WATCH_STALL_KEY = "AUTOSDD_WATCH_STALL_MINUTES"
 WATCH_WALL_KEY = "AUTOSDD_WATCH_AGENT_WALL_MINUTES"
+#: 退役（OI-20261217-017，ADR-XPLAT-004 §2.24 D2）：20 萬固定線已拿掉，常數只剩「有設值時出聲
+#: 已退役」的用途，不在 `ENV_SPEC`、不走 `threshold()`。
 WATCH_CTX_KEY = "AUTOSDD_WATCH_AGENT_CTX_TOKENS"
+#: 子代理品質硬線（只准下修）與租金叫醒 rent 三參數（治理校準值，不設方向鎖；TCS §9 疑義 B）。
+WATCH_HARD_CTX_KEY = "AUTOSDD_WATCH_AGENT_HARD_CTX_TOKENS"
+WATCH_STEADY_KEY = "AUTOSDD_WATCH_AGENT_STEADY_CTX_TOKENS"
+WATCH_REBUILD_KEY = "AUTOSDD_WATCH_AGENT_REBUILD_UNITS"
+WATCH_Q_KEY = "AUTOSDD_WATCH_AGENT_Q"
 #: 方向鎖：這四個只准下修（放寬＝退回 E1：20 MB／60 萬 token 的舊 session 仍被整份重讀；
 #: 硬線放寬＝越過 autocompact 點、上下文被摘要砍光）。R1／R3 已退役，不在此列。
 #: `STALE_SESSION_HOURS` 刻意不在內：調小更積極拆哨兵、調大更晚拆，兩向都有風險（主控裁決 7）。
-_DOWNWARD_ONLY = (R2_KEY, AGENT_TOKENS_KEY, HARD_CTX_KEY, WATCH_CTX_KEY)
+_DOWNWARD_ONLY = (R2_KEY, AGENT_TOKENS_KEY, HARD_CTX_KEY, WATCH_HARD_CTX_KEY)
 
 
 def _factory(name: str) -> object:

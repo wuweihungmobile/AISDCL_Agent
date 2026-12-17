@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import sys
 
-from . import qw_schema
+from . import costmodel, qw_schema
 
 # ── 程式常數（DES §4；其餘跨包欄名在 qw_schema）
 IDLE_LIMIT_MIN = 50          # L_idle：最後一段閒置上限（＜55 harness 閒置壓縮＜60 快取）
@@ -43,9 +43,11 @@ def _kw():
 
 
 def p_of(ctx) -> float:
-    """一次保溫的加權單位 `p(c)＝2·W_CR·c＋P_FIX`（`keepwarm` 同式）。"""
-    kw = _kw()
-    return 2 * kw.W_CR * max(int(ctx or 0), 0) + kw.P_FIX
+    """一次保溫的**額度**加權單位 `p(c)＝2·QUOTA_READ_WEIGHT·c＋P_FIX`。讀價取額度計量權重
+    （0.1，主控裁決 2026-12-17＝TCS-CtxThreshold §9 C②：訂閱額度是否照價目比例計讀取未查證，
+    維持 0.1 是高估方向、不放寬額度閘；M-CT5 量到照價目比例時再開）。**不是**成本面
+    `costmodel.read_weight`，兩者刻意分開兩個具名來源。"""
+    return 2 * costmodel.QUOTA_READ_WEIGHT * max(int(ctx or 0), 0) + _kw().P_FIX
 
 
 def calibrated_value(env, key: str, default: float) -> tuple[float, bool]:
@@ -143,10 +145,10 @@ def v_of(k: int, pp: float, burn: float, detect: int | None = None) -> float:
     return (k + W_CLOSE) * pp + (detect_min() if detect is None else detect) * burn
 
 
-def affordable(r: float, k: int, pp: float, ctx) -> bool:
-    """S-24：有目標時只算**未來** k 次——`R ≥ k·ping_pp_eff ∧ k ≤ n*(c)`；保溫帳歷史 pings 不進式子
-    （目標已知時過去的 ping 是沉沒成本；`cap` 只屬於無目標的 `periodic`）。k＝0 恆真。"""
-    return k <= 0 or (r >= k * pp and k <= _kw().n_star(ctx))
+def affordable(r: float, k: int, pp: float, ctx, model=None) -> bool:
+    """S-24：有目標時只算**未來** k 次——`R ≥ k·ping_pp_eff ∧ k ≤ n*(c, model)`；保溫帳歷史 pings
+    不進式子（目標已知時過去的 ping 是沉沒成本；`cap` 只屬於無目標的 `periodic`）。k＝0 恆真。"""
+    return k <= 0 or (r >= k * pp and k <= _kw().n_star(ctx, model))
 
 
 def choose_mode(target, can_afford: bool) -> str:

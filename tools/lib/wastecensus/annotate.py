@@ -3,7 +3,14 @@ from __future__ import annotations
 
 from collections import Counter
 
-from .reader import W_CC1, W_CC5, W_CR, W_IN, W_OUT, Turn
+from lib.sessionctl.costmodel import read_weight
+
+from .reader import W_CC1, W_CC5, W_IN, W_OUT, Turn
+
+
+def read_rate(turn: dict) -> float:
+    """該回合的快取讀價係數：單一家＝`costmodel.read_weight(turn 的模型, 回合上下文)`。"""
+    return read_weight(turn.get("model"), turn["inp"] + turn["cc"] + turn["cr"])
 
 
 def units(turn: dict) -> float:
@@ -12,7 +19,7 @@ def units(turn: dict) -> float:
     return (
         turn["inp"] * W_IN
         + turn["out"] * W_OUT
-        + turn["cr"] * W_CR
+        + turn["cr"] * read_rate(turn)
         + cc1 * W_CC1
         + cc5 * W_CC5
         + rest * W_CC5

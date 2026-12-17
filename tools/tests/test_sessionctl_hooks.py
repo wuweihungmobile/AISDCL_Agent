@@ -29,7 +29,10 @@ ROOT = _TOOLS.parent
 GUARD_ROOT = Path(os.environ.get("SESSIONCTL_APPLIED_ROOT") or ROOT)
 HOOK = GUARD_ROOT / ".claude" / "hooks" / "sessionctl_guard.py"
 SID = "d4ed2654-9181-4df1-a6e6-2d712956e23b"
-LIMIT = 150_000  # 出廠門檻（`quota_policy_env.ENV_SPEC` 現查；本檔只在函式層用，env 另行釘死）
+# 冷續棒臨界（`quota_policy_env.ENV_SPEC` 現查；OI-20261217-017：成本判準＝800,000，
+# 冷且 > 臨界才擋）
+LIMIT = 800_000
+BIG = LIMIT + 1
 
 
 def setUpModule() -> None:
@@ -94,25 +97,28 @@ class ResumeGateFunctionTest(unittest.TestCase):
         self.assertEqual(roster.resume_gate(_send(slug, "a1"), self.INTERACTIVE), (0, ""))
 
     def test_at_sc_61_interactive_cold_agent_at_threshold_is_blocked(self) -> None:
-        """AT-SC-61 的原斷言（改派新代理）保留在冷代理上：互動、150,000、10 分鐘前 ⇒ rc 2。"""
+        """AT-SC-61 的原斷言（改派新代理）保留在冷代理上：互動、800,001、10 分鐘前 ⇒ rc 2。"""
         slug = _project(self)
-        _agent(slug, "a1", LIMIT, minutes_ago=10)
+        _agent(slug, "a1", BIG, minutes_ago=10)
         rc, text = roster.resume_gate(_send(slug, "a1"), self.INTERACTIVE)
         self.assertEqual(rc, 2)
         self.assertIn("改派新代理", text)
 
     def test_at_sc_62_unattended_at_threshold_blocks_with_the_fresh_agent_advice(self) -> None:
-        """AT-SC-62：同上、`AUTOSDD_UNATTENDED=1` ⇒ rc 2、訊息含「改派新代理＋短任務書」。"""
+        """AT-SC-62（OI-20261217-017 改判準）：冷、800,001、`AUTOSDD_UNATTENDED=1` ⇒ rc 2、訊息含
+        「改派新代理＋短任務書」；同一代理仍熱（1 分鐘前）⇒ 放行（無人窗口不再不論冷熱擋）。"""
         slug = _project(self)
-        _agent(slug, "a1", LIMIT)
+        _agent(slug, "a1", BIG, minutes_ago=10)
         rc, text = roster.resume_gate(_send(slug, "a1"), self.UNATTENDED)
         self.assertEqual(rc, 2)
         self.assertIn("改派新代理＋短任務書", text)
+        _agent(slug, "a1", BIG, minutes_ago=1)
+        self.assertEqual(roster.resume_gate(_send(slug, "a1"), self.UNATTENDED), (0, ""))
 
     def test_at_sc_63_just_below_threshold_passes_silently_even_unattended(self) -> None:
-        """AT-SC-63：上下文 149,999、無人 ⇒ rc 0、無輸出（邊界：恰低於門檻 1 token）。"""
+        """AT-SC-63：冷、上下文恰 800,000（不大於臨界）、無人 ⇒ rc 0、無輸出（邊界）。"""
         slug = _project(self)
-        _agent(slug, "a1", LIMIT - 1)
+        _agent(slug, "a1", LIMIT, minutes_ago=10)
         self.assertEqual(roster.resume_gate(_send(slug, "a1"), self.UNATTENDED), (0, ""))
 
     def test_at_sc_64_unresolvable_targets_fail_open(self) -> None:
@@ -132,26 +138,30 @@ class ResumeGateFunctionTest(unittest.TestCase):
     def test_recipient_is_the_fallback_target_field(self) -> None:
         """目標欄＝`to`，缺則 `recipient`（沙盒 V-S2：兩者值皆為代理 id）。"""
         slug = _project(self)
-        _agent(slug, "a1", LIMIT)
+        _agent(slug, "a1", BIG, minutes_ago=10)
         self.assertEqual(roster.resume_gate(_send(slug, "a1", field="recipient"),
                                             self.UNATTENDED)[0], 2)
 
     def test_at_sc_65_e1_replay_450k_context_is_blocked_unattended(self) -> None:
-        """AT-SC-65（E1 重放）：無人、目標代理最後 usage 合計 450,000 ⇒ rc 2，訊息帶實際數字。"""
+        """AT-SC-65（E1 重放，OI-20261217-017 改成本判準）：無人、冷、目標代理最後 usage 合計
+        850,000 ⇒ rc 2，訊息帶實際數字；同樣冷但 450,000（原 E1 的 40～60 萬級）⇒ 放行
+        （冷續重寫 562,500 單位低於換新代理的 1,000,000）。"""
         slug = _project(self)
-        _agent(slug, "old", 450_000, minutes_ago=600)
+        _agent(slug, "old", 850_000, minutes_ago=600)
         rc, text = roster.resume_gate(_send(slug, "old"), self.UNATTENDED)
         self.assertEqual(rc, 2)
-        self.assertIn("450,000", text)
+        self.assertIn("850,000", text)
+        _agent(slug, "mid", 450_000, minutes_ago=600)
+        self.assertEqual(roster.resume_gate(_send(slug, "mid"), self.UNATTENDED), (0, ""))
 
     def test_threshold_override_only_lowers_it(self) -> None:
         """門檻走 `AUTOSDD_RESUME_AGENT_TOKENS`：調低生效；調高（放寬）被方向鎖退回出廠值。"""
         slug = _project(self)
-        _agent(slug, "a1", 100_000)
+        _agent(slug, "a1", 100_000, minutes_ago=10)
         low = {**self.UNATTENDED, "AUTOSDD_RESUME_AGENT_TOKENS": "50000"}
         high = {**self.UNATTENDED, "AUTOSDD_RESUME_AGENT_TOKENS": "900000"}
         self.assertEqual(roster.resume_gate(_send(slug, "a1"), low)[0], 2)
-        _agent(slug, "a2", LIMIT)
+        _agent(slug, "a2", BIG, minutes_ago=10)
         self.assertEqual(roster.resume_gate(_send(slug, "a2"), high)[0], 2, "放寬值必須退回出廠值")
 
 
@@ -269,27 +279,27 @@ class HookSubprocessTest(unittest.TestCase):
         self.assertEqual((proc.returncode, proc.stdout.strip(), proc.stderr.strip()), (0, "", ""))
 
     def test_at_tw_35_hook_pretooluse_interactive_cold_blocks_rc2(self) -> None:
-        """AT-TW-35（hook 層）：互動、150,000、冷 ⇒ rc 2、stderr 含「續棒成本閘」，stdout 空。"""
+        """AT-TW-35（hook 層）：互動、800,001、冷 ⇒ rc 2、stderr 含「續棒成本閘」，stdout 空。"""
         slug = _project(self)
-        _agent(slug, "a1", LIMIT, minutes_ago=10)
+        _agent(slug, "a1", BIG, minutes_ago=10)
         proc = _run_hook(_send(slug, "a1"))
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertIn("續棒成本閘", proc.stderr)
         self.assertEqual(proc.stdout.strip(), "")
 
     def test_at_sc_62_hook_pretooluse_unattended_blocks_rc2(self) -> None:
-        """AT-SC-62（hook 層）：無人、150,000 ⇒ rc 2、stderr 含「改派新代理＋短任務書」。"""
+        """AT-SC-62（hook 層）：無人、冷、800,001 ⇒ rc 2、stderr 含「改派新代理＋短任務書」。"""
         slug = _project(self)
-        _agent(slug, "a1", LIMIT)
+        _agent(slug, "a1", BIG, minutes_ago=10)
         proc = _run_hook(_send(slug, "a1"), AUTOSDD_UNATTENDED="1")
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertIn("改派新代理＋短任務書", proc.stderr)
         self.assertEqual(proc.stdout.strip(), "")
 
     def test_at_sc_63_hook_just_below_threshold_is_silent_rc0(self) -> None:
-        """AT-SC-63（hook 層）：149,999、無人 ⇒ rc 0、stdout／stderr 皆空。"""
+        """AT-SC-63（hook 層）：冷、恰 800,000、無人 ⇒ rc 0、stdout／stderr 皆空。"""
         slug = _project(self)
-        _agent(slug, "a1", LIMIT - 1)
+        _agent(slug, "a1", LIMIT, minutes_ago=10)
         proc = _run_hook(_send(slug, "a1"), AUTOSDD_UNATTENDED="1")
         self.assertEqual((proc.returncode, proc.stdout.strip(), proc.stderr.strip()), (0, "", ""))
 
@@ -308,9 +318,9 @@ class HookSubprocessTest(unittest.TestCase):
         self.assertEqual(broken.returncode, 0, broken.stderr)
 
     def test_at_sc_65_hook_e1_replay_450k_unattended_is_rc2(self) -> None:
-        """AT-SC-65（hook 層，E1 重放）：450,000 ⇒ rc 2。"""
+        """AT-SC-65（hook 層，E1 重放）：冷、850,000 ⇒ rc 2。"""
         slug = _project(self)
-        _agent(slug, "old", 450_000, minutes_ago=600)
+        _agent(slug, "old", 850_000, minutes_ago=600)
         self.assertEqual(_run_hook(_send(slug, "old"), AUTOSDD_UNATTENDED="1").returncode, 2)
 
     def test_at_sc_74_hook_stop_announces_running_agents_as_system_message(self) -> None:
@@ -340,7 +350,7 @@ class HookSubprocessTest(unittest.TestCase):
     def test_escape_hatch_silences_both_events(self) -> None:
         """`AUTOSDD_SESSIONCTL_GUARD_OFF` ⇒ 兩個事件一律 no-op（無人阻斷也放行）。"""
         slug = _project(self)
-        _agent(slug, "a1", 450_000)
+        _agent(slug, "a1", BIG, minutes_ago=10)  # 冷＋超臨界：沒有逃生口時無人窗口會 rc 2
         for payload in (_send(slug, "a1"), _stop(slug)):
             proc = _run_hook(payload, AUTOSDD_SESSIONCTL_GUARD_OFF="1", AUTOSDD_UNATTENDED="1")
             self.assertEqual((proc.returncode, proc.stdout.strip()), (0, ""), proc.stderr)
@@ -349,7 +359,7 @@ class HookSubprocessTest(unittest.TestCase):
         """只認 Stop 與 PreToolUse(SendMessage／Agent／Task／Workflow)：其他事件／工具名一律 rc 0
         無輸出（matcher 被改寬時的第二道限縮）；`Agent` 不再被忽略見 `HookConvergeTest`。"""
         slug = _project(self)
-        _agent(slug, "a1", 450_000)
+        _agent(slug, "a1", BIG, minutes_ago=10)
         wide = {**_send(slug, "a1"), "tool_name": "Bash"}
         post = {**_send(slug, "a1"), "hook_event_name": "PostToolUse"}
         for payload in (wide, post):
