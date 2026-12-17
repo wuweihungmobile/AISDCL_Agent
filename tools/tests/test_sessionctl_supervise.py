@@ -20,6 +20,7 @@ sys.path.insert(0, str(_ROOT / "tools"))
 sys.path.insert(0, str(_ROOT / "tools" / "lib"))
 sys.path.insert(0, str(_ROOT / "tools" / "tests"))
 
+from _platform_helpers import stdlib_child_python  # noqa: E402
 from test_sessionctl_converge import SID  # noqa: E402
 from test_sessionctl_converge import _Fence as _ConvFenceTestCase  # noqa: E402
 
@@ -332,7 +333,8 @@ class WatchLivenessSingleSourceTests(_Env):
 
     def test_sibling_state_files_are_not_heartbeats(self):
         """WHY：舊通配 `<sid>.*.json` 把 quota／rent 狀態檔當心跳，心跳缺席時回無 pid 的假心跳
-        ⇒ status「卡死 pid None 心跳距今 0 秒」、Stop 閘 STUCK，而 duplicate（讀鎖）說有活 watch。"""
+        ⇒ status「卡死 pid None 心跳距今 0 秒」、Stop 閘 STUCK，
+        而 duplicate（讀鎖）說有活 watch。"""
         self._state_files()
         self.assertIsNone(supervise.read_heartbeat(SID))
         self.assertEqual(supervise.credential(_payload(AGENT, WATCH_SHELL), SID, NOW), "valid")
@@ -362,7 +364,8 @@ class WatchLivenessSingleSourceTests(_Env):
 
 
 class WatchRealProcessE2ETests(_Env):
-    """OI-20261217-025 真行程：真 watch、第二支真 watch（duplicate）、真 Stop hook 行程、真 status 入口。"""
+    """OI-20261217-025 真行程：真 watch、第二支真 watch（duplicate）、
+    真 Stop hook 行程、真 status 入口。"""
 
     def _run(self, argv, **kw):
         import subprocess  # noqa: PLC0415
@@ -382,7 +385,7 @@ class WatchRealProcessE2ETests(_Env):
 
         ctl = str(_ROOT / "tools" / "sessionctl.py")
         proc = subprocess.Popen(  # noqa: S603
-            [sys.executable, ctl, "watch", "--sid", SID, "--poll-sec", "60",
+            [stdlib_child_python(), ctl, "watch", "--sid", SID, "--poll-sec", "60",
              "--projects-dir", str(self.tmp / "proj")], stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, env={**os.environ, "AUTOSDD_QUOTA_PREPARE_PCT": "99",
                                             "AUTOSDD_QUOTA_HALT_PCT": "100"})

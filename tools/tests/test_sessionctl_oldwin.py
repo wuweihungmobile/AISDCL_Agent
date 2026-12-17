@@ -899,8 +899,10 @@ class R217RealProcessTreeTest(unittest.TestCase):
             self.assertGreaterEqual(len(res["killed"]), 2, "至少父與孫都被砍")
             self.assertIsNotNone(tree.poll(), "樹根已結束")
             self.assertIsNone(bystander.poll(), "無關行程不受影響")
-            # OI-20261217-027：TerminateProcess 回傳只代表「已下令」，行程在全套高負載下可能數秒後才
-            # 真正結束。有界輪詢（上限 30 秒、每 0.2 秒）取代一次性探測；斷言語意不變（終究必須已結束）。
+            # OI-20261217-027：TerminateProcess 回傳只代表「已下令」，
+            # 行程在全套高負載下可能數秒後才真正結束。
+            # 有界輪詢（上限 30 秒、每 0.2 秒）取代一次性探測；
+            # 斷言語意不變（終究必須已結束）。
             for pid in res["pids"]:
                 deadline = time.monotonic() + 30
                 while True:
