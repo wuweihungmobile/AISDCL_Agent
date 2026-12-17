@@ -640,6 +640,9 @@
 | AC-CI-17a | 末行 `heal=` 仍符合末行正規式；S 紅、後代綠時帶 `heal=fixed_by:<sha12>`；`gh run list` 仍每 workflow 一次 | `CW::SinceCommitDescendantTest::test_red_at_s_but_green_at_a_descendant_closes`、`test_one_gh_run_list_per_workflow_and_fetch_first` |
 | AC-CI-17b | `evidence_of` 把 `heal=` 轉成證據字尾 ` rerun=<ids> fixed_by=<sha12>`；沒有 `heal=` 時證據字面不變 | `CC::HealRedTest::test_sweep_evidence_carries_rerun_and_fixed_by` |
 | AC-CI-15f | `gh run rerun` argv 字面仍只住 `capacity.py`（`heal.py` 經 `capacity.rerun_failed`） | `CC::RerunSingleHomeTest::test_the_rerun_literal_lives_only_in_capacity` |
+| AC-CI-18a | 【REQ-AP-CI-18，OI-20261217-016 CI 閉環接線】`autopilot push` 在 CI 判綠（`ok`）後對 main 呼叫一次 `heal_fn`（實作＝`tools/autopilot.py::_heal_red`，直接呼叫 `ciwait.heal.heal_main_reds`），末行附 `heal=<CI_HEAL_VERDICT 結局字>` | `PS::CiPendingHandoffTest::test_green_push_runs_heal_once_and_tags_line` |
+| AC-CI-18b | heal 例外不改 PUSH 結局，末行 `heal=error` | `PS::CiPendingHandoffTest::test_heal_exception_never_changes_push_verdict` |
+| AC-CI-18c | CI 非綠（`ci_pending` 等）或推送目標非 main ⇒ 不跑 heal、末行無 `heal=` | `PS::CiPendingHandoffTest::test_heal_skipped_when_ci_not_green_or_not_main` |
 
 **E2E**
 

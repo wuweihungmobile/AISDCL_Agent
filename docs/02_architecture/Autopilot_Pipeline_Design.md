@@ -582,6 +582,31 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 | E-14 | §21.1 E2E 探針 workflow | — | `.github/workflows/ci-e2e-probe.yml` 的步驟名含「: 」（`===== FAIL: <名> =====`）未加引號，YAML 解析失敗、GitHub 會拒收整支 workflow——收尾以 `test_suite_shard.py` 的 workflow 解析抓到並加引號修掉（WP-AP 交卷時未經任何 YAML 解析器）；E2E-CI-1～3／8 因此在合入前根本無法觸發 |
 | E-15 | 檔頭 v1.5 版本註記（步驟 5 候選紅取證，`failure_evidence.py`） | 「把 `<clone>/tools/.last_failure_*.log` 複製」＝glob 收 clone 內全部失敗明細 | 基線全套與候選全套跑在**同一個 clone**（基線明細留到候選之後），glob 全收會把基線的失敗測試混進 `failed_tests`／`failed_count`：2026-12-09 合入第 4 次紅，末行 `failed_count=8`（候選實際 3 failures＋1 error），基線的 R81 系 4 支被當成候選紅，主控追錯方向。定案：`merge` 在候選全套開跑前以 `failure_evidence.failure_logs(clone)` 記下已存在的明細檔名，取證時這批照樣複製但檔名加 `baseline-` 前綴、不擷取測試名——`failed_tests`／`failed_count` 只代表候選，末行格式不變。鎖＝`test_autopilot_merge_failure_evidence.py::BaselineDetailIsNotCandidateTest`（突變「退回 glob 全收」與「merge 不傳基線記名」皆轉紅） |
 
+### 21.12 紅轉綠閉環：重跑讓 GitHub 歷史反映「已修復」（只增不改；2026-12-17；OI-20261217-016；REQ-AP-CI-15～18）
+
+**WHY**：掌舵者要「紅的若已修復就讓它重新變綠，否則很難判斷哪些真的修好」「重新執行、真的過就會變綠，以後全部如此辦理」。§21.1～§21.11 只保證「紅了有人接、容量類自動重跑」，但 ci-sweep 以後代綠結案後，原本紅的 run 仍永遠紅在歷史上（實例：macos-compat-ci run 49914159340、49817134417）。本節把「重跑一次、看是否真過」做成常態動作：重跑轉綠＝真修好（或本來就是環境因素）；重跑仍紅＝列出修復提交，真缺陷未修者誠實標「尚未修復」。
+
+**元件**（皆既有檔補函式，不新增模組列）：
+- `tools/lib/ciwait/heal.py`：`unhealed_reds`（母體＝main 上尚未被同 workflow＋同 SHA 較晚 success 取代的紅 run）、`fixed_by_map`（`git merge-base --is-ancestor` 找同 workflow 最早的後代綠）、`apply`（逐 run 分類與重跑）、`heal_main_reds`（`--heal-red` 入口）、`heal_rows`（ci-sweep 結案前、沿用 `once` 已讀的 run 列）。
+- `tools/ci_wait.py --heal-red [--since-days N] [--dry-run]`：薄殼，末行 `CI_HEAL_VERDICT=`。
+- `tools/lib/ciwait/capacity.py`：`gh run rerun` argv 字面的唯一住所（`heal.py` 經 `capacity.rerun_failed`），`RerunLedger` 痕跡。
+- `tools/lib/autopilot/pushgate.py` 的 `heal_fn` 縫＋`tools/autopilot.py::_heal_red`：推送接線。
+
+**資料流**：`gh run list --branch main` → `unhealed_reds` → 每 run 先過 §21.3 容量判準 → 容量類吃同 SHA `QUEUE_RERUN_MAX`（多輪）；真缺陷類每 run 一次（痕跡 `ci_heal_rerun`）→ `gh run rerun <id> --failed` → 下一次執行時：已轉綠者不在母體；仍紅者列「重跑後仍紅；修復提交＝<sha12>」或「尚未修復」。
+
+**三個觸發點**（任一漏接，另兩個兜底）：
+1. **推送 CI 綠後**：`autopilot push` 在 `cifail.settle` 判 `ok` 且目標為 main 時，同一行程直接呼叫 `heal.heal_main_reds`（不另起子行程；與 §21.1 `cifail` 走 CLI 子行程的既有規則不同處＝heal 只讀 gh、只發 rerun，無 OIR 寫入，不需隔離）。結果只以 `heal=<結局字>` 附在 `PUSH_VERDICT=` 末行；heal 失敗或例外不改判（`heal=error`）。
+2. **ci-sweep 結案前**：以後代綠結案前對**原 SHA** 的紅 run 走 `heal_rows`，證據帶 `rerun=`／`fixed_by=`（REQ-AP-CI-17）。
+3. **`ci_wait` 逾時後的下一次推送**：逾時 ⇒ `ci_pending` 交 OIR，該次不跑 heal；下一次推送 CI 綠時觸發點 1 會把仍紅的舊 run 一併納入（母體是 main 全部未轉綠紅 run，不限本次 SHA）。
+
+**失效可偵測**：每次執行必有 `CI_HEAL_VERDICT=` 末行（`done`／`dry-run`／`no-runs reason=query_failed`），rc 0／1（有 rerun 指令失敗）／3（讀不到清單）；push 末行 `heal=` 缺席＝CI 未綠或非 main，`heal=error`＝例外；沒有 `ci_heal_rerun` 痕跡卻有後代綠的紅 run＝漏接，下一次任一觸發點會補（冪等）。`--dry-run` 全程不發 rerun、不落痕跡，可隨時稽核母體。
+
+**與 §21.3 的關係**：容量判準不變，仍是「是不是雲端缺 runner」的唯一裁判；本節只決定「判完之後要不要再跑一次」——容量類沿用同 SHA 預算（用盡＝`exhausted`、不發 rerun）；真缺陷類預算固定每 run 一次，因舊程式碼重跑多半仍紅，「仍紅」本身即證據，不無限燒機器。GitHub 重跑視窗約 30 天，故 `--since-days` 預設 14。
+
+**macOS 彙總 job 改 ubuntu 的 WHY**：2026-12-16 run 49914159340 三個分片全綠，但 `macos-unittests-census` 在稀缺的 macOS runner 排隊 15 分鐘後 cancelled ⇒ 整支 workflow 紅，是純容量紅（heal 重跑能救，但每次都得救就是設計缺陷）。該 job 只下載分片紀錄並跑 `tools/shard_census.py`（純 Python、無 macOS 專屬依賴；windows 版跑 windows-latest、root-infra 版跑 ubuntu-latest），macOS 覆蓋價值全在分片 job。改 `ubuntu-latest` 後它成為 act 可跑的 job，`tools/tests/test_smoke_ci_sync.py` 的 `_ACT_NO_LOCAL_RUNNER_JOBS` 同步移除該列。原則：**彙總／收集類 job 不綁稀缺 runner**（PRD R-4.5.14-17）。
+
+驗收座標：`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.9（REQ-AP-CI-15～18、AC-CI-15a～f／17a／17b／18a～c、E2E-CI-15／17）。
+
 ## 22. 推送前偵測：本機檢查集由 workflow 檔機械推導（只增不改；2026-12-10 Architect＋SA 第 1 棒；OI-20261210-019；REQ-AP-CI-10～14）
 
 - 上游：PRD v2.1 §4.5.14 R-4.5.14-9～13（v2.1.41 增列）。驗收：`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §10。§21 是「推上去之後」的閉環（已上線且有效：ba95b9fb 10:47 推、11:11 自動立案 OI-20261210-013）；本節治「推上去之前沒擋住」。§21 任何字不改。
