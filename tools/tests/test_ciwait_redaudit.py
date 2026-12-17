@@ -176,8 +176,8 @@ class AuditOwnerTest(unittest.TestCase):
         tip = _audit(_three_reds(), oir=work(old))[0]
         self.assertEqual(tip.owner, "")
         self.assertIn("無有效 claim", tip.note)
-        fresh_claim = {"by": "sid:x", "ts": (NOW - timedelta(minutes=10)).isoformat()}
-        self.assertEqual(_audit(_three_reds(), oir=work(old, fresh_claim))[0].owner, "oir_work:OI-9")
+        fresh = {"by": "sid:x", "ts": (NOW - timedelta(minutes=10)).isoformat()}
+        self.assertEqual(_audit(_three_reds(), oir=work(old, fresh))[0].owner, "oir_work:OI-9")
         stale_claim = {"by": "sid:x", "ts": (NOW - timedelta(hours=5)).isoformat()}
         self.assertEqual(_audit(_three_reds(), oir=work(old, stale_claim))[0].owner, "")
         self.assertEqual(_audit(_three_reds(), oir=work(NOW - timedelta(hours=47)))[0].owner,
@@ -279,7 +279,7 @@ print("REASON=" + (redaudit.gate_reason(time.time()) if redaudit else "").replac
 
 class HookProcessTest(unittest.TestCase):
     """P3：Stop hook 是**獨立行程**（只有 `tools/lib` 與 `tools` 兩條路徑）；須確認該行程真的 import
-    得到 `lib.ciwait.redaudit`（連帶 `endurance_env`），讀得到新鮮快取就推回，讀不到就 fail-open。"""
+XX（連帶 `endurance_env`），讀得到新鮮快取就推回，讀不到就 fail-open。"""
 
     def _hook(self, trace_dir: str) -> dict[str, str]:
         import subprocess
@@ -303,7 +303,7 @@ class HookProcessTest(unittest.TestCase):
             self.assertEqual(self._hook(d)["REASON"], "")  # 壞快取＝放行
 
     def test_applied_hook_wraps_the_import_in_try_except(self):
-        """主控套用 diff 後生效：hook 內任何 `redaudit` import 都必須在 try/except 內（fail-open）。"""
+        """主控套用 diff 後生效：hook 內任何 `redaudit` import 都在 try/except 內（fail-open）。"""
         src = (_REPO / ".claude" / "hooks" / "check_pending_handoff.py").read_text(encoding="utf-8")
         if "redaudit" not in src:
             self.skipTest("hook diff 尚未套用")
