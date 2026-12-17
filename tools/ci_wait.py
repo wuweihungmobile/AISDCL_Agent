@@ -21,6 +21,8 @@ main 紅哨：`--main-red` 各 workflow 最新 run 已紅 ≥ 門檻分鐘者（
 無主紅稽核：`--red-audit [--since-days N]` main 窗內每支紅須有負責狀態（退避重跑／改道、有效 OIR
 CI 驅動器、work 項／修復分支、後代進行中或綠）；末行 `CI_RED_AUDIT=<ok|orphan|unknown> n=…`，
 rc 0｜1 無主｜3 讀不到。`--heal-red` 另把「重跑轉綠」登記為偶發（末行 `flaky=<n>`）。
+無人窗口自癒：`--sweep` ＝ `--heal-red` 後接 `--red-audit`（快取夠新則略過），由 OIR 驅動器的 CI
+跳順帶呼叫；末行 `CI_RED_SWEEP=<ok|orphan|unknown|skipped>`，rc 恆 0。
 契約全文＝`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0。
 """
 from __future__ import annotations
@@ -30,7 +32,7 @@ import sys
 from pathlib import Path
 
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作，本檔不另寫
-from lib.ciwait import core, heal, mainred, once, redaudit
+from lib.ciwait import core, heal, mainred, once, redaudit, sweep
 
 _USAGE_RC = core.EXIT_NO_RUNS
 
@@ -78,10 +80,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--red-audit", action="store_true",
                     help="無主紅稽核：main 窗內每支紅 run 須對得到負責狀態（末行 CI_RED_AUDIT=；"
                          "rc 0 ok｜1 orphan｜3 讀不到）")
+    ap.add_argument("--sweep", action="store_true",
+                    help="無人窗口自癒一跳：--heal-red＋--red-audit（快取新於 --min-interval-min "
+                         "分則略過；末行 CI_RED_SWEEP=）")
+    ap.add_argument("--min-interval-min", type=float, default=sweep.DEFAULT_MIN_INTERVAL_MIN,
+                    help="（--sweep）快取新於這麼多分鐘就略過")
     ap.add_argument("--oi-root", default=None, metavar="DIR",
-                    help="（--heal-red／--red-audit）OIR 根（預設本 repo；沙盒 E2E 用）")
+                    help="（--heal-red／--red-audit／--sweep）OIR 根（預設本 repo；沙盒 E2E 用）")
     ns = ap.parse_args(argv)
     oi_root = {"oi_root": Path(ns.oi_root)} if ns.oi_root else {}
+    if ns.sweep:
+        return sweep.sweep_main(since_days=ns.since_days, branch=ns.branch,
+                                run=core.default_runner, emit=lambda s: print(s, flush=True),
+                                min_interval_min=ns.min_interval_min,
+                                oi_root=Path(ns.oi_root) if ns.oi_root else None)
     if ns.red_audit:
         return redaudit.cli_main(since_days=ns.since_days, branch=ns.branch,
                                  run=core.default_runner, emit=lambda s: print(s, flush=True),

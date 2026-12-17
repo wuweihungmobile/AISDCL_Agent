@@ -34,6 +34,7 @@ from _oi_ci_fake import pending as ci_pending  # noqa: E402
 from _oi_ci_fake import red as ci_red  # noqa: E402
 
 from lib.openitems import (  # noqa: E402
+    ci_check,
     drive,
     driver_run,
     evidence,
@@ -1397,6 +1398,29 @@ class CiPendingNotCountedTest(DriverTestCase):
         # 對照：非 CI 的 auto 項照舊被讓路延後
         plain_line = self.fire(plain, self.deps(**blocked))
         self.assertTrue(plain_line.startswith("OPENITEMS_DRIVER=deferred"), plain_line)
+
+    def test_hop_runs_unattended_sweep_only_with_real_script(self):  # APD §21.14 ⑭（QA P2-3）
+        """WHY：自癒鏈原本只靠 watch 在線；排程驅動器的 CI 跳須順帶 `ci_wait --sweep`（旁路、
+        不影響判決）。修前：run_hop 不呼叫 sweep，無人在線時無主紅仍無人管。"""
+        item_id = self.ci_item()
+        calls: list[list] = []
+
+        def run(argv, _timeout, _env, _cwd):
+            calls.append(list(argv))
+            return 2, "CI_WAIT_VERDICT=pending sha=x runs=0"
+
+        line = self.fire(item_id, self.deps(ci_script=None, run=run))
+        self.assertTrue(line.startswith("OPENITEMS_DRIVER=pending"), line)
+        self.assertEqual(sum("--sweep" in c for c in calls), 1)
+        self.assertIn("--once", calls[0])
+        with mock.patch.object(ci_check, "sweep") as swept:  # 假 ci_script ⇒ 不掃
+            self.fire(item_id, self.ci_deps(self.fake(ci_pending(), "w3.py")))
+        swept.assert_not_called()
+
+    def test_sweep_is_side_channel_and_never_breaks_the_hop(self):
+        self.assertEqual(ci_check.sweep(self.root, run=mock.Mock(side_effect=OSError("x"))), "")
+        out = "x\nCI_RED_SWEEP=orphan\n"
+        self.assertEqual(ci_check.sweep(self.root, run=lambda *_a: (0, out)), "CI_RED_SWEEP=orphan")
 
     def test_green_closes_with_evidence(self):  # AC-CI-05d
         item_id = self.ci_item()

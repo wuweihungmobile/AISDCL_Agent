@@ -712,6 +712,8 @@
 | REQ-AP-CI-25 | `tools/lib/ciwait/reroute.py`：`ROUTES={"macos-compat-ci": (macos-compat-ci.yml, macos_runner, macos-15-intel)}`；`capacity_streak`（GitHub 事實逐 attempt）≥ `REROUTE_AFTER=QUEUE_RERUN_MAX` 且 SHA＝分支頂端（`gh api …/branches/<b>`）⇒ `gh workflow run <檔> --ref <b> -f <輸入>=<標籤>`，落 `ci_reroute_dispatch{run,attempt,workflow,sha,label,at}`；同 (SHA, workflow) 一次。heal 即時路徑與 `backoff.act` 到點時呼叫；`CI_HEAL_VERDICT` 增 `reroute=`；`once` 視 `reroute-dispatch` 為 pending。workflow：`workflow_dispatch.inputs.macos_runner`（choice：macos-latest／macos-15-intel，預設 macos-latest），`macos-smoke`／`macos-unittests` 的 `runs-on: ${{inputs.macos_runner||'macos-latest'}}`，nightly-full／alert 只在 `inputs.macos_runner == 'macos-latest'` 的 dispatch 跑 |
 | REQ-AP-CI-26 | `tools/lib/ciwait/flaky.py`：`candidates`（success 且 attempt>1、未判過）→ `judge`（往回最近非綠 attempt：讀不到＝None；容量＝`capacity`；只有取消＝`clean`；否則 `flaky`＋該 attempt job log〔`ghio.fetch_attempt_job_log`＝GET `actions/jobs/<id>/logs`〕抽名）→ `register`（每名至多 `MAX_ITEMS_PER_RUN=3` 項，OIR 未結項標題未涵蓋才經 `openitems.py open --kind work --source <本 TCS> --scope ci --by driver:ci-flaky` 立案；全部成立或已涵蓋才落 `ci_flaky` 痕跡）。`failure_patterns.GRADLE_FAILED` 認 `<Class> > <method>() FAILED` ⇒ `<Class>.<method>`。`CI_HEAL_VERDICT` 增 `flaky=` |
 | REQ-AP-CI-27 | `failures.classify_reds(bad, run)`：先以 `capacity.judge_run` 認容量取消，再 `collect(..., capacity_runs=)`；`tools/probe/ciwait_red_census.py` 改用它 |
+| REQ-AP-CI-28 | 無人窗口自癒（QA P2-3）：`tools/lib/ciwait/sweep.py` `sweep_main`＝`heal-red`＋無主紅稽核（快取新於 `--min-interval-min`＝10 分即略過）；`ci_wait --sweep` 末行 `CI_RED_SWEEP=<ok｜orphan｜unknown｜skipped>`、rc 恆 0；載具＝OIR 驅動器 CI 跳（`openitems/driver_ci.run_hop` → `ci_check.sweep`，旁路、90 秒上限、假 `ci_script` 不掃）。**前提**：只在有未結 OIR CI 項且驅動器在跑時有效；完全沒有 CI 項時仍靠 watch／收尾閘（見 APD §21.14 ⑭） |
+| REQ-AP-CI-24（補強） | `in_progress` 限 run 建立 ≤ `IN_PROGRESS_MAX_MIN`＝360 分；`oir_work` 須 `oirview.work_owned`（claim 在 `CLAIM_TTL_MIN` 內或立案 < `WORK_FRESH_HOURS`＝48 小時）；`--red-audit` 撈滿 `RUN_LIMIT`＝200 或遠端殘留 `ci-preflight/*` 時輸出 `WARN` 行（不改判決） |
 
 **AC → AT**（`RA`＝`tools/tests/test_ciwait_redaudit.py`、`PF`＝`tools/tests/test_autopilot_cipreflight.py`、`GA`＝`tools/tests/test_gha_action_versions.py`）
 
@@ -724,6 +726,10 @@
 | AC-CI-24b | 退避停擺／升級不算；改道痕跡算；同 SHA dispatch run＝in_progress；undriven OIR CI 項不算；work 項／修復分支／後代綠算；OIR 讀不到標 unreadable | `RA::AuditOwnerTest` 其餘六條 |
 | AC-CI-24c | 未覆蓋 SHA 2aee1552 在其紅窗內被判無主（時間重放） | `RA::AuditOwnerTest::test_replay_uncovered_2aee1552_is_caught_during_its_red_window` |
 | AC-CI-24d | 收尾閘只信 ≤60 分快取 | `RA::AuditCacheGateTest::test_gate_reason_reads_fresh_cache_only` |
+| AC-CI-24e | 卡 queued 的後代 run 不算進行中；舊且無 claim 的 work 項不算有主（claim／寬限內才算）；3c7a89b9 棘輪型紅時間重放 | `RA::AuditOwnerTest::test_stuck_queued_descendant_run_is_not_an_owner`、`test_old_unclaimed_work_item_is_not_an_owner`、`test_replay_ratchet_red_3c7a89b9_is_caught_during_its_red_window` |
+| AC-CI-24f | 撈滿視窗／殘留預跑分支只警示；前綴與推送端同源 | `RA::AuditWarningTest` 三條 |
+| AC-CI-24g | Stop hook 獨立行程可 import 並讀快取、壞快取 fail-open；套用後 import 必在 try/except 內 | `RA::HookProcessTest` 兩條 |
+| AC-CI-28a | `--sweep`：快取新鮮略過（零 gh）、過期則 heal＋稽核並刷新快取；驅動器 CI 跳順帶掃、旁路不破壞判決、假腳本不掃 | `RA::SweepTest`、`tools/tests/test_openitems_drive.py::CiPendingNotCountedTest::test_hop_runs_unattended_sweep_only_with_real_script`、`test_sweep_is_side_channel_and_never_breaks_the_hop` |
 | AC-CI-25a | 連續 2 個 attempt 容量取消的頂端 SHA dispatch Intel 一次；短連續／非頂端／他 workflow 不改道；dry-run／dispatch 失敗不落痕跡；backoff 到點先改道 | `RA::RerouteTest` 四條 |
 | AC-CI-25b | workflow 輸入選項含改道標籤、兩個 macOS job 讀輸入、彙總留 ubuntu、週檢不被改道觸發；可解運算式的取值面全在白名單 | `RA::RerouteWorkflowLockTest` 兩條、`GA::TestRunnerLabelWhitelist::test_resolvable_input_runner_values_are_whitelisted`、`test_input_runner_expr_resolver_rejects_other_shapes`、`test_no_unresolvable_matrix_runner_sneaks_in` |
 | AC-CI-26a | Gradle 名可抽；首次立 work 項、同 run 不重判；已涵蓋不重開；立案失敗／OIR 讀不到不落痕跡 | `RA::FlakyTest` 前四條 |

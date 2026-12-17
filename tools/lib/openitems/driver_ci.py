@@ -69,6 +69,9 @@ def run_hop(root: Path, params: dict, item: dict, task: str | None, deps, guard:
                         end + timedelta(minutes=params["ci_poll_minutes"]))
         tags = [] if again else ["redrive=failed"]
     log(item_id, f"ci hop rc={res.rc} state={res.ci_state} reason={res.reason or '-'}", end)
+    # 無人窗口自癒（APD §21.14 ⑭）：測試注入假 ci_script 時不掃（假腳本不認 --sweep）
+    if deps.ci_script is None:
+        log(item_id, f"ci sweep {ci_check.sweep(root, run=deps.run) or '-'}", end)
     return finish("escalated" if orphan or stale else "pending", n, f"ci_state={res.ci_state}",
                   *tags)
 

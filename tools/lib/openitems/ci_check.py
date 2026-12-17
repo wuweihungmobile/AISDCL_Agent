@@ -126,6 +126,27 @@ def evaluate(check: dict, root: Path, *, run: Runner | None = None, script: Path
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+#: 旁路自癒一跳的牆鐘上限（秒）：小於 `driver_ci.BUDGET_MINUTES` 內剩餘預算，逾時不影響該跳判決。
+SWEEP_TIMEOUT_SECONDS = 90
+SWEEP_PREFIX = "CI_RED_SWEEP="
+
+
+def sweep(root: Path, *, run: Runner | None = None, script: Path | None = None,
+          env: dict | None = None) -> str:
+    """驅動器順帶的無人窗口自癒（APD §21.14 ⑭）：`ci_wait --sweep`（heal-red＋無主紅稽核；節流在
+    子行程內）。**旁路**：失敗／逾時只回空字串，不影響 CI 項本跳判決；回末行 `CI_RED_SWEEP=`。"""
+    argv = [console_python(), str(script or CI_WAIT_SCRIPT), "--sweep", "--since-days", "7"]
+    child_env = {**(os.environ if env is None else env), "PYTHONUTF8": "1"}
+    try:
+        _rc, out = (run or _default_run)(argv, SWEEP_TIMEOUT_SECONDS, child_env, Path(root))
+    except Exception:  # noqa: BLE001 — 旁路
+        return ""
+    for line in reversed((out or "").splitlines()):
+        if line.startswith(SWEEP_PREFIX):
+            return line.strip()
+    return ""
+
+
 def evidence_of(check: dict, res: CiResult) -> str | None:
     """綠的結案證據 `ci green since <sha12>: <w>=<run_id>@<sha12>,…`；rc 0 卻沒有 `green=`＝契約被
     破壞，回 `None`（不編造證據，呼叫端當作還沒綠）。"""

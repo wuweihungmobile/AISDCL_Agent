@@ -658,6 +658,10 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 | ⑫ | macOS arm64 連續缺容量，退避只會在同一標籤排隊 | 11755c0b attempt 1、2 皆 `not acquired by Runner`（annotation 明說 arm64 容量） | `reroute`：頂端 SHA 最新 attempt 往回連續 2 個（＝`QUEUE_RERUN_MAX`）容量取消 ⇒ `gh workflow run macos-compat-ci.yml --ref main -f macos_runner=macos-15-intel`，同 (SHA, workflow) 一次；heal 即時路徑與 backoff 到點時呼叫。workflow 新 `choice` 輸入、兩個 macOS job `runs-on: ${{inputs.macos_runner||'macos-latest'}}`、週檢只在 macos-latest 時跑 |
 | ⑬ | 重跑轉綠＝偶發，沒人登記、沒人追因 | 63cb10b1 agentconsole-ci `ResearchWatchSourceApiIT > AT_965_5_1_…() FAILED` 重跑轉綠 | `flaky`：success 且 attempt>1 的 run 往回找非綠 attempt；非容量且有失敗 ⇒ 以**該 attempt** 的 job log 抽名（`gh run view --job <舊 id> --log-failed` 實測回最新 attempt，故改 GET `actions/jobs/<id>/logs`）、Gradle 形態入 `failure_patterns`；首次即 `openitems.py open --kind work`；全成立才落 `ci_flaky` 痕跡 |
 
+| ⑭ | 自癒鏈（heal-red、改道、偶發登記、稽核快取刷新）只靠互動 session 的 `sessionctl watch`；無人在線時快取 60 分過期、收尾閘靜默放行（QA P2-3） | 沒人在線時無主紅仍無人管 | 載具＝**已登記**的 OIR 驅動器 CI 跳：`driver_ci.run_hop` 在該跳判決與重掛排程**之後**旁路呼叫 `ci_check.sweep` → `python tools/ci_wait.py --sweep --since-days 7`（`sweep.sweep_main`：稽核快取新於 10 分即略過；否則 `heal_main_reds`＋`redaudit.cli_main` 刷新快取）。旁路：90 秒上限、任何失敗只回空字串、測試注入假 `ci_script` 時不掃。**不新增排程登記**（無 `sched_acl` 路徑變動）；gh 寫入沿用 heal 既有預算（即時 2 次→退避表→改道一次，真缺陷每 run 一次），驅動器本來就會在 CI 跳內做容量重跑，無新增寫入類別。**前提與限度（明寫、不宣稱全自動）**：只在有未結 OIR CI 項且其驅動器存活時成立；完全沒有 CI 項（例如推送後沒立項）時，仍只靠 watch 與收尾閘；「推送後一律立 OIR CI 項並掛驅動器」是這條的前提（現行 autopilot push 流程未機械保證，列為 follow-up OI，見交卷）。未選 `AutoSDD_SI_Patrol`：其入口經 `si_patrol_tick.ps1`（tier3 平台原語、僅 Windows）→ `selfimproving.py patrol`（SI 自有寫入面、授權閘／沙盒租約／OFF 閘、會起 claude），塞 gh 寫入會跨越 SI 的寫入邊界與額度閘，且該排程需使用者另行 arm |
+
+**稽核判準的邊界（P2／P3 補強，同批）**：①`in_progress` 只認建立 ≤ `IN_PROGRESS_MAX_MIN`（360 分＝GitHub 單 job 硬上限）的後代 run，卡 queued 數天的 run 不再讓舊紅永遠有主；②`oir_work` 與 `oir_ci` 同標準——`oirview.work_owned`：claim 在 `CLAIM_TTL_MIN` 內，或立案未滿 `WORK_FRESH_HOURS`（48）；③`superseded` 對**真缺陷**的語意：後代紅只代表「責任鏈指向後代那支紅」，**不**證明缺陷已修——鏈頂那支紅若無主，整條鏈回到「無主」（`audit` 由新到舊判，後代無主則舊紅落到下一組判準）；只有 `fixed_by`（後代綠）才是「已修」的證據。所以真缺陷紅被後代紅取代時，仍要有人為鏈頂立項／修復，不得因舊紅 `superseded` 就放心；④`--red-audit` 撈滿 `RUN_LIMIT`（200）或遠端殘留 `ci-preflight/*` 時輸出 `WARN`（只警示，不改判決）。
+
 **今天三紅與兩個未覆蓋 SHA 的落點**
 
 | 實例 | 卡在哪一步（修前） | 新架構在哪一步接住 | 現態（2026-12-18 查） |
@@ -666,7 +670,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 | 63cb10b1 macos-compat-ci run 50053356748（同上回歸；attempt 2 cancelled） | 同上 | 同上（`superseded`） | 同上 |
 | 11755c0b macos-compat-ci run 50100418765（容量） | 步 2（普查不認容量）＋步 4（退避只會在 arm64 排隊）＋步 3（無退避痕跡時無人負責） | 步 2 ⑪ 判 `cloud-capacity`；步 4 ⑫ 連續 2 attempt 容量 ⇒ 改道 Intel；步 3 ⑩ `backoff`（改道痕跡）／`in_progress`（改道 run） | attempt 2 仍 smoke＋3 分片 `cancelled steps=0`（gh 唯讀查證） |
 | 2aee1552（2026-12-06，macos／windows-compat-ci 紅，無任何立案） | 步 3：紅窗 2.3 小時內無人負責、無判準出聲 | ⑩ 紅 ≥30 分即判無主（`RA::…test_replay_uncovered_2aee1552…` 時間重放） | 今已有後代綠 ⇒ `fixed_by`；普查仍計 uncovered（量測口徑：無立案座標） |
-| 3c7a89b9（2026-12-06，同型） | 同上（紅窗 3.0 小時） | 同上 | 同上 |
+| 3c7a89b9（2026-12-06，棘輪型，三支紅） | 同上（紅窗 3.0 小時） | ⑩ 紅 ≥30 分即判無主（`RA::…test_replay_ratchet_red_3c7a89b9…` 時間重放，後代綠後轉 `fixed_by`） | 同上 |
 | 63cb10b1 agentconsole-ci run 50053356317（偶發） | 步 2／4：重跑轉綠後即從紅母體消失，無登記 | ⑬ `flaky=1`、立 work 追因項（RV-AP-CI26 以同形夾具真行程驗） | attempt 2 success |
 
 **macOS 改道的查證依據與待真 CI 驗證項**：①標籤——GitHub docs「GitHub-hosted runners」標準 runner 表（2026-12-18 讀）列 Intel x64：`macos-15-intel`、`macos-26-intel`；arm64：`macos-latest`、`macos-15`、`macos-26`；選 `macos-15-intel`（與 arm64 `macos-latest` 同為 macOS 15 世代，套件面差異最小）。②`inputs` 於 push 事件為空 ⇒ `||` 回落 `macos-latest`（GitHub 運算式語意；push 路徑的 runner 不變）。③待真 CI 驗證（本棒禁止任何 GitHub 寫入，未實跑）：Intel runner 上 smoke 與四分片綠、`setup-python 3.11` 可用、分片紀錄 `platform=darwin` 與彙總鍵一致；首次改道 dispatch 的 run 須由主控觀察並入帳。④預跑分支：新分支 push 的 `paths` 篩選比對基準以 GitHub 行為為準，首次預跑由主控觀察是否觸發預期 workflow。

@@ -126,7 +126,8 @@ class AuditOwnerTest(unittest.TestCase):
 
     def test_work_item_text_and_fix_branch_count(self):
         """WHY：真缺陷已立 work 項或修復分支＝有主；只寫在聊天裡不算。"""
-        work = {"id": "OI-2", "kind": "work", "title": f"修 {SHA_11[:12]} 彙總紅"}
+        work = {"id": "OI-2", "kind": "work", "title": f"修 {SHA_11[:12]} 彙總紅",
+                "opened": _ts(NOW - timedelta(hours=2)).replace("Z", "+00:00")}
         self.assertEqual(_audit(_three_reds(), oir=OirView([work]))[0].owner, "oir_work:OI-2")
         auto = {"id": "OI-3", "kind": "auto", "title": f"run 50100418765 {SHA_11[:12]}"}
         tip = _audit(_three_reds(), oir=OirView([auto]), branches=["fix/OI-3-mac"])[0]
@@ -154,6 +155,161 @@ class AuditOwnerTest(unittest.TestCase):
         rows = redaudit.audit(runs, now=t0 + timedelta(minutes=90), minutes=30, trace_rows=[],
                               oir=OirView(), branches=[], fixed={}, is_ancestor=lambda a, b: False)
         self.assertEqual(sorted(x.run for x in rows if not x.owner), [47653534685, 47653534690])
+
+
+    def test_stuck_queued_descendant_run_is_not_an_owner(self):
+        """WHY（QA P2-1）：後代有任一 `!= completed` 的 run 即算有主；卡 queued 7 天的 run 讓舊紅
+        永遠有主。修前紅：owner＝`in_progress:…`；修後超過 IN_PROGRESS_MAX_MIN 判無主。"""
+        red = _run(50300000009, SHA_11, "failure", NOW - timedelta(days=8))
+        stuck = _run(50300000000, SHA_11, None, NOW - timedelta(days=7), status="queued")
+        self.assertEqual(_audit([red, stuck])[0].owner, "")
+        live = _run(50300000001, SHA_11, None, NOW - timedelta(minutes=30), status="queued")
+        self.assertEqual(_audit([red, live])[0].owner, "in_progress:50300000001")
+
+    def test_old_unclaimed_work_item_is_not_an_owner(self):
+        """WHY（QA P2-2）：oir_work 原本只看文字含 SHA；與 oir_ci 同標準＝要有活的負責者（claim 在
+        TTL 內）或剛立案尚在寬限內。修前紅：30 天前立案、沒人碰的項仍判 `oir_work`。"""
+        def work(opened, claim=None):
+            return OirView([{"id": "OI-9", "kind": "work", "title": SHA_11[:12], "claim": claim,
+                             "opened": opened.strftime("%Y-%m-%dT%H:%M:%S+00:00")}])
+        old = NOW - timedelta(days=30)
+        tip = _audit(_three_reds(), oir=work(old))[0]
+        self.assertEqual(tip.owner, "")
+        self.assertIn("無有效 claim", tip.note)
+        fresh_claim = {"by": "sid:x", "ts": (NOW - timedelta(minutes=10)).isoformat()}
+        self.assertEqual(_audit(_three_reds(), oir=work(old, fresh_claim))[0].owner, "oir_work:OI-9")
+        stale_claim = {"by": "sid:x", "ts": (NOW - timedelta(hours=5)).isoformat()}
+        self.assertEqual(_audit(_three_reds(), oir=work(old, stale_claim))[0].owner, "")
+        self.assertEqual(_audit(_three_reds(), oir=work(NOW - timedelta(hours=47)))[0].owner,
+                         "oir_work:OI-9")
+
+    def test_replay_ratchet_red_3c7a89b9_is_caught_during_its_red_window(self):
+        """WHY：14 天普查的棘輪型紅 3c7a89b9（2026-12-06 17:09 推；windows／root-infra／macos 三支
+        紅、3.0 小時後才轉綠）——紅著的窗內，修前無任何判準會叫；新判準 30 分後三支皆判無主。"""
+        t0 = datetime(2026, 12, 6, 17, 9, 51, tzinfo=UTC)
+        sha = "3c7a89b9" + "0" * 32
+        runs = [_run(47677421507, sha, "failure", t0, t0 + timedelta(minutes=45),
+                     wf="windows-compat-ci"),
+                _run(47677421468, sha, "failure", t0, t0 + timedelta(minutes=20),
+                     wf="root-infra-ci"),
+                _run(47677421451, sha, "failure", t0, t0 + timedelta(minutes=50)),
+                _run(47677421514, sha, "success", t0, wf="AutoClaude CI")]
+        rows = redaudit.audit(runs, now=t0 + timedelta(minutes=90), minutes=30, trace_rows=[],
+                              oir=OirView(), branches=[], fixed={}, is_ancestor=lambda a, b: False)
+        self.assertEqual(sorted(x.run for x in rows if not x.owner),
+                         [47677421451, 47677421468, 47677421507])
+        # 3 小時後後代綠（fixed_by）⇒ 三支轉有主
+        fixed = {47677421451: "abc", 47677421468: "abc", 47677421507: "abc"}
+        again = redaudit.audit(runs, now=t0 + timedelta(hours=3), minutes=30, trace_rows=[],
+                               oir=OirView(), branches=[], fixed=fixed,
+                               is_ancestor=lambda a, b: False)
+        self.assertFalse([x for x in again if not x.owner])
+
+
+class AuditWarningTest(unittest.TestCase):
+    """P3：稽核盲區（撈滿視窗、殘留預跑分支）只警示不改判決。"""
+
+    def test_full_window_warns_and_short_window_does_not(self):
+        nothing = lambda argv: (1, "", "")  # noqa: E731
+        self.assertTrue(any("撈滿" in w for w in
+                            redaudit.window_warnings(redaudit.RUN_LIMIT, 14, nothing)))
+        self.assertEqual(redaudit.window_warnings(redaudit.RUN_LIMIT - 1, 14, nothing), [])
+
+    def test_leftover_preflight_branch_is_warned(self):
+        seen = []
+
+        def git(argv):
+            seen.append(argv)
+            return 0, f"abc\trefs/heads/{redaudit.PREFLIGHT_PREFIX}1234567890ab\n", ""
+        warns = redaudit.window_warnings(5, 14, git)
+        self.assertTrue(any("殘留" in w and "1234567890ab" in w for w in warns), warns)
+        self.assertIn(f"{redaudit.PREFLIGHT_PREFIX}*", seen[0])
+
+    def test_preflight_prefix_matches_the_pushing_side(self):
+        from lib.autopilot import cipreflight
+        self.assertEqual(redaudit.PREFLIGHT_PREFIX, cipreflight.BRANCH_PREFIX)
+
+
+class SweepTest(unittest.TestCase):
+    """REQ-AP-CI-27：無人窗口自癒一跳（heal-red＋稽核；快取夠新則略過）。"""
+
+    def _gh(self, calls):
+        def run(argv):
+            calls.append(list(argv))
+            if argv[:3] == ["gh", "run", "list"]:
+                return 0, "[]", ""
+            return 1, "", ""
+        return run
+
+    def test_fresh_cache_skips_and_stale_cache_runs_heal_then_audit(self):
+        from lib.ciwait import sweep
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(
+                os.environ, {"AUTOSDD_TRACE_DIR": d}):
+            out: list[str] = []
+            calls: list[list] = []
+            root = Path(d)
+            rc = sweep.sweep_main(since_days=7, branch="main", run=self._gh(calls),
+                                  emit=out.append, now=lambda: NOW.timestamp(), oi_root=root)
+            self.assertEqual(rc, 0)
+            self.assertTrue(out[-1].startswith("CI_RED_SWEEP="), out)
+            self.assertGreaterEqual(sum(c[:3] == ["gh", "run", "list"] for c in calls), 2)
+            self.assertTrue((Path(d) / redaudit.CACHE_FILE).is_file())  # 稽核刷新了快取
+            # 快取剛寫 ⇒ 之後立刻再跑＝略過、零 gh 呼叫
+            calls.clear()
+            out.clear()
+            sweep.sweep_main(since_days=7, branch="main", run=self._gh(calls), emit=out.append,
+                             now=lambda: datetime.now(UTC).timestamp(), oi_root=root)
+            self.assertEqual(calls, [])
+            self.assertTrue(out[-1].startswith("CI_RED_SWEEP=skipped"), out)
+
+
+_HOOK_SNIPPET = r"""
+import os, sys, time
+root = sys.argv[1]
+sys.path.insert(0, os.path.join(root, "tools", "lib"))   # 與 check_pending_handoff.py 同序
+sys.path.append(os.path.join(root, "tools"))
+try:
+    from lib.ciwait import redaudit
+except Exception:
+    redaudit = None
+print("IMPORT=" + ("ok" if redaudit else "fail"))
+print("REASON=" + (redaudit.gate_reason(time.time()) if redaudit else "").replace("\n", " | "))
+"""
+
+
+class HookProcessTest(unittest.TestCase):
+    """P3：Stop hook 是**獨立行程**（只有 `tools/lib` 與 `tools` 兩條路徑）；須確認該行程真的 import
+    得到 `lib.ciwait.redaudit`（連帶 `endurance_env`），讀得到新鮮快取就推回，讀不到就 fail-open。"""
+
+    def _hook(self, trace_dir: str) -> dict[str, str]:
+        import subprocess
+        env = {**os.environ, "AUTOSDD_TRACE_DIR": trace_dir, "PYTHONUTF8": "1"}
+        p = subprocess.run([sys.executable, "-c", _HOOK_SNIPPET, str(_REPO)], env=env,
+                           capture_output=True, text=True, encoding="utf-8", timeout=60,
+                           check=False, cwd=trace_dir)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return dict(ln.split("=", 1) for ln in p.stdout.splitlines() if "=" in ln)
+
+    def test_hook_process_imports_and_reads_cache_then_fails_open(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self._hook(d), {"IMPORT": "ok", "REASON": ""})  # 無快取＝放行
+            rows = _audit(_three_reds())
+            with mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": d}):
+                redaudit.write_cache(rows, datetime.now(UTC), "x")
+            got = self._hook(d)
+            self.assertEqual(got["IMPORT"], "ok")
+            self.assertIn("3 支無主紅", got["REASON"])  # 新鮮快取＝真行程讀得到
+            (Path(d) / redaudit.CACHE_FILE).write_text("{壞掉", encoding="utf-8")
+            self.assertEqual(self._hook(d)["REASON"], "")  # 壞快取＝放行
+
+    def test_applied_hook_wraps_the_import_in_try_except(self):
+        """主控套用 diff 後生效：hook 內任何 `redaudit` import 都必須在 try/except 內（fail-open）。"""
+        src = (_REPO / ".claude" / "hooks" / "check_pending_handoff.py").read_text(encoding="utf-8")
+        if "redaudit" not in src:
+            self.skipTest("hook diff 尚未套用")
+        at = src.index("from lib.ciwait import redaudit")
+        self.assertIn("try:", src[max(0, at - 120):at])
+        self.assertIn("except Exception", src[at:at + 200])
 
 
 class AuditCacheGateTest(unittest.TestCase):

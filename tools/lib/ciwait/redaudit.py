@@ -17,7 +17,10 @@ WHY（暴露證據）：2026-12-17 晚 main 同時有兩支紅（c6aade97、63cb
   不算有主。
 - `oir_ci:<id>`：OIR 未結 CI 項（`check.ci` 為該 SHA 或其祖先、workflow 在清單內）**且**驅動器有效
   （fold 的 `undriven` 為假）。CI 項在帳上但沒驅動器＝不算（今天「先不掛驅動器」的情形）。
-- `oir_work:<id>`：OIR 未結 work 項的文字（title／source／scope／brief）含該 SHA 12 碼或 run id。
+- `oir_work:<id>`：OIR 未結 work 項的文字（title／source／scope／brief）含該 SHA 12 碼或 run id，
+  **且**有人負責（`oirview.work_owned`：claim 在 TTL 內，或立案未滿 `WORK_FRESH_HOURS`）——與
+  `oir_ci` 同標準，沒人碰的舊項不得讓紅永遠有主。`in_progress` 另限 run 年齡 ≤ `IN_PROGRESS_MAX_MIN`
+  （卡 queued 數天的 run 不是在跑）。
 - `fix_branch:<分支>`：本機分支名含「引用該紅的未結 OIR 項 id」（修復分支已立）。
 讀不到 gh ⇒ `unknown`（rc 3），不得當成沒有紅。結果另寫痕跡目錄 `ci_red_audit.json`，供 Stop hook
 零子行程讀取（`gate_reason`）。
@@ -32,7 +35,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import backoff, capacity, heal, mainred
+from . import backoff, capacity, heal, mainred, oirview
 from .ghio import Runner, gh_json, parse_ts, run_key
 from .oirview import OirView, load_oir
 
@@ -42,6 +45,14 @@ CACHE_FILE = "ci_red_audit.json"
 BACKOFF_FRESH_MIN = max(backoff.SCHEDULE_MINUTES) + 30
 #: Stop hook 只信這麼新的稽核快取（watch 探針每 10 分、`--red-audit` 隨時可更新）。
 GATE_FRESH_MIN = 60
+#: `in_progress` 算有主的 run 年齡上限（分鐘）。WHY：GitHub 單 job 硬上限 360 分鐘，建立超過這麼久
+#: 還沒 completed 的 run 不是「正在跑」而是卡死（queued 7 天仍 `!= completed`；QA P2-1），
+#: 不得讓舊紅永遠有主。真容量排隊另由 `backoff` 痕跡負責。
+IN_PROGRESS_MAX_MIN = 6 * 60
+#: `gh run list --limit`；撈滿＝窗可能截斷，更舊的紅未被稽核（P3 警告）。
+RUN_LIMIT = 200
+#: 預跑暫存分支前綴＝`autopilot.cipreflight.BRANCH_PREFIX`（兩處由測試對照；本層不 import 它）。
+PREFLIGHT_PREFIX = "ci-preflight/"
 _RERUN_EVENTS = (capacity.EVENT_WINDOW, capacity.EVENT_ANNOTATION, capacity.EVENT_BACKOFF,
                  capacity.EVENT_REROUTE)
 _REPO = Path(__file__).resolve().parents[3]
@@ -78,6 +89,12 @@ def _age(r: dict, now: datetime) -> float:
     return (now - since).total_seconds() / 60 if since else 0.0
 
 
+def _since_created(r: dict, now: datetime) -> float:
+    """run 自建立起的分鐘數（讀不到建立時間＝0，保守算「新」＝維持舊行為）。"""
+    made = _ts(r.get("createdAt"))
+    return (now - made).total_seconds() / 60 if made else 0.0
+
+
 def _item_text(item: dict) -> str:
     parts = [item.get(k) for k in ("title", "source", "scope", "brief", "why_not_auto")]
     return " ".join(str(p) for p in parts if p)
@@ -96,7 +113,7 @@ def _backoff_owner(rows: list[dict], now: datetime) -> tuple[bool, str]:
 
 
 def _oir_owner(r: dict, oir: OirView | None, branches: list[str],
-               is_ancestor: Callable[[str, str], bool]) -> tuple[str, str]:
+               is_ancestor: Callable[[str, str], bool], now: datetime) -> tuple[str, str]:
     if oir is None:
         return "", "OIR 讀不到"
     sha, rid = str(r.get("headSha") or ""), str(r.get("databaseId") or "")
@@ -114,7 +131,10 @@ def _oir_owner(r: dict, oir: OirView | None, branches: list[str],
         elif sha[:12] in _item_text(it) or (rid and rid in _item_text(it)):
             refs.append(it["id"])
             if it.get("kind") == "work":
-                return f"oir_work:{it['id']}", ""
+                if oirview.work_owned(it, now):
+                    return f"oir_work:{it['id']}", ""
+                notes.append(f"OIR work 項 {it['id']} 已逾 {oirview.WORK_FRESH_HOURS} 小時"
+                             "且無有效 claim")
     for b in branches:
         hit = next((i for i in refs if i in b), None)
         if hit:
@@ -144,7 +164,8 @@ def audit(runs: Iterable[dict], *, now: datetime, minutes: float, trace_rows: li
         owner, note = "", ""
         if rid in fixed:
             owner = f"fixed_by:{fixed[rid]}"
-        elif run := next((o for o in later if o.get("status") != "completed"), None):
+        elif run := next((o for o in later if o.get("status") != "completed"
+                          and _since_created(o, now) <= IN_PROGRESS_MAX_MIN), None):
             owner = f"in_progress:{run.get('databaseId')}"
         elif run := next((o for o in later if owned.get(int(o.get("databaseId") or 0))), None):
             owner = f"superseded:{run.get('databaseId')}"
@@ -153,7 +174,7 @@ def audit(runs: Iterable[dict], *, now: datetime, minutes: float, trace_rows: li
             if ok:
                 owner = "backoff"
             else:
-                owner, why = _oir_owner(r, oir, branches, is_ancestor)
+                owner, why = _oir_owner(r, oir, branches, is_ancestor, now)
                 note = "；".join(n for n in (note, why) if n and not owner)
         owned[rid] = owner
         if age >= minutes:
@@ -228,6 +249,15 @@ def audit_runs(runs: list[dict], now: datetime, minutes: float, *, run: Runner =
     return rows, line
 
 
+def cache_age_min(now: float) -> float | None:
+    """稽核快取距 `now` 幾分鐘；讀不到＝None（`sweep` 節流用）。"""
+    try:
+        body = json.loads((_trace_dir() / CACHE_FILE).read_text(encoding="utf-8"))
+        return (now - float(body["at"])) / 60
+    except (OSError, ValueError, KeyError, TypeError, ImportError):
+        return None
+
+
 def gate_reason(now: float, fresh_min: float = GATE_FRESH_MIN) -> str:
     """Stop hook 用（零子行程、只讀快取）：新鮮快取有無主紅 ⇒ 推回文字；否則空字串。"""
     try:
@@ -244,13 +274,31 @@ def gate_reason(now: float, fresh_min: float = GATE_FRESH_MIN) -> str:
             "並派代理（或 `drive` 掛驅動器）；處置後 `python tools/ci_wait.py --red-audit` 重判。")
 
 
+def window_warnings(n_runs: int, since_days: int, run: Runner) -> list[str]:
+    """稽核盲區警告（只警示、不改判決）：①撈滿 `RUN_LIMIT` ＝更舊的紅被截掉未稽核；②遠端殘留
+    `ci-preflight/*` 預跑分支（merge 預跑結束必刪；殘留＝行程被硬殺，會一直觸發 push 事件）。"""
+    out: list[str] = []
+    if n_runs >= RUN_LIMIT:
+        out.append(f"WARN 稽核窗撈滿 {RUN_LIMIT} 支 run（--since-days {since_days}）：窗內更舊的紅"
+                   "可能未被稽核；縮小 --since-days 重跑可補看")
+    try:
+        rc, text, _ = run(["git", "ls-remote", "--heads", "origin", f"{PREFLIGHT_PREFIX}*"])
+    except (OSError, subprocess.SubprocessError):
+        rc, text = 1, ""
+    left = [ln.split("refs/heads/", 1)[1] for ln in text.splitlines() if "refs/heads/" in ln]
+    if rc == 0 and left:
+        out.append(f"WARN 遠端殘留 {len(left)} 支預跑暫存分支（{', '.join(left[:3])}）："
+                   "沒有進行中的 merge 即為殘留，清除：git push origin --delete <分支>")
+    return out
+
+
 def cli_main(*, since_days: int, branch: str, run: Runner, emit: Callable[[str], None],
              now: Callable[[], datetime] = lambda: datetime.now(UTC), env=None,
              root: Path = _REPO) -> int:
-    """`ci_wait --red-audit`：rc 0 無無主紅｜1 有無主紅｜3 讀不到 run 清單。`root`＝OIR 根。"""
+    """`ci_wait --red-audit`：rc 0 無無主紅｜1 有無主紅｜3 讀不到 run 清單；`root`＝OIR 根。"""
     since = (now() - timedelta(days=since_days)).strftime("%Y-%m-%d")
-    runs = gh_json(["gh", "run", "list", "--branch", branch, "--limit", "200", "--created",
-                    f">={since}", "--json", mainred.LIST_FIELDS], run)
+    runs = gh_json(["gh", "run", "list", "--branch", branch, "--limit", str(RUN_LIMIT),
+                    "--created", f">={since}", "--json", mainred.LIST_FIELDS], run)
     if not isinstance(runs, list):
         emit(f"{VERDICT_PREFIX}unknown reason=query_failed")
         return 3
@@ -258,5 +306,7 @@ def cli_main(*, since_days: int, branch: str, run: Runner, emit: Callable[[str],
                             root=root, branch=branch)
     for x in rows:
         emit(x.line())
+    for warning in window_warnings(len(runs), since_days, run):
+        emit(warning)
     emit(line)
     return 1 if any(not x.owner for x in rows) else 0

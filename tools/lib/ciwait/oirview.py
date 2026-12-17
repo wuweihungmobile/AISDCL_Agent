@@ -7,7 +7,7 @@ WHY 獨立一檔：兩個消費者都要「與完成閘同一份 fold」的未�
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 
@@ -19,6 +19,27 @@ class OirView:
 
     def titles(self) -> list[str]:
         return [str(i.get("title") or "") for i in self.items]
+
+
+#: work 項在「沒人認領」時仍算「有人接」的寬限（小時）。WHY：work 項是 queued 積壓、不掛驅動器，
+#: 沒有 `undriven` 可判；若不設年齡上限，一筆沒人碰的舊項只要文字含 SHA 就讓紅永遠「有主」
+#: （QA P2-2）。與 `oir_ci` 對齊的標準＝「有活的負責者，或剛立案尚在寬限內」。
+WORK_FRESH_HOURS = 48
+
+
+def work_owned(item: dict, now: datetime) -> bool:
+    """未結 work 項是否有人負責：claim 在 `CLAIM_TTL_MIN` 內，或立案未滿 `WORK_FRESH_HOURS`。"""
+    try:
+        from lib.openitems import ledger as oi_ledger  # noqa: PLC0415 — 與 load_oir 同：延遲載入
+
+        claim = item.get("claim") or {}
+        at = oi_ledger.parse_ts(claim.get("ts")) if claim else None
+        if at is not None and now < at + timedelta(minutes=oi_ledger.CLAIM_TTL_MIN):
+            return True
+        opened = oi_ledger.parse_ts(item.get("opened"))
+    except Exception:  # noqa: BLE001 — 判不出＝不算有主（寧可多叫）
+        return False
+    return opened is not None and now - opened < timedelta(hours=WORK_FRESH_HOURS)
 
 
 def load_oir(root: Path, now: datetime) -> OirView | None:
