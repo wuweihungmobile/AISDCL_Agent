@@ -131,7 +131,10 @@ def evidence_of(check: dict, res: CiResult) -> str | None:
     破壞，回 `None`（不編造證據，呼叫端當作還沒綠）。"""
     if res.rc != 0 or not res.green:
         return None
-    return f"ci green since {check['ci'][:12]}: {res.green}"
+    # 紅轉綠證據：末行 `heal=rerun:<id>+fixed_by:<sha12>` ⇒ ` rerun=<id> fixed_by=<sha12>`
+    extra = "".join(f" {p.replace(':', '=', 1)}"
+                    for p in res.tokens.get("heal", "").split("+") if p)
+    return f"ci green since {check['ci'][:12]}: {res.green}{extra}"
 
 
 def judge(check: dict, res: CiResult) -> tuple[bool, str]:

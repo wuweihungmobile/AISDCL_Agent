@@ -14,6 +14,8 @@ sha=<完整 SHA> runs=<n> [mode=once] [branch=…] [green=…] [red=…]`
 （key=value，以 key 取值，不依賴位置）。
 `--failures-json <檔>` 在結束前把失敗明細寫成 schema v1（綠也寫；原子寫；寫失敗 rc 3）。
 `--timeout-min` 是硬上限，須小於背景工具自己的 timeout，讓本工具自己結束而不是被收掉。
+紅轉綠：`--heal-red [--since-days N] [--dry-run]` 對 main 上尚未轉綠的紅 run 發 `gh run rerun
+--failed`（容量類沿用 QUEUE_RERUN_MAX，其餘每 run 一次）；末行 `CI_HEAL_VERDICT=…`，rc 0 正常。
 契約全文＝`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0。
 """
 from __future__ import annotations
@@ -22,7 +24,7 @@ import argparse
 import sys
 
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作，本檔不另寫
-from lib.ciwait import core, once
+from lib.ciwait import core, heal, once
 
 _USAGE_RC = core.EXIT_NO_RUNS
 
@@ -59,7 +61,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--branch", default="main", help="後代判準取 origin/<branch>（預設 main）")
     ap.add_argument("--failures-json", default="", metavar="FILE",
                     help="結束前把失敗明細寫成 schema v1 JSON（綠也寫）")
+    ap.add_argument("--heal-red", action="store_true",
+                    help="紅轉綠：對 main 上尚未轉綠的紅 run 發 gh run rerun --failed（末行 "
+                         "CI_HEAL_VERDICT=）")
+    ap.add_argument("--since-days", type=int, default=14, help="（--heal-red）往回看幾天")
+    ap.add_argument("--dry-run", action="store_true", help="（--heal-red）只分類列出，不重跑")
     ns = ap.parse_args(argv)
+    if ns.heal_red:
+        return heal.heal_main_reds(since_days=ns.since_days, branch=ns.branch,
+                                   dry_run=ns.dry_run, run=core.default_runner,
+                                   emit=lambda s: print(s, flush=True))
+    if ns.dry_run:
+        return _usage("--dry-run 只能與 --heal-red 併用")
     if ns.since_commit is not None:
         if not ns.once:
             return _usage("--since-commit 只能與 --once 併用")

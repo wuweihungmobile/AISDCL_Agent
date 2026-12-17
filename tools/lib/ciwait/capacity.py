@@ -43,6 +43,8 @@ TRACE_FILE = "autosdd_ci_queue.jsonl"
 #: 痕跡事件名：window 規則沿用 REQ-AP-CI-01 既有名，annotation 規則用新名；兩者同計一個預算。
 EVENT_WINDOW, EVENT_ANNOTATION = "ci_queue_timeout", "ci_rerun"
 _EVENTS = (EVENT_WINDOW, EVENT_ANNOTATION)
+#: 紅轉綠（`heal.py`）對真缺陷類的一次性重跑痕跡；刻意不在 `_EVENTS`，不吃容量預算。
+EVENT_HEAL = "ci_heal_rerun"
 _JOB_OK = frozenset({"success", "skipped", "neutral"})
 
 
@@ -75,6 +77,15 @@ def read_trace_rows() -> list[dict]:
     return rows
 
 
+def rerun_failed(rid: int, run: Runner) -> tuple[bool, str]:
+    """重跑 `<rid>` 的失敗 job（指令唯一住處；紅轉綠 `heal.py` 也經它）→ (成功, 錯誤)。"""
+    try:
+        rc, _out, err = run(["gh", "run", "rerun", str(rid), "--failed"])
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    return rc == 0, err
+
+
 class RerunLedger:
     """重跑的計次與去重。`trace` 為 None＝持久痕跡檔（跨行程共用）；注入 `trace` 則只認本物件
     自己記過的列（測試用，不讀真痕跡）。"""
@@ -97,6 +108,11 @@ class RerunLedger:
     def done_keys(self, sha: str) -> set[tuple[int, int]]:
         """已重跑過的 (run, attempt)——GitHub 狀態翻起來之前不得對同一 attempt 再重跑。"""
         return {(int(r.get("run") or 0), int(r.get("attempt") or 1)) for r in self.rows(sha)}
+
+    def heal_run_ids(self) -> set[int]:
+        """已做過一次性紅轉綠重跑（`EVENT_HEAL`）的 run id（跨行程；不計入容量預算）。"""
+        base = read_trace_rows() if self._file_backed else self._mem
+        return {int(r.get("run") or 0) for r in base if r.get("event") == EVENT_HEAL}
 
     def record(self, row: dict) -> None:
         self._mem.append(row)

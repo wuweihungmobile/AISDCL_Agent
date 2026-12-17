@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from . import capacity
+from . import capacity, heal
 from .core import (
     EXIT_FAIL,
     EXIT_NO_RUNS,
@@ -58,9 +58,12 @@ def _git_rc(run: Runner, argv: list[str]) -> int | None:
         return None
 
 
-def _since_entries(opts: OnceOptions, run: Runner) -> tuple[dict[str, tuple[dict, str]], str, str]:
+def _since_entries(opts: OnceOptions, run: Runner,
+                   origin_rows: dict[str, list[dict]] | None = None
+                   ) -> tuple[dict[str, tuple[dict, str]], str, str]:
     """回 (entries, reason, 說明)；reason 非空＝整個查詢不可用（rc 3）。
-    entries 缺的 workflow＝尚無後代 run。"""
+    entries 缺的 workflow＝尚無後代 run。`origin_rows` 若給，收集原 SHA 自己的 run 列
+    （{workflow: rows}；紅轉綠用，不另外多打一次 `gh run list`）。"""
     branch = opts.branch
     if _git_rc(run, ["fetch", "--quiet", "origin", branch]) != 0:
         return {}, "fetch_failed", f"git fetch origin {branch} 失敗"
@@ -77,6 +80,8 @@ def _since_entries(opts: OnceOptions, run: Runner) -> tuple[dict[str, tuple[dict
         if not isinstance(data, list):
             return {}, "query_failed", f"gh run list --workflow {w} 讀不到"
         rows = [d for d in data if isinstance(d, dict) and d.get("headSha")]
+        if origin_rows is not None:
+            origin_rows[w] = [{**d, "workflowName": w} for d in rows if d["headSha"] == opts.sha]
         for sha in {d["headSha"] for d in rows} - descendant.keys():
             descendant[sha] = _git_rc(run, ["merge-base", "--is-ancestor", opts.sha, sha]) == 0
         mine = [d for d in rows if descendant[d["headSha"]]]
@@ -103,6 +108,21 @@ def _commit_entries(opts: OnceOptions, run: Runner) -> tuple[dict[str, tuple[dic
     return {n: (r, _state(r)) for n, r in cur.items()}, "", ""
 
 
+def _heal_origin(opts: OnceOptions, entries: dict, origin_rows: dict[str, list[dict]],
+                 run: Runner, ledger: capacity.RerunLedger, now: Callable[[], datetime],
+                 say: Callable[[str], None]) -> str:
+    """ci-sweep 以後代綠結案前，先對原 SHA 上尚未轉綠的紅 run 走紅轉綠（`heal.heal_sha`）。
+    回結案證據 token：`rerun:<run id,…>` 與 `fixed_by:<後代綠 sha12>` 以 `+` 相連；沒有則空。"""
+    fixed = {w: str(r.get("headSha") or "") for w, (r, _s) in entries.items()}
+    rows = heal.heal_rows(origin_rows, fixed, branch=opts.branch, run=run, ledger=ledger,
+                          now=now, say=say)
+    reruns = [str(x.run) for x in rows if x.action == "rerun"]
+    fixes = sorted({x.fixed_by for x in rows if x.fixed_by})
+    parts = ([f"rerun:{','.join(reruns)}"] if reruns else []) \
+        + ([f"fixed_by:{','.join(fixes)}"] if fixes else [])
+    return "+".join(parts)
+
+
 def run_once(opts: OnceOptions, *, run: Runner = default_runner,
              now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
              emit: Callable[[str], None] = print,
@@ -110,6 +130,7 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
     """單次查詢；回結束碼，最後一行印 `CI_WAIT_VERDICT=… mode=once …`。不睡眠、不輪詢。"""
     ledger = capacity.RerunLedger(None if trace is capacity.trace_to_file else trace)
     rounds, rules = 0, set()
+    healed = ""  # 結案前紅轉綠的證據 token（`rerun:<id>+fixed_by:<sha12>`），只在綠時填
 
     def say(msg: str) -> None:
         stamp = now().astimezone(UTC).isoformat(timespec="seconds")
@@ -132,10 +153,12 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
         emit(format_verdict(
             name, sha=opts.sha, runs=len(entries), reason=reason, category=category,
             rerun=(f"{capacity.rerun_label(rules)}×{rounds}" if rounds and not reason else ""),
-            mode="once", branch=opts.branch, green=green, red=red))
+            mode="once", branch=opts.branch, green=green, red=red, heal=healed))
         return rc
 
-    entries, reason, why = (_since_entries if opts.since else _commit_entries)(opts, run)
+    origin_rows: dict[str, list[dict]] = {}
+    entries, reason, why = (_since_entries(opts, run, origin_rows) if opts.since
+                            else _commit_entries(opts, run))
     if reason:
         return finish(EXIT_NO_RUNS, f"{reason}：{why}", reason=reason)
     reds = {n: r for n, (r, s) in entries.items() if s == "red"}
@@ -156,4 +179,6 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
                or entries[w][1] == "pending"]
     if waiting:
         return finish(EXIT_TIMEOUT, f"尚未完成：{'、'.join(sorted(waiting))}", entries=entries)
+    if opts.since:
+        healed = _heal_origin(opts, entries, origin_rows, run, ledger, now, say)
     return finish(EXIT_PASS, f"全部通過（{len(entries)} 支）", entries=entries)

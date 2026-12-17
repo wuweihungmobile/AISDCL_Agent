@@ -391,5 +391,119 @@ class RerunSingleHomeTest(unittest.TestCase):
                          "舊的就地重跑函式已移除，不留第二份")
 
 
+def _hr(rid, conclusion="failure", sha="a" * 40, created="2026-12-10T10:00:00Z",
+        wf="macos-compat-ci"):
+    return {"databaseId": rid, "workflowName": wf, "conclusion": conclusion,
+            "status": "completed", "headSha": sha, "headBranch": "main",
+            "createdAt": created, "attempt": 1}
+
+
+class _HealGh:
+    """假 gh／git：`capacity=True` 時每個 run 的 jobs／annotations 讀成容量取消；否則 api 讀不到
+    （judge_run 保守回 None＝真缺陷類）。記下全部呼叫。"""
+
+    def __init__(self, listing, *, capacity=False, rerun_rc=0):
+        self.listing, self.capacity, self.rerun_rc = listing, capacity, rerun_rc
+        self.calls: list[list[str]] = []
+
+    def reruns(self):
+        return [c for c in self.calls if c[:3] == ["gh", "run", "rerun"]]
+
+    def __call__(self, argv):
+        self.calls.append(list(argv))
+        if argv[:3] == ["gh", "run", "rerun"]:
+            return self.rerun_rc, "", "denied" if self.rerun_rc else ""
+        if argv[:3] == ["gh", "run", "list"]:
+            return 0, json.dumps(self.listing), ""
+        if argv[:2] == ["git", "merge-base"]:
+            return 0, "", ""
+        if self.capacity and argv[:2] == ["gh", "api"]:
+            if argv[2].endswith("/annotations"):
+                return 0, json.dumps([{"message": "not acquired by Runner"}]), ""
+            job = {"id": 7, "conclusion": "cancelled", "steps": [], "runner_name": "",
+                   "created_at": "2026-12-10T10:00:00Z", "completed_at": "2026-12-10T10:15:00Z"}
+            return 0, json.dumps({"jobs": [job]}), ""
+        return 1, "", "no"
+
+
+class HealRedTest(unittest.TestCase):
+    """AC-CI-15：紅轉綠＝對 main 上尚未轉綠的紅 run 發 `rerun --failed`（不分類別）；容量類吃
+    `QUEUE_RERUN_MAX`，其餘每 run 一次；dry-run 不發；重跑後仍紅要列修復提交或「尚未修復」。"""
+
+    def _heal(self, gh, ledger, dry_run=False):
+        from lib.ciwait import heal
+        lines: list[str] = []
+        rc = heal.heal_main_reds(since_days=14, branch="main", dry_run=dry_run, run=gh,
+                                 emit=lines.append, ledger=ledger, now=lambda: NOW)
+        return rc, lines
+
+    def test_defect_run_is_rerun_once_then_reported_still_red(self):
+        green = _hr(9, "success", "b" * 40, "2026-12-11T10:00:00Z")
+        gh = _HealGh([_hr(1), green])
+        ledger = capacity.RerunLedger(lambda _row: None)
+        rc, lines = self._heal(gh, ledger)
+        self.assertEqual((rc, gh.reruns()), (0, [["gh", "run", "rerun", "1", "--failed"]]))
+        self.assertIn("rerun=1 ", lines[-1])
+        rc, lines = self._heal(gh, ledger)  # 第二次：不再重跑，列修復提交
+        self.assertEqual(len(gh.reruns()), 1)
+        self.assertIn("still_red=1", lines[-1])
+        self.assertIn("重跑後仍紅；修復提交＝" + "b" * 12, lines[0])
+
+    def test_unfixed_red_says_not_yet_fixed(self):
+        gh = _HealGh([_hr(1)])
+        ledger = capacity.RerunLedger(lambda _row: None)
+        self._heal(gh, ledger)
+        _rc, lines = self._heal(gh, ledger)
+        self.assertIn("重跑後仍紅；尚未修復", lines[0])
+        self.assertIn("unfixed=1", lines[-1])
+
+    def test_dry_run_neither_reruns_nor_records(self):
+        gh = _HealGh([_hr(1)])
+        ledger = capacity.RerunLedger(lambda _row: None)
+        _rc, lines = self._heal(gh, ledger, dry_run=True)
+        self.assertEqual((gh.reruns(), ledger.heal_run_ids()), ([], set()))
+        self.assertIn("would_rerun=1", lines[-1])
+
+    def test_capacity_run_shares_the_per_sha_budget(self):
+        gh = _HealGh([_hr(1, "cancelled")], capacity=True)
+        ledger = capacity.RerunLedger(lambda _row: None)
+        _rc, lines = self._heal(gh, ledger)
+        self.assertEqual(len(gh.reruns()), 1)
+        self.assertEqual(ledger.used("a" * 40), 1)
+        for n in range(capacity.QUEUE_RERUN_MAX):  # 用盡預算（不同 batch）
+            ledger.record({"event": capacity.EVENT_ANNOTATION, "sha": "a" * 40,
+                           "run": 100 + n, "attempt": 1, "batch": f"x{n}"})
+        gh2 = _HealGh([_hr(2, "cancelled")], capacity=True)
+        _rc, lines = self._heal(gh2, ledger)
+        self.assertEqual(gh2.reruns(), [])
+        self.assertIn("exhausted=1", lines[-1])
+
+    def test_red_with_a_later_green_of_same_sha_is_already_healed(self):
+        gh = _HealGh([_hr(1), _hr(2, "success", created="2026-12-10T12:00:00Z")])
+        _rc, lines = self._heal(gh, capacity.RerunLedger(lambda _row: None))
+        self.assertEqual(gh.reruns(), [])
+        self.assertIn("red=0", lines[-1])
+
+    def test_rerun_failure_is_rc1_and_not_recorded(self):
+        gh = _HealGh([_hr(1)], rerun_rc=1)
+        ledger = capacity.RerunLedger(lambda _row: None)
+        rc, lines = self._heal(gh, ledger)
+        self.assertEqual((rc, ledger.heal_run_ids()), (1, set()))
+        self.assertIn("failed=1", lines[-1])
+
+    def test_sweep_evidence_carries_rerun_and_fixed_by(self):
+        from lib.openitems import ci_check
+        res = ci_check.CiResult(0, {"green": "A=11@bbbb", "heal": "rerun:1,2+fixed_by:bbbb"})
+        self.assertEqual(ci_check.evidence_of({"ci": "a" * 40}, res),
+                         "ci green since " + "a" * 12 + ": A=11@bbbb rerun=1,2 fixed_by=bbbb")
+        bare = ci_check.CiResult(0, {"green": "A=11@bbbb"})
+        self.assertTrue(ci_check.evidence_of({"ci": "a" * 40}, bare).endswith("A=11@bbbb"))
+
+    def test_unreadable_listing_is_rc3(self):
+        rc, lines = self._heal(lambda argv: (1, "", "x"), capacity.RerunLedger(lambda _r: None))
+        self.assertEqual(rc, 3)
+        self.assertTrue(lines[-1].startswith("CI_HEAL_VERDICT=no-runs"))
+
+
 if __name__ == "__main__":
     unittest.main()

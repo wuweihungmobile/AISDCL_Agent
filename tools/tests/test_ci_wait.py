@@ -468,7 +468,7 @@ class QueueTimeoutRealProcessTest(unittest.TestCase):
 _VERDICT_RE = re.compile(
     r"^CI_WAIT_VERDICT=(pass|fail|timeout|pending|no-runs)( reason=[a-z_0-9]+)?"
     r"( category=[a-z-]+)?( rerun=\S+)? sha=([0-9a-f]{40}|\?) runs=\d+"
-    r"( mode=once)?( branch=\S+)?( green=\S+)?( red=\S+)?$")
+    r"( mode=once)?( branch=\S+)?( green=\S+)?( red=\S+)?( heal=\S+)?$")
 
 
 def kv(line: str) -> dict[str, str]:
@@ -604,6 +604,7 @@ class SinceCommitDescendantTest(unittest.TestCase):
         self.assertEqual(rc, core.EXIT_PASS, last)
         self.assertRegex(last, _VERDICT_RE)
         self.assertIn(f"green=A=11@{X_[:12]}", last)
+        self.assertIn(f"heal=fixed_by:{X_[:12]}", last)  # 紅轉綠：S 的紅 run 重跑失敗仍帶修復提交
 
     def test_green_at_s_itself_counts(self):
         self.assertEqual(self._go({"A": [sr("A", S_)]})[0], core.EXIT_PASS)

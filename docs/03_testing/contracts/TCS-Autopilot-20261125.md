@@ -616,6 +616,40 @@
 | T-15 | AC-CI-06a～06e 案例 | — | Linux 腿算法案例在拋棄式 repo 內合成 `tools/tests/test_*.py` 路徑（`test_x.py` 等五個名字），被 `test_pre_push_dispatcher.py::TestNamedCarrierFilesActuallyExist` 判為死信；登記進該檔 `_COUNTERFACTUAL_CARRIER_REFS` 並寫明理由（暫存 repo 內的合成檔，不是本樹守門容器；登記帶 stale 自檢） |
 | T-16 | §9.3 E2E-CI-5 本機部分 | `MG::RealLinuxLegE2ETest`（真 docker 容器兩支，映像缺席即 skip） | 整類移出 `tools/tests`，真容器驗證歸 `RV-AP-CI06`（realverify `autopilot-ci` 家族，載具由後續工作包實作）。WHY：前提是本機先 `linux-image build` 的映像，GitHub Windows runner 與一般開發機上只能 skip；合入全套因此 S3 紅（skip 分群天花板 `untagged` 2>0、總量 48>47，合法出口只有讓測試真的跑、不准調上限）且 M6 id 集合漂移；`tools/tests` 的 tool-absence 群為 0，依賴 docker 的測試本來就不住這裡。確定性部分照舊由 `MG::LinuxLegTest::test_skip_reasons_never_ok`（`no_image` 等 skip 原因，AC-CI-06b）與 `test_container_argv_shape`（隔離 argv，AC-CI-06d）覆蓋；runtime-skipTest 普查回填 38→37（`tools/lib/skip_tag_policy.py`）；T-15 的合成檔名由五個減為三個（`test_probe_iso.py`／`test_probe_crlf.py` 隨類移除）。原碼座標：標籤 `ci-close-integration-premerge-preserved`（或提交 `6474d226`）的 `tools/tests/test_autopilot_merge.py::RealLinuxLegE2ETest`，含容器內隔離探針，供 RV-AP-CI06 載具移植 |
 
+### 9.9 紅轉綠（REQ-AP-CI-15～17；只追加；2026-12-17；OI-20261217-016）
+
+**緣起**：掌舵者原話「若已經修復，重新讓他變綠……重新執行讓他再測試一次，若真的有過就會變綠，以後全部如此辦理」。缺口：`ci_wait` 逾時離場後，OIR CI 項由 ci-sweep 以後代綠結案，原本紅的 run 不重跑，GitHub 歷史永遠留紅（實例：macos-compat-ci run 49914159340、49817134417）。
+
+**REQ**
+
+| REQ | 內容 |
+|---|---|
+| REQ-AP-CI-15 | `python tools/ci_wait.py --heal-red [--since-days N] [--dry-run]`：對 main 上**尚未轉綠**（completed、結論 failure／cancelled／timed_out 等紅、同 workflow＋SHA 沒有較晚的 success run）的紅 run **不分成因類別**一律 `gh run rerun <id> --failed`。容量類（`capacity.judge_run` 判準，不另寫第二套）與重跑配額沿用 `QUEUE_RERUN_MAX`（同 SHA、跨行程，痕跡 `ci_rerun`），到上限不再重跑、列 `exhausted`；其餘類（regression／ratchet／platform／env-missing／unknown）**每個 run 至多重跑 1 次**（跨行程痕跡 `ci_heal_rerun`，不計入容量預算）。`--dry-run` 只分類列出，不發 rerun、不落痕跡。末行 `CI_HEAL_VERDICT=<done｜dry-run> red= rerun= would_rerun= exhausted= still_red= awaiting= failed= unfixed=`；rc 0 正常、1＝有 rerun 指令失敗、3＝讀不到 run 清單（`CI_HEAL_VERDICT=no-runs reason=query_failed`） |
+| REQ-AP-CI-16 | 重跑後仍紅的 run（已有 `ci_heal_rerun` 痕跡）再執行時列「重跑後仍紅；修復提交＝<同 workflow 最早的後代綠 sha12>」，沒有後代綠則列「尚未修復」；後代以 `git merge-base --is-ancestor` 判定 |
+| REQ-AP-CI-17 | ci-sweep 結案前接線：`ci_wait --once --since-commit` 判綠（rc 0）時，先對**原 SHA** 在各 `--workflow` 上尚未轉綠的紅 run 走同一函式（`heal.heal_rows`，用同一次 `gh run list` 的列，不多打一次查詢），末行追加 `heal=rerun:<run id,…>+fixed_by:<sha12>`；`ci_check.evidence_of` 把它寫進結案證據：`ci green since <sha12>: <w>=<run>@<sha12> rerun=<run id> fixed_by=<sha12>`。無紅 run 時不追加 |
+
+**AC → AT**（座標縮寫：`CC`＝`tools/tests/test_ciwait_capacity.py`，`CW`＝`tools/tests/test_ci_wait.py`）
+
+| AC | 判準 | AT 座標 |
+|---|---|---|
+| AC-CI-15a | 真缺陷類紅 run 發 `gh run rerun <id> --failed` 一次並落 `ci_heal_rerun`；再執行不再重跑，改列「重跑後仍紅；修復提交＝<sha12>」 | `CC::HealRedTest::test_defect_run_is_rerun_once_then_reported_still_red` |
+| AC-CI-15b | 無後代綠 ⇒「尚未修復」，`unfixed=1` | `CC::HealRedTest::test_unfixed_red_says_not_yet_fixed` |
+| AC-CI-15c | `--dry-run` 不發 rerun、不落痕跡（`would_rerun=1`） | `CC::HealRedTest::test_dry_run_neither_reruns_nor_records` |
+| AC-CI-15d | 容量類吃同 SHA `QUEUE_RERUN_MAX`：先重跑一次（`ci_rerun` 計一輪），預算用盡後 `exhausted`、不發 rerun | `CC::HealRedTest::test_capacity_run_shares_the_per_sha_budget` |
+| AC-CI-15e | 同 workflow＋SHA 已有較晚 success ⇒ 不在母體；rerun 指令失敗 ⇒ rc 1、不落痕跡；run 清單讀不到 ⇒ rc 3 | `CC::HealRedTest::test_red_with_a_later_green_of_same_sha_is_already_healed`、`test_rerun_failure_is_rc1_and_not_recorded`、`test_unreadable_listing_is_rc3` |
+| AC-CI-17a | 末行 `heal=` 仍符合末行正規式；S 紅、後代綠時帶 `heal=fixed_by:<sha12>`；`gh run list` 仍每 workflow 一次 | `CW::SinceCommitDescendantTest::test_red_at_s_but_green_at_a_descendant_closes`、`test_one_gh_run_list_per_workflow_and_fetch_first` |
+| AC-CI-17b | `evidence_of` 把 `heal=` 轉成證據字尾 ` rerun=<ids> fixed_by=<sha12>`；沒有 `heal=` 時證據字面不變 | `CC::HealRedTest::test_sweep_evidence_carries_rerun_and_fixed_by` |
+| AC-CI-15f | `gh run rerun` argv 字面仍只住 `capacity.py`（`heal.py` 經 `capacity.rerun_failed`） | `CC::RerunSingleHomeTest::test_the_rerun_literal_lives_only_in_capacity` |
+
+**E2E**
+
+| E2E | 載具與步驟 | 斷言 |
+|---|---|---|
+| E2E-CI-15 | 真 GitHub、真 `gh`：`python tools/ci_wait.py --heal-red --dry-run --since-days 14`（**只讀，不得真的發 rerun**；§9.3 禁用 `gh run rerun` 造資料的限制同樣適用） | 逐 run 列 `[defect｜cloud-capacity]`、動作與「已被後代綠 <sha12> 修復」；末行 `CI_HEAL_VERDICT=dry-run …`、rc 0；`rerun=0`；對該 main 上已知紅 run（含容量類）有分類。2026-12-17 當回合：`red=17 would_rerun=17 failed=0 unfixed=0`（容量類 2 筆：`macos-compat-ci` 49645499322、49665647113） |
+| E2E-CI-17 | 沙盒 OIR 帳＋假 `ci_wait` 腳本（沿用 §9.3 E2E-CI-2 的載具）：腳本末行帶 `heal=rerun:7+fixed_by:abc…` | `sweep-ci` 結案證據含 ` rerun=7 fixed_by=abc…`（真 GitHub 的紅轉綠實跑在主控對真紅 run 執行 `--heal-red` 時進行，非本棒） |
+
+**既知取捨**：真缺陷類重跑對舊程式碼多半仍紅（再燒一輪機器），但這是掌舵者明示的取捨——「重跑後仍紅」本身就是「真的沒修好」的證據，且每 run 只此一次；GitHub 的 run 重跑視窗約 30 天，超窗的 `gh run rerun` 會失敗（rc 1、列 `failed`），故 `--since-days` 預設 14。
+
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）
 
 > 上游：PRD v2.1 R-4.5.14-9～13（v2.1.41）；設計：APD §22。§9 原文不動。SD 第 2 棒可增修本節（標「SD 增修」），不得刪 AT／E2E。
