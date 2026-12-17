@@ -1517,7 +1517,7 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 - **D7 `AUTOSDD_SWITCH_HARD_CTX_TOKENS`＝850,000 → 不變**（低於流程內 autocompact 最小點 881,938；仍是唯一的主控大小線，屬品質硬線）。`AUTOSDD_KEEPWARM_MIN_CTX_TOKENS`＝30,000 不變。
 - **D8 主控快取 1 小時、子代理 5 分鐘的差異**：只表現在 D1 的寫入係數（主控 `W_CC1`＝2.0、子代理 `W_CC5`＝1.25）與冷熱判準（`cachestate`），不另設線。實測 14 天主控寫入 100% 走 1h 層、子代理 0%（`analyze_14d.md` Q2d）。子代理長等待仍走 `runlong`／`waitfor`（§2.19 D5），F2 分段上限改讀 D1 係數。
 - **D9 額度約束（問題 4）——成本判準不放寬任何額度閘**：①watch 事件先後 quota 永遠最先（D2）；②配速床、park、HALT、`NODISPATCH` 擋派工全部原樣；③單支牆鐘 `overrun`（`wall_min`）原樣，仍是失控代理的第一道閘；④ski-rental 保證每支代理多付不超過重建代價的 (1+q_sub) 倍；⑤新量測 M-CT5「額度計量權重」（見 D10）：以 `quota_burn.jsonl` 的五小時百分比增量對同窗加權單位做回歸，比較 rc＝0.05 與 0.1 兩組係數的擬合度；若訂閱額度實際以較高權重計讀取，係數表加「額度模式」欄、以量測值為準（再開條件，見 2.24.5）。
-- **D10 量測（不碰守衛面）**：`waste_census --agent-rent-metrics`（新）出 M-CT1 被 budget／rent 停掉的子代理件數與已付單位、M-CT2 接手代理重建成本 R_sub 校準（同描述或任務書指向前代理 HB 者配對）、M-CT3 越線後剩餘呼叫分佈、M-CT4 rent 重放（本節 (d) 表）、M-CT5 額度權重回歸；判準住 `tools/lib/wastecensus/agent_rent.py`。`reader.py` 改讀 D1 係數後，M-K1～M-K9、M-SW1～5 的金標需同 commit 重算（凍結 fixture 的期望值會動）。
+- **D10 量測（不碰守衛面）**：`waste_census --agent-rent-metrics`（新）出 M-CT1 被 budget／rent 停掉的子代理件數與已付單位、M-CT2 接手代理重建成本 R_sub 校準（同描述或任務書指向前代理 HB 者配對）、M-CT3 越線後剩餘呼叫分佈、M-CT4 rent 重放（本節 (d) 表）、M-CT5 額度權重回歸；判準住 tools/lib/wastecensus/agent_rent.py（待建，CT-0 新檔）。`reader.py` 改讀 D1 係數後，M-K1～M-K9、M-SW1～5 的金標需同 commit 重算（凍結 fixture 的期望值會動）。
 
 #### 2.24.3 已否決
 
