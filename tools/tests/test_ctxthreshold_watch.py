@@ -247,8 +247,8 @@ class EventOrderTest(_Fence):
     """被測：`watch.ORDER`／`watch.decide` 的多事件先後。"""
 
     def test_at_ct_26_order_is_pinned(self) -> None:
-        self.assertEqual(watch.ORDER, ("handed_over", "quota", "budget", "stall", "overrun", "rent",
-                                       "resume", "keepwarm", "cap", "idle"))
+        self.assertEqual(watch.ORDER, ("handed_over", "quota", "ci_red", "budget", "stall",
+                                       "overrun", "rent", "resume", "keepwarm", "cap", "idle"))
 
     def _agents(self, *, budget: bool, stall: bool, overrun: bool, rent: bool) -> list[dict]:
         return [_row("b", ctx=700_000 if budget else 1000, rent=2_000_000 if rent else None,
@@ -284,6 +284,17 @@ class EventOrderTest(_Fence):
         rent_src = Path(watch_rent.__file__).read_text(encoding="utf-8")
         imports = [ln for ln in rent_src.splitlines() if ln.startswith(("import ", "from "))]
         self.assertFalse([ln for ln in imports if "quota" in ln.lower()], imports)
+
+    def test_ci_red_comes_after_quota_and_before_agent_events(self) -> None:
+        """AC-CI-21h（OI-20261217-029）：main 紅叫醒主控——額度牆仍最先，代理類事件在後；處置列
+        指向 `--heal-red`。修前紅：`decide` 沒有 `ci_red` 參數、`ORDER` 無此事件。"""
+        cfg = watch.Cfg(keepwarm_min=10**6)
+        ag = self._agents(budget=True, stall=True, overrun=True, rent=True)
+        red = "main 上的 workflow 已紅 ≥ 30 分"
+        self.assertEqual(watch.decide(ag, T0, T0, cfg, "額度牆", ci_red=red)[0], "quota")
+        self.assertEqual(watch.decide(ag, T0, T0, cfg, False, ci_red=red), ("ci_red", red))
+        self.assertIsNone(watch.decide([], T0, T0, cfg, False, ci_red=None))
+        self.assertIn("--heal-red", watch.DISPOSAL["ci_red"])
 
 
 if __name__ == "__main__":

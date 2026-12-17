@@ -18,6 +18,7 @@ from pathlib import Path
 
 import endurance_env
 import unattended_authz
+from ciwait import mainred
 
 from . import (
     costmodel,
@@ -47,10 +48,12 @@ SCHEMA = "autosdd.watch/1"
 #: （REQ-CT-13：成本判準不放寬任何額度閘）。
 #: REQ-WP-30：**沒有 `all_done`**——harness 對每支背景子代理完成都會送 task-notification，watch
 #: 再因「全部交卷」退出＝同一事件叫醒主控兩次（M-WB2：14 天 21 次，每次冷讀 40 萬～99 萬 token）。
+#: OI-20261217-029：`ci_red`（main 上 workflow 已紅 ≥ 門檻分鐘；判準住 `ciwait.mainred`）排在 quota
+#: 之後——額度牆仍最先；main 紅是掌舵者紅線（必須維持全綠），排在代理類事件之前。
 #: R218 Q2：`handed_over`（本視窗已交棒，別的 session 在動工作樹）最優先；`resume`（主載具到預定
 #: 時刻）排在保溫族之前——它不是保溫，是「該接著做事了」。
-ORDER = ("handed_over", "quota", "budget", "stall", "overrun", "rent", "resume", "keepwarm", "cap",
-         "idle")
+ORDER = ("handed_over", "quota", "ci_red", "budget", "stall", "overrun", "rent", "resume",
+         "keepwarm", "cap", "idle")
 KEEPWARM_FAMILY = ("keepwarm", "cap", "idle")
 #: 保溫點＝主控**最後一筆帶 usage 的 assistant 記錄**＋45 分（R216：早於閒置約 55 分的自動壓縮與
 #: 1 小時快取壽命；錨點不是 watch 啟動時刻）。數字與錨點函式唯一的家＝`keepwarm.py`。
@@ -70,6 +73,7 @@ DISPOSAL = {
     "overrun": "讀它的 HB：快完成 ⇒ 重掛 watch 並 `--wall-min <現值+30>`（每支至多一次）；否則 TaskStop＋拆小重派",  # noqa: E501
     "budget": "代理接近模型窗（autocompact 會丟上下文）：TaskStop＋派新代理接它最後的 WIP 提交與報告",  # noqa: E501
     "rent": "預設是讓它做完（只叫醒、不停它；換新要付重建成本，已付的讀價收不回）。僅兩種例外才介入：①HB 檔連續無新產出、原地打轉 ⇒ TaskStop＋拆小重派；②預估剩餘工作很長 ⇒ 熱代理 SendMessage 要它 30 次呼叫內收尾（WIP 提交＋報告），收不了再 TaskStop＋拆小重派（冷代理被續棒閘擋 ⇒ 直接改派新代理）；重掛 watch（同代理不再為租金叫醒）",  # noqa: E501
+    "ci_red": "main CI 紅超過門檻：先 `python tools/ci_wait.py --heal-red`（容量類依退避表重跑、真缺陷每 run 一次）；仍紅且非容量 ⇒ `gh run view <run> --log-failed` 讀成因、派修復代理（修復提交綠後 heal 標 fixed_by）；重掛 watch（同一 attempt 120 分內不再叫醒）",  # noqa: E501
     "quota": "先 `python tools/sessionctl.py quota` 重算（判決過期一律重算），再依新 ACTION 查 watch_wake.QUOTA_DISPOSAL 對應列",  # noqa: E501
     "resume": keepwarm.DISPOSAL["resume"],
     "work": keepwarm.DISPOSAL["work"],
@@ -180,7 +184,8 @@ def rent_found(agents: list[dict], cfg: Cfg) -> str | None:
 
 def decide(agents: list[dict], now: float, started_at: float, cfg: Cfg, quota_hit: bool | str, *,
            kw_anchor: float | None = None, kw_enabled: bool = True,
-           kw_verdict=None, kw_due: float | None = None) -> tuple[str, str] | None:
+           kw_verdict=None, kw_due: float | None = None,
+           ci_red: str | None = None) -> tuple[str, str] | None:
     """純函式：回 `(事件, 明細)`；無事件 ⇒ `None`。`agents`＝**未交卷**代理（名冊
     `finished!=true`），每項可帶 `end_turn: bool`（最後一筆是 assistant end_turn＝在等自己的
     背景 shell，FR-W3 不判 stall）。`now`／`started_at` 為 epoch 秒；多事件先後見 `ORDER`。
@@ -196,6 +201,8 @@ def decide(agents: list[dict], now: float, started_at: float, cfg: Cfg, quota_hi
     found: dict[str, str] = {}
     if quota_hit:  # 字串＝依來源分開的文案（watch_wake.quota_detail）；裸 True 不知來源，不冒稱
         found["quota"] = quota_hit if isinstance(quota_hit, str) else "額度事件成立（短窗額度）"
+    if ci_red:  # `ciwait.mainred.WatchProbe` 的明細（OI-20261217-029）
+        found["ci_red"] = ci_red
     if (budget_detail := budget_found(agents, cfg)) is not None:
         found["budget"] = budget_detail
     stalled = []
@@ -312,13 +319,15 @@ def _kw_resolver(budget, state: dict):
 def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
         poll_sec: float = POLL_SECONDS, roster_fn=None, end_turn_fn=None, quota_fn=None,
         out=None, pid: int | None = None, projects_dir=None, anchor_fn=None,
-        budget=None, plan_fn=None, read_quota=None, refresh=None, env=None) -> int:
+        budget=None, plan_fn=None, read_quota=None, refresh=None, env=None,
+        ci_red_fn=None) -> int:
     """阻塞輪詢；第一個事件成立即印明細、處置表對應列、`WATCH_VERDICT=` 末行並回 rc。
     縫（全可注入）：now_fn()->epoch、sleep_fn(sec)、roster_fn()->未交卷代理 list、
     end_turn_fn(agent)->bool、quota_fn()->None｜(帶級, reset 分鐘)｜True（True＝無鍵的 prepare）、
     anchor_fn()->主控最後一筆 usage 記錄的 epoch｜None、budget＝叫醒預算（`keepwarm.WakeBudget`
     形狀：`check()`／`charge()`）、plan_fn(now)->額度牆 `Plan`、read_quota／refresh（短窗讀數與
-    補量，餵預設的 plan_fn 與主載具計畫）。額度事件過閂鎖（`keepwarm.quota_latch`）：同 reset 窗
+    補量，餵預設的 plan_fn 與主載具計畫）、ci_red_fn()->明細｜None（`mainred.WatchProbe`；None＝
+    不判，只有 CLI 入口接真探針）。額度事件過閂鎖（`keepwarm.quota_latch`）：同 reset 窗
     同帶只觸發一次，之後該輪視為未命中；事件前印 `plan_lines`，處置依階段。
 
     叫醒預算（REQ-WP-30～32）：watch 持有保溫錨（`holder`）時才判保溫族；別的行程持有 ⇒ 每輪
@@ -388,7 +397,8 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
                                  reset=hits[0][1])
             verdict = decide(agents, now, started, cfg, quota_hit, kw_anchor=anchor,
                              kw_enabled=holding, kw_due=wctl.due() if holding else None,
-                             kw_verdict=lambda: wctl.classify(now, state, resolver))
+                             kw_verdict=lambda: wctl.classify(now, state, resolver),
+                             ci_red=ci_red_fn() if ci_red_fn else None)
             pend, verdict = watch_wake.due_merge(sid, transcript(), agents, env, verdict,
                                                  KEEPWARM_FAMILY)  # DES §7.4 switch_due
             if verdict is not None:
@@ -406,6 +416,8 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
                 elif event == "resume":
                     wctl.settle(event, now, state)
                     wctl.trace_early(now, state)
+                elif event == "ci_red":  # 閂鎖：同一 (run, attempt) 120 分內只叫醒一次
+                    getattr(ci_red_fn, "settle", lambda: None)()
                 elif event == "rent":  # 閂鎖：同代理只叫醒一次（各代理各自觸發）
                     watch_rent.record_fired(sid, [str(a.get("id")) for a in agents
                                                   if rent_found([a], cfg)], now)
@@ -444,4 +456,5 @@ def cli(argv: list[str]) -> int:
               "⇒ 無法判定要看管哪個 session", file=sys.stderr)
         return 2
     cfg = resolve_cfg(stall_min=args.stall_min, wall_min=args.wall_min, ctx_max=args.ctx_max)
-    return run(sid, cfg, poll_sec=args.poll_sec, projects_dir=args.projects_dir)
+    return run(sid, cfg, poll_sec=args.poll_sec, projects_dir=args.projects_dir,
+               ci_red_fn=mainred.WatchProbe(time.time()))

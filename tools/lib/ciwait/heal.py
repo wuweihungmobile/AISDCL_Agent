@@ -5,7 +5,8 @@ WHY：`ci_wait` 逾時離場後，OIR 的 CI 項由 ci-sweep 以「後代提交 
 **原本紅的 run 不重跑**，GitHub 歷史永遠留紅，人無法分辨哪些紅已修復。本模組對每個
 尚未轉綠的紅 run 重跑失敗 job（不分成因類別，掌舵者 2026-12-17 裁示）：
 - 雲端容量類（`capacity.judge_run` 判準，不另寫第二套）：沿用 `QUEUE_RERUN_MAX`（同 SHA、
-  跨行程）與 `ci_rerun` 痕跡；上限到了不再重跑，列為 `exhausted`。
+  跨行程）與 `ci_rerun` 痕跡；上限到了**不放棄**，改走 `backoff`（15→30→60→120 分退避、
+  24 小時後升級人工清單 `escalated`；OI-20261217-029）。
 - 其餘（regression／ratchet／platform／unknown…）：每個 run 至多重跑 1 次（痕跡事件
   `ci_heal_rerun`，以 run id 跨行程計次；刻意不計入容量預算 `_EVENTS`）；重跑後仍紅 ⇒
   `still_red`，並註明
@@ -22,7 +23,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from . import capacity
+from . import backoff, capacity
 from .census import red_population
 from .ghio import Runner, gh_json, parse_ts, run_key
 
@@ -40,21 +41,27 @@ class HealRow:
     workflow: str
     sha: str
     category: str  # cloud-capacity | defect
-    action: str  # rerun | would-rerun | exhausted | awaiting | still_red | rerun-failed
+    # rerun | would-rerun | backoff-rerun | backoff-wait | escalated | awaiting | still_red
+    # | rerun-failed
+    action: str
     fixed_by: str = ""  # 後代綠提交（12 碼）；空＝尚未修復
+    due: str = ""  # backoff-wait 的下一次到點（ISO）
 
     def line(self) -> str:
         fixed = f"修復提交＝{self.fixed_by}" if self.fixed_by else NOT_FIXED
         note = {
             "rerun": "已發 gh run rerun --failed",
             "would-rerun": "dry-run：會發 gh run rerun --failed",
-            "exhausted": "容量重跑已達上限，不再重跑",
+            "backoff-rerun": "即時重跑額度已用完，依退避表到點再發 gh run rerun --failed",
+            "backoff-wait": f"退避中，下一次重跑不早於 {self.due}",
+            "escalated": (f"退避重跑逾 {backoff.HORIZON_HOURS} 小時仍紅 ⇒ 人工清單"
+                          f"（不再自動重跑；{fixed}）"),
             "awaiting": "已重跑，等 GitHub 更新 run 狀態",
             "still_red": f"重跑後仍紅；{fixed}",
             "rerun-failed": "gh run rerun 失敗",
         }[self.action]
         tail = f"（已被後代綠 {self.fixed_by} 修復）" if (
-            self.fixed_by and self.action in ("rerun", "would-rerun")) else ""
+            self.fixed_by and self.action in ("rerun", "would-rerun", "backoff-rerun")) else ""
         return (f"{self.workflow} run={self.run} sha={self.sha[:12]} [{self.category}] "
                 f"{self.action}：{note}{tail}")
 
@@ -142,8 +149,11 @@ def apply(reds: list[dict], fixed: dict[int, str], *, run: Runner, ledger: capac
             wf = str(r.get("workflowName") or "?")
             base = (rid, att, wf, sha)
             fx = fixed.get(rid, "")
-            if spent:
-                rows.append(HealRow(*base, "cloud-capacity", "exhausted", fx))
+            if spent:  # 即時預算用完 ⇒ 退避（OI-20261217-029：不再永久放棄）
+                action, p = backoff.act(r, wf, sha, run=run, ledger=ledger, now=now,
+                                        dry_run=dry_run)
+                due = p.due_at.isoformat(timespec="minutes") if p.due_at else ""
+                rows.append(HealRow(*base, "cloud-capacity", action, fx, due))
             elif dry_run:
                 rows.append(HealRow(*base, "cloud-capacity", "would-rerun", fx))
             elif _rerun(rid, run):
@@ -166,7 +176,9 @@ def verdict_line(rows: list[HealRow], *, dry_run: bool) -> str:
     def n(*actions: str) -> int:
         return sum(1 for x in rows if x.action in actions)
     return (f"{VERDICT_PREFIX}{'dry-run' if dry_run else 'done'} red={len(rows)} "
-            f"rerun={n('rerun')} would_rerun={n('would-rerun')} exhausted={n('exhausted')} "
+            f"rerun={n('rerun')} would_rerun={n('would-rerun')} "
+            f"backoff_rerun={n('backoff-rerun')} backoff_wait={n('backoff-wait')} "
+            f"escalated={n('escalated')} "
             f"still_red={n('still_red')} awaiting={n('awaiting')} failed={n('rerun-failed')} "
             f"unfixed={sum(1 for x in rows if not x.fixed_by)}")
 

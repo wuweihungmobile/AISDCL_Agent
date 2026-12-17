@@ -626,7 +626,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 704,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10898,
+    "test_adr_xplat001_c1c2_lock.py": 10909,
     "test_apply_lock.py": 475,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -653,7 +653,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_ci_gate_xdist_allowlist.py": 395,
     "test_ci_paths_cover_root_consumers.py": 222,
     "test_ci_wait.py": 842,
-    "test_ciwait_capacity.py": 509,
+    "test_ciwait_capacity.py": 739,
     "test_ciwait_failures.py": 225,
     "test_claim_provenance_r86.py": 2006,
     "test_clean_venv_carrier.py": 281,
@@ -665,7 +665,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_ctxthreshold_census.py": 548,
     "test_ctxthreshold_coeff.py": 245,
     "test_ctxthreshold_resume.py": 186,
-    "test_ctxthreshold_watch.py": 290,
+    "test_ctxthreshold_watch.py": 301,
     "test_defect_id_reference_integrity.py": 276,
     "test_dev_platform_provenance.py": 921,
     "test_dev_start.py": 6804,
@@ -817,7 +817,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_sessionctl_switchexec.py": 413,
     "test_sessionctl_switchplan.py": 910,
     "test_sessionctl_visibility.py": 537,
-    "test_sessionctl_watch.py": 990,
+    "test_sessionctl_watch.py": 1045,
     "test_sessionctl_watchlock.py": 254,
     "test_single_venv_identity.py": 162,
     "test_skip_ceiling_ratchet_direction.py": 719,
@@ -4074,6 +4074,13 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "test_suite_shard.py 877→938）"
      "本檔 10888→10898，"
      "加本檔自身漂移，逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
+    ("R214", 212527, 212834, +307,  # round-label-ok ci029repin176
+     "[非淨減法輪][回歸鎖軌已滿，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的R214 名冊列承接] "
+     "同標籤第一百七十六列（OI-20261217-029：容量紅退避重跑、main 紅哨 ci_red，"
+     "test_ciwait_capacity.py 509→739、test_ctxthreshold_watch.py 290→301、"
+     "test_sessionctl_watch.py 990→1045）"
+     "本檔 10898→10909，"
+     "加本檔自身漂移，逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
 )
 
 
@@ -4175,7 +4182,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (84015, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (84322, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4367,6 +4374,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百七十三列（ct3repin173，OI-20261217-017 E501 折行）+23＝83903。"
         "第一百七十四列（ct5repin174，OI-20261217-017 CT-5 額度趨勢 AT）+41＝83944。"
         "第一百七十五列（ci029repin175，OI-20261217-029 P0 彙總剖面鍵）+71＝84015。"
+        "第一百七十六列（ci029repin176，OI-20261217-029 退避重跑與 ci_red）+307＝84322。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -5257,6 +5265,8 @@ _REGRESSION_LANE_LOG: tuple[tuple[str, int, str], ...] = (
      "回歸鎖軌已滿，申報 0、全額歸主軌（R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings。"),
     ("R214", 0,  # round-label-ok ci029repin175lane
      "回歸鎖軌已滿，申報 0、全額歸主軌（R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings。"),
+    ("R214", 0,  # round-label-ok ci029repin176lane
+     "回歸鎖軌已滿，申報 0、全額歸主軌（R214 名冊列承接）；見 CrossPlatform_R145_Scan_Findings。"),
 )
 
 #: 生效輪次＝落地輪（R116）之後的下一輪。**只准調大**——它閘的是一條**減免軌**： round-label-ok
@@ -5432,10 +5442,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 522
+_REPIN_LOG_FROZEN_PREFIX_LEN = 523
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "449f33157751c0360bb8ab3863a07fb9d22cbd07b715e88deb86247d87b13408")
+    "31885c929bab00a51d1c3325123fe6fe850e52b4f4aa493da52d681570fce2f5")
 
 
 def repin_log_history_digest(
@@ -5800,6 +5810,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "77fb5be614bd", "e08bab2fd709", "DEF-200-586"),  # round-label-ok ct3ledger173
     ("R214", "e08bab2fd709", "560e3e7018a9", "DEF-200-586"),  # round-label-ok ct5ledger174
     ("R214", "560e3e7018a9", "449f33157751", "DEF-200-586"),  # round-label-ok ci029ledger175
+    ("R214", "449f33157751", "31885c929bab", "DEF-200-586"),  # round-label-ok ci029ledger176
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

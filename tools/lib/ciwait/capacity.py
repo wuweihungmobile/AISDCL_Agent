@@ -45,6 +45,8 @@ EVENT_WINDOW, EVENT_ANNOTATION = "ci_queue_timeout", "ci_rerun"
 _EVENTS = (EVENT_WINDOW, EVENT_ANNOTATION)
 #: 紅轉綠（`heal.py`）對真缺陷類的一次性重跑痕跡；刻意不在 `_EVENTS`，不吃容量預算。
 EVENT_HEAL = "ci_heal_rerun"
+#: 即時預算用完後的退避重跑與 24 小時升級（`backoff.py`；OI-20261217-029）；同樣不在 `_EVENTS`。
+EVENT_BACKOFF, EVENT_ESCALATED = "ci_backoff_rerun", "ci_backoff_escalated"
 _JOB_OK = frozenset({"success", "skipped", "neutral"})
 
 
@@ -113,6 +115,11 @@ class RerunLedger:
         """已做過一次性紅轉綠重跑（`EVENT_HEAL`）的 run id（跨行程；不計入容量預算）。"""
         base = read_trace_rows() if self._file_backed else self._mem
         return {int(r.get("run") or 0) for r in base if r.get("event") == EVENT_HEAL}
+
+    def run_rows(self, rid: int) -> list[dict]:
+        """某 run id 的全部痕跡（任何事件；退避排程的取數面）。"""
+        base = read_trace_rows() if self._file_backed else self._mem
+        return [r for r in base if int(r.get("run") or 0) == rid]
 
     def record(self, row: dict) -> None:
         self._mem.append(row)
@@ -310,6 +317,8 @@ def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
 
 
 def rerun_label(rules: Sequence[str]) -> str:
-    """末行 `rerun=<規則>×<n>` 的規則名：window 沿用 CI-01 既有名 `queue_timeout`。"""
-    names = sorted({"queue_timeout" if r == "window" else "cloud_capacity" for r in rules})
+    """末行 `rerun=<規則>×<n>` 的規則名：window 沿用 CI-01 既有名 `queue_timeout`；
+    `backoff`（即時預算用完後的退避重跑）＝`capacity_backoff`。"""
+    label = {"window": "queue_timeout", "backoff": "capacity_backoff"}
+    names = sorted({label.get(r, "cloud_capacity") for r in rules})
     return "+".join(names)

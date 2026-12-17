@@ -11,7 +11,9 @@
 
 結束碼同 `core`（0 綠｜1 紅｜2 未完成〔verdict 名 `pending`〕｜3 查不到），
 查不到的細項見 `reason=`。容量取消會走 `capacity.handle`（同一份判準、同一份跨行程重跑
-配額）：重跑後回 pending。
+配額）：重跑後回 pending。即時配額用完後走 `backoff`（OI-20261217-029）：到點重跑或等 attempt
+翻狀態 ⇒ pending；仍在退避 ⇒ fail `reason=cloud_capacity_backoff`；逾 24 小時 ⇒
+`reason=cloud_capacity_exhausted`（人工清單）。真缺陷紅不在此重跑（證據由 failures.json 帶）。
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from . import capacity, heal
+from . import backoff, capacity, heal
 from .core import (
     EXIT_FAIL,
     EXIT_NO_RUNS,
@@ -123,6 +125,26 @@ def _heal_origin(opts: OnceOptions, entries: dict, origin_rows: dict[str, list[d
     return "+".join(parts)
 
 
+#: 即時預算用完、各 run 仍在退避等待（未到點、未升級）時的 `reason=`（驅動器記 cloud-capacity）。
+BACKOFF_REASON = "cloud_capacity_backoff"
+
+
+def _backoff(reds: dict[str, dict], sha: str, run: Runner, ledger: capacity.RerunLedger,
+             now: Callable[[], datetime], say: Callable[[str], None]) -> dict[str, str]:
+    """即時預算用完的容量紅逐 run 走 `backoff.act`（OIR CI 驅動器每一跳經此；REQ-AP-CI-19／20）。"""
+    acts: dict[str, str] = {}
+    for name, r in sorted(reds.items()):
+        acts[name], p = backoff.act(r, name, sha, run=run, ledger=ledger, now=now)
+        due = f" 下一次不早於 {p.due_at.isoformat(timespec='minutes')}" if p.due_at else ""
+        say(f"{name} run={r.get('databaseId')} 退避：{acts[name]}（第 {p.step} 次已做）{due}")
+    return acts
+
+
+def _progress(acts: dict[str, str]) -> bool:
+    """有任一 run 新發了退避重跑或正等 GitHub 翻 attempt ⇒ 這一跳算 pending（不是紅）。"""
+    return any(a in ("backoff-rerun", "awaiting") for a in acts.values())
+
+
 def run_once(opts: OnceOptions, *, run: Runner = default_runner,
              now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
              emit: Callable[[str], None] = print,
@@ -143,7 +165,7 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
         wrote, category = write_failures(opts, rc, bad or {}, ledger, run, now, capacity_names)
         if not wrote:
             rc, reason, category = EXIT_NO_RUNS, "failures_json_unwritable", ""
-        elif rc == EXIT_FAIL and reason == "cloud_capacity_exhausted":
+        elif rc == EXIT_FAIL and reason in ("cloud_capacity_exhausted", BACKOFF_REASON):
             category = category or "cloud-capacity"
         green = run_tokens((n, r) for n, (r, s) in sorted(entries.items()) if s == "green")
         red = run_tokens((n, r) for n, (r, s) in sorted(entries.items()) if s == "red") \
@@ -162,18 +184,27 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
     if reason:
         return finish(EXIT_NO_RUNS, f"{reason}：{why}", reason=reason)
     reds = {n: r for n, (r, s) in entries.items() if s == "red"}
+    acts: dict[str, str] = {}
     if reds:
         decision = capacity.handle(reds, sha=opts.sha, run=run, ledger=ledger, now=now, say=say)
         if decision.verdict == "rerun":
             rounds += decision.rerun_rounds
             rules.update(decision.rules)
             entries = {n: (r, "pending" if n in reds else s) for n, (r, s) in entries.items()}
+        elif decision.verdict == "exhausted" and (acts := _backoff(
+                reds, opts.sha, run, ledger, now, say)) and _progress(acts):
+            # OI-20261217-029：即時預算用完不再永久放棄——到點退避重跑（或已重跑等翻狀態）⇒ pending
+            rounds += int("backoff-rerun" in acts.values())
+            rules.add("backoff")
+            entries = {n: (r, "pending" if n in reds else s) for n, (r, s) in entries.items()}
         else:
             exhausted = decision.verdict == "exhausted"
             hint = "；".join(f"{n}={r.get('conclusion')}（gh run view {r.get('databaseId')} "
                             "--log-failed）" for n, r in sorted(reds.items()))
+            waiting = exhausted and "escalated" not in acts.values()
             return finish(EXIT_FAIL, f"有 workflow 未通過：{hint}",
-                          reason=decision.exhausted_reason if exhausted else "",
+                          reason=(BACKOFF_REASON if waiting else decision.exhausted_reason)
+                          if exhausted else "",
                           entries=entries, bad=reds, capacity_names=reds if exhausted else ())
     waiting = [w for w in (opts.workflows or entries) if w not in entries
                or entries[w][1] == "pending"]

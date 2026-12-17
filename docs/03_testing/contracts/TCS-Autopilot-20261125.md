@@ -653,6 +653,52 @@
 
 **既知取捨**：真缺陷類重跑對舊程式碼多半仍紅（再燒一輪機器），但這是掌舵者明示的取捨——「重跑後仍紅」本身就是「真的沒修好」的證據，且每 run 只此一次；GitHub 的 run 重跑視窗約 30 天，超窗的 `gh run rerun` 會失敗（rc 1、列 `failed`），故 `--since-days` 預設 14。
 
+### 9.10 紅轉綠全路徑斷點補齊（REQ-AP-CI-19～22；只追加；2026-12-17；OI-20261217-029）
+
+**緣起**：掌舵者原話「Github CI 又遇紅, 之前的CI QA修復架構還是有漏洞…必續維持Github CI全部為綠!」。run 50012001015：容量紅即時兩輪後被判 `exhausted` 永久放棄、3 小時無人碰、掌舵者先發現；重跑後彙總仍紅（剖面鍵取執行機平台）。斷點表＝APD §21.13。
+
+**REQ**
+
+| REQ | 內容 |
+|---|---|
+| REQ-AP-CI-19 | `tools/lib/ciwait/backoff.py`：即時預算（`QUEUE_RERUN_MAX`）用完的容量類紅 run，依 `SCHEDULE_MINUTES=(15,30,60,120)`（其後每 120）距**該 run 最後一次重跑痕跡**到點即 `gh run rerun --failed`（經 `capacity.rerun_failed`），落 `ci_backoff_rerun{run,attempt,workflow,sha,step,at}`；同 attempt 已退避重跑 ⇒ `awaiting`；自最早痕跡或 run 建立滿 `HORIZON_HOURS=24` ⇒ `escalated`，落一次 `ci_backoff_escalated`、不再重跑。`--heal-red` 末行改為 `CI_HEAL_VERDICT=<done｜dry-run> red= rerun= would_rerun= backoff_rerun= backoff_wait= escalated= still_red= awaiting= failed= unfixed=`（`exhausted=` 退役） |
+| REQ-AP-CI-20 | `ci_wait --once`（OIR CI 驅動器每跳）：即時預算用完 ⇒ 走 REQ-AP-CI-19；有新退避重跑或 `awaiting` ⇒ rc 2（pending），末行 `rerun=capacity_backoff×1`（有新重跑時）；全部仍在退避 ⇒ rc 1、`reason=cloud_capacity_backoff category=cloud-capacity`；有升級者 ⇒ `reason=cloud_capacity_exhausted`。真缺陷類不重跑 |
+| REQ-AP-CI-21 | `tools/lib/ciwait/mainred.py`：`judge`＝各 workflow 在 branch 上最新 run（createdAt、同刻取 id 大）completed 且結論屬 `census.RED`、自 `updatedAt` 起 ≥ 門檻；門檻出廠 30、`AUTOSDD_CI_RED_MINUTES` 只准 1～30（其餘出聲退回 30）。`WatchProbe`：gh 每 `PROBE_MINUTES=10` 至多一次（快取 `ci_main_red_probe.json`，讀不到也快取），無快取時延 `FIRST_PROBE_SECONDS=120`；`settle()` 才寫閂鎖 `ci_main_red_latch.json`（同 (run, attempt) `RENOTIFY_MINUTES=120`）。`sessionctl watch`：`ORDER` 在 `quota` 後插 `ci_red`、`DISPOSAL["ci_red"]` 指向 `--heal-red`、`decide(..., ci_red=)`、`run(..., ci_red_fn=)`、`cli` 接 `WatchProbe`。`ci_wait --main-red` 末行 `CI_MAIN_RED_VERDICT=<ok｜red｜unknown> …`，讀不到 rc 3 |
+| REQ-AP-CI-22 | 分片紀錄 `shard-<i>-of-<N>.json` 增 `platform`（`sys.platform`）；`merge_records` 回傳的合併結果帶 `platform`，缺欄位或各片不一致 ⇒ problem；`run_root_unittests.skip_census_profile(platform=None)`／`report_skip_census(..., platform=None)`；`shard_census` 傳紀錄平台，彙總機 Windows 性與分片不同 ⇒ problem（rc 1） |
+
+**AC → AT**（`CC`＝`tools/tests/test_ciwait_capacity.py`、`SS`＝`tools/tests/test_suite_shard.py`、`CW`＝`tools/tests/test_ctxthreshold_watch.py`、`SW`＝`tools/tests/test_sessionctl_watch.py`）
+
+| AC | 判準 | AT 座標 |
+|---|---|---|
+| AC-CI-19a | 退避表 15→30→60→120→120、距該 run 最後一次重跑起算 | `CC::BackoffPlanTest::test_schedule_counts_from_the_last_rerun_of_that_run` |
+| AC-CI-19b | 同 attempt 已退避重跑 ⇒ awaiting；滿 24h ⇒ escalated | `CC::BackoffPlanTest::test_same_attempt_already_backoff_rerun_is_awaiting`、`test_escalates_after_24_hours_from_the_first_trace` |
+| AC-CI-19c | heal 到點重跑落 `ci_backoff_rerun`（step 1），GitHub 未翻前不重發 | `CC::HealBackoffTest::test_due_run_is_rerun_with_a_trace_then_awaits_github` |
+| AC-CI-19d | 未到點 ⇒ `backoff_wait=1`、印下一次到點 | `CC::HealBackoffTest::test_not_yet_due_waits_and_says_when`；`CC::HealRedTest::test_capacity_run_shares_the_per_sha_budget`（修前斷言 `exhausted=1`） |
+| AC-CI-19e | 逾 24h ⇒ `escalated=1`、人工清單、升級痕跡只一筆 | `CC::HealBackoffTest::test_over_24_hours_escalates_once_and_stops_rerunning` |
+| AC-CI-19f | dry-run 不重跑不落痕跡 | `CC::HealBackoffTest::test_dry_run_reports_would_rerun_without_trace` |
+| AC-CI-20a | once 到點 ⇒ rc 2、`rerun=capacity_backoff×1`、痕跡 | `CC::OnceBackoffTest::test_due_backoff_reruns_and_is_pending` |
+| AC-CI-20b | once 退避中 ⇒ rc 1、`reason=cloud_capacity_backoff category=cloud-capacity`（修前 `cloud_capacity_exhausted`） | `CC::OnceBackoffTest::test_waiting_backoff_is_red_with_the_backoff_reason`、`CC::RerunBudgetSharedTest::test_three_independent_processes_share_one_budget_of_two` |
+| AC-CI-21a | 只看各 workflow 最新 run；進行中不算 | `CC::MainRedJudgeTest::test_only_the_latest_run_of_each_workflow_counts` |
+| AC-CI-21b | 門檻含等號、由 updatedAt 起算 | `CC::MainRedJudgeTest::test_threshold_is_inclusive_and_measured_from_updated_at` |
+| AC-CI-21c | 門檻 env 只准下修 | `CC::MainRedJudgeTest::test_env_threshold_may_only_be_lowered` |
+| AC-CI-21d | 無快取起手不打網路；10 分共用快取；settle 才閂鎖；120 分後再叫 | `CC::MainRedProbeTest::test_first_probe_waits_without_cache_then_fires_and_latches_after_settle` |
+| AC-CI-21e | gh 讀不到＝不判且快取 | `CC::MainRedProbeTest::test_unreadable_gh_is_no_verdict_and_is_cached` |
+| AC-CI-21f | `--main-red` 同一判準、rc 0／3 | `CC::MainRedProbeTest::test_cli_main_reports_the_same_judgement` |
+| AC-CI-21g | `ORDER` 釘選含 `ci_red` | `CW::EventOrderTest::test_at_ct_26_order_is_pinned`、`SW` 同名釘選 |
+| AC-CI-21h | quota ＞ ci_red ＞ 代理事件；處置指向 `--heal-red` | `CW::EventOrderTest::test_ci_red_comes_after_quota_and_before_agent_events` |
+| AC-CI-22a | 紀錄缺／不一致 platform ⇒ problem；一致帶出 | `SS::MergeRecordsTest::test_platform_is_read_from_the_records_and_must_be_present_and_uniform` |
+| AC-CI-22b | `record` 寫 platform | `SS::MergeRecordsTest::test_record_writes_the_platform_the_shard_ran_on` |
+| AC-CI-22c | 彙總在別的 OS 仍用分片平台鍵（突變：拿掉傳遞 ⇒ `tools/tests@win32 != tools/tests@darwin`）；Windows 性不同 ⇒ rc 1；三條 workflow 彙總與分片 Windows 性相同 | `SS::CensusMainEndToEndTest::test_census_on_another_os_uses_the_shard_platform_profile_key`、`test_windows_ness_mismatch_between_shards_and_census_fails`、`SS::*CensusJobCollectionConditionsTest::test_census_runner_has_the_same_windows_ness_as_the_shard_runner` |
+
+**E2E**
+
+| E2E | 載具與步驟 | 斷言 |
+|---|---|---|
+| E2E-CI-19 | 真 `tools/ci_wait.py --heal-red` 行程，gh 由 sitecustomize 重放（容量取消形態），痕跡目錄預種即時兩輪（20 分前）；**不得對真 GitHub 發 rerun** | 發一次 `gh run rerun <id> --failed`、痕跡多一列 `ci_backoff_rerun step=1`、末行 `backoff_rerun=1`；同條件再跑 ⇒ `awaiting=1`、不重發。RealVerify 案 RV-AP-CI19（家族 autopilot-ci） |
+| E2E-CI-20 | 真 `tools/ci_wait.py --once --since-commit` 行程同上載具 | rc 2、`rerun=capacity_backoff×1`；預種 5 分前 ⇒ rc 1 `reason=cloud_capacity_backoff`。RV-AP-CI20 |
+| E2E-CI-21 | 真 `tools/sessionctl.py watch` 行程、真 `WatchProbe`，gh 由 sitecustomize 重放（run 50012001015 形狀、40 分前結束），痕跡目錄有過期探針快取 | `WATCH_VERDICT=ci_red`、明細含 run 與 attempt、處置含 `--heal-red`、閂鎖寫入；gh 只被呼叫一次。座標 `SW::CiRedCliTest::test_cli_wakes_on_main_red_once_per_attempt`（真行程，本棒不另立 RV 案） |
+
+**既知取捨**：退避期間（最長 24h）main 紅仍可能存在，但每 120 分 `ci_red` 叫醒主控一次，不再靜默；退避只套容量類，真缺陷重跑仍只一次（重跑舊碼多半仍紅，持續重跑會掩蓋回歸）。
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）
 
 > 上游：PRD v2.1 R-4.5.14-9～13（v2.1.41）；設計：APD §22。§9 原文不動。SD 第 2 棒可增修本節（標「SD 增修」），不得刪 AT／E2E。

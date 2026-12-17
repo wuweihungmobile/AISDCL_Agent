@@ -15,7 +15,9 @@ sha=<完整 SHA> runs=<n> [mode=once] [branch=…] [green=…] [red=…]`
 `--failures-json <檔>` 在結束前把失敗明細寫成 schema v1（綠也寫；原子寫；寫失敗 rc 3）。
 `--timeout-min` 是硬上限，須小於背景工具自己的 timeout，讓本工具自己結束而不是被收掉。
 紅轉綠：`--heal-red [--since-days N] [--dry-run]` 對 main 上尚未轉綠的紅 run 發 `gh run rerun
---failed`（容量類沿用 QUEUE_RERUN_MAX，其餘每 run 一次）；末行 `CI_HEAL_VERDICT=…`，rc 0 正常。
+--failed`（容量類沿用 QUEUE_RERUN_MAX、用完改退避重跑，其餘每 run 一次）；末行 `CI_HEAL_VERDICT=…`。
+main 紅哨：`--main-red` 各 workflow 最新 run 已紅 ≥ 門檻分鐘者（同 watch `ci_red` 判準）；末行
+`CI_MAIN_RED_VERDICT=<ok|red|unknown>`，rc 0（讀不到 3）。
 契約全文＝`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0。
 """
 from __future__ import annotations
@@ -24,7 +26,7 @@ import argparse
 import sys
 
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作，本檔不另寫
-from lib.ciwait import core, heal, once
+from lib.ciwait import core, heal, mainred, once
 
 _USAGE_RC = core.EXIT_NO_RUNS
 
@@ -66,7 +68,13 @@ def main(argv: list[str] | None = None) -> int:
                          "CI_HEAL_VERDICT=）")
     ap.add_argument("--since-days", type=int, default=14, help="（--heal-red）往回看幾天")
     ap.add_argument("--dry-run", action="store_true", help="（--heal-red）只分類列出，不重跑")
+    ap.add_argument("--main-red", action="store_true",
+                    help="main 紅哨：各 workflow 最新 run 已紅 ≥ 門檻分鐘者（末行 "
+                         "CI_MAIN_RED_VERDICT=）")
     ns = ap.parse_args(argv)
+    if ns.main_red:
+        return mainred.cli_main(branch=ns.branch, run=core.default_runner,
+                                emit=lambda s: print(s, flush=True))
     if ns.heal_red:
         return heal.heal_main_reds(since_days=ns.since_days, branch=ns.branch,
                                    dry_run=ns.dry_run, run=core.default_runner,
