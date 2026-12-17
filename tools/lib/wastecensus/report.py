@@ -108,6 +108,27 @@ def _build_parser() -> argparse.ArgumentParser:
         "M-K7～M-K9 額度牆量測見 QuotaWall_CacheContinuity_Design §15）",
     )
     ap.add_argument(
+        "--agent-rent-metrics",
+        action="store_true",
+        help="子代理租金量測 M-CT1～M-CT5＋COEFF 行＋CT_OBSERVE_VERDICT（TCS-CtxThreshold REQ-CT-10／15；"
+        "可併 --switch-metrics；--population 可餵子代理母體快照）",
+    )
+    ap.add_argument("--dump-agent-population", default=None,
+                    help="（併 --agent-rent-metrics）子代理母體存成凍結快照 JSON（不含對話內容）")
+    ap.add_argument(
+        "--ctx-line-audit",
+        action="store_true",
+        help="固定上下文線＋讀價字面機械盤點（REQ-CT-12；rc 1＝有非白名單違規；--root 指定樹根）",
+    )
+    ap.add_argument("--root", default=None, help="--ctx-line-audit 的樹根（預設本 repo）")
+    ap.add_argument(
+        "--agent-checkpoints",
+        action="store_true",
+        help="專職代理檢查點遵守度（REQ-CT-11；rc 1＝有 miss／stopped；--projects-dir 指定逐字稿根）",
+    )
+    ap.add_argument("--projects-dir", default=None,
+                    help="--agent-checkpoints 掃的逐字稿根（遞迴找 subagents/agent-*.jsonl；預設 --base）")
+    ap.add_argument(
         "--calibrate-quotawall",
         action="store_true",
         help="額度牆三鍵建議值（S-3／S-4／S-15）；只印不寫，區間 <8 印「未校準」",
@@ -269,6 +290,22 @@ def _run_replay(args: argparse.Namespace, base: Path) -> int:
 def main(argv: list[str]) -> int:
     args = _build_parser().parse_args(argv)
     base = Path(args.base)
+    if args.ctx_line_audit:
+        from . import ctx_line_audit  # noqa: PLC0415 — lazy
+
+        return ctx_line_audit.run(args.root)
+    if args.agent_checkpoints:
+        from . import checkpoints  # noqa: PLC0415 — lazy
+
+        return checkpoints.run(Path(args.projects_dir) if args.projects_dir else base,
+                               args.since_days)
+    if args.agent_rent_metrics:
+        from . import agent_rent  # noqa: PLC0415 — lazy
+
+        if not (args.population or base.is_dir()):
+            print(f"逐字稿目錄不存在：{base}（或改用 --population 快照）", file=sys.stderr)
+            return 1
+        return agent_rent.run(args, base, _trace_path(args.trace_file))
     if (args.switch_metrics or args.replay_switch or args.calibrate_switch
             or args.calibrate_quotawall or args.replay_plan or args.replay_switch_boundary
             or args.dump_population):

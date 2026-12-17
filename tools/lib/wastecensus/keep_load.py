@@ -127,7 +127,8 @@ def load_population(base: Path, since_days: float) -> dict:
 
 def _columnar(turns: list[dict]) -> dict:
     """turn 列表 → `{"cols": 欄名, "rows": 列}`（欄名只寫一次；快照檔小一半，讀回逐位相同）。"""
-    return {"cols": list(_TURN_KEYS), "rows": [[t[k] for k in _TURN_KEYS] for t in turns]}
+    cols = (*_TURN_KEYS, "model")  # model 供讀價逐回合取係數（CT-0：快照要帶，否則一律落 0.1）
+    return {"cols": list(cols), "rows": [[t.get(k) for k in cols] for t in turns]}
 
 
 def _rowwise(turns) -> list[dict]:
@@ -338,8 +339,9 @@ def _replay_boundary(args, pop: dict, traces: list[dict]) -> dict:
     return got
 
 
-def run(args, base: Path, trace_file: Path) -> int:
-    """各旗標共用的進入點；`args` 來自 report 的 parser。回 rc（成功恆 0；快照形狀不符 2）。"""
+def run(args, base: Path, trace_file: Path, sink: dict | None = None) -> int:
+    """各旗標共用的進入點；`args` 來自 report 的 parser。回 rc（成功恆 0；快照形狀不符 2）。
+    `sink`（選用）：成功時收 `{"body": 各指標, "pop": 母體}`，供 `--agent-rent-metrics` 的觀察期判讀取數。"""
     try:
         pop, now = _open_population(args)
     except (OSError, ValueError) as exc:
@@ -406,4 +408,6 @@ def run(args, base: Path, trace_file: Path) -> int:
         Path(args.out).write_text(
             json.dumps({"kind": "switch_metrics", **body}, ensure_ascii=False, default=str) + "\n",
             encoding="utf-8", newline="\n")
+    if sink is not None:
+        sink.update(body=body, pop=pop)
     return 0

@@ -355,12 +355,13 @@ class SnapshotAndEntryPointTest(unittest.TestCase):
             self.assertIn("M-K1 主控可保溫閒置後重寫：1 件／300,000 tok", one)
             from lib.wastecensus import keep_load  # noqa: PLC0415 — 檔內 turn 為欄式，讀回才是逐列
             body = keep_load.read_population(snap)
-            # 沒有對話內容：每個 session 只有結構欄位，回合只有 usage／時間戳／起因／工具名
+            # 沒有對話內容：每個 session 只有結構欄位，回合只有 usage／時間戳／起因／工具名／模型名
+            # （模型名是讀價係數的輸入、不是內容；CT-0 起快照要帶，否則讀價一律落 0.1）
             self.assertEqual(sorted(body["main"][0]),
                              ["compactions", "handoff_start", "kw_calls", "sid", "turns", "walls"])
             self.assertEqual(sorted(body["main"][0]["turns"][0]),
                              sorted(("ts_first", "ts_last", "inp", "cc", "cr", "out", "cc5",
-                                     "cc1", "cause", "tools")))
+                                     "cc1", "cause", "tools", "model")))
 
     def test_the_handoff_start_flag_replaces_the_prompt_text(self) -> None:
         """WHY：F（接手成本）要認「交棒開場的 session」，但快照不能帶提示原文。"""

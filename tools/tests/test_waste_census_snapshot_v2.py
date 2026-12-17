@@ -39,7 +39,8 @@ _MIN_SID = "aaaa1111-2222-3333-4444-555555555555"
 _ALLOWED = {"ts", "type", "uuid", "msg_id", "sidechain", "usage", "tools", "result_for", "queue_op",
             "queue_notif", "attachment_type", "compact_boundary", "synthetic", "interrupt",
             "human_prompt", "k1_marker", "origin", "subtype", "meta", "tool_result", "textlen",
-            "bg_task", "pending", "hook_event", "killed", "notifs", "voice", "watching"}
+            "bg_task", "pending", "hook_event", "killed", "notifs", "voice", "watching",
+            "model"}  # model＝模型名（讀價係數輸入，非內容；CT-0）
 _TOOL_KEYS = {"name", "id", "bg", "watch", "desc_h", "task_id"}
 
 

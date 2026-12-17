@@ -74,8 +74,10 @@ def encode(raw: dict, lt: dict) -> dict:
     if lt.get("hook_event") == "Stop" and "看管中" in (content or ""):
         flags["watching"] = True
     rec.update({k: v for k, v in flags.items() if v not in (None, False, [], "", 0)})
+    if typ == "assistant" and lt.get("model") and lt["model"] != "<synthetic>":
+        rec["model"] = lt["model"]  # 模型名非內容；讀價係數逐回合依模型（CT-0），不帶就一律 0.1
     if lt.get("use") is not None:
-        rec["usage"] = {short: int(lt["use"].get(long, 0)) for short, long in _USE}
+        rec["usage"] ={short: int(lt["use"].get(long, 0)) for short, long in _USE}
     if typ == "assistant":
         rec["tools"] = [{k: v for k, v in {
             "name": c["name"], "id": c["id"], "bg": c["bg"], "watch": c["watch"],
@@ -98,7 +100,7 @@ def decode(rec: dict, first_class: str | None = None) -> dict:
            "sub": rec.get("subtype"), "ok": rec.get("origin"), "meta": bool(rec.get("meta"))}
     typ, use = rec["type"], rec.get("usage")
     if typ == "assistant":
-        out["model"] = "<synthetic>" if rec.get("synthetic") else "m"
+        out["model"] = "<synthetic>" if rec.get("synthetic") else rec.get("model") or "m"
         out["use"] = ({long: use[short] for short, long in _USE} if use else None)
         calls = [{"id": c.get("id"), "name": c["name"], "bg": bool(c.get("bg")),
                   "watch": bool(c.get("watch")),
