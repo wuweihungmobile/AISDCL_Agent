@@ -1178,6 +1178,12 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 - **D-3 殘局壽命**：`roster.RESIDUE_MAX_AGE_SECONDS`＝24 小時；最後記錄超過它的殘局預設 `status` 不列，`status --all` 才列。
 - **D-4 結論**：`status` 的「排程」欄只列名稱（`schedule_backend.list_jobs`），NextRunTime 只在 `park --status --verify`／`--verify-schtasks` 才查，屬設計（唯讀、零外呼）；未改。
 
+#### 2.18.7 修訂：「有活 watch」單一判準（OI-20261217-025；暴露證據＝2026-12-17 主控 session `5f85c23e` 連 5 次 `WATCH_VERDICT=duplicate`，同時 Stop 閘推回「無有效監督憑證」、`status` 判「監督：卡死（pid None、啟動 None、心跳距今 0 秒）」）
+
+- **根因**：`supervise.read_heartbeat` 用通配 `<sid>.*.json` 找心跳，同目錄的 `<sid>.quota.json`／`<sid>.rent.json`（額度閂鎖、租金閂鎖狀態檔）也被當心跳；真心跳缺席時回傳這種無 `heartbeat_at`／`pid` 的假心跳，`_fresh` 為假 ⇒ `credential` 判 STUCK（Stop 推回）、`status_line` 判「卡死」；而 duplicate 判決讀的是單例鎖（`watchlock.live_other`），回「有活 watch」。三處讀不同證據，答案互相矛盾。
+- **修法**：①心跳候選只收 `<sid>.json` 與 `<sid>.<數字 pid>.json`；②新增 `supervise.live_watch(sid)`＝`watchlock.live_other`（與 duplicate 同一份判活，`holder.is_live`＋`start_token`），`credential`（舊 harness 無 payload 欄分支）與 `status_line`（心跳缺席分支）在心跳缺席時以它補判；duplicate 本來就讀它。有 payload 欄時主證仍是 `background_tasks` 內 running 的 watch shell（別的終端手跑的 watch 不算），語意不變。③心跳寫端本就含 `pid`／`started_at`（`watch.write_heartbeat`），無需補欄。
+- **未動**：真心跳新鮮度判準（180 秒）、STUCK 語意（真心跳過期＝watch 卡死）、Stop 至多推回一次。
+
 ### 2.19 換 session 改依快取成本：專注不讓快取過期（R216；2026-11-18～19；已實作，真機驗證見 RealVerify 帳本）
 
 > 設計全文＝`docs/02_architecture/SessionSwitch_CostModel_Design.md`（下稱 DES；**§11 開頭的掌舵者裁決段優先於全文**）；驗收契約＝`docs/03_testing/contracts/TCS-SessionSwitch-CostModel-20261118.md`；上游需求＝PRD v2.1 修訂表 v2.1.22 列（§16.5 (i) 修憲）。數字一律現查：`python tools/lib/quota_policy.py --print-env-example`、量測 `python tools/probe/waste_census.py --since-days 14`。

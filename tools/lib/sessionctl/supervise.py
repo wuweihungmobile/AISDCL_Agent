@@ -20,7 +20,7 @@ from pathlib import Path
 
 import endurance_env
 
-from . import holder, procstop, roster, switch, watch
+from . import holder, procstop, roster, switch, watch, watchlock
 
 EV_SUPERVISE_STOP_BLOCK = "supervise_stop_block"
 # WHY 180 秒＝6 個輪詢間隔（watch.POLL_SECONDS＝30）：連 6 輪沒寫心跳才算卡死，
@@ -43,7 +43,12 @@ def read_heartbeat(sid: str) -> dict | None:
     沒有任何檔 ⇒ `None`；只有讀不動／壞 JSON 的檔 ⇒ 拋（呼叫端 fail-open 當 valid）；
     有好檔時壞檔略過。"""
     base = watch.heartbeat_path(sid)
-    cands = [base, *sorted(base.parent.glob(f"{glob.escape(sid)}.*.json"))]
+    # WHY 只收 `<sid>.<數字pid>.json`（OI-20261217-025）：同目錄還有 `<sid>.quota.json`／
+    # `<sid>.rent.json` 等別種狀態檔；舊的 `<sid>.*.json` 通配把它們當心跳讀，心跳缺席時
+    # 拿到無 heartbeat_at／pid 的假心跳 ⇒ status 判「卡死 pid None」、Stop 閘判 STUCK，
+    # 與 duplicate（讀鎖）互相矛盾。
+    cands = [base, *(p for p in sorted(base.parent.glob(f"{glob.escape(sid)}.*.json"))
+                     if p.name[len(sid) + 1:-5].isdigit())]
     good: list[tuple[float, dict]] = []
     bad: Exception | None = None
     for path in cands:
@@ -70,6 +75,17 @@ def read_heartbeat(sid: str) -> dict | None:
 pid_alive = holder.pid_alive  # 判活的唯一實作在 holder（保溫錨互斥同用，不各寫一份）
 
 
+def live_watch(sid: str) -> dict | None:
+    """本 sid 有活 watch ⇒ 回單例鎖記錄（pid／proc_start），否則 `None`。
+
+    與 `watchlock.acquire`（duplicate 判決）同一份判準（`watchlock.live_other`＋`holder.is_live`）：
+    Stop 閘、status、duplicate 三處對「有沒有活 watch」必須同答（OI-20261217-025）。"""
+    try:
+        return watchlock.live_other(sid, 0)
+    except Exception:  # noqa: BLE001 — 讀不動 ⇒ 當沒有（心跳副證照舊）
+        return None
+
+
 def _fresh(beat: dict, now: float) -> bool:
     stamp = procstop.parse_iso(beat.get("heartbeat_at"))
     return stamp is not None and now - stamp <= HEARTBEAT_FRESH_SECONDS
@@ -86,7 +102,7 @@ def _main_proof(tasks: list[dict]) -> bool:
 
 
 def credential(payload: dict, sid: str, now=None, *, heartbeat_reader=read_heartbeat,
-               alive=pid_alive) -> str:
+               alive=pid_alive, lock_reader=live_watch) -> str:
     """監督憑證四態（ARCH §1.3）：`valid`／`stuck`／`none`；任何例外 ⇒ `valid`（fail-open）。
 
     主證＝payload `background_tasks` 內有 running 的 `sessionctl.py watch` shell（它結束才會叫醒
@@ -98,6 +114,8 @@ def credential(payload: dict, sid: str, now=None, *, heartbeat_reader=read_heart
         beat = heartbeat_reader(sid)
         if tasks is None:
             ok = beat is not None and _fresh(beat, at) and alive(beat.get("pid"))
+            if beat is None and lock_reader(sid) is not None:
+                ok = True  # 單例鎖證明有活 watch（心跳尚未寫出），與 duplicate 判決同答
             return VALID if ok else NONE
         if not _main_proof(tasks):
             return NONE
@@ -187,12 +205,16 @@ def dispatch_note(payload: dict, env=None, now=None, *, heartbeat_reader=read_he
         return ""
 
 
-def status_line(sid: str, now=None, *, heartbeat_reader=read_heartbeat, alive=pid_alive) -> str:
-    """`status` 的一行（FR-W9）。status 沒有 payload ⇒ 只能依心跳檔判斷（字樣標明）。"""
+def status_line(sid: str, now=None, *, heartbeat_reader=read_heartbeat, alive=pid_alive,
+                lock_reader=live_watch) -> str:
+    """`status` 的一行（FR-W9）。status 沒有 payload ⇒ 只能依心跳檔＋單例鎖判斷（字樣標明）。"""
     try:
         at = _epoch_now(now)
         beat = heartbeat_reader(sid)
         if beat is None:
+            lock = lock_reader(sid)
+            if lock is not None:
+                return f"監督：有效（依單例鎖；watch pid {lock.get('pid')} 活著、心跳尚未寫出）"
             return "監督：無（依心跳檔；沒有 watch 在跑）"
         age = at - (procstop.parse_iso(beat.get("heartbeat_at")) or at)
         state = "有效" if _fresh(beat, at) and alive(beat.get("pid")) else "卡死"

@@ -812,7 +812,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_sessionctl_seal.py": 396,
     "test_sessionctl_sealhandover.py": 437,
     "test_sessionctl_sentgc.py": 338,
-    "test_sessionctl_supervise.py": 324,
+    "test_sessionctl_supervise.py": 428,
     "test_sessionctl_switch.py": 596,
     "test_sessionctl_switchexec.py": 413,
     "test_sessionctl_switchplan.py": 910,

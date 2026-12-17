@@ -320,5 +320,109 @@ class StatusAndCronsTests(_Env):
         self.assertIs(supervise.crons_state(SID), False)
 
 
+class WatchLivenessSingleSourceTests(_Env):
+    """OI-20261217-025：duplicate（讀鎖）、Stop 閘、status 對「有沒有活 watch」必須同答。"""
+
+    def _state_files(self) -> Path:
+        d = watch.heartbeat_path(SID, 1).parent
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{SID}.quota.json").write_text('{"schema": "x", "acct": "a"}', encoding="utf-8")
+        (d / f"{SID}.rent.json").write_text('{"fired": []}', encoding="utf-8")
+        return d
+
+    def test_sibling_state_files_are_not_heartbeats(self):
+        """WHY：舊通配 `<sid>.*.json` 把 quota／rent 狀態檔當心跳，心跳缺席時回無 pid 的假心跳
+        ⇒ status「卡死 pid None 心跳距今 0 秒」、Stop 閘 STUCK，而 duplicate（讀鎖）說有活 watch。"""
+        self._state_files()
+        self.assertIsNone(supervise.read_heartbeat(SID))
+        self.assertEqual(supervise.credential(_payload(AGENT, WATCH_SHELL), SID, NOW), "valid")
+        self.assertNotIn("卡死", supervise.status_line(SID, NOW))
+
+    def test_real_heartbeat_wins_over_state_files(self):
+        """WHY：狀態檔混在同目錄時，真心跳（`<sid>.<pid>.json`）照常被選中。"""
+        d = self._state_files()
+        (d / f"{SID}.4242.json").write_text(json.dumps(_beat(5)), encoding="utf-8")
+        with mock.patch.object(supervise.time, "time", return_value=NOW):
+            beat = supervise.read_heartbeat(SID)
+        self.assertEqual(beat["pid"], 4242)
+
+    def test_live_lock_without_heartbeat_is_valid_everywhere(self):
+        """WHY：鎖存在且持有者活著（duplicate 會拒絕第二支）＝有效監督；心跳尚未寫出時
+        Stop 閘（舊 harness 無 payload 欄）與 status 不得判無。"""
+        from lib.sessionctl import watchlock  # noqa: PLC0415
+
+        self.assertTrue(watchlock.acquire(SID, os.getpid()))
+        self.assertFalse(watchlock.acquire(SID, os.getpid() + 1_000_000))  # duplicate 判決
+        self.assertIsNotNone(supervise.live_watch(SID))
+        self.assertEqual(supervise.credential({"session_id": SID}, SID, NOW), "valid")
+        self.assertIn("有效", supervise.status_line(SID, NOW))
+        watchlock.release(SID, os.getpid())
+        self.assertIsNone(supervise.live_watch(SID))
+        self.assertEqual(supervise.credential({"session_id": SID}, SID, NOW), "none")
+
+
+class WatchRealProcessE2ETests(_Env):
+    """OI-20261217-025 真行程：真 watch、第二支真 watch（duplicate）、真 Stop hook 行程、真 status 入口。"""
+
+    def _run(self, argv, **kw):
+        import subprocess  # noqa: PLC0415
+
+        env = {**os.environ, "CLAUDE_CODE_SESSION_ID": SID, "PYTHONIOENCODING": "utf-8"}
+        for k in ("AUTOSDD_UNATTENDED", "AUTOSDD_SWITCH"):
+            env.pop(k, None)
+        return subprocess.run([sys.executable, *argv], capture_output=True, text=True,  # noqa: S603
+                              encoding="utf-8", env=env, timeout=60, **kw)
+
+    def test_duplicate_stop_gate_and_status_agree_with_a_live_watch(self):
+        """WHY：真事故——同 sid 已有活 watch 時第二支回 duplicate，Stop 閘卻推回、status 卻說卡死。
+        這裡真起一支 watch（poll 60 秒、只寫一次心跳）、刪掉它的心跳檔並留下 quota／rent 狀態檔
+        （事故當時的目錄形態），三處必須同答「有活 watch」。"""
+        import subprocess  # noqa: PLC0415
+        import time  # noqa: PLC0415
+
+        ctl = str(_ROOT / "tools" / "sessionctl.py")
+        proc = subprocess.Popen(  # noqa: S603
+            [sys.executable, ctl, "watch", "--sid", SID, "--poll-sec", "60",
+             "--projects-dir", str(self.tmp / "proj")], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, env={**os.environ, "AUTOSDD_QUOTA_PREPARE_PCT": "99",
+                                            "AUTOSDD_QUOTA_HALT_PCT": "100"})
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        beat_dir = watch.heartbeat_path(SID, 1).parent
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline and not list(beat_dir.glob(f"{SID}.[0-9]*.json")):
+            time.sleep(0.2)
+        beats = list(beat_dir.glob(f"{SID}.[0-9]*.json"))
+        self.assertTrue(beats, "真 watch 40 秒內沒寫出心跳檔")
+        self.addCleanup(lambda: self._kill_lock_holder())
+        for p in beats:
+            p.unlink()
+        (beat_dir / f"{SID}.quota.json").write_text('{"schema": "x"}', encoding="utf-8")
+        (beat_dir / f"{SID}.rent.json").write_text('{"fired": []}', encoding="utf-8")
+
+        dup = self._run([ctl, "watch", "--sid", SID, "--poll-sec", "1"])
+        self.assertIn("WATCH_VERDICT=duplicate", dup.stdout)
+        payload = _payload(AGENT, {"type": "shell", "id": "s9", "status": "running",
+                                   "command": "python tools/sessionctl.py watch --sid x *> w.log"})
+        hook = self._run([str(_ROOT / ".claude" / "hooks" / "sessionctl_guard.py")],
+                         input=json.dumps(payload))
+        out = json.loads(hook.stdout)  # hook 輸出是 ASCII 轉義的 JSON，先解碼再比字樣
+        self.assertNotEqual(out.get("decision"), "block", out)
+        self.assertIn("看管中", out.get("systemMessage", ""))
+        status = self._run([ctl, "status"])
+        self.assertIn("監督：", status.stdout)
+        self.assertNotIn("卡死", status.stdout)
+
+    def _kill_lock_holder(self) -> None:
+        from lib.sessionctl import watchlock  # noqa: PLC0415
+
+        row = watchlock.read(SID)
+        if row is not None:
+            try:
+                os.kill(row["pid"], 9)
+            except OSError:
+                pass
+
+
 if __name__ == "__main__":
     unittest.main()
