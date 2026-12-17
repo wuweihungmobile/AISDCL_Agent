@@ -165,6 +165,7 @@ NO_LOCAL_CHANNEL_ALTERNATIVES = {
 # job 起始行（workflows 的 job 鍵一律縮排 2 空格）／`runs-on:`／`services:`。
 _JOB_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$", re.MULTILINE)
 _RUNS_ON_RE = re.compile(r"^    runs-on:\s*(\S+)\s*$", re.MULTILINE)
+_RUNS_ON_INPUT_EXPR_RE = re.compile(r"^\$\{\{inputs\.[A-Za-z0-9_]+\|\|'([A-Za-z0-9.-]+)'\}\}$")
 _SERVICES_RE = re.compile(r"^    services:\s*$", re.MULTILINE)
 # `.actrc` 的 runner 映射鍵：`-P <label>=<image>`。
 _ACTRC_RUNNER_RE = re.compile(r"^-P\s+([^=\s]+)=", re.MULTILINE)
@@ -294,6 +295,9 @@ def job_inventory() -> list[tuple[str, str, str, bool, bool]]:
         for job, block in workflow_jobs(path).items():
             m = _RUNS_ON_RE.search(block)
             label = m.group(1) if m else "?"
+            # `${{inputs.X||'lit'}}`（macOS 容量改道，OI-20261218-001）：push 事件走回落字面
+            fallback = _RUNS_ON_INPUT_EXPR_RE.match(label)
+            label = fallback.group(1) if fallback else label
             rows.append((path.name, job, label, label in runners, bool(_SERVICES_RE.search(block))))
     return rows
 

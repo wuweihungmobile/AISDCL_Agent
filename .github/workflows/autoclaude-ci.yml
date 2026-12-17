@@ -7,7 +7,8 @@ name: AutoClaude CI
 # AISDLC_SDD 側變更誤觸發；schedule / workflow_dispatch 不受 paths 影響。
 on:
   push:
-    branches: [main]
+    # ci-preflight/**：CI 結構變更預跑閘（APD §21.14；OI-20261217-031）
+    branches: [main, "ci-preflight/**"]
     paths:
       - "AutoClaude/**"
       - ".github/workflows/autoclaude-ci.yml"

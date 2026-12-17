@@ -142,13 +142,25 @@ def _write(name: str, data: dict) -> None:
         pass
 
 
+def refresh_audit(runs: list[dict], now: float, minutes: float) -> None:
+    """無主紅稽核快取跟著探針的同一份 run 清單刷新（Stop hook 只讀快取、零子行程；REQ-AP-CI-24）。
+    任何失敗都不得影響 `ci_red` 本身（快取變舊 ⇒ 閘門自然不信它）。"""
+    try:
+        from . import redaudit  # noqa: PLC0415 — redaudit 依賴本模組，延遲載入避循環 import
+        redaudit.audit_runs(runs, datetime.fromtimestamp(now, UTC), minutes)
+    except Exception:  # noqa: BLE001,S110 — 稽核是旁路；失敗由快取時戳變舊顯形
+        pass
+
+
 class WatchProbe:
     """`sessionctl watch` 每輪呼叫：回事件明細字串（該叫醒）或 None。時鐘與 runner 可注入。"""
 
     def __init__(self, started: float, *, run: Runner = repo_runner, env=None,
-                 now_fn: Callable[[], float] | None = None) -> None:
+                 now_fn: Callable[[], float] | None = None, audit: bool | None = None) -> None:
         import time
         self.started, self.run = started, run
+        # 稽核快取只在真 gh 讀取時刷新：注入假 runner 的測試不得把假資料寫進 Stop hook 讀的快取
+        self.audit = (run is repo_runner) if audit is None else audit
         self.minutes = threshold_minutes(env)
         self.now_fn = now_fn or time.time
         self.pending: dict[str, float] = {}
@@ -169,6 +181,8 @@ class WatchProbe:
             return None
         runs = query(self.run)
         _write(PROBE_FILE, {"probed_at": now, "runs": runs})
+        if runs is not None and self.audit:
+            refresh_audit(runs, now, self.minutes)
         return runs
 
     def __call__(self) -> str | None:

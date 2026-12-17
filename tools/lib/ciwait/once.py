@@ -142,7 +142,7 @@ def _backoff(reds: dict[str, dict], sha: str, run: Runner, ledger: capacity.Reru
 
 def _progress(acts: dict[str, str]) -> bool:
     """有任一 run 新發了退避重跑或正等 GitHub 翻 attempt ⇒ 這一跳算 pending（不是紅）。"""
-    return any(a in ("backoff-rerun", "awaiting") for a in acts.values())
+    return any(a in ("backoff-rerun", "awaiting", "reroute-dispatch") for a in acts.values())
 
 
 def run_once(opts: OnceOptions, *, run: Runner = default_runner,
@@ -194,7 +194,7 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
         elif decision.verdict == "exhausted" and (acts := _backoff(
                 reds, opts.sha, run, ledger, now, say)) and _progress(acts):
             # OI-20261217-029：即時預算用完不再永久放棄——到點退避重跑（或已重跑等翻狀態）⇒ pending
-            rounds += int("backoff-rerun" in acts.values())
+            rounds += int(bool({"backoff-rerun", "reroute-dispatch"} & set(acts.values())))
             rules.add("backoff")
             entries = {n: (r, "pending" if n in reds else s) for n, (r, s) in entries.items()}
         else:

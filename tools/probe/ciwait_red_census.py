@@ -48,7 +48,7 @@ def _categories(runs: list[dict], ns: argparse.Namespace) -> dict[str, str]:
     pop = census.red_population(runs, branch=ns.branch)
     for sha in sorted({r["headSha"] for r in pop})[:ns.max_classify]:
         bad = {str(r.get("workflowName") or r.get("name")): r for r in pop if r["headSha"] == sha}
-        flows = failures.collect(bad, default_runner)
+        flows = failures.classify_reds(bad, default_runner)  # 容量取消 ⇒ cloud-capacity
         cats[sha] = failures.overall_category(flows) or "unknown"
     return cats
 

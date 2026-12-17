@@ -209,7 +209,8 @@ name: root-infra-ci
 
 on:
   push:
-    branches: [main]
+    # ci-preflight/**：CI 結構變更預跑閘（APD §21.14；OI-20261217-031）
+    branches: [main, "ci-preflight/**"]
   pull_request:
   workflow_dispatch:
 

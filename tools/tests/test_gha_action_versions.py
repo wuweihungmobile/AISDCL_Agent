@@ -484,12 +484,43 @@ _ALLOWED_RUNNER_LABELS = frozenset({
     "ubuntu-22.04",
     "windows-latest",
     "macos-latest",
+    # OI-20261218-001（APD §21.14 ⑫）：macOS arm64 容量改道的 Intel 標籤；GitHub docs
+    # 「GitHub-hosted runners」標準 runner 表列 x64（2026-12-18 查證）。
+    "macos-15-intel",
 })
 _RUNS_ON_RE = re.compile(r"^\s*runs-on:\s*(\S+)\s*$")
-#: `${{ … }}` 運算式（matrix runner）——本鎖判不出它的真值，故不套白名單，改為
-#: 要求「出現即需人裁定」。現況零筆；真要引入 matrix runner 時請擴充本鎖而不是
-#: 加一條豁免（豁免清單本身即 fail-open 面，同 TestCompatCiScriptTriggerSymmetry）。
+#: `${{ … }}` 運算式——本鎖判不出任意運算式的真值，故不套白名單，改為「出現即需人裁定」。
+#: 唯一擴充（OI-20261218-001，容量改道）：`${{inputs.<名>||'<字面>'}}` 這**一種**形態可解——
+#: 取值面＝該 workflow `workflow_dispatch.inputs.<名>` 的 `choice` options ∪ 回落字面，逐一套
+#: 白名單（`resolve_runner_expr`）；解不出（非 choice、缺輸入、其他運算式）照舊紅，不加豁免。
 _RUNNER_EXPR_RE = re.compile(r"\$\{\{")
+_RUNNER_INPUT_EXPR_RE = re.compile(r"^\$\{\{inputs\.([A-Za-z0-9_]+)\|\|'([A-Za-z0-9.-]+)'\}\}$")
+
+
+def resolve_runner_expr(label: str, workflow_text: str) -> list[str] | None:
+    """`${{inputs.X||'lit'}}` ⇒ [X 的 choice options…, lit]；其餘（或 X 不是 choice）回 None。"""
+    import yaml  # noqa: PLC0415
+
+    mt = _RUNNER_INPUT_EXPR_RE.match(label)
+    if not mt:
+        return None
+    doc = yaml.safe_load(workflow_text) or {}
+    on = doc.get("on", doc.get(True)) or {}
+    spec = ((on.get("workflow_dispatch") or {}).get("inputs") or {}).get(mt.group(1))
+    if not isinstance(spec, dict) or spec.get("type") != "choice" or not spec.get("options"):
+        return None
+    return [str(o) for o in spec["options"]] + [mt.group(2)]
+
+
+def _expr_labels() -> list[tuple[str, str, list[str] | None]]:
+    """(site, 運算式, 解出的取值面或 None)。"""
+    out = []
+    for path in sorted(set(_WORKFLOW_DIR.glob("*.yml")) | set(_WORKFLOW_DIR.glob("*.yaml"))):
+        text = path.read_text(encoding="utf-8")
+        for site, label in runner_labels(text, path.name):
+            if _RUNNER_EXPR_RE.search(label):
+                out.append((site, label, resolve_runner_expr(label, text)))
+    return out
 #: 掃描面下限（現況 25 筆宣告）＋上緣倍數（純下限會腐化，同 C 節體例）。
 _MIN_RUNS_ON_DECLS = 20
 _RUNS_ON_STALE_RATIO = 3
@@ -532,9 +563,25 @@ class TestRunnerLabelWhitelist(unittest.TestCase):
             "`_ALLOWED_RUNNER_LABELS`（那是一個看得見代價的動作）",
         )
 
+    def test_resolvable_input_runner_values_are_whitelisted(self) -> None:
+        """可解的 `${{inputs.X||'lit'}}`：取值面（choice options ∪ 回落字面）逐一套白名單。"""
+        bad = [f"{s} → {v}" for s, _e, vals in _expr_labels() if vals
+               for v in vals if v not in _ALLOWED_RUNNER_LABELS]
+        self.assertEqual(bad, [], f"dispatch 輸入可選到白名單外的 runner 標籤：{bad}")
+
+    def test_input_runner_expr_resolver_rejects_other_shapes(self) -> None:
+        """反例：非 choice 輸入、缺輸入、其他運算式一律解不出（None ⇒ 下一條紅）。"""
+        wf = ("on:\n  workflow_dispatch:\n    inputs:\n      r:\n        type: string\n"
+              "      c:\n        type: choice\n        options: [macos-latest]\n")
+        self.assertIsNone(resolve_runner_expr("${{inputs.r||'macos-latest'}}", wf))
+        self.assertIsNone(resolve_runner_expr("${{inputs.zz||'macos-latest'}}", wf))
+        self.assertIsNone(resolve_runner_expr("${{ matrix.os }}", wf))
+        self.assertEqual(resolve_runner_expr("${{inputs.c||'macos-latest'}}", wf),
+                         ["macos-latest", "macos-latest"])
+
     def test_no_unresolvable_matrix_runner_sneaks_in(self) -> None:
-        """`${{ … }}` 形態本鎖判不出真值 ⇒ 出現即要求人裁定，不得靜默放行。"""
-        exprs = [f"{s} → {v!r}" for s, v in _all_runner_labels() if _RUNNER_EXPR_RE.search(v)]
+        """`${{ … }}` 形態本鎖判不出真值 ⇒ 出現即要求人裁定，不得靜默放行（唯一可解形態除外）。"""
+        exprs = [f"{s} → {v!r}" for s, v, vals in _expr_labels() if vals is None]
         self.assertEqual(
             exprs, [],
             "偵測到運算式形態的 `runs-on:`（matrix runner）。本鎖對它零判準——放行"

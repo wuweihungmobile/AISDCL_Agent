@@ -18,15 +18,19 @@ sha=<完整 SHA> runs=<n> [mode=once] [branch=…] [green=…] [red=…]`
 --failed`（容量類沿用 QUEUE_RERUN_MAX、用完改退避重跑，其餘每 run 一次）；末行 `CI_HEAL_VERDICT=…`。
 main 紅哨：`--main-red` 各 workflow 最新 run 已紅 ≥ 門檻分鐘者（同 watch `ci_red` 判準）；末行
 `CI_MAIN_RED_VERDICT=<ok|red|unknown>`，rc 0（讀不到 3）。
+無主紅稽核：`--red-audit [--since-days N]` main 窗內每支紅須有負責狀態（退避重跑／改道、有效 OIR
+CI 驅動器、work 項／修復分支、後代進行中或綠）；末行 `CI_RED_AUDIT=<ok|orphan|unknown> n=…`，
+rc 0｜1 無主｜3 讀不到。`--heal-red` 另把「重跑轉綠」登記為偶發（末行 `flaky=<n>`）。
 契約全文＝`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0。
 """
 from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作，本檔不另寫
-from lib.ciwait import core, heal, mainred, once
+from lib.ciwait import core, heal, mainred, once, redaudit
 
 _USAGE_RC = core.EXIT_NO_RUNS
 
@@ -71,14 +75,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--main-red", action="store_true",
                     help="main 紅哨：各 workflow 最新 run 已紅 ≥ 門檻分鐘者（末行 "
                          "CI_MAIN_RED_VERDICT=）")
+    ap.add_argument("--red-audit", action="store_true",
+                    help="無主紅稽核：main 窗內每支紅 run 須對得到負責狀態（末行 CI_RED_AUDIT=；"
+                         "rc 0 ok｜1 orphan｜3 讀不到）")
+    ap.add_argument("--oi-root", default=None, metavar="DIR",
+                    help="（--heal-red／--red-audit）OIR 根（預設本 repo；沙盒 E2E 用）")
     ns = ap.parse_args(argv)
+    oi_root = {"oi_root": Path(ns.oi_root)} if ns.oi_root else {}
+    if ns.red_audit:
+        return redaudit.cli_main(since_days=ns.since_days, branch=ns.branch,
+                                 run=core.default_runner, emit=lambda s: print(s, flush=True),
+                                 **({"root": Path(ns.oi_root)} if ns.oi_root else {}))
     if ns.main_red:
         return mainred.cli_main(branch=ns.branch, run=core.default_runner,
                                 emit=lambda s: print(s, flush=True))
     if ns.heal_red:
         return heal.heal_main_reds(since_days=ns.since_days, branch=ns.branch,
                                    dry_run=ns.dry_run, run=core.default_runner,
-                                   emit=lambda s: print(s, flush=True))
+                                   emit=lambda s: print(s, flush=True), **oi_root)
     if ns.dry_run:
         return _usage("--dry-run 只能與 --heal-red 併用")
     if ns.since_commit is not None:

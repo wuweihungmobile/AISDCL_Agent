@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from . import capacity
+from . import capacity, reroute
 from .ghio import Runner, parse_ts, run_key
 
 #: 退避間隔（分鐘）：第 n 次退避重跑距上一次重跑的等待；超出表長沿用最後一格。
@@ -68,7 +68,8 @@ def plan(r: dict, rows: list[dict], now: datetime) -> Plan:
 def act(r: dict, workflow: str, sha: str, *, run: Runner, ledger: capacity.RerunLedger,
         now: Callable[[], datetime], dry_run: bool = False) -> tuple[str, Plan]:
     """依 `plan` 行動；回 (動作, plan)。動作：`backoff-rerun`｜`would-rerun`｜`backoff-wait`｜
-    `awaiting`｜`escalated`｜`rerun-failed`。非 dry-run 的重跑與升級各落一列痕跡。"""
+    `awaiting`｜`escalated`｜`rerun-failed`｜`reroute-dispatch`｜`would-reroute`。
+    非 dry-run 的重跑、改道與升級各落一列痕跡。"""
     rid, att = run_key(r)
     rows = ledger.run_rows(rid)
     stamp_dt = now().astimezone(UTC)
@@ -81,6 +82,10 @@ def act(r: dict, workflow: str, sha: str, *, run: Runner, ledger: capacity.Rerun
         return "escalated", p
     if p.action in ("awaiting", "wait"):
         return ("awaiting" if p.action == "awaiting" else "backoff-wait"), p
+    # 到點時先問改道（連續容量取消的 macOS 頂端 SHA ⇒ 換 Intel 標籤；§21.14 ⑫）；不改道才原標籤重跑
+    moved = reroute.consider(r, workflow, sha, run=run, ledger=ledger, now=now, dry_run=dry_run)
+    if moved in ("reroute-dispatch", "would-reroute"):
+        return moved, p
     if dry_run:
         return "would-rerun", p
     if not capacity.rerun_failed(rid, run)[0]:

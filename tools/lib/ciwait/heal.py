@@ -22,16 +22,19 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-from . import backoff, capacity
+from . import backoff, capacity, flaky, reroute
 from .census import red_population
 from .ghio import Runner, gh_json, parse_ts, run_key
+from .oirview import load_oir
 
 LIST_FIELDS = "databaseId,workflowName,conclusion,status,headSha,headBranch,createdAt,attempt"
 EVENT_HEAL = capacity.EVENT_HEAL
 DEFECT_RERUN_MAX = 1
 VERDICT_PREFIX = "CI_HEAL_VERDICT="
 NOT_FIXED = "尚未修復"
+_REPO = Path(__file__).resolve().parents[3]
 
 
 @dataclass
@@ -59,6 +62,8 @@ class HealRow:
             "awaiting": "已重跑，等 GitHub 更新 run 狀態",
             "still_red": f"重跑後仍紅；{fixed}",
             "rerun-failed": "gh run rerun 失敗",
+            "reroute-dispatch": "連續容量取消 ⇒ 已 workflow_dispatch 改道 Intel 標籤（§21.14 ⑫）",
+            "would-reroute": "dry-run：會 workflow_dispatch 改道 Intel 標籤",
         }[self.action]
         tail = f"（已被後代綠 {self.fixed_by} 修復）" if (
             self.fixed_by and self.action in ("rerun", "would-rerun", "backoff-rerun")) else ""
@@ -149,11 +154,15 @@ def apply(reds: list[dict], fixed: dict[int, str], *, run: Runner, ledger: capac
             wf = str(r.get("workflowName") or "?")
             base = (rid, att, wf, sha)
             fx = fixed.get(rid, "")
-            if spent:  # 即時預算用完 ⇒ 退避（OI-20261217-029：不再永久放棄）
+            if spent:  # 即時預算用完 ⇒ 退避（OI-20261217-029：不再永久放棄；到點先問改道）
                 action, p = backoff.act(r, wf, sha, run=run, ledger=ledger, now=now,
                                         dry_run=dry_run)
                 due = p.due_at.isoformat(timespec="minutes") if p.due_at else ""
                 rows.append(HealRow(*base, "cloud-capacity", action, fx, due))
+            elif (moved := reroute.consider(r, wf, sha, run=run, ledger=ledger, now=now,
+                                            dry_run=dry_run)) in ("reroute-dispatch",
+                                                                  "would-reroute"):
+                rows.append(HealRow(*base, "cloud-capacity", moved, fx))  # 人手重跑也算連續
             elif dry_run:
                 rows.append(HealRow(*base, "cloud-capacity", "would-rerun", fx))
             elif _rerun(rid, run):
@@ -172,7 +181,7 @@ def apply(reds: list[dict], fixed: dict[int, str], *, run: Runner, ledger: capac
     return rows
 
 
-def verdict_line(rows: list[HealRow], *, dry_run: bool) -> str:
+def verdict_line(rows: list[HealRow], *, dry_run: bool, flaky_n: int = 0) -> str:
     def n(*actions: str) -> int:
         return sum(1 for x in rows if x.action in actions)
     return (f"{VERDICT_PREFIX}{'dry-run' if dry_run else 'done'} red={len(rows)} "
@@ -180,13 +189,16 @@ def verdict_line(rows: list[HealRow], *, dry_run: bool) -> str:
             f"backoff_rerun={n('backoff-rerun')} backoff_wait={n('backoff-wait')} "
             f"escalated={n('escalated')} "
             f"still_red={n('still_red')} awaiting={n('awaiting')} failed={n('rerun-failed')} "
-            f"unfixed={sum(1 for x in rows if not x.fixed_by)}")
+            f"unfixed={sum(1 for x in rows if not x.fixed_by)} "
+            f"reroute={n('reroute-dispatch', 'would-reroute')} flaky={flaky_n}")
 
 
 def heal_main_reds(*, since_days: int, branch: str, dry_run: bool, run: Runner,
                    emit: Callable[[str], None], ledger: capacity.RerunLedger | None = None,
-                   now: Callable[[], datetime] = lambda: datetime.now().astimezone()) -> int:
-    """`ci_wait --heal-red`：rc 0＝完成；1＝有 rerun 指令失敗；3＝讀不到 run 清單。"""
+                   now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+                   oi_root: Path = _REPO, opener: flaky.Opener | None = None) -> int:
+    """`ci_wait --heal-red`：rc 0＝完成；1＝有 rerun 指令失敗；3＝讀不到 run 清單。
+    另判「重跑轉綠」的偶發並立追因項（`flaky.register`；`oi_root`＝OIR 根，E2E 指沙盒）。"""
     since = (datetime.now(UTC) - timedelta(days=since_days)).strftime("%Y-%m-%d")
     runs = gh_json(["gh", "run", "list", "--branch", branch, "--limit", "200", "--created",
                     f">={since}", "--json", LIST_FIELDS], run)
@@ -194,10 +206,16 @@ def heal_main_reds(*, since_days: int, branch: str, dry_run: bool, run: Runner,
         emit("讀不到 gh run list（gh 缺席、未登入或網路問題）")
         emit(f"{VERDICT_PREFIX}no-runs reason=query_failed")
         return 3
+    ledger = ledger or capacity.RerunLedger()
     reds = unhealed_reds(runs, branch)
-    rows = apply(reds, fixed_by_map(reds, runs, run), run=run, ledger=ledger or
-                 capacity.RerunLedger(), now=now, say=emit, dry_run=dry_run)
-    emit(verdict_line(rows, dry_run=dry_run))
+    rows = apply(reds, fixed_by_map(reds, runs, run), run=run, ledger=ledger, now=now, say=emit,
+                 dry_run=dry_run)
+    oir = load_oir(oi_root, now())
+    flakes = flaky.register(
+        runs, run=run, ledger=ledger, now=now, say=emit, dry_run=dry_run,
+        opener=None if oir is None else (opener or flaky.open_work_item(oi_root)),
+        open_titles=oir.titles() if oir else [], branch=branch)
+    emit(verdict_line(rows, dry_run=dry_run, flaky_n=len(flakes)))
     return 1 if any(x.action == "rerun-failed" for x in rows) else 0
 
 

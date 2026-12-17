@@ -12,14 +12,23 @@ import re
 
 UNITTEST_HEADER = re.compile(r"^===== (?:FAIL|ERROR|UNEXPECTED SUCCESS): (\S+) =====$")
 PYTEST_SUMMARY = re.compile(r"^(?:FAILED|ERROR) (\S+)")
+#: Gradle（AgentConsole backend）：`<Class> > <method>() FAILED`。WHY：2026-12-17 63cb10b1 的
+#: agentconsole-ci 首跑紅於 `ResearchWatchSourceApiIT > AT_965_5_1_…() FAILED`，重跑轉綠；舊兩條
+#: regex 都抽不到它，偶發帳只能寫 unknown（OI-20261217-031；APD §21.14 ⑬）。
+#: `> Task :test FAILED` 以 `>` 起頭不命中。
+GRADLE_FAILED = re.compile(r"^([A-Za-z_][\w.$]*) > (.+?)(?:\(\))? FAILED$")
 
 
 def extract_failed_tests(text: str) -> list[str]:
-    """從 unittest 失敗明細（`===== FAIL: <id> =====`）與 pytest 摘要（`FAILED <nodeid>`）取名。"""
+    """從 unittest 失敗明細（`===== FAIL: <id> =====`）、pytest 摘要（`FAILED <nodeid>`）與
+    Gradle（`<Class> > <method>() FAILED` ⇒ `<Class>.<method>`）取名。"""
     names: list[str] = []
     for raw in text.splitlines():
         line = raw.strip()
         hit = UNITTEST_HEADER.match(line) or PYTEST_SUMMARY.match(line)
-        if hit and hit.group(1) not in names:
-            names.append(hit.group(1))
+        name = hit.group(1) if hit else ""
+        if not hit and (g := GRADLE_FAILED.match(line)):
+            name = f"{g.group(1)}.{g.group(2)}"
+        if name and name not in names:
+            names.append(name)
     return names

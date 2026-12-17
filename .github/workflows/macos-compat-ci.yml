@@ -70,7 +70,8 @@ name: macos-compat-ci
 
 on:
   push:
-    branches: [main]
+    # ci-preflight/**：CI 結構變更預跑閘（APD §21.14；OI-20261217-031）
+    branches: [main, "ci-preflight/**"]
     paths:
       # DEF-101-402：tools/tests/ 的 test_windowsapps_guard_cross_consistency.py／
       # test_windows_forbidden_filename_parity.py 兩支測試 `import autoclaude`，消費
@@ -1112,6 +1113,17 @@ on:
         description: "手動驗證 macos-nightly-alert 紅色路徑：覆寫視同 nightly-full 失敗（不影響 nightly-full 本身執行結果）。本開關的實際使用次數請現查，不要讀本欄的散文"
         type: boolean
         default: false
+      macos_runner:
+        # OI-20261218-001（APD §21.14 ⑫）：容量改道。11755c0b run 50100418765 連續兩個 attempt
+        # macOS arm64 拿不到 runner（annotation「Due to capacity constraints, jobs targeting macOS
+        # arm64 runners …」）。`tools/lib/ciwait/reroute.py` 在同一頂端 SHA 連續容量取消 ≥2 個
+        # attempt 時以本輸入 dispatch 到 Intel 標籤；push／schedule 無 inputs ⇒ 回落 macos-latest。
+        # 選項＝白名單（`test_gha_action_versions` D 節逐一鎖）；nightly-full／alert 只在
+        # macos-latest 時跑（改道是補 push 的驗證，不重跑週檢）。
+        description: "macOS smoke／分片 job 的 runner 標籤（容量改道用；預設 macos-latest＝arm64）"
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
 
 # 純驗證、不寫回 repo → 最小權限唯讀。
 permissions:
@@ -1121,7 +1133,8 @@ jobs:
   macos-smoke:
     name: macOS smoke（實際執行關鍵腳本，非僅語法解析）
     if: github.event_name != 'schedule'
-    runs-on: macos-latest
+    # 容量改道（APD §21.14 ⑫；OI-20261218-001）：dispatch 輸入 macos_runner，push 回落 macos-latest
+    runs-on: ${{inputs.macos_runner||'macos-latest'}}
     timeout-minutes: 35
     concurrency:
       group: macos-compat-ci-smoke-${{ github.ref }}
@@ -1529,7 +1542,8 @@ jobs:
   macos-unittests:
     name: macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）
     if: github.event_name != 'schedule'
-    runs-on: macos-latest
+    # 容量改道（APD §21.14 ⑫；OI-20261218-001）：dispatch 輸入 macos_runner，push 回落 macos-latest
+    runs-on: ${{inputs.macos_runner||'macos-latest'}}
     # OI-20261208-015（沿 DEF-200-593／677 同一套機制）：原本 macos-smoke 內的「tools/tests/」一步
     # 單 runner 跑全集，整支 job 最近三次 push 牆鐘 29.4／30.5／33.2 分、上限 35，已逼近逾時；
     # 全集種子負載亦越過 test_suite_shard 舊「單 runner 錨點」（該絆線觸發了這次分片，見該檔）。
@@ -1657,7 +1671,7 @@ jobs:
 
   macos-nightly-full:
     name: macOS nightly full suite（深度回歸，非阻斷）
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'macos-latest')
     runs-on: macos-latest
     timeout-minutes: 60
     continue-on-error: true
@@ -1767,7 +1781,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10   # R14 QA-R14-RR-1：輕量 alert job（發 gh issue），補 timeout 防卡死燒滿 360 分鐘
     needs: macos-nightly-full
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'macos-latest'))
     concurrency:
       # R13 CI-5：alert 改用獨立 group（原與 macos-nightly-full 共用同一把
       # macos-compat-ci-nightly-full）——GitHub job 層 concurrency 在

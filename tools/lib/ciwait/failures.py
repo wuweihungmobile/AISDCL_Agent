@@ -21,7 +21,7 @@ from pathlib import Path
 
 from lib.failure_patterns import extract_failed_tests
 
-from . import classify
+from . import capacity, classify
 from .ghio import Runner, fetch_job_log, fetch_jobs, run_key
 
 SCHEMA = 1
@@ -117,6 +117,15 @@ def collect(bad: dict[str, dict], run: Runner, *,
         wf.category = classify.overall(j.category for j in wf.jobs) or (
             "cloud-capacity" if wf.name in cap else "unknown")
     return flows
+
+
+def classify_reds(bad: dict[str, dict], run: Runner) -> list[WorkflowFailure]:
+    """容量感知的類別入口（普查探針與紅燈稽核共用；判準仍只住 `capacity.judge_run`）。
+    WHY：普查原本直接 `collect(bad, run)`、不帶 `capacity_runs`，零步驟 cancelled 的容量取消
+    沒有 log 可讀 ⇒ 一律落 `unknown`；2026-12-18 的 14 天普查 `cloud-capacity=0`，而 11755c0b
+    的 macos-compat-ci 兩個 attempt 都是 `not acquired by Runner`（OI-20261218-001）。"""
+    cap = [name for name, r in bad.items() if capacity.judge_run(r, run) is not None]
+    return collect(bad, run, capacity_runs=cap)
 
 
 def overall_category(flows: Iterable[WorkflowFailure]) -> str | None:

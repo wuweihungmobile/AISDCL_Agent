@@ -142,6 +142,7 @@ def merge(
     prove: Callable | None = None,
     verify_env: Callable | None = None,
     linux_leg: Callable[[Path, str, str], linuxleg.LegResult] | None = None,
+    ci_preflight: Callable | None = None,
 ) -> MergeResult:
     suite = suite or run_prepush
     g = cr.Git(main, runner=git_runner)
@@ -238,7 +239,7 @@ def merge(
                 git_runner,
                 prove or cr.selfproof,
                 verify_env or cr.verify_env_override,
-                linux_leg,
+                (linux_leg, ci_preflight),
             )
         finally:
             scratchgc.remove_root(cr.scratch_dir(clone), home, branch)
@@ -271,7 +272,7 @@ def _run(
     git_runner,
     prove,
     verify_env,
-    linux_leg,
+    legs,  # (linux_leg, ci_preflight)：5.5 容器腿、5.7 CI 結構預跑（APD §21.14）
 ) -> MergeResult:
     rc = cr.make_clone(main, clone, g)
     if rc.returncode != 0:
@@ -369,7 +370,7 @@ def _run(
         return done("red", [cand.tail], legs="|".join(extra or cand.red_legs), **proof)
     if os.path.exists(clone / ".env"):
         outcome.trace(home, branch=branch, step="clone_env_written")
-    leg = linux_leg(clone, head, new_tip) if linux_leg else None  # 5.5 Linux 腿（REQ-AP-CI-06）
+    leg = legs[0](clone, head, new_tip) if legs[0] else None  # 5.5 Linux 腿（REQ-AP-CI-06）
     leg_kv = leg.fields() if leg else {}
     if leg:
         leg_kv.update(preserve_leg_tails(leg, state, stamp))  # 紅尾段落檔（OI-20261216-010）
@@ -377,6 +378,10 @@ def _run(
         outcome.trace(home, branch=branch, step="linux_leg", **leg_kv)
         if leg.blocks:
             return done("red", [leg.tail], legs=leg.label, **leg_kv)
+    pf = legs[1](clone, head, new_tip) if legs[1] else None  # 5.7 CI 結構預跑（§21.14）
+    leg_kv.update(pf.fields() if pf else {})
+    if pf is not None and pf.blocks:
+        return done("red", pf.detail, legs="ci_preflight", **leg_kv)
     # 6 ff
     if g.out("rev-parse", "HEAD") != head or cr.dirty_lines(g):
         return done("ff_refused")

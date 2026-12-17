@@ -28,6 +28,7 @@ from lib.autopilot import (  # noqa: E402
     carrier,
     cifail,
     cimap,
+    cipreflight,
     container_legs,
     engine_bridge_leg,
     linuxleg,
@@ -124,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=args.dry_run,
             repin=_repin.repin,
             linux_leg=functools.partial(container_legs.run_container_legs, mode=mode),
+            ci_preflight=functools.partial(cipreflight.run, main=root),  # APD §21.14
         )
         for ln in res.detail:
             print(ln)

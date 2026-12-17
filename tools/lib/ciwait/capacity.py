@@ -47,6 +47,8 @@ _EVENTS = (EVENT_WINDOW, EVENT_ANNOTATION)
 EVENT_HEAL = "ci_heal_rerun"
 #: 即時預算用完後的退避重跑與 24 小時升級（`backoff.py`；OI-20261217-029）；同樣不在 `_EVENTS`。
 EVENT_BACKOFF, EVENT_ESCALATED = "ci_backoff_rerun", "ci_backoff_escalated"
+#: 容量改道 dispatch（`reroute.py`；OI-20261218-001）與重跑轉綠的偶發登記（`flaky.py`）；不吃預算。
+EVENT_REROUTE, EVENT_FLAKY = "ci_reroute_dispatch", "ci_flaky"
 _JOB_OK = frozenset({"success", "skipped", "neutral"})
 
 
@@ -118,8 +120,11 @@ class RerunLedger:
 
     def run_rows(self, rid: int) -> list[dict]:
         """某 run id 的全部痕跡（任何事件；退避排程的取數面）。"""
-        base = read_trace_rows() if self._file_backed else self._mem
-        return [r for r in base if int(r.get("run") or 0) == rid]
+        return [r for r in self.all_rows() if int(r.get("run") or 0) == rid]
+
+    def all_rows(self) -> list[dict]:
+        """全部痕跡（任何事件；改道／偶發的跨行程去重面）。"""
+        return read_trace_rows() if self._file_backed else list(self._mem)
 
     def record(self, row: dict) -> None:
         self._mem.append(row)

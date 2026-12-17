@@ -82,3 +82,14 @@ def fetch_job_log(job_id: int, run: Runner) -> list[str] | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return log_lines(out) if rc == 0 else None
+
+
+def fetch_attempt_job_log(job_id: int, run: Runner) -> list[str] | None:
+    """**指定 attempt** 的 job 全 log（GET `actions/jobs/<id>/logs`）。WHY：`gh run view --job <舊
+    attempt 的 job id> --log-failed` 實測回的是**最新** attempt 的 log（2026-12-18 查 154305191067：
+    首跑紅、重跑綠，回 `Test result: SUCCESS`）——重跑轉綠後要抽首跑失敗名只能走這條。"""
+    try:
+        rc, out, _err = run(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs"])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return log_lines(out) if rc == 0 else None

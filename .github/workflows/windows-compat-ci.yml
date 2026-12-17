@@ -209,7 +209,8 @@ name: windows-compat-ci
 
 on:
   push:
-    branches: [main]
+    # ci-preflight/**：CI 結構變更預跑閘（APD §21.14；OI-20261217-031）
+    branches: [main, "ci-preflight/**"]
     paths:
       # DEF-101-402：tools/tests/ 的 test_windowsapps_guard_cross_consistency.py／
       # test_windows_forbidden_filename_parity.py 兩支測試 `import autoclaude`，消費
