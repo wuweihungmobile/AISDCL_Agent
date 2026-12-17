@@ -1430,7 +1430,7 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 
 > 🔴 【2026-12-17 註記】本節「被否決的方案」第二條「調高 watch 門檻（20 萬以上）：治標不治本」的前提（20 萬是成本線）經 §2.24 量測不成立；專職代理本文的「15 萬停手」與 watch「20 萬停掉」一併由 §2.24 取代。開場精簡（`omitClaudeMd`）本身不變、仍有效。
 
-### 2.24 上下文線全面改成本判準：子代理 20 萬停掉、15 萬自停、SendMessage 15 萬、C 列讀價係數（2026-12-17；嚴重度最高；上游＝PRD v2.1 修訂表 v2.1.43〔待 SA 立列〕；OI 待主控配號）
+### 2.24 上下文線全面改成本判準：子代理 20 萬停掉、15 萬自停、SendMessage 15 萬、C 列讀價係數（2026-12-17；嚴重度最高；上游＝PRD v2.1 修訂表 v2.1.43 與 §4.5.15 R-4.5.15-1～7；OI-20261217-017）
 
 > 量測原始輸出一律在 `D:\tmp\round_20261217_reports\ctx_threshold_review\`（下稱 CTR；腳本 `scan_ctx.py`／`agent_fate.py`／`analyze_ctx.py`／`replay_switch_sub.py`／`session_agents.py` 與其輸出、`wc_*.txt`＝`waste_census` 當回合輸出）。本節數字全部出自那些檔，引用前以同一指令重跑；CTR 是暫存檔，入庫的只有本節摘要。單位＝「該模型 input 單價 × token」加權；表中凡未註明者以現行程式係數（cache_read 0.1）計，註「rc=0.05」者以官方 5.5 世代價目計。
 
