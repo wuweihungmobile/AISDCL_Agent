@@ -305,8 +305,8 @@ XX（連帶 `endurance_env`），讀得到新鮮快取就推回，讀不到就 f
     def test_applied_hook_wraps_the_import_in_try_except(self):
         """主控套用 diff 後生效：hook 內任何 `redaudit` import 都在 try/except 內（fail-open）。"""
         src = (_REPO / ".claude" / "hooks" / "check_pending_handoff.py").read_text(encoding="utf-8")
-        if "redaudit" not in src:
-            self.skipTest("hook diff 尚未套用")
+        self.assertIn("redaudit", src,  # hook 已隨 ac2582d0 提交：缺＝收尾閘失去無主紅稽核
+                      "check_pending_handoff.py 未讀無主紅稽核")
         at = src.index("from lib.ciwait import redaudit")
         self.assertIn("try:", src[max(0, at - 120):at])
         self.assertIn("except Exception", src[at:at + 200])
