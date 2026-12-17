@@ -25,7 +25,7 @@ sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _platform_helpers import kill_process_tree  # noqa: E402
+from _platform_helpers import kill_process_tree, stdlib_child_python  # noqa: E402
 from test_openitems_drive import (  # noqa: E402
     OK_PACE,
     RV_CHECK,
@@ -419,8 +419,11 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
         launcher = root / "launch.py"
         launcher.write_text(_LAUNCHER.format(), encoding="utf-8", newline="\n")
         env = {**os.environ, "AUTOSDD_TRACE_DIR": str(root / "_trace"), "PYTHONUTF8": "1"}
+        # OI-20261217-027 根因：venv 的 python.exe 是轉發 stub（Popen.pid＝stub，驅動器是它的子行程）。
+        # `proc.kill()` 只砍 stub，真驅動器靠 job 物件非同步連坐——全套高負載下仍活著，
+        # 存活探針便回「活」、不判 run_died。驅動器只用標準庫 ⇒ 用基底直譯器，讓 Popen.pid＝驅動器 pid。
         proc = subprocess.Popen(  # noqa: S603
-            [sys.executable, str(launcher), str(_REPO), str(root), item_id, task], env=env,
+            [stdlib_child_python(), str(launcher), str(_REPO), str(root), item_id, task], env=env,
             cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             creationflags=_NO_WINDOW, start_new_session=os.name != "nt")
         self.addCleanup(lambda: (kill_process_tree(proc), proc.communicate()))
@@ -431,6 +434,7 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
             started = next((e for e in oi_ledger.read_events(path)[0] if e["ev"] == "start"), None)
             time.sleep(0.2)
         self.assertIsNotNone(started, "驅動器沒有在 60 秒內寫出 start")
+        self.assertEqual(started["pid"], proc.pid, "start.pid 必須就是被砍的那個行程（非轉發 stub）")
         # 等案例子行程真的進到睡眠（它寫出自己的 pid ＝確定狀態），不靠牆鐘猜。
         while time.monotonic() < deadline and not (
                 casepid.exists() and casepid.read_text(encoding="utf-8").strip()):

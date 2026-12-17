@@ -349,10 +349,18 @@ def _oi_ledgers() -> list[Path]:
     return [own] if extra is None or extra == own else [own, extra]
 
 
+#: 合法登記者前綴（OI-20261217-026）：`driver:*`＝驅動器自我重排；`sid:*`＝真 session 以
+#: `openitems.py drive` 親手登記（`verbs.py::_actor`）。2026-12-17 18:24 實證：主控 session 在全套
+#: 期間登記 `AutoSDD_OpenItem_OI-20261217-024_202612171827`（`by=sid:…`），舊判準只認 `driver:`
+#: ⇒ 合法排程被判洩漏。`by=human`（無 session 的手寫）仍不收，測試種的假 job 也不寫真帳本。
+_DRIVE_REGISTRANT_PREFIXES = ("driver:", "sid:")
+
+
 def driver_rearmed_since(labels, since_epoch: float, ledger: Path | None = None) -> set[str]:
-    """DEF-200-649：`labels` 中 `since_epoch` 之後由真 driver 在 OI 事件帳本（`ledger`）登記
-    重排者（`ev=drive`、`by=driver:*`、`task`＝該 label）。OpenItem label 沒有 session id，
-    進不了 `sessions_active_since`；測試種的假 job 不寫真帳本。讀不到／壞行 ⇒ 不算。
+    """DEF-200-649／OI-20261217-026：`labels` 中 `since_epoch` 之後由真 driver 或真 session 在
+    OI 事件帳本（`ledger`）登記者（`ev=drive`、`by=driver:*|sid:*`、`task`＝該 label）。
+    OpenItem label 沒有 session id，進不了 `sessions_active_since`；
+    測試種的假 job 不寫真帳本。讀不到／壞行 ⇒ 不算。
     `ledger` 缺省＝`_oi_ledgers()`（本 repo ＋ autopilot clone 時的主樹帳本）；明給則只讀它。"""
     hit: set[str] = set()
     for path in [ledger] if ledger else _oi_ledgers():
@@ -364,7 +372,7 @@ def driver_rearmed_since(labels, since_epoch: float, ledger: Path | None = None)
             try:
                 ev = json.loads(line)
                 ok = (ev["ev"] == "drive" and ev["task"] in labels
-                      and ev["by"].startswith("driver:")
+                      and ev["by"].startswith(_DRIVE_REGISTRANT_PREFIXES)
                       and datetime.fromisoformat(ev["ts"]).timestamp() >= since_epoch)
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue

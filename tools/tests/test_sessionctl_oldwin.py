@@ -899,10 +899,18 @@ class R217RealProcessTreeTest(unittest.TestCase):
             self.assertGreaterEqual(len(res["killed"]), 2, "至少父與孫都被砍")
             self.assertIsNotNone(tree.poll(), "樹根已結束")
             self.assertIsNone(bystander.poll(), "無關行程不受影響")
+            # OI-20261217-027：TerminateProcess 回傳只代表「已下令」，行程在全套高負載下可能數秒後才
+            # 真正結束。有界輪詢（上限 30 秒、每 0.2 秒）取代一次性探測；斷言語意不變（終究必須已結束）。
             for pid in res["pids"]:
-                probe = api.open(pid)
-                self.assertTrue(probe is None or not api.running(probe), f"pid {pid} 應已結束")
-                api.close(probe)
+                deadline = time.monotonic() + 30
+                while True:
+                    probe = api.open(pid)
+                    gone = probe is None or not api.running(probe)
+                    api.close(probe)
+                    if gone or time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.2)
+                self.assertTrue(gone, f"pid {pid} 應已結束")
         else:
             self.assertEqual((res["ok"], res["reason"]), (False, "open_failed"))
             self.assertIsNone(tree.poll(), "非 Windows：什麼都不砍")

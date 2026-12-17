@@ -15057,6 +15057,17 @@ class LeakFenceTest(unittest.TestCase):
                 self.assertEqual((rc, record["leaked_jobs"]), (1, [label]))
                 self.assertIn(label, err)
 
+    def test_a_session_registered_drive_is_legit_but_a_seeded_leak_stays_red(self) -> None:
+        """OI-20261217-026：`by=sid:*`（主控以 `openitems.py drive` 登記）有帳本事實 ⇒ 不判死；
+        反例：同批另有帳本無記載的測試漏收 job ⇒ 仍判死、只點名它。"""
+        label = "AutoSDD_OpenItem_OI-20261120-003_202611250522"
+        seeded = "AutoSDD_OpenItem_OI-20261120-003_888888888888"
+        ledger = self._oi_ledger(label, by="sid:5f85c23e-94e4-4194-8be4-c87402e21dd8")
+        rc, record, err, _out = self._fence_oi([label, seeded], ledger)
+        self.assertEqual((rc, record["leaked_jobs"], record["live_session_jobs"]),
+                         (1, [seeded], [label]))
+        self.assertNotIn(label, err)
+
     def test_the_oi_ledger_path_literal_matches_the_openitems_params(self) -> None:
         """字面相等鎖：`transcript_activity.OI_LEDGER_REL` 與 `openitems/params.py::LEDGER_REL`
         是同一條路徑（平面匯入不能跨進該套件，改以文字鎖防漂移）。"""

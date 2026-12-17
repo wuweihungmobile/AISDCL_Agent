@@ -706,6 +706,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 
 **補（OI-20261208-013，2026-12-08）**：autopilot merge 全套期間（02:09:58～02:36:23）主控 `sessionctl park` 登記的 `AutoSDD_HandoffSpawn_ad3c5c9d_202612080522` 被判洩漏（`MERGE_VERDICT=carrier_divergence`）。成因＝`session_of` 只認 `AutoSDD_Sentinel_` 前綴，park 排程不在豁免射程。修法：`transcript_activity.park_live`（形狀與 `park_cli` 命名 `AutoSDD_HandoffSpawn_<sid[:8]>_<12 位時刻>` 同形，`_live_armed` 呼叫）取出 sid 前 8 碼，以 `sessions_active_since(..., prefix=True)` 比對 `<前綴>*.jsonl` 在圍籬起點後有對話記錄者＝發起 `park` 的活 session 合法登記，只出聲、不判死。區分依據＝與哨兵相同的「真實逐字稿活動」尺（測試種的假 job 沒有真逐字稿）。**偏安全**：名稱不合 park 形狀、前綴不足 8 碼、無對應逐字稿、活動早於圍籬起點一律仍判洩漏。同案的無人 session 哨兵（`AutoSDD_Sentinel_17a2edc9-…`）已由既有全 sid 路徑豁免（其逐字稿 02:13:16 晚於圍籬起點），不需改動。鎖＝`tools/tests/test_sessionctl_idlework_shells.py::LeakFenceParkLabelTest`（子行程內替身排程器，不碰真排程器）。
 
+**補（OI-20261217-026，2026-12-17）**：全套期間主控以 `python tools/openitems.py drive OI-20261217-024` 登記的 `AutoSDD_OpenItem_OI-20261217-024_202612171827` 被判洩漏。成因＝`transcript_activity.driver_rearmed_since`（DEF-200-649）只認帳本 `ev=drive` 的 `by=driver:*`（驅動器自我重排），而人工／session 登記的 drive 事件 `by=sid:<sid>`（`verbs.py::_actor`）不在射程（帳本第 1241 列即此形）。修法：登記者前綴放寬為 `driver:`／`sid:`（`_DRIVE_REGISTRANT_PREFIXES`），仍以「OIR 帳本有同 label 的 drive 事實且時間在圍籬起點後」為準，不以名稱前綴白名單判；`by=human`、label 不符、事件早於起點、帳本讀不到一律仍判洩漏。反例鎖＝`LeakFenceTest.test_a_session_registered_drive_is_legit_but_a_seeded_leak_stays_red`（同批的帳本無記載假 job 仍判死）。
+
 ### 2.13.12 暴露證據與已接受的劃界（第一段）
 
 - 暴露證據三取一皆成立：E1、E3 為掌舵者真機回報，E2 與圍籬事故為非構造性實況（見 §2.13.0）；第二段各項的暴露證據同表，實作時各自再附。
