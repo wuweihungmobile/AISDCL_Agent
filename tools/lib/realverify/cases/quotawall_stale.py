@@ -20,6 +20,9 @@ from datetime import datetime, timedelta
 
 from ..sandbox import REPO, Sandbox
 from . import CaseContext
+from .autoswitch_hand import (
+    qw_schema,  # REQ-QW-63 欄名常數；經存量檔間接取用（套件邊界鎖，同 983e8560）
+)
 from .prd_px_lib import ORG_HEADERS, t5, t5_sandbox_env, usage_payload
 from .quotawall_plan import LOW_MIN_CTX, SESSIONCTL, _cache_path, age_cache_reading
 from .sideeffect_lib import synth_transcript
@@ -99,8 +102,8 @@ def stale_c(ctx: CaseContext) -> list[str]:
         ctx.evidence(f"c_ledger {row}")
         if "KEEPWARM_PLAN mode=chain" not in text or "KEEPWARM_VERDICT=ping" not in text:
             bad.append(f"(c) 期望真 chain 且 ping 一次、實得 {text[-300:]!r}")
-        if row.get("last_ping_pct") != 95:
-            bad.append(f"(c) 該次 ping 的痕跡讀數期望 95、實得 {row.get('last_ping_pct')!r}（帳 {row}）")
+        if row.get(qw_schema.LEDGER_LAST_PING_PCT) != 95:
+            bad.append(f"(c) 該次 ping 的痕跡讀數期望 95、實得 {row.get(qw_schema.LEDGER_LAST_PING_PCT)!r}（帳 {row}）")
         if inc != 1:
             bad.append(f"(c) 替身補量請求增量期望 1、實得 {inc}")
     return bad
@@ -135,7 +138,7 @@ def stale_d(ctx: CaseContext) -> list[str]:
         payload = {"hook_event_name": "Stop", "session_id": sb.sid, "transcript_path": str(tr), "cwd": str(sb.root),
                    "stop_hook_active": False,
                    "background_tasks": [{"id": "kw1", "type": "shell", "status": "running",
-                                         "command": f"python tools/sessionctl.py keepwarm --sid {sb.sid} --min 30"}]}
+                                         "command": f'"{sys.executable}" tools/sessionctl.py keepwarm --sid {sb.sid} --min 30'}]}
         rc1, d1, e1 = _hook(sb, env, payload)
         ctx.evidence(f"d_stop1 rc={rc1} decision={d1.get('decision')} reason={str(d1.get('reason'))[:200]!r} err={e1[-120:]!r}")
         if d1.get("decision") != "block":
