@@ -213,11 +213,40 @@ def quiet_seconds(env) -> float:
         return QUIET_DEFAULT_MINUTES * 60
 
 
+#: harness 自己常駐的子行程映像（實查 idle 視窗：conhost.exe＝主控台宿主、claude.exe＝rg 搜尋
+#: 伺服器）。其餘（cmd／pwsh／python／bash…）一律視為真有在跑的 shell，寧可不關也不誤殺。
+_HARNESS_RESIDENT_CHILDREN = frozenset({"conhost", "claude"})
+
+
+def is_idle_status(row: dict, children_of, evidence: dict, *, quiet: bool = True) -> bool:
+    """條件② 的 status 判準（`eligible` 與 `recheck` 共用的唯一函式，OI-20261218-015）。
+    WHY：harness 登記檔 status 值域有 idle／busy／shell；`shell` 會殘留（逐字稿無任何在跑
+    shell、名冊無代理仍是 shell），過去一律判 not_idle ⇒ 重試到放棄、只能人手關。故
+    `status==shell` 且逐字稿／名冊已無在跑項（`quiet`）時，改以目標 pid 的行程樹實查：無存活
+    非常駐子行程 ⇒ 視同 idle（evidence 記 `status_shell_no_child=True`）；有、或列舉失敗 ⇒ 不成立
+    （evidence 列 `live_children`）。非 Windows 不判（呼叫端早已 `platform_not_windows`）。"""
+    if row.get("status") == "idle":
+        return True
+    if row.get("status") != "shell" or not quiet:
+        return False
+    kids = (children_of or procstop.child_processes)(int(row["pid"]))
+    if kids is None:
+        evidence["children_unknown"] = True
+        return False
+    live = [k for k in kids
+            if str(k.get("name") or "").lower().removesuffix(".exe") not in _HARNESS_RESIDENT_CHILDREN]
+    if live:
+        evidence["live_children"] = [{"pid": k["pid"], "name": k.get("name")} for k in live]
+        return False
+    evidence["status_shell_no_child"] = True
+    return True
+
+
 # ───────────────────────────────────────────────────────────── 五條件（純判準）
 def eligible(old_sid: str, pkg, *, new_sid: str = "", same_sid: bool = False, env=None,
              now: datetime | None = None, sessions_dir=None, projects_dir=None, transcript=None,
              new_transcript=None, created_of=None, platform_name: str | None = None,
-             roster_running=None) -> dict:
+             roster_running=None, children_of=None) -> dict:
     """回 `{ok, reason, cond, terminal, retry_at, evidence, target, snap}`。`reason` 空＝可關；
     `cond`＝不成立的條件編號（1～5，否決／開關為 `None`）；`terminal`＝重試也沒用（身分驗不到、
     否決、
@@ -255,8 +284,8 @@ def eligible(old_sid: str, pkg, *, new_sid: str = "", same_sid: bool = False, en
     shells, all_bg = bg_shells(path)
     out["evidence"][2] = {"status": target.get("status"), "agents": len(running),
                           "bg_shells": sorted(shells.values())}
-    if target.get("status") != "idle":  # 缺欄或不認得的值（含 busy）一律不成立
-        return no("not_idle", 2)
+    if not is_idle_status(target, children_of, out["evidence"][2], quiet=not (running or shells)):
+        return no("not_idle", 2)  # 缺欄或不認得的值（含 busy）一律不成立
     if running or shells:
         return no("agents_or_shell_running", 2)
     prompts = human_prompts(path)
@@ -274,7 +303,8 @@ def eligible(old_sid: str, pkg, *, new_sid: str = "", same_sid: bool = False, en
     return out
 
 
-def recheck(old_sid: str, pkg, snap: dict, *, sessions_dir=None, created_of=None) -> str:
+def recheck(old_sid: str, pkg, snap: dict, *, sessions_dir=None, created_of=None,
+            children_of=None) -> str:
     """TOCTOU 重驗（DES §7.1 第 5 點）：五條件判斷之後、第一個 `TerminateProcess` 之前再看一次
     登記檔、
     逐字稿尾段與否決檔；回空字串＝沒變，否則 `toctou_<項>`。"""
@@ -283,7 +313,7 @@ def recheck(old_sid: str, pkg, snap: dict, *, sessions_dir=None, created_of=None
     now_row = next((w for w in procstop.live_windows_of(old_sid, folder=sessions_dir,
                                                         created_of=created_of)
                     if w["pid"] == snap["pid"]), None)
-    if (now_row is None or now_row.get("status") != "idle"
+    if (now_row is None or not is_idle_status(now_row, children_of, {})
             or int(now_row["procStart"]) != snap["start"]):
         return "toctou_registry"
     path = Path(snap["path"])
@@ -403,7 +433,8 @@ def _terminate(ev, res, old_sid, new_sid, pkg, same_sid, notify, env, now, api, 
         intent=lambda plan: event("oldwin_close_intent", old=old_sid, new=new_sid,
                                   handoff=str(pkg), evidence=ev["evidence"], **plan),
         recheck=lambda: recheck(old_sid, pkg, ev["snap"], sessions_dir=seams.get("sessions_dir"),
-                                created_of=seams.get("created_of")))
+                                created_of=seams.get("created_of"),
+                                children_of=seams.get("children_of")))
     res.update(pid=pid, reason=done["reason"])
     if done["ok"]:
         res.update(closed=True, text=f"已關閉舊視窗 pid={pid}（sid {old_sid}）。{_GONE_NOTE}。")

@@ -108,6 +108,22 @@ def list_processes(runner=None, platform_name=None) -> list[dict] | None:
         return None
 
 
+def child_processes(pid: int, runner=None, platform_name=None) -> list[dict] | None:
+    """`pid` 的直接子行程（`pid/ppid/created/cmd/name`）；列舉失敗回 `None`（＝量不到）。
+    Windows 以 `ParentProcessId` 過濾（`list_processes` 只列 claude*，看不到 shell 子行程）。"""
+    run = runner or default_runner
+    try:
+        if (platform_name or sys.platform).startswith("win"):
+            script = _PS_SCRIPT.replace("Where-Object { $_.Name -like 'claude*' }",
+                                        f"Where-Object {{ $_.ParentProcessId -eq {int(pid)} }}")
+            res = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script])
+            return _parse_windows(res.stdout or "") if res.returncode == 0 else None
+        procs = list_processes(runner, platform_name)
+        return None if procs is None else [p for p in procs if p["ppid"] == int(pid)]
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
 def is_claude(proc: dict) -> bool:
     return str(proc.get("name") or "").lower().removesuffix(".exe") == "claude"
 

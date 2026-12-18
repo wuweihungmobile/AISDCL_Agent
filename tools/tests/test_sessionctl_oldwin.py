@@ -326,6 +326,43 @@ class R217FiveConditionsTest(Base):
             res = self.eligible()
             self.assertEqual((res["ok"], res["cond"], res["terminal"]), (False, 1, True), entry)
 
+    def test_oi015_status_shell_with_empty_process_tree_is_idle(self) -> None:
+        """OI-20261218-015 WHY：登記檔 status=shell 會殘留（逐字稿無在跑 shell、名冊無代理），過去
+        一律 not_idle ⇒ 重試到放棄、只能人手關。shell＋行程樹無存活非常駐子行程 ⇒ 可關；有子
+        shell ⇒ 不關並列出 pid；busy 照舊不關；recheck 與 eligible 共用同一判準函式。"""
+        self.registry(status="shell")
+        resident = [{"pid": 1, "name": "conhost.exe"}, {"pid": 2, "name": "claude.exe"}]
+        res = self.eligible(children_of=lambda pid: resident)
+        self.assertTrue(res["ok"], res["reason"])
+        self.assertTrue(res["evidence"][2]["status_shell_no_child"])
+        live = resident + [{"pid": 77, "name": "pwsh.exe"}]
+        res = self.eligible(children_of=lambda pid: live)
+        self.assertEqual((res["ok"], res["cond"]), (False, 2))
+        self.assertEqual(res["evidence"][2]["live_children"], [{"pid": 77, "name": "pwsh.exe"}])
+        self.assertEqual(self.eligible(children_of=lambda pid: None)["cond"], 2, "量不到不關")
+        self.registry(status="busy")
+        asked: list = []
+        self.assertEqual(self.eligible(children_of=lambda pid: asked.append(pid))["cond"], 2)
+        self.assertEqual(asked, [], "busy 不查行程樹")
+        self.registry(status="shell")
+        snap = self.eligible(children_of=lambda pid: resident)["snap"]
+        args = (OLD, self.pkg, snap)
+        kw = {"sessions_dir": self.dir / "sessions", "created_of": lambda pid: FT}
+        self.assertEqual(oldwin.recheck(*args, children_of=lambda pid: resident, **kw), "")
+        self.assertEqual(
+            oldwin.recheck(*args, children_of=lambda pid: live, **kw), "toctou_registry")
+
+    def test_oi015_child_processes_sees_a_real_child_of_this_process(self) -> None:
+        """OI-20261218-015：預設列舉器對自己起的真子行程可見（只殺自己起的）。"""
+        import subprocess  # noqa: PLC0415
+
+        kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(kid.wait)
+        self.addCleanup(kid.kill)
+        rows = procstop.child_processes(os.getpid())
+        self.assertIsNotNone(rows)
+        self.assertIn(kid.pid, [r["pid"] for r in rows])
+
     def test_the_off_switches_and_unattended_only_remind(self) -> None:
         """AT-WP-76／MU-WP-24：`AUTOSDD_OLDWIN_AUTOCLOSE_OFF`、模式 notify、`AUTOSDD_UNATTENDED`、
         非 Windows
