@@ -233,8 +233,8 @@ def is_idle_status(row: dict, children_of, evidence: dict, *, quiet: bool = True
     if kids is None:
         evidence["children_unknown"] = True
         return False
-    live = [k for k in kids
-            if str(k.get("name") or "").lower().removesuffix(".exe") not in _HARNESS_RESIDENT_CHILDREN]
+    live = [k for k in kids if str(k.get("name") or "").lower().removesuffix(".exe")
+            not in _HARNESS_RESIDENT_CHILDREN]
     if live:
         evidence["live_children"] = [{"pid": k["pid"], "name": k.get("name")} for k in live]
         return False

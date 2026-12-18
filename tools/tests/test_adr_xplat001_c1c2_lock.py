@@ -626,7 +626,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p6_fixtures.py": 704,
     "_selfimproving_p7_fixtures.py": 494,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 10944,
+    "test_adr_xplat001_c1c2_lock.py": 10952,
     "test_apply_lock.py": 475,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -798,7 +798,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_sessionctl_keepwarm_q2.py": 691,
     "test_sessionctl_longwait.py": 327,
     "test_sessionctl_modelmix.py": 94,
-    "test_sessionctl_oldwin.py": 1358,
+    "test_sessionctl_oldwin.py": 1395,
     "test_sessionctl_othersession.py": 367,
     "test_sessionctl_park.py": 1039,
     "test_sessionctl_park_q3.py": 648,
@@ -4105,6 +4105,12 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "OI-20261218-012 test_sched_isolation.py 495→504）"
      "本檔 10929→10944，"
      "加本檔自身漂移，逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
+    ("R214", 213817, 213862, +45,  # round-label-ok oi015repin180
+     "[非淨減法輪][回歸鎖軌已滿，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的R214 名冊列承接] "
+     "同標籤第一百八十列（OI-20261218-015 舊窗 status=shell 殘留判不閒置根因修復："
+     "test_sessionctl_oldwin.py 1358→1395）"
+     "本檔 10944→10952，"
+     "加本檔自身漂移，逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
 )
 
 
@@ -4206,7 +4212,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (85305, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (85350, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4402,6 +4408,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百七十七列（int1repin177，OI-20261217-025／026／027 整合）+148＝84470。"
         "第一百七十八列（int1repin178，OI-20261217-026 舊窗關閉重試放行）+44＝84514。"
         "第一百七十九列（oi031repin179，OI-20261217-031／20261218-001 紅燈防範）+791＝85305。"
+        "第一百八十列（oi015repin180，OI-20261218-015 舊窗 status=shell 判準）+45＝85350。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -5473,10 +5480,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 526
+_REPIN_LOG_FROZEN_PREFIX_LEN = 527
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "98bf916dc171153865b3eb8ade0648fafe165d077dedcb751ac95ada6a24ffe0")
+    "76bd30d0dddc65be2a688e03c8d4da85dc252a090aff66c1d9ab0c26bdc65862")
 
 
 def repin_log_history_digest(
@@ -5846,6 +5853,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "d1b3ad243f67", "db7145f4b541", "DEF-200-586"),  # round-label-ok int1ledger178
     ("R214", "db7145f4b541", "34ab3e56f209", "DEF-200-586"),  # round-label-ok oi031ledger179
     ("R214", "34ab3e56f209", "98bf916dc171", "DEF-200-586"),  # round-label-ok oi031ledger179b
+    ("R214", "98bf916dc171", "76bd30d0dddc", "DEF-200-586"),  # round-label-ok oi015ledger180
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

@@ -205,6 +205,7 @@ python tools/autopilot.py push [--dry-run]
 
 - 觸發：舊視窗自己的 Stop（`sessionctl_guard.py` Stop 分支）在「已交棒 ∧ 新 session 已 ack」時呼叫 `oldwin.on_old_stop(sid)`：寫 `oldwin_idle_hint` 事件，並以既有 `oldwin_sched.schedule_retry` 排一次 60 秒後的關閉檢查（`oldwin.eligible` 條件不變）。舊視窗真正閒下來的時刻就是它 Stop 的時刻。
 - 重試：`oldwin.MAX_RETRIES = 3` 退役，改指數退避 `retry_at = last + min(60·2^k, 12h)`，總時長上限 12 小時（`AUTOSDD_OLDWIN_MAX_HOURS`，出廠 12）；到上限只記 `oldwin_retry_exhausted`（取代 `oldwin_retry_abandoned`）並在 `sessionctl status` 與 SessionStart 簡報顯示一行「舊視窗待關（原因 not_idle，第 n 次）」——**不交人**。
+- 條件②（OI-20261218-015）：登記檔 `status=shell` 會殘留；逐字稿／名冊已無在跑項時，`oldwin.is_idle_status`（eligible 與 recheck 共用）實查目標 pid 的直接子行程，除 harness 常駐的 conhost／claude 外無存活子行程 ⇒ 視同 idle（evidence `status_shell_no_child`）；有或量不到 ⇒ `not_idle`（evidence `live_children`）。
 - 文案：刪除 `oldwin.py` 的 `_manual_text()`、`pending_manual_close()`、`reminder_lines()` 中「請手動關閉」字樣與 `sessionctl_guard.py` 對應文案，改為陳述事實（交棒後舊視窗收到真人提示的轉送／告知已由 `forward.py` 處理）。
 - `status=shell` 長時間不變仍不強殺（R-4.5.11-3）。
 - **字樣鎖射程**（F-15；R-4.5.12-1 涵蓋本 PRD 全部機制的訊息）：掃 `tools/lib/quota_*.py`、`tools/lib/sessionctl/**`、`tools/session_resume_planner.py`、`tools/lib/session_brief.py`、`tools/lib/sentinel_lifecycle*.py`、`tools/lib/resume_route.py`、`tools/lib/relay_machine.py`、`.claude/hooks/{context_budget_guard,sessionctl_guard,check_pending_handoff,check_claim_provenance}.py` 的全部字串常值；禁字＝「請手動」「請您」「手動跑」「請人」。例外清單住測試檔，逐筆列「檔:函式＋WHY」；SD-1 普查已知站點與處置：
