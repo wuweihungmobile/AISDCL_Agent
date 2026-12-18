@@ -354,9 +354,9 @@ class R217FiveConditionsTest(Base):
 
     def test_oi015_child_processes_sees_a_real_child_of_this_process(self) -> None:
         """OI-20261218-015：預設列舉器對自己起的真子行程可見（只殺自己起的）。"""
-        import subprocess  # noqa: PLC0415
+        from _platform_helpers import spawn_stdlib_sleeper  # noqa: PLC0415
 
-        kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        kid = spawn_stdlib_sleeper(30, errors="replace")  # 基底直譯器（非 venv 啟動器）
         self.addCleanup(kid.wait)
         self.addCleanup(kid.kill)
         rows = procstop.child_processes(os.getpid())
