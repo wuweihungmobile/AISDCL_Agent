@@ -16,6 +16,7 @@ from . import (
     leases,
     leases_discover,
     ledger,
+    quota_preflight,
     snapshot,
 )
 from .cases import Case, CaseContext, discover
@@ -144,7 +145,12 @@ def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_
         print("REALVERIFY_VERDICT=fail reason=orphans n=0 fail=['orphans']")
         return refuse
     batch_before = _take()
-    outs = [run_case(c) for c in cases]
+    # REQ-QW-80：本批含會燒額度的案例且牆在眼前 ⇒ 整批判 env、零 claude 行程（量不到放行）
+    wall = quota_preflight.imminent() if any(c.spends_quota for c in cases) else ""
+    if wall:
+        outs = [Outcome(c.id, "env", f"QUOTA-PREFLIGHT {wall}") for c in cases]
+    else:
+        outs = [run_case(c) for c in cases]
     # 本批結束：收帳（依帳判斷，不動別的視窗〔主人存活〕的合法排程）；含真 schtasks 案例才額外掃殘
     uses_sched = any(c.uses_sched for c in cases)
     # 收帳（寫 closed）不論案例用不用排程都要做，否則不碰排程的家族（watch／keepwarm）帳不 closed
@@ -172,7 +178,8 @@ def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_
     if leaked:
         failed.append("sched-leak:" + ",".join(leaked))
     verdict = "pass" if not failed and not envs else ("env" if not failed else "fail")
-    ev = [e for o in outs for e in o.evidence] + ([f"ENV-MISSING {','.join(envs)}"] if envs else [])
+    ev = [e for o in outs for e in o.evidence] + ([f"QUOTA-PREFLIGHT {wall}"] if wall else [])
+    ev += [f"ENV-MISSING {','.join(envs)}"] if envs else []
     if write_ledger and outs:
         ledger.append_row(selection, verdict, len(outs), failed + envs, ev, time.monotonic() - t0, ledger_path,  # noqa: E501
                           executed=[o.case_id for o in outs], skipped=skipped or [])

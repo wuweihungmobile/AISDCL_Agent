@@ -157,7 +157,7 @@ def _replay_sandbox(ctx: CaseContext) -> Sandbox:
     return gate_sandbox(ctx, (("PreToolUse", BUDGET, DISPATCH_MATCHER), ("PreToolUse", GUARD, GUARD_MATCHER)))
 
 
-@case("RV-QW31", "quotawall", refs=("E2E-QW-31", "REQ-QW-71", "REQ-QW-74"))
+@case("RV-QW31", "quotawall", refs=("E2E-QW-31", "REQ-QW-71", "REQ-QW-74"), spends_quota=False)
 def rv_qw31(ctx: CaseContext) -> None:
     """E2E-QW-31′：c＝28.9 萬、污染保溫帳 `[6.0]`。12:16（讀數 47、N＝3）：計畫 stage≠close、判決∈{CONTINUE, NODISPATCH}、rc 與判決一致；
     12:20（讀數 54、N＝0）：計畫 free、判決 CONTINUE、`context_budget_guard` rc 0；07:43（讀數 64）：不是 close；`sessionctl_guard` 各時刻 rc 0。"""
@@ -210,7 +210,7 @@ def _pace(ctx: CaseContext, sb: Sandbox, tr) -> str:
     return r.stdout
 
 
-@case("RV-QW32", "quotawall", refs=("E2E-QW-32", "REQ-QW-72", "REQ-QW-78"))
+@case("RV-QW32", "quotawall", refs=("E2E-QW-32", "REQ-QW-72", "REQ-QW-78"), spends_quota=False)
 def rv_qw32(ctx: CaseContext) -> None:
     """E2E-QW-32′：seq 869 快照（讀數 80、reset＋38 分、N＝1 由假 claude 背景行程承擔）。(a) planner `--pace` 含 `短窗=converge five_hour 80% 剩 38 分`；
     (b) `context_budget_guard` rc 2、stderr 含 QUOTA_VERDICT 且動作∈{NODISPATCH, WAIT_RESET}、不含「續派理由」；`sessionctl_guard` rc 0。"""

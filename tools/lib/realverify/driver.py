@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import quota_preflight
 from .sandbox import Sandbox, kill_tree
 
 DEFAULT_TIMEOUT_S = 240
@@ -61,6 +62,7 @@ def run_claude(
     env_extra: dict | None = None,
     timeout_s: int = DEFAULT_TIMEOUT_S,
     extra_args: tuple[str, ...] = (),
+    since: float | None = None,
 ) -> RunResult:
     """跑一次 `claude -p`。首次呼叫用 `--session-id <sb.sid>` 預知 sid；`resume=True`（或第二次起）用 `-r <sid>`。"""  # noqa: E501
     exe = find_claude()
@@ -70,6 +72,7 @@ def run_claude(
     argv += ["-r", sb.sid] if resume else ["--session-id", sb.sid]
     argv += [*extra_args, prompt]
     t0 = time.monotonic()
+    since = time.time() if since is None else since
     proc = subprocess.Popen(  # noqa: S603
         argv, cwd=str(sb.root), env=sb.env(env_extra),
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -85,6 +88,12 @@ def run_claude(
         _kill_tree(proc)
         out, err = proc.communicate()
     sb.used_resume = True
+    if timed_out or proc.returncode != 0:  # REQ-QW-81：撞牆型失敗判 env，不判 fail
+        why = quota_preflight.wall_reason(
+            out.decode("utf-8", errors="replace") + err.decode("utf-8", errors="replace"),
+            since, (sb.home / "traces",))
+        if why:
+            raise EnvMissing(f"quota-wall：{why}")
     return RunResult(
         rc=-9 if timed_out else proc.returncode,
         stdout=out.decode("utf-8", errors="replace"), stderr=err.decode("utf-8", errors="replace"),

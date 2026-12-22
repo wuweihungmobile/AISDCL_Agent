@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import importlib
+import inspect
 import pkgutil
 import shutil
 import time
@@ -41,6 +42,7 @@ class Case:
     uses_sched: bool = False  # 用真 schtasks（掃殘用；取鎖看 sched_scope，runner 不持鎖）  # noqa: E501
     lease_minutes: int = 0  # 宣告的租約上限（分；0＝用 `sandbox_scope.LEASE_MAX`，上限 `LEASE_CAP`，REQ-SE-03）  # noqa: E501
     sched_scope: str = "case"  # case＝@case 包整案取鎖（短案例）；section＝案例內 ctx.sched_section() 自包  # noqa: E501
+    spends_quota: bool = False  # REQ-QW-80：會起真 claude（燒額度）
 
 
 REGISTRY: dict[str, Case] = {}
@@ -56,8 +58,17 @@ def _locked_whole_case(fn: Callable[[CaseContext], None]) -> Callable[[CaseConte
     return inner
 
 
+def _calls_claude(fn: Callable) -> bool:
+    """未明寫時的保守預設：案例所在模組有呼叫 `run_claude(` ⇒ 視為會燒額度
+    （寧可多延後整批，不在牆前起 claude）。"""
+    try:
+        return "run_claude(" in inspect.getsource(inspect.getmodule(fn))
+    except (OSError, TypeError):
+        return False
+
+
 def case(case_id: str, family: str, *, refs: tuple[str, ...] = (), long: bool = False, sched: bool = False,  # noqa: E501
-         lease_minutes: int = 0, sched_scope: str = "case"):
+         lease_minutes: int = 0, sched_scope: str = "case", spends_quota: bool | None = None):
     if sched_scope not in ("case", "section"):
         raise ValueError(f"sched_scope 只收 case／section：{sched_scope!r}")
 
@@ -65,7 +76,8 @@ def case(case_id: str, family: str, *, refs: tuple[str, ...] = (), long: bool = 
         if case_id in REGISTRY:
             raise ValueError(f"重複的案例 id：{case_id}")
         body = _locked_whole_case(fn) if sched and sched_scope == "case" else fn
-        REGISTRY[case_id] = Case(case_id, family, body, tuple(refs), long, sched, lease_minutes, sched_scope)  # noqa: E501
+        REGISTRY[case_id] = Case(case_id, family, body, tuple(refs), long, sched, lease_minutes, sched_scope,  # noqa: E501
+                                 _calls_claude(fn) if spends_quota is None else spends_quota)
         return fn
     return deco
 
@@ -80,6 +92,7 @@ class CaseContext:
     lease_minutes: int = 0
     extra_tokens: list[str] = field(default_factory=list)  # 快照字樣補充（例：正式目標替身 repo 的名稱／sid）  # noqa: E501
     kept_trees: list[tuple[str, Path, tuple[str, ...]]] = field(default_factory=list)  # 失敗才複製的額外目錄  # noqa: E501
+    started: float = field(default_factory=time.time)  # 案例開跑時刻（REQ-QW-81 比對 halt 標記）
 
     # ---- 建構 ----
     def sandbox(self, probe_hooks: bool = True) -> Sandbox:
@@ -91,7 +104,7 @@ class CaseContext:
         return sb
 
     def run_claude(self, sb: Sandbox, prompt: str, **kw) -> RunResult:
-        return run_claude(sb, prompt, **kw)
+        return run_claude(sb, prompt, **{"since": self.started, **kw})
 
     def transcript(self, sb: Sandbox) -> Transcript:
         return Transcript.for_sid(sb.sid)

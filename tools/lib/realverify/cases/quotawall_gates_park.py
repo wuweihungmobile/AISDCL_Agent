@@ -28,7 +28,7 @@ from .quotawall_gates_lib import (
     write_transcript,
 )
 from .quotawall_gates_stop import CLOSE, CTX, _kw_task, _resumed, _start_keepwarm, _ups
-from .sessionctl_park import ctl, get_task, marker
+from .sessionctl_park import ctl, get_task, read_marker
 from .sessionctl_watch import BYPASS
 
 FIELDS = ("route", "sid", "primary_wake_at", "backup_fire_at", "next_run", "sentinel")
@@ -39,7 +39,7 @@ def _park(ctx: CaseContext, sb: Sandbox) -> tuple[dict, str]:
     r = ctl(sb, "park", "--session-id", sb.sid, "--why", "rv gates 主載具閘", park_quota=True)
     last = next((ln for ln in reversed(r.stdout.splitlines()) if ln.startswith("PARK_VERDICT=")), "")
     ctx.check(r.returncode == 0 and bool(last), f"park rc={r.returncode} {r.stdout[-300:]} {r.stderr[-400:]}")
-    mk = marker(sb)
+    mk = read_marker(sb.sid, sb.root / "traces")
     ctx.sched_track(mk["jobs"][0]["label"])
     return mk, last
 
