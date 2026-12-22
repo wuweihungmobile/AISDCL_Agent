@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ..driver import EnvMissing
-from ..sandbox import REPO, Sandbox, projects_dir, slug_of
+from ..sandbox import REPO, Sandbox, projects_dir, real_autosdd, slug_of
 from . import CaseContext, case
 from .autoswitch_hand import (
     qw_schema,  # REQ-QW-63 欄名常數；經存量檔間接取用（套件邊界鎖，同 983e8560）
@@ -213,7 +213,7 @@ CUT_CLOCK_TEXT = "continuing automatically at 5:40am"  # L858 切斷通知自報
 
 
 def _find_t() -> Path:
-    found = sorted(projects_dir().glob(f"*/{T_SID}.jsonl"))
+    found = sorted(projects_dir().glob(f"*/{T_SID}.jsonl")) or sorted((real_autosdd() / "archive" / "incident_transcripts").glob(f"{T_SID}.jsonl"))
     if not found:
         raise EnvMissing(f"本機 ~/.claude/projects 找不到事故逐字稿 {T_SID}（E2E-QW-02 重放要它）")
     return found[0]
