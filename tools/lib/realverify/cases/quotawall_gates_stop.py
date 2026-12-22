@@ -15,7 +15,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from ..sandbox import Sandbox
+from ..driver import EnvMissing
+from ..sandbox import Sandbox, projects_dir, real_autosdd
 from ..transcript import Transcript
 from . import CaseContext, case
 from .autoswitch_lib import seal
@@ -34,7 +35,8 @@ from .quotawall_gates_lib import (
     tool_record,
     write_transcript,
 )
-from .quotawall_keepwarm import T_SID, _find_t, _t_replay_copy
+from . import quotawall_keepwarm
+from .quotawall_keepwarm import T_SID, _t_replay_copy
 from .sessionctl_handoff import spawn_trace
 from .sessionctl_watch import BYPASS
 
@@ -123,14 +125,27 @@ def _midwork_transcript(sb: Sandbox) -> Path:
     return write_transcript(sb, ctx_tokens=CTX, tail=[tool_record(sb, "PowerShell", {"command": cmd, "run_in_background": True})])
 
 
+def _replay_t(sb: Sandbox, upto: int, reset_local: datetime) -> Path:
+    """事故逐字稿 T 的重放複本。harness 只保留 30 天逐字稿（T＝2026-11-19～20，已從 projects 清掉），
+    退到本機事故封存 `~/.autosdd/archive/incident_transcripts/`；兩處皆無 ⇒ `EnvMissing`。"""
+    found = sorted(projects_dir().glob(f"*/{T_SID}.jsonl")) or sorted((real_autosdd() / "archive" / "incident_transcripts").glob(f"{T_SID}.jsonl"))
+    if not found:
+        raise EnvMissing(f"本機找不到事故逐字稿 {T_SID}（projects 與事故封存皆無）")
+    original = quotawall_keepwarm._find_t
+    quotawall_keepwarm._find_t = lambda: found[0]
+    try:
+        return _t_replay_copy(sb, upto, reset_local)[0]
+    finally:
+        quotawall_keepwarm._find_t = original
+
+
 def _sub_d(ctx: CaseContext) -> list[str]:
     """(d) T 截至 L1645 複本（牆中）＋未封存／未 park／閒置／半路停工措辭／OIR undriven 同時成立 ⇒ 兩支 hook 皆無 block、`quotawall_stop_muted` 痕跡。
     負控：同措辭的非牆中逐字稿 ⇒ 至少一支 block（證明條件確實成立、(d) 的綠來自牆中靜音）。"""
     sb = gate_sandbox(ctx, (("Stop", GUARD, None), ("Stop", PENDING, None)))
-    _find_t()
     _seed_undriven(sb)
     reset_local = datetime.fromtimestamp(time.time() + 150 * 60).astimezone().replace(second=0, microsecond=0)
-    tr, _clock = _t_replay_copy(sb, 1645, reset_local)
+    tr = _replay_t(sb, 1645, reset_local)
     set_reading(sb, {"five_hour": (100.0, 150)})
     claim = "我會在 reset 後繼續，接下來跑測試並提交。"
     rows = _both_stop(sb, stop_payload(sb, tr, claim=claim))
@@ -275,6 +290,7 @@ def rv_qw10(ctx: CaseContext) -> None:
             return 500, {}, None
         return 200, dict(ORG_HEADERS), usage_payload(five_hour=(100.0, (zero + 60 - time.time()) / 60.0))
 
+    shutil.rmtree(sb.root / "qcache", ignore_errors=True)  # 封存步驟可能留下別的讀數快取
     with t5(sb, responder) as stub:
         env = t5_sandbox_env(sb, stub, AUTOSDD_KEEPWARM_MIN_CTX_TOKENS="1000", CLAUDE_PROJECT_DIR=str(sb.root))
         t0 = time.time()

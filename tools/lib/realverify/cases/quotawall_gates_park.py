@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -16,10 +17,11 @@ from pathlib import Path
 from ..sandbox import Sandbox
 from ..transcript import Transcript
 from . import CaseContext, case
-from .autoswitch_lib import seal
+from .autoswitch_lib import seal, tool_uses
 from .prd_px_lib import ev
 from .quotawall_gates_lib import (
     GUARD,
+    NOWIN,
     block_doc,
     gate_sandbox,
     run_hook,
@@ -28,6 +30,7 @@ from .quotawall_gates_lib import (
     write_transcript,
 )
 from .quotawall_gates_stop import CLOSE, CTX, _kw_task, _resumed, _start_keepwarm, _ups
+from .sessionctl_handoff import cmdline_of
 from .sessionctl_park import K5_LEASE_MIN, ctl, get_task, read_marker
 from .sessionctl_watch import BYPASS
 
@@ -55,6 +58,17 @@ def _status(sb: Sandbox) -> str:
 
 def _minutes_apart(a: str, b: str) -> float:
     return abs((datetime.fromisoformat(a).astimezone() - datetime.fromisoformat(b).astimezone()).total_seconds()) / 60.0
+
+
+def _reap_keepwarm(ctx: CaseContext, sb: Sandbox) -> None:
+    """主控回合結束後還活著的沙盒 keepwarm：以 holder 列 pid 認人，命令列含沙盒 sid 才收。"""
+    try:
+        pid = int(json.loads((sb.root / "traces" / "keepwarm" / f"{sb.sid}.holder").read_text(encoding="utf-8"))["pid"])
+    except (OSError, ValueError, KeyError):
+        return
+    if sb.sid in cmdline_of(pid):
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NOWIN, check=False)  # noqa: S603,S607
+        ctx.evidence(f"收掉沙盒 keepwarm pid={pid}")
 
 
 def _holder_plan(sb: Sandbox) -> tuple[str, str] | None:
@@ -120,6 +134,11 @@ def rv_qw05(ctx: CaseContext) -> None:
         ctx.evidence(f"claude rc={r1.rc} Stop推回={len(pushes)} 首推={pushes[:1]!r:.350}")
         if not any("主載具閘" in p or "收尾還缺" in p for p in pushes):
             bad.append(f"第一次 Stop 應推主載具閘／收尾缺 keepwarm：{pushes!r:.400}")
+        _reap_keepwarm(ctx, sb)
+        uses = [u for name in ("PowerShell", "Bash") for u in tool_uses(tr, name) if "keepwarm" in str(u.get("command"))]
+        ctx.evidence(f"keepwarm 工具呼叫 run_in_background={[u.get('run_in_background') for u in uses]}")
+        if not any(u.get("run_in_background") for u in uses):
+            bad.append(f"主控沒有以 run_in_background 掛 keepwarm：{uses!r:.250}")
         raw = tr.path.read_text(encoding="utf-8", errors="replace")
         hit = re.search(r"KEEPWARM_PLAN mode=(\w+) wake_at=([0-9T:+.\-]+)", raw)
         plan = (hit.group(1), hit.group(2)) if hit else seen["plan"]
