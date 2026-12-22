@@ -383,12 +383,13 @@ class WatchRealProcessE2ETests(_Env):
         import subprocess  # noqa: PLC0415
         import time  # noqa: PLC0415
 
+        from test_sessionctl_watchlock import RealProcessSmoke  # noqa: PLC0415
+
+        RealProcessSmoke._seed_low_quota(self)  # 真 watch 不得問真端點：本機剩餘低時它會立即結束
         ctl = str(_ROOT / "tools" / "sessionctl.py")
         proc = subprocess.Popen(  # noqa: S603
-            [stdlib_child_python(), ctl, "watch", "--sid", SID, "--poll-sec", "60",
-             "--projects-dir", str(self.tmp / "proj")], stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, env={**os.environ, "AUTOSDD_QUOTA_PREPARE_PCT": "99",
-                                            "AUTOSDD_QUOTA_HALT_PCT": "100"})
+            [stdlib_child_python(), ctl, "watch", "--sid", SID, "--poll-sec", "60", "--projects-dir",
+             str(self.tmp / "proj")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
         beat_dir = watch.heartbeat_path(SID, 1).parent
