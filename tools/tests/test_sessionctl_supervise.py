@@ -384,7 +384,7 @@ class WatchRealProcessE2ETests(_Env):
         import time  # noqa: PLC0415
 
         from test_sessionctl_watchlock import RealProcessSmoke  # noqa: PLC0415
-        RealProcessSmoke._seed_low_quota(self)  # 真 watch 不得問真端點：本機剩餘低時它會立即結束
+        RealProcessSmoke._seed_low_quota(self)  # 真 watch 不得問真用量端點
         ctl = str(_ROOT / "tools" / "sessionctl.py")
         proc = subprocess.Popen(  # noqa: S603
             [stdlib_child_python(), ctl, "watch", "--sid", SID, "--poll-sec", "60", "--projects-dir",
