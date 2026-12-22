@@ -7,7 +7,6 @@ UserPromptSubmit payload，外加真 `sessionctl` CLI／keepwarm 行程／schtas
 """
 from __future__ import annotations
 
-import json
 import shutil
 import subprocess
 import sys
@@ -16,8 +15,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from ..driver import EnvMissing
-from ..sandbox import Sandbox, projects_dir
+from ..sandbox import Sandbox
 from ..transcript import Transcript
 from . import CaseContext, case
 from .autoswitch_lib import seal

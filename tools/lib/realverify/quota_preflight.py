@@ -1,8 +1,8 @@
 """realverify 的額度前置檢查與撞牆辨識（REQ-QW-80／81；QuotaWall DES H.3 W11e）。
 
 `imminent(env)`：會燒額度的整批開跑前問一次——QuotaWall 階段 ∈ {nodispatch, close, wall} 或短窗讀數
-≥ 準備門檻 ⇒ 回原因字串；量不到 ⇒ `""`（放行）。階段經 `sessionctl.py quotawall` CLI 取得（套件邊界：
-本套件不 import `lib.sessionctl`）。
+≥ 準備門檻 ⇒ 回原因字串；量不到 ⇒ `""`（放行）。階段經 `sessionctl.py quotawall` CLI 取得
+（套件邊界：本套件不 import `lib.sessionctl`）。
 `wall_reason(text, since)`：`claude` 失敗時判是不是撞額度——輸出帶 harness 撞牆字樣（辨識沿用
 `quota_limits`，母體＝真逐字稿，見該檔 `_LIMIT_HINT_RE` 上方註解），或本機 halt 標記晚於開跑。
 """
