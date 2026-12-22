@@ -551,7 +551,7 @@ class R217RetryTest(Base):
         text = oldwin.take_unread_notice(NEW)  # R217 F7：白話＋指名 pid＋確切指令
         self.assertIn("請手動關閉舊視窗", text)
         self.assertIn(f"sessionctl.py stop --window {OLD}", text)
-        while not (last := self.close())["abandoned"]:
+        while not self.close()["abandoned"]:
             self.assertLessEqual(self.sched_calls[0] - NOW.timestamp(),
                                  oldwin.SLOW_RETRY_CAP_SECONDS, "間隔有封頂")
         self.assertEqual((oldwin.retry_count(self.pkg), len(oldwin.events("oldwin_retry_slowed"))),

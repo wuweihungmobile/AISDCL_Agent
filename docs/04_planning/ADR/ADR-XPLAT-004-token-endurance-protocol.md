@@ -1607,6 +1607,21 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 - `env.shared`／`.env`：若設了 `AUTOSDD_WATCH_AGENT_CTX_TOKENS` 或 `AUTOSDD_RESUME_AGENT_TOKENS` 請刪（前者退役、後者改語意）；新四鍵不必設（出廠值即決策值）。
 - ADR 本檔：§2.18.1 D1、§2.13（D6 閘，第 649 行附近）、§2.19.1 D3／D5、§2.20.1 D1、§2.23 已就地加註指向本節。
 
+### 2.25 交棒連續性：先武裝後卸舊、舊窗 waiting 可關（2026-12-22；OI-20261218-018；REQ-CTL-60～66；已實作）
+
+立案（2026-12-18 真機）：10:45:24 `handoff.spawn` 一驗到新逐字稿就卸舊哨兵；新窗哨兵要累積 24 回合才武裝，62 秒撞週額度牆 ⇒ 重置時刻零排程。舊窗登記 `status=waiting`（撞額度後停在對話框）三次 `not_idle` 放棄。
+
+| 判準 | 失效模式 | 驗收座標 |
+|---|---|---|
+| 新 session 哨兵存在且 `NextRunTime` 非空之後才卸舊哨兵（`sessionctl.sentinel_relay`）；不成立＝保留舊的並出聲 | 交棒後零哨兵 | REQ-CTL-61；RV-HC1 |
+| 交棒開出的窗帶 `AUTOSDD_HANDOFF_PKG`，SessionStart 直接武裝（守衛面 hook） | 父行程在武裝前死掉 | REQ-CTL-62 |
+| 舊 session 已被 ack 且對方哨兵存在 ⇒ 舊哨兵巡邏自我解除 | 兩支哨兵各續一個 session | REQ-CTL-63 |
+| 舊窗 status 只當輔助：`busy` 不關；`waiting`／未知／缺欄看名冊、逐字稿靜止、行程樹（監督／保溫 shell 不算忙） | 未知值讓舊窗永遠關不掉；誤殺在幹活的窗 | REQ-CTL-64；RV-HC2／HC3 |
+| 快速重試 3 次後出聲一次（含 `stop --window` 指令），間隔倍增封頂 4 小時續試，共 12 次才放棄 | 靜默放棄 | REQ-CTL-65；RV-HC4 |
+| `5-hour limit`／`weekly limit` 是可等待的撞線；帶日期的 `resets Dec 22, 7pm` 照日期解 | 撞牆被當沒撞 ⇒ 6 小時後自我解除 | REQ-CTL-66 |
+
+已知邊界：①新窗在 `--ack` 之前撞牆時舊窗不關（ack 是關窗的硬條件）；②重置時刻之前若另有 session 做了實質工作且本 session 閒置逾 `AUTOSDD_STALE_SESSION_HOURS`，哨兵依 §2.13.3 判已接手而解除（刻意）。
+
 ## 3. 被否決的方案（各記為何否決）
 
 | 方案 | 出處 | 否決理由 |

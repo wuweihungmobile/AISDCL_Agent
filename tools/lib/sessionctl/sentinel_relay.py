@@ -1,4 +1,4 @@
-"""交棒時的哨兵接力（ADR-XPLAT-004 §2.20；REQ-CTL-61～63）。
+"""交棒時的哨兵接力（ADR-XPLAT-004 §2.25；REQ-CTL-61～63）。
 
 不變式＝**先武裝新的、驗到 NextRunTime，才卸舊的**，任何時刻至少有一支哨兵。
 WHY（2026-12-18 10:45）：交棒當下就卸了舊哨兵，新視窗要累積 24 回合才武裝，62 秒後撞週額度牆
@@ -75,15 +75,14 @@ def new_targets(pid: int, fresh: list[str], projects: Path,
 
 
 def after_spawn(old_sid: str, pid: int, fresh: list[str], projects: Path, *, env,
-                disarm=None, arm=None, claude: str | None = None,
+                disarm=None, S: dict | None = None, claude: str | None = None,
                 sessions_dir: Path | None = None) -> None:
-    """`handoff.spawn` 驗到新逐字稿之後。`disarm` 注入而 `arm` 沒注入＝呼叫端在隔離測試裡，
+    """`handoff.spawn` 驗到新逐字稿之後。`disarm` 注入而 `S` 沒注入＝呼叫端在隔離測試裡，
     不得碰真排程器（同 `park_register.ensure_sentinel` 的圍籬）⇒ 只卸舊。"""
-    if disarm is not None and arm is None:
+    if disarm is not None and S is None:
         disarm(old_sid)
         return
     targets = new_targets(pid, fresh, projects, sessions_dir)
-    S = {"arm_sentinel": arm} if arm is not None else None
     relay(old_sid, targets, env=env, disarm=disarm, claude=claude, S=S)
 
 

@@ -568,3 +568,15 @@
 3. 修復順序（鐵律七，持有面）：W-SW1＝REQ-CTL-49＋50（`_stdio_utf8.py`、`session_resume_planner.py`、`crashguard.py`）→ W-SW2＝REQ-CTL-51（先做根因探針 AT-CTL-108，再修；與 W-SW1 串行，同持有面 planner／`parkearly`）→ W-SW3＝REQ-CTL-52（`park_fire`、`parkearly`、`othersession`；與 W-SW2 同持有面 `parkearly.py`，**串行**）→ W-SW4＝REQ-CTL-53＋54＋58（`ackhook`、`ackevents`、`sentgc`、`handoff_build`）→ W-SW5＝REQ-CTL-55（`agentbrief`、`cutvoice`；與 WP-HOOK（G9 假推回）不同檔，可與 W-SW4 並行）→ W-SW6＝REQ-CTL-56＋57（`supervision`、`sentinel_decide_replay`；非守衛面，可並行）→ 收尾單人窗口＝REQ-CTL-59（落點、棘輪重釘、RV 登記、缺陷登記）。
 3a. 持有面補註（r4a）：REQ-CTL-50⑧／52 的 status／簡報顯示動 `roster.py`、`briefline.py`、`parkprobe.py`（各 ≤3 LOC，隨 W-SW1／W-SW3 同棒、同持有面串行）；REQ-CTL-52 的 `park_announce.announce` 泛化動 `park_announce.py`（隨 W-SW3）；REQ-CTL-58 的 `schedule_backend.job_states` 三後端動 `schedule_backend.py`（隨 W-SW4，該檔不在守衛面清單但三後端 parity 鎖在 `tools/tests`，同棒收齊）。
 4. 守衛面准入（R197）：本節每條守衛面改動的暴露證據已列於本節檔頭；Developer 不得夾帶無暴露證據的新守衛碼；發現新缺陷同輪修，但**不擴大搜尋**（量、不挖）。
+
+## 9. 增補：交棒連續性（2026-12-22；ADR-XPLAT-004 §2.25；OI-20261218-018）
+
+| REQ | 需求 | AC（可驗） | 測試／E2E |
+|---|---|---|---|
+| REQ-CTL-60 | park 到點開的窗帶 `AUTOSDD_HANDOFF_PKG` | `park_cli.spawn_resume` 的 runner env 含交接包路徑 | 隨 park_cli 改動 |
+| REQ-CTL-61 | 先武裝後卸舊 | 呼叫序＝arm→NextRunTime 憑證→disarm；任一失敗舊哨兵仍在 | `test_sessionctl_sentinel_relay.RelayOrderTest`、`AckTest`；RV-HC1 |
+| REQ-CTL-62 | 交棒開出的窗 SessionStart 即武裝 | 帶環境變數的互動 SessionStart 起 `--arm-sentinel` | 守衛面（主控套用後驗） |
+| REQ-CTL-63 | 已交棒的舊哨兵自我解除 | 包被他 sid ack 且對方哨兵存在 ⇒ `superseded`；否則不動 | `HandedOverTest` |
+| REQ-CTL-64 | 舊窗 status 只當輔助 | waiting／未知／缺欄＋事實面乾淨 ⇒ 可關；有代理、工作子行程、近期對話、量不到 ⇒ 不關；busy 不關 | `test_sessionctl_oldwin`（`test_req_ctl_64_*`）；RV-HC2／HC3 |
+| REQ-CTL-65 | 關不掉不得靜默 | 第 4 次起出聲一次（含 `stop --window <舊 sid>`）、間隔倍增封頂 4h、共 12 次後放棄 | `R217RetryTest`；RV-HC4 |
+| REQ-CTL-66 | 兩種真字面是可等待撞線 | `5-hour limit`／`weekly limit` ⇒ `quota_session`；帶日期 reset 照讀 | `test_quota_limit_wall_forms`；RV-HC1 |

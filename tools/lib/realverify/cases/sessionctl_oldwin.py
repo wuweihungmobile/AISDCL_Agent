@@ -131,7 +131,7 @@ def rv_ow1(ctx: CaseContext) -> None:
     """正例：映像名 `claude.exe.old.<數字>.<pid>` 的真替身行程、其逐字稿的背景 shell 已被 TaskStop ⇒
     真 `handoff --ack` 後舊窗被關（行程樹消失、`oldwin_closed`）。
     反例：同形替身但背景 shell 仍在跑（沒有 TaskStop）⇒ 不關、行程仍活、ack 輸出指名 pid 並寫
-    「請手動關閉舊視窗」（已預置 3 次重試帳＝直接進放棄分支，不起任何排程）。"""
+    「請手動關閉舊視窗」（已預置總上限 12 次重試帳＝直接進放棄分支，不起任何排程）。"""
     sb = ctx.sandbox(probe_hooks=False)
     cli = [PY, str(REPO / "tools" / "sessionctl.py"), "handoff", "--ack"]
 
@@ -148,7 +148,7 @@ def rv_ow1(ctx: CaseContext) -> None:
     ev(ctx, "closed_image", IMAGE)
     ev(ctx, "closed_pid", good["proc"].pid)
 
-    bad = _world(ctx, sb, stopped=False, preseed_retries=3)
+    bad = _world(ctx, sb, stopped=False, preseed_retries=12)
     r2 = run([*cli, str(bad["pkg"])], cwd=sb.root, env=bad["env"], timeout=120)
     ctx.check(r2.returncode == 0, f"ack rc={r2.returncode}\n{r2.stdout[-500:]}{r2.stderr[-500:]}")
     ctx.check(bad["proc"].poll() is None, "背景 shell 仍在跑的舊視窗不得被關")

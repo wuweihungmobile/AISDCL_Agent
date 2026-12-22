@@ -381,7 +381,7 @@ def spawn_preflight(path, *, runner=None, repo: Path | None = None, roster_mod=N
 def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
           now: datetime | None = None, repo: Path | None = None,
           projects_dir: Path | None = None, roster_mod=None, alive=None, sleep=None,
-          disarm=None, arm=None, wait_seconds: float = SPAWN_WAIT_SECONDS,
+          disarm=None, sentinel_seams=None, wait_seconds: float = SPAWN_WAIT_SECONDS,
           claude: str | None = None, extra_prompt_file: Path | None = None,
           origin: str | None = None, kick=None) -> int:
     """另開可見互動視窗接手。成功憑證＝行程存活**且**專案逐字稿目錄在限時內出現新檔；
@@ -452,8 +452,8 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
     from . import sentinel_relay  # noqa: PLC0415 — lazy：sentinel_relay 反向 import 本檔
 
     # 成功痕跡已落之後：先武裝新窗哨兵、驗到憑證才卸舊的（REQ-CTL-61）
-    sentinel_relay.after_spawn(sid, pid, fresh, proj, env=env, disarm=disarm, arm=arm,
-                               claude=claude)
+    sentinel_relay.after_spawn(sid, pid, fresh, proj, env=env, disarm=disarm,
+                               S=sentinel_seams, claude=claude)
     print(f"✅ 新 session 已起（pid={pid}，逐字稿 {fresh[0]}）。\n"
           "🔴 本 session 請於本回合收尾，之後不得再動工作樹（避免同工作樹雙駕駛）。\n"
           + HANDOVER_CLOSING_RULE + "\n" + CLOSE_OLD_WINDOW_HINT)
