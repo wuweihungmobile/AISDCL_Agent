@@ -194,7 +194,10 @@ class SchedNamingTest(unittest.TestCase):
         self.assertEqual(sched.rv_name("AutoSDD_RV_y"), "AutoSDD_RV_y")
 
     def test_lock_is_exclusive_and_released(self):
-        with sched.sched_lock(timeout_s=2):
+        tmp = tempfile.TemporaryDirectory()  # 私有鎖檔：真全域鎖可能正被同機 realverify 案例持有
+        self.addCleanup(tmp.cleanup)
+        patched = mock.patch.object(sched, "LOCK_PATH", Path(tmp.name) / "sched.lock")
+        with patched, sched.sched_lock(timeout_s=2):
             self.assertTrue(sched.LOCK_PATH.exists())
             with self.assertRaises(TimeoutError), sched.sched_lock(timeout_s=1):
                 pass
