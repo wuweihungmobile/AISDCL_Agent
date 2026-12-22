@@ -22,6 +22,7 @@ sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
 from lib.ciwait import (  # noqa: E402
     brief,
+    capacity,
     classify,
     cloudguard,
     facts,
@@ -423,6 +424,7 @@ class LocalUsesGitHubFactsTest(unittest.TestCase):
     def test_audit_counts_cloud_reruns_as_backoff_owner(self):
         red = _run(1, "cancelled", att=2, hours=2)
         gh = FakeGitHub([red], {"1:1": [_cap(1)], "1:2": [_cap(2)]}, [1, 2])
+        capacity.trace_to_file({"event": "ci_rerun", "run": 999, "sha": SHA_B})
         rows, _line = redaudit.audit_runs([red], NOW, 30, run=gh, root=self.root)
         self.assertEqual(rows[0].owner, "backoff")
 

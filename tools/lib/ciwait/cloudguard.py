@@ -11,7 +11,8 @@ GitHub 上跑，不依賴本機開著、不讀本機痕跡檔與 OIR 帳本；�
 - 紅燈不讓守護變紅：只有讀不到 GitHub、寫不進追蹤 Issue 或程式例外才非零（rc 3）。
 
 追蹤 Issue 全 repo 只有一張（標籤＋固定標題）：有無主紅才開或重開；內容指紋沒變不更新；
-清單空、沒有重跑在途、且內文列過的每支 run 都有綠證據（`greenproof`）才關閉。末行 `CI_CLOUD_GUARD=<ok|open|pending|unknown> …`。
+清單空、沒有重跑在途、且內文列過的每支 run 都有綠證據（`greenproof`）才關閉。
+末行 `CI_CLOUD_GUARD=<ok|open|pending|unknown> …`。
 """
 
 from __future__ import annotations
@@ -100,7 +101,7 @@ def _scan(runs: list[dict], reds: list[dict], fixed: dict[int, str], *, run: Run
         batch = [queue[x.workflow].pop(0) for x in got
                  if x.action == "rerun-failed" and queue.get(x.workflow)]
     failed = {x.run for x in done if x.action == "rerun-failed"}
-    pending = {x.run for x in done if x.action in (*_ACTED, *_WAITING)}
+    pending = {x.run for x in done if x.action != "escalated"}
     pending |= {x.run for x in probe if x.action in _WAITING}
     return done, pending - failed
 

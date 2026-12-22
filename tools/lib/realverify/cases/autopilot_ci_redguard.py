@@ -43,6 +43,8 @@ def _issue(argv):
         issues.append({"number": len(issues) + 1, "state": "OPEN", "title": argv[argv.index("--title") + 1], "body": argv[argv.index("--body") + 1]})
     elif verb == "edit":
         issues[int(argv[3]) - 1]["body"] = argv[argv.index("--body") + 1]
+    elif verb == "comment":
+        issues[int(argv[3]) - 1].setdefault("comments", []).append({"body": argv[argv.index("--body") + 1]})
     elif verb:
         issues[int(argv[3]) - 1]["state"] = "OPEN" if verb == "reopen" else "CLOSED"
     json.dump(issues, open(store, "w", encoding="utf-8"))
@@ -133,7 +135,7 @@ class _World:
         return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else []
 
     def writes(self) -> list[str]:
-        verbs = ("gh run rerun", "gh workflow run", "gh issue create", "gh issue edit", "gh issue close", "gh issue reopen")
+        verbs = ("gh run rerun", "gh workflow run", "gh issue create", "gh issue edit", "gh issue close", "gh issue reopen", "gh issue comment")
         return [v for v in verbs for _ in self.gh_lines(v)]
 
     def trace_rows(self) -> list[dict]:
@@ -264,7 +266,7 @@ def ci28_cloud_guard_single_issue_open_quiet_close(ctx: CaseContext) -> None:
     """E2E-CI-28：真缺陷紅（attempt 2 仍紅）⇒ 開唯一追蹤 Issue；再跑同一事實 ⇒ 零寫入（不洗版）；attempt 3 轉綠 ⇒ 關閉同一張。"""
     w = _World()
     try:
-        jobs = {"7:1": [_bad_job(71)], "7:2": [_bad_job(72)]}
+        jobs = {"7:1": [_bad_job(71)], "7:2": [_bad_job(72)], "7:3": [{**_bad_job(73), "conclusion": "success"}]}
         w.write_spec(runs=[w.run(7, _sha("a"), "failure", 3, att=2)], jobs=jobs)
         first = w.ci_wait("--cloud-guard")
         ctx.evidence(f"#1 rc={first.returncode} last={_last(first)}")
@@ -276,6 +278,7 @@ def ci28_cloud_guard_single_issue_open_quiet_close(ctx: CaseContext) -> None:
         w.write_spec(runs=[w.run(7, _sha("a"), "success", 3, att=3)], jobs=jobs)
         third = w.ci_wait("--cloud-guard")
         ctx.evidence(f"#3 last={_last(third)}")
+        ctx.check("flaky=1" in _last(third) and len(w.issues()[0].get("comments", [])) == 1, f"轉綠偶發應留一則：{w.issues()}")
         ctx.check("issue=closed" in _last(third) and [i["state"] for i in w.issues()] == ["CLOSED"], f"{_last(third)} {w.issues()}")
     finally:
         w.close()

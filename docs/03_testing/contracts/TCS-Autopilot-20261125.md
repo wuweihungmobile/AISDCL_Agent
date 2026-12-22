@@ -754,6 +754,7 @@
 | REQ-AP-CI-30 | 單一追蹤 Issue：無主紅才開；同一事實不寫；全轉綠關閉並附綠 run；再紅重開同一張；重跑在途不關 | AC-CI-30a（開／靜默）、AC-CI-30b（關／重開）：`CG::CloudGuardTest` |
 | REQ-AP-CI-31 | 紅燈不讓守護紅（rc 0）；讀寫 GitHub 失敗 rc 3、末行 `CI_CLOUD_GUARD=unknown`；workflow 清單涵蓋全部會在 main 產生 run 的 workflow | AC-CI-31a：`CG::CloudGuardTest`、`CG::GuardWorkflowLockTest` |
 | REQ-AP-CI-32 | SessionStart 燈號（無主紅／無／快取過期或缺＋背景 `--sweep`）；守護 6 小時無成功出聲；非真實 session 不出聲、不起子行程；稽核窗撈滿按紅結論補撈 | AC-CI-32a：`CG::BriefTest`、`CG::WindowFetchTest`、`CG::InProgressBoundaryTest` |
+| REQ-AP-CI-33 | 轉綠判準單一（`greenproof`）：非容量紅要同事件類別且同名 job success；母體只收本 repo 可觸發事件；關 Issue 要逐支綠證據；沒發出重跑者不算處理中；偶發在 Issue 留言 | AC-CI-33a：`CG::ReviewRegressionTest`、`CG::LocalUsesGitHubFactsTest` |
 
 | E2E（載具 `autopilot_ci_redguard.py`，真 `ci_wait.py` 子行程、gh 假後端） | 斷言 |
 |---|---|

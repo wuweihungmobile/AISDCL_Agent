@@ -251,7 +251,8 @@ def heal_main_reds(*, since_days: int, branch: str, dry_run: bool, run: Runner,
     if ledger is None:  # 併 GitHub 事實：雲端守護（或另一台機器）重跑過的不再重發
         ledger = capacity.RerunLedger()
         ledger.seed(facts.unrecorded(facts.facts_rows(reds, runs, run, now()), ledger.all_rows()))
-    rows = apply(reds, fixed_by_map(reds, runs, run, prover), run=run, ledger=ledger, now=now, say=emit,
+    fixed = fixed_by_map(reds, runs, run, prover)
+    rows = apply(reds, fixed, run=run, ledger=ledger, now=now, say=emit,
                  dry_run=dry_run)
     oir = load_oir(oi_root, now())
     flakes = flaky.register(
