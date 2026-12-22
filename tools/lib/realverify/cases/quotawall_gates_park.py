@@ -36,7 +36,7 @@ FIELDS = ("route", "sid", "primary_wake_at", "backup_fire_at", "next_run", "sent
 
 def _park(ctx: CaseContext, sb: Sandbox) -> tuple[dict, str]:
     """真 `park`（97％／reset＋120 分的判決 PARK、假 claude、租約）；排程名記上租約帳。回 (標記, 末行)。"""
-    r = ctl(sb, "park", "--session-id", sb.sid, "--why", "rv gates 主載具閘", park_quota=True)
+    r = ctl(sb, "park", "--session-id", sb.sid, "--note", "rv gates 主載具閘", park_quota=True)
     last = next((ln for ln in reversed(r.stdout.splitlines()) if ln.startswith("PARK_VERDICT=")), "")
     ctx.check(r.returncode == 0 and bool(last), f"park rc={r.returncode} {r.stdout[-300:]} {r.stderr[-400:]}")
     mk = read_marker(sb.sid, sb.root / "traces")

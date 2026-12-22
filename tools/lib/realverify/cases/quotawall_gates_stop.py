@@ -268,8 +268,14 @@ def rv_qw10(ctx: CaseContext) -> None:
     tr = write_transcript(sb, ctx_tokens=CTX)
     pkg = seal(ctx, sb)
     bad: list[str] = []
-    with t5(sb, lambda _n, _r: (200, dict(ORG_HEADERS), usage_payload(five_hour=(100.0 if time.time() < end else 10.0, max(0.1, (end - time.time()) / 60.0) if time.time() < end else 300)))) as stub:
-        end = time.time() + 30
+    zero = time.time()  # 同 RV-QW09 的時鐘手法：reset 釘在零點後 60 秒；150 秒起回 500 ⇒ 照原目標（reset＋2 分）resume
+
+    def responder(_n: int, _req: dict):
+        if time.time() - zero >= 150:
+            return 500, {}, None
+        return 200, dict(ORG_HEADERS), usage_payload(five_hour=(100.0, (zero + 60 - time.time()) / 60.0))
+
+    with t5(sb, responder) as stub:
         env = t5_sandbox_env(sb, stub, AUTOSDD_KEEPWARM_MIN_CTX_TOKENS="1000", CLAUDE_PROJECT_DIR=str(sb.root))
         t0 = time.time()
         r = subprocess.run([sys.executable, str(sb.root / "tools" / "sessionctl.py"), "keepwarm", "--sid", sb.sid, "--projects-dir", str(tr.parent),  # noqa: S603
