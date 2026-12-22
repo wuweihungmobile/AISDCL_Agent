@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -498,9 +499,41 @@ def spawn_stdlib_sleeper(seconds: float, **popen_kwargs) -> subprocess.Popen:
 
 
 def descendant_pids(root_pid: int) -> list[int]:
-    """`root_pid` 的後代 pid（Windows ToolHelp 快照；根已死也找得到孤兒）。非 Windows 回空表。"""
+    """`root_pid` 的後代 pid（根已死、handle 仍握著時也找得到孤兒）。非 Windows 回空表。"""
     if os.name != "nt":
         return []
+    import proc_identity  # noqa: PLC0415  # tools/lib 的單一身分實作
+
+    return tree_from_table(root_pid, _process_table(), proc_identity.created_filetime)
+
+
+def tree_from_table(root_pid: int, rows: list[tuple[int, int]], created_of) -> list[int]:
+    """由 `(pid, parent pid)` 快照收後代，只收建立時刻不早於父者（OI-20261210-020）。
+
+    Windows 的 parent pid 只是「建立當下的號碼」：父死後號碼被回收，先前的孤兒就會被算成
+    新行程的後代（全套高負載下 kill_process_tree 回報殘存 pid、甚至砍到無關行程）。子行程
+    不可能早於父行程出生；查不到子的建立時刻（已死／別人的行程）一律不收。
+    """
+    kids: dict[int, list[int]] = {}
+    for pid, parent in rows:
+        kids.setdefault(parent, []).append(pid)
+    found: list[int] = []
+    todo = [(root_pid, created_of(root_pid))]
+    while todo:
+        parent, born = todo.pop()
+        for kid in kids.get(parent, []):
+            if kid in found or kid == root_pid:
+                continue
+            kid_born = created_of(kid)
+            if kid_born is None or (born is not None and kid_born < born):
+                continue
+            found.append(kid)
+            todo.append((kid, kid_born))
+    return found
+
+
+def _process_table() -> list[tuple[int, int]]:
+    """Windows ToolHelp 快照：全部行程的 `(pid, parent pid)`。"""
     import ctypes  # noqa: PLC0415
     from ctypes import wintypes  # noqa: PLC0415
 
@@ -516,38 +549,37 @@ def descendant_pids(root_pid: int) -> list[int]:
     snap = api.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
     if snap in (None, wintypes.HANDLE(-1).value):
         return []
-    kids: dict[int, list[int]] = {}
+    rows: list[tuple[int, int]] = []
     try:
         entry = _Entry()
         entry.dwSize = ctypes.sizeof(_Entry)
         more = api.Process32FirstW(wintypes.HANDLE(snap), ctypes.byref(entry))
         while more:
-            kids.setdefault(entry.th32ParentProcessID, []).append(entry.th32ProcessID)
+            rows.append((entry.th32ProcessID, entry.th32ParentProcessID))
             more = api.Process32NextW(wintypes.HANDLE(snap), ctypes.byref(entry))
     finally:
         api.CloseHandle(wintypes.HANDLE(snap))
-    found: list[int] = []
-    todo = [root_pid]
-    while todo:
-        for kid in kids.get(todo.pop(), []):
-            if kid not in found and kid != root_pid:
-                found.append(kid)
-                todo.append(kid)
-    return found
+    return rows
 
 
 def kill_process_tree(proc: subprocess.Popen, *, timeout: float = HANG_GUARD_SECONDS) -> list[int]:
     """殺 `proc` 整棵行程樹並等本人與所有後代真的結束；回逾時仍活著的 pid（空表＝乾淨）。
-    Windows：先拍後代快照、`taskkill /T /F`、再以 `proc_identity.pid_alive` 逐一判活。"""
+    Windows：先拍後代快照、逐一砍驗過身分的 pid、再以 `proc_identity.pid_alive` 逐一判活。"""
     import proc_identity  # noqa: PLC0415  # tools/lib 的單一判活實作
 
     descendants = descendant_pids(proc.pid)
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],  # noqa: S603,S607
-                       capture_output=True, creationflags=_NO_WINDOW, check=False)
     try:
         proc.kill()
     except OSError:
         pass
+    if os.name == "nt":
+        # 根死後再拍一次（收掉快照後才生的子行程）；只砍驗過建立時刻的 pid——
+        # `taskkill /T` 只看 parent pid，pid 重用時會連無關行程一起砍
+        descendants += [p for p in descendant_pids(proc.pid) if p not in descendants]
+        for pid in descendants:
+            try:
+                os.kill(pid, signal.SIGTERM)  # Windows 上即 TerminateProcess
+            except OSError:
+                pass  # 已結束
     proc.wait(timeout=timeout)
     return survivors(descendants, proc_identity.pid_alive, ceiling=timeout)

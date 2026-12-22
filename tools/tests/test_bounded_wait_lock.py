@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 import _bounded_wait
+import _platform_helpers
 from _platform_helpers import spawn_stdlib_sleeper, stdlib_child_python
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -105,11 +106,11 @@ def unseeded_watch_classes(source: str) -> list[str]:
 
     沒種 ⇒ watch 去問真用量端點，本機五小時窗見底時立即結束 ⇒ 與程式無關的假紅。
     """
-    found = []
+    found, lines = [], source.splitlines()
     for node in ast.parse(source).body:
         if not isinstance(node, ast.ClassDef):
             continue
-        body = ast.get_source_segment(source, node) or ""
+        body = "\n".join(lines[node.lineno - 1:node.end_lineno])
         argv_has_watch = any(
             isinstance(n, ast.List)
             and any(isinstance(e, ast.Constant) and e.value == "watch" for e in n.elts)
@@ -197,6 +198,20 @@ class BoundedWaitBehaviourTest(unittest.TestCase):
     def test_without_psutil_only_the_ceiling_applies(self) -> None:
         with mock.patch.dict(sys.modules, {"psutil": None}):
             self.assertIsNone(_bounded_wait._tree_progress(1))
+
+
+class ProcessTreeIdentityTest(unittest.TestCase):
+    """OI-20261210-020：pid 重用不得把無關行程算進自己的行程樹（假行程表，確定性重現）。"""
+
+    def test_an_older_orphan_behind_a_reused_parent_pid_is_not_a_descendant(self) -> None:
+        # 100＝本測試開的根；200＝它的子；200 這個號碼先前屬於別人，其孤兒 300 仍記著 parent=200
+        rows = [(200, 100), (300, 200), (400, 200), (500, 100)]
+        born = {100: 1000, 200: 1100, 300: 50, 400: 1200, 500: None}
+        self.assertEqual(sorted(_platform_helpers.tree_from_table(100, rows, born.get)),
+                         [200, 400])
+
+    def test_orphans_of_an_already_reaped_root_are_still_found(self) -> None:
+        self.assertEqual(_platform_helpers.tree_from_table(7, [(8, 7)], {8: 5}.get), [8])
 
 
 if __name__ == "__main__":
