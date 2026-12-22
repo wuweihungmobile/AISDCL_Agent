@@ -387,10 +387,10 @@ class WatchRealProcessE2ETests(_Env):
         RealProcessSmoke._seed_low_quota(self)  # 真 watch 不得問真用量端點
         ctl = str(_ROOT / "tools" / "sessionctl.py")
         proc = subprocess.Popen(  # noqa: S603
-            [stdlib_child_python(), ctl, "watch", "--sid", SID, "--poll-sec", "60", "--projects-dir",
-             str(self.tmp / "proj")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(proc.wait)
-        self.addCleanup(proc.kill)
+            [stdlib_child_python(), ctl, "watch", "--sid", SID, "--poll-sec", "60",
+             "--projects-dir", str(self.tmp / "proj")],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (proc.kill(), proc.wait()))
         beat_dir = watch.heartbeat_path(SID, 1).parent
         cap, beats = time.monotonic() + 240, []  # 只防掛死：行程活著就等（全套滿載會逾 40 秒）
         while not beats and proc.poll() is None and time.monotonic() < cap:
