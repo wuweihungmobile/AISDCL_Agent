@@ -21,6 +21,8 @@ _TOOLS = _REPO_ROOT / "tools"
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
+from _bounded_wait import interpreter_startup_seconds  # noqa: E402
+
 from lib.sessionctl import roster  # noqa: E402
 
 ROOT = _TOOLS.parent
@@ -516,7 +518,9 @@ class HookParkTest(unittest.TestCase):
         env, slug = self._env(), _project(self)
         started = time.monotonic()
         first = _run_hook(_stop(slug), **env)
-        self.assertLess(time.monotonic() - started, 5.0 + 3.0)  # 子行程啟動也算進去，留裕度
+        elapsed = time.monotonic() - started
+        limit = 5.0 + 40 * interpreter_startup_seconds()  # 契約 5 秒＋此刻的行程啟動成本
+        self.assertLess(elapsed, limit)  # 時限即被測行為：AT-PK-35 牆鐘上限（按負載校正）
         self.assertEqual(first.returncode, 0, first.stderr)
         if schedule_backend.has_carrier():
             doc = json.loads(first.stdout)

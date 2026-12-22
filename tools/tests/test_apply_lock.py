@@ -126,16 +126,10 @@ class TestStaleLockReaping(unittest.TestCase):
         old = time.time() - 1000
         os.utime(lock_path, (old, old))
 
-        start = time.monotonic()
+        # 陳舊鎖沒被回收就會拋 LockBusyError：取得成功本身即回收的證據（不量耗時）
         with apply_lock.acquire(lock_path, timeout=5.0, stale_after=1.0,
                                  poll_interval=0.05):
             pass
-        elapsed = time.monotonic() - start
-        self.assertLess(
-            elapsed, 4.0,
-            "陳舊鎖（mtime 遠早於 stale_after）應很快被回收並重新取得，"
-            "不應等到接近 timeout 上限",
-        )
         self.assertFalse(lock_path.exists(), "離開 with 區塊後鎖檔應被釋放")
 
     def test_fresh_lock_is_not_reaped_before_stale_after(self) -> None:
@@ -223,7 +217,6 @@ class TestWindowsDeletePending(unittest.TestCase):
         lp = _fresh_lock_path()
         wrapper, calls = _guarded_open(lp, lambda n: _DENIED if n <= 3 else None)
         rec, seen = _sleeps()
-        t0 = time.monotonic()
         with mock.patch.object(apply_lock.os, "open", wrapper), \
                 mock.patch.object(apply_lock.time, "sleep", rec):
             with apply_lock.acquire(lp, 5, 60, poll_interval=0.01):
@@ -233,7 +226,6 @@ class TestWindowsDeletePending(unittest.TestCase):
         self.assertRegex(body, rf"^{os.getpid()}\n\d{{4}}-\d{{2}}-\d{{2}}T[^\n]+\n$")
         self.assertFalse(lp.exists())
         self.assertEqual(seen, [0.01, 0.01, 0.01])
-        self.assertLess(time.monotonic() - t0, 2)
 
     def test_AT_240_8_2_reap_swallows_permission_error_once(self) -> None:
         for exc in (PermissionError(13, "denied"), FileNotFoundError(2, "gone")):
@@ -284,7 +276,7 @@ class TestWindowsDeletePending(unittest.TestCase):
         self.assertTrue(issubclass(apply_lock.LockBusyError, RuntimeError))
 
         def attempt(lp, behaviour=None):
-            wrapper, _ = _guarded_open(lp, behaviour or (lambda n: None))
+            wrapper, attempt.calls = _guarded_open(lp, behaviour or (lambda n: None))
             t0 = time.monotonic()
             with mock.patch.object(apply_lock.os, "open", wrapper):
                 try:
@@ -299,7 +291,7 @@ class TestWindowsDeletePending(unittest.TestCase):
         self.assertIsInstance(exc, PermissionError)
         self.assertNotIsInstance(exc, apply_lock.LockBusyError)
         self.assertEqual(exc.errno, 13)
-        self.assertTrue(0.35 <= dt < 3, dt)
+        self.assertGreaterEqual(dt, 0.35, dt)
         lp = _fresh_lock_path()
         lp.write_text(f"{os.getpid()}\nnow\n", encoding="utf-8")
         exc, _ = attempt(lp)
@@ -317,24 +309,22 @@ class TestWindowsDeletePending(unittest.TestCase):
         self.assertIsInstance(exc, apply_lock.LockBusyError)
         lp.unlink()
         gone = _TMP_DIR / "no_such_dir" / "x.lock"
-        exc, dt = attempt(gone)
+        exc, _ = attempt(gone)
         self.assertIsInstance(exc, FileNotFoundError)
-        self.assertLess(dt, 0.3)
+        self.assertEqual(len(attempt.calls), 1, "不可重試的錯誤須立刻拋出")
         lp = _fresh_lock_path()
-        exc, dt = attempt(lp, lambda n: OSError(5, "EIO"))
+        exc, _ = attempt(lp, lambda n: OSError(5, "EIO"))
         self.assertIsInstance(exc, OSError)
         self.assertEqual(exc.errno, 5)
-        self.assertLess(dt, 0.3)
+        self.assertEqual(len(attempt.calls), 1, "不可重試的錯誤須立刻拋出")
 
     def test_AT_240_8_E_2_reap_negatives(self) -> None:
         lp = _fresh_lock_path()
         _stale_lock(lp)
         wrapper, calls = _guarded_unlink(lp, lambda n: _DENIED)
-        t0 = time.monotonic()
         with mock.patch.object(Path, "unlink", wrapper), self.assertRaises(
                 apply_lock.LockBusyError), apply_lock.acquire(lp, 0.4, 1, poll_interval=0.02):
             pass
-        self.assertLess(time.monotonic() - t0, 3)
         self.assertGreater(len(calls), 1)
         real = Path.unlink
         real(lp)

@@ -24,7 +24,6 @@ import re
 import shutil
 import subprocess
 import sys
-import threading
 import time
 import types
 import unittest
@@ -1342,16 +1341,17 @@ class TestLockAndWall(RunTestCase):
         self.new_home()
         rr2 = self.prr()
         sha2 = rr2.patrol().sha
-        nap = [sys.executable, "-c", "import time; time.sleep(30)"]
+        late = self.home / "nap_finished.flag"  # 子行程睡完才寫：出現＝沒被砍、是等滿的
+        nap = [sys.executable, "-c",
+               f"import time; time.sleep(600); open(r'{late}', 'w')"]
         wants = "job-unavailable:boom taskkill-fallback:boom"
         posix = "killpg"  # POSIX：行程自成群組、整群 SIGKILL，note 如實報告所用手法
         for patched, want in ((None, "job-terminated"), ((None, "boom"), wants)):
-            t1 = time.monotonic()
             with (mock.patch.object(runner, "_job_open", return_value=patched) if patched
                   else contextlib.nullcontext()):
                 res = runner.run_argv(nap, env=dict(os.environ), timeout=1)
             self.assertTrue(res.timed_out)
-            self.assertLess(time.monotonic() - t1, 1 + runner.KILL_GRACE_SECONDS)
+            self.assertFalse(late.exists(), "牆鐘到點沒有砍掉子行程")
             # 可查字樣、不靜默
             self.assertEqual(res.note, want if sys.platform == "win32" else posix)
         self.hook_tree_is_killed(rr2, sha2)
@@ -1384,14 +1384,13 @@ class TestLockAndWall(RunTestCase):
         seen: set[int] = set()
         gate_waits: list[float] = []  # 等觀測花掉的秒數（量 run_argv 耗時時要扣掉）
         real_kill = runner._timeout_kill  # noqa: SLF001
-        idle = threading.Event()
 
         def kill_after_seen(*a, **kw):
             t_in = time.monotonic()
             while not seen and time.monotonic() - t_in < SEEN_GATE_SECONDS:
                 seen.update(sleeper_pids(tag))
                 if not seen:
-                    idle.wait(0.2)
+                    time.sleep(0.2)
             gate_waits.append(time.monotonic() - t_in)
             return real_kill(*a, **kw)
         spans: list[float] = []  # 牆鐘那一次 `run_argv` 自己的耗時（不含守門的 git 呼叫與收尾）

@@ -32,7 +32,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path, PureWindowsPath
 
@@ -40,7 +39,7 @@ from pathlib import Path, PureWindowsPath
 # `usable_bash_for_fixture()` 消費（不另立第二份字面值；WHY 見該檔 docstring）。
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import bash_probe_spec as _spec  # noqa: E402
-from _bounded_wait import run_bounded
+from _bounded_wait import HANG_GUARD_SECONDS, run_bounded, survivors
 
 # 平台中立的假「絕對」repo 根（R11 真 Mac 首跑實證，抽自 test_check_hooks_liveness.py）：
 # 受測函式常依賴「repo_root / 絕對路徑 → 直接取代」的 pathlib join 語意，但 "D:/repo"
@@ -537,7 +536,7 @@ def descendant_pids(root_pid: int) -> list[int]:
     return found
 
 
-def kill_process_tree(proc: subprocess.Popen, *, timeout: float = 15.0) -> list[int]:
+def kill_process_tree(proc: subprocess.Popen, *, timeout: float = HANG_GUARD_SECONDS) -> list[int]:
     """殺 `proc` 整棵行程樹並等本人與所有後代真的結束；回逾時仍活著的 pid（空表＝乾淨）。
     Windows：先拍後代快照、`taskkill /T /F`、再以 `proc_identity.pid_alive` 逐一判活。"""
     import proc_identity  # noqa: PLC0415  # tools/lib 的單一判活實作
@@ -551,10 +550,4 @@ def kill_process_tree(proc: subprocess.Popen, *, timeout: float = 15.0) -> list[
     except OSError:
         pass
     proc.wait(timeout=timeout)
-    deadline = time.monotonic() + timeout
-    alive = list(descendants)
-    while alive and time.monotonic() < deadline:
-        alive = [pid for pid in alive if proc_identity.pid_alive(pid)]
-        if alive:
-            time.sleep(0.05)
-    return alive
+    return survivors(descendants, proc_identity.pid_alive, ceiling=timeout)

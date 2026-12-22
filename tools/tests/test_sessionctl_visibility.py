@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -24,6 +25,7 @@ sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
 
 import sandbox_scope  # noqa: E402
+from _bounded_wait import HANG_GUARD_SECONDS  # noqa: E402
 
 import statusline_context_feed as feed  # noqa: E402
 from lib.sessionctl import (  # noqa: E402
@@ -279,13 +281,16 @@ class SegmentCacheTest(_Fence):
         def boom(_s: str, _p) -> str:
             raise RuntimeError("x")
 
+        release, finished = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
         def slow(_s: str, _p) -> str:
-            time.sleep(0.6)
+            release.wait(HANG_GUARD_SECONDS)
+            finished.set()
             return "ctl: late"
         self.assertEqual(controlfacts.segment(SID, None, compute=boom), "")
-        started = time.monotonic()
         self.assertEqual(controlfacts.segment(SID, None, compute=slow, timeout=0.05), "")
-        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertFalse(finished.is_set(), "逾時須立刻返回，不得等 compute 做完")
         # 例外／逾時都沒有寫快取：換一個正常 compute 立刻拿到值
         self.assertEqual(controlfacts.segment(SID, None, compute=lambda _s, _p: "ctl: sealed"),
                          "ctl: sealed")

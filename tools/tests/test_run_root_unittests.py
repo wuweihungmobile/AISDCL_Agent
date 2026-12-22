@@ -42,6 +42,7 @@ import console_orphan_census  # noqa: E402
 import pace_contract  # noqa: E402  # DEF-200-444：TempFenceTest 的字面相等鎖對端
 import quota_meter  # noqa: E402  # DEF-200-445：圍籬要隔離的快取目錄變數名 SSOT
 import unattended_authz  # noqa: E402  # DEF-200-574：runner 姿態圍籬 `posture_fence` 的家
+from _bounded_wait import join_bounded  # noqa: E402
 
 #: DEF-200-170：刻意取 **runner 手上的那一個** module 物件。`tools/lib` 同時也在 `sys.path`
 #: 上（runner 自己插的），改寫成 `from lib import min_tests_margin` 會拿到**第二個副本**，
@@ -4580,7 +4581,7 @@ class ParallelShardSigtermIgnoredOffMainThreadTest(unittest.TestCase):
 
         t = threading.Thread(target=_call)
         t.start()
-        t.join(timeout=10)
+        join_bounded(t)
         self.assertIn("result", result_holder, "非主執行緒呼叫不該因 ValueError 而整段沒完成")
 
 

@@ -6702,12 +6702,12 @@ class TestStrayVenvScan(DevStartTestCase):
         venv），只釘「相對同樹原生 os.walk 的倍數」：絕對秒數隨 repo 內 agent worktree 數與
         機器負載漂移（實測 59k 目錄、單跑 3.6 s、並行全套 8.8 s），倍數兩者皆不隨之變
         （實測 1.7 倍；上界 8 倍＋0.5 s 抓演算法暴衝；2026-09-15 基準：約 6370 目錄、0.18 秒）。"""
-        base_start = time.perf_counter()
+        base_start = time.thread_time()  # 本執行緒 CPU 時間：機器忙不算本程式慢
         sum(1 for _ in os.walk(dev_start.ROOT))
-        base = time.perf_counter() - base_start
-        start = time.perf_counter()
+        base = time.thread_time() - base_start
+        start = time.thread_time()
         self.stray_venv.find_stray_venvs(dev_start.ROOT)
-        elapsed = time.perf_counter() - start
+        elapsed = time.thread_time() - start
         self.assertLess(elapsed, 8 * base + 0.5, f"find_stray_venvs {elapsed:.2f}s/基準{base:.2f}s")
 
     def test_cli_main_returns_zero_on_clean_repo(self) -> None:

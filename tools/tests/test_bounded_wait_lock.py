@@ -23,6 +23,8 @@ MARKER = "# 時限即被測行為："
 RUN_FLOOR_SECONDS = 60
 DEADLINE_CEILING_SECONDS = 600
 _CLOCKS = ("time.monotonic()", "time.time()", "time.perf_counter()")
+_SPAWNS = ("Popen(", "subprocess.run(", "run_bounded(")
+_QUOTA_SEEDS = ("_seed_low_quota", "calm_quota_env", "write_cache")
 
 
 def _number(node: ast.AST | None) -> float | None:
@@ -73,8 +75,10 @@ def _scope_problems(func: ast.AST) -> list[tuple[ast.AST, str]]:
         if isinstance(node, ast.While) and _clock_in(node.test, set()):
             fixed = any(isinstance(n, ast.Name) and n.id in deadlines
                         for n in ast.walk(node.test))
-            text = ast.unparse(node.test)
-            since = " - " in text and any(_number(n) is not None for n in ast.walk(node.test))
+            since = any(
+                isinstance(n, ast.Compare) and isinstance(n.left, ast.BinOp)
+                and isinstance(n.left.op, ast.Sub) and _number(n.comparators[0]) is not None
+                for n in ast.walk(node.test))
             if fixed or since:
                 found.append((node, "固定期限輪詢迴圈：改用 _bounded_wait.wait_until"))
         elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
@@ -94,6 +98,39 @@ def scan(source: str) -> list[tuple[int, str]]:
             found += _scope_problems(func)
     return sorted({(node.lineno, why) for node, why in found
                    if not any(MARKER in ln for ln in lines[node.lineno - 1:node.end_lineno])})
+
+
+def unseeded_watch_classes(source: str) -> list[str]:
+    """起真 `sessionctl watch` 子行程卻沒種「低額度快取」的測試類別。
+
+    沒種 ⇒ watch 去問真用量端點，本機五小時窗見底時立即結束 ⇒ 與程式無關的假紅。
+    """
+    found = []
+    for node in ast.parse(source).body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        body = ast.get_source_segment(source, node) or ""
+        argv_has_watch = any(
+            isinstance(n, ast.List)
+            and any(isinstance(e, ast.Constant) and e.value == "watch" for e in n.elts)
+            for n in ast.walk(node))
+        if (argv_has_watch and any(s in body for s in _SPAWNS)
+                and not any(seed in body for seed in _QUOTA_SEEDS)):
+            found.append(node.name)
+    return found
+
+
+class RealWatchQuotaSeedLockTest(unittest.TestCase):
+    def test_every_real_watch_process_is_given_a_seeded_quota_cache(self) -> None:
+        offenders = [f"{path.name}::{name}" for path in sorted(TESTS_DIR.glob("test_*.py"))
+                     if path != Path(__file__).resolve()
+                     for name in unseeded_watch_classes(path.read_text(encoding="utf-8"))]
+        self.assertEqual(offenders, [], "真 watch 會問真端點；比照 RealProcessSmoke._seed_low_quota")
+
+    def test_the_seed_scanner_has_teeth(self) -> None:
+        bad = 'class T:\n def t(self):\n  subprocess.Popen([ctl, "watch"])\n'
+        self.assertEqual(unseeded_watch_classes(bad), ["T"])
+        self.assertEqual(unseeded_watch_classes(bad + "  self._seed_low_quota()\n"), [])
 
 
 class FixedDeadlineLockTest(unittest.TestCase):

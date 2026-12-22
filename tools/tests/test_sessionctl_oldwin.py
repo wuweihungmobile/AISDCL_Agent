@@ -968,7 +968,7 @@ class R217RealProcessTreeTest(unittest.TestCase):
     def _reap(proc) -> None:
         from _platform_helpers import kill_process_tree  # noqa: PLC0415
 
-        kill_process_tree(proc, timeout=10)  # 只砍自己開的 pid 的樹，並等後代真的結束
+        kill_process_tree(proc)  # 只砍自己開的 pid 的樹，並等後代真的結束
         proc.stdout.close()
 
     def test_a_real_tree_dies_leaf_first_and_a_bystander_survives(self) -> None:

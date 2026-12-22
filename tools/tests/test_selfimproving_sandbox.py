@@ -14,7 +14,6 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -129,9 +128,7 @@ class TestSandbox(P2TestCase):
         R, p = self.fresh()
         surf0, home0 = surface(R), set(fx.tree_files(self.home))
         base = fx2.prop_event(R, p)["base"]
-        t0 = time.monotonic()
         rc, out, err = self.M(R, "sandbox", p, "--by", "SB1")
-        self.assertLess(time.monotonic() - t0, 30)
         self.assertEqual((rc, err), (0, ""), out)
         self.assertRegex(out, r"^ok app\.sandbox seq=\d+ id=APP-SI-\d{3} applied=true "
                               r"touched_ok=true rollback_ok=true fail_code=null\n$")

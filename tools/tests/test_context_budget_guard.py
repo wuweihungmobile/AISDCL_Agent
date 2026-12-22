@@ -69,7 +69,13 @@ import quota_policy  # noqa: E402  # R82：門檻／階梯的唯一的家，本�
 import schedule_backend as sb  # noqa: E402  # R83：取證指引的家（見 halt 訊息接線鎖）
 import sdd_latest  # noqa: E402  # DEF-200-275 第七輪 D28：現查 AISDLC_SDD LATEST，不寫死版號
 import sentinel_lifecycle  # noqa: E402  # R82／HELM-02：哨兵生命週期判準
-from _bounded_wait import communicate_bounded, run_bounded, wait_for_exit, wait_until  # noqa: E402
+from _bounded_wait import (  # noqa: E402
+    communicate_bounded,
+    interpreter_startup_seconds,
+    run_bounded,
+    wait_for_exit,
+    wait_until,
+)
 from _ps_engine import production_engine  # noqa: E402  # R60 E-A-03：5.1 優先（DEF-101-509 判準）
 
 from lib.sessionctl import handoff as HANDOFF  # noqa: E402  # FLK2：FRESH 路交接包的模組圍籬
@@ -2334,7 +2340,7 @@ def _wait_for(path: Path, seconds: float | None = None) -> bool:
     if seconds is None:  # 正向：等事件本身（有界事件等待）
         return bool(wait_until(path.is_file, f"出現 {path.name}", interval=0.1))
     end = time.monotonic() + seconds  # 負向觀察窗：太短只會假綠，不會假紅
-    while time.monotonic() < end:
+    while time.monotonic() < end:  # 時限即被測行為：負向觀察窗
         if path.is_file():
             return True
         time.sleep(0.1)
@@ -2349,6 +2355,12 @@ def _wait_for(path: Path, seconds: float | None = None) -> bool:
 _SENTINEL_ARM_WAIT_S = 30.0
 _SENTINEL_NO_ARM_WAIT_S = 8.0
 _SENTINEL_SPAWN_SAFETY_FACTOR = 3.0
+
+
+@functools.cache
+def _no_arm_window() -> float:
+    """負向觀察窗：下限 `_SENTINEL_NO_ARM_WAIT_S`，機器忙時隨直譯器啟動基準放大。"""
+    return max(_SENTINEL_NO_ARM_WAIT_S, 40 * interpreter_startup_seconds())
 
 
 class _StatefulFakeSchedulerBackend:
@@ -2848,7 +2860,7 @@ class SentinelWiringTest(unittest.TestCase):
         proc = self._sessionstart(self._fake_repo(marker))
         self.assertEqual((proc.returncode, proc.stderr), (0, ""),
                          "SessionStart 這一支必須恆靜默、恆 exit 0")
-        self.assertFalse(_wait_for(marker, _SENTINEL_NO_ARM_WAIT_S),
+        self.assertFalse(_wait_for(marker, _no_arm_window()),
                          "SessionStart 又在武裝了 ⇒ 每一支短命探針都會留一支排程")
 
     def test_sessionstart_stays_silent_with_a_leftover_handoff_in_the_ambient_env(self) -> None:
@@ -2880,10 +2892,10 @@ class SentinelWiringTest(unittest.TestCase):
         # DEF-200-257 動態方向鎖：負向等待窗必須吃得下實測 spawn 延遲（含安全係數），
         # 否則同類別三支負向斷言都可能在武裝真的發生之前就先宣告「沒武裝」。
         spawn_latency = time.monotonic() - started
-        self.assertLessEqual(
-            spawn_latency * _SENTINEL_SPAWN_SAFETY_FACTOR, _SENTINEL_NO_ARM_WAIT_S,
+        self.assertLessEqual(  # 時限即被測行為：觀察窗已按負載校正，本條釘「窗吃得下 spawn 延遲」
+            spawn_latency * _SENTINEL_SPAWN_SAFETY_FACTOR, _no_arm_window(),
             f"正向 spawn 實測 {spawn_latency:.2f}s × {_SENTINEL_SPAWN_SAFETY_FACTOR} 已超過"
-            f"負向等待窗 {_SENTINEL_NO_ARM_WAIT_S}s ⇒ 三支負向斷言此刻可能是假綠")
+            f"負向等待窗 {_no_arm_window():.1f}s ⇒ 三支負向斷言此刻可能是假綠")
         argv = json.loads(marker.read_text(encoding="utf-8"))
         self.assertIn("--arm-sentinel", argv)
         self.assertIn("--transcript", argv)
@@ -2896,7 +2908,7 @@ class SentinelWiringTest(unittest.TestCase):
         marker = self.tmp / "argv_short.json"
         live = _transcript(self.tmp, "short.jsonl", 2, 12.0)
         self.assertEqual(self._posttooluse(self._fake_repo(marker), live).returncode, 0)
-        self.assertFalse(_wait_for(marker, _SENTINEL_NO_ARM_WAIT_S), "短命 session 仍然被武裝了")
+        self.assertFalse(_wait_for(marker, _no_arm_window()), "短命 session 仍然被武裝了")
 
     def test_the_off_switch_really_stops_it(self) -> None:
         """人的逃生口。與 context 阻斷那一個刻意分開：兩者關掉的是不同的東西。
@@ -2911,7 +2923,7 @@ class SentinelWiringTest(unittest.TestCase):
         proc = self._posttooluse(self._fake_repo(marker), live,
                                  {"AUTOSDD_SENTINEL_OFF": "1"})
         self.assertEqual(proc.returncode, 0)
-        self.assertFalse(_wait_for(marker, _SENTINEL_NO_ARM_WAIT_S), "逃生口沒有真的擋住武裝")
+        self.assertFalse(_wait_for(marker, _no_arm_window()), "逃生口沒有真的擋住武裝")
 
     def test_the_wait_windows_are_ordered(self) -> None:
         """DEF-200-257 靜態方向鎖：負向窗 < 正向窗，且兩者皆為正數——四個站點共用同一對

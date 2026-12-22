@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -126,6 +127,32 @@ def wait_until(predicate: Callable[[], object], what: str, *,
         if time.monotonic() > deadline:
             raise AssertionError(f"超過絕對上限 {ceiling:.0f} 秒仍未出現：{what}")
         time.sleep(interval)
+
+
+def survivors(pids, is_alive: Callable[[int], bool], *,
+              ceiling: float = HANG_GUARD_SECONDS) -> list[int]:
+    """等 `pids` 全數死亡；回到上限仍活著者（空表＝乾淨）。砍行程是非同步的，忙碌時要好幾秒。"""
+    alive = list(pids)
+
+    def all_dead() -> bool:
+        alive[:] = [pid for pid in alive if is_alive(pid)]
+        return not alive
+
+    try:
+        wait_until(all_dead, f"pid 全數結束 {alive}", ceiling=ceiling)
+    except AssertionError:
+        pass
+    return alive
+
+
+_BASELINE_ARGV = ("-c", "import json, subprocess")
+
+
+def interpreter_startup_seconds() -> float:
+    """本機此刻起一支空直譯器要幾秒——效能／觀察窗斷言的負載校正基準（忙碌時兩邊一起變慢）。"""
+    started = time.monotonic()
+    subprocess.run([sys.executable, *_BASELINE_ARGV], check=True, capture_output=True)
+    return time.monotonic() - started
 
 
 def join_bounded(*threads: threading.Thread, ceiling: float = HANG_GUARD_SECONDS) -> None:

@@ -808,7 +808,7 @@ class TestEventLedger(SiTestCase):
         ledger.unlink()
         code = (
             "import sys\nsys.path.insert(0, sys.argv[1])\nimport selfimproving\n"
-            "from selfimproving import evwrite\nevwrite.LOCK_TIMEOUT_SECONDS = 900\n"
+            "from lib.selfimproving import evwrite\nevwrite.LOCK_TIMEOUT_SECONDS = 900\n"
             "rcs = [selfimproving.main(['attr','--type','root','--by','SA','--obs',sys.argv[3],"
             "'--item','DOC=docs/06_quality/','--root-cause','docs/stale-note','--repo',"
             "sys.argv[2]]) for _ in range(10)]\nsys.exit(0 if all(r == 0 for r in rcs) else 1)\n"

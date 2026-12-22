@@ -30,6 +30,8 @@ TOOLS = Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 
+from _bounded_wait import HANG_GUARD_SECONDS  # noqa: E402
+
 import selfimproving  # noqa: E402
 from lib.selfimproving import git as _si_git  # noqa: E402
 from lib.selfimproving import sources as si_sources  # noqa: E402
@@ -1374,7 +1376,7 @@ class Srv:
             route = self.routes.get(h.path) or (404, {}, b"")  # 未登記路徑＝404 空本文
             status, headers, body, opts = (*route[:3], route[3] if len(route) > 3 else {})
             if opts.get("hold") is not None:
-                opts["hold"].wait(30)
+                opts["hold"].wait(HANG_GUARD_SECONDS)
             if opts.get("delay"):
                 threading.Event().wait(opts["delay"])
             if opts.get("raw") is not None:  # 狀態列、標頭、本文全由 raw 逐項寫出；close 可打斷停頓
@@ -1395,12 +1397,12 @@ class Srv:
                     done = True
             h.end_headers()
             if opts.get("stall"):  # 送完標頭後不送本文，等伺服器關閉
-                self.closing.wait(30)
+                self.closing.wait(HANG_GUARD_SECONDS)
             elif opts.get("drip"):  # 每 0.5 秒滴 1 個位元組，直到本文送完或伺服器關閉
                 for i in range(len(body)):
                     h.wfile.write(body[i:i + 1])
                     h.wfile.flush()
-                    if self.closing.wait(0.5):
+                    if self.closing.wait(0.5):  # 時限即被測行為：滴流節拍（刻意慢送），不是在等誰完成
                         break
             else:
                 h.wfile.write(body)

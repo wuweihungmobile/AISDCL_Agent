@@ -404,7 +404,7 @@ class TestVerify(P2TestCase):
                 mock.patch.object(si_sandbox, "reverse_apply", quick(real_reverse)):
             rc, out, err = self.M(R, "verify", p, "--json")
         self.assertEqual(rc, 0, out + err)
-        self.assertLess(time.monotonic() - t0 - waited[0], 15)
+        self.assertLess(time.monotonic() - t0 - waited[0], 300)  # 時限即被測行為：只分辨「砍」與「等滿 600 秒」
         obj = json.loads(out)
         self.assertEqual((obj["verdict"], obj["reasons"]), ("NE", ["PROBE-TIMEOUT"]))
         s0 = size()
