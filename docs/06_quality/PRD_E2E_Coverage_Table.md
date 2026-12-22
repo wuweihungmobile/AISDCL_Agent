@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 320（normal 316、例外 4）｜**未覆蓋 0**｜**未 PASS 119**｜PASS 197
+條目 327（normal 323、例外 4）｜**未覆蓋 0**｜**未 PASS 119**｜PASS 204
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -480,6 +480,13 @@
 | REQ-QW-79 | TCS-QuotaWall REQ-QW-79（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW36 | 2026-12-16T21:47:37Z RV-QW36 | pass | PASS |
 | REQ-QW-80 | TCS-QuotaWall REQ-QW-80（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW35 | — | 無有效帳列 | 未PASS |
 | REQ-QW-81 | TCS-QuotaWall REQ-QW-81（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW35 | — | 無有效帳列 | 未PASS |
+| REQ-QW-90 | TCS-QuotaWall REQ-QW-90（PRD §16.6 2026-12-22 列） | RV-QW90 | 2026-12-22T16:50:42Z RV-QW90 | pass | PASS |
+| REQ-QW-91 | TCS-QuotaWall REQ-QW-91（PRD §16.6 2026-12-22 列） | RV-QW90 | 2026-12-22T16:50:42Z RV-QW90 | pass | PASS |
+| REQ-QW-92 | TCS-QuotaWall REQ-QW-92（PRD §16.6 2026-12-22 列） | RV-QW90 | 2026-12-22T16:50:42Z RV-QW90 | pass | PASS |
+| REQ-QW-93 | TCS-QuotaWall REQ-QW-93（PRD §16.6 2026-12-22 列） | RV-QW90 | 2026-12-22T16:50:42Z RV-QW90 | pass | PASS |
+| REQ-QW-94 | TCS-QuotaWall REQ-QW-94（PRD §16.6 2026-12-22 列） | RV-QW91 | 2026-12-22T16:56:40Z RV-QW91 | pass | PASS |
+| REQ-QW-95 | TCS-QuotaWall REQ-QW-95（PRD §16.6 2026-12-22 列） | RV-QW91 | 2026-12-22T16:56:40Z RV-QW91 | pass | PASS |
+| REQ-QW-96 | TCS-QuotaWall REQ-QW-96（PRD §16.6 2026-12-22 列） | RV-QW90 | 2026-12-22T16:50:42Z RV-QW90 | pass | PASS |
 | REQ-SE-01 | TCS-SideEffectIsolation REQ-SE-01（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-11-22T23:16:51Z RV-SE01 | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-SE16 | 2026-11-22T23:42:18Z RV-SE16 | pass |  |
 | REQ-SE-02 | TCS-SideEffectIsolation REQ-SE-02（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-11-22T23:16:51Z RV-SE01 | fail（帳列失敗案例欄含此案例） | 未PASS |
