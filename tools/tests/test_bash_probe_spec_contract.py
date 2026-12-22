@@ -24,6 +24,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bash_probe_spec as _spec  # noqa: E402
+from _bounded_wait import run_bounded
 from _platform_helpers import (  # noqa: E402
     path_honouring_bash_for_fixture,
     usable_bash_for_fixture,
@@ -166,10 +167,10 @@ class TestProbeCmdRealSubprocessBehavior(unittest.TestCase):
         self, path_env: str, bash: str | None = None
     ) -> subprocess.CompletedProcess:
         env = {"PATH": path_env}
-        return subprocess.run(
+        return run_bounded(
             [bash or _BASH, "-c", _spec.PROBE_CMD],
             capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=15, env=env,
+            errors="replace", env=env,
         )
 
     @_needs_path_honouring_bash
@@ -208,10 +209,10 @@ class TestBinBashLauncherSelfInjectsPathContract(unittest.TestCase):
         # PATH 最前面），rc 仍是 0。這正是既有兩支「拒絕」測試在 pwsh 下選到
         # 這款啟動器時失去鑑別力的根因（DEF-101-618(a)）。
         with tempfile.TemporaryDirectory(prefix="probe_no_coreutils_") as empty_dir:
-            result = subprocess.run(
+            result = run_bounded(
                 [_REAL_BIN_BASH, "-c", _spec.PROBE_CMD],
                 capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=15, env={"PATH": empty_dir},
+                errors="replace", env={"PATH": empty_dir},
             )
         self.assertEqual(
             result.returncode, 0,
@@ -224,10 +225,10 @@ class TestBinBashLauncherSelfInjectsPathContract(unittest.TestCase):
         # 手法 A：讓 bash 自己在內部執行 `export PATH=`，覆寫掉啟動器已完成的
         # 自我注入，此時 dirname 才真的找不到（確定性 rc != 0）。
         with tempfile.TemporaryDirectory(prefix="probe_no_coreutils_") as empty_dir:
-            result = subprocess.run(
+            result = run_bounded(
                 [_REAL_BIN_BASH, "-c", "export PATH= ; " + _spec.PROBE_CMD],
                 capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=15, env={"PATH": empty_dir},
+                errors="replace", env={"PATH": empty_dir},
             )
         self.assertNotEqual(
             result.returncode, 0,
@@ -274,10 +275,10 @@ class TestUsableBashRejectsCoreutilsLessBinBashClone(unittest.TestCase):
         # coreutils」。限縮成單一空目錄後，整條 PATH 都沒有真實 coreutils 可
         # 落回，才能確定性重現 rc=127。
         with tempfile.TemporaryDirectory(prefix="probe_no_coreutils_") as empty_dir:
-            result = subprocess.run(
+            result = run_bounded(
                 [self.broken_bash, "-c", _spec.PROBE_CMD],
                 capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=15, env={"PATH": empty_dir},
+                errors="replace", env={"PATH": empty_dir},
             )
         self.assertNotEqual(
             result.returncode, 0,
@@ -547,9 +548,9 @@ class TestWslStubIsNeverAcceptedAsRealBash(unittest.TestCase):
         """正控（鏡子自證）：先證明這支 stub 確實通過驗活——否則下一支測試會因為
         「驗活順手擋掉」而假綠，鎖到的就不是 System32 規則。"""
         stub = self._make_stub("harmless_dir")
-        proc = subprocess.run(
+        proc = run_bounded(
             [str(stub), "-c", _spec.PROBE_CMD],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
         lines = proc.stdout.splitlines()
         self.assertEqual(proc.returncode, 0, proc.stderr)

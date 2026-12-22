@@ -27,6 +27,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _bounded_wait import join_bounded
+
 from lib import apply_lock  # noqa: E402
 
 _TMP_DIR = Path(tempfile.mkdtemp(prefix="apply_lock_test_"))
@@ -83,7 +85,7 @@ class TestConcurrentAcquireIsMutuallyExclusive(unittest.TestCase):
 
         def worker(tid: int) -> None:
             try:
-                barrier.wait(timeout=5)
+                barrier.wait()
                 with apply_lock.acquire(lock_path, timeout=10.0, stale_after=300.0,
                                          poll_interval=0.01):
                     with events_guard:
@@ -97,9 +99,7 @@ class TestConcurrentAcquireIsMutuallyExclusive(unittest.TestCase):
         threads = [threading.Thread(target=worker, args=(tid,)) for tid in (0, 1)]
         for t in threads:
             t.start()
-        for t in threads:
-            t.join(timeout=15)
-        self.assertFalse(any(t.is_alive() for t in threads), "worker 逾時未完成")
+        join_bounded(*threads)
         self.assertEqual(errors, [], f"worker 執行緒內發生未預期例外：{errors}")
 
         spans: dict[int, dict[str, float]] = {}

@@ -53,6 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # 🔴 R80 S5-03：本檔原本自帶一份與另兩支鎖檔 AST 逐字相同的 `_usable_bash()`
 # （雜湊 `9797b0251822`），收斂至既有 SSOT。理由與量測見
 # `docs/06_quality/CrossPlatform_R80_Subtraction_Evidence.md` S5-03／S5-04 節。
+from _bounded_wait import run_bounded  # noqa: E402
 from _platform_helpers import usable_bash_for_fixture  # noqa: E402
 
 _AUTOCLAUDE_DIR = REPO_ROOT / "AutoClaude"
@@ -96,13 +97,12 @@ def _extract_bash_function() -> str:
 def _run_bash_seg_check(segment: str) -> tuple[int, str]:
     """實際執行 pre-commit 的 `_ntfs_seg_bad()`（動態抽取＋source），非靜態文字比對。"""
     func_src = _extract_bash_function()
-    proc = subprocess.run(
+    proc = run_bounded(
         [_BASH, "-c", f'{func_src}\n_ntfs_seg_bad "$1"', "check", segment],
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=10,
     )
     return proc.returncode, proc.stdout
 
@@ -170,10 +170,10 @@ _ORACLE_INTENTIONAL_STRICTER = {
 
 def _git_accepts_path(repo: Path, blob_sha: str, name: str) -> bool:
     """git（protectNTFS=true）願不願意把這個路徑放進 index。"""
-    proc = subprocess.run(
+    proc = run_bounded(
         ["git", "-C", str(repo), "update-index", "--add", "--cacheinfo",
          f"100644,{blob_sha},{name}"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     return proc.returncode == 0
 
@@ -185,14 +185,13 @@ def _build_oracle_repo(tmp: Path) -> tuple[Path, str] | None:
     repo = tmp / "oracle_repo"
     repo.mkdir(parents=True)
     for args in (("init", "-q"), ("config", "core.protectNTFS", "true")):
-        if subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                          timeout=30).returncode != 0:
+        if run_bounded(["git", "-C", str(repo), *args], capture_output=True).returncode != 0:
             return None
     payload = tmp / "payload.txt"
     payload.write_bytes(b"oracle")
-    got = subprocess.run(
+    got = run_bounded(
         ["git", "-C", str(repo), "hash-object", "-w", str(payload)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if got.returncode != 0 or not got.stdout.strip():
         return None

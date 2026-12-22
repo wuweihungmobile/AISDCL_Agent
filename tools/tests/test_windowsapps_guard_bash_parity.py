@@ -59,6 +59,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # 另一份則會安靜換下一個候選。也就是說「獨立重寫」在這裡沒有換到任何鑑別力，
 # 換到的是兩種不同的失敗模式，而且沒有任何一支測試在比對它們。
 # 量測見 `docs/06_quality/CrossPlatform_R80_Subtraction_Evidence.md` S5-03 節。
+from _bounded_wait import run_bounded  # noqa: E402
 from _platform_helpers import usable_bash_for_fixture as _bash_exe  # noqa: E402
 
 
@@ -461,9 +462,9 @@ class TestSharedGuardShellFunctionBehavior(unittest.TestCase):
         self.addCleanup(shutil.rmtree, wag_tmpdir, ignore_errors=True)
         env = dict(os.environ)
         env["TMPDIR"] = Path(wag_tmpdir).as_posix()
-        r = subprocess.run(
+        r = run_bounded(
             [_bash_exe(), "-c", script],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True,
             encoding="utf-8", errors="replace", env=env,
         )
         return r.returncode == 0
@@ -516,9 +517,9 @@ class TestPickRepoPythonBehavior(unittest.TestCase):
         env["TMPDIR"] = Path(wag_tmpdir).as_posix()
         if env_overrides:
             env.update(env_overrides)
-        r = subprocess.run(
+        r = run_bounded(
             [_bash_exe(), "-c", script],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True,
             encoding="utf-8", errors="replace", env=env,
         )
         return r.returncode, r.stdout, r.stderr

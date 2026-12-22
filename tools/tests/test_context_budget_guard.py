@@ -69,6 +69,7 @@ import quota_policy  # noqa: E402  # R82：門檻／階梯的唯一的家，本�
 import schedule_backend as sb  # noqa: E402  # R83：取證指引的家（見 halt 訊息接線鎖）
 import sdd_latest  # noqa: E402  # DEF-200-275 第七輪 D28：現查 AISDLC_SDD LATEST，不寫死版號
 import sentinel_lifecycle  # noqa: E402  # R82／HELM-02：哨兵生命週期判準
+from _bounded_wait import communicate_bounded, run_bounded, wait_for_exit, wait_until  # noqa: E402
 from _ps_engine import production_engine  # noqa: E402  # R60 E-A-03：5.1 優先（DEF-101-509 判準）
 
 from lib.sessionctl import handoff as HANDOFF  # noqa: E402  # FLK2：FRESH 路交接包的模組圍籬
@@ -2327,11 +2328,13 @@ def _sentinel_event(kind: str, text: str, stamp: str = "2026-08-07T00:44:01.000Z
     return {"kind": kind, "timestamp": stamp, "text": text}
 
 
-def _wait_for(path: Path, seconds: float) -> bool:
+def _wait_for(path: Path, seconds: float | None = None) -> bool:
     """等一個檔案出現；回「有沒有等到」。detached 子行程沒有可 join 的 handle，
     只能靠副作用取證——所以這裡輪詢而不是 `proc.wait()`（那是刻意的非同步）。"""
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
+    if seconds is None:  # 正向：等事件本身（有界事件等待）
+        return bool(wait_until(path.is_file, f"出現 {path.name}", interval=0.1))
+    end = time.monotonic() + seconds  # 負向觀察窗：太短只會假綠，不會假紅
+    while time.monotonic() < end:
         if path.is_file():
             return True
         time.sleep(0.1)
@@ -7007,13 +7010,8 @@ class NoWindowBehaviourTest(unittest.TestCase):
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=guard.NO_WINDOW)
         try:
-            deadline = time.time() + 30  # DEF-200-419：CI runner 冷啟動＋CIM 註冊曾 >10s
-            while not armed_out.is_file() and time.time() < deadline:
-                time.sleep(0.1)
-            self.assertTrue(
-                armed_out.is_file(),
-                "監看器 30 秒內沒有武裝——本測試本身建不起偵測條件，下面的"
-                "『0 筆事件』不能算數")
+            # 監看器沒武裝＝偵測條件建不起來，下面的「0 筆事件」不能算數（DEF-200-419）
+            wait_until(armed_out.is_file, "監看器武裝", producer=watch_proc, interval=0.1)
             cases = self._measure({"shipped": guard.NO_WINDOW, "none": 0})
             time.sleep(2)  # 讓監看器有時間把 WMI 事件寫進檔案（事件是非同步遞送的）
             self.assertIsNone(
@@ -7023,7 +7021,7 @@ class NoWindowBehaviourTest(unittest.TestCase):
         finally:
             try:
                 watch_proc.terminate()
-                watch_proc.wait(timeout=15)
+                wait_for_exit(watch_proc)
             except subprocess.TimeoutExpired:
                 watch_proc.kill()
         events = (events_out.read_text(encoding="utf-8").splitlines()
@@ -7142,11 +7140,8 @@ class PlannerCheckIsConsoleFreeTest(unittest.TestCase):
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=guard.NO_WINDOW)
         try:
-            deadline = time.time() + 10
-            while not armed_out.is_file() and time.time() < deadline:
-                time.sleep(0.1)
-            self.assertTrue(armed_out.is_file(),
-                            "監看器 10 秒內沒有武裝——本測試本身建不起偵測條件")
+            wait_until(armed_out.is_file, "監看器武裝（偵測條件前提）",
+                       producer=watch_proc, interval=0.1)
             proc = subprocess.run(
                 [str(pyw), str(_PLANNER), "--check", "--transcript", str(transcript)],
                 capture_output=True, encoding="utf-8", errors="replace", timeout=60,
@@ -7159,7 +7154,7 @@ class PlannerCheckIsConsoleFreeTest(unittest.TestCase):
         finally:
             try:
                 watch_proc.terminate()
-                watch_proc.wait(timeout=15)
+                wait_for_exit(watch_proc)
             except subprocess.TimeoutExpired:
                 watch_proc.kill()
         events = (events_out.read_text(encoding="utf-8").splitlines()
@@ -8743,21 +8738,21 @@ class SchedulerBackendNeverTouchesRealSchtasksTest(unittest.TestCase):
             self.skipTest("這台機器找不到 powershell，無法現查排程器")
 
         def _query() -> str:
-            proc = subprocess.run(
+            proc = run_bounded(
                 [probe, "-NoProfile", "-NonInteractive", "-Command",
                  "(Get-ScheduledTask -TaskName 'T-r95' -ErrorAction SilentlyContinue "
                  "| Measure-Object).Count"],
-                capture_output=True, text=True, timeout=30, check=False,
+                capture_output=True, text=True, check=False,
                 encoding="utf-8", errors="replace")
             return (proc.stdout or "").strip()
 
         # 開跑前先清場：不得讓上一輪殘留（若有——正是本鎖要防的那個洩漏）冒充成本輪
         # 修好的證據。清不掉（例如這台機器沒有 schtasks 寫入權限）就整支跳過，不假綠。
-        subprocess.run(
+        run_bounded(
             [probe, "-NoProfile", "-NonInteractive", "-Command",
              "Unregister-ScheduledTask -TaskName 'T-r95' -Confirm:$false "
              "-ErrorAction SilentlyContinue"],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True, text=True, check=False,
             encoding="utf-8", errors="replace")
         before = _query()
         if before != "0":
@@ -9805,7 +9800,7 @@ def _barrier_run(tmp: Path, job: str, target: str, procs: int, each: int = 1,
     running = [subprocess.Popen(argv, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, encoding="utf-8",
                                 errors="replace") for _ in range(procs)]
-    return [proc.communicate(timeout=180)[0].strip() for proc in running]
+    return [communicate_bounded(proc)[0].strip() for proc in running]
 
 
 class FanoutLedgerConcurrencyTest(unittest.TestCase):

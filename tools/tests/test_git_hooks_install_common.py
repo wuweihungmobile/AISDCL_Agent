@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # `test_windows_forbidden_filename_parity.py` **剝 docstring 後 AST 逐字相同**的
 # `_usable_bash()`（正規化雜湊皆 `9797b0251822`）。收斂理由與量測見
 # `docs/06_quality/CrossPlatform_R80_Subtraction_Evidence.md` S5-03／S5-04 節。
+from _bounded_wait import run_bounded  # noqa: E402
 from _platform_helpers import usable_bash_for_fixture  # noqa: E402
 from _ps_engine import any_engine_available, production_engine  # noqa: E402  # R60 E-A-03
 
@@ -135,11 +136,11 @@ class TestCliSmoke(unittest.TestCase):
     """對真實 repo（本檔所在 repo）跑 CLI 子指令，確認基本行為正常（唯讀操作）。"""
 
     def test_get_hooks_dir_prints_absolute_path_under_real_repo(self) -> None:
-        result = subprocess.run(
+        result = run_bounded(
             [sys.executable, str(_REPO_ROOT / "tools" / "git_hooks_install_common.py"),
              "get-hooks-dir"],
             cwd=str(_REPO_ROOT), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=10,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         printed = Path(result.stdout.strip())
@@ -148,11 +149,11 @@ class TestCliSmoke(unittest.TestCase):
 
     def test_check_installed_prints_cur_and_ok_lines(self) -> None:
         hooks_dir = str((_REPO_ROOT / "tools" / "git-hooks").resolve())
-        result = subprocess.run(
+        result = run_bounded(
             [sys.executable, str(_REPO_ROOT / "tools" / "git_hooks_install_common.py"),
              "check-installed", hooks_dir],
             cwd=str(_REPO_ROOT), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=10,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.strip().splitlines()
@@ -175,10 +176,10 @@ class TestCliNonAsciiRepoPathEncoding(unittest.TestCase):
         hooks_dir.mkdir(parents=True)
         for name in m.HOOK_FILENAMES:
             (hooks_dir / name).write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-        subprocess.run(["git", "init", "-q", str(repo)], check=True, timeout=30)
-        subprocess.run(
+        run_bounded(["git", "init", "-q", str(repo)], check=True)
+        run_bounded(
             ["git", "-C", str(repo), "config", "core.hooksPath", "tools/git-hooks"],
-            check=True, timeout=10,
+            check=True,
         )
         return repo, hooks_dir
 
@@ -190,12 +191,11 @@ class TestCliNonAsciiRepoPathEncoding(unittest.TestCase):
     def test_get_hooks_dir_on_non_ascii_repo_without_pythonutf8(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo, hooks_dir = self._make_non_ascii_fake_repo(td)
-            result = subprocess.run(
+            result = run_bounded(
                 [sys.executable, str(_REPO_ROOT / "tools" / "git_hooks_install_common.py"),
                  "get-hooks-dir"],
                 cwd=str(repo), env=self._env_without_utf8_overrides(),
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=10,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(Path(result.stdout.strip()), hooks_dir.resolve())
@@ -205,12 +205,11 @@ class TestCliNonAsciiRepoPathEncoding(unittest.TestCase):
         # Path.cwd()（＝子目錄）推算 repo 根 → OK=0 假陰性；修復後 OK=1。
         with tempfile.TemporaryDirectory() as td:
             repo, hooks_dir = self._make_non_ascii_fake_repo(td)
-            result = subprocess.run(
+            result = run_bounded(
                 [sys.executable, str(_REPO_ROOT / "tools" / "git_hooks_install_common.py"),
                  "check-installed", str(hooks_dir.resolve())],
                 cwd=str(repo / "tools"), env=self._env_without_utf8_overrides(),
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=10,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             lines = result.stdout.strip().splitlines()
@@ -267,9 +266,9 @@ class TestDotSourceTrapSafety(unittest.TestCase):
 
     @staticmethod
     def _run(cmd: list[str], cwd: str) -> subprocess.CompletedProcess:
-        return subprocess.run(
+        return run_bounded(
             cmd, cwd=cwd, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=30,
+            encoding="utf-8", errors="replace",
         )
 
     @unittest.skipIf(_USABLE_BASH is None, "需要非 WSL 佔位的可用 bash")
@@ -357,10 +356,10 @@ class TestDotSourceTrapSafety(unittest.TestCase):
             env["PATH"] = str(empty_path_dir)
             for var in ("CI", "GITHUB_ACTIONS", "AUTOSDD_ALLOW_PATH_PYTHON"):
                 env.pop(var, None)
-            proc = subprocess.run(
+            proc = run_bounded(
                 [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(caller)],
                 cwd=td, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=30, env=env,
+                encoding="utf-8", errors="replace", env=env,
             )
             self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertNotIn("SHOULD_NOT_PRINT", proc.stdout)
@@ -416,36 +415,35 @@ class TestAssertNotLinkedWorktreeMarker(unittest.TestCase):
     skip_tag_policy 判例：合法出口是讓測試真的跑，不是加 runtime-skipTest 站點）。"""
 
     def _run_cli(self, cwd: str, prefix: str = "[t] ") -> subprocess.CompletedProcess:
-        return subprocess.run(
+        return run_bounded(
             [sys.executable, str(_REPO_ROOT / "tools" / "git_hooks_install_common.py"),
              "assert-not-linked-worktree", f"--prefix={prefix}"],
             cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=15,
         )
 
     def test_marker_present_in_linked_worktree_absent_in_main_and_non_git(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             repo = Path(td) / "repo"
             repo.mkdir()
-            subprocess.run(["git", "init", "-q", str(repo)], check=True, timeout=30)
-            subprocess.run(
+            run_bounded(["git", "init", "-q", str(repo)], check=True)
+            run_bounded(
                 ["git", "-C", str(repo), "config", "user.email", "t@example.com"],
-                check=True, timeout=10,
+                check=True,
             )
-            subprocess.run(
-                ["git", "-C", str(repo), "config", "user.name", "t"], check=True, timeout=10,
+            run_bounded(
+                ["git", "-C", str(repo), "config", "user.name", "t"], check=True,
             )
             (repo / "a.txt").write_text("x", encoding="utf-8")
-            subprocess.run(["git", "-C", str(repo), "add", "a.txt"], check=True, timeout=10)
-            subprocess.run(
-                ["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True, timeout=10,
+            run_bounded(["git", "-C", str(repo), "add", "a.txt"], check=True)
+            run_bounded(
+                ["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True,
             )
 
             # (1) linked worktree：rc=1 且含標記
             wt = Path(td) / "wt"
-            subprocess.run(
+            run_bounded(
                 ["git", "-C", str(repo), "worktree", "add", "--quiet", "--detach", str(wt), "HEAD"],
-                check=True, timeout=30,
+                check=True,
             )
             result_wt = self._run_cli(str(wt))
             self.assertEqual(result_wt.returncode, 1, result_wt.stderr)
@@ -456,9 +454,9 @@ class TestAssertNotLinkedWorktreeMarker(unittest.TestCase):
             self.assertEqual(result_main.returncode, 0, result_main.stderr)
             self.assertNotIn(m.LINKED_WORKTREE_REJECT_MARKER, result_main.stderr)
 
-            subprocess.run(
+            run_bounded(
                 ["git", "-C", str(repo), "worktree", "remove", "--force", str(wt)],
-                check=False, timeout=30,
+                check=False,
             )
 
         # (3) 非 git 目錄：rc=1 但**不含**標記（證明標記只屬 linked-worktree 分支）

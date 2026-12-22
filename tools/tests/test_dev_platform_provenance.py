@@ -26,6 +26,8 @@ import dev_platform_provenance as m  # noqa: E402
 import platform_utils  # noqa: E402
 
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
+from _bounded_wait import run_bounded  # noqa: E402
+
 import check_hooks_liveness  # noqa: E402
 import git_hooks_install_common  # noqa: E402
 
@@ -558,9 +560,9 @@ class CliTests(_SandboxMixin, unittest.TestCase):
     """CLI 三種模式的行為契約：--trailers 給 hook 消費、--json 給人／機器讀、rc 反映判定。"""
 
     def _run_cli(self, *extra: str) -> subprocess.CompletedProcess:
-        return subprocess.run(
+        return run_bounded(
             [_PY_EXE, str(_CLI_MODULE), *extra],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+            capture_output=True, text=True, encoding="utf-8", errors="replace")
 
     def test_trailers_flag_prints_exactly_two_prefixed_lines(self):
         res = self._run_cli("--trailers")

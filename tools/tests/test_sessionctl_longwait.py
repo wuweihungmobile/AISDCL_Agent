@@ -25,6 +25,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
+from _bounded_wait import wait_for_exit, wait_until  # noqa: E402
 from _platform_helpers import kill_process_tree  # noqa: E402
 
 from lib.sessionctl import longwait  # noqa: E402
@@ -173,14 +174,15 @@ class RunlongTest(unittest.TestCase):
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: kill_process_tree(proc))  # runlong→子行程整棵樹，暫存目錄才清得掉
         done, seen_early = longwait.done_path(self.out), False
-        deadline = time.monotonic() + 30
-        while not done.exists() and time.monotonic() < deadline:
+        def finished() -> bool:
+            nonlocal seen_early
             seen_early = seen_early or (proc.poll() is None and done.exists())
-            time.sleep(0.05)
-        self.assertTrue(done.exists())
+            return done.exists()
+
+        wait_until(finished, ".done 出現", producer=proc)
         self.assertFalse(seen_early)
         self.assertIn("LAST-LINE", self.out.read_text(encoding="utf-8"))
-        proc.wait(timeout=10)
+        wait_for_exit(proc)
 
     def test_stale_done_from_a_previous_run_is_cleared_at_start(self) -> None:
         """舊 `.done` 殘留會讓 waitfor 在新一輪剛開始就誤報完成。"""
@@ -191,12 +193,10 @@ class RunlongTest(unittest.TestCase):
                                 creationflags=NOWIN,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: kill_process_tree(proc))
-        deadline = time.monotonic() + 15
-        while self.out.exists() is False and time.monotonic() < deadline:
-            time.sleep(0.05)
+        wait_until(self.out.exists, "runlong 開出輸出檔", producer=proc)
         time.sleep(0.5)
         self.assertFalse(longwait.done_path(self.out).exists())
-        proc.wait(timeout=15)
+        wait_for_exit(proc)
 
     def test_unlaunchable_command_still_leaves_done_with_127(self) -> None:
         """起不來也要留 `.done`（否則 waitfor 永遠 pending、子代理空轉到分段上限）。"""

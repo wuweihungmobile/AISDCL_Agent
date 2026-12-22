@@ -23,6 +23,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
+from _bounded_wait import wait_for_exit, wait_until  # noqa: E402
+
 from lib.sessionctl import (  # noqa: E402
     handoff,
     oldwin,
@@ -990,18 +992,16 @@ class R217RealProcessTreeTest(unittest.TestCase):
             self.assertIsNone(bystander.poll(), "無關行程不受影響")
             # OI-20261217-027：TerminateProcess 回傳只代表「已下令」，
             # 行程在全套高負載下可能數秒後才真正結束。
-            # 有界輪詢（上限 30 秒、每 0.2 秒）取代一次性探測；
+            # 有界事件等待取代一次性探測；
             # 斷言語意不變（終究必須已結束）。
+            def gone(pid: int) -> bool:
+                probe = api.open(pid)
+                ended = probe is None or not api.running(probe)
+                api.close(probe)
+                return ended
+
             for pid in res["pids"]:
-                deadline = time.monotonic() + 30
-                while True:
-                    probe = api.open(pid)
-                    gone = probe is None or not api.running(probe)
-                    api.close(probe)
-                    if gone or time.monotonic() >= deadline:
-                        break
-                    time.sleep(0.2)
-                self.assertTrue(gone, f"pid {pid} 應已結束")
+                wait_until(lambda pid=pid: gone(pid), f"pid {pid} 結束", interval=0.2)
         else:
             self.assertEqual((res["ok"], res["reason"]), (False, "open_failed"))
             self.assertIsNone(tree.poll(), "非 Windows：什麼都不砍")
@@ -1047,7 +1047,7 @@ class R217RealSleeperIsNeverKilledTest(Base):
         from _platform_helpers import spawn_stdlib_sleeper  # noqa: PLC0415
 
         proc = spawn_stdlib_sleeper(120, errors="replace")  # 基底直譯器＋握手（OI-20261209-013）
-        self.addCleanup(lambda: (proc.kill(), proc.wait(timeout=10), proc.stdout.close()))
+        self.addCleanup(lambda: (proc.kill(), wait_for_exit(proc), proc.stdout.close()))
         api = winproc.WinApi()
         handle = api.open(proc.pid)
         born = api.created(handle)

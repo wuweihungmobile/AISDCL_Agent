@@ -19,6 +19,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _MOD_PATH = _REPO_ROOT / "tools" / "statusline_context_feed.py"
 
 sys.path.insert(0, str(_MOD_PATH.parent))
+from _bounded_wait import run_bounded  # noqa: E402
+
 import statusline_context_feed as feed  # noqa: E402
 
 #: 官方 status line schema 範例（Claude Code 文件站的 statusline 頁）節錄，供多支測試共用。
@@ -45,11 +47,10 @@ def _run(
     stdin_text: str, argv: list[str] | None = None, env: dict | None = None,
 ) -> tuple[int, str]:
     """跑 `main()` 的子行程等級隔離（stdout 真的走 `print`，用 subprocess 才驗得到）。"""
-    import subprocess
-    proc = subprocess.run(
+    proc = run_bounded(
         [sys.executable, str(_MOD_PATH), *(argv or [])],
         input=stdin_text, capture_output=True, text=True, encoding="utf-8",
-        env={**os.environ, **(env or {})}, timeout=15, check=False,
+        env={**os.environ, **(env or {})}, check=False,
     )
     return proc.returncode, proc.stdout
 

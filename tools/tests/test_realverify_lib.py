@@ -20,6 +20,8 @@ _TOOLS = Path(__file__).resolve().parents[1]
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
+from _bounded_wait import wait_for_exit, wait_until  # noqa: E402
+
 from lib.realverify import cases as rv_cases  # noqa: E402
 from lib.realverify import interactive, ledger, runner, sched  # noqa: E402
 from lib.realverify.cases import quotawall_plan as qw_plan  # noqa: E402
@@ -313,13 +315,9 @@ class TimeoutKillsTheWholeTreeTest(unittest.TestCase):
             parent = ("import subprocess,sys,time\n"
                       f"subprocess.Popen([sys.executable,'-c',{child!r}])\ntime.sleep(60)\n")
             proc = subprocess.Popen([sys.executable, "-c", parent])
-            for _ in range(100):  # 等子行程第一次心跳（最多 10 秒）
-                if beat.exists():
-                    break
-                time.sleep(0.1)
-            self.assertTrue(beat.exists(), "前提：子行程已在寫心跳")
+            wait_until(beat.exists, "前提：子行程已在寫心跳", producer=proc)
             _kill_tree(proc)
-            proc.wait(timeout=10)
+            wait_for_exit(proc)
             self.assertIsNotNone(proc.poll())
             if sys.platform == "win32":
                 time.sleep(0.5)
@@ -895,11 +893,7 @@ class SchedLockRealProcessE2ETest(unittest.TestCase):
         self.addCleanup(soak.stdout.close)
         self.addCleanup(soak.kill)
         self.assertEqual(int(soak.stdout.readline()), soak.pid, "soak 須是直接子行程")
-        for _ in range(100):
-            if lock.exists():
-                break
-            time.sleep(0.1)
-        self.assertTrue(lock.exists(), "soak 行程沒取到鎖")
+        wait_until(lock.exists, "soak 行程取到鎖", producer=soak)
         peer = subprocess.run(  # noqa: S603
             [sys.executable, "-c", _PEER_SRC, str(_TOOLS), "3"], env=env,
             capture_output=True, text=True, encoding="utf-8", timeout=self.SOAK + self.TIMEOUT + 60)

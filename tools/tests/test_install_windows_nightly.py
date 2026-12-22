@@ -21,6 +21,7 @@ from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _bounded_wait import run_bounded
 from _ps_engine import production_engine  # noqa: E402  # R60 E-A-03：引擎述詞 SSOT
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -417,7 +418,7 @@ class TestInstallWindowsNightlySyntax(unittest.TestCase):
         引擎選擇 `powershell or pwsh`（Windows 上優先 5.1）的理由見類別上方註解。
         """
         exe = _ps_engine()
-        proc = subprocess.run(
+        proc = run_bounded(
             [
                 exe, "-NoProfile", "-Command",
                 "$errors = $null; $tokens = $null; "
@@ -427,7 +428,7 @@ class TestInstallWindowsNightlySyntax(unittest.TestCase):
                 "else { exit 0 }",
             ],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=30,  # 純語法解析（不執行），30 秒遠高於正常耗時
+            # 純語法解析（不執行），30 秒遠高於正常耗時
         )
         self.assertEqual(
             proc.returncode, 0,
@@ -508,7 +509,7 @@ class TestInstallWindowsNightlySettingsConstruction(unittest.TestCase):
         self.assertIsNotNone(m, "找不到 $settings = New-ScheduledTaskSettingsSet 區塊——結構已變動")
         snippet = m.group(0)
 
-        proc = subprocess.run(
+        proc = run_bounded(
             [
                 "powershell.exe", "-NoProfile", "-Command",
                 f"{snippet}; "
@@ -517,7 +518,7 @@ class TestInstallWindowsNightlySettingsConstruction(unittest.TestCase):
                 '$($settings.StartWhenAvailable)|$($settings.WakeToRun)"',
             ],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=30,  # 純物件建構＋屬性讀取，30 秒遠高於正常耗時
+            # 純物件建構＋屬性讀取，30 秒遠高於正常耗時
         )
         self.assertEqual(
             proc.returncode, 0,
@@ -588,7 +589,7 @@ class TestStatusExitCodeRuntime(unittest.TestCase):
                '-TaskName $n -ErrorAction Stop; $o += "$n=1" } catch { $o += $(if ($_.CategoryInfo.'
                "Category -eq 'ObjectNotFound') { \"$n=0\" } else { \"$n=?\" }) } }; $o -join ';'")
         for _ in range(3):  # 高負載下 CIM 偶發失敗被 SilentlyContinue 吞成「不存在」＝假紅的成因
-            proc = subprocess.run(["powershell.exe", "-NoProfile", "-Command", cmd], timeout=30,
+            proc = run_bounded(["powershell.exe", "-NoProfile", "-Command", cmd],
                                   capture_output=True, encoding="utf-8", errors="replace")
             self.assertEqual(proc.returncode, 0, f"排程存在性查詢失敗：{proc.stderr}")
             if "?" not in proc.stdout:

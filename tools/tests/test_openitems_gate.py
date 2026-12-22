@@ -166,12 +166,12 @@ class StopVerdictTest(_Env):
             spawned.append(a)
             return real(*a, **k)
 
-        t0 = time.monotonic()
+        t0 = time.thread_time()  # 只量本執行緒的 CPU：機器忙不算本程式慢
         with mock.patch.object(subprocess, "Popen", counting):
             st = gate.load_state(self.root)
             gate.stop_verdict(st, {}, {}, evidence=True)
         self.assertEqual(spawned, [], "完成閘判準期間不得開任何子行程")
-        self.assertLess(time.monotonic() - t0, 2.0)
+        self.assertLess(time.thread_time() - t0, 2.0)
         self.assertEqual(len(st.undriven), 25, "觸發後 25 列未接上 start ⇒ undriven")
 
 

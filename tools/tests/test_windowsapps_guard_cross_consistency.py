@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # `OSError` ⇒ 候選一旦卡住，本檔那份會讓例外逸出、module import 期就炸，對面那份會
 # 安靜換下一個候選。兩份的行為分歧沒有任何一支測試在比對，也就是說「獨立重寫」在這裡
 # 只買到兩種失敗模式。兩份收斂至既有 SSOT。
+from _bounded_wait import run_bounded
 from _platform_helpers import usable_bash_for_fixture as _bash_exe  # noqa: E402
 from _ps_engine import production_engine  # noqa: E402  # R60 DEF-101-548：引擎述詞 SSOT
 
@@ -263,10 +264,9 @@ class TestWindowsAppsGuardSharedFunctionBehavior(unittest.TestCase):
             f'. "{_GUARD_PS1}"\n'
             f"Write-Output ({call_expr})\n"
         )
-        proc = subprocess.run(
+        proc = run_bounded(
             [exe, "-NoProfile", "-Command", script],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=30,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         return proc.stdout.strip()
@@ -464,10 +464,10 @@ class TestDevStartPs1WindowsAppsGuard(unittest.TestCase):
                 "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
                 f"& '{fake_ps1}'"
             )
-            return subprocess.run(
+            return run_bounded(
                 [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=30, env=env,
+                env=env,
             )
 
     def test_windowsapps_only_python_stub_is_skipped_and_reports_not_found(self) -> None:

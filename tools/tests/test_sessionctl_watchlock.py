@@ -13,7 +13,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -25,6 +24,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
 import quota_meter  # noqa: E402
 import sentinel_lifecycle as SL  # noqa: E402
+from _bounded_wait import wait_until  # noqa: E402
 from _platform_helpers import (  # noqa: E402
     hermetic_quota_env,
     kill_process_tree,  # noqa: E402
@@ -209,25 +209,22 @@ class RealProcessSmoke(_Fence):
              "--projects-dir", str(self.tmp / "projects"), "--poll-sec", "1"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
 
-    def _wait_beat(self, after: set[int], secs: float = 40) -> int:
+    def _wait_beat(self, after: set[int], producer: subprocess.Popen) -> int:
         """等到出現一支不在 `after` 的 watch 心跳，回其真 pid（venv 啟動器下 Popen.pid 不是
         實際直譯器 pid，所以以心跳檔名為準）。"""
         folder = watch.heartbeat_path(SID, 1).parent
-        end = time.time() + secs
-        while time.time() < end:
-            for path in folder.glob(f"{SID}.*.json"):
-                pid = int(path.name.split(".")[-2])
-                if pid not in after:
-                    return pid
-            time.sleep(0.3)
-        self.fail("watch 沒在時限內寫出自己的心跳")
+        def fresh_pid() -> int:
+            pids = (int(path.name.split(".")[-2]) for path in folder.glob(f"{SID}.*.json"))
+            return next((pid for pid in pids if pid not in after), 0)
+
+        return wait_until(fresh_pid, "watch 寫出自己的心跳", producer=producer, interval=0.3)
 
     def test_two_real_watches_single_instance_and_takeover(self) -> None:
         """WHY：端到端驗 A3——第二支 rc 0＋duplicate、第一支心跳不受影響；殺第一支後可接手。"""
         self._seed_low_quota()
         first = self._spawn()
         self.addCleanup(lambda: kill_process_tree(first))
-        first_pid = self._wait_beat(set())
+        first_pid = self._wait_beat(set(), first)
         self.addCleanup(_kill, first_pid)
         second = subprocess.run(
             [sys.executable, str(_REPO_ROOT / "tools" / "sessionctl.py"), "watch", "--sid", SID,
@@ -239,12 +236,10 @@ class RealProcessSmoke(_Fence):
         self.assertTrue(watch.heartbeat_path(SID, first_pid).exists())  # 第二支沒刪第一支的心跳
         self.assertEqual(watchlock.read(SID)["pid"], first_pid)
         self.assertEqual(kill_process_tree(first), [], "第一支 watch 的行程樹須全數結束")
-        end = time.time() + 20
-        while time.time() < end and holder.pid_alive(first_pid):
-            time.sleep(0.2)
+        wait_until(lambda: not holder.pid_alive(first_pid), "第一支 watch 結束", interval=0.2)
         third = self._spawn()
         self.addCleanup(lambda: kill_process_tree(third))
-        third_pid = self._wait_beat({first_pid})  # 第一支被殺（鎖陳舊）後，新的一支可正常運作
+        third_pid = self._wait_beat({first_pid}, third)  # 第一支被殺（鎖陳舊）後，新的一支可正常運作
         self.addCleanup(_kill, third_pid)
         self.assertEqual(watchlock.read(SID)["pid"], third_pid)
         self.assertEqual(supervise.read_heartbeat(SID)["pid"], third_pid)

@@ -35,6 +35,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _bounded_wait import run_bounded
 from _platform_helpers import usable_bash_for_fixture  # noqa: E402  # R82 CARRIER-02
 from _ps_engine import any_engine_available, production_engine  # noqa: E402  # R60 E-A-03
 
@@ -97,10 +98,9 @@ class TestDevStartPs1DotSourceLastExitCode(unittest.TestCase):
                 f". '{tmp_ps1}'; "
                 'Write-Output "RC_AFTER=$LASTEXITCODE"'
             )
-            return subprocess.run(
+            return run_bounded(
                 [exe, "-NoProfile", "-Command", cmd],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=30,
             )
 
     def test_python_not_found_sets_lastexitcode_nonzero_after_dot_source(self) -> None:

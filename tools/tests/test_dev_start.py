@@ -32,6 +32,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _bounded_wait import join_bounded, run_bounded, wait_for_exit, wait_until
 from _platform_helpers import spawn_stdlib_sleeper  # noqa: E402
 
 import dev_start  # noqa: E402
@@ -1416,7 +1417,7 @@ class TestOrphanChildLockRegression(DevStartTestCase):
                 with mock.patch.object(dev_start, "LOCK_FILE", lock_file):
                     self.assertEqual(dev_start._peek_bootstrap_lock(), pid,
                                       "① 子行程存活期間 peek 應回傳其 PID")
-                proc.wait(timeout=5)
+                wait_for_exit(proc)
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -1513,15 +1514,14 @@ class TestOrphanChildLockRegression(DevStartTestCase):
             self.assertEqual(bootstrap_calls, [], "不應執行 bootstrap")
 
 
-def _wait_pid_text(path: Path, timeout: float) -> str:
+def _wait_pid_text(path: Path) -> str:
     """輪詢等待 `path` 內容為完整 pid 文字（DEF-200-319：`is_file()` 會在孫行程
     create→write 之間讀到空字串，需驗內容而非僅存在性）。"""
-    deadline = time.monotonic() + timeout
-    pid_text = ""
-    while not pid_text.isdigit() and time.monotonic() < deadline:
-        time.sleep(0.05)
-        pid_text = path.read_text(encoding="utf-8").strip() if path.is_file() else pid_text
-    return pid_text
+    def read() -> str:
+        text = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+        return text if text.isdigit() else ""
+
+    return wait_until(read, f"孫行程把 pid 寫進 {path.name}")
 
 
 class TestStreamNewProcessGroupSurvivesDirectChildDeath(DevStartTestCase):
@@ -1553,23 +1553,20 @@ class TestStreamNewProcessGroupSurvivesDirectChildDeath(DevStartTestCase):
             thread = threading.Thread(target=runner)
             thread.start()
             try:
-                deadline = time.monotonic() + 5
-                while "pgid" not in result and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertIn("pgid", result, "應已透過 on_start 取得直接子行程 PID（測試前提）")
+                wait_until(lambda: "pgid" in result, "on_start 回報直接子行程 PID",
+                           producer=thread)
                 pgid = result["pgid"]
                 self.assertEqual(os.getpgid(pgid), pgid,
                                   "new_process_group=True 應使直接子行程自身 PID 等於其 pgid"
                                   "（setsid 語意）")
 
-                pid_text = _wait_pid_text(pidfile, timeout=5)
+                pid_text = _wait_pid_text(pidfile)
                 self.assertTrue(pid_text.isdigit(), "孫行程應已寫入 pid（空檔＝尚未寫完）")
                 grandchild_pid = int(pid_text)
 
                 # 模擬使用者/監控工具只精準 kill 掉直接子行程（不碰整個 group）
                 os.kill(pgid, signal.SIGKILL)
-                thread.join(timeout=10)
-                self.assertFalse(thread.is_alive(), "背景執行緒應已隨直接子行程死亡而結束")
+                join_bounded(thread)  # 背景執行緒應已隨直接子行程死亡而結束
                 self.assertLess(result["rc"], 0, "直接子行程應被訊號終止（負值 rc）")
 
                 # 核心斷言：直接子行程已死，但孫行程仍存活——os.killpg 不受 ppid
@@ -1580,16 +1577,14 @@ class TestStreamNewProcessGroupSurvivesDirectChildDeath(DevStartTestCase):
                     self.fail("直接子行程死亡但孫行程仍存活時，os.killpg 不應回報"
                               "process group 已消失——這正是本輪要修的因果性 bug")
 
-                deadline = time.monotonic() + 6
-                while dev_start._pid_alive(grandchild_pid) and time.monotonic() < deadline:
-                    time.sleep(0.1)
-                self.assertFalse(dev_start._pid_alive(grandchild_pid), "孫行程應已結束（測試前提）")
+                wait_until(lambda: not dev_start._pid_alive(grandchild_pid),
+                           "孫行程結束（測試前提）")
 
                 with self.assertRaises(ProcessLookupError):
                     os.killpg(pgid, 0)
             finally:
                 if thread.is_alive():
-                    thread.join(timeout=5)
+                    join_bounded(thread)
 
 
 class TestBootstrapProcessGroupSurvivesDirectChildKill(DevStartTestCase):
@@ -1665,10 +1660,7 @@ class TestBootstrapProcessGroupSurvivesDirectChildKill(DevStartTestCase):
                                   "不需要像舊設計那樣事後改寫成觀察到的孫行程 PID")
 
                 # 等 A（短命）先結束，此時 B（長壽命）應仍存活
-                deadline = time.monotonic() + 5
-                while dev_start._pid_alive(pid_a) and time.monotonic() < deadline:
-                    time.sleep(0.1)
-                self.assertFalse(dev_start._pid_alive(pid_a), "A 應已結束（測試前提）")
+                wait_until(lambda: not dev_start._pid_alive(pid_a), "A 結束（測試前提）")
                 self.assertTrue(dev_start._pid_alive(pid_b), "B 應仍存活（測試前提）")
 
                 with mock.patch.object(dev_start, "LOCK_FILE", lock_file):
@@ -1680,10 +1672,7 @@ class TestBootstrapProcessGroupSurvivesDirectChildKill(DevStartTestCase):
                     "事後 ppid 回溯需要逐一追蹤個別 PID")
 
                 # 等 B 也結束，鎖才應能被正常清除重新取得
-                deadline = time.monotonic() + 8
-                while dev_start._pid_alive(pid_b) and time.monotonic() < deadline:
-                    time.sleep(0.1)
-                self.assertFalse(dev_start._pid_alive(pid_b), "B 應已結束（測試前提）")
+                wait_until(lambda: not dev_start._pid_alive(pid_b), "B 結束（測試前提）")
 
                 with mock.patch.object(dev_start, "LOCK_FILE", lock_file):
                     fd = dev_start._acquire_bootstrap_lock()
@@ -1743,12 +1732,9 @@ class TestSigintForwardsToBootstrapProcessGroup(DevStartTestCase):
                                          dev_start._forward_signal_to_bootstrap_group)
             try:
                 thread.start()
-                deadline = time.monotonic() + 5
-                while "pgid" not in result and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertIn("pgid", result, "應已取得直接子行程 pgid（測試前提）")
+                wait_until(lambda: "pgid" in result, "取得直接子行程 pgid", producer=thread)
 
-                pid_text = _wait_pid_text(pidfile, timeout=5)
+                pid_text = _wait_pid_text(pidfile)
                 self.assertTrue(pid_text.isdigit(), "孫行程應已寫入 pid（空檔＝尚未寫完）")
                 grandchild_pid = int(pid_text)
 
@@ -1756,21 +1742,15 @@ class TestSigintForwardsToBootstrapProcessGroup(DevStartTestCase):
                 time.sleep(0.1)
                 os.kill(os.getpid(), signal.SIGINT)
 
-                thread.join(timeout=10)
-                self.assertFalse(thread.is_alive(),
-                                  "handler 轉發訊號後，直接子行程應已終止、背景執行緒應已結束")
+                join_bounded(thread)  # handler 轉發訊號後，直接子行程與背景執行緒應已結束
                 self.assertLess(result["rc"], 0, "直接子行程應被訊號終止（負值 rc）")
 
-                deadline = time.monotonic() + 3
-                while dev_start._pid_alive(grandchild_pid) and time.monotonic() < deadline:
-                    time.sleep(0.1)
-                self.assertFalse(
-                    dev_start._pid_alive(grandchild_pid),
-                    "孫行程應已隨 process group 一併終止，而非變成背景孤兒繼續執行")
+                wait_until(lambda: not dev_start._pid_alive(grandchild_pid),
+                           "孫行程隨 process group 一併終止（不得變成背景孤兒）")
             finally:
                 signal.signal(signal.SIGINT, old_handler)
                 if thread.is_alive():
-                    thread.join(timeout=5)
+                    join_bounded(thread)
 
     def test_no_active_bootstrap_falls_back_to_keyboard_interrupt(self):
         """對照組：沒有進行中的 bootstrap 時（如 step_sync/step_hooks 期間），
@@ -1843,10 +1823,10 @@ class TestNormalBootstrapFlowUnaffectedByProcessGroupChange(DevStartTestCase):
             f"rc = dev_start._stream({inner_cmd!r}, new_process_group=True)\n"
             "sys.exit(rc)\n"
         )
-        proc = subprocess.run(
+        proc = run_bounded(
             [sys.executable, "-c", outer_script],
             cwd=str(Path(dev_start.__file__).resolve().parent),
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
         self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")
         self.assertIn(marker, proc.stdout,

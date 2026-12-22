@@ -27,6 +27,7 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
+from _bounded_wait import wait_for_exit  # noqa: E402
 from _oi_ci_fake import FAILURES, SHA, FakeCiWait  # noqa: E402
 from _oi_ci_fake import green as ci_green  # noqa: E402
 from _oi_ci_fake import no_runs as ci_no_runs  # noqa: E402
@@ -600,7 +601,7 @@ class LockTest(DriverTestCase):
         self.assertTrue(throttle.acquire("normal", "OI-A", 60, now, pid=child.pid))
         self.assertFalse(throttle.acquire("normal", "OI-B", 60, now))
         child.kill()
-        child.wait(timeout=30)
+        wait_for_exit(child)
         self.assertTrue(throttle.acquire("normal", "OI-B", 60, now))
         throttle.release("normal")
 

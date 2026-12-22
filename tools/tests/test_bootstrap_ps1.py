@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _bounded_wait import run_bounded
 from _platform_helpers import ps_utf8_command  # noqa: E402  # R71：UTF-8 前置 SSOT
 from _ps_engine import (  # noqa: E402  # R60 E-A-03：引擎述詞 SSOT
     any_engine_available,
@@ -52,10 +53,10 @@ class TestBootstrapWindowsAppsGuard(unittest.TestCase):
         env = dict(os.environ)
         env["PATH"] = os.pathsep.join(str(p) for p in path_dirs)
         cmd = ps_utf8_command(f"& '{_BOOTSTRAP_PS1}'")
-        return subprocess.run(
+        return run_bounded(
             [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=30, env=env,
+            env=env,
         )
 
     def test_windowsapps_only_python_stub_is_skipped_and_reports_not_found(self) -> None:

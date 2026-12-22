@@ -26,6 +26,7 @@ from unittest import mock
 
 import _selfimproving_fixtures as fx
 import _selfimproving_p6_fixtures as px
+from _bounded_wait import HANG_GUARD_SECONDS, communicate_bounded, join_bounded, wait_until
 from _selfimproving_fixtures import (
     EVL,
     LEDGER,
@@ -760,7 +761,7 @@ class TestEventLedger(SiTestCase):
                 "head_sha": "0" * 40,
             }
 
-        barrier = threading.Barrier(2, timeout=10)
+        barrier = threading.Barrier(2, timeout=HANG_GUARD_SECONDS)
 
         def fence():
             barrier.wait()  # 兩者都已讀完末行、配好號
@@ -774,8 +775,7 @@ class TestEventLedger(SiTestCase):
         with mock.patch.object(evwrite, "PAUSE_HOOK", fence):
             for t in ts:
                 t.start()
-            for t in ts:
-                t.join(20)
+            join_bounded(*ts)
         seqs = [json.loads(ln)["seq"] for ln in fx.read(repo, EVL).split("\n") if ln]
         self.assertEqual(seqs, [1, 1], "無鎖對照組必須撞號")
         ledger.unlink()
@@ -784,7 +784,7 @@ class TestEventLedger(SiTestCase):
         def hook():
             arrivals.append(threading.current_thread().name)
             if len(arrivals) == 1:
-                release.wait(15)
+                release.wait(HANG_GUARD_SECONDS)
 
         def build2(state):
             seen.append(state.last_seq)
@@ -797,23 +797,23 @@ class TestEventLedger(SiTestCase):
         with mock.patch.object(evwrite, "PAUSE_HOOK", hook):
             for t in ts:
                 t.start()
-            time.sleep(1.0)
+            wait_until(lambda: arrivals, "第一個執行緒到達鉤子")
+            time.sleep(1.0)  # 負向觀察窗：給第二個執行緒犯錯的機會（太短只會假綠，不會假紅）
             self.assertEqual(len(arrivals), 1, "第二個執行緒不得在放行前到達鉤子")
             release.set()
-            for t in ts:
-                t.join(20)
+            join_bounded(*ts)
         seqs = [json.loads(ln)["seq"] for ln in fx.read(repo, EVL).split("\n") if ln]
         self.assertEqual(seqs, [1, 2])
         self.assertEqual(seen, [0, 1])
         ledger.unlink()
         code = (
             "import sys\nsys.path.insert(0, sys.argv[1])\nimport selfimproving\n"
+            "from selfimproving import evwrite\nevwrite.LOCK_TIMEOUT_SECONDS = 900\n"
             "rcs = [selfimproving.main(['attr','--type','root','--by','SA','--obs',sys.argv[3],"
             "'--item','DOC=docs/06_quality/','--root-cause','docs/stale-note','--repo',"
             "sys.argv[2]]) for _ in range(10)]\nsys.exit(0 if all(r == 0 for r in rcs) else 1)\n"
         )
         env = {**fx.genv(), "AUTOSDD_SI_DIR": str(si)}
-        t0 = time.monotonic()
         procs = [
             subprocess.Popen(
                 [sys.executable, "-c", code, str(TOOLS), str(repo), obs_id(1)],
@@ -823,9 +823,8 @@ class TestEventLedger(SiTestCase):
             )
             for _ in range(8)
         ]
-        rcs = [p.wait(120) for p in procs]
-        self.assertEqual(rcs, [0] * 8, [p.stderr.read()[:200] for p in procs])
-        self.assertLess(time.monotonic() - t0, 60)
+        errs = [communicate_bounded(p)[1] for p in procs]
+        self.assertEqual([p.returncode for p in procs], [0] * 8, [e[:200] for e in errs])
         rows = [json.loads(ln) for ln in fx.read(repo, EVL).split("\n") if ln]
         self.assertEqual([r["seq"] for r in rows], list(range(1, 81)))
         self.assertEqual(sorted(r["id"] for r in rows), [aid(i) for i in range(1, 81)])

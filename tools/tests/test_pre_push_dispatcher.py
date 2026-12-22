@@ -47,6 +47,7 @@ ZERO_SHA = "0000000000000000000000000000000000000000"
 # 真獨立實作」，不是純函式的複製貼上）。三份收斂為 `_platform_helpers` 的既有 SSOT，
 # 該 SSOT 的候選蒐集是三份複本的**嚴格超集**（多含 POSIX 佈局子路徑）。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _bounded_wait import run_bounded  # noqa: E402
 from _platform_helpers import usable_bash_for_fixture  # noqa: E402
 
 # DEF-200-324：`_pg_dist_args()` 判準鎖（TestIntegrationGateCorePgDistArgs）需要真的
@@ -725,13 +726,13 @@ class TestPrePushDispatcher(unittest.TestCase):
     def test_census_stub_rejects_stdin_form_directly(self) -> None:
         """反向測試（可證偽）：census stub 對 `-`（stdin 形態，修復前病灶）須自報
         rc=8，不必靠完整 fake-repo push 才查得到。"""
-        proc = subprocess.run(
+        proc = run_bounded(
             [
                 sys.executable,
                 str(self.repo / "AutoClaude" / "tools" / "local_ci_gate.py"),
                 "--census-only", "-",
             ],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
         self.assertEqual(
             proc.returncode, 8,

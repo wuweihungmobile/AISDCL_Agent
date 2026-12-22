@@ -40,6 +40,7 @@ from pathlib import Path, PureWindowsPath
 # `usable_bash_for_fixture()` 消費（不另立第二份字面值；WHY 見該檔 docstring）。
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import bash_probe_spec as _spec  # noqa: E402
+from _bounded_wait import run_bounded
 
 # 平台中立的假「絕對」repo 根（R11 真 Mac 首跑實證，抽自 test_check_hooks_liveness.py）：
 # 受測函式常依賴「repo_root / 絕對路徑 → 直接取代」的 pathlib join 語意，但 "D:/repo"
@@ -117,10 +118,10 @@ def honours_external_path(bash: str) -> bool:
     """
     with tempfile.TemporaryDirectory(prefix="path_honour_probe_") as only_dir:
         try:
-            proc = subprocess.run(
+            proc = run_bounded(
                 [bash, "-c", _PATH_ECHO_CMD],
                 capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=20, env={"PATH": only_dir},
+                errors="replace", env={"PATH": only_dir},
             )
         except Exception:  # noqa: BLE001 — 任何載具問題都只代表「這支不能用來做模擬」
             return False
@@ -182,10 +183,10 @@ def usable_bash_for_fixture() -> str | None:
     """
     for cand in _bash_candidates():
         try:
-            proc = subprocess.run(
+            proc = run_bounded(
                 [cand, "-c", _spec.PROBE_CMD],
                 capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=20,
+                errors="replace",
             )
         except Exception:  # noqa: BLE001 — 任何載具問題都只代表「這個候選不可用」
             continue

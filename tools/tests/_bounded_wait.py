@@ -1,0 +1,138 @@
+"""有界事件等待（OI-20261217-027／OI-20261218-002）：測試等真行程／真執行緒的唯一入口。
+
+固定時限（`p.wait(120)`、`deadline = monotonic() + 5`）把「機器忙」判成「程式壞」。本模組改以事件
+判定：等到事件就放行；只有觀察得到的卡死才判紅——產出事件的行程已死、行程樹連續
+`STALL_SECONDS` 毫無 CPU／IO 進展、或超過絕對上限 `HANG_GUARD_SECONDS`（只防無窮迴圈，
+不是效能斷言）。守門：`test_bounded_wait_lock.py`。
+"""
+from __future__ import annotations
+
+import subprocess
+import threading
+import time
+from collections.abc import Callable
+
+HANG_GUARD_SECONDS = 900.0
+STALL_SECONDS = 120.0
+_SLICE_SECONDS = 0.2
+
+
+def _tree_progress(pid: int) -> tuple | None:
+    """行程樹的進展指紋（成員、CPU 時間、IO 次數）；沒有 psutil／行程已消失 ⇒ None（不判停滯）。"""
+    try:
+        import psutil  # noqa: PLC0415  # 選配：缺了只剩絕對上限
+
+        root = psutil.Process(pid)
+        rows = []
+        for proc in [root, *root.children(recursive=True)]:
+            cpu = proc.cpu_times()
+            io = proc.io_counters() if hasattr(proc, "io_counters") else ()
+            rows.append((proc.pid, cpu.user + cpu.system, tuple(io)))
+        return tuple(sorted(rows))
+    except Exception:  # noqa: BLE001  # 量不到進展不得讓測試紅
+        return None
+
+
+def _watch(pid: int, finished: Callable[[float], bool], stall: float, ceiling: float) -> str:
+    """輪流呼叫 `finished(slice)`；完成回 ""，卡死回原因。"""
+    start = moved = time.monotonic()
+    last = None
+    while not finished(_SLICE_SECONDS):
+        now = time.monotonic()
+        sample = _tree_progress(pid)
+        if sample is None or sample != last:
+            last, moved = sample, now
+        if now - moved > stall:
+            return f"行程樹 {stall:.0f} 秒毫無 CPU／IO 進展"
+        if now - start > ceiling:
+            return f"超過絕對上限 {ceiling:.0f} 秒"
+    return ""
+
+
+def communicate_bounded(proc: subprocess.Popen, input=None, *, stall: float = STALL_SECONDS,
+                        ceiling: float = HANG_GUARD_SECONDS) -> tuple:
+    """`Popen.communicate` 的有界版（邊等邊排空管線）。卡死 ⇒ 砍整棵樹並拋 `TimeoutExpired`。"""
+    from _platform_helpers import kill_process_tree  # noqa: PLC0415  # 避免匯入環
+
+    out: list = []
+    reader = threading.Thread(target=lambda: out.append(proc.communicate(input)), daemon=True)
+    reader.start()
+
+    def finished(slice_s: float) -> bool:
+        reader.join(slice_s)
+        return not reader.is_alive()
+
+    why = _watch(proc.pid, finished, stall, ceiling)
+    if why:
+        kill_process_tree(proc)
+        reader.join(HANG_GUARD_SECONDS)
+        error = subprocess.TimeoutExpired(proc.args, ceiling, *(out[0] if out else (None, None)))
+        error.add_note(why)
+        raise error
+    return out[0]
+
+
+def wait_for_exit(proc: subprocess.Popen, *, stall: float = STALL_SECONDS,
+                  ceiling: float = HANG_GUARD_SECONDS) -> int:
+    """`Popen.wait` 的有界版。呼叫端若開了 PIPE 且子行程輸出量大，改用 `communicate_bounded`。"""
+    from _platform_helpers import kill_process_tree  # noqa: PLC0415  # 避免匯入環
+
+    def finished(slice_s: float) -> bool:
+        try:
+            proc.wait(slice_s)
+        except subprocess.TimeoutExpired:
+            return False
+        return True
+
+    why = _watch(proc.pid, finished, stall, ceiling)
+    if why:
+        kill_process_tree(proc)
+        error = subprocess.TimeoutExpired(proc.args, ceiling)
+        error.add_note(why)
+        raise error
+    return proc.returncode
+
+
+def run_bounded(args, *, input=None, check: bool = False, capture_output: bool = False,
+                stall: float = STALL_SECONDS, ceiling: float = HANG_GUARD_SECONDS,
+                **popen_kwargs) -> subprocess.CompletedProcess:
+    """`subprocess.run` 的有界版：簽章相同，只是沒有固定 `timeout`。"""
+    if capture_output:
+        popen_kwargs["stdout"] = popen_kwargs["stderr"] = subprocess.PIPE
+    if input is not None:
+        popen_kwargs["stdin"] = subprocess.PIPE
+    with subprocess.Popen(args, **popen_kwargs) as proc:
+        stdout, stderr = communicate_bounded(proc, input, stall=stall, ceiling=ceiling)
+    if check and proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, args, stdout, stderr)
+    return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+
+
+def wait_until(predicate: Callable[[], object], what: str, *,
+               producer: subprocess.Popen | threading.Thread | None = None,
+               interval: float = 0.05, ceiling: float = HANG_GUARD_SECONDS) -> object:
+    """等到 `predicate()` 為真並回傳其值。`producer`＝負責產出該事件的行程／執行緒：它結束了而
+    事件仍未出現 ⇒ 立刻判紅（不必耗到上限）。"""
+    deadline = time.monotonic() + ceiling
+    while True:
+        dead = producer is not None and (
+            producer.poll() is not None if isinstance(producer, subprocess.Popen)
+            else not producer.is_alive())
+        value = predicate()  # 先取存活、後取事件：產出者「寫完即退」不會被誤判
+        if value:
+            return value
+        if dead:
+            raise AssertionError(f"產出者已結束，事件仍未出現：{what}")
+        if time.monotonic() > deadline:
+            raise AssertionError(f"超過絕對上限 {ceiling:.0f} 秒仍未出現：{what}")
+        time.sleep(interval)
+
+
+def join_bounded(*threads: threading.Thread, ceiling: float = HANG_GUARD_SECONDS) -> None:
+    """join 全部執行緒；任一個到絕對上限仍活著 ⇒ 判紅（不靜默放行去做後續斷言）。"""
+    deadline = time.monotonic() + ceiling
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    stuck = [thread.name for thread in threads if thread.is_alive()]
+    if stuck:
+        raise AssertionError(f"執行緒超過絕對上限 {ceiling:.0f} 秒未結束：{stuck}")

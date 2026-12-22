@@ -20,6 +20,7 @@ sys.path.insert(0, str(_ROOT / "tools"))
 sys.path.insert(0, str(_ROOT / "tools" / "lib"))
 sys.path.insert(0, str(_ROOT / "tools" / "tests"))
 
+from _bounded_wait import wait_until  # noqa: E402
 from _platform_helpers import stdlib_child_python  # noqa: E402
 from test_sessionctl_converge import SID  # noqa: E402
 from test_sessionctl_converge import _Fence as _ConvFenceTestCase  # noqa: E402
@@ -381,7 +382,6 @@ class WatchRealProcessE2ETests(_Env):
         這裡真起一支 watch（poll 60 秒、只寫一次心跳）、刪掉它的心跳檔並留下 quota／rent 狀態檔
         （事故當時的目錄形態），三處必須同答「有活 watch」。"""
         import subprocess  # noqa: PLC0415
-        import time  # noqa: PLC0415
 
         from test_sessionctl_watchlock import RealProcessSmoke  # noqa: PLC0415
         RealProcessSmoke._seed_low_quota(self)  # 真 watch 不得問真用量端點
@@ -392,11 +392,8 @@ class WatchRealProcessE2ETests(_Env):
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (proc.kill(), proc.wait()))
         beat_dir = watch.heartbeat_path(SID, 1).parent
-        cap, beats = time.monotonic() + 240, []  # 只防掛死：行程活著就等（全套滿載會逾 40 秒）
-        while not beats and proc.poll() is None and time.monotonic() < cap:
-            time.sleep(0.2)
-            beats = list(beat_dir.glob(f"{SID}.[0-9]*.json"))
-        self.assertTrue(beats, f"真 watch 沒寫出心跳檔（rc={proc.poll()}）")
+        beats = wait_until(lambda: list(beat_dir.glob(f"{SID}.[0-9]*.json")),
+                           "真 watch 寫出心跳檔", producer=proc, interval=0.2)
         self.addCleanup(lambda: self._kill_lock_holder())
         for p in beats:
             p.unlink()

@@ -25,6 +25,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import skip_group_policy as S  # noqa: E402
 import skip_profile_key as K  # noqa: E402  ← DEF-200-183：剖面鍵文法 SSOT
+from _bounded_wait import run_bounded
 
 #: tools/tests/ → tools/ → monorepo 根（同檔案家族 `test_negative_existence_claims_r82.py`
 #: 既有寫法）。P1-6 共同變更鎖的 `_origin_main_head_diff()` 用它定位 `git` cwd。round-label-ok
@@ -404,10 +405,10 @@ def _merge_base_with_origin_main(repo_root: Path) -> str | None:
     或本機從未 `git fetch origin`）回 `None`——與 `_origin_main_head_diff` 共用同一
     份誠實劃界，見該函式 docstring。"""
     try:
-        result = subprocess.run(
+        result = run_bounded(
             ["git", "merge-base", "origin/main", "HEAD"],
             cwd=repo_root, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=15,
+            encoding="utf-8", errors="replace",
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -449,11 +450,11 @@ def _origin_main_head_diff(repo_root: Path) -> list[str] | None:
     if base is None:
         return None
     try:
-        diff = subprocess.run(
+        diff = run_bounded(
             ["git", "-c", "core.quotepath=false", "diff", "--name-only",
              "--no-renames", base, "HEAD"],
             cwd=repo_root, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=15,
+            encoding="utf-8", errors="replace",
         )
         if diff.returncode != 0:
             return None
@@ -467,10 +468,10 @@ def _show_file_at_rev(repo_root: Path, rev: str, path: str) -> str | None:
     （呼叫端＝`_dict_literal_changed` 對缺席內容保守回「已變動」，不宣稱「沒變」）。
     """
     try:
-        result = subprocess.run(
+        result = run_bounded(
             ["git", "-c", "core.quotepath=false", "show", f"{rev}:{path}"],
             cwd=repo_root, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=15,
+            encoding="utf-8", errors="replace",
         )
     except (OSError, subprocess.SubprocessError):
         return None

@@ -14,7 +14,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from importlib import util as importlib_util
 from pathlib import Path
@@ -25,6 +24,7 @@ sys.path.insert(0, str(REPO_ROOT / "tools" / "lib"))
 import sdd_latest  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _bounded_wait import wait_until  # noqa: E402
 from _platform_helpers import stdlib_child_python  # noqa: E402
 
 SDD_ROOT = REPO_ROOT / "AISDLC_SDD"
@@ -147,12 +147,9 @@ class BehaviorTimeoutLockTest(unittest.TestCase):
             # 握手：ready 檔內容＝子行程自報 pid，必須等於 Popen.pid（直接子行程）才算就緒。
             with popen([stdlib_child_python(), "-c", code, str(ready)],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs) as proc:
-                deadline = time.monotonic() + 60
-                while not (ready.exists() and ready.read_text(encoding="utf-8") == str(proc.pid)):
-                    if time.monotonic() > deadline or proc.poll() is not None:
-                        proc.kill()
-                        raise AssertionError("假子行程未能寫出 partial（測試載具故障，非受測行為）")
-                    time.sleep(0.01)
+                wait_until(
+                    lambda: ready.exists() and ready.read_text(encoding="utf-8") == str(proc.pid),
+                    "假子行程寫出 partial（測試載具前提）", producer=proc, interval=0.01)
                 try:
                     proc.communicate(timeout=timeout)  # CPython 自己建 TimeoutExpired
                 except subprocess.TimeoutExpired as exc:

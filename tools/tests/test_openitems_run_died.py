@@ -15,7 +15,6 @@ import shutil
 import subprocess
 import sys
 import textwrap
-import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -25,6 +24,7 @@ sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from _bounded_wait import wait_for_exit, wait_until  # noqa: E402
 from _platform_helpers import kill_process_tree, stdlib_child_python  # noqa: E402
 from test_openitems_drive import (  # noqa: E402
     OK_PACE,
@@ -354,14 +354,8 @@ class ConsoleRunKillsTheWholeTreeTest(unittest.TestCase):
         rc, out = drive.console_run(["python", "-c", code], 4, dict(os.environ), tmp)
         self.assertEqual((rc, out), (124, "timeout"))
         grand = int(pidfile.read_text(encoding="utf-8"))
-        deadline = time.monotonic() + 8
-        alive = True
-        while time.monotonic() < deadline:
-            alive, _made = sandbox_scope.proc_probe(grand)
-            if not alive:
-                break
-            time.sleep(0.2)
-        self.assertFalse(alive, "逾時後孫行程仍活著（只砍了直接子行程）")
+        wait_until(lambda: not sandbox_scope.proc_probe(grand)[0],
+                   "逾時後孫行程結束（只砍了直接子行程就永遠等不到）")
 
     def test_normal_run_still_returns_rc_and_stdout(self):
         rc, out = drive.console_run(["python", "-c", "print('hi'); raise SystemExit(3)"], 60,
@@ -430,24 +424,19 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
             creationflags=_NO_WINDOW, start_new_session=os.name != "nt")
         self.addCleanup(lambda: (kill_process_tree(proc), proc.communicate()))
         path = oi_params.ledger_path(root)
-        deadline = time.monotonic() + 60
-        started = None
-        while time.monotonic() < deadline and started is None:
-            started = next((e for e in oi_ledger.read_events(path)[0] if e["ev"] == "start"), None)
-            time.sleep(0.2)
-        self.assertIsNotNone(started, "驅動器沒有在 60 秒內寫出 start")
+        started = wait_until(
+            lambda: next((e for e in oi_ledger.read_events(path)[0] if e["ev"] == "start"), None),
+            "驅動器寫出 start", producer=proc, interval=0.2)
         self.assertEqual(
             started["pid"], proc.pid, "start.pid 必須就是被砍的那個行程（非轉發 stub）"
         )
         # 等案例子行程真的進到睡眠（它寫出自己的 pid ＝確定狀態），不靠牆鐘猜。
-        while time.monotonic() < deadline and not (
-                casepid.exists() and casepid.read_text(encoding="utf-8").strip()):
-            time.sleep(0.1)
-        self.assertTrue(casepid.exists(), "案例子行程沒有在 60 秒內啟動")
+        wait_until(lambda: casepid.exists() and casepid.read_text(encoding="utf-8").strip(),
+                   "案例子行程啟動", producer=proc)
         case = int(casepid.read_text(encoding="utf-8"))
         # DEF-200-668：驅動器本體先砍並收屍（`taskkill /T` 殺序不保證父先子後），再砍案例子行程。
         proc.kill()
-        proc.wait(timeout=30)
+        wait_for_exit(proc)
         argv = (["taskkill", "/T", "/F", "/PID", str(case)] if os.name == "nt"
                 else ["kill", "-9", str(case)])
         subprocess.run(argv, capture_output=True, creationflags=_NO_WINDOW,  # noqa: S603

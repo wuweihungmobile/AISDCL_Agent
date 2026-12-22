@@ -26,6 +26,8 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
+from _bounded_wait import communicate_bounded  # noqa: E402
+
 from lib.openitems import evidence, fold, ledger, params, verbs  # noqa: E402
 from lib.realverify.coverage_ledger import seal_of  # noqa: E402
 
@@ -333,7 +335,7 @@ class CliTest(unittest.TestCase):
                                     stderr=subprocess.PIPE, text=True, encoding="utf-8")
 
         procs = [spawn(), spawn()]
-        outs = [p.communicate(timeout=240) for p in procs]
+        outs = [communicate_bounded(p) for p in procs]
         self.assertEqual([p.returncode for p in procs], [0, 0], outs)
         events, bad = ledger.read_events(self.ledger)
         ids = sorted(e["id"] for e in events)

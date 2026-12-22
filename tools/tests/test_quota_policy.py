@@ -62,6 +62,7 @@ import quota_pace as W  # noqa: E402
 import quota_policy as Q  # noqa: E402
 import quota_stability as QS  # noqa: E402  # R102：併發上限死區/變化率/最小停留時間  round-label-ok
 import sentinel_lifecycle as SL  # noqa: E402  # DEF-200-446：模組級圍籬原語
+from _bounded_wait import wait_for_exit  # noqa: E402
 
 from lib.sessionctl import ruling_io as RIO  # noqa: E402  # QVD §9：pace_report 搬出 hub
 
@@ -3652,7 +3653,7 @@ class LockedReadModifyWriteTest(unittest.TestCase):
             [sys.executable, str(worker), lib_dir, str(counter), str(lock), start],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(20)]
         for proc in procs:
-            self.assertEqual(proc.wait(timeout=60), 0, "worker 行程本身就跑失敗")
+            self.assertEqual(wait_for_exit(proc), 0, "worker 行程本身就跑失敗")
         self.assertEqual(int(counter.read_text(encoding="utf-8")), 20,
                          "20 個行程各自 +1，讀回的不是 20——read-modify-write 掉了更新")
 

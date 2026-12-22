@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,6 +24,7 @@ import statusline_context_feed as feed  # noqa: E402
 
 sys.path.insert(0, str(_TOOLS_DIR / "lib"))
 import platform_utils  # noqa: E402 — DesiredInterpreterIsRepoVenvTest 建假 .venv 用
+from _bounded_wait import run_bounded  # noqa: E402
 
 
 def _run_cli(
@@ -41,8 +41,8 @@ def _run_cli(
     env.pop("CLAUDE_CONFIG_DIR", None)
     if extra_env:
         env.update(extra_env)
-    proc = subprocess.run([sys.executable, str(_MOD_PATH), *argv], capture_output=True,
-                           text=True, encoding="utf-8", env=env, timeout=15, check=False)
+    proc = run_bounded([sys.executable, str(_MOD_PATH), *argv], capture_output=True,
+                           text=True, encoding="utf-8", env=env, check=False)
     return proc.returncode, proc.stdout, proc.stderr
 
 

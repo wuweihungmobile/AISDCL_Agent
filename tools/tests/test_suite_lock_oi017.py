@@ -12,11 +12,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _bounded_wait import communicate_bounded, wait_until
 from _platform_helpers import (
     stdlib_child_python,  # noqa: E402
     usable_bash_for_fixture,  # noqa: E402
@@ -94,20 +94,16 @@ class SuiteLockE2ETestCase(unittest.TestCase):
                 out[f"{tag}:{what}"] = float(stamp)
         return out
 
-    def _wait_event(self, key: str, timeout: float = 60.0) -> None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if key in self._events():
-                return
-            time.sleep(0.1)
-        self.fail(f"event {key} never happened: {self._events()}")
+    def _wait_event(self, key: str) -> None:
+        wait_until(lambda: key in self._events(), f"event {key}（子行程事件檔）",
+                   producer=self.procs[-1], interval=0.1)
 
     def test_second_suite_waits_and_starts_only_after_first_ends(self) -> None:
         first = self._spawn("A", T_HOLD="3")
         self._wait_event("A:start")
         second = self._spawn("B")
-        out_b = second.communicate(timeout=120)[0]
-        first.communicate(timeout=60)
+        out_b = communicate_bounded(second)[0]
+        communicate_bounded(first)
         ev = self._events()
         self.assertEqual((first.returncode, second.returncode), (0, 0), out_b)
         self.assertGreaterEqual(ev["B:start"], ev["A:end"], "套與套並行了")
@@ -120,16 +116,16 @@ class SuiteLockE2ETestCase(unittest.TestCase):
         self._wait_event("A:start")
         self.assertIn(f"A:pid{first.pid}", self._events(), "持鎖者須是直接子行程")
         first.kill()
-        first.communicate(timeout=30)
+        communicate_bounded(first)
         self.assertTrue(self.lock.exists(), "被殺的持鎖者留下殘鎖才是要測的情境")
         second = self._spawn("B")
-        out_b = second.communicate(timeout=60)[0]
+        out_b = communicate_bounded(second)[0]
         self.assertEqual(second.returncode, 0, out_b)
         self.assertIn("B:end", self._events())
 
     def test_exception_in_suite_still_releases_lock(self) -> None:
         proc = self._spawn("A", T_RAISE="1")
-        proc.communicate(timeout=60)
+        communicate_bounded(proc)
         self.assertNotEqual(proc.returncode, 0)
         self.assertFalse(self.lock.exists(), "例外離開仍須釋放")
 
@@ -137,15 +133,15 @@ class SuiteLockE2ETestCase(unittest.TestCase):
         first = self._spawn("A", T_HOLD="8")
         self._wait_event("A:start")
         second = self._spawn("B", AUTOSDD_SUITE_LOCK_WAIT_SEC="1.5")
-        out_b = second.communicate(timeout=60)[0]
-        first.communicate(timeout=60)
+        out_b = communicate_bounded(second)[0]
+        communicate_bounded(first)
         self.assertEqual(second.returncode, 1, out_b)
         self.assertIn("等待逾時", out_b)
         self.assertNotIn("B:start", self._events(), "逾時後不得硬跑")
 
     def test_suite_spawned_by_the_holder_does_not_deadlock_on_itself(self) -> None:
         proc = self._spawn("A", T_NEST="1")
-        out = proc.communicate(timeout=90)[0]
+        out = communicate_bounded(proc)[0]
         self.assertEqual(proc.returncode, 0, out)
         self.assertIn("A-nested:end", self._events())
 
@@ -157,8 +153,8 @@ class SuiteLockE2ETestCase(unittest.TestCase):
                 first = self._spawn("A", T_HOLD="4")
                 self._wait_event("A:start")
                 other = self._spawn("B", **extra)
-                out = other.communicate(timeout=60)[0]
-                first.communicate(timeout=60)
+                out = communicate_bounded(other)[0]
+                communicate_bounded(first)
                 ev = self._events()
                 self.assertEqual(other.returncode, 0, out)
                 self.assertLess(ev["B:start"], ev["A:end"], "CI／分片行為應與修前相同")

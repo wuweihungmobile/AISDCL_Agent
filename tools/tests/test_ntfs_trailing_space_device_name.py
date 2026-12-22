@@ -19,6 +19,7 @@ from pathlib import Path
 # 共用「pre-commit `_ntfs_seg_bad()` 動態抽取 + bash 可用性探測」的既有實作，
 # 不再照抄一份（照抄正是本 repo 反覆修同一缺陷多處的根因）。
 import test_windows_forbidden_filename_parity as _parity  # noqa: E402
+from _bounded_wait import run_bounded
 
 check_ntfs_paths = _parity.check_ntfs_paths
 
@@ -344,10 +345,10 @@ class TestPreCommitHookDirSegmentCollision(unittest.TestCase):
         使用者怎麼打字；用 plumbing 直接指定 index 路徑，使本測試在 case-sensitive
         （Linux CI）與 case-insensitive（mac/Win）兩種 FS 上**行為完全相同**。
         """
-        h = subprocess.run(
+        h = run_bounded(
             ["git", "hash-object", "-w", "--stdin"],
             cwd=str(self.repo), input=body, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(h.returncode, 0, h.stderr)
         blob = h.stdout.strip()

@@ -44,6 +44,7 @@ import schedule_backend as sb  # noqa: E402
 import sentinel_lifecycle  # noqa: E402
 import unattended_authz  # noqa: E402  # DEF-200-575：牆鐘常數的家（延後 bootout 上界的方向鎖對端）
 import worktree_paths  # noqa: E402  # DEF-200-647：全 repo 掃描排除 .claude/worktrees 的唯一入口
+from _bounded_wait import wait_until  # noqa: E402
 
 import session_resume_planner as planner  # noqa: E402
 
@@ -1764,14 +1765,12 @@ class EscapeHatchAndNoProliferationTest(unittest.TestCase):
                               capture_output=True, encoding="utf-8", errors="replace",
                               timeout=60, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        deadline, rows = time.monotonic() + 30, []
-        while time.monotonic() < deadline:
+        def finished_rows() -> list[str]:
             rows = log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
             parents = {int(m.group(1)) for r in rows if (m := re.search(r"ppid=(\d+)", r))}
-            if parents and not any(_pid_alive(p) for p in parents):
-                return rows
-            time.sleep(0.05)
-        self.fail(f"detached 回收行程 30 秒內沒有跑完（或根本沒跑）：{rows}")
+            return rows if parents and not any(_pid_alive(p) for p in parents) else []
+
+        return wait_until(finished_rows, "detached 回收行程跑完（或根本沒跑）")
 
     def _gc_inprocess_rows(self, tmp: Path, *, projects_dir: bool) -> list[str]:
         """非 macOS 沒有 launchd 可 spawn：同一判準改在行程內跑（不跳過、不假綠）——隔離 HOME
