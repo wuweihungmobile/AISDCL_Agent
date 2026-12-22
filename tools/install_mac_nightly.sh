@@ -231,8 +231,15 @@ report_coverage() {
 _cap_bad=0
 
 # $1=plutil key path；鍵缺席／plist 壞損一律回字面 "(缺席)"（fail-soft：本段是報表）
+# 先收值再看 rc：macos-15-intel 的 plutil 取不到鍵時把錯誤印在 **stdout**（CI run 51091163876），
+# 直接 `|| echo` 會把錯誤訊息黏在 "(缺席)" 前面。
 _plist_raw() {
-  plutil -extract "$1" raw -o - "${PLIST_PATH}" 2>/dev/null || echo "(缺席)"
+  local _value
+  if _value="$(plutil -extract "$1" raw -o - "${PLIST_PATH}" 2>/dev/null)"; then
+    printf '%s\n' "${_value}"
+  else
+    echo "(缺席)"
+  fi
 }
 
 # $1=能力名 $2=實際值 $3=期望值 $4=補充說明（可省略）。不符即累計 _cap_bad。
