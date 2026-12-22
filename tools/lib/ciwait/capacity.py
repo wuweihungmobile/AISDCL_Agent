@@ -98,10 +98,17 @@ class RerunLedger:
         self._file_backed = trace is None
         self._trace = trace or trace_to_file
         self._mem: list[dict] = []
+        self._seeded: list[dict] = []
+
+    def seed(self, rows: list[dict]) -> None:
+        """併入外部推導的列（`facts.facts_rows`：GitHub 事實）；只讀不落檔。"""
+        self._seeded += rows
+
+    def _base(self) -> list[dict]:
+        return (read_trace_rows() if self._file_backed else self._mem) + self._seeded
 
     def rows(self, sha: str) -> list[dict]:
-        base = read_trace_rows() if self._file_backed else self._mem
-        return [r for r in base if r.get("sha") == sha and r.get("event") in _EVENTS]
+        return [r for r in self._base() if r.get("sha") == sha and r.get("event") in _EVENTS]
 
     def used(self, sha: str) -> int:
         """已用掉的重跑輪數＝不同 `batch` 的個數（同一輪重跑多支 run 只算一輪；
@@ -115,8 +122,7 @@ class RerunLedger:
 
     def heal_run_ids(self) -> set[int]:
         """已做過一次性紅轉綠重跑（`EVENT_HEAL`）的 run id（跨行程；不計入容量預算）。"""
-        base = read_trace_rows() if self._file_backed else self._mem
-        return {int(r.get("run") or 0) for r in base if r.get("event") == EVENT_HEAL}
+        return {int(r.get("run") or 0) for r in self._base() if r.get("event") == EVENT_HEAL}
 
     def run_rows(self, rid: int) -> list[dict]:
         """某 run id 的全部痕跡（任何事件；退避排程的取數面）。"""
@@ -124,7 +130,7 @@ class RerunLedger:
 
     def all_rows(self) -> list[dict]:
         """全部痕跡（任何事件；改道／偶發的跨行程去重面）。"""
-        return read_trace_rows() if self._file_backed else list(self._mem)
+        return self._base()
 
     def record(self, row: dict) -> None:
         self._mem.append(row)

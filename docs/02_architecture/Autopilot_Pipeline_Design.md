@@ -683,6 +683,23 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 **修復不留後遺症三問**：換機／換人——判準全在 repo；`backoff` 有主依賴本機痕跡，換機首輪判無主（寧可多叫）；改道與偶發以 GitHub 事實判（人手重跑也算）。文件一致——PRD v2.1.47、R-4.5.14-23～27、§16.6 列、TCS §9.11、cases.json（diff 交主控）同批。之後再看——改道與預跑的首次真 CI 行為列為待驗（上段③④），承接 OI-20261218-001／OI-20261218-005。
 
 驗收座標：`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.11（REQ-AP-CI-23～27、AC-CI-23a～27a、E2E-CI-23～26）。
+
+### 21.15 紅燈守護上雲（只增不改；2026-12-22；REQ-AP-CI-29～32；承 §21.14 ⑭）
+
+**WHY**：macos-compat-ci run 50850853254（`schedule`，98510d3a）因沒有 arm64 runner 被取消，紅 21 小時才被發現。⑭ 的載具是「已有 OIR CI 項的驅動器」，排程型 run 沒有推送、沒有 CI 項、沒有視窗 ⇒ 零處置。主防線改放 GitHub 上，不以「本機開著／有視窗／有 CI 項」為條件。
+
+**判準（住處）**
+
+- 載具 `.github/workflows/ci-red-guard.yml`：`workflow_run`（main、非成功）＋每小時 `schedule`＋`workflow_dispatch`；單一 concurrency 組；權限 `contents: read`／`actions: write`／`issues: write`。`ci_wait --cloud-guard`（`ciwait/cloudguard.py`）。
+- 狀態只從 GitHub 事實推導（`ciwait/facts.py`）：attempt 數＝重跑次數、前一 attempt 非容量紅＝一次性重跑已用、`workflow_dispatch` run＝該 SHA 已改道；翻成 `RerunLedger` 列，重跑／退避／改道判準仍是 `heal.apply`，負責狀態仍是 `redaudit.audit`。本機 heal 與稽核併用同一批事實（本機已記的 (run, attempt) 不重計）。
+- 雲端限制：每趟每 workflow 至多重跑一支，該 workflow 有進行中 run 時不重跑（`cancel-in-progress` 會互相取消）。重跑被拒（本機搶先）無害。
+- 追蹤 Issue 唯一（標籤 `ci-red-guard`＋固定標題）：有無主紅才開／重開；指紋（run、attempt、狀態、類別、失敗測試；不含已紅時數）沒變不寫；無未證明修復的紅且無重跑在途才關。偶發追因立項需寫 OIR，仍由本機 `--sweep` 做。
+- 本機：SessionStart 燈號（`ciwait/brief.py`，只在真實 session）讀 `ci_red_audit.json`；過期或缺席起背景 `ci_wait --sweep`（10 分鐘內不重起，輸出 `ci_red_sweep.log`）。守護逾 `GUARD_STALE_HOURS`＝6 小時無成功 run ⇒ 燈號與 `--red-audit` 出聲。
+- 稽核窗（OI-20261218-020③）：`--limit 1000`；撈滿再按紅結論逐類補撈（`heal.fetch_window_runs`）。
+
+**失效模式**：守護 rc 3（讀不到 run／Issue、寫 Issue 失敗、例外）＝該 workflow 紅，下一趟成功即被後代綠取代；GitHub 停用排程或 workflow 被拒收 ⇒ 由本機 6 小時新鮮度出聲；本機與雲端都沒有時（無人開窗且守護停擺）沒有第三道。非頂端的舊紅不改道。
+
+**驗收座標**：TCS §9.12；`tools/tests/test_ciwait_cloudguard.py`；RV-AP-CI27～29。
 ## 22. 推送前偵測：本機檢查集由 workflow 檔機械推導（只增不改；2026-12-10 Architect＋SA 第 1 棒；OI-20261210-019；REQ-AP-CI-10～14）
 
 - 上游：PRD v2.1 §4.5.14 R-4.5.14-9～13（v2.1.41 增列）。驗收：`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §10。§21 是「推上去之後」的閉環（已上線且有效：ba95b9fb 10:47 推、11:11 自動立案 OI-20261210-013）；本節治「推上去之前沒擋住」。§21 任何字不改。

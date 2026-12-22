@@ -35,7 +35,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import backoff, capacity, heal, mainred, oirview
+from . import backoff, capacity, facts, heal, mainred, oirview
 from .ghio import Runner, gh_json, parse_ts, run_key
 from .oirview import OirView, load_oir
 
@@ -49,8 +49,12 @@ GATE_FRESH_MIN = 60
 #: 還沒 completed 的 run 不是「正在跑」而是卡死（queued 7 天仍 `!= completed`；QA P2-1），
 #: 不得讓舊紅永遠有主。真容量排隊另由 `backoff` 痕跡負責。
 IN_PROGRESS_MAX_MIN = 6 * 60
-#: `gh run list --limit`；撈滿＝窗可能截斷，更舊的紅未被稽核（P3 警告）。
-RUN_LIMIT = 200
+#: 撈滿＝窗可能截斷，更舊的紅未被稽核（P3 警告；分頁與補撈見 `heal.fetch_window_runs`）。
+RUN_LIMIT = heal.RUN_LIMIT
+#: 雲端守護 workflow（`.github/workflows/ci-red-guard.yml` 的 `name:` 與檔名）。
+GUARD_WORKFLOW = "ci-red-guard"
+#: 守護每小時跑一次；逾此時數沒有成功 run ⇒ 出聲（GitHub 排程延遲與偶發失敗的寬限）。
+GUARD_STALE_HOURS = 6
 #: 預跑暫存分支前綴＝`autopilot.cipreflight.BRANCH_PREFIX`（兩處由測試對照；本層不 import 它）。
 PREFLIGHT_PREFIX = "ci-preflight/"
 _RERUN_EVENTS = (capacity.EVENT_WINDOW, capacity.EVENT_ANNOTATION, capacity.EVENT_BACKOFF,
@@ -225,8 +229,38 @@ def _trace_dir() -> Path:
     return endurance_env.trace_dir()
 
 
-def write_cache(rows: list[RedOwner], now: datetime, line: str) -> None:
+def read_cache() -> dict:
+    """稽核快取內容；缺席／壞檔＝空字典。"""
+    try:
+        body = json.loads((_trace_dir() / CACHE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, ImportError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def guard_last_ok(run: Runner) -> float | None:
+    """雲端守護最近一次成功的時戳；0＝查得到但從沒成功過；None＝查不到（未合入、gh 壞）。"""
+    data = gh_json(["gh", "run", "list", "--workflow", f"{GUARD_WORKFLOW}.yml", "--status",
+                    "success", "--limit", "1", "--json", "updatedAt,conclusion"], run)
+    if not isinstance(data, list):
+        return None
+    stamps = [t for t in (_ts(r.get("updatedAt")) for r in data
+                          if isinstance(r, dict) and r.get("conclusion") == "success") if t]
+    return max(stamps).timestamp() if stamps else 0.0
+
+
+def guard_note(last_ok: float | None, now: float) -> str:
+    """守護太久沒成功 ⇒ 一句警告；查不到或仍新鮮 ⇒ 空字串。"""
+    if last_ok is None or now - last_ok <= GUARD_STALE_HOURS * 3600:
+        return ""
+    age = f"最近一次成功已 {(now - last_ok) / 3600:.0f} 小時" if last_ok else "從未成功過"
+    return f"雲端守護 {GUARD_WORKFLOW} {age}（gh workflow view {GUARD_WORKFLOW}.yml）"
+
+
+def write_cache(rows: list[RedOwner], now: datetime, line: str,
+                guard_ok: float | None = None) -> None:
     body = {"at": now.timestamp(), "verdict": line,
+            "guard_ok_at": guard_ok if guard_ok is not None else read_cache().get("guard_ok_at"),
             "orphans": [asdict(x) | {"text": x.line()} for x in rows if not x.owner]}
     try:
         (_trace_dir() / CACHE_FILE).write_text(json.dumps(body, ensure_ascii=False),
@@ -236,16 +270,19 @@ def write_cache(rows: list[RedOwner], now: datetime, line: str) -> None:
 
 
 def audit_runs(runs: list[dict], now: datetime, minutes: float, *, run: Runner = git_runner,
-               root: Path = _REPO, branch: str = "main") -> tuple[list[RedOwner], str]:
+               root: Path = _REPO, branch: str = "main",
+               guard_ok: float | None = None) -> tuple[list[RedOwner], str]:
     """以真依賴稽核一份 run 清單並寫快取；回 (逐 run 結果, 末行)。watch 探針與 CLI 共用。"""
     is_anc = ancestor_fn(run)
     reds = heal.unhealed_reds(runs, branch)
     oir = load_oir(root, now)
-    rows = audit(runs, now=now, minutes=minutes, trace_rows=capacity.read_trace_rows(), oir=oir,
+    local = capacity.read_trace_rows()
+    trace = local + facts.unrecorded(facts.facts_rows(reds, runs, run, now), local)
+    rows = audit(runs, now=now, minutes=minutes, trace_rows=trace, oir=oir,
                  branches=local_branches(run), fixed=heal.fixed_by_map(reds, runs, run),
                  is_ancestor=is_anc, branch=branch)
     line = verdict_line(rows, oir)
-    write_cache(rows, now, line)
+    write_cache(rows, now, line, guard_ok)
     return rows, line
 
 
@@ -297,16 +334,18 @@ def cli_main(*, since_days: int, branch: str, run: Runner, emit: Callable[[str],
              root: Path = _REPO) -> int:
     """`ci_wait --red-audit`：rc 0 無無主紅｜1 有無主紅｜3 讀不到 run 清單；`root`＝OIR 根。"""
     since = (now() - timedelta(days=since_days)).strftime("%Y-%m-%d")
-    runs = gh_json(["gh", "run", "list", "--branch", branch, "--limit", str(RUN_LIMIT),
-                    "--created", f">={since}", "--json", mainred.LIST_FIELDS], run)
-    if not isinstance(runs, list):
+    runs, full = heal.fetch_window_runs(run, branch, since)
+    if runs is None:
         emit(f"{VERDICT_PREFIX}unknown reason=query_failed")
         return 3
+    guard = guard_last_ok(run)
     rows, line = audit_runs(runs, now(), mainred.threshold_minutes(env, warn=emit), run=run,
-                            root=root, branch=branch)
+                            root=root, branch=branch, guard_ok=guard)
     for x in rows:
         emit(x.line())
-    for warning in window_warnings(len(runs), since_days, run):
+    for warning in window_warnings(RUN_LIMIT if full else 0, since_days, run):
         emit(warning)
+    if note := guard_note(guard, now().timestamp()):
+        emit(f"WARN {note}")
     emit(line)
     return 1 if any(not x.owner for x in rows) else 0

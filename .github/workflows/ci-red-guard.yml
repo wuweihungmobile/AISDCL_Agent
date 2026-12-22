@@ -1,0 +1,67 @@
+# main CI 紅燈守護（REQ-AP-CI-29～31；Autopilot_Pipeline_Design §21.15）。
+#
+# WHY：紅燈處置此前都掛在本機（互動視窗或 OIR 驅動器）；排程型 run 沒有推送、沒有 CI 項，
+# 紅了就沒人處置（2026-12-21 macOS run 紅 21 小時）。本 workflow 在 GitHub 上跑：容量紅重跑／
+# 退避／改道，仍紅者寫進唯一一張追蹤 Issue，全綠自動關閉。有紅燈不讓本 workflow 變紅，
+# 只有讀寫 GitHub 失敗才紅。
+#
+# `workflows:` 填的是 workflow 的 `name:`；清單須涵蓋所有會在 main 上產生 run 的 workflow
+# （鎖：tools/tests/test_ciwait_cloudguard.py）。GITHUB_TOKEN 觸發的重跑完成後是否再發
+# workflow_run 不依賴，靠每小時排程兜底。
+name: ci-red-guard
+
+on:
+  workflow_run:
+    workflows:
+      - AutoClaude CI
+      - Mutation On-Change (token_guard)
+      - agentconsole-ci
+      - aisdlc-sdd-ci
+      - arch-fitness
+      - artifact-cleanup
+      - ci-e2e-probe
+      - drift-daily
+      - fsm-chaos-nightly
+      - macos-compat-ci
+      - root-infra-ci
+      - shellcheck-ci
+      - windows-compat-ci
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-red-guard
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+  issues: write
+
+jobs:
+  guard:
+    name: guard main red runs
+    # 成功的事件不必處理（每小時排程會收尾關 Issue）；fork 的同名分支不算 main。
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.conclusion != 'skipped' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 祖先判準需要完整提交歷史；blob 按需抓、工作樹只取 tools。
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: tools
+
+      - name: 紅燈守護一趟（重跑／退避／改道、稽核、追蹤 Issue）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONUTF8: "1"
+        run: python3 tools/ci_wait.py --cloud-guard

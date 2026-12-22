@@ -50,6 +50,19 @@ def ctl_line(sid: str | None) -> str:
         return ""
 
 
+def ci_red_note(transcript: object, line: Callable[[], str] | None = None) -> str:
+    """main CI 燈號（`ciwait/brief.py`；REQ-AP-CI-32）：只在真實 session 出聲，失敗不擋開窗。"""
+    try:
+        if line is None:
+            _tools_on_path()
+            from lib.ciwait import brief  # noqa: PLC0415 — 延遲：非真實 session 不付成本
+            line = brief.brief_line if brief.is_real_session(str(transcript or "")) else str
+        text = line()
+    except Exception as exc:  # noqa: BLE001 — fail-open，但要看得見量不到
+        text = f"main CI：燈號量不到（{type(exc).__name__}）"
+    return f" {text}" if text else ""
+
+
 def ruling_snapshot(sid: str | None, transcript=None, model: str | None = None, now=None):
     """SessionStart 額度行的判決（QVD C10；只讀快取、零網路）：判準與取數住 `sessionctl/ruling_io`，
     簡報只呈現（`quota_ruling.brief_line`）。失敗往上拋，由 `session_brief.quota_line` 照實說。"""
@@ -71,6 +84,8 @@ def dispatch_rule(state, decision, now, payload: dict, model=None):
 
 def extra(sid: str | None, openitems: Callable[[], str] | None = None,
           oldwin: Callable[[str | None], str] | None = None,
-          ctl: Callable[[str | None], str] | None = None) -> str:
-    """三段附註串接（注入縫給測試；缺席＝真取數）。"""
-    return (openitems or openitems_line)() + (oldwin or oldwin_line)(sid) + (ctl or ctl_line)(sid)
+          ctl: Callable[[str | None], str] | None = None, transcript: object = None,
+          ci_red: Callable[[], str] | None = None) -> str:
+    """四段附註串接（注入縫給測試；缺席＝真取數）。"""
+    return (ci_red_note(transcript, ci_red) + (openitems or openitems_line)()
+            + (oldwin or oldwin_line)(sid) + (ctl or ctl_line)(sid))

@@ -24,12 +24,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import backoff, capacity, flaky, reroute
+from . import backoff, capacity, facts, flaky, reroute
 from .census import red_population
 from .ghio import Runner, gh_json, parse_ts, run_key
 from .oirview import load_oir
 
-LIST_FIELDS = "databaseId,workflowName,conclusion,status,headSha,headBranch,createdAt,attempt"
+LIST_FIELDS = ("databaseId,workflowName,conclusion,status,headSha,headBranch,createdAt,attempt,"
+               "updatedAt,startedAt,event")
+#: `gh run list --limit`（gh 自動分頁；GitHub 對帶篩選的查詢最多回 1000 筆）。
+RUN_LIMIT = 1000
+#: 撈滿時另依結論逐類補撈，保證窗內的紅不因總量截斷而漏審（OI-20261218-020③）。
+RED_STATUSES = ("failure", "cancelled", "timed_out", "startup_failure", "action_required")
 EVENT_HEAL = capacity.EVENT_HEAL
 DEFECT_RERUN_MAX = 1
 VERDICT_PREFIX = "CI_HEAL_VERDICT="
@@ -193,6 +198,29 @@ def verdict_line(rows: list[HealRow], *, dry_run: bool, flaky_n: int = 0) -> str
             f"reroute={n('reroute-dispatch', 'would-reroute')} flaky={flaky_n}")
 
 
+def fetch_window_runs(run: Runner, branch: str, since: str,
+                      fields: str = LIST_FIELDS) -> tuple[list[dict] | None, bool]:
+    """窗內 run 清單；回 (清單, 紅仍可能被截斷)。任何一次查詢讀不到 ⇒ (None, False)。"""
+    def query(*extra: str) -> list | None:
+        data = gh_json(["gh", "run", "list", "--branch", branch, "--limit", str(RUN_LIMIT),
+                        "--created", f">={since}", *extra, "--json", fields], run)
+        return data if isinstance(data, list) else None
+
+    runs = query()
+    if runs is None or len(runs) < RUN_LIMIT:
+        return runs, False
+    seen = {r.get("databaseId") for r in runs}
+    full = False
+    for status in RED_STATUSES:
+        more = query("--status", status)
+        if more is None:
+            return None, False
+        full = full or len(more) >= RUN_LIMIT
+        runs += [r for r in more if r.get("databaseId") not in seen]
+        seen |= {r.get("databaseId") for r in more}
+    return runs, full
+
+
 def heal_main_reds(*, since_days: int, branch: str, dry_run: bool, run: Runner,
                    emit: Callable[[str], None], ledger: capacity.RerunLedger | None = None,
                    now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
@@ -200,14 +228,15 @@ def heal_main_reds(*, since_days: int, branch: str, dry_run: bool, run: Runner,
     """`ci_wait --heal-red`：rc 0＝完成；1＝有 rerun 指令失敗；3＝讀不到 run 清單。
     另判「重跑轉綠」的偶發並立追因項（`flaky.register`；`oi_root`＝OIR 根，E2E 指沙盒）。"""
     since = (datetime.now(UTC) - timedelta(days=since_days)).strftime("%Y-%m-%d")
-    runs = gh_json(["gh", "run", "list", "--branch", branch, "--limit", "200", "--created",
-                    f">={since}", "--json", LIST_FIELDS], run)
-    if not isinstance(runs, list):
+    runs, _full = fetch_window_runs(run, branch, since)
+    if runs is None:
         emit("讀不到 gh run list（gh 缺席、未登入或網路問題）")
         emit(f"{VERDICT_PREFIX}no-runs reason=query_failed")
         return 3
-    ledger = ledger or capacity.RerunLedger()
     reds = unhealed_reds(runs, branch)
+    if ledger is None:  # 併 GitHub 事實：雲端守護（或另一台機器）重跑過的不再重發
+        ledger = capacity.RerunLedger()
+        ledger.seed(facts.unrecorded(facts.facts_rows(reds, runs, run, now()), ledger.all_rows()))
     rows = apply(reds, fixed_by_map(reds, runs, run), run=run, ledger=ledger, now=now, say=emit,
                  dry_run=dry_run)
     oir = load_oir(oi_root, now())

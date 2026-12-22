@@ -746,6 +746,21 @@
 | E2E-CI-26 | 真 `ci_wait.py --heal-red --oi-root <沙盒>`＋真 `openitems.py`，agentconsole-ci attempt 1 Gradle 紅、attempt 2 綠 | 末行 `flaky=1`、沙盒 OIR 帳一筆 work 項含測試名；再跑 `flaky=0`、不重複立案。RV-AP-CI26 |
 
 **既知取捨**：預跑閘把 CI 結構變更的合入時間拉長到 GitHub 一輪（macOS 40～70 分，容量紅最長 240 分）——只對結構面差異收這個成本；`workflow_dispatch` 只能指 ref，故改道只做分支頂端，舊紅交給後代（稽核 `superseded`）；`backoff` 有主判準依賴本機痕跡，換機後首輪會判無主直到該機跑一次 `--heal-red`（寧可多叫，不可漏）。
+### 9.12 紅燈守護上雲（REQ-AP-CI-29～32；只追加；2026-12-22；APD §21.15）
+
+| REQ | 內容 | AC（`CG`＝`tools/tests/test_ciwait_cloudguard.py`） |
+|---|---|---|
+| REQ-AP-CI-29 | `ci_wait --cloud-guard [--dry-run]`：不讀本機痕跡與 OIR 帳，由 GitHub 事實推導後沿用 `heal`／`redaudit`；排程型容量紅照樣重跑；每 workflow 每趟至多一支、忙碌不重跑 | AC-CI-29a：`CG::CloudGuardTest`、`CG::FactsTest` |
+| REQ-AP-CI-30 | 單一追蹤 Issue：無主紅才開；同一事實不寫；全轉綠關閉並附綠 run；再紅重開同一張；重跑在途不關 | AC-CI-30a（開／靜默）、AC-CI-30b（關／重開）：`CG::CloudGuardTest` |
+| REQ-AP-CI-31 | 紅燈不讓守護紅（rc 0）；讀寫 GitHub 失敗 rc 3、末行 `CI_CLOUD_GUARD=unknown`；workflow 清單涵蓋全部會在 main 產生 run 的 workflow | AC-CI-31a：`CG::CloudGuardTest`、`CG::GuardWorkflowLockTest` |
+| REQ-AP-CI-32 | SessionStart 燈號（無主紅／無／快取過期或缺＋背景 `--sweep`）；守護 6 小時無成功出聲；非真實 session 不出聲、不起子行程；稽核窗撈滿按紅結論補撈 | AC-CI-32a：`CG::BriefTest`、`CG::WindowFetchTest`、`CG::InProgressBoundaryTest` |
+
+| E2E（載具 `autopilot_ci_redguard.py`，真 `ci_wait.py` 子行程、gh 假後端） | 斷言 |
+|---|---|
+| E2E-CI-27（RV-AP-CI27） | 排程型容量紅：一次 `gh run rerun`、不開 Issue、不寫本機痕跡、rc 0 |
+| E2E-CI-28（RV-AP-CI28） | 真缺陷紅開一張 Issue；再跑零寫入；轉綠關同一張 |
+| E2E-CI-29（RV-AP-CI29） | `gh run list` 讀不到：rc 3、`unknown`、零寫入 |
+
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）
 
 > 上游：PRD v2.1 R-4.5.14-9～13（v2.1.41）；設計：APD §22。§9 原文不動。SD 第 2 棒可增修本節（標「SD 增修」），不得刪 AT／E2E。

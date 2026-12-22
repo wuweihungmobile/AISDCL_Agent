@@ -23,6 +23,8 @@ CI 驅動器、work 項／修復分支、後代進行中或綠）；末行 `CI_R
 rc 0｜1 無主｜3 讀不到。`--heal-red` 另把「重跑轉綠」登記為偶發（末行 `flaky=<n>`）。
 無人窗口自癒：`--sweep` ＝ `--heal-red` 後接 `--red-audit`（快取夠新則略過），由 OIR 驅動器的 CI
 跳順帶呼叫；末行 `CI_RED_SWEEP=<ok|orphan|unknown|skipped>`，rc 恆 0。
+雲端守護：`--cloud-guard [--dry-run]`（`ci-red-guard.yml` 用；狀態全由 GitHub 事實推導，維護唯一
+追蹤 Issue）；末行 `CI_CLOUD_GUARD=<ok|open|pending|unknown> …`，rc 0（有紅也是 0）｜3 讀寫失敗。
 契約全文＝`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0。
 """
 from __future__ import annotations
@@ -32,7 +34,7 @@ import sys
 from pathlib import Path
 
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作，本檔不另寫
-from lib.ciwait import core, heal, mainred, once, redaudit, sweep
+from lib.ciwait import cloudguard, core, heal, mainred, once, redaudit, sweep
 
 _USAGE_RC = core.EXIT_NO_RUNS
 
@@ -73,7 +75,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="紅轉綠：對 main 上尚未轉綠的紅 run 發 gh run rerun --failed（末行 "
                          "CI_HEAL_VERDICT=）")
     ap.add_argument("--since-days", type=int, default=14, help="（--heal-red）往回看幾天")
-    ap.add_argument("--dry-run", action="store_true", help="（--heal-red）只分類列出，不重跑")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="（--heal-red／--cloud-guard）只分類列出，不重跑、不寫 Issue")
+    ap.add_argument("--cloud-guard", action="store_true",
+                    help="雲端守護一趟：自癒重跑＋稽核＋同步唯一追蹤 Issue（末行 CI_CLOUD_GUARD=）")
     ap.add_argument("--main-red", action="store_true",
                     help="main 紅哨：各 workflow 最新 run 已紅 ≥ 門檻分鐘者（末行 "
                          "CI_MAIN_RED_VERDICT=）")
@@ -89,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="（--heal-red／--red-audit／--sweep）OIR 根（預設本 repo；沙盒 E2E 用）")
     ns = ap.parse_args(argv)
     oi_root = {"oi_root": Path(ns.oi_root)} if ns.oi_root else {}
+    if ns.cloud_guard:
+        return cloudguard.run_guard(since_days=ns.since_days, branch=ns.branch,
+                                    run=core.default_runner, dry_run=ns.dry_run,
+                                    emit=lambda s: print(s, flush=True))
     if ns.sweep:
         return sweep.sweep_main(since_days=ns.since_days, branch=ns.branch,
                                 run=core.default_runner, emit=lambda s: print(s, flush=True),
@@ -106,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
                                    dry_run=ns.dry_run, run=core.default_runner,
                                    emit=lambda s: print(s, flush=True), **oi_root)
     if ns.dry_run:
-        return _usage("--dry-run 只能與 --heal-red 併用")
+        return _usage("--dry-run 只能與 --heal-red／--cloud-guard 併用")
     if ns.since_commit is not None:
         if not ns.once:
             return _usage("--since-commit 只能與 --once 併用")

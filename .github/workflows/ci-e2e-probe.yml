@@ -1,7 +1,8 @@
 # CI 紅閉環 E2E 探針（TCS-Autopilot-20261125 §9.3；REQ-AP-CI-02／03／05／07）。
 #
-# 只在一次性分支 `ci-e2e/**` 觸發——main 與一般分支永遠不跑它，故不污染 main 的 CI 歷史與
-# CI-09 普查母體（普查以 head_branch=main 為母體）。E2E 載具（realverify 家族
+# 自動觸發只有一次性分支 `ci-e2e/**`——main 與一般分支的推送永遠不跑它，故不污染 main 的 CI
+# 歷史與 CI-09 普查母體（普查以 head_branch=main 為母體）；唯一例外是人手 `workflow_dispatch`
+# 驗收紅燈守護。E2E 載具（realverify 家族
 # `tools/lib/realverify/cases/autopilot_ci.py`）推一個 `ci-e2e/<時戳>` 分支、把 `ci-e2e/flag`
 # 設成 red 或 green，由本 workflow 的真 GitHub Actions run 產生真紅／真綠，驗證：
 # `autopilot push` 的 ci_fail 立案、OIR 驅動器綠才結案、裸 `git push` 的 pre-push advisory 補立案。
@@ -14,6 +15,14 @@ on:
   push:
     branches:
       - 'ci-e2e/**'
+  # 紅燈守護（ci-red-guard.yml）的安全驗收：在 main 上人手造一支可控的紅／綠（§21.15）。
+  workflow_dispatch:
+    inputs:
+      flag:
+        description: 探針結局
+        type: choice
+        options: [green, red]
+        default: green
 
 concurrency:
   group: ci-e2e-probe-${{ github.ref }}
@@ -29,6 +38,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
+
+      - name: 手動觸發時寫旗標檔
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          FLAG: ${{ inputs.flag }}
+        run: mkdir -p ci-e2e && printf '%s' "$FLAG" > ci-e2e/flag
 
       # 名稱含「: 」必須加引號，否則 YAML 解析失敗、GitHub 拒收整支 workflow（CLOSE 勘誤）
       - name: '探針判決（旗標檔 ci-e2e/flag；red ⇒ 刻意失敗並印 `===== FAIL: <名> =====`）'
