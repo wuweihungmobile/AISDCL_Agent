@@ -319,6 +319,11 @@ def washed_env(environ) -> dict:
             if not (k.upper().startswith("CLAUDE_CODE_") or k.upper() in _CLEAN_ENV_KEYS)}
 
 
+def handover_env(environ, pkg) -> dict:
+    """洗環境後附上交接包路徑：交棒與 park 開出的窗據此一開就武裝哨兵（REQ-CTL-60）。"""
+    return {**washed_env(environ), HANDOVER_ENV: str(pkg)}
+
+
 def _manual(path: Path, why: str) -> int:
     print(f"❌ 不自動另開視窗：{why}\n手動做法：另開終端機，在 repo 根執行 `claude`，"
           f"第一句話貼「按交接包繼續：讀 {path}」。", file=sys.stderr)
@@ -427,7 +432,7 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
     started = _aware(now)
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10)
     rc, out, pid = runner([claude or "claude", prompt], cwd=str(repo),
-                          env={**washed_env(env), HANDOVER_ENV: str(path)},
+                          env=handover_env(env, path),
                           creationflags=flags, wait=False)
     if rc != 0 or pid is None:
         print(f"❌ 另開視窗失敗（rc={rc}）{out}", file=sys.stderr)

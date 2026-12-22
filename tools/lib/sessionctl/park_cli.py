@@ -336,8 +336,7 @@ def spawn_resume(sid: str, pkg, *, runner=None, platform_name: str | None = None
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10)
     argv = [claude or "claude", "-r", sid, *(["--fork-session"] if fork else []), prompt]
     rc, out, pid = (runner or handoff.build.default_runner)(
-        argv, cwd=str(repo), env={**handoff.washed_env(env), handoff.HANDOVER_ENV: str(pkg)},
-        creationflags=flags, wait=False)  # REQ-CTL-60：park 開出的窗一開就武裝哨兵
+        argv, cwd=str(repo), env=handoff.handover_env(env, pkg), creationflags=flags, wait=False)
     if rc != 0 or pid is None:
         _err(f"❌ 續跑視窗開啟失敗（rc={rc}）{out}")
         return 1
