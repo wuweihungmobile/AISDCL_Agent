@@ -12293,7 +12293,7 @@ class SentinelArmingCriterionTest(unittest.TestCase):
                     unittest.mock.patch.object(guard, "_has_carrier", return_value=True), \
                     unittest.mock.patch.object(guard, "spawn_sentinel_gc", return_value=False), \
                     unittest.mock.patch.object(guard, "sentinel_lifecycle"), \
-                    unittest.mock.patch.object(guard.tempfile, "gettempdir", return_value=str(self.tmp)), \
+                    unittest.mock.patch("tempfile.gettempdir", return_value=str(self.tmp)), \
                     unittest.mock.patch.object(guard, "spawn_sentinel") as spawn:
                 guard.arm_sentinel({"transcript_path": str(self.tmp / "sid.jsonl")})
             self.assertEqual(spawn.call_count, expected, (pkg, entry))
