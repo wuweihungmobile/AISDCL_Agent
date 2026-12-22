@@ -84,8 +84,9 @@ def human_stop(sid: str, transcript, now: datetime) -> bool:
 
 
 def ci_items(items) -> list:
-    """積壓裡的 CI 真紅項（`backlog --json` 只有 CI 項帶 `ci` 鍵）：保留段就是留給它們的。"""
-    return [i for i in items or [] if i.get("ci")]
+    """積壓裡的 CI 真紅項（`ci.ci_state == "red"`，同 `openitems.gate` 判準；pending／容量紅不算）：
+    保留段就是留給它們的。"""
+    return [i for i in items or [] if (i.get("ci") or {}).get("ci_state") == "red"]
 
 
 def human_recent(transcript, now: datetime) -> bool:

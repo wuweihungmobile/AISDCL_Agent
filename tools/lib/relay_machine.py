@@ -155,6 +155,23 @@ def current_band(now: datetime) -> str:
         return "WEEKLY_RESERVE"  # 週保留段：無人續跑不燒（REQ-QW-92）
     return "CONTINUE" if r.action == "CONTINUE" and not r.degraded else r.action
 
+def _resume_after_reserve(state: dict, band: str, now: datetime, outcome: dict):
+    """週保留段只是「現在不燒」：除保留段外本來會接下一窗的，改排在解除時刻接回（REQ-QW-92）；
+    不新增常駐。回 `(outcome, 解除時刻或 None)`。"""
+    if band != "WEEKLY_RESERVE":
+        return outcome, None
+    later = resolve(state, "CONTINUE", max_spawns=max_spawns(),
+                    no_progress_limit=no_progress_limit())
+    try:
+        ruling = _planner().ruling_io.gather(now=now).ruling
+        until = datetime.fromisoformat(ruling.reserve_until).astimezone()
+    except (TypeError, ValueError):
+        return outcome, None
+    if later["next_state"] != STATE_RELAY_NEXT or until <= now:
+        return outcome, None
+    return later, until
+
+
 def band_ok(band: str) -> bool:
     return band in _BAND_OK
 
@@ -639,13 +656,14 @@ def settle_window(args, state: dict, plan: Path, log: Path, resume_rc: int | Non
         band = current_band(now)
         outcome = resolve(state, band, max_spawns=max_spawns(),
                           no_progress_limit=no_progress_limit())
+        outcome, resume_at = _resume_after_reserve(state, band, now, outcome)
         next_st = outcome.pop("next_state")
         state.update(outcome)
         _record_outcome(state, next_st, band, now)  # sessionctl D7b：任何結局都落帳（含非 loud）
         if next_st == STATE_RELAY_NEXT:
             # DEF-200-564：收窗時刻隨狀態塊落盤，下一窗 D5 閘以它為錨（前一棒自己的記錄不算別人）。
             state.update(planner._cleared_credentials(), relay_prev_end=now.isoformat())
-            at = now + timedelta(seconds=planner.RESET_SKEW_SECONDS)
+            at = resume_at or now + timedelta(seconds=planner.RESET_SKEW_SECONDS)
             rc, moment = planner._register_and_record(plan, state, at, planner.RESUME_TICK)
             if rc == 0:
                 planner.append_log(log, "relay_spawned", seq=state["relay_seq"], band=band,

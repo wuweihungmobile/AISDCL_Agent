@@ -114,11 +114,14 @@ class ConsumerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="quota_reserve_idle_") as tmp, \
                 mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": tmp}):
             plain = [{"id": "OI-1", "title": "x"}]
-            ci = [*plain, {"id": "OI-2", "title": "ci", "ci": {"sha": "a"}}]
+            ci = [*plain, {"id": "OI-2", "title": "ci", "ci": {"sha": "a", "ci_state": "red"}}]
+            pending = [*plain, {"id": "OI-3", "title": "ci", "ci": {"ci_state": "pending"}}]
             kw = dict(env={}, now=NOW)
             self.assertEqual(idlework.judge("s", None, plain, _rule(92), **kw).why_not, "reserve")
             got = idlework.judge("s", None, ci, _rule(92), **kw)
             self.assertEqual([i["id"] for i in got.top], ["OI-2"])
+            self.assertEqual(idlework.judge("s", None, pending, _rule(92), **kw).why_not,
+                             "reserve", "pending 的 CI 項不是 main 真紅")
             self.assertEqual(idlework.judge("s", None, plain, _rule(50), **kw).kind, "work")
 
     def test_parked_session_is_not_fired_early_in_reserve(self):
@@ -139,6 +142,27 @@ class ConsumerTest(unittest.TestCase):
         self.assertEqual(pace.deferral(), "weekly-reserve")
         at = driver_run._after_reset(NOW, pace, 30)  # noqa: SLF001
         self.assertEqual(at, datetime.fromisoformat(r.reserve_until) + timedelta(minutes=1))
+
+
+class RelayResumesAfterReserveTest(unittest.TestCase):
+    def test_reserve_stop_reschedules_the_relay_at_release_time(self):
+        """REQ-QW-92：接力因保留段停 ⇒ 排在解除時刻接回；本來就會停的不硬接。"""
+        import relay_machine as relay
+
+        now = datetime.now().astimezone()
+        until = now + timedelta(days=2)
+        ruling = SimpleNamespace(action="CONTINUE", reserve_until=until.isoformat(),
+                                 degraded=False)
+        planner = SimpleNamespace(
+            ruling_io=SimpleNamespace(gather=lambda now: SimpleNamespace(ruling=ruling)))
+        stop = {"next_state": "relay_stop_quota"}
+        for later, expected in ((relay.STATE_RELAY_NEXT, until), ("relay_stop_done", None)):
+            with mock.patch.object(relay, "_planner", return_value=planner), \
+                    mock.patch.object(relay, "resolve", return_value={"next_state": later}):
+                outcome, at = relay._resume_after_reserve({}, "WEEKLY_RESERVE", now, stop)
+            self.assertEqual(at, expected)
+            self.assertEqual(outcome["next_state"], later if expected else "relay_stop_quota")
+        self.assertEqual(relay._resume_after_reserve({}, "PARK", now, stop), (stop, None))
 
 
 class ParkTest(unittest.TestCase):
@@ -180,7 +204,7 @@ class ParkTest(unittest.TestCase):
     def test_typing_human_or_ci_red_is_never_pushed_to_park(self):
         self.assertEqual(self._stop(92, prompt_at=NOW - timedelta(minutes=2)), "")
         self.assertNotEqual(self._stop(92, prompt_at=NOW - timedelta(hours=2)), "")
-        self.assertEqual(self._stop(92, items=[{"id": "OI-2", "ci": {"sha": "a"}}]), "")
+        self.assertEqual(self._stop(92, items=[{"id": "OI-2", "ci": {"ci_state": "red"}}]), "")
 
     def test_park_accepts_reserve_and_uses_release_time(self):
         r = _rule(92)

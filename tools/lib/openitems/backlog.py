@@ -36,7 +36,8 @@ def _ci_view(item: dict) -> dict | None:
     check, last = item["check"], item.get("ci_last") or {}
     return {"sha": check["ci"], "workflows": check["workflows"],
             "branch": check.get("branch") or "main",
-            "category": last.get("category") or item.get("category"), "brief": item.get("brief")}
+            "category": last.get("category") or item.get("category"), "brief": item.get("brief"),
+            "ci_state": last.get("ci_state")}
 
 
 def _snoozed(item: dict, now: datetime) -> bool:

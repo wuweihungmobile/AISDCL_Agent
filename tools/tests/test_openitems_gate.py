@@ -708,7 +708,7 @@ class BacklogIncludesRedCiTest(_CiOir):
         self.assertNotIn(cap, rows)
         self.assertEqual(rows[red]["ci"], {"sha": ciw.SHA, "workflows": ["a", "b"],
                                             "branch": "main", "category": "platform",
-                                            "brief": brief})
+                                            "brief": brief, "ci_state": "red"})
         work = next(r for i, r in rows.items() if i != red)
         self.assertEqual(set(work), {"id", "title", "source", "opened"})  # 非 CI 項形狀不變
         self.assertIn("OPENITEMS_BACKLOG=n=2", self.cli("backlog", "--sid", "other")[1])
