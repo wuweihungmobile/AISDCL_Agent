@@ -133,6 +133,7 @@
     "RV-HC2": {"family": "handover_continuity", "refs": ["REQ-CTL-64", "OI-20261218-018"], "wp": "OI-20261218-018"},
     "RV-HC3": {"family": "handover_continuity", "refs": ["REQ-CTL-64"], "wp": "OI-20261218-018"},
     "RV-HC4": {"family": "handover_continuity", "refs": ["REQ-CTL-65"], "wp": "OI-20261218-018"},
+    "RV-HC5": {"family": "handover_continuity", "refs": ["REQ-CTL-67", "REQ-CTL-68", "REQ-CTL-69"], "wp": "OI-20261218-018"},
     "RV-IW1": {"family": "wp_idlework", "refs": ["DEF-200-706", "E2E-WP-74", "E2E-WP-78", "REQ-WP-117"], "wp": "DEF-200-706"},
     "RV-IW2": {"family": "wp_idlework", "refs": ["DEF-200-706", "E2E-WP-75", "REQ-WP-118"], "wp": "DEF-200-706"},
     "RV-IW3": {"family": "wp_idlework", "refs": ["DEF-200-706", "E2E-WP-76", "REQ-WP-117"], "wp": "DEF-200-706"},
