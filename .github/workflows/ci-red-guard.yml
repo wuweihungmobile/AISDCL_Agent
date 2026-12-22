@@ -32,24 +32,26 @@ on:
     - cron: "23 * * * *"
   workflow_dispatch:
 
-concurrency:
-  group: ci-red-guard
-  cancel-in-progress: false
-
 permissions:
   contents: read
   actions: write
   issues: write
+  checks: read
 
 jobs:
   guard:
     name: guard main red runs
     # 成功的事件不必處理（每小時排程會收尾關 Issue）；fork 的同名分支不算 main。
+    # `workflow_run` 無法按結論篩觸發，成功事件仍會留一支 skipped run——不可避免，不影響判準。
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion != 'success' &&
       github.event.workflow_run.conclusion != 'skipped' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
+    # 併發組放 job 層：被 if 略過的成功事件不進組，不會擠掉等待中的那一趟。
+    concurrency:
+      group: ci-red-guard
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

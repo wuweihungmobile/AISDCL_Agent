@@ -20,7 +20,16 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
-from lib.ciwait import brief, cloudguard, facts, heal, redaudit  # noqa: E402
+from lib.ciwait import (  # noqa: E402
+    brief,
+    classify,
+    cloudguard,
+    facts,
+    heal,
+    mainred,
+    redaudit,
+    tracking,
+)
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 MAC = "macos-compat-ci"
@@ -59,10 +68,11 @@ class FakeGitHub:
         self.issues: list[dict] = []
         self.calls: list[list[str]] = []
         self.fail: set[str] = set()
+        self.log = ""
 
     def writes(self):
         verbs = (["run", "rerun"], ["workflow", "run"], ["label", "create"],
-                 ["issue", "create"], ["issue", "edit"], ["issue", "close"],
+                 ["issue", "create"], ["issue", "edit"], ["issue", "close"], ["issue", "comment"],
                  ["issue", "reopen"])
         return [c[1:3] for c in self.calls if c[1:3] in verbs]
 
@@ -75,6 +85,8 @@ class FakeGitHub:
             return 1, "", "boom"
         if key == "run list":
             return 0, json.dumps(self.runs), ""
+        if key == "run view":
+            return 0, self.log, ""
         if key == "issue list":
             return 0, json.dumps(self.issues), ""
         if key == "issue create":
@@ -85,6 +97,8 @@ class FakeGitHub:
             issue = self.issues[int(argv[3]) - 1]
             if argv[2] == "edit":
                 issue["body"] = argv[argv.index("--body") + 1]
+            elif argv[2] == "comment":
+                issue.setdefault("comments", []).append({"body": argv[argv.index("--body") + 1]})
             else:
                 issue["state"] = "OPEN" if argv[2] == "reopen" else "CLOSED"
         elif argv[1] == "api":
@@ -132,6 +146,7 @@ class CloudGuardTest(unittest.TestCase):
         self.assertEqual(gh.writes(), [])
         self.assertIn("issue=unchanged", again[-1])
         gh.runs = [_run(2, "success", att=3)]
+        gh.jobs["2:3"] = [_green_job(23)]
         _rc, closed = _guard(gh)
         self.assertIn("issue=closed", closed[-1])
         self.assertEqual(gh.issues[0]["state"], "CLOSED")
@@ -144,7 +159,8 @@ class CloudGuardTest(unittest.TestCase):
     def test_rerun_in_flight_does_not_close_the_issue(self):
         """WHY：重跑中的紅暫時離開紅母體；此時關 Issue、失敗後再開＝洗版。"""
         gh = FakeGitHub([_run(2, None, att=3, status="in_progress")])
-        gh.issues = [{"number": 1, "state": "OPEN", "title": cloudguard.TITLE, "body": "x"}]
+        gh.issues = [{"number": 1, "state": "OPEN", "title": cloudguard.TITLE,
+                      "body": cloudguard.render_body([])}]
         _rc, out = _guard(gh)
         self.assertEqual(gh.writes(), [])
         self.assertIn("CI_CLOUD_GUARD=pending", out[-1])
@@ -183,10 +199,13 @@ class CloudGuardTest(unittest.TestCase):
         self.assertEqual((rc, gh.writes()), (0, []))
         self.assertIn("issue=would-created dry_run=1", out[-1])
 
-    def test_guard_runs_are_not_part_of_the_population(self):
-        gh = FakeGitHub([_run(9, wf=redaudit.GUARD_WORKFLOW)])
-        _rc, out = _guard(gh)
-        self.assertIn("CI_CLOUD_GUARD=ok listed=0", out[-1])
+    def test_only_cancelled_guard_runs_are_left_out(self):
+        """WHY：併發擠掉的 cancelled 不是紅；守護真的 failure 是失效訊號。"""
+        wf = redaudit.GUARD_WORKFLOW
+        for concl, listed in (("cancelled", 0), ("failure", 1)):
+            gh = FakeGitHub([_run(9, concl, wf=wf, event="schedule")], {"9:1": [_bad(9)]})
+            _rc, out = _guard(gh)
+            self.assertIn(f"listed={listed}", out[-1], concl)
 
 
 class FactsTest(unittest.TestCase):
@@ -250,6 +269,164 @@ class InProgressBoundaryTest(unittest.TestCase):
         self.assertEqual(owner(redaudit.IN_PROGRESS_MAX_MIN + 1), "")
 
 
+def _green_job(jid, name="test"):
+    return {"id": jid, "name": name, "conclusion": "success"}
+
+
+def _defect(rid=2, **kw):
+    """已重跑過一次仍紅的真缺陷 run 與其各 attempt 的 job。"""
+    return _run(rid, att=2, **kw), {f"{rid}:2": [_bad(rid)], f"{rid}:1": [_bad(rid)]}
+
+
+class ReviewRegressionTest(unittest.TestCase):
+    """獨立 QA 退件（P1×4、P2）的重現；每條在修前為紅。"""
+
+    def test_push_green_does_not_prove_a_scheduled_red(self):
+        """WHY：push 沒跑 nightly job；schedule／dispatch 綠且同名 job 為 success 才算修好。"""
+        red, jobs = _defect(1, event="schedule", hours=20)
+        for event, name, listed in (("push", "test", 1), ("schedule", "renamed", 1),
+                                    ("workflow_dispatch", "test", 0)):
+            green = _run(2, "success", sha=SHA_B, hours=2, event=event)
+            gh = FakeGitHub([red, green], {**jobs, "2:1": [_green_job(9, name)]})
+            _rc, out = _guard(gh)
+            self.assertIn(f"listed={listed} orphan={listed}", out[-1], event)
+
+    def test_issue_stays_open_until_every_listed_run_has_green_proof(self):
+        """WHY：紅滑出稽核窗不是修好；清單空了也不得關。沒有標記的舊內文同樣不關。"""
+        red, jobs = _defect()
+        gh = FakeGitHub([red], jobs)
+        _guard(gh)
+        gh.runs = [_run(3, "success", wf="shellcheck-ci", sha=SHA_B, hours=2)]
+        _rc, out = _guard(gh)
+        self.assertEqual(gh.issues[0]["state"], "OPEN")
+        self.assertIn("逾窗未修", gh.issues[0]["body"])
+        self.assertIn("orphan=1", out[-1])
+        gh.runs = [_run(4, "success", sha=SHA_B, hours=1)]
+        gh.jobs["4:1"] = [_green_job(4)]
+        _rc, closed = _guard(gh)
+        self.assertIn("issue=closed", closed[-1])
+        gh.issues = [{"number": 1, "state": "OPEN", "title": cloudguard.TITLE, "body": "old"}]
+        _rc, held = _guard(gh)
+        self.assertIn("issue=held", held[-1])
+
+    def test_fork_pull_request_runs_are_not_in_the_population(self):
+        """WHY：fork 取名 main 的 run 會被 `--branch main` 列到，不得重跑、不得寫進 Issue。"""
+        gh = FakeGitHub([_run(4, "action_required", event="pull_request")])
+        _rc, out = _guard(gh)
+        self.assertEqual(gh.writes(), [])
+        self.assertIn("CI_CLOUD_GUARD=ok listed=0", out[-1])
+        self.assertEqual(mainred.judge(gh.runs, NOW, 30), [])
+
+    def test_outside_strings_are_defused_and_body_is_clipped(self):
+        bad = tracking.safe("@all `x` <!-- y -->")
+        self.assertEqual(bad, "\u200b@all x  y ")
+        red = redaudit.RedOwner("@w", 1, 1, SHA_A, 1.0, "")
+        body = cloudguard.render_body([cloudguard.Item(red, "無主")] * 400)
+        self.assertTrue("### \u200b@w" in body and "### @w" not in body)
+        self.assertLessEqual(len(body), tracking.BODY_MAX)
+        self.assertIn("已截斷", body)
+        self.assertEqual(tracking.tracked(body)[0][2], "@w")
+
+    def test_stuck_queued_run_does_not_silence_the_red(self):
+        red, jobs = _run(5, event="schedule", hours=20), {"5:1": [_bad(51)]}
+        stuck = _run(6, None, status="queued", sha=SHA_B, hours=72)
+        gh = FakeGitHub([red, stuck], jobs)
+        _guard(gh)
+        self.assertEqual(gh.writes(), [["run", "rerun"]])
+
+    def test_busy_or_rejected_rerun_is_reported_as_orphan(self):
+        """WHY：沒真的發出重跑就不是「處理中」；被拒者本趟換下一支。"""
+        reds = [_run(7, hours=30), _run(8, sha=SHA_B, hours=10)]
+        gh = FakeGitHub(reds, {"7:1": [_bad(71)], "8:1": [_bad(81)]}, ancestor=False)
+        gh.fail = {"run rerun"}
+        _rc, out = _guard(gh)
+        self.assertEqual([c[3] for c in gh.calls if c[1:3] == ["run", "rerun"]], ["8", "7"])
+        self.assertIn("orphan=2", out[-1])
+        self.assertIn("issue=created", out[-1])
+
+    def test_already_fixed_red_is_not_rerun(self):
+        gh = FakeGitHub([_run(9, hours=30), _run(10, "success", sha=SHA_B, hours=2)],
+                        {"9:1": [_bad(91)], "10:1": [_green_job(10)]})
+        _guard(gh)
+        self.assertEqual(gh.writes(), [])
+
+    def test_new_orphan_is_commented_exactly_once(self):
+        """WHY：edit 不通知人。"""
+        red, jobs = _defect()
+        gh = FakeGitHub([red], jobs)
+        _guard(gh)
+        more, more_jobs = _defect(3, wf="shellcheck-ci")
+        gh.runs.append(more)
+        gh.jobs.update(more_jobs)
+        _guard(gh)
+        _guard(gh)
+        self.assertEqual([c["body"] for c in gh.issues[0]["comments"]], ["新增無主紅：run 3"])
+
+    def test_age_is_not_part_of_the_fingerprint(self):
+        red, jobs = _defect()
+        gh = FakeGitHub([red], jobs)
+        _guard(gh)
+        out: list[str] = []
+        cloudguard.run_guard(since_days=14, branch="main", run=gh, emit=out.append,
+                             now=lambda: NOW + timedelta(hours=3))
+        self.assertIn("issue=unchanged", out[-1])
+
+    def test_rerun_turned_green_leaves_one_flaky_note_without_an_open_issue(self):
+        """WHY：沒有本機 session 的期間，偶發也要有跡可循。"""
+        gh = FakeGitHub([_run(1, "success", att=2)],
+                        {"1:1": [_bad(11)], "1:2": [_green_job(12)]})
+        _guard(gh)
+        _guard(gh)
+        self.assertEqual(gh.issues[0]["state"], "CLOSED")
+        self.assertEqual(len(gh.issues[0]["comments"]), 1)
+        self.assertIn("偶發登記", gh.issues[0]["comments"][0]["body"])
+
+    def test_external_service_red_follows_the_backoff_table(self):
+        red, jobs = _defect()
+        gh = FakeGitHub([red], jobs)
+        gh.log = "j\ts\t2026-12-22T00:00:00Z HTTP Error 503: Service Unavailable"
+        _guard(gh)
+        body = gh.issues[0]["body"] if gh.issues else ""
+        self.assertEqual(gh.writes()[0], ["run", "rerun"])
+        self.assertNotIn("真缺陷", body)
+        self.assertTrue(classify.is_external(
+            [mock.Mock(failed_tests=[], tail=["curl: Could not resolve host: x"])]))
+        self.assertFalse(classify.is_external(
+            [mock.Mock(failed_tests=["test_a"], tail=["ETIMEDOUT"])]))
+
+    def test_unreadable_attempt_history_blocks_the_defect_rerun(self):
+        r = _run(2, att=2)
+        gh = FakeGitHub([r])
+        gh.fail = {"api repos/{owner}/{repo}/actions/runs/2/attempts/1/jobs?per_page=100"}
+        self.assertEqual([x["event"] for x in facts.facts_rows([r], [r], gh, NOW)],
+                         ["ci_heal_rerun"])
+
+
+class LocalUsesGitHubFactsTest(unittest.TestCase):
+    """本機 heal／稽核沒有痕跡（換機器、雲端已重跑過）時也要併 GitHub 事實。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="ci_facts_")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        patch = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": tmp.name})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_heal_does_not_rerun_what_the_cloud_already_reran(self):
+        red, jobs = _defect()
+        gh = FakeGitHub([red], jobs)
+        heal.heal_main_reds(since_days=14, branch="main", dry_run=False, run=gh,
+                            emit=lambda _s: None, now=lambda: NOW, oi_root=self.root)
+        self.assertEqual(gh.writes(), [])
+
+    def test_audit_counts_cloud_reruns_as_backoff_owner(self):
+        red = _run(1, "cancelled", att=2, hours=2)
+        gh = FakeGitHub([red], {"1:1": [_cap(1)], "1:2": [_cap(2)]}, [1, 2])
+        rows, _line = redaudit.audit_runs([red], NOW, 30, run=gh, root=self.root)
+        self.assertEqual(rows[0].owner, "backoff")
+
+
 class BriefTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="ci_brief_")
@@ -283,6 +460,19 @@ class BriefTest(unittest.TestCase):
         self.assertIn("背景刷新進行中", self._line())
         self.assertEqual(len(self.spawned), 1)
         self.assertEqual(self.spawned[0][-1], "--sweep")
+
+    def test_stale_cache_never_reports_the_guard_and_two_failed_refreshes_speak(self):
+        """WHY：過期快取裡的守護時戳不可信；刷新一直失敗不能只說「背景刷新中」。"""
+        self._cache(600, guard=self.now - 10 * 3600)
+        self.assertIn("燈號過期，背景刷新中", line := self._line())
+        self.assertNotIn("雲端守護", line)
+        (self.dir / brief.LOG_FILE).write_text("讀不到 gh run list\n", encoding="utf-8")
+        for n in (1, 2):
+            os.utime(self.dir / brief.MARK_FILE, (self.now - 3600 * (3 - n),) * 2)
+            if n == 2:
+                (self.dir / brief.LOG_FILE).write_text("讀不到 gh run list\n", encoding="utf-8")
+            line = self._line()
+        self.assertIn("連續失敗 2 次：讀不到 gh run list", line)
 
     def test_stale_guard_is_announced(self):
         self._cache(5, guard=self.now - 10 * 3600)
@@ -320,11 +510,15 @@ class GuardWorkflowLockTest(unittest.TestCase):
         on = self.guard.get("on", self.guard.get(True))
         self.assertEqual(sorted(on["workflow_run"]["workflows"]), sorted(want))
 
-    def test_minimal_permissions_and_single_concurrency_group(self):
-        self.assertEqual(self.guard["permissions"],
-                         {"contents": "read", "actions": "write", "issues": "write"})
-        self.assertEqual(self.guard["concurrency"],
+    def test_minimal_permissions_job_level_concurrency_and_fork_guard(self):
+        """WHY：併發組若在 workflow 層，被略過的成功事件也會擠掉等待中的守護。"""
+        self.assertEqual(self.guard["permissions"], {
+            "contents": "read", "actions": "write", "issues": "write", "checks": "read"})
+        self.assertNotIn("concurrency", self.guard)
+        job = self.guard["jobs"]["guard"]
+        self.assertEqual(job["concurrency"],
                          {"group": "ci-red-guard", "cancel-in-progress": False})
+        self.assertIn("head_repository.full_name == github.repository", job["if"])
 
 
 if __name__ == "__main__":

@@ -30,6 +30,11 @@ from .ghio import parse_ts
 
 RED = frozenset({"failure", "cancelled", "timed_out", "startup_failure", "action_required"})
 _GREEN = frozenset({"success", "skipped", "neutral"})
+#: 雲端守護 workflow 的 `name:`（＝檔名）。
+GUARD_WORKFLOW = "ci-red-guard"
+#: 只有本 repo 能觸發的事件。WHY：`gh run list --branch` 比的是 head_branch，fork 取名 main 的
+#: pull_request run 會混入（repo 是 public），而清單拿不到來源 repo。
+TRUSTED_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
 
 
 def _wf(run: dict) -> str:
@@ -40,11 +45,20 @@ def _created(run: dict) -> datetime | None:
     return parse_ts(run.get("createdAt"))
 
 
+def trusted(run: dict) -> bool:
+    """可否進母體（本機與雲端同一份）：事件白名單；守護自身另收 `workflow_run`、但不收 cancelled
+    （併發組擠掉的 pending 不是紅）。沒有 `event` 欄的錄製資料視為 push。"""
+    event = run.get("event") or "push"
+    if _wf(run) != GUARD_WORKFLOW:
+        return event in TRUSTED_EVENTS
+    return run.get("conclusion") != "cancelled" and event in (*TRUSTED_EVENTS, "workflow_run")
+
+
 def red_population(runs: Iterable[dict], *, branch: str = "main") -> list[dict]:
     """母體：紅 run（不含進行中、不含 `headBranch` 非 `branch` 者）。"""
     return [r for r in runs
             if isinstance(r, dict) and r.get("conclusion") in RED
-            and r.get("headBranch", branch) == branch]
+            and r.get("headBranch", branch) == branch and trusted(r)]
 
 
 def read_events(text: str) -> list[dict]:

@@ -9,6 +9,7 @@ WHY：2026-12-21 的排程型紅掛了 21 小時，開窗簡報一字未提。�
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -37,14 +38,37 @@ def is_real_session(transcript: str | None, env: dict[str, str] | None = None) -
     return Path(transcript).resolve().is_relative_to((home / "projects").resolve())
 
 
+def _mark() -> dict:
+    try:
+        body = json.loads((redaudit._trace_dir() / MARK_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, ImportError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _last_error(log: Path) -> str:
+    try:
+        lines = [x.strip() for x in log.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except (OSError, ValueError):
+        return "刷新輸出讀不到"
+    hit = [x for x in lines if "讀不到" in x or "Error" in x]
+    return (hit or lines or ["沒有任何輸出"])[-1][:160]
+
+
 def spawn_sweep(now: float, popen: Callable[..., object] = subprocess.Popen) -> str:
-    """背景起一支 `ci_wait --sweep`；回 `started`／`recent`／`failed`。"""
+    """背景起一支 `ci_wait --sweep`；回 `started`／`recent`／`failed`。上一支起了之後快取沒有前進
+    ＝那次刷新失敗，連續次數與原因記在 mark 檔（`brief_line` 滿 2 次明說）。"""
     try:
         trace = redaudit._trace_dir()
         mark = trace / MARK_FILE
         if mark.is_file() and now - mark.stat().st_mtime < SPAWN_GAP_MIN * 60:
             return "recent"
-        mark.write_text(f"{now:.0f}\n", encoding="utf-8")
+        prev, at = _mark(), redaudit.read_cache().get("at")
+        fails, why = 0, ""
+        if prev.get("at") and not (isinstance(at, (int, float)) and at >= prev["at"]):
+            fails, why = int(prev.get("fails") or 0) + 1, _last_error(trace / LOG_FILE)
+        mark.write_text(json.dumps({"at": now, "fails": fails, "why": why}, ensure_ascii=False),
+                        encoding="utf-8")
         flags = {"start_new_session": True} if os.name != "nt" else {
             "creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
         with (trace / LOG_FILE).open("w", encoding="utf-8") as log:
@@ -58,20 +82,24 @@ def spawn_sweep(now: float, popen: Callable[..., object] = subprocess.Popen) -> 
 
 def brief_line(*, now: float | None = None,
                popen: Callable[..., object] = subprocess.Popen) -> str:
-    """一行燈號（不含前導標點）。"""
+    """一行燈號（不含前導標點）。守護停擺只在快取新鮮時報（過期快取裡的時戳不可信）。"""
     now = time.time() if now is None else now
     cache = redaudit.read_cache()
     at = cache.get("at")
     orphans = cache.get("orphans") or []
-    note = redaudit.guard_note(cache.get("guard_ok_at"), now)
-    tail = f"；{note}" if note else ""
     if isinstance(at, (int, float)) and now - at <= redaudit.GATE_FRESH_MIN * 60:
+        note = redaudit.guard_note(cache.get("guard_ok_at"), now)
+        tail = f"；{note}" if note else ""
         age = f"{(now - at) / 60:.0f} 分前稽核"
         if orphans:
             return (f"main CI：🔴 無主紅 {len(orphans)} 支（{age}；"
                     f"`python tools/ci_wait.py --red-audit` 看明細，不處置不得收工）{tail}")
         return f"main CI：無無主紅（{age}）{tail}"
-    state = {"started": "已在背景刷新", "recent": "背景刷新進行中",
+    state = {"started": "背景刷新中", "recent": "背景刷新進行中",
              "failed": "背景刷新起不來"}[spawn_sweep(now, popen)]
+    head = f"燈號過期，{state}" if at else f"稽核快取缺席，{state}"
+    mark = _mark()
+    if int(mark.get("fails") or 0) >= 2:
+        head += f"；⚠️ 背景刷新已連續失敗 {mark['fails']} 次：{mark.get('why')}"
     last = f"；過期快取顯示無主紅 {len(orphans)} 支" if orphans else ""
-    return f"main CI：稽核快取{'過期' if at else '缺席'}，{state}{last}{tail}"
+    return f"main CI：{head}{last}"

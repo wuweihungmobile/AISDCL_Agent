@@ -39,7 +39,7 @@ from .core import (
 )
 from .ghio import Runner, default_runner, gh_json, parse_ts
 
-_LIST_FIELDS = "databaseId,workflowName,status,conclusion,headSha,attempt,createdAt"
+_LIST_FIELDS = "databaseId,workflowName,status,conclusion,headSha,attempt,createdAt,event"
 
 
 @dataclass

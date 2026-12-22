@@ -424,6 +424,11 @@ class _HealGh:
             job = {"id": 7, "conclusion": "cancelled", "steps": [], "runner_name": "",
                    "created_at": "2026-12-10T10:00:00Z", "completed_at": "2026-12-10T10:15:00Z"}
             return 0, json.dumps({"jobs": [job]}), ""
+        if argv[:2] == ["gh", "api"] and "/attempts/" in argv[2]:
+            rid = int(argv[2].split("/runs/")[1].split("/")[0])
+            ok = any(r["databaseId"] == rid and r["conclusion"] == "success" for r in self.listing)
+            job = {"id": 7, "name": "test", "conclusion": "success" if ok else "failure"}
+            return 0, json.dumps({"jobs": [job]}), ""
         return 1, "", "no"
 
 

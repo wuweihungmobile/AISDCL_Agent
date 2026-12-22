@@ -35,8 +35,9 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import backoff, capacity, facts, heal, mainred, oirview
+from . import backoff, capacity, census, facts, heal, mainred, oirview
 from .ghio import Runner, gh_json, parse_ts, run_key
+from .greenproof import Prover, same_class
 from .oirview import OirView, load_oir
 
 VERDICT_PREFIX = "CI_RED_AUDIT="
@@ -52,7 +53,7 @@ IN_PROGRESS_MAX_MIN = 6 * 60
 #: 撈滿＝窗可能截斷，更舊的紅未被稽核（P3 警告；分頁與補撈見 `heal.fetch_window_runs`）。
 RUN_LIMIT = heal.RUN_LIMIT
 #: 雲端守護 workflow（`.github/workflows/ci-red-guard.yml` 的 `name:` 與檔名）。
-GUARD_WORKFLOW = "ci-red-guard"
+GUARD_WORKFLOW = census.GUARD_WORKFLOW
 #: 守護每小時跑一次；逾此時數沒有成功 run ⇒ 出聲（GitHub 排程延遲與偶發失敗的寬限）。
 GUARD_STALE_HOURS = 6
 #: 預跑暫存分支前綴＝`autopilot.cipreflight.BRANCH_PREFIX`（兩處由測試對照；本層不 import 它）。
@@ -148,10 +149,11 @@ def _oir_owner(r: dict, oir: OirView | None, branches: list[str],
 
 def audit(runs: Iterable[dict], *, now: datetime, minutes: float, trace_rows: list[dict],
           oir: OirView | None, branches: list[str], fixed: dict[int, str],
-          is_ancestor: Callable[[str, str], bool], branch: str = "main") -> list[RedOwner]:
+          is_ancestor: Callable[[str, str], bool], branch: str = "main",
+          prover: Prover | None = None) -> list[RedOwner]:
     """純函式：窗內未轉綠且紅 ≥ minutes 分的 run 各自的負責狀態（新到舊；`owner` 空＝無主）。"""
     pool = [r for r in runs if isinstance(r, dict)]
-    reds = sorted(heal.unhealed_reds(pool, branch),
+    reds = sorted(heal.unhealed_reds(pool, branch, prover),
                   key=lambda r: (_ts(r.get("createdAt")) or now, int(r.get("databaseId") or 0)),
                   reverse=True)
     owned: dict[int, str] = {}
@@ -163,6 +165,7 @@ def audit(runs: Iterable[dict], *, now: datetime, minutes: float, trace_rows: li
         # 較晚的同 workflow run：後代提交上的，或**同一 SHA** 上的（容量改道 dispatch 出來的新 run）
         later = [o for o in pool if o is not r and o.get("workflowName") == wf
                  and o.get("headBranch", branch) == branch
+                 and (prover.covers(r, o) if prover else same_class(r, o))
                  and (_ts(o.get("createdAt")) or now) > t0
                  and (o.get("headSha") == sha or is_ancestor(sha, str(o.get("headSha") or "")))]
         owner, note = "", ""
@@ -274,13 +277,14 @@ def audit_runs(runs: list[dict], now: datetime, minutes: float, *, run: Runner =
                guard_ok: float | None = None) -> tuple[list[RedOwner], str]:
     """以真依賴稽核一份 run 清單並寫快取；回 (逐 run 結果, 末行)。watch 探針與 CLI 共用。"""
     is_anc = ancestor_fn(run)
-    reds = heal.unhealed_reds(runs, branch)
+    prover = Prover(run)
+    reds = heal.unhealed_reds(runs, branch, prover)
     oir = load_oir(root, now)
     local = capacity.read_trace_rows()
     trace = local + facts.unrecorded(facts.facts_rows(reds, runs, run, now), local)
     rows = audit(runs, now=now, minutes=minutes, trace_rows=trace, oir=oir,
-                 branches=local_branches(run), fixed=heal.fixed_by_map(reds, runs, run),
-                 is_ancestor=is_anc, branch=branch)
+                 branches=local_branches(run), fixed=heal.fixed_by_map(reds, runs, run, prover),
+                 is_ancestor=is_anc, branch=branch, prover=prover)
     line = verdict_line(rows, oir)
     write_cache(rows, now, line, guard_ok)
     return rows, line

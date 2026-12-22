@@ -40,6 +40,21 @@ def _regression(text: str, tests: Sequence[str], cross: frozenset[str]) -> bool:
     return bool(tests) and bool(_ASSERTION.search(text)) and any(t in cross for t in tests)
 
 
+#: 外部服務（下載源、套件庫、GitHub API）暫時性錯誤字樣。WHY：重跑舊碼可能自癒，走退避表而非
+#: 一次性重跑；只在所有失敗 job 都抽不到失敗測試名時採信（測試失敗訊息裡的同字樣不算）。
+EXTERNAL = re.compile(
+    r"HTTP(?: Error)? 50[234]\b|50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)"
+    r"|Could not resolve host|Temporary failure in name resolution|ECONNRESET|ETIMEDOUT"
+    r"|Connection (?:reset by peer|timed out)|API rate limit exceeded|TLS handshake timeout",
+    re.IGNORECASE)
+
+
+def is_external(jobs: Sequence) -> bool:
+    """`jobs`＝`failures.JobFailure` 們（讀 `failed_tests`／`tail`）。"""
+    return bool(jobs) and all(not j.failed_tests and EXTERNAL.search("\n".join(j.tail))
+                              for j in jobs)
+
+
 #: 有序規則表（先中先贏）；`cloud-capacity` 不在表內：它只認 `capacity` 判準的輸出，不看文字。
 RULES: tuple[tuple[str, Callable[[str, Sequence[str], frozenset[str]], bool]], ...] = (
     ("ratchet", _hit(_RATCHET)),

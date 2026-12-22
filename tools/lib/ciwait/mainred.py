@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .census import RED
+from .census import RED, trusted
 from .ghio import Runner, gh_json, parse_ts
 
 THRESHOLD_ENV = "AUTOSDD_CI_RED_MINUTES"
@@ -38,7 +38,7 @@ FIRST_PROBE_SECONDS = 120.0
 RENOTIFY_MINUTES = 120.0
 PROBE_FILE, LATCH_FILE = "ci_main_red_probe.json", "ci_main_red_latch.json"
 LIST_FIELDS = ("databaseId,workflowName,conclusion,status,headSha,headBranch,createdAt,"
-               "updatedAt,attempt")
+               "updatedAt,attempt,event")
 VERDICT_PREFIX = "CI_MAIN_RED_VERDICT="
 _REPO = Path(__file__).resolve().parents[3]
 
@@ -88,7 +88,7 @@ def judge(runs: Iterable[dict], now: datetime, minutes: float, branch: str = "ma
     latest: dict[str, dict] = {}
     floor = datetime.min.replace(tzinfo=UTC)
     for r in runs:
-        if not isinstance(r, dict) or r.get("headBranch", branch) != branch:
+        if not isinstance(r, dict) or r.get("headBranch", branch) != branch or not trusted(r):
             continue
         wf = str(r.get("workflowName") or "?")
         rank = (_ts(r.get("createdAt")) or floor, int(r.get("databaseId") or 0))
