@@ -55,18 +55,22 @@ def communicate_bounded(proc: subprocess.Popen, input=None, *, stall: float = ST
     """`Popen.communicate` 的有界版（邊等邊排空管線）。卡死 ⇒ 砍整棵樹並拋 `TimeoutExpired`。"""
     from _platform_helpers import kill_process_tree  # noqa: PLC0415  # 避免匯入環
 
+    # 用 communicate(timeout=) 分段收（而非另開執行緒呼叫無時限版）：收完後呼叫端（含清理）
+    # 再呼叫一次 communicate 仍合法——單管線的無時限版不記狀態，第二次會讀已關閉的檔。
     out: list = []
-    reader = threading.Thread(target=lambda: out.append(proc.communicate(input)), daemon=True)
-    reader.start()
+    pending = [input]
 
     def finished(slice_s: float) -> bool:
-        reader.join(slice_s)
-        return not reader.is_alive()
+        try:
+            out.append(proc.communicate(pending.pop() if pending else None, timeout=slice_s))
+        except subprocess.TimeoutExpired:
+            return False
+        return True
 
     why = _watch(proc.pid, finished, stall, ceiling)
     if why:
         kill_process_tree(proc)
-        reader.join(HANG_GUARD_SECONDS)
+        finished(HANG_GUARD_SECONDS)
         error = subprocess.TimeoutExpired(proc.args, ceiling, *(out[0] if out else (None, None)))
         error.add_note(why)
         raise error

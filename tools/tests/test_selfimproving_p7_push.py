@@ -1343,7 +1343,7 @@ class TestLockAndWall(RunTestCase):
         sha2 = rr2.patrol().sha
         late = self.home / "nap_finished.flag"  # 子行程睡完才寫：出現＝沒被砍、是等滿的
         nap = [sys.executable, "-c",
-               f"import time; time.sleep(600); open(r'{late}', 'w')"]
+               f"import time; time.sleep(30); open(r'{late}', 'w')"]
         wants = "job-unavailable:boom taskkill-fallback:boom"
         posix = "killpg"  # POSIX：行程自成群組、整群 SIGKILL，note 如實報告所用手法
         for patched, want in ((None, "job-terminated"), ((None, "boom"), wants)):

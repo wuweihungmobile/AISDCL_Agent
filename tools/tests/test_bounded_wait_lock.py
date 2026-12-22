@@ -179,6 +179,12 @@ class BoundedWaitBehaviourTest(unittest.TestCase):
                                          capture_output=True, text=True, check=True)
         self.assertEqual(done.stdout.strip(), "done")
 
+    def test_a_caller_may_still_communicate_after_the_bounded_collect(self) -> None:
+        with subprocess.Popen([stdlib_child_python(), "-c", "print('x')"], text=True,
+                              stdout=subprocess.PIPE) as proc:
+            self.assertEqual(_bounded_wait.communicate_bounded(proc)[0].strip(), "x")
+            proc.communicate()  # 清理路徑常見：再收一次不得拋「讀已關閉的檔」
+
     def test_wait_until_fails_fast_when_the_producer_is_gone(self) -> None:
         proc = subprocess.Popen([stdlib_child_python(), "-c", "pass"])
         missing = Path(tempfile.gettempdir()) / "autosdd_never_written.flag"
