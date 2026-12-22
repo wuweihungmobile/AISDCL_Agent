@@ -134,7 +134,8 @@ def _scan_roots() -> list[tuple[Path, bool, int]]:
         # 🔴 2026-11-12 重釘 122→150（SelfImproving P7 `tools/lib/selfimproving/` 新增 6 支，
         # 實測 158，過腐化上界 152；腐化上界逐字指示，照填不推算）。
         # 🔴 2026-11-17 重釘 150→183（sessionctl 監督／封存／轉送新模組，實測 193，過上界 187）。
-        (_REPO_ROOT / "tools" / "lib", True, 382),  # 2026-12-07 重釘 320→382（實測 402）
+        # 2026-12-23 重釘 382→458（週額度／交棒／紅燈守護整合，實測 482，過上界 477；照指示填）。
+        (_REPO_ROOT / "tools" / "lib", True, 458),
         (latest / "tools" / "arch_fitness", True, 2),
         (latest / ".claude" / "hooks", True, 5),
     ]
