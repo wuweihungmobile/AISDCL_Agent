@@ -148,5 +148,77 @@ class HandedOverTest(Base):
         self.assertIsNone(relay_mod.handed_over(OLD, **seams), "自 ack＝續跑")
 
 
+class PatrolWallTest(Base):
+    """REQ-CTL-67～69：巡邏看到撞線事件時——漂移落痕跡、後備重置時刻、關掉撞牆新窗的舊視窗。"""
+
+    def event(self, **over) -> dict:
+        return {"kind": "quota_session", "timestamp": "2026-12-18T02:46:26Z",
+                "text": "Allowance used up", "wording_known": False, "resets_at": None, **over}
+
+    def trace_rows(self, name: str) -> list[dict]:
+        path = self.tmp / "traces" / "autosdd_session_switch.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        return [r for r in map(json.loads, lines) if r["event"] == name]
+
+    def patrol(self, event, closer=None):
+        closer = closer or mock.Mock(return_value={"closed": False, "reason": "not_idle"})
+        got = relay_mod.on_patrol_event(NEW, event, self.tmp / "n.jsonl", closer=closer,
+                                        env={"AUTOSDD_HANDOFF_DIR": str(self.tmp)})
+        return got, closer
+
+    def cache(self, axes: list[dict]) -> None:
+        import quota_meter
+
+        os.environ[quota_meter.CACHE_DIR_ENV] = str(self.tmp)
+        quota_meter.cache_path().write_text(
+            json.dumps({"schema": quota_meter.SCHEMA, "axes": axes}), encoding="utf-8")
+
+    def test_req_ctl_67_unknown_wording_is_traced_once(self) -> None:
+        long = "Allowance used up " + "x" * 300
+        for _ in range(2):
+            self.patrol(self.event(text=long, resets_at="2026-12-22T19:00:00+08:00"))
+        rows = self.trace_rows("limit_wording_unknown")
+        self.assertEqual(len(rows), 1)
+        self.assertLessEqual(len(rows[0]["text"]), 160)
+        self.patrol(self.event(wording_known=True, resets_at="2026-12-22T19:00:00+08:00"))
+        self.assertEqual(len(self.trace_rows("limit_wording_unknown")), 1)
+
+    def test_req_ctl_68_missing_reset_comes_from_the_usage_cache_or_stays_missing(self) -> None:
+        self.cache([{"pct": 100.0, "resets_at": "2026-12-22T19:00:00+08:00"}])
+        got, _ = self.patrol(self.event())
+        self.assertEqual((got["resets_at"], got["reset_source"]),
+                         ("2026-12-22T19:00:00+08:00", "probe-verbatim"))
+        self.cache([])
+        with mock.patch("quota_meter.refresh", return_value=None):
+            got, _ = self.patrol(self.event())
+        self.assertIsNone(got["resets_at"])
+
+    def test_req_ctl_69_walled_unacked_successor_closes_the_predecessor(self) -> None:
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW])
+        event = self.event(resets_at="2026-12-22T19:00:00+08:00")
+        _, closer = self.patrol(event)
+        self.assertEqual(closer.call_args.args[:3], (OLD, NEW, self.pkg))
+        _, closer = self.patrol(None)
+        closer.assert_not_called()
+        _, closer = self.patrol(dict(event, kind="quota_spend"))
+        closer.assert_not_called()
+        self.pkg.with_suffix(".ack").write_text(f"acked x sid={NEW}\n", encoding="utf-8")
+        _, closer = self.patrol(event)
+        closer.assert_not_called()
+
+    def test_req_ctl_69_settled_predecessor_is_not_retried_every_patrol(self) -> None:
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW])
+        event = self.event(resets_at="2026-12-22T19:00:00+08:00")
+        for reason in ("not_idle", "identity_unverified"):
+            _, closer = self.patrol(event, mock.Mock(return_value={"reason": reason}))
+            closer.assert_called_once()
+        _, closer = self.patrol(event)
+        closer.assert_not_called()
+
+    def test_req_ctl_69_a_window_not_opened_by_handoff_closes_nothing(self) -> None:
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=["someone-else"])
+        _, closer = self.patrol(self.event(resets_at="2026-12-22T19:00:00+08:00"))
+        closer.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()

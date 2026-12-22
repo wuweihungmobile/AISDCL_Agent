@@ -1443,5 +1443,16 @@ class QwOldwinFenceTest(Base):
         self.assertEqual(bad, [], "sid 字面必須由 OLDWIN_TEST_SID_MARK 組成")
 
 
+class R217WalledSuccessorTest(Base):
+    def test_req_ctl_69_walled_successor_waives_only_the_ack(self) -> None:
+        self.set_ack(False)
+        self.assertEqual(self.eligible()["cond"], 4)
+        self.assertTrue(self.eligible(successor_walled=True)["ok"])
+        self.registry(status="busy")
+        self.assertEqual(self.eligible(successor_walled=True)["cond"], 2)
+        self.registry()
+        self.write_transcript(OLD, [_human(1.0)])
+        self.assertEqual(self.eligible(successor_walled=True)["cond"], 3)
+
 if __name__ == "__main__":
     unittest.main()

@@ -655,7 +655,7 @@ def sentinel_decide(event: dict | None, handled_through: object, idle_seconds: f
             return {"action": "escalate", "at": None, "reason": "月度支出上限——等待無效，只有人去 claude.ai 提額才會回來"}  # noqa: E501
         if stale: return stale if "action" in stale else switch.stale_verdict(stale)  # noqa: E701 — sessionctl WP2：過期 session 不續跑（優先於撞線分支，LIMIT_SPEND 除外）
         if (v := transcript_activity.driver_verdict(event, driver, now)) is not None: return v  # noqa: E501,E701 — DEF-200-564
-        reset_at = guard.parse_reset_at(event["text"], local_time(event["timestamp"], now.tzinfo) or now)  # noqa: E501
+        reset_at = quota_limits.event_reset_at(event, local_time(event["timestamp"], now.tzinfo) or now)  # noqa: E501
         if reset_at is None:
             return {"action": "escalate", "at": None, "reason": f"偵測到撞線但訊息裡解不出 reset 時刻 ⇒ 拒絕用猜的重排（猜出來的會醒在錯的時間）。逐字：{event['text'][:80]}"}  # noqa: E501
         at = reset_at + timedelta(seconds=RESET_SKEW_SECONDS)
@@ -667,7 +667,7 @@ def sentinel_decide(event: dict | None, handled_through: object, idle_seconds: f
             # 現在它只陳述**決策**（一個純函式唯一有資格陳述的東西），載具真的做到什麼由
             # 憑證講：同一筆 `sentinel_rearmed` 痕跡的 `credential` 欄就是那句話的家，而它
             # 在 mac 上會明說「有 / 沒有 StartCalendarInterval」與「重載是否仍待完成」。
-            return {"action": "arm_reset", "at": at, "reset_at": reset_at, "reset_source": "transcript-verbatim", "reason": f"偵測到未處理的撞線；觀測 reset={reset_at} 尚未到 ⇒ " "要求排程器改在那個時刻醒（本次零 token；載具實際做到什麼" "看同一筆痕跡的 credential 欄）"}  # noqa: E501
+            return {"action": "arm_reset", "at": at, "reset_at": reset_at, "reset_source": event.get("reset_source") or "transcript-verbatim", "reason": f"偵測到未處理的撞線；觀測 reset={reset_at} 尚未到 ⇒ " "要求排程器改在那個時刻醒（本次零 token；載具實際做到什麼" "看同一筆痕跡的 credential 欄）"}  # noqa: E501
         return {"action": "probe", "at": None, "reason": f"偵測到未處理的撞線；觀測 reset={reset_at} 已過 ⇒ " "花一次探測確認額度回來了沒"}  # noqa: E501
     if (v := ruling_io.sentinel_halt_verdict(halt, idle_seconds, now, superseded_by) or transcript_activity.grace_verdict(grace, idle_seconds, now)) is not None:  # noqa: E501 — QVD C11：halt 判讀住判決家
         return v
@@ -1080,7 +1080,7 @@ def _register_and_record(plan: Path, state: dict, at: datetime | None, tick: str
 
 def _arm_endurance(args, transcript: Path, plan: Path) -> int:
     """武裝續航：觀測 → 分類 → 算觸發時刻 → 註冊 → 取證。任何一步取不到憑證即 rc=1。"""
-    event = guard.latest_limit_event(transcript)
+    event = sentinel_relay.observe_limit(guard.latest_limit_event(transcript))
     if event is None:
         print(f"❌ 逐字稿裡沒有任何額度／錯誤事件（`type=assistant` ＋ `model={guard.SYNTHETIC_MODEL}`）⇒ 沒有東西可以等，不武裝。\n   續航是**對已經發生的撞線**做的處置，不是預先掛著的定時器——要預防性的請用 --arm-sentinel（它不需要已觀測的 reset 時刻）。", file=sys.stderr)  # noqa: E501
         return 1
@@ -1092,7 +1092,7 @@ def _arm_endurance(args, transcript: Path, plan: Path) -> int:
         print(f"❌ 事件分類為 {kind}（非 session 額度），不武裝（fail-closed）。\n   逐字：{event['text']}\n", file=sys.stderr)  # noqa: E501
         return 1
     anchor = local_time(event["timestamp"]) or datetime.now().astimezone()
-    reset_at = guard.parse_reset_at(event["text"], anchor)
+    reset_at = quota_limits.event_reset_at(event, anchor)
     if reset_at is None:
         print(f"❌ 訊息裡解不出 reset 時刻 ⇒ **拒絕退回「假設 5 小時」**。\n   逐字：{event['text']}\n   reset 是滾動視窗（全庫 7 個相異值沒有一個落在 5 小時格點上），猜出來的時刻會讓排程醒在錯的時間，而取證規則照樣是綠的。\n", file=sys.stderr)  # noqa: E501
         return 1
@@ -1103,7 +1103,7 @@ def _arm_endurance(args, transcript: Path, plan: Path) -> int:
     # 🔴 R97（round-label-ok：非帳本追蹤的正式輪，僅沿用便於追蹤的標籤）：per-session 命名（見 `resume_task_name` 的 WHY）——未顯式帶 `--task-name`  # noqa: E501
     # 時不得共用固定名字，否則多 session 平行武裝會靜默互踩覆蓋。
     state = _base_state(guard.session_id_of(transcript), plan, args, kind, resume_task_name(guard.session_id_of(transcript), args.task_name))  # noqa: E501
-    state.update(reset_at=reset_at.isoformat(), reset_source="transcript-verbatim", observed_at=event["timestamp"], observed_text=event["text"], transcript=str(transcript))  # noqa: E501
+    state.update(reset_at=reset_at.isoformat(), reset_source=event.get("reset_source") or "transcript-verbatim", observed_at=event["timestamp"], observed_text=event["text"], transcript=str(transcript))  # noqa: E501
     rc, moment = _register_and_record(plan, state, reset_at + timedelta(seconds=RESET_SKEW_SECONDS), RESUME_TICK)  # noqa: E501
     if rc != 0:
         return rc  # 同 `_arm_sentinel`：不洗掉 DES S2 的拒絕碼
@@ -1485,7 +1485,7 @@ def _sentinel_tick(args) -> int:
     # `state`／`now` 兩者皆已就緒的地方；三件事的實作全部住在 `quota_escalation.py`
     # （`tools/session_resume_planner.py` 本檔 loc 預算餘裕為 0，見 `check_loc_budget.py`
     # 的 `guardrail_cli` tier——新邏輯放不進本檔，只能在既有呼叫點換一個更胖的被呼叫端）。
-    event = guard.unhandled_limit_event(transcript) if transcript.is_file() else None
+    event = sentinel_relay.on_patrol_event(str(state.get("session_id") or ""), guard.unhandled_limit_event(transcript) if transcript.is_file() else None, transcript)  # noqa: E501 — REQ-CTL-67～69
     fan = escalation.patrol_housekeeping(transcript, event, now, state, SENTINEL_INTERVAL_SECONDS, SENTINEL_TICK, log, rule=lambda at: ruling_io.cached(now=at).ruling)  # noqa: E501 — QVD C15：判決注入（零 token 巡邏：只讀快取）
     idle, grace = transcript_activity.conversation_view(transcript, now); driver = transcript_activity.live_driver(transcript, now, event) if event else None  # noqa: E501,E702 — DEF-200-560／562；DEF-200-564：撞線事件之後另一駕駛（一個巡邏間隔內仍在動）
     halt = ruling_io.sentinel_halt(sid := state.get("session_id") or "", transcript, now)  # noqa: E501 — QVD C11：讀判決（HALT_WEEKLY／PARK／無人 WAIT_RESET 維持等待）

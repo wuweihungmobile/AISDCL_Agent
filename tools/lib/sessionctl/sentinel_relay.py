@@ -4,14 +4,18 @@
 WHY（2026-12-18 10:45）：交棒當下就卸了舊哨兵，新視窗要累積 24 回合才武裝，62 秒後撞週額度牆
 ⇒ 重置時刻沒有任何排程。交棒本身就證明有工作 ⇒ 新 session 立刻武裝。
 
+哨兵巡邏另經 `on_patrol_event` 處理撞線事件（REQ-CTL-67～69）。
+
 三個呼叫點：`handoff.spawn`（spawn／Stop 備援／forward／park FRESH 都走它）、`handoff --ack`
 （`ackhook.summarize_and_gc`，手動開窗接手）、哨兵巡邏的「已交棒」判準（`handed_over`）。
 武裝不成立（拿不到憑證）＝**保留舊哨兵**並出聲，不靜默。
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from . import handoff, park_register, procstop, switch
@@ -125,3 +129,82 @@ def handed_over(sid: str, *, env=None, base: Path | None = None,
     except Exception:  # noqa: BLE001 — 量不到≠已接手
         return None
     return None
+
+
+def observe_limit(event: dict | None) -> dict | None:
+    """撞線事件的兩項處置：字面認不得 ⇒ 落一列 `limit_wording_unknown`（同一筆只落一次）；
+    重置時刻記錄與字面都給不出 ⇒ 向用量快取／端點要（`probe-verbatim`），仍無就原樣。"""
+    import quota_limits  # noqa: PLC0415 — lazy
+    import quota_meter  # noqa: PLC0415 — lazy
+
+    if not event or event.get("kind") != quota_limits.LIMIT_SESSION:
+        return event
+    stamp = str(event.get("timestamp") or "")
+    if event.get("wording_known") is False:
+        _trace_once("limit_wording_unknown", "event_at", stamp,
+                    text=str(event.get("text") or "")[:160])
+    try:
+        anchor = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone()
+    except ValueError:
+        return event
+    if quota_limits.event_reset_at(event, anchor) is None:
+        when = (quota_limits.fallback_reset_at(quota_meter.read_cache(), anchor)
+                or quota_limits.fallback_reset_at(quota_meter.refresh(), anchor))
+        if when:
+            return {**event, "resets_at": when.isoformat(), "reset_source": "probe-verbatim"}
+    return event
+
+
+def _rows(name: str) -> list[dict]:
+    path = switch.endurance_env.trace_dir() / "autosdd_session_switch.jsonl"
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        found = [json.loads(line) for line in lines if name in line]
+    except (OSError, ValueError):
+        return []
+    return [row for row in found if row.get("event") == name]
+
+
+def _trace_once(name: str, key: str, value: str, **fields) -> None:
+    if not any(row.get(key) == value for row in _rows(name)):
+        switch.trace(name, **{key: value}, **fields)
+
+
+def _unacked_predecessor(sid: str, env) -> tuple[str, Path] | None:
+    """`sid` 是哪一次交棒開出來、而且還沒人 ack：回 `(舊 sid, 交接包)`。只認「恰好開出這一個」
+    的 `sentinel_relayed` 痕跡（認不準就不動舊窗）。"""
+    olds = [str(r.get("sid")) for r in _rows("sentinel_relayed") if r.get("new") == [sid]]
+    done = ("oldwin_closed_successor_walled", "oldwin_walled_successor_no_window")
+    if not olds or olds[-1] == sid or any(r.get("sid") == olds[-1] for n in done for r in _rows(n)):
+        return None
+    packages = [r for r in handoff.list_handoffs(None, None, env) if r["sid"] == olds[-1]]
+    if not packages or packages[-1]["state"] == "acked":
+        return None
+    return olds[-1], Path(packages[-1]["path"])
+
+
+def on_patrol_event(sid: str, event: dict | None, transcript: Path, *, env=None,
+                    closer=None) -> dict | None:
+    """哨兵巡邏拿到未處理撞線事件時：`observe_limit`；若本 session 是交棒開出、撞了可等待的
+    牆、還沒 ack（ack 要跑指令，撞牆後跑不了），舊視窗若也在等自動續接，重置時兩邊都會動
+    ⇒ 視同已交棒，舊窗其餘安全條件全成立才關。關不掉下次巡邏再試；任何例外只出聲。"""
+    event = observe_limit(event)
+    if not sid or not event or event.get("kind") != "quota_session":
+        return event
+    try:
+        env = dict(os.environ if env is None else env)
+        found = _unacked_predecessor(sid, env)
+        if found:
+            from . import oldwin  # noqa: PLC0415 — lazy
+
+            # 排程 tick 自帶 AUTOSDD_UNATTENDED（擋無人看管的模型回合），這裡是確定性判準
+            env.pop(handoff.UNATTENDED_ENV, None)
+            done = (closer or oldwin.close_walled_predecessor)(
+                found[0], sid, found[1], env=env, new_transcript=transcript)
+            if done.get("closed"):
+                switch.trace("oldwin_closed_successor_walled", sid=found[0], new=sid)
+            elif done.get("reason") == "identity_unverified":  # 舊窗認不到＝不會變可關，別每 15 分重試
+                switch.trace("oldwin_walled_successor_no_window", sid=found[0], new=sid)
+    except Exception as exc:  # noqa: BLE001 — 巡邏本業（排重置）不得被這裡拖垮
+        print(f"⚠️ 撞牆新窗的舊視窗收尾失敗：{type(exc).__name__}: {exc}", file=sys.stderr)
+    return event

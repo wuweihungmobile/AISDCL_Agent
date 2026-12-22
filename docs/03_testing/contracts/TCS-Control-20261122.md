@@ -580,3 +580,7 @@
 | REQ-CTL-64 | 舊窗 status 只當輔助 | waiting／未知／缺欄＋事實面乾淨 ⇒ 可關；有代理、工作子行程、近期對話、量不到 ⇒ 不關；busy 不關 | `test_sessionctl_oldwin`（`test_req_ctl_64_*`）；RV-HC2／HC3 |
 | REQ-CTL-65 | 關不掉不得靜默 | 第 4 次起出聲一次（含 `stop --window <舊 sid>`）、間隔倍增封頂 4h、共 12 次後放棄 | `R217RetryTest`；RV-HC4 |
 | REQ-CTL-66 | 兩種真字面是可等待撞線 | `5-hour limit`／`weekly limit` ⇒ `quota_session`；帶日期 reset 照讀 | `test_quota_limit_wall_forms`；RV-HC1 |
+| REQ-CTL-67 | 撞線判讀結構優先、字面其次 | 記錄帶 `apiError=usage_limit_reached` 或 `quotaLimits.status=rejected` ⇒ 可等待牆（字面認不得亦然，落一次 `limit_wording_unknown`）；月費字面仍不可等待；overloaded／無結構欄位的 429 不誤收 | `StructuralWallTest`；RV-HC5 |
+| REQ-CTL-68 | 重置時刻後備鏈 | 記錄 `quotaLimits.resetsAt` → 字面 → 用量快取／端點（已滿軸取最晚，否則讀數最高；過期值不採）→ 仍無就拒絕武裝並出聲；絕不假設 5 小時 | `test_req_ctl_68_*`；RV-HC5 |
+| REQ-CTL-69 | 交棒開出的新窗撞牆且未 ack ⇒ 收舊窗 | 僅免除 ack 一條，身分／閒置／無代理／無真人打字照舊；認不準接班者（非恰好一個）不動 | `PatrolWallTest`、`R217WalledSuccessorTest`；RV-HC5 |
+| REQ-CTL-70 | 字面漂移看得見 | `waste_census.py` 印「撞線記錄 N 筆、字面認得 M 筆」，M<N 出聲；不新增常駐 hook | 主工作樹真跑 |

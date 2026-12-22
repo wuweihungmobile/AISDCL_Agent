@@ -256,6 +256,74 @@ def parse_reset_at(text: object, now: datetime) -> datetime | None:
     return target if target > now else target + timedelta(days=1)
 
 
+# ───────────────── 撞線判讀：結構欄位優先、字面其次（REQ-CTL-67/68）
+# harness 2.1.330／352 的撞線記錄帶 `apiError: usage_limit_reached`、`quotaLimits.status:
+# rejected`、`quotaLimits.resetsAt`（epoch）。字面已改過兩次（5-hour／weekly），只認字面的
+# 結果是重置後無聲停擺 ⇒ 結構說是額度牆就是牆，字面只用來分出「不可等待」的月費上限。
+def is_quota_wall_record(record: object) -> bool:
+    """結構上是「額度被拒」的錯誤記錄（暫時性 overloaded／一般 429 不帶這兩個欄位）。"""
+    if not isinstance(record, dict) or record.get("isApiErrorMessage") is not True:
+        return False
+    limits = record.get("quotaLimits")
+    return (record.get("apiError") == "usage_limit_reached"
+            or (isinstance(limits, dict) and limits.get("status") == "rejected"))
+
+
+def _record_resets_at(record: dict) -> str | None:
+    limits = record.get("quotaLimits")
+    value = limits.get("resetsAt") if isinstance(limits, dict) else None
+    if not isinstance(value, (int, float)) or value <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(value).astimezone().isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _limit_event(record: dict, stamp: str, text: str) -> dict:
+    """撞線事件：`kind`＝月費字面 ＞ 結構額度牆 ＞ 字面分類；`wording_known`＝只靠字面
+    能不能認出這筆（False＝措辭漂移，呼叫端落痕跡）。"""
+    by_text = classify_limit(text)
+    wall = is_quota_wall_record(record)
+    kind = LIMIT_SESSION if wall and by_text != LIMIT_SPEND else by_text
+    known = by_text == LIMIT_SPEND or (by_text == LIMIT_SESSION
+                                       and reset_literal(text) is not None)
+    return {"text": text, "timestamp": stamp, "kind": kind, "wording_known": known,
+            "resets_at": _record_resets_at(record) if wall else None}
+
+
+def wording_recognized(text: object) -> bool:
+    """只靠字面能不能認出這則撞線（漂移盤點用；與 `_limit_event` 同一判準）。"""
+    return bool(_limit_event({}, "", str(text or ""))["wording_known"])
+
+
+def event_reset_at(event: dict, anchor: datetime) -> datetime | None:
+    """事件的重置時刻：結構欄位／後備來源（`resets_at`）優先，其次字面；`None`＝量不到。"""
+    try:
+        return datetime.fromisoformat(str(event.get("resets_at") or "")).astimezone(anchor.tzinfo)
+    except ValueError:
+        return parse_reset_at(event.get("text"), anchor)
+
+
+def fallback_reset_at(reading: object, after: datetime) -> datetime | None:
+    """用量端點自報的 `resets_at`（`quota_meter` 讀數的 `axes[]`）：已滿的軸取最晚那個
+    （全部重置了才算回來），都沒滿取讀數最高者；早於撞線時刻的過期值不算。絕不推算。"""
+    axes = reading.get("axes") if isinstance(reading, dict) else None
+    found = []
+    for axis in axes if isinstance(axes, list) else []:
+        try:
+            when = datetime.fromisoformat(str(axis["resets_at"]).replace("Z", "+00:00"))
+            pct = float(axis["pct"])
+            if when > after:
+                found.append((pct >= 100.0, when if pct >= 100.0 else pct, when))
+        except (KeyError, TypeError, ValueError):
+            continue
+    full = [row[2] for row in found if row[0]]
+    if full:
+        return max(full)
+    return max(found, key=lambda row: row[1])[2] if found else None
+
+
 def latest_limit_event(path: Path) -> dict | None:
     """逐字稿裡**最後一筆**額度／錯誤事件；`None`＝這支逐字稿沒有。
 
@@ -286,9 +354,7 @@ def latest_limit_event(path: Path) -> dict | None:
                                     if isinstance(part, dict))
                 elif isinstance(content, str):
                     text = content
-                found = {"text": text.strip(),
-                         "timestamp": str(record.get("timestamp") or ""),
-                         "kind": classify_limit(text)}
+                found = _limit_event(record, str(record.get("timestamp") or ""), text.strip())
     except OSError:
         return None
     return found
@@ -352,7 +418,7 @@ def session_transcripts(transcript: Path, max_age_seconds: float = 86400.0,
 
 
 def _assistant_records(path: Path):
-    """該檔裡的 assistant 記錄 `(timestamp, message)`。壞行跳過（逐字稿常有半截尾行）。"""
+    """該檔裡的 assistant 記錄 `(timestamp, message, record)`。壞行跳過（常有半截尾行）。"""
     try:
         with path.open(encoding="utf-8", errors="replace") as handle:
             for line in handle:
@@ -366,7 +432,7 @@ def _assistant_records(path: Path):
                     continue
                 message = record.get("message")
                 if isinstance(message, dict):
-                    yield str(record.get("timestamp") or ""), message
+                    yield str(record.get("timestamp") or ""), message, record
     except OSError:
         return
 
@@ -382,7 +448,7 @@ def latest_success_at(paths: list[Path]) -> str:
     """
     best = ""
     for path in paths:
-        for stamp, message in _assistant_records(path):
+        for stamp, message, _ in _assistant_records(path):
             if (stamp > best and message.get("model") != SYNTHETIC_MODEL
                     and message.get("model") and isinstance(message.get("usage"), dict)):
                 best = stamp
@@ -464,19 +530,18 @@ def unhandled_limit_event(transcript: Path, max_age_seconds: float = 86400.0,
     recovered_at = max(latest_success_at(paths), latest_resume_at(paths))
     best: dict | None = None
     for path in paths:
-        for stamp, message in _assistant_records(path):
+        for stamp, message, record in _assistant_records(path):
             if message.get("model") != SYNTHETIC_MODEL or not stamp > recovered_at:
                 continue
             content = message.get("content")
             text = (content if isinstance(content, str) else
                     " ".join(str(part.get("text") or "") for part in content or []
                              if isinstance(part, dict))).strip()
-            kind = classify_limit(text)
-            if kind not in (LIMIT_SESSION, LIMIT_SPEND):
+            event = _limit_event(record, stamp, text)
+            if event["kind"] not in (LIMIT_SESSION, LIMIT_SPEND):
                 continue
             if best is None or stamp < best["timestamp"]:
-                best = {"text": text, "timestamp": stamp, "kind": kind,
-                        "source": path.name, "recovered_at": recovered_at}
+                best = {**event, "source": path.name, "recovered_at": recovered_at}
     return best
 
 

@@ -284,3 +284,14 @@ def sec_quota(cx: SimpleNamespace) -> None:
                 "units_by_family": dict(fam),
             }
         )
+
+def sec_wall_wording(cx: SimpleNamespace) -> None:
+    """撞線字面漂移（REQ-CTL-70）：結構上是撞線、只靠字面認得幾筆；少於全部就出聲。"""
+    cuts = [c for _s, _p, t in cx.data["main"] + cx.data["sub"] for c in t["cuts"]
+            if c["error"] == "rate_limit" and cx.keep(c["ts"])]
+    missed = [c["text"] for c in cuts if not quota_limits.wording_recognized(c["text"])]
+    print(f"\n撞線記錄 {len(cuts)} 筆、字面認得 {len(cuts) - len(missed)} 筆（本次母體區間）")
+    if missed:
+        print(f"⚠️ 撞線字面漂移：{len(missed)} 筆認不得（結構判準仍接得住，請補字面）；"
+              f"例：{missed[0][:100]}")
+    cx.rows.append({"kind": "wall_wording", "records": len(cuts), "unrecognized": len(missed)})

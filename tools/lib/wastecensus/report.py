@@ -421,6 +421,7 @@ def main(argv: list[str]) -> int:
         sections_misc.sec_mech,
         sections_misc.sec_rank,
         sections_misc.sec_quota,
+        sections_misc.sec_wall_wording,
     ):
         section(cx)
     got = _print_metrics(cx)

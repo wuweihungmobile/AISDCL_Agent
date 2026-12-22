@@ -221,7 +221,7 @@ def quiet_seconds(env) -> float:
 def eligible(old_sid: str, pkg, *, new_sid: str = "", same_sid: bool = False, env=None,
              now: datetime | None = None, sessions_dir=None, projects_dir=None, transcript=None,
              new_transcript=None, created_of=None, platform_name: str | None = None,
-             roster_running=None, children_of=None) -> dict:
+             roster_running=None, children_of=None, successor_walled: bool = False) -> dict:
     """回 `{ok, reason, cond, terminal, retry_at, evidence, target, snap}`。`reason` 空＝可關；
     `cond`＝不成立的條件編號（1～5，否決／開關為 `None`）；`terminal`＝重試也沒用（身分驗不到、
     否決、
@@ -250,7 +250,7 @@ def eligible(old_sid: str, pkg, *, new_sid: str = "", same_sid: bool = False, en
         acked = Path(pkg).with_suffix(".ack").exists()
         spoke = _has_assistant(new_transcript or _transcript(new_sid, env, projects_dir))
         out["evidence"][4] = {"acked": acked, "new_session_has_assistant": spoke}
-        if not (acked and spoke):
+        if not ((acked or successor_walled) and spoke):  # 撞牆的新窗跑不了 ack（REQ-CTL-69）
             return no("new_session_not_confirmed", 4)
     path = transcript or _transcript(old_sid, env, projects_dir)
     if path is None:
@@ -390,6 +390,12 @@ def close_if_eligible(old_sid: str, new_sid: str, pkg, *, same_sid: bool = False
           else "oldwin_not_eligible", old=old_sid, new=new_sid, handoff=str(pkg),
           reason=ev["reason"], cond=ev["cond"], evidence=ev["evidence"])
     return _retry_or_note(ev, res, old_sid, new_sid, pkg, same_sid, notify, env, now, schedule)
+
+
+def close_walled_predecessor(old_sid: str, new_sid: str, pkg, **kw) -> dict:
+    """交棒開出的新窗撞牆、尚未 ack：只免 ack，其餘條件照舊；不排重試（哨兵下次巡邏再試）。"""
+    return close_if_eligible(old_sid, new_sid, pkg, successor_walled=True,
+                             schedule=lambda *a, **k: (1, ""), **kw)
 
 
 def _close_hint(old_sid: str) -> str:

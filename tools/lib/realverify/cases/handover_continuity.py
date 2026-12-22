@@ -217,3 +217,42 @@ def rv_hc4(ctx: CaseContext) -> None:
     ctx.check(command in said and "請手動關閉舊視窗" in said, f"新窗 Stop 應出聲並給確切指令：rc={hook.returncode} {said[-600:]}")
     ev(ctx, "new_window_said", command)
     ev(ctx, "slow_retry_credential", str(scheduled["credential"])[:120])
+
+
+@case("RV-HC5", "handover_continuity", refs=("REQ-CTL-67", "REQ-CTL-68", "REQ-CTL-69"), sched=True)
+def rv_hc5(ctx: CaseContext) -> None:
+    """字面全改、記錄只剩結構欄位的撞牆：交棒開出的新窗（未 ack）⇒ 真 tick 判 `arm_reset` 到記錄的
+    `resetsAt`、落 `limit_wording_unknown`，且撞牆前的舊窗（waiting、無代理）被關。"""
+    sb = ctx.sandbox(probe_hooks=False)
+    world = _world(ctx, sb, stopped=True)
+    projects = next((sb.root / "home" / ".claude" / "projects").iterdir())
+    world["new_tr"] = projects / f"{world['new']}.jsonl"
+    world["pkg"].with_suffix(".ack").unlink(missing_ok=True)
+    _stand_in(ctx, sb, world, child=None)
+    traces = sb.root / "traces"
+    traces.mkdir(exist_ok=True)
+    with (traces / "autosdd_session_switch.jsonl").open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps({"event": "sentinel_relayed", "sid": world["old"], "new": [world["new"]]}) + "\n")
+    reset = (datetime.now().astimezone() + timedelta(minutes=25)).replace(second=0, microsecond=0)
+    _jsonl(world["new_tr"], [{"type": "assistant", "timestamp": _iso(0.5), "isApiErrorMessage": True,
+                              "error": "rate_limit", "apiErrorStatus": 429, "apiError": "usage_limit_reached",
+                              "quotaLimits": {"status": "rejected", "resetsAt": int(reset.timestamp())},
+                              "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "Allowance used up"}]}}])
+    probe = ("import json,sys,os\nfrom pathlib import Path\n"
+             "sys.path[:0]=[os.path.join(sys.argv[1],'tools'),os.path.join(sys.argv[1],'tools','lib')]\n"
+             "import quota_limits as q\nfrom lib.sessionctl import sentinel_relay as r\n"
+             "import session_resume_planner as p\nfrom datetime import datetime\n"
+             "t=Path(sys.argv[3]);e=r.on_patrol_event(sys.argv[2],q.unhandled_limit_event(t),t)\n"
+             "d=p.sentinel_decide(e,'',5.0,datetime.now().astimezone())\n"
+             "print('DECISION',d['action'],d['reset_at'].isoformat())\n")
+    r = run([PY, "-c", probe, str(REPO), world["new"], str(world["new_tr"])], cwd=sb.root, env=world["env"], timeout=240)
+    ctx.check(r.returncode == 0 and f"DECISION arm_reset {reset.isoformat()}" in r.stdout, f"rc={r.returncode}\n{r.stdout[-600:]}{r.stderr[-600:]}")
+    try:
+        world["proc"].wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+    ctx.check(world["proc"].poll() is not None, f"撞牆新窗的舊窗應被關：{_events(sb, 'oldwin_not_eligible')[-1:]}")
+    rows = (traces / "autosdd_session_switch.jsonl").read_text(encoding="utf-8")
+    ctx.check("limit_wording_unknown" in rows and "oldwin_closed_successor_walled" in rows, rows[-600:])
+    ev(ctx, "armed_at_record_reset", reset.isoformat())
+    ev(ctx, "closed_predecessor", f"pid={world['proc'].pid}")
