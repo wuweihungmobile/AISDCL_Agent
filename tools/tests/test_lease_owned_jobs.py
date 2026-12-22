@@ -14,15 +14,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import lease_owned_jobs as owned  # noqa: E402
 import sandbox_scope  # noqa: E402
 import sentinel_lifecycle  # noqa: E402
-from _platform_helpers import spawn_stdlib_sleeper  # noqa: E402
+from _platform_helpers import ABS_FAKE_REPO, spawn_stdlib_sleeper  # noqa: E402
 
 SBX = "AutoSDD_RV_sbx_13798972"
 JOB = "AutoSDD_HandoffSpawn_23ea2c7e_202612230226"
-XML = rf'<Arguments>"C:\Temp\{SBX}\tools\sessionctl.py" park --fire</Arguments>'
+BOX = ABS_FAKE_REPO / "Temp" / SBX
+XML = f'<Arguments>"{BOX / "tools" / "sessionctl.py"}" park --fire</Arguments>'
 
 
 def _ledger(folder: Path, pid: int, started: str) -> None:
-    row = {"kind": "sandbox_root", "ident": rf"C:\Temp\{SBX}", "state": "made",
+    row = {"kind": "sandbox_root", "ident": str(BOX), "state": "made",
            "owner_pid": pid, "owner_started": started}
     (folder / "run.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
 

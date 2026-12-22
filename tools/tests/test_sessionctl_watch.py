@@ -931,7 +931,8 @@ class RealReaderTests(_Fence):
                 "--projects-dir", str(self.tmp / "projects"), "--poll-sec", "0.2"]
         try:  # 第一次 PARK 後保溫點排在 reset 之後 ⇒ 第二次被閂鎖擋住時應「無事件、持續輪詢」
             second = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
-                                    env={**os.environ, "PYTHONUTF8": "1"}, timeout=8, check=False)  # 時限即被測行為：負向觀察窗
+                                    env={**os.environ, "PYTHONUTF8": "1"},
+                                    timeout=8, check=False)  # 時限即被測行為：負向觀察窗
         except subprocess.TimeoutExpired:
             return  # 沒有任何事件＝同鍵未重發（subprocess.run 逾時已殺掉子行程）
         self.assertEqual(second.returncode, 0, second.stderr)

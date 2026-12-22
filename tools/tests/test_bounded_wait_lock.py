@@ -126,7 +126,8 @@ class RealWatchQuotaSeedLockTest(unittest.TestCase):
         offenders = [f"{path.name}::{name}" for path in sorted(TESTS_DIR.glob("test_*.py"))
                      if path != Path(__file__).resolve()
                      for name in unseeded_watch_classes(path.read_text(encoding="utf-8"))]
-        self.assertEqual(offenders, [], "真 watch 會問真端點；比照 RealProcessSmoke._seed_low_quota")
+        self.assertEqual(offenders, [], "真 watch 會問真端點；"
+                         "比照 RealProcessSmoke._seed_low_quota")
 
     def test_the_seed_scanner_has_teeth(self) -> None:
         bad = 'class T:\n def t(self):\n  subprocess.Popen([ctl, "watch"])\n'
@@ -181,6 +182,7 @@ class BoundedWaitBehaviourTest(unittest.TestCase):
 
     def test_a_caller_may_still_communicate_after_the_bounded_collect(self) -> None:
         with subprocess.Popen([stdlib_child_python(), "-c", "print('x')"], text=True,
+                              encoding="utf-8", errors="replace",
                               stdout=subprocess.PIPE) as proc:
             self.assertEqual(_bounded_wait.communicate_bounded(proc)[0].strip(), "x")
             proc.communicate()  # 清理路徑常見：再收一次不得拋「讀已關閉的檔」

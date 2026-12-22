@@ -239,7 +239,7 @@ class RealProcessSmoke(_Fence):
         wait_until(lambda: not holder.pid_alive(first_pid), "第一支 watch 結束", interval=0.2)
         third = self._spawn()
         self.addCleanup(lambda: kill_process_tree(third))
-        third_pid = self._wait_beat({first_pid}, third)  # 第一支被殺（鎖陳舊）後，新的一支可正常運作
+        third_pid = self._wait_beat({first_pid}, third)  # 前支死（鎖陳舊）後新的可運作
         self.addCleanup(_kill, third_pid)
         self.assertEqual(watchlock.read(SID)["pid"], third_pid)
         self.assertEqual(supervise.read_heartbeat(SID)["pid"], third_pid)

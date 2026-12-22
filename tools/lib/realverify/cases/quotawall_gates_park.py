@@ -7,7 +7,9 @@ RV-QW05 另用真 `claude -p --model haiku` 走「推回 ⇒ 主控掛 keepwarm�
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -67,7 +69,10 @@ def _reap_keepwarm(ctx: CaseContext, sb: Sandbox) -> None:
     except (OSError, ValueError, KeyError):
         return
     if sb.sid in cmdline_of(pid):
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NOWIN, check=False)  # noqa: S603,S607
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NOWIN, check=False)  # noqa: S603,S607
+        else:
+            os.kill(pid, signal.SIGTERM)
         ctx.evidence(f"收掉沙盒 keepwarm pid={pid}")
 
 

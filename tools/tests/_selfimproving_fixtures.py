@@ -1402,7 +1402,7 @@ class Srv:
                 for i in range(len(body)):
                     h.wfile.write(body[i:i + 1])
                     h.wfile.flush()
-                    if self.closing.wait(0.5):  # 時限即被測行為：滴流節拍（刻意慢送），不是在等誰完成
+                    if self.closing.wait(0.5):  # 時限即被測行為：滴流節拍（刻意慢送），非等完成
                         break
             else:
                 h.wfile.write(body)

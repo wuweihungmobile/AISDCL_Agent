@@ -25,7 +25,8 @@ def lease_dir() -> Path:
 
 def _capture(argv: list[str]) -> str:
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, errors="replace",
+        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace",
                               timeout=60, check=False, creationflags=_NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return ""

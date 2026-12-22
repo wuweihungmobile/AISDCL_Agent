@@ -533,7 +533,9 @@ def tree_from_table(root_pid: int, rows: list[tuple[int, int]], created_of) -> l
 
 
 def _process_table() -> list[tuple[int, int]]:
-    """Windows ToolHelp 快照：全部行程的 `(pid, parent pid)`。"""
+    """Windows ToolHelp 快照：全部行程的 `(pid, parent pid)`；非 Windows 回空表。"""
+    if os.name != "nt":
+        return []
     import ctypes  # noqa: PLC0415
     from ctypes import wintypes  # noqa: PLC0415
 
