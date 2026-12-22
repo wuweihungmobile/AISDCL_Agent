@@ -392,11 +392,11 @@ class WatchRealProcessE2ETests(_Env):
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
         beat_dir = watch.heartbeat_path(SID, 1).parent
-        deadline = time.monotonic() + 40
-        while time.monotonic() < deadline and not list(beat_dir.glob(f"{SID}.[0-9]*.json")):
+        cap, beats = time.monotonic() + 240, []  # 只防掛死：行程活著就等（全套滿載會逾 40 秒）
+        while not beats and proc.poll() is None and time.monotonic() < cap:
             time.sleep(0.2)
-        beats = list(beat_dir.glob(f"{SID}.[0-9]*.json"))
-        self.assertTrue(beats, "真 watch 40 秒內沒寫出心跳檔")
+            beats = list(beat_dir.glob(f"{SID}.[0-9]*.json"))
+        self.assertTrue(beats, f"真 watch 沒寫出心跳檔（rc={proc.poll()}）")
         self.addCleanup(lambda: self._kill_lock_holder())
         for p in beats:
             p.unlink()
