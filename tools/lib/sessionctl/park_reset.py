@@ -1,6 +1,7 @@
 """`sessionctl park` 的前置：當下重算單一權威判決，取 reset 時刻（QVD §3.5 C6、§5；R-4.1.6-5）。
 
-park 只在判決 `PARK｜HALT_WEEKLY`（或 CONTINUE 帶週保留段 `reserve_until`）時登記；其餘一律 rc 4 並印判決行（訊息與判決動作一致）。
+park 只在判決 `PARK｜HALT_WEEKLY`（或帶週保留段 `reserve_until`）時登記；
+其餘一律 rc 4 並印判決行（訊息與判決動作一致）。
 `--why` 已退役（只留給 `--done`），改 `--next-est <pp>`：缺省＝`cal_agent × max(1, n_plan)`，
 給的值低於缺省取缺省（只能往上調）。`--at` 保留，但判決須為 `HALT_WEEKLY`、`PARK` 或週保留段。
 回 `(reset, axis, skew, rc)`：`rc` 非 0 ＝拒絕（文字已印到 stderr、`park_refused` 痕跡已落）。

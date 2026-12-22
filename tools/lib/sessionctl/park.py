@@ -339,7 +339,8 @@ def stop_verdict(payload: dict, env=None, *, now: datetime | None = None, read_q
 
         text = _block_text(quota_ruling.head(r), action, now, reset, why)  # 無 % 字樣
         if reserve:
-            text += f"\n週保留段的 park 要指定時刻：{PARK_CMD} --at {reset.isoformat()}（真人打字照常服務）"
+            text += (f"\n週保留段的 park 要指定時刻：{PARK_CMD} --at {reset.isoformat()}"
+                     "（真人打字照常服務）")
         return text
     except Exception:  # noqa: BLE001 — fail-open（P0）
         return ""

@@ -44,7 +44,7 @@ def week_position(burn_file: Path, now: datetime) -> tuple[float, datetime] | No
 
 
 def spend_rows(base: Path, since: datetime, now: datetime) -> tuple[Counter, float, int]:
-    """`({(角色, 模型): 加權}, 主控讀取加權, 未知價模型呼叫數)`；逐字稿以 (message.id, requestId) 去重。"""
+    """`({(角色, 模型): 加權}, 主控讀取加權, 未知價呼叫數)`；以 (message.id, requestId) 去重。"""
     spent: Counter = Counter()
     reread, unknown, seen = 0.0, 0, set()
     paths = [*base.glob("*.jsonl"), *base.glob("*/subagents/*.jsonl")]
@@ -131,3 +131,13 @@ def run(base: Path, burn_file: Path, now: datetime, halt: float, env) -> int:
           f"（{text(empty)}）")
     print(f"  自主工作進保留段：{text(held)}")
     return 0
+
+
+def cli(base: Path, burn_file, now_text: str | None) -> int:
+    """`waste_census.py --weekly-spend`：政策與環境一律經 `policy_env()`。"""
+    import quota_gate  # noqa: PLC0415 — lazy
+    import quota_policy  # noqa: PLC0415
+
+    now = datetime.fromisoformat(now_text) if now_text else datetime.now().astimezone()
+    halt = quota_policy.load_policy(quota_gate.policy_env())[0].halt_pct
+    return run(base, Path(burn_file), now, halt, quota_gate.policy_env())

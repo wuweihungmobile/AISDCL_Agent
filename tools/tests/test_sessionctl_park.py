@@ -694,12 +694,12 @@ class ParkCliTest(_CliFence):
         self.assertEqual(self.order, [])
 
     def test_at_pk_46_weekly_only_needs_explicit_at(self) -> None:
-        """park_cli.py（WP-QV 改寫，QVD C6／§5）：週軸未達停止門檻（99% < halt）⇒ 判決 CONTINUE ⇒
+        """park_cli.py（WP-QV 改寫，QVD C6／§5）：週軸未達停止門檻且未進保留段（80%）⇒ 判決 CONTINUE ⇒
         即使帶 `--at` 也 rc 4（`--at` 須判決 HALT_WEEKLY 或 PARK）；週軸達 halt ⇒ `HALT_WEEKLY` ⇒
         `--at` 過去／超過 8 天 rc 2、`--at` 帶已退役的 `--why` rc 2；
         合格的 `--at`（說明改 `--note`）
         走 H，觸發時刻＝`--at`。"""
-        below = lambda _n: _state(five=10.0, week=99.0)  # noqa: E731
+        below = lambda _n: _state(five=10.0, week=80.0)  # noqa: E731
         at = (NOW + timedelta(days=2)).isoformat()
         rc, _out, err = self.run_cli("--at", at, quota=below)
         self.assertEqual(rc, 4)

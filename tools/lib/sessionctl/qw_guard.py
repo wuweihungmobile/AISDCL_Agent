@@ -143,7 +143,7 @@ def idle(payload: dict, env=None, *, now: datetime | None = None,
         snap = _snap(payload, env, now, seams)
         if snap is None or snap.plan.stage == qw_plan.WALL:
             return "", False  # 牆中靜音；QUOTAWALL_OFF
-        if snap.ruling.action not in ("PARK", "HALT_WEEKLY"):
+        if snap.ruling.action not in ("PARK", "HALT_WEEKLY") and not snap.ruling.reserve_until:
             return "", False  # S-16：額度照樣用到接近滿；WAIT_RESET 由保溫閘推 keepwarm
         if snap.plan.stage == qw_plan.CLOSE:
             if not _carrier(seams.get("carrier_fn")):

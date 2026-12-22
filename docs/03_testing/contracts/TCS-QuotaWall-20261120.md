@@ -547,5 +547,5 @@ WHY（QVD 條文）：①QVD §3.2 第 3 列與 §3.6——reset 距今 ≤ `QV_
 
 E2E（RealVerify `quotawall` 家族，皆零 claude token）：
 
-- **E2E-QW-90**（`RV-QW90`）：週 93%、距重置 5 天（端點替身）＋真 Stop hook：對照 50% 仍推「做下一件」；93% 改推 `park --at`、不推下一件；1 分鐘前打過字不推。
-- **E2E-QW-91**（`RV-QW91`，long＋真 schtasks）：週 100% 下花額度列 `deferred(quota)`；零 token 列（`RV-PX02`）由沙盒前綴真排程跑完 pass 並入帳，排程撤淨。
+- **E2E-QW-90**（`RV-QW90`）：週 93%、距重置 5 天（端點替身）＋真 Stop hook：對照 50% 仍推「做下一件」；93% 改推 `park --at`、不推下一件；1 分鐘前打過字不推；`--weekly-spend` 出報表。
+- **E2E-QW-91**（`RV-QW91`，真 schtasks）：週 100% 下花額度列 `deferred(quota)`；零 token 列（`RV-PX02`）由沙盒前綴真排程跑完 pass 並入帳，排程撤淨；讓路用盡的升級項由安靜窗口 `requeue`。

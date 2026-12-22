@@ -19,7 +19,6 @@ import re
 import sys
 import tempfile
 import time
-from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -50,8 +49,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=str(_default_base()),
         help="專案逐字稿目錄（預設 ~/.claude/projects/<此 repo slug>）",
     )
-    ap.add_argument("--weekly-spend", action="store_true",
-                    help="週用量去向：角色×模型占比、重讀占比、用完與保留段時刻")
+    ap.add_argument("--weekly-spend", action="store_true", help="週用量去向與保留段時刻")
     ap.add_argument("--since-days", type=float, default=14.0)
     ap.add_argument("--sid", default=None, help="只量這個 session（含其子代理）")
     ap.add_argument("--out", default=None, help="逐筆 jsonl（預設系統暫存）")
@@ -293,20 +291,6 @@ def _run_replay(args: argparse.Namespace, base: Path) -> int:
     return 0
 
 
-def _run_weekly_spend(args: argparse.Namespace, base: Path) -> int:
-    import quota_gate  # noqa: PLC0415 — lazy
-    import quota_policy  # noqa: PLC0415
-
-    from . import weekly_spend  # noqa: PLC0415
-
-    env = quota_gate.policy_env()
-    now = datetime.fromisoformat(args.now) if args.now else datetime.now().astimezone()
-    burn = (Path(args.burn_file) if args.burn_file
-            else _trace_path(None).with_name("quota_burn.jsonl"))
-    halt = quota_policy.load_policy(env)[0].halt_pct
-    return weekly_spend.run(base, burn, now, halt, env)
-
-
 def main(argv: list[str]) -> int:
     args = _build_parser().parse_args(argv)
     base = Path(args.base)
@@ -315,7 +299,10 @@ def main(argv: list[str]) -> int:
 
         return ctx_line_audit.run(args.root)
     if args.weekly_spend:
-        return _run_weekly_spend(args, base)
+        from . import weekly_spend  # noqa: PLC0415 — lazy
+
+        burn = args.burn_file or _trace_path(None).with_name("quota_burn.jsonl")
+        return weekly_spend.cli(base, burn, args.now)
     if args.agent_checkpoints:
         from . import checkpoints  # noqa: PLC0415 — lazy
 

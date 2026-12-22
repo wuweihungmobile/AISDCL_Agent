@@ -435,6 +435,7 @@ class StaticLocksTest(unittest.TestCase):
             # R218 Q1：只讀 prepare_pct（戳記只墊高水位、不動門檻值）
             "tools/lib/sessionctl/qw_plan.py": (0, 1),
             "tools/lib/wastecensus/resume.py": (1, 0),
+            "tools/lib/wastecensus/weekly_spend.py": (1, 0),  # 週用量去向：經 policy_env
             # W5：park 提早恢復重放讀 prepare_pct；env 缺省時經 policy_env()，不自建空 env
             "tools/lib/wastecensus/sections_ctl.py": (1, 0),
             "tools/lib/wastecensus/pace_replay.py": (1, 0),  # R217 A7：回放經 policy_env
