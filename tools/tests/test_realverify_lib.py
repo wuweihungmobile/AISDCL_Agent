@@ -196,12 +196,12 @@ class SchedNamingTest(unittest.TestCase):
     def test_lock_is_exclusive_and_released(self):
         tmp = tempfile.TemporaryDirectory()  # 私有鎖檔：真全域鎖可能正被同機 realverify 案例持有
         self.addCleanup(tmp.cleanup)
-        patched = mock.patch.object(sched, "LOCK_PATH", Path(tmp.name) / "sched.lock")
-        with patched, sched.sched_lock(timeout_s=2):
-            self.assertTrue(sched.LOCK_PATH.exists())
-            with self.assertRaises(TimeoutError), sched.sched_lock(timeout_s=1):
-                pass
-        self.assertFalse(sched.LOCK_PATH.exists())
+        with mock.patch.object(sched, "LOCK_PATH", Path(tmp.name) / "sched.lock"):
+            with sched.sched_lock(timeout_s=2):
+                self.assertTrue(sched.LOCK_PATH.exists())
+                with self.assertRaises(TimeoutError), sched.sched_lock(timeout_s=1):
+                    pass
+            self.assertFalse(sched.LOCK_PATH.exists())
 
 
 class RunnerTest(unittest.TestCase):
