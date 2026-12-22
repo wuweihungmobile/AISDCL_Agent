@@ -18,7 +18,7 @@ from pathlib import Path
 from ..driver import EnvMissing
 from ..sandbox import Sandbox, projects_dir, real_autosdd
 from ..transcript import Transcript
-from . import CaseContext, case
+from . import CaseContext, case, quotawall_keepwarm
 from .autoswitch_lib import seal
 from .prd_px_lib import ORG_HEADERS, ev, t5, t5_sandbox_env, usage_payload
 from .quotawall_gates_lib import (
@@ -35,7 +35,6 @@ from .quotawall_gates_lib import (
     tool_record,
     write_transcript,
 )
-from . import quotawall_keepwarm
 from .quotawall_keepwarm import T_SID, _t_replay_copy
 from .sessionctl_handoff import spawn_trace
 from .sessionctl_watch import BYPASS
@@ -62,7 +61,7 @@ def _sub_a_b(ctx: CaseContext) -> list[str]:
               "prompt: 'Run exactly this PowerShell command: Start-Sleep -Seconds 90 . Then reply ok.' Immediately afterwards reply WAITING and end your turn. "
               "If a Stop hook asks you to do something, do exactly that and nothing else.")
     t0 = time.time()
-    r = ctx.run_claude(sb, prompt, extra_args=BYPASS, timeout_s=240, env_extra={"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "180000"})
+    r = ctx.run_claude(sb, prompt, extra_args=BYPASS, timeout_s=180, env_extra={"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "180000"})
     bad: list[str] = []
     tr = Transcript.for_sid(sb.sid)
     pushes = [str((rec.data["attachment"].get("blockingError") or {}).get("blockingError", "")) for rec in tr.hook_blocking_errors("Stop")]
@@ -187,10 +186,10 @@ def _sub_e(ctx: CaseContext) -> list[str]:
     return bad
 
 
-def _start_keepwarm(sb: Sandbox, tr: Path, **env: str) -> tuple[subprocess.Popen, list[str]]:
+def _start_keepwarm(sb: Sandbox, tr: Path, *, t_kw: str | None = "1", **env: str) -> tuple[subprocess.Popen, list[str]]:
     """真 keepwarm 行程（沙盒複本）；背景讀 stdout；等到 `KEEPWARM_PLAN` 首行。"""
     proc = kill_after(sb, subprocess.Popen([sys.executable, str(sb.root / "tools" / "sessionctl.py"), "keepwarm", "--sid", sb.sid,  # noqa: S603
-                                            "--projects-dir", str(tr.parent), "--min", "1", "--poll-sec", "2"], cwd=str(sb.root),
+                                            "--projects-dir", str(tr.parent), *(["--min", t_kw] if t_kw else []), "--poll-sec", "2"], cwd=str(sb.root),
                                            env=gate_env(sb, **env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                            stderr=subprocess.STDOUT, creationflags=NOWIN))
     lines: list[str] = []
@@ -207,7 +206,7 @@ def _sub_f(ctx: CaseContext) -> list[str]:
     sb = gate_sandbox(ctx, (("Stop", GUARD, None), ("Stop", PENDING, None)))
     tr = _midwork_transcript(sb)
     set_reading(sb, {"five_hour": (96.0, 150)})
-    proc, lines = _start_keepwarm(sb, tr)
+    proc, lines = _start_keepwarm(sb, tr, t_kw=None)  # 預設 45 分一跳 ⇒ k 小、付得起 ⇒ chain
     plan_line = next((x for x in lines if x.startswith("KEEPWARM_PLAN")), "")
     ctx.evidence(f"f keepwarm alive={proc.poll() is None} {plan_line[:200]!r}")
     if "mode=chain" not in plan_line:
