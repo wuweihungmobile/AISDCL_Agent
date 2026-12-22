@@ -382,6 +382,7 @@ on:
       - "tools/lib/quota_messages.py"
       - "tools/lib/quota_ruling.py"
       - "tools/lib/quota_reserve.py"
+      - "tools/lib/lease_owned_jobs.py"  # 洩漏圍籬豁免他人活租約排程（OI-20261218-013；transcript_activity 消費）
       - "tools/lib/quota_token_refresh.py"
       - "tools/lib/quota_short_window.py"  # R218 W11b：quota_messages 頂層 import
       - "tools/lib/quota_pace_floor.py"
@@ -911,6 +912,7 @@ on:
       - "tools/lib/quota_messages.py"
       - "tools/lib/quota_ruling.py"
       - "tools/lib/quota_reserve.py"
+      - "tools/lib/lease_owned_jobs.py"  # 洩漏圍籬豁免他人活租約排程（OI-20261218-013；transcript_activity 消費）
       - "tools/lib/quota_token_refresh.py"
       - "tools/lib/quota_short_window.py"  # R218 W11b：quota_messages 頂層 import
       - "tools/lib/quota_pace_floor.py"

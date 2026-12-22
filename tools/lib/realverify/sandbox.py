@@ -57,7 +57,7 @@ SANDBOX_LOCAL_ONLY: dict[str, str] = {
     "TEMP": "把暫存目錄導到沙盒（只影響被測行程）", "TMP": "同 TEMP", "TMPDIR": "同 TEMP（tempfile 先讀它）",  # noqa: E501
     "USERPROFILE": "沙盒家目錄（只影響被測行程）", "HOME": "同 USERPROFILE",
     "CLAUDE_CODE_SESSION_ID": "讓被測行程認得自己的沙盒 sid", "CLAUDE_CONFIG_DIR": "沙盒內的假憑證家",  # noqa: E501
-    "HTTPS_PROXY": "把額度取數導到本機替身", "SSL_CERT_FILE": "替身 CA", "AUTOSDD_UNATTENDED": "模擬無人窗口",  # noqa: E501
+    "HTTPS_PROXY": "把額度取數導到本機替身", "HTTP_PROXY": "同 HTTPS_PROXY（D1 閘門面指死埠；只影響沙盒被測行程）", "SSL_CERT_FILE": "替身 CA", "AUTOSDD_UNATTENDED": "模擬無人窗口",  # noqa: E501
     "AUTOSDD_QUOTA_MIN_DWELL_SECONDS": "免 300 s 停留", "AUTOSDD_QUOTA_PACE_FAR": "配速床參數（行程內）",  # noqa: E501
     "AUTOSDD_QUOTA_MAX_FANOUT": "配速床參數（行程內）", "RV_SHIM_LOG": "替身記錄檔", "RV_STOP_BLOCK": "探針 hook 開關",  # noqa: E501
     "REQUESTS_CA_BUNDLE": "替身 CA（requests 系）", "ANTHROPIC_MODEL": "沙盒被測行程的模型選擇",
@@ -132,9 +132,14 @@ def real_home() -> Path:
     return Path.home()
 
 
+def autosdd_under(home: Path) -> Path:
+    """某個家目錄底下的 autosdd 居所（真家或沙盒假家皆可；字面只住本檔，REQ-SE-23）。"""
+    return home / ".autosdd"
+
+
 def real_autosdd(*parts: str) -> Path:
     """真 `~/.autosdd`（**只准讀**：比對真機痕跡、快照用；沙盒案例的寫入一律走 `Sandbox.env()` 的居所）。"""  # noqa: E501
-    return real_home().joinpath(".autosdd", *parts)
+    return autosdd_under(real_home()).joinpath(*parts)
 
 
 def claude_home() -> Path:

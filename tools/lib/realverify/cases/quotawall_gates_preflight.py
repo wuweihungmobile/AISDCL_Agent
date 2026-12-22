@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from ..sandbox import Sandbox
+from ..sandbox import Sandbox, autosdd_under
 from . import CaseContext, case
 from .prd_px_lib import ev
 from .quotawall_gates_lib import NOWIN, gate_env, gate_sandbox, set_reading
@@ -86,7 +86,7 @@ def rv_qw35(ctx: CaseContext) -> None:
     out, calls = _inner(ctx, sb, stub, "RV-ZZ91", pct=20, out="boom", mark=True, tag="b2")
     if not (_status(out).startswith("[ENV ]") and "quota-wall" in _status(out)) or calls != 1:
         bad.append(f"(b2) halt 標記晚於開跑期望 env quota-wall：{_status(out)!r} 呼叫={calls}")
-    old = sb.root / "tmp" / "home" / ".autosdd" / "traces" / "halt_rvdemo.json"
+    old = autosdd_under(sb.root / "tmp" / "home") / "traces" / "halt_rvdemo.json"
     old.parent.mkdir(parents=True, exist_ok=True)
     old.write_text("{}", encoding="utf-8")
     os.utime(old, (time.time() - 3600, time.time() - 3600))
