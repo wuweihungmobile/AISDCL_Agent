@@ -25,7 +25,7 @@ on:
         default: green
 
 concurrency:
-  group: ci-e2e-probe-${{ github.ref }}
+  group: ci-e2e-probe-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
