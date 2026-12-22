@@ -120,14 +120,7 @@ class MiniBridgeController {
     }
 
     private void sddDelay() {
-        long delay = bridge.sdd.delayMillis;
-        if (delay > 0) {
-            try {
-                Thread.sleep(delay);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        bridge.delays.hold(bridge.sdd.delayMillis);
     }
 
     @GetMapping("/sdd/version")
@@ -218,14 +211,7 @@ class MiniBridgeController {
         if (readHook != null) {
             readHook.accept(logged);
         }
-        long delay = bridge.si.delayMillis;
-        if (delay > 0) {
-            try {
-                Thread.sleep(delay);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        bridge.delays.hold(bridge.si.delayMillis);
         if (!bridge.si.unavailable.isEmpty()) {
             return error(503, "si_unavailable", "cause", bridge.si.unavailable.get("cause"), "detail",
                     bridge.si.unavailable.get("detail"));
@@ -294,14 +280,7 @@ class MiniBridgeController {
         if (readHook != null) {
             readHook.accept("/si/patrol");
         }
-        long delay = bridge.si.delayMillis;
-        if (delay > 0) {
-            try {
-                Thread.sleep(delay);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        bridge.delays.hold(bridge.si.delayMillis);
         MiniBridge.Si.PatrolReply reply = bridge.si.patrolReply;
         if (reply == null) {
             return error(503, "si_unavailable", "cause", "report_missing", "detail", "patrol.json 不存在");
@@ -361,14 +340,7 @@ class MiniBridgeController {
         if (hook != null) {
             hook.accept(write);
         }
-        long delay = bridge.si.writeDelayMillis;
-        if (delay > 0) {
-            try {
-                Thread.sleep(delay);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        bridge.delays.hold(bridge.si.writeDelayMillis);
         if (validate) {
             MiniBridge.Si.WriteReply failure = bridge.si.validateFailure;
             return failure != null ? reply(failure) : ResponseEntity.ok(bridge.si.validateReply);

@@ -48,6 +48,7 @@ public final class MiniResearch {
     public volatile String mode = "local";
     /** 每個研究請求回應前先睡這麼久（毫秒）：造讀取逾時。 */
     public volatile long delayMillis;
+    final DelayGate delays = new DelayGate();
     /** true＝{@code stages/*:start} 的兩個並發請求以閘門同步：第一個回 202、第二個回 409 {@code stage_conflict}（AT-960-4-5）。 */
     public volatile boolean stageRace;
     /** 非 null＝預演與確認回這個執行路徑（造「路徑不安全」案例）。 */
@@ -107,6 +108,7 @@ public final class MiniResearch {
     }
 
     public void reset() {
+        delays.release();
         writeToken = TOKEN;
         db = true;
         webLayerEnabled = true;

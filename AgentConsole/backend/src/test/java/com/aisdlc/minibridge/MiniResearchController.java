@@ -55,14 +55,7 @@ class MiniResearchController {
     private void arrive(HttpServletRequest http, Map<String, Object> body) {
         research.record(new MiniResearch.Call(http.getMethod(), http.getRequestURI(), http.getHeader("X-Bridge-Token"), http.getHeader("X-Trace-Id"),
                 body == null ? Map.of() : body));
-        long delay = research.delayMillis;
-        if (delay > 0) {
-            try {
-                Thread.sleep(delay);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        research.delays.hold(research.delayMillis);
     }
 
     /** 寫入端點的共同閘：權杖（未設 503、不符 403）→ 資料庫（503）。 */
@@ -329,13 +322,7 @@ class MiniResearchController {
             if (research.onRoute != null) {
                 research.onRoute.accept(body == null ? Map.of() : body);
             }
-            if (research.routeDelayMillis > 0) {
-                try {
-                    Thread.sleep(research.routeDelayMillis);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }
+            research.delays.hold(research.routeDelayMillis);
         }
         boolean next = body != null && "next".equals(body.get("generation"));
         MiniResearch.Reply scripted = research.script(next ? new String[] {route + ":next", route} : new String[] {route});

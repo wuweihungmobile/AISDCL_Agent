@@ -245,6 +245,17 @@ class ResearchWatchSourceApiIT extends AbstractResearchIT {
                 .as("reason 字串住 REGISTRY_ 常數家族").containsExactly("watch_source_exists", "host_not_allowed", "registry_too_large");
     }
 
+    /** OI-20261218-016：逾時案放棄後，伺服器端遲到的請求不得寫進下一個測試的迷你 Bridge。 */
+    @Test
+    void aRequestStillDelayedWhenTheBridgeIsResetNeverMutatesIt() throws InterruptedException {
+        readTimeout.cap(Duration.ofMillis(400));
+        MINI.research.delayMillis = 1_500;
+        assertThat(api.post(admin(), WATCH, body(UNIT)).status()).isEqualTo(504);
+        MINI.research.reset();
+        Thread.sleep(2_000);                                    // 負向觀察窗：舊實作在 1.5 秒時寫入
+        assertThat(MINI.research.watchSources).as("遲到的寫入落進下一個測試").isEmpty();
+    }
+
     // ── AT-965-5-6 ───────────────────────────────────────────────────────────────────────────
 
     @Test

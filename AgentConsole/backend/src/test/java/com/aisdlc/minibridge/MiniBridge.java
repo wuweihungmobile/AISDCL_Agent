@@ -55,6 +55,8 @@ public final class MiniBridge implements AutoCloseable {
     public final Set<String> failStepIds = ConcurrentHashMap.newKeySet();
     /** 每個成功步驟在「token 事件之後、COMPLETED 事件之前」的延遲（毫秒；預設 0＝不延遲，見 {@link MiniRun}）。 */
     public volatile long completionDelayMillis = 0;
+    /** 所有延遲旋鈕的睡眠都經此閘：{@link #reset()} 時在途請求一律作廢。 */
+    final DelayGate delays = new DelayGate();
     /** SSE 在多久沒有事件時送一行 keep-alive 註解（毫秒）。 */
     public volatile long keepAliveMillis = 500;
     public volatile String bridgeInstance = "mini-bridge";
@@ -598,6 +600,7 @@ public final class MiniBridge implements AutoCloseable {
     }
 
     public void reset() {
+        delays.release();
         runs.values().forEach(MiniRun::shutdown);
         runs.clear();
         locks.clear();
