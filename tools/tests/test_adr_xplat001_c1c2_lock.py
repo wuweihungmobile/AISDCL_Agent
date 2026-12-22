@@ -4119,7 +4119,7 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "[非淨減法輪][回歸鎖軌已滿，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的R214 名冊列承接] "
      "同標籤第一百八十一列（OI-20261218-005／018、OI-20261209-011、OI-20261223-001 整合："
      "紅燈守護上雲、週額度保留段、交棒連續性的回歸鎖——test_ciwait_cloudguard.py、"
-     "test_quota_reserve.py、test_sessionctl_sentinel_relay.py、test_quota_limit_wall_forms.py 新檔，"
+     "test_quota_reserve／sessionctl_sentinel_relay／quota_limit_wall_forms 新檔，"
      "test_sessionctl_oldwin.py 1395→1458 等）"
      "本檔 10952→10968，"
      "加本檔自身漂移，逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
@@ -5498,7 +5498,7 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 _REPIN_LOG_FROZEN_PREFIX_LEN = 528
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "4fb305f210cd7af5889faa79b1fc43d38780b29b82caf0f9ae23254893f4c1e7")
+    "07be70c4d284e95ed36c313fe7a02dea384262bb6dbc26838547173b4e3e404a")
 
 
 def repin_log_history_digest(
@@ -5869,7 +5869,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "db7145f4b541", "34ab3e56f209", "DEF-200-586"),  # round-label-ok oi031ledger179
     ("R214", "34ab3e56f209", "98bf916dc171", "DEF-200-586"),  # round-label-ok oi031ledger179b
     ("R214", "98bf916dc171", "76bd30d0dddc", "DEF-200-586"),  # round-label-ok oi015ledger180
-    ("R214", "76bd30d0dddc", "4fb305f210cd", "DEF-200-586"),  # round-label-ok oi001ledger181
+    ("R214", "76bd30d0dddc", "07be70c4d284", "DEF-200-586"),  # round-label-ok oi001ledger181
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
