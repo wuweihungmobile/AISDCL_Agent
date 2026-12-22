@@ -149,3 +149,9 @@ idle：舊判準（mtime）=-12530s；新判準（對話）=1514s
 - **第一百七十七列（OI-20261217-025／026／027 整合分支 int1）**：逐檔清單＝`test_sessionctl_supervise.py` 324→431（+107）、`test_context_budget_guard.py` 16264→16275（+11）、`test_openitems_run_died.py` 464→472（+8）、`test_sessionctl_oldwin.py` 1348→1358（+10）、`test_adr_xplat001_c1c2_lock.py` 10909→10921（+12 本檔自身漂移），列 +148（212834→212982）；回歸鎖軌已滿、全額歸主軌，由 `_REPIN_APPROVED_ROUND_OVERAGE` 的 R214 名冊列承接（84322→84514），不調任何上限常數；`_REPIN_LOG_FROZEN_PREFIX_LEN` 523→524、`_REPIN_LOG_HISTORY_SHA256` 與 `_FROZEN_PREFIX_REWRITE_LEDGER` 同步。
 - **第一百七十九列（OI-20261217-031／20261218-001 紅燈防範完整架構＋OI-20261218-012，分支 oi031 rebase 於 main 第一百七十八列之上）**：逐檔清單＝`test_ciwait_redaudit.py` 新檔 541、`test_autopilot_cipreflight.py` 新檔 155、`test_gha_action_versions.py` 676→723（+47）、`test_openitems_drive.py` 1507→1531（+24）、`test_sched_isolation.py` 495→504（+9，RegisterGateTest 基準改每測試現取時刻）、`test_adr_xplat001_c1c2_lock.py` 10929→10944（+15 本檔自身漂移），列 +791（213026→213817）；回歸鎖軌已滿、全額歸主軌，由 `_REPIN_APPROVED_ROUND_OVERAGE` 的 R214 名冊列承接（84514→85305），不調任何上限常數；`_REPIN_LOG_FROZEN_PREFIX_LEN` 525→526、`_REPIN_LOG_HISTORY_SHA256` 與 `_FROZEN_PREFIX_REWRITE_LEDGER` 同步。
 - **第一百八十列（OI-20261218-015 舊窗 status=shell 殘留判不閒置根因修復）**：逐檔清單＝	est_sessionctl_oldwin.py 1358→1395（+37）、	est_adr_xplat001_c1c2_lock.py 10944→10952（+8 本檔自身漂移），列 +45（213817→213862）；回歸鎖軌已滿、全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的 R214 名冊列承接（85305→85350），不調任何上限常數；_REPIN_LOG_FROZEN_PREFIX_LEN 526→527、_REPIN_LOG_HISTORY_SHA256 與 _FROZEN_PREFIX_REWRITE_LEDGER 同步。
+
+## 重釘第一百八十一列逐檔清單（2026-12-23，OI-20261223-001 整合收尾）
+
+- 新檔：test_ciwait_cloudguard.py 527、test_quota_reserve.py 248、test_sessionctl_sentinel_relay.py 224、test_quota_limit_wall_forms.py 114。
+- 既有檔：test_ciwait_capacity.py 739→744、test_context_budget_guard.py 16311→16318、test_platform_neutral_paths.py 5855→5856、
+  test_quota_rush.py 486→487、test_sessionctl_oldwin.py 1395→1458、test_sessionctl_watch.py 1045→1051、test_adr_xplat001_c1c2_lock.py 10952→10968。
