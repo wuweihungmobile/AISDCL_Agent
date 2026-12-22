@@ -559,7 +559,7 @@ def _live_armed(labels: list[str], since: float, pdir=None, ledger=None) -> list
     sids = {session_of(label): label for label in labels if session_of(label)}
     live = {sids[sid] for sid in ta.sessions_active_since(list(sids), since, pdir)}
     live |= ta.driver_rearmed_since(labels, since, ledger) | ta.park_live(labels, since, pdir)
-    return sorted(live | ta.oldwin_retry_registered_since(labels, since))
+    return sorted(live | ta.oldwin_retry_registered_since(labels, since) | ta.leased(labels))
 
 
 def leak_fence(run, projects_dir: Path | None = None, oi_ledger: Path | None = None):
@@ -625,7 +625,7 @@ def leak_fence(run, projects_dir: Path | None = None, oi_ledger: Path | None = N
         leaked = [label for label in leaked if label not in live]
         if live:
             print(f"[leak_fence] ℹ️  新增的 {len(live)} 支排程屬於圍籬期間有真實對話記錄的 session"
-                  f"或 OI 帳本記載的真 driver 重排（合法武裝，只出聲、不判死）：{'、'.join(live)}")
+                  f"、OI 帳本的真 driver 重排或別人的活租約（只出聲不判死）：{'、'.join(live)}")
         fence_rc = int(bool(leaked))
     if leaked:
         print(f"[leak_fence] ❌ 排程洩漏（決定性）：本次執行期間真排程器（載具＝"

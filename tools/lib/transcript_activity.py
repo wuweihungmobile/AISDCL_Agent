@@ -388,6 +388,13 @@ OLDWIN_INDEX_REL = ("oldwin", "tasks.json")
 OLDWIN_PREFIX_REL = ("oldwin", "task_prefix")
 
 
+def leased(labels: list[str]) -> set[str]:
+    """別人的活 realverify 租約種的排程（OI-20261218-013；判準在 `lease_owned_jobs`）。"""
+    import lease_owned_jobs  # noqa: PLC0415 — lazy：只有洩漏圍籬用得到
+
+    return lease_owned_jobs.foreign_leased(labels)
+
+
 def oldwin_retry_registered_since(labels, since_epoch: float) -> set[str]:
     """OI-20261217-026 同型漏網：`labels` 中 `since_epoch` 之後由真 `schedule_retry` 登記者。
 
