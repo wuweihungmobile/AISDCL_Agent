@@ -9,6 +9,7 @@ import dataclasses
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -1036,7 +1037,12 @@ class CiRedCliTest(_Fence):
         self.assertIn("macos-compat-ci run=50012001015 attempt=3", proc.stdout)
         self.assertIn("--heal-red", proc.stdout)
         calls = log.read_text(encoding="utf-8").splitlines()
-        self.assertEqual([c.split()[:3] for c in calls], [["gh", "run", "list"]])
+        # 第一通列 run；其後是稽核快取從 GitHub 事實判「誰在處理」時，對本 run 各 attempt 的 job
+        # 唯讀查詢（REQ-AP-CI-24／33）。任何寫入（rerun、dispatch、-X）都不得出現。
+        self.assertEqual(calls[0].split()[:3], ["gh", "run", "list"])
+        read = re.compile(r"gh api repos/\{owner\}/\{repo\}/actions/runs/50012001015"
+                          r"/attempts/\d+/jobs\?per_page=100")
+        self.assertEqual([c for c in calls[1:] if not read.fullmatch(c)], [])
         latch = json.loads((trace / "ci_main_red_latch.json").read_text(encoding="utf-8"))
         self.assertIn("50012001015:3", latch)  # 同 attempt 120 分內不再叫醒（單元測試另驗）
 
