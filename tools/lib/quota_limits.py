@@ -94,7 +94,8 @@ _LIMIT_HINT_RE = re.compile(
 #: 判讀順序即優先序。spend 必須排在 session 前面——見 `LIMIT_SPEND` 的 WHY。
 _LIMIT_MARKS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (LIMIT_SPEND, ("monthly spend limit",)),
-    (LIMIT_SESSION, ("session limit", "usage limit", "rate limit")),
+    # 2026-12 真逐字稿的兩個字面：「hit your 5-hour limit」「hit your weekly limit」
+    (LIMIT_SESSION, ("session limit", "usage limit", "rate limit", "hour limit", "weekly limit")),
     (LIMIT_TRANSIENT, ("overloaded", "internal server error", "stalled mid-stream",
                        "connection closed", "api error")),
 )
@@ -103,7 +104,11 @@ _LIMIT_MARKS: tuple[tuple[str, tuple[str, ...]], ...] = (
 #: （`3:50am` `4am` `9am` `11pm` `12:20pm` `12:30pm` `6pm`），**沒有一個落在 5 小時的
 #: 固定格點上** ⇒ reset 時刻是滾動視窗、錨在該區塊第一次用量，只能**觀測**不能算。
 #: 這就是「假設 reset 固定在 5 小時後」是缺陷的證據（該預設已整支刪除）。
-_RESET_RE = re.compile(r"(?:resets|continuing automatically at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)", re.IGNORECASE)  # noqa: E501 — DEF-200-562：另認 harness 切斷通知
+_RESET_RE = re.compile(
+    r"(?:resets|continuing automatically at)\s+"
+    r"(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2}),?\s+(?:at\s+)?)?"
+    r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)", re.IGNORECASE)  # DEF-200-562：另認 harness 切斷通知
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
 #: 訊息自報的 IANA 時區，例：`… resets 9am (Asia/Taipei)`。全庫語料實測**每一筆**
 #: session limit 訊息都帶這個括號，所以「9am 是哪個時區的 9am」是**資料自己回答的**，
@@ -212,7 +217,8 @@ def classify_probe_output(rc: int, stdout: str, stderr: str) -> dict:
 
 
 def parse_reset_at(text: object, now: datetime) -> datetime | None:
-    """從 `resets <hh[:mm]><am|pm>` 解出**下一個尚未發生的**該時刻；`None`＝解不出來。
+    """從 `resets [<Mon> <d>,] <hh[:mm]><am|pm>` 解出**下一個尚未發生的**該時刻；`None`＝解不出來。
+    帶日期（週額度：`resets Dec 22, 7pm`）就用那一天；那一天已過逾一日才算明年。
 
     🔴 「下一個尚未發生」不是文青措辭，是唯一正確的規則：那個字串**不帶日期也不帶年**。
     天真地解成「今天的 9am」在下午跑會得到一個**已經過去**的時刻 ⇒ 觸發時刻算成負值 ⇒
@@ -231,7 +237,8 @@ def parse_reset_at(text: object, now: datetime) -> datetime | None:
     match = _RESET_RE.search(str(text or ""))
     if match is None:
         return None
-    hour, minute, meridiem = int(match.group(1)), int(match.group(2) or 0), match.group(3)
+    month, day = match.group(1), match.group(2)
+    hour, minute, meridiem = int(match.group(3)), int(match.group(4) or 0), match.group(5)
     if not (1 <= hour <= 12) or not (0 <= minute <= 59):
         return None
     hour = hour % 12 + (12 if meridiem.lower() == "pm" else 0)
@@ -239,6 +246,13 @@ def parse_reset_at(text: object, now: datetime) -> datetime | None:
         now = now.astimezone()
     now = now.astimezone(declared_zone(text) or now.tzinfo)
     target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if month:
+        try:
+            target = target.replace(month=_MONTHS.index(month.lower()) + 1, day=int(day))
+            return (target if target > now - timedelta(days=1)
+                    else target.replace(year=target.year + 1))
+        except ValueError:  # 日期不存在（例：Feb 30）⇒ 解不出來，不猜
+            return None
     return target if target > now else target + timedelta(days=1)
 
 

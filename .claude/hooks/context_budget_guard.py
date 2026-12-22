@@ -802,6 +802,8 @@ def arm_sentinel(payload: dict) -> None:
     sid = session_id_of(Path(raw))
     if sentinel_lifecycle is not None:
         sentinel_lifecycle.clear_arm_latch(sid)
+    if os.environ.get("AUTOSDD_HANDOFF_PKG") and os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "cli":
+        spawn_sentinel(raw, str(plan_dir() / f"{PLAN_PREFIX}{sid}.md"))  # REQ-CTL-62：交棒開出的窗，一開就武裝
     swept = spawn_sentinel_gc(sid)
     with (Path(tempfile.gettempdir()) / f"autosdd_sentinel_boot_{sid}.log").open(
             "a", encoding="utf-8", errors="replace") as handle:
