@@ -31,6 +31,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .conn_reuse import ConnectionReuse
+
 # ── 值域與常數（測試與產品碼共用，TCS §5.1）─────────────────────────────────────────────────
 #: 受控可更新欄位表：全部 `UPDATE` 的 SET 欄位必須是對應表此集合的子集（V16～V18 的通用守衛同義）。
 CONTROLLED_UPDATE_COLUMNS: dict[str, frozenset[str]] = {
@@ -1546,20 +1548,25 @@ class ResearchDb:
         if connect is None and not dsn:
             raise ValueError("ResearchDb 需要 DSN 或 connect 工廠")
         self._ident = f'"{schema}"'
-        self._connect = connect or (lambda: psycopg.connect(dsn, connect_timeout=connect_timeout))
+        self._reuse = ConnectionReuse(
+            connect or (lambda: psycopg.connect(dsn, connect_timeout=connect_timeout)))
         self._hook = statement_hook
 
     @contextmanager
     def transaction(self, *, read_only: bool = False) -> Iterator[ResearchTx]:
         try:
-            conn = self._connect()
+            conn = self._reuse.acquire()
         except psycopg.Error as exc:
             raise ResearchDbError("connect", str(exc), sqlstate=exc.sqlstate) from exc
+        done = False
         try:
-            with conn:
+            try:
                 if read_only:
                     conn.read_only = True
                 yield ResearchTx(conn, self._ident, self._hook)
+                done = True
+            finally:
+                self._reuse.release(conn, commit=done)
         except psycopg.Error as exc:
             raise ResearchDbError("execute", str(exc), sqlstate=exc.sqlstate) from exc
 

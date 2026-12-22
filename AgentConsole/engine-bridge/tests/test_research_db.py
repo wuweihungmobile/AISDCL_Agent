@@ -180,6 +180,9 @@ class _FailingCursor:
 class FailingSqlConnection:
     read_only = False
 
+    def close(self) -> None:
+        pass
+
     def __enter__(self) -> FailingSqlConnection:
         return self
 
