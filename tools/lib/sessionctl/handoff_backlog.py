@@ -58,6 +58,19 @@ def _argv(root: Path, sid: str, package: str, number: int, text: str) -> list[st
     return [*argv, "--kind", "work"]
 
 
+def _sandbox_writing_outside(env, repo: Path) -> bool:
+    """沙盒 session（交接包／痕跡居所在沙盒家）卻指向沙盒外的帳本（OI-20261210-012）。
+
+    只看 `env is os.environ` 擋不住：realverify 起的是真 `claude -p`，它的 hook 本來就是真行程，
+    而交接包記的 repo 可能是正式樹。帳本本身在沙盒內（E2E 自備根）則照常登記。
+    """
+    import sandbox_scope  # noqa: PLC0415 — lazy：只有真要登記時才需要沙盒判準
+
+    homes = (env.get(key) for key in ("AUTOSDD_HANDOFF_DIR", "AUTOSDD_TRACE_DIR"))
+    return (any(sandbox_scope.sandbox_home(value) for value in homes if value)
+            and sandbox_scope.sandbox_home(repo) is None)
+
+
 def register(main_raw: str, *, package: str, sid: str, repo: Path, env=None,
              runner=None) -> tuple[str, list[str]]:
     """回 `(新主控層全文, 訊息)`。對〈未完成〉沒有 OI id 的條列項逐一 `open`，成功就把 id 寫到行尾；
@@ -65,6 +78,8 @@ def register(main_raw: str, *, package: str, sid: str, repo: Path, env=None,
     env = os.environ if env is None else env
     if runner is None and env is not os.environ:
         return main_raw, []
+    if _sandbox_writing_outside(env, repo):
+        return main_raw, ["沙盒 session：〈未完成〉不登記沙盒外的 OIR 帳本"]
     todo = {n for n, t in handoff_check.undone_items(main_raw)
             if not handoff_check.has_oi_id(t) and not handoff_check.is_pointer(t)
             and not handoff_check.is_backlog_pointer(t)}

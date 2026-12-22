@@ -20,6 +20,7 @@ import types
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(_REPO / "tools"), str(_REPO / "tools" / "lib")]
@@ -376,6 +377,30 @@ class UndoneEntrySlicing(unittest.TestCase):
         self.assertIn("- 程式碼內\n", new)
         self.assertIn("   - 子步驟", new)
         self.assertNotIn("他節 （", new)
+
+
+class SandboxNeverWritesTheRealLedger(unittest.TestCase):
+    """OI-20261210-012：沙盒 session（真 `claude -p`）封存時的收件把測試指令寫進正式帳本。"""
+
+    MAIN = "## 主控層\n\n## 未完成\n- 第二次 echo PONG 尚未成功執行\n"
+
+    def _opened(self, repo: Path, residence: str) -> list:
+        from lib.sessionctl import handoff_backlog  # noqa: PLC0415
+        calls: list = []
+        with mock.patch.dict(os.environ, {"AUTOSDD_HANDOFF_DIR": residence}):
+            handoff_backlog.register(self.MAIN, package="p.md", sid="s", repo=repo,
+                                     runner=lambda argv: (calls.append(argv), (1, ""))[1])
+        return calls
+
+    def test_sandbox_residence_with_a_repo_outside_opens_nothing(self) -> None:
+        sandbox = Path(tempfile.gettempdir()) / "AutoSDD_RV_sbx_oi012"
+        self.assertEqual(self._opened(Path(__file__).parents[2], str(sandbox / "handoff")), [])
+
+    def test_a_ledger_inside_the_sandbox_or_a_normal_session_still_registers(self) -> None:
+        sandbox = Path(tempfile.gettempdir()) / "AutoSDD_RV_sbx_oi012"
+        self.assertEqual(len(self._opened(sandbox / "repo", str(sandbox / "handoff"))), 1)
+        normal = str(Path(tempfile.gettempdir()) / "plain-handoff")
+        self.assertEqual(len(self._opened(Path(__file__).parents[2], normal)), 1)
 
 
 class _Runner:
