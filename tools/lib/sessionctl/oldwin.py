@@ -29,11 +29,15 @@ import endurance_env
 import transcript_activity
 
 from . import handoff, procstop, roster, rosterscan, seal, switch
+from .oldwin_idle import is_idle_status  # 條件② 判準的家（拆檔守 LOC 線）
 
 QUIET_ENV = "AUTOSDD_OLDWIN_QUIET_MINUTES"
 QUIET_DEFAULT_MINUTES = 5.0
 OFF_ENV = "AUTOSDD_OLDWIN_AUTOCLOSE_OFF"
-MAX_RETRIES = 3  # 每個交接包至多重試次數（所有範圍同一數字，DES r4）
+MAX_RETRIES = 3  # 快速重試次數（跨 sid 用完＝出聲一次，之後拉長間隔續試；同 sid＝放棄）
+#: 跨 sid 的總重試上限（零 token）：第 4 次起間隔每次倍增、封頂 `SLOW_RETRY_CAP_SECONDS`。
+MAX_TOTAL_RETRIES = 12
+SLOW_RETRY_CAP_SECONDS = 4 * 3600.0
 _BG_TOOLS = ("Bash", "PowerShell")
 _TOOL_ID_RE = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>")
 _GONE_NOTE = "舊視窗輸入框中未送出的文字不會保留"
@@ -213,35 +217,6 @@ def quiet_seconds(env) -> float:
         return QUIET_DEFAULT_MINUTES * 60
 
 
-#: harness 自己常駐的子行程映像（實查 idle 視窗：conhost.exe＝主控台宿主、claude.exe＝rg 搜尋
-#: 伺服器）。其餘（cmd／pwsh／python／bash…）一律視為真有在跑的 shell，寧可不關也不誤殺。
-_HARNESS_RESIDENT_CHILDREN = frozenset({"conhost", "claude"})
-
-
-def is_idle_status(row: dict, children_of, evidence: dict, *, quiet: bool = True) -> bool:
-    """條件② 的 status 判準（`eligible` 與 `recheck` 共用的唯一函式，OI-20261218-015）。
-    WHY：harness 登記檔 status 值域有 idle／busy／shell；`shell` 會殘留（逐字稿無任何在跑
-    shell、名冊無代理仍是 shell），過去一律判 not_idle ⇒ 重試到放棄、只能人手關。故
-    `status==shell` 且逐字稿／名冊已無在跑項（`quiet`）時，改以目標 pid 的行程樹實查：無存活
-    非常駐子行程 ⇒ 視同 idle（evidence 記 `status_shell_no_child=True`）；有、或列舉失敗 ⇒ 不成立
-    （evidence 列 `live_children`）。非 Windows 不判（呼叫端早已 `platform_not_windows`）。"""
-    if row.get("status") == "idle":
-        return True
-    if row.get("status") != "shell" or not quiet:
-        return False
-    kids = (children_of or procstop.child_processes)(int(row["pid"]))
-    if kids is None:
-        evidence["children_unknown"] = True
-        return False
-    live = [k for k in kids if str(k.get("name") or "").lower().removesuffix(".exe")
-            not in _HARNESS_RESIDENT_CHILDREN]
-    if live:
-        evidence["live_children"] = [{"pid": k["pid"], "name": k.get("name")} for k in live]
-        return False
-    evidence["status_shell_no_child"] = True
-    return True
-
-
 # ───────────────────────────────────────────────────────────── 五條件（純判準）
 def eligible(old_sid: str, pkg, *, new_sid: str = "", same_sid: bool = False, env=None,
              now: datetime | None = None, sessions_dir=None, projects_dir=None, transcript=None,
@@ -284,7 +259,9 @@ def eligible(old_sid: str, pkg, *, new_sid: str = "", same_sid: bool = False, en
     shells, all_bg = bg_shells(path)
     out["evidence"][2] = {"status": target.get("status"), "agents": len(running),
                           "bg_shells": sorted(shells.values())}
-    if not is_idle_status(target, children_of, out["evidence"][2], quiet=not (running or shells)):
+    said = switch.own_last_at(path)
+    if not is_idle_status(target, children_of, out["evidence"][2], quiet=not (running or shells),
+                          settled=said is not None and now.timestamp() - said > quiet_seconds(env)):
         return no("not_idle", 2)  # 缺欄或不認得的值（含 busy）一律不成立
     if running or shells:
         return no("agents_or_shell_running", 2)
@@ -354,10 +331,11 @@ def take_unread_notice(sid: str) -> str:
 def pending_manual_close(sid: str, sessions_dir=None, created_of=None) -> str:
     """放棄／降級自動關閉後，本 session（新窗）每個回合都提醒、直到舊視窗真的關掉為止（不只一次性
     notice：2026-11-21 真機＝放棄只留一則可能沒被看到的 notice，掌舵者見兩個視窗問同一件事）。
-    判準＝`oldwin_retry_abandoned`／`oldwin_close_degraded` 事件中 `new`＝本 sid、且該舊 sid 仍有
+    判準＝`oldwin_retry_slowed`／`oldwin_retry_abandoned`／`oldwin_close_degraded` 事件中
+    `new`＝本 sid、且該舊 sid 仍有
     活著的互動視窗（`procstop.live_windows_of`，procStart 驗過）。回空字串＝沒有待手動關的窗。"""
     seen: dict[str, dict] = {}
-    for name in ("oldwin_retry_abandoned", "oldwin_close_degraded"):
+    for name in ("oldwin_retry_slowed", "oldwin_retry_abandoned", "oldwin_close_degraded"):
         for rec in events(name):
             if rec.get("new") == sid and rec.get("old"):
                 seen[str(rec["old"])] = rec
@@ -366,7 +344,7 @@ def pending_manual_close(sid: str, sessions_dir=None, created_of=None) -> str:
         for win in procstop.live_windows_of(old, folder=sessions_dir, created_of=created_of):
             if win.get("entrypoint") == "cli":
                 lines.append(f"舊視窗（pid={win['pid']}，sid {old[:8]}）還開著，自動關閉沒成功，"
-                             "請手動關閉舊視窗，以免兩個視窗問同樣的問題。")
+                             f"請手動關閉舊視窗，以免兩個視窗問同樣的問題；{_close_hint(old)}")
     return "\n".join(lines)
 
 
@@ -414,12 +392,18 @@ def close_if_eligible(old_sid: str, new_sid: str, pkg, *, same_sid: bool = False
     return _retry_or_note(ev, res, old_sid, new_sid, pkg, same_sid, notify, env, now, schedule)
 
 
-def _manual_text(pid, reason: str, retries: int = 0) -> str:
+def _close_hint(old_sid: str) -> str:
+    """給人照抄的確切關閉指令（`stop --window` 自帶身分驗證，不會關錯行程）。"""
+    return f"關閉指令：`python tools/sessionctl.py stop --window {old_sid}`。"
+
+
+def _manual_text(pid, reason: str, retries: int = 0, old_sid: str = "") -> str:
     """自動關不掉時給人看的白話（放棄／降級共用）：指名 pid、寫明「請手動關閉舊視窗」與原因。"""
     who = f"（pid={pid}）" if pid else ""
     tried = f"已自動重試 {retries} 次仍不行，" if retries else "自動關閉沒有成功，"
     return (f"舊視窗{who}沒有被自動關閉：{tried}原因＝{reason}。"
-            f"請手動關閉舊視窗，以免兩個視窗問同樣的問題；{_GONE_NOTE}。")
+            f"請手動關閉舊視窗，以免兩個視窗問同樣的問題；{_GONE_NOTE}。"
+            + (_close_hint(old_sid) if old_sid else ""))
 
 
 def _terminate(ev, res, old_sid, new_sid, pkg, same_sid, notify, env, now, api, images, self_pid,
@@ -446,7 +430,7 @@ def _terminate(ev, res, old_sid, new_sid, pkg, same_sid, notify, env, now, api, 
     kind = "oldwin_close_failed" if done["reason"] == "still_running" else "oldwin_close_refused"
     event(kind, old=old_sid, new=new_sid, pid=pid, reason=done["reason"], killed=done["killed"])
     if done["reason"] in procstop.DEGRADABLE_REASONS:  # 關不了（≠不該關）：不排重試，出聲請人關
-        res["text"] = _manual_text(pid, done["reason"])
+        res["text"] = _manual_text(pid, done["reason"], old_sid=old_sid)
         event("oldwin_close_degraded", old=old_sid, new=new_sid, handoff=str(pkg), pid=pid,
               reason=done["reason"])
         if notify and not same_sid:
@@ -458,7 +442,9 @@ def _terminate(ev, res, old_sid, new_sid, pkg, same_sid, notify, env, now, api, 
 
 
 def _retry_or_note(ev, res, old_sid, new_sid, pkg, same_sid, notify, env, now, schedule) -> dict:
-    """不關時的後續：可重試者排程（跨 sid）或回 `retry_at`（同 sid）；滿 `MAX_RETRIES` 放棄。"""
+    """不關時的後續：可重試者排程（跨 sid）或回 `retry_at`（同 sid）。同 sid 滿 `MAX_RETRIES`
+    即放棄；跨 sid 滿 `MAX_RETRIES` 出聲一次（`oldwin_retry_slowed`）後拉長間隔續試，滿
+    `MAX_TOTAL_RETRIES` 才放棄（出聲不靜默；否決、關掉、身分驗不到都在更早處收掉）。"""
     reason = ev["reason"]
     if ev["terminal"] or (reason in ("disabled", "platform_not_windows") and not same_sid):
         if reason == "kept_by_user":  # 其餘（身分驗不到、停用、非 Windows）沿用呼叫端的「只提醒」
@@ -472,14 +458,23 @@ def _retry_or_note(ev, res, old_sid, new_sid, pkg, same_sid, notify, env, now, s
     # 另有 retry_at，不受影響；只作用於本包第一次重試，之後回原算法，MAX_RETRIES 不變。
     if reason == "not_idle" and retry_count(pkg) == 0:
         when = now.timestamp() + 60
-    res["retry_at"] = when
-    if retry_count(pkg) >= MAX_RETRIES:
-        res.update(abandoned=True, text=_manual_text((ev.get("target") or {}).get("pid"), reason,
-                                                     MAX_RETRIES))
+    tries, pid = retry_count(pkg), (ev.get("target") or {}).get("pid")
+    if tries >= (MAX_RETRIES if same_sid else MAX_TOTAL_RETRIES):
+        res.update(retry_at=when, abandoned=True,
+                   text=_manual_text(pid, reason, tries, old_sid))
         event("oldwin_retry_abandoned", old=old_sid, new=new_sid, handoff=str(pkg), reason=reason)
         if notify and not same_sid:
             notice(new_sid, res["text"])
         return res
+    if tries >= MAX_RETRIES:  # 只有跨 sid 走得到
+        slow = max(quiet, 60) * 2 ** (tries - MAX_RETRIES + 1)
+        when = max(when, now.timestamp() + min(slow, SLOW_RETRY_CAP_SECONDS))
+        if not any(r.get("handoff") == str(pkg) for r in events("oldwin_retry_slowed")):
+            event("oldwin_retry_slowed", old=old_sid, new=new_sid, handoff=str(pkg),
+                  reason=reason)
+            if notify:
+                notice(new_sid, _manual_text(pid, reason, tries, old_sid))
+    res["retry_at"] = when
     if same_sid:  # park 自己重排到點排程；計數由呼叫端經 `note_retry` 記
         return res
     from . import oldwin_sched  # noqa: PLC0415 — lazy

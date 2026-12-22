@@ -241,6 +241,11 @@ class Base(unittest.TestCase):
         )
 
 
+def _assistant(minutes_ago: float) -> dict:
+    return {"type": "assistant", "timestamp": _iso(minutes_ago),
+            "message": {"content": [{"type": "text", "text": "x"}]}}
+
+
 class R217FiveConditionsTest(Base):
     def test_at_wp_72_every_condition_flips_the_verdict_and_names_itself(self) -> None:
         """MU-WP-21：拿掉任何一條都會有一格翻不動。①procStart 差 1／只剩 CIM；②busy／有 running
@@ -300,11 +305,14 @@ class R217FiveConditionsTest(Base):
         keepwarm 與
         watch shell；(e) entrypoint＝sdk-cli；(f) entrypoint 缺欄。MU-WP-30／34。"""
         self.registry(status=None)
+        unmeasured = self.eligible(children_of=lambda pid: None)
         self.assertEqual(
-            (self.eligible()["ok"], self.eligible()["cond"]), (False, 2), "(a) 缺欄不當 idle"
+            (unmeasured["ok"], unmeasured["cond"]), (False, 2), "(a) 缺欄不當 idle，量不到不關"
         )
         self.registry(status="waiting")
-        self.assertEqual(self.eligible()["cond"], 2, "(b) 不認得的值")
+        busy_tree = [{"pid": 7, "name": "python.exe", "cmd": "python build.py"}]
+        self.assertEqual(self.eligible(children_of=lambda pid: busy_tree)["cond"], 2,
+                         "(b) waiting＋有工作子行程 ⇒ 不關")
         self.registry()
         runlong = "python tools/sessionctl.py runlong --out x.txt -- python -c pass"
         self.write_transcript(OLD, [_human(10), _bg_call("t1", runlong)])
@@ -351,6 +359,40 @@ class R217FiveConditionsTest(Base):
         self.assertEqual(oldwin.recheck(*args, children_of=lambda pid: resident, **kw), "")
         self.assertEqual(
             oldwin.recheck(*args, children_of=lambda pid: live, **kw), "toctou_registry")
+
+    def test_req_ctl_64_waiting_and_unknown_status_close_only_when_proven_idle(self) -> None:
+        """REQ-CTL-64（2026-12-18 10:48 真機：舊窗 waiting 三次 not_idle 放棄）：status 只當輔助。
+        waiting／沒見過的值／缺欄：名冊與逐字稿無在跑項＋對話靜止超過安靜窗＋行程樹無工作子行程
+        ⇒ 可關；任一不成立或量不到 ⇒ 不關。busy 照舊不關。"""
+        for status in ("waiting", "someday-new-value", None):
+            self.registry(status=status)
+            res = self.eligible(children_of=lambda pid: [])
+            self.assertTrue(res["ok"], (status, res["reason"]))
+            self.assertEqual(self.eligible(children_of=lambda pid: None)["cond"], 2, "量不到不關")
+            self.assertEqual(
+                self.eligible(children_of=lambda pid: [], roster_running=lambda *a, **k: [{}])
+                ["cond"], 2, "有執行中代理不關")
+        self.registry(status="waiting")
+        self.write_transcript(OLD, [_human(10), _assistant(1)])  # 1 分鐘前還在回話
+        res = self.eligible(children_of=lambda pid: [])
+        self.assertEqual((res["cond"], res["evidence"][2]["transcript_not_settled"]), (2, True))
+
+    def test_req_ctl_64_supervision_only_shell_tree_is_not_work(self) -> None:
+        """2026-12-18 10:45:42：舊窗子行程只有跑 `sessionctl.py watch` 的 cmd（OI-20261218-018）
+        ⇒ 不算忙；同一外殼多掛一支別的命令 ⇒ 忙；沒有子行程的外殼 ⇒ 忙（量不出它在做什麼）。"""
+        def proc(pid, name, cmd=""):
+            return {"pid": pid, "name": name, "cmd": cmd}
+
+        watch = proc(30, "python.exe", "python tools/sessionctl.py watch --sid x --stall-min 20")
+        tree = {PID: [proc(10, "cmd.exe")], 10: [proc(11, "conhost.exe"), proc(20, "pwsh.exe")],
+                20: [watch]}
+        self.registry(status="waiting")
+        look = lambda pid: tree.get(pid, [])  # noqa: E731
+        self.assertTrue(self.eligible(children_of=look)["ok"])
+        tree[20] = [watch, proc(31, "python.exe", "python tools/run_root_unittests.py")]
+        self.assertEqual(self.eligible(children_of=look)["cond"], 2)
+        tree[20] = []
+        self.assertEqual(self.eligible(children_of=look)["cond"], 2)
 
     def test_oi015_child_processes_sees_a_real_child_of_this_process(self) -> None:
         """OI-20261218-015：預設列舉器對自己起的真子行程可見（只殺自己起的）。"""
@@ -497,14 +539,24 @@ class R217RetryTest(Base):
         self.assertAlmostEqual(self.sched_calls[0], (NOW - timedelta(minutes=2)).timestamp() + 360)
         self.close()
         self.close()
-        again = self.close()
+        fourth = self.close()
         self.assertEqual(
-            (again["abandoned"], len(self.sched_calls), oldwin.retry_count(self.pkg)),
-            (True, 0, 3),
-            "第 4 次：不再登記（本次沒有呼叫排程器）、放棄",
+            (fourth["abandoned"], len(self.sched_calls), oldwin.retry_count(self.pkg)),
+            (False, 1, 4),
+            "第 4 次：出聲一次、拉長間隔續試（REQ-CTL-65）",
         )
-        self.assertTrue(oldwin.events("oldwin_retry_abandoned"))
-        self.assertIn("請手動關閉舊視窗", oldwin.take_unread_notice(NEW))  # R217 F7：白話＋指名 pid
+        self.assertGreaterEqual(self.sched_calls[0], NOW.timestamp() + 600)
+        self.assertTrue(oldwin.events("oldwin_retry_slowed"))
+        self.assertFalse(oldwin.events("oldwin_retry_abandoned"), "未到總上限不得寫放棄")
+        text = oldwin.take_unread_notice(NEW)  # R217 F7：白話＋指名 pid＋確切指令
+        self.assertIn("請手動關閉舊視窗", text)
+        self.assertIn(f"sessionctl.py stop --window {OLD}", text)
+        while not (last := self.close())["abandoned"]:
+            self.assertLessEqual(self.sched_calls[0] - NOW.timestamp(),
+                                 oldwin.SLOW_RETRY_CAP_SECONDS, "間隔有封頂")
+        self.assertEqual((oldwin.retry_count(self.pkg), len(oldwin.events("oldwin_retry_slowed"))),
+                         (oldwin.MAX_TOTAL_RETRIES, 1), "總上限後才放棄；放慢只出聲一次")
+        self.assertEqual(len(self.sched_calls), 0)
 
     def test_busy_old_window_first_retry_is_one_minute_then_back_to_quiet_rule(self) -> None:
         """OI-20261208-033：舊窗 busy（not_idle）首次重試＝60 秒。
@@ -1351,7 +1403,7 @@ class R218F7AbandonIsNeverSilentTest(Base):
 
     def test_abandon_notice_names_pid_and_keeps_reminding_until_the_window_closes(self) -> None:
         self.write_transcript(OLD, [_human(self.human_minutes), _bg_call("toolu_bg", "sleep 99")])
-        for _ in range(oldwin.MAX_RETRIES + 1):
+        for _ in range(oldwin.MAX_TOTAL_RETRIES + 1):
             res = self.close()
         self.assertTrue(res["abandoned"])
         self.assertIn(f"pid={PID}", res["text"])

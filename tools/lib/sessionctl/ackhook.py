@@ -58,7 +58,9 @@ def summarize_and_gc(pkg, acker: str, env=None, *, table=..., backend=None) -> N
     """WP-SW REQ-CTL-53／58：ack 原輸出之後印「封存後事件」摘要，再 GC 舊哨兵殘骸；兩者共用同一次範圍化列舉
     （摘要先印＝顯示 GC 前的舊哨兵現況）。任何例外只印一行警告，ack 的 rc 不變。"""  # noqa: E501
     try:
-        from . import ackevents, othersession, parkearly, sentgc  # noqa: PLC0415
+        from . import ackevents, othersession, parkearly, sentgc, sentinel_relay  # noqa: PLC0415
+
+        sentinel_relay.after_ack(pkg, acker, env)  # REQ-CTL-61：手動開窗接手也先武裝、後卸舊
 
         if table is ...:
             table = sentgc.job_table(env, repo_root=park_cli._REPO, backend=backend)  # noqa: SLF001

@@ -108,6 +108,7 @@ from lib.sessionctl import (  # noqa: E402,F401  # 選路/模型/park/QW/判決�
     parkearly,
     qw_cli,
     ruling_io,
+    sentinel_relay,
     switch,
 )
 from lib.sessionctl import park as sessionctl_park  # noqa: E402  # park 標記讓路（ADR §2.17 D7）
@@ -652,7 +653,7 @@ def sentinel_decide(event: dict | None, handled_through: object, idle_seconds: f
     if event and str(event.get("timestamp") or "") > str(handled_through or ""):
         if event["kind"] == guard.LIMIT_SPEND:
             return {"action": "escalate", "at": None, "reason": "月度支出上限——等待無效，只有人去 claude.ai 提額才會回來"}  # noqa: E501
-        if stale: return switch.stale_verdict(stale)  # noqa: E701 — sessionctl WP2：過期 session 不續跑（優先於撞線分支，LIMIT_SPEND 除外）
+        if stale: return stale if "action" in stale else switch.stale_verdict(stale)  # noqa: E701 — sessionctl WP2：過期 session 不續跑（優先於撞線分支，LIMIT_SPEND 除外）
         if (v := transcript_activity.driver_verdict(event, driver, now)) is not None: return v  # noqa: E501,E701 — DEF-200-564
         reset_at = guard.parse_reset_at(event["text"], local_time(event["timestamp"], now.tzinfo) or now)  # noqa: E501
         if reset_at is None:
@@ -1275,7 +1276,7 @@ def _resume_tick(args) -> int:
         return _abort_and_unregister(log, args.task_name, "；".join(problems), "aborted", "❌ 狀態塊體檢不過：\n  - " + "\n  - ".join(problems))  # noqa: E501
     # sessionctl WP2（D3）：`-Once` 續航路不經 `sentinel_decide`——探測額度**之前**套同一個判準
     # （命中＝不探測、不 spawn）。
-    if (stale := switch.stale_for(Path(str(state.get("transcript") or "")), str(state["session_id"]), datetime.now().astimezone(), project_transcript_dir(_REPO_ROOT))): return switch.settle_superseded(plan, state, switch.stale_verdict(stale), log, append_log, _schtasks_remove, _write_relay_best_effort, _cleared_credentials())  # noqa: E501,E701
+    if (stale := sentinel_relay.handed_over(str(state["session_id"])) or switch.stale_for(Path(str(state.get("transcript") or "")), str(state["session_id"]), datetime.now().astimezone(), project_transcript_dir(_REPO_ROOT))): return switch.settle_superseded(plan, state, stale if "action" in stale else switch.stale_verdict(stale), log, append_log, _schtasks_remove, _write_relay_best_effort, _cleared_credentials())  # noqa: E501,E701
 
     # DEF-200-516：被叫醒 ≠ 時刻已到（launchd 的 `StartInterval` 會早於 calendar 叫醒本 tick）。
     # reset 還沒到 ⇒ 不探測、不 spawn、不動計數，依 reset 重掛等待（PRD §4.5.10「去等一個事件」）。
@@ -1488,7 +1489,7 @@ def _sentinel_tick(args) -> int:
     fan = escalation.patrol_housekeeping(transcript, event, now, state, SENTINEL_INTERVAL_SECONDS, SENTINEL_TICK, log, rule=lambda at: ruling_io.cached(now=at).ruling)  # noqa: E501 — QVD C15：判決注入（零 token 巡邏：只讀快取）
     idle, grace = transcript_activity.conversation_view(transcript, now); driver = transcript_activity.live_driver(transcript, now, event) if event else None  # noqa: E501,E702 — DEF-200-560／562；DEF-200-564：撞線事件之後另一駕駛（一個巡邏間隔內仍在動）
     halt = ruling_io.sentinel_halt(sid := state.get("session_id") or "", transcript, now)  # noqa: E501 — QVD C11：讀判決（HALT_WEEKLY／PARK／無人 WAIT_RESET 維持等待）
-    decision = sentinel_decide(event, "", idle, now, halt=halt, superseded_by=sentinel_lifecycle.superseding_session(transcript.parent if transcript.is_file() else project_transcript_dir(_REPO_ROOT), sid, halt), grace=grace, driver=driver, stale=switch.stale_for(transcript, sid, now, project_transcript_dir(_REPO_ROOT)), park=sessionctl_park.read_marker(sid))  # noqa: E501
+    decision = sentinel_decide(event, "", idle, now, halt=halt, superseded_by=sentinel_lifecycle.superseding_session(transcript.parent if transcript.is_file() else project_transcript_dir(_REPO_ROOT), sid, halt), grace=grace, driver=driver, stale=sentinel_relay.handed_over(sid) or switch.stale_for(transcript, sid, now, project_transcript_dir(_REPO_ROOT)), park=sessionctl_park.read_marker(sid))  # noqa: E501
     append_log(log, "sentinel_decided", action=decision["action"], reason=decision["reason"], grace_note_at=(grace or {}).get("timestamp", ""), conversation_idle_seconds=idle, driver_after=driver, anchor={"timestamp": event["timestamp"], "source": "limit_event"} if event else None, plan_in_temp=plan.parent.resolve() == Path(tempfile.gettempdir()).resolve(), **fan)  # noqa: E501 — DEF-200-566：修前武裝的哨兵任務書仍在系統暫存 ⇒ 痕跡出聲（不自動搬）
     print(f"哨兵判定 {decision['action']}：{decision['reason']}")
     if decision.get("state") == "superseded": return switch.settle_superseded(plan, state, decision, log, append_log, _schtasks_remove, _write_relay_best_effort, _cleared_credentials())  # noqa: E501,E701 — sessionctl WP2（D3）：過期 session 不續跑、自我解除
