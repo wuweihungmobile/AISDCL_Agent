@@ -108,17 +108,28 @@ def after_ack(pkg, acker: str, env=None, *, projects_dir: Path | None = None,
               file=sys.stderr)
 
 
+def walled_successor(sid: str) -> str:
+    """`sid` 的工作已交給哪個「撞牆、還沒能 ack」的新窗（`walled_handover` 痕跡；沒有回空字串）。
+    收舊窗、重試排程、舊哨兵讓路、maybe_arm 共用的同一份「已交出」事實。"""
+    rows = [r for r in _rows("walled_handover") if r.get("sid") == sid]
+    return str(rows[-1].get("new") or "") if rows else ""
+
+
 def handed_over(sid: str, *, env=None, base: Path | None = None,
                 S: dict | None = None) -> dict | None:
-    """哨兵巡邏用：`sid` 的交接包已被**別的** session ack 且對方的哨兵存在 ⇒ 回「已接手」判決
+    """哨兵巡邏用：`sid` 的交接包已被**別的** session ack（或交給撞牆的新窗）且對方哨兵存在 ⇒
+    回「已接手」判決
     （同 `switch.stale_verdict` 形狀），舊哨兵自我解除；不必等 24h 閒置。量不到一律 `None`。"""
-    from . import seal  # noqa: PLC0415 — lazy
+    from . import oldwin, seal  # noqa: PLC0415 — lazy
 
     try:
+        walled = walled_successor(sid)
         for row in reversed(handoff.list_handoffs(base, None, os.environ if env is None else env)):
-            if row["sid"] != sid or row["state"] != "acked":
+            if row["sid"] != sid or (row["state"] != "acked" and not walled):
                 continue
-            other = str(seal.acker_sid(row["path"]) or "")
+            if row["state"] != "acked" and oldwin.vetoed(row["path"]):
+                continue  # 掌舵者「留：」保留舊窗 ⇒ 舊哨兵照常
+            other = str(seal.acker_sid(row["path"]) or "") if row["state"] == "acked" else walled
             if not other or other == sid:
                 continue
             jobs = _backend(S or {}).list_jobs(_task(other))
@@ -147,7 +158,9 @@ def observe_limit(event: dict | None) -> dict | None:
         anchor = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone()
     except ValueError:
         return event
-    if quota_limits.event_reset_at(event, anchor) is None:
+    # 後備時刻只給結構確認的額度牆或字面自帶 `resets` 者：暫時性限流不得睡到週重置
+    trusted = event.get("wall") or "resets" in str(event.get("text") or "").lower()
+    if trusted and quota_limits.event_reset_at(event, anchor) is None:
         when = (quota_limits.fallback_reset_at(quota_meter.read_cache(), anchor)
                 or quota_limits.fallback_reset_at(quota_meter.refresh(), anchor))
         if when:
@@ -196,6 +209,9 @@ def on_patrol_event(sid: str, event: dict | None, transcript: Path, *, env=None,
         found = _unacked_predecessor(sid, env)
         if found:
             from . import oldwin  # noqa: PLC0415 — lazy
+
+            if not oldwin.vetoed(found[1]):
+                _trace_once("walled_handover", "sid", found[0], new=sid)
 
             # 排程 tick 自帶 AUTOSDD_UNATTENDED（擋無人看管的模型回合），這裡是確定性判準
             env.pop(handoff.UNATTENDED_ENV, None)

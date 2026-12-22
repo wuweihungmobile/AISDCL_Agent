@@ -219,7 +219,8 @@ def live_windows_of(sid: str, *, folder: Path | None = None, created_of=None) ->
         pid = row.get("pid")
         if row.get("sessionId") == sid and isinstance(pid, int) and _stamp_matches(
                 row, (created_of or created_filetime)(pid), None):
-            out.append({k: row.get(k) for k in ("pid", "procStart", "entrypoint", "status", "cwd")})
+            out.append({k: row.get(k) for k in (
+                "pid", "procStart", "entrypoint", "status", "cwd", "waitingFor")})
     return out
 
 

@@ -153,7 +153,8 @@ class PatrolWallTest(Base):
 
     def event(self, **over) -> dict:
         return {"kind": "quota_session", "timestamp": "2026-12-18T02:46:26Z",
-                "text": "Allowance used up", "wording_known": False, "resets_at": None, **over}
+                "text": "Allowance used up", "wording_known": False, "wall": True,
+                "resets_at": None, **over}
 
     def trace_rows(self, name: str) -> list[dict]:
         path = self.tmp / "traces" / "autosdd_session_switch.jsonl"
@@ -193,7 +194,33 @@ class PatrolWallTest(Base):
             got, _ = self.patrol(self.event())
         self.assertIsNone(got["resets_at"])
 
-    def test_req_ctl_69_walled_unacked_successor_closes_the_predecessor(self) -> None:
+    def test_req_ctl_68_non_structural_throttle_never_borrows_the_usage_reset(self) -> None:
+        self.cache([{"pct": 100.0, "resets_at": "2026-12-22T19:00:00+08:00"}])
+        got, _ = self.patrol(self.event(wall=False, text="Rate limited"))
+        self.assertIsNone(got["resets_at"])
+
+    def test_req_ctl_69_multi_window_spawn_closes_nothing(self) -> None:
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW, "other"])
+        _, closer = self.patrol(self.event(resets_at="2026-12-22T19:00:00+08:00"))
+        closer.assert_not_called()
+
+    def test_req_ctl_69_the_handed_over_fact_retires_the_old_sentinel_and_arming(self) -> None:
+        import sentinel_lifecycle_arm as arm
+
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW])
+        self.patrol(self.event(resets_at="2026-12-22T19:00:00+08:00"))
+        self.assertEqual(relay_mod.walled_successor(OLD), NEW)
+        backend = Backend()
+        seams = {"S": backend.seams(), "base": self.tmp, "env": {}}
+        self.assertIsNone(relay_mod.handed_over(OLD, **seams), "接班者沒哨兵 ⇒ 不解除")
+        backend.jobs.add(TASK + NEW)
+        self.assertEqual(relay_mod.handed_over(OLD, **seams)["superseded_by"], NEW)
+        with mock.patch("sessionctl.sentinel_relay.handed_over", return_value={"action": "x"}):
+            got = arm.maybe_arm(self.tmp / "o.jsonl", OLD, plan_path="p", spawn=self.fail,
+                                tmp_dir=str(self.tmp))
+        self.assertEqual(got, "handed-over")
+
+    def test_req_ctl_69_walled_successor_closes_the_predecessor(self) -> None:
         relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW])
         event = self.event(resets_at="2026-12-22T19:00:00+08:00")
         _, closer = self.patrol(event)

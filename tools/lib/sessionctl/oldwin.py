@@ -29,7 +29,7 @@ import endurance_env
 import transcript_activity
 
 from . import handoff, procstop, roster, rosterscan, seal, switch
-from .oldwin_idle import is_idle_status  # 條件② 判準的家（拆檔守 LOC 線）
+from .oldwin_idle import is_idle_status, pending_tool_call  # 條件② 判準的家（拆檔守 LOC 線）
 
 QUIET_ENV = "AUTOSDD_OLDWIN_QUIET_MINUTES"
 QUIET_DEFAULT_MINUTES = 5.0
@@ -265,6 +265,8 @@ def eligible(old_sid: str, pkg, *, new_sid: str = "", same_sid: bool = False, en
         return no("not_idle", 2)  # 缺欄或不認得的值（含 busy）一律不成立
     if running or shells:
         return no("agents_or_shell_running", 2)
+    if pending_tool_call(path):  # 等權限核准／AskUserQuestion（REQ-CTL-71）
+        return no("tool_call_pending", 2)
     prompts = human_prompts(path)
     last = _epoch(prompts[-1]["at"]) if prompts else None
     out["evidence"][3] = {"last_prompt_at": prompts[-1]["at"] if prompts else None,
@@ -294,6 +296,8 @@ def recheck(old_sid: str, pkg, snap: dict, *, sessions_dir=None, created_of=None
             or int(now_row["procStart"]) != snap["start"]):
         return "toctou_registry"
     path = Path(snap["path"])
+    if pending_tool_call(path):
+        return "toctou_tool_pending"
     if len(human_prompts(path)) > snap["prompts"]:
         return "toctou_prompt"
     if bg_shells(path)[1] - set(snap["bg_ids"]):
@@ -393,9 +397,8 @@ def close_if_eligible(old_sid: str, new_sid: str, pkg, *, same_sid: bool = False
 
 
 def close_walled_predecessor(old_sid: str, new_sid: str, pkg, **kw) -> dict:
-    """交棒開出的新窗撞牆、尚未 ack：只免 ack，其餘條件照舊；不排重試（哨兵下次巡邏再試）。"""
-    return close_if_eligible(old_sid, new_sid, pkg, successor_walled=True,
-                             schedule=lambda *a, **k: (1, ""), **kw)
+    """交棒開出的新窗撞牆、尚未 ack：只免 ack，其餘條件照舊；不成立走既有重試排程與出聲。"""
+    return close_if_eligible(old_sid, new_sid, pkg, successor_walled=True, **kw)
 
 
 def _close_hint(old_sid: str) -> str:

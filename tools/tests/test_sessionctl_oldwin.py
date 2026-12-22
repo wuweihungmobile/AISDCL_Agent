@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -1444,6 +1446,42 @@ class QwOldwinFenceTest(Base):
 
 
 class R217WalledSuccessorTest(Base):
+    def test_req_ctl_69_the_retry_job_keeps_the_ack_waiver_for_a_walled_successor(self) -> None:
+        from lib.sessionctl import oldwin_sched, sentinel_relay
+
+        opts = argparse.Namespace(pkg=str(self.pkg), retry=OLD, new_sid=NEW, job="")
+        for fact, waived in ((NEW, True), ("", False)):
+            with unittest.mock.patch.object(sentinel_relay, "walled_successor",
+                                            return_value=fact), \
+                    unittest.mock.patch.object(oldwin, "close_if_eligible",
+                                               return_value={"text": "x"}) as close, \
+                    unittest.mock.patch.object(oldwin_sched, "sweep"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                oldwin_sched.run_retry(opts, env=self.env)
+            self.assertEqual(close.call_args.kwargs.get("successor_walled", False), waived)
+
+    def test_req_ctl_69_a_refused_walled_close_is_retried_not_dropped(self) -> None:
+        self.set_ack(False)
+        self.write_transcript(OLD, [_human(1.0)])
+        calls: list = []
+        oldwin.close_walled_predecessor(
+            OLD, NEW, self.pkg, schedule=lambda *a, **k: (calls.append(a), (0, "NextRunTime=1"))[1],
+            **self.kw())
+        self.assertEqual(len(calls), 1)
+    def test_req_ctl_71_waiting_on_a_human_answer_is_never_closed(self) -> None:
+        use = {"type": "assistant", "timestamp": _iso(6), "message": {"content": [
+            {"type": "tool_use", "id": "t9", "name": "AskUserQuestion", "input": {}}]}}
+        self.write_transcript(OLD, [_human(self.human_minutes), use])
+        self.registry(status="waiting")
+        got = self.eligible()
+        self.assertEqual((got["ok"], got["reason"]), (False, "tool_call_pending"))
+        self.write_transcript(OLD, [_human(self.human_minutes)])
+        for waiting_for in ("permission prompt", "input needed"):
+            self.registry(status="waiting", waitingFor=waiting_for)
+            self.assertEqual(self.eligible()["reason"], "not_idle", waiting_for)
+        self.registry(status="waiting", waitingFor="dialog open")
+        self.assertTrue(self.eligible()["ok"], "等額度自動續接的舊窗仍要關得掉")
+
     def test_req_ctl_69_walled_successor_waives_only_the_ack(self) -> None:
         self.set_ack(False)
         self.assertEqual(self.eligible()["cond"], 4)

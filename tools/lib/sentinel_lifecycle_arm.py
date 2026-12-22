@@ -289,6 +289,16 @@ def _relatch_if_vanished(marker: Path, transcript: Path, session_id: str, plan_p
             else "relatched-unlatched")
 
 
+def _handed_over(session_id: str) -> bool:
+    """與哨兵 tick 同一份判準（`sentinel_relay.handed_over`）；量不到 ⇒ False（照常武裝）。"""
+    try:
+        from sessionctl import sentinel_relay  # noqa: PLC0415 — lazy（成環）
+
+        return sentinel_relay.handed_over(session_id) is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def maybe_arm(transcript: Path, session_id: str, *, plan_path: str, spawn,
               tmp_dir: str | None = None, min_turns: int = MIN_TURNS,
               min_span: float = MIN_SPAN_SECONDS, list_jobs=None,
@@ -302,6 +312,8 @@ def maybe_arm(transcript: Path, session_id: str, *, plan_path: str, spawn,
     `sentinel_lifecycle.sentinel_task_names`（載具現查）與 `RELATCH_INTERVAL_SECONDS`；
     hook 端呼叫點零改動（`.claude/hooks/context_budget_guard.py` 餘裕 0）。
     """
+    if _handed_over(session_id):
+        return "handed-over"  # 工作已交給接班視窗且其哨兵在 ⇒ 不（重）武裝（REQ-CTL-69）
     marker = arm_marker_path(session_id, tmp_dir)
     if marker.exists():
         return _relatch_if_vanished(marker, transcript, session_id, plan_path, spawn, tmp_dir,

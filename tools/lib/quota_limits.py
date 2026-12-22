@@ -159,6 +159,7 @@ def reset_literal(text: object) -> str | None:
 
 def classify_limit(text: object) -> str:
     """把一則錯誤訊息分成五類之一（見下方 R100 那段）。純函式，零 I/O。
+    「not your usage limit」＝伺服器暫時性限流，先於字面表排除。
 
     `LIMIT_UNKNOWN` 是 fail-closed 的那一側：認不出來時呼叫端**不得**排程等待。
     這與本檔其他地方「量不到就閉嘴」同一個方向——不確定時不要做有後果的事。
@@ -168,6 +169,8 @@ def classify_limit(text: object) -> str:
     想表達「額度是開的」的呼叫端只能拿 fail-closed 那個值去做**正向**判斷。
     """
     low = str(text or "").lower()
+    if "not your usage limit" in low:
+        return LIMIT_TRANSIENT
     for kind, marks in _LIMIT_MARKS:
         if any(mark in low for mark in marks):
             return kind
@@ -288,7 +291,7 @@ def _limit_event(record: dict, stamp: str, text: str) -> dict:
     kind = LIMIT_SESSION if wall and by_text != LIMIT_SPEND else by_text
     known = by_text == LIMIT_SPEND or (by_text == LIMIT_SESSION
                                        and reset_literal(text) is not None)
-    return {"text": text, "timestamp": stamp, "kind": kind, "wording_known": known,
+    return {"text": text, "timestamp": stamp, "kind": kind, "wording_known": known, "wall": wall,
             "resets_at": _record_resets_at(record) if wall else None}
 
 
@@ -307,22 +310,18 @@ def event_reset_at(event: dict, anchor: datetime) -> datetime | None:
 
 def fallback_reset_at(reading: object, after: datetime) -> datetime | None:
     """用量端點自報的 `resets_at`（`quota_meter` 讀數的 `axes[]`）：已滿的軸取最晚那個
-    （全部重置了才算回來），都沒滿取讀數最高者；早於撞線時刻的過期值不算。絕不推算。"""
+    （全部重置了才算回來）；沒有任何軸滿 ⇒ `None`（拿沒滿的軸猜會睡錯天數）；早於撞線時刻的
+    過期值不算。絕不推算。"""
     axes = reading.get("axes") if isinstance(reading, dict) else None
-    found = []
+    full = []
     for axis in axes if isinstance(axes, list) else []:
         try:
             when = datetime.fromisoformat(str(axis["resets_at"]).replace("Z", "+00:00"))
-            pct = float(axis["pct"])
-            if when > after:
-                found.append((pct >= 100.0, when if pct >= 100.0 else pct, when))
+            if float(axis["pct"]) >= 100.0 and when > after:
+                full.append(when)
         except (KeyError, TypeError, ValueError):
             continue
-    full = [row[2] for row in found if row[0]]
-    if full:
-        return max(full)
-    return max(found, key=lambda row: row[1])[2] if found else None
-
+    return max(full) if full else None
 
 def latest_limit_event(path: Path) -> dict | None:
     """逐字稿裡**最後一筆**額度／錯誤事件；`None`＝這支逐字稿沒有。

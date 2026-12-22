@@ -177,7 +177,11 @@ def run_retry(opts, *, env=None, now: datetime | None = None, backend=None, **kw
             oldwin.notice(new, "掌舵者以『留：』保留舊窗（不再自動關閉）。")
             oldwin.event("oldwin_retry_vetoed", old=old, new=new, handoff=str(pkg))
             return 0
-        res = oldwin.close_if_eligible(old, new, pkg, env=env, now=now, **kw)
+        from . import sentinel_relay  # noqa: PLC0415 — lazy
+
+        walled = sentinel_relay.walled_successor(old) == new  # 新窗撞牆沒法 ack（REQ-CTL-69）
+        res = oldwin.close_if_eligible(old, new, pkg, env=env, now=now,
+                                       **({"successor_walled": True} if walled else {}), **kw)
         print(res["text"] or f"舊窗未關閉（{res['reason']}）。")
         return 0  # 結局（關了／保留／再排程／放棄）都是正常結果，寫在輸出與 events.jsonl
     finally:

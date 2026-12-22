@@ -83,13 +83,18 @@ class StructuralWallTest(unittest.TestCase):
         self.assertTrue(known["wording_known"])
         self.assertEqual(q.event_reset_at(known, AT).isoformat(), "2026-12-22T19:00:00+08:00")
 
+    def test_req_ctl_67_server_side_throttle_is_transient(self) -> None:
+        text = "API Error: Server is temporarily limiting requests (not your usage limit) · x"
+        self.assertEqual(q.classify_limit(text), q.LIMIT_TRANSIENT)
+        self.assertIsNone(_event_of(_record(text, api_error=None)))
+
     def test_req_ctl_67_spend_and_transient_are_not_swallowed(self) -> None:
         spend = _event_of(_record("You've hit your monthly spend limit"))
         self.assertEqual(spend["kind"], q.LIMIT_SPEND)
         self.assertIsNone(_event_of(_record("API Error: overloaded", status=529, api_error=None)))
         self.assertIsNone(_event_of(_record("try again", api_error=None)))
 
-    def test_req_ctl_68_fallback_picks_the_full_axis_then_the_highest(self) -> None:
+    def test_req_ctl_68_fallback_picks_only_a_full_axis(self) -> None:
         def axis(pct: float, hours: int) -> dict:
             return {"pct": pct, "resets_at": (AT + timedelta(hours=hours)).isoformat()}
 
@@ -98,7 +103,7 @@ class StructuralWallTest(unittest.TestCase):
 
         self.assertEqual(pick(axis(100, 80), axis(40, 3)), AT + timedelta(hours=80))
         self.assertEqual(pick(axis(100, 2), axis(100, 80)), AT + timedelta(hours=80))
-        self.assertEqual(pick(axis(40, 3), axis(97, 50)), AT + timedelta(hours=50))
+        self.assertIsNone(pick(axis(40, 3), axis(97, 50)), "沒有任何軸滿 ⇒ 不推時刻")
         self.assertIsNone(pick(axis(100, -1)))
         self.assertIsNone(q.fallback_reset_at(None, AT))
 

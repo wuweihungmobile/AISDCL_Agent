@@ -462,5 +462,32 @@ class ManualRegisterThenWakeE2ETest(unittest.TestCase):
         self.assertIn("--at", err)
 
 
+class SentinelTickYieldsToSuccessorE2ETest(unittest.TestCase):
+    """REQ-CTL-69／63：巡邏接線真的問 `handed_over`——撞線但工作已交出 ⇒ 不重排、自我解除。"""
+
+    setUp = SentinelTickConsumesHaltMarkerE2ETest.setUp
+    _transcript = SentinelTickConsumesHaltMarkerE2ETest._transcript
+    _write_plan = SentinelTickConsumesHaltMarkerE2ETest._write_plan
+    _args = SentinelTickConsumesHaltMarkerE2ETest._args
+
+    def test_handed_over_session_is_not_rearmed(self) -> None:
+        sid = "sid-handed-over-e2e"
+        plan = self._write_plan(sid, self._transcript(sid), "AutoSDD_Sentinel_x")
+        event = {"text": "resets 11:59pm", "timestamp": datetime.now(UTC).isoformat(),
+                 "kind": "quota_session", "wording_known": True, "wall": True}
+        verdict = {"action": "disarm", "at": None, "state": "superseded",
+                   "superseded_by": "n", "clear_halt": True, "reason": "已交棒"}
+        with unittest.mock.patch.object(planner.guard, "unhandled_limit_event",
+                                        return_value=event), \
+                unittest.mock.patch.object(planner.sentinel_relay, "handed_over",
+                                           return_value=verdict) as asked, \
+                unittest.mock.patch.object(planner, "_schtasks_remove", return_value=0) as gone, \
+                unittest.mock.patch.object(planner, "_register_and_record",
+                                           side_effect=AssertionError("不得重排")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            planner._sentinel_tick(self._args(plan, "AutoSDD_Sentinel_x"))
+        asked.assert_called_with(sid)
+        gone.assert_called_once()
+
 if __name__ == "__main__":
     unittest.main()
