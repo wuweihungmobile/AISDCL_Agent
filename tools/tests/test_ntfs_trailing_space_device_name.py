@@ -16,16 +16,14 @@ import unicodedata
 import unittest
 from pathlib import Path
 
-# 共用「pre-commit `_ntfs_seg_bad()` 動態抽取 + bash 可用性探測」的既有實作，
-# 不再照抄一份（照抄正是本 repo 反覆修同一缺陷多處的根因）。
+# 沿用 parity 檔的 `_ntfs_seg_bad()` 抽取與 bash 探測，不照抄（照抄是缺陷反覆的根因）。
 import test_windows_forbidden_filename_parity as _parity  # noqa: E402
 from _bounded_wait import run_bounded
 
 check_ntfs_paths = _parity.check_ntfs_paths
 
-# R57 收尾：兩份樣本清單已上移至 `test_windows_forbidden_filename_parity.py` 作為
-# SSOT（該檔同時承載 logger 側第三方鎖，樣本必須同一份才叫「交叉一致」），本檔
-# 改為 import 取用。方向單向（parity 檔不 import 本檔）以免循環 import。
+# R57 收尾：樣本清單 SSOT 在 parity 檔（logger 第三方鎖須用同一份才叫「交叉一致」），
+# 本檔 import 取用；方向單向（parity 不 import 本檔）以免循環 import。
 RESERVED_TRAILING_SPACE_SEGMENTS = _parity.RESERVED_TRAILING_SPACE_SEGMENTS
 BENIGN_TRAILING_SPACE_SEGMENTS = _parity.BENIGN_TRAILING_SPACE_SEGMENTS
 LEADING_SPACE_RESERVED_SEGMENTS = _parity.LEADING_SPACE_RESERVED_SEGMENTS
