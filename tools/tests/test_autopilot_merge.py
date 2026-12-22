@@ -993,6 +993,7 @@ class MainRootAndRoutineLedgerTest(unittest.TestCase):
         _write(w.main, SI_LEDGER, '{"seq":1}\n{"seq":2}\n')
         self.assertEqual(cr.dirty_lines(g), [], "例行帳本的 ` M` 列不算髒")
         self.assertIn("docs/06_quality/OpenItems_Event_Ledger.jsonl", cr.ROUTINE_LOCAL_LEDGERS)
+        self.assertIn("docs/06_quality/RealVerify_Result_Ledger.md", cr.ROUTINE_LOCAL_LEDGERS)
         _write(w.main, "a.txt", "changed\n")
         self.assertEqual(cr.dirty_lines(g), [" M a.txt"], "其他已追蹤檔的修改仍算髒")
         _write(w.main, "a.txt", "a0\n")  # 還原內容（不用毀滅性 git 形態）
