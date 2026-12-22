@@ -239,6 +239,10 @@ ENV_SPEC: tuple[EnvVar, ...] = (
            "CLAUDE_CODE_SUBAGENT_MODEL 原樣保留）", "policy"),
     EnvVar("AUTOSDD_MODEL_DOWNGRADE", None, "haiku", "model", None, None,
            "降級建議的第二階模型，同時是額度付費探針（--probe-quota）用的模型", "policy"),
+    EnvVar("AUTOSDD_QUOTA_RESERVE_PP_PER_DAY", None, 2.0, "float", 0.0, 10.0,
+           "週保留段每剩一天保留的 pp（quota_reserve.py；0＝停用）", "policy"),
+    EnvVar("AUTOSDD_QUOTA_RESERVE_MAX_PP", None, 12.0, "float", 0.0, 30.0,
+           "週保留段保留量上限 pp（0＝停用）", "policy"),
     EnvVar("AUTOSDD_QUOTA_GUARD_OFF", None, "", "flag", None, None, "1 ⇒ 額度節流全關", "escape"),
     EnvVar("AUTOSDD_SENTINEL_OFF", None, "", "flag", None, None, "1 ⇒ 額度續航哨兵關掉", "escape"),
     EnvVar("AUTOSDD_CONTEXT_GUARD_OFF", None, "", "flag", None, None, "1 ⇒ context 阻斷關掉（**與上一個不同的東西**）", "escape"),  # noqa: E501

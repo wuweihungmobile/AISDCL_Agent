@@ -294,7 +294,7 @@ def _block_text(line: str, action: str, now: datetime, reset: datetime, why: str
 
 
 def stop_verdict(payload: dict, env=None, *, now: datetime | None = None, read_quota=None,
-                 policy_fn=None, carrier_fn=None, spawned_fn=None) -> str:
+                 policy_fn=None, carrier_fn=None, spawned_fn=None, backlog_fn=None) -> str:
     """回要放進 `decision:block` 的 reason；不推回 ⇒ `""`。任何例外 `""`（fail-open，P0）。
     縫：read_quota(now)->QuotaState、policy_fn()->Policy、carrier_fn()->bool、
     spawned_fn(sid, env)->bool。
@@ -316,24 +316,44 @@ def stop_verdict(payload: dict, env=None, *, now: datetime | None = None, read_q
         r = _stop_ruling(sid, now, read_quota, env)  # QVD C7：只依判決，不自比門檻
         if r.degraded:
             switch.trace("park_verdict_unmeasured", sid=sid, vid=r.vid)
-        if r.action not in ("PARK", "HALT_WEEKLY"):  # WAIT_RESET 由保溫閘推（§3.6），不推 park
+        reserve = r.action == "CONTINUE" and bool(r.reserve_until)
+        # WAIT_RESET 由保溫閘推（§3.6），不推 park；週保留段（REQ-QW-93）照判決推 park --at
+        if r.action not in ("PARK", "HALT_WEEKLY") and not reserve:
             return ""
-        reset = _aware_future(r.win if r.action == "PARK" else r.wk, now)
+        if reserve and _reserve_yields(payload, env, now, backlog_fn):
+            return ""
+        at = r.reserve_until if reserve else (r.win if r.action == "PARK" else r.wk)
+        reset = _aware_future(at, now)
         if reset is None or (spawned_fn or handed_off)(sid, env):
             return ""
         marker = read_marker(sid)
         ok, why = credential_ok(marker, now)
         if ok:
             return ""
-        switch.trace("park_stop_block", sid=sid, action=r.action, vid=r.vid,
+        action = "週保留段" if reserve else r.action
+        switch.trace("park_stop_block", sid=sid, action=action, vid=r.vid,
                      reset_at=reset.isoformat(),
                      marker=None if marker is None else
                      {"route": marker["route"], "status": marker["status"]}, why=why)
         import quota_ruling  # noqa: PLC0415
 
-        return _block_text(quota_ruling.head(r), r.action, now, reset, why)  # 無 % 字樣
+        text = _block_text(quota_ruling.head(r), action, now, reset, why)  # 無 % 字樣
+        if reserve:
+            text += f"\n週保留段的 park 要指定時刻：{PARK_CMD} --at {reset.isoformat()}（真人打字照常服務）"
+        return text
     except Exception:  # noqa: BLE001 — fail-open（P0）
         return ""
+
+
+def _reserve_yields(payload: dict, env, now: datetime, backlog_fn) -> bool:
+    """保留段裡不推 park：掌舵者剛打過字（照常服務），或有 CI 真紅待修（保留段留給它）。"""
+    from . import idlework  # noqa: PLC0415 — lazy：idlework 頂層 import 本檔
+
+    raw = payload.get("transcript_path")
+    if isinstance(raw, str) and Path(raw).is_file() and idlework.human_recent(raw, now):
+        return True
+    items = backlog_fn() if backlog_fn else idlework.fetch_backlog(env)
+    return bool(idlework.ci_items(items))
 
 
 def _stop_ruling(sid: str, now: datetime, read_quota, env):

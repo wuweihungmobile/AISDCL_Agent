@@ -226,6 +226,17 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 
 第二次 Stop 放行（`stop_hook_active`）照舊，不寫閂鎖——每回合至多一個額外回合。
 
+### 3.7 週額度保留段（TCS-QuotaWall §11；REQ-QW-90～95）
+
+立案：週額度 2026-12-15 重置後 2.65 天用到 99%，乾等 4.35 天（機器閒置、要服務時沒額度）。掌舵者要「週用量用到 100%」，所以**不做平均攤平**，只讓自主工作提早停。
+
+- **放哪裡**：不是第八列動作，是 `CONTINUE` 的附加欄位（`reserve_until`／`rsv=`）。WHY：動作集合被數十個消費端比對；真人提示與 CI 紅修復必須照常 `CONTINUE`，只有自主工作要停。
+- **判準**（`quota_reserve.evaluate`，只被 `ruling()` 呼叫）：取與模型相關的週軸最滿者；`used ≥ halt − min(上限, 每天×剩餘天)` 且 `used < halt`。解除時刻＝`重置 − max(0, halt−used−3)/每天`（3pp 遲滯）。
+- **校準**（2026-12-15～18 真資料）：1pp ≈ $2.66（價格加權）；主控單次呼叫均值 $0.079；CI 紅修復子代理中位 0.65pp／p75 1.2pp／最大 5.9pp；滿 5 小時窗 ≈ 13～15pp ⇒ 每天 2pp、上限 12pp。
+- **消費端**（皆只讀欄位）：`idlework`（只留 CI 真紅項）、`park.stop_verdict`（推 `park --at`；真人 15 分內打字／有 CI 紅 ⇒ 不推）、`park_reset`（接受）、`parkprobe`（不提前續跑）、`relay_machine`、`selfimproving.sched`、`openitems` 驅動器（花額度案例延後）。派工閘**不**擋（真人要的工作照常派子代理）。
+- **失效模式**：週軸／重置量不到 ⇒ 不啟用＋理由句出聲（維持現行行為）；設定 0 ⇒ 停用；壞值退出廠值。保留段只能讓自主工作更少，不會讓任何東西多花。
+- **驗收座標**：`tools/tests/test_quota_reserve.py`、`RV-QW90`／`RV-QW91`、`waste_census.py --weekly-spend`。
+
 ---
 
 ## 4. 有效期與陳舊判決（N5）

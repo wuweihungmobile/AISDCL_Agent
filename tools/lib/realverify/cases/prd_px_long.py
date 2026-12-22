@@ -149,3 +149,8 @@ def px06(ctx: CaseContext) -> None:
     ctx.check(all(g >= dwell for g in gaps) and all(s >= dwell for s in since),
               f"放寬間隔 {gaps}／距上次變更 {since} 不滿足最短停留 {dwell}s")
     ev(ctx, "dwell_respected", f"相鄰放寬間隔={[round(g) for g in gaps]}s、每次放寬距上次變更={[round(s) for s in since]}s >= dwell {dwell:.0f}s")  # noqa: E501
+
+
+# 延後性質（REQ-QW-94）：假用量端點＋只跑 --pace（零 claude token）、只碰自己沙盒
+for _fn in (px02, px03, px16, px06):
+    _fn.NEEDS_QUIET_WINDOW = _fn.SPENDS_CLAUDE_TOKENS = False

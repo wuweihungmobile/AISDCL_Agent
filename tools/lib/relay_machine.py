@@ -151,6 +151,8 @@ def current_band(now: datetime) -> str:
     `deg=unmeasured` ⇒ `"CONTINUE"`（續燒）；其餘回判決動作字面（`band_ok` 為假＝不續燒；
     量不到沿用 relay 既有 fail-closed）。扁平檔不 import sessionctl：判決經呼叫端 planner 取。"""
     r = _planner().ruling_io.gather(now=now).ruling
+    if r.action == "CONTINUE" and r.reserve_until:
+        return "WEEKLY_RESERVE"  # 週保留段：無人續跑不燒（REQ-QW-92）
     return "CONTINUE" if r.action == "CONTINUE" and not r.degraded else r.action
 
 def band_ok(band: str) -> bool:

@@ -85,8 +85,18 @@ def case_info(case_id: str | None, registry: dict | None = None) -> CaseInfo:
     wall = -(-max(declared) // 60) if declared else default
     return CaseInfo(case.family, bool(case.long), kind, wall,
                     tuple(getattr(mod, "SOURCES", ()) if mod else ()),
-                    bool(getattr(mod, "NEEDS_QUIET_WINDOW", True)),
-                    bool(getattr(mod, "SPENDS_CLAUDE_TOKENS", True)))
+                    bool(_declared(case.fn, mod, "NEEDS_QUIET_WINDOW")),
+                    bool(_declared(case.fn, mod, "SPENDS_CLAUDE_TOKENS")))
+
+
+def _declared(fn, mod, name: str) -> bool:
+    """延後性質宣告：案例函式屬性優先（同模組案例性質不同時；沿 `__wrapped__` 往內找，因為
+    `sched=True` 會再包一層），其次模組常數，缺＝保守 True。"""
+    while fn is not None:
+        if name in getattr(fn, "__dict__", {}):
+            return vars(fn)[name]
+        fn = getattr(fn, "__wrapped__", None)
+    return getattr(mod, name, True)
 
 
 def case_of(item: dict) -> str | None:

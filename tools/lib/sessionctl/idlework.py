@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 import endurance_env
+import quota_messages
 
 from . import kw_ledger, park, procstop, roster, seal, switch
 
@@ -82,6 +83,17 @@ def human_stop(sid: str, transcript, now: datetime) -> bool:
     return not (at is not None and parked is not None and at > parked)
 
 
+def ci_items(items) -> list:
+    """積壓裡的 CI 真紅項（`backlog --json` 只有 CI 項帶 `ci` 鍵）：保留段就是留給它們的。"""
+    return [i for i in items or [] if i.get("ci")]
+
+
+def human_recent(transcript, now: datetime) -> bool:
+    """掌舵者在 `HALT_QUIESCE_SECONDS` 內打過字（同驅動器讓路判準）；量不到＝否。"""
+    at = procstop.parse_iso(kw_ledger.human_mark(transcript).split("|")[0]) if transcript else None
+    return at is not None and now.timestamp() - at <= quota_messages.HALT_QUIESCE_SECONDS
+
+
 def shells_running(payload: dict) -> bool:
     """payload `background_tasks` 內有 running 的背景 shell，且不是依設計掛著的 watch／keepwarm
     （DEF-200-706 補洞、OI-20261208-007：2026-12-08 02:12 sid ad3c5c9d 掛著 `runlong … autopilot
@@ -119,6 +131,10 @@ def judge(sid: str, transcript, items, ruling, env, *, payload: dict | None = No
         return no("unmeasured")  # 量不到不加派
     if getattr(ruling, "action", "") != "CONTINUE":
         return no(str(getattr(ruling, "action", "unknown")))
+    if getattr(ruling, "reserve_until", ""):  # 週保留段：只推 CI 真紅（REQ-QW-92）
+        items = ci_items(items)
+        if not items:
+            return no("reserve")
     if not items:
         return no("empty")
     ledger = read_ledger(sid, transcript)
@@ -167,6 +183,8 @@ def stop_verdict(payload: dict, env=None, *, backlog=None, yield_oi: bool = Fals
             return ""
         now = now or datetime.now().astimezone()
         ruling = _ruling(sid, raw, payload, ruling_fn, "Stop")
+        if getattr(ruling, "reserve_until", "") and not ci_items(backlog):
+            backlog = fetch_backlog(env, sid=sid) or backlog  # hook 傳入的清單不帶 ci 鍵
         v = judge(sid, raw, backlog, ruling, env, payload=payload, now=now)
         if v.kind != "work":
             if v.why_not == "capped":

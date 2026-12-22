@@ -277,3 +277,7 @@ def px11(ctx: CaseContext) -> None:
         t2 = get_task(name)
         ctx.check(t2 is not None and bool(t2["next_run_time"]), f"同前綴新排程應在且 NextRunTime 非空：{t2}")
         ev(ctx, "rearmed", f"{name} 重新武裝 NextRunTime={t2['next_run_time']}（首次 {t_first['next_run_time']}）")
+
+
+# 延後性質（REQ-QW-94）：沙盒內真 `claude -p -r --model haiku`（花 token），不碰互動視窗
+px26.NEEDS_QUIET_WINDOW = px27.NEEDS_QUIET_WINDOW = False

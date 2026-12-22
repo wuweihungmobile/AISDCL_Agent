@@ -239,7 +239,8 @@ def quota_verdict(ruling) -> dict:
     集合同義）；形狀不對／不認得的動作＝跳過。"""
     if not isinstance(ruling, dict) or ruling.get("action") not in RULING_ACTIONS:
         return {"skip": True, "degrade": False}
-    skip = ruling["action"] != "CONTINUE" or ruling.get("deg") == "unmeasured"
+    skip = (ruling["action"] != "CONTINUE" or ruling.get("deg") == "unmeasured"
+            or bool(ruling.get("reserve_until")))  # 週保留段：巡邏是自主工作
     out = {"skip": skip, "degrade": not skip and ruling.get("band") in ("notice", "converge")}
     why = ruling.get("why")  # P4 r5.1：量不到的具名原因（判決行 `deg=unmeasured why=`）
     return {**out, "why": why} if skip and isinstance(why, str) and why else out

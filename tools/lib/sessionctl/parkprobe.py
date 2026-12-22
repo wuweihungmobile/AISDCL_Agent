@@ -72,7 +72,8 @@ def evaluate(marker: dict, state, ruling, now: datetime) -> dict:
     if cur is None:
         return dict(out, reason=REASON_UNMEASURED)
     allowed = (getattr(ruling, "action", None) == "CONTINUE"
-               and not getattr(ruling, "degraded", True))
+               and not getattr(ruling, "degraded", True)
+               and not getattr(ruling, "reserve_until", ""))  # 週保留段內不提前續跑
     hit = allowed and cur <= base - EARLY_DROP_PP
     return dict(out, cur=cur, recovered=hit, reason=REASON_RECOVERED if hit else REASON_HOLD,
                 account_changed=account_changed(marker, state.account_key))

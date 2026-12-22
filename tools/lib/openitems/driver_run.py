@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import drive, driver_ci, evidence, helm, schedcache, throttle
+from . import drive, driver_ci, evidence, helm, requeue, schedcache, throttle
 from . import fold as oi_fold
 from . import ledger as oi_ledger
 from . import params as oi_params
@@ -103,6 +103,8 @@ def _delay(now: datetime, minutes: int) -> datetime:
 
 def _after_reset(now: datetime, pace: throttle.Pace | None, fallback_minutes: int) -> datetime:
     """量到短窗 reset ⇒ reset＋1 分；量不到 ⇒ 退避分鐘（不假設 5 小時）。"""
+    if pace is not None and pace.ok and pace.reserve_until is not None:
+        return max(pace.reserve_until, now) + timedelta(minutes=1)  # 週保留段解除後
     if pace is not None and pace.ok and pace.short_reset_min is not None:
         return now + timedelta(minutes=pace.short_reset_min + 1)
     when = _delay(now, fallback_minutes)
@@ -122,6 +124,22 @@ def run_driver(root: Path, params: dict, item_id: str, task: str | None, deps: D
     except BaseException as exc:
         _seal_attempt(root, params, item_id, deps, guard, exc)
         raise
+
+
+def requeue_exhausted(root: Path, params: dict, deps: Deps, now: datetime) -> list[str]:
+    """安靜窗口（掌舵者不在打字）把「讓路用盡」的升級項重驅（REQ-QW-95）。週額度停工期沒有任何
+    session 在跑 ⇒ 不會有 kick 事件，只能靠排程觸發本身順手做。上限 `max_requeues`；失敗只落
+    log，不吃掉本次驅動。"""
+    if deps.backend is None or deps.interactive(root, now):
+        return []
+    try:
+        ids = requeue.requeue_all(root, params, now=now, by="driver:quiet-window")
+        for other in ids:
+            _redrive(root, params, other, deps, now, _delay(now, params["followup_grace_minutes"]))
+        return ids
+    except Exception as exc:  # noqa: BLE001 — 附帶重驅失敗不得吃掉本次驅動
+        log("requeue", f"quiet-window requeue failed: {exc!r}", now)
+        return []
 
 
 def _seal_attempt(root: Path, params: dict, item_id: str, deps: Deps, guard: dict,
@@ -185,6 +203,7 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
         why = "missing" if item is None else f"state={item['state']}"
         log(item_id, f"noop: {why}", now)
         return finish("noop", item["attempts"] if item else 0)
+    requeue_exhausted(root, params, deps, now)
 
     if oi_fold.is_ci(item):  # CI 項：零 token 的 gh 讀取，不受延後條件約束（REQ-AP-CI-07）
         return driver_ci.run_hop(root, params, item, task, deps, guard, finish, _redrive, log)

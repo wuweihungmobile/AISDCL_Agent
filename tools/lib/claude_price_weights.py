@@ -18,8 +18,14 @@ import sys
 W_CC1, W_CC5 = 2.0, 1.25
 
 # 〔係數表區塊 起〕
-_READ_FAMILIES = (("opus-5-5", 0.05), ("sonnet-5-5", 0.05), ("fable-5", 0.025),
-                  ("mythos-5", 0.025), ("haiku-5-5", 0.1))
+_READ_FAMILIES = (("opus-5-5", 0.05), ("opus-5-6", 0.05), ("sonnet-5-5", 0.05),
+                  ("sonnet-5-6", 0.05), ("fable-5", 0.025), ("mythos-5", 0.025),
+                  ("haiku-5-5", 0.1))
+#: tier-1 input 單價（USD／MTok；週用量去向報表換算跨模型權重用，官方價目 2026-12）。
+#: 鍵以子字串比對、由具體到寬鬆；Haiku 5.5 超過 10 萬整組 ×5 仍由 price_tier 管。
+_INPUT_USD = (("opus-5-5", 4.0), ("opus-5-6", 4.0), ("opus", 5.0), ("sonnet", 2.0),
+              ("haiku-5-5", 0.1), ("haiku", 1.0), ("fable-5-2", 8.0), ("mythos-5-2", 8.0),
+              ("fable", 10.0), ("mythos", 10.0))
 _READ_DEFAULT = 0.1      # 其他／量不到的模型（含舊世代 4.x 的 10%）
 _LEGACY_FAMILIES = ("opus-4", "sonnet-4", "haiku-4", "opus-3", "sonnet-3", "haiku-3")
 _TIER_FAMILIES = ("haiku-5-5",)   # 提示 > 100,000 tokens 時整組單價 ×5
@@ -44,6 +50,12 @@ def _unknown_once(model) -> None:
     shown = repr(str(model)) if str(model or "").strip() else "（量不到模型名）"
     print(f"⚠️ 未知模型 {shown}：讀價係數取 {_READ_DEFAULT}（每行程只出聲一次；"
           "新模型請補 claude_price_weights 係數表）", file=sys.stderr)
+
+
+def input_usd_per_mtok(model) -> float:
+    """tier-1 input 單價；`<synthetic>`／未知模型＝0（報表另列未知、不猜價）。"""
+    fam = _family(model)
+    return next((usd for key, usd in _INPUT_USD if key in fam), 0.0)
 
 
 def price_tier(model, ctx) -> int:

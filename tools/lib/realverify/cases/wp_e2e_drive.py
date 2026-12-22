@@ -397,6 +397,9 @@ def rv_wp35(ctx: CaseContext) -> None:
     ctx.check(p.returncode == 0, f"AutoClaude 全套 rc={p.returncode}（檔數判準已過，但全套非綠）：{tail}")
 
 
+rv_wp35.SPENDS_CLAUDE_TOKENS = False  # 只跑 pytest（REQ-QW-94）；整包全套重載，仍要求安靜窗
+
+
 # ───────────────────────── 互動視窗類（只經 interactive.trusted_sandbox；宿主未信任＝ENV） ─────────────────────────
 def _new_window_transcript(sb, timeout_s: float = 240):
     from ..transcript import Transcript  # noqa: PLC0415

@@ -482,3 +482,7 @@ def _heartbeat(sb: Sandbox) -> dict | None:
 
 
 _ = (re, projects_dir)  # 保留給兄弟案例檔 import 的共用符號
+
+
+# 延後性質（REQ-QW-94）：沙盒內真 haiku 回合（花 token），45 分保溫點只碰自己沙盒
+rv_w6.NEEDS_QUIET_WINDOW = False

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import quota_gate as qg
 import quota_policy
+import quota_reserve
 import quota_ruling as QR
 
 from . import acctswitch, keepwarm, qw_calc, qw_plan, roster, switch
@@ -76,7 +77,8 @@ def compose(state, decision, now: datetime, *, sid: str = "", transcript=None, e
                   ttl=qg.QUOTA_CACHE_TTL_SECONDS,
                   billing=QR.billing_from_posture(_posture(qg.quota_cache_path())),
                   no_carrier=_no_carrier(env),
-                  detail="" if state.usable() else qg.MEASURE_NOTE.get("reason", ""))
+                  detail="" if state.usable() else qg.MEASURE_NOTE.get("reason", ""),
+                  reserve_cfg=quota_reserve.config(env))
     return Snapshot(state, decision, plan, policy, r)
 
 

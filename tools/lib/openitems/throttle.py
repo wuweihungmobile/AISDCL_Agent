@@ -37,6 +37,7 @@ _AXIS_RE = re.compile(r"kind=(\w+) [\d.]+% (?:剩 (\d+) 分鐘|reset 距離不�
 _DISPATCH_RE = re.compile(r"現在可派 (\d+) 個")
 #: P4 r5.1：判決行在 `deg=unmeasured` 時帶的具名原因（`quota_ruling.head`）
 _WHY_RE = re.compile(r"QUOTA_VERDICT=[^\n]*\bdeg=unmeasured why=(\S+)")
+_RESERVE_RE = re.compile(r"^QUOTA_VERDICT=.* rsv_until=(\S+)", re.M)
 
 
 def oi_dir() -> Path:
@@ -226,6 +227,8 @@ class Pace:
     reason: str = ""
     #: P4 r5.1（C2）：429 時伺服器自報的恢復時刻（旁檔 `read_retry_hint`）；重排不得早於它
     retry_at: datetime | None = None
+    #: 週保留段解除時刻（判決行 `rsv_until=`；花額度的自主案例停到此時）
+    reserve_until: datetime | None = None
 
     def deferral(self) -> str:
         """非空＝該 deferred(quota) 的原因（PRD §1.2 原則 3 雙軸、原則 5 失效即保守）。"""
@@ -234,7 +237,9 @@ class Pace:
         if self.dispatchable is None or self.dispatchable < 1:
             return "dispatchable<1"
         hot = [k for k, b in self.bands.items() if b in BANDS_BLOCKING]
-        return f"band:{','.join(sorted(hot))}" if hot else ""
+        if hot:
+            return f"band:{','.join(sorted(hot))}"
+        return "weekly-reserve" if self.reserve_until else ""
 
 
 def parse_pace(text: str, now: datetime) -> Pace:
@@ -251,7 +256,9 @@ def parse_pace(text: str, now: datetime) -> Pace:
     if not match or not seen(SHORT_AXES) or not seen(WEEK_AXES):
         why = _WHY_RE.search(text)
         return Pace(False, reason=why.group(1) if why else "pace-unparsed")
-    return Pace(True, int(match.group(1)), bands, min(short) if short else None)
+    held = _RESERVE_RE.search(text)
+    return Pace(True, int(match.group(1)), bands, min(short) if short else None,
+                reserve_until=parse_ts(held.group(1)) if held else None)
 
 
 def read_pace(now: datetime) -> Pace:

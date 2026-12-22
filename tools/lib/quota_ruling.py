@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import quota_policy
+import quota_reserve
 
 CONTINUE, NODISPATCH, WAIT_RESET, PARK, HALT_WEEKLY = (
     "CONTINUE", "NODISPATCH", "WAIT_RESET", "PARK", "HALT_WEEKLY")
@@ -52,6 +53,10 @@ class Ruling:
     scoped: bool = False
     #: P4 r5.1：量不到的具名原因（`REASON_*`／`slot-lost`）；只在 `degraded` 時附在判決行 `why=`
     detail: str = ""
+    #: 週保留段（REQ-QW-90）：非空＝自主工作停到此時刻（真人提示與 CI 紅修復照常）；
+    #: 動作仍是 CONTINUE，自主工作消費端只讀本欄，不得自比門檻。
+    reserve_until: str = ""
+    reserve_pp: float = 0.0
 
     def line(self) -> str:
         return line(self)
@@ -198,7 +203,7 @@ def _three_way(win: datetime | None, now: datetime, wait_min: float) -> str:
 def ruling(state, decision, *, model, policy, now: datetime, markers=(), plan=None,
            next_est: float | None = None, wait_min: float = 45.0, ttl: int = TTL_SECONDS,
            billing: str = "unknown", voided: int = 0, no_carrier: bool = False,
-           detail: str = "") -> Ruling:
+           detail: str = "", reserve_cfg: tuple[float, float] | None = None) -> Ruling:
     """QVD §3.2 決策表（由上而下第一個命中即短路）。`decision`＝`quota_gate.dispatch_decision()`
     的輸出（cap 唯一來源）；`plan`＝`qw_plan.Plan`（只經第 3～5 列影響動作，從不影響 cap）。"""
     acct = getattr(state, "account_key", None) or None
@@ -246,6 +251,15 @@ def ruling(state, decision, *, model, policy, now: datetime, markers=(), plan=No
     cap = 0
     if action == CONTINUE:
         cap = decision.cap if decision.cap is not None else policy.max_fanout
+    rsv, note = None, ""
+    if action == CONTINUE and usable and reserve_cfg and min(reserve_cfg) > 0:
+        rsv, note = _reserve(axes["weekly"], model, policy, now, reserve_cfg)
+        if rsv is not None:
+            why = (f"週保留段：剩 {rsv.pp:.1f}pp 留給真人提示與 CI 紅修復，自主工作停到 "
+                   f"{_iso(rsv.until, now)}（此時刻後照常）")
+        elif note:
+            why += f"；{note}"
+    held = "" if rsv is None else _iso(rsv.until, now)
     measured = getattr(state, "measured_at", None) if usable else None
     m_at = _aware(measured)
     if usable and m_at is not None:
@@ -259,11 +273,22 @@ def ruling(state, decision, *, model, policy, now: datetime, markers=(), plan=No
     fam = quota_policy.family_key(model) or "none"
     fields = (action, (acct or "none")[:12], _iso(win, now) or "none", _iso(wk, now) or "none",
               str(cap), _iso(m_at, now) or "none", fam, DEG_UNMEASURED if degraded else "")
-    vid = hashlib.sha256("|".join(fields).encode("utf-8")).hexdigest()[:8]
+    keyed = (*fields, held) if held else fields
+    vid = hashlib.sha256("|".join(keyed).encode("utf-8")).hexdigest()[:8]
     return Ruling(action, acct, _iso(win, now), _iso(wk, now), int(cap), _iso(m_at, now),
                   _iso(expires, now), vid, fam, degraded,
                   str(getattr(decision, "band", "") or ""), why, billing, voided, scoped,
-                  "".join(str(detail).split()))
+                  "".join(str(detail).split()), held, 0.0 if rsv is None else rsv.pp)
+
+
+def _reserve(weekly, model, policy, now: datetime, cfg):
+    """取與 `model` 相關週軸中最滿者評保留段；量不到週軸／重置時刻 ⇒ 不啟用並出聲。"""
+    hits = [a for a in weekly if _model_weekly(a, model)]
+    top = max(hits, key=lambda a: a.pct, default=None)
+    reset = None if top is None else _aware(top.resets_at)
+    if reset is None:
+        return None, "週保留段未啟用：週軸或週重置時刻量不到（維持現行行為）"
+    return quota_reserve.evaluate(top.pct, reset, now, policy.halt_pct, *cfg), ""
 
 
 def _short_reason(action: str, src: str, win, now: datetime, wait_min: float) -> str:
@@ -280,6 +305,8 @@ def head(r: Ruling) -> str:
     text = (f"{PREFIX}{r.action} acct={(r.acct or 'none')[:12]} win={r.win or 'none'} "
             f"wk={r.wk or 'none'} cap={r.cap} measured_at={r.measured_at or 'none'} "
             f"expires_at={r.expires_at} vid={r.vid} mdl={r.mdl}")
+    if r.reserve_until:
+        text += f" rsv={r.reserve_pp:.1f} rsv_until={r.reserve_until}"
     if r.degraded:
         text += f" deg={DEG_UNMEASURED}" + (f" why={r.detail}" if r.detail else "")
     return text
@@ -320,7 +347,8 @@ def as_json(r: Ruling) -> dict:
     out = {"line": head(r), "action": r.action, "acct": r.acct, "win": r.win, "wk": r.wk,
            "cap": r.cap, "measured_at": r.measured_at, "expires_at": r.expires_at,
            "vid": r.vid, "mdl": r.mdl, "deg": DEG_UNMEASURED if r.degraded else None,
-           "band": r.band, "reason": r.reason, "billing": r.billing, "voided": r.voided}
+           "band": r.band, "reason": r.reason, "billing": r.billing, "voided": r.voided,
+           "reserve_until": r.reserve_until or None, "reserve_pp": r.reserve_pp}
     return {**out, "why": r.detail} if r.degraded and r.detail else out  # P4 r5.1
 
 

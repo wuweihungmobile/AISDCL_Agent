@@ -530,3 +530,22 @@ WHY（QVD 條文）：①QVD §3.2 第 3 列與 §3.6——reset 距今 ≤ `QV_
 ### 10.2 E2E-QW-29(d) 載具澄清（期望不變）
 
 「快取改為 86％ 且時戳早於閂鎖時刻」的時戳須同時滿足：早於閂鎖 `at`，且距第 2 次 Stop 不超過判決 TTL（`quota_gate.QUOTA_CACHE_TTL_SECONDS`，現值 180 秒；案例取閂鎖前 30 秒）。WHY：Stop 推回一律以判決為準（QVD §3.5 C2），判決取數走 `ruling_io.gather()` → `pace_state()`；QVD §3.2 第 6 列明定「快取過期且補量失敗」＝量不到 ⇒ `CONTINUE deg=unmeasured`，此時計畫也收到空讀數（`quotawall_unmeasured`），既不 PARK 也不出「備援缺席」——REQ-QW-64 的陳舊外推只在 `quotawall`／keepwarm／watch 的計畫路徑（`qw_wall.default_read`）可達，不及於 Stop 的判決路徑。2026-12-17 前的 RV-QW29 取「閂鎖前 20 分」越過 TTL，第 2 次 Stop 無輸出即此因（痕跡四筆 `quotawall_unmeasured reason=unmeasured`），屬案例載具錯，不是產品缺陷。
+
+## 11. 週額度保留段與乾涸期零 token 佇列（2026-12-22；立案：週額度 2.65 天燒完、乾等 4.35 天）
+
+判準單一家＝`quota_ruling.ruling()`（設計 QVD §3.7）；消費端只讀 `Ruling.reserve_until`，不得自比門檻。
+
+| REQ | 需求（可驗） | AC | 驗收 |
+|---|---|---|---|
+| REQ-QW-90 | 保留量＝min(上限 pp, 每天 pp × 剩餘天數)（出廠 12／2，`AUTOSDD_QUOTA_RESERVE_MAX_PP`／`_PP_PER_DAY`，0＝停用）；隨重置接近歸零，重置前自然用到 halt | 距重置 7 天＝12、3 天＝6、1 小時 ⇒ 99% 不進保留段 | `test_quota_reserve::ReserveShapeTest` |
+| REQ-QW-91 | 週用量 ≥ halt − 保留量時判決仍 `CONTINUE`（真人提示照常），附 `rsv=`／`rsv_until=`；週軸或重置時刻量不到 ⇒ 不啟用並在理由句出聲 | 判決行可解析；未啟用時 vid 不變 | `RulingTest`、E2E-QW-90 |
+| REQ-QW-92 | 自主工作停：OIR 第七類停推回（只留 CI 真紅項）、無人續跑（relay）、SI 巡邏、提前恢復、花額度的驅動器案例（延後到解除時刻＋1 分） | 保留段下各消費端不動作 | `ConsumerTest` |
+| REQ-QW-93 | 保留段 Stop 推 `park --at <解除時刻>`；掌舵者 15 分內打過字、或有 CI 真紅項 ⇒ 不推；`park` 接受保留段 | 解除時刻含 3pp 遲滯（避免鋸齒式重登記） | `ParkTest`、E2E-QW-90 |
+| REQ-QW-94 | 案例宣告 `SPENDS_CLAUDE_TOKENS`／`NEEDS_QUIET_WINDOW`（函式屬性優先於模組常數）；零 token 者不受週額度延後 | SK1／OB4／OB5／PX02/03/06/16＝零 token；SK2／KW9／W6／PX26/27＝花 token 但不讓路 | `CaseDeclarationTest`、E2E-QW-91 |
+| REQ-QW-95 | 安靜窗口（掌舵者不在打字）任一驅動器觸發時，重驅讓路用盡的升級項（上限 `max_requeues`） | 互動中不重驅 | `QuietWindowRequeueTest` |
+| REQ-QW-96 | `waste_census.py --weekly-spend`：角色×模型加權占比、主控重讀占比、用完時刻、保留段進入時刻 | 以本週期真逐字稿與 `quota_burn.jsonl` 產出 | 真跑輸出 |
+
+E2E（RealVerify `quotawall` 家族，皆零 claude token）：
+
+- **E2E-QW-90**（`RV-QW90`）：週 93%、距重置 5 天（端點替身）＋真 Stop hook：對照 50% 仍推「做下一件」；93% 改推 `park --at`、不推下一件；1 分鐘前打過字不推。
+- **E2E-QW-91**（`RV-QW91`，long＋真 schtasks）：週 100% 下花額度列 `deferred(quota)`；零 token 列（`RV-PX02`）由沙盒前綴真排程跑完 pass 並入帳，排程撤淨。
