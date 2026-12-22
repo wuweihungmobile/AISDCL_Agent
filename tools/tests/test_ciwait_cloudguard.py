@@ -14,8 +14,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-import yaml
-
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
@@ -498,6 +496,8 @@ class GuardWorkflowLockTest(unittest.TestCase):
     """`workflow_run.workflows` 用 name；漏一支＝那支紅要等每小時排程才處置。"""
 
     def setUp(self):
+        import yaml  # 函式內匯入：零相依沙箱裡其餘測試照收，本模組不整份塌掉
+
         self.docs = {p.name: yaml.safe_load(p.read_text(encoding="utf-8"))
                      for p in (_REPO / ".github" / "workflows").glob("*.yml")}
         self.guard = self.docs[f"{redaudit.GUARD_WORKFLOW}.yml"]
