@@ -203,7 +203,7 @@ def on_patrol_event(sid: str, event: dict | None, transcript: Path, *, env=None,
                 found[0], sid, found[1], env=env, new_transcript=transcript)
             if done.get("closed"):
                 switch.trace("oldwin_closed_successor_walled", sid=found[0], new=sid)
-            elif done.get("reason") == "identity_unverified":  # 舊窗認不到＝不會變可關，別每 15 分重試
+            elif done.get("reason") == "identity_unverified":  # 認不到舊窗＝永遠關不掉，不重試
                 switch.trace("oldwin_walled_successor_no_window", sid=found[0], new=sid)
     except Exception as exc:  # noqa: BLE001 — 巡邏本業（排重置）不得被這裡拖垮
         print(f"⚠️ 撞牆新窗的舊視窗收尾失敗：{type(exc).__name__}: {exc}", file=sys.stderr)

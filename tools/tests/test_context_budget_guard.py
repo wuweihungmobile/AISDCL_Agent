@@ -12281,15 +12281,22 @@ class SentinelArmingCriterionTest(unittest.TestCase):
             _isolated_env(self.tmp, real_scheduler=True).get(guard.SENTINEL_OFF_ENV),
             "具名開關失效 ⇒ 真的要驗武裝的測試沒有出口，逃生口會被改成預設關法")
 
-    def test_the_hook_no_longer_arms_on_session_start(self) -> None:
-        """SessionStart 不得再有 spawn；AST 判準與 R84 收嚴之立案見證據檔 §I-23（R92 搬出）。"""
-        tree = ast.parse(_HOOK.read_text(encoding="utf-8"))
-        body = next(n for n in ast.walk(tree)
-                    if isinstance(n, ast.FunctionDef) and n.name == "arm_sentinel")
-        called = {n.func.id for n in ast.walk(body)
-                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-        self.assertNotIn("spawn_sentinel", called,
-                         "SessionStart 又直接武裝了 ⇒ 每一支 5 秒探針都會留一支排程")
+    def test_session_start_arms_only_a_handover_window(self) -> None:
+        """一般窗的 SessionStart 不得武裝（否則每支 5 秒探針都留一支排程）；只有交棒開出的
+        互動窗（`AUTOSDD_HANDOFF_PKG` 在場且 entrypoint=cli）一開就武裝（REQ-CTL-62：否則新窗
+        撞額度牆時舊哨兵已卸、新哨兵未掛，沒人續跑）。兩半一起釘。"""
+        for pkg, entry, expected in (("", "cli", 0), ("p.json", "sdk-cli", 0),
+                                     ("p.json", "cli", 1)):
+            env = {"AUTOSDD_HANDOFF_PKG": pkg, "CLAUDE_CODE_ENTRYPOINT": entry,
+                   guard.SENTINEL_OFF_ENV: ""}
+            with unittest.mock.patch.dict(os.environ, env), \
+                    unittest.mock.patch.object(guard, "_has_carrier", return_value=True), \
+                    unittest.mock.patch.object(guard, "spawn_sentinel_gc", return_value=False), \
+                    unittest.mock.patch.object(guard, "sentinel_lifecycle"), \
+                    unittest.mock.patch.object(guard.tempfile, "gettempdir", return_value=str(self.tmp)), \
+                    unittest.mock.patch.object(guard, "spawn_sentinel") as spawn:
+                guard.arm_sentinel({"transcript_path": str(self.tmp / "sid.jsonl")})
+            self.assertEqual(spawn.call_count, expected, (pkg, entry))
 
 
 # 🔴 WMI `Win32_Process` 欄位的逐字語料：磁碟機字面值是被測資料本身，走 `platform-ok` 具名豁免。

@@ -750,8 +750,7 @@ def write_resume_plan(transcript: Path) -> str:
     out = plan_dir() / f"{PLAN_PREFIX}{session_id_of(transcript)}.md"
     try:
         subprocess.run(
-            [quiet_python(), str(planner), "--transcript", str(transcript),
-             "--out", str(out)],
+            [quiet_python(), str(planner), "--transcript", str(transcript), "--out", str(out)],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             encoding="utf-8",
@@ -803,7 +802,7 @@ def arm_sentinel(payload: dict) -> None:
     if sentinel_lifecycle is not None:
         sentinel_lifecycle.clear_arm_latch(sid)
     if os.environ.get("AUTOSDD_HANDOFF_PKG") and os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "cli":
-        spawn_sentinel(raw, str(plan_dir() / f"{PLAN_PREFIX}{sid}.md"))  # REQ-CTL-62：交棒開出的窗，一開就武裝
+        spawn_sentinel(raw, str(plan_dir() / f"{PLAN_PREFIX}{sid}.md"))  # REQ-CTL-62：交棒窗即武裝
     swept = spawn_sentinel_gc(sid)
     with (Path(tempfile.gettempdir()) / f"autosdd_sentinel_boot_{sid}.log").open(
             "a", encoding="utf-8", errors="replace") as handle:
@@ -833,8 +832,7 @@ def arm_when_earned(transcript: Path) -> str:
     """PostToolUse：夠格才武裝。回理由字串（呼叫端不讀，留給測試與未來的痕跡）。
     一切例外吞掉：武裝失敗最多是少一層保護，絕不可反過來變成故障源（hook 誤觸的
     P0 硬鎖見 `.claude/settings.json` description）。"""
-    if (not _has_carrier() or os.environ.get(SENTINEL_OFF_ENV)
-            or sentinel_lifecycle is None):
+    if not _has_carrier() or os.environ.get(SENTINEL_OFF_ENV) or sentinel_lifecycle is None:
         return "disabled"
     sid = session_id_of(transcript)
     try:
