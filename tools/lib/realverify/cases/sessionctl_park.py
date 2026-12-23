@@ -28,7 +28,7 @@ from lib import sandbox_scope
 
 from .. import leases, sched
 from ..driver import EnvMissing
-from ..sandbox import LOCAL_EXCLUDES, REPO, Sandbox, write_excludes
+from ..sandbox import LOCAL_EXCLUDES, REPO, Sandbox, _writable_then_retry, write_excludes
 from ..sched import ProbeFailed
 from . import CaseContext, case
 
@@ -292,11 +292,11 @@ def make_package(ctx: CaseContext, sb: Sandbox) -> Path:
 
 
 def filled_main(text: str) -> str:
-    """主控層樣板的 `TODO:` 換成過得了封存完整性檢查（`handoff --finalize`）的內容。"""
-    for head, body in (("## 下一步確切指令", "`python tools/sessionctl.py status`"),
-                       ("## 提示對帳", "#1-#999 已答（合成逐字稿，無待辦）")):
-        text = re.sub(rf"(?m)^({head}[^\n]*\n)TODO:[^\n]*", lambda m, b=body: m[1] + b, text)
-    return re.sub(r"TODO:[^\n]*", "realverify 沙盒案例，無實際工作。", text)
+    """主控層樣板的 `TODO:` 換成過得了封存完整性檢查（下一步要有指令、提示要逐則對帳）的內容。"""
+    fill = {"## 下一步確切指令": "`python tools/sessionctl.py status`",
+            "## 提示對帳": "#1-#999 已答"}
+    return re.sub(r"(?m)^(##[^\r\n]*)(\r?\n)TODO:[^\r\n]*",
+                  lambda m: m[1] + m[2] + fill.get(m[1], "realverify 沙盒案例，無實際工作。"), text)
 
 
 def iso_in(seconds: float) -> str:
@@ -326,15 +326,8 @@ def park_cleanup(sb: Sandbox):
 
 
 def force_rmtree(path: Path) -> None:
-    import os
-    import stat
-
-    def _onerr(func, p, _exc):
-        os.chmod(p, stat.S_IWRITE)
-        func(p)
-
     if path.exists():
-        shutil.rmtree(path, onerror=_onerr)
+        shutil.rmtree(path, onerror=_writable_then_retry)
 
 
 def park_arm(ctx: CaseContext, sb: Sandbox, *, lead_s: float = 100, why: str = "realverify 案例：沙盒續航", age_s: float = 0) -> tuple[Path, dict]:  # noqa: E501
