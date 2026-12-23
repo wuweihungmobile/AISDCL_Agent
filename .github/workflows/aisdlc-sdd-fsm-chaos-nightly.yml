@@ -36,6 +36,7 @@ name: fsm-chaos-nightly
 concurrency:
   group: fsm-chaos-nightly
   cancel-in-progress: false
+  queue: max
 
 # R13 CI-7：workflow 層顯式最小權限——chaos job 先前未宣告（繼承 repo 預設，可能為
 # write-all），其步驟僅 checkout / pytest / chaos_runner / upload-artifact（artifact

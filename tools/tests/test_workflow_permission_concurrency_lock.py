@@ -94,8 +94,8 @@ _NIGHTLY_STRICT_JOB_RE = re.compile(r"^  nightly-strict:\n(?:.*\n)*?(?=^  \S|\Z)
 _CONCURRENCY_RE = re.compile(
     r"^concurrency:\n"
     r"  group: autoclaude-ci-\$\{\{ github\.ref \}\}-\$\{\{ github\.event_name \}\}"
-    r"-\$\{\{ github\.event\.schedule \}\}\n"
-    r"  cancel-in-progress: true\s*$",
+    r"-\$\{\{ github\.event\.schedule \}\}-\$\{\{ github\.sha \}\}\n"
+    r"  cancel-in-progress: false\s*$",
     re.MULTILINE,
 )
 
@@ -104,34 +104,34 @@ _CONCURRENCY_RE = re.compile(
 # 仿上方 _CONCURRENCY_RE 手法，逐 job 錨定 group/cancel-in-progress 字面值；
 # nightly-alert 區塊在 concurrency: 與 group: 之間夾了說明性註解行（R13 CI-5／
 # SCAN-C-11），用 `(?:\s*#.*\n)*` 容忍（比照 _TOP_LEVEL_PERMISSIONS_RE 既有作法）。
-def _job_concurrency_re(group: str, cancel_in_progress: str, allow_comments: bool = False) -> re.Pattern[str]:
+def _job_concurrency_re(group: str, tail: str, allow_comments: bool = False) -> re.Pattern[str]:
     comment_gap = r"(?:\s*#.*\n)*" if allow_comments else ""
     return re.compile(
         r"^    concurrency:\n"
         + comment_gap
         + rf"      group: {re.escape(group)}\n"
-        rf"      cancel-in-progress: {cancel_in_progress}\s*$",
+        rf"      cancel-in-progress: false\n{tail}\s*$",
         re.MULTILINE,
     )
 
 
 _WINDOWS_SMOKE_CONCURRENCY_RE = _job_concurrency_re(
-    "windows-compat-ci-smoke-${{ github.ref }}", "true"
+    "windows-compat-ci-smoke-${{ github.ref }}-${{ github.sha }}", ""
 )
 _WINDOWS_NIGHTLY_FULL_CONCURRENCY_RE = _job_concurrency_re(
-    "windows-compat-ci-nightly-full", "false"
+    "windows-compat-ci-nightly-full", "      queue: max"
 )
 _WINDOWS_NIGHTLY_ALERT_CONCURRENCY_RE = _job_concurrency_re(
-    "windows-compat-ci-nightly-alert", "false", allow_comments=True
+    "windows-compat-ci-nightly-alert", "      queue: max", allow_comments=True
 )
 _MACOS_SMOKE_CONCURRENCY_RE = _job_concurrency_re(
-    "macos-compat-ci-smoke-${{ github.ref }}", "true"
+    "macos-compat-ci-smoke-${{ github.ref }}-${{ github.sha }}", ""
 )
 _MACOS_NIGHTLY_FULL_CONCURRENCY_RE = _job_concurrency_re(
-    "macos-compat-ci-nightly-full", "false"
+    "macos-compat-ci-nightly-full", "      queue: max"
 )
 _MACOS_NIGHTLY_ALERT_CONCURRENCY_RE = _job_concurrency_re(
-    "macos-compat-ci-nightly-alert", "false", allow_comments=True
+    "macos-compat-ci-nightly-alert", "      queue: max", allow_comments=True
 )
 
 
@@ -175,8 +175,7 @@ class TestAutoclaudeCiConcurrencyLock(unittest.TestCase):
         self.assertRegex(
             text, _CONCURRENCY_RE,
             "autoclaude-ci.yml 缺 concurrency 區塊或 group 鍵值漂移（SCAN-C-5 回歸——"
-            "連續 push 將疊跑洩額度；group 須含 event_name/event.schedule 使兩條"
-            "nightly cron 各自成組、不互相取消）",
+            "group 須含 event_name/event.schedule/sha，且不得取消進行中的 run）",
         )
 
 
@@ -192,7 +191,7 @@ class TestCompatCiConcurrencyLock(unittest.TestCase):
         self.assertRegex(
             text, _WINDOWS_SMOKE_CONCURRENCY_RE,
             "windows-compat-ci.yml windows-smoke job 缺 concurrency 區塊或"
-            "group/cancel-in-progress 字面值漂移（per-ref cancel，PR 疊跑省額度）",
+            "group/cancel-in-progress 字面值漂移（per-ref＋sha，不互相取消）",
         )
 
     def test_windows_nightly_full_concurrency_present(self):
@@ -1003,36 +1002,20 @@ class TestRootInfraNightlyStalenessSentinel(unittest.TestCase):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 本輪 R77-55：concurrency 的 **repo-wide 枚舉**（不再只看 5 個具名常數）
+# AC-CI-50a：源頭不再產生「取消」與「略過」（TCS-Autopilot §9.13；APD §21.12 五）
 # ══════════════════════════════════════════════════════════════════════════════
-# 🔴 缺陷本體：上方 concurrency 斷言全綁在 5 個具名常數、只問「字面值還在不在」，對沒被具名的
-# workflow 與「group 分不分得出事件類型」這個判準本身零覆蓋——修的是站點不是判準。全文搬至
-# Guard_Line_History_2.md〈R186 淨減法搬遷〉§80。  round-label-ok
-#
-# 為什麼「不分事件」會出事：`cancel-in-progress: true` 的語意是「同 group 的新 run
-# 取消舊 run」。group 只綁 ref 時，在 main 上一次 workflow_dispatch 就會取消掉正在跑的
-# push 閘門／排程強制閘門，而**被取消的 run 在結論欄不是紅色**——「沒跑完」與「跑過
-# 且通過」幾乎無從分辨。這與本檔既有的 `TestNightlyAlertConclusionWhitelist` 是同一族：
-# 非綠的東西被讀成綠。
-#
-# 射程劃界（誠實，不是免責）：本鎖只看**workflow 層** concurrency。job 層（兩支
-# compat-CI 各三組）不納入，理由不是「懶得做」而是**該處不成立**：那三組要嘛是固定
-# 字串＋`cancel-in-progress: false`（不取消，跨事件不可能互殺），要嘛是 per-ref cancel
-# 而其觸發事件（push／pull_request）的 `github.ref` 天生不同（`refs/heads/*` vs
-# `refs/pull/*/merge`）。job 層另有上方六支逐字面值鎖在守。
+# 取代 R77-55 的「cancel:true 的 group 須含 event_name」：現在任何併發組都不准取消進行中的 run，
+# 且 pending 也不得互踩（group 含 sha，或固定組 `queue: max`）。GitHub 預設每組只留一個 pending，
+# 單靠 cancel-in-progress: false 仍會把較舊的 pending 取消掉。
 _WORKFLOW_DIR = _REPO_ROOT / ".github" / "workflows"
-#: 掃描面下限（現況 11 支）——枚舉器抓不到東西時下方斷言恆真。
+#: 掃描面下限：枚舉器抓不到東西時下方斷言恆真。
 _MIN_WORKFLOWS = 9
-#: 有取值面的 workflow 下限（現況 4 支：workflow 層 concurrency ＋ cancel:true ＋ 多事件）。
-#: 沒有這一條，把全部 concurrency 區塊刪光反而會讓本鎖全綠。
-_MIN_CANCELLING_WORKFLOWS = 3
-_WF_LEVEL_CONCURRENCY_RE = re.compile(
-    r"^concurrency:\n(?:\s*#.*\n)*  group:\s*(?P<group>.+?)[ \t]*\n"
-    r"(?:\s*#.*\n)*  cancel-in-progress:\s*(?P<cancel>\S+)[ \t]*$",
-    re.MULTILINE,
-)
-_EVENT_DIMENSION_RE = re.compile(r"github\.event_name")
+_MIN_CONCURRENCY_BLOCKS = 15
+#: 整合棒改寫 ci-red-guard 後刪掉本豁免（下方有「豁免已無用即紅」的自檢）。
+_PENDING_INTEGRATION = frozenset({"ci-red-guard.yml"})
 _ON_EVENT_KEY_RE = re.compile(r"^  ([A-Za-z_]+):")
+_SHA_TERM_RE = re.compile(r"\$\{\{\s*github\.sha\s*\}\}")
+_EXPR_TOKEN_RE = re.compile(r"\s*(\|\||&&|==|!=|!|\(|\)|,|'[^']*'|[\w.\-]+)")
 
 
 def workflow_events(text: str) -> list[str]:
@@ -1041,117 +1024,227 @@ def workflow_events(text: str) -> list[str]:
     以行級掃描而非 yaml：本樹的根層 unittest 慣例是零第三方依賴（同本檔檔頭），
     且 YAML 會把 `on` 解析成布林 True 這個著名坑，行級掃描反而少一個失效面。
     """
+    return [m.group(1) for line in _block(text, "on") if (m := _ON_EVENT_KEY_RE.match(line))]
+
+
+def _block(text: str, key: str) -> list[str]:
+    """頂層鍵 `key:` 底下的非註解行。"""
     out: list[str] = []
-    in_on = False
+    inside = False
     for line in text.splitlines():
-        if line.startswith("on:"):
-            in_on = True
-            continue
-        if not in_on:
-            continue
-        if line and not line[0].isspace():
-            break
-        m = _ON_EVENT_KEY_RE.match(line)
-        if m:
-            out.append(m.group(1))
+        if not inside:
+            inside = line.rstrip() == f"{key}:"
+        elif line.strip() and not line.lstrip().startswith("#"):
+            if not line[0].isspace():
+                break
+            out.append(line)
     return out
 
 
-def cancelling_groups_without_event_dimension(workflow_dir: Path) -> tuple[list[str], int]:
-    """回傳 (違規描述清單, 有取值面的 workflow 數)。
-
-    有取值面＝同時滿足三條：有 workflow 層 concurrency、`cancel-in-progress: true`、
-    `on:` 宣告 ≥2 種事件。三條缺一，「跨事件互殺」在該檔結構上不可能發生。
-    """
-    offenders: list[str] = []
-    in_scope = 0
-    for path in sorted(workflow_dir.glob("*.yml")):
-        text = path.read_text(encoding="utf-8")
-        m = _WF_LEVEL_CONCURRENCY_RE.search(text)
-        if m is None or m.group("cancel").strip().lower() != "true":
-            continue
-        events = workflow_events(text)
-        if len(events) < 2:
-            continue
-        in_scope += 1
-        if not _EVENT_DIMENSION_RE.search(m.group("group")):
-            offenders.append(
-                f"{path.name}：group={m.group('group')!r}（事件 {events}，"
-                f"cancel-in-progress: true）"
-            )
-    return offenders, in_scope
+def _mapping(lines: list[str], indent: int) -> dict[str, str]:
+    """`indent` 層的鍵值；更深縮排的行併入該鍵（多行 `if: >-`、子區塊皆可）。"""
+    out: dict[str, str] = {}
+    key = ""
+    for line in lines:
+        depth = len(line) - len(line.lstrip())
+        if depth == indent:
+            key, _, value = line.strip().partition(":")
+            out[key] = value.strip()
+        elif depth > indent and key:
+            out[key] = f"{out[key]}\n{line}"
+    return out
 
 
-class TestConcurrencyGroupsAreEnumeratedRepoWide(unittest.TestCase):
-    """R77-55：判準改成 repo-wide 枚舉，新增 workflow 自動納管。"""
+def _sub_mapping(value: str, indent: int) -> dict[str, str]:
+    return _mapping([x for x in value.splitlines() if x.strip()], indent)
 
-    def test_scan_surface_is_not_empty(self) -> None:
-        found = sorted(p.name for p in _WORKFLOW_DIR.glob("*.yml"))
-        self.assertGreaterEqual(
-            len(found), _MIN_WORKFLOWS,
-            f"只枚舉到 {len(found)} 支 workflow（下限 {_MIN_WORKFLOWS}）——"
-            f"掃描面已塌，本類其餘斷言會變成恆真：{found}")
 
-    def test_every_cancelling_group_distinguishes_the_event(self) -> None:
-        offenders, in_scope = cancelling_groups_without_event_dimension(_WORKFLOW_DIR)
-        self.assertGreaterEqual(
-            in_scope, _MIN_CANCELLING_WORKFLOWS,
-            f"只有 {in_scope} 支 workflow 落在本判準的取值面（下限 "
-            f"{_MIN_CANCELLING_WORKFLOWS}）——取值面歸零時下一條會恆真而假綠")
-        self.assertEqual(
-            offenders, [],
-            "下列 workflow 的 concurrency group 分不出事件類型，而它同時帶 "
-            "`cancel-in-progress: true` 且由多種事件觸發 ⇒ 一次手動 dispatch 就會"
-            "取消掉進行中的 push／排程閘門，而被取消的 run 在結論欄不是紅色（與"
-            "「跑過且通過」幾乎無從分辨）。\n"
-            f"  命中：{offenders}\n"
-            "  處置：在 group 尾端補 `-${{ github.event_name }}`"
-            "（同 autoclaude-ci.yml 的既有寫法）；同檔多條 cron 另需補 "
-            "`-${{ github.event.schedule }}`",
-        )
+def workflow_jobs(text: str) -> dict[str, dict[str, str]]:
+    return {jid: _sub_mapping(body, 4)
+            for jid, body in _mapping(_block(text, "jobs"), 2).items()}
 
-    def test_criterion_flags_a_bare_ref_group_and_spares_the_safe_shapes(self) -> None:
-        """鑑別力（Rule 9）：三種安全形狀不得誤報，唯一的危險形狀必須命中。"""
-        from _temp_scope import tempfile  # noqa: PLC0415
 
-        d = Path(tempfile.mkdtemp(prefix="wfperm_"))
-        self.addCleanup(__import__("shutil").rmtree, d, True)
-        head = "on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n"
-        single = "on:\n  push:\n    branches: [main]\n"
-        cases = {
-            # 危險：多事件 ＋ cancel ＋ group 只綁 ref
-            "bad.yml": head + "concurrency:\n  group: x-${{ github.ref }}\n"
-                              "  cancel-in-progress: true\njobs: {}\n",
-            # 安全①：group 帶 event_name
-            "ok_event.yml": head + "concurrency:\n"
-                                   "  group: x-${{ github.ref }}-${{ github.event_name }}\n"
-                                   "  cancel-in-progress: true\njobs: {}\n",
-            # 安全②：不取消 ⇒ 跨事件不會互殺
-            "ok_nocancel.yml": head + "concurrency:\n  group: x-${{ github.ref }}\n"
-                                      "  cancel-in-progress: false\njobs: {}\n",
-            # 安全③：只有一種事件 ⇒ 沒有跨事件可言
-            "ok_single.yml": single + "concurrency:\n  group: x-${{ github.ref }}\n"
-                                      "  cancel-in-progress: true\njobs: {}\n",
-        }
-        for name, body in cases.items():
-            (d / name).write_text(body, encoding="utf-8", newline="\n")
-        offenders, in_scope = cancelling_groups_without_event_dimension(d)
-        self.assertEqual(in_scope, 2, f"取值面應為 bad.yml ＋ ok_event.yml：{offenders}")
-        self.assertEqual(len(offenders), 1, offenders)
-        self.assertIn("bad.yml", offenders[0])
+def concurrency_blocks(text: str) -> list[tuple[str, dict[str, str], bool]]:
+    """(位置, 鍵值, 是否 matrix job)。純量或行內寫法解不出鍵 ⇒ 空 dict ⇒ 判違規。"""
+    out: list[tuple[str, dict[str, str], bool]] = []
+    top = _block(text, "concurrency")
+    if re.search(r"^concurrency:", text, re.MULTILINE):
+        out.append(("workflow", _mapping(top, 2), False))
+    for jid, job in workflow_jobs(text).items():
+        if "concurrency" in job:
+            out.append((jid, _sub_mapping(job["concurrency"], 6),
+                        "matrix:" in job.get("strategy", "")))
+    return out
+
+
+def concurrency_problems(name: str, text: str) -> list[str]:
+    out: list[str] = []
+    for where, block, is_matrix in concurrency_blocks(text):
+        group = block.get("group", "")
+        cancel = block.get("cancel-in-progress", "false")
+        queued = block.get("queue") == "max"
+        at = f"{name}:{where} group={group!r}"
+        if cancel != "false":
+            out.append(f"{at}：cancel-in-progress={cancel!r} 會產生「被取消」的 run")
+        if not queued and not _SHA_TERM_RE.search(group):
+            out.append(f"{at}：缺 ${{{{ github.sha }}}} 也沒有 queue: max ⇒ pending 互踩即取消")
+        if is_matrix and not queued and "matrix." not in group:
+            out.append(f"{at}：matrix job 的 group 缺 matrix.* ⇒ 各腳互相取消")
+    return out
+
+
+def _eval_if(expr: str, env: dict[str, str]) -> bool | None:
+    """三值求值：只認 `env` 內的名稱與字串比較；其餘（inputs、label、函式）回 None＝不保證。"""
+    expr = " ".join(expr.replace(">-", " ").split()).removeprefix("${{").removesuffix("}}")
+    tokens = _EXPR_TOKEN_RE.findall(expr)
+
+    def take(*want: str) -> str | None:
+        return tokens.pop(0) if tokens and tokens[0] in want else None
+
+    def either() -> bool | None:
+        value = both()
+        while take("||"):
+            other = both()
+            value = True if True in (value, other) else None if None in (value, other) else False
+        return value
+
+    def both() -> bool | None:
+        value = unary()
+        while take("&&"):
+            other = unary()
+            value = False if False in (value, other) else None if None in (value, other) else True
+        return value
+
+    def unary() -> bool | None:
+        if take("!"):
+            value = unary()
+            return None if value is None else not value
+        if take("("):
+            value = either()
+            take(")")
+            return value
+        left = operand()
+        op = take("==", "!=")
+        if not op:
+            return None
+        right = operand()
+        if left is None or right is None:
+            return None
+        return (left == right) == (op == "==")
+
+    def operand() -> str | None:
+        if not tokens:
+            return None
+        token = tokens.pop(0)
+        if token.startswith("'"):
+            return token[1:-1]
+        if take("("):  # 函式呼叫：吃掉引數，結果未知
+            while tokens and not take(")"):
+                tokens.pop(0)
+            return None
+        return env.get(token)
+
+    value = either()
+    return None if tokens else value
+
+
+def trigger_contexts(text: str) -> list[dict[str, str]]:
+    """每個觸發事件一組求值環境；schedule 依每條 cron 各一組。"""
+    crons = re.findall(r"cron:\s*[\"']([^\"']+)[\"']", "\n".join(_block(text, "on")))
+    out: list[dict[str, str]] = []
+    for event in workflow_events(text):
+        for cron in (crons if event == "schedule" else [""]):
+            out.append({"github.event_name": event, "github.event.schedule": cron})
+    return out
+
+
+def run_level_skip_problems(name: str, text: str) -> list[str]:
+    """每種觸發都要有一個保證會跑的 job（無 needs，且 if 缺席或靜態為真）。"""
+    jobs = workflow_jobs(text)
+    out: list[str] = []
+    for env in trigger_contexts(text):
+        if not any("needs" not in job and ("if" not in job or _eval_if(job["if"], env) is True)
+                   for job in jobs.values()):
+            out.append(f"{name}：事件 {env['github.event_name']} "
+                       f"{env['github.event.schedule']} 沒有無條件 job ⇒ 整支 run 可能被略過")
+    return out
+
+
+class TestWorkflowsNeverCancelOrSkip(unittest.TestCase):
+    """AC-CI-50a：repo-wide 枚舉，新增 workflow 自動納管。"""
+
+    def _texts(self) -> dict[str, str]:
+        texts = {p.name: p.read_text(encoding="utf-8")
+                 for p in sorted(_WORKFLOW_DIR.glob("*.yml"))}
+        self.assertGreaterEqual(len(texts), _MIN_WORKFLOWS, sorted(texts))
+        return texts
+
+    def test_no_concurrency_group_can_cancel_a_run(self) -> None:
+        texts = self._texts()
+        blocks = sum(len(concurrency_blocks(t)) for t in texts.values())
+        self.assertGreaterEqual(blocks, _MIN_CONCURRENCY_BLOCKS, "解析器抓不到併發組")
+        raw = sum(len(re.findall(r"^(?:    )?concurrency:", t, re.MULTILINE))
+                  for t in texts.values())
+        self.assertEqual(blocks, raw, "有併發組沒被解析到（fail-closed）")
+        self.assertEqual([p for n, t in texts.items() if n not in _PENDING_INTEGRATION
+                          for p in concurrency_problems(n, t)], [])
+
+    def test_every_trigger_has_an_unconditional_job(self) -> None:
+        texts = self._texts()
+        self.assertTrue(all(trigger_contexts(t) for t in texts.values()), "on: 解析成空")
+        self.assertEqual([p for n, t in texts.items() if n not in _PENDING_INTEGRATION
+                          for p in run_level_skip_problems(n, t)], [])
+
+    def test_the_integration_waiver_is_still_needed(self) -> None:
+        texts = self._texts()
+        for name in _PENDING_INTEGRATION:
+            self.assertTrue(
+                concurrency_problems(name, texts[name])
+                + run_level_skip_problems(name, texts[name]),
+                f"{name} 已無違規 ⇒ 請從 _PENDING_INTEGRATION 拿掉")
+
+    def test_the_label_workflow_gates_every_step_instead_of_the_job(self) -> None:
+        """條件從 job 層搬到步驟層後，漏掉任一步的 `if` ＝加了別的 label 也整套開跑。"""
+        text = self._texts()["autoclaude-pg-e2e-on-label.yml"]
+        steps = re.split(r"(?m)^      - ", text.split("    steps:\n", 1)[1])[1:]
+        self.assertGreaterEqual(len(steps), 5)
+        self.assertEqual([s.splitlines()[0] for s in steps
+                          if not re.search(r"(?m)^        if: .*env\.RUN_PG_E2E == 'true'", s)], [])
+        self.assertIn("RUN_PG_E2E: ${{ github.event.label.name == 'needs-pg-e2e' }}", text)
+
+    def test_concurrency_criterion_flags_each_bad_shape(self) -> None:
+        group = "concurrency:\n  group: x-${{ github.ref }}"
+        sha = group + "-${{ github.sha }}"
+        for bad in (group + "\n  cancel-in-progress: false\n",
+                    sha + "\n  cancel-in-progress: true\n",
+                    sha + "\n  cancel-in-progress: ${{ github.event_name == 'push' }}\n",
+                    "concurrency: x-${{ github.ref }}\n",
+                    "jobs:\n  a:\n    strategy:\n      matrix:\n        s: [1]\n"
+                    "    concurrency:\n      group: x-${{ github.sha }}\n"):
+            self.assertTrue(concurrency_problems("w.yml", bad), bad)
+        for good in (sha + "\n  cancel-in-progress: false\n",
+                     group + "\n  queue: max\n  cancel-in-progress: false\n"):
+            self.assertEqual(concurrency_problems("w.yml", good), [], good)
+
+    def test_skip_criterion_flags_conditions_that_can_skip_the_whole_run(self) -> None:
+        head = "on:\n  push:\n  schedule:\n    - cron: \"1 2 * * 1\"\njobs:\n  a:\n"
+        for bad in ("    if: github.event_name != 'schedule'\n",
+                    "    if: github.event.label.name == 'x'\n",
+                    "    if: inputs.macos_runner != 'x'\n",
+                    "    if: >-\n      always() &&\n      github.event_name == 'push'\n",
+                    "    needs: b\n"):
+            self.assertTrue(run_level_skip_problems("w.yml", head + bad), bad)
+        for good in ("    runs-on: ubuntu-latest\n",
+                     "    if: github.event_name == 'push' || github.event_name == 'schedule'\n",
+                     "    if: github.event_name != 'schedule'\n  c:\n"
+                     "    if: (github.event_name == 'schedule' && "
+                     "github.event.schedule == '1 2 * * 1')\n"):
+            self.assertEqual(run_level_skip_problems("w.yml", head + good), [], good)
 
     def test_event_extractor_reads_the_on_block_only(self) -> None:
         """`workflow_events` 自證：不得把 `on:` 之外的 2 空白縮排鍵算進來。"""
-        text = ("name: demo\n"
-                "on:\n"
-                "  push:\n"
-                "    branches: [main]\n"
-                "  # 註解不算事件\n"
-                "  schedule:\n"
-                '    - cron: "0 0 * * *"\n'
-                "jobs:\n"
-                "  build:\n"
-                "    runs-on: ubuntu-latest\n")
+        text = ("name: demo\non:\n  push:\n    branches: [main]\n  # 註解不算事件\n"
+                "  schedule:\n    - cron: \"0 0 * * *\"\njobs:\n  build:\n")
         self.assertEqual(workflow_events(text), ["push", "schedule"])
 
 

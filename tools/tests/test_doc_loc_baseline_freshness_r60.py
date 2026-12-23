@@ -48,7 +48,7 @@ import textwrap
 import tokenize
 import unittest
 from _temp_scope import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
@@ -4936,6 +4936,19 @@ _NIGHTLY_MAX_AGE_DAYS = RNA.NIGHTLY_MAX_AGE_DAYS
 cloud_fail_open_jobs = RNA.cloud_fail_open_jobs  # 搬家：判準與回填工具共用同一份掃描
 
 
+def _nightly_now(
+    env: Mapping[str, str], head_iso: str | None, wall: datetime.datetime,
+) -> datetime.datetime:
+    """重跑（`GITHUB_RUN_ATTEMPT` ≥2）以 HEAD 提交時間判齡。
+
+    重跑用的是原提交的內容，拿現在的時鐘判它的錨齡，舊提交會永遠轉不了綠；
+    首跑與本機仍用現在時鐘，過期帶不放寬。取不到提交時間 ⇒ 退回時鐘。
+    """
+    if env.get("GITHUB_RUN_ATTEMPT", "1") not in ("", "1") and head_iso:
+        return datetime.datetime.fromisoformat(head_iso)
+    return wall
+
+
 def _nightly_provenance_problems(
     fields: dict[str, str], onboarding_text: str, now: datetime.datetime,
 ) -> list[str]:
@@ -5017,7 +5030,8 @@ def cloud_nightly_red_problems(
     if not fail_open:
         return []            # 無 fail-open job ⇒ 本欄無取值面（不是「通過」，是不適用）
     problems = _nightly_provenance_problems(
-        fields, onboarding_text, now or datetime.datetime.now(datetime.UTC))
+        fields, onboarding_text, now or _nightly_now(
+            os.environ, _commit_iso_time("HEAD"), datetime.datetime.now(datetime.UTC)))
     declared = fields.get("nightly-red", "")
     if not declared:
         return problems + [
@@ -5575,6 +5589,22 @@ class TestR74CloudCiStatusIsRecorded(unittest.TestCase):
         self.assertEqual(parse_problems, [], parse_problems)
         self.assertEqual(
             cloud_nightly_red_problems(fields, _WORKFLOWS_DIR, text), [])
+
+    def test_a_rerun_judges_nightly_age_at_head_commit_time(self) -> None:
+        """生產路徑（不注入 now）：重跑看提交時間、首跑看時鐘。"""
+        from unittest import mock  # noqa: PLC0415
+
+        fields = self._fields("none", checked="2020-01-01T00:00:00+00:00")
+        for attempt, stale in (("1", True), ("2", False)):
+            with mock.patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": attempt}), \
+                    mock.patch.object(sys.modules[__name__], "_commit_iso_time",
+                                      return_value="2020-01-02T00:00:00+00:00"):
+                problems = cloud_nightly_red_problems(fields, _WORKFLOWS_DIR, self._TEXT)
+            self.assertEqual(any("天前" in p for p in problems), stale, (attempt, problems))
+
+    def test_rerun_without_a_commit_time_falls_back_to_the_clock(self) -> None:
+        self.assertEqual(
+            _nightly_now({"GITHUB_RUN_ATTEMPT": "2"}, None, self._NOW), self._NOW)
 
     def test_red_set_must_match_the_table_rows(self) -> None:
         """注入⑦：表格說某支 failure、錨的 `red=` 沒列到 ⇒ 必紅（同日內仍有效）。"""

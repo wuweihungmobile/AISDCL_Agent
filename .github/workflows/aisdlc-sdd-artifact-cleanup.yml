@@ -46,6 +46,7 @@ on:
 concurrency:
   group: artifact-cleanup
   cancel-in-progress: false
+  queue: max
 
 permissions:
   actions: write    # 刪除 artifact 需要

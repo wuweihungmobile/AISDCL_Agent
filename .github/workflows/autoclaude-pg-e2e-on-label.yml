@@ -24,7 +24,8 @@ jobs:
     name: PG E2E (pgvector recall + p95) - labeled PR
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event.label.name == 'needs-pg-e2e'
+    # AC-CI-50a：條件放在步驟層——job 層 `if` 會讓「加了別的 label」那支 run 整支
+    # 變成 skipped。新增步驟一律帶 `env.RUN_PG_E2E == 'true'`（測試鎖住）。
     # DEF-101-052：預設 GITHUB_TOKEN 唯讀 → 「Comment AC4 progress on PR」步驟
     # 恆 HttpError（Resource not accessible by integration）；顯式授 PR 留言權
     # （dependabot 觸發之 run 依 GitHub 政策仍強制唯讀，該情境留言步驟照舊會紅，
@@ -50,6 +51,7 @@ jobs:
           - 5432:5432
 
     env:
+      RUN_PG_E2E: ${{ github.event.label.name == 'needs-pg-e2e' }}
       AUTOCLAUDE_TEST_PG_DSN: "postgresql+asyncpg://autoclaude:autoclaude@localhost:5432/autoclaude"
       AUTOCLAUDE_DB_DSN: "postgresql+asyncpg://autoclaude:autoclaude@localhost:5432/autoclaude"
       AUTOCLAUDE_ALLOW_INSECURE_DB: "1"
@@ -57,9 +59,11 @@ jobs:
 
     steps:
       - name: Checkout
+        if: env.RUN_PG_E2E == 'true'
         uses: actions/checkout@v5
 
       - name: Set up Python 3.11
+        if: env.RUN_PG_E2E == 'true'
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
@@ -68,11 +72,13 @@ jobs:
           cache-dependency-path: AutoClaude/pyproject.toml
 
       - name: Install dependencies
+        if: env.RUN_PG_E2E == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev,postgres]"
 
       - name: Run alembic migrations (含 0007/0008 pgvector + halfvec)
+        if: env.RUN_PG_E2E == 'true'
         # DEF-101-049：持久化守門（同 autoclaude-ci PG jobs 之守門，防 upgrade 靜默 rollback）
         run: |
           alembic upgrade head
@@ -80,10 +86,12 @@ jobs:
 
       # DEF-101-050：X1 seed 接線（同 autoclaude-ci pg-e2e-nightly，recall 前置資料）
       - name: Seed KB corpus into PG (X1, tools/seed_kb.py)
+        if: env.RUN_PG_E2E == 'true'
         run: |
           python tools/seed_kb.py --mock-pg-seed --pg-dsn "$AUTOCLAUDE_TEST_PG_DSN"
 
       - name: Run labeled PR 真實 PG e2e（pg_real marker）+ junit XML
+        if: env.RUN_PG_E2E == 'true'
         continue-on-error: true
         # DEF-200-274 第十輪：workflow 頂層 defaults.run.working-directory: AutoClaude
         # 隱式吃到全域 -n auto --dist worksteal；真 PG 單一資料庫不可多 worker 併發
@@ -95,14 +103,14 @@ jobs:
             --junitxml=.ac4_junit.xml
 
       - name: Collect AC4 metrics (labeled PR 模式)
-        if: always()
+        if: always() && env.RUN_PG_E2E == 'true'
         run: |
           python tools/ac4_nightly_collector.py \
             --junit-xml .ac4_junit.xml \
             --history .ac4_history.jsonl
 
       - name: Comment AC4 progress on PR
-        if: always()
+        if: always() && env.RUN_PG_E2E == 'true'
         uses: actions/github-script@v8
         with:
           script: |
@@ -123,7 +131,7 @@ jobs:
             });
 
       - name: Upload AC4 artifact
-        if: always()
+        if: always() && env.RUN_PG_E2E == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: ac4-labeled-pr-${{ github.run_id }}

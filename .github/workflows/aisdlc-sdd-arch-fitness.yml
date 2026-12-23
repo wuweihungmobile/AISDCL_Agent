@@ -46,17 +46,13 @@ on:
     - cron: "37 2 * * 1"   # 每週一 02:37 UTC（R14 CI-2 降頻；R16 SCAN-C-4 由 02:30 錯開避開整點/半點），排在 fsm-chaos-nightly(02:03)/drift-daily(02:33) 之後
   workflow_dispatch:
 
-# PR-advisory 併發以分支序列化（同分支新 push 取消舊跑，省 runner）。
+# AC-CI-50a（APD §21.12 五）：group 尾端含 github.sha 且不取消。
 # R40 起 nightly-strict 不再 push main，先前與 drift-daily 共用的
 # `main-push-serialize` 序列化群組已移除（見下方 job 註解）。
-# 🔴 group 必須含 `github.event_name`（本輪 R77-55）：本檔的兩個 job 走**不同事件**
-# ——`nightly-strict` 只在 schedule 跑（每週一 02:37 UTC 的強制閘門），`pr-advisory`
-# 在 pull_request／workflow_dispatch 跑。group 只綁 `github.ref` 時，在 main 上一次
-# workflow_dispatch 就會取消掉正在跑的排程強制閘門，而那種 dispatch **實際發生過**
-# （tools/lib/ci_liveness.py 的 D-3 段記載了一筆：一次手動補跑買到了整個容忍窗的靜默）。
+# `event_name` 保留：`nightly-strict`（schedule）與 `pr-advisory`（PR／手動）分組。
 concurrency:
-  group: arch-fitness-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  group: arch-fitness-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
 
 # R15 SCAN-C-4（比照 autoclaude-ci.yml R13 CI-7）：顯式最小權限——先前全檔未宣告
 # workflow 層 permissions，pr-advisory job 零宣告即繼承 repo 預設（可能為 write-all）。

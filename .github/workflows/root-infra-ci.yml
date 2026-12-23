@@ -214,14 +214,11 @@ on:
   pull_request:
   workflow_dispatch:
 
-# 🔴 group 含 `github.event_name`（本輪 R77-55，與兩支 SDD workflow 同批）：本檔由
-# push(main)＋pull_request＋workflow_dispatch 觸發，`cancel-in-progress: true` 下若
-# group 只綁 `github.ref`，在 main 上手動 dispatch 一次就會取消掉進行中的 push 閘門 run
-# ——而被取消的 run 不是紅色，它在結論欄與「跑過且通過」幾乎無從分辨。連續兩次 push
-# 仍會互相取消（同 event_name、同 ref），省額度的原意一字未變。
+# AC-CI-50a（APD §21.12 五）：group 尾端含 `github.sha` 且不取消——連續推送互相取消
+# 是非綠勾的最大宗來源；每次推送各自跑完。`event_name` 保留，使手動與推送分組。
 concurrency:
-  group: root-infra-ci-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  group: root-infra-ci-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
 
 # 純驗證、不寫回 repo → 最小權限唯讀。
 # R68：第 15 道（nightly-full 排程陳舊度哨兵）需讀 Actions run 歷史，補 `actions: read`
@@ -796,9 +793,9 @@ jobs:
         shard: [1, 2, 3, 4]
     concurrency:
       # group 必須含 matrix.shard：同一 job 的各 leg 共用同一個 group 運算式，缺了它
-      # cancel-in-progress 會讓各片互相取消（只剩最後啟動的那一片）；含 event_name 理由同檔頭 workflow 層。
-      group: root-infra-ci-unittests-${{ github.ref }}-${{ github.event_name }}-${{ matrix.shard }}
-      cancel-in-progress: true
+      # 同組 pending 會互相取消（只剩最後啟動的那一片）；sha／event_name 理由同檔頭 workflow 層。
+      group: root-infra-ci-unittests-${{ github.ref }}-${{ github.event_name }}-${{ matrix.shard }}-${{ github.sha }}
+      cancel-in-progress: false
 
     steps:
       # fetch-depth: 0 的理由同 root-infra（test_sanitize_component_frozen_sdd_versions_lock
@@ -852,7 +849,7 @@ jobs:
 
   root-infra-unittests-census:
     name: tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 stale）
-    # `!cancelled()` 只看 workflow 層取消；同 ref 連推時舊 run 的分片是被 job 層 concurrency 取消，
+    # `!cancelled()` 只看 workflow 層取消；分片被單獨取消時（AC-CI-50a 起連推不再取消）舊 run 的分片是被 job 層 concurrency 取消，
     # 紀錄不存在，彙總照跑會判「缺片」把舊 run 由 cancelled 變 failure（假紅）。matrix job 的
     # `needs.<job>.result` 是聚合值：任一 leg 被取消 ⇒ 'cancelled'，故再加 `!= 'cancelled'`。
     # 不削弱保護：某片測試失敗 ⇒ 聚合 failure、彙總照跑（缺紀錄照判紅）；某片逾時被回報 cancelled 時
@@ -866,8 +863,8 @@ jobs:
     # 在 CI 上就沒人跑了——這是它存在的唯一理由，不是附帶檢查。
     timeout-minutes: 15
     concurrency:
-      group: root-infra-ci-unittests-census-${{ github.ref }}-${{ github.event_name }}
-      cancel-in-progress: true
+      group: root-infra-ci-unittests-census-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
+      cancel-in-progress: false
 
     steps:
       # 本 job **只做收集（discovery）、不跑任何測試**——`shard_census.py` 為重算 `plan_sha` 與全集 id

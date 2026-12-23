@@ -150,15 +150,11 @@ on:
       - "ruff.toml"
   workflow_dispatch:
 
-# 🔴 group 必須含 `github.event_name`（本輪 R77-55）：本 workflow 由 push(main)＋
-# pull_request＋workflow_dispatch 三種事件觸發，而 `cancel-in-progress: true` 的語意是
-# 「同 group 新 run 取消舊 run」。group 只綁 `github.ref` 時，在 main 上手動 dispatch
-# 一次就會**取消掉正在跑的 push 驗證 run**，而被取消的 run 在 GitHub UI 上不是紅色
-# ——「沒跑完」與「跑過且通過」在結論欄長得幾乎一樣。這是 R7／R15／R23 已在
-# autoclaude-ci／兩支 compat-CI 上各修過一次的同一個缺陷，這裡是它的殘留站點。
+# AC-CI-50a（APD §21.12 五）：group 尾端含 `github.sha` 且不取消（連續推送各自跑完，
+# 不留「被取消」的勾）；`event_name` 保留，使手動與推送分組。
 concurrency:
-  group: aisdlc-sdd-ci-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  group: aisdlc-sdd-ci-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
 
 # 純驗證、不寫回 repo → 最小權限唯讀（佐證無推送競爭）。
 permissions:

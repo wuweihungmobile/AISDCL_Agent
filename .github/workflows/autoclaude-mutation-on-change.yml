@@ -36,6 +36,7 @@ permissions:
 concurrency:
   group: mutation-history-accrual
   cancel-in-progress: false
+  queue: max
 
 defaults:
   run:

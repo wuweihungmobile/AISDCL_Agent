@@ -1271,10 +1271,9 @@ on:
 # conclusion=cancelled（≠failure），紅色路徑（開單/留言）靜默蒸發。改為 job
 # 層級三組獨立 concurrency（比照 macos-compat-ci.yml 已於 R13/CI-5 完成的同款
 # 修復，見該檔 macos-smoke／macos-nightly-full／macos-nightly-alert 三處）：
-# windows-smoke 維持 per-ref + cancel-in-progress:true（取消過時的 smoke 重跑
-# 本身合理）；windows-nightly-full／windows-nightly-alert 改用不含 github.ref
-# 的固定字串 group + cancel-in-progress:false，兩者互不干擾，各自見下方對應
-# job 的 concurrency 區塊。
+# windows-nightly-full／windows-nightly-alert 為不含 github.ref 的固定字串 group。
+# AC-CI-50a（APD §21.12 五）起任何組都不取消：push／PR 的 job 組尾端含 github.sha，
+# 固定組加 queue: max；各自見下方對應 job 的 concurrency 區塊。
 
 # 純驗證、不寫回 repo → 最小權限唯讀。
 permissions:
@@ -1296,8 +1295,8 @@ jobs:
     # 不再要求 timeout 數字對稱（較緊的 cap 不得落在較慢的平台）。
     timeout-minutes: 60
     concurrency:
-      group: windows-compat-ci-smoke-${{ github.ref }}
-      cancel-in-progress: true
+      group: windows-compat-ci-smoke-${{ github.ref }}-${{ github.sha }}
+      cancel-in-progress: false
 
     steps:
       # R100：fetch-depth: 0（完整歷史）—— test_sanitize_component_frozen_sdd_versions_lock.py
@@ -1926,9 +1925,9 @@ jobs:
         shard: [1, 2, 3, 4]
     concurrency:
       # group 必須含 matrix.shard：同一 job 的各 leg 共用同一個 group 運算式，缺了它
-      # cancel-in-progress 會讓三片互相取消（只剩最後啟動的那一片）。
-      group: windows-compat-ci-unittests-${{ github.ref }}-${{ matrix.shard }}
-      cancel-in-progress: true
+      # 同組 pending 會互相取消（只剩最後啟動的那一片）。
+      group: windows-compat-ci-unittests-${{ github.ref }}-${{ matrix.shard }}-${{ github.sha }}
+      cancel-in-progress: false
 
     steps:
       # fetch-depth: 0 的理由同 windows-smoke（test_sanitize_component_frozen_sdd_versions_lock
@@ -2020,7 +2019,7 @@ jobs:
 
   windows-unittests-census:
     name: Windows tools/tests 分片彙總（全集級 skip 判準：天花板／M6 id 集合／豁免表 stale）
-    # DEF-200-593 F1：`!cancelled()` 只看 workflow 層取消；同 ref 連推時舊 run 的分片是被**job 層**
+    # DEF-200-593 F1：`!cancelled()` 只看 workflow 層取消；分片被單獨取消時（AC-CI-50a 起連推不再取消）舊 run 的分片是被**job 層**
     # concurrency 取消（workflow 層 cancelled() 仍為 false），分片紀錄因此不存在，彙總若照跑會判
     # 「缺片」而把舊 run 由 cancelled 變 failure（假紅、白燒一台 runner）。matrix job 的
     # `needs.<job>.result` 是整個 matrix 的聚合值：任一 leg 被取消 ⇒ 'cancelled'，故再加一條
@@ -2036,8 +2035,8 @@ jobs:
     # 在 CI 上就沒人跑了——這是它存在的唯一理由，不是附帶檢查。
     timeout-minutes: 15
     concurrency:
-      group: windows-compat-ci-unittests-census-${{ github.ref }}
-      cancel-in-progress: true
+      group: windows-compat-ci-unittests-census-${{ github.ref }}-${{ github.sha }}
+      cancel-in-progress: false
 
     steps:
       # DEF-200-593 F4：本 job **只做收集（discovery）、不跑任何測試**——`shard_census.py` 為重算
@@ -2080,6 +2079,7 @@ jobs:
     concurrency:
       group: windows-compat-ci-nightly-full
       cancel-in-progress: false
+      queue: max
 
     steps:
       # R100：fetch-depth: 0（完整歷史）—— test_sanitize_component_frozen_sdd_versions_lock.py
@@ -2797,6 +2797,7 @@ jobs:
       # 無重疊風險，獨立 group 即可根絕互踩。
       group: windows-compat-ci-nightly-alert
       cancel-in-progress: false
+      queue: max
     permissions:
       actions: read
       issues: write
