@@ -439,7 +439,9 @@ _TREE_FILE_FLOORS: dict[str, int] = {
     # test_lease_owned_jobs 後實測 232，判準逐字指示，照填只升不降）
     # 2026-12-23 重釘 185→186（OI-20261121-003 第四批併入 test_realverify_se_criteria.py 後
     # 實測 233，判準逐字指示，照填只升不降）
-    "tools/tests": 186,
+    # 2026-12-23 重釘 186→188（OI-20261121-003 第五批併入兩支新測試檔後實測 235，
+    # 判準逐字指示，照填只升不降）
+    "tools/tests": 188,
     # 🔴 R82 包 A2（DEBT-01）：204 → 205。新增 `AutoClaude/tests/contract/test_w6_deletion.py`
     # （AC2-2 的真斷言落點）後掃描面變 257，下限只剩實測的 79% ⇒ 依 `TREE_FLOOR_RATIO` 的
     # 防腐那一向轉紅。這正是它的設計意圖：下限不跟著長就會愈來愈鬆而沒有任何東西說話。
