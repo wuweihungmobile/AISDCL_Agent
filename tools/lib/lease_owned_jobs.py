@@ -65,8 +65,12 @@ def in_own_tree(pid: int, root: int | None = None, parent_of=_parent_of) -> bool
 
 
 def _owner_alive(row: dict, probe) -> bool:
-    """持有行程活著且建立時間對得上（pid 被重用不算）；量不到建立時間 ⇒ 當作驗不過。"""
+    """持有行程活著且建立時間對得上（pid 被重用不算）；只有一邊量不到 ⇒ 當作驗不過。
+
+    POSIX 的 `proc_probe` 結構上量不到建立時間，租約帳同源也是空 ⇒ 兩邊皆空只看存活。"""
     alive, started = probe(row.get("owner_pid"))
+    if started is None and row.get("owner_started") is None:
+        return alive
     try:
         gap = datetime.fromisoformat(started) - datetime.fromisoformat(row["owner_started"])
     except (KeyError, TypeError, ValueError):

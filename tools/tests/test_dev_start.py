@@ -1628,8 +1628,8 @@ class TestBootstrapProcessGroupSurvivesDirectChildKill(DevStartTestCase):
                 direct_child_holder["proc"] = direct_child
                 if on_start is not None:
                     on_start(direct_child.pid)
-                _wait_pid_text(pidfile_a, timeout=5)
-                _wait_pid_text(pidfile_b, timeout=5)
+                _wait_pid_text(pidfile_a)
+                _wait_pid_text(pidfile_b)
                 # 模擬使用者/監控工具只 kill 掉直接子行程本身（不碰整個 group）
                 os.kill(direct_child.pid, signal.SIGKILL)
                 return direct_child.wait()  # 被 SIGKILL：負值 rc

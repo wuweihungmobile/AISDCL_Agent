@@ -51,6 +51,7 @@ CAPABILITY: dict[str, str] = {
     "research/layout.py": "rw",
     "research/outbox.py": "rw",
     "research/db.py": "rw",
+    "research/conn_reuse.py": "rw",
     "research/fsm_ops.py": "exec",
     "routers/research.py": "exec",
     # PKG-BR-B：抓取器。`__init__` 只落地原文檔（寫檔、無網路庫）＝rw；其餘模組用 httpx／socket／
