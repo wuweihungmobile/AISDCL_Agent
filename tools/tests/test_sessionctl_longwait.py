@@ -305,7 +305,7 @@ class WaitforTest(unittest.TestCase):
     """AT-SS-31／32：完成與未完成皆 rc 0（判決看末行）；參數錯 rc 2；`--max-sec` 夾到上限。"""
 
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory(prefix="turnwait_")
         self.addCleanup(self._tmp.cleanup)
         self.out = Path(self._tmp.name) / "o.txt"
         self.done = longwait.done_path(self.out)

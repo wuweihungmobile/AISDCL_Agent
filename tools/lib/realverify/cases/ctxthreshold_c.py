@@ -11,7 +11,6 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -65,7 +64,7 @@ def rv_ct11(ctx: CaseContext) -> None:
     (b) 同回覆第 1 個呼叫、(c) 第 2 個是短指令、(d) 前一個 5 秒就回、(e) 主控、(f) 帶
     `# keepwarm-ok:` ⇒ rc 0；(g) 無人窗口豁免無效。"""
     sb = ctx.sandbox()
-    projects = Path(tempfile.mkdtemp(prefix="AutoSDD_RV_ct11_"))
+    projects = ctx.tmpdir("AutoSDD_RV_ct11_")
     env = sb.env(NO_QUOTA)
 
     def run(commands: list[str], call: int, age_s: float = 173.0, *, agent: bool = True,
@@ -102,7 +101,7 @@ def rv_ct12(ctx: CaseContext) -> None:
     """主控上下文 600,000：派工（PreToolUse Agent，兩支守衛）、Stop（封存閘）、出聲（PostToolUse
     換窗線）都不因大小而動作。正對照 860,000：三處都動作。硬線改壞成 250,000 時本案要紅。"""
     sb = ctx.sandbox()
-    projects = Path(tempfile.mkdtemp(prefix="AutoSDD_RV_ct12_"))
+    projects = ctx.tmpdir("AutoSDD_RV_ct12_")
     env = sb.env({**NO_QUOTA, "AUTOSDD_CONTEXT_WINDOW": "1000000"})
 
     def probe(size: int) -> dict[str, bool]:

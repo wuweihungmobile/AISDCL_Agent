@@ -287,6 +287,70 @@ class ReclaimOnlyTouchesOurStaleUnusedDirsTest(unittest.TestCase):
         self.assertTrue((d / "obj").is_file())
 
 
+class ReclaimerKnowsOurLiteralPrefixesTest(unittest.TestCase):
+    """`tools/**` 以字面前綴建的暫存，回收器要認得；認不得的須具名例外（只降不升）。
+
+    `tools/tests` 不掃：測試暫存落在行程小區 `autosdd_t_*` 裡，整個一起清。
+    """
+
+    _EXEMPT = {
+        "{SANDBOX_PREFIX}ui1_capture_": "realverify 沙盒根有租約帳，由 sweep 管",
+        "{SANDBOX_PREFIX}orphan_sweep_fixture_": "同上",
+        "oi_ci_": "oi_ 短前綴刻意不回收（temp-hygiene 定案：怕誤刪）",
+        "replay-r113-hb-": "一次性歷史重放探針，不定期跑",
+        "replay-r113-g2-": "同上",
+        "replay-r113-postcheck-": "同上",
+        "replay-r113-real-run-resume-": "同上",
+        "replay-r113-chain-": "同上",
+        "replay-r113-noprog-": "同上",
+        "replay-r113-quota-": "同上",
+        "replay-r113-done-": "同上",
+        "replay-r113-refuse-": "同上",
+    }
+    _EXEMPT_CEILING = 12
+
+    @staticmethod
+    def _literal(node: ast.expr) -> str | None:
+        """字面前綴原樣；f-string 的常數名留 `{名}`、其他插值當 8 碼標籤；變數回 None。"""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if not isinstance(node, ast.JoinedStr):
+            return None
+        parts = []
+        for v in node.values:
+            if isinstance(v, ast.Constant):
+                parts.append(v.value)
+            else:
+                name = getattr(v.value, "id", "")
+                parts.append(f"{{{name}}}" if name.isupper() else "0123abcd")
+        return "".join(parts)
+
+    def _prefixes(self) -> set[str]:
+        found = set()
+        for path in (_REPO / "tools").rglob("*.py"):
+            if "tests" in path.relative_to(_REPO / "tools").parts:
+                continue
+            for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not isinstance(n, ast.Call):
+                    continue
+                name = getattr(n.func, "attr", getattr(n.func, "id", ""))
+                if name == "mkdtemp":
+                    args = [k.value for k in n.keywords if k.arg == "prefix"]
+                elif name == "tmpdir":  # CaseContext.tmpdir(prefix)
+                    args = n.args[:1]
+                else:
+                    continue
+                found |= {p for a in args if (p := self._literal(a)) is not None}
+        return found
+
+    def test_every_literal_prefix_is_reclaimable_or_named(self) -> None:
+        unknown = {p for p in self._prefixes() if not temp_gc._NAME.match(p + "ab12cd34")}
+        self.assertEqual(sorted(unknown - set(self._EXEMPT)), [],
+                         "補進 temp_gc.PREFIXES，或附理由列入 _EXEMPT")
+        self.assertEqual(sorted(set(self._EXEMPT) - unknown), [], "例外已用不到，刪掉")
+        self.assertLessEqual(len(self._EXEMPT), self._EXEMPT_CEILING)
+
+
 class AutopilotWorkAreasUseTheSingleCriterionTest(unittest.TestCase):
     """autopilot 的 clone／索引／失敗明細暫存不得自己問 `tempfile.gettempdir()`（單一判準）。"""
 
