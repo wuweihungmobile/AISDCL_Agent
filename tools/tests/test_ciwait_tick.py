@@ -170,6 +170,17 @@ class TestTick(unittest.TestCase):
         self.assertTrue(0 < len(done) < 29, len(done))
         self.assertTrue(all(i.evidence.failed_jobs for i in done))
 
+    def test_budget_ending_inside_a_swallowed_lookup_drops_the_item(self):
+        """修復證明查詢會吞 `ReadError`：預算在那裡用完時不得把「沒查到」寫成沒有證明。"""
+        hub = Hub(row(1, age_h=900), row(2, "success", age_h=1))
+        meter = tick.Meter(hub)
+        runs = tick.population.list_runs(meter)
+        meter.limit = meter.calls + 2  # job 清單＋log，compare 就超額
+        got, _failed = tick._collect([r for r in runs if r.id == 1], runs, {}, None, meter,
+                                     NOW)  # noqa: SLF001
+        self.assertTrue(meter.exhausted)
+        self.assertEqual(got, {})
+
     def test_rate_limit_remaining_caps_the_budget(self):
         hub = Hub(row(1, age_h=900))
         hub.remaining = tick.CALL_RESERVE
@@ -224,6 +235,18 @@ class TestEphemeral(unittest.TestCase):
             self.assertEqual(actuate.delete_ephemeral(rid, run=hub, now=NOW, reason="t")[0], 1)
         hub.branches.add("ci-preflight/abc")
         self.assertEqual(actuate.delete_ephemeral(1, run=hub, now=NOW, reason="t")[0], 1)
+        self.assertEqual(hub.deleted, [])
+
+    def test_gone_but_not_ephemeral_branch_is_refused(self):
+        hub = Hub(row(4, branch="feature/x"))
+        go(hub)
+        self.assertEqual(actuate.delete_ephemeral(4, run=hub, now=NOW, reason="t")[0], 1)
+        self.assertEqual(hub.deleted, [])
+
+    def test_rejected_board_write_keeps_the_run(self):
+        hub = self.hub()
+        with mock.patch.object(actuate.board, "save", return_value=False):
+            self.assertEqual(actuate.delete_ephemeral(1, run=hub, now=NOW, reason="t")[0], 3)
         self.assertEqual(hub.deleted, [])
 
     def test_record_is_saved_before_delete(self):
