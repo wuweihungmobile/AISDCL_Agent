@@ -243,7 +243,8 @@ def _block(issue: int, run: Runner) -> None:
     _gh(["gh", "label", "create", label, "--force", "--color", "B60205",
          "--description", "無人修復失敗 2 次，待掌舵者"], run)
     _gh(["gh", "issue", "edit", str(issue), "--add-label", label], run)
-    _comment(issue, f"{_BLOCK_MARK}\n無人修復在 {ATTEMPT_WINDOW.total_seconds() / 3600:.0f} 小時內嘗試 "
+    hours = ATTEMPT_WINDOW.total_seconds() / 3600
+    _comment(issue, f"{_BLOCK_MARK}\n無人修復在 {hours:.0f} 小時內嘗試 "
                     f"{MAX_ATTEMPTS} 次仍未轉綠 ⇒ BLOCKED，負責者：掌舵者。", run)
 
 
