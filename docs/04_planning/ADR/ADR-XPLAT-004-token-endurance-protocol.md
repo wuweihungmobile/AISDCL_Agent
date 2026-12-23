@@ -1019,6 +1019,8 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 
 **D6　到點動作＝`park --fire`（排程的 job 本體），先查「有人在動」才 spawn。** 判準依序：標記不屬於本 job 或已不是 `armed` ⇒ 跳過（`reason=cancelled|not_armed`）；無人窗口 ⇒ 拒絕（rc 4）；交接包已 ack ⇒ 跳過（`acked`）；交接包不在或已過期 ⇒ 跳過（`expired`）；`transcript_activity.live_driver(舊逐字稿, now)`（一個巡邏間隔 900 秒內有非合成對話記錄；**對話記錄判活，不是檔案 mtime**，DEF-200-560）非空 ⇒ 跳過（`live_driver`）；其餘呼叫既有 `handoff.spawn(pkg)`（其前置與 SEC-6／SEC-7 照舊）。成功＝標記 `fired`、`disarm` 自己；失敗＝標記 `failed`、寫一份 handback（`resume_route.handback_report`，下次 SessionStart 的 `announce_handbacks` 出聲）、`disarm` 自己。跳過一律落 `handoff_spawn_skipped`、標記 `skipped`、自拆。**不新增 `handoff --spawn --if-idle` 旗標**（X35）：檢查屬於 job 本體，`handoff.spawn` 語意零改動；`handoff.py` 只加一個公開預演函式 `spawn_preflight`。
 
+**D6b　哨兵接手段的無人旗判準（OI-20261223-017）。** 只有「`AUTOSDD_UNATTENDED` 是 planner 的 tick 自己補上、行程進來時沒有（或空字串）」才准接手開窗；進來時已帶任何非空值照舊拒絕。放行以參數 `flag_from_tick` 傳到 `handoff.spawn`／`spawn_resume` 兩道圍籬，不改 `os.environ`，選路與付費探針煞車（INV1）照舊看得到無人旗。WHY：tick 一律補旗而兩站點見旗就拒 ⇒ 備援在真排程下永遠開不出窗；整段拿掉旗標則無人窗口自己跑 `--sentinel-tick` 也開得出互動窗、且解除煞車。
+
 **D7　哨兵讓路。** `sentinel_decide` 多一個選配參數 `park`：標記為 `armed`、`route=H`、現在 ≤ `valid_until`（觸發時刻＋900 秒）⇒ 回既有的 `patrol`（理由字面標明讓路）；`LIMIT_SPEND` 事件仍先 `escalate`；無標記或已過窗＝逐位元組同舊行為，action 集合仍恰為五個。`_sentinel_tick` 以 `park=sessionctl_park.read_marker(sid)` 傳入。成因：最後一則訊息本身撞線時，哨兵的 `arm_reset` 與 park 的排程會在同一個 reset 時刻各起一個駕駛——新 session 寫的是**另一份**逐字稿，哨兵的 `driver` 判準看不到它。
 
 **D8　準備帶訊息與詞表。** `quota_prepare_message` 拿掉寫死的「（85~95%）」字面（門檻值已由同則訊息的 `describe()` 逐軸印出），「下一步」加「若要因額度停工：先跑 `python tools/sessionctl.py park`；不要叫人回這個視窗說繼續」。`check_pending_handoff.HANDOFF_RE` 補「你」字系列，**最終詞表只收**：待你、留給你、交給你、交由你、由你決定、你來決定、需要你、需你、你裁決。「請你」「等你」**不收**：真實面普查（`python tools/probe/handoff_census.py`，214 回合命中 14）顯示收入時造成 3 回合假紅（事後敘述，不是交棒）；不收後該 3 回合假紅消失。這兩件是順手修；根治靠 D2（結構判準，不看措辭）。

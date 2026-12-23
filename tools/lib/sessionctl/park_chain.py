@@ -107,7 +107,7 @@ def _preflight(S: dict, pkg) -> list[str]:
 
 
 def run(sid: str, pkg, first: str, *, claude: str | None, env, S: dict, clock,
-        stuck_close: bool = False) -> Outcome:
+        stuck_close: bool = False, flag_from_tick: bool = False) -> Outcome:
     """依序嘗試 `first` → 另一條；任一次成功即 `fired`。非 win32 不呼叫任何 spawn（S-14）。"""
     from . import oldwin_park, park_cli  # noqa: PLC0415 — lazy：兩者反向呼叫本檔
 
@@ -117,6 +117,8 @@ def run(sid: str, pkg, first: str, *, claude: str | None, env, S: dict, clock,
         _record(sid, attempts, attempt, first, False, None, "platform_unsupported", False)
         return Outcome("failed", attempts)
     kw = {"claude": claude} if claude else {}
+    if flag_from_tick:  # 只交給兩個開窗站點；選路、讓路、探針照舊看得到無人旗
+        kw["flag_from_tick"] = True
     for route in (first, other_route(first)):
         fork = False
         if route == park.FIRE_RESUME:

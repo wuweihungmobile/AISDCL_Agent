@@ -276,7 +276,7 @@ def print_wall_calibration(c: dict) -> None:
     print(f"== 額度牆校準建議值（量測值；不寫任何設定檔，寫入須人審後另行 commit；"
           f"區間 < {c['min_n']} ⇒ 未校準）==")
     rows = (("PP", sw.KEY_PP, c["pp"], "{:.4f}", "pp／每千加權單位（一次保溫＝p(c)/1000×此值）"),
-            ("BURN", sw.KEY_BURN, c["burn"], "{:.3f}", "pp／分（活躍區間 p75）"),
+            ("BURN", sw.KEY_BURN, c["burn"], "{:.3f}", "pp／分（基礎燒速：無在飛代理的區間）"),
             ("AGENT", sw.KEY_AGENT, c["agent"], "{:.2f}", "pp（在飛代理收尾預估，p75）"))
     for _name, key, item, fmt, note in rows:
         if item["rec"] is None:
@@ -284,6 +284,13 @@ def print_wall_calibration(c: dict) -> None:
         else:
             print(f"   {key}={fmt.format(item['rec'])}  區間 n={item['n']}；{note}")
     print(f"   PP 區間來源：{c['pp']['sources']}；Δ 合計 {c['pp']['sum_delta']:g} pp")
+    per = c["agent_burn"]
+    value = per["reason"] if per["rec"] is None else f"{per['rec']:.3f} pp／分  區間 n={per['n']}"
+    builtin = sw.qw_calc.AGENT_BURN_PP_PER_MIN
+    print(f"   每支代理燒速（量測參考，不寫設定鍵；程式內建 {builtin:g}）：{value}")
+    if per["n_high"] < c["min_n"]:
+        print(f"   高併發：N≥3 僅 {per['n_high']} 個區間（< {c['min_n']}），"
+              "對高併發是外推、未經量測")
 
 
 def _open_population(args) -> tuple[dict | None, float]:

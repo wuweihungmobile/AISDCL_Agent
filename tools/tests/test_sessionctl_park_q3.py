@@ -457,6 +457,96 @@ class TakeoverTest(_Fence, unittest.TestCase):
             self.assertIsNone(self.tick())
 
 
+class TickFlagTakeoverTest(_Fence, unittest.TestCase):
+    """哨兵接手開窗 vs `AUTOSDD_UNATTENDED`（OI-20261223-017）。WHY：planner 對 tick 一律補旗、兩個
+    開窗站點見旗就拒 ⇒ 備援在真排程下永遠開不出窗。只有 tick 自己補的旗放行開窗那一步；繼承來的
+    照舊拒絕；`os.environ` 不動，付費探針煞車照舊。走真的 `spawn`／`spawn_resume`（只換 runner）"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        import session_resume_planner as planner
+        self.planner, self.pkg = planner, self.package()
+        self.launched: list = []  # (argv, 子行程 env, 開窗當下的探針來源)
+        self.proj = self.tmp / "proj"
+        self.proj.mkdir()
+        (self.tmp / "sessions").mkdir()
+        for patch in (
+                mock.patch.dict(os.environ, {park.UNATTENDED_ENV: "1",
+                                             "AUTOSDD_SESSION_SWITCH_MODE": "auto"}),
+                mock.patch("lib.sessionctl.park_cli._fire_route",
+                           return_value=(park.FIRE_FRESH, "t", None)),
+                mock.patch("lib.sessionctl.se_gate.check", return_value=None),
+                mock.patch("lib.sessionctl.handoff._refusals", return_value=[]),
+                mock.patch("lib.sessionctl.park_announce.announce"),
+                mock.patch("transcript_activity.live_driver", return_value=None),
+                mock.patch("lib.sessionctl.park_cli._find_transcript", return_value=None),
+                mock.patch("lib.sessionctl.park_yield.decide",
+                           return_value={"act": "go", "reason": "", "stuck": False, "when": None}),
+                mock.patch.object(planner.quota_gate, "endpoint_probe_verdict", return_value=None),
+                mock.patch.object(planner.subprocess, "run",
+                                  side_effect=AssertionError("付費探針被叫起"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        marker = dict(_marker("H", status="failed"), pkg=str(self.pkg), outcome={
+            "at": NOW.isoformat(), "event": "park_chain_failed", "detail": "{}", "attempts": []})
+        self.assertTrue(park.write_marker(marker)[0])
+
+    def runner(self, argv, **kw):
+        self.launched.append((argv, kw["env"], self.planner.probe_quota(FAKE_CLAUDE)["source"]))
+        return 1, "fake", None  # 開窗失敗即可：本類只量「圍籬放不放行」
+
+    def patrol(self, **kw) -> str | None:
+        from lib.sessionctl import handoff, park_cli
+        seams = {"runner": self.runner, "platform_name": W32, "projects_dir": self.proj}
+        S = {"platform": W32, "projects_dir": str(self.proj), "preflight": lambda *a, **k: [],
+             "sessions_dir": self.tmp / "sessions", "alive": lambda _p: False,
+             "spawn": lambda pkg, **k: handoff.spawn(pkg, **seams, **k),
+             "resume": lambda sid, pkg, **k: park_cli.spawn_resume(sid, pkg, **seams, **k)}
+        env = dict(os.environ, **self.env)
+        return park_takeover.on_patrol(SID, self.tmp / "no-patrol.jsonl", env=env, S=S,
+                                       clock=lambda: NOW, **kw)
+
+    def test_a_flag_added_by_the_tick_reaches_both_spawn_sites(self) -> None:
+        self.assertEqual(self.patrol(flag_from_tick=True), "failed_final")
+        self.assertEqual(len(self.launched), 2, "FRESH 與 RESUME 兩個站點都該走到 runner")
+        for _argv, child_env, probe_source in self.launched:
+            self.assertNotIn(park.UNATTENDED_ENV, child_env)
+            self.assertEqual(probe_source, "endpoint/unattended-no-paid-probe")
+        self.assertEqual(os.environ.get(park.UNATTENDED_ENV), "1", "放行不得改動行程環境")
+
+    def test_an_inherited_flag_is_still_refused_at_both_sites(self) -> None:
+        self.assertEqual(self.patrol(), "failed_final")
+        self.assertEqual(self.launched, [])
+
+    def test_the_planner_marks_only_a_flag_it_added_itself(self) -> None:
+        from lib.sessionctl import crashguard
+        for before, added in ((None, True), ("", True), ("1", False), ("0", False)):
+            seen: list = []
+            with self.subTest(before=before), mock.patch.dict(os.environ), mock.patch.object(
+                    crashguard, "planner_tick", lambda _e, args, _p: seen.append(args) or 0):
+                os.environ.pop(park.UNATTENDED_ENV)
+                if before is not None:
+                    os.environ[park.UNATTENDED_ENV] = before
+                self.assertEqual(self.planner.main(["--sentinel-tick"]), 0)
+                self.assertEqual(seen[0].flag_added_by_tick, added)
+                self.assertEqual(os.environ[park.UNATTENDED_ENV], "1")
+
+    def test_the_patrol_hands_the_mark_down_to_the_takeover(self) -> None:
+        planner = self.planner
+        args = planner.build_parser().parse_args(
+            ["--sentinel-tick", "--plan", str(self.tmp / f"{planner.PLAN_PREFIX}{SID}.md")])
+        for added in (True, False):
+            args.flag_added_by_tick = added
+            with self.subTest(added=added), \
+                    mock.patch.object(planner.sched_isolation, "tick_gate", return_value=None), \
+                    mock.patch.object(planner.parkearly, "tick"), \
+                    mock.patch.object(planner.sessionctl_takeover, "on_patrol") as taken, \
+                    mock.patch.object(planner, "append_log", side_effect=RuntimeError("stop")):
+                with self.assertRaises(RuntimeError):
+                    planner._sentinel_tick(args)  # noqa: SLF001
+                self.assertEqual(taken.call_args.kwargs, {"flag_from_tick": added})
+
+
 class RegisterCliTest(_CliFence, unittest.TestCase):
     """tools/lib/sessionctl/park_cli.py::_cmd_park：QW 登記增量
     （REQ-QW-30／38；AT-QW-37／38／40／75／82）。

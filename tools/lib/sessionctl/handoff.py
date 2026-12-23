@@ -388,16 +388,17 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
           projects_dir: Path | None = None, roster_mod=None, alive=None, sleep=None,
           disarm=None, sentinel_seams=None, wait_seconds: float = SPAWN_WAIT_SECONDS,
           claude: str | None = None, extra_prompt_file: Path | None = None,
-          origin: str | None = None, kick=None) -> int:
+          origin: str | None = None, kick=None, flag_from_tick: bool = False) -> int:
     """另開可見互動視窗接手。成功憑證＝行程存活**且**專案逐字稿目錄在限時內出現新檔；
     沒出現回非零並照實說「未見逐字稿」。非 Windows 與 `notify`／`off` 只印手動指令（不外呼）。
     成功後呼叫 `kick`（縫；預設 `oi_kick.kick`）：只出聲、不改 rc。
     `extra_prompt_file`（轉送用）：起步提示多一句指向掌舵者在舊視窗的最新指令原文，並聲明其中
     K=1 決定不算已表態；不給時起步提示逐字不變。`origin`：誰觸發的
     （`stop_fallback`＝C 列備援 worker），只進 `session_switch_spawned` 痕跡
-    （M-SW3 機械觸發占比用）。"""
+    （M-SW3 機械觸發占比用）。
+    `flag_from_tick`：無人旗是哨兵 tick 自己補的（park 接手，§2.17）⇒ 本圍籬放行；子行程仍清旗。"""
     path, env, repo = Path(path), os.environ if env is None else env, Path(repo or _REPO)
-    if env.get(UNATTENDED_ENV):  # SEC-6：互動 spawn 會洗掉無人旗標，無人窗口不得走到這裡
+    if env.get(UNATTENDED_ENV) and not flag_from_tick:  # SEC-6：互動 spawn 會洗旗，無人窗口止步
         print("❌ 無人窗口不開互動視窗；續跑選路由 planner 的 FRESH 路負責（不外呼、不解除哨兵）。",
               file=sys.stderr)
         return 1

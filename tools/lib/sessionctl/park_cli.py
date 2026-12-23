@@ -306,15 +306,15 @@ FORK_PROMPT_TAIL = ("你是從舊視窗 fork 出來的新 session（舊視窗仍
 def spawn_resume(sid: str, pkg, *, runner=None, platform_name: str | None = None, env=None,
                  repo: Path | None = None, projects_dir: Path | None = None, alive=None, sleep=None,
                  wait_seconds: float = handoff.SPAWN_WAIT_SECONDS, claude: str | None = None,
-                 fork: bool = False) -> int:
+                 fork: bool = False, flag_from_tick: bool = False) -> int:
     """F4 的 RESUME 路：另開可見互動視窗 `claude -r <sid> <提示>` 續原 session；`fork=True`（同 sid
     有活著的互動舊窗，QW §7.4）加 `--fork-session`，舊窗保留。成功憑證見 `park_spawn.finish`
     （普通＝行程活且原逐字稿變大；fork＝行程活且出現 stem ≠ 原 sid 的新逐字稿）。
-    非 Windows／模式非 auto／無人窗口一律不外呼（同 `handoff.spawn` 的圍籬）。"""
+    非 Windows／模式非 auto／無人窗口一律不外呼（圍籬同 `handoff.spawn`）。"""
     import subprocess  # noqa: PLC0415
 
     env = os.environ if env is None else env
-    if env.get(park.UNATTENDED_ENV):
+    if env.get(park.UNATTENDED_ENV) and not flag_from_tick:
         _err("❌ 無人窗口不開互動視窗。")
         return 1
     if se_gate.check("park_cli.spawn_resume", repo=repo or _REPO, pkg=pkg, sid=sid, claude=claude,

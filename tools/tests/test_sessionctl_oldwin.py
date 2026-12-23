@@ -364,6 +364,18 @@ class R217FiveConditionsTest(Base):
         self.assertEqual(
             oldwin.recheck(*args, children_of=lambda pid: live, **kw), "toctou_registry")
 
+    def test_recheck_refuses_a_call_that_started_after_the_verdict(self) -> None:
+        """WHY（複審 F5 n2）：判定後才發出、還沒回來的工具呼叫＝舊窗又在等人或在做事。"""
+        res = self.eligible()
+        self.assertTrue(res["ok"], res["reason"])
+        args = (OLD, self.pkg, res["snap"])
+        kw = {"sessions_dir": self.dir / "sessions", "created_of": lambda pid: FT}
+        self.assertEqual(oldwin.recheck(*args, **kw), "")
+        call = {"type": "tool_use", "id": "late", "name": "PowerShell", "input": {}}
+        self.write_transcript(OLD, [{"type": "assistant", "timestamp": _iso(0),
+                                     "message": {"content": [call]}}], append=True)
+        self.assertEqual(oldwin.recheck(*args, **kw), "toctou_tool_pending")
+
     def test_req_ctl_64_waiting_and_unknown_status_close_only_when_proven_idle(self) -> None:
         """REQ-CTL-64（2026-12-18 10:48 真機：舊窗 waiting 三次 not_idle 放棄）：status 只當輔助。
         waiting／沒見過的值／缺欄：名冊與逐字稿無在跑項＋對話靜止超過安靜窗＋行程樹無工作子行程

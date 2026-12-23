@@ -6,6 +6,8 @@ runner rc 對映都要有可失敗的測試。
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import shutil
 import subprocess
@@ -23,7 +25,7 @@ if str(_TOOLS) not in sys.path:
 from _bounded_wait import wait_for_exit, wait_until  # noqa: E402
 
 from lib.realverify import cases as rv_cases  # noqa: E402
-from lib.realverify import interactive, ledger, runner, sched  # noqa: E402
+from lib.realverify import interactive, ledger, quota_preflight, runner, sched  # noqa: E402
 from lib.realverify.cases import quotawall_plan as qw_plan  # noqa: E402
 from lib.realverify.driver import EnvMissing, _kill_tree  # noqa: E402
 from lib.realverify.sandbox import (  # noqa: E402
@@ -1037,6 +1039,35 @@ class Wp47CapCellAlignmentTest(unittest.TestCase):
         self.assertEqual(sched_cases.cell_wait_seconds(120.0, 60), 0.0)  # 整除＝整格
         with self.assertRaises(ValueError):
             sched_cases.cell_wait_seconds(30.0, 6)
+
+
+class QuotaPreflightTest(unittest.TestCase):
+    """REQ-QW-80：逐案前置閘。週軸只有判決看得到；`nodispatch` 不代表案例跑不完。"""
+
+    def _imminent(self, verdict: str, stage: str, r: float) -> str:
+        out = f"QUOTA_VERDICT={verdict} cap=1\nQUOTAWALL_PLAN=stage={stage} R={r}\n"
+        with mock.patch.object(quota_preflight.subprocess, "run", return_value=_qw_proc(out)):
+            return quota_preflight.imminent({})
+
+    def test_weekly_verdicts_block_even_when_the_short_window_is_free(self):
+        for verdict in ("HALT_WEEKLY", "PARK", "WAIT_RESET"):
+            self.assertEqual(self._imminent(verdict, "free", 84.0), f"verdict={verdict}")
+
+    def test_nodispatch_does_not_block_but_close_and_wall_do(self):
+        self.assertEqual(self._imminent("NODISPATCH", "nodispatch", 37.0), "")
+        for stage in ("close", "wall"):
+            self.assertEqual(self._imminent("CONTINUE", stage, 37.0), f"stage={stage}")
+
+    def test_cases_that_spend_no_quota_still_run_in_a_blocked_batch(self):
+        ran: list = []
+        cases = [rv_cases.Case(cid, "fake", lambda ctx, c=cid: (ran.append(c), ctx.evidence("e")),
+                               (), False, False, spends_quota=spends)
+                 for cid, spends in (("RV-T-burn", True), ("RV-T-free", False))]
+        with mock.patch.object(quota_preflight, "imminent", return_value="stage=wall") as gate, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = runner.run("t", cases, write_ledger=False)
+        self.assertEqual((rc, ran, gate.call_count), (2, ["RV-T-free"], 1))
+        self.assertIn("[ENV ] RV-T-burn QUOTA-PREFLIGHT stage=wall", out.getvalue())
 
 
 def _qw_proc(out: str = "", err: str = "", rc: int = 0) -> subprocess.CompletedProcess:

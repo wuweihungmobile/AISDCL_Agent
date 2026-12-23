@@ -676,7 +676,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 
 **macOS 改道的查證依據與待真 CI 驗證項**：①標籤——GitHub docs「GitHub-hosted runners」標準 runner 表（2026-12-18 讀）列 Intel x64：`macos-15-intel`、`macos-26-intel`；arm64：`macos-latest`、`macos-15`、`macos-26`；選 `macos-15-intel`（與 arm64 `macos-latest` 同為 macOS 15 世代，套件面差異最小）。②`inputs` 於 push 事件為空 ⇒ `||` 回落 `macos-latest`（GitHub 運算式語意；push 路徑的 runner 不變）。③待真 CI 驗證（本棒禁止任何 GitHub 寫入，未實跑）：Intel runner 上 smoke 與四分片綠、`setup-python 3.11` 可用、分片紀錄 `platform=darwin` 與彙總鍵一致；首次改道 dispatch 的 run 須由主控觀察並入帳。④預跑分支：新分支 push 的 `paths` 篩選比對基準以 GitHub 行為為準，首次預跑由主控觀察是否觸發預期 workflow。
 
-**收尾閘接線**：`.claude/hooks/**` 屬守衛面，本棒只交 diff（`oi031_hook.diff`，接在 `check_pending_handoff.py` 完成閘：`redaudit.gate_reason(time.time())` 非空即推回），主控親套。
+**收尾閘接線**：`.claude/hooks/**` 屬守衛面，本棒只交 diff（原暫存檔 `oi031_hook.diff`，內容見提交 ed9bf20d；接在 `check_pending_handoff.py` 完成閘：`redaudit.gate_reason(time.time())` 非空即推回），主控親套。
 
 **失效可偵測**：`CI_RED_AUDIT=orphan|unknown`（rc 1／3）；`MERGE_VERDICT=… legs=ci_preflight ci_preflight=<state> ci_preflight_reason=`；痕跡 `ci_reroute_dispatch`／`ci_flaky`；`CI_HEAL_VERDICT … reroute= flaky=`；普查 `cloud-capacity=`。快取超過 60 分 ⇒ 閘門不信（不會以舊資料擋或放）。
 

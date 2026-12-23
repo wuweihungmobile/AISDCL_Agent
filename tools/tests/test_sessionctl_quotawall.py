@@ -960,12 +960,12 @@ class LiveBurnTest(_Base):
         return self.plan(pct, d, live_fn=_live(n, known))
 
     def test_in_flight_units_add_burn_over_min_d_and_t_obs(self) -> None:
-        """AT-QW-85。WHY：r8 的 L 只算「待派的那一支」，在飛者的燒量沒進去，所以 10:02 R＝20 時
-        還有 1 支在飛卻判 free；N 個在飛單位在 min(D,T_OBS) 分鐘內各燒 BURN pp。"""
-        burn, base = 0.663, self._p(80, 38, 0)
+        """AT-QW-85（REQ-QW-97 改寫）。WHY：r8 的 L 只算「待派的那一支」；N 個在飛單位在
+        min(D,T_OBS) 分鐘內各燒 AGENT_BURN pp。全帳號基礎燒速不得再乘 N。"""
+        burn, base = qw_calc.AGENT_BURN_PP_PER_MIN, self._p(83, 38, 0)
         self.assertAlmostEqual(base.limit, base.v + 1.18)  # ② N＝0 ⇒ 與 r8 公式逐位相同
         self.assertEqual(base.stage, "free")
-        one = self._p(80, 38, 1)  # ① 在飛 1：L＝V＋AGENT＋0.663×30
+        one = self._p(83, 38, 1)  # ① 在飛 1：L＝V＋AGENT＋0.4×30
         self.assertAlmostEqual(one.limit, one.v + 1.18 + burn * qw_calc.T_OBS)
         self.assertEqual((one.stage, one.n_live), ("nodispatch", 1))
         three = self._p(80, 38, 3)  # ③ 在飛 1＋背景 claude 2＝N 3：線性放大
@@ -996,16 +996,17 @@ class LiveBurnTest(_Base):
 
     def test_acceptance_replay_12_16_and_10_02(self) -> None:
         """AT-QW-88、驗收重放。WHY：2026-11-23 12:16 讀數 47%（R＝53、D＝204）被誤擋；N＝0 ⇒ free
-        （V≈5.70、L≈6.88）；N＝3 ⇒ nodispatch 且非 close。10:02（R＝20、D＝38）N＝1 ⇒
-        nodispatch。"""
+        （V≈5.70、L≈6.88）；N＝3 ⇒ L≈42.9（REQ-QW-97 後仍 free，R 低於 L 才 nodispatch、非
+        close）。10:02（R＝20、D＝38）N＝1、未校準（RV-QW32 沙盒形）⇒ nodispatch。"""
         free = self._p(47, 204, 0)
         self.assertEqual(free.stage, "free")
         self.assertAlmostEqual(free.ping_pp, 0.381, places=3)
         self.assertAlmostEqual(free.v, 5.70, places=2)
         self.assertAlmostEqual(free.limit, 6.88, places=2)
         busy = self._p(47, 204, 3)
-        self.assertEqual(busy.stage, "nodispatch")
-        self.assertNotEqual(busy.stage, "close")
+        self.assertEqual((busy.stage, round(busy.limit, 2)), ("free", 42.88))
+        self.assertEqual(self._p(60, 204, 3).stage, "nodispatch")  # R＝40 < L
+        self.env = {}
         self.assertEqual(self._p(80, 38, 1).stage, "nodispatch")
 
     def test_live_count_reads_running_agents_and_background_claude(self) -> None:
@@ -1029,6 +1030,35 @@ class LiveBurnTest(_Base):
                 with mock.patch.object(qw_plan.procstop, "list_processes", return_value=listed):
                     self.assertEqual(qw_plan.live_count(SID, self.transcript), want)
         qw_plan._proc_cache[:] = [0.0, None]
+
+
+class BurnUnitsTest(_Base):
+    """OI-20261223-016：基礎燒速與每支代理燒速是兩個量（REQ-QW-97）。"""
+
+    def _p(self, pct: float, d: float, n: int, env=None):
+        return self.plan(pct, d, env=dict(env or {}), live_fn=_live(n))
+
+    def test_an_empty_window_with_four_agents_is_not_blocked(self) -> None:
+        """AT-QW-97①。WHY：短窗只用 5%、在飛 4 支時舊式算出 L=131 而擋派。"""
+        p = self._p(5, 170, 4)
+        self.assertEqual(p.stage, "free")
+        want = p.v + qw_calc.AGENT_EST_DEFAULT_PP + qw_calc.AGENT_BURN_PP_PER_MIN * 4 * 30
+        self.assertAlmostEqual(p.limit, want)
+
+    def test_the_base_key_moves_v_but_not_the_per_agent_term(self) -> None:
+        """AT-QW-97②。WHY：鍵量的是基礎燒速；再乘 N 就把同一份燒量算了 N 次。"""
+        env = {qw_calc.KEY_BURN: "0.826"}
+        zero, four = self._p(50, 170, 0, env), self._p(50, 170, 4, env)
+        self.assertAlmostEqual(zero.v - (zero.k + 4) * zero.ping_pp, 4 * 0.826)
+        self.assertAlmostEqual(four.v, zero.v)
+        self.assertAlmostEqual(four.limit - zero.limit, qw_calc.AGENT_BURN_PP_PER_MIN * 120)
+
+    def test_uncalibrated_defaults_are_the_measured_values(self) -> None:
+        """AT-QW-97③。WHY：2026-12-23 擬合 0.557＋0.361×N；基礎取保守的 1.0、每支取 0.4。"""
+        self.assertEqual((qw_calc.BURN_DEFAULT_PP_PER_MIN, qw_calc.AGENT_BURN_PP_PER_MIN),
+                         (1.0, 0.4))
+        self.assertAlmostEqual(qw_calc.account_burn(0.6, 3), 1.8)
+        self.assertAlmostEqual(qw_calc.account_burn(0.6, 0), 0.6)
 
 
 class CleanSampleTest(_Base):

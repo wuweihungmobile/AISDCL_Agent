@@ -459,7 +459,7 @@ def _isolated_env(tmp: Path, *, real_scheduler: bool = False) -> dict[str, str]:
     for flag in ("AUTOSDD_CONTEXT_WINDOW", "SDD_ACTIVE_VERSION",
                  "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "AUTOSDD_CONTEXT_GUARD_OFF",
                  "AUTOSDD_CONTEXT_SIGNAL_OFF", "AUTOSDD_TRACE_DIR",
-                 "AUTOSDD_SENTINEL_OFF", "AUTOSDD_QUOTA_GUARD_OFF",
+                 "AUTOSDD_SENTINEL_OFF", "AUTOSDD_QUOTA_GUARD_OFF", "AUTOSDD_HANDOFF_PKG",
                  "AUTOSDD_QUOTA_FANOUT_CAP", "AUTOSDD_HANDBACK_DIR", "AUTOSDD_QUOTA_CACHE_DIR",
                  # D32：status line feed 目錄——不清掉的話，開發機上若真的裝了 status
                  # line，子行程會讀到真實 feed 檔而讓 window 判定的測試變得不確定。

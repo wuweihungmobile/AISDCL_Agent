@@ -16,10 +16,34 @@ from ..driver import EnvMissing
 from ..sandbox import REPO, claude_home
 from . import CaseContext, case
 from .sessionctl_park import PY, run
-from .sideeffect_lib import control_dir, ledger_names, new_run_tokens, plain_env, unclosed_ledgers
+from .sideeffect_lib import (
+    batch_ledgers,
+    control_dir,
+    ledger_names,
+    new_run_tokens,
+    plain_env,
+    unclosed_ledgers,
+)
 
 _RV = [PY, str(REPO / "tools" / "realverify.py")]
 LEDGER_MD = REPO / "docs" / "06_quality" / "RealVerify_Result_Ledger.md"
+#: `run --all`（非 long）牆鐘上限。帳上逐案秒數加總 2026-12-22 已約 13,600 秒（221／252 案有紀錄），原 14,400 秒會在跑完前
+#: 逾時、子案例的沙盒與排程成為孤兒；取兩倍餘裕。
+RUN_ALL_TIMEOUT_S = 28_800
+
+
+def _rows_running_sideeffect(appended: str) -> list[str]:
+    """本批新增帳列中「真的跑了 sideeffect 家族」者：看選取欄與執行案例欄，不拿整列子字串比（別的案例的證據文字
+    本來就可能出現 `sideeffect_refused` 之類字樣）。"""
+    bad = []
+    for line in appended.splitlines():
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line)]
+        if len(cells) < 10:
+            continue
+        ran = cells[8].split("；略過：")[0]
+        if "sideeffect" in cells[2] or cells[2].startswith("RV-SE") or any(i.startswith("RV-SE") for i in ran.split(",")):
+            bad.append(f"{cells[2]} {ran[:80]}")
+    return bad
 
 
 def _child(*args: str, timeout: int):
@@ -41,7 +65,7 @@ def _batch_leak_check(ctx: CaseContext, label: str, out: str, before_snap: dict,
     last = [ln for ln in out.splitlines() if ln.startswith("REALVERIFY_VERDICT=")]
     ctx.check(bool(last) and "reason=leak" not in last[-1] and "reason=orphans" not in last[-1], f"{label}：判決不得因 leak／orphans 失敗：{last[-1:]}")
     ctx.check(before_snap["claude_json"] == after["claude_json"] == _claude_json_keys(), f"{label}：~/.claude.json 鍵名集合前後應相同")
-    bad = unclosed_ledgers(ledger_names() - before_ledgers)
+    bad = unclosed_ledgers(batch_ledgers(before_ledgers))
     ctx.check(not bad, f"{label}：本批所有帳檔都應 closed：{bad}")
     ctx.evidence(f"{label}：diff 含字樣項 0（總差異 {len(items)} 項為並行噪音）、本批 {len(toks)} 個字樣、帳檔全 closed、claude.json 鍵名不變、判決 {last[-1][:90] if last else '?'}")
 
@@ -56,13 +80,14 @@ def rv_se03(ctx: CaseContext) -> None:
     b, a = d / "before.json", d / "after.json"
     ctx.check(_child("snapshot", "--out", str(b), timeout=300).returncode == 0, "snapshot --out(before) 失敗")
     before_snap = snapshot.load(b)
-    r = _child("run", "--all", timeout=14_400)
+    r = _child("run", "--all", timeout=RUN_ALL_TIMEOUT_S)
     out = r.stdout + r.stderr
     ctx.check(_child("snapshot", "--out", str(a), timeout=300).returncode == 0, "snapshot --out(after) 失敗")
     ids = re.findall(r"^\[(?:PASS|FAIL|ENV )\s*\] (RV-[A-Za-z0-9\-]+)", out, flags=re.M)
     ctx.check(bool(ids) and not [i for i in ids if i.startswith("RV-SE")], f"`run --all` 的案例清單不得含 RV-SE*（D-19）：{[i for i in ids if i.startswith('RV-SE')]}")
     ledger1 = LEDGER_MD.read_text(encoding="utf-8") if LEDGER_MD.is_file() else ""
-    ctx.check("sideeffect" not in ledger1[len(ledger0):] and "RV-SE" not in ledger1[len(ledger0):], "結果帳本批不得有 sideeffect／sideeffect_selftest 列")
+    bad_rows = _rows_running_sideeffect(ledger1[len(ledger0):])
+    ctx.check(not bad_rows, f"結果帳本批不得有 sideeffect／sideeffect_selftest 列：{bad_rows[:3]}")
     _batch_leak_check(ctx, "run --all", out, before_snap, before_ledgers)
     ctx.evidence(f"run --all rc={r.returncode}：{len(ids)} 案；" + (re.findall(r"^REALVERIFY_VERDICT=.*$", out, flags=re.M) or ["?"])[-1][:200])
     if r.returncode != 0:

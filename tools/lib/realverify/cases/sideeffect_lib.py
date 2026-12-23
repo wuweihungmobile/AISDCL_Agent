@@ -265,6 +265,23 @@ def task_xml(name: str) -> str:
     return out if rc == 0 else ""
 
 
+TASK_PENDING = (267009, 267011)  # SCHED_S_TASK_RUNNING／SCHED_S_TASK_HAS_NOT_RUN
+
+
+def fire_now(ctx: CaseContext, name: str, timeout_s: float = 240.0) -> None:
+    """請排程器現在就跑這支工作（同一個排程環境與引數），等它跑完（自拆或結果碼不再是執行中）。"""
+    ctx.check(get_task(name) is not None, f"要觸發的工作不存在：{name}")
+    rc, out = ps(f"Start-ScheduledTask -TaskName '{name}'")
+    ctx.check(rc == 0, f"Start-ScheduledTask {name} 失敗 rc={rc} {out[:200]}")
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end:
+        res = task_result(name)
+        if res is None or (res["result"] not in TASK_PENDING and res["state"] != "Running"):
+            return
+        time.sleep(2)
+    ctx.check(False, f"工作 {name} {timeout_s:.0f}s 內沒有跑完：{task_result(name)}")
+
+
 def wait_gone(names_: list[str], timeout_s: float, step: float = 3.0) -> list[str]:
     """等這些排程都消失（job 自拆）；回仍在者。"""
     t0 = time.monotonic()
@@ -428,10 +445,21 @@ def ledger_names() -> set[str]:
     return {p.name for p in leases.LEASE_DIR.glob("*.jsonl")} if leases.LEASE_DIR.is_dir() else set()
 
 
+def batch_ledgers(before: set[str]) -> set[str]:
+    """`before` 之後新出現、且主人行程已結束的帳檔＝本批。同機別的視窗正在跑的 run（主人仍活）不是本批：
+    本案例的子 runner 在比對時都已結束。"""
+    out = set()
+    for name in ledger_names() - before:
+        rows = leases.read_rows(leases.LEASE_DIR / name)
+        if not rows or leases.owner_verdict(rows[-1], now()) != "alive":
+            out.add(name)
+    return out
+
+
 def new_run_tokens(before: set[str]) -> list[str]:
-    """`before` 之後新出現的帳檔 ⇒ 本批所有 run 的快照字樣（run_id、沙盒根／家名、sid、逐字稿目錄名）。"""
+    """本批帳檔的快照字樣（run_id、沙盒根／家名、sid、逐字稿目錄名）。"""
     out: list[str] = []
-    for name in sorted(ledger_names() - before):
+    for name in sorted(batch_ledgers(before)):
         out.append(Path(name).stem)
         for row in leases.read_rows(leases.LEASE_DIR / name):
             ident, kind = str(row.get("ident") or ""), row.get("kind")

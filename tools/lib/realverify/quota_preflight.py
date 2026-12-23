@@ -1,7 +1,8 @@
 """realverify 的額度前置檢查與撞牆辨識（REQ-QW-80／81；QuotaWall DES H.3 W11e）。
 
-`imminent(env)`：會燒額度的整批開跑前問一次——QuotaWall 階段 ∈ {nodispatch, close, wall} 或短窗讀數
-≥ 準備門檻 ⇒ 回原因字串；量不到 ⇒ `""`（放行）。階段經 `sessionctl.py quotawall` CLI 取得
+`imminent(env)`：每個會燒額度的案例開跑前問一次——QuotaWall 階段 ∈ {close, wall}、短窗讀數
+≥ 準備門檻、或判決 ∈ {HALT_WEEKLY, PARK, WAIT_RESET} ⇒ 回原因字串（`nodispatch`＝不派新代理，
+在飛照跑，不擋案例）；量不到 ⇒ `""`（放行）。階段經 `sessionctl.py quotawall` CLI 取得
 （套件邊界：本套件不 import `lib.sessionctl`）。
 `wall_reason(text, since)`：`claude` 失敗時判是不是撞額度——輸出帶 harness 撞牆字樣（辨識沿用
 `quota_limits`，母體＝真逐字稿，見該檔 `_LIMIT_HINT_RE` 上方註解），或本機 halt 標記晚於開跑。
@@ -25,7 +26,9 @@ import quota_gate  # noqa: E402
 import quota_limits  # noqa: E402
 import quota_policy  # noqa: E402
 
-BLOCK_STAGES = ("nodispatch", "close", "wall")
+BLOCK_STAGES = ("close", "wall")
+BLOCK_VERDICTS = ("HALT_WEEKLY", "PARK", "WAIT_RESET")
+_VERDICT_RE = re.compile(r"^QUOTA_VERDICT=(\S+)", re.M)
 WALL_PREFIX = "you've hit your"  # 全部撞牆通知的共同前綴（quota_limits 實測母體）
 _PLAN_RE = re.compile(r"^QUOTAWALL_PLAN=(.*)$", re.M)
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -47,6 +50,9 @@ def imminent(env: dict | None = None) -> str:
         stage = plan.get("stage", "none")
         if stage in BLOCK_STAGES:
             return f"stage={stage}"
+        verdict = _VERDICT_RE.findall(r.stdout)
+        if verdict and verdict[-1] in BLOCK_VERDICTS:  # 週軸不在 R 裡，只有判決看得到
+            return f"verdict={verdict[-1]}"
         if "R" in plan:
             pct = 100.0 - float(plan["R"])
             # env.shared／.env 檔案層當預設、呼叫端覆寫

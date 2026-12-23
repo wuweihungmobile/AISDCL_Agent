@@ -622,7 +622,7 @@ class PlannerWiringTest(_Fence, unittest.TestCase):
         planner, seen = self.planner, {}
         with mock.patch.object(planner.sched_isolation, "tick_gate", return_value=None), \
                 mock.patch.object(planner.sessionctl_takeover, "on_patrol",
-                                  side_effect=lambda sid, _log: seen.setdefault("takeover", sid)), \
+                                  side_effect=lambda s, _, **_k: seen.setdefault("takeover", s)), \
                 mock.patch.object(parkearly.park, "read_marker",
                                   side_effect=lambda sid: seen.setdefault("probe", sid) and None), \
                 mock.patch.object(planner, "append_log", side_effect=RuntimeError("stop")):

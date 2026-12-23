@@ -9,13 +9,25 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
 
 from lib import endurance_env
 
-from . import backlog, drive, driver_run, evidence, helm, liveness, scan, schedcache, verbs_ci
+from . import (
+    backlog,
+    drive,
+    driver_run,
+    evidence,
+    helm,
+    liveness,
+    scan,
+    schedcache,
+    throttle,
+    verbs_ci,
+)
 from . import fold as fold_mod
 from . import ledger as oi_ledger
 from . import params as oi_params
@@ -213,9 +225,19 @@ def _do_check(a, params, now) -> int:
     if item["state"] == "closed":
         sys.stdout.write(f"OPENITEMS_CHECK id={a.id} result=closed\n")
         return 0
+    if a.run and "realverify" in (item.get("check") or {}):
+        now = _run_case(item["check"]["realverify"])  # 只產帳列；通過與否仍由下面讀帳判
     ok, why = evidence.run_check(item, a.root, now)
     sys.stdout.write(f"OPENITEMS_CHECK id={a.id} result={'pass' if ok else 'fail'} {why}\n")
     return 0 if ok else 1
+
+
+def _run_case(case: str) -> datetime:
+    """`check --run`：realverify 項目的驗收要先真跑案例才有帳列可判（舵手引擎的 evaluator 用）。"""
+    long = ["--long"] if evidence.case_kind(case) in ("long", "soak") else []
+    subprocess.run([throttle.console_python(), str(_REPO / "tools" / "realverify.py"), "run",
+                    "--case", case, *long], cwd=str(_REPO), check=False)
+    return datetime.now().astimezone()
 
 
 def _do_drive(a, params, now) -> int:
@@ -334,6 +356,7 @@ def _parser() -> argparse.ArgumentParser:
     ls.add_argument("--verify", action="store_true", help="先做一次批次排程列舉並刷新快取")
     ck = sub.add_parser("check", help="評估 check（--id）或帳本體檢")
     ck.add_argument("--id")
+    ck.add_argument("--run", action="store_true", help="realverify 項目先真跑案例再判")
     sc = sub.add_parser("scan", help="掃待驗標記是否帶 OI id（唯讀）；--stale-pass 才會開列")
     sc.add_argument("--stale-pass", action="store_true", dest="stale_pass")
     dv = sub.add_parser("drive", help="替 auto／observe 項目掛一次性排程驅動器（回讀憑證）")

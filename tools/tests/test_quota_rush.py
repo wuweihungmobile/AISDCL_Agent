@@ -429,7 +429,7 @@ class StaticLocksTest(unittest.TestCase):
             "tools/lib/quota_gate.py": (2, 2),
             "tools/lib/quota_boot_check.py": (1, 0),
             "tools/lib/resume_route.py": (1, 0),
-            "tools/lib/realverify/quota_preflight.py": (1, 0),  # 整批開跑前置檢查（REQ-QW-80）
+            "tools/lib/realverify/quota_preflight.py": (1, 0),  # 逐案開跑前置檢查（REQ-QW-80）
             "tools/lib/sessionctl/park.py": (1, 0),
             # WP-QV：判決家（compose 缺省 env＝policy_env()；pace_report 先取 policy_env()）
             "tools/lib/sessionctl/ruling_io.py": (0, 2),

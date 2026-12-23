@@ -361,7 +361,7 @@
 | REQ-QW-77 | （W11d③）事件文案依來源分開：原始讀數觸發「短窗原始讀數 N% 已達 prepare」；計畫階段觸發「額度牆判 nodispatch／close（R=…、L=…；ping_pp 來源=…）」；原始讀數未達 prepare 時不得出現「原始讀數已達」 | H.3 W11d | W11d 【r10 註記：被 QVD 取代或收窄，以 §9.1 為準】 |
 | REQ-QW-78 | （W11b 前半）`quota_messages.pace_line` 在 gate 軸最高帶 ≠ binding 帶時標題補 `｜短窗=<band> five_hour <pct>% 剩 <N> 分`；相同不補；`_binding_key` 行為（含平手取剩餘分鐘較長）不變 | H.3 W11b | W11b |
 | REQ-QW-79 | （W11b 後半，排 W6 後）`--pace` 加一行 `QUOTAWALL_PLAN=…`，由 planner 呼叫 `sessionctl.quotawall.plan_lines`；`quota_gate` 不 import `sessionctl`；量不到不印不報錯 | H.3 W11b | W11b（W6 後） 【r10 註記：被 QVD 取代或收窄，以 §9.1 為準】 |
-| REQ-QW-80 | （W11e①）`Case.spends_quota`：本批含此類案例且 `stage∈{nodispatch,close,wall}` 或短窗原始讀數 ≥ prepare ⇒ 整批判 env `QUOTA-PREFLIGHT`、零 claude 行程；量不到放行 | H.3 W11e | W11e |
+| REQ-QW-80 | （W11e①）`Case.spends_quota`：每個此類案例開跑前判一次：`stage∈{close,wall}`、短窗原始讀數 ≥ prepare 或判決 ∈{HALT_WEEKLY,PARK,WAIT_RESET} ⇒ 該案判 env `QUOTA-PREFLIGHT`、零 claude 行程；其餘案例照跑；`nodispatch` 不擋（跑到一半撞牆由 REQ-QW-81 判 env）；量不到放行 | H.3 W11e | W11e |
 | REQ-QW-81 | （W11e②）`driver.run_claude` rc≠0 或逾時，且（輸出含 harness 撞額度字樣〔重用既有辨識、實查後寫入，不得猜〕或 halt 標記晚於案例開跑）⇒ `EnvMissing("quota-wall")` 判 env；`AssertionError` 仍判 fail；無字樣且 halt 標記早於開跑 ⇒ 維持 fail | H.3 W11e | W11e |
 
 ### 8.2 AT（縫同 §3；加 `ROS`＝假 roster 快照〔在飛代理／背景 claude 行程數與區間內活動〕、`DRV`＝假 `run_claude` 結果）
@@ -378,7 +378,7 @@
 | AT-QW-91 | 77 | 事件文案：①stage＝nodispatch、原始讀數 47；②原始讀數 90、stage＝free；③原始讀數 90 且 stage＝close | ① 文案含「額度牆判 nodispatch」「R=」「L=」「ping_pp 來源=」，**不含**「原始讀數已達」；② 含「短窗原始讀數 90% 已達 prepare」、不含「額度牆判」；③ 兩句並陳 【r10 註記：測試已依 QVD 改斷言，見 §9.1】 |
 | AT-QW-92 | 78 | `pace_line`：①five_hour 80% converge 剩 38 分＋seven_day 58% notice（平手取 seven_day 為 binding）；②five_hour 即 binding；③five_hour 低於 binding 帶；④`_binding_key` 回歸：同 ①餵 `_binding_key`、平手結果與 r8 相同 | ① 標題含 `短窗=converge five_hour 80% 剩 38 分`；②③ 不補；④ binding 仍為 seven_day（不改規則） |
 | AT-QW-93 | 79 | 沙盒快取＝10:00:02 讀數（80／58，reset 10:40）；planner `--pace`；AST 掃 `tools/lib/quota_gate*`；量不到 | 輸出含 `短窗=converge five_hour` 與 `QUOTAWALL_PLAN=` 一行；`quota_gate` 無 `sessionctl` import；量不到 ⇒ 不印該行、rc 不變 【r10 註記：測試已依 QVD 改斷言，見 §9.1】 |
-| AT-QW-94 | 80 | `Q` 與假 runner：①含 `spends_quota` 案例＋stage close；②同批但 stage free、讀數 60；③無 `spends_quota` 案例＋stage close；④含 `spends_quota`＋原始讀數 ≥ prepare；⑤量不到 | ①④ 整批 env `QUOTA-PREFLIGHT`、`run_claude` 呼叫 0 次；②③⑤ 照跑 |
+| AT-QW-94 | 80 | `Q` 與假 runner：①含 `spends_quota` 案例＋stage close；②同批但 stage free、讀數 60；③無 `spends_quota` 案例＋stage close；④含 `spends_quota`＋原始讀數 ≥ prepare；⑤量不到 | ①④ 該案 env `QUOTA-PREFLIGHT`、`run_claude` 呼叫 0 次；②③⑤ 照跑 |
 | AT-QW-95 | 81 | `DRV` 結果：①rc＝-9＋輸出含撞額度字樣；②rc＝1、無字樣、halt 標記時間 > 案例開跑；③rc＝1、無字樣、halt 標記早於開跑；④rc＝0 但案例 `AssertionError`；⑤逾時＋無字樣＋halt 標記晚於開跑 | ①②⑤ `EnvMissing("quota-wall")`、結果 env；③④ 判 fail（真缺陷不被吞） |
 | AT-QW-96 | 70、75 | 12:20 事故回歸：半成品式「污染樣本＋hook 接線」組合在**新規則下**重放 12:20 payload（短窗 54%、保溫帳 `[6.0]`、agents＝1） | rc 0 放行（污染樣本不得使 54% 讀數被擋）；同輸入下把乾淨門檻拿掉（突變）⇒ rc 2。「半成品不得留在運作路徑」是流程規則（DES H.2-3），無機械測試，不宣稱有 【r10 註記：測試已依 QVD 改斷言，見 §9.1】 |
 
@@ -389,7 +389,7 @@
 | E2E-QW-32（RV-QW32） | 70、72、78 | **10:02 重放**：seq 869 時刻快照（讀數 80、reset 10:40、D＝38；背景 `RV-SE11` 真 claude 行程以替身 `sleep` 行程偽裝成 claude 身分；Q3 是待派者、由 `AGENT_EST` 承擔，**N 釘死＝1**〔QA W13 P2-1〕；QA 自算 L＝25.25 ≥ R＝20）；(a) planner `--pace` 標題；(b) 真 hook 餵主控 `Agent` payload | (a) 標題含 `短窗=converge five_hour 80% 剩 38 分`（W11b）；(b) W11c① 上線後 rc 2、stage＝nodispatch 或 close、訊息含「續派理由」（W11c① 前此半段記 ENV-NOT-YET，不得宣稱 PASS） 【r10：期望已改寫，以 §9.2 的改寫列為準】 |
 | E2E-QW-33（RV-QW33） | 73、74 | 真 keepwarm 行程（`--min 1`、縮時）兩次 ping 之間以替身在飛子代理（沙盒 `claude -p` 長回合）跑；接著再無在飛區間補兩筆乾淨、再一筆離群；讀 `kw_ledger` 與 `autosdd_session_switch.jsonl` | 在飛區間 Δ 不入帳（`clean=false`）；乾淨 < 3 筆時 `plan` 的 ping_pp 來源非 `measured`；≥3 筆乾淨且合理時採用；離群時痕跡 `ping_cost_outlier` |
 | E2E-QW-34（RV-QW34） | 75、76、77 | 真 watch 行程＋沙盒快取依序 64→80→88（reset 固定）；中途加掛一支在飛子代理 | 64 時不誤報 close；80 時計畫序列／原始序列各自觸發且文案各依來源；88 跨 prepare 觸發；N 增加且 stage ≥ nodispatch 時再觸發一次；末行 `WATCH_VERDICT=` 保持 rc 0（DEF-200-622） 【r10：期望已改寫，以 §9.2 的改寫列為準】 |
-| E2E-QW-35（RV-QW35） | 80、81 | `realverify run` 於沙盒：(a) 預設 stage＝close 的沙盒快取＋含 `spends_quota` 案例 ⇒ 整批；(b) 假 `claude` 替身輸出實查後的撞額度字樣且 rc≠0 ⇒ 單案；(c) 假 `claude` 無字樣、halt 標記早於開跑、rc≠0 | (a) env `QUOTA-PREFLIGHT`、替身被呼叫 0 次；(b) 判 env；(c) 判 fail；字樣取自證據檔（OI-g 未結則 (b) 的字樣分支標 ENV-PENDING、halt 標記分支照跑） |
+| E2E-QW-35（RV-QW35） | 80、81 | `realverify run` 於沙盒：(a) 預設 stage＝close 的沙盒快取＋含 `spends_quota` 案例 ⇒ 該案；(b) 假 `claude` 替身輸出實查後的撞額度字樣且 rc≠0 ⇒ 單案；(c) 假 `claude` 無字樣、halt 標記早於開跑、rc≠0 | (a) env `QUOTA-PREFLIGHT`、替身被呼叫 0 次；(b) 判 env；(c) 判 fail；字樣取自證據檔（OI-g 未結則 (b) 的字樣分支標 ENV-PENDING、halt 標記分支照跑） |
 | E2E-QW-36（RV-QW36） | 78、79 | 沙盒 `~/.autosdd` 快取＝10:00:02 讀數；真跑 `python tools/session_resume_planner.py --pace`（W6 後含 QW 行） | 標題含 converge＋five_hour；QW 行在 W6 之後出現且量不到時不出；rc 與 r8 相同 【r10：期望已改寫，以 §9.2 的改寫列為準】 |
 
 ### 8.4 MU（每條必須讓指定測試轉紅）
@@ -462,6 +462,9 @@ REQ-QW-76 括號內 2026-12-06 的就地改字（Architect 報告 §5-3）**接�
 | `E2E-QW-32′`（RV-QW32；只改 (b)，(a) 照 §8.3） | 70′、72、78 | (b) 真 `context_budget_guard.py` PreToolUse 餵主控 `Agent` payload（seq 869 快照、N 釘死＝1）；同一 payload 另餵真 `sessionctl_guard.py` | `context_budget_guard` rc 2；stderr 含 `QUOTA_VERDICT=`，動作 ∈ {NODISPATCH（計畫 nodispatch）, WAIT_RESET（計畫 close 且 D＝38 ≤ 等待上限）}；不含「續派理由」；`sessionctl_guard` rc 0。§8.3 的「W11c① 前 ENV-NOT-YET」改為：§9.7-1 的接線缺口修好前本半段判 **FAIL**（不是 ENV：QVD C1 規定同 commit 改齊，接線缺席是實作缺口，不是上線序） |
 | `E2E-QW-34′`（RV-QW34） | 75′、76、77′ | 真 watch（`--poll-sec 2`）；c ≤ 23 萬、reset 固定在 now＋120 分（> 等待上限）：①讀數 prepare−21（64）、N＝0；②讀數 prepare−5（80）、N＝0；③加掛 1 支在飛子代理（roster 可見）、讀數不變；④讀數 prepare＋3（88）；⑤再加掛 1 支（N 1→2）；⑥重掛 watch、讀數與 N 不變 | ①② 判決 CONTINUE、無事件（② 是 E2 修正點：原始讀數未達 prepare 不得出現任何「已達 prepare」字樣）；③ 計畫 nodispatch（`burn_live` 抬高 L）⇒ `action=NODISPATCH` 觸發一次；④ `action=PARK` 升級觸發一次；⑤ N 增加且動作 ≥ NODISPATCH ⇒ 再觸發一次；⑥ 不觸發；每次事件文案＝判決行（一句、無兩句並陳）、末行 `WATCH_VERDICT=quota action=… vid=… expires_at=…`、rc 0（DEF-200-622）；閂鎖檔 schema `autosdd.watch.quota/3`、列含 `acct` |
 | `E2E-QW-36′`（RV-QW36） | 78、79′ | 同 §8.3：沙盒快取＝10:00:02 讀數，真跑 `python tools/session_resume_planner.py --pace`；另一輪無快取＋`AUTOSDD_UNATTENDED=1`（量不到） | 判決區塊首行（`endurance_env.unattended_outcome_banner()` 若有輸出則在其後）以 `QUOTA_VERDICT=` 起首；輸出含 `短窗=converge five_hour 80%`（REQ-QW-78）；恰一行 `QUOTAWALL_PLAN=` 且不在判決區塊首行；量不到輪無 `QUOTAWALL_PLAN=`、無 Traceback；兩輪 rc 0 |
+| `E2E-QW-06′`（RV-QW06） | 22、23、27 | 同 §4，但沙盒設 `AUTOSDD_KEEPWARM_MINUTES=15`、讀數 96、reset＝now＋20 分、真 `keepwarm --min 3 --idle-min 4`；重掛直到 `resume` | 各臂以實際錨點重算：距 reset > 15 分 ⇒ `mode=chain`、`k` 依 DES §3、該臂 ≤ max(--min, --idle-min) 分（容 45 秒）且 `ping`；距 reset ≤ 15 分 ⇒ `mode=single`、`target_source=ruling_wait_reset`、`k=0`；`ping` 次數＝chain 臂數（≥1）；末臂 `resume` 且 ≥ reset＋2 分；`resume` 後那次 `-r` 首筆 `cache_read ≥ 0.9×` 上下文 |
+| `E2E-QW-07′`（RV-QW07） | 20、21、22、61(S5)、65 | 同 §4，但 `AUTOSDD_KEEPWARM_MINUTES=15`、(a)～(c) reset＝now＋16 分、`--min 4 --idle-min 5`；(a) 讀數 99（R＝1）、(b) `MIN_CTX` 調高、(c) 讀數 96＋保溫帳預寫 pings＝n* | (a)(b) `mode=single`、`wake_at`＝reset＋2 分、`resume`、付費 ping 0；(c) `mode=chain`、`ping` 後重掛、末跳 `resume`、全程無 `cap`；(d) 照 §4，且主控紀錄須在 park 目標時刻後即寫（park job 於目標＋10 分到點） |
+| `E2E-QW-08′`（RV-QW08） | 25 | 同 §4，但目標＝now＋4 分、凍結起點為目標前 150 秒（涵蓋原「目標前 1 分」窗）、目標後 3 分恢復 | 凍結末刻仍無判決；恢復後 ≤65 秒結束、`resume`；整機睡眠變體未 opt-in ⇒ ENV |
 
 #### 9.2.1 共通對齊條：依賴計畫 `close` 觸發 Stop 推回的 E2E
 
@@ -476,6 +479,8 @@ E2E-QW-04(a)(c)(f)、E2E-QW-05、E2E-QW-16、E2E-QW-29(d) 的期望依賴 `qw_ve
 | `MU-QW-57′` | 閂鎖改回兩序列（原始讀數、計畫各自閂鎖） | `tools/tests/test_sessionctl_watch.py::QuotaSeriesLatchTests::test_at_qw_89_the_two_series_latch_independently`；E2E-QW-34′⑥ |
 | `MU-QW-59′` | watch 事件文案改回依來源分開的兩句，或寫死「原始讀數已達 prepare」 | `tools/tests/test_sessionctl_watch.py` 的 AT-QW-91 改寫兩格；E2E-QW-34′③ |
 | `MU-QW-62′` | `--pace` 的 QW 行缺席、`quota_gate` import `sessionctl`，或判決區塊首行不是 `QUOTA_VERDICT=` | AT-QW-93（`tools/tests/test_pace_quotawall_line_w11b2.py`）；`tools/tests/test_sessionctl_qv.py::ConsumerTest::test_consumers_print_verdict_first`；E2E-QW-36′ |
+
+**MU-QW-17 的可辨性（2026-12-23 增補，RV-QW08 真跑）**：§9／§4 的突變表列 `MU-QW-17`（輪詢改單次 `sleep(due−now)`）必紅於 E2E-QW-08。Windows 上行程凍結期間等待計時器照走：實測 `time.sleep(30)` 於第 3 秒 `NtSuspendProcess`、凍 45 秒，恢復後 0.0 秒結束。故行程凍結主案**抓不到** MU-QW-17；只有整機睡眠變體（opt-in）可能抓得到。建議改列：`MU-QW-17` 必紅＝AT-QW-26；E2E-QW-08 常態半對應的突變改為「時鐘改用已睡秒數累計」。
 
 ### 9.4 決策 A：coverage 母體收 REQ-QW 與 REQ-SE
 
@@ -549,3 +554,31 @@ E2E（RealVerify `quotawall` 家族，皆零 claude token）：
 
 - **E2E-QW-90**（`RV-QW90`）：週 93%、距重置 5 天（端點替身）＋真 Stop hook：對照 50% 仍推「做下一件」；93% 改推 `park --at`、不推下一件；1 分鐘前打過字不推；`--weekly-spend` 出報表。
 - **E2E-QW-91**（`RV-QW91`，真 schtasks）：週 100% 下花額度列 `deferred(quota)`；零 token 列（`RV-PX02`）由沙盒前綴真排程跑完 pass 並入帳，排程撤淨；讓路用盡的升級項由安靜窗口 `requeue`。
+
+## 燒速拆成兩個量（OI-20261223-016、018）
+
+改寫 REQ-QW-72 的 `burn_live＝BURN×N`。兩個量單位不同，不得互代：
+
+- **基礎燒速** `b`（pp／分）：沒有在飛者時整個帳號的燒速。鍵 `AUTOSDD_QUOTAWALL_BURN_PP_PER_MIN` 只指它；未校準 1.0（高於實測 0.557，約等於基礎加一支在飛者 0.92；它只決定收尾偵測窗，方向是早收尾）。
+- **每支代理燒速** `a`（pp／分／支）：每多一支在飛者的增量。程式常數 0.4，不設鍵。
+- `v_of` 用 `b`；`limit_of`＝`V＋AGENT_EST＋a×N×min(D,T_OBS)`（`b` 不乘 N）；讀數過期外推用 `b＋a×N`。
+
+量測依據：2026-12-23 `quota_burn.jsonl`，554 個同短窗區間加權擬合 `0.557＋0.361×N`（`a` 由 0.361 往保守方向進位）。落款重放 1,019 點，判真＝「實際又燒掉的量＋5pp ≥ 剩餘」：舊式誤擋 23、漏擋 1；新式誤擋 6、漏擋 1。判真放寬到＋10pp 時漏擋 22→25。N≥3 僅 6 個區間，高併發是線性外推、未經量測。AT-QW-85 的 `burn_live×min(D,T_OBS)` 改讀 `a×N×min(D,T_OBS)`；AT-QW-88 在校準鍵下 N＝3（R＝53）與 10:02（R＝20、N＝1）由 nodispatch 改為 free，未校準的 10:02（RV-QW32）仍 nodispatch。限制：數值是本帳號方案量得的，換方案要重跑校準；`a` 要改程式常數。
+
+| REQ | 需求（可驗） | AC | 驗收 |
+|---|---|---|---|
+| REQ-QW-97 | 上列兩量分離 | AT-QW-97：空窗（5%、D＝170、N＝4、未校準）⇒ `free`；改鍵只動 `V`、`L−L(N=0)` 不變；預設 1.0／0.4 | `test_sessionctl_quotawall::BurnUnitsTest` |
+| REQ-QW-98 | `--calibrate-quotawall` 依落款 `live` 分離：`b`＝N＝0 區間時間加權平均（n≥8）；`a`＝固定 `b` 對 N≥1 的加權最小平方斜率（n≥8）；不足明說；N≥3 不足 8 個時印出外推聲明；`a` 行不是 `KEY=值` 形（E2E-QW-20 的三行判準不變） | AT-QW-98 | `test_waste_census_wall::CalibrateQuotawallTest` |
+| REQ-QW-99 | 讀價係數按精確版本比對；未列版本取 0.1、stderr 出聲，`--weekly-spend` 列為待辦 | AT-CT-02b／02c | `test_ctxthreshold_coeff::CoefficientTableTest` |
+
+## 12. r12 增補：E2E-QW-19／23／30 期望與載具對齊產品既定行為（2026-12-23；只追加，交主控套用到 TCS-QuotaWall）
+
+> 本節與 §1～§11 衝突處以本節為準；表格第一欄以反引號起首，不計入 §9.8 計數。不新增、不刪除任何編號。
+
+| E2E | 原文 | 改為 | WHY（改後仍抓得到原事故） |
+|---|---|---|---|
+| `E2E-QW-19` | 對真資料 4a45bc75「宣稱已排程但未續上」≥1 | 三件缺一即紅：①事故逐字稿在 reset＋30 分窗內確有 assistant 記錄（22:52 人工續跑）②真資料「未續上」恰為 0 ③把 reset 之後記錄切掉的對照複本（事故當下、無人續跑的樣子）「未續上」≥1。M-K9 的 22:42 failed（`image_not_allowed`）期望不變 | REQ-QW-53 定義＝reset＋30 分內原 sid 與其 fork／FRESH 皆無 assistant 記錄；事故後 10 分鐘有人手動續上，依定義不算。原事故（job 失敗、沒人接）由 M-K9 failed 列與對照複本兩面抓住；普查漏算（③）與誤報（②）都會紅 |
+| `E2E-QW-30` (a)～(d) | 替身 reset＝now＋9 分、`--min 2 --idle-min 3` | reset＝now＋33 分、`--min 4 --idle-min 4`、`AUTOSDD_KEEPWARM_MINUTES=15`（只准下修）、`AUTOSDD_QUOTAWALL_BURN_PP_PER_MIN=1.5`（92% 判 `close`）；期望不變 | 同 §10.1 ①：reset 距今 ≤ 等待上限時判決為 `WAIT_RESET`，只單跳、零 ping，原文載具到不了 chain，(a)～(d) 全部無從觀察。原事故（舊帳 pings 不歸零、chain 啟動即 `cap`、Δ 記 0）需要 chain 在跑才重現 |
+| `E2E-QW-30` (c) | `QUOTAWALL_PLAN`／`KEEPWARM_PLAN` 印 `ping_pp_src=measured`；重掛首行 `ping_pp_eff`＝1 | `ping_pp`／`ping_pp_src=measured`／`calibrated=no` 以同一沙盒當下真跑 `sessionctl quotawall` 的輸出斷言（`ping_pp=1.000`）；`KEEPWARM_PLAN` 首行不帶這兩欄 | 產品只有 `QUOTAWALL_PLAN` 印這兩欄；兩者同一套估值函式與同一本保溫帳。估值停在縮放值 0.5 或被 Δ＝0 拉低時斷言即紅 |
+| `E2E-QW-30` (c) 重掛回合 | T 真實回合複本 | 複本保留回合形狀（tool_use 內容），usage／model 換成沙盒值（c＝150k、haiku） | T 原值 c≈50 萬會使 ping_pp、n* 走另一組數，本案立題是 c 小、ping_pp 0.5；被驗的是回合形狀對保溫帳的影響 |
+| `E2E-QW-23` | keepwarm `resume`，處置為「已有人在續工」 | 以 park job `handoff_spawn_skipped reason=live_driver`（且零 spawn）斷言；keepwarm 只斷言牆內不結束、reset＋2 分 `resume` | 產品 resume 處置句沒有「已有人在續工」字樣；原事故要防的是「有人在續工時又開一個」，由 skip 原因與零 spawn 直接抓 |

@@ -68,7 +68,7 @@ def _status(out: str) -> str:
 
 @case("RV-QW35", "quotawall", refs=("E2E-QW-35", "REQ-QW-80", "REQ-QW-81"), spends_quota=False)
 def rv_qw35(ctx: CaseContext) -> None:
-    """E2E-QW-35：(a) close 讀數＋`spends_quota` 案例 ⇒ 整批 env `QUOTA-PREFLIGHT`、替身 0 次呼叫；(b) 替身印撞額度字樣且 rc≠0 ⇒ env；
+    """E2E-QW-35：(a) close 讀數＋`spends_quota` 案例 ⇒ 該案 env `QUOTA-PREFLIGHT`、替身 0 次呼叫；(b) 替身印撞額度字樣且 rc≠0 ⇒ env；
     (b2) 無字樣、halt 標記晚於開跑 ⇒ env；(c) 無字樣、halt 標記早於開跑 ⇒ fail。"""
     sb = gate_sandbox(ctx, ())
     sb.write_file("tools/lib/realverify/cases/rv_demo_quota.py", DEMO)

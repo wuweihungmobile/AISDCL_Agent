@@ -28,7 +28,7 @@ from lib import sandbox_scope
 
 from .. import leases, sched
 from ..driver import EnvMissing
-from ..sandbox import LOCAL_EXCLUDES, REPO, Sandbox
+from ..sandbox import LOCAL_EXCLUDES, REPO, Sandbox, write_excludes
 from . import CaseContext, case
 
 PY = str(REPO / ".venv" / "Scripts" / "python.exe") if (REPO / ".venv" / "Scripts" / "python.exe").is_file() else sys.executable  # noqa: E501
@@ -103,8 +103,8 @@ def install_tools(sb: Sandbox) -> None:
     shutil.copytree(REPO / "tools", sb.root / "tools", ignore=_COPY_IGNORE)
     shutil.copytree(REPO / ".claude" / "hooks", sb.root / ".claude" / "hooks", ignore=_COPY_IGNORE)  # planner import 需要  # noqa: E501
     shutil.copy2(REPO / ".claude" / "settings.unattended.json", sb.root / ".claude" / "settings.unattended.json")  # noqa: E501
-    ex = sb.root / ".git" / "info" / "exclude"
-    ex.write_text(ex.read_text(encoding="utf-8", errors="replace") + "\n" + _EXCLUDES, encoding="utf-8")  # noqa: E501
+    # worktree 沙盒的 `.git` 是檔案，exclude 住宿主 common-dir（`sb.host`）
+    write_excludes(getattr(sb, "host", None) or sb.root, tuple(_EXCLUDES.splitlines()))
     for args in (["add", "-A"], ["commit", "-q", "-m", "rv sandbox baseline"]):
         subprocess.run(["git", *args], cwd=str(sb.root), check=True, capture_output=True, creationflags=_NOWIN)  # noqa: E501
 

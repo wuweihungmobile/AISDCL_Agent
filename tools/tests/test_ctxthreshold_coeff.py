@@ -11,10 +11,12 @@ from __future__ import annotations
 import io
 import json
 import math
+import os
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -24,12 +26,13 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 import quota_policy as Q  # noqa: E402
 import quota_policy_env  # noqa: E402
 
+from lib import claude_price_weights  # noqa: E402
 from lib.sessionctl import costmodel, keepwarm, longwait, premium, qw_calc  # noqa: E402
-from lib.wastecensus import ctx_line_audit, reader  # noqa: E402
+from lib.wastecensus import ctx_line_audit, reader, weekly_spend  # noqa: E402
 from lib.wastecensus import sections_keep as sk  # noqa: E402
 
 OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5-20261001"
-FABLE, MYTHOS, HAIKU = "claude-fable-5-2", "claude-mythos-5-0", "claude-haiku-5-5"
+FABLE, MYTHOS, HAIKU = "claude-fable-5-2", "claude-mythos-5-1", "claude-haiku-5-5"
 UNKNOWN = "claude-foo-9"
 
 
@@ -58,6 +61,45 @@ class CoefficientTableTest(_Fresh):
     def test_at_ct_02_fable_and_mythos_read_at_two_and_a_half_percent(self) -> None:
         for model in (FABLE, MYTHOS):
             self.assertEqual(costmodel.read_weight(model, 300_000), 0.025)
+
+    def test_at_ct_02b_version_match_is_exact(self) -> None:
+        """OI-20261223-018。WHY：前綴比對把 Fable 5／Mythos 5（10%）算成 5.x 的 2.5%。"""
+        for model in ("claude-fable-5", "claude-mythos-5", "claude-fable-5-20260601",
+                      "claude-fable-5[1m]", "claude-opus-5", "claude-sonnet-5"):
+            with self.subTest(model=model):
+                self.assertEqual(_quiet(costmodel.read_weight, model, 300_000), (0.1, ""))
+        for model in ("claude-fable-5-1[1m]", "Fable 5.2", "claude-mythos-5-2-20261001"):
+            self.assertEqual(costmodel.read_weight(model, 1), 0.025, model)
+
+    def test_at_ct_02c_a_newer_version_is_unknown_not_silently_matched(self) -> None:
+        """WHY：下一個新版本出現時要看得見，不得沿用舊版係數或靜默退回 0.1。"""
+        got, err = _quiet(costmodel.read_weight, "claude-opus-5-7", 300_000)
+        self.assertEqual(got, 0.1)
+        self.assertIn("claude-opus-5-7", err)
+        self.assertEqual([claude_price_weights.is_known_model(m) for m in (
+            "claude-opus-5-7", "claude-opus-5-6", "claude-fable-5", "claude-3-5-sonnet-20241022",
+            "<synthetic>")], [False, True, True, True, True])
+
+    def test_weekly_spend_lists_models_missing_from_the_table(self) -> None:
+        """WHY：真逐字稿出現未知版本時要成為看得見的待辦（仍按家族價計入）。"""
+        rows = [json.dumps({"timestamp": "2027-01-15T08:00:00+00:00", "requestId": m,
+                            "message": {"id": m, "model": m, "usage": {"input_tokens": 9}}})
+                for m in ("claude-opus-5-7", "claude-opus-5-6")]
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "s.jsonl").write_text("\n".join(rows) + "\n", encoding="utf-8")
+            os.utime(base / "s.jsonl", (1800000000.0, 1800000000.0))  # 2027-01-15＝週期內
+            burn = base / "burn.txt"
+            burn.write_text(json.dumps({
+                "ts": "2027-01-15T08:00:00+00:00", "pct": {"weekly_all": 10},
+                "resets_at": {"weekly_all": "2027-01-18T08:00:00+00:00"}}), encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf), redirect_stderr(io.StringIO()):
+                weekly_spend.run(base, burn, datetime.fromisoformat("2027-01-15T09:00:00+00:00"),
+                                 99.0, {})
+        line = next(x for x in buf.getvalue().splitlines() if "待辦" in x)
+        self.assertIn("claude-opus-5-7", line)
+        self.assertNotIn("claude-opus-5-6", line)
 
     def test_at_ct_03_haiku_tier_multiplies_above_100k(self) -> None:
         low, high = 100_000, 100_001

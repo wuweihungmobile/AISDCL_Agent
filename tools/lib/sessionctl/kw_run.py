@@ -77,6 +77,9 @@ def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sl
                         read_quota=read_quota, refresh=refresh)
     if why and car.periodic:  # no_usage／small_ctx 且沒有目標：沒有東西值得等
         return finish("skip", f"reason={why}", f"不掛保溫（{why}）", reason=why)
+    wall = getattr(car.plan, "wall", None) or {}
+    if wall.get("wall"):  # E2E-QW-02／AT-QW-09：牆來源（cut／synthetic／quota）落痕跡
+        switch.trace("keepwarm_wall", sid=sid, source=wall.get("source"))
     row, star = kw_ledger.load_ledger(sid, transcript), keepwarm.n_star(ctx, model)
     if car.periodic and row["pings"] >= star:
         return finish("cap", f"k={star}", f"保溫帳已達上限 {star} 次", k=star, n_star=star)

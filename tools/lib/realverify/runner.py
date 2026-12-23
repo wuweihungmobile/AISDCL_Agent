@@ -145,12 +145,13 @@ def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_
         print("REALVERIFY_VERDICT=fail reason=orphans n=0 fail=['orphans']")
         return refuse
     batch_before = _take()
-    # REQ-QW-80：本批含會燒額度的案例且牆在眼前 ⇒ 整批判 env、零 claude 行程（量不到放行）
-    wall = quota_preflight.imminent() if any(c.spends_quota for c in cases) else ""
-    if wall:
-        outs = [Outcome(c.id, "env", f"QUOTA-PREFLIGHT {wall}") for c in cases]
-    else:
-        outs = [run_case(c) for c in cases]
+    # REQ-QW-80：會燒額度的案例逐案開跑前問一次，牆在眼前 ⇒ 該案判 env、零 claude 行程；
+    # 不燒額度的照跑（量不到放行）
+    outs, wall = [], ""
+    for c in cases:
+        why = quota_preflight.imminent() if c.spends_quota else ""
+        wall = wall or why
+        outs.append(Outcome(c.id, "env", f"QUOTA-PREFLIGHT {why}") if why else run_case(c))
     # 本批結束：收帳（依帳判斷，不動別的視窗〔主人存活〕的合法排程）；含真 schtasks 案例才額外掃殘
     uses_sched = any(c.uses_sched for c in cases)
     # 收帳（寫 closed）不論案例用不用排程都要做，否則不碰排程的家族（watch／keepwarm）帳不 closed

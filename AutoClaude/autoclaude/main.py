@@ -38,6 +38,7 @@ from .execution.boot_self_check import (
 )
 from .execution.evaluator import _UNATTENDED_ENV
 from .execution.run_summary import RunSummaryRecorder, show_last_run_summary
+from .infra.adapters.dry_run_executor import DryRunExecutor
 from .infra.adapters.minimax_brain import MinimaxBrainAdapter
 from .infra.adapters.pty_executor import PtyExecutor
 from .infra.adapters.shell_evaluator import ShellEvaluator
@@ -100,6 +101,15 @@ def build_executor(cfg, hotkey=None, logger=None):
     return PtyExecutor(cfg.claude, cfg.loop, log_dir=cfg.log_dir, hotkey=hotkey)
 
 
+def build_dry_run_executor(playbook_path: str) -> DryRunExecutor:
+    """`--dry-run`：不啟動 claude，各步輸出由它自己的 `expected_output_regex` 合成。"""
+    with open(playbook_path, encoding="utf-8") as f:
+        tasks = yaml.safe_load(f)["tasks"]
+    return DryRunExecutor({
+        t["step_id"]: DryRunExecutor.keyword_from_regex(t.get("expected_output_regex"))
+        for t in tasks})
+
+
 def _stdin_is_tty() -> bool:
     """stdin 後面真的有人在終端機前（POSIX＝isatty()；Windows 另要求它是真 console）。"""
     try:
@@ -160,7 +170,7 @@ def register_global_hotkey(hotkey, logger: logging.Logger) -> bool:
 #    守衛會被整個關掉，比沒有守衛更糟。本輪只交付 R-6.2-2 的另一半（loud 一次＋自檢輸出
 #    印出「本次以 DRY_RUN 執行」與確認方式）；「DRY_RUN 真的不動作」那一半仍未接電。
 def run_boot_self_check(cfg, *, state_repo, playbook_path: str, quota_meter,
-                        logger: logging.Logger) -> int:
+                        logger: logging.Logger, preview: bool = False) -> int:
     """§6.2 開機自檢。回 0＝可以啟動；非 0＝呼叫端須以此值退出（不變式 11~13 有違反）。"""
     # 「DRAINING 以上只登記不重排」要的是**啟動當下**的帶位（R-6.2-1 末段）。
     read_pace = getattr(quota_meter, "read_pace", None)
@@ -200,7 +210,7 @@ def run_boot_self_check(cfg, *, state_repo, playbook_path: str, quota_meter,
         estimate_bytes=estimate_freeze_bytes(
             [Path.cwd()], state_bytes=state_bytes,
             retain_versions=STATE_RETAIN_VERSIONS),
-        cleanup=lambda: cleanup_merged_worktrees(Path.cwd(), dry_run=dry_run),
+        cleanup=lambda: cleanup_merged_worktrees(Path.cwd(), dry_run=dry_run or preview),
         notifier=lambda msg: notify(
             "AutoClaude — 開機自檢", msg, enabled=cfg.notification.enabled),
         # PRD §6.1 不變式 8：bypass 權限只准「容器＋ALLOW_PERMISSION_BYPASS=true」，違反即拒絕啟動。
@@ -228,6 +238,11 @@ def main() -> int:
         action="store_true",
         default=False,
         help="忽略現有 checkpoint，從頭開始執行 Playbook",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="不啟動 claude、不呼叫 Brain：步驟輸出合成，evaluator 照跑",
     )
     parser.add_argument(
         "--last-run-summary",
@@ -269,7 +284,9 @@ def main() -> int:
     # 下游三個消費者皆已具 None 守衛：GoalSynthesisPlugin（:55/:157）、
     # EvolutionPlugin（:213）、wiring 簽名本身即 `Any | None = None`。
     minimax = None
-    if api_key:
+    if args.dry_run:
+        logger.info("DRY_RUN：不啟動 claude、不呼叫 Brain（evaluator 照跑）")
+    elif api_key:
         try:
             minimax = MinimaxClient(
                 api_key=api_key,
@@ -298,21 +315,22 @@ def main() -> int:
     # 舊 PlaybookRunner 直連模式已於 W6 拔除（DeprecationWarning 期已結束）。
     # improving_68 W-68-3：執行器後端可切換（預設 pty → 零行為變更；sdk 為 opt-in）。
     # improving_71 DEF-71-001：建構抽至可測的 build_executor()（修 PtyExecutor 接線崩潰）。
-    executor = build_executor(cfg, hotkey=hotkey, logger=logger)
+    executor = (build_dry_run_executor(args.playbook) if args.dry_run
+                else build_executor(cfg, hotkey=hotkey, logger=logger))
     evaluator = ShellEvaluator(cfg.playbook)
     state_repo = build_state_repository(cfg.checkpoint_dir, cfg.storage)
     # R82（ACQ-05）：額度水位量測器建**一個**，開機自檢與 AutoResumeService 共用同一份
     # 讀數來源（各自 new 一個等於同一份知識住兩個家）。
-    quota_meter = build_quota_meter()
+    quota_meter = None if args.dry_run else build_quota_meter()  # DRY_RUN 不花額度、不等重置
     # DEF-200-205：§6.2 開機自檢接上生產啟動路徑；不變式 11~13 有違反即以非零退出碼停機。
     boot_rc = run_boot_self_check(cfg, state_repo=state_repo, playbook_path=args.playbook,
-                                  quota_meter=quota_meter, logger=logger)
+                                  quota_meter=quota_meter, logger=logger, preview=args.dry_run)
     if boot_rc:
         return boot_rc
     # DEF-01-008：flag-gated brain 注入。預設 enable_kernel_brain=False → brain=None，
     # 維持既有 production 行為（無 Minimax 逐步 correction、SddGovernance escalation 諮詢
     # 不啟用），零退化。顯式啟用後死碼轉為可達能力（行為差異見 improving_03 §2.1）。
-    brain = MinimaxBrainAdapter(minimax) if cfg.minimax.enable_kernel_brain else None
+    brain = MinimaxBrainAdapter(minimax) if cfg.minimax.enable_kernel_brain and minimax else None
     kernel = build_kernel(cfg, executor=executor, evaluator=evaluator,
                           hotkey=hotkey, minimax_client=minimax, brain=brain,
                           state_repository=state_repo)

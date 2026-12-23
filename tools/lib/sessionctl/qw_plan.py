@@ -170,11 +170,11 @@ def plan(sid: str, transcript, env, now: datetime, *, read_quota=None, refresh=N
         r = max(0.0, 100.0 - pct)
         age = None if reading.age is None else int(reading.age)
         if reading.stale:
-            r = qw_wall.extrapolate(r, reading.age, burn)
+            r = qw_wall.extrapolate(r, reading.age, qw_calc.account_burn(burn, n_live))
         d_min = (reset - now.timestamp()) / 60.0
         k = qw_calc.k_of(d_min, ctx, env)
         v = qw_calc.v_of(k, pp, burn)
-        limit = qw_calc.limit_of(v, agent, burn, n_live, d_min)
+        limit = qw_calc.limit_of(v, agent, n_live, d_min)
         invariant = "ok" if v < 100.0 - _prepare_pct(env) else "broken"
         if invariant == "broken":
             _warn(f"額度牆 invariant=broken：V={v:.2f} ≥ 100−準備門檻（k={k}、ping_pp={pp:.3f}）"

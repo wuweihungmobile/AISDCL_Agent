@@ -96,6 +96,22 @@ class HelmCheckTest(unittest.TestCase):
         self.assertIn("autoclaude_pg_healthy", err)
         self.assertIn("missing=alembic_head,autoclaude_pg_healthy", out)
 
+    def test_alembic_probe_gets_db_settings_from_engine_env_file_unprinted(self):
+        self.storage("yaml_only")
+        dsn = "postgresql+asyncpg://u:rv-dsn-secret@localhost/db"
+        env_file = self.root / "AutoClaude" / ".env"
+        env_file.write_text(f"AUTOCLAUDE_DB_DSN={dsn}\n", encoding="utf-8")
+        seen: dict = {}
+
+        def run(argv, timeout, env, cwd):
+            seen["alembic" if "alembic" in argv else argv[-1]] = dict(env)
+            return 0, "0018 (head)"
+
+        _rc, out, err = self.run_cli({"MINIMAX_API_KEY": SECRET}, run)
+        self.assertEqual(seen["alembic"].get("AUTOCLAUDE_DB_DSN"), dsn)
+        self.assertNotIn("AUTOCLAUDE_DB_DSN", seen["--help"])
+        self.assertNotIn("rv-dsn-secret", out + err)
+
     def test_engine_import_failure_and_help_failure_are_missing(self):
         self.storage("yaml_only")
         rc, out, err = self.run_cli({"MINIMAX_API_KEY": SECRET}, _check_run({"-c": 1, "--help": 1}))
@@ -172,7 +188,7 @@ class HelmPlaybookTest(unittest.TestCase):
         self.assertIn(self.ITEM["id"], pb["global_goal"])
         last = pb["tasks"][-1]
         self.assertEqual(last["evaluator_command"],
-                         f"python tools/openitems.py check --id {self.ITEM['id']}")
+                         f"python tools/openitems.py check --id {self.ITEM['id']} --run")
         self.assertEqual(last["evaluator_timeout_seconds"], 3600)
         self.assertIn("python tools/realverify.py run --case RV-L1", pb["tasks"][0]["prompt"])
         self.assertEqual([t["step_id"] for t in pb["tasks"]], ["H01", "H02", "H03"])

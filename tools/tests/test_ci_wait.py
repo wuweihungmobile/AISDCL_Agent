@@ -109,6 +109,37 @@ class ExitCodeTest(unittest.TestCase):
                             for ln in w.lines[:-1]), "心跳帶 offset 的時間戳")
 
 
+class VanishedRunsTest(unittest.TestCase):
+    """看過的 workflow 後來沒被列出＝查詢不完整（OI-20261223-021；2026-12-23 推送真實發生）。"""
+
+    BOTH = [r("a"), r("b", "in_progress", None, rid=2)]
+
+    def test_an_empty_list_after_runs_were_seen_is_not_no_runs(self):
+        w = _World([self.BOTH, [], [r("a"), r("b", rid=2)]])
+        self.assertEqual(w.wait(interval_sec=60, grace_min=0.5), core.EXIT_PASS)
+        self.assertEqual(len(w.gh_calls), 3)
+
+    def test_a_partial_list_of_green_runs_is_not_a_pass(self):
+        """少回的正是未完成那支（整支 workflow，或它較新的那筆 run），剩下全綠。"""
+        rerun = [r("a"), r("b", rid=2), r("b", "in_progress", None, rid=5)]
+        for first, short in ((self.BOTH, [r("a")]), (rerun, [r("a"), r("b", rid=2)])):
+            w = _World([first, short, [r("a"), r("b", conclusion="failure", rid=5)]])
+            self.assertEqual(w.wait(interval_sec=60), core.EXIT_FAIL)
+            self.assertEqual(sum("list" in c for c in w.gh_calls), 3)
+
+    def test_persistently_partial_lists_end_as_query_failed(self):
+        w = _World([self.BOTH, [r("a")]])
+        self.assertEqual(w.wait(interval_sec=60), core.EXIT_NO_RUNS)
+        self.assertEqual(len(w.gh_calls), 1 + core.MAX_CONSECUTIVE_QUERY_FAILURES)
+        self.assertIn("reason=query_failed", w.lines[-1])
+
+    def test_never_having_seen_a_run_keeps_the_grace_behaviour(self):
+        w = _World([[]])
+        self.assertEqual(w.wait(interval_sec=60, grace_min=2), core.EXIT_NO_RUNS)
+        self.assertEqual(len(w.gh_calls), 3)
+        self.assertNotIn("reason=", w.lines[-1])
+
+
 class IncidentShapesTest(unittest.TestCase):
     def test_short_sha_is_resolved_to_full_sha_before_gh_is_asked(self):
         """事故形狀一：`gh run list --commit <短 SHA>` 回 `[]` 且 rc=0。短 SHA 進來必須先經

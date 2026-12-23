@@ -213,9 +213,11 @@ CUT_CLOCK_TEXT = "continuing automatically at 5:40am"  # L858 切斷通知自報
 
 
 def _find_t() -> Path:
-    found = sorted(projects_dir().glob(f"*/{T_SID}.jsonl")) or sorted((real_autosdd() / "archive" / "incident_transcripts").glob(f"{T_SID}.jsonl"))
+    # 先找 ~/.claude/projects；harness 清掉舊逐字稿後退到主控歸檔（~/.autosdd/archive/incident_transcripts/）
+    kept = real_autosdd("archive", "incident_transcripts", f"{T_SID}.jsonl")
+    found = sorted(projects_dir().glob(f"*/{T_SID}.jsonl")) or ([kept] if kept.is_file() else [])
     if not found:
-        raise EnvMissing(f"本機 ~/.claude/projects 找不到事故逐字稿 {T_SID}（E2E-QW-02 重放要它）")
+        raise EnvMissing(f"事故逐字稿 {T_SID} 不在 {kept} 也不在 ~/.claude/projects（E2E-QW-02 重放要它）")
     return found[0]
 
 
@@ -244,6 +246,21 @@ def _t_replay_copy(sb: Sandbox, upto: int, reset_local: datetime) -> tuple[Path,
     path = proj / f"{sb.sid}.jsonl"
     path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in recs) + "\n", encoding="utf-8", newline="\n")
     return path, clock_txt
+
+
+def _wall_source_by_req_qw_05(path: Path) -> str:
+    """最後一筆切斷通知之後沒有任何真 usage（主鏈、非 `<synthetic>`）⇒ `cut`，否則 `synthetic`（案例自己的判讀）。"""
+    after_cut = None
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.startswith("{"):
+            continue
+        rec = json.loads(line)
+        if rec.get("type") == "system" and "continuing automatically at" in str(rec.get("content")):
+            after_cut = False
+        msg = rec.get("message")
+        if after_cut is False and not rec.get("isSidechain") and isinstance(msg, dict) and msg.get("usage") and msg.get("model") != "<synthetic>":
+            after_cut = True
+    return "cut" if after_cut is False else "synthetic"
 
 
 def _census(ctx: CaseContext, sb: Sandbox, base: Path, tag: str) -> str:
@@ -281,9 +298,12 @@ def rv_qw02(ctx: CaseContext) -> None:
         env = t5_sandbox_env(sb, stub, **LOW_MIN_CTX)
         kw = _Kw(sb, env, tr.parent, clock, "--min", "1")
         alive: list[tuple[int, bool]] = []
+        in_wall: list[bytes | None] = []  # 牆內（reset＋s 之前）每分鐘取樣的保溫帳位元組
         for minute in range(1, 9):
             while clock.since() < minute * 60 and kw.proc.poll() is None:
                 time.sleep(1.0)
+            if clock.since() < reset_abs + SKEW_S - 5:
+                in_wall.append(led_path.read_bytes() if led_path.is_file() else None)
             alive.append((minute, kw.proc.poll() is None))
             if kw.proc.poll() is not None:
                 break
@@ -299,13 +319,22 @@ def rv_qw02(ctx: CaseContext) -> None:
         bad.append(f"keepwarm 在 reset＋2 分前就結束（存活表 {alive}、結束於 {end_at:.0f} 秒 < {reset_abs + SKEW_S:.0f}）")
     if _last_verdict(out) != "KEEPWARM_VERDICT=resume":
         bad.append(f"期望末行 KEEPWARM_VERDICT=resume、實得 {_last_verdict(out)!r}")
-    if before != after:
-        bad.append(f"保溫帳位元組應不變、實得 before={before!r} after={after!r}")
+    if any(b != before for b in in_wall):  # REQ-QW-24：牆內不得 record_ping（MU-QW-05）
+        bad.append(f"牆內保溫帳位元組應不變、實得 before={before!r} 取樣={in_wall!r}")
+    # reset 邊界之後只允許 REQ-QW-65（r7，晚於 §4 本列）的「視窗翻新歸零」：pings＝0、無 last_ping、無乾淨樣本
+    led_after = _ledger(sb)
+    if after != before and (led_after.get("pings") != 0 or qw_schema.ping_costs(led_after) or qw_schema.last_ping(led_after)):
+        bad.append(f"reset 後保溫帳只能是歸零帳（REQ-QW-65）、實得 {led_after}")
     ctx.evidence(f"traces(keepwarm_verdict)={_traces(sb, 'keepwarm_verdict')}")
     all_rows = [json.loads(ln) for ln in (sb.root / "traces" / "autosdd_session_switch.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()] \
         if (sb.root / "traces" / "autosdd_session_switch.jsonl").is_file() else []
-    if not any("cut" in (r.get("source"), r.get("wall_source")) for r in all_rows):
-        bad.append(f"期望痕跡 source=cut（AT-QW-09：T 截至 L926 為切斷牆）、痕跡內無此欄值：{[(r.get('event'), r.get('source')) for r in all_rows]}")
+    # 牆來源的期望由複本資料依 REQ-QW-05 獨立推得，不照抄 §4 的字面 cut：事故檔在 L858 切斷通知之後
+    # 還有真 usage（收尾回合），條件①不成立 ⇒ 由條件② synthetic 判牆
+    want = _wall_source_by_req_qw_05(tr)
+    walls = [r.get("source") for r in all_rows if r.get("event") == "keepwarm_wall"]
+    ctx.evidence(f"REQ-QW-05 依複本推得牆來源={want}；keepwarm_wall 痕跡={walls}")
+    if walls != [want]:
+        bad.append(f"期望 keepwarm_wall 痕跡恰一列 source={want}、實得 {walls}")
     # ── census：T 全檔複本（時戳不動）；M-K1 是否含牆後重寫用「截斷對照」證
     base = sb.root / "census_base"
     base.mkdir(exist_ok=True)

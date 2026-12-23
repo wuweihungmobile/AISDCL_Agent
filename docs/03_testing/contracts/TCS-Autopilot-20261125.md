@@ -425,6 +425,7 @@
 `CI_WAIT_VERDICT=<pass|fail|timeout|pending|no-runs> [reason=<代號>] [category=<七值之一>] [rerun=<規則>×<n>] sha=<40 碼|?> runs=<n> [mode=once] [branch=<b>] [green=<w>=<run_id>@<sha12>,…] [red=<w>=<run_id>@<sha12>,…]`
 - `reason` 代號封閉集：`queue_timeout_exhausted`、`cloud_capacity_exhausted`、`usage`、`fetch_failed`、`orphan_sha`、`query_failed`、`no_runs`、`failures_json_unwritable`；`category` 只在 rc 1 出現。`green=` 只在 rc 0／部分綠時列；`red=` 只在 rc 1。
 - `pending` 只由 `--once` 產生；`timeout` 只由 wait 產生。
+- wait 模式：本次等待中看過的 workflow（或它較新的 run）後來沒被列出＝清單不完整，算一次查詢失敗（連續達上限 ⇒ rc 3 `reason=query_failed`），不得據以判 pass／fail／no-runs（OI-20261223-021）。
 
 **`--failures-json` schema v1**（`tools/tests` 內以手寫驗證函式斷言，缺鍵／型別錯即紅）：
 `{"schema":1,"sha":"<40>","branch":"main","generated_at":"<帶 offset ISO>","overall":"pass|fail|pending|no-runs","category":"<七值>|null","reruns":[{"run":int,"attempt":int,"job":int,"rule":"annotation|window"}],"workflows":[{"name":str,"run_id":int,"attempt":int,"status":str,"conclusion":str|null,"category":"<七值>|null","jobs":[{"job_id":int,"name":str,"conclusion":str,"failed_tests":[str],"tail":[str(≤40 行、每行≤300 字)],"extract":"ok|failed|none"}]}]}`

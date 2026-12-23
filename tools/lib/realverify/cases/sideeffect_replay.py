@@ -28,6 +28,7 @@ from .sideeffect_lib import (
     calls,
     endurance_env,
     events,
+    fire_now,
     flip_task_arg,
     iso_at,
     kill_pid,
@@ -46,6 +47,7 @@ from .sideeffect_lib import (
     task_xml,
     wait_gone,
     wait_ready,
+    wait_until_time,
     window_problems,
 )
 
@@ -171,13 +173,14 @@ def _arm_variants(ctx: CaseContext, at: datetime, resume_ctx: int) -> dict:
     return v
 
 
-@case("RV-SE01", "sideeffect", refs=("E2E-SE-01",), sched=True)
+@case("RV-SE01", "sideeffect", refs=("E2E-SE-01",), sched=True, sched_scope="section")
 @kills_runners
 def rv_se01(ctx: CaseContext) -> None:
     resume_ctx, why = pick_resume_ctx()
     ctx.evidence(f"F4 預算 RESUME 上下文={resume_ctx}：{why}")
-    at = _minute_after(200)
-    v = _arm_variants(ctx, at, resume_ctx)
+    with ctx.sched_section():  # 只在登記段持全域鎖；到點前後的長等不佔住別的 sched 案例（REQ-WP-110）
+        at = _minute_after(200)
+        v = _arm_variants(ctx, at, resume_ctx)
     boxes = [v[k].sb for k in ("e1", "e2", "e3", "b", "f", "g", "i", "d")] + [x[0] for x in (v["c"], v["c2"], v["h"])]
     boxes.append(SimpleNamespace(sid=v["a"]["sid"], home=Path(v["a"]["home"])))
     ctx.check(at > now() + timedelta(seconds=45), f"建置太慢，距到點只剩 {(at - now()).total_seconds():.0f}s")
@@ -189,13 +192,24 @@ def rv_se01(ctx: CaseContext) -> None:
             break
         time.sleep(0.5)
     ctx.check(not pid_alive(int(v["a"]["pid"])), "主人行程殺不掉")
-    # 到點前 10 秒至到點後 60 秒每 2 秒查「沒有開窗」（本案例從現在就開始查，涵蓋該區間）
-    n = _watch(ctx, boxes, at + timedelta(seconds=75))
-    ctx.evidence(f"沒有開窗輪詢 {n} 次（每 2 秒，到點前後）無真 claude 行程、無可見視窗")
+    # (a) 主人一死就是孤兒：同機任何一支 realverify run 開頭的重放都會（依設計）撤掉它的沙盒與排程，等到
+    # backup_fire_at（十分鐘後）常已被撤光 ⇒ 立刻請排程器觸發、當場判讀。
     a = SimpleNamespace(sid=v["a"]["sid"], home=Path(v["a"]["home"]))
+    fire_now(ctx, v["a"]["label"])
+    _refused(ctx, "(a)", a, "sandbox_owner_dead", task=v["a"]["label"])
+    # 兩波到點都要查「沒有開窗」（到點前 10 秒至到點後 60 秒，每 2 秒）：真 tools 的 (c)(c′)(h) 在 `at` 到點；產品 `park`
+    # 登記的其餘九支在 backup_fire_at（R218 Q3 起＝`--at`＋備援寬限）到點，以排程器自報 NextRunTime 為準，不寫死（OI-20261210-015）。
+    parked = [v[k].label for k in ("e1", "e2", "e3", "b", "f", "g", "i", "d")]
+    fires = _next_run_times(ctx, parked)
+    ctx.evidence(f"park 工作到點（NextRunTime）{min(fires).isoformat()}～{max(fires).isoformat()}；真 tools 三支到點 {at.isoformat()}")
+    n = 0
+    for first, last in ((at, at), (min(fires), max(fires))):
+        wait_until_time(first - timedelta(seconds=15))
+        n += _watch(ctx, boxes, last + timedelta(seconds=75))
+    ctx.evidence(f"沒有開窗輪詢 {n} 次（每 2 秒，到點前後）無真 claude 行程、無可見視窗")
     # 拒絕變體（a b f g i）與真 tools 的 c／c′ 一定自拆；正控 e1／e2／e3 的 job 是在 spawn 成功／失敗後才拆，且假 claude 子行程仍在 job 物件內時排程器
     # 會延後回收，所以只等它們的標記離開 armed；(h) 的 job 以 rc 9 在居所檢查就結束，來不及自拆，由帳撤。
-    left = wait_gone([v["a"]["label"], v["b"].label, v["f"].label, v["g"].label, v["i"].label, v["c"][1], v["c2"][1]], 90)
+    left = wait_gone([v["b"].label, v["f"].label, v["g"].label, v["i"].label, v["c"][1], v["c2"][1]], 90)
     for key in ("e1", "e2", "e3"):
         for _ in range(45):
             if (marker_of(v[key].sb) or {}).get("status") != "armed":
@@ -203,7 +217,6 @@ def rv_se01(ctx: CaseContext) -> None:
             time.sleep(2)
     diag = [(n, task_result(n), (get_task(n) or {}).get("state")) for n in left]
     ctx.check(not left, f"到點後這些工作應已自拆（refused／fired／skipped 都自拆）：{diag}")
-    _refused(ctx, "(a)", a, "sandbox_owner_dead", task=v["a"]["label"])
     _refused(ctx, "(b)", v["b"].sb, "sandbox_no_lease")
     _refused(ctx, "(f)", v["f"].sb, "sandbox_lease_expired")
     _refused(ctx, "(g)", v["g"].sb, "sandbox_unreadable", marker=False)
@@ -263,6 +276,15 @@ def rv_se01(ctx: CaseContext) -> None:
     ctx.check(not Path(v["a"]["root"]).exists(), "sweep 後主人行程的沙盒根應已撤")
     ctx.evidence("十二變體全過：(a)owner_dead (b)no_lease (c)root_mismatch (c′)target_missing (d)家被刪＋sweep (e1)RESUME×1 "
                  "(e2)notify拒絕 (e3)FRESH×1 (f)lease_expired (g)unreadable (h)rc=9 (i)real_exe")
+
+
+def _next_run_times(ctx: CaseContext, labels: list[str]) -> list[datetime]:
+    out = []
+    for label in labels:
+        stamp = (get_task(label) or {}).get("next_run_time")
+        ctx.check(bool(stamp), f"park 工作 {label} 沒有 NextRunTime（排程未登記或已提早被刪）")
+        out.append(datetime.fromisoformat(stamp).astimezone())
+    return out
 
 
 def _watch(ctx: CaseContext, boxes: list, until: datetime) -> int:

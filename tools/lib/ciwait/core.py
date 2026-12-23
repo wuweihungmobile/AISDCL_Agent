@@ -17,6 +17,9 @@ CI 約 20 分鐘全綠卻沒被偵測到，主控閒置 78 分鐘。根因兩層
   2 timeout  到截止時間仍有未完成（列出還在跑的）
   3 no-runs  查不到 run、查詢持續失敗、gh 缺席、SHA 解不出、usage 錯誤
 
+本次等待中看過的 workflow（或它較新的那筆 run）後來沒被列出＝查詢不完整（OI-20261223-021）：
+算一次查詢失敗，不據以判 pass／fail／no-runs。
+
 雲端容量取消的判準與有上限重跑住 `capacity.py`（本檔與 `once.py` 共用，重跑指令只在那裡）。
 所有外部依賴（執行外部指令、時鐘、睡眠、輸出）皆可注入，測試不外呼、不真睡。
 """
@@ -149,6 +152,12 @@ class Options:
     branch: str = "main"
 
 
+def _vanished(seen: dict[str, int], cur: dict[str, dict]) -> list[str]:
+    """看過、這次卻沒列出（或只剩較舊 run）的 workflow 名。"""
+    return sorted(n for n, rid in seen.items()
+                  if n not in cur or int(cur[n].get("databaseId") or 0) < rid)
+
+
 def _summary(cur: dict[str, dict]) -> str:
     return "、".join(f"{n}={r.get('conclusion') or r.get('status')}"
                     for n, r in sorted(cur.items()))
@@ -187,8 +196,9 @@ def wait(opts: Options, *, run: Runner = default_runner,
     start = now()
     deadline = timedelta(minutes=opts.timeout_min)
     grace = timedelta(minutes=opts.grace_min)
-    failures_seen, seen_any = 0, False
+    failures_seen = 0
     cur: dict[str, dict] = {}
+    seen: dict[str, int] = {}  # workflow → 本次等待中列出過的 run id（最新那筆）
     ledger = capacity.RerunLedger(None if trace is capacity.trace_to_file else trace)
     rounds, rules = 0, set()
 
@@ -212,6 +222,13 @@ def wait(opts: Options, *, run: Runner = default_runner,
     while True:
         runs, err, fatal = query_runs(opts.sha, run)
         elapsed = now() - start
+        listed: dict[str, dict] = {}
+        if runs is not None:
+            listed = latest_per_workflow(runs)
+            if opts.workflows:
+                listed = {n: r for n, r in listed.items() if n in opts.workflows}
+            if gone := _vanished(seen, listed):
+                runs, err = None, f"清單不完整，看過的 workflow 沒列出：{'、'.join(gone)}"
         if runs is None:
             failures_seen += 1
             if fatal or failures_seen >= MAX_CONSECUTIVE_QUERY_FAILURES:
@@ -221,14 +238,10 @@ def wait(opts: Options, *, run: Runner = default_runner,
             say(f"查詢失敗（連續 {failures_seen}/{MAX_CONSECUTIVE_QUERY_FAILURES}）：{err}")
         else:
             failures_seen = 0
-            cur = latest_per_workflow(runs)
-            if opts.workflows:
-                missing = [w for w in opts.workflows if w not in cur]
-                cur = {n: r for n, r in cur.items() if n in opts.workflows}
-            else:
-                missing = []
+            cur = listed
+            seen = {n: int(r.get("databaseId") or 0) for n, r in cur.items()}
+            missing = [w for w in opts.workflows if w not in cur]
             short = max(0, opts.expect - len(cur)) if opts.expect else 0
-            seen_any = seen_any or bool(cur)
             pending = {n: r for n, r in cur.items() if r.get("status") != "completed"}
             done = len(cur) - len(pending)
             say(f"完成 {done}/{len(cur)}：{_summary(cur) or '（尚無 run）'}")
@@ -257,7 +270,7 @@ def wait(opts: Options, *, run: Runner = default_runner,
                                   decision.exhausted_reason if exhausted else "", bad=bad,
                                   capacity_names=bad if exhausted else ())
         if elapsed >= deadline:
-            if not seen_any:
+            if not seen:
                 return finish(EXIT_NO_RUNS, f"到截止時間 {opts.timeout_min:g} 分鐘仍沒看到任何 run")
             running = "、".join(sorted(n for n, r in cur.items() if r.get("status") != "completed"))
             left = running or "（指定的 workflow 未齊）"

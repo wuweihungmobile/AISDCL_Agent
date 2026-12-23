@@ -165,6 +165,27 @@ class RelayResumesAfterReserveTest(unittest.TestCase):
         self.assertEqual(relay._resume_after_reserve({}, "PARK", now, stop), (stop, None))
 
 
+    def test_settle_window_schedules_the_relay_at_the_release_time(self):
+        """WHY（複審 F5 n12）：算出解除時刻而接線沒用它 ⇒ 立刻接下一窗，又被保留段擋掉。"""
+        import relay_machine as relay
+
+        until = datetime.now().astimezone() + timedelta(days=2)
+        ruling = SimpleNamespace(action="CONTINUE", reserve_until=until.isoformat())
+        planner = mock.MagicMock(RESET_SKEW_SECONDS=60)
+        planner.ruling_io.gather.return_value = SimpleNamespace(ruling=ruling)
+        planner._cleared_credentials.return_value = {}
+        planner._register_and_record.return_value = (0, "ok")
+        verdicts = {"WEEKLY_RESERVE": "relay_stop_quota", "CONTINUE": relay.STATE_RELAY_NEXT}
+        with mock.patch.object(relay, "_planner", return_value=planner), \
+                mock.patch.object(relay, "current_band", return_value="WEEKLY_RESERVE"), \
+                mock.patch.object(relay, "_record_outcome"), \
+                mock.patch.object(relay, "resolve",
+                                  side_effect=lambda s, b, **kw: {"next_state": verdicts[b]}):
+            rc = relay.settle_window(SimpleNamespace(task_name="T"), {"relay_seq": 1},
+                                     Path("plan.md"), Path("log.jsonl"), 0)
+        self.assertEqual((rc, planner._register_and_record.call_args.args[2]), (0, until))
+
+
 class ParkTest(unittest.TestCase):
     SID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 

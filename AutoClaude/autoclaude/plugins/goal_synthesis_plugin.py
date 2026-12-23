@@ -191,6 +191,8 @@ class GoalSynthesisPlugin:
                 )
             return None
         self._latest_decision = decision
+        logger.info("GOAL_SYNTHESIS 驗證完成 is_achieved=%s",
+                    getattr(decision, "is_achieved", True))
         if getattr(decision, "is_achieved", True):
             return None
         completion = getattr(decision, "completion_prompt", None)

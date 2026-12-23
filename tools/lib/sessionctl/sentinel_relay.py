@@ -142,6 +142,11 @@ def handed_over(sid: str, *, env=None, base: Path | None = None,
     return None
 
 
+def _is_wall(event: dict) -> bool:
+    """結構確認的額度牆或字面自帶 `resets`：暫時性限流不得睡到週重置，也不得收舊窗。"""
+    return bool(event.get("wall") or "resets" in str(event.get("text") or "").lower())
+
+
 def observe_limit(event: dict | None) -> dict | None:
     """撞線事件的兩項處置：字面認不得 ⇒ 落一列 `limit_wording_unknown`（同一筆只落一次）；
     重置時刻記錄與字面都給不出 ⇒ 向用量快取／端點要（`probe-verbatim`），仍無就原樣。"""
@@ -158,9 +163,7 @@ def observe_limit(event: dict | None) -> dict | None:
         anchor = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone()
     except ValueError:
         return event
-    # 後備時刻只給結構確認的額度牆或字面自帶 `resets` 者：暫時性限流不得睡到週重置
-    trusted = event.get("wall") or "resets" in str(event.get("text") or "").lower()
-    if trusted and quota_limits.event_reset_at(event, anchor) is None:
+    if _is_wall(event) and quota_limits.event_reset_at(event, anchor) is None:
         when = (quota_limits.fallback_reset_at(quota_meter.read_cache(), anchor)
                 or quota_limits.fallback_reset_at(quota_meter.refresh(), anchor))
         if when:
@@ -185,10 +188,13 @@ def _trace_once(name: str, key: str, value: str, **fields) -> None:
 
 def _unacked_predecessor(sid: str, env) -> tuple[str, Path] | None:
     """`sid` 是哪一次交棒開出來、而且還沒人 ack：回 `(舊 sid, 交接包)`。只認「恰好開出這一個」
-    的 `sentinel_relayed` 痕跡（認不準就不動舊窗）。"""
-    olds = [str(r.get("sid")) for r in _rows("sentinel_relayed") if r.get("new") == [sid]]
-    done = ("oldwin_closed_successor_walled", "oldwin_walled_successor_no_window")
-    if not olds or olds[-1] == sid or any(r.get("sid") == olds[-1] for n in done for r in _rows(n)):
+    的 `sentinel_relayed` 痕跡（認不準就不動舊窗），且它是舊 sid 最後一次交棒——較早的接班者
+    已被取代，不得拿新交接包收窗或搶回 `walled_handover`（OI-20261223-019）。"""
+    relayed = _rows("sentinel_relayed")
+    olds = [str(r.get("sid")) for r in relayed if r.get("new") == [sid]]
+    if not olds or olds[-1] == sid:
+        return None
+    if [r for r in relayed if r.get("sid") == olds[-1]][-1].get("new") != [sid]:
         return None
     packages = [r for r in handoff.list_handoffs(None, None, env) if r["sid"] == olds[-1]]
     if not packages or packages[-1]["state"] == "acked":
@@ -202,7 +208,7 @@ def on_patrol_event(sid: str, event: dict | None, transcript: Path, *, env=None,
     牆、還沒 ack（ack 要跑指令，撞牆後跑不了），舊視窗若也在等自動續接，重置時兩邊都會動
     ⇒ 視同已交棒，舊窗其餘安全條件全成立才關。關不掉下次巡邏再試；任何例外只出聲。"""
     event = observe_limit(event)
-    if not sid or not event or event.get("kind") != "quota_session":
+    if not sid or not event or event.get("kind") != "quota_session" or not _is_wall(event):
         return event
     try:
         env = dict(os.environ if env is None else env)
@@ -210,8 +216,11 @@ def on_patrol_event(sid: str, event: dict | None, transcript: Path, *, env=None,
         if found:
             from . import oldwin  # noqa: PLC0415 — lazy
 
-            if not oldwin.vetoed(found[1]):
-                _trace_once("walled_handover", "sid", found[0], new=sid)
+            if not oldwin.vetoed(found[1]) and walled_successor(found[0]) != sid:
+                switch.trace("walled_handover", sid=found[0], new=sid)
+            done_events = ("oldwin_closed_successor_walled", "oldwin_walled_successor_no_window")
+            if any(r.get("sid") == found[0] for n in done_events for r in _rows(n)):
+                return event  # 舊窗已收掉（或永遠認不到）：只更新接班者，不再收
 
             # 排程 tick 自帶 AUTOSDD_UNATTENDED（擋無人看管的模型回合），這裡是確定性判準
             env.pop(handoff.UNATTENDED_ENV, None)

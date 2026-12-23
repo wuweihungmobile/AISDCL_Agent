@@ -585,4 +585,4 @@
 | REQ-CTL-69 | 交棒開出的新窗撞牆且未 ack ⇒ 收舊窗 | 僅免除 ack 一條，身分／閒置／無代理／無真人打字照舊；認不準接班者（非恰好一個）不動 | `PatrolWallTest`、`R217WalledSuccessorTest`；RV-HC5 |
 | REQ-CTL-70 | 字面漂移看得見 | `waste_census.py` 印「撞線記錄 N 筆、字面認得 M 筆」，M<N 出聲；不新增常駐 hook | 主工作樹真跑 |
 | REQ-CTL-71 | 等人回答的舊窗不關 | `waitingFor` 含 permission／input／request，或主檔有未配對 `tool_result` 的前景 `tool_use` ⇒ 不關（判定與 TOCTOU 重驗同步）；等額度自動續接仍可關 | `R217WalledSuccessorTest` |
-| REQ-CTL-72 | 撞牆收舊窗要重試、已交出的舊哨兵讓路 | 不成立走 `oldwin_sched` 重試（保留免 ack）；`walled_handover` 痕跡＋接班哨兵在 ⇒ 舊 sid 的 tick 自解除、`maybe_arm` 不重掛 | `PatrolWallTest`、`R217WalledSuccessorTest`、`SentinelTickYieldsToSuccessorE2ETest` |
+| REQ-CTL-72 | 撞牆收舊窗要重試、已交出的舊哨兵讓路 | 不成立走 `oldwin_sched` 重試（保留免 ack）；`walled_handover` 痕跡＋接班哨兵在 ⇒ 舊 sid 的 tick 自解除、`maybe_arm` 不重掛；同一舊窗有第二個撞牆接班者時，重試與讓路都認最後一次交棒開出的那個，較早者的巡邏不收窗、不回寫（OI-20261223-019） | `PatrolWallTest`、`R217WalledSuccessorTest`、`SentinelTickYieldsToSuccessorE2ETest` |

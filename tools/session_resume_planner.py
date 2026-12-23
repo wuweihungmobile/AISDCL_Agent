@@ -1433,7 +1433,7 @@ def _sentinel_tick(args) -> int:
     plan = Path(args.plan or "unknown")
     log = endurance_log_path(plan)
     if (refused := sched_isolation.tick_gate(_REPO_ROOT, "_sentinel_tick", args.task_name, switch.trace)) is not None: _schtasks_remove(args.task_name); return refused  # noqa: E501,E701,E702 — DES S2 到點首判（巡邏只讀檔，exe 不判；探測分支交棒 `_resume_tick`，那裡帶 exe 再判）；在 `sentinel_woken` 之前，理由同 `_resume_tick`
-    parkearly.tick(args); sessionctl_takeover.on_patrol(plan.stem.removeprefix(PLAN_PREFIX), log)  # noqa: E702,E501 — W6 park 提前恢復探針（tick_gate 之後、sentinel_decide 之前；LOC 餘裕 0 故併一行）；QW §7.6：先於 sentinel_woken（讀上次巡邏）
+    parkearly.tick(args); sessionctl_takeover.on_patrol(plan.stem.removeprefix(PLAN_PREFIX), log, flag_from_tick=getattr(args, "flag_added_by_tick", False))  # noqa: E702,E501 — W6 park 提前恢復探針（tick_gate 之後、sentinel_decide 之前；LOC 餘裕 0 故併一行）；QW §7.6：先於 sentinel_woken（讀上次巡邏）
     append_log(log, "sentinel_woken", plan=str(plan))
     try:
         text, read_fault = (plan.read_text(encoding="utf-8") if plan.is_file() else ""), ""
@@ -1549,7 +1549,7 @@ def main(argv: list[str]) -> int:
     # 殘留／誤寫的舊值蓋過 ⇒ 改成無條件強制設定。互動 --probe-quota 不經此分支 ⇒ 射程
     # 不外溢（付費探針仍為互動 session 保留）。
     if args.sentinel_tick or args.resume_tick:
-        os.environ[UNATTENDED_ENV] = "1"
+        args.flag_added_by_tick = not os.environ.get(UNATTENDED_ENV); os.environ[UNATTENDED_ENV] = "1"  # noqa: E702,E501 — 先記「旗是不是自己補的」（OI-20261223-017：只有自己補的才准接手開窗）
     if args.sentinel_tick: return __import__("lib.sessionctl.crashguard", fromlist=["_"]).planner_tick("sentinel-tick", args, sys.modules[__name__])  # noqa: E501,E701 — WP-SW REQ-CTL-50：排程入口崩潰護欄（判準全在 crashguard，惰性 import 不佔 LOC）
     if args.resume_tick: return __import__("lib.sessionctl.crashguard", fromlist=["_"]).planner_tick("resume-tick", args, sys.modules[__name__])  # noqa: E501,E701
     if args.reconcile: return quota_reconcile.cli(args.reconcile, args.reconcile_at)  # noqa: E701,E501

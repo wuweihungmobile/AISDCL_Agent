@@ -21,7 +21,11 @@ from . import drive, evidence, throttle
 
 HELM_ENV = "OPENITEMS_HELM"
 OFF, AUTOCLAUDE = "off", "autoclaude"
+DRY_RUN = "autoclaude-dry-run"  # 同一開關的第三值：引擎加 `--dry-run`（不起 claude／Brain）
+STEP_BUDGET_USD = "2"  # 無人引擎每次 claude 呼叫的花費上限（`--max-budget-usd`）
+_CODE_REPO = Path(__file__).resolve().parents[3]  # 引擎與 CLI 的家；資料根可以是別的目錄
 KEY_ENV = "MINIMAX_API_KEY"
+DB_ENV_KEYS = ("AUTOCLAUDE_DB_DSN", "AUTOCLAUDE_ALLOW_INSECURE_DB")
 ENGINE_DIR = "AutoClaude"
 STORAGE_YAML_ONLY = "yaml_only"
 CASE_DRY, CASE_REAL = "RV-WP31", "RV-WP32"  # DRY_RUN 案例、真跑案例（TCS E2E-WP-31／32）
@@ -46,9 +50,12 @@ def layered_env(root: Path, environ: Mapping[str, str] | None = None) -> dict[st
 
 
 def mode(root: Path, environ: Mapping[str, str] | None = None) -> str:
-    """`OPENITEMS_HELM`：只認 `autoclaude`，其餘一律 `off`（寧可不委派，也不因拼錯而亂開 LLM）。"""
-    value = str(layered_env(root, environ).get(HELM_ENV, "")).strip().lower()
-    return AUTOCLAUDE if value == AUTOCLAUDE else OFF
+    """`OPENITEMS_HELM`：只認 `autoclaude`（含 `-dry-run`），其餘一律 `off`（拼錯不亂開 LLM）。"""
+    return AUTOCLAUDE if _raw_mode(root, environ) in (AUTOCLAUDE, DRY_RUN) else OFF
+
+
+def _raw_mode(root: Path, environ: Mapping[str, str] | None = None) -> str:
+    return str(layered_env(root, environ).get(HELM_ENV, "")).strip().lower()
 
 
 def checkpoint_dir() -> Path:
@@ -63,8 +70,10 @@ def handback_dir() -> Path:
 def evaluator_command(root: Path, item_id: str) -> str:
     """playbook 的完成判準；rc 0 ⇔ 該列 closed。預設根不帶 `--root`（與 DES §9.2 逐字相同）。"""
     from .verbs import _REPO  # noqa: PLC0415 — verbs 載入本檔，延後到呼叫時避免循環
-    flag = "" if Path(root).resolve() == _REPO.resolve() else f' --root "{Path(root)}"'
-    return f"python tools/openitems.py{flag} check --id {item_id}"
+    if Path(root).resolve() == _REPO.resolve():
+        return f"python tools/openitems.py check --id {item_id} --run"
+    script = (_REPO / "tools" / "openitems.py").as_posix()  # 引擎 cwd＝root，相對路徑找不到
+    return f'python "{script}" --root "{Path(root).as_posix()}" check --id {item_id} --run'
 
 
 # ── playbook 與引擎設定 ──────────────────────────────────────────────────
@@ -107,8 +116,9 @@ def _quote(arg: str) -> str:
 
 def engine_config(subagent_model: str = "") -> dict:
     """引擎設定（只寫要偏離出廠的鍵）：checkpoint 走 yaml 與本目錄、claude 步驟用子代理角色模型。"""
-    cfg: dict = {"checkpoint_dir": str(checkpoint_dir()), "storage": {"mode": STORAGE_YAML_ONLY}}
-    extra = ["--permission-mode", "acceptEdits"]
+    cfg: dict = {"checkpoint_dir": str(checkpoint_dir()), "storage": {"mode": STORAGE_YAML_ONLY},
+                 "log_dir": str(throttle.oi_dir() / "engine_logs")}  # 不往 repo 根寫 log
+    extra = ["--permission-mode", "acceptEdits", "--max-budget-usd", STEP_BUDGET_USD]
     if subagent_model:
         extra = ["--model", subagent_model, *extra]
     cfg["claude"] = {"extra_args": extra}
@@ -142,15 +152,18 @@ def _key_value(root: Path, environ: Mapping[str, str] | None) -> str:
     env = layered_env(root, environ)
     if str(env.get(KEY_ENV, "")).strip():
         return str(env[KEY_ENV]).strip()
-    import quota_policy_env as qpe  # noqa: PLC0415
     for rel in (f"{ENGINE_DIR}/.env", ".env"):  # 引擎自己不讀 .env，這裡代為解析
-        path = Path(root) / rel
-        if path.is_file():
-            value = qpe.parse_env_text(path.read_text(encoding="utf-8", errors="replace")
-                                       ).get(KEY_ENV, "")
-            if value.strip():
-                return value.strip()
+        value = _env_file(Path(root) / rel).get(KEY_ENV, "")
+        if value.strip():
+            return value.strip()
     return ""
+
+
+def _env_file(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    import quota_policy_env as qpe  # noqa: PLC0415
+    return qpe.parse_env_text(path.read_text(encoding="utf-8", errors="replace"))
 
 
 def engine_env(root: Path, base: Mapping[str, str], environ: Mapping[str, str] | None = None
@@ -158,7 +171,10 @@ def engine_env(root: Path, base: Mapping[str, str], environ: Mapping[str, str] |
     """引擎子行程環境：沿用呼叫端環境，補 PYTHONPATH（引擎住 AutoClaude/）、金鑰與 PATH 直譯器。"""
     env = dict(base)
     sep = os.pathsep
-    engine_path = str(Path(root) / ENGINE_DIR)
+    engine_dir = Path(root) / ENGINE_DIR
+    if not (engine_dir / "autoclaude").is_dir():  # 資料根沒有引擎原始碼：用本 repo 那一份
+        engine_dir = _CODE_REPO / ENGINE_DIR
+    engine_path = str(engine_dir)
     env["PYTHONPATH"] = engine_path + (sep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env["PATH"] = str(Path(throttle.console_python()).parent) + sep + env.get("PATH", "")
     key = _key_value(root, environ)
@@ -200,6 +216,9 @@ def delegate(root: Path, item: dict, check_argv: list[str], wall_seconds: int, b
     config = _dump(playbook.with_suffix(".config.yaml"),
                    engine_config(_subagent_model(root, environ)))
     argv = [throttle.console_python(), "-m", "autoclaude", str(playbook), "--config", str(config)]
+    dry = _raw_mode(root, environ) == DRY_RUN
+    if dry:
+        argv.append("--dry-run")
     env = engine_env(root, base_env, environ)
     rc, out, yielded = engine(argv, env, Path(root), float(wall_seconds), yield_now)
     if env.get(KEY_ENV):  # 金鑰值不得經引擎輸出滲進帳本證據
@@ -209,7 +228,8 @@ def delegate(root: Path, item: dict, check_argv: list[str], wall_seconds: int, b
     if rc != 0:
         return Outcome(False, False, f"helm=autoclaude engine_rc={rc} escalated {_tail(out)}")
     ok, proof = evaluate()
-    return Outcome(False, ok, f"helm=autoclaude engine_rc=0 evaluator={'pass' if ok else 'fail'} "
+    tag = "helm=autoclaude dry_run=1" if dry else "helm=autoclaude"
+    return Outcome(False, ok, f"{tag} engine_rc=0 evaluator={'pass' if ok else 'fail'} "
                               f"{proof}".strip())
 
 
@@ -249,12 +269,15 @@ def check_requirements(root: Path, run: Callable, environ: Mapping[str, str] | N
     storage = _storage_mode(root)
     needed = storage != STORAGE_YAML_ONLY  # PG 只在 storage.mode≠yaml_only 時升為必要條件
     info.append(f"storage.mode: {storage}")
-    probes = (("alembic_head", [py, "-m", "alembic", "current"], cwd / ENGINE_DIR,
+    # alembic 要 DB 連線設定（住引擎 .env；呼叫端環境優先）。只給這一支探針，值不印。
+    file_env = _env_file(cwd / ENGINE_DIR / ".env")
+    db_env = {**{k: file_env[k] for k in DB_ENV_KEYS if k in file_env}, **env}
+    probes = (("alembic_head", [py, "-m", "alembic", "current"], db_env, cwd / ENGINE_DIR,
                lambda o: "(head)" in o),
               ("autoclaude_pg_healthy", ["docker", "inspect", "-f", "{{.State.Health.Status}}",
-                                         PG_CONTAINER], cwd, lambda o: o.strip() == "healthy"))
-    for name, argv, where, good in probes:
-        rc, out = run(argv, CHECK_TIMEOUT_SECONDS, env, where)
+                                         PG_CONTAINER], env, cwd, lambda o: o.strip() == "healthy"))
+    for name, argv, probe_env, where, good in probes:
+        rc, out = run(argv, CHECK_TIMEOUT_SECONDS, probe_env, where)
         state = "ok" if rc == 0 and good(out) else "not_ok"
         if needed and state != "ok":
             missing.append(name)

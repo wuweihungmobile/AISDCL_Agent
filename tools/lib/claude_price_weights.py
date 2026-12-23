@@ -4,30 +4,34 @@
 不必互相越界 import（套件邊界鎖 `tools/tests/test_tools_lib_package_import_boundary.py`；
 SSOT `docs/02_architecture/Root_Layout_and_Module_Placement.md` §2 函式庫列）。
 
-單位：以該模型 tier-1 input 單價＝1.0。快取讀取依模型：Opus／Sonnet 5.5＝基價 5%、
-Fable／Mythos 5.x＝2.5%、其餘 10%（官方價目）；寫入 5 分鐘層 1.25、1 小時層 2.0。
+單位：以該模型 tier-1 input 單價＝1.0。快取讀取依模型版本：Opus／Sonnet 5.5、5.6＝基價 5%、
+Fable／Mythos 5.1、5.2＝2.5%、其餘 10%（官方價目）；寫入 5 分鐘層 1.25、1 小時層 2.0。
 全專案只准從 `read_weight`／`write_weight`／`price_tier` 取讀價；
 `tools/lib/**` 其他處不得再寫讀價字面（靜態鎖＝`lib/wastecensus/ctx_line_audit.py` 的
 `coefficient_literals`，白名單只有本檔的係數表區塊）。
 """
 from __future__ import annotations
 
+import re
 import sys
 
 #: 寫入加權（各世代同值：5 分鐘層 1.25、1 小時層 2.0；以基價 input＝1.0 為單位）。
 W_CC1, W_CC5 = 2.0, 1.25
 
 # 〔係數表區塊 起〕
-_READ_FAMILIES = (("opus-5-5", 0.05), ("opus-5-6", 0.05), ("sonnet-5-5", 0.05),
-                  ("sonnet-5-6", 0.05), ("fable-5", 0.025), ("mythos-5", 0.025),
-                  ("haiku-5-5", 0.1))
+#: 鍵＝精確版本（`家族-主[-次]`），不做前綴比對：`fable-5` 與 `fable-5-1` 是兩個價。
+_READ_VERSIONS = {"opus-5-5": 0.05, "opus-5-6": 0.05, "sonnet-5-5": 0.05, "sonnet-5-6": 0.05,
+                  "fable-5-1": 0.025, "fable-5-2": 0.025, "mythos-5-1": 0.025,
+                  "mythos-5-2": 0.025, "haiku-5-5": 0.1, "opus-5": 0.1, "sonnet-5": 0.1,
+                  "fable-5": 0.1, "mythos-5": 0.1}
 #: tier-1 input 單價（USD／MTok；週用量去向報表換算跨模型權重用，官方價目 2026-12）。
 #: 鍵以子字串比對、由具體到寬鬆；Haiku 5.5 超過 10 萬整組 ×5 仍由 price_tier 管。
 _INPUT_USD = (("opus-5-5", 4.0), ("opus-5-6", 4.0), ("opus", 5.0), ("sonnet", 2.0),
               ("haiku-5-5", 0.1), ("haiku", 1.0), ("fable-5-2", 8.0), ("mythos-5-2", 8.0),
               ("fable", 10.0), ("mythos", 10.0))
 _READ_DEFAULT = 0.1      # 其他／量不到的模型（含舊世代 4.x 的 10%）
-_LEGACY_FAMILIES = ("opus-4", "sonnet-4", "haiku-4", "opus-3", "sonnet-3", "haiku-3")
+_LEGACY_MARKS = ("opus-4", "sonnet-4", "haiku-4", "opus-3", "sonnet-3", "haiku-3",
+                 "claude-3-")   # 舊世代一律 10%
 _TIER_FAMILIES = ("haiku-5-5",)   # 提示 > 100,000 tokens 時整組單價 ×5
 _TIER_THRESHOLD, _TIER_MULTIPLIER = 100_000, 5
 _TTL_WRITE = {"5m": W_CC5, "1h": W_CC1}
@@ -40,7 +44,23 @@ _warned_unknown: list[bool] = []
 
 
 def _family(model) -> str:
-    return str(model or "").strip().lower().replace(".", "-").replace("_", "-")
+    return str(model or "").strip().lower().translate(str.maketrans("._ ", "---"))
+
+
+_VERSION = re.compile(r"(opus|sonnet|haiku|fable|mythos)-(\d{1,2})(?!\d)(?:-(\d{1,2})(?!\d))?")
+
+
+def _version(fam: str) -> str:
+    """`claude-fable-5-1[1m]` → `fable-5-1`；8 位日期尾碼不算次版號；認不出 ⇒ 空字串。"""
+    found = _VERSION.search(fam)
+    return "-".join(part for part in found.groups() if part) if found else ""
+
+
+def is_known_model(model) -> bool:
+    """係數表認得這個版本（含 `<synthetic>` 與舊世代）；否則要補表。"""
+    fam = _family(model)
+    return (str(model or "") == SYNTHETIC_MODEL or _version(fam) in _READ_VERSIONS
+            or any(mark in fam for mark in _LEGACY_MARKS))
 
 
 def _unknown_once(model) -> None:
@@ -71,10 +91,10 @@ def read_weight(model, ctx=None) -> float:
     fam = _family(model)
     if str(model or "") == SYNTHETIC_MODEL:
         return 0.0
-    for key, weight in _READ_FAMILIES:
-        if key in fam:
-            return weight * price_tier(model, ctx)
-    if not any(key in fam for key in _LEGACY_FAMILIES):
+    weight = _READ_VERSIONS.get(_version(fam))
+    if weight is not None:
+        return weight * price_tier(model, ctx)
+    if not is_known_model(model):
         _unknown_once(model)
     return _READ_DEFAULT
 

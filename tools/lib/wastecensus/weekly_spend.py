@@ -15,6 +15,7 @@ import quota_reserve
 
 from lib.claude_price_weights import (
     input_usd_per_mtok,
+    is_known_model,
     price_tier,
     read_weight,
     write_weight,
@@ -121,6 +122,9 @@ def run(base: Path, burn_file: Path, now: datetime, halt: float, env) -> int:
         print(f"  主控每回合重讀上下文：占全部 {100 * reread / total:.1f}%")
     if unknown:
         print(f"  未列入（模型無價目）：{unknown} 次呼叫——補 claude_price_weights")
+    missing = sorted({model for _role, model in spent if not is_known_model(model)})
+    if missing:
+        print(f"  ⚠️ 待辦：係數表未列 {'、'.join(missing)}（讀價暫取 0.1）——補 claude_price_weights")
     hours = (now - since).total_seconds() / 3600.0
     per_hour = pct / hours if hours > 0 else 0.0
     held, empty = forecast(pct, reset, now, per_hour, halt, quota_reserve.config(env))

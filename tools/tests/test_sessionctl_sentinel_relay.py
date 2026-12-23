@@ -233,6 +233,30 @@ class PatrolWallTest(Base):
         _, closer = self.patrol(event)
         closer.assert_not_called()
 
+    def test_req_ctl_69_a_throttle_that_is_not_a_wall_closes_nothing(self) -> None:
+        """WHY（複審 F1）：暫時性 429 幾分鐘就好，舊窗沒有理由免 ack 收掉。"""
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW])
+        for text in ("API Error: Rate limited", "API Error: 429 exceed the rate limit"):
+            _, closer = self.patrol(self.event(wall=False, text=text))
+            closer.assert_not_called()
+        self.assertEqual(relay_mod.walled_successor(OLD), "")
+        _, closer = self.patrol(self.event(wall=False, text="limit · resets 7pm"))
+        closer.assert_called_once()
+
+    def test_req_ctl_69_a_kept_predecessor_keeps_its_sentinel(self) -> None:
+        """WHY（複審 F5 n13）：「留：」保留舊窗時，撞牆接班者不得讓舊哨兵自我解除。"""
+        from sessionctl import oldwin
+
+        relay_mod.switch.trace("walled_handover", sid=OLD, new=NEW)
+        backend = Backend()
+        backend.jobs.add(TASK + NEW)
+        seams = {"S": backend.seams(), "base": self.tmp, "env": {}}
+        self.assertEqual(relay_mod.handed_over(OLD, **seams)["superseded_by"], NEW)
+        veto = oldwin.veto_path(self.pkg, True)
+        veto.parent.mkdir(parents=True, exist_ok=True)
+        veto.write_text("{}", encoding="utf-8")
+        self.assertIsNone(relay_mod.handed_over(OLD, **seams))
+
     def test_req_ctl_69_settled_predecessor_is_not_retried_every_patrol(self) -> None:
         relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW])
         event = self.event(resets_at="2026-12-22T19:00:00+08:00")
@@ -241,6 +265,41 @@ class PatrolWallTest(Base):
             closer.assert_called_once()
         _, closer = self.patrol(event)
         closer.assert_not_called()
+
+    def relay_to(self, newer: str, event: dict, closer) -> None:
+        relay_mod.on_patrol_event(newer, event, self.tmp / "n.jsonl", closer=closer,
+                                  env={"AUTOSDD_HANDOFF_DIR": str(self.tmp)})
+
+    def test_req_ctl_72_the_latest_walled_successor_replaces_the_first(self) -> None:
+        """WHY（OI-20261223-019）：同一舊窗開過兩個接班者，重試與讓路都要認最新的那個。"""
+        newer = "cccccccc-1111-2222-3333-444444444444"
+        event = self.event(resets_at="2026-12-22T19:00:00+08:00")
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW])
+        self.patrol(event)
+        (self.tmp / f"{OLD}_20261219T024233Z.md").write_text(
+            f"# x <!-- sessionctl-handoff sid={OLD} at=y -->\n", encoding="utf-8")
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[newer])
+        closer = mock.Mock(return_value={"closed": False, "reason": "not_idle"})
+        for sid in (newer, NEW, newer, NEW):
+            self.relay_to(sid, event, closer)
+        self.assertEqual({c.args[1] for c in closer.call_args_list}, {newer})
+        self.assertEqual(relay_mod.walled_successor(OLD), newer)
+        self.assertEqual([r["new"] for r in self.trace_rows("walled_handover")], [NEW, newer])
+        backend = Backend()
+        backend.jobs.add(TASK + newer)
+        seams = {"S": backend.seams(), "base": self.tmp, "env": {}}
+        self.assertEqual(relay_mod.handed_over(OLD, **seams)["superseded_by"], newer)
+
+    def test_req_ctl_72_a_settled_window_still_hands_over_to_the_newer_successor(self) -> None:
+        newer = "cccccccc-1111-2222-3333-444444444444"
+        event = self.event(resets_at="2026-12-22T19:00:00+08:00")
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW])
+        self.patrol(event, mock.Mock(return_value={"closed": True}))
+        relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[newer])
+        closer = mock.Mock()
+        self.relay_to(newer, event, closer)
+        closer.assert_not_called()
+        self.assertEqual(relay_mod.walled_successor(OLD), newer)
 
     def test_req_ctl_69_a_window_not_opened_by_handoff_closes_nothing(self) -> None:
         relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=["someone-else"])

@@ -26,7 +26,7 @@ import re
 from lib.sessionctl import qw_calc, qw_schema
 
 from .annotate import units
-from .pace_metrics import hour_key, short_samples
+from .pace_metrics import epoch, hour_key, short_samples
 from .reader import W_CC1
 
 EV_KW_VERDICT, EV_KW_PING_COST = "keepwarm_verdict", "keepwarm_ping_cost"
@@ -392,16 +392,39 @@ def _ping_intervals(traces: list[dict]) -> tuple[list[tuple[float, int]], dict]:
     return intervals, {"ping_cost": len(intervals) - legacy, "legacy_readings": legacy}
 
 
-def _burn_rates(burn: list[dict]) -> list[float]:
-    rates = []
+def _burn_intervals(burn: list[dict]) -> list[tuple[int, float, float]]:
+    """同一短窗內相鄰樣本 `[(區間起點的在飛數, 分鐘, Δpp≥0)]`；起點沒記 `live` 的區間不算。"""
+    lives = {epoch(r.get("ts")): r.get("live") for r in burn}
+    out = []
     windows, _skipped = short_samples(burn)
-    for samples in windows.values():
-        ordered = sorted(samples)
+    for key in sorted(windows):
+        ordered = sorted(windows[key])
         for (t0, p0), (t1, p1) in zip(ordered, ordered[1:]):
-            minutes = (t1 - t0) / 60.0
-            if INTERVAL_DT_MIN <= minutes <= INTERVAL_DT_MAX and p1 > p0:
-                rates.append((p1 - p0) / minutes)
-    return rates
+            minutes, live = (t1 - t0) / 60.0, lives.get(t0)
+            if type(live) is int and INTERVAL_DT_MIN <= minutes <= INTERVAL_DT_MAX and p1 >= p0:
+                out.append((max(live, 0), minutes, p1 - p0))
+    return out
+
+
+def _burn_split(burn: list[dict]) -> tuple[dict, dict]:
+    """REQ-QW-98：`(基礎燒速, 每支代理燒速)`，皆 pp／分。基礎＝N＝0 區間的時間加權平均；每支代理＝
+    固定該基礎、對 N≥1 區間的加權最小平方斜率。`n_high`＝N≥3 的區間數（高併發樣本）。"""
+    rows = _burn_intervals(burn)
+    idle = [(m, d) for n, m, d in rows if n == 0]
+    busy = [(n, m, d) for n, m, d in rows if n > 0]
+    base, why = None, f"區間 n={len(idle)} < {MIN_INTERVALS}"
+    if len(idle) >= MIN_INTERVALS:
+        why = "Δ 合計為 0（讀數量化吞掉成本）"
+        base = sum(d for _m, d in idle) / sum(m for m, _d in idle) or None
+    per, why_per = None, f"樣本不足：N≥1 區間 n={len(busy)} < {MIN_INTERVALS}"
+    if base is None:
+        why_per = "基礎燒速尚無建議值"
+    elif len(busy) >= MIN_INTERVALS:
+        slope = sum(n * (d - base * m) for n, m, d in busy) / sum(n * n * m for n, m, _d in busy)
+        per, why_per = (slope, "") if slope > 0 else (None, "斜率不為正")
+    agent_row = _key_row(len(busy), per, why_per)
+    agent_row["n_high"] = sum(1 for n, _m, _d in busy if n >= 3)
+    return _key_row(len(idle), base, why), agent_row
 
 
 def _key_row(n: int, rec: float | None, short: str) -> dict:
@@ -412,7 +435,7 @@ def calibrate_quotawall(pop: dict, traces: list[dict], burn: list[dict]) -> dict
     """三鍵建議值（S-3／S-4／S-15）。每鍵 `{n, rec, reason}`：`n` 為量測區間數，
     < `MIN_INTERVALS` ⇒ `rec=None`（未校準）。
     PP：Σ(Δpp) ÷ Σ(p(c)/1000)（比值之和：整數讀數量化下比逐筆平均穩）；
-    BURN：活躍區間（讀數上升）pp／分的 p75；
+    BURN：基礎燒速（N＝0 區間），另附每支代理燒速 `agent_burn`（見 `_burn_split`）；
     AGENT：在飛代理最後 `AGENT_TAIL_TURNS` 回合加權單位 ÷1000 × PP 建議值的 p75（需 PP 先有值）。"""
     intervals, sources = _ping_intervals(traces)
     kunits = sum(qw_calc.p_of(c) / 1000.0 for _d, c in intervals)
@@ -422,9 +445,7 @@ def calibrate_quotawall(pop: dict, traces: list[dict], burn: list[dict]) -> dict
         why = "Δ 合計為 0（讀數量化吞掉成本）"
         pp_rec = total / kunits if total > 0 and kunits > 0 else None
     pp = {**_key_row(len(intervals), pp_rec, why), "sources": sources, "sum_delta": total}
-    rates = _burn_rates(burn)
-    burn_rec = _pick(rates, 0.75) if len(rates) >= MIN_INTERVALS else None
-    bn = _key_row(len(rates), burn_rec, f"區間 n={len(rates)} < {MIN_INTERVALS}")
+    bn, per_agent = _burn_split(burn)
     tails = [sum(units(t) for t in _turns(sub)[-AGENT_TAIL_TURNS:]) / 1000.0
              for sub in pop.get("sub", ()) if len(_turns(sub)) >= AGENT_TAIL_TURNS]
     if pp_rec is None:
@@ -432,7 +453,7 @@ def calibrate_quotawall(pop: dict, traces: list[dict], burn: list[dict]) -> dict
     else:
         agent_rec = _pick(tails, 0.75) * pp_rec if len(tails) >= MIN_INTERVALS else None
         ag = _key_row(len(tails), agent_rec, f"區間 n={len(tails)} < {MIN_INTERVALS}")
-    return {"min_n": MIN_INTERVALS, "pp": pp, "burn": bn, "agent": ag}
+    return {"min_n": MIN_INTERVALS, "pp": pp, "burn": bn, "agent": ag, "agent_burn": per_agent}
 
 
 def switch_wall_metrics(pop: dict, traces: list[dict], oldwin: list[dict], now: float) -> dict:

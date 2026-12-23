@@ -21,7 +21,11 @@ PING_PP_REF = 0.5            # 未校準的每次保溫 pp（c ≤ C_REF 時）
 C_REF = 230_000              # PING_PP_REF 量測區間下緣（縮放基準）
 MAC_HEARTBEAT_MIN = 10       # darwin keepwarm 心跳間隔
 LATCH_RESET_TOL_MIN = 60     # S-18 閂鎖視窗：已過閂鎖 reset＋此分鐘必屬新窗
-BURN_DEFAULT_PP_PER_MIN = 1.0
+#: 兩個不同單位的燒速（REQ-QW-97；2026-12-23 以 `quota_burn.jsonl` 554 個同窗區間加權擬合
+#: 帳號燒速＝0.557＋0.361×N pp／分）。基礎未校準取 1.0（高於實測 0.557，約等於再加一支在飛者的
+#: 0.92）：它只決定收尾偵測窗 `V`，寧可早收尾。每支代理取 0.361 進位。
+BURN_DEFAULT_PP_PER_MIN = 1.0   # pp／分（基礎；`AUTOSDD_QUOTAWALL_BURN_PP_PER_MIN` 覆寫）
+AGENT_BURN_PP_PER_MIN = 0.4     # pp／分／支（程式常數，不設鍵）
 AGENT_EST_DEFAULT_PP = 5.0
 T_OBS = 30                   # W11c①：在飛者燒量觀察窗（分鐘）；只准下修（過大＝大 D 恆 nodispatch）
 MIN_CLEAN_SAMPLES = 3        # W11c③：量測值採用的乾淨樣本下限；只准上修
@@ -99,10 +103,15 @@ def ping_pp_eff(scaled: float, clean_costs) -> tuple[float, str]:
     return scaled, "scaled"
 
 
-def limit_of(v: float, agent: float, burn: float, n_live: int, d_min: float) -> float:
-    """W11c①：`L＝V＋AGENT_EST＋burn×N×min(D, T_OBS)`；N＝在飛單位數（不含主控與待派者），
-    `N＝0` ⇒ 與 r8 的 `V＋AGENT_EST` 逐位相同。"""
-    return v + agent + burn * max(int(n_live), 0) * min(max(d_min, 0.0), T_OBS)
+def account_burn(base: float, n_live: int) -> float:
+    """整個帳號的燒速（pp／分）＝基礎＋每支代理×N。"""
+    return base + AGENT_BURN_PP_PER_MIN * max(int(n_live), 0)
+
+
+def limit_of(v: float, agent: float, n_live: int, d_min: float) -> float:
+    """W11c①／REQ-QW-97：`L＝V＋AGENT_EST＋AGENT_BURN×N×min(D, T_OBS)`；N＝在飛單位數（不含主控
+    與待派者）。基礎燒速只進 `V`，不乘 N；`N＝0` ⇒ 與 r8 的 `V＋AGENT_EST` 逐位相同。"""
+    return v + agent + AGENT_BURN_PP_PER_MIN * max(int(n_live), 0) * min(max(d_min, 0.0), T_OBS)
 
 
 def skew_min() -> float:
@@ -141,7 +150,7 @@ def k_of(d_min: float, ctx, env, *, t_kw_min: float | None = None, idle: float =
 
 
 def v_of(k: int, pp: float, burn: float, detect: int | None = None) -> float:
-    """`V(k)＝(k＋W_CLOSE)·ping_pp＋DETECT_MIN·burn`。"""
+    """`V(k)＝(k＋W_CLOSE)·ping_pp＋DETECT_MIN·burn`；`burn`＝基礎燒速（收尾不看在飛者）。"""
     return (k + W_CLOSE) * pp + (detect_min() if detect is None else detect) * burn
 
 

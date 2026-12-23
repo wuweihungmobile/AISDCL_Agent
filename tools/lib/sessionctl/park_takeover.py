@@ -91,7 +91,7 @@ def _write(marker: dict, status: str, event: str, attempts: list, **extra) -> di
     return new
 
 
-def _chain(sid: str, marker: dict, pkg: Path, env, S: dict, clock) -> str:
+def _chain(sid: str, marker: dict, pkg: Path, env, S: dict, clock, flag_from_tick) -> str:
     from . import park_cli  # noqa: PLC0415 — lazy：park_cli 反向呼叫本檔所在的套件
 
     now = clock()
@@ -116,7 +116,7 @@ def _chain(sid: str, marker: dict, pkg: Path, env, S: dict, clock) -> str:
     claude = marker.get("claude")
     route, _why, _held = park_cli._fire_route(transcript, env, now)
     out = park_chain.run(sid, pkg, route, claude=claude, env=env, S=S, clock=clock,
-                         stuck_close=False)
+                         stuck_close=False, flag_from_tick=flag_from_tick)
     attempts = prior + out.attempts
     if out.kind == "fired":
         _write(marker, "fired", out.event, attempts, takeover="fired")
@@ -158,8 +158,11 @@ def _expired(sid: str, marker: dict, pkg: Path, now: float, S: dict) -> str | No
     return "intent_expired"
 
 
-def on_patrol(sid: str, log: Path, *, env=None, S: dict | None = None, clock=None) -> str | None:
-    """哨兵每次巡邏呼叫一次。回結局字串（留給稽核）；沒有動作 ⇒ None；任何例外 ⇒ None 並留痕跡。"""
+def on_patrol(sid: str, log: Path, *, env=None, S: dict | None = None, clock=None,
+              flag_from_tick: bool = False) -> str | None:
+    """哨兵每次巡邏呼叫一次。回結局字串（留給稽核）；沒有動作 ⇒ None；任何例外 ⇒ None 並留痕跡。
+
+    `flag_from_tick`：env 裡的無人旗是 planner 的 tick 自己補的（進來時沒有）⇒ 只放行開窗。"""
     env, S = os.environ if env is None else env, dict(S or {})
     clock = clock or (lambda: datetime.now().astimezone())
     try:
@@ -182,7 +185,7 @@ def on_patrol(sid: str, log: Path, *, env=None, S: dict | None = None, clock=Non
         if (marker["status"] != "failed" or outcome.get("takeover") or done_at is None
                 or (patrol is not None and done_at <= patrol)) and result is None:
             return None
-        result = _chain(sid, marker, pkg, env, S, clock)
+        result = _chain(sid, marker, pkg, env, S, clock, flag_from_tick)
         switch.trace(EV_TAKEOVER, sid=sid, result=result)
         return result
     except Exception as exc:  # noqa: BLE001 — 接手分支不得讓哨兵巡邏死掉

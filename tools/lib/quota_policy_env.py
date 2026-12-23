@@ -210,7 +210,7 @@ ENV_SPEC: tuple[EnvVar, ...] = (
            "額度牆：p(c) 每千單位耗的短窗 pp（一次保溫＝p(c)/1000×此值）；空＝未校準",
            "policy"),
     EnvVar("AUTOSDD_QUOTAWALL_BURN_PP_PER_MIN", None, None, "float", 0.0, None,
-           "額度牆：偵測延遲內的燒速 pp／分；空＝未校準（1.0）", "policy"),
+           "額度牆：基礎燒速 pp／分（無在飛代理時；不含各代理）；空＝未校準（1.0）", "policy"),
     EnvVar("AUTOSDD_QUOTAWALL_AGENT_EST_PP", None, None, "float", 0.0, None,
            "額度牆：一支在飛代理收尾預估 pp；空＝未校準（5）", "policy"),
     EnvVar("AUTOSDD_SESSION_SWITCH_MODE", None, "auto", "str", None, None,

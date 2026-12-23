@@ -12,12 +12,14 @@ Q6 的 realverify 家族 `quotawall` 負責）。
 from __future__ import annotations
 
 import ast
+import io
 import json
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -346,7 +348,7 @@ class CalibrateQuotawallTest(unittest.TestCase):
         reset = "2027-01-15T12:00:00+00:00"
         rows, pct = [], 10.0
         for i in range(n + 1):
-            rows.append({"ts": _iso(_T0 + 5 * _MIN * i), "pct": {"five_hour": pct},
+            rows.append({"ts": _iso(_T0 + 5 * _MIN * i), "pct": {"five_hour": pct}, "live": 0,
                          "resets_at": {"five_hour": reset}})
             pct += 1 + i % 2  # 每 5 分鐘交錯 +1、+2
         return rows
@@ -393,16 +395,51 @@ class CalibrateQuotawallTest(unittest.TestCase):
         got = sw.calibrate_quotawall(_pop(), rows, [])
         self.assertEqual(got["pp"]["sources"], {"ping_cost": 8, "legacy_readings": 0})
 
-    def test_burn_is_the_p75_of_active_rates_and_agent_needs_pp_first(self) -> None:
+    def test_burn_is_the_base_rate_and_agent_needs_pp_first(self) -> None:
         got = sw.calibrate_quotawall(_pop(subs=self._subs(8)), self._ping_rows(8), self._burn(8))
-        rates = sorted((1 + i % 2) / 5.0 for i in range(8))  # 每 5 分鐘 +1 或 +2（pct 交錯）
         self.assertEqual(got["burn"]["n"], 8)
-        self.assertAlmostEqual(got["burn"]["rec"], rates[5], places=9)  # nearest-rank p75
+        self.assertAlmostEqual(got["burn"]["rec"], 12 / 40, places=9)  # 40 分鐘 +12pp（N=0）
         self.assertEqual(got["agent"]["n"], 8)
         self.assertGreater(got["agent"]["rec"], 0)
         no_pp = sw.calibrate_quotawall(_pop(subs=self._subs(8)), [], self._burn(8))
         self.assertIsNone(no_pp["agent"]["rec"])
         self.assertIn("PP_PER_KUNIT", no_pp["agent"]["reason"])
+
+    def _live_burn(self, groups):
+        """`[(區間數, live, 每 5 分鐘 pp)]` → 同一視窗的落款列。"""
+        reset = "2027-01-15T12:00:00+00:00"
+        rows, pct, i = [], 0.0, 0
+        for count, live, step in [*groups, (1, None, 0)]:
+            for _ in range(count):
+                row = {"ts": _iso(_T0 + 5 * _MIN * i), "pct": {"five_hour": pct},
+                       "resets_at": {"five_hour": reset}}
+                if live is not None:
+                    row["live"] = live
+                rows.append(row)
+                pct, i = pct + step, i + 1
+        return rows
+
+    def test_base_and_per_agent_rates_are_separated_by_live(self) -> None:
+        """AT-QW-98①（OI-20261223-016）。WHY：全帳號燒速當每支代理燒速＝重複計算。"""
+        got = sw.calibrate_quotawall(_pop(), [], self._live_burn([(9, 0, 3), (9, 2, 7)]))
+        self.assertEqual((got["burn"]["n"], got["agent_burn"]["n"]), (9, 9))
+        self.assertAlmostEqual(got["burn"]["rec"], 0.6, places=9)
+        self.assertAlmostEqual(got["agent_burn"]["rec"], 0.4, places=9)
+        self.assertEqual(got["agent_burn"]["n_high"], 0)
+
+    def test_too_few_samples_are_said_not_dressed_up(self) -> None:
+        """AT-QW-98②。WHY：N≥3 樣本少，不得包裝成已校準的高併發結論。"""
+        only_base = sw.calibrate_quotawall(_pop(), [], self._live_burn([(9, 0, 3)]))
+        self.assertIsNone(only_base["agent_burn"]["rec"])
+        no_base = sw.calibrate_quotawall(_pop(), [], self._live_burn([(9, 3, 9)]))
+        self.assertIsNone(no_base["burn"]["rec"])
+        self.assertEqual(no_base["agent_burn"]["n_high"], 9)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            keep_load.print_wall_calibration(sw.calibrate_quotawall(
+                _pop(), [], self._live_burn([(9, 0, 3), (7, 1, 5), (2, 4, 9)])))
+        self.assertIn("N≥3 僅 2 個區間", buf.getvalue())
+        self.assertIn("外推", buf.getvalue())
 
     def test_calibration_is_a_pure_function_of_its_input(self) -> None:
         args = (_pop(subs=self._subs(9)), self._ping_rows(9), self._burn(9))
