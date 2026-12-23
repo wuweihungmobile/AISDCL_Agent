@@ -176,12 +176,12 @@ class RunlongTest(unittest.TestCase):
         done, seen_early = longwait.done_path(self.out), False
         def finished() -> bool:
             nonlocal seen_early
-            seen_early = seen_early or (proc.poll() is None and done.exists())
-            return done.exists()
+            ready = done.exists()  # 先看 .done 再讀輸出；runlong 寫完 .done 才退出，不能拿它還活著當早
+            seen_early = seen_early or (ready and "LAST-LINE" not in self.out.read_text("utf-8"))
+            return ready
 
         wait_until(finished, ".done 出現", producer=proc)
-        self.assertFalse(seen_early)
-        self.assertIn("LAST-LINE", self.out.read_text(encoding="utf-8"))
+        self.assertFalse(seen_early, ".done 出現時輸出還沒寫完")
         wait_for_exit(proc)
 
     def test_stale_done_from_a_previous_run_is_cleared_at_start(self) -> None:
