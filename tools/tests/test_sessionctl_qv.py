@@ -975,7 +975,7 @@ class SingleHouseLockE2ETest(unittest.TestCase):
         for path in (_REPO_ROOT / "tools").glob("*.py"):
             shutil.copy2(path, root / "tools" / path.name)
         (root / "tools" / "tests").mkdir()
-        for name in (Path(__file__).name, "_platform_helpers.py"):  # 沙盒要能 import 共用夾具
+        for name in (Path(__file__).name, "_platform_helpers.py", "_bounded_wait.py"):  # 共用夾具
             shutil.copy2(Path(__file__).parent / name, root / "tools" / "tests" / name)
         planted = root / "tools" / "lib" / "zz_private_peek.py"
         planted.write_text("import quota_gate\n\n\ndef peek(now):\n"

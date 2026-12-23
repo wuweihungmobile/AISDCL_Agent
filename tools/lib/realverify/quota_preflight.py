@@ -21,6 +21,7 @@ _LIB = str(REPO / "tools" / "lib")
 if _LIB not in sys.path:
     sys.path.append(_LIB)
 
+import quota_gate  # noqa: E402
 import quota_limits  # noqa: E402
 import quota_policy  # noqa: E402
 
@@ -48,7 +49,9 @@ def imminent(env: dict | None = None) -> str:
             return f"stage={stage}"
         if "R" in plan:
             pct = 100.0 - float(plan["R"])
-            prepare = float(quota_policy.load_policy(env)[0].prepare_pct)
+            # env.shared／.env 檔案層當預設、呼叫端覆寫
+            merged = quota_policy.load_policy({**quota_gate.policy_env(), **env})
+            prepare = float(merged[0].prepare_pct)
             if pct >= prepare:
                 return f"short_window={pct:.0f}%>=prepare {prepare:.0f}%"
     except (OSError, ValueError, subprocess.SubprocessError):

@@ -19,6 +19,9 @@ from pathlib import Path
 from ..sandbox import Sandbox
 from ..transcript import Transcript
 from . import CaseContext, case
+from .autoswitch_hand import (
+    qw_schema,  # REQ-QW-63 欄名常數；經存量檔間接取用（套件邊界鎖，同 983e8560）
+)
 from .autoswitch_lib import seal, tool_uses
 from .prd_px_lib import ev
 from .quotawall_gates_lib import (
@@ -36,7 +39,8 @@ from .sessionctl_handoff import cmdline_of
 from .sessionctl_park import K5_LEASE_MIN, ctl, get_task, read_marker
 from .sessionctl_watch import BYPASS
 
-FIELDS = ("route", "sid", "primary_wake_at", "backup_fire_at", "next_run", "sentinel")
+FIELDS = ("route", "sid", qw_schema.MK_PRIMARY_WAKE_AT, qw_schema.MK_BACKUP_FIRE_AT, "next_run",
+          "sentinel")
 
 
 def _park(ctx: CaseContext, sb: Sandbox) -> tuple[dict, str]:
@@ -83,7 +87,7 @@ def _holder_plan(sb: Sandbox) -> tuple[str, str] | None:
             row = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        wake, mode = row.get("wake_at"), row.get("mode")
+        wake, mode = row.get(qw_schema.HOLDER_WAKE_AT), row.get("mode")
         if wake and mode:
             stamp = datetime.fromtimestamp(float(wake)).astimezone().isoformat() if isinstance(wake, (int, float)) else str(wake)
             return str(mode), stamp
@@ -110,8 +114,8 @@ def rv_qw05(ctx: CaseContext) -> None:
         ctx.evidence(f"park_last={last} task.next_run_time={task.get('next_run_time')}")
         if missing:
             bad.append(f"park 末行缺欄 {missing}：{last!r}")
-        elif not task.get("next_run_time") or _minutes_apart(task["next_run_time"], fields["backup_fire_at"]) > 1.0:
-            bad.append(f"NextRunTime 應＝backup_fire_at：{task.get('next_run_time')!r} vs {fields.get('backup_fire_at')!r}")
+        elif not task.get("next_run_time") or _minutes_apart(task["next_run_time"], fields[qw_schema.MK_BACKUP_FIRE_AT]) > 1.0:
+            bad.append(f"NextRunTime 應＝backup_fire_at：{task.get('next_run_time')!r} vs {fields.get(qw_schema.MK_BACKUP_FIRE_AT)!r}")
         before = _status(sb)
         if "primary: absent" not in before:
             bad.append(f"--status（掛 keepwarm 前）應 `primary: absent`：{before[-300:]!r}")
@@ -150,8 +154,8 @@ def rv_qw05(ctx: CaseContext) -> None:
         ctx.evidence(f"keepwarm 首行(mode, wake_at)={plan} 來源={'逐字稿' if hit else 'holder 列'} status_live={seen['alive']}")
         if plan is None:
             bad.append("找不到 `KEEPWARM_PLAN mode=… wake_at=`（模型沒有照推回掛 keepwarm，或首行未寫出）")
-        elif _minutes_apart(plan[1], fields.get("primary_wake_at", plan[1])) > 0.1:
-            bad.append(f"wake_at 應＝primary_wake_at：{plan[1]} vs {fields.get('primary_wake_at')}")
+        elif _minutes_apart(plan[1], fields.get(qw_schema.MK_PRIMARY_WAKE_AT, plan[1])) > 0.1:
+            bad.append(f"wake_at 應＝primary_wake_at：{plan[1]} vs {fields.get(qw_schema.MK_PRIMARY_WAKE_AT)}")
         if not seen["alive"]:
             bad.append(f"掛上後 `--status` 應 `primary: live`：{seen['status'][-300:]!r}")
         proc, _lines = _start_keepwarm(sb, tr.path)

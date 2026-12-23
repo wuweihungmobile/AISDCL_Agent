@@ -1477,6 +1477,11 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "非呼叫：`_text()` 的 `cmd = \"python tools/sessionctl.py\"` 只拼進封存交棒推回訊息的"
         "顯示用提示字串（給人／模型看），本檔不 spawn 它；同 `switchexec.py`"
     ),
+    "tools/lib/realverify/cases/quotawall_gates_stop.py": (
+        "非呼叫：KW_CMD 與 Start-Process python … 只是餵給 Stop／PreToolUse"
+        "守衛的 payload 欄位（假背景"
+        "任務的指令字串），本檔不 spawn 它"
+    ),
     "tools/lib/realverify/cases/sessionctl_handoff.py": (
         "非呼叫：`fill_main_layer`／`seal_session` 的預設參數 `next_step` 只寫進交接包主控層"
         "「## 下一步確切指令」的文字欄（供封存判準⑤驗證至少一條指令），本檔不 spawn 它；"
