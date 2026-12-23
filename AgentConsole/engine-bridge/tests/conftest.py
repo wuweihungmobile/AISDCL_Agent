@@ -29,7 +29,7 @@ from app.settings import Settings, load_settings
 from tests.fake_sdd import make_fake_sdd
 from tests.sdd_run_support import TOKEN as SDD_TOKEN
 from tests.sdd_run_support import make_project
-from tests.timing import STALL_TIMEOUT, WAIT_CAP
+from tests.timing import SPAWN_TIMEOUT, STALL_TIMEOUT, WAIT_CAP
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 
@@ -108,7 +108,8 @@ class LiveBridge:
             time.sleep(0.02)
         port = self.server.servers[0].sockets[0].getsockname()[1]
         self.base_url = f"http://127.0.0.1:{port}"
-        self.client = httpx.Client(base_url=self.base_url, timeout=30)
+        # 只當卡死偵測器：同步端點（:route 確認要 clone 整個 repo）本機單獨跑就超過 30 秒
+        self.client = httpx.Client(base_url=self.base_url, timeout=SPAWN_TIMEOUT)
         return self
 
     def stop(self) -> None:
@@ -126,7 +127,7 @@ class LiveBridge:
         """用一次性的連線送出請求。會讓伺服器拋出「未處理例外」的請求（回 500）之後，
         uvicorn 會把那條連線關掉；共用的長連線若被拿去打下一個請求，就會撞上剛被關掉的
         連線（Windows 上是 WinError 10053）。"""
-        with httpx.Client(base_url=self.base_url, timeout=30) as one_shot:
+        with httpx.Client(base_url=self.base_url, timeout=SPAWN_TIMEOUT) as one_shot:
             return one_shot.post(path, **kwargs)
 
     def get_run(self, run_id: str) -> dict[str, Any]:

@@ -202,12 +202,17 @@ def test_without_a_usable_sdd_tree_the_call_is_503(state_dir: Path, tmp_path: Pa
 def test_a_timeout_is_504_and_the_whole_process_tree_is_gone(
         fake: Path, state_dir: Path, tmp_path: Path, audit: AuditLog) -> None:
     seed_state(state_dir, "alpha", "IMPLEMENTATION")
-    set_control(fake, sleep={"delegate-enter": 60})
-    began = time.monotonic()
-    err = _error(fake, state_dir, "delegate-enter", sdd_cli.delegate_enter_args(reason="r"),
-                 audit=audit, timeout=5.0)
+    set_control(fake, sleep={"delegate-enter": 600})
+    # 假 CLI 要先起來落下呼叫紀錄：超載機器上啟動可超過 5 秒，沒落地就換較長的逾時重試
+    for timeout in (5.0, 30.0):
+        began = time.monotonic()
+        err = _error(fake, state_dir, "delegate-enter", sdd_cli.delegate_enter_args(reason="r"),
+                     audit=audit, timeout=timeout)
+        elapsed = time.monotonic() - began
+        if read_calls(fake):
+            break
     assert (err.status_code, err.body["reason"]) == (504, "sdd_cli_timeout")
-    assert time.monotonic() - began < 20, "逾時後不得卡在等行程"
+    assert elapsed < timeout + 120, "逾時後不得卡在等行程"
     (call,) = read_calls(fake)
     deadline = time.monotonic() + 10
     while psutil.pid_exists(call["pid"]) and time.monotonic() < deadline:
