@@ -209,6 +209,8 @@ class _Oir:
 
 
 class TestDispatch(_Env):
+    """守 `tools/lib/ciwait/local.py` 的派修。"""
+
     def setUp(self):
         super().setUp()
         self.asked = []

@@ -275,6 +275,8 @@ class TestEphemeral(unittest.TestCase):
 
 
 class TestTimeGate(unittest.TestCase):
+    """守 `tools/lib/ciwait/evidence.py` 的 time-gate 判定。"""
+
     def category(self, name, attempt):
         hub = Hub(row(1, attempt=attempt), row(2, "success", age_h=1))
         hub.log = f"FAILED {name}::test_x - AssertionError\n##[error]boom\n"
