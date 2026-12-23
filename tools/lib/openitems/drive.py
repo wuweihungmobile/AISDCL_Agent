@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from lib import rv_case_catalog, rv_change_history, win_spawn
+from lib import change_history, rv_case_catalog, win_spawn
 from lib.proc_tree import kill_tree
 
 from . import evidence, requeue, schedcache, throttle
@@ -216,7 +216,7 @@ def kick(root: Path, params: dict, *, backend, now: datetime, by: str) -> int:
 
 def _git_time(root: Path, sources: list[str]) -> datetime | None:
     """`sources` 最後一次**實質**提交（與覆蓋表同一判準，REQ-WP-125）；歷史不完整回 None。"""
-    with rv_change_history.History(root) as history:
+    with change_history.History(root) as history:
         hit = history.latest(sources) if history.status == "ok" else None
     return hit[0] if hit else None
 

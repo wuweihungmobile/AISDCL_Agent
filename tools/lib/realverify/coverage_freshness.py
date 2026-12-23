@@ -6,7 +6,7 @@ SOURCES 機械推導（`sources_of`）：案例模組與它匯入的 `cases/` �
 常數（或案例函式屬性）`FRESHNESS_SOURCES` 手寫補上。只取直接相依、不做產品端傳遞閉包（否則任一共用件改動全表過期）；
 `lib/realverify` 的載具基礎設施（`_HARNESS`）不算受測物。
 
-實質改動的判準與歷史查詢在扁平單檔 `lib/rv_change_history.py`（openitems 也用同一份）。
+實質改動的判準與歷史查詢在扁平單檔 `lib/change_history.py`（openitems 也用同一份）。
 """  # noqa: E501
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import re
 import sys
 from pathlib import Path
 
-from lib.rv_change_history import History, top_level_slice, used_names
+from lib.change_history import History, top_level_slice, used_names
 
 from .sandbox import REPO
 

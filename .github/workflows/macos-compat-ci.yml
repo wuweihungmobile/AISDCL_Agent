@@ -359,7 +359,7 @@ on:
       - "tools/lib/claude_session_registry.py"
       - "tools/lib/proc_tree.py"
       - "tools/lib/rv_case_catalog.py"
-      - "tools/lib/rv_change_history.py"
+      - "tools/lib/change_history.py"
       - "tools/lib/rv_coverage_ledger.py"
       - "tools/lib/selfimproving_write_surface.py"
       - "tools/lib/git_sandbox_fence.py"  # DEF-200-648：runner 的沙盒 git 圍籬，tools/tests 經 run_root_unittests 消費
@@ -895,7 +895,7 @@ on:
       - "tools/lib/claude_session_registry.py"
       - "tools/lib/proc_tree.py"
       - "tools/lib/rv_case_catalog.py"
-      - "tools/lib/rv_change_history.py"
+      - "tools/lib/change_history.py"
       - "tools/lib/rv_coverage_ledger.py"
       - "tools/lib/selfimproving_write_surface.py"
       - "tools/lib/git_sandbox_fence.py"  # DEF-200-648：runner 的沙盒 git 圍籬，tools/tests 經 run_root_unittests 消費

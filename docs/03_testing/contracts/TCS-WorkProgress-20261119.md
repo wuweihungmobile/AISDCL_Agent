@@ -718,7 +718,7 @@
 
 ## 14. 追加 r7（證據時效：PASS 早於受測程式／案例的改動，2026-12-23；只追加，不改既有條文）
 
-- **REQ-WP-125（證據過期算未 PASS；REQ-WP-17／82 延伸）**：案例最近一次 PASS 帳列時間早於其 SOURCES 最後一次**實質**提交（committer 時間）⇒ 對照表該條目標「證據過期」、`coverage --require-pass` 計未 PASS。實作＝`tools/lib/realverify/coverage_freshness.py`（推導）＋`tools/lib/rv_change_history.py`（歷史與實質改動判準，openitems 共用）。追加帳列後的行程內重產（REQ-WP-102）不套時效、不讀 git 歷史，表上寫「未套用」；整批跑完另跑 `coverage --write`。
+- **REQ-WP-125（證據過期算未 PASS；REQ-WP-17／82 延伸）**：案例最近一次 PASS 帳列時間早於其 SOURCES 最後一次**實質**提交（committer 時間）⇒ 對照表該條目標「證據過期」、`coverage --require-pass` 計未 PASS。實作＝`tools/lib/realverify/coverage_freshness.py`（推導）＋`tools/lib/change_history.py`（歷史與實質改動判準，openitems 共用）。追加帳列後的行程內重產（REQ-WP-102）不套時效、不讀 git 歷史，表上寫「未套用」；整批跑完另跑 `coverage --write`。
   - SOURCES：案例模組與它匯入的 `cases/` 輔助定義（只取用到的定義切片）、其 import 的產品模組、字串指到的 CLI／hook 與 CLI 同名套件子模組、起真引擎行程者為 `AutoClaude/autoclaude`；推不到產品檔者以模組常數或案例函式屬性 `FRESHNESS_SOURCES` 手寫補充（不叫 `SOURCES`：那個名字會讓 `run-driver` 自動開列）。只取直接相依，不做產品端傳遞閉包。
   - 實質改動：`.py` 比去 docstring 的 AST、其他檔比去空行與 `#` 註解行的內容；未提交的改動不算。
   - `--check` 與欠債鎖（REQ-WP-84）只看帳本（`unmark` 剝掉 `> 證據時效` 區塊與標記後比對）；淺層 clone／git 失效時 `--require-pass` 判 fail、表上寫「無法判定」。結案與 OI 判讀（`judge`，REQ-WP-105）不變。
