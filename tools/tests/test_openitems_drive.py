@@ -36,7 +36,6 @@ from _oi_ci_fake import red as ci_red  # noqa: E402
 
 from lib import rv_coverage_ledger as cl  # noqa: E402
 from lib.openitems import (  # noqa: E402
-    ci_check,
     drive,
     driver_run,
     evidence,
