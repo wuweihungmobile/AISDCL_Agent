@@ -1,8 +1,7 @@
 """`tools/lib/autopilot/nightly_backfill.py`：回填自動提交與合入續做（OI-20261223-023）。真 git。
 
 意圖（Rule 9）：夜間工作改了追蹤檔卻不提交，會讓跑了數小時的合入在最後一步 `ff_refused`。
-兩道成對：成因端只提交自己那兩檔且內容經核對；兜底端只在新提交全屬回填時才續做 ff，
-任何一般檔案的變動照舊拒絕。
+兩道成對：成因端只提交自己那兩檔且內容經核對；兜底端只在新提交全屬回填時才續做 ff。
 """
 
 from __future__ import annotations
@@ -18,9 +17,10 @@ from pathlib import Path
 from unittest import mock
 
 _REPO = Path(__file__).resolve().parents[2]
-for _p in (_REPO / "tools" / "tests", _REPO / "tools", _REPO / "tools" / "lib",
-           _REPO / "AutoClaude" / "tools"):
-    sys.path.insert(0, str(_p))
+sys.path.insert(0, str(_REPO / "tools" / "tests"))
+sys.path.insert(0, str(_REPO / "tools"))
+sys.path.insert(0, str(_REPO / "tools" / "lib"))
+sys.path.insert(0, str(_REPO / "AutoClaude" / "tools"))
 import test_autopilot_merge as base  # noqa: E402
 import tree_state  # noqa: E402
 
