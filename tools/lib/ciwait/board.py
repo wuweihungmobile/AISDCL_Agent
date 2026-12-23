@@ -44,6 +44,7 @@ TITLE = "CI 非綠看板"
 BODY_MAX = 60_000
 #: 無人修復 2 次仍未轉綠的缺陷群 Issue 標籤（`repair` 掛；掌舵者拿掉即重試）。
 BLOCKED_LABEL = "ci-repair-blocked"
+BLOCKED_LIMIT = 1000
 _REPO_API = "repos/{owner}/{repo}/git"
 #: 可交給無人代理的事件：fork／PR 的 run 帶外部可控的 log 與分支名；`workflow_run` 可由 fork 的
 #: PR 完成而觸發，而 REST 的 run 物件一律回本 repo 的 `head_repository`，取不到來源就不可信。
@@ -246,6 +247,15 @@ def dispatchable(members: list[Item], now: datetime) -> bool:
                for m in members)
 
 
+def flaky_groups(board: Board) -> dict[int, list[dict]]:
+    """偶發缺陷群（`actuate.sync_signals` 在信號列上記下 Issue 編號與是否仍開著）。"""
+    out: dict[int, list[dict]] = {}
+    for row in board.signals:
+        if row.get("issue") and row.get("open"):
+            out.setdefault(int(row["issue"]), []).append(row)
+    return out
+
+
 def _buckets(board: Board, now: datetime) -> tuple[list, list]:
     """`(待判定, 待修)`，各是成員清單的清單。"""
     groups = defect_groups(board.items).values()
@@ -264,13 +274,15 @@ def _counts(board: Board, now: datetime) -> dict[str, int]:
             "overdue": sum(1 for i in board.items if decide.overdue(i, now)),
             "backlog": sum(1 for i in board.items if i.backlog),
             "needs_verdict": len(_buckets(board, now)[0]),
-            "to_fix": len(_buckets(board, now)[1])}
+            "to_fix": len(_buckets(board, now)[1]), "flaky": len(flaky_groups(board))}
 
 
 def blocked_issues(run: Runner) -> list[int]:
     """掛著 `BLOCKED_LABEL` 的開啟中缺陷群；讀不到 raise `ReadError`（不當成沒有）。"""
     rows = _get(["gh", "issue", "list", "--label", BLOCKED_LABEL, "--state", "open", "--limit",
-                 "100", "--json", "number"], run)
+                 str(BLOCKED_LIMIT), "--json", "number"], run)  # gh 超過 100 自行分頁
+    if isinstance(rows, list) and len(rows) >= BLOCKED_LIMIT:
+        raise ReadError(f"{BLOCKED_LABEL} 清單達上限 {BLOCKED_LIMIT}，可能截斷")
     try:
         return sorted(int(r["number"]) for r in rows)
     except (KeyError, TypeError, ValueError) as exc:
@@ -381,6 +393,9 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
         "負責者：" + ("、".join(f"{safe_text(k)} {v}" for k, v in owners.most_common()) or "—"),
         "", "```", summary_line(board, now).replace("`", ""), "```", ""]
     head += _verdict_section(board, now)
+    if flaky := flaky_groups(board):
+        head += [f"偶發群：{len(flaky)}（{'、'.join(f'#{n}' for n in sorted(flaky))}）"
+                 "——重跑轉綠兩次以上，待修", ""]
     if open_:
         head += [f"### 未終態逐筆（{len(open_)}）", "",
                  "| run | 結論 | 狀態 | 負責者 | 齡 | 期限 | 逾期 | workflow | 分支 | 理由 |",

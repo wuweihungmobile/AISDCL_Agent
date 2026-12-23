@@ -211,10 +211,44 @@ class TestTick(unittest.TestCase):
         hub = Hub(row(1, age_h=900))
         go(hub)
         self.assertEqual(items(hub)[1].evidence.issue, 1)
-        self.assertEqual(tick.group_status(1, run=hub)[0], 1)
-        self.assertEqual(tick.group_status(99, run=hub)[0], 0)
+        self.assertEqual(local.group_status(1, run=hub, now=NOW)[0], 1)
+        rc, line = local.group_status(99, run=hub, now=NOW)
+        self.assertEqual(rc, 3, "不存在的 Issue 不得說已解")
+        self.assertNotIn("resolved", line)
+        rc, line = local.group_status(1, run=hub, now=NOW + timedelta(days=3))
+        self.assertEqual(rc, 3, line)
+        self.assertIn("過期", line)
         hub.fail = "ref/heads"
-        self.assertEqual(tick.group_status(1, run=hub)[0], 3)
+        self.assertEqual(local.group_status(1, run=hub, now=NOW)[0], 3)
+
+    def test_resolved_only_after_the_last_member_is_gone(self):
+        hub = Hub(row(1, age_h=900))
+        go(hub)
+        hub.rows = [row(1, "success", age_h=900, attempt=2)]
+        go(hub, now=NOW + timedelta(hours=1))
+        rc, line = local.group_status(1, run=hub, now=NOW + timedelta(hours=1))
+        self.assertEqual((rc, "resolved" in line), (0, True), line)
+
+    def test_stale_board_is_printed_and_nonzero(self):
+        hub = Hub(row(1))
+        go(hub)
+        rc, line = local.board_line(hub, NOW)
+        self.assertEqual(rc, 0, line)
+        rc, line = local.board_line(hub, NOW + timedelta(days=3))
+        self.assertEqual(rc, 1, line)
+        self.assertIn("stale=72.0h", line)
+
+    def test_board_rate_prints_the_rate_and_its_denominator(self):
+        # id 隨建立序遞增：窗外的舊紅 id 最小
+        hub = Hub(row(1, age_h=24 * 20), row(2, age_h=48), row(3, "success", age_h=47),
+                  row(4, "success", age_h=46), row(5, "success", age_h=45))
+        go(hub)
+        rc, line = local.rate_line(hub, NOW)
+        self.assertEqual(rc, 0, line)
+        for part in ("CI_BOARD_RATE=ok", "rate=25.0%", "nongreen=1", "total=4", "days=14"):
+            self.assertIn(part, line)
+        hub.fail = "ref/heads"
+        self.assertEqual(local.rate_line(hub, NOW)[0], 3)
 
     def test_turning_green_leaves_a_resolved_record(self):
         hub = Hub(row(1))
@@ -416,7 +450,7 @@ class TestCli(unittest.TestCase):
     def test_board_prints_the_one_line(self):
         hub = Hub(row(1))
         self.assertEqual(self.cli(hub, "--board")[0], 3)
-        go(hub)
+        go(hub, now=datetime.now(UTC))  # CLI 用真時鐘判過期
         rc, out = self.cli(hub, "--board")
         self.assertEqual(rc, 0, out)
         self.assertTrue(out[-1].startswith("CI_BOARD=ok nongreen=1 "))

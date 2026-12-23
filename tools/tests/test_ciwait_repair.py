@@ -26,6 +26,7 @@ from _platform_helpers import ABS_FAKE_REPO  # noqa: E402
 from test_ciwait_board import NOW, B, FakeGitHub, board, item  # noqa: E402
 
 import ci_wait  # noqa: E402
+from lib.ciwait import actuate  # noqa: E402
 from lib.ciwait import local as L  # noqa: E402
 from lib.ciwait import repair as R  # noqa: E402
 from lib.ciwait.model import Evidence, ReadError, State  # noqa: E402
@@ -292,6 +293,23 @@ class TestRetryAfterUnblock(_Base):
         self.assertEqual(R.recent_attempts(R._comments(1, self.gh), NOW), 1)
 
 
+_ORPHAN = """import os, subprocess, sys, time
+beat, role = sys.argv[1], sys.argv[2]
+if role == "top":
+    subprocess.run([sys.executable, __file__, beat, "mid"], check=True)
+    time.sleep(60)
+elif role == "mid":
+    flags = 0x08000200 if os.name == "nt" else 0
+    subprocess.Popen([sys.executable, __file__, beat, "leaf"], creationflags=flags,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+else:
+    for n in range(300):
+        with open(beat, "a", encoding="utf-8") as handle:
+            handle.write("x")
+        time.sleep(0.1)
+"""
+
 _TREE = """import subprocess, sys, time
 beat = sys.argv[1]
 if len(sys.argv) > 2:
@@ -321,12 +339,37 @@ class TestWallStopsTheWholeTree(_Base):
         time.sleep(1.0)
         self.assertEqual(beat.stat().st_size, size, "孫行程還在跑")
 
-    def test_unstoppable_tree_is_reported_on_the_issue(self):
+    def test_orphan_whose_parent_already_exited_is_stopped_too(self):
+        """`runlong` 同型：中間行程結束後，孫行程從行程樹上斷線。"""
+        import time  # noqa: PLC0415
+
+        import unattended_authz  # noqa: PLC0415
+
+        script, beat = self.tmp / "orphan.py", self.tmp / "beat.txt"
+        script.write_text(_ORPHAN, encoding="utf-8")
+        self.patch(unattended_authz, "RESUME_HARD_WALL_SECONDS", 4)
+        rc = R.spawn_window([sys.executable, str(script), str(beat), "top"],
+                            dict(os.environ), self.tmp, self.tmp)
+        self.assertEqual(rc, 124)
+        size = beat.stat().st_size
+        self.assertGreater(size, 0)
+        time.sleep(1.0)
+        self.assertEqual(beat.stat().st_size, size, "脫離行程樹的子行程還在跑")
+
+    def test_unstoppable_tree_is_reported_and_no_next_window_opens(self):
         def stuck(*_a):
             raise R.TreeNotStopped("pid=1 still_running")
         out = self.go(deps=self.deps(spawn=stuck))
         self.assertEqual(out.reason, "tree_not_stopped", out.line())
         self.assertIn("停不掉", self.comments()[-1])
+        self.assertIn(R.WEDGE_FILE, self.comments()[-1])
+        self.issue(2)
+        out = self.go([fixing(2, issue=2)], now=NOW + timedelta(hours=9), at=NOW
+                      + timedelta(hours=9))
+        self.assertEqual(out.reason, "window_wedged", out.line())
+        self.assertEqual(getattr(self, "spawns", []), [])
+        (self.tmp / "trace" / R.WEDGE_FILE).unlink()
+        self.assertEqual(self.go([fixing(2, issue=2)]).reason, "spawned")
 
 
 class TestInteractiveState(unittest.TestCase):
@@ -421,6 +464,66 @@ class TestMixedSources(_Base):
         self.assertIn("actions/runs/1", text)
         self.assertNotIn("actions/runs/2", text)
         self.assertNotIn("FROM-PR-LOG", text)
+
+
+FLAKY = "root-infra-ci|job|t_flaky"
+
+
+class TestFlakyGroups(_Base):
+    """重跑轉綠兩次以上：沒有非綠成員，仍要有人修、看得見、不能說已解。"""
+
+    def signals(self, event="push"):
+        rows = [{"key": FLAKY, "run": n, "at": (NOW - timedelta(days=1)).isoformat()}
+                for n in (1, 2)]
+        self.gh.issues = []
+        actuate.sync_signals(rows, run=self.gh, dry_run=False, now=NOW)
+        real = self.gh._api
+
+        def api(argv):
+            if "/actions/runs/" not in argv[-1]:
+                return real(argv)
+            rid = argv[-1].rsplit("/", 1)[1]
+            return 0, json.dumps({"event": event, "head_branch": "main", "head_sha": "a" * 40,
+                                  "html_url": f"https://github.com/o/r/actions/runs/{rid}"}), ""
+        self.patch(self.gh, "_api", api)
+        return rows
+
+    def test_dispatched_listed_and_not_resolved(self):
+        rows = self.signals()
+        data = board([], signals=rows)
+        self.assertEqual([n for n, _ in R.candidates(data, NOW)], [1])
+        self.assertIn(" flaky=1 ", B.summary_line(data, NOW))
+        self.assertIn("偶發群：1（#1）", B.render_issue(data, NOW))
+        self.assertTrue(B.save(data, self.gh))
+        rc, line = L.group_status(1, run=self.gh, now=NOW)
+        self.assertEqual(rc, 1, line)
+        out = R.attempt(data, run=self.gh, now=NOW, deps=self.deps())
+        self.assertEqual((out.reason, out.issue), ("spawned", 1), out.line())
+        text = next((self.tmp / "trace" / R.DIR_NAME).glob("1-*/brief.md")).read_text(
+            encoding="utf-8")
+        self.assertIn("偶發", text)
+        self.assertIn("actions/runs/1", text)
+
+    def test_still_unresolved_after_the_signals_age_out(self):
+        self.signals()
+        self.assertTrue(B.save(board([]), self.gh))
+        self.assertEqual(L.group_status(1, run=self.gh, now=NOW)[0], 1)
+
+    def test_pull_request_only_flakes_are_left_to_humans(self):
+        data = board([], signals=self.signals(event="pull_request"))
+        out = R.attempt(data, run=self.gh, now=NOW, deps=self.deps())
+        self.assertEqual(out.reason, "untrusted_source", out.line())
+
+    def test_closed_or_rooted_group_is_not_dispatched(self):
+        rows = self.signals()
+        self.gh.issues[0]["labels"].append("verdict:rooted")
+        listed = [{**i, "labels": [{"name": n} for n in i["labels"]], "closedAt": None}
+                  for i in self.gh.issues]
+        real = self.gh._issue
+        self.patch(self.gh, "_issue", lambda argv: (0, json.dumps(listed), "")
+                   if argv[1:3] == ["issue", "list"] else real(argv))
+        actuate.sync_signals(rows, run=self.gh, dry_run=False, now=NOW)
+        self.assertEqual(R.candidates(board([], signals=rows), NOW), [])
 
 
 class TestSomeoneIsWorking(unittest.TestCase):

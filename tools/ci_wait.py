@@ -16,7 +16,8 @@ sha=<完整 SHA> runs=<n> [mode=once] [branch=…] [green=…] [red=…]`
 `--timeout-min` 是硬上限，須小於背景工具自己的 timeout，讓本工具自己結束而不是被收掉。
 CI 非綠看板（REQ-AP-CI-40～53；`lib/ciwait/tick.py`）——任何狀態輸出都是 `CI_BOARD=` 那一行：
     --board-tick [--dry-run] [--budget N]   一趟（取證、缺陷群、重跑、寫看板與固定 Issue）；rc 0｜3
-    --board [--recompute]                   讀看板（--recompute：自 GitHub 重算，不寫）；rc 0｜3
+    --board [--recompute]                   讀看板（--recompute：自 GitHub 重算，不寫）；rc 0｜1 過期｜3
+    --board-rate                            14 天非綠率與分母；rc 0｜1 過期｜3
     --board-check                           本機獨立對帳；rc 0｜1｜3
     --board-dispatch[-install|-remove|-status]   無人修復排程
     --board-yield [--dry-run]               推送前讓出 macOS 機器（只取消排隊中的舊紅重跑）
@@ -97,7 +98,7 @@ def _board(ns: argparse.Namespace) -> int | None:
 
     now = datetime.now().astimezone()
     if not (ns.board or ns.board_tick or ns.board_check or ns.board_yield or ns.board_retire
-            or ns.board_verdict or ns.group_status is not None):
+            or ns.board_verdict or ns.board_rate or ns.group_status is not None):
         return None
     from lib.ciwait import actuate, board, ghio, local, tick  # noqa: PLC0415
     from lib.ciwait.model import ReadError  # noqa: PLC0415
@@ -126,18 +127,13 @@ def _board(ns: argparse.Namespace) -> int | None:
         except ReadError as exc:
             rc, line = 3, f"CI_VERDICT=failed reason=看板讀不到：{' '.join(str(exc).split())}"
     elif ns.group_status is not None:
-        rc, line = tick.group_status(ns.group_status, run=run)
+        rc, line = local.group_status(ns.group_status, run=run, now=now)
+    elif ns.board_rate:
+        rc, line = local.rate_line(run, now)
     elif ns.recompute:
         return tick.tick(run=run, now=now, dry_run=True, budget=0)
     else:
-        try:
-            state = board.load(run)
-            if state is None:
-                raise ReadError("看板不存在")
-            state = board.apply_blocked(state, board.blocked_issues(run))
-            rc, line = (0 if state.trust.ok else 3), board.summary_line(state, now)
-        except ReadError as exc:
-            rc, line = 3, f"CI_BOARD=unknown reason=看板讀不到：{' '.join(str(exc).split())}"
+        rc, line = local.board_line(run, now)
     print(line)
     return rc
 
@@ -168,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--board-tick", action="store_true", help="看板一趟（雲端守護用）")
     ap.add_argument("--board", action="store_true", help="印 CI_BOARD= 一行")
     ap.add_argument("--recompute", action="store_true", help="（--board）自 GitHub 重算，不寫")
+    ap.add_argument("--board-rate", action="store_true", help="14 天非綠率與分母")
     ap.add_argument("--board-check", action="store_true", help="本機獨立對帳")
     ap.add_argument("--board-yield", action="store_true", help="推送前讓出 macOS 機器")
     ap.add_argument("--board-retire", default="", metavar="BRANCH", help="暫存分支收尾")

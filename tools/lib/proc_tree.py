@@ -3,9 +3,79 @@
 自 `realverify/sandbox.py` 搬出：openitems 不得 import realverify（成環）。"""
 from __future__ import annotations
 
+import ctypes
 import os
 import signal
 import subprocess
+import time
+
+
+def contain(proc: subprocess.Popen):
+    """Windows：把剛起的子行程放進一個 Job Object——之後它起的子孫即使父行程先結束（脫離行程樹、
+    `taskkill /T` 走不到）仍在 job 裡。回句柄；建不起來或非 Windows 回 None。不設
+    KILL_ON_JOB_CLOSE（正常結束不殺任何東西）。`Popen` 回來到指派完成之間的子行程不在 job 裡。"""
+    if os.name != "nt":
+        return None
+    k32 = _kernel32()
+    job = k32.CreateJobObjectW(None, None)
+    if job and k32.AssignProcessToJobObject(job, int(proc._handle)):  # noqa: SLF001
+        return job
+    release(job)
+    return None
+
+
+def stop_contained(proc: subprocess.Popen, job, timeout: float = 30.0) -> str:
+    """停整棵樹並**確認**沒有殘留；回空字串＝確認停了，否則回原因（量不到也算沒停）。"""
+    if os.name == "nt":
+        if job is None:
+            kill_tree(proc)
+            return "job-unavailable：脫離行程樹的子行程無法確認"
+        _kernel32().TerminateJobObject(job, 1)
+    else:
+        kill_tree(proc)
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return "still_running"
+    deadline = time.monotonic() + timeout
+    while (left := _members(proc.pid, job)) != 0:
+        if time.monotonic() >= deadline:
+            return f"descendants_running={left}"
+        time.sleep(0.1)
+    return ""
+
+
+def release(job) -> None:
+    if job and os.name == "nt":
+        _kernel32().CloseHandle(job)
+
+
+def _members(pgid: int, job) -> int:
+    """還活著的成員數；-1＝量不到。POSIX 只看行程群組（自行 `setsid` 的子孫看不到）。"""
+    if os.name != "nt":
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return 0
+        except OSError:
+            return -1
+        return 1
+    info = (ctypes.c_uint32 * 12)()  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION（48 位元組）
+    if not _kernel32().QueryInformationJobObject(job, 1, info, ctypes.sizeof(info), None):
+        return -1
+    return int(info[10])  # ActiveProcesses
+
+
+def _kernel32():
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    vp, u32 = ctypes.c_void_p, ctypes.c_uint32
+    k32.CreateJobObjectW.restype = vp  # HANDLE 在 x64 是 64 位：不宣告會被截斷
+    k32.CreateJobObjectW.argtypes = [vp, ctypes.c_wchar_p]
+    k32.AssignProcessToJobObject.argtypes = [vp, vp]
+    k32.TerminateJobObject.argtypes = [vp, u32]
+    k32.QueryInformationJobObject.argtypes = [vp, ctypes.c_int, vp, u32, vp]
+    k32.CloseHandle.argtypes = [vp]
+    return k32
 
 
 def kill_tree(proc: subprocess.Popen) -> None:

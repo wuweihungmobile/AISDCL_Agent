@@ -385,20 +385,6 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
     say(board.summary_line(state, now) + (f" rerun_rejected={rejected}" if rejected else ""))
     return 0 if ok and state.trust.ok else 3
 
-def group_status(issue: int, *, run: Runner) -> tuple[int, str]:
-    """rc 0 已解｜1 未解｜3 讀不到。"""
-    try:
-        state = board.load(run)
-    except ReadError as exc:
-        return 3, f"CI_GROUP=unknown issue={issue} reason={' '.join(str(exc).split())}"
-    if state is None or not state.trust.ok:
-        return 3, f"CI_GROUP=unknown issue={issue} reason=沒有可信的看板"
-    live = [i.run.id for i in state.items
-            if i.evidence.issue == issue and i.state not in TERMINAL]
-    if live:
-        return 1, f"CI_GROUP=open issue={issue} runs={len(live)}"
-    return 0, f"CI_GROUP=resolved issue={issue}"
-
 
 def yield_runners(*, run: Runner, dry_run: bool) -> tuple[int, str]:
     """推送前讓出 macOS 機器；讀不到就一支都不取消。"""
@@ -409,4 +395,4 @@ def yield_runners(*, run: Runner, dry_run: bool) -> tuple[int, str]:
     return 0, f"CI_YIELD=ok cancelled={len(ids)}"
 
 
-__all__ = ["CALL_CAP", "Meter", "compute", "group_status", "tick", "yield_runners"]
+__all__ = ["CALL_CAP", "Meter", "compute", "tick", "yield_runners"]

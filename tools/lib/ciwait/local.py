@@ -19,8 +19,8 @@ from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import actuate, decide, population, repair
 from . import board as board_mod
-from . import decide, population, repair
 from .ghio import Runner, parse_ts
 from .model import TERMINAL, Board, Item, Policy, ReadError
 
@@ -152,6 +152,86 @@ def check(run: Runner, now: datetime) -> tuple[int, str]:
                 "master_ids": [i.run.id for i in late[:5]]}
     _write_cache(at=now.timestamp(), rc=rc, check=line, **seen)
     return rc, line
+
+
+def _stale_hours(board: Board, now: datetime) -> float:
+    """看板過期幾小時；沒過期回 0。"""
+    age = (now - board.generated_at).total_seconds() / 3600
+    return age if age > STALE_HOURS else 0.0
+
+
+def board_line(run: Runner, now: datetime) -> tuple[int, str]:
+    """`--board`：rc 0 可信且新｜1 過期（數字不代表現況）｜3 讀不到／不可信。"""
+    try:
+        state = board_mod.load(run)
+        if state is None:
+            raise ReadError("看板不存在")
+        state = board_mod.apply_blocked(state, board_mod.blocked_issues(run))
+    except ReadError as exc:
+        return 3, f"CI_BOARD=unknown reason=看板讀不到：{' '.join(str(exc).split())}"
+    line = board_mod.summary_line(state, now)
+    if not state.trust.ok:
+        return 3, line
+    if age := _stale_hours(state, now):
+        return 1, f"{line} stale={age:.1f}h（看板過期：守護可能停擺，數字不代表現況）"
+    return 0, line
+
+
+def group_status(issue: int, *, run: Runner, now: datetime) -> tuple[int, str]:
+    """`--group-status`：rc 0 已解｜1 未解｜3 讀不到、看板過期或不可信、不是缺陷群 Issue。"""
+    def out(rc: int, word: str, tail: str = "") -> tuple[int, str]:
+        return rc, f"CI_GROUP={word} issue={issue}{tail}"
+
+    try:
+        state = board_mod.load(run)
+    except ReadError as exc:
+        return out(3, "unknown", f" reason={' '.join(str(exc).split())}")
+    if state is None or not state.trust.ok:
+        return out(3, "unknown", " reason=沒有可信的看板")
+    if age := _stale_hours(state, now):
+        return out(3, "unknown", f" reason=看板過期 {age:.1f} 小時")
+    live = [i.run.id for i in state.items
+            if i.evidence.issue == issue and i.state not in TERMINAL]
+    if live:
+        return out(1, "open", f" runs={len(live)}")
+    try:
+        rc, raw, _err = run(["gh", "issue", "view", str(issue), "--json", "state,labels,body"])
+        body = json.loads(raw) if rc == 0 else None
+        names = {str(x.get("name")) for x in body["labels"]}
+        lines = str(body["body"]).split("\n")
+        is_open = str(body["state"]).upper() == "OPEN"
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
+            AttributeError):
+        return out(3, "unknown", " reason=Issue 讀不到")
+    if actuate.ISSUE_LABEL not in names:
+        return out(3, "unknown", " reason=不是缺陷群 Issue")
+    flaky = issue in board_mod.flaky_groups(state) or any(
+        ln.startswith(actuate.FLAKY_LINE) for ln in lines[1:5])
+    if flaky and is_open and actuate.VERDICT_PREFIX + "rooted" not in names:
+        return out(1, "open", " reason=偶發群尚無判定或修復")
+    return out(0, "resolved")
+
+
+def rate_line(run: Runner, now: datetime, days: int = 14) -> tuple[int, str]:
+    """`--board-rate`：窗內非綠率與分母（REQ-AP-CI-52）。rc 0｜1 看板過期｜3 讀不到。"""
+    try:
+        state = board_mod.load(run)
+        if state is None or not state.trust.ok:
+            raise ReadError("沒有可信的看板")
+        since = now - timedelta(days=days)
+        window = [r for r in population.list_runs(run) if r.created_at >= since]
+        if not window:
+            raise ReadError("窗內沒有任何 run")
+        got = nongreen_rate(state.items, state.resolved, state.signals,
+                            total_runs=len(window), since_id=min(r.id for r in window))
+    except ReadError as exc:
+        return 3, f"CI_BOARD_RATE=unknown reason={' '.join(str(exc).split())}"
+    line = (f"CI_BOARD_RATE=ok rate={got['rate']:.1%} nongreen={got['nongreen']} "
+            f"total={got['total']} failure={got['failure']} cancelled={got['cancelled']} "
+            f"days={days} target=<3% met={'yes' if got['target_met'] else 'no'}")
+    if age := _stale_hours(state, now):
+        return 1, f"{line} stale={age:.1f}h"
+    return 0, line
 
 
 def _gate_item(item: Item, now: datetime) -> bool:
@@ -320,6 +400,7 @@ def _sync_backlog(board: Board, root: Path, run: Runner, now: datetime,
     群沒有未終態成員就結案。回 `(新開 id, source→id)`。"""
     due = dict(repair.candidates(board, now))
     open_issues = {i.evidence.issue for i in board.items if i.state not in TERMINAL}
+    open_issues |= set(board_mod.flaky_groups(board))
     wait = timedelta(hours=Policy().triage_hours)
     due = {n: m for n, m in due.items() if not board_mod.is_history(m)
            and now - min(i.first_seen for i in m) > wait}

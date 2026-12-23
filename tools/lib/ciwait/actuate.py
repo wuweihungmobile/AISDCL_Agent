@@ -400,7 +400,8 @@ def sync_groups(items: list[Item], *, run: Runner, dry_run: bool) -> dict[str, t
 
 def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool,
                  now: datetime) -> dict[str, tuple[int, str]]:
-    """偶發信號同鍵 14 天內來自兩支不同 run ⇒ 立缺陷群（REQ-AP-CI-51）。關閉後又再犯即重開。"""
+    """偶發信號同鍵 14 天內來自兩支不同 run ⇒ 立缺陷群（REQ-AP-CI-51）。關閉後又再犯即重開。
+    就地在信號列記 `issue`／`open`：看板、派修與積壓由此看得到這種沒有非綠成員的群。"""
     cutoff = now - timedelta(days=SIGNAL_DAYS)
     hits: dict[str, dict[int, datetime]] = {}
     for row in signals:
@@ -416,16 +417,31 @@ def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool,
         issue = issues.get(_digest(key))
         if issue is None:
             if not dry_run and len(out) < MAX_NEW_ISSUES:
-                number = _create(key, ["偶發：重跑轉綠兩次以上。", "",
+                number = _create(key, [f"{FLAKY_LINE}兩次以上。", "",
                                        *(f"- run {rid}" for rid in sorted(seen))], run)
                 if number:
                     out[key] = (number, "")
+                    _annotate(signals, key, number, True)
             continue
-        out[key] = (issue["number"], _verdict(issue))
+        verdict = _verdict(issue)
+        out[key] = (issue["number"], verdict)
         closed_at = parse_ts(issue.get("closedAt"))
-        if not dry_run and closed_at and max(seen.values()) > closed_at:
+        again = bool(closed_at) and max(seen.values()) > closed_at
+        if not dry_run and again:
             _ok(["gh", "issue", "reopen", str(issue["number"])], run)
+        is_open = str(issue.get("state")).upper() != "CLOSED" or again
+        _annotate(signals, key, issue["number"], is_open and verdict != "rooted")
     return out
+
+
+#: 偶發群 Issue 內文的類別行開頭（`local.group_status` 認它：沒有非綠成員 ≠ 已解）。
+FLAKY_LINE = "偶發：重跑轉綠"
+
+
+def _annotate(signals: list[dict], key: str, number: int, is_open: bool) -> None:
+    for row in signals:
+        if row.get("key") == key:
+            row["issue"], row["open"] = number, is_open
 
 
 # ── 刪除（限機制自造的暫存分支）──────────────────────────────────────────────

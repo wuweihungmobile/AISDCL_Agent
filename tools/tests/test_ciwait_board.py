@@ -152,24 +152,32 @@ class FakeGitHub:
             label = argv[argv.index("--label") + 1]
             rows = [{k: i[k] for k in ("number", "state", "title")} for i in self.issues
                     if label in i.get("labels", [B.LABEL])]
-            return 0, json.dumps(rows), ""
+            return 0, json.dumps(rows[:int(argv[argv.index("--limit") + 1])]), ""
         opt = lambda name: argv[argv.index(name) + 1]  # noqa: E731
         if verb == "create":
-            self.issues.append({"number": len(self.issues) + 1, "state": "OPEN",
-                                "title": opt("--title"), "comments": [],
-                                "body": Path(opt("--body-file")).read_text(encoding="utf-8")})
-            return 0, "url", ""
-        row = next(i for i in self.issues if i["number"] == int(argv[3]))
+            body = (Path(opt("--body-file")).read_text(encoding="utf-8")
+                    if "--body-file" in argv else opt("--body"))
+            number = len(self.issues) + 1
+            self.issues.append({"number": number, "state": "OPEN", "title": opt("--title"),
+                                "comments": [], "labels": [opt("--label")], "body": body})
+            return 0, f"https://github.com/o/r/issues/{number}", ""
+        row = next((i for i in self.issues if i["number"] == int(argv[3])), None)
+        if row is None:
+            return 1, "", "GraphQL: Could not resolve to an Issue"
         if verb == "edit" and "--add-label" in argv:
             row.setdefault("labels", []).append(opt("--add-label"))
         elif verb == "comment":
             row["comments"].append({"body": opt("--body"), "authorAssociation": "OWNER"})
         elif verb == "edit":
             row["body"] = Path(opt("--body-file")).read_text(encoding="utf-8")
+        elif verb == "pin":
+            pass
         elif verb == "reopen":
             row["state"] = "OPEN"
         elif verb == "view":
-            return 0, json.dumps({"state": row["state"], "comments": row["comments"]}), ""
+            return 0, json.dumps({"state": row["state"], "comments": row["comments"],
+                                  "body": row.get("body", ""),
+                                  "labels": [{"name": n} for n in row.get("labels", [])]}), ""
         else:
             raise AssertionError(f"看板不得 {verb} Issue")
         return 0, "", ""
@@ -257,7 +265,7 @@ class TestSummary(unittest.TestCase):
         line = B.summary_line(board(items, in_flight=[6]), NOW)
         self.assertEqual(line, "CI_BOARD=ok nongreen=5 failure=2 cancelled=1 skipped=1 other=1 "
                                "triage=0 rerun=1 fixing=1 blocked=1 fixed=1 archived=1 "
-                               "in_flight=1 overdue=1 backlog=1 needs_verdict=0 to_fix=0 "
+                               "in_flight=1 overdue=1 backlog=1 needs_verdict=0 to_fix=0 flaky=0 "
                                "oldest=4 at=2026-12-23T11:50:00+00:00")
 
     def test_unknown_carries_reason(self):
@@ -328,6 +336,14 @@ class TestVerdictBuckets(unittest.TestCase):
         self.assertIn("待判定：3 群（3 筆）；待修：1 群（1 筆）", body)
         self.assertIn("### 待判定的歷史群（3）", body)
         self.assertIn("--board-verdict", body)
+
+
+class TestBlockedPaging(unittest.TestCase):
+    def test_more_than_a_hundred_blocked_groups_are_all_read(self):
+        gh = FakeGitHub()
+        gh.issues = [{"number": n, "state": "OPEN", "title": "g", "labels": [B.BLOCKED_LABEL]}
+                     for n in range(1, 151)]
+        self.assertEqual(len(B.blocked_issues(gh)), 150)
 
 
 if __name__ == "__main__":
