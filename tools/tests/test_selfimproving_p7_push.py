@@ -2366,6 +2366,36 @@ class TestSecOsTasks(RunTestCase):
         self.assertIn("push_task_path=5-dirs:" + os.pathsep.join(outside[:3]), text)
         self.assertIn(f"push_task_si_dir={self.home}", text)
 
+    def test_AT_749_12_7_b_a_link_does_not_launder_a_segment_inside_the_repo(self):
+        def link(at: Path, to: Path):
+            if sys.platform == "win32":
+                import _winapi  # junction 不需特權；resolve() 會穿過它
+
+                _winapi.CreateJunction(str(to), str(at))
+                self.addCleanup(os.rmdir, at)
+            else:
+                at.symlink_to(to, target_is_directory=True)
+                self.addCleanup(at.unlink)
+        fake_repo, target = fx.new_dir("linkrepo"), fx.new_dir("venvtarget")
+        alias, plain = fx.new_dir("repoalias"), fx.new_dir("plainbin")
+        for d in (fake_repo / "tools" / "lib" / "selfimproving", target / "bin", plain):
+            d.mkdir(parents=True)
+        for name in ("git", "git.exe"):
+            (target / "bin" / name).write_bytes(b"not git")
+            (target / "bin" / name).chmod(0o755)
+        link(fake_repo / ".venv", target)  # repo 內的連結指到 repo 外
+        link(alias, fake_repo)  # repo 本身換一個名字走進去
+        segs = [str(fake_repo / ".venv" / "bin"), str(alias / ".venv" / "bin"), str(plain)]
+        env = {"PATH": os.pathsep.join(segs)}
+        marker = fake_repo / "tools" / "lib" / "selfimproving" / "git.py"
+        with mock.patch.object(si_git, "__file__", str(marker)):
+            self.assertEqual(si_git.safe_path(env), str(plain))
+        self.addCleanup(os.chdir, os.getcwd())  # 目前工作目錄同一判準（repo 根不經手）
+        os.chdir(fake_repo)
+        self.assertEqual(si_git.env_for_git(env, "read")["PATH"], str(plain))
+        self.assertIsNone(si_git.resolve_git({"PATH": os.pathsep.join(segs[:2])}))
+        os.chdir(plain.parent)
+
 
 # ==================== 遠端核對、設定、內容約束（真 git、本機 bare）
 def secret_samples() -> dict[str, str]:
@@ -3380,7 +3410,9 @@ class TestSecRound3(RunTestCase):
         parent = {**os.environ, **planted}
         fixed = {"GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1",
                  "GIT_ATTR_NOSYSTEM": "1"}
-        roots = (fx.ROOT.resolve(), Path(sys.prefix).resolve(), Path.cwd().resolve())
+        prefix = Path(sys.prefix).resolve()  # E-21③／E-63：前綴可寫才排除（/usr 唯讀＝保留）
+        roots = (fx.ROOT.resolve(), Path.cwd().resolve(),
+                 *((prefix,) if os.access(prefix, os.W_OK) else ()))
         with mock.patch.object(si_git, "ENV_TEST_PASSTHROUGH", ()):
             for platform in ("win32", "linux"):
                 for profile in ("read", "push"):

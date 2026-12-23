@@ -154,20 +154,13 @@ def env_for_git(parent, profile: str, *, platform: str | None = None,
             path_value = value
         elif kk in names or kk.startswith(_ENV_PREFIX[plat]):
             out[key] = value
-    segments = []
     try:
         cwd = Path.cwd().resolve()
     except OSError:
         cwd = None
-    for seg in safe_path({"PATH": path_value}).split(os.pathsep):
-        try:
-            under = (cwd is not None and cwd.parent != cwd
-                     and Path(seg).resolve().is_relative_to(cwd))
-        except OSError:
-            under = True
-        if seg and not under:
-            segments.append(seg)
-    out["PATH"] = os.pathsep.join(segments)
+    bases = [cwd] if cwd is not None and cwd.parent != cwd else []
+    out["PATH"] = os.pathsep.join(
+        s for s in safe_path({"PATH": path_value}).split(os.pathsep) if s and not _under(s, bases))
     out.update(_bridge_safe_directory(parent, profile, repo, win))
     out.update(ENV_FIXED)
     out.update(_PROFILE_FIXED[profile])
@@ -390,6 +383,16 @@ def PIN_ARGS(repo: Path, pins=None) -> list[str]:  # noqa: N802  # 規格名稱
     return out
 
 
+def _under(d: str, bases) -> bool:
+    """`d` 本身或其字面路徑的任一上層，解析後落在 `bases` 內（解析失敗亦算）＝真。逐層看、
+    不只看終點：repo 內的 `.venv` 常是指到 repo 外的連結，而改得了 repo 的人改得了它的指向。"""
+    p = Path(d)
+    try:
+        return any(q.resolve().is_relative_to(b) for b in bases for q in (p, *p.parents))
+    except OSError:
+        return True
+
+
 def safe_path(env=None) -> str:
     """`PATH` 去掉 repo 與虛擬環境之下的目錄（審查 F-10／F-16：那裡的 `git` 是被攻擊面）。"""
     env = os.environ if env is None else env
@@ -398,15 +401,8 @@ def safe_path(env=None) -> str:
     # 不可寫的系統前綴（POSIX `/usr`）放不進東西、排除它會讓 `/usr/bin/git` 找不到
     prefix = Path(sys.prefix).resolve()
     banned = [repo, prefix] if os.access(prefix, os.W_OK) else [repo]
-    keep = []
-    for d in (env.get("PATH") or "").split(os.pathsep):
-        try:
-            inside = bool(d) and any(Path(d).resolve().is_relative_to(b) for b in banned)
-        except OSError:
-            inside = True
-        if d and not inside:
-            keep.append(d)
-    return os.pathsep.join(keep)
+    return os.pathsep.join(
+        d for d in (env.get("PATH") or "").split(os.pathsep) if d and not _under(d, banned))
 
 
 def resolve_git(env=None) -> str | None:
@@ -420,11 +416,9 @@ def resolve_git(env=None) -> str | None:
         cwd = Path.cwd().resolve()
     except OSError:
         return None
+    bases = [cwd] if cwd.parent != cwd else []
     for d in safe_path(env).split(os.pathsep):
-        try:
-            if d and Path(d).resolve().is_relative_to(cwd) and cwd.parent != cwd:
-                continue
-        except OSError:
+        if d and _under(d, bases):
             continue
         for ext in exts:
             cand = Path(d) / f"git{ext}"
