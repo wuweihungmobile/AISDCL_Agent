@@ -116,7 +116,8 @@ def _job_concurrency_re(group: str, tail: str, allow_comments: bool = False) -> 
 
 
 _WINDOWS_SMOKE_CONCURRENCY_RE = _job_concurrency_re(
-    "windows-compat-ci-smoke-${{ github.ref }}-${{ github.sha }}", ""
+    "windows-compat-ci-smoke-${{ github.ref }}-${{ github.event_name }}-"
+    "${{ github.sha }}", "      queue: max"
 )
 _WINDOWS_NIGHTLY_FULL_CONCURRENCY_RE = _job_concurrency_re(
     "windows-compat-ci-nightly-full", "      queue: max"
@@ -125,7 +126,8 @@ _WINDOWS_NIGHTLY_ALERT_CONCURRENCY_RE = _job_concurrency_re(
     "windows-compat-ci-nightly-alert", "      queue: max", allow_comments=True
 )
 _MACOS_SMOKE_CONCURRENCY_RE = _job_concurrency_re(
-    "macos-compat-ci-smoke-${{ github.ref }}-${{ github.sha }}", ""
+    "macos-compat-ci-smoke-${{ github.ref }}-${{ github.event_name }}-"
+    "${{ github.sha }}", "      queue: max"
 )
 _MACOS_NIGHTLY_FULL_CONCURRENCY_RE = _job_concurrency_re(
     "macos-compat-ci-nightly-full", "      queue: max"

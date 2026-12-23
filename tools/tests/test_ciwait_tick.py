@@ -161,7 +161,7 @@ class TestTick(unittest.TestCase):
     def test_budget_counts_calls_and_never_keeps_half_evidence(self):
         hub = Hub(*(row(n, age_h=900 + n) for n in range(1, 30)))
         go(hub, budget=0)
-        self.assertFalse([c for c in hub.calls if "/jobs?" in " ".join(c)])
+        self.assertFalse([c for c in hub.calls if "/jobs?" in " ".join(c)])  # posix-abs-ok: URL 片段
         self.assertFalse(any(i.evidence.collected for i in items(hub).values()))
         meter = tick.Meter(hub)
         state, _runs = tick.compute(None, meter, NOW, 40, lambda _s: None)

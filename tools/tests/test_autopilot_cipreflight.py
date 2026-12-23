@@ -45,9 +45,12 @@ class _Git:
 
 class _Ci:
     def __init__(self, results):
-        self.results, self.calls = list(results), []
+        self.results, self.calls, self.board = list(results), [], []
 
     def __call__(self, main, args, emit):
+        if args[0].startswith("--board"):  # 讓機器／收尾：不佔等待結果
+            self.board.append(list(args))
+            return cp.CiResult(0, {}, None)
         self.calls.append(list(args))
         return self.results.pop(0) if len(self.results) > 1 else self.results[0]
 
@@ -124,6 +127,8 @@ class RunTest(unittest.TestCase):
         self.assertIn(f"{TIP}:refs/heads/ci-preflight/{TIP[:12]}", pushes[0])
         self.assertIn("--delete", pushes[-1])
         self.assertEqual(ci.calls[0][:4], ["--commit", TIP, "--workflow", "demo-ci"])
+        self.assertEqual([c[0] for c in ci.board], ["--board-yield", "--board-retire"],
+                         "推送前讓出機器、刪分支後歸群並刪非綠 run")
 
     def test_red_blocks_with_detail(self):
         fail = cp.CiResult(1, {"verdict": "fail"}, {"workflows": [

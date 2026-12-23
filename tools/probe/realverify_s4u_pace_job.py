@@ -78,7 +78,7 @@ class _FakeBackend:
     def __init__(self) -> None:
         self.tasks: dict[str, str] = {}
 
-    def register(self, task, at, argv, cwd, *, expire_at=None):
+    def register(self, task, at, argv, cwd, *, expire_at=None, repeat_minutes: int = 0):
         # 簽名同真後端（schedcache）：沙盒內租約有效時 `drive_item` 必帶 `expire_at`；
         # 缺此 kwarg ⇒ TypeError，oi_root 變體在沙盒路徑下整支 job 失敗（OI-20261207-009）
         self.tasks[task] = str(at)

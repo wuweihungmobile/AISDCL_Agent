@@ -142,28 +142,14 @@ def spawn_window(argv: list[str], env: dict, cwd: Path, out_dir: Path) -> int:
 
 
 def _stop_tree(proc: subprocess.Popen) -> None:
-    """停自己起的整棵樹。Windows 走 `procstop` 的 handle 驗身分停樹；POSIX 砍自己開的行程群組。"""
-    reason = ""
-    if os.name == "nt":
-        from lib.sessionctl import procstop, winproc  # noqa: PLC0415
+    """停自己起的整棵樹（`proc_tree` 單一家；子行程仍由本行程持有，pid 不會被重用）。"""
+    from lib import proc_tree  # noqa: PLC0415
 
-        born = procstop.created_filetime(proc.pid)
-        if born is None:
-            reason = "created_time_unreadable"
-        else:
-            # 映像白名單不適用：目標是本行程剛起的子行程（npm 版 claude 是 cmd.exe 外殼）
-            reason = procstop.terminate_tree_verified(
-                proc.pid, born, api=winproc.WinApi(), images=lambda _name: True)["reason"]
-    else:
-        from lib import proc_tree  # noqa: PLC0415
-
-        proc_tree.kill_tree(proc)
+    proc_tree.kill_tree(proc)
     try:
         proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
-        reason = reason or "still_running"
-    if reason:
-        raise TreeNotStopped(f"pid={proc.pid} {reason}")
+        raise TreeNotStopped(f"pid={proc.pid} still_running") from None
 
 
 def default_deps(root: Path, *, ignore: Callable[[dict], bool] | None = None) -> Deps:
