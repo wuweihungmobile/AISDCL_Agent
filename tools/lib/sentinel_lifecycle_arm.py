@@ -66,6 +66,7 @@ session **結構完全同形**（同樣 24 個 record key、第一筆同為 `que
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -292,7 +293,8 @@ def _relatch_if_vanished(marker: Path, transcript: Path, session_id: str, plan_p
 def _handed_over(session_id: str) -> bool:
     """與哨兵 tick 同一份判準（`sentinel_relay.handed_over`）；量不到 ⇒ False（照常武裝）。"""
     try:
-        from sessionctl import sentinel_relay  # noqa: PLC0415 — lazy（成環）
+        sys.path.append(str(Path(__file__).resolve().parents[1]))  # tools/：裸名會載到入口檔
+        from lib.sessionctl import sentinel_relay  # noqa: PLC0415 — lazy（成環）
 
         return sentinel_relay.handed_over(session_id) is not None
     except Exception:  # noqa: BLE001

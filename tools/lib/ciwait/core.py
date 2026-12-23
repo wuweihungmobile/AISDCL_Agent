@@ -19,6 +19,10 @@ CI 約 20 分鐘全綠卻沒被偵測到，主控閒置 78 分鐘。根因兩層
 
 本次等待中看過的 workflow（或它較新的那筆 run）後來沒被列出＝查詢不完整（OI-20261223-021）：
 算一次查詢失敗，不據以判 pass／fail／no-runs。
+剛推送時清單可能只列出一部分 workflow：沒指定 `--workflow`／`--expect` 時，全綠要「連續兩次
+清單相同（workflow→run）且距開始已過寬限（截止較短取截止）」才判 pass。寬限與「查不到任何
+run」共用同一個假設（GitHub 在寬限內建齊 run）；連兩次相同擋掉剛補出新支的那一次。等待中就
+已列齊的正常情形，完成當次即判，不多等。紅燈照舊立即判。
 
 雲端容量取消的判準與有上限重跑住 `capacity.py`（本檔與 `once.py` 共用，重跑指令只在那裡）。
 所有外部依賴（執行外部指令、時鐘、睡眠、輸出）皆可注入，測試不外呼、不真睡。
@@ -57,7 +61,7 @@ PASS_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 #: 無限重試會重演事故的「結束條件永不成立」；5 次 × 預設 60 秒＝最多 5 分鐘內大聲失敗。
 MAX_CONSECUTIVE_QUERY_FAILURES = 5
 _SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
-_JSON_FIELDS = "databaseId,workflowName,status,conclusion,headSha,headBranch,attempt"
+_JSON_FIELDS = "databaseId,workflowName,status,conclusion,headSha,headBranch,attempt,createdAt"
 
 #: 舊名（測試／外部引用）：持久痕跡寫入函式與 (run, attempt) 鍵。
 _trace_default = capacity.trace_to_file
@@ -239,7 +243,7 @@ def wait(opts: Options, *, run: Runner = default_runner,
         else:
             failures_seen = 0
             cur = listed
-            seen = {n: int(r.get("databaseId") or 0) for n, r in cur.items()}
+            prev, seen = seen, {n: int(r.get("databaseId") or 0) for n, r in cur.items()}
             missing = [w for w in opts.workflows if w not in cur]
             short = max(0, opts.expect - len(cur)) if opts.expect else 0
             pending = {n: r for n, r in cur.items() if r.get("status") != "completed"}
@@ -253,11 +257,18 @@ def wait(opts: Options, *, run: Runner = default_runner,
                 return finish(EXIT_NO_RUNS, f"超過寬限 {opts.grace_min:g} 分鐘仍不齊：{why}")
             if not incomplete and not pending:
                 bad = {n: r for n, r in cur.items() if r.get("conclusion") not in PASS_CONCLUSIONS}
+                decision = None
                 if not bad:
-                    return finish(EXIT_PASS, f"全部通過（{len(cur)} 支）")
-                decision = capacity.handle(bad, sha=opts.sha, run=run, ledger=ledger, now=now,
-                                           say=say)
-                if decision.verdict == "rerun":
+                    named = bool(opts.workflows or opts.expect)
+                    if named or (prev == seen and elapsed >= min(grace, deadline)):
+                        return finish(EXIT_PASS, f"全部通過（{len(cur)} 支）")
+                    say("全綠，等清單連續兩次相同且過寬限才判 pass")
+                else:
+                    decision = capacity.handle(bad, sha=opts.sha, run=run, ledger=ledger, now=now,
+                                               say=say)
+                if decision is None:
+                    pass
+                elif decision.verdict == "rerun":
                     rounds += decision.rerun_rounds
                     rules.update(decision.rules)
                 else:
@@ -273,6 +284,6 @@ def wait(opts: Options, *, run: Runner = default_runner,
             if not seen:
                 return finish(EXIT_NO_RUNS, f"到截止時間 {opts.timeout_min:g} 分鐘仍沒看到任何 run")
             running = "、".join(sorted(n for n, r in cur.items() if r.get("status") != "completed"))
-            left = running or "（指定的 workflow 未齊）"
+            left = running or "（清單未齊或尚未確認穩定）"
             return finish(EXIT_TIMEOUT, f"到截止時間 {opts.timeout_min:g} 分鐘仍有未完成：{left}")
         sleep(min(opts.interval_sec, (deadline - elapsed).total_seconds()))

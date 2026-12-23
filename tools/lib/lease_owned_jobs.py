@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -46,7 +47,8 @@ def job_definition(label: str) -> str:
 
 def _parent_of(pid: int) -> int:
     if os.name == "nt":
-        from sessionctl import winproc  # noqa: PLC0415 — lazy：只有圍籬真的抓到新工作才用
+        sys.path.append(str(Path(__file__).resolve().parents[1]))  # tools/：裸名會載到入口檔
+        from lib.sessionctl import winproc  # noqa: PLC0415 — lazy：只有圍籬真的抓到新工作才用
 
         return dict(winproc.WinApi().snapshot()).get(pid, 0)
     out = _capture(["ps", "-o", "ppid=", "-p", str(pid)]).strip()

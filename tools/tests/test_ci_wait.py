@@ -69,7 +69,7 @@ class _World:
 
 def r(name, status="completed", conclusion="success", rid=1, sha=FULL):
     return {"databaseId": rid, "workflowName": name, "status": status,
-            "conclusion": conclusion, "headSha": sha}
+            "conclusion": conclusion, "headSha": sha, "createdAt": "2026-11-14T00:00:00Z"}
 
 
 class ExitCodeTest(unittest.TestCase):
@@ -102,7 +102,7 @@ class ExitCodeTest(unittest.TestCase):
     def test_waits_while_pending_then_passes(self):
         """前幾輪還有 in_progress ⇒ 繼續等、每輪睡 interval，最終全過回 0；每輪都印心跳。"""
         w = _World([[r("a", "in_progress", None)], [r("a", "in_progress", None)], [r("a")]])
-        self.assertEqual(w.wait(interval_sec=30), core.EXIT_PASS)
+        self.assertEqual(w.wait(interval_sec=30, grace_min=1), core.EXIT_PASS)
         self.assertEqual(len(w.gh_calls), 3)
         self.assertEqual(len([ln for ln in w.lines if "完成" in ln]), 3)
         self.assertTrue(all(ln.startswith("[2026-11-14T") and "+00:00]" in ln
@@ -138,6 +138,53 @@ class VanishedRunsTest(unittest.TestCase):
         self.assertEqual(w.wait(interval_sec=60, grace_min=2), core.EXIT_NO_RUNS)
         self.assertEqual(len(w.gh_calls), 3)
         self.assertNotIn("reason=", w.lines[-1])
+
+
+class SettledListingTest(unittest.TestCase):
+    """剛推送時 GitHub 只列出一部分 workflow：沒指定清單時，單次清單全綠不得判 pass。"""
+
+    def test_a_first_listing_that_is_partial_and_green_is_not_a_pass(self):
+        for last, want in (("success", core.EXIT_PASS), ("failure", core.EXIT_FAIL)):
+            w = _World([[r("a")], [r("a"), r("b", "in_progress", None, rid=2)],
+                        [r("a"), r("b", conclusion=last, rid=2)]])
+            self.assertEqual(w.wait(interval_sec=60, grace_min=2), want, w.lines)
+            self.assertEqual(sum("list" in c for c in w.gh_calls), 3)
+
+    def test_all_green_from_the_start_waits_no_longer_than_the_grace(self):
+        w = _World([[r("a")]])
+        self.assertEqual(w.wait(interval_sec=60, grace_min=5), core.EXIT_PASS)
+        self.assertEqual((w.t - _World().t).total_seconds(), 300)
+
+    def test_a_listing_already_stable_while_pending_passes_without_extra_polls(self):
+        busy = [[r("a", "in_progress", None)]] * 6
+        w = _World([*busy, [r("a")]])
+        self.assertEqual(w.wait(interval_sec=60, grace_min=5), core.EXIT_PASS)
+        self.assertEqual(len(w.gh_calls), 7)
+
+    def test_a_deadline_shorter_than_the_grace_still_passes_a_stable_listing(self):
+        w = _World([[r("a")]])
+        self.assertEqual(w.wait(timeout_min=2, interval_sec=60), core.EXIT_PASS)
+
+    def test_named_workflows_or_expect_and_red_are_judged_at_once(self):
+        for kw, rows, want in (({"workflows": ("a",)}, [r("a")], core.EXIT_PASS),
+                               ({"expect": 1}, [r("a")], core.EXIT_PASS),
+                               ({}, [r("a", conclusion="failure")], core.EXIT_FAIL)):
+            w = _World([rows])
+            self.assertEqual(w.wait(**kw), want)
+            self.assertEqual(sum("list" in c for c in w.gh_calls), 1)
+
+    def test_once_holds_a_fresh_or_short_listing_as_pending(self):
+        """`--once` 沒有前一次清單可比：最新一筆 run 建立未滿寬限（或讀不到時間）就不判綠。"""
+        fresh = dict(r("b", rid=2), createdAt="2026-12-08T23:58:00Z")
+        undated = dict(r("a"))
+        del undated["createdAt"]
+        for rows, kw in (([r("a"), fresh], {}), ([undated], {}), ([r("a")], {"expect": 2})):
+            rc, lines = run_once_with(_World([rows]).run, **kw)
+            self.assertEqual((rc, kv(lines[-1])["CI_WAIT_VERDICT"]),
+                             (core.EXIT_TIMEOUT, "pending"), lines)
+        for rows, kw in (([r("a")], {}), ([fresh], {"workflows": ("b",)}),
+                         ([fresh], {"expect": 1})):
+            self.assertEqual(run_once_with(_World([rows]).run, **kw)[0], core.EXIT_PASS)
 
 
 class IncidentShapesTest(unittest.TestCase):
@@ -483,7 +530,7 @@ class QueueTimeoutRealProcessTest(unittest.TestCase):
                    "PYTHONUTF8": "1", "AUTOSDD_TRACE_DIR": td}
             proc = subprocess.run(
                 [sys.executable, str(_REPO_ROOT / "tools" / "ci_wait.py"), "--commit", "HEAD",
-                 "--interval-sec", "0.05", "--timeout-min", "2"],
+                 "--interval-sec", "0.05", "--timeout-min", "2", "--grace-min", "0"],
                 capture_output=True, encoding="utf-8", env=env, cwd=_REPO_ROOT,
                 timeout=120, check=False)
             calls = log.read_text(encoding="utf-8").splitlines()

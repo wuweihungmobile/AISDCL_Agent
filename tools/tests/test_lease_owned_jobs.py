@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -50,6 +51,18 @@ class LeaseAttributionTest(unittest.TestCase):
         self.assertTrue(owned.in_own_tree(self.holder.pid), "真行程：子行程屬本行程樹")
         self.assertTrue(owned.in_own_tree(os.getpid()))
         self.assertEqual(self._foreign(), set())
+
+    def test_the_parent_lookup_survives_the_entry_file_first_on_path(self) -> None:
+        """WHY：`tools/` 排在前面時裸名 `sessionctl` 是入口檔 `tools/sessionctl.py`，不是套件。"""
+        code = ("import os, sys\n"
+                "sys.path[:0] = [sys.argv[1], sys.argv[2]]\n"
+                "import lease_owned_jobs as o\n"
+                "print(o._parent_of(os.getpid()) == os.getppid())\n")
+        tools = Path(__file__).resolve().parents[1]
+        proc = subprocess.run([sys.executable, "-c", code, str(tools), str(tools / "lib")],
+                              capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=60, check=False)
+        self.assertEqual(proc.stdout.strip(), "True", proc.stderr)
 
     def test_an_orphan_of_a_dead_holder_is_still_judged(self) -> None:
         self.holder.kill()

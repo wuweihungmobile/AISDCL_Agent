@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -215,10 +216,24 @@ class PatrolWallTest(Base):
         self.assertIsNone(relay_mod.handed_over(OLD, **seams), "接班者沒哨兵 ⇒ 不解除")
         backend.jobs.add(TASK + NEW)
         self.assertEqual(relay_mod.handed_over(OLD, **seams)["superseded_by"], NEW)
-        with mock.patch("sessionctl.sentinel_relay.handed_over", return_value={"action": "x"}):
+        with mock.patch("lib.sessionctl.sentinel_relay.handed_over", return_value={"action": "x"}):
             got = arm.maybe_arm(self.tmp / "o.jsonl", OLD, plan_path="p", spawn=self.fail,
                                 tmp_dir=str(self.tmp))
         self.assertEqual(got, "handed-over")
+
+    def test_req_ctl_69_handed_over_survives_the_entry_file_first_on_path(self) -> None:
+        """WHY：`tools/` 排在前面時裸名 `sessionctl` 是入口檔，import 失敗被吞 ⇒ 舊窗重掛哨兵。"""
+        code = ("import sys\n"
+                "sys.path[:0] = [sys.argv[1], sys.argv[2]]\n"
+                "import sentinel_lifecycle_arm as arm\n"
+                "from lib.sessionctl import sentinel_relay\n"
+                "sentinel_relay.handed_over = lambda sid, **kw: {'action': 'x'}\n"
+                "print(arm._handed_over('sid'))\n")
+        tools = _REPO_ROOT / "tools"
+        proc = subprocess.run([sys.executable, "-c", code, str(tools), str(tools / "lib")],
+                              capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=60, check=False)
+        self.assertEqual(proc.stdout.strip(), "True", proc.stderr)
 
     def test_req_ctl_69_walled_successor_closes_the_predecessor(self) -> None:
         relay_mod.switch.trace("sentinel_relayed", sid=OLD, new=[NEW])
@@ -245,7 +260,7 @@ class PatrolWallTest(Base):
 
     def test_req_ctl_69_a_kept_predecessor_keeps_its_sentinel(self) -> None:
         """WHY（複審 F5 n13）：「留：」保留舊窗時，撞牆接班者不得讓舊哨兵自我解除。"""
-        from sessionctl import oldwin
+        from lib.sessionctl import oldwin
 
         relay_mod.switch.trace("walled_handover", sid=OLD, new=NEW)
         backend = Backend()

@@ -339,7 +339,7 @@ class RerunBudgetSharedTest(unittest.TestCase):
             total = []
             gh1 = _ListGh([[rp.cap_run(attempt=1)], [rp.cap_run("success", 2)]])
             lines: list[str] = []
-            rc = core.wait(core.Options(sha=rp.SHA_CAP, interval_sec=1), run=gh1,
+            rc = core.wait(core.Options(sha=rp.SHA_CAP, interval_sec=1, grace_min=0), run=gh1,
                            now=lambda: NOW, sleep=lambda s: None, emit=lines.append)
             self.assertEqual(rc, core.EXIT_PASS)
             total += gh1.reruns()

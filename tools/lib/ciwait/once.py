@@ -2,6 +2,8 @@
 
 兩種形態：
 - `--once --commit <rev>`：只看該提交的各 workflow 最新 run（等同 `wait` 的單次快照）。
+  沒指定 `--workflow`／`--expect` 時沒有前一次清單可比：最新一筆 run 建立未滿寬限（或沒有
+  `createdAt`）⇒ 全綠也只回 pending（剛推送的清單可能只有一部分）。
 - `--once --since-commit <rev> --branch <b> --workflow <w>…`（CI-05 的結案判準）：
   對每條 workflow w，取 `origin/<b>` 上「S 本身或其後代」且有 w 的 run 的**最新提交 X**，
   看 X 上 w 最新 attempt。WHY 不是「S 本身綠」：S 紅之後修復的提交 X 才是綠的證據，
@@ -21,7 +23,7 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from . import backoff, capacity, heal
 from .core import (
@@ -109,6 +111,18 @@ def _commit_entries(opts: OnceOptions, run: Runner) -> tuple[dict[str, tuple[dic
     if not cur:
         return {}, "no_runs", "查不到任何 run（這個提交沒有觸發 workflow、SHA 不對、或 gh 未登入）"
     return {n: (r, _state(r)) for n, r in cur.items()}, "", ""
+
+
+def _unsettled(opts: OnceOptions, entries: dict, now: datetime) -> str:
+    """單次清單還不能判綠的原因；空字串＝可以。"""
+    if len(entries) < opts.expect:
+        return f"只有 {len(entries)} 支，少於 --expect {opts.expect}"
+    if opts.workflows or opts.expect:
+        return ""
+    made = [parse_ts(r.get("createdAt")) for r, _s in entries.values()]
+    if None in made or now - max(made) < timedelta(minutes=Options.grace_min):
+        return f"最新的 run 建立未滿 {Options.grace_min:g} 分鐘，清單可能尚未列齊"
+    return ""
 
 
 def _heal_origin(opts: OnceOptions, entries: dict, origin_rows: dict[str, list[dict]],
@@ -211,6 +225,8 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
                or entries[w][1] == "pending"]
     if waiting:
         return finish(EXIT_TIMEOUT, f"尚未完成：{'、'.join(sorted(waiting))}", entries=entries)
+    if why := _unsettled(opts, entries, now()):
+        return finish(EXIT_TIMEOUT, why, entries=entries)
     if opts.since:
         healed = _heal_origin(opts, entries, origin_rows, run, ledger, now, say)
     return finish(EXIT_PASS, f"全部通過（{len(entries)} 支）", entries=entries)

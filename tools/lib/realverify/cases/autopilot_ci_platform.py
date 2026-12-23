@@ -155,7 +155,7 @@ def ci04_capacity_judged_and_rerun_once(ctx: CaseContext) -> None:
                "FAKE_GH_LOG": str(root / "gh.log"), "FAKE_SHA": sha}
         (root / "trace").mkdir()
         wait = _run([sys.executable, str(REPO / "tools" / "ci_wait.py"), "--commit", sha, "--interval-sec", "1",
-                     "--timeout-min", "2"], env=env, timeout=300)
+                     "--timeout-min", "2", "--grace-min", "0"], env=env, timeout=300)
         last = _last(wait)
         calls = (root / "gh.log").read_text(encoding="utf-8").splitlines()
         reruns = [ln for ln in calls if ln.startswith("gh run rerun")]
