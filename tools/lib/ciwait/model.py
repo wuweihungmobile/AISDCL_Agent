@@ -65,6 +65,8 @@ class Evidence:
     issue: int = 0              # 缺陷群 Issue 編號；0＝尚未立
     capacity_streak: int = 0
     branch_tip: bool = False
+    rerun_errors: int = 0       # 這個 attempt 上重跑／改道被 GitHub 拒絕的次數
+    last_error: str = ""        # 最近一次被拒的原文（截短）
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,7 @@ class Item:
     state: State
     owner: str                  # "guard"｜"master"｜"helmsman"｜"issue#<n>"｜""（僅終態）
     action: str                 # ""｜"rerun_failed"｜"rerun_all"｜"reroute"｜"open_group"
-    reason: str
+    reason: str                 # 人讀；代號 never_landed｜timeout｜needs_verdict 為兩端約定
     first_seen: datetime
     due: datetime | None
     triage_due: datetime
