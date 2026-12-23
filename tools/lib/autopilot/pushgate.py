@@ -123,14 +123,11 @@ def push(
     ci_fn: Callable[[Path, str], cifail.CiOutcome | int] | None = None,
     ci_ctx: cifail.CiContext | None = None,
     emit: Callable[[str], object] | None = None,
-    heal_fn: Callable[[Path], str] | None = None,
     no_wait: bool = False,
     nap: Callable[[float], object] = time.sleep,
 ) -> tuple[str, str]:
     """回 `(verdict, 末行)`。`*_fn` 為測試縫；預設走真 sessionctl／pre-push／git push／ci_wait。
-    `ci_fn` 回 `CiOutcome`（或舊式整數 rc）；CI 終態的處置（立案、末行）全在 `cifail.settle`。
-    `heal_fn`（OI-20261217-016）：CI 判綠後對 main 紅 run 做一次紅轉綠重跑，回 `CI_HEAL_VERDICT`
-    的結局字；結果只寫進末行 `heal=`，任何失敗都不改 PUSH 結局（例外記為 `heal=error`）。"""
+    `ci_fn` 回 `CiOutcome`（或舊式整數 rc）；CI 終態的處置（立案、末行）全在 `cifail.settle`。"""
     g = cr.Git(main)
     act = (quota_fn or quota_action)(main)
     if act != "CONTINUE":
@@ -199,23 +196,10 @@ def push(
         if settled.verdict != "ok":
             return settled.verdict, settled.line
         ci_tag = {"ci": settled.ci}
-        if heal_fn is not None and remote_ref == "main":
-            ci_tag["heal"] = _heal_token(heal_fn, main, emit)
     verdict = "net_positive" if net else "ok"
     return verdict, outcome.line(
         "PUSH", verdict, sha=target, briefs=len(briefs), prefix=prefix or "none", **ci_tag
     )
-
-
-def _heal_token(
-    heal_fn: Callable[[Path], str], main: Path, emit: Callable[[str], object] | None
-) -> str:
-    """跑 `heal_fn`；任何例外都吞成 `error`（紅轉綠是輔助，不得讓已綠的推送改判）。"""
-    try:
-        return str(heal_fn(main)) or "unknown"
-    except Exception as exc:  # noqa: BLE001
-        (emit or (lambda _s: None))(f"heal-red 例外（不影響 PUSH 結局）：{exc!r}")
-        return "error"
 
 
 PUSH_TAIL_LINES = 60

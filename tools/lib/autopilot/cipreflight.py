@@ -6,7 +6,7 @@ WHY（暴露證據）：2026-12-17 OI-016 把 `macos-unittests-census` 由 macOS
 本機任何一層結構上都驗不到 workflow 本身的變更；唯一能驗它的是 GitHub。故：待合入差異觸及
 「CI 結構面」（`SURFACE`，判準只住本檔）⇒ 先把候選提交推到暫存分支 `ci-preflight/<sha12>`，以
 `tools/ci_wait.py` 等受影響 workflow 全綠才准快轉 main；紅＝`MERGE_VERDICT=red legs=ci_preflight`
-附失敗明細；容量紅走既有退避（`ci_wait --once` ⇒ `ciwait.backoff`）；結束一律刪暫存分支。
+附失敗明細；容量紅由 CI 看板（雲端守護）退避重跑，本閘等它轉回進行中；結束一律刪暫存分支。
 
 推送從 merge 的載具 clone 發出（clone 不繼承主樹本機設定 `core.hooksPath`——候選全套剛在同一個
 clone、同一個 tip 跑完，不重跑第二次；本檔不帶任何跳過 hook 的旗標）。所有外部動作經 `Backend`
@@ -35,11 +35,11 @@ BRANCH_PREFIX = "ci-preflight/"
 BRANCH_GLOB = "ci-preflight/**"
 WAIT_TIMEOUT_MIN = 90  # 單次阻塞等待（macOS 排隊＋分片＋彙總實測 40～70 分）
 HORIZON_MIN = 240  # 含容量退避的總時限；逾時＝capacity（擋 ff，不放行）
-BACKOFF_POLL_MIN = 15  # 容量紅後每隔幾分鐘跑一次 `ci_wait --once`（到點由 backoff 判）
+BACKOFF_POLL_MIN = 15  # 容量紅後每隔幾分鐘跑一次 `ci_wait --once`（重跑由看板守護發）
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _TOOLS = Path(__file__).resolve().parents[2]
 VERDICT_PREFIX = "CI_WAIT_VERDICT="
-CAPACITY_REASONS = ("cloud_capacity_exhausted", "cloud_capacity_backoff")
+CAPACITY_REASONS = ("cloud_capacity_exhausted",)
 
 
 @dataclass(frozen=True)
@@ -245,7 +245,7 @@ def _settle(sha: str, names: list[str], main: Path, be: Backend,
             return "capacity", "ci_preflight_capacity", res
         be.sleep(BACKOFF_POLL_MIN * 60)
         nxt = be.ci_wait(main, [*base, "--once"], emit)
-        if nxt.rc == 2:  # backoff 到點已重跑（或在等 GitHub 翻 attempt）⇒ 回阻塞等待
+        if nxt.rc == 2:  # 守護已重跑 ⇒ 回阻塞等待
             nxt = be.ci_wait(main, [*base, "--timeout-min", str(WAIT_TIMEOUT_MIN)], emit)
         res = nxt
 
@@ -276,6 +276,8 @@ def run(clone: Path, head: str, new_tip: str, *, main: Path, backend: Backend | 
     rc, url = be.git(main, "remote", "get-url", "origin")
     if rc != 0 or not url:
         return PreflightResult("error", "no_origin", branch, tuple(names), [url[-300:]])
+    # 推送前讓出 macOS 機器（排隊中的舊紅重跑）；讀不到不取消任何東西，也不擋預跑
+    be.ci_wait(main, ["--board-yield"], emit)
     rc, out = be.git(clone, "push", url, f"{new_tip}:refs/heads/{branch}")
     if rc != 0:
         return PreflightResult("error", "ci_preflight_push_failed", branch, tuple(names),
@@ -286,5 +288,7 @@ def run(clone: Path, head: str, new_tip: str, *, main: Path, backend: Backend | 
         state, reason, res = _settle(new_tip, names, main, be, emit)
     finally:
         be.git(clone, "push", url, "--delete", f"refs/heads/{branch}")
+        # 暫存分支上的非綠 run：先歸缺陷群再刪（REQ-AP-CI-45）；綠的沒有東西可刪。失敗留在看板
+        be.ci_wait(main, ["--board-retire", branch], emit)
     detail = [] if state == "green" else _detail(res)
     return PreflightResult(state, "" if state == "green" else reason, branch, tuple(names), detail)

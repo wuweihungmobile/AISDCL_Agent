@@ -28,6 +28,7 @@ CACHE_FILE, MARK_FILE, LOG_FILE = "ci_board_cache.json", "ci_board.spawned", "ci
 STALE_HOURS = 6
 CACHE_FRESH_MIN = 60
 SPAWN_GAP_MIN = 10
+WOKE_FILE, REWAKE_MIN = "ci_board_woke.json", 120
 _TOOLS = Path(__file__).resolve().parents[2]
 _DONE_STATES = ("closed", "retired")
 BY = "driver:ci-board"
@@ -176,6 +177,19 @@ def _refresh(now: float) -> None:
         print(f"看板背景查詢起不來：{exc}", file=sys.stderr)
 
 
+def is_real_session(transcript: str | None, env: dict[str, str] | None = None) -> bool:
+    """逐字稿在 Claude projects 目錄下，且不在測試圍籬／CI／痕跡覆寫之中（沙盒不得打真 GitHub）。"""
+    env = dict(os.environ if env is None else env)
+    if not transcript or env.get("AUTOSDD_TRACE_DIR") or env.get("GITHUB_ACTIONS"):
+        return False
+    import endurance_env  # noqa: PLC0415
+
+    if endurance_env.fenced_root() is not None:
+        return False
+    home = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return Path(transcript).resolve().is_relative_to((home / "projects").resolve())
+
+
 def brief_line(*, now: float | None = None) -> str:
     """開窗簡報：與 CLI 同一行 `CI_BOARD=…`，過期／讀不到／對帳不符附在後面。"""
     now = time.time() if now is None else now
@@ -217,6 +231,34 @@ def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN) -> str:
     body = "\n".join(f"- {x}" for x in lines)
     return (f"🔴 CI 非綠看板：\n{body}\n出口：`python tools/ci_wait.py --board` 看逐筆；"
             "歸群判定或派修後 `python tools/ci_wait.py --board-check` 重判。")
+
+
+class BoardProbe:
+    """`sessionctl watch` 的 `ci_red` 事件源：看板閘文字（只讀快取；過期由 `brief_line` 背景刷新）。
+    同一段文字叫醒後 `REWAKE_MIN` 分內不再叫。"""
+
+    def __init__(self) -> None:
+        self.pending = ""
+
+    def __call__(self) -> str | None:
+        now = time.time()
+        brief_line(now=now)
+        text = gate_reason(now)
+        last = _read_json(WOKE_FILE)
+        if not text or (last.get("text") == text and now - float(last.get("at") or 0)
+                        < REWAKE_MIN * 60):
+            return None
+        self.pending = text
+        return text
+
+    def settle(self) -> None:
+        """watch 真的以 `ci_red` 叫醒時才記下（別的事件搶先時下一輪仍會判到）。"""
+        try:
+            (_trace_dir() / WOKE_FILE).write_text(
+                json.dumps({"text": self.pending, "at": time.time()}, ensure_ascii=False),
+                encoding="utf-8", newline="\n")
+        except (OSError, ImportError) as exc:
+            print(f"看板叫醒閂鎖寫不進去：{exc}", file=sys.stderr)
 
 
 # ---------------------------------------------------------------- 派修

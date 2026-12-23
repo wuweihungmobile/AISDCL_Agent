@@ -51,15 +51,15 @@ def ctl_line(sid: str | None) -> str:
 
 
 def ci_red_note(transcript: object, line: Callable[[], str] | None = None) -> str:
-    """main CI 燈號（`ciwait/brief.py`；REQ-AP-CI-32）：只在真實 session 出聲，失敗不擋開窗。"""
+    """CI 非綠看板那一行（`ciwait/local.py`；REQ-AP-CI-48）：只在真實 session 出聲，不擋開窗。"""
     try:
         if line is None:
             _tools_on_path()
-            from lib.ciwait import brief  # noqa: PLC0415 — 延遲：非真實 session 不付成本
-            line = brief.brief_line if brief.is_real_session(str(transcript or "")) else str
+            from lib.ciwait import local  # noqa: PLC0415 — 延遲：非真實 session 不付成本
+            line = local.brief_line if local.is_real_session(str(transcript or "")) else str
         text = line()
     except Exception as exc:  # noqa: BLE001 — fail-open，但要看得見量不到
-        text = f"main CI：燈號量不到（{type(exc).__name__}）"
+        text = f"CI_BOARD=unknown reason=簡報量不到（{type(exc).__name__}）"
     return f" {text}" if text else ""
 
 

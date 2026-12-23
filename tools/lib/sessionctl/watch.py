@@ -18,7 +18,7 @@ from pathlib import Path
 
 import endurance_env
 import unattended_authz
-from ciwait import mainred
+from ciwait import local as ci_local
 
 from . import (
     costmodel,
@@ -48,7 +48,7 @@ SCHEMA = "autosdd.watch/1"
 #: （REQ-CT-13：成本判準不放寬任何額度閘）。
 #: REQ-WP-30：**沒有 `all_done`**——harness 對每支背景子代理完成都會送 task-notification，watch
 #: 再因「全部交卷」退出＝同一事件叫醒主控兩次（M-WB2：14 天 21 次，每次冷讀 40 萬～99 萬 token）。
-#: OI-20261217-029：`ci_red`（main 上 workflow 已紅 ≥ 門檻分鐘；判準住 `ciwait.mainred`）排在 quota
+#: OI-20261217-029：`ci_red`（CI 非綠看板的閘文字；判準住 `ciwait.local.gate_reason`）排在 quota
 #: 之後——額度牆仍最先；main 紅是掌舵者紅線（必須維持全綠），排在代理類事件之前。
 #: R218 Q2：`handed_over`（本視窗已交棒，別的 session 在動工作樹）最優先；`resume`（主載具到預定
 #: 時刻）排在保溫族之前——它不是保溫，是「該接著做事了」。
@@ -73,7 +73,7 @@ DISPOSAL = {
     "overrun": "讀它的 HB：快完成 ⇒ 重掛 watch 並 `--wall-min <現值+30>`（每支至多一次）；否則 TaskStop＋拆小重派",  # noqa: E501
     "budget": "代理接近模型窗（autocompact 會丟上下文）：TaskStop＋派新代理接它最後的 WIP 提交與報告",  # noqa: E501
     "rent": "預設是讓它做完（只叫醒、不停它；換新要付重建成本，已付的讀價收不回）。僅兩種例外才介入：①HB 檔連續無新產出、原地打轉 ⇒ TaskStop＋拆小重派；②預估剩餘工作很長 ⇒ 熱代理 SendMessage 要它 30 次呼叫內收尾（WIP 提交＋報告），收不了再 TaskStop＋拆小重派（冷代理被續棒閘擋 ⇒ 直接改派新代理）；重掛 watch（同代理不再為租金叫醒）",  # noqa: E501
-    "ci_red": "main CI 紅超過門檻：先 `python tools/ci_wait.py --heal-red`（容量類依退避表重跑、真缺陷每 run 一次）；仍紅且非容量 ⇒ `gh run view <run> --log-failed` 讀成因、派修復代理（修復提交綠後 heal 標 fixed_by）；重掛 watch（同一 attempt 120 分內不再叫醒）",  # noqa: E501
+    "ci_red": "CI 非綠看板要主控處理：`python tools/ci_wait.py --board` 看那一行與逐筆；歸群判定或派修代理修；重掛 watch（同一訊息 120 分內不再叫醒）",  # noqa: E501
     "quota": "先 `python tools/sessionctl.py quota` 重算（判決過期一律重算），再依新 ACTION 查 watch_wake.QUOTA_DISPOSAL 對應列",  # noqa: E501
     "resume": keepwarm.DISPOSAL["resume"],
     "work": keepwarm.DISPOSAL["work"],
@@ -201,7 +201,7 @@ def decide(agents: list[dict], now: float, started_at: float, cfg: Cfg, quota_hi
     found: dict[str, str] = {}
     if quota_hit:  # 字串＝依來源分開的文案（watch_wake.quota_detail）；裸 True 不知來源，不冒稱
         found["quota"] = quota_hit if isinstance(quota_hit, str) else "額度事件成立（短窗額度）"
-    if ci_red:  # `ciwait.mainred.WatchProbe` 的明細（OI-20261217-029）
+    if ci_red:  # `ciwait.local.BoardProbe` 的明細（OI-20261217-029）
         found["ci_red"] = ci_red
     if (budget_detail := budget_found(agents, cfg)) is not None:
         found["budget"] = budget_detail
@@ -326,7 +326,7 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
     end_turn_fn(agent)->bool、quota_fn()->None｜(帶級, reset 分鐘)｜True（True＝無鍵的 prepare）、
     anchor_fn()->主控最後一筆 usage 記錄的 epoch｜None、budget＝叫醒預算（`keepwarm.WakeBudget`
     形狀：`check()`／`charge()`）、plan_fn(now)->額度牆 `Plan`、read_quota／refresh（短窗讀數與
-    補量，餵預設的 plan_fn 與主載具計畫）、ci_red_fn()->明細｜None（`mainred.WatchProbe`；None＝
+    補量，餵預設的 plan_fn 與主載具計畫）、ci_red_fn()->明細｜None（`local.BoardProbe`；None＝
     不判，只有 CLI 入口接真探針）。額度事件過閂鎖（`keepwarm.quota_latch`）：同 reset 窗
     同帶只觸發一次，之後該輪視為未命中；事件前印 `plan_lines`，處置依階段。
 
@@ -457,4 +457,4 @@ def cli(argv: list[str]) -> int:
         return 2
     cfg = resolve_cfg(stall_min=args.stall_min, wall_min=args.wall_min, ctx_max=args.ctx_max)
     return run(sid, cfg, poll_sec=args.poll_sec, projects_dir=args.projects_dir,
-               ci_red_fn=mainred.WatchProbe(time.time()))
+               ci_red_fn=ci_local.BoardProbe())
