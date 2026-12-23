@@ -79,11 +79,15 @@ def _subagent_active(base: Path, cutoff: datetime) -> bool:
     者不算，母逐字稿不在＝分不出、算有人。"""
     from lib import transcript_activity  # noqa: PLC0415
 
+    headless: dict[str, bool] = {}
     for path in base.glob("*/subagents/**/*.jsonl"):
         if path.stat().st_mtime < cutoff.timestamp():
             continue
-        parent = base / f"{path.relative_to(base).parts[0]}.jsonl"
-        if parent.is_file() and not transcript_activity.all_human_prompts(parent):
+        sid = path.relative_to(base).parts[0]
+        if sid not in headless:
+            parent = base / f"{sid}.jsonl"
+            headless[sid] = parent.is_file() and not transcript_activity.all_human_prompts(parent)
+        if headless[sid]:
             continue
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             try:

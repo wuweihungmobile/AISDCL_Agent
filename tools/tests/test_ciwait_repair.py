@@ -514,6 +514,12 @@ class TestFlakyGroups(_Base):
         out = R.attempt(data, run=self.gh, now=NOW, deps=self.deps())
         self.assertEqual(out.reason, "untrusted_source", out.line())
 
+    def test_closed_by_hand_after_the_board_was_written(self):
+        data = board([], signals=self.signals())
+        self.gh.issues[0]["state"] = "CLOSED"
+        out = R.attempt(data, run=self.gh, now=NOW, deps=self.deps())
+        self.assertEqual(out.reason, "closed", out.line())
+
     def test_closed_or_rooted_group_is_not_dispatched(self):
         rows = self.signals()
         self.gh.issues[0]["labels"].append("verdict:rooted")

@@ -176,14 +176,25 @@ def _flaky_members(issue: int, rows: list[dict]) -> list[Item]:
     return out
 
 
+def _closed(issue: int, run: Runner) -> bool:
+    """偶發群的開關狀態以 GitHub 當下為準（看板上的記號可能是舊的）。"""
+    try:
+        body = json.loads(_gh(["gh", "issue", "view", str(issue), "--json", "state"], run))
+        return str(body["state"]).upper() == "CLOSED"
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ReadError(f"issue #{issue} 讀不懂：{type(exc).__name__}") from exc
+
+
 def _with_source(item: Item, run: Runner) -> Item:
+    """查不到的 run（被人刪了等）保持不可信，不讓它擋住整趟派修。"""
     try:
         body = json.loads(_gh(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{item.run.id}"],
                               run))
         fact = replace(item.run, event=str(body["event"]), branch=str(body["head_branch"]),
                        sha=str(body["head_sha"]), url=str(body["html_url"]))
-    except (ValueError, KeyError, TypeError) as exc:
-        raise ReadError(f"run {item.run.id} 讀不懂：{type(exc).__name__}") from exc
+    except (ReadError, ValueError, KeyError, TypeError) as exc:
+        print(f"run {item.run.id} 來源查不到：{type(exc).__name__}", file=sys.stderr)
+        return item
     return replace(item, run=fact)
 
 
@@ -251,6 +262,8 @@ def _select(groups: list, run: Runner, now: datetime) -> tuple[int, list[Item], 
             members = [_with_source(m, run) for m in members]
         if issue in blocked:
             why = "blocked"
+        elif _is_flaky(members) and _closed(issue, run):
+            why = "closed"
         elif not (trusted := [i for i in members if i.run.event in TRUSTED_EVENTS]):
             why = "untrusted_source"
         else:

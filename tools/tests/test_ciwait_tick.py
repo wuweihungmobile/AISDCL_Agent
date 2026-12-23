@@ -294,6 +294,20 @@ class TestVerdictCli(unittest.TestCase):
         self.assertEqual((rc, seen), (0, [(1, "open", "仍重現", [1])]))
 
 
+class TestFlakyReachesTheBoard(unittest.TestCase):
+    def test_issue_number_of_a_flaky_group_is_saved_with_the_signals(self):
+        """偶發群沒有非綠成員：整合層要把 Issue 編號寫進看板，派修與畫面才看得到。"""
+        hub = Hub(row(1, "success", age_h=1))
+        go(hub)
+        state = B.load(hub)
+        state.signals = [{"key": "root-infra-ci|job|t_flaky", "run": n,
+                          "at": (NOW - timedelta(days=1)).isoformat()} for n in (7, 8)]
+        self.assertTrue(B.save(state, hub))
+        go(hub, now=NOW + timedelta(hours=1))
+        rows = B.load(hub).signals
+        self.assertEqual([(r["issue"] > 0, r["open"]) for r in rows], [(True, True)] * 2)
+
+
 class TestEphemeral(unittest.TestCase):
     #: 刪除要掌舵者開政策；本類其餘測試驗的是「開了之後」的界線。
     ON = Policy(delete_ephemeral=True)
