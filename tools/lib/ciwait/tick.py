@@ -27,6 +27,8 @@ from .model import TERMINAL, Board, Evidence, Item, Policy, ReadError, RunFact, 
 CALL_CAP = 600
 #: 取證之後還要重跑、開 Issue、寫看板；`rate_limit` 剩餘額度至少替這些留這麼多。
 CALL_RESERVE = 100
+#: 取證預算裡留給偶發信號的上限（否則歷史積壓會一直把它擠掉）。
+SIGNAL_RESERVE = 100
 #: 內容不會變的查詢（同提交的 compare、某 attempt 的 job 與 log）跨筆快取。
 _CACHEABLE = ("/compare/", "/attempts/", "/actions/jobs/")
 
@@ -170,14 +172,16 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     facts += [r for r in runs if r.status != "completed" and r.id in prior]
     in_flight = [r.id for r in runs
                  if r.status != "completed" and r.attempt > 1 and r.id not in prior]
-    meter.limit = _evidence_limit(meter, budget)
+    limit = _evidence_limit(meter, budget)
+    meter.limit = limit - min(SIGNAL_RESERVE, max(0, limit - meter.calls) // 5)
     got, failed = _collect(facts, runs, prior, old.generated_at if old else None, meter, now)
     signals = old.signals if old else []
+    spent, meter.limit, meter.exhausted = meter.exhausted, limit, False
     try:
         signals = evidence.signals(runs, signals, run=meter, now=now)
     except ReadError as exc:
         say(f"偶發信號這趟沒更新：{exc}")
-    meter.limit = None
+    meter.limit, meter.exhausted = None, spent or meter.exhausted
     items = []
     for fact in facts:
         known = prior.get(fact.id)

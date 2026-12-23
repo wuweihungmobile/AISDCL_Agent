@@ -122,7 +122,7 @@ ADR-006 爭點 4 的三項事實逐條處置：
 | CI-06 Linux 腿 | `autopilot` 新檔 `linuxleg.py`：clone 內算受影響 `tools/tests` 檔 → `docker run --rm` 固定映像（由已追蹤 Dockerfile 建、雜湊入 verdict）只跑受影響檔，於持有全機單套鎖期間、Windows 全套之後串行執行。模式 `observe`（預設：結果寫入 `MERGE_VERDICT linux=ok|red|skip`，不擋 ff）→ `gate`（擋 ff）；升級判準見 APD §21.6。docker／映像缺席 ⇒ `linux=skip reason=…`，永不偽綠。merge 期間不拉映像（無網路依賴） |
 | CI-07 無人叫醒源 | OIR 驅動器（排程、session 外）。CI check 子型是零 token 的 gh 讀取 ⇒ **不受** interactive／quota／window_cap 延後；「仍紅／未完成」記 `attempt result=pending`，**不計入** `max_attempts`，以新參數 `ci_poll_minutes` 重排；開立逾 `ci_max_open_hours` 仍未綠 ⇒ `escalate reason=ci_stale`（失效可見、不無限） |
 | CI-08 環境一致 | `autopilot` 新檔 `childenv.py`：clone 內全套子行程環境＝登記鍵（平台系統鍵＋`AUTOSDD_LOCAL_ENV_FILE` 等 D5 鍵＋測試鍵）白名單，其餘不繼承；實際鍵集合落 `merge.jsonl`。測試所需鍵的登記表與此同家；鎖測試以 AST 掃 `tools/tests` 的環境讀取，未登記即紅；缺鍵時測試自給可攜預設（不退深路徑） |
-| CI-09 歸因普查 | `ciwait` 新檔 `census.py`＋探針 `tools/probe/ciwait_red_census.py`：母體＝`gh run list` 的 main 紅 run，對 OIR CI 項，輸出類別計數、紅到綠時差、未覆蓋紅（含裸推）。唯讀、不接閘門 |
+| CI-09 歸因普查 | （2026-12-24 已由 CI 非綠看板 `ci_wait --board --recompute` 取代，原模組與探針已刪）母體＝`gh run list` 的 main 紅 run，對 OIR CI 項，輸出類別計數、紅到綠時差、未覆蓋紅（含裸推）。唯讀、不接閘門 |
 
 ### D7　積壓可見：CI 項同時是「修復工作」
 
