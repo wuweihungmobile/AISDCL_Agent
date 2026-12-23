@@ -4,7 +4,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sys
+import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -68,6 +70,14 @@ class Hub(FakeGitHub):
                                 "title": opt("--title"), "labels": [opt("--label")],
                                 "comments": []})
             return 0, f"https://github.com/o/r/issues/{len(self.issues)}", ""
+        if argv[1:3] in (["issue", "close"], ["issue", "reopen"]):
+            self.calls.append(argv)
+            found = next(i for i in self.issues if str(i["number"]) == argv[3])
+            found["state"] = "CLOSED" if argv[2] == "close" else "OPEN"
+            return 0, "", ""
+        if argv[1:3] == ["run", "view"]:
+            self.calls.append(argv)
+            return 0, self.log, ""
         if argv[1:3] == ["issue", "pin"]:
             return 0, "", ""
         return super().__call__(argv)
@@ -88,6 +98,8 @@ class Hub(FakeGitHub):
             return ok([{"name": n} for n in sorted(self.branches)])
         if "/pulls?" in path:
             return ok([{"head": {"ref": n}} for n in sorted(self.open_prs)])
+        if "-X" in argv and path.endswith("/rerun"):
+            return 0, "", ""
         if "/branches/" in path:
             name = path.split("/branches/")[1].replace("%2F", "/")
             if name not in self.branches:
@@ -337,6 +349,9 @@ class TestGuardWorkflows(unittest.TestCase):
         self.assertIn("gh workflow run ci-red-relay.yml", runs)
         tick_env = next(s for s in job["steps"] if s.get("id") == "guard")["env"]
         self.assertIn("workflow_run.updated_at", tick_env["CI_GUARD_TRIGGER_AT"])
+        relay = next(s for s in job["steps"] if "ci-red-relay" in s.get("run", ""))
+        self.assertIn("always()", relay["if"])
+        self.assertIs(job["steps"][0]["with"]["persist-credentials"], False)
 
     def test_relay_never_cancels_and_is_bounded(self):
         self.assertNotIn("concurrency", self.relay)
@@ -374,6 +389,231 @@ class TestCli(unittest.TestCase):
 
     def test_nongreen_list_is_the_frozen_one(self):
         self.assertIn("skipped", NONGREEN)
+
+
+def reruns(hub):
+    return [c[3] for c in hub.calls if c[1:3] == ["run", "rerun"]]
+
+
+@contextlib.contextmanager
+def github_env(**extra):
+    """模擬 Actions 環境：回傳讀 `GITHUB_OUTPUT` 的函式。"""
+    with tempfile.TemporaryDirectory(prefix="ciwait_gh_output_") as folder:
+        out = Path(folder) / "out"
+        with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), **extra}):
+            yield lambda: out.read_text(encoding="utf-8").split() if out.is_file() else []
+
+
+class Refusing(Hub):
+    """run 1 的重跑一律被 GitHub 拒絕。"""
+
+    def __call__(self, argv):
+        if argv[:4] == ["gh", "run", "rerun", "1"]:
+            self.calls.append(argv)
+            return 1, "", "cannot be rerun; its workflow file may be broken"
+        return super().__call__(argv)
+
+
+class TestQaReruns(unittest.TestCase):
+    def test_the_guard_reruns_its_own_red_while_running(self):
+        """P1-5（QA R1：28 天、5 趟、重跑 0 次）。"""
+        hub = Hub(row(1, workflow="ci-red-guard", event="schedule"),
+                  row(9, None, status="in_progress", workflow="ci-red-guard", age_h=0))
+        with github_env(GITHUB_RUN_ID="9"):
+            go(hub)
+        self.assertEqual(reruns(hub), ["1"])
+
+    def test_refused_rerun_moves_on_and_is_visible(self):
+        """P2-2（QA R2：1 筆被拒，48 趟後 5 筆全紅）。"""
+        hub = Refusing(row(1, age_h=100), row(2, age_h=50), row(3, "success", age_h=1))
+        rc, lines = go(hub)
+        self.assertEqual((rc, reruns(hub)), (3, ["1", "2"]), lines)
+        first = items(hub)[1]
+        self.assertEqual(first.evidence.rerun_errors, 1)
+        self.assertIn("重跑被拒 1 次", first.reason)
+        self.assertIn("broken", first.evidence.last_error)
+        self.assertIn("rerun_rejected=1", lines[-1])
+        before = len(reruns(hub))
+        rc, lines = go(hub, now=NOW + timedelta(hours=1))
+        self.assertEqual(rc, 0, lines)
+        self.assertEqual(reruns(hub)[before:], ["2"], "被拒過的排到後面")
+
+    def test_anything_sent_or_in_flight_comes_back_in_fifteen_minutes(self):
+        """P1-6（QA R13：發出改道後沒有接力）。"""
+        with github_env() as written:
+            go(Hub(row(1)))
+            self.assertEqual(written(), ["next_wait_sec=900"])
+        hub = Hub(row(1, attempt=2, age_h=0.1),
+                  row(5, None, status="in_progress", event="workflow_dispatch",
+                      workflow="macos-compat-ci", age_h=0))
+        with github_env() as written:
+            go(hub)
+            self.assertEqual(written(), ["next_wait_sec=900"])
+        self.assertEqual(B.load(hub).in_flight, [5])
+
+    def test_quiet_board_asks_for_no_relay(self):
+        hub = Hub(row(1, age_h=900))
+        with github_env() as written:
+            go(hub)
+            self.assertEqual(written(), [])
+
+    def test_failed_tick_still_asks_for_a_relay(self):
+        hub = Hub(row(1))
+        hub.fail = "ref/heads"
+        with github_env() as written:
+            self.assertEqual(go(hub)[0], 3)
+            self.assertEqual(written(), ["next_wait_sec=1800"])
+
+
+class TestQaNeverLanded(unittest.TestCase):
+    def test_preflight_red_off_main_is_archived_once_grouped_and_branch_gone(self):
+        class OffMain(Hub):
+            def _rest(self, argv):
+                if any(a.endswith("...main") for a in argv):
+                    return 0, json.dumps({"status": "diverged"}), ""
+                return super()._rest(argv)
+
+        hub = OffMain(row(1, attempt=2, branch="ci-preflight/abc"))
+        hub.branches.add("ci-preflight/abc")
+        go(hub)
+        self.assertIs(items(hub)[1].state, State.FIXING)
+        hub.branches.discard("ci-preflight/abc")
+        go(hub, now=NOW + timedelta(hours=1))
+        self.assertEqual((items(hub)[1].state, items(hub)[1].reason),
+                         (State.ARCHIVED, "never_landed"))
+
+
+class TestQaFixRecheck(unittest.TestCase):
+    def test_a_recheck_cut_off_by_budget_is_resumed(self):
+        """P2-4（QA R8：25 趟後 60 筆只有 11 筆拿到證明）。"""
+        class Later(Hub):
+            merged = False
+
+            def _rest(self, argv):
+                if any("/compare/" in a and not a.endswith("...main") for a in argv):
+                    return 0, json.dumps({"status": "ahead" if self.merged else "diverged"}), ""
+                return super()._rest(argv)
+
+        hub = Later(*(row(n, attempt=2, age_h=900 + n) for n in range(1, 31)))
+        go(hub)
+        hub.merged = True
+        hub.rows.append(row(99, "success", age_h=-1, sha="e" * 40))
+        for hour in range(2, 14):
+            go(hub, now=NOW + timedelta(hours=hour), budget=60)
+        self.assertEqual(sum(bool(i.evidence.fix) for i in items(hub).values()), 30)
+
+
+class TestQaWallClock(unittest.TestCase):
+    def test_evidence_stops_at_the_wall_clock_and_the_board_is_still_written(self):
+        hub = Hub(*(row(n, age_h=900 + n) for n in range(1, 20)))
+        ticks = iter(range(0, 100_000, 100))
+        rc, lines = go(hub, clock=lambda: next(ticks))
+        done = [i for i in items(hub).values() if i.evidence.collected]
+        self.assertEqual(rc, 0, lines)
+        self.assertTrue(0 < len(done) < 19, len(done))
+
+    def test_progress_is_saved_before_the_tick_finishes(self):
+        hub = Hub(row(1, age_h=900), row(2, age_h=901))
+        with mock.patch.object(tick, "CHECKPOINT_EVERY", 1), \
+                mock.patch.object(tick, "_act", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                go(hub)
+        self.assertEqual(sorted(items(hub)), [1, 2])
+
+
+class TestQaRebuiltBoard(unittest.TestCase):
+    def test_a_lost_board_branch_says_so_and_new_reds_are_not_backlog(self):
+        """P2-10（QA R17）。"""
+        hub = Hub(row(1, age_h=900))
+        go(hub)
+        hub.head = None
+        hub.rows.append(row(2, age_h=1))
+        later = NOW + timedelta(hours=1)
+        _rc, lines = go(hub, now=later)
+        state = B.load(hub)
+        self.assertEqual(state.rebuilt_at, later.isoformat(timespec="seconds"))
+        self.assertEqual({i.run.id: i.backlog for i in state.items}, {1: True, 2: False})
+        card = next(i for i in hub.issues if i["title"] == B.TITLE)
+        self.assertIn("重建於", card["body"])
+        self.assertTrue(any("重建於" in line for line in lines))
+        go(hub, now=NOW + timedelta(hours=2))
+        self.assertEqual(B.load(hub).rebuilt_at, state.rebuilt_at)
+
+
+class TestQaSurvivingMutants(unittest.TestCase):
+    """QA 第 7 節自擬突變 X1、X5～X9、X11～X13、X15。"""
+
+    def test_x1_neutral_is_nongreen(self):
+        hub = Hub(row(1, "neutral"))
+        go(hub)
+        self.assertEqual(sorted(items(hub)), [1])
+
+    def test_x5_failed_defect_group_sync_fails_the_tick(self):
+        hub = Hub(row(1, attempt=2))
+        with mock.patch.object(actuate, "sync_groups", side_effect=tick.ReadError("boom")):
+            self.assertEqual(go(hub)[0], 3)
+
+    def test_x6_a_rerun_in_flight_stays_on_the_board(self):
+        hub = Hub(row(1))
+        go(hub)
+        hub.rows = [row(1, None, status="in_progress", attempt=2)]
+        go(hub, now=NOW + timedelta(hours=1))
+        self.assertIs(items(hub)[1].state, State.RERUN)
+
+    def test_x8_a_new_attempt_is_collected_again(self):
+        hub = Hub(row(1, age_h=900))
+        go(hub)
+        hub.log = "FAILED tools/t.py::test_new - x\n##[error]boom\n"
+        hub.rows = [row(1, age_h=900, attempt=2)]
+        go(hub, now=NOW + timedelta(hours=1))
+        self.assertIn("test_new", " ".join(items(hub)[1].evidence.failed_tests))
+
+    def test_x9_an_untrusted_board_never_exits_early(self):
+        hub = Hub(row(1))
+        go(hub)
+        hub.broken = {"actions/runs?"}
+        go(hub, now=NOW + timedelta(hours=1))
+        hub.broken = set()
+        go(hub, now=NOW + timedelta(hours=2), trigger_at=(NOW - timedelta(hours=1)).isoformat())
+        self.assertTrue(B.load(hub).trust.ok)
+
+    def test_x11_a_write_conflict_recomputes_once(self):
+        hub = Hub(row(1))
+        real, answers = B.save, iter([False, None])
+
+        def save(state, run):
+            return real(state, run) if next(answers) is None else False
+
+        with mock.patch.object(tick.board, "save", side_effect=save) as spy:
+            rc, lines = go(hub)
+        self.assertEqual((rc, spy.call_count), (0, 2), lines)
+        self.assertEqual(sorted(items(hub)), [1])
+
+    def test_x12_a_board_write_error_is_not_success(self):
+        hub = Hub(row(1))
+        with mock.patch.object(tick.board, "save", side_effect=tick.ReadError("422")):
+            rc, lines = go(hub)
+        self.assertEqual(rc, 3, lines)
+
+    def test_x13_flaky_signals_reach_the_board(self):
+        class Flaky(Hub):
+            def _rest(self, argv):
+                if any("/attempts/1/jobs" in a for a in argv):
+                    jobs = [{"id": 7, "name": "job", "conclusion": "failure", "steps": []}]
+                    return 0, json.dumps({"total_count": 1, "jobs": jobs}), ""
+                return super()._rest(argv)
+
+        hub = Flaky(row(1, "success", attempt=2, age_h=1))
+        go(hub)
+        self.assertEqual([s["run"] for s in B.load(hub).signals], [1])
+
+    def test_x15_the_newest_red_is_collected_first(self):
+        hub = Hub(row(1, age_h=901), row(2, age_h=900))
+        meter = tick.Meter(hub)
+        runs = tick.population.list_runs(meter)
+        meter.limit = meter.calls + 4
+        got, _failed = tick._collect(runs, runs, {}, meter, NOW)  # noqa: SLF001
+        self.assertEqual(sorted(got), [2])
 
 
 if __name__ == "__main__":

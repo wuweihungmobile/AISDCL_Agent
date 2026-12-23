@@ -172,5 +172,41 @@ class OverdueTest(unittest.TestCase):
         self.assertFalse(overdue(done, NOW + timedelta(days=99)))
 
 
+class QaEveryRedHasAWayOutTest(unittest.TestCase):
+    def test_timeout_is_fixing_after_one_rerun_and_when_github_refuses(self):
+        for attempt, age in ((2, YOUNG), (49, YOUNG), (50, YOUNG), (2, OLD)):
+            item = judge(fact("cancelled", attempt, age), ev("timeout"))
+            self.assertEqual((item.state, item.reason), (State.FIXING, "timeout"), (attempt, age))
+
+    def test_transient_causes_stop_after_three_reruns_but_capacity_does_not(self):
+        late = timedelta(hours=13)
+        for category in ("cancelled", "external", "superseded"):
+            still = judge(fact("cancelled", 4, idle=late), ev(category))
+            self.assertIs(still.state, State.RERUN, category)
+            gave_up = judge(fact("cancelled", 5, idle=late), ev(category))
+            self.assertEqual((gave_up.state, gave_up.action), (State.FIXING, "open_group"))
+        self.assertIs(judge(fact("cancelled", 30, idle=late), ev("cloud-capacity")).state,
+                      State.RERUN)
+
+    def test_never_landed_is_archived_and_never_called_fixed(self):
+        item = judge(fact(attempt=2), ev(never_landed=True, issue=3))
+        self.assertEqual((item.state, item.reason), (State.ARCHIVED, "never_landed"))
+        self.assertIsNot(judge(fact(attempt=2), ev(never_landed=True)).state, State.ARCHIVED)
+
+    def test_old_grouped_red_without_a_verdict_says_so(self):
+        item = judge(fact(age=OLD), ev(issue=3))
+        self.assertEqual((item.state, item.reason), (State.TRIAGE, "needs_verdict"))
+
+    def test_proof_wording_does_not_claim_who_fixed_it(self):
+        self.assertIn("起轉綠", judge(fact(attempt=2), ev(fix=FIX)).reason)
+
+    def test_guard_gives_the_preflight_waiter_half_an_hour_first(self):
+        run = replace(fact(idle=timedelta(minutes=10)), branch="ci-preflight/abc")
+        early = judge(run)
+        self.assertEqual((early.action, early.due), ("", run.updated_at + timedelta(minutes=30)))
+        self.assertEqual(judge(replace(run, updated_at=NOW - timedelta(minutes=31))).action,
+                         "rerun_failed")
+
+
 if __name__ == "__main__":
     unittest.main()

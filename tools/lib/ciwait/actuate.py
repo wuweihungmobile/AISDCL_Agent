@@ -72,6 +72,13 @@ def _executable(item: Item) -> bool:
             and item.run.conclusion not in ("action_required", "skipped"))
 
 
+def _handed_over(fact: RunFact, runs: list[RunFact]) -> bool:
+    """預跑分支上同 workflow、同提交已有較新的 run（改派）：舊的不再重跑，否則兩邊搶同一臺機器。"""
+    return fact.branch.startswith(PREFLIGHT_PREFIX) and any(
+        r.id > fact.id and (r.workflow, r.sha, r.branch) == (fact.workflow, fact.sha, fact.branch)
+        for r in runs)
+
+
 def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: int = 0,
              skip: frozenset[int] = frozenset(), taken: frozenset[str] = frozenset()) -> list[Item]:
     """本趟可執行的重跑（沒被拒過的先、舊的先）。讓路者留在 `items` 原位、理由改成 `yield`（不耗
@@ -97,6 +104,9 @@ def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: 
     todo = ((i, x) for i, x in enumerate(items) if _executable(x) and x.run.id not in skip)
     for index, item in sorted(todo, key=rank):
         workflow = item.run.workflow
+        if _handed_over(item.run, runs):
+            items[index] = replace(item, reason="預跑分支：已由同提交較新的 run 接手")
+            continue
         if workflow in mac and mac_busy_higher and level(item.run) == OLD_RED:
             items[index] = replace(item, reason="yield")
             continue

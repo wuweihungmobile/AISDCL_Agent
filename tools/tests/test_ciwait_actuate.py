@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 import unittest
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 _TOOLS = Path(__file__).resolve().parents[1]
 for _p in (str(_TOOLS), str(_TOOLS / "lib")):
     if _p not in sys.path:
         sys.path.append(_p)
 
-from lib.ciwait import actuate  # noqa: E402
-from lib.ciwait.model import Evidence, Item, ReadError, RunFact, State  # noqa: E402
+from lib.autopilot import cipreflight  # noqa: E402
+from lib.ciwait import actuate, core, decide, once, population  # noqa: E402
+from lib.ciwait.model import Evidence, Item, Policy, ReadError, RunFact, State  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 TIP, OLD = "c" * 40, "a" * 40
@@ -343,6 +347,151 @@ class RerouteWorkflowLockTest(unittest.TestCase):
         self.assertEqual(jobs["macos-unittests-census"]["runs-on"], "ubuntu-latest")
         for job in ("macos-nightly-full", "macos-nightly-alert"):
             self.assertIn("inputs.macos_runner == 'macos-latest'", jobs[job]["if"], job)
+
+
+class ReplayGh:
+    """以 2026-12-23 真實 run（51396249438 三次、51411861597 兩次）的每次執行時長重放：誰在何時
+    要求重跑或改派，下一次就從那一刻起跑同樣久、得到同樣結果。"""
+
+    ORIGINAL, DISPATCHED = 51396249438, 51411861597
+    SHA, BRANCH = "66d8fc907779" + "0" * 28, "ci-preflight/66d8fc907779"
+    #: (run, attempt) → (執行秒數, 結論)
+    TRUTH = {(ORIGINAL, 1): (1291, "failure"), (ORIGINAL, 2): (1236, "failure"),
+             (ORIGINAL, 3): (932, "failure"), (DISPATCHED, 1): (1704, "failure"),
+             (DISPATCHED, 2): (1485, "success")}
+    T0 = datetime(2026, 12, 23, 17, 36, 22, tzinfo=UTC)
+
+    def __init__(self):
+        self.now = self.T0
+        self.runs: dict[int, dict] = {}
+        self.actions: list[tuple[str, str]] = []
+        self._start(self.ORIGINAL, 1, "push")
+
+    def _start(self, rid, attempt, event):
+        seconds, result = self.TRUTH.get((rid, attempt), (1300, "failure"))
+        self.runs[rid] = {"attempt": attempt, "event": event, "made": self.now,
+                          "end": self.now + timedelta(seconds=seconds), "result": result}
+
+    def row(self, rid):
+        run = self.runs[rid]
+        done = self.now >= run["end"]
+        return {"id": rid, "name": MAC, "path": "m.yml", "event": run["event"],
+                "head_branch": self.BRANCH, "head_sha": self.SHA, "run_attempt": run["attempt"],
+                "status": "completed" if done else "in_progress",
+                "conclusion": run["result"] if done else None,
+                "created_at": run["made"].isoformat(),
+                "updated_at": (run["end"] if done else self.now).isoformat(), "html_url": ""}
+
+    def __call__(self, argv):
+        ok = lambda o: (0, json.dumps(o), "")  # noqa: E731
+        stamp = self.now.strftime("%H:%M")
+        if argv[1:3] == ["run", "list"]:
+            rows = [self.row(r) for r in self.runs]
+            return ok([{"databaseId": r["id"], "workflowName": MAC, "status": r["status"],
+                        "conclusion": r["conclusion"], "headSha": self.SHA,
+                        "headBranch": self.BRANCH, "attempt": r["run_attempt"],
+                        "createdAt": r["created_at"]} for r in rows])
+        if argv[1:3] == ["run", "rerun"]:
+            rid = int(argv[3])
+            if self.now < self.runs[rid]["end"]:
+                return 1, "", "run is already running"
+            self.actions.append((stamp, f"rerun {rid}"))
+            self._start(rid, self.runs[rid]["attempt"] + 1, self.runs[rid]["event"])
+            return 0, "", ""
+        if argv[1:3] == ["workflow", "run"]:
+            self.actions.append((stamp, "reroute"))
+            self._start(self.DISPATCHED, 1, "workflow_dispatch")
+            return 0, "", ""
+        path = argv[-1]
+        if "/check-runs/" in path:
+            return ok([{"message": "The job was not acquired by Runner of type hosted"}])
+        if "/branches/" in path:
+            return ok({"commit": {"sha": self.SHA}})
+        if "/workflows/" in path:
+            rows = [self.row(r) for r in self.runs if r == self.DISPATCHED]
+            return ok({"total_count": len(rows), "workflow_runs": rows})
+        rid = int(path.split("/actions/runs/")[1].split("/")[0])
+        if "/jobs" not in path:
+            return ok(self.row(rid))
+        parts = path.split("/attempts/")
+        attempt = int(parts[1].split("/")[0]) if len(parts) > 1 else self.runs[rid]["attempt"]
+        green = self.TRUTH.get((rid, attempt), (0, "failure"))[1] == "success"
+        job = {"id": rid + attempt, "name": "smoke", "steps": [], "runner_name": "",
+               "conclusion": "success" if green else "cancelled",
+               "labels": ["macos-15-intel"] if rid == self.DISPATCHED else ["macos-latest"]}
+        return ok({"total_count": 1, "jobs": [job]})
+
+
+class PreflightReplayTest(unittest.TestCase):
+    """P1-6：預跑等待端自己重跑與改派，守護（每分鐘都試的最積極版本）只當後備。"""
+
+    def test_last_night_passes_no_later_than_before_and_nothing_runs_twice(self):
+        hub = ReplayGh()
+        prior: dict[int, Item] = {}
+
+        def guard():
+            facts = [population._fact(hub.row(r)) for r in list(hub.runs)]
+            items = []
+            for f in facts:
+                if f.status == "completed" and f.conclusion != "success":
+                    ev = Evidence(collected=True, category="cloud-capacity", branch_tip=True,
+                                  capacity_streak=min(f.attempt, 2))
+                    prior[f.id] = decide.decide(f, ev, Policy(), prior.get(f.id), hub.now)
+                    items.append(prior[f.id])
+            actuate.execute(actuate.schedule(items, facts, hub.now), run=hub, dry_run=False)
+
+        def sleep(seconds):
+            end = hub.now + timedelta(seconds=seconds)
+            while hub.now < end:
+                hub.now = min(end, hub.now + timedelta(seconds=60))
+                guard()
+
+        def ci_wait(_main, args, emit):
+            common = {"run": hub, "now": lambda: hub.now, "emit": emit}
+            lines: list[str] = []
+            common["emit"] = lines.append
+            if "--once" in args:
+                rc = once.run_once(once.OnceOptions(sha=hub.SHA, workflows=(MAC,)), **common)
+            else:
+                rc = core.wait(core.Options(sha=hub.SHA, timeout_min=90, workflows=(MAC,)),
+                               sleep=sleep, **common)
+            return cipreflight.CiResult(rc, cipreflight.parse_verdict(lines))
+
+        backend = cipreflight.Backend(ci_wait=ci_wait, sleep=sleep,
+                                      clock=lambda: (hub.now - hub.T0).total_seconds())
+        with tempfile.TemporaryDirectory(prefix="ciwait_replay_trace_") as trace, \
+                mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": trace}):
+            state, reason, _res = cipreflight._settle(  # noqa: SLF001
+                hub.SHA, [MAC], Path("."), backend, lambda _s: None)
+        self.assertEqual((state, reason), ("green", ""), hub.actions)
+        # 舊做法昨晚 20:01:39 轉綠、下一次輪詢（60 秒內）放行
+        self.assertLessEqual(hub.now, datetime(2026, 12, 23, 20, 3, tzinfo=UTC), hub.actions)
+        self.assertEqual([what for _at, what in hub.actions],
+                         [f"rerun {hub.ORIGINAL}", f"rerun {hub.ORIGINAL}", "reroute",
+                          f"rerun {hub.DISPATCHED}"], hub.actions)
+
+
+class QaScheduleTest(unittest.TestCase):
+    def test_the_running_guard_does_not_block_rerunning_its_own_red(self):
+        """P1-5：守護執行中，`ci-red-guard` 一定有一支在跑——那支是自己。"""
+        items = [item(fact(1, wf="ci-red-guard"))]
+        me = fact(9, wf="ci-red-guard", status="in_progress", age=0.01)
+        follower = fact(10, wf="ci-red-guard", status="pending", age=0.0)
+        runs = [items[0].run, me, follower]
+        self.assertEqual(actuate.schedule(items, runs, NOW), [])
+        got = actuate.schedule(items, runs, NOW, self_id=9)
+        self.assertEqual([i.run.id for i in got], [1])
+        other = fact(11, wf="ci-red-guard", status="in_progress", age=0.01)
+        self.assertEqual(actuate.schedule(items, runs + [other], NOW, self_id=9), [])
+
+    def test_rerun_refused_because_someone_already_did_it_is_not_a_failure(self):
+        gh = Gh()
+        gh.fail = "run rerun"
+        gh.status[1], gh.attempt = "in_progress", 2
+        errors: dict[int, str] = {}
+        self.assertEqual(actuate.execute([item(fact(1))], run=gh, dry_run=False, errors=errors),
+                         [(1, True)])
+        self.assertEqual(errors, {})
 
 
 if __name__ == "__main__":

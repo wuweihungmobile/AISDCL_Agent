@@ -180,7 +180,8 @@ def _rebuilt(run: Runner) -> bool:
 
 
 def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
-            say: Callable[[str], None], *, dry_run: bool = True) -> tuple[Board, list[RunFact]]:
+            say: Callable[[str], None], *, dry_run: bool = True,
+            deadline: float | None = None) -> tuple[Board, list[RunFact]]:
     """母體＋取證＋判定（除取證途中的看板存檔外不寫任何東西）。不可信 ⇒ 回上一份清單加
     `trust`。"""
     try:
@@ -230,6 +231,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             meter.limit, meter.deadline = saved_limit, saved_deadline
 
     limit = _evidence_limit(meter, budget)
+    meter.deadline = deadline  # 牆鐘只管取證；母體與對帳一定讀完
     meter.limit = limit - min(SIGNAL_RESERVE, max(0, limit - meter.calls) // 5)
     got, failed = _collect(facts, runs, prior, meter, now, None if dry_run else checkpoint)
     spent, meter.limit, meter.exhausted = meter.exhausted, limit, False
@@ -352,9 +354,8 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
             say(f"看板已涵蓋觸發事件（{trigger_at}），本趟不重算")
             say(board.summary_line(old, now))
             return 0
-        meter.deadline = started + EVIDENCE_WALL_SEC
-        state, runs = compute(old, meter, now, budget, say, dry_run=dry_run)
-        meter.deadline = None
+        state, runs = compute(old, meter, now, budget, say, dry_run=dry_run,
+                              deadline=started + EVIDENCE_WALL_SEC)
         ok = state.trust.ok
         if ok:
             ok, sent = _act(state, runs, meter, now, dry_run, say)

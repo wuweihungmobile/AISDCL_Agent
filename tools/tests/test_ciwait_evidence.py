@@ -290,5 +290,81 @@ class SignalTest(unittest.TestCase):
         self.assertEqual(([s["run"] for s in got], len(notes)), ([6], 1))
 
 
+class QaProofMustComeFromMainTest(unittest.TestCase):
+    """P1-1：沒合入 main 的分支綠、PR 綠、被強推掉的提交，都不能把 main 的紅判成修好。"""
+
+    def proof(self, red_event="push", *, branch="main", event="push", on_main="identical"):
+        gh = red_gh()
+        gh.compare[(RED, FIX)] = "ahead"
+        gh.compare[(FIX, "main")] = on_main
+        gh.jobs[(2, 1)] = [job(21, "unit", "success")]
+        green = fact(2, "success", sha=FIX, age=1.0, branch=branch, event=event)
+        red = fact(age=2.0, event=red_event)
+        return evidence.collect(red, [red, green], None, run=gh).fix
+
+    def test_branch_green_pr_green_and_off_main_green_are_not_proof(self):
+        self.assertIsNotNone(self.proof())
+        self.assertIsNone(self.proof(branch="ci-preflight/zzz"))
+        self.assertIsNone(self.proof("schedule", event="pull_request", branch="feature"))
+        self.assertIsNone(self.proof("schedule", event="pull_request"))
+        self.assertIsNone(self.proof(on_main="diverged"))
+
+
+class QaTimeoutTest(unittest.TestCase):
+    """P1-2：逾時在結論上只是 cancelled／failure，要讀 annotation。"""
+
+    NOTE = "The job has exceeded the maximum execution time of 20m0s"
+
+    def gh(self, conclusion="cancelled", note=NOTE):
+        gh = Gh()
+        gh.jobs[(1, 1)] = [job(11, "guard", conclusion, steps=(("parity", conclusion),))]
+        gh.logs[11] = "##[error]The operation was canceled.\n"
+        gh.annotations[11] = [{"message": note}, {"message": "The operation was canceled."}]
+        return gh
+
+    def test_job_timeout_and_step_timeout_are_their_own_category(self):
+        ev = evidence.collect(fact(conclusion="cancelled"), [], None, run=self.gh())
+        self.assertEqual((ev.category, ev.extract_failed, ev.group), ("timeout", False,
+                                                                     "ci|guard|parity"))
+        step = self.gh("failure", "The action 'parity' has timed out after 5 minutes.")
+        self.assertEqual(evidence.collect(fact(), [], None, run=step).category, "timeout")
+
+    def test_a_plain_cancel_is_still_cancelled(self):
+        gh = self.gh(note="The operation was canceled.")
+        self.assertEqual(evidence.collect(fact(conclusion="cancelled"), [], None, run=gh).category,
+                         "cancelled")
+
+    def test_unreadable_annotation_is_a_read_error_not_no_hit(self):
+        """P2-3：502 一次不得把容量紅或逾時永久記成 unknown。"""
+        gh = self.gh()
+        gh.fail = "check-runs/"
+        with self.assertRaises(ReadError):
+            evidence.collect(fact(conclusion="cancelled"), [], None, run=gh)
+        cap = CancelledAndCapacityTest().cap_gh()
+        cap.fail = "check-runs/"
+        with self.assertRaises(ReadError):
+            evidence.collect(fact(conclusion="cancelled"), [], None, run=cap)
+
+
+class QaNeverLandedTest(unittest.TestCase):
+    def landing(self, *, branch="ci-preflight/x", event="push", branches=(), prs=(),
+                status="diverged", issue=7):
+        gh = Gh()
+        gh.compare[(RED, "main")] = status
+        red = fact(branch=branch, event=event)
+        return evidence.landing(red, Evidence(collected=True, issue=issue), set(branches),
+                                set(prs), run=gh)
+
+    def test_only_a_gone_source_off_main_and_already_grouped(self):
+        self.assertTrue(self.landing().never_landed)
+        self.assertFalse(self.landing(branches=("ci-preflight/x",)).never_landed)
+        self.assertFalse(self.landing(issue=0).never_landed)
+        landed = self.landing(status="ahead")
+        self.assertEqual((landed.never_landed, landed.on_main), (False, True))
+        self.assertFalse(self.landing(branch="f", event="pull_request", prs=("f",)).never_landed)
+        self.assertTrue(self.landing(branch="f", event="pull_request",
+                                     branches=("f",)).never_landed, "PR 已關閉、分支還在")
+
+
 if __name__ == "__main__":
     unittest.main()
