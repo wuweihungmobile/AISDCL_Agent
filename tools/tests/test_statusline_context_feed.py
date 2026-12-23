@@ -159,7 +159,7 @@ class UiLineTest(unittest.TestCase):
 
 class AtomicWriteAndMainTest(unittest.TestCase):
     def setUp(self) -> None:
-        import tempfile
+        from _temp_scope import tempfile
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.feed_dir = Path(self._tmp.name)

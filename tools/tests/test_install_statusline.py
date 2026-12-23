@@ -8,8 +8,8 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 

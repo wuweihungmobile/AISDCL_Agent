@@ -11,9 +11,9 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import unicodedata
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 
 # 沿用 parity 檔的 `_ntfs_seg_bad()` 抽取與 bash 探測，不照抄（照抄是缺陷反覆的根因）。

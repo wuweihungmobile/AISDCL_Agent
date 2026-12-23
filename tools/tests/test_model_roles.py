@@ -16,9 +16,9 @@ import inspect
 import os
 import shutil
 import sys
-import tempfile
 import types
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 

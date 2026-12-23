@@ -12,8 +12,8 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 

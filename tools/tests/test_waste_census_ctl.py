@@ -14,8 +14,8 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from datetime import datetime
 from pathlib import Path
 

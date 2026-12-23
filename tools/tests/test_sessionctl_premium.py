@@ -9,8 +9,8 @@ from __future__ import annotations
 import json
 import random
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]

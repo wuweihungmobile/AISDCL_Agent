@@ -37,9 +37,9 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
+from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -377,7 +377,7 @@ class TestR89ObservationFieldsAreWiredButInert(unittest.TestCase):
         """**反向判準**（史料見 meter 檔頭）：端到端走到 `read_quota()`，只驗
         `bucket_readings()` 的回傳值等於只驗了半條線。順帶釘住交付座標那句括號註記為假
         ——頂層桶**不是**「一律 `None`」，`spend` 自帶 `severity`。"""
-        import tempfile  # noqa: PLC0415 — 與本檔既有的延後 import 同形態
+        from _temp_scope import tempfile  # noqa: PLC0415 — 與本檔既有的延後 import 同形態
 
         import quota_gate as G  # noqa: PLC0415
         rows = M.bucket_readings(_R89_TEAM)
@@ -385,7 +385,7 @@ class TestR89ObservationFieldsAreWiredButInert(unittest.TestCase):
         self.assertIs(by["weekly_all"]["is_active"], False,
                       "`False` 被壓成 `None` ⇒ 「沒給」與「給了 false」分不開")
         self.assertIsNone(by["five_hour"]["is_active"], "頂層真的沒有它，不得偽造")
-        path = Path(tempfile.mkdtemp()) / M.CACHE_NAME
+        path = Path(tempfile.mkdtemp(prefix="quotapolicy_")) / M.CACHE_NAME
         # 🔴 時刻改釘 `NOW`（原本兩處都讀掛鐘）：`_R89_TEAM` 的 `resets_at` 全部由 `at()`
         # 相對 `NOW` 算出，拿掛鐘去讀就是把一份凍結的舊 payload 重播成「現值」——
         # DEF-200-200 ① 的死窗降級（`expired-window`）會**正確地**把它整份判掉。本鎖驗的
@@ -3981,7 +3981,7 @@ class TestDef200200ExpiryPredicate(unittest.TestCase):
     """四層共用一個述詞；「時刻已過去」與「時鐘歪了」必須是兩個**不同**的回答。"""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = Path(tempfile.mkdtemp(prefix="quotapolicy_"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def test_a_rolled_over_window_and_a_skewed_clock_are_different_answers(self) -> None:

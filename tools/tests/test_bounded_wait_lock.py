@@ -9,9 +9,9 @@ from __future__ import annotations
 import ast
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 

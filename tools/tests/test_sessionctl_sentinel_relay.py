@@ -11,8 +11,8 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 

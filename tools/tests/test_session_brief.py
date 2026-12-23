@@ -17,9 +17,9 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import types
 import unittest
+from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -69,7 +69,7 @@ def _cache_hit_state() -> quota_policy.QuotaState:
 def _touch(case: unittest.TestCase) -> Path:
     """建一份最小逐字稿檔（兩測試類別共用，DEF-200-344 收斂複本）。"""
     import shutil
-    import tempfile
+    from _temp_scope import tempfile
     path = Path(tempfile.mkdtemp(prefix="session-brief-")) / "t.jsonl"
     path.write_text("{}\n", encoding="utf-8")
     case.addCleanup(shutil.rmtree, path.parent, True)

@@ -13,8 +13,8 @@ import json
 import re
 import shutil
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]

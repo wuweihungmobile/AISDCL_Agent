@@ -11,9 +11,9 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
+from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 

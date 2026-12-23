@@ -14,10 +14,10 @@ import io
 import json
 import os
 import sys
-import tempfile
 import types
 import unittest
 import unittest.mock
+from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 

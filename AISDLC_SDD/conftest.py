@@ -24,6 +24,14 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "scripts"))
 from cross_version_guard import build_guard_message, versions_touched  # noqa: E402
 
+# 暫存落點接縫（tools/lib/temp_roots）：單跑本套件也落設定根、結束即清；非 monorepo 佈局略過。
+_TOOLS_LIB = Path(__file__).resolve().parents[1] / "tools" / "lib"
+if _TOOLS_LIB.is_dir():
+    sys.path.append(str(_TOOLS_LIB))
+    import temp_roots  # noqa: E402
+
+    temp_roots.scope_process_tmp()
+
 
 def pytest_configure(config):
     raw_args = list(config.invocation_params.args)

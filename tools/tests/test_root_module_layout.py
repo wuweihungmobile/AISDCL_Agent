@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import re
 import shutil
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from collections import Counter
 from pathlib import Path
 

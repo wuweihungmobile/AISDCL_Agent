@@ -19,10 +19,10 @@ import io
 import os
 import shutil
 import sys
-import tempfile
 import threading
 import time
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 

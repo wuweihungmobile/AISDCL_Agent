@@ -20,9 +20,9 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 

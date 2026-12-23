@@ -43,11 +43,11 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import tokenize
 import tomllib
 import unicodedata
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 
 _TESTS_DIR = Path(__file__).resolve().parent

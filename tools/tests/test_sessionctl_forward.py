@@ -17,9 +17,9 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 import unittest.mock
+from _temp_scope import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 

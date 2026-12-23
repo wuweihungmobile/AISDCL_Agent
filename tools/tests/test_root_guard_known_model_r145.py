@@ -11,9 +11,9 @@ import io
 import json
 import os
 import sys
-import tempfile
 import unittest
 import unittest.mock
+from _temp_scope import tempfile
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]

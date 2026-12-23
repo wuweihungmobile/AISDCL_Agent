@@ -23,12 +23,12 @@ import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import textwrap
 import threading
 import time
 import types
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -153,7 +153,7 @@ class RatchetDriftWarningTest(unittest.TestCase):
 
 class RunRootUnittestsTest(unittest.TestCase):
     def _make_fixture(self, tmp_name: str, n_tests: int) -> Path:
-        import tempfile
+        from _temp_scope import tempfile
 
         d = Path(tempfile.mkdtemp(prefix=tmp_name))
         self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))

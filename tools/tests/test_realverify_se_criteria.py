@@ -9,8 +9,8 @@ WHY（Rule 9）：E2E 假綠最常見的兩種來源是「量測失敗當成沒�
 from __future__ import annotations
 
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace

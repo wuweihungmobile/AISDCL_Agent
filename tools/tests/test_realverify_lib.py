@@ -14,9 +14,9 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -621,7 +621,7 @@ class TrustGateTest(_FakeCarrierMixin, unittest.TestCase):
 
     def setUp(self):
         super().setUp()
-        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.tmp = Path(tempfile.mkdtemp(prefix="rvlib_")).resolve()
         self.host = self.tmp / "host"
         self.cfg = self.tmp / "claude.json"
         self.probed: list[Path] = []
@@ -890,7 +890,7 @@ class SchedLockRealProcessE2ETest(unittest.TestCase):
 
     def _run(self, mode):
         import os  # noqa: PLC0415
-        tmp = tempfile.mkdtemp()
+        tmp = tempfile.mkdtemp(prefix="rvlib_")
         self.addCleanup(shutil.rmtree, tmp, True)
         env = dict(os.environ, TEMP=tmp, TMP=tmp, TMPDIR=tmp)
         env[sched.LOCK_TIMEOUT_ENV] = str(self.TIMEOUT)

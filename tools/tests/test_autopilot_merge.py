@@ -13,8 +13,8 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import drop_tree, tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -90,7 +90,7 @@ class World:
 
     def __init__(self, tc: unittest.TestCase, parent: Path | None = None):
         self.root = Path(tempfile.mkdtemp(prefix="ap_world_"))
-        tc.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        tc.addCleanup(drop_tree, self.root)
         self.main, self.home, self.tmp = (
             (parent or self.root) / "main",
             self.root / "home",
@@ -427,7 +427,7 @@ class LockTest(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0)
 
         tmp = Path(tempfile.mkdtemp(prefix="ap_to_"))
-        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(drop_tree, tmp)
         with (
             mock.patch.object(cr, "find_bash", return_value="bash"),
             mock.patch.object(mg.subprocess, "run", fake_run),
@@ -439,7 +439,7 @@ class LockTest(unittest.TestCase):
         from lib.autopilot import locks
 
         d = Path(tempfile.mkdtemp(prefix="ap_lk_"))
-        self.addCleanup(shutil.rmtree, d, True)
+        self.addCleanup(drop_tree, d)
         p = d / "autopilot.lock"
         with locks.RepoLock(p) as a:
             self.assertTrue(a.held)
@@ -755,7 +755,7 @@ class RealCarrierE2ETest(unittest.TestCase):
         POSIX 佈局 `bin/python` 由 `cr.venv_python` 分支涵蓋。另寫一個指向主樹 `AutoClaude/` 的
         `.pth`，重現真 `.venv` 的 editable 安裝——洩漏案例（MU-MG-6）才有東西可洩，不致落到 skip。"""
         root = Path(tempfile.mkdtemp(prefix="ap_sandbox_venv_"))
-        cls.addClassCleanup(shutil.rmtree, root, ignore_errors=True)
+        cls.addClassCleanup(drop_tree, root)
         venv = root / "venv"
         built = subprocess.run(
             [sys.executable, "-m", "venv", "--without-pip", "--system-site-packages", str(venv)],
@@ -963,7 +963,7 @@ class RealCarrierE2ETest(unittest.TestCase):
         cross = os.stat(outer).st_dev != os.stat(tempfile.gettempdir()).st_dev
         w = self._world(parent=outer)
         w.tmp = Path(tempfile.mkdtemp(prefix="ap_xvol_tmp_"))  # 暫存目錄在系統暫存卷
-        self.addCleanup(shutil.rmtree, w.tmp, ignore_errors=True)
+        self.addCleanup(drop_tree, w.tmp)
         w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
         res = self._real(w, same_volume=None, objects=None)
         self.assertEqual(res.verdict, "ok", res)
@@ -1112,7 +1112,7 @@ class DeadLockAndPatrolWritesE2ETest(unittest.TestCase):
 
     def _repo(self) -> tuple[Path, Path]:
         root = Path(tempfile.mkdtemp(prefix="ap_e2e_"))
-        self.addCleanup(shutil.rmtree, root, True)
+        self.addCleanup(drop_tree, root)
         repo = root / "repo"
         repo.mkdir()
         _git(repo, "init", "-q", "-b", "main")
@@ -1314,7 +1314,7 @@ class FakeDocker:
 def _leg_tree(tc: unittest.TestCase) -> Path:
     """拋棄式「clone」：Dockerfile＋被測試 import 的模組＋測試檔（Linux 腿只讀它）。"""
     root = Path(tempfile.mkdtemp(prefix="ap_leg_"))
-    tc.addCleanup(shutil.rmtree, root, ignore_errors=True)
+    tc.addCleanup(drop_tree, root)
     _write(root, "tools/act/Dockerfile.linuxleg", "FROM x\n")
     _write(root, "tools/lib/x.py", "VALUE = 1\n")
     _write(root, "tools/tests/test_x.py", "import x\n")
@@ -1337,7 +1337,7 @@ class LinuxLegTest(unittest.TestCase):
     def test_affected_algorithm(self) -> None:
         """AC-CI-06a：變更測試檔入列；變更模組 ⇒ import 它的測試檔（一層 AST）；>60 截斷。"""
         root = Path(tempfile.mkdtemp(prefix="ap_aff_"))
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        self.addCleanup(drop_tree, root)
         tests = {
             "test_a.py": "from lib.x import foo\n",
             "test_b.py": "import x\n",
@@ -1621,7 +1621,7 @@ class EngineBridgeLegTest(unittest.TestCase):
         self.assertIn(spec.ruff_run, argv)
         self.assertIn("BRIDGE_TEST_DSN=postgresql://bridge:bridge@127.0.0.1:5432/bridge", argv)
         root = Path(tempfile.mkdtemp(prefix="ap_ebwf_"))
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        self.addCleanup(drop_tree, root)
         wf = (_REPO / ".github/workflows/agentconsole-ci.yml").read_text(encoding="utf-8")
         self.assertIn("--dist worksteal", wf)
         _write(root, ".github/workflows/agentconsole-ci.yml", wf.replace("worksteal", "loadfile"))

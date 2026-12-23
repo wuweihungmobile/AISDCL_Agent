@@ -1112,9 +1112,9 @@ class TestConcurrencyGroupsAreEnumeratedRepoWide(unittest.TestCase):
 
     def test_criterion_flags_a_bare_ref_group_and_spares_the_safe_shapes(self) -> None:
         """鑑別力（Rule 9）：三種安全形狀不得誤報，唯一的危險形狀必須命中。"""
-        import tempfile  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
 
-        d = Path(tempfile.mkdtemp())
+        d = Path(tempfile.mkdtemp(prefix="wfperm_"))
         self.addCleanup(__import__("shutil").rmtree, d, True)
         head = "on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n"
         single = "on:\n  push:\n    branches: [main]\n"
@@ -1382,7 +1382,7 @@ class TestRunLevelFailOpenOnNonBlockingNightly(unittest.TestCase):
                 c.non_blocking_scheduled_jobs(self._fixture(gated=True, soft=False)), [])
 
     def _fixture(self, *, gated: bool, soft: bool) -> Path:
-        import tempfile  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
 
         body = ["on:", "  schedule:", "    - cron: \"0 0 * * *\"", "jobs:", "  nightly:"]
         if gated:
@@ -1390,7 +1390,7 @@ class TestRunLevelFailOpenOnNonBlockingNightly(unittest.TestCase):
         if soft:
             body.append("    continue-on-error: true")
         body += ["    runs-on: ubuntu-latest", "    steps:", "      - run: echo hi", ""]
-        d = tempfile.mkdtemp()
+        d = tempfile.mkdtemp(prefix="wfperm_")
         self.addCleanup(__import__("shutil").rmtree, d, True)
         p = Path(d) / "fixture.yml"
         p.write_text("\n".join(body), encoding="utf-8", newline="\n")
@@ -1402,12 +1402,12 @@ class TestRunLevelFailOpenOnNonBlockingNightly(unittest.TestCase):
         這正是 DEF-101-786 那個形態（事實查證了、判定沒接上）在本模組的同款風險。
         """
         import shutil  # noqa: PLC0415
-        import tempfile  # noqa: PLC0415
         import time  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
         from unittest import mock  # noqa: PLC0415
 
         c = self._ci_liveness()
-        root = Path(tempfile.mkdtemp())
+        root = Path(tempfile.mkdtemp(prefix="wfperm_"))
         self.addCleanup(shutil.rmtree, root, True)
         (root / ".github" / "workflows").mkdir(parents=True)
         shutil.copy(self._fixture(gated=True, soft=True),
@@ -1468,12 +1468,12 @@ class TestPushGateNeverStartedRatio(unittest.TestCase):
 
     def _probe(self, runs, *, push_yaml: bool = True):
         import shutil  # noqa: PLC0415
-        import tempfile  # noqa: PLC0415
         import time  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
         from unittest import mock  # noqa: PLC0415
 
         c = self._ci_liveness()
-        root = Path(tempfile.mkdtemp())
+        root = Path(tempfile.mkdtemp(prefix="wfperm_"))
         self.addCleanup(shutil.rmtree, root, True)
         (root / ".github" / "workflows").mkdir(parents=True)
         head = "on:\n  push:\n    branches: [main]\n" if push_yaml else "on:\n  schedule:\n"
@@ -1516,12 +1516,12 @@ class TestPushGateNeverStartedRatio(unittest.TestCase):
         `stale_schedule_tracks`，新判準不接進那個出口就等於不存在。
         """
         import shutil  # noqa: PLC0415
-        import tempfile  # noqa: PLC0415
         import time  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
         from unittest import mock  # noqa: PLC0415
 
         c = self._ci_liveness()
-        root = Path(tempfile.mkdtemp())
+        root = Path(tempfile.mkdtemp(prefix="wfperm_"))
         self.addCleanup(shutil.rmtree, root, True)
         (root / ".github" / "workflows").mkdir(parents=True)
         (root / ".github" / "workflows" / "demo.yml").write_text(

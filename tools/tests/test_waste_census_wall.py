@@ -17,8 +17,8 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path

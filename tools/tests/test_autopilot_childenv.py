@@ -12,9 +12,9 @@ import os
 import re
 import shutil
 import sys
-import tempfile
 import unittest
 import warnings
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 

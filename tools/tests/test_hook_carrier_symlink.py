@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 
 from _platform_helpers import create_symlink_or_skip

@@ -31,6 +31,14 @@ from tests.sdd_run_support import TOKEN as SDD_TOKEN
 from tests.sdd_run_support import make_project
 from tests.timing import SPAWN_TIMEOUT, STALL_TIMEOUT, WAIT_CAP
 
+# 暫存落點接縫（tools/lib/temp_roots）：單跑本套件也落設定根、結束即清；非 monorepo 佈局略過。
+_TOOLS_LIB = Path(__file__).resolve().parents[3] / "tools" / "lib"
+if _TOOLS_LIB.is_dir():
+    sys.path.append(str(_TOOLS_LIB))
+    import temp_roots  # noqa: E402
+
+    temp_roots.scope_process_tmp()
+
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 
 

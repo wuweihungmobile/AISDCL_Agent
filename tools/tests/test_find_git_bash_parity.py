@@ -26,9 +26,9 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 import warnings
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -602,7 +602,7 @@ class TestSystem32VerdictParity(unittest.TestCase):
     def _ps_verdicts(self, cases: tuple[str, ...]) -> dict[str, bool]:
         """起 PowerShell dot-source 真實 helper，回傳 `{輸入: 是否排除}`。"""
         import subprocess
-        import tempfile
+        from _temp_scope import tempfile
 
         for case in cases:
             self.assertNotIn(
@@ -666,7 +666,7 @@ class TestSystem32VerdictParity(unittest.TestCase):
         用沙箱假檔而非本機真 WSL bash，是為了讓這條在任何 Windows 機器上都確定性成立。
         """
         import subprocess
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             sysdir = Path(td) / "System32"

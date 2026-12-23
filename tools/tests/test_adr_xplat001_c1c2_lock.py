@@ -10954,7 +10954,7 @@ class TestGuardBucketRatchet(unittest.TestCase):
         證明分類器真的把兩種成長分開——沒有對照組的注入自證只能說明「會紅」，不能說明
         「不該紅的時候不紅」，而後者才是這道鎖能不能活過一輪的條件。
         """
-        import tempfile
+        from _temp_scope import tempfile
         gbp = self._policy()
         stub = ('class T:\n    """守 {ref} 的合成鎖。"""\n'
                 + "".join(f"    # {{ref}} 第 {i} 條\n" for i in range(40)))

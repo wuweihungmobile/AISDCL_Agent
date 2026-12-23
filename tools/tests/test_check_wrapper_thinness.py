@@ -82,7 +82,7 @@ class TestCheckWrapperThinness(unittest.TestCase):
         return tmp_dir
 
     def test_line_count_violation_detected(self) -> None:
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             fake_root = self._make_fake_root(
@@ -151,7 +151,7 @@ class TestCheckWrapperThinness(unittest.TestCase):
         WHY 逐案而不是「有任何一筆命中就算過」：本族的立案史料是**三輪繞過**，每一輪
         補的是不同拼法；用聚合斷言的話，任一拼法被刪掉都不會轉紅（而那正是這族在防的）。
         """
-        import tempfile
+        from _temp_scope import tempfile
 
         self.assertEqual(
             len(self._FORBIDDEN_CASES), 10,
@@ -172,7 +172,7 @@ class TestCheckWrapperThinness(unittest.TestCase):
         """R10 拍板案(a) 核心意圖鎖：黑名單「沒收錄」的新樣板（如網路呼叫
         `Invoke-RestMethod`/`curl | sh`）過去完全放行——hash 釘選下任何實質
         內容變動一律紅燈，軍備競賽終結。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             fake_root = self._make_fake_root(
@@ -187,7 +187,7 @@ class TestCheckWrapperThinness(unittest.TestCase):
 
     def test_comment_only_change_does_not_trip_hash(self) -> None:
         """正規化語意鎖：僅增註解／空行不觸發 hash 紅燈（避免說明性維護被誤攔）。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         real_sh = (m.ROOT / "tools/dev_start.sh").read_text(encoding="utf-8")
         real_ps1 = (m.ROOT / "tools/dev_start.ps1").read_text(encoding="utf-8")
@@ -240,7 +240,7 @@ class TestKeywordDetectionParallel(unittest.TestCase):
 
         fixture 只鋪 dev_start 對，故釘選表縮至該子集（其餘 wrapper 缺檔會汙染斷言）。
         """
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             fake_root = self._fake_dev_start(td, sh_text, ps1_text)
@@ -330,7 +330,7 @@ class TestBomIsNotContent(unittest.TestCase):
 
     def test_bom_does_not_become_a_normalized_line(self) -> None:
         """本鎖本體：正規化後首行必須是真程式碼，不得是純 BOM 假行。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             with_bom, _ = self._write_pair(Path(td))
@@ -347,7 +347,7 @@ class TestBomIsNotContent(unittest.TestCase):
         比「首行不是 BOM」更強：就算未來換別種剝法，只要這條成立，hash 就不會再
         因編碼構件而分歧。修前此斷言必紅（兩者相差恰一行純 BOM 假行）。
         """
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             with_bom, without_bom = self._write_pair(Path(td))
@@ -365,7 +365,7 @@ class TestBomIsNotContent(unittest.TestCase):
         `.sh` 側目前磁碟上無 BOM，但讀檔口不該依副檔名分歧——否則哪天有人存錯就
         變成另一個只在單一副檔名上成立的盲區。
         """
-        import tempfile
+        from _temp_scope import tempfile
 
         crlf = self._BODY.replace("\n", "\r\n").encode("utf-8")
         with tempfile.TemporaryDirectory() as td:
@@ -552,7 +552,7 @@ class TestR67ShebangIsNotAComment(unittest.TestCase):
     def test_shebang_change_trips_hash(self) -> None:
         """缺陷注入（本鎖的核心）：只把 `#!/usr/bin/env bash` 換成 `#!/bin/sh`、
         其餘一個字元不動 ⇒ 必須紅燈。修前此情境 rc=0 全綠。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         real_sh = (m.ROOT / "tools/dev_start.sh").read_text(encoding="utf-8")
         self.assertTrue(real_sh.startswith("#!/usr/bin/env bash"), "前提：真檔首行是 shebang")
@@ -568,7 +568,7 @@ class TestR67ShebangIsNotAComment(unittest.TestCase):
     def test_untouched_shebang_is_green(self) -> None:
         """正控（雙向驗證的綠燈側）：同一 fixture 不動 shebang ⇒ 零問題。
         沒有這一支，上一支的紅燈可能只是 fixture 本身壞掉。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         real_sh = (m.ROOT / "tools/dev_start.sh").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as td:
@@ -581,7 +581,7 @@ class TestR67ShebangIsNotAComment(unittest.TestCase):
     def test_comment_only_change_still_green_alongside_shebang_lock(self) -> None:
         """界線宣告：本鎖不得把「僅增註解」也一起攔下——shebang 是宣告、註解仍是註解。
         （與既有 `test_comment_only_change_does_not_trip_hash` 並存，這支專證兩者可共存。）"""
-        import tempfile
+        from _temp_scope import tempfile
 
         real_sh = (m.ROOT / "tools/dev_start.sh").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as td:
@@ -728,7 +728,7 @@ class TestForbiddenKeywordsCoverEveryPin(unittest.TestCase):
 
     def test_violation_message_carries_the_headroom_hint(self) -> None:
         """訊息必須要人**先量目的地餘裕**，而不是照著撞上另一道棘輪。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             fake = Path(td)
@@ -872,7 +872,7 @@ class TestRootGateToolsRejectUnknownFlags(unittest.TestCase):
         合成注入而**不動 tracked 生產碼**：對主樹做突變會與同輪並行的其他包互踩假紅
         （本 repo 已重演三次）。
         """
-        import tempfile  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
 
         with tempfile.TemporaryDirectory() as td:
             swallower = Path(td) / "check_synthetic_swallower.py"
@@ -922,7 +922,7 @@ class TestRootGateToolsRejectUnknownFlags(unittest.TestCase):
         掃描面造成假紅（已重演三次）。本合成樹刻意不含任何 `check_*` 命名，證明
         射程已不再是檔名 glob，而是行為級。
         """
-        import tempfile  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
 
         entry = 'import sys\n\n\nif __name__ == "__main__":\n    sys.exit({})\n'
         with tempfile.TemporaryDirectory() as td:
@@ -1033,7 +1033,7 @@ class TestRootGateToolsRejectUnknownFlags(unittest.TestCase):
         合成在 tmpdir 而**不動 tracked 生產碼**：對主樹做突變會與同輪並行的其他包互踩
         假紅（本 repo 已重演三次）。同時證明射程選取有效——沒接 SSOT 的那支不得被枚舉。
         """
-        import tempfile  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
 
         cli_block = (
             'def cli(argv):\n'

@@ -13,8 +13,8 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

@@ -216,7 +216,7 @@ class TestFingerprint(unittest.TestCase):
 
     def test_AT_630_6_1_mirror_and_old_table_do_not_change_the_fingerprint(self):
         import shutil
-        import tempfile
+        from _temp_scope import tempfile
 
         tmp = Path(tempfile.mkdtemp(prefix="si_fp_"))
         self.addCleanup(shutil.rmtree, tmp, True)

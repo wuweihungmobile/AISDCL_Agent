@@ -340,7 +340,7 @@ class ConsoleRunKillsTheWholeTreeTest(unittest.TestCase):
     """tools/lib/openitems/drive.py::console_run：逾時砍整棵樹，孫行程不殘留。"""
 
     def test_timeout_reaps_the_grandchild_too(self):
-        import tempfile  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
 
         tmp = Path(tempfile.mkdtemp(prefix="oi_cr_"))
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -388,7 +388,7 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
     """
 
     def test_killed_driver_is_undriven_run_died_right_away(self):
-        import tempfile  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
 
         root = Path(tempfile.mkdtemp(prefix="oi_died_"))
         self.addCleanup(shutil.rmtree, root, True)

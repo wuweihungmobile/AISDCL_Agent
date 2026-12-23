@@ -12,12 +12,11 @@ import contextlib
 import io
 import os
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 import tokenize
 import unittest
+from _temp_scope import drop_tree, tempfile
 from datetime import date
 from pathlib import Path
 from unittest import mock
@@ -31,7 +30,7 @@ from lib import ledger_closing_guards as lcg  # noqa: E402
 
 # 系統暫存目錄放測試用 fixture 檔（非 repo 內），process 結束自動清除，避免污染 tools/tests/。
 _TMP_DIR = Path(tempfile.mkdtemp(prefix="crossref_test_"))
-atexit.register(lambda: shutil.rmtree(_TMP_DIR, ignore_errors=True))
+atexit.register(lambda: drop_tree(_TMP_DIR))
 _tmp_counter = [0]
 
 
@@ -3481,7 +3480,7 @@ class TestNetNewVsClosedRatchet(unittest.TestCase):
 
     def _repo(self, initial_ledger_text: str) -> tuple[Path, Path]:
         repo = Path(tempfile.mkdtemp(prefix="net_ratchet_repo_"))
-        self.addCleanup(shutil.rmtree, repo, ignore_errors=True)
+        self.addCleanup(drop_tree, repo)
         env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t.example",
                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t.example"}
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=env)
@@ -3529,7 +3528,7 @@ class TestNetNewVsClosedRatchet(unittest.TestCase):
         """量不到基準（非 git 工作樹）一律放行，不假造基準去逼假紅；收斂波 R-02：
         fail-open 必須**出聲**（修復前 stdout／stderr 皆空，無聲失能無人知道）。"""
         non_repo = Path(tempfile.mkdtemp(prefix="not_a_repo_"))
-        self.addCleanup(shutil.rmtree, non_repo, ignore_errors=True)
+        self.addCleanup(drop_tree, non_repo)
         ledger = non_repo / "ledger.md"
         ledger.write_text(self.HEAD, encoding="utf-8")
         curr = {"DEF-1-001": "open", "DEF-1-002": "open", "DEF-1-003": "open"}
@@ -3542,7 +3541,7 @@ class TestNetNewVsClosedRatchet(unittest.TestCase):
         """檔案是本次才新增進版本控制（HEAD 版尚不存在該路徑）——同樣量不到基準，
         同樣必須出聲（收斂波 R-02）。"""
         repo = Path(tempfile.mkdtemp(prefix="empty_repo_"))
-        self.addCleanup(shutil.rmtree, repo, ignore_errors=True)
+        self.addCleanup(drop_tree, repo)
         env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t.example",
                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t.example"}
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=env)
@@ -3641,7 +3640,7 @@ class TestExternalBlockedLog(unittest.TestCase):
 
     def test_print_external_blocked_count_when_file_missing(self) -> None:
         quality_dir = Path(tempfile.mkdtemp(prefix="ext_missing_"))
-        self.addCleanup(shutil.rmtree, quality_dir, ignore_errors=True)
+        self.addCleanup(drop_tree, quality_dir)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             lcg.print_external_blocked_count(quality_dir)
@@ -3650,7 +3649,7 @@ class TestExternalBlockedLog(unittest.TestCase):
 
     def test_print_external_blocked_count_lists_ids(self) -> None:
         quality_dir = Path(tempfile.mkdtemp(prefix="ext_present_"))
-        self.addCleanup(shutil.rmtree, quality_dir, ignore_errors=True)
+        self.addCleanup(drop_tree, quality_dir)
         (quality_dir / lcg.EXTERNAL_BLOCKED_LOG_NAME).write_text(
             self.HEAD + self._row("DEF-9-001", "上游套件", "2026-08-20"), encoding="utf-8")
         buf = io.StringIO()
@@ -3764,7 +3763,7 @@ class TestStructuralDebtLog(unittest.TestCase):
     def test_print_lists_the_structural_debt_track(self) -> None:
         """print 函式必須列出長債軌筆數與 ID（「永遠可見、不得悄悄消失」的機械化）。"""
         quality_dir = Path(tempfile.mkdtemp(prefix="sd_present_"))
-        self.addCleanup(shutil.rmtree, quality_dir, ignore_errors=True)
+        self.addCleanup(drop_tree, quality_dir)
         (quality_dir / lcg.STRUCTURAL_DEBT_LOG_NAME).write_text(
             self.HEAD + self._row("DEF-9-001", "結構性長債-x"), encoding="utf-8")
         buf = io.StringIO()
@@ -3801,7 +3800,7 @@ class TestClosingRoundProblemsWiring(unittest.TestCase):
 
     def test_combined_entry_reports_both_kinds_of_fail(self) -> None:
         repo = Path(tempfile.mkdtemp(prefix="combined_repo_"))
-        self.addCleanup(shutil.rmtree, repo, ignore_errors=True)
+        self.addCleanup(drop_tree, repo)
         env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t.example",
                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t.example"}
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=env)

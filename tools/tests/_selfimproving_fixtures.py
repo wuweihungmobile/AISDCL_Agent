@@ -18,9 +18,9 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
+from _temp_scope import tempfile
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path

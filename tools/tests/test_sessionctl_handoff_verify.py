@@ -16,10 +16,10 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import types
 import unittest
 import unittest.mock
+from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 

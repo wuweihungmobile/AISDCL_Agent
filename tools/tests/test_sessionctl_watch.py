@@ -12,8 +12,8 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from contextlib import redirect_stderr
 from datetime import datetime
 from pathlib import Path

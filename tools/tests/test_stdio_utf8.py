@@ -128,7 +128,7 @@ class WpSwStdioNoneTest(unittest.TestCase):
         `sys.stderr.write` 在 pythonw 下不得拋；voided 與 last_switch 已存檔。"""
         import json  # noqa: PLC0415
         import shutil  # noqa: PLC0415
-        import tempfile  # noqa: PLC0415
+        from _temp_scope import tempfile  # noqa: PLC0415
         from datetime import datetime  # noqa: PLC0415
         from types import SimpleNamespace  # noqa: PLC0415
 

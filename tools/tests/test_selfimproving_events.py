@@ -16,10 +16,10 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import unittest
+from _temp_scope import tempfile
 from datetime import datetime
 from pathlib import Path
 from unittest import mock

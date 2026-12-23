@@ -44,10 +44,10 @@ import re
 import subprocess
 import sys
 import sysconfig
-import tempfile
 import textwrap
 import tokenize
 import unittest
+from _temp_scope import tempfile
 from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import replace
@@ -550,7 +550,7 @@ class TestSnapshotFingerprintTripwire(unittest.TestCase):
 
     def test_fingerprint_changes_when_any_test_file_content_changes(self) -> None:
         """鑑別力核心：測試樹內容一變、指紋必變（否則觸發器抓不到任何東西）。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp) / "tests"
@@ -1054,7 +1054,7 @@ class TestFingerprintGlobsAreSymmetricAndRecursive(unittest.TestCase):
         本支同時是 SD-R60R3-03 的**注入紅綠證據**：同一次新增子目錄測試檔，
         舊 glob 指紋不動（漏＝GREEN）、新 glob 指紋改變（抓＝RED）。
         """
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp) / "tests"
@@ -1084,7 +1084,7 @@ class TestFingerprintGlobsAreSymmetricAndRecursive(unittest.TestCase):
 
     def test_recursive_glob_still_covers_top_level_files(self) -> None:
         """`**/*.py` 不得因為改成遞迴而漏掉 top-level 檔（Path.glob 的 `**` 含當層）。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp) / "tests"
@@ -1111,7 +1111,7 @@ class TestFingerprintIsLineEndingAgnostic(unittest.TestCase):
     @staticmethod
     def _fingerprint_of(files: dict[str, bytes]) -> str:
         """在沙箱暫存目錄建一棵測試樹並取其指紋（不碰真實 repo）。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp) / "tests"
@@ -1779,7 +1779,7 @@ def _slow_window_sandbox(mutate_during_window: bool):
     `docs/06_quality/CrossPlatform_R89_Closure_Evidence.md`。
     """
     import shutil
-    import tempfile
+    from _temp_scope import tempfile
 
     saved = {
         name: getattr(SYNC, name)

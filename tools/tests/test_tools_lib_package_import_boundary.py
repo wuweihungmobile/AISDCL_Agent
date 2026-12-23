@@ -13,8 +13,8 @@ WHY：落點 SSOT（`docs/02_architecture/Root_Layout_and_Module_Placement.md` �
 from __future__ import annotations
 
 import ast
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]

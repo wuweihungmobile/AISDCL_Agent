@@ -53,6 +53,10 @@ select = ["E", "F", "I", "UP", "W", "S102"]
 # 落地當下的存量分佈（`ruff check tools/ --statistics`）：`F` 系列（會造成執行期錯誤的
 # 那一類）**本來就是 0**，`I`／`UP`／`W`／`E7xx` 全數就地修畢（不留豁免），剩下的一律是
 # `E501`。以下兩條就是 `E501` 的全部去處。
+[lint.isort]
+# 暫存落點接縫：`from _temp_scope import tempfile` 就地取代 `import tempfile`，留在同一個 import 區塊。
+extra-standard-library = ["_temp_scope"]
+
 [lint.per-file-ignores]
 # ── 條 1：`run_root_unittests.py` 的 `MIN_TESTS` 註記（射程＝整支檔，但實際只有那一行）
 # 該行是 `MIN_TESTS = <n>  # <長篇註記>`，而 `min_tests_note_stale_tokens()` 的實作**逐字

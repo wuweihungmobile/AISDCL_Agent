@@ -31,6 +31,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import tomllib
@@ -90,6 +91,11 @@ def _run(repo: Path, *args: str) -> subprocess.CompletedProcess:
     )
 
 
+def _retry_writable(func, path, _exc) -> None:
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
 @pytest.fixture
 def repo():
     """暫存 git repo（init + 一個 baseline commit 使 HEAD 存在）。
@@ -107,7 +113,7 @@ def repo():
     try:
         yield d
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        shutil.rmtree(d, onerror=_retry_writable)  # 唯讀 .git 物件：ignore_errors 會靜默留下整個沙盒
 
 
 def _make_committed_source(repo: Path) -> Path:

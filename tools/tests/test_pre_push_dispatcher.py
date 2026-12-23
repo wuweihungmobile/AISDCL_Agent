@@ -28,8 +28,8 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import drop_tree, tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -154,7 +154,7 @@ class TestPrePushDispatcher(unittest.TestCase):
         self.assertTrue(DISPATCHER.is_file(), f"dispatcher 不存在：{DISPATCHER}")
 
         self.tmp = Path(tempfile.mkdtemp(prefix="pp_dispatcher_"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(drop_tree, self.tmp)
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
         init = _git("init", "-q", cwd=self.repo)
@@ -1448,7 +1448,7 @@ class AdvisoryOnceTest(unittest.TestCase):
         from lib.openitems import ledger, params  # noqa: PLC0415
 
         tmp = Path(tempfile.mkdtemp(prefix="pp_adv_"))
-        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(drop_tree, tmp)
         (tmp / "site").mkdir()
         (tmp / "site" / "sitecustomize.py").write_text(_ADV_FAKE_GH_SITE, encoding="utf-8")
         oi = tmp / "oi"

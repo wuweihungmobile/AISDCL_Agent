@@ -15,9 +15,9 @@ import json
 import os
 import re
 import sys
-import tempfile
 import unittest
 import unittest.mock
+from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 

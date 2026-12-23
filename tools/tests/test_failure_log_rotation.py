@@ -38,7 +38,7 @@ class TestFailureLogPath(unittest.TestCase):
 
 class TestPruneOldFailureLogs(unittest.TestCase):
     def test_keeps_only_the_most_recent_n(self) -> None:
-        import tempfile
+        from _temp_scope import tempfile
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             paths = []
@@ -55,7 +55,7 @@ class TestPruneOldFailureLogs(unittest.TestCase):
                           "刪的應是最舊的 3 份，不是任意 3 份")
 
     def test_fewer_than_keep_removes_nothing(self) -> None:
-        import tempfile
+        from _temp_scope import tempfile
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             (d / ".last_failure_a_1.log").write_text("x", encoding="utf-8")
@@ -64,7 +64,7 @@ class TestPruneOldFailureLogs(unittest.TestCase):
 
     def test_only_matches_the_failure_log_glob(self) -> None:
         """輪替不得誤刪別的檔（同目錄下其他 .log 或非 log 檔案必須全身而退）。"""
-        import tempfile
+        from _temp_scope import tempfile
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             unrelated = d / "unrelated.log"

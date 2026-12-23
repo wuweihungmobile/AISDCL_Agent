@@ -7,11 +7,13 @@ WHY 測什麼：2026-12-09 在 %TEMP% 清出 8,330 筆殘渣、C:\\ 根出現 tm
 
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 import sys
-import tempfile
+import time
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path, PureWindowsPath
 from unittest import mock
 
@@ -19,6 +21,7 @@ _REPO = Path(__file__).resolve().parents[2]
 _LIB = _REPO / "tools" / "lib"
 sys.path.insert(0, str(_LIB))
 import endurance_env  # noqa: E402
+import temp_gc  # noqa: E402
 import temp_roots as tr  # noqa: E402
 
 _CHILD = (
@@ -41,6 +44,15 @@ def _child(code: str, env_extra: dict[str, str], unset: bool = False) -> list[st
     out = subprocess.run(  # noqa: S603
         [sys.executable, "-c", code, str(_LIB)], env=env, capture_output=True,
         encoding="utf-8", check=True, timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    return out.stdout.strip().splitlines()
+
+
+def _child_args(code: str, env_extra: dict[str, str], *args: str) -> list[str]:
+    out = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code, str(_LIB), *args], env={**os.environ, **env_extra},
+        capture_output=True, encoding="utf-8", check=True, timeout=60,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     return out.stdout.strip().splitlines()
@@ -142,6 +154,137 @@ class DriveRootCensusTest(unittest.TestCase):
         with mock.patch.object(tr.sys, "platform", "win32"), mock.patch.dict(tr.os.environ, env):
             got = {str(p).lower() for p in tr.drive_roots(repo)}
         self.assertEqual(got, {str(PureWindowsPath(d)).lower() for d in ("R:/", "Q:/")})
+
+
+_SCOPE_CHILD = (
+    "import os, sys, tempfile; sys.path.insert(0, sys.argv[1]); import temp_roots as t; "
+    "tempfile.tempdir = os.path.join(sys.argv[2], 'no-sandbox-here'); s = t.scope_process_tmp(); "
+    "print(s); print(t.scope_process_tmp()); d = tempfile.mkdtemp(prefix='leftover_'); "
+    "f = os.path.join(d, 'obj'); open(f, 'w').close(); os.chmod(f, 0o400); print(d)"
+)
+
+
+class ProcessScopeLeavesNothingBehindTest(unittest.TestCase):
+    """單支行程不清自己的暫存、還留唯讀檔，結束後設定根仍要是空的（修前：逐案例留一個目錄）。"""
+
+    def test_uncleaned_readonly_tree_is_gone_after_exit_and_scope_does_not_nest(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="scope_lock_") as base:
+            anchor = Path(base).anchor
+            scope, again, made = _child_args(_SCOPE_CHILD, {tr.TEST_TMP_ROOT_ENV: base}, anchor)
+            self.assertEqual(Path(scope).parent, Path(base))
+            self.assertTrue(Path(scope).name.startswith(tr.SCOPE_PREFIX))
+            self.assertEqual(again, "None", "已在小區內不得再套一層（路徑只會變長）")
+            self.assertEqual(Path(made).parent, Path(scope))
+            self.assertEqual(os.listdir(base), [])
+
+
+class TestFilesGoThroughTheSeamTest(unittest.TestCase):
+    """tools/tests 取用 tempfile 一律經 `_temp_scope`；例外清單只降不升。"""
+
+    #: 接縫本身，與 2026-12-24 時由他人持有、尚未改接的檔。
+    _DIRECT_IMPORT_ALLOWED = {
+        "_temp_scope.py", "_platform_helpers.py", "test_ci_wait.py", "test_ciwait_capacity.py",
+        "test_ciwait_cloudguard.py", "test_ciwait_redaudit.py",
+    }
+    #: 沒帶 prefix 的 TemporaryDirectory／NamedTemporaryFile（自清型）；只降不升。
+    _ANONYMOUS_SELF_CLEANING_CEILING = 447
+
+    def _trees(self, root: Path):
+        for path in sorted(root.rglob("*.py")):
+            yield path, ast.parse(path.read_text(encoding="utf-8"))
+
+    def test_no_test_file_imports_tempfile_directly(self) -> None:
+        offenders = set()
+        for path, tree in self._trees(_REPO / "tools" / "tests"):
+            for n in ast.walk(tree):
+                if (isinstance(n, ast.Import) and any(a.name == "tempfile" for a in n.names)) or (
+                        isinstance(n, ast.ImportFrom) and n.module == "tempfile"):
+                    offenders.add(path.name)
+        self.assertEqual(offenders - self._DIRECT_IMPORT_ALLOWED, set(),
+                         "改用 `from _temp_scope import tempfile`（單跑才落設定根且不留殘渣）")
+
+    def test_anonymous_temp_names_only_go_down(self) -> None:
+        leaky, cleaning = [], 0
+        for path, tree in self._trees(_REPO / "tools"):
+            for n in ast.walk(tree):
+                if not isinstance(n, ast.Call) or len(n.args) >= 2:
+                    continue
+                name = getattr(n.func, "attr", getattr(n.func, "id", ""))
+                if any(k.arg in ("prefix", None) for k in n.keywords):
+                    continue
+                if name in ("mkdtemp", "mkstemp"):
+                    leaky.append(f"{path.name}:{n.lineno}")
+                elif name in ("TemporaryDirectory", "NamedTemporaryFile"):
+                    cleaning += 1
+        self.assertEqual(leaky, [], "mkdtemp／mkstemp 不自清，一律帶可追查的 prefix")
+        self.assertLessEqual(cleaning, self._ANONYMOUS_SELF_CLEANING_CEILING)
+
+
+class ReclaimOnlyTouchesOurStaleUnusedDirsTest(unittest.TestCase):
+    """回收器只在假根上驗。判準任一條放寬都會刪到別人的或正在用的東西。"""
+
+    def setUp(self) -> None:
+        td = tempfile.TemporaryDirectory(prefix="gc_fake_root_")
+        self.addCleanup(td.cleanup)
+        self.root = Path(td.name)
+        self.later = time.time() + temp_gc.MAX_AGE_SECONDS + 3600  # 不改 mtime，改「現在」
+
+    def _dir(self, name: str) -> Path:
+        d = self.root / name
+        d.mkdir()
+        (d / "obj").write_text("x", encoding="utf-8")
+        os.chmod(d / "obj", 0o400)
+        return d
+
+    def _reclaim(self, **kw):
+        kw.setdefault("now", self.later)
+        kw.setdefault("evidence", lambda: "python idle")
+        return temp_gc.reclaim([self.root], **kw)
+
+    def test_dry_run_lists_and_apply_deletes_including_readonly(self) -> None:
+        old = self._dir("ap_push_ab12cd34")
+        self.assertEqual(self._reclaim()["removed"], [str(old)])
+        self.assertTrue(old.is_dir(), "不帶 apply 不得刪")
+        self.assertEqual(self._reclaim(apply=True)["removed"], [str(old)])
+        self.assertEqual(os.listdir(self.root), [])
+
+    def test_recent_in_use_and_unmeasured_are_all_kept(self) -> None:
+        d = self._dir("autosdd_testtmp_4242_ab12cd34")
+        self.assertEqual(self._reclaim(apply=True, now=time.time())["kept"], {"recent": 1})
+        busy = self._reclaim(apply=True, evidence=lambda: f"python x.py {d}")
+        self.assertEqual(busy["kept"], {"in_use": 1})
+        blind = self._reclaim(apply=True, evidence=lambda: None)
+        self.assertEqual(blind["kept"], {"processes_unmeasured": 1})
+        self.assertTrue(d.is_dir())
+
+    def test_unknown_names_files_and_links_are_counted_not_touched(self) -> None:
+        self._dir("tmpab12cd34")
+        self._dir("ap_push_notes")  # 有前綴但不是 mkdtemp 的 8 碼尾巴
+        (self.root / "autosdd_testtmp_1_ab12cd34").write_text("state", encoding="utf-8")
+        with tempfile.TemporaryDirectory(prefix="gc_outside_") as outside:
+            (Path(outside) / "keep").write_text("k", encoding="utf-8")
+            link = self.root / "coe_test_ab12cd34"
+            if sys.platform == "win32":
+                import _winapi
+                _winapi.CreateJunction(outside, str(link))
+                self.addCleanup(os.rmdir, link)
+            else:
+                os.symlink(outside, link)
+            report = self._reclaim(apply=True)
+            self.assertEqual((report["removed"], report["unknown"]), ([], 4))
+            self.assertTrue((Path(outside) / "keep").is_file())
+
+    def test_a_process_standing_inside_blocks_the_delete(self) -> None:
+        d = self._dir("pp_dispatcher_ab12cd34")
+        child = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-c", "print('up', flush=True); input()"], cwd=d,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.addCleanup(child.communicate, b"\n", 30)
+        child.stdout.readline()
+        report = self._reclaim(apply=True, evidence=temp_gc.process_evidence)
+        self.assertEqual(report["removed"], [])
+        self.assertTrue((d / "obj").is_file())
 
 
 class AutopilotWorkAreasUseTheSingleCriterionTest(unittest.TestCase):

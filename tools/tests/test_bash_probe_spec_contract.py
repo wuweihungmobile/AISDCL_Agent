@@ -16,8 +16,8 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -523,7 +523,7 @@ class TestWslStubIsNeverAcceptedAsRealBash(unittest.TestCase):
     """
 
     def _make_stub(self, parent_dir_name: str) -> Path:
-        tmp = Path(tempfile.mkdtemp())
+        tmp = Path(tempfile.mkdtemp(prefix="bashprobe_"))
         self.addCleanup(shutil.rmtree, tmp, True)
         stub_dir = tmp / parent_dir_name
         stub_dir.mkdir()
@@ -665,7 +665,7 @@ class TestStubFormIsLaunchableOnItsOwnPlatform(unittest.TestCase):
         〈test_windows_form_is_findable_by_the_production_helper 為何獨立一支〉。
         """
         filename, _, _ = _STUB_FORMS["nt"]
-        tmp = Path(tempfile.mkdtemp())
+        tmp = Path(tempfile.mkdtemp(prefix="bashprobe_"))
         self.addCleanup(shutil.rmtree, tmp, True)
         stub = tmp / filename
         stub.write_bytes(b"@echo off\r\n")

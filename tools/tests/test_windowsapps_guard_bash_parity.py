@@ -37,8 +37,8 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path, PurePosixPath
 from unittest import mock
 

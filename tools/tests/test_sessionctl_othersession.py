@@ -14,8 +14,8 @@ import ast
 import json
 import os
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock

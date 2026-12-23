@@ -18,9 +18,9 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import tokenize
 import unittest
+from _temp_scope import tempfile
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import NamedTuple

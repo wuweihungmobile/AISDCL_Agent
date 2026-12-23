@@ -15,8 +15,8 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import drop_tree, tempfile
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
@@ -70,7 +70,7 @@ def _human_env(case: unittest.TestCase, **extra: str) -> None:
 class Repo:
     def __init__(self, tc: unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="ap_push_"))
-        tc.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        tc.addCleanup(drop_tree, self.root)
         self.git("init", "-q", "-b", "main")
         self.commit({LEDGER: HEAD + _row("DEF-1-001", "fixed")}, "base")
 
@@ -298,7 +298,7 @@ class PushGateTest(unittest.TestCase):
         """E2E：真 git push、真 bare remote、真 pre-push 失敗 ⇒ 回非 0 與 hook 輸出。"""
         r, _ = _push_world(self)
         bare = r.root.parent / (r.root.name + "-remote.git")
-        self.addCleanup(shutil.rmtree, bare, True)
+        self.addCleanup(drop_tree, bare)
         subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, capture_output=True)
         r.git("remote", "add", "origin", str(bare))
         hook = r.root / ".git" / "hooks" / "pre-push"
@@ -350,7 +350,7 @@ class _CiWorld(unittest.TestCase):
         self.oi = Path(tempfile.mkdtemp(prefix="ap_ci_oi_"))
         self.home = Path(tempfile.mkdtemp(prefix="ap_ci_home_"))
         for d in (self.oi, self.home, Path(os.environ["AUTOSDD_TRACE_DIR"])):
-            self.addCleanup(shutil.rmtree, d, True)
+            self.addCleanup(drop_tree, d)
         dest = self.oi / oi_params.PARAMS_REL
         dest.parent.mkdir(parents=True)
         shutil.copyfile(_REPO / oi_params.PARAMS_REL, dest)
@@ -498,7 +498,7 @@ class CiPendingHandoffTest(_CiWorld):
         預設仍是 main；不再把 `refs/heads/main` 寫死。"""
         r, _ = _push_world(self)
         bare = r.root.parent / (r.root.name + "-remote.git")
-        self.addCleanup(shutil.rmtree, bare, True)
+        self.addCleanup(drop_tree, bare)
         subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, capture_output=True)
         r.git("remote", "add", "origin", str(bare))
         sha = r.commit({"code.py": "x = 3\n"}, "work")
@@ -514,7 +514,7 @@ class CiPendingHandoffTest(_CiWorld):
         probe = _REPO / "tools" / "probe" / "ciwait_e2e_probe.py"
         for flag, rc in (("red", 1), ("green", 0), (None, 0)):
             d = Path(tempfile.mkdtemp(prefix="ap_probe_"))
-            self.addCleanup(shutil.rmtree, d, True)
+            self.addCleanup(drop_tree, d)
             if flag:
                 (d / "ci-e2e").mkdir()
                 (d / "ci-e2e" / "flag").write_text(flag + "\n", encoding="utf-8")

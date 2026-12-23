@@ -61,6 +61,14 @@ from pathlib import Path
 
 import pytest
 
+# 暫存落點接縫（tools/lib/temp_roots）：單跑本套件也落設定根、結束即清；非 monorepo 佈局略過。
+_TOOLS_LIB = Path(__file__).resolve().parents[2] / "tools" / "lib"
+if _TOOLS_LIB.is_dir():
+    sys.path.append(str(_TOOLS_LIB))
+    import temp_roots  # noqa: E402
+
+    temp_roots.scope_process_tmp()
+
 # 啟用 pytester 內建 plugin —— test_windows_native_skip_report.py 用它以子行程
 # 方式驗證 pytest_terminal_summary() 的印出副作用（見該檔說明）。這是 pytest 官方
 # 文件記載的啟用方式，須放在 testpaths 的頂層 conftest.py（本檔即是），放在巢狀

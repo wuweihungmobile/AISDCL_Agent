@@ -32,7 +32,7 @@ class TargetWritesLegacyTokenBudgetCriticalTest(unittest.TestCase):
     """`_target_writes_legacy_token_budget_critical`：純字面比對，不 import 目標版模組。"""
 
     def test_true_when_target_context_ledger_pre_contains_legacy_literal(self) -> None:
-        import tempfile
+        from _temp_scope import tempfile
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             hooks_dir = root / "AISDLC_SDD" / "AISDLC_SDD_v9.8" / ".claude" / "hooks"
@@ -44,7 +44,7 @@ class TargetWritesLegacyTokenBudgetCriticalTest(unittest.TestCase):
                 self.assertTrue(router._target_writes_legacy_token_budget_critical("9.8"))
 
     def test_false_when_target_uses_session_level_semantics(self) -> None:
-        import tempfile
+        from _temp_scope import tempfile
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             hooks_dir = root / "AISDLC_SDD" / "AISDLC_SDD_v9.8" / ".claude" / "hooks"
@@ -56,7 +56,7 @@ class TargetWritesLegacyTokenBudgetCriticalTest(unittest.TestCase):
                 self.assertFalse(router._target_writes_legacy_token_budget_critical("9.8"))
 
     def test_false_when_target_file_missing(self) -> None:
-        import tempfile
+        from _temp_scope import tempfile
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             with mock.patch.object(router, "REPO_ROOT", root):
@@ -148,7 +148,7 @@ class MainSessionStartDriftEndToEndTest(unittest.TestCase):
         return tmp_root
 
     def test_advisory_merged_into_child_stdout_when_drifted(self) -> None:
-        import tempfile
+        from _temp_scope import tempfile
         with tempfile.TemporaryDirectory() as td:
             root = self._synth_tree(Path(td), active="9.8", latest="9.9")
             out = io.StringIO()
@@ -168,7 +168,7 @@ class MainSessionStartDriftEndToEndTest(unittest.TestCase):
         self.assertNotIn("[SDD-ROUTER][advisory]", err.getvalue())
 
     def test_no_advisory_text_when_active_is_already_latest(self) -> None:
-        import tempfile
+        from _temp_scope import tempfile
         with tempfile.TemporaryDirectory() as td:
             root = self._synth_tree(Path(td), active="9.8", latest="9.8")
             out = io.StringIO()

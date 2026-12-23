@@ -14,8 +14,8 @@ from __future__ import annotations
 import atexit
 import shutil
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 

@@ -11,8 +11,8 @@ from __future__ import annotations
 import io
 import json
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock

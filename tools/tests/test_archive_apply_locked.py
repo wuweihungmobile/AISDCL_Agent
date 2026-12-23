@@ -15,8 +15,8 @@ import contextlib
 import io
 import shutil
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 

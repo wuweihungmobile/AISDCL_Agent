@@ -17,6 +17,7 @@ WHY 不沿用 `autopilot.childenv.default_test_tmp_root`（家目錄下 `.autosd
 
 from __future__ import annotations
 
+import atexit
 import os
 import sys
 import tempfile
@@ -51,6 +52,48 @@ def fence_parent() -> Path:
     if endurance_env.fenced_root() is not None:
         return Path(tempfile.gettempdir())
     return configured_tmp_root()
+
+
+#: 單支測試行程的暫存小區前綴（`temp_gc` 認得它；圍籬外起的測試都住在這裡）。
+SCOPE_PREFIX = "autosdd_testtmp_"
+
+
+def in_test_sandbox(path: Path | None = None) -> bool:
+    """`path`（預設目前的系統暫存）已在全套圍籬或某支行程的暫存小區之內。"""
+    import endurance_env  # noqa: PLC0415 — 同 fence_parent
+
+    here = Path(path or tempfile.gettempdir())
+    return any(c.name.startswith((SCOPE_PREFIX, endurance_env.FENCE_PREFIX))
+               for c in (here, *here.parents))
+
+
+def scope_process_tmp() -> Path | None:
+    """測試行程的落點接縫：暫存改落 `<設定根>/autosdd_testtmp_<pid>_*`，行程結束整個刪掉。
+
+    WHY：`AUTOSDD_TEST_TMP_ROOT` 原本只有全套 runner 套用，單檔直跑落在 %TEMP%；而測試自己的
+    `rmtree(ignore_errors=True)` 在 Windows 刪不掉唯讀 git 物件又靜默吞掉，逐次累積殘渣。
+    由各測試框架的共用載入點呼叫。已在圍籬或小區內（runner worker、子行程）回 None 不再套一層
+    （巢狀只會加長路徑）。硬殺留下的小區由 `temp_gc` 依前綴回收。
+    """
+    if in_test_sandbox():
+        return None
+    import link_safe_remove  # noqa: PLC0415 — flat 載入面才需要（同 fence_parent）
+
+    owner = os.getpid()
+    scope = Path(tempfile.mkdtemp(prefix=f"{SCOPE_PREFIX}{owner}_", dir=configured_tmp_root()))
+    os.environ.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scope)))
+    tempfile.tempdir = str(scope)
+
+    def _drop() -> None:
+        if os.getpid() != owner:  # fork 出的子行程不得代刪
+            return
+        try:
+            link_safe_remove.rmtree(scope)
+        except OSError as exc:  # 多半是殘存子行程還握著檔案：出聲，留給 temp_gc
+            print(f"⚠️  暫存小區沒清乾淨（{scope}）：{exc}", file=sys.stderr)
+
+    atexit.register(_drop)
+    return scope
 
 
 def _is_system_entry(name: str) -> bool:

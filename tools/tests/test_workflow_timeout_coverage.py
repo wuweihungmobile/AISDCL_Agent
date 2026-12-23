@@ -105,7 +105,7 @@ class TestWorkflowTimeoutCoverage(unittest.TestCase):
 
     def test_parser_detects_missing_timeout(self) -> None:
         """自證判準紅綠（防「零命中＝解析器壞掉」）：合成有無 timeout 兩 job。"""
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             good = Path(td) / "good.yml"
@@ -129,7 +129,7 @@ class TestWorkflowTimeoutCoverage(unittest.TestCase):
         3. job 用 4-space 縮排　 → 解析器不支援（維持行首錨定簡單性），改由
            「掃出 0 job」fail-closed 斷言判紅（見 test_all_jobs_declare_timeout）。
         """
-        import tempfile
+        from _temp_scope import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             jobs_comment = Path(td) / "jobs_comment.yml"

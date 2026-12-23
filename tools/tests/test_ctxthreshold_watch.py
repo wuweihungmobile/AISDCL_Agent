@@ -13,8 +13,8 @@ import io
 import json
 import os
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from contextlib import redirect_stderr
 from datetime import datetime
 from pathlib import Path

@@ -23,11 +23,11 @@ import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import tokenize
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -4498,7 +4498,7 @@ class TestStaleScheduleTracks(unittest.TestCase):
     _NO_ATTEMPT = dict(return_value=None)
 
     def _root_with_cron(self, cron_lines: str) -> Path:
-        root = Path(tempfile.mkdtemp())
+        root = Path(tempfile.mkdtemp(prefix="devstart_"))
         self.addCleanup(shutil.rmtree, root, True)
         wf = root / ".github" / "workflows"
         wf.mkdir(parents=True)
@@ -4677,7 +4677,7 @@ class TestStaleScheduleTracks(unittest.TestCase):
     # ── R71 E-1：同檔多條 cron 驅動不相交 job 集合 ⇒ run 層結論不構成證據 ──
 
     def _root_with_workflow(self, body: str) -> Path:
-        root = Path(tempfile.mkdtemp())
+        root = Path(tempfile.mkdtemp(prefix="devstart_"))
         self.addCleanup(shutil.rmtree, root, True)
         wf = root / ".github" / "workflows"
         wf.mkdir(parents=True)
@@ -5198,7 +5198,7 @@ class TestPickPythonGeMin(unittest.TestCase):
     dev_start TestPickPythonGeMin WHY〉節。"""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = Path(tempfile.mkdtemp(prefix="devstart_"))
         self.addCleanup(_rmtree_force, self.tmp)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
@@ -5477,7 +5477,7 @@ class TestGetPythonGeMinPowerShell(unittest.TestCase):
     dev_start TestGetPythonGeMinPowerShell WHY〉節。"""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = Path(tempfile.mkdtemp(prefix="devstart_"))
         self.addCleanup(_rmtree_force, self.tmp)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
@@ -6231,7 +6231,7 @@ class TestResolveNativeExecutableNonWindowsBranch(unittest.TestCase):
     """行為鎖：同一支生產函式，只換平台判定的兩個輸入，四種平台各自的裁決都要對。"""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = Path(tempfile.mkdtemp(prefix="devstart_"))
         self.addCleanup(_rmtree_force, self.tmp)
         self.assertNotIn(
             "'", str(self.tmp),
@@ -6370,7 +6370,7 @@ class TestResolveNativeExecutableOnRealPwsh7(unittest.TestCase):
     dev_start TestResolveNativeExecutableOnRealPwsh7 WHY〉節。"""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = Path(tempfile.mkdtemp(prefix="devstart_"))
         self.addCleanup(_rmtree_force, self.tmp)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()

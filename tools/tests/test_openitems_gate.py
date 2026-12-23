@@ -23,9 +23,9 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
+from _temp_scope import tempfile
 from contextlib import redirect_stderr
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
