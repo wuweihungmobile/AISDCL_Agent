@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
+import time
 import unittest
 from _temp_scope import tempfile
 from datetime import datetime
@@ -553,6 +555,58 @@ class RefusalOutletTest(_Fake):
         nt.assert_called_once()
         q.assert_called_once()
         self.assertEqual(q.call_args.args[2:], (1, 5.0))
+
+
+class StuckOrphanRetryTest(_Fake):
+    """`leases_discover.preflight`：占用者正在退出的孤兒要重清一次才決定拒跑；清不掉照舊拒跑。"""
+
+    def _run(self, outcomes):
+        found = [leases_discover.Finding("dir", "X", "主人已死")]
+        with mock.patch.object(leases_discover, "scan", return_value=found), \
+                mock.patch.object(leases_discover, "apply", side_effect=outcomes) as ap, \
+                mock.patch.object(leases_discover.time, "sleep"):
+            _lines, stuck = leases_discover.preflight()
+        return stuck, ap.call_count
+
+    def test_released_orphan_no_longer_refuses_the_batch(self):
+        stuck, calls = self._run([([], {"X": "WinError 32"}), (["X"], {})])
+        self.assertEqual((stuck, calls), ({}, 2))
+
+    def test_still_occupied_orphan_still_refuses(self):
+        stuck, calls = self._run([([], {"X": "WinError 32"})] * leases_discover.STUCK_ATTEMPTS)
+        self.assertEqual((list(stuck), calls), (["X"], leases_discover.STUCK_ATTEMPTS))
+
+
+@unittest.skipUnless(sys.platform == "win32", "父先死的子孫收割只有 Windows 路徑")
+class ReapOrphanedChildrenTest(unittest.TestCase):
+    def test_child_of_an_already_dead_parent_is_reaped_before_the_sandbox_is_removed(self):
+        sys.path.append(str(_TOOLS / "lib"))
+        import bootstrap_lock  # noqa: PLC0415
+
+        from lib import proc_identity, proc_tree  # noqa: PLC0415
+
+        parent = subprocess.Popen(["cmd", "/c", "ping -n 60 127.0.0.1 >nul"],  # noqa: S603, S607
+                                  creationflags=subprocess.CREATE_NO_WINDOW)
+        self.addCleanup(proc_tree.kill_tree, parent)
+
+        def children():
+            pairs = bootstrap_lock.list_pid_ppid_pairs_windows() or []
+            return [pid for pid, ppid in pairs if ppid == parent.pid]
+
+        deadline = time.monotonic() + 30
+        while len(children()) < 2 and time.monotonic() < deadline:  # conhost＋ping 都起來
+            time.sleep(0.1)
+        kids = children()
+        parent.kill()  # 只砍父（案例 `proc.kill()` 的形狀）
+        parent.wait(timeout=30)
+        survivors = [pid for pid in kids if proc_identity.pid_alive(pid)]
+        self.assertTrue(survivors, "前提：子行程活過父行程")
+        reaped = proc_tree.reap_orphaned_children(parent)
+        self.assertTrue(set(reaped) & set(survivors), (reaped, survivors))
+        deadline = time.monotonic() + 10
+        while any(map(proc_identity.pid_alive, survivors)) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual([p for p in survivors if proc_identity.pid_alive(p)], [])
 
 
 class LedgerFormatLockTest(unittest.TestCase):

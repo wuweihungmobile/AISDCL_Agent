@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..driver import EnvMissing, find_claude
-from ..sandbox import REPO, claude_home, projects_dir, slug_of
+from ..sandbox import REPO, claude_home, kill_tree, projects_dir, slug_of
 from . import CaseContext, case
 from .prd_px_lib import ev
 from .quotawall_park_lib import sandbox_tree
@@ -95,6 +95,25 @@ def _image(pid: int) -> str:
 def _product(code: str, env: dict, cwd: Path) -> subprocess.CompletedProcess:
     """在子行程呼叫產品函式（不新增跨套件 import）。"""
     return run([PY, "-c", "import sys; sys.path.insert(0, " + repr(str(REPO / "tools")) + "); " + code], cwd=cwd, env=env, timeout=120)
+
+
+def _end_stand_in(proc: subprocess.Popen) -> None:
+    """結束本案例自己起的替身視窗：連子行程（ping 以沙盒為 cwd）一起砍，再放掉 Popen 的 handle。
+
+    握著 handle 的已結束行程仍開得起來（產品會判 `image_not_allowed` 而非 `open_failed`）；
+    只砍父行程則子行程留到沙盒收尾之後，沙盒刪不掉（WinError 32）。"""
+    kill_tree(proc)
+    proc.wait(timeout=20)
+    handle = getattr(proc, "_handle", None)
+    if handle is not None:
+        handle.Close()
+
+
+def _gone(pid: int) -> bool:
+    api = winapi()
+    handle = api.open(pid)
+    api.close(handle)
+    return handle is None
 
 
 def _sha(path: Path) -> str:
@@ -225,8 +244,8 @@ def rv_qw17(ctx: CaseContext) -> None:
     w = _world(ctx, sb, stopped=True)
     born = json.loads(next((sb.root / "home" / ".claude" / "sessions").glob("*.json")).read_text(encoding="utf-8"))["procStart"]
     dead_pid = w["proc"].pid
-    w["proc"].kill()  # 本案例自己起的替身
-    w["proc"].wait(timeout=20)
+    _end_stand_in(w["proc"])
+    ctx.check(bool(_until(lambda: _gone(dead_pid), 20, 0.5)), f"替身行程 {dead_pid} 結束後仍可開啟")
     w["pkg"].with_suffix(".ack").write_text(f"{w['new']}\n", encoding="utf-8")
     ack = run([PY, str(REPO / "tools" / "sessionctl.py"), "handoff", "--ack", str(w["pkg"])], cwd=sb.root, env=w["env"], timeout=120)
     res = _product("import os, json; from lib.sessionctl import oldwin; "
@@ -242,8 +261,7 @@ def rv_qw17(ctx: CaseContext) -> None:
     ww = _world(ctx, sb, stopped=True)
     sessions = sb.root / "home" / ".claude" / "sessions"
     (sessions / f"{ww['proc'].pid}.json").unlink()
-    ww["proc"].kill()  # 本案例自己起的替身
-    ww["proc"].wait(timeout=20)
+    _end_stand_in(ww["proc"])
     (sessions / f"{stranger.pid}.json").write_text(json.dumps({"pid": stranger.pid, "sessionId": ww["old"], "procStart": _born(stranger.pid), "entrypoint": "cli",
                                                               "status": "idle", "cwd": str(sb.root)}), encoding="utf-8")
     ack2 = run([PY, str(REPO / "tools" / "sessionctl.py"), "handoff", "--ack", str(ww["pkg"])], cwd=sb.root, env=ww["env"], timeout=120)

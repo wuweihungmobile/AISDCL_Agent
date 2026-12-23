@@ -211,6 +211,35 @@ class SchedNamingTest(unittest.TestCase):
             self.assertFalse(sched.LOCK_PATH.exists())
 
 
+class Qw15NotifyEnvTest(unittest.TestCase):
+    """RV-QW15 開通知輪：job 端拿到的環境不得把偏好關掉（原本 sink 恆 0 則）。"""
+
+    def test_only_the_on_round_lets_the_marker_preference_through(self):
+        from lib import endurance_env  # noqa: PLC0415
+        from lib.realverify.cases import quotawall_park_fire as fire  # noqa: PLC0415
+        from lib.sessionctl import park_announce, qw_schema  # noqa: PLC0415
+
+        base = {"AUTOSDD_DESKTOP_NOTIFY": ""}
+        with mock.patch.object(fire, "sentinel_env", side_effect=lambda _sb: dict(base)):
+            for tag, want in (("on", True), ("off", False)):
+                env = fire._qw15_register_env(None, tag)  # noqa: SLF001
+                argv = endurance_env.job_env_argv(env, sandbox=True)
+                job = dict(x.split("=", 1) for x in argv if "=" in x)
+                marker = {qw_schema.MK_DESKTOP_NOTIFY: "1"}
+                self.assertEqual(park_announce.notify_enabled(marker, job), want, (tag, argv))
+
+
+class SandboxPackageSealsTest(unittest.TestCase):
+    """沙盒交接包的主控層要過得了產品的封存完整性檢查（RV-QW12 的 `--finalize` rc=1）。"""
+
+    def test_filled_main_layer_has_no_completeness_problem(self):
+        from lib.realverify.cases.sessionctl_park import filled_main  # noqa: PLC0415
+        from lib.sessionctl import handoff, handoff_check  # noqa: PLC0415
+
+        text = "# 交接包\n\n## 主控層\n\n" + handoff._skeleton() + "\n"  # noqa: SLF001
+        self.assertEqual(handoff_check.problems(filled_main(text), 2), [])
+
+
 class RunnerTest(unittest.TestCase):
     def _case(self, cid, fn, long=False):
         return rv_cases.Case(cid, "fake", fn, (), long, False)
@@ -234,6 +263,16 @@ class RunnerTest(unittest.TestCase):
             rows = [x for x in led.read_text(encoding="utf-8").splitlines() if x.startswith("| 20")]
             self.assertEqual(len(rows), 3)  # 每次 run 追加一列
             self.assertIn("RV-T-bad", rows[1])
+
+    def test_every_failed_item_is_named_in_the_log(self):
+        def bad(ctx):
+            ctx.check(False, "2 項不符：\n改名行程應仍在\n包不得有 .resumed")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            runner.run("t", [self._case("RV-T-two", bad)], write_ledger=False)
+        self.assertIn("detail: 改名行程應仍在", out.getvalue())
+        self.assertIn("detail: 包不得有 .resumed", out.getvalue())
 
     def test_unexpected_exception_is_a_failure_not_a_skip(self):
         def crash(ctx):

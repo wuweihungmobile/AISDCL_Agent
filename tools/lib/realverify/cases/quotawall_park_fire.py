@@ -349,7 +349,16 @@ rv_qw13.MIN_WALL_SECONDS = rv_qw13.DESIGNED_WAIT_SECONDS = 720  # park 到點＝
 
 
 # ═════════════════════════════════════════════════════════ E2E-QW-15
-def _qw15_box(ctx: CaseContext, resume_ctx: int):
+def _qw15_register_env(sb, tag: str) -> dict:
+    """登記行程環境。開通知輪（on）不得帶通知鍵：沙盒預設的空字串會經 `--job-env` 轉送成 job 端的
+    關閉值，`notify_enabled` 因此恆假、sink 恆 0 則；開啟值又會讓登記被拒（TCS：改寫標記而非環境）。"""
+    env = sentinel_env(sb)
+    if tag == "on":
+        env.pop("AUTOSDD_DESKTOP_NOTIFY", None)
+    return env
+
+
+def _qw15_box(ctx: CaseContext, resume_ctx: int, tag: str):
     """工具副本沙盒（通知出口重導到 sink 並納入基線）＋假 claude fail＋交接包；park 時武裝沙盒哨兵。"""
     sb, exe = new_box(ctx, mode="fail", sleep=1)
     target = sb.root / "tools" / "lib" / "quota_escalation.py"
@@ -368,7 +377,7 @@ def _qw15_box(ctx: CaseContext, resume_ctx: int):
     with ctx.sched_section():
         # WHY（D-25）：本案要驗「park 失敗後哨兵接手」，故 park 這一次刻意開沙盒哨兵
         r = run([PY, str(sb.root / "tools" / "sessionctl.py"), "park", "--session-id", sb.sid, "--at", iso_at(at), "--note", "rv qw15 notify", "--pkg", str(pkg), "--claude", str(exe)],
-                cwd=sb.root, env=sentinel_env(sb), timeout=240)
+                cwd=sb.root, env=_qw15_register_env(sb, tag), timeout=240)
     ctx.check(r.returncode == 0, f"park rc={r.returncode} {r.stdout[-300:]} {r.stderr[-300:]}")
     mk = marker_of(sb)
     ctx.sched_track(mk["jobs"][0]["label"])
@@ -394,7 +403,7 @@ def rv_qw15(ctx: CaseContext) -> None:
     boxes = {}
     try:
         for tag in ("off", "on"):
-            boxes[tag] = _qw15_box(ctx, resume_ctx)
+            boxes[tag] = _qw15_box(ctx, resume_ctx, tag)
         on_sb = boxes["on"][0]
         path = on_sb.home / "traces" / "park" / f"{on_sb.sid}.json"
         mk = json.loads(path.read_text(encoding="utf-8"))

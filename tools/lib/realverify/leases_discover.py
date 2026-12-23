@@ -206,18 +206,29 @@ def apply(findings: list[Finding]) -> tuple[list[str], dict[str, str]]:
     return done, stuck
 
 
+#: 撤不掉時的清理輪數與輪距；輪完仍撤不掉照舊拒跑（判準不變）。
+STUCK_ATTEMPTS = 3
+STUCK_RETRY_WAIT_S = 3.0
+
+
 def preflight() -> tuple[list[str], dict[str, str]]:
     """`run` 開頭：重放租約帳＋發現式掃描。回 `(要印的行, {撤不掉的 ident: 原因})`（不含 abandoned 之下者，
     那些只記 note，D-11）。主人可驗證存活者一律不動（D-16）。"""  # noqa: E501
-    rep = leases.replay_report()
-    lines = [f"↩ 重放租約帳：已撤孤兒 {r}" for r in rep.revoked]
-    stuck = dict(rep.info)
-    found = scan()
-    done, bad = apply(found)
-    lines += [f"↩ 發現式掃描：已撤殘留 {i}" for i in done]
+    lines: list[str] = []
+    for attempt in range(STUCK_ATTEMPTS):  # 占用者正在退出（前一批剛收工）⇒ 重清就乾淨，不毀整批
+        if attempt:
+            time.sleep(STUCK_RETRY_WAIT_S)
+        rep = leases.replay_report()
+        lines += [f"↩ 重放租約帳：已撤孤兒 {r}" for r in rep.revoked]
+        stuck = dict(rep.info)
+        found = scan()
+        done, bad = apply(found)
+        lines += [f"↩ 發現式掃描：已撤殘留 {i}" for i in done]
+        stuck.update(bad)
+        if not stuck:
+            break
     lines += [f"note: {f.ident} 位於已放棄（abandoned）的 ident 之下，只記錄不處置（{f.why}）"
               for f in found if f.action == "note" and f.ident not in done]
-    stuck.update(bad)
     return lines, stuck
 
 

@@ -176,7 +176,10 @@ def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_
         elif items:
             print(f"note: 批次 SNAPSHOT-NOISE n={len(items)}（不含本批字樣，不判）")
     for o in outs:
-        print(f"[{o.status.upper():4}] {o.case_id} {o.detail.splitlines()[0] if o.detail else ''}")
+        head, *rest = o.detail.splitlines() or [""]
+        print(f"[{o.status.upper():4}] {o.case_id} {head}")
+        for ln in rest:  # 「N 項不符」的逐項名稱在第二行起；只印首行＝失敗訊息不指名
+            print(f"        detail: {ln}")
         for e in o.evidence:
             print(f"        evidence: {e}")
         for n in o.notes:

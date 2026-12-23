@@ -91,6 +91,34 @@ def _kernel32():
     return k32
 
 
+def reap_orphaned_children(proc: subprocess.Popen) -> list[int]:
+    """`proc` 已結束而子孫還活著（`taskkill /T` 追不到已死的父）時沿 ppid 收掉；回收掉的 pid。
+
+    只在 Windows、且 Popen 仍握著 handle 時動手：握著期間 pid 不會被重用，ppid 指向它的行程
+    （建立時刻不早於它）就是它的子孫。POSIX 由行程群組處理。"""
+    handle = getattr(proc, "_handle", None)
+    if os.name != "nt" or proc.poll() is None or handle is None or getattr(handle, "closed", False):
+        return []
+    from lib import proc_identity  # noqa: PLC0415 — 只有 Windows 收尾用得到
+    lib_dir = os.path.dirname(os.path.abspath(__file__))
+    if lib_dir not in sys.path:
+        sys.path.append(lib_dir)  # bootstrap_lock 以平鋪方式 import platform_utils
+    import bootstrap_lock  # noqa: PLC0415
+    born = proc_identity.created_filetime(proc.pid)
+    if born is None:
+        return []
+    pairs = bootstrap_lock.list_pid_ppid_pairs_windows() or []
+    reaped = []
+    for pid in sorted(bootstrap_lock.collect_descendant_pids(proc.pid, pairs)):
+        started = proc_identity.created_filetime(pid)
+        if started is not None and started >= born and proc_identity.pid_alive(pid):
+            subprocess.run(  # noqa: S603
+                ["taskkill", "/F", "/PID", str(pid)], capture_output=True,  # noqa: S607
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+            reaped.append(pid)
+    return reaped
+
+
 def kill_tree(proc: subprocess.Popen) -> None:
     """連同子行程樹一起砍（只砍我們自己 spawn 的這個 pid 的樹）。Windows 用 `taskkill /T /F`；
     POSIX 砍行程群組（`driver.run_claude` 以 `start_new_session` 開，群組＝它的樹）。"""

@@ -25,6 +25,9 @@ from .sideeffect_lib import calls, marker_of, new_box, prep_pkg, sessionctl, syn
 SKEW_S = 120.0
 TAIL_RESET_S = 6 * 60  # (e) 末段：reset ≤ 等待上限 ⇒ 單跳到 reset＋2 分
 NEW_RESET_S = R1_S + 300 * 60  # (d) 提前重置後的新窗 reset
+#: (d) 的 park 不帶 `--at`，到點由額度 reset（R1_S）推出（再加備援偏移）；沙盒租約須涵蓋 fire，
+#: 否則 `lease_shorter_than_fire`（REQ-SE-18），故由 reset 推導而非寫死。
+PARK_LEASE_MIN = R1_S // 60 + 30
 
 
 def _traces(sb, event: str) -> list[dict]:
@@ -35,7 +38,7 @@ def _park_early(ctx: CaseContext, bad: list[str]) -> None:
     sb, exe = new_box(ctx, mode="resume_ok", sleep=1)
     pkg = prep_pkg(ctx, sb, ctx_tokens=CTX_TOKENS, age_s=ANCHOR_AGE_S)
     tr = projects_dir() / slug_of(sb.root) / f"{sb.sid}.jsonl"
-    ctx.grant_side_effects(sb, minutes=45, window=False)
+    ctx.grant_side_effects(sb, minutes=PARK_LEASE_MIN, window=False)
     clock = _Clock()
     state = {"axes": (93.0, float(R1_S))}
     clock.fn = lambda _t: {"five_hour": (state["axes"][0], clock.reset_in(state["axes"][1]))}
@@ -121,7 +124,7 @@ def _tail_original_target(ctx: CaseContext, bad: list[str]) -> None:
         bad.append(f"(e) 不得有 early reset 或付費 ping：early={len(early)}")
 
 
-@case("RV-QW37", "quotawall", refs=("E2E-QW-09", "REQ-QW-26"), long=True, sched=True, sched_scope="section", lease_minutes=45)
+@case("RV-QW37", "quotawall", refs=("E2E-QW-09", "REQ-QW-26"), long=True, sched=True, sched_scope="section", lease_minutes=PARK_LEASE_MIN)
 def rv_qw37(ctx: CaseContext) -> None:
     """E2E-QW-09 (d)：有 park 時提前重置 ⇒ 立即 `resume`＋`.resumed`、park job skip、假 claude 0、排程 0 殘留；
     (e) 末段：讀數未降只延 reset ⇒ 仍在原目標 `resume`。"""

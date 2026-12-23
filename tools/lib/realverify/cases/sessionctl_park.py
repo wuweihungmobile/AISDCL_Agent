@@ -287,9 +287,16 @@ def make_package(ctx: CaseContext, sb: Sandbox) -> Path:
     ctx.check(r.returncode == 0, f"handoff --build rc={r.returncode} {r.stderr[:300]}")
     pkg = Path(r.stdout.strip().splitlines()[-1])
     ctx.check(pkg.is_file() and pkg.name.startswith(sb.sid), f"交接包路徑不合：{pkg}")
-    text = re.sub(r"TODO:[^\n]*", "realverify 沙盒案例，無實際工作。", pkg.read_text(encoding="utf-8"))  # noqa: E501
-    pkg.write_text(text, encoding="utf-8", newline="\n")
+    pkg.write_text(filled_main(pkg.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     return pkg
+
+
+def filled_main(text: str) -> str:
+    """主控層樣板的 `TODO:` 換成過得了封存完整性檢查（`handoff --finalize`）的內容。"""
+    for head, body in (("## 下一步確切指令", "`python tools/sessionctl.py status`"),
+                       ("## 提示對帳", "#1-#999 已答（合成逐字稿，無待辦）")):
+        text = re.sub(rf"(?m)^({head}[^\n]*\n)TODO:[^\n]*", lambda m, b=body: m[1] + b, text)
+    return re.sub(r"TODO:[^\n]*", "realverify 沙盒案例，無實際工作。", text)
 
 
 def iso_in(seconds: float) -> str:
