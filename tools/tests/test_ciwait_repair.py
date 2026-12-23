@@ -63,6 +63,10 @@ def fixing(rid=1, issue=1, first_h=3.0, state=State.FIXING, **kw):
                                           failed_tests=("t_x",), log_tail="AssertionError: 1"))
 
 
+def _mine(body, who="OWNER"):
+    return {"body": body, "authorAssociation": who}
+
+
 class _Base(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="ciboard_repair_test_")
@@ -86,7 +90,7 @@ class _Base(unittest.TestCase):
         self.gh.issues = [i for i in self.gh.issues if i["number"] != number]
         self.gh.issues.append({"number": number, "state": "OPEN", "title": "g",
                                "labels": ["ci-defect", *labels],
-                               "comments": [{"body": c} for c in comments]})
+                               "comments": [_mine(c) for c in comments]})
 
     def comments(self, number=1):
         row = next(i for i in self.gh.issues if i["number"] == number)
@@ -244,7 +248,7 @@ class TestConditions(_Base):
 
         def racing(argv):
             if argv[2:3] == ["comment"] and "ci-claim:" in argv[-1]:
-                self.gh.issues[-1]["comments"].append({"body": other})
+                self.gh.issues[-1]["comments"].append(_mine(other))
             return real(argv)
         self.patch(self.gh, "_issue", racing)
         self.refused("claim_lost")
@@ -252,6 +256,76 @@ class TestConditions(_Base):
     def test_unreadable_issue_is_not_nobody(self):
         self.gh.fail = "issue view"
         self.refused("github_unreadable")
+
+
+class TestOutsiders(_Base):
+    """repo 是公開的：外人的留言、外來的觸發都不得左右派修。"""
+
+    def test_stranger_comments_neither_claim_nor_count(self):
+        row = self.gh.issues[-1]
+        row["comments"] = [_mine(f"ci-claim: x until {self.stamp(999)}", "NONE"),
+                           _mine(f"ci-repair-attempt: {self.stamp(-2)}", "NONE"),
+                           _mine(f"ci-repair-attempt: {self.stamp(-1)}", "CONTRIBUTOR")]
+        self.assertEqual(self.go().reason, "spawned")
+        self.assertNotIn(B.BLOCKED_LABEL, row["labels"])
+
+    def test_comment_without_author_field_is_unreadable(self):
+        self.gh.issues[-1]["comments"] = [{"body": "ci-claim: x until soon"}]
+        self.assertEqual(self.go().reason, "github_unreadable")
+        self.assertEqual(getattr(self, "spawns", []), [])
+
+    def test_workflow_run_source_is_left_to_humans(self):
+        row = fixing()
+        row = replace(row, run=replace(row.run, event="workflow_run"))
+        self.assertEqual(self.go([row]).reason, "untrusted_source")
+
+
+class TestRetryAfterUnblock(_Base):
+    def test_removing_the_label_gives_the_group_new_attempts(self):
+        self.issue(1, f"ci-repair-attempt: {self.stamp(-20)}",
+                   f"ci-repair-attempt: {self.stamp(-10)}")
+        self.assertEqual(self.go().reason, "blocked")
+        self.gh.issues[-1]["labels"].remove(B.BLOCKED_LABEL)
+        out = self.go()
+        self.assertEqual(out.reason, "spawned", out.line())
+        self.assertEqual(R.recent_attempts(R._comments(1, self.gh), NOW), 1)
+
+
+_TREE = """import subprocess, sys, time
+beat = sys.argv[1]
+if len(sys.argv) > 2:
+    subprocess.Popen([sys.executable, __file__, beat])
+    time.sleep(60)
+for n in range(600):
+    with open(beat, "a", encoding="utf-8") as handle:
+        handle.write("x")
+    time.sleep(0.1)
+"""
+
+
+class TestWallStopsTheWholeTree(_Base):
+    def test_grandchild_is_stopped_at_the_wall(self):
+        """心跳檔由孫行程寫；逾牆鐘後還在長＝只殺了第一層。"""
+        import time  # noqa: PLC0415
+
+        import unattended_authz  # noqa: PLC0415 — 路徑由 lib.ciwait 套件補上
+
+        script, beat = self.tmp / "tree.py", self.tmp / "beat.txt"
+        script.write_text(_TREE, encoding="utf-8")
+        self.patch(unattended_authz, "RESUME_HARD_WALL_SECONDS", 4)
+        rc = R.spawn_window([sys.executable, str(script), str(beat), "parent"],
+                            dict(os.environ), self.tmp, self.tmp)
+        self.assertEqual(rc, 124)
+        size = beat.stat().st_size
+        time.sleep(1.0)
+        self.assertEqual(beat.stat().st_size, size, "孫行程還在跑")
+
+    def test_unstoppable_tree_is_reported_on_the_issue(self):
+        def stuck(*_a):
+            raise R.TreeNotStopped("pid=1 still_running")
+        out = self.go(deps=self.deps(spawn=stuck))
+        self.assertEqual(out.reason, "tree_not_stopped", out.line())
+        self.assertIn("停不掉", self.comments()[-1])
 
 
 class TestInteractiveState(unittest.TestCase):

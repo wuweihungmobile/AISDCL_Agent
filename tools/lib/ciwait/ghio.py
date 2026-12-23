@@ -13,6 +13,8 @@ import subprocess
 from collections.abc import Callable
 from datetime import datetime
 
+from .model import ReadError
+
 #: 單次外部指令的牆鐘上限（秒）；卡住的 gh 不得吃掉整個截止時間。
 CALL_TIMEOUT_SEC = 60
 
@@ -93,3 +95,16 @@ def fetch_attempt_job_log(job_id: int, run: Runner) -> list[str] | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return log_lines(out) if rc == 0 else None
+
+
+#: repo 是公開的，任何人都能留言；只有這三種作者的留言可當指令或狀態。
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+
+
+def trusted_bodies(comments: list[dict]) -> list[str]:
+    """`gh issue view --json comments` 的列 → 可信作者的內文（保序）。缺欄位 raise `ReadError`。"""
+    try:
+        return [str(c["body"]) for c in comments
+                if c["authorAssociation"] in TRUSTED_ASSOCIATIONS]
+    except (KeyError, TypeError) as exc:
+        raise ReadError(f"留言缺欄位，無法判定作者身分：{type(exc).__name__}") from exc

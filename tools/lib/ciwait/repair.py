@@ -8,7 +8,8 @@ FIXING／逾期 TRIAGE 群；來源可信、無有效認領、72 小時內嘗試
 
 不採信代理自述：修好與否由看板在 GitHub 轉綠後判定。認領與嘗試次數都寫在缺陷群 Issue 上（換機
 不失憶）；2 次仍沒修好 ⇒ 掛 `ci-repair-blocked` 標籤（`board.apply_blocked` 投影成 BLOCKED／
-掌舵者）。掌舵者要重試：拿掉標籤，且 72 小時內的舊嘗試仍計數。
+掌舵者）。掌舵者要重試：拿掉標籤即可——次數只算最後一則 BLOCKED 留言之後的嘗試。
+repo 是公開的：留言只採信 `ghio.trusted_bodies` 認可的作者。
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import board as board_mod
-from .ghio import Runner, parse_ts
+from .ghio import Runner, parse_ts, trusted_bodies
 from .model import Board, Item, Policy, ReadError, State
 
 WALL_MARGIN = timedelta(minutes=10)
@@ -35,11 +36,15 @@ MAX_ATTEMPTS = 2
 IDLE_HOURS = 2
 BOARD_STALE = timedelta(hours=6)
 #: fork／PR 觸發的 run 帶外部可控的 log 與分支名；不把它餵給有推送權限的無人代理。
-TRUSTED_EVENTS = ("push", "schedule", "workflow_dispatch", "workflow_run")
+#: `workflow_run` 不在內：它可由 fork 的 PR 完成而觸發，而 REST 的 run 物件一律回本 repo 的
+#: `head_repository`、也不指向觸發它的那支 run，取不到來源就不可信。
+TRUSTED_EVENTS = ("push", "schedule", "workflow_dispatch")
 LOG_FILE, LOCK_FILE, DIR_NAME = "ci_repair_log.jsonl", "ci_repair_window.lock", "ci_repair"
 TASK_NAME, SCHEDULE_MINUTES = "AutoSDD_CIRepair_Dispatch", 60
 _CLAIM = re.compile(r"ci-claim:\s*(\S+)\s+until\s+(\S+)")
 _ATTEMPT = re.compile(r"ci-repair-attempt:\s*(\S+)")
+#: 「已交給掌舵者」留言的標記：嘗試次數從最後一則這種留言之後起算。
+_BLOCK_MARK = "<!-- ci-repair-blocked -->"
 _TOOLS = Path(__file__).resolve().parents[2]
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -66,6 +71,10 @@ class Deps:
     claude: Callable[[], str | None]
     spawn: Callable[[list[str], dict, Path, Path], int]
     on_start: Callable[[int, datetime], None] = lambda _issue, _until: None
+
+
+class TreeNotStopped(RuntimeError):
+    """逾牆鐘的無人窗口停不乾淨。"""
 
 
 # ---------------------------------------------------------------- 預設接縫
@@ -117,17 +126,44 @@ def quota_state(run: Callable[[list[str]], tuple[int, str, str]] | None = None) 
 
 
 def spawn_window(argv: list[str], env: dict, cwd: Path, out_dir: Path) -> int:
-    """同步跑到窗口結束（排程 `IgnoreNew` 使下一拍不疊）；逾牆鐘回 124。"""
+    """同步跑到窗口結束（排程 `IgnoreNew` 使下一拍不疊）；逾牆鐘停整棵行程樹後回 124，
+    停不掉 raise `TreeNotStopped`（它起的測試可能還在跑）。"""
     import unattended_authz  # noqa: PLC0415
 
     with (out_dir / "stdout.txt").open("wb") as out, (out_dir / "stderr.txt").open("wb") as err:
+        proc = subprocess.Popen(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                                stdout=out, stderr=err, creationflags=_NO_WINDOW,
+                                start_new_session=os.name != "nt")
         try:
-            done = subprocess.run(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
-                                  stdout=out, stderr=err, check=False, creationflags=_NO_WINDOW,
-                                  timeout=unattended_authz.RESUME_HARD_WALL_SECONDS)
+            return proc.wait(timeout=unattended_authz.RESUME_HARD_WALL_SECONDS)
         except subprocess.TimeoutExpired:
+            _stop_tree(proc)
             return 124
-    return done.returncode
+
+
+def _stop_tree(proc: subprocess.Popen) -> None:
+    """停自己起的整棵樹。Windows 走 `procstop` 的 handle 驗身分停樹；POSIX 砍自己開的行程群組。"""
+    reason = ""
+    if os.name == "nt":
+        from lib.sessionctl import procstop, winproc  # noqa: PLC0415
+
+        born = procstop.created_filetime(proc.pid)
+        if born is None:
+            reason = "created_time_unreadable"
+        else:
+            # 映像白名單不適用：目標是本行程剛起的子行程（npm 版 claude 是 cmd.exe 外殼）
+            reason = procstop.terminate_tree_verified(
+                proc.pid, born, api=winproc.WinApi(), images=lambda _name: True)["reason"]
+    else:
+        from lib import proc_tree  # noqa: PLC0415
+
+        proc_tree.kill_tree(proc)
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        reason = reason or "still_running"
+    if reason:
+        raise TreeNotStopped(f"pid={proc.pid} {reason}")
 
 
 def default_deps(root: Path, *, ignore: Callable[[dict], bool] | None = None) -> Deps:
@@ -175,7 +211,7 @@ def _gh(argv: list[str], run: Runner) -> str:
 def _comments(issue: int, run: Runner) -> list[str]:
     try:
         body = json.loads(_gh(["gh", "issue", "view", str(issue), "--json", "state,comments"], run))
-        return [str(c["body"]) for c in body["comments"]]
+        return trusted_bodies(body["comments"])
     except (ValueError, KeyError, TypeError) as exc:
         raise ReadError(f"issue #{issue} 讀不懂：{type(exc).__name__}") from exc
 
@@ -192,7 +228,9 @@ def live_claims(bodies: list[str], now: datetime) -> list[str]:
 
 
 def recent_attempts(bodies: list[str], now: datetime) -> int:
-    stamps = (parse_ts(raw) for body in bodies for raw in _ATTEMPT.findall(body))
+    """窗內嘗試次數；最後一則 BLOCKED 留言之前的不算（掌舵者拿掉標籤＝重新給次數）。"""
+    since = max((n + 1 for n, body in enumerate(bodies) if _BLOCK_MARK in body), default=0)
+    stamps = (parse_ts(raw) for body in bodies[since:] for raw in _ATTEMPT.findall(body))
     return sum(1 for s in stamps if s is not None and s.tzinfo and now - s < ATTEMPT_WINDOW)
 
 
@@ -205,7 +243,7 @@ def _block(issue: int, run: Runner) -> None:
     _gh(["gh", "label", "create", label, "--force", "--color", "B60205",
          "--description", "無人修復失敗 2 次，待掌舵者"], run)
     _gh(["gh", "issue", "edit", str(issue), "--add-label", label], run)
-    _comment(issue, f"無人修復在 {ATTEMPT_WINDOW.total_seconds() / 3600:.0f} 小時內嘗試 "
+    _comment(issue, f"{_BLOCK_MARK}\n無人修復在 {ATTEMPT_WINDOW.total_seconds() / 3600:.0f} 小時內嘗試 "
                     f"{MAX_ATTEMPTS} 次仍未轉綠 ⇒ BLOCKED，負責者：掌舵者。", run)
 
 
@@ -309,6 +347,9 @@ def _run_window(issue: int, members: list[Item], claude: str, *, run: Runner, no
     except OSError as exc:
         _comment(issue, f"無人修復窗口起不來：{type(exc).__name__}（已計入嘗試次數）。", run)
         return Outcome("spawn_failed", issue, type(exc).__name__)
+    except TreeNotStopped as exc:
+        _comment(issue, f"無人修復窗口逾牆鐘且行程樹停不掉（{exc}）；可能仍在跑，請人工確認。", run)
+        return Outcome("tree_not_stopped", issue, str(exc)[:160])
     note = resume_route.handback_verdict(str(handback), started.timestamp())
     minutes = (datetime.now().astimezone() - started).total_seconds() / 60
     _comment(issue, f"無人修復窗口結束：rc={rc}，{minutes:.0f} 分，handback={note}。"

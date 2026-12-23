@@ -163,7 +163,7 @@ class FakeGitHub:
         if verb == "edit" and "--add-label" in argv:
             row.setdefault("labels", []).append(opt("--add-label"))
         elif verb == "comment":
-            row["comments"].append({"body": opt("--body")})
+            row["comments"].append({"body": opt("--body"), "authorAssociation": "OWNER"})
         elif verb == "edit":
             row["body"] = Path(opt("--body-file")).read_text(encoding="utf-8")
         elif verb == "reopen":

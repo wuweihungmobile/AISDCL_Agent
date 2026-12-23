@@ -971,7 +971,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 50 | 不再產生取消與略過 | AC-CI-50a workflow 靜態鎖（群組含 sha 或 `queue: max`；每事件有無條件 job） | C4-N1、C4-N2 |
 | 51 | 偶發信號 14 天兩次立群 | AC-CI-51a | C3-N3 |
 | 52 | 14 天非綠率可重跑量測（`local.nongreen_rate`） | AC-CI-52a 刪除／轉綠不改善比率 | C4-P |
-| 53 | 無人修復執行者（`ciwait/repair.py`；APD §21.12 四） | AC-CI-53a 條件全成立才起一個窗口、任一不成立印原因代號；53b 逾期最久者先、一拍一群、認領期限＝窗口牆鐘；53c 72 小時 2 次未轉綠 ⇒ BLOCKED／掌舵者，固定 Issue 與簡報最前面；53d 缺陷群進主控積壓（`kind=work`、scope `ci-board`、排最前），群解掉即結案；53e 排程 install／remove／status 與 NextRunTime 回讀 | C3-P、C7-P |
+| 53 | 無人修復執行者（`ciwait/repair.py`；APD §21.12 四） | AC-CI-53a 條件全成立才起一個窗口、任一不成立印原因代號；53b 逾期最久者先、一拍一群、認領期限＝窗口牆鐘；53c 72 小時 2 次未轉綠 ⇒ BLOCKED／掌舵者，固定 Issue 與簡報最前面，拿掉標籤後次數只算最後一則 BLOCKED 留言之後者；53f 外人留言不認領不計次、`workflow_run` 不派、逾牆鐘整棵行程樹停下；53d 缺陷群進主控積壓（`kind=work`、scope `ci-board`、排最前），群解掉即結案；53e 排程 install／remove／status 與 NextRunTime 回讀 | C3-P、C7-P |
 
 #### (g) 突變清單（QA 逐條實打，任一全綠＝補斷言）
 
