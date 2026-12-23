@@ -623,6 +623,8 @@
 
 ### 9.9 紅轉綠（REQ-AP-CI-15～17；只追加；2026-12-17；OI-20261217-016）
 
+> 已被 §9.13 取代（母體、狀態、模組與 CLI）；以下僅為歷史紀錄。
+
 **緣起**：掌舵者原話「若已經修復，重新讓他變綠……重新執行讓他再測試一次，若真的有過就會變綠，以後全部如此辦理」。缺口：`ci_wait` 逾時離場後，OIR CI 項由 ci-sweep 以後代綠結案，原本紅的 run 不重跑，GitHub 歷史永遠留紅（實例：macos-compat-ci run 49914159340、49817134417）。
 
 **REQ**
@@ -659,6 +661,8 @@
 **既知取捨**：真缺陷類重跑對舊程式碼多半仍紅（再燒一輪機器），但這是掌舵者明示的取捨——「重跑後仍紅」本身就是「真的沒修好」的證據，且每 run 只此一次；GitHub 的 run 重跑視窗約 30 天，超窗的 `gh run rerun` 會失敗（rc 1、列 `failed`），故 `--since-days` 預設 14。
 
 ### 9.10 紅轉綠全路徑斷點補齊（REQ-AP-CI-19～22；只追加；2026-12-17；OI-20261217-029）
+
+> 已被 §9.13 取代（母體、狀態、模組與 CLI）；以下僅為歷史紀錄。
 
 **緣起**：掌舵者原話「Github CI 又遇紅, 之前的CI QA修復架構還是有漏洞…必續維持Github CI全部為綠!」。run 50012001015：容量紅即時兩輪後被判 `exhausted` 永久放棄、3 小時無人碰、掌舵者先發現；重跑後彙總仍紅（剖面鍵取執行機平台）。斷點表＝APD §21.13。
 
@@ -706,6 +710,8 @@
 **既知取捨**：退避期間（最長 24h）main 紅仍可能存在，但每 120 分 `ci_red` 叫醒主控一次，不再靜默；退避只套容量類，真缺陷重跑仍只一次（重跑舊碼多半仍紅，持續重跑會掩蓋回歸）。
 ### 9.11 紅燈防範完整架構（REQ-AP-CI-23～27；只追加；2026-12-18；OI-20261218-005／OI-20261217-031／OI-20261218-001）
 
+> 已被 §9.13 取代（母體、狀態、模組與 CLI）；以下僅為歷史紀錄。
+
 **緣起**：掌舵者原話「請全面檢討Github CI遇紅燈的修復流程, 不要讓紅燈都沒人去檢討與修復, 請設計出完整程式架構防範!」。main 三紅（c6aade97、63cb10b1、11755c0b 的 macos-compat-ci）、63cb10b1 agentconsole-ci 偶發無人登記、14 天普查 `uncovered=2 cloud-capacity=0`。生命週期表＝APD §21.14。
 
 **REQ**
@@ -752,6 +758,8 @@
 
 **既知取捨**：預跑閘把 CI 結構變更的合入時間拉長到 GitHub 一輪（macOS 40～70 分，容量紅最長 240 分）——只對結構面差異收這個成本；`workflow_dispatch` 只能指 ref，故改道只做分支頂端，舊紅交給後代（稽核 `superseded`）；`backoff` 有主判準依賴本機痕跡，換機後首輪會判無主直到該機跑一次 `--heal-red`（寧可多叫，不可漏）。
 ### 9.12 紅燈守護上雲（REQ-AP-CI-29～32；只追加；2026-12-22；APD §21.15）
+
+> 已被 §9.13 取代（母體、狀態、模組與 CLI）；以下僅為歷史紀錄。
 
 | REQ | 內容 | AC（`CG`＝`tools/tests/test_ciwait_cloudguard.py`） |
 |---|---|---|
@@ -940,7 +948,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 ```
 
 (b) 末行：`CI_BOARD=<ok|unknown> nongreen=<n> failure=<n> cancelled=<n> skipped=<n> other=<n> triage=<n> rerun=<n> fixing=<n> blocked=<n> fixed=<n> archived=<n> in_flight=<n> overdue=<n> backlog=<n> oldest=<run id|none> at=<ISO>`；`unknown` 時另帶 `reason=`。rc 0＝可信（有非綠也是 0）｜3＝不可信。
-(c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--board-yield`（rc 0；3 讀不到時不取消任何東西）、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到）。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
+(c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--board-yield`（rc 0；3 讀不到時不取消任何東西）、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到）。整合棒增列 `--board-retire <暫存分支>`（先歸缺陷群再刪非綠 run）。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
 (d) 儲存：分支 `ci-board`（孤兒）只含 `board.json`（`schema=1`）。
 
 #### (e) 取代表
