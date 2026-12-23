@@ -1,0 +1,176 @@
+"""CI 非綠看板逐筆判定的行為鎖（REQ-AP-CI-42～44；AC-CI-42a／43a／44b；MU-CI-64、68）。
+
+意圖：每一筆非綠都恰有一個狀態、一個負責者、一個期限；後代提交綠不能讓從沒重跑過的紅消失；等不到
+機器的紅不能停在「處理中」沒人知道。
+"""
+from __future__ import annotations
+
+import itertools
+import sys
+import unittest
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from lib.ciwait.decide import decide, overdue, rerunnable  # noqa: E402
+from lib.ciwait.model import (  # noqa: E402
+    NONGREEN,
+    TERMINAL,
+    Evidence,
+    FixProof,
+    Policy,
+    RunFact,
+    State,
+)
+
+NOW = datetime(2026, 12, 23, 14, 0, tzinfo=UTC)
+P = Policy()
+FIX = FixProof("f" * 40, 99, ("unit",))
+YOUNG, OLD = timedelta(days=2), timedelta(days=40)
+
+
+def fact(conclusion="failure", attempt=1, age=YOUNG, *, status="completed",
+         workflow="root-infra-ci", idle=timedelta(hours=1)):
+    return RunFact(7, attempt, workflow, "p.yml", "push", "main", "a" * 40, status,
+                   conclusion if status == "completed" else "", NOW - age, NOW - idle)
+
+
+def ev(category="regression", **kw):
+    return Evidence(collected=True, category=category, **kw)
+
+
+def judge(run, evidence=Evidence(), prior=None, now=NOW):
+    return decide(run, evidence, P, prior, now)
+
+
+class TransitionTableTest(unittest.TestCase):
+    def check(self, item, state, owner, action):
+        self.assertEqual((item.state, item.owner, item.action), (state, owner, action), item)
+
+    def test_row_0_a_terminal_state_holds_until_the_attempt_changes(self):
+        done = judge(fact(attempt=2), ev(fix=FIX))
+        self.assertIs(done.state, State.FIXED)
+        self.assertIs(judge(fact(attempt=2), Evidence(), done).state, State.FIXED)
+        self.assertIsNot(judge(fact(attempt=3), Evidence(), done).state, State.FIXED)
+        self.assertIs(judge(fact(attempt=3, status="queued"), Evidence(), done).state, State.RERUN)
+
+    def test_row_1_a_rerun_in_flight_waits(self):
+        self.check(judge(fact(status="in_progress", attempt=2)), State.RERUN, "guard", "")
+
+    def test_row_2_never_rerun_means_rerun_even_with_a_green_descendant(self):
+        """舊機制的病根：後代綠就結案，145 筆紅裡 126 筆從沒重跑過。"""
+        for evidence in (Evidence(), ev(), ev(fix=FIX), ev(fix=FIX, verdict="rooted")):
+            self.check(judge(fact(), evidence), State.RERUN, "guard", "rerun_failed")
+        for whole in ("cancelled", "startup_failure", "stale"):
+            self.check(judge(fact(whole)), State.RERUN, "guard", "rerun_all")
+
+    def test_row_3_transient_backs_off_then_reruns_without_an_attempt_limit(self):
+        early = judge(fact(attempt=2, idle=timedelta(minutes=5)), ev("cloud-capacity"))
+        self.check(early, State.RERUN, "guard", "")
+        self.assertEqual(early.due, NOW + timedelta(minutes=10))
+        for attempt in (2, 6, 49):
+            run = fact("cancelled", attempt, idle=timedelta(hours=13))
+            self.check(judge(run, ev("cloud-capacity")), State.RERUN, "guard", "rerun_all")
+
+    def test_row_3_macos_without_machines_is_rerouted_once_per_attempt(self):
+        run = fact(attempt=3, workflow="macos-compat-ci", idle=timedelta(hours=2))
+        starved = ev("cloud-capacity", capacity_streak=2, branch_tip=True)
+        first = judge(run, starved)
+        self.check(first, State.RERUN, "guard", "reroute")
+        self.check(judge(run, starved, first), State.RERUN, "guard", "rerun_failed")
+        self.check(judge(replace(run, attempt=4), starved, first), State.RERUN, "guard", "reroute")
+        for other in (replace(starved, branch_tip=False), replace(starved, capacity_streak=1),
+                      replace(starved, category="external")):
+            self.assertEqual(judge(run, other).action, "rerun_failed")
+
+    def test_row_4_red_again_is_fixed_only_with_proof_else_someone_fixes_it(self):
+        self.check(judge(fact(attempt=2), ev(fix=FIX)), State.FIXED, "", "")
+        self.check(judge(fact(attempt=2), ev()), State.FIXING, "master", "open_group")
+        self.check(judge(fact(attempt=2), ev(issue=31)), State.FIXING, "issue#31", "")
+
+    def test_rows_5_to_9_when_github_refuses_reruns(self):
+        self.check(judge(fact(age=OLD), ev(verdict="rooted")), State.ARCHIVED, "", "")
+        self.check(judge(fact("skipped"), ev(fix=FIX)), State.FIXED, "", "")
+        for verdict in ("bypassed", "open"):
+            self.check(judge(fact(age=OLD), ev(verdict=verdict, issue=5)),
+                       State.FIXING, "issue#5", "")
+        self.check(judge(fact(attempt=2, age=OLD), ev(fix=FIX)), State.FIXED, "", "")
+        self.check(judge(fact(attempt=9, age=OLD), ev("cloud-capacity")),
+                   State.BLOCKED, "helmsman", "")
+        self.check(judge(fact("action_required")), State.BLOCKED, "helmsman", "")
+        self.check(judge(fact(age=OLD)), State.TRIAGE, "master", "")
+        self.check(judge(fact(age=OLD), ev()), State.TRIAGE, "master", "open_group")
+
+    def test_an_old_red_with_only_a_green_descendant_is_not_closed(self):
+        """從沒重跑、也沒人判定根治：後代綠不足以結案。"""
+        self.assertIs(judge(fact(age=OLD), ev(fix=FIX)).state, State.TRIAGE)
+
+
+class RerunnableTest(unittest.TestCase):
+    def test_github_hard_limits(self):
+        day = timedelta(days=1)
+        self.assertTrue(rerunnable(fact(age=30 * day - timedelta(minutes=1)), P, NOW))
+        self.assertFalse(rerunnable(fact(age=30 * day), P, NOW))
+        self.assertTrue(rerunnable(fact(attempt=49), P, NOW))
+        self.assertFalse(rerunnable(fact(attempt=50), P, NOW))
+        for never in ("skipped", "action_required"):
+            self.assertFalse(rerunnable(fact(never), P, NOW))
+
+
+class EveryRedIsAccountedForTest(unittest.TestCase):
+    def test_any_combination_has_one_state_an_owner_and_a_deadline(self):
+        cats = ("unknown", "regression", "cloud-capacity", "external", "superseded", "cancelled",
+                "time-gate")
+        n = 0
+        for con, att, age, cat, got, fix, verdict, issue in itertools.product(
+                NONGREEN, (1, 2, 50), (YOUNG, OLD), cats, (True, False), (None, FIX),
+                ("", "rooted", "bypassed", "open"), (0, 8)):
+            evidence = Evidence(collected=got, category=cat, fix=fix, verdict=verdict, issue=issue)
+            item = judge(fact(con, att, age), evidence)
+            n += 1
+            self.assertIsInstance(item.state, State)
+            self.assertTrue(item.reason)
+            if item.state in TERMINAL:
+                self.assertEqual((item.owner, item.action, item.due), ("", "", None))
+                self.assertTrue(fix or verdict == "rooted", item)
+            else:
+                self.assertTrue(item.owner and item.due, item)
+        self.assertGreater(n, 5000)
+
+
+class OverdueTest(unittest.TestCase):
+    def test_triage_two_hours_and_everything_three_days(self):
+        triage = judge(fact(age=OLD))
+        self.assertFalse(overdue(triage, NOW + timedelta(hours=2)))
+        self.assertTrue(overdue(triage, NOW + timedelta(hours=2, seconds=1)))
+        fixing = judge(fact(attempt=2), ev())
+        self.assertFalse(overdue(fixing, NOW + timedelta(hours=72)))
+        self.assertTrue(overdue(fixing, NOW + timedelta(hours=72, seconds=1)))
+
+    def test_machines_that_never_come_become_overdue_not_silent(self):
+        """容量恆取消推進 7 天：一直列名、一直有負責者，72 小時後標逾期。"""
+        item, now, attempt = None, NOW, 2
+        while now < NOW + timedelta(days=7):
+            run = replace(fact("cancelled", attempt), updated_at=now - timedelta(hours=1))
+            item = judge(run, ev("cloud-capacity"), item, now)
+            self.assertEqual((item.state, item.owner), (State.RERUN, "guard"))
+            self.assertEqual(overdue(item, now), now > NOW + timedelta(hours=72))
+            attempt += bool(item.action)
+            now += timedelta(hours=6)
+        self.assertEqual(item.first_seen, NOW)
+
+    def test_a_backoff_that_is_due_is_not_overdue_but_a_missed_first_rerun_is(self):
+        self.assertFalse(overdue(judge(fact(attempt=2), ev("external")), NOW))
+        late = judge(fact(age=timedelta(days=26)))
+        self.assertTrue(overdue(late, NOW))
+        self.assertFalse(overdue(judge(fact(age=timedelta(days=24))), NOW))
+
+    def test_terminal_states_are_never_overdue(self):
+        done = judge(fact(age=OLD), ev(verdict="rooted"))
+        self.assertFalse(overdue(done, NOW + timedelta(days=99)))
+
+
+if __name__ == "__main__":
+    unittest.main()
