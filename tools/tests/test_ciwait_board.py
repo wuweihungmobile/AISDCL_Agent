@@ -149,7 +149,9 @@ class FakeGitHub:
             return 0, "", ""
         verb = argv[2]
         if verb == "list":
-            rows = [{k: i[k] for k in ("number", "state", "title")} for i in self.issues]
+            label = argv[argv.index("--label") + 1]
+            rows = [{k: i[k] for k in ("number", "state", "title")} for i in self.issues
+                    if label in i.get("labels", [B.LABEL])]
             return 0, json.dumps(rows), ""
         opt = lambda name: argv[argv.index(name) + 1]  # noqa: E731
         if verb == "create":
@@ -158,7 +160,11 @@ class FakeGitHub:
                                 "body": Path(opt("--body-file")).read_text(encoding="utf-8")})
             return 0, "url", ""
         row = next(i for i in self.issues if i["number"] == int(argv[3]))
-        if verb == "edit":
+        if verb == "edit" and "--add-label" in argv:
+            row.setdefault("labels", []).append(opt("--add-label"))
+        elif verb == "comment":
+            row["comments"].append({"body": opt("--body")})
+        elif verb == "edit":
             row["body"] = Path(opt("--body-file")).read_text(encoding="utf-8")
         elif verb == "reopen":
             row["state"] = "OPEN"

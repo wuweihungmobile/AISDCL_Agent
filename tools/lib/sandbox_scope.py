@@ -75,6 +75,9 @@ SITES: tuple[Site, ...] = (
     # QuotaWall Q3（DES §7.5／§7.6；SE §10.2 第 2、7、8 項）：失敗終局的通知與哨兵接手
     Site("lib.sessionctl.park_announce", "announce", "notify"),
     Site("lib.sessionctl.park_takeover", "on_patrol", "tick"),
+    # CI 缺陷無人修復（REQ-AP-CI-53）：排程登記與起 `claude -p` 前的首判
+    Site("lib.ciwait.repair", "schedule", "register"),
+    Site("lib.ciwait.repair", "_attempt", "headless"),
 )
 
 

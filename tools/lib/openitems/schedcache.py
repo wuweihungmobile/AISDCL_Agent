@@ -53,7 +53,8 @@ class WindowsBackend:
     name = "schtasks"
 
     def register(self, task: str, at: datetime, argv: list[str], cwd: str, *,
-                 expire_at: datetime | None = None) -> str | None:
+                 expire_at: datetime | None = None,
+                 repeat_minutes: int | None = None) -> str | None:
         pl = planner()
         q = pl._ps_single_quote
         # 沙盒目標的 OS 自毀（DES S3、§5.4）：EndBoundary＋DeleteExpiredTaskAfter；正式目標兩段皆空
@@ -65,18 +66,25 @@ class WindowsBackend:
         python = q(win_spawn.repo_quiet_python())  # 單一載具：repo .venv（OI-20261129-001）
         argument = " ".join(f'"{a}"' for a in argv[1:])
         stamp = at.astimezone().strftime("%Y-%m-%dT%H:%M:%S")  # 排程器吃本地 naive 時刻
+        repeat, grant = "", ""
+        if repeat_minutes:  # 週期工作（CI 修復派工）：補本人 DACL，非提權下仍刪得掉
+            import sched_acl  # noqa: PLC0415 — 頂層名（同上）
+
+            repeat = f" -RepetitionInterval (New-TimeSpan -Minutes {int(repeat_minutes)})"
+            grant = sched_acl.grant_owner_ps(q(task))
         script = (
             "$ErrorActionPreference = 'Stop'\n"
             f"$action = New-ScheduledTaskAction -Execute '{python}'-Argument '{q(argument)}' "
             f"-WorkingDirectory '{q(cwd)}'\n"
-            f"$trigger = New-ScheduledTaskTrigger -Once -At ([datetime]'{stamp}')\n{end_trigger}"
+            f"$trigger = New-ScheduledTaskTrigger -Once -At ([datetime]'{stamp}'){repeat}\n"
+            f"{end_trigger}"
             f"$settings = {pl._SCHTASKS_SETTINGS}\n{end_settings}"
             f"$principal = {pl._SCHTASKS_PRINCIPAL}\n"
             f"$common = @{{TaskName='{q(task)}'; Action=$action; Trigger=$trigger; "
             "Settings=$settings; Force=$true}\n"
             "try { Register-ScheduledTask @common -Principal $principal -EA Stop | Out-Null }\n"
             "catch { Register-ScheduledTask @common | Out-Null }\n"
-            f"{pl._EVIDENCE_TEMPLATE.format(task=q(task))}\n")
+            f"{grant}{pl._EVIDENCE_TEMPLATE.format(task=q(task))}\n")
         proc = pl.run_powershell(script)
         moment = pl.next_run_time(proc.stdout or "")
         return moment if proc.returncode == 0 and moment else None
@@ -123,21 +131,24 @@ class LaunchdBackend:
         return p.returncode, (p.stdout or "") + (p.stderr or "")
 
     def register(self, task: str, at: datetime, argv: list[str], cwd: str, *,
-                 expire_at: datetime | None = None) -> str | None:
+                 expire_at: datetime | None = None,
+                 repeat_minutes: int | None = None) -> str | None:
         # launchd 無 EndBoundary 對等物，`expire_at` 刻意忽略（DES 誠實劃界：靠 L1 首判＋L2 清掃）
         local = at.astimezone()
         items = "".join(f"<string>{a}</string>" for a in argv)
+        when = (f"<key>StartInterval</key><integer>{int(repeat_minutes) * 60}</integer>"
+                if repeat_minutes else
+                "<key>StartCalendarInterval</key><dict>"
+                f"<key>Month</key><integer>{local.month}</integer>"
+                f"<key>Day</key><integer>{local.day}</integer>"
+                f"<key>Hour</key><integer>{local.hour}</integer>"
+                f"<key>Minute</key><integer>{local.minute}</integer></dict>")
         plist = (
             '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
             f"<key>Label</key><string>{task}</string>"
             f"<key>ProgramArguments</key><array>{items}</array>"
             f"<key>WorkingDirectory</key><string>{cwd}</string>"
-            "<key>StartCalendarInterval</key><dict>"
-            f"<key>Month</key><integer>{local.month}</integer>"
-            f"<key>Day</key><integer>{local.day}</integer>"
-            f"<key>Hour</key><integer>{local.hour}</integer>"
-            f"<key>Minute</key><integer>{local.minute}"
-            "</integer></dict></dict></plist>")
+            f"{when}</dict></plist>")
         path = self._plist(task)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(plist, encoding="utf-8")

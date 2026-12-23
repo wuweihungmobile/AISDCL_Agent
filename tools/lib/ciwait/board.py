@@ -21,7 +21,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 
 from . import decide
@@ -42,6 +42,8 @@ SCHEMA = 1
 BRANCH, FILE, LABEL = "ci-board", "board.json", "ci-board"
 TITLE = "CI 非綠看板"
 BODY_MAX = 60_000
+#: 無人修復 2 次仍未轉綠的缺陷群 Issue 標籤（`repair` 掛；掌舵者拿掉即重試）。
+BLOCKED_LABEL = "ci-repair-blocked"
 _REPO_API = "repos/{owner}/{repo}/git"
 #: runner → 它最近一次讀到（或寫出）的看板提交；None＝讀到「還沒有分支」。
 _BASE: dict[Runner, str | None] = {}
@@ -223,6 +225,28 @@ def _counts(board: Board, now: datetime) -> dict[str, int]:
             "backlog": sum(1 for i in board.items if i.backlog)}
 
 
+def blocked_issues(run: Runner) -> list[int]:
+    """掛著 `BLOCKED_LABEL` 的開啟中缺陷群；讀不到 raise `ReadError`（不當成沒有）。"""
+    rows = _get(["gh", "issue", "list", "--label", BLOCKED_LABEL, "--state", "open", "--limit",
+                 "100", "--json", "number"], run)
+    try:
+        return sorted(int(r["number"]) for r in rows)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ReadError(f"{BLOCKED_LABEL} 清單讀不懂：{type(exc).__name__}") from exc
+
+
+def apply_blocked(board: Board, blocked: list[int]) -> Board:
+    """投影：修復失敗群的未終態成員顯示為 BLOCKED、負責者掌舵者（母體與結論計數不變）。"""
+    hit = set(blocked)
+    items = [replace(i, state=State.BLOCKED, owner="helmsman", reason="repair_failed")
+             if i.evidence.issue in hit and i.state not in TERMINAL else i for i in board.items]
+    return replace(board, items=items)
+
+
+def blocked_banner(blocked: list[int]) -> str:
+    return ("🔴 CI 修復失敗待掌舵者：" + "、".join(f"#{n}" for n in blocked)) if blocked else ""
+
+
 def summary_line(board: Board, now: datetime) -> str:
     """簡報、CLI、Issue 共用的唯一一行（TCS §9.13 (b)）。"""
     old = _oldest(board)
@@ -263,13 +287,16 @@ def _row(item: Item, now: datetime) -> str:
             f" | {_safe(run.workflow)} | {_safe(run.branch)} | {_safe(item.reason)} |")
 
 
-def render_issue(board: Board, now: datetime) -> str:
+def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) -> str:
+    board = apply_blocked(board, blocked or [])
     counts, old = _counts(board, now), _oldest(board)
     at = board.generated_at.isoformat(timespec="seconds")
     open_ = sorted((i for i in board.items if i.state not in TERMINAL),
                    key=lambda i: (not decide.overdue(i, now), i.run.created_at))
     owners = Counter(i.owner for i in open_)
     head = ["<!-- ci-board -->"]
+    if blocked:
+        head.append(f"> {blocked_banner(blocked)}（無人修復 2 次仍未轉綠）\n")
     if not board.trust.ok:
         head.append(f"> ⚠️ **數字不可信**：{_safe(board.trust.reason, 500)}\n"
                     f"> 以下是上一份清單（時間 {at}），不代表現況。\n")
@@ -305,7 +332,7 @@ def sync_issue(board: Board, *, run: Runner, now: datetime,
         rows = _get(["gh", "issue", "list", "--label", LABEL, "--state", "all", "--limit", "50",
                      "--json", "number,state,title"], run)
         mine = sorted((r for r in rows if r["title"] == TITLE), key=lambda r: r["number"])
-        with _file(render_issue(board, now)) as body:
+        with _file(render_issue(board, now, blocked_issues(run))) as body:
             if not mine:
                 _call(["gh", "label", "create", LABEL, "--force", "--color", "B60205",
                        "--description", "CI 非綠看板（常開）"], run)

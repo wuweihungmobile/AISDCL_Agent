@@ -20,6 +20,9 @@ from . import fold as oi_fold
 from . import gate
 from . import ledger as oi_ledger
 
+#: CI 缺陷群積壓項的 scope（`ciwait/local.py::SCOPE`；套件間不互相 import，測試鎖相等）。
+CI_SCOPE = "ci-board"
+
 
 @dataclass(frozen=True)
 class Item:
@@ -66,7 +69,7 @@ def actionable(state: gate.State | None, sid: str, now: datetime,
         return []
     rows = [i for i in state.work
             if not _snoozed(i, now) and not _claimed_by_other(i, sid, now, claim_alive)]
-    rows.sort(key=lambda i: (i["opened"], i["id"]))
+    rows.sort(key=lambda i: (i.get("scope") != CI_SCOPE, i["opened"], i["id"]))  # CI 類先做
     return [Item(i["id"], i["title"], i["source"], i["opened"], _ci_view(i)) for i in rows]
 
 

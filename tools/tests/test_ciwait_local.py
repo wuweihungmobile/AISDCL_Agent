@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -185,7 +185,7 @@ class _Oir:
     """openitems CLI 的替身。"""
 
     def __init__(self, gh, rows=()):
-        self.gh, self.rows, self.verbs, self.drive_rc = gh, list(rows), [], 0
+        self.gh, self.rows, self.verbs, self.open_rc = gh, list(rows), [], 0
 
     def __call__(self, argv):
         if argv[0] == "gh":
@@ -195,24 +195,26 @@ class _Oir:
         if verb == "list":
             return 0, json.dumps(self.rows, indent=1) + "\nOPENITEMS_LIST=n=1\n", ""
         if verb == "open":
+            if self.open_rc:
+                return self.open_rc, "", "boom"
             n = len(self.rows) + 1
-            self.rows.append({"id": f"OI-{n}", "state": "open", "undriven": True,
+            self.rows.append({"id": f"OI-{n}", "state": "queued",
                               "source": argv[argv.index("--source") + 1]})
             return 0, f"open OI-{n}\n", ""
-        if self.drive_rc == 0:
-            for row in self.rows:
-                if row["id"] == argv[5]:
-                    row.update(state="driven", undriven=False)
-        return self.drive_rc, "", "boom"
+        if verb == "close":
+            next(r for r in self.rows if r["id"] == argv[5])["state"] = "closed"
+        return 0, "", ""
 
 
 class TestDispatch(_Env):
-    def gh(self, *comments, number=1):
-        gh = FakeGitHub()
-        gh.issues = [{"number": n, "state": "OPEN", "title": "g", "comments": []}
-                     for n in range(1, number + 1)]
-        gh.issues[0]["comments"] = [{"body": c} for c in comments]
-        return gh
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+
+        def fake_attempt(board, *, run, now, deps):
+            self.asked.append(deps)
+            return L.repair.Outcome("interactive_active")
+        self.patch(L.repair, "attempt", fake_attempt)
 
     def fixing(self, rid=1, issue=1, first_h=3.0):
         return item(rid, state=State.FIXING, owner=f"issue#{issue}", issue=issue,
@@ -221,83 +223,66 @@ class TestDispatch(_Env):
     def go(self, items, oir, now=NOW, **kw):
         return L.dispatch(board(items, **kw), root=self.tmp, run=oir, now=now)
 
-    def claim(self, hours):
-        return f"ci-claim: sid:abc until {(NOW + timedelta(hours=hours)).isoformat()}"
-
-    def test_unclaimed_group_is_opened_once_per_issue_and_driven(self):
-        oir = _Oir(self.gh(number=2))
+    def test_each_group_enters_backlog_once_as_ci_work(self):
+        """REQ-AP-CI-53 第 7 點：有人在線時缺陷群要進得了主控積壓（kind=work、CI 類）。"""
+        oir = _Oir(FakeGitHub())
         items = [self.fixing(1), self.fixing(2), self.fixing(3, issue=2)]
         self.assertEqual(self.go(items, oir), ["OI-1", "OI-2"])
         self.assertEqual(self.go(items, oir), [], "冪等鍵＝Issue 編號")
-        opened = [v for v in oir.verbs if v[0] == "open"]
-        check = json.loads(opened[0][opened[0].index("--check") + 1])
-        self.assertEqual(check, {"argv": ["python", "tools/ci_wait.py", "--group-status", "1"],
-                                 "pass": "rc0"})
-        self.assertEqual(opened[0][opened[0].index("--kind") + 1], "auto")
-        self.assertEqual([v[1] for v in oir.verbs if v[0] == "drive"], ["OI-1", "OI-2"])
-
-    def test_live_claim_blocks_expired_claim_does_not(self):
-        """MU-CI-72／AC-CI-46b：有效認領不派；過期即視為無人。"""
-        oir = _Oir(self.gh(self.claim(1)))
-        self.assertEqual(self.go([self.fixing()], oir), [])
-        self.assertEqual(self.go([self.fixing()], oir, now=NOW + timedelta(hours=2)), ["OI-1"])
-
-    def test_unparsable_claim_is_nobody(self):
-        oir = _Oir(self.gh("ci-claim: me until soon"))
-        self.assertEqual(self.go([self.fixing()], oir), ["OI-1"])
+        opened = [v for v in oir.verbs if v[0] == "open"][0]
+        self.assertEqual(opened[opened.index("--kind") + 1], "work")
+        self.assertEqual(opened[opened.index("--scope") + 1], L.SCOPE)
+        self.assertNotIn("drive", [v[0] for v in oir.verbs])
+        self.assertEqual(len(self.asked), 2, "每趟都要交給修復執行者判定")
+        self.assertIsNone(self.asked[0].claude(), "測試環境的預設接縫不得起真 claude")
 
     def test_young_group_and_non_fixing_wait(self):
-        oir = _Oir(self.gh())
-        items = [self.fixing(first_h=1.5), item(2, state=State.TRIAGE, issue=1),
-                 item(3, state=State.FIXING, issue=0)]
+        oir = _Oir(FakeGitHub())
+        items = [self.fixing(first_h=1.5), item(2, state=State.FIXING, issue=0)]
         self.assertEqual(self.go(items, oir), [])
 
-    def test_opened_but_undriven_is_redriven_escalated_is_left(self):
-        src = L.source_of(1)
-        oir = _Oir(self.gh(), [{"id": "OI-9", "source": src, "state": "open", "undriven": True}])
-        self.assertEqual(self.go([self.fixing()], oir), ["OI-9"])
-        oir.rows[0].update(state="escalated", undriven=False)
-        self.assertEqual(self.go([self.fixing()], oir), [])
+    def test_resolved_group_closes_its_item(self):
+        oir = _Oir(FakeGitHub(), [{"id": "OI-9", "source": L.source_of(7), "state": "queued"}])
+        self.go([item(1, state=State.FIXED, owner="", issue=7)], oir)
+        self.assertEqual(oir.rows[0]["state"], "closed")
+        self.assertEqual([v[0] for v in oir.verbs], ["list", "close"])
 
-    def test_closed_item_with_group_still_fixing_is_reopened(self):
-        src = L.source_of(1)
-        oir = _Oir(self.gh(), [{"id": "OI-9", "source": src, "state": "closed",
-                                "undriven": False}])
-        self.assertEqual(self.go([self.fixing()], oir), ["OI-2"])
+    def test_group_still_open_keeps_its_item(self):
+        oir = _Oir(FakeGitHub(), [{"id": "OI-9", "source": L.source_of(1), "state": "queued"}])
+        self.assertEqual(self.go([self.fixing(first_h=1.0)], oir), [])
+        self.assertEqual(oir.rows[0]["state"], "queued")
 
     def test_failures_are_loud(self):
-        oir = _Oir(self.gh())
+        oir = _Oir(FakeGitHub())
         with self.assertRaises(ReadError):
             self.go([self.fixing()], oir, ok=False)
-        oir.gh.fail = "issue view"
+        self.assertEqual(self.asked, [], "不可信看板不得派修")
+        oir.open_rc = 3
         with self.assertRaises(ReadError):
             self.go([self.fixing()], oir)
-        oir = _Oir(self.gh())
-        oir.drive_rc = 3
-        with self.assertRaises(RuntimeError):
-            self.go([self.fixing()], oir)
 
-    def test_real_openitems_cli_accepts_the_item(self):
-        """真 CLI（沙盒根）收得下這個 open；`drive` 攔掉，不登記排程。"""
+    def test_real_openitems_cli_accepts_work_item_snooze_and_close(self):
+        """真 CLI（沙盒根）收得下 open／snooze／close。"""
         rel = Path("docs/06_quality/OpenItems_Protocol/params.json")
         (self.tmp / rel).parent.mkdir(parents=True)
         shutil.copy(_REPO / rel, self.tmp / rel)
-        gh, driven = self.gh(), []
 
         def run(argv):
             if argv[0] == "gh":
-                return gh(argv)
-            if argv[4] == "drive":
-                driven.append(argv[5])
-                return 0, "", ""
+                return FakeGitHub()(argv)
             p = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace",
                                timeout=120, check=False)
             return p.returncode, p.stdout, p.stderr
         first = self.go([self.fixing()], run)
         self.assertEqual(len(first), 1)
-        self.assertTrue(first[0].startswith("OI-"), first)
-        self.assertEqual(driven, first)
-        self.assertEqual(self.go([self.fixing()], run), first, "仍 undriven ⇒ 重掛同一項、不新開")
+        hide = self.asked[-1].on_start
+        hide(1, datetime.now().astimezone() + timedelta(hours=4))
+        ledger = next(self.tmp.rglob("OpenItems_Event_Ledger.jsonl")).read_text(encoding="utf-8")
+        self.assertIn('"ev": "snooze"', ledger.replace('"ev":"snooze"', '"ev": "snooze"'))
+        self.go([item(1, state=State.FIXED, owner="", issue=1)], run)
+        rows = run([sys.executable, str(_REPO / "tools" / "openitems.py"), "--root",
+                    str(self.tmp), "list", "--json"])[1]
+        self.assertIn('"state": "closed"', rows)
 
 
 if __name__ == "__main__":

@@ -55,7 +55,48 @@ def _usage(message: str) -> int:
     return _USAGE_RC
 
 
+def _board_dispatch(argv: list[str]) -> int:
+    """`--board-dispatch`（每小時排程）與其 `-install`／`-remove`／`-status`（REQ-AP-CI-53）。"""
+    from datetime import datetime  # noqa: PLC0415
+
+    import quota_gate  # noqa: PLC0415 — tools/lib 由 lib.ciwait 套件補進 sys.path
+
+    from lib.ciwait import board, ghio, local, repair  # noqa: PLC0415
+    from lib.ciwait.model import ReadError  # noqa: PLC0415
+    from lib.openitems import schedcache  # noqa: PLC0415
+    from lib.sessionctl import control, crashguard  # noqa: PLC0415
+
+    root = Path(__file__).resolve().parents[1]
+    now = datetime.now().astimezone()
+    verb = argv[0].removeprefix("--board-dispatch").lstrip("-")
+    if verb:
+        rc, line = repair.schedule(verb, schedcache.select_backend(), root, now)
+        print(line)
+        return rc
+
+    def body() -> int:
+        quota_gate.apply_env_defaults(os.environ)  # 主控模型（env.shared）與額度政策
+        deps = repair.default_deps(root, ignore=control.is_supervision_call)
+        try:
+            loaded = board.load(ghio.default_runner)
+            if loaded is None:
+                raise ReadError("看板不存在")
+            local.dispatch(loaded, root=root, run=ghio.default_runner, now=now, deps=deps)
+        except ReadError as exc:
+            out = repair.Outcome("dispatch_failed", detail=str(exc)[:200])
+            repair.log(deps.trace, out, now)
+            print(out.line())
+            return 3
+        return 0
+
+    return crashguard.run("ci-board-dispatch", body)
+
+
 def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args and args[0] in ("--board-dispatch", "--board-dispatch-install",
+                            "--board-dispatch-remove", "--board-dispatch-status"):
+        return _board_dispatch(args)
     ap = _Parser(
         description="等某個提交的 GitHub workflow 全部跑完。結束碼：0 全過｜1 有失敗或取消｜"
                     "2 未完成｜3 查不到 run／查詢持續失敗／SHA 解不出／usage 錯誤。",

@@ -934,7 +934,7 @@ def sync_issue(board: Board, *, run: Runner, now: datetime) -> bool
 def check(run: Runner, now: datetime) -> tuple[int, str]         # 獨立 total_count 比看板；rc 0｜1｜3
 def brief_line(*, now: float | None = None) -> str
 def gate_reason(now: float, fresh_min: float = 60) -> str
-def dispatch(board: Board, *, root: Path, run: Runner, now: datetime) -> list[str]
+def dispatch(board: Board, *, root: Path, run: Runner, now: datetime, deps: repair.Deps | None = None) -> list[str]
 # tick.py（整合棒）
 def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 ```
@@ -970,11 +970,14 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 49 | 守護可重入、早退、接力不堆積、看板樂觀鎖 | AC-CI-49a | C5-P |
 | 50 | 不再產生取消與略過 | AC-CI-50a workflow 靜態鎖（群組含 sha 或 `queue: max`；每事件有無條件 job） | C4-N1、C4-N2 |
 | 51 | 偶發信號 14 天兩次立群 | AC-CI-51a | C3-N3 |
-| 52 | 14 天非綠率可重跑量測 | AC-CI-52a 刪除／轉綠不改善比率 | C4-P |
+| 52 | 14 天非綠率可重跑量測（`local.nongreen_rate`） | AC-CI-52a 刪除／轉綠不改善比率 | C4-P |
+| 53 | 無人修復執行者（`ciwait/repair.py`；APD §21.12 四） | AC-CI-53a 條件全成立才起一個窗口、任一不成立印原因代號；53b 逾期最久者先、一拍一群、認領期限＝窗口牆鐘；53c 72 小時 2 次未轉綠 ⇒ BLOCKED／掌舵者，固定 Issue 與簡報最前面；53d 缺陷群進主控積壓（`kind=work`、scope `ci-board`、排最前），群解掉即結案；53e 排程 install／remove／status 與 NextRunTime 回讀 | C3-P、C7-P |
 
 #### (g) 突變清單（QA 逐條實打，任一全綠＝補斷言）
 
 MU-CI-60 母體拿掉 cancelled；61 拿掉 skipped；62 只收 main；63 加 14 天窗；64 後代綠即終態；65 讀失敗回空清單；66 對帳恆 ok；67 count 上限不分窗；68 期限設無限；69 刪除不留紀錄；70 BLOCKED 不計入總數；71 忙碌 workflow 照重跑；72 認領永不過期；73 macOS 優先序反轉或 `yield_low` 取消高優先者。
+
+MU-CI-74 有互動視窗仍起窗；75 額度非 CONTINUE 仍起窗；76 同時起兩個窗口；77 認領過期不重派；78 失敗次數不計（永不 BLOCKED）；79 不可信看板仍派修。
 
 #### (h) E2E
 
@@ -986,6 +989,14 @@ MU-CI-60 母體拿掉 cancelled；61 拿掉 skipped；62 只收 main；63 加 14
 | E2E-CI-33 | 30 秒內連推 3 次：cancelled 0、skipped 0 | C4-N2 |
 | E2E-CI-34 | 停用守護超過寬限：本機出聲 | C5-P |
 | E2E-CI-35 | 突變全打 | C7-N2 |
+| E2E-CI-36 | 真造一個小缺陷，由無人窗口修到轉綠，全程無人工（步驟見下） | C3-P、C7-P |
+
+E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、雲端看板 `trust.ok`）：
+1. 在暫存分支推一支必敗的小測試（`tools/tests/test_e2e_ci36_probe.py`，一行錯斷言），等看板出缺陷群並超過 2 小時。
+2. `python tools/ci_wait.py --board-dispatch-install`，貼回讀的 `next=`（NextRunTime 值）。
+3. 關閉或閒置所有互動視窗超過 2 小時；不得設 `AUTOSDD_TRACE_DIR`（預設接縫在測試環境拒起真 claude）。
+4. 通過判準（全部）：痕跡 `ci_repair_log.jsonl` 出現 `spawned`；該群 Issue 有 `ci-claim`、`ci-repair-attempt`、結束留言；修復提交在 GitHub 上原測試轉綠；看板該群到終態；`ci_repair/<issue>-*/handback.md` 四節齊。
+5. 收尾：`--board-dispatch-remove`、刪探針分支（限自造）。
 
 #### (i) 實作切分（P1～P4 可平行、檔案不重疊；整合棒序列）
 

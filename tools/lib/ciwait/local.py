@@ -3,8 +3,8 @@
 本機是雲端守護之外的第二來源：`check` 自己查 GitHub 的逐結論計數比看板，不信看板自報的數字。
 簡報與 Stop 閘只讀 `check` 寫下的快取（零 gh 呼叫），過期時背景起一支 `ci_wait --board-check`。
 
-派修只做「開 OIR `kind=auto` 項並掛驅動器」，冪等鍵＝缺陷群 Issue 編號。**這一步本身不會有人
-改程式**：驅動器預設只重跑 check 指令（`openitems/driver_run.py`），真正動手的執行者由整合棒接。
+派修做兩件事（REQ-AP-CI-53）：①缺陷群進主控積壓（OIR `kind=work`、scope `ci-board`，冪等鍵＝
+缺陷群 Issue 編號；群解掉就結案）；②沒有互動視窗時由 `repair.attempt` 起一個無人修復窗口。
 """
 
 from __future__ import annotations
@@ -20,20 +20,20 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import board as board_mod
-from . import decide, population
+from . import decide, population, repair
 from .ghio import Runner, parse_ts
-from .model import Board, Item, Policy, ReadError, State
+from .model import TERMINAL, Board, Item, Policy, ReadError
 
 CACHE_FILE, MARK_FILE, LOG_FILE = "ci_board_cache.json", "ci_board.spawned", "ci_board_check.log"
 STALE_HOURS = 6
 CACHE_FRESH_MIN = 60
 SPAWN_GAP_MIN = 10
 _TOOLS = Path(__file__).resolve().parents[2]
-_CLAIM = re.compile(r"ci-claim:\s*\S+\s+until\s+(\S+)")
 _DONE_STATES = ("closed", "retired")
 BY = "driver:ci-board"
+SCOPE = "ci-board"  # `openitems.backlog` 依它把 CI 項排在其他積壓之前
 #: OIR `source` 須落在收件白名單（已立案文件座標）；`#` 之後是冪等鍵。
-_SOURCE = "docs/02_architecture/Autopilot_Pipeline_Design.md#ci-board-issue-"
+_SOURCE_PREFIX = "docs/02_architecture/Autopilot_Pipeline_Design.md#ci-board-issue-"
 
 
 # ---------------------------------------------------------------- 快取
@@ -116,8 +116,13 @@ def check(run: Runner, now: datetime) -> tuple[int, str]:
         rc, line = 3, f"CI_BOARD_CHECK=unknown reason=讀不到：{' '.join(str(exc).split())}"
     seen: dict[str, object] = {}
     if board is not None:
+        try:
+            seen["blocked"] = board_mod.blocked_issues(run)
+        except ReadError as exc:  # 讀不到保留上一份清單（_write_cache 只覆寫有給的鍵）
+            print(f"BLOCKED 標籤讀不到：{exc}", file=sys.stderr)
+        board = board_mod.apply_blocked(board, list(seen.get("blocked") or []))
         late = [i for i in board.items if _gate_item(i, now)]
-        seen = {"summary": board_mod.summary_line(board, now),
+        seen |= {"summary": board_mod.summary_line(board, now),
                 "generated_at": board.generated_at.isoformat(), "master_overdue": len(late),
                 "master_ids": [i.run.id for i in late[:5]]}
     _write_cache(at=now.timestamp(), rc=rc, check=line, **seen)
@@ -173,7 +178,8 @@ def brief_line(*, now: float | None = None) -> str:
         notes.append(f"⚠️ 最近一次讀不到或不可信，數字是上一份：{cache.get('check')}")
     if age_min > CACHE_FRESH_MIN:
         notes.append(f"（{age_min:.0f} 分前讀到）")
-    return "；".join([line, *notes])
+    banner = board_mod.blocked_banner(list(cache.get("blocked") or []))
+    return "；".join([x for x in (banner, line, *notes) if x])
 
 
 def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN) -> str:
@@ -196,24 +202,7 @@ def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN) -> str:
 
 # ---------------------------------------------------------------- 派修
 def source_of(issue: int) -> str:
-    return f"{_SOURCE}{issue}"
-
-
-def _claimed(issue: int, run: Runner, now: datetime) -> bool:
-    """Issue 上有未過期的 `ci-claim: <誰> until <時刻>` 留言；時刻解不出＝沒人。"""
-    try:
-        rc, out, err = run(["gh", "issue", "view", str(issue), "--json", "state,comments"])
-        if rc != 0:
-            raise ReadError(f"issue #{issue} 讀不到：{err.strip()[:160]}")
-        bodies = [str(c["body"]) for c in json.loads(out)["comments"]]
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
-        raise ReadError(f"issue #{issue} 讀不到：{type(exc).__name__}") from exc
-    for body in bodies:
-        for raw in _CLAIM.findall(body):
-            until = parse_ts(raw)
-            if until is not None and until.tzinfo is not None and until > now:
-                return True
-    return False
+    return f"{_SOURCE_PREFIX}{issue}"
 
 
 def _oir(args: list[str], root: Path, run: Runner) -> str:
@@ -239,48 +228,97 @@ def _oir_rows(root: Path, run: Runner) -> list[dict]:
 
 def _open(issue: int, members: list[Item], root: Path, run: Runner) -> str:
     group = next((i.evidence.group for i in members if i.evidence.group), "") or "未命名群"
-    check = {"argv": ["python", "tools/ci_wait.py", "--group-status", str(issue)],
-             "pass": "rc0"}
-    out = _oir(["open", "--kind", "auto", "--title", f"CI 缺陷群 #{issue} 修復：{group[:120]}",
-                "--source", source_of(issue), "--scope", "ci-board", "--by", BY,
-                "--check", json.dumps(check)], root, run)
+    out = _oir(["open", "--kind", "work", "--title", f"CI 缺陷群 #{issue} 修復：{group[:120]}",
+                "--source", source_of(issue), "--scope", SCOPE, "--by", BY], root, run)
     hit = re.search(r"^open (\S+)$", out, re.MULTILINE)
     if not hit:
         raise ReadError(f"openitems open 沒回 id：{out.strip()[-120:]}")
     return hit.group(1)
 
 
-def dispatch(board: Board, *, root: Path, run: Runner, now: datetime) -> list[str]:
-    """超過分流時限、沒有有效認領的 FIXING 群開項並掛驅動器；回本次新開或重掛的 OIR id。
-    個別群失敗不擋其他群，最後一併 raise。"""
-    if not board.trust.ok:
-        raise ReadError(f"看板不可信，不派修：{board.trust.reason}")
-    groups: dict[int, list[Item]] = {}
-    for item in board.items:
-        if item.state is State.FIXING and item.evidence.issue:
-            groups.setdefault(item.evidence.issue, []).append(item)
+def _live_rows(rows: list[dict]) -> dict[str, str]:
+    """`source → id`（本機制開的、未結案的積壓項）。"""
+    return {str(r.get("source")): r["id"] for r in rows
+            if r.get("state") not in _DONE_STATES
+            and str(r.get("source")).startswith(_SOURCE_PREFIX)}
+
+
+def _sync_backlog(board: Board, root: Path, run: Runner, now: datetime,
+                  errors: list[str]) -> tuple[list[str], dict[str, str]]:
+    """缺陷群 ↔ 積壓項：有群沒項就開、群沒有未終態成員就結案。回 `(新開 id, source→id)`。"""
+    due = dict(repair.candidates(board, now))
+    open_issues = {i.evidence.issue for i in board.items if i.state not in TERMINAL}
     wait = timedelta(hours=Policy().triage_hours)
-    due = {n: m for n, m in groups.items() if now - min(i.first_seen for i in m) > wait}
-    if not due:
-        return []
-    rows = _oir_rows(root, run)
-    done, errors = [], []
+    due = {n: m for n, m in due.items() if now - min(i.first_seen for i in m) > wait}
+    live = _live_rows(_oir_rows(root, run))
+    opened: list[str] = []
     for issue, members in sorted(due.items()):
+        if source_of(issue) in live:
+            continue
         try:
-            if _claimed(issue, run, now):
-                continue
-            live = [r for r in rows if r.get("source") == source_of(issue)
-                    and r.get("state") not in _DONE_STATES]
-            if not live:
-                item_id = _open(issue, members, root, run)
-            elif live[0].get("undriven") and live[0].get("state") != "escalated":
-                item_id = live[0]["id"]  # 上次開了但沒掛上驅動器
-            else:
-                continue  # 有驅動器在跑，或已升級給人
-            _oir(["drive", item_id, "--by", BY], root, run)
-            done.append(item_id)
+            live[source_of(issue)] = _open(issue, members, root, run)
+            opened.append(live[source_of(issue)])
         except ReadError as exc:
             errors.append(f"#{issue} {exc}")
+    for source, item_id in list(live.items()):
+        issue = source.removeprefix(_SOURCE_PREFIX)
+        if issue.isdigit() and int(issue) not in open_issues:
+            try:
+                _oir(["close", item_id, "--by", BY, "--evidence",
+                      f"看板：缺陷群 #{issue} 已無未終態成員"], root, run)
+                del live[source]
+            except ReadError as exc:
+                errors.append(f"#{issue} {exc}")
+    return opened, live
+
+
+def dispatch(board: Board, *, root: Path, run: Runner, now: datetime,
+             deps: repair.Deps | None = None) -> list[str]:
+    """缺陷群進主控積壓，再交 `repair.attempt` 判要不要起無人修復窗口；回本次新開的 OIR id。
+    個別群失敗不擋其他群與修復，最後一併 raise。"""
+    if not board.trust.ok:
+        raise ReadError(f"看板不可信，不派修：{board.trust.reason}")
+    errors: list[str] = []
+    opened, live = _sync_backlog(board, root, run, now, errors)
+    if deps is None:
+        deps = repair.default_deps(root)
+        if not _may_spawn():  # 測試／CI：預設接縫不得起真的無人代理
+            deps.claude = lambda: None
+
+    def hide_from_backlog(issue: int, until: datetime) -> None:
+        item_id = live.get(source_of(issue))
+        if item_id:
+            try:
+                _oir(["snooze", item_id, "--by", BY, "--until",
+                      until.isoformat(timespec="seconds"), "--why", "無人修復窗口進行中"],
+                     root, run)
+            except ReadError as exc:
+                print(f"積壓項暫緩失敗：{exc}", file=sys.stderr)
+
+    deps.on_start = hide_from_backlog
+    print(repair.attempt(board, run=run, now=now, deps=deps).line())
     if errors:
-        raise ReadError(f"派修未完成（已派 {done}）：{'；'.join(errors)}")
-    return done
+        raise ReadError(f"積壓同步未完成（已開 {opened}）：{'；'.join(errors)}")
+    return opened
+
+
+# ---------------------------------------------------------------- 量測
+def nongreen_rate(items: list[Item], resolved: list[dict], signals: list[dict], *,
+                  total_runs: int, since_id: int) -> dict:
+    """14 天非綠率（REQ-AP-CI-52）：窗內「曾經非綠」的 run／窗內建立的全部 run。
+
+    `since_id`＝窗內建立的最小 run id（id 隨建立序遞增）、`total_runs`＝GitHub 清單上窗內建立的
+    run 數。分子取 items∪resolved∪signals 的 run id，所以轉綠與刪除不會讓比率變好看；已刪除者
+    清單上查不到，分母補回。failure／cancelled 只能從仍在母體的 items 分列。"""
+    inside = {i.run.id: i.run.conclusion for i in items
+              if i.run.status == "completed" and i.run.id >= since_id}
+    gone = [r for r in resolved if int(r["id"]) >= since_id]
+    ever = set(inside) | {int(r["id"]) for r in gone} | {
+        int(s["run"]) for s in signals if int(s["run"]) >= since_id}
+    total = total_runs + len({int(r["id"]) for r in gone if r.get("how") == "deleted"})
+    if total <= 0 or len(ever) > total:
+        raise ReadError(f"分母不成立：total={total} 非綠={len(ever)}")
+    tally = Counter(inside.values())
+    return {"rate": len(ever) / total, "nongreen": len(ever), "total": total,
+            "failure": tally["failure"], "cancelled": tally["cancelled"],
+            "target_met": len(ever) / total < 0.03}

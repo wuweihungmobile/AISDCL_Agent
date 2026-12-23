@@ -28,6 +28,7 @@ ENTRIES = {
     "resume-tick": ("session_resume_planner.py", "--resume-tick"),
     "park-fire": ("sessionctl.py", "--fire"),
     "oldwin-job": ("sessionctl.py", "--retry"),
+    "ci-board-dispatch": ("ci_wait.py", "--board-dispatch"),
 }
 _PARK_ENTRIES = ("park-fire", "oldwin-job")
 _REPO = Path(__file__).resolve().parents[3]
