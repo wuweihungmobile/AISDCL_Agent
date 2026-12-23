@@ -13,7 +13,8 @@ import types
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .. import coverage_ledger as cl
+from lib import rv_coverage_ledger as cl
+
 from .. import coverage_sources as src
 from ..sandbox import REPO
 from . import CaseContext, case
@@ -145,7 +146,7 @@ _OBSERVE_DUE = {"RV-OB4": "2026-12-02", "RV-OB5": "2026-11-30"}
 
 @case("RV-WP42", "workprogress", refs=("E2E-WP-42",))
 def rv_wp42(ctx: CaseContext) -> None:
-    """聚合判讀（唯讀真帳）：RV-LW3／W6／SK1／SK2／K2B／OB4／OB5／KW6／KW7 每案例經 `coverage_ledger.judge`（與覆蓋帳、OI 結案同一判準）
+    """聚合判讀（唯讀真帳）：RV-LW3／W6／SK1／SK2／K2B／OB4／OB5／KW6／KW7 每案例經 `rv_coverage_ledger.judge`（與覆蓋帳、OI 結案同一判準）
     最近一次結果為 PASS；SK1／SK2 秒數 ≥ `MIN_WALL_SECONDS`；OB4／OB5 帳列時間 ≥ due。任一未達即紅（事件未發生就不是通過）。"""
     rows, oir = cl.load_rows(REPO), cl.load_oir(REPO)
     verdicts = {cid: cl.judge(cid, rows, src.case_meta(cid), oir) for cid in _AGGREGATED}

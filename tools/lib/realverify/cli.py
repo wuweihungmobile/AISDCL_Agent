@@ -7,8 +7,11 @@ harness 把背景指令任何非 0 結束都顯示成「failed」，正常判決
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
+
+from lib import rv_case_catalog
 
 from . import leases, leases_discover, snapshot, sweep_legacy
 
@@ -93,4 +96,15 @@ def snapshot_cmd(*, out: str | None, diff: list[str] | None, tokens: str | None)
     for item in shown:
         print(snapshot.fmt(item))
     print(f"SNAPSHOT_DIFF total={len(items)} shown={len(shown)}{' tokens=1' if toks else ''}")
+    return 0
+
+
+def catalog_cmd() -> int:
+    """`catalog`：印全部案例中繼資料的 JSON（末行）；`rv_case_catalog.load` 的資料來源。"""
+    from .cases import discover  # noqa: PLC0415 — 只有本動詞要匯入全部案例模組
+
+    reg = discover()
+    print(json.dumps({cid: {"info": rv_case_catalog.describe_info(c),
+                            "meta": rv_case_catalog.describe_meta(c, reg)}
+                      for cid, c in sorted(reg.items())}))
     return 0

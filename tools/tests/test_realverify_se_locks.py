@@ -856,8 +856,8 @@ class SandboxLayoutTest(unittest.TestCase):
 
 
 class KillTreeApiStaysTest(unittest.TestCase):
-    """`sandbox.kill_tree` 的名稱、所在模組與簽章不變：`openitems/drive.py` 的 console_run
-    依賴它。"""
+    """`kill_tree` 本體在扁平 `proc_tree`（openitems 直接用），
+    `sandbox.kill_tree` 是同一個物件、簽章不變（案例與 driver 沿用）。"""
 
     def test_signature(self):
         import inspect  # noqa: PLC0415
@@ -866,7 +866,7 @@ class KillTreeApiStaysTest(unittest.TestCase):
             list(inspect.signature(sandbox.kill_tree).parameters), ["proc"]
         )
         self.assertEqual(
-            sandbox.kill_tree.__module__, "lib.realverify.sandbox"
+            sandbox.kill_tree.__module__, "lib.proc_tree"
         )
 
 

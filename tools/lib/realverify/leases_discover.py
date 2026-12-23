@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from lib import sandbox_scope
+from lib import claude_session_registry, sandbox_scope
 
 from . import leases, leases_undo, sched
 from .sandbox import slug_of
@@ -120,12 +120,11 @@ def classify_projects(now: datetime, projects: Path, sessions: Path | None,
                       tmp_root: Path) -> list[tuple[Path, bool, str]]:
     """`~/.claude/projects` 下載具相關目錄的判決：`(目錄, 是否刪, 原因)`。沙盒目錄：家目錄（或其 worktree
     外層）仍在 ⇒ 留；`~/.claude/sessions` 有活 cwd 指向 ⇒ 留；否則刪。RVprod：run 帳非存活才刪。"""  # noqa: E501
-    from lib.sessionctl import procstop  # noqa: PLC0415 — lazy：避免載入時的套件相依
     out: list[tuple[Path, bool, str]] = []
     if not projects.is_dir():
         return out
     live_roots = {slug_of(p) for p in tmp_root.glob(f"{SBX}*") if p.is_dir()}
-    cwd_slugs = {slug_of(r["cwd"]) for r in procstop.registry_rows(sessions) if isinstance(r.get("cwd"), str)}  # noqa: E501
+    cwd_slugs = {slug_of(r["cwd"]) for r in claude_session_registry.registry_rows(sessions) if isinstance(r.get("cwd"), str)}  # noqa: E501
     mark = slug_of(SBX)
     for folder in sorted(projects.iterdir()):
         if not folder.is_dir():

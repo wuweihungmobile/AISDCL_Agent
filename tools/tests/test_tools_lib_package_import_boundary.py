@@ -22,10 +22,29 @@ _LIB = _REPO / "tools" / "lib"
 _SSOT = "docs/02_architecture/Root_Layout_and_Module_Placement.md §2 函式庫列"
 _LIB_ROOTS = (("lib",), ("tools", "lib"))
 
-#: 存量違規（檔相對 tools/lib → 被越界 import 的套件）；shrink-only，修掉一條就刪一列。
-_BASELINE: frozenset[tuple[str, str]] = frozenset({
-    ("openitems/drive.py", "realverify"),
-    ("openitems/evidence.py", "realverify"),
+#: 存量違規（檔相對 tools/lib → 被越界 import 的套件）；shrink-only。2026-12-23 歸零
+#: （OI-20261208-018），之後不得加列：新越界不是改碼就是進下面的具名例外並在 SSOT 寫 WHY。
+_BASELINE: frozenset[tuple[str, str]] = frozenset()
+
+#: 具名單向例外的方向（來源路徑前綴 → 套件）；SSOT §2 函式庫列同文。
+#: ① wastecensus → sessionctl（OI-20261208-025 主控代決）：wastecensus 是量測工具，天生要重放
+#:    sessionctl 的判準（REQ-CTL-42：量測必須與實況同一份判準），複製判準會讓量測與實況漂移。
+#: ② realverify/cases → sessionctl／wastecensus／openitems（OI-20261208-018 主控裁決）：真機驗證
+#:    案例是被驗套件的載具，依賴被驗對象是本質；改走複本會讓「驗的不是產品那一份」。
+#:    只准 cases/ 這一層，realverify 載具本體（runner、sandbox、coverage…）不在例外內；
+#:    反向（被驗套件 → realverify）一律不准，否則成環（見 test_package_graph_has_no_cycle）。
+_EXCEPTION_DIRECTIONS: frozenset[tuple[str, str]] = frozenset({
+    ("wastecensus/", "sessionctl"),
+    ("realverify/cases/", "sessionctl"),
+    ("realverify/cases/", "wastecensus"),
+    ("realverify/cases/", "openitems"),
+})
+#: 例外表不是存量債：不隨棘輪消失，但每一列都必須真的存在（過期即紅）。
+_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset({
+    ("wastecensus/boundary_replay.py", "sessionctl"),
+    ("wastecensus/ctl_load.py", "sessionctl"),
+    ("wastecensus/sections_ctl.py", "sessionctl"),
+    ("wastecensus/sections_wall.py", "sessionctl"),
     ("realverify/cases/autoswitch_hand.py", "sessionctl"),
     ("realverify/cases/autoswitch_seal.py", "sessionctl"),
     ("realverify/cases/control.py", "sessionctl"),
@@ -38,23 +57,37 @@ _BASELINE: frozenset[tuple[str, str]] = frozenset({
     ("realverify/cases/sideeffect_lib.py", "sessionctl"),
     ("realverify/cases/wp_e2e_drive.py", "openitems"),
     ("realverify/cases/wp_s4u.py", "openitems"),
-    ("realverify/leases_discover.py", "sessionctl"),
-    ("realverify/s4u_pace_job.py", "openitems"),
-    ("sessionctl/owned.py", "selfimproving"),
 })
 
-#: 具名單向例外（OI-20261208-025 主控代決，SSOT 第 30 行禁令旁同文）。
-#: WHY：wastecensus 是量測工具，天生要重放 sessionctl 的判準（REQ-CTL-42：量測必須與實況
-#: 同一份判準）；複製一份判準會讓量測與實況漂移，扁平化又把整套判準拆散。所以只准這個方向：
-#: wastecensus → sessionctl；反向（sessionctl → wastecensus）與其他套件一律不在例外內。
-#: 例外表不是存量債：不隨棘輪消失，但每一列都必須真的存在（過期即紅）。
-_EXCEPTION_DIRECTION: tuple[str, str] = ("wastecensus", "sessionctl")
-_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset({
-    ("wastecensus/boundary_replay.py", "sessionctl"),
-    ("wastecensus/ctl_load.py", "sessionctl"),
-    ("wastecensus/sections_ctl.py", "sessionctl"),
-    ("wastecensus/sections_wall.py", "sessionctl"),
-})
+
+def _allowed_direction(row: tuple[str, str]) -> bool:
+    return any(row[0].startswith(src) and row[1] == dst for src, dst in _EXCEPTION_DIRECTIONS)
+
+
+def find_cycle(edges: set[tuple[str, str]]) -> list[str]:
+    """套件邊集合裡的一個環（首尾同名的路徑）；無環回空串列。"""
+    graph: dict[str, set[str]] = {}
+    for src, dst in edges:
+        graph.setdefault(src, set()).add(dst)
+    done: set[str] = set()
+
+    def walk(node: str, path: list[str]) -> list[str]:
+        if node in path:
+            return path[path.index(node):] + [node]
+        if node in done:
+            return []
+        for nxt in sorted(graph.get(node, ())):
+            found = walk(nxt, [*path, node])
+            if found:
+                return found
+        done.add(node)
+        return []
+
+    for start in sorted(graph):
+        found = walk(start, [])
+        if found:
+            return found
+    return []
 
 
 def _is_pkg(lib_dir: Path, name: str) -> bool:
@@ -115,12 +148,23 @@ class TestPackageImportBoundary(unittest.TestCase):
         stale = sorted(_BASELINE - scan(_LIB))
         self.assertEqual([], stale, f"已清掉的存量要同 commit 從 _BASELINE 刪列：{stale}")
 
-    def test_exceptions_are_only_the_named_one_way_direction(self) -> None:
-        """例外只准 wastecensus → sessionctl；反向或別的套件對一律不算例外。"""
-        src, dst = _EXCEPTION_DIRECTION
-        wrong = sorted(r for r in _EXCEPTIONS if not (r[0].startswith(src + "/") and r[1] == dst))
-        self.assertEqual([], wrong, f"例外表只准 {src} → {dst}：{wrong}")
+    def test_exceptions_are_only_the_named_one_way_directions(self) -> None:
+        """例外只准落在具名方向；反向或別的套件對一律不算例外。"""
+        wrong = sorted(r for r in _EXCEPTIONS if not _allowed_direction(r))
+        self.assertEqual([], wrong, f"例外表只准 {sorted(_EXCEPTION_DIRECTIONS)}：{wrong}")
         self.assertEqual(set(), _EXCEPTIONS & _BASELINE, "同一列不得同時在例外與存量棘輪")
+
+    def test_reverse_and_non_case_rows_are_not_exceptions(self) -> None:
+        for row in (("sessionctl/x.py", "wastecensus"), ("openitems/drive.py", "realverify"),
+                    ("realverify/runner.py", "openitems"),
+                    ("realverify/cases/x.py", "selfimproving")):
+            self.assertFalse(_allowed_direction(row), row)
+
+    def test_package_graph_has_no_cycle(self) -> None:
+        """例外是單向的：連例外一起算，套件依賴圖不得成環。"""
+        edges = {(f.split("/", 1)[0], t) for f, t in scan(_LIB)}
+        self.assertEqual([], find_cycle(edges))
+        self.assertEqual(["a", "b", "a"], find_cycle({("a", "b"), ("b", "a")}))
 
     def test_exceptions_still_exist(self) -> None:
         stale = sorted(_EXCEPTIONS - scan(_LIB))

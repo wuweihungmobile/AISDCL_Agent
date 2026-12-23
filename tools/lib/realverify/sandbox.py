@@ -17,7 +17,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
 import subprocess
 import sys
@@ -29,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from lib import sandbox_scope
+from lib.proc_tree import kill_tree  # noqa: F401 — 原名重新匯出，案例與 driver 沿用
 
 from . import leases
 
@@ -498,25 +498,6 @@ def _restore_identity(path: Path, identity: bytes | None) -> None:
         return
     try:
         (path / sandbox_scope.IDENTITY_NAME).write_bytes(identity)
-    except OSError:
-        pass
-
-
-def kill_tree(proc: subprocess.Popen) -> None:
-    """連同子行程樹一起砍（只砍我們自己 spawn 的這個 pid 的樹）。Windows 用 `taskkill /T /F`；
-    POSIX 砍行程群組（`driver.run_claude` 以 `start_new_session` 開，群組＝它的樹）。"""
-    if os.name == "nt":
-        subprocess.run(  # noqa: S603
-            ["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True,  # noqa: S607
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
-    else:
-        try:
-            if os.getpgid(proc.pid) == proc.pid:  # 只在它是群組領頭時砍群組（否則會砍到呼叫者）
-                os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
-    try:
-        proc.kill()
     except OSError:
         pass
 

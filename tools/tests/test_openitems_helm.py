@@ -29,7 +29,7 @@ import quota_policy_env  # noqa: E402
 import test_openitems_drive as base  # noqa: E402
 
 from lib.openitems import drive, driver_run, evidence, helm, throttle, verbs  # noqa: E402
-from lib.realverify.coverage_ledger import Row  # noqa: E402
+from lib.rv_coverage_ledger import Row  # noqa: E402
 
 SECRET = "sk-helm-secret-0123456789"  # secret-scan-ok: 假金鑰，測試驗證它不外洩
 

@@ -10,6 +10,8 @@ import re
 import uuid
 from datetime import datetime
 
+from lib.selfimproving_write_surface import LEDGER_REL, PROPOSALS_REL  # noqa: F401 — 原名重新匯出
+
 OBS_ID_RE = re.compile(r"^OBS-SI-\d{3,}$")
 DEF_ID_RE = re.compile(r"^DEF-\d+-\d+$")
 RUN_RE = re.compile(r"^RUN-SI-\d{3,}$")
@@ -23,8 +25,6 @@ KEY_ID_RE = re.compile(r"^[0-9a-f]{8}$")
 ACCOUNT_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _T_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
 
-LEDGER_REL = "docs/06_quality/SelfImproving_Event_Ledger.jsonl"
-PROPOSALS_REL = "docs/06_quality/SelfImproving_Proposals"
 KINDS = (
     "run.open", "run.close", "research.scan", "research.skip", "attr", "attr.confirm",
     "attr.reject", "prop", "card", "dec", "heldout.freeze", "app.sandbox", "app.verify",

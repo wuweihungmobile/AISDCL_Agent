@@ -663,9 +663,11 @@ class SpawnTest(_Base):
                 self.assertIn("工作樹有 1 行未提交變更", err)
 
     def test_def609_ssot_is_the_selfimproving_prefix_tuple(self) -> None:
-        """WHY：SI 自有路徑只准一份（sched.OWN_PREFIXES）；SI 新增寫入面時 spawn 前置自動跟上。"""
+        """WHY：SI 自有路徑只准一份（selfimproving_write_surface）；SI 新增寫入面時前置自動跟上。"""
+        from lib import selfimproving_write_surface  # noqa: PLC0415
         from lib.selfimproving import sched  # noqa: PLC0415
-        with unittest.mock.patch.object(sched, "OWN_PREFIXES", ("zzz/",)):
+        self.assertIs(sched.OWN_PREFIXES, selfimproving_write_surface.OWN_PREFIXES)
+        with unittest.mock.patch.object(selfimproving_write_surface, "OWN_PREFIXES", ("zzz/",)):
             self.assertTrue(handoff._si_owned(" M zzz/x.md"))
             self.assertFalse(
                 handoff._si_owned(" M docs/06_quality/SelfImproving_Event_Ledger.jsonl"))

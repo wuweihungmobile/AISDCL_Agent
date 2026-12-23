@@ -1,7 +1,7 @@
 """結果帳本：每次 run 追加一列到 docs/06_quality/RealVerify_Result_Ledger.md（唯一寫入點）。
 
 第 8 欄「執行案例」（TCS-WorkProgress REQ-WP-99）：本次實際執行的案例 id（依執行順序、逗號分隔），被 `--long`
-篩掉或未執行者以「；略過：id(原因)」標在同欄末尾；判讀規則見 `coverage_ledger.py`。追加後在同一行程內
+篩掉或未執行者以「；略過：id(原因)」標在同欄末尾；判讀規則見 `rv_coverage_ledger.py`。追加後在同一行程內
 重產對照表（REQ-WP-102；不開子行程）。
 """  # noqa: E501
 
@@ -11,7 +11,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .coverage_ledger import seal_of
+from lib.rv_coverage_ledger import seal_of
+
 from .sandbox import REPO
 
 LEDGER = REPO / "docs" / "06_quality" / "RealVerify_Result_Ledger.md"

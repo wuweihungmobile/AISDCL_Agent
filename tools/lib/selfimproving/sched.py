@@ -18,8 +18,12 @@ from pathlib import Path
 from shutil import which as _which
 
 from lib import transcript_activity
+from lib.selfimproving_write_surface import (  # noqa: F401 — 原名重新匯出
+    BACKTEST_PREFIX,
+    OBS_LEDGER_PREFIX,
+    OWN_PREFIXES,
+)
 
-from . import events as si_events
 from . import fold as si_fold
 from . import transcript as si_transcript
 from .git import Git
@@ -28,12 +32,6 @@ ARMED_TASK = "AutoSDD_SI_Patrol"
 NE_PREFIX = "NOT-EVALUABLE："
 EXPORT_ARMED = NE_PREFIX + "export-reads-no-home"
 SOP_REL = "docs/05_development/SelfImproving_Operations_SOP.md"
-OBS_LEDGER_PREFIX = "docs/06_quality/SelfImproving_Observation_Ledger"
-BACKTEST_PREFIX = "docs/06_quality/SelfImproving_Backtest/"  # P6：回測案例檔與結果帳本（SI 自有）
-#: SI 自有寫入面（巡邏與 SI 動詞會自動寫的路徑前綴）。公開 SSOT：sessionctl 的 spawn 前置也據此
-#: 排除巡邏寫入（DEF-200-609），別處不得另抄一份。
-OWN_PREFIXES = (si_events.LEDGER_REL, si_events.PROPOSALS_REL + "/", OBS_LEDGER_PREFIX,
-                "docs/06_quality/SelfImproving_Protocol/research_registry.json", BACKTEST_PREFIX)
 _PS_QUERY = (f"$t = Get-ScheduledTask -TaskName '{ARMED_TASK}' -ErrorAction SilentlyContinue; "
              "if (-not $t) { 'ABSENT'; exit 0 }; $i = $t | Get-ScheduledTaskInfo; "
              "if ($i.NextRunTime) { $i.NextRunTime.ToString('o') } else { 'NONEXT' }")

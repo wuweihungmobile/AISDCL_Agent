@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from lib import git_paths, win_spawn
+from lib import git_paths, rv_case_catalog, win_spawn
+from lib.proc_tree import kill_tree
 
 from . import evidence, requeue, schedcache, throttle
 from . import ledger as oi_ledger
@@ -70,33 +71,18 @@ def case_info(case_id: str | None, registry: dict | None = None) -> CaseInfo:
     if not case_id:
         return CaseInfo()
     if registry is None:
-        from lib.realverify.cases import discover  # noqa: PLC0415 — 匯入全部案例模組，只在需要時付
-        registry = discover()
-    case = registry.get(case_id)
-    if case is None:
+        got = rv_case_catalog.load().get(case_id, {}).get("info")
+    else:
+        case = registry.get(case_id)
+        got = rv_case_catalog.describe_info(case) if case is not None else None
+    if got is None:
         return CaseInfo()
-    mod = sys.modules.get(getattr(case.fn, "__module__", ""))
-    kind = getattr(mod, "KIND", "normal") if mod else "normal"
-    names = ("WALL_SECONDS", "MIN_WALL_SECONDS", "DESIGNED_WAIT_SECONDS")
-    declared = [getattr(mod, k) for k in names
-                if mod and isinstance(getattr(mod, k, None), int)]
-    default = (SOAK_DEFAULT_WALL_MINUTES if kind == "soak"
-              else DEFAULT_WALL_MINUTES["long" if case.long else "normal"])
-    wall = -(-max(declared) // 60) if declared else default
-    return CaseInfo(case.family, bool(case.long), kind, wall,
-                    tuple(getattr(mod, "SOURCES", ()) if mod else ()),
-                    bool(_declared(case.fn, mod, "NEEDS_QUIET_WINDOW")),
-                    bool(_declared(case.fn, mod, "SPENDS_CLAUDE_TOKENS")))
-
-
-def _declared(fn, mod, name: str) -> bool:
-    """延後性質宣告：案例函式屬性優先（同模組案例性質不同時；沿 `__wrapped__` 往內找，因為
-    `sched=True` 會再包一層），其次模組常數，缺＝保守 True。"""
-    while fn is not None:
-        if name in getattr(fn, "__dict__", {}):
-            return vars(fn)[name]
-        fn = getattr(fn, "__wrapped__", None)
-    return getattr(mod, name, True)
+    seconds, long = got["declared_wall_seconds"], got["long"]
+    default = (SOAK_DEFAULT_WALL_MINUTES if got["kind"] == "soak"
+               else DEFAULT_WALL_MINUTES["long" if long else "normal"])
+    return CaseInfo(got["family"], long, got["kind"],
+                    -(-seconds // 60) if seconds else default, tuple(got["sources"]),
+                    got["needs_quiet_window"], got["spends_claude_tokens"])
 
 
 def case_of(item: dict) -> str | None:
@@ -249,13 +235,10 @@ def stale_pass(root: Path, params: dict, now: datetime, *, registry: dict | None
     （DES §8-4；防永動：同家族已有 open／driven 列不重開；有 escalated／listed／retired 時
     `T_src` 必須晚於最晚的 escalate／retire／human 化 convert 才開）。
     回新開的 id；一次 append、整批原子。"""
-    if registry is None:
-        from lib.realverify.cases import discover  # noqa: PLC0415
-        registry = discover()
     families: dict[str, dict] = {}
-    for cid, case in registry.items():
+    for cid in (rv_case_catalog.load() if registry is None else registry):
         info = case_info(cid, registry)
-        fam = families.setdefault(case.family, {"ids": set(), "sources": set()})
+        fam = families.setdefault(info.family, {"ids": set(), "sources": set()})
         fam["ids"].add(cid)
         fam["sources"].update(info.sources)
     opened: list[str] = []
@@ -296,7 +279,6 @@ def stale_pass(root: Path, params: dict, now: datetime, *, registry: dict | None
 def console_run(argv: list[str], timeout_s: float, env: dict, cwd: Path) -> tuple[int, str]:
     """驅動器執行 check 的預設 runner：`python` 一律換成當前直譯器（排程行程的 PATH 沒有 venv）。"""
     argv = [throttle.console_python() if argv[0] in ("python", "python3") else argv[0], *argv[1:]]
-    from lib.realverify.sandbox import kill_tree  # noqa: PLC0415 — 逾時／中斷才用，不在載入時付
     try:
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                 encoding="utf-8", errors="replace", env=env, cwd=str(cwd),
@@ -323,7 +305,6 @@ def console_run_watched(argv: list[str], timeout_s: float, env: dict, cwd: Path,
     真就整棵樹砍掉並回 `(124, 已收輸出, True)`；牆鐘到點回 `(124, "timeout", False)`。"""
     import time  # noqa: PLC0415
 
-    from lib.realverify.sandbox import kill_tree  # noqa: PLC0415
     argv = [throttle.console_python() if argv[0] in ("python", "python3") else argv[0], *argv[1:]]
     try:
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

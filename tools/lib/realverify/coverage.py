@@ -10,7 +10,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from . import coverage_ledger as cl
+from lib import rv_coverage_ledger as cl
+
 from . import coverage_lock as lock
 from . import coverage_sources as src
 from .sandbox import REPO

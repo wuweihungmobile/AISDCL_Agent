@@ -651,6 +651,7 @@ def _workflow(paths: list[str], *, push_paths: list[str] | None = None) -> dict[
 
 FULL_PATHS = ["tools/selfimproving.py", "tools/_stdio_utf8.py", "tools/lib/platform_utils.py",
               "tools/lib/selfimproving/**", "tools/lib/apply_lock.py", "tools/lib/sdd_latest.py",
+              "tools/lib/selfimproving_write_surface.py",
               "docs/06_quality/SelfImproving_Protocol/params.json",
               # P4 閉包（Console TCS D-CS-23）：sched.py 頂層 import transcript_activity 連鎖
               "tools/lib/transcript_activity.py", "tools/lib/quota_limits.py",

@@ -4,9 +4,9 @@
 一半的工作」：SI 巡邏、OIR 驅動器會在無人時自己追加帳本，封存後這些寫入讓工作樹變髒，轉送與 spawn
 因此永遠開不了窗。新 session 接手同一棵樹後由有人窗口另開 commit，不會遺失。
 
-兩個來源各自讀不到 ⇒ 該來源不排除（保守，回到原本的拒絕）：SI 自有面 SSOT＝
-`selfimproving.sched.OWN_PREFIXES`；驅動器自有面 SSOT＝`OpenItems_Protocol/params.json` 的
-`driver_own_prefixes`（只透過資料檔讀，不 import openitems——跨套件只走資料檔）。引號化路徑
+SI 自有面 SSOT＝扁平單檔 `selfimproving_write_surface.OWN_PREFIXES`（selfimproving 與本檔共用）；
+驅動器自有面 SSOT＝`OpenItems_Protocol/params.json` 的 `driver_own_prefixes`（只透過資料檔讀，不
+import openitems——跨套件只走資料檔），讀不到 ⇒ 不排除（保守，回到原本的拒絕）。引號化路徑
 （非 ASCII）一律不排除。
 """
 from __future__ import annotations
@@ -14,13 +14,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from lib import selfimproving_write_surface
+
 
 def si_prefixes() -> tuple[str, ...]:
-    try:
-        from lib.selfimproving.sched import OWN_PREFIXES  # noqa: PLC0415 — 只在要判時付成本
-    except Exception:  # noqa: BLE001 — 讀不到 SSOT 就不排除任何一行
-        return ()
-    return tuple(OWN_PREFIXES)
+    return tuple(selfimproving_write_surface.OWN_PREFIXES)
 
 
 def driver_prefixes(repo: Path | None) -> tuple[str, ...]:

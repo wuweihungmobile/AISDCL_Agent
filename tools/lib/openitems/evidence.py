@@ -15,9 +15,8 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from lib import platform_utils, transcript_activity
-from lib.realverify import coverage_sources
-from lib.realverify.coverage_ledger import Row, judge, load_oir, load_rows
+from lib import platform_utils, rv_case_catalog, transcript_activity
+from lib.rv_coverage_ledger import Row, judge, load_oir, load_rows
 
 from . import ci_check
 from .ledger import parse_ts
@@ -84,17 +83,17 @@ def human_proof(evidence: str, projects_dir: Path | None = None) -> tuple[bool, 
 
 def case_kind(case: str) -> str:
     """案例宣告的種類（normal／long／soak／observe）；未登記的案例視為 normal。"""
-    return coverage_sources.case_meta(case).get("kind") or "normal"
+    return rv_case_catalog.case_meta(case).get("kind") or "normal"
 
 
 def realverify_pass(root: Path, case: str, since: datetime, attest: dict | None = None,
                     now: datetime | None = None) -> tuple[datetime, str] | None:
     """RealVerify 帳裡 `case` 通過判準、晚於 `since` 的最近 pass 列；沒有回 `None`。
 
-    判準全在 `coverage_ledger.judge`（與覆蓋帳同源，REQ-WP-105）；本函式只負責取 meta／帳列／OIR
+    判準全在 `rv_coverage_ledger.judge`（與覆蓋帳同源，REQ-WP-105）；本函式只負責取 meta／帳列／OIR
     並把結果翻成 `(時間, 證據)`。`attest`＝驅動器本次 `start` 事件（待寫 attempt 參與對帳）。"""
     rows = [r for r in load_rows(Path(root)) if r.ts > since]
-    verdict = judge(case, rows, coverage_sources.case_meta(case), load_oir(Path(root)), attest, now)
+    verdict = judge(case, rows, rv_case_catalog.case_meta(case), load_oir(Path(root)), attest, now)
     hit = verdict["last_pass"]
     if verdict["result"] != "pass" or hit is None:
         return None

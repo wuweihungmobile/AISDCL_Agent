@@ -23,8 +23,8 @@ _TOOLS = Path(__file__).resolve().parents[1]
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
+from lib import rv_coverage_ledger as cl  # noqa: E402
 from lib.realverify import coverage, coverage_lock, coverage_sources, runner  # noqa: E402
-from lib.realverify import coverage_ledger as cl  # noqa: E402
 
 ROOT = Path(os.environ.get("RV_COVERAGE_ROOT") or Path(__file__).resolve().parents[2])
 #: REQ-WP-99 棘輪下界：只准收尾單人窗口上調，不得下調
@@ -178,7 +178,7 @@ def _parse(text: str, legacy_rows: int = 0) -> list:
 
 
 class Synthetic(unittest.TestCase):
-    """合成帳本／母體：受測模組 tools/lib/realverify/coverage_ledger.py、
+    """合成帳本／母體：受測模組 tools/lib/rv_coverage_ledger.py、
     coverage_lock.py、coverage.py、ledger.py。"""
 
     def setUp(self):

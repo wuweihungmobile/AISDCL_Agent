@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from pathlib import Path
+
+from lib import rv_case_catalog
 
 from .sandbox import REPO
 
@@ -181,30 +182,10 @@ def prd_ledger_keys(root: Path = REPO) -> list[str]:
 
 # ------------------------------------------------------------------ 案例中繼資料（執行期登記表）
 def case_meta(case_id: str) -> dict:
-    """案例宣告：`kind`／`min_wall`／`designed`／`asserts`／`carrier`／`due`。
-
-    來源優先序：案例函式屬性（`px()` 掛上）＞ 案例模組常數。模組常數以「同一模組只登記一個案例」為前提
-    （多案例模組的常數不屬於任何單一案例，不採信）。回 `{}` 表示案例未登記。"""  # noqa: E501
+    """案例宣告（推導本體＝`rv_case_catalog.describe_meta`，openitems 走 `catalog` 子指令）。
+    回 `{}` 表示案例未登記。"""
     from .cases import discover  # noqa: PLC0415 — 重（匯入全部案例模組）、僅被呼叫時才載
 
     reg = discover()
     c = reg.get(case_id)
-    if c is None:
-        return {}
-    fn = c.fn
-    mod = sys.modules.get(fn.__module__)
-    single = sum(1 for x in reg.values() if x.fn.__module__ == fn.__module__) == 1
-
-    def pick(name: str):
-        f = fn  # `@case(sched=True)` 會用 functools.wraps 包整案：宣告掛在原函式，沿 __wrapped__ 找
-        while f is not None:
-            if hasattr(f, name):
-                return getattr(f, name)
-            f = getattr(f, "__wrapped__", None)
-        return getattr(mod, name, None) if (mod and single) else None
-
-    kind = pick("KIND") or ("long" if c.long else "normal")
-    return {"kind": kind, "long": c.long, "min_wall": pick("MIN_WALL_SECONDS"),
-            "designed": pick("DESIGNED_WAIT_SECONDS"),
-            "asserts": tuple(pick("ASSERTS") or ()), "carrier": pick("CARRIER"), "due": pick("DUE"),
-            "refs": tuple(c.refs)}
+    return {} if c is None else rv_case_catalog.describe_meta(c, reg)

@@ -34,6 +34,7 @@ from _oi_ci_fake import no_runs as ci_no_runs  # noqa: E402
 from _oi_ci_fake import pending as ci_pending  # noqa: E402
 from _oi_ci_fake import red as ci_red  # noqa: E402
 
+from lib import rv_coverage_ledger as cl  # noqa: E402
 from lib.openitems import (  # noqa: E402
     ci_check,
     drive,
@@ -47,8 +48,7 @@ from lib.openitems import (  # noqa: E402
 from lib.openitems import ledger as oi_ledger  # noqa: E402
 from lib.openitems import params as oi_params  # noqa: E402
 from lib.openitems.fold import fold  # noqa: E402
-from lib.realverify import coverage_ledger as cl  # noqa: E402
-from lib.realverify.coverage_ledger import seal_of  # noqa: E402
+from lib.rv_coverage_ledger import seal_of  # noqa: E402
 
 
 def sealed_line(cells: list[str]) -> str:
@@ -915,7 +915,7 @@ class SameSourceTest(unittest.TestCase):
         rv.write_text(sealed_line(cells), encoding="utf-8")
         log = self.root / cl.OIR_REL
         log.write_text("".join(json.dumps(e) + "\n" for e in (oir or [])), encoding="utf-8")
-        with mock.patch.object(evidence.coverage_sources, "case_meta", return_value=meta):
+        with mock.patch.object(evidence.rv_case_catalog, "case_meta", return_value=meta):
             via_evidence = evidence.realverify_pass(self.root, "RV-X", S0 - timedelta(days=1))
             via_judge = cl.judge("RV-X", cl.load_rows(self.root), meta, cl.load_oir(self.root))
         self.assertEqual(via_evidence is not None, via_judge["result"] == "pass")
@@ -965,7 +965,7 @@ class ManualCloseTest(DriverTestCase):
             with self.subTest(kind=kind):
                 item_id = self.open_item(check={"realverify": "RV-X"})
                 meta = {"kind": kind, "min_wall": 600, "asserts": ()}
-                with mock.patch.object(evidence.coverage_sources, "case_meta", return_value=meta):
+                with mock.patch.object(evidence.rv_case_catalog, "case_meta", return_value=meta):
                     with self.assertRaises(oi_ledger.Reject) as ctx:
                         self.close(item_id)
                 self.assertIn("此案例只能由驅動器結案", "；".join(ctx.exception.problems))
@@ -983,7 +983,7 @@ class ManualCloseTest(DriverTestCase):
 
     def test_normal_case_with_trusted_pass_closes_and_missing_assert_is_refused(self):
         meta = {"kind": "normal", "asserts": ("k",)}
-        with mock.patch.object(evidence.coverage_sources, "case_meta", return_value=meta):
+        with mock.patch.object(evidence.rv_case_catalog, "case_meta", return_value=meta):
             good = self._normal("k=1")
             self.assertEqual(self.close(good)[0]["ev"], "close")
             bad = self._normal("-")
@@ -992,7 +992,7 @@ class ManualCloseTest(DriverTestCase):
 
     def test_a_manually_closed_case_can_be_opened_again(self):  # AT-WP-101 的帳本面
         meta = {"kind": "normal", "asserts": ()}
-        with mock.patch.object(evidence.coverage_sources, "case_meta", return_value=meta):
+        with mock.patch.object(evidence.rv_case_catalog, "case_meta", return_value=meta):
             first = self._normal("-")
             self.close(first)
             again = self.open_item(check={"realverify": "RV-X"}, minutes=5)
@@ -1010,7 +1010,7 @@ class LongCaseDriverTest(DriverTestCase):
         """沙盒根會退認 stdout 末行（既有行為）；要驗帳列對帳就讓本根冒充真 repo 根。"""
         stack = contextlib.ExitStack()
         stack.enter_context(mock.patch.object(driver_run, "_TOOLS", self.root / "tools"))
-        stack.enter_context(mock.patch.object(evidence.coverage_sources, "case_meta",
+        stack.enter_context(mock.patch.object(evidence.rv_case_catalog, "case_meta",
                                               return_value=self.META))
         return stack
 

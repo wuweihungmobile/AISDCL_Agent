@@ -9,8 +9,9 @@ import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from lib import rv_coverage_ledger
+
 from . import (
-    coverage_ledger,
     coverage_sources,
     interactive,
     leases,
@@ -78,7 +79,7 @@ def _runtime_problem(c: Case, evidences: list[str]) -> str:
         wall = coverage_sources.params().get("min_wall_seconds")
     except (OSError, ValueError):
         wall = None  # 參數檔讀不到：只略過「模組值＝參數檔」那一條，其餘防線照判（CI 鎖兜住參數檔缺席）  # noqa: E501
-    return coverage_ledger.runtime_problem(c.id, evidences, meta, wall)
+    return rv_coverage_ledger.runtime_problem(c.id, evidences, meta, wall)
 
 
 def run_case(c: Case) -> Outcome:

@@ -29,7 +29,7 @@ sys.path.insert(0, str(_REPO / "tools" / "lib"))
 from _bounded_wait import communicate_bounded  # noqa: E402
 
 from lib.openitems import evidence, fold, ledger, params, verbs  # noqa: E402
-from lib.realverify.coverage_ledger import seal_of  # noqa: E402
+from lib.rv_coverage_ledger import seal_of  # noqa: E402
 
 CLI = _REPO / "tools" / "openitems.py"
 TZ = timezone(timedelta(hours=8))
@@ -371,7 +371,7 @@ class CliTest(unittest.TestCase):
 
 class RealverifyPassSealTest(unittest.TestCase):
     """DEF-200-680：`tools/lib/openitems/evidence.py::realverify_pass` 與 coverage 共用封印判準
-    （`tools/lib/realverify/coverage_ledger.py`）；手寫／改過的 PASS 列不得讓 OI 判已通過。"""
+    （`tools/lib/rv_coverage_ledger.py`）；手寫／改過的 PASS 列不得讓 OI 判已通過。"""
 
     SINCE = datetime(2026, 1, 1, tzinfo=UTC)
     STAMP = "2026-06-01T00:00:00Z"
@@ -403,7 +403,7 @@ class RealverifyPassSealTest(unittest.TestCase):
         self.assertEqual(hit[1], f"{evidence.RV_LEDGER_REL} {self.STAMP} RV-L1")
 
     def test_frozen_legacy_prefix_counts_but_rows_after_it_need_a_seal(self):
-        from lib.realverify.coverage_ledger import legacy_digest  # noqa: PLC0415
+        from lib.rv_coverage_ledger import legacy_digest  # noqa: PLC0415
         old = f"| {self.STAMP} | RV-L1 | pass | 1 | - | x | 3 |"
         param = self.root / "docs/06_quality/RealVerify_Protocol/coverage_params.json"
         param.parent.mkdir(parents=True)

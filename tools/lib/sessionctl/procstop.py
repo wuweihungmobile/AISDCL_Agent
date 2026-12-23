@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 import proc_identity
+from claude_session_registry import registry_rows, sessions_dir  # noqa: F401 — 原名重新匯出
 
 #: 命令列含 sid 之外，行程建立時刻與痕跡記錄 spawn 時刻的容許差（秒；ADR §2.13.6 步驟 2）。
 CREATED_TOLERANCE = 120.0
@@ -141,30 +142,6 @@ _FLAG_SID_RE = re.compile(
     r"(?:^|\s)(?:-r|--resume|--session-id)(?:\s+|=)[\"']?(" + _UUID_RE.pattern + ")", re.I)
 #: CIM `CreationDate` 只到微秒（DMTF 字串），與 GetProcessTimes 差在 100ns 刻度個位數（實測差 5）。
 CIM_TOLERANCE_100NS = 10
-
-
-def sessions_dir() -> Path:
-    """`~/.claude/sessions`（harness 的行程登記目錄：`<pid>.json`＝`sessionId`／`procStart`／
-    `status`…）。"""
-    return Path.home() / ".claude" / "sessions"
-
-
-def registry_rows(folder: Path | None = None) -> list[dict]:
-    """登記檔全部列（壞檔略過）；每列補 `pid`（取檔名，檔內 `pid` 優先）。讀不到回空。"""
-    rows: list[dict] = []
-    try:
-        for path in (folder or sessions_dir()).glob("*.json"):
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(data, dict):
-                pid = data.get("pid") if isinstance(data.get("pid"), int) else (
-                    int(path.stem) if path.stem.isdigit() else None)
-                rows.append(dict(data, pid=pid))
-    except OSError:
-        pass
-    return rows
 
 
 def created_filetime(pid) -> int | None:

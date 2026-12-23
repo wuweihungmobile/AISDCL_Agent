@@ -44,6 +44,7 @@ CLI_CLOSURE: tuple[str, ...] = (
     "tools/_stdio_utf8.py",
     "tools/lib/platform_utils.py",
     "tools/lib/selfimproving/",
+    "tools/lib/selfimproving_write_surface.py",  # evspec／sched 頂層 import（自有寫入面 SSOT）
     # P4（根層 commit 9baf53e9）起 `selfimproving/sched.py` 頂層
     # `from lib import transcript_activity`，後者以裸名載入下列九個同目錄模組
     # （現查：逐輪補缺檔直到真 CLI `export` 與入帳動詞皆 rc 0）：

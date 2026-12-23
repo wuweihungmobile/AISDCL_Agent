@@ -21,10 +21,10 @@ sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
 
 from lib.realverify import fakeclaude, leases, sched, sched_s4u  # noqa: E402
-from lib.realverify import s4u_pace_job as job  # noqa: E402
 from lib.realverify.cases import CaseContext, CaseFail  # noqa: E402
 from lib.realverify.cases import wp_s4u as m  # noqa: E402
 from lib.realverify.driver import EnvMissing  # noqa: E402
+from probe import realverify_s4u_pace_job as job  # noqa: E402
 
 
 def pace_text(acct="abcdef123456", measured="2026-12-06T10:00:00+08:00", extra="", s=7, w=40):

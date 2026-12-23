@@ -34,6 +34,7 @@ on:
       - "tools/_stdio_utf8.py"
       - "tools/lib/platform_utils.py"
       - "tools/lib/selfimproving/**"
+      - "tools/lib/selfimproving_write_surface.py"  # evspec／sched 頂層 import
       - "tools/lib/apply_lock.py"         # P2b 寫入動詞閉包（evwrite 要 apply_lock；TCS W6、W24，AT-950-11-2）
       - "tools/lib/sdd_latest.py"         # P2b 寫入動詞閉包（writeverbs 頂層要 sdd_latest）
       # P4 CLI 閉包（selfimproving/sched.py 頂層 `from lib import transcript_activity` 連鎖載入；Bridge tests/si_repo_support.py CLI_CLOSURE 同 commit；TCS-P4 R143、Console TCS AT-940-4-1／950-11-2）
@@ -73,6 +74,7 @@ on:
       - "tools/_stdio_utf8.py"
       - "tools/lib/platform_utils.py"
       - "tools/lib/selfimproving/**"
+      - "tools/lib/selfimproving_write_surface.py"  # evspec／sched 頂層 import
       - "tools/lib/apply_lock.py"         # P2b 寫入動詞閉包（evwrite 要 apply_lock；TCS W6、W24，AT-950-11-2）
       - "tools/lib/sdd_latest.py"         # P2b 寫入動詞閉包（writeverbs 頂層要 sdd_latest）
       # P4 CLI 閉包（selfimproving/sched.py 頂層 `from lib import transcript_activity` 連鎖載入；Bridge tests/si_repo_support.py CLI_CLOSURE 同 commit；TCS-P4 R143、Console TCS AT-940-4-1／950-11-2）

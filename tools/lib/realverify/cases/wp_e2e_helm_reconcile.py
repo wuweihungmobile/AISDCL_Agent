@@ -118,7 +118,7 @@ def rv_wp70(ctx: CaseContext) -> None:
         _append(sb, start, attempt)
         line = _coverage(ctx, sb, "①")
         ctx.check(not _passed(line) and "OIR 對帳缺驅動器身分" in line, f"①attempt.by=human 應因缺驅動器身分而不算：{line}")
-        judge = sb.root / "tools" / "lib" / "realverify" / "coverage_ledger.py"
+        judge = sb.root / "tools" / "lib" / "rv_coverage_ledger.py"
         original = judge.read_text(encoding="utf-8")
         mark = "miss = _identity_problem(att, st, oir)"
         ctx.check(mark in original, "證偽注入點漂移")

@@ -24,7 +24,7 @@ import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[2]
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _SRC = "docs/03_testing/contracts/TCS-WorkProgress-20261119.md:E2E-WP-71"
 DONE = "done"
