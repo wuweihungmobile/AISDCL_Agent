@@ -176,7 +176,7 @@ class RunlongTest(unittest.TestCase):
         done, seen_early = longwait.done_path(self.out), False
         def finished() -> bool:
             nonlocal seen_early
-            ready = done.exists()  # 先看 .done 再讀輸出；runlong 寫完 .done 才退出，不能拿它還活著當早
+            ready = done.exists()  # 先看 .done 再讀輸出；外層寫完 .done 才退出，屬正常空檔
             seen_early = seen_early or (ready and "LAST-LINE" not in self.out.read_text("utf-8"))
             return ready
 
