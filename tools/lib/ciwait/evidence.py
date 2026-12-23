@@ -3,8 +3,10 @@
 WHY：判定（`decide`）是純函式，它需要的事實全在這裡向 GitHub 讀。兩條界線：
 - 讀不到、清單不完整 ⇒ `ReadError`，不回空證據當沒事。唯二例外：log 過期（HTTP 410／404，
   記 `log_expired`，群鍵退回 job＋step）；修復證明查不到＝「未證明」（保守側，`FIXED` 是終態）。
-- 「後代綠」只算**後代提交**（不含同一提交）上同 workflow 的 success，且紅掉的 job 全在內為
-  success；容量紅另外放寬事件類別。容量判準仍只住 `capacity.judge_run`。
+- 修復證明只認 **main 上**、事件為 push／schedule／workflow_dispatch 的 success：提交在 main 祖先
+  鏈上、是紅提交的後代（不含同一提交），且紅掉的 job 全在內為 success；容量紅另外放寬事件類別。
+  容量判準仍只住 `capacity.judge_run`。
+- job／step 超過時間上限在結論上只是 `cancelled`／`failure`，要讀 annotation 才認得出（`timeout`）。
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import json
 import subprocess
 from dataclasses import replace
 from datetime import datetime, timedelta
+from urllib.parse import quote
 
 from lib.failure_patterns import extract_failed_tests
 
@@ -28,6 +31,13 @@ _HARD = frozenset({"failure", "timed_out"})
 #: 超出者一律視為「未讀」＝少抽測試名或未證明，不會變成已修）。
 MAX_LOG_JOBS, MAX_COMPARES, MAX_GREEN_CHECKS = 6, 30, 8
 SIGNAL_DAYS, SIGNALS_PER_RUN = 14, 3
+#: 可當修復證明的 main run 事件（`pull_request` 的 workflow 內容由對方決定，不算）。
+PROOF_EVENTS = ("push", "schedule", "workflow_dispatch")
+#: 紅的事件屬「程式碼變更」類（證明須是 main push）；其餘（排程、手動）證明須非 push。
+_CODE_EVENTS = ("push", "pull_request", "pull_request_target")
+#: job／step 超過上限的 annotation 字樣（GitHub 實文：`…exceeded the maximum execution time of
+#: 20m0s`、`The action 'x' has timed out after 5 minutes.`）。
+TIMEOUT_PATTERNS = ("exceeded the maximum execution time", "has timed out after")
 #: 「舊提交重跑仍紅」不代表缺陷的測試（模組名；住這一處）。WHY：它們拿現在時刻或目前總量比
 #: 提交當時的落款——覆蓋表／文件基線新鮮度、skip 天花板——舊提交放久了必紅，後代提交已重填。
 TIME_GATE_TESTS = ("test_doc_loc_baseline_freshness", "test_realverify_coverage_freshness",
@@ -119,13 +129,23 @@ def _superseded(fact: RunFact, runs: list[RunFact]) -> bool:
                and fact.created_at < r.created_at <= fact.updated_at for r in runs)
 
 
+def _timed_out(bad: list[dict], run: Runner) -> bool:
+    """有任一非綠 job 的 annotation 說超過時間上限；讀不到 annotation ⇒ `ReadError`。"""
+    ran = [j for j in bad if j.get("conclusion") != "skipped" and j.get("steps") != []]
+    return any(p in message for job in ran[:MAX_LOG_JOBS]
+               for message in capacity.annotations(job, run) for p in TIMEOUT_PATTERNS)
+
+
 def _category(fact: RunFact, runs: list[RunFact], jobs: list[dict],
-              read: list[failures.JobFailure], hard: bool, run: Runner) -> str:
+              read: list[failures.JobFailure], hard: bool, timeout: bool, run: Runner) -> str:
     found = None
     if _capacity_shape(jobs):
-        found = capacity.judge_run(_as_dict(fact, fact.attempt, fact.conclusion), run, jobs=jobs)
+        found = capacity.judge_run(_as_dict(fact, fact.attempt, fact.conclusion), run, jobs=jobs,
+                                   strict=True)
     if found and any(e.rule == "annotation" for e in found):
         return "cloud-capacity"
+    if timeout:
+        return "timeout"
     if fact.conclusion == "cancelled" and not hard and _superseded(fact, runs):
         return "superseded"
     if found:
@@ -138,14 +158,15 @@ def _category(fact: RunFact, runs: list[RunFact], jobs: list[dict],
     return "cancelled" if fact.conclusion == "cancelled" and not hard else "unknown"
 
 
-def _streak(fact: RunFact, run: Runner) -> int:
+def capacity_streak(fact: RunFact, run: Runner) -> int:
     """最新 attempt 已是容量紅；往回數連續容量紅的 attempt 數（數到改道門檻即止）。"""
     n = 1
     for attempt in range(fact.attempt - 1, 0, -1):
         if n >= Policy().reroute_after:
             break
         jobs = jobs_of(fact.id, attempt, run)
-        if capacity.judge_run(_as_dict(fact, attempt, None), run, jobs=jobs) is None:
+        if capacity.judge_run(_as_dict(fact, attempt, None), run, jobs=jobs,
+                              strict=True) is None:
             break
         n += 1
     return n
@@ -154,45 +175,112 @@ def _streak(fact: RunFact, run: Runner) -> int:
 def _is_tip(fact: RunFact, run: Runner) -> bool:
     """讀不到（含分支已刪）＝不是頂端＝不改道。"""
     try:
-        body = api(f"{REPO}/branches/{fact.branch}", run)
+        body = api(f"{REPO}/branches/{quote(fact.branch, safe='')}", run)
         return body["commit"]["sha"] == fact.sha
     except (ReadError, KeyError, TypeError):
         return False
 
 
-def _fix(fact: RunFact, needed: set[str], any_event: bool, runs: list[RunFact],
-         run: Runner) -> FixProof | None:
-    if not needed:
-        return None
-    greens = sorted(
+def _greens(fact: RunFact, runs: list[RunFact], any_event: bool) -> list[RunFact]:
+    """可能當修復證明的 main 綠（依完成時刻先後）。"""
+    code = fact.event in _CODE_EVENTS
+    return sorted(
         (r for r in runs if r.workflow == fact.workflow and r.status == "completed"
-         and r.conclusion == "success" and r.created_at > fact.created_at
-         and (any_event or (r.event == "push") == (fact.event == "push"))),
-        key=lambda r: (r.created_at, r.id))
-    descendant: dict[str, bool] = {}
-    checked = 0
-    for green in greens:
+         and r.conclusion == "success" and r.branch == "main" and r.event in PROOF_EVENTS
+         and r.created_at > fact.created_at and (any_event or (r.event == "push") == code)),
+        key=lambda r: (r.updated_at, r.id))
+
+
+def _unchecked(greens: list[RunFact], seen: str) -> list[RunFact]:
+    mark = parse_ts(seen) if seen else None
+    return [g for g in greens if mark is None or g.updated_at > mark]
+
+
+def proof_pending(fact: RunFact, runs: list[RunFact], ev: Evidence) -> bool:
+    """有還沒比過的 main 綠（上一趟沒查到、或之後才完成的）。"""
+    return bool(_unchecked(_greens(fact, runs, ev.category == "cloud-capacity"), ev.seen_green))
+
+
+def _compare(base: str, head: str, run: Runner) -> str | None:
+    """`base...head` 的狀態；提交已不存在回空字串，其他讀不到回 None（下趟再查）。"""
+    try:
+        body = api(f"{REPO}/compare/{base}...{head}", run)
+    except ReadError as exc:
+        return "" if "HTTP 404" in str(exc) else None
+    return str(body.get("status") or "") if isinstance(body, dict) else None
+
+
+def _fix(fact: RunFact, needed: set[str], any_event: bool, runs: list[RunFact], seen: str,
+         run: Runner) -> tuple[FixProof | None, str]:
+    """(修復證明, 查到哪)。比過且不算數的綠記進水位，下一趟只看更新的；任何一步讀不到，
+    水位停在它之前。"""
+    if not needed:
+        return None, seen
+    descendant: dict[str, str | None] = {}
+    checked, gap = 0, False
+    for green in _unchecked(_greens(fact, runs, any_event), seen):
         if green.sha not in descendant:
             if len(descendant) >= MAX_COMPARES:
                 break
+            status = _compare(fact.sha, green.sha, run)
+            # 後代之外還要在 main 上（main 被強推掉的提交不算）
+            if status == "ahead":
+                main = _compare(green.sha, "main", run)
+                status = None if main is None else (
+                    "ahead" if main in ("ahead", "identical") else "off-main")
+            descendant[green.sha] = status
+        if descendant[green.sha] == "ahead":
+            if checked >= MAX_GREEN_CHECKS:
+                break
+            checked += 1
             try:
-                body = api(f"{REPO}/compare/{fact.sha}...{green.sha}", run)
-                descendant[green.sha] = isinstance(body, dict) and body.get("status") == "ahead"
+                jobs = jobs_of(green.id, green.attempt, run)
             except ReadError:
-                descendant[green.sha] = False
-        if not descendant[green.sha]:
-            continue
-        if checked >= MAX_GREEN_CHECKS:
-            break
-        checked += 1
-        try:
-            jobs = jobs_of(green.id, green.attempt, run)
-        except ReadError:
-            continue
-        if needed <= {str(j.get("name")) for j in jobs if j.get("conclusion") == "success"}:
-            return FixProof(sha=green.sha, run_id=green.id, jobs=tuple(sorted(needed)))
-    return None
+                gap = True
+                continue
+            if needed <= {str(j.get("name")) for j in jobs if j.get("conclusion") == "success"}:
+                return FixProof(sha=green.sha, run_id=green.id, jobs=tuple(sorted(needed))), seen
+        gap = gap or descendant[green.sha] is None
+        if not gap:
+            seen = green.updated_at.isoformat()
+    return None, seen
 
+
+def _bad_jobs(fact: RunFact, jobs: list[dict]) -> list[dict]:
+    if fact.conclusion == "skipped":
+        return jobs
+    return [j for j in jobs if j.get("conclusion") not in _JOB_OK]
+
+
+def _time_gate(fact: RunFact, ev: Evidence) -> Evidence:
+    if (fact.attempt > 1 and ev.fix and ev.failed_tests
+            and all(any(gate in name for gate in TIME_GATE_TESTS) for name in ev.failed_tests)):
+        return replace(ev, category="time-gate")
+    return ev
+
+
+def refresh(fact: RunFact, runs: list[RunFact], ev: Evidence, *, run: Runner) -> Evidence:
+    """只重查修復證明（成因、log、群不變）。"""
+    needed = {str(j.get("name")) for j in _bad_jobs(fact, jobs_of(fact.id, fact.attempt, run))}
+    fix, seen = _fix(fact, needed, ev.category == "cloud-capacity", runs, ev.seen_green, run)
+    return _time_gate(fact, replace(ev, fix=fix, seen_green=seen))
+
+
+def landing(fact: RunFact, ev: Evidence, branches: set[str], pr_heads: set[str], *,
+            run: Runner) -> Evidence:
+    """紅提交從未進 main 且來源已收掉（分支不存在；PR 事件＝沒有開啟中的 PR）⇒ `never_landed`。
+    成因尚未歸群者不判（紅不能沒留紀錄就消失）；讀不到一律維持原狀。"""
+    if ev.on_main or ev.never_landed or not ev.issue:
+        return ev
+    if fact.branch == "main" and fact.event in PROOF_EVENTS:
+        return ev
+    live = pr_heads if fact.event.startswith("pull_request") else branches
+    if fact.branch in live:
+        return ev
+    status = _compare(fact.sha, "main", run)
+    if status in ("ahead", "identical"):
+        return replace(ev, on_main=True)
+    return replace(ev, never_landed=True) if status in ("behind", "diverged") else ev
 
 def group_key(workflow: str, ev: Evidence) -> str:
     """`workflow|job|測試名（排序）`；抽不到名字改用 step 名；log 可讀卻沒名字另立抽取失敗群。"""
@@ -207,18 +295,19 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     if fact.status != "completed":
         return prior or Evidence()
     jobs = jobs_of(fact.id, fact.attempt, run)
-    bad = [j for j in jobs if j.get("conclusion") not in _JOB_OK]
-    if fact.conclusion == "skipped":
-        bad = jobs
+    bad = _bad_jobs(fact, jobs)
     hard = [j for j in bad if j.get("conclusion") in _HARD]
     named = hard or bad
     steps = [s for j in named for s in j.get("steps") or [] if isinstance(s, dict)]
     red_steps = [s for s in steps if s.get("conclusion") in _HARD] or [
         s for s in steps if s.get("conclusion") == "cancelled"]
     # 零步驟的舊 job 也要試讀：GitHub 會清掉舊 run 的步驟清單（log 回 410）
-    read, expired = _read_logs(hard, run)
-    category = _category(fact, runs, jobs, read, bool(hard), run)
+    timeout = _timed_out(bad, run)
+    read, expired = _read_logs(hard or (named if timeout else []), run)
+    category = _category(fact, runs, jobs, read, bool(hard), timeout, run)
     tests = tuple(sorted({t for j in read for t in j.failed_tests}))
+    fix, seen = _fix(fact, {str(j.get("name")) for j in bad}, category == "cloud-capacity",
+                     runs, "", run)
     ev = Evidence(
         collected=True, category=category,
         failed_jobs=tuple(sorted({str(j.get("name")) for j in named})),
@@ -227,13 +316,11 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
         log_tail="\n".join(read[0].tail) if read else "",
         log_expired=bool(expired),
         # 容量紅的彙總 log 本來就沒有測試名，不算抽取失敗
-        extract_failed=bool(read) and not tests and category != "cloud-capacity",
-        fix=_fix(fact, {str(j.get("name")) for j in bad}, category == "cloud-capacity", runs, run),
-        capacity_streak=_streak(fact, run) if category == "cloud-capacity" else 0,
+        extract_failed=bool(read) and not tests and category not in ("cloud-capacity", "timeout"),
+        fix=fix, seen_green=seen,
+        capacity_streak=capacity_streak(fact, run) if category == "cloud-capacity" else 0,
         branch_tip=_is_tip(fact, run) if category == "cloud-capacity" else False)
-    if (fact.attempt > 1 and ev.fix and tests
-            and all(any(gate in name for gate in TIME_GATE_TESTS) for name in tests)):
-        ev = replace(ev, category="time-gate")
+    ev = _time_gate(fact, ev)
     ev = replace(ev, group=group_key(fact.workflow, ev))
     if prior is None or not prior.collected:
         return ev
@@ -254,7 +341,8 @@ def _first_red(fact: RunFact, run: Runner) -> list[str] | None:
         bad = [j for j in jobs if j.get("conclusion") not in _JOB_OK]
         if not bad:
             continue
-        if capacity.judge_run(_as_dict(fact, attempt, None), run, jobs=jobs) is not None:
+        if capacity.judge_run(_as_dict(fact, attempt, None), run, jobs=jobs,
+                              strict=True) is not None:
             return [""]
         hard = [j for j in bad if j.get("conclusion") in _HARD]
         keys: list[str] = []
@@ -268,10 +356,11 @@ def _first_red(fact: RunFact, run: Runner) -> list[str] | None:
     return None
 
 
-def signals(runs: list[RunFact], prior: list[dict], *, run: Runner,
-            now: datetime) -> list[dict]:
+def signals(runs: list[RunFact], prior: list[dict], *, run: Runner, now: datetime,
+            failed: list[str] | None = None) -> list[dict]:
     """14 天內的「重跑轉綠」紀錄 `{key, run, at}`；同一 run 只判一次，逾窗者淘汰。
-    `key=""`＝曾非綠但不是偶發（仍計入非綠率）。"""
+    `key=""`＝曾非綠但不是偶發（仍計入非綠率）。單筆讀不到只略過那一筆（下趟再讀），原因記進
+    `failed`。"""
     cutoff = now - timedelta(days=SIGNAL_DAYS)
     kept = [s for s in prior if (parse_ts(s.get("at")) or cutoff) > cutoff]
     seen = {s.get("run") for s in kept}
@@ -279,6 +368,11 @@ def signals(runs: list[RunFact], prior: list[dict], *, run: Runner,
         if (fact.conclusion != "success" or fact.status != "completed" or fact.attempt < 2
                 or fact.updated_at <= cutoff or fact.id in seen):
             continue
-        kept += [{"key": key, "run": fact.id, "at": fact.updated_at.isoformat()}
-                 for key in _first_red(fact, run) or []]
+        try:
+            keys = _first_red(fact, run) or []
+        except ReadError as exc:
+            if failed is not None:
+                failed.append(f"run {fact.id}：{exc}")
+            continue
+        kept += [{"key": key, "run": fact.id, "at": fact.updated_at.isoformat()} for key in keys]
     return kept

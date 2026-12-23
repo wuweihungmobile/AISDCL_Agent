@@ -100,7 +100,8 @@ def from_json(text: str) -> Board:
                         github=tuple((k, v) for k, v in trust["github"]),
                         listed=tuple((k, v) for k, v in trust["listed"])),
             items=[_item(i) for i in raw["items"]], in_flight=list(raw["in_flight"]),
-            resolved=list(raw["resolved"]), signals=list(raw["signals"]))
+            resolved=list(raw["resolved"]), signals=list(raw["signals"]),
+            rebuilt_at=str(raw.get("rebuilt_at", "")))
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ReadError(f"board.json 讀不懂：{type(exc).__name__} {str(exc)[:160]}") from exc
 
@@ -299,6 +300,8 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
                    if i.state not in TERMINAL and i.evidence.group and not i.evidence.issue})
     if blocked:
         head.append(f"> {blocked_banner(blocked)}（無人修復 2 次仍未轉綠）\n")
+    if board.rebuilt_at:
+        head.append(f"> ⚠️ 看板分支曾經不見，重建於 {_safe(board.rebuilt_at)}（期限自此重算）\n")
     if not board.trust.ok:
         head.append(f"> ⚠️ **數字不可信**：{_safe(board.trust.reason, 500)}\n"
                     f"> 以下是上一份清單（時間 {at}），不代表現況。\n")

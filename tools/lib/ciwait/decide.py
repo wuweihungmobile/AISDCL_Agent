@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from .model import TERMINAL, Evidence, Item, Policy, RunFact, State
+from .model import PREFLIGHT_PREFIX, TERMINAL, Evidence, Item, Policy, RunFact, State
 
 GUARD, MASTER, HELMSMAN = "guard", "master", "helmsman"
 #: 重跑舊碼就可能轉綠的成因：退避重試，不派修。
@@ -21,6 +21,10 @@ _UNFIXABLE = frozenset({"cloud-capacity", "external"})
 _FAILED_ONLY = frozenset({"failure", "timed_out"})
 #: 重跑在途時多久回看一次。
 RECHECK = timedelta(minutes=15)
+#: 非容量成因連續重跑超過這個次數仍紅就不再當暫時性（交給人修）。
+MAX_RERUNS = 3
+#: 預跑分支的紅先留給等待端（它 15 分重跑／改派）；守護過這段時間沒人動才接手。
+PREFLIGHT_GRACE = timedelta(minutes=30)
 
 
 def rerunnable(run: RunFact, policy: Policy, now: datetime) -> bool:
@@ -74,32 +78,54 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
     if run.status != "completed":
         return item(State.RERUN, GUARD, "", "重跑進行中", now + RECHECK)
 
+    # 紅提交從未進 main、分支／PR 已收掉且成因已歸群：封存列名，不是「已修復」
+    if ev.never_landed and ev.issue:
+        return item(State.ARCHIVED, "", "", "never_landed", None)
+
+    if (ev.collected and ev.category in TRANSIENT and ev.category != "cloud-capacity"
+            and run.attempt - 1 > MAX_RERUNS):
+        if ev.fix:
+            return item(State.FIXED, "", "", f"重跑仍紅，{ev.fix.sha[:12]} 起轉綠", None)
+        return fixing(f"重跑 {run.attempt - 1} 次仍紅（{ev.category}）")
+
+    def rerun(action: str, reason: str, due: datetime) -> Item:
+        """重跑類處置；預跑分支在寬限內只排時間，不與等待端搶著動。"""
+        grace = run.updated_at + PREFLIGHT_GRACE
+        if action and run.branch.startswith(PREFLIGHT_PREFIX) and now < grace:
+            return item(State.RERUN, GUARD, "", "預跑分支：等待端先處理", grace)
+        if action and ev.rerun_errors:
+            reason = f"重跑被拒 {ev.rerun_errors} 次：{ev.last_error}"
+        return item(State.RERUN, GUARD, action, reason, due)
+
     if rerunnable(run, policy, now):
         if run.attempt == 1:
-            return item(State.RERUN, GUARD, _rerun_action(run), "還沒重跑過",
-                        run.created_at + timedelta(days=policy.must_rerun_by_days))
+            return rerun(_rerun_action(run), "還沒重跑過",
+                         run.created_at + timedelta(days=policy.must_rerun_by_days))
         if ev.collected and ev.category in TRANSIENT:
-            return item(State.RERUN, GUARD, *_retry(run, ev, policy, prior, now))
+            return rerun(*_retry(run, ev, policy, prior, now))
         if ev.collected:
             if ev.fix:
-                return item(State.FIXED, "", "", f"重跑仍紅，已由 {ev.fix.sha[:12]} 修復", None)
-            return fixing("重跑仍紅，沒有修復證明")
+                return item(State.FIXED, "", "", f"重跑仍紅，{ev.fix.sha[:12]} 起轉綠", None)
+            return fixing("timeout" if ev.category == "timeout" else "重跑仍紅，沒有修復證明")
     else:
         if run.conclusion == "skipped" and ev.fix:
-            return item(State.FIXED, "", "", f"同 job 已由 {ev.fix.sha[:12]} 真的跑綠", None)
+            return item(State.FIXED, "", "", f"同 job 自 {ev.fix.sha[:12]} 起真的跑綠", None)
         if ev.verdict == "rooted":
             return item(State.ARCHIVED, "", "", "不可重跑，成因群已根治", None)
         if ev.verdict in ("bypassed", "open"):
             return fixing(f"不可重跑，成因群判定 {ev.verdict}")
         if run.attempt >= 2 and ev.fix:
-            return item(State.FIXED, "", "", f"重跑過仍紅，已由 {ev.fix.sha[:12]} 修復", None)
+            return item(State.FIXED, "", "", f"重跑過仍紅，{ev.fix.sha[:12]} 起轉綠", None)
+        if run.attempt >= 2 and ev.category == "timeout":
+            return fixing("timeout")
         if run.conclusion == "action_required" or (ev.collected and ev.category in _UNFIXABLE):
             return item(State.BLOCKED, HELMSMAN, "", "沒有可修的程式，也不能再重跑", term_due)
 
     needs_group = ev.collected and not ev.issue
-    return item(State.TRIAGE, MASTER, "open_group" if needs_group else "",
-                "待歸群判定" if ev.collected else "尚未取證", triage_due)
-
+    reason = "尚未取證"
+    if ev.collected:
+        reason = "needs_verdict" if ev.issue else "待歸群判定"
+    return item(State.TRIAGE, MASTER, "open_group" if needs_group else "", reason, triage_due)
 
 def overdue(item: Item, now: datetime) -> bool:
     """逾期旗標。退避到點不是逾期；首次重跑過了必跑期限才是。"""

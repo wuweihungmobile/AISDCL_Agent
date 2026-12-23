@@ -352,19 +352,17 @@ class QueueTimeoutTest(unittest.TestCase):
     其餘一律照舊 fail（真紅不得被吸收成綠）。"""
 
     def test_classify_recorded_attempts(self):
-        """AC-CI-01a：三支真 run 命中；有步驟／14 分／16.5 分／有 runner／較新 run 不命中。"""
+        """AC-CI-01a：三支真 run 命中；有步驟／14 分／16.5 分／有 runner 不命中。"""
         for rid, (c, e) in RECORDED_QUEUE_JOBS.items():
-            self.assertEqual(core.classify_attempt(jobs_of(qjob(c, e))), "queue_timeout", rid)
+            self.assertIsNotNone(core.queue_job(jobs_of(qjob(c, e))), rid)
         misses = [
             qjob(steps=[{"name": "x"}]), qjob(completed="2026-11-24T15:48:44Z"),
             qjob(completed="2026-11-24T15:51:14Z"), qjob(runner="GitHub Actions 7"),
             qjob(conclusion="failure")]
         for job in misses:
-            self.assertEqual(core.classify_attempt(jobs_of(job)), "other", job)
-        self.assertEqual(core.classify_attempt(jobs_of(qjob()), newer_run=True), "other")
+            self.assertIsNone(core.queue_job(jobs_of(job)), job)
         for junk in (None, {}, "x", {"jobs": "x"}, [None], {"jobs": [qjob(created="bad")]}):
-            self.assertEqual(core.classify_attempt(junk), "other", junk)
-
+            self.assertIsNone(core.queue_job(junk), junk)
     def test_newer_run_on_same_ref_inside_the_window_is_concurrency_not_queue(self):
         job = qjob()
         inside = [{"databaseId": 9, "headSha": OTHER, "createdAt": T_MID}]

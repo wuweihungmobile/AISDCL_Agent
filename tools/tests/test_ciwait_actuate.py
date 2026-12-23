@@ -48,6 +48,7 @@ class Gh:
         self.issues: list[dict] = []
         self.jobs: dict[int, list[dict]] = {}
         self.status: dict[int, str] = {}
+        self.attempt = 2
         self.dispatched: list[dict] = []
         self.tips = {"main": TIP}
         self.fail = ""
@@ -83,7 +84,7 @@ class Gh:
             rows = self.jobs.get(rid, [])
             return 0, json.dumps({"total_count": len(rows), "jobs": rows}), ""
         return 0, json.dumps({"id": rid, "status": self.status.get(rid, "queued"),
-                              "run_attempt": 2}), ""
+                              "run_attempt": self.attempt}), ""
 
 
 class ScheduleTest(unittest.TestCase):
@@ -190,6 +191,7 @@ class ExecuteTest(unittest.TestCase):
     def test_rejected_rerun_is_reported(self):
         gh = Gh()
         gh.fail = "rerun"
+        gh.status[1], gh.attempt = "completed", 1
         self.assertEqual(actuate.execute([item(fact(1))], run=gh, dry_run=False), [(1, False)])
 
     def test_dry_run_writes_nothing(self):
@@ -225,6 +227,7 @@ class ExecuteTest(unittest.TestCase):
             with self.subTest(fail=fail, tip=tip[:1]):
                 gh = Gh()
                 gh.fail, gh.tips["main"] = fail, tip
+                gh.status[1], gh.attempt = "completed", 2
                 got = actuate.execute([self.reroute_item()], run=gh, dry_run=False)
                 self.assertEqual((got, gh.writes), ([(1, False)], []))
 

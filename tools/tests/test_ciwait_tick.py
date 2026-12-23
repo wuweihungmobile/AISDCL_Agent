@@ -43,6 +43,8 @@ class Hub(FakeGitHub):
         self.remaining = 5000
         self.deleted: list[str] = []
         self.cancelled: list[str] = []
+        self.notes: dict[int, list[dict]] = {}   # job id → annotation
+        self.open_prs: set[str] = set()
 
     def __call__(self, argv):
         if argv[:3] == ["gh", "run", "rerun"] or (argv[1] == "workflow"):
@@ -80,6 +82,12 @@ class Hub(FakeGitHub):
         if "-X" in argv and argv[argv.index("-X") + 1] == "DELETE":
             self.deleted.append(path)
             return 0, "", ""
+        if "check-runs/" in path:
+            return ok(self.notes.get(int(path.split("check-runs/")[1].split("/")[0]), []))
+        if "/branches?" in path:
+            return ok([{"name": n} for n in sorted(self.branches)])
+        if "/pulls?" in path:
+            return ok([{"head": {"ref": n}} for n in sorted(self.open_prs)])
         if "/branches/" in path:
             name = path.split("/branches/")[1].replace("%2F", "/")
             if name not in self.branches:
@@ -175,8 +183,8 @@ class TestTick(unittest.TestCase):
         hub = Hub(row(1, age_h=900), row(2, "success", age_h=1))
         meter = tick.Meter(hub)
         runs = tick.population.list_runs(meter)
-        meter.limit = meter.calls + 2  # job 清單＋log，compare 就超額
-        got, _failed = tick._collect([r for r in runs if r.id == 1], runs, {}, None, meter,
+        meter.limit = meter.calls + 3  # job 清單＋annotation＋log，compare 就超額
+        got, _failed = tick._collect([r for r in runs if r.id == 1], runs, {}, meter,
                                      NOW)  # noqa: SLF001
         self.assertTrue(meter.exhausted)
         self.assertEqual(got, {})

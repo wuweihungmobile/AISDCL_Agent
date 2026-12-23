@@ -13,9 +13,10 @@
 
 結束碼同 `core`（0 綠｜1 紅｜2 未完成〔verdict 名 `pending`〕｜3 查不到），
 查不到的細項見 `reason=`。容量取消會走 `capacity.handle`（同一份判準、同一份跨行程重跑
-配額）：重跑後回 pending。即時配額用完後走 `backoff`（OI-20261217-029）：到點重跑或等 attempt
-翻狀態 ⇒ pending；仍在退避 ⇒ fail `reason=cloud_capacity_backoff`；逾 24 小時 ⇒
-`reason=cloud_capacity_exhausted`（人工清單）。真缺陷紅不在此重跑（證據由 failures.json 帶）。
+配額）：重跑後回 pending。即時配額用完的容量紅：預跑分支（`ci-preflight/*`）由本查詢滿 15 分就
+改派或重跑（`actuate.preflight_retry`；等待端第一線）⇒ pending；其他回
+`reason=cloud_capacity_exhausted`，由 CI 看板（雲端守護）退避重跑。真缺陷紅不在此重跑（證據由
+failures.json 帶）。
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from . import capacity
+from . import actuate, capacity
 from .core import (
     EXIT_FAIL,
     EXIT_NO_RUNS,
@@ -40,6 +41,7 @@ from .core import (
     write_failures,
 )
 from .ghio import Runner, default_runner, gh_json, parse_ts
+from .model import PREFLIGHT_PREFIX
 
 _LIST_FIELDS = ("databaseId,workflowName,status,conclusion,headSha,headBranch,attempt,"
                 "createdAt,event")
@@ -121,6 +123,15 @@ def _unsettled(opts: OnceOptions, entries: dict, now: datetime) -> str:
     return ""
 
 
+def _preflight_retry(reds: dict[str, dict], run: Runner, now: Callable[[], datetime],
+                     say: Callable[[str], None]) -> bool:
+    """紅的全在預跑分支時，逐支走等待端自己的重跑／改派；有任一支動了就算還在進行中。"""
+    if not all(str(r.get("headBranch")).startswith(PREFLIGHT_PREFIX) for r in reds.values()):
+        return False
+    moved = [actuate.preflight_retry(r, run=run, now=now(), say=say) for r in reds.values()]
+    return any(moved)
+
+
 def run_once(opts: OnceOptions, *, run: Runner = default_runner,
              now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
              emit: Callable[[str], None] = print,
@@ -164,8 +175,11 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
             rounds += decision.rerun_rounds
             rules.update(decision.rules)
             entries = {n: (r, "pending" if n in reds else s) for n, (r, s) in entries.items()}
+        elif decision.verdict == "exhausted" and _preflight_retry(reds, run, now, say):
+            rounds += 1
+            rules.update(decision.rules)
+            entries = {n: (r, "pending" if n in reds else s) for n, (r, s) in entries.items()}
         else:
-            # 即時預算用完的容量紅由 CI 看板（雲端守護）退避重跑；本查詢只回報。
             exhausted = decision.verdict == "exhausted"
             hint = "；".join(f"{n}={r.get('conclusion')}（gh run view {r.get('databaseId')} "
                             "--log-failed）" for n, r in sorted(reds.items()))

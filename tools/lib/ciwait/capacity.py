@@ -26,7 +26,8 @@ from datetime import UTC, datetime
 
 from lib import suite_shard
 
-from .ghio import Runner, fetch_job_log, fetch_jobs, gh_json, parse_ts, run_key
+from .ghio import Runner, fetch_jobs, gh_json, log_lines, parse_ts, run_key
+from .model import ReadError
 
 #: 容量類 job annotation 的字面子字串（不分大小寫；字樣表只在此處定義）。
 #: `not acquired by Runner`＝本案 failure 級 annotation；`capacity constraints`＝GitHub notice。
@@ -43,12 +44,6 @@ TRACE_FILE = "autosdd_ci_queue.jsonl"
 #: 痕跡事件名：window 規則沿用 REQ-AP-CI-01 既有名，annotation 規則用新名；兩者同計一個預算。
 EVENT_WINDOW, EVENT_ANNOTATION = "ci_queue_timeout", "ci_rerun"
 _EVENTS = (EVENT_WINDOW, EVENT_ANNOTATION)
-#: 紅轉綠（`heal.py`）對真缺陷類的一次性重跑痕跡；刻意不在 `_EVENTS`，不吃容量預算。
-EVENT_HEAL = "ci_heal_rerun"
-#: 即時預算用完後的退避重跑與 24 小時升級（`backoff.py`；OI-20261217-029）；同樣不在 `_EVENTS`。
-EVENT_BACKOFF, EVENT_ESCALATED = "ci_backoff_rerun", "ci_backoff_escalated"
-#: 容量改道 dispatch（`reroute.py`；OI-20261218-001）與重跑轉綠的偶發登記（`flaky.py`）；不吃預算。
-EVENT_REROUTE, EVENT_FLAKY = "ci_reroute_dispatch", "ci_flaky"
 _JOB_OK = frozenset({"success", "skipped", "neutral"})
 
 
@@ -82,12 +77,22 @@ def read_trace_rows() -> list[dict]:
 
 
 def rerun_failed(rid: int, run: Runner) -> tuple[bool, str]:
-    """重跑 `<rid>` 的失敗 job（指令唯一住處；紅轉綠 `heal.py` 也經它）→ (成功, 錯誤)。"""
+    """重跑 `<rid>` 的失敗 job（指令唯一住處）→ (成功, 錯誤)。"""
     try:
         rc, _out, err = run(["gh", "run", "rerun", str(rid), "--failed"])
     except (OSError, subprocess.SubprocessError) as exc:
         return False, str(exc)
     return rc == 0, err
+
+
+def already_moved(rid: int, attempt: int, run: Runner) -> bool:
+    """那個「已完成的 attempt」是否已被別人重跑（守護、預跑等待端或人手同時動作的防重複）。
+    讀不到回 False（照原結果處理）。"""
+    data = gh_json(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{rid}"], run)
+    if not isinstance(data, dict):
+        return False
+    return (str(data.get("status") or "completed") != "completed"
+            or int(data.get("run_attempt") or 0) > attempt)
 
 
 class RerunLedger:
@@ -98,14 +103,9 @@ class RerunLedger:
         self._file_backed = trace is None
         self._trace = trace or trace_to_file
         self._mem: list[dict] = []
-        self._seeded: list[dict] = []
-
-    def seed(self, rows: list[dict]) -> None:
-        """併入外部推導的列（`facts.facts_rows`：GitHub 事實）；只讀不落檔。"""
-        self._seeded += rows
 
     def _base(self) -> list[dict]:
-        return (read_trace_rows() if self._file_backed else self._mem) + self._seeded
+        return read_trace_rows() if self._file_backed else self._mem
 
     def rows(self, sha: str) -> list[dict]:
         return [r for r in self._base() if r.get("sha") == sha and r.get("event") in _EVENTS]
@@ -119,18 +119,6 @@ class RerunLedger:
     def done_keys(self, sha: str) -> set[tuple[int, int]]:
         """已重跑過的 (run, attempt)——GitHub 狀態翻起來之前不得對同一 attempt 再重跑。"""
         return {(int(r.get("run") or 0), int(r.get("attempt") or 1)) for r in self.rows(sha)}
-
-    def heal_run_ids(self) -> set[int]:
-        """已做過一次性紅轉綠重跑（`EVENT_HEAL`）的 run id（跨行程；不計入容量預算）。"""
-        return {int(r.get("run") or 0) for r in self._base() if r.get("event") == EVENT_HEAL}
-
-    def run_rows(self, rid: int) -> list[dict]:
-        """某 run id 的全部痕跡（任何事件；退避排程的取數面）。"""
-        return [r for r in self.all_rows() if int(r.get("run") or 0) == rid]
-
-    def all_rows(self) -> list[dict]:
-        """全部痕跡（任何事件；改道／偶發的跨行程去重面）。"""
-        return self._base()
 
     def record(self, row: dict) -> None:
         self._mem.append(row)
@@ -170,18 +158,15 @@ def queue_job(jobs_json: object) -> tuple[dict, float] | None:
     return None
 
 
-def classify_attempt(jobs_json: object, newer_run: bool = False) -> str:
-    """`queue_timeout`＝window 形態零步驟取消；其餘 `other`。
-    `newer_run`＝同 ref 在該 job 存活期間有更新的 run（concurrency 自取消，不是排隊逾時）。"""
-    return "queue_timeout" if queue_job(jobs_json) and not newer_run else "other"
-
-
-def has_newer_run(job: dict, run: Runner) -> bool:
-    """同 ref 在 job 存活區間內是否有不同 SHA 的 run 被建立。查不到＝當作有（保守）。"""
+def has_newer_run(job: dict, run: Runner, *, strict: bool = False) -> bool:
+    """同 ref 在 job 存活區間內是否有不同 SHA 的 run 被建立。查不到＝當作有（保守）；
+    `strict`（看板取證）下讀不到改 raise `ReadError`。"""
     branch = job.get("head_branch")
     data = gh_json(["gh", "run", "list", "--branch", str(branch), "--json",
                     "databaseId,headSha,createdAt", "--limit", "50"], run) if branch else None
     if not isinstance(data, list):
+        if strict and branch:
+            raise ReadError(f"gh run list --branch {branch} 讀不到")
         return True
     start, end = parse_ts(job.get("created_at")), parse_ts(job.get("completed_at"))
     for item in data:
@@ -192,25 +177,60 @@ def has_newer_run(job: dict, run: Runner) -> bool:
     return False
 
 
-def _annotation_hit(job: dict, run: Runner) -> bool:
-    """job 的 check-run annotation 是否命中容量字樣；讀不到一律 False（保守）。"""
+def _read(argv: list[str], run: Runner) -> str | None:
+    """唯讀查詢原文；GitHub 已清掉（404／410）回 None，其他讀不到 raise `ReadError`。"""
+    try:
+        rc, out, err = run(argv)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ReadError(f"{' '.join(argv[1:4])} 讀取失敗：{type(exc).__name__}") from exc
+    if rc == 0:
+        return out
+    if "HTTP 404" in err or "HTTP 410" in err or "log not found" in err:
+        return None
+    raise ReadError(f"{' '.join(argv[1:4])} rc={rc}：{err.strip()[:160]}")
+
+
+def annotations(job: dict, run: Runner) -> list[str]:
+    """job 的 check-run annotation 訊息；讀不到 raise `ReadError`（不當成「沒有」）。"""
+    jid = job.get("id")
+    if not jid:
+        return []
+    out = _read(["gh", "api", f"repos/{{owner}}/{{repo}}/check-runs/{jid}/annotations"], run)
+    if out is None:
+        return []
+    try:
+        data = json.loads(out)
+    except ValueError as exc:
+        raise ReadError(f"job {jid} annotation 不是 JSON") from exc
+    if not isinstance(data, list):
+        raise ReadError(f"job {jid} annotation 形狀不對")
+    return [str(a.get("message", "")) for a in data if isinstance(a, dict)]
+
+
+def _annotation_hit(job: dict, run: Runner, strict: bool) -> bool:
+    """annotation 是否命中容量字樣；非 `strict` 讀不到一律 False（保守）。"""
+    try:
+        messages = annotations(job, run)
+    except ReadError:
+        if strict:
+            raise
+        return False
+    needles = [p.lower() for p in CAPACITY_PATTERNS]
+    return any(n in m.lower() for m in messages for n in needles)
+
+
+def _is_derived_failure(job: dict, run: Runner, strict: bool) -> bool:
+    """失敗的彙總 job 是否**只**因缺片而紅：log 內有自檢標頭，且其下每一行問題都以缺片字樣開頭。"""
     jid = job.get("id")
     if not jid:
         return False
-    data = gh_json(["gh", "api", f"repos/{{owner}}/{{repo}}/check-runs/{jid}/annotations"], run)
-    if not isinstance(data, list):
+    try:
+        out = _read(["gh", "run", "view", "--job", str(int(jid)), "--log-failed"], run)
+    except ReadError:
+        if strict:
+            raise
         return False
-    needles = [p.lower() for p in CAPACITY_PATTERNS]
-    return any(isinstance(a, dict) and any(n in str(a.get("message", "")).lower() for n in needles)
-               for a in data)
-
-
-def _is_derived_failure(job: dict, run: Runner) -> bool:
-    """失敗的彙總 job 是否**只**因缺片而紅：log 內有自檢標頭，且其下每一行問題都以缺片字樣開頭。"""
-    jid = job.get("id")
-    lines = fetch_job_log(int(jid), run) if jid else None
-    if not lines:
-        return False
+    lines = log_lines(out) if out is not None else []
     head = next((i for i, ln in enumerate(lines)
                  if ln.startswith(suite_shard.SELFCHECK_HEADER_PREFIX)), None)
     if head is None:
@@ -223,11 +243,12 @@ def _is_derived_failure(job: dict, run: Runner) -> bool:
     return bool(problems) and all(p.startswith(suite_shard.MISSING_SHARD_PREFIXES)
                                   for p in problems)
 
-
-def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None) -> list[Evidence] | None:
+def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None,
+              strict: bool = False) -> list[Evidence] | None:
     """某個非綠 run 是否純屬容量取消：是回證據清單，否 None。
     容量 job 至少一支；其餘非綠 job 全是衍生失敗（或 skipped）；run 級 `failure` 必須有衍生失敗
-    的 job 或 failure 級容量 annotation 來解釋它（否則是沒人解釋得了的紅，不吸收）。"""
+    的 job 或 failure 級容量 annotation 來解釋它（否則是沒人解釋得了的紅，不吸收）。
+    `strict`＝任何一步讀不到都 raise `ReadError`（看板取證用；等待端保守回「不是容量」）。"""
     jobs = jobs if jobs is not None else fetch_jobs(r, run)
     if jobs is None:
         return None
@@ -240,16 +261,16 @@ def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None) -> list[E
             continue
         if _is_capacity_shape(job):
             minutes = _minutes(job) or 0.0
-            if _annotation_hit(job, run):
+            if _annotation_hit(job, run, strict):
                 rule = "annotation"
             elif (_minutes(job) is not None
                   and QUEUE_WINDOW_MIN[0] <= minutes <= QUEUE_WINDOW_MIN[1]
-                  and not has_newer_run(job, run)):
+                  and not has_newer_run(job, run, strict=strict)):
                 rule = "window"
             else:
                 return None
             found.append(Evidence(rid, att, int(job.get("id") or 0), rule, minutes))
-        elif conclusion == "failure" and _is_derived_failure(job, run):
+        elif conclusion == "failure" and _is_derived_failure(job, run, strict):
             derived += 1
         else:
             return None
@@ -260,14 +281,6 @@ def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None) -> list[E
     if not found or (r.get("conclusion") == "failure" and not explained):
         return None
     return found
-
-
-def queue_timeout_minutes(r: dict, run: Runner) -> float | None:
-    """（相容舊介面）該 run 是否為 window 規則的排隊逾時取消：是回排隊分鐘，否 None。"""
-    if r.get("conclusion") != "cancelled":
-        return None
-    found = judge_run(r, run)
-    return found[0].minutes if found else None
 
 
 @dataclass
@@ -314,7 +327,7 @@ def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
             rc, _out, err = run(["gh", "run", "rerun", str(rid), "--failed"])
         except (OSError, subprocess.SubprocessError) as exc:
             rc, err = 1, str(exc)
-        if rc != 0:
+        if rc != 0 and not already_moved(rid, att, run):
             say(f"容量取消重跑失敗 run={rid}：{err.strip()}")
             return Decision("other")
         first = evs[0]
@@ -328,8 +341,6 @@ def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
 
 
 def rerun_label(rules: Sequence[str]) -> str:
-    """末行 `rerun=<規則>×<n>` 的規則名：window 沿用 CI-01 既有名 `queue_timeout`；
-    `backoff`（即時預算用完後的退避重跑）＝`capacity_backoff`。"""
-    label = {"window": "queue_timeout", "backoff": "capacity_backoff"}
-    names = sorted({label.get(r, "cloud_capacity") for r in rules})
+    """末行 `rerun=<規則>×<n>` 的規則名：window 沿用 CI-01 既有名 `queue_timeout`。"""
+    names = sorted({"queue_timeout" if r == "window" else "cloud_capacity" for r in rules})
     return "+".join(names)

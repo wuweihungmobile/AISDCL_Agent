@@ -106,6 +106,34 @@ def list_runs(run: Runner) -> list[RunFact]:
         raise ReadError(f"清單不完整：讀到 {len(seen)} 筆，第一頁說 {total}")
     return _ordered(seen)
 
+
+def _rows(path: str, run: Runner) -> list[dict]:
+    """陣列回應的清單端點全部分頁讀完；讀不到或形狀不對 raise `ReadError`。"""
+    out: list[dict] = []
+    for page in range(1, MAX_PAGES + 1):
+        try:
+            rc, text, err = run(["gh", "api", f"{path}per_page={PER_PAGE}&page={page}"])
+            rows = json.loads(text) if rc == 0 else None
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise ReadError(f"gh api 讀取失敗：{type(exc).__name__}") from exc
+        if not isinstance(rows, list):
+            raise ReadError(f"gh api rc={rc}：{(err or text).strip()[:160]}")
+        out += [r for r in rows if isinstance(r, dict)]
+        if len(rows) < PER_PAGE:
+            return out
+    raise ReadError(f"{path} 超過分頁安全上限")
+
+
+def live_refs(run: Runner) -> tuple[set[str], set[str]]:
+    """(現存分支名, 開啟中 PR 的來源分支名)。"""
+    try:
+        branches = {str(r["name"]) for r in _rows("repos/{owner}/{repo}/branches?", run)}
+        heads = {str(r["head"]["ref"])
+                 for r in _rows("repos/{owner}/{repo}/pulls?state=open&", run)}
+    except (KeyError, TypeError) as exc:
+        raise ReadError(f"分支／PR 清單缺欄位：{exc}") from exc
+    return branches, heads
+
 def nongreen(runs: list[RunFact]) -> list[RunFact]:
     """母體。結論不在 `NONGREEN` 內的新結論也算（對帳會另外判不可信）。"""
     return [f for f in runs if f.status == "completed" and f.conclusion != "success"]

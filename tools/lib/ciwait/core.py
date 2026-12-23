@@ -42,10 +42,8 @@ from . import capacity, failures
 from .capacity import (  # noqa: F401  # 舊介面（測試與外部引用）沿用原名
     QUEUE_RERUN_MAX,
     QUEUE_WINDOW_MIN,
-    classify_attempt,
     has_newer_run,
     queue_job,
-    queue_timeout_minutes,
 )
 from .ghio import CALL_TIMEOUT_SEC, Runner, default_runner, run_key  # noqa: F401
 

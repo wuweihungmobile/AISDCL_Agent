@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from urllib.parse import quote
@@ -20,13 +21,14 @@ from urllib.parse import quote
 from . import board, capacity, decide, evidence, population
 from .evidence import REPO, SIGNAL_DAYS, api, jobs_of
 from .ghio import Runner, parse_ts
-from .model import TERMINAL, Item, Policy, ReadError, RunFact, State
+from .model import PREFLIGHT_PREFIX, TERMINAL, Item, Policy, ReadError, RunFact, State
 
 PREFLIGHT, MAIN_TIP, OTHER, OLD_RED = range(4)
-PREFLIGHT_PREFIX = "ci-preflight/"
 #: 機制自造的暫存分支；只有這些分支上的非綠 run 可刪（REQ-AP-CI-45）。
 EPHEMERAL_PREFIXES = (PREFLIGHT_PREFIX, "ci-e2e/")
 _QUEUED = frozenset({"queued", "waiting", "pending", "requested"})
+#: 預跑等待端同一支 run 兩次動作至少隔這麼久（`cipreflight.BACKOFF_POLL_MIN`；少 1 分容時鐘誤差）。
+PREFLIGHT_WAIT = timedelta(minutes=14)
 #: 可改道的 workflow → (檔名, dispatch 輸入名, 改道標籤)；`macos-15-intel` 為 GitHub 的 x64 標籤。
 ROUTES = {"macos-compat-ci": ("macos-compat-ci.yml", "macos_runner", "macos-15-intel")}
 
@@ -70,22 +72,32 @@ def _executable(item: Item) -> bool:
             and item.run.conclusion not in ("action_required", "skipped"))
 
 
-def schedule(items: list[Item], runs: list[RunFact], now: datetime) -> list[Item]:
-    """本趟可執行的重跑（舊的先）。讓路者留在 `items` 原位、理由改成 `yield`（不耗重跑次數）。
-    `now` 不影響挑選：到不到點已由 `decide` 寫在 `action` 上。"""
+def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: int = 0,
+             skip: frozenset[int] = frozenset(), taken: frozenset[str] = frozenset()) -> list[Item]:
+    """本趟可執行的重跑（沒被拒過的先、舊的先）。讓路者留在 `items` 原位、理由改成 `yield`（不耗
+    重跑次數）。`now` 不影響挑選：到不到點已由 `decide` 寫在 `action` 上。
+    `self_id`＝正在跑這一趟的 run：它自己（與排在它後面的同 workflow run，併發組 `queue: max`
+    不互相取消）不算忙碌，否則守護自身的紅永遠不會被重跑。`skip`／`taken`＝本趟已試過的 run 與
+    已發出重跑的 workflow。"""
     tip, mac = _main_tip(runs), Policy().macos_workflows
-    live = [r for r in runs if r.status != "completed"]
-    busy = {r.workflow for r in live}
+    own = next((r.workflow for r in runs if r.id == self_id), None)
+    live = [r for r in runs if r.status != "completed" and r.id != self_id
+            and not (r.workflow == own and r.status in _QUEUED)]
+    busy = {r.workflow for r in live} | taken
     mac_busy_higher = any(r.workflow in mac and priority(r, tip) < OLD_RED for r in live)
 
-    def rank(pair: tuple[int, Item]) -> tuple[int, datetime, int]:
+    def level(fact: RunFact) -> int:
+        return priority(replace(fact, attempt=fact.attempt + 1), tip)
+
+    def rank(pair: tuple[int, Item]) -> tuple[bool, int, datetime, int]:
         fact = pair[1].run
-        return priority(replace(fact, attempt=fact.attempt + 1), tip), fact.created_at, fact.id
+        return pair[1].evidence.rerun_errors > 0, level(fact), fact.created_at, fact.id
 
     chosen: list[Item] = []
-    for index, item in sorted(((i, x) for i, x in enumerate(items) if _executable(x)), key=rank):
+    todo = ((i, x) for i, x in enumerate(items) if _executable(x) and x.run.id not in skip)
+    for index, item in sorted(todo, key=rank):
         workflow = item.run.workflow
-        if workflow in mac and mac_busy_higher and rank((index, item))[0] == OLD_RED:
+        if workflow in mac and mac_busy_higher and level(item.run) == OLD_RED:
             items[index] = replace(item, reason="yield")
             continue
         if workflow not in busy:
@@ -135,42 +147,87 @@ def _dispatched(file: str, label: str, sha: str, run: Runner) -> bool:
     return False
 
 
-def _reroute(fact: RunFact, run: Runner, dry_run: bool) -> bool:
+def _post(argv: list[str], run: Runner) -> str:
+    """會改動遠端的呼叫：成功回空字串，失敗回原因（寫進看板）。"""
+    try:
+        rc, out, err = run(argv)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"{type(exc).__name__} {exc}"
+    return "" if rc == 0 else " ".join((err or out or f"rc={rc}").split())[:160]
+
+
+def _reroute(fact: RunFact, run: Runner, dry_run: bool) -> str | None:
+    """改派機型。回空字串＝已派（或早就派過）；None＝分支已前進、不適用；其他＝失敗原因。"""
     route = ROUTES.get(fact.workflow)
     if route is None:
-        return False
+        return None
     file, key, label = route
     try:
         tip = api(f"{REPO}/branches/{fact.branch}", run)["commit"]["sha"]
         if tip != fact.sha:
-            return False  # dispatch 只能指 ref：分支已前進就不是這筆了
+            return None  # dispatch 只能指 ref：分支已前進就不是這筆了
         if _dispatched(file, label, fact.sha, run):
-            return True
-    except (ReadError, KeyError, TypeError):
-        return False
-    return dry_run or _ok(["gh", "workflow", "run", file, "--ref", fact.branch,
-                           "-f", f"{key}={label}"], run) is not None
+            return ""
+    except (ReadError, KeyError, TypeError) as exc:
+        return f"改派前查詢失敗：{' '.join(str(exc).split())[:120]}"
+    return "" if dry_run else _post(["gh", "workflow", "run", file, "--ref", fact.branch,
+                                     "-f", f"{key}={label}"], run)
 
 
-def execute(items: list[Item], *, run: Runner, dry_run: bool) -> list[tuple[int, bool]]:
-    """對可執行項發重跑或改道；回 `(run id, 是否成功)`。取消型整支重跑，其餘只重跑失敗 job。"""
+def _send(fact: RunFact, action: str, run: Runner, dry_run: bool) -> str | None:
+    """發一個重跑類動作：空字串＝已發（或別人已經發了）；None＝改派不適用（沒有發、不算被拒）；
+    其他＝被拒原因。"""
+    if action == "reroute":
+        return _reroute(fact, run, dry_run)
+    if dry_run:
+        return ""
+    if action == "rerun_failed":
+        ok, err = capacity.rerun_failed(fact.id, run)
+        why = "" if ok else " ".join((err or "rerun 失敗").split())[:160]
+    else:
+        why = _post(["gh", "api", "-X", "POST", f"{REPO}/actions/runs/{fact.id}/rerun"], run)
+    return "" if why and capacity.already_moved(fact.id, fact.attempt, run) else why
+
+
+def execute(items: list[Item], *, run: Runner, dry_run: bool,
+            errors: dict[int, str] | None = None) -> list[tuple[int, bool]]:
+    """對可執行項發重跑或改道；回 `(run id, 是否成功)`，被拒原因記進 `errors`。
+    取消型整支重跑，其餘只重跑失敗 job。"""
     done: list[tuple[int, bool]] = []
     for item in items:
         if not _executable(item):
             continue
-        rid = item.run.id
-        if item.action == "reroute":
-            ok = _reroute(item.run, run, dry_run)
-        elif dry_run:
-            ok = True
-        elif item.action == "rerun_failed":
-            ok = capacity.rerun_failed(rid, run)[0]
-        else:
-            ok = _ok(["gh", "api", "-X", "POST", f"{REPO}/actions/runs/{rid}/rerun"],
-                     run) is not None
-        done.append((rid, ok))
+        why = _send(item.run, item.action, run, dry_run)
+        if why and errors is not None:
+            errors[item.run.id] = why
+        done.append((item.run.id, why == ""))
     return done
 
+
+def preflight_retry(row: dict, *, run: Runner, now: datetime, say: Callable[[str], None]) -> bool:
+    """預跑分支上即時額度用完的容量紅：滿 15 分就改派或重跑（等待端是第一線、看板守護後備）。
+    `row`＝`gh run list` 列。回 True＝已發動作或別人已經動了（繼續等）。"""
+    rid, attempt = int(row.get("databaseId") or 0), int(row.get("attempt") or 1)
+    try:
+        fact = population._fact(api(f"{REPO}/actions/runs/{rid}", run))
+        if fact.status != "completed" or fact.attempt > attempt:
+            return True
+        if now - fact.updated_at < PREFLIGHT_WAIT:
+            return False
+        action = "rerun_failed" if fact.conclusion in ("failure", "timed_out") else "rerun_all"
+        # 已改派出去的那支（dispatch）不再改派，只重跑
+        if (fact.workflow in Policy().macos_workflows and fact.event != "workflow_dispatch"
+                and evidence.capacity_streak(fact, run) >= Policy().reroute_after):
+            action = "reroute"
+    except ReadError as exc:
+        say(f"預跑重跑查詢失敗 run={rid}：{exc}")
+        return False
+    why = _send(fact, action, run, False)
+    if why is None:  # 分支已前進／沒有改派路線：退回原地重跑
+        action = "rerun_failed" if fact.conclusion in ("failure", "timed_out") else "rerun_all"
+        why = _send(fact, action, run, False)
+    say(f"預跑容量紅 run={rid} attempt={fact.attempt} ⇒ {action} {'已發' if not why else why}")
+    return why == ""
 
 # ── 缺陷群 Issue ─────────────────────────────────────────────────────────────
 

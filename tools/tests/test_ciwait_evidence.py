@@ -214,6 +214,7 @@ class FixProofTest(unittest.TestCase):
     def setup_green(self, *, relation="ahead", green_job="success", event="push", sha=FIX):
         gh = red_gh()
         gh.compare[(RED, FIX)] = relation
+        gh.compare[(FIX, "main")] = "identical"
         gh.jobs[(2, 1)] = [job(21, "unit", green_job), job(22, "lint", "success")]
         runs = [fact(age=2.0), fact(2, "success", sha=sha, age=1.0, event=event)]
         return gh, runs
@@ -278,11 +279,15 @@ class SignalTest(unittest.TestCase):
         got = evidence.signals([green], [], run=gh, now=NOW)
         self.assertEqual([s["key"] for s in got], [""])
 
-    def test_unreadable_attempt_raises(self):
+    def test_one_unreadable_attempt_does_not_drop_the_others(self):
+        """P2-7：逐筆容錯；讀不到的那筆不落紀錄（下趟再讀），其餘照記。"""
         gh = self.flaky_gh()
-        gh.fail = "/jobs"
-        with self.assertRaises(ReadError):
-            evidence.signals([fact(5, "success", att=2)], [], run=gh, now=NOW)
+        gh.jobs[(6, 1)] = gh.jobs[(5, 1)]
+        gh.fail = "runs/5/"
+        notes: list[str] = []
+        got = evidence.signals([fact(5, "success", att=2), fact(6, "success", att=2)], [],
+                               run=gh, now=NOW, failed=notes)
+        self.assertEqual(([s["run"] for s in got], len(notes)), ([6], 1))
 
 
 if __name__ == "__main__":

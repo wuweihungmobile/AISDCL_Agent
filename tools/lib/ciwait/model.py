@@ -8,6 +8,8 @@ from enum import StrEnum
 
 NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
             "action_required", "neutral", "stale")
+#: 預跑暫存分支前綴（等待端＝第一線、看板守護＝後備）。
+PREFLIGHT_PREFIX = "ci-preflight/"
 
 
 class ReadError(RuntimeError):
@@ -65,6 +67,9 @@ class Evidence:
     issue: int = 0              # 缺陷群 Issue 編號；0＝尚未立
     capacity_streak: int = 0
     branch_tip: bool = False
+    on_main: bool = False       # 已查明紅提交在 main 上（不再查 never_landed）
+    never_landed: bool = False  # 紅提交從未進 main 且分支／PR 已收掉
+    seen_green: str = ""        # 修復證明已查到哪一支 main 綠（完成時刻）
     rerun_errors: int = 0       # 這個 attempt 上重跑／改道被 GitHub 拒絕的次數
     last_error: str = ""        # 最近一次被拒的原文（截短）
 
@@ -112,3 +117,4 @@ class Board:
     in_flight: list[int] = field(default_factory=list)
     resolved: list[dict] = field(default_factory=list)   # {id, attempt, how: green|deleted, at}
     signals: list[dict] = field(default_factory=list)    # {key, run, at}
+    rebuilt_at: str = ""       # 看板分支不見後重建的時刻（期限自此重算）
