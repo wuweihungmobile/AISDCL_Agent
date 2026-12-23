@@ -109,6 +109,7 @@
 | AT-SS-34 | 同上 timeout 270000 ／ 背景 ／ 無 agent_id ／ Read 工具 | 放行（邊界 270000 放行、270001 擋） |
 | AT-SS-35 | 同 AT-SS-33 加行尾 `# keepwarm-ok: 一次性下載大檔無法分段` | 放行；`AUTOSDD_UNATTENDED=1` ⇒ 仍擋 |
 | AT-SS-36 | PL 缺 tool_input／timeout 非數字 | 放行 |
+| AT-SS-37 | 子代理逐字稿同一回覆有前一個工具呼叫、已經過 173 秒，PreToolUse 第 2 個 `waitfor`（真機 E2E＝RV-CT11；主控 60 萬不因大小動作＝RV-CT12） | rc 2「一回合只發一個等待」；第 1 個呼叫／短指令／早回／主控／豁免放行 |
 
 ### 3.5 換窗（增量 `test_sessionctl_converge.py`、`test_sessionctl_handoff.py`、`test_sessionctl_switch.py`；`test_sessionctl_hold.py` 依裁決不實作）
 

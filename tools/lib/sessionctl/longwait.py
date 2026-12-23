@@ -13,7 +13,7 @@ WHY：子代理的提示快取壽命只有 5 分鐘。子代理用前景 PowerSh
     （DEF-200-622：判決只看末行，不看 rc）。子代理迴圈呼叫它。
   · `pretool_verdict`（D13 長前景閘）：子代理的前景 PowerShell／Bash 呼叫帶 `timeout > 270000`
     ⇒ 擋、指路上兩條。依據：工具預設 timeout 120 秒，要等超過 5 分鐘**必須**顯式設大 timeout
-    ⇒ 判準精確、零猜測。
+    ⇒ 判準精確、零猜測。第二條（`turnwait`）擋同一回覆內串行累加超過快取壽命的前景等待。
 全部純讀 payload／檔案、零 token；時鐘／sleep 以參數注入（不開任何測試用環境變數）。
 `.done` 不用 rename／replace（Windows 檔案鎖原語普查）：單次小寫入＋讀端容錯（內容不全當未完成）。
 """
@@ -29,7 +29,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import costmodel
+from . import costmodel, turnwait
 
 EV_BLOCK = "longwait_block"
 SCHEMA = "autosdd.runlong/1"
@@ -82,11 +82,42 @@ def _timeout_ms(tool_input: dict):
         return None
 
 
-def pretool_verdict(payload: dict, env=None) -> tuple[int, str]:
-    """`(0, "")` 放行；`(2, 訊息)` 阻斷。擋 ⇔ 呼叫帶 `agent_id`（子代理；主控不判，其快取 1 小時）
+def _exempt(tool_input: dict, env) -> bool:
+    """行內 `# keepwarm-ok: <WHY>`；無人窗口無效。"""
+    return not env.get("AUTOSDD_UNATTENDED") \
+        and bool(EXEMPT_RE.search(str(tool_input.get("command") or "")))
+
+
+def _turn_verdict(payload: dict, tool_input: dict, env, now) -> tuple[int, str]:
+    """同一回覆內串行累加的前景等待（判準與查證見 `turnwait` 檔頭）。"""
+    expected = turnwait.expected_wait_sec(
+        str(tool_input.get("command") or ""), _timeout_ms(tool_input), WAIT_DEFAULT_SEC)
+    raw, call = payload.get("transcript_path"), payload.get("tool_use_id")
+    if not expected or not raw or not call or _exempt(tool_input, env):
+        return 0, ""
+    path = turnwait.agent_transcript(str(raw), str(payload["agent_id"]))
+    spent = turnwait.turn_elapsed_sec(path, str(call), time.time() if now is None else now)
+    if spent is None or spent + expected <= LONG_FG_MS / 1000:
+        return 0, ""
+    from . import switch  # noqa: PLC0415 — lazy：多數呼叫走不到這裡
+
+    switch.trace(EV_BLOCK, tool=payload.get("tool_name"), reason="turn_wait",
+                 spent_s=round(spent), wait_s=round(expected),
+                 agent=str(payload.get("agent_id"))[:20])
+    return 2, (
+        f"🔴 長前景閘：一回合只發一個等待。本則回覆已經過 {spent:.0f} 秒，這個呼叫還要再等約 "
+        f"{expected:.0f} 秒，合計超過 {LONG_FG_MS // 1000} 秒；子代理的提示快取只有 5 分鐘，"
+        "整份上下文會重寫。\n"
+        "做法：本則回覆裡剩下的等待都不要再發。先看已回來的結果，下一回合再發一個 waitfor／"
+        "sleep（不要一次排好幾個）。\n"
+        "真的無法拆開才在指令行尾加 `# keepwarm-ok: <原因>`（無人窗口無效）。\n")
+
+
+def pretool_verdict(payload: dict, env=None, *, now: float | None = None) -> tuple[int, str]:
+    """`(0, "")` 放行；`(2, 訊息)` 阻斷。第一條擋 ⇔ 帶 `agent_id`（子代理；主控不判，其快取 1 小時）
     ∧ 工具 PowerShell／Bash ∧ 非 `run_in_background` ∧ `timeout > 270000`。行內
     `# keepwarm-ok: <WHY>` 豁免（`AUTOSDD_UNATTENDED` 有設時無效）；解析不到一律放行（fail-open）。
-    只看 payload，不讀逐字稿。"""
+    第二條（`_turn_verdict`）另讀該子代理逐字稿尾端；`now`＝epoch 秒（測試注入）。"""
     env = os.environ if env is None else env
     try:
         if not isinstance(payload, dict) or payload.get("tool_name") not in _TOOLS \
@@ -97,8 +128,8 @@ def pretool_verdict(payload: dict, env=None) -> tuple[int, str]:
             return 0, ""
         ms = _timeout_ms(tin)
         if ms is None or ms <= LONG_FG_MS:
-            return 0, ""
-        if not env.get("AUTOSDD_UNATTENDED") and EXEMPT_RE.search(str(tin.get("command") or "")):
+            return _turn_verdict(payload, tin, env, now)
+        if _exempt(tin, env):
             return 0, ""
         from . import switch  # noqa: PLC0415 — lazy：多數呼叫走不到這裡
 
@@ -226,7 +257,8 @@ def waitfor(done: Path, max_sec: float, *, now_fn=time.monotonic, sleep_fn=time.
            "續分段的累計成本已超過放冷一次重寫。停止輪詢，向主控回報"
            "「該指令跑逾上限仍未完成」並附輸出檔路徑；要續等由主控決定（背景行程仍在跑）。"
            if seg >= N_S_STAR else
-           f"尚未完成：原樣再呼叫同一條 waitfor（前景 timeout 設 {WAIT_FG_TIMEOUT_MS:,}）。")
+           f"尚未完成：原樣再呼叫同一條 waitfor（前景 timeout 設 {WAIT_FG_TIMEOUT_MS:,}）。"
+           "一回合只發一個等待，回來看過再發下一個。")
     print(f"處置：{nxt}", file=out_stream)
     print(f"WAITFOR_VERDICT=pending seg={seg}/{N_S_STAR}", file=out_stream, flush=True)
     return 0  # 「還沒好」是正常結果：判決只看末行（DEF-200-622），非 0 留給真錯誤（參數錯＝2）

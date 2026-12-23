@@ -19,7 +19,9 @@ import time
 import unittest
 from _temp_scope import tempfile
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
@@ -144,6 +146,82 @@ class LongForegroundGateTest(unittest.TestCase):
         rows = [json.loads(x) for x in trace.read_text(encoding="utf-8").splitlines()]
         self.assertEqual([r["event"] for r in rows], [longwait.EV_BLOCK])
         self.assertEqual(rows[0]["timeout_ms"], 300_000)
+
+
+class TurnWaitGateTest(unittest.TestCase):
+    """OI-20261217-017：同一則回覆內多個前景等待依序累加超過快取壽命 ⇒ 擋後面的。
+    逐字稿形態取自真實子代理檔：同 `message.id` 的 tool_use 各占一行、依序執行。"""
+
+    NOW = 1_800_000_000.0
+    WAIT = "python tools/sessionctl.py waitfor --done D:/x.log.done --max-sec 170"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.env = {"AUTOSDD_TRACE_DIR": self._tmp.name}
+        patch = mock.patch.dict(os.environ, self.env)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _verdict(self, command=None, *, ids=("t1", "t2"), call="t2", elapsed=171.0, env=None,
+                 other_msg=(), **tin) -> tuple[int, str]:
+        stamp = datetime.fromtimestamp(self.NOW - elapsed, UTC).isoformat()
+
+        def line(mid: str, block: dict) -> str:
+            return json.dumps({"type": "assistant", "timestamp": stamp.replace("+00:00", "Z"),
+                               "message": {"id": mid, "content": [block]}})
+
+        rows = [line("m0", {"type": "tool_use", "id": i}) for i in other_msg]
+        rows += [line("m1", {"type": "thinking"})]
+        rows += [line("m1", {"type": "tool_use", "id": i}) for i in ids]
+        sub = self.root / "s" / "subagents"
+        sub.mkdir(parents=True, exist_ok=True)
+        (sub / "agent-abc.jsonl").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        pl = _payload(command=command or self.WAIT, agent="abc", timeout=None, **tin)
+        pl.update(tool_use_id=call, transcript_path=str(self.root / "s.jsonl"))
+        return longwait.pretool_verdict(pl, env or self.env, now=self.NOW)
+
+    def test_second_wait_of_the_same_turn_is_blocked(self) -> None:
+        rc, text = self._verdict()
+        self.assertEqual(rc, 2)
+        self.assertIn("一回合只發一個等待", text)
+        trace = (self.root / "autosdd_session_switch.jsonl").read_text(encoding="utf-8")
+        self.assertIn('"turn_wait"', trace)
+
+    def test_sleep_and_loop_waits_are_recognised(self) -> None:
+        for cmd in ("Start-Sleep -Seconds 170; Get-Date", "Start-Sleep 170", "sleep 170",
+                    "cd x && sleep 3m", "Wait-Process -Id 5 -Timeout 170",
+                    "while (-not (Test-Path d)) { Start-Sleep 5 }"):
+            self.assertEqual(self._verdict(cmd)[0], 2, cmd)
+
+    def test_first_call_and_earlier_turns_do_not_count(self) -> None:
+        self.assertEqual(self._verdict(ids=("t2",)), (0, ""))
+        self.assertEqual(self._verdict(ids=("t2",), other_msg=("t0", "t1")), (0, ""))
+        self.assertEqual(self._verdict(call="t1"), (0, ""), "排在最前面的呼叫不累加")
+
+    def test_short_commands_and_cheap_waits_pass(self) -> None:
+        """同回合多個短指令（timeout 沒寫＝預設 120 秒）是被鼓勵的做法，不能靠 timeout 加總擋。"""
+        for cmd in ("git status", "python -m unittest x", 'Select-String "sleep 500" a.py'):
+            self.assertEqual(self._verdict(cmd, elapsed=250.0), (0, ""), cmd)
+        self.assertEqual(self._verdict(elapsed=5.0), (0, ""), "前一個幾秒就回來，再等一次沒事")
+        self.assertEqual(self._verdict("Start-Sleep 5", elapsed=100.0), (0, ""))
+
+    def test_exemption_background_main_agent_and_unreadable_pass(self) -> None:
+        cmd = self.WAIT + "  # keepwarm-ok: 一次性下載大檔無法分段"
+        self.assertEqual(self._verdict(cmd), (0, ""))
+        self.assertEqual(self._verdict(cmd, env={**self.env, "AUTOSDD_UNATTENDED": "1"})[0], 2)
+        self.assertEqual(self._verdict(run_in_background=True), (0, ""))
+        self.assertEqual(self._verdict(call="nope"), (0, ""), "本呼叫還沒落檔 ⇒ 放行")
+        pl = _payload(command=self.WAIT, agent=None, timeout=None)
+        self.assertEqual(longwait.pretool_verdict(pl, self.env), (0, ""))
+        pl = _payload(command=self.WAIT, timeout=None, transcript_path="x")
+        self.assertEqual(longwait.pretool_verdict(pl, self.env), (0, ""))
+
+    def test_pending_output_tells_the_agent_to_send_one_wait_per_turn(self) -> None:
+        clock, buf = _Clock(), io.StringIO()
+        longwait.waitfor(self.root / "o.done", 1, now_fn=clock.now, sleep_fn=clock.sleep, out=buf)
+        self.assertIn("一回合只發一個等待", buf.getvalue())
 
 
 class RunlongTest(unittest.TestCase):
