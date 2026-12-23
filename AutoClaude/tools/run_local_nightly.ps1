@@ -1517,6 +1517,24 @@ if ($script:DockerOK) {
   Log 'Skip pg-e2e（Docker 不可用）' 'WARN'
 }
 
+# 回填後自己提交（OI-20261223-023）：寫追蹤檔的 stage 之後各呼叫一次（冪等），不併進 stage rc。
+# 核對不過／git 鎖占用 ⇒ 不提交、記旗標，END 決策計失敗。
+$script:BackfillCommitFailed = $false
+function Invoke-NightlyBackfillCommit {
+  $tool = Join-Path $MonorepoRoot 'tools\autopilot.py'
+  if (-not $script:PyExe -or -not (Test-Path $tool)) {
+    Log '[NIGHTLY-COMMIT] python 或 tools\autopilot.py 缺席——回填未提交' 'ERROR'
+    $script:BackfillCommitFailed = $true
+    return
+  }
+  Invoke-Native { & $script:PyExe $tool nightly-commit }
+  if ($LASTEXITCODE -ne 0) {
+    Log "[NIGHTLY-COMMIT] rc=$LASTEXITCODE——回填未提交，原因見上方 [nightly-commit]" 'ERROR'
+    $script:BackfillCommitFailed = $true
+  }
+  $global:LASTEXITCODE = 0
+}
+
 # ----- Stage 3: perf-baseline-nightly -----
 # SD_09 W2 audit P1-AUDIT-17 修復：紀律 #7 cache fresh
 # 跑前移除舊 perf_results.json 避免「舊 results + 當次 crash → 老資料騙過驗證」
@@ -1567,6 +1585,8 @@ $rc3 = Invoke-Stage 'perf-baseline' {
     $global:LASTEXITCODE = $regressionRcRef.Value
   }
 }
+
+Invoke-NightlyBackfillCommit
 
 # ----- 觀察期 #3 drift_log 被動掃描（每次 < 1 sec）-----
 # SD_09 W3 nightly audit P0-DRIFT-1 修復（紀律 #1 / #3 / 跨 stage 一致性）：
@@ -1908,6 +1928,8 @@ $rcAnchor = Invoke-Stage 'nightly-anchor-refresh (ONBOARDING §7 表③ 機械�
   }
   $global:LASTEXITCODE = $anchorRc
 }
+
+Invoke-NightlyBackfillCommit
 
 # ----- Cleanup（僅清掉本次新建的臨時 container；既有的不動）-----
 # SD_09 W3 Round 21 audit QA P1-R21-2 修復（紀律 #1 真實 rc）：
@@ -2325,6 +2347,9 @@ foreach ($pair in @(
   if ($stageRc -ne $SKIP_RC -and $stageRc -ne 0 -and $stageRc -ne 2) {
     $finalFailures += ('{0}={1}' -f $pair[0], $stageRc)
   }
+}
+if ($script:BackfillCommitFailed) {
+  $finalFailures += 'nightly_backfill_commit=1'
 }
 if ($dockerSkipStreak -ge 3) {
   $finalFailures += ('docker_skip_streak={0}' -f $dockerSkipStreak)

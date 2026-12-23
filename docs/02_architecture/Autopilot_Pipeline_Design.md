@@ -105,6 +105,14 @@ pre-push 本身不改。「乾跑」＝以合成 stdin 呼叫它，leg 集合天
 - **成因（為何舊版殘留）**：舊 `shutil.rmtree(scratch, ignore_errors=True)` 遇 Windows 唯讀檔靜默整批失敗；每次合入留一個 scratch（約 30 MB）。另行程被殺（`finally` 不執行）會留下 clone＋scratch 孤兒。
 - **孤兒回收（不靠手動）**：每次合入持鎖後、建新 clone 前，`scratchgc.gc_stale` 刪暫存根下 mtime 超過 4 小時（大於全套逾時 3 小時）且名稱符 `autopilot-[scratch-]<8hex>` 的目錄，並寫 `step=orphan_gc`。持鎖＝無他窗合入，故超齡者必為遺留。不保留失敗現場：失敗明細已由 `preserve_failure_evidence` 搬到持久痕跡目錄（§21.11）。
 
+### 3.6 夜間回填：自己提交，合入可續做（OI-20261223-023；`tools/lib/autopilot/nightly_backfill.py`）
+
+成因：夜間工作回填 `ONBOARDING.md`（nightly 三欄與表③-b）與 `AutoClaude/.perf_baseline.toml` 後不提交，步驟 6 `ff_refused`。
+
+- **成因端**：`autopilot nightly-commit` 由 `run_local_nightly.ps1`（perf-baseline 與 anchor 兩個 stage 之後）與 `.sh`（anchor stage 之後）呼叫。只以 `git commit -- <那兩檔>` 提交（他人已 stage／未提交的其他檔不動、hook 照跑、不推送），訊息記前後值與夜次。內容核對：遮掉回填欄位後逐字相同；perf 只准數值／git_sha／captured_at 變動且與 `.perf_history.jsonl` 對得上。下列一律不提交、rc 1、nightly 計失敗：核對不過、該檔已被 stage、不在 `main`、merge／rebase／cherry-pick 進行中、git 鎖重試 10 次仍占用（不刪鎖）。
+- **合入端**：不取 autopilot 鎖，合入期間照常提交。步驟 6 見 HEAD 已前進時，僅當新提交全為線性、只原地修改上述兩檔且逐顆通過同一核對，才以 `merge-tree`＋`commit-tree` 把候選接到新 HEAD，並再驗「新舊候選之間只差回填本身」後 ff（末行 `replayed=1`）；接不上或任何其他變動照舊 `ff_refused`。未提交的回填檔仍算髒。
+- `tree_state` 的「中途換樹」不計只動 perf 基線的提交。
+
 ---
 
 ## 4. 推送閘 `autopilot push` 與推送範圍棘輪（G1）

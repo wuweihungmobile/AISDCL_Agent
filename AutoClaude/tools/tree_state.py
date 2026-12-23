@@ -121,6 +121,9 @@ def capture(
     changed: bool | None = None
     if start_head is not None and head is not None:
         changed = not _same_commit(start_head, head)
+    if changed:  # nightly 中途自己提交自寫檔（OI-20261223-023）不算樹換了
+        moved = _git(repo, "diff", "--name-only", start_head, head, "--", *_SELF_WRITTEN_PATHSPECS)
+        changed = moved is None or bool(moved.strip())
 
     valid: bool | None = None
     if state == "dirty" or start_state == "dirty" or changed is True:

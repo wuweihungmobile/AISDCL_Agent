@@ -5,6 +5,7 @@
   linux-image build                                                   末行 LINUX_IMAGE_VERDICT=
   push [--dry-run] [--no-wait] [--branch <b>]                         末行 PUSH_VERDICT=
   ratchet                                                             pre-push 逐 ref 呼叫
+  nightly-commit                                末行 NIGHTLY_COMMIT_VERDICT=（夜間工作呼叫）
   legs --files-from <檔|->                           末行 LEGS_VERDICT=（pre-push 呼叫）
   leg-run <pp:autoclaude_smoke>                      執行 workflow 內該腿的 pytest 步驟
 
@@ -32,6 +33,7 @@ from lib.autopilot import (  # noqa: E402
     container_legs,
     engine_bridge_leg,
     linuxleg,
+    nightly_backfill,
     outcome,
     pushgate,
 )
@@ -90,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         help="本次合入強制啟用 Linux 腿（AUTOSDD_LINUX_LEG_MODE=off 時升為 observe）",
     )
     sub.add_parser("ratchet")
+    sub.add_parser("nightly-commit", help="提交夜間工作回填的追蹤檔（核對過才提交、不推送）")
     lg = sub.add_parser("legs", help="由 workflow 檔推導本機該跑的 leg（末行 LEGS_VERDICT=）")
     lg.add_argument("--files-from", required=True, help="換行分隔的變更路徑檔；`-` 讀 stdin")
     lr = sub.add_parser("leg-run", help="逐字執行 workflow 內該執行者的 pytest 步驟")
@@ -100,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     root = _TOOLS.parent
     if args.cmd == "ratchet":  # hook 的 cwd＝被推送 repo 的工作樹頂層（linked worktree 亦然）
         return pushgate.ratchet_cli([], _toplevel() or root)
+    if args.cmd == "nightly-commit":  # 作用在本工具所在的樹＝夜間工作寫入的那棵
+        return nightly_backfill.commit(root)
     if args.cmd in ("legs", "leg-run"):  # 作用在被推送 repo 的工作樹（pre-push 的 cwd）
         tree = _toplevel() or root
         if args.cmd == "legs":

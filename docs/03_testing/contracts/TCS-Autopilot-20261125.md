@@ -153,6 +153,7 @@
 | AC-MG-03i | 覆寫的生效條件與層序（v1.3，R-02）：拋棄式主樹（**無** `.git/autopilot-clone` 標記）設 `AUTOSDD_LOCAL_ENV_FILE=<另一檔>` ⇒ 兩側讀者照舊讀 `<root>/.env`（覆寫被忽略）；clone 內呼叫端傳入拋棄式 `root`（非預設 repo 根）⇒ 讀該 `root/.env`；覆寫生效時層序不變——同一鍵在行程 env 有值 ⇒ 行程 env 贏；引擎三鍵在 `AutoClaude/.env` 有值 ⇒ 引擎側取它；覆寫檔有值而 `env.shared` 另有值 ⇒ 覆寫檔贏；`--env-doctor` 的來源標籤仍為 `.env`（不是 process） | `MG::CarrierTest::test_env_override_scope_and_layer_order`、`tools/tests/test_quota_env_layers.py` 雙邊案例 |
 | AC-MG-03g | 跨卷 clone（v1.3，R-02）：假 git runner 記錄 argv ⇒ clone 指令不含 `--local`；注入「暫存目錄與主樹 `st_dev` 不同」⇒ 步驟 0 的空間需求＝2×已追蹤檔總大小＋物件庫大小（`count-objects -v` 的 `size-pack`＋`size`，以假輸出注入），可用空間介於兩者之間 ⇒ `no_space`；同卷 ⇒ 不加計 | `MG::CarrierTest::test_cross_volume_clone_and_space` |
 | AC-MG-03f | 基線對照（N-03）：假 pre-push 以 sha 決定結果——主樹 HEAD 上 leg A 紅、候選上 leg A 紅 ⇒ `carrier_divergence legs=A`、主樹 HEAD 不動、產修復任務書；主樹 HEAD 綠、候選 leg A 紅 ⇒ `red`；主樹 HEAD leg A 紅、候選 leg A＋B 紅 ⇒ `red` 且只列 B；同鍵第二次合入 ⇒ 基線不重跑（假 pre-push 對主樹 HEAD sha 的呼叫計數 1）；基線鍵的白名單雜湊含主樹 `.env` 內容雜湊（改主樹 `.env` 一個值 ⇒ 基線重跑） | `MG::CarrierTest::test_baseline_separates_carrier_from_agent` |
+| AC-MG-06 | 夜間回填（APD §3.6；OI-20261223-023）：①只提交兩支回填檔、內容經核對、不帶他人 stage／未提交；核對不過、非 `main`、git 鎖占用 ⇒ 不提交且 rc 1 ②全套期間 main 只多回填提交 ⇒ 仍 `ok`；一般檔案、回填檔的非回填內容、互相抵銷的提交、未提交的回填 ⇒ `ff_refused` | `test_autopilot_nightly_backfill`（`CommitTest`／`MergeReplayTest`） |
 | AC-WT-01a | `.claude/settings.json` 含 `worktree.baseRef == "head"` | `HK::SettingsTest::test_worktree_baseref_head` |
 | AC-WT-01b | `--base-at-dispatch` 與 merge-base 不等 ⇒ 落 `base_drift` 痕跡、仍完成 rebase | `MG::MergeTest::test_base_drift_recorded` |
 | AC-WT-01c | 殘留普查：合入痕跡已 ok／noop 的代理分支或 worktree 仍存在 ⇒ 普查回非空、`sessionctl status` 顯示殘留數 | `MG::MergeTest::test_residual_agent_branches_census` |
@@ -271,6 +272,8 @@
 | MU-MG-15 | 改以「把主樹 `.env` 的值灌進全套子行程環境」帶入 | AC-MG-03i（行程 env 層序斷言：`AutoClaude/.env` 的引擎鍵被蓋過、來源標籤變 process） |
 | MU-MG-16 | clone 指令恢復 `--local`，或跨卷時不加計物件庫 | AC-MG-03g |
 | MU-MG-17 | post-merge 在覆寫生效時照常呼叫 `--fix`（或改回 rc 2 破壞 exit-0 契約）（v1.3，R4-01） | AC-MG-03h ③（未呼叫 `--fix`、rc 0）、`test_quota_env_layers.py::test_the_hook_is_tracked_executable_lf_and_only_ever_exits_zero` |
+| MU-MG-18 | 合入端不逐顆核對新提交（任何前進都接上） | AC-MG-06 ② |
+| MU-MG-19 | 成因端拿掉內容核對（有改就提交） | AC-MG-06 ① |
 | MU-WT-1 | 不比對 `--base-at-dispatch`（不記 `base_drift`） | AC-WT-01b |
 | MU-WT-2 | 殘留普查只看 worktree、不看分支 | AC-WT-01c |
 | MU-G1-1 | 推送期比較對象改回工作樹或 `HEAD` | AC-G1-01a、AC-G1-01d |

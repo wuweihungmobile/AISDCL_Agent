@@ -17,7 +17,7 @@ from pathlib import Path
 from lib import link_safe_remove, temp_roots
 
 from . import carrier as cr
-from . import childenv, linuxleg, outcome, scratchgc
+from . import childenv, linuxleg, nightly_backfill, outcome, scratchgc
 from .conflictbundle import write_bundle
 from .failure_evidence import failure_logs, preserve_failure_evidence, preserve_leg_tails
 from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
@@ -382,12 +382,10 @@ def _run(
     leg_kv.update(pf.fields() if pf else {})
     if pf is not None and pf.blocks:
         return done("red", pf.detail, legs="ci_preflight", **leg_kv)
-    # 6 ff
-    if g.out("rev-parse", "HEAD") != head or cr.dirty_lines(g):
-        return done("ff_refused")
-    g("fetch", str(clone), "ap-ts")
-    if g("merge", "--ff-only", "FETCH_HEAD").returncode != 0:
-        return done("ff_refused")
+    # 6 ff（main 只多了夜間回填提交時續做，APD §3.6）
+    why = nightly_backfill.fast_forward(g, cg, main, clone, head, new_tip, leg_kv, home, branch)
+    if why is not None:
+        return done("ff_refused", why)
     cr.unlink_venv(clone)
     left = _cleanup_agent(g, branch, tip, g.out("merge-base", head, tip), home)
     kv: dict[str, object] = {"branch_tip": tip[:12], **leg_kv}

@@ -556,6 +556,9 @@ nightly_pg_down  # stage 3 無論成敗都收（run_stage 不中斷）；stage 4
 nightly_docker_down  # D2：本腳本開的 Docker Desktop 也在 stage 3 後立刻收（不等 stage 4）；沿用的不收
 run_stage 4 sdd_ci_gate     sdd_gate
 run_stage 5 nightly_anchor  "$PY" "$ROOT/tools/refresh_nightly_anchor.py" --write
+# 回填後自己提交（OI-20261223-023）；不是 stage（不動 PASS+FAIL＝STAGE_TOTAL），失敗仍大聲且 exit 1
+BACKFILL_COMMIT_RC=0
+"$PY" "$ROOT/tools/autopilot.py" nightly-commit || BACKFILL_COMMIT_RC=$?
 
 printf '\n===== nightly 彙總：PASS=%s FAIL=%s =====\n' "$PASS" "$FAIL"
 write_heartbeat
@@ -565,6 +568,10 @@ write_heartbeat
 find "${ROOT}/AutoClaude/logs" -name 'nightly_mac_2*.log' -mtime +14 -delete 2>/dev/null || true
 if [ "$FAIL" -gt 0 ]; then
   echo "失敗 stage：$FAIL_NAMES" >&2
+  exit 1
+fi
+if [ "$BACKFILL_COMMIT_RC" -ne 0 ]; then
+  echo "❌ nightly 回填未提交（rc=${BACKFILL_COMMIT_RC}，原因見上方 [nightly-commit]）" >&2
   exit 1
 fi
 exit 0
