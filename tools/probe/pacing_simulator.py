@@ -7,7 +7,11 @@
 # 驗收紀錄**的獨立載具。本檔的管線＝`quota_gate.quota_gate()` 的離線等價物，三段逐字
 # 同序、都是生產函式（不另寫第二份判準）：
 #   `quota_policy.decide()` → `quota_availability.evaluate()` → `quota_stability.evaluate()`
-# 遲滯狀態檔住臨時目錄（`AUTOSDD_TRACE_DIR` 指過去，跑完清掉）；時鐘是注入的模擬時刻。
+# 遲滯狀態住記憶體（`Pipeline` 在兩支 evaluate 的讀／寫／鎖接縫換手，見 `_memory_state`）；
+# 時鐘是注入的模擬時刻。驗的是配速決策，**不驗落盤**——原子寫入、壞檔、互斥由
+# `tools/tests/test_quota_policy.py` 的 `AvailabilityHysteresisTest`／`ConcurrencyStabilityTest`／
+# `StabilityHeldAgeTest`／`LockedReadModifyWriteTest` 守。走真落盤時一次 simulate 開檔數千次、
+# fsync 兩千多次，滿載機器上自證超過 300 秒。
 #
 # 🔴 誠實劃界（讀數字前先讀）：
 #   · (a)(b)(c)(d) 是**合成情境**的性質斷言：證明機制在該輸入上的行為，不證明真機的分布。
@@ -34,6 +38,7 @@ import tempfile
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
@@ -42,6 +47,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 import endurance_env  # noqa: E402
 import quota_availability  # noqa: E402
 import quota_gate  # noqa: E402
+import quota_ledger  # noqa: E402
 import quota_messages  # noqa: E402
 import quota_policy  # noqa: E402
 import quota_stability  # noqa: E402
@@ -62,6 +68,39 @@ def axes(now: datetime, u5h: float, u7d: float = 10.0, t_rem_min: float = 90.0) 
             quota_policy.Axis("seven_day", u7d, (now + timedelta(days=5)).isoformat()))
 
 
+def _memory_state(home: Path) -> tuple:
+    """兩支 evaluate 的持久層接縫 → 記憶體版（只在模擬器行程內；產品預設路徑不動）。
+
+    鍵沿用生產的 `state_path()`（家族／尺分檔語意不變），`None` 存檔＝清空。回傳一組尚未啟用的
+    patcher。居所探測一併固定到 `home`：生產版每次呼叫都 `mkdir`。"""
+    held: dict = {}
+
+    def save_stability(state, path=None, scope=None, ruler=quota_stability.RULER_GATE) -> bool:
+        key = path or quota_stability.state_path(scope, ruler)
+        held.pop(key, None) if state is None else held.__setitem__(key, state)
+        return True
+
+    def load_stability(path=None, scope=None, ruler=quota_stability.RULER_GATE):
+        return held.get(path or quota_stability.state_path(scope, ruler))
+
+    def save_availability(state, path=None) -> bool:
+        held[path or quota_availability.state_path()] = state
+        return True
+
+    def load_availability(path=None, now=None):
+        found = held.get(path or quota_availability.state_path())
+        return found or quota_availability._default_state(now)
+
+    return (
+        mock.patch.object(quota_stability, "save_state", save_stability),
+        mock.patch.object(quota_stability, "load_state", load_stability),
+        mock.patch.object(quota_availability, "save_state", save_availability),
+        mock.patch.object(quota_availability, "load_state", load_availability),
+        mock.patch.object(quota_ledger, "with_lock", lambda _lock, fn, **_kw: fn()),
+        mock.patch.object(endurance_env, "trace_dir_status", lambda: (home, False)),
+    )
+
+
 class Pipeline:
     """`quota_gate()` 的離線等價物；`hysteresis=False` ⇒ 只看 `decide()`（無狀態的對照組）。"""
 
@@ -72,9 +111,14 @@ class Pipeline:
     def __enter__(self) -> Pipeline:
         self._saved = os.environ.get(endurance_env.TRACE_DIR_ENV)
         os.environ[endurance_env.TRACE_DIR_ENV] = self._tmp.name
+        self._patches = _memory_state(Path(self._tmp.name))
+        for patch in self._patches:
+            patch.start()
         return self
 
     def __exit__(self, *_exc: object) -> None:
+        for patch in reversed(self._patches):
+            patch.stop()
         os.environ.pop(endurance_env.TRACE_DIR_ENV, None)
         if self._saved is not None:
             os.environ[endurance_env.TRACE_DIR_ENV] = self._saved

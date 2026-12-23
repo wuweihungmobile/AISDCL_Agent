@@ -218,27 +218,30 @@ describe("與上游逐位相等：隨機文件（固定種子，可重現）", (
 });
 
 describe("複雜度：行數放大 4 倍，時間只放大約 4 倍（上游約 17 倍）", () => {
-  // 量的是「比值」不是絕對耗時：本 it 要跑 15 次 2,000／8,000 行的著色（5 次暖機＋各 5 次取最小值），絕對牆鐘隨機器而變——
-  // GitHub ubuntu runner 上與其他 vitest worker 共用 CPU 時實測 5,058ms（2026-10-31 agentconsole-ci run 41205687938），撞到 vitest 預設 5,000ms
-  // 逾時而紅，與比值斷言無關；逾時顯式放到 60s，比值門檻（<10）一字不改。
-  it("大區塊的耗時隨行數線性成長", { timeout: 60_000 }, () => {
+  // 量的是「比值」不是絕對耗時：本 it 跑 15 次著色（5 次暖機＋各 5 次取最小值），絕對牆鐘隨機器而變。尺寸取 1,000／4,000 行
+  // （比值仍 4 倍、分得開線性與二次方），讓滿載共用 CPU 時也遠低於 vitest 預設逾時——原本 2,000／8,000 行在 GitHub ubuntu runner
+  // 實測 5,058ms（2026-10-31 agentconsole-ci run 41205687938）撞逾時而紅，與比值斷言無關。
+  it("大區塊的耗時隨行數線性成長", () => {
     // 用 python：Prism 對它的斷詞是線性的；markdown 語法自己的斷詞就是二次方（refractor.highlight 4 倍行數約 16 倍時間），會把「逐行拆分」的訊號蓋掉
     const make = (pairs: number) => `<pre><code class="language-python">${esc(Array.from({ length: pairs }, (_, i) => `def f${i}(x):\n    return x * ${i}  # 註解`).join("\n"))}</code></pre>`;
-    const best = (html: string) => {
-      let min = Infinity;
-      for (let i = 0; i < 5; i += 1) {
-        const t = performance.now();
-        run(rehypePrismLinear, html, { ignoreMissing: true });
-        min = Math.min(min, performance.now() - t);
-      }
-      return min;
+    const time = (html: string) => {
+      const t = performance.now();
+      run(rehypePrismLinear, html, { ignoreMissing: true });
+      return performance.now() - t;
     };
-    const small = make(1000); // 2,000 行
-    const large = make(4000); // 8,000 行
-    best(small); // 暖機
-    const ratio = best(large) / best(small);
-    // 線性實測 4.4～5.0（10 次），上游同一輸入 17；以 10 為界，雜訊吞得下、又分得開兩種形狀
-    expect(ratio, `8,000 行 ÷ 2,000 行 的耗時比（線性≈4～5、二次方≈17）：${ratio.toFixed(1)}`).toBeLessThan(10);
+    const small = make(500); // 1,000 行
+    const large = make(2000); // 4,000 行
+    time(small); // 暖機
+    // 大小交錯取最小值：負載忽高忽低時兩邊吃到同一段，比值不偏向某一邊
+    let bestSmall = Infinity;
+    let bestLarge = Infinity;
+    for (let i = 0; i < 3; i += 1) {
+      bestSmall = Math.min(bestSmall, time(small));
+      bestLarge = Math.min(bestLarge, time(large));
+    }
+    const ratio = bestLarge / bestSmall;
+    // 以 10 為界：雜訊吞得下、又分得開兩種形狀（拿掉線性化改回上游時轉紅）
+    expect(ratio, `4,000 行 ÷ 1,000 行 的耗時比（線性≈4～5、二次方≳13）：${ratio.toFixed(1)}`).toBeLessThan(10);
   });
 });
 
