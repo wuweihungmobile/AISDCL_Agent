@@ -35,10 +35,7 @@ ATTEMPT_WINDOW = timedelta(hours=72)
 MAX_ATTEMPTS = 2
 IDLE_HOURS = 2
 BOARD_STALE = timedelta(hours=6)
-#: fork／PR 觸發的 run 帶外部可控的 log 與分支名；不把它餵給有推送權限的無人代理。
-#: `workflow_run` 不在內：它可由 fork 的 PR 完成而觸發，而 REST 的 run 物件一律回本 repo 的
-#: `head_repository`、也不指向觸發它的那支 run，取不到來源就不可信。
-TRUSTED_EVENTS = ("push", "schedule", "workflow_dispatch")
+TRUSTED_EVENTS = board_mod.TRUSTED_EVENTS  # 不可信事件的成員不餵給有推送權限的無人代理
 LOG_FILE, LOCK_FILE, DIR_NAME = "ci_repair_log.jsonl", "ci_repair_window.lock", "ci_repair"
 TASK_NAME, SCHEDULE_MINUTES = "AutoSDD_CIRepair_Dispatch", 60
 _CLAIM = re.compile(r"ci-claim:\s*(\S+)\s+until\s+(\S+)")
@@ -227,14 +224,17 @@ def log(trace: Path, outcome: Outcome, now: datetime) -> None:
 
 # ---------------------------------------------------------------- 群與 Issue
 def candidates(board: Board, now: datetime) -> list[tuple[int, list[Item]]]:
-    """FIXING 與逾期 TRIAGE 的缺陷群，逾期最久者先。"""
-    groups: dict[int, list[Item]] = {}
-    for item in board.items:
-        late = item.state is State.TRIAGE and now > item.triage_due
-        if item.evidence.issue and (item.state is State.FIXING or late):
-            groups.setdefault(item.evidence.issue, []).append(item)
-    return sorted(groups.items(), key=lambda g: (min(i.first_seen for i in g[1]),
-                                                 min(i.run.created_at for i in g[1]), g[0]))
+    """待修的缺陷群（`board.dispatchable`）：新紅一律排在歷史群之前，同類中最久者先。"""
+    groups = [(members[0].evidence.issue, members)
+              for members in board_mod.defect_groups(board.items).values()
+              if members[0].evidence.issue and board_mod.dispatchable(members, now)]
+    return sorted(groups, key=lambda g: (board_mod.is_history(g[1]), _since(g[1]),
+                                         min(i.run.created_at for i in g[1]), g[0]))
+
+
+def _since(members: list[Item]) -> datetime:
+    """這一群從何時起紅著：有新成員就以新成員計（歷史成員不讓新紅看起來更老）。"""
+    return min(i.first_seen for i in ([m for m in members if not m.backlog] or members))
 
 
 def _gh(argv: list[str], run: Runner) -> str:
@@ -294,7 +294,7 @@ def _select(groups: list, run: Runner, now: datetime) -> tuple[int, list[Item], 
     for issue, members in groups:
         if issue in blocked:
             why = "blocked"
-        elif any(i.run.event not in TRUSTED_EVENTS for i in members):
+        elif not (trusted := [i for i in members if i.run.event in TRUSTED_EVENTS]):
             why = "untrusted_source"
         else:
             bodies = _comments(issue, run)
@@ -304,7 +304,7 @@ def _select(groups: list, run: Runner, now: datetime) -> tuple[int, list[Item], 
                 _block(issue, run)
                 why = "blocked"
             else:
-                return issue, members, ""
+                return issue, trusted, ""
     return 0, [], why
 
 
@@ -420,7 +420,9 @@ def _attempt(board: Board, *, run: Runner, now: datetime, deps: Deps) -> Outcome
     if not groups:
         return Outcome("no_group")
     wait = timedelta(hours=Policy().triage_hours)
-    ready = [g for g in groups if now - min(i.first_seen for i in g[1]) > wait]
+    young_new = any(not board_mod.is_history(g[1]) and now - _since(g[1]) <= wait for g in groups)
+    ready = [g for g in groups if now - _since(g[1]) > wait
+             and not (young_new and board_mod.is_history(g[1]))]  # 有新紅在路上，歷史群讓位
     if not ready:
         return Outcome("too_young")
     try:

@@ -21,7 +21,9 @@ CI 非綠看板（REQ-AP-CI-40～53；`lib/ciwait/tick.py`）——任何狀態�
     --board-dispatch[-install|-remove|-status]   無人修復排程
     --board-yield [--dry-run]               推送前讓出 macOS 機器（只取消排隊中的舊紅重跑）
     --board-retire <暫存分支>               先歸群再刪非綠 run（限 ci-preflight/*、ci-e2e/*）
-    --group-status <issue>                  缺陷群解了沒；rc 0 已解｜1 未解｜3 讀不到
+    --group-status <issue>                  缺陷群解了沒；rc 0 已解｜1 未解｜3 讀不到或過期
+    --board-verdict <issue> rooted|bypassed|open --proof <提交或說明>
+                                            歷史缺陷群判定（rooted 須指出 main 上的修復提交）
 雲端守護用環境變數：`CI_GUARD_TRIGGER_AT`（觸發 run 的完成時刻，看板較新就早退）；需要回看時寫
 `GITHUB_OUTPUT` 的 `next_wait_sec`。
 契約全文＝`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0。
@@ -95,7 +97,7 @@ def _board(ns: argparse.Namespace) -> int | None:
 
     now = datetime.now().astimezone()
     if not (ns.board or ns.board_tick or ns.board_check or ns.board_yield or ns.board_retire
-            or ns.group_status is not None):
+            or ns.board_verdict or ns.group_status is not None):
         return None
     from lib.ciwait import actuate, board, ghio, local, tick  # noqa: PLC0415
     from lib.ciwait.model import ReadError  # noqa: PLC0415
@@ -110,6 +112,19 @@ def _board(ns: argparse.Namespace) -> int | None:
         rc, line = tick.yield_runners(run=run, dry_run=ns.dry_run)
     elif ns.board_retire:
         return actuate.retire_branch(ns.board_retire, run=run, now=now)
+    elif ns.board_verdict:
+        number, verdict = ns.board_verdict
+        if not number.isdigit():
+            return _usage("--board-verdict 的第一個值是缺陷群 Issue 編號")
+        try:
+            state = board.load(run)
+            if state is None:
+                raise ReadError("看板不存在")
+            rc, line = actuate.set_verdict(
+                int(number), verdict, ns.proof, run=run,
+                members=board.defect_groups(state.items).get(number, []))
+        except ReadError as exc:
+            rc, line = 3, f"CI_VERDICT=failed reason=看板讀不到：{' '.join(str(exc).split())}"
     elif ns.group_status is not None:
         rc, line = tick.group_status(ns.group_status, run=run)
     elif ns.recompute:
@@ -157,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--board-yield", action="store_true", help="推送前讓出 macOS 機器")
     ap.add_argument("--board-retire", default="", metavar="BRANCH", help="暫存分支收尾")
     ap.add_argument("--group-status", type=int, default=None, metavar="ISSUE")
+    ap.add_argument("--board-verdict", nargs=2, default=None, metavar=("ISSUE", "VERDICT"))
+    ap.add_argument("--proof", default="", help="（--board-verdict）修復提交或說明")
     ap.add_argument("--budget", type=int, default=600, help="（--board-tick）API 呼叫上限")
     ap.add_argument("--dry-run", action="store_true",
                     help="（--board-tick／--board-yield）只列會做的事，不寫入")

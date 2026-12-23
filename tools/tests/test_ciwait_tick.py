@@ -243,6 +243,23 @@ class TestTick(unittest.TestCase):
         self.assertIn("missing=2", line)
 
 
+class TestVerdictCli(unittest.TestCase):
+    def test_board_verdict_reaches_the_issue(self):
+        hub = Hub(row(1, age_h=900))
+        go(hub)
+        seen = []
+
+        def fake(issue, verdict, proof, *, members, run):
+            seen.append((issue, verdict, proof, [m.run.id for m in members]))
+            return 0, "CI_VERDICT=ok"
+
+        with mock.patch.object(actuate, "set_verdict", fake), mock.patch.object(
+                ghio, "default_runner", hub), \
+                contextlib.redirect_stdout(io.StringIO()):
+            rc = ci_wait.main(["--board-verdict", "1", "open", "--proof", "仍重現"])
+        self.assertEqual((rc, seen), (0, [(1, "open", "仍重現", [1])]))
+
+
 class TestEphemeral(unittest.TestCase):
     #: 刪除要掌舵者開政策；本類其餘測試驗的是「開了之後」的界線。
     ON = Policy(delete_ephemeral=True)

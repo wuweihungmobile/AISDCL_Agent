@@ -257,8 +257,8 @@ class TestSummary(unittest.TestCase):
         line = B.summary_line(board(items, in_flight=[6]), NOW)
         self.assertEqual(line, "CI_BOARD=ok nongreen=5 failure=2 cancelled=1 skipped=1 other=1 "
                                "triage=0 rerun=1 fixing=1 blocked=1 fixed=1 archived=1 "
-                               "in_flight=1 overdue=1 backlog=1 oldest=4 "
-                               "at=2026-12-23T11:50:00+00:00")
+                               "in_flight=1 overdue=1 backlog=1 needs_verdict=0 to_fix=0 "
+                               "oldest=4 at=2026-12-23T11:50:00+00:00")
 
     def test_unknown_carries_reason(self):
         line = B.summary_line(board([], ok=False, reason="count\n不符"), NOW)
@@ -315,6 +315,19 @@ class TestIssue(unittest.TestCase):
         gh.fail = "issue list"
         self.assertFalse(B.sync_issue(board([]), run=gh, now=NOW))
         self.assertEqual(gh.issues, [])
+
+
+class TestVerdictBuckets(unittest.TestCase):
+    def test_waiting_for_a_verdict_and_waiting_for_a_fix_are_counted_apart(self):
+        rows = [item(n, state=State.TRIAGE, issue=n, backlog=True) for n in (1, 2, 3)]
+        rows += [item(9, state=State.FIXING, issue=9, owner="issue#9")]
+        data = board(rows)
+        line = B.summary_line(data, NOW)
+        self.assertIn(" needs_verdict=3 to_fix=1", line)
+        body = B.render_issue(data, NOW)
+        self.assertIn("待判定：3 群（3 筆）；待修：1 群（1 筆）", body)
+        self.assertIn("### 待判定的歷史群（3）", body)
+        self.assertIn("--board-verdict", body)
 
 
 if __name__ == "__main__":

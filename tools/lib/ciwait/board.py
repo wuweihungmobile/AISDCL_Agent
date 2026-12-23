@@ -45,6 +45,9 @@ BODY_MAX = 60_000
 #: 無人修復 2 次仍未轉綠的缺陷群 Issue 標籤（`repair` 掛；掌舵者拿掉即重試）。
 BLOCKED_LABEL = "ci-repair-blocked"
 _REPO_API = "repos/{owner}/{repo}/git"
+#: 可交給無人代理的事件：fork／PR 的 run 帶外部可控的 log 與分支名；`workflow_run` 可由 fork 的
+#: PR 完成而觸發，而 REST 的 run 物件一律回本 repo 的 `head_repository`，取不到來源就不可信。
+TRUSTED_EVENTS = ("push", "schedule", "workflow_dispatch")
 #: runner → 它最近一次讀到（或寫出）的看板提交；None＝讀到「還沒有分支」。
 _BASE: dict[Runner, str | None] = {}
 
@@ -213,6 +216,42 @@ def _oldest(board: Board) -> Item | None:
     return min(open_, key=lambda i: (i.run.created_at, i.run.id), default=None)
 
 
+def defect_groups(items: list[Item]) -> dict[str, list[Item]]:
+    """未終態且已歸群的項，一群一列（鍵＝缺陷群 Issue 編號，未立 Issue 用群鍵）。"""
+    out: dict[str, list[Item]] = {}
+    for item in items:
+        key = str(item.evidence.issue or item.evidence.group or "")
+        if key and item.state not in TERMINAL:
+            out.setdefault(key, []).append(item)
+    return out
+
+
+def is_history(members: list[Item]) -> bool:
+    """整群都是首次匯入的歷史積壓（有可信成員時只看可信成員）。"""
+    basis = [m for m in members if m.run.event in TRUSTED_EVENTS] or members
+    return all(m.backlog for m in basis)
+
+
+def needs_verdict(members: list[Item]) -> bool:
+    """歷史群還沒有人判定 ⇒ 不派修，出口是 `--board-verdict`。"""
+    return is_history(members) and not any(m.evidence.verdict for m in members)
+
+
+def dispatchable(members: list[Item], now: datetime) -> bool:
+    """這一群現在是「待修」：FIXING 或逾期 TRIAGE；歷史群另須判定為 open／bypassed。"""
+    if is_history(members) and not any(m.evidence.verdict in ("open", "bypassed")
+                                       for m in members):
+        return False
+    return any(m.state is State.FIXING or (m.state is State.TRIAGE and now > m.triage_due)
+               for m in members)
+
+
+def _buckets(board: Board, now: datetime) -> tuple[list, list]:
+    """`(待判定, 待修)`，各是成員清單的清單。"""
+    groups = defect_groups(board.items).values()
+    return ([m for m in groups if needs_verdict(m)], [m for m in groups if dispatchable(m, now)])
+
+
 def _counts(board: Board, now: datetime) -> dict[str, int]:
     done = _completed(board)
     by_conclusion = Counter(i.run.conclusion for i in done)
@@ -223,7 +262,9 @@ def _counts(board: Board, now: datetime) -> dict[str, int]:
             "other": len(done) - sum(by_conclusion[k] for k in named),
             **{s.value: by_state[s] for s in State}, "in_flight": len(flying),
             "overdue": sum(1 for i in board.items if decide.overdue(i, now)),
-            "backlog": sum(1 for i in board.items if i.backlog)}
+            "backlog": sum(1 for i in board.items if i.backlog),
+            "needs_verdict": len(_buckets(board, now)[0]),
+            "to_fix": len(_buckets(board, now)[1])}
 
 
 def blocked_issues(run: Runner) -> list[int]:
@@ -293,6 +334,20 @@ def _row(item: Item, now: datetime) -> str:
             f" | {safe_text(run.workflow)} | {safe_text(run.branch)} | {safe_text(item.reason)} |")
 
 
+def _verdict_section(board: Board, now: datetime, limit: int = 100) -> list[str]:
+    waiting = sorted(_buckets(board, now)[0], key=lambda m: (-len(m), m[0].evidence.issue))
+    if not waiting:
+        return []
+    rows = [f"- {'#' + str(m[0].evidence.issue) if m[0].evidence.issue else '（未立 Issue）'}"
+            f"（{len(m)} 筆）{safe_text(m[0].evidence.group, 120)}" for m in waiting[:limit]]
+    if len(waiting) > limit:
+        rows.append(f"- …另有 {len(waiting) - limit} 群")
+    return [f"### 待判定的歷史群（{len(waiting)}）", "",
+            "判定：`python tools/ci_wait.py --board-verdict ISSUE rooted|bypassed|open "
+            "--proof 提交或說明`（rooted 須指出 main 上的修復提交）。判定前不派修。", "",
+            *rows, ""]
+
+
 def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) -> str:
     board = apply_blocked(board, blocked or [])
     counts, old = _counts(board, now), _oldest(board)
@@ -319,10 +374,13 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
         "狀態：" + "、".join(f"{s.value} {counts[s.value]}" for s in State)
         + f"、重跑在途 {counts['in_flight']}",
         f"逾期：{counts['overdue']}；歷史積壓：{counts['backlog']}；待開缺陷群：{waiting}",
+        "待判定：{} 群（{} 筆）；待修：{} 群（{} 筆）".format(
+            *(n for side in _buckets(board, now) for n in (len(side), sum(map(len, side))))),
         f"最久一筆：{old.run.id}（{_hours(old.run.created_at, now)}，負責者 {safe_text(old.owner)}）"
         if old else "最久一筆：無未終態項",
         "負責者：" + ("、".join(f"{safe_text(k)} {v}" for k, v in owners.most_common()) or "—"),
         "", "```", summary_line(board, now).replace("`", ""), "```", ""]
+    head += _verdict_section(board, now)
     if open_:
         head += [f"### 未終態逐筆（{len(open_)}）", "",
                  "| run | 結論 | 狀態 | 負責者 | 齡 | 期限 | 逾期 | workflow | 分支 | 理由 |",

@@ -372,6 +372,57 @@ class TestInteractiveState(unittest.TestCase):
                          "activity_unknown")
 
 
+def history(rid, issue, *, verdict="", state=State.TRIAGE, first_h=300.0):
+    """首次匯入的歷史群成員。"""
+    row = fixing(rid, issue=issue, first_h=first_h, state=state, backlog=True,
+                 age_h=2000.0)
+    return replace(row, evidence=replace(row.evidence, verdict=verdict))
+
+
+class TestNewRedsFirst(_Base):
+    def test_a_new_red_is_ahead_of_every_history_group(self):
+        old = [history(n, n, verdict="open", state=State.FIXING) for n in range(1, 78)]
+        got = R.candidates(board([*old, fixing(1000, issue=1000, first_h=20)]), NOW)
+        self.assertEqual(got[0][0], 1000)
+
+    def test_history_without_a_verdict_is_never_dispatched(self):
+        for state in (State.TRIAGE, State.FIXING):
+            with self.subTest(state):
+                self.assertEqual(R.candidates(board([history(1, 1, state=state)]), NOW), [])
+        self.assertEqual(self.go([history(1, 1)]).reason, "no_group")
+        for verdict, dispatched in (("open", 1), ("bypassed", 1), ("rooted", 0)):
+            with self.subTest(verdict):
+                rows = [history(1, 1, verdict=verdict, state=State.FIXING)]
+                self.assertEqual(len(R.candidates(board(rows), NOW)), dispatched)
+
+    def test_history_waits_while_a_new_red_is_still_young(self):
+        self.issue(2)
+        rows = [history(1, 1, verdict="open", state=State.FIXING),
+                fixing(2, issue=2, first_h=1.0)]
+        self.assertEqual(self.go(rows).reason, "too_young")
+
+    def test_history_runs_when_every_new_red_is_taken(self):
+        self.issue(2, f"ci-claim: sid:a until {self.stamp(1)}")
+        out = self.go([history(1, 1, verdict="open", state=State.FIXING),
+                       fixing(2, issue=2)])
+        self.assertEqual((out.reason, out.issue), ("spawned", 1), out.line())
+
+
+class TestMixedSources(_Base):
+    def test_a_pull_request_member_does_not_block_the_group(self):
+        """群鍵不含事件：main 壞掉時 PR 一起紅是常態。只取可信成員派修。"""
+        pr = fixing(2)
+        pr = replace(pr, run=replace(pr.run, event="pull_request"),
+                     evidence=replace(pr.evidence, log_tail="FROM-PR-LOG"))
+        out = self.go([pr, fixing(1)])
+        self.assertEqual(out.reason, "spawned", out.line())
+        text = next((self.tmp / "trace" / R.DIR_NAME).glob("1-*/brief.md")).read_text(
+            encoding="utf-8")
+        self.assertIn("actions/runs/1", text)
+        self.assertNotIn("actions/runs/2", text)
+        self.assertNotIn("FROM-PR-LOG", text)
+
+
 class TestSomeoneIsWorking(unittest.TestCase):
     """主控等子代理、或從 worktree／子目錄開的視窗，都是「有人在工作」。"""
 

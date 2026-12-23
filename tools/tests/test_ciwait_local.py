@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -244,6 +245,34 @@ class TestDispatch(_Env):
         oir = _Oir(FakeGitHub())
         items = [self.fixing(first_h=1.5), item(2, state=State.FIXING, issue=0)]
         self.assertEqual(self.go(items, oir), [])
+
+    def history(self, rid, issue):
+        return item(rid, state=State.TRIAGE, owner="master", issue=issue, first_h=300.0,
+                    backlog=True)
+
+    def test_history_groups_share_one_item_behind_new_reds(self):
+        oir = _Oir(FakeGitHub())
+        rows = [self.history(n, n) for n in range(10, 40)] + [self.fixing(1, issue=1)]
+        self.assertEqual(len(self.go(rows, oir)), 2, "新紅一筆＋歷史合一筆")
+        self.assertEqual(self.go(rows, oir), [])
+        opened = [v for v in oir.verbs if v[0] == "open"]
+        sources = [v[v.index("--source") + 1] for v in opened]
+        self.assertEqual(sources, [L.source_of(1), L.HISTORY_SOURCE])
+        history = opened[1]
+        self.assertNotEqual(history[history.index("--scope") + 1], L.SCOPE, "不得插在新紅之前")
+        self.assertIn("--board-verdict", history[history.index("--title") + 1])
+        self.go([item(1, state=State.FIXED, owner="", issue=1)], oir)
+        self.assertEqual([r["state"] for r in oir.rows], ["closed", "closed"])
+
+    def test_outside_names_cannot_mark_up_the_item_title(self):
+        row = self.fixing(1)
+        row = replace(row, evidence=replace(row.evidence, group="wf|<!-- x -->|@a`b`"))
+        oir = _Oir(FakeGitHub())
+        self.go([row], oir)
+        opened = next(v for v in oir.verbs if v[0] == "open")
+        title = opened[opened.index("--title") + 1]
+        for bad in ("<", ">", "`", "@a"):
+            self.assertNotIn(bad, title)
 
     def test_resolved_group_closes_its_item(self):
         oir = _Oir(FakeGitHub(), [{"id": "OI-9", "source": L.source_of(7), "state": "queued"}])

@@ -355,6 +355,94 @@ class SignalGroupTest(unittest.TestCase):
         self.assertEqual(gh.writes, [])
 
 
+class VerdictGh(Gh):
+    """再加 `issue view`、提交查詢與 compare（`ancestors`＝(祖先, 後代) 的集合）。"""
+
+    MAIN = "m" * 40
+
+    def __init__(self, fix="f" * 40):
+        super().__init__()
+        self.fix, self.ancestors = fix, {(fix, self.MAIN)}
+        self.issues = [{"number": 5, "state": "OPEN", "title": "t", "body": "b",
+                        "closedAt": None, "labels": [{"name": "ci-defect"}]}]
+
+    def __call__(self, argv):
+        if argv[1:3] == ["issue", "view"]:
+            row = next((i for i in self.issues if str(i["number"]) == argv[3]), None)
+            return (0, json.dumps(row), "") if row else (1, "", "no such issue")
+        path = argv[-1]
+        if "/commits/" in path:
+            sha = path.rsplit("/", 1)[1]
+            return (0, json.dumps({"sha": self.fix}), "") if self.fix.startswith(sha) \
+                else (1, "", "gh: Not Found (HTTP 404)")
+        if "/compare/" in path:
+            base, head = path.split("/compare/")[1].split("?")[0].split("...")
+            base = self.MAIN if base == "main" else base
+            if base == head:
+                status = "identical"
+            elif (base, head) in self.ancestors:
+                status = "ahead"
+            elif (head, base) in self.ancestors:
+                status = "behind"
+            else:
+                status = "diverged"
+            return 0, json.dumps({"status": status}), ""
+        return super().__call__(argv)
+
+
+class VerdictTest(unittest.TestCase):
+    def say(self, gh, verdict, proof, members=()):
+        return actuate.set_verdict(5, verdict, proof, members=list(members), run=gh)
+
+    def test_rooted_needs_a_fix_commit_on_main(self):
+        for proof in ("已經好了", "修在 " + "b" * 12):
+            gh = VerdictGh()
+            rc, line = self.say(gh, "rooted", proof)
+            self.assertNotEqual(rc, 0, line)
+            self.assertEqual(gh.writes, [])
+        gh = VerdictGh()
+        gh.ancestors = set()
+        rc, line = self.say(gh, "rooted", "f" * 12)
+        self.assertEqual(rc, 1, line)
+        self.assertIn("not-on-main", line)
+        self.assertEqual(gh.writes, [])
+
+    def test_a_fix_the_red_commit_already_had_is_no_fix(self):
+        gh = VerdictGh()
+        gh.ancestors.add((gh.fix, OLD))
+        rc, line = self.say(gh, "rooted", gh.fix, members=[red(1, issue=5)])
+        self.assertEqual(rc, 1, line)
+        self.assertEqual(gh.writes, [])
+
+    def test_accepted_verdict_replaces_the_label_and_leaves_the_proof(self):
+        gh = VerdictGh()
+        rc, line = self.say(gh, "rooted", f"{gh.fix[:12]} <!-- x --> @a",
+                            members=[red(1, issue=5)])
+        self.assertEqual(rc, 0, line)
+        edit = next(w for w in gh.writes if w[1:3] == ["issue", "edit"])
+        self.assertEqual(edit[edit.index("--add-label") + 1], "verdict:rooted")
+        self.assertIn("verdict:open", edit[edit.index("--remove-label") + 1])
+        note = next(w for w in gh.writes if w[1:3] == ["issue", "comment"])[-1]
+        self.assertIn(gh.fix[:12], note)
+        self.assertNotIn("<", note)
+        self.assertNotIn("@a", note)
+        self.assertFalse([w for w in gh.writes if w[1:3] == ["issue", "close"]],
+                         "有未終態成員：關閉交給看板")
+
+    def test_open_takes_any_explanation_but_not_an_empty_one(self):
+        self.assertEqual(self.say(VerdictGh(), "open", "  ")[0], 1)
+        self.assertEqual(self.say(VerdictGh(), "open", "仍會重現")[0], 0)
+        self.assertEqual(self.say(VerdictGh(), "fixed", "x")[0], 1)
+
+    def test_only_defect_issues_take_a_verdict(self):
+        gh = VerdictGh()
+        gh.issues[0]["labels"] = []
+        self.assertEqual(self.say(gh, "open", "x")[0], 1)
+        gh.issues = []
+        self.assertEqual(self.say(gh, "open", "x")[0], 3)
+        self.assertEqual(gh.writes, [])
+
+
 class RerouteWorkflowLockTest(unittest.TestCase):
     """改道表 ↔ workflow 的雙向鎖：輸入選項、runs-on 讀輸入、週檢不被改道觸發。"""
 

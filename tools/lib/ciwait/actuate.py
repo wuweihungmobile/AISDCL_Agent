@@ -285,7 +285,7 @@ def _create(key: str, lines: list[str], run: Runner) -> int:
 
 
 def _describe(members: list[Item]) -> list[str]:
-    ev = members[0].evidence
+    ev = next((m for m in members if m.run.event in board.TRUSTED_EVENTS), members[0]).evidence
     safe = board.safe_text
     tail = "\n".join(safe(ln, 300, flat=False) for ln in ev.log_tail.splitlines()[-20:])
     note = "log 已過期（log-expired）" if ev.log_expired else (
@@ -296,6 +296,68 @@ def _describe(members: list[Item]) -> list[str]:
             "成員 run：", *(f"- {m.run.id}（{m.run.sha[:12]}）{safe(m.run.url, 300)}"
                           for m in members[:30]),
             "", "log 尾段：", "```", tail, "```"]
+
+
+_SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
+
+
+def _compare(base: str, head: str, run: Runner) -> str:
+    body = api(f"{REPO}/compare/{base}...{head}?per_page=1", run)
+    if not isinstance(body, dict) or not body.get("status"):
+        raise ReadError("compare 回應缺 status")
+    return str(body["status"])
+
+
+def _fix_problem(proof: str, members: list[Item], run: Runner) -> str:
+    """`rooted` 的證明：指得出 main 上的修復提交，且不是紅提交本來就含有的。回拒絕原因或空字串。"""
+    hit = _SHA.search(proof)
+    if not hit:
+        return "rooted 須指出 main 上的修復提交（--proof 含提交 SHA）"
+    body = api(f"{REPO}/commits/{hit.group(0)}", run)
+    sha = str(body.get("sha") or "") if isinstance(body, dict) else ""
+    if not sha:
+        raise ReadError("提交查詢缺 sha")
+    if _compare("main", sha, run) not in ("behind", "identical"):
+        return f"not-on-main：{sha[:12]} 不在 main 上"
+    for red_sha in sorted({m.run.sha for m in members}):
+        if _compare(sha, red_sha, run) in ("ahead", "identical"):
+            return f"紅提交 {red_sha[:12]} 本來就含有 {sha[:12]}，它修不了這個紅"
+    return ""
+
+
+def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
+                run: Runner) -> tuple[int, str]:
+    """歷史缺陷群的人工判定：掛 `verdict:` 標籤並留證明。`members`＝看板上該群未終態成員。
+    rc 0 已寫｜1 拒絕（沒寫）｜3 讀寫失敗。"""
+    def out(rc: int, word: str) -> tuple[int, str]:
+        return rc, f"CI_VERDICT={word} issue={issue} verdict={board.safe_text(verdict, 20)}"
+
+    if verdict not in VERDICTS or not proof.strip():
+        return out(1, "refused reason=判定限 rooted／bypassed／open 且 --proof 不得空白")
+    try:
+        rc, raw, _err = run(["gh", "issue", "view", str(issue), "--json", "state,labels"])
+        if rc != 0:
+            return out(3, "failed reason=Issue 讀不到")
+        names = {str(x.get("name")) for x in json.loads(raw)["labels"]}
+        if ISSUE_LABEL not in names:
+            return out(1, f"refused reason=不是缺陷群 Issue（缺 {ISSUE_LABEL} 標籤）")
+        if verdict == "rooted" and (why := _fix_problem(proof, members, run)):
+            return out(1, f"refused reason={why}")
+    except (ReadError, OSError, subprocess.SubprocessError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        return out(3, f"failed reason={' '.join(str(exc).split())[:160]}")
+    for name in VERDICTS:
+        _ok(["gh", "label", "create", VERDICT_PREFIX + name, "--color", "ededed", "--force"], run)
+    others = ",".join(VERDICT_PREFIX + v for v in VERDICTS if v != verdict)
+    edit = ["gh", "issue", "edit", str(issue), "--add-label", VERDICT_PREFIX + verdict,
+            "--remove-label", others]
+    note = f"判定 {verdict}。證明：{board.safe_text(proof, 1000)}"
+    if _ok(edit, run) is None or _ok(["gh", "issue", "comment", str(issue), "--body", note],
+                                     run) is None:
+        return out(3, "failed reason=寫入被拒")
+    if verdict == "rooted" and not members:  # 沒有非綠成員（偶發群）：看板不會替它關
+        _ok(["gh", "issue", "close", str(issue)], run)
+    return out(0, "ok")
 
 
 def sync_groups(items: list[Item], *, run: Runner, dry_run: bool) -> dict[str, tuple[int, str]]:
