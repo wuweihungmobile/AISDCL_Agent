@@ -100,8 +100,11 @@ def make_mini_repo(path: Path) -> Path:
 
 
 def clone_repo(source: Path, dest: Path) -> Path:
-    """`git clone --no-hardlinks`（整合棒的拋棄式 clone 載具）；只對來源做唯讀的 clone。"""
+    """`git clone --no-hardlinks`（整合棒的拋棄式 clone 載具）；只對來源做唯讀的 clone。
+    來源不在 `main` 上（CI 的 PR／`ci-preflight/*` 分支）時 clone 沒有 `main` 這個 ref，而路由的
+    base_ref 預設就是它 ⇒ 一律在 clone 內把 `main` 指到來源 HEAD。"""
     git(source.parent, "clone", "--no-hardlinks", str(source), str(dest))
+    git(dest, "checkout", "-q", "-B", "main")
     return dest
 
 

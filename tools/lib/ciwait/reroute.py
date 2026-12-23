@@ -75,7 +75,9 @@ def already(rows: list[dict], sha: str, workflow: str) -> bool:
 def consider(r: dict, workflow: str, sha: str, *, run: Runner, ledger: capacity.RerunLedger,
              now: Callable[[], datetime], dry_run: bool = False, branch: str = "main") -> str:
     """容量紅 run 該不該改道；回動作：`reroute-dispatch`｜`would-reroute`｜`reroute-failed`｜
-    空字串（不改道，呼叫端照原路重跑／退避）。"""
+    空字串（不改道，呼叫端照原路重跑／退避）。分支取該 run 自己的 `headBranch`（預跑分支
+    `ci-preflight/*` 的容量紅要改道到它自己；run 51241091714），沒有這欄才用 `branch`。"""
+    branch = str(r.get("headBranch") or branch)
     route = ROUTES.get(workflow)
     if route is None or already(ledger.all_rows(), sha, workflow):
         return ""

@@ -54,7 +54,7 @@ PASS_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 #: 無限重試會重演事故的「結束條件永不成立」；5 次 × 預設 60 秒＝最多 5 分鐘內大聲失敗。
 MAX_CONSECUTIVE_QUERY_FAILURES = 5
 _SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
-_JSON_FIELDS = "databaseId,workflowName,status,conclusion,headSha,attempt"
+_JSON_FIELDS = "databaseId,workflowName,status,conclusion,headSha,headBranch,attempt"
 
 #: 舊名（測試／外部引用）：持久痕跡寫入函式與 (run, attempt) 鍵。
 _trace_default = capacity.trace_to_file

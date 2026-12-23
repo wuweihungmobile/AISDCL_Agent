@@ -376,18 +376,19 @@ class RerouteTest(unittest.TestCase):
 
     def test_two_consecutive_capacity_attempts_dispatch_intel_once(self):
         """WHY：11755c0b 兩個 attempt 都拿不到 arm64；修前只會在同一標籤退避排隊。"""
-        gh = _cap_world()
-        self.assertEqual(self._consider(gh), "reroute-dispatch")
-        self.assertIn(["gh", "workflow", "run", "macos-compat-ci.yml", "--ref", "main",
-                       "-f", "macos_runner=macos-15-intel"], gh.calls)
-        self.assertEqual(self.rows[-1]["event"], capacity.EVENT_REROUTE)
-        self.assertEqual(self._consider(gh), "")  # 同 (SHA, workflow) 只改道一次
+        for ref in ("main", "ci-preflight/87a0213e7109"):  # 改道到 run 自己的分支
+            gh, self.ledger = _cap_world(), capacity.RerunLedger(self.rows.append)
+            self.red = {**self.red, "headBranch": ref}
+            self.assertEqual(self._consider(gh), "reroute-dispatch")
+            self.assertIn(["gh", "workflow", "run", "macos-compat-ci.yml", "--ref", ref,
+                           "-f", "macos_runner=macos-15-intel"], gh.calls)
+            self.assertEqual(self.rows[-1]["event"], capacity.EVENT_REROUTE)
+            self.assertEqual(self._consider(gh), "")  # 同 (SHA, workflow) 只改道一次
 
     def test_no_reroute_when_streak_short_not_tip_or_other_workflow(self):
         """WHY：一次排隊抖動、非頂端舊紅（由後代接手）、非 macOS workflow 都不得改道。"""
         prev_ok = _cap_world()
-        prev_ok.jobs[1] = [{"id": 1, "conclusion": "failure", "steps": [{"n": 1}],
-                            "runner_name": "x"}]
+        prev_ok.jobs[1] = [{**_cap_job(1), "conclusion": "failure", "steps": [{"n": 1}]}]
         self.assertEqual(self._consider(prev_ok), "")
         self.assertEqual(self._consider(_cap_world(tip=SHA_FIX)), "")
         self.assertEqual(reroute.consider(self.red, "root-infra-ci", SHA_11, run=_cap_world(),
@@ -401,10 +402,9 @@ class RerouteTest(unittest.TestCase):
 
     def test_backoff_due_asks_reroute_before_plain_rerun(self):
         """WHY：OIR 驅動器每跳的 `once` 走 backoff；到點應先改道，不是同標籤再排。"""
-        rows = [{"event": capacity.EVENT_ANNOTATION, "run": 50100418765, "attempt": 1,
-                 "sha": SHA_11, "at": _ts(NOW - timedelta(minutes=20))}]
         led = capacity.RerunLedger(lambda r: None)
-        led._mem.extend(rows)
+        led._mem.append({"event": capacity.EVENT_ANNOTATION, "run": 50100418765, "attempt": 1,
+                         "sha": SHA_11, "at": _ts(NOW - timedelta(minutes=20))})
         act, _p = backoff.act(self.red, MAC, SHA_11, run=_cap_world(), ledger=led,
                               now=lambda: NOW)
         self.assertEqual(act, "reroute-dispatch")
