@@ -16,7 +16,7 @@ sha=<完整 SHA> runs=<n> [mode=once] [branch=…] [green=…] [red=…]`
 `--timeout-min` 是硬上限，須小於背景工具自己的 timeout，讓本工具自己結束而不是被收掉。
 CI 非綠看板（REQ-AP-CI-40～53；`lib/ciwait/tick.py`）——任何狀態輸出都是 `CI_BOARD=` 那一行：
     --board-tick [--dry-run] [--budget N]   一趟（取證、缺陷群、重跑、寫看板與固定 Issue）；rc 0｜3
-    --board [--recompute]                   讀看板（--recompute：自 GitHub 重算，不寫）；rc 0｜1 過期｜3
+    --board [--recompute]                   讀看板（--recompute 重算不寫）；rc 0｜1 過期｜3
     --board-rate                            14 天非綠率與分母；rc 0｜1 過期｜3
     --board-check                           本機獨立對帳；rc 0｜1｜3
     --board-dispatch[-install|-remove|-status]   無人修復排程

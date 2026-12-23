@@ -276,8 +276,8 @@ def _create(key: str, lines: list[str], run: Runner) -> int:
     for name, color in ((ISSUE_LABEL, "b60205"), *((VERDICT_PREFIX + v, "ededed")
                                                    for v in VERDICTS)):
         _ok(["gh", "label", "create", name, "--color", color, "--force"], run)
-    body = "\n".join([f"<!-- ci-group:{_digest(key)} -->", f"成因群：{board.safe_text(key, 2000)}", "",
-                      *lines])
+    body = "\n".join([f"<!-- ci-group:{_digest(key)} -->",
+                      f"成因群：{board.safe_text(key, 2000)}", "", *lines])
     out = _ok(["gh", "issue", "create", "--title", f"CI 缺陷群：{board.safe_text(key, 180)}",
                "--label", ISSUE_LABEL, "--body", body[:60_000]], run)
     hit = re.search(r"/issues/(\d+)", out or "")
