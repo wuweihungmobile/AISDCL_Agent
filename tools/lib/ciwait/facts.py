@@ -10,7 +10,8 @@ WHY：重跑計次、退避與改道原本只記在本機痕跡檔。GitHub runn
   重跑額度已用掉（讀不到往保守側＝不重跑）。
 - 目前是容量紅 ⇒ 前 `QUEUE_RERUN_MAX` 次重跑算即時重跑，其後算退避重跑；`at`＝本次 attempt 的
   `startedAt`。自 run 建立逾 `HORIZON_HOURS` ⇒ 另補升級列。
-- 可改道 workflow 的 `workflow_dispatch` run ⇒ 該 SHA 已改道過（`run=0`，不冒充任何紅的退避痕跡）。
+- 可改道 workflow 的 `workflow_dispatch` run 且 job 的 `labels` 含改道標籤 ⇒ 該 SHA 已改道過
+  （`run=0`，不冒充任何紅的退避痕跡）。以預設標籤手動派發的 run 不算（REQ-AP-CI-39）。
 """
 
 from __future__ import annotations
@@ -39,11 +40,21 @@ def _defect_before(r: dict, run: Runner) -> bool:
     return False
 
 
+def _rerouted(d: dict, run: Runner) -> bool:
+    """讀不到、還沒有 job、或 job 沒帶 `labels` ⇒ 保守視為改道（寧可不再派）。"""
+    jobs = fetch_jobs(d, run)
+    if not jobs or not any("labels" in j for j in jobs):
+        return True
+    label = reroute.ROUTES[d["workflowName"]].label
+    return any(label in (j.get("labels") or []) for j in jobs)
+
+
 def facts_rows(reds: list[dict], runs: list[dict], run: Runner, now: datetime) -> list[dict]:
     """由 GitHub 事實合成的痕跡列（`reds`＝未轉綠紅 run；`runs`＝同一份清單，取改道 dispatch）。"""
     rows: list[dict] = []
     for d in runs:
-        if d.get("event") == "workflow_dispatch" and d.get("workflowName") in reroute.ROUTES:
+        if (d.get("event") == "workflow_dispatch" and d.get("workflowName") in reroute.ROUTES
+                and _rerouted(d, run)):
             rows.append({"event": capacity.EVENT_REROUTE, "run": 0, "attempt": 0,
                          "workflow": d.get("workflowName"), "sha": d.get("headSha"),
                          "at": d.get("createdAt")})

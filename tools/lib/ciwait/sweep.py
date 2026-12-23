@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from . import heal, redaudit
+from . import heal, orphanwork, redaudit
 from .ghio import Runner
 
 VERDICT_PREFIX = "CI_RED_SWEEP="
@@ -40,5 +40,8 @@ def sweep_main(*, since_days: int, branch: str, run: Runner, emit: Callable[[str
                       **({"root": oi_root} if oi_root else {}))
     verdict = next((x for x in reversed(lines) if x.startswith(redaudit.VERDICT_PREFIX)), "")
     state = verdict[len(redaudit.VERDICT_PREFIX):].split()[0] if verdict else "unknown"
+    if state == "orphan":  # 本趟稽核剛寫的快取
+        orphanwork.open_items(redaudit.read_cache().get("orphans") or [], run=run,
+                              oi_root=oi_root or redaudit._REPO, emit=emit)
     emit(f"{VERDICT_PREFIX}{state}")
     return 0

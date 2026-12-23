@@ -690,12 +690,17 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 
 **判準（住處）**
 
-- 載具 `.github/workflows/ci-red-guard.yml`：`workflow_run`（main、非成功）＋每小時 `schedule`＋`workflow_dispatch`；job 層單一 concurrency 組（被 `if` 略過的成功事件不進組）；權限 `contents: read`／`actions: write`／`issues: write`／`checks: read`。`ci_wait --cloud-guard`（`ciwait/cloudguard.py`）。
+- 載具 `.github/workflows/ci-red-guard.yml`（事件驅動、排程備援；REQ-AP-CI-34～39，2026-12-23 改寫）：`workflow_run`（main，**含成功**，只擋 `skipped` 與 fork）＋每小時 `schedule`（備援）＋`workflow_dispatch`；`guard` job 單一 concurrency 組；權限 `contents: read`／`actions: write`／`issues: write`／`checks: read`。`ci_wait --cloud-guard`（`ciwait/cloudguard.py`）。
+- **成功事件**：修復轉綠即時收尾。觸發是成功且沒有開著的 Issue、沒有未證明修復的紅、沒有重跑在途 ⇒ 快速結束（只留偶發登記）。三條件缺一不可：GitHub 併發組只留一個 pending，後到的成功事件會取消等待中的失敗事件那一趟（docs.github.com control-workflow-concurrency），只看「有沒有 Issue」會把那支紅丟掉。
+- **自己接續**：有重跑在途或退避等待時，守護寫 `next_wait_sec`／`relay_hop` 到 `GITHUB_OUTPUT`，第二個 job `relay`（獨立併發組 `ci-red-guard-relay`、`cancel-in-progress: true`）睡到點後以 `GITHUB_TOKEN` 做 `workflow_dispatch` 自派（`workflow_dispatch`／`repository_dispatch` 不受 GITHUB_TOKEN 遞迴限制：docs.github.com/en/actions/concepts/security/github_token）。下一次＝退避到點／在途回看／紅滿 2 小時三者最早者。有界：單段 `RELAY_MIN_SEC`～`RELAY_MAX_SEC`（10～120 分）、鏈長 `RELAY_MAX_HOPS`、紅齡滿 24 小時（`backoff.HORIZON_HOURS`）即不再接續。
+- **2 小時必有 Issue**：任何未證明修復的紅滿 `OVERDUE_HOURS`＝2（自 run 建立起）一律建／留 Issue，不論有無 owner；重跑在途者（前一 attempt 非全綠）同樣列入。建立、重開或新增無主紅時 assign `github.repository_owner`（失敗只警示）。
+- **手動 dispatch 不冒充改道**：只有 job `labels` 含改道標籤（讀不到或尚無 job 時保守視為改道）的 `workflow_dispatch` run 才算已改道。
 - 狀態只從 GitHub 事實推導（`ciwait/facts.py`）：attempt 數＝重跑次數、前一 attempt 非容量紅＝一次性重跑已用、`workflow_dispatch` run＝該 SHA 已改道；翻成 `RerunLedger` 列，重跑／退避／改道判準仍是 `heal.apply`，負責狀態仍是 `redaudit.audit`。本機 heal 與稽核併用同一批事實（本機已記的 (run, attempt) 不重計）。
 - 雲端限制：每趟每 workflow 至多重跑一支，該 workflow 有 6 小時內進行中 run 時不重跑（`cancel-in-progress` 會互相取消）。重跑被拒本趟換下一支；只有真的發出或退避等待中的紅算「處理中」，已有綠證據者不重跑。外部服務紅（`classify.is_external`）走退避表。
 - 追蹤 Issue 唯一（標籤 `ci-red-guard`＋固定標題）：有無主紅才開／重開；指紋（run、attempt、狀態、類別、失敗測試；不含已紅時數）沒變不寫；清單空、無重跑在途、且內文隱藏標記列過的每支 run 都有綠證據才關（逾窗無證據者標「逾窗未修」保留）；新無主紅另留言一次。重跑轉綠在 Issue 留偶發登記；偶發追因立項需寫 OIR，仍由本機 `--sweep` 做。
 - 轉綠判準唯一住處 `ciwait/greenproof.py`（本機與雲端共用；REQ-AP-CI-33）：容量紅認任何事件的後代綠；其餘只認同事件類別（push｜schedule／workflow_dispatch）且紅掉的 job 名在綠 run 內為 success。母體只收 `event∈{push, schedule, workflow_dispatch}`（擋 fork PR；守護自身另收 `workflow_run`、不收 cancelled）。
-- 本機：SessionStart 燈號（`ciwait/brief.py`，只在真實 session）讀 `ci_red_audit.json`；過期或缺席起背景 `ci_wait --sweep`（10 分鐘內不重起，輸出 `ci_red_sweep.log`；連續 2 次沒刷成明說原因）。守護停擺只在快取新鮮時報。守護逾 `GUARD_STALE_HOURS`＝6 小時無成功 run ⇒ 燈號與 `--red-audit` 出聲。
+- 本機：SessionStart 燈號（`ciwait/brief.py`，只在真實 session）讀 `ci_red_audit.json`；過期或缺席起背景 `ci_wait --sweep`（10 分鐘內不重起，輸出 `ci_red_sweep.log`；連續 2 次沒刷成明說原因）。守護停擺只在快取新鮮時報。守護逾 `GUARD_STALE_HOURS`＝6 小時無成功 run ⇒ 燈號與 `--red-audit` 出聲；另看 `--event schedule` 的最後成功，逾 `SCHEDULE_STALE_HOURS`＝24（本 repo 實測排程慣遲 5～7 小時）只提示、不當紅。
+- 本機補強：`--sweep` 對無主的 `schedule`／`workflow_dispatch` 真缺陷紅冪等立 OIR work 項（`ciwait/orphanwork.py`，每 workflow 一筆未結）；`autopilot push --no-wait` 仍立 pending CI 項交驅動器；Stop 時稽核快取過期 ⇒ `brief.stale_gate_note` 背景起 `--sweep` 並印一行。
 - 稽核窗（OI-20261218-020③）：`--limit 1000`；撈滿再按紅結論逐類補撈（`heal.fetch_window_runs`）。
 
 **失效模式**：守護 rc 3（讀不到 run／Issue、寫 Issue 失敗、例外）＝該 workflow 紅，下一趟成功即被後代綠取代；GitHub 停用排程或 workflow 被拒收 ⇒ 由本機 6 小時新鮮度出聲；本機與雲端都沒有時（無人開窗且守護停擺）沒有第三道。非頂端的舊紅不改道。

@@ -715,7 +715,7 @@
 | REQ-AP-CI-26 | `tools/lib/ciwait/flaky.py`：`candidates`（success 且 attempt>1、未判過）→ `judge`（往回最近非綠 attempt：讀不到＝None；容量＝`capacity`；只有取消＝`clean`；否則 `flaky`＋該 attempt job log〔`ghio.fetch_attempt_job_log`＝GET `actions/jobs/<id>/logs`〕抽名）→ `register`（每名至多 `MAX_ITEMS_PER_RUN=3` 項，OIR 未結項標題未涵蓋才經 `openitems.py open --kind work --source <本 TCS> --scope ci --by driver:ci-flaky` 立案；全部成立或已涵蓋才落 `ci_flaky` 痕跡）。`failure_patterns.GRADLE_FAILED` 認 `<Class> > <method>() FAILED` ⇒ `<Class>.<method>`。`CI_HEAL_VERDICT` 增 `flaky=` |
 | REQ-AP-CI-27 | `failures.classify_reds(bad, run)`：先以 `capacity.judge_run` 認容量取消，再 `collect(..., capacity_runs=)`；`tools/probe/ciwait_red_census.py` 改用它 |
 | REQ-AP-CI-28 | 無人窗口自癒（QA P2-3）：`tools/lib/ciwait/sweep.py` `sweep_main`＝`heal-red`＋無主紅稽核（快取新於 `--min-interval-min`＝10 分即略過）；`ci_wait --sweep` 末行 `CI_RED_SWEEP=<ok｜orphan｜unknown｜skipped>`、rc 恆 0；載具＝OIR 驅動器 CI 跳（`openitems/driver_ci.run_hop` → `ci_check.sweep`，旁路、90 秒上限、假 `ci_script` 不掃）。**前提**：只在有未結 OIR CI 項且驅動器在跑時有效；完全沒有 CI 項時仍靠 watch／收尾閘（見 APD §21.14 ⑭） |
-| REQ-AP-CI-24（補強） | `in_progress` 限 run 建立 ≤ `IN_PROGRESS_MAX_MIN`＝360 分；`oir_work` 須 `oirview.work_owned`（claim 在 `CLAIM_TTL_MIN` 內或立案 < `WORK_FRESH_HOURS`＝48 小時）；`--red-audit` 撈滿 `RUN_LIMIT`＝200 或遠端殘留 `ci-preflight/*` 時輸出 `WARN` 行（不改判決） |
+| REQ-AP-CI-24（補強） | `in_progress` 限 run 建立 ≤ `IN_PROGRESS_MAX_MIN`＝360 分；`oir_work` 須 `oirview.work_owned`（claim 在 `CLAIM_TTL_MIN` 內或立案 < `WORK_FRESH_HOURS`＝48 小時）；`--red-audit` 撈滿 `RUN_LIMIT`＝1000 或遠端殘留 `ci-preflight/*` 時輸出 `WARN` 行（不改判決） |
 
 **AC → AT**（`RA`＝`tools/tests/test_ciwait_redaudit.py`、`PF`＝`tools/tests/test_autopilot_cipreflight.py`、`GA`＝`tools/tests/test_gha_action_versions.py`）
 
@@ -763,6 +763,17 @@
 | E2E-CI-27（RV-AP-CI27） | 排程型容量紅：一次 `gh run rerun`、不開 Issue、不寫本機痕跡、rc 0 |
 | E2E-CI-28（RV-AP-CI28） | 真缺陷紅開一張 Issue；再跑零寫入；轉綠關同一張 |
 | E2E-CI-29（RV-AP-CI29） | `gh run list` 讀不到：rc 3、`unknown`、零寫入 |
+
+**事件驅動增補（2026-12-23；APD §21.15）**
+
+| REQ | 內容 | AC（`CG`＝`tools/tests/test_ciwait_cloudguard.py`） |
+|---|---|---|
+| REQ-AP-CI-34 | 成功事件也推進（`if` 只擋 skipped 與 fork）；觸發是成功且無開著 Issue、無未證明紅、無在途重跑 ⇒ 快速結束、不稽核 | AC-CI-34a：`CG::EventDrivenTest`、`CG::GuardWorkflowLockTest` |
+| REQ-AP-CI-35 | 有在途重跑／退避等待 ⇒ 寫 `next_wait_sec`／`relay_hop`；`relay` job 睡後 `gh workflow run`；段長、鏈長、紅齡三重上限 | AC-CI-35a：`CG::RelayTest`、`CG::GuardWorkflowLockTest` |
+| REQ-AP-CI-36 | 未證明修復的紅自建立起滿 2 小時一定有 Issue（不論 owner）；建立／重開／新無主紅 assign repo owner | AC-CI-36a：`CG::EventDrivenTest` |
+| REQ-AP-CI-37 | 排程最後成功逾 24 小時（含從未）⇒ 燈號與 `--red-audit` 提示，不改判決 | AC-CI-37a：`CG::ScheduleHealthTest` |
+| REQ-AP-CI-38 | `--sweep` 對無主 schedule／dispatch 真缺陷紅立 OIR work 項（冪等）；`push --no-wait` 仍立 pending CI 項；Stop 時快取過期 ⇒ 背景掃描＋一行 | AC-CI-38a：`CG::OrphanWorkTest`、`tools/tests/test_autopilot_push.py::NoWaitTracksCiTest`、`CG::BriefTest` |
+| REQ-AP-CI-39 | 手動 dispatch 依 job labels 辨識改道；workflow 觸發要件有測試鎖（排程每小時、`types`、`branches`、`if` 真值表） | AC-CI-39a：`CG::FactsTest`、`CG::GuardWorkflowLockTest` |
 
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）
 

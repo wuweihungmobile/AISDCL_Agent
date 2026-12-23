@@ -25,11 +25,14 @@ rc 0｜1 無主｜3 讀不到。`--heal-red` 另把「重跑轉綠」登記為�
 跳順帶呼叫；末行 `CI_RED_SWEEP=<ok|orphan|unknown|skipped>`，rc 恆 0。
 雲端守護：`--cloud-guard [--dry-run]`（`ci-red-guard.yml` 用；狀態全由 GitHub 事實推導，維護唯一
 追蹤 Issue）；末行 `CI_CLOUD_GUARD=<ok|open|pending|unknown> …`，rc 0（有紅也是 0）｜3 讀寫失敗。
+workflow 以環境變數傳觸發結論與接力段數：`CI_GUARD_TRIGGER`、`CI_GUARD_ASSIGNEE`、
+`CI_GUARD_RELAY_HOP`；需要回看時寫 `GITHUB_OUTPUT` 的 `next_wait_sec`／`relay_hop`。
 契約全文＝`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0。
 """
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -95,8 +98,12 @@ def main(argv: list[str] | None = None) -> int:
     ns = ap.parse_args(argv)
     oi_root = {"oi_root": Path(ns.oi_root)} if ns.oi_root else {}
     if ns.cloud_guard:
+        hop = os.environ.get("CI_GUARD_RELAY_HOP", "")
         return cloudguard.run_guard(since_days=ns.since_days, branch=ns.branch,
                                     run=core.default_runner, dry_run=ns.dry_run,
+                                    trigger=os.environ.get("CI_GUARD_TRIGGER", ""),
+                                    assignee=os.environ.get("CI_GUARD_ASSIGNEE", ""),
+                                    relay_hop=int(hop) if hop.isdigit() else 0,
                                     emit=lambda s: print(s, flush=True))
     if ns.sweep:
         return sweep.sweep_main(since_days=ns.since_days, branch=ns.branch,

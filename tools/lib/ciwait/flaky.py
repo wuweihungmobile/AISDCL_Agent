@@ -89,11 +89,11 @@ def judge(r: dict, run: Runner) -> tuple[str, int, list[str]] | None:
     return "clean", att, []
 
 
-def open_work_item(oi_root: Path) -> Opener:
+def open_work_item(oi_root: Path, by: str = OI_BY) -> Opener:
     def opener(title: str, _test: str) -> str | None:
         argv = [sys.executable, str(_TOOLS / "openitems.py"), "--root", str(oi_root), "open",
                 "--kind", "work", "--title", title, "--source", OI_SOURCE, "--scope", "ci",
-                "--by", OI_BY]
+                "--by", by]
         try:
             p = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace",
                                timeout=120, check=False,

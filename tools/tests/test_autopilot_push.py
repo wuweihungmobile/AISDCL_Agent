@@ -660,6 +660,34 @@ class CiFailOpensOiTest(_CiWorld):
         self.assertTrue(list((self.home / "autopilot").glob("fix-*.md")))
 
 
+class NoWaitTracksCiTest(_CiWorld):
+    """REQ-AP-CI-38（QA P2-2）：`push --no-wait` 推完仍要有 pending 的 CI 項交驅動器。"""
+
+    def _no_wait(self, listings: list[list[str]]) -> tuple[str, str, list[float]]:
+        r, _ = _push_world(self)
+        r.commit({"code.py": "x = 1\n"}, "work")
+        self.ctx.workflows_fn = lambda _r, _s: listings.pop(0) if listings else []
+        naps: list[float] = []
+        verdict, line = pg.push(
+            main=r.root, home=self.home, quota_fn=lambda root: "CONTINUE",
+            prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
+            ci_ctx=self.ctx, no_wait=True, nap=naps.append)
+        return verdict, line, naps
+
+    def test_runs_appearing_late_still_open_a_pending_ci_item(self) -> None:
+        verdict, line, naps = self._no_wait([[], ["demo-ci"]])
+        self.assertEqual((verdict, len(naps)), ("ci_pending", 2), line)
+        self.assertRegex(line, r"oi=OI-\S+ reason=no_wait")
+        opened = [e for e in self.events() if e["ev"] == "open"]
+        self.assertEqual(opened[0]["check"]["workflows"], ["demo-ci"])
+
+    def test_no_listed_run_opens_a_work_item_instead_of_nothing(self) -> None:
+        verdict, line, naps = self._no_wait([])
+        self.assertEqual(verdict, "ci_pending", line)
+        self.assertTrue(naps)
+        self.assertEqual([e["kind"] for e in self.events() if e["ev"] == "open"], ["work"])
+
+
 class PushCliContractTest(unittest.TestCase):
     """`tools/autopilot.py` push 子指令與 `tools/lib/autopilot/outcome.py::push_exit_code`
     （TCS §9.3 E2E-CI-1 的 `--branch`、§9.8 CLOSE 勘誤的 rc 表）。意圖：E2E 推一次性分支時
@@ -683,6 +711,7 @@ class PushCliContractTest(unittest.TestCase):
             self.assertEqual(cli.main(["push", "--no-wait"]), 0)
         self.assertEqual([k["remote_ref"] for k in seen], ["ci-e2e/x", "main"])
         self.assertEqual([k["ci_ctx"].branch for k in seen], ["ci-e2e/x", "main"])
+        self.assertEqual([k["no_wait"] for k in seen], [True, True])
 
     def test_exit_code_table(self) -> None:
         """ok／nothing／已交接的 ci_pending ⇒ 0；立案失敗的 ci_pending 與其餘判決 ⇒ 1。"""

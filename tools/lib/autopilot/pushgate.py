@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -123,6 +124,8 @@ def push(
     ci_ctx: cifail.CiContext | None = None,
     emit: Callable[[str], object] | None = None,
     heal_fn: Callable[[Path], str] | None = None,
+    no_wait: bool = False,
+    nap: Callable[[float], object] = time.sleep,
 ) -> tuple[str, str]:
     """回 `(verdict, 末行)`。`*_fn` 為測試縫；預設走真 sessionctl／pre-push／git push／ci_wait。
     `ci_fn` 回 `CiOutcome`（或舊式整數 rc）；CI 終態的處置（立案、末行）全在 `cifail.settle`。
@@ -184,7 +187,12 @@ def push(
             (emit or (lambda _s: None))(ln)
         return "push_failed", outcome.line("PUSH", "push_failed", sha=target, rc=rc, brief=brief)
     ci_tag: dict[str, str] = {}
-    if ci_fn is not None:
+    if no_wait:
+        tracked = cifail.track_unwatched(main, target, home=home, ctx=ci_ctx, nap=nap)
+        if not net:
+            return tracked.verdict, tracked.line
+        ci_tag = {"ci": "pending", "oi": tracked.line.split("oi=")[1].split()[0]}
+    elif ci_fn is not None:
         settled = cifail.settle(
             main, target, cifail.as_outcome(ci_fn(main, target)), home=home, ctx=ci_ctx
         )

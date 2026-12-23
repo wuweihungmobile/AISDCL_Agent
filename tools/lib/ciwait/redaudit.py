@@ -56,6 +56,9 @@ RUN_LIMIT = heal.RUN_LIMIT
 GUARD_WORKFLOW = census.GUARD_WORKFLOW
 #: 守護每小時跑一次；逾此時數沒有成功 run ⇒ 出聲（GitHub 排程延遲與偶發失敗的寬限）。
 GUARD_STALE_HOURS = 6
+#: 排程觸發逾此時數沒有成功 ⇒ 只提示。WHY：本 repo 的每日排程實測慣遲 5～7 小時（2026-12），
+#: 事件驅動的成功又會掩蓋排程全掉，故另看一次、門檻放寬到一天。
+SCHEDULE_STALE_HOURS = 24
 #: 預跑暫存分支前綴＝`autopilot.cipreflight.BRANCH_PREFIX`（兩處由測試對照；本層不 import 它）。
 PREFLIGHT_PREFIX = "ci-preflight/"
 _RERUN_EVENTS = (capacity.EVENT_WINDOW, capacity.EVENT_ANNOTATION, capacity.EVENT_BACKOFF,
@@ -241,10 +244,12 @@ def read_cache() -> dict:
     return body if isinstance(body, dict) else {}
 
 
-def guard_last_ok(run: Runner) -> float | None:
-    """雲端守護最近一次成功的時戳；0＝查得到但從沒成功過；None＝查不到（未合入、gh 壞）。"""
+def guard_last_ok(run: Runner, event: str = "") -> float | None:
+    """雲端守護最近一次成功的時戳；0＝查得到但從沒成功過；None＝查不到（未合入、gh 壞）。
+    `event` 非空＝只看該觸發事件。"""
     data = gh_json(["gh", "run", "list", "--workflow", f"{GUARD_WORKFLOW}.yml", "--status",
-                    "success", "--limit", "1", "--json", "updatedAt,conclusion"], run)
+                    "success", *(["--event", event] if event else []),
+                    "--limit", "1", "--json", "updatedAt,conclusion"], run)
     if not isinstance(data, list):
         return None
     stamps = [t for t in (_ts(r.get("updatedAt")) for r in data
@@ -260,10 +265,21 @@ def guard_note(last_ok: float | None, now: float) -> str:
     return f"雲端守護 {GUARD_WORKFLOW} {age}（gh workflow view {GUARD_WORKFLOW}.yml）"
 
 
+def schedule_note(last_ok: float | None, now: float) -> str:
+    """守護的排程觸發太久沒成功 ⇒ 一句提示（不當紅）；查不到或仍新鮮 ⇒ 空字串。"""
+    if last_ok is None or now - last_ok <= SCHEDULE_STALE_HOURS * 3600:
+        return ""
+    age = f"最近一次成功已 {(now - last_ok) / 3600:.0f} 小時" if last_ok else "從未成功過"
+    return f"雲端守護的排程觸發{age}（事件驅動仍在推進；排程只是備援）"
+
+
 def write_cache(rows: list[RedOwner], now: datetime, line: str,
-                guard_ok: float | None = None) -> None:
+                guard_ok: float | None = None, schedule_ok: float | None = None) -> None:
+    prev = read_cache()
     body = {"at": now.timestamp(), "verdict": line,
-            "guard_ok_at": guard_ok if guard_ok is not None else read_cache().get("guard_ok_at"),
+            "guard_ok_at": guard_ok if guard_ok is not None else prev.get("guard_ok_at"),
+            "schedule_ok_at": schedule_ok if schedule_ok is not None
+            else prev.get("schedule_ok_at"),
             "orphans": [asdict(x) | {"text": x.line()} for x in rows if not x.owner]}
     try:
         (_trace_dir() / CACHE_FILE).write_text(json.dumps(body, ensure_ascii=False),
@@ -274,7 +290,8 @@ def write_cache(rows: list[RedOwner], now: datetime, line: str,
 
 def audit_runs(runs: list[dict], now: datetime, minutes: float, *, run: Runner = git_runner,
                root: Path = _REPO, branch: str = "main",
-               guard_ok: float | None = None) -> tuple[list[RedOwner], str]:
+               guard_ok: float | None = None,
+               schedule_ok: float | None = None) -> tuple[list[RedOwner], str]:
     """以真依賴稽核一份 run 清單並寫快取；回 (逐 run 結果, 末行)。watch 探針與 CLI 共用。"""
     is_anc = ancestor_fn(run)
     prover = Prover(run)
@@ -286,7 +303,7 @@ def audit_runs(runs: list[dict], now: datetime, minutes: float, *, run: Runner =
                  branches=local_branches(run), fixed=heal.fixed_by_map(reds, runs, run, prover),
                  is_ancestor=is_anc, branch=branch, prover=prover)
     line = verdict_line(rows, oir)
-    write_cache(rows, now, line, guard_ok)
+    write_cache(rows, now, line, guard_ok, schedule_ok)
     return rows, line
 
 
@@ -342,14 +359,16 @@ def cli_main(*, since_days: int, branch: str, run: Runner, emit: Callable[[str],
     if runs is None:
         emit(f"{VERDICT_PREFIX}unknown reason=query_failed")
         return 3
-    guard = guard_last_ok(run)
+    guard, scheduled = guard_last_ok(run), guard_last_ok(run, "schedule")
     rows, line = audit_runs(runs, now(), mainred.threshold_minutes(env, warn=emit), run=run,
-                            root=root, branch=branch, guard_ok=guard)
+                            root=root, branch=branch, guard_ok=guard, schedule_ok=scheduled)
     for x in rows:
         emit(x.line())
     for warning in window_warnings(RUN_LIMIT if full else 0, since_days, run):
         emit(warning)
-    if note := guard_note(guard, now().timestamp()):
-        emit(f"WARN {note}")
+    for note in (guard_note(guard, now().timestamp()),
+                 schedule_note(scheduled, now().timestamp())):
+        if note:
+            emit(f"WARN {note}")
     emit(line)
     return 1 if any(not x.owner for x in rows) else 0

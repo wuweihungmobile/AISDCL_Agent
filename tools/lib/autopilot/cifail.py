@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +38,8 @@ VERDICT_PREFIX = "CI_WAIT_VERDICT="
 FAILED_TESTS_MAX = 10
 TITLE_TESTS_MAX = 3
 OI_TIMEOUT_SECONDS = 120
+#: `--no-wait` 剛推完時 run 還沒登記：最多查幾次、每次間隔秒數。
+NO_WAIT_TRIES, NO_WAIT_NAP_SEC = 7, 10
 _ID_PREFIX = "OI-"
 
 
@@ -330,6 +333,11 @@ def _on_red(sha: str, o: CiOutcome, home: Path | None, ctx: CiContext, root: Pat
 def _on_pending(sha: str, o: CiOutcome, home: Path | None, ctx: CiContext, root: Path) -> Settled:
     reason = "budget" if o.budget_min < DEFAULT_BUDGET_MIN else "timeout"
     flows = (ctx.workflows_fn or list_workflows)(root, sha)
+    return _open_pending(sha, o, flows, reason, home, ctx, root)
+
+
+def _open_pending(sha: str, o: CiOutcome, flows: list[str], reason: str, home: Path | None,
+                  ctx: CiContext, root: Path) -> Settled:
     oi_root = ctx.oi_root or root
     if flows:
         oi, err = open_ci_item(
@@ -391,6 +399,25 @@ def _tracked_ids(oi_root: Path, sha: str, branch: str) -> list[str]:
         ):
             ids.append(str(row.get("id")))
     return ids
+
+
+def track_unwatched(
+    root: Path, sha: str, *, home: Path | None, ctx: CiContext | None = None,
+    nap: Callable[[float], object] = time.sleep,
+) -> Settled:
+    """`push --no-wait`（REQ-AP-CI-38）：不等 CI，但仍立 pending 的 CI 項交驅動器。看到第一批 run
+    後再查一次取聯集（登記有先後）；始終查不到 ⇒ 立 work 項。"""
+    ctx = ctx or CiContext()
+    lister = ctx.workflows_fn or list_workflows
+    flows: list[str] = []
+    for attempt in range(NO_WAIT_TRIES):
+        seen = lister(root, sha)
+        settled = bool(flows)
+        flows = list(dict.fromkeys([*flows, *seen]))
+        if settled or attempt == NO_WAIT_TRIES - 1:
+            break
+        nap(NO_WAIT_NAP_SEC)
+    return _open_pending(sha, CiOutcome(2), flows, "no_wait", home, ctx, root)
 
 
 def advise(root: Path, sha: str, branch: str, report: Path, *, oi_root: Path | None = None) -> str:

@@ -80,6 +80,22 @@ def spawn_sweep(now: float, popen: Callable[..., object] = subprocess.Popen) -> 
     return "started"
 
 
+def stale_gate_note(transcript: str | None, *, now: float | None = None,
+                    popen: Callable[..., object] = subprocess.Popen,
+                    env: dict[str, str] | None = None) -> str:
+    """Stop 收尾閘用（REQ-AP-CI-38）：稽核快取過期或缺席時閘看不到任何紅，背景起一支
+    `--sweep` 並回一行；新鮮、非真實 session、或剛起過 ⇒ 空字串。"""
+    if not is_real_session(transcript, env):
+        return ""
+    now = time.time() if now is None else now
+    at = redaudit.read_cache().get("at")
+    if isinstance(at, (int, float)) and now - at <= redaudit.GATE_FRESH_MIN * 60:
+        return ""
+    if spawn_sweep(now, popen) != "started":
+        return ""
+    return "main CI 稽核過期（收尾閘看不到無主紅）：已在背景起 `ci_wait --sweep` 刷新"
+
+
 def brief_line(*, now: float | None = None,
                popen: Callable[..., object] = subprocess.Popen) -> str:
     """一行燈號（不含前導標點）。守護停擺只在快取新鮮時報（過期快取裡的時戳不可信）。"""
@@ -88,8 +104,9 @@ def brief_line(*, now: float | None = None,
     at = cache.get("at")
     orphans = cache.get("orphans") or []
     if isinstance(at, (int, float)) and now - at <= redaudit.GATE_FRESH_MIN * 60:
-        note = redaudit.guard_note(cache.get("guard_ok_at"), now)
-        tail = f"；{note}" if note else ""
+        notes = (redaudit.guard_note(cache.get("guard_ok_at"), now),
+                 redaudit.schedule_note(cache.get("schedule_ok_at"), now))
+        tail = "".join(f"；{n}" for n in notes if n)
         age = f"{(now - at) / 60:.0f} 分前稽核"
         if orphans:
             return (f"main CI：🔴 無主紅 {len(orphans)} 支（{age}；"

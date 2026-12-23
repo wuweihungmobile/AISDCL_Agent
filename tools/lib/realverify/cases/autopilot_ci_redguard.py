@@ -250,7 +250,7 @@ def ci27_cloud_guard_reruns_scheduled_capacity_red(ctx: CaseContext) -> None:
     """E2E-CI-27：排程型（`event=schedule`）macOS run 零步驟容量取消 ⇒ `--cloud-guard` 不需任何本機痕跡／CI 項就發一次 `gh run rerun --failed`，不開 Issue、rc 0。"""
     w = _World()
     try:
-        red = {**w.run(50850853254, _sha("a"), "cancelled", 3), "event": "schedule"}
+        red = {**w.run(50850853254, _sha("a"), "cancelled", 1), "event": "schedule"}
         w.write_spec(runs=[red], jobs={"50850853254:1": [_cap_job(11)]}, annotations=[11], tip=_sha("a"))
         proc = w.ci_wait("--cloud-guard")
         ctx.evidence(f"guard rc={proc.returncode} last={_last(proc)}")
