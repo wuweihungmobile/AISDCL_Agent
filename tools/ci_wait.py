@@ -14,19 +14,16 @@ sha=<完整 SHA> runs=<n> [mode=once] [branch=…] [green=…] [red=…]`
 （key=value，以 key 取值，不依賴位置）。
 `--failures-json <檔>` 在結束前把失敗明細寫成 schema v1（綠也寫；原子寫；寫失敗 rc 3）。
 `--timeout-min` 是硬上限，須小於背景工具自己的 timeout，讓本工具自己結束而不是被收掉。
-紅轉綠：`--heal-red [--since-days N] [--dry-run]` 對 main 上尚未轉綠的紅 run 發 `gh run rerun
---failed`（容量類沿用 QUEUE_RERUN_MAX、用完改退避重跑，其餘每 run 一次）；末行 `CI_HEAL_VERDICT=…`。
-main 紅哨：`--main-red` 各 workflow 最新 run 已紅 ≥ 門檻分鐘者（同 watch `ci_red` 判準）；末行
-`CI_MAIN_RED_VERDICT=<ok|red|unknown>`，rc 0（讀不到 3）。
-無主紅稽核：`--red-audit [--since-days N]` main 窗內每支紅須有負責狀態（退避重跑／改道、有效 OIR
-CI 驅動器、work 項／修復分支、後代進行中或綠）；末行 `CI_RED_AUDIT=<ok|orphan|unknown> n=…`，
-rc 0｜1 無主｜3 讀不到。`--heal-red` 另把「重跑轉綠」登記為偶發（末行 `flaky=<n>`）。
-無人窗口自癒：`--sweep` ＝ `--heal-red` 後接 `--red-audit`（快取夠新則略過），由 OIR 驅動器的 CI
-跳順帶呼叫；末行 `CI_RED_SWEEP=<ok|orphan|unknown|skipped>`，rc 恆 0。
-雲端守護：`--cloud-guard [--dry-run]`（`ci-red-guard.yml` 用；狀態全由 GitHub 事實推導，維護唯一
-追蹤 Issue）；末行 `CI_CLOUD_GUARD=<ok|open|pending|unknown> …`，rc 0（有紅也是 0）｜3 讀寫失敗。
-workflow 以環境變數傳觸發結論與接力段數：`CI_GUARD_TRIGGER`、`CI_GUARD_ASSIGNEE`、
-`CI_GUARD_RELAY_HOP`；需要回看時寫 `GITHUB_OUTPUT` 的 `next_wait_sec`／`relay_hop`。
+CI 非綠看板（REQ-AP-CI-40～53；`lib/ciwait/tick.py`）——任何狀態輸出都是 `CI_BOARD=` 那一行：
+    --board-tick [--dry-run] [--budget N]   一趟（取證、缺陷群、重跑、寫看板與固定 Issue）；rc 0｜3
+    --board [--recompute]                   讀看板（--recompute：自 GitHub 重算，不寫）；rc 0｜3
+    --board-check                           本機獨立對帳；rc 0｜1｜3
+    --board-dispatch[-install|-remove|-status]   無人修復排程
+    --board-yield [--dry-run]               推送前讓出 macOS 機器（只取消排隊中的舊紅重跑）
+    --board-retire <暫存分支>               先歸群再刪非綠 run（限 ci-preflight/*、ci-e2e/*）
+    --group-status <issue>                  缺陷群解了沒；rc 0 已解｜1 未解｜3 讀不到
+雲端守護用環境變數：`CI_GUARD_TRIGGER_AT`（觸發 run 的完成時刻，看板較新就早退）；需要回看時寫
+`GITHUB_OUTPUT` 的 `next_wait_sec`。
 契約全文＝`docs/03_testing/contracts/TCS-Autopilot-20261125.md` §9.0。
 """
 from __future__ import annotations
@@ -37,7 +34,7 @@ import sys
 from pathlib import Path
 
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作，本檔不另寫
-from lib.ciwait import cloudguard, core, heal, mainred, once, redaudit, sweep
+from lib.ciwait import core, once
 
 _USAGE_RC = core.EXIT_NO_RUNS
 
@@ -92,6 +89,44 @@ def _board_dispatch(argv: list[str]) -> int:
     return crashguard.run("ci-board-dispatch", body)
 
 
+def _board(ns: argparse.Namespace) -> int | None:
+    """看板子指令；不是看板指令回 None。"""
+    from datetime import datetime  # noqa: PLC0415
+
+    now = datetime.now().astimezone()
+    if not (ns.board or ns.board_tick or ns.board_check or ns.board_yield or ns.board_retire
+            or ns.group_status is not None):
+        return None
+    from lib.ciwait import actuate, board, ghio, local, tick  # noqa: PLC0415
+    from lib.ciwait.model import ReadError  # noqa: PLC0415
+
+    run = ghio.default_runner
+    if ns.board_tick:
+        return tick.tick(run=run, now=now, dry_run=ns.dry_run, budget=ns.budget,
+                         trigger_at=os.environ.get("CI_GUARD_TRIGGER_AT", ""))
+    if ns.board_check:
+        rc, line = local.check(run, now)
+    elif ns.board_yield:
+        rc, line = tick.yield_runners(run=run, dry_run=ns.dry_run)
+    elif ns.board_retire:
+        return actuate.retire_branch(ns.board_retire, run=run, now=now)
+    elif ns.group_status is not None:
+        rc, line = tick.group_status(ns.group_status, run=run)
+    elif ns.recompute:
+        return tick.tick(run=run, now=now, dry_run=True, budget=0)
+    else:
+        try:
+            state = board.load(run)
+            if state is None:
+                raise ReadError("看板不存在")
+            state = board.apply_blocked(state, board.blocked_issues(run))
+            rc, line = (0 if state.trust.ok else 3), board.summary_line(state, now)
+        except ReadError as exc:
+            rc, line = 3, f"CI_BOARD=unknown reason=看板讀不到：{' '.join(str(exc).split())}"
+    print(line)
+    return rc
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args and args[0] in ("--board-dispatch", "--board-dispatch-install",
@@ -115,55 +150,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--branch", default="main", help="後代判準取 origin/<branch>（預設 main）")
     ap.add_argument("--failures-json", default="", metavar="FILE",
                     help="結束前把失敗明細寫成 schema v1 JSON（綠也寫）")
-    ap.add_argument("--heal-red", action="store_true",
-                    help="紅轉綠：對 main 上尚未轉綠的紅 run 發 gh run rerun --failed（末行 "
-                         "CI_HEAL_VERDICT=）")
-    ap.add_argument("--since-days", type=int, default=14, help="（--heal-red）往回看幾天")
+    ap.add_argument("--board-tick", action="store_true", help="看板一趟（雲端守護用）")
+    ap.add_argument("--board", action="store_true", help="印 CI_BOARD= 一行")
+    ap.add_argument("--recompute", action="store_true", help="（--board）自 GitHub 重算，不寫")
+    ap.add_argument("--board-check", action="store_true", help="本機獨立對帳")
+    ap.add_argument("--board-yield", action="store_true", help="推送前讓出 macOS 機器")
+    ap.add_argument("--board-retire", default="", metavar="BRANCH", help="暫存分支收尾")
+    ap.add_argument("--group-status", type=int, default=None, metavar="ISSUE")
+    ap.add_argument("--budget", type=int, default=600, help="（--board-tick）API 呼叫上限")
     ap.add_argument("--dry-run", action="store_true",
-                    help="（--heal-red／--cloud-guard）只分類列出，不重跑、不寫 Issue")
-    ap.add_argument("--cloud-guard", action="store_true",
-                    help="雲端守護一趟：自癒重跑＋稽核＋同步唯一追蹤 Issue（末行 CI_CLOUD_GUARD=）")
-    ap.add_argument("--main-red", action="store_true",
-                    help="main 紅哨：各 workflow 最新 run 已紅 ≥ 門檻分鐘者（末行 "
-                         "CI_MAIN_RED_VERDICT=）")
-    ap.add_argument("--red-audit", action="store_true",
-                    help="無主紅稽核：main 窗內每支紅 run 須對得到負責狀態（末行 CI_RED_AUDIT=；"
-                         "rc 0 ok｜1 orphan｜3 讀不到）")
-    ap.add_argument("--sweep", action="store_true",
-                    help="無人窗口自癒一跳：--heal-red＋--red-audit（快取新於 --min-interval-min "
-                         "分則略過；末行 CI_RED_SWEEP=）")
-    ap.add_argument("--min-interval-min", type=float, default=sweep.DEFAULT_MIN_INTERVAL_MIN,
-                    help="（--sweep）快取新於這麼多分鐘就略過")
-    ap.add_argument("--oi-root", default=None, metavar="DIR",
-                    help="（--heal-red／--red-audit／--sweep）OIR 根（預設本 repo；沙盒 E2E 用）")
+                    help="（--board-tick／--board-yield）只列會做的事，不寫入")
     ns = ap.parse_args(argv)
-    oi_root = {"oi_root": Path(ns.oi_root)} if ns.oi_root else {}
-    if ns.cloud_guard:
-        hop = os.environ.get("CI_GUARD_RELAY_HOP", "")
-        return cloudguard.run_guard(since_days=ns.since_days, branch=ns.branch,
-                                    run=core.default_runner, dry_run=ns.dry_run,
-                                    trigger=os.environ.get("CI_GUARD_TRIGGER", ""),
-                                    assignee=os.environ.get("CI_GUARD_ASSIGNEE", ""),
-                                    relay_hop=int(hop) if hop.isdigit() else 0,
-                                    emit=lambda s: print(s, flush=True))
-    if ns.sweep:
-        return sweep.sweep_main(since_days=ns.since_days, branch=ns.branch,
-                                run=core.default_runner, emit=lambda s: print(s, flush=True),
-                                min_interval_min=ns.min_interval_min,
-                                oi_root=Path(ns.oi_root) if ns.oi_root else None)
-    if ns.red_audit:
-        return redaudit.cli_main(since_days=ns.since_days, branch=ns.branch,
-                                 run=core.default_runner, emit=lambda s: print(s, flush=True),
-                                 **({"root": Path(ns.oi_root)} if ns.oi_root else {}))
-    if ns.main_red:
-        return mainred.cli_main(branch=ns.branch, run=core.default_runner,
-                                emit=lambda s: print(s, flush=True))
-    if ns.heal_red:
-        return heal.heal_main_reds(since_days=ns.since_days, branch=ns.branch,
-                                   dry_run=ns.dry_run, run=core.default_runner,
-                                   emit=lambda s: print(s, flush=True), **oi_root)
+    if (rc := _board(ns)) is not None:
+        return rc
     if ns.dry_run:
-        return _usage("--dry-run 只能與 --heal-red／--cloud-guard 併用")
+        return _usage("--dry-run 只能與 --board-tick／--board-yield 併用")
     if ns.since_commit is not None:
         if not ns.once:
             return _usage("--since-commit 只能與 --once 併用")

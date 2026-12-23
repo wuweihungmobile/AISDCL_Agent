@@ -15,14 +15,17 @@ import re
 import subprocess
 from dataclasses import replace
 from datetime import datetime, timedelta
+from urllib.parse import quote
 
-from . import capacity
+from . import board, capacity, decide, evidence, population
 from .evidence import REPO, SIGNAL_DAYS, api, jobs_of
 from .ghio import Runner, parse_ts
 from .model import TERMINAL, Item, Policy, ReadError, RunFact, State
 
 PREFLIGHT, MAIN_TIP, OTHER, OLD_RED = range(4)
 PREFLIGHT_PREFIX = "ci-preflight/"
+#: 機制自造的暫存分支；只有這些分支上的非綠 run 可刪（REQ-AP-CI-45）。
+EPHEMERAL_PREFIXES = (PREFLIGHT_PREFIX, "ci-e2e/")
 _QUEUED = frozenset({"queued", "waiting", "pending", "requested"})
 #: 可改道的 workflow → (檔名, dispatch 輸入名, 改道標籤)；`macos-15-intel` 為 GitHub 的 x64 標籤。
 ROUTES = {"macos-compat-ci": ("macos-compat-ci.yml", "macos_runner", "macos-15-intel")}
@@ -300,3 +303,78 @@ def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool,
         if not dry_run and closed_at and max(seen.values()) > closed_at:
             _ok(["gh", "issue", "reopen", str(issue["number"])], run)
     return out
+
+
+# ── 刪除（限機制自造的暫存分支）──────────────────────────────────────────────
+
+def _branch_gone(branch: str, run: Runner) -> bool:
+    """只有明確的 404 算不存在；其他讀不到一律 `ReadError`。"""
+    try:
+        rc, _out, err = run(["gh", "api", f"{REPO}/branches/{quote(branch, safe='')}"])
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ReadError(f"分支查詢失敗：{type(exc).__name__}") from exc
+    if rc == 0:
+        return False
+    if "HTTP 404" in err:
+        return True
+    raise ReadError(f"分支查詢 rc={rc}：{err.strip()[:160]}")
+
+
+def delete_ephemeral(rid: int, *, run: Runner, now: datetime, reason: str) -> tuple[int, str]:
+    """刪一支暫存分支上的非綠 run：先在看板寫 `resolved` 並存檔成功，才刪。
+    rc 0 已刪｜1 拒絕（不屬可刪範圍）｜3 讀寫失敗（沒刪）。"""
+    def out(rc: int, word: str) -> tuple[int, str]:
+        return rc, f"CI_DELETE={word} run={rid}"
+
+    try:
+        row = api(f"{REPO}/actions/runs/{rid}", run)
+        branch = str(row["head_branch"])
+        if not branch.startswith(EPHEMERAL_PREFIXES):
+            return out(1, "refused reason=not-ephemeral-branch")
+        if row["status"] != "completed" or row["conclusion"] == "success":
+            return out(1, "refused reason=not-nongreen")
+        if not _branch_gone(branch, run):
+            return out(1, "refused reason=branch-still-exists")
+        state = board.load(run)
+        if state is None:
+            return out(3, "failed reason=no-board-to-record")
+        state.resolved.append({
+            "id": rid, "attempt": int(row.get("run_attempt") or 1), "how": "deleted",
+            "at": now.isoformat(), "conclusion": row["conclusion"], "sha": row["head_sha"],
+            "reason": reason})
+        state.items = [i for i in state.items if i.run.id != rid]
+        if not board.save(state, run):
+            return out(3, "failed reason=board-write-rejected")
+    except (ReadError, KeyError, TypeError) as exc:
+        return out(3, f"failed reason={' '.join(str(exc).split())[:160]}")
+    if _ok(["gh", "api", "-X", "DELETE", f"{REPO}/actions/runs/{rid}"], run) is None:
+        return out(3, "failed reason=delete-rejected")
+    return out(0, "ok")
+
+
+def retire_branch(branch: str, *, run: Runner, now: datetime,
+                  say=print) -> int:
+    """預跑分支收尾：非綠 run 先取證歸群（缺陷群 Issue），再逐支刪。rc 0 全刪｜1／3 有沒刪的。"""
+    if not branch.startswith(EPHEMERAL_PREFIXES):
+        say(f"CI_DELETE=refused reason=not-ephemeral-branch branch={branch}")
+        return 1
+    try:
+        body = api(f"{REPO}/actions/runs?branch={quote(branch, safe='')}&per_page=100", run)
+        rows = [r for r in body["workflow_runs"]
+                if r["status"] == "completed" and r["conclusion"] != "success"]
+        facts = [population._fact(r) for r in body["workflow_runs"]]
+        items = []
+        for fact in [f for f in facts if f.id in {r["id"] for r in rows}]:
+            ev = evidence.collect(fact, facts, None, run=run)
+            items.append(decide.decide(fact, ev, Policy(), None, now))
+        grouped = [replace(i, action="open_group") for i in items if i.evidence.group]
+        sync_groups(grouped, run=run, dry_run=False)
+    except (ReadError, KeyError, TypeError) as exc:
+        say(f"CI_DELETE=failed branch={branch} reason={' '.join(str(exc).split())[:160]}")
+        return 3
+    worst = 0
+    for row in rows:
+        rc, line = delete_ephemeral(row["id"], run=run, now=now, reason=f"暫存分支 {branch} 收尾")
+        say(line)
+        worst = max(worst, rc)
+    return worst

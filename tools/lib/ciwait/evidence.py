@@ -28,6 +28,10 @@ _HARD = frozenset({"failure", "timed_out"})
 #: 超出者一律視為「未讀」＝少抽測試名或未證明，不會變成已修）。
 MAX_LOG_JOBS, MAX_COMPARES, MAX_GREEN_CHECKS = 6, 30, 8
 SIGNAL_DAYS, SIGNALS_PER_RUN = 14, 3
+#: 「舊提交重跑仍紅」不代表缺陷的測試（模組名；住這一處）。WHY：它們拿現在時刻或目前總量比
+#: 提交當時的落款——覆蓋表／文件基線新鮮度、skip 天花板——舊提交放久了必紅，後代提交已重填。
+TIME_GATE_TESTS = ("test_doc_loc_baseline_freshness", "test_realverify_coverage_freshness",
+                   "test_skip_ceiling_ratchet")
 
 
 def api(path: str, run: Runner) -> object:
@@ -227,6 +231,9 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
         fix=_fix(fact, {str(j.get("name")) for j in bad}, category == "cloud-capacity", runs, run),
         capacity_streak=_streak(fact, run) if category == "cloud-capacity" else 0,
         branch_tip=_is_tip(fact, run) if category == "cloud-capacity" else False)
+    if (fact.attempt > 1 and ev.fix and tests
+            and all(any(gate in name for gate in TIME_GATE_TESTS) for name in tests)):
+        ev = replace(ev, category="time-gate")
     ev = replace(ev, group=group_key(fact.workflow, ev))
     if prior is None or not prior.collected:
         return ev

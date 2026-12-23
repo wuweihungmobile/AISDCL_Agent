@@ -52,7 +52,7 @@ class FixProof:
 @dataclass(frozen=True)
 class Evidence:
     collected: bool = False
-    category: str = "unknown"   # classify.CATEGORIES ∪ {"superseded", "cancelled", "time-gate"}
+    category: str = "unknown"   # CATEGORIES 除 regression ∪ {superseded, cancelled, time-gate}
     failed_jobs: tuple[str, ...] = ()
     failed_steps: tuple[str, ...] = ()
     failed_tests: tuple[str, ...] = ()

@@ -129,7 +129,7 @@ def run_tokens(rows: Iterable[tuple[str, dict]]) -> str:
 
 def format_verdict(verdict: str, *, sha: str, runs: int, reason: str = "", category: str = "",
                    rerun: str = "", mode: str = "", branch: str = "", green: str = "",
-                   red: str = "", heal: str = "") -> str:
+                   red: str = "") -> str:
     """末行 `CI_WAIT_VERDICT=…`（欄位順序與可選欄位＝TCS-Autopilot §9.0(a)；
     消費端一律以 key 取值）。"""
     parts = [f"CI_WAIT_VERDICT={verdict}"]
@@ -137,8 +137,7 @@ def format_verdict(verdict: str, *, sha: str, runs: int, reason: str = "", categ
         if val:
             parts.append(f"{key}={val}")
     parts += [f"sha={sha}", f"runs={runs}"]
-    for key, val in (("mode", mode), ("branch", branch), ("green", green), ("red", red),
-                     ("heal", heal)):
+    for key, val in (("mode", mode), ("branch", branch), ("green", green), ("red", red)):
         if val:
             parts.append(f"{key}={val}")
     return " ".join(parts)

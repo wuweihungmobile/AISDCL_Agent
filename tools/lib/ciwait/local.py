@@ -76,6 +76,21 @@ def _diff(board: Board, run: Runner) -> tuple[list[int], list[int], int]:
     return missing, sorted(extra), sum(1 for f in runs if f.updated_at > cutoff)
 
 
+def _sample(board: Board, run: Runner) -> tuple[list[int], list[int]]:
+    """最新 `population.HEAD_PAGES` 頁逐 id 比對（計數相等時也做：同結論一多一少看不出來）。"""
+    have = {i.run.id for i in board.items if i.run.status == "completed"}
+    missing, extra = [], []
+    for number in range(1, population.HEAD_PAGES + 1):
+        for fact in population._page(number, run)[1]:  # noqa: SLF001 — 同套件的單頁讀取
+            if fact.status != "completed" or fact.updated_at > board.generated_at:
+                continue
+            if fact.conclusion != "success" and fact.id not in have:
+                missing.append(fact.id)
+            elif fact.conclusion == "success" and fact.id in have:
+                extra.append(fact.id)
+    return sorted(missing), sorted(extra)
+
+
 def _ids(values: list[int]) -> str:
     return ",".join(map(str, values[:10])) + ("…" if len(values) > 10 else "") or "none"
 
@@ -98,6 +113,10 @@ def _compare(board: Board, run: Runner, now: datetime) -> tuple[int, str]:
         if not newer:
             return 3, f"CI_BOARD_CHECK=unknown reason=GitHub 計數與清單互相矛盾：{';'.join(bad)}"
         detail = f" newer={newer}"
+    if not bad:
+        missing, extra = _sample(board, run)
+        if missing or extra:
+            return 1, f"CI_BOARD_CHECK=mismatch missing={_ids(missing)} extra={_ids(extra)}{stale}"
     if stale:
         return 1, f"CI_BOARD_CHECK=mismatch{stale}{detail}"
     return 0, f"CI_BOARD_CHECK=ok nongreen={sum(listed.values())}{detail}"

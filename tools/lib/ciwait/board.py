@@ -294,7 +294,11 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
     open_ = sorted((i for i in board.items if i.state not in TERMINAL),
                    key=lambda i: (not decide.overdue(i, now), i.run.created_at))
     owners = Counter(i.owner for i in open_)
-    head = ["<!-- ci-board -->"]
+    head = ["<!-- ci-board -->",
+            "本卡由 CI 看板自動維護、常開、唯一一張：列出 GitHub 上**全部**非綠 run（含取消與略過）"
+            "的處置。請勿手動關閉。", ""]
+    waiting = len({i.evidence.group for i in board.items
+                   if i.state not in TERMINAL and i.evidence.group and not i.evidence.issue})
     if blocked:
         head.append(f"> {blocked_banner(blocked)}（無人修復 2 次仍未轉綠）\n")
     if not board.trust.ok:
@@ -306,7 +310,7 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
         f"{counts['cancelled']}／skipped {counts['skipped']}／其他 {counts['other']}）",
         "狀態：" + "、".join(f"{s.value} {counts[s.value]}" for s in State)
         + f"、重跑在途 {counts['in_flight']}",
-        f"逾期：{counts['overdue']}；歷史積壓：{counts['backlog']}",
+        f"逾期：{counts['overdue']}；歷史積壓：{counts['backlog']}；待開缺陷群：{waiting}",
         f"最久一筆：{old.run.id}（{_hours(old.run.created_at, now)}，負責者 {_safe(old.owner)}）"
         if old else "最久一筆：無未終態項",
         "負責者：" + ("、".join(f"{_safe(k)} {v}" for k, v in owners.most_common()) or "—"),
@@ -336,8 +340,12 @@ def sync_issue(board: Board, *, run: Runner, now: datetime,
             if not mine:
                 _call(["gh", "label", "create", LABEL, "--force", "--color", "B60205",
                        "--description", "CI 非綠看板（常開）"], run)
-                _call(["gh", "issue", "create", "--title", TITLE, "--label", LABEL,
-                       "--body-file", body], run)
+                out = _call(["gh", "issue", "create", "--title", TITLE, "--label", LABEL,
+                             "--body-file", body], run)
+                try:  # 置頂失敗（已滿 3 張）不影響看板本身
+                    _call(["gh", "issue", "pin", out.strip().rsplit("/", 1)[-1]], run)
+                except ReadError as exc:
+                    warn(f"看板 Issue 置頂失敗：{exc}")
                 return True
             number = str(mine[0]["number"])
             if mine[0]["state"] != "OPEN":

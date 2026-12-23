@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from . import backoff, capacity, heal
+from . import capacity
 from .core import (
     EXIT_FAIL,
     EXIT_NO_RUNS,
@@ -63,12 +63,10 @@ def _git_rc(run: Runner, argv: list[str]) -> int | None:
         return None
 
 
-def _since_entries(opts: OnceOptions, run: Runner,
-                   origin_rows: dict[str, list[dict]] | None = None
+def _since_entries(opts: OnceOptions, run: Runner
                    ) -> tuple[dict[str, tuple[dict, str]], str, str]:
     """回 (entries, reason, 說明)；reason 非空＝整個查詢不可用（rc 3）。
-    entries 缺的 workflow＝尚無後代 run。`origin_rows` 若給，收集原 SHA 自己的 run 列
-    （{workflow: rows}；紅轉綠用，不另外多打一次 `gh run list`）。"""
+    entries 缺的 workflow＝尚無後代 run。"""
     branch = opts.branch
     if _git_rc(run, ["fetch", "--quiet", "origin", branch]) != 0:
         return {}, "fetch_failed", f"git fetch origin {branch} 失敗"
@@ -85,8 +83,6 @@ def _since_entries(opts: OnceOptions, run: Runner,
         if not isinstance(data, list):
             return {}, "query_failed", f"gh run list --workflow {w} 讀不到"
         rows = [d for d in data if isinstance(d, dict) and d.get("headSha")]
-        if origin_rows is not None:
-            origin_rows[w] = [{**d, "workflowName": w} for d in rows if d["headSha"] == opts.sha]
         for sha in {d["headSha"] for d in rows} - descendant.keys():
             descendant[sha] = _git_rc(run, ["merge-base", "--is-ancestor", opts.sha, sha]) == 0
         mine = [d for d in rows if descendant[d["headSha"]]]
@@ -125,41 +121,6 @@ def _unsettled(opts: OnceOptions, entries: dict, now: datetime) -> str:
     return ""
 
 
-def _heal_origin(opts: OnceOptions, entries: dict, origin_rows: dict[str, list[dict]],
-                 run: Runner, ledger: capacity.RerunLedger, now: Callable[[], datetime],
-                 say: Callable[[str], None]) -> str:
-    """ci-sweep 以後代綠結案前，先對原 SHA 上尚未轉綠的紅 run 走紅轉綠（`heal.heal_sha`）。
-    回結案證據 token：`rerun:<run id,…>` 與 `fixed_by:<後代綠 sha12>` 以 `+` 相連；沒有則空。"""
-    fixed = {w: str(r.get("headSha") or "") for w, (r, _s) in entries.items()}
-    rows = heal.heal_rows(origin_rows, fixed, branch=opts.branch, run=run, ledger=ledger,
-                          now=now, say=say)
-    reruns = [str(x.run) for x in rows if x.action == "rerun"]
-    fixes = sorted({x.fixed_by for x in rows if x.fixed_by})
-    parts = ([f"rerun:{','.join(reruns)}"] if reruns else []) \
-        + ([f"fixed_by:{','.join(fixes)}"] if fixes else [])
-    return "+".join(parts)
-
-
-#: 即時預算用完、各 run 仍在退避等待（未到點、未升級）時的 `reason=`（驅動器記 cloud-capacity）。
-BACKOFF_REASON = "cloud_capacity_backoff"
-
-
-def _backoff(reds: dict[str, dict], sha: str, run: Runner, ledger: capacity.RerunLedger,
-             now: Callable[[], datetime], say: Callable[[str], None]) -> dict[str, str]:
-    """即時預算用完的容量紅逐 run 走 `backoff.act`（OIR CI 驅動器每一跳經此；REQ-AP-CI-19／20）。"""
-    acts: dict[str, str] = {}
-    for name, r in sorted(reds.items()):
-        acts[name], p = backoff.act(r, name, sha, run=run, ledger=ledger, now=now)
-        due = f" 下一次不早於 {p.due_at.isoformat(timespec='minutes')}" if p.due_at else ""
-        say(f"{name} run={r.get('databaseId')} 退避：{acts[name]}（第 {p.step} 次已做）{due}")
-    return acts
-
-
-def _progress(acts: dict[str, str]) -> bool:
-    """有任一 run 新發了退避重跑或正等 GitHub 翻 attempt ⇒ 這一跳算 pending（不是紅）。"""
-    return any(a in ("backoff-rerun", "awaiting", "reroute-dispatch") for a in acts.values())
-
-
 def run_once(opts: OnceOptions, *, run: Runner = default_runner,
              now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
              emit: Callable[[str], None] = print,
@@ -167,7 +128,6 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
     """單次查詢；回結束碼，最後一行印 `CI_WAIT_VERDICT=… mode=once …`。不睡眠、不輪詢。"""
     ledger = capacity.RerunLedger(None if trace is capacity.trace_to_file else trace)
     rounds, rules = 0, set()
-    healed = ""  # 結案前紅轉綠的證據 token（`rerun:<id>+fixed_by:<sha12>`），只在綠時填
 
     def say(msg: str) -> None:
         stamp = now().astimezone(UTC).isoformat(timespec="seconds")
@@ -180,7 +140,7 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
         wrote, category = write_failures(opts, rc, bad or {}, ledger, run, now, capacity_names)
         if not wrote:
             rc, reason, category = EXIT_NO_RUNS, "failures_json_unwritable", ""
-        elif rc == EXIT_FAIL and reason in ("cloud_capacity_exhausted", BACKOFF_REASON):
+        elif rc == EXIT_FAIL and reason == "cloud_capacity_exhausted":
             category = category or "cloud-capacity"
         green = run_tokens((n, r) for n, (r, s) in sorted(entries.items()) if s == "green")
         red = run_tokens((n, r) for n, (r, s) in sorted(entries.items()) if s == "red") \
@@ -190,36 +150,27 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
         emit(format_verdict(
             name, sha=opts.sha, runs=len(entries), reason=reason, category=category,
             rerun=(f"{capacity.rerun_label(rules)}×{rounds}" if rounds and not reason else ""),
-            mode="once", branch=opts.branch, green=green, red=red, heal=healed))
+            mode="once", branch=opts.branch, green=green, red=red))
         return rc
 
-    origin_rows: dict[str, list[dict]] = {}
-    entries, reason, why = (_since_entries(opts, run, origin_rows) if opts.since
+    entries, reason, why = (_since_entries(opts, run) if opts.since
                             else _commit_entries(opts, run))
     if reason:
         return finish(EXIT_NO_RUNS, f"{reason}：{why}", reason=reason)
     reds = {n: r for n, (r, s) in entries.items() if s == "red"}
-    acts: dict[str, str] = {}
     if reds:
         decision = capacity.handle(reds, sha=opts.sha, run=run, ledger=ledger, now=now, say=say)
         if decision.verdict == "rerun":
             rounds += decision.rerun_rounds
             rules.update(decision.rules)
             entries = {n: (r, "pending" if n in reds else s) for n, (r, s) in entries.items()}
-        elif decision.verdict == "exhausted" and (acts := _backoff(
-                reds, opts.sha, run, ledger, now, say)) and _progress(acts):
-            # OI-20261217-029：即時預算用完不再永久放棄——到點退避重跑（或已重跑等翻狀態）⇒ pending
-            rounds += int(bool({"backoff-rerun", "reroute-dispatch"} & set(acts.values())))
-            rules.add("backoff")
-            entries = {n: (r, "pending" if n in reds else s) for n, (r, s) in entries.items()}
         else:
+            # 即時預算用完的容量紅由 CI 看板（雲端守護）退避重跑；本查詢只回報。
             exhausted = decision.verdict == "exhausted"
             hint = "；".join(f"{n}={r.get('conclusion')}（gh run view {r.get('databaseId')} "
                             "--log-failed）" for n, r in sorted(reds.items()))
-            waiting = exhausted and "escalated" not in acts.values()
             return finish(EXIT_FAIL, f"有 workflow 未通過：{hint}",
-                          reason=(BACKOFF_REASON if waiting else decision.exhausted_reason)
-                          if exhausted else "",
+                          reason=decision.exhausted_reason if exhausted else "",
                           entries=entries, bad=reds, capacity_names=reds if exhausted else ())
     waiting = [w for w in (opts.workflows or entries) if w not in entries
                or entries[w][1] == "pending"]
@@ -227,6 +178,4 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
         return finish(EXIT_TIMEOUT, f"尚未完成：{'、'.join(sorted(waiting))}", entries=entries)
     if why := _unsettled(opts, entries, now()):
         return finish(EXIT_TIMEOUT, why, entries=entries)
-    if opts.since:
-        healed = _heal_origin(opts, entries, origin_rows, run, ledger, now, say)
     return finish(EXIT_PASS, f"全部通過（{len(entries)} 支）", entries=entries)
