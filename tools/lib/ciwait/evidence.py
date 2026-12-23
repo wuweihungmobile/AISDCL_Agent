@@ -214,8 +214,9 @@ def _fix(fact: RunFact, needed: set[str], any_event: bool, runs: list[RunFact], 
          run: Runner) -> tuple[FixProof | None, str]:
     """(修復證明, 查到哪)。比過且不算數的綠記進水位，下一趟只看更新的；任何一步讀不到，
     水位停在它之前。"""
-    if not needed:
-        return None, seen
+    if not needed:  # 沒有 job 可比＝永遠沒有證明；水位照推，不讓它每趟都重查
+        greens = _greens(fact, runs, any_event)
+        return None, greens[-1].updated_at.isoformat() if greens else seen
     descendant: dict[str, str | None] = {}
     checked, gap = 0, False
     for green in _unchecked(_greens(fact, runs, any_event), seen):

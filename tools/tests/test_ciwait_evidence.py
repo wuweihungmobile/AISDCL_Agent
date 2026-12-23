@@ -310,6 +310,16 @@ class QaProofMustComeFromMainTest(unittest.TestCase):
         self.assertIsNone(self.proof(on_main="diverged"))
 
 
+class QaProofWatermarkTest(unittest.TestCase):
+    def test_a_run_with_no_jobs_is_not_rechecked_forever(self):
+        red = fact(conclusion="startup_failure", age=2.0)
+        green = fact(2, "success", sha=FIX, age=1.0)
+        ev = evidence.collect(red, [red, green], None, run=Gh())
+        self.assertFalse(evidence.proof_pending(red, [red, green], ev))
+        later = fact(3, "success", sha=FIX, age=0.5)
+        self.assertTrue(evidence.proof_pending(red, [red, green, later], ev))
+
+
 class QaTimeoutTest(unittest.TestCase):
     """P1-2：逾時在結論上只是 cancelled／failure，要讀 annotation。"""
 

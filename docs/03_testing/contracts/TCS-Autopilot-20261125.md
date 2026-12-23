@@ -802,6 +802,8 @@ from enum import StrEnum
 
 NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
             "action_required", "neutral", "stale")
+#: 預跑暫存分支前綴（等待端＝第一線、看板守護＝後備）。
+PREFLIGHT_PREFIX = "ci-preflight/"
 
 
 class ReadError(RuntimeError):
@@ -846,7 +848,7 @@ class FixProof:
 @dataclass(frozen=True)
 class Evidence:
     collected: bool = False
-    category: str = "unknown"   # classify.CATEGORIES ∪ {"superseded", "cancelled", "time-gate"}
+    category: str = "unknown"   # CATEGORIES 除 regression ∪ {superseded, cancelled, time-gate, timeout}
     failed_jobs: tuple[str, ...] = ()
     failed_steps: tuple[str, ...] = ()
     failed_tests: tuple[str, ...] = ()
@@ -859,6 +861,11 @@ class Evidence:
     issue: int = 0              # 缺陷群 Issue 編號；0＝尚未立
     capacity_streak: int = 0
     branch_tip: bool = False
+    on_main: bool = False       # 已查明紅提交在 main 上
+    never_landed: bool = False  # 紅提交從未進 main 且分支／PR 已收掉
+    seen_green: str = ""        # 修復證明已查到哪一支 main 綠（完成時刻）
+    rerun_errors: int = 0       # 這個 attempt 上重跑／改道被拒次數
+    last_error: str = ""
 
 
 @dataclass(frozen=True)
@@ -879,7 +886,7 @@ class Item:
     state: State
     owner: str                  # "guard"｜"master"｜"helmsman"｜"issue#<n>"｜""（僅終態）
     action: str                 # ""｜"rerun_failed"｜"rerun_all"｜"reroute"｜"open_group"
-    reason: str
+    reason: str                 # 人讀；代號 never_landed｜timeout｜needs_verdict
     first_seen: datetime
     due: datetime | None
     triage_due: datetime
@@ -904,6 +911,7 @@ class Board:
     in_flight: list[int] = field(default_factory=list)
     resolved: list[dict] = field(default_factory=list)   # {id, attempt, how: green|deleted, at}
     signals: list[dict] = field(default_factory=list)    # {key, run, at}
+    rebuilt_at: str = ""   # 看板分支不見後重建的時刻
 ```
 
 模組簽名（`Runner` 沿用 `ghio.Runner`）：
@@ -923,12 +931,17 @@ def rerunnable(run: RunFact, policy: Policy, now: datetime) -> bool
 # evidence.py
 def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *, run: Runner) -> Evidence
 def group_key(workflow: str, ev: Evidence) -> str
-def signals(runs: list[RunFact], prior: list[dict], *, run: Runner, now: datetime) -> list[dict]
+def signals(runs, prior, *, run, now, failed: list[str] | None = None) -> list[dict]   # 逐筆容錯
+def refresh(fact, runs, ev, *, run) -> Evidence                  # 只重查修復證明
+def landing(fact, ev, branches, pr_heads, *, run) -> Evidence    # never_landed
+# population.py
+def live_refs(run: Runner) -> tuple[set[str], set[str]]          # 現存分支、開啟中 PR 來源分支
 # actuate.py
-def schedule(items: list[Item], runs: list[RunFact], now: datetime) -> list[Item]   # 回本趟可執行者
+def schedule(items, runs, now, *, self_id=0, skip=frozenset(), taken=frozenset()) -> list[Item]   # 回本趟可執行者
+def preflight_retry(row, *, run, now, say) -> bool               # 預跑等待端第一線重跑／改派
 def priority(fact: RunFact, main_tip: str) -> int                # 0 預跑｜1 main 最新｜2 其他｜3 舊紅重跑
 def yield_low(runs: list[RunFact], *, run: Runner, dry_run: bool) -> list[int]      # 只取消排隊中零步驟的第 3 級
-def execute(items: list[Item], *, run: Runner, dry_run: bool) -> list[tuple[int, bool]]
+def execute(items, *, run, dry_run, errors: dict[int, str] | None = None) -> list[tuple[int, bool]]
 def sync_groups(items: list[Item], *, run: Runner, dry_run: bool) -> dict[str, tuple[int, str]]
 # board.py
 def to_json(board: Board) -> str
@@ -946,6 +959,8 @@ def dispatch(board: Board, *, root: Path, run: Runner, now: datetime, deps: repa
 # tick.py（整合棒）
 def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 ```
+
+判定與執行的固定數值（住處＝各常數；改要改這裡）：非容量暫時性成因重跑超過 3 次仍紅轉 FIXING（`decide.MAX_RERUNS`）；預跑分支守護寬限 30 分（`decide.PREFLIGHT_GRACE`）、等待端 14 分（`actuate.PREFLIGHT_WAIT`）；本趟發過動作或有在途 run 就 15 分後回看、趟失敗 30 分（`decide.RECHECK`、`tick.FAILED_RECHECK_SEC`）；取證牆鐘 20 分、每 50 筆存一次（`tick.EVIDENCE_WALL_SEC`、`CHECKPOINT_EVERY`）。
 
 (b) 末行：`CI_BOARD=<ok|unknown> nongreen=<n> failure=<n> cancelled=<n> skipped=<n> other=<n> triage=<n> rerun=<n> fixing=<n> blocked=<n> fixed=<n> archived=<n> in_flight=<n> overdue=<n> backlog=<n> oldest=<run id|none> at=<ISO>`；`unknown` 時另帶 `reason=`。rc 0＝可信（有非綠也是 0）｜3＝不可信。
 (c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--board-yield`（rc 0；3 讀不到時不取消任何東西）、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到）。整合棒增列 `--board-retire <暫存分支>`（先歸缺陷群再刪非綠 run）。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
@@ -969,8 +984,8 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 40 | 母體＝全部非綠，零過濾 | AC-CI-40a 非 main／fork 事件／skipped／cancelled／守護自身／齡 5 分與 400 天各一筆全在 | C1-P、C1-N2 |
 | 41 | 獨立對帳，不可信即 `unknown` rc 3 | AC-CI-41a 少一頁、空陣列、401、429、壞 JSON、count≠list、count=2500 分窗 | C1-N3、C5-N1、C5-N2 |
 | 42 | 逐筆單一狀態、期限、負責者、證據 | AC-CI-42a 性質測試：任意事實組合恰一狀態；非終態必有 owner 與期限 | C2-P、C6-N1 |
-| 43 | 終態只 FIXED／ARCHIVED；後代綠非終態 | AC-CI-43a 有後代綠、attempt=1、可重跑 ⇒ RERUN；43b 修復證明三態（非後代／job 未跑／合格） | C1-N1、C2-N1、C2-N2 |
-| 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌不發、退避不設自訂次數上限 | AC-CI-44a；44b 容量恆取消推進 7 天仍列名並升級；44c 有預跑或 main 最新的 macOS run 在排隊 ⇒ 不發舊紅重跑；`yield_low` 不取消第 0～2 級與已開跑者 | C2-N4 |
+| 43 | 終態只 FIXED／ARCHIVED；後代綠非終態 | AC-CI-43a 有後代綠、attempt=1、可重跑 ⇒ RERUN；43b 修復證明三態（非後代／job 未跑／合格）；43c 分支綠、PR 綠、不在 main 祖先鏈的綠都不是證明；43d 從未進 main 且來源已收掉 ⇒ `never_landed`（不稱已修復） | C1-N1、C2-N1、C2-N2 |
+| 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌（本次 run 除外）不發、非容量暫時性超過 3 次轉 FIXING、逾時直接進缺陷群、被拒換下一筆並列名 | AC-CI-44a（含守護自身的紅可重跑、拒絕可見）；44b 容量恆取消推進 7 天仍列名並升級；44c 有預跑或 main 最新的 macOS run 在排隊 ⇒ 不發舊紅重跑；`yield_low` 不取消第 0～2 級與已開跑者 | C2-N4 |
 | 45 | 刪除限探針／預跑分支且留紀錄 | AC-CI-45a main run 刪除被拒；resolved 可對帳 | C2-N3、C4-N3 |
 | 46 | 成因群、缺陷 Issue、認領過期重派、逾 30 天須判定 | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開 | C3-N1～N4 |
 | 47 | 固定 Issue 常開、全部非綠、0 也顯示 | AC-CI-47a | C6-P、C6-N2 |

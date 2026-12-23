@@ -636,19 +636,22 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 | 0 | 前一版已是 FIXED／ARCHIVED 且 attempt 未變 | 沿用 | — | — | 無 | attempt 改變 ⇒ 重判 |
 | 1 | 進行中的重跑 | RERUN | guard | 15 分後回看 | 無 | 完成：success ⇒ 移入 resolved（`green`）；否則重判 |
 | 2 | 可重跑 ∧ attempt=1 | RERUN | guard | 首次非綠＋25 天前必須發出 | failure ⇒ 重跑失敗 job；cancelled ⇒ 整支重跑 | 同 1 |
-| 3 | 可重跑 ∧ attempt≥2 ∧ 暫時性（容量、外部服務、被取代、取消） | RERUN | guard | 下次退避到點 | 退避重跑；macOS 容量連 2 次且在分支頂端 ⇒ 改道 | 轉綠；或變不可重跑 ⇒ 5～8 |
-| 4 | 可重跑 ∧ attempt≥2 ∧ 已取證 ∧ 非暫時性（failure、逾時） | 有修復證明 ⇒ **FIXED**；否則 FIXING | 缺陷群 Issue 負責人 | 72 小時 | 建／併缺陷群 | 修復提交轉綠 ⇒ FIXED |
+| 3 | 可重跑 ∧ attempt≥2 ∧ 暫時性（容量、外部服務、被取代、取消）；非容量者重跑不超過 3 次 | RERUN | guard | 下次退避到點 | 退避重跑；macOS 容量連 2 次且在分支頂端 ⇒ 改道 | 轉綠；超過 3 次仍紅（容量除外）⇒ FIXING（有修復證明 ⇒ FIXED）；或變不可重跑 ⇒ 5～8 |
+| 3a | 紅提交從未進 main ∧ 分支不存在（PR 事件＝沒有開啟中的 PR）∧ 已歸缺陷群 | **ARCHIVED**（理由 `never_landed`，不稱已修復） | — | — | 無 | 終態 |
+| 4 | 可重跑 ∧ attempt≥2 ∧ 已取證 ∧ 非暫時性（failure、逾時 `timeout`） | 有修復證明 ⇒ **FIXED**；否則 FIXING | 缺陷群 Issue 負責人 | 72 小時 | 建／併缺陷群 | 修復提交轉綠 ⇒ FIXED |
 | 5 | 不可重跑 ∧ 群判定 `rooted` | **ARCHIVED**（略過且有修復證明 ⇒ FIXED） | — | — | 無 | 終態 |
 | 6 | 不可重跑 ∧ 群判定 `bypassed`／`open` | FIXING | 缺陷群負責人 | 72 小時 | 派修 | 群轉 `rooted` ⇒ ARCHIVED |
 | 7 | 不可重跑 ∧ attempt≥2 ∧ 有修復證明 | **FIXED** | — | — | 無 | 終態 |
 | 8 | 不可重跑 ∧ 容量／外部服務／`action_required` | BLOCKED | 掌舵者 | 72 小時升級 | 列名、不自動核准 fork run | 人工處置或 GitHub 端消失 |
-| 9 | 其餘（含尚未取證） | TRIAGE | 主控 | 2 小時分流 | 收證據、歸群 | 有群與判定 ⇒ 5／6 |
+| 9 | 其餘（含尚未取證；已歸群無判定者理由 `needs_verdict`；不可重跑 ∧ attempt≥2 ∧ 逾時走 FIXING） | TRIAGE | 主控 | 2 小時分流 | 收證據、歸群 | 有群與判定 ⇒ 5／6 |
 
 - **終態**只有 `FIXED`（已修復、紀錄保留紅）與 `ARCHIVED`（封存列名、保留）。轉綠與刪除不是狀態，是「離開母體」，各留一筆 `resolved` 紀錄（刪除限機制自造的探針／預跑暫存分支；其他 run 不自動刪）。
-- **修復證明**＝後代提交上同 workflow、同事件類別（容量紅不限）的 success，且紅掉的 job 全部在內為 success；改名、略過、讀不到＝未證明。單憑後代綠而從未重跑、且仍可重跑者不得記 FIXED。
+- **修復證明**＝**main 上**、事件為 push／schedule／workflow_dispatch（`pull_request` 與其他分支不算）、提交在 main 祖先鏈上且是紅提交後代、同 workflow、同事件類別（容量紅不限）的 success，且紅掉的 job 全部在內為 success；改名、略過、讀不到＝未證明。理由文字只寫「`<提交>` 起轉綠」（那支不一定是修復提交）。沒查完的證明記住水位（`seen_green`），下一趟接著查。
+- **逾時**：job／step 超過時間上限在結論上只是 `cancelled`／`failure`，讀 annotation 認出後類別 `timeout`。取證任何讀取（含 annotation）失敗都是 `ReadError`，不當「沒命中」。單憑後代綠而從未重跑、且仍可重跑者不得記 FIXED。
 - **期限（J1）**：`triage_due = first_seen + 2h`（有成因、負責者、下一步）；`term_due = first_seen + 72h`。`first_seen`＝看板第一次看到該筆非綠。逾期是旗標不是狀態，逾期項持續列名。導入時的歷史項標 `backlog=true`、分開計數。
 - **時間相依閘**：舊提交重跑仍紅的，走 4／7（重跑紅＋修復證明 ⇒ FIXED，證據註記 `time-gate`）。閘本身列缺陷：重跑（`GITHUB_RUN_ATTEMPT>1`）時新鮮度以 HEAD 提交時間為現在。
-- **重跑排程**：同一 workflow 一次至多一支、該 workflow 有排隊或進行中 run 時不發（舊提交帶舊併發設定，會互殺）；齡越接近 25 天越先。
+- **重跑排程**：同一 workflow 一次至多一支、該 workflow 有排隊或進行中 run 時不發（舊提交帶舊併發設定，會互殺）；本次守護 run 自己（與排在它後面的同 workflow run）不算忙碌，否則守護自身的紅永遠不重跑。GitHub 拒絕重跑 ⇒ 記次數與原文（看板列名、排到後面、同趟換下一筆；該趟首次被拒 rc 3）；被拒但 run 已在進行或 attempt 已前進＝別人先做了，不算失敗。齡越接近 25 天越先。
+- **預跑分支（`ci-preflight/*`）兩邊動作**：等待端是第一線（即時重跑 2 次；之後每 15 分一次，macOS 連 2 次容量紅且在分支頂端就改派；`ci_wait --once` 內 `actuate.preflight_retry`），守護是後備（紅後 30 分內不動；同提交已有較新 run 的舊 run 不重跑）。兩邊發動作前都以 GitHub 事實防重複。
 - **macOS 優先序（A11；arm64 機器稀少，一次推送的 5 個 job 就佔滿 5 併發）**：`0` 主線合入預跑（`ci-preflight/*`）＞`1` main 最新提交＞`2` 其他（nightly、其他分支）＞`3` 舊紅重跑。有任何更高優先的 macOS run 排隊或進行中 ⇒ 不發舊紅重跑（狀態仍 RERUN，原因 `yield`，不耗重跑次數）；舊紅重跑全域同時至多一支。推預跑分支或 main 前，本機跑 `ci_wait --board-yield`：只取消**尚在排隊、零步驟**的第 3 級重跑（之後重排）；絕不取消第 0～2 級或已開跑的 job。25 天期限不構成插隊理由，逼近時列入固定 Issue 出聲。
 - **偶發（J4）**：success 且 `attempt>1` 的首次紅記一筆信號（workflow、job、測試名）；同鍵 14 天內兩次 ⇒ 立缺陷群。
 
@@ -669,13 +672,14 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 
 #### 六、執行者
 
-- `ci-red-guard.yml`：`workflow_run`（全分支、含成功）＋每小時 `schedule`＋`workflow_dispatch`；workflow 層 `concurrency: {group: ci-red-guard, queue: max}`；步驟層早退：`board.generated_at`（＝該趟開始取清單的時刻）晚於觸發 run 的完成時間 ⇒ 正常結束。權限 `contents: write`、`actions: write`、`issues: write`、`checks: read`。
+- `ci-red-guard.yml`：`workflow_run`（全分支、含成功）＋每小時 `schedule`＋`workflow_dispatch`；workflow 層 `concurrency: {group: ci-red-guard, queue: max}`；步驟層早退：`board.generated_at`（＝該趟開始取清單的時刻）晚於觸發 run 的完成時間 ⇒ 正常結束。`checkout` 不保留憑證。取證牆鐘 20 分、途中每 50 筆先存看板（沿用上一份清單時間）。本趟發過動作或有在途 run（含剛改派的 dispatch）⇒ 15 分後回看；接力步驟 `always()`，趟失敗也排 30 分後回看。權限 `contents: write`、`actions: write`、`issues: write`、`checks: read`。
 - `ci-red-relay.yml`（新）：`workflow_dispatch(wait_sec)`，每 60 秒醒一次，看到更新的 relay run 即正常結束，到點則 dispatch 守護。不設併發組。同時至多一支在睡（重疊 ≤60 秒）。
 - 每趟取證上限（預設 150 支 run），超出者留 TRIAGE、下一趟續做（`GITHUB_TOKEN` 每小時 1000 次）。
 - 看板寫入以 git 快進推送做樂觀鎖：被拒即重取重算。
 
 #### 七、投影（A4、A10、C6）
 
+- 看板分支不見而固定 Issue 還在＝重建：印警告、看板與 Issue 寫「重建於何時」（期限自此重算）；只有首次匯入整批標 `backlog`，重建時僅已超過 30 天重跑窗者標積壓。
 - 固定 Issue（標籤 `ci-board`，常開、全綠時顯示 0 與時間）：`trust`、產生時間、非綠總數與三結論分列、各狀態數、逾期數、歷史積壓數、最久一筆（id、時長）、負責者、未終態逐筆（超過 60k 截斷並連到 `board.json`）。
 - 開窗簡報與 CLI 印同一行 `CI_BOARD=…`（不得只印「無無主紅」一類單一數字）。看板超過 6 小時未更新或讀不到 ⇒ 明說過期或讀不到。
 - 量測（J5）：14 天非綠率＝窗內「曾經非綠」的 run／窗內建立的全部 run（以看板的 items＋resolved＋信號計，轉綠與刪除不會讓數字變好看）；cancelled 與 failure 分列；目標 <3%。
@@ -689,7 +693,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 | macOS 無機器，多方同時要（預跑、main、舊紅） | 低優先不發或讓路；高優先自身被零步驟取消 ⇒ 依容量類退避重跑（仍排在舊紅之前）；舊紅因長期讓路逼近 30 天 ⇒ 逾 25 天列名升級 | 固定 Issue、`reason=yield` |
 | 排程不來 | 事件驅動照跑；完全無事件時看板時間不動 | 簡報 6 小時新鮮度 |
 | 守護被停用／workflow 被拒收 | 雲端停 | 本機獨立對帳（自己查 `total_count` 比看板）與新鮮度 |
-| 寫看板／寫 Issue 失敗 | rc 3，下一趟重算（狀態由 GitHub 事實重建） | 守護 run 紅 |
+| 寫看板／寫 Issue 失敗 | rc 3，下一趟重算（狀態由 GitHub 事實重建）；仍派 30 分後接力 | 守護 run 紅 |
 | 兩趟同時跑 | 併發組序列化；本機與雲端撞寫以快進推送拒絕；重跑已在跑的 run 被 GitHub 拒絕＝冪等 | — |
 | 本機關機一週 | 雲端照常重跑、記群、逾期旗標；派修停 | 固定 Issue 逾期數 |
 | 守護與本機同時停 | 固定 Issue 停在舊時間戳（**無第三來源**，已知限制） | 掌舵者看時間戳 |

@@ -6,7 +6,8 @@ WHY（暴露證據）：2026-12-17 OI-016 把 `macos-unittests-census` 由 macOS
 本機任何一層結構上都驗不到 workflow 本身的變更；唯一能驗它的是 GitHub。故：待合入差異觸及
 「CI 結構面」（`SURFACE`，判準只住本檔）⇒ 先把候選提交推到暫存分支 `ci-preflight/<sha12>`，以
 `tools/ci_wait.py` 等受影響 workflow 全綠才准快轉 main；紅＝`MERGE_VERDICT=red legs=ci_preflight`
-附失敗明細；容量紅由 CI 看板（雲端守護）退避重跑，本閘等它轉回進行中；結束一律刪暫存分支。
+附失敗明細；容量紅由本閘自己每 15 分重跑／改派（`ci_wait --once`，看板守護只當後備）；結束一律刪
+暫存分支。
 
 推送從 merge 的載具 clone 發出（clone 不繼承主樹本機設定 `core.hooksPath`——候選全套剛在同一個
 clone、同一個 tip 跑完，不重跑第二次；本檔不帶任何跳過 hook 的旗標）。所有外部動作經 `Backend`
@@ -35,7 +36,7 @@ BRANCH_PREFIX = "ci-preflight/"
 BRANCH_GLOB = "ci-preflight/**"
 WAIT_TIMEOUT_MIN = 90  # 單次阻塞等待（macOS 排隊＋分片＋彙總實測 40～70 分）
 HORIZON_MIN = 240  # 含容量退避的總時限；逾時＝capacity（擋 ff，不放行）
-BACKOFF_POLL_MIN = 15  # 容量紅後每隔幾分鐘跑一次 `ci_wait --once`（重跑由看板守護發）
+BACKOFF_POLL_MIN = 15  # 容量紅後每隔幾分鐘跑一次 `ci_wait --once`（到點重跑／改派）
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _TOOLS = Path(__file__).resolve().parents[2]
 VERDICT_PREFIX = "CI_WAIT_VERDICT="
@@ -231,7 +232,7 @@ def _detail(res: CiResult) -> list[str]:
 
 def _settle(sha: str, names: list[str], main: Path, be: Backend,
             emit: Callable[[str], object]) -> tuple[str, str, CiResult]:
-    """阻塞等待；容量紅改走 `--once`（backoff 到點重跑）直到綠／非容量紅／總時限。"""
+    """阻塞等待；容量紅改走 `--once`（到點重跑／改派）直到綠／非容量紅／總時限。"""
     deadline = be.clock() + HORIZON_MIN * 60
     base = ["--commit", sha, *_wf_args(names)]
     res = be.ci_wait(main, [*base, "--timeout-min", str(WAIT_TIMEOUT_MIN)], emit)
@@ -245,7 +246,7 @@ def _settle(sha: str, names: list[str], main: Path, be: Backend,
             return "capacity", "ci_preflight_capacity", res
         be.sleep(BACKOFF_POLL_MIN * 60)
         nxt = be.ci_wait(main, [*base, "--once"], emit)
-        if nxt.rc == 2:  # 守護已重跑 ⇒ 回阻塞等待
+        if nxt.rc == 2:  # 剛重跑／改派（或別人先動了）⇒ 回阻塞等待
             nxt = be.ci_wait(main, [*base, "--timeout-min", str(WAIT_TIMEOUT_MIN)], emit)
         res = nxt
 
