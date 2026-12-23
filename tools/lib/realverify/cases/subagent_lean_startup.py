@@ -87,6 +87,10 @@ def _run_one(ctx: CaseContext, agent_type: str, reply: str) -> tuple[int, int, s
     return total, cc, files[0].read_text(encoding="utf-8")
 
 
+#: 證據時效（REQ-WP-125）用的受測產品檔：import／CLI 字串推不到才手寫。刻意不叫 `SOURCES`：那個名字會讓 `run-driver` 自動開列（含燒額度家族）。
+FRESHNESS_SOURCES = (".claude/agents/autosdd-specialist.md",)
+
+
 @case("RV-SA1", "subagent_lean", refs=("OI-20261210-001", "OI-20261210-003", "ADR-XPLAT-004 §2.23", "§16.6"))
 def rv_sa1(ctx: CaseContext) -> None:
     spec_total, spec_cc, spec_text = _run_one(ctx, "autosdd-specialist", SPECIALIST_REPLY)

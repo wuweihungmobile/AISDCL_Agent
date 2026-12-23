@@ -197,3 +197,10 @@ def rv_wp09(ctx: CaseContext) -> None:
         shutil.rmtree(base, ignore_errors=True)
         time.sleep(0)
         _ = sys
+
+
+#: 證據時效（REQ-WP-125）用的受測產品檔：import／CLI 字串推不到才手寫。刻意不叫 `SOURCES`：那個名字會讓 `run-driver` 自動開列（含燒額度家族）。
+rv_oi1.FRESHNESS_SOURCES = ("tools/lib/openitems/driver_run.py",)
+rv_ui1.FRESHNESS_SOURCES = ("tools/lib/realverify/interactive.py", "tools/lib/realverify/ui_capture.py")
+rv_wp09.FRESHNESS_SOURCES = ("tools/lib/realverify/sandbox.py",)
+rv_wp22.FRESHNESS_SOURCES = ("tools/tests/test_openitems_marker_lock.py",)

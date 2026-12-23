@@ -2,7 +2,8 @@
 
 第 8 欄「執行案例」（TCS-WorkProgress REQ-WP-99）：本次實際執行的案例 id（依執行順序、逗號分隔），被 `--long`
 篩掉或未執行者以「；略過：id(原因)」標在同欄末尾；判讀規則見 `rv_coverage_ledger.py`。追加後在同一行程內
-重產對照表（REQ-WP-102；不開子行程）。
+重產對照表（REQ-WP-102；不開子行程；
+不套證據時效——整批跑完另跑一次 `coverage --write`，REQ-WP-125）。
 """  # noqa: E501
 
 from __future__ import annotations
@@ -60,6 +61,6 @@ def _regenerate_table(ledger_path: Path) -> None:
         return
     try:
         from . import coverage  # noqa: PLC0415 — 循環匯入（coverage 讀 ledger 模組常數）
-        coverage.write(root)
+        coverage.write(root, freshness=False)  # 入帳不掃 git 歷史（約 19 秒／列）
     except Exception as exc:  # noqa: BLE001 — 帳列已寫，對照表重產失敗不得讓 run 的判決改變
         print(f"coverage=failed 對照表未重產：{type(exc).__name__}: {exc}", file=sys.stderr)

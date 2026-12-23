@@ -3,15 +3,20 @@
 動詞：`--write`（產出 `PRD_E2E_Coverage_Table.md`）、`--check`（母體／cases.json／TCS／對照表一致，rc 0／1）、
 `--require-pass`（R217 結案判準：全部 normal 條目的每個 E2E 最近一次有效結果為 PASS 且 pass_debt 為空，rc 0／1）。
 對照表只由本程式產生（檔頭標明、同輸入逐位元組相同；內容不含任何「現在時間」）。
+證據時效（REQ-WP-125）：PASS 早於受測程式／案例的實質提交＝「證據過期」，算未 PASS。`--write`／
+`--require-pass`／計數看 git 歷史；`--check` 與欠債鎖只看帳本（`unmark` 剝掉時效標記後比對），
+所以改了碼還沒重產對照表、或淺層 clone，都不會讓 CI 轉紅或轉綠。
 """  # noqa: E501
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
 from lib import rv_coverage_ledger as cl
 
+from . import coverage_freshness as fresh
 from . import coverage_lock as lock
 from . import coverage_sources as src
 from .sandbox import REPO
@@ -27,8 +32,12 @@ HEADER = """# PRD 全功能 E2E 對照表
 """  # noqa: E501
 
 
-def _entry_rows(root: Path) -> tuple[list[dict], dict[str, dict]]:
-    """逐條目判讀。回（每條目一個 dict，案例 id → judge 結果）。"""
+_STALE = "證據過期"
+_MARK = "> 證據時效"
+
+
+def _entry_rows(root: Path, freshness: bool = True) -> tuple[list[dict], dict[str, dict], tuple]:
+    """逐條目判讀。回（每條目一個 dict，案例 id → judge 結果，`fresh.expired` 三元組）。"""
     pop = src.population(root)
     known = src.cases_json(root)
     rows, oir = cl.load_rows(root), cl.load_oir(root)
@@ -37,6 +46,7 @@ def _entry_rows(root: Path) -> tuple[list[dict], dict[str, dict]]:
         for cid in e.get("e2e", []):
             if cid not in verdicts and cid in known:
                 verdicts[cid] = cl.judge(cid, rows, src.case_meta(cid), oir)
+    aged = fresh.expired(root, verdicts) if freshness else ("ok", "", {})
     out = []
     for e in pop:
         ids = list(e.get("e2e", []))
@@ -45,25 +55,50 @@ def _entry_rows(root: Path) -> tuple[list[dict], dict[str, dict]]:
         elif not ids or any(i not in known for i in ids):
             state = "未覆蓋"
         elif all(verdicts[i]["result"] == "pass" for i in ids):
-            state = "PASS"
+            state = _STALE if any(i in aged[2] for i in ids) else "PASS"
         else:
             state = "未PASS"
         out.append({"entry": e, "state": state})
-    return out, verdicts
+    return out, verdicts, aged
 
 
 def _cell(s: str) -> str:
     return str(s).replace("|", "\\|").replace("\n", " ")
 
 
-def render(root: Path = REPO) -> str:
-    entries, verdicts = _entry_rows(root)
+def _marks(entries: list[dict], aged: tuple) -> list[str]:
+    """時效標記區塊（全部以 `> 證據時效` 開頭，`unmark` 整塊剝掉）。"""
+    status, reason, cases = aged
+    if status == "unknown":
+        return [f"{_MARK}：無法判定（{reason}）；本表未套用時效判準。", ""]
+    n = sum(1 for x in entries if x["state"] == _STALE)
+    if not n:
+        return []
+    return [f"{_MARK}：過期 {n} 條（計未 PASS）。狀態「{_STALE}」＝PASS 帳列早於受測程式／案例的最後實質提交，重跑該案例即解。",  # noqa: E501
+            *(f"{_MARK}：{cid}（PASS {ts}）⇐ {path} 於 {when.isoformat()} 改動"
+              for cid, (ts, when, path) in sorted(cases.items())), ""]
+
+
+def unmark(table: str) -> str:
+    """剝掉時效標記，還原成「只看帳本」的表（`--check` 比對用，不需要 git 歷史）。"""
+    hit = re.search(rf"^{_MARK}：過期 (\d+) 條", table, re.M)
+    n = int(hit.group(1)) if hit else 0
+    table = re.sub(rf"(?:^{_MARK}[^\n]*\n)+\n", "", table, flags=re.M)
+    table = re.sub(rf"\| {_STALE} \|$", "| PASS |", table, flags=re.M)
+    return re.sub(r"\*\*未 PASS (\d+)\*\*｜PASS (\d+)",
+                  lambda m: f"**未 PASS {int(m[1]) - n}**｜PASS {int(m[2]) + n}", table, count=1)
+
+
+def render(root: Path = REPO, *, freshness: bool = True) -> str:
+    entries, verdicts, aged = _entry_rows(root, freshness)
     count = {k: sum(1 for x in entries if x["state"] == k) for k in ("PASS", "未PASS", "未覆蓋")}
+    count["未PASS"] += sum(1 for x in entries if x["state"] == _STALE)
     exc = sum(1 for x in entries if x["state"].startswith("例外"))
     total = len(entries)
     out = [HEADER,
            f"條目 {total}（normal {total - exc}、例外 {exc}）｜**未覆蓋 {count['未覆蓋']}**｜"
            f"**未 PASS {count['未PASS']}**｜PASS {count['PASS']}\n",
+           *_marks(entries, aged),
            "狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；"  # noqa: E501
            "未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。\n",
            "| 條目 | PRD 座標 | E2E id | 最近一次 PASS 帳列 | 最近一次結果 | 狀態 |", "|---|---|---|---|---|---|"]  # noqa: E501
@@ -85,8 +120,11 @@ def render(root: Path = REPO) -> str:
     return "\n".join(out) + "\n"
 
 
-def write(root: Path = REPO) -> Path:
-    text = render(root)  # 先算再建目錄：母體讀不到時不在別處留下空目錄
+def write(root: Path = REPO, *, freshness: bool = True) -> Path:
+    text = render(root, freshness=freshness)  # 先算再建目錄：母體讀不到時不在別處留下空目錄
+    if not freshness:  # 快速重產：表頭照實寫明沒套時效（`unmark` 會剝掉這一塊）
+        note = f"{_MARK}：未套用（帳列追加時的快速重產；跑 coverage --write 套用）。\n\n"
+        text = text.replace("狀態：PASS＝", note + "狀態：PASS＝", 1)
     p = Path(root) / src.TABLE_REL
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text, encoding="utf-8", newline="\n")
@@ -122,19 +160,27 @@ def check_problems(root: Path = REPO) -> list[str]:
     table = Path(root) / src.TABLE_REL
     if not table.is_file():
         out.append(f"對照表不存在：{src.TABLE_REL.as_posix()}（先跑 coverage --write）")
-    elif table.read_text(encoding="utf-8") != render(root):
+    elif unmark(table.read_text(encoding="utf-8")) != render(root, freshness=False):
         out.append("對照表不是最新（與母體／帳本重新產生的結果不同；手改或帳本已更新）：跑 coverage --write")  # noqa: E501
     return out
 
 
-def not_pass(root: Path = REPO) -> list[dict]:
-    return [x for x in _entry_rows(root)[0] if x["state"] in ("未PASS", "未覆蓋")]
+_NOT_PASS = ("未PASS", "未覆蓋", _STALE)
+
+
+def not_pass(root: Path = REPO, *, freshness: bool = True) -> list[dict]:
+    return [x for x in _entry_rows(root, freshness)[0] if x["state"] in _NOT_PASS]
+
+
+def _tally(entries: list[dict]) -> dict[str, int]:
+    st = [x["state"] for x in entries]
+    return {"total": len(st), "uncovered": st.count("未覆蓋"), "not_pass": st.count("未PASS"),
+            "stale": st.count(_STALE), "pass": st.count("PASS"),
+            "exception": sum(1 for s in st if s.startswith("例外"))}
 
 
 def counts(root: Path = REPO) -> dict[str, int]:
-    st = [x["state"] for x in _entry_rows(root)[0]]
-    return {"total": len(st), "uncovered": st.count("未覆蓋"), "not_pass": st.count("未PASS"),
-            "pass": st.count("PASS"), "exception": sum(1 for s in st if s.startswith("例外"))}
+    return _tally(_entry_rows(root)[0])
 
 
 def main(*, write_: bool, check: bool, require_pass: bool, root: Path = REPO) -> int:
@@ -150,20 +196,24 @@ def main(*, write_: bool, check: bool, require_pass: bool, root: Path = REPO) ->
             print(f"✗ {ln}")
         print(f"COVERAGE_CHECK={'ok' if not bad else 'fail'} problems={len(bad)}")
         return 0 if not bad else 1
-    c = counts(root)
-    line = (f"條目 {c['total']}：PASS {c['pass']}／未PASS {c['not_pass']}／未覆蓋 {c['uncovered']}／"  # noqa: E501
-            f"例外 {c['exception']}")
+    entries, _, aged = _entry_rows(root)
+    c = _tally(entries)
+    line = (f"條目 {c['total']}：PASS {c['pass']}／未PASS {c['not_pass']}／證據過期 {c['stale']}／"
+            f"未覆蓋 {c['uncovered']}／例外 {c['exception']}")
+    unknown = aged[0] == "unknown"
+    if unknown:
+        print(f"✗ 證據時效無法判定：{aged[1]}")
     if not require_pass:
         print(line)
         if (n := cl.untrusted_count(root)):
             print(f"note: 結果帳有 {n} 列沒有有效封印（手寫／改過；不計入判讀）")
         return 0
-    bad = not_pass(root)
+    bad = [x for x in entries if x["state"] in _NOT_PASS]
     for x in bad:
         print(f"✗ {x['entry']['id']} {x['state']}（{', '.join(x['entry'].get('e2e', [])) or '無 e2e'}）")  # noqa: E501
     debt = src.params(root).get("pass_debt", [])
     if debt:
         print(f"✗ pass_debt 非空（{len(debt)} 條）：R217 結案要求為空")
     print(f"{line}")
-    print(f"COVERAGE_REQUIRE_PASS={'ok' if not bad and not debt else 'fail'} not_pass={len(bad)} debt={len(debt)}")  # noqa: E501
-    return 0 if not bad and not debt else 1
+    print(f"COVERAGE_REQUIRE_PASS={'fail' if bad or debt or unknown else 'ok'} not_pass={len(bad)} debt={len(debt)}")  # noqa: E501
+    return 1 if bad or debt or unknown else 0

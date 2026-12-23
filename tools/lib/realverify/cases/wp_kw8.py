@@ -87,6 +87,10 @@ def touched_problems(shared: int, prev_a: int, u3: dict) -> list[str]:
     return []
 
 
+#: 證據時效（REQ-WP-125）用的受測產品檔：import／CLI 字串推不到才手寫。刻意不叫 `SOURCES`：那個名字會讓 `run-driver` 自動開列（含燒額度家族）。
+FRESHNESS_SOURCES = ("tools/lib/sessionctl/keepwarm.py", "tools/lib/sessionctl/kw_run.py",)
+
+
 @case("RV-KW8", "workprogress", refs=("E2E-WP-10", "REQ-WP-45", "E2E-SS-04"), long=True)
 def rv_kw8(ctx: CaseContext) -> None:
     a, b = ctx.sandbox(probe_hooks=False), ctx.sandbox(probe_hooks=False)

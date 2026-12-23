@@ -185,6 +185,7 @@ def pass_debt_problems(root: Path = REPO) -> list[str]:
     from . import coverage  # noqa: PLC0415
 
     debt = set(src.params(root).get("pass_debt", []))
-    now = {x["entry"]["id"] for x in coverage.not_pass(root)}
+    # 欠債鎖只看帳本：時效要 git 歷史，改一行產品碼就讓全表過期，不能拿來擋 CI
+    now = {x["entry"]["id"] for x in coverage.not_pass(root, freshness=False)}
     return [f"{i} 失去 PASS（或新增條目未 PASS）但不在 pass_debt（債只縮不增，重釘只准收尾單人窗口）"  # noqa: E501
             for i in sorted(now - debt)]

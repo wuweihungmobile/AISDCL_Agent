@@ -99,12 +99,19 @@ def snapshot_cmd(*, out: str | None, diff: list[str] | None, tokens: str | None)
     return 0
 
 
-def catalog_cmd() -> int:
+def catalog_cmd(*, derived: bool = False) -> int:
     """`catalog`：印全部案例中繼資料的 JSON（末行）；`rv_case_catalog.load` 的資料來源。"""
+    from . import coverage_freshness as fresh  # noqa: PLC0415
     from .cases import discover  # noqa: PLC0415 — 只有本動詞要匯入全部案例模組
 
     reg = discover()
-    print(json.dumps({cid: {"info": rv_case_catalog.describe_info(c),
+    def info(c) -> dict:
+        out = rv_case_catalog.describe_info(c)
+        if derived:
+            out["derived_sources"] = list(fresh.sources_of(c.fn))
+        return out
+
+    print(json.dumps({cid: {"info": info(c),
                             "meta": rv_case_catalog.describe_meta(c, reg)}
                       for cid, c in sorted(reg.items())}))
     return 0

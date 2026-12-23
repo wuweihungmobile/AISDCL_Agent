@@ -80,6 +80,10 @@ def run_prepush(clone: Path, local: str, remote: str, *, stop_on: str | None, ti
     return rc, "".join(buf)
 
 
+#: 證據時效（REQ-WP-125）用的受測產品檔：import／CLI 字串推不到才手寫。刻意不叫 `SOURCES`：那個名字會讓 `run-driver` 自動開列（含燒額度家族）。
+FRESHNESS_SOURCES = ("tools/git-hooks/pre-push",)
+
+
 @case("RV-PP1", "workprogress", refs=("E2E-WP-63", "REQ-WP-93", "ADR-XPLAT-004-§2.14"))
 def rv_pp1(ctx: CaseContext) -> None:
     sb = ctx.sandbox(probe_hooks=False)

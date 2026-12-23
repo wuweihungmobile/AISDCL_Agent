@@ -83,6 +83,10 @@ def parse_listing(out: str) -> tuple[str, list[Sample]]:
     return sid, samples
 
 
+#: 證據時效（REQ-WP-125）用的受測產品檔：import／CLI 字串推不到才手寫。刻意不叫 `SOURCES`：那個名字會讓 `run-driver` 自動開列（含燒額度家族）。
+FRESHNESS_SOURCES = ("tools/lib/sched_acl.py",)
+
+
 @case("RV-ACL1", "sched_acl", refs=("DEF-200-681",))
 def rv_acl1(ctx: CaseContext) -> None:
     rc, out = ps(_LIST_PS)  # 非 Windows 由 sched._ps 擲 EnvMissing

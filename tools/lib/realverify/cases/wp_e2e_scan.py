@@ -41,7 +41,7 @@ def _git(root: Path, *args: str) -> str:
 
 
 def _fake_registry(sources: tuple[str, ...]) -> dict:
-    """單一家族 `fam`、案例模組宣告 `SOURCES`（真 registry 目前沒有任何案例模組宣告 SOURCES，故沙盒重演用注入的）。"""
+    """單一家族 `fam`、案例模組手寫 `SOURCES`（沙盒重演用：沒有任何 pass 帳列也要開列，只有手寫宣告才有此行為）。"""
     mod = types.ModuleType("rv_wp23_fake_family")
     mod.SOURCES = sources
     sys.modules[mod.__name__] = mod
@@ -63,31 +63,32 @@ def _real_part(ctx: CaseContext, sb) -> tuple[int, int]:
             dst.write_bytes(p.read_bytes())
     copy_root = sb.root / "realcopy"
     params = oi_params.load(copy_root)
+    from ..coverage_freshness import sources_of  # noqa: PLC0415
     from . import discover  # noqa: PLC0415 — 重（匯入全部案例模組）
 
     registry = discover()
     now = datetime.now(UTC)
-    opened = drive.stale_pass(copy_root, params, now, registry=registry, git_time=lambda _r, s: drive._git_time(REPO, s))
+    opened = drive.stale_pass(copy_root, params, now, git_time=lambda _r, s: drive._git_time(REPO, s))
     fams: dict[str, set[str]] = {}
     srcs: dict[str, set[str]] = {}
     for cid, c in registry.items():
         fams.setdefault(c.family, set()).add(cid)
-        srcs.setdefault(c.family, set()).update(drive.case_info(cid, registry).sources)
+        srcs.setdefault(c.family, set()).update(s.partition("::")[0] for s in sources_of(c.fn))
     srcs = {f: s for f, s in srcs.items() if s}
-    # 手算（不經 stale_pass）：git log -1 與帳列 pass 時間比較
-    rows = cl.load_rows(REPO)
+    # 手算（不經 stale_pass）：原始 git log（含只改註解的提交，故是實質改動判準的超集）與各案例 pass 時間比較
+    rows = [r for r in cl.load_rows(REPO) if r.trusted and r.result == "pass"]
     candidates: set[str] = set()
     for fam, files in srcs.items():
         t_text = _git(REPO, "log", "-1", "--format=%cI", "--", *sorted(files))
         t_src = oi_ledger.parse_ts(t_text) if t_text else None
-        passes = [r.ts for r in rows if r.trusted and r.result == "pass" and (r.selection == f"family={fam}" or r.selection in fams[fam] or (r.executed or set()) & fams[fam])]
-        if t_src is not None and (not passes or t_src > max(passes)):
+        last = [max((r.ts for r in rows if (cid in r.executed if r.executed is not None else r.selection == cid)), default=None) for cid in fams[fam]]
+        if t_src is not None and any(t is not None and t_src > t for t in last):
             candidates.add(fam)
     folded = fold(oi_ledger.read_events(oi_params.ledger_path(REPO))[0], params, now).items
     scoped = {i["scope"].split(":", 1)[1] for i in folded.values() if i["scope"].startswith("realverify-family:")}
     opened_fams = {i["scope"].split(":", 1)[1] for i in fold(oi_ledger.read_events(oi_params.ledger_path(copy_root))[0], params, now).items.values() if i["id"] in opened}
     ctx.check(opened_fams <= candidates, f"開列的家族不在手算候選內：開列 {sorted(opened_fams)} 候選 {sorted(candidates)}")
-    ctx.check(candidates - opened_fams <= scoped, f"手算候選卻沒開列、且真帳沒有該家族列可解釋：{sorted(candidates - opened_fams - scoped)}")
+    ctx.check(bool(opened_fams or scoped) or not candidates, f"有手算候選卻一列都沒開、真帳也沒有家族列：{sorted(candidates)}")
     after = {p: _sha(p) for p in real_files}
     ctx.check(after == before, "真帳（OIR／結果帳／參數檔）在 dry-run 後被改動")
     return len(srcs), len(opened)
@@ -133,7 +134,7 @@ def rv_wp23(ctx: CaseContext) -> None:
     r = subprocess.run([sys.executable, CLI, "--root", str(root), "--trace-dir", str(root / "traces"), "scan", "--stale-pass"], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root, env=sb.env(), timeout=180, creationflags=_NOWIN, check=False)  # noqa: S603
     lines_after = (oi_params.ledger_path(root).read_text(encoding="utf-8")).count("\n")
     ctx.check(r.returncode == 0, f"CLI scan --stale-pass rc={r.returncode} {r.stderr[-300:]}")
-    ctx.check(lines_after == lines_before, f"真 registry 沒有宣告 SOURCES 的家族，不應開列：{lines_before}→{lines_after}")
+    ctx.check(lines_after == lines_before, f"沙盒 repo 沒有產品檔的提交歷史，不應開列：{lines_before}→{lines_after}")
     ev(ctx, "cli_scan_rc0", f"rc=0 stdout={r.stdout.strip()[:80] or '(空)'}")
 
 

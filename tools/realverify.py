@@ -31,7 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="realverify", description="真機自驗載具")
     sub = ap.add_subparsers(dest="verb", required=True)
     sub.add_parser("list", help="列出案例（ready／long／planned）")
-    sub.add_parser("catalog", help="案例中繼資料 JSON（唯讀）")
+    ct = sub.add_parser("catalog", help="案例中繼資料 JSON（唯讀）")
+    ct.add_argument("--derived", action="store_true", help="另帶推導的 derived_sources")
     sw = sub.add_parser("sweep", help="重放租約帳＋發現式掃描，撤孤兒（沙盒根／排程／行程／逐字稿目錄）")  # noqa: E501
     sw.add_argument("--dry-run", action="store_true", help="只列出會處置什麼，不動")
     sw.add_argument("--legacy", action="store_true", help="列出 DES §9 既有外洩物（X1～X5、X7）")
@@ -57,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         print(runner.list_cases())
         return 0
     if a.verb == "catalog":
-        return cli.catalog_cmd()
+        return cli.catalog_cmd(derived=a.derived)
     if a.verb == "coverage":
         return coverage.main(write_=a.write, check=a.check, require_pass=a.require_pass)
     if a.verb == "sweep":

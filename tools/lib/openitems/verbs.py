@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import subprocess
@@ -285,7 +286,7 @@ def _do_run_driver(a, params, now) -> int:
             deps.backend.unregister(a.task)
         return refused
     if Path(a.root).resolve() == _REPO:  # stale-pass 只對真 repo 有意義（沙盒根沒有案例 SOURCES）
-        deps.stale = drive.stale_pass
+        deps.stale = functools.partial(drive.stale_pass, derived=False)  # 自動觸發只認手寫宣告
     line = driver_run.run_driver(a.root, params, a.id, a.task, deps)
     if sys.stdout is not None:  # pythonw（排程載具）沒有 stdout；判決已寫進帳本與 driver log
         sys.stdout.write(line + "\n")

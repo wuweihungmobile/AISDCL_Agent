@@ -75,12 +75,14 @@ def _python() -> str:
     return sys.executable
 
 
-@functools.lru_cache(maxsize=1)
-def load() -> dict[str, dict]:
-    """`{case_id: {"info": describe_info, "meta": describe_meta}}`。"""
+@functools.lru_cache(maxsize=2)
+def load(derived: bool = False) -> dict[str, dict]:
+    """`{case_id: {"info": describe_info, "meta": describe_meta}}`。`derived=True` 時 `info`
+    另帶機械推導的 `derived_sources`（REQ-WP-125；多花數秒，只有 stale-pass 掃描要）。"""
+    argv = [_python(), str(_CLI), "catalog", *(["--derived"] if derived else [])]
     try:
         proc = subprocess.run(
-            [_python(), str(_CLI), "catalog"], capture_output=True, text=True, encoding="utf-8",
+            argv, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=LOAD_TIMEOUT_SECONDS, check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as exc:

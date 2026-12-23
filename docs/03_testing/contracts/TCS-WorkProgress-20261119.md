@@ -715,3 +715,16 @@
 - **AT-WP-124**：同檔 `DeferralPolicyTest.test_deferrals_exhausted_still_counts_only_interactive`——連續 `max_deferrals` 次互動延後仍升級。
 - **E2E-WP-83**：同檔 `RealDeclarationsAndRealTranscriptsTest`——`run_driver` 全程走真案例宣告（RV-OB5／RV-T3）與真逐字稿檔（CLAUDE_CONFIG_DIR 指拋棄式目錄）：零 token 觀測項在真人在場＋hot pace 下仍跑 runner；需安靜案例對真人提示讓路、對保溫記錄不讓路（之後只剩額度）。劃界：外部縫（排程後端、runner、`--pace`）為假；真 `claude -p`／真排程由既有 RV-WP24／RV-IW6 覆蓋（夾具改補真人提示：`wp_e2e_drive.py::mark_human_present`，因真 `-p` 逐字稿無 `origin`）。
 - **MU-WP-47**：`driver_run` 拿掉 `info.needs_quiet_window and` ⇒ AT-WP-122(a) 必紅；`interactive_active` 改回計 assistant ⇒ AT-WP-123 必紅；刪任一常數宣告 ⇒ 機械鎖必紅。
+
+## 14. 追加 r7（證據時效：PASS 早於受測程式／案例的改動，2026-12-23；只追加，不改既有條文）
+
+- **REQ-WP-125（證據過期算未 PASS；REQ-WP-17／82 延伸）**：案例最近一次 PASS 帳列時間早於其 SOURCES 最後一次**實質**提交（committer 時間）⇒ 對照表該條目標「證據過期」、`coverage --require-pass` 計未 PASS。實作＝`tools/lib/realverify/coverage_freshness.py`。
+  - SOURCES：案例模組與它匯入的 `cases/` 輔助定義（只取用到的定義切片）、其 import 的產品模組、字串指到的 CLI／hook 與 CLI 同名套件子模組、起真引擎行程者為 `AutoClaude/autoclaude`；模組常數 `SOURCES` 手寫補充。只取直接相依，不做產品端傳遞閉包。
+  - 實質改動：`.py` 比去 docstring 的 AST、其他檔比去空行與 `#` 註解行的內容；未提交的改動不算。
+  - `--check` 與欠債鎖（REQ-WP-84）只看帳本（`unmark` 剝掉 `> 證據時效` 區塊與標記後比對）；淺層 clone／git 失效時 `--require-pass` 判 fail、表上寫「無法判定」。結案與 OI 判讀（`judge`，REQ-WP-105）不變。
+  - `scan --stale-pass` 用同一判準逐案比；從沒 PASS 過的家族只有手寫 `SOURCES` 才開列。`run-driver` 的自動觸發仍只認手寫宣告（避免一次開約 28 個家族列自動起跑，待主控裁決）。
+- **AT-WP-125**：`tools/tests/test_realverify_coverage_freshness.py::SubstantiveChangeTest`——只改註解／docstring／排版不推進時間、改碼推進、切片只看用到的定義；淺層 clone＝unknown。
+- **AT-WP-126**：同檔 `CoverageExpiryTest`——新實質提交 ⇒ 標「證據過期」且 `--require-pass` rc 1；改碼未重產表 `--check` 仍綠、欠債鎖不受影響；歷史不完整 fail-closed。
+- **AT-WP-127**：同檔 `StaleScanTest`——手足案例較晚 PASS 不掩蓋過期者；沒 PASS 過且無手寫宣告不開列。
+- **AT-WP-128**：同檔 `DerivedSourcesTest`——`RV-W7` 推得 CLI、動詞模組與輔助切片；`RV-PX13` 推得案例檔與引擎；所有推得路徑存在。
+- **MU-WP-48**：`is_substantive` 改比原始位元組 ⇒ AT-WP-125 必紅；`_entry_rows` 拿掉「證據過期」⇒ AT-WP-126 必紅；`_family_outdated` 只比家族最後一筆 pass ⇒ AT-WP-127 必紅。

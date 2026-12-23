@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from lib import git_paths, rv_case_catalog, win_spawn
+from lib import rv_case_catalog, rv_change_history, win_spawn
 from lib.proc_tree import kill_tree
 
 from . import evidence, requeue, schedcache, throttle
@@ -215,8 +215,16 @@ def kick(root: Path, params: dict, *, backend, now: datetime, by: str) -> int:
 
 
 def _git_time(root: Path, sources: list[str]) -> datetime | None:
-    proc = git_paths.run(root, "log", "-1", "--format=%cI", "--", *sources)
-    return oi_ledger.parse_ts(proc.stdout.strip()) if proc.returncode == 0 else None
+    """`sources` 最後一次**實質**提交（與覆蓋表同一判準，REQ-WP-125）；歷史不完整回 None。"""
+    with rv_change_history.History(root) as history:
+        hit = history.latest(sources) if history.status == "ok" else None
+    return hit[0] if hit else None
+
+
+def _case_sources(info: dict, derived: bool) -> tuple[str, ...]:
+    """`info`＝`rv_case_catalog` 的案例宣告。`derived` 值只有 `catalog` 子行程算得出（推導在
+    realverify 套件）；注入的登記表沒有推導結果，退回手寫 `SOURCES`。"""
+    return tuple(info.get("derived_sources" if derived else "sources", info["sources"]))
 
 
 def _family_last_pass(root: Path, family: str, case_ids: set[str]) -> datetime | None:
@@ -229,30 +237,59 @@ def _family_last_pass(root: Path, family: str, case_ids: set[str]) -> datetime |
     return best
 
 
+def _case_last_pass(rows, case_id: str) -> datetime | None:
+    """單一案例的最近 pass（列的認定同 `coverage_ledger`：新列看執行案例欄、舊列看選取）。"""
+    return max((r.ts for r in rows if (case_id in r.executed if r.executed is not None
+                                       else r.selection == case_id)), default=None)
+
+
+def _family_outdated(root: Path, family: str, fam: dict, git_time) -> bool:
+    """同家族任一案例的 PASS 早於它自己的 SOURCES；從沒 pass 過的家族只有手寫 `SOURCES` 才開列
+    （推導出來的相依不得讓沒跑過的家族自動起跑）。"""
+    every = sorted(set().union(*fam["sources"].values()))
+    if not every:
+        return False
+    newest = git_time(root, every)
+    if newest is None:
+        return False
+    family_last = _family_last_pass(root, family, set(fam["sources"]))
+    if family_last is None:
+        return bool(fam["declared"])
+    if newest > family_last:
+        return True
+    rows = evidence.trusted_pass_rows(root)
+    for cid, sources in fam["sources"].items():
+        last = _case_last_pass(rows, cid) if sources else None
+        changed = git_time(root, sorted(sources)) if last is not None else None
+        if changed is not None and changed > last:
+            return True
+    return False
+
+
 def stale_pass(root: Path, params: dict, now: datetime, *, registry: dict | None = None,
-               git_time=_git_time) -> list[str]:
-    """家族原始檔（案例模組 `SOURCES`）最後 commit 晚於該家族最後一筆 pass 帳列 ⇒ 開 auto 列
-    （DES §8-4；防永動：同家族已有 open／driven 列不重開；有 escalated／listed／retired 時
-    `T_src` 必須晚於最晚的 escalate／retire／human 化 convert 才開）。
-    回新開的 id；一次 append、整批原子。"""
+               git_time=_git_time, derived: bool = True) -> list[str]:
+    """PASS 帳列早於案例 SOURCES 最後一次實質提交 ⇒ 為該家族開 auto 列（REQ-WP-17／113；
+    DES §8-4 防永動：同家族已有 open／driven 列不重開；有 escalated／listed／retired 時
+    改動時間必須晚於最晚的 escalate／retire／human 化 convert 才開）。
+    `derived=False`＝只看手寫 `SOURCES`（`run-driver` 的自動觸發用）。回新開的 id。"""
+    if registry is None:
+        infos = {cid: e["info"] for cid, e in rv_case_catalog.load(derived).items()}
+    else:
+        infos = {cid: rv_case_catalog.describe_info(c) for cid, c in registry.items()}
     families: dict[str, dict] = {}
-    for cid in (rv_case_catalog.load() if registry is None else registry):
-        info = case_info(cid, registry)
-        fam = families.setdefault(info.family, {"ids": set(), "sources": set()})
-        fam["ids"].add(cid)
-        fam["sources"].update(info.sources)
+    for cid, info in infos.items():
+        fam = families.setdefault(info["family"], {"sources": {}, "declared": set()})
+        fam["sources"][cid] = set(_case_sources(info, derived))
+        fam["declared"].update(_case_sources(info, False))
     opened: list[str] = []
 
     def make(events: list[dict]) -> list[dict]:
         folded = fold(events, params, now)
         out: list[dict] = []
         for family, fam in sorted(families.items()):
-            if not fam["sources"]:
+            if not _family_outdated(root, family, fam, git_time):
                 continue
-            t_src = git_time(root, sorted(fam["sources"]))
-            last = _family_last_pass(root, family, fam["ids"])
-            if t_src is None or (last is not None and t_src <= last):
-                continue
+            t_src = git_time(root, sorted(set().union(*fam["sources"].values())))
             scope = f"realverify-family:{family}"
             rows = [i for i in folded.items.values() if i["scope"] == scope]
             if any(i["state"] in ("open", "driven") for i in rows):
