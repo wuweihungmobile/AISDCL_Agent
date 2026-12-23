@@ -375,6 +375,7 @@ class TestSchedule(unittest.TestCase):
             text = (Path(tmp) / f"{R.TASK_NAME}.plist").read_text(encoding="utf-8")
         self.assertIn("<key>StartInterval</key><integer>3600</integer>", text)
         self.assertNotIn("StartCalendarInterval", text)
+        self.assertIn("<key>PATH</key>", text)
 
     def patch(self, obj, name, value):
         p = mock.patch.object(obj, name, value)

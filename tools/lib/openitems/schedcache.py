@@ -143,6 +143,11 @@ class LaunchdBackend:
                 f"<key>Day</key><integer>{local.day}</integer>"
                 f"<key>Hour</key><integer>{local.hour}</integer>"
                 f"<key>Minute</key><integer>{local.minute}</integer></dict>")
+        if repeat_minutes:  # launchd 預設 PATH 只有系統目錄，找不到 claude／gh
+            from xml.sax.saxutils import escape  # noqa: PLC0415
+
+            when += ("<key>EnvironmentVariables</key><dict><key>PATH</key>"
+                     f"<string>{escape(os.environ.get('PATH', ''))}</string></dict>")
         plist = (
             '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
             f"<key>Label</key><string>{task}</string>"
