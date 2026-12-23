@@ -21,6 +21,7 @@ from . import CaseContext, case
 from .autoswitch_hand import qw_schema
 from .prd_px_lib import ev, t5, t5_sandbox_env
 from .quotawall_keepwarm import _Clock, _Kw, _last_verdict
+from .quotawall_notify_sink import SINK_PATCH, argv_problems
 from .quotawall_park_lib import resume, sandbox_tree, suspend, wait_plan
 from .quotawall_plan import LOW_MIN_CTX, SESSIONCTL
 from .sentinel import _env as sentinel_env
@@ -348,23 +349,12 @@ rv_qw13.MIN_WALL_SECONDS = rv_qw13.DESIGNED_WAIT_SECONDS = 720  # park 到點＝
 
 
 # ═════════════════════════════════════════════════════════ E2E-QW-15
-_SINK_PATCH = """
-
-def notify(title: str, body: str) -> int:  # realverify 沙盒：桌面通知出口重導到沙盒 sink
-    if not os.environ.get(NOTIFY_ENV):
-        return NOTIFY_OFF_RC
-    with open(Path(__file__).resolve().parents[2] / "traces" / "notify_sink.jsonl", "a", encoding="utf-8") as fh:
-        fh.write(json.dumps({"title": title}) + chr(10))
-    return 0
-"""
-
-
 def _qw15_box(ctx: CaseContext, resume_ctx: int):
     """工具副本沙盒（通知出口重導到 sink 並納入基線）＋假 claude fail＋交接包；park 時武裝沙盒哨兵。"""
     sb, exe = new_box(ctx, mode="fail", sleep=1)
     target = sb.root / "tools" / "lib" / "quota_escalation.py"
     with open(target, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(_SINK_PATCH)
+        fh.write(SINK_PATCH)
     for args in (["add", "-A"], ["commit", "-q", "-m", "rv notify sink"]):
         subprocess.run(["git", *args], cwd=str(sb.root), check=True, capture_output=True, creationflags=NOWIN)
     pkg = prep_pkg(ctx, sb, ctx_tokens=resume_ctx, age_s=1800)
@@ -436,6 +426,7 @@ def rv_qw15(ctx: CaseContext) -> None:
             want = 1 if tag == "on" else 0
             if len(sink) != want:
                 bad.append(f"({tag}) 通知 sink 期望 {want} 則、實得 {len(sink)}")
+            bad += argv_problems(sink, tag)
             start = _hook(sb, "context_budget_guard.py", {"hook_event_name": "SessionStart", "session_id": str(uuid.uuid4()), "cwd": str(sb.root), "source": "startup"})
             if f"{sb.sid}_park_failed" not in start:
                 bad.append(f"({tag}) SessionStart 輸出應含該 handback：{start[-400:]!r}")

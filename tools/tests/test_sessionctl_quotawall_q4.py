@@ -36,6 +36,7 @@ from lib.sessionctl import (  # noqa: E402
     qw_plan,
     qw_prompt,
     qw_schema,
+    qw_verdict,
     ruling_io,
 )
 
@@ -253,6 +254,16 @@ class StopSideTest(_Base):
         calm = self.verdict(self.stop(tasks=[agent]), 50)  # free：額度牆不推（監督閘另算）
         self.assertNotIn("額度牆", calm)
         self.assertNotIn("TaskStop 全部", calm)
+
+    def test_req_qw_12_park_verdict_without_close_stage_never_pushes(self) -> None:
+        """REQ-QW-12 WHY：收尾五步只在判決 PARK 且計畫 close 才推；PARK×nodispatch（只是不再派新
+        代理、在飛照跑）若也推，每次停止都被催收工。拿掉 `p.stage != CLOSE` 條件必紅。"""
+        seams = self.seams(90)
+        snap = qw_verdict.snapshot(self.stop(tasks=[]), {}, NOW, seams)
+        self.assertEqual((snap.ruling.action, snap.plan.stage), ("PARK", "nodispatch"))
+        for tasks in ([], [{"id": "a1", "type": "subagent", "status": "running"}]):
+            with self.subTest(tasks=bool(tasks)):
+                self.assertNotIn("額度牆（Stop）", self.verdict(self.stop(tasks=tasks), 90))
 
     def test_at_qw_32_idle_close_lists_only_the_missing_steps(self) -> None:
         """close 閒置：無 park 無 keepwarm 列五步；有 park 無 keepwarm 只列 keepwarm；

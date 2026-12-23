@@ -148,7 +148,7 @@ def rv_qw14(ctx: CaseContext) -> None:
         spawned = [e for e in events(sb) if e.get("event") == "session_switch_spawned"]
         cc = calls(sb)
         ctx.evidence(f"status={marker_of(sb)['status']} route={route} spawned={spawned} argv={[c['argv'][:4] for c in cc]} events={names[-8:]}")
-        ctx.check(route[-1:] == ["resume"], f"park_route 期望 resume（快取熱）、實得 {route}（不一致 ⇒ ENV 重跑，不判 PASS）")
+        ctx.check(route[-1:] == ["RESUME"], f"park_route 期望 RESUME（快取熱）、實得 {route}（不一致 ⇒ ENV 重跑，不判 PASS）")
         bad = []
         if proc.poll() is not None or _born(proc.pid) != born:
             bad.append("改名行程應仍在（同 pid、同建立時刻）")
@@ -197,7 +197,7 @@ rv_qw14.MIN_WALL_SECONDS = rv_qw14.DESIGNED_WAIT_SECONDS = 1080  # park 到點�
 def rv_qw17(ctx: CaseContext) -> None:
     """E2E-QW-17：改名的真 claude（背景掛真 keepwarm single、3 分）與 `claude-x.exe` 兩行程；真 `winproc`／`procstop` 判映像
     （接受改名者、拒 `claude-x.exe`）；沙盒包跨 sid 關舊窗一次（目標 pid 已結束 ⇒ `open_failed`）⇒ `oldwin_close_degraded` 一列；
-    改名行程的背景 keepwarm 結束後逐字稿出現新 assistant 記錄。"""
+    改名行程的背景 keepwarm 結束後逐字稿出現新 assistant 記錄。另以真 `handoff --ack` 對映像不在家族的活行程降級一次。"""
     started = time.monotonic()
     sb = ctx.sandbox(probe_hooks=False)
     claude_exe = _copy_claude(sb)
@@ -236,6 +236,23 @@ def rv_qw17(ctx: CaseContext) -> None:
     ctx.evidence(f"ack rc={ack.returncode} close rc={res.returncode} out={res.stdout[-300:]} err={res.stderr[-300:]} degraded={degraded}")
     if len(degraded) != 1 or degraded[0].get("reason") != "open_failed":
         bad.append(f"oldwin_close_degraded 期望恰 1 列 open_failed：{degraded}")
+
+    # 降級走真 `handoff --ack` 路徑（上一段直接呼叫 `close_if_eligible`，抓不到 `--ack` 接線斷掉）：
+    # 登記列指向仍活著的 `claude-x.exe`（映像不在家族 ⇒ `image_not_allowed`，可降級且行程不得被殺）
+    ww = _world(ctx, sb, stopped=True)
+    sessions = sb.root / "home" / ".claude" / "sessions"
+    (sessions / f"{ww['proc'].pid}.json").unlink()
+    ww["proc"].kill()  # 本案例自己起的替身
+    ww["proc"].wait(timeout=20)
+    (sessions / f"{stranger.pid}.json").write_text(json.dumps({"pid": stranger.pid, "sessionId": ww["old"], "procStart": _born(stranger.pid), "entrypoint": "cli",
+                                                              "status": "idle", "cwd": str(sb.root)}), encoding="utf-8")
+    ack2 = run([PY, str(REPO / "tools" / "sessionctl.py"), "handoff", "--ack", str(ww["pkg"])], cwd=sb.root, env=ww["env"], timeout=120)
+    via_ack = [r for r in _events(sb, "oldwin_close_degraded") if r.get("old") == ww["old"]]
+    ctx.evidence(f"ack 路徑 rc={ack2.returncode} out={ack2.stdout[-300:]!r} degraded={via_ack} claude-x 存活={stranger.poll() is None}")
+    if ack2.returncode != 0 or len(via_ack) != 1 or via_ack[0].get("reason") != "image_not_allowed":
+        bad.append(f"`handoff --ack` 路徑期望降級恰 1 列 image_not_allowed：rc={ack2.returncode} {via_ack}")
+    if stranger.poll() is not None:
+        bad.append("映像不在家族的行程不得被終止")
     remove_tasks_like(f"{sb.oldwin_prefix()}*")
 
     # 改名行程的背景任務結束後叫得醒

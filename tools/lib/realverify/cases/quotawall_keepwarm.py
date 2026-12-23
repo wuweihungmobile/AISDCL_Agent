@@ -383,7 +383,7 @@ def _single_variant(ctx: CaseContext, at_target, wait_s: float) -> dict:
 def rv_qw09(ctx: CaseContext) -> None:
     """E2E-QW-09 前兩變體（真 keepwarm single，目標＝零點後 3 分）：(defer) 替身在目標時刻回 100％＋reset＝零點後 5 分 ⇒ `KEEPWARM_DEFER` 一行、
     痕跡 `keepwarm_defer`、在新 reset＋2 分才 `resume`；(500) 第二變體在目標時刻回 500 ⇒ 照原目標 `resume`、無 defer。
-    (c) 提前重置與 (e) 反例見 `quotawall_keepwarm_early`（兩支真行程＝主控重掛；參數照 29(c)′ 先例）。(d) park 變體與 (e) 末段「原目標 resume」未做（交卷說明）。"""
+    (c) 提前重置與 (e) 反例見 `quotawall_keepwarm_early`（兩支真行程＝主控重掛；參數照 29(c)′ 先例）。(d) park 變體與 (e) 末段「原目標 resume」見 RV-QW37。"""
     bad: list[str] = []
     new_reset = 300.0
     # 替身照 TCS 原文只給「目標時刻 100％＋reset＝零點後 5 分」，之後不換新窗（換窗會在 defer 輪觸發 S-19 提前重置，屬 (c) 的範圍；第 1 次真跑 362 秒即 early resume）

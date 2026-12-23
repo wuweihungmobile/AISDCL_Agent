@@ -128,7 +128,7 @@ def rv_qw11(ctx: CaseContext) -> None:
     """E2E-QW-11′ (a)：真 `sessionctl watch --poll-sec 2`。(a1) 讀數 65／reset＋150／AGENT_EST_PP=30（同 03′(c)）⇒ 事件前
     `QUOTAWALL_PLAN=stage=nodispatch`、事件文案＝判決行、末行 `action=NODISPATCH vid expires_at`、rc 0；(a2) 重掛同讀數 ⇒ 20 秒內不結束；
     (a3) 讀數 88、reset＋150（> 等待上限）⇒ 再觸發 `action=PARK`、處置列含 `park` 與 `keepwarm`；(a4) 另一沙盒（新閂鎖檔）
-    讀數 88、reset＋30（≤ 等待上限）⇒ `action=WAIT_RESET`、處置列含 `keepwarm` 不含 `park`；四者皆不含「快完成」。(b)(c) 照 §4（本包不含）。"""
+    讀數 88、reset＋30（≤ 等待上限）⇒ `action=WAIT_RESET`、處置列含 `keepwarm` 不含 `park`；四者皆不含「快完成」。(b)(c) 見 RV-QW38（`quotawall_watch_wall`）。"""
     bad: list[str] = []
     state: dict = {"axes": None}
     with _rig(ctx, state, EST_PP30) as rig:

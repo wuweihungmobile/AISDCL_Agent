@@ -9,6 +9,8 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,7 +27,8 @@ if str(_TOOLS) not in sys.path:
 from _bounded_wait import wait_for_exit, wait_until  # noqa: E402
 
 from lib.realverify import cases as rv_cases  # noqa: E402
-from lib.realverify import interactive, ledger, quota_preflight, runner, sched  # noqa: E402
+from lib.realverify import driver, interactive, ledger, quota_preflight, runner, sched  # noqa: E402
+from lib.realverify.cases import quotawall_census as qw_census  # noqa: E402
 from lib.realverify.cases import quotawall_plan as qw_plan  # noqa: E402
 from lib.realverify.driver import EnvMissing, _kill_tree  # noqa: E402
 from lib.realverify.sandbox import (  # noqa: E402
@@ -1072,6 +1075,79 @@ class QuotaPreflightTest(unittest.TestCase):
 
 def _qw_proc(out: str = "", err: str = "", rc: int = 0) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(["x"], rc, out, err)
+
+
+class QuotaWallFailureIsEnvTest(unittest.TestCase):
+    """AT-QW-95（REQ-QW-81）：撞牆型失敗判 env、真缺陷仍判 fail。WHY：反向寫成「rc≠0 一律 env」會
+    吞掉真缺陷；拿掉判斷則額度牆讓整批案例記假紅。經真 `driver.run_claude`＋`runner.run_case`。"""
+
+    WALL = "You've hit your session limit · resets 5pm (Asia/Taipei)"
+
+    def _status(self, *, rc=1, out=b"", halt=None, timeout=False, assertion=False) -> str:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            sb = mock.Mock(root=root, home=root, sid=SID, used_resume=False, procs=[])
+            sb.env.return_value = {}
+
+            def communicate(timeout=None, _state={"n": 0}):  # noqa: B006
+                _state["n"] += 1
+                if timeout_first and _state["n"] == 1:
+                    raise subprocess.TimeoutExpired("claude", timeout)
+                return out, b""
+
+            timeout_first = timeout
+            proc = mock.Mock(returncode=rc, communicate=communicate)
+
+            def case_fn(ctx):
+                got = driver.run_claude(sb, "x", since=1000.0)
+                ctx.check(got.rc == 0 and not assertion, f"rc={got.rc}")
+
+            if halt is not None:
+                marker = root / "traces" / "halt_x.json"
+                marker.parent.mkdir(parents=True)
+                marker.write_text("{}", encoding="utf-8")
+                os.utime(marker, (halt, halt))
+            with mock.patch.object(driver.subprocess, "Popen", return_value=proc), \
+                    mock.patch.object(driver, "find_claude", return_value="claude"), \
+                    mock.patch.object(driver, "_kill_tree"), \
+                    mock.patch.object(quota_preflight, "real_autosdd", lambda *p: root / "none"):
+                return runner.run_case(rv_cases.Case("RV-T-wall", "fake", case_fn, (), False,
+                                                     False)).status
+
+    def test_five_cells(self):
+        with self.subTest("①rc=-9＋撞額度字樣"):
+            self.assertEqual(self._status(rc=-9, out=self.WALL.encode()), "env")
+        with self.subTest("②rc=1、無字樣、halt 標記晚於開跑"):
+            self.assertEqual(self._status(halt=2000), "env")
+        with self.subTest("③rc=1、無字樣、halt 標記早於開跑"):
+            self.assertEqual(self._status(halt=500), "fail")
+        with self.subTest("④rc=0 但案例斷言失敗"):
+            self.assertEqual(self._status(rc=0, halt=2000, assertion=True), "fail")
+        with self.subTest("⑤逾時＋無字樣＋halt 標記晚於開跑"):
+            self.assertEqual(self._status(rc=0, timeout=True, halt=2000), "env")
+
+
+class QuotaWallCaseJudgementTest(unittest.TestCase):
+    """額度牆案例自己的判準（QA 2026-12-23 P1-1／P1-2）：判準寫錯會讓正確產品假紅或假綠。"""
+
+    def test_park_route_is_never_compared_in_lower_case(self):
+        """產品痕跡是大寫 `RESUME`／`FRESH`（`park.FIRE_*`）；小寫期望值＝必假紅。"""
+        lower = re.compile(r'route[^=\n]*[=!]=\s*\[?"(?:resume|fresh)"')
+        hits = [p.name for p in (_TOOLS / "lib" / "realverify" / "cases").glob("*.py")
+                if lower.search(p.read_text(encoding="utf-8"))]
+        self.assertEqual(hits, [])
+
+    def test_prd_append_only_allows_whole_annotations_and_nothing_else(self):
+        old = ["甲條：上限 25 萬。其後照舊。", "| 列 | 舊理由。 |", "丙"]
+        ok = ["甲條：上限 25 萬。【v2.1.43 加註】延伸到子代理；本註記原文不動。其後照舊。",
+              "新增的一行", "| 列 | 舊理由。〔OI-20261120-009、OI-20261120-003〕 |", "丙"]
+        self.assertEqual(qw_census._rewritten(old, ok), [])
+        for label, new in (("改字", ["甲條：上限 30 萬。其後照舊。", old[1], old[2]]),
+                           ("刪行", [old[0], old[2]]),
+                           ("插入非加註文字", ["甲條：上限 25 萬（已廢止）。其後照舊。", *old[1:]]),
+                           ("加註夾帶改字", ["甲條：上限 30 萬。【v2.1.43 加註】x", *old[1:]])):
+            with self.subTest(label):
+                self.assertTrue(qw_census._rewritten(old, new), label)
 
 
 class QuotawallPlanParseTest(unittest.TestCase):

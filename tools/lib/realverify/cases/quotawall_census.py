@@ -76,7 +76,8 @@ def rv_qw18(ctx: CaseContext) -> None:
     ctx.evidence(f"unittest rc={r.returncode} tail={tail!r}")
     ctx.check(r.returncode == 0, f"oldwin 測試 rc={r.returncode}：{tail}")
     fresh = path.read_bytes()[before:].decode("utf-8", errors="replace") if path.is_file() else ""
-    ctx.evidence(f"after_new_bytes={len(fresh.encode('utf-8'))}")
+    there = "檔案存在" if path.is_file() else "檔案不存在（無真痕跡可污染）"
+    ctx.evidence(f"after_new_bytes={len(fresh.encode('utf-8'))}；{there}")
     leaked = [w for w in (mark, tempfile.gettempdir(), "AutoSDD_RV_sbx", "sandbox", "沙盒") if w and w in fresh]
     ctx.check(not leaked, f"真痕跡檔新增段含測試殘跡：{leaked}")
     ev(ctx, "qw18_real_trace_clean", f"oldwin 測試 rc 0；真痕跡新增 {len(fresh.encode('utf-8'))} bytes 不含標記／tmp／沙盒字樣")
@@ -115,6 +116,33 @@ def _blob_lines(sha: str) -> list[str]:
     return r.stdout.decode("utf-8").split("\n")
 
 
+# Token PRD 既有條文只追加；行內追加僅限這兩種完整加註塊（舊字一字不動，新增整塊插入即可）：
+# 版本加註 `【vX.Y.Z 加註】…`（可帶前導句號）與未結項編號 `〔OI-…、OI-…〕`。
+_ANNOTATION = re.compile(r"。?【v\d+(?:\.\d+)+ 加註】[^|\n【】]*|〔OI-\d{8}-\d{3}(?:、OI-\d{8}-\d{3})*〕")
+
+
+def _only_annotated(old_line: str, new_line: str) -> bool:
+    """`new_line` 是否只由 `old_line` 插入完整加註塊而成（刪字、改字、插入非加註文字一律 False）。"""
+    ops = difflib.SequenceMatcher(None, old_line, new_line, autojunk=False).get_opcodes()
+    return all(t == "equal" or (t == "insert" and _ANNOTATION.fullmatch(new_line[j1:j2])) for t, _i1, _i2, j1, j2 in ops)
+
+
+def _rewritten(old: list[str], new: list[str]) -> list[int]:
+    """回被刪或被改寫的舊行號（1 起算）；只追加整行、或行內插入加註塊者不算。同序比對，不得重複使用新行。"""
+    bad: list[int] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag not in ("delete", "replace"):
+            continue
+        at = j1
+        for i in range(i1, i2):
+            hit = next((j for j in range(at, j2) if _only_annotated(old[i], new[j])), None)
+            if hit is None:
+                bad.append(i + 1)
+            else:
+                at = hit + 1
+    return bad
+
+
 # DES 附錄 A 七處的行首字面（A-5／A-6 兩處註記同為 `> 🔴 【v2.1.24 註記】`，依序各一）
 SEVEN_PLACES = (("A-1", "| **v2.1.24（"), ("A-2", "> 🔴 【v2.1.24 新增｜"), ("A-3", "> 🔴 【v2.1.24 新增】**R-4.5.7-4"),
                 ("A-4", "#### 4.5.11 "), ("A-5", "> 🔴 【v2.1.24 註記】"), ("A-6", "> 🔴 【v2.1.24 註記】"),
@@ -123,22 +151,22 @@ SEVEN_PLACES = (("A-1", "| **v2.1.24（"), ("A-2", "> 🔴 【v2.1.24 新增｜"
 
 @case("RV-QW21", "quotawall", refs=("E2E-QW-21",))
 def rv_qw21(ctx: CaseContext) -> None:
-    """E2E-QW-21：PRD 對修憲前 blob 只追加（每行同位元組、同相對次序）、新增含 DES 附錄 A 七處；三處連動註記存在；
-    AT-QW-61 原始碼掃描於實作 HEAD 真跑綠。"""
+    """E2E-QW-21：PRD 對修憲前 blob 只追加（舊字句一字不刪不改、同相對次序；行內只准插入完整加註塊）、
+    新增含 DES 附錄 A 七處；三處連動註記存在；AT-QW-61 原始碼掃描於實作 HEAD 真跑綠。"""
     bad: list[str] = []
     new = PRD.read_bytes().decode("utf-8").split("\n")
-    # ① 對 R217 收尾 blob：零刪除、同序
+    # ① 對 R217 收尾 blob：舊字句一字不刪不改（行內只准插入完整加註塊）、同序
     old_r217 = _blob_lines(R217_CLOSE_SHA)
-    dels = [(i1, i2) for t, i1, i2, _j1, _j2 in difflib.SequenceMatcher(None, old_r217, new, autojunk=False).get_opcodes() if t in ("delete", "replace")]
-    ctx.evidence(f"vs_{R217_CLOSE_SHA} old={len(old_r217)} new={len(new)} 刪改段={len(dels)}")
-    if dels:
-        bad.append(f"對 {R217_CLOSE_SHA} 有 {len(dels)} 段被刪改（首段原行 {dels[0][0] + 1}）")
-    # ② 對 DES 量測基準：刪改僅限 R217 三個 hunk（共 3 行），七處新增各在新檔中、舊檔中沒有、且依序
+    lost = _rewritten(old_r217, new)
+    ctx.evidence(f"vs_{R217_CLOSE_SHA} old={len(old_r217)} new={len(new)} 刪改行={len(lost)}")
+    if lost:
+        bad.append(f"對 {R217_CLOSE_SHA} 有 {len(lost)} 行舊條文被刪或改寫（原行號 {lost[:10]}）")
+    # ② 對 DES 量測基準：同一判準，七處新增各在新檔中、舊檔中沒有、且依序
     old = _blob_lines(BASELINE_SHA)
-    dels0 = [(i1, i2) for t, i1, i2, _j1, _j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes() if t in ("delete", "replace")]
-    ctx.evidence(f"vs_{BASELINE_SHA} old={len(old)} 刪改段={len(dels0)} 行數={sum(b - a for a, b in dels0)}")
-    if len(dels0) > 3 or sum(b - a for a, b in dels0) > 3:
-        bad.append(f"對 {BASELINE_SHA} 刪改超出 R217 三個 hunk：{dels0}")
+    lost0 = _rewritten(old, new)
+    ctx.evidence(f"vs_{BASELINE_SHA} old={len(old)} 刪改行={len(lost0)}")
+    if lost0:
+        bad.append(f"對 {BASELINE_SHA} 有 {len(lost0)} 行舊條文被刪或改寫（原行號 {lost0[:10]}）")
     pos = -1
     for name, prefix in SEVEN_PLACES:
         idx = next((i for i, ln in enumerate(new) if i > pos and ln.startswith(prefix)), -1)

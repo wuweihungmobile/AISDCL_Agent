@@ -148,7 +148,7 @@ def _measure(ctx: CaseContext, sb: Sandbox, tr, tag: str, pct: float, reset_min:
     action = line.split("=", 1)[1].split()[0] if line else ""
     ctx.evidence(f"{tag} pct={pct} reset={reset_min} rc={q.returncode}/{v.returncode} plan={plan.get('stage')} n_live={plan.get('n_live')} "
                  f"ping_pp={plan.get('ping_pp')} src={plan.get('ping_pp_src')} V={plan.get('V')} R={plan.get('R')} L={plan.get('L')} verdict={action}")
-    if plan.get("n_live") not in (str(expect_n), "?"):
+    if plan.get("n_live") != str(expect_n):  # `?`＝量不到 ⇒ N 沒有釘死，同判 ENV
         raise EnvMissing(f"{tag}：N 須釘死＝{expect_n}、實得 n_live={plan.get('n_live')}（機器上另有背景 claude -p 行程在跑）")
     return plan, action
 
@@ -174,6 +174,16 @@ def rv_qw31(ctx: CaseContext) -> None:
     p20, a20 = _measure(ctx, sb, tr, "t1220", 54, 200, 0)
     h20 = _pretool(sb, tr, "t1220", ctx)
     p07, a07 = _measure(ctx, sb, tr, "t0743", 64, 150, 0)
+    # 乾淨樣本下限（REQ-QW-74）：上面的 `[6.0]` 由離群閘兜住，單改 `MIN_CLEAN_SAMPLES` 抓不到；
+    # 另寫不離群（2×縮放值）的樣本：2 筆 ⇒ 不得採用；3 筆 ⇒ 要採用（正控，證明樣本本身合格）
+    scaled = float(p20.get("ping_pp") or 0)
+    _seed_ledger(sb, (round(scaled * 2, 3),) * 2)
+    two, _a2 = _measure(ctx, sb, tr, "two_clean", 54, 200, 0)
+    _seed_ledger(sb, (round(scaled * 2, 3),) * 3)
+    three, _a3 = _measure(ctx, sb, tr, "three_clean", 54, 200, 0)
+    for name, p, want in (("12:16", p16, "scaled"), ("12:20", p20, "scaled"), ("2 筆乾淨", two, "scaled"), ("3 筆乾淨", three, "measured")):
+        if p.get("ping_pp_src") != want:
+            bad.append(f"{name} 的 ping_pp 來源期望 {want}、實得 {p.get('ping_pp_src')!r}（ping_pp={p.get('ping_pp')}）")
     if p16.get("stage") == "close":
         bad.append(f"12:16 stage 不得是 close：{p16}")
     if a16 not in ("CONTINUE", "NODISPATCH"):
@@ -190,7 +200,7 @@ def rv_qw31(ctx: CaseContext) -> None:
         if h["guard_rc"] != 0:
             bad.append(f"{name} sessionctl_guard 期望 rc 0、實得 {h['guard_rc']} {h['guard_err'][:200]!r}")
     ctx.check(not bad, f"{len(bad)} 項與 TCS E2E-QW-31′ 期望不符：\n" + "\n".join(bad))
-    ev(ctx, "qw31_replay", f"12:16={p16.get('stage')}/{a16}、12:20={p20.get('stage')}/{a20}、07:43={p07.get('stage')}/{a07}；污染帳 [6.0] 未被採用（src={p20.get('ping_pp_src')}）")
+    ev(ctx, "qw31_replay", f"12:16={p16.get('stage')}/{a16}、12:20={p20.get('stage')}/{a20}、07:43={p07.get('stage')}/{a07}；污染帳 [6.0] 未被採用、2 筆乾淨不採用、3 筆才採用（src={p20.get('ping_pp_src')}／{two.get('ping_pp_src')}／{three.get('ping_pp_src')}）")
 
 
 def _claude_standin(sb: Sandbox) -> subprocess.Popen:
