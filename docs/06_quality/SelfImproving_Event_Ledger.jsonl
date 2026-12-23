@@ -324,3 +324,4 @@
 {"seq":324,"t":"2026-12-22T21:07:42+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-22T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:07 落在黑窗 ['21:00-01:30']"}
 {"seq":325,"t":"2026-12-23T01:30:03+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-22T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=CONTINUE acct=none win=none wk=none cap=2 measured_at=none expires_at=2026-12-23T01:33:02+08:00 vid=bf"}
 {"seq":326,"t":"2026-12-23T02:00:11+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-22T21:00:00+08:00","reason":"other-driver","detail":"近 30 分鐘內有對話記錄"}
+{"seq":327,"t":"2026-12-23T07:00:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-22T21:00:00+08:00","reason":"run-open","detail":"已有未關運轉 RUN-SI-023"}
