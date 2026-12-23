@@ -690,7 +690,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 
 **判準（住處）**
 
-- 載具 `.github/workflows/ci-red-guard.yml`（事件驅動、排程備援；REQ-AP-CI-34～39，2026-12-23 改寫）：`workflow_run`（main，**含成功**，只擋 `skipped` 與 fork）＋每小時 `schedule`（備援）＋`workflow_dispatch`；`guard` job 單一 concurrency 組；權限 `contents: read`／`actions: write`／`issues: write`／`checks: read`。`ci_wait --cloud-guard`（`ciwait/cloudguard.py`）。
+- 載具 `.github/workflows/ci-red-guard.yml`（事件驅動、排程備援；REQ-AP-CI-34～39，2026-12-23 改寫）：`workflow_run`（main，**含成功**，只擋 `skipped` 與 fork）＋每小時 `schedule`（備援）＋`workflow_dispatch`；`guard` job 單一 concurrency 組；權限 `contents: read`／`actions: write`／`issues: write`／`checks: read`。`ci_wait --cloud-guard`（`ciwait/cloudguard.py`）。<!-- baseline-ok: 改寫日期與 GitHub 結論值 skipped，非 pytest 基線 -->
 - **成功事件**：修復轉綠即時收尾。觸發是成功且沒有開著的 Issue、沒有未證明修復的紅、沒有重跑在途 ⇒ 快速結束（只留偶發登記）。三條件缺一不可：GitHub 併發組只留一個 pending，後到的成功事件會取消等待中的失敗事件那一趟（docs.github.com control-workflow-concurrency），只看「有沒有 Issue」會把那支紅丟掉。
 - **自己接續**：有重跑在途或退避等待時，守護寫 `next_wait_sec`／`relay_hop` 到 `GITHUB_OUTPUT`，第二個 job `relay`（獨立併發組 `ci-red-guard-relay`、`cancel-in-progress: true`）睡到點後以 `GITHUB_TOKEN` 做 `workflow_dispatch` 自派（`workflow_dispatch`／`repository_dispatch` 不受 GITHUB_TOKEN 遞迴限制：docs.github.com/en/actions/concepts/security/github_token）。下一次＝退避到點／在途回看／紅滿 2 小時三者最早者。有界：單段 `RELAY_MIN_SEC`～`RELAY_MAX_SEC`（10～120 分）、鏈長 `RELAY_MAX_HOPS`、紅齡滿 24 小時（`backoff.HORIZON_HOURS`）即不再接續。
 - **2 小時必有 Issue**：任何未證明修復的紅滿 `OVERDUE_HOURS`＝2（自 run 建立起）一律建／留 Issue，不論有無 owner；重跑在途者（前一 attempt 非全綠）同樣列入。建立、重開或新增無主紅時 assign `github.repository_owner`（失敗只警示）。
