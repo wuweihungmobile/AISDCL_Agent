@@ -344,27 +344,36 @@ def rv_w4(ctx: CaseContext) -> None:
 
 @case("RV-W7", "sessionctl_watch", refs=("OI-20261209-014", "OI-20261217-017"))
 def rv_w7(ctx: CaseContext) -> None:
-    """出廠門檻（不帶 --ctx-max）＋剛好 70 萬上下文的合成子代理逐字稿 ⇒ budget（rc 0）。
+    """出廠門檻（不帶 --ctx-max）：剛好 70 萬的合成子代理 ⇒ budget（rc 0）；
+    少 1 個 token（699,999）⇒ 仍在盯、無任何判決（擋門檻被下修回舊固定線）。
 
-    OI-20261217-017：20 萬固定線退役，出廠＝品質硬線 700,000（原 OI-20261209-014 的 30 萬案改值；
-    「30 萬不判 budget」的反轉案由 CT-2 的 E2E-CT-01／02 承接）。真 `sessionctl.py watch` 子行程
-    讀合成逐字稿（不需 claude；不改被測物）。"""
+    OI-20261217-017：20 萬固定線退役，出廠＝品質硬線 700,000（原 OI-20261209-014
+    的 30 萬案改值）。真 `sessionctl.py watch` 子行程讀合成逐字稿（不需 claude）。"""
     sb = ctx.sandbox()
     tmp = Path(tempfile.mkdtemp(prefix="AutoSDD_RV_watch_ctx_"))
     try:
         sub = tmp / "slug" / sb.sid / "subagents"
         sub.mkdir(parents=True)
-        now = datetime.now().astimezone().isoformat()
-        use = {"input_tokens": 1, "cache_read_input_tokens": 699_999, "cache_creation_input_tokens": 0, "output_tokens": 5}  # noqa: E501
-        rec = {"type": "assistant", "timestamp": now, "message": {"id": "rv-w7", "stop_reason": "tool_use", "usage": use}}  # noqa: E501
-        (sub / "agent-rvw7.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
-        (sub / "agent-rvw7.meta.json").write_text(json.dumps({"agentType": "general-purpose", "description": "rv ctx"}), encoding="utf-8")  # noqa: E501
-        got = _watch(sb, "--projects-dir", str(tmp), "--stall-min", "20", "--poll-sec", "1", timeout_s=60)  # noqa: E501
+
+        def seed(total: int) -> None:
+            use = {"input_tokens": 1, "cache_read_input_tokens": total - 1, "cache_creation_input_tokens": 0, "output_tokens": 5}  # noqa: E501
+            rec = {"type": "assistant", "timestamp": datetime.now().astimezone().isoformat(),
+                   "message": {"id": "rv-w7", "stop_reason": "tool_use", "usage": use}}
+            (sub / "agent-rvw7.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+            (sub / "agent-rvw7.meta.json").write_text(json.dumps({"agentType": "general-purpose", "description": "rv ctx"}), encoding="utf-8")  # noqa: E501
+
+        args = ("--projects-dir", str(tmp), "--stall-min", "20", "--poll-sec", "1")
+        seed(700_000)
+        got = _watch(sb, *args, timeout_s=60)
         last = _check_verdict(ctx, got, "budget", "RV-W7")
         ctx.check("700,000" in got[1], "budget 明細沒有 70 萬 token 數")
+        seed(699_999)
+        rc, text, verdict = _watch(sb, *args, timeout_s=20)
+        ctx.check(rc == -9 and verdict == "",
+                  f"699,999 不該有任何判決（watch 應仍在盯）：rc={rc} {verdict!r} {text[-300:]!r}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    ctx.evidence(f"RV-W7 {last}（出廠硬線、700k 合成子代理）")
+    ctx.evidence(f"RV-W7 {last}（出廠硬線、700k 合成子代理）；699,999 盯 20s 無判決")
 
 
 @case("RV-W5", "sessionctl_watch")

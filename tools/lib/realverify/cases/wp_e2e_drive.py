@@ -345,6 +345,15 @@ def rv_wp05(ctx: CaseContext) -> None:
 rv_wp05.CARRIER, rv_wp05.ASSERTS = "S＋R", ("close_has_metrics",)
 
 
+def _stop_gate_reason(sb) -> str:
+    """真完成閘（`gate.load_state`＋`stop_verdict`）對沙盒根的推回理由；另起行程＋`sb.env()`，排程快取不落真家目錄。"""
+    code = ("import sys; from pathlib import Path; sys.path[:0] = sys.argv[1:3]; from lib.openitems import gate; "
+            "print(gate.stop_verdict(gate.load_state(Path(sys.argv[3])), {}, env={}, evidence=True))")
+    r = subprocess.run([PY, "-X", "utf8", "-c", code, str(REPO / "tools"), str(REPO / "tools" / "lib"), str(sb.root)], cwd=str(sb.root), env=sb.env(),
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=_NOWIN)
+    return r.stdout if r.returncode == 0 else f"gate rc={r.returncode} {r.stderr[-300:]}"
+
+
 @case("RV-WP46", "workprogress", lease_minutes=30, refs=("E2E-WP-46", "REQ-WP-03", "REQ-WP-08", "REQ-WP-103", "REQ-WP-104"), sched=True)
 def rv_wp46(ctx: CaseContext) -> None:
     """E2E-WP-46 外層案例：真排程觸發 run-driver（check＝夾具 RV-OI1）；`start` 一落立即 `taskkill /T /F` 殺驅動器行程樹（等同關機）⇒
@@ -368,7 +377,9 @@ def rv_wp46(ctx: CaseContext) -> None:
         ctx.check(last["ev"] == "start", f"殺後帳本末列應為 start（驅動器沒機會寫 attempt）：{last['ev']}")
         lst = oi(sb, "list", "--verify").stdout
         ctx.check("undriven(run_died)" in lst and item in lst, f"殺後 list 應立即判 undriven(run_died)：{lst[-400:]}")
-        ev(ctx, "run_died_detected", f"taskkill /T /F pid={pid} 後 list 判 undriven(run_died)、帳本末列 start（{item}）")
+        reason = _stop_gate_reason(sb)
+        ctx.check(item in reason, f"殺後完成閘（Stop 推回）應列出 {item}：{reason[-400:]!r}")
+        ev(ctx, "run_died_detected", f"taskkill /T /F pid={pid} 後 list 判 undriven(run_died)、帳本末列 start、完成閘列出該列（{item}）")
     finally:
         left = _disarm_prefix(prefix)
     ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
