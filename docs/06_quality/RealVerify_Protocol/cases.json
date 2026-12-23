@@ -338,6 +338,8 @@
     "RV-CT08": {"family": "ctxthreshold", "refs": ["E2E-CT-08", "REQ-CT-06", "REQ-CT-13"], "wp": "OI-20261217-017"},
     "RV-CT09": {"family": "ctxthreshold", "refs": ["E2E-CT-09", "REQ-CT-01", "REQ-CT-02", "REQ-CT-10", "REQ-CT-12"], "wp": "OI-20261217-017"},
     "RV-CT10": {"family": "ctxthreshold", "refs": ["E2E-CT-10", "REQ-CT-09"], "wp": "OI-20261217-017"},
+    "RV-CT11": {"family": "ctxthreshold", "refs": ["E2E-CT-11", "REQ-SS-12"], "wp": "OI-20261217-017"},
+    "RV-CT12": {"family": "ctxthreshold", "refs": ["E2E-CT-12", "REQ-CT-04"], "wp": "OI-20261217-017"},
     "RV-SE17": {"family": "sideeffect", "refs": ["E2E-SE-17", "REQ-SE-16", "REQ-SE-17", "REQ-SE-25"], "wp": "R218-B-S6"}
   }
 }

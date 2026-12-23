@@ -71,7 +71,7 @@
     {"id": "C09", "prd": "REQ-SS-09", "class": "normal", "e2e": ["RV-KW3", "RV-KW4"], "why": "watch quota 閂鎖"},
     {"id": "C10", "prd": "REQ-SS-10", "class": "normal", "e2e": ["RV-LW1"], "why": "runlong"},
     {"id": "C11", "prd": "REQ-SS-11", "class": "normal", "e2e": ["RV-LW1"], "why": "waitfor"},
-    {"id": "C12", "prd": "REQ-SS-12", "class": "normal", "e2e": ["RV-LW2", "RV-LW4"], "why": "長前景閘（子代理 timeout 擋）"},
+    {"id": "C12", "prd": "REQ-SS-12", "class": "normal", "e2e": ["RV-LW2", "RV-LW4", "RV-CT11"], "why": "長前景閘（子代理 timeout 擋）"},
     {"id": "C13", "prd": "REQ-SS-13", "class": "normal", "e2e": ["RV-CM1", "RV-C1"], "why": "封存閘 HARD"},
     {"id": "C14", "prd": "REQ-SS-14", "class": "decision_retired", "e2e": [], "why": "hold 戳記：同日裁決整個不實作（SessionSwitch_CostModel_Design.md:308 D-2）"},
     {"id": "C15", "prd": "REQ-SS-15", "class": "normal", "e2e": ["RV-CM2"], "why": "收斂閘 HARD 擋派工"},
