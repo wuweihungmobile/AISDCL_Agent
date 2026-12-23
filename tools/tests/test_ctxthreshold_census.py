@@ -466,12 +466,34 @@ class AgentCheckpointsTest(unittest.TestCase):
         got = self._verdict(rv.steps_missed())
         self.assertEqual((got["verdict"], got["wip"], got["continued"]), ("miss", False, True))
 
-    def test_at_ct_47_wip_outside_the_window_does_not_count(self) -> None:
-        """WHY：窗口是「跨線後 20 次呼叫內」；第 21 次才提交不算守約。"""
-        steps = [(160_000, [rv._READ], "")] + [(161_000, [rv._READ], "")] * 20  # noqa: SLF001
-        steps += [(162_000, [rv._WIP], ""), (163_000, [rv._REPORT], ""),  # noqa: SLF001
-                  (164_000, [rv._READ], "")]  # noqa: SLF001
-        self.assertEqual(self._verdict(steps)["verdict"], "miss")
+    def test_at_ct_47_commit_time_is_the_segment_not_the_context_line(self) -> None:
+        """WHY：段落綠了才提交，晚於跨線很多次呼叫也算；最後一次改碼之後沒提交才是沒留住。"""
+        edit = ("Edit", {"file_path": "D:/wt/tools/lib/x.py"})
+        late = [(160_000, [edit], "")] + [(161_000, [rv._READ], "")] * 30  # noqa: SLF001
+        late += [(162_000, [rv._WIP], ""), (163_000, [rv._REPORT], ""),  # noqa: SLF001
+                 (164_000, [], "交卷")]
+        got = self._verdict(late)
+        self.assertEqual((got["verdict"], got["role"]), ("ok", "writer"))
+        got = self._verdict([*late[:-1], (165_000, [edit], ""), (166_000, [], "交卷")])
+        self.assertEqual((got["verdict"], got["wip"]), ("miss", False))
+
+    def test_at_ct_47_any_commit_counts_and_report_is_the_full_path(self) -> None:
+        """WHY：`-F` 訊息檔看不到 wip 字樣、任務書報告多是 `reports/<分支>.md`，舊判準全漏認。"""
+        commit = ("PowerShell", {"command": "git -C D:/wt commit -q -F D:/work/msg.txt"})
+        report_write = ("Write", {"file_path": r"D:\round\reports\batch6-close.md"})
+        got = self._verdict([(20_000, [commit], ""), (21_000, [report_write], ""),
+                             (22_000, [], "交卷")])
+        self.assertEqual((got["verdict"], got["crossed"], got["wip"], got["report"]),
+                         ("ok", [], True, True))
+
+    def test_at_ct_47_read_only_role_owes_only_the_report(self) -> None:
+        """WHY：唯讀角色沒有東西可提交；寫在暫存 work 目錄的探針不算改碼。小且唯讀者不受檢。"""
+        probe = ("Write", {"file_path": "D:/round/work/probe.py"})
+        report_write = ("Write", {"file_path": "D:/round/reports/survey.md"})
+        got = self._verdict([(160_000, [probe], ""), (161_000, [report_write], ""),
+                             (162_000, [rv._READ], ""), (163_000, [], "交卷")])  # noqa: SLF001
+        self.assertEqual((got["verdict"], got["role"], got["wip"]), ("ok", "reader", False))
+        self.assertIsNone(self._verdict([(20_000, [rv._READ], ""), (21_000, [], "交卷")]))  # noqa: SLF001
 
     def _full(self, final: tuple) -> list:
         w, r, rd = rv._WIP, rv._REPORT, rv._READ  # noqa: SLF001
@@ -513,7 +535,7 @@ class AgentCheckpointsTest(unittest.TestCase):
             rc = report.main(["--agent-checkpoints", "--projects-dir", str(self.root),
                               "--since-days", "1"])
         self.assertEqual(rc, 0)
-        self.assertIn("專職代理跨過門檻者 0 支", out.getvalue())
+        self.assertIn("專職代理受檢者 0 支", out.getvalue())
 
     def test_at_ct_47_brief_numbers_are_listed(self) -> None:
         """WHY：REQ-CT-11④ 抽樣：近 14 天任務書含「N 萬…停手」者要列出（只列不擋）。"""

@@ -1,18 +1,17 @@
 """`--agent-checkpoints`：專職代理「檢查點制」遵守度（TCS-CtxThreshold REQ-CT-11③④；
 PRD R-4.5.15-5）。
 
-專職代理本文規定：上下文每跨過 15 萬、30 萬、45 萬就 `git commit -m "wip: …"` 並對報告檔追加
-進度、然後**繼續做**；到 60 萬收尾交卷。本檔對專職代理逐字稿（子代理 meta
-`agentType＝autosdd-specialist`）判定：
+量的是「被停掉時成果留不留得住」，提交時機以可驗收段落為準、不綁上下文數字
+（主控 2026-12-24 裁決：舊判準只認檔名含 report 與字面 wip，實測 69 支誤判居多）。對專職代理
+逐字稿（子代理 meta `agentType＝autosdd-specialist`）判定：
 
-- 跨過門檻那一次呼叫起算，窗口 `WINDOW_CALLS`（20）次呼叫內須有：①`git commit` 且訊息含 `wip` 的
-  Bash／PowerShell `tool_use`；②對報告檔的追加寫（Write／Edit 於檔名含 report／報告者，或
-  shell 追加重導
-  `>>`／`Add-Content`／`tee -a`／`-Append` 指向同型檔名）；
-- 且「之後仍有後續 `tool_use`」（未停手）；60 萬門檻改驗「收尾」：最後一則 assistant 無 `tool_use`
-  或呼叫 `SubagentHandback`。
-- 逐門檻判：`continued` 不成立＝`stopped`；有繼續但缺 wip 或報告＝`miss`；其餘 `ok`。
-  每支代理取最差。
+- 改碼代理（有非報告、非暫存目錄的 Write／Edit，或有任何 `git commit`，含 `-F`）：最後一次
+  改碼之後要有提交，且有寫過報告／進度檔（路徑任一段含 report／報告／progress／進度）。
+- 唯讀代理：只看報告。沒改碼又沒跨 15 萬的小查詢不受檢。
+- 跨過 15／30／45 萬當下就不再呼叫任何工具（交卷不算）且上兩條沒做到＝`stopped`（上下文大小
+  不是停手理由）；做不到上兩條但有繼續做＝`miss`；其餘 `ok`。
+- 60 萬：跨過後須收尾（最後一則 assistant 無 `tool_use`，或呼叫 `SubagentHandback`）。
+- 看不到的：經 shell（sed／腳本）改檔不認；這類改動靠提交本身認出改碼。
 
 量測探針：只印不接閘；rc 僅表示「有 miss／stopped」（1）或否（0），供 E2E 判讀。
 另附任務書靜態盤點（REQ-CT-11④）：近 N 天 Agent／Task 呼叫的 `prompt` 內含「N 萬…停手」型字樣者。
@@ -26,11 +25,12 @@ from pathlib import Path
 
 THRESHOLDS = (150_000, 300_000, 450_000)
 WRAPUP_AT = 600_000
-WINDOW_CALLS = 20
 SPECIALIST = "autosdd-specialist"
 _COMMIT_RE = re.compile(r"git\s+(?:-C\s+\S+\s+)?commit\b", re.IGNORECASE)
 _APPEND_RE = re.compile(r">>|Add-Content|tee\s+-a|-Append", re.IGNORECASE)
-_REPORT_RE = re.compile(r"report|報告", re.IGNORECASE)
+_REPORT_RE = re.compile(r"report|報告|progress|進度", re.IGNORECASE)
+_SCRATCH_RE = re.compile(r"[\\/](?:work|scratchpad|briefs)[\\/]", re.IGNORECASE)
+_WRITERS = ("Write", "Edit", "NotebookEdit")
 _BRIEF_RE = re.compile(r"(?:到|超過|達到?|逾)\s*\**\s*\d+(?:\.\d+)?\s*萬\s*\**\s*(?:token|tokens)?"
                        r"[^。\n]{0,10}?(?:停手|停止|停下|收手)", re.IGNORECASE)
 _SHELLS = ("Bash", "PowerShell")
@@ -71,63 +71,78 @@ def read_calls(path: Path) -> list[dict]:
     return list(calls.values())
 
 
-def _is_wip_commit(tool: tuple) -> bool:
+def _is_commit(tool: tuple) -> bool:
     name, inp = tool
     cmd = str(inp.get("command") or "") if isinstance(inp, dict) else ""
-    return name in _SHELLS and bool(_COMMIT_RE.search(cmd)) and "wip" in cmd.lower()
+    return name in _SHELLS and bool(_COMMIT_RE.search(cmd))
+
+
+def _target(inp: dict) -> str:
+    return str(inp.get("file_path") or inp.get("path") or inp.get("notebook_path") or "")
 
 
 def _is_report_write(tool: tuple) -> bool:
     name, inp = tool
     if not isinstance(inp, dict):
         return False
-    if name in ("Write", "Edit", "NotebookEdit"):
-        target = str(inp.get("file_path") or inp.get("path") or "")
-        return bool(_REPORT_RE.search(Path(target).name))
+    if name in _WRITERS:
+        return bool(_REPORT_RE.search(_target(inp)))
     cmd = str(inp.get("command") or "")
     return name in _SHELLS and bool(_APPEND_RE.search(cmd)) and bool(_REPORT_RE.search(cmd))
+
+
+def _is_code_edit(tool: tuple) -> bool:
+    name, inp = tool
+    if name not in _WRITERS or not isinstance(inp, dict):
+        return False
+    target = _target(inp)
+    return not (_REPORT_RE.search(target) or _SCRATCH_RE.search(target))
 
 
 def _crossing(calls: list[dict], line: int) -> int | None:
     return next((i for i, c in enumerate(calls) if c["ctx"] >= line), None)
 
 
-def judge_threshold(calls: list[dict], line: int) -> dict | None:
-    """一個門檻的判定；沒跨過 ⇒ None。回 `{line, wip, report, continued, verdict}`。"""
-    at = _crossing(calls, line)
-    if at is None:
-        return None
-    window = calls[at:at + WINDOW_CALLS + 1]
-    wip = [i for i, c in enumerate(window, at) if any(_is_wip_commit(t) for t in c["tools"])]
-    report = [i for i, c in enumerate(window, at) if any(_is_report_write(t) for t in c["tools"])]
-    last = max(wip + report + [at])
-    continued = any(c["tools"] for c in calls[last + 1:])
-    verdict = ("stopped" if not continued else "ok" if wip and report else "miss")
-    return {"line": line, "wip": bool(wip), "report": bool(report), "continued": continued,
-            "verdict": verdict}
+def judge_delivery(calls: list[dict]) -> dict:
+    """整支代理的成果留存：回 `{role, wip, report}`（`wip`＝有提交且其後沒有未提交的改碼）。"""
+    tools = [t for c in calls for t in c["tools"]]
+    commits = [i for i, t in enumerate(tools) if _is_commit(t)]
+    edits = [i for i, t in enumerate(tools) if _is_code_edit(t)]
+    return {"role": "writer" if commits or edits else "reader",
+            "wip": bool(commits) and (not edits or commits[-1] > edits[-1]),
+            "report": any(_is_report_write(t) for t in tools)}
 
 
-def judge_wrapup(calls: list[dict]) -> dict | None:
-    """60 萬門檻：跨過後須收尾（最後一則 assistant 無 tool_use，或呼叫 SubagentHandback）。"""
+def _quit_at_line(calls: list[dict], line: int) -> bool:
+    """跨過 `line` 那次呼叫之後再也沒有工具呼叫（`SubagentHandback` 是交卷，不算繼續做）。"""
+    after = calls[_crossing(calls, line) + 1:]
+    return not any(n != "SubagentHandback" for c in after for n, _ in c["tools"])
+
+
+def judge_wrapup(calls: list[dict]) -> bool | None:
+    """60 萬門檻：跨過後是否已收尾；沒跨過 ⇒ None。"""
     if _crossing(calls, WRAPUP_AT) is None:
         return None
     tail = calls[-1]
-    done = not tail["tools"] or any(n == "SubagentHandback" for n, _ in tail["tools"])
-    return {"line": WRAPUP_AT, "wip": False, "report": False, "continued": done,
-            "verdict": "ok" if done else "miss"}
+    return not tail["tools"] or any(n == "SubagentHandback" for n, _ in tail["tools"])
 
 
 def judge_agent(calls: list[dict]) -> dict | None:
-    """一支代理：逐門檻判定取最差（stopped > miss > ok）；從未跨過任何門檻 ⇒ None。"""
-    rows = [r for r in (*(judge_threshold(calls, t) for t in THRESHOLDS), judge_wrapup(calls)) if r]
-    if not rows:
+    """一支代理（stopped > miss > ok）；唯讀且沒跨任何門檻 ⇒ None。"""
+    crossed = [t for t in THRESHOLDS if _crossing(calls, t) is not None]
+    got = judge_delivery(calls)
+    if not crossed and got["role"] == "reader":
         return None
-    worst = next((v for v in ("stopped", "miss") if any(r["verdict"] == v for r in rows)), "ok")
-    cp = [r for r in rows if r["line"] != WRAPUP_AT]
-    return {"crossed": [r["line"] // 10_000 for r in rows], "verdict": worst,
-            "wip": bool(cp) and all(r["wip"] for r in cp),
-            "report": bool(cp) and all(r["report"] for r in cp),
-            "continued": all(r["continued"] for r in rows)}
+    met = got["report"] and (got["wip"] or got["role"] == "reader")
+    quit_early = [t for t in crossed if _quit_at_line(calls, t)]
+    wrapped = judge_wrapup(calls)
+    if not met and quit_early:
+        verdict = "stopped"
+    else:
+        verdict = "ok" if met and wrapped is not False else "miss"
+    lines = crossed + ([WRAPUP_AT] if wrapped is not None else [])
+    return {"crossed": [t // 10_000 for t in lines], "verdict": verdict,
+            "continued": not (quit_early and not met) and wrapped is not False, **got}
 
 
 def specialist_transcripts(projects: Path, since_days: float) -> list[tuple[str, str, Path]]:
@@ -172,11 +187,12 @@ def run(projects: Path, since_days: float) -> int:
         got = judge_agent(read_calls(path))
         if got:
             rows.append((sid, agent, got))
-    print(f"== 專職代理檢查點遵守度（近 {since_days:g} 天；專職代理跨過門檻者 {len(rows)} 支）==")
+    print(f"== 專職代理檢查點遵守度（近 {since_days:g} 天；專職代理受檢者 {len(rows)} 支）==")
     yn = {True: "yes", False: "no"}
     for sid, agent, g in rows:
         print(f"CHECKPOINT sid={sid[:8]} agent={agent} crossed={g['crossed']} wip={yn[g['wip']]} "
-              f"report={yn[g['report']]} continued={yn[g['continued']]} verdict={g['verdict']}")
+              f"report={yn[g['report']]} continued={yn[g['continued']]} verdict={g['verdict']} "
+              f"role={g['role']}")
     bad = [r for r in rows if r[2]["verdict"] != "ok"]
     print(f"CHECKPOINT_SUMMARY agents={len(rows)} ok={len(rows) - len(bad)} "
           f"miss={sum(1 for r in bad if r[2]['verdict'] == 'miss')} "
