@@ -23,6 +23,7 @@ from .. import fakeclaude, leases
 from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox, projects_dir, slug_of
 from . import CaseContext, case
+from .autoswitch_hand import qw_schema  # 套件邊界：經存量檔間接取用
 from .sessionctl_park import PY, get_task, install_tools, run, write_park_grade_quota
 from .sideeffect_lib import (
     NOWIN,
@@ -168,7 +169,7 @@ def rv_se09(ctx: CaseContext) -> None:
     args_c = (get_task(lc) or {}).get("arguments", "")
     ctx.check("AUTOSDD_DESKTOP_NOTIFY" not in args_c and "AUTOSDD_SENTINEL_OFF" not in args_c, f"(c) Arguments 不該含通知／哨兵鍵（不合法值不轉送）：{args_c[:400]}")
     ctx.check(_action_shape(args_c, c) == _action_shape(args_a, a), f"(c) 引數應與 (a) 去掉兩個開關後逐字相同：a={_action_shape(args_a, a)[:400]} c={_action_shape(args_c, c)[:400]}")
-    ctx.check((marker_of(c) or {}).get("desktop_notify") == "1", f"(c) 標記 desktop_notify 應為登記行程原值 1：{marker_of(c)}")
+    ctx.check((marker_of(c) or {}).get(qw_schema.MK_DESKTOP_NOTIFY) == "1", f"(c) 標記 desktop_notify 應為登記行程原值 1：{marker_of(c)}")
     # 到點＝排程器自報的 NextRunTime（R218 Q3 起＝`--at`＋備援寬限），不是 `--at` 本身；取三支最晚者再＋75s
     fires = [datetime.fromisoformat(t["next_run_time"]) for t in (get_task(x) for x in (la, lb, lc)) if t and t.get("next_run_time")]
     ctx.check(len(fires) == 3, f"三支 park 工作都應有 NextRunTime：{fires}")

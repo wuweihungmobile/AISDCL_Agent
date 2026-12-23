@@ -14,7 +14,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from lib.sessionctl import qw_schema
+from lib.sessionctl import (  # noqa: F401 — watch_wake 供 quotawall_watch_wall 取用
+    qw_schema,
+    watch_wake,
+)
 
 from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox
