@@ -84,6 +84,7 @@ class Policy:
     backoff_minutes: tuple[int, ...] = (15, 30, 60, 120, 720)   # 末值重複使用
     reroute_after: int = 2
     macos_workflows: tuple[str, ...] = ("macos-compat-ci",)
+    delete_ephemeral: bool = False   # 刪除 GitHub run 紀錄須掌舵者開啟（REQ-AP-CI-45）
 
 
 @dataclass(frozen=True)

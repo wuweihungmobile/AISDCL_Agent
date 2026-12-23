@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import board as board_mod
-from .ghio import Runner, parse_ts, trusted_bodies
+from .ghio import Runner, default_runner, parse_ts, trusted_bodies
 from .model import Board, Item, Policy, ReadError, State
 
 WALL_MARGIN = timedelta(minutes=10)
@@ -79,30 +79,83 @@ class TreeNotStopped(RuntimeError):
 
 # ---------------------------------------------------------------- 預設接縫
 def interactive_state(root: Path, now: datetime, projects_dir: Path | None = None,
-                      ignore: Callable[[dict], bool] | None = None) -> str:
-    """互動視窗＝逐字稿有真人提示（`claude -p` 沒有）；「真實工作」＝近 2 小時內有真人提示，或
-    主控做過非唯讀、非監督的工具呼叫。判準看記錄時間戳；mtime 只用來略過不可能有新記錄的舊檔。"""
-    from lib import platform_utils, transcript_activity  # noqa: PLC0415
+                      ignore: Callable[[dict], bool] | None = None, *,
+                      projects_root: Path | None = None, run: Runner = default_runner) -> str:
+    """有沒有人在工作：`""`＝沒有｜`interactive_active`｜`activity_unknown`（量不到，不起窗）。
 
-    slug = re.sub(r"[^A-Za-z0-9]", "-", str(Path(root).resolve()))
-    base = projects_dir or platform_utils.claude_home() / "projects" / slug
+    互動視窗＝逐字稿有真人提示（`claude -p` 沒有）；「真實工作」＝近 2 小時內有真人提示、主控做過
+    非唯讀非監督的工具呼叫，或它的子代理有任何對話記錄（主控等子代理時自己不寫東西）。判準看記錄
+    時間戳；mtime 只用來略過不可能有新記錄的舊檔。範圍＝本 repo 全部 worktree 與其子目錄。"""
     cutoff = now - timedelta(hours=IDLE_HOURS)
     try:
-        if not base.is_dir():
+        dirs = [projects_dir] if projects_dir else _project_dirs(root, projects_root, run)
+        if not dirs or not all(d.is_dir() for d in dirs):
             return "activity_unknown"
-        for path in base.glob("*.jsonl"):
-            if path.stat().st_mtime < cutoff.timestamp():
-                continue
-            prompts = transcript_activity.all_human_prompts(path)
-            if not prompts:
-                continue
-            stamps = (parse_ts(p["at"]) for p in prompts)
-            asked = any(s is not None and s >= cutoff for s in stamps)
-            if asked or transcript_activity.worked_since(path, cutoff.isoformat(), ignore=ignore):
+        for base in dirs:
+            if _session_active(base, cutoff, ignore) or _subagent_active(base, cutoff):
                 return "interactive_active"
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         return "activity_unknown"
     return ""
+
+
+def _project_dirs(root: Path, projects_root: Path | None, run: Runner) -> list[Path]:
+    """本 repo 全部 worktree（含其子目錄開的視窗）的逐字稿目錄；列不出 worktree 回空。
+    目錄名＝工作目錄的非英數字元換成 `-`（超過 200 字元的部分被 harness 換成雜湊）；同前綴的鄰居
+    資料夾會一起算進來（多算＝少起窗，是安全方向）。"""
+    from lib import platform_utils  # noqa: PLC0415
+
+    rc, out, _err = run(["git", "-C", str(root), "worktree", "list", "--porcelain"])
+    trees = [ln.removeprefix("worktree ") for ln in out.splitlines() if ln.startswith("worktree ")]
+    if rc != 0 or not trees:
+        return []
+    slugs = {re.sub(r"[^A-Za-z0-9]", "-", str(Path(t).resolve())).lower()
+             for t in [str(root), *trees]}
+    base = projects_root or platform_utils.claude_home() / "projects"
+    if not base.is_dir():
+        return []
+    return [d for d in base.iterdir() if d.is_dir() and any(
+        d.name.lower() == s or d.name.lower().startswith(s[:200] + "-") for s in slugs)]
+
+
+def _session_active(base: Path, cutoff: datetime,
+                    ignore: Callable[[dict], bool] | None) -> bool:
+    from lib import transcript_activity  # noqa: PLC0415
+
+    for path in base.glob("*.jsonl"):
+        if path.stat().st_mtime < cutoff.timestamp():
+            continue
+        prompts = transcript_activity.all_human_prompts(path)
+        if not prompts:
+            continue
+        stamps = (parse_ts(p["at"]) for p in prompts)
+        if any(s is not None and s >= cutoff for s in stamps) or transcript_activity.worked_since(
+                path, cutoff.isoformat(), ignore=ignore):
+            return True
+    return False
+
+
+def _subagent_active(base: Path, cutoff: datetime) -> bool:
+    """`<sid>/subagents/**.jsonl` 近 2 小時有對話記錄；母 session 是 `claude -p`（沒有真人提示）
+    者不算，母逐字稿不在＝分不出、算有人。"""
+    from lib import transcript_activity  # noqa: PLC0415
+
+    for path in base.glob("*/subagents/**/*.jsonl"):
+        if path.stat().st_mtime < cutoff.timestamp():
+            continue
+        parent = base / f"{path.relative_to(base).parts[0]}.jsonl"
+        if parent.is_file() and not transcript_activity.all_human_prompts(parent):
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("type") in ("assistant", "user"):
+                stamp = parse_ts(row.get("timestamp"))
+                if stamp is not None and stamp >= cutoff:
+                    return True
+    return False
 
 
 def quota_state(run: Callable[[list[str]], tuple[int, str, str]] | None = None) -> str:
@@ -257,7 +310,7 @@ def _select(groups: list, run: Runner, now: datetime) -> tuple[int, list[Item], 
 
 # ---------------------------------------------------------------- 任務書
 def _plain(text: object, limit: int = 200) -> str:
-    return board_mod._safe(text, limit)  # noqa: SLF001 — 同套件的外來字串消毒
+    return board_mod.safe_text(text, limit)
 
 
 def brief(issue: int, members: list[Item], handback: Path) -> str:
@@ -269,7 +322,8 @@ def brief(issue: int, members: list[Item], handback: Path) -> str:
         f"- run {i.run.id}｜{_plain(i.run.workflow)}｜{_plain(i.run.conclusion)}｜"
         f"{i.run.sha[:12]}｜{_plain(i.run.url)}" for i in members[:30])
     verdicts = sorted({i.evidence.verdict for i in members if i.evidence.verdict}) or ["（無）"]
-    fence = "\n".join(f"    {x}" for x in tail[-4000:].splitlines()) or "    （無 log）"
+    fence = "\n".join(f"    {board_mod.safe_text(x, 500, flat=False)}"
+                      for x in tail[-4000:].splitlines()) or "    （無 log）"
     return f"""# CI 缺陷群 #{issue} 無人修復任務書
 
 ## 事實

@@ -38,7 +38,8 @@ VERDICTS = ("open", "bypassed", "rooted")
 ISSUE_LIMIT = 1000
 #: 一趟至多新開幾張（GitHub 次級速率限制）；其餘下一趟續開。
 MAX_NEW_ISSUES = 20
-_MARK = re.compile(r"<!-- ci-group:([0-9a-f]{16}) -->")
+#: 群標記只認**內文第一行**：後面的內文含外來 log。
+_MARK = re.compile(r"\A\s*<!-- ci-group:([0-9a-f]{16}) -->[ \t\r]*(?=\n|\Z)")
 
 
 def _ok(argv: list[str], run: Runner) -> str | None:
@@ -245,14 +246,6 @@ def _digest(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
-def _safe(text: object, limit: int = 300) -> str:
-    """寫進 Issue 的外來字串：去反引號與註解符號、拆 @提及、截長。"""
-    out = str(text)
-    for token in ("`", "<!--", "-->"):
-        out = out.replace(token, "")
-    return out.replace("@", "@\u200b")[:limit]
-
-
 def _issues(run: Runner) -> dict[str, dict]:
     """標記摘要 → Issue（同摘要取編號最小者）。"""
     try:
@@ -268,8 +261,8 @@ def _issues(run: Runner) -> dict[str, dict]:
         raise ReadError("缺陷群 Issue 達清單上限，可能截斷")
     found: dict[str, dict] = {}
     for row in sorted(rows, key=lambda r: r["number"]):
-        for mark in _MARK.findall(str(row.get("body"))):
-            found.setdefault(mark, row)
+        if hit := _MARK.match(str(row.get("body"))):
+            found.setdefault(hit.group(1), row)
     return found
 
 
@@ -283,9 +276,9 @@ def _create(key: str, lines: list[str], run: Runner) -> int:
     for name, color in ((ISSUE_LABEL, "b60205"), *((VERDICT_PREFIX + v, "ededed")
                                                    for v in VERDICTS)):
         _ok(["gh", "label", "create", name, "--color", color, "--force"], run)
-    body = "\n".join([f"<!-- ci-group:{_digest(key)} -->", f"成因群：{_safe(key, 2000)}", "",
+    body = "\n".join([f"<!-- ci-group:{_digest(key)} -->", f"成因群：{board.safe_text(key, 2000)}", "",
                       *lines])
-    out = _ok(["gh", "issue", "create", "--title", f"CI 缺陷群：{_safe(key, 180)}",
+    out = _ok(["gh", "issue", "create", "--title", f"CI 缺陷群：{board.safe_text(key, 180)}",
                "--label", ISSUE_LABEL, "--body", body[:60_000]], run)
     hit = re.search(r"/issues/(\d+)", out or "")
     return int(hit.group(1)) if hit else 0
@@ -293,13 +286,14 @@ def _create(key: str, lines: list[str], run: Runner) -> int:
 
 def _describe(members: list[Item]) -> list[str]:
     ev = members[0].evidence
-    tail = "\n".join(_safe(ln) for ln in ev.log_tail.splitlines()[-20:])
+    safe = board.safe_text
+    tail = "\n".join(safe(ln, 300, flat=False) for ln in ev.log_tail.splitlines()[-20:])
     note = "log 已過期（log-expired）" if ev.log_expired else (
         "抽取失敗：log 讀得到但抽不到測試名" if ev.extract_failed else "")
     return [f"類別：{ev.category}　{note}",
-            f"失敗 job：{_safe('、'.join(ev.failed_jobs))}",
-            f"失敗測試：{_safe('、'.join(ev.failed_tests[:30]), 3000) or '（無）'}", "",
-            "成員 run：", *(f"- {m.run.id}（{m.run.sha[:12]}）{_safe(m.run.url)}"
+            f"失敗 job：{safe('、'.join(ev.failed_jobs), 300)}",
+            f"失敗測試：{safe('、'.join(ev.failed_tests[:30]), 3000) or '（無）'}", "",
+            "成員 run：", *(f"- {m.run.id}（{m.run.sha[:12]}）{safe(m.run.url, 300)}"
                           for m in members[:30]),
             "", "log 尾段：", "```", tail, "```"]
 
@@ -387,12 +381,18 @@ def _branch_gone(branch: str, run: Runner) -> bool:
     raise ReadError(f"分支查詢 rc={rc}：{err.strip()[:160]}")
 
 
-def delete_ephemeral(rid: int, *, run: Runner, now: datetime, reason: str) -> tuple[int, str]:
+_DELETE_OFF = "reason=delete-not-enabled（刪除 GitHub 執行紀錄須掌舵者開啟政策）"
+
+
+def delete_ephemeral(rid: int, *, run: Runner, now: datetime, reason: str,
+                     policy: Policy | None = None) -> tuple[int, str]:
     """刪一支暫存分支上的非綠 run：先在看板寫 `resolved` 並存檔成功，才刪。
-    rc 0 已刪｜1 拒絕（不屬可刪範圍）｜3 讀寫失敗（沒刪）。"""
+    rc 0 已刪｜1 拒絕（政策沒開、或不屬可刪範圍）｜3 讀寫失敗（沒刪）。"""
     def out(rc: int, word: str) -> tuple[int, str]:
         return rc, f"CI_DELETE={word} run={rid}"
 
+    if not (policy or Policy()).delete_ephemeral:
+        return out(1, f"refused {_DELETE_OFF}")
     try:
         row = api(f"{REPO}/actions/runs/{rid}", run)
         branch = str(row["head_branch"])
@@ -419,9 +419,10 @@ def delete_ephemeral(rid: int, *, run: Runner, now: datetime, reason: str) -> tu
     return out(0, "ok")
 
 
-def retire_branch(branch: str, *, run: Runner, now: datetime,
-                  say=print) -> int:
-    """預跑分支收尾：非綠 run 先取證歸群（缺陷群 Issue），再逐支刪。rc 0 全刪｜1／3 有沒刪的。"""
+def retire_branch(branch: str, *, run: Runner, now: datetime, say=print,
+                  policy: Policy | None = None) -> int:
+    """預跑分支收尾：非綠 run 先取證歸群（缺陷群 Issue）；政策開了刪除才逐支刪。
+    rc 0 完成（政策沒開＝只歸群、不刪）｜1／3 有沒做完的。"""
     if not branch.startswith(EPHEMERAL_PREFIXES):
         say(f"CI_DELETE=refused reason=not-ephemeral-branch branch={branch}")
         return 1
@@ -434,14 +435,20 @@ def retire_branch(branch: str, *, run: Runner, now: datetime,
         for fact in [f for f in facts if f.id in {r["id"] for r in rows}]:
             ev = evidence.collect(fact, facts, None, run=run)
             items.append(decide.decide(fact, ev, Policy(), None, now))
-        grouped = [replace(i, action="open_group") for i in items if i.evidence.group]
+        grouped = [replace(i, action="open_group") for i in items
+                   if i.evidence.group and i.state not in TERMINAL]
         sync_groups(grouped, run=run, dry_run=False)
     except (ReadError, KeyError, TypeError) as exc:
         say(f"CI_DELETE=failed branch={branch} reason={' '.join(str(exc).split())[:160]}")
         return 3
+    if not (policy or Policy()).delete_ephemeral:
+        say(f"CI_DELETE=skipped {_DELETE_OFF} branch={branch} kept={len(rows)} "
+            f"grouped={len(grouped)}")
+        return 0
     worst = 0
     for row in rows:
-        rc, line = delete_ephemeral(row["id"], run=run, now=now, reason=f"暫存分支 {branch} 收尾")
+        rc, line = delete_ephemeral(row["id"], run=run, now=now, reason=f"暫存分支 {branch} 收尾",
+                                    policy=policy)
         say(line)
         worst = max(worst, rc)
     return worst

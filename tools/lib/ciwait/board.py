@@ -260,11 +260,16 @@ def summary_line(board: Board, now: datetime) -> str:
     return line
 
 
-def _safe(text: object, limit: int = 120) -> str:
-    """寫進 Issue 的外來字串（分支名、workflow 名）：不讓它開註解、斷表格或提及人。"""
-    out = " ".join(str(text).split())
-    for token, repl in (("<!--", ""), ("-->", ""), ("`", ""), ("|", "/"), ("@", "@\u200b")):
-        out = out.replace(token, repl)
+def safe_text(text: object, limit: int = 120, *, flat: bool = True) -> str:
+    """外來字串（分支、workflow、測試名、log）寫進 Issue／OIR 標題／任務書前的**唯一**消毒。
+
+    `<`、`>` 逐字元刪除：單趟即封閉，刪完不可能再拼出 HTML 註解（本機制認群靠它）；另去反引號、
+    拆 @提及。`flat`＝壓成一行並把 `|` 換掉（表格與標題用）；log 尾段逐行呼叫時給 False 保留縮排。"""
+    out = " ".join(str(text).split()) if flat else str(text)
+    for char, repl in (("<", ""), (">", ""), ("`", ""), ("@", "@\u200b")):
+        out = out.replace(char, repl)
+    if flat:
+        out = out.replace("|", "/")
     return out[:limit]
 
 
@@ -283,9 +288,9 @@ def _row(item: Item, now: datetime) -> str:
     run = item.run
     due = item.due.isoformat(timespec="minutes") if item.due else "—"
     late = "是" if decide.overdue(item, now) else ""
-    return (f"| [{run.id}]({run.url}) | {_safe(run.conclusion or run.status)} | {item.state.value}"
-            f" | {_safe(item.owner)} | {_hours(run.created_at, now)} | {due} | {late}"
-            f" | {_safe(run.workflow)} | {_safe(run.branch)} | {_safe(item.reason)} |")
+    return (f"| [{run.id}]({run.url}) | {safe_text(run.conclusion or run.status)} | {item.state.value}"
+            f" | {safe_text(item.owner)} | {_hours(run.created_at, now)} | {due} | {late}"
+            f" | {safe_text(run.workflow)} | {safe_text(run.branch)} | {safe_text(item.reason)} |")
 
 
 def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) -> str:
@@ -303,7 +308,7 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
     if board.rebuilt_at:
         head.append(f"> ⚠️ 看板分支曾經不見，重建於 {_safe(board.rebuilt_at)}（期限自此重算）\n")
     if not board.trust.ok:
-        head.append(f"> ⚠️ **數字不可信**：{_safe(board.trust.reason, 500)}\n"
+        head.append(f"> ⚠️ **數字不可信**：{safe_text(board.trust.reason, 500)}\n"
                     f"> 以下是上一份清單（時間 {at}），不代表現況。\n")
     head += [
         "本卡由 CI 看板自動維護、常開、唯一一張：列出 GitHub 上**全部**非綠 run（含取消與略過）"
@@ -314,9 +319,9 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
         "狀態：" + "、".join(f"{s.value} {counts[s.value]}" for s in State)
         + f"、重跑在途 {counts['in_flight']}",
         f"逾期：{counts['overdue']}；歷史積壓：{counts['backlog']}；待開缺陷群：{waiting}",
-        f"最久一筆：{old.run.id}（{_hours(old.run.created_at, now)}，負責者 {_safe(old.owner)}）"
+        f"最久一筆：{old.run.id}（{_hours(old.run.created_at, now)}，負責者 {safe_text(old.owner)}）"
         if old else "最久一筆：無未終態項",
-        "負責者：" + ("、".join(f"{_safe(k)} {v}" for k, v in owners.most_common()) or "—"),
+        "負責者：" + ("、".join(f"{safe_text(k)} {v}" for k, v in owners.most_common()) or "—"),
         "", "```", summary_line(board, now).replace("`", ""), "```", ""]
     if open_:
         head += [f"### 未終態逐筆（{len(open_)}）", "",

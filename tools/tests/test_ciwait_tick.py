@@ -19,7 +19,7 @@ from test_ciwait_board import B, FakeGitHub  # noqa: E402
 
 import ci_wait  # noqa: E402
 from lib.ciwait import actuate, evidence, ghio, local, tick  # noqa: E402
-from lib.ciwait.model import NONGREEN, State  # noqa: E402
+from lib.ciwait.model import NONGREEN, Policy, State  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 
@@ -244,6 +244,28 @@ class TestTick(unittest.TestCase):
 
 
 class TestEphemeral(unittest.TestCase):
+    #: 刪除要掌舵者開政策；本類其餘測試驗的是「開了之後」的界線。
+    ON = Policy(delete_ephemeral=True)
+
+    def delete(self, hub, rid, reason="t", **kw):
+        kw.setdefault("policy", self.ON)
+        return actuate.delete_ephemeral(rid, run=hub, now=NOW, reason=reason, **kw)
+
+    def test_default_policy_never_sends_delete(self):
+        hub = self.hub()
+        hub.issues = [i for i in hub.issues if i["title"] == B.TITLE]
+        said = []
+        rc, line = actuate.delete_ephemeral(1, run=hub, now=NOW, reason="t")
+        self.assertEqual(rc, 1, line)
+        self.assertIn("delete-not-enabled", line)
+        self.assertEqual(actuate.retire_branch("ci-preflight/abc", run=hub, now=NOW,
+                                               say=said.append), 0, said)
+        self.assertIn("delete-not-enabled", said[-1])
+        self.assertTrue(any("ci-defect" in i["labels"] for i in hub.issues), "照樣歸群")
+        go(hub, now=NOW + timedelta(hours=1))
+        self.assertEqual(hub.deleted, [])
+        self.assertFalse([c for c in hub.calls if "DELETE" in c])
+
     def hub(self):
         hub = Hub(row(1, branch="ci-preflight/abc"), row(2), row(3, "success", branch="ci-e2e/x"))
         go(hub)
@@ -252,26 +274,26 @@ class TestEphemeral(unittest.TestCase):
     def test_only_gone_ephemeral_nongreen_runs_are_deleted(self):
         hub = self.hub()
         for rid in (2, 3):
-            self.assertEqual(actuate.delete_ephemeral(rid, run=hub, now=NOW, reason="t")[0], 1)
+            self.assertEqual(self.delete(hub, rid)[0], 1)
         hub.branches.add("ci-preflight/abc")
-        self.assertEqual(actuate.delete_ephemeral(1, run=hub, now=NOW, reason="t")[0], 1)
+        self.assertEqual(self.delete(hub, 1)[0], 1)
         self.assertEqual(hub.deleted, [])
 
     def test_gone_but_not_ephemeral_branch_is_refused(self):
         hub = Hub(row(4, branch="feature/x"))
         go(hub)
-        self.assertEqual(actuate.delete_ephemeral(4, run=hub, now=NOW, reason="t")[0], 1)
+        self.assertEqual(self.delete(hub, 4)[0], 1)
         self.assertEqual(hub.deleted, [])
 
     def test_rejected_board_write_keeps_the_run(self):
         hub = self.hub()
         with mock.patch.object(actuate.board, "save", return_value=False):
-            self.assertEqual(actuate.delete_ephemeral(1, run=hub, now=NOW, reason="t")[0], 3)
+            self.assertEqual(self.delete(hub, 1)[0], 3)
         self.assertEqual(hub.deleted, [])
 
     def test_record_is_saved_before_delete(self):
         hub = self.hub()
-        rc, line = actuate.delete_ephemeral(1, run=hub, now=NOW, reason="收尾")
+        rc, line = self.delete(hub, 1, "收尾")
         self.assertEqual(rc, 0, line)
         rec = B.load(hub).resolved[-1]
         self.assertEqual((rec["id"], rec["how"], rec["conclusion"], rec["reason"]),
@@ -281,14 +303,14 @@ class TestEphemeral(unittest.TestCase):
     def test_no_record_no_delete(self):
         hub = self.hub()
         hub.fail = "--method POST"
-        self.assertEqual(actuate.delete_ephemeral(1, run=hub, now=NOW, reason="t")[0], 3)
+        self.assertEqual(self.delete(hub, 1)[0], 3)
         self.assertEqual(hub.deleted, [])
 
     def test_retire_branch_groups_then_deletes(self):
         hub = self.hub()
         hub.issues = [i for i in hub.issues if i["title"] == B.TITLE]
         self.assertEqual(actuate.retire_branch("ci-preflight/abc", run=hub, now=NOW,
-                                               say=lambda _s: None), 0)
+                                               say=lambda _s: None, policy=self.ON), 0)
         self.assertTrue(any("ci-defect" in i["labels"] for i in hub.issues))
         self.assertEqual(len(hub.deleted), 1)
         self.assertEqual(actuate.retire_branch("main", run=hub, now=NOW, say=lambda _s: None), 1)

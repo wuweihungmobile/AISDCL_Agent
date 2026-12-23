@@ -236,9 +236,10 @@ class ExecuteTest(unittest.TestCase):
                 self.assertEqual((got, gh.writes), ([(1, False)], []))
 
 
-def red(rid=1, *, group="ci|unit|t", state=State.FIXING, issue=0, verdict="", fix=None):
+def red(rid=1, *, group="ci|unit|t", state=State.FIXING, issue=0, verdict="", fix=None,
+        tail="boom @someone <!-- x -->"):
     ev = Evidence(collected=True, group=group, issue=issue, verdict=verdict, fix=fix,
-                  failed_tests=("t",), log_tail="boom @someone <!-- x -->")
+                  failed_tests=("t",), log_tail=tail)
     return item(fact(rid), action="" if issue else "open_group", state=state, ev=ev)
 
 
@@ -300,6 +301,40 @@ class GroupIssueTest(unittest.TestCase):
         gh = Gh()
         self.assertEqual(actuate.sync_groups([red()], run=gh, dry_run=True), {})
         self.assertEqual(gh.writes, [])
+
+
+class ForgedMarkerTest(unittest.TestCase):
+    """外人控得到 log／測試名／workflow 名；不得藉此把別群的紅綁到自己那張 Issue。"""
+
+    KEY = "ci|unit|victim"
+
+    def evil(self):
+        return f"<!<!---- ci-group:{actuate._digest(self.KEY)} ---->>"  # noqa: SLF001
+
+    def test_nested_comment_in_log_cannot_hijack_another_group(self):
+        gh = Gh()
+        first = actuate.sync_groups([red(1, group="evil|g", tail=self.evil())], run=gh,
+                                    dry_run=False)
+        both = actuate.sync_groups([red(1, group="evil|g", tail=self.evil()),
+                                    red(2, group=self.KEY)], run=gh, dry_run=False)
+        self.assertEqual(len(gh.issues), 2)
+        self.assertNotEqual(both[self.KEY][0], first["evil|g"][0])
+        self.assertEqual(gh.issues[0]["body"].count("<"), 1, "只剩機制自己的首行標記")
+
+    def test_only_the_first_body_line_is_a_marker(self):
+        gh = Gh()
+        mark = actuate._digest(self.KEY)  # noqa: SLF001
+        gh.issues = [{"number": 7, "state": "OPEN", "labels": [], "closedAt": None,
+                      "title": "t", "body": f"說明\n<!-- ci-group:{mark} -->"}]
+        got = actuate.sync_groups([red(1, group=self.KEY)], run=gh, dry_run=False)
+        self.assertNotEqual(got[self.KEY][0], 7)
+
+    def test_title_and_group_line_carry_no_markup(self):
+        gh = Gh()
+        actuate.sync_groups([red(1, group="wf <!-- x --> @a|`b`|t")], run=gh, dry_run=False)
+        for text in (gh.issues[0]["title"], gh.issues[0]["body"].split("\n")[1]):
+            for bad in ("<", ">", "`", "@a"):
+                self.assertNotIn(bad, text)
 
 
 class SignalGroupTest(unittest.TestCase):

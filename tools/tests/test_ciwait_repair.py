@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -369,6 +370,72 @@ class TestInteractiveState(unittest.TestCase):
     def test_missing_transcript_dir_is_unknown(self):
         self.assertEqual(R.interactive_state(self.dir, NOW, projects_dir=self.dir / "none"),
                          "activity_unknown")
+
+
+class TestSomeoneIsWorking(unittest.TestCase):
+    """主控等子代理、或從 worktree／子目錄開的視窗，都是「有人在工作」。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="ciboard_activity_tree_test_")
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.root, self.wt = self.base / "repo", self.base / "wt" / "fix-a"
+        self.projects = self.base / "projects"
+        self.projects.mkdir()
+
+    def slug(self, path):
+        return re.sub(r"[^A-Za-z0-9]", "-", str(path.resolve()))
+
+    def git(self, argv):
+        self.assertEqual(argv[-3:], ["worktree", "list", "--porcelain"])
+        return 0, f"worktree {self.root}\nHEAD {'a' * 40}\n\nworktree {self.wt}\n", ""
+
+    def write(self, rel, *rows, age_h=0.0):
+        path = self.projects / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows),
+                        encoding="utf-8")
+        stamp = (NOW - timedelta(hours=age_h)).timestamp()
+        os.utime(path, (stamp, stamp))
+
+    def human(self, hours):
+        return {"type": "user", "origin": {"kind": "human"}, "message": {"content": "修"},
+                "timestamp": (NOW - timedelta(hours=hours)).isoformat()}
+
+    def edit(self, hours, **kw):
+        return {"type": "assistant", "timestamp": (NOW - timedelta(hours=hours)).isoformat(),
+                "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {}}]}, **kw}
+
+    def state(self, run=None):
+        return R.interactive_state(self.root, NOW, projects_root=self.projects,
+                                   run=run or self.git, ignore=control.is_supervision_call)
+
+    def test_subagent_of_a_waiting_master_counts(self):
+        main = self.slug(self.root)
+        self.write(f"{main}/s1.jsonl", self.human(5), age_h=2.5)
+        self.assertEqual(self.state(), "")
+        self.write(f"{main}/s1/subagents/agent-1.jsonl", self.edit(0.1, isSidechain=True))
+        self.assertEqual(self.state(), "interactive_active")
+
+    def test_subagent_of_a_headless_run_does_not_count(self):
+        main = self.slug(self.root)
+        self.write(f"{main}/s1.jsonl", self.edit(0.1))
+        self.write(f"{main}/s1/subagents/agent-1.jsonl", self.edit(0.1, isSidechain=True))
+        self.assertEqual(self.state(), "")
+
+    def test_worktree_and_subdirectory_windows_count(self):
+        self.write(f"{self.slug(self.root)}/idle.jsonl", self.human(9), age_h=9)
+        for name in (self.slug(self.wt), self.slug(self.root / "tools")):
+            with self.subTest(name[-12:]):
+                self.write(f"{name}/s2.jsonl", self.human(0.5))
+                self.assertEqual(self.state(), "interactive_active")
+                (self.projects / name / "s2.jsonl").unlink()
+
+    def test_unmeasurable_is_not_idle(self):
+        self.assertEqual(self.state(), "activity_unknown", "一個逐字稿目錄都沒有")
+        self.write(f"{self.slug(self.root)}/idle.jsonl", self.human(9), age_h=9)
+        self.assertEqual(self.state(), "")
+        self.assertEqual(self.state(run=lambda _a: (128, "", "fatal")), "activity_unknown")
 
 
 class TestQuota(unittest.TestCase):

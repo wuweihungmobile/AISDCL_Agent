@@ -289,7 +289,8 @@ def _oir_rows(root: Path, run: Runner) -> list[dict]:
 
 def _open(issue: int, members: list[Item], root: Path, run: Runner) -> str:
     group = next((i.evidence.group for i in members if i.evidence.group), "") or "未命名群"
-    out = _oir(["open", "--kind", "work", "--title", f"CI 缺陷群 #{issue} 修復：{group[:120]}",
+    title = f"CI 缺陷群 #{issue} 修復：{board_mod.safe_text(group, 120)}"
+    out = _oir(["open", "--kind", "work", "--title", title,
                 "--source", source_of(issue), "--scope", SCOPE, "--by", BY], root, run)
     hit = re.search(r"^open (\S+)$", out, re.MULTILINE)
     if not hit:
