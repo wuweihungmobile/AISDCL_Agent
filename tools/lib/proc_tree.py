@@ -7,6 +7,7 @@ import ctypes
 import os
 import signal
 import subprocess
+import sys
 import time
 
 
@@ -67,6 +68,8 @@ def _members(pgid: int, job) -> int:
 
 
 def _kernel32():
+    if sys.platform != "win32":
+        raise OSError("Job Object 只在 Windows")
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     vp, u32 = ctypes.c_void_p, ctypes.c_uint32
     k32.CreateJobObjectW.restype = vp  # HANDLE 在 x64 是 64 位：不宣告會被截斷
