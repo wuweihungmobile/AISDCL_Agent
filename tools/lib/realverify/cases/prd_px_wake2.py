@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sys
@@ -22,6 +23,7 @@ from .prd_px_lib import ev, px
 from .prd_px_wake import events, fresh_quota, limit_text, reset_in
 from .sentinel import append_limit_event, arm, planner, task_name, tick
 from .sessionctl_park import (
+    ProbeFailed,
     age_transcript,
     claude_procs,
     get_task,
@@ -42,9 +44,10 @@ def relay_state(plan: Path) -> dict:
 
 def _spawn_watch(sb: Sandbox, out: list, stop: threading.Event) -> None:
     while not stop.is_set():
-        for p in claude_procs(sb.sid):
-            if p["cmd"] not in out:
-                out.append(p["cmd"])
+        with contextlib.suppress(ProbeFailed):  # 取樣執行緒：單次查不到就等下一次取樣
+            for p in claude_procs(sb.sid):
+                if p["cmd"] not in out:
+                    out.append(p["cmd"])
         time.sleep(0.5)
 
 

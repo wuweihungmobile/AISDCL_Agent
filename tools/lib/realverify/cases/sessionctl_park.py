@@ -89,8 +89,13 @@ def task_gone(name: str) -> bool:
 
 
 def tasks_like(pattern: str) -> list[str]:
-    rc, out = ps(f"Get-ScheduledTask | Where-Object TaskName -like '{pattern}' | Select-Object -ExpandProperty TaskName")  # noqa: E501
-    return [x.strip() for x in out.splitlines() if x.strip()] if rc == 0 else []
+    """名稱符合樣式的排程；查不到拋 `ProbeFailed`（不得當成「沒有排程」）。"""
+    rc, out = ps("$ErrorActionPreference = 'Stop'; Get-ScheduledTask | "
+                 f"Where-Object TaskName -like '{pattern}' | "
+                 "Select-Object -ExpandProperty TaskName")
+    if rc != 0:
+        raise ProbeFailed(f"列不出排程 {pattern}（rc={rc}）：{out[:200]}")
+    return [x.strip() for x in out.splitlines() if x.strip()]
 
 
 def remove_tasks_like(pattern: str) -> list[str]:
@@ -100,10 +105,13 @@ def remove_tasks_like(pattern: str) -> list[str]:
 
 
 def claude_procs(sid: str) -> list[dict]:
-    """命令列含完整沙盒 sid 的 claude 行程（`{pid, cmd, name}`）。"""
-    rc, out = ps("Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'claude*' } | "
+    """命令列含完整沙盒 sid 的 claude 行程（`{pid, cmd, name}`）；查不到拋 `ProbeFailed`。"""
+    rc, out = ps("$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | "
+                 "Where-Object { $_.Name -like 'claude*' } | "
                  "Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress")
-    if rc != 0 or not out:
+    if rc != 0:
+        raise ProbeFailed(f"列不出 claude 行程（rc={rc}）：{out[:200]}")
+    if not out:
         return []
     data = json.loads(out)
     rows = [data] if isinstance(data, dict) else data
@@ -280,9 +288,11 @@ def park_cleanup(sb: Sandbox):
         sid8 = sb.sid[:8]
         remove_tasks_like(f"AutoSDD_HandoffSpawn_{sid8}_*")
         remove_tasks_like(f"AutoSDD_Sentinel_{sb.sid}")
-        kill_verified(sb.sid)
-        force_rmtree(sb.root / ".git")  # git 物件檔唯讀：核心的 rmtree(ignore_errors) 刪不掉，會留殘骸  # noqa: E501
-        force_rmtree(sb.root / "tools")
+        try:
+            kill_verified(sb.sid)
+        finally:  # 行程查詢失敗仍要刪檔
+            force_rmtree(sb.root / ".git")  # git 物件檔唯讀：核心的 rmtree(ignore_errors) 刪不掉，會留殘骸  # noqa: E501
+            force_rmtree(sb.root / "tools")
 
 
 def force_rmtree(path: Path) -> None:

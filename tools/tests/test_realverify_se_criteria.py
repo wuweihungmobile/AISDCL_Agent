@@ -68,6 +68,14 @@ class ProbeFailureTest(unittest.TestCase):
                     sp.get_task("AutoSDD_x")
                 self.assertFalse(sp.task_gone("AutoSDD_x"), "查不到不得當成已消失")
 
+    def test_listing_helpers_raise_when_the_query_itself_fails(self) -> None:
+        """「沒有排程／沒有 claude 行程」的斷言都靠這兩支；查不到時回空清單就是假綠。"""
+        for call in (lambda: sp.tasks_like("X_*"), lambda: sp.claude_procs("sid")):
+            with mock.patch.object(sp, "ps", lambda *_a, **_k: (1, "denied")):
+                self.assertRaises(sp.ProbeFailed, call)
+            with mock.patch.object(sp, "ps", lambda *_a, **_k: (0, "")):
+                self.assertEqual(call(), [])
+
     def test_wait_gone_keeps_a_task_it_cannot_query(self) -> None:
         with mock.patch.object(sp, "ps", return_value=(3, "denied")):
             self.assertEqual(lib.wait_gone(["AutoSDD_x"], 0.05, step=0.01), ["AutoSDD_x"])
