@@ -249,7 +249,7 @@ class ReclaimOnlyTouchesOurStaleUnusedDirsTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.root), [])
 
     def test_recent_in_use_and_unmeasured_are_all_kept(self) -> None:
-        d = self._dir("autosdd_testtmp_4242_ab12cd34")
+        d = self._dir("autosdd_t_ab12cd34")
         self.assertEqual(self._reclaim(apply=True, now=time.time())["kept"], {"recent": 1})
         busy = self._reclaim(apply=True, evidence=lambda: f"python x.py {d}")
         self.assertEqual(busy["kept"], {"in_use": 1})
@@ -260,7 +260,7 @@ class ReclaimOnlyTouchesOurStaleUnusedDirsTest(unittest.TestCase):
     def test_unknown_names_files_and_links_are_counted_not_touched(self) -> None:
         self._dir("tmpab12cd34")
         self._dir("ap_push_notes")  # 有前綴但不是 mkdtemp 的 8 碼尾巴
-        (self.root / "autosdd_testtmp_1_ab12cd34").write_text("state", encoding="utf-8")
+        (self.root / "autosdd_t_cd34ab12").write_text("state", encoding="utf-8")
         with tempfile.TemporaryDirectory(prefix="gc_outside_") as outside:
             (Path(outside) / "keep").write_text("k", encoding="utf-8")
             link = self.root / "coe_test_ab12cd34"

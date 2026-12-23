@@ -14,13 +14,14 @@ import importlib
 import inspect
 import pkgutil
 import shutil
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from lib import sandbox_scope
+from lib import link_safe_remove, sandbox_scope
 
 from .. import fakeclaude, leases, sched, snapshot
 from ..driver import RunResult, run_claude
@@ -93,6 +94,7 @@ class CaseContext:
     extra_tokens: list[str] = field(default_factory=list)  # 快照字樣補充（例：正式目標替身 repo 的名稱／sid）  # noqa: E501
     kept_trees: list[tuple[str, Path, tuple[str, ...]]] = field(default_factory=list)  # 失敗才複製的額外目錄  # noqa: E501
     started: float = field(default_factory=time.time)  # 案例開跑時刻（REQ-QW-81 比對 halt 標記）
+    scratch: list[Path] = field(default_factory=list)  # `tmpdir` 建的目錄，`close` 刪
 
     # ---- 建構 ----
     def sandbox(self, probe_hooks: bool = True) -> Sandbox:
@@ -102,6 +104,11 @@ class CaseContext:
         if probe_hooks:
             sb.add_probe_hooks()
         return sb
+
+    def tmpdir(self, prefix: str) -> Path:
+        """案例自用的暫存目錄（沙盒外）；收尾由 `close` 刪，案例不用自己管。"""
+        self.scratch.append(Path(tempfile.mkdtemp(prefix=prefix)))
+        return self.scratch[-1]
 
     def run_claude(self, sb: Sandbox, prompt: str, **kw) -> RunResult:
         return run_claude(sb, prompt, **{"since": self.started, **kw})
@@ -200,6 +207,11 @@ class CaseContext:
             out += [f"RESIDUE sched {n}" for n in leases.revoke_run_kinds(("sched_job",))]
         for sb in self.sandboxes:
             out += sb.cleanup()
+        for path in self.scratch:  # 行程已拆完才刪（watch 的輸出檔在裡面）
+            try:
+                link_safe_remove.rmtree(path)
+            except OSError as e:
+                out.append(f"RESIDUE scratch {path}: {e}")
         out += [f"RESIDUE ledger {i}" for i in leases.revoke_run_kinds(
             ("temp_file", "worktree", "sandbox_root", "transcript_dir"))]
         return out

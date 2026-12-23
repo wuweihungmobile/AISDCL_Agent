@@ -55,7 +55,7 @@ def fence_parent() -> Path:
 
 
 #: 單支測試行程的暫存小區前綴（`temp_gc` 認得它；圍籬外起的測試都住在這裡）。
-SCOPE_PREFIX = "autosdd_testtmp_"
+SCOPE_PREFIX = "autosdd_t_"  # 短：Windows 260 字元上限，每多一字深層 clone 就少一字
 
 
 def in_test_sandbox(path: Path | None = None) -> bool:
@@ -68,7 +68,7 @@ def in_test_sandbox(path: Path | None = None) -> bool:
 
 
 def scope_process_tmp() -> Path | None:
-    """測試行程的落點接縫：暫存改落 `<設定根>/autosdd_testtmp_<pid>_*`，行程結束整個刪掉。
+    """測試行程的落點接縫：暫存改落 `<設定根>/autosdd_t_*`，行程結束整個刪掉。
 
     WHY：`AUTOSDD_TEST_TMP_ROOT` 原本只有全套 runner 套用，單檔直跑落在 %TEMP%；而測試自己的
     `rmtree(ignore_errors=True)` 在 Windows 刪不掉唯讀 git 物件又靜默吞掉，逐次累積殘渣。
@@ -80,7 +80,7 @@ def scope_process_tmp() -> Path | None:
     import link_safe_remove  # noqa: PLC0415 — flat 載入面才需要（同 fence_parent）
 
     owner = os.getpid()
-    scope = Path(tempfile.mkdtemp(prefix=f"{SCOPE_PREFIX}{owner}_", dir=configured_tmp_root()))
+    scope = Path(tempfile.mkdtemp(prefix=SCOPE_PREFIX, dir=configured_tmp_root()))
     os.environ.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scope)))
     tempfile.tempdir = str(scope)
 

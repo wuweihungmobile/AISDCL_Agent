@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -18,6 +19,8 @@ import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+from lib import link_safe_remove
 
 from ..sandbox import REPO
 from . import CaseContext, case
@@ -153,7 +156,8 @@ class _World:
                 "headBranch": "main", "attempt": att, "createdAt": _ts(t), "updatedAt": _ts(t + timedelta(minutes=40))}
 
     def close(self) -> None:
-        shutil.rmtree(self.root, ignore_errors=True)
+        with contextlib.suppress(OSError):  # 被占用：留給 temp_gc
+            link_safe_remove.rmtree(self.root)  # 唯讀 .git 物件也要刪掉
 
 
 def _last(proc: subprocess.CompletedProcess) -> str:

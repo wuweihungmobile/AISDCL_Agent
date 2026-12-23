@@ -90,7 +90,10 @@ def _chmod_retry(func: Callable[..., object], p: str, _exc: object) -> None:
 
 
 def rmtree(path: str | os.PathLike[str], *, ignore_errors: bool = False) -> list[str]:
-    """先拆連結再遞迴刪。拆不掉任何連結＝**不刪**，回失敗清單（`ignore_errors` 只管刪除階段）。"""
+    """先拆連結再遞迴刪。拆不掉任何連結＝**不刪**，回失敗清單（`ignore_errors` 只管刪除階段）。
+    Windows 一律走 `\\\\?\\` 長路徑：測試 clone 的深層檔會超過 260 字元，刪到一半即停。"""
+    if os.name == "nt" and not os.fspath(path).startswith("\\\\"):
+        path = "\\\\?\\" + os.path.abspath(path)
     if not os.path.lexists(path):
         return []
     failed = detach_links(path)
