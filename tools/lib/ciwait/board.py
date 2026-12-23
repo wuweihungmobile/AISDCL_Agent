@@ -1,0 +1,322 @@
+"""CI 非綠看板的儲存與投影（TCS-Autopilot §9.13；REQ-AP-CI-47～49；APD §21.12 六、七）。
+
+儲存：孤兒分支 `ci-board` 只含 `board.json`（schema=1）。寫入走 git data API，以
+`force=false` 更新 ref 當樂觀鎖：`load` 記下讀到的提交，`save` 以它為父提交，期間有人寫過
+就被 GitHub 拒絕（回 False，呼叫端重讀重算）。讀不到、壞內容一律 `ReadError`，只有
+「分支或檔案不存在」回 None。
+
+`generated_at`＝看板內清單開始取得的時刻。`trust.ok=False` 時呼叫端保留上一份清單與它的
+`generated_at`，渲染端據此標「上一份清單的時間」。
+
+固定 Issue（標籤 `ci-board`）只建一張、常開、永不由本機制關閉。
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import subprocess
+import tempfile
+from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import datetime
+
+from . import decide
+from .ghio import Runner, parse_ts
+from .model import (
+    TERMINAL,
+    Board,
+    Evidence,
+    FixProof,
+    Item,
+    ReadError,
+    RunFact,
+    State,
+    Trust,
+)
+
+SCHEMA = 1
+BRANCH, FILE, LABEL = "ci-board", "board.json", "ci-board"
+TITLE = "CI 非綠看板"
+BODY_MAX = 60_000
+_REPO_API = "repos/{owner}/{repo}/git"
+#: runner → 它最近一次讀到（或寫出）的看板提交；None＝讀到「還沒有分支」。
+_BASE: dict[Runner, str | None] = {}
+
+
+# ---------------------------------------------------------------- 序列化
+def _encode(value: object) -> str:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    raise TypeError(f"看板不收這種型別：{type(value).__name__}")
+
+
+def to_json(board: Board) -> str:
+    return json.dumps({"schema": SCHEMA, **asdict(board)}, default=_encode,
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def _when(raw: object) -> datetime:
+    got = parse_ts(raw)
+    if got is None:
+        raise ValueError(f"時間欄位無法解析：{raw!r}")
+    return got
+
+
+def _evidence(raw: dict) -> Evidence:
+    fix = raw["fix"]
+    return Evidence(**{
+        **raw,
+        **{k: tuple(raw[k]) for k in ("failed_jobs", "failed_steps", "failed_tests")},
+        "fix": FixProof(**{**fix, "jobs": tuple(fix["jobs"])}) if fix else None})
+
+
+def _item(raw: dict) -> Item:
+    run = raw["run"]
+    return Item(**{
+        **raw,
+        "run": RunFact(**{**run, "created_at": _when(run["created_at"]),
+                          "updated_at": _when(run["updated_at"])}),
+        "state": State(raw["state"]),
+        "due": _when(raw["due"]) if raw["due"] else None,
+        **{k: _when(raw[k]) for k in ("first_seen", "triage_due", "term_due")},
+        "evidence": _evidence(raw["evidence"])})
+
+
+def from_json(text: str) -> Board:
+    try:
+        raw = json.loads(text)
+        if raw["schema"] != SCHEMA:
+            raise ValueError(f"不認得的 schema={raw['schema']!r}")
+        trust = raw["trust"]
+        return Board(
+            generated_at=_when(raw["generated_at"]),
+            trust=Trust(ok=bool(trust["ok"]), reason=trust["reason"],
+                        github=tuple((k, v) for k, v in trust["github"]),
+                        listed=tuple((k, v) for k, v in trust["listed"])),
+            items=[_item(i) for i in raw["items"]], in_flight=list(raw["in_flight"]),
+            resolved=list(raw["resolved"]), signals=list(raw["signals"]))
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ReadError(f"board.json 讀不懂：{type(exc).__name__} {str(exc)[:160]}") from exc
+
+
+# ---------------------------------------------------------------- 外部呼叫
+class _Refused(ReadError):
+    """gh 回非 0；`err` 留原文供判「不存在」與「非快進」。"""
+
+    def __init__(self, argv: list[str], err: str) -> None:
+        super().__init__(f"gh {' '.join(argv[1:4])} 失敗：{err.strip()[:200]}")
+        self.err = err
+
+
+def _call(argv: list[str], run: Runner) -> str:
+    try:
+        rc, out, err = run(argv)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ReadError(f"gh 執行失敗：{type(exc).__name__} {str(exc)[:160]}") from exc
+    if rc != 0:
+        raise _Refused(argv, err or out)
+    return out
+
+
+def _get(argv: list[str], run: Runner) -> object:
+    try:
+        return json.loads(_call(argv, run))
+    except ValueError as exc:
+        raise ReadError(f"gh 回應不是 JSON：{str(exc)[:120]}") from exc
+
+
+@contextmanager
+def _file(text: str) -> Iterator[str]:
+    """內容走暫存檔：Windows 的 argv 上限約 32k 字元，看板遠大於此。"""
+    fd, path = tempfile.mkstemp(prefix="ciboard_payload_", suffix=".txt")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        yield path
+    finally:
+        os.unlink(path)
+
+
+def _send(method: str, path: str, body: dict, run: Runner) -> dict:
+    with _file(json.dumps(body, ensure_ascii=False)) as payload:
+        return _get(["gh", "api", "--method", method, f"{_REPO_API}/{path}",
+                     "--input", payload], run)
+
+
+def _head(run: Runner) -> str | None:
+    try:
+        ref = _get(["gh", "api", f"{_REPO_API}/ref/heads/{BRANCH}"], run)
+        return ref["object"]["sha"]
+    except _Refused as exc:
+        if "HTTP 404" in exc.err:
+            return None
+        raise
+    except (KeyError, TypeError) as exc:
+        raise ReadError(f"ref 回應缺欄位：{exc}") from exc
+
+
+def load(run: Runner) -> Board | None:
+    head = _head(run)
+    board = None
+    if head is not None:
+        try:
+            tree = _get(["gh", "api", f"{_REPO_API}/commits/{head}"], run)["tree"]["sha"]
+            rows = _get(["gh", "api", f"{_REPO_API}/trees/{tree}"], run)["tree"]
+            sha = next((e["sha"] for e in rows if e["path"] == FILE), None)
+            if sha is not None:
+                blob = _get(["gh", "api", f"{_REPO_API}/blobs/{sha}"], run)
+                board = from_json(base64.b64decode(blob["content"]).decode("utf-8"))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ReadError(f"看板物件缺欄位或解不開：{exc}") from exc
+    _BASE[run] = head
+    return board
+
+
+def save(board: Board, run: Runner) -> bool:
+    base = _BASE[run] if run in _BASE else _head(run)
+    try:
+        blob = _send("POST", "blobs", {"content": to_json(board), "encoding": "utf-8"}, run)
+        tree = _send("POST", "trees", {"tree": [
+            {"path": FILE, "mode": "100644", "type": "blob", "sha": blob["sha"]}]}, run)
+        commit = _send("POST", "commits", {
+            "message": f"ci-board {board.generated_at.isoformat()}", "tree": tree["sha"],
+            "parents": [base] if base else []}, run)["sha"]
+        if base:
+            _send("PATCH", f"refs/heads/{BRANCH}", {"sha": commit, "force": False}, run)
+        else:
+            _send("POST", "refs", {"ref": f"refs/heads/{BRANCH}", "sha": commit}, run)
+    except _Refused as exc:
+        if "fast forward" in exc.err or "already exists" in exc.err:
+            return False  # _BASE 保留舊值：沒重讀就重試仍會被拒
+        raise
+    except (KeyError, TypeError) as exc:
+        raise ReadError(f"寫看板的回應缺欄位：{exc}") from exc
+    _BASE[run] = commit
+    return True
+
+
+# ---------------------------------------------------------------- 投影
+def _completed(board: Board) -> list[Item]:
+    """看板母體中已完成的部分；重跑在途的另計 `in_flight`。"""
+    return [i for i in board.items if i.run.status == "completed"]
+
+
+def _oldest(board: Board) -> Item | None:
+    open_ = [i for i in board.items if i.state not in TERMINAL]
+    return min(open_, key=lambda i: (i.run.created_at, i.run.id), default=None)
+
+
+def _counts(board: Board, now: datetime) -> dict[str, int]:
+    done = _completed(board)
+    by_conclusion = Counter(i.run.conclusion for i in done)
+    by_state = Counter(i.state for i in done)
+    named = ("failure", "cancelled", "skipped")
+    flying = set(board.in_flight) | {i.run.id for i in board.items if i.run.status != "completed"}
+    return {"nongreen": len(done), **{k: by_conclusion[k] for k in named},
+            "other": len(done) - sum(by_conclusion[k] for k in named),
+            **{s.value: by_state[s] for s in State}, "in_flight": len(flying),
+            "overdue": sum(1 for i in board.items if decide.overdue(i, now)),
+            "backlog": sum(1 for i in board.items if i.backlog)}
+
+
+def summary_line(board: Board, now: datetime) -> str:
+    """簡報、CLI、Issue 共用的唯一一行（TCS §9.13 (b)）。"""
+    old = _oldest(board)
+    body = " ".join(f"{k}={v}" for k, v in _counts(board, now).items())
+    line = (f"CI_BOARD={'ok' if board.trust.ok else 'unknown'} {body} "
+            f"oldest={old.run.id if old else 'none'} "
+            f"at={board.generated_at.isoformat(timespec='seconds')}")
+    if not board.trust.ok:
+        line += f" reason={' '.join(board.trust.reason.split()) or '未述明'}"
+    return line
+
+
+def _safe(text: object, limit: int = 120) -> str:
+    """寫進 Issue 的外來字串（分支名、workflow 名）：不讓它開註解、斷表格或提及人。"""
+    out = " ".join(str(text).split())
+    for token, repl in (("<!--", ""), ("-->", ""), ("`", ""), ("|", "/"), ("@", "@\u200b")):
+        out = out.replace(token, repl)
+    return out[:limit]
+
+
+def _hours(since: datetime, now: datetime) -> str:
+    return f"{(now - since).total_seconds() / 3600:.1f} 小時"
+
+
+def _board_link(board: Board) -> str:
+    url = next((i.run.url for i in board.items if "/actions/runs/" in i.run.url), "")
+    if not url:
+        return f"分支 {BRANCH} 的 {FILE}"
+    return f"{url.split('/actions/runs/')[0]}/blob/{BRANCH}/{FILE}"
+
+
+def _row(item: Item, now: datetime) -> str:
+    run = item.run
+    due = item.due.isoformat(timespec="minutes") if item.due else "—"
+    late = "是" if decide.overdue(item, now) else ""
+    return (f"| [{run.id}]({run.url}) | {_safe(run.conclusion or run.status)} | {item.state.value}"
+            f" | {_safe(item.owner)} | {_hours(run.created_at, now)} | {due} | {late}"
+            f" | {_safe(run.workflow)} | {_safe(run.branch)} | {_safe(item.reason)} |")
+
+
+def render_issue(board: Board, now: datetime) -> str:
+    counts, old = _counts(board, now), _oldest(board)
+    at = board.generated_at.isoformat(timespec="seconds")
+    open_ = sorted((i for i in board.items if i.state not in TERMINAL),
+                   key=lambda i: (not decide.overdue(i, now), i.run.created_at))
+    owners = Counter(i.owner for i in open_)
+    head = ["<!-- ci-board -->"]
+    if not board.trust.ok:
+        head.append(f"> ⚠️ **數字不可信**：{_safe(board.trust.reason, 500)}\n"
+                    f"> 以下是上一份清單（時間 {at}），不代表現況。\n")
+    head += [
+        f"清單時間：{at}（超過 6 小時沒更新＝守護可能停擺）", "",
+        f"**非綠總數：{counts['nongreen']}**（failure {counts['failure']}／cancelled "
+        f"{counts['cancelled']}／skipped {counts['skipped']}／其他 {counts['other']}）",
+        "狀態：" + "、".join(f"{s.value} {counts[s.value]}" for s in State)
+        + f"、重跑在途 {counts['in_flight']}",
+        f"逾期：{counts['overdue']}；歷史積壓：{counts['backlog']}",
+        f"最久一筆：{old.run.id}（{_hours(old.run.created_at, now)}，負責者 {_safe(old.owner)}）"
+        if old else "最久一筆：無未終態項",
+        "負責者：" + ("、".join(f"{_safe(k)} {v}" for k, v in owners.most_common()) or "—"),
+        "", "```", summary_line(board, now).replace("`", ""), "```", ""]
+    if open_:
+        head += [f"### 未終態逐筆（{len(open_)}）", "",
+                 "| run | 結論 | 狀態 | 負責者 | 齡 | 期限 | 逾期 | workflow | 分支 | 理由 |",
+                 "|---|---|---|---|---|---|---|---|---|---|"]
+    text = "\n".join(head) + "\n"
+    note = f"\n…（超過 {BODY_MAX:,} 字元已截斷；完整清單：{_board_link(board)}）\n"
+    for item in open_:
+        row = _row(item, now) + "\n"
+        if len(text) + len(row) + len(note) > BODY_MAX:
+            return text + note
+        text += row
+    return text[:BODY_MAX]
+
+
+def sync_issue(board: Board, *, run: Runner, now: datetime,
+               warn: Callable[[str], None] = print) -> bool:
+    """更新固定 Issue；讀不到清單就不動（寧可不更新，也不開第二張）。回 False＝沒寫成。"""
+    try:
+        rows = _get(["gh", "issue", "list", "--label", LABEL, "--state", "all", "--limit", "50",
+                     "--json", "number,state,title"], run)
+        mine = sorted((r for r in rows if r["title"] == TITLE), key=lambda r: r["number"])
+        with _file(render_issue(board, now)) as body:
+            if not mine:
+                _call(["gh", "label", "create", LABEL, "--force", "--color", "B60205",
+                       "--description", "CI 非綠看板（常開）"], run)
+                _call(["gh", "issue", "create", "--title", TITLE, "--label", LABEL,
+                       "--body-file", body], run)
+                return True
+            number = str(mine[0]["number"])
+            if mine[0]["state"] != "OPEN":
+                _call(["gh", "issue", "reopen", number], run)
+            _call(["gh", "issue", "edit", number, "--body-file", body], run)
+    except (ReadError, KeyError, TypeError) as exc:
+        warn(f"看板 Issue 更新失敗：{exc}")
+        return False
+    return True
