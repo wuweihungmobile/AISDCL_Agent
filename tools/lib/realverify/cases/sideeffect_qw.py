@@ -21,7 +21,8 @@ from .. import fakeclaude, leases, sched
 from ..sandbox import projects_dir, real_autosdd, slug_of
 from . import CaseContext, case
 from .sentinel import _env as sentinel_env
-from .sessionctl_park import PY, ctl_env, get_task, ps, run
+from .sentinel import log_events
+from .sessionctl_park import PY, ProbeFailed, ctl_env, get_task, ps, run
 from .sideeffect_lib import (
     NOWIN,
     arm_park,
@@ -57,9 +58,11 @@ def _spawn_fork(sb, exe, pkg) -> subprocess.CompletedProcess:
 
 
 def _procs_with(sid: str) -> list[int]:
-    rc, out = ps("Get-CimInstance Win32_Process -Filter \"Name='claude.exe'\" | Where-Object { $_.CommandLine -like "
-                 f"'*{sid}*' }} | ForEach-Object {{ $_.ProcessId }}")
-    return [int(x) for x in out.split()] if rc == 0 else []
+    rc, out = ps("$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter \"Name='claude.exe'\" | "
+                 f"Where-Object {{ $_.CommandLine -like '*{sid}*' }} | ForEach-Object {{ $_.ProcessId }}")
+    if rc != 0:
+        raise ProbeFailed(f"查不到 claude 行程清單 rc={rc}：{out[:200]}")  # 量不到≠已消失
+    return [int(x) for x in out.split()]
 
 
 @case("RV-SE-FORK", "sideeffect_selftest", refs=("E2E-SE-17",))
@@ -106,10 +109,17 @@ def _fire_refused(ctx: CaseContext, resume_ctx: int) -> str:
     # (d-refused)：租約有效的哨兵巡邏遇到 refused 標記 ⇒ 不接手
     ctx.grant_side_effects(sb, minutes=30, window=False)
     name = _arm_sentinel(ctx, sb, exe)
+    decided = _decided_count(sb)
     fire_now(ctx, name)
+    ctx.check(_decided_count(sb) > decided, "(d) 哨兵 tick 沒有跑到 `sentinel_decided`（一起來就崩也會「沒接手」，不算數）")
     ctx.check("sentinel_park_takeover" not in names(sb) and not calls(sb), f"(d) refused 不該被哨兵接手：{names(sb)} {calls(sb)}")
     ctx.check((marker_of(sb) or {}).get("status") == "refused", f"(d) 標記應仍 refused：{marker_of(sb)}")
     return "(a2) 排程觸發被拒、標記 refused、無 park_attempt；(d) refused 不接手"
+
+
+def _decided_count(sb) -> int:
+    """沙盒哨兵痕跡檔（武裝行程 TEMP＝`<沙盒>/tmp`）裡 `sentinel_decided` 的列數。"""
+    return sum(1 for e in log_events(sb) if e.get("event") == "sentinel_decided")
 
 
 def _arm_sentinel(ctx: CaseContext, sb, exe: Path) -> str:

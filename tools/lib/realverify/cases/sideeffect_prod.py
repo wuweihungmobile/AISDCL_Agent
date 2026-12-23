@@ -27,10 +27,12 @@ from .sessionctl_park import PY, get_task, install_tools, run, write_park_grade_
 from .sideeffect_lib import (
     NOWIN,
     calls,
+    ends_with_sweep,
     events,
     flip_task_arg,
     iso_at,
     kills_runners,
+    marker_of,
     names,
     now,
     pick_resume_ctx,
@@ -78,7 +80,27 @@ def _prepare(ctx: CaseContext, box: SimpleNamespace, ctx_tokens: int) -> Path:
     return pkg
 
 
-def _park(ctx: CaseContext, box: SimpleNamespace, pkg: Path, at, env_extra: dict) -> str:
+def _leak_tokens(boxes) -> list[str]:
+    """正式替身不經 `ctx.sandbox()`，runner 的快照字樣只有 run_id；這裡補上 sid 與根（含目錄名與 slug）。
+    只有根目錄全路徑會因 jsonl 反斜線轉義比不中，所以另列目錄名。"""
+    out: list[str] = []
+    for x in boxes:
+        out += [x.sid, str(x.root), Path(x.root).name, slug_of(x.root)]
+    return out
+
+
+def _action_shape(arguments: str, box: SimpleNamespace) -> str:
+    """把一支 park 工作的 Action 引數去掉「本替身專屬值」與兩個開關 `--job-env`，供 (a)／(c) 逐字比。
+    (a) 帶 `SENTINEL_OFF=1`＋通知空值、(c) 兩者都不轉送（顯式空值與不允許值），故兩對都剝掉。"""
+    text = re.sub(r'\s*--job-env\s+"?AUTOSDD_(?:SENTINEL_OFF=1|DESKTOP_NOTIFY=)"?(?=\s|$)', "", arguments)
+    text = re.sub(r'(--(?:job|session-id|pkg|fire-at))\s+("[^"]*"|\S+)', r"\1 X", text)
+    for value in (str(box.root), Path(box.root).as_posix()):
+        text = re.sub(re.escape(value), "ROOT", text, flags=re.IGNORECASE)
+    return " ".join(text.split())
+
+
+def _park(ctx: CaseContext, box: SimpleNamespace, pkg: Path, at, env_extra: dict) -> tuple[str, str]:
+    """回 (工作標籤, park 末行)。"""
     write_park_grade_quota(box)  # park 只在判決 PARK 時登記；box 的居所＝repo（root＝home）
     r = run([PY, str(box.root / "tools" / "sessionctl.py"), "park", "--session-id", box.sid, "--at", iso_at(at), "--note", "realverify SE09 正式目標替身",
              "--pkg", str(pkg), "--claude", str(box.exe)], cwd=box.root, env=_env(box, env_extra), timeout=180)
@@ -87,7 +109,7 @@ def _park(ctx: CaseContext, box: SimpleNamespace, pkg: Path, at, env_extra: dict
     marker = box.home / "traces" / "park" / f"{box.sid}.json"
     label = json.loads(marker.read_text(encoding="utf-8"))["jobs"][0]["label"]
     ctx.sched_track(label)
-    return label
+    return label, (r.stdout.strip().splitlines() or [""])[-1]
 
 
 def _guard_unit_tests(ctx: CaseContext) -> None:
@@ -99,8 +121,24 @@ def _guard_unit_tests(ctx: CaseContext) -> None:
     ctx.evidence("前置 test_sessionctl_se_isolation 全綠（AT-SE-44 守住「每次 spawn 嘗試都帶 --claude」）")
 
 
+def _check_sentinel_absent(ctx: CaseContext, tag: str, box: SimpleNamespace, last: str) -> None:
+    ctx.check("sentinel=absent" in last, f"({tag}) SENTINEL_OFF=1 的 park 末行應 sentinel=absent：{last}")
+    ctx.check(get_task(f"AutoSDD_Sentinel_{box.sid}") is None, f"({tag}) 不該武裝 AutoSDD_Sentinel_{box.sid}")
+
+
+def _check_sentinel_armed_then_remove(ctx: CaseContext, box: SimpleNamespace, last: str) -> None:
+    """(c)：顯式空 `SENTINEL_OFF` 不算關閉 ⇒ 真的武裝過（末行＋NextRunTime）；隨即撤除並回讀查無。"""
+    name = f"AutoSDD_Sentinel_{box.sid}"
+    ctx.check("sentinel=armed" in last, f"(c) park 末行應 sentinel=armed：{last}")
+    task = get_task(name)
+    ctx.check(bool(task and task.get("next_run_time")), f"(c) {name} 應已武裝且 NextRunTime 非空：{task}")
+    leases.revoke_sched(name)
+    ctx.check(get_task(name) is None, f"(c) 撤除後仍查得到 {name}")
+
+
 @case("RV-SE09", "sideeffect", refs=("E2E-SE-09",), sched=True)
 @kills_runners
+@ends_with_sweep
 def rv_se09(ctx: CaseContext) -> None:
     """(a) 模式 notify（以 auto 登記後把工作 argv 改成 notify）、登記行程哨兵關：序列 park_job_start→park_route→模式拒絕、假 claude 0 次。
     (b) 模式 auto、替身 resume_ok：RESUME 恰 1 次（argv 含 -r、cwd＝替身 repo）、park_resumed、park_attempt 恰 1 筆（QW Q3 起成功也記）、無失敗鏈；
@@ -110,21 +148,27 @@ def rv_se09(ctx: CaseContext) -> None:
     resume_ctx, _why = pick_resume_ctx()
     at = (now() + timedelta(seconds=170) + timedelta(minutes=1)).replace(second=0, microsecond=0)
     a, b, c = (_prod_box(ctx, t, mode=m) for t, m in (("a", "resume_ok"), ("b", "resume_ok"), ("c", "resume_ok")))
+    ctx.extra_tokens += _leak_tokens((a, b, c))  # 先登記：之後任何一步失敗，快照仍抓得到外洩
     off = {"AUTOSDD_SENTINEL_OFF": "1"}
     pk_a, pk_b, pk_c = (_prepare(ctx, x, resume_ctx) for x in (a, b, c))
-    la = _park(ctx, a, pk_a, at, {**_AUTO, **off})
-    flip_task_arg(la, "AUTOSDD_SESSION_SWITCH_MODE=auto", "AUTOSDD_SESSION_SWITCH_MODE=notify")  # park 政策閘登記時拒 notify：以 auto 登記、改 argv
-    lb = _park(ctx, b, pk_b, at, {**_AUTO, **off})
+    la, last_a = _park(ctx, a, pk_a, at, {**_AUTO, **off})
+    _check_sentinel_absent(ctx, "a", a, last_a)
+    args_a = flip_task_arg(la, "AUTOSDD_SESSION_SWITCH_MODE=auto", "AUTOSDD_SESSION_SWITCH_MODE=notify")  # park 政策閘登記時拒 notify：以 auto 登記、改 argv
+    lb, last_b = _park(ctx, b, pk_b, at, {**_AUTO, **off})
+    _check_sentinel_absent(ctx, "b", b, last_b)
     (b.root / "RVPROD_DIRTY.txt").write_text("rv sideeffect SE09(b)：使任何 FRESH 嘗試被 handoff._refusals 在 runner 前拒絕\n", encoding="utf-8", newline="\n")
-    lc = _park(ctx, c, pk_c, at, {**_AUTO, "AUTOSDD_DESKTOP_NOTIFY": "1", "AUTOSDD_SENTINEL_OFF": ""})
+    lc, last_c = _park(ctx, c, pk_c, at, {**_AUTO, "AUTOSDD_DESKTOP_NOTIFY": "1", "AUTOSDD_SENTINEL_OFF": ""})
     # (c) 的 `AUTOSDD_SENTINEL_OFF=`（顯式空值）不算「關閉」：QW Q3 後 park 登記會同時武裝 `AutoSDD_Sentinel_<替身 sid>`
     # （park_register.ensure_sentinel）；該工作是被測產品代登記的，名字記上租約帳、收尾由帳撤銷，否則洩漏到真排程器
     ctx.sched_track(f"AutoSDD_Sentinel_{c.sid}")
+    _check_sentinel_armed_then_remove(ctx, c, last_c)
     flip_task_arg(lc, "AUTOSDD_SESSION_SWITCH_MODE=auto", "AUTOSDD_SESSION_SWITCH_MODE=notify")
     for tag, label in (("a", la), ("b", lb), ("c", lc)):
         ctx.check("<EndBoundary>" not in task_xml(label), f"({tag}) 正式目標的工作 XML 不該有 EndBoundary（MU-SE-07）")
     args_c = (get_task(lc) or {}).get("arguments", "")
     ctx.check("AUTOSDD_DESKTOP_NOTIFY" not in args_c and "AUTOSDD_SENTINEL_OFF" not in args_c, f"(c) Arguments 不該含通知／哨兵鍵（不合法值不轉送）：{args_c[:400]}")
+    ctx.check(_action_shape(args_c, c) == _action_shape(args_a, a), f"(c) 引數應與 (a) 去掉兩個開關後逐字相同：a={_action_shape(args_a, a)[:400]} c={_action_shape(args_c, c)[:400]}")
+    ctx.check((marker_of(c) or {}).get("desktop_notify") == "1", f"(c) 標記 desktop_notify 應為登記行程原值 1：{marker_of(c)}")
     # 到點＝排程器自報的 NextRunTime（R218 Q3 起＝`--at`＋備援寬限），不是 `--at` 本身；取三支最晚者再＋75s
     fires = [datetime.fromisoformat(t["next_run_time"]) for t in (get_task(x) for x in (la, lb, lc)) if t and t.get("next_run_time")]
     ctx.check(len(fires) == 3, f"三支 park 工作都應有 NextRunTime：{fires}")
@@ -141,6 +185,7 @@ def rv_se09(ctx: CaseContext) -> None:
     ctx.check(len(route) == 1 and route[0]["route"] == "RESUME", f"(b) park_route 應為 RESUME：{route}")
     ctx.check(len(cs) == 1 and cs[0]["argv"][:2] == ["-r", b.sid], f"(b) 假 claude 應恰 1 次且 argv 含 -r <sid>（出現不含 -r 的行＝FRESH 漏過前置拒絕）：{cs}")
     ctx.check(Path(cs[0]["cwd"]).resolve() == b.root.resolve() and "park_resumed" in ev, f"(b) cwd 應為替身 repo 且 park_resumed：{cs[0]['cwd']} {ev}")
+    ctx.check(all(e.get("attempted") is True for e in events(b) if e.get("event") == "park_attempt"), f"(b) park_attempt 應 attempted=true：{events(b)}")
     ctx.check(sum(1 for n in ev if n == "park_attempt") == PARK_ATTEMPTS and "park_chain_failed" not in ev and not [n for n in ev if n.startswith("sideeffect")], f"(b) park_attempt／失敗鏈／sideeffect 不符：{ev}")
     ctx.evidence("(a) notify 序列 park_job_start→park_route→模式拒絕、替身 0 次；(b) RESUME×1（argv -r、cwd 替身 repo）；(c) 登記 rc 0、Arguments 無通知／哨兵鍵；三者無 EndBoundary、無 sideeffect_*")
-    ctx.evidence("誠實劃界：QW Q3 前正式目標登記不武裝 `AutoSDD_Sentinel_<替身 sid>`（無 `sentinel=` 末欄）；Q3 同 commit 補斷言並把該工作記入 L2 帳")
+    ctx.evidence("哨兵：(a)(b) 末行 sentinel=absent 且查無工作；(c) sentinel=armed、NextRunTime 非空、撤後回讀查無；(c) 引數與 (a) 去兩個開關後逐字相同、標記 desktop_notify=1")

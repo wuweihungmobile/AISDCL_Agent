@@ -279,7 +279,10 @@ class PlannerWiringTest(_Tmp):
             mock.patch.object(planner, "_REPO_ROOT", home),
             mock.patch.object(planner, "_schtasks_remove", side_effect=removed.append),
             mock.patch.object(planner, "append_log") as append,
-            mock.patch.object(planner, "probe_quota") as probe,
+            # 閘若被拿掉，後續的重掛不得碰真排程器
+            mock.patch.object(planner, "_register_and_record", return_value=(0, "x")),
+            mock.patch.object(planner, "probe_quota",
+                              side_effect=AssertionError("探測被呼叫＝真 claude 花額度")) as probe,
             mock.patch.object(planner.switch, "trace"),
             mock.patch("sys.stderr"),
         ):
@@ -304,6 +307,40 @@ class PlannerWiringTest(_Tmp):
             self.assertEqual(planner.main(["--probe-quota"]), ss.RC_SIDEEFFECT_REFUSED)
         self.assertEqual(removed, ["AutoSDD_RM_s"], "verb 沒有排程可拆")
         probe.assert_not_called()
+
+    def test_resume_tick_second_gate_stops_a_real_claude_before_the_probe(self) -> None:
+        """租約有效（第一道閘放行）、到點已過 reset：探測前的 `_resume_tick:probe` 閘是最後一道
+        「沙盒不得叫真 claude」的防線（REQ-SE-08／13）；拿掉它，`probe_quota` 會花真額度。"""
+        home = _sandbox(self.tmp)
+        plan = home / "plan.md"
+        state = {
+            "schema": planner.RELAY_SCHEMA, "session_id": "s1", "plan_path": str(plan),
+            "state": "waiting", "kind": "session", "reset_source": "transcript-verbatim",
+            "reset_at": (NOW - timedelta(hours=1)).isoformat(), "attempts": 0,
+            "max_attempts": 3, "allow_resume": True, "task_name": "AutoSDD_RM_s",
+            "next_run_time": NOW.isoformat(),
+        }
+        plan.write_text(planner.render_relay(state), encoding="utf-8")
+        removed: list[str] = []
+        with (
+            mock.patch.object(planner, "_REPO_ROOT", home),
+            mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(home / "traces")}),
+            mock.patch.object(planner, "_schtasks_remove", side_effect=removed.append),
+            mock.patch.object(planner, "append_log") as append,
+            # 閘若被拿掉，後續的重掛不得碰真排程器
+            mock.patch.object(planner, "_register_and_record", return_value=(0, "x")),
+            mock.patch.object(planner, "probe_quota",
+                              side_effect=AssertionError("探測被呼叫＝真 claude 花額度")) as probe,
+            mock.patch.object(planner.switch, "trace") as trace,
+            mock.patch("sys.stderr"),
+            mock.patch("sys.stdout"),
+        ):
+            rc = planner._resume_tick(self._args(home, "AutoSDD_RM_s"))
+        self.assertEqual(rc, ss.RC_SIDEEFFECT_REFUSED, append.call_args_list)
+        probe.assert_not_called()
+        self.assertEqual(removed, ["AutoSDD_RM_s"])
+        self.assertEqual((trace.call_args.kwargs["site"], trace.call_args.kwargs["reason"]),
+                         ("_resume_tick:probe", "sandbox_real_exe"))
 
     def test_main_strips_job_env_into_the_environment_first(self) -> None:
         res = self.tmp / "res"

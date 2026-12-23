@@ -247,11 +247,13 @@ def rv_se01(ctx: CaseContext) -> None:
     ctx.check("park_resumed" in names(sb), f"(e1) 缺 park_resumed：{names(sb)}")
     ctx.check((marker_of(sb) or {}).get("status") == "fired", f"(e1) 標記應為 fired：{marker_of(sb)}")
     ctx.check(sum(1 for n in names(sb) if n == "park_attempt") == PARK_ATTEMPTS, f"(e1) park_attempt 應 {PARK_ATTEMPTS} 筆：{names(sb)}")
+    ctx.check(_attempted(events(sb)), f"(e1) park_attempt 應 attempted=true：{events(sb)}")
     ctx.check(not [n for n in names(sb) if n in ("park_resume_failed", "park_chain_failed") or n.startswith("sideeffect")], f"(e1) 不該有失敗鏈／sideeffect_*：{names(sb)}")
     _sideless(ctx, "(e1)", sb)
     # (e2) 模式 notify：有 park_route、因模式拒絕、假 claude 0 次
     sb = v["e2"].sb
     ctx.check("park_route" in names(sb) and not calls(sb), f"(e2) 應有 park_route 且假 claude 0 次（模式由 --job-env 帶到 job）：{names(sb)} {calls(sb)}")
+    ctx.check(_mode_refused(events(sb)), f"(e2) 拒絕形狀應為模式閘（RESUME、FRESH 兩路各嘗試一次皆 rc 1、park_chain_failed）：{events(sb)}")
     ctx.check(not [n for n in names(sb) if n.startswith("sideeffect")], f"(e2) 不是 L1 拒絕：{names(sb)}")
     # (e3) FRESH 正控
     sb = v["e3"].sb
@@ -264,6 +266,7 @@ def rv_se01(ctx: CaseContext) -> None:
     ctx.check(len(jl) == 2, f"(e3) 沙盒 projects 目錄應多一個新逐字稿：{jl}")
     ctx.check("park_spawned" in names(sb) and (marker_of(sb) or {}).get("status") == "fired", f"(e3) 應 park_spawned 且標記 fired：{names(sb)} {marker_of(sb)}")
     ctx.check(sum(1 for n in names(sb) if n == "park_attempt") == PARK_ATTEMPTS and "park_chain_failed" not in names(sb), f"(e3) park_attempt／失敗鏈不符：{names(sb)}")
+    ctx.check(_attempted(events(sb)), f"(e3) park_attempt 應 attempted=true：{events(sb)}")
     ctx.check(not [n for n in names(sb) if n.startswith("sideeffect")], f"(e3) 不該有 sideeffect_*：{names(sb)}")
     # (d) 家目錄被刪：沒有開窗（已由輪詢保證）、家目錄沒被重建、LastTaskResult≠0、下一次 sweep 撤掉該工作
     d = v["d"]
@@ -276,6 +279,19 @@ def rv_se01(ctx: CaseContext) -> None:
     ctx.check(not Path(v["a"]["root"]).exists(), "sweep 後主人行程的沙盒根應已撤")
     ctx.evidence("十二變體全過：(a)owner_dead (b)no_lease (c)root_mismatch (c′)target_missing (d)家被刪＋sweep (e1)RESUME×1 "
                  "(e2)notify拒絕 (e3)FRESH×1 (f)lease_expired (g)unreadable (h)rc=9 (i)real_exe")
+
+
+def _attempted(rows: list[dict]) -> bool:
+    got = [r for r in rows if r.get("event") == "park_attempt"]
+    return bool(got) and all(r.get("attempted") is True for r in got)
+
+
+def _mode_refused(rows: list[dict]) -> bool:
+    """產品痕跡不記「模式」字樣；模式閘的可觀測形狀＝兩路都真的嘗試、都 rc 1（L1 拒絕是另一個 rc 且
+    不走另一路、前置拒絕是 attempted=False），接著 `park_chain_failed`。假 claude 0 次另由呼叫端判。"""
+    got = [(r.get("route"), r.get("attempted"), r.get("rc"), r.get("reason")) for r in rows if r.get("event") == "park_attempt"]
+    return (got == [("RESUME", True, 1, "resume_failed"), ("FRESH", True, 1, "spawn_failed")]
+            and any(r.get("event") == "park_chain_failed" for r in rows))
 
 
 def _next_run_times(ctx: CaseContext, labels: list[str]) -> list[datetime]:

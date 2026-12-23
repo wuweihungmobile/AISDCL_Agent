@@ -22,10 +22,11 @@ from ..sandbox import REPO, projects_dir, slug_of, write_excludes
 from . import CaseContext, case
 from .sentinel import _env as sentinel_env
 from .sentinel import append_limit_event
-from .sessionctl_park import PY, ctl_env, get_task, ps, run
+from .sessionctl_park import PY, ctl_env, get_task, ps, run, task_gone
 from .sideeffect_lib import (
     calls,
     control_dir,
+    ends_with_sweep,
     iso_at,
     new_box,
     now,
@@ -108,6 +109,7 @@ _SITE_NAMES = {"park": "park_cli._cmd_park", "oldwin": "oldwin_sched.schedule_re
 
 
 @case("RV-SE06", "sideeffect", refs=("E2E-SE-06",), sched=True)
+@ends_with_sweep
 def rv_se06(ctx: CaseContext) -> None:
     """(a) 沙盒無租約：六個登記站點（park／oldwin 重試／哨兵武裝／engine resume／openitems drive／SI sched arm）各被拒（stderr 帶站點與
     `sandbox_no_lease`、痕跡 `sideeffect_refused` 帶站點）、沒有新工作。(b) 有租約：除 SI（Windows 巡邏任務由安裝器註冊，帶不進
@@ -182,6 +184,7 @@ def rv_se06(ctx: CaseContext) -> None:
 
 
 @case("RV-SE07", "sideeffect", refs=("E2E-SE-07",), sched=True)
+@ends_with_sweep
 def rv_se07(ctx: CaseContext) -> None:
     """沙盒有租約武裝哨兵後 revoke；逐字稿植入已過 reset 的撞線記錄，使 tick 要 probe／resume；由**真排程器**（`Start-ScheduledTask`）
     觸發 tick：沒有 `claude -p` 行程、哨兵自我解除（工作查無）、沙盒痕跡 `sideeffect_refused`（站點 `_sentinel_tick`）、替身 0 次。"""
@@ -199,7 +202,7 @@ def rv_se07(ctx: CaseContext) -> None:
     rc, out = ps(f"Start-ScheduledTask -TaskName '{name}'")
     ctx.check(rc == 0, f"真排程器觸發 tick 失敗 rc={rc} {out[:200]}")
     end = time.monotonic() + 120
-    while time.monotonic() < end and get_task(name) is not None:
+    while time.monotonic() < end and not task_gone(name):
         ctx.check(not window_problems([sb]), f"tick 期間不得有真 claude 行程：{window_problems([sb])}")
         time.sleep(2)
     ctx.check(get_task(name) is None, "哨兵 tick 被拒後應自我解除（工作查無）")
@@ -210,6 +213,7 @@ def rv_se07(ctx: CaseContext) -> None:
 
 
 @case("RV-SE08", "sideeffect", refs=("E2E-SE-08",), sched=True)
+@ends_with_sweep
 def rv_se08(ctx: CaseContext) -> None:
     """沙盒行程環境把通知鍵設為開啟（`AUTOSDD_DESKTOP_NOTIFY=1`）、無租約：沙盒內真行程呼叫 `quota_escalation.alert`／`patrol_housekeeping`
     ⇒ 回 `sideeffect_refused`、不出 toast、不入通知佇列（沙盒痕跡 `site=alert`／`site=patrol_housekeeping`）；openitems 到點入口

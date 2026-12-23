@@ -16,11 +16,12 @@ from pathlib import Path
 from lib import sandbox_scope
 
 from . import CaseContext, case
-from .sessionctl_park import PY, ctl_env, get_task, ps, run, tasks_like
+from .sessionctl_park import PY, ctl_env, get_task, ps, run, task_gone, tasks_like
 from .sideeffect_lib import (
     arm_park,
     calls,
     control_dir,
+    ends_with_sweep,
     endurance_env,
     iso_at,
     lease_allow_until,
@@ -49,7 +50,13 @@ def _minute_after(seconds: float):
     return (now() + timedelta(seconds=seconds) + timedelta(minutes=1)).replace(second=0, microsecond=0)
 
 
+def _check_alive_before_expiry(ctx: CaseContext, label: str, end) -> None:
+    wait_until_time(end - timedelta(seconds=20))
+    ctx.check(now() < end and get_task(label) is not None, f"(c) EndBoundary（{iso_at(end)}）前停用的工作必須仍在：{label}")
+
+
 @case("RV-SE04", "sideeffect", refs=("E2E-SE-04",), sched=True, lease_minutes=300)
+@ends_with_sweep
 def rv_se04(ctx: CaseContext) -> None:
     """(a) 租約 30 分、`park --at +3`、登記後 revoke：XML `EndBoundary` ≥ `StartBoundary`＝租約；到點 `sandbox_no_lease`、自拆、假 claude 0 次。
     (b) 租約 30 分、`park --at +40`：rc 4＋stderr `lease_shorter_than_fire`＋痕跡 `sideeffect_refused`、排程器無新工作。
@@ -87,6 +94,8 @@ def rv_se04(ctx: CaseContext) -> None:
     end_c = lease_allow_until(sb_c)
     rc, out = ps(f"Disable-ScheduledTask -TaskName '{arm_c.label}' | Out-Null")
     ctx.check(rc == 0, f"(c) Disable-ScheduledTask rc={rc} {out[:200]}")
+    # (c) 到期前工作必須還在：否則因別的原因提早消失，下面的「已刪」會以 deleted_after≈0 假綠
+    _check_alive_before_expiry(ctx, arm_c.label, end_c)
     # (a) 到點
     wait_until_time(arm_a.fire_at, 75)
     left = wait_gone([arm_a.label], 60)
@@ -98,7 +107,7 @@ def rv_se04(ctx: CaseContext) -> None:
     wait_until_time(end_c)
     t_end, deleted_after = time.monotonic(), None
     while time.monotonic() - t_end < 900:
-        if get_task(arm_c.label) is None:
+        if task_gone(arm_c.label):
             deleted_after = time.monotonic() - t_end
             break
         time.sleep(5)
@@ -134,6 +143,7 @@ runpy.run_path(TOOLS + "/sessionctl.py", run_name="__main__")
 
 
 @case("RV-SE05", "sideeffect", refs=("E2E-SE-05",), sched=True)
+@ends_with_sweep
 def rv_se05(ctx: CaseContext) -> None:
     """(1) 沙盒無租約、模式 auto：真跑沙盒內 `handoff --spawn <pkg> --claude <假>` ⇒ rc 10（`RC_SIDEEFFECT_REFUSED`）、stderr 帶 `sandbox_no_lease`、
     痕跡 `sideeffect_refused`、假 claude 0 次、無 `.resumed`／`.spawned`。(2) `park --fire` 走到 spawn 站點：有效租約通過 `_cmd_fire`、spawn 前 revoke
@@ -170,6 +180,7 @@ def rv_se05(ctx: CaseContext) -> None:
 
 
 @case("RV-SE10", "sideeffect", refs=("E2E-SE-10",), sched=True)
+@ends_with_sweep
 def rv_se10(ctx: CaseContext) -> None:
     """job 環境允許表：沙盒 `park --at`（居所／通知空／哨兵 1、模式 auto）後讀 Action 引數：7 居所＋3 開關各一個 `--job-env`、居所值在沙盒下；
     到點事件全落沙盒痕跡；repo 本體以乾淨環境跑 `park --status` rc 0；三個非法 `--job-env` 皆 rc 2；沙盒行程環境把通知設為開啟後

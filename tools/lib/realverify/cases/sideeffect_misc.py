@@ -13,12 +13,14 @@ from pathlib import Path
 
 from .. import interactive, leases, snapshot
 from ..driver import EnvMissing
+from ..runner import select
 from ..sandbox import REPO, claude_home
-from . import CaseContext, case
+from . import CaseContext, case, discover
 from .sessionctl_park import PY, run
 from .sideeffect_lib import (
     batch_ledgers,
     control_dir,
+    ends_with_sweep,
     ledger_names,
     new_run_tokens,
     plain_env,
@@ -70,6 +72,28 @@ def _batch_leak_check(ctx: CaseContext, label: str, out: str, before_snap: dict,
     ctx.evidence(f"{label}：diff 含字樣項 0（總差異 {len(items)} 項為並行噪音）、本批 {len(toks)} 個字樣、帳檔全 closed、claude.json 鍵名不變、判決 {last[-1][:90] if last else '?'}")
 
 
+def _expected_run_all() -> tuple[list[str], int]:
+    """`run --all` 本批應選到的案例 id，與其中會花真額度者的數目（與 CLI 同一支 `select`）。"""
+    chosen = select(discover(), case_id=None, family=None, all_=True, long=False)
+    return [c.id for c in chosen], sum(1 for c in chosen if c.spends_quota)
+
+
+def _run_all_coverage_problems(out: str, expected: list[str], spending: int) -> list[str]:
+    """「差異為空」只有在案例真的跑過時才算數。依據：唯一已知會整批判 ENV 的來源是額度牆
+    （`quota_preflight`，只作用於 `spends_quota` 案例），所以真正執行（PASS／FAIL）的案例數不得
+    低於「選到數 − 花額度案例數」；且每個選到的案例都要在輸出裡有判決行（中途截斷抓得到）。"""
+    seen = dict((cid, status) for status, cid in re.findall(r"^\[(PASS|FAIL|ENV )\s*\] (RV-[A-Za-z0-9\-]+)", out, flags=re.M))
+    bad = []
+    missing = sorted(set(expected) - set(seen))
+    if missing:
+        bad.append(f"缺判決行 {len(missing)} 案：{missing[:5]}")
+    ran = sum(1 for s in seen.values() if s != "ENV ")
+    floor = len(expected) - spending
+    if ran < floor or ran == 0:
+        bad.append(f"實際執行 {ran} 案 < 下限 {floor}（選到 {len(expected)}、花額度 {spending}）")
+    return bad
+
+
 @case("RV-SE03", "sideeffect", refs=("E2E-SE-03",))
 def rv_se03(ctx: CaseContext) -> None:
     """全批快照差異為空：`snapshot --out`→`run --all`（非 long；案例清單不含任何 `RV-SE*`、結果帳本批無 sideeffect 列）→`snapshot --out`→
@@ -85,6 +109,8 @@ def rv_se03(ctx: CaseContext) -> None:
     ctx.check(_child("snapshot", "--out", str(a), timeout=300).returncode == 0, "snapshot --out(after) 失敗")
     ids = re.findall(r"^\[(?:PASS|FAIL|ENV )\s*\] (RV-[A-Za-z0-9\-]+)", out, flags=re.M)
     ctx.check(bool(ids) and not [i for i in ids if i.startswith("RV-SE")], f"`run --all` 的案例清單不得含 RV-SE*（D-19）：{[i for i in ids if i.startswith('RV-SE')]}")
+    short = _run_all_coverage_problems(out, *_expected_run_all())
+    ctx.check(not short, "；".join(short))
     ledger1 = LEDGER_MD.read_text(encoding="utf-8") if LEDGER_MD.is_file() else ""
     bad_rows = _rows_running_sideeffect(ledger1[len(ledger0):])
     ctx.check(not bad_rows, f"結果帳本批不得有 sideeffect／sideeffect_selftest 列：{bad_rows[:3]}")
@@ -117,7 +143,33 @@ def _char_subsequence(small: str, big: str) -> bool:
     return all(ch in it for ch in small)
 
 
+def _prd_lost_lines(old: list[str], new: list[str]) -> tuple[list, int]:
+    """AT-SE-34 判準：回（消失／被改寫且非新行字元子序列的舊行, 行內改動的舊行數）。"""
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    lost = [(i1, old[i1:i2], new[j1:j2]) for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag in ("delete", "replace")]
+    bad = []
+    for i1, olds, news in lost:
+        pool = news or []
+        for line in olds:
+            if not any(_char_subsequence(line, cand) for cand in pool):
+                bad.append((i1 + 1, line[:60]))
+    return bad, sum(len(olds) for _i, olds, news in lost if news)
+
+
+def _run_all_hits(name: str, text: str) -> list[str]:
+    """AT-SE-32 判準：同一行或（py 檔）同一呼叫／串列內同時含 `realverify` 與 `--all`。"""
+    hits = [f"{name}:{n}" for n, ln in enumerate(text.splitlines(), 1) if "realverify" in ln and "--all" in ln]
+    if name.endswith(".py"):
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, (ast.List, ast.Call)):
+                toks = " ".join(c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str))
+                if "realverify" in toks and "--all" in toks:
+                    hits.append(f"{name}:{node.lineno}(AST)")
+    return hits
+
+
 @case("RV-SE14", "sideeffect", refs=("E2E-SE-14",))
+@ends_with_sweep
 def rv_se14(ctx: CaseContext) -> None:
     """真 repo：(1) 以修憲前 blob 對工作樹 PRD 跑「只追加」判準——修憲前每行在新檔中逐字存在且相對次序不變，例外限 ≤3 行且為某新行的字元子序列
     （R217 三個 hunk）；(2) REQ-SE-61 範圍：workflows／SI／openitems／nightly／local_ci_gate 內沒有「同一呼叫同時含 realverify 與 --all」。"""
@@ -129,18 +181,10 @@ def rv_se14(ctx: CaseContext) -> None:
     ctx.check(sha is not None, "修憲前 blob（133c3a38）取不到：DES 附錄 A 指定的比對基準不存在於本 repo（歷史改寫？）")
     old = subprocess.run(["git", "show", f"{sha}:{prd}"], cwd=str(REPO), capture_output=True, check=True).stdout.decode("utf-8").splitlines()  # noqa: S603,S607
     new = (REPO / prd).read_text(encoding="utf-8").splitlines()
-    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
-    lost = [(i1, old[i1:i2], new[j1:j2]) for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag in ("delete", "replace")]
-    bad = []
-    for i1, olds, news in lost:
-        pool = news or []
-        for line in olds:
-            if not any(_char_subsequence(line, cand) for cand in pool):
-                bad.append((i1 + 1, line[:60]))
+    bad, inline = _prd_lost_lines(old, new)
     ctx.check(not bad, f"PRD 修憲只准追加：修憲前這些行消失或被改寫（且不是新行的字元子序列）：{bad[:5]}")
-    inline = sum(len(olds) for _i, olds, news in lost if news)
     ctx.check(inline <= 3, f"行內改動的舊行應 ≤3（R217 三 hunk）：{inline}")
-    adds = sum(1 for tag, *_ in matcher.get_opcodes() if tag == "insert")
+    adds = sum(1 for tag, *_ in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes() if tag == "insert")
     # (2) REQ-SE-61
     scope = [".github/workflows", "tools/lib/selfimproving", "tools/lib/openitems", "tools/openitems.py", "tools/run_local_nightly.ps1",
              "tools/run_local_nightly.sh", "tools/install_windows_nightly.ps1"]
@@ -151,22 +195,14 @@ def rv_se14(ctx: CaseContext) -> None:
     files += sorted((REPO / "tools").glob("local_ci_gate*"))
     hits = []
     for f in files:
-        text = f.read_text(encoding="utf-8", errors="replace")
-        for n, ln in enumerate(text.splitlines(), 1):
-            if "realverify" in ln and "--all" in ln:
-                hits.append(f"{f.relative_to(REPO)}:{n}")
-        if f.suffix == ".py":
-            for node in ast.walk(ast.parse(text)):
-                if isinstance(node, (ast.List, ast.Call)):
-                    toks = " ".join(c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str))
-                    if "realverify" in toks and "--all" in toks:
-                        hits.append(f"{f.relative_to(REPO)}:{node.lineno}(AST)")
+        hits += _run_all_hits(str(f.relative_to(REPO)), f.read_text(encoding="utf-8", errors="replace"))
     ctx.check(not hits, f"REQ-SE-61 範圍內不得出現同一呼叫含 realverify 與 --all：{hits[:5]}")
     ctx.evidence(f"PRD 對 {sha}：舊行全在（行內改動 {inline} 行）、新增段 {adds} 處；REQ-SE-61 範圍 {len(files)} 檔 0 筆")
     ctx.notes.append("誠實劃界：『新增行只落在附錄 A 五處＋豁免來源』無法逐段機械對映（PRD 另有其他並行修憲追加），本案例只判『修憲前每行不丟、次序不變』")
 
 
 @case("RV-SE16", "sideeffect", refs=("E2E-SE-16",))
+@ends_with_sweep
 def rv_se16(ctx: CaseContext) -> None:
     """F5 自身副作用進帳：`interactive.trusted_sandbox`（真宿主、真隱藏探針；宿主未信任 ⇒ ENV）＋`open_window(visible=False)` 起真
     `claude --model haiku`（不帶提示、零推論）後收：帳依序含 sandbox_root（外層）、worktree、探針 process／temp_file、視窗 process，並全數結清；

@@ -29,6 +29,7 @@ from ..sandbox import REPO, Sandbox, projects_dir, slug_of
 from . import CaseContext
 from .sessionctl_park import (
     PY,
+    ProbeFailed,
     ctl_env,
     force_rmtree,
     get_task,
@@ -37,6 +38,8 @@ from .sessionctl_park import (
     make_package,
     ps,
     run,
+    task_gone,
+    task_query,
     trace_lines,
     tree_clean,
     write_park_grade_quota,
@@ -198,8 +201,12 @@ def refusal(sb: Sandbox) -> dict | None:
 
 # ───────────────────────────────────────────────────────────── 行程／視窗／排程探針
 def _procs_json(script: str) -> list[dict]:
-    rc, out = sched._ps(script, 60)  # noqa: SLF001 — 同一支 PowerShell 載具
-    if rc != 0 or not out.startswith(("{", "[")):
+    """只有「查詢成功且沒有任何列」回 `[]`。逾時／被拒／輸出不是 JSON 一律拋 `ProbeFailed`：
+    量不到若當成「沒有真 claude、沒開窗」，產品真開了窗也會綠。"""
+    rc, out = sched._ps("$ErrorActionPreference='Stop'; " + script, 60)  # noqa: SLF001 — 同一支 PowerShell 載具
+    if rc != 0 or (out and not out.startswith(("{", "["))):
+        raise ProbeFailed(f"行程／排程查詢失敗 rc={rc}：{out[:200]}")
+    if not out:
         return []
     data = json.loads(out)
     return [data] if isinstance(data, dict) else data
@@ -236,11 +243,9 @@ def watch_no_window(ctx: CaseContext, boxes: list[Sandbox], until: datetime, ste
 
 
 def task_result(name: str) -> dict | None:
-    """排程最近一次執行結果：`{result, last_run, state}`；工作已不在回 None。"""
-    rows = _procs_json(f"$t = Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue; if (-not $t) {{ exit 0 }}; "
-                       "$i = $t | Get-ScheduledTaskInfo; [pscustomobject]@{result=[int64]$i.LastTaskResult; "
-                       "last_run=if($i.LastRunTime){$i.LastRunTime.ToString('o')}else{''}; state=[string]$t.State} | ConvertTo-Json -Compress")
-    return rows[0] if rows else None
+    """排程最近一次執行結果：`{result, last_run, state}`；工作確定不在回 None，查不到拋 `ProbeFailed`。"""
+    return task_query(name, "$i = $t | Get-ScheduledTaskInfo -ErrorAction Stop; [pscustomobject]@{result=[int64]$i.LastTaskResult; "
+                            "last_run=if($i.LastRunTime){$i.LastRunTime.ToString('o')}else{''}; state=[string]$t.State} | ConvertTo-Json -Compress")
 
 
 def flip_task_arg(name: str, old: str, new: str) -> str:
@@ -274,12 +279,18 @@ def fire_now(ctx: CaseContext, name: str, timeout_s: float = 240.0) -> None:
     rc, out = ps(f"Start-ScheduledTask -TaskName '{name}'")
     ctx.check(rc == 0, f"Start-ScheduledTask {name} 失敗 rc={rc} {out[:200]}")
     end = time.monotonic() + timeout_s
+    last = "尚無讀數"
     while time.monotonic() < end:
-        res = task_result(name)
-        if res is None or (res["result"] not in TASK_PENDING and res["state"] != "Running"):
-            return
+        try:
+            res = task_result(name)
+        except ProbeFailed as exc:  # 暫時查不到≠跑完：下一輪再問，逾時則判 fail
+            last = str(exc)
+        else:
+            if res is None or (res["result"] not in TASK_PENDING and res["state"] != "Running"):
+                return
+            last = str(res)
         time.sleep(2)
-    ctx.check(False, f"工作 {name} {timeout_s:.0f}s 內沒有跑完：{task_result(name)}")
+    ctx.check(False, f"工作 {name} {timeout_s:.0f}s 內沒有跑完：{last}")
 
 
 def wait_gone(names_: list[str], timeout_s: float, step: float = 3.0) -> list[str]:
@@ -287,18 +298,29 @@ def wait_gone(names_: list[str], timeout_s: float, step: float = 3.0) -> list[st
     t0 = time.monotonic()
     left = list(names_)
     while left and time.monotonic() - t0 < timeout_s:
-        left = [n for n in left if get_task(n) is not None]
+        left = [n for n in left if not task_gone(n)]  # 查不到者留在清單（未知≠已消失）
         if left:
             time.sleep(step)
     return left
 
 
 def sweep_clean(ctx: CaseContext) -> str:
-    """每個 E2E 結尾：`python tools/realverify.py sweep` 並斷言末行 `SWEEP_VERDICT=clean`（或本案自己的 revoked）。"""
+    """每個 E2E 結尾：`python tools/realverify.py sweep`；末行須為 `clean` 或 `revoked n=k`，
+    `unrevoked`（有撤不掉的孤兒）判 fail。"""
     r = run([PY, str(REPO / "tools" / "realverify.py"), "sweep"], cwd=REPO, env=_plain_env(), timeout=300)
     last = (r.stdout.strip().splitlines() or [""])[-1]
-    ctx.check(r.returncode == 0 and last.startswith("SWEEP_VERDICT="), f"sweep rc={r.returncode} 末行={last!r} {r.stderr[-200:]}")
+    ok = last.startswith(("SWEEP_VERDICT=clean", "SWEEP_VERDICT=revoked"))
+    ctx.check(r.returncode == 0 and ok, f"sweep rc={r.returncode} 末行={last!r} {r.stderr[-200:]}")
     return last
+
+
+def ends_with_sweep(fn):
+    """TCS §4 共通：案例本體通過後以 `sweep_clean` 收尾（裝飾在 `@case` 之下）。"""
+    @functools.wraps(fn)
+    def wrapper(ctx: CaseContext) -> None:
+        fn(ctx)
+        sweep_clean(ctx)
+    return wrapper
 
 
 def _plain_env() -> dict:

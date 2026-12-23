@@ -49,15 +49,43 @@ def run(argv: list[str], *, cwd: Path, env: dict, timeout: int = 180) -> subproc
                           creationflags=_NOWIN, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)  # noqa: E501
 
 
-def get_task(name: str) -> dict | None:
-    """任意名稱的排程回讀（`sched.read_back` 強制 RV 前綴，park／哨兵的名字不是）；不存在回 None。"""  # noqa: E501
+class ProbeFailed(AssertionError):
+    """量測本身失敗（逾時、被拒、輸出壞掉）——**不是**「量到沒有」。案例判 fail。"""
+
+
+def task_query(name: str, body: str) -> dict | None:
+    """對單一排程跑 `body`（`$t` 已取得，須輸出一行 JSON）。回 None 只代表「確定不存在」
+    （排程器回 ObjectNotFound）；其他任何查詢失敗拋 `ProbeFailed`——否則忙機上的失敗會被當成
+    「工作已自拆」而假綠。內層再問一次存在性，是為了工作在兩個 cmdlet 之間自拆的競態。"""
+    get = f"Get-ScheduledTask -TaskName '{name}' -ErrorAction Stop"
     rc, out = ps(
-        f"$t = Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue; if (-not $t) {{ exit 0 }}; "  # noqa: E501
-        "$i = $t | Get-ScheduledTaskInfo; $a = $t.Actions[0]; "
+        f"try {{ $t = {get}; {body} }} catch {{ $gone = $false; "
+        f"try {{ $null = {get} }} catch {{ $gone = $_.CategoryInfo.Category -eq 'ObjectNotFound' }}; "  # noqa: E501
+        "if ($gone) { exit 0 }; Write-Output $_.Exception.Message; exit 3 }")
+    if rc == 0 and not out:
+        return None
+    if rc == 0 and out.startswith("{"):
+        return json.loads(out)
+    raise ProbeFailed(f"查不到排程 {name} 的狀態（rc={rc}）：{out[:200]}")
+
+
+def get_task(name: str) -> dict | None:
+    """任意名稱的排程回讀（`sched.read_back` 強制 RV 前綴，park／哨兵的名字不是）。
+    確定不存在回 None；查不到拋 `ProbeFailed`。"""
+    return task_query(
+        name,
+        "$i = $t | Get-ScheduledTaskInfo -ErrorAction Stop; $a = $t.Actions[0]; "
         "[pscustomobject]@{state=[string]$t.State; next_run_time=if($i.NextRunTime){$i.NextRunTime.ToString('o')}else{''}; "  # noqa: E501
         "logon_type=[string]$t.Principal.LogonType; execute=$a.Execute; arguments=$a.Arguments; "
         "workdir=$a.WorkingDirectory} | ConvertTo-Json -Compress")
-    return json.loads(out) if rc == 0 and out.startswith("{") else None
+
+
+def task_gone(name: str) -> bool:
+    """輪詢用：只有「確定不存在」回 True；查不到視為未知（False），交給下一輪再問。"""
+    try:
+        return get_task(name) is None
+    except ProbeFailed:
+        return False
 
 
 def tasks_like(pattern: str) -> list[str]:

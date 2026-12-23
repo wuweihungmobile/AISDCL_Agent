@@ -36,7 +36,7 @@ from .quotawall_gates_lib import (
 )
 from .quotawall_gates_stop import CLOSE, CTX, _kw_task, _resumed, _start_keepwarm, _ups
 from .sessionctl_handoff import cmdline_of
-from .sessionctl_park import K5_LEASE_MIN, ctl, get_task, read_marker
+from .sessionctl_park import K5_LEASE_MIN, ProbeFailed, ctl, get_task, read_marker
 from .sessionctl_watch import BYPASS
 
 FIELDS = ("route", "sid", qw_schema.MK_PRIMARY_WAKE_AT, qw_schema.MK_BACKUP_FIRE_AT, "next_run",
@@ -55,7 +55,11 @@ def _park(ctx: CaseContext, sb: Sandbox) -> tuple[dict, str]:
 
 def _cancel(ctx: CaseContext, sb: Sandbox, label: str) -> None:
     r = ctl(sb, "park", "--cancel", "--session-id", sb.sid)
-    ctx.evidence(f"cancel rc={r.returncode} 排程仍在={get_task(label) is not None}")
+    try:  # 本函式在 `finally` 裡跑：查不到只記「未知」，不得蓋掉案例本身的失敗
+        still = str(get_task(label) is not None)
+    except ProbeFailed as exc:
+        still = f"查不到（{exc}）"
+    ctx.evidence(f"cancel rc={r.returncode} 排程仍在={still}")
 
 
 def _status(sb: Sandbox) -> str:

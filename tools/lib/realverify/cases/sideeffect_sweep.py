@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 from pathlib import Path
 
 from ..interactive import NotTrusted
 from ..sandbox import real_autosdd
+from ..sweep_legacy import KNOWN_SIDS
 from . import CaseContext, case
 from .sessionctl_park import PY, get_task
 from .sideeffect_lib import (
     control_dir,
+    ends_with_sweep,
     hash_tree,
     kill_pid,
     kills_runners,
@@ -173,9 +176,18 @@ def rv_se12(ctx: CaseContext) -> None:
     （略過共用只追加帳 `traces/*.jsonl`、租約帳與 rv_host——主控並行寫入的活檔，且正是 X6 的永不處置對象）、輸出不含 X6／X8 為刪除對象。"""
     root = real_autosdd()
     skip = ("traces", "realverify_leases", "rv_host", "realverify_kept")
-    before = hash_tree(root, skip)
-    r = _realverify("sweep", "--legacy")
-    after = hash_tree(root, skip)
+    # 最低列舉數的依據：真家目錄的 X 項可能早已清光（列 0 項也「正常」，判不出列舉壞掉），故自己
+    # 植入一個 DES §9 樣式（已知沙盒 sid 前綴）的探針檔，只列不動的 sweep 必須列出它
+    probe = root / "handoff" / f"{KNOWN_SIDS[0]}-rv-se12-{uuid.uuid4().hex[:8]}.txt"
+    probe.parent.mkdir(parents=True, exist_ok=True)
+    probe.write_text("rv sideeffect SE12 legacy probe\n", encoding="utf-8", newline="\n")
+    try:
+        before = hash_tree(root, skip)
+        r = _realverify("sweep", "--legacy")
+        after = hash_tree(root, skip)
+    finally:
+        probe.unlink(missing_ok=True)
+    ctx.check(probe.name in r.stdout, f"植入的 legacy 探針 {probe.name} 沒被列出：{r.stdout[-400:]}")
     ctx.check(r.returncode == 0, f"sweep --legacy rc={r.returncode} {r.stderr[-200:]}")
     ctx.check("SWEEP_LEGACY listed" in r.stdout and "未加 --apply" in r.stdout, f"應只列、不動：{r.stdout[-300:]}")
     listed = [ln for ln in r.stdout.splitlines() if ln.startswith("LEGACY ")]
@@ -193,6 +205,7 @@ def rv_se12(ctx: CaseContext) -> None:
 
 
 @case("RV-SE15", "sideeffect", refs=("E2E-SE-15",))
+@ends_with_sweep
 def rv_se15(ctx: CaseContext) -> None:
     """真 `Sandbox.create` 後呼叫 `grant_side_effects(window=True)`：拋 `NotTrusted`、身分檔 `allow_until` 仍 null、
     `window` 仍為假；不需要宿主信任（一般沙盒不是 worktree 沙盒，根本沒有信任確認）。"""
