@@ -287,14 +287,14 @@ class EventOrderTest(_Fence):
 
     def test_ci_red_comes_after_quota_and_before_agent_events(self) -> None:
         """AC-CI-21h（OI-20261217-029）：main 紅叫醒主控——額度牆仍最先，代理類事件在後；處置列
-        指向 `--heal-red`。修前紅：`decide` 沒有 `ci_red` 參數、`ORDER` 無此事件。"""
+        指向 `--board`。修前紅：`decide` 沒有 `ci_red` 參數、`ORDER` 無此事件。"""
         cfg = watch.Cfg(keepwarm_min=10**6)
         ag = self._agents(budget=True, stall=True, overrun=True, rent=True)
         red = "main 上的 workflow 已紅 ≥ 30 分"
         self.assertEqual(watch.decide(ag, T0, T0, cfg, "額度牆", ci_red=red)[0], "quota")
         self.assertEqual(watch.decide(ag, T0, T0, cfg, False, ci_red=red), ("ci_red", red))
         self.assertIsNone(watch.decide([], T0, T0, cfg, False, ci_red=None))
-        self.assertIn("--heal-red", watch.DISPOSAL["ci_red"])
+        self.assertIn("ci_wait.py --board", watch.DISPOSAL["ci_red"])
 
 
 if __name__ == "__main__":

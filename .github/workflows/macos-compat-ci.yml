@@ -1134,7 +1134,7 @@ on:
       macos_runner:
         # OI-20261218-001（APD §21.14 ⑫）：容量改道。11755c0b run 50100418765 連續兩個 attempt
         # macOS arm64 拿不到 runner（annotation「Due to capacity constraints, jobs targeting macOS
-        # arm64 runners …」）。`tools/lib/ciwait/reroute.py` 在同一頂端 SHA 連續容量取消 ≥2 個
+        # arm64 runners …」）。`tools/lib/ciwait/actuate.py` 在同一頂端 SHA 連續容量取消 ≥2 個
         # attempt 時以本輸入 dispatch 到 Intel 標籤；push／schedule 無 inputs ⇒ 回落 macos-latest。
         # 選項＝白名單（`test_gha_action_versions` D 節逐一鎖）；nightly-full／alert 只在
         # macos-latest 時跑（改道是補 push 的驗證，不重跑週檢）。

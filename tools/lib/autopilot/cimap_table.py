@@ -39,7 +39,7 @@ NONE_REASONS: dict[str, tuple[str, str]] = {
     ),
     "no_evidence": (
         "30 天零紅、無暴露證據，不立本機執行者（APD §22.2〈理論洞〉）",
-        "對應 job 在 main 出現真紅 run（ciwait_red_census 的 M-PD2 計數連續 2 次）",
+        "對應 job 在 main 出現真紅 run（CI 看板缺陷群連續 2 次）",
     ),
     "no_local_toolchain": (
         "本機實測不可行（工具鏈缺席或牆鐘超限；實測輸出由 SD 報告附座標）",

@@ -9,13 +9,11 @@
   不碰本 repo 的任何分支。CI06 用真 docker Linux 腿；Windows 全套以固定回綠的探針代替（CI06 只斷言 Linux 腿）。
   CI08 的全套以「在載具環境起真直譯器量環境」的探針代替；`AUTOSDD_RV_CI_FULLSUITE=1` 時改跑真 pre-push 全套，
   沒設就在其餘子項全過後判 ENV（「全套綠」沒驗到，不得算 PASS）。
-- CI09：真 `tools/probe/ciwait_red_census.py`（真 gh，唯讀）。
 `lib.autopilot`／`lib.ciwait` 一律在子行程腳本內匯入（realverify 套件不新增跨套件 import）。
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -312,31 +310,3 @@ def ci08_carrier_env_is_allowlisted(ctx: CaseContext) -> None:
         _remove_root(root)
     if not full:
         raise EnvMissing(f"環境白名單子項全過（含突變紅），但「全套綠」未跑：需單一全套空檔設 {FULL_SUITE_ENV}=1 重跑本案")
-
-
-# ---------------------------------------------------------------- CI09
-def _sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "absent"
-
-
-@case("RV-AP-CI09", "autopilot-ci", refs=("E2E-CI-7", "AC-CI-09b"))
-def ci09_census_is_read_only(ctx: CaseContext) -> None:
-    """E2E-CI-7：真 gh 普查輸出類別計數／unknown／未覆蓋紅／已結案仍紅＝0；`ci-e2e/*` 不計入；帳本 sha 不變。"""
-    if _run(["gh", "auth", "status"], timeout=60).returncode != 0:
-        raise EnvMissing("gh 未登入")
-    ledgers = [REPO / "docs" / "06_quality" / n for n in ("OpenItems_Event_Ledger.jsonl", "AutoSDD_Defect_Log.md")]
-    before = [_sha(p) for p in ledgers]
-    proc = _run([sys.executable, str(REPO / "tools" / "probe" / "ciwait_red_census.py"), "--since-days", "14"], timeout=900)
-    out = proc.stdout
-    ctx.check(proc.returncode == 0, f"普查 rc={proc.returncode} {out[-300:]} {proc.stderr[-300:]}")
-    for head in ("紅 run ", "類別計數：", "unknown 計數：", "紅到綠時差", "未覆蓋紅（", "已結案但後代仍紅"):
-        ctx.check(any(ln.startswith(head) for ln in out.splitlines()), f"普查缺欄「{head}」：{out[:600]}")
-    last = _last(proc)
-    ctx.check(last.startswith("CI_CENSUS_VERDICT=red_runs=") and last.endswith("closed_still_red=0"), f"末行不合或有已結案仍紅：{last}")
-    listed = _run(["gh", "run", "list", "--limit", "200", "--json", "headSha,headBranch"], timeout=300)
-    rows = json.loads(listed.stdout)
-    main_shas = {r["headSha"][:8] for r in rows if r["headBranch"] == "main"}
-    probe_only = {r["headSha"][:8] for r in rows if str(r["headBranch"]).startswith("ci-e2e/")} - main_shas
-    ctx.check(not [s for s in probe_only if s in out], f"ci-e2e/* 分支的 SHA 不得計入：{[s for s in probe_only if s in out]}")
-    ctx.check([_sha(p) for p in ledgers] == before, "普查前後帳本 sha 應不變")
-    ctx.evidence(f"{last}；帳本 sha 不變；探針分支獨有 SHA {len(probe_only)} 個皆不在輸出")

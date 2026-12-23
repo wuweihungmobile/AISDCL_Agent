@@ -1,11 +1,10 @@
 # ruff: noqa: E501
 # WHY：全檔以中文敘述斷言訊息，東亞寬字元計 2 欄、折行會切斷句意；E501 於本檔整體豁免。
-"""RV-AP-CI23～29（TCS-Autopilot §9.11～9.12：E2E-CI-23～29；REQ-AP-CI-23～31；OI-20261217-031／20261218-001）。
+"""RV-AP-CI23（TCS-Autopilot §9.11：E2E-CI-23；REQ-AP-CI-23；OI-20261217-031）。
 
-載具：**真行程**——`tools/ci_wait.py`（`--red-audit`／`--heal-red`，真 argparse、真痕跡檔、真
-`tools/openitems.py` 子行程寫**沙盒** OIR 帳）；預跑閘以真 git（本機 bare origin）＋真 `ci_wait.py`
-子行程。只有 `gh`（與 `git merge-base`／`git fetch`）經 sitecustomize 換成依 JSON 規格回放的假後端，
-**不對真 GitHub 推送、dispatch、rerun 或任何寫入**。收尾：刪暫存目錄。
+載具：**真行程**——預跑閘以真 git（本機 bare origin）＋真 `ci_wait.py` 子行程；只有 `gh`（與
+`git merge-base`／`git fetch`）經 sitecustomize 換成依 JSON 規格回放的假後端，**不對真 GitHub
+推送或任何寫入**。收尾：刪暫存目錄。
 """
 
 from __future__ import annotations
@@ -158,148 +157,6 @@ class _World:
     def close(self) -> None:
         with contextlib.suppress(OSError):  # 被占用：留給 temp_gc
             link_safe_remove.rmtree(self.root)  # 唯讀 .git 物件也要刪掉
-
-
-def _last(proc: subprocess.CompletedProcess) -> str:
-    lines = (proc.stdout or "").strip().splitlines()
-    return lines[-1] if lines else ""
-
-
-def _sha(c: str) -> str:
-    return c * 40
-
-
-def _cap_job(jid: int) -> dict:
-    return {"id": jid, "name": f"macOS 分片 {jid}", "conclusion": "cancelled", "steps": [], "runner_name": "",
-            "head_branch": "main"}
-
-
-@case("RV-AP-CI24", "autopilot-ci", refs=("E2E-CI-24", "AC-CI-24a", "AC-CI-24c"))
-def ci24_red_audit_flags_orphans_then_ok_when_owned(ctx: CaseContext) -> None:
-    """E2E-CI-24：今天三紅形狀（c6aade97→63cb10b1→11755c0b 祖先鏈）無任何負責狀態 ⇒ rc 1 `orphan n=3`＋快取；頂端有新鮮退避痕跡 ⇒ 整條鏈 superseded，rc 0 `ok n=0`。"""
-    w = _World()
-    try:
-        tip = _sha("c")
-        runs = [w.run(50012001015, _sha("a"), "failure", 18, att=4), w.run(50053356748, _sha("b"), "cancelled", 14, att=2),
-                w.run(50100418765, tip, "failure", 10, att=2)]
-        w.write_spec(runs=runs, ancestor=True)
-        proc = w.ci_wait("--red-audit", "--since-days", "2")
-        last = _last(proc)
-        ctx.evidence(f"audit#1 rc={proc.returncode} last={last}")
-        ctx.check(proc.returncode == 1 and last.startswith("CI_RED_AUDIT=orphan n=3"), f"應判三支無主：{last} {proc.stderr[-300:]}")
-        cache = json.loads((w.trace / "ci_red_audit.json").read_text(encoding="utf-8"))
-        ctx.check(len(cache.get("orphans", [])) == 3, f"Stop hook 快取應列 3 支：{cache}")
-        w.seed_trace([{"event": "ci_backoff_rerun", "run": 50100418765, "attempt": 2, "sha": tip, "at": _ts(w.now)}])
-        again = w.ci_wait("--red-audit", "--since-days", "2")
-        ctx.evidence(f"audit#2 rc={again.returncode} last={_last(again)}")
-        ctx.check(again.returncode == 0 and _last(again).startswith("CI_RED_AUDIT=ok n=0"), f"退避有主 ⇒ ok：{again.stdout[-600:]}")
-        ctx.check("superseded:50100418765" in again.stdout, f"舊紅應 superseded 追到頂端：{again.stdout[-600:]}")
-    finally:
-        w.close()
-
-
-@case("RV-AP-CI25", "autopilot-ci", refs=("E2E-CI-25", "AC-CI-25a", "AC-CI-25b"))
-def ci25_heal_reroutes_consecutive_capacity_tip_to_intel(ctx: CaseContext) -> None:
-    """E2E-CI-25：頂端 SHA 的 macOS run 兩個 attempt 皆容量取消 ⇒ `--heal-red` 發一次 `gh workflow run macos-compat-ci.yml --ref main -f macos_runner=macos-15-intel`、落 `ci_reroute_dispatch`、末行 `reroute=1`；再跑不重發。"""
-    w = _World()
-    try:
-        tip = _sha("c")
-        w.write_spec(runs=[w.run(50100418765, tip, "failure", 1, att=2)], tip=tip,
-                     jobs={"50100418765:1": [_cap_job(11)], "50100418765:2": [_cap_job(21)]}, annotations=[11, 21])
-        proc = w.ci_wait("--heal-red", "--since-days", "2")
-        last = _last(proc)
-        ctx.evidence(f"heal#1 rc={proc.returncode} last={last}")
-        want = "gh workflow run macos-compat-ci.yml --ref main -f macos_runner=macos-15-intel"
-        ctx.check(proc.returncode == 0 and "reroute=1" in last, f"應改道一次：{last} {proc.stderr[-300:]}")
-        ctx.check(w.gh_lines("gh workflow run") == [want], f"dispatch 呼叫：{w.gh_lines('gh workflow run')}")
-        ctx.check(not w.gh_lines("gh run rerun"), f"改道那一跳不得同時原標籤重跑：{w.gh_lines('gh run rerun')}")
-        ctx.check([r.get("label") for r in w.trace_rows() if r.get("event") == "ci_reroute_dispatch"] == ["macos-15-intel"],
-                  f"改道痕跡：{w.trace_rows()}")
-        w.ci_wait("--heal-red", "--since-days", "2")
-        ctx.check(len(w.gh_lines("gh workflow run")) == 1, "同 (SHA, workflow) 只改道一次")
-    finally:
-        w.close()
-
-
-@case("RV-AP-CI26", "autopilot-ci", refs=("E2E-CI-26", "AC-CI-26a", "AC-CI-26b"))
-def ci26_heal_registers_flaky_and_opens_work_item_once(ctx: CaseContext) -> None:
-    """E2E-CI-26：agentconsole-ci 首跑 backend 紅（Gradle `ResearchWatchSourceApiIT > AT_965_5_1_…() FAILED`）、attempt 2 綠 ⇒ `--heal-red` 末行 `flaky=1`、真 `openitems.py` 在沙盒 OIR 帳立一筆 work 追因項；再跑 `flaky=0`、不重複立案。"""
-    w = _World()
-    try:
-        line = "2026-12-17T12:34:33.5479502Z ResearchWatchSourceApiIT > AT_965_5_1_onlyAdminCanWriteAndEveryoneCanRead() FAILED\n"
-        backend = {"id": 154305191067, "name": "backend", "conclusion": "failure", "steps": [{"n": 1}], "runner_name": "r"}
-        w.write_spec(runs=[w.run(50053356317, _sha("b"), "success", 2, wf="agentconsole-ci", att=2)],
-                     jobs={"50053356317:1": [backend]}, logs={"154305191067": line})
-        proc = w.ci_wait("--heal-red", "--since-days", "2")
-        last = _last(proc)
-        ctx.evidence(f"heal#1 rc={proc.returncode} last={last}")
-        ctx.check(proc.returncode == 0 and last.endswith("flaky=1"), f"應判一支偶發：{last} {proc.stderr[-400:]}")
-        opened = [e for e in w.oir_events() if e.get("ev") == "open"]
-        ctx.evidence(f"oir opens={[(e.get('id'), e.get('kind'), e.get('title')) for e in opened]}")
-        ctx.check(len(opened) == 1 and opened[0].get("kind") == "work"
-                  and "ResearchWatchSourceApiIT.AT_965_5_1_" in str(opened[0].get("title")), f"應立一筆 work 追因項：{opened}")
-        again = _last(w.ci_wait("--heal-red", "--since-days", "2"))
-        ctx.check(again.endswith("flaky=0") and len([e for e in w.oir_events() if e.get("ev") == "open"]) == 1,
-                  f"同 run 不重判、不重複立案：{again}")
-    finally:
-        w.close()
-
-
-def _bad_job(jid: int) -> dict:
-    return {"id": jid, "name": "test", "conclusion": "failure", "steps": [{"n": 1}], "runner_name": "r"}
-
-
-@case("RV-AP-CI27", "autopilot-ci", refs=("E2E-CI-27", "AC-CI-29a"))
-def ci27_cloud_guard_reruns_scheduled_capacity_red(ctx: CaseContext) -> None:
-    """E2E-CI-27：排程型（`event=schedule`）macOS run 零步驟容量取消 ⇒ `--cloud-guard` 不需任何本機痕跡／CI 項就發一次 `gh run rerun --failed`，不開 Issue、rc 0。"""
-    w = _World()
-    try:
-        red = {**w.run(50850853254, _sha("a"), "cancelled", 1), "event": "schedule"}
-        w.write_spec(runs=[red], jobs={"50850853254:1": [_cap_job(11)]}, annotations=[11], tip=_sha("a"))
-        proc = w.ci_wait("--cloud-guard")
-        ctx.evidence(f"guard rc={proc.returncode} last={_last(proc)}")
-        ctx.check(proc.returncode == 0 and _last(proc).startswith("CI_CLOUD_GUARD=pending"), f"{_last(proc)} {proc.stderr[-400:]}")
-        ctx.check(w.writes() == ["gh run rerun"], f"只該重跑一次：{w.writes()}")
-        ctx.check(not w.trace_rows(), f"雲端模式不得寫本機痕跡：{w.trace_rows()}")
-    finally:
-        w.close()
-
-
-@case("RV-AP-CI28", "autopilot-ci", refs=("E2E-CI-28", "AC-CI-30a", "AC-CI-30b"))
-def ci28_cloud_guard_single_issue_open_quiet_close(ctx: CaseContext) -> None:
-    """E2E-CI-28：真缺陷紅（attempt 2 仍紅）⇒ 開唯一追蹤 Issue；再跑同一事實 ⇒ 零寫入（不洗版）；attempt 3 轉綠 ⇒ 關閉同一張。"""
-    w = _World()
-    try:
-        jobs = {"7:1": [_bad_job(71)], "7:2": [_bad_job(72)], "7:3": [{**_bad_job(73), "conclusion": "success"}]}
-        w.write_spec(runs=[w.run(7, _sha("a"), "failure", 3, att=2)], jobs=jobs)
-        first = w.ci_wait("--cloud-guard")
-        ctx.evidence(f"#1 rc={first.returncode} last={_last(first)}")
-        ctx.check(first.returncode == 0 and "issue=created" in _last(first), f"{_last(first)} {first.stderr[-400:]}")
-        ctx.check(w.writes() == ["gh issue create"] and len(w.issues()) == 1 and "run 7" in w.issues()[0]["body"], f"{w.writes()} {w.issues()}")
-        second = w.ci_wait("--cloud-guard")
-        ctx.evidence(f"#2 last={_last(second)}")
-        ctx.check("issue=unchanged" in _last(second) and w.writes() == ["gh issue create"], f"不得洗版：{w.writes()}")
-        w.write_spec(runs=[w.run(7, _sha("a"), "success", 3, att=3)], jobs=jobs)
-        third = w.ci_wait("--cloud-guard")
-        ctx.evidence(f"#3 last={_last(third)}")
-        ctx.check("flaky=1" in _last(third) and len(w.issues()[0].get("comments", [])) == 1, f"轉綠偶發應留一則：{w.issues()}")
-        ctx.check("issue=closed" in _last(third) and [i["state"] for i in w.issues()] == ["CLOSED"], f"{_last(third)} {w.issues()}")
-    finally:
-        w.close()
-
-
-@case("RV-AP-CI29", "autopilot-ci", refs=("E2E-CI-29", "AC-CI-31a"))
-def ci29_cloud_guard_unreadable_github_is_nonzero(ctx: CaseContext) -> None:
-    """E2E-CI-29：`gh run list` 讀不到 ⇒ rc 3、末行 `unknown`（不得當成沒有紅而靜默綠燈）。"""
-    w = _World()
-    try:
-        w.write_spec(fail=["run list"])
-        proc = w.ci_wait("--cloud-guard")
-        ctx.evidence(f"rc={proc.returncode} last={_last(proc)}")
-        ctx.check(proc.returncode == 3 and _last(proc).startswith("CI_CLOUD_GUARD=unknown"), f"{proc.returncode} {_last(proc)}")
-        ctx.check(not w.writes(), f"讀不到不得寫：{w.writes()}")
-    finally:
-        w.close()
 
 
 def _git(cwd: Path, *args: str) -> str:
