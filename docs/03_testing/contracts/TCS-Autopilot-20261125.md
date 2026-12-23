@@ -878,6 +878,7 @@ class Policy:
     backoff_minutes: tuple[int, ...] = (15, 30, 60, 120, 720)   # 末值重複使用
     reroute_after: int = 2
     macos_workflows: tuple[str, ...] = ("macos-compat-ci",)
+    delete_ephemeral: bool = False   # 刪除 GitHub run 紀錄須掌舵者開啟（REQ-AP-CI-45）
 
 
 @dataclass(frozen=True)
@@ -962,8 +963,8 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 
 判定與執行的固定數值（住處＝各常數；改要改這裡）：非容量暫時性成因重跑超過 3 次仍紅轉 FIXING（`decide.MAX_RERUNS`）；預跑分支守護寬限 30 分（`decide.PREFLIGHT_GRACE`）、等待端 14 分（`actuate.PREFLIGHT_WAIT`）；本趟發過動作或有在途 run 就 15 分後回看、趟失敗 30 分（`decide.RECHECK`、`tick.FAILED_RECHECK_SEC`）；取證牆鐘 20 分、每 50 筆存一次（`tick.EVIDENCE_WALL_SEC`、`CHECKPOINT_EVERY`）。
 
-(b) 末行：`CI_BOARD=<ok|unknown> nongreen=<n> failure=<n> cancelled=<n> skipped=<n> other=<n> triage=<n> rerun=<n> fixing=<n> blocked=<n> fixed=<n> archived=<n> in_flight=<n> overdue=<n> backlog=<n> oldest=<run id|none> at=<ISO>`；`unknown` 時另帶 `reason=`。rc 0＝可信（有非綠也是 0）｜3＝不可信。
-(c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--board-yield`（rc 0；3 讀不到時不取消任何東西）、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到）。整合棒增列 `--board-retire <暫存分支>`（先歸缺陷群再刪非綠 run）。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
+(b) 末行：`CI_BOARD=<ok|unknown> nongreen=<n> failure=<n> cancelled=<n> skipped=<n> other=<n> triage=<n> rerun=<n> fixing=<n> blocked=<n> fixed=<n> archived=<n> in_flight=<n> overdue=<n> backlog=<n> needs_verdict=<群> to_fix=<群> flaky=<群> oldest=<run id|none> at=<ISO>`；`unknown` 時另帶 `reason=`。`--board` 的 rc 0＝可信且新（有非綠也是 0）｜1＝看板超過 6 小時（行尾加 `stale=<時>h`）｜3＝不可信。
+(c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--board-yield`（rc 0；3 讀不到時不取消任何東西）、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到、看板過期、或不是缺陷群 Issue）、`--board-verdict <issue> rooted|bypassed|open --proof <提交或說明>`（rc 0 已寫／1 拒絕／3 讀寫失敗）、`--board-rate`（14 天非綠率與分母；rc 0／1 過期／3）。`--board-retire <暫存分支>` 先歸缺陷群；刪除政策沒開（預設）即到此為止、rc 0。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
 (d) 儲存：分支 `ci-board`（孤兒）只含 `board.json`（`schema=1`）。
 
 #### (e) 取代表
@@ -986,15 +987,15 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 42 | 逐筆單一狀態、期限、負責者、證據 | AC-CI-42a 性質測試：任意事實組合恰一狀態；非終態必有 owner 與期限 | C2-P、C6-N1 |
 | 43 | 終態只 FIXED／ARCHIVED；後代綠非終態 | AC-CI-43a 有後代綠、attempt=1、可重跑 ⇒ RERUN；43b 修復證明三態（非後代／job 未跑／合格）；43c 分支綠、PR 綠、不在 main 祖先鏈的綠都不是證明；43d 從未進 main 且來源已收掉 ⇒ `never_landed`（不稱已修復） | C1-N1、C2-N1、C2-N2 |
 | 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌（本次 run 除外）不發、非容量暫時性超過 3 次轉 FIXING、逾時直接進缺陷群、被拒換下一筆並列名 | AC-CI-44a（含守護自身的紅可重跑、拒絕可見）；44b 容量恆取消推進 7 天仍列名並升級；44c 有預跑或 main 最新的 macOS run 在排隊 ⇒ 不發舊紅重跑；`yield_low` 不取消第 0～2 級與已開跑者 | C2-N4 |
-| 45 | 刪除限探針／預跑分支且留紀錄 | AC-CI-45a main run 刪除被拒；resolved 可對帳 | C2-N3、C4-N3 |
-| 46 | 成因群、缺陷 Issue、認領過期重派、逾 30 天須判定 | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開 | C3-N1～N4 |
+| 45 | 刪除須掌舵者開啟政策（預設不刪）；開啟後限探針／預跑分支且留紀錄 | AC-CI-45a 預設政策下沒有任何路徑發出 DELETE、`delete_ephemeral` 拒絕並印原因；45b 開啟後 main run 刪除仍被拒、resolved 可對帳 | C2-N3、C4-N3 |
+| 46 | 成因群、缺陷 Issue、認領過期重派、歷史群須先判定 | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開；46d 歷史群沒有判定不派修、`--board-verdict` 是出口，`rooted` 指不出 main 上的修復提交即拒絕；46e log 內容偽造不出群標記 | C3-N1～N4 |
 | 47 | 固定 Issue 常開、全部非綠、0 也顯示 | AC-CI-47a | C6-P、C6-N2 |
 | 48 | 簡報／CLI 同一行；本機獨立第二來源與 6 小時新鮮度 | AC-CI-48a 看板被竄改少一筆 ⇒ `--board-check` rc 1 | C5-P、C5-N3 |
 | 49 | 守護可重入、早退、接力不堆積、看板樂觀鎖 | AC-CI-49a | C5-P |
 | 50 | 不再產生取消與略過 | AC-CI-50a workflow 靜態鎖（群組含 sha 或 `queue: max`；每事件有無條件 job） | C4-N1、C4-N2 |
 | 51 | 偶發信號 14 天兩次立群 | AC-CI-51a | C3-N3 |
-| 52 | 14 天非綠率可重跑量測（`local.nongreen_rate`） | AC-CI-52a 刪除／轉綠不改善比率 | C4-P |
-| 53 | 無人修復執行者（`ciwait/repair.py`；APD §21.12 四） | AC-CI-53a 條件全成立才起一個窗口、任一不成立印原因代號；53b 逾期最久者先、一拍一群、認領期限＝窗口牆鐘；53c 72 小時 2 次未轉綠 ⇒ BLOCKED／掌舵者，固定 Issue 與簡報最前面，拿掉標籤後次數只算最後一則 BLOCKED 留言之後者；53f 外人留言不認領不計次、`workflow_run` 不派、逾牆鐘整棵行程樹停下；53d 缺陷群進主控積壓（`kind=work`、scope `ci-board`、排最前），群解掉即結案；53e 排程 install／remove／status 與 NextRunTime 回讀 | C3-P、C7-P |
+| 52 | 14 天非綠率可重跑量測（`ci_wait --board-rate`） | AC-CI-52a 刪除／轉綠不改善比率；52b 指令印比率與分母 | C4-P |
+| 53 | 無人修復執行者（`ciwait/repair.py`；APD §21.12 四） | AC-CI-53a 條件全成立才起一個窗口、任一不成立印原因代號（有人在工作含子代理與全部 worktree；量不到不起）；53b 新紅＞偶發＞歷史、一拍一群、認領期限＝窗口牆鐘、群內只取可信成員；53c 72 小時 2 次未轉綠 ⇒ BLOCKED／掌舵者，固定 Issue 與簡報最前面，拿掉標籤後次數只算最後一則 BLOCKED 留言之後者；53f 外人留言不認領不計次、`workflow_run` 不派、逾牆鐘整棵行程樹停下（含父行程已結束的孫行程），停不掉即留鎖；53d 缺陷群進主控積壓（新紅各一筆、scope `ci-board`、排最前；歷史群合一筆、不插隊），群解掉即結案；53e 排程 install／remove／status 與 NextRunTime 回讀 | C3-P、C7-P |
 
 #### (g) 突變清單（QA 逐條實打，任一全綠＝補斷言）
 
