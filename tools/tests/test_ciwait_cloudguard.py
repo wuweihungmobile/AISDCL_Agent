@@ -505,23 +505,6 @@ class BriefTest(unittest.TestCase):
         (self.dir / redaudit.CACHE_FILE).write_text(json.dumps(body), encoding="utf-8")
         self.assertIn("排程", self._line())
 
-    def test_stop_with_stale_cache_spawns_one_sweep_and_says_so_once(self):
-        """WHY（QA P2-3）：長 session 沒掛 watch，快取過期時收尾閘靜默放行。"""
-        home = self.dir / "cfg"
-        real = str(home / "projects" / "p" / "s.jsonl")
-        env = {"CLAUDE_CONFIG_DIR": str(home)}
-
-        def note(path):
-            return brief.stale_gate_note(path, now=self.now, popen=self._popen, env=env)
-        with mock.patch("endurance_env.fenced_root", return_value=None):
-            self._cache(5)
-            self.assertEqual(note(real), "")
-            self._cache(600)
-            self.assertEqual(note(str(self.dir / "s.jsonl")), "")
-            self.assertIn("稽核過期", note(real))
-            self.assertEqual(note(real), "")
-        self.assertEqual(len(self.spawned), 1)
-
     def test_only_real_sessions_speak(self):
         """WHY：測試與沙盒組簡報時不得讀真快取或起背景打真 GitHub。"""
         home = self.dir / "cfg"

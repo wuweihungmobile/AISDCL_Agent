@@ -700,7 +700,8 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 - 追蹤 Issue 唯一（標籤 `ci-red-guard`＋固定標題）：有無主紅才開／重開；指紋（run、attempt、狀態、類別、失敗測試；不含已紅時數）沒變不寫；清單空、無重跑在途、且內文隱藏標記列過的每支 run 都有綠證據才關（逾窗無證據者標「逾窗未修」保留）；新無主紅另留言一次。重跑轉綠在 Issue 留偶發登記；偶發追因立項需寫 OIR，仍由本機 `--sweep` 做。
 - 轉綠判準唯一住處 `ciwait/greenproof.py`（本機與雲端共用；REQ-AP-CI-33）：容量紅認任何事件的後代綠；其餘只認同事件類別（push｜schedule／workflow_dispatch）且紅掉的 job 名在綠 run 內為 success。母體只收 `event∈{push, schedule, workflow_dispatch}`（擋 fork PR；守護自身另收 `workflow_run`、不收 cancelled）。
 - 本機：SessionStart 燈號（`ciwait/brief.py`，只在真實 session）讀 `ci_red_audit.json`；過期或缺席起背景 `ci_wait --sweep`（10 分鐘內不重起，輸出 `ci_red_sweep.log`；連續 2 次沒刷成明說原因）。守護停擺只在快取新鮮時報。守護逾 `GUARD_STALE_HOURS`＝6 小時無成功 run ⇒ 燈號與 `--red-audit` 出聲；另看 `--event schedule` 的最後成功，逾 `SCHEDULE_STALE_HOURS`＝24（本 repo 實測排程慣遲 5～7 小時）只提示、不當紅。
-- 本機補強：`--sweep` 對無主的 `schedule`／`workflow_dispatch` 真缺陷紅冪等立 OIR work 項（`ciwait/orphanwork.py`，每 workflow 一筆未結）；`autopilot push --no-wait` 仍立 pending CI 項交驅動器；Stop 時稽核快取過期 ⇒ `brief.stale_gate_note` 背景起 `--sweep` 並印一行。
+- 本機補強：`--sweep` 對無主的 `schedule`／`workflow_dispatch` 真缺陷紅冪等立 OIR work 項（`ciwait/orphanwork.py`，每 workflow 一筆未結）；`autopilot push --no-wait` 仍立 pending CI 項交驅動器。
+- 〈理論洞清單〉（P4；只登記、不立修，根 CLAUDE.md〈守衛面准入〉）：Stop 收尾閘在稽核快取逾 `redaudit.GATE_FRESH_MIN`＝60 分時放行、看不到無主紅（QA P2-3）；無暴露證據。再開症狀＝真實 session 收工時有一支無主 main 紅、而收尾閘因快取過期放行。
 - 稽核窗（OI-20261218-020③）：`--limit 1000`；撈滿再按紅結論逐類補撈（`heal.fetch_window_runs`）。
 
 **失效模式**：守護 rc 3（讀不到 run／Issue、寫 Issue 失敗、例外）＝該 workflow 紅，下一趟成功即被後代綠取代；GitHub 停用排程或 workflow 被拒收 ⇒ 由本機 6 小時新鮮度出聲；本機與雲端都沒有時（無人開窗且守護停擺）沒有第三道。非頂端的舊紅不改道。

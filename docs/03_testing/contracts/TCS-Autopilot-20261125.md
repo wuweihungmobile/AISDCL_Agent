@@ -772,7 +772,7 @@
 | REQ-AP-CI-35 | 有在途重跑／退避等待 ⇒ 寫 `next_wait_sec`／`relay_hop`；`relay` job 睡後 `gh workflow run`；段長、鏈長、紅齡三重上限 | AC-CI-35a：`CG::RelayTest`、`CG::GuardWorkflowLockTest` |
 | REQ-AP-CI-36 | 未證明修復的紅自建立起滿 2 小時一定有 Issue（不論 owner）；建立／重開／新無主紅 assign repo owner | AC-CI-36a：`CG::EventDrivenTest` |
 | REQ-AP-CI-37 | 排程最後成功逾 24 小時（含從未）⇒ 燈號與 `--red-audit` 提示，不改判決 | AC-CI-37a：`CG::ScheduleHealthTest` |
-| REQ-AP-CI-38 | `--sweep` 對無主 schedule／dispatch 真缺陷紅立 OIR work 項（冪等）；`push --no-wait` 仍立 pending CI 項；Stop 時快取過期 ⇒ 背景掃描＋一行 | AC-CI-38a：`CG::OrphanWorkTest`、`tools/tests/test_autopilot_push.py::NoWaitTracksCiTest`、`CG::BriefTest` |
+| REQ-AP-CI-38 | `--sweep` 對無主 schedule／dispatch 真缺陷紅立 OIR work 項（冪等）；`push --no-wait` 仍立 pending CI 項 | AC-CI-38a：`CG::OrphanWorkTest`、`tools/tests/test_autopilot_push.py::NoWaitTracksCiTest` |
 | REQ-AP-CI-39 | 手動 dispatch 依 job labels 辨識改道；workflow 觸發要件有測試鎖（排程每小時、`types`、`branches`、`if` 真值表） | AC-CI-39a：`CG::FactsTest`、`CG::GuardWorkflowLockTest` |
 
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）

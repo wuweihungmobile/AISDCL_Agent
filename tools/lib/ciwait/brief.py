@@ -80,22 +80,6 @@ def spawn_sweep(now: float, popen: Callable[..., object] = subprocess.Popen) -> 
     return "started"
 
 
-def stale_gate_note(transcript: str | None, *, now: float | None = None,
-                    popen: Callable[..., object] = subprocess.Popen,
-                    env: dict[str, str] | None = None) -> str:
-    """Stop 收尾閘用（REQ-AP-CI-38）：稽核快取過期或缺席時閘看不到任何紅，背景起一支
-    `--sweep` 並回一行；新鮮、非真實 session、或剛起過 ⇒ 空字串。"""
-    if not is_real_session(transcript, env):
-        return ""
-    now = time.time() if now is None else now
-    at = redaudit.read_cache().get("at")
-    if isinstance(at, (int, float)) and now - at <= redaudit.GATE_FRESH_MIN * 60:
-        return ""
-    if spawn_sweep(now, popen) != "started":
-        return ""
-    return "main CI 稽核過期（收尾閘看不到無主紅）：已在背景起 `ci_wait --sweep` 刷新"
-
-
 def brief_line(*, now: float | None = None,
                popen: Callable[..., object] = subprocess.Popen) -> str:
     """一行燈號（不含前導標點）。守護停擺只在快取新鮮時報（過期快取裡的時戳不可信）。"""
