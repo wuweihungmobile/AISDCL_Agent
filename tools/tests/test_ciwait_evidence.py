@@ -1,0 +1,289 @@
+"""看板取證（TCS-Autopilot §9.13 P2；REQ-AP-CI-43／46／51）。全程假 gh，不外呼。"""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+_TOOLS = Path(__file__).resolve().parents[1]
+for _p in (str(_TOOLS), str(_TOOLS / "lib")):
+    if _p not in sys.path:
+        sys.path.append(_p)
+
+from lib import suite_shard  # noqa: E402
+from lib.ciwait import evidence  # noqa: E402
+from lib.ciwait.model import Evidence, ReadError, RunFact  # noqa: E402
+
+NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+RED, FIX = "a" * 40, "b" * 40
+LOG = ("2026-12-23T04:00:00.0Z setup\n"
+       "2026-12-23T04:00:01.0Z ===== FAIL: test_x.T.test_one =====\n"
+       "2026-12-23T04:00:02.0Z AssertionError: 1 != 2\n"
+       "2026-12-23T04:00:03.0Z ##[error]Process completed with exit code 1.\n"
+       "2026-12-23T04:00:04.0Z Post job cleanup.\n")
+
+
+def fact(rid=1, conclusion="failure", *, wf="ci", sha=RED, att=1, age=1.0, event="push",
+         branch="main", status="completed"):
+    made = NOW - timedelta(days=age)
+    return RunFact(id=rid, attempt=att, workflow=wf, path=f".github/workflows/{wf}.yml",
+                   event=event, branch=branch, sha=sha, status=status, conclusion=conclusion,
+                   created_at=made, updated_at=made + timedelta(minutes=30))
+
+
+def job(jid, name="unit", conclusion="failure", steps=(("test", "failure"),), **extra):
+    return {"id": jid, "name": name, "conclusion": conclusion, "status": "completed",
+            "runner_name": "r1",
+            "steps": [{"name": n, "conclusion": c} for n, c in steps], **extra}
+
+
+class Gh:
+    """假 gh：以 REST 路徑與子指令回放；記下每次呼叫。"""
+
+    def __init__(self):
+        self.jobs: dict[tuple[int, int], list[dict]] = {}
+        self.logs: dict[int, str | int] = {}
+        self.compare: dict[tuple[str, str], str] = {}
+        self.tips: dict[str, str] = {}
+        self.annotations: dict[int, list[dict]] = {}
+        self.fail: str = ""
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv):
+        self.calls.append(argv)
+        if argv[1] != "api":
+            if argv[1:3] == ["run", "view"]:
+                return 0, self.logs[int(argv[4])], ""
+            return (0, "[]", "") if argv[1:3] == ["run", "list"] else (1, "", "unexpected")
+        url = urlsplit(argv[-1])
+        path = url.path.split("repos/{owner}/{repo}/", 1)[1]
+        if self.fail and self.fail in path:
+            return 1, "", "gh: Server Error (HTTP 500)"
+        parts = path.split("/")
+        if path.endswith("/jobs"):
+            rows = self.jobs.get((int(parts[2]), int(parts[4])), [])
+            page = int(parse_qs(url.query).get("page", ["1"])[0])
+            return 0, json.dumps({"total_count": len(rows),
+                                  "jobs": rows[(page - 1) * 100:page * 100]}), ""
+        if path.endswith("/logs"):
+            got = self.logs.get(int(parts[2]), 410)
+            if isinstance(got, int):
+                return 1, "", f"gh: Server Error (HTTP {got})"
+            return 0, got, ""
+        if path.startswith("compare/"):
+            base, head = path[len("compare/"):].split("...")
+            status = "identical" if base == head else self.compare.get((base, head), "diverged")
+            return 0, json.dumps({"status": status}), ""
+        if path.startswith("branches/"):
+            sha = self.tips.get(path[len("branches/"):], "")
+            return 0, json.dumps({"commit": {"sha": sha}}), ""
+        if path.startswith("check-runs/"):
+            return 0, json.dumps(self.annotations.get(int(parts[1]), [])), ""
+        return 1, "", f"unexpected {path}"
+
+
+def red_gh():
+    gh = Gh()
+    gh.jobs[(1, 1)] = [job(11), job(12, "lint", "success")]
+    gh.logs[11] = LOG
+    return gh
+
+
+class LogEvidenceTest(unittest.TestCase):
+    def test_failed_job_log_yields_tests_tail_and_group(self):
+        ev = evidence.collect(fact(), [fact()], None, run=red_gh())
+        self.assertTrue(ev.collected)
+        self.assertEqual((ev.failed_jobs, ev.failed_steps, ev.failed_tests),
+                         (("unit",), ("test",), ("test_x.T.test_one",)))
+        self.assertTrue(ev.log_tail.endswith("Process completed with exit code 1."))
+        self.assertNotIn("Post job cleanup", ev.log_tail)
+        self.assertEqual(ev.group, "ci|unit|test_x.T.test_one")
+        self.assertFalse(ev.extract_failed)
+
+    def test_expired_log_still_has_a_group_key_from_steps(self):
+        gh = red_gh()
+        gh.logs[11] = 410
+        ev = evidence.collect(fact(), [fact()], None, run=gh)
+        self.assertTrue(ev.log_expired)
+        self.assertEqual(ev.group, "ci|unit|test")
+
+    def test_expiry_after_first_collection_keeps_the_group_and_labels(self):
+        first = evidence.collect(fact(), [fact()], None, run=red_gh())
+        prior = Evidence(**{**first.__dict__, "issue": 7, "verdict": "open"})
+        gh = red_gh()
+        gh.logs[11] = 410
+        ev = evidence.collect(fact(), [fact()], prior, run=gh)
+        self.assertEqual((ev.group, ev.failed_tests, ev.issue, ev.verdict),
+                         (first.group, first.failed_tests, 7, "open"))
+        self.assertTrue(ev.log_expired)
+
+    def test_readable_log_without_test_names_is_an_extraction_group(self):
+        gh = red_gh()
+        gh.logs[11] = "##[error]boom\n"
+        ev = evidence.collect(fact(), [fact()], None, run=gh)
+        self.assertTrue(ev.extract_failed)
+        self.assertEqual(ev.group, "抽取失敗|ci|unit|test")
+        self.assertIn("boom", ev.log_tail)
+
+    def test_two_causes_in_one_workflow_are_two_groups(self):
+        gh = red_gh()
+        gh.jobs[(2, 1)] = [job(21)]
+        gh.logs[21] = LOG.replace("test_one", "test_two")
+        runs = [fact(), fact(2)]
+        keys = {evidence.collect(f, runs, None, run=gh).group for f in runs}
+        self.assertEqual(len(keys), 2)
+
+    def test_external_service_error_is_its_own_category(self):
+        gh = red_gh()
+        gh.logs[11] = "curl: (22) HTTP 503\n##[error]exit 22\n"
+        self.assertEqual(evidence.collect(fact(), [fact()], None, run=gh).category, "external")
+
+    def test_group_key_sorts_the_names(self):
+        ev = Evidence(failed_jobs=("j",), failed_tests=("b", "a"))
+        self.assertEqual(evidence.group_key("w", ev), "w|j|a,b")
+
+
+class ReadFailureTest(unittest.TestCase):
+    def test_unreadable_job_list_raises(self):
+        gh = red_gh()
+        gh.fail = "/jobs"
+        with self.assertRaises(ReadError):
+            evidence.collect(fact(), [fact()], None, run=gh)
+
+    def test_unreadable_log_that_is_not_expiry_raises(self):
+        gh = red_gh()
+        gh.logs[11] = 500
+        with self.assertRaises(ReadError):
+            evidence.collect(fact(), [fact()], None, run=gh)
+
+    def test_job_list_shorter_than_total_count_raises(self):
+        class Short(Gh):
+            def __call__(self, argv):
+                return 0, json.dumps({"total_count": 3, "jobs": [job(11)]}), ""
+        with self.assertRaises(ReadError):
+            evidence.collect(fact(), [fact()], None, run=Short())
+
+    def test_job_list_is_paginated(self):
+        gh = Gh()
+        gh.jobs[(1, 1)] = [job(100 + n, f"ok{n}", "success") for n in range(100)] + [job(11)]
+        gh.logs[11] = LOG
+        self.assertEqual(evidence.collect(fact(), [fact()], None, run=gh).failed_jobs, ("unit",))
+
+
+class CancelledAndCapacityTest(unittest.TestCase):
+    CAP = [job(11, "mac", "cancelled", steps=(), runner_name="")]
+
+    def cap_gh(self):
+        gh = Gh()
+        gh.jobs[(1, 2)] = gh.jobs[(1, 1)] = self.CAP
+        gh.annotations[11] = [{"message": "The job was not acquired by Runner of type hosted"}]
+        gh.tips["main"] = RED
+        return gh
+
+    def test_capacity_counts_the_streak_and_the_branch_tip(self):
+        f = fact(conclusion="cancelled", att=2)
+        ev = evidence.collect(f, [f], None, run=self.cap_gh())
+        self.assertEqual((ev.category, ev.capacity_streak, ev.branch_tip),
+                         ("cloud-capacity", 2, True))
+
+    def test_capacity_aggregator_log_is_not_an_extraction_failure(self):
+        gh = self.cap_gh()
+        gh.jobs[(1, 1)] = [*self.CAP, job(12, "aggregate")]
+        gh.logs[12] = (f"{suite_shard.SELFCHECK_HEADER_PREFIX}\n{suite_shard.PROBLEM_LINE_PREFIX}"
+                       f"{suite_shard.MISSING_SHARD_PREFIXES[0]} 2\n")
+        ev = evidence.collect(fact(), [fact()], None, run=gh)
+        self.assertEqual((ev.category, ev.extract_failed, ev.group.split("|")[0]),
+                         ("cloud-capacity", False, "ci"))
+
+    def test_cancelled_by_a_newer_push_is_superseded(self):
+        gh = Gh()
+        gh.jobs[(1, 1)] = [job(11, "unit", "cancelled", steps=(("test", "cancelled"),))]
+        old = fact(conclusion="cancelled")
+        newer = fact(2, "success", sha=FIX, age=1.0 - 0.01)
+        self.assertEqual(evidence.collect(old, [old, newer], None, run=gh).category, "superseded")
+        self.assertEqual(evidence.collect(old, [old], None, run=gh).category, "cancelled")
+
+
+class FixProofTest(unittest.TestCase):
+    """修復證明三態（AC-CI-43b）：非後代、後代但 job 沒跑、合格。"""
+
+    def setup_green(self, *, relation="ahead", green_job="success", event="push", sha=FIX):
+        gh = red_gh()
+        gh.compare[(RED, FIX)] = relation
+        gh.jobs[(2, 1)] = [job(21, "unit", green_job), job(22, "lint", "success")]
+        runs = [fact(age=2.0), fact(2, "success", sha=sha, age=1.0, event=event)]
+        return gh, runs
+
+    def proof(self, **kw):
+        gh, runs = self.setup_green(**kw)
+        return evidence.collect(runs[0], runs, None, run=gh).fix
+
+    def test_non_descendant_green_is_no_proof(self):
+        self.assertIsNone(self.proof(relation="diverged"))
+
+    def test_descendant_that_skipped_the_job_is_no_proof(self):
+        self.assertIsNone(self.proof(green_job="skipped"))
+
+    def test_descendant_with_the_same_job_green_is_proof(self):
+        fix = self.proof()
+        self.assertEqual((fix.sha, fix.run_id, fix.jobs), (FIX, 2, ("unit",)))
+
+    def test_another_event_class_is_no_proof(self):
+        self.assertIsNone(self.proof(event="schedule"))
+
+    def test_same_commit_green_is_not_a_fix(self):
+        self.assertIsNone(self.proof(sha=RED))
+
+    def test_unreadable_ancestry_is_no_proof(self):
+        gh, runs = self.setup_green()
+        gh.fail = "compare/"
+        self.assertIsNone(evidence.collect(runs[0], runs, None, run=gh).fix)
+
+    def test_skipped_run_needs_the_skipped_job_to_really_run(self):
+        gh, runs = self.setup_green()
+        gh.jobs[(1, 1)] = [job(11, "unit", "skipped", steps=())]
+        red = fact(conclusion="skipped", age=2.0)
+        self.assertEqual(evidence.collect(red, [red, runs[1]], None, run=gh).fix.run_id, 2)
+        gh.jobs[(1, 1)] = []
+        self.assertIsNone(evidence.collect(red, [red, runs[1]], None, run=gh).fix)
+
+
+class SignalTest(unittest.TestCase):
+    def flaky_gh(self):
+        gh = Gh()
+        gh.jobs[(5, 1)] = [job(51)]
+        gh.logs[51] = LOG
+        return gh
+
+    def test_green_after_rerun_records_the_first_red(self):
+        green = fact(5, "success", att=2)
+        got = evidence.signals([green], [], run=self.flaky_gh(), now=NOW)
+        self.assertEqual(got, [{"key": "ci|unit|test_x.T.test_one", "run": 5,
+                                "at": green.updated_at.isoformat()}])
+        again = self.flaky_gh()
+        self.assertEqual(evidence.signals([green], got, run=again, now=NOW), got)
+        self.assertEqual(again.calls, [])
+
+    def test_old_signals_age_out_after_14_days(self):
+        old = {"key": "k", "run": 9, "at": (NOW - timedelta(days=15)).isoformat()}
+        self.assertEqual(evidence.signals([], [old], run=Gh(), now=NOW), [])
+
+    def test_capacity_attempt_is_remembered_but_not_a_flake(self):
+        gh = CancelledAndCapacityTest().cap_gh()
+        green = fact(1, "success", att=2)
+        got = evidence.signals([green], [], run=gh, now=NOW)
+        self.assertEqual([s["key"] for s in got], [""])
+
+    def test_unreadable_attempt_raises(self):
+        gh = self.flaky_gh()
+        gh.fail = "/jobs"
+        with self.assertRaises(ReadError):
+            evidence.signals([fact(5, "success", att=2)], [], run=gh, now=NOW)
+
+
+if __name__ == "__main__":
+    unittest.main()

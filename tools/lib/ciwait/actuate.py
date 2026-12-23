@@ -1,0 +1,302 @@
+"""看板處置：重跑排程、macOS 讓路、改道與缺陷群 Issue（TCS-Autopilot §9.13；APD §21.12 三、四）。
+
+WHY：判定只說「這筆該做什麼」，這裡決定「這一趟能不能做」並真的做。界線：
+- 同一 workflow 一次至多一支，有排隊或進行中 run 就不發（舊提交帶舊併發設定，會互殺）。
+- macOS 機器稀少：預跑＞main 最新＞其他＞舊紅重跑；取消只動排隊中、零步驟的舊紅重跑。
+- 改道不改變原 run 的 attempt，所以冪等看 GitHub 上是否已有改道標籤的 dispatch run，不靠看板。
+- 缺陷群以內文隱藏標記認人；Issue 清單讀不到或可能截斷 ⇒ 不建立任何東西。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+from dataclasses import replace
+from datetime import datetime, timedelta
+
+from . import capacity
+from .evidence import REPO, SIGNAL_DAYS, api, jobs_of
+from .ghio import Runner, parse_ts
+from .model import TERMINAL, Item, Policy, ReadError, RunFact, State
+
+PREFLIGHT, MAIN_TIP, OTHER, OLD_RED = range(4)
+PREFLIGHT_PREFIX = "ci-preflight/"
+_QUEUED = frozenset({"queued", "waiting", "pending", "requested"})
+#: 可改道的 workflow → (檔名, dispatch 輸入名, 改道標籤)；`macos-15-intel` 為 GitHub 的 x64 標籤。
+ROUTES = {"macos-compat-ci": ("macos-compat-ci.yml", "macos_runner", "macos-15-intel")}
+
+ISSUE_LABEL, VERDICT_PREFIX = "ci-defect", "verdict:"
+#: 多個判定標籤並存時取最保守者。
+VERDICTS = ("open", "bypassed", "rooted")
+ISSUE_LIMIT = 1000
+#: 一趟至多新開幾張（GitHub 次級速率限制）；其餘下一趟續開。
+MAX_NEW_ISSUES = 20
+_MARK = re.compile(r"<!-- ci-group:([0-9a-f]{16}) -->")
+
+
+def _ok(argv: list[str], run: Runner) -> str | None:
+    """會改動遠端的呼叫：成功回 stdout，失敗回 None。"""
+    try:
+        rc, out, _err = run(argv)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out if rc == 0 else None
+
+
+# ── 排程 ─────────────────────────────────────────────────────────────────────
+
+def _main_tip(runs: list[RunFact]) -> str:
+    pushes = [r for r in runs if r.branch == "main" and r.event == "push"]
+    return max(pushes, key=lambda r: (r.created_at, r.id)).sha if pushes else ""
+
+
+def priority(fact: RunFact, main_tip: str) -> int:
+    """0 預跑｜1 main 最新｜2 其他｜3 舊紅重跑。"""
+    if fact.branch.startswith(PREFLIGHT_PREFIX):
+        return PREFLIGHT
+    if fact.branch == "main" and fact.sha == main_tip:
+        return MAIN_TIP
+    return OLD_RED if fact.attempt > 1 else OTHER
+
+
+def _executable(item: Item) -> bool:
+    """`action_required`（fork 待核准）與略過永遠不重跑。"""
+    return (item.state is State.RERUN and bool(item.action) and item.run.status == "completed"
+            and item.run.conclusion not in ("action_required", "skipped"))
+
+
+def schedule(items: list[Item], runs: list[RunFact], now: datetime) -> list[Item]:
+    """本趟可執行的重跑（舊的先）。讓路者留在 `items` 原位、理由改成 `yield`（不耗重跑次數）。
+    `now` 不影響挑選：到不到點已由 `decide` 寫在 `action` 上。"""
+    tip, mac = _main_tip(runs), Policy().macos_workflows
+    live = [r for r in runs if r.status != "completed"]
+    busy = {r.workflow for r in live}
+    mac_busy_higher = any(r.workflow in mac and priority(r, tip) < OLD_RED for r in live)
+
+    def rank(pair: tuple[int, Item]) -> tuple[int, datetime, int]:
+        fact = pair[1].run
+        return priority(replace(fact, attempt=fact.attempt + 1), tip), fact.created_at, fact.id
+
+    chosen: list[Item] = []
+    for index, item in sorted(((i, x) for i, x in enumerate(items) if _executable(x)), key=rank):
+        workflow = item.run.workflow
+        if workflow in mac and mac_busy_higher and rank((index, item))[0] == OLD_RED:
+            items[index] = replace(item, reason="yield")
+            continue
+        if workflow not in busy:
+            busy.add(workflow)
+            chosen.append(item)
+    return chosen
+
+
+def yield_low(runs: list[RunFact], *, run: Runner, dry_run: bool) -> list[int]:
+    """推預跑分支或 main 前讓出機器：只取消尚在排隊、零步驟的舊紅重跑。先全部查完再取消，
+    任一讀不到 ⇒ `ReadError`、一支都不取消。"""
+    tip, mac = _main_tip(runs), Policy().macos_workflows
+    idle: list[int] = []
+    for fact in runs:
+        if (fact.workflow not in mac or fact.status not in _QUEUED
+                or priority(fact, tip) != OLD_RED):
+            continue
+        now_run = api(f"{REPO}/actions/runs/{fact.id}", run)
+        if not isinstance(now_run, dict):
+            raise ReadError(f"run {fact.id} 形狀不對")
+        if now_run.get("status") not in _QUEUED or now_run.get("run_attempt") != fact.attempt:
+            continue
+        jobs = jobs_of(fact.id, fact.attempt, run)
+        if any(j.get("status") == "in_progress" or (j.get("status") != "completed"
+                                                    and j.get("steps")) for j in jobs):
+            continue
+        idle.append(fact.id)
+    if dry_run:
+        return idle
+    return [rid for rid in idle if _ok(["gh", "run", "cancel", str(rid)], run) is not None]
+
+
+# ── 執行 ─────────────────────────────────────────────────────────────────────
+
+def _dispatched(file: str, label: str, sha: str, run: Runner) -> bool:
+    """該提交是否已改道過。dispatch run 的 job 還沒出現或沒帶 labels ⇒ 當作是（寧可不再派）。"""
+    body = api(f"{REPO}/actions/workflows/{file}/runs?event=workflow_dispatch&head_sha={sha}"
+               "&per_page=30", run)
+    rows = body.get("workflow_runs") if isinstance(body, dict) else None
+    if not isinstance(rows, list) or len(rows) < int(body.get("total_count") or 0):
+        raise ReadError(f"{file} 的 dispatch 清單不完整")
+    for row in rows:
+        jobs = jobs_of(int(row["id"]), int(row.get("run_attempt") or 1), run)
+        if not any("labels" in j for j in jobs) or any(label in (j.get("labels") or [])
+                                                       for j in jobs):
+            return True
+    return False
+
+
+def _reroute(fact: RunFact, run: Runner, dry_run: bool) -> bool:
+    route = ROUTES.get(fact.workflow)
+    if route is None:
+        return False
+    file, key, label = route
+    try:
+        tip = api(f"{REPO}/branches/{fact.branch}", run)["commit"]["sha"]
+        if tip != fact.sha:
+            return False  # dispatch 只能指 ref：分支已前進就不是這筆了
+        if _dispatched(file, label, fact.sha, run):
+            return True
+    except (ReadError, KeyError, TypeError):
+        return False
+    return dry_run or _ok(["gh", "workflow", "run", file, "--ref", fact.branch,
+                           "-f", f"{key}={label}"], run) is not None
+
+
+def execute(items: list[Item], *, run: Runner, dry_run: bool) -> list[tuple[int, bool]]:
+    """對可執行項發重跑或改道；回 `(run id, 是否成功)`。取消型整支重跑，其餘只重跑失敗 job。"""
+    done: list[tuple[int, bool]] = []
+    for item in items:
+        if not _executable(item):
+            continue
+        rid = item.run.id
+        if item.action == "reroute":
+            ok = _reroute(item.run, run, dry_run)
+        elif dry_run:
+            ok = True
+        elif item.action == "rerun_failed":
+            ok = capacity.rerun_failed(rid, run)[0]
+        else:
+            ok = _ok(["gh", "api", "-X", "POST", f"{REPO}/actions/runs/{rid}/rerun"],
+                     run) is not None
+        done.append((rid, ok))
+    return done
+
+
+# ── 缺陷群 Issue ─────────────────────────────────────────────────────────────
+
+def _digest(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def _safe(text: object, limit: int = 300) -> str:
+    """寫進 Issue 的外來字串：去反引號與註解符號、拆 @提及、截長。"""
+    out = str(text)
+    for token in ("`", "<!--", "-->"):
+        out = out.replace(token, "")
+    return out.replace("@", "@\u200b")[:limit]
+
+
+def _issues(run: Runner) -> dict[str, dict]:
+    """標記摘要 → Issue（同摘要取編號最小者）。"""
+    try:
+        rc, out, err = run(["gh", "issue", "list", "--label", ISSUE_LABEL, "--state", "all",
+                            "--limit", str(ISSUE_LIMIT), "--json",
+                            "number,title,state,body,labels,closedAt"])
+        rows = json.loads(out) if rc == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ReadError(f"gh issue list 失敗：{type(exc).__name__}") from exc
+    if not isinstance(rows, list):
+        raise ReadError(f"gh issue list rc={rc}：{err.strip()[:160]}")
+    if len(rows) >= ISSUE_LIMIT:
+        raise ReadError("缺陷群 Issue 達清單上限，可能截斷")
+    found: dict[str, dict] = {}
+    for row in sorted(rows, key=lambda r: r["number"]):
+        for mark in _MARK.findall(str(row.get("body"))):
+            found.setdefault(mark, row)
+    return found
+
+
+def _verdict(issue: dict) -> str:
+    names = {str(label.get("name")) for label in issue.get("labels") or []}
+    return next((v for v in VERDICTS if VERDICT_PREFIX + v in names), "")
+
+
+def _create(key: str, lines: list[str], run: Runner) -> int:
+    """開一張缺陷群 Issue；失敗回 0（下一趟重試；先查清單所以不會重複）。"""
+    for name, color in ((ISSUE_LABEL, "b60205"), *((VERDICT_PREFIX + v, "ededed")
+                                                   for v in VERDICTS)):
+        _ok(["gh", "label", "create", name, "--color", color, "--force"], run)
+    body = "\n".join([f"<!-- ci-group:{_digest(key)} -->", f"成因群：{_safe(key, 2000)}", "",
+                      *lines])
+    out = _ok(["gh", "issue", "create", "--title", f"CI 缺陷群：{_safe(key, 180)}",
+               "--label", ISSUE_LABEL, "--body", body[:60_000]], run)
+    hit = re.search(r"/issues/(\d+)", out or "")
+    return int(hit.group(1)) if hit else 0
+
+
+def _describe(members: list[Item]) -> list[str]:
+    ev = members[0].evidence
+    tail = "\n".join(_safe(ln) for ln in ev.log_tail.splitlines()[-20:])
+    note = "log 已過期（log-expired）" if ev.log_expired else (
+        "抽取失敗：log 讀得到但抽不到測試名" if ev.extract_failed else "")
+    return [f"類別：{ev.category}　{note}",
+            f"失敗 job：{_safe('、'.join(ev.failed_jobs))}",
+            f"失敗測試：{_safe('、'.join(ev.failed_tests[:30]), 3000) or '（無）'}", "",
+            "成員 run：", *(f"- {m.run.id}（{m.run.sha[:12]}）{_safe(m.run.url)}"
+                          for m in members[:30]),
+            "", "log 尾段：", "```", tail, "```"]
+
+
+def sync_groups(items: list[Item], *, run: Runner, dry_run: bool) -> dict[str, tuple[int, str]]:
+    """一群一張 Issue：缺者建立、人手關掉而成員未終態者重開、成員全終態且有修復證明或判定
+    `rooted` 者關閉。回 `{群鍵: (編號, 判定)}`。"""
+    issues = _issues(run)
+    groups: dict[str, list[Item]] = {}
+    for item in items:
+        if item.evidence.group:
+            groups.setdefault(item.evidence.group, []).append(item)
+    out: dict[str, tuple[int, str]] = {}
+    opened = 0
+    for key, members in sorted(groups.items()):
+        issue = issues.get(_digest(key))
+        if issue is None:
+            if (dry_run or opened >= MAX_NEW_ISSUES
+                    or not any(m.action == "open_group" for m in members)):
+                continue
+            number = _create(key, _describe(members), run)
+            if number:
+                opened += 1
+                out[key] = (number, "")
+            continue
+        verdict = _verdict(issue)
+        out[key] = (issue["number"], verdict)
+        if dry_run:
+            continue
+        closed = str(issue.get("state")).upper() == "CLOSED"
+        live = [m for m in members if m.state not in TERMINAL]
+        # 成員還沒讀到 rooted 就仍非終態是正常的一趟時差；讀到了仍非終態才算人手關早了
+        if closed and live and (verdict != "rooted"
+                                or any(m.evidence.verdict == "rooted" for m in live)):
+            _ok(["gh", "issue", "reopen", str(issue["number"])], run)
+        elif not closed and not live and (
+                verdict == "rooted"
+                or any(m.state is State.FIXED and m.evidence.fix for m in members)):
+            _ok(["gh", "issue", "close", str(issue["number"])], run)
+    return out
+
+
+def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool,
+                 now: datetime) -> dict[str, tuple[int, str]]:
+    """偶發信號同鍵 14 天內來自兩支不同 run ⇒ 立缺陷群（REQ-AP-CI-51）。關閉後又再犯即重開。"""
+    cutoff = now - timedelta(days=SIGNAL_DAYS)
+    hits: dict[str, dict[int, datetime]] = {}
+    for row in signals:
+        at = parse_ts(row.get("at"))
+        if row.get("key") and at and at > cutoff:
+            hits.setdefault(row["key"], {})[row["run"]] = at
+    repeated = {key: seen for key, seen in hits.items() if len(seen) >= 2}
+    if not repeated:
+        return {}
+    issues = _issues(run)
+    out: dict[str, tuple[int, str]] = {}
+    for key, seen in sorted(repeated.items()):
+        issue = issues.get(_digest(key))
+        if issue is None:
+            if not dry_run and len(out) < MAX_NEW_ISSUES:
+                number = _create(key, ["偶發：重跑轉綠兩次以上。", "",
+                                       *(f"- run {rid}" for rid in sorted(seen))], run)
+                if number:
+                    out[key] = (number, "")
+            continue
+        out[key] = (issue["number"], _verdict(issue))
+        closed_at = parse_ts(issue.get("closedAt"))
+        if not dry_run and closed_at and max(seen.values()) > closed_at:
+            _ok(["gh", "issue", "reopen", str(issue["number"])], run)
+    return out
