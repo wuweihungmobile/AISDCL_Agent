@@ -778,6 +778,232 @@
 | REQ-AP-CI-38 | `--sweep` 對無主 schedule／dispatch 真缺陷紅立 OIR work 項（冪等）；`push --no-wait` 仍立 pending CI 項 | AC-CI-38a：`CG::OrphanWorkTest`、`tools/tests/test_autopilot_push.py::NoWaitTracksCiTest` |
 | REQ-AP-CI-39 | 手動 dispatch 依 job labels 辨識改道；workflow 觸發要件有測試鎖（排程每小時、`types`、`branches`、`if` 真值表） | AC-CI-39a：`CG::FactsTest`、`CG::GuardWorkflowLockTest` |
 
+### 9.13 CI 非綠看板（REQ-AP-CI-40～52；取代 REQ-AP-CI-15～39 之母體與狀態條文；APD §21.12）
+
+§9.9～§9.12 原文保留作歷史；其中凡與本節衝突者以本節為準（見 (e) 取代表）。`ci_wait --commit`／`--once` 契約（§9.0）不變。
+
+#### (a) 凍結介面（整合前任何包不得改；要改回 SD）
+
+下列程式碼由主控原樣落為 `tools/lib/ciwait/model.py` 後才派 P1～P3；該檔只有型別與常數。
+
+```python
+from __future__ import annotations
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+
+NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
+            "action_required", "neutral", "stale")
+
+
+class ReadError(RuntimeError):
+    """GitHub／git 讀取失敗或不完整；呼叫端一律轉 trust=unknown。"""
+
+
+class State(StrEnum):
+    TRIAGE = "triage"
+    RERUN = "rerun"
+    FIXING = "fixing"
+    BLOCKED = "blocked"
+    FIXED = "fixed"
+    ARCHIVED = "archived"
+
+
+TERMINAL = frozenset({State.FIXED, State.ARCHIVED})
+
+
+@dataclass(frozen=True)
+class RunFact:
+    id: int
+    attempt: int
+    workflow: str
+    path: str
+    event: str
+    branch: str
+    sha: str
+    status: str
+    conclusion: str
+    created_at: datetime
+    updated_at: datetime
+    url: str = ""
+
+
+@dataclass(frozen=True)
+class FixProof:
+    sha: str
+    run_id: int
+    jobs: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Evidence:
+    collected: bool = False
+    category: str = "unknown"   # classify.CATEGORIES ∪ {"superseded", "cancelled", "time-gate"}
+    failed_jobs: tuple[str, ...] = ()
+    failed_steps: tuple[str, ...] = ()
+    failed_tests: tuple[str, ...] = ()
+    log_tail: str = ""
+    log_expired: bool = False
+    extract_failed: bool = False
+    fix: FixProof | None = None
+    group: str = ""             # 成因群鍵
+    verdict: str = ""           # "" | "rooted" | "bypassed" | "open"
+    issue: int = 0              # 缺陷群 Issue 編號；0＝尚未立
+    capacity_streak: int = 0
+    branch_tip: bool = False
+
+
+@dataclass(frozen=True)
+class Policy:
+    rerun_window_days: int = 30
+    max_attempts: int = 50
+    must_rerun_by_days: int = 25
+    triage_hours: int = 2
+    term_hours: int = 72
+    backoff_minutes: tuple[int, ...] = (15, 30, 60, 120, 720)   # 末值重複使用
+    reroute_after: int = 2
+
+
+@dataclass(frozen=True)
+class Item:
+    run: RunFact
+    state: State
+    owner: str                  # "guard"｜"master"｜"helmsman"｜"issue#<n>"｜""（僅終態）
+    action: str                 # ""｜"rerun_failed"｜"rerun_all"｜"reroute"｜"open_group"
+    reason: str
+    first_seen: datetime
+    due: datetime | None
+    triage_due: datetime
+    term_due: datetime
+    backlog: bool = False
+    evidence: Evidence = field(default_factory=Evidence)
+
+
+@dataclass(frozen=True)
+class Trust:
+    ok: bool
+    reason: str = ""
+    github: tuple[tuple[str, int], ...] = ()   # (結論, total_count)
+    listed: tuple[tuple[str, int], ...] = ()
+
+
+@dataclass
+class Board:
+    generated_at: datetime
+    trust: Trust
+    items: list[Item]
+    in_flight: list[int] = field(default_factory=list)
+    resolved: list[dict] = field(default_factory=list)   # {id, attempt, how: green|deleted, at}
+    signals: list[dict] = field(default_factory=list)    # {key, run, at}
+```
+
+模組簽名（`Runner` 沿用 `ghio.Runner`）：
+
+```python
+# population.py
+def list_runs(run: Runner) -> list[RunFact]                      # 未過濾分頁；任一頁失敗 raise ReadError
+def nongreen(runs: list[RunFact]) -> list[RunFact]
+def count_by_conclusion(run: Runner) -> dict[str, int]           # NONGREEN 逐一；≥2500 按月分窗
+def total_runs(run: Runner) -> int
+def reconcile(runs: list[RunFact], counts: dict[str, int], total: int) -> Trust
+def fetch(run: Runner) -> tuple[list[RunFact], Trust]            # 不一致整輪重取一次
+# decide.py
+def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None, now: datetime) -> Item
+def overdue(item: Item, now: datetime) -> bool
+def rerunnable(run: RunFact, policy: Policy, now: datetime) -> bool
+# evidence.py
+def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *, run: Runner) -> Evidence
+def group_key(workflow: str, ev: Evidence) -> str
+def signals(runs: list[RunFact], prior: list[dict], *, run: Runner, now: datetime) -> list[dict]
+# actuate.py
+def schedule(items: list[Item], runs: list[RunFact], now: datetime) -> list[Item]   # 回本趟可執行者
+def execute(items: list[Item], *, run: Runner, dry_run: bool) -> list[tuple[int, bool]]
+def sync_groups(items: list[Item], *, run: Runner, dry_run: bool) -> dict[str, tuple[int, str]]
+# board.py
+def to_json(board: Board) -> str
+def from_json(text: str) -> Board
+def load(run: Runner) -> Board | None                            # None＝分支或檔不存在；讀失敗 raise ReadError
+def save(board: Board, run: Runner) -> bool                      # False＝快進被拒
+def summary_line(board: Board, now: datetime) -> str
+def render_issue(board: Board, now: datetime) -> str
+def sync_issue(board: Board, *, run: Runner, now: datetime) -> bool
+# local.py
+def check(run: Runner, now: datetime) -> tuple[int, str]         # 獨立 total_count 比看板；rc 0｜1｜3
+def brief_line(*, now: float | None = None) -> str
+def gate_reason(now: float, fresh_min: float = 60) -> str
+def dispatch(board: Board, *, root: Path, run: Runner, now: datetime) -> list[str]
+# tick.py（整合棒）
+def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
+```
+
+(b) 末行：`CI_BOARD=<ok|unknown> nongreen=<n> failure=<n> cancelled=<n> skipped=<n> other=<n> triage=<n> rerun=<n> fixing=<n> blocked=<n> fixed=<n> archived=<n> in_flight=<n> overdue=<n> backlog=<n> oldest=<run id|none> at=<ISO>`；`unknown` 時另帶 `reason=`。rc 0＝可信（有非綠也是 0）｜3＝不可信。
+(c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到）。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
+(d) 儲存：分支 `ci-board`（孤兒）只含 `board.json`（`schema=1`）。
+
+#### (e) 取代表
+
+| 舊條文 | 排除內容 | 本節取代 |
+|---|---|---|
+| REQ-AP-CI-24、AC-CI-24a／b／e、E2E-CI-24 | 後代綠算有主、只稽核 main／N 天 | 40、43（期望值反轉） |
+| AC-CI-09b、MU-CI-30 | 非 main 不計入 | 40（突變反轉：拿掉非 main 須轉紅） |
+| REQ-AP-CI-15～18、23～28 | main only、單一支重跑、無終態 | 43～46 |
+| REQ-AP-CI-29～39 | 只列未證明紅、轉綠關 Issue、成功事件快速結束 | 47～49 |
+
+被取代的舊測試隨舊模組於整合棒刪除；反轉前先以新測試在舊實作上跑出紅（證據貼報告）。
+
+#### (f) 需求與驗收
+
+| REQ | 內容 | AC | QA 案例 |
+|---|---|---|---|
+| 40 | 母體＝全部非綠，零過濾 | AC-CI-40a 非 main／fork 事件／skipped／cancelled／守護自身／齡 5 分與 400 天各一筆全在 | C1-P、C1-N2 |
+| 41 | 獨立對帳，不可信即 `unknown` rc 3 | AC-CI-41a 少一頁、空陣列、401、429、壞 JSON、count≠list、count=2500 分窗 | C1-N3、C5-N1、C5-N2 |
+| 42 | 逐筆單一狀態、期限、負責者、證據 | AC-CI-42a 性質測試：任意事實組合恰一狀態；非終態必有 owner 與期限 | C2-P、C6-N1 |
+| 43 | 終態只 FIXED／ARCHIVED；後代綠非終態 | AC-CI-43a 有後代綠、attempt=1、可重跑 ⇒ RERUN；43b 修復證明三態（非後代／job 未跑／合格） | C1-N1、C2-N1、C2-N2 |
+| 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌不發、退避不設自訂次數上限 | AC-CI-44a；44b 容量恆取消推進 7 天仍列名並升級 | C2-N4 |
+| 45 | 刪除限探針／預跑分支且留紀錄 | AC-CI-45a main run 刪除被拒；resolved 可對帳 | C2-N3、C4-N3 |
+| 46 | 成因群、缺陷 Issue、認領過期重派、逾 30 天須判定 | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開 | C3-N1～N4 |
+| 47 | 固定 Issue 常開、全部非綠、0 也顯示 | AC-CI-47a | C6-P、C6-N2 |
+| 48 | 簡報／CLI 同一行；本機獨立第二來源與 6 小時新鮮度 | AC-CI-48a 看板被竄改少一筆 ⇒ `--board-check` rc 1 | C5-P、C5-N3 |
+| 49 | 守護可重入、早退、接力不堆積、看板樂觀鎖 | AC-CI-49a | C5-P |
+| 50 | 不再產生取消與略過 | AC-CI-50a workflow 靜態鎖（群組含 sha 或 `queue: max`；每事件有無條件 job） | C4-N1、C4-N2 |
+| 51 | 偶發信號 14 天兩次立群 | AC-CI-51a | C3-N3 |
+| 52 | 14 天非綠率可重跑量測 | AC-CI-52a 刪除／轉綠不改善比率 | C4-P |
+
+#### (g) 突變清單（QA 逐條實打，任一全綠＝補斷言）
+
+MU-CI-60 母體拿掉 cancelled；61 拿掉 skipped；62 只收 main；63 加 14 天窗；64 後代綠即終態；65 讀失敗回空清單；66 對帳恆 ok；67 count 上限不分窗；68 期限設無限；69 刪除不留紀錄；70 BLOCKED 不計入總數；71 忙碌 workflow 照重跑；72 認領永不過期。
+
+#### (h) E2E
+
+| E2E | 內容 | QA |
+|---|---|---|
+| E2E-CI-30 | 全歷史快照重放（3,291 筆凍結副本＋jobs 錄製）：獨立神諭 O（不 import `ciwait`）與看板逐筆差集為空；QA 抽 30 筆親驗 | C7-N1 |
+| E2E-CI-31 | 真 GitHub `--board --recompute`：`total_count` 逐結論相等 | C1-P |
+| E2E-CI-32 | 真造紅（斷言失敗）＋暫存分支：自動出群、派修、轉綠、到終態；全程無人工腳本 | C3-P、C7-P |
+| E2E-CI-33 | 30 秒內連推 3 次：cancelled 0、skipped 0 | C4-N2 |
+| E2E-CI-34 | 停用守護超過寬限：本機出聲 | C5-P |
+| E2E-CI-35 | 突變全打 | C7-N2 |
+
+#### (i) 實作切分（P1～P4 可平行、檔案不重疊；整合棒序列）
+
+前置（主控）：落 `model.py`；P1～P3 只新增檔、不改不刪舊模組（舊模組整合棒才刪，避免互相踩）。新測試檔須重釘 `tools/tests` 行數鎖（交主控）。
+
+| 包 | 持有檔 | 先寫的失敗測試 | 驗收指令（cwd＝`tools/tests`） |
+|---|---|---|---|
+| P1 母體與判定 | `ciwait/population.py`、`ciwait/decide.py`、`test_ciwait_population.py`、`test_ciwait_decide.py`、`fixtures/ciboard/**` | 非 main skipped 在母體；少一頁 ⇒ `ok=False`；2500 分窗；後代綠＋attempt 1 ⇒ RERUN；轉移表第 0～9 列各一；任意組合恰一狀態 | `python -m unittest test_ciwait_population test_ciwait_decide` |
+| P2 取證與處置 | `ciwait/evidence.py`、`ciwait/actuate.py`、`test_ciwait_evidence.py`、`test_ciwait_actuate.py`（可 import `failures`／`classify`／`capacity`／`ghio`；`greenproof`、`backoff`、`reroute`、`flaky` 邏輯**搬入**不 import） | log 410 ⇒ `log_expired` 且仍有群鍵；修復證明三態；忙碌 workflow 不重跑；cancelled 整支重跑；Issue 同群鍵冪等；fork `action_required` 不重跑 | `python -m unittest test_ciwait_evidence test_ciwait_actuate` |
+| P3 看板與本機 | `ciwait/board.py`、`ciwait/local.py`、`test_ciwait_board.py`、`test_ciwait_local.py` | 往返序列化；0 筆仍渲染 0 與時間；`unknown` 橫幅保留舊清單；快進被拒回 False；看板少一筆 ⇒ `check` rc 1；過期看板簡報明說 | `python -m unittest test_ciwait_board test_ciwait_local` |
+| P4 源頭 | `.github/workflows/**`（`ci-red-guard.yml` 除外）、`test_workflow_permission_concurrency_lock.py`、`test_doc_loc_baseline_freshness_r60.py` 的 nightly 齡判準 | 群組缺 sha 轉紅；job 層 if 可使整支 run 略過者轉紅；`GITHUB_RUN_ATTEMPT=2` 以提交時間判齡 | `python -m unittest test_workflow_permission_concurrency_lock test_ci_paths_cover_root_consumers test_doc_loc_baseline_freshness_r60` |
+| 整合棒（P1～P3 後） | `ciwait/tick.py`、`ghio.py`、`capacity.py`、`tools/ci_wait.py`、`ci-red-guard.yml`、`ci-red-relay.yml`、`sessionctl/watch.py`、`autopilot.py`、`session_brief_oi.py`、`openitems/{driver_ci,ci_check}.py`、realverify `autopilot_ci_redguard.py`、舊模組與舊測試刪除、`check_pending_handoff.py` 的 diff | E2E-CI-30 重放；`ci_wait --board-tick --dry-run` 假 gh 一趟 | `python -m unittest test_ci_wait test_ciwait_population test_ciwait_decide test_ciwait_evidence test_ciwait_actuate test_ciwait_board test_ciwait_local` |
+
+#### (j) 遷移與回填
+
+1. 首趟：904 筆全部進看板（不需取證即可見）；齡 <30 天者依轉移表進 RERUN／FIXING，其餘先 TRIAGE、`backlog=true`。
+2. 之後每趟取證至多 150 支，依「可重跑者先、其次新到舊」。群鍵用 jobs／steps（log 多半已過期）。
+3. 既有成因分析（舊紅根因報告）以群為單位寫入 `verdict:` 標籤；`rooted` ⇒ ARCHIVED，其餘派修。
+4. 舊追蹤 Issue（標籤 `ci-red-guard`）於看板首次 `ok` 後關閉並留連結。
+5. 舊模組在整合棒同一提交刪除，不保留雙軌。
+
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）
 
 > 上游：PRD v2.1 R-4.5.14-9～13（v2.1.41）；設計：APD §22。§9 原文不動。SD 第 2 棒可增修本節（標「SD 增修」），不得刪 AT／E2E。
