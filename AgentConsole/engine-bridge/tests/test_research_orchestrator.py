@@ -299,6 +299,17 @@ def rewrite_script(path: str, role: str, round_no: int, fault: dict[str, Any] | 
     Path(path).write_text(json.dumps(doc), encoding="utf-8")
 
 
+def run_stage_with_limit(rig: Rig, research_id: str, stage: str, seconds: int) -> None:
+    """只讓這一次 stage 用短牆鐘。套整個案例的話，忙碌機器上光引擎啟動就超過它，
+    正常的那幾次也會逾時（agentconsole-ci run 51327656994 attempt 1）。"""
+    normal = rig.orch.cfg
+    rig.orch.cfg = replace(normal, research_step_timeout_seconds=seconds)
+    try:
+        run_stage(rig, research_id, stage)
+    finally:
+        rig.orch.cfg = normal
+
+
 FAULTS = {
     "step_timeout": {"delay": 20},
     "token_guard_halt": {"usage_input_tokens": 190_000},
@@ -313,14 +324,17 @@ def test_AT_960_7_5_a_bounded_stage_fails_with_its_exit_reason_and_keeps_stored_
     fake = install_framework(make_fake_sdd(tmp_path / "sdd"))
     script = custom_script(tmp_path, lambda steps: None)
     rig = build_rig(make_bridge, settings, tmp_path, monkeypatch, fake, rdb,
-                    script=script, research_step_timeout_seconds=3)
+                    script=script)
     first = create(rig, "stored")
     run_stage(rig, first, "research")
     stored = (rig.rdb.count("research_sources"), rig.rdb.count("research_evidence_items"))
     assert runs_of(rig, first, "RESEARCH")[0]["status"] == "SUCCEEDED" and stored[0] > 0
     rewrite_script(script, "research", 0, FAULTS[reason])
     rid = create(rig, "faulty")                  # 全新工作區：沒有可讓 evaluator 誤放行的舊產出
-    run_stage(rig, rid, "research")
+    if reason == "step_timeout":
+        run_stage_with_limit(rig, rid, "research", 3)
+    else:
+        run_stage(rig, rid, "research")
     failed = runs_of(rig, rid, "RESEARCH")[0]
     assert (failed["status"], failed["exit_reason"], failed["attempt"]) == ("FAILED", reason, 1)
     assert (rig.rdb.count("research_sources"), rig.rdb.count("research_evidence_items")) == stored
@@ -812,13 +826,12 @@ def test_AT_960_11_5_a_failed_draft_keeps_the_cursor_on_topic_and_stores_nothing
         monkeypatch: pytest.MonkeyPatch, rdb: ThrowawayDb) -> None:
     fake = install_framework(make_fake_sdd(tmp_path / "sdd"))
     script = custom_script(tmp_path, lambda steps: None)
-    rig = build_rig(make_bridge, settings, tmp_path, monkeypatch, fake, rdb, script=script,
-                    research_step_timeout_seconds=3)
+    rig = build_rig(make_bridge, settings, tmp_path, monkeypatch, fake, rdb, script=script)
     rid = create(rig)
     run_stage(rig, rid, "research")
     evidence = rig.rdb.count("research_evidence_items")
     rewrite_script(script, "draft", 0, {"delay": 20})
-    run_stage(rig, rid, "draft")
+    run_stage_with_limit(rig, rid, "draft", 3)
     flow = project(rig, rid)
     assert (flow["flow_step"], flow["flow_phase"]) == ("topic", "EVIDENCE_READY")
     assert "step_timeout" in flow["flow_detail"] and rig.db.head_prd(rid) is None
