@@ -76,6 +76,21 @@ class ProbeFailureTest(unittest.TestCase):
             with mock.patch.object(sp, "ps", lambda *_a, **_k: (0, "")):
                 self.assertEqual(call(), [])
 
+    def test_cleanup_survives_one_failed_process_query_but_not_a_dead_probe(self) -> None:
+        """收尾段一次查詢失敗就放棄＝沙盒視窗殘留；一直查不到仍要出聲。"""
+        rows = [{"pid": 7, "name": "claude.exe", "cmd": "claude -r sid-x"}]
+        for answers, ok in (([sp.ProbeFailed("busy"), rows], True), ([sp.ProbeFailed("busy")] * 3, False)):
+            with (
+                mock.patch.object(sp.os, "name", "nt"),
+                mock.patch.object(sp, "claude_procs", side_effect=answers),
+                mock.patch.object(sp.subprocess, "run"),
+                mock.patch.object(sp.time, "sleep"),
+            ):
+                if ok:
+                    self.assertEqual(sp.kill_verified("sid-x"), [7])
+                else:
+                    self.assertRaises(sp.ProbeFailed, sp.kill_verified, "sid-x")
+
     def test_wait_gone_keeps_a_task_it_cannot_query(self) -> None:
         with mock.patch.object(sp, "ps", return_value=(3, "denied")):
             self.assertEqual(lib.wait_gone(["AutoSDD_x"], 0.05, step=0.01), ["AutoSDD_x"])

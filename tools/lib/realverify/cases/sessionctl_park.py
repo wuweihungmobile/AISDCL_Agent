@@ -119,12 +119,22 @@ def claude_procs(sid: str) -> list[dict]:
             for r in rows if sid in (r["CommandLine"] or "")]
 
 
+def _procs_to_reap(sid: str, tries: int = 3, pause_s: float = 2.0) -> list[dict]:
+    """收尾用：單次查詢失敗就放棄會留下沙盒視窗；連續失敗才拋 `ProbeFailed`。"""
+    for _ in range(tries - 1):
+        try:
+            return claude_procs(sid)
+        except ProbeFailed:
+            time.sleep(pause_s)
+    return claude_procs(sid)
+
+
 def kill_verified(sid: str, *, interactive_only: bool = True) -> list[int]:
     """依 pid＋命令列含沙盒 sid 驗身分後砍行程樹；驗不到不砍。回被砍的 pid。"""
     if os.name != "nt":
         raise EnvMissing("kill_verified 只在 Windows 可跑")
     killed = []
-    for p in claude_procs(sid):
+    for p in _procs_to_reap(sid):
         if p["name"].lower() != "claude.exe" or sid not in p["cmd"]:
             continue
         if interactive_only and re.search(r"(^|\s)-p(\s|$)", p["cmd"]):
@@ -404,7 +414,7 @@ def rv_k2(ctx: CaseContext) -> None:
         ctx.check(get_task(label) is not None, "到點前排程不該已消失")
 
         def done():
-            return get_task(label) is None and (read_marker(sb.sid, sb.home / "traces") or {}).get("status") != "armed"  # noqa: E501
+            return task_gone(label) and (read_marker(sb.sid, sb.home / "traces") or {}).get("status") != "armed"  # noqa: E501
 
         # job 到點＝標記 fire_at（--at 加備援寬限 BACKUP_GRACE_MIN，R218 Q3），
         # 等待上限依標記算、不寫死

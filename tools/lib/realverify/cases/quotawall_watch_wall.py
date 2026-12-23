@@ -2,15 +2,17 @@
 """quotawall 家族：RV-QW38＝E2E-QW-11 的 (b)(c)（(a) 段住 `quotawall_watch.rv_qw11`；時長差太多故拆 id）。
 
 (b) 事故逐字稿 T 截至 L926＋停滯子代理、讀數 100％ ⇒ 牆中無判決、心跳持續、保溫帳不變；複製 L927～L935
-並把讀數改 40％ ⇒ 續接後 1 輪（`--poll-sec 2`）內 `stall`。(c) watch 持保溫錨：reset ≤ 等待上限 ⇒
+並把讀數改 40％ ⇒ 續接後「計畫重判週期（`watch_wake.PLAN_EVERY_SECONDS`）＋1 輪」內 `stall`。(c) watch 持保溫錨：reset ≤ 等待上限 ⇒
 單跳、末跳 `resume`；reset > 等待上限 ⇒ chain，保溫點 `keepwarm`（E2E-QW-06 同一公式的中段）。
-期望照 TCS §4 原文；產品與期望不符＝如實 FAIL，不放寬。
+期望照 TCS §4 原文，(b) 時限照 §9.2 `E2E-QW-11″`；產品與期望不符＝如實 FAIL，不放寬。
 """
 from __future__ import annotations
 
 import json
 import time
 from datetime import datetime, timedelta
+
+from lib.sessionctl import watch_wake
 
 from . import CaseContext, case
 from .prd_px_lib import ev, t5
@@ -24,6 +26,8 @@ from .sideeffect_lib import synth_transcript
 T_CUT, T_RESUMED_LAST = 926, 935
 STALL_AGE_S = 30 * 60  # 停滯子代理最後一筆距今（遠超 stall 下限 11 分）
 ONE_ROUND_S = 2 + 10  # 一輪輪詢（--poll-sec 2）＋行程收尾餘裕
+# TCS §9.2 E2E-QW-11″：牆解除要等計畫快取到期才重判，故時限＝重判週期現值＋1 輪
+STALL_LIMIT_S = watch_wake.PLAN_EVERY_SECONDS + ONE_ROUND_S
 SINGLE_RESET_S = 6 * 60  # (c) 單跳臂：reset ≤ 等待上限（45 分）
 SKEW_S = 120.0
 
@@ -51,6 +55,16 @@ def _ledger_bytes(sb) -> bytes | None:
     return p.read_bytes() if p.is_file() else None
 
 
+def _resume_problems(out: str, took: float) -> list[str]:
+    """(b) 續接段判準：時限內判 `stall`；超過時限或根本沒判都要紅。"""
+    bad = []
+    if "WATCH_VERDICT=stall" not in out:
+        bad.append(f"(b) 續接後期望 WATCH_VERDICT=stall：{out[-300:]!r}")
+    if took > STALL_LIMIT_S:
+        bad.append(f"(b) 期望續接後 ≤{STALL_LIMIT_S:.0f}s stall、實得 {took:.0f}s")
+    return bad
+
+
 def _wall_variant(ctx: CaseContext, bad: list[str]) -> None:
     sb = ctx.sandbox(probe_hooks=False)
     reset = (datetime.now().astimezone() + timedelta(minutes=30)).replace(second=0, microsecond=0)
@@ -73,7 +87,7 @@ def _wall_variant(ctx: CaseContext, bad: list[str]) -> None:
         pct["v"] = 40.0
         _fresh_cache(sb)
         changed = time.monotonic()
-        while proc.poll() is None and time.monotonic() - changed < 180:  # 多等是為了留下實際解除耗時
+        while proc.poll() is None and time.monotonic() - changed < STALL_LIMIT_S + 60:  # 多等是為了留下實際解除耗時
             time.sleep(1)
         took = time.monotonic() - changed
         if proc.poll() is None:
@@ -86,10 +100,7 @@ def _wall_variant(ctx: CaseContext, bad: list[str]) -> None:
         bad.append(f"(b) 牆中心跳應持續更新：{beat1!r}→{beat2!r}")
     if wall_ledger != before:
         bad.append("(b) 牆中保溫帳應不變")
-    if "WATCH_VERDICT=stall" not in out:
-        bad.append(f"(b) 續接後期望 WATCH_VERDICT=stall：{out[-300:]!r}")
-    if took > ONE_ROUND_S:
-        bad.append(f"(b) 期望續接後 1 輪內（≤{ONE_ROUND_S}s）stall、實得 {took:.0f}s")
+    bad += _resume_problems(out, took)
 
 
 def _single_jump(ctx: CaseContext, bad: list[str]) -> None:
@@ -138,7 +149,7 @@ def _chain_point(ctx: CaseContext, bad: list[str]) -> None:
 
 @case("RV-QW38", "quotawall", refs=("E2E-QW-11", "REQ-QW-17", "REQ-QW-18", "REQ-QW-29"), long=True)
 def rv_qw38(ctx: CaseContext) -> None:
-    """E2E-QW-11 (b)(c)：真 `sessionctl watch --poll-sec 2`。(b) 牆中無判決、心跳持續、保溫帳不變，續接後 1 輪內 `stall`；
+    """E2E-QW-11 (b)(c)：真 `sessionctl watch --poll-sec 2`。(b) 牆中無判決、心跳持續、保溫帳不變，續接後重判週期＋1 輪內 `stall`；
     (c) 持保溫錨：chain 臂在保溫點 `keepwarm`、單跳臂末跳 `resume` 於 reset＋2 分。"""
     started = time.monotonic()
     bad: list[str] = []
@@ -147,7 +158,7 @@ def rv_qw38(ctx: CaseContext) -> None:
     _single_jump(ctx, bad)
     ctx.check(not bad, f"{len(bad)} 項與 TCS E2E-QW-11 (b)(c) 期望不符：\n" + "\n".join(bad))
     ev(ctx, "waits_seconds", f"{time.monotonic() - started:.0f}")
-    ev(ctx, "qw38_watch_wall", "(b) 牆中無判決、1 輪內 stall；(c) keepwarm 保溫點、末跳 resume")
+    ev(ctx, "qw38_watch_wall", "(b) 牆中無判決、重判週期＋1 輪內 stall；(c) keepwarm 保溫點、末跳 resume")
 
 
 rv_qw38.MIN_WALL_SECONDS = rv_qw38.DESIGNED_WAIT_SECONDS = 480  # (c) 單跳目標＝reset 6 分＋2 分

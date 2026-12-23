@@ -30,6 +30,7 @@ from lib.realverify import cases as rv_cases  # noqa: E402
 from lib.realverify import driver, interactive, ledger, quota_preflight, runner, sched  # noqa: E402
 from lib.realverify.cases import quotawall_census as qw_census  # noqa: E402
 from lib.realverify.cases import quotawall_plan as qw_plan  # noqa: E402
+from lib.realverify.cases import quotawall_watch_wall as qw_wall  # noqa: E402
 from lib.realverify.driver import EnvMissing, _kill_tree  # noqa: E402
 from lib.realverify.sandbox import (  # noqa: E402
     PROBE_HOOK_SRC,
@@ -39,6 +40,7 @@ from lib.realverify.sandbox import (  # noqa: E402
     slug_of,
 )
 from lib.realverify.transcript import Transcript, find_transcript  # noqa: E402
+from lib.sessionctl import watch_wake  # noqa: E402
 
 SID = "11111111-2222-3333-4444-555555555555"
 
@@ -1148,6 +1150,18 @@ class QuotaWallCaseJudgementTest(unittest.TestCase):
                            ("加註夾帶改字", ["甲條：上限 30 萬。【v2.1.43 加註】x", *old[1:]])):
             with self.subTest(label):
                 self.assertTrue(qw_census._rewritten(old, new), label)
+
+
+class QuotaWallResumeStallLimitTest(unittest.TestCase):
+    """RV-QW38 (b)：`tools/lib/realverify/cases/quotawall_watch_wall.py` 的續接時限。"""
+
+    def test_limit_follows_the_replan_period_and_still_fails_beyond_it(self):
+        """時限由 `watch_wake.PLAN_EVERY_SECONDS` 推得（快取到期才看得到牆解除）；超時或沒判都要紅。"""
+        period, limit = watch_wake.PLAN_EVERY_SECONDS, qw_wall.STALL_LIMIT_S
+        self.assertTrue(period < limit <= period + 30)
+        self.assertEqual(qw_wall._resume_problems("WATCH_VERDICT=stall", limit), [])
+        self.assertTrue(qw_wall._resume_problems("WATCH_VERDICT=stall", limit + 1))
+        self.assertTrue(qw_wall._resume_problems("", 1.0))
 
 
 class QuotawallPlanParseTest(unittest.TestCase):

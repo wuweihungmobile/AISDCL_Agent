@@ -299,6 +299,8 @@
     "RV-QW09": {"family": "quotawall", "refs": ["E2E-QW-09", "REQ-QW-26"], "wp": "R218-B-QW-planned"},
     "RV-QW10": {"family": "quotawall", "refs": ["E2E-QW-10", "REQ-QW-40", "REQ-QW-41"], "wp": "D1-e2e-quotawall-gates"},
     "RV-QW11": {"family": "quotawall", "refs": ["E2E-QW-11", "REQ-QW-17", "REQ-QW-18", "REQ-QW-29"], "wp": "R218-B-QW-planned"},
+    "RV-QW37": {"family": "quotawall", "refs": ["E2E-QW-09", "REQ-QW-26"], "wp": "K17-quotawall-qa-fixes"},
+    "RV-QW38": {"family": "quotawall", "refs": ["E2E-QW-11", "REQ-QW-17", "REQ-QW-18", "REQ-QW-29"], "wp": "K17-quotawall-qa-fixes"},
     "RV-QW12": {"family": "quotawall", "refs": ["E2E-QW-12", "REQ-QW-32", "REQ-QW-42", "REQ-QW-61"], "wp": "R218-B-QW-planned"},
     "RV-QW13": {"family": "quotawall", "refs": ["E2E-QW-13", "REQ-QW-33", "REQ-QW-34", "REQ-QW-39", "REQ-QW-44", "REQ-QW-61"], "wp": "D2-e2e-quotawall-park"},
     "RV-QW14": {"family": "quotawall", "refs": ["E2E-QW-14", "REQ-QW-33", "REQ-QW-48"], "wp": "R218-B-QW-planned"},
