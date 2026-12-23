@@ -1,7 +1,7 @@
 # TCS-CtxThreshold-20261217：上下文線全面改成本判準（讀價係數單一家、子代理硬線＋租金叫醒、續棒閘、檢查點制）——需求＋驗收合一
 
 > 角色：SD（AISDLC 第 3 棒；上游 Architect＝`docs/04_planning/ADR/ADR-XPLAT-004-token-endurance-protocol.md` §2.24（下稱 **ADR**），SA＝`docs/01_requirements/AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md` v2.1.43 §4.5.15 R-4.5.15-1～7（下稱 **PRD**）；下游 Developer 依本檔實作、QA 獨立審查）。立案＝OI-20261217-017（掌舵者 2026-12-17 最高嚴重度：上下文 20 萬停代理、25 萬換 session＝自我閹割，主軸應是不讓快取過期）。版次 r1（2026-12-17）。
-> 前綴：`REQ-CT-`、`AT-CT-`（單元／整合，縫注入）、`E2E-CT-`（真行程；RealVerify 家族 `ctxthreshold`，`RV-CT01`～`RV-CT10` 對應 `E2E-CT-01`～`10`）、`MU-CT-`（突變，必須讓指定測試轉紅）。計數：**REQ 15、AT 50（AT-CT-01～48 加 34b／34c）、E2E 10（含子項 37）、MU 30**（機械重數法見 §8.3）。
+> 前綴：`REQ-CT-`、`AT-CT-`（單元／整合，縫注入）、`E2E-CT-`（真行程；RealVerify 家族 `ctxthreshold`，`RV-CT01`～`RV-CT12` 對應 `E2E-CT-01`～`12`）、`MU-CT-`（突變，必須讓指定測試轉紅）。計數：**REQ 15、AT 50（AT-CT-01～48 加 34b／34c）、E2E 12、MU 30**（機械重數法見 §8.3）。
 > 🔴 掌舵者 2026-11-18：每個功能都要有真機 E2E（真行程／真 hook／真逐字稿重放才算），結果入 `docs/06_quality/RealVerify_Result_Ledger.md`，未入帳＝未結。🔴 本契約：**任何 E2E 不得需要人按鍵、不得真開窗、不燒真額度到撞牆**；必須由 AutoClaude 自己真跑（真 `sessionctl watch`／`waste_census`／hook 子行程＋合成或截取的真逐字稿），不得寫成要人目視。
 > 測試慣例沿用 sessionctl／QuotaWall：時間注入 `now`、路徑圍籬 tmp（含 `trace_dir`）、不讀本機真實 `~/.claude`（E2E 重放真逐字稿除外，且只讀）、不開測試用環境變數鉤、禁用 skip。縫：`NOW`、`FS`（tmp 圍籬）、`ENV`、`TR`（合成逐字稿；`_rec(ctx, minutes_ago, model=…, id=…)` 一類工廠沿用 `test_sessionctl_cachegate.py`）、`POP`（凍結母體快照）、`PL`（hook payload）、`Q`（假額度判決）。
 
@@ -134,7 +134,7 @@
 
 > 計數說明：上表 AT 號含 `34b`／`34c` 兩個插入號與 AT-CT-35 的 14 天快照斷言；§8.3 以機械重數為準（交卷時 Developer 以實際測試名重數並回寫表頭，差異不得以刪 AT 補）。
 
-## 4. 真機 E2E（每個 REQ ≥1 個；RealVerify 家族 `ctxthreshold`，案例檔 `tools/lib/realverify/cases/ctxthreshold.py`，id `RV-CT01`～`RV-CT10`）
+## 4. 真機 E2E（每個 REQ ≥1 個；RealVerify 家族 `ctxthreshold`，案例檔 `tools/lib/realverify/cases/ctxthreshold.py`，id `RV-CT01`～`RV-CT10`；`RV-CT11`、`RV-CT12` 住 `ctxthreshold_c.py`）
 
 **共通**
 - 全部真行程：`python tools/sessionctl.py watch …`、`python tools/probe/waste_census.py …`、真 PreToolUse hook 行程（`sessionctl_guard`，參考 `cases/sessionctl_gates.py:74` 的 SendMessage 案）；不 monkeypatch 被測模組、不改被測碼。
@@ -157,6 +157,8 @@
 | E2E-CT-08 | 06、13 | **quota 與 rent 並存只出 quota**。真 watch＋T5 額度替身（五小時 94%、reset 未來，使 quota 事件成立）＋rent 條件（同 CT-03 縮小參數）同輪成立。(a) 同輪 quota＋rent；(b) 同輪 quota＋budget（ctx＝700,000）；(c) 僅 rent（額度正常）；(d) 引用既有 `RV-QW11`、`RV-QW34` 在新碼上重跑 | (a)(b) 只出 `WATCH_VERDICT=quota`（先印 `QUOTAWALL_PLAN`），rent／budget 不單獨出現；(c) 出 rent；(d) 兩案 PASS（回歸，名單同 AT-CT-30） |
 | E2E-CT-09 | 01、02、10、12 | **係數單一家與固定線盤點**。真 `waste_census`：(a) `--ctx-line-audit` 對真樹；(b) 案例複製真樹關鍵檔到 tmp 後植入違規（`W_CR = 0.1` 於 keepwarm 副本、`ctx_tokens >= 200000` 於 watch 副本、`.claude/agents` 副本「到 15 萬就停手」），對 tmp 樹跑 `--ctx-line-audit --root <tmp>`；(c) 合成 Opus／Haiku／未知模型逐字稿跑 `--agent-rent-metrics` 看 `COEFF` 行 | (a) rc 0、固定線 0；(b) rc 1、三處各被指名檔:行；(c) 四個模型各一行 `COEFF`（0.05／0.5／0.1），未知模型 stderr 恰一次「未知模型」 |
 | E2E-CT-10 | 09 | **保溫 n* 隨係數**。(a) 真 `sessionctl keepwarm --sid <sid> --projects-dir <tmp> --min 1`（合成 Opus 主控逐字稿 c＝300,000，快取熱）：讀保溫帳 `trace_dir()/keepwarm/<sid>.json` 的 `n*`（欄名現查 `keepwarm.py` 帳模組，header 第 8 行述帳含 `n*`）；(b) 同 c 改未知模型（rc 0.1）；(c) 同行程 import `sections_keep.n_star`（c＝300,000，Opus／未知）比對 (a)(b)，並真跑 `waste_census --switch-metrics` 驗 rc 0＋含 M-K 段（WHY：census F1 段只印加權單位彙總、不印 n*，故 n* 同源改由同行程 import 斷言） | (a) `n*`＝`floor(2.0·300000/(2·0.05·300000+4500))`；(b) 較小且＝`floor(600000/(60000+4500))`；(c) 與 (a) 同式（census 與產品同源）；案例終止自己的 keepwarm pid |
+| E2E-CT-11 | REQ-SS-12（OI-20261217-017 QA P1-1） | **同回覆串行前景等待**。真 PreToolUse hook（`sessionctl_guard`）＋仿實形子代理逐字稿（同一 `message.id` 的 thinking 與每個 tool_use 各占一行），回覆起於 173 秒前、兩個 `waitfor --max-sec 170`。(a) 第 2 個呼叫；(b) 第 1 個；(c) 第 2 個是短指令；(d) 回覆起於 5 秒前；(e) 主控；(f) 帶 `# keepwarm-ok:`；(g) 無人窗口帶豁免 | (a) rc 2、訊息含「一回合只發一個等待」、痕跡 `turn_wait`；(b)～(f) rc 0 且 stderr 空；(g) rc 2 |
+| E2E-CT-12 | 04（OI-20261217-017 QA P2-2） | **主控 600,000 不因大小而動作**。真 hook：派工（PreToolUse `Agent`，兩支守衛）、Stop（封存閘）、出聲（PostToolUse 換窗線），窗 1,000,000。正對照同三處 860,000 | 600,000 三處皆不動作；860,000 三處皆動作（否則前者只是開關沒開） |
 
 ## 5. 突變（MU；每條必須讓指定測試轉紅；實跑輸出入證據檔）
 
