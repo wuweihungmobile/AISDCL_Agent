@@ -5590,22 +5590,6 @@ class TestR74CloudCiStatusIsRecorded(unittest.TestCase):
         self.assertEqual(
             cloud_nightly_red_problems(fields, _WORKFLOWS_DIR, text), [])
 
-    def test_a_rerun_judges_nightly_age_at_head_commit_time(self) -> None:
-        """生產路徑（不注入 now）：重跑看提交時間、首跑看時鐘。"""
-        from unittest import mock  # noqa: PLC0415
-
-        fields = self._fields("none", checked="2020-01-01T00:00:00+00:00")
-        for attempt, stale in (("1", True), ("2", False)):
-            with mock.patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": attempt}), \
-                    mock.patch.object(sys.modules[__name__], "_commit_iso_time",
-                                      return_value="2020-01-02T00:00:00+00:00"):
-                problems = cloud_nightly_red_problems(fields, _WORKFLOWS_DIR, self._TEXT)
-            self.assertEqual(any("天前" in p for p in problems), stale, (attempt, problems))
-
-    def test_rerun_without_a_commit_time_falls_back_to_the_clock(self) -> None:
-        self.assertEqual(
-            _nightly_now({"GITHUB_RUN_ATTEMPT": "2"}, None, self._NOW), self._NOW)
-
     def test_red_set_must_match_the_table_rows(self) -> None:
         """注入⑦：表格說某支 failure、錨的 `red=` 沒列到 ⇒ 必紅（同日內仍有效）。"""
         table = ("> | `windows-compat-ci.yml` | 🔴 **failure** | `abc1234` | x |\n"
@@ -7272,6 +7256,26 @@ class TestAutosddSpecialistAgentLock(unittest.TestCase):
         for label, (t, r) in broken.items():
             with self.subTest(label):
                 self.assertTrue(self._defects(t, r), f"{label} 被破壞卻未判紅")
+
+class TestNightlyAgeClockOnRerun(unittest.TestCase):
+    """重跑的舊提交以提交時間判 nightly 錨齡（生產路徑，不注入 now）。"""
+
+    def test_a_rerun_judges_nightly_age_at_head_commit_time(self) -> None:
+        from unittest import mock  # noqa: PLC0415
+
+        fields = {"nightly-red": "none", _NIGHTLY_RUN_FIELD: "30803941764",
+                  _NIGHTLY_CHECKED_FIELD: "2020-01-01T00:00:00+00:00"}
+        for attempt, stale in (("1", True), ("2", False)):
+            with mock.patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": attempt}), \
+                    mock.patch.object(sys.modules[__name__], "_commit_iso_time",
+                                      return_value="2020-01-02T00:00:00+00:00"):
+                problems = cloud_nightly_red_problems(fields, _WORKFLOWS_DIR, "30803941764")
+            self.assertEqual(any("天前" in p for p in problems), stale, (attempt, problems))
+
+    def test_rerun_without_a_commit_time_falls_back_to_the_clock(self) -> None:
+        wall = datetime.datetime(2026, 8, 5, tzinfo=datetime.UTC)
+        self.assertEqual(_nightly_now({"GITHUB_RUN_ATTEMPT": "2"}, None, wall), wall)
+
 
 if __name__ == "__main__":
     unittest.main()
