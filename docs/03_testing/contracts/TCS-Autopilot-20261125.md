@@ -862,6 +862,7 @@ class Policy:
     term_hours: int = 72
     backoff_minutes: tuple[int, ...] = (15, 30, 60, 120, 720)   # 末值重複使用
     reroute_after: int = 2
+    macos_workflows: tuple[str, ...] = ("macos-compat-ci",)
 
 
 @dataclass(frozen=True)
@@ -917,6 +918,8 @@ def group_key(workflow: str, ev: Evidence) -> str
 def signals(runs: list[RunFact], prior: list[dict], *, run: Runner, now: datetime) -> list[dict]
 # actuate.py
 def schedule(items: list[Item], runs: list[RunFact], now: datetime) -> list[Item]   # 回本趟可執行者
+def priority(fact: RunFact, main_tip: str) -> int                # 0 預跑｜1 main 最新｜2 其他｜3 舊紅重跑
+def yield_low(runs: list[RunFact], *, run: Runner, dry_run: bool) -> list[int]      # 只取消排隊中零步驟的第 3 級
 def execute(items: list[Item], *, run: Runner, dry_run: bool) -> list[tuple[int, bool]]
 def sync_groups(items: list[Item], *, run: Runner, dry_run: bool) -> dict[str, tuple[int, str]]
 # board.py
@@ -937,7 +940,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 ```
 
 (b) 末行：`CI_BOARD=<ok|unknown> nongreen=<n> failure=<n> cancelled=<n> skipped=<n> other=<n> triage=<n> rerun=<n> fixing=<n> blocked=<n> fixed=<n> archived=<n> in_flight=<n> overdue=<n> backlog=<n> oldest=<run id|none> at=<ISO>`；`unknown` 時另帶 `reason=`。rc 0＝可信（有非綠也是 0）｜3＝不可信。
-(c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到）。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
+(c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--board-yield`（rc 0；3 讀不到時不取消任何東西）、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到）。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
 (d) 儲存：分支 `ci-board`（孤兒）只含 `board.json`（`schema=1`）。
 
 #### (e) 取代表
@@ -959,7 +962,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 41 | 獨立對帳，不可信即 `unknown` rc 3 | AC-CI-41a 少一頁、空陣列、401、429、壞 JSON、count≠list、count=2500 分窗 | C1-N3、C5-N1、C5-N2 |
 | 42 | 逐筆單一狀態、期限、負責者、證據 | AC-CI-42a 性質測試：任意事實組合恰一狀態；非終態必有 owner 與期限 | C2-P、C6-N1 |
 | 43 | 終態只 FIXED／ARCHIVED；後代綠非終態 | AC-CI-43a 有後代綠、attempt=1、可重跑 ⇒ RERUN；43b 修復證明三態（非後代／job 未跑／合格） | C1-N1、C2-N1、C2-N2 |
-| 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌不發、退避不設自訂次數上限 | AC-CI-44a；44b 容量恆取消推進 7 天仍列名並升級 | C2-N4 |
+| 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌不發、退避不設自訂次數上限 | AC-CI-44a；44b 容量恆取消推進 7 天仍列名並升級；44c 有預跑或 main 最新的 macOS run 在排隊 ⇒ 不發舊紅重跑；`yield_low` 不取消第 0～2 級與已開跑者 | C2-N4 |
 | 45 | 刪除限探針／預跑分支且留紀錄 | AC-CI-45a main run 刪除被拒；resolved 可對帳 | C2-N3、C4-N3 |
 | 46 | 成因群、缺陷 Issue、認領過期重派、逾 30 天須判定 | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開 | C3-N1～N4 |
 | 47 | 固定 Issue 常開、全部非綠、0 也顯示 | AC-CI-47a | C6-P、C6-N2 |
@@ -971,7 +974,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 
 #### (g) 突變清單（QA 逐條實打，任一全綠＝補斷言）
 
-MU-CI-60 母體拿掉 cancelled；61 拿掉 skipped；62 只收 main；63 加 14 天窗；64 後代綠即終態；65 讀失敗回空清單；66 對帳恆 ok；67 count 上限不分窗；68 期限設無限；69 刪除不留紀錄；70 BLOCKED 不計入總數；71 忙碌 workflow 照重跑；72 認領永不過期。
+MU-CI-60 母體拿掉 cancelled；61 拿掉 skipped；62 只收 main；63 加 14 天窗；64 後代綠即終態；65 讀失敗回空清單；66 對帳恆 ok；67 count 上限不分窗；68 期限設無限；69 刪除不留紀錄；70 BLOCKED 不計入總數；71 忙碌 workflow 照重跑；72 認領永不過期；73 macOS 優先序反轉或 `yield_low` 取消高優先者。
 
 #### (h) E2E
 
@@ -991,10 +994,10 @@ MU-CI-60 母體拿掉 cancelled；61 拿掉 skipped；62 只收 main；63 加 14
 | 包 | 持有檔 | 先寫的失敗測試 | 驗收指令（cwd＝`tools/tests`） |
 |---|---|---|---|
 | P1 母體與判定 | `ciwait/population.py`、`ciwait/decide.py`、`test_ciwait_population.py`、`test_ciwait_decide.py`、`fixtures/ciboard/**` | 非 main skipped 在母體；少一頁 ⇒ `ok=False`；2500 分窗；後代綠＋attempt 1 ⇒ RERUN；轉移表第 0～9 列各一；任意組合恰一狀態 | `python -m unittest test_ciwait_population test_ciwait_decide` |
-| P2 取證與處置 | `ciwait/evidence.py`、`ciwait/actuate.py`、`test_ciwait_evidence.py`、`test_ciwait_actuate.py`（可 import `failures`／`classify`／`capacity`／`ghio`；`greenproof`、`backoff`、`reroute`、`flaky` 邏輯**搬入**不 import） | log 410 ⇒ `log_expired` 且仍有群鍵；修復證明三態；忙碌 workflow 不重跑；cancelled 整支重跑；Issue 同群鍵冪等；fork `action_required` 不重跑 | `python -m unittest test_ciwait_evidence test_ciwait_actuate` |
+| P2 取證與處置 | `ciwait/evidence.py`、`ciwait/actuate.py`、`test_ciwait_evidence.py`、`test_ciwait_actuate.py`（可 import `failures`／`classify`／`capacity`／`ghio`；`greenproof`、`backoff`、`reroute`、`flaky` 邏輯**搬入**不 import） | log 410 ⇒ `log_expired` 且仍有群鍵；修復證明三態；忙碌 workflow 不重跑；cancelled 整支重跑；Issue 同群鍵冪等；fork `action_required` 不重跑；優先序四級與讓路（AC-CI-44c） | `python -m unittest test_ciwait_evidence test_ciwait_actuate` |
 | P3 看板與本機 | `ciwait/board.py`、`ciwait/local.py`、`test_ciwait_board.py`、`test_ciwait_local.py` | 往返序列化；0 筆仍渲染 0 與時間；`unknown` 橫幅保留舊清單；快進被拒回 False；看板少一筆 ⇒ `check` rc 1；過期看板簡報明說 | `python -m unittest test_ciwait_board test_ciwait_local` |
 | P4 源頭 | `.github/workflows/**`（`ci-red-guard.yml` 除外）、`test_workflow_permission_concurrency_lock.py`、`test_doc_loc_baseline_freshness_r60.py` 的 nightly 齡判準 | 群組缺 sha 轉紅；job 層 if 可使整支 run 略過者轉紅；`GITHUB_RUN_ATTEMPT=2` 以提交時間判齡 | `python -m unittest test_workflow_permission_concurrency_lock test_ci_paths_cover_root_consumers test_doc_loc_baseline_freshness_r60` |
-| 整合棒（P1～P3 後） | `ciwait/tick.py`、`ghio.py`、`capacity.py`、`tools/ci_wait.py`、`ci-red-guard.yml`、`ci-red-relay.yml`、`sessionctl/watch.py`、`autopilot.py`、`session_brief_oi.py`、`openitems/{driver_ci,ci_check}.py`、realverify `autopilot_ci_redguard.py`、舊模組與舊測試刪除、`check_pending_handoff.py` 的 diff | E2E-CI-30 重放；`ci_wait --board-tick --dry-run` 假 gh 一趟 | `python -m unittest test_ci_wait test_ciwait_population test_ciwait_decide test_ciwait_evidence test_ciwait_actuate test_ciwait_board test_ciwait_local` |
+| 整合棒（P1～P3 後） | `ciwait/tick.py`、`ghio.py`、`capacity.py`、`tools/ci_wait.py`、`ci-red-guard.yml`、`ci-red-relay.yml`、`sessionctl/watch.py`、`autopilot.py`、`session_brief_oi.py`、`autopilot/cipreflight.py`（推送前呼叫 `--board-yield`）、`openitems/{driver_ci,ci_check}.py`、realverify `autopilot_ci_redguard.py`、舊模組與舊測試刪除、`check_pending_handoff.py` 的 diff | E2E-CI-30 重放；`ci_wait --board-tick --dry-run` 假 gh 一趟 | `python -m unittest test_ci_wait test_ciwait_population test_ciwait_decide test_ciwait_evidence test_ciwait_actuate test_ciwait_board test_ciwait_local` |
 
 #### (j) 遷移與回填
 

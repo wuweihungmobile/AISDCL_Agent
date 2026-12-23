@@ -649,6 +649,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 - **期限（J1）**：`triage_due = first_seen + 2h`（有成因、負責者、下一步）；`term_due = first_seen + 72h`。`first_seen`＝看板第一次看到該筆非綠。逾期是旗標不是狀態，逾期項持續列名。導入時的歷史項標 `backlog=true`、分開計數。
 - **時間相依閘**：舊提交重跑仍紅的，走 4／7（重跑紅＋修復證明 ⇒ FIXED，證據註記 `time-gate`）。閘本身列缺陷：重跑（`GITHUB_RUN_ATTEMPT>1`）時新鮮度以 HEAD 提交時間為現在。
 - **重跑排程**：同一 workflow 一次至多一支、該 workflow 有排隊或進行中 run 時不發（舊提交帶舊併發設定，會互殺）；齡越接近 25 天越先。
+- **macOS 優先序（A11；arm64 機器稀少，一次推送的 5 個 job 就佔滿 5 併發）**：`0` 主線合入預跑（`ci-preflight/*`）＞`1` main 最新提交＞`2` 其他（nightly、其他分支）＞`3` 舊紅重跑。有任何更高優先的 macOS run 排隊或進行中 ⇒ 不發舊紅重跑（狀態仍 RERUN，原因 `yield`，不耗重跑次數）；舊紅重跑全域同時至多一支。推預跑分支或 main 前，本機跑 `ci_wait --board-yield`：只取消**尚在排隊、零步驟**的第 3 級重跑（之後重排）；絕不取消第 0～2 級或已開跑的 job。25 天期限不構成插隊理由，逼近時列入固定 Issue 出聲。
 - **偶發（J4）**：success 且 `attempt>1` 的首次紅記一筆信號（workflow、job、測試名）；同鍵 14 天內兩次 ⇒ 立缺陷群。
 
 #### 四、缺陷群與派修（A7、A8）
@@ -684,6 +685,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 |---|---|---|
 | GitHub 讀不到／429／壞 JSON | `unknown`、rc 3、保留舊清單 | 守護 run 紅、Issue 橫幅、簡報 |
 | 部分清單（中途頁失敗、數字對不上） | 同上 | 對帳式列出兩邊數字 |
+| macOS 無機器，多方同時要（預跑、main、舊紅） | 低優先不發或讓路；高優先自身被零步驟取消 ⇒ 依容量類退避重跑（仍排在舊紅之前）；舊紅因長期讓路逼近 30 天 ⇒ 逾 25 天列名升級 | 固定 Issue、`reason=yield` |
 | 排程不來 | 事件驅動照跑；完全無事件時看板時間不動 | 簡報 6 小時新鮮度 |
 | 守護被停用／workflow 被拒收 | 雲端停 | 本機獨立對帳（自己查 `total_count` 比看板）與新鮮度 |
 | 寫看板／寫 Issue 失敗 | rc 3，下一趟重算（狀態由 GitHub 事實重建） | 守護 run 紅 |
