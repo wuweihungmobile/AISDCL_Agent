@@ -1156,7 +1156,7 @@ class QuotaWallResumeStallLimitTest(unittest.TestCase):
     """RV-QW38 (b)：`tools/lib/realverify/cases/quotawall_watch_wall.py` 的續接時限。"""
 
     def test_limit_follows_the_replan_period_and_still_fails_beyond_it(self):
-        """時限由 `watch_wake.PLAN_EVERY_SECONDS` 推得（快取到期才看得到牆解除）；超時或沒判都要紅。"""
+        """時限由 `watch_wake.PLAN_EVERY_SECONDS` 推得（快取到期才看得到）；超時或沒判都要紅。"""
         period, limit = watch_wake.PLAN_EVERY_SECONDS, qw_wall.STALL_LIMIT_S
         self.assertTrue(period < limit <= period + 30)
         self.assertEqual(qw_wall._resume_problems("WATCH_VERDICT=stall", limit), [])

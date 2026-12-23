@@ -79,7 +79,7 @@ class ProbeFailureTest(unittest.TestCase):
     def test_cleanup_survives_one_failed_process_query_but_not_a_dead_probe(self) -> None:
         """收尾段一次查詢失敗就放棄＝沙盒視窗殘留；一直查不到仍要出聲。"""
         rows = [{"pid": 7, "name": "claude.exe", "cmd": "claude -r sid-x"}]
-        for answers, ok in (([sp.ProbeFailed("busy"), rows], True), ([sp.ProbeFailed("busy")] * 3, False)):
+        for answers, ok in (([sp.ProbeFailed(), rows], True), ([sp.ProbeFailed()] * 3, False)):
             with (
                 mock.patch.object(sp.os, "name", "nt"),
                 mock.patch.object(sp, "claude_procs", side_effect=answers),
