@@ -24,6 +24,10 @@ LOCK_PATH = Path(tempfile.gettempdir()) / "AutoSDD_RV_sched.lock"
 _LOCK_STALE_S = 900
 
 
+class ProbeFailed(AssertionError):
+    """量測本身失敗（逾時、被拒、輸出壞掉）——**不是**「量到沒有」。案例判 fail。"""
+
+
 def rv_name(suffix: str) -> str:
     name = suffix if suffix.startswith(PREFIX) else PREFIX + suffix
     if not name.startswith(PREFIX):  # 防呆：任何路徑都不得產出前綴之外的名字
@@ -103,20 +107,30 @@ def task_name(name: str) -> str:
     return rv_name(name)
 
 
-def list_actions(pattern: str = "AutoSDD_*") -> dict[str, str]:
+def list_actions(pattern: str = "AutoSDD_*", *, tries: int = 3,
+                 pause_s: float = 2.0) -> dict[str, str]:
     """`{工作名: "<Execute> <Arguments> <WorkingDirectory>"}`（發現式掃描判斷 Action 含沙盒字樣用）。
-    非 Windows 回空表（真 schtasks 載具只在 Windows）。"""  # noqa: E501
+    非 Windows 回空表（真 schtasks 載具只在 Windows）。連續 `tries` 次查不到拋 `ProbeFailed`：
+    回空表會讓撤銷段靜默撤 0 個。"""  # noqa: E501
     if os.name != "nt":
         return {}
-    rc, out = _ps(
+    script = (
+        "$ErrorActionPreference = 'Stop'; "
         f"Get-ScheduledTask | Where-Object TaskName -like '{pattern}' | ForEach-Object {{ "
         "$a = $_.Actions[0]; [pscustomobject]@{n=$_.TaskName; "
         "a=(@($a.Execute, $a.Arguments, $a.WorkingDirectory) -join ' ')} } | ConvertTo-Json -Compress")  # noqa: E501
-    if rc != 0 or not out:
-        return {}
-    data = json.loads(out)
-    rows = [data] if isinstance(data, dict) else data
-    return {r["n"]: r["a"] for r in rows}
+    for left in range(tries - 1, -1, -1):
+        rc, out = _ps(script)
+        if rc == 0:
+            try:
+                data = json.loads(out) if out else []
+                rows = [data] if isinstance(data, dict) else data
+                return {r["n"]: r["a"] for r in rows}
+            except (ValueError, KeyError, TypeError):
+                pass
+        if left:
+            time.sleep(pause_s)
+    raise ProbeFailed(f"列不出排程 {pattern}（rc={rc}）：{out[:200]}")
 
 
 def read_back(name: str) -> dict | None:

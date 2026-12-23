@@ -50,6 +50,8 @@ _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset({
     ("realverify/cases/control.py", "sessionctl"),
     ("realverify/cases/control.py", "wastecensus"),
     ("realverify/cases/control_real_park.py", "sessionctl"),
+    ("realverify/cases/quotawall_replay_incident.py", "sessionctl"),
+    ("realverify/cases/quotawall_watch_wall.py", "sessionctl"),
     ("realverify/cases/sessionctl_oldwin.py", "sessionctl"),
     ("realverify/cases/sessionctl_switchcensus.py", "sessionctl"),
     ("realverify/cases/sessionctl_switchcensus.py", "wastecensus"),

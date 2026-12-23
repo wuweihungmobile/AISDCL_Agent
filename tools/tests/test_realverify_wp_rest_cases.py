@@ -1,4 +1,4 @@
-"""RV-WP30／WP36／WP46／W7 判準的反向驗證：產品壞掉時案例必須轉紅（不起 claude、不登記排程、不寫帳）。
+"""RV-WP30／WP36／WP46／W7 判準的反向驗證：產品壞掉時案例必須轉紅（不起 claude／排程、不寫帳）。
 
 受測模組：`tools/lib/realverify/cases/{wp_e2e_helm,wp_e2e_drive,sessionctl_watch}.py`。
 WHY：這幾案在真機跑之前沒有任何東西證明「壞掉的產品過不了」；以假 CLI／假帳列注入壞行為，
@@ -22,7 +22,7 @@ _TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
 
-from lib.realverify import coverage_ledger as cl  # noqa: E402
+from lib import rv_coverage_ledger as cl  # noqa: E402
 from lib.realverify.cases import sessionctl_watch as watch  # noqa: E402
 from lib.realverify.cases import wp_e2e_drive as drive_cases  # noqa: E402
 from lib.realverify.cases import wp_e2e_helm as helm  # noqa: E402
@@ -86,10 +86,11 @@ class HelmCheckCaseTest(_Base):
         def fake_run(argv, *, cwd, env, timeout):
             root_arm = "--root" in argv
             key = env.get("MINIMAX_API_KEY") if root_arm else "host-key"
-            mode = "yaml_only" if root_arm else "db_only"
+            host_bad = fault == "host_config_blocks" and not root_arm
+            mode = "db_only" if host_bad else "yaml_only"
             info = ["helm-check engine import origin: /x/autoclaude/__init__.py",
                     f"helm-check storage.mode: {mode}"]
-            missing = [] if root_arm else ["alembic_head"]
+            missing = ["alembic_head"] if host_bad else []
             if key or fault == "always_ok":
                 info.append("helm-check MINIMAX_API_KEY: present")
             else:
@@ -103,7 +104,7 @@ class HelmCheckCaseTest(_Base):
             info.append(f"OPENITEMS_HELM_CHECK={'missing' if missing else 'ok'} "
                         f"missing={','.join(missing) or '-'} mode=off")
             rc = 2 if missing else 0
-            if fault == "rc_ignores_missing" and not root_arm:
+            if fault == "rc_ignores_missing" and missing:
                 rc = 0
             err = "".join(f"helm-check 缺件：{name}\n" for name in missing)
             return _proc(rc, "\n".join(info) + "\n", err)
@@ -117,7 +118,8 @@ class HelmCheckCaseTest(_Base):
         self.assertEqual(len(self._run().marks), 3)
 
     def test_broken_products_turn_the_case_red(self):
-        for fault in ("always_ok", "leaks_key", "pg_required_under_yaml", "rc_ignores_missing"):
+        for fault in ("always_ok", "leaks_key", "pg_required_under_yaml",
+                      "host_config_blocks", "rc_ignores_missing"):
             with self.subTest(fault=fault), self.assertRaises(AssertionError):
                 self._run(fault)
 

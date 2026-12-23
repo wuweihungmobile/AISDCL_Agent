@@ -18,6 +18,7 @@ from . import (
     leases_discover,
     ledger,
     quota_preflight,
+    sched,
     snapshot,
 )
 from .cases import Case, CaseContext, discover
@@ -127,7 +128,10 @@ def run_case(c: Case) -> Outcome:
 def _preflight() -> tuple[list[str], int | None]:
     """開頭：重放租約帳＋發現式掃描。回（要印的行, 拒跑 rc 或 None）。有撤不掉者（不含 abandoned）
     ⇒ 寫 handback＋入通知佇列、rc 2（REQ-SE-33／37）。"""
-    lines, stuck = leases_discover.preflight()
+    try:
+        lines, stuck = leases_discover.preflight()
+    except sched.ProbeFailed as exc:
+        return [f"❌ 排程查詢失敗，無法確認沒有孤兒，整批拒跑：{exc}"], 2
     if not stuck:
         return lines, None
     path = leases_discover.refusal_handback(leases.current_run_id(), stuck)

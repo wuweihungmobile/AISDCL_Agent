@@ -234,17 +234,6 @@ def delegate(root: Path, item: dict, check_argv: list[str], wall_seconds: int, b
 
 
 # ── helm-check（REQ-WP-60） ──────────────────────────────────────────────
-def _storage_mode(root: Path) -> str:
-    import yaml  # noqa: PLC0415
-    mode_value = STORAGE_YAML_ONLY
-    for name in ("config.yaml", "config.local.yaml"):  # 後者覆寫前者，與引擎個人化慣例一致
-        path = Path(root) / ENGINE_DIR / name
-        if path.is_file():
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-            mode_value = str((data.get("storage") or {}).get("mode", mode_value))
-    return mode_value
-
-
 def check_requirements(root: Path, run: Callable, environ: Mapping[str, str] | None = None
                        ) -> tuple[list[str], list[str]]:
     """回 `(缺件, 資訊列)`。缺件只列鍵名／項名，不含任何值。"""
@@ -266,7 +255,8 @@ def check_requirements(root: Path, run: Callable, environ: Mapping[str, str] | N
         info.append(f"{KEY_ENV}: present")
     else:
         missing.append(KEY_ENV)
-    storage = _storage_mode(root)
+    # 引擎以 `--config engine_config()` 起跑、不讀宿主 config(.local).yaml：宿主 db_only 不擋接手
+    storage = engine_config()["storage"]["mode"]
     needed = storage != STORAGE_YAML_ONLY  # PG 只在 storage.mode≠yaml_only 時升為必要條件
     info.append(f"storage.mode: {storage}")
     # alembic 要 DB 連線設定（住引擎 .env；呼叫端環境優先）。只給這一支探針，值不印。

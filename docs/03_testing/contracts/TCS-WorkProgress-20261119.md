@@ -106,7 +106,7 @@
 ### 1.7 AutoClaude 無人舵手（期 B，DES §9）
 | REQ | 內容 | DES | WP |
 |---|---|---|---|
-| REQ-WP-60 | 前置（r2 統一：舵手不需要 PG）：必要條件＝根層 `.venv` import 引擎、`--help` rc 0、`MINIMAX_API_KEY` 鍵存在（不印值）；任一不成立 ⇒ `openitems helm-check` rc 2 並列缺件。alembic 在 head 與 `autoclaude_pg` healthy 只在 `storage.mode`≠`yaml_only` 時升為必要條件，出廠 `yaml_only` 下只印成資訊列、不影響 rc | §0.4、§9.3-1 | B1 |
+| REQ-WP-60 | 前置（r2 統一：舵手不需要 PG）：必要條件＝根層 `.venv` import 引擎、`--help` rc 0、`MINIMAX_API_KEY` 鍵存在（不印值）；任一不成立 ⇒ `openitems helm-check` rc 2 並列缺件。alembic 在 head 與 `autoclaude_pg` healthy 只在舵手引擎實際使用的設定 `helm.engine_config()["storage"]["mode"]`≠`yaml_only` 時升為必要條件（引擎以 `--config` 指定自己的設定檔，不讀宿主 `config.yaml`／`config.local.yaml`，故宿主 `db_only` 不擋接手），`yaml_only` 下只印成資訊列、不影響 rc | §0.4、§9.3-1 | B1 |
 | REQ-WP-61 | 舵手 checkpoint 走 yaml、目錄 `~/.autosdd/openitems/checkpoints/`；不需要 PG 也能續跑單一 OI | §9.2、§9.3-2 | B1 |
 | REQ-WP-62 | H9：AutoClaude 測試不寫入 `AutoClaude/checkpoints/`；回歸鎖比對跑前跑後檔數 | §9.3-4 | B1 |
 | REQ-WP-63 | `openitems/helm.py` 由 OI 生成 playbook（`global_goal`、`evaluator_command`＝`openitems check --id`、steps） | §9.2 | B2 |
@@ -246,7 +246,7 @@
 | AT-WP-57 | 26 | 50 列 driven（觸發前 25、觸發後 25）＋快取；`RUN`／`SCH` 計數子行程 | 完成閘判準期間子行程 0 次、耗時 ≤2 秒；`list --verify` 列舉呼叫恰 1 次 |
 | AT-WP-58 | 09 | `git status` 行：(a) 只有 OIR 帳＋RealVerify 帳；(b) 加一個其他檔；(c) `params.json` 讀不到時同 (a)；(d) SI `dirty_paths` 遇 (a) | (a) spawn 不因髒拒絕；(b) 拒絕；(c) 拒絕；(d) 回空；且 `sched.OWN_PREFIXES` 不含兩本帳 |
 | AT-WP-59 | 41 | (a) 登記檔 `procStart` 與 GetProcessTimes 全等；(b) GetProcessTimes 不可用、CIM 差 5；(c) CIM 差 10,000,000；(d) 平台非 Windows；(e) 同 sid 兩個登記檔、其一 pid 已死 | (a) 採信；(b) 採信；(c) 不採信；(d) 跳過登記檔走旗標形態；(e) 判活 |
-| AT-WP-60 | 60 | (a) 假 env 缺 `MINIMAX_API_KEY`；(b) `storage.mode`＝`yaml_only` 且假 docker 回容器不在、alembic 不在 head；(c) `storage.mode`＝`pg` 同 (b) | (a) `helm-check` rc 2，訊息只列鍵名；(b) rc 0、兩項印成資訊列；(c) rc 2 並列兩項缺件 |
+| AT-WP-60 | 60 | (a) 假 env 缺 `MINIMAX_API_KEY`；(b) 引擎設定 `yaml_only`（含宿主 `config.local.yaml` 寫 `db_only`）且假 docker 回容器不在、alembic 不在 head；(c) 引擎設定本身非 `yaml_only`（測試替換 `engine_config`）同 (b) | (a) `helm-check` rc 2，訊息只列鍵名；(b) rc 0、兩項印成資訊列；(c) rc 2 並列兩項缺件 |
 | AT-WP-61 | 61 | storage＝yaml_only | 生成 playbook 的 checkpoint 目錄在 `~/.autosdd/openitems/checkpoints/` |
 | AT-WP-62 | 63 | 一個 auto OI | playbook 含 `global_goal`、`evaluator_command`＝`python tools/openitems.py check --id <id>` |
 | AT-WP-63 | 64 | `RUN` 引擎 rc 0 但 evaluator rc 1 | attempt fail（LLM 宣告不算） |
@@ -336,7 +336,7 @@
 | E2E-WP-47 | 19 | 沙盒 OIR 4 列 auto（check＝RV-L1），`drive` 期望時刻皆 now＋2 分、`max_runs_per_window`＝2（沙盒 params）；真 schtasks | 4 個排程的 NextRunTime 兩兩相距 ≥`stagger_minutes`；每 5 秒取樣 run-driver 行程數恆 ≤1；窗內真跑 2 次，其餘帳本為 deferred(window_cap)；RealVerify 帳只多 2 列 |
 | E2E-WP-48 | 26 | （r3）沙盒 `params.json` 的 `task_prefix` 設為 `AutoSDD_OpenItemSbx_<沙盒 8 碼>_`，建 50 個該前綴的真排程（觸發時刻在遠期；案例結束全數撤銷並斷言該前綴 0 殘留；案例前後各列一次真的 `AutoSDD_OpenItem_*`，兩次結果必須相同，證明沒碰到真排程）＋50 列 driven；真 `list --verify` 一次；再以真 hook 載具（`_hook_launcher` → `check_pending_handoff.py`，真 Stop payload）在「50 列」與「0 列」兩種帳本下各跑 5 次計時 | `list --verify` 期間 powershell 子行程恰 1 個；hook 期間 powershell 子行程 0 個；hook 牆鐘每次 ≤15 秒，且 50 列與 0 列的中位數差 ≤2 秒 |
 | E2E-WP-49 | 09 | 沙盒真 git repo（含兩本帳的初始 commit）：追加兩本帳各一行後，以真 `git status --porcelain` 輸出餵 spawn 前置的工作樹判準（`handoff._auto_owned` 逐行）與真 SI `sched.dirty_paths`（指向沙盒 repo）；再另改一個非自有檔重跑 | 只有兩本帳髒時：spawn 前置不因髒拒絕、`dirty_paths` 回空；加非自有檔後：兩者都指名該檔 |
-| E2E-WP-30 | 60、61 | 真根層 `.venv`：`openitems helm-check`（出廠 `storage.mode: yaml_only`） | rc 0；輸出含 import origin、鍵名存在；alembic 與容器狀態以資訊列印出（不影響 rc）；不含任何金鑰值（輸出 grep 金鑰值命中 0） |
+| E2E-WP-30 | 60、61 | 真根層 `.venv` 跑 `openitems helm-check`，三臂：①沙盒根只放版控 `AutoClaude/config.yaml`＋哨兵金鑰值；②同根拿掉金鑰；③真根（宿主 `config.local.yaml` 即使是 `db_only`） | ①rc 0；輸出含 import origin、鍵名存在、`storage.mode: yaml_only`；alembic 與容器狀態以資訊列印出（不影響 rc）；不含任何金鑰值（輸出 grep 金鑰值命中 0）；②rc 2 且缺件只有鍵名；③rc 0、缺件空、`storage.mode: yaml_only`（宿主無金鑰鍵 ⇒ 環境缺件 rc 2，不算綠） |
 | E2E-WP-31 | 63 | 真引擎 DRY_RUN（`dry_run_executor`）跑生成的 playbook | rc 0；checkpoint 落 `~/.autosdd/openitems/checkpoints/` |
 | E2E-WP-32 | 64 | 沙盒 OIR 一列 auto（RV-L1）、`OPENITEMS_HELM=autoclaude`、真排程觸發 | 引擎 log 有 GOAL_SYNTHESIS 與 evaluator rc 0；OIR closed；RealVerify 帳新列；（r5）證據欄含 `est_cost_usd=<數值>`（REQ-WP-112，包 ζ 的 B3 前 DRY_RUN 量測值，案例 ASSERTS 含此鍵） |
 | E2E-WP-33 | 64、05 | 同上但 check＝RV-OI1（必敗） | 引擎 escalation；OIR 兩次後 escalated；`AutoClaude/checkpoints/` 檔數不變；（r5）證據欄含 `est_cost_usd=<數值>`（B3＋B4 合計推估，REQ-WP-112）。載具＝**外層案例 RV-WP33**（期 B，包 ζ；內層夾具 RV-OI1） |
@@ -718,13 +718,13 @@
 
 ## 14. 追加 r7（證據時效：PASS 早於受測程式／案例的改動，2026-12-23；只追加，不改既有條文）
 
-- **REQ-WP-125（證據過期算未 PASS；REQ-WP-17／82 延伸）**：案例最近一次 PASS 帳列時間早於其 SOURCES 最後一次**實質**提交（committer 時間）⇒ 對照表該條目標「證據過期」、`coverage --require-pass` 計未 PASS。實作＝`tools/lib/realverify/coverage_freshness.py`。
-  - SOURCES：案例模組與它匯入的 `cases/` 輔助定義（只取用到的定義切片）、其 import 的產品模組、字串指到的 CLI／hook 與 CLI 同名套件子模組、起真引擎行程者為 `AutoClaude/autoclaude`；模組常數 `SOURCES` 手寫補充。只取直接相依，不做產品端傳遞閉包。
+- **REQ-WP-125（證據過期算未 PASS；REQ-WP-17／82 延伸）**：案例最近一次 PASS 帳列時間早於其 SOURCES 最後一次**實質**提交（committer 時間）⇒ 對照表該條目標「證據過期」、`coverage --require-pass` 計未 PASS。實作＝`tools/lib/realverify/coverage_freshness.py`（推導）＋`tools/lib/rv_change_history.py`（歷史與實質改動判準，openitems 共用）。追加帳列後的行程內重產（REQ-WP-102）不套時效、不讀 git 歷史，表上寫「未套用」；整批跑完另跑 `coverage --write`。
+  - SOURCES：案例模組與它匯入的 `cases/` 輔助定義（只取用到的定義切片）、其 import 的產品模組、字串指到的 CLI／hook 與 CLI 同名套件子模組、起真引擎行程者為 `AutoClaude/autoclaude`；推不到產品檔者以模組常數或案例函式屬性 `FRESHNESS_SOURCES` 手寫補充（不叫 `SOURCES`：那個名字會讓 `run-driver` 自動開列）。只取直接相依，不做產品端傳遞閉包。
   - 實質改動：`.py` 比去 docstring 的 AST、其他檔比去空行與 `#` 註解行的內容；未提交的改動不算。
   - `--check` 與欠債鎖（REQ-WP-84）只看帳本（`unmark` 剝掉 `> 證據時效` 區塊與標記後比對）；淺層 clone／git 失效時 `--require-pass` 判 fail、表上寫「無法判定」。結案與 OI 判讀（`judge`，REQ-WP-105）不變。
   - `scan --stale-pass` 用同一判準逐案比；從沒 PASS 過的家族只有手寫 `SOURCES` 才開列。`run-driver` 的自動觸發仍只認手寫宣告（避免一次開約 28 個家族列自動起跑，待主控裁決）。
 - **AT-WP-125**：`tools/tests/test_realverify_coverage_freshness.py::SubstantiveChangeTest`——只改註解／docstring／排版不推進時間、改碼推進、切片只看用到的定義；淺層 clone＝unknown。
 - **AT-WP-126**：同檔 `CoverageExpiryTest`——新實質提交 ⇒ 標「證據過期」且 `--require-pass` rc 1；改碼未重產表 `--check` 仍綠、欠債鎖不受影響；歷史不完整 fail-closed。
 - **AT-WP-127**：同檔 `StaleScanTest`——手足案例較晚 PASS 不掩蓋過期者；沒 PASS 過且無手寫宣告不開列。
-- **AT-WP-128**：同檔 `DerivedSourcesTest`——`RV-W7` 推得 CLI、動詞模組與輔助切片；`RV-PX13` 推得案例檔與引擎；所有推得路徑存在。
+- **AT-WP-128**：同檔 `DerivedSourcesTest`——`RV-W7` 推得 CLI、動詞模組與輔助切片；`RV-PX13` 推得案例檔與引擎；所有推得路徑存在；每個案例至少推得一個 `cases/` 以外的檔。`CoverageExpiryTest` 另鎖「追加帳列不讀 git 歷史」。
 - **MU-WP-48**：`is_substantive` 改比原始位元組 ⇒ AT-WP-125 必紅；`_entry_rows` 拿掉「證據過期」⇒ AT-WP-126 必紅；`_family_outdated` 只比家族最後一筆 pass ⇒ AT-WP-127 必紅。

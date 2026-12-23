@@ -136,7 +136,7 @@ class CoverageExpiryTest(_Tmp):
     def test_appending_a_ledger_row_never_reads_git_history(self):
         root = self.make()
         coverage.write(root)
-        lp = root / "docs/06_quality/RealVerify_Result_Ledger.md"
+        lp = root / coverage_sources.TABLE_REL.with_name("RealVerify_Result_Ledger.md")
         with mock.patch.object(fresh, "History", side_effect=AssertionError) as history, \
                 mock.patch.object(fresh, "expired", side_effect=AssertionError) as expired:
             ledger.append_row("RV-A", "pass", 1, [], [], 5.0, lp, executed=["RV-A"])

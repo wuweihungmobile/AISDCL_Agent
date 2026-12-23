@@ -87,9 +87,12 @@ def _sched_and_procs() -> tuple[dict[str, str], list[list]]:
     try:
         procs = [[pid, cmd] for pid, name, cmd in leases_undo.list_procs()
                  if name.lower().startswith(PROC_NAMES)]
+    except Exception:  # noqa: BLE001
+        procs = []
+    try:
         return sched.list_actions("AutoSDD_*"), procs
     except Exception:  # noqa: BLE001
-        return {}, []
+        return {}, procs
 
 
 def take(loc: Locations | None = None, *, sched_procs=None) -> dict:

@@ -91,6 +91,24 @@ class ProbeFailureTest(unittest.TestCase):
                 else:
                     self.assertRaises(sp.ProbeFailed, sp.kill_verified, "sid-x")
 
+    def test_list_actions_never_reports_an_unreadable_scheduler_as_empty(self) -> None:
+        """回 `{}` 會讓撤銷段靜默撤 0 個；單次失敗重問、連續失敗才拋。"""
+        ok = (0, '{"n": "AutoSDD_x", "a": "py"}')
+        with mock.patch.object(sp.sched.os, "name", "nt"), \
+                mock.patch.object(sp.sched.time, "sleep"):
+            with mock.patch.object(sp.sched, "_ps", side_effect=[(1, "busy"), ok]):
+                self.assertEqual(sp.sched.list_actions(), {"AutoSDD_x": "py"})
+            for bad in ((1, "denied"), (0, "garbage")):
+                with self.subTest(bad=bad), mock.patch.object(sp.sched, "_ps", return_value=bad):
+                    self.assertRaises(sp.ProbeFailed, sp.sched.list_actions)
+
+    def test_wait_task_tolerates_a_single_failed_query(self) -> None:
+        with mock.patch.object(sp.time, "sleep"):
+            answers = [sp.ProbeFailed("busy"), None, {"state": "Ready"}]
+            with mock.patch.object(sp, "get_task", side_effect=answers):
+                self.assertEqual(sp.wait_task("AutoSDD_x", 30), {"state": "Ready"})
+            with mock.patch.object(sp, "get_task", side_effect=sp.ProbeFailed("dead")):
+                self.assertRaises(sp.ProbeFailed, sp.wait_task, "AutoSDD_x", 0)
     def test_wait_gone_keeps_a_task_it_cannot_query(self) -> None:
         with mock.patch.object(sp, "ps", return_value=(3, "denied")):
             self.assertEqual(lib.wait_gone(["AutoSDD_x"], 0.05, step=0.01), ["AutoSDD_x"])

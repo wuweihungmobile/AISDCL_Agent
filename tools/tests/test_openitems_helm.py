@@ -59,8 +59,8 @@ class HelmCheckTest(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="oi_helm_"))
         self.addCleanup(shutil.rmtree, self.root, True)
 
-    def storage(self, mode: str) -> None:
-        cfg = self.root / "AutoClaude" / "config.yaml"
+    def storage(self, mode: str, name: str = "config.yaml") -> None:
+        cfg = self.root / "AutoClaude" / name
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(f"storage:\n  mode: {mode}\n", encoding="utf-8")
 
@@ -87,10 +87,16 @@ class HelmCheckTest(unittest.TestCase):
         self.assertIn("autoclaude_pg_healthy: not_ok（資訊，不影響 rc）", out)
         self.assertIn("engine import origin", out)
 
+    def test_host_db_only_override_does_not_block_the_helm(self):  # AT-WP-60(b)
+        self.storage("db_only", "config.local.yaml")
+        rc, out, err = self.run_cli({"MINIMAX_API_KEY": SECRET}, _check_run({"alembic": 1}))
+        self.assertEqual(rc, 0, err)
+        self.assertIn("storage.mode: yaml_only", out)
+
     def test_pg_mode_promotes_both_probes_to_required(self):  # AT-WP-60(c)
-        self.storage("both")
         run = _check_run({"alembic": 1, "docker": 1})
-        rc, out, err = self.run_cli({"MINIMAX_API_KEY": SECRET}, run)
+        with mock.patch.object(helm, "engine_config", lambda: {"storage": {"mode": "both"}}):
+            rc, out, err = self.run_cli({"MINIMAX_API_KEY": SECRET}, run)
         self.assertEqual(rc, 2)
         self.assertIn("alembic_head", err)
         self.assertIn("autoclaude_pg_healthy", err)

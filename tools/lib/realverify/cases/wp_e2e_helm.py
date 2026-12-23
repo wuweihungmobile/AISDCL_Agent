@@ -8,7 +8,8 @@ from __future__ import annotations
 import os
 import re
 
-from ..coverage_ledger import load_rows
+from lib.rv_coverage_ledger import load_rows
+
 from ..driver import EnvMissing
 from ..sandbox import REPO
 from . import CaseContext, case
@@ -39,7 +40,7 @@ def rv_wp30(ctx: CaseContext) -> None:
     """真根層 `.venv` 跑 `openitems helm-check`，三臂：
     （a）出廠設定（沙盒根只放版控的 `AutoClaude/config.yaml`，引擎仍是本 repo 那份）＋哨兵金鑰值 ⇒ rc 0、storage.mode＝yaml_only、
     alembic／容器只印資訊列、哨兵值 0 命中；（b）同根拿掉金鑰 ⇒ rc 2 且缺件點名鍵名（擋「永遠 ok」）；
-    （c）真根（宿主可用 `config.local.yaml` 覆寫 storage.mode）⇒ rc 與缺件清單一致，PG 兩項只在 storage.mode≠yaml_only 時可列缺件。"""
+    （c）真根（宿主 `config.local.yaml` 即使是 db_only 也不影響：引擎用自己的設定）⇒ rc 0、缺件空、storage.mode＝yaml_only。"""
     sb = ctx.sandbox(probe_hooks=False)
     seed_docs(sb)
     sb.write_file("AutoClaude/config.yaml", (REPO / "AutoClaude" / "config.yaml").read_text(encoding="utf-8"))
@@ -68,13 +69,10 @@ def rv_wp30(ctx: CaseContext) -> None:
     missing = _missing_names(p.stderr)
     if "MINIMAX_API_KEY" in missing:
         raise EnvMissing("宿主無 MINIMAX_API_KEY 鍵（helm-check 正確回缺件）")
-    mode = re.search(r"storage\.mode: (\S+)", p.stdout)
-    ctx.check(mode is not None, f"缺 storage.mode 資訊列：{out[-300:]}")
-    ctx.check(p.returncode == (2 if missing else 0), f"rc 與缺件清單不一致：rc={p.returncode} 缺件={sorted(missing)}")
-    allowed = set() if mode[1] == "yaml_only" else set(_PG_ITEMS)
-    ctx.check(missing <= allowed, f"storage.mode={mode[1]} 不該有缺件 {sorted(missing - allowed)}：{out[-300:]}")
+    ctx.check(p.returncode == 0 and not missing, f"真根應 rc 0 且無缺件：rc={p.returncode} 缺件={sorted(missing)} {out[-300:]}")
+    ctx.check("storage.mode: yaml_only" in out, f"舵手引擎設定應為 yaml_only（不讀宿主覆寫檔）：{out[-300:]}")
     ctx.check(not _KEY_PATTERN.search(out), "輸出疑似含金鑰值")
-    ev(ctx, "host_consistent", f"真根 storage.mode={mode[1]} rc={p.returncode} 缺件={sorted(missing) or '-'}")
+    ev(ctx, "host_consistent", f"真根 rc={p.returncode} 缺件={sorted(missing) or '-'} storage.mode=yaml_only")
 
 
 def _expected_eligibility() -> tuple[bool, list[str], bool]:

@@ -29,6 +29,7 @@ from lib import sandbox_scope
 from .. import leases, sched
 from ..driver import EnvMissing
 from ..sandbox import LOCAL_EXCLUDES, REPO, Sandbox, write_excludes
+from ..sched import ProbeFailed
 from . import CaseContext, case
 
 PY = str(REPO / ".venv" / "Scripts" / "python.exe") if (REPO / ".venv" / "Scripts" / "python.exe").is_file() else sys.executable  # noqa: E501
@@ -47,10 +48,6 @@ def ps(script: str, timeout: int = 60) -> tuple[int, str]:
 def run(argv: list[str], *, cwd: Path, env: dict, timeout: int = 180) -> subprocess.CompletedProcess:  # noqa: E501
     return subprocess.run(argv, cwd=str(cwd), env=env, capture_output=True, timeout=timeout,  # noqa: S603
                           creationflags=_NOWIN, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)  # noqa: E501
-
-
-class ProbeFailed(AssertionError):
-    """量測本身失敗（逾時、被拒、輸出壞掉）——**不是**「量到沒有」。案例判 fail。"""
 
 
 def task_query(name: str, body: str) -> dict | None:
@@ -86,6 +83,22 @@ def task_gone(name: str) -> bool:
         return get_task(name) is None
     except ProbeFailed:
         return False
+
+
+def wait_task(name: str, seconds: float) -> dict | None:
+    """輪詢「等排程出現」：單次查詢失敗不算數、下一輪再問；到時限仍查不到才拋 `ProbeFailed`，
+    查得到且確定不在回 None。"""
+    deadline = time.time() + seconds
+    while True:
+        try:
+            found = get_task(name)
+        except ProbeFailed:
+            if time.time() >= deadline:
+                raise
+            found = None
+        if found is not None or time.time() >= deadline:
+            return found
+        time.sleep(1)
 
 
 def tasks_like(pattern: str) -> list[str]:

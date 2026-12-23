@@ -12,8 +12,9 @@ import json
 import time
 from datetime import datetime, timedelta
 
+from lib.sessionctl import watch_wake
+
 from . import CaseContext, case
-from .autoswitch_hand import watch_wake  # 套件邊界：經存量檔間接取用
 from .prd_px_lib import ev, t5
 from .quotawall_keepwarm import CTX_TOKENS, _Clock, _fresh_cache, _ledger
 from .quotawall_keepwarm_early import ANCHOR_AGE_S, CHAIN_T_KW_MIN, R1_S

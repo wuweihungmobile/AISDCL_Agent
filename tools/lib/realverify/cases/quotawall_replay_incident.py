@@ -16,9 +16,10 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib.sessionctl import qw_schema
+
 from ..sandbox import Sandbox, claude_home
 from . import CaseContext, case
-from .autoswitch_hand import qw_schema  # 套件邊界：經存量檔間接取用
 from .prd_px_lib import ev, t5, t5_sandbox_env
 from .quotawall_keepwarm import _Clock, _Kw, _last_verdict, _traces
 from .quotawall_park_win import _product

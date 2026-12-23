@@ -32,6 +32,7 @@ from .sessionctl_park import (
     ps,
     remove_tasks_like,
     seed_session,
+    wait_task,
 )
 
 HAIKU = {"AUTOSDD_MODEL_HELMSMAN": "haiku", "AUTOSDD_MODEL_SUBAGENT": "haiku"}
@@ -253,10 +254,7 @@ def px11(ctx: CaseContext) -> None:
         sb.add_repo_hook("PostToolUse", ".claude/hooks/context_budget_guard.py", timeout=30)
         r1 = ctx.run_claude(sb, _HOLD_PROMPT, extra_args=("--permission-mode", "bypassPermissions"), env_extra=env)
         ctx.check(r1.rc == 0, f"觸發武裝的回合 rc={r1.rc}")
-        deadline = time.time() + 40
-        while time.time() < deadline and get_task(name) is None:
-            time.sleep(1)
-        t_first = get_task(name)
+        t_first = wait_task(name, 40)
         ctx.check(t_first is not None, "真 hook 沒有武裝出沙盒哨兵（PostToolUse 的 maybe_arm 沒 spawn）："
                   f"tmp={sorted(p.name for p in tmp.iterdir())} hook_stderr={_hook_lines(sb)}")
         marker = tmp / f"autosdd_sentinel_armed_{sb.sid}.json"
@@ -271,13 +269,11 @@ def px11(ctx: CaseContext) -> None:
         os.utime(stamp_f, (old, old))
         r2 = ctx.run_claude(sb, _HOLD_PROMPT, extra_args=("--permission-mode", "bypassPermissions"), env_extra=env)
         ctx.check(r2.rc == 0, f"觸發自癒的回合 rc={r2.rc}")
-        deadline = time.time() + 40
-        while time.time() < deadline and get_task(name) is None:
-            time.sleep(1)
+        wait_task(name, 40)
         mk = json.loads(marker.read_text(encoding="utf-8"))
         ctx.check(mk.get("event") == "sentinel_relatched" and mk.get("relatched_from") == "armed_but_missing", f"marker 應記 sentinel_relatched：{mk}")
         ev(ctx, "drift_seen", f"marker event={mk['event']} relatched_from={mk['relatched_from']}")
-        t2 = get_task(name)
+        t2 = wait_task(name, 10)
         ctx.check(t2 is not None and bool(t2["next_run_time"]), f"同前綴新排程應在且 NextRunTime 非空：{t2}")
         ev(ctx, "rearmed", f"{name} 重新武裝 NextRunTime={t2['next_run_time']}（首次 {t_first['next_run_time']}）")
 
