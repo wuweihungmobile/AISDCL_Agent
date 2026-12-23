@@ -1,6 +1,7 @@
 """CI 非綠看板的凍結型別與常數（TCS-Autopilot §9.13 (a)；只有型別，沒有行為；要改先改規格）。"""
 
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
