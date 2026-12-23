@@ -49,6 +49,7 @@ on:
 concurrency:
   group: shellcheck-ci-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read

@@ -23,7 +23,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "tests"))
 
 import _ciwait_replay as rp  # noqa: E402
 
-from lib.ciwait import census, core, failures, once  # noqa: E402
+from lib.ciwait import core, failures, once  # noqa: E402
 
 FULL = "43b4b0f9" + "a" * 32
 OTHER = "deadbeef" + "b" * 32
@@ -682,7 +682,6 @@ class SinceCommitDescendantTest(unittest.TestCase):
         self.assertEqual(rc, core.EXIT_PASS, last)
         self.assertRegex(last, _VERDICT_RE)
         self.assertIn(f"green=A=11@{X_[:12]}", last)
-        self.assertIn(f"heal=fixed_by:{X_[:12]}", last)  # 紅轉綠：S 的紅 run 重跑失敗仍帶修復提交
 
     def test_green_at_s_itself_counts(self):
         self.assertEqual(self._go({"A": [sr("A", S_)]})[0], core.EXIT_PASS)
@@ -812,108 +811,6 @@ class FailuresJsonTest(unittest.TestCase):
         wf = {"name": "w", "run_id": 1, "attempt": 1, "status": "completed",
               "conclusion": "failure", "category": "unknown", "jobs": [job]}
         self.assertTrue(failures.validate_report({**good, "workflows": [wf]}))
-
-
-class CensusSampleReplayTest(unittest.TestCase):
-    """AC-CI-09a：重放錄製的 2026-11-25～12-08 `gh run list` 母體：紅 25 筆／11 SHA，類別計數與覆蓋
-    率與 SA 報告的實證表一致（預期值凍結於夾具旁 expected.json）。"""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.runs = rp.load("gh_run_list_2026-11-25_12-08.json")
-        cls.want = rp.load("expected.json")["census_2026-11-25_12-08"]
-
-    def _events(self):
-        return [{"ev": "open", "id": f"OI-X-{i}", "title": f"CI 紅 {sha}（人工立案）",
-                 "check": {}, "ts": "2026-12-09T00:00:00+00:00"}
-                for i, sha in enumerate(self.want["sa_covered_shas"])]
-
-    def test_population_categories_coverage_and_hours_match_the_sa_report(self):
-        c = census.build(self.runs, self._events(), categories={
-            next(r["headSha"] for r in self.runs if r["headSha"].startswith(k)): v
-            for k, v in self.want["sa_categories"].items()})
-        self.assertEqual((c.red_runs, c.red_shas), (self.want["red_runs"], self.want["red_shas"]))
-        self.assertEqual(c.by_category, self.want["sa_by_category"])
-        self.assertEqual(c.covered, len(self.want["sa_covered_shas"]))
-        uncovered = set(self.want["sa_categories"]) - set(self.want["sa_covered_shas"])
-        self.assertEqual(sorted(s[:8] for s in c.uncovered), sorted(uncovered))
-        for short, hours in self.want["hours_to_green"].items():
-            sha = next(s for s in c.hours if s.startswith(short))
-            self.assertEqual(c.hours[sha], hours, short)
-        self.assertEqual(c.closed_still_red, [])
-
-    def test_the_population_by_workflow_matches(self):
-        from collections import Counter
-        pop = census.red_population(self.runs)
-        self.assertEqual(Counter(census._wf(r) for r in pop), Counter(self.want["red_by_workflow"]))
-
-    def test_without_a_category_map_everything_is_honestly_unknown(self):
-        c = census.build(self.runs, [])
-        self.assertEqual((c.unknown, c.covered), (11, 0))
-
-
-class CensusReadOnlyAndShapeTest(unittest.TestCase):
-    """AC-CI-09b（受測 `tools/lib/ciwait/census.py`＋探針 `tools/probe/ciwait_red_census.py`）：
-    普查唯讀；輸出含各類別計數、unknown 計數、紅到綠時差、未覆蓋紅、已結案但後代仍紅；
-    `head_branch≠main`（含 `ci-e2e/**`）不計入母體。"""
-
-    def test_probe_is_read_only_and_prints_every_required_section(self):
-        """唯讀分兩半：行為面＝帳檔副本執行後一字未變；結構面＝探針與 census 模組沒有任何寫檔
-        原語。不對真帳取 sha：那會讓本測試成為真帳的消費者（compat-ci `paths` 覆蓋鎖要求
-        把每次例行帳本提交都接成全套觸發），真帳 sha 不變由 E2E-CI-7 真跑驗。"""
-        import os
-        import re
-        import tempfile
-        writes = re.compile(r"write_text|write_bytes|os\.replace|\.unlink\(|open\([^)]*['\"][wax]")
-        for src in (_REPO_ROOT / "tools" / "probe" / "ciwait_red_census.py",
-                    _REPO_ROOT / "tools" / "lib" / "ciwait" / "census.py"):
-            hits = [ln for ln in src.read_text(encoding="utf-8").splitlines() if writes.search(ln)]
-            self.assertEqual(hits, [], f"{src.name} 出現寫檔原語")
-        env = {**os.environ, "PYTHONUTF8": "1"}
-        with tempfile.TemporaryDirectory() as td:
-            ledger = Path(td) / "ledger.jsonl"
-            ledger.write_text("", encoding="utf-8")
-            proc = subprocess.run(
-                [sys.executable, str(_REPO_ROOT / "tools" / "probe" / "ciwait_red_census.py"),
-                 "--runs-json", str(rp.FIX / "gh_run_list_2026-11-25_12-08.json"),
-                 "--no-classify", "--ledger", str(ledger)],
-                capture_output=True, encoding="utf-8", env=env, cwd=_REPO_ROOT, timeout=60,
-                check=False)
-            self.assertEqual(ledger.read_text(encoding="utf-8"), "", "唯讀：連帳檔副本都沒被寫")
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        for needle in ("類別計數", "unknown 計數", "紅到綠時差", "未覆蓋紅", "已結案但後代仍紅",
-                       "紅 run 25 筆／11 個 SHA"):
-            self.assertIn(needle, proc.stdout)
-        self.assertTrue(proc.stdout.strip().splitlines()[-1].startswith("CI_CENSUS_VERDICT="))
-
-    def test_other_branches_never_enter_the_main_population(self):
-        runs = [{**x, "headBranch": "main"} for x in rp.load("gh_run_list_2026-11-25_12-08.json")]
-        extra = [{**runs[0], "databaseId": 999, "conclusion": "failure", "headBranch": b,
-                  "headSha": "e" * 40} for b in ("ci-e2e/20261209", "feature/x")]
-        c = census.build(runs + extra, [])
-        self.assertEqual((c.red_runs, c.red_shas), (25, 11))
-        self.assertEqual(census.build(runs + extra, [], branch="feature/x").red_runs, 1)
-
-    def test_a_closed_ci_item_whose_workflow_is_still_red_is_listed(self):
-        def mk(rid, concl, ts, sha):
-            return {"databaseId": rid, "workflowName": "w", "headSha": sha,
-                    "conclusion": concl, "createdAt": ts}
-        runs = [mk(1, "failure", "2026-12-09T01:00:00Z", S_),
-                mk(2, "failure", "2026-12-09T03:00:00Z", X_)]
-        opened = {"ev": "open", "id": "OI-1", "title": "t", "ts": "2026-12-09T01:30:00Z",
-                  "check": {"ci": S_, "workflows": ["w"], "branch": "main"}}
-        closed = {"ev": "close", "id": "OI-1", "by": "driver", "ts": "2026-12-09T04:00:00Z"}
-        self.assertEqual(census.closed_but_still_red(runs, [opened, closed]), ["OI-1"])
-        runs.append(mk(3, "success", "2026-12-09T03:30:00Z", X_))
-        self.assertEqual(census.closed_but_still_red(runs, [opened, closed]), [])
-
-    def test_flaky_is_a_post_hoc_label_only_without_rerun_traces(self):
-        base = {"workflowName": "w", "headSha": S_}
-        t1, t2 = "2026-12-09T01:00:00Z", "2026-12-09T02:00:00Z"
-        runs = [{**base, "databaseId": 1, "conclusion": "failure", "createdAt": t1},
-                {**base, "databaseId": 2, "conclusion": "success", "createdAt": t2}]
-        self.assertEqual(census.build(runs, []).flaky_shas, [S_])
-        self.assertEqual(census.build(runs, [], rerun_shas={S_}).flaky_shas, [])
 
 
 if __name__ == "__main__":

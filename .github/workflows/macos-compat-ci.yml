@@ -1155,8 +1155,9 @@ jobs:
     runs-on: ${{inputs.macos_runner||'macos-latest'}}
     timeout-minutes: 35
     concurrency:
-      group: macos-compat-ci-smoke-${{ github.ref }}-${{ github.sha }}
+      group: macos-compat-ci-smoke-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
       cancel-in-progress: false
+      queue: max
 
     steps:
       # R100：fetch-depth: 0（完整歷史）—— test_sanitize_component_frozen_sdd_versions_lock.py
@@ -1583,8 +1584,9 @@ jobs:
     concurrency:
       # group 必須含 matrix.shard：同一 job 的各 leg 共用同一個 group 運算式，缺了它
       # 同組 pending 會互相取消（只剩最後啟動的那一片）。
-      group: macos-compat-ci-unittests-${{ github.ref }}-${{ matrix.shard }}-${{ github.sha }}
+      group: macos-compat-ci-unittests-${{ github.ref }}-${{ github.event_name }}-${{ matrix.shard }}-${{ github.sha }}
       cancel-in-progress: false
+      queue: max
 
     steps:
       # fetch-depth: 0 的理由同 macos-smoke（test_sanitize_component_frozen_sdd_versions_lock
@@ -1657,8 +1659,9 @@ jobs:
     # 函式判，並先驗分片機制本身（缺片／切分摘要不符／交集／聯集≠全集一律紅）。
     timeout-minutes: 15
     concurrency:
-      group: macos-compat-ci-unittests-census-${{ github.ref }}-${{ github.sha }}
+      group: macos-compat-ci-unittests-census-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
       cancel-in-progress: false
+      queue: max
 
     steps:
       # 本 job **只做收集（discovery）、不跑任何測試**——收集面須與分片 job 完全同條件：

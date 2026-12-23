@@ -53,6 +53,7 @@ class TestCheck(_Env):
                 counts[r.conclusion] += 1
         self.patch(population, "count_by_conclusion", lambda _run: counts)
         self.patch(population, "list_runs", lambda _run: list(runs))
+        self.patch(population, "_page", lambda n, _run: (len(runs), list(runs) if n == 1 else []))
         return gh
 
     def test_match_is_rc0(self):
@@ -121,6 +122,7 @@ class TestBriefAndGate(_Env):
             counts[r.conclusion] += 1
         self.patch(population, "count_by_conclusion", lambda _r: counts)
         self.patch(population, "list_runs", lambda _r: runs)
+        self.patch(population, "_page", lambda n, _r: (len(runs), list(runs) if n == 1 else []))
         return gh, L.check(gh, now)
 
     def ts(self, after_min=0):
@@ -283,6 +285,20 @@ class TestDispatch(_Env):
         rows = run([sys.executable, str(_REPO / "tools" / "openitems.py"), "--root",
                     str(self.tmp), "list", "--json"])[1]
         self.assertIn('"state": "closed"', rows)
+
+
+class TestBoardProbe(unittest.TestCase):
+    """`watch` 的 `ci_red`：有閘文字才叫醒，同一段叫醒後不重叫。"""
+
+    def test_same_text_wakes_once(self):
+        with tempfile.TemporaryDirectory(prefix="ciboard_probe_") as tmp, mock.patch.dict(
+                os.environ, {"AUTOSDD_TRACE_DIR": tmp}), mock.patch.object(
+                L, "gate_reason", return_value="🔴 x"):
+            probe = L.BoardProbe()
+            self.assertEqual(probe(), "🔴 x")
+            self.assertEqual(probe(), "🔴 x", "沒叫醒（沒 settle）下一輪仍要判到")
+            probe.settle()
+            self.assertIsNone(probe())
 
 
 if __name__ == "__main__":

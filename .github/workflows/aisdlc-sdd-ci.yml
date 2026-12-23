@@ -155,6 +155,7 @@ on:
 concurrency:
   group: aisdlc-sdd-ci-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
   cancel-in-progress: false
+  queue: max
 
 # 純驗證、不寫回 repo → 最小權限唯讀（佐證無推送競爭）。
 permissions:

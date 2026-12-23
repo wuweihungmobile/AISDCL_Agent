@@ -313,5 +313,34 @@ class SignalGroupTest(unittest.TestCase):
         self.assertEqual(gh.writes, [])
 
 
+class RerouteWorkflowLockTest(unittest.TestCase):
+    """改道表 ↔ workflow 的雙向鎖：輸入選項、runs-on 讀輸入、週檢不被改道觸發。"""
+
+    @classmethod
+    def setUpClass(cls):
+        import yaml  # noqa: PLC0415
+
+        repo = Path(__file__).resolve().parents[2]
+        cls.doc = yaml.safe_load(
+            (repo / ".github" / "workflows" / "macos-compat-ci.yml").read_text(encoding="utf-8"))
+
+    def test_route_input_offers_label_and_jobs_read_it(self):
+        _file, key, label = actuate.ROUTES["macos-compat-ci"]
+        on = self.doc.get("on", self.doc.get(True))
+        spec = on["workflow_dispatch"]["inputs"][key]
+        self.assertEqual(spec["type"], "choice")
+        self.assertIn(label, spec["options"])
+        self.assertEqual(spec["default"], "macos-latest")
+        want = f"${{{{inputs.{key}||'macos-latest'}}}}"
+        for job in ("macos-smoke", "macos-unittests"):
+            self.assertEqual(self.doc["jobs"][job]["runs-on"], want, job)
+
+    def test_census_stays_on_ubuntu_and_nightly_skips_reroute(self):
+        jobs = self.doc["jobs"]
+        self.assertEqual(jobs["macos-unittests-census"]["runs-on"], "ubuntu-latest")
+        for job in ("macos-nightly-full", "macos-nightly-alert"):
+            self.assertIn("inputs.macos_runner == 'macos-latest'", jobs[job]["if"], job)
+
+
 if __name__ == "__main__":
     unittest.main()

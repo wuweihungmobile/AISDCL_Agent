@@ -1005,16 +1005,13 @@ class TestRootInfraNightlyStalenessSentinel(unittest.TestCase):
 # AC-CI-50a：源頭不再產生「取消」與「略過」（TCS-Autopilot §9.13；APD §21.12 五）
 # ══════════════════════════════════════════════════════════════════════════════
 # 取代 R77-55 的「cancel:true 的 group 須含 event_name」：現在任何併發組都不准取消進行中的 run，
-# 且 pending 也不得互踩（group 含 sha，或固定組 `queue: max`）。GitHub 預設每組只留一個 pending，
-# 單靠 cancel-in-progress: false 仍會把較舊的 pending 取消掉。
+# 且 pending 也不得互踩（一律 `queue: max`）。GitHub 預設每組只留一個 pending，單靠
+# cancel-in-progress: false（或群組含 sha：同提交第三次觸發）仍會把較舊的 pending 取消掉。
 _WORKFLOW_DIR = _REPO_ROOT / ".github" / "workflows"
 #: 掃描面下限：枚舉器抓不到東西時下方斷言恆真。
 _MIN_WORKFLOWS = 9
 _MIN_CONCURRENCY_BLOCKS = 15
-#: 整合棒改寫 ci-red-guard 後刪掉本豁免（下方有「豁免已無用即紅」的自檢）。
-_PENDING_INTEGRATION = frozenset({"ci-red-guard.yml"})
 _ON_EVENT_KEY_RE = re.compile(r"^  ([A-Za-z_]+):")
-_SHA_TERM_RE = re.compile(r"\$\{\{\s*github\.sha\s*\}\}")
 _EXPR_TOKEN_RE = re.compile(r"\s*(\|\||&&|==|!=|!|\(|\)|,|'[^']*'|[\w.\-]+)")
 
 
@@ -1086,8 +1083,8 @@ def concurrency_problems(name: str, text: str) -> list[str]:
         at = f"{name}:{where} group={group!r}"
         if cancel != "false":
             out.append(f"{at}：cancel-in-progress={cancel!r} 會產生「被取消」的 run")
-        if not queued and not _SHA_TERM_RE.search(group):
-            out.append(f"{at}：缺 ${{{{ github.sha }}}} 也沒有 queue: max ⇒ pending 互踩即取消")
+        if not queued:
+            out.append(f"{at}：沒有 queue: max ⇒ 同組第三個觸發會擠掉等待者（含 sha 的組亦然）")
         if is_matrix and not queued and "matrix." not in group:
             out.append(f"{at}：matrix job 的 group 缺 matrix.* ⇒ 各腳互相取消")
     return out
@@ -1186,22 +1183,13 @@ class TestWorkflowsNeverCancelOrSkip(unittest.TestCase):
         raw = sum(len(re.findall(r"^(?:    )?concurrency:", t, re.MULTILINE))
                   for t in texts.values())
         self.assertEqual(blocks, raw, "有併發組沒被解析到（fail-closed）")
-        self.assertEqual([p for n, t in texts.items() if n not in _PENDING_INTEGRATION
-                          for p in concurrency_problems(n, t)], [])
+        self.assertEqual([p for n, t in texts.items() for p in concurrency_problems(n, t)], [])
 
     def test_every_trigger_has_an_unconditional_job(self) -> None:
         texts = self._texts()
         self.assertTrue(all(trigger_contexts(t) for t in texts.values()), "on: 解析成空")
-        self.assertEqual([p for n, t in texts.items() if n not in _PENDING_INTEGRATION
-                          for p in run_level_skip_problems(n, t)], [])
-
-    def test_the_integration_waiver_is_still_needed(self) -> None:
-        texts = self._texts()
-        for name in _PENDING_INTEGRATION:
-            self.assertTrue(
-                concurrency_problems(name, texts[name])
-                + run_level_skip_problems(name, texts[name]),
-                f"{name} 已無違規 ⇒ 請從 _PENDING_INTEGRATION 拿掉")
+        self.assertEqual(
+            [p for n, t in texts.items() for p in run_level_skip_problems(n, t)], [])
 
     def test_the_label_workflow_gates_every_step_instead_of_the_job(self) -> None:
         """條件從 job 層搬到步驟層後，漏掉任一步的 `if` ＝加了別的 label 也整套開跑。"""
@@ -1217,12 +1205,13 @@ class TestWorkflowsNeverCancelOrSkip(unittest.TestCase):
         sha = group + "-${{ github.sha }}"
         for bad in (group + "\n  cancel-in-progress: false\n",
                     sha + "\n  cancel-in-progress: true\n",
+                    sha + "\n  cancel-in-progress: false\n",
                     sha + "\n  cancel-in-progress: ${{ github.event_name == 'push' }}\n",
                     "concurrency: x-${{ github.ref }}\n",
                     "jobs:\n  a:\n    strategy:\n      matrix:\n        s: [1]\n"
                     "    concurrency:\n      group: x-${{ github.sha }}\n"):
             self.assertTrue(concurrency_problems("w.yml", bad), bad)
-        for good in (sha + "\n  cancel-in-progress: false\n",
+        for good in (sha + "\n  queue: max\n  cancel-in-progress: false\n",
                      group + "\n  queue: max\n  cancel-in-progress: false\n"):
             self.assertEqual(concurrency_problems("w.yml", good), [], good)
 

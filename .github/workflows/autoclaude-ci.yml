@@ -79,6 +79,7 @@ permissions:
 concurrency:
   group: autoclaude-ci-${{ github.ref }}-${{ github.event_name }}-${{ github.event.schedule }}-${{ github.sha }}
   cancel-in-progress: false
+  queue: max
 
 defaults:
   run:

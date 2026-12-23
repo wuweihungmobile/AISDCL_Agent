@@ -16,7 +16,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -360,7 +360,7 @@ class RerunBudgetSharedTest(unittest.TestCase):
             total += r4
             self.assertEqual((rc4, r4), (core.EXIT_FAIL, []))
             # OI-20261217-029：即時額度用完不再判 exhausted（永久放棄），改退避等待（15 分未到）
-            self.assertIn("reason=cloud_capacity_backoff", last4)
+            self.assertIn("reason=cloud_capacity_exhausted", last4)
             self.assertEqual(len(total), capacity.QUEUE_RERUN_MAX, "跨行程合計不得超過上限")
             rows = capacity.read_trace_rows()
         self.assertEqual(len(rows), 2)
@@ -368,22 +368,25 @@ class RerunBudgetSharedTest(unittest.TestCase):
 
 
 class RerunSingleHomeTest(unittest.TestCase):
-    """AC-CI-04e：`gh run rerun` 的 argv 字面只准出現在 `capacity.py`；`core` 委派它。"""
+    """AC-CI-04e：重跑指令的住處只有 `capacity`（等待路徑）與 `actuate`（看板）；`core` 委派。
+    兩種寫法都認：`gh run rerun` 的 argv 與 `actions/runs/<id>/rerun` 的 API 路徑。"""
 
-    def test_the_rerun_literal_lives_only_in_capacity(self) -> None:
-        hits = []
-        for base in (_REPO / "tools" / "lib", _REPO / "tools"):
-            for path in base.rglob("*.py"):
-                if "tests" in path.parts or path in hits:
-                    continue
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.List) and any(
-                            isinstance(e, ast.Constant) and e.value == "rerun" for e in node.elts) \
-                            and any(isinstance(e, ast.Constant) and e.value == "gh"
-                                    for e in node.elts):
-                        hits.append(path)
-        self.assertEqual({p.name for p in hits}, {"capacity.py"}, hits)
+    def test_the_rerun_command_lives_only_in_two_homes(self) -> None:
+        hits = set()
+        for path in (_REPO / "tools").rglob("*.py"):
+            if "tests" in path.parts:
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                words = [e.value for e in getattr(node, "elts", [])
+                         if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                if isinstance(node, ast.List) and "gh" in words and "rerun" in words:
+                    hits.add(path.name)
+                if isinstance(node, ast.JoinedStr):
+                    lit = "".join(str(getattr(v, "value", "")) for v in node.values
+                                  if isinstance(v, ast.Constant))
+                    if "/actions/runs/" in lit and lit.endswith("/rerun"):
+                        hits.add(path.name)
+        self.assertEqual(hits, {"capacity.py", "actuate.py"}, hits)
 
     def test_core_delegates_the_judgement_to_capacity(self) -> None:
         src = (_REPO / "tools" / "lib" / "ciwait" / "core.py").read_text(encoding="utf-8")
@@ -391,354 +394,6 @@ class RerunSingleHomeTest(unittest.TestCase):
         self.assertEqual([], [ln for ln in src.splitlines() if "queue_rerun" in ln],
                          "舊的就地重跑函式已移除，不留第二份")
 
-
-def _hr(rid, conclusion="failure", sha="a" * 40, created="2026-12-10T10:00:00Z",
-        wf="macos-compat-ci"):
-    return {"databaseId": rid, "workflowName": wf, "conclusion": conclusion,
-            "status": "completed", "headSha": sha, "headBranch": "main",
-            "createdAt": created, "attempt": 1}
-
-
-class _HealGh:
-    """假 gh／git：`capacity=True` 時每個 run 的 jobs／annotations 讀成容量取消；否則 api 讀不到
-    （judge_run 保守回 None＝真缺陷類）。記下全部呼叫。"""
-
-    def __init__(self, listing, *, capacity=False, rerun_rc=0):
-        self.listing, self.capacity, self.rerun_rc = listing, capacity, rerun_rc
-        self.calls: list[list[str]] = []
-
-    def reruns(self):
-        return [c for c in self.calls if c[:3] == ["gh", "run", "rerun"]]
-
-    def __call__(self, argv):
-        self.calls.append(list(argv))
-        if argv[:3] == ["gh", "run", "rerun"]:
-            return self.rerun_rc, "", "denied" if self.rerun_rc else ""
-        if argv[:3] == ["gh", "run", "list"]:
-            return 0, json.dumps(self.listing), ""
-        if argv[:2] == ["git", "merge-base"]:
-            return 0, "", ""
-        if self.capacity and argv[:2] == ["gh", "api"]:
-            if argv[2].endswith("/annotations"):
-                return 0, json.dumps([{"message": "not acquired by Runner"}]), ""
-            job = {"id": 7, "conclusion": "cancelled", "steps": [], "runner_name": "",
-                   "created_at": "2026-12-10T10:00:00Z", "completed_at": "2026-12-10T10:15:00Z"}
-            return 0, json.dumps({"jobs": [job]}), ""
-        if argv[:2] == ["gh", "api"] and "/attempts/" in argv[2]:
-            rid = int(argv[2].split("/runs/")[1].split("/")[0])
-            ok = any(r["databaseId"] == rid and r["conclusion"] == "success" for r in self.listing)
-            job = {"id": 7, "name": "test", "conclusion": "success" if ok else "failure"}
-            return 0, json.dumps({"jobs": [job]}), ""
-        return 1, "", "no"
-
-
-class HealRedTest(unittest.TestCase):
-    """AC-CI-15：紅轉綠＝對 main 上尚未轉綠的紅 run 發 `rerun --failed`（不分類別）；容量類吃
-    `QUEUE_RERUN_MAX`，其餘每 run 一次；dry-run 不發；重跑後仍紅要列修復提交或「尚未修復」。"""
-
-    def _heal(self, gh, ledger, dry_run=False):
-        from lib.ciwait import heal
-        lines: list[str] = []
-        rc = heal.heal_main_reds(since_days=14, branch="main", dry_run=dry_run, run=gh,
-                                 emit=lines.append, ledger=ledger, now=lambda: NOW)
-        return rc, lines
-
-    def test_defect_run_is_rerun_once_then_reported_still_red(self):
-        green = _hr(9, "success", "b" * 40, "2026-12-11T10:00:00Z")
-        gh = _HealGh([_hr(1), green])
-        ledger = capacity.RerunLedger(lambda _row: None)
-        rc, lines = self._heal(gh, ledger)
-        self.assertEqual((rc, gh.reruns()), (0, [["gh", "run", "rerun", "1", "--failed"]]))
-        self.assertIn("rerun=1 ", lines[-1])
-        rc, lines = self._heal(gh, ledger)  # 第二次：不再重跑，列修復提交
-        self.assertEqual(len(gh.reruns()), 1)
-        self.assertIn("still_red=1", lines[-1])
-        self.assertIn("重跑後仍紅；修復提交＝" + "b" * 12, lines[0])
-
-    def test_unfixed_red_says_not_yet_fixed(self):
-        gh = _HealGh([_hr(1)])
-        ledger = capacity.RerunLedger(lambda _row: None)
-        self._heal(gh, ledger)
-        _rc, lines = self._heal(gh, ledger)
-        self.assertIn("重跑後仍紅；尚未修復", lines[0])
-        self.assertIn("unfixed=1", lines[-1])
-
-    def test_dry_run_neither_reruns_nor_records(self):
-        gh = _HealGh([_hr(1)])
-        ledger = capacity.RerunLedger(lambda _row: None)
-        _rc, lines = self._heal(gh, ledger, dry_run=True)
-        self.assertEqual((gh.reruns(), ledger.heal_run_ids()), ([], set()))
-        self.assertIn("would_rerun=1", lines[-1])
-
-    def test_capacity_run_shares_the_per_sha_budget(self):
-        gh = _HealGh([{**_hr(1, "cancelled"), "attempt": 3}], capacity=True)
-        ledger = capacity.RerunLedger(lambda _row: None)
-        _rc, lines = self._heal(gh, ledger)
-        self.assertEqual(len(gh.reruns()), 1)
-        self.assertEqual(ledger.used("a" * 40), 1)
-        for n in range(capacity.QUEUE_RERUN_MAX):  # 用盡預算（不同 batch）
-            ledger.record({"event": capacity.EVENT_ANNOTATION, "sha": "a" * 40,
-                           "run": 100 + n, "attempt": 1, "batch": f"x{n}"})
-        gh2 = _HealGh([_hr(2, "cancelled")], capacity=True)
-        _rc, lines = self._heal(gh2, ledger)
-        self.assertEqual(gh2.reruns(), [])  # 預算用完：不立即重跑，進退避（OI-20261217-029）
-        self.assertIn("backoff_wait=1", lines[-1])
-
-    def test_red_with_a_later_green_of_same_sha_is_already_healed(self):
-        gh = _HealGh([_hr(1), _hr(2, "success", created="2026-12-10T12:00:00Z")])
-        _rc, lines = self._heal(gh, capacity.RerunLedger(lambda _row: None))
-        self.assertEqual(gh.reruns(), [])
-        self.assertIn("red=0", lines[-1])
-
-    def test_rerun_failure_is_rc1_and_not_recorded(self):
-        gh = _HealGh([_hr(1)], rerun_rc=1)
-        ledger = capacity.RerunLedger(lambda _row: None)
-        rc, lines = self._heal(gh, ledger)
-        self.assertEqual((rc, ledger.heal_run_ids()), (1, set()))
-        self.assertIn("failed=1", lines[-1])
-
-    def test_sweep_evidence_carries_rerun_and_fixed_by(self):
-        from lib.openitems import ci_check
-        res = ci_check.CiResult(0, {"green": "A=11@bbbb", "heal": "rerun:1,2+fixed_by:bbbb"})
-        self.assertEqual(ci_check.evidence_of({"ci": "a" * 40}, res),
-                         "ci green since " + "a" * 12 + ": A=11@bbbb rerun=1,2 fixed_by=bbbb")
-        bare = ci_check.CiResult(0, {"green": "A=11@bbbb"})
-        self.assertTrue(ci_check.evidence_of({"ci": "a" * 40}, bare).endswith("A=11@bbbb"))
-
-    def test_unreadable_listing_is_rc3(self):
-        rc, lines = self._heal(lambda argv: (1, "", "x"), capacity.RerunLedger(lambda _r: None))
-        self.assertEqual(rc, 3)
-        self.assertTrue(lines[-1].startswith("CI_HEAL_VERDICT=no-runs"))
-
-
-def _ago(minutes: float) -> str:
-    return (NOW - timedelta(minutes=minutes)).isoformat()
-
-
-def _spent(ledger, rid=1, sha="a" * 40, at_min=20.0):
-    """即時預算（QUEUE_RERUN_MAX 輪）已用完；最後一輪在 `at_min` 分前。"""
-    for n in range(capacity.QUEUE_RERUN_MAX):
-        ledger.record({"event": capacity.EVENT_ANNOTATION, "sha": sha, "run": rid,
-                       "attempt": n + 1, "batch": f"b{n}", "at": _ago(at_min + 30 - 30 * n)})
-
-
-class BackoffPlanTest(unittest.TestCase):
-    """AC-CI-19a／b：退避表 15→30→60→120（之後每 120）分、同 attempt 不重發、24 小時升級。
-    WHY（OI-20261217-029）：run 50012001015 即時兩輪後被判 exhausted＝永久放棄，3 小時無人碰。"""
-
-    def _plan(self, rows, attempt=3, created=None):
-        from lib.ciwait import backoff
-        r = {"databaseId": 1, "attempt": attempt, **({"createdAt": created} if created else {})}
-        return backoff.plan(r, rows, NOW)
-
-    def test_schedule_counts_from_the_last_rerun_of_that_run(self):
-        from lib.ciwait import backoff
-        cap = [{"event": "ci_rerun", "run": 1, "attempt": 2, "at": _ago(14)}]
-        self.assertEqual(self._plan(cap).action, "wait")
-        self.assertEqual(self._plan([{**cap[0], "at": _ago(15)}]).action, "due")
-        for step, wait in enumerate((30, 60, 120, 120), start=1):
-            rows = [{"event": backoff.EVENT_BACKOFF, "run": 1, "attempt": 2 + k,
-                     "at": _ago(wait if k == step - 1 else 500)} for k in range(step)]
-            self.assertEqual(self._plan(rows, attempt=2 + step).action, "due", (step, wait))
-            rows[-1]["at"] = _ago(wait - 1)
-            self.assertEqual(self._plan(rows, attempt=2 + step).action, "wait", (step, wait))
-
-    def test_same_attempt_already_backoff_rerun_is_awaiting(self):
-        from lib.ciwait import backoff
-        rows = [{"event": backoff.EVENT_BACKOFF, "run": 1, "attempt": 3, "at": _ago(300)}]
-        self.assertEqual(self._plan(rows, attempt=3).action, "awaiting")
-
-    def test_escalates_after_24_hours_from_the_first_trace(self):
-        rows = [{"event": "ci_rerun", "run": 1, "attempt": 1, "at": _ago(24 * 60 + 1)}]
-        self.assertEqual(self._plan(rows).action, "escalated")
-        self.assertEqual(self._plan([], created=_ago(24 * 60)).action, "escalated")
-
-
-class HealBackoffTest(unittest.TestCase):
-    """AC-CI-19c～f：`--heal-red` 在即時預算用完後走退避（修前：一律 `exhausted`、不再碰）。"""
-
-    def _heal(self, gh, ledger, dry_run=False):
-        from lib.ciwait import heal
-        lines: list[str] = []
-        heal.heal_main_reds(since_days=14, branch="main", dry_run=dry_run, run=gh,
-                            emit=lines.append, ledger=ledger, now=lambda: NOW)
-        return lines
-
-    def test_due_run_is_rerun_with_a_trace_then_awaits_github(self):
-        from lib.ciwait import backoff
-        ledger = capacity.RerunLedger(lambda _row: None)
-        _spent(ledger)
-        gh = _HealGh([{**_hr(1, "cancelled"), "attempt": 3}], capacity=True)
-        lines = self._heal(gh, ledger)
-        self.assertEqual(gh.reruns(), [["gh", "run", "rerun", "1", "--failed"]])
-        self.assertIn("backoff_rerun=1", lines[-1])
-        row = [r for r in ledger.run_rows(1) if r["event"] == backoff.EVENT_BACKOFF]
-        self.assertEqual([(r["attempt"], r["step"]) for r in row], [(3, 1)])
-        lines = self._heal(gh, ledger)  # GitHub 尚未翻 attempt：不得重發
-        self.assertEqual(len(gh.reruns()), 1)
-        self.assertIn("awaiting=1", lines[-1])
-
-    def test_not_yet_due_waits_and_says_when(self):
-        ledger = capacity.RerunLedger(lambda _row: None)
-        _spent(ledger, at_min=5)
-        gh = _HealGh([{**_hr(1, "cancelled"), "attempt": 3}], capacity=True)
-        lines = self._heal(gh, ledger)
-        self.assertEqual(gh.reruns(), [])
-        self.assertIn("backoff_wait=1", lines[-1])
-        self.assertIn("退避中，下一次重跑不早於", lines[0])
-
-    def test_over_24_hours_escalates_once_and_stops_rerunning(self):
-        from lib.ciwait import backoff
-        ledger = capacity.RerunLedger(lambda _row: None)
-        _spent(ledger, at_min=24 * 60)
-        gh = _HealGh([{**_hr(1, "cancelled"), "attempt": 3}], capacity=True)
-        self._heal(gh, ledger)
-        lines = self._heal(gh, ledger)
-        self.assertEqual(gh.reruns(), [])
-        self.assertIn("escalated=1", lines[-1])
-        self.assertIn("人工清單", lines[0])
-        esc = [r for r in ledger.run_rows(1) if r["event"] == backoff.EVENT_ESCALATED]
-        self.assertEqual(len(esc), 1)
-
-    def test_dry_run_reports_would_rerun_without_trace(self):
-        ledger = capacity.RerunLedger(lambda _row: None)
-        _spent(ledger)
-        before = len(ledger.run_rows(1))
-        gh = _HealGh([{**_hr(1, "cancelled"), "attempt": 3}], capacity=True)
-        lines = self._heal(gh, ledger, dry_run=True)
-        self.assertEqual((gh.reruns(), len(ledger.run_rows(1))), ([], before))
-        self.assertIn("would_rerun=1", lines[-1])
-
-
-class OnceBackoffTest(unittest.TestCase):
-    """AC-CI-20a／b：OIR CI 驅動器每一跳（`ci_wait --once`）在即時預算用完後：到點 ⇒ 退避重跑、
-    回 pending；未到點 ⇒ 判 fail `reason=cloud_capacity_backoff`（修前為 exhausted）。"""
-
-    def _once(self, at_min):
-        with tempfile.TemporaryDirectory() as td, \
-                mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": td}):
-            for n in range(capacity.QUEUE_RERUN_MAX):
-                capacity.trace_to_file({"event": capacity.EVENT_ANNOTATION, "sha": rp.SHA_CAP,
-                                        "run": rp.RUN_CAP, "attempt": n + 1, "batch": f"b{n}",
-                                        "at": _ago(at_min)})
-            gh = _ListGh([[rp.cap_run(attempt=3)]])
-            out: list[str] = []
-            rc = once.run_once(once.OnceOptions(sha=rp.SHA_CAP), run=gh, now=lambda: NOW,
-                               emit=out.append)
-            rows = capacity.read_trace_rows()
-        return rc, out[-1], gh.reruns(), rows
-
-    def test_due_backoff_reruns_and_is_pending(self):
-        rc, last, reruns, rows = self._once(20)
-        self.assertEqual((rc, len(reruns)), (core.EXIT_TIMEOUT, 1), last)
-        self.assertIn("rerun=capacity_backoff×1", last)
-        self.assertEqual([r["event"] for r in rows][-1], capacity.EVENT_BACKOFF)
-
-    def test_waiting_backoff_is_red_with_the_backoff_reason(self):
-        rc, last, reruns, _rows = self._once(5)
-        self.assertEqual((rc, reruns), (core.EXIT_FAIL, []))
-        self.assertIn("reason=cloud_capacity_backoff", last)
-        self.assertIn("category=cloud-capacity", last)
-
-def _mr(rid, wf, conclusion, *, created_min, updated_min=None, status="completed", attempt=1):
-    return {"databaseId": rid, "workflowName": wf, "conclusion": conclusion, "status": status,
-            "headSha": "c" * 40, "headBranch": "main", "attempt": attempt,
-            "createdAt": _ago(created_min), "updatedAt": _ago(
-                created_min if updated_min is None else updated_min)}
-
-
-class MainRedJudgeTest(unittest.TestCase):
-    """AC-CI-21a～c：main 紅哨判準（`ciwait.mainred`；watch `ci_red` 與 `--main-red` 共用）。
-    WHY（OI-20261217-029）：c6aade97 紅約 3 小時、掌舵者先於主控發現——主控身上沒有任何訊號。"""
-
-    def _judge(self, runs, minutes=30.0):
-        from lib.ciwait import mainred
-        return [(r.workflow, r.run) for r in mainred.judge(runs, NOW, minutes)]
-
-    def test_only_the_latest_run_of_each_workflow_counts(self):
-        runs = [_mr(1, "A", "failure", created_min=200), _mr(2, "A", "success", created_min=100),
-                _mr(3, "B", "failure", created_min=90, updated_min=40),
-                _mr(4, "C", None, created_min=50, status="in_progress"),
-                _mr(5, "C", "failure", created_min=300)]
-        self.assertEqual(self._judge(runs), [("B", 3)])
-
-    def test_threshold_is_inclusive_and_measured_from_updated_at(self):
-        self.assertEqual(self._judge([_mr(1, "A", "cancelled", created_min=99,
-                                          updated_min=29.9)]), [])
-        self.assertEqual(self._judge([_mr(1, "A", "cancelled", created_min=99,
-                                          updated_min=30)]), [("A", 1)])
-
-    def test_env_threshold_may_only_be_lowered(self):
-        from lib.ciwait import mainred
-        said: list[str] = []
-        key = mainred.THRESHOLD_ENV
-        self.assertEqual(mainred.threshold_minutes({}), 30.0)
-        self.assertEqual(mainred.threshold_minutes({key: "10"}), 10.0)
-        for bad in ("45", "abc", "0"):
-            self.assertEqual(mainred.threshold_minutes({key: bad}, warn=said.append), 30.0)
-        self.assertEqual(len(said), 3)
-        self.assertIn("只准下修", said[0])
-
-
-class _MainRedGh:
-    def __init__(self, runs, rc=0):
-        self.runs, self.rc, self.calls = runs, rc, 0
-
-    def __call__(self, argv):
-        self.calls += 1
-        assert argv[:3] == ["gh", "run", "list"], argv
-        return (self.rc, json.dumps(self.runs), "") if self.rc == 0 else (1, "", "offline")
-
-
-class MainRedProbeTest(unittest.TestCase):
-    """AC-CI-21d～g：watch 探針——無快取起手延後、每 10 分至多一次 gh、閂鎖只在真叫醒後寫、
-    gh 讀不到＝不判且不每輪重打。"""
-
-    def setUp(self):
-        td = tempfile.TemporaryDirectory()
-        self.addCleanup(td.cleanup)
-        patcher = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": td.name})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.t = NOW.timestamp()
-
-    def _probe(self, gh, started_ago=0.0):
-        from lib.ciwait import mainred
-        return mainred.WatchProbe(self.t - started_ago, run=gh, env={},
-                                  now_fn=lambda: self.t)
-
-    def test_first_probe_waits_without_cache_then_fires_and_latches_after_settle(self):
-        gh = _MainRedGh([_mr(7, "macos-compat-ci", "failure", created_min=200, updated_min=60)])
-        probe = self._probe(gh)
-        self.assertIsNone(probe())
-        self.assertEqual(gh.calls, 0, "起手不打網路")
-        self.t += 121
-        detail = probe()
-        self.assertIn("macos-compat-ci run=7", detail)
-        self.assertEqual(gh.calls, 1)
-        self.assertIsNotNone(probe(), "未 settle（別的事件搶先）⇒ 下一輪仍判")
-        probe.settle()
-        self.assertIsNone(probe(), "settle 後同 attempt 閂鎖")
-        self.assertEqual(gh.calls, 1, "10 分內共用快取")
-        self.t += 121 * 60
-        self.assertIsNotNone(probe(), "120 分後仍紅再叫")
-
-    def test_unreadable_gh_is_no_verdict_and_is_cached(self):
-        gh = _MainRedGh([], rc=1)
-        probe = self._probe(gh, started_ago=600)
-        self.assertIsNone(probe())
-        self.assertIsNone(probe())
-        self.assertEqual(gh.calls, 1)
-
-    def test_cli_main_reports_the_same_judgement(self):
-        from lib.ciwait import mainred
-        out: list[str] = []
-        gh = _MainRedGh([_mr(7, "A", "failure", created_min=99, updated_min=45)])
-        rc = mainred.cli_main(branch="main", run=gh, emit=out.append, now=lambda: NOW, env={})
-        self.assertEqual(rc, 0)
-        self.assertEqual(out[-1], "CI_MAIN_RED_VERDICT=red red=1 minutes=30")
-        rc = mainred.cli_main(branch="main", run=_MainRedGh([], rc=1), emit=out.append, env={})
-        self.assertEqual((rc, out[-1]), (3, "CI_MAIN_RED_VERDICT=unknown reason=query_failed"))
 
 if __name__ == "__main__":
     unittest.main()

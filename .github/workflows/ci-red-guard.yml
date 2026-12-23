@@ -1,19 +1,13 @@
-# main CI 紅燈守護（REQ-AP-CI-29～31；Autopilot_Pipeline_Design §21.15）。
+# CI 非綠看板守護（REQ-AP-CI-40～52；Autopilot_Pipeline_Design §21.12；TCS-Autopilot §9.13）。
 #
-# WHY：紅燈處置此前都掛在本機（互動視窗或 OIR 驅動器）；排程型 run 沒有推送、沒有 CI 項，
-# 紅了就沒人處置（2026-12-21 macOS run 紅 21 小時）。本 workflow 在 GitHub 上跑：容量紅重跑／
-# 退避／改道，仍紅者寫進唯一一張追蹤 Issue，全綠自動關閉。有紅燈不讓本 workflow 變紅，
-# 只有讀寫 GitHub 失敗才紅。
+# WHY：非綠處置不能掛在本機（掛著才有人看）。本 workflow 在 GitHub 上跑一趟看板：母體＝全部非綠
+# run、逐筆判定、重跑／改道、缺陷群 Issue、寫 `ci-board` 分支與固定 Issue。有非綠不讓本 workflow
+# 變紅，只有讀寫 GitHub 失敗才紅。
 #
-# `workflows:` 填的是 workflow 的 `name:`；清單須涵蓋所有會在 main 上產生 run 的 workflow
-# （鎖：tools/tests/test_ciwait_cloudguard.py）。GITHUB_TOKEN 觸發的重跑完成後是否再發
-# workflow_run 不依賴。
-#
-# 事件驅動、排程當備援（REQ-AP-CI-34～36）：GitHub 排程在本 repo 慣遲 5～7 小時且可能整批丟掉，
-# 故 (1) 成功事件也推進（修復轉綠幾分鐘內收尾）；(2) 有重跑在途／退避等待時，`relay` job 睡到點
-# 後自派下一趟。`GITHUB_TOKEN` 觸發的事件一般不再產生新 run，`workflow_dispatch` 與
-# `repository_dispatch` 例外：
-# https://docs.github.com/en/actions/concepts/security/github_token
+# `workflows:` 填的是 workflow 的 `name:`；須涵蓋守護與接力以外的全部 workflow（接力完成再觸發
+# 守護會自己接自己）。鎖：tools/tests/test_ciwait_tick.py。
+# 併發放 workflow 層＋`queue: max`：任何事件都不互相取消；早退在程式內（看板較觸發事件新）。
+# 沒有任何 job／步驟外的 `if`：略過也是非綠。
 name: ci-red-guard
 
 on:
@@ -21,6 +15,7 @@ on:
     workflows:
       - AutoClaude CI
       - Mutation On-Change (token_guard)
+      - PG E2E (Labeled PR)
       - agentconsole-ci
       - aisdlc-sdd-ci
       - arch-fitness
@@ -33,77 +28,44 @@ on:
       - shellcheck-ci
       - windows-compat-ci
     types: [completed]
-    branches: [main]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
-    inputs:
-      relay_hop:
-        description: "自派接力的段數（手動執行留空）"
-        type: string
-        default: "0"
 
 permissions:
-  contents: read
+  contents: write
   actions: write
   issues: write
   checks: read
 
+concurrency:
+  group: ci-red-guard
+  queue: max
+
 jobs:
   guard:
-    name: guard main red runs
-    # 成功事件也處理（沒有 Issue、沒有未修紅時幾十秒就結束）；fork 的同名分支不算 main。
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion != 'skipped' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)
-    # 併發組放 job 層：被 if 略過的事件不進組。組內只留一個 pending，後到的事件會取消等待中的
-    # 那一趟——守護每趟都掃全部未修紅，所以被取消不掉資料。
-    concurrency:
-      group: ci-red-guard
-      cancel-in-progress: false
+    name: guard non-green runs
     runs-on: ubuntu-latest
-    # 實測 2 支紅約 1～2 分；每支紅另要數次 gh 讀取，14 天窗紅量大時按十倍抓仍在此內。
-    timeout-minutes: 20
-    outputs:
-      next_wait_sec: ${{ steps.guard.outputs.next_wait_sec }}
-      relay_hop: ${{ steps.guard.outputs.relay_hop }}
+    # 一趟＝母體數十頁＋取證上限 600 次呼叫。
+    timeout-minutes: 30
     steps:
-      # 祖先判準需要完整提交歷史；blob 按需抓、工作樹只取 tools。
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
-          filter: blob:none
           sparse-checkout: tools
 
-      - name: 紅燈守護一趟（重跑／退避／改道、稽核、追蹤 Issue）
+      - name: 看板一趟（取證、缺陷群、重跑、固定 Issue）
         id: guard
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PYTHONUTF8: "1"
-          CI_GUARD_TRIGGER: ${{ github.event.workflow_run.conclusion }}
-          CI_GUARD_ASSIGNEE: ${{ github.repository_owner }}
-          CI_GUARD_RELAY_HOP: ${{ inputs.relay_hop }}
-        run: python3 tools/ci_wait.py --cloud-guard
+          CI_GUARD_TRIGGER_AT: ${{ github.event.workflow_run.updated_at }}
+        run: python3 tools/ci_wait.py --board-tick
 
-  relay:
-    name: sleep until next guard look
-    needs: guard
-    if: needs.guard.outputs.next_wait_sec != ''
-    # 同時只留一條接力：較新的一趟算出的到點時間取代舊的。
-    concurrency:
-      group: ci-red-guard-relay
-      cancel-in-progress: true
-    runs-on: ubuntu-latest
-    # 單段最長 120 分（cloudguard.RELAY_MAX_SEC）＋派發餘裕。
-    timeout-minutes: 130
-    steps:
-      - name: 睡到點後自派下一趟
+      - name: 有待回看的項目就派接力
+        if: steps.guard.outputs.next_wait_sec != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          WAIT_SEC: ${{ needs.guard.outputs.next_wait_sec }}
-          HOP: ${{ needs.guard.outputs.relay_hop }}
-        run: |
-          sleep "$WAIT_SEC"
-          gh workflow run ci-red-guard.yml --ref main -f relay_hop="$HOP"
+          WAIT_SEC: ${{ steps.guard.outputs.next_wait_sec }}
+        run: gh workflow run ci-red-relay.yml --ref main -f wait_sec="$WAIT_SEC"

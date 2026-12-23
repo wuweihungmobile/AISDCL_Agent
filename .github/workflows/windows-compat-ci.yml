@@ -1295,8 +1295,9 @@ jobs:
     # 不再要求 timeout 數字對稱（較緊的 cap 不得落在較慢的平台）。
     timeout-minutes: 60
     concurrency:
-      group: windows-compat-ci-smoke-${{ github.ref }}-${{ github.sha }}
+      group: windows-compat-ci-smoke-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
       cancel-in-progress: false
+      queue: max
 
     steps:
       # R100：fetch-depth: 0（完整歷史）—— test_sanitize_component_frozen_sdd_versions_lock.py
@@ -1926,8 +1927,9 @@ jobs:
     concurrency:
       # group 必須含 matrix.shard：同一 job 的各 leg 共用同一個 group 運算式，缺了它
       # 同組 pending 會互相取消（只剩最後啟動的那一片）。
-      group: windows-compat-ci-unittests-${{ github.ref }}-${{ matrix.shard }}-${{ github.sha }}
+      group: windows-compat-ci-unittests-${{ github.ref }}-${{ github.event_name }}-${{ matrix.shard }}-${{ github.sha }}
       cancel-in-progress: false
+      queue: max
 
     steps:
       # fetch-depth: 0 的理由同 windows-smoke（test_sanitize_component_frozen_sdd_versions_lock
@@ -2035,8 +2037,9 @@ jobs:
     # 在 CI 上就沒人跑了——這是它存在的唯一理由，不是附帶檢查。
     timeout-minutes: 15
     concurrency:
-      group: windows-compat-ci-unittests-census-${{ github.ref }}-${{ github.sha }}
+      group: windows-compat-ci-unittests-census-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
       cancel-in-progress: false
+      queue: max
 
     steps:
       # DEF-200-593 F4：本 job **只做收集（discovery）、不跑任何測試**——`shard_census.py` 為重算

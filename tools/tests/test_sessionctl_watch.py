@@ -9,7 +9,6 @@ import dataclasses
 import io
 import json
 import os
-import re
 import subprocess
 import sys
 import unittest
@@ -1010,42 +1009,6 @@ def _fake(argv, *a, **kw):
 
 subprocess.run = _fake
 '''
-
-
-class CiRedCliTest(_Fence):
-    """E2E-CI-21（OI-20261217-029）：真 `sessionctl.py watch` 行程、真 `mainred.WatchProbe`、
-    真 subprocess 縫——gh 由 sitecustomize 換成重放（run 50012001015 形狀，40 分前結束），不碰真
-    GitHub、不做任何寫操作。痕跡目錄有一份過期探針快取（＝較早的 watch 探過）⇒ 本行程起手即探
-    ⇒ `WATCH_VERDICT=ci_red`、處置指向 `--heal-red`、閂鎖寫入。"""
-
-    def test_cli_wakes_on_main_red_once_per_attempt(self) -> None:
-        site = self.tmp / "site"
-        site.mkdir()
-        (site / "sitecustomize.py").write_text(_FAKE_GH_MAIN_RED, encoding="utf-8")
-        log = self.tmp / "gh.log"
-        trace = self.tmp / "trace"
-        (trace / "ci_main_red_probe.json").write_text(
-            json.dumps({"probed_at": 0, "runs": []}), encoding="utf-8")
-        RealReaderTests._seed_low_quota(self, 1.0)  # 同一份種子（不繼承：免 8 支測試重收）
-        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": str(site),
-               "FAKE_GH_LOG": str(log)}
-        argv = [sys.executable, str(_REPO_ROOT / "tools" / "sessionctl.py"), "watch", "--sid",
-                SID, "--projects-dir", str(self.tmp / "projects"), "--poll-sec", "0.2"]
-        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", env=env,
-                              timeout=60, check=False)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(_event(proc.stdout), "ci_red", proc.stdout)
-        self.assertIn("macos-compat-ci run=50012001015 attempt=3", proc.stdout)
-        self.assertIn("--heal-red", proc.stdout)
-        calls = log.read_text(encoding="utf-8").splitlines()
-        # 第一通列 run；其後是稽核快取從 GitHub 事實判「誰在處理」時，對本 run 各 attempt 的 job
-        # 唯讀查詢（REQ-AP-CI-24／33）。任何寫入（rerun、dispatch、-X）都不得出現。
-        self.assertEqual(calls[0].split()[:3], ["gh", "run", "list"])
-        read = re.compile(r"gh api repos/\{owner\}/\{repo\}/actions/runs/50012001015"
-                          r"/attempts/\d+/jobs\?per_page=100")
-        self.assertEqual([c for c in calls[1:] if not read.fullmatch(c)], [])
-        latch = json.loads((trace / "ci_main_red_latch.json").read_text(encoding="utf-8"))
-        self.assertIn("50012001015:3", latch)  # 同 attempt 120 分內不再叫醒（單元測試另驗）
 
 
 if __name__ == "__main__":

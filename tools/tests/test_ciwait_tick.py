@@ -270,6 +270,51 @@ class TestTimeGate(unittest.TestCase):
         self.assertNotEqual(self.category(listed, 1).category, "time-gate")
 
 
+class TestGuardWorkflows(unittest.TestCase):
+    """`workflow_run.workflows` 用 name；漏一支＝那支非綠要等每小時排程才處置。"""
+
+    def setUp(self):
+        import yaml  # noqa: PLC0415 — 零相依沙箱裡其餘測試照收
+
+        folder = _HERE.parents[1] / ".github" / "workflows"
+        self.docs = {p.stem: yaml.safe_load(p.read_text(encoding="utf-8"))
+                     for p in folder.glob("*.yml")}
+        self.guard, self.relay = self.docs["ci-red-guard"], self.docs["ci-red-relay"]
+
+    def on(self, doc):
+        return doc.get("on", doc.get(True))
+
+    def test_guard_lists_every_other_workflow(self):
+        want = sorted(d["name"] for n, d in self.docs.items()
+                      if n not in ("ci-red-guard", "ci-red-relay"))
+        run = self.on(self.guard)["workflow_run"]
+        self.assertEqual(sorted(run["workflows"]), want)
+        self.assertEqual(run["types"], ["completed"])
+        self.assertNotIn("branches", run, "非 main 的非綠也要即時處置")
+        self.assertRegex(self.on(self.guard)["schedule"][0]["cron"], r"^\d{1,2} \* \* \* \*$")
+
+    def test_guard_runs_the_tick_and_dispatches_the_relay(self):
+        self.assertEqual(self.guard["permissions"], {
+            "contents": "write", "actions": "write", "issues": "write", "checks": "read"})
+        self.assertEqual(self.guard["concurrency"], {"group": "ci-red-guard", "queue": "max"})
+        job = self.guard["jobs"]["guard"]
+        self.assertNotIn("if", job)
+        runs = " ".join(s.get("run", "") for s in job["steps"])
+        self.assertIn("tools/ci_wait.py --board-tick", runs)
+        self.assertIn("gh workflow run ci-red-relay.yml", runs)
+        tick_env = next(s for s in job["steps"] if s.get("id") == "guard")["env"]
+        self.assertIn("workflow_run.updated_at", tick_env["CI_GUARD_TRIGGER_AT"])
+
+    def test_relay_never_cancels_and_is_bounded(self):
+        self.assertNotIn("concurrency", self.relay)
+        job = self.relay["jobs"]["relay"]
+        self.assertNotIn("concurrency", job)
+        self.assertGreater(job["timeout-minutes"], 120)
+        run = job["steps"][0]["run"]
+        self.assertIn("GITHUB_RUN_ID", run)
+        self.assertIn("gh workflow run ci-red-guard.yml", run)
+
+
 class TestCli(unittest.TestCase):
     def cli(self, hub, *args):
         out = io.StringIO()

@@ -219,6 +219,7 @@ on:
 concurrency:
   group: root-infra-ci-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
   cancel-in-progress: false
+  queue: max
 
 # 純驗證、不寫回 repo → 最小權限唯讀。
 # R68：第 15 道（nightly-full 排程陳舊度哨兵）需讀 Actions run 歷史，補 `actions: read`
@@ -796,6 +797,7 @@ jobs:
       # 同組 pending 會互相取消（只剩最後啟動的那一片）；sha／event_name 理由同檔頭 workflow 層。
       group: root-infra-ci-unittests-${{ github.ref }}-${{ github.event_name }}-${{ matrix.shard }}-${{ github.sha }}
       cancel-in-progress: false
+      queue: max
 
     steps:
       # fetch-depth: 0 的理由同 root-infra（test_sanitize_component_frozen_sdd_versions_lock
@@ -865,6 +867,7 @@ jobs:
     concurrency:
       group: root-infra-ci-unittests-census-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
       cancel-in-progress: false
+      queue: max
 
     steps:
       # 本 job **只做收集（discovery）、不跑任何測試**——`shard_census.py` 為重算 `plan_sha` 與全集 id

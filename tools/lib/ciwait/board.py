@@ -294,9 +294,7 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
     open_ = sorted((i for i in board.items if i.state not in TERMINAL),
                    key=lambda i: (not decide.overdue(i, now), i.run.created_at))
     owners = Counter(i.owner for i in open_)
-    head = ["<!-- ci-board -->",
-            "本卡由 CI 看板自動維護、常開、唯一一張：列出 GitHub 上**全部**非綠 run（含取消與略過）"
-            "的處置。請勿手動關閉。", ""]
+    head = ["<!-- ci-board -->"]
     waiting = len({i.evidence.group for i in board.items
                    if i.state not in TERMINAL and i.evidence.group and not i.evidence.issue})
     if blocked:
@@ -305,6 +303,8 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
         head.append(f"> ⚠️ **數字不可信**：{_safe(board.trust.reason, 500)}\n"
                     f"> 以下是上一份清單（時間 {at}），不代表現況。\n")
     head += [
+        "本卡由 CI 看板自動維護、常開、唯一一張：列出 GitHub 上**全部**非綠 run（含取消與略過）"
+        "的處置。請勿手動關閉。", "",
         f"清單時間：{at}（超過 6 小時沒更新＝守護可能停擺）", "",
         f"**非綠總數：{counts['nongreen']}**（failure {counts['failure']}／cancelled "
         f"{counts['cancelled']}／skipped {counts['skipped']}／其他 {counts['other']}）",
