@@ -29,6 +29,9 @@ SD_09 W2 採購評估 + W4 啟用後，升級為 **三軌**：CI nightly + perf 
 | **perf machine 季度** | pgvector p95 baseline | pgvector_recall_perf（IO + GPU） | 每季首週末 |
 | **開發機驗證**（新增） | 開發者本地預檢 | 全 4 場景（pgvector marker 由開發者決定） | 開發者 ad-hoc |
 
+> CI 軌的回歸偵測自 2026-12-24 起為同機 A/B（push／PR／週排程），判準見
+> [ADR-SD08-003](ADR-SD08-003-perf-regression-policy.md) §2.8。
+
 ### §2.2 marker 重構
 
 `tests/perf/test_pgvector_recall_perf.py` 改用：

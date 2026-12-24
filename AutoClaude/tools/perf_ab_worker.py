@@ -3,7 +3,7 @@
 
 由 perf_ab_gate.py 啟動：cwd＝某一側（基準或 HEAD）的 AutoClaude 目錄，只 import 該側的
 `autoclaude` 與量尺（tests/perf 的工作負載），把各場景原始樣本（ms）以一行 JSON 印到 stdout。
-只用標準函式庫——本檔要能在任一側的原始碼上執行。
+除 repo 根層的 stdio 實作外只用標準函式庫——本檔要能在任一側的原始碼上執行。
 """
 from __future__ import annotations
 
@@ -14,6 +14,11 @@ import os
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "lib"))
+from platform_utils import (  # noqa: E402
+    init_utf8_streams as _init_utf8_streams,  # type: ignore[import-not-found]
+)
 
 #: 場景 → (工作負載模組, 每個樣本呼叫幾次)。次數只為把單一樣本拉到數毫秒以上，
 #: 壓過計時器與排程器的顆粒；兩側同值，不影響比值的意義。
@@ -47,6 +52,7 @@ def measure_scenario(name: str, scratch: Path, samples: int) -> list[float]:
 
 
 def main() -> int:
+    _init_utf8_streams()
     parser = argparse.ArgumentParser(description="Perf A/B worker (one side)")
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--samples", type=int, required=True)

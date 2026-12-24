@@ -19,7 +19,8 @@ WORKFLOW_FILE = "autoclaude-ci.yml"
 JOB_NAME_PREFIX = "Perf Baseline"
 #: 刻意接受的效能變化（例如新功能本來就比較慢）登記處；進版控、要寫理由。
 ACCEPT_FILE = "AutoClaude/.perf_accept.toml"
-MAX_JOB_QUERIES = 30
+#: 接線初期舊的 push run 上本 job 是 skipped，要翻得過一週的推送量才找得到週排程那筆。
+MAX_JOB_QUERIES = 100
 
 
 class BaseUnavailable(RuntimeError):

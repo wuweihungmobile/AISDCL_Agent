@@ -206,10 +206,12 @@ baseline lock 必須 `samples ≥ 20`；< 20 印 warning「statistical noise hig
 
 `perf_regression_check.py` rc 三態：
 - `0` = 綠
-- `2` = warn（含 BLOCK→WARN 退化）
+- `2` = warn（含 BLOCK→WARN 退化），或有場景未判定（跨環境／無基線）
 - `1` = block
 
 `Invoke-Stage` rc=2 視為 WARN 不算 fail（SD_09 W3 Round 2 audit P0-6 修復項）。
+
+本工具只管本機趨勢；CI 的阻塞判準是同機 A/B（`tools/perf_ab_gate.py`，ADR-SD08-003 §2.8）。
 
 ---
 

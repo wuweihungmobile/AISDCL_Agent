@@ -268,7 +268,7 @@ tasks:
 18. **mutation 必須在隔離樹執行，禁止就地突變活體工作樹** — mutmut 就地改寫 volume-mount 源碼會與並行 pytest/audit 互踩產生假紅、kill 時殘留變異；載具須 tar 複製至 container 內 `/tmp/mutwork` 隔離樹（editable install 指向隔離樹），輸出物寫回 `/workspace` 維持取證鏈（Improving_012 Phase 1 QA P1-7）
 19. **驗證載具 import 路徑一致性** — 一律從專案 cwd 跑 `python -m pytest`/`python -c`，禁 `python <repo 外路徑>.py`（sys.path 不含 cwd → shadow 至舊 editable 副本）；`local_ci_gate` gate 0 哨兵以 git rev-parse + pathlib **動態比對** `autoclaude.__file__` 位於當前 repo 根之下（不再寫死 `'AISDCL_Agent'` 字串，repo 更名／搬移不誤判）（流程問題 #9b/#9c，Improving_012 Phase 3）
 
-> **採樣統計**：baseline lock 必須 `samples ≥ 20`；< 20 印 warning「statistical noise high; not blocking」；`perf_regression_check.py` baseline samples<20 自動 BLOCK→WARN；rc 三態 0/2/1 = 綠/warn/block；`Invoke-Stage` rc=2 視為 WARN（ADR-SD08-003 §2.6 v1.1）。
+> **採樣統計**：baseline lock 必須 `samples ≥ 20`；< 20 印 warning「statistical noise high; not blocking」；`perf_regression_check.py` baseline samples<20 自動 BLOCK→WARN；rc 三態 0/2/1 = 綠/warn 或未判定/block；`Invoke-Stage` rc=2 視為 WARN（ADR-SD08-003 §2.6 v1.1）。CI 硬擋走同機 A/B `tools/perf_ab_gate.py`（§2.8）。
 
 ## ⚠️ 重要提醒
 

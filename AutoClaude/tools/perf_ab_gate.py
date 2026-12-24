@@ -35,7 +35,7 @@ from platform_utils import (  # noqa: E402
 #: 門檻與取樣量的推導：ADR-SD08-003 §2.8（A/A 誤擋率與注入退化偵測率）。
 BLOCK_RATIO = 1.15
 WARN_RATIO = 1.10
-ROUNDS = 11
+ROUNDS = 21
 SAMPLES = 15
 #: 只報告、不擋的場景（報告會明寫「沒有在擋」）。
 REPORT_ONLY: frozenset[str] = frozenset()

@@ -7,7 +7,7 @@
 | 對應 PM 拍板 | SD_08 PM #6（雙軌：CI nightly + perf machine 季度校準）|
 | 提案人 | SD（實作可行性主導）|
 | 核准日期 | 2026-05-18（SD_08 W0 T0-ADR3）|
-| 修訂歷史 | v1.0（2026-05-18，初版）；v1.1（2026-05-21，SD_09 W0 二次/三次 audit S-2 結構性問題 → samples=7 統計噪音必然，升 baseline samples ≥ 20）；v1.2（2026-09-14，DEF-200-298：baseline 全數由 Windows 本機 nightly 鎖定卻與 ubuntu CI runner 比對，15% 相對門檻在 ~ms 場景對 runner 抖動零鑑別力 → 新增 §2.7 環境 provenance + advisory 分流；同日四方審查 T1 blocking 修復：advisory 分流訂正為「等級照算＋通知強度依等級分流」（原誤把 level 蓋成 advisory 字面、annotation 一律 `::warning::`）；`perf_environment()` CI 判準收窄為只認 `GITHUB_ACTIONS`；DEF-200-300 衛生修補（`.perf_baseline.toml` 寫出強制 LF）同批完成）|
+| 修訂歷史 | v1.0（2026-05-18，初版）；v1.1（2026-05-21，SD_09 W0 二次/三次 audit S-2 結構性問題 → samples=7 統計噪音必然，升 baseline samples ≥ 20）；v1.3（2026-12-24，OI-20261224-011：CI 阻塞判準改為同機 A/B → §2.8；跨環境未判定不再回 rc=0）；v1.2（2026-09-14，DEF-200-298：baseline 全數由 Windows 本機 nightly 鎖定卻與 ubuntu CI runner 比對，15% 相對門檻在 ~ms 場景對 runner 抖動零鑑別力 → 新增 §2.7 環境 provenance + advisory 分流；同日四方審查 T1 blocking 修復：advisory 分流訂正為「等級照算＋通知強度依等級分流」（原誤把 level 蓋成 advisory 字面、annotation 一律 `::warning::`）；`perf_environment()` CI 判準收窄為只認 `GITHUB_ACTIONS`；DEF-200-300 衛生修補（`.perf_baseline.toml` 寫出強制 LF）同批完成）|
 
 ---
 
@@ -87,6 +87,10 @@ def measure(scenario: str, runs: int = MIN_RUNS) -> PerfBaseline:
 | **p95 增量 ≥ 15%** | 🔴 阻塞 | `::error::` annotation + PR comment + block merge |
 
 > 比題目 (a) 20% 收緊 5% — 為雜訊預留 buffer
+>
+> **v1.3 適用範圍**：本表的「增量」指同一台機器上 HEAD 相對基準提交的比值（§2.8），不是
+> 相對 `.perf_baseline.toml` 固定毫秒。固定毫秒比對在 CI 上做不到本表的 15%，只留給本機
+> nightly（`win32-local` 對 `win32-local`）作趨勢提示。
 
 ### 2.5 雙通道告警設計
 
@@ -141,8 +145,9 @@ locked_by = "SD_08 W5 G5"
   Actions；通用 `CI` 環境變數在本機 shell 偶然被設上時會把 Windows 本機 nightly 誤標為
   `-ci`，將 lock 歷史一分為二、靜默延誤 re-lock）。
 - `perf_regression_check.py`：baseline 與 current **兩者皆有且不同** → 該場景進 advisory
-  模式——等級（green/warn/block）**照算不覆蓋**，只是**不計入 block/warn count**（rc 語意
-  不變：全 advisory 時 rc=0）；通知強度依「照算等級」分流，而非一律降級：
+  模式——等級（green/warn/block）**照算不覆蓋**，只是**不計入 block/warn count**；沒有
+  判定就不是通過，故有任何未判定場景時 rc=2 而非 0（v1.3，OI-20261224-011；無基線段的
+  場景同樣算未判定）。通知強度依「照算等級」分流，而非一律降級：
     - 照算 green → `::notice::scenario=... cross-environment advisory (...) level=PASS`
     - 照算 warn／block → `::warning::title=Perf Advisory::scenario=... delta=... cross-environment advisory (...) level=WARN|BLOCK`
   （兩者皆非 `::error::`）。人類可讀輸出標 `[ADVISORY:PASS|WARN|BLOCK]`；PR comment 該列
@@ -153,7 +158,57 @@ locked_by = "SD_08 W5 G5"
 - 目的：避免「baseline 由 Windows 本機鎖定、CI 在 ubuntu runner 上比對」這種跨硬體/跨 OS
   比較被誤判為真實 regression（見上方 §2.1 補註）。
 
-## 3. CI Job 草稿（W5 落地）
+### 2.8 CI 阻塞判準：同一台機器的 A/B（v1.3 / OI-20261224-011）
+
+**WHY**：§2.4 的 15% 在 CI 從未成立過。基線是 `win32-local`、CI 是 `linux-ci`，一律走
+§2.7 的 advisory——實例：run 50762888570 某場景變慢 206.7% 仍是綠的。改鎖 `linux-ci`
+固定基線也不行：13 次週排程（2026-09-28～12-21）的 p95 中位／最大為 decide_correction
+2.99／4.26 ms、token_halt 0.75／1.00 ms、dry_run_e2e 6.5／250 ms，以中位數當基線套
+15%，13 次中前兩者各誤擋 5 次、dry_run_e2e 誤擋 6 次。
+
+**做法**（`tools/perf_ab_gate.py`，CI job `perf-baseline-nightly`，push／PR／週排程／手動）：
+
+1. 基準提交：PR＝與目標分支的 merge-base；非 main 分支＝與 `origin/main` 的 merge-base；
+   main＝**前一個本 job 成功**的提交（紅的提交不會變成基準，退化不會被下一次推送吸收）。
+2. 兩側各以 `git archive` 取出，量尺（`tests/perf`、`perf_baseline.py`）一律用 HEAD 版。
+3. 交錯多輪（奇偶輪換先後），每輪每側一個新行程；暖身後取樣。
+4. 統計量＝每輪各側**最小值**之比，再取各輪**中位數**。
+5. 比值 > 1.15 時另量一組確認組，兩組都超過才擋；> 1.10 只警告。
+6. 取不到基準、基準跑不起來＝退出碼 3（紅），**不是通過**；HEAD 跑不起來＝退出碼 1。
+
+**dry_run_e2e 離群成因**（剖析實測）：首次呼叫的延遲 import（約常態 60 倍）與 checkpoint
+的 `fsync`／`replace` 磁碟 I/O。處置：暖身不計、CI 暫存放 tmpfs（`/dev/shm`），三場景
+全部納入阻擋。代價：本閘**看不到純磁碟延遲**造成的退化（`fsync` 次數增加只剩系統呼叫
+成本），該面仍歸 (c) perf machine。
+
+**門檻來源**（Linux 容器，限 4 核；A/A＝兩側同一份碼；注入＝把一側樣本等比放大）：
+
+每輪每側 15 個樣本、21 輪、兩組確認；下表每格依序為 decide_correction／dry_run_e2e／
+token_halt 的「被擋」比率（2026-12-24 實測）：
+
+| 情境 | A/A（誤擋） | +20% | +25% | +30% | +50% |
+|---|---|---|---|---|---|
+| 安靜（330 輪、289 個滑動窗） | 0／0／0 | 92／81／88% | 100／88／95% | 100／100／100% | 100% |
+| 同 4 核另跑 3 個忙迴圈（246 輪、205 窗） | 0／0／0 | 91／61／47% | 100／78／72% | 99／99／96% | 100% |
+
+A/A 單組比值的最大值：安靜 1.079、爭用 1.130（擋線 1.15）。
+
+**誠實的可偵測幅度與邊界**：
+
+- 能主張的最小退化是 **+30%**（≥96%）。+20%～+25% 多半抓得到但不保證；+15% 剛好壓在
+  擋線上、抓到不到一半——§2.4 的「≥15% 阻塞」是判定線，不是偵測保證。
+- A/A 觀察到 0 次誤擋。滑動窗彼此重疊，獨立組數只有十幾組，這個樣本量**不能證明**
+  誤擋率低於 1%，只能說單組比值離擋線有餘裕且還要兩組同時超過。
+- 以上是本機容器的量測，**不是** GitHub hosted runner 的量測；上線後每次執行的原始樣本
+  都在 `perf-baseline-<run>` artifact 的 `perf_ab_report.json`，累積後應重算本表。
+- 緩慢累積：每次都比「前一個通過」，連續多次 < 15% 的退化不會擋（仍由 §5 季度比對承擔）。
+- 刻意接受的效能變化：在 `AutoClaude/.perf_accept.toml` 登記
+  `[[accept]]`（`sha`＝已知較慢的提交、`reason`＝理由），之後以它為基準。沒有環境變數
+  或旗標可以把本閘關掉。
+- 新增場景或量尺改用基準側沒有的 API 時，基準側跑不起來＝紅；以同一份登記指向引入它的
+  提交。
+
+## 3. CI Job 草稿（W5 落地；歷史紀錄，現行接線見 §2.8）
 
 `.github/workflows/autoclaude-ci.yml` 新增 `perf-baseline-nightly` job：
 
