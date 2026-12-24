@@ -1477,6 +1477,8 @@ class LinuxLegTest(unittest.TestCase):
             "no_tests": ({"run": _cp(0, "Ran 0 tests in 0.0s\n\nNO TESTS RAN\n")}, {}),
             "no_tests  ": ({"run": _cp(0, "Ran 3 tests in 0.0s\n\nOK (skipped=3)\n")}, {}),
             "no_tests   ": ({"run": _cp(0, "")}, {}),
+            "no_tests    ": (  # 每檔一份摘要，加總後全被略過
+                {"run": _cp(0, "Ran 3 tests in 0s\n\nOK (skipped=3)\n" * 2)}, {}),
         }
         for want, (cfg, kw) in cases.items():
             with self.subTest(want):
@@ -1490,6 +1492,9 @@ class LinuxLegTest(unittest.TestCase):
         res, _ = _leg(self, fake, which=lambda _n: None)
         self.assertEqual(fake.docker_subcommands(), [], "docker 缺席時不得呼叫 docker")
         ok, _ = _leg(self, FakeDocker())
+        tail_skip = "Ran 9 tests in 1s\n\nOK\nRan 1 test in 0s\n\nOK (skipped=1)\n"
+        mixed, _ = _leg(self, FakeDocker(run=_cp(0, tail_skip)))
+        self.assertEqual(mixed.value, "ok", "最後一檔全略過，不得把前面真跑過的算成沒跑")
         red, _ = _leg(self, FakeDocker(run=_cp(1, "Ran 2 tests in 0.1s\n\nFAILED (failures=1)\n")))
         self.assertEqual((ok.value, red.value), ("ok", "red"))
         self.assertIn("FAILED", red.tail)
@@ -1559,6 +1564,10 @@ class LinuxLegTest(unittest.TestCase):
         self.assertEqual(res.fields()["linux_img"], tag)
         self.assertRegex(tag, r"^autosdd-linuxleg:[0-9a-f]{12}$")
         self.assertEqual(run[-1], "test_x", "容器內以模組名跑受影響檔")
+        script = run[run.index("-c") + 1]
+        self.assertIn("git clone -q file:///src ", script, "不得退回逐檔複製綁定掛載")
+        self.assertIn("cpu_budget.py --legs 1", script, "worker 數只有一個來源")
+        self.assertIn('xargs -P "$w"', script, "受影響檔要平行跑，不得退回單行程序列")
 
     def test_image_tag_follows_dockerfile_content_not_line_endings(self) -> None:
         """標籤＝內容雜湊：改內容換標籤；CRLF／LF 不換（另一台機器 autocrlf 不得改標籤）。"""

@@ -464,7 +464,7 @@
 | Linux 腿 Dockerfile 落點 | **`tools/act/Dockerfile.linuxleg`**（同目錄第二檔） | SSOT §2 既有列 `tools/act/`＝「本機 act 載具」，Linux 腿是同類「本機容器載具」，不新增目錄列；CLOSE 時把該列說明補「／Linux 腿容器」並寫 WHY。`FROM` 與既有 `tools/act/Dockerfile` 同基底 `catthehacker/ubuntu:act-latest`（GitHub ubuntu runner 的近似映像，已本機拉過 ⇒ merge 期間零網路）；build 為顯式動作 `python tools/autopilot.py linux-image build`，merge 不 build、不 pull；映像標籤＝`autosdd-linuxleg:<Dockerfile 內容 sha12>`，缺該標籤 ⇒ `linux=skip reason=no_image` |
 | 任務書路徑放哪 | OIR `open` 事件新增選填鍵 **`brief`** | 既有 `source` 受白名單前綴限制（`~/.autosdd/autopilot/` 不在內），見 U-2；`unknown keys` 現行不被拒，新鍵走 `OL` 的形狀測試 |
 | Linux 腿模式 | `AUTOSDD_LINUX_LEG_MODE=observe\|gate\|off`，預設 `observe` | 升級判準＝APD §21.6（連續 ≥10 次 merge、precision=1、漏抓率 ≤20%），由主控依普查改預設並入帳 |
-| 受影響檔上限 | 60 檔（超過取排序後前 60、末行 `linux_capped=1`）；容器牆鐘 900 秒 | 全集 15 分鐘級；受影響腿必須明顯短於全套 |
+| 受影響檔上限 | 60 檔（超過取排序後前 60、末行 `linux_capped=1`）；容器牆鐘 900 秒；每檔一個行程平行跑，worker 數取 `cpu_budget`（2026-12-24：單行程序列跑 60 檔在忙機上撞牆鐘） | 全集 15 分鐘級；受影響腿必須明顯短於全套 |
 
 ### 9.1 AC → AT
 

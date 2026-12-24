@@ -50,11 +50,21 @@ _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 Runner = Callable[..., subprocess.CompletedProcess]
 Guard = Callable[[Callable[[], int]], int]
 
-# 容器內：唯讀來源 → tmpfs 可寫副本（測試會寫 repo 旁的檔），在 tools/tests 下以模組名跑 unittest。
-# 非 root、無網路、不掛 `.venv`；解譯器與第三方相依全在映像內。
+# 容器內：唯讀來源以 git clone 取進 tmpfs（同 engine_bridge 腿；`cp -a` 3.4 萬檔走 Windows 綁定
+# 掛載要 10 分鐘，牆鐘大半耗在複製）。含完整歷史（根層測試查 git log）。
+# 非 root、無網路、不掛 `.venv`；解譯器與第三方相依全在映像內。每檔一個行程、平行跑（worker 數取
+# SSOT `cpu_budget`）：60 檔擠在單一行程序列跑，機器一忙就撞容器牆鐘。綠的輸出先印、紅的排最後，
+# 末行列紅檔名（上層只留尾段）。
 _SCRIPT = (
-    "set -e; mkdir -p /tmp/w /tmp/home /tmp/t; cp -a /src/. /tmp/w/; "
-    'cd /tmp/w/tools/tests; exec python3 -m unittest "$@"'
+    "set -e; mkdir -p /tmp/w /tmp/home /tmp/t /tmp/leg; git clone -q file:///src /tmp/w; "
+    "cd /tmp/w/tools/tests; w=$(python3 ../lib/cpu_budget.py --legs 1); "
+    'echo "[cpu_budget] linux-leg workers=$w"; '
+    """printf '%s\\n' "$@" | xargs -P "$w" -I{} sh -c """
+    """'python3 -m unittest {} >/tmp/leg/{}.log 2>&1 || touch /tmp/leg/{}.red'; red=; """
+    'for m in "$@"; do if [ -e /tmp/leg/$m.red ]; then red="$red $m"; '
+    "else cat /tmp/leg/$m.log; fi; done; "
+    'for m in $red; do echo "== 紅：$m"; tail -n 30 /tmp/leg/$m.log; done; '
+    'if [ -n "$red" ]; then echo "linuxleg 紅檔：$red"; exit 1; fi'
 )
 _RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 _SKIPPED = re.compile(r"skipped=(\d+)")
@@ -245,7 +255,7 @@ def _classify_run(rc: int, text: str, base: LegResult) -> LegResult:
         base.value = "red"
         return base
     skipped = sum(int(n) for n in _SKIPPED.findall(text))
-    if not ran or int(ran[-1]) - skipped <= 0:
+    if sum(int(n) for n in ran) - skipped <= 0:  # 每檔一份摘要行，要加總
         base.value, base.reason = "skip", "no_tests"
         return base
     base.value = "ok"
