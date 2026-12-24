@@ -212,6 +212,19 @@ class TestBriefAndGate(_Env):
         L.brief_line(now=self.ts(after_min=1))
         self.assertEqual([a[-1] for a in calls], ["--board-check"])
 
+    def test_a_stalled_guard_is_not_reported_ok(self):
+        """QA 3 之 P2-2：看板停住後出現的新紅，6 小時內簡報也不得說 ok。"""
+        runs = [fact(1), fact(2, updated=NOW)]
+        _gh, (rc, line) = self.checked([item(1)], runs=runs, now=NOW + timedelta(minutes=5))
+        self.assertEqual(rc, 0, line)
+        brief = L.brief_line(now=self.ts(5))
+        self.assertNotIn("CI_BOARD=ok", brief)
+        self.assertIn("未入板", brief)
+        _gh, (rc, line) = self.checked([item(1)], runs=runs, now=NOW + timedelta(minutes=40))
+        self.assertEqual(rc, 1, line)
+        self.assertIn("unlisted=2", line)
+        self.assertIn("unlisted=2", L.gate_reason(self.ts(40)))
+
     def test_tests_never_spawn(self):
         calls = []
         self.patch(L.subprocess, "Popen", lambda argv, **kw: calls.append(argv))

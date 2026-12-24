@@ -22,7 +22,7 @@ from pathlib import Path
 from . import actuate, decide, population, repair
 from . import board as board_mod
 from .ghio import Runner, parse_ts
-from .model import TERMINAL, Board, Item, Policy, ReadError
+from .model import TERMINAL, Board, Item, Policy, ReadError, RunFact
 
 CACHE_FILE, MARK_FILE, LOG_FILE = "ci_board_cache.json", "ci_board.spawned", "ci_board_check.log"
 STALE_HOURS = 6
@@ -31,6 +31,8 @@ CACHE_FRESH_MIN = 60
 SEEN_FILE = "ci_board_seen.json"
 STALE_HEAD = "看板快取"
 SPAWN_GAP_MIN = 10
+#: 看板清單時間之後的非綠超過這麼久還沒入板＝守護停擺（觸發到寫完一趟含取證在此之內）。
+UNLISTED_GRACE_MIN = 30
 WOKE_FILE, REWAKE_MIN = "ci_board_woke.json", 120
 _TOOLS = Path(__file__).resolve().parents[2]
 _DONE_STATES = ("closed", "retired")
@@ -72,8 +74,8 @@ def _write_cache(**fields: object) -> None:
 
 
 # ---------------------------------------------------------------- 獨立對帳
-def _diff(board: Board, run: Runner) -> tuple[list[int], list[int], int]:
-    """逐筆比對（只在計數不等時做）：`(看板漏的, 看板多的, 看板之後的變動數)`。
+def _diff(board: Board, run: Runner) -> tuple[list[int], list[int], int, list[RunFact]]:
+    """逐筆比對（只在計數不等時做）：`(看板漏的, 看板多的, 看板之後的變動數, 之後未入板的非綠)`。
     看板開始取清單之後才變動的 run 不算不一致。"""
     runs = population.list_runs(run)
     live = {f.id: f for f in runs}
@@ -84,7 +86,8 @@ def _diff(board: Board, run: Runner) -> tuple[list[int], list[int], int]:
     extra = [i.run.id for i in board.items
              if i.run.status == "completed" and i.run.id not in nongreen
              and (i.run.id not in live or live[i.run.id].updated_at <= cutoff)]
-    return missing, sorted(extra), sum(1 for f in runs if f.updated_at > cutoff)
+    unlisted = [live[i] for i in sorted(nongreen - have) if live[i].updated_at > cutoff]
+    return missing, sorted(extra), sum(1 for f in runs if f.updated_at > cutoff), unlisted
 
 
 def _sample(board: Board, run: Runner) -> tuple[list[int], list[int]]:
@@ -117,13 +120,18 @@ def _compare(board: Board, run: Runner, now: datetime) -> tuple[int, str]:
     stale = f" stale={age:.1f}h" if age > STALE_HOURS else ""
     detail = ""
     if bad:
-        missing, extra, newer = _diff(board, run)
+        missing, extra, newer, unlisted = _diff(board, run)
         if missing or extra:
             return 1, (f"CI_BOARD_CHECK=mismatch missing={_ids(missing)} extra={_ids(extra)} "
                        f"counts={';'.join(bad)}{stale}")
         if not newer:
             return 3, f"CI_BOARD_CHECK=unknown reason=GitHub 計數與清單互相矛盾：{';'.join(bad)}"
         detail = f" newer={newer}"
+        if unlisted:
+            detail += f" unlisted={_ids([f.id for f in unlisted])}"
+            grace = timedelta(minutes=UNLISTED_GRACE_MIN)
+            if any(now - f.updated_at > grace for f in unlisted):
+                return 1, f"CI_BOARD_CHECK=mismatch{detail}{stale}"
     if not bad:
         missing, extra = _sample(board, run)
         if missing or extra:
@@ -311,6 +319,9 @@ def brief_line(*, now: float | None = None) -> str:
     built = parse_ts(cache.get("generated_at"))
     if built is not None and now - built.timestamp() > STALE_HOURS * 3600:
         notes.append(f"⚠️ 看板已過期 {(now - built.timestamp()) / 3600:.0f} 小時（守護可能停擺）")
+    if " unlisted=" in str(cache.get("check")):  # 看板之後另有非綠：清單上的數字不算現況
+        line = str(line).replace("CI_BOARD=ok ", "CI_BOARD=unknown ", 1)
+        notes.append(f"⚠️ 看板之後另有非綠未入板（守護可能停擺）：{cache.get('check')}")
     if cache.get("rc") == 1 and "missing=" in str(cache.get("check")):
         notes.append(f"⚠️ 獨立對帳不符：{cache.get('check')}")
     elif cache.get("rc") == 3:
