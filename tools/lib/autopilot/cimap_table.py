@@ -63,6 +63,8 @@ EXECUTORS: dict[tuple[str, str], tuple[str, ...]] = {
     ("autoclaude-ci", "claude-md-budget"): ("pp:autoclaude",),
     ("autoclaude-ci", "equivalence"): ("pp:autoclaude",),
     ("autoclaude-ci", "pg-contract"): ("pp:autoclaude",),
+    # 同機 A/B 效能閘：推送前本機正在滿載跑全套，量到的比值不可用；只認獨占的雲端 runner
+    ("autoclaude-ci", "perf-baseline-nightly"): ("none:cloud_probe",),
     ("macos-compat-ci", "macos-smoke"): (*_SMOKE, "none:macos_host_absent"),
     ("macos-compat-ci", "macos-unittests"): ("pp:rootinfra", "none:macos_host_absent"),
     # census 只彙總各片紀錄（shard_census.py，與 OS 無關），由 pp:rootinfra 的全集負責
