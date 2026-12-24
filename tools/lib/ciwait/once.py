@@ -39,6 +39,7 @@ from .core import (
     latest_per_workflow,
     query_runs,
     run_tokens,
+    watched,
     write_failures,
 )
 from .ghio import Runner, default_runner, gh_read, parse_ts
@@ -106,9 +107,7 @@ def _commit_entries(opts: OnceOptions, run: Runner) -> tuple[dict[str, tuple[dic
     runs, err, _fatal = query_runs(opts.sha, run)
     if runs is None:
         return {}, "query_failed", err
-    cur = latest_per_workflow(runs)
-    if opts.workflows:
-        cur = {n: r for n, r in cur.items() if n in opts.workflows}
+    cur = watched(runs, opts.workflows)
     if not cur:
         return {}, "no_runs", "查不到任何 run（這個提交沒有觸發 workflow、SHA 不對、或 gh 未登入）"
     return {n: (r, _state(r)) for n, r in cur.items()}, "", ""

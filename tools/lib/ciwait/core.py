@@ -46,6 +46,7 @@ from .capacity import (  # noqa: F401  # 舊介面（測試與外部引用）沿
     queue_job,
 )
 from .ghio import CALL_TIMEOUT_SEC, Runner, default_runner, run_key  # noqa: F401
+from .model import SELF_WORKFLOWS
 
 EXIT_PASS, EXIT_FAIL, EXIT_TIMEOUT, EXIT_NO_RUNS = 0, 1, 2, 3
 VERDICTS = {EXIT_PASS: "pass", EXIT_FAIL: "fail", EXIT_TIMEOUT: "timeout", EXIT_NO_RUNS: "no-runs"}
@@ -101,6 +102,14 @@ def query_runs(sha: str, run: Runner) -> tuple[list[dict] | None, str, bool]:
     if not isinstance(data, list):
         return None, f"gh 輸出不是陣列：{out[:120]!r}", False
     return [d for d in data if isinstance(d, dict) and d.get("headSha") == sha], "", False
+
+
+def watched(runs: list[dict], asked: Iterable[str]) -> dict[str, dict]:
+    """要等的 workflow → 最新一筆。看板守護與接力不算（除非點名）：接力會睡到下一趟才結束，
+    算進去就永遠「還沒跑完」（2026-12-25 推送後等到逾時，macOS 沒人重跑）。"""
+    names = set(asked)
+    return {n: r for n, r in latest_per_workflow(runs).items()
+            if (n in names if names else n not in SELF_WORKFLOWS)}
 
 
 def latest_per_workflow(runs: list[dict]) -> dict[str, dict]:
@@ -228,9 +237,7 @@ def wait(opts: Options, *, run: Runner = default_runner,
         elapsed = now() - start
         listed: dict[str, dict] = {}
         if runs is not None:
-            listed = latest_per_workflow(runs)
-            if opts.workflows:
-                listed = {n: r for n, r in listed.items() if n in opts.workflows}
+            listed = watched(runs, opts.workflows)
             if gone := _vanished(seen, listed):
                 runs, err = None, f"清單不完整，看過的 workflow 沒列出：{'、'.join(gone)}"
         if runs is None:

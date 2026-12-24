@@ -10,6 +10,8 @@ NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
             "action_required", "neutral", "stale")
 #: 預跑暫存分支前綴（等待端＝第一線、看板守護＝後備）。
 PREFLIGHT_PREFIX = "ci-preflight/"
+#: 看板守護與接力；舊版重跑＝舊機制復活，所以取到證據前不重跑；等待推送的 CI 時也不算。
+SELF_WORKFLOWS = frozenset({"ci-red-guard", "ci-red-relay"})
 #: 刻意造紅的驗收分支：不重跑、不算重複發生、不派修，分支收掉即封存。
 E2E_PREFIX = "ci-e2e/"
 #: 紅燈探針 workflow：紅一律是刻意造的（含在 main 手動派的），不派修。

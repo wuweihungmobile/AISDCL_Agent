@@ -99,6 +99,13 @@ class ExitCodeTest(unittest.TestCase):
         self.assertEqual(w.wait(), core.EXIT_FAIL)
         self.assertIn("gh run view 1 --log-failed", w.lines[-2])
 
+    def test_the_board_guard_and_its_sleeping_relay_are_not_waited_for(self):
+        """接力睡到下一趟才結束；算進去就等到逾時，真紅也沒人處理（2026-12-25 推送後實況）。"""
+        relay = r("ci-red-relay", "in_progress", None, rid=9)
+        w = _World([[r("a"), r("ci-red-guard", conclusion="failure", rid=8), relay]])
+        self.assertEqual(w.wait(grace_min=1), core.EXIT_PASS)
+        self.assertEqual(sorted(core.watched([r("a"), relay], ["ci-red-relay"])), ["ci-red-relay"])
+
     def test_waits_while_pending_then_passes(self):
         """前幾輪還有 in_progress ⇒ 繼續等、每輪睡 interval，最終全過回 0；每輪都印心跳。"""
         w = _World([[r("a", "in_progress", None)], [r("a", "in_progress", None)], [r("a")]])

@@ -10,7 +10,17 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from .model import E2E_PREFIX, PREFLIGHT_PREFIX, TERMINAL, Evidence, Item, Policy, RunFact, State
+from .model import (
+    E2E_PREFIX,
+    PREFLIGHT_PREFIX,
+    SELF_WORKFLOWS,
+    TERMINAL,
+    Evidence,
+    Item,
+    Policy,
+    RunFact,
+    State,
+)
 
 GUARD, MASTER, HELMSMAN = "guard", "master", "helmsman"
 #: 重跑舊碼就可能轉綠的成因：退避重試，不派修。
@@ -25,8 +35,6 @@ RECHECK = timedelta(minutes=15)
 MAX_RERUNS = 3
 #: 同一 attempt 的重跑被 GitHub 拒絕這麼多次就不再試（歸群派修）。
 MAX_REJECTS = 3
-#: 守護自己的兩支 workflow；舊版重跑＝舊機制復活，所以取到證據前也不重跑。
-SELF_WORKFLOWS = frozenset({"ci-red-guard", "ci-red-relay"})
 #: 預跑分支的紅先留給等待端（它 15 分重跑／改派）；守護過這段時間沒人動才接手。
 PREFLIGHT_GRACE = timedelta(minutes=30)
 
