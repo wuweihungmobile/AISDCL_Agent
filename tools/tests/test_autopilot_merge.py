@@ -2033,7 +2033,7 @@ class PrecheckMergeE2ETest(unittest.TestCase):
     def test_the_longest_unit_is_dispatched_first(self) -> None:
         # 排到最後的長單位會單獨拖長牆鐘（2026-12-24 快檢實跑 25 分）
         units = precheck._units(_REPO, dict(os.environ),
-                                ["test_worktree_paths", "test_check_hooks_liveness"])
+                                ["test_bash32_compat", "test_selfimproving_fourq_gate"])
         seed = json.loads((_REPO / "tools/lib/parallel_timing_seed.json").read_text("utf-8"))
         costs = [seed.get(u, float("inf")) for u in units]
         self.assertEqual(costs, sorted(costs, reverse=True), units)
