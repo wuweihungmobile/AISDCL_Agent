@@ -491,7 +491,7 @@ class NewerPushWindowTest(unittest.TestCase):
     def test_later_runs_cannot_push_the_newer_commit_out_of_the_list(self):
         """看板一天數十支 run 都在 main 上；只看最新 50 筆，就看不到取消當時那筆較新的推送。"""
         rows = [{"databaseId": n, "headSha": "b" * 40, "createdAt": "2026-12-25T03:00:00Z"}
-                for n in range(60)]
+                for n in range(150)]  # 多於一次查詢的筆數上限
         rows.append({"databaseId": 99, "headSha": "c" * 40, "createdAt": "2026-12-24T10:05:00Z"})
 
         def gh(argv):

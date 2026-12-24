@@ -104,7 +104,11 @@ class ExitCodeTest(unittest.TestCase):
         relay = r("ci-red-relay", "in_progress", None, rid=9)
         w = _World([[r("a"), r("ci-red-guard", conclusion="failure", rid=8), relay]])
         self.assertEqual(w.wait(grace_min=1), core.EXIT_PASS)
-        self.assertTrue(any("ci-red-guard" in ln for ln in w.lines), "不擋，但推送的人要當場看到")
+        note = next(ln for ln in w.lines if "看板自己的工作有紅" in ln)
+        self.assertIn("ci-red-guard", note, "不擋，但推送的人要當場看到")
+        self.assertNotIn("ci-red-relay", note, "還在睡的接力不是紅")
+        self.assertEqual(core.board_reds([r("ci-red-guard", conclusion="failure")], ["ci-red-guard"]),
+                         "", "點名在等的已在主清單，不重複列")
         self.assertEqual(sorted(core.watched([r("a"), relay], ["ci-red-relay"])), ["ci-red-relay"])
         self.assertEqual(run_once_with(_World([[r("a"), relay]]).run)[0], core.EXIT_PASS)
         named = run_once_with(_World([[r("a"), relay]]).run, workflows=("a", "ci-red-relay"))
