@@ -74,15 +74,18 @@ def _chronic(members: list[Item]) -> set[int]:
 def settled_on_main(items: list[Item], runs: list[RunFact], meter: Meter, now: datetime) -> None:
     """重複發生的群（`repeated`）：群內最新一筆紅之後，main 上同 workflow 的綠含全部紅 job ⇒ 解除
     （就地更新成 `never_landed`）。沒有這個出口，它們拿不到修復證明、會永遠 FIXING。
-    一再復發者（`_chronic`）不走這個出口，只收 `rooted`。"""
+    一再復發者（`_chronic`）與判過 `rooted` 又紅者不走這個出口，只收 `rooted`。"""
     jobs: dict[int, set[str]] = {}
     for index, item in enumerate(items):
         ev = item.evidence
         if item.state in TERMINAL or not ev.repeated:
             continue
         members = [i for i in items if i.evidence.group == ev.group and _real(i)]
-        if item.run.id in _chronic(members):
-            items[index] = replace(item, reason=f"同一成因一再復發：{ONLY_ROOTED}")
+        judged = any(m.evidence.verdict == "rooted" or m.evidence.verdict_at
+                     or m.evidence.recurred for m in members)
+        if judged or item.run.id in _chronic(members):
+            again = "判過根治又紅" if judged else "同一成因一再復發"
+            items[index] = replace(item, reason=f"{again}：{ONLY_ROOTED}")
             continue
         if not ev.failed_jobs:
             continue

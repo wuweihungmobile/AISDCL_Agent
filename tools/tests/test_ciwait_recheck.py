@@ -612,6 +612,30 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
         self.assertIn(ONLY_ROOTED, notes[0])
         self.assertIn(f"--board-verdict {number} rooted --proof", notes[0])
 
+    def test_a_group_judged_rooted_and_red_again_only_takes_rooted(self):
+        """QA 取捨 a②：判過根治又紅（14 天窗外、未滿 3 支），main 綠不得再自動收。"""
+        hub = self.test_two_commits_seen_in_the_same_tick_are_not_archived()
+        reds = [self.pre(n, 0)["head_sha"] for n in (1, 2, 3)]
+        hub.line = [*reds, "c" * 40]
+        hub.rows.insert(0, green(rid=60, sha="c" * 40, age_h=-10))
+        hub.rooted("c" * 40, at(11))
+        for k in (12, 13):
+            go(hub, now=at(k))
+        self.assertEqual({i.state for i in items(hub).values()}, {State.ARCHIVED})
+        hub.rows.insert(0, self.pre(3, -480))
+        hub.rows.insert(0, green(rid=61, sha="c" * 40, age_h=-482))
+        for k in (483, 484, 485):
+            go(hub, now=at(k))
+        got = items(hub)[3]
+        self.assertEqual(got.state, State.FIXING, got.reason)
+        self.assertIn(ONLY_ROOTED, got.reason)
+        self.assertEqual(hub.defects()[0]["state"], "OPEN")
+        self.assertEqual(len(self.exit_notes(hub)), 1, self.exit_notes(hub))
+        hub.rooted("c" * 40, at(486))
+        for k in (487, 488):
+            go(hub, now=at(k))
+        self.assertEqual(items(hub)[3].state, State.ARCHIVED, items(hub)[3].reason)
+
     def test_a_third_commit_outside_the_window_still_settles(self):
         hub, _third = self.daily(24 * 15)
         self.assertEqual(items(hub)[3].state, State.ARCHIVED, items(hub)[3].reason)
