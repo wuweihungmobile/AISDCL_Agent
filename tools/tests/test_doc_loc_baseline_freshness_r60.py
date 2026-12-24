@@ -52,6 +52,7 @@ from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
+from unittest import mock  # 模組層：模擬 win32 期間首次匯入會拉 asyncio 找 _overlapped
 
 _TESTS_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _TESTS_DIR.parents[1]
@@ -7261,8 +7262,6 @@ class TestNightlyAgeClockOnRerun(unittest.TestCase):
     """重跑的舊提交以提交時間判 nightly 錨齡（生產路徑，不注入 now）。"""
 
     def test_a_rerun_judges_nightly_age_at_head_commit_time(self) -> None:
-        from unittest import mock  # noqa: PLC0415
-
         fields = {"nightly-red": "none", _NIGHTLY_RUN_FIELD: "30803941764",
                   _NIGHTLY_CHECKED_FIELD: "2020-01-01T00:00:00+00:00"}
         for attempt, stale in (("1", True), ("2", False)):

@@ -2396,6 +2396,19 @@ class TestSecOsTasks(RunTestCase):
         self.assertIsNone(si_git.resolve_git({"PATH": os.pathsep.join(segs[:2])}))
         os.chdir(plain.parent)
 
+    def test_each_shared_ancestor_is_resolved_once_per_call(self):
+        # 每起一次 git 都過這裡：段數×層數×判準數地重複解析，讓 Windows CI 分片慢一倍而逾時
+        base = fx.new_dir("sharedbins")
+        env, real, seen = {"PATH": os.pathsep.join(str(base / f"b{i}") for i in range(30))}, \
+            Path.resolve, []
+        with mock.patch.object(Path, "resolve", lambda p, *a, **k: (seen.append(p),
+                                                                    real(p, *a, **k))[1]):
+            for call in (lambda: si_git.env_for_git(env, "read"), lambda: si_git.resolve_git(env)):
+                seen.clear()
+                call()
+                self.assertEqual(sum(p == base for p in seen), 1)
+                self.assertLess(len(seen), 30 + len(base.parents) + 6)
+
 
 # ==================== 遠端核對、設定、內容約束（真 git、本機 bare）
 def secret_samples() -> dict[str, str]:

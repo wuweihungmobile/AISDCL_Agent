@@ -158,9 +158,7 @@ def env_for_git(parent, profile: str, *, platform: str | None = None,
         cwd = Path.cwd().resolve()
     except OSError:
         cwd = None
-    bases = [cwd] if cwd is not None and cwd.parent != cwd else []
-    out["PATH"] = os.pathsep.join(
-        s for s in safe_path({"PATH": path_value}).split(os.pathsep) if s and not _under(s, bases))
+    out["PATH"] = safe_path({"PATH": path_value}, cwd)
     out.update(_bridge_safe_directory(parent, profile, repo, win))
     out.update(ENV_FIXED)
     out.update(_PROFILE_FIXED[profile])
@@ -383,26 +381,34 @@ def PIN_ARGS(repo: Path, pins=None) -> list[str]:  # noqa: N802  # 規格名稱
     return out
 
 
-def _under(d: str, bases) -> bool:
-    """`d` 本身或其字面路徑的任一上層，解析後落在 `bases` 內（解析失敗亦算）＝真。逐層看、
-    不只看終點：repo 內的 `.venv` 常是指到 repo 外的連結，而改得了 repo 的人改得了它的指向。"""
-    p = Path(d)
-    try:
-        return any(q.resolve().is_relative_to(b) for b in bases for q in (p, *p.parents))
-    except OSError:
-        return True
+def _under(q: Path, bases, seen: dict[Path, bool]) -> bool:
+    """`q` 本身或其字面路徑的任一上層，解析後落在 `bases` 內（解析失敗亦算）＝真。逐層看、
+    不只看終點：repo 內的 `.venv` 常是指到 repo 外的連結，而改得了 repo 的人改得了它的指向。
+    `seen` 只活一次呼叫（指向會變，不跨呼叫）：共用的上層只解析一次，否則每次起 git 都重付。"""
+    if q not in seen:
+        try:
+            real = q.resolve()
+            seen[q] = (any(real.is_relative_to(b) for b in bases)
+                       or (q.parent != q and _under(q.parent, bases, seen)))
+        except OSError:
+            seen[q] = True
+    return seen[q]
 
 
-def safe_path(env=None) -> str:
-    """`PATH` 去掉 repo 與虛擬環境之下的目錄（審查 F-10／F-16：那裡的 `git` 是被攻擊面）。"""
+def safe_path(env=None, cwd: Path | None = None) -> str:
+    """`PATH` 去掉 repo 與虛擬環境之下的目錄（審查 F-10／F-16：那裡的 `git` 是被攻擊面）；
+    給了 `cwd`（已解析，磁碟根除外）時連它之下的段也去掉。"""
     env = os.environ if env is None else env
     repo = Path(__file__).resolve().parents[3]
     # `sys.prefix`（venv 根、pyenv 版本目錄）目前使用者可寫才排除（E-21 ③）：防有人放假 `git`，
     # 不可寫的系統前綴（POSIX `/usr`）放不進東西、排除它會讓 `/usr/bin/git` 找不到
     prefix = Path(sys.prefix).resolve()
     banned = [repo, prefix] if os.access(prefix, os.W_OK) else [repo]
-    return os.pathsep.join(
-        d for d in (env.get("PATH") or "").split(os.pathsep) if d and not _under(d, banned))
+    if cwd is not None and cwd.parent != cwd:
+        banned.append(cwd)
+    seen: dict[Path, bool] = {}
+    return os.pathsep.join(d for d in (env.get("PATH") or "").split(os.pathsep)
+                           if d and not _under(Path(d), banned, seen))
 
 
 def resolve_git(env=None) -> str | None:
@@ -416,10 +422,7 @@ def resolve_git(env=None) -> str | None:
         cwd = Path.cwd().resolve()
     except OSError:
         return None
-    bases = [cwd] if cwd.parent != cwd else []
-    for d in safe_path(env).split(os.pathsep):
-        if d and _under(d, bases):
-            continue
+    for d in safe_path(env, cwd).split(os.pathsep):
         for ext in exts:
             cand = Path(d) / f"git{ext}"
             if cand.is_file() and (sys.platform.startswith("win") or os.access(cand, os.X_OK)):

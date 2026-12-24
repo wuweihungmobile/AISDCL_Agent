@@ -197,5 +197,7 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_ciwait_quota.py 265→359
 - test_ciwait_recheck.py 577→961
 - test_ciwait_tick.py 751→752
+- test_doc_loc_baseline_freshness_r60.py 7281→7280
+- test_selfimproving_p7_push.py 4756→4769
 
-逐檔差合計 +652；淨額 221045→221697，全額歸主軌，名冊 R214 列 92533→93185。
+逐檔差合計 +664；淨額 221045→221709，全額歸主軌，名冊 R214 列 92533→93197。
