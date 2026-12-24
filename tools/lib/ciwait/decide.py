@@ -140,7 +140,8 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
         if ev.collected:
             if ev.fix:
                 return item(State.FIXED, "", "", f"重跑仍紅，{ev.fix.sha[:12]} 起轉綠", None)
-            return fixing("timeout" if ev.category == "timeout" else "重跑仍紅，沒有修復證明")
+            why = f"證明不了修好了：{ev.fix_gap}" if ev.fix_gap else "重跑仍紅，沒有修復證明"
+            return fixing("timeout" if ev.category == "timeout" else why)
     else:
         if run.conclusion == "skipped" and ev.fix:
             return item(State.FIXED, "", "", f"同 job 自 {ev.fix.sha[:12]} 起真的跑綠", None)

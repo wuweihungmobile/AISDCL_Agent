@@ -338,6 +338,27 @@ class PushGateTest(unittest.TestCase):
                                                  gate_fn=lambda *_a: self.fail("非 main 不判"))
         self.assertEqual((verdict, len(pushed)), ("ok", 1))
 
+    def test_a_preflight_only_buys_a_second_look(self) -> None:
+        """AC-CI-54g：推送端補跑預跑後要再問守衛；預跑沒綠、或綠了守衛仍擋，都不推。"""
+        from lib.autopilot import cipreflight, redgate
+
+        for state, answers, want, asked in (("green", [1, 0], "ok", 2), ("green", [1, 1], "red", 2),
+                                            ("green", [1, 3], "red", 2), ("red", [1, 0], "red", 1),
+                                            ("green", [3, 0], "red", 1)):
+            r, _ = _push_world(self)
+            r.commit({"code.py": "x = 1\n"}, "work")
+            left, ran = list(answers), []
+
+            def preflight(*a, _s=state, _ran=ran, **kw):
+                _ran.append(kw["must"])
+                return cipreflight.PreflightResult(_s)
+            with mock.patch.object(redgate, "push_fix_targets", return_value=("a.yml",)):
+                (verdict, line), pushed, _ = self._push(
+                    r, gate_fn=lambda *_a, _l=left: _l.pop(0), preflight_fn=preflight)
+            self.assertEqual((verdict, bool(pushed)), (want, want == "ok"), (state, answers, line))
+            self.assertEqual(len(answers) - len(left), asked, (state, answers))
+            self.assertEqual(ran, [("a.yml",)] if answers[0] == 1 else [], "判不出不是修紅能解的")
+
     def test_the_default_push_gate_is_the_real_one(self) -> None:
         """不給縫時真的起 `ci_wait --red-gate push`；問不到 GitHub 就不推。"""
         r, _ = _push_world(self)

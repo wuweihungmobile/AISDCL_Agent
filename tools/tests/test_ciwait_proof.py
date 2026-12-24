@@ -298,6 +298,7 @@ class TestYoungRedLeavesThroughAVerdict(unittest.TestCase):
             now = TICK_NOW + timedelta(hours=hours)
             return gate.judge([i.run for i in items(hub).values()], B.load(hub), now)
         self.assertIs(items(hub)[1].state, State.FIXING)
+        self.assertIn("run 50 同 job 綠，但", items(hub)[1].reason, "看板上也看得到缺什麼")
         got = judge(6)
         self.assertEqual(got.rc, 1)
         self.assertIn("run 50 同 job 綠", got.blocked[0].missing)
