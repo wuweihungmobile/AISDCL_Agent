@@ -251,7 +251,6 @@ class TestBriefAndGate(_Env):
         calls = []
         self.patch(stopgate.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
         self.patch(stopgate, "may_spawn", lambda: True)
-        self.patch(L.localfacts, "collect", lambda _root, _now: [])
         return calls
 
     def test_an_expired_cache_pushes_once_then_only_speaks(self):

@@ -15,10 +15,11 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import actuate, gate, localfacts, population, repair, stopgate
+from . import actuate, gate, population, repair, stopgate
 from . import board as board_mod
 from .backlog import (  # noqa: F401 — SCOPE／source_of 是本模組對外座標
     BY,
@@ -44,7 +45,6 @@ from .stopgate import (  # noqa: F401 — 收工關住 `stopgate`；舊名是 ho
 
 #: 看板清單時間之後的非綠超過這麼久還沒入板＝守護停擺（觸發到寫完一趟含取證在此之內）。
 UNLISTED_GRACE_MIN = 30
-_TOOLS = Path(__file__).resolve().parents[2]
 WOKE_FILE = "ci_board_woke.json"
 #: 收工推回與簡報至多列幾筆。
 SHOWN = 5
@@ -123,8 +123,10 @@ def _compare(board: Board, run: Runner, now: datetime) -> tuple[int, str]:
                f"{f' hidden={masked}' if masked else ''}{detail}")
 
 
-def check(run: Runner, now: datetime) -> tuple[int, str]:
-    """rc 0 一致｜1 不一致或看板過期｜3 讀不到／不可信。對帳與守衛判決（`gate.judge`）都寫快取。"""
+def check(run: Runner, now: datetime,
+          facts: Callable[[], list[str]] = list) -> tuple[int, str]:
+    """rc 0 一致｜1 不一致或看板過期｜3 讀不到／不可信。對帳與守衛判決（`gate.judge`）都寫快取。
+    `facts`＝修正卡在本機哪一步（`localfacts.collect`；CLI 給，測試與雲端不查）。"""
     board = None
     try:
         board = board_mod.load(run)
@@ -151,8 +153,7 @@ def check(run: Runner, now: datetime) -> tuple[int, str]:
     if got.rc == gate.UNKNOWN:  # 這次判不出：上次還擋著的不能因此消失
         last = stopgate.read_json(CACHE_FILE).get("red_gate")
         work = list(last.get("work") or []) if isinstance(last, dict) else []
-    facts = localfacts.collect(_TOOLS.parent, now) if stopgate.may_spawn() else []
-    stopgate.write_cache(at=now.timestamp(), rc=rc, check=line, facts=facts, red_gate={
+    stopgate.write_cache(at=now.timestamp(), rc=rc, check=line, facts=facts(), red_gate={
         "rc": got.rc, "reason": got.reason, "line": got.line(), "work": work}, **seen)
     return rc, line
 

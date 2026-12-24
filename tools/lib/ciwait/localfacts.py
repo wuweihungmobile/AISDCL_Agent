@@ -6,6 +6,9 @@ WHY：看板只看得到 GitHub，分不出「沒人修」和「修好還沒推�
 
 from __future__ import annotations
 
+import contextlib
+import json
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -42,20 +45,31 @@ def unmerged(root: Path, now: datetime, trace: list[dict]) -> list[str]:
     return out
 
 
-def dispatcher(root: Path, now: datetime) -> str:
-    """派修排程在不在；缺席＝沒有人會自動來修。"""
-    from lib.openitems import schedcache  # noqa: PLC0415 — 只有背景對帳會用到
+def merge_trace() -> list[dict]:
+    """合入管線的痕跡檔（`~/.autosdd/autopilot/merge.jsonl`；只讀資料檔，不 import 那個套件）。"""
+    home = os.environ.get("AUTOSDD_AUTOPILOT_HOME", "").strip()
+    path = (Path(home) if home else Path.home() / ".autosdd") / "autopilot" / "merge.jsonl"
+    rows = []
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            with contextlib.suppress(ValueError):
+                rows.append(json.loads(line))
+    except OSError:
+        return []
+    return [r for r in rows if isinstance(r, dict)]
 
-    rc, line = repair.schedule("status", schedcache.select_backend(), root, now)
+
+def dispatcher(root: Path, now: datetime, backend: object) -> str:
+    """派修排程在不在；缺席＝沒有人會自動來修。"""
+    rc, line = repair.schedule("status", backend, root, now)
     return "" if rc == 0 else f"派修排程不在（{line}）；安裝：ci_wait.py --board-dispatch-install"
 
 
-def collect(root: Path, now: datetime) -> list[str]:
-    from lib.autopilot import outcome  # noqa: PLC0415
-
-    found = [unpushed(root, now), *unmerged(root, now, outcome.read_trace(None))]
+def collect(root: Path, now: datetime, backend: object) -> list[str]:
+    """`backend`＝本機排程後端（由 CLI 給）。"""
+    found = [unpushed(root, now), *unmerged(root, now, merge_trace())]
     try:
-        found.append(dispatcher(root, now))
+        found.append(dispatcher(root, now, backend))
     except Exception as exc:  # noqa: BLE001 — 排程器各平台例外不一；查不到要說，不得讓對帳整支失敗
         found.append(f"派修排程查不到：{type(exc).__name__}")
     return [x for x in found if x]

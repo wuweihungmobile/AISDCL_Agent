@@ -128,7 +128,12 @@ def _board(ns: argparse.Namespace) -> int | None:
         return tick.tick(run=run, now=now, dry_run=ns.dry_run, budget=ns.budget,
                          trigger_at=os.environ.get("CI_GUARD_TRIGGER_AT", ""))
     if ns.board_check:
-        rc, line = local.check(run, now)
+        from lib.ciwait import localfacts, stopgate  # noqa: PLC0415
+        from lib.openitems import schedcache  # noqa: PLC0415
+
+        rc, line = local.check(run, now, (lambda: localfacts.collect(
+            Path(__file__).resolve().parents[1], now, schedcache.select_backend()))
+            if stopgate.may_spawn() else list)
     elif ns.board_yield:
         rc, line = tick.yield_runners(run=run, dry_run=ns.dry_run)
     elif ns.board_retire:

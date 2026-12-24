@@ -339,15 +339,26 @@ class PushGateTest(unittest.TestCase):
         self.assertEqual((verdict, len(pushed)), ("ok", 1))
 
     def test_the_default_push_gate_is_the_real_one(self) -> None:
-        """不給縫時真的呼叫 `ciwait.gate`；它說判不出就不推。"""
-        from lib.ciwait import gate
-
+        """不給縫時真的起 `ci_wait --red-gate push`；問不到 GitHub 就不推。"""
         r, _ = _push_world(self)
         r.commit({"code.py": "x = 1\n"}, "work")
-        with mock.patch.object(gate.ghio, "default_runner", lambda _argv: (1, "", "HTTP 502")):
-            (verdict, line), pushed, _ = self._push(r, gate_fn=None, emit=lambda _s: None)
+        said: list[str] = []
+        with mock.patch.dict(os.environ, {"GH_REPO": "autosdd-no-such-owner/none", "GH_TOKEN": "x",
+                                          "GH_HOST": "invalid.example"}):
+            (verdict, line), pushed, _ = self._push(r, gate_fn=None, emit=said.append)
         self.assertEqual((verdict, pushed), ("red", []))
         self.assertIn("gate_rc=3", line)
+        self.assertTrue(any(s.startswith("CI_RED_GATE=unknown at=push") for s in said), said)
+
+    def test_a_gate_that_cannot_start_or_answers_nonsense_is_unknown(self) -> None:
+        from lib.autopilot import redgate
+
+        for effect, want in ((OSError("x"), 3), (subprocess.TimeoutExpired("x", 1), 3),
+                             ([mock.Mock(stdout="", stderr="", returncode=2)], 3),
+                             ([mock.Mock(stdout="", stderr="", returncode=1)], 1),
+                             ([mock.Mock(stdout="", stderr="", returncode=0)], 0)):
+            with mock.patch.object(redgate.subprocess, "run", side_effect=effect):
+                self.assertEqual(redgate.ask("push", Path("."), "t", lambda _s: None), want)
 
     def test_prefix_none_when_tail_not_ledger(self) -> None:
         """AC-G1-02d（MU-G1-5）：尾端提交不是純帳本提交 ⇒ prefix=none、不推任何一點。"""
