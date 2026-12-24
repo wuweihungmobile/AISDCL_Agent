@@ -249,6 +249,12 @@ class Sandbox:
         root = reserve_home(sid).resolve()
         sb = cls(root=root, sid=sid)
         (root / ".claude").mkdir()
+        # 收工關的看板快取：給一份「剛對過帳、全部有理由」的，案例才驗得到自己那支守衛；
+        # 沙盒不打真 GitHub，沒有這份快取時守衛會（正確地）說判不出而推回
+        board = root / RESIDENCE_DIRS["AUTOSDD_TRACE_DIR"] / "ci_board_cache.json"
+        board.parent.mkdir(exist_ok=True)
+        board.write_text(json.dumps({"at": time.time() + 6 * 3600, "rc": 0, "check": "sandbox",
+                                     "red_gate": {"rc": 0, "work": []}}), encoding="utf-8")
         _git(["init", "-q"], root)
         write_excludes(root)
         _git(["config", "user.email", "rv@example.invalid"], root)

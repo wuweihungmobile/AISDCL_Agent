@@ -36,7 +36,7 @@ sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
 import _oi_ci_fake as ciw  # noqa: E402
-from _platform_helpers import hermetic_quota_env  # noqa: E402
+from _platform_helpers import clean_board, hermetic_quota_env  # noqa: E402
 
 from lib.openitems import ci_check, gate, ledger, params, verbs  # noqa: E402
 from lib.selfimproving import sched  # noqa: E402
@@ -375,6 +375,7 @@ class HookProcessTest(_Env):
         self.addCleanup(shutil.rmtree, self.tree, True)
         (self.tree / ".claude").mkdir()
         shutil.copytree(base / ".claude" / "hooks", self.tree / ".claude" / "hooks")
+        clean_board(self.root / "_trace")
         self.link = self.tree / "tools"
         _link(_REPO / "tools", self.link)
         self.addCleanup(_unlink, self.link)

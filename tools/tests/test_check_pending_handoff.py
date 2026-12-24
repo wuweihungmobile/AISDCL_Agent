@@ -18,6 +18,8 @@ from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 
+from _platform_helpers import clean_board
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _HOOK = _REPO_ROOT / ".claude" / "hooks" / "check_pending_handoff.py"
 
@@ -28,6 +30,7 @@ def _hermetic_project_dir(tmp: Path) -> Path:
     子行程若指向真 repo，輸出會隨本機 OIR 帳本狀態（人工清單滿、undriven）而變——測試不密閉。
     這裡給一個只含 params.json 副本與空帳本的 tmp 專案根，讓完成閘走真讀取路徑、但狀態確定。
     """
+    clean_board(tmp / "tr")
     root = tmp / "oir-root"
     params = root / "docs" / "06_quality" / "OpenItems_Protocol"
     params.mkdir(parents=True, exist_ok=True)

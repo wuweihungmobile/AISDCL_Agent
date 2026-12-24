@@ -56,7 +56,7 @@ def write_cache(**fields: object) -> None:
 
 def number(value: object) -> float:
     """快取欄位壞掉一律當 0（缺席），不讓型別錯誤被 hook 的 fail-open 吞掉。"""
-    return value if isinstance(value, int | float) else 0
+    return value if isinstance(value, (int, float)) else 0  # noqa: UP038 — hook 可能由 3.9 載入
 
 
 def may_spawn() -> bool:
@@ -106,7 +106,9 @@ def _findings(now: float, fresh_min: float) -> tuple[list[tuple[str, str]], list
     cache = read_json(CACHE_FILE)
     if not _usable(cache):
         why = "這台機器還沒有看板快取，或快取壞掉" if not cache.get("at") else "快取缺欄位"
-        return [("missing", f"{STALE_HEAD}缺席或壞掉（{why}；{refresh(now)}）")], []
+        known = ([f"看板與 GitHub 獨立對帳不符：{cache.get('check')}"] if cache.get("rc") == 1
+                 else [])
+        return [("missing", f"{STALE_HEAD}缺席或壞掉（{why}；{refresh(now)}）")], known
     unsure: list[tuple[str, str]] = []
     red, at = cache["red_gate"], number(cache.get("at"))
     if now - at > fresh_min * 60:

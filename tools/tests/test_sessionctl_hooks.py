@@ -22,6 +22,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
 from _bounded_wait import interpreter_startup_seconds  # noqa: E402
+from _platform_helpers import clean_board  # noqa: E402
 
 from lib.sessionctl import roster  # noqa: E402
 
@@ -465,6 +466,7 @@ class HookConvergeTest(unittest.TestCase):
         real = ROOT / ".claude" / "hooks" / "check_pending_handoff.py"
         self.assertTrue(real.is_file(), real)
         claim = {"last_assistant_message": "這件事待掌舵者決定。"}
+        clean_board(Path(env["AUTOSDD_TRACE_DIR"]))
 
         def both(extra: dict) -> list[dict]:
             outs = []
