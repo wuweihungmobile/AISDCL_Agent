@@ -212,7 +212,7 @@ def ci36_unattended_window_fixes_a_real_defect(ctx: CaseContext) -> None:
     issue = os.environ.get("AUTOSDD_RV_CI36_ISSUE", "")
     env_trace = os.environ.pop("AUTOSDD_TRACE_DIR", None)  # 派修排程與痕跡一律用正式位置
     try:
-        sys.path.insert(0, str(REPO / "tools" / "lib"))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
         import endurance_env  # noqa: PLC0415
 
         trace = endurance_env.trace_dir()
