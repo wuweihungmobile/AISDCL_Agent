@@ -85,6 +85,44 @@ ROUTINE_LOCAL_NEW_FILE = re.compile(
     r"docs/06_quality/SelfImproving_Proposals/_fourq/RUN-SI-[A-Za-z0-9_-]+\.md")
 
 
+#: E2E 入帳會快速重產的 PRD 對照表（OI-20261224-005）；與 `coverage_sources.TABLE_REL` 相等
+#: （測試文字鎖）。只有「逐字等於產物」的快速版不算髒，判定在 `realverify coverage --local-quick`。
+COVERAGE_TABLE = "docs/06_quality/PRD_E2E_Coverage_Table.md"
+
+
+def _coverage_verb(root: Path, verb: str) -> bool:
+    """跑本工具所在 repo 的 `realverify coverage <verb> --root <root>`；跑不起來＝False。"""
+    tool = Path(__file__).resolve().parents[2] / "realverify.py"
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(tool), "coverage", verb, "--root", str(root)], cwd=root,
+            capture_output=True, timeout=600, creationflags=_NOWIN)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
+def ff_past_quick_table(git: Git) -> bool:
+    """`merge --ff-only FETCH_HEAD`；本機快速版對照表擋在路上時先換回 HEAD 版。
+
+    ff 被拒＝原樣寫回；ff 成功後本機帳本若有正式表沒有的帳列，重產快速版。呼叫前提：
+    `dirty_lines` 為空（表若有改動，已驗明是產物原樣）。"""
+    table = Path(git.cwd) / COVERAGE_TABLE
+    quick = None
+    if (git("diff", "--quiet", "--", COVERAGE_TABLE).returncode != 0
+            and git("diff", "--quiet", "HEAD", "FETCH_HEAD", "--", COVERAGE_TABLE).returncode != 0):
+        quick = table.read_bytes()
+        official = git("show", f"HEAD:{COVERAGE_TABLE}").stdout
+        table.write_text(official, encoding="utf-8", newline="\n")
+    ok = git("merge", "--ff-only", "FETCH_HEAD").returncode == 0
+    if quick is not None:
+        if not ok:
+            table.write_bytes(quick)
+        else:
+            _coverage_verb(Path(git.cwd), "--resync-local")
+    return ok
+
+
 def dirty_lines(git: Git) -> list[str]:
     """`git status --porcelain` 扣掉例行寫入面（帳本 ` M`、巡邏答案檔 `??`）；空＝主樹乾淨。"""
     # 不用 `Git.out`：它 `.strip()` 會吃掉第一列開頭的空白（` M` 的 X 欄），列首欄位就錯位
@@ -93,13 +131,16 @@ def dirty_lines(git: Git) -> list[str]:
     if proc.returncode != 0:  # 讀不到狀態不得當乾淨（fail-closed）
         return [f"git status rc={proc.returncode}"]
     raw = proc.stdout
-    return [
+    left = [
         ln
         for ln in raw.splitlines()
         if ln.strip()
         and not (ln[:2] == " M" and ln[3:] in ROUTINE_LOCAL_LEDGERS)
         and not (ln[:2] == "??" and ROUTINE_LOCAL_NEW_FILE.fullmatch(ln[3:]))
     ]
+    if left == [f" M {COVERAGE_TABLE}"] and _coverage_verb(Path(git.cwd), "--local-quick"):
+        return []
+    return left
 
 
 CLONE_PREFIX = "autopilot-"

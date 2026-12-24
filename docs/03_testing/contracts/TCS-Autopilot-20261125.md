@@ -170,6 +170,7 @@
 | AC-G1-04a | `human_escape.honored()` 對族內每一成員三態（人＋OFF ⇒ True；`CLAUDECODE`＋OFF ⇒ False 且回出聲句；未設 ⇒ False 無句）；`AUTOSDD_SNAPSHOT_GATE_OFF` 在族內 | `CR::HumanEscapeTest::test_honored_three_states` |
 | AC-G1-04b | AST：族成員名稱的直接環境讀取（`os.environ`／`env.get`／`getenv` 帶該字串）只出現在 `human_escape.py` | `CR::HumanEscapeTest::test_family_reads_only_via_predicate` |
 | AC-G1-04c | `HUMAN_ONLY_ESCAPES` ⊇ {`AUTOSDD_NET_RATCHET_OFF`, `AUTOSDD_SNAPSHOT_GATE_OFF`}（只增不減） | `CR::HumanEscapeTest::test_family_only_grows` |
+| AC-MG-CT-01 | 主樹唯一髒列是快速重產的 PRD 對照表（逐字＝產物）⇒ 合入照走、正式表不被蓋掉、ff 被拒時原樣寫回；手改或已 stage ⇒ `dirty`；帶標記的表 `coverage --check` 不通過（APD §3.7；OI-20261224-005） | `test_autopilot_merge.py::CoverageQuickTableMergeTest`、`test_realverify_coverage_freshness.py::CoverageExpiryTest` |
 
 ### 2.4 詢問類別閘與推回（`HK`／`PH`／`CP`）
 

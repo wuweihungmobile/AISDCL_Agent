@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import os
 import shutil
 import subprocess
@@ -21,6 +22,8 @@ from unittest import mock
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
+from test_realverify_prd_coverage import _entry, _mini_root  # noqa: E402
+
 from lib.autopilot import (  # noqa: E402
     backend_leg,
     childenv,
@@ -32,6 +35,7 @@ from lib.autopilot import (  # noqa: E402
 )
 from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import merge as mg  # noqa: E402
+from lib.realverify import coverage, coverage_sources, ledger  # noqa: E402
 
 LEDGER = "docs/06_quality/AutoSDD_Defect_Log.md"
 _GIT_ENV = {
@@ -1009,6 +1013,99 @@ class MainRootAndRoutineLedgerTest(unittest.TestCase):
         res, _ = w.run()
         self.assertEqual(res.verdict, "ok", res)
         self.assertEqual((w.main / SI_LEDGER).read_text(encoding="utf-8"), '{"seq":1}\n{"seq":2}\n')
+
+
+class CoverageQuickTableMergeTest(unittest.TestCase):
+    """OI-20261224-005：E2E 入帳後的快速重產表（帶「未套用」）不擋合入；人手改動照舊拒絕。
+
+    受測：`tools/lib/autopilot/carrier.py` 的 `dirty_lines`／`ff_past_quick_table`＋真
+    `tools/realverify.py coverage`。
+    表與帳列一律由產品寫入（`ledger.append_row`），不手搓。"""
+
+    TABLE = coverage_sources.TABLE_REL.as_posix()
+    RV = "docs/06_quality/RealVerify_Result_Ledger.md"
+
+    def _world(self) -> World:
+        w = World(self)
+        _mini_root(w.main, [_entry("X1", ["RV-A"])], {"RV-A": {"refs": []}})
+        _git(w.main, "config", "core.autocrlf", "false")
+        coverage.write(w.main)
+        _git(w.main, "add", "-A")
+        _git(w.main, "commit", "-q", "-m", "official table")
+        return w
+
+    def _read(self, root: Path) -> str:
+        return (root / self.TABLE).read_text(encoding="utf-8")
+
+    def _run_case(self, root: Path) -> None:
+        ledger.append_row("RV-A", "pass", 1, [], [], 5.0, root / self.RV, executed=["RV-A"])
+
+    def test_quick_table_does_not_block_and_is_left_alone(self) -> None:
+        self.assertEqual(cr.COVERAGE_TABLE, self.TABLE)
+        w = self._world()
+        official = _git(w.main, "show", f"HEAD:{self.TABLE}")
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        self._run_case(w.main)
+        quick = self._read(w.main)
+        self.assertIn("證據時效：未套用", quick)
+        res, _ = w.run()
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertEqual(self._read(w.main), quick)
+        self.assertEqual(_git(w.main, "show", f"HEAD:{self.TABLE}"), official)
+
+    def test_merge_that_changes_the_table_lands_official_and_stays_consistent(self) -> None:
+        w = self._world()
+        wt = w.agent()
+        _write(wt, coverage_sources.POPULATION_REL.as_posix(),
+               json.dumps({"entries": [_entry("X1", ["RV-A"]), _entry("X2", ["RV-A"])]}))
+        coverage.write(wt)
+        _git(wt, "add", "-A")
+        _git(wt, "commit", "-q", "-m", "new entry + official table")
+        self._run_case(w.main)
+        res, _ = w.run()
+        self.assertEqual(res.verdict, "ok", res)
+        committed = _git(w.main, "show", f"HEAD:{self.TABLE}")
+        self.assertIn("| X2 |", committed)
+        self.assertNotIn("證據時效：未套用", committed, "已提交的正式表不得被蓋成快速版")
+        # 主樹帳本有正式表沒有的本機帳列 ⇒ 重產成與新 HEAD＋帳本一致的快速版（仍是例行檔）
+        self.assertIn("| X2 |", self._read(w.main))
+        self.assertEqual(coverage.lock_problems(w.main), [])
+        self.assertEqual(cr.dirty_lines(cr.Git(w.main)), [])
+
+    def test_hand_edit_or_staged_table_is_still_dirty_and_untouched(self) -> None:
+        w = self._world()
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        head = w.head()
+        self._run_case(w.main)
+        quick = self._read(w.main)
+        edited = quick + "人手備註\n"
+        _write(w.main, self.TABLE, edited)
+        res, suite = w.run()
+        self.assertEqual((res.verdict, suite.calls), ("dirty", []), res)
+        self.assertEqual((self._read(w.main), w.head()), (edited, head))
+        _write(w.main, self.TABLE, quick)
+        _git(w.main, "add", self.TABLE)
+        self.assertEqual(w.run()[0].verdict, "dirty", "已 stage＝有人要提交它，不是例行寫入")
+
+    def test_refused_fast_forward_puts_the_quick_table_back(self) -> None:
+        w = self._world()
+        wt = w.agent()
+        _write(wt, self.TABLE, self._read(wt) + "branch side\n")
+        _git(wt, "add", "-A")
+        _git(wt, "commit", "-q", "-m", "branch touches table")
+        self._run_case(w.main)
+        quick, head = self._read(w.main), w.head()
+        _git(w.main, "fetch", "-q", str(w.main), "worktree-agent-x")
+        real = cr.Git(w.main)
+
+        def refuse_ff(*args, **kw):
+            if args[:2] == ("merge", "--ff-only"):
+                return subprocess.CompletedProcess(args, 1, "", "refused")
+            return real(*args, **kw)
+
+        refuse_ff.cwd = w.main
+        self.assertFalse(cr.ff_past_quick_table(refuse_ff))
+        self.assertEqual((self._read(w.main), w.head()), (quick, head))
 
 
 # merge 路徑真實載入的套件外依賴：cifail→unattended_authz、

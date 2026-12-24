@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import outcome
-from .carrier import Git, dirty_lines
+from .carrier import Git, dirty_lines, ff_past_quick_table
 from .ledgersplit import _ident
 
 DOC = "ONBOARDING.md"
@@ -188,7 +188,7 @@ def fast_forward(g: Git, cg: Git, main: Path, clone: Path, head: str, tip: str,
             fields["replayed"], head = 1, now
             outcome.trace(home, branch=branch, step="nightly_replay", onto=head, sha=tip)
         g("fetch", str(clone), "ap-ts")
-        if g("merge", "--ff-only", "FETCH_HEAD").returncode == 0:
+        if ff_past_quick_table(g):
             return None
         if g.out("rev-parse", "HEAD") == head:
             return []

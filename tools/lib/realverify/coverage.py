@@ -14,6 +14,7 @@ import re
 import sys
 from pathlib import Path
 
+from lib import git_paths
 from lib import rv_coverage_ledger as cl
 
 from . import coverage_freshness as fresh
@@ -34,6 +35,8 @@ HEADER = """# PRD 全功能 E2E 對照表
 
 _STALE = "證據過期"
 _MARK = "> 證據時效"
+_QUICK_MARK = f"{_MARK}：未套用"
+QUICK_PROBLEM = "對照表帶「證據時效：未套用」標記（快速重產版，不可提交）：跑 coverage --write"
 
 
 def _entry_rows(root: Path, freshness: bool = True) -> tuple[list[dict], dict[str, dict], tuple]:
@@ -120,11 +123,18 @@ def render(root: Path = REPO, *, freshness: bool = True) -> str:
     return "\n".join(out) + "\n"
 
 
+def quick_text(root: Path = REPO) -> str:
+    """快速重產的產物：不套時效，表頭照實寫明（`unmark` 會剝掉這一塊）。"""
+    note = f"{_QUICK_MARK}（帳列追加時的快速重產；跑 coverage --write 套用）。\n\n"
+    return render(root, freshness=False).replace("狀態：PASS＝", note + "狀態：PASS＝", 1)
+
+
+def _is_quick(table: str) -> bool:
+    return any(ln.startswith(_QUICK_MARK) for ln in table.splitlines())
+
+
 def write(root: Path = REPO, *, freshness: bool = True) -> Path:
-    text = render(root, freshness=freshness)  # 先算再建目錄：母體讀不到時不在別處留下空目錄
-    if not freshness:  # 快速重產：表頭照實寫明沒套時效（`unmark` 會剝掉這一塊）
-        note = f"{_MARK}：未套用（帳列追加時的快速重產；跑 coverage --write 套用）。\n\n"
-        text = text.replace("狀態：PASS＝", note + "狀態：PASS＝", 1)
+    text = render(root) if freshness else quick_text(root)  # 先算再建目錄：母體讀不到時不留空目錄
     p = Path(root) / src.TABLE_REL
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text, encoding="utf-8", newline="\n")
@@ -160,9 +170,39 @@ def check_problems(root: Path = REPO) -> list[str]:
     table = Path(root) / src.TABLE_REL
     if not table.is_file():
         out.append(f"對照表不存在：{src.TABLE_REL.as_posix()}（先跑 coverage --write）")
-    elif unmark(table.read_text(encoding="utf-8")) != render(root, freshness=False):
+        return out
+    text = table.read_text(encoding="utf-8")
+    if unmark(text) != render(root, freshness=False):
         out.append("對照表不是最新（與母體／帳本重新產生的結果不同；手改或帳本已更新）：跑 coverage --write")  # noqa: E501
+    if _is_quick(text):
+        out.append(QUICK_PROBLEM)
     return out
+
+
+def local_quick_table(root: Path = REPO) -> bool:
+    """工作樹的表＝未提交的快速重產原樣（逐字等於產物），且 HEAD 版本不帶標記（OI-20261224-005）。
+    手改、讀不到 HEAD、已把快速版提交進去 ⇒ False。"""
+    table = Path(root) / src.TABLE_REL
+    head = git_paths.run(Path(root), "show", f"HEAD:{src.TABLE_REL.as_posix()}")
+    if head.returncode != 0 or _is_quick(head.stdout) or not table.is_file():
+        return False
+    text = table.read_text(encoding="utf-8")
+    return _is_quick(text) and text == quick_text(root)
+
+
+def lock_problems(root: Path = REPO) -> list[str]:
+    """CI 鎖用的 `check_problems`：本機未提交的快速版是例行狀態，不讓推送期全套轉紅。"""
+    bad = check_problems(root)
+    if QUICK_PROBLEM in bad and local_quick_table(root):
+        bad.remove(QUICK_PROBLEM)
+    return bad
+
+
+def resync_local(root: Path = REPO) -> None:
+    """合入換掉正式表後，本機帳本有表上沒有的帳列 ⇒ 重產快速版（正式版已在 HEAD，不受影響）。"""
+    table = Path(root) / src.TABLE_REL
+    if unmark(table.read_text(encoding="utf-8")) != render(root, freshness=False):
+        write(root, freshness=False)
 
 
 _NOT_PASS = ("未PASS", "未覆蓋", _STALE)
@@ -183,10 +223,17 @@ def counts(root: Path = REPO) -> dict[str, int]:
     return _tally(_entry_rows(root)[0])
 
 
-def main(*, write_: bool, check: bool, require_pass: bool, root: Path = REPO) -> int:
-    if sum([write_, check, require_pass]) > 1:
-        print("❌ --write／--check／--require-pass 只能擇一", file=sys.stderr)
+def main(*, write_: bool, check: bool, require_pass: bool, root: Path = REPO,
+         local_quick: bool = False, resync: bool = False) -> int:
+    if sum([write_, check, require_pass, local_quick, resync]) > 1:
+        print("❌ --write／--check／--require-pass／--local-quick／--resync-local 只能擇一",
+              file=sys.stderr)
         return 3
+    if local_quick:
+        return 0 if local_quick_table(root) else 1
+    if resync:
+        resync_local(root)
+        return 0
     if write_:
         print(f"COVERAGE_WRITE {write(root)}")
         return 0

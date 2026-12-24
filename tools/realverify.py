@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作
 from lib.realverify import cli, coverage, runner
@@ -47,6 +48,9 @@ def main(argv: list[str] | None = None) -> int:
     cv.add_argument("--write", action="store_true", help="產出 docs/06_quality/PRD_E2E_Coverage_Table.md")  # noqa: E501
     cv.add_argument("--check", action="store_true", help="母體／cases.json／TCS／對照表一致，rc 0／1")  # noqa: E501
     cv.add_argument("--require-pass", action="store_true", help="R217 結案判準：全部 normal 條目 PASS，rc 0／1")  # noqa: E501
+    cv.add_argument("--local-quick", action="store_true", help="rc 0＝表是未提交的快速重產原樣（autopilot 用）")  # noqa: E501
+    cv.add_argument("--resync-local", action="store_true", help="表落後本機帳本時重產快速版（autopilot 用）")  # noqa: E501
+    cv.add_argument("--root", type=Path, help="改判這棵樹（預設本 repo）")
     rp = sub.add_parser("run", help="跑案例")
     g = rp.add_mutually_exclusive_group(required=True)
     g.add_argument("--case")
@@ -60,7 +64,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.verb == "catalog":
         return cli.catalog_cmd(derived=a.derived)
     if a.verb == "coverage":
-        return coverage.main(write_=a.write, check=a.check, require_pass=a.require_pass)
+        return coverage.main(write_=a.write, check=a.check, require_pass=a.require_pass,
+                             local_quick=a.local_quick, resync=a.resync_local,
+                             **({"root": a.root} if a.root else {}))
     if a.verb == "sweep":
         return cli.sweep(dry_run=a.dry_run, legacy=a.legacy, apply=a.apply, abandon=a.abandon, why=a.why)  # noqa: E501
     if a.verb == "snapshot":

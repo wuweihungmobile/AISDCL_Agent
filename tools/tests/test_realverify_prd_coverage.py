@@ -84,7 +84,7 @@ class Locks(unittest.TestCase):
         self.assertEqual([p for p in coverage.check_problems(ROOT) if "對照表" not in p], [])
 
     def test_d_coverage_check_is_green(self):
-        self.assertEqual(coverage.check_problems(ROOT), [])
+        self.assertEqual(coverage.lock_problems(ROOT), [])
 
     def test_e_redirected_cases_carry_the_entry_coordinate(self):
         self.assertEqual(coverage_lock.redirect_problems(ROOT), [])
@@ -454,7 +454,7 @@ class Synthetic(unittest.TestCase):
         root = _mini_root(self.tmp, [_entry("X1", ["RV-A"])], {"RV-A": {"refs": []}})
         lp = root / "docs" / "06_quality" / "RealVerify_Result_Ledger.md"
         ledger.append_row("RV-A", "pass", 1, [], ["k=v"], 5.0, lp, executed=["RV-A"])
-        self.assertEqual(coverage.check_problems(root), [])  # (a) 追加後立即一致
+        self.assertEqual(coverage.check_problems(root), [coverage.QUICK_PROBLEM])  # (a) 只差時效
         row = lp.read_text(encoding="utf-8").strip().splitlines()[-1]
         self.assertIn(f"| RV-A | {cl.seal_of(row.strip('|').split('|')[:8])} |", row)
         (root / coverage_sources.POPULATION_REL).unlink()  # (b) 母體不存在

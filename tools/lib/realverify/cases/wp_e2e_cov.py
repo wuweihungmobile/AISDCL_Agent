@@ -188,7 +188,7 @@ def rv_wp68(ctx: CaseContext) -> None:
     """沙盒副本（真 `tools/`＋替身家族 rvt：一般案例 RV-T-a、long 案例 RV-T-b〔MIN_WALL 4 秒、DESIGNED 5 秒〕）：
     ①真跑 `run --family rvt`（不帶 --long）⇒ 第 8 欄＝`RV-T-a；略過：RV-T-b(long)`、對照表 RV-T-b 無有效帳列；
     ②互動行程直接 `run --case RV-T-b --long`（無 OIR）⇒ 秒數 ≥4 但對照表仍非 PASS（OIR 無對應 attempt）；
-    ③沙盒 OIR 立一列 auto 指向 RV-T-b、真 `drive`（沙盒前綴真排程）後真 `run-driver` 跑完 ⇒ 對照表 X1＝PASS；每步 `coverage --check` rc 0。
+    ③沙盒 OIR 立一列 auto 指向 RV-T-b、真 `drive`（沙盒前綴真排程）後真 `run-driver` 跑完 ⇒ 對照表 X1＝PASS；①② 表是快速版 ⇒ `coverage --check` 只報「未套用」一項，③ 驅動器完整重產後 rc 0。
     劃界：③ 用手動呼叫 `run-driver`（與 RV-WP24 等同法），排程自行觸發由 RV-WP02 覆蓋；時間縮短是替身案例的固定參數。"""
     if os.name != "nt":
         raise EnvMissing("真 schtasks 載具只在 Windows")
@@ -204,9 +204,10 @@ def rv_wp68(ctx: CaseContext) -> None:
     cfg.update(task_prefix=prefix, stagger_minutes=0, retry_backoff_minutes=3, busy_backoff_minutes=3)
     pp.write_text(json.dumps(cfg), encoding="utf-8", newline="\n")
 
-    def check_ok(step: str) -> None:
-        c = _rv(sb, "coverage", "--check")
-        ctx.check(c.returncode == 0, f"{step} coverage --check 應 rc 0：{_tail(c)}")
+    def check_ok(step: str, *, quick: bool = True) -> None:
+        c = _rv(sb, "coverage", "--check")  # 快速版只准差在「未套用」（OI-20261224-005）
+        ok = (c.returncode == 1 and "problems=1" in c.stdout and "未套用" in c.stdout) if quick else c.returncode == 0
+        ctx.check(ok, f"{step} coverage --check（quick={quick}）不符：rc={c.returncode} {_tail(c)}")
 
     try:
         r1 = _rv(sb, "run", "--family", "rvt")
@@ -234,7 +235,7 @@ def rv_wp68(ctx: CaseContext) -> None:
         if "OPENITEMS_DRIVER=deferred" in last:
             raise EnvMissing(f"③驅動器讓路（額度或視窗忙）：{last}")
         ctx.check(rd.returncode == 0 and "OPENITEMS_DRIVER=pass" in last, f"③run-driver 應 pass：rc={rd.returncode} {last}")
-        check_ok("③")
+        check_ok("③", quick=False)
         line = next(ln for ln in _table(sb).splitlines() if "RV-T-b" in ln)
         ctx.check("| PASS |" in _table(sb) and "pass" in line, f"③對照表應 PASS：{line}")
         ev(ctx, "executed_column_and_oir_reconcile", f"①第 8 欄 RV-T-a；略過：RV-T-b(long)；②無 OIR 非 PASS；③{last}、對照表 RV-T-b＝pass")

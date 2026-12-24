@@ -115,6 +115,14 @@ pre-push 本身不改。「乾跑」＝以合成 stdin 呼叫它，leg 集合天
 
 ---
 
+### 3.7 E2E 快速重產的 PRD 對照表不擋合入與推送（OI-20261224-005）
+
+realverify 每入帳一列就同行程快速重產 `PRD_E2E_Coverage_Table.md`（帶「證據時效：未套用」，REQ-WP-125）。
+
+- **合入**：主樹扣掉例行帳本後**唯一**的髒列是這張表（` M`、未 stage），且內容逐字等於快速重產產物（`realverify coverage --local-quick`）⇒ 視為例行檔；手改、已 stage、跑不起判定一律照舊 `dirty`。候選若改到同一張表：ff 前換回 HEAD 版、被拒則原樣寫回；ff 後本機帳本有正式表沒有的帳列才重產快速版（`--resync-local`）。
+- **不提交快速版**：`coverage --check` 對帶標記的表一律不通過；CI 鎖（`coverage.lock_problems`）只放過「未提交且逐字等於產物」者，所以推送期全套不被本機快速版弄紅，而已提交的快速版在 CI／合入 clone 內必紅。
+- **未採「快速重產寫到別處、整批結束才寫正式表」**：`run` 一次只追加一列，沒有「整批」的行程邊界；不寫表則表落後帳本，`coverage --check`、REQ-WP-102 與其 E2E 全數要改，影響面較大。
+
 ## 4. 推送閘 `autopilot push` 與推送範圍棘輪（G1）
 
 ### 4.1 棘輪判準移到推送範圍（`tools/lib/ledger_closing_guards.py`）

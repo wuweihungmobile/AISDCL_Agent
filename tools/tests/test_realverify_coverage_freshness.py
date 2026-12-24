@@ -143,7 +143,27 @@ class CoverageExpiryTest(_Tmp):
         self.assertEqual((history.call_count, expired.call_count), (0, 0))
         table = (root / coverage_sources.TABLE_REL).read_text(encoding="utf-8")
         self.assertIn("跑 coverage --write 套用", table)
-        self.assertEqual(coverage.check_problems(root), [])
+        self.assertEqual(coverage.check_problems(root), [coverage.QUICK_PROBLEM])
+
+    def test_quick_table_fails_check_but_only_a_committed_one_fails_the_lock(self):
+        """OI-20261224-005：`--check` 一律擋快速版；CI 鎖只放過「未提交的產品原樣」。"""
+        root = self.make()
+        coverage.write(root)
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", "official")
+        coverage.write(root, freshness=False)
+        with mock.patch("builtins.print"):
+            self.assertEqual(coverage.main(write_=False, check=True, require_pass=False,
+                                           root=root), 1)
+        self.assertEqual(coverage.lock_problems(root), [])
+        table = root / coverage_sources.TABLE_REL
+        quick = table.read_text(encoding="utf-8")
+        table.write_text(quick + "手改\n", encoding="utf-8", newline="\n")
+        self.assertIn(coverage.QUICK_PROBLEM, coverage.lock_problems(root))
+        table.write_text(quick, encoding="utf-8", newline="\n")
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", "quick table committed")
+        self.assertEqual(coverage.lock_problems(root), [coverage.QUICK_PROBLEM])
 
     def test_check_and_debt_lock_ignore_history(self):
         root = self.make()
