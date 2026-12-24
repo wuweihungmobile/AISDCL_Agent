@@ -1342,6 +1342,10 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "非呼叫：`\"python -m pytest\" in <workflow step run>` 比對與錯誤訊息字串，用來確認 "
         "workflow 有 pytest 步驟；指令本身在容器內執行，不經本機 PATH 解析（WP-PD-3）"
     ),
+    "tools/lib/ciwait/exits.py": (
+        "非呼叫：`_VERDICT` 是守衛擋下時印給**人／主控**照抄的判定指令，本檔只組文字、不 spawn；"
+        "與同表 `tools/lib/sessionctl/park.py` 同型（OI-20261209-006）"
+    ),
     "tools/lib/openitems/drive.py": (
         "非呼叫：OIR check 的 argv 資料（`[\"python\", \"tools/realverify.py\", …]`）"
         "與 `console_run` 內的 `argv[0] in (\"python\", \"python3\")` 比對；"

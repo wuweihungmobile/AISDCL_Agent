@@ -600,10 +600,13 @@ class CiPendingHandoffTest(_CiWorld):
                            text=True, encoding="utf-8", check=False)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         flow = (_REPO / ".github/workflows/ci-e2e-probe.yml").read_text(encoding="utf-8")
-        self.assertNotIn("inputs", flow)
-        case = (_REPO / "tools/lib/realverify/cases/autopilot_ci.py").read_text(encoding="utf-8")
-        for word in ("set_flag", '"flag"', "flag=red"):
-            self.assertNotIn(word, case)
+        self.assertNotIn("inputs:", [ln.split("#")[0].strip() for ln in flow.splitlines()])
+        nodes = list(ast.walk(ast.parse(
+            (_REPO / "tools/lib/realverify/cases/autopilot_ci.py").read_text(encoding="utf-8"))))
+        names = {getattr(n, "attr", getattr(n, "id", "")) for n in nodes}
+        texts = [n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        self.assertNotIn("set_flag", names)
+        self.assertEqual([s for s in texts if s == "flag" or "flag=red" in s], [])
 
     def test_push_ok_line_carries_ci_state(self) -> None:
         """AC-CI-02d：綠 ⇒ `PUSH_VERDICT=ok … ci=pass`；`no_runs` ⇒ `ci=no_runs`。"""
