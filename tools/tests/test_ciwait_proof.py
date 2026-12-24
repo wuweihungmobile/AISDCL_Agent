@@ -6,6 +6,7 @@ import base64
 import json
 import sys
 import unittest
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from test_ciwait_recheck import World, at, green  # noqa: E402
 from test_ciwait_tick import NOW as TICK_NOW  # noqa: E402
 from test_ciwait_tick import Hub, go, items, row  # noqa: E402
 
-from lib.ciwait import actuate, evidence, local, proof  # noqa: E402
+from lib.ciwait import actuate, evidence, gate, local, proof  # noqa: E402
 from lib.ciwait.model import HIDDEN, State  # noqa: E402
 from lib.failure_patterns import extract_failed_tests  # noqa: E402
 
@@ -97,9 +98,96 @@ class TestFixProofNeedsTheTest(unittest.TestCase):
 
     def test_deleting_or_skipping_the_test_does_not_close_the_red(self):
         self.assertEqual(self.fix().tests, proof.PROVEN)
-        self.assertEqual(self.fix(log="ok\n").tests, proof.UNPROVEN, "看不出來的照收、但寫明")
+        self.assertIsNone(self.fix(log="ok\n"), "看不出來＝證明不了，不算修好")
         self.assertIsNone(self.fix(source="class T:\n    pass\n"))
         self.assertIsNone(self.fix(log=MODULE_LOG + "skipped: test_x.T.test_one\n"))
+
+
+    def test_the_gap_is_kept_and_a_red_past_thirty_days_is_only_labelled(self):
+        def ask(now):
+            gh = Gh()
+            gh.jobs = {(1, 1): [job(11)], (2, 1): [job(21, conclusion="success")]}
+            gh.logs = {11: LOG, 21: "ok\n"}
+            gh.compare = {(RED, FIX): "ahead", (FIX, "main"): "ahead"}
+            gh.files = {(PATH, RED): SOURCE, (PATH, FIX): SOURCE}
+            runs = [fact(age=2.0), fact(2, "success", sha=FIX, age=1.0)]
+            return evidence.collect(runs[0], runs, None, run=gh, now=now)
+        young, old = ask(NOW), ask(NOW + timedelta(days=28))
+        self.assertIsNone(young.fix)
+        self.assertIn("run 2 同 job 綠，但", young.fix_gap)
+        self.assertEqual((old.fix.tests, old.fix_gap), (proof.UNPROVEN, ""))
+
+
+class TestRedWithoutATestName(unittest.TestCase):
+    """建置失敗、逾時：沒有測試可對，看紅到綠之間的提交跟它有沒有關係。"""
+    BUILD = "Execution failed for task ':compileJava'.\nsrc/main/java/Foo.java:3: error\n"
+
+    def ask(self, changed=(), commits=(), log=BUILD, issue=7, note=None):
+        gh = Gh()
+        gh.jobs = {(1, 1): [job(11)], (2, 1): [job(21, conclusion="success")]}
+        gh.logs = {11: log + "##[error]x\n", 21: "ok\n"}
+        gh.compare = {(RED, FIX): "ahead", (FIX, "main"): "ahead"}
+        gh.changed, gh.commits = list(changed), list(commits)
+        gh.annotations[11] = [{"message": note}] if note else []
+        runs = [fact(age=2.0), fact(2, "success", sha=FIX, age=1.0)]
+        prior = evidence.collect(runs[0], runs[:1], None, run=gh)
+        return evidence.refresh(runs[0], runs, replace(prior, issue=issue), run=gh)
+
+    def test_an_unrelated_commit_with_a_lucky_green_is_not_a_fix(self):
+        for changed in ((), ("README.md", "docs/a.md"), ("src/main/java/Food.java",)):
+            got = self.ask(changed, [("d" * 40, "docs", ["README.md"])])
+            self.assertIsNone(got.fix, changed)
+            self.assertIn("沒有測試名", got.fix_gap)
+
+    def test_touching_the_named_file_or_the_workflow_counts(self):
+        for path in ("backend/src/main/java/Foo.java", ".github/workflows/ci.yml"):
+            self.assertEqual(self.ask((path,)).fix.tests, f"touched:{path}")
+        self.assertIsNone(self.ask(("a/README.md",), log="see README.md\n").fix, "到處都有的檔名")
+
+    def test_a_declared_fix_counts_only_for_this_group_and_only_with_code(self):
+        said = "fix\n\nCI-Fix: #7"
+        self.assertEqual(self.ask(commits=[("d" * 40, said, ["a.py"])]).fix.tests,
+                         f"declared:{'d' * 12}")
+        self.assertIsNone(self.ask(commits=[("d" * 40, said, ["README.md"])]).fix)
+        self.assertIsNone(self.ask(commits=[("d" * 40, said, ["a.py"])], issue=8).fix)
+
+    def test_a_timeout_follows_the_same_rule_but_a_lost_machine_needs_no_code(self):
+        note = "The job has exceeded the maximum execution time of 20m0s"
+        self.assertEqual(self.ask(note=note).category, "timeout")
+        self.assertIsNone(self.ask(note=note).fix)
+        gh = Gh()
+        gh.jobs = {(1, 1): [job(11, conclusion="cancelled")], (2, 1): [job(21, "unit", "success")]}
+        gh.compare = {(RED, FIX): "ahead", (FIX, "main"): "ahead"}
+        runs = [fact(conclusion="cancelled", age=2.0), fact(2, "success", sha=FIX, age=1.0)]
+        self.assertEqual(evidence.collect(runs[0], runs, None, run=gh).fix.tests, "no-code")
+
+
+class TestGradleNames(unittest.TestCase):
+    """AgentConsole backend：綠 run 也逐支印結果（`build.gradle.kts` 的 `testLogging`）。"""
+    NAME = "ResearchApiIT.AT_1_逾時會重試"
+
+    def word(self, log):
+        return proof.check((self.NAME,), RED, FIX, [job(21)], run=self.gh(log)).word
+
+    def gh(self, log):
+        gh = Gh()
+        gh.logs[21] = log
+        return gh
+
+    def test_red_and_green_lines_give_the_same_name(self):
+        line = "ResearchApiIT > AT_1_逾時會重試() "
+        self.assertEqual(extract_failed_tests(line + "FAILED"), [self.NAME])
+        self.assertEqual(self.word(line + "PASSED\n"), proof.PROVEN)
+        self.assertEqual(self.word(line + "SKIPPED\n"), proof.SKIPPED)
+        self.assertEqual(self.word("ResearchApiIT > AT_1_逾時會重試2() PASSED\n"), proof.UNPROVEN)
+
+    def test_the_tools_that_hide_names_were_told_to_print_them(self):
+        """拿掉任一行，這兩支 job 的紅就永遠只能靠人判定。"""
+        root = _HERE.parents[1]
+        gradle = (root / "AgentConsole/backend/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('testLogging { events("passed", "skipped", "failed") }', gradle)
+        flow = (root / ".github/workflows/agentconsole-ci.yml").read_text(encoding="utf-8")
+        self.assertIn("python -m pytest -q -rs ", flow)
 
 
 class TestCancelledByHandIsNotCapacity(unittest.TestCase):
@@ -193,6 +281,35 @@ class TestRootedNeedsTheTest(unittest.TestCase):
             rc, line = actuate.set_verdict(number, verdict, "已知問題", members=[], run=hub)
             self.assertEqual(rc, 0)
             self.assertIn("excuse=no", line)
+
+
+class TestYoungRedLeavesThroughAVerdict(unittest.TestCase):
+    """30 天內的紅：不相干的提交讓同 job 轉綠 ⇒ 照擋；附上原測試跑過的 run ⇒ 才放行。"""
+
+    def test_block_then_verdict_then_pass(self):
+        hub = Named(row(1, age_h=30, attempt=2, sha="a" * 40))
+        hub.line = ["a" * 40, "c" * 40]
+        go(hub)
+        hub.rows.append(green(sha="c" * 40, age_h=2))
+        for hours in (1, 6):
+            go(hub, now=TICK_NOW + timedelta(hours=hours))
+
+        def judge(hours):
+            now = TICK_NOW + timedelta(hours=hours)
+            return gate.judge([i.run for i in items(hub).values()], B.load(hub), now)
+        self.assertIs(items(hub)[1].state, State.FIXING)
+        got = judge(6)
+        self.assertEqual(got.rc, 1)
+        self.assertIn("run 50 同 job 綠", got.blocked[0].missing)
+        number = hub.defects()[0]["number"]
+        hub.green_log = f"{NAME} PASSED\n"
+        rc, line = actuate.set_verdict(
+            number, "rooted", "c" * 40 + " run=50", run=hub, now=at(6),
+            members=B.defect_groups(B.load(hub).items)[str(number)])
+        self.assertEqual(rc, 0, line)
+        go(hub, now=TICK_NOW + timedelta(hours=7))
+        self.assertIs(items(hub)[1].state, State.ARCHIVED, items(hub)[1].reason)
+        self.assertEqual(judge(7).excused, ((1, "rooted"),))
 
 
 class Masked(Hub):

@@ -78,7 +78,9 @@ class FixProof:
     sha: str
     run_id: int
     jobs: tuple[str, ...]
-    tests: str = ""             # 原失敗測試：proven｜unproven（看不到名字）｜""＝沒有測試名
+    #: 憑什麼算修好：proven（原測試跑過且綠）｜declared:<提交>｜touched:<檔>（抽不到測試名的紅）｜
+    #: no-code（沒機器、取消等，沒有程式可修）｜unproven（滿 30 天的才收，守衛不採計）
+    tests: str = ""
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,7 @@ class Evidence:
     branch_tip: bool = False
     on_main: bool = False       # 已查明紅提交在 main 上（不再查 never_landed）
     never_landed: bool = False  # 紅提交從未進 main 且分支／PR 已收掉
+    fix_gap: str = ""           # 同 job 之後綠過、卻不算修好：缺什麼
     seen_green: str = ""        # 修復證明已查到哪一支 main 綠（完成時刻）
     rerun_errors: int = 0       # 這個 attempt 上重跑／改道被 GitHub 拒絕的次數
     last_error: str = ""        # 最近一次被拒的原文（截短）

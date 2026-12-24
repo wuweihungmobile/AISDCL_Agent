@@ -5,7 +5,9 @@ WHY：job 綠不等於那支測試跑過——刪掉它、改成 skip，job 一�
 - `skipped`：綠 log 的 skip 清單有它（或同檔有一筆對不到別支測試的 skip）。
 - `proven`：綠 log 直接寫它通過；或 log 講得出它所在的模組跑完且通過、skip 又全部列名而沒有它。
 - `unproven`：以上都看不出來（log 過期、跑測工具不印名字）；附缺什麼。
-修復證明（`FixProof`）遇 `gone`／`skipped` 就不算數；`rooted` 判定只收 `proven`。
+修復證明（`FixProof`）與 `rooted` 判定都只收 `proven`：證明不了就還是紅，出路是 `--board-verdict`。
+抽不到測試名的紅（建置失敗、逾時）沒有測試可對，改看 `related`：紅到綠之間有提交宣告修這一群並動到
+程式，或動到了紅 log 提到的檔、該 workflow 自己；兩者皆無＝不相干的提交剛好綠，不算修好。
 讀不到 GitHub 一律 `ReadError`，不當成「看不出來」。
 """
 
@@ -15,6 +17,8 @@ import ast
 import base64
 import re
 from dataclasses import dataclass
+
+from lib.failure_patterns import gradle_results
 
 from .ghio import GhError, Runner, gh_read, log_lines
 from .model import ReadError
@@ -33,6 +37,10 @@ _MODULE_OK = re.compile(r"\[progress\] \d+/\d+ (\S+) rc=0\b")
 _PYTEST_SKIP = re.compile(r"^SKIPPED \[(\d+)\] ([^\s:]+)(?::(\d+))?:")
 _PYTEST_END = re.compile(r"\b(\d+) passed\b.* in [\d.]+s")
 _PYTEST_SKIPPED = re.compile(r"\b(\d+) skipped\b")
+#: 修紅的提交在訊息裡獨立一行的宣告（`gate.claims`、`related` 共用）。
+FIX_TRAILER = re.compile(r"^CI-Fix:[ \t]*#(\d+)[ \t]*$", re.MULTILINE | re.IGNORECASE)
+#: 到處都有、認不出是哪一個檔的檔名。
+_COMMON_NAMES = frozenset({"readme.md", "claude.md", "__init__.py", "conftest.py", "index.ts"})
 
 
 @dataclass(frozen=True)
@@ -95,6 +103,8 @@ def _named(name: str, lines: list[str]) -> str:
     """log 有沒有直接寫到這支測試：`proven`／`skipped`／空字串。"""
     token = re.compile(rf"(?<![\w.]){re.escape(name)}(?![\w.\[])")
     hits = [ln for ln in lines if token.search(ln)]
+    if (done := gradle_results(hits or lines).get(name)) is not None:
+        return PROVEN if done == "PASSED" else SKIPPED
     if any(_SKIP.search(ln) for ln in hits):
         return SKIPPED
     return PROVEN if any(_PASS.search(ln) for ln in hits) else ""
@@ -179,3 +189,40 @@ def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict]
     if len(names) > MAX_TESTS and worst.word == PROVEN:
         return Proof(UNPROVEN, f"共 {len(names)} 支測試，只驗了 {MAX_TESTS} 支")
     return worst
+
+
+def _named_in(path: str, text: str) -> bool:
+    """紅 log 有沒有提到這個檔：完整路徑，或夠獨特的檔名。"""
+    name = path.rsplit("/", 1)[-1]
+    if re.search(rf"(?<![\w.-]){re.escape(path)}(?![\w-])", text):
+        return True
+    return ("." in name.strip(".") and name.lower() not in _COMMON_NAMES
+            and bool(re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", text)))
+
+
+def _declared(body: dict, issue: int, run: Runner) -> str:
+    """紅到綠之間宣告 `CI-Fix: #<issue>`、而且不只改文件的提交；沒有回空字串。"""
+    for row in body.get("commits") or []:
+        said = {int(n) for n in FIX_TRAILER.findall(str(row["commit"]["message"]))}
+        if issue and issue in said:
+            files = gh_read(["gh", "api", f"{_REPO}/commits/{row['sha']}"], run).get("files") or []
+            if any(not str(f.get("filename")).endswith(".md") for f in files):
+                return str(row["sha"])
+    return ""
+
+
+def related(red_sha: str, green_sha: str, *, issue: int, workflow: str, log: str,
+            run: Runner) -> Proof:
+    """抽不到測試名的紅，同 job 之後綠了：中間的提交跟這個紅有沒有關係。"""
+    body = gh_read(["gh", "api", f"{_REPO}/compare/{red_sha}...{green_sha}"], run)
+    try:
+        if fix := _declared(body, issue, run):
+            return Proof(PROVEN, f"declared:{fix[:12]}")
+        text = log.replace("\\", "/")
+        for path in (str(f["filename"]) for f in body.get("files") or []):
+            if path == workflow or _named_in(path, text):
+                return Proof(PROVEN, f"touched:{path}")
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ReadError(f"compare 回應缺欄位：{type(exc).__name__}") from exc
+    return Proof(UNPROVEN, "紅 log 沒有測試名，紅到綠之間的提交沒有宣告修這一群，"
+                           "也沒動到 log 提到的檔")

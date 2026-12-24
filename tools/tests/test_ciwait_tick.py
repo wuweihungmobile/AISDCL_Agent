@@ -109,7 +109,9 @@ class Hub(FakeGitHub):
             return 0, self.log, ""
         if "/jobs?" in path:
             rid = int(path.split("/runs/")[1].split("/")[0])
-            found = next(r for r in self.rows if r["id"] == rid)
+            found = next((r for r in self.rows if r["id"] == rid), None)
+            if found is None:
+                return 1, "", "gh: Not Found (HTTP 404)"
             done = found["conclusion"] or "success"
             jobs = [{"id": rid * 10, "name": "job", "conclusion": done, "status": "completed",
                      "steps": [{"name": "step", "conclusion": done}], "runner_name": "r"}]
@@ -429,7 +431,8 @@ class TestTimeGate(unittest.TestCase):
 
     def category(self, name, attempt):
         hub = Hub(row(1, attempt=attempt), row(2, "success", age_h=1))
-        hub.log = f"FAILED {name}::test_x - AssertionError\n##[error]boom\n"
+        hub.log = (f"FAILED {name}::test_x - AssertionError\n##[error]boom\n"
+                   f"{name}::test_x PASSED\n")  # 紅綠共用一份 log：後一行給綠 run 看
         fact = [f for f in tick.population.list_runs(hub)]
         red = next(f for f in fact if f.id == 1)
         return evidence.collect(red, fact, None, run=hub)

@@ -106,6 +106,9 @@ tasks.withType<Test> {
 	// 驗收：Get-ChildItem build -Recurse | ForEach-Object { $_.FullName.Length } | Sort-Object -Descending | Select-Object -First 1 必須 < 240。
 	reports.html.outputLocation = layout.buildDirectory.dir("rt")
 	finalizedBy(tasks.jacocoTestReport)
+	// 逐支印結果：綠 run 的 log 看得到「原本失敗的那支真的跑過且通過」，CI 看板才能自動結案
+	// （tools/lib/ciwait/proof.py；AC-CI-54h）。
+	testLogging { events("passed", "skipped", "failed") }
 	// 測試結束時印一行總計（筆數、成功、失敗、略過），讓 CI 日誌與本機輸出一眼看得到「真的跑了幾支」。
 	addTestListener(object : TestListener {
 		override fun beforeSuite(suite: TestDescriptor) {}

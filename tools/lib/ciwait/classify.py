@@ -41,7 +41,7 @@ def _regression(text: str, tests: Sequence[str], cross: frozenset[str]) -> bool:
 
 
 #: 外部服務（下載源、套件庫、GitHub API）暫時性錯誤字樣。WHY：重跑舊碼可能自癒，走退避表而非
-#: 一次性重跑；只在所有失敗 job 都抽不到失敗測試名時採信（測試失敗訊息裡的同字樣不算）。
+#: 一次性重跑。字樣本身不夠：真缺陷的 log 也會帶「HTTP 503」，採信條件見 `external_log`。
 EXTERNAL = re.compile(
     r"HTTP(?: Error)? 50[234]\b|50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)"
     r"|Could not resolve host|Temporary failure in name resolution|ECONNRESET|ETIMEDOUT"
@@ -50,10 +50,71 @@ EXTERNAL = re.compile(
     re.IGNORECASE)
 
 
+#: 一個步驟在 log 裡的開頭（GitHub runner 印的）。
+_STEP = re.compile(r"^##\[group\]Run (.*)")
+_ERROR = "##[error]"
+#: 只做「下載／裝相依」的指令或 action；整個步驟都是這種，裡面的外部字樣才直接採信。
+_FETCH = re.compile(
+    r"^(?:actions/(?:checkout|setup-\w+|cache|(?:up|down)load-artifact)@"
+    r"|(?:sudo )?(?:apt-get|apt|brew|choco) (?:install|update)\b"
+    r"|(?:python3? -m )?pip install\b|npm (?:ci|install)\b|npx playwright install\b"
+    r"|docker (?:pull|login)\b|curl |wget |git (?:clone|fetch)\b)")
+#: 其他步驟（建置、檢查）裡，字樣要出自下載工具自己的輸出：同一行或前 `_NEAR` 行有它的招牌。
+_TOOL = re.compile(
+    r"> Could not (?:GET|HEAD|download|resolve|get resource)\b|curl: \(\d+\)"
+    r"|ERROR: (?:HTTP error|Could not install packages)|WARNING: Retrying \(Retry|pip\._vendor"
+    r"|npm (?:ERR!|error)|Error response from daemon|fatal: unable to access"
+    r"|E: Failed to fetch|^Err:\d+ https?:|^gh: ", re.MULTILINE)
+_NEAR = 3
+#: 這個步驟已經在跑測試：之後的外部字樣可能是測試的輸出，一律不採信。
+_TESTING = re.compile(
+    r"^=+ test session starts|^Ran \d+ tests?\b|^\[progress\] \d+/|^Test result: "
+    r"|^\S.* > .+ (?:PASSED|FAILED|SKIPPED)$|^(?:PASSED|FAILED|ERROR) \S+::"
+    r"|\b\d+ (?:passed|failed)\b|^Running \d+ tests? using|^\.{3,}\s*(?:\[ *\d+%\])?$",
+    re.MULTILINE)
+_COLOR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _steps(lines: Sequence[str]) -> list[list[str]]:
+    """依 `##[group]Run` 切成步驟（第一段是 runner 的開場；沒有標記時整份算一段）。"""
+    out: list[list[str]] = [[]]
+    for ln in lines:
+        if _STEP.match(ln):
+            out.append([])
+        out[-1].append(ln)
+    return out
+
+
+def _only_fetches(step: Sequence[str]) -> bool:
+    """步驟的指令全是下載／裝相依。多行指令 runner 會逐行上色列在 `##[endgroup]` 之前。"""
+    head = _STEP.match(step[0]) if step else None
+    if not head:
+        return False
+    end = next((i for i, ln in enumerate(step) if ln.startswith("##[endgroup]")), len(step))
+    script = [_COLOR.sub("", ln).strip() for ln in step[1:end] if "\x1b[36;1m" in ln]
+    script = [ln for ln in script if ln and not ln.startswith("#")] or [head.group(1)]
+    return all(_FETCH.match(ln) for ln in script)
+
+
+def _step_is_external(step: Sequence[str]) -> bool:
+    hits = [i for i, ln in enumerate(step) if EXTERNAL.search(ln)]
+    if not hits or _TESTING.search("\n".join(step)):
+        return False
+    return _only_fetches(step) or any(
+        _TOOL.search("\n".join(step[max(0, i - _NEAR):i + 1])) for i in hits)
+
+
+def external_log(lines: Sequence[str]) -> bool:
+    """一支失敗 job 的 log（去掉時間戳）是不是外部服務壞掉：每個報錯步驟都要出自下載或裝相依。
+
+    WHY（S4 洞 3）：只看「尾段有沒有 HTTP 503」會把真缺陷當外部因素重跑約 6.6 小時才立案。"""
+    failed = [s for s in _steps(lines) if any(ln.startswith(_ERROR) for ln in s)]
+    return bool(failed) and all(map(_step_is_external, failed))
+
+
 def is_external(jobs: Sequence) -> bool:
-    """`jobs`＝`failures.JobFailure` 們（讀 `failed_tests`／`tail`）。"""
-    return bool(jobs) and all(not j.failed_tests and EXTERNAL.search("\n".join(j.tail))
-                              for j in jobs)
+    """`jobs`＝`failures.JobFailure` 們：全部抽不到失敗測試名，且 log 判為外部（`external_log`）。"""
+    return bool(jobs) and all(not j.failed_tests and j.external for j in jobs)
 
 
 #: 有序規則表（先中先贏）；`cloud-capacity` 不在表內：它只認 `capacity` 判準的輸出，不看文字。

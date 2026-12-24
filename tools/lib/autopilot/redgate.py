@@ -16,7 +16,7 @@ from pathlib import Path
 PASS, BLOCKED, UNKNOWN = 0, 1, 3
 CLI = Path(__file__).resolve().parents[2] / "ci_wait.py"
 TIMEOUT_SECONDS = 600
-#: 守衛印的「修紅宣告要驗哪幾支 workflow」（`gate.fix_workflows`）；`@dispatch`＝推送觸發不到那支 job。
+#: 守衛印的「修紅宣告要驗哪幾支 workflow」（`gate.fix_workflows`）；`@dispatch`＝推送觸發不到。
 _FIX_LINE = re.compile(r"^CI_FIX_WORKFLOWS=(\S+)$")
 
 

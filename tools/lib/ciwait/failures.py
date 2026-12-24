@@ -45,6 +45,7 @@ class JobFailure:
     extract: str = "none"  # ok | failed | none
     evidence: str = ""  # 判類別用的文字（不寫進 JSON）
     category: str = "unknown"
+    external: bool = False  # `classify.external_log`（看板取證用，不寫進 JSON）
 
     def to_json(self) -> dict:
         return {"job_id": self.job_id, "name": self.name, "conclusion": self.conclusion,

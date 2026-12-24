@@ -12,7 +12,6 @@ WHY：掌舵者 2026-12-24「全綠, 非綠的部分, 都要合理的理由! 請
 
 from __future__ import annotations
 
-import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -47,7 +46,6 @@ STALE_HOURS = 6
 RERUN_SLACK, BOARD_LAG = timedelta(hours=1), timedelta(minutes=30)
 #: 看板說在重跑、即時清單沒有的，至多逐支查幾筆。
 MAX_LOOKUPS = 20
-_TRAILER = re.compile(r"^CI-Fix:[ \t]*#(\d+)[ \t]*$", re.MULTILINE | re.IGNORECASE)
 _WORD = {PASS: "pass", BLOCKED: "blocked", UNKNOWN: "unknown"}
 
 
@@ -66,7 +64,6 @@ class Verdict:
     nongreen: int = 0
     grace: int = 0
     old: int = 0
-    unproven: int = 0           # 算已修好、但綠 log 看不出原測試跑過的（只列數，不擋）
     excused: tuple[tuple[int, str], ...] = ()
     blocked: tuple[Block, ...] = ()
     fixing: tuple[int, ...] = ()
@@ -78,7 +75,6 @@ class Verdict:
         gaps = ",".join(f"{b.run}:{'_'.join(b.missing.split())}" for b in self.blocked)
         out = (f"CI_RED_GATE={_WORD[self.rc]} at={self.at} nongreen={self.nongreen} "
                f"excused={len(self.excused)} blocked={len(self.blocked)} grace={self.grace} "
-               f"unproven={self.unproven} "
                f"missing={gaps or 'none'}")
         if self.fixing:
             out += f" fixing={','.join(f'#{n}' for n in self.fixing)}"
@@ -98,6 +94,8 @@ class Verdict:
 BLOCKED_EXIT = ("出口：`python tools/ci_wait.py --board` 看逐筆；修紅的提交帶 `CI-Fix: #<Issue>`，"
                 "`autopilot merge`／`push` 會先讓紅掉的 job 在這個提交上預跑，跑綠就放行；"
                 "已修好的用 `--board-verdict <Issue> rooted --proof <提交>`。")
+PROVE_EXIT = ("；出路：`--board-verdict <Issue> rooted "
+              "--proof \"<修復提交> run=<原測試跑過且綠的 run>\"`")
 UNKNOWN_EXIT = ("出口：確認 `gh auth status` 與網路；看板停擺就在本機跑 "
                 "`python tools/ci_wait.py --board-tick` 重建")
 
@@ -144,6 +142,8 @@ def excuse(item: Item, now: datetime, policy: Policy | None = None) -> tuple[Exc
     if item.state is State.FIXED:
         fix = ev.fix
         good = fix and fix.sha and fix.run_id and set(ev.failed_jobs) <= set(fix.jobs)
+        if good and fix.tests in ("", proof.UNPROVEN):
+            return None, f"標已修好但沒有證明原失敗測試跑過{PROVE_EXIT}"
         return (Excuse.FIXED, "") if good else (None, "標已修好但沒有完整的修復證明")
     if item.state is State.ARCHIVED:
         if ev.verdict == "rooted" and ev.covered:
@@ -161,6 +161,8 @@ def excuse(item: Item, now: datetime, policy: Policy | None = None) -> tuple[Exc
         return None, f"等人處置：{item.reason}"
     if ev.verdict in ("bypassed", "open"):
         return None, f"判定 {ev.verdict} 不是理由，尚未修好"
+    if ev.fix_gap:
+        return None, f"證明不了修好了：{ev.fix_gap}{PROVE_EXIT}"
     return None, "尚未修好，沒有修復證明"
 
 
@@ -195,7 +197,7 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
     seen |= {i.run.id: i.run for i in board.items if i.run.conclusion == HIDDEN}
     floor = now - timedelta(days=policy.rerun_window_days)
     window = [f for f in seen.values() if f.created_at >= floor]
-    grace, unproven, excused, blocked = 0, 0, [], []
+    grace, excused, blocked = 0, [], []
     for fact in sorted(window, key=lambda f: f.id):
         item = items.get(fact.id)
         if item is None:
@@ -208,8 +210,6 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
                 got, why = None, "看板的證據是舊的那一次執行"
             if got:
                 excused.append((fact.id, got.value))
-                fix = item.evidence.fix
-                unproven += got is Excuse.FIXED and fix.tests != proof.PROVEN
                 continue
             deadline = item.term_due if item.backlog else item.triage_due
             issue = item.evidence.issue
@@ -219,8 +219,8 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
             blocked.append(Block(fact.id, fact.workflow, issue, why))
     used = tuple(sorted({b.issue for b in blocked if b.issue and b.issue in fixing}))
     return Verdict(BLOCKED if blocked and not used else PASS, at, nongreen=len(window), grace=grace,
-                   old=len(seen) - len(window), unproven=unproven,
-                   excused=tuple(excused), blocked=tuple(blocked), fixing=used)
+                   old=len(seen) - len(window), excused=tuple(excused),
+                   blocked=tuple(blocked), fixing=used)
 
 
 # ---------------------------------------------------------------- 取料
@@ -251,7 +251,7 @@ def _git(root: Path, *args: str) -> str:
 def claims(root: Path, base: str, tip: str) -> tuple[int, ...]:
     """`base..tip` 的提交訊息裡 `CI-Fix: #<Issue>` 的編號；git 失敗回空（＝不放行）。"""
     text = _git(root, "log", "--format=%B%n", f"{base}..{tip}")
-    return tuple(sorted({int(n) for n in _TRAILER.findall(text)}))
+    return tuple(sorted({int(n) for n in proof.FIX_TRAILER.findall(text)}))
 
 def _open_members(board: Board, issue: int, blocked: tuple[Block, ...]) -> list[Item]:
     ids = {b.run for b in blocked if b.issue == issue}
@@ -290,7 +290,7 @@ def tip_problem(members: list[Item], tip: str, run: Runner) -> str:
 
 
 def fix_workflows(board: Board, issues: tuple[int, ...], now: datetime) -> list[str]:
-    """修紅的提交預跑時必須跑到的 workflow 檔名（合入管線用）。還在寬限內的也算：等全套跑完它就擋人了。
+    """修紅的提交預跑時必須跑到的 workflow 檔名（合入管線用）。寬限內的也算：全套跑完它就擋人了。
     `@dispatch`＝紅來自排程或手動，那支 job 未必會被推送觸發，要另外派。"""
     floor = now - timedelta(days=Policy().rerun_window_days)
     files: dict[str, bool] = {}

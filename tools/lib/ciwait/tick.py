@@ -102,8 +102,8 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
             break
         old = prior.get(fact.id)
         try:
-            ev = (evidence.refresh(fact, runs, old.evidence, run=meter) if rank else
-                  evidence.collect(fact, runs, old.evidence if old else None, run=meter))
+            ev = (evidence.refresh(fact, runs, old.evidence, run=meter, now=now) if rank else
+                  evidence.collect(fact, runs, old.evidence if old else None, run=meter, now=now))
         except ReadError as exc:
             if not meter.exhausted:
                 failed[fact.id] = " ".join(str(exc).split())[:160]

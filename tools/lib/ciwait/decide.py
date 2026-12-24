@@ -84,6 +84,9 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
                     backlog=prior.backlog if prior else False, evidence=ev)
 
     def fixing(reason: str) -> Item:
+        # 證明不了自動修好的紅，出口是帶測試證據的根治判定（`rooted.fix_problem` 驗過才寫得進去）
+        if ev.verdict == "rooted" and ev.covered:
+            return item(State.ARCHIVED, "", "", "成因群已根治", None)
         return item(State.FIXING, f"issue#{ev.issue}" if ev.issue else MASTER,
                     "" if ev.issue else "open_group", reason, term_due)
 

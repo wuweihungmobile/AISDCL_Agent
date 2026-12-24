@@ -28,6 +28,7 @@ LOG = ("2026-12-23T04:00:00.0Z setup\n"
        "2026-12-23T04:00:02.0Z AssertionError: 1 != 2\n"
        "2026-12-23T04:00:03.0Z ##[error]Process completed with exit code 1.\n"
        "2026-12-23T04:00:04.0Z Post job cleanup.\n")
+GREEN_LOG = "test_one (test_x.T.test_one) ... ok\n"
 
 
 def fact(rid=1, conclusion="failure", *, wf="ci", sha=RED, att=1, age=1.0, event="push",
@@ -54,6 +55,8 @@ class Gh:
         self.tips: dict[str, str] = {}
         self.annotations: dict[int, list[dict]] = {}
         self.files: dict[tuple[str, str], str] = {}   # (路徑, 提交) → 原始碼
+        self.changed: list[str] = []                  # 紅到綠之間動到的檔
+        self.commits: list[tuple] = []                # 紅到綠之間的 (提交, 訊息, 動到的檔)
         self.fail: str = ""
         self.calls: list[list[str]] = []
 
@@ -81,7 +84,12 @@ class Gh:
         if path.startswith("compare/"):
             base, head = path[len("compare/"):].split("...")
             status = "identical" if base == head else self.compare.get((base, head), "diverged")
-            return 0, json.dumps({"status": status}), ""
+            return 0, json.dumps({"status": status, "files": [
+                {"filename": f} for f in self.changed], "commits": [
+                {"sha": s, "commit": {"message": m}} for s, m, _f in self.commits]}), ""
+        if path.startswith("commits/"):
+            got = next(f for s, _m, f in self.commits if s == path.split("/")[1])
+            return 0, json.dumps({"files": [{"filename": f} for f in got]}), ""
         if path.startswith("branches/"):
             sha = self.tips.get(path[len("branches/"):], "")
             return 0, json.dumps({"commit": {"sha": sha}}), ""
@@ -161,9 +169,10 @@ class LogEvidenceTest(unittest.TestCase):
 
     def test_external_service_error_is_its_own_category(self):
         gh = red_gh()
-        for line in ("curl: (22) HTTP 503", "Received status code 429 from server"):
+        for line, want in (("curl: (22) HTTP 503", "external"),
+                           ("service answered HTTP 503", "unknown")):
             gh.logs[11] = f"{line}\n##[error]exit 22\n"
-            self.assertEqual(evidence.collect(fact(), [fact()], None, run=gh).category, "external")
+            self.assertEqual(evidence.collect(fact(), [fact()], None, run=gh).category, want)
 
     def test_group_key_sorts_the_names(self):
         ev = Evidence(failed_jobs=("j",), failed_tests=("b", "a"))
@@ -239,6 +248,7 @@ class FixProofTest(unittest.TestCase):
         gh.compare[(RED, FIX)] = relation
         gh.compare[(FIX, "main")] = "identical"
         gh.jobs[(2, 1)] = [job(21, "unit", green_job), job(22, "lint", "success")]
+        gh.logs[21] = GREEN_LOG
         runs = [fact(age=2.0), fact(2, "success", sha=sha, age=1.0, event=event)]
         return gh, runs
 
@@ -321,6 +331,7 @@ class QaProofMustComeFromMainTest(unittest.TestCase):
         gh.compare[(RED, FIX)] = "ahead"
         gh.compare[(FIX, "main")] = on_main
         gh.jobs[(2, 1)] = [job(21, "unit", "success")]
+        gh.logs[21] = GREEN_LOG
         green = fact(2, "success", sha=FIX, age=1.0, branch=branch, event=event)
         red = fact(age=2.0, event=red_event)
         return evidence.collect(red, [red, green], None, run=gh).fix

@@ -48,6 +48,7 @@ class World(Hub):
         self.unreadable: set[str] = set()            # 路徑含此字串 ⇒ HTTP 502
         self.reject_rerun = ""
         self.reject_issue = ""                       # "create"｜"close"｜"reopen"
+        self.changed: list[str] = []                 # 任兩點之間動到的檔（抽不到測試名的紅看它）
         self.old_guard: set[str] = set()             # 這些提交上的守護 workflow 是舊版
 
     def __call__(self, argv):
@@ -76,10 +77,9 @@ class World(Hub):
         if "/compare/" in path:
             base, head = path.split("/compare/")[1].split("?")[0].split("...")
             rank = {s: n for n, s in enumerate(self.line)} | {"main": len(self.line) - 1}
-            if base not in rank or head not in rank:
-                return ok({"status": "ahead"})
-            gap = rank[head] - rank[base]
-            return ok({"status": "ahead" if gap > 0 else "behind" if gap else "identical"})
+            gap = rank[head] - rank[base] if base in rank and head in rank else 1
+            return ok({"status": "ahead" if gap > 0 else "behind" if gap else "identical",
+                       "commits": [], "files": [{"filename": f} for f in self.changed]})
         if "/commits/" in path:
             sha = path.rsplit("/", 1)[1]
             return ok({"sha": next(s for s in self.line if s.startswith(sha))})
@@ -281,6 +281,7 @@ class TestIssueWritesAreNotSilent(unittest.TestCase):
         hub = World(row(1, age_h=5, attempt=2))
         go(hub)
         hub.rows.insert(0, green(sha="c" * 40, age_h=1))
+        hub.changed = [hub.rows[1]["path"]]
         hub.reject_issue = "close"
         rc, lines = go(hub, now=at(1))
         self.assertEqual(rc, 3, lines)
@@ -760,6 +761,7 @@ class TestDeliberateRedOnAMainCommit(unittest.TestCase):
     def hub(self, **green_kw):
         hub = World(row(1, sha="a" * 40, age_h=30, branch="ci-e2e/x"), green(**green_kw))
         hub.line = ["a" * 40, "c" * 40]
+        hub.changed = [hub.rows[0]["path"]]
         hub.branches.add("ci-e2e/x")
         go(hub)
         return hub

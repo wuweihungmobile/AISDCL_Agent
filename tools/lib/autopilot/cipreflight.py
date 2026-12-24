@@ -8,8 +8,8 @@ WHY（暴露證據）：2026-12-17 OI-016 把 `macos-unittests-census` 由 macOS
 `tools/ci_wait.py` 等受影響 workflow 全綠才准快轉 main；紅＝`MERGE_VERDICT=red legs=ci_preflight`
 附失敗明細。另一個觸發＝修紅（§21.12 十一）：候選帶 `CI-Fix: #<Issue>` 時，不論改了什麼都要跑到
 當初紅的那幾支 workflow；推送觸發不到的（排程才跑、路徑不符、不聽預跑分支）改用 `gh workflow run
---ref <暫存分支>` 派。容量紅由本閘自己每 15 分重跑／改派（`ci_wait --once`，看板守護只當後備）；結束一律刪
-暫存分支。
+--ref <暫存分支>` 派。容量紅由本閘自己每 15 分重跑／改派（`ci_wait --once`，看板守護只當後備）；
+結束一律刪暫存分支。
 
 推送從 merge 的載具 clone 發出（clone 不繼承主樹本機設定 `core.hooksPath`——候選全套剛在同一個
 clone、同一個 tip 跑完，不重跑第二次；本檔不帶任何跳過 hook 的旗標）。所有外部動作經 `Backend`

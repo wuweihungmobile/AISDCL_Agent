@@ -28,7 +28,6 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from types import SimpleNamespace
 
 from lib import suite_shard
 from lib.failure_patterns import extract_failed_tests
@@ -134,9 +133,6 @@ class RerunLedger:
         self._mem.append(row)
         self._trace(row)
 
-
-#: 判外部錯誤時看的 log 尾段行數（同 `failures.TAIL_LINES`）。
-_EXTERNAL_TAIL_LINES = 40
 
 
 @dataclass(frozen=True)
@@ -271,9 +267,7 @@ def _is_external_failure(job: dict, run: Runner) -> bool:
     except ReadError:
         return False
     lines = log_lines(out) if out is not None else []
-    seen = SimpleNamespace(failed_tests=extract_failed_tests("\n".join(lines)),
-                           tail=lines[-_EXTERNAL_TAIL_LINES:])
-    return classify.is_external([seen])
+    return not extract_failed_tests("\n".join(lines)) and classify.external_log(lines)
 
 
 def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None,

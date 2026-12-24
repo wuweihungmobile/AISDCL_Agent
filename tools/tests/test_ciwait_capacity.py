@@ -28,7 +28,7 @@ sys.path.insert(0, str(_REPO / "tools" / "tests"))
 import _ciwait_replay as rp  # noqa: E402
 
 from lib import suite_shard  # noqa: E402
-from lib.ciwait import capacity, core, once  # noqa: E402
+from lib.ciwait import capacity, classify, core, once  # noqa: E402
 
 NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
 
@@ -240,7 +240,7 @@ class _MixedGh:
             msg = "The job was not acquired by Runner of type hosted"
             return 0, json.dumps([{"message": msg}]), ""
         if argv[:4] == ["gh", "run", "view", "--job"]:
-            body = ("> Could not GET https://repo.example/x. Received status code 429"
+            body = ("> Could not GET https://repo.example/x. Received status code 429\n##[error]x"
                     if argv[4] == "220" else "===== FAIL: a.B.test_x =====\nAssertionError")
             return 0, body, ""
         if argv[:3] == ["gh", "run", "rerun"]:
@@ -289,8 +289,82 @@ class MixedExternalAndRealRedTest(unittest.TestCase):
 
     def test_a_job_with_named_failures_is_not_external_even_with_a_429_line(self) -> None:
         def run(argv):
-            return (0, "status code 429\n===== FAIL: a.B.test_x =====", "")
-        self.assertFalse(capacity._is_external_failure({"id": 1}, run))
+            return (0, "> Could not GET x: status code 429\n##[error]x\n" + tail, "")
+        for tail, want in (("===== FAIL: a.B.test_x =====", False), ("", True)):
+            self.assertIs(capacity._is_external_failure({"id": 1}, run), want)
+
+
+#: run 51574647417 attempt 1（backend job）真 log 的失敗步驟，去時間戳；中段同形重複的相依省略。
+RUN_51574647417 = """\
+##[group]Run actions/setup-java@v5
+with:
+  distribution: temurin
+##[endgroup]
+##[group]Run sh gradlew clean build --no-daemon --parallel
+\x1b[36;1msh gradlew clean build --no-daemon --parallel\x1b[0m
+shell: /usr/bin/bash -e {0}
+##[endgroup]
+Downloading https://services.gradle.org/distributions/gradle-9.8.1-bin.zip
+Daemon will be stopped at the end of the build
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+A problem occurred configuring root project 'console'.
+> Could not resolve all artifacts for configuration 'classpath'.
+   > Could not resolve org.springframework:spring-core:7.0.10.
+      > Could not resolve org.springframework:spring-core:7.0.10.
+         > Could not get resource 'https://plugins.gradle.org/m2/spring-core-7.0.10.pom'.
+            > Could not GET 'https://repo.maven.apache.org/maven2/spring-core-7.0.10.pom'.
+               > Received status code 429 from server: Too Many Requests
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+
+BUILD FAILED in 17s
+##[error]Process completed with exit code 1.
+Post job cleanup.
+"""
+
+
+class ExternalNeedsADownloadTest(unittest.TestCase):
+    """S4 洞 3：真缺陷的 log 帶「HTTP 503」不得當外部因素（`classify.external_log`）。"""
+
+    def step(self, command, body, end="##[error]Process completed with exit code 1."):
+        script = "\n".join(f"\x1b[36;1m{ln}\x1b[0m" for ln in command.split("\n"))
+        first = command.split("\n")[0]
+        return f"##[group]Run {first}\n{script}\nshell: bash\n##[endgroup]\n{body}\n{end}\n"
+
+    def ask(self, *steps):
+        return classify.external_log("".join(steps).splitlines())
+
+    def test_the_real_429_run_is_still_external(self) -> None:
+        self.assertTrue(self.ask(RUN_51574647417))
+
+    def test_the_same_words_from_our_own_program_are_a_defect(self) -> None:
+        body = "health check answered HTTP 503"
+        self.assertFalse(self.ask(self.step("bash scripts/smoke.sh", body)))
+        self.assertFalse(self.ask(self.step("npm ci\nnpm run build", body)), "混著別的指令")
+        self.assertTrue(self.ask(self.step("npm ci", body)), "整個步驟只有裝相依")
+        self.assertTrue(self.ask(self.step("actions/checkout@v5", body)))
+
+    def test_once_tests_run_in_the_step_nothing_is_external(self) -> None:
+        noise = "> Could not GET 'http://localhost/x'.\n> Received status code 503"
+        words = "curl: (22) HTTP 503"
+        for ran in ("===== test session starts =====", "Ran 12 tests in 3.0s", "3 failed in 1.0s",
+                    "[progress] 3/9 test_x rc=0 1.0s", "Test result: FAILURE (3 tests)",
+                    "FooIT > bar() PASSED"):
+            self.assertFalse(self.ask(self.step("sh run.sh", f"{ran}\n{words}\n{noise}")), ran)
+        self.assertTrue(self.ask(self.step("sh run.sh", words)))
+
+    def test_every_failed_step_must_be_external(self) -> None:
+        """測試步驟真的紅、收尾上傳又遇到 503：不得因為最後一個錯誤而洗成外部。"""
+        real = self.step("sh build.sh", "error: cannot find symbol")
+        upload = self.step("actions/upload-artifact@v6", "HTTP 503")
+        self.assertFalse(self.ask(real, upload))
+        self.assertFalse(self.ask(upload, real))
+        fine = self.step("sh build.sh", "ok", end="done")
+        self.assertTrue(self.ask(fine, upload))
 
 
 class Run49592695319AllCancelledTest(unittest.TestCase):

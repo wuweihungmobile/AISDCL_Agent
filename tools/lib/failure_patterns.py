@@ -18,6 +18,19 @@ PYTEST_SUMMARY = re.compile(r"^(?:FAILED|ERROR) (?!\()(\S+)")
 #: regex 都抽不到它，偶發帳只能寫 unknown（OI-20261217-031；APD §21.14 ⑬）。
 #: `> Task :test FAILED` 以 `>` 起頭不命中。
 GRADLE_FAILED = re.compile(r"^([A-Za-z_][\w.$]*) > (.+?)(?:\(\))? FAILED$")
+#: 同一個格式的通過與略過（`build.gradle.kts` 的 `testLogging` 讓綠 run 也印）。
+GRADLE_DONE = re.compile(r"^([A-Za-z_][\w.$]*) > (.+?)(?:\(\))? (PASSED|SKIPPED)$")
+
+
+def gradle_results(lines: list[str]) -> dict[str, str]:
+    """綠 log 的 Gradle 逐支結果：`<Class>.<method>` → `PASSED`／`SKIPPED`；名字寫法與
+    `extract_failed_tests` 相同，才對得起來。參數化測試一支 SKIPPED 就算 SKIPPED。"""
+    out: dict[str, str] = {}
+    for raw in lines:
+        if hit := GRADLE_DONE.match(raw.strip()):
+            name = f"{hit.group(1)}.{hit.group(2)}"
+            out[name] = "SKIPPED" if "SKIPPED" in (hit.group(3), out.get(name)) else "PASSED"
+    return out
 
 
 def extract_failed_tests(text: str) -> list[str]:

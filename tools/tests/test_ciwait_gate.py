@@ -63,7 +63,7 @@ def judge(items, live=None, now=NOW, **kw):
 CAPACITY = {"state": State.RERUN, "category": "cloud-capacity", "capacity_streak": 1, "due_h": 0.2}
 EXTERNAL = {"state": State.RERUN, "category": "external", "due_h": 0.2,
             "log_tail": "Received status code 429 from server"}
-FIXED = {"state": State.FIXED, "fix": FixProof("c" * 40, 9, ("unit",))}
+FIXED = {"state": State.FIXED, "fix": FixProof("c" * 40, 9, ("unit",), "proven")}
 ROOTED = {"state": State.ARCHIVED, "verdict": "rooted", "covered": True, "verdict_fix": "c" * 40,
           "verdict_at": "2026-12-26T00:00:00+00:00", "verdict_proof": "run:9/tests:1"}
 CAUGHT = {"state": State.ARCHIVED, "never_landed": True, "branch": "ci-preflight/x"}
@@ -80,8 +80,10 @@ class TestExcuses(unittest.TestCase):
                                                {"category": "unknown"}, {"due_h": None}]),
             (Excuse.EXTERNAL_RETRY, EXTERNAL, [{"log_tail": "boom"}, {"attempt": 5},
                                                {"due_h": -1.1}]),
-            (Excuse.FIXED, FIXED, [{"fix": None}, {"fix": FixProof("c" * 40, 0, ("unit",))},
-                                   {"fix": FixProof("c" * 40, 9, ("other",))}]),
+            (Excuse.FIXED, FIXED, [{"fix": None}, {"fix": FixProof("c" * 40, 0, ("unit",), "proven")},
+                                   {"fix": FixProof("c" * 40, 9, ("unit",))},
+                                   {"fix": FixProof("c" * 40, 9, ("unit",), "unproven")},
+                                   {"fix": FixProof("c" * 40, 9, ("other",), "proven")}]),
             (Excuse.ROOTED, ROOTED, [{"covered": False}, {"verdict_fix": ""}, {"verdict_at": ""},
                                      {"verdict_proof": ""}]),
             (Excuse.PREFLIGHT_CAUGHT, CAUGHT, [{"never_landed": False}, {"issue": 0},
@@ -180,11 +182,12 @@ class TestJudge(unittest.TestCase):
         got = judge([red(conclusion=HIDDEN)])
         self.assertEqual((got.rc, got.nongreen), (1, 1))
 
-    def test_a_fix_nobody_saw_the_test_pass_in_is_counted(self):
-        seen = FixProof("c" * 40, 9, ("unit",), tests="proven")
-        got = judge([red(**FIXED), red(3, state=State.FIXED, fix=seen)])
-        self.assertEqual((got.rc, got.unproven), (0, 1))
-        self.assertIn(" unproven=1 ", got.line())
+    def test_a_green_that_proves_nothing_blocks_and_says_how_to_prove_it(self):
+        """S4 洞 1：同 job 之後綠過、但看不出原測試跑過 ⇒ 照擋，並給出路。"""
+        got = judge([red(fix_gap="run 9 同 job 綠，但綠 log 沒有這支測試名")])
+        self.assertEqual(got.rc, 1)
+        for word in ("run 9 同 job 綠", "--board-verdict", "run=<原測試跑過且綠的 run>"):
+            self.assertIn(word, got.blocked[0].missing)
 
     def test_a_rerun_that_turned_green_is_not_held_against_anyone(self):
         self.assertEqual(judge([red()], live=[]).rc, 0)

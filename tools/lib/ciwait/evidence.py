@@ -19,7 +19,7 @@ from urllib.parse import quote
 from lib.failure_patterns import extract_failed_tests
 
 from . import capacity, classify, failures, proof
-from .decide import SELF_WORKFLOWS
+from .decide import SELF_WORKFLOWS, TRANSIENT
 from .ghio import GhError, Runner, gh_read, jobs_path, log_lines, parse_ts
 from .model import Evidence, FixProof, Policy, ReadError, RunFact
 
@@ -103,6 +103,7 @@ def _read_logs(jobs: list[dict], run: Runner) -> tuple[list[failures.JobFailure]
             job_id=int(job.get("id") or 0), name=str(job.get("name")),
             conclusion=str(job.get("conclusion")), failed_tests=extract_failed_tests(
                 "\n".join(lines)), tail=_tail(lines), extract="ok",
+            external=classify.external_log(lines),
             evidence="\n".join(lines[-failures.EVIDENCE_LINES:])))
     return read, expired
 
@@ -207,13 +208,35 @@ def _compare(base: str, head: str, run: Runner) -> str | None:
     return str(body.get("status") or "") if isinstance(body, dict) else None
 
 
-def _fix(fact: RunFact, needed: set[str], any_event: bool, runs: list[RunFact], seen: str,
-         run: Runner, tests: tuple[str, ...] = ()) -> tuple[FixProof | None, str]:
-    """(修復證明, 查到哪)。比過且不算數的綠記進水位，下一趟只看更新的；任何一步讀不到，
-    水位停在它之前。原失敗測試在那支綠 run 已經不見或被略過 ⇒ 不算修好（`proof`）。"""
+def _why_fixed(fact: RunFact, green: RunFact, jobs: list[dict], ev: Evidence,
+               now: datetime | None, run: Runner) -> tuple[str, str]:
+    """同 job 綠了還不夠：`(憑什麼算修好, 缺什麼)`。滿 30 天的舊紅守衛不採計、也多半只剩過期 log，
+    看不出來的照收，但寫明 `unproven`。"""
+    if ev.failed_tests:
+        got = proof.check(ev.failed_tests, fact.sha, green.sha, jobs, run=run)
+        word = got.word
+    elif ev.category in TRANSIENT or fact.conclusion == "skipped":
+        return "no-code", ""
+    else:
+        got = proof.related(fact.sha, green.sha, issue=ev.issue, log=ev.log_tail, run=run,
+                            workflow=fact.path.split("@")[0])
+        word = got.why
+    if got.word == proof.PROVEN:
+        return word, ""
+    old = now is not None and now - fact.created_at >= timedelta(days=Policy().rerun_window_days)
+    return (proof.UNPROVEN, "") if old and got.word == proof.UNPROVEN else (
+        "", f"run {green.id} 同 job 綠，但{got.why}")
+
+
+def _fix(fact: RunFact, needed: set[str], ev: Evidence, runs: list[RunFact], run: Runner,
+         now: datetime | None) -> Evidence:
+    """補上修復證明、查到哪、還缺什麼。比過且不算數的綠記進水位，下一趟只看更新的；任何一步讀
+    不到，水位停在它之前。"""
+    any_event, seen, lacks = ev.category == "cloud-capacity", ev.seen_green, ev.fix_gap
     if not needed:  # 沒有 job 可比＝永遠沒有證明；水位照推，不讓它每趟都重查
         greens = _greens(fact, runs, any_event)
-        return None, greens[-1].updated_at.isoformat() if greens else seen
+        return replace(ev, fix=None,
+                       seen_green=greens[-1].updated_at.isoformat() if greens else seen)
     descendant: dict[str, str | None] = {}
     checked, gap = 0, False
     for green in _unchecked(_greens(fact, runs, any_event), seen):
@@ -234,18 +257,19 @@ def _fix(fact: RunFact, needed: set[str], any_event: bool, runs: list[RunFact], 
             try:
                 jobs = [j for j in jobs_of(green.id, green.attempt, run)
                         if j.get("conclusion") == "success" and str(j.get("name")) in needed]
-                ran = (proof.check(tests, fact.sha, green.sha, jobs, run=run)
-                       if needed <= {str(j.get("name")) for j in jobs} else None)
+                word = ""
+                if needed <= {str(j.get("name")) for j in jobs}:
+                    word, lacks = _why_fixed(fact, green, jobs, ev, now, run)
             except ReadError:
                 gap = True
                 continue
-            if ran and ran.word not in (proof.GONE, proof.SKIPPED):
-                return FixProof(sha=green.sha, run_id=green.id, jobs=tuple(sorted(needed)),
-                                tests=ran.word), seen
+            if word:
+                return replace(ev, seen_green=seen, fix_gap="", fix=FixProof(
+                    sha=green.sha, run_id=green.id, jobs=tuple(sorted(needed)), tests=word))
         gap = gap or descendant[green.sha] is None
         if not gap:
             seen = green.updated_at.isoformat()
-    return None, seen
+    return replace(ev, fix=None, seen_green=seen, fix_gap=lacks)
 
 
 def _bad_jobs(fact: RunFact, jobs: list[dict]) -> list[dict]:
@@ -275,12 +299,11 @@ def _old_guard(sha: str, run: Runner) -> bool:
         raise ReadError(f"{sha[:12]} 的守護 workflow 讀不懂：{exc}") from exc
 
 
-def refresh(fact: RunFact, runs: list[RunFact], ev: Evidence, *, run: Runner) -> Evidence:
+def refresh(fact: RunFact, runs: list[RunFact], ev: Evidence, *, run: Runner,
+            now: datetime | None = None) -> Evidence:
     """只重查修復證明（成因、log、群不變）。"""
     needed = {str(j.get("name")) for j in _bad_jobs(fact, jobs_of(fact.id, fact.attempt, run))}
-    fix, seen = _fix(fact, needed, ev.category == "cloud-capacity", runs, ev.seen_green, run,
-                     ev.failed_tests)
-    return _time_gate(fact, replace(ev, fix=fix, seen_green=seen))
+    return _time_gate(fact, _fix(fact, needed, ev, runs, run, now))
 
 
 def landing(fact: RunFact, ev: Evidence, branches: set[str], pr_heads: set[str], *,
@@ -307,7 +330,7 @@ def group_key(workflow: str, ev: Evidence) -> str:
 
 
 def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
-            run: Runner) -> Evidence:
+            run: Runner, now: datetime | None = None) -> Evidence:
     """一筆非綠的證據。`prior`＝上一版同一筆：log 過期時保住名字與群鍵，Issue／判定隨群鍵帶走。"""
     if fact.status != "completed":
         return prior or Evidence()
@@ -323,8 +346,6 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     read, expired = _read_logs(hard or (named if timeout else []), run)
     category = _category(fact, runs, jobs, read, bool(hard), timeout, run)
     tests = tuple(sorted({t for j in read for t in j.failed_tests}))
-    fix, seen = _fix(fact, {str(j.get("name")) for j in bad}, category == "cloud-capacity",
-                     runs, "", run, tests or (prior.failed_tests if prior and expired else ()))
     ev = Evidence(
         collected=True, category=category, attempt=fact.attempt,
         legacy_guard=fact.workflow in SELF_WORKFLOWS and _old_guard(fact.sha, run),
@@ -335,11 +356,18 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
         log_expired=bool(expired),
         # 容量紅的彙總 log 本來就沒有測試名，不算抽取失敗
         extract_failed=bool(read) and not tests and category not in ("cloud-capacity", "timeout"),
-        fix=fix, seen_green=seen,
         capacity_streak=capacity_streak(fact, run) if category == "cloud-capacity" else 0,
         branch_tip=_is_tip(fact, run) if category == "cloud-capacity" else False)
-    ev = _time_gate(fact, ev)
-    ev = replace(ev, group=group_key(fact.workflow, ev))
+    ev = _carry(replace(ev, group=group_key(fact.workflow, ev)), prior, bool(read))
+    # log 過期時測試名由上一版補：不補就會退成「抽不到名字」那條較寬的判準
+    names = ev.failed_tests or (prior.failed_tests if prior and expired else ())
+    done = _fix(fact, {str(j.get("name")) for j in bad}, replace(ev, failed_tests=names), runs,
+                run, now)
+    return _time_gate(fact, replace(done, failed_tests=ev.failed_tests))
+
+
+def _carry(ev: Evidence, prior: Evidence | None, read: bool) -> Evidence:
+    """上一版同一筆帶過來的：log 過期時的名字與群鍵；同一群的 Issue 與判定。"""
     if prior is None or not prior.collected:
         return ev
     if ev.log_expired and not read:
