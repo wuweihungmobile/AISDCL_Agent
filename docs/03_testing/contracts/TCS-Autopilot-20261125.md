@@ -1025,7 +1025,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 51 | 偶發信號 14 天兩次立群 | AC-CI-51a | C3-N3 |
 | 52 | 14 天非綠率可重跑量測（`ci_wait --board-rate`） | AC-CI-52a 刪除／轉綠不改善比率；52b 指令印比率與分母 | C4-P |
 | 53 | 無人修復執行者（`ciwait/repair.py`；APD §21.12 四） | AC-CI-53a 條件全成立才起一個窗口、任一不成立印原因代號（有人在工作含子代理與全部 worktree；量不到不起）；53b 新紅＞偶發＞歷史、一拍一群、認領期限＝窗口牆鐘、群內只取可信成員；53c 72 小時 2 次未轉綠 ⇒ BLOCKED／掌舵者，固定 Issue 與簡報最前面，拿掉標籤後次數只算最後一則 BLOCKED 留言之後者；53f 外人留言不認領不計次、`workflow_run` 不派、逾牆鐘整棵行程樹停下（含父行程已結束的孫行程），停不掉即留鎖；53d 缺陷群進主控積壓（新紅各一筆、scope `ci-board`、排最前；歷史群合一筆、不插隊），群解掉即結案；53e 排程 install／remove／status 與 NextRunTime 回讀；53g 窗口只交修正檔：主工作樹與 git 歷史不動、有差異＝待合入不計失敗也不再派、沒差異或動到 `.claude/` 才算失敗、滿 2 小時守衛原因與簡報點名、`--board-fix apply` 出帶 `CI-Fix` 的新分支、無人環境拒絕、套不上不留殘跡 | C3-P、C7-P |
-| 54 | 每筆非綠都要有附證據的理由，否則合入、推送、收工都擋（APD §21.12 十一） | AC-CI-54a 理由封閉、每件證據缺一即不成立、`bypassed`／`open` 不算；寬限 2 小時（歷史 72 小時）後不論負責者一律擋；看板漏列、藏在綠裡的也算；54b `autopilot push` rc 1／3 都不推；54c pre-push 同判準、在慢層之前擋、只守 main、缺判準也擋（取代 AC-CI-02f 的只提醒段）；54d 收工關沒有無聲放行的路徑；54e `CI-Fix` 只有在該群擋著且紅掉的 job 於候選提交全綠才放行；54f job 層 continue-on-error 與監看清單雙向一致、步驟層與「失敗接 true」具名封閉；54g 帶 `CI-Fix` 的候選一定預跑到當初紅的 workflow，推送觸發不到的用 `workflow_dispatch` 派，每支 workflow 與 job 手動時都跑得起來；端到端：有紅→一般提交擋→修紅提交過→轉綠→一般提交過；54h 原測試在綠 run 跑過且通過才算修好，刪掉、略過、看不出來都不算，抽不到測試名的紅要有相關提交，`rooted` 帶證據可收 30 天內的紅；54i 我們自己不製造非綠：不取消 run、探針恆綠、驗收不造紅；54j 真缺陷的 log 帶「HTTP 503」不當外部因素，真實案例的 429 仍是；54k 守護暫時讀不到 GitHub 不變紅但標明、連續 2 小時變紅、看板滿 6 小時各關 rc 3 | S2 P1-2～P1-7 |
+| 54 | 每筆非綠都要有附證據的理由，否則合入、推送、收工都擋（APD §21.12 十一） | AC-CI-54a 理由封閉、每件證據缺一即不成立、`bypassed`／`open` 不算；寬限 2 小時（歷史 72 小時）後不論負責者一律擋；看板漏列、藏在綠裡的也算；54b `autopilot push` rc 1／3 都不推；54c pre-push 同判準、在慢層之前擋、只守 main、缺判準也擋（取代 AC-CI-02f 的只提醒段）；54d 收工關沒有無聲放行的路徑；54e `CI-Fix` 只有在該群擋著且紅掉的 job 於候選提交全綠才放行；54f job 層 continue-on-error 與監看清單雙向一致、步驟層與「失敗接 true」具名封閉；54g 帶 `CI-Fix` 的候選一定預跑到當初紅的 workflow，推送觸發不到的用 `workflow_dispatch` 派，每支 workflow 與 job 手動時都跑得起來；端到端：有紅→一般提交擋→修紅提交過→轉綠→一般提交過；54h 原測試在綠 run 跑過且通過才算修好，刪掉、略過、看不出來都不算，抽不到測試名的紅要有相關提交，`rooted` 帶證據可收 30 天內的紅；54i 我們自己不製造非綠：不取消 run、探針恆綠、驗收不造紅；54j 真缺陷的 log 帶「HTTP 503」不當外部因素，真實案例的 429 仍是；54k 守護暫時讀不到 GitHub 不變紅但標明、連續 2 小時變紅、看板滿 6 小時各關 rc 3；54l 等重跑的外部因素要真的有人在管：到點後 1 小時內重跑，排在同 workflow 別支後面的至多 24 小時，最久沒動過的先跑；沒領到機器、被取消、被取代的不算重複發生的缺陷，真測試失敗照算；修復證明已齊的不必再等那次重跑；54m 每一種擋下印的出路原樣執行就放行；54n 舊看板接手的寬限只給一次、不因重跑變短，新建或重建的看板沒有；54o 空提交與只改文件不算修復提交，判定後同群又紅（還沒編到 Issue 也算）即作廢 | S2 P1-2～P1-7；S9 P1-1～P1-3、P2；真看板推演 |
 
 #### (g) 突變清單（QA 逐條實打，任一全綠＝補斷言）
 
@@ -1087,7 +1087,7 @@ HIDDEN_WORKFLOWS: dict[str, tuple[str, ...]]  # workflow 名 → 會跑到那支
 def excuse(item: Item, now: datetime, policy: Policy | None = None) -> tuple[Excuse | None, str]
 def judge(live: list[RunFact], board: Board | None, now: datetime, *, fixing=(), at="cloud", policy=None) -> Verdict
 def enforce(at: str, *, root: Path, tip="", base="", need_green=True, run=None, now=None, say=print) -> int
-def fix_workflows(board: Board, issues: tuple[int, ...], now: datetime) -> list[str]   # `<workflow 檔>[@dispatch]`；修紅提交預跑必須跑到
+def fix_workflows(board: Board, said: dict[int, dict[str, str]], now: datetime) -> list[str]   # `<workflow 檔>[@dispatch]`；修紅提交預跑必須跑到
 # autopilot/redgate.py（合入、推送呼叫 CLI 的唯一一處）
 def ask(at, root, tip, emit, *, base="", claim_only=False, tree=None) -> int   # 起不來、逾時、認不得的 rc ⇒ 3
 def merge_opening(main, tip, base) -> tuple[list[str], dict]    # 開頭：(擋下的說明, 給預跑的 {"must": …})；判不出不擋
@@ -1108,17 +1108,21 @@ def stop_gate(now: float, fresh_min=60, *, remember=True) -> StopGate    # .bloc
 # population.py：recent_nongreen(run, since) -> list[RunFact]             # 逐結論、筆數不符 raise ReadError
 ```
 
-末行：`CI_RED_GATE=<pass|blocked|unknown> at=<關> nongreen=<n> excused=<n> blocked=<n> grace=<n> missing=<run>:<缺什麼>,…|none[ fixing=#<Issue>,…][ reason=<判不出的原因>]`。以 key 取值；空白一律換成底線。`grace`＝還在寬限內。`FixProof.tests`＝`proven`｜`declared:<提交>`｜`touched:<檔>`｜`no-code`｜`unproven`（滿 30 天才收，守衛不採計）。`PUSH_VERDICT=red legs=ci_red_gate gate_rc=<1|3>`。數值住處：`gate.STALE_HOURS`（6）、`gate.RERUN_SLACK`（1 小時）、`gate.BOARD_LAG`（30 分）、`missed.LIMIT`（2 小時）、`repairfix.OVERDUE`（2 小時）、`legacy` 的界線＝`Board.started_at`（看板首次上線時刻，不寫死日期）、`stopgate.REWAKE_MIN`（120）。
+末行：`CI_RED_GATE=<pass|blocked|unknown> at=<關> nongreen=<n> excused=<n> blocked=<n> grace=<n> missing=<run>:<缺什麼>,…|none[ fixing=#<Issue>,…][ reason=<判不出的原因>]`。以 key 取值；空白一律換成底線。`grace`＝還在寬限內。`FixProof.tests`＝`proven`｜`declared:<提交>`｜`touched:<檔>`｜`no-code`｜`unproven`（滿 30 天才收，守衛不採計）。`PUSH_VERDICT=red legs=ci_red_gate gate_rc=<1|3>`。數值住處：`gate.STALE_HOURS`（6）、`gate.RERUN_SLACK`（1 小時）、`gate.QUEUE_LIMIT`（24 小時）、`gate.BOARD_LAG`（30 分）、`missed.LIMIT`（2 小時）、`repairfix.OVERDUE`（2 小時）、`legacy` 的界線＝`Board.started_at`（看板首次上線時刻，不寫死日期）、`stopgate.REWAKE_MIN`（120）。
 
 **(k) 增補（2026-12-25；取代上文中衝突者）**
 
 - **證明只認逐支列名通過**（AC-CI-54h）：`named_results` 對該名回 `{PASSED}` 才算；任何 `SKIPPED`／`XFAIL`／`XPASS`／`FAILED`／`ERROR`（含 subTest 行）、沒列名、讀不到都不算。沒有「模組跑完 rc 0」之類推論。
 - **跑測指令列名鎖**：`test_ci_gate_xdist_allowlist.PytestResultNamesCensusTest`——每個 workflow／`ci-gate.sh` 的 pytest 指令與兩支 python 載具的 argv 要列得出失敗名與通過名；例外（四條 mutmut `--runner`）逐條登記、死列即紅；另有一支真起 pytest 驗旗標印得出 `named_results` 讀得到的名字。
-- **`--proof`**：`<修復提交> [run=<綠 run>] [test=<替代測試>] [job=<舊> => <新>] [step=<步驟>[ => <新>]]`；值可含空白，讀到下一個鍵或結尾。`CI-Fix: #N 舊名 => 新名` 宣告改名，舊名仍在即不成立。
+- **`--proof`**：`<修復提交> [run=<綠 run>] [test=<替代測試>] [job=<舊> => <新>] [step=<步驟>[ => <新>]]`；`job=`、`step=` 可寫多組；值可含空白，讀到下一個鍵或結尾。`CI-Fix: #N 舊名 => 新名` 宣告改名，改了幾支就寫幾行；舊名仍在的那一條不算數（照原名要求），不連累其他宣告。搬到別支 workflow（`檔名.yml:新名`）者，上 main 後看那支檔在同提交或之後的 main 綠；還沒綠就等，不記進水位。
 - **判定紀錄**：看板分支上的列 `{issue, fix, at, proof, runs}`；Issue 內文第二行手改不生效；看板讀不到 rc 3；舊程式寫的看板拒收 `rooted`。
 - **判定後本機立刻認得**：`verdicts.apply` 供 `gate.judge`、合入、推送、收工、`--group-status`、簡報、派修共用；同群判定之後又有新紅＝判定不生效。
 - **外部 PR**：`awaiting_approval`／`foreign_pr` 不擋 main、每次列名（證據＝事件 `pull_request` 且 `head_repo` 不是本 repo）。
 - **接手期**：`Board.guarded_at` 空時舊標記不擋；接手後寬限 `takeover.GRACE`（24 小時），重查節流 `takeover.RECHECK_EVERY`（15 分）。看板時間比現在新超過 `CLOCK_SLACK`＝判不出。
+- **等重跑**（AC-CI-54l）：排程同級之間最久沒動過的先；讓路與排隊者理由 `yield`、不耗次數，自到點起算 `QUEUE_LIMIT`；剛補發重跑而看板落後，以那次執行的更新時刻起算 1 小時、看板落後逾 `BOARD_LAG` 即不算。`decide.NO_CODE`（沒機器、被取消、被取代）不算重複發生，含舊看板記下的 `repeated`。
+- **證明已齊不等重跑**：狀態 RERUN 而 `Evidence.fix` 齊全（提交、run、紅掉的 job 全在內、`tests` 非空非 `unproven`）即 `fixed`。
+- **出路**（AC-CI-54m）：`test_ciwait_exits.TestPrintedWayWorks` 每一種擋一支，走真 CLI；`Evidence.gap_names` 記改了名的是哪幾支，提示逐支印。
+- **接手寬限**（AC-CI-54n）：`Evidence.reopened` 跟著那一筆；`takeover.reopen(…, inherited=True)` 只在接手那一趟對等重跑的外部因素成立。`board.born()` 讀不到 raise `ReadError`，重建那趟不寫看板、各關 rc 3。
 - **已知未涵蓋**：單行程與 `-q` 的 pytest 不印具名的 subTest 略過行，該情形外層列為通過。
 
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）

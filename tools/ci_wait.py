@@ -30,7 +30,8 @@ CI 非綠看板（REQ-AP-CI-40～53；`lib/ciwait/tick.py`）——任何狀態�
     --board-verdict <issue> rooted|bypassed|open --proof <提交或說明>
                                             歷史缺陷群判定。rooted 的 --proof 寫
                                             `<修復提交> [run=<綠 run>] [test=<替代測試>]
-                                            [job=<舊> => <新>] [step=<步驟>[ => <新>]]`；
+                                            [job=<舊> => <新>] [step=<步驟>[ => <新>]]`
+                                            （job=、step= 可寫多組）；
                                             修復提交在 main 上且動到 .md 以外的檔，原失敗測試要
                                             在綠 run 逐支列名通過（改名也可用提交訊息
                                             `CI-Fix: #<issue> 舊名 => 新名` 宣告）
@@ -224,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--board-fix", nargs=2, default=None, metavar=("ISSUE", "apply|drop"))
     ap.add_argument("--proof", default="",
                     help="（--board-verdict rooted）<修復提交> [run=…] [test=…] "
-                         "[job=舊 => 新] [step=…]；bypassed／open 寫說明；"
+                         "[job=舊 => 新]… [step=…]…；bypassed／open 寫說明；"
                          "（--board-fix drop）退回原因")
     ap.add_argument("--budget", type=int, default=600, help="（--board-tick）API 呼叫上限")
     ap.add_argument("--dry-run", action="store_true",
