@@ -1505,7 +1505,7 @@ jobs:
 
       - name: pty_wrapper / hotkey_handler 平台解析單元測試（AutoClaude tests/test_perception.py）
         working-directory: AutoClaude
-        run: python -m pytest tests/test_perception.py -q -rs --tb=short  # -rs：R59 ARCH-R59-NB1
+        run: python -m pytest tests/test_perception.py -q -rsfExXp --tb=short  # -rs：R59 ARCH-R59-NB1
 
       - name: AutoClaude 平台敏感測試子集（R76-11：push 閘門對 AutoClaude 生產樹此前零執行證據）
         working-directory: AutoClaude
@@ -1518,7 +1518,7 @@ jobs:
         #      的是 Windows 側同一條命令列：`277 passed, 7 skipped, 3840 deselected in
         #      13.54s`。選中支數在兩平台可能不同（部分測試帶平台 skip），故此處刻意
         #      **不**把那個數字寫成 macOS 的實測值——第一次真跑後再回填。
-        run: python -m pytest tests -q -rs -m 'not perf and not pg_real' -k 'path or encoding or platform or shell or subprocess'
+        run: python -m pytest tests -q -rsfExXp -m 'not perf and not pg_real' -k 'path or encoding or platform or shell or subprocess'
 
       - name: 執行 tools/integration_gate.sh --skip-full（實際執行，非僅語法解析；R34 Scan-C 發現修正）
         # Scan-C 發現：windows-compat-ci.yml 先前已修過同一缺陷模式（P1 Architect 發現：
@@ -1790,7 +1790,7 @@ jobs:
           # DEF-200-274 第十輪 SA-02：比照 AISDLC_SDD/scripts/ci-gate.sh 對 LATEST（非
           # 凍結基線）的 XDIST_ARGS 寫法加速；requirements-ci.txt 已釘 pytest-xdist==
           # 3.8.0。只跑動態解析出的 LATEST，不觸及 v0.01 凍結基線那段中繼檔競態
-          python -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q -rs --tb=short -n auto --dist worksteal  # -rs：R59 ARCH-R59-NB1
+          python -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q -rsfExXp --tb=short -n auto --dist worksteal  # -rs：R59 ARCH-R59-NB1
 
   # QA 四方複審發現（P1，與 windows-compat-ci.yml 同款缺口）：macos-nightly-full 為
   # continue-on-error: true，失敗會永久靜默、無任何人工提醒機制。設計理由與

@@ -100,6 +100,12 @@ import skip_profile_key  # noqa: E402  ← DEF-200-183/303：剖面鍵文法 SSO
 # 取值，SKIPPED 行不含該樣式，加 `-rs` 後計數不變（R59 實測仍得正確值）。
 DEFAULT_PYTEST_ARGS = ["tests/", "-q", "-rs", "--tb=short"]
 
+def ci_report_args() -> list[str]:
+    """非綠守衛（APD §21.12 十一）要求紅時印失敗名、綠時印通過名；只在 GitHub 上加，本機輸出不變。
+    排在 `-rs` 之後（`-r` 後者勝）。"""
+    return ["-rsfExXp"] if os.environ.get("GITHUB_ACTIONS") == "true" else []
+
+
 _PG_DSN = "postgresql+asyncpg://autoclaude:autoclaude@localhost:5432/autoclaude"
 _PG_COMPOSE = ["docker", "compose", "-f", "docker-compose.ci.yml"]
 
@@ -653,7 +659,7 @@ def gate_claudemd_line() -> int:
     """
     return _stream([
         sys.executable, "-m", "pytest",
-        "tests/contract/test_claude_md_no_long_lines.py", "-q", "--tb=short",
+        "tests/contract/test_claude_md_no_long_lines.py", "-q", "--tb=short", *ci_report_args(),
         "-p", "no:xdist", "-o", "addopts=",
     ])
 
@@ -720,8 +726,8 @@ def gate_pytest(pytest_args: list[str], *, unattended: bool = False) -> int:
     """
     if pytest_args != DEFAULT_PYTEST_ARGS:
         return _stream([sys.executable, "-m", "pytest", "-p", "no:xdist", "-o", "addopts=",
-                         *pytest_args])
-    args = list(pytest_args)
+                         *ci_report_args(), *pytest_args])
+    args = [*pytest_args, *ci_report_args()]
     if pg_dsn_in_effect():
         args += ["--dist", "loadgroup"]
     rc, output = _stream_capture([sys.executable, "-m", "pytest", *args])
@@ -755,6 +761,7 @@ def gate_pg() -> int:
     rc = _stream([
         sys.executable, "-m", "pytest",
         "tests/contract/test_pg_state_repository_contract.py", "-q", "--tb=short",
+        *ci_report_args(),
         "-p", "no:xdist", "-o", "addopts=",  # 兩者缺一不可，理由見 gate_pytest() 註解
     ])
     _run_quiet([*_PG_COMPOSE, "down", "-v"])

@@ -382,6 +382,7 @@ def test_gate_pytest_disables_xdist_for_custom_args(monkeypatch: pytest.MonkeyPa
     故兩者必須同時附加。
     """
     calls: list[list[str]] = []
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setattr(m, "_stream", lambda cmd: calls.append(list(cmd)) or 0)
     rc = m.gate_pytest(["-k", "test_foo", "-v"])
     assert rc == 0
@@ -403,6 +404,7 @@ def test_gate_pytest_default_args_add_loadgroup_when_pg_in_effect(
         calls.append(list(cmd))
         return 0, ""
 
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)  # CI 會多一個逐支結果旗標
     monkeypatch.setattr(m, "_stream_capture", fake_capture)
     monkeypatch.setattr(m, "pg_dsn_in_effect", lambda: True)
     monkeypatch.setattr(m, "check_skip_census", lambda output, pg, **_kw: 0)
@@ -423,12 +425,18 @@ def test_gate_pytest_default_args_no_loadgroup_when_pg_absent(
         calls.append(list(cmd))
         return 0, ""
 
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setattr(m, "_stream_capture", fake_capture)
     monkeypatch.setattr(m, "pg_dsn_in_effect", lambda: False)
     monkeypatch.setattr(m, "check_skip_census", lambda output, pg, **_kw: 0)
     rc = m.gate_pytest(list(m.DEFAULT_PYTEST_ARGS))
     assert rc == 0
     assert calls == [[sys.executable, "-m", "pytest", *m.DEFAULT_PYTEST_ARGS]]
+
+    # GitHub 上多印逐支結果（非綠守衛認名字用），本機不加
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    m.gate_pytest(list(m.DEFAULT_PYTEST_ARGS))
+    assert calls[-1][3:] == [*m.DEFAULT_PYTEST_ARGS, "-rsfExXp"]
 
 
 # --- (f) liveness advisory 失敗不影響閘門結果 ---

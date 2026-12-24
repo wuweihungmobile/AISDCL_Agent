@@ -268,7 +268,7 @@ class TestGradleNames(unittest.TestCase):
         gradle = (root / "AgentConsole/backend/build.gradle.kts").read_text(encoding="utf-8")
         self.assertIn('testLogging { events("passed", "skipped", "failed") }', gradle)
         flow = (root / ".github/workflows/agentconsole-ci.yml").read_text(encoding="utf-8")
-        self.assertIn("python -m pytest -q -rs ", flow)
+        self.assertIn("python -m pytest -q -rsfExXp ", flow)
 
 
 class TestCancelledByHandIsNotCapacity(unittest.TestCase):

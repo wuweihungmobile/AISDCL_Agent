@@ -19,6 +19,11 @@ UNITTEST_HEADER = re.compile(
 #: `FAILED (failures=1)`／`FAILED (errors=2)` 是 unittest 的總結行，不是測試名。參數化的中括號裡可有
 #: 空白，收到 ` - 訊息` 或行尾為止。
 PYTEST_SUMMARY = re.compile(r"^(?:FAILED|ERROR) (?!\()([^\s\[]+(?:\[.*?\](?= - |$))?)")
+#: pytest 9 的 subTest 行：`SUBFAILED(n=1) <nodeid>`、`SUBSKIPPED[訊息] <nodeid>`。同一支的外層
+#: 照樣印 `PASSED <nodeid>`，不認這一行就會把它當成通過。
+PYTEST_SUBTEST = re.compile(
+    r"^(?:\[gw\d+\]\s+)?(?:\[\s*\d+%\]\s+)?SUB(FAILED|SKIPPED)[\[(].*?[\])] "
+    r"([^\s\[()]+::[^\s\[]+(?:\[.*?\](?= - |$))?)")
 #: Gradle（AgentConsole backend）：`<Class> > <method>() FAILED`。WHY：2026-12-17 63cb10b1 的
 #: agentconsole-ci 首跑紅於 `ResearchWatchSourceApiIT > AT_965_5_1_…() FAILED`，重跑轉綠；舊兩條
 #: regex 都抽不到它，偶發帳只能寫 unknown（OI-20261217-031；APD §21.14 ⑬）。
@@ -47,7 +52,9 @@ def named_results(lines: list[str]) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     for raw in lines:
         line = _COLOR.sub("", raw).strip()
-        if hit := _WORD_FIRST.match(line):
+        if hit := PYTEST_SUBTEST.match(line):
+            word, name = hit.groups()
+        elif hit := _WORD_FIRST.match(line):
             word, name = hit.groups()
             if word != "PASSED":  # 後面接 ` - 理由`；通過的整行都是名字（參數裡可有 ` - `）
                 name = re.match(r"[^\s\[]+(?:\[.*?\](?= - |$))?", name).group(0)
@@ -75,6 +82,8 @@ def extract_failed_tests(text: str) -> list[str]:
         name = hit.group(1) if hit else ""
         if not hit and (g := GRADLE_FAILED.match(line)):
             name = f"{g.group(1)}.{g.group(2)}"
+        elif not hit and (s := PYTEST_SUBTEST.match(line)) and s.group(1) == "FAILED":
+            name = s.group(2)
         if name and name not in names:
             names.append(name)
     return names

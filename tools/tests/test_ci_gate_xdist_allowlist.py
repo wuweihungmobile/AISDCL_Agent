@@ -7,7 +7,12 @@ docs/06_quality/CrossPlatform_Guard_Line_History.md
 """
 from __future__ import annotations
 
+import ast
+import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,6 +21,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_GATE = REPO_ROOT / "AISDLC_SDD" / "scripts" / "ci-gate.sh"
 CI_GATE_PS1 = REPO_ROOT / "AISDLC_SDD" / "scripts" / "ci-gate.ps1"
 PRE_PUSH = REPO_ROOT / "tools" / "git-hooks" / "pre-push"
+
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+from lib.failure_patterns import extract_failed_tests, named_results  # noqa: E402
 
 #: DEF-200-289：三處 orchestrator 匯出段的共同錨點字面值（存在即視為已接線；
 #: 三份檔案各自的變數命名慣例不同——bash 用 `"$PY"`／`$TOPLEVEL`，PowerShell 用
@@ -389,6 +397,134 @@ class PytestInvocationSiteCensusTest(unittest.TestCase):
         self.assertEqual(unregistered, ["workflows/does-not-exist.yml:1"])
         self.assertEqual(dead, list(_JUSTIFIED_SERIAL_SITES),
                           "合成片段不含任何既有登記列，全部應判死列")
+
+
+# ── 非綠守衛（APD §21.12 十一）：GitHub 上的 pytest 指令要列得出失敗名與通過名 ──
+# `-r` 單給 `s` 會蓋掉預設的 `fE`（紅了不印是哪一支），沒有 `p` 或 `-v` 則綠了不印通過名。
+_RESULT_NAME_SHELL = (*sorted(_WORKFLOWS_DIR.glob("*.yml")), CI_GATE)
+_RESULT_NAME_PYTHON = (_p("AutoClaude", "tools", "local_ci_gate.py"),
+                       _p("tools", "integration_gate_core.py"))
+_SHELL_PYTEST_RE = re.compile(r"-m\s+pytest\b|(?:^\s*(?:run:\s*)?|[;&|]\s*)pytest\s")
+_REPORT_VARIABLE = 'PYTEST_REPORT="-rsfExXp"'
+_REPORT_HELPER = 'return ["-rsfExXp"] if os.environ.get("GITHUB_ACTIONS") == "true" else []'
+#: `(檔名, 指令片段, 為什麼可以不列名)`
+_NAMELESS_ALLOWED: tuple[tuple[str, str, str], ...] = tuple(
+    (name, f'--runner="python -m pytest -x -q -p no:xdist -o addopts= {target}',
+     "mutmut 的 runner：輸出由 mutmut 吃掉判突變存活，不是 CI 紅燈的測試名來源")
+    for name, target in (
+        ("autoclaude-ci.yml", "tests/plugins/token_guard"),
+        ("autoclaude-ci.yml", "tests/plugins/test_goal_synthesis_plugin.py"),
+        ("autoclaude-ci.yml", "tests/core/orchestration"),
+        ("autoclaude-mutation-on-change.yml", "tests/plugins/token_guard")))
+
+
+def _lists_names(command: str) -> bool:
+    if "${PYTEST_REPORT}" in command:
+        return True
+    given = re.findall(r"(?<!\S)-r([A-Za-z]+)", command)
+    chars = given[-1] if given else "fE"
+    verbose = re.search(r"(?<!\S)-v(?!\S)", command) and not re.search(r"(?<!\S)-q(?!\S)", command)
+    return "A" in chars or ({"f", "E"} <= set(chars) and bool("p" in chars or verbose))
+
+
+def _shell_commands(text: str) -> list[tuple[int, str]]:
+    """每個 pytest 指令（含反斜線續行）與它的起始行號。"""
+    lines, out = text.splitlines(), []
+    for idx, line in enumerate(lines):
+        if line.lstrip().startswith("#") or not _SHELL_PYTEST_RE.search(line):
+            continue
+        end = idx
+        while lines[end].rstrip().endswith("\\") and end + 1 < len(lines):
+            end += 1
+        command = "\n".join(lines[idx:end + 1])
+        out.append((idx + 1, re.sub(r"(?m)\s#.*$", "", command)))  # 行尾註解不是旗標
+    return out
+
+
+def _python_nameless(source: str) -> tuple[int, list[int]]:
+    """`(pytest argv 總數, 沒帶 ci_report_args() 的行號)`；星號展開的區域變數追一層。"""
+    total, bare = 0, []
+    for scope in ast.walk(ast.parse(source)):
+        if not isinstance(scope, ast.FunctionDef):
+            continue
+        carries = {t.id for a in ast.walk(scope) if isinstance(a, ast.Assign)
+                   and "ci_report_args" in ast.dump(a.value)
+                   for t in a.targets if isinstance(t, ast.Name)}
+        for node in ast.walk(scope):
+            if not isinstance(node, ast.List):
+                continue
+            words = [e.value if isinstance(e, ast.Constant) else None for e in node.elts]
+            if ("-m", "pytest") not in zip(words, words[1:], strict=False):
+                continue
+            total += 1
+            stars = [e.value for e in node.elts if isinstance(e, ast.Starred)]
+            if not any("ci_report_args" in ast.dump(s)
+                       or (isinstance(s, ast.Name) and s.id in carries) for s in stars):
+                bare.append(node.lineno)
+    return total, bare
+
+
+class PytestResultNamesCensusTest(unittest.TestCase):
+    def test_every_shell_command_lists_names(self) -> None:
+        bare, used, total = [], set(), 0
+        for path in _RESULT_NAME_SHELL:
+            for lineno, command in _shell_commands(path.read_text(encoding="utf-8")):
+                total += 1
+                if _lists_names(command):
+                    continue
+                hit = [k for k in _NAMELESS_ALLOWED if k[0] == path.name and k[1] in command]
+                used.update(hit)
+                if not hit:
+                    bare.append(f"{path.name}:{lineno}")
+        self.assertGreaterEqual(total, 20, "掃描面塌了：指令寫法變了而判準沒跟上")
+        self.assertEqual(bare, [], "紅時印不出失敗名或綠時印不出通過名（加 -rsfExXp 或 -v）")
+        self.assertEqual(sorted(set(_NAMELESS_ALLOWED) - used), [], "例外清單有死列")
+
+    def test_every_python_argv_lists_names(self) -> None:
+        for path in _RESULT_NAME_PYTHON:
+            source = path.read_text(encoding="utf-8")
+            total, bare = _python_nameless(source)
+            self.assertGreaterEqual(total, 2, path.name)
+            self.assertEqual(bare, [], f"{path.name} 的 pytest argv 沒帶 ci_report_args()")
+            self.assertIn(_REPORT_HELPER, source, path.name)
+        self.assertIn(_REPORT_VARIABLE, CI_GATE.read_text(encoding="utf-8"))
+
+    def test_negative_self_proof(self) -> None:
+        for command in ("python -m pytest -q -rs tests/", "pytest -q", "python -m pytest -v -rs",
+                        "python -m pytest -q -rfE", "python -m pytest -v -q"):
+            self.assertFalse(_lists_names(command), command)
+        self.assertEqual([n for n, _ in _shell_commands("a\n  pytest -q\nx; pytest -q")], [2, 3])
+        source = 'def f():\n    run([py, "-m", "pytest", "-q"])\n'
+        self.assertEqual(_python_nameless(source), (1, [2]))
+
+    def test_the_flags_really_print_names_the_guard_can_read(self) -> None:
+        """真起一次 pytest：換版本後摘要寫法一變，這裡先紅。subTest 的外層照印 `PASSED`，
+        所以失敗與略過的 subTest 行一定要認得。"""
+        case = (
+            "import unittest\n"
+            "def test_ok(): pass\n"
+            "def test_no(): assert False\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_sub(self):\n"
+            "        with self.subTest(n=1):\n"
+            "            self.fail('x')\n")
+        with tempfile.TemporaryDirectory(prefix="pytest_result_names_") as tmp:
+            Path(tmp, "test_case.py").write_text(case, encoding="utf-8")
+            done = subprocess.run(
+                [sys.executable, "-m", "pytest", "-q", "-rsfExXp", "-p", "no:cacheprovider",
+                 "-c", os.devnull, "--rootdir", tmp, "test_case.py"],
+                cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                env={**os.environ, "PYTEST_ADDOPTS": ""}, timeout=120)
+        names = {n.split("::", 1)[1]: words
+                 for n, words in named_results(done.stdout.splitlines()).items()}
+        self.assertEqual(names["test_ok"], {"PASSED"}, done.stdout)
+        self.assertEqual(names["test_no"], {"FAILED"}, done.stdout)
+        self.assertIn("FAILED", names["T::test_sub"], done.stdout)
+        self.assertEqual({n.split("::", 1)[1] for n in extract_failed_tests(done.stdout)},
+                         {"test_no", "T::test_sub"}, done.stdout)
+        said = "[gw0] [ 9%] SUBSKIPPED(n='1') a.py::T::test_sub \n[gw0] [ 9%] PASSED a.py::T::test_sub"
+        self.assertEqual(named_results(said.splitlines())["a.py::T::test_sub"],
+                         {"PASSED", "SKIPPED"})
 
 
 if __name__ == "__main__":

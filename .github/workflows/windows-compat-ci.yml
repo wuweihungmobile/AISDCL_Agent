@@ -1558,7 +1558,7 @@ jobs:
       - name: pty_wrapper / hotkey_handler 平台解析單元測試
         working-directory: AutoClaude
         shell: pwsh
-        run: python -m pytest tests/test_perception.py -q -rs --tb=short  # -rs：R59 ARCH-R59-NB1
+        run: python -m pytest tests/test_perception.py -q -rsfExXp --tb=short  # -rs：R59 ARCH-R59-NB1
 
       - name: AutoClaude 平台敏感測試子集（R76-11：push 閘門對 AutoClaude 生產樹此前零執行證據）
         working-directory: AutoClaude
@@ -1584,7 +1584,7 @@ jobs:
         # 時 pytest 回 **rc=5**（本輪以 `-k zzz_no_such_keyword_r76` 實測 rc=5）⇒ 本步驟
         # 當場紅，不會靜默通過。故此處刻意不加任何 `|| true`／`continue-on-error` 兜底。
         shell: pwsh
-        run: python -m pytest tests -q -rs -m 'not perf and not pg_real' -k 'path or encoding or platform or shell or subprocess'
+        run: python -m pytest tests -q -rsfExXp -m 'not perf and not pg_real' -k 'path or encoding or platform or shell or subprocess'
 
       - name: 執行 tools/integration_gate.ps1 -SkipFull（實際執行，非僅語法解析；P1 Architect 發現修正）
         # Architect 發現：root-infra-ci.yml 對 .ps1 僅做 AST 語法解析，本 workflow
@@ -2288,7 +2288,7 @@ jobs:
             # （非凍結基線）的 XDIST_ARGS 寫法加速；requirements-ci.txt 已釘
             # pytest-xdist==3.8.0。只跑動態解析出的 LATEST，不觸及 v0.01 凍結基線
             # 那段中繼檔競態
-            python -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q -rs --tb=short -n auto --dist worksteal  # -rs：R59 ARCH-R59-NB1
+            python -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q -rsfExXp --tb=short -n auto --dist worksteal  # -rs：R59 ARCH-R59-NB1
           } finally {
             Pop-Location
           }

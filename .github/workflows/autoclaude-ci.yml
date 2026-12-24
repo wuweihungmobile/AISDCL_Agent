@@ -144,7 +144,7 @@ jobs:
         run: |
           set -o pipefail
           pytest_rc=0
-          python -m pytest tests/ -q -rs --tb=short \
+          python -m pytest tests/ -q -rsfExXp --tb=short \
             | tee autoclaude-pytest.log || pytest_rc=$?
           echo "AUTOCLAUDE-TEST-PYTEST-RC=$pytest_rc"
           census_rc=0
@@ -391,7 +391,7 @@ jobs:
         run: |
           set -o pipefail
           pytest_rc=0
-          python -m pytest tests/contract/ tests/integration/ tests/infra/ -q -rs --tb=short \
+          python -m pytest tests/contract/ tests/integration/ tests/infra/ -q -rsfExXp --tb=short \
             --dist loadgroup \
             | tee pg-contract-pytest.log || pytest_rc=$?
           echo "PG-CONTRACT-PYTEST-RC=$pytest_rc"
@@ -566,7 +566,7 @@ jobs:
           set -o pipefail
           perf_rc=0
           python -m pytest tests/perf/test_pgvector_recall_perf.py \
-            -q -rs --tb=short -m pg_real -p no:xdist -o addopts= \
+            -q -rsfExXp --tb=short -m pg_real -p no:xdist -o addopts= \
             | tee pgvector-perf.log || perf_rc=$?
           echo "PGVECTOR-PERF-PYTEST-RC=$perf_rc"
           PGVECTOR_PERF_RC="$perf_rc" python - <<'PY'

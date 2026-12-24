@@ -173,11 +173,18 @@ def _pg_dist_args(cwd: Path) -> list[str]:
     return [] if out and "PG_IN_EFFECT=0" in out else ["--dist", "loadgroup"]
 
 
+def ci_report_args() -> list[str]:
+    """非綠守衛（APD §21.12 十一）要求紅時印失敗名、綠時印通過名；只在 GitHub 上加，本機輸出不變。
+    排在 `-rs` 之後（`-r` 後者勝）。"""
+    return ["-rsfExXp"] if os.environ.get("GITHUB_ACTIONS") == "true" else []
+
+
 def sec_bridge() -> int:
     """[3/5] SDD bridge 整合煙霧。"""
     cwd = ROOT / "AutoClaude"
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "tests/integration/test_sdd_bridge/", "-q"]
+        [sys.executable, "-m", "pytest", "tests/integration/test_sdd_bridge/", "-q",
+         *ci_report_args()]
         + _pg_dist_args(cwd),
         cwd=cwd,
     ).returncode
@@ -189,7 +196,7 @@ def sec_rollback() -> int:
     return subprocess.run(
         [
             sys.executable, "-m", "pytest",
-            "tests/integration/test_sdd_bridge/test_rollback_compat.py", "-q",
+            "tests/integration/test_sdd_bridge/test_rollback_compat.py", "-q", *ci_report_args(),
         ]
         + _pg_dist_args(cwd),
         cwd=cwd,
