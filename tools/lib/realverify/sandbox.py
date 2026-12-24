@@ -249,12 +249,6 @@ class Sandbox:
         root = reserve_home(sid).resolve()
         sb = cls(root=root, sid=sid)
         (root / ".claude").mkdir()
-        # 收工關的看板快取：給一份「剛對過帳、全部有理由」的，案例才驗得到自己那支守衛；
-        # 沙盒不打真 GitHub，沒有這份快取時守衛會（正確地）說判不出而推回
-        board = root / RESIDENCE_DIRS["AUTOSDD_TRACE_DIR"] / "ci_board_cache.json"
-        board.parent.mkdir(exist_ok=True)
-        board.write_text(json.dumps({"at": time.time() + 6 * 3600, "rc": 0, "check": "sandbox",
-                                     "red_gate": {"rc": 0, "work": []}}), encoding="utf-8")
         _git(["init", "-q"], root)
         write_excludes(root)
         _git(["config", "user.email", "rv@example.invalid"], root)
@@ -296,10 +290,20 @@ class Sandbox:
     def write_settings(self) -> None:
         self.write_file(".claude/settings.json", json.dumps(self.settings, indent=2, ensure_ascii=False))  # noqa: E501
 
+    def seed_clean_board(self) -> None:
+        """收工關的看板快取：給一份「剛對過帳、全部有理由」的，案例才驗得到自己那支守衛。沙盒不打
+        真 GitHub，沒有這份快取時 Stop 守衛會（正確地）說判不出而推回。"""
+        cache = self.home / RESIDENCE_DIRS["AUTOSDD_TRACE_DIR"] / "ci_board_cache.json"
+        if self.home.is_dir() and not cache.exists():
+            cache.parent.mkdir(exist_ok=True)
+            cache.write_text(json.dumps({"at": time.time() + 6 * 3600, "rc": 0, "check": "sandbox",
+                                         "red_gate": {"rc": 0, "work": []}}), encoding="utf-8")
+
     # ---- 子行程環境 ----
     def env(self, extra: dict | None = None) -> dict:
         """7 居所鍵全指家目錄之下、通知關、哨兵關（REQ-SE-23）。要開哨兵／通知的案例自己 `extra` 覆寫，
         且那是 job 環境允許表之外的行為——登記排程時會被 `job_env_argv` 擋下（只准關閉值，D-20）。"""  # noqa: E501
+        self.seed_clean_board()
         e = {k: v for k, v in os.environ.items() if k not in _DROP_ENV}
         e["PYTHONUTF8"] = "1"
         for key, name in RESIDENCE_DIRS.items():

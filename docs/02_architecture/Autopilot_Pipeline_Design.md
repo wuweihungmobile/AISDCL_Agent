@@ -734,7 +734,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 
 #### 十一、非綠守衛：每筆非綠都要有附證據的理由（REQ-AP-CI-54；掌舵者 2026-12-24「全綠, 非綠的部分, 都要合理的理由! 請QA嚴密把守! ==> 用程式機械式守衛」）
 
-**唯一判準** `ciwait/gate.py`：`judge(live, board, now, *, fixing=())` 純函式；各關只准呼叫 `gate.enforce`（或 CLI `ci_wait --red-gate merge|push|stop|cloud [--tip SHA] [--base SHA] [--claim-only]`），rc 0 放行｜1 擋下｜3 判不出（不是通過）。母體＝GitHub 即時非綠（30 天內，逐結論另讀，不經看板）＋還在重跑的＋看板上「run 綠、job 紅」。末行見 TCS §9.13 (k)。
+**唯一判準** `ciwait/gate.py`：`judge(live, board, now, *, fixing=())` 純函式；各關只准呼叫 `gate.enforce`（或 CLI `ci_wait --red-gate merge|push|stop|cloud [--tip SHA] [--base SHA] [--tree DIR] [--claim-only]`；合入與推送經 `autopilot/redgate.py` 起子行程），rc 0 放行｜1 擋下｜3 判不出（不是通過）。母體＝GitHub 即時非綠（30 天內，逐結論另讀，不經看板）＋還在重跑的＋看板上「run 綠、job 紅」。末行見 TCS §9.13 (k)。
 
 | 理由（`model.Excuse`，封閉、由證據推得、不收文字） | 必備證據 | 算結束？ |
 |---|---|---|

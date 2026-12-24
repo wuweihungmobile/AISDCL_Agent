@@ -1,8 +1,8 @@
 """workflow 裡「紅了也不會紅」的寫法一律具名列管（APD §21.12 十一；REQ-AP-CI-54；AC-CI-54f）。
 
-WHY：job 層 `continue-on-error`、步驟層 `continue-on-error`、`|| true` 都能把失敗藏成綠勾。job 層的由
-看板逐支查 job 列入（`model.HIDDEN_WORKFLOWS`）；步驟層與 `|| true` 連 GitHub 的 job 結論都是綠，看板
-看不到，所以只准出現在下表，每一筆寫明為什麼蓋掉的不是紅。新增一處就紅，逼人先回答這個問題。
+WHY：job 層與步驟層 `continue-on-error`、`|| true` 都能把失敗藏成綠勾。job 層的由看板逐支查 job
+列入（`model.HIDDEN_WORKFLOWS`）；步驟層與 `|| true` 連 GitHub 的 job 結論都是綠，看板看不到，所以
+只准出現在下表，每一筆寫明為什麼蓋掉的不是紅。新增一處就紅，逼人先回答這個問題。
 """
 from __future__ import annotations
 
@@ -34,7 +34,8 @@ STEP_ALLOWED = {
 }
 #: (檔名, job) → `|| true` 的行數與理由。
 TRUE_ALLOWED = {
-    ("aisdlc-sdd-artifact-cleanup", "cleanup"): (2, "刪過期 artifact；刪不掉下次再刪，沒有檢查被蓋掉"),
+    ("aisdlc-sdd-artifact-cleanup", "cleanup"): (
+        2, "刪過期 artifact；刪不掉下次再刪，沒有檢查被蓋掉"),
     ("aisdlc-sdd-fsm-chaos-nightly", "chaos-latest"): (1, "worker 數量不到就用預設值，只影響快慢"),
     ("macos-compat-ci", "macos-smoke"): (7, "取值用：沒設定就是空字串，下一行會拿它斷言"),
     ("macos-compat-ci", "macos-nightly-full"): (4, "三行診斷、一行取值後斷言"),

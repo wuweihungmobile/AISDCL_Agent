@@ -201,6 +201,7 @@ class PrePushWorkerBudgetTestCase(unittest.TestCase):
         # 本測試量 worker 預算，stub `legs` 回空集合＋ok，leg 由前綴下限決定。
         self._write("tools/autopilot.py",
                     "print('LEGS=')\nprint('UNCOVERED=')\nprint('LEGS_VERDICT=ok')\n")
+        self._write("tools/ci_wait.py", "raise SystemExit(0)\n")  # 非綠守衛放行
         self._write(".claude/hooks/trivial_hook.py", "OK = True\n")
         self._write(".github/workflows/aisdlc-sdd-ci.yml",
                     'name: x\non:\n  push:\n    paths:\n      - "AISDLC_SDD/**"\n')

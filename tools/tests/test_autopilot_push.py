@@ -593,7 +593,8 @@ class CiPendingHandoffTest(_CiWorld):
         r.commit({"code.py": "x = 1\n"}, "work")
         for out, want in ((cifail.CiOutcome(0), "ci=pass"), (cifail.CiOutcome(3), "ci=no_runs")):
             verdict, line = pg.push(
-                main=r.root, gate_fn=lambda *_a: 0, home=self.home, quota_fn=lambda root: "CONTINUE",
+                main=r.root, gate_fn=lambda *_a: 0, home=self.home,
+                quota_fn=lambda root: "CONTINUE",
                 prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
                 ci_fn=lambda root, sha, o=out: o, ci_ctx=self.ctx)
             self.assertEqual(verdict, "ok", line)

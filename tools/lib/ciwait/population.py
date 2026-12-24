@@ -206,7 +206,7 @@ def count_by_conclusion(run: Runner) -> dict[str, int]:
 def recent_nongreen(run: Runner, since: datetime) -> list[RunFact]:
     """`since` 之後建立的全部非綠（逐結論帶日期過濾；每個結論讀到的筆數要等於 GitHub 說的）。
     守衛的即時清單：不經看板，所以看板漏了也看得到。過濾式清單上限 1000，超過＝讀不完整。"""
-    window = f"{since:%Y-%m-%d}..{datetime.now(UTC) + timedelta(days=1):%Y-%m-%d}"
+    window = f"{since.astimezone(UTC):%Y-%m-%d}..{datetime.now(UTC) + timedelta(days=1):%Y-%m-%d}"
 
     def one(conclusion: str) -> list[RunFact]:
         seen: dict[int, RunFact] = {}

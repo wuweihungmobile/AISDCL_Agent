@@ -18,10 +18,12 @@ TIMEOUT_SECONDS = 600
 
 
 def ask(at: str, root: Path, tip: str, emit: Callable[[str], object], *, base: str = "",
-        claim_only: bool = False) -> int:
-    """`at`＝merge｜push；`root`＝含有 `tip` 的工作樹。回 0 放行｜1 擋下｜3 判不出。"""
+        claim_only: bool = False, tree: Path | None = None) -> int:
+    """`at`＝merge｜push；`root`＝主線工作樹（`gh` 靠它的 origin 認 repo）；`tree`＝候選提交所在的
+    樹，與 `root` 不同時才給（合入用的 clone）。回 0 放行｜1 擋下｜3 判不出。"""
     argv = [sys.executable, str(CLI), "--red-gate", at, "--tip", tip,
-            *(["--base", base] if base else []), *(["--claim-only"] if claim_only else [])]
+            *(["--base", base] if base else []), *(["--claim-only"] if claim_only else []),
+            *(["--tree", str(tree)] if tree else [])]
     try:
         got = subprocess.run(argv, cwd=root, capture_output=True, text=True, encoding="utf-8",
                              errors="replace", timeout=TIMEOUT_SECONDS, check=False,

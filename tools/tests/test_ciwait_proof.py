@@ -1,4 +1,5 @@
-"""原失敗測試真的跑過才算修好（`lib/ciwait/proof.py`、`rooted.py`）；綠 run 裡的紅 job 入板（`hidden.py`）。"""
+"""原失敗測試真的跑過才算修好（`ciwait/proof.py`、`rooted.py`）；綠 run 裡的紅 job 入板
+（`hidden.py`）。"""
 from __future__ import annotations
 
 import base64
@@ -21,8 +22,10 @@ from lib.ciwait import actuate, evidence, local, proof  # noqa: E402
 from lib.ciwait.model import HIDDEN, State  # noqa: E402
 from lib.failure_patterns import extract_failed_tests  # noqa: E402
 
-PATH, NAME = "tools/tests/test_x.py", "test_x.T.test_one"
-SOURCE = "class T:\n    def test_one(self):\n        pass\n\n    def test_two(self):\n        pass\n"
+TESTS = "tools/" + "tests/"
+PATH, NAME = TESTS + "test_x.py", "test_x.T.test_one"
+SOURCE = ("class T:\n    def test_one(self):\n        pass\n\n"
+          "    def test_two(self):\n        pass\n")
 MODULE_LOG = "[progress] 3/9 test_x rc=0 1.0s\n"
 
 
@@ -57,7 +60,8 @@ class TestTheTestReallyRan(unittest.TestCase):
         self.assertEqual(self.ask(log=other).word, proof.PROVEN, "名字只是開頭相同")
 
     def test_pytest_needs_every_skip_accounted_for(self):
-        name, path = "tests/test_x.py::T::test_one[a]", "AutoClaude/tests/test_x.py"
+        name = "tests/test_x.py::T::test_one[a]"
+        path = "AutoClaude/" + name.split("::")[0]
         for log, word in (
                 ("5 passed in 1.0s\n", proof.PROVEN),
                 ("SKIPPED [1] tests/test_x.py:5: no\n5 passed, 1 skipped in 1.0s\n", proof.PROVEN),
@@ -125,7 +129,7 @@ class Named(World):
             rid = int(path.split("/jobs/")[1].split("/")[0]) // 10
             red = next(r for r in self.rows if r["id"] == rid)["conclusion"] != "success"
             return 0, LOG if red else self.green_log, ""
-        if "/contents/tools/tests/" in path:
+        if f"/contents/{TESTS}" in path:
             return 0, json.dumps({"content": base64.b64encode(SOURCE.encode()).decode()}), ""
         rc, out, err = super()._rest(argv)
         if "/commits/" in path and rc == 0:
@@ -168,8 +172,8 @@ class TestRootedNeedsTheTest(unittest.TestCase):
         _hub, (rc, line) = self.say("c" * 40 + " run=1")
         self.assertIn("run 1 不是", line)
         swap = "c" * 40 + " test=test_y.T.test_new"
-        self.assertIn("不在修復提交", self.say(swap, touched=("README.md",))[1][1])
-        _hub, (rc, line) = self.say(swap, touched=("tools/tests/test_y.py",),
+        self.assertIn("不在修復提交", self.say(swap, touched=("notes.txt",))[1][1])
+        _hub, (rc, line) = self.say(swap, touched=(TESTS + "test_y.py",),
                                     green_log="test_y.T.test_new PASSED\n")
         self.assertEqual(rc, 0, line)
 
@@ -255,7 +259,8 @@ class TestRedInsideGreen(unittest.TestCase):
         self.assertEqual((B.load(hub).hidden_pending, B.load(hub).hidden_seen), (0, ["1.1"]))
         before = len(hub.calls)
         go(hub, now=TICK_NOW + timedelta(hours=2))
-        self.assertFalse([c for c in hub.calls[before:] if "/runs/1/attempts/" in c[-1]])
+        again = [c for c in hub.calls[before:] if "runs/1/attempts/" in c[-1]]
+        self.assertEqual(again, [])
 
 
 if __name__ == "__main__":

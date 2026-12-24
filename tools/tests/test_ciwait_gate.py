@@ -307,6 +307,17 @@ class TestEvaluate(unittest.TestCase):
                 self.assertEqual(ci_wait.main(["--red-gate", "merge"]), rc)
             self.assertRegex(out.getvalue().splitlines()[-1], r"^CI_RED_GATE=\w+ at=merge ")
 
+    def test_the_candidate_may_live_in_another_tree(self):
+        """合入的候選提交在 clone 裡，`gh` 卻要在主樹問。"""
+        tip = self.commit("only here")
+        hub = Hub([red(**FIXED)], at=datetime.now(UTC))
+        for tree, rc in (([], 3), (["--tree", str(self.root)], 0)):
+            with mock.patch.object(ghio, "default_runner", hub), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                got = ci_wait.main(["--red-gate", "merge", "--tip", tip, "--base", self.base,
+                                    *tree])
+            self.assertEqual(got, rc, tree)
+
     def test_unpushed_main_older_than_two_hours_is_named(self):
         self.git("update-ref", "refs/remotes/origin/main", self.base)
         self.assertEqual(localfacts.unpushed(self.root, NOW), "")
