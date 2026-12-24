@@ -1040,7 +1040,7 @@ MU-CI-74 有互動視窗仍起窗；75 額度非 CONTINUE 仍起窗；76 同時�
 真跑案例＝`RV-AP-CI30`～`RV-AP-CI36`（`realverify/cases/autopilot_ci_board.py`）：30／31／33／34 離線重放（30 沒有 jobs 錄製、只驗母體；33 是併發組與 job 條件的靜態鎖，不是真推三次）；35 在 HEAD 複本上打 16 個突變；32／36 未設 `AUTOSDD_RV_CI_LIVE_WRITE=1` 一律判環境缺件。
 
 E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、雲端看板 `trust.ok`）：
-1. 在暫存分支推一支必敗的小測試（`tools/tests/test_e2e_ci36_probe.py`，一行錯斷言），等看板出缺陷群並超過 2 小時。
+1. 在 `ci-preflight/*` 暫存分支推一支必敗的小測試（`tools/tests/test_e2e_ci36_probe.py`，一行錯斷言），等看板出缺陷群並超過 2 小時。`ci-e2e/*` 只用來驗「看得到、不派修、刪分支即封存」，它永遠不會成為派修候選；不要在 main 手動派紅。
 2. `python tools/ci_wait.py --board-dispatch-install`，貼回讀的 `next=`（NextRunTime 值）。
 3. 關閉或閒置所有互動視窗超過 2 小時；不得設 `AUTOSDD_TRACE_DIR`（預設接縫在測試環境拒起真 claude）。
 4. 通過判準（全部）：痕跡 `ci_repair_log.jsonl` 出現 `spawned`；該群 Issue 有 `ci-claim`、`ci-repair-attempt`、結束留言；修復提交在 GitHub 上原測試轉綠；看板該群到終態；`ci_repair/<issue>-*/handback.md` 四節齊。
