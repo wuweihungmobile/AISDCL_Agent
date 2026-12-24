@@ -20,7 +20,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -48,7 +47,7 @@ SCAN_MODULES: tuple[str, ...] = (
     "test_autopilot_childenv",
     "test_autopilot_cimap",
     "test_autopilot_cipreflight",
-    "test_autopilot_precheck",
+    "test_autopilot_merge",
     "test_autopilot_push",
     "test_bash_probe_spec_contract",
     "test_bash32_compat",
@@ -398,7 +397,7 @@ def check_worktree(tree: Path, *, base: str | None = None, home: Path | None = N
     main = cr.main_root(tree)
     head = cr.Git(tree).out("rev-parse", "HEAD")
     base = base or cr.Git(tree).out("merge-base", cr.Git(main).out("rev-parse", "HEAD"), head)
-    tmp = Path(temp_roots.configured_tmp_root() or tempfile.gettempdir())
+    tmp = Path(temp_roots.configured_tmp_root())
     clone = tmp / cr.clone_dirname(uuid.uuid4().hex[:8])
     scratch = cr.scratch_dir(clone)
     try:
