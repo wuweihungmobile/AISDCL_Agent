@@ -8,7 +8,7 @@ WHY 獨立一檔：`tick` 管順序；本檔管「清單讀多少、讀到的可
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from . import actuate, evidence, population, quota
 from .ghio import parse_ts
@@ -74,11 +74,11 @@ def tip_jobs(old: Board | None, runs: list[RunFact], meter: Meter) -> tuple[str,
                  f"{found.count('cancelled')}（{sha[:12]}）")
 
 
-def minimum_quota(old: Board | None) -> int:
+def minimum_quota(old: Board | None, now: datetime) -> int:
     """這一趟最少要多少額度：固定開銷（清單頁）＋依待辦量的寫入預留。"""
     pages = population.HEAD_PAGES
     last = parse_ts(old.full_at) if old and old.full_at else None
-    if old is None or last is None or datetime.now(UTC) - last >= FULL_EVERY:
+    if old is None or last is None or now - last >= FULL_EVERY:
         pages = max(pages, (old.total if old else 0) // population.PER_PAGE + 2)
     items = old.items if old else []
     groups = {i.evidence.group for i in items if i.action == "open_group"}

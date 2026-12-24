@@ -375,7 +375,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
             say(f"看板已涵蓋觸發事件（{trigger_at}），本趟不重算")
             say(board.summary_line(old, now))
             return 0
-        need = listing.minimum_quota(old)
+        need = listing.minimum_quota(old, now)
         if left is not None and left < need:
             return _defer(meter, now, dry_run, say, left, need)
         state, runs = compute(old, meter, now, budget, say, dry_run=dry_run,

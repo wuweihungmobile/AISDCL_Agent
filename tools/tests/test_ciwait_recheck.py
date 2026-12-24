@@ -124,6 +124,15 @@ class TestRootedOnlyCoversOldReds(unittest.TestCase):
         go(hub, now=at(24 * 40))
         self.assertEqual(items(hub)[3].state, State.FIXING, "滿 30 天也不得封存")
 
+    def test_a_later_red_without_the_fix_is_still_a_recurrence(self):
+        """換情境：判定之後才冒出來的紅，跑的是**修復前**的舊提交（舊分支）。"""
+        hub = self.setup_archived()
+        hub.line = ["a" * 40, "b" * 40, "c" * 40, "d" * 40]
+        hub.rows.insert(0, row(4, sha="b" * 40, age_h=-3, attempt=2, branch="old-line"))
+        go(hub, now=at(4))
+        self.assertEqual(items(hub)[4].state, State.FIXING, items(hub)[4].reason)
+        self.assertNotIn("verdict:rooted", hub.defects()[0]["labels"])
+
     def test_a_red_that_predates_the_verdict_but_contains_the_fix_is_a_recurrence(self):
         """換情境：紅在判定**之前**就建立、下判定時看板還沒看到，而且它已經含修復提交。"""
         hub = World(row(1, sha="a" * 40, age_h=OLD_H), green())
