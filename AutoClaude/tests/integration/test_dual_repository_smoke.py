@@ -8,8 +8,11 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 import pytest
 
+from autoclaude.infra.repositories import file_state_repository
 from autoclaude.infra.repositories.dual_state_repository import DualStateRepository
 from autoclaude.infra.repositories.file_state_repository import FileStateRepository
 from autoclaude.utils.checkpoint_manager import PlaybookCheckpoint
@@ -182,12 +185,17 @@ class TestDualRepositoryLoadBehavior:
             dual.load_checkpoint("proj8")
         assert dual.metrics.shadow_drift_detected == 1
 
-    def test_dual_repository_fail_loud_no_drift_when_consistent(self, tmp_path):
-        """fail_loud 模式：主／影子 step_idx 一致時不 raise。"""
-        dual, _, _ = _make_dual(tmp_path, read_resolution="fail_loud")
+    def test_dual_repository_fail_loud_no_drift_when_consistent(self, tmp_path, monkeypatch):
+        """fail_loud 模式：狀態一致時不 raise——即使兩端存檔跨過整秒（saved_at 必然不同）。"""
+        ticks = iter(datetime(2026, 12, 24, 13, 42, 51) + timedelta(seconds=n) for n in range(99))
+        clock = type("Clock", (datetime,), {"now": classmethod(lambda cls, tz=None: next(ticks))})
+        monkeypatch.setattr(file_state_repository, "datetime", clock)
+        dual, primary, shadow = _make_dual(tmp_path, read_resolution="fail_loud")
 
         # 透過 dual.save_checkpoint 同時寫入，step_idx 一致
         dual.save_checkpoint("proj9", _make_checkpoint(step_idx=3))
+        stamps = {repo.load_checkpoint("proj9").saved_at for repo in (primary, shadow)}
+        assert len(stamps) == 2, "前提：兩端時間戳要真的不同，本案才有鑑別力"
         loaded = dual.load_checkpoint("proj9")
         assert loaded is not None
         assert loaded.step_idx == 3

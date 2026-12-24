@@ -19,11 +19,15 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
-from ...utils.checkpoint_manager import PlaybookCheckpoint
+from ...utils.checkpoint_manager import CHECKSUM_FIELD, PlaybookCheckpoint
 from ..services.state_normalize import diff_normalized
 from ._deprecation import warn_load_checkpoint_deprecated
 
 logger = logging.getLogger("autoclaude.infra.repositories.dual")
+
+#: 各後端存檔時自己蓋的欄位（時刻、由它推得的校驗碼），不是檢查點狀態：雙寫跨過整秒、或 PG 用
+#: 自己的時鐘時必然不同。`detect_drift` 仍全欄回報（AC5-2），fail_loud 不因只有它們不同而中止。
+_BACKEND_STAMPED = frozenset({"saved_at", CHECKSUM_FIELD})
 
 
 @dataclass
@@ -200,7 +204,7 @@ class DualStateRepository:
         shadow_cp = self._safe_shadow_load(playbook_id)
         if primary_cp and shadow_cp:
             report = self.detect_drift(playbook_id, primary_cp, shadow_cp)
-            if report.has_drift:
+            if report.field_drift.keys() - _BACKEND_STAMPED:
                 self.metrics.shadow_drift_detected += 1
                 if self._drift_observer is not None:
                     try:

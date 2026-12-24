@@ -193,8 +193,8 @@ class ParkTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="quota_reserve_park_")
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        patch = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": tmp.name,
-                                             "AUTOSDD_QUOTA_HALT_PCT": "100"})
+        env = {"AUTOSDD_TRACE_DIR": tmp.name, "AUTOSDD_QUOTA_HALT_PCT": "100"}  # 蓋過本機 .env
+        patch = mock.patch.dict(os.environ, {**env, quota_reserve.MAX_KEY: "12"})
         patch.start()
         self.addCleanup(patch.stop)
 
