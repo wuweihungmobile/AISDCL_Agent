@@ -467,7 +467,7 @@ class TestOldGuardIsNeverRevived(unittest.TestCase):
 class TestOldGuardHasAWayToClose(unittest.TestCase):
     """QA 3 之 P2-5：舊守護的 job 改了名，`rooted` 要求同名 job 綠＝永遠被拒。"""
 
-    def hub(self, green_job):
+    def hub(self, green_job, old_guard=True):
         class Renamed(World):
             def _rest(self, argv):
                 path = " ".join(argv)
@@ -479,10 +479,10 @@ class TestOldGuardHasAWayToClose(unittest.TestCase):
                         "runner_name": "r", "steps": [{"name": "s", "conclusion": done}]}]}), ""
                 return super()._rest(argv)
 
-        hub = Renamed(row(1, workflow="ci-red-guard", event="schedule", age_h=48, sha="a" * 40),
-                      green(workflow="ci-red-guard", event="schedule"))
+        hub = Renamed(row(1, workflow="ci-red-guard", event="schedule", age_h=48, sha="a" * 40,
+                          attempt=2), green(workflow="ci-red-guard", event="schedule"))
         hub.line = ["a" * 40, "c" * 40]
-        hub.old_guard = {"a" * 40}
+        hub.old_guard = {"a" * 40} if old_guard else set()
         go(hub)
         members = B.defect_groups(B.load(hub).items)[str(hub.defects()[0]["number"])]
         return actuate.set_verdict(hub.defects()[0]["number"], "rooted", "c" * 40,
@@ -494,6 +494,12 @@ class TestOldGuardHasAWayToClose(unittest.TestCase):
 
     def test_a_green_of_some_other_job_is_still_no_proof(self):
         rc, line = self.hub("unrelated")
+        self.assertEqual(rc, 1, line)
+        self.assertIn("no-green-proof", line)
+
+    def test_a_red_of_the_board_guard_cannot_borrow_the_renamed_job(self):
+        """QA 突變④：看板版守護的紅要同一支 job 綠；改名對照只給舊守護。"""
+        rc, line = self.hub("guard non-green runs", old_guard=False)
         self.assertEqual(rc, 1, line)
         self.assertIn("no-green-proof", line)
 
@@ -752,6 +758,13 @@ class TestDeliberateRedOnAMainCommit(unittest.TestCase):
 
     def test_a_later_main_green_of_the_same_job_ends_it(self):
         self.assertEqual(items(self.hub())[1].state, State.FIXED)
+
+    def test_a_verdict_that_does_not_cover_the_red_archives_nothing(self):
+        """QA 突變⑤：群判了 `rooted`、這支沒被蓋到（`covered=False`）就不封存。"""
+        red = replace(fact(attempt=2), branch="ci-e2e/x")
+        for covered, want in ((False, State.TRIAGE), (True, State.ARCHIVED)):
+            got = judge(red, ev(issue=3, verdict="rooted", covered=covered))
+            self.assertIs(got.state, want, got.reason)
 
     def test_a_rooted_verdict_ends_it(self):
         hub = self.hub(event="workflow_dispatch")  # 手動派的綠不是修復證明，只能走判定

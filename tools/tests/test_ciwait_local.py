@@ -465,6 +465,18 @@ class TestBoardProbe(unittest.TestCase):
             now.return_value = 1000.0 + L.SPAWN_GAP_MIN * 60
             self.assertEqual(probe(), stale, "刷不回來就要叫")
 
+    def test_a_refreshed_cache_restarts_the_stale_wait(self):
+        """QA 突變③：刷回來過，下一次過期要重新等，不沿用上一次的起算點。"""
+        stale = f"🔴 CI 非綠看板：\n- {L.STALE_HEAD}過期"
+        with tempfile.TemporaryDirectory(prefix="ciboard_probe_") as tmp, mock.patch.dict(
+                os.environ, {"AUTOSDD_TRACE_DIR": tmp}), mock.patch.object(
+                L, "gate_reason", side_effect=[stale, "", stale]), mock.patch.object(
+                L.time, "time") as now:
+            probe = L.BoardProbe()
+            for when in (1000.0, 1100.0, 1000.0 + L.SPAWN_GAP_MIN * 60 + 100):
+                now.return_value = when
+                self.assertIsNone(probe())
+
 
 if __name__ == "__main__":
     unittest.main()
