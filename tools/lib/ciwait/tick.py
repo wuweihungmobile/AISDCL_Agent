@@ -218,6 +218,9 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         groups=pending, reruns=len({f.workflow for f in facts
                                     if decide.rerunnable(f, Policy(), now)}))
     limit = _evidence_limit(meter, budget, reserve)
+    meter.limit = limit  # job 層那一行先讀：呼叫很少，排在取證後面就永遠輪不到
+    tip = listing.tip_jobs(old, runs, meter)
+    meter.exhausted = False
     meter.deadline = deadline  # 牆鐘只管取證；母體與對帳一定讀完
     meter.limit = limit - min(SIGNAL_RESERVE, max(0, limit - meter.calls) // 5)
     got, failed = _collect(facts, runs, prior, meter, now, None if dry_run else checkpoint)
@@ -228,9 +231,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         say(f"偶發信號 {len(unread)} 筆這趟讀不到（下趟再讀）：{unread[0][:200]}")
     meter.limit, meter.deadline, meter.exhausted = None, None, spent or meter.exhausted
     state = build(got, failed, signals)
-    spent, meter.limit = meter.exhausted, limit  # job 層那一行同樣受預算管，不算取證用完
-    state.tip_key, state.tip_jobs = listing.tip_jobs(old, runs, meter)
-    meter.limit, meter.exhausted = None, spent
+    state.tip_key, state.tip_jobs = tip
     say(f"取證 {len(got)} 筆、失敗 {len(failed)} 筆" + ("、預算用完" if meter.exhausted else ""))
     return state, runs
 

@@ -109,6 +109,13 @@ class TestQuota(unittest.TestCase):
         self.assertEqual(meter(["gh", "api", "--method", "POST", "repos/x/git/blobs"])[0], 0)
         self.assertTrue(meter.hit)
 
+    def test_the_job_line_is_read_even_when_the_import_eats_the_budget(self):
+        hub = Metered(row(1000, "success", age_h=1),
+                      *(row(n, age_h=900 + n) for n in range(1, 60)))
+        _rc, lines = go(hub, budget=60)
+        self.assertIn("預算用完", "\n".join(lines))
+        self.assertIn("job 層：略過 0、取消 0", B.load(hub).tip_jobs)
+
     def test_labels_are_created_once_per_tick(self):
         hub = Metered(*(row(n, age_h=5, attempt=2, workflow=f"w{n}") for n in (1, 2, 3)))
         go(hub)
