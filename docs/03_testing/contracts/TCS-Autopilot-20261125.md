@@ -1016,6 +1016,8 @@ MU-CI-74 有互動視窗仍起窗；75 額度非 CONTINUE 仍起窗；76 同時�
 | E2E-CI-35 | 突變全打 | C7-N2 |
 | E2E-CI-36 | 真造一個小缺陷，由無人窗口修到轉綠，全程無人工（步驟見下） | C3-P、C7-P |
 
+真跑案例＝`RV-AP-CI30`～`RV-AP-CI36`（`realverify/cases/autopilot_ci_board.py`）：30／31／33／34 離線重放（30 沒有 jobs 錄製、只驗母體；33 是併發組與 job 條件的靜態鎖，不是真推三次）；35 在 HEAD 複本上打 16 個突變；32／36 未設 `AUTOSDD_RV_CI_LIVE_WRITE=1` 一律判環境缺件。
+
 E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、雲端看板 `trust.ok`）：
 1. 在暫存分支推一支必敗的小測試（`tools/tests/test_e2e_ci36_probe.py`，一行錯斷言），等看板出缺陷群並超過 2 小時。
 2. `python tools/ci_wait.py --board-dispatch-install`，貼回讀的 `next=`（NextRunTime 值）。
