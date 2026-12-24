@@ -8,6 +8,8 @@
 # 守護會自己接自己）。鎖：tools/tests/test_ciwait_tick.py。
 # 併發放 workflow 層＋`queue: max`：任何事件都不互相取消；早退在程式內（看板較觸發事件新）。
 # 沒有任何 job／步驟外的 `if`：略過也是非綠。
+# 上線開關：repository variable `CI_BOARD_ENABLED` 不是 `true` 時什麼都不做、job 照樣成功（合入
+# 不會自動開跑）。
 name: ci-red-guard
 
 on:
@@ -48,7 +50,15 @@ jobs:
     runs-on: ubuntu-latest
     # 一趟＝母體數十頁＋取證上限 600 次呼叫。
     timeout-minutes: 30
+    env:
+      CI_BOARD_ENABLED: ${{ vars.CI_BOARD_ENABLED }}
     steps:
+      - name: 上線開關（CI_BOARD_ENABLED=true 才做事）
+        run: |
+          if [ "$CI_BOARD_ENABLED" != "true" ]; then
+            echo "CI_BOARD_ENABLED 不是 true（現值 '$CI_BOARD_ENABLED'）：看板守護未啟用，本趟不做事"
+          fi
+
       - uses: actions/checkout@v5
         with:
           sparse-checkout: tools
@@ -61,7 +71,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PYTHONUTF8: "1"
           CI_GUARD_TRIGGER_AT: ${{ github.event.workflow_run.updated_at }}
-        run: python3 tools/ci_wait.py --board-tick
+        run: |
+          [ "$CI_BOARD_ENABLED" = "true" ] || exit 0
+          python3 tools/ci_wait.py --board-tick
 
       # `always()`：看板一趟失敗或逾時也要接力，否則接力鏈就此中斷（沒有輸出值時 30 分後回看）
       - name: 有待回看的項目就派接力
@@ -70,4 +82,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           WAIT_SEC: ${{ steps.guard.outputs.next_wait_sec || '1800' }}
-        run: gh workflow run ci-red-relay.yml --ref main -f wait_sec="$WAIT_SEC"
+        run: |
+          [ "$CI_BOARD_ENABLED" = "true" ] || exit 0
+          if ! out=$(gh workflow run ci-red-relay.yml --ref main -f wait_sec="$WAIT_SEC" 2>&1); then
+            echo "$out"
+            echo "$out" | grep -qi "rate limit" || exit 1
+            echo "API 額度用完：這次派不出接力，等排程那一趟"
+          fi

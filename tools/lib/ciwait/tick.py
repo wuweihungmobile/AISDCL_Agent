@@ -21,11 +21,11 @@ import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
-from . import actuate, board, decide, evidence, population, quota
+from . import actuate, board, decide, evidence, listing, population, quota
 from .ghio import Runner, parse_ts
-from .model import TERMINAL, Board, Evidence, Item, Policy, ReadError, RunFact, State, Trust
+from .model import TERMINAL, Board, Evidence, Item, Policy, ReadError, RunFact, State
 from .quota import Meter
 
 #: 雲端每趟 API 呼叫上限（`GITHUB_TOKEN` 每小時 1000 次）。
@@ -38,8 +38,6 @@ EVIDENCE_WALL_SEC, CHECKPOINT_EVERY = 20 * 60, 50
 EXECUTE_ROUNDS, LANDING_PER_TICK = 3, 100
 #: 這一趟失敗時多久後仍要回看（接力鏈不得因一次失敗中斷）。
 FAILED_RECHECK_SEC = 1800
-#: 全量讀清單至少一天一次；清單總數比上一版少超過這個比例＝不可信。
-FULL_EVERY, SHRINK_LIMIT = timedelta(hours=24), 0.05
 
 
 def _evidence_limit(meter: Meter, budget: int, reserve: int) -> int:
@@ -156,67 +154,12 @@ def _rebuilt(run: Runner) -> bool:
         return True
 
 
-def _listing(old: Board | None, meter: Meter, now: datetime,
-             ) -> tuple[list[RunFact], Trust, int, str]:
-    """回 `(清單, 對帳, GitHub 總數, 最近全量時刻)`。清單明顯不對時另設 `meter.hold`。"""
-    total, full_at = (old.total, old.full_at) if old else (0, "")
-    try:
-        got = None
-        last = parse_ts(full_at) if full_at else None
-        if old and old.trust.ok and old.items and last and now - last < FULL_EVERY:
-            known = [i.run for i in old.items]
-            waiting = [i.run.created_at for i in old.items
-                       if i.state not in TERMINAL and not i.evidence.collected]
-            reread = set(old.in_flight) | set(old.sent) | {
-                r.id for r in known if r.status != "completed"}
-            got = population.fetch_recent(meter, known, reread,
-                                          min([old.generated_at - timedelta(hours=2), *waiting]))
-        if got is None:
-            runs, trust = population.fetch(meter)
-            got, full_at = (runs, trust, len(runs)), now.isoformat(timespec="seconds")
-    except ReadError as exc:
-        return [], Trust(ok=False, reason=" ".join(str(exc).split())[:300]), total, full_at
-    runs, trust, count = got
-    mine = int(os.environ.get("GITHUB_RUN_ID") or 0)
-    if os.environ.get("GITHUB_WORKFLOW") == "ci-red-guard" and mine not in {r.id for r in runs}:
-        meter.hold = f"清單裡沒有正在跑的本次 run {mine}"
-    elif count < total * (1 - SHRINK_LIMIT):
-        meter.hold = f"run 總數自 {total} 掉到 {count}"
-    if meter.hold:
-        return [], Trust(ok=False, reason=meter.hold), total, full_at
-    return runs, trust, count, full_at
-
-
-def _tip_jobs(old: Board | None, runs: list[RunFact], meter: Meter) -> tuple[str, str]:
-    """main 最新提交各 run 的 job 層略過／取消數（看板母體只算 run，這行讓人對得上勾選清單）。
-    回 `(算自哪些 run, 那一行)`。"""
-    sha = actuate._main_tip(runs)  # noqa: SLF001
-    latest: dict[str, RunFact] = {}
-    for fact in sorted(runs, key=lambda f: f.id):
-        if fact.sha == sha and fact.branch == "main" and fact.status == "completed":
-            latest[fact.workflow] = fact
-    if not latest:
-        return "", ""
-    key = f"{sha}:" + ",".join(f"{f.id}.{f.attempt}" for f in sorted(latest.values(),
-                                                                     key=lambda f: f.id))
-    if old and old.tip_key == key:
-        return key, old.tip_jobs
-    head = f"main 最新提交 job 層（{sha[:12]}）"
-    try:
-        found = [str(j.get("conclusion")) for f in latest.values()
-                 for j in evidence.jobs_of(f.id, f.attempt, meter)]
-    except ReadError:
-        return "", f"{head}：額度不足或讀不到，未讀"
-    return key, (f"main 最新提交 job 層：略過 {found.count('skipped')}、取消 "
-                 f"{found.count('cancelled')}（{sha[:12]}）")
-
-
 def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             say: Callable[[str], None], *, dry_run: bool = True,
             deadline: float | None = None) -> tuple[Board, list[RunFact]]:
     """母體＋取證＋判定（除取證途中的看板存檔外不寫任何東西）。不可信 ⇒ 回上一份清單加
     `trust`。"""
-    runs, trust, total, full_at = _listing(old, meter, now)
+    runs, trust, total, full_at = listing.read(old, meter, now)
     #: 上一版是「從沒成功讀到清單」的空看板＝這趟仍是首次匯入（或重建）
     blank = old is not None and not old.items and not old.trust.ok
     rebuilt = (old is None and _rebuilt(meter)) or (blank and bool(old.rebuilt_at))
@@ -286,7 +229,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     meter.limit, meter.deadline, meter.exhausted = None, None, spent or meter.exhausted
     state = build(got, failed, signals)
     spent, meter.limit = meter.exhausted, limit  # job 層那一行同樣受預算管，不算取證用完
-    state.tip_key, state.tip_jobs = _tip_jobs(old, runs, meter)
+    state.tip_key, state.tip_jobs = listing.tip_jobs(old, runs, meter)
     meter.limit, meter.exhausted = None, spent
     say(f"取證 {len(got)} 筆、失敗 {len(failed)} 筆" + ("、預算用完" if meter.exhausted else ""))
     return state, runs
@@ -395,19 +338,6 @@ def _output(**values: object) -> None:
             handle.writelines(f"{k}={v}\n" for k, v in values.items())
 
 
-def _need(old: Board | None) -> int:
-    """這一趟最少要多少額度：固定開銷（清單頁）＋依待辦量的寫入預留。"""
-    pages = population.HEAD_PAGES
-    last = parse_ts(old.full_at) if old and old.full_at else None
-    if old is None or last is None or datetime.now(UTC) - last >= FULL_EVERY:
-        pages = max(pages, (old.total if old else 0) // population.PER_PAGE + 2)
-    items = old.items if old else []
-    groups = {i.evidence.group for i in items if i.action == "open_group"}
-    reruns = {i.run.workflow for i in items if i.state is State.RERUN and i.action}
-    return quota.BASE_OVERHEAD + pages + quota.write_reserve(groups=len(groups),
-                                                             reruns=len(reruns))
-
-
 def _defer(meter: Meter, now: datetime, dry_run: bool, say: Callable[[str], None],
            left: int | None, need: int) -> int:
     """額度不夠：整趟不做、rc 0、印明原因，接力睡到重置。"""
@@ -445,7 +375,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
             say(f"看板已涵蓋觸發事件（{trigger_at}），本趟不重算")
             say(board.summary_line(old, now))
             return 0
-        need = _need(old)
+        need = listing.minimum_quota(old)
         if left is not None and left < need:
             return _defer(meter, now, dry_run, say, left, need)
         state, runs = compute(old, meter, now, budget, say, dry_run=dry_run,

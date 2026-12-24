@@ -1,0 +1,217 @@
+"""看板的額度、增量讀清單、上線開關與窗口殘留（第二次獨立 QA 退件 N3／P2-7／P3）。
+
+受測：`tools/lib/ciwait/quota.py`、`population.py`、`tick.py`、`repair.py`、兩支看板 workflow。
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+import unittest
+from _temp_scope import tempfile
+from datetime import timedelta
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
+
+from test_ciwait_recheck import World, at  # noqa: E402
+from test_ciwait_tick import NOW, B, go, items, row  # noqa: E402
+
+from lib.ciwait import quota, repair  # noqa: E402
+from lib.ciwait.model import State  # noqa: E402
+
+_WORKFLOWS = _HERE.parents[1] / ".github" / "workflows"
+
+
+class Metered(World):
+    """每次 REST 呼叫扣一次額度；扣完回 GitHub 的速率限制原文。"""
+
+    def __init__(self, *rows):
+        super().__init__(*rows)
+        self.left = 5000
+
+    def __call__(self, argv):
+        if argv[:3] == ["gh", "api", "rate_limit"]:
+            reset = int((NOW + timedelta(minutes=40)).timestamp())
+            self.calls.append(argv)
+            return 0, f'{{"resources":{{"core":{{"remaining":{self.left},"reset":{reset}}}}}}}', ""
+        if argv[1] in ("api", "label", "run"):
+            if self.left <= 0:
+                return 1, "", "gh: API rate limit exceeded for installation (HTTP 403)"
+            self.left -= 1
+        return super().__call__(argv)
+
+    def made(self, *head):
+        return [c for c in self.calls if c[1:1 + len(head)] == list(head)]
+
+
+def output_of(hub, **kw):
+    with tempfile.TemporaryDirectory(prefix="ciboard_output_test_") as tmp:
+        target = Path(tmp) / "out"
+        target.write_text("", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(target)}):
+            rc, lines = go(hub, **kw)
+        return rc, lines, target.read_text(encoding="utf-8")
+
+
+class TestQuota(unittest.TestCase):
+    def test_too_little_quota_does_nothing_and_sleeps_until_reset(self):
+        hub = Metered(row(1, age_h=900))
+        hub.left = 30
+        rc, lines, out = output_of(hub)
+        self.assertEqual((rc, hub.head, hub.issues), (0, None, []), lines)
+        self.assertIn("CI_BOARD_SKIP=quota", "\n".join(lines))
+        self.assertEqual(out.strip(), "next_wait_sec=2430")
+
+    def test_quota_taken_by_others_mid_tick_is_not_a_rejected_rerun(self):
+        """換情境：開趟夠用，重跑那一刻額度被別的 workflow 用完。"""
+        class Drained(Metered):
+            def __call__(self, argv):
+                if argv[1:3] == ["run", "rerun"]:
+                    self.calls.append(argv)
+                    return 1, "", "gh: API rate limit exceeded for installation (HTTP 403)"
+                return super().__call__(argv)
+
+        hub = Drained(row(1, age_h=5))
+        for k in range(4):
+            rc, lines, out = output_of(hub, now=at(k))
+            self.assertEqual(rc, 0, lines)
+        got = items(hub)[1]
+        self.assertEqual((got.state, got.evidence.rerun_errors), (State.RERUN, 0), got.reason)
+        self.assertIn("next_wait_sec=", out)
+
+    def test_the_board_is_saved_even_when_the_import_eats_the_quota(self):
+        hub = Metered(*(row(n, age_h=900 + n) for n in range(1, 200)))
+        hub.left = 400
+        rc, lines = go(hub)
+        self.assertEqual(rc, 0, lines)
+        saved = [i for i in items(hub).values() if i.evidence.collected]
+        self.assertTrue(0 < len(saved) < 199, len(saved))
+        before = len(saved)
+        hub.left = 400
+        go(hub, now=at(1))
+        self.assertGreater(sum(i.evidence.collected for i in items(hub).values()), before,
+                           "取證不白做")
+
+    def test_the_meter_keeps_the_last_calls_for_the_board(self):
+        meter = quota.Meter(lambda argv: (0, "{}", ""))
+        meter.start = quota.SAVE_RESERVE + 1
+        self.assertEqual(meter(["gh", "api", "repos/x"])[0], 0)
+        self.assertEqual(meter(["gh", "api", "repos/y"])[0], 1)
+        self.assertEqual(meter(["gh", "api", "--method", "POST", "repos/x/git/blobs"])[0], 0)
+        self.assertTrue(meter.hit)
+
+    def test_labels_are_created_once_per_tick(self):
+        hub = Metered(*(row(n, age_h=5, attempt=2, workflow=f"w{n}") for n in (1, 2, 3)))
+        go(hub)
+        self.assertEqual(len(hub.defects()), 3)
+        self.assertEqual(len(hub.made("label", "create", "ci-defect")), 1)
+
+    def test_exhausted_with_nothing_else_to_wait_for_still_relays(self):
+        hub = Metered(*(row(n, "skipped", age_h=900 + n) for n in range(1, 40)))
+        _rc, lines, out = output_of(hub, budget=30)
+        self.assertIn("預算用完", "\n".join(lines))
+        self.assertIn("next_wait_sec=", out)
+
+
+class TestIncremental(unittest.TestCase):
+    """P2-7：平時只讀最近幾頁加看板存量；數字對不上就當場全量。"""
+
+    def big(self, *extra):
+        greens = [row(1000 + n, "success", age_h=n / 10) for n in range(350)]
+        hub = Metered(*greens, *extra)
+        rc, lines = go(hub)
+        self.assertEqual(rc, 0, lines)
+        hub.calls.clear()
+        return hub
+
+    def pages(self, hub):
+        return sorted({int(a.rsplit("page=", 1)[1]) for c in hub.calls for a in c
+                       if "actions/runs?per_page=100&page=" in a})
+
+    def test_a_quiet_hour_reads_only_the_recent_pages(self):
+        hub = self.big(row(1, age_h=900), row(2, "skipped", age_h=901))
+        rc, lines = go(hub, now=at(1))
+        self.assertEqual(rc, 0, lines)
+        self.assertEqual(self.pages(hub), [1, 2, 3])
+        self.assertEqual(sorted(items(hub)), [1, 2])
+        self.assertEqual(B.load(hub).resolved, [], "存量不得被當成已刪除")
+
+    def test_an_old_run_turning_green_by_hand_forces_a_full_read(self):
+        """換情境：清單外的舊紅被人手重跑轉綠，逐結論計數對不上。"""
+        hub = self.big(row(1, age_h=900), row(2, "skipped", age_h=901))
+        hub.rows[-2] = row(1, "success", age_h=900, attempt=2)
+        rc, lines = go(hub, now=at(1))
+        self.assertEqual(rc, 0, lines)
+        self.assertIn(5, self.pages(hub), "有全量")
+        self.assertEqual(sorted(items(hub)), [2])
+
+    def test_once_a_day_the_whole_list_is_read(self):
+        hub = self.big(row(1, age_h=900))
+        go(hub, now=at(25))
+        self.assertIn(5, self.pages(hub))
+
+    def test_a_rerun_we_sent_is_read_back_even_outside_the_window(self):
+        hub = self.big(row(1, age_h=200))
+        self.assertEqual(B.load(hub).sent, [1])
+        hub.rows[-1] = row(1, age_h=200, attempt=2)  # 重跑後仍紅：計數不變
+        go(hub, now=at(1))
+        self.assertEqual(items(hub)[1].run.attempt, 2)
+
+
+class TestSwitch(unittest.TestCase):
+    """上線開關：預設關閉，job 照樣成功（不得變成 skipped）。"""
+
+    def test_every_script_step_returns_early_unless_enabled(self):
+        for name in ("ci-red-guard", "ci-red-relay"):
+            doc = yaml.safe_load((_WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
+            (job,) = doc["jobs"].values()
+            self.assertNotIn("if", job)
+            env = {**job.get("env", {})}
+            for step in job["steps"]:
+                env.update(step.get("env", {}))
+                if "run" in step:
+                    self.assertIn('CI_BOARD_ENABLED" ', step["run"].split("\n")[0]
+                                  .replace("!=", "").replace("=", ""), f"{name}: {step['run']}")
+            self.assertEqual(env["CI_BOARD_ENABLED"], "${{ vars.CI_BOARD_ENABLED }}")
+
+    @unittest.skipIf(os.name == "nt", "在 Linux runner 上真跑那幾段 shell")
+    def test_disabled_scripts_exit_zero_without_touching_gh(self):
+        for name in ("ci-red-guard", "ci-red-relay"):
+            doc = yaml.safe_load((_WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
+            (job,) = doc["jobs"].values()
+            for step in (s for s in job["steps"] if "run" in s):
+                for value in ("", "false", "TRUE"):
+                    got = subprocess.run(["bash", "-euc", step["run"]], capture_output=True,
+                                         encoding="utf-8", timeout=30, check=False,
+                                         env={"PATH": "/usr/bin:/bin",
+                                              "CI_BOARD_ENABLED": value, "WAIT_SEC": "5"})
+                    self.assertEqual(got.returncode, 0, got.stderr)
+
+
+class TestWindowLeftovers(unittest.TestCase):
+    """P3：窗口正常結束也不得留下脫離的子行程。"""
+
+    def test_a_child_left_behind_by_a_finished_window_is_stopped(self):
+        with tempfile.TemporaryDirectory(prefix="ciboard_leftover_test_") as tmp:
+            base = Path(tmp)
+            beat = base / "beat.txt"
+            child = (f"import time\nfor _ in range(300):\n open({str(beat)!r},'a').write('x')\n"
+                     " time.sleep(0.1)\n")
+            parent = ("import subprocess,sys,time\ntime.sleep(0.5)\n"
+                      f"subprocess.Popen([sys.executable,'-c',{child!r}],stdin=-3,stdout=-3,"
+                      "stderr=-3)\ntime.sleep(1)\n")
+            rc = repair.spawn_window([sys.executable, "-c", parent], dict(os.environ), base, base)
+            self.assertEqual(rc, 0)
+            size = beat.stat().st_size
+            time.sleep(1)
+            self.assertEqual(beat.stat().st_size, size, "子行程還在寫")
+
+
+if __name__ == "__main__":
+    unittest.main()

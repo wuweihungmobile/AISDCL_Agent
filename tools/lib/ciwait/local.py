@@ -170,11 +170,14 @@ def board_line(run: Runner, now: datetime) -> tuple[int, str]:
     except ReadError as exc:
         return 3, f"CI_BOARD=unknown reason=看板讀不到：{' '.join(str(exc).split())}"
     line = board_mod.summary_line(state, now)
+    head = ""
+    if state.tip_jobs:  # 加一行在前，`CI_BOARD=` 仍是最後一行
+        head = f"{board_mod.safe_text(state.tip_jobs, 200)}\n"
     if not state.trust.ok:
-        return 3, line
+        return 3, head + line
     if age := _stale_hours(state, now):
-        return 1, f"{line} stale={age:.1f}h（看板過期：守護可能停擺，數字不代表現況）"
-    return 0, line
+        return 1, f"{head}{line} stale={age:.1f}h（看板過期：守護可能停擺，數字不代表現況）"
+    return 0, head + line
 
 
 def group_status(issue: int, *, run: Runner, now: datetime) -> tuple[int, str]:

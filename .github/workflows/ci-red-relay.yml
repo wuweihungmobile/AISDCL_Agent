@@ -1,7 +1,7 @@
 # CI 非綠看板的接力鐘（REQ-AP-CI-49；Autopilot_Pipeline_Design §21.12 六）。
 #
 # WHY：GitHub 排程在本 repo 慣遲 5～7 小時且可能整批丟掉；守護算出「幾秒後該回看」時派本 workflow，
-# 睡到點再派守護。每 60 秒醒一次，看到更新的接力就正常結束 ⇒ 同時至多一支在睡，不靠併發組
+# 睡到點再派守護。每 5 分鐘醒一次，看到更新的接力就正常結束 ⇒ 同時至多一支在睡，不靠併發組
 # 取消（取消就是非綠）。`GITHUB_TOKEN` 觸發的事件只有 workflow_dispatch／repository_dispatch 會
 # 產生新 run：https://docs.github.com/en/actions/concepts/security/github_token
 name: ci-red-relay
@@ -29,10 +29,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           WAIT_SEC: ${{ inputs.wait_sec }}
+          CI_BOARD_ENABLED: ${{ vars.CI_BOARD_ENABLED }}
         run: |
+          if [ "$CI_BOARD_ENABLED" != "true" ]; then
+            echo "CI_BOARD_ENABLED 不是 true（現值 '$CI_BOARD_ENABLED'）：看板接力未啟用，本支結束"
+            exit 0
+          fi
           end=$(( $(date +%s) + WAIT_SEC ))
           while [ "$(date +%s)" -lt "$end" ]; do
-            sleep 60
+            left=$(( end - $(date +%s) ))
+            sleep $(( left < 300 ? left : 300 ))
             newest=$(gh run list --workflow ci-red-relay.yml --limit 1 --json databaseId \
               --jq '.[0].databaseId // 0' || echo 0)
             if [ "$newest" -gt "$GITHUB_RUN_ID" ]; then

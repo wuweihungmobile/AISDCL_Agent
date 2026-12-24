@@ -442,7 +442,8 @@ class TestGuardWorkflows(unittest.TestCase):
         self.assertIn("workflow_run.updated_at", tick_env["CI_GUARD_TRIGGER_AT"])
         relay = next(s for s in job["steps"] if "ci-red-relay" in s.get("run", ""))
         self.assertIn("always()", relay["if"])
-        self.assertIs(job["steps"][0]["with"]["persist-credentials"], False)
+        checkout = next(s for s in job["steps"] if "checkout" in s.get("uses", ""))
+        self.assertIs(checkout["with"]["persist-credentials"], False)
 
     def test_relay_never_cancels_and_is_bounded(self):
         self.assertNotIn("concurrency", self.relay)

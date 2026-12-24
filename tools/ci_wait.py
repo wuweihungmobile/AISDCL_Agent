@@ -21,7 +21,7 @@ CI 非綠看板（REQ-AP-CI-40～53；`lib/ciwait/tick.py`）——任何狀態�
     --board-check                           本機獨立對帳；rc 0｜1｜3
     --board-dispatch[-install|-remove|-status]   無人修復排程
     --board-yield [--dry-run]               推送前讓出 macOS 機器（只取消排隊中的舊紅重跑）
-    --board-retire <暫存分支>               先歸群再刪非綠 run（限 ci-preflight/*、ci-e2e/*）
+    --board-retire <暫存分支>               只歸缺陷群、不刪 run（限 ci-preflight/*、ci-e2e/*）
     --group-status <issue>                  缺陷群解了沒；rc 0 已解｜1 未解｜3 讀不到或過期
     --board-verdict <issue> rooted|bypassed|open --proof <提交或說明>
                                             歷史缺陷群判定（rooted 須指出 main 上的修復提交）

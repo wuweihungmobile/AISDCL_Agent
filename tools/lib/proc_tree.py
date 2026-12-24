@@ -3,6 +3,7 @@
 自 `realverify/sandbox.py` 搬出：openitems 不得 import realverify（成環）。"""
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import signal
@@ -34,6 +35,8 @@ def stop_contained(proc: subprocess.Popen, job, timeout: float = 30.0) -> str:
         _kernel32().TerminateJobObject(job, 1)
     else:
         kill_tree(proc)
+        with contextlib.suppress(OSError):  # 領頭已收屍時 `kill_tree` 找不到群組
+            os.killpg(proc.pid, signal.SIGKILL)
     try:
         proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -44,6 +47,13 @@ def stop_contained(proc: subprocess.Popen, job, timeout: float = 30.0) -> str:
             return f"descendants_running={left}"
         time.sleep(0.1)
     return ""
+
+
+def leftovers(proc: subprocess.Popen, job) -> int:
+    """子行程正常結束後，它起的子孫還活著幾個；-1＝量不到（Windows 沒有 job）。"""
+    if os.name == "nt" and job is None:
+        return -1
+    return _members(proc.pid, job)
 
 
 def release(job) -> None:

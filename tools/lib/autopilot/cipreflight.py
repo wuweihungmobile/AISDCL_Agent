@@ -289,7 +289,7 @@ def run(clone: Path, head: str, new_tip: str, *, main: Path, backend: Backend | 
         state, reason, res = _settle(new_tip, names, main, be, emit)
     finally:
         be.git(clone, "push", url, "--delete", f"refs/heads/{branch}")
-        # 暫存分支上的非綠 run：先歸缺陷群再刪（REQ-AP-CI-45）；綠的沒有東西可刪。失敗留在看板
+        # 暫存分支上的非綠 run：歸缺陷群、不刪（刪除須掌舵者開政策，REQ-AP-CI-45）。失敗留在看板
         be.ci_wait(main, ["--board-retire", branch], emit)
     detail = [] if state == "green" else _detail(res)
     return PreflightResult(state, "" if state == "green" else reason, branch, tuple(names), detail)

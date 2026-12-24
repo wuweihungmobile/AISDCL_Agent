@@ -111,7 +111,10 @@ def spawn_window(argv: list[str], env: dict, cwd: Path, out_dir: Path) -> int:
                                 start_new_session=os.name != "nt")
         job = proc_tree.contain(proc)
         try:
-            return proc.wait(timeout=unattended_authz.RESUME_HARD_WALL_SECONDS)
+            rc = proc.wait(timeout=unattended_authz.RESUME_HARD_WALL_SECONDS)
+            if proc_tree.leftovers(proc, job) and (why := proc_tree.stop_contained(proc, job)):
+                raise TreeNotStopped(f"pid={proc.pid} {why}")
+            return rc
         except subprocess.TimeoutExpired:
             if why := proc_tree.stop_contained(proc, job):
                 raise TreeNotStopped(f"pid={proc.pid} {why}") from None
