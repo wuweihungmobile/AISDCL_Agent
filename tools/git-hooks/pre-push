@@ -238,6 +238,9 @@ run_integration_gate=0
 undeterminable=0
 parsed=0
 ratchet_rc=0
+# 推向 main 的那一行：候選提交與遠端現值（非綠守衛用；其他分支不判）
+main_tip=""
+main_base=""
 ALL_FILES=""
 
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -247,6 +250,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [ "$local_sha" = "$ZERO_SHA" ]; then
     parsed=1
     continue
+  fi
+
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    main_tip="$local_sha"
+    [ "$remote_sha" = "$ZERO_SHA" ] || main_base="$remote_sha"
   fi
 
   base="$remote_sha"
@@ -316,6 +324,8 @@ if [ "$undeterminable" -eq 1 ] || [ "$parsed" -eq 0 ]; then
   run_rootinfra=1
   run_rootinfra_guards=1
   run_integration_gate=1
+  # 不知道推去哪裡 ⇒ 當成推 main（非綠守衛照判）
+  [ -n "$main_tip" ] || main_tip="$(git rev-parse HEAD 2>/dev/null)"
 fi
 
 # CI 對應（OI-20261210-019；APD §22.3 D-2、TCS-Autopilot §10.0）：本機該跑哪些 leg，由 `.github/workflows/`
@@ -472,6 +482,31 @@ if [ "$run_rootinfra_guards" -eq 1 ]; then
     _prepush_final_summary
     exit "$rc"
   fi
+fi
+
+# 非綠守衛（APD §21.12 十一；掌舵者 2026-12-24「全綠, 非綠的部分, 都要合理的理由…用程式機械式守衛」）：
+# 推 main 之前，GitHub 上每一筆非綠都要有附證據的理由。判準只住 `lib/ciwait/gate.py`；rc 0 才放行，
+# 1＝有沒理由的非綠、3＝判不出（讀不到、看板過期、開關沒開），兩者都擋。放在慢層之前：註定推不出去
+# 的就不要先跑數十分鐘。取代舊的「只提醒不擋」段（DEF-101-733、AC-CI-02f）。修紅的提交帶
+# `CI-Fix: #<Issue>` 並先在 `ci-preflight/*` 跑綠即放行；推非 main 的分支不判。
+# red-gate-begin
+red_gate_rc=0
+if [ -n "$main_tip" ]; then
+  _ap_dir="$TOPLEVEL/tools"
+  if [ -z "$PY" ] || [ ! -f "$_ap_dir/ci_wait.py" ]; then
+    echo "[pre-push dispatcher] ❌ 非綠守衛無法執行（沒有 python 或缺 $_ap_dir/ci_wait.py）" >&2
+    red_gate_rc=3
+  else
+    (cd "$TOPLEVEL" && "$PY" "$_ap_dir/ci_wait.py" --red-gate push --tip "$main_tip" \
+      --base "$main_base" </dev/null) || red_gate_rc=$?
+  fi
+fi
+# red-gate-end
+if [ "$red_gate_rc" -ne 0 ]; then
+  echo "[pre-push dispatcher] ❌ 非綠守衛未放行（rc=${red_gate_rc}：1＝有沒理由的非綠，3＝判不出）——不啟動慢層與子專案 leg" >&2
+  rc=1
+  _prepush_final_summary
+  exit "$rc"
 fi
 
 # skip 分群天花板（S3）接線 — R79 收輪（QA-R79／SA-R79）
@@ -775,53 +810,6 @@ if [ "$run_integration_gate" -eq 1 ]; then
     rc=1
   fi
 fi
-
-# DEF-101-733：push 前唯讀查一次「上一個 main commit」的雲端 CI 結論——本機閘門
-# 全綠不代表雲端全綠（本機只驗得到平台面的其中一支，R69 實測全綠推 main 後雲端
-# 三支轉紅正是這個落差的活體標本）。純 advisory：`gh` 缺席／未登入／逾時／解析
-# 失敗一律靜默降級，不得影響 rc 或擋下本次 push（不消耗 Actions 額度，只讀
-# read-only API，同 DEF-101-208 既有哨兵的額度紀律）。
-#
-# REQ-AP-CI-02（R-4.5.14-1）：原本 `--limit 1` 跨 workflow 只看最新一筆，別的 workflow 紅了
-# 看不見（粒度缺陷）。改為逐 workflow 單次查詢 `python tools/ci_wait.py --once`（不睡眠、不輪詢），
-# 紅且該 SHA 尚無 CI 項 ⇒ 補立案（`cifail.advise`，冪等）。仍是純 advisory：查詢／立案失敗一律
-# 靜默降級，不影響 rc、不擋 push。查詢分支預設 main；E2E 載具以 AUTOSDD_CI_ADVISORY_BRANCH 指到
-# 一次性分支（不污染 main）、以 AUTOSDD_ADVISORY_OI_ROOT 指到沙盒帳。
-# ci-advisory-begin
-if command -v gh >/dev/null 2>&1 && [ -n "$PY" ]; then
-  CI_ADV_BRANCH="${AUTOSDD_CI_ADVISORY_BRANCH:-main}"
-  CI_ADV_SHA="$(git -C "$TOPLEVEL" rev-parse --verify -q "refs/remotes/origin/$CI_ADV_BRANCH" 2>/dev/null)"
-  CI_ADV_REPORT="$(mktemp "${TMPDIR:-/tmp}/ci_adv.XXXXXX" 2>/dev/null)"
-  if [ -n "$CI_ADV_SHA" ] && [ -n "$CI_ADV_REPORT" ]; then
-    CI_ADV_OUT="$("$PY" "$TOPLEVEL/tools/ci_wait.py" --once --commit "$CI_ADV_SHA" \
-      --failures-json "$CI_ADV_REPORT" 2>/dev/null)"
-    CI_ADV_RC=$?
-    CI_ADV_LAST="$(printf '%s\n' "$CI_ADV_OUT" | tail -n 1)"
-    if [ "$CI_ADV_RC" -eq 1 ]; then
-      export CI_ADV_BRANCH CI_ADV_SHA CI_ADV_REPORT TOPLEVEL
-      "$PY" - <<'PYEOF' || true
-import os
-import sys
-from pathlib import Path
-
-top = Path(os.environ["TOPLEVEL"])
-sys.path[:0] = [str(top / "tools" / "lib"), str(top / "tools")]
-from lib.autopilot import cifail  # noqa: E402
-
-oi_root = os.environ.get("AUTOSDD_ADVISORY_OI_ROOT") or None
-msg = cifail.advise(
-    top, os.environ["CI_ADV_SHA"], os.environ["CI_ADV_BRANCH"],
-    Path(os.environ["CI_ADV_REPORT"]), oi_root=Path(oi_root) if oi_root else None)
-print(f"[pre-push dispatcher] ⚠ 雲端 CI 現況：{msg}——本機閘門全過不代表雲端全過", file=sys.stderr)
-PYEOF
-    else
-      echo "[pre-push dispatcher] 雲端 CI 現況（${CI_ADV_BRANCH}）：rc=${CI_ADV_RC} ${CI_ADV_LAST}"
-    fi
-  fi
-  rm -f "$CI_ADV_REPORT" 2>/dev/null
-  unset CI_ADV_BRANCH CI_ADV_SHA CI_ADV_REPORT CI_ADV_OUT CI_ADV_RC CI_ADV_LAST
-fi
-# ci-advisory-end
 
 _prepush_final_summary
 exit $rc

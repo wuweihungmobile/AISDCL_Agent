@@ -108,6 +108,13 @@ def quota_action(root: Path) -> str:
         return "UNKNOWN"
 
 
+def red_gate(root: Path, tip: str, emit: Callable[[str], object]) -> int:
+    """非綠守衛（APD §21.12 十一）：判準只住 `ciwait.gate`；rc 0 才可以推。"""
+    from lib.ciwait import gate  # 延遲：不推 main 的路徑不付成本
+
+    return gate.enforce("push", root=root, tip=tip, say=emit)
+
+
 write_brief = outcome.write_brief  # 任務書寫檔只有 outcome 一家；舊名保留給既有呼叫點
 
 
@@ -123,6 +130,7 @@ def push(
     ci_fn: Callable[[Path, str], cifail.CiOutcome | int] | None = None,
     ci_ctx: cifail.CiContext | None = None,
     emit: Callable[[str], object] | None = None,
+    gate_fn: Callable[[Path, str, Callable[[str], object]], int] | None = None,
     no_wait: bool = False,
     nap: Callable[[float], object] = time.sleep,
 ) -> tuple[str, str]:
@@ -160,6 +168,10 @@ def push(
                 "PUSH", "net_positive", briefs=len(briefs), prefix="none"
             )
         target = prefix
+    if remote_ref == "main":  # 只守 main：預跑分支正是用來證明「修好了」的，不能擋
+        gate_rc = (gate_fn or red_gate)(main, target, emit or print)
+        if gate_rc != 0:
+            return "red", outcome.line("PUSH", "red", legs="ci_red_gate", gate_rc=gate_rc)
     if prepush_fn is not None:
         rc, legs = prepush_fn(main, target, base)
         if rc != 0:

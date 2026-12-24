@@ -175,26 +175,21 @@ def ci07_unattended_budget_hands_over(ctx: CaseContext) -> None:
         w.close()
 
 
-@case("RV-AP-CI02B", "autopilot-ci", refs=("E2E-CI-8", "AC-CI-02f"))
-def ci02b_bare_push_advisory(ctx: CaseContext) -> None:
-    """E2E-CI-8：真裸 `git push origin ci-e2e/<ts>`（旗標紅，不經 autopilot）；待 CI 紅後真跑 pre-push advisory 段（只查該分支、帳走沙盒）：補立案且 hook 段 rc 0。"""
-    w = _World("e2e8")
+@case("RV-AP-CI02B", "autopilot-ci", refs=("E2E-CI-8", "AC-CI-54c"))
+def ci02b_push_gate_refuses_when_unreadable(ctx: CaseContext) -> None:
+    """E2E-CI-8（改）：真跑 pre-push 的非綠守衛段、真 `gh`，指到一個不存在的 repo ⇒ 讀不到＝rc 3＝擋；推非 main 分支則不判。"""
+    text = (REPO / "tools" / "git-hooks" / "pre-push").read_text(encoding="utf-8")
+    section = text.split("# red-gate-begin\n")[1].split("# red-gate-end")[0]
+    fwd = lambda p: Path(p).as_posix()  # noqa: E731
+    root = _tmp_root()
+    root.mkdir(parents=True, exist_ok=True)
+    script = root / "red_gate_section.sh"
     try:
-        sha = w.set_flag("red")
-        ctx.check(_run(["git", "-C", str(w.work), "push", "origin", f"{sha}:refs/heads/{w.branch}"], timeout=900).returncode == 0, "裸推應成功")
-        _git(w.work, "fetch", "-q", "origin", w.branch)
-        _git(w.work, "update-ref", f"refs/remotes/origin/{w.branch}", sha)
-        waited = _run([sys.executable, str(REPO / "tools" / "ci_wait.py"), "--commit", sha, "--timeout-min", "20"], cwd=w.work, timeout=1500)
-        ctx.check(waited.returncode == 1, f"探針應紅（ci_wait rc=1）：{_last(waited)}")
-        text = (REPO / "tools" / "git-hooks" / "pre-push").read_text(encoding="utf-8")
-        section = text.split("# ci-advisory-begin\n")[1].split("# ci-advisory-end")[0]
-        fwd = lambda p: Path(p).as_posix()  # noqa: E731
-        script = w.root / "advisory.sh"
-        script.write_text("\n".join([f"TOPLEVEL='{fwd(REPO)}'", f"PY='{fwd(sys.executable)}'", f"export AUTOSDD_CI_ADVISORY_BRANCH='{w.branch}' AUTOSDD_ADVISORY_OI_ROOT='{fwd(w.oi)}'", f"export AUTOSDD_AUTOPILOT_HOME='{fwd(w.root / 'home')}' AUTOSDD_TRACE_DIR='{fwd(w.root / 'trace')}'", "set -uo pipefail", section, "echo ADV_RC=$?", ""]), encoding="utf-8", newline="\n")
-        proc = _run([git_bash(), fwd(script)], cwd=REPO, timeout=600)
-        out = proc.stdout + proc.stderr
-        ctx.evidence(out[-400:])
-        ctx.check("ADV_RC=0" in out, "advisory 段必須 rc 0（不擋推送）")
-        ctx.check(any(e["ev"] == "open" and (e.get("check") or {}).get("ci") == sha for e in w.events()), "advisory 應補立案")
+        for tip, want in ((_git(REPO, "rev-parse", "HEAD"), 3), ("", 0)):
+            script.write_text("\n".join([f"TOPLEVEL='{fwd(REPO)}'", f"PY='{fwd(sys.executable)}'", f"main_tip='{tip}' main_base=''", "export GH_REPO=autosdd-no-such-owner/no-such-repo", "set -uo pipefail", section, "echo GATE_RC=$red_gate_rc", ""]), encoding="utf-8", newline="\n")
+            proc = _run([git_bash(), fwd(script)], cwd=REPO, timeout=300)
+            out = proc.stdout + proc.stderr
+            ctx.evidence(out[-400:])
+            ctx.check(f"GATE_RC={want}" in out, f"tip={tip or '（非 main）'} 應 rc {want}：{out[-300:]}")
     finally:
-        w.close()
+        script.unlink(missing_ok=True)

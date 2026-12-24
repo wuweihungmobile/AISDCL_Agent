@@ -90,6 +90,17 @@ raise SystemExit(9)
 """
 
 
+#: 非綠守衛替身：記下 argv，rc 由 `FAKE_RED_GATE` 指定（預設放行）。
+_FAKE_CI_WAIT = """\
+import os
+import sys
+from pathlib import Path
+
+with (Path(os.environ["FAKE_MARKER_DIR"]) / "MARKER_RED_GATE").open("a", encoding="utf-8") as fh:
+    fh.write(" ".join(sys.argv[1:]) + "\\n")
+raise SystemExit(int(os.environ.get("FAKE_RED_GATE", "0")))
+"""
+
 _BASH = usable_bash_for_fixture()
 
 
@@ -287,6 +298,8 @@ class TestPrePushDispatcher(unittest.TestCase):
         # CI 對應替身（OI-20261210-019）：autopilot.py 依 FAKE_LEGS 回 legs；預設空＝前綴下限。
         self._write("tools/autopilot.py", _FAKE_AUTOPILOT)
         self._write("tools/run_shellcheck.py", _py_marker_stub(self.marker_shellcheck))
+        self._write("tools/ci_wait.py", _FAKE_CI_WAIT)
+        self.marker_red_gate = self.tmp / "MARKER_RED_GATE"
 
         self._write("docs/x.md", "# base\n")
 
@@ -351,6 +364,7 @@ class TestPrePushDispatcher(unittest.TestCase):
         # `test_windowsapps_guard_bash_parity.py` 的行為測試覆蓋）。
         env["AUTOSDD_ALLOW_PATH_PYTHON"] = "1"
         env.pop("FAKE_LEGS", None)
+        env.pop("FAKE_RED_GATE", None)
         env.pop("FAKE_UNCOVERED", None)
         env["FAKE_MARKER_DIR"] = str(self.tmp)
         env["REAL_TOOLS_DIR"] = str(REPO_ROOT / "tools")
@@ -618,6 +632,32 @@ class TestPrePushDispatcher(unittest.TestCase):
         )
         self.assertEqual(rc, 1, f"stdout={out}\nstderr={err}")
         self.assertIn("shellcheck 棘輪未通過", out + err)
+
+    def test_red_gate_blocks_a_push_to_main_before_any_slow_leg(self) -> None:
+        """AC-CI-54c：守衛 rc 1／3 都擋、慢層不啟動；rc 0 照舊。裸 `git push` 走的就是這裡。"""
+        self._write("docs/x.md", "# changed\n")
+        sha = self._commit_all("work")
+        for gate_rc in ("1", "3"):
+            rc, out, err = self._run_dispatcher(self._push_line(sha, self.base_sha),
+                                                {"FAKE_RED_GATE": gate_rc})
+            self.assertEqual(rc, 1, f"stdout={out}\nstderr={err}")
+            self.assertIn(f"非綠守衛未放行（rc={gate_rc}", err)
+            self.assertFalse(self.marker_rootinfra.exists(), "註定推不出去卻跑了慢層")
+        asked = self.marker_red_gate.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(asked[0], f"--red-gate push --tip {sha} --base {self.base_sha}")
+        self.assertEqual(self._run_dispatcher(self._push_line(sha, self.base_sha))[0], 0)
+
+    def test_red_gate_only_guards_main_and_its_absence_blocks(self) -> None:
+        self._write("docs/x.md", "# changed\n")
+        sha = self._commit_all("work")
+        side = f"refs/heads/main {sha} refs/heads/ci-preflight/x {self.base_sha}\n"
+        rc, out, err = self._run_dispatcher(side, {"FAKE_RED_GATE": "1"})
+        self.assertEqual(rc, 0, f"預跑分支不得被擋：{out}{err}")
+        self.assertFalse(self.marker_red_gate.exists())
+        (self.repo / "tools" / "ci_wait.py").unlink()
+        rc, _out, err = self._run_dispatcher(self._push_line(sha, self.base_sha))
+        self.assertEqual(rc, 1)
+        self.assertIn("非綠守衛無法執行", err)
 
     def test_branch_deletion_runs_no_legs(self) -> None:
         """情境 5：刪除遠端分支（local_sha 全零）→ 所有 leg 不跑、且不落入 fail-safe。
@@ -1404,107 +1444,6 @@ class TestIntegrationGateCorePgDistArgs(unittest.TestCase):
         mutated, n = re.subn(r"\s+\+ _pg_dist_args\(cwd\),", ",", source, count=1)
         self.assertEqual(n, 1, "突變 regex 未命中——判準與實際格式脫節")
         self.assertNotIn("_pg_dist_args(cwd)", _function_body(mutated, "sec_bridge"))
-
-
-_ADV_FAKE_GH_SITE = '''\
-import json, os, subprocess
-_real = subprocess.run
-
-
-def _fake(argv, *a, **kw):
-    if argv and argv[0] == "gh":
-        mode, sha = os.environ["FAKE_MODE"], os.environ["FAKE_SHA"]
-        if mode == "broken" or argv[1:3] != ["run", "list"]:
-            return subprocess.CompletedProcess(argv, 1, "", "fake gh: not available")
-        row = {"databaseId": 4242, "workflowName": "windows-compat-ci", "headSha": sha,
-               "status": "completed", "attempt": 1,
-               "conclusion": "success" if mode == "green" else "failure"}
-        return subprocess.CompletedProcess(argv, 0, json.dumps([row]), "")
-    return _real(argv, *a, **kw)
-
-
-subprocess.run = _fake
-'''
-
-
-class AdvisoryOnceTest(unittest.TestCase):
-    """`tools/git-hooks/pre-push` 的雲端 CI advisory 段（AC-CI-02f；REQ-AP-CI-02）＋受測
-    `tools/lib/autopilot/cifail.py::advise`。意圖：逐 workflow 看（不是 `--limit 1` 跨 workflow
-    取最新一筆），紅且無 CI 項就補立案，且永遠不擋推送。"""
-
-    def _section(self) -> str:
-        text = DISPATCHER.read_text(encoding="utf-8")
-        return text.split("# ci-advisory-begin\n")[1].split("# ci-advisory-end")[0]
-
-    def test_source_uses_once_and_not_limit_one(self) -> None:
-        """AC-CI-02f（MU-CI-9）：原始碼不再含 `gh run list --limit 1`；含 `ci_wait.py` `--once`。"""
-        text = DISPATCHER.read_text(encoding="utf-8")
-        self.assertEqual([], [ln for ln in text.splitlines() if "gh run list --limit 1" in ln])
-        self.assertIn("python tools/ci_wait.py --once", text)
-        self.assertRegex(self._section(), r'ci_wait\.py" --once --commit')
-
-    def _run(self, mode: str, *, preexisting: bool = False) -> tuple[int, str, list[dict]]:
-        sys.path.insert(0, str(REPO_ROOT / "tools"))
-        from lib.openitems import ledger, params  # noqa: PLC0415
-
-        tmp = Path(tempfile.mkdtemp(prefix="pp_adv_"))
-        self.addCleanup(drop_tree, tmp)
-        (tmp / "site").mkdir()
-        (tmp / "site" / "sitecustomize.py").write_text(_ADV_FAKE_GH_SITE, encoding="utf-8")
-        oi = tmp / "oi"
-        (oi / params.PARAMS_REL).parent.mkdir(parents=True)
-        shutil.copyfile(REPO_ROOT / params.PARAMS_REL, oi / params.PARAMS_REL)
-        branch = f"ci-adv-test-{os.getpid()}-{mode}-{int(preexisting)}"
-        ref = f"refs/remotes/origin/{branch}"
-        subprocess.run(["git", "-C", str(REPO_ROOT), "update-ref", ref, "HEAD"], check=True)
-        self.addCleanup(subprocess.run, ["git", "-C", str(REPO_ROOT), "update-ref", "-d", ref])
-        sha = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", ref], check=True,
-                             capture_output=True, text=True, encoding="utf-8").stdout.strip()
-        fwd = lambda p: Path(p).as_posix()  # noqa: E731
-        prelude = "\n".join([
-            f"TOPLEVEL='{fwd(REPO_ROOT)}'", f"PY='{fwd(sys.executable)}'",
-            "gh() { return 0; }",  # `command -v gh` 只需要它存在；真呼叫由 sitecustomize 攔截
-            f"export PYTHONPATH='{fwd(tmp / 'site')}' FAKE_MODE='{mode}' FAKE_SHA='{sha}'",
-            "export PYTHONUTF8=1",
-            f"export AUTOSDD_CI_ADVISORY_BRANCH='{branch}' AUTOSDD_ADVISORY_OI_ROOT='{fwd(oi)}'",
-            f"export AUTOSDD_AUTOPILOT_HOME='{fwd(tmp / 'home')}' AUTOSDD_TRACE_DIR='{fwd(tmp)}'",
-            "set -uo pipefail", ""])
-        script = tmp / "adv.sh"
-        script.write_text(prelude + self._section() + "\necho ADV_RC=$?\n", encoding="utf-8",
-                          newline="\n")
-        times = 2 if preexisting else 1
-        outs = [subprocess.run([_BASH, fwd(script)], cwd=REPO_ROOT, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=300, check=False)
-                for _ in range(times)]
-        events = ledger.read_events(oi / params.LEDGER_REL)[0]
-        return outs[-1].returncode, outs[-1].stdout + outs[-1].stderr, events
-
-    def test_red_without_item_opens_one_and_never_blocks(self) -> None:
-        """AC-CI-02f：該 SHA 紅且無 CI 項 ⇒ 補立案（OIR 多一列 `check.ci=<sha>`）、hook 段 rc 0。"""
-        rc, out, events = self._run("red")
-        self.assertEqual(rc, 0, out)
-        opened = [e for e in events if e["ev"] == "open"]
-        self.assertEqual(len(opened), 1, out)
-        self.assertEqual(opened[0]["check"]["workflows"], ["windows-compat-ci"])
-        self.assertIn("ADV_RC=0", out)
-
-    def test_second_push_does_not_duplicate_the_item(self) -> None:
-        """AC-CI-02f：已有 CI 項時再推 ⇒ 不重開（輸出指出既有項）。"""
-        rc, out, events = self._run("red", preexisting=True)
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(len([e for e in events if e["ev"] == "open"]), 1)
-        self.assertIn("已有 CI 項", out)
-
-    def test_green_opens_nothing(self) -> None:
-        """AC-CI-02f：綠 ⇒ 不開項。"""
-        rc, out, events = self._run("green")
-        self.assertEqual((rc, [e for e in events if e["ev"] == "open"]), (0, []), out)
-
-    def test_unreadable_gh_stays_exit_zero(self) -> None:
-        """AC-CI-02f：gh 讀不到（所有呼叫失敗）⇒ 靜默降級，仍 exit 0、不開項、不擋推送。"""
-        rc, out, events = self._run("broken")
-        self.assertEqual((rc, [e for e in events if e["ev"] == "open"]), (0, []), out)
-        self.assertIn("ADV_RC=0", out)
 
 
 if __name__ == "__main__":

@@ -385,27 +385,6 @@ def _on_unreadable(
     return Settled("ci_pending", outcome.line("PUSH", "ci_pending", **kv), "unreadable")
 
 
-def _tracked_ids(oi_root: Path, sha: str, branch: str) -> list[str]:
-    """該 `(sha, branch)` 已有的未結 ci 項 id（讀 `openitems list --json`；讀不到 ⇒ 空）。"""
-    rc, out = _run_openitems(oi_root, ["list", "--json"])
-    body = out[: out.rfind("OPENITEMS_LIST")] if "OPENITEMS_LIST" in out else out
-    try:
-        rows = json.loads(body) if rc == 0 else []
-    except ValueError:
-        return []
-    ids = []
-    for row in rows if isinstance(rows, list) else []:
-        chk = row.get("check") if isinstance(row, dict) else None
-        if (
-            isinstance(chk, dict)
-            and chk.get("ci") == sha
-            and (chk.get("branch") or "main") == branch
-            and row.get("state") not in ("closed", "retired")
-        ):
-            ids.append(str(row.get("id")))
-    return ids
-
-
 def track_unwatched(
     root: Path, sha: str, *, home: Path | None, ctx: CiContext | None = None,
     nap: Callable[[float], object] = time.sleep,
@@ -423,22 +402,6 @@ def track_unwatched(
             break
         nap(NO_WAIT_NAP_SEC)
     return _open_pending(sha, CiOutcome(2), flows, "no_wait", home, ctx, root)
-
-
-def advise(root: Path, sha: str, branch: str, report: Path, *, oi_root: Path | None = None) -> str:
-    """pre-push advisory 的立案半邊（REQ-AP-CI-02；裸 `git push` 的覆蓋）：該 SHA 紅且尚無 ci 項 ⇒
-    開項（冪等）；回要印給人看的一行。永不丟例外、不擋推送（呼叫端 rc 不受影響）。"""
-    try:
-        failures = json.loads(report.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        failures = None
-    target = oi_root or root
-    known = _tracked_ids(target, sha, branch)
-    if known:
-        return f"CI 紅（{branch} {sha[:12]}）已有 CI 項 {'、'.join(known)}，不重開"
-    ctx = CiContext(oi_root=target, branch=branch)
-    settled = _on_red(sha, CiOutcome(1, {}, failures), None, ctx, root)
-    return f"CI 紅（{branch} {sha[:12]}）已補立案：{settled.line}"
 
 
 def settle(

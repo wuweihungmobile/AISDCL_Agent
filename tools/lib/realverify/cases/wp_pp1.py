@@ -53,7 +53,8 @@ def run_prepush(clone: Path, local: str, remote: str, *, stop_on: str | None, ti
     env["AUTOSDD_ALLOW_PATH_PYTHON"] = "1"  # 沙盒 clone 沒有自己的 .venv（不建 junction）；官方人為逃生口，python 取自上面 PATH 前綴
     proc = subprocess.Popen([git_bash(), (clone / "tools" / "git-hooks" / "pre-push").as_posix(), "origin", "file:///rv"], cwd=str(clone), env=env,  # noqa: S603
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NOWIN)
-    proc.stdin.write(f"refs/heads/main {local} refs/heads/main {remote}\n".encode())
+    # 目標不是 main：本案只驗快慢層順序，非綠守衛只守 main（它會去問真 GitHub）
+    proc.stdin.write(f"refs/heads/main {local} refs/heads/rv-pp1 {remote}\n".encode())
     proc.stdin.close()
     buf: list[str] = []
 

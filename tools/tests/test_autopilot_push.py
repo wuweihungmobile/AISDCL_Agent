@@ -247,7 +247,7 @@ class PushGateTest(unittest.TestCase):
             quota_fn=lambda root: action,
             prepush_fn=lambda root, tgt, base: (0, []),
             push_fn=lambda root, sha: (pushed.append(sha), 0)[1],
-            **kw,
+            **{"gate_fn": lambda *_a: 0, **kw},
         )
         return v, pushed, home
 
@@ -282,6 +282,7 @@ class PushGateTest(unittest.TestCase):
         seen: list[str] = []
         (verdict, line), home = pg.push(
             main=r.root,
+            gate_fn=lambda *_a: 0,
             home=r.root / "home",
             quota_fn=lambda root: "CONTINUE",
             prepush_fn=lambda root, tgt, base: (0, []),
@@ -316,6 +317,37 @@ class PushGateTest(unittest.TestCase):
         (verdict, line), pushed, _ = self._push(r, action="PARK")
         self.assertEqual((verdict, pushed), ("not_continue", []))
         self.assertIn("action=PARK", line)
+
+    def test_push_refuses_on_blocked_and_unknown(self) -> None:
+        """AC-CI-54b：守衛 rc 1（沒理由）、rc 3（判不出）都不推；只守 main。"""
+        for gate_rc, want in ((1, []), (3, []), (0, 1)):
+            r, _ = _push_world(self)
+            r.commit({"code.py": "x = 1\n"}, "work")
+            asked: list[str] = []
+            (verdict, line), pushed, _ = self._push(
+                r, gate_fn=lambda _r, tip, _e, rc=gate_rc, seen=asked: (seen.append(tip), rc)[1])
+            self.assertEqual(asked, [r.git("rev-parse", "HEAD")])
+            if want == []:
+                self.assertEqual((verdict, pushed), ("red", []))
+                self.assertIn(f"legs=ci_red_gate gate_rc={gate_rc}", line)
+            else:
+                self.assertEqual((verdict, len(pushed)), ("ok", 1))
+        r, _ = _push_world(self)
+        r.commit({"code.py": "x = 1\n"}, "work")
+        (verdict, _line), pushed, _ = self._push(r, remote_ref="ci-preflight/x",
+                                                 gate_fn=lambda *_a: self.fail("非 main 不判"))
+        self.assertEqual((verdict, len(pushed)), ("ok", 1))
+
+    def test_the_default_push_gate_is_the_real_one(self) -> None:
+        """不給縫時真的呼叫 `ciwait.gate`；它說判不出就不推。"""
+        from lib.ciwait import gate
+
+        r, _ = _push_world(self)
+        r.commit({"code.py": "x = 1\n"}, "work")
+        with mock.patch.object(gate.ghio, "default_runner", lambda _argv: (1, "", "HTTP 502")):
+            (verdict, line), pushed, _ = self._push(r, gate_fn=None, emit=lambda _s: None)
+        self.assertEqual((verdict, pushed), ("red", []))
+        self.assertIn("gate_rc=3", line)
 
     def test_prefix_none_when_tail_not_ledger(self) -> None:
         """AC-G1-02d（MU-G1-5）：尾端提交不是純帳本提交 ⇒ prefix=none、不推任何一點。"""
@@ -503,7 +535,7 @@ class CiPendingHandoffTest(_CiWorld):
         r, _ = _push_world(self)
         r.commit({"code.py": "x = 1\n"}, "work")
         verdict, line = pg.push(
-            main=r.root, home=self.home, quota_fn=lambda root: "CONTINUE",
+            main=r.root, gate_fn=lambda *_a: 0, home=self.home, quota_fn=lambda root: "CONTINUE",
             prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
             ci_fn=lambda root, sha: cifail.CiOutcome(2), ci_ctx=self.ctx)
         self.assertEqual(verdict, "ci_pending")
@@ -550,7 +582,7 @@ class CiPendingHandoffTest(_CiWorld):
         r.commit({"code.py": "x = 1\n"}, "work")
         for out, want in ((cifail.CiOutcome(0), "ci=pass"), (cifail.CiOutcome(3), "ci=no_runs")):
             verdict, line = pg.push(
-                main=r.root, home=self.home, quota_fn=lambda root: "CONTINUE",
+                main=r.root, gate_fn=lambda *_a: 0, home=self.home, quota_fn=lambda root: "CONTINUE",
                 prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
                 ci_fn=lambda root, sha, o=out: o, ci_ctx=self.ctx)
             self.assertEqual(verdict, "ok", line)
@@ -632,7 +664,7 @@ class CiFailOpensOiTest(_CiWorld):
         r, _ = _push_world(self)
         r.commit({"code.py": "x = 1\n"}, "work")
         verdict, line = pg.push(
-            main=r.root, home=self.home, quota_fn=lambda root: "CONTINUE",
+            main=r.root, gate_fn=lambda *_a: 0, home=self.home, quota_fn=lambda root: "CONTINUE",
             prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
             ci_fn=lambda root, sha: cifail.CiOutcome(1, {}, _failures()), ci_ctx=self.ctx)
         self.assertEqual(verdict, "ci_fail")
@@ -649,7 +681,7 @@ class NoWaitTracksCiTest(_CiWorld):
         self.ctx.workflows_fn = lambda _r, _s: listings.pop(0) if listings else []
         naps: list[float] = []
         verdict, line = pg.push(
-            main=r.root, home=self.home, quota_fn=lambda root: "CONTINUE",
+            main=r.root, gate_fn=lambda *_a: 0, home=self.home, quota_fn=lambda root: "CONTINUE",
             prepush_fn=lambda root, tgt, base: (0, []), push_fn=lambda root, sha: 0,
             ci_ctx=self.ctx, no_wait=True, nap=naps.append)
         return verdict, line, naps
