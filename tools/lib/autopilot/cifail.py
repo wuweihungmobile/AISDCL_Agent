@@ -40,6 +40,9 @@ TITLE_TESTS_MAX = 3
 OI_TIMEOUT_SECONDS = 120
 #: `--no-wait` 剛推完時 run 還沒登記：最多查幾次、每次間隔秒數。
 NO_WAIT_TRIES, NO_WAIT_NAP_SEC = 7, 10
+#: 看板守護與接力（＝`ciwait.model.SELF_WORKFLOWS`，測試鎖相等）：跑在同一個 SHA 上，但不是這次
+#: 推送的 CI；接力一直在睡，列進 CI 項就永遠結不了案（OI-20261225-004）。
+BOARD_WORKFLOWS = frozenset({"ci-red-guard", "ci-red-relay"})
 _ID_PREFIX = "OI-"
 
 
@@ -166,7 +169,8 @@ def as_outcome(res: object) -> CiOutcome:
 
 
 def list_workflows(root: Path, sha: str) -> list[str]:
-    """該提交已有 run 的 workflow 名（去重、保序）；gh 不可讀 ⇒ 空（呼叫端改立 work 項）。"""
+    """該提交已有 run 的 workflow 名（去重、保序、不含看板自己的）；gh 不可讀 ⇒ 空（呼叫端改立
+    work 項）。"""
     fields = "workflowName,headSha"
     argv = ["gh", "run", "list", "--commit", sha, "--json", fields, "--limit", "100"]
     try:
@@ -184,8 +188,8 @@ def list_workflows(root: Path, sha: str) -> list[str]:
     except (OSError, subprocess.SubprocessError, ValueError):
         return []
     rows = [d for d in data if isinstance(d, dict) and d.get("headSha") == sha]
-    names = [d.get("workflowName") for d in rows]
-    return list(dict.fromkeys(n for n in names if isinstance(n, str) and n))
+    names = [n for d in rows if isinstance(n := d.get("workflowName"), str) and n]
+    return list(dict.fromkeys(n for n in names if n not in BOARD_WORKFLOWS))
 
 
 def _run_openitems(oi_root: Path, args: list[str]) -> tuple[int, str]:

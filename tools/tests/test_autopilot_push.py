@@ -399,6 +399,18 @@ class CiPendingHandoffTest(_CiWorld):
         self.assertEqual(opened[0]["check"]["workflows"], ["w1", "w2"])
         self.assertEqual(opened[0]["kind"], "auto")
 
+    def test_the_boards_own_workflows_are_not_part_of_a_push(self) -> None:
+        """看板守護與接力也跑在這個 SHA 上，但不是這次推送的 CI；接力一直在睡，列進 CI 項就永遠
+        結不了案（OI-20261225-004）。名單與 ciwait 相等（本套件不 import 它，靠這裡鎖）。"""
+        from lib.ciwait.model import SELF_WORKFLOWS  # noqa: PLC0415
+
+        self.assertEqual(cifail.BOARD_WORKFLOWS, SELF_WORKFLOWS)
+        names = ("root-infra-ci", *sorted(SELF_WORKFLOWS))
+        rows = json.dumps([{"workflowName": n, "headSha": _SHA} for n in names])
+        done = subprocess.CompletedProcess([], 0, rows, "")
+        with mock.patch.object(cifail.subprocess, "run", return_value=done):
+            self.assertEqual(cifail.list_workflows(self.oi, _SHA), ["root-infra-ci"])
+
     def test_budget_exhaustion_is_reported_as_budget(self) -> None:
         """AC-CI-02e：預算被無人窗口壓小（B<40）而逾時 ⇒ `reason=budget`（與互動逾時分得開）。"""
         res = self.settle(cifail.CiOutcome(2, {}, None, budget_min=7))

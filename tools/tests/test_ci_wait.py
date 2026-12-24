@@ -730,6 +730,19 @@ class SinceCommitDescendantTest(unittest.TestCase):
         rc, last, _w = self._go({"A": [sr("A", S_)]}, merge_base_rc=128)
         self.assertIn("reason=fetch_failed", last)
 
+    def test_board_watchers_named_by_an_old_item_do_not_block_closing(self):
+        """帳本只增、CI 項不准改條件：OI-20261225-004 點名了一直在睡的接力，照等就永遠結不了案。
+        真的 CI 還沒完成或紅照舊判；只點名接力時照舊可等。"""
+        runs = {"A": [sr("A", S_)], "ci-red-relay": [sr("ci-red-relay", S_, None, 9)],
+                "ci-red-guard": [sr("ci-red-guard", S_, "failure", 8)]}
+        every = ("ci-red-relay", "A", "ci-red-guard")
+        rc, last, _w = self._go(runs, workflows=every)
+        self.assertEqual((rc, "green=A=1@" in last, "ci-red" in last), (0, True, False), last)
+        for conclusion, want in ((None, core.EXIT_TIMEOUT), ("failure", core.EXIT_FAIL)):
+            got = self._go({**runs, "A": [sr("A", S_, conclusion)]}, workflows=every)
+            self.assertEqual(got[0], want, got[1])
+        self.assertEqual(self._go(runs, workflows=("ci-red-relay",))[0], core.EXIT_TIMEOUT)
+
     def test_one_gh_run_list_per_workflow_and_fetch_first(self):
         _rc, _last, w = self._go({"A": [sr("A", S_)], "B": [sr("B", X_)]}, workflows=("A", "B"))
         listed = [c for c in w.calls if c[:3] == ["gh", "run", "list"]]

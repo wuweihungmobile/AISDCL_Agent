@@ -477,7 +477,7 @@ OIR 驅動器（排程，session 外；CI 子型不受 interactive／quota／win
 CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別計數、紅到綠時差、未覆蓋紅
 ```
 
-結案判準（CI-05）：對 W 中每條 workflow w，取 `branch` 上「是 S 本身或其後代」（`git merge-base --is-ancestor S X`）且有 w 的 run 的最新提交 X，X 上 w 最新 attempt 的 `conclusion=success` ⇒ w 綠；全部 w 綠 ⇒ rc0。沒有後代 run ⇒ pending（不是紅）。
+結案判準（CI-05）：對 W 中每條 workflow w，取 `branch` 上「是 S 本身或其後代」（`git merge-base --is-ancestor S X`）且有 w 的 run 的最新提交 X，X 上 w 最新 attempt 的 `conclusion=success` ⇒ w 綠；全部 w 綠 ⇒ rc0。沒有後代 run ⇒ pending（不是紅）。W 不含看板自己的守護與接力（`ciwait.model.SELF_WORKFLOWS`）：它們不是這次推送的 CI，接力又一直在睡，照等就永遠結不了案；守護自己的非綠由看板逐筆記（R-4.5.14-33）。立案時不列入，舊帳列已點名者查詢時略過並印出（OI-20261225-004）。
 
 ### 21.3 雲端容量判準（CI-04）
 

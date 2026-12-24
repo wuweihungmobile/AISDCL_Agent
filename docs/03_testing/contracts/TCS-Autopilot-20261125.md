@@ -418,7 +418,7 @@
 | 旗標 | 語意 |
 |---|---|
 | `--once` | 單次查詢、**不輪詢、不睡眠**（`sleep` 縫被呼叫即測試紅）；仍執行容量判準（會 rerun，見 CI-04，受共用 ≤2 計數限制）；`--timeout-min`／`--interval-sec`／`--grace-min` 在 `--once` 下忽略 |
-| `--since-commit <rev>` | 只與 `--once` 併用。S＝解成完整 SHA；結案判準＝APD §21.2〈結案判準〉：對 `--workflow` 清單中每條 w，取 `--branch` 上「是 S 本身或其後代」且有 w 的 run 的**最新提交 X**，X 上 w 最新 attempt `conclusion∈PASS_CONCLUSIONS` ⇒ w 綠；全綠 ⇒ rc 0。與 `--commit` 互斥 |
+| `--since-commit <rev>` | 只與 `--once` 併用。S＝解成完整 SHA；結案判準＝APD §21.2〈結案判準〉：對 `--workflow` 清單中每條 w，取 `--branch` 上「是 S 本身或其後代」且有 w 的 run 的**最新提交 X**，X 上 w 最新 attempt `conclusion∈PASS_CONCLUSIONS` ⇒ w 綠；全綠 ⇒ rc 0。與 `--commit` 互斥。清單另有別的 workflow 時略過看板守護與接力並印出（`CW::SinceCommitDescendantTest::test_board_watchers_named_by_an_old_item_do_not_block_closing`）；只點名它們時照舊可等 |
 | `--branch <b>` | 預設 `main`；後代判準取 `origin/<b>`（`once` 先 `git fetch --quiet origin <b>`，失敗 ⇒ rc 3 `reason=fetch_failed`） |
 | `--workflow <名>` | 既有旗標，可重複（**不是** APD §21.1 寫的逗號 `--workflows`，見 §9.7 上游問題 U-1）；`--since-commit` 下必填至少一個 |
 | `--failures-json <檔>` | 結束前把失敗明細寫入該檔（UTF-8、LF、原子寫：先寫 `.tmp` 再 `os.replace`）；綠或無失敗也寫（`overall=pass`，空陣列）；寫失敗 ⇒ rc 3 `reason=failures_json_unwritable`（不吞） |

@@ -24,7 +24,7 @@ from __future__ import annotations
 import contextlib
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from . import actuate, capacity
@@ -43,7 +43,7 @@ from .core import (
     write_failures,
 )
 from .ghio import Runner, default_runner, gh_read, parse_ts
-from .model import PREFLIGHT_PREFIX, ReadError
+from .model import PREFLIGHT_PREFIX, SELF_WORKFLOWS, ReadError
 
 _LIST_FIELDS = ("databaseId,workflowName,status,conclusion,headSha,headBranch,attempt,"
                 "createdAt,event")
@@ -167,6 +167,11 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
             external=external if rc == EXIT_FAIL else ()))
         return rc
 
+    own = [w for w in opts.workflows if w in SELF_WORKFLOWS]
+    if opts.since and 0 < len(own) < len(opts.workflows):
+        # 帳本只增、CI 項不准改條件：舊帳列點名了一直在睡的接力，照等就永遠結不了案
+        say(f"結案不看看板自己的工作：{'、'.join(own)}")
+        opts = replace(opts, workflows=tuple(w for w in opts.workflows if w not in own))
     entries, reason, why = (_since_entries(opts, run) if opts.since
                             else _commit_entries(opts, run))
     if reason:
