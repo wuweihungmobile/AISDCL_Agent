@@ -28,7 +28,7 @@ from pathlib import Path
 
 from . import board as board_mod
 from .ghio import Runner, gh_read, parse_ts, trusted_bodies
-from .model import Board, Evidence, Item, Policy, ReadError, RunFact, State
+from .model import E2E_WORKFLOW, Board, Evidence, Item, Policy, ReadError, RunFact, State
 from .presence import interactive_state
 
 WALL_MARGIN = timedelta(minutes=10)
@@ -150,8 +150,9 @@ def candidates(board: Board, now: datetime) -> list[tuple[int, list[Item]]]:
               for members in board_mod.defect_groups(board.items).values()
               if members[0].evidence.issue and board_mod.dispatchable(members, now)]
     seen = {issue for issue, _members in groups}
-    groups += [(issue, _flaky_members(issue, rows))
-               for issue, rows in board_mod.flaky_groups(board).items() if issue not in seen]
+    flaky = [(issue, _flaky_members(issue, rows))
+             for issue, rows in board_mod.flaky_groups(board).items() if issue not in seen]
+    groups += [g for g in flaky if g[1][0].run.workflow != E2E_WORKFLOW]
     return sorted(groups, key=lambda g: (board_mod.is_history(g[1]), _is_flaky(g[1]),
                                          _since(g[1]), min(i.run.created_at for i in g[1]), g[0]))
 

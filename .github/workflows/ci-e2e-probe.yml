@@ -1,8 +1,9 @@
 # CI 紅閉環 E2E 探針（TCS-Autopilot-20261125 §9.3；REQ-AP-CI-02／03／05／07）。
 #
 # 自動觸發只有一次性分支 `ci-e2e/**`——main 與一般分支的推送永遠不跑它，故不污染 main 的 CI
-# 歷史與 CI-09 普查母體（普查以 head_branch=main 為母體）；唯一例外是人手 `workflow_dispatch`
-# 驗收紅燈守護。E2E 載具（realverify 家族
+# 歷史與 CI-09 普查母體（普查以 head_branch=main 為母體）。`workflow_dispatch` 在 main 上只派
+# `green`（替既有的紅補修復證明）；**不要在 main 派 `red`**——要造紅一律推 `ci-e2e/**` 分支
+# （看板列得到、不派修、刪分支即封存）。E2E 載具（realverify 家族
 # `tools/lib/realverify/cases/autopilot_ci.py`）推一個 `ci-e2e/<時戳>` 分支、把 `ci-e2e/flag`
 # 設成 red 或 green，由本 workflow 的真 GitHub Actions run 產生真紅／真綠，驗證：
 # `autopilot push` 的 ci_fail 立案、OIR 驅動器綠才結案、裸 `git push` 的 pre-push advisory 補立案。
@@ -15,7 +16,7 @@ on:
   push:
     branches:
       - 'ci-e2e/**'
-  # 紅燈守護（ci-red-guard.yml）的安全驗收：在 main 上人手造一支可控的紅／綠（§21.15）。
+  # 手動派 green 用；red 只派在 `ci-e2e/**` 分支上，不要派在 main（看見上面檔頭）。
   workflow_dispatch:
     inputs:
       flag:

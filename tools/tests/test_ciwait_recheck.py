@@ -540,6 +540,23 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
                           or c[-1].endswith("/rerun")])  # posix-abs-ok: URL
 
 
+class TestProbeWorkflowIsNeverDispatched(unittest.TestCase):
+    """QA 3 之 P2：在 main 手動派紅探針不受分支前綴保護，不得叫無人窗口去修刻意造的紅。"""
+
+    def test_a_probe_red_on_main_is_listed_but_not_a_candidate(self):
+        hub = World(row(1, attempt=2, age_h=30, workflow="ci-e2e-probe",
+                        event="workflow_dispatch"), row(90, "success", age_h=40))
+        go(hub)
+        go(hub, now=at(1))
+        self.assertEqual(items(hub)[1].state, State.FIXING, "仍列在看板")
+        self.assertEqual(repair.candidates(B.load(hub), at(40)), [])
+        flaky = {"key": "ci-e2e-probe|job|t", "run": 7, "at": at(0).isoformat(),
+                 "issue": 9, "open": True}
+        board = B.load(hub)
+        board.signals.append(flaky)
+        self.assertEqual(repair.candidates(board, at(40)), [])
+
+
 class TestDeliberateRedOnAMainCommit(unittest.TestCase):
     """QA N5：`ci-e2e/*` 頂端就是 main 提交、分支沒刪 ⇒ 原本沒有任何出口。"""
 

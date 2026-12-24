@@ -12,6 +12,8 @@ NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
 PREFLIGHT_PREFIX = "ci-preflight/"
 #: 刻意造紅的驗收分支：不重跑、不算重複發生、不派修，分支收掉即封存。
 E2E_PREFIX = "ci-e2e/"
+#: 紅燈探針 workflow：紅一律是刻意造的（含在 main 手動派的），不派修。
+E2E_WORKFLOW = "ci-e2e-probe"
 #: main 綠解不掉的群寫進理由、缺陷群 Issue 與派修任務書的同一句。
 ONLY_ROOTED = "main 綠不會自動解除，只收 rooted 判定"
 
