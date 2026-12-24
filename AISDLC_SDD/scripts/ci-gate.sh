@@ -165,8 +165,8 @@ GATE_SUMMARY=()
 # ── 單一版本閘門（雙軌共用）───────────────────────────────────────────────
 # 非綠守衛（APD §21.12 十一）要求紅時印失敗名、綠時印通過名：`-r` 單給 `s` 會蓋掉 pytest 預設的
 # `fE`，紅了不印是哪一支。通過名（`p`）只在 GitHub 上印，本機不被幾千行淹掉。
-PYTEST_REPORT="-rsfExX"
-if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then PYTEST_REPORT="-rsfExXp"; fi
+PYTEST_P=""
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then PYTEST_P="p"; fi
 
 run_gate_for_version() {
   local VER="$1"
@@ -226,7 +226,7 @@ run_gate_for_version() {
     XDIST_ARGS="-n auto --dist worksteal"
   fi
   # shellcheck disable=SC2086
-  "$PY" -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q ${PYTEST_REPORT} ${XDIST_ARGS} \
+  "$PY" -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q -rsfExX${PYTEST_P} ${XDIST_ARGS} \
     2>&1 | tee "${PYTEST_LOG}"
   # DEF-06-001：擷取逐軌 `N passed` 收斂計數（取證友善性，純函式 helper 單獨可測）
   local PASSED
@@ -376,7 +376,7 @@ INFRA_LOG="$(mktemp "${TMPDIR:-/tmp}/ci_gate_infra.XXXXXX")"
 # 只改 1 份」同一原則，此處一併加旗標。scripts/tests 不含 FSM runtime 那段共享
 # tmp 檔競態（已現查 tools/fsm_runtime/snapshot.py 相關程式碼不在 scripts/tests 射程
 # 內），版本無關（非凍結基線範圍），無需差異化處理。
-"$PY" -m pytest scripts/tests/ -q ${PYTEST_REPORT} -n auto --dist worksteal 2>&1 | tee "${INFRA_LOG}"
+"$PY" -m pytest scripts/tests/ -q -rsfExX${PYTEST_P} -n auto --dist worksteal 2>&1 | tee "${INFRA_LOG}"
 INFRA_PASSED="$(bash "${REPO_ROOT}/scripts/pytest_passed_count.sh" < "${INFRA_LOG}")"
 rm -f "${INFRA_LOG}"
 echo "==> 共享 infra scripts/tests/: ${INFRA_PASSED} passed"

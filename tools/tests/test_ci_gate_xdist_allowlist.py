@@ -405,7 +405,7 @@ _RESULT_NAME_SHELL = (*sorted(_WORKFLOWS_DIR.glob("*.yml")), CI_GATE)
 _RESULT_NAME_PYTHON = (_p("AutoClaude", "tools", "local_ci_gate.py"),
                        _p("tools", "integration_gate_core.py"))
 _SHELL_PYTEST_RE = re.compile(r"-m\s+pytest\b|(?:^\s*(?:run:\s*)?|[;&|]\s*)pytest\s")
-_REPORT_VARIABLE = 'PYTEST_REPORT="-rsfExXp"'
+_REPORT_VARIABLE = 'then PYTEST_P="p"; fi'
 _REPORT_HELPER = 'return ["-rsfExXp"] if os.environ.get("GITHUB_ACTIONS") == "true" else []'
 #: `(檔名, 指令片段, 為什麼可以不列名)`
 _NAMELESS_ALLOWED: tuple[tuple[str, str, str], ...] = tuple(
@@ -419,8 +419,7 @@ _NAMELESS_ALLOWED: tuple[tuple[str, str, str], ...] = tuple(
 
 
 def _lists_names(command: str) -> bool:
-    if "${PYTEST_REPORT}" in command:
-        return True
+    command = command.replace("${PYTEST_P}", "p")  # ci-gate.sh：GitHub 上才補的 `p`
     given = re.findall(r"(?<!\S)-r([A-Za-z]+)", command)
     chars = given[-1] if given else "fE"
     verbose = re.search(r"(?<!\S)-v(?!\S)", command) and not re.search(r"(?<!\S)-q(?!\S)", command)
