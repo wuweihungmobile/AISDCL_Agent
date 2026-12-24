@@ -21,6 +21,7 @@ import yaml
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
+from _bounded_wait import run_bounded  # noqa: E402
 from test_ciwait_recheck import World, at  # noqa: E402
 from test_ciwait_tick import NOW, B, go, items, row  # noqa: E402
 
@@ -198,11 +199,10 @@ class TestSwitch(unittest.TestCase):
             (job,) = doc["jobs"].values()
             for step in (s for s in job["steps"] if "run" in s):
                 for value in ("", "false", "TRUE"):
-                    got = subprocess.run([find_bash(), "-euc", step["run"]], capture_output=True,
-                                         encoding="utf-8", timeout=30, check=False,
-                                         env={**os.environ, "CI_BOARD_ENABLED": value,
-                                              "WAIT_SEC": "5"}, creationflags=getattr(
-                                             subprocess, "CREATE_NO_WINDOW", 0))
+                    env = {**os.environ, "CI_BOARD_ENABLED": value, "WAIT_SEC": "5"}
+                    got = run_bounded([find_bash(), "-euc", step["run"]], capture_output=True,
+                                      encoding="utf-8", env=env, creationflags=getattr(
+                                          subprocess, "CREATE_NO_WINDOW", 0))
                     self.assertEqual(got.returncode, 0, got.stderr)
 
 

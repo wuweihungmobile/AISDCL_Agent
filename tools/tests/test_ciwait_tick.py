@@ -401,7 +401,7 @@ class TestTimeGate(unittest.TestCase):
         self.assertEqual(ev.category, "time-gate")
 
     def test_unlisted_or_first_attempt_is_an_ordinary_defect(self):
-        self.assertNotEqual(self.category("tools/tests/test_other.py", 2).category, "time-gate")
+        self.assertNotEqual(self.category("tools/tests/test_ci_wait.py", 2).category, "time-gate")
         listed = "tools/tests/test_realverify_coverage_freshness.py"
         self.assertNotEqual(self.category(listed, 1).category, "time-gate")
 

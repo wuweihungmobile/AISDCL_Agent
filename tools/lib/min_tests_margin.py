@@ -48,6 +48,7 @@ from collections.abc import Mapping
 PREREQ_DEPENDENT_MODULES: frozenset[str] = frozenset(
     {
         "test_ci_paths_cover_root_consumers",  # 以 yaml 解析 workflow paths（DEF-200-592）
+        "test_ciwait_quota",  # 以 yaml 解析看板兩支 workflow 的上線開關（OI-20261209-006）
         "test_gha_action_versions",
         "test_ntfs_trailing_space_device_name",
         # DEF-200-274 第八輪：新增 TestParallelTestsCiWiring 改用 `yaml.safe_load`

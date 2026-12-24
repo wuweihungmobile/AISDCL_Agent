@@ -462,8 +462,8 @@ class TestMixedSources(_Base):
         text = next((self.tmp / "trace" / R.DIR_NAME).glob("1-*/brief.md")).read_text(
             encoding="utf-8")
         self.assertIn("actions/runs/1", text)
-        self.assertNotIn("actions/runs/2", text)
-        self.assertNotIn("FROM-PR-LOG", text)
+        self.assertEqual([ln for ln in text.splitlines() if "actions/runs/2" in ln], [])
+        self.assertEqual([ln for ln in text.splitlines() if "FROM-PR-LOG" in ln], [])
 
 
 FLAKY = "root-infra-ci|job|t_flaky"
@@ -680,7 +680,7 @@ class TestSchedule(unittest.TestCase):
             self.assertTrue(mac.register(R.TASK_NAME, NOW, ["py"], tmp, repeat_minutes=60))
             text = (Path(tmp) / f"{R.TASK_NAME}.plist").read_text(encoding="utf-8")
         self.assertIn("<key>StartInterval</key><integer>3600</integer>", text)
-        self.assertNotIn("StartCalendarInterval", text)
+        self.assertEqual([ln for ln in text.splitlines() if "StartCalendarInterval" in ln], [])
         self.assertIn("<key>PATH</key>", text)
 
     def patch(self, obj, name, value):

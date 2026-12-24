@@ -363,12 +363,14 @@ def rv_w7(ctx: CaseContext) -> None:
             (sub / "agent-rvw7.meta.json").write_text(json.dumps({"agentType": "general-purpose", "description": "rv ctx"}), encoding="utf-8")  # noqa: E501
 
         args = ("--projects-dir", str(tmp), "--stall-min", "20", "--poll-sec", "1")
+        # 本案只驗上下文硬線：額度快取與憑證圍到空目錄，否則真額度進牆時判決會先變 quota。
+        calm = {"AUTOSDD_QUOTA_CACHE_DIR": str(tmp / "qcache"), "CLAUDE_CONFIG_DIR": str(tmp / "home")}  # noqa: E501
         seed(700_000)
-        got = _watch(sb, *args, timeout_s=60)
+        got = _watch(sb, *args, env_extra=calm, timeout_s=60)
         last = _check_verdict(ctx, got, "budget", "RV-W7")
         ctx.check("700,000" in got[1], "budget 明細沒有 70 萬 token 數")
         seed(699_999)
-        rc, text, verdict = _watch(sb, *args, timeout_s=20)
+        rc, text, verdict = _watch(sb, *args, env_extra=calm, timeout_s=20)
         ctx.check(rc == -9 and verdict == "",
                   f"699,999 不該有任何判決（watch 應仍在盯）：rc={rc} {verdict!r} {text[-300:]!r}")
     finally:
