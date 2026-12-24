@@ -202,3 +202,16 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_selfimproving_p7_push.py 4756→4769
 
 逐檔差合計 +665；淨額 221045→221710，全額歸主軌，名冊 R214 列 92533→93198。
+
+## 重釘第一百九十一列逐檔清單（OI-20261209-006、OI-20261224-014 合入快檢、提前重置標記、effort 參數）
+
+- test_adr_xplat001_c1c2_lock.py 11053→11061
+- test_autopilot_cipreflight.py 160→169
+- test_autopilot_merge.py 1960→2107
+- test_autopilot_merge_failure_evidence.py 208→162
+- test_ci_wait.py 815→817
+- test_ciwait_capacity.py 399→489
+- test_model_roles.py 590→821
+- test_sessionctl_qv.py 1702→1853
+
+逐檔差合計 +592；淨額 221710→222302，全額歸主軌，名冊 R214 列 93198→93790。
