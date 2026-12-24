@@ -374,7 +374,7 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
     if blocked:
         head.append(f"> {blocked_banner(blocked)}（無人修復 2 次仍未轉綠）\n")
     if board.rebuilt_at:
-        head.append(f"> ⚠️ 看板分支曾經不見，重建於 {_safe(board.rebuilt_at)}（期限自此重算）\n")
+        head.append(f"> ⚠️ 看板分支曾經不見，重建於 {safe_text(board.rebuilt_at)}（期限自此重算）\n")
     if not board.trust.ok:
         head.append(f"> ⚠️ **數字不可信**：{safe_text(board.trust.reason, 500)}\n"
                     f"> 以下是上一份清單（時間 {at}），不代表現況。\n")
