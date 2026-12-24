@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -21,8 +20,16 @@ from pathlib import Path
 
 from . import actuate, decide, population, repair
 from . import board as board_mod
+from .backlog import (  # noqa: F401 — SCOPE／source_of 是本模組對外座標
+    BY,
+    HISTORY_SOURCE,
+    SCOPE,
+    _oir,
+    _sync_backlog,
+    source_of,
+)
 from .ghio import Runner, parse_ts
-from .model import TERMINAL, Board, Item, Policy, ReadError, RunFact
+from .model import TERMINAL, Board, Item, ReadError, RunFact
 
 CACHE_FILE, MARK_FILE, LOG_FILE = "ci_board_cache.json", "ci_board.spawned", "ci_board_check.log"
 STALE_HOURS = 6
@@ -35,18 +42,6 @@ SPAWN_GAP_MIN = 10
 UNLISTED_GRACE_MIN = 30
 WOKE_FILE, REWAKE_MIN = "ci_board_woke.json", 120
 _TOOLS = Path(__file__).resolve().parents[2]
-_DONE_STATES = ("closed", "retired")
-BY = "driver:ci-board"
-SCOPE = "ci-board"  # `openitems.backlog` 依它把 CI 項排在其他積壓之前
-#: OIR `source` 須落在收件白名單（已立案文件座標）；`#` 之後是冪等鍵。
-_SOURCE_PREFIX = "docs/02_architecture/Autopilot_Pipeline_Design.md#ci-board-issue-"
-#: 全部歷史缺陷群共用的一筆判定項；scope 不是 `SCOPE`，才不會排在新紅與其他工作之前。
-HISTORY_SOURCE = "docs/02_architecture/Autopilot_Pipeline_Design.md#ci-board-history"
-HISTORY_SCOPE = "ci-board-history"
-_HISTORY_TITLE = ("CI 歷史缺陷群判定：逐群 python tools/ci_wait.py --board-verdict ISSUE "
-                  "rooted|bypassed|open --proof 提交或說明（清單見固定 Issue，標籤 ci-board）")
-
-
 # ---------------------------------------------------------------- 快取
 def _trace_dir() -> Path:
     import endurance_env  # noqa: PLC0415 — tools/lib 由套件 __init__ 補進 sys.path
@@ -416,99 +411,6 @@ class BoardProbe:
 
 
 # ---------------------------------------------------------------- 派修
-def source_of(issue: int) -> str:
-    return f"{_SOURCE_PREFIX}{issue}"
-
-
-def _oir(args: list[str], root: Path, run: Runner) -> str:
-    """經 CLI 子行程（`lib.ciwait` 不得 import `lib.openitems`：套件邊界鎖）。"""
-    argv = [sys.executable, str(_TOOLS / "openitems.py"), "--root", str(root), *args]
-    try:
-        rc, out, err = run(argv)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ReadError(f"openitems {args[0]} 起不來：{type(exc).__name__}") from exc
-    if rc != 0:
-        raise ReadError(f"openitems {args[0]} rc={rc}：{(err or out).strip()[-200:]}")
-    return out
-
-
-def _oir_rows(root: Path, run: Runner) -> list[dict]:
-    out = _oir(["list", "--json"], root, run)
-    try:
-        rows, _end = json.JSONDecoder().raw_decode(out.lstrip())
-        return [r for r in rows if isinstance(r, dict)]
-    except (ValueError, TypeError) as exc:
-        raise ReadError(f"openitems list 讀不懂：{str(exc)[:120]}") from exc
-
-
-def _open(issue: int, members: list[Item], root: Path, run: Runner) -> str:
-    group = next((i.evidence.group for i in members if i.evidence.group), "") or "未命名群"
-    title = f"CI 缺陷群 #{issue} 修復：{board_mod.safe_text(group, 120)}"
-    return _open_item(title, source_of(issue), SCOPE, root, run)
-
-
-def _open_item(title: str, source: str, scope: str, root: Path, run: Runner) -> str:
-    out = _oir(["open", "--kind", "work", "--title", title, "--source", source,
-                "--scope", scope, "--by", BY], root, run)
-    hit = re.search(r"^open (\S+)$", out, re.MULTILINE)
-    if not hit:
-        raise ReadError(f"openitems open 沒回 id：{out.strip()[-120:]}")
-    return hit.group(1)
-
-
-def _live_rows(rows: list[dict]) -> dict[str, str]:
-    """`source → id`（本機制開的、未結案的積壓項）。"""
-    return {str(r.get("source")): r["id"] for r in rows
-            if r.get("state") not in _DONE_STATES
-            and str(r.get("source")).startswith((_SOURCE_PREFIX, HISTORY_SOURCE))}
-
-
-def _sync_backlog(board: Board, root: Path, run: Runner, now: datetime,
-                  errors: list[str]) -> tuple[list[str], dict[str, str]]:
-    """缺陷群 ↔ 積壓項。新紅一群一項；歷史群全部合成一項（不論待判定或待修）。
-    群沒有未終態成員就結案。回 `(新開 id, source→id)`。"""
-    due = dict(repair.candidates(board, now))
-    open_issues = {i.evidence.issue for i in board.items if i.state not in TERMINAL}
-    open_issues |= set(board_mod.flaky_groups(board))
-    wait = timedelta(hours=Policy().triage_hours)
-    due = {n: m for n, m in due.items() if not board_mod.is_history(m)
-           and now - min(i.first_seen for i in m) > wait}
-    history = any(board_mod.needs_verdict(m) or board_mod.dispatchable(m, now)
-                  for m in board_mod.defect_groups(board.items).values()
-                  if board_mod.is_history(m))
-    live = _live_rows(_oir_rows(root, run))
-    opened: list[str] = []
-    for issue, members in sorted(due.items()):
-        if source_of(issue) in live:
-            continue
-        try:
-            live[source_of(issue)] = _open(issue, members, root, run)
-            opened.append(live[source_of(issue)])
-        except ReadError as exc:
-            errors.append(f"#{issue} {exc}")
-    if history and HISTORY_SOURCE not in live:
-        try:
-            live[HISTORY_SOURCE] = _open_item(_HISTORY_TITLE, HISTORY_SOURCE, HISTORY_SCOPE,
-                                              root, run)
-            opened.append(live[HISTORY_SOURCE])
-        except ReadError as exc:
-            errors.append(f"歷史群 {exc}")
-    for source, item_id in list(live.items()):
-        issue = source.removeprefix(_SOURCE_PREFIX)
-        if source == HISTORY_SOURCE:
-            done, proof = not history, "看板：歷史缺陷群已無待判定或待修"
-        else:
-            done = issue.isdigit() and int(issue) not in open_issues
-            proof = f"看板：缺陷群 #{issue} 已無未終態成員"
-        if done:
-            try:
-                _oir(["close", item_id, "--by", BY, "--evidence", proof], root, run)
-                del live[source]
-            except ReadError as exc:
-                errors.append(f"{source.rsplit('#', 1)[1]} {exc}")
-    return opened, live
-
-
 def dispatch(board: Board, *, root: Path, run: Runner, now: datetime,
              deps: repair.Deps | None = None) -> list[str]:
     """缺陷群進主控積壓，再交 `repair.attempt` 判要不要起無人修復窗口；回本次新開的 OIR id。

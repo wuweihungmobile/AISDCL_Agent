@@ -27,6 +27,7 @@ from lib.ciwait import (  # noqa: E402
     listing,
     population,
     repair,
+    settle,
     tick,
 )
 from lib.ciwait.model import ONLY_ROOTED, State  # noqa: E402
@@ -583,7 +584,7 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
             created_at=at(3), updated_at=at(3))]
         with mock.patch("lib.ciwait.evidence.jobs_of",
                         return_value=[{"name": "job", "conclusion": "success"}]):
-            tick._settled_on_main(rows, runs, hub, at(4))  # noqa: SLF001
+            settle.settled_on_main(rows, runs, hub, at(4))
         self.assertEqual({i.state for i in rows}, {State.FIXING})
 
     def test_deliberate_reds_do_not_count_as_repeats(self):

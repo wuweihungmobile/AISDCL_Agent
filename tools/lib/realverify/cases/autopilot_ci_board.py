@@ -106,7 +106,7 @@ def ci34_stale_board_is_announced_locally(ctx: CaseContext) -> None:
 MUTANTS = (
     ("X1 neutral 當綠", "population.py", 'f.status == "completed" and f.conclusion != "success"]', 'f.status == "completed" and f.conclusion not in ("success", "neutral")]'),
     ("X1b timed_out 當綠", "population.py", 'f.status == "completed" and f.conclusion != "success"]', 'f.status == "completed" and f.conclusion not in ("success", "timed_out")]'),
-    ("X2 缺陷 Issue 清單讀失敗當空", "actuate.py", 'found: dict[str, dict] = {}\n', 'found: dict[str, dict] = {}\n    rows = []\n'),
+    ("X2 缺陷 Issue 清單讀失敗當空", "groups.py", 'found: dict[str, dict] = {}\n', 'found: dict[str, dict] = {}\n    rows = []\n'),
     ("X3 固定 Issue 寫失敗仍算成功", "board.py", 'warn(f"看板 Issue 更新失敗：{exc}")\n        return False', 'warn(f"看板 Issue 更新失敗：{exc}")\n        return True'),
     ("X4 一趟恆 rc 0", "tick.py", "return 0 if ok and state.trust.ok else 3", "return 0"),
     ("X5 缺陷群同步失敗不算失敗", "tick.py", 'say(f"缺陷群同步失敗：{exc}")\n        ok = False', 'say(f"缺陷群同步失敗：{exc}")'),

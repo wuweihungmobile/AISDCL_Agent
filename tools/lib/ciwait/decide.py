@@ -96,7 +96,7 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
                     "刻意造的紅：不重跑、不派修，分支收掉即封存", term_due)
 
     # 從未進 main 的成因在多支提交上出現＝重複發生的真問題，不自動關；出口＝根治判定，或 main 上
-    # 同 job 之後真的綠（`tick._settled_on_main`）——這種紅自己永遠拿不到修復證明
+    # 同 job 之後真的綠（`settle.settled_on_main`）——這種紅自己永遠拿不到修復證明
     if ev.repeated and not ev.fix:
         if ev.verdict == "rooted" and ev.covered:
             return item(State.ARCHIVED, "", "", "從未進 main，成因群已根治", None)

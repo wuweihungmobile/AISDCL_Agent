@@ -647,7 +647,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 | 1 | 進行中的重跑 | RERUN | guard | 15 分後回看 | 無 | 完成：success ⇒ 移入 resolved（`green`）；否則重判 |
 | 2 | 可重跑 ∧ attempt=1 | RERUN | guard | 首次非綠＋25 天前必須發出 | failure ⇒ 重跑失敗 job；cancelled ⇒ 整支重跑 | 同 1 |
 | 3 | 可重跑 ∧ attempt≥2 ∧ 暫時性（容量、外部服務、被取代、取消）；非容量者重跑不超過 3 次 | RERUN | guard | 下次退避到點 | 退避重跑；macOS 容量連 2 次且在分支頂端 ⇒ 改道 | 轉綠；超過 3 次仍紅（容量除外）⇒ FIXING（有修復證明 ⇒ FIXED）；或變不可重跑 ⇒ 5～8 |
-| 3a | 紅提交從未進 main ∧ 分支不存在（PR 事件＝沒有開啟中的 PR）∧ 已歸缺陷群 ∧ 群內只有一個提交（2 支以上 ⇒ FIXING、不自動關，直到群內最新紅之後 main 上同 job 真的綠，或判 `rooted` 且涵蓋；任一 14 天窗內出現 3 支以上不同提交（已封存者也算、`ci-e2e/*` 不算）即一再復發，那一窗的紅 main 綠不再解除、只收 `rooted`（`tick.CHRONIC_COMMITS`／`CHRONIC_WINDOW`）；`ci-e2e/*` 刻意造的紅不重跑、不計入、不派修；它的頂端若就是 main 提交而判不成 `never_landed`，有修復證明 ⇒ FIXED、`rooted` 且涵蓋 ⇒ ARCHIVED） | **ARCHIVED**（理由 `never_landed`，不稱已修復） | — | — | 無 | 終態 |
+| 3a | 紅提交從未進 main ∧ 分支不存在（PR 事件＝沒有開啟中的 PR）∧ 已歸缺陷群 ∧ 群內只有一個提交（2 支以上 ⇒ FIXING、不自動關，直到群內最新紅之後 main 上同 job 真的綠，或判 `rooted` 且涵蓋；任一 14 天窗內出現 3 支以上不同提交（已封存者也算、`ci-e2e/*` 不算）即一再復發，那一窗的紅 main 綠不再解除、只收 `rooted`（`settle.CHRONIC_COMMITS`／`CHRONIC_WINDOW`）；`ci-e2e/*` 刻意造的紅不重跑、不計入、不派修；它的頂端若就是 main 提交而判不成 `never_landed`，有修復證明 ⇒ FIXED、`rooted` 且涵蓋 ⇒ ARCHIVED） | **ARCHIVED**（理由 `never_landed`，不稱已修復） | — | — | 無 | 終態 |
 | 4 | 可重跑 ∧ attempt≥2 ∧ 已取證 ∧ 非暫時性（failure、逾時 `timeout`） | 有修復證明 ⇒ **FIXED**；否則 FIXING | 缺陷群 Issue 負責人 | 72 小時 | 建／併缺陷群 | 修復提交轉綠 ⇒ FIXED |
 | 5 | 不可重跑 ∧ 群判定 `rooted` ∧ 該紅建立於判定前且不含修復提交 | **ARCHIVED**（略過且有修復證明 ⇒ FIXED） | — | — | 無 | 終態 |
 | 6 | 不可重跑 ∧ 群判定 `bypassed`／`open` | FIXING | 缺陷群負責人 | 72 小時 | 派修 | 群轉 `rooted` ⇒ ARCHIVED |

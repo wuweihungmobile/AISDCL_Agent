@@ -966,6 +966,7 @@ def sync_groups(items, *, run, dry_run, problems=None) -> dict[str, tuple[int, s
 def set_verdict(issue, verdict, proof, *, members, run, now=None) -> tuple[int, str]
 # quota.py：Meter（開趟剩餘額度、保留 SAVE_RESERVE 給看板寫入）、write_reserve、wait_for_reset、throttled
 # listing.py：read（全量或增量、清單可信度）、tip_jobs、minimum_quota
+# settle.py：retire_unlanded、settled_on_main；backlog.py：缺陷群 ↔ 積壓項（local.dispatch 用）
 # board.py
 def to_json(board: Board) -> str
 def from_json(text: str) -> Board
