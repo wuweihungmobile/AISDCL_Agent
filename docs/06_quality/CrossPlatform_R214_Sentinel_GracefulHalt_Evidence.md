@@ -226,3 +226,36 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_dev_start.py 6784→6802
 
 逐檔差合計 +107；淨額 222317→222424，全額歸主軌，名冊 R214 列 93805→93912。
+
+## 重釘第一百九十三列逐檔清單（OI-20261209-006、OI-20261224-013 非綠守衛（每筆非綠都要有附證據的理由，否則擋合入、推送、收工））
+
+- _platform_helpers.py 587→598
+- test_adr_xplat001_c1c2_lock.py 11071→11087
+- test_autopilot_cipreflight.py 169→229
+- test_autopilot_merge.py 2107→2259
+- test_autopilot_nightly_backfill.py 297→298
+- test_autopilot_push.py 717→782
+- test_check_pending_handoff.py 491→494
+- test_ci_gate_xdist_allowlist.py 395→531
+- test_ci_hidden_red_lock.py 0→110
+- test_ciwait_actuate.py 664→651
+- test_ciwait_capacity.py 510→584
+- test_ciwait_evidence.py 396→416
+- test_ciwait_exits.py 0→707
+- test_ciwait_gate.py 0→419
+- test_ciwait_local.py 479→524
+- test_ciwait_proof.py 0→463
+- test_ciwait_quota.py 359→361
+- test_ciwait_recheck.py 961→972
+- test_ciwait_repair.py 745→901
+- test_ciwait_takeover.py 0→484
+- test_ciwait_tick.py 752→810
+- test_openitems_gate.py 729→730
+- test_pre_push_dispatcher.py 1511→1450
+- test_run_root_unittests.py 5630→5639
+- test_sessionctl_hooks.py 672→674
+- test_suite_lock_oi017.py 293→294
+- test_windowsapps_guard_cross_consistency.py 2162→2166
+- test_workflow_permission_concurrency_lock.py 1892→1893
+
+逐檔差合計 +2937；淨額 222424→225361，全額歸主軌，名冊 R214 列 93912→96849。
