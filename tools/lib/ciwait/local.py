@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -41,6 +42,8 @@ SPAWN_GAP_MIN = 10
 #: 看板清單時間之後的非綠超過這麼久還沒入板＝守護停擺（觸發到寫完一趟含取證在此之內）。
 UNLISTED_GRACE_MIN = 30
 WOKE_FILE, REWAKE_MIN = "ci_board_woke.json", 120
+#: 收工閘自己的紀錄：過期寬限從何時算起、哪個「讀不到」原因何時推過。
+GATE_FILE = "ci_board_gate.json"
 _TOOLS = Path(__file__).resolve().parents[2]
 # ---------------------------------------------------------------- 快取
 def _trace_dir() -> Path:
@@ -340,31 +343,63 @@ def _cache_state(now: float, fresh_min: float) -> tuple[dict, str]:
     return cache, ""
 
 
-def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN) -> str:
-    """Stop 閘（不讀 GitHub）：對帳不符、主控名下逾期、看板讀不到或快取不能用 ⇒ 推回文字。
-    快取不能用時先叫背景刷新；守護從沒開過（本機沒讀到過看板）不擋，說明走 `gate_note`。"""
+def _refresh_pending(cache: dict, now: float) -> bool:
+    """過期但上次對帳正常：自第一次發現起 `SPAWN_GAP_MIN` 分內等背景刷新回來。"""
+    state, at = _read_json(GATE_FILE), _number(cache.get("at"))
+    if state.get("stale_at") != at:
+        _write_gate(state, stale_at=at, since=now)
+        return True
+    return now - _number(state.get("since")) < SPAWN_GAP_MIN * 60
+
+
+def _write_gate(state: dict, **fields: object) -> None:
+    try:
+        (_trace_dir() / GATE_FILE).write_text(json.dumps({**state, **fields}, ensure_ascii=False),
+                                              encoding="utf-8", newline="\n")
+    except (OSError, ImportError) as exc:
+        print(f"看板收工閘紀錄寫不進去：{exc}", file=sys.stderr)
+
+
+def _told_lately(reason: str, now: float) -> bool:
+    """同一個「判不出」原因 `REWAKE_MIN` 分內推過＝True；沒有就記下這一次。"""
+    state, key = _read_json(GATE_FILE), re.sub(r"\d+", "#", reason)
+    if state.get("told") == key and now - _number(state.get("told_at")) < REWAKE_MIN * 60:
+        return True
+    _write_gate(state, told=key, told_at=now)
+    return False
+
+
+def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN, *, remember: bool = True) -> str:
+    """Stop 閘（不讀 GitHub）：對帳不符、主控名下逾期每次都推回；看板讀不到或快取不能用也推回，
+    但過期而上次正常者先等背景刷新、同一個讀不到的原因一段時間只推一次（`remember=False`＝只問
+    現況、不佔掉那一次）。守護從沒開過（本機沒讀到過看板）不擋，說明走 `gate_note`。"""
     cache, unusable = _cache_state(now, fresh_min)
-    lines = []
+    unsure, work, why = [], [], ""
     if unusable:
         how = _refresh(now)
         if not _guard_seen(cache):
             return ""
-        lines.append(f"{STALE_HEAD}{unusable}，現在判不出有沒有新的無主紅（{how}）")
         if unusable == "缺席或壞掉":
             cache = {}
+        else:
+            healthy = cache.get("rc") == 0 and not cache.get("master_overdue")
+            if healthy and "起不來" not in how and _refresh_pending(cache, now):
+                return ""
+            why = str(cache.get("check")) if cache.get("rc") == 3 else "過期刷不回來"
+        unsure.append(f"{STALE_HEAD}{unusable}，現在判不出有沒有新的無主紅（{how}）")
     elif cache["rc"] == 3 and _guard_seen(cache):
-        lines.append(f"看板讀不到或不可信：{cache.get('check')}")
+        why = str(cache.get("check"))
+        unsure.append(f"看板讀不到或不可信：{why}")
     if cache.get("rc") == 1:
-        lines.append(f"看板與 GitHub 獨立對帳不符：{cache.get('check')}")
+        work.append(f"看板與 GitHub 獨立對帳不符：{cache.get('check')}")
     if late := cache.get("master_overdue"):
         ids = "、".join(map(str, cache.get("master_ids") or []))
-        lines.append(f"主控名下有 {late} 筆 CI 非綠逾期（run {ids}）")
-    if not lines:
+        work.append(f"主控名下有 {late} 筆 CI 非綠逾期（run {ids}）")
+    if not work and (not unsure or (why and remember and _told_lately(why, now))):
         return ""
-    body = "\n".join(f"- {x}" for x in lines)
+    body = "\n".join(f"- {x}" for x in (*unsure, *work))
     return (f"🔴 CI 非綠看板：\n{body}\n出口：`python tools/ci_wait.py --board` 看逐筆；"
             "歸群判定或派修後 `python tools/ci_wait.py --board-check` 重判。")
-
 
 def gate_note(_now: float) -> str:
     """只說明不擋：查過 GitHub、但從沒讀到過看板（守護沒開過）時的一行。"""
@@ -386,7 +421,7 @@ class BoardProbe:
     def __call__(self) -> str | None:
         now = time.time()
         brief_line(now=now)
-        text = gate_reason(now)
+        text = gate_reason(now, remember=False)
         if STALE_HEAD in text:  # 剛叫的背景刷新要一點時間；刷不回來才叫醒
             self.stale_since = now if self.stale_since is None else self.stale_since
             if now - self.stale_since < SPAWN_GAP_MIN * 60:

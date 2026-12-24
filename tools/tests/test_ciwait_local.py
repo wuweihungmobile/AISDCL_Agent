@@ -225,6 +225,57 @@ class TestBriefAndGate(_Env):
         self.assertIn("unlisted=2", line)
         self.assertIn("unlisted=2", L.gate_reason(self.ts(40)))
 
+    def spawns(self):
+        calls = []
+        self.patch(L.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
+        self.patch(L, "_may_spawn", lambda: True)
+        return calls
+
+    def test_a_healthy_expired_cache_is_refreshed_before_anyone_is_stopped(self):
+        """QA F4：過期且上次對帳正常 ⇒ 先刷新，10 分內不推回；刷不回來才推，且 2 小時一次。"""
+        self.checked([item(1, first_h=0.5)])
+        calls = self.spawns()
+        self.assertEqual(L.gate_reason(self.ts(after_min=61)), "")
+        self.assertEqual([a[-1] for a in calls], ["--board-check"])
+        self.assertEqual(L.gate_reason(self.ts(after_min=69)), "")
+        self.assertIn("快取過期", L.gate_reason(self.ts(after_min=72)))
+        self.assertEqual(L.gate_reason(self.ts(after_min=100)), "")
+        self.assertIn("快取過期", L.gate_reason(self.ts(after_min=200)))
+
+    def test_a_refresh_that_cannot_start_is_said_at_once(self):
+        self.checked([item(1, first_h=0.5)])
+        self.spawns()
+
+        def boom(_argv, **_kw):
+            raise OSError("no")
+        self.patch(L.subprocess, "Popen", boom)
+        self.assertIn("起不來", L.gate_reason(self.ts(after_min=61)))
+
+    def test_the_same_unreadable_reason_is_pushed_once_in_two_hours(self):
+        """gh 不可用：同一原因 2 小時一次；原因變了、或滿 2 小時才再推。"""
+        gh, _ = self.checked([item(1, first_h=0.5)])
+        gh.fail = "git/ref"
+        L.check(gh, NOW)
+        self.assertIn("讀不到或不可信", L.gate_reason(self.ts()))
+        self.assertEqual(L.gate_reason(self.ts(after_min=1)), "")
+        L.check(gh, NOW + timedelta(minutes=110))
+        self.assertEqual(L.gate_reason(self.ts(after_min=111)), "")
+        self.assertIn("讀不到或不可信", L.gate_reason(self.ts(after_min=121)))
+        L.check(FakeGitHub(), NOW + timedelta(minutes=122))  # 原因變成「看板不存在」
+        self.assertIn("看板不存在", L.gate_reason(self.ts(after_min=123)))
+
+    def test_real_work_is_pushed_every_time_and_a_probe_does_not_use_up_the_push(self):
+        gh, _ = self.checked([item(1, first_h=5)])
+        gh.fail = "git/ref"
+        L.check(gh, NOW)
+        for minute in (0, 1, 2):
+            self.assertIn("逾期", L.gate_reason(self.ts(after_min=minute)))
+        gh, _ = self.checked([item(1, first_h=0.5)])
+        gh.fail = "git/ref"
+        L.check(gh, NOW)
+        self.assertNotEqual(L.gate_reason(self.ts(), remember=False), "")
+        self.assertNotEqual(L.gate_reason(self.ts()), "")
+
     def test_tests_never_spawn(self):
         calls = []
         self.patch(L.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
