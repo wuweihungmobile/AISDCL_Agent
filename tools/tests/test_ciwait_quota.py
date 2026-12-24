@@ -193,17 +193,35 @@ class TestSwitch(unittest.TestCase):
             self.assertEqual(env["CI_BOARD_ENABLED"], "${{ vars.CI_BOARD_ENABLED }}")
 
     def test_disabled_scripts_exit_zero_without_touching_gh(self):
+        """開關被改壞時這支測試也不得在開發機碰到真的 `gh`：PATH 前放替身、數呼叫。"""
         from lib.autopilot.carrier import find_bash
-        for name in ("ci-red-guard", "ci-red-relay"):
-            doc = yaml.safe_load((_WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
-            (job,) = doc["jobs"].values()
-            for step in (s for s in job["steps"] if "run" in s):
-                for value in ("", "false", "TRUE"):
-                    env = {**os.environ, "CI_BOARD_ENABLED": value, "WAIT_SEC": "5"}
-                    got = run_bounded([find_bash(), "-euc", step["run"]], capture_output=True,
-                                      encoding="utf-8", env=env, creationflags=getattr(
-                                          subprocess, "CREATE_NO_WINDOW", 0))
-                    self.assertEqual(got.returncode, 0, got.stderr)
+        with tempfile.TemporaryDirectory(prefix="ciboard_switch_shim_") as tmp:
+            shim, log = Path(tmp), Path(tmp) / "calls.log"
+            for name in ("gh", "python", "python3"):
+                (shim / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$SHIM_LOG"\n',
+                                         encoding="utf-8", newline="\n")
+                (shim / name).chmod(0o755)
+
+            def sh(script: str, **extra: str):
+                env = {**os.environ, "SHIM": str(shim), "SHIM_LOG": log.as_posix(),
+                       "WAIT_SEC": "1", **extra}
+                return run_bounded(
+                    [find_bash(), "-euc", 'PATH="$(cd "$SHIM" && pwd):$PATH"\n' + script],
+                    capture_output=True, encoding="utf-8", env=env,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+            sh("gh control; python3 control")
+            self.assertEqual(log.read_text(encoding="utf-8").split("\n")[:2],
+                             ["gh control", "python3 control"], "替身沒被解析到，下面的 0 不算數")
+            log.unlink()
+            for name in ("ci-red-guard", "ci-red-relay"):
+                doc = yaml.safe_load((_WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
+                (job,) = doc["jobs"].values()
+                for step in (s for s in job["steps"] if "run" in s):
+                    for value in ("", "false", "TRUE"):
+                        got = sh(step["run"], CI_BOARD_ENABLED=value)
+                        self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertFalse(log.exists(), log.exists() and log.read_text(encoding="utf-8"))
 
 
 class TestWindowLeftovers(unittest.TestCase):
