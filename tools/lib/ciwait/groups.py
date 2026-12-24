@@ -27,7 +27,7 @@ from .evidence import (
     jobs_of,
 )
 from .ghio import Runner, gh_read, gh_write, parse_ts
-from .model import TERMINAL, Item, ReadError, State
+from .model import ONLY_ROOTED, TERMINAL, Item, ReadError, State
 from .quota import throttled
 
 ISSUE_LABEL, VERDICT_PREFIX = "ci-defect", "verdict:"
@@ -100,6 +100,20 @@ def _create(key: str, lines: list[str], run: Runner,
     return int(hit.group(1)) if hit else 0
 
 
+#: 出口說明已寫進內文或留言的記號（外來文字一律刪 `<>`，偽造不出來）。
+_EXIT_MARK = "<!-- ci-rooted-only -->"
+
+
+def _note_exit(issue: dict, run: Runner, problems: list[str] | None) -> None:
+    """群變成一再復發時對既有 Issue 補一則出口留言；內文記號使它只留一次。"""
+    number, body = issue["number"], str(issue.get("body") or "")
+    if _EXIT_MARK not in body and _write(
+            ["gh", "issue", "comment", str(number), "--body", board.rooted_only_text(number)],
+            f"#{number} 留言", run, problems):
+        issue["body"] = f"{body[:59_000]}\n{_EXIT_MARK}"
+        _set_body(number, issue["body"], run, problems)
+
+
 def _describe(members: list[Item]) -> list[str]:
     ev = next((m for m in members if m.run.event in board.TRUSTED_EVENTS), members[0]).evidence
     safe = board.safe_text
@@ -107,7 +121,9 @@ def _describe(members: list[Item]) -> list[str]:
     note = "log 已過期（log-expired）" if ev.log_expired else (
         "抽取失敗：log 讀得到但抽不到測試名" if ev.extract_failed else "")
     only = board.rooted_only_note(members)
-    return [*([only, ""] if only else []), f"類別：{ev.category}　{note}",
+    chronic = any(ONLY_ROOTED in m.reason for m in members)
+    return [*([only, *([_EXIT_MARK] if chronic else []), ""] if only else []),
+            f"類別：{ev.category}　{note}",
             f"失敗 job：{safe('、'.join(ev.failed_jobs), 300)}",
             f"失敗測試：{safe('、'.join(ev.failed_tests[:30]), 3000) or '（無）'}", "",
             "成員 run：", *(f"- {m.run.id}（{m.run.sha[:12]}）{safe(m.run.url, 300)}"
@@ -148,7 +164,9 @@ def _revoke(issue: dict, why: str, run: Runner, problems: list[str] | None) -> N
     number = issue["number"]
     _write(["gh", "issue", "edit", str(number), "--remove-label", VERDICT_PREFIX + "rooted"],
            f"#{number} 撤判定", run, problems)
-    _set_body(number, _record_body(issue.get("body"), ""), run, problems)
+    # 出口記號一併拿掉：下一次變成一再復發要再說一次
+    issue["body"] = _record_body(issue.get("body"), "").replace(f"\n{_EXIT_MARK}", "")
+    _set_body(number, issue["body"], run, problems)
     _write(["gh", "issue", "comment", str(number), "--body",
             f"根治判定撤銷：{why}。照新紅處理。"], f"#{number} 留言", run, problems)
 
@@ -324,6 +342,8 @@ def sync_groups(items: list[Item], *, run: Runner, dry_run: bool,
         number = issue["number"]
         closed = str(issue.get("state")).upper() == "CLOSED"
         live = [m for m in members if m.state not in TERMINAL]
+        if verdict != "rooted" and any(ONLY_ROOTED in m.reason for m in live):
+            _note_exit(issue, run, problems)
         # 成員還沒讀到 rooted 就仍非終態是正常的一趟時差；讀到了仍非終態才算人手關早了
         if closed and live and (verdict != "rooted"
                                 or any(m.evidence.verdict == "rooted" for m in live)):

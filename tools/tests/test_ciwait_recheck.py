@@ -597,6 +597,21 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
         self.assertEqual(items(hub)[3].state, State.ARCHIVED, items(hub)[3].reason)
         self.assertEqual(hub.defects()[0]["state"], "CLOSED", "rooted 要真的收得掉")
 
+    def exit_notes(self, hub):
+        return [c[c.index("--body") + 1] for c in hub.calls
+                if c[1:3] == ["issue", "comment"] and "rooted --proof" in c[c.index("--body") + 1]]
+
+    def test_turning_chronic_tells_the_existing_issue_the_only_exit_once(self):
+        """QA F3：Issue 早在第 1 支就開好了，內文不會再寫；變成一再復發要補一則留言。"""
+        hub, third = self.daily(24)
+        number = hub.defects()[0]["number"]
+        for k in (6, 7):
+            go(hub, now=at(third + k))
+        notes = self.exit_notes(hub)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn(ONLY_ROOTED, notes[0])
+        self.assertIn(f"--board-verdict {number} rooted --proof", notes[0])
+
     def test_a_third_commit_outside_the_window_still_settles(self):
         hub, _third = self.daily(24 * 15)
         self.assertEqual(items(hub)[3].state, State.ARCHIVED, items(hub)[3].reason)
