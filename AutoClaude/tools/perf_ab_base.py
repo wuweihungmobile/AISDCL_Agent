@@ -27,6 +27,10 @@ class BaseUnavailable(RuntimeError):
     """無法決定基準提交。"""
 
 
+class NoPassedRun(BaseUnavailable):
+    """查得到執行紀錄，但其中沒有可當基準的（API 失敗不屬此類）。"""
+
+
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     proc = subprocess.run(
         ["git", "-C", str(repo), *args],
@@ -85,13 +89,14 @@ def last_passed_main(
                 return sha
     except (OSError, KeyError, ValueError) as exc:
         raise BaseUnavailable(f"GitHub API 查詢失敗：{type(exc).__name__}: {exc}") from exc
-    raise BaseUnavailable(
+    raise NoPassedRun(
         f"近期 main 執行中找不到「{JOB_NAME_PREFIX}」成功且為 HEAD 祖先的提交（查了 {queried} 筆）"
     )
 
 
 def apply_accept_file(repo: Path, base: str, head: str) -> tuple[str, str]:
-    """HEAD 版本的接受登記中，若有位於 base 之後、HEAD 之前的提交，改以它為基準。"""
+    """HEAD 版本的接受登記中，若有位於 base 之後、HEAD 之前的提交，改以它為基準。`base` 空字串
+    ＝找不到基準：任何 HEAD 祖先的登記都可用（連紅太久時版控內唯一的解套）。"""
     shown = git(repo, "show", f"{head}:{ACCEPT_FILE}", check=False)
     if shown.returncode != 0:
         return base, ""
@@ -108,7 +113,7 @@ def apply_accept_file(repo: Path, base: str, head: str) -> tuple[str, str]:
         if found.returncode != 0:
             continue
         accepted = found.stdout.strip()
-        if accepted != base and is_ancestor(repo, base, accepted) and is_ancestor(
+        if accepted != base and (not base or is_ancestor(repo, base, accepted)) and is_ancestor(
             repo, accepted, head
         ):
             base, note = accepted, f"；依 {ACCEPT_FILE} 接受至 {accepted[:10]}（{reason}）"
@@ -125,6 +130,7 @@ def resolve_base(
 ) -> tuple[str, str]:
     """回傳 (基準 sha, 選法說明)。"""
     head_sha = commit_sha(repo, head)
+    missing: NoPassedRun | None = None
     if explicit:
         base, how = commit_sha(repo, explicit), "--base 指定"
     elif env.get("GITHUB_EVENT_NAME") == "pull_request":
@@ -141,9 +147,14 @@ def resolve_base(
         if env.get("GITHUB_REF") == "refs/heads/main" or base == head_sha:
             if not env.get("GITHUB_REPOSITORY"):
                 raise BaseUnavailable("HEAD 已在 main 上且非 CI 環境；請用 --base 指定基準")
-            base = last_passed_main(repo, head_sha, env, fetch or github_fetch(env))
             how = "前一個本閘通過的 main 提交"
+            try:
+                base = last_passed_main(repo, head_sha, env, fetch or github_fetch(env))
+            except NoPassedRun as exc:
+                base, how, missing = "", "找不到前一個通過的提交", exc
     base, note = apply_accept_file(repo, base, head_sha)
+    if not base:
+        raise missing or BaseUnavailable("沒有基準提交")
     if base == head_sha:
         raise BaseUnavailable(f"基準與 HEAD 是同一提交（{head_sha[:10]}），比較沒有意義")
     return base, how + note

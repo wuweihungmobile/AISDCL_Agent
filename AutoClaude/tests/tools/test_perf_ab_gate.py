@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tools import perf_ab_gate as gate
-from tools.perf_ab_base import BaseUnavailable, resolve_base
+from tools.perf_ab_base import BaseUnavailable, NoPassedRun, resolve_base
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 GATE = PROJECT_ROOT / "tools" / "perf_ab_gate.py"
@@ -64,8 +64,11 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
-def _run_gate(repo: Path, tmp_path: Path, *extra: str) -> subprocess.CompletedProcess:
+def _run_gate(
+    repo: Path, tmp_path: Path, *extra: str, event: str = ""
+) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
+    env.update({"GITHUB_EVENT_NAME": event} if event else {})
     return subprocess.run(
         [sys.executable, str(GATE), "--repo", str(repo), "--rounds", "3", "--samples", "2",
          "--report-dir", str(tmp_path / "report"), *extra],
@@ -79,12 +82,33 @@ def _report(tmp_path: Path) -> dict:
 
 def test_same_code_passes(repo: Path, tmp_path: Path) -> None:
     base = _git(repo, "rev-parse", "HEAD")
-    _commit(repo, "docs only", {"note.txt": "x"})
+    _commit(repo, "comment", {"AutoClaude/autoclaude/product.py": _product(0.004) + "# x\n"})
 
     result = _run_gate(repo, tmp_path, "--base", base)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert {r["status"] for r in _report(tmp_path)["rows"]} <= {"pass", "warn"}
+
+
+def test_unmeasured_change_is_skipped_out_loud_except_on_schedule(
+    repo: Path, tmp_path: Path
+) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "docs only", {"note.txt": "x"})
+
+    result = _run_gate(repo, tmp_path, "--base", base, event="push")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _report(tmp_path)["status"] == "unchanged" and "未量測" in result.stdout
+    assert _run_gate(repo, tmp_path, "--base", base, event="schedule").returncode == 0
+    assert len(_report(tmp_path)["rows"]) == len(gate.SCENARIOS), "週排程照常量測"
+
+
+def test_one_scenario_without_a_base_is_not_a_pass() -> None:
+    rows = [{"scenario": n, "status": s}
+            for n, s in zip(sorted(gate.SCENARIOS), ("base_failed", "pass", "pass"), strict=True)]
+
+    assert gate.verdict_rc(rows) == gate.RC_CANNOT_COMPARE
 
 
 def test_injected_regression_is_blocked(repo: Path, tmp_path: Path) -> None:
@@ -192,6 +216,24 @@ def test_main_without_any_passed_run_is_unavailable(repo: Path) -> None:
     with pytest.raises(BaseUnavailable):
         resolve_base(repo, "HEAD", explicit=None, env=_main_env(),
                      fetch=_fake_api([(second, "skipped")]))
+
+
+def test_head_as_its_own_base_is_refused(repo: Path) -> None:
+    with pytest.raises(BaseUnavailable, match="同一提交"):
+        resolve_base(repo, "HEAD", explicit="HEAD", env={})
+
+
+def test_accept_file_unlocks_a_main_that_has_been_red_too_long(repo: Path) -> None:
+    _, second, _ = _three_commits(repo)
+    api = _fake_api([(second, "failure")])
+    with pytest.raises(NoPassedRun):
+        resolve_base(repo, "HEAD", explicit=None, env=_main_env(), fetch=api)
+    entry = f'[[accept]]\nsha = "{second}"\nreason = "reviewed"\n'
+    _commit(repo, "accept", {"AutoClaude/.perf_accept.toml": entry})
+
+    base, how = resolve_base(repo, "HEAD", explicit=None, env=_main_env(), fetch=api)
+
+    assert base == second and "reviewed" in how
 
 
 def test_api_failure_is_unavailable(repo: Path) -> None:

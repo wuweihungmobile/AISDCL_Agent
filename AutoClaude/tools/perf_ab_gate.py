@@ -43,6 +43,9 @@ RC_PASS, RC_REGRESSION, RC_CANNOT_COMPARE = 0, 1, 3
 #: 兩側都要用同一把量尺：量測程式取自 HEAD 覆蓋到基準側。
 HARNESS = ("AutoClaude/tests/perf", "AutoClaude/autoclaude/utils/perf_baseline.py")
 SIDE_PATHS = ("AutoClaude", "tools", "env.shared")
+#: 會影響量測結果的路徑；基準到 HEAD 之間都沒變＝兩側同碼，量了只有誤擋曝險。
+MEASURED_PATHS = ("AutoClaude/autoclaude", "AutoClaude/tests/perf", "AutoClaude/tools",
+                  "AutoClaude/pyproject.toml", "env.shared")
 
 Round = dict[str, dict]
 
@@ -226,10 +229,22 @@ def cannot_compare(report_dir: Path, reason: str) -> int:
     return RC_CANNOT_COMPARE
 
 
+def unchanged(report_dir: Path, base: str, head: str) -> int:
+    text = f"基準 `{base[:10]}` 到 HEAD `{head[:10]}` 受量路徑無差異：兩側同碼，未量測"
+    print(f"::notice title=Perf A/B::{text}")
+    write_outputs(report_dir, f"## Perf A/B 回歸閘：未量測\n\n{text}\n",
+                  {"status": "unchanged", "base": base, "head": head})
+    return RC_PASS
+
+
 def run_gate(repo: Path, args: argparse.Namespace, workdir: Path) -> int:
     try:
         head = commit_sha(repo, args.head)
         base, how = resolve_base(repo, head, explicit=args.base, env=os.environ)
+        if os.environ.get("GITHUB_EVENT_NAME") != "schedule" and not git(
+            repo, "diff", "--name-only", base, head, "--", *MEASURED_PATHS
+        ).stdout.strip():
+            return unchanged(args.report_dir, base, head)
         sides = {"base": workdir / "base", "head": workdir / "head"}
         materialize(repo, base, sides["base"])
         materialize(repo, head, sides["head"])
