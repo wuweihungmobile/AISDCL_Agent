@@ -104,3 +104,5 @@ scripts/example_workspace/*
 !scripts/example_workspace/docs/
 scripts/example_workspace/docs/*
 !scripts/example_workspace/docs/sdd_auth_spec.md
+# perf_ab_gate.py 報告目錄（CI 與本機試跑產物）
+perf_ab/
