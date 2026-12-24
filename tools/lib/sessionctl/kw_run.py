@@ -33,17 +33,49 @@ def _stamp(epoch: float) -> str:
     return datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="seconds")
 
 
+def live_backup(sid: str, env) -> dict | None:
+    """本 sid 仍會動作的 park 備援標記：armed ∧ 指向的交接包 live；沒有 ⇒ `None`。"""
+    from . import handoff, park  # noqa: PLC0415 — lazy：兩支都重
+
+    marker = park.read_marker(sid)
+    if marker is None or marker["status"] != "armed" or not marker.get("pkg"):
+        return None
+    pkg = Path(marker["pkg"])
+    live = any(r["path"] == pkg and r["state"] == "live" for r in handoff.list_handoffs(env=env))
+    return marker if live else None
+
+
 def mark_resumed_if_owner(sid: str, env) -> bool:
-    """DES §8 觸發 1：判 `resume` 且本 sid 最新包 live ∧ 已封存 ∧ 未交棒 ⇒ 記續跑（作廢封存）。"""
+    """DES §8 觸發 1／2：本 sid 未交棒 ⇒ 記續跑（作廢封存）。對象＝最新包（live ∧ 已封存）與
+    park 備援指向的包（live；**不問封存**：備援到點只看包是不是 live，不記的話它會在原主人還在
+    做事時另開一個視窗動同一棵工作樹）。回「該記的都記到了」；沒有對象 ⇒ False。"""
     try:
-        row = seal.latest_package(sid, env)
-        if (row is None or row["state"] != "live" or not seal.sealed_path(row["path"]).exists()
-                or seal.handed_over(sid, env) is not None):
+        if seal.handed_over(sid, env) is not None:
             return False
-        return seal.mark_resumed(row["path"])
+        row = seal.latest_package(sid, env)
+        targets = set()
+        if row and row["state"] == "live" and seal.sealed_path(row["path"]).exists():
+            targets.add(Path(row["path"]))
+        if backup := live_backup(sid, env):
+            targets.add(Path(backup["pkg"]))
+        return bool(targets) and all([seal.mark_resumed(p) for p in targets])
     except Exception:  # noqa: BLE001 — 記續跑失敗不得影響叫醒本身
         return False
 
+
+def resume_note(sid: str, env, resumed: bool) -> str:
+    """`resume` 處置列的後半句：照實講記了沒、備援還在不在（沒做到的事不得宣稱）。"""
+    if resumed:
+        return "交接包已記為續跑（DES §8）；park 備援到點會 skip"
+    try:
+        backup = live_backup(sid, env)
+    except Exception as exc:  # noqa: BLE001 — 量不到就照實講量不到，不得當成沒有備援
+        return (f"⚠️ 交接包沒有記為續跑，park 備援狀態量不到（{type(exc).__name__}）："
+                "先 `python tools/sessionctl.py park --status`")
+    if backup is None:
+        return "本次沒有記任何交接包為續跑（沒有已封存的包，也沒有 park 備援）"
+    return (f"⚠️ 交接包沒有記為續跑，park 備援仍在（到點 {backup.get('fire_at')}）：繼續之前先 "
+            "`python tools/sessionctl.py park --cancel`，否則到點會另開視窗動同一棵工作樹")
 
 def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sleep_fn=time.sleep,
         poll_sec: float | None = None, out=None, pid: int | None = None,
@@ -59,9 +91,9 @@ def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sl
     plat = sys.platform if platform_name is None else platform_name
     idle = qw_calc.IDLE_LIMIT_MIN if idle_min is None else min(idle_min, qw_calc.IDLE_LIMIT_MIN)
 
-    def finish(verdict: str, tail: str, detail: str, **fields) -> int:
+    def finish(verdict: str, tail: str, detail: str, note: str = "", **fields) -> int:
         print(f"[{_stamp(now_fn())}] {verdict}：{detail}", file=out)
-        print(f"處置：{keepwarm.DISPOSAL[verdict]}", file=out)
+        print(f"處置：{keepwarm.DISPOSAL[verdict]}{note}", file=out)
         switch.trace(keepwarm.EV_VERDICT, sid=sid, verdict=verdict, **fields)
         if verdict == "cap":  # REQ-WP-109：保溫放手＝人和主控都要離開 ⇒ 讓排隊的 OI 驅動器提前跑
             (kick or oi_kick.kick)("keepwarm_cap", env=env, err=out)  # 先於末行；不改 rc／判決
@@ -138,8 +170,8 @@ def _conclude(sid, transcript, env, car, oc, now, finish, ctx0, model0=None) -> 
             switch.trace(kw_wake.EV_EARLY_RESET, sid=sid, reset=getattr(oc.plan, "reset", None))
         kw_ledger.clear(sid, transcript, ctx, keepwarm.n_star(ctx, model))
         resumed = mark_resumed_if_owner(sid, env)
-        return finish("resume", "", oc.detail, source=car.source, early=oc.kind == "early",
-                      resumed=resumed)
+        return finish("resume", "", oc.detail, note=f"；{resume_note(sid, env, resumed)}",
+                      source=car.source, early=oc.kind == "early", resumed=resumed)
     work = idlework.wake_verdict(sid, transcript, env, datetime.now().astimezone())
     if work.kind == "work":  # 第七類停：有事做就做、不計保溫（DEF-200-706）
         top = work.top[0]["id"]

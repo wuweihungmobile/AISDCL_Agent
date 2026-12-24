@@ -73,16 +73,18 @@ def task_name(sb: Sandbox) -> str:
     return f"AutoSDD_Sentinel_{sb.sid}"
 
 
-def arm(ctx: CaseContext, sb: Sandbox, tp: Path) -> Path:
-    r = planner(sb, "--arm-sentinel", "--session-id", sb.sid, "--transcript", str(tp))
+def arm(ctx: CaseContext, sb: Sandbox, tp: Path, *, claude: str | None = None) -> Path:
+    real = ["--claude", claude] if claude else []  # 缺省＝沙盒假 claude（見 `planner`）
+    r = planner(sb, "--arm-sentinel", "--session-id", sb.sid, "--transcript", str(tp), *real)
     ctx.check(r.returncode == 0, f"--arm-sentinel rc={r.returncode}\n{r.stdout[-400:]}{r.stderr[-400:]}")  # noqa: E501
     plans = sorted((sb.root / "tmp").glob(f"*{sb.sid}*.md"))
     ctx.check(len(plans) == 1, f"找不到唯一的任務書（沙盒 tmp）：{plans}")
     return plans[0]
 
 
-def tick(sb: Sandbox, plan: Path, **extra) -> subprocess.CompletedProcess:
-    return planner(sb, "--sentinel-tick", "--plan", str(plan), "--task-name", task_name(sb), timeout=900, **extra)  # noqa: E501
+def tick(sb: Sandbox, plan: Path, *, claude: str | None = None, **extra) -> subprocess.CompletedProcess:  # noqa: E501
+    real = ["--claude", claude] if claude else []
+    return planner(sb, "--sentinel-tick", "--plan", str(plan), "--task-name", task_name(sb), *real, timeout=900, **extra)  # noqa: E501
 
 
 def log_events(sb: Sandbox) -> list[dict]:

@@ -270,6 +270,46 @@ class ResumeTest(_Base):
         self.assertTrue(seal.resumed_path(pkg).exists())
         self.assertFalse(seal.sealed_path(pkg).exists(), "封存已作廢")
 
+    def resume_with_park(self, *, sealed: bool, parked: bool) -> tuple[Path, str]:
+        """建包（可不封存）、可掛 armed park 指向它，跑到 `resume`；回 (包, 輸出)。"""
+        pkg = self.package(acked=False)
+        if not sealed:
+            seal.sealed_path(pkg).unlink()
+        if parked:
+            now = datetime.now(UTC)
+            marker = {"schema": park.SCHEMA, "sid": SID, "route": park.ROUTE_DONE,
+                      "status": "armed", "parked_at": now.isoformat(),
+                      "valid_until": (now + timedelta(hours=9)).isoformat(),
+                      "why": "測試：備援掛著，還有剩餘工作", "jobs": [], "pkg": str(pkg),
+                      **qw_schema.marker_extra(T0 + 100 * MIN, "reset", T0 + 110 * MIN,
+                                               False, None)}
+            self.assertTrue(park.write_marker(marker)[0])
+        self.write(_asst(T0))
+        _rc, out = self.run_kw(_Clock(T0 + 1 * MIN), _const(99.5, T0 + 100 * MIN))
+        self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
+        return pkg, out
+
+    def test_an_unsealed_package_under_a_park_backup_is_marked_resumed(self) -> None:
+        """RV-QW37 (d)：備援只看包是不是 live；原主人醒來沒記續跑，備援到點就另開一個視窗。"""
+        pkg, out = self.resume_with_park(sealed=False, parked=True)
+        self.assertTrue(seal.resumed_path(pkg).exists())
+        self.assertIn("交接包已記為續跑", out)
+
+    def test_nothing_to_mark_never_claims_a_resume_record(self) -> None:
+        """沒寫 `.resumed` 卻宣稱已記、備援會讓路，主控會信以為真。"""
+        pkg, out = self.resume_with_park(sealed=False, parked=False)
+        self.assertFalse(seal.resumed_path(pkg).exists())
+        self.assertNotIn("已記為續跑", out)
+        self.assertIn("沒有記任何交接包為續跑", out)
+
+    def test_a_failed_resume_record_says_the_backup_is_still_armed(self) -> None:
+        """記不成（寫檔失敗）時備援仍在：必須照實講，並給撤備援的指令。"""
+        with mock.patch.object(seal, "mark_resumed", return_value=False):
+            _pkg, out = self.resume_with_park(sealed=True, parked=True)
+        self.assertNotIn("已記為續跑", out)
+        self.assertIn("park 備援仍在", out)
+        self.assertIn("park --cancel", out)
+
     def test_a_handed_over_package_stops_the_carrier_without_resuming(self) -> None:
         """REQ-QW-42、AT-QW-63、MU-QW-29。WHY：備援已在別的 session 接手後，舊窗的 keepwarm 若晚醒
         還 resume＝兩個視窗同時動同一棵工作樹；叫醒時刻先重判交棒，已交棒 ⇒ `handed_over`、

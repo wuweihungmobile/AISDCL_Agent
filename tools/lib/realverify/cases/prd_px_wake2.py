@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .. import interactive
 from ..sandbox import Sandbox
 from . import CaseContext
 from .prd_px_lib import ev, px
@@ -71,7 +72,17 @@ def _wait_until(ts: float) -> None:
         time.sleep(min(20.0, max(0.5, ts - time.time())))
 
 
-def wake_chain(ctx: CaseContext, sb: Sandbox, *, notify: bool) -> dict:
+def _real_claude_sandbox(ctx: CaseContext) -> tuple[Sandbox, str]:
+    """本檔案例要起真 `claude`（haiku）。沙盒目標用沙盒外的執行檔只准受信任沙盒＋身分檔
+    `window=true`（REQ-SE-50／D-18）；不授就是 `sandbox_no_lease`／`sandbox_real_exe`。"""
+    exe = interactive.find_claude()
+    sb = interactive.trusted_sandbox(ctx, probe_hooks=False)
+    install_tools(sb)
+    ctx.grant_side_effects(sb, window=True)
+    return sb, exe
+
+
+def wake_chain(ctx: CaseContext, sb: Sandbox, *, claude: str, notify: bool) -> dict:
     """撞線（reset＝now＋3～4 分）→ 巡邏 arm_reset →（可選：造一筆失投通知）→ 等到 reset＋skew →
     巡邏 tick（探針→選路→真 `claude -p -r`）。回各階段取證。"""
     hb = sb.root / "hb"
@@ -79,7 +90,7 @@ def wake_chain(ctx: CaseContext, sb: Sandbox, *, notify: bool) -> dict:
     base = {**HAIKU, "AUTOSDD_HANDBACK_DIR": str(hb)}
     out: dict = {"hb": hb, "states": []}
     tp = seed_session(ctx, sb)
-    plan = arm(ctx, sb, tp)
+    plan = arm(ctx, sb, tp, claude=claude)
     out.update(tp=tp, plan=plan)
     out["states"].append(("armed", relay_state(plan).get("state")))
     reset = reset_in(3)
@@ -87,7 +98,7 @@ def wake_chain(ctx: CaseContext, sb: Sandbox, *, notify: bool) -> dict:
     append_limit_event(tp, ev_at, limit_text(reset))
     out["ev_at"] = ev_at
     fresh_quota(sb)
-    r1 = tick(sb, plan, **base)
+    r1 = tick(sb, plan, claude=claude, **base)
     ctx.check("哨兵判定 arm_reset" in r1.stdout, f"撞線應判 arm_reset：{r1.stdout[-400:]}{r1.stderr[-300:]}")
     out["states"].append(("after_arm_reset", relay_state(plan).get("state")))
     # WHY：排程器在 reset＋skew 真的會響，被叫起的行程是排程器的環境（真 HOME／真額度快取／預設 sonnet），不是沙盒——
@@ -110,7 +121,7 @@ def wake_chain(ctx: CaseContext, sb: Sandbox, *, notify: bool) -> dict:
     # WHY（D-20）：通知開啟值只准關閉值進 job 環境；wake tick 會重排哨兵＝登記，帶 `AUTOSDD_DESKTOP_NOTIFY=1`
     # 對沙盒目標登記 ⇒ rc 2。重投需要通知開啟值，所以改由**不登記**的 junk tick 承擔（見下）。
     t0 = time.time()
-    r2 = tick(sb, plan, **base)
+    r2 = tick(sb, plan, claude=claude, **base)
     stop.set()
     th.join(timeout=5)
     if notify:  # 重投：不登記的 junk tick（第一次投遞已入列，這一輪巡邏重投並寫 delivered 憑證）
@@ -137,10 +148,9 @@ def _after_ts(tp: Path, t: float) -> int:
 def px26(ctx: CaseContext) -> None:
     """施工圖 A5a（TCS:610）：撞線記錄（reset＝now＋3～4 分）→哨兵 arm_reset→到 reset＋skew 巡邏→探針→真 `claude -p -r --model haiku`；
     第一次通知投遞失敗（無東西可救的 loud 告警 ⇒ 失投佇列，`AUTOSDD_DESKTOP_NOTIFY=1`），下一次巡邏重投並寫出 delivered 憑證。"""
-    sb = ctx.sandbox(probe_hooks=False)
-    install_tools(sb)
+    sb, exe = _real_claude_sandbox(ctx)
     with park_cleanup(sb):
-        o = wake_chain(ctx, sb, notify=True)
+        o = wake_chain(ctx, sb, claude=exe, notify=True)
         ev(ctx, "waits_seconds", f"{o['waited_seconds']:.0f}")  # REQ-WP-111：驅動器以此核對 DESIGNED_WAIT_SECONDS＝300
         evs = events(sb)
         names = [e["event"] for e in evs]
@@ -163,10 +173,9 @@ def px26(ctx: CaseContext) -> None:
 def px27(ctx: CaseContext) -> None:
     """施工圖 A6（TCS:611）：同 A26 的喚醒鏈。spawn 命令列含 `settings.unattended.json`；下一個真 `claude -p` 的 SessionStart 公告該 handback；
     RELAY 狀態依序前進；fire 後新排程 NextRunTime 非空。"""
-    sb = ctx.sandbox(probe_hooks=False)
-    install_tools(sb)
+    sb, exe = _real_claude_sandbox(ctx)
     with park_cleanup(sb):
-        o = wake_chain(ctx, sb, notify=False)
+        o = wake_chain(ctx, sb, claude=exe, notify=False)
         ev(ctx, "waits_seconds", f"{o['waited_seconds']:.0f}")  # REQ-WP-111：驅動器以此核對 DESIGNED_WAIT_SECONDS＝300
         evs = events(sb)
         names = [e["event"] for e in evs]
@@ -195,8 +204,7 @@ def px27(ctx: CaseContext) -> None:
 def px18(ctx: CaseContext) -> None:
     """§8-10（TCS:602）：喚醒後 context 不可用 ⇒ FRESH。哨兵武裝、撞線（reset 已過），到點前把沙盒逐字稿改名（不可續），執行續航 Action
     （`--resume-tick`）⇒ 痕跡選路 FRESH、handback 檔存在（FRESH 的真 `claude -p` 帶 handback 路徑，haiku）。"""
-    sb = ctx.sandbox(probe_hooks=False)
-    install_tools(sb)
+    sb, _exe = _real_claude_sandbox(ctx)
     hb = sb.root / "hb"
     hb.mkdir()
     base = {**HAIKU, "AUTOSDD_HANDBACK_DIR": str(hb)}
@@ -229,8 +237,7 @@ def px11(ctx: CaseContext) -> None:
     ⇒ 再觸發一次真 PostToolUse ⇒ marker 事件 `sentinel_relatched`（relatched_from=armed_but_missing）、同前綴新排程 NextRunTime 非空。
     WHY 推戳記：節流戳記是 `claim_once` 的 mtime，等 15 分鐘與把 mtime 推前 15 分鐘等價；先前「刪排程後立刻觸發」未重掛，成因就是
     這個 900 s 節流（`sentinel_lifecycle_arm.RELATCH_INTERVAL_SECONDS`），不是產品缺陷。"""
-    sb = ctx.sandbox(probe_hooks=False)
-    install_tools(sb)  # 真 hook 的 repo_root() 解到沙盒（CLAUDE_PROJECT_DIR）：沒有工具副本就找不到 planner、spawn 不出哨兵
+    sb, _exe = _real_claude_sandbox(ctx)  # 工具副本讓真 hook 的 repo_root() 找得到 planner；租約讓它武裝得了
     tmp = sb.root / "tmp"
     tmp.mkdir()
     env = {"AUTOSDD_SENTINEL_OFF": "", "TEMP": str(tmp), "TMP": str(tmp), "AUTOSDD_PLAN_DIR": str(tmp)}

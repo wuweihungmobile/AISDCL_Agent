@@ -54,8 +54,7 @@ DISPOSAL = {
             "convert（human-reason 列舉）；全部處置完才重掛 keepwarm（第七類停，DEF-200-706）",
     "cap": "已到保溫損益點（再保溫比放冷重寫更貴）：不重掛，直接結束回合讓快取過期",
     "skip": "本情形不需要保溫：什麼都不做、不要重掛",
-    "resume": "已到預定時刻：照停工前計畫繼續（做完依 `openitems backlog` 接下一件）；"
-              "交接包已自動記為續跑（DES §8）；park 備援會自行讓路",
+    "resume": "已到預定時刻：照停工前計畫繼續（做完依 `openitems backlog` 接下一件）",
     "handed_over": "本視窗已交棒（備援已在別的 session 接手）：不得動工作樹、不得重掛，"
                    "直接結束回合",
 }

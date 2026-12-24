@@ -20,7 +20,7 @@ from ..sandbox import kill_tree, projects_dir, slug_of
 from . import CaseContext, case
 from .autoswitch_hand import qw_schema
 from .prd_px_lib import ev, t5, t5_sandbox_env
-from .quotawall_keepwarm import _Clock, _Kw, _last_verdict
+from .quotawall_keepwarm import _Clock, _fresh_cache, _Kw, _last_verdict
 from .quotawall_notify_sink import SINK_PATCH, argv_problems
 from .quotawall_park_lib import resume, sandbox_tree, suspend, wait_plan
 from .quotawall_plan import LOW_MIN_CTX, SESSIONCTL
@@ -133,6 +133,10 @@ def rv_qw12(ctx: CaseContext) -> None:
         sealed = {t: boxes[t][1].pkg.with_suffix(".sealed").exists() for t in ("d",)}
         ctx.check(sealed["d"], "(d) 前提：交接包應已封存（.sealed）")
 
+        # (a)：目標時刻那次讀數要現取——快取 TTL 內的舊讀數（90%）會讓主載具照原目標 resume、不 defer
+        asb, aarm = boxes["a"][0], boxes["a"][1]
+        time.sleep(max(0.0, _epoch(aarm.marker[qw_schema.MK_PRIMARY_WAKE_AT]) - 20 - time.time()))
+        _fresh_cache(asb)
         fire_max = max(b[1].fire_at for b in boxes.values())
         kws["b"].wait_end(kws["b"].clock.since() + 420)
         ctx.check(_last_verdict(kws["b"].text()) == "KEEPWARM_VERDICT=resume", f"(b) keepwarm 期望正常結束 resume：{kws['b'].text()[-300:]!r}")
@@ -152,7 +156,6 @@ def rv_qw12(ctx: CaseContext) -> None:
         _until(lambda: now() > fire_max + timedelta(seconds=5) or None, (fire_max - now()).total_seconds() + 30)
 
         # (a) 讓路重排
-        asb = boxes["a"][0]
         yields = _until(lambda: _rows(asb, "park_yield_primary"), 120)
         ctx.check(bool(yields), f"(a) 沒有 park_yield_primary；痕跡={[e.get('event') for e in events(asb)]}")
         mk = marker_of(asb)

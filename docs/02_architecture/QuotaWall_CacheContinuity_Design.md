@@ -318,6 +318,7 @@ SE 產品面 L1 拒絕（喚醒對象合法性，PRD §11.9 R-VER-4）→ §7.2 
 1. keepwarm／watch 判 `resume`（§5.5）且本 sid 最新交接包 live ∧ `.sealed` 存在 ∧ **包未 spawn、未被別 sid ack**（`seal.handed_over(sid) is None`，含 `spawning` 意圖；QA2 P2-3）⇒ 呼叫；已交棒時不會走到這裡（§5.5 先判 `handed_over`），此條件是第二道；
 2. UserPromptSubmit 轉送判「留在本窗」（`forward.py:148` `f4_resume_cheaper`、快取熱、`留：` 前綴）∧ 本 sid 為包的原主人 ∧ 未交棒（同上判準）⇒ 呼叫；
 3. 既有：`handoff --ack` 原主人、park RESUME 成功（`park_cli.py:367`）。
+4. 觸發 1／2 的對象另含「armed park 標記指向且仍 live 的包」，**不問 `.sealed`**（RV-QW37）：park 只要求主控層通得過 finalize、不要求封存，而備援到點只看包是否 live；不記續跑的話，原主人還在做事時備援會另開一個視窗動同一棵工作樹。`resume` 處置列照實講記了沒：記不成且備援仍在 ⇒ 給 `park --cancel`；不得在沒寫 `.resumed` 時宣稱已記。
 效果：`.sealed` 刪除 ⇒ `wake_package` 回 None ⇒ 冷叫醒閘不再推（22:54 誤推消失）；`credential_ok` 失效 ⇒ 若仍在 `close`，Stop 依 §6.2 重新要求封存＋park（不留過期備援）。fork 新窗（§7.4）**不**記續跑（那是交棒）。FRESH 新窗的 `--ack` 與舊窗 `.resumed` 互搶：spawn 前已寫 `spawning` ⇒ 舊窗兩個觸發點都判已交棒、不寫 `.resumed`，互搶在結構上消失。
 
 ---

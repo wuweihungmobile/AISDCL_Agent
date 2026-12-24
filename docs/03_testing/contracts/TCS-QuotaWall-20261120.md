@@ -74,7 +74,7 @@
 ### 1.5 原主人自續跑（Q2、Q4，DES §8）
 | REQ | 內容 | DES | WP |
 |---|---|---|---|
-| REQ-QW-40 | `mark_resumed` 觸發點增：keepwarm／watch 判 `resume` 且本 sid 包 live＋已封存；UserPromptSubmit 判留原窗（`f4_resume_cheaper`／快取熱／`留：`）且本 sid 為原主人、未交棒。fork 新窗不記續跑 | §8 | Q2、Q4 |
+| REQ-QW-40 | `mark_resumed` 觸發點增：keepwarm／watch 判 `resume` 且本 sid 包 live＋已封存（或 armed park 標記指向且仍 live 的包，不問封存；沒記成不得宣稱已記）；UserPromptSubmit 判留原窗（`f4_resume_cheaper`／快取熱／`留：`）且本 sid 為原主人、未交棒。fork 新窗不記續跑 | §8 | Q2、Q4 |
 | REQ-QW-41 | 冷叫醒閘一致：`.resumed` 後不推；已封存＋只有 keepwarm 在跑不推；收尾流程不會產生「已封存＋在飛代理」 | §8、D-D | Q4 |
 | REQ-QW-42 | 交棒重判（S-13）：keepwarm／watch 每個叫醒時刻先 `seal.handed_over`；已交棒 ⇒ `KEEPWARM_VERDICT=handed_over`（rc 0、不計 pings、不呼叫 `mark_resumed`）；`seal._spawned` 認 `session_switch_spawning`（同 attempt 有失敗列者不算；r5：只在 `at` 起 `SPAWN_INTENT_TTL_SEC`〔90，≥ 兩個 spawn 等待常數＋30〕內有效，逾時且無成功列 ⇒ 不算）；§8 觸發 1／2 加「未交棒」 | §5.5、§7.4、§8、S-13 | Q1、Q2、Q4 |
 | REQ-QW-43 | 主載具憑證（S-18）：running keepwarm／watch shell ∧ holder 活、`wake_at` 未來、`mode∈{chain,single}` ⇒ ①半路停工判準不判（帶目標主載具＝事件源；`periodic` 照舊排除）；②「缺 park」推回（§6.2 閒置側、`none` 階段既有 `park.stop_verdict`）同一 (sid, 短窗視窗) 至多一次（r5：視窗身分 `same_window`＝讀數未降 ∧ 未過閂鎖 reset＋60 分；reset 觀測值漂移不算換窗），其後 `systemMessage`「備援缺席」、痕跡 `quotawall_backup_absent`；閂鎖讀寫失敗 ⇒ 視為未推；③競態寬限（r5）：holder 缺席但有 running 的本 sid keepwarm shell ⇒ 同一背景任務 id 只寬限一次 | §6.2、§6.4、S-18 | Q1、Q4 |

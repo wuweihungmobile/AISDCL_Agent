@@ -39,6 +39,8 @@ def _park_early(ctx: CaseContext, bad: list[str]) -> None:
     pkg = prep_pkg(ctx, sb, ctx_tokens=CTX_TOKENS, age_s=ANCHOR_AGE_S)
     tr = projects_dir() / slug_of(sb.root) / f"{sb.sid}.jsonl"
     ctx.grant_side_effects(sb, minutes=PARK_LEASE_MIN, window=False)
+    fin = sessionctl(sb, "handoff", "--finalize", str(pkg))  # E2E-QW-09 (d)：「沙盒交接包 finalize」＝封存（.sealed）
+    ctx.check(fin.returncode == 0 and pkg.with_suffix(".sealed").exists(), f"finalize rc={fin.returncode} {fin.stdout[-300:]} {fin.stderr[-300:]}")
     clock = _Clock()
     state = {"axes": (93.0, float(R1_S))}
     clock.fn = lambda _t: {"five_hour": (state["axes"][0], clock.reset_in(state["axes"][1]))}
@@ -80,6 +82,8 @@ def _park_early(ctx: CaseContext, bad: list[str]) -> None:
         bad.append(f"(d) keepwarm_early_reset 期望一列、實得 {len(early)}")
     if not pkg.with_suffix(".resumed").exists():
         bad.append("(d) 交接包 .resumed 應寫入")
+    if "交接包已記為續跑" not in second:  # 輸出的宣稱須與實際記錄一致
+        bad.append(f"(d) resume 處置列應講明已記為續跑：{second[-300:]!r}")
     with ctx.sched_section():
         fired = run([PY, str(sb.root / "tools" / "sessionctl.py"), "park", "--fire", "--job", label, "--session-id", sb.sid, "--pkg", str(pkg),
                      "--fire-at", mk["fire_at"], "--claude", str(exe)], cwd=sb.root, env=ctl_env(sb), timeout=300)
