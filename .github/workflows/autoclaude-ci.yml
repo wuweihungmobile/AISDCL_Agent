@@ -837,7 +837,10 @@ jobs:
   # SD_08 W5 T5-G7：perf baseline nightly job（ADR-SD08-003 §3）
   # CPU-bound only（dry_run / TokenHalt / decide_correction）；pgvector 場景延 perf machine（R-SD08-G-1）
   # 觸發：nightly schedule + 手動 workflow_dispatch
-  # SD_09 W0 B-09 解除（2026-05-20）：原非阻塞 continue-on-error: true 已移除；perf_regression_check.py 偵測 ≥ 15% 增量即 exit=1 硬性 fail
+  # 現況＝只出 advisory、不擋：.perf_baseline.toml 各段是 win32-local，本 job 是 linux-ci，
+  # perf_regression_check.py 對跨環境比對一律不計 block（DEF-200-298）。
+  # 未另鎖 linux-ci 基線的原因：同一場景跨 hosted runner 的絕對值相差 2 倍以上
+  # （2026-09-28～12-21 共 13 次實測），固定毫秒基線套 15% 門檻會約四成誤擋。
   perf-baseline-nightly:
     name: Perf Baseline (CPU-bound scenarios) - nightly
     runs-on: ubuntu-latest
