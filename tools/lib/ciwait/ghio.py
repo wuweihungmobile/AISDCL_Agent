@@ -26,12 +26,20 @@ Runner = Callable[[list[str]], tuple[int, str, str]]
 _STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?")
 
 
+#: 新版 gh（GitHub 託管機器）遇到含顏色控制碼的回應會拒絕輸出並點名這個旗標；舊版不認得它，
+#: 所以只在被點名時才帶（2026-12-25 看板首趟：失敗 log 讀不到，取證卡住）。
+ESCAPE_FLAG = "--allow-escape-sequences"
+
+
 def default_runner(argv: list[str]) -> tuple[int, str, str]:
     """真執行外部指令。argv 為 list、UTF-8 解碼、Windows 上不另開 console 視窗。"""
-    r = subprocess.run(
-        argv, capture_output=True, encoding="utf-8", errors="replace", shell=False,
-        timeout=CALL_TIMEOUT_SEC, check=False,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    for cmd in (argv, [*argv, ESCAPE_FLAG]):
+        r = subprocess.run(
+            cmd, capture_output=True, encoding="utf-8", errors="replace", shell=False,
+            timeout=CALL_TIMEOUT_SEC, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if r.returncode == 0 or ESCAPE_FLAG not in (r.stderr or "") or argv[:1] != ["gh"]:
+            break
     return r.returncode, r.stdout or "", r.stderr or ""
 
 

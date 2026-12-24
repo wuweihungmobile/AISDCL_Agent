@@ -211,7 +211,8 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_autopilot_merge_failure_evidence.py 208→162
 - test_ci_wait.py 815→817
 - test_ciwait_capacity.py 399→489
+- test_ciwait_evidence.py 381→396
 - test_model_roles.py 590→821
 - test_sessionctl_qv.py 1702→1853
 
-逐檔差合計 +592；淨額 221710→222302，全額歸主軌，名冊 R214 列 93198→93790。
+逐檔差合計 +607；淨額 221710→222317，全額歸主軌，名冊 R214 列 93198→93805。

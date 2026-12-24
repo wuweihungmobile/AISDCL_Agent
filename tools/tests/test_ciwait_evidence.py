@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 _TOOLS = Path(__file__).resolve().parents[1]
@@ -15,7 +17,7 @@ for _p in (str(_TOOLS), str(_TOOLS / "lib")):
         sys.path.append(_p)
 
 from lib import suite_shard  # noqa: E402
-from lib.ciwait import evidence  # noqa: E402
+from lib.ciwait import evidence, ghio  # noqa: E402
 from lib.ciwait.model import Evidence, ReadError, RunFact  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
@@ -136,6 +138,19 @@ class LogEvidenceTest(unittest.TestCase):
         runs = [fact(), fact(2)]
         keys = {evidence.collect(f, runs, None, run=gh).group for f in runs}
         self.assertEqual(len(keys), 2)
+
+    def test_a_log_with_colour_codes_is_fetched_again_with_the_flag_gh_names(self):
+        refuse = "the response contains terminal escape sequences; pass --allow-escape-sequences"
+        seen = []
+
+        def fake(cmd, **_kw):
+            seen.append(cmd)
+            ok = ghio.ESCAPE_FLAG in cmd
+            return subprocess.CompletedProcess(cmd, 0 if ok else 1, "log" if ok else "",
+                                               "" if ok else refuse)
+        with mock.patch.object(ghio.subprocess, "run", fake):
+            self.assertEqual(ghio.default_runner(["gh", "api", "x"]), (0, "log", ""))
+        self.assertEqual(len(seen), 2, "只在被 gh 點名時才重取一次")
 
     def test_external_service_error_is_its_own_category(self):
         gh = red_gh()
