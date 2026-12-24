@@ -90,11 +90,11 @@ if control.get("huge"):
     written = 0
     block = b"x" * 65536
     while True:
-        sys.stdout.buffer.write(block)
-        sys.stdout.buffer.flush()
-        written += len(block)
+        written += len(block)  # 先記帳再寫出：第一塊就可能超過上限，寫出後隨時會被殺
         with (ROOT / "fake_written.txt").open("a", encoding="utf-8") as mark:
             mark.write(str(written) + "\n")
+        sys.stdout.buffer.write(block)
+        sys.stdout.buffer.flush()
 if "raw_stdout" in control:
     sys.stdout.buffer.write(control["raw_stdout"].encode("utf-8"))
     sys.stdout.buffer.flush()
