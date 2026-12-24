@@ -11,7 +11,8 @@ from __future__ import annotations
 import re
 
 UNITTEST_HEADER = re.compile(r"^===== (?:FAIL|ERROR|UNEXPECTED SUCCESS): (\S+) =====$")
-PYTEST_SUMMARY = re.compile(r"^(?:FAILED|ERROR) (\S+)")
+#: `FAILED (failures=1)`／`FAILED (errors=2)` 是 unittest 的總結行，不是測試名。
+PYTEST_SUMMARY = re.compile(r"^(?:FAILED|ERROR) (?!\()(\S+)")
 #: Gradle（AgentConsole backend）：`<Class> > <method>() FAILED`。WHY：2026-12-17 63cb10b1 的
 #: agentconsole-ci 首跑紅於 `ResearchWatchSourceApiIT > AT_965_5_1_…() FAILED`，重跑轉綠；舊兩條
 #: regex 都抽不到它，偶發帳只能寫 unknown（OI-20261217-031；APD §21.14 ⑬）。

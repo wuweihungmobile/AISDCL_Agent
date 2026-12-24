@@ -203,6 +203,31 @@ def count_by_conclusion(run: Runner) -> dict[str, int]:
         return dict(zip(NONGREEN, pool.map(one, NONGREEN), strict=True))
 
 
+def recent_nongreen(run: Runner, since: datetime) -> list[RunFact]:
+    """`since` 之後建立的全部非綠（逐結論帶日期過濾；每個結論讀到的筆數要等於 GitHub 說的）。
+    守衛的即時清單：不經看板，所以看板漏了也看得到。過濾式清單上限 1000，超過＝讀不完整。"""
+    window = f"{since:%Y-%m-%d}..{datetime.now(UTC) + timedelta(days=1):%Y-%m-%d}"
+
+    def one(conclusion: str) -> list[RunFact]:
+        seen: dict[int, RunFact] = {}
+        for page in range(1, 11):
+            body = _api(f"{_RUNS}?status={conclusion}&created={window}&per_page={PER_PAGE}"
+                        f"&page={page}", run)
+            rows = body.get("workflow_runs")
+            if not isinstance(rows, list):
+                raise ReadError(f"{conclusion} 清單沒有 workflow_runs")
+            _merge(seen, [_fact(r) for r in rows])
+            if len(seen) >= _count(body):
+                return list(seen.values())
+            if not rows:
+                break
+        raise ReadError(f"{conclusion} 清單不完整：讀到 {len(seen)} 筆")
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        found = [f for rows in pool.map(one, NONGREEN) for f in rows]
+    return [f for f in found if f.created_at >= since and f.status == "completed"]
+
+
 def total_runs(run: Runner) -> int:
     return _count(_api(f"{_RUNS}?per_page=1", run))
 

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from enum import StrEnum
 
 NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
@@ -16,6 +16,16 @@ SELF_WORKFLOWS = frozenset({"ci-red-guard", "ci-red-relay"})
 E2E_PREFIX = "ci-e2e/"
 #: 紅燈探針 workflow：紅一律是刻意造的（含在 main 手動派的），不派修。
 E2E_WORKFLOW = "ci-e2e-probe"
+#: run 綠、裡面有 job 紅（job 層 `continue-on-error`）：GitHub 的結論是 success，看板用這個值列入。
+HIDDEN = "job_failure"
+#: 會把 job 紅藏進綠 run 的 workflow → 哪些事件才會跑到那支 job（空＝全部）。
+#: 鎖：test_ci_hidden_red_lock（對照各 workflow 檔的 job 層 `continue-on-error`）。
+HIDDEN_WORKFLOWS = {
+    "Mutation On-Change (token_guard)": (),
+    "PG E2E (Labeled PR)": (),
+    "macos-compat-ci": ("schedule", "workflow_dispatch"),
+    "windows-compat-ci": ("schedule", "workflow_dispatch"),
+}
 #: main 綠解不掉的群寫進理由、缺陷群 Issue 與派修任務書的同一句。
 ONLY_ROOTED = "main 綠不會自動解除，只收 rooted 判定"
 
@@ -34,6 +44,17 @@ class State(StrEnum):
 
 
 TERMINAL = frozenset({State.FIXED, State.ARCHIVED})
+
+
+class Excuse(StrEnum):
+    """非綠的合理理由（封閉；由證據推得，不收文字）。判定住 `gate.excuse`。"""
+    CAPACITY_RETRY = "capacity_retry"
+    EXTERNAL_RETRY = "external_retry"
+    FIXED = "fixed"
+    ROOTED = "rooted"
+    PREFLIGHT_CAUGHT = "preflight_caught"
+    NEVER_LANDED = "never_landed"
+    LEGACY = "legacy"
 
 
 @dataclass(frozen=True)
@@ -57,6 +78,7 @@ class FixProof:
     sha: str
     run_id: int
     jobs: tuple[str, ...]
+    tests: str = ""             # 原失敗測試：proven｜unproven（看不到名字）｜""＝沒有測試名
 
 
 @dataclass(frozen=True)
@@ -83,6 +105,7 @@ class Evidence:
     attempt: int = 0            # 本份證據取自哪個 attempt（0＝未記）
     verdict_fix: str = ""       # `rooted` 記下的修復提交
     verdict_at: str = ""        # `rooted` 的判定時刻
+    verdict_proof: str = ""     # `rooted` 驗過的測試證據（哪支綠 run、怎麼證明）
     covered: bool = False       # 已查明：建立於判定前且不含修復提交（才可封存）
     recurred: bool = False      # 根治判定後復發
     repeated: bool = False      # 同成因在 2 支以上從未進 main 的提交上出現
@@ -99,6 +122,8 @@ class Policy:
     backoff_minutes: tuple[int, ...] = (15, 30, 60, 120, 720)   # 末值重複使用
     reroute_after: int = 2
     macos_workflows: tuple[str, ...] = ("macos-compat-ci",)
+    #: 早於此刻的舊守護取消／略過與刻意探針算 `legacy`；之後的不算（機制已改，不該再有）
+    excuse_cutoff: datetime = datetime(2026, 12, 26, tzinfo=UTC)
     delete_ephemeral: bool = False   # 刪除 GitHub run 紀錄須掌舵者開啟（REQ-AP-CI-45）
 
 
@@ -142,3 +167,12 @@ class Board:
     notes: list[str] = field(default_factory=list)   # 缺陷群 Issue 操作失敗（下趟補做）
     tip_jobs: str = ""         # main 最新提交 job 層的略過／取消
     tip_key: str = ""          # 上面那行算自哪些 run（沒變就不重讀）
+    missed_since: str = ""     # 自何時起每趟都因暫時讀不到 GitHub 而沒更新完（成功一趟即清空）
+    missed_why: str = ""
+    hidden_seen: list[str] = field(default_factory=list)   # 已看過 job 層的綠 run（`id.attempt`）
+    hidden_pending: int = 0    # 還沒看過 job 層的綠 run 支數（>0＝不知道有沒有藏著的紅）
+
+
+def as_listed(fact: RunFact) -> RunFact:
+    """看板上的 `HIDDEN` 項換回 GitHub 清單上的結論（對帳與清單用）。"""
+    return replace(fact, conclusion="success") if fact.conclusion == HIDDEN else fact

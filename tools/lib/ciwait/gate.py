@@ -1,0 +1,333 @@
+"""非綠守衛的唯一判準：每一筆非綠都要有附證據的合理理由，否則擋（APD §21.12 十一；§9.13 (k)）。
+
+WHY：掌舵者 2026-12-24「全綠, 非綠的部分, 都要合理的理由! 請QA嚴密把守! ==> 用程式機械式守衛」。
+合入、推送（`autopilot push` 與 pre-push）、收工、雲端四關都呼叫這裡，不准各寫一份。界線：
+- `judge` 是純函式。母體＝GitHub 即時清單（看板漏了也看得到）＋看板上「run 綠、job 紅」的項。
+- 理由是封閉列舉 `model.Excuse`，由證據推得，不收文字：`bypassed`／`open`／「已知問題」都不算。
+- 沒有理由的，寬限 2 小時（首次匯入的歷史項 72 小時）；負責者是誰、有沒有立單都不影響。
+- 讀不到、看板過期、不可信、開關沒開 ⇒ rc 3「判不出」，**不是通過**。
+- 修紅不鎖死：提交帶 `CI-Fix: #<缺陷群 Issue>`，該群確實擋著、且紅掉的 job 在候選提交上全綠 ⇒ 放行。
+- 建立滿 30 天的只計數不擋（GitHub 已不准重跑）。
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from . import board as board_mod
+from . import classify, ghio, population, proof
+from .decide import MAX_RERUNS, SELF_WORKFLOWS
+from .evidence import REPO, jobs_of
+from .ghio import Runner, gh_read, parse_ts
+from .model import (
+    E2E_PREFIX,
+    E2E_WORKFLOW,
+    HIDDEN,
+    PREFLIGHT_PREFIX,
+    TERMINAL,
+    Board,
+    Excuse,
+    Item,
+    Policy,
+    ReadError,
+    RunFact,
+    State,
+)
+
+PASS, BLOCKED, UNKNOWN = 0, 1, 3
+GATES = ("merge", "push", "stop", "cloud")
+#: 看板多久沒更新就不能拿來判。
+STALE_HOURS = 6
+#: 重跑到點後多久還沒動＝理由失效；非綠變動後看板多久還沒跟上＝證據過期。
+RERUN_SLACK, BOARD_LAG = timedelta(hours=1), timedelta(minutes=30)
+#: 看板說在重跑、即時清單沒有的，至多逐支查幾筆。
+MAX_LOOKUPS = 20
+_TRAILER = re.compile(r"^CI-Fix:[ \t]*#(\d+)[ \t]*$", re.MULTILINE | re.IGNORECASE)
+_WORD = {PASS: "pass", BLOCKED: "blocked", UNKNOWN: "unknown"}
+
+
+@dataclass(frozen=True)
+class Block:
+    run: int
+    workflow: str
+    issue: int
+    missing: str
+
+
+@dataclass(frozen=True)
+class Verdict:
+    rc: int
+    at: str = "cloud"
+    nongreen: int = 0
+    grace: int = 0
+    old: int = 0
+    excused: tuple[tuple[int, str], ...] = ()
+    blocked: tuple[Block, ...] = ()
+    fixing: tuple[int, ...] = ()
+    reason: str = ""
+    notes: tuple[str, ...] = field(default=())
+
+    def line(self) -> str:
+        """各關共用的末行（key=value，以 key 取值）。"""
+        gaps = ",".join(f"{b.run}:{'_'.join(b.missing.split())}" for b in self.blocked)
+        out = (f"CI_RED_GATE={_WORD[self.rc]} at={self.at} nongreen={self.nongreen} "
+               f"excused={len(self.excused)} blocked={len(self.blocked)} grace={self.grace} "
+               f"missing={gaps or 'none'}")
+        if self.fixing:
+            out += f" fixing={','.join(f'#{n}' for n in self.fixing)}"
+        return out + (f" reason={'_'.join(self.reason.split())}" if self.reason else "")
+
+    def lines(self) -> list[str]:
+        """給人看的明細＋末行。"""
+        body = [f"❌ run {b.run}（{b.workflow}{f'，#{b.issue}' if b.issue else ''}）：{b.missing}"
+                for b in self.blocked]
+        if self.rc == UNKNOWN:
+            body.append(f"❌ 判不出（不算通過）：{self.reason}。{UNKNOWN_EXIT}")
+        elif self.rc == BLOCKED:
+            body.append(BLOCKED_EXIT)
+        return [*body, *self.notes, self.line()]
+
+
+BLOCKED_EXIT = ("出口：`python tools/ci_wait.py --board` 看逐筆；修紅的提交帶 `CI-Fix: #<Issue>`，"
+                "先讓紅掉的 job 在這個提交上跑綠（`ci-preflight/*` 預跑）就放行；"
+                "已修好的用 `--board-verdict <Issue> rooted --proof <提交>`。")
+UNKNOWN_EXIT = ("出口：確認 `gh auth status` 與網路；看板停擺就在本機跑 "
+                "`python tools/ci_wait.py --board-tick` 重建")
+
+
+# ---------------------------------------------------------------- 理由
+def _fresh(due: datetime | None, now: datetime) -> bool:
+    return due is not None and now <= due + RERUN_SLACK
+
+
+def _retrying(item: Item, now: datetime) -> tuple[Excuse | None, str]:
+    """等重跑的外部因素：綠才算結束，到點沒重跑就失效。"""
+    run, ev = item.run, item.evidence
+    if ev.category not in ("cloud-capacity", "external"):
+        return None, "重跑中但不是外部因素，結果出來前不算理由"
+    # 首跑的紅：期限是「守護看到之後就該重跑」，不是 GitHub 的 25 天
+    due = item.first_seen + RERUN_SLACK if run.attempt == 1 and item.action else item.due
+    if not _fresh(due, now):
+        return None, "外部因素但逾時沒有重跑"
+    if ev.category == "cloud-capacity":
+        return ((Excuse.CAPACITY_RETRY, "") if ev.capacity_streak > 0
+                else (None, "沒有領不到機器的證據"))
+    if run.attempt - 1 > MAX_RERUNS:
+        return None, f"外部錯誤已重跑 {run.attempt - 1} 次仍紅"
+    if not classify.EXTERNAL.search(ev.log_tail):
+        return None, "沒有外部服務的錯誤原文"
+    return Excuse.EXTERNAL_RETRY, ""
+
+
+def _legacy(item: Item, policy: Policy) -> bool:
+    run = item.run
+    if run.created_at >= policy.excuse_cutoff:
+        return False
+    old_guard = (run.workflow in SELF_WORKFLOWS and run.conclusion in ("cancelled", "skipped")
+                 and item.evidence.legacy_guard)
+    return old_guard or run.branch.startswith(E2E_PREFIX) or run.workflow == E2E_WORKFLOW
+
+
+def excuse(item: Item, now: datetime, policy: Policy | None = None) -> tuple[Excuse | None, str]:
+    """`(理由, 缺什麼)`；不在 `Excuse` 內的一律沒有理由。"""
+    run, ev, policy = item.run, item.evidence, policy or Policy()
+    if _legacy(item, policy):
+        return Excuse.LEGACY, ""
+    probe = run.branch.startswith(E2E_PREFIX) or run.workflow == E2E_WORKFLOW
+    if item.state is State.FIXED:
+        fix = ev.fix
+        good = fix and fix.sha and fix.run_id and set(ev.failed_jobs) <= set(fix.jobs)
+        return (Excuse.FIXED, "") if good else (None, "標已修好但沒有完整的修復證明")
+    if item.state is State.ARCHIVED:
+        if ev.verdict == "rooted" and ev.covered:
+            good = ev.verdict_fix and ev.verdict_at and ev.verdict_proof
+            return (Excuse.ROOTED, "") if good else (None, "根治判定沒有測試證據")
+        if ev.never_landed and ev.issue and not probe:
+            return (Excuse.PREFLIGHT_CAUGHT if run.branch.startswith(PREFLIGHT_PREFIX)
+                    else Excuse.NEVER_LANDED), ""
+        return None, "封存但沒有證據"
+    if item.state is State.RERUN:
+        return _retrying(item, now)
+    if not ev.collected:
+        return None, "還沒取證"
+    if item.state is State.BLOCKED:
+        return None, f"等人處置：{item.reason}"
+    if ev.verdict in ("bypassed", "open"):
+        return None, f"判定 {ev.verdict} 不是理由，尚未修好"
+    return None, "尚未修好，沒有修復證明"
+
+
+# ---------------------------------------------------------------- 判準
+def _unknown(board: Board | None, now: datetime) -> str:
+    if board is None:
+        return "看板不存在（上線開關沒開，或守護沒跑過）"
+    if not board.trust.ok:
+        return f"看板自報不可信：{board.trust.reason}"
+    limit = timedelta(hours=STALE_HOURS)
+    if now - board.generated_at > limit:
+        hours = (now - board.generated_at).total_seconds() / 3600
+        return f"看板 {hours:.1f} 小時沒更新（守護可能停擺）"
+    missed = parse_ts(board.missed_since) if board.missed_since else None
+    if missed and now - missed > limit:
+        return f"守護自 {board.missed_since} 起連續讀寫 GitHub 失敗：{board.missed_why}"
+    if board.hidden_pending:
+        return f"還有 {board.hidden_pending} 支綠 run 沒查過裡面有沒有紅 job"
+    return ""
+
+
+def judge(live: list[RunFact], board: Board | None, now: datetime, *,
+          fixing: tuple[int, ...] = (), at: str = "cloud",
+          policy: Policy | None = None) -> Verdict:
+    """`live`＝GitHub 即時非綠（與還在重跑的）；`board`＝逐筆證據；`fixing`＝已驗過「紅掉的 job 在
+    候選提交上全綠」的缺陷群 Issue。"""
+    if why := _unknown(board, now):
+        return Verdict(UNKNOWN, at, reason=why, nongreen=len(live))
+    policy = policy or Policy()
+    items = {i.run.id: i for i in board.items}
+    seen = {f.id: f for f in live}
+    seen |= {i.run.id: i.run for i in board.items if i.run.conclusion == HIDDEN}
+    floor = now - timedelta(days=policy.rerun_window_days)
+    window = [f for f in seen.values() if f.created_at >= floor]
+    grace, excused, blocked = 0, [], []
+    for fact in sorted(window, key=lambda f: f.id):
+        item = items.get(fact.id)
+        if item is None:
+            deadline, why = fact.updated_at + timedelta(hours=policy.triage_hours), "看板沒列到"
+            issue = 0
+        else:
+            behind = item.run.attempt != fact.attempt
+            got, why = excuse(item, now, policy)
+            if behind and now - fact.updated_at > BOARD_LAG:
+                got, why = None, "看板的證據是舊的那一次執行"
+            if got:
+                excused.append((fact.id, got.value))
+                continue
+            deadline = item.term_due if item.backlog else item.triage_due
+            issue = item.evidence.issue
+        if now <= deadline:
+            grace += 1
+        else:
+            blocked.append(Block(fact.id, fact.workflow, issue, why))
+    used = tuple(sorted({b.issue for b in blocked if b.issue and b.issue in fixing}))
+    return Verdict(BLOCKED if blocked and not used else PASS, at, nongreen=len(window), grace=grace,
+                   old=len(seen) - len(window), excused=tuple(excused), blocked=tuple(blocked),
+                   fixing=used)
+
+
+# ---------------------------------------------------------------- 取料
+def live_reds(board: Board, run: Runner, now: datetime) -> list[RunFact]:
+    """30 天內的即時非綠；看板說沒結束、即時清單卻沒有的逐支查，還在重跑的也算進來。"""
+    floor = now - timedelta(days=Policy().rerun_window_days)
+    live = {f.id: f for f in population.recent_nongreen(run, floor)}
+    gone = [i.run for i in board.items if i.state not in TERMINAL and i.run.conclusion != HIDDEN
+            and i.run.created_at >= floor and i.run.id not in live]
+    for n, old in enumerate(sorted(gone, key=lambda f: -f.id)):
+        fact = population.one_run(old.id, run) if n < MAX_LOOKUPS else old
+        if fact is not None and not (fact.status == "completed" and fact.conclusion == "success"):
+            live[old.id] = fact
+    return list(live.values())
+
+
+def _git(root: Path, *args: str) -> str:
+    """git 輸出；失敗回空字串。"""
+    try:
+        got = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=60, check=False,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return got.stdout.strip() if got.returncode == 0 else ""
+
+
+def claims(root: Path, base: str, tip: str) -> tuple[int, ...]:
+    """`base..tip` 的提交訊息裡 `CI-Fix: #<Issue>` 的編號；git 失敗回空（＝不放行）。"""
+    text = _git(root, "log", "--format=%B%n", f"{base}..{tip}")
+    return tuple(sorted({int(n) for n in _TRAILER.findall(text)}))
+
+def _open_members(board: Board, issue: int, blocked: tuple[Block, ...]) -> list[Item]:
+    ids = {b.run for b in blocked if b.issue == issue}
+    return [i for i in board.items if i.run.id in ids]
+
+
+def tip_problem(members: list[Item], tip: str, run: Runner) -> str:
+    """這一群紅掉的 job 在 `tip` 上是不是全綠（且原失敗測試沒被刪掉或略過）；空字串＝是。"""
+    files: dict[str, list[Item]] = {}
+    for m in members:
+        files.setdefault(m.run.path.split("@")[0].rsplit("/", 1)[-1], []).append(m)
+    for file, group in sorted(files.items()):
+        needed = {j for m in group for j in m.evidence.failed_jobs}
+        if not needed:
+            return f"{file} 的紅沒有 job 名，無法對照"
+        body = gh_read(["gh", "api", f"{REPO}/actions/workflows/{file}/runs"
+                        f"?head_sha={tip}&per_page=30"], run)
+        rows = body.get("workflow_runs") if isinstance(body, dict) else None
+        if not isinstance(rows, list):
+            raise ReadError(f"{file} 在候選提交上的 run 清單形狀不對")
+        jobs = [j for f in map(population._fact, rows) if f.sha == tip  # noqa: SLF001
+                for j in jobs_of(f.id, f.attempt, run) if j.get("conclusion") == "success"]
+        short = sorted(needed - {str(j.get("name")) for j in jobs})
+        if short:
+            return f"{file} 在 {tip[:12]} 上還沒有綠的：{'、'.join(short)}"
+        names = tuple(sorted({t for m in group for t in m.evidence.failed_tests}))
+        got = proof.check(names, group[0].run.sha, tip,
+                          [j for j in jobs if str(j.get("name")) in needed], run=run)
+        if got.word in (proof.GONE, proof.SKIPPED):
+            return f"原失敗測試不算修好：{got.why}"
+    return ""
+
+
+def fix_workflows(board: Board, issues: tuple[int, ...]) -> list[str]:
+    """修紅的提交預跑時必須跑到的 workflow 檔名（合入管線用）。"""
+    return sorted({i.run.path.split("@")[0].rsplit("/", 1)[-1] for i in board.items
+                   if i.evidence.issue in issues and i.state not in TERMINAL})
+
+
+def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, base: str = "",
+             tip: str = "", need_green: bool = True, loaded: Board | None = None) -> Verdict:
+    """讀看板（`loaded`＝呼叫端剛讀過的那份）與即時清單再判。`need_green=False`＝合入開頭：只看修紅宣告有沒有對到擋著的群
+    （job 綠不綠等預跑完再驗一次）。"""
+    try:
+        board = loaded or board_mod.load(run)
+        if why := _unknown(board, now):
+            return Verdict(UNKNOWN, at, reason=why)
+        live = live_reds(board, run, now)
+        got = judge(live, board, now, at=at)
+        if got.rc != BLOCKED or not (root and base and tip):
+            return got
+        proven, notes = [], []
+        for issue in claims(root, base, tip):
+            members = _open_members(board, issue, got.blocked)
+            why = "它不在擋著的清單裡" if not members else (
+                tip_problem(members, tip, run) if need_green else "")
+            if why:
+                notes.append(f"CI-Fix #{issue} 不成立：{why}")
+            else:
+                proven.append(issue)
+        return replace(judge(live, board, now, fixing=tuple(proven), at=at), notes=tuple(notes))
+    except ReadError as exc:
+        return Verdict(UNKNOWN, at, reason=f"讀不到 GitHub：{' '.join(str(exc).split())[:200]}")
+
+
+def enforce(at: str, *, root: Path, tip: str = "", base: str = "", need_green: bool = True,
+            run: Runner | None = None, now: datetime | None = None,
+            say: Callable[[str], object] = print) -> int:
+    """各關的一行呼叫：印明細與末行，回 rc（0 才可以往下走）。`tip` 給了就認它的 `CI-Fix`；
+    `base` 預設 `origin/main`。任何沒想到的例外也算判不出，不放行。"""
+    try:
+        sha = _git(root, "rev-parse", "--verify", "-q", f"{tip}^{{commit}}") if tip else ""
+        if tip and not sha:
+            got = Verdict(UNKNOWN, at, reason=f"候選提交解析不到：{tip}")
+        else:
+            got = evaluate(at, run=run or ghio.default_runner, root=root, tip=sha,
+                           now=now or datetime.now().astimezone(), need_green=need_green,
+                           base=base or _git(root, "rev-parse", "--verify", "-q", "origin/main"))
+    except Exception as exc:  # noqa: BLE001 — 守衛自己壞掉＝判不出，不得變成放行
+        got = Verdict(UNKNOWN, at, reason=f"判準出錯：{type(exc).__name__} {exc}"[:200])
+    for text in got.lines():
+        say(text)
+    return got.rc

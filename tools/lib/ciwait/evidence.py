@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from lib.failure_patterns import extract_failed_tests
 
-from . import capacity, classify, failures
+from . import capacity, classify, failures, proof
 from .decide import SELF_WORKFLOWS
 from .ghio import GhError, Runner, gh_read, jobs_path, log_lines, parse_ts
 from .model import Evidence, FixProof, Policy, ReadError, RunFact
@@ -42,6 +42,9 @@ _CODE_EVENTS = ("push", "pull_request", "pull_request_target")
 #: job／step 超過上限的 annotation 字樣（GitHub 實文：`…exceeded the maximum execution time of
 #: 20m0s`、`The action 'x' has timed out after 5 minutes.`）。
 TIMEOUT_PATTERNS = ("exceeded the maximum execution time", "has timed out after")
+#: 有人（或本機制）按取消的 annotation 字樣（實文 `The run was canceled by @<帳號>.`）：時間再像也
+#: 不是沒機器。
+CANCELLED_BY = "canceled by @"
 #: 「舊提交重跑仍紅」不代表缺陷的測試（模組名；住這一處）。WHY：它們拿現在時刻或目前總量比
 #: 提交當時的落款——覆蓋表／文件基線新鮮度、skip 天花板——舊提交放久了必紅，後代提交已重填。
 TIME_GATE_TESTS = ("test_doc_loc_baseline_freshness", "test_realverify_coverage_freshness",
@@ -141,7 +144,9 @@ def _category(fact: RunFact, runs: list[RunFact], jobs: list[dict],
     if fact.conclusion == "cancelled" and not hard and _superseded(fact, runs):
         return "superseded"
     if found:
-        return "cloud-capacity"
+        by_hand = any(CANCELLED_BY in m.lower() for j in jobs if j.get("conclusion") == "cancelled"
+                      for m in capacity.annotations(j, run))
+        return "cancelled" if by_hand else "cloud-capacity"
     if read:
         if classify.is_external(read):
             return "external"
@@ -203,9 +208,9 @@ def _compare(base: str, head: str, run: Runner) -> str | None:
 
 
 def _fix(fact: RunFact, needed: set[str], any_event: bool, runs: list[RunFact], seen: str,
-         run: Runner) -> tuple[FixProof | None, str]:
+         run: Runner, tests: tuple[str, ...] = ()) -> tuple[FixProof | None, str]:
     """(修復證明, 查到哪)。比過且不算數的綠記進水位，下一趟只看更新的；任何一步讀不到，
-    水位停在它之前。"""
+    水位停在它之前。原失敗測試在那支綠 run 已經不見或被略過 ⇒ 不算修好（`proof`）。"""
     if not needed:  # 沒有 job 可比＝永遠沒有證明；水位照推，不讓它每趟都重查
         greens = _greens(fact, runs, any_event)
         return None, greens[-1].updated_at.isoformat() if greens else seen
@@ -227,12 +232,16 @@ def _fix(fact: RunFact, needed: set[str], any_event: bool, runs: list[RunFact], 
                 break
             checked += 1
             try:
-                jobs = jobs_of(green.id, green.attempt, run)
+                jobs = [j for j in jobs_of(green.id, green.attempt, run)
+                        if j.get("conclusion") == "success" and str(j.get("name")) in needed]
+                ran = (proof.check(tests, fact.sha, green.sha, jobs, run=run)
+                       if needed <= {str(j.get("name")) for j in jobs} else None)
             except ReadError:
                 gap = True
                 continue
-            if needed <= {str(j.get("name")) for j in jobs if j.get("conclusion") == "success"}:
-                return FixProof(sha=green.sha, run_id=green.id, jobs=tuple(sorted(needed))), seen
+            if ran and ran.word not in (proof.GONE, proof.SKIPPED):
+                return FixProof(sha=green.sha, run_id=green.id, jobs=tuple(sorted(needed)),
+                                tests=ran.word), seen
         gap = gap or descendant[green.sha] is None
         if not gap:
             seen = green.updated_at.isoformat()
@@ -269,7 +278,8 @@ def _old_guard(sha: str, run: Runner) -> bool:
 def refresh(fact: RunFact, runs: list[RunFact], ev: Evidence, *, run: Runner) -> Evidence:
     """只重查修復證明（成因、log、群不變）。"""
     needed = {str(j.get("name")) for j in _bad_jobs(fact, jobs_of(fact.id, fact.attempt, run))}
-    fix, seen = _fix(fact, needed, ev.category == "cloud-capacity", runs, ev.seen_green, run)
+    fix, seen = _fix(fact, needed, ev.category == "cloud-capacity", runs, ev.seen_green, run,
+                     ev.failed_tests)
     return _time_gate(fact, replace(ev, fix=fix, seen_green=seen))
 
 
@@ -314,7 +324,7 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     category = _category(fact, runs, jobs, read, bool(hard), timeout, run)
     tests = tuple(sorted({t for j in read for t in j.failed_tests}))
     fix, seen = _fix(fact, {str(j.get("name")) for j in bad}, category == "cloud-capacity",
-                     runs, "", run)
+                     runs, "", run, tests or (prior.failed_tests if prior and expired else ()))
     ev = Evidence(
         collected=True, category=category, attempt=fact.attempt,
         legacy_guard=fact.workflow in SELF_WORKFLOWS and _old_guard(fact.sha, run),

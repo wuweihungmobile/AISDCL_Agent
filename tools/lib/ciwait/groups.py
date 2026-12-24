@@ -16,19 +16,13 @@ import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from . import board, population
-from .evidence import (
-    GUARD_JOB,
-    GUARD_WORKFLOW,
-    MAX_GREEN_CHECKS,
-    PROOF_EVENTS,
-    REPO,
-    SIGNAL_DAYS,
-    jobs_of,
-)
+from . import board
+from .evidence import SIGNAL_DAYS
 from .ghio import Runner, gh_read, gh_write, parse_ts
 from .model import ONLY_ROOTED, TERMINAL, Item, ReadError, State
 from .quota import throttled
+from .rooted import compare as _compare
+from .rooted import fix_problem, rooted_record
 
 ISSUE_LABEL, VERDICT_PREFIX = "ci-defect", "verdict:"
 #: 多個判定標籤並存時取最保守者。
@@ -36,6 +30,8 @@ VERDICTS = ("open", "bypassed", "rooted")
 ISSUE_LIMIT = 1000
 #: 一趟至多新開幾張（GitHub 次級速率限制）；其餘下一趟續開。
 MAX_NEW_ISSUES = 20
+#: 判定說明至少幾個字（標點不算）；「。」不是說明。
+MIN_PROOF_CHARS = 4
 #: 群標記只認**內文第一行**：後面的內文含外來 log。
 _MARK = re.compile(r"\A\s*<!-- ci-group:([0-9a-f]{16}) -->[ \t\r]*(?=\n|\Z)")
 
@@ -131,18 +127,6 @@ def _describe(members: list[Item]) -> list[str]:
             "", "log 尾段：", "```", tail, "```"]
 
 
-_SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
-#: `rooted` 的判定紀錄：內文**第二行**。外來文字一律刪 `<>`，偽造不出來。
-_ROOTED = re.compile(r"\A[^\n]*\n<!-- ci-rooted:([0-9a-f]{40}) (\S+) -->")
-
-
-def rooted_record(body: object) -> tuple[str, datetime] | None:
-    """`(修復提交, 判定時刻)`；沒有紀錄＝`rooted` 標籤不生效。"""
-    hit = _ROOTED.match(str(body).replace("\r\n", "\n"))
-    at = parse_ts(hit.group(2)) if hit else None
-    return (hit.group(1), at) if at else None
-
-
 def _record_body(body: object, record: str) -> str:
     """把第二行的判定紀錄換成 `record`（空字串＝撤掉）。"""
     lines = str(body).replace("\r\n", "\n").split("\n")
@@ -171,13 +155,6 @@ def _revoke(issue: dict, why: str, run: Runner, problems: list[str] | None) -> N
             f"根治判定撤銷：{why}。照新紅處理。"], f"#{number} 留言", run, problems)
 
 
-def _compare(base: str, head: str, run: Runner) -> str:
-    body = gh_read(["gh", "api", f"{REPO}/compare/{base}...{head}?per_page=1"], run)
-    if not isinstance(body, dict) or not body.get("status"):
-        raise ReadError("compare 回應缺 status")
-    return str(body["status"])
-
-
 def _against(item: Item, fix: str, at: datetime, run: Runner) -> tuple[bool, bool]:
     """`(可封存, 復發)`：判定後建立、或含修復提交＝復發；查不到＝兩者皆否（留著等）。"""
     if item.run.created_at >= at:
@@ -191,10 +168,10 @@ def _against(item: Item, fix: str, at: datetime, run: Runner) -> tuple[bool, boo
     return status in ("behind", "diverged"), False
 
 
-def _apply_rooted(items: list[Item], live: list[int], record: tuple[str, datetime],
+def _apply_rooted(items: list[Item], live: list[int], record: tuple[str, datetime, str],
                   run: Runner) -> bool:
     """把 `rooted` 紀錄套到未終態成員（就地更新證據）；回「有復發」。"""
-    fix, at = record
+    fix, at, proof = record
     stamp = at.isoformat()
     marks: dict[int, tuple[bool, bool]] = {}
     for n in live:
@@ -204,6 +181,7 @@ def _apply_rooted(items: list[Item], live: list[int], record: tuple[str, datetim
     again = any(recurred for _covered, recurred in marks.values())
     for n, (covered, recurred) in marks.items():
         ev = replace(items[n].evidence, verdict_fix=fix, verdict_at=stamp,
+                     verdict_proof=proof,
                      covered=covered and not again,
                      recurred=recurred or (items[n].evidence.recurred and not covered))
         items[n] = replace(items[n], evidence=ev,
@@ -211,58 +189,17 @@ def _apply_rooted(items: list[Item], live: list[int], record: tuple[str, datetim
     return again
 
 
-def _green_problem(fix: str, members: list[Item], run: Runner) -> str:
-    """`rooted` 要有綠：修復提交（或其後代）在 main 上、同 job 跑綠，且晚於群內每一支紅。"""
-    newest = max(m.run.created_at for m in members)
-    files: dict[str, set[str]] = {}
-    for m in members:
-        renamed = m.evidence.legacy_guard and m.run.workflow == GUARD_WORKFLOW
-        files.setdefault(m.run.path.split("@")[0].rsplit("/", 1)[-1],
-                         set()).update({GUARD_JOB} if renamed else m.evidence.failed_jobs)
-    for file, needed in files.items():
-        query = "branch=main&status=success&per_page=100"
-        body = gh_read(["gh", "api", f"{REPO}/actions/workflows/{file}/runs?{query}"], run)
-        rows = body.get("workflow_runs") if isinstance(body, dict) else None
-        if not isinstance(rows, list):
-            raise ReadError(f"{file} 的綠清單形狀不對")
-        greens = [g for g in map(population._fact, rows)  # noqa: SLF001
-                  if g.event in PROOF_EVENTS and g.created_at > newest]
-        greens.sort(key=lambda g: g.updated_at, reverse=True)
-        if not any(_compare(fix, g.sha, run) in ("ahead", "identical")
-                   and needed <= {str(j.get("name")) for j in jobs_of(g.id, g.attempt, run)
-                                  if j.get("conclusion") == "success"}
-                   for g in greens[:MAX_GREEN_CHECKS]):
-            return (f"no-green-proof：{file} 在群內最新的紅之後，沒有含 {fix[:12]} 且同 job "
-                    "跑綠的 main run（群內有更新的紅，或修復還沒驗到）")
-    return ""
-
-
-def _fix_problem(proof: str, members: list[Item], run: Runner) -> tuple[str, str]:
-    """`rooted` 的證明 → `(拒絕原因, 修復提交全 SHA)`。"""
-    hit = _SHA.search(proof)
-    if not hit:
-        return "rooted 須指出 main 上的修復提交（--proof 含提交 SHA）", ""
-    body = gh_read(["gh", "api", f"{REPO}/commits/{hit.group(0)}"], run)
-    sha = str(body.get("sha") or "") if isinstance(body, dict) else ""
-    if not sha:
-        raise ReadError("提交查詢缺 sha")
-    if _compare("main", sha, run) not in ("behind", "identical"):
-        return f"not-on-main：{sha[:12]} 不在 main 上", ""
-    for red_sha in sorted({m.run.sha for m in members}):
-        if _compare(sha, red_sha, run) in ("ahead", "identical"):
-            return f"紅提交 {red_sha[:12]} 本來就含有 {sha[:12]}，它修不了這個紅", ""
-    return (_green_problem(sha, members, run) if members else ""), sha
-
-
 def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
                 run: Runner, now: datetime | None = None) -> tuple[int, str]:
     """歷史缺陷群的人工判定：掛 `verdict:` 標籤並留證明。`members`＝看板上該群未終態成員。
-    `rooted` 另在內文記下修復提交與判定時刻。rc 0 已寫｜1 拒絕（沒寫）｜3 讀寫失敗。"""
+    `rooted` 另在內文記下修復提交、判定時刻與測試證據。`bypassed`／`open` 只是紀錄，**不是非綠的
+    合理理由**（`gate` 照擋）。rc 0 已寫｜1 拒絕（沒寫）｜3 讀寫失敗。"""
     def out(rc: int, word: str) -> tuple[int, str]:
         return rc, f"CI_VERDICT={word} issue={issue} verdict={board.safe_text(verdict, 20)}"
 
-    if verdict not in VERDICTS or not proof.strip():
-        return out(1, "refused reason=判定限 rooted／bypassed／open 且 --proof 不得空白")
+    if verdict not in VERDICTS or len(re.findall(r"\w", proof)) < MIN_PROOF_CHARS:
+        return out(1, "refused reason=判定限 rooted／bypassed／open，且 --proof 要寫得出內容"
+                      f"（至少 {MIN_PROOF_CHARS} 個字，標點不算）")
     record = ""
     try:
         rc, raw, _err = run(["gh", "issue", "view", str(issue), "--json", "state,labels,body"])
@@ -273,11 +210,11 @@ def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
         if ISSUE_LABEL not in names:
             return out(1, f"refused reason=不是缺陷群 Issue（缺 {ISSUE_LABEL} 標籤）")
         if verdict == "rooted":
-            why, sha = _fix_problem(proof, members, run)
+            why, sha, tests = fix_problem(proof, members, run)
             if why:
                 return out(1, f"refused reason={why}")
             stamp = (now or datetime.now(UTC)).isoformat(timespec="seconds")
-            record = f"<!-- ci-rooted:{sha} {stamp} -->"
+            record = f"<!-- ci-rooted:{sha} {stamp} {tests} -->"
     except (ReadError, OSError, subprocess.SubprocessError, ValueError, KeyError,
             TypeError, AttributeError) as exc:
         return out(3, f"failed reason={' '.join(str(exc).split())[:160]}")
@@ -297,7 +234,8 @@ def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
         return out(3, "failed reason=寫入被拒")
     if verdict == "rooted" and not members:  # 沒有非綠成員（偶發群）：看板不會替它關
         gh_write(["gh", "issue", "close", str(issue)], run)
-    return out(0, "ok")
+    return out(0, "ok") if verdict == "rooted" else (
+        0, f"{out(0, 'ok')[1]} excuse=no（只留紀錄；這群紅仍算沒有理由，合入／推送／收工照擋）")
 
 
 def sync_groups(items: list[Item], *, run: Runner, dry_run: bool,

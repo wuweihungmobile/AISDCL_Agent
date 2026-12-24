@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -19,7 +18,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import actuate, decide, population, repair
+from . import actuate, gate, localfacts, population, repair, stopgate
 from . import board as board_mod
 from .backlog import (  # noqa: F401 — SCOPE／source_of 是本模組對外座標
     BY,
@@ -29,46 +28,26 @@ from .backlog import (  # noqa: F401 — SCOPE／source_of 是本模組對外座
     _sync_backlog,
     source_of,
 )
+from .gate import STALE_HOURS
 from .ghio import Runner, parse_ts
-from .model import TERMINAL, Board, Item, ReadError, RunFact
+from .model import HIDDEN, TERMINAL, Board, Item, ReadError, RunFact
+from .stopgate import (  # noqa: F401 — 收工關住 `stopgate`；舊名是 hook／watch／測試的對外座標
+    CACHE_FILE,
+    CACHE_FRESH_MIN,
+    GATE_FILE,
+    REWAKE_MIN,
+    SPAWN_GAP_MIN,
+    STALE_HEAD,
+    gate_reason,
+    stop_gate,
+)
 
-CACHE_FILE, MARK_FILE, LOG_FILE = "ci_board_cache.json", "ci_board.spawned", "ci_board_check.log"
-STALE_HOURS = 6
-CACHE_FRESH_MIN = 60
-#: 存在＝本機讀到過看板（守護開過）；快取缺席或壞掉時靠它分辨「從沒開過」。
-SEEN_FILE = "ci_board_seen.json"
-STALE_HEAD = "看板快取"
-SPAWN_GAP_MIN = 10
 #: 看板清單時間之後的非綠超過這麼久還沒入板＝守護停擺（觸發到寫完一趟含取證在此之內）。
 UNLISTED_GRACE_MIN = 30
-WOKE_FILE, REWAKE_MIN = "ci_board_woke.json", 120
-#: 收工閘自己的紀錄：過期寬限從何時算起、哪個「讀不到」原因何時推過。
-GATE_FILE = "ci_board_gate.json"
 _TOOLS = Path(__file__).resolve().parents[2]
-# ---------------------------------------------------------------- 快取
-def _trace_dir() -> Path:
-    import endurance_env  # noqa: PLC0415 — tools/lib 由套件 __init__ 補進 sys.path
-    return endurance_env.trace_dir()
-
-
-def _read_json(name: str) -> dict:
-    try:
-        body = json.loads((_trace_dir() / name).read_text(encoding="utf-8"))
-    except (OSError, ValueError, ImportError):
-        return {}
-    return body if isinstance(body, dict) else {}
-
-
-def _write_cache(**fields: object) -> None:
-    """只覆寫有給的鍵：這次讀不到看板時，上一份清單那一行原樣保留。"""
-    body = {**_read_json(CACHE_FILE), **fields}
-    try:
-        (_trace_dir() / CACHE_FILE).write_text(json.dumps(body, ensure_ascii=False),
-                                               encoding="utf-8", newline="\n")
-        if fields.get("generated_at"):
-            (_trace_dir() / SEEN_FILE).write_text("{\"seen\": true}", encoding="utf-8")
-    except (OSError, ImportError) as exc:
-        print(f"看板快取寫不進去：{exc}", file=sys.stderr)
+WOKE_FILE = "ci_board_woke.json"
+#: 收工推回與簡報至多列幾筆。
+SHOWN = 5
 
 
 # ---------------------------------------------------------------- 獨立對帳
@@ -79,10 +58,10 @@ def _diff(board: Board, run: Runner) -> tuple[list[int], list[int], int, list[Ru
     live = {f.id: f for f in runs}
     nongreen = {f.id for f in population.nongreen(runs)}
     cutoff = board.generated_at
-    have = {i.run.id for i in board.items}
+    have = {i.run.id for i in board.items if i.run.conclusion != HIDDEN}
     missing = [i for i in sorted(nongreen - have) if live[i].updated_at <= cutoff]
-    extra = [i.run.id for i in board.items
-             if i.run.status == "completed" and i.run.id not in nongreen
+    extra = [i.run.id for i in board.items if i.run.conclusion != HIDDEN
+             and i.run.status == "completed" and i.run.id not in nongreen
              and (i.run.id not in live or live[i.run.id].updated_at <= cutoff)]
     unlisted = [live[i] for i in sorted(nongreen - have) if live[i].updated_at > cutoff]
     return missing, sorted(extra), sum(1 for f in runs if f.updated_at > cutoff), unlisted
@@ -90,7 +69,8 @@ def _diff(board: Board, run: Runner) -> tuple[list[int], list[int], int, list[Ru
 
 def _sample(board: Board, run: Runner) -> tuple[list[int], list[int]]:
     """最新 `population.HEAD_PAGES` 頁逐 id 比對（計數相等時也做：同結論一多一少看不出來）。"""
-    have = {i.run.id for i in board.items if i.run.status == "completed"}
+    have = {i.run.id for i in board.items if i.run.status == "completed"
+            and i.run.conclusion != HIDDEN}
     missing, extra = [], []
     for number in range(1, population.HEAD_PAGES + 1):
         for fact in population._page(number, run)[1]:  # noqa: SLF001 — 同套件的單頁讀取
@@ -111,7 +91,9 @@ def _compare(board: Board, run: Runner, now: datetime) -> tuple[int, str]:
     if not board.trust.ok:
         return 3, f"CI_BOARD_CHECK=unknown reason=看板自報不可信：{board.trust.reason}"
     counts = population.count_by_conclusion(run)
-    listed = Counter(i.run.conclusion for i in board.items if i.run.status == "completed")
+    # 「run 綠、job 紅」在 GitHub 的計數是 success，由看板逐支查 job，這裡不比
+    listed = Counter(i.run.conclusion for i in board.items if i.run.status == "completed"
+                     and i.run.conclusion != HIDDEN)
     bad = [f"{k}:看板{listed[k]}/GitHub{counts.get(k, 0)}"
            for k in sorted(set(listed) | set(counts)) if listed[k] != counts.get(k, 0)]
     age = (now - board.generated_at).total_seconds() / 3600
@@ -140,7 +122,7 @@ def _compare(board: Board, run: Runner, now: datetime) -> tuple[int, str]:
 
 
 def check(run: Runner, now: datetime) -> tuple[int, str]:
-    """rc 0 一致｜1 不一致或看板過期｜3 讀不到／不可信。結果寫快取。"""
+    """rc 0 一致｜1 不一致或看板過期｜3 讀不到／不可信。對帳與守衛判決（`gate.judge`）都寫快取。"""
     board = None
     try:
         board = board_mod.load(run)
@@ -154,14 +136,22 @@ def check(run: Runner, now: datetime) -> tuple[int, str]:
     if board is not None:
         try:
             seen["blocked"] = board_mod.blocked_issues(run)
-        except ReadError as exc:  # 讀不到保留上一份清單（_write_cache 只覆寫有給的鍵）
+        except ReadError as exc:  # 讀不到保留上一份清單（write_cache 只覆寫有給的鍵）
             print(f"BLOCKED 標籤讀不到：{exc}", file=sys.stderr)
         board = board_mod.apply_blocked(board, list(seen.get("blocked") or []))
-        late = [i for i in board.items if _gate_item(i, now)]
         seen |= {"summary": board_mod.summary_line(board, now),
-                "generated_at": board.generated_at.isoformat(), "master_overdue": len(late),
-                "master_ids": [i.run.id for i in late[:5]]}
-    _write_cache(at=now.timestamp(), rc=rc, check=line, **seen)
+                 "generated_at": board.generated_at.isoformat()}
+    got = gate.evaluate("stop", run=run, now=now, loaded=board)
+    work = [f"run {b.run}（{b.workflow}，{f'#{b.issue}' if b.issue else '未立單'}）沒有合理理由："
+            f"{b.missing}" for b in got.blocked[:SHOWN]]
+    if len(got.blocked) > SHOWN:
+        work.append(f"另有 {len(got.blocked) - SHOWN} 筆沒有理由的非綠")
+    if got.rc == gate.UNKNOWN:  # 這次判不出：上次還擋著的不能因此消失
+        last = stopgate.read_json(CACHE_FILE).get("red_gate")
+        work = list(last.get("work") or []) if isinstance(last, dict) else []
+    facts = localfacts.collect(_TOOLS.parent, now) if stopgate.may_spawn() else []
+    stopgate.write_cache(at=now.timestamp(), rc=rc, check=line, facts=facts, red_gate={
+        "rc": got.rc, "reason": got.reason, "line": got.line(), "work": work}, **seen)
     return rc, line
 
 
@@ -247,48 +237,7 @@ def rate_line(run: Runner, now: datetime, days: int = 14) -> tuple[int, str]:
     return 0, line
 
 
-def _gate_item(item: Item, now: datetime) -> bool:
-    """擋主控收工的項：歷史積壓由分批取證消化，不算。"""
-    return item.owner == "master" and not item.backlog and decide.overdue(item, now)
-
-
 # ---------------------------------------------------------------- 簡報與完成閘
-def _may_spawn() -> bool:
-    """測試（痕跡目錄被覆寫）與 CI 不得背景打真 GitHub。"""
-    return not (os.environ.get("AUTOSDD_TRACE_DIR") or os.environ.get("GITHUB_ACTIONS"))
-
-
-def _number(value: object) -> float:
-    """快取欄位壞掉一律當 0（缺席），不讓型別錯誤被 hook 的 fail-open 吞掉。"""
-    return value if isinstance(value, int | float) else 0
-
-
-def _guard_seen(cache: dict) -> bool:
-    return bool(cache.get("generated_at") or _read_json(SEEN_FILE))
-
-
-def _refresh(now: float) -> str:
-    """背景起一支對帳；回這次刷新的下落（給閘的那一行用）。"""
-    if not _may_spawn():
-        return "本環境不背景查詢"
-    if now - _number(_read_json(MARK_FILE).get("at")) < SPAWN_GAP_MIN * 60:
-        return "背景查詢已派出、尚未回來"
-    flags = {"start_new_session": True} if os.name != "nt" else {
-        "creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
-    try:
-        trace = _trace_dir()
-        (trace / MARK_FILE).write_text(json.dumps({"at": now}), encoding="utf-8")
-        with (trace / LOG_FILE).open("w", encoding="utf-8") as log:
-            subprocess.Popen([sys.executable, str(_TOOLS / "ci_wait.py"), "--board-check"],
-                             cwd=str(_TOOLS.parent), stdin=subprocess.DEVNULL, stdout=log,
-                             stderr=subprocess.STDOUT, env={**os.environ, "PYTHONUTF8": "1"},
-                             **flags)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        print(f"看板背景查詢起不來：{exc}", file=sys.stderr)
-        return f"背景查詢起不來：{type(exc).__name__}"
-    return "已派背景查詢"
-
-
 def is_real_session(transcript: str | None, env: dict[str, str] | None = None) -> bool:
     """逐字稿在 Claude projects 目錄下，且不在測試圍籬／CI／痕跡覆寫之中（沙盒不得打真 GitHub）。"""
     env = dict(os.environ if env is None else env)
@@ -305,10 +254,10 @@ def is_real_session(transcript: str | None, env: dict[str, str] | None = None) -
 def brief_line(*, now: float | None = None) -> str:
     """開窗簡報：與 CLI 同一行 `CI_BOARD=…`，過期／讀不到／對帳不符附在後面。"""
     now = time.time() if now is None else now
-    cache = _read_json(CACHE_FILE)
-    age_min = (now - _number(cache.get("at"))) / 60
+    cache = stopgate.read_json(CACHE_FILE)
+    age_min = (now - stopgate.number(cache.get("at"))) / 60
     if age_min > CACHE_FRESH_MIN:
-        _refresh(now)
+        stopgate.refresh(now)
     line = cache.get("summary")
     if not line:
         why = cache.get("check") or "尚無本機快取（背景查詢中）"
@@ -330,77 +279,6 @@ def brief_line(*, now: float | None = None) -> str:
     return "；".join([x for x in (banner, line, *notes) if x])
 
 
-def _cache_state(now: float, fresh_min: float) -> tuple[dict, str]:
-    """`(快取, 不能用的原因)`；原因空字串＝欄位完好且夠新。"""
-    cache = _read_json(CACHE_FILE)
-    at = _number(cache.get("at"))
-    if not (at and isinstance(cache.get("rc"), int)
-            and isinstance(cache.get("master_overdue", 0), int)
-            and isinstance(cache.get("master_ids", []), list)):
-        return cache, "缺席或壞掉"
-    if now - at > fresh_min * 60:
-        return cache, f"過期（上次對帳 {datetime.fromtimestamp(at):%m-%d %H:%M}）"
-    return cache, ""
-
-
-def _refresh_pending(cache: dict, now: float) -> bool:
-    """過期但上次對帳正常：自第一次發現起 `SPAWN_GAP_MIN` 分內等背景刷新回來。"""
-    state, at = _read_json(GATE_FILE), _number(cache.get("at"))
-    if state.get("stale_at") != at:
-        _write_gate(state, stale_at=at, since=now)
-        return True
-    return now - _number(state.get("since")) < SPAWN_GAP_MIN * 60
-
-
-def _write_gate(state: dict, **fields: object) -> None:
-    try:
-        (_trace_dir() / GATE_FILE).write_text(json.dumps({**state, **fields}, ensure_ascii=False),
-                                              encoding="utf-8", newline="\n")
-    except (OSError, ImportError) as exc:
-        print(f"看板收工閘紀錄寫不進去：{exc}", file=sys.stderr)
-
-
-def _told_lately(reason: str, now: float) -> bool:
-    """同一個「判不出」原因 `REWAKE_MIN` 分內推過＝True；沒有就記下這一次。"""
-    state, key = _read_json(GATE_FILE), re.sub(r"\d+", "#", reason)
-    if state.get("told") == key and now - _number(state.get("told_at")) < REWAKE_MIN * 60:
-        return True
-    _write_gate(state, told=key, told_at=now)
-    return False
-
-
-def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN, *, remember: bool = True) -> str:
-    """Stop 閘（不讀 GitHub）：對帳不符、主控名下逾期每次都推回；看板讀不到或快取不能用也推回，
-    但過期而上次正常者先等背景刷新、同一個讀不到的原因一段時間只推一次（`remember=False`＝只問
-    現況、不佔掉那一次）。守護從沒開過（本機沒讀到過看板）不擋（開窗簡報照樣說讀不到）。"""
-    cache, unusable = _cache_state(now, fresh_min)
-    unsure, work, why = [], [], ""
-    if unusable:
-        how = _refresh(now)
-        if not _guard_seen(cache):
-            return ""
-        if unusable == "缺席或壞掉":
-            cache = {}
-        else:
-            healthy = cache.get("rc") == 0 and not cache.get("master_overdue")
-            if healthy and "起不來" not in how and _refresh_pending(cache, now):
-                return ""
-            why = str(cache.get("check")) if cache.get("rc") == 3 else "過期刷不回來"
-        unsure.append(f"{STALE_HEAD}{unusable}，現在判不出有沒有新的無主紅（{how}）")
-    elif cache["rc"] == 3 and _guard_seen(cache):
-        why = str(cache.get("check"))
-        unsure.append(f"看板讀不到或不可信：{why}")
-    if cache.get("rc") == 1:
-        work.append(f"看板與 GitHub 獨立對帳不符：{cache.get('check')}")
-    if late := cache.get("master_overdue"):
-        ids = "、".join(map(str, cache.get("master_ids") or []))
-        work.append(f"主控名下有 {late} 筆 CI 非綠逾期（run {ids}）")
-    if not work and (not unsure or (why and remember and _told_lately(why, now))):
-        return ""
-    body = "\n".join(f"- {x}" for x in (*unsure, *work))
-    return (f"🔴 CI 非綠看板：\n{body}\n出口：`python tools/ci_wait.py --board` 看逐筆；"
-            "歸群判定或派修後 `python tools/ci_wait.py --board-check` 重判。")
-
 class BoardProbe:
     """`sessionctl watch` 的 `ci_red` 事件源：看板閘文字（只讀快取；過期由 `brief_line` 背景刷新）。
     同一段文字叫醒後 `REWAKE_MIN` 分內不再叫。"""
@@ -419,7 +297,7 @@ class BoardProbe:
                 return None
         else:
             self.stale_since = None
-        last = _read_json(WOKE_FILE)
+        last = stopgate.read_json(WOKE_FILE)
         if not text or (last.get("text") == text and now - float(last.get("at") or 0)
                         < REWAKE_MIN * 60):
             return None
@@ -429,7 +307,7 @@ class BoardProbe:
     def settle(self) -> None:
         """watch 真的以 `ci_red` 叫醒時才記下（別的事件搶先時下一輪仍會判到）。"""
         try:
-            (_trace_dir() / WOKE_FILE).write_text(
+            (stopgate.trace_dir() / WOKE_FILE).write_text(
                 json.dumps({"text": self.pending, "at": time.time()}, ensure_ascii=False),
                 encoding="utf-8", newline="\n")
         except (OSError, ImportError) as exc:
@@ -447,7 +325,7 @@ def dispatch(board: Board, *, root: Path, run: Runner, now: datetime,
     opened, live = _sync_backlog(board, root, run, now, errors)
     if deps is None:
         deps = repair.default_deps(root)
-        if not _may_spawn():  # 測試／CI：預設接縫不得起真的無人代理
+        if not stopgate.may_spawn():  # 測試／CI：預設接縫不得起真的無人代理
             deps.claude = lambda: None
 
     def hide_from_backlog(issue: int, until: datetime) -> None:

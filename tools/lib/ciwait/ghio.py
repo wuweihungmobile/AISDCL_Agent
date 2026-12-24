@@ -50,6 +50,19 @@ def parse_ts(value: object) -> datetime | None:
         return None
 
 
+#: 等一下就可能好的讀寫失敗（伺服器錯、網路斷、逾時）。401／403／404／422 是真失敗，不在內；速率
+#: 限制另由 `quota.throttled` 處理。
+_TRANSIENT = re.compile(
+    r"HTTP 5\d\d|HTTP 429|timed? ?-?out|TimeoutExpired|connection (?:reset|refused|closed)"
+    r"|could not resolve|no such host|error connecting|network is unreachable|unexpected EOF"
+    r"|temporary failure", re.IGNORECASE)
+
+
+def transient(text: object) -> bool:
+    """這個錯誤原文是不是暫時讀不到 GitHub。"""
+    return bool(_TRANSIENT.search(str(text)))
+
+
 class GhError(ReadError):
     """gh 回非 0 或起不來；`err` 留原文供判「不存在」「非快進」。"""
 

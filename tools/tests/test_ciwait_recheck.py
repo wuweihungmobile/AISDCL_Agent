@@ -100,7 +100,8 @@ class World(Hub):
         """走正式出口下 rooted（記下修復提交與判定時刻）。"""
         issue = self.defects()[0]["number"]
         members = B.defect_groups(B.load(self).items).get(str(issue), [])
-        rc, line = actuate.set_verdict(issue, "rooted", fix, members=members, run=self, now=when)
+        rc, line = actuate.set_verdict(issue, "rooted", f"{fix} step=step", members=members,
+                                       run=self, now=when)
         assert rc == 0, line
 
 
@@ -852,7 +853,7 @@ class TestThirdReviewMutants(unittest.TestCase):
         go(hub)
         members = list(items(hub).values())
         again = groups._apply_rooted(  # noqa: SLF001
-            members, [0, 1], ("c" * 40, at(-2)), hub)
+            members, [0, 1], ("c" * 40, at(-2), "run:1/tests:1"), hub)
         self.assertTrue(again)
         self.assertEqual([m.evidence.covered for m in members], [False, False])
 

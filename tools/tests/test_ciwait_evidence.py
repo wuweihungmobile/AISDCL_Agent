@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import subprocess
 import sys
@@ -52,6 +53,7 @@ class Gh:
         self.compare: dict[tuple[str, str], str] = {}
         self.tips: dict[str, str] = {}
         self.annotations: dict[int, list[dict]] = {}
+        self.files: dict[tuple[str, str], str] = {}   # (路徑, 提交) → 原始碼
         self.fail: str = ""
         self.calls: list[list[str]] = []
 
@@ -83,6 +85,11 @@ class Gh:
         if path.startswith("branches/"):
             sha = self.tips.get(path[len("branches/"):], "")
             return 0, json.dumps({"commit": {"sha": sha}}), ""
+        if path.startswith("contents/"):
+            text = self.files.get((path[len("contents/"):], url.query.removeprefix("ref=")))
+            if text is None:
+                return 1, "", "gh: Not Found (HTTP 404)"
+            return 0, json.dumps({"content": base64.b64encode(text.encode()).decode()}), ""
         if path.startswith("check-runs/"):
             return 0, json.dumps(self.annotations.get(int(parts[1]), [])), ""
         return 1, "", f"unexpected {path}"

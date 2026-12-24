@@ -176,11 +176,49 @@ class TestTick(unittest.TestCase):
         hub = Hub(row(1))
         go(hub)
         hub.broken = {"actions/runs?"}
-        rc, lines = go(hub, now=NOW + timedelta(hours=1))
+        later = NOW + timedelta(hours=1)
+        rc, lines = go(hub, now=later)
         state = B.load(hub)
-        self.assertEqual(rc, 3)
-        self.assertEqual((state.trust.ok, state.generated_at, len(state.items)), (False, NOW, 1))
-        self.assertTrue(lines[-1].startswith("CI_BOARD=unknown "), lines[-1])
+        self.assertEqual(rc, 0, "暫時讀不到不讓守護自己變紅")
+        self.assertEqual((state.generated_at, len(state.items)), (NOW, 1), "清單與時間不動")
+        self.assertEqual(state.missed_since, later.isoformat(timespec="seconds"))
+        self.assertIn("missed_since=", lines[-1])
+        card = next(i for i in hub.issues if i["title"] == B.TITLE)
+        self.assertIn("本趟沒更新", card["body"])
+        rc, _lines = go(hub, now=NOW + timedelta(hours=4))
+        self.assertEqual(rc, 3, "連續超過期限就不是暫時")
+        hub.broken = set()
+        rc, lines = go(hub, now=NOW + timedelta(hours=5))
+        self.assertEqual((rc, B.load(hub).missed_since), (0, ""), lines)
+
+    def test_a_real_read_failure_still_reddens_the_guard(self):
+        """憑證失效（401）不是暫時：照樣 rc 3，不得藏成綠。"""
+        class Denied(Hub):
+            denied = False
+
+            def _rest(self, argv):
+                if self.denied and any("actions/runs?" in a for a in argv):
+                    return 1, "", "gh: Bad credentials (HTTP 401)"
+                return super()._rest(argv)
+
+        hub = Denied(row(1))
+        go(hub)
+        hub.denied = True
+        rc, lines = go(hub, now=NOW + timedelta(hours=1))
+        self.assertEqual((rc, B.load(hub).trust.ok), (3, False), lines)
+
+    def test_a_transient_issue_write_is_noted_not_red(self):
+        class Flaky(Hub):
+            def __call__(self, argv):
+                if argv[1:3] == ["issue", "create"] and "ci-defect" in argv:
+                    return 1, "", "HTTP 502: Bad Gateway"
+                return super().__call__(argv)
+
+        hub = Flaky(row(1, attempt=2))
+        rc, lines = go(hub)
+        self.assertEqual(rc, 0, lines)
+        self.assertTrue(B.load(hub).missed_since)
+        self.assertEqual(go(hub, now=NOW + timedelta(hours=3))[0], 3, "連續太久照樣紅")
 
     def test_budget_counts_calls_and_never_keeps_half_evidence(self):
         hub = Hub(*(row(n, age_h=900 + n) for n in range(1, 30)))

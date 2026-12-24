@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from . import actuate, evidence, population, quota
 from .ghio import parse_ts
-from .model import TERMINAL, Board, ReadError, RunFact, State, Trust
+from .model import TERMINAL, Board, ReadError, RunFact, State, Trust, as_listed
 from .quota import Meter
 
 #: 全量讀清單至少一天一次；清單總數比上一版少超過這個比例＝不可信。
@@ -33,7 +33,8 @@ def _vanished(old: Board, runs: list[RunFact], meter: Meter) -> tuple[str, list[
     if not runs:
         return "清單是空的", []
     listed = {r.id for r in runs}
-    gone = sorted((i.run for i in old.items if i.run.id not in listed), key=lambda r: r.id)
+    gone = sorted((as_listed(i.run) for i in old.items if i.run.id not in listed),
+                  key=lambda r: r.id)
     size = min(GONE_CHECKS, len(gone))
     picked = {n * len(gone) // size for n in range(size)}
     for n in sorted(picked):
@@ -51,8 +52,9 @@ def read(old: Board | None, meter: Meter, now: datetime,
     try:
         got, partial = None, False
         last = parse_ts(full_at) if full_at else None
-        if old and old.trust.ok and old.items and last and now - last < FULL_EVERY:
-            known = [i.run for i in old.items]
+        if (old and old.trust.ok and old.items and last and now - last < FULL_EVERY
+                and not old.hidden_pending):  # 還有綠 run 沒查過 job 層：近頁看不到它們
+            known = [as_listed(i.run) for i in old.items]
             waiting = [i.run.created_at for i in old.items
                        if i.state not in TERMINAL and not i.evidence.collected]
             reread = set(old.in_flight) | set(old.sent) | {

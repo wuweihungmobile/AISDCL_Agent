@@ -112,7 +112,11 @@ def from_json(text: str) -> Board:
             total=int(raw.get("total", 0)), full_at=str(raw.get("full_at", "")),
             proof_at=str(raw.get("proof_at", "")),
             sent=list(raw.get("sent", [])), notes=list(raw.get("notes", [])),
-            tip_jobs=str(raw.get("tip_jobs", "")), tip_key=str(raw.get("tip_key", "")))
+            tip_jobs=str(raw.get("tip_jobs", "")), tip_key=str(raw.get("tip_key", "")),
+            missed_since=str(raw.get("missed_since", "")),
+            missed_why=str(raw.get("missed_why", "")),
+            hidden_seen=list(raw.get("hidden_seen", [])),
+            hidden_pending=int(raw.get("hidden_pending", 0)))
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ReadError(f"board.json 讀不懂：{type(exc).__name__} {str(exc)[:160]}") from exc
 
@@ -234,7 +238,8 @@ def dispatchable(members: list[Item], now: datetime) -> bool:
 
 def rooted_only_text(issue: int | str = "ISSUE") -> str:
     return (f"本群{ONLY_ROOTED}：修復在 main 上且之後有 main 綠，再由主控下 `python "
-            f"tools/ci_wait.py --board-verdict {issue} rooted --proof 提交SHA`。")
+            f"tools/ci_wait.py --board-verdict {issue} rooted --proof 提交SHA`（綠 log 看不到原失敗"
+            "測試時另加 run=綠run、test=替代測試或 step=失敗步驟）。")
 
 
 def rooted_only_note(members: list[Item]) -> str:
@@ -306,6 +311,8 @@ def summary_line(board: Board, now: datetime) -> str:
     line = (f"CI_BOARD={'ok' if board.trust.ok else 'unknown'} {body} "
             f"oldest={old.run.id if old else 'none'} "
             f"at={board.generated_at.isoformat(timespec='seconds')}")
+    if board.missed_since:
+        line += f" missed_since={board.missed_since}"
     if not board.trust.ok:
         line += f" reason={' '.join(board.trust.reason.split()) or '未述明'}"
     return line
@@ -355,7 +362,8 @@ def _verdict_section(board: Board, now: datetime, limit: int = 100) -> list[str]
         rows.append(f"- …另有 {len(waiting) - limit} 群")
     return [f"### 待判定的歷史群（{len(waiting)}）", "",
             "判定：`python tools/ci_wait.py --board-verdict ISSUE rooted|bypassed|open "
-            "--proof 提交或說明`（rooted 須指出 main 上的修復提交）。判定前不派修。", "",
+            "--proof 提交或說明`（rooted 須指出 main 上的修復提交，且原失敗測試要"
+            "證明得出跑過並通過；bypassed／open 不算理由，守衛照擋）。判定前不派修。", "",
             *rows, ""]
 
 
@@ -374,6 +382,11 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
     if board.notes:
         head.append("> ⚠️ 缺陷群 Issue 操作失敗（下一趟補做）："
                     f"{safe_text('；'.join(board.notes), 800)}\n")
+    if board.missed_since:
+        head.append(f"> ⚠️ **本趟沒更新**：自 {safe_text(board.missed_since)} 起暫時讀寫不到 GitHub"
+                    f"（{safe_text(board.missed_why, 200)}）\n")
+    if board.hidden_pending:
+        head.append(f"> ⚠️ 還有 {board.hidden_pending} 支綠 run 沒查過裡面有沒有紅 job\n")
     if board.rebuilt_at:
         head.append(f"> ⚠️ 看板分支曾經不見，重建於 {safe_text(board.rebuilt_at)}（期限自此重算）\n")
     if not board.trust.ok:

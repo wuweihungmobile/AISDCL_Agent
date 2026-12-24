@@ -23,8 +23,8 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from . import actuate, board, decide, evidence, listing, population, quota, settle
-from .ghio import Runner, parse_ts
+from . import actuate, board, decide, evidence, hidden, listing, population, quota, settle
+from .ghio import Runner, parse_ts, transient
 from .model import (
     TERMINAL,
     Board,
@@ -45,6 +45,8 @@ SIGNAL_RESERVE = 100
 EVIDENCE_WALL_SEC, CHECKPOINT_EVERY = 20 * 60, 50
 #: 重跑被拒後同一趟改挑下一筆的回合數。
 EXECUTE_ROUNDS = 3
+#: 連續這麼久都因暫時讀不到 GitHub 而沒更新完，就不再當暫時：守護自己變紅。
+MISS_LIMIT = timedelta(hours=2)
 #: 這一趟失敗時多久後仍要回看（接力鏈不得因一次失敗中斷）。
 FAILED_RECHECK_SEC = 1800
 
@@ -122,8 +124,8 @@ def _judge(fact: RunFact, ev: Evidence, old: Item | None, now: datetime, backlog
     return item
 
 
-def _resolved(old: Board, runs: list[RunFact], now: datetime) -> list[dict]:
-    """離開母體者：轉綠記 `green`；清單上已不存在記 `deleted`。"""
+def _resolved(old: Board, runs: list[RunFact], now: datetime, still: set[int]) -> list[dict]:
+    """離開母體者：轉綠記 `green`；清單上已不存在記 `deleted`。`still`＝run 綠但仍有 job 紅的。"""
     live = {r.id: r for r in runs}
     out = list(old.resolved)
     known = {(r["id"], r["how"]) for r in out}
@@ -131,7 +133,8 @@ def _resolved(old: Board, runs: list[RunFact], now: datetime) -> list[dict]:
         fact = live.get(item.run.id)
         if fact is None:
             how, attempt = "deleted", item.run.attempt
-        elif fact.status == "completed" and fact.conclusion == "success":
+        elif (fact.status == "completed" and fact.conclusion == "success"
+              and fact.id not in still):
             how, attempt = "green", fact.attempt
         else:
             continue
@@ -200,7 +203,12 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         say(f"清單不可信：{meter.hold}；不更新看板（若真的刪了紀錄，刪 {board.BRANCH} 分支重建）")
     if not trust.ok:
         kept = old or Board(generated_at=now, trust=trust, items=[])
-        return replace(kept, trust=trust, rebuilt_at=rebuilt_at), []
+        why = ""
+        if not meter.hold and transient(trust.reason):
+            why = f"清單讀不到：{trust.reason}"[:200]
+            if old and old.trust.ok:  # 上一份照舊可信；時間不動，滿 `gate.STALE_HOURS` 守衛就判不出
+                trust = old.trust
+        return replace(kept, trust=trust, rebuilt_at=rebuilt_at, missed_why=why), []
     #: 首趟（沒有看板，或之前只寫過不可信的空看板）匯入的紅，除了「目前仍紅」者都是歷史積壓。
     first = not rebuilt_at and (old is None or blank)
     stale = now - timedelta(days=Policy().rerun_window_days)
@@ -215,7 +223,6 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
                 and not evidence._greens(fact, runs, False))  # noqa: SLF001
 
     signals = old.signals if old else []
-    resolved = _resolved(old, runs, now) if old else []
 
     def build(got: dict[int, Evidence], failed: dict[int, str], sig: list[dict]) -> Board:
         items = []
@@ -229,7 +236,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         return Board(generated_at=now, trust=trust, items=items, in_flight=in_flight,
                      resolved=resolved, signals=sig, rebuilt_at=rebuilt_at,
                      quiet_flaky=old.quiet_flaky if old else 0, total=total, full_at=full_at,
-                     proof_at=proof_at)
+                     proof_at=proof_at, hidden_seen=looked, hidden_pending=unlooked)
 
     def checkpoint(got: dict[int, Evidence]) -> None:
         """取證途中先存：守護被砍掉也不白做。清單時間沿用上一份（不讓下一趟以為已經做完）。"""
@@ -250,6 +257,9 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     limit = _evidence_limit(meter, budget + meter.aside, reserve)
     meter.limit = limit  # job 層那一行先讀：呼叫很少，排在取證後面就永遠輪不到
     tip = listing.tip_jobs(old, runs, meter)
+    masked, looked, unlooked = hidden.scan(runs, prior, old.hidden_seen if old else [], meter, now)
+    facts += masked
+    resolved = _resolved(old, runs, now, {f.id for f in masked}) if old else []
     meter.exhausted = False
     meter.deadline = deadline  # 牆鐘只管取證；母體與對帳一定讀完
     meter.limit = limit - min(SIGNAL_RESERVE, max(0, limit - meter.calls) // 5)
@@ -257,7 +267,9 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
                            held_below)
     spent, meter.limit, meter.exhausted = meter.exhausted, limit, False
     unread: list[str] = []
-    signals = evidence.signals(runs, signals, run=meter, now=now, failed=unread)
+    red_inside = {f.id for f in masked}
+    signals = evidence.signals([r for r in runs if r.id not in red_inside], signals, run=meter,
+                               now=now, failed=unread)
     if unread:
         say(f"偶發信號 {len(unread)} 筆這趟讀不到（下趟再讀）：{unread[0][:200]}")
     meter.limit, meter.deadline, meter.exhausted = None, None, spent or meter.exhausted
@@ -268,7 +280,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
 
 
 def _rerun(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run: bool,
-           say: Callable[[str], None]) -> tuple[int, int]:
+           say: Callable[[str], None], misses: list[str]) -> tuple[int, int]:
     """重跑／改派。被 GitHub 拒絕的記次數與原因、同一趟換下一筆。回 (已試幾支, 首次被拒幾支)。"""
     self_id = int(os.environ.get("GITHUB_RUN_ID") or 0)
     tried: set[int] = set()
@@ -291,7 +303,10 @@ def _rerun(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_r
             why = errors.get(item.run.id)
             if why:
                 times = item.evidence.rerun_errors + 1
-                fresh_rejects += times == 1
+                if transient(why):
+                    misses.append(f"run {item.run.id} 重跑沒發出去：{why}")
+                else:
+                    fresh_rejects += times == 1
                 state.items[index] = replace(
                     item, reason=f"重跑被拒 {times} 次：{why}",
                     evidence=replace(item.evidence, rerun_errors=times, last_error=why))
@@ -301,8 +316,9 @@ def _rerun(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_r
 
 
 def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run: bool,
-         say: Callable[[str], None]) -> tuple[bool, int]:
-    """缺陷群、偶發、重跑（就地更新 `state.items`）。回 (全部成功, 已試重跑數)；首次被拒算失敗。"""
+         say: Callable[[str], None], misses: list[str]) -> tuple[bool, int]:
+    """缺陷群、偶發、重跑（就地更新 `state.items`）。回 (全部成功, 已試重跑數)；首次被拒算失敗。
+    暫時讀寫不到 GitHub 的記進 `misses`，不算失敗（下一趟補做；連續太久由 `tick` 判紅）。"""
     ok = True
     problems: list[str] = []
     settle.retire_unlanded(state.items, meter, now, say)  # 先封存，缺陷群同一趟就能收掉
@@ -317,8 +333,11 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
         state.quiet_flaky = len(quiet)
     except ReadError as exc:
         say(f"缺陷群同步失敗：{exc}")
-        ok = False
-    tried, rejected = _rerun(state, runs, meter, now, dry_run, say)
+        if transient(exc):
+            misses.append(f"缺陷群同步失敗：{exc}")
+        else:
+            ok = False
+    tried, rejected = _rerun(state, runs, meter, now, dry_run, say, misses)
     if dry_run:
         wanted = {i.evidence.group for i in state.items
                   if i.action == "open_group" and i.evidence.group}
@@ -326,7 +345,24 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
     state.notes = problems
     for line in problems:
         say(line)
-    return ok and not rejected and not problems, tried
+    misses += [p for p in problems if transient(p)]
+    return ok and not rejected and all(transient(p) for p in problems), tried
+
+def _mark_missed(state: Board, old: Board | None, misses: list[str], now: datetime) -> bool:
+    """把「這趟沒更新完」記在看板上（沒有就清空）；回是否已連續超過 `MISS_LIMIT`。"""
+    state.missed_why = misses[0][:200] if misses else ""
+    state.missed_since = ((old.missed_since if old else "") or now.isoformat(timespec="seconds")
+                          ) if misses else ""
+    since = parse_ts(state.missed_since) if misses else None
+    return since is not None and now - since > MISS_LIMIT
+
+
+def _save_quietly(state: Board, meter: Meter, say: Callable[[str], None]) -> None:
+    try:
+        board.save(state, meter)
+    except ReadError as exc:
+        say(f"看板補記失敗：{exc}")
+
 
 def _next_wait(state: Board, tried: int, now: datetime) -> int | None:
     """下一次該回來看的秒數；None＝沒有要等的。本趟發過動作或有在途 run ⇒ 至多 15 分。"""
@@ -371,10 +407,11 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
         except ReadError as exc:
             if meter.hit:
                 return _defer(meter, now, dry_run, say, left, 0)
-            say(f"CI_BOARD=unknown reason=看板讀不到：{' '.join(str(exc).split())}")
+            say(f"CI_BOARD=unknown reason=看板讀不到：{' '.join(str(exc).split())}"
+                "（本趟沒更新）")
             if not dry_run:
                 _output(next_wait_sec=FAILED_RECHECK_SEC)
-            return 3
+            return 0 if transient(exc) else 3
         finished = parse_ts(trigger_at) if trigger_at else None
         if old and old.trust.ok and finished and old.generated_at > finished:
             say(f"看板已涵蓋觸發事件（{trigger_at}），本趟不重算")
@@ -385,10 +422,12 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
             return _defer(meter, now, dry_run, say, left, need)
         state, runs = compute(old, meter, now, budget, say, dry_run=dry_run,
                               deadline=started + EVIDENCE_WALL_SEC)
-        ok = state.trust.ok
-        if ok:
-            ok, sent = _act(state, runs, meter, now, dry_run, say)
+        misses: list[str] = [state.missed_why] if state.missed_why else []
+        ok = state.trust.ok or bool(misses)
+        if state.trust.ok and not misses:
+            ok, sent = _act(state, runs, meter, now, dry_run, say, misses)
             tried += sent
+        overdue = _mark_missed(state, old, misses, now)
         if meter.hold:
             say(board.summary_line(state, now))
             return 3
@@ -400,9 +439,19 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
             saved = board.save(state, meter)
         except ReadError as exc:
             say(f"看板寫入失敗：{exc}")
+            if transient(exc):  # 沒寫進去＝看板時間不動，守衛會看到它過期
+                break
             saved, retry = False, True
         if saved:
-            ok = board.sync_issue(state, run=meter, now=now, warn=say) and ok
+            heard: list[str] = []
+            if not board.sync_issue(state, run=meter, now=now, warn=heard.append):
+                if heard and all(map(transient, heard)):
+                    overdue = _mark_missed(state, old, [*misses, *heard], now)
+                    _save_quietly(state, meter, say)
+                else:
+                    ok = False
+            for line in heard:
+                say(line)
             break
         if retry:
             ok = False
@@ -411,8 +460,13 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
     wait = _next_wait(state, tried, now) if state.trust.ok else None
     if meter.hit:  # 額度擋下的部分下一趟補做：不算失敗，睡到重置
         say("API 額度擋下了部分呼叫：本趟做到哪算哪，重置後補做")
-        ok = state.trust.ok and not state.notes
-    if not (ok and state.trust.ok):
+        ok = state.trust.ok and all(map(transient, state.notes))
+    if state.missed_why:
+        say(f"本趟沒更新完（暫時讀寫不到 GitHub，自 {state.missed_since} 起）：{state.missed_why}")
+    if overdue:
+        say(f"已連續超過 {MISS_LIMIT.total_seconds() / 3600:.0f} 小時，不再當暫時")
+        ok = False
+    if not (ok and state.trust.ok) or state.missed_why:
         wait = min(wait or FAILED_RECHECK_SEC, FAILED_RECHECK_SEC)
     if meter.hit or meter.exhausted:  # 沒別的待辦也要接力，否則剩下的取證沒人叫
         wait = max(wait or 0, quota.wait_for_reset(meter, now, FAILED_RECHECK_SEC))
@@ -422,7 +476,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
     rejected = sum(1 for i in state.items
                    if i.state not in TERMINAL and i.evidence.rerun_errors)
     say(board.summary_line(state, now) + (f" rerun_rejected={rejected}" if rejected else ""))
-    return 0 if ok and state.trust.ok else 3
+    return 0 if ok and (state.trust.ok or state.missed_why) else 3
 
 
 def yield_runners(*, run: Runner, dry_run: bool) -> tuple[int, str]:

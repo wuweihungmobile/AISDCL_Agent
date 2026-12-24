@@ -311,8 +311,9 @@ def brief(issue: int, members: list[Item], handback: Path) -> str:
 ## 驗收
 1. 失敗測試先在本機重現；只能在雲端重現時寫明理由與依據。
 2. 修成因：不得加長逾時、不得跳過或停用測試、不得放寬門檻或棘輪。
-3. 在獨立 worktree 分支提交（訊息繁中）。
-4. `python tools/autopilot.py merge` 合入，`python tools/autopilot.py push` 推送。
+3. 在獨立 worktree 分支提交（訊息繁中，最後獨立一行 `CI-Fix: #{issue}`；沒有這一行，合入與推送會被
+   非綠守衛擋下）。
+4. `python tools/autopilot.py merge --branch <分支>` 合入，`python tools/autopilot.py push` 推送。
 5. 修好與否由 CI 看板在 GitHub 轉綠後判定，你的自述不算數。
 
 ## 禁止

@@ -626,6 +626,8 @@ class TestBlockedProjection(_Base):
         self.assertIn("| blocked | helmsman |", body)
         self.patch(L.population, "count_by_conclusion", lambda _r: {"failure": 1})
         self.patch(L.population, "_page", lambda _n, _r: (0, []))
+        self.patch(L.population, "recent_nongreen", lambda _r, _since: [])
+        self.patch(L.population, "one_run", lambda _rid, _r: None)
         self.assertEqual(L.check(self.gh, NOW)[0], 0)
         line = L.brief_line(now=NOW.timestamp())
         self.assertTrue(line.startswith("🔴 CI 修復失敗待掌舵者：#1；CI_BOARD="), line)

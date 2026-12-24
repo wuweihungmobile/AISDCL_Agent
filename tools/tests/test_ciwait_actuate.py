@@ -413,7 +413,10 @@ class VerdictGh(Gh):
                 "head_branch": "main", "head_sha": self.fix, "created_at": when,
                 "updated_at": when}]}), ""
         if "/attempts/" in path:
-            return 0, json.dumps({"total_count": 0, "jobs": []}), ""
+            return 0, json.dumps({"total_count": 1, "jobs": [
+                {"id": 90, "name": "unit", "conclusion": "success", "steps": []}]}), ""
+        if path.endswith("/jobs/90/logs"):
+            return 0, "t PASSED\n", ""
         if "/commits/" in path:
             sha = path.rsplit("/", 1)[1]
             return (0, json.dumps({"sha": self.fix}), "") if self.fix.startswith(sha) \
@@ -480,9 +483,9 @@ class VerdictTest(unittest.TestCase):
     def test_only_defect_issues_take_a_verdict(self):
         gh = VerdictGh()
         gh.issues[0]["labels"] = []
-        self.assertEqual(self.say(gh, "open", "x")[0], 1)
+        self.assertEqual(self.say(gh, "open", "仍會重現")[0], 1)
         gh.issues = []
-        self.assertEqual(self.say(gh, "open", "x")[0], 3)
+        self.assertEqual(self.say(gh, "open", "仍會重現")[0], 3)
         self.assertEqual(gh.writes, [])
 
 

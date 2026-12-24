@@ -22,7 +22,7 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_board import NOW, B, FakeGitHub, board, fact, item  # noqa: E402
 
 from lib.ciwait import local as L  # noqa: E402
-from lib.ciwait import population  # noqa: E402
+from lib.ciwait import population, stopgate  # noqa: E402
 from lib.ciwait.model import NONGREEN, FixProof, ReadError, State  # noqa: E402
 
 _REPO = _HERE.parents[1]
@@ -42,6 +42,13 @@ class _Env(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    def live(self, runs):
+        """守衛自己向 GitHub 讀的即時非綠清單。"""
+        self.patch(population, "recent_nongreen",
+                   lambda _r, _since: [f for f in population.nongreen(list(runs))])
+        self.patch(population, "one_run",
+                   lambda rid, _r: next((f for f in runs if f.id == rid), None))
+
 
 class TestCheck(_Env):
     def setup_github(self, items, runs, at=None):
@@ -55,6 +62,7 @@ class TestCheck(_Env):
         self.patch(population, "count_by_conclusion", lambda _run: counts)
         self.patch(population, "list_runs", lambda _run: list(runs))
         self.patch(population, "_page", lambda n, _run: (len(runs), list(runs) if n == 1 else []))
+        self.live(runs)
         return gh
 
     def test_match_is_rc0(self):
@@ -124,6 +132,7 @@ class TestBriefAndGate(_Env):
         self.patch(population, "count_by_conclusion", lambda _r: counts)
         self.patch(population, "list_runs", lambda _r: runs)
         self.patch(population, "_page", lambda n, _r: (len(runs), list(runs) if n == 1 else []))
+        self.live(runs)
         return gh, L.check(gh, now)
 
     def ts(self, after_min=0):
@@ -158,30 +167,38 @@ class TestBriefAndGate(_Env):
         self.assertIn("對帳不符", L.brief_line(now=self.ts()))
         self.assertIn("missing=2", L.gate_reason(self.ts()))
 
-    def test_gate_blocks_on_overdue_master_item_not_backlog(self):
-        self.checked([item(1, first_h=5), item(2, first_h=500, backlog=True)])
-        reason = L.gate_reason(self.ts())
-        self.assertIn("1 筆", reason)
-        self.checked([item(2, first_h=500, backlog=True)])
-        self.assertEqual(L.gate_reason(self.ts()), "")
+    def test_a_red_without_a_reason_blocks_whoever_owns_it(self):
+        """QA S2 P1-2：立了單、等掌舵者、修失敗都照催；歷史項過 72 小時也要有理由。"""
+        for state, owner in ((State.TRIAGE, "master"), (State.FIXING, "issue#3"),
+                             (State.BLOCKED, "helmsman")):
+            self.checked([item(1, state=state, owner=owner, issue=3)])
+            for minute in (0, 1):
+                self.assertIn("run 1（", L.gate_reason(self.ts(minute)), (state, owner))
+        self.checked([item(1, first_h=1.5), item(2, first_h=71, backlog=True)])
+        self.assertEqual(L.gate_reason(self.ts()), "", "還在寬限內")
+        self.checked([item(2, first_h=73, backlog=True)])
+        self.assertIn("run 2（", L.gate_reason(self.ts()))
 
     def test_an_expired_cache_is_said_and_still_shows_the_last_reds(self):
         """過期不得無聲放行：先叫刷新、印原因與出口。"""
         self.checked([item(1, first_h=5)])
         calls = []
-        self.patch(L.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
-        self.patch(L, "_may_spawn", lambda: True)
+        self.patch(stopgate.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
+        self.patch(stopgate, "may_spawn", lambda: True)
         reason = L.gate_reason(self.ts(after_min=61))
         self.assertEqual([a[-1] for a in calls], ["--board-check"])
-        for word in ("快取過期", "--board-check", "1 筆"):
+        for word in ("快取過期", "--board-check", "run 1（"):
             self.assertIn(word, reason)
 
-    def test_a_missing_or_broken_cache_is_said_once_the_board_was_seen(self):
-        self.checked([item(1)])
+    def test_a_missing_or_broken_cache_is_never_silent(self):
+        self.checked([item(1, first_h=1)])
         cache = self.tmp / L.CACHE_FILE
-        for broken in (None, "{not json", '{"at": "x", "rc": 0}',
-                       f'{{"at": {self.ts()}, "rc": "0", "master_overdue": "y"}}'):
+        good = cache.read_text(encoding="utf-8")
+        old = {k: v for k, v in json.loads(good).items() if k != "red_gate"}
+        for broken in (None, "{not json", '{"at": "x", "rc": 0}', json.dumps(old),
+                       f'{{"at": {self.ts()}, "rc": 0, "red_gate": {{"rc": "0", "work": []}}}}'):
             with self.subTest(broken=broken):
+                (self.tmp / L.GATE_FILE).unlink(missing_ok=True)
                 if broken is None:
                     cache.unlink()
                 else:
@@ -195,16 +212,24 @@ class TestBriefAndGate(_Env):
         L.check(gh, NOW)
         self.assertIn("讀不到或不可信", L.gate_reason(self.ts()))
 
-    def test_a_guard_never_switched_on_is_not_blocked(self):
+    def test_a_guard_never_switched_on_is_said_not_passed(self):
+        """QA S2 P1-4：開關沒開、換新機器都不得無聲；同因兩小時內改成看得見的一行。"""
+        first = L.stop_gate(self.ts())
+        self.assertIn("這台機器還沒有看板快取", first.block)
         self.assertEqual(L.check(FakeGitHub(), NOW)[0], 3)
-        for after in (0, 61):
-            self.assertEqual(L.gate_reason(self.ts(after_min=after)), "")
-            self.assertIn("讀不到", L.brief_line(now=self.ts(after_min=after)))
+        said = L.stop_gate(self.ts(1))
+        self.assertIn("看板不存在", said.block)
+        again = L.stop_gate(self.ts(2))
+        self.assertEqual(again.block, "")
+        self.assertIn("判不出", again.note)
+        rows = [json.loads(x) for x in (self.tmp / stopgate.TRACE_FILE).read_text(
+            encoding="utf-8").splitlines()]
+        self.assertEqual([r["event"] for r in rows], ["block", "block", "note"])
 
     def test_stale_cache_spawns_one_background_check(self):
         calls = []
-        self.patch(L.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
-        self.patch(L, "_may_spawn", lambda: True)
+        self.patch(stopgate.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
+        self.patch(stopgate, "may_spawn", lambda: True)
         L.brief_line(now=self.ts())
         L.brief_line(now=self.ts(after_min=1))
         self.assertEqual([a[-1] for a in calls], ["--board-check"])
@@ -224,20 +249,41 @@ class TestBriefAndGate(_Env):
 
     def spawns(self):
         calls = []
-        self.patch(L.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
-        self.patch(L, "_may_spawn", lambda: True)
+        self.patch(stopgate.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
+        self.patch(stopgate, "may_spawn", lambda: True)
+        self.patch(L.localfacts, "collect", lambda _root, _now: [])
         return calls
 
-    def test_a_healthy_expired_cache_is_refreshed_before_anyone_is_stopped(self):
-        """QA F4：過期且上次對帳正常 ⇒ 先刷新，10 分內不推回；刷不回來才推，且 2 小時一次。"""
+    def test_an_expired_cache_pushes_once_then_only_speaks(self):
         self.checked([item(1, first_h=0.5)])
         calls = self.spawns()
-        self.assertEqual(L.gate_reason(self.ts(after_min=61)), "")
+        self.assertIn("快取過期", L.stop_gate(self.ts(61)).block)
         self.assertEqual([a[-1] for a in calls], ["--board-check"])
-        self.assertEqual(L.gate_reason(self.ts(after_min=69)), "")
-        self.assertIn("快取過期", L.gate_reason(self.ts(after_min=72)))
-        self.assertEqual(L.gate_reason(self.ts(after_min=100)), "")
-        self.assertIn("快取過期", L.gate_reason(self.ts(after_min=200)))
+        for minute in (62, 100, 180):
+            got = L.stop_gate(self.ts(minute))
+            self.assertEqual(got.block, "", minute)
+            self.assertIn("快取過期", got.note, minute)
+        self.assertIn("快取過期", L.stop_gate(self.ts(182)).block)
+
+    def test_two_reasons_taking_turns_do_not_push_every_time(self):
+        gh, _ = self.checked([item(1, first_h=0.5)])
+        gh.fail = "git/ref"
+        L.check(gh, NOW)
+        self.assertNotEqual(L.gate_reason(self.ts()), "")
+        (self.tmp / L.CACHE_FILE).unlink()
+        self.assertNotEqual(L.gate_reason(self.ts(1)), "")
+        L.check(gh, NOW + timedelta(minutes=2))
+        self.assertEqual(L.gate_reason(self.ts(2)), "", "同一原因兩小時內推過")
+
+    def test_what_is_stuck_on_this_machine_is_named(self):
+        self.checked([item(1, first_h=0.5)])
+        stopgate.write_cache(facts=["本機 main 有 3 筆沒推上 GitHub"])
+        got = L.stop_gate(self.ts())
+        self.assertEqual(got.block, "")
+        self.assertIn("3 筆沒推", got.note)
+        self.checked([item(1, first_h=5)])
+        stopgate.write_cache(facts=["本機 main 有 3 筆沒推上 GitHub"])
+        self.assertIn("3 筆沒推", L.stop_gate(self.ts()).block)
 
     def test_a_refresh_that_cannot_start_is_said_at_once(self):
         self.checked([item(1, first_h=0.5)])
@@ -245,7 +291,7 @@ class TestBriefAndGate(_Env):
 
         def boom(_argv, **_kw):
             raise OSError("no")
-        self.patch(L.subprocess, "Popen", boom)
+        self.patch(stopgate.subprocess, "Popen", boom)
         self.assertIn("起不來", L.gate_reason(self.ts(after_min=61)))
 
     def test_the_same_unreadable_reason_is_pushed_once_in_two_hours(self):
@@ -266,7 +312,7 @@ class TestBriefAndGate(_Env):
         gh.fail = "git/ref"
         L.check(gh, NOW)
         for minute in (0, 1, 2):
-            self.assertIn("逾期", L.gate_reason(self.ts(after_min=minute)))
+            self.assertIn("run 1（", L.gate_reason(self.ts(after_min=minute)))
         gh, _ = self.checked([item(1, first_h=0.5)])
         gh.fail = "git/ref"
         L.check(gh, NOW)
@@ -275,7 +321,7 @@ class TestBriefAndGate(_Env):
 
     def test_tests_never_spawn(self):
         calls = []
-        self.patch(L.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
+        self.patch(stopgate.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
         L.brief_line(now=self.ts())
         self.assertEqual(calls, [])
 

@@ -21,6 +21,9 @@ CI 非綠看板（REQ-AP-CI-40～53；`lib/ciwait/tick.py`）——任何狀態�
     --board-check                           本機獨立對帳；rc 0｜1｜3
     --board-dispatch[-install|-remove|-status]   無人修復排程
     --board-yield [--dry-run]               推送前讓出 macOS 機器（只取消排隊中的舊紅重跑）
+    --red-gate merge|push|stop|cloud [--tip SHA] [--base SHA] [--claim-only]
+                                            非綠守衛的唯一判準（`lib/ciwait/gate.py`）；rc 0 放行｜
+                                            1 擋下｜3 判不出（不是通過）；末行 `CI_RED_GATE=`
     --board-retire <暫存分支>               只歸缺陷群、不刪 run（限 ci-preflight/*、ci-e2e/*）
     --group-status <issue>                  缺陷群解了沒；rc 0 已解｜1 未解｜3 讀不到或過期
     --board-verdict <issue> rooted|bypassed|open --proof <提交或說明>
@@ -112,12 +115,15 @@ def _board(ns: argparse.Namespace) -> int | None:
 
     now = datetime.now().astimezone()
     if not (ns.board or ns.board_tick or ns.board_check or ns.board_yield or ns.board_retire
-            or ns.board_verdict or ns.board_rate or ns.group_status is not None):
+            or ns.board_verdict or ns.board_rate or ns.red_gate or ns.group_status is not None):
         return None
-    from lib.ciwait import actuate, board, ghio, local, tick  # noqa: PLC0415
+    from lib.ciwait import actuate, board, gate, ghio, local, tick  # noqa: PLC0415
     from lib.ciwait.model import ReadError  # noqa: PLC0415
 
     run = ghio.default_runner
+    if ns.red_gate:
+        return gate.enforce(ns.red_gate, root=Path.cwd(), tip=ns.tip, base=ns.base,
+                            need_green=not ns.claim_only, run=run, now=now)
     if ns.board_tick:
         return tick.tick(run=run, now=now, dry_run=ns.dry_run, budget=ns.budget,
                          trigger_at=os.environ.get("CI_GUARD_TRIGGER_AT", ""))
@@ -183,6 +189,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--board-rate", action="store_true", help="14 天非綠率與分母")
     ap.add_argument("--board-check", action="store_true", help="本機獨立對帳")
     ap.add_argument("--board-yield", action="store_true", help="推送前讓出 macOS 機器")
+    ap.add_argument("--red-gate", default="", choices=("merge", "push", "stop", "cloud"),
+                    help="非綠守衛：每筆非綠都要有附證據的理由，否則 rc 1；判不出 rc 3")
+    ap.add_argument("--tip", default="", metavar="SHA", help="（--red-gate）候選提交，認 CI-Fix")
+    ap.add_argument("--base", default="", metavar="SHA",
+                    help="（--red-gate）`CI-Fix` 從哪裡之後找起（預設 origin/main）")
+    ap.add_argument("--claim-only", action="store_true",
+                    help="（--red-gate merge）合入開頭用：先不要求紅掉的 job 已在候選上轉綠")
     ap.add_argument("--board-retire", default="", metavar="BRANCH", help="暫存分支收尾")
     ap.add_argument("--group-status", type=int, default=None, metavar="ISSUE")
     ap.add_argument("--board-verdict", nargs=2, default=None, metavar=("ISSUE", "VERDICT"))
