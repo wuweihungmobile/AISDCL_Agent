@@ -744,18 +744,23 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 | `fixed` | 修復證明：main 後代提交、同 job 綠，**且**原測試在那支綠 run 真的跑過並通過；抽不到測試名的紅另見下 | 是 |
 | `rooted` | 修復提交＋判定時刻＋涵蓋該紅＋測試證據 | 是 |
 | `preflight_caught`／`never_landed` | 從未進 main、分支已收掉、成因已歸群（前者限 `ci-preflight/*`） | 是 |
+| `awaiting_approval` | 事件是 `pull_request` 且 `head_repo` 不是本 repo，結論 `action_required` | 否；不擋 main，每次列名等掌舵者核准 |
+| `foreign_pr` | 同上的外部 PR，核准後自己跑紅（程式不在本 repo，擋 main 等於讓外人一個壞 PR 就停住推送） | 否；不擋 main，每次列名 |
 | `legacy` | 建立早於看板首次上線時刻（`Board.started_at`）的舊守護取消／略過、刻意探針 | 是 |
 
-- 不在表內＝沒有理由。寬限 2 小時（看板第一次看到起算；沒入板的自該次執行結束起算），首次匯入的歷史項 72 小時、逐筆算不整批豁免；過後不論狀態與負責者（已立單、修失敗、等核准）一律擋。建立滿 30 天的只計數。
-- **原測試真的跑過**（`proof.py`）：綠 log 直接寫它通過；或 log 講得出它的模組跑完 rc 0、skip 清單沒有它，且原始碼在綠提交上還有它；pytest 另要求 skip 筆數與列名相符。Gradle 逐支結果由 `build.gradle.kts` 的 `testLogging` 印出。看不出來時 `fixed` 與 `rooted` 都不收：那筆照擋，看板記下缺什麼（`Evidence.fix_gap`），擋下的訊息帶出路。出路：`--proof '<SHA> run=<看得到它的 main 綠 run>'`、`test=<修復提交裡改到的替代測試>`；紅的 log 抽不到測試名時 `step=<看板記下的失敗步驟>`；或以 `CI-Fix` 提交讓同 job 在 main 真的轉綠。
+- 不在表內＝沒有理由。寬限 2 小時（看板第一次看到起算；沒入板的自該次執行結束起算），首次匯入的歷史項 72 小時、逐筆算不整批豁免；過後不論狀態與負責者（已立單、修失敗、等核准）一律擋。建立滿 30 天的只計數。**刪看板洗不掉期限**：上線時刻取固定 Issue 的建立時刻，重建後逐筆起點取它與 run 建立時刻較晚者。看板時間比本機還新（超過時鐘容差）＝判不出。
+- **原測試真的跑過**（`proof.py`，看板、`rooted`、候選提交三處共用）：只認綠 run **逐支列名且通過**，沒有任何推論（模組 rc 0、skip 清單沒它都不算）。同組分片（去掉 job 名尾的片號；GitHub 截成同名的也算）要整組綠，根層 unittest 再往同一支 run 的其他 job 找；略過、預期失敗、意外通過、任一 subTest 失敗或略過都不列為通過；改名沒宣告、讀不到、看不出來＝不收：那筆照擋，看板記下缺什麼（`Evidence.fix_gap`），擋下的訊息帶照做就通的指令（`exits.py`）。出路：`--proof '<SHA> run=<列得出它的 main 綠 run>'`、`test=<修復提交裡改到的替代測試>`、`job=<舊> => <新>`、`step=<步驟>[ => <新>]`（紅 log 抽不到測試名時指明看板記下的失敗步驟）；`CI-Fix: #N 舊名 => 新名`（舊名還在就不算改名；搬到別支 workflow 寫 `舊名 => 檔名.yml:新名`）。一個 job 都沒起來（workflow 啟動失敗）＝同一支 workflow 整支跑綠才算。
+- **跑測工具要列得出名字**（否則紅永遠結不了案）：GitHub 上每個 pytest 指令要列得出失敗名與通過名——帶 `-v`，或 `-r` 含 `f`、`E`、`p`（慣用 `-rsfExXp`；只給 `-rs` 會蓋掉預設的 `fE`，紅了不印是哪一支）。`ci-gate.sh`（`PYTEST_REPORT`）、`local_ci_gate.py` 與 `integration_gate_core.py`（`ci_report_args()`）的 `p` 只在 GitHub 上加。例外只有四條 mutmut `--runner` 指令（輸出由 mutmut 吃掉）。根層跑測工具在 CI 上逐支印 `PASSED`，Gradle 由 `build.gradle.kts` 的 `testLogging` 印出；pytest 的 `SUBFAILED`／`SUBSKIPPED` 行由 `failure_patterns` 認（外層同時印 `PASSED`，不認就會誤收）。鎖＝`test_ci_gate_xdist_allowlist.PytestResultNamesCensusTest`。vitest、Playwright 抽不到測試名，走下一條。
 - **抽不到測試名的紅（建置失敗、逾時；`proof.related`）**：同 job 綠還不夠，紅到綠之間要有相關提交，任一成立即可：①有提交宣告 `CI-Fix: #<這一群>` 且不只改 `.md`；②動到紅 log 提到的檔（完整路徑，或夠獨特的檔名；`README.md`、`__init__.py` 之類不算）；③動到該 workflow 自己的檔。兩者皆無＝不相干的提交剛好綠，不算修好。沒機器、取消、外部服務、略過沒有程式可修，同 job 綠即可。滿 30 天的舊紅守衛不採計，看不出來的照收但註明 `unproven`。
 - **`legacy` 的界線不寫死日期**：`Policy.excuse_cutoff` 預設 None＝取 `Board.started_at`，即看板第一次成功上線那一趟的時刻，由守護自己寫、之後不變。上線延後不必改程式。看板分支不見而重建時取固定 Issue 的建立時刻，不會把界線往後推；取不到就留空＝一筆都不算舊帳。
 - **修紅放行**：提交訊息獨立一行 `CI-Fix: #<缺陷群 Issue>`，該群確實擋著，且紅掉的 job 在候選提交上全綠（先推 `ci-preflight/*`）。多群紅時修好一群即可放行；同名 job 在候選上跑過多次時看最新一次有結論的。合入開頭只驗宣告（`--claim-only`），並印 `CI_FIX_WORKFLOWS=<workflow 檔>[@dispatch],…`＝預跑必須跑到的 workflow（寬限內的群也列，等全套跑完它就擋人了）；ff 前驗 job。
 - **修紅的提交不得卡死**（`cipreflight.fix_plan`）：有上面那一行就一定預跑，不論有沒有動到 CI 結構面。推送本來就會觸發的只等它；路徑不符、不聽預跑分支、或紅來自排程與手動（`@dispatch`）的，改用 `gh workflow run <檔> --ref ci-preflight/<sha>` 派。所以每支 workflow 都要有 `workflow_dispatch`、每支 job 手動時都要會跑（鎖＝`test_autopilot_cipreflight`）；`shellcheck-ci`、突變、drift、chaos、artifact 清理本來就有，`PG E2E (Labeled PR)` 與 `arch-fitness` strict 為此補上，接力的必填輸入由 `DISPATCH_INPUTS` 給。推送端：候選 SHA 還沒預跑過（合入後又多了提交）時，`autopilot push` 自動補跑一次再問守衛；裸 `git push` 只擋、不代跑。
-- **四關**：合入（開頭與 ff 前）、推送（`pushgate.push` 與 pre-push，後者在慢層之前；只守 `refs/heads/main`，預跑分支不判）、收工（七）、雲端（`--red-gate cloud`；GitHub 端的必要狀態檢查待掌舵者決定）。編輯、提交、跑測試不受影響。
+- **四關**：合入（開頭與 ff 前）、推送（`pushgate.push` 與 pre-push，後者在慢層之前；只守 `refs/heads/main`，預跑分支不判）、收工（七）、雲端（`--red-gate cloud`；GitHub 端的必要狀態檢查待掌舵者決定）。編輯、提交、跑測試不受影響。判定與證明只在看板與這四關之間流動；推送觸發不到的紅（排程、手動），擋下訊息印 `gh workflow run <檔> --ref main`。
+- **判定紀錄住看板分支**（`verdicts.py`）：`--board-verdict` 驗過才寫進看板，Issue 的標籤與第二行只是顯示，手改不生效。寫入衝突重試 3 次。`verdicts.apply` 把剛判過、守護還沒歸檔的紅投影成已封存，守衛、簡報、派修、`--group-status` 共用，判定完在本機重判立刻認得（判定之後同群又有新紅＝復發，判定作廢）。讀看板那一次就帶回紀錄，不另查 Issue；看板讀不到＝rc 3。看板還是舊程式寫的期間拒收 `rooted`（舊守護讀不懂新格式）；同理，守衛推上 main 之前不要在本機跑新程式的 `--board-tick`。
+- **舊看板接手**（`takeover.py`）：舊程式標的「已修好」（沒有證明欄、近 30 天）每趟排進重查，證得出就補證明、否則回到待修並寫缺什麼；舊「已根治」放回待判、照當時的修復提交重驗一次，不過就撤掉並留言。守衛版程式還沒寫過看板前舊標記一律先不擋（否則守衛自己那次推送就會擋死）；接手後給 24 小時，這段寬限不重來。舊綠 run 沒有逐支列名，多數要等守衛上 main 後第一輪 CI 跑綠才自動結案。
 - **修正卡在本機**（`localfacts.py`；只列名、不改判決）：main 有滿 2 小時沒推的提交、帶 `CI-Fix` 的分支合不進去、派修排程不在。
 - **藏在綠裡的紅**：job 層 `continue-on-error` 的 workflow 記在 `model.HIDDEN_WORKFLOWS`，守護逐支查 job，紅的以結論 `job_failure` 入板、整支重跑；還有沒查過的 ⇒ 判不出。步驟層 `continue-on-error` 與 `|| true` 連 job 結論都蓋掉，只准出現在 `test_ci_hidden_red_lock.py` 的具名清單。
-- **已知的洞**：`git push --no-verify`、`AUTOCLAUDE_SKIP_HOOKS=1`、網頁上直接改 main 都不經本機守衛，要靠 GitHub 端規則；有寫入權的人可手改 Issue 判定紀錄；紅放到滿 30 天就只計數不擋（GitHub 已不准重跑）；`CI-Fix` 宣告加上任一程式檔即算「相關」，內容對不對要靠審查。
+- **已知的洞**：`git push --no-verify`、`AUTOCLAUDE_SKIP_HOOKS=1`、網頁上直接改 main 都不經本機守衛，要靠 GitHub 端規則；有看板分支寫入權的人仍能偽造判定紀錄；紅放到滿 30 天就只計數不擋（GitHub 已不准重跑）；`CI-Fix` 宣告加上任一非 `.md` 檔即算「相關」（空提交與只改 `.md` 不收），內容對不對要靠審查；單行程或 `-q` 的 pytest 對 subTest **略過**只有分群行、沒有名字（只有 xdist `-v` 印具名行），外層仍列為通過（失敗的 subTest 有具名行，不受影響）。
 
 ## 22. 推送前偵測：本機檢查集由 workflow 檔機械推導（只增不改；2026-12-10 Architect＋SA 第 1 棒；OI-20261210-019；REQ-AP-CI-10～14）
 

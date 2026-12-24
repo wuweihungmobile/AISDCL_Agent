@@ -1080,7 +1080,7 @@ E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、�
 
 ```python
 # model.py
-class Excuse(StrEnum): CAPACITY_RETRY | EXTERNAL_RETRY | FIXED | ROOTED | PREFLIGHT_CAUGHT | NEVER_LANDED | LEGACY
+class Excuse(StrEnum): CAPACITY_RETRY | EXTERNAL_RETRY | FIXED | ROOTED | PREFLIGHT_CAUGHT | NEVER_LANDED | AWAITING_APPROVAL | FOREIGN_PR | LEGACY
 HIDDEN = "job_failure"                        # 看板專用結論：run 綠、裡面有 job 紅
 HIDDEN_WORKFLOWS: dict[str, tuple[str, ...]]  # workflow 名 → 會跑到那支 job 的事件（空＝全部）
 # gate.py
@@ -1096,13 +1096,30 @@ def merge_final(main, tip, base, clone) -> tuple[int, list[str]]    # ff 前：�
 # repairfix.py：prepare／collect／discard（派修前後）、overdue(trace, now) -> {issue: 一句話}、apply／drop（在線主控）
 # stopgate.py
 def stop_gate(now: float, fresh_min=60, *, remember=True) -> StopGate    # .block 推回｜.note 只出聲
-# proof.py：check(names, red_sha, green_sha, jobs, *, run, same_job=True) -> Proof   # proven｜unproven｜gone｜skipped
+# proof.py：run_proof(Want(red_sha, jobs, tests, steps), jobs, green_sha, *, run, moves=None) -> Proof   # 三處共用
+#           check(names, red_sha, green_sha, jobs, *, run, same_job=True, needed=()) -> Proof   # proven｜unproven｜gone｜skipped
+#           declared(提交訊息) -> {Issue: {舊名: 新名}}        # CI-Fix 解析
 #           related(red_sha, green_sha, *, issue, workflow, log, run) -> Proof          # 抽不到測試名的紅
+# exits.py：way_out(item) -> str；dispatch(item) -> str                  # 只產生「照做就通」的文字
+# verdicts.py：write(run, change) -> str；apply(board) -> Board          # 根治判定紀錄住看板分支；投影成已封存
+# takeover.py：reopen｜seed｜deadline                                    # 舊看板接手、期限起點
+# failure_patterns.py：named_results(lines) -> {名: 結果集合}             # 逐支結果；含 SUBFAILED／SUBSKIPPED
 # classify.py：external_log(lines) -> bool                                # 每個報錯的步驟都出自下載或裝相依
 # population.py：recent_nongreen(run, since) -> list[RunFact]             # 逐結論、筆數不符 raise ReadError
 ```
 
 末行：`CI_RED_GATE=<pass|blocked|unknown> at=<關> nongreen=<n> excused=<n> blocked=<n> grace=<n> missing=<run>:<缺什麼>,…|none[ fixing=#<Issue>,…][ reason=<判不出的原因>]`。以 key 取值；空白一律換成底線。`grace`＝還在寬限內。`FixProof.tests`＝`proven`｜`declared:<提交>`｜`touched:<檔>`｜`no-code`｜`unproven`（滿 30 天才收，守衛不採計）。`PUSH_VERDICT=red legs=ci_red_gate gate_rc=<1|3>`。數值住處：`gate.STALE_HOURS`（6）、`gate.RERUN_SLACK`（1 小時）、`gate.BOARD_LAG`（30 分）、`missed.LIMIT`（2 小時）、`repairfix.OVERDUE`（2 小時）、`legacy` 的界線＝`Board.started_at`（看板首次上線時刻，不寫死日期）、`stopgate.REWAKE_MIN`（120）。
+
+**(k) 增補（2026-12-25；取代上文中衝突者）**
+
+- **證明只認逐支列名通過**（AC-CI-54h）：`named_results` 對該名回 `{PASSED}` 才算；任何 `SKIPPED`／`XFAIL`／`XPASS`／`FAILED`／`ERROR`（含 subTest 行）、沒列名、讀不到都不算。沒有「模組跑完 rc 0」之類推論。
+- **跑測指令列名鎖**：`test_ci_gate_xdist_allowlist.PytestResultNamesCensusTest`——每個 workflow／`ci-gate.sh` 的 pytest 指令與兩支 python 載具的 argv 要列得出失敗名與通過名；例外（四條 mutmut `--runner`）逐條登記、死列即紅；另有一支真起 pytest 驗旗標印得出 `named_results` 讀得到的名字。
+- **`--proof`**：`<修復提交> [run=<綠 run>] [test=<替代測試>] [job=<舊> => <新>] [step=<步驟>[ => <新>]]`；值可含空白，讀到下一個鍵或結尾。`CI-Fix: #N 舊名 => 新名` 宣告改名，舊名仍在即不成立。
+- **判定紀錄**：看板分支上的列 `{issue, fix, at, proof, runs}`；Issue 內文第二行手改不生效；看板讀不到 rc 3；舊程式寫的看板拒收 `rooted`。
+- **判定後本機立刻認得**：`verdicts.apply` 供 `gate.judge`、合入、推送、收工、`--group-status`、簡報、派修共用；同群判定之後又有新紅＝判定不生效。
+- **外部 PR**：`awaiting_approval`／`foreign_pr` 不擋 main、每次列名（證據＝事件 `pull_request` 且 `head_repo` 不是本 repo）。
+- **接手期**：`Board.guarded_at` 空時舊標記不擋；接手後寬限 `takeover.GRACE`（24 小時），重查節流 `takeover.RECHECK_EVERY`（15 分）。看板時間比現在新超過 `CLOCK_SLACK`＝判不出。
+- **已知未涵蓋**：單行程與 `-q` 的 pytest 不印具名的 subTest 略過行，該情形外層列為通過。
 
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）
 
