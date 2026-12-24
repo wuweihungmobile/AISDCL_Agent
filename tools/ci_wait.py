@@ -92,6 +92,20 @@ def _board_dispatch(argv: list[str]) -> int:
     return crashguard.run("ci-board-dispatch", body)
 
 
+def _pre_push_line(state, now, days: int = 14) -> str:
+    """推送前偵測的兩個量（REQ-AP-CI-14）：窗內 main 推送紅的 job，本機有無執行者。"""
+    from datetime import timedelta  # noqa: PLC0415
+
+    from lib.autopilot import cimap  # noqa: PLC0415
+
+    since = now - timedelta(days=days)
+    reds = [(i.run.path, job) for i in state.items
+            if i.run.branch == "main" and i.run.event == "push" and i.run.created_at >= since
+            and i.run.conclusion in ("failure", "timed_out") for job in i.evidence.failed_jobs]
+    got = cimap.red_split(Path(__file__).resolve().parents[1], reds)
+    return "CI_PD " + " ".join(f"{k}={v}" for k, v in got.items()) + f" days={days}"
+
+
 def _board(ns: argparse.Namespace) -> int | None:
     """看板子指令；不是看板指令回 None。"""
     from datetime import datetime  # noqa: PLC0415
@@ -130,6 +144,8 @@ def _board(ns: argparse.Namespace) -> int | None:
         rc, line = local.group_status(ns.group_status, run=run, now=now)
     elif ns.board_rate:
         rc, line = local.rate_line(run, now)
+        if rc != 3:
+            print(_pre_push_line(board.load(run), now))
     elif ns.recompute:
         return tick.tick(run=run, now=now, dry_run=True, budget=0)
     else:

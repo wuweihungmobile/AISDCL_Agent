@@ -4,13 +4,15 @@
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import time
 import unittest
 from _temp_scope import tempfile
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -22,7 +24,8 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_recheck import World, at  # noqa: E402
 from test_ciwait_tick import NOW, B, go, items, row  # noqa: E402
 
-from lib.ciwait import quota, repair  # noqa: E402
+import ci_wait  # noqa: E402
+from lib.ciwait import ghio, quota, repair  # noqa: E402
 from lib.ciwait.model import State  # noqa: E402
 
 _WORKFLOWS = _HERE.parents[1] / ".github" / "workflows"
@@ -211,6 +214,42 @@ class TestWindowLeftovers(unittest.TestCase):
             size = beat.stat().st_size
             time.sleep(1)
             self.assertEqual(beat.stat().st_size, size, "子行程還在寫")
+
+
+class TestPrePushSplit(unittest.TestCase):
+    """REQ-AP-CI-14 的兩個量改由看板資料算（舊普查探針已刪）。"""
+
+    ROOT = _HERE.parents[1]
+
+    def test_names_that_match_nothing_are_unknown_not_uncovered(self):
+        from lib.autopilot import cimap
+
+        got = cimap.red_split(self.ROOT, [
+            (".github/workflows/root-infra-ci.yml", "no such job"),
+            (".github/workflows/gone.yml", "x")])
+        self.assertEqual(got, {"m_pd1": 0, "m_pd2": 0, "unknown": 2})
+
+    def test_display_names_and_matrix_suffixes_still_map(self):
+        """換情境：看板上是 job 顯示名（含 matrix 尾綴），表的鍵是 job id。"""
+        from lib.autopilot import cimap
+
+        rows = []
+        for stem, jid in (("root-infra-ci", "root-infra"), ("agentconsole-ci", "frontend")):
+            doc = yaml.safe_load((_WORKFLOWS / f"{stem}.yml").read_text(encoding="utf-8"))
+            name = str(doc["jobs"][jid].get("name") or jid).split("${{")[0]
+            rows.append((f".github/workflows/{stem}.yml", name))
+        self.assertEqual(cimap.red_split(self.ROOT, rows),
+                         {"m_pd1": 1, "m_pd2": 1, "unknown": 0})
+
+    def test_board_rate_prints_the_line_before_the_verdict(self):
+        hub = World(row(1, age_h=5, workflow="root-infra-ci"))
+        go(hub, now=datetime.now(UTC))
+        out = io.StringIO()
+        with mock.patch.object(ghio, "default_runner", hub), contextlib.redirect_stdout(out):
+            ci_wait.main(["--board-rate"])
+        lines = out.getvalue().strip().splitlines()
+        self.assertTrue(lines[-2].startswith("CI_PD m_pd1="), lines)
+        self.assertTrue(lines[-1].startswith("CI_BOARD_RATE="), lines)
 
 
 if __name__ == "__main__":

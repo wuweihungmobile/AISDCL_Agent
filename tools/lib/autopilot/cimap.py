@@ -238,6 +238,41 @@ def triggered_units(
 
 
 # ---------------------------------------------------------------- 入口
+def _job_patterns(root: Path, workflow: str) -> list[tuple[str, re.Pattern[str]]]:
+    """(job id, 看得到的 job 名的樣式)；`name:` 裡的 `${{ … }}` 與 matrix 尾綴視為任意字。"""
+    import yaml  # noqa: PLC0415
+
+    doc = yaml.safe_load((Path(root) / _WF_DIR / f"{workflow}.yml").read_text(encoding="utf-8"))
+    out = []
+    for jid, job in (doc.get("jobs") or {}).items():
+        name = str(job.get("name") or jid)
+        parts = [re.escape(p) for p in re.split(r"\$\{\{.*?\}\}", name)]
+        out.append((str(jid), re.compile(".*".join(parts) + r"( \(.*\))?")))
+    return out
+
+
+def red_split(root: Path, reds: list[tuple[str, str]],
+              table: dict | None = None) -> dict[str, int]:
+    """CI 紅的 `(workflow 檔, job 名)` 逐筆分：`m_pd1`＝覆蓋表有本機執行者（pp:／ct:）卻紅、
+    `m_pd2`＝只有 `none:*`（本機未覆蓋）、`unknown`＝表上對不到（不得算進 M-PD2）。
+    只看覆蓋表，不查那個提交本機是否真的跑過。"""
+    table = T.EXECUTORS if table is None else table
+    out = {"m_pd1": 0, "m_pd2": 0, "unknown": 0}
+    seen: dict[str, list] = {}
+    for path, job in reds:
+        stem = Path(path.split("@")[0]).stem
+        if stem not in seen:
+            try:
+                seen[stem] = _job_patterns(root, stem)
+            except (OSError, ValueError, AttributeError):
+                seen[stem] = []
+        jid = next((j for j, pattern in seen[stem] if pattern.fullmatch(job)), None)
+        ids = table.get((stem, jid), ())
+        local = any(i.startswith(("pp:", "ct:")) for i in ids)
+        out["m_pd1" if local else "m_pd2" if ids else "unknown"] += 1
+    return out
+
+
 def _read_files(src: str) -> list[str]:
     text = sys.stdin.read() if src == "-" else Path(src).read_text(encoding="utf-8")
     return [ln.strip().replace("\\", "/") for ln in text.splitlines() if ln.strip()]
