@@ -150,7 +150,7 @@ def test_perf_regression_check_undersampled_baseline_downgrades_block_to_warn(tm
 def test_perf_regression_check_cross_environment_advisory(tmp_path):
     """場景 7（DEF-200-298）：baseline=win32-local vs current=linux-ci，增量 +20%
 
-    → advisory（rc=0，不阻塞），annotation 降為 ::warning::，非 ::error::。
+    → advisory（不阻塞，但未判定＝rc=2 而非全綠），annotation 降為 ::warning::，非 ::error::。
     """
     baseline = tmp_path / "baseline.toml"
     baseline.write_text(
@@ -172,7 +172,7 @@ def test_perf_regression_check_cross_environment_advisory(tmp_path):
 
     result = _run_tool(results, baseline, tmp_path)
 
-    assert result.returncode == 0, f"stdout={result.stdout!r}"
+    assert result.returncode == 2, f"stdout={result.stdout!r}"
     assert "::warning::" in result.stdout
     assert "cross-environment advisory" in result.stdout
     assert "::error::" not in result.stdout
@@ -192,13 +192,3 @@ def test_perf_regression_check_locked_baseline_still_blocks_block_level(tmp_path
     assert result.returncode == 1, f"stdout={result.stdout!r}"
     assert "::error::" in result.stdout
     assert "BLOCK→WARN downgrade" not in result.stdout
-
-
-def test_ci_perf_job_comment_matches_what_the_gate_does() -> None:
-    """場景 7：基線沒有 linux-ci 段時 CI 比對一律 advisory，workflow 註解不得宣稱硬擋。"""
-    workflow = (PROJECT_ROOT.parent / ".github" / "workflows" / "autoclaude-ci.yml")
-    head, sep, _job = workflow.read_text(encoding="utf-8").partition("\n  perf-baseline-nightly:\n")
-    assert sep, "找不到 perf-baseline-nightly job"
-    comment = head.rsplit("\n\n", 1)[1]
-    if "linux-ci" not in (PROJECT_ROOT / ".perf_baseline.toml").read_text(encoding="utf-8"):
-        assert "advisory" in comment and "硬性 fail" not in comment, comment

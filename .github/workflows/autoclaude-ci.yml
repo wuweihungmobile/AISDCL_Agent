@@ -834,27 +834,25 @@ jobs:
             AutoClaude/mutation_coordinator.log
           retention-days: 30
 
-  # SD_08 W5 T5-G7：perf baseline nightly job（ADR-SD08-003 §3）
-  # CPU-bound only（dry_run / TokenHalt / decide_correction）；pgvector 場景延 perf machine（R-SD08-G-1）
-  # 觸發：nightly schedule + 手動 workflow_dispatch
-  # 現況＝只出 advisory、不擋：.perf_baseline.toml 各段是 win32-local，本 job 是 linux-ci，
-  # perf_regression_check.py 對跨環境比對一律不計 block（DEF-200-298）。
-  # 未另鎖 linux-ci 基線的原因：同一場景跨 hosted runner 的絕對值相差 2 倍以上
-  # （2026-09-28～12-21 共 13 次實測），固定毫秒基線套 15% 門檻會約四成誤擋。
+  # 效能回歸閘（ADR-SD08-003 §2.8／OI-20261224-011）：硬擋。同一台 runner 先後量
+  # 「基準提交」與 HEAD、只比比值（跨 runner 絕對值相差 2 倍以上，固定毫秒基線無法用）。
+  # 基準：PR＝merge-base；main＝前一個本 job 成功的提交；取不到＝紅（不是通過）。
+  # job id 與顯示名沿用舊值（文件與看板以此指稱）。
   perf-baseline-nightly:
     name: Perf Baseline (CPU-bound scenarios) - nightly
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # 觸發：跟 pg-e2e-nightly 同每週一 02:07 UTC cron（R14 CI-2 降頻；R16 SCAN-C-4
-    # 由 02:00 錯開；if 過濾後 03:07 cron 不會觸發本 job）
-    if: (github.event_name == 'schedule' && github.event.schedule == '7 2 * * 1') || github.event_name == 'workflow_dispatch'
-    # SD_09 W0 Z1 解除（2026-05-20，B-09）：X1/Y1/B-01/B-07/B-08 全綠後移除 continue-on-error: true
+    # push／PR／手動＋每週一 02:07 UTC（03:07 的 mutation cron 不觸發本 job）
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '7 2 * * 1')
+    permissions:
+      contents: read
+      actions: read  # 查 main 上前一個本 job 成功的提交
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          fetch-depth: 1
+          fetch-depth: 0  # 基準提交與 merge-base 都要完整歷史
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v6
@@ -870,9 +868,17 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      # 連跑 4 場景 × 7 runs；輸出 perf_results.json（由 tests/perf/conftest.py
-      # pytest_sessionfinish hook 自動呼叫 write_perf_results，SD_09 B-08 修復）
-      - name: Run perf baseline (4 scenarios x 7 runs)
+      # 判定步驟。--scratch 指向 tmpfs：dry_run 的離群來自 checkpoint 的 fsync／replace
+      # 磁碟 I/O。退出碼 0＝通過、1＝退化、3＝無法比較（同樣是紅）。
+      - name: Perf A/B regression gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/perf_ab_gate.py --scratch /dev/shm --report-dir perf_ab
+
+      # 以下為季度趨勢用的絕對毫秒紀錄，只在週排程／手動採集；不做跨環境比對。
+      # 由 tests/perf/conftest.py 的 pytest_sessionfinish 寫出 perf_results.json（SD_09 B-08）
+      - name: Run perf trend collection
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           # DEF-200-274 第十輪 SA-03：全域 addopts 已加 -n auto --dist worksteal（見
           # AutoClaude/pyproject.toml），perf 基準計時會被 worker 互搶 CPU 污染，且
@@ -882,6 +888,7 @@ jobs:
 
       # SD_09 W0 B-08：確認 perf_results.json 已由 conftest pytest_sessionfinish 寫出
       - name: Verify perf_results.json present
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           if [ ! -f perf_results.json ]; then
             echo "::error::perf_results.json 缺失 — tests/perf/conftest.py 的 pytest_sessionfinish hook 應產生此檔（B-08 caller）"
@@ -890,18 +897,6 @@ jobs:
           echo "::notice::perf_results.json present"
           cat perf_results.json | head -50
 
-      # 比對 baseline（ADR-SD08-003 §2.4 三級告警 / §2.5 雙通道）
-      - name: Check regression vs baseline
-        if: always()
-        # SD_09 W0 Z1 解除（2026-05-20，B-09）：X1/Y1/B-01/B-07/B-08 全綠後移除 continue-on-error: true
-        run: |
-          if [ -f .perf_baseline.toml ] && [ -f perf_results.json ]; then
-            python tools/perf_regression_check.py perf_results.json .perf_baseline.toml \
-              --comment-out perf_regression_comment.md
-          else
-            echo "::warning::baseline 或 results 不存在；首次跑請手動執行 perf_baseline_lock"
-          fi
-
       - name: Upload perf reports
         if: always()
         uses: actions/upload-artifact@v6
@@ -909,7 +904,5 @@ jobs:
           name: perf-baseline-${{ github.run_id }}
           path: |
             AutoClaude/perf_results.json
-            AutoClaude/perf_regression_comment.md
-            AutoClaude/.perf_baseline.toml
-          include-hidden-files: true  # DEF-200-372：.perf_baseline.toml 是點檔，v4+ 預設會被靜默排除
+            AutoClaude/perf_ab/
           retention-days: 90  # 季度趨勢分析

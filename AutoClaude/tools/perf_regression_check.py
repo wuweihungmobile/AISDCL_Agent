@@ -18,7 +18,10 @@
 退出碼（SD_09 W3 Round 2 audit P0-6 三態修復）：
   0 = 全綠
   1 = 至少一個 🔴 阻塞 或 baseline 不存在
-  2 = 至少一個 🟡 警告（含 BLOCK→WARN 退化）— 讓上游 ps1 summary 顯示 perf=2 區分真綠
+  2 = 至少一個 🟡 警告（含 BLOCK→WARN 退化），或有場景沒有被判定（跨環境／無基線）
+      — 讓上游 ps1 summary 顯示 perf=2 區分真綠
+
+CI 的硬擋不在本工具：見 tools/perf_ab_gate.py（同機 A/B，ADR-SD08-003 §2.8）。
 """
 from __future__ import annotations
 
@@ -252,8 +255,9 @@ def check(
         advisory = False
         if cross_environment:
             # 跨環境比對缺鑑別力（DEF-200-298 / 四方審查 T1 blocking 修復）：等級照算
-            # （green/warn/block）保留供人類參考，不計入 block_count／warn_count（rc 語意
-            # 不變：全 advisory 時 rc=0）；annotation 強度依「照算等級」分流，而非一律降級：
+            # （green/warn/block）保留供人類參考，不計入 block_count／warn_count；沒有判定
+            # 就不是通過，故 rc=2 而非 0（OI-20261224-011）。
+            # annotation 強度依「照算等級」分流，而非一律降級：
             # 照算 green → ::notice::（人類參考）；照算 warn/block → ::warning::（提醒但不阻塞）。
             advisory = True
             advisory_count += 1
@@ -304,15 +308,18 @@ def check(
         print(f"\nPR comment markdown 已寫入：{comment_out}")
 
     green = len(rows) - warn_count - block_count - advisory_count
+    unjudged = advisory_count + len(results) - len(rows)
+    if unjudged:
+        print(f"::notice::{unjudged} 個場景沒有被判定（跨環境或無基線）——不是通過")
     print(
         f"\nTotal: green={green} warn={warn_count} block={block_count} advisory={advisory_count}"
     )
     # SD_09 W3 Round 2 audit P0-6 修復（三態）：
-    #   0=全綠 / 2=有 WARN（含 undersampled BLOCK→WARN 退化）/ 1=有 BLOCK
+    #   0=全綠 / 2=有 WARN（含 undersampled BLOCK→WARN 退化）或有未判定 / 1=有 BLOCK
     # 讓 ps1 summary 區分「綠」與「觀察期等待」— 不再用單 rc 0 蓋過真實 WARN 信號
     if block_count > 0:
         return 1
-    if warn_count > 0:
+    if warn_count > 0 or unjudged > 0:
         return 2
     return 0
 

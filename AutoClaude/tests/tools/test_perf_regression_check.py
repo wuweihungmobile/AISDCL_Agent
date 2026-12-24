@@ -355,10 +355,10 @@ def test_check_no_pr_comment_when_all_green(tmp_path: Path) -> None:
 
 # === environment provenance（ADR-SD08-003 §2.7 / DEF-200-298）===
 
-def test_check_cross_environment_advisory_rc_zero(
+def test_check_cross_environment_advisory_is_not_a_pass(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """跨環境（baseline≠current）比對缺鑑別力 → advisory，不計入 block/warn，rc=0。
+    """跨環境（baseline≠current）比對缺鑑別力 → advisory，不計入 block；未判定不是全綠（rc=2）。
 
     即使增量 +20%（strict 路徑下會 BLOCK），跨環境比對本身零鑑別力
     （CI runner vs 本機硬體差異遠大於真實 regression），不應阻塞 merge。
@@ -378,7 +378,7 @@ def test_check_cross_environment_advisory_rc_zero(
     )
 
     rc = check(results, baseline)
-    assert rc == 0, "跨環境 advisory 不應阻塞（rc=0）"
+    assert rc == 2, "跨環境未判定：不阻塞，但也不得回報全綠（rc=0）"
     captured = capsys.readouterr()
     assert "::warning::" in captured.out
     assert "cross-environment advisory" in captured.out
@@ -390,7 +390,7 @@ def test_check_cross_environment_advisory_rc_zero(
 def test_check_cross_environment_advisory_computed_green_uses_notice(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """四方審查 T1：跨環境 + 照算 green → ::notice::（非 ::warning::）+ [ADVISORY:PASS]，rc=0。"""
+    """四方審查 T1：跨環境 + 照算 green → ::notice:: + [ADVISORY:PASS]，rc=2（未判定）。"""
     baseline = tmp_path / "baseline.toml"
     baseline.write_text(
         f'[scenario_a]\np95_ms = 100.0\nsamples = {MIN_BASELINE_SAMPLES}\n'
@@ -404,8 +404,9 @@ def test_check_cross_environment_advisory_computed_green_uses_notice(
     )
 
     rc = check(results, baseline)
-    assert rc == 0
+    assert rc == 2
     captured = capsys.readouterr()
+    assert "不是通過" in captured.out
     assert "::notice::" in captured.out
     assert "cross-environment advisory" in captured.out
     assert "level=PASS" in captured.out
