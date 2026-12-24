@@ -23,7 +23,18 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from . import actuate, board, decide, evidence, hidden, listing, population, quota, settle
+from . import (
+    actuate,
+    board,
+    decide,
+    evidence,
+    hidden,
+    listing,
+    missed,
+    population,
+    quota,
+    settle,
+)
 from .ghio import Runner, parse_ts, transient
 from .model import (
     TERMINAL,
@@ -45,8 +56,6 @@ SIGNAL_RESERVE = 100
 EVIDENCE_WALL_SEC, CHECKPOINT_EVERY = 20 * 60, 50
 #: 重跑被拒後同一趟改挑下一筆的回合數。
 EXECUTE_ROUNDS = 3
-#: 連續這麼久都因暫時讀不到 GitHub 而沒更新完，就不再當暫時：守護自己變紅。
-MISS_LIMIT = timedelta(hours=2)
 #: 這一趟失敗時多久後仍要回看（接力鏈不得因一次失敗中斷）。
 FAILED_RECHECK_SEC = 1800
 
@@ -348,22 +357,6 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
     misses += [p for p in problems if transient(p)]
     return ok and not rejected and all(transient(p) for p in problems), tried
 
-def _mark_missed(state: Board, old: Board | None, misses: list[str], now: datetime) -> bool:
-    """把「這趟沒更新完」記在看板上（沒有就清空）；回是否已連續超過 `MISS_LIMIT`。"""
-    state.missed_why = misses[0][:200] if misses else ""
-    state.missed_since = ((old.missed_since if old else "") or now.isoformat(timespec="seconds")
-                          ) if misses else ""
-    since = parse_ts(state.missed_since) if misses else None
-    return since is not None and now - since > MISS_LIMIT
-
-
-def _save_quietly(state: Board, meter: Meter, say: Callable[[str], None]) -> None:
-    try:
-        board.save(state, meter)
-    except ReadError as exc:
-        say(f"看板補記失敗：{exc}")
-
-
 def _next_wait(state: Board, tried: int, now: datetime) -> int | None:
     """下一次該回來看的秒數；None＝沒有要等的。本趟發過動作或有在途 run ⇒ 至多 15 分。"""
     due = [i.due for i in state.items if i.state is State.RERUN and i.due and i.due > now]
@@ -427,7 +420,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
         if state.trust.ok and not misses:
             ok, sent = _act(state, runs, meter, now, dry_run, say, misses)
             tried += sent
-        overdue = _mark_missed(state, old, misses, now)
+        overdue = missed.mark(state, old, misses, now)
         if meter.hold:
             say(board.summary_line(state, now))
             return 3
@@ -446,8 +439,8 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
             heard: list[str] = []
             if not board.sync_issue(state, run=meter, now=now, warn=heard.append):
                 if heard and all(map(transient, heard)):
-                    overdue = _mark_missed(state, old, [*misses, *heard], now)
-                    _save_quietly(state, meter, say)
+                    overdue = missed.mark(state, old, [*misses, *heard], now)
+                    missed.save_quietly(state, meter, say)
                 else:
                     ok = False
             for line in heard:
@@ -464,7 +457,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
     if state.missed_why:
         say(f"本趟沒更新完（暫時讀寫不到 GitHub，自 {state.missed_since} 起）：{state.missed_why}")
     if overdue:
-        say(f"已連續超過 {MISS_LIMIT.total_seconds() / 3600:.0f} 小時，不再當暫時")
+        say(f"已連續超過 {missed.LIMIT.total_seconds() / 3600:.0f} 小時，不再當暫時")
         ok = False
     if not (ok and state.trust.ok) or state.missed_why:
         wait = min(wait or FAILED_RECHECK_SEC, FAILED_RECHECK_SEC)
