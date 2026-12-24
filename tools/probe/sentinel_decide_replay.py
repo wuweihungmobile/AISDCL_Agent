@@ -122,9 +122,9 @@ def _asof_park(rows: list[dict], now: datetime) -> dict | None:
 
 
 def _asof_halt(marker: dict | None, rows: list[dict], now: datetime) -> dict | None:
-    """帳號感知：`account_switch` 痕跡（作廢事件）在 `--now` 之前已發生 ⇒ 真 tick 的 `sentinel_halt` 已把
-    舊帳號標記作廢（標記當時不再是輸入）。純比對、不呼叫 `acctswitch.reconcile`、不寫任何檔。"""  # noqa: E501
-    return None if marker and _upto(rows, now, "account_switch") else marker
+    """作廢感知：`account_switch`／`quota_early_reset` 痕跡（作廢事件）在 `--now` 之前已發生 ⇒ 真 tick 的 `sentinel_halt` 已把
+    過時標記作廢（標記當時不再是輸入）。純比對、不呼叫 `acctswitch.reconcile`、不寫任何檔。"""  # noqa: E501
+    return None if marker and _upto(rows, now, "account_switch", "quota_early_reset") else marker
 
 
 def _row4(args, now: datetime, view: Path, source: Path, marker, new, idle_new, grace, driver_new) -> None:  # noqa: E501

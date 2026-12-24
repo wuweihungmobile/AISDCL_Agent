@@ -16,7 +16,7 @@ from pathlib import Path
 
 ACK_SUMMARY_BUDGET_S = 2.0
 ACK_SUMMARY_MAX_ROWS = 40
-_PREFIXES = ("park_", "keepwarm_", "watch_", "account_switch", "park_early_", "sentinel_", "handoff_")  # noqa: E501
+_PREFIXES = ("park_", "keepwarm_", "watch_", "account_switch", "quota_early_reset", "park_early_", "sentinel_", "handoff_")  # noqa: E501
 
 
 def _epoch(raw) -> float | None:

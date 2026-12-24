@@ -583,3 +583,18 @@ E2E（RealVerify `quotawall` 家族，皆零 claude token）：
 | `E2E-QW-30` (c) | `QUOTAWALL_PLAN`／`KEEPWARM_PLAN` 印 `ping_pp_src=measured`；重掛首行 `ping_pp_eff`＝1 | `ping_pp`／`ping_pp_src=measured`／`calibrated=no` 以同一沙盒當下真跑 `sessionctl quotawall` 的輸出斷言（`ping_pp=1.000`）；`KEEPWARM_PLAN` 首行不帶這兩欄 | 產品只有 `QUOTAWALL_PLAN` 印這兩欄；兩者同一套估值函式與同一本保溫帳。估值停在縮放值 0.5 或被 Δ＝0 拉低時斷言即紅 |
 | `E2E-QW-30` (c) 重掛回合 | T 真實回合複本 | 複本保留回合形狀（tool_use 內容），usage／model 換成沙盒值（c＝150k、haiku） | T 原值 c≈50 萬會使 ping_pp、n* 走另一組數，本案立題是 c 小、ping_pp 0.5；被驗的是回合形狀對保溫帳的影響 |
 | `E2E-QW-23` | keepwarm `resume`，處置為「已有人在續工」 | 以 park job `handoff_spawn_skipped reason=live_driver`（且零 spawn）斷言；keepwarm 只斷言牆內不結束、reset＋2 分 `resume` | 產品 resume 處置句沒有「已有人在續工」字樣；原事故要防的是「有人在續工時又開一個」，由 skip 原因與零 spawn 直接抓 |
+
+## 13. r13 增補：同帳號提前重置作廢停工標記（2026-12-24；OI-20261224-014；PRD v2.1.52 R-4.1.7-7；只追加）
+
+立案：掌舵者按 Reset Usage 後伺服器週用量 0%，本機判決仍 `HALT_WEEKLY` cap=0。成因＝`marker_disposition` 對同帳號標記一律保留。本節與 REQ-AP-AC-03d（TCS-Autopilot）「指紋相同 ⇒ 不作廢」衝突處以本節為準：指紋相同且**仍達門檻**才不作廢。本節不新增 REQ-QW 編號（不動覆蓋母體）。
+
+| AC | 給定 | 期望 | 驗收 |
+|---|---|---|---|
+| `AC-AC-05a` | 同帳號標記；讀數晚於 `at` 且綁定軸低於門檻（週軸、短窗各一） | `void`；判決 `CONTINUE`、cap＞0 | `test_sessionctl_qv::EarlyResetTest` |
+| `AC-AC-05b` | 讀數早於或同於 `at` | `keep` | 同上 |
+| `AC-AC-05c` | 讀數達 `band` 門檻（halt／prepare） | `keep` | 同上 |
+| `AC-AC-05d` | 讀數不可用、帳號量不到、`at`／`measured_at`／`reset_at` 解不出、缺綁定軸、reset 已過 | `keep` | 同上 |
+| `AC-AC-05e` | 一次重置作廢多個 session 的標記；之後又撞線又重置 | 出聲一次；第二次重置再出聲；痕跡 `quota_early_reset`、理由句含「提前重置」不含「舊帳號」；閂鎖鍵換新 | 同上 |
+| `AC-AC-05f` | 端到端：真行程 `sessionctl.py quota`、沙盒標記與快取當假額度來源 | 重置前 `HALT_WEEKLY`；重置後 `CONTINUE`、作廢 1；第三次不再出聲 | `test_sessionctl_qv::EarlyResetCliE2ETest` |
+
+突變（每條須讓上列測試轉紅）：①拿掉「讀數晚於 `at`」②拿掉門檻比較③讀數不可用時放行。

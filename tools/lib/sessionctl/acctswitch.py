@@ -1,4 +1,4 @@
-"""換帳號偵測與舊帳號標記作廢（QVD §7；PRD §4.1.7 R-4.1.7-1～6；TCS REQ-AP-AC-01～04）。
+"""換帳號偵測與過時標記作廢（QVD §7；PRD §4.1.7 R-4.1.7-1～7；TCS REQ-AP-AC-01～04）。
 
 立案（暴露證據）：2026-11-26 11:39 單一判決讀到舊帳號殘留、無帳號欄的 halt 標記
 （`halt_406454ea-….json`，寫於 11-24 21:32:50，早於 /login 21:36:47），新帳號 weekly 77% 卻判
@@ -11,8 +11,9 @@
   （`ruling_io.gather`）在紅線 1 的 TTL 名額內補量一次。觸發器本身**從不**作廢標記（R-4.1.7-3）。
 · 判定與作廢（`reconcile`）：以**這一次量到**的 `state.account_key` 為權威，逐個持久標記交
   `quota_ruling.marker_disposition`（門檻比較只住判決家）；`void` ⇒ 改名 `.void-<ts>` 保留史料、
-  落 `account_switch` 痕跡、同一對 old→new 只出聲一次；`backfill` ⇒ 補寫 `account`。park 標記不在
-  本流程（沿用 `parkprobe.account_changed` 提前恢復，R-4.1.7-4）。
+  落 `account_switch` 痕跡、同一對 old→new 只出聲一次；同帳號作廢＝額度提前重置（R-4.1.7-7），改落
+  `quota_early_reset` 痕跡（欄位同形）、同一次重置只出聲一次；`backfill` ⇒ 補寫 `account`。park
+  標記不在本流程（沿用 `parkprobe.account_changed` 提前恢復，R-4.1.7-4）。
 · 狀態檔 `trace_dir()/acct_probe.json`（測試圍籬 `AUTOSDD_TRACE_DIR` 可攔）。
 
 本檔只做 I/O 與事件判讀，不讀額度快取、不比門檻（單一判讀家，QVD §3.5.3）。不偵測、不建議、不觸發
@@ -188,9 +189,25 @@ def _backfill(path: Path, data: dict, acct: str) -> None:
         pass
 
 
-def reconcile(sid: str, state, policy, now: datetime, *, halt_marker=None) -> int:
+def _early_reset(probe: dict, sid: str, acct: str, names: list, written: list,
+                 now: datetime) -> None:
+    """同帳號作廢（提前重置）的痕跡與出聲。同一次重置會讓多個 session 的標記先後作廢：寫於上次
+    出聲之前的標記屬同一次，只留痕跡；之後才寫的（重置後又撞線、又重置）再出聲。"""
+    switch.trace("quota_early_reset", sid=sid, old=acct, new=acct, at=now.isoformat(),
+                 trigger="early_reset", voided=names)
+    said = _aware((probe.get("early_voiced") or {}).get(acct))
+    if said is not None and all(w is not None and w <= said for w in written):
+        return
+    sys.stderr.write(f"ℹ️ 額度提前重置（帳號 {acct} 不變）：停工標記寫入後的伺服器讀數已低於門檻 ⇒ "
+                     f"已作廢 {len(names)} 個停工標記（改名保留：{'、'.join(names)}）\n")
+    probe.setdefault("early_voiced", {})[acct] = now.isoformat()
+
+
+def reconcile(sid: str, state, policy, now: datetime, *, halt_marker=None,
+              early: list | None = None) -> int:
     """QVD §7.2：以本次讀數的帳號指紋判 halt 標記與趕工戳記；回本次作廢數（判決行附作廢數）。
-    `halt_marker`＝呼叫端（判決家 `compose`）已讀到的標記內容。另結 T③ 與 pending。"""
+    `halt_marker`＝呼叫端（判決家 `compose`）已讀到的標記內容；`early`＝呼叫端要分辨原因時給的
+    空清單，回填「提前重置」作廢的檔名。另結 T③ 與 pending。"""
     acct = getattr(state, "account_key", None) or None
     items = []
     if sid and isinstance(halt_marker, dict):
@@ -199,10 +216,14 @@ def reconcile(sid: str, state, policy, now: datetime, *, halt_marker=None) -> in
     stamp = quota_rush.read_stamp(stamp_at) if stamp_at else None
     if stamp:
         items.append((stamp_at, stamp))
-    voided, olds = [], []
+    voided, olds, reset, written = [], [], [], []
     for path, data in items:
         how = QR.marker_disposition(data, acct, state, policy, now)
         if how == QR.VOID and (target := _void(path, now)) is not None:
+            if acct and data.get("account") == acct:
+                reset.append(target.name)
+                written.append(_aware(data.get("at")))
+                continue
             voided.append(target.name)
             olds.append(data.get("account") or "legacy")
         elif how == QR.BACKFILL and acct:
@@ -232,9 +253,14 @@ def reconcile(sid: str, state, policy, now: datetime, *, halt_marker=None) -> in
             del said[:-_MAX_VOICED]
         probe["last_switch"] = {"old": old, "new": acct, "at": now.isoformat(), "n": len(voided)}
         changed = True
+    if reset:
+        _early_reset(probe, sid, acct, reset, written, now)
+        changed = True
+        if early is not None:
+            early.extend(reset)
     if changed:
         save_probe(probe)
-    return len(voided)
+    return len(voided) + len(reset)
 
 
 def status_line() -> str:

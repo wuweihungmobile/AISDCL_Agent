@@ -67,12 +67,13 @@ def compose(state, decision, now: datetime, *, sid: str = "", transcript=None, e
     if plan is None:
         plan = qw_plan.plan(sid or "", transcript, env, now, read_quota=lambda _n: state,
                             refresh=lambda _n: state, **(plan_seams or {}))
-    # QVD §7.2：先以本次讀數的帳號指紋作廢不屬於本帳號的標記，再把剩下的當判決輸入。
-    voided = acctswitch.reconcile(sid, state, policy, now,
+    # QVD §7.2：先作廢過時標記（換帳號／提前重置），再把剩下的當判決輸入。
+    early: list = []
+    voided = acctswitch.reconcile(sid, state, policy, now, early=early,
                                   halt_marker=qg.read_halt_marker(sid) if sid else None)
     markers = [m for m in (qg.read_halt_marker(sid),) if m] if sid else []
     r = QR.ruling(state, decision, model=model, policy=policy, now=now, markers=markers,
-                  voided=voided,
+                  voided=voided, early=len(early),
                   plan=plan, next_est=next_est, wait_min=QR.wait_reset_min(env),
                   ttl=qg.QUOTA_CACHE_TTL_SECONDS,
                   billing=QR.billing_from_posture(_posture(qg.quota_cache_path())),
@@ -201,8 +202,8 @@ def check_halted_line(sid: str, now: datetime) -> str | None:
 
     if not quota_halt_marker.halt_marker_probe_path(sid).is_file():
         return None
-    marker = qg.read_halt_marker(sid)
     r = cached(sid, now=now).ruling  # `--check`：只讀、不補量
+    marker = qg.read_halt_marker(sid)  # 判決之後才讀：本次剛作廢的標記不得再印
     same = marker and (not marker.get("account") or marker.get("account") == r.acct)
     return qg.halted_band_line(marker, now) if same and r.action == "HALT_WEEKLY" else None
 

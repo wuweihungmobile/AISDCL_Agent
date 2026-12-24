@@ -150,33 +150,55 @@ KEEP, VOID, BACKFILL = "keep", "void", "backfill"
 
 
 def marker_disposition(marker, acct, state, policy, now: datetime) -> str:
-    """QVD §7.2（PRD R-4.1.7-3～5）：持久標記對上**這一次量到**的帳號 ⇒ `keep｜void｜backfill`。
+    """QVD §7.2（PRD R-4.1.7-3～5、7）：持久標記對上**這一次量到**的帳號 ⇒ `keep｜void｜backfill`。
 
-    · 標記帶帳號：帳號量到且不同 ⇒ `void`；相同或帳號量不到 ⇒ `keep`（權威判定只看伺服器回應標頭
-      的指紋，量不到不判，R-4.1.7-3）。
-    · 標記不帶帳號（舊格式或寫入時量不到）：讀數不可用 ⇒ `keep`（補量失敗不作廢）；綁定軸讀數低於
-      標記門檻（`band` 對應的 `<band>_pct`，缺＝halt）且標記的 reset 仍在未來 ⇒ `void`（標記說「還
-      在撞線」而本帳號讀數說沒有＝標記不屬於本帳號）；否則帳號量到 ⇒ `backfill`、量不到 ⇒ `keep`。
-      reset 已過的低讀數由 reset 本身解釋（交 `halt_verdict` 既有的到點路徑），不作廢。
+    · 標記帶帳號：帳號量到且不同 ⇒ `void`（換帳號）；帳號量不到 ⇒ `keep`（權威判定只看伺服器回應
+      標頭的指紋，量不到不判，R-4.1.7-3）。
+    · 同帳號（R-4.1.7-7，提前重置）：讀數量於標記寫入時刻（`at`）**之後**且綁定軸低於標記門檻、
+      標記的 reset 仍在未來 ⇒ `void`；讀數不晚於標記、任一時刻解不出、讀數不可用 ⇒ `keep`。
+    · 標記不帶帳號（舊格式或寫入時量不到）：綁定軸低於標記門檻且 reset 仍在未來 ⇒ `void`（標記說
+      「還在撞線」而本帳號讀數說沒有＝標記不屬於本帳號）；否則帳號量到 ⇒ `backfill`、量不到 ⇒
+      `keep`。讀數不可用（補量失敗）⇒ `keep`。
+    reset 已過的低讀數由 reset 本身解釋（交 `halt_verdict` 既有的到點路徑），不作廢。
     門檻比較只住本檔（單一判讀家，QVD §3.5.3）。純函式。"""
     if not isinstance(marker, dict):
         return KEEP
     owner = marker.get("account")
     if owner:
-        return VOID if acct and owner != acct else KEEP
+        if not acct:
+            return KEEP
+        if owner != acct:
+            return VOID
+        written, measured = _aware(marker.get("at")), _aware(getattr(state, "measured_at", None))
+        fresher = written is not None and measured is not None and measured > written
+        return VOID if fresher and _cleared(marker, state, policy, now) else KEEP
+    cleared = _cleared(marker, state, policy, now)
+    if cleared:
+        return VOID
+    if cleared is None:  # 判不出是否仍撞線：只在本次讀得到綁定軸時補寫帳號
+        return BACKFILL if acct and _binding_reads(marker, state) else KEEP
+    return BACKFILL if acct else KEEP
+
+
+def _binding_reads(marker, state) -> list:
+    """本次讀數裡標記綁定軸的讀值；讀數不可用 ⇒ 空。"""
+    if not (getattr(state, "axes", ()) and state.usable()):
+        return []
     kind = str(marker.get("binding") or "")
-    usable = bool(getattr(state, "axes", ())) and state.usable()
-    reads = [a.pct for a in getattr(state, "axes", ()) if a.kind == kind] if usable else []
+    return [a.pct for a in state.axes if a.kind == kind]
+
+
+def _cleared(marker, state, policy, now: datetime) -> bool | None:
+    """讀數是否說「這份標記的撞線已不存在」：True＝低於標記 `band` 對應的 `<band>_pct`（缺＝halt）；
+    False＝仍達門檻；None＝判不出（缺綁定軸讀數、reset 解不出或已過）。短窗與週軸同一判準。"""
+    reads = _binding_reads(marker, state)
     reset = _aware(marker.get("reset_at"))
     if not reads or reset is None or reset <= now:
-        return BACKFILL if acct and reads else KEEP
+        return None
     band = str(marker.get("band") or "halt")
     limit = getattr(policy, f"{band}_pct", None)
     limit = policy.halt_pct if not isinstance(limit, (int, float)) else limit
-    if max(reads) < limit:
-        return VOID
-    return BACKFILL if acct else KEEP
-
+    return max(reads) < limit
 
 def _retry_seconds(raw, now: datetime) -> float:
     if raw in (None, ""):
@@ -202,7 +224,7 @@ def _three_way(win: datetime | None, now: datetime, wait_min: float) -> str:
 
 def ruling(state, decision, *, model, policy, now: datetime, markers=(), plan=None,
            next_est: float | None = None, wait_min: float = 45.0, ttl: int = TTL_SECONDS,
-           billing: str = "unknown", voided: int = 0, no_carrier: bool = False,
+           billing: str = "unknown", voided: int = 0, early: int = 0, no_carrier: bool = False,
            detail: str = "", reserve_cfg: tuple[float, float] | None = None) -> Ruling:
     """QVD §3.2 決策表（由上而下第一個命中即短路）。`decision`＝`quota_gate.dispatch_decision()`
     的輸出（cap 唯一來源）；`plan`＝`qw_plan.Plan`（只經第 3～5 列影響動作，從不影響 cap）。"""
@@ -268,8 +290,10 @@ def ruling(state, decision, *, model, policy, now: datetime, markers=(), plan=No
     else:
         retry = _retry_seconds(getattr(state, "retry_after", None), now)
         expires = now + timedelta(seconds=max(ttl, retry))
-    if voided:
-        why += f"；已作廢 {voided} 個舊帳號標記"
+    if voided > early:
+        why += f"；已作廢 {voided - early} 個舊帳號標記"
+    if early:
+        why += f"；額度提前重置：已作廢 {early} 個停工標記"
     fam = quota_policy.family_key(model) or "none"
     fields = (action, (acct or "none")[:12], _iso(win, now) or "none", _iso(wk, now) or "none",
               str(cap), _iso(m_at, now) or "none", fam, DEG_UNMEASURED if degraded else "")

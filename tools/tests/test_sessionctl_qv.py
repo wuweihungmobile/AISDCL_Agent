@@ -19,6 +19,7 @@ import os
 import sys
 import unittest
 from _temp_scope import tempfile
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -1526,7 +1527,7 @@ class AcctSwitchTest(_Fenced):
         self.assertEqual(self._rule(_state()).voided, 0)
         self.assertEqual(self._rule(_week_state(50, acct=None)).voided, 0)
         self.assertTrue(path.exists(), "量不到指紋卻作廢了標記")
-        self.assertEqual(self._rule(_week_state(50, acct=OLD)).voided, 0)
+        self.assertEqual(self._rule(_week_state(100, acct=OLD)).voided, 0)
         self.assertTrue(path.exists())
         # 觸發器成立＋手上讀數量於事件前 ⇒ gather 在 TTL 名額內補量一次（立即補量）
         now = datetime.now().astimezone()
@@ -1638,6 +1639,156 @@ class AcctSwitchE2ETest(_Fenced):
         self.assertEqual([(x["old"], x["new"], x["trigger"]) for x in switch],
                          [("legacy", NEW, "T2")])
         self.assertIn("已作廢 1 個舊帳號標記", err.getvalue())
+
+
+class EarlyResetTest(_Fenced):
+    """OI-20261224-014／R-4.1.7-7：同帳號提前重置——標記寫入後的伺服器讀數已低於門檻即作廢。"""
+
+    MARKED = NOW - timedelta(minutes=10)
+
+    def setUp(self):
+        super().setUp()
+        self.traces = self.tmp / "traces"
+        self.traces.mkdir(parents=True, exist_ok=True)
+        self.err = self.enterContext(
+            mock.patch("sys.stderr", new_callable=__import__("io").StringIO))
+
+    def _data(self, **over):
+        return {"sid": SID, "band": "halt", "binding": "seven_day", "account": NEW,
+                "reset_at": _iso(NOW + timedelta(days=4)), "at": _iso(self.MARKED), **over}
+
+    def _mark(self, sid=SID, **over):
+        quota_gate.write_halt_marker(sid, self._data(sid=sid, **over))
+        return quota_gate.halt_marker_path(sid)
+
+    def _how(self, state, acct=NEW, **over):
+        return QR.marker_disposition(self._data(**over), acct, state, POLICY, NOW)
+
+    def _rule(self, state, sid=SID):
+        return ruling_io.current(sid, None, {}, NOW, read_quota=lambda _n: state).ruling
+
+    def _events(self, name):
+        path = self.traces / "autosdd_session_switch.jsonl"
+        rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] \
+            if path.is_file() else []
+        return [r for r in rows if r.get("event") == name]
+
+    def test_later_low_reading_voids_weekly_and_short(self):
+        """標記之後的讀數低於門檻 ⇒ void；週軸與短窗同一判準。"""
+        self.assertEqual(self._how(_week_state(0)), QR.VOID)
+        self.assertEqual(self._how(_state(_axis("five_hour", 1, 200)), binding="five_hour"),
+                         QR.VOID)
+
+    def test_reading_not_after_marker_keeps(self):
+        """讀數早於或同於標記寫入時刻 ⇒ keep（那是撞線之前的讀數，不是重置）。"""
+        for measured in (self.MARKED - timedelta(seconds=1), self.MARKED):
+            with self.subTest(measured=measured):
+                self.assertEqual(self._how(_week_state(0, now=measured)), QR.KEEP)
+
+    def test_reading_at_or_above_band_threshold_keeps(self):
+        """門檻取標記 band 對應值：halt＝95、prepare＝85；達門檻 ⇒ keep。"""
+        self.assertEqual(self._how(_week_state(95)), QR.KEEP)
+        self.assertEqual(self._how(_week_state(94)), QR.VOID)
+        self.assertEqual(self._how(_week_state(85), band="prepare"), QR.KEEP)
+        self.assertEqual(self._how(_week_state(84), band="prepare"), QR.VOID)
+
+    def test_anything_unmeasurable_keeps(self):
+        """讀數不可用、帳號量不到、時刻解不出、缺綁定軸、reset 已過 ⇒ 一律 keep。"""
+        low = _week_state(0)
+        cases = {
+            "讀數不可用": self._how(_state()),
+            "帳號量不到": self._how(low, acct=None),
+            "標記 at 解不出": self._how(low, at="??"),
+            "標記缺 at": self._how(low, at=""),
+            "讀數時刻解不出": self._how(replace(low, measured_at="??")),
+            "缺綁定軸": self._how(low, binding="weekly_scoped"),
+            "reset 解不出": self._how(low, reset_at=""),
+            "reset 已過": self._how(low, reset_at=_iso(NOW - timedelta(minutes=1))),
+        }
+        self.assertEqual({k: v for k, v in cases.items() if v != QR.KEEP}, {})
+
+    def test_verdict_voids_traces_and_names_the_cause(self):
+        """判決不再 HALT_WEEKLY；痕跡與理由句寫「提前重置」，不冒充換帳號。"""
+        path = self._mark()
+        r = self._rule(_week_state(0))
+        self.assertEqual((r.action, r.voided), (QR.CONTINUE, 1))
+        self.assertIn("提前重置", r.reason)
+        self.assertNotIn("舊帳號", r.reason)
+        self.assertFalse(path.exists())
+        self.assertEqual(len(list(self.traces.glob(f"{path.stem}.void-*"))), 1)
+        rows = self._events("quota_early_reset")
+        self.assertEqual([(x["old"], x["new"], x["trigger"]) for x in rows],
+                         [(NEW, NEW, "early_reset")])
+        self.assertEqual(self._events("account_switch"), [])
+        self.assertIn("提前重置", self.err.getvalue())
+        self.assertNotIn("帳號指紋", self.err.getvalue())
+        self.assertNotIn("最近換帳號", acctswitch.status_line())
+
+    def test_one_reset_speaks_once_and_a_later_halt_speaks_again(self):
+        """一次重置作廢多個 session 的標記只出聲一次；重置後再撞線、再重置 ⇒ 再出聲。"""
+        other = "22222222-2222-4333-8444-555555555555"
+        self._mark()
+        self._mark(other)
+        self._rule(_week_state(0))
+        self._rule(_week_state(0), sid=other)
+        self.assertEqual(self.err.getvalue().count("提前重置"), 1)
+        self.assertEqual(len(self._events("quota_early_reset")), 2)
+        self._mark(at=_iso(NOW + timedelta(minutes=1)))
+        later = _week_state(0, now=NOW + timedelta(minutes=2))
+        self.assertEqual(self._rule(later).voided, 1)
+        self.assertEqual(self.err.getvalue().count("提前重置"), 2)
+
+    def test_next_halt_in_same_window_is_not_latched_out(self):
+        """重置沒改 reset 時刻時，再撞線仍要換閂鎖鍵（否則不再落標記、哨兵沒有東西可讀）。"""
+        state = _week_state(100)
+        dec = quota_policy.decide(state, NOW, POLICY)
+        before = quota_gate.halt_latch_key(SID, "sonnet", dec)
+        self._mark()
+        self.assertEqual(quota_gate.halt_latch_key(SID, "sonnet", dec), before)
+        self._rule(_week_state(0))
+        self.assertNotEqual(quota_gate.halt_latch_key(SID, "sonnet", dec), before)
+
+    def test_check_line_reads_the_marker_after_voiding(self):
+        """`--check` 的 halted 行：本次取數剛作廢的標記不得再印出來。"""
+        self._mark()
+        spend = _state(_axis("seven_day", 0, 6000), _axis("spend", 100, None))
+        with mock.patch.object(quota_gate, "read_quota", lambda _n, *_a, **_k: spend):
+            self.assertIsNone(ruling_io.check_halted_line(SID, NOW))
+
+
+class EarlyResetCliE2ETest(_Fenced):
+    """E2E（真行程 `python tools/sessionctl.py quota`；沙盒標記＋沙盒快取當假額度來源）。"""
+
+    _cli = QuotaCliE2ETest._cli
+    _json = QuotaCliE2ETest._json
+    _cache = QuotaCliE2ETest._cache
+    NEW = QuotaCliE2ETest.NEW
+
+    def test_e2e_early_reset_clears_halt_weekly(self):
+        now = datetime.now().astimezone()
+        quota_gate.write_halt_marker(SID, {
+            "sid": SID, "band": "halt", "binding": "seven_day", "account": self.NEW,
+            "reset_at": _iso(now + timedelta(days=4)), "at": _iso(now - timedelta(seconds=5))})
+        path = quota_gate.halt_marker_path(SID)
+        # 重置前的最後一筆讀數早於標記（即使讀數低）⇒ 照舊停
+        self._cache([("seven_day", 3.0, 6000)])
+        body = json.loads(quota_gate.quota_cache_path().read_text(encoding="utf-8"))
+        body["measured_at"] = _iso(now - timedelta(seconds=60))
+        quota_gate.quota_cache_path().write_text(json.dumps(body), encoding="utf-8")
+        rc, out = self._cli("--sid", SID, "--json")
+        self.assertEqual((rc, self._json()["action"]), (0, QR.HALT_WEEKLY), out)
+        self.assertTrue(path.exists())
+        # 重置後的讀數晚於標記、週用量 0% ⇒ 作廢、放行、出聲一次
+        self._cache([("five_hour", 1.0, 200), ("seven_day", 0.0, 6000)])
+        rc, out = self._cli("--sid", SID, "--json")
+        got = self._json()
+        self.assertEqual((rc, got["action"], got["voided"]), (0, QR.CONTINUE, 1), out)
+        self.assertGreater(got["cap"], 0)
+        self.assertEqual(out.count("ℹ️ 額度提前重置"), 1, out)
+        self.assertFalse(path.exists())
+        rc, out = self._cli("--sid", SID, "--json")
+        self.assertEqual((rc, self._json()["voided"]), (0, 0), out)
+        self.assertNotIn("提前重置", out)
 
 
 class HookDispatchGateWiringTest(unittest.TestCase):

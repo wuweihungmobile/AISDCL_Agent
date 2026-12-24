@@ -173,6 +173,7 @@ from quota_halt_marker import (  # noqa: E402,F401
     HALT_QUIESCE_SECONDS,
     halt_marker_or_rejection,
     halt_verdict,
+    void_generation,  # OI-20261224-014：閂鎖鍵尾碼
 )
 
 
@@ -514,12 +515,12 @@ def quota_halt_repeat_message(decision: quota_policy.Decision, now: datetime,
 
 
 def halt_latch_key(sid: str, model: str | None, decision: quota_policy.Decision) -> str:
-    """halt 閂鎖鍵：(逐字稿 sid, 模型家族, 停止軸, reset 分鐘)——換任何一格才再說一次
+    """halt 閂鎖鍵：(逐字稿 sid, 模型家族, 停止軸, reset 分鐘, 標記作廢次數)——換任何一格才再說一次
     （DEF-200-435）。reset 截到分鐘：`resets_at` 有次秒級抖動（它是 now＋剩餘算出來的）。
     sid 進鍵是因為閂鎖檔是 machine-wide 單檔；模型進鍵是因為同一視窗換家族後停止的軸可能
     換了一批（Fable 停止、改派 Sonnet 不該被前一則提醒吃掉）。"""
     return (f"halt@{sid}@{model or '-'}@{decision.binding.kind}"
-            f"@{str(halt_resets_at(decision))[:16]}")
+            f"@{str(halt_resets_at(decision))[:16]}{void_generation(sid)}")
 
 
 #: hook 求 `active_model` 時把 `tool_input.model` 當「派工目標」的工具（`Workflow` 看不到內部）。

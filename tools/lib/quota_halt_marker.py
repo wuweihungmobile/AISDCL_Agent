@@ -50,6 +50,17 @@ def halt_marker_probe_path(sid: str) -> Path:
     return root / f"halt_{sid}.json"
 
 
+def void_generation(sid: str) -> str:
+    """本 sid 的 halt 標記被作廢過幾次 ⇒ 閂鎖鍵尾碼（`""`＝沒有，鍵維持原形）。提前重置不一定改
+    reset 時刻；不換鍵的話重置後再撞線不會再落標記。"""
+    path = halt_marker_probe_path(sid)
+    try:
+        count = len(list(path.parent.glob(f"{path.stem}.void-*")))
+    except OSError:
+        return ""
+    return f"@v{count}" if count else ""
+
+
 def cache_account() -> str | None:
     """額度快取最近一次量到的帳號指紋（`account_key`；R-4.1.7-1 寫入端用）。只讀身分欄、不判新鮮度
     （指紋是「最近一次伺服器回應的帳號」，不是讀數）；讀不到／缺鍵 ⇒ `None`。"""
