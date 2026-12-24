@@ -22,6 +22,7 @@ from .model import (
     Policy,
     ReadError,
     RunFact,
+    causeless,
     outside,
 )
 from .quota import Meter
@@ -78,7 +79,7 @@ def retire_unlanded(items: list[Item], meter: Meter, now: datetime,
     """紅提交從未進 main 且分支／PR 已收掉者封存（就地更新）。"""
     todo = [(n, i) for n, i in enumerate(items)
             if i.state not in TERMINAL and i.run.status == "completed"
-            and (i.evidence.issue or outside(i.run))
+            and (i.evidence.issue or causeless(i.run))
             and not (i.evidence.on_main or i.evidence.never_landed or i.evidence.repeated)
             and not (i.run.branch == "main" and i.run.event in evidence.PROOF_EVENTS)]
     if not todo:

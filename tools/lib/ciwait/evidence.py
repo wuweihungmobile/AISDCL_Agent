@@ -21,7 +21,7 @@ from lib.failure_patterns import extract_failed_tests
 from . import capacity, classify, failures, proof
 from .decide import SELF_WORKFLOWS, TRANSIENT
 from .ghio import GhError, Runner, gh_read, jobs_path, log_lines, parse_ts
-from .model import Evidence, FixProof, Policy, ReadError, RunFact, outside
+from .model import Evidence, FixProof, Policy, ReadError, RunFact, causeless, outside
 
 REPO = "repos/{owner}/{repo}"
 PER_PAGE, MAX_JOB_PAGES = 100, 10
@@ -283,7 +283,7 @@ def _fix(fact: RunFact, needed: set[str], ev: Evidence, runs: list[RunFact], run
             except ReadError:
                 continue
             if word:
-                return replace(ev, fix_gap="", gap_kind="", gap_run=0, fix=FixProof(
+                return replace(ev, fix_gap="", gap_kind="", gap_run=0, gap_names=(), fix=FixProof(
                     sha=seen_in.sha, run_id=seen_in.id, jobs=tuple(sorted(needed)), tests=word))
             gaps[green.id] = got
             if got.kind == "moving":  # 不記進水位：等搬去的那支綠了再比一次
@@ -303,7 +303,7 @@ def _fix(fact: RunFact, needed: set[str], ev: Evidence, runs: list[RunFact], run
     last = max(gaps)
     word = "是綠的" if gaps[last].kind in ("jobs", "no-job", "moving") else "同 job 綠"
     return replace(ev, fix_gap=f"run {last} {word}，但{gaps[last].why}", gap_run=last,
-                   gap_kind=gaps[last].kind)
+                   gap_kind=gaps[last].kind, gap_names=gaps[last].names)
 
 
 def _bad_jobs(fact: RunFact, jobs: list[dict]) -> list[dict]:
@@ -344,7 +344,7 @@ def landing(fact: RunFact, ev: Evidence, branches: set[str], pr_heads: set[str],
             run: Runner) -> Evidence:
     """紅提交從未進 main 且來源已收掉（分支不存在；PR 事件＝沒有開啟中的 PR）⇒ `never_landed`。
     成因尚未歸群者不判（紅不能沒留紀錄就消失）；讀不到一律維持原狀。"""
-    if ev.on_main or ev.never_landed or not (ev.issue or outside(fact)):
+    if ev.on_main or ev.never_landed or not (ev.issue or causeless(fact)):
         return ev
     if fact.branch == "main" and fact.event in PROOF_EVENTS:
         return ev

@@ -62,13 +62,12 @@ def _greens(file: str, fix: str, newest: datetime, run: Runner) -> list[RunFact]
 def _fields(text: str) -> tuple[str, dict[str, str], dict[str, str]]:
     """`--proof` → `(鍵之前的字, {鍵: 值}, {舊名: 新名})`。"""
     head, *rest = _KEY.split(text)
-    fields = {k: v.strip() for k, v in zip(rest[::2], rest[1::2], strict=True)}
-    moves = {}
-    for key in ("job", "step"):
-        old, arrow, new = fields.get(key, "").partition(" => ")
-        if arrow:
+    fields, moves = {}, {}
+    for key, value in zip(rest[::2], rest[1::2], strict=True):
+        old, arrow, new = value.strip().partition(" => ")
+        if arrow and key in ("job", "step"):  # 改名的可以有好幾支，逐個寫
             moves[old.strip()] = new.strip()
-            fields[key] = old.strip()
+        fields[key] = old.strip() if key in ("job", "step") else value.strip()
     return head, fields, moves
 
 

@@ -20,6 +20,7 @@ from .model import (
     Policy,
     RunFact,
     State,
+    causeless,
     outside,
 )
 
@@ -99,7 +100,7 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
         return item(State.RERUN, GUARD, "", "重跑進行中", now + RECHECK)
 
     # 紅提交從未進 main、分支／PR 已收掉且成因已歸群：封存列名，不是「已修復」
-    if ev.never_landed and (ev.issue or outside(run)):
+    if ev.never_landed and (ev.issue or causeless(run)):
         return item(State.ARCHIVED, "", "", "never_landed", None)
 
     if outside(run):  # 程式不在我們手上：不重跑、不立單、不派修，只列名等掌舵者

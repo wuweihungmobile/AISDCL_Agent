@@ -86,6 +86,7 @@ def _evidence(raw: dict) -> Evidence:
     names = tuple(t for t in raw["failed_tests"] if not t.startswith("("))
     return Evidence(**{
         **_known(Evidence, raw), "failed_tests": names,
+        "gap_names": tuple(raw.get("gap_names", ())),
         **{k: tuple(raw[k]) for k in ("failed_jobs", "failed_steps")},
         "fix": FixProof(**{**fix, "jobs": tuple(fix["jobs"])}) if fix else None})
 

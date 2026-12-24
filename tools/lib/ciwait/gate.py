@@ -52,6 +52,7 @@ from .model import (
     ReadError,
     RunFact,
     State,
+    causeless,
     outside,
 )
 
@@ -181,7 +182,7 @@ def excuse(item: Item, now: datetime, policy: Policy | None = None) -> tuple[Exc
         if ev.verdict == "rooted" and ev.covered:
             good = ev.verdict_fix and ev.verdict_at and ev.verdict_proof
             return (Excuse.ROOTED, "") if good else (None, "根治判定沒有測試證據")
-        if ev.never_landed and ev.issue and not probe:
+        if ev.never_landed and (ev.issue or causeless(run)) and not probe:
             return (Excuse.PREFLIGHT_CAUGHT if run.branch.startswith(PREFLIGHT_PREFIX)
                     else Excuse.NEVER_LANDED), ""
         return None, "封存但沒有證據"
@@ -239,7 +240,7 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
         item = items.get(fact.id)
         if item is None and not outside(fact):
             deadline, why = fact.updated_at + timedelta(hours=policy.triage_hours), "看板沒列到"
-            issue, way = 0, "等守護下一趟，或在本機跑 `python tools/ci_wait.py --board-tick`"
+            issue, way = 0, exits.TICK
         else:
             if item is None or outside(fact):  # 看板還沒列到的外部 PR 也認得
                 item = replace(item or takeover.seed(fact, "", False), run=fact)
@@ -257,7 +258,7 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
                     notes.append(_outside_note(fact, now))
                 continue
             deadline = takeover.deadline(item, board, now)
-            issue, way = item.evidence.issue, exits.way_out(item)
+            issue, way = item.evidence.issue, exits.TICK if behind else exits.way_out(item)
         if now <= deadline:
             grace += 1
         else:

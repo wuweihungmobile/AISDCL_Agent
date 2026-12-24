@@ -110,6 +110,7 @@ class Evidence:
     fix_gap: str = ""           # 之後 main 綠過、卻不算修好：缺什麼
     gap_kind: str = ""          # 上面那句是哪一種（`proof.Proof.kind`；`exits` 依它給出路）
     gap_run: int = 0            # 上面那句說的是哪一支綠 run
+    gap_names: tuple[str, ...] = ()   # 改了名的是哪幾支 job 或步驟
     seen_green: str = ""        # 修復證明已查到哪一支 main 綠（完成時刻）
     rerun_errors: int = 0       # 這個 attempt 上重跑／改道被 GitHub 拒絕的次數
     last_error: str = ""        # 最近一次被拒的原文（截短）
@@ -192,6 +193,11 @@ class Board:
 def outside(fact: RunFact) -> bool:
     """外部 PR（來源 repo 不是本 repo）的 run：程式不在我們手上，不擋 main，只列名。"""
     return bool(fact.head_repo) and fact.event.startswith("pull_request")
+
+
+def causeless(fact: RunFact) -> bool:
+    """沒有成因可歸群、不必等立單的：外部 PR，或還等人核准、一個 job 都沒跑過的。"""
+    return outside(fact) or fact.conclusion == "action_required"
 
 
 def as_listed(fact: RunFact) -> RunFact:

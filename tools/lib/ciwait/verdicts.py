@@ -68,9 +68,10 @@ def write(run: Runner, change: Callable[[list[dict]], bool]) -> str:
 
 
 def _covers(board: Board, item: Item, got: Verdict) -> bool:
-    """這筆是判定當下驗過的紅，而且判定之後同群沒有新紅（有就是復發：判定作廢，由守護撤掉）。"""
+    """這筆是判定當下驗過的紅，而且判定之後同群沒有新紅（有就是復發：判定作廢，由守護撤掉）。以成因群認，
+    新紅還沒編到 Issue 也算。"""
     return item.run.id in got.runs and not any(
-        i.evidence.issue == item.evidence.issue and i.run.created_at >= got.at
+        i.evidence.group == item.evidence.group and i.run.created_at >= got.at
         for i in board.items)
 
 

@@ -1,0 +1,675 @@
+"""擋下時印的出路照做就通、判定完本機立刻認得（`ciwait/exits.py`、`verdicts.py`、`proof.py`；APD §21.12
+十一；§9.13 (k)）。每一種擋各一支：先真的擋住，再把印出來的指令原樣執行（只把 `<…>` 換成真值），
+然後真的放行。GitHub 用記憶體替身，候選提交用真 git。"""
+from __future__ import annotations
+
+import contextlib
+import re
+import shlex
+import subprocess
+import sys
+import unittest
+from _temp_scope import tempfile
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
+
+from test_ciwait_takeover import (  # noqa: E402
+    FAILED,
+    FLOWS,
+    NAME,
+    OTHER,
+    PASSED,
+    SOURCE,
+    A,
+    B,
+    C,
+    D,
+    E,
+    Site,
+    at,
+    cli,
+    gate,
+    go,
+    green,
+    items,
+    red,
+    tick,
+)
+
+from lib.ciwait import exits, local, verdicts  # noqa: E402
+from lib.ciwait.model import ONLY_ROOTED, State  # noqa: E402
+from lib.ciwait.tick import tick as tick_one  # noqa: E402
+
+ROOT = _HERE.parents[1]
+
+
+def commands(text):
+    """`出路：` 那幾行裡反引號框起來、能貼進終端機或提交訊息的東西。"""
+    ways = [ln for ln in text.splitlines() if "出路：" in ln]
+    return [c for ln in ways for c in re.findall(r"`([^`]+)`", ln)
+            if c.startswith(("python ", "gh ", "CI-Fix"))]
+
+
+def run_as_printed(case, hub, hours, command, **fill):
+    """把 `<…>` 換成真值後原樣執行；還有沒換掉的空格就算提示沒寫清楚。"""
+    for word, value in fill.items():
+        command = command.replace(f"<{word}>", value)
+    case.assertNotRegex(command, r"<[^>]+>")
+    argv = shlex.split(command)
+    if argv[0] == "gh":
+        hub.clock = at(hours)
+        return hub(argv)[0]
+    case.assertEqual(argv[:2], ["python", "tools/ci_wait.py"])
+    return cli(hub, at(hours), *argv[2:])[0]
+
+
+def grown(*rows, first=None):
+    """看板先上線、紅後來才出現（不是首次匯入的歷史，寬限 2 小時）。"""
+    hub = Site(first or green(40, age_h=60))
+    hub.said[40] = PASSED
+    tick(hub, -50)
+    hub.rows += rows
+    return hub
+
+
+class Printed(unittest.TestCase):
+    def blocked(self, hub, hours, word):
+        """真的擋住了，原因講得出 `word`；回印出來的指令。"""
+        rc, out = gate(hub, hours)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(word, out)
+        return commands(out)
+
+    def passes(self, hub, hours):
+        rc, out = gate(hub, hours)
+        self.assertEqual(rc, 0, out)
+
+
+class TestPrintedWayWorks(Printed):
+    """S9 P2-5、P2-8、P2-10：擋得住、但提示寫的指令照做不通，等於鎖死。"""
+
+    def test_a_red_the_board_has_not_seen(self):
+        hub = grown()
+        tick(hub, 0)
+        hub.rows.append(red(1, age_h=0))
+        way = self.blocked(hub, 2.5, "看板沒列到")
+        self.assertEqual(run_as_printed(self, hub, 2.6, way[0]), 0)
+        self.assertIn(1, items(hub))
+        self.passes(hub, 2.7)
+
+    def test_a_board_that_stopped(self):
+        hub = grown()
+        rc, out = gate(hub, 0)
+        self.assertEqual(rc, 3)
+        self.assertIn("沒更新", out)
+        command = next(c for c in re.findall(r"`([^`]+)`", out) if "--board-tick" in c)
+        self.assertEqual(run_as_printed(self, hub, 0.1, command), 0)
+        self.passes(hub, 0.2)
+
+    def test_evidence_that_could_not_be_read(self):
+        hub = grown(red(1), green())
+        hub.said[50], hub.unreadable = PASSED, {"/runs/1/attempts/"}
+        for hours in (0, 3):
+            tick(hub, hours)
+        way = self.blocked(hub, 3.1, "還沒取證")
+        hub.unreadable = set()
+        self.assertEqual(run_as_printed(self, hub, 3.2, way[0]), 0)
+        self.passes(hub, 3.3)
+
+    def test_evidence_from_the_run_before(self):
+        """有人自己重跑過、又紅了，看板還停在上一次。"""
+        hub = grown(red(1), green())
+        hub.said[50] = "ok\n"
+        tick(hub, 0)
+        hub.find(1)["run_attempt"] = 3
+        hub.finish(1, "failure", hours=0)
+        way = self.blocked(hub, 3, "看板的證據是舊的")
+        hub.said[50] = PASSED
+        self.assertEqual(run_as_printed(self, hub, 3.1, way[0]), 0)
+        self.passes(hub, 3.2)
+
+    def lost_machine(self):
+        hub = grown(red(1, "cancelled", age_h=5))
+        hub.cannot_get_a_machine(1)
+        hub.reject_rerun = "API rate limit exceeded"
+        for hours in (0, 4):
+            tick(hub, hours)
+        hub.reject_rerun = ""
+        return hub
+
+    def test_a_lost_machine_nobody_reran(self):
+        """補發重跑後不必等守護：在跑就算有理由；跑綠結案。"""
+        hub = self.lost_machine()
+        way = self.blocked(hub, 4.1, "外部因素但逾時沒有重跑")
+        self.assertEqual(way, ["gh run rerun 1"])
+        self.assertEqual(run_as_printed(self, hub, 4.2, way[0]), 0)
+        self.passes(hub, 4.3)
+        self.assertEqual(gate(hub, 5)[0], 1, "看板一直沒跟上就不能再算")
+        hub.finish(1, hours=5)
+        self.passes(hub, 5.1)
+
+    def test_a_first_red_that_waits_for_its_rerun(self):
+        hub = grown(red(1, attempt=1))
+        hub.reject_rerun = "API rate limit exceeded"
+        for hours in (0, 3):
+            tick(hub, hours)
+        way = self.blocked(hub, 3.1, "重跑中但不是外部因素")
+        hub.reject_rerun = ""
+        self.assertEqual(way, ["gh run rerun 1 --failed"])
+        self.assertEqual(run_as_printed(self, hub, 3.2, way[0]), 0)
+        hub.finish(1, hours=4)
+        self.passes(hub, 4.1)
+
+    def test_a_defect_already_fixed_somewhere_that_lists_it(self):
+        """同 job 的綠看不到測試名、別支 workflow 看得到。"""
+        hub = grown(red(1), green(50, sha=D), green(60, sha=D, file="other.yml"))
+        hub.line, hub.said = [A, C, D], {40: PASSED, 50: "ok\n", 60: PASSED}
+        for hours in (0, 3):
+            tick(hub, hours)
+        way = self.blocked(hub, 3.1, "沒有逐支列出測試")
+        done = run_as_printed(self, hub, 3.2, way[0], 修復提交=C, **{"那支 main 綠 run 的編號": "60"})
+        self.assertEqual(done, 0)
+        self.passes(hub, 3.3)
+
+    def test_a_test_that_was_rewritten(self):
+        """原測試刪掉或略過：指修復提交裡的替代測試。"""
+        new = "test_y.T.test_new"
+        for source, log, word in ((SOURCE.replace("test_one", "gone"), "PASSED test_x.T.test_two\n",
+                                   "已經沒有它"), (SOURCE, f"SKIPPED {NAME}\n", "不是通過")):
+            hub = grown(red(1), green())
+            hub.commits[C], hub.source = ("rewrite", ("tools/tests/test_y.py",)), SOURCE
+            hub.said[50] = log + f"PASSED {new}\n"
+            real = hub._rest
+
+            def rest(argv, hub=hub, real=real, source=source):
+                hub.source = source if any(f"ref={C}" in a for a in argv) else SOURCE
+                return real(argv)
+            with mock.patch.object(hub, "_rest", rest):
+                for hours in (0, 3):
+                    tick(hub, hours)
+                way = self.blocked(hub, 3.1, word)
+                done = run_as_printed(self, hub, 3.2, way[0], 修復提交=C, 修復提交裡的新測試名=new)
+            self.assertEqual(done, 0, word)
+            self.passes(hub, 3.3)
+
+    def nameless(self):
+        """建置失敗：log 沒有測試名；之後的 main 綠跟它看不出關係。"""
+        hub = grown(red(1), green())
+        hub.said[1] = "compile error\n##[error]Process completed with exit code 1.\n"
+        for hours in (0, 3):
+            tick(hub, hours)
+        return hub
+
+    def test_a_red_without_a_test_name(self):
+        hub = self.nameless()
+        way = self.blocked(hub, 3.1, "沒有測試名")
+        self.assertIn("step=tests", way[0])
+        for files, rc in ((("README.md",), 1), ((), 1), (("src/a.py",), 0)):
+            hub.commits[C] = ("fix", files)
+            self.assertEqual(run_as_printed(self, hub, 3.2, way[0], 修復提交=C), rc, files)
+        self.passes(hub, 3.3)
+
+    def test_a_red_without_a_test_name_that_was_only_bad_luck(self):
+        hub = self.nameless()
+        way = self.blocked(hub, 3.1, "沒有測試名")
+        self.assertEqual(run_as_printed(self, hub, 3.2, way[1]), 0)
+        hub.finish(1, hours=4)
+        self.passes(hub, 4.1)
+
+    def test_a_red_only_the_schedule_runs(self):
+        """推上 main 不會觸發它：照印的指令派一次才驗得到。"""
+        hub = grown(red(1, event="schedule", file="nightly.yml"), green(50, file="nightly.yml"))
+        hub.said = {50: PASSED, 900: PASSED}
+        for hours in (0, 3):
+            tick(hub, hours)
+        way = self.blocked(hub, 3.1, "尚未修好")
+        self.assertEqual(way[-1], "gh workflow run nightly.yml --ref main")
+        self.assertEqual(run_as_printed(self, hub, 3.2, way[-1]), 0)
+        tick(hub, 3.5)
+        self.passes(hub, 3.6)
+
+    def test_a_defect_that_keeps_coming_back(self):
+        """一再復發只收判定：不得再說「main 綠會自動結案」。"""
+        hub = grown()
+        for n in (1, 2, 3):
+            hub.rows.append(red(n, sha=f"{n}" * 40, age_h=10 - n, branch=f"ci-preflight/{n}"))
+        hub.rows.append(green(50, age_h=-1))
+        hub.said[50] = PASSED
+        for hours in (0, 2, 4):
+            tick(hub, hours)
+        rc, out = gate(hub, 4.1)
+        self.assertEqual(rc, 1)
+        way = next(ln for ln in out.splitlines() if "出路：" in ln)
+        self.assertIn(ONLY_ROOTED, way)
+        self.assertNotIn("自動結案", way)
+        done = run_as_printed(self, hub, 4.2, commands(out)[0], 修復提交=C,
+                              **{"那支 main 綠 run 的編號": "50"})
+        self.assertEqual(done, 0)
+        self.passes(hub, 4.3)
+
+    def test_our_own_branch_waiting_for_approval(self):
+        """機器人開的 PR 也要核准：核准跑綠，或關掉 PR、刪分支。"""
+        for approve in (True, False):
+            hub = grown(red(1, "action_required", event="pull_request", branch="bot/x", sha=E))
+            hub.shape[1], hub.open_prs = [], {"bot/x"}
+            for hours in (0, 3):
+                tick(hub, hours)
+            rc, out = gate(hub, 3.1)
+            self.assertEqual(rc, 1)
+            self.assertIn("核准，跑綠就結案；不要了就關掉 PR", out)
+            if approve:
+                hub.finish(1, hours=4)
+            else:
+                hub.open_prs = set()
+                tick(hub, 4)
+            self.passes(hub, 4.1)
+
+    def test_a_deliberate_red(self):
+        hub = grown(red(1, branch="ci-e2e/x", sha=E))
+        for hours in (0, 3):
+            tick(hub, hours)
+        way = self.blocked(hub, 3.1, "封存但沒有證據")
+        self.assertEqual(run_as_printed(self, hub, 3.2, way[0]), 0)
+        self.passes(hub, 3.3)
+
+    def test_vague_verdicts_can_still_be_replaced_by_a_real_one(self):
+        hub = grown(red(1))
+        for hours in (0, 3):
+            tick(hub, hours)
+        number = str(items(hub)[1].evidence.issue)
+        for word in ("bypassed", "open"):
+            self.assertEqual(cli(hub, at(3), "--board-verdict", number, word, "--proof",
+                                 "已知問題")[0], 0)
+        tick(hub, 3.2)
+        hub.rows.append(green(50, age_h=-3.3))
+        hub.said[50] = PASSED
+        way = self.blocked(hub, 3.4, "不是理由")
+        done = run_as_printed(self, hub, 3.5, way[0], 修復提交=C, **{"那支 main 綠 run 的編號": "50"})
+        self.assertEqual(done, 0)
+        self.passes(hub, 3.6)
+
+    def test_every_name_survives_being_pasted_into_a_shell(self):
+        """job 與步驟名會原樣印進雙引號裡；這幾個字會被終端機或 `--proof` 的解析吃掉。"""
+        for flow in sorted((ROOT / FLOWS).glob("*.yml")):
+            jobs = yaml.safe_load(flow.read_text(encoding="utf-8"))["jobs"]
+            for key, job in jobs.items():
+                for name in (job.get("name", key), *(s.get("name", "")
+                                                     for s in job.get("steps") or [])):
+                    self.assertNotRegex(name, r"[\"`$\\]| => |\s(?:run|test|job|step)=", flow.name)
+
+
+class TestRenames(Printed):
+    """紅的 job 改名、步驟改名、搬到別支 workflow、整支 workflow 起不來：修紅的提交先在候選上驗過才放行，
+    上 main 後看板自己結案。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="ci_gate_rename_repo_")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.git("init", "-q", "-b", "main")
+        self.base = self.commit("base")
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t.example",
+             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+            capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+
+    def commit(self, message):
+        with (self.root / "a.py").open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write("x\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def ask(self, hub, hours, tip):
+        return gate(hub, hours, "--tree", str(self.root), "--tip", tip, "--base", self.base)
+
+    def fixed_by(self, hub, line, shape, log=PASSED, file="ci.yml"):
+        """提交一筆訊息含 `line` 的修紅：候選上的 run 長 `shape`、印 `log` ⇒ 放行；落到 main 跑綠 ⇒ 結
+        案。回候選判決的輸出。"""
+        tip = self.commit(f"fix\n\n{line}")
+        rows = {"sha": tip, "file": file}
+        hub.rows.append(green(70, age_h=-3.2, branch="ci-preflight/x", **rows))
+        hub.shape[70], hub.said[70] = shape, log
+        rc, out = self.ask(hub, 3.5, tip)
+        if rc:
+            return rc, out
+        self.assertIn("fixing=#", out)
+        hub.line.append(tip)
+        hub.commits[tip] = (f"fix\n\n{line}", ("src/a.py",))
+        hub.rows.append(green(71, age_h=-4, **rows))
+        hub.shape[71], hub.said[71] = shape, log
+        if file != "ci.yml":  # 原本那支 workflow 還在，只是少了那個 job
+            hub.rows.append(green(72, sha=tip, age_h=-4))
+            hub.shape[72] = [("rest", "success", "x")]
+        tick(hub, 5)
+        self.passes(hub, 5.1)
+        return rc, out
+
+    def renamed(self, shape, log=PASSED, before=None, said=FAILED):
+        """紅的是 `before`；之後 main 上改成 `shape`，綠了但對不上原名。"""
+        hub = grown(red(1), green(50))
+        hub.shape |= {1: before or [("unit", "failure", "tests")], 50: shape}
+        hub.said |= {1: said, 50: log}
+        for hours in (0, 3):
+            tick(hub, hours)
+        return hub
+
+    def test_a_renamed_job(self):
+        shape = [("lint", "success", "x"), ("unit-new", "success", "tests")]
+        hub = self.renamed(shape, before=[("lint", "failure", "x"), ("unit", "failure", "tests")])
+        way = self.blocked(hub, 3.1, "沒有「unit」這支 job")
+        self.assertEqual(len(way), 1, "只印真的不見的那支；還在的那支寫了會被拒")
+        bad = way[0].replace("unit", "lint").replace("<新名>", "lint2")
+        rc, out = self.fixed_by(hub, bad, shape)
+        self.assertEqual(rc, 1)
+        self.assertIn("但它還在", out)
+        hub.rows.pop()
+        self.assertEqual(self.fixed_by(hub, way[0].replace("<新名>", "unit-new"), shape)[0], 0)
+
+    def test_a_renamed_job_must_still_list_the_test(self):
+        shape = [("unit-new", "success", "tests")]
+        hub = self.renamed(shape)
+        way = self.blocked(hub, 3.1, "沒有「unit」這支 job")
+        rc, out = self.fixed_by(hub, way[0].replace("<新名>", "unit-new"), shape, log="ok\n")
+        self.assertEqual(rc, 1)
+        self.assertIn("沒有逐支列出測試", out)
+
+    def test_a_job_moved_to_another_workflow(self):
+        hub = self.renamed([("rest", "success", "x")])
+        way = self.blocked(hub, 3.1, "沒有「unit」這支 job")
+        moved = way[0].replace("<新名>", "other.yml:unit")
+        self.assertEqual(
+            self.fixed_by(hub, moved, [("unit", "success", "tests")], file="other.yml")[0], 0)
+        self.assertEqual(items(hub)[1].evidence.fix.run_id, 71, "證明是搬去的那支")
+
+    def test_the_moved_job_may_turn_green_later_than_the_old_workflow(self):
+        hub = self.renamed([("rest", "success", "x")])
+        number = items(hub)[1].evidence.issue
+        hub.line.append(D)
+        hub.commits[D] = (f"CI-Fix: #{number} unit => other.yml:unit", ("src/a.py",))
+        hub.rows.append(green(72, sha=D, age_h=-4))
+        hub.shape[72] = [("rest", "success", "x")]
+        self.assertIn("還沒有綠", tick(hub, 5)[1].evidence.fix_gap)
+        hub.rows.append(green(73, sha=D, age_h=-4, file="other.yml"))
+        hub.said[73] = PASSED
+        self.assertIs(tick(hub, 6)[1].state, State.FIXED)
+
+    def test_a_job_whose_whole_workflow_is_gone(self):
+        """原本那支 workflow 檔刪了，main 上不會再有它的綠：用判定寫明搬去哪。"""
+        hub = grown(red(1), green(60, file="other.yml"))
+        hub.said[60] = PASSED
+        for hours in (0, 3):
+            tick(hub, hours)
+        number = str(items(hub)[1].evidence.issue)
+        rc, out = cli(hub, at(3.1), "--board-verdict", number, "rooted", "--proof", C)
+        self.assertEqual(rc, 1)
+        self.assertIn("job=<舊> => <新>", out)
+        rc, out = cli(hub, at(3.1), "--board-verdict", number, "rooted", "--proof",
+                      f"{C} job=unit => other.yml:unit")
+        self.assertEqual(rc, 0, out)
+        self.passes(hub, 3.2)
+
+    def test_a_renamed_step(self):
+        before = [("unit", "failure", "compile"), ("two", "failure", "link")]
+        after = [("unit", "success", "build"), ("two", "success", "link v2")]
+        said = "boom\n##[error]Process completed with exit code 1.\n"
+        hub = self.renamed(after, before=before, said=said)
+        way = self.blocked(hub, 3.1, "沒有在綠 job 裡成功")
+        self.assertEqual(len(way), 3, "兩個步驟各一行宣告，加一道判定")
+        new = {"compile": "build", "link": "link v2"}
+
+        def fill(text):
+            for old, now in new.items():
+                text = text.replace(f"{old} => <新名>", f"{old} => {now}")
+            return text
+        self.assertEqual(self.fixed_by(hub, "\n".join(map(fill, way[:2])), after)[0], 0)
+        hub = self.renamed(after, before=before, said=said)
+        self.assertEqual(run_as_printed(self, hub, 3.2, fill(way[2]), 修復提交=C), 0)
+        self.passes(hub, 3.3)
+
+    def test_a_workflow_that_never_started(self):
+        """S9 P1-2(b)：語法壞、一支 job 都沒有。以前修正提交過不了守衛，判定又要先上 main，互相卡死。"""
+        hub = grown(red(1, "startup_failure"))
+        hub.shape[1] = []
+        for hours in (0, 3):
+            tick(hub, hours)
+        way = self.blocked(hub, 3.1, "尚未修好")
+        half = [("unit", "success", "x"), ("two", "failure", "x")]
+        self.assertEqual(self.fixed_by(hub, way[0], half)[0], 1, "整支都綠才算")
+        hub.rows.pop()
+        self.assertEqual(self.fixed_by(hub, way[0], [("any", "success", "x")])[0], 0)
+
+    def test_same_named_shards_must_all_be_green(self):
+        """GitHub 把長 job 名截成一樣：以前只看最後一支，另一片紅會被蓋掉。"""
+        name = "Windows tests（很長的名字..."
+        hub = self.renamed([("rest", "success", "x")], before=[(name, "failure", "tests")])
+        number = items(hub)[1].evidence.issue
+        for other, rc in (("failure", 1), ("success", 0)):
+            shape = [(name, other, "tests"), (name, "success", "tests")]
+            self.assertEqual(self.fixed_by(hub, f"CI-Fix: #{number}", shape)[0], rc)
+            hub.rows = [r for r in hub.rows if r["id"] != 70 or not rc]
+
+
+class TestShards(Printed):
+    """S9 P2-4 真例 48076564154：測試換了一片跑，只看同名那片就永遠證明不了。"""
+
+    def shards(self, last="success"):
+        hub = grown(red(1), green(50))
+        jobs = [f"mac 分片 ({n})" for n in (1, 2, 3)]
+        hub.shape = {1: [(jobs[2], "failure", "tests")],
+                     50: [(jobs[0], "success", "tests"), (jobs[1], "success", "tests"),
+                          (jobs[2], last, "tests"), ("smoke", "success", "x")]}
+        hub.said[50] = [f"PASSED {NAME}\n", "ok\n", f"PASSED {OTHER}\n", "ok\n"]
+        return hub
+
+    def test_a_test_that_moved_to_another_shard(self):
+        hub = self.shards()
+        got = tick(hub, 0)[1]
+        self.assertEqual((got.state, got.evidence.fix.tests), (State.FIXED, "proven"))
+
+    def test_the_whole_family_must_be_green(self):
+        self.assertIsNone(tick(self.shards(last="cancelled"), 0)[1].evidence.fix)
+
+    def test_a_root_test_may_run_in_another_job_of_the_same_run(self):
+        """根層測試只有一套跑測工具會印，搬到別支 job 也認得；pytest 名各 job 不同套，不借。"""
+        node = "tests/test_x.py::test_one"
+        for failed, log, want in ((NAME, f"PASSED {NAME}\n", State.FIXED),
+                                  (node, f"PASSED {node}\n", State.FIXING)):
+            hub = grown(red(1), green(50))
+            hub.shape = {1: [("smoke", "failure", "tests")],
+                         50: [("smoke", "success", "x"), ("分片", "success", "tests")]}
+            hub.said = {1: f"===== FAIL: {failed} =====\n##[error]x\n", 50: ["ok\n", log]}
+            self.assertIs(tick(hub, 0)[1].state, want, failed)
+
+
+FORK = {"head_repository": {"full_name": "someone/fork"}, "repository": {"full_name": "o/r"}}
+
+
+class TestForeignPr(Printed):
+    """S9 P1-2(a)：外人的 PR 不擋 main，但每次都點名；自家分支的 PR 照擋。"""
+
+    def test_waiting_then_red_then_closed(self):
+        hub = grown({**red(1, "action_required", event="pull_request", branch="patch-1", sha=E),
+                     **FORK})
+        hub.shape[1], hub.open_prs = [], {"patch-1"}
+        for hours in (0, 3, 24 * 10):
+            got = tick(hub, hours)[1]
+            self.assertEqual((got.state, got.owner), (State.BLOCKED, "helmsman"))
+            rc, out = gate(hub, hours + 0.1)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("run 1（ci）是外部 PR（someone/fork:patch-1）", out)
+            self.assertIn("等掌舵者核准或關掉 PR", out)
+        hub.finish(1, "failure", hours=241)
+        tick(hub, 242)
+        rc, out = gate(hub, 245)
+        self.assertEqual((rc, "由對方修或關掉 PR" in out), (0, True), out)
+        self.assertEqual([i for i in hub.issues if i["title"] != B.TITLE], [], "不立單、不派修")
+        self.assertFalse([c for c in hub.calls if "rerun" in " ".join(c)])
+        hub.open_prs = set()
+        self.assertEqual(tick(hub, 246)[1].reason, "never_landed")
+        self.passes(hub, 246.1)
+
+    def test_a_fork_the_board_has_not_seen_or_that_is_gone(self):
+        for source in (FORK, {**FORK, "head_repository": None}):
+            hub = grown()
+            tick(hub, 0)
+            hub.rows.append({**red(1, event="pull_request", age_h=0, sha=E), **source})
+            rc, out = gate(hub, 5)
+            self.assertEqual((rc, "是外部 PR" in out), (0, True), out)
+
+    def test_a_pr_from_our_own_branch_still_blocks(self):
+        own = {**FORK, "head_repository": {"full_name": "O/R"}}
+        hub = grown({**red(1, event="pull_request", branch="work", sha=E), **own})
+        hub.open_prs = {"work"}
+        for hours in (0, 3):
+            tick(hub, hours)
+        self.blocked(hub, 3.1, "尚未修好")
+
+
+class TestVerdictCountsAtOnce(Printed):
+    """主控 2026-12-25 實況：判完根治、本機重判還是被同一筆推回，要等守護歸檔。"""
+
+    def judged(self):
+        hub = grown(red(1), green())
+        hub.said[50] = "ok\n"
+        for hours in (0, 3):
+            tick(hub, hours)
+        self.blocked(hub, 3.1, "證明不了修好了")
+        hub.said[50] = PASSED
+        return hub, str(items(hub)[1].evidence.issue)
+
+    def judge(self, hub, number, verdict="rooted", proof=C, hours=3.2):
+        return cli(hub, at(hours), "--board-verdict", number, verdict, "--proof", proof)[0]
+
+    def test_every_local_reader_agrees_without_waiting_for_the_guard(self):
+        hub, number = self.judged()
+        self.assertEqual(cli(hub, at(3.1), "--group-status", number)[0], 1)
+        self.assertEqual(self.judge(hub, number), 0)
+        self.passes(hub, 3.25)
+        self.assertEqual(cli(hub, at(3.3), "--group-status", number)[0], 0)
+        self.assertIn("archived=1", cli(hub, at(3.3), "--board")[1])
+        self.assertIsNot(items(hub)[1].state, State.ARCHIVED, "歸檔仍由守護做")
+        with mock.patch.object(local, "_sync_backlog", return_value=([], [])) as asked, \
+                mock.patch.object(local.repair, "dispatch_one", side_effect=AssertionError,
+                                  create=True), contextlib.suppress(Exception):
+            local.dispatch(B.load(hub), root=ROOT, run=hub, now=at(3.3), deps=object())
+        self.assertIs(asked.call_args.args[0].items[0].state, State.ARCHIVED, "剛判過的不再派修")
+        self.assertIs(tick(hub, 4)[1].state, State.ARCHIVED)
+        self.passes(hub, 4.1)
+
+    def test_a_refused_verdict_changes_nothing(self):
+        hub, number = self.judged()
+        hub.said[50] = "ok\n"
+        self.assertEqual(self.judge(hub, number), 1)
+        self.assertEqual(B.load(hub).verdicts, [])
+        self.blocked(hub, 3.3, "證明不了修好了")
+
+    def test_a_withdrawn_verdict_blocks_again(self):
+        hub, number = self.judged()
+        self.assertEqual(self.judge(hub, number), 0)
+        self.assertEqual(self.judge(hub, number, "open", "又壞了一次", 3.3), 0)
+        self.blocked(hub, 3.4, "證明不了修好了")
+
+    def test_a_new_red_after_the_verdict_blocks_again(self):
+        """判定之後同一群又紅：復發，連判過的那筆也不再算，守護隨後撤掉判定。"""
+        hub, number = self.judged()
+        self.assertEqual(self.judge(hub, number), 0)
+        self.passes(hub, 3.3)
+        hub.rows.append(red(2, sha=C, age_h=-4))
+        hub.reject_issue = "list"
+        go(hub, now=at(4.1))     # 看板看到新紅，這趟卻讀不到 Issue：判定還沒撤
+        self.assertEqual(len(B.load(hub).verdicts), 1)
+        self.assertIn("run 1（", gate(hub, 4.2)[1])
+        hub.reject_issue = ""
+        for hours in (4.5, 7):
+            tick(hub, hours)
+        self.assertEqual(B.load(hub).verdicts, [])
+        self.assertIn("blocked=2 ", gate(hub, 7.1)[1])
+
+    def test_an_unreadable_board_is_never_taken_for_judged(self):
+        hub, number = self.judged()
+        self.assertEqual(self.judge(hub, number), 0)
+        hub.unreadable = {"/git/"}
+        real = hub.__class__.__call__
+
+        def down(this, argv):
+            if any("/git/" in a for a in argv):
+                return 1, "", "gh: Server Error (HTTP 502)"
+            return real(this, argv)
+        with mock.patch.object(Site, "__call__", down):
+            self.assertEqual(gate(hub, 3.3)[0], 3)
+            self.assertEqual(self.judge(hub, number, hours=3.3), 3)
+
+    def test_two_writers_do_not_lose_the_verdict(self):
+        """判定寫進看板時守護剛好也在寫：重讀再寫，不蓋掉別人的。"""
+        hub, number = self.judged()
+        real, raced = B.save, []
+
+        def save(state, run):
+            if not raced:
+                raced.append(1)
+                tick_one(run=lambda argv: hub(argv), now=at(3.15), dry_run=False,
+                         say=lambda _text: None)
+            return real(state, run)
+        with mock.patch.object(verdicts.board_mod, "save", save):
+            self.assertEqual(self.judge(hub, number), 0)
+        state = B.load(hub)
+        self.assertEqual((len(state.verdicts), state.generated_at), (1, at(3.15)))
+
+
+class TestForgedIssue(Printed):
+    """S9 P2-9：以前有寫入權的人手改 Issue 內文第二行就算根治。"""
+
+    def test_editing_the_issue_roots_nothing(self):
+        for when in (at(-60), at(3)):  # 倒填成守衛接手前，也只換到重驗一次
+            hub = grown(red(1), green())
+            hub.said[50] = "ok\n"
+            for hours in (0, 2.5):
+                tick(hub, hours)
+            card = next(i for i in hub.issues if i["title"] != B.TITLE)
+            mark, rest = card["body"].split("\n", 1)
+            card["labels"].append("verdict:rooted")
+            card["body"] = f"{mark}\n<!-- ci-rooted:{C} {when.isoformat()} run:50/tests:1 -->\n{rest}"
+            for hours in (3, 4):
+                self.assertIsNot(tick(hub, hours)[1].state, State.ARCHIVED)
+                self.blocked(hub, hours + 0.1, "證明不了修好了")
+
+
+class TestRootedProof(Printed):
+    def test_the_green_must_be_newer_than_every_red_in_the_group(self):
+        """S9 存活突變：`run=` 指到比最新的紅還早的綠，那時還沒壞。"""
+        hub = grown(red(1, age_h=9), red(2, age_h=4), green(60, age_h=6, file="other.yml"),
+                    green(50, age_h=2))
+        hub.said = {40: PASSED, 60: PASSED, 50: "ok\n"}
+        for hours in (0, 3):
+            tick(hub, hours)
+        number = str(items(hub)[1].evidence.issue)
+        rc, out = cli(hub, at(3.1), "--board-verdict", number, "rooted", "--proof", f"{C} run=60")
+        self.assertEqual(rc, 1)
+        self.assertIn("run 60 不是修復提交之後、晚於群內最新紅的 main 綠", out)
+        hub.find(60)["created_at"] = at(-3).isoformat()
+        self.assertEqual(cli(hub, at(3.2), "--board-verdict", number, "rooted", "--proof",
+                             f"{C} run=60")[0], 0)
+
+    def test_the_same_way_is_printed_once_per_group(self):
+        hub = grown(red(1), red(2, age_h=2.5))
+        for hours in (0, 3):
+            tick(hub, hours)
+        self.assertEqual(gate(hub, 3.1)[1].count("出路："), 1)
+
+    def test_relay_reds_print_the_input_it_requires(self):
+        hub = grown(red(1, event="workflow_dispatch", file="ci-red-relay.yml"))
+        got = tick(hub, 0)[1]
+        self.assertEqual(exits.dispatch(got),
+                         "gh workflow run ci-red-relay.yml --ref main -f wait_sec=60")
+
+
+if __name__ == "__main__":
+    unittest.main()

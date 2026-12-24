@@ -52,6 +52,7 @@ class Proof:
     why: str = ""
     kind: str = ""       # 缺哪一種（`exits` 依它給出路）：jobs｜no-job｜steps｜其餘同 `word`
     mute: bool = False   # 這支綠 run 完全沒有逐支列名（跑測工具還不會印、或 log 過期）
+    names: tuple[str, ...] = ()   # 找不到的是哪幾支 job 或步驟（提示照它逐個印）
 
 
 @dataclass(frozen=True)
@@ -212,15 +213,16 @@ def uncovered(needed: Iterable[str], jobs: list[dict]) -> list[str]:
 
 
 def _renamed(names: Iterable[str], moves: dict[str, str], still: set[str]) -> tuple[set[str], str]:
-    """把宣告改了名的換成新名：`(要對的名字, 宣告不成立的原因)`。舊名還在就不是改名（搬到別支
-    workflow 的不看這條）。"""
-    out = set()
+    """把宣告改了名的換成新名：`(要對的名字, 不算數的宣告)`。舊名還在就不是改名，照舊名要求（搬到別
+    支 workflow 的不看這條）；只記一筆說明，免得先前寫錯的宣告連累後面對的。"""
+    out, odd = set(), []
     for name in names:
         new = moves.get(name) or moves.get(shard_family(name))
         if new and name in still and ".yml:" not in new:
-            return set(), f"宣告「{name}」改名，但它還在"
+            odd.append(name)
+            new = ""
         out.add(new.rpartition(".yml:")[2] if new else name)
-    return out, ""
+    return out, f"（宣告「{'、'.join(sorted(odd))}」改名，但它還在，不算）" if odd else ""
 
 
 def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
@@ -233,24 +235,23 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
         whole = good and all(j.get("conclusion") in _FINE for j in jobs)
         return Proof("" if whole else UNPROVEN, "" if whole else "整支 workflow 還沒有全綠", "jobs")
     there = {str(j.get("name")) for j in jobs}
-    needed, why = _renamed(want.jobs, moves, there)
-    if why:
-        return Proof(UNPROVEN, why, "no-job")
+    needed, odd = _renamed(want.jobs, moves, there)
     if short := uncovered(needed, jobs):
         groups = {shard_family(n) for n in there}
         lost = [n for n in short if shard_family(n) not in groups]
-        return Proof(UNPROVEN, f"沒有「{'、'.join(lost)}」這支 job" if lost
-                     else f"還沒有綠的：{'、'.join(short)}", "no-job" if lost else "jobs")
+        why = f"沒有「{'、'.join(lost)}」這支 job" if lost else f"還沒有綠的：{'、'.join(short)}"
+        return Proof(UNPROVEN, why + odd, "no-job" if lost else "jobs", names=tuple(lost))
     if want.tests:
         return check(want.tests, want.red_sha, green_sha, good, run=run, needed=needed)
     groups = {shard_family(n) for n in needed}
     done = {str(s.get("name")) for j in good if shard_family(str(j.get("name"))) in groups
             for s in j.get("steps") or [] if s.get("conclusion") == "success"}
-    steps, why = _renamed(want.steps, moves, done)
+    steps, odd = _renamed(want.steps, moves, done)
     if missing := sorted(steps - done):
         lost = "、".join(missing)
-        return Proof(UNPROVEN, f"當時失敗的步驟「{lost}」沒有在綠 job 裡成功", "steps")
-    return Proof(UNPROVEN, why, "steps") if why else Proof("")
+        return Proof(UNPROVEN, f"當時失敗的步驟「{lost}」沒有在綠 job 裡成功{odd}", "steps",
+                     names=tuple(missing))
+    return Proof("")
 
 
 # ---------------------------------------------------------------- 沒有測試名的紅
