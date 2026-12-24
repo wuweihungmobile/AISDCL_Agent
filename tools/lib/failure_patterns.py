@@ -30,9 +30,10 @@ PYTEST_SUBTEST = re.compile(
 #: `> Task :test FAILED` 以 `>` 起頭不命中。
 GRADLE_FAILED = re.compile(r"^([A-Za-z_][\w.$]*) > (.+?)(?:\(\))? FAILED$")
 #: 逐支結果。pytest `-r…p` 摘要、xdist 的 `-v`，以及根層跑測工具在 CI 上印的
-#: `PASSED 模組.類別.方法`；`SKIPPED [2] 檔:行` 是分群行，不是名字。
+#: `PASSED 模組.類別.方法`；`SKIPPED [2] 檔:行` 是分群行、`ERROR    記錄器:檔:行 訊息` 是 pytest
+#: 附的程式記錄（結果字樣後不只一個空白），都不是名字。
 _WORD = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)"
-_WORD_FIRST = re.compile(rf"^(?:\[gw\d+\]\s+)?(?:\[\s*\d+%\]\s+)?{_WORD} (?!\[|\()(.+)$")
+_WORD_FIRST = re.compile(rf"^(?:\[gw\d+\]\s+)?(?:\[\s*\d+%\]\s+)?{_WORD} (?![\[(\s])(.+)$")
 #: 名字在前：pytest 單行程的 `-v`（`<nodeid> PASSED [ 5%]`）、`模組.類別.方法 PASSED`。
 _WORD_LAST = re.compile(
     rf"^(\S+::.*?|[\w.]+\.\w+) {_WORD}(?: \(.*\))?(?:\s+\[\s*\d+%\])?$")

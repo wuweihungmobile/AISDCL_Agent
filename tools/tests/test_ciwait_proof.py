@@ -204,6 +204,14 @@ class TestRedWithoutATestName(unittest.TestCase):
         self.assertEqual(evidence.collect(runs[0], runs, None, run=gh).fix.tests, "no-code")
 
 
+class TestLinesThatOnlyLookLikeResults(unittest.TestCase):
+    def test_a_captured_log_line_is_not_a_test_and_never_crashes_the_guard(self):
+        """pytest 失敗時附的程式記錄長 `ERROR    <記錄器>:<檔>:<行> <訊息>`：抽不到名字時以前整趟當掉。"""
+        said = ["ERROR    root:a.py:3 boom", "FAILED  [ 50%]", "SKIPPED [2] a.py:3: why",
+                "ERROR a.py::t_x - boom"]
+        self.assertEqual(named_results(said), {"a.py::t_x": {"ERROR"}})
+
+
 class TestTheRootRunnerListsWhatPassed(unittest.TestCase):
     """根層跑測工具：只有真的通過的才列名（真子行程那條路在跑測工具自己的測試檔）。"""
 
