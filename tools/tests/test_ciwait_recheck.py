@@ -20,7 +20,7 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_decide import ev, fact, judge  # noqa: E402
 from test_ciwait_tick import NOW, B, Hub, go, items, row  # noqa: E402
 
-from lib.ciwait import actuate, groups, repair, tick  # noqa: E402
+from lib.ciwait import actuate, evidence, groups, repair, tick  # noqa: E402
 from lib.ciwait.model import ONLY_ROOTED, State  # noqa: E402
 
 OLD_H = 24 * 40          # 超過重跑窗
@@ -412,6 +412,45 @@ class TestOldGuardIsNeverRevived(unittest.TestCase):
                           or c[-1].endswith("/rerun")])  # posix-abs-ok: URL
         hub.old_guard, hub.unreadable = {"a" * 40}, set()
         self.check(hub)
+
+
+class TestOldGuardHasAWayToClose(unittest.TestCase):
+    """QA 3 之 P2-5：舊守護的 job 改了名，`rooted` 要求同名 job 綠＝永遠被拒。"""
+
+    def hub(self, green_job):
+        class Renamed(World):
+            def _rest(self, argv):
+                path = " ".join(argv)
+                if "/jobs?" in path:
+                    name = green_job if "/runs/50/" in path else "guard main red runs"
+                    done = "success" if "/runs/50/" in path else "failure"
+                    return 0, json.dumps({"total_count": 1, "jobs": [{
+                        "id": 1, "name": name, "conclusion": done, "status": "completed",
+                        "runner_name": "r", "steps": [{"name": "s", "conclusion": done}]}]}), ""
+                return super()._rest(argv)
+
+        hub = Renamed(row(1, workflow="ci-red-guard", event="schedule", age_h=48, sha="a" * 40),
+                      green(workflow="ci-red-guard", event="schedule"))
+        hub.line = ["a" * 40, "c" * 40]
+        hub.old_guard = {"a" * 40}
+        go(hub)
+        members = B.defect_groups(B.load(hub).items)[str(hub.defects()[0]["number"])]
+        return actuate.set_verdict(hub.defects()[0]["number"], "rooted", "c" * 40,
+                                   members=members, run=hub, now=at(1))
+
+    def test_a_green_of_the_renamed_guard_job_closes_the_old_red(self):
+        rc, line = self.hub("guard non-green runs")
+        self.assertEqual(rc, 0, line)
+
+    def test_a_green_of_some_other_job_is_still_no_proof(self):
+        rc, line = self.hub("unrelated")
+        self.assertEqual(rc, 1, line)
+        self.assertIn("no-green-proof", line)
+
+    def test_the_recorded_job_name_matches_the_workflow(self):
+        text = (_HERE.parents[1] / ".github" / "workflows" / "ci-red-guard.yml").read_text(
+            encoding="utf-8")
+        self.assertIn(f"\n    name: {evidence.GUARD_JOB}\n", text)
 
 
 class TestRepeatedUnlandedGroup(unittest.TestCase):

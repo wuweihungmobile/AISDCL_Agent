@@ -17,7 +17,15 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from . import board, population
-from .evidence import MAX_GREEN_CHECKS, PROOF_EVENTS, REPO, SIGNAL_DAYS, jobs_of
+from .evidence import (
+    GUARD_JOB,
+    GUARD_WORKFLOW,
+    MAX_GREEN_CHECKS,
+    PROOF_EVENTS,
+    REPO,
+    SIGNAL_DAYS,
+    jobs_of,
+)
 from .ghio import Runner, gh_read, gh_write, parse_ts
 from .model import TERMINAL, Item, ReadError, State
 from .quota import throttled
@@ -190,8 +198,9 @@ def _green_problem(fix: str, members: list[Item], run: Runner) -> str:
     newest = max(m.run.created_at for m in members)
     files: dict[str, set[str]] = {}
     for m in members:
+        renamed = m.evidence.legacy_guard and m.run.workflow == GUARD_WORKFLOW
         files.setdefault(m.run.path.split("@")[0].rsplit("/", 1)[-1],
-                         set()).update(m.evidence.failed_jobs)
+                         set()).update({GUARD_JOB} if renamed else m.evidence.failed_jobs)
     for file, needed in files.items():
         query = "branch=main&status=success&per_page=100"
         body = gh_read(["gh", "api", f"{REPO}/actions/workflows/{file}/runs?{query}"], run)

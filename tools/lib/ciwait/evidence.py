@@ -33,6 +33,8 @@ MAX_LOG_JOBS, MAX_COMPARES, MAX_GREEN_CHECKS = 6, 30, 8
 SIGNAL_DAYS, SIGNALS_PER_RUN = 14, 3
 #: 守護 workflow 與它「已是看板版」的可驗事實（提交的檔案內容含這個字樣）。
 GUARD_FILE, GUARD_MARK = ".github/workflows/ci-red-guard.yml", "--board-tick"
+#: 看板版守護的 job 顯示名（舊版叫別的名字，原名永遠綠不了）。
+GUARD_WORKFLOW, GUARD_JOB = "ci-red-guard", "guard non-green runs"
 #: 可當修復證明的 main run 事件（`pull_request` 的 workflow 內容由對方決定，不算）。
 PROOF_EVENTS = ("push", "schedule", "workflow_dispatch")
 #: 紅的事件屬「程式碼變更」類（證明須是 main push）；其餘（排程、手動）證明須非 push。
