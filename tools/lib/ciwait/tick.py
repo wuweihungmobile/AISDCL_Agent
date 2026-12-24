@@ -275,8 +275,8 @@ def _rerun(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_r
     taken: set[str] = set()
     fresh_rejects = 0
     for _round in range(EXECUTE_ROUNDS):
-        due = actuate.schedule(state.items, runs, now, self_id=self_id, skip=frozenset(tried),
-                               taken=frozenset(taken))
+        due = actuate.schedule(state.items, runs, now, self_id=self_id,
+                               skip=frozenset(tried | meter.unseen), taken=frozenset(taken))
         errors: dict[int, str] = {}
         done = actuate.execute(due, run=meter, dry_run=dry_run, errors=errors)
         action = {i.run.id: i.action for i in due}

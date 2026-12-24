@@ -355,7 +355,8 @@ class TestImplausibleListIsUnknown(unittest.TestCase):
     def test_deletions_beyond_the_check_cap_stay_on_the_board_until_checked(self):
         """查詢有上限：沒查到的項留著（下一趟再查），不得當成已刪；查詢不扣取證預算。"""
         hub = self.mixed()
-        hub.rows = [r for r in hub.rows if r["id"] not in range(91, 96)]
+        hub.rows = [r for r in hub.rows if r["id"] not in range(96, 101)]
+        hub.calls.clear()
         budgets = []
         real = tick._evidence_limit  # noqa: SLF001
 
@@ -369,11 +370,13 @@ class TestImplausibleListIsUnknown(unittest.TestCase):
             self.assertEqual(rc, 0, lines)
             deleted = [r["id"] for r in B.load(hub).resolved if r["how"] == "deleted"]
             self.assertEqual((len(deleted), len(items(hub))), (3, 7))
+            tried = {int(c[3]) for c in hub.calls if c[1:3] == ["run", "rerun"]}
+            self.assertFalse(tried & set(range(96, 101)), "沒查到的可能已刪，重跑必被拒、守護轉紅")
             self.assertEqual(budgets, [tick.CALL_CAP + 3])
             rc, lines = go(hub, now=at(2))
         self.assertEqual(rc, 0, lines)
         deleted = {r["id"] for r in B.load(hub).resolved if r["how"] == "deleted"}
-        self.assertEqual((deleted, len(items(hub))), (set(range(91, 96)), 5))
+        self.assertEqual((deleted, len(items(hub))), (set(range(96, 101)), 5))
 
     def test_every_sampled_vanished_run_is_checked_not_just_the_first(self):
         """QA 突變②：清單少兩支，id 較小的那支真的刪了、另一支其實還在。"""
@@ -641,6 +644,10 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
         for k in (487, 488):
             go(hub, now=at(k))
         self.assertEqual(items(hub)[3].state, State.ARCHIVED, items(hub)[3].reason)
+        hub.rows.insert(0, self.pre(4, -960))
+        for k in (961, 962, 963):
+            go(hub, now=at(k))
+        self.assertEqual(len(self.exit_notes(hub)), 2, "撤判後再復發要再說一次出口")
 
     def test_a_third_commit_outside_the_window_still_settles(self):
         hub, _third = self.daily(24 * 15)

@@ -49,6 +49,7 @@ class Meter:
         self.hit = False                   # 這一趟有呼叫被額度擋下
         self.labelled = False              # 缺陷群標籤本趟已建
         self.hold = ""                     # 非空＝清單不可信到連看板都不該更新
+        self.unseen: set[int] = set()      # 清單沒有、這趟還沒查到的看板項（可能已刪）：不排重跑
 
     def remaining(self) -> int | None:
         """問 `rate_limit`；讀不到回 None。順手記下重置時刻。"""

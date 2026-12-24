@@ -23,7 +23,7 @@ FULL_EVERY, SHRINK_LIMIT = timedelta(hours=24), 0.05
 #: 比近頁舊的紅比修復證明，至少隔這麼久才做一輪（含為它讀全量）：每趟做會把額度吃滿。
 OLDER_EVERY = timedelta(hours=1)
 #: 一趟至多逐支查幾筆「看板有、清單沒有」的 run（平均抽）；次數不扣取證預算（`Meter.aside`）。
-GONE_CHECKS = 50
+GONE_CHECKS = 200
 
 
 def _vanished(old: Board, runs: list[RunFact], meter: Meter) -> tuple[str, list[RunFact]]:
@@ -70,6 +70,7 @@ def read(old: Board | None, meter: Meter, now: datetime,
         if old and trust.ok and (count < total * (1 - SHRINK_LIMIT)
                                  or any(i.run.id not in listed for i in old.items)):
             gone_why, unchecked = _vanished(old, runs, meter)
+            meter.unseen = {r.id for r in unchecked}
     except ReadError as exc:
         return [], Trust(ok=False, reason=" ".join(str(exc).split())[:300]), total, full_at
     mine = int(os.environ.get("GITHUB_RUN_ID") or 0)
