@@ -127,12 +127,11 @@ try:
     from lib.openitems import gate  # type: ignore[import-not-found]
 except Exception:  # noqa: BLE001
     gate = None  # type: ignore[assignment]
-# 無主紅閘（APD §21.14 ⑩；REQ-AP-CI-24；OI-20261217-031）：只讀 `ci_red_audit.json` 快取（≤60 分），
-# 零子行程；import 不到或快取舊＝放行（fail-open）。
+# CI 非綠看板閘（REQ-AP-CI-48）：只讀看板快取（≤60 分），零子行程；import 不到或快取舊＝放行（fail-open）。
 try:
-    from lib.ciwait import redaudit  # type: ignore[import-not-found]
+    from lib.ciwait import local as ciboard  # type: ignore[import-not-found]
 except Exception:  # noqa: BLE001
-    redaudit = None  # type: ignore[assignment]
+    ciboard = None  # type: ignore[assignment]
 
 #: 交棒詞：把決定／待辦留給掌舵者的說法。「掌舵者」「您」「你」是本 repo 的稱謂（「你」＝ADR X31；
 #: 「請你」「等你」在真實面普查造成 3 回合假紅，不收）。
@@ -402,7 +401,7 @@ def main() -> int:
         hits = pending_handoff_hits(claim)
         mid = midwork_hits(claim) if midwork and midwork.background_idle(payload) else []
         und = bool(state and state.undriven)
-        red = redaudit.gate_reason(datetime.now(timezone.utc).timestamp()) if redaudit else ""
+        red = ciboard.gate_reason(datetime.now(timezone.utc).timestamp()) if ciboard else ""
         if not hits and not mid and not und and not red:
             return _say(note)
         mute = _quota_mute(payload)  # 只在「有東西要推」時才算（plan 讀額度，不是每次 Stop 都付）

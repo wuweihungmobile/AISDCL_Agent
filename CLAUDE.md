@@ -431,7 +431,7 @@ bash tools/fsm_runtime/formal/run_tlc.sh                      # TLA+/TLC（自�
 | hook 佈線／shell form 普查 | `tools/lib/hook_wiring.py`（`SHELL_FORM_CENSUS`／`FROZEN_SHELL_FORM_MAX`） |
 | hook 活性（開發機出聲層） | `tools/check_hooks_liveness.py`；正面現查 `claude -p --debug hooks`（見〈hook 載具〉） |
 | 代理分支合入主線／自動駕駛推送 | `python tools/autopilot.py merge --branch <代理分支>`（末行 `MERGE_VERDICT=`）／`python tools/autopilot.py push [--dry-run]`（末行 `PUSH_VERDICT=`）；套件 `tools/lib/autopilot/`，設計 `docs/02_architecture/Autopilot_Pipeline_Design.md`（見〈鐵律七〉合入段） |
-| 推送後等 CI | `python tools/ci_wait.py --commit <rev>`（背景跑、輸出導檔；不要手寫 `gh run` 輪詢迴圈，鐵律六判準⑤會擋；預設逾時 40 分，短於主控 1 小時快取壽命）；單次查詢 `--once [--since-commit <rev> --workflow <名>…]`、失敗明細 `--failures-json <檔>`；紅 run 歸因普查 `python tools/probe/ciwait_red_census.py --since-days 14`（唯讀） |
+| 推送後等 CI | `python tools/ci_wait.py --commit <rev>`（背景跑、輸出導檔；不要手寫 `gh run` 輪詢迴圈，鐵律六判準⑤會擋；預設逾時 40 分，短於主控 1 小時快取壽命）；單次查詢 `--once [--since-commit <rev> --workflow <名>…]`、失敗明細 `--failures-json <檔>`；CI 非綠看板 `python tools/ci_wait.py --board [--recompute]`（唯讀） |
 | 推送前閘門順序（pre-push） | `tools/git-hooks/pre-push` 先跑快層（十一支守門＋ruff），**快層任一紅即不啟動慢層與子專案 leg**，修完再推；快層全綠才並行跑慢層與各 leg（慢層內部仍累積多項失敗一次列出） |
 | Token 浪費帳（量測，不接閘門） | `python tools/probe/waste_census.py --since-days 14`（零 token、只讀逐字稿；判準在 `tools/lib/wastecensus/`；收斂門檻重放 `--replay-hard-ctx`） |
 | 換 session 成本量測（M-K1～M-K6、把新判準重放回真逐字稿、F／B／P_fix 校準；零 token、不接閘門） | `python tools/probe/waste_census.py --switch-metrics`（`--replay-switch`、`--calibrate-switch` 可併用；`--dump-population <json>`／`--population <json>` 存取母體快照；判準在 `tools/lib/wastecensus/sections_keep.py`，設計 `docs/02_architecture/SessionSwitch_CostModel_Design.md` §2／§7） |
