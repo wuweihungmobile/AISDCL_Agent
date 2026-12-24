@@ -167,6 +167,26 @@ class TestIncremental(unittest.TestCase):
         go(hub, now=at(25))
         self.assertIn(5, self.pages(hub))
 
+    def test_an_old_red_that_needs_proof_reads_the_whole_list(self):
+        """QA 3 之 P2-3：修復綠在近 3 頁之外；近頁另有一支不合格的綠不得把水位推過它。"""
+        hub = self.big(row(500, "success", age_h=60, workflow="shellcheck-ci"),
+                       row(1, age_h=200, workflow="shellcheck-ci"))
+
+        class Other(Metered):
+            def _rest(self, argv):
+                if any("/runs/600/" in a and "/jobs?" in a for a in argv):
+                    return 0, ('{"total_count":1,"jobs":[{"id":1,"name":"other",'
+                               '"status":"completed","conclusion":"success","steps":[]}]}'), ""
+                return super()._rest(argv)
+
+        hub.__class__ = Other
+        hub.rows.insert(5, row(600, "success", age_h=0.5, workflow="shellcheck-ci"))
+        hub.rows[-1] = row(1, age_h=200, workflow="shellcheck-ci", attempt=2)
+        rc, lines = go(hub, now=at(1))
+        self.assertEqual(rc, 0, lines)
+        self.assertIn(5, self.pages(hub), "有全量")
+        self.assertEqual(items(hub)[1].state, State.FIXED, items(hub)[1].reason)
+
     def test_a_rerun_we_sent_is_read_back_even_outside_the_window(self):
         hub = self.big(row(1, age_h=200))
         self.assertEqual(B.load(hub).sent, [1])

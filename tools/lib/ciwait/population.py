@@ -14,6 +14,7 @@ WHY：舊機制各自定義母體（14 天窗、只收 main、只收紅五結論
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
@@ -133,10 +134,12 @@ def one_run(rid: int, run: Runner) -> RunFact | None:
         raise
 
 
-def fetch_recent(run: Runner, known: list[RunFact], reread: set[int],
-                 since: datetime) -> tuple[list[RunFact], Trust, int] | None:
+def fetch_recent(run: Runner, known: list[RunFact], reread: set[int], since: datetime,
+                 older: Callable[[list[RunFact], datetime], bool] | None = None,
+                 ) -> tuple[list[RunFact], Trust, int] | None:
     """最近 `HEAD_PAGES` 頁＋看板存量（`known`）＋`reread` 逐支重讀。回 None＝增量不可靠
-    （與上一趟銜接不上、或非綠逐結論與 GitHub 計數不等），呼叫端改全量。"""
+    （與上一趟銜接不上、有比最近幾頁更舊的 run 要比修復證明（`older(清單, 最舊建立時刻)`）、或
+    非綠逐結論與 GitHub 計數不等），呼叫端改全量。"""
     total, recent = 0, {}
     for number in range(1, HEAD_PAGES + 1):
         total, facts = _page(number, run)
@@ -145,7 +148,8 @@ def fetch_recent(run: Runner, known: list[RunFact], reread: set[int],
             break
     seen = dict(recent)
     if len(recent) < total:  # 沒讀完：舊的靠看板存量
-        if min(f.created_at for f in recent.values()) > since:
+        floor = min(f.created_at for f in recent.values())
+        if floor > since:
             return None
         for fact in known:
             seen.setdefault(fact.id, fact)
@@ -155,6 +159,8 @@ def fetch_recent(run: Runner, known: list[RunFact], reread: set[int],
                 seen.pop(rid, None)
             else:
                 seen[rid] = fresh
+        if older and older(_ordered(seen), floor):
+            return None
     runs = _ordered(seen)
     trust = reconcile(runs, count_by_conclusion(run), None)
     return (runs, trust, total) if trust.ok else None

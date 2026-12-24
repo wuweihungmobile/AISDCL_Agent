@@ -1,13 +1,15 @@
 """看板這一趟要讀什麼、最少要多少額度（APD §21.12 二；§9.13）。
 
 WHY 獨立一檔：`tick` 管順序；本檔管「清單讀多少、讀到的可不可信、額度夠不夠開工」。界線：
-- 平時只讀最近幾頁加看板存量；每日一次、逐結論計數對不上、有未取證的舊項時讀全量。
+- 平時只讀最近幾頁加看板存量；讀全量：每日一次、逐結論
+  計數對不上、有未取證的舊項、有舊 run 要比修復證明。
 - 清單裡沒有本次 run、或總數比上一版大減 ⇒ `meter.hold`：判不可信且連看板都不更新。
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from . import actuate, evidence, population, quota
@@ -20,7 +22,8 @@ FULL_EVERY, SHRINK_LIMIT = timedelta(hours=24), 0.05
 
 
 def read(old: Board | None, meter: Meter, now: datetime,
-             ) -> tuple[list[RunFact], Trust, int, str]:
+         older: Callable[[list[RunFact], datetime], bool] | None = None,
+         ) -> tuple[list[RunFact], Trust, int, str]:
     """回 `(清單, 對帳, GitHub 總數, 最近全量時刻)`。清單明顯不對時另設 `meter.hold`。"""
     total, full_at = (old.total, old.full_at) if old else (0, "")
     try:
@@ -33,7 +36,8 @@ def read(old: Board | None, meter: Meter, now: datetime,
             reread = set(old.in_flight) | set(old.sent) | {
                 r.id for r in known if r.status != "completed"}
             got = population.fetch_recent(meter, known, reread,
-                                          min([old.generated_at - timedelta(hours=2), *waiting]))
+                                          min([old.generated_at - timedelta(hours=2), *waiting]),
+                                          older)
         if got is None:
             runs, trust = population.fetch(meter)
             got, full_at = (runs, trust, len(runs)), now.isoformat(timespec="seconds")

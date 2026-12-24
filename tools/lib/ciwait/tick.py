@@ -172,7 +172,14 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             deadline: float | None = None) -> tuple[Board, list[RunFact]]:
     """母體＋取證＋判定（除取證途中的看板存檔外不寫任何東西）。不可信 ⇒ 回上一份清單加
     `trust`。"""
-    runs, trust, total, full_at = listing.read(old, meter, now)
+    prior = {i.run.id: i for i in old.items} if old else {}
+
+    def older(seen: list[RunFact], floor: datetime) -> bool:
+        """比最近幾頁更舊的 run 要比修復證明：它的綠可能在清單外，拿半份比會把水位推過頭。"""
+        return any(f.created_at < floor and _wants_evidence(f, prior.get(f.id), seen) is not None
+                   for f in population.nongreen(seen))
+
+    runs, trust, total, full_at = listing.read(old, meter, now, older)
     #: 上一版是「從沒成功讀到清單」的空看板＝這趟仍是首次匯入（或重建）
     blank = old is not None and not old.items and not old.trust.ok
     rebuilt = (old is None and _rebuilt(meter)) or (blank and bool(old.rebuilt_at))
@@ -184,7 +191,6 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     if not trust.ok:
         kept = old or Board(generated_at=now, trust=trust, items=[])
         return replace(kept, trust=trust, rebuilt_at=rebuilt_at), []
-    prior = {i.run.id: i for i in old.items} if old else {}
     #: 首趟（沒有看板，或之前只寫過不可信的空看板）匯入的紅，除了「目前仍紅」者都是歷史積壓。
     first = not rebuilt_at and (old is None or blank)
     stale = now - timedelta(days=Policy().rerun_window_days)
