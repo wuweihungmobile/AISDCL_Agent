@@ -28,6 +28,7 @@ from .ghio import GhError, Runner, gh_read, parse_ts
 from .model import (
     E2E_PREFIX,
     E2E_WORKFLOW,
+    ONLY_ROOTED,
     TERMINAL,
     Board,
     Evidence,
@@ -228,6 +229,15 @@ def dispatchable(members: list[Item], now: datetime) -> bool:
         return False
     return any(m.state is State.FIXING or (m.state is State.TRIAGE and now > m.triage_due)
                for m in members)
+
+
+def rooted_only_note(members: list[Item]) -> str:
+    """main 綠解不掉的群（沒有 job 名＝拿不到修復證明；一再復發）寫出唯一出口；其他群空字串。"""
+    nameless = not any(m.evidence.failed_jobs for m in members)
+    if not (nameless or any(ONLY_ROOTED in m.reason for m in members)):
+        return ""
+    return (f"本群{ONLY_ROOTED}：修復在 main 上且之後有 main 綠，再由主控下 `python "
+            "tools/ci_wait.py --board-verdict ISSUE rooted --proof 提交SHA`。")
 
 
 def flaky_groups(board: Board) -> dict[int, list[dict]]:

@@ -98,7 +98,8 @@ def _describe(members: list[Item]) -> list[str]:
     tail = "\n".join(safe(ln, 300, flat=False) for ln in ev.log_tail.splitlines()[-20:])
     note = "log 已過期（log-expired）" if ev.log_expired else (
         "抽取失敗：log 讀得到但抽不到測試名" if ev.extract_failed else "")
-    return [f"類別：{ev.category}　{note}",
+    only = board.rooted_only_note(members)
+    return [*([only, ""] if only else []), f"類別：{ev.category}　{note}",
             f"失敗 job：{safe('、'.join(ev.failed_jobs), 300)}",
             f"失敗測試：{safe('、'.join(ev.failed_tests[:30]), 3000) or '（無）'}", "",
             "成員 run：", *(f"- {m.run.id}（{m.run.sha[:12]}）{safe(m.run.url, 300)}"

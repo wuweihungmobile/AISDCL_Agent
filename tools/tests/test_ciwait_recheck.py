@@ -20,8 +20,8 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_decide import ev, fact, judge  # noqa: E402
 from test_ciwait_tick import NOW, B, Hub, go, items, row  # noqa: E402
 
-from lib.ciwait import actuate, repair, tick  # noqa: E402
-from lib.ciwait.model import State  # noqa: E402
+from lib.ciwait import actuate, groups, repair, tick  # noqa: E402
+from lib.ciwait.model import ONLY_ROOTED, State  # noqa: E402
 
 OLD_H = 24 * 40          # 超過重跑窗
 
@@ -538,6 +538,26 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
         self.assertEqual({i.reason for i in items(hub).values()}, {"never_landed"})
         self.assertFalse([c for c in hub.calls if c[1:3] == ["run", "rerun"]
                           or c[-1].endswith("/rerun")])  # posix-abs-ok: URL
+
+
+class TestRootedOnlyGroupsSayHowToCloseThem(unittest.TestCase):
+    """QA N4：沒有 job 名的群（與一再復發的群）main 綠解不掉，派修說明要寫出口。"""
+
+    def members(self, jobs, reason=""):
+        hub = World(row(1, attempt=2, age_h=30))
+        go(hub)
+        got = items(hub)[1]
+        ev = replace(got.evidence, failed_jobs=jobs)
+        return [replace(got, evidence=ev, reason=reason or got.reason)]
+
+    def test_brief_and_issue_body_name_the_only_exit(self):
+        for members in (self.members(()), self.members(("job",), f"x：{ONLY_ROOTED}")):
+            for text in (repair.brief(7, members, Path("h.md")),
+                         "\n".join(groups._describe(members))):  # noqa: SLF001
+                self.assertIn(ONLY_ROOTED, text)
+                self.assertIn("rooted --proof", text)
+        plain = self.members(("job",))
+        self.assertNotIn(ONLY_ROOTED, repair.brief(7, plain, Path("h.md")))
 
 
 class TestProbeWorkflowIsNeverDispatched(unittest.TestCase):
