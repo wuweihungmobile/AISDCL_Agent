@@ -328,10 +328,18 @@ class Decision:
     external: dict[str, dict] = field(default_factory=dict)
     rerun_names: tuple[str, ...] = ()
 
+    def capacity_names(self, bad: dict[str, dict]) -> tuple[str, ...]:
+        """`bad` 中次數用盡而屬**容量**取消者；外部服務錯誤不算（標成雲端容量會讓真缺陷沒人修）。"""
+        if self.verdict != "exhausted":
+            return ()
+        ids = {e.run for e in self.evidence if e.rule != "external"}
+        return tuple(n for n, r in bad.items() if run_key(r)[0] in ids)
+
     @property
     def exhausted_reason(self) -> str:
-        """用盡時的 reason 代號：有 annotation 證據用新代號，純 window 沿用 CI-01 既有代號。"""
-        if self.rules == ("external",):
+        """用盡時的 reason 代號：有 annotation 證據用新代號，純 window 沿用 CI-01 既有代號；
+        只要含外部服務錯誤就用它自己的代號（可能是真缺陷，不得當成容量續等）。"""
+        if "external" in self.rules:
             return "external_exhausted"
         return ("cloud_capacity_exhausted" if "annotation" in self.rules
                 else "queue_timeout_exhausted")

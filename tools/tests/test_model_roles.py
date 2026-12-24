@@ -609,10 +609,12 @@ class EffortValueTest(unittest.TestCase):
         for level in _LEVELS:
             roles, problems = model_roles.load_model_roles({_EFFORT: level})
             self.assertEqual((model_roles.effort_argv(roles), problems), (["--effort", level], []))
+        for typed in ("MAX", ' "max" '):  # 人手寫的大寫與引號照收
+            self.assertEqual(model_roles.load_model_roles({_EFFORT: typed})[0].effort, "max")
         self.assertEqual(model_roles.effort_argv(model_roles.load_model_roles({})[0]), [])
 
     def test_a_bad_level_is_dropped_out_loud_without_touching_the_other_keys(self) -> None:
-        for bad in ("ultra", "MAX", "max --dangerously-skip-permissions"):
+        for bad in ("ultra", "max --dangerously-skip-permissions"):
             env = {_EFFORT: bad, _HELM: "fable", "AUTOSDD_QUOTA_HALT_PCT": "88"}
             roles, problems = model_roles.load_model_roles(env)
             self.assertEqual((roles.effort, roles.helmsman), ("", "fable"), bad)

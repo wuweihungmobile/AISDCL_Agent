@@ -104,7 +104,7 @@ def load_model_roles(env: Mapping[str, str]) -> tuple[ModelRoles, list[str]]:
                             f"且只含 A-Za-z0-9._[]-{more}）⇒ 採用預設 {back}")
             raw = ""
         values.append(raw or default)
-    effort = str(env.get(EFFORT_ENV) or "").strip()
+    effort = str(env.get(EFFORT_ENV) or "").strip().strip("\"'").lower()
     if effort and effort not in EFFORT_LEVELS:
         problems.append(f"{EFFORT_ENV}={effort[:_SHOWN_MAX]!r} 不是合法層級（要 "
                         f"{'／'.join(EFFORT_LEVELS)}）⇒ 不帶 --effort")

@@ -220,7 +220,7 @@ class _MixedGh:
         ok = rid in self.moved
         return {"databaseId": rid, "workflowName": name, "status": "completed",
                 "conclusion": "success" if ok else "failure", "headSha": rp.SHA_CAP,
-                "headBranch": "main", "attempt": 2 if ok else 1}
+                "headBranch": "main", "attempt": 1 + self.reruns().count(rid)}
 
     def __call__(self, argv):
         self.calls.append(list(argv))
@@ -277,6 +277,15 @@ class MixedExternalAndRealRedTest(unittest.TestCase):
         self.assertEqual(gh.reruns(), [], "次數上限沿用 QUEUE_RERUN_MAX，不放大")
         line = core.format_verdict("fail", sha="x", runs=3, external=got.external)
         self.assertTrue(line.endswith("external=backend-ci,macos-ci"), line)
+
+    def test_a_spent_external_red_is_not_labelled_as_cloud_capacity(self) -> None:
+        gh, lines = _MixedGh(green_after_rerun=False), []
+        gh.RUNS = {"macos-ci": 11, "backend-ci": 22}
+        rc = core.wait(core.Options(sha=rp.SHA_CAP, interval_sec=30), run=gh, now=lambda: NOW,
+                       sleep=lambda _s: None, emit=lines.append, trace=[].append)
+        self.assertEqual(rc, core.EXIT_FAIL)
+        self.assertIn("reason=external_exhausted", lines[-1])
+        self.assertNotIn("cloud-capacity", lines[-1])
 
     def test_a_job_with_named_failures_is_not_external_even_with_a_429_line(self) -> None:
         def run(argv):

@@ -279,7 +279,7 @@ def wait(opts: Options, *, run: Runner = default_runner,
                     exhausted = decision.verdict == "exhausted"
                     return finish(EXIT_FAIL, f"有 workflow 未通過：{hint}",
                                   decision.exhausted_reason if exhausted else "", bad=bad,
-                                  capacity_names=bad if exhausted else (),
+                                  capacity_names=decision.capacity_names(bad),
                                   external=decision.external)
         if elapsed >= deadline:
             if not seen:

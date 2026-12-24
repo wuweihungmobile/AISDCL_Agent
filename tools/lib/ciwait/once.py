@@ -191,7 +191,7 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
                             "--log-failed）" for n, r in sorted(reds.items()))
             return finish(EXIT_FAIL, f"有 workflow 未通過：{hint}",
                           reason=decision.exhausted_reason if exhausted else "",
-                          entries=entries, bad=reds, capacity_names=reds if exhausted else (),
+                          entries=entries, bad=reds, capacity_names=decision.capacity_names(reds),
                           external=decision.external)
     waiting = [w for w in (opts.workflows or entries) if w not in entries
                or entries[w][1] == "pending"]

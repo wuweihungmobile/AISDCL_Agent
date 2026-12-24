@@ -147,17 +147,14 @@ class RunTest(unittest.TestCase):
                      clock=iter(range(0, 10 ** 9, 3600)).__next__)
         self.assertEqual((stuck.state, stuck.blocks), ("capacity", True))
 
-    def test_mixed_red_keeps_the_branch_until_external_runs_are_retried(self):
-        """WHY：另有真紅時整體仍紅，但外部那幾支要重跑到沒有可重跑的（或總時限）才收分支。"""
-        mixed = cp.CiResult(1, {"verdict": "fail", "external": "demo-ci"})
-        real = cp.CiResult(1, {"verdict": "fail"})
-        git, ci = _Git([".github/workflows/demo-ci.yml"]), _Ci([mixed, mixed, real])
-        res = _run(git, ci, _tree())
-        self.assertEqual((res.state, res.reason), ("red", "ci_preflight_red"))
-        self.assertEqual([("--once" in c) for c in ci.calls], [False, True, True])
-        stuck = _run(_Git([".github/workflows/demo-ci.yml"]), _Ci([mixed]), _tree(),
-                     clock=iter(range(0, 10 ** 9, 3600)).__next__)
-        self.assertEqual(stuck.state, "red", "到總時限仍是紅（有真紅），不得放行")
+    def test_real_or_spent_external_red_is_reported_at_once(self):
+        """WHY：真紅並存、或外部錯誤重跑次數用完時續等，合入鎖會被占住 4.5 小時（獨立 QA P2-1）。"""
+        for tokens in ({"external": "demo-ci"},
+                       {"external": "demo-ci", "reason": "external_exhausted"}):
+            ci = _Ci([cp.CiResult(1, {"verdict": "fail", **tokens})])
+            res = _run(_Git([".github/workflows/demo-ci.yml"]), ci, _tree())
+            self.assertEqual((res.state, res.reason), ("red", "ci_preflight_red"))
+            self.assertEqual([("--once" in c) for c in ci.calls if "--commit" in c], [False])
 
     def test_push_failure_and_unpreflightable_workflow_are_errors(self):
         res = _run(_Git([".github/workflows/demo-ci.yml"], push_rc=1), _Ci([cp.CiResult(0)]),
