@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -360,15 +359,6 @@ def selfproof(clone: Path, env: Mapping[str, str]) -> tuple[bool, list[str]]:
 
 
 # ---------------------------------------------------------------- 步驟 4.5④：機器本地狀態
-def local_state_digest(main: Path) -> str:
-    """基線鍵的白名單雜湊：白名單檔與主樹 `.env` 的內容雜湊（改 `.env` 一個值 ⇒ 基線重跑）。"""
-    h = hashlib.sha256()
-    for name in [n for n, _ in CARRIER_LOCAL_STATE] + [".env"]:
-        p = main / name
-        h.update(f"{name}\0{sha256_file(p) if p.is_file() else '-'}\n".encode())
-    return h.hexdigest()
-
-
 def carry_local_state(main: Path, clone: Path, *, skip: tuple[str, ...] = ()) -> list[str]:
     """白名單帶入（複製）；主樹沒有該檔者跳過。回缺項／不符清單（空＝可跑全套）。`skip` 為縫。"""
     problems: list[str] = []
@@ -422,51 +412,3 @@ def verify_env_override(main: Path, clone: Path, env: Mapping[str, str]) -> list
         if Path(p).resolve() != want:
             problems.append(f"{who} 的本機層路徑是 {p}，不是主樹 .env")
     return problems
-
-
-# ---------------------------------------------------------------- 步驟 4.7：基線快取
-def baseline_lookup(path: Path, key: str) -> dict | None:
-    if not path.is_file():
-        return None
-    for raw in reversed(path.read_text(encoding="utf-8", errors="replace").splitlines()):
-        try:
-            rec = json.loads(raw)
-        except ValueError:
-            continue
-        if rec.get("key") == key and rec.get("green"):
-            return rec
-    return None
-
-
-def baseline_record(path: Path, key: str, *, green: bool, red_legs: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(
-            json.dumps({"key": key, "green": green, "red_legs": red_legs}, ensure_ascii=False)
-            + "\n"
-        )
-
-
-CANDIDATE_ONLY_MARK = "淨額棘輪"  # pre-push 的帳本淨額棘輪紅行：只看 stdin 範圍的差集、與載具無關
-
-
-def carrier_candidates(legs: list[str]) -> list[str]:
-    """基線紅 leg 中可能是「載具／主線本來就紅」的那些：排除只取決於候選範圍的棘輪行。
-
-    基線改用候選的範圍 stdin 後，棘輪對同一範圍同樣會紅；那是候選的事、不是載具的事，
-    算進基線紅會把真紅誤判成 `carrier_divergence`（APD §20.2）。"""
-    return [leg for leg in legs if CANDIDATE_ONLY_MARK not in leg]
-
-
-def scope_fingerprint(git: Git, origin: str, tip: str) -> str:
-    """變更範圍指紋＝`git diff --name-only --no-renames <origin> <tip>` 路徑清單的 sha256 前 16 碼。
-
-    與 pre-push 用同一個差集決定 leg 觸發；origin 全零（新分支，hook 走 merge-base 回退）或差集
-    取不到＝固定字串 `scope-unknown`（不重用任何已知範圍的快取）。"""
-    if not origin.strip("0"):
-        return "scope-unknown"
-    proc = git("-c", "core.quotepath=false", "diff", "--name-only", "--no-renames", origin, tip)
-    if proc.returncode != 0:
-        return "scope-unknown"
-    names = sorted(ln for ln in proc.stdout.splitlines() if ln)
-    return hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()[:16]

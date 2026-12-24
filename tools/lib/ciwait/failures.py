@@ -194,8 +194,8 @@ def validate_report(obj: object) -> list[str]:
     for i, rr in enumerate(need(obj, "reruns", (list,), "root") or []):
         for k, t in (("run", int), ("attempt", int), ("job", int), ("rule", str)):
             need(rr, k, (t,), f"reruns[{i}]")
-        if isinstance(rr, dict) and rr.get("rule") not in ("annotation", "window"):
-            probs.append(f"reruns[{i}].rule：不在 annotation|window")
+        if isinstance(rr, dict) and rr.get("rule") not in ("annotation", "window", "external"):
+            probs.append(f"reruns[{i}].rule：不在 annotation|window|external")
     for i, wf in enumerate(need(obj, "workflows", (list,), "root") or []):
         w = f"workflows[{i}]"
         for k, t in (("name", str), ("run_id", int), ("attempt", int), ("status", str)):

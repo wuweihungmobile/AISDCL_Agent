@@ -127,7 +127,7 @@ def run_tokens(rows: Iterable[tuple[str, dict]]) -> str:
 
 def format_verdict(verdict: str, *, sha: str, runs: int, reason: str = "", category: str = "",
                    rerun: str = "", mode: str = "", branch: str = "", green: str = "",
-                   red: str = "") -> str:
+                   red: str = "", external: Iterable[str] = ()) -> str:
     """末行 `CI_WAIT_VERDICT=…`（欄位順序與可選欄位＝TCS-Autopilot §9.0(a)；
     消費端一律以 key 取值）。"""
     parts = [f"CI_WAIT_VERDICT={verdict}"]
@@ -135,7 +135,9 @@ def format_verdict(verdict: str, *, sha: str, runs: int, reason: str = "", categ
         if val:
             parts.append(f"{key}={val}")
     parts += [f"sha={sha}", f"runs={runs}"]
-    for key, val in (("mode", mode), ("branch", branch), ("green", green), ("red", red)):
+    ext = ",".join(_tok(n) for n in sorted(external))  # 紅裡屬外部因素、仍可重跑的 workflow
+    for key, val in (("mode", mode), ("branch", branch), ("green", green), ("red", red),
+                     ("external", ext)):
         if val:
             parts.append(f"{key}={val}")
     return " ".join(parts)
@@ -189,9 +191,9 @@ def wait(opts: Options, *, run: Runner = default_runner,
          trace: Callable[[dict], None] = capacity.trace_to_file) -> int:
     """阻塞到 CI 跑完或到截止時間；回結束碼（最後一行印 `CI_WAIT_VERDICT=…`）。
 
-    容量取消（APD §6、§21.3，判準住 `capacity.py`）：全部完成且失敗者**全部**屬容量取消 ⇒
-    `gh run rerun <id> --failed` 並繼續等（同 SHA 合計至多 `QUEUE_RERUN_MAX` 輪、跨行程計次）；
-    只要有一支是別的失敗就照舊判 fail、不重跑。"""
+    外部因素（APD §6、§21.3，判準住 `capacity.py`）：全部完成後，屬容量取消或外部服務錯誤的
+    那幾支 `gh run rerun <id> --failed` 並繼續等（同 SHA 合計至多 `QUEUE_RERUN_MAX` 輪、跨行程
+    計次）；其餘紅（真紅）不重跑，外部那幾支跑完後整體仍判 fail。"""
     import time as _time
     sleep = sleep or _time.sleep
     start = now()
@@ -208,7 +210,7 @@ def wait(opts: Options, *, run: Runner = default_runner,
         emit(f"[{stamp}] ci_wait sha={opts.sha[:12]} {msg}")
 
     def finish(rc: int, msg: str, reason: str = "", *, bad: dict[str, dict] | None = None,
-               capacity_names: Iterable[str] = ()) -> int:
+               capacity_names: Iterable[str] = (), external: Iterable[str] = ()) -> int:
         say(msg)
         wrote, category = write_failures(opts, rc, bad or {}, ledger, run, now, capacity_names)
         if not wrote:
@@ -217,7 +219,8 @@ def wait(opts: Options, *, run: Runner = default_runner,
             category = category or "cloud-capacity"
         emit(format_verdict(
             VERDICTS[rc], sha=opts.sha, runs=len(cur), reason=reason, category=category,
-            rerun=(f"{capacity.rerun_label(rules)}×{rounds}" if rounds and not reason else "")))
+            rerun=(f"{capacity.rerun_label(rules)}×{rounds}" if rounds and not reason else ""),
+            external=external if rc == EXIT_FAIL else ()))
         return rc
 
     while True:
@@ -276,7 +279,8 @@ def wait(opts: Options, *, run: Runner = default_runner,
                     exhausted = decision.verdict == "exhausted"
                     return finish(EXIT_FAIL, f"有 workflow 未通過：{hint}",
                                   decision.exhausted_reason if exhausted else "", bad=bad,
-                                  capacity_names=bad if exhausted else ())
+                                  capacity_names=bad if exhausted else (),
+                                  external=decision.external)
         if elapsed >= deadline:
             if not seen:
                 return finish(EXIT_NO_RUNS, f"到截止時間 {opts.timeout_min:g} 分鐘仍沒看到任何 run")

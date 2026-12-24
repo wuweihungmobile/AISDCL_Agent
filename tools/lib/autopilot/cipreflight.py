@@ -40,7 +40,7 @@ BACKOFF_POLL_MIN = 15  # 容量紅後每隔幾分鐘跑一次 `ci_wait --once`�
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _TOOLS = Path(__file__).resolve().parents[2]
 VERDICT_PREFIX = "CI_WAIT_VERDICT="
-CAPACITY_REASONS = ("cloud_capacity_exhausted",)
+CAPACITY_REASONS = ("cloud_capacity_exhausted", "external_exhausted")
 
 
 @dataclass(frozen=True)
@@ -232,17 +232,23 @@ def _detail(res: CiResult) -> list[str]:
 
 def _settle(sha: str, names: list[str], main: Path, be: Backend,
             emit: Callable[[str], object]) -> tuple[str, str, CiResult]:
-    """阻塞等待；容量紅改走 `--once`（到點重跑／改派）直到綠／非容量紅／總時限。"""
+    """阻塞等待；外部因素的紅改走 `--once`（到點重跑／改派）直到綠／沒有外部紅可重跑／總時限。
+    混合紅（`external=` 非空）：整體仍判紅，但外部那幾支跑完才收掉暫存分支。"""
     deadline = be.clock() + HORIZON_MIN * 60
     base = ["--commit", sha, *_wf_args(names)]
     res = be.ci_wait(main, [*base, "--timeout-min", str(WAIT_TIMEOUT_MIN)], emit)
     while True:
         if res.rc == 0:
             return "green", "", res
-        if not res.capacity:
+        external = res.rc == 1 and bool(res.tokens.get("external"))
+        if not (res.capacity or external):
             reason = {2: "ci_preflight_timeout", 3: "ci_preflight_no_runs"}.get(res.rc, "")
             return ("error" if reason else "red"), reason or "ci_preflight_red", res
+        mixed = external and res.tokens.get("reason") not in (*CAPACITY_REASONS,
+                                                               "queue_timeout_exhausted")
         if be.clock() >= deadline:
+            if mixed:
+                return "red", "ci_preflight_red", res
             return "capacity", "ci_preflight_capacity", res
         be.sleep(BACKOFF_POLL_MIN * 60)
         nxt = be.ci_wait(main, [*base, "--once"], emit)

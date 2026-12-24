@@ -36,12 +36,6 @@ class FailureEvidence:
         return out
 
 
-def failure_logs(clone: Path) -> frozenset[str]:
-    """clone 內現有的 `tools/.last_failure_*.log` 檔名。
-    候選全套開跑前取一次＝同一個 clone 先跑的基線那批（APD §21.11 E-15）。"""
-    return frozenset(p.name for p in (clone / "tools").glob(".last_failure_*.log"))
-
-
 def preserve_leg_tails(legs: object, state_dir: Path, stamp: str) -> dict[str, object]:
     """容器腿（linux／engine_bridge／backend）判紅時，尾段寫進 `failure-evidence-<stamp>/`。
 
@@ -69,19 +63,16 @@ def preserve_failure_evidence(
     state_dir: Path,
     stamp: str,
     suite_log: Path,
-    baseline: frozenset[str] = frozenset(),
 ) -> FailureEvidence:
     """複製 clone 的 `tools/.last_failure_*.log` 與全套輸出到 `failure-evidence-<stamp>/`。
 
-    `baseline`＝候選全套開跑前已在 clone 的明細（`failure_logs`）：照樣複製但檔名加 `baseline-`
-    前綴、不擷取測試名——`failed_tests`／`failed_count` 只代表候選（APD §21.11 E-15）。
+    須在任何主樹 HEAD 重跑之前呼叫，`failed_tests` 才只代表候選。
     任何 OSError 一律吞掉並回已取得的部分（紅燈判決不因取證失敗而改變）。
     """
     evidence = FailureEvidence()
-    found = sorted((clone / "tools").glob(".last_failure_*.log"))
-    sources = [(src, src.name in baseline) for src in found]
+    sources = sorted((clone / "tools").glob(".last_failure_*.log"))
     if suite_log.is_file():
-        sources.append((suite_log, False))
+        sources.append(suite_log)
     if not sources:
         return evidence
     target = state_dir / f"failure-evidence-{stamp}"
@@ -89,16 +80,13 @@ def preserve_failure_evidence(
         target.mkdir(parents=True, exist_ok=True)
     except OSError:
         return evidence
-    for src, is_baseline in sources:
-        dest = ("baseline-" if is_baseline else "") + src.name.lstrip(".")
+    for src in sources:
         try:
-            shutil.copy2(src, target / dest)
+            shutil.copy2(src, target / src.name.lstrip("."))
             text = src.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         evidence.copied.append(src.name)
-        if is_baseline:
-            continue
         for name in extract_failed_tests(text):
             if name not in evidence.failed_tests:
                 evidence.failed_tests.append(name)

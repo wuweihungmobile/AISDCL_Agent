@@ -434,8 +434,8 @@ class QueueTimeoutTest(unittest.TestCase):
         self.assertEqual(len(w.reruns), 1)
 
     def test_real_failures_are_never_absorbed_into_a_rerun(self):
-        """有步驟的 cancelled（真取消）、failure、「排隊逾時＋真失敗」並存、同 ref 有較新 run：
-        一律 fail 且 0 次重跑。"""
+        """有步驟的 cancelled（真取消）、failure、同 ref 有較新 run：一律 fail 且 0 次重跑；
+        「排隊逾時＋真失敗」並存時只重跑排隊逾時那一支，整體仍 fail。"""
         w = self._world([self._q(1)], jobs_of(qjob(steps=[{"name": "checkout"}])))
         self.assertEqual(w.wait(), core.EXIT_FAIL)
         self.assertEqual(w.reruns, [])
@@ -444,9 +444,11 @@ class QueueTimeoutTest(unittest.TestCase):
         self.assertEqual(w.wait(), core.EXIT_FAIL)
         self.assertEqual(w.reruns, [])
         mixed = self._q(1) + [r("other-wf", conclusion="failure", rid=2)]
-        w = self._world([mixed])
-        self.assertEqual(w.wait(), core.EXIT_FAIL)
-        self.assertEqual(w.reruns, [])
+        moved = self._q(2, conclusion="success") + [r("other-wf", conclusion="failure", rid=2)]
+        w = self._world([mixed, moved])
+        self.assertEqual(w.wait(), core.EXIT_FAIL, "外部那支轉綠，真紅仍是紅")
+        self.assertEqual(len(w.reruns), 1, w.reruns)
+        self.assertNotIn("2", w.reruns[0], "真紅的 run 一律不重跑")
         newer = [{"databaseId": 9, "headSha": OTHER, "createdAt": T_MID}]
         w = self._world([self._q(1)], newer=newer)
         self.assertEqual(w.wait(), core.EXIT_FAIL, "同 ref 較新 run＝concurrency 自取消")

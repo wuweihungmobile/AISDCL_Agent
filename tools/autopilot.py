@@ -2,6 +2,7 @@
 
   merge --branch <代理分支> [--base-at-dispatch <sha>] [--dry-run] [--linux-affected]
                                                                       末行 MERGE_VERDICT=
+  check [--base <sha>]                                                末行 PRECHECK_VERDICT=
   linux-image build                                                   末行 LINUX_IMAGE_VERDICT=
   push [--dry-run] [--no-wait] [--branch <b>]                         末行 PUSH_VERDICT=
   ratchet                                                             pre-push 逐 ref 呼叫
@@ -35,6 +36,7 @@ from lib.autopilot import (  # noqa: E402
     linuxleg,
     nightly_backfill,
     outcome,
+    precheck,
     pushgate,
 )
 from lib.autopilot import merge as _merge  # noqa: E402
@@ -78,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--files-from", required=True, help="換行分隔的變更路徑檔；`-` 讀 stdin")
     lr = sub.add_parser("leg-run", help="逐字執行 workflow 內該執行者的 pytest 步驟")
     lr.add_argument("executor")
+    ck = sub.add_parser("check", help="合入前快檢：快層＋掃描鎖＋受影響測試（暫存副本重釘後跑）")
+    ck.add_argument("--base", help="受影響測試的比較基準（預設＝與主樹 HEAD 的 merge-base）")
     li = sub.add_parser("linux-image", help="容器腿映像預建（Linux＋engine-bridge）")
     li.add_argument("action", choices=("build",))
     args = ap.parse_args(argv)
@@ -91,6 +95,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "legs":
             return cimap.legs_cli(tree, args.files_from)
         return cimap.leg_run(tree, args.executor)
+    if args.cmd == "check":  # 作用在呼叫端所在的工作樹（含未提交修改）
+        res = precheck.check_worktree(_toplevel() or root, base=args.base)
+        for ln in res.detail():
+            print(ln)
+        print(res.line())
+        return 1 if res.red_names() else 0
     # merge／push 作用在**主線工作樹**：從 linked worktree 執行時 `_TOOLS.parent` 是該 worktree，
     # 不是主線（DEF-200-671），故由 git-common-dir 推主樹
     root = carrier.main_root(root)
@@ -112,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
             repin=_repin.repin,
             linux_leg=functools.partial(container_legs.run_container_legs, mode=mode),
             ci_preflight=functools.partial(cipreflight.run, main=root),  # APD §21.14
+            precheck_fn=precheck.check,
         )
         for ln in res.detail:
             print(ln)

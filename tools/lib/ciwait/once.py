@@ -16,7 +16,7 @@
 配額）：重跑後回 pending。即時配額用完的容量紅：預跑分支（`ci-preflight/*`）由本查詢滿 15 分就
 改派或重跑（`actuate.preflight_retry`；等待端第一線）⇒ pending；其他回
 `reason=cloud_capacity_exhausted`，由 CI 看板（雲端守護）退避重跑。真缺陷紅不在此重跑（證據由
-failures.json 帶）。
+failures.json 帶）；混合紅只動外部因素那幾支，末行帶 `external=<w,…>`。
 """
 
 from __future__ import annotations
@@ -148,7 +148,7 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
         emit(f"[{stamp}] ci_wait --once sha={opts.sha[:12]} {msg}")
 
     def finish(rc: int, msg: str, *, reason: str = "", entries=None, bad=None,
-               capacity_names=()) -> int:
+               capacity_names=(), external=()) -> int:
         say(msg)
         entries = entries or {}
         wrote, category = write_failures(opts, rc, bad or {}, ledger, run, now, capacity_names)
@@ -164,7 +164,8 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
         emit(format_verdict(
             name, sha=opts.sha, runs=len(entries), reason=reason, category=category,
             rerun=(f"{capacity.rerun_label(rules)}×{rounds}" if rounds and not reason else ""),
-            mode="once", branch=opts.branch, green=green, red=red))
+            mode="once", branch=opts.branch, green=green, red=red,
+            external=external if rc == EXIT_FAIL else ()))
         return rc
 
     entries, reason, why = (_since_entries(opts, run) if opts.since
@@ -174,21 +175,24 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
     reds = {n: r for n, (r, s) in entries.items() if s == "red"}
     if reds:
         decision = capacity.handle(reds, sha=opts.sha, run=run, ledger=ledger, now=now, say=say)
+        moved: tuple[str, ...] = ()
         if decision.verdict == "rerun":
             rounds += decision.rerun_rounds
-            rules.update(decision.rules)
-            entries = {n: (r, "pending" if n in reds else s) for n, (r, s) in entries.items()}
-        elif decision.verdict == "exhausted" and _preflight_retry(reds, run, now, say):
+            moved = decision.rerun_names
+        elif decision.external and _preflight_retry(decision.external, run, now, say):
             rounds += 1
+            moved = tuple(decision.external)
+        if moved:
             rules.update(decision.rules)
-            entries = {n: (r, "pending" if n in reds else s) for n, (r, s) in entries.items()}
+            entries = {n: (r, "pending" if n in moved else s) for n, (r, s) in entries.items()}
         else:
             exhausted = decision.verdict == "exhausted"
             hint = "；".join(f"{n}={r.get('conclusion')}（gh run view {r.get('databaseId')} "
                             "--log-failed）" for n, r in sorted(reds.items()))
             return finish(EXIT_FAIL, f"有 workflow 未通過：{hint}",
                           reason=decision.exhausted_reason if exhausted else "",
-                          entries=entries, bad=reds, capacity_names=reds if exhausted else ())
+                          entries=entries, bad=reds, capacity_names=reds if exhausted else (),
+                          external=decision.external)
     waiting = [w for w in (opts.workflows or entries) if w not in entries
                or entries[w][1] == "pending"]
     if waiting:

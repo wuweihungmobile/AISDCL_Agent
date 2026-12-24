@@ -32,6 +32,7 @@ from lib.autopilot import (  # noqa: E402
     engine_bridge_leg,
     linuxleg,
     outcome,
+    precheck,
 )
 from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import merge as mg  # noqa: E402
@@ -68,12 +69,10 @@ def _write(root: Path, rel: str, text: str) -> None:
 
 
 class FakeSuite:
-    """假 pre-push：結果由 clone 的**檢出 HEAD** 決定（主樹 HEAD＝基線、其餘＝候選）；記錄每次呼叫。
-
-    WHY 看檢出而非 stdin：WP-MERGE-E 起基線與候選吃逐字同一份範圍 stdin，兩者只差檢出內容。"""
+    """假 pre-push：記錄每次呼叫時 clone 的檢出 HEAD；`cand_legs` 非空＝紅。"""
 
     def __init__(self, head: str):
-        self.head, self.base_legs, self.cand_legs, self.calls, self.envs = head, [], [], [], []
+        self.head, self.cand_legs, self.calls, self.envs = head, [], [], []
 
     def __call__(self, clone, env, stdin, log):
         local = _git(Path(clone), "rev-parse", "HEAD")
@@ -85,7 +84,7 @@ class FakeSuite:
                 (Path(clone) / ".env").exists(),
             )
         )
-        legs = self.base_legs if local == self.head else self.cand_legs
+        legs = self.cand_legs
         return mg.SuiteResult(1 if legs else 0, list(legs), "tail")
 
 
@@ -555,31 +554,57 @@ class CarrierTest(unittest.TestCase):
         self.assertEqual(cr.carry_local_state(w.main, clone), [])
         self.assertFalse((clone / ".hypothesis").exists())
 
-    def test_baseline_separates_carrier_from_agent(self) -> None:
-        """AC-MG-03f：基線對照；同鍵不重跑；基線鍵含 `.env` 雜湊（MU-MG-10、11）。"""
+    def _attributed(self, cand: list[str], base_red: dict[str, set[str]]):
+        """候選全套紅（失敗明細列 `cand`）；主樹 HEAD 重跑的結果由 `base_red` 決定。"""
+        w = World(self)
+        for name in {c.split(".", 1)[0] for c in cand}:
+            w.commit(w.main, {f"tools/tests/{name}.py": "x = 1\n"}, f"add {name}")
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        head, reruns = w.head(), []
+
+        def suite(clone, env, stdin, log):
+            body = "".join(f"===== FAIL: {c} =====\n" for c in cand)
+            _write(Path(clone), "tools/.last_failure_c_T.log", body)
+            return mg.SuiteResult(1, ["❌ root-infra：tools/tests unittest 失敗"], "tail")
+
+        def rerun(clone, env, items):
+            reruns.append((_git(Path(clone), "rev-parse", "HEAD"), sorted(items)))
+            return {i: precheck.ItemResult(i not in base_red, base_red.get(i, set()))
+                    for i in items}
+
+        res, _ = w.run(suite=suite, rerun=rerun)
+        self.assertEqual(w.head(), head, "紅不得 ff")
+        return res, reruns, head
+
+    def test_main_already_red_is_carrier_divergence_and_only_red_modules_rerun(self) -> None:
+        """AC-MG-03f：候選紅的同名測試在主樹 HEAD 也紅 ⇒ 不算代理的；只重跑紅的那幾支。"""
+        res, reruns, head = self._attributed(["test_a.C.test_x"], {"test_a": {"test_a.C.test_x"}})
+        self.assertEqual(res.verdict, "carrier_divergence", res)
+        self.assertIn("legs=test_a", res.line)
+        self.assertEqual(reruns, [(head, ["test_a"])], "在主樹 HEAD 上、只跑紅的模組")
+
+    def test_green_on_base_or_different_test_is_the_agents_red(self) -> None:
+        res, _, _ = self._attributed(["test_a.C.test_x"], {})
+        self.assertEqual(res.verdict, "red", res)
+        res2, _, _ = self._attributed(
+            ["test_a.C.test_new"], {"test_a": {"test_a.C.test_old"}})
+        self.assertEqual(res2.verdict, "red", "同模組但紅的是另一支測試＝代理弄紅的")
+
+    def test_mixed_main_red_and_new_red_names_which_is_old(self) -> None:
+        res, _, _ = self._attributed(
+            ["test_a.C.test_x", "test_b.C.test_y"], {"test_a": {"test_a.C.test_x"}})
+        self.assertEqual(res.verdict, "red", res)
+        self.assertIn("main_red=test_a", res.line)
+
+    def test_red_without_test_names_is_the_candidates_and_nothing_reruns(self) -> None:
+        """認不出是哪支測試紅（例：帳本淨額棘輪）⇒ 不猜是主樹的，照算候選紅。"""
         w = World(self)
         w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
         suite = FakeSuite(w.head())
-        suite.base_legs, suite.cand_legs = ["legA"], ["legA"]
-        res, _ = w.run(suite=suite)  # 基線紅 A、候選紅 A ⇒ 載具問題
-        self.assertEqual(res.verdict, "carrier_divergence")
-        self.assertIn("legs=legA", res.line)
-        suite2 = FakeSuite(w.head())
-        suite2.base_legs, suite2.cand_legs = ["legA"], ["legA", "legB"]  # 候選多出 B ⇒ 只列 B
-        res2, _ = w.run(suite=suite2)
-        self.assertEqual(res2.verdict, "red")
-        self.assertIn("legB", res2.line)
-        self.assertNotIn("legA", res2.line)
-        suite3 = FakeSuite(w.head())  # 基線綠、候選紅 ⇒ red
-        suite3.cand_legs = ["legC"]
-        res3, _ = w.run(suite=suite3)
-        self.assertEqual(res3.verdict, "red")
-        res4, _ = w.run(suite=suite3)  # 同鍵第二次：基線不重跑
-        self.assertEqual(suite3.calls.count(w.head()), 1)
-        _write(w.main, ".env", "K=changed\n")  # 改 .env ⇒ 基線重跑
-        w.run(suite=suite3)
-        self.assertEqual(suite3.calls.count(w.head()), 2)
-        self.assertEqual(res4.verdict, "red")
+        suite.cand_legs = ["❌ 推送範圍帳本淨額棘輪未過"]
+        res, _ = w.run(suite=suite, rerun=lambda *a: self.fail("無項目可重跑"))
+        self.assertEqual(res.verdict, "red", res)
+        self.assertEqual(len(suite.calls), 1, "全套只跑候選一次，沒有整套基線")
 
     def _world_with_origin(self) -> World:
         """本地 main＝origin/main（空轉重現前提）：裸 origin、推 main、fetch 出 origin/main。"""
@@ -591,32 +616,6 @@ class CarrierTest(unittest.TestCase):
         _git(w.main, "fetch", "-q", "origin")
         self.assertEqual(_git(w.main, "rev-parse", "origin/main"), w.head())
         return w
-
-    @staticmethod
-    def _range_triggered_suite(carrier_broken: bool, calls: list[str]):
-        """忠實模擬 pre-push 的觸發判準：只看 stdin 的 `<remote>..<local>` 差集、不讀 HEAD；
-        差集非空才「觸發慢 leg」，載具壞時該 leg 紅。"""
-
-        def suite(clone, env, stdin, log):
-            _, local, _, remote = stdin.split()
-            calls.append(stdin)
-            files = _git(Path(clone), "diff", "--name-only", "--no-renames", remote, local)
-            red = bool(files) and carrier_broken
-            return mg.SuiteResult(1 if red else 0, ["❌ legCarrier"] if red else [], "tail")
-
-        return suite
-
-    def test_baseline_uses_candidate_scope_stdin_when_local_equals_origin(self) -> None:
-        """AC-MG-03h（WP-MERGE-E）：本地 main＝origin 時，載具壞（任何非空範圍都紅）⇒
-        基線必須與候選同範圍而一起紅 ⇒ carrier_divergence；舊碼基線範圍為空＝恆綠 ⇒ 誤判 red。
-        （MU-MG-18：基線 stdin 還原成 `head` 對 origin）"""
-        w = self._world_with_origin()
-        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
-        calls: list[str] = []
-        res, _ = w.run(suite=self._range_triggered_suite(True, calls))
-        self.assertEqual(res.verdict, "carrier_divergence", res)
-        self.assertEqual(len(calls), 2, "基線＋候選各一次")
-        self.assertEqual(calls[0], calls[1], "基線與候選必須吃逐字同一份範圍 stdin")
 
     def test_scope_stdin_includes_the_repin_commit(self) -> None:
         """AC-MG-03i（DEF-200-684）：repin 提交在 ap-ts 上，範圍 stdin 的 local 必須是重釘後的 tip，
@@ -640,54 +639,10 @@ class CarrierTest(unittest.TestCase):
 
         res, _ = w.run(suite=suite, repin=repin)
         self.assertEqual(res.verdict, "ok", res)
-        self.assertEqual(len(seen), 2, "基線＋候選各一次")
+        self.assertEqual(len(seen), 1, "只跑候選全套")
         for local, names in seen:
             self.assertIn("pinned.txt", names, "repin 提交必須在範圍內")
             self.assertEqual(local, _git(w.main, "rev-parse", "HEAD"), "範圍 tip＝最後 ff 的 tip")
-
-    def test_baseline_green_when_carrier_healthy_then_agent_red_is_red(self) -> None:
-        """AC-MG-03h 反向：載具健康、候選自己紅 ⇒ 仍是 red（同範圍基線不吞真紅）。"""
-        w = self._world_with_origin()
-        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
-        suite = FakeSuite(w.head())
-        suite.cand_legs = ["legAgent"]
-        res, _ = w.run(suite=suite)
-        self.assertEqual(res.verdict, "red", res)
-
-    def test_baseline_key_includes_scope_fingerprint(self) -> None:
-        """AC-MG-03h：同一 head、同環境，不同變更範圍 ⇒ 基線不得共用快取（觸發的 leg 集可能不同）；
-        同範圍 ⇒ 重用。（MU-MG-19：鍵拿掉範圍指紋）"""
-        w = self._world_with_origin()
-        w.commit(w.agent("worktree-agent-p"), {"p.txt": "p\n"}, "agent p")
-        w.commit(w.agent("worktree-agent-q"), {"AutoClaude/q.txt": "q\n"}, "agent q")
-        suite = FakeSuite(w.head())
-        suite.cand_legs = ["legC"]  # 候選紅 ⇒ 不 ff、主樹 HEAD 不動，兩次同一 head
-        w.run("worktree-agent-p", suite=suite)
-        w.run("worktree-agent-p", suite=suite)
-        self.assertEqual(suite.calls.count(w.head()), 1, "同範圍同鍵：基線不重跑")
-        w.run("worktree-agent-q", suite=suite)
-        self.assertEqual(suite.calls.count(w.head()), 2, "不同範圍：基線必須重跑")
-
-    def test_scope_fingerprint_is_order_independent_and_unknown_on_zero_origin(self) -> None:
-        """`scope_fingerprint`：路徑集合決定指紋；origin 全零＝`scope-unknown`。"""
-        w = self._world_with_origin()
-        w.commit(w.main, {"b.txt": "b\n", "c.txt": "c\n"}, "two files")
-        g = cr.Git(w.main)
-        tip = w.head()
-        a = cr.scope_fingerprint(g, w.base, tip)
-        self.assertEqual(a, cr.scope_fingerprint(g, w.base, tip))
-        self.assertNotEqual(a, cr.scope_fingerprint(g, tip, tip))
-        self.assertEqual(cr.scope_fingerprint(g, mg.ZERO, tip), "scope-unknown")
-
-    def test_ratchet_red_is_candidate_not_carrier(self) -> None:
-        """AC-MG-03h：棘輪紅行只取決於候選範圍；基線與候選同紅時仍判 red，不算載具問題。"""
-        w = self._world_with_origin()
-        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
-        ratchet = "[pre-push dispatcher] ❌ 推送範圍帳本淨額棘輪未過——不啟動慢層"
-        suite = FakeSuite(w.head())
-        suite.base_legs, suite.cand_legs = [ratchet], [ratchet]
-        res, _ = w.run(suite=suite)
-        self.assertEqual(res.verdict, "red", res)
 
     def test_cross_volume_clone_and_space(self) -> None:
         """AC-MG-03g：clone 不帶 `--local`；跨卷時空間需求加計物件庫、同卷不加（MU-MG-16）。"""
@@ -1609,7 +1564,7 @@ class LinuxLegTest(unittest.TestCase):
         self.assertEqual(res.verdict, "ok", res)
         self.assertIn("linux=ok", res.line)
         names = [n for n, _ in events]
-        self.assertEqual(names, ["suite", "suite", "guard_enter", "guard_exit"])
+        self.assertEqual(names, ["suite", "guard_enter", "guard_exit"])
         self.assertTrue(all(held for _, held in events), "全部發生在 repo 鎖持有期間")
         self.assertIn("run", fake.docker_subcommands())
         self.assertFalse({"pull", "build"} & set(fake.docker_subcommands()), "映像在＝不建")

@@ -17,9 +17,9 @@ from pathlib import Path
 from lib import link_safe_remove, temp_roots
 
 from . import carrier as cr
-from . import childenv, linuxleg, nightly_backfill, outcome, scratchgc
+from . import childenv, linuxleg, nightly_backfill, outcome, precheck, scratchgc
 from .conflictbundle import write_bundle
-from .failure_evidence import failure_logs, preserve_failure_evidence, preserve_leg_tails
+from .failure_evidence import preserve_failure_evidence, preserve_leg_tails
 from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
 from .locks import SUITE_TIMEOUT_SECONDS, RepoLock
 
@@ -143,6 +143,8 @@ def merge(
     verify_env: Callable | None = None,
     linux_leg: Callable[[Path, str, str], linuxleg.LegResult] | None = None,
     ci_preflight: Callable | None = None,
+    precheck_fn: Callable | None = None,
+    rerun: precheck.Rerun | None = None,
 ) -> MergeResult:
     suite = suite or run_prepush
     g = cr.Git(main, runner=git_runner)
@@ -240,6 +242,7 @@ def merge(
                 prove or cr.selfproof,
                 verify_env or cr.verify_env_override,
                 (linux_leg, ci_preflight),
+                (precheck_fn, rerun or precheck.run_items),
             )
         finally:
             scratchgc.remove_root(cr.scratch_dir(clone), home, branch)
@@ -273,6 +276,7 @@ def _run(
     prove,
     verify_env,
     legs,  # (linux_leg, ci_preflight)：5.5 容器腿、5.7 CI 結構預跑（APD §21.14）
+    checks,  # (precheck_fn, rerun)：4.7 合入前快檢、紅項目在主樹 HEAD 上重跑
 ) -> MergeResult:
     rc = cr.make_clone(main, clone, g)
     if rc.returncode != 0:
@@ -335,39 +339,27 @@ def _run(
     bad = cr.carry_local_state(main, clone, skip=skip_local_state) + verify_env(main, clone, env)
     if bad:
         return done("carrier_divergence", bad)
-    # 4.7 基線（同 clone、同環境、主樹 HEAD 的檢出內容；同鍵綠者重用）
-    # 範圍 stdin 與候選逐字同一份（WP-MERGE-E：pre-push 依 stdin 的 `<remote>..<local>` 差集
-    # 決定觸發哪些 leg、不讀 HEAD；基線若用 `head` 對 origin，本地 main＝origin 時範圍為空、
-    # 慢 leg 全不觸發、基線恆綠 ⇒ 載具紅被算成代理紅）。基線鍵加「範圍指紋」：同一 head 換
-    # 不同變更範圍＝觸發的 leg 集不同，不得重用別的範圍的綠。
     origin = g.out("rev-parse", "--verify", "-q", "origin/main") or ZERO
     scope_stdin = f"refs/heads/main {new_tip} refs/heads/main {origin}\n"
-    key = (
-        f"{head}|{cr.local_state_digest(main)}|{cr.venv_python(link_src)}"
-        f"|{cr.scope_fingerprint(cg, origin, new_tip)}"
-    )
-    cached = cr.baseline_lookup(state / "baseline.jsonl", key)
-    if cached is None:
-        cg("switch", "-q", "--detach", head)
-        base_res = suite(clone, env, scope_stdin, state / f"baseline-{stamp}.log")
-        cg("switch", "-q", "ap-ts")
-        cr.baseline_record(
-            state / "baseline.jsonl", key, green=base_res.rc == 0, red_legs=base_res.red_legs
-        )
-        base_red = [] if base_res.rc == 0 else cr.carrier_candidates(base_res.red_legs)
-    else:
-        base_red = []
-    # 5 候選全套（基線同 clone 先跑：其明細先記名、取證時另標不算候選，APD §21.11 E-15）
-    base_logs, cand_log = failure_logs(clone), state / f"suite-{stamp}.log"
+
+    def on_base(items):  # 紅項目在主樹 HEAD 上只重跑那幾支（歸屬：代理的／main 本來就紅）
+        return precheck.run_on_base(cg, clone, env, head, items, checks[1])
+
+    # 4.7 合入前快檢：任何全套之前；紅就停
+    pre = checks[0](clone, env, head, new_tip) if checks[0] else None
+    if pre is not None:
+        outcome.trace(home, branch=branch, step="precheck", line=pre.line())
+    if pre is not None and pre.failed:
+        extra = precheck.attribute(pre.failed, on_base(list(pre.failed)))
+        kv = {"legs": "precheck", "failed": ",".join(extra or sorted(pre.failed))}
+        return done("red" if extra else "carrier_divergence", pre.detail(), **kv)
+    # 5 候選全套
+    cand_log = state / f"suite-{stamp}.log"
     cand = suite(clone, env, scope_stdin, cand_log)
     if cand.rc != 0:
         # OI-20261208-019：clone 隨後會被刪，失敗明細要先搬到持久痕跡目錄並把測試名附進末行
-        found = preserve_failure_evidence(clone, state, stamp, cand_log, baseline=base_logs)
-        proof = found.verdict_fields()
-        extra = [leg for leg in cand.red_legs if leg not in base_red]
-        if base_red and not extra:
-            return done("carrier_divergence", [cand.tail], legs="|".join(base_red), **proof)
-        return done("red", [cand.tail], legs="|".join(extra or cand.red_legs), **proof)
+        found = preserve_failure_evidence(clone, state, stamp, cand_log)
+        return _red_suite(cand, found, clone, pre, on_base, done)
     if os.path.exists(clone / ".env"):
         outcome.trace(home, branch=branch, step="clone_env_written")
     leg = legs[0](clone, head, new_tip) if legs[0] else None  # 5.5 Linux 腿（REQ-AP-CI-06）
@@ -399,6 +391,27 @@ def _run(
         same_volume=str(cr.same_volume(main, clone.parent)).lower(),
         **kv,
     )
+
+
+def _red_suite(cand, found, clone, pre, on_base, done) -> MergeResult:
+    """全套紅的歸屬：有測試名且認得出檔案者才回主樹 HEAD 重跑；否則一律算候選的紅。"""
+    kv: dict[str, object] = {**found.verdict_fields()}
+    items: dict[str, set[str]] = {}
+    unknown = not found.failed_tests
+    for name in found.failed_tests:
+        item = precheck.item_of(clone, name)
+        if item is None:
+            unknown = True
+        else:
+            items.setdefault(item, set()).add(precheck.normalize_name(name))
+    if pre is not None and (miss := sorted(set(items) - pre.ran)):
+        kv["precheck_miss"] = "|".join(miss)
+    extra = precheck.attribute(items, on_base(list(items))) if items else []
+    if items and not unknown and not extra:
+        return done("carrier_divergence", [cand.tail], legs="|".join(sorted(items)), **kv)
+    if set(extra) < set(items):
+        kv["main_red"] = "|".join(sorted(set(items) - set(extra)))
+    return done("red", [cand.tail], legs="|".join(cand.red_legs), **kv)
 
 
 def _became_empty(cg: cr.Git) -> bool:

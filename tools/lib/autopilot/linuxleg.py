@@ -165,8 +165,11 @@ def _imported_names(source: str) -> set[str]:
     return names
 
 
-def affected_tests(root: Path, changed: Sequence[str]) -> tuple[list[str], bool]:
-    """變更檔清單 →（受影響的 `tools/tests/test_*.py`，已排序、至多 `MAX_FILES`；是否截斷）。
+def affected_tests(
+    root: Path, changed: Sequence[str], limit: int | None = MAX_FILES
+) -> tuple[list[str], bool]:
+    """變更檔清單 →（受影響的 `tools/tests/test_*.py`，已排序、至多 `limit`；是否截斷）。
+    `limit=None` 不截（合入前快檢 `precheck` 用）。
 
     變更的測試檔直接入列（仍存在者）；變更的 `tools/lib`／`tools/` 模組 → import 它的測試檔。"""
     root = Path(root)
@@ -193,7 +196,7 @@ def affected_tests(root: Path, changed: Sequence[str]) -> tuple[list[str], bool]
             ):
                 hit.add(f"{TESTS_DIR}/{path.name}")
     ordered = sorted(hit)
-    return ordered[:MAX_FILES], len(ordered) > MAX_FILES
+    return ordered[:limit], limit is not None and len(ordered) > limit
 
 
 def changed_files(clone: Path, base: str, tip: str, runner: Runner | None = None) -> list[str]:

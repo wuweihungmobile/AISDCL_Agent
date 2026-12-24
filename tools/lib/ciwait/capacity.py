@@ -10,6 +10,10 @@
 `--log-failed` 的問題行只有 `suite_shard.MISSING_SHARD_PREFIXES` 開頭者。任何一支 job 讀不到、
 或有一支不是衍生失敗 ⇒ 不判容量（寧可判紅，不把真紅吸收成重跑）。
 
+重跑端（`handle`）**逐支 run** 判：外部因素（容量取消，或失敗 job 全抽不到測試名且尾段命中
+`classify.EXTERNAL`，例 429）只重跑那一支；同 SHA 另有真紅照樣判紅、真紅一律不重跑
+（OI-20261209-006：舊作法只要有一支不是容量紅就整包放棄）。
+
 重跑上限 `QUEUE_RERUN_MAX` 對同一 SHA 合計、**跨行程**：每次重跑落一列持久痕跡，`wait` 與兩次
 `once` 各是獨立行程，靠讀回痕跡去重與計次，才不會各燒各的額度。
 """
@@ -24,9 +28,12 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from lib import suite_shard
+from lib.failure_patterns import extract_failed_tests
 
+from . import classify
 from .ghio import GhError, Runner, fetch_jobs, gh_read, log_lines, parse_ts, run_key
 from .model import ReadError
 
@@ -128,13 +135,17 @@ class RerunLedger:
         self._trace(row)
 
 
+#: 判外部錯誤時看的 log 尾段行數（同 `failures.TAIL_LINES`）。
+_EXTERNAL_TAIL_LINES = 40
+
+
 @dataclass(frozen=True)
 class Evidence:
     """判為容量取消的一支 job：run／attempt／job id、哪條規則、排隊分鐘。"""
     run: int
     attempt: int
     job: int
-    rule: str  # annotation | window
+    rule: str  # annotation | window | external
     minutes: float
 
 
@@ -246,12 +257,28 @@ def _is_derived_failure(job: dict, run: Runner, strict: bool) -> bool:
     return bool(problems) and all(p.startswith(suite_shard.MISSING_SHARD_PREFIXES)
                                   for p in problems)
 
+def _is_external_failure(job: dict, run: Runner) -> bool:
+    """失敗 job 是否外部服務暫時性錯誤（判準＝`classify.is_external`）；讀不到 log＝不是。"""
+    jid = job.get("id")
+    if not jid:
+        return False
+    try:
+        out = _read(["gh", "run", "view", "--job", str(int(jid)), "--log-failed"], run)
+    except ReadError:
+        return False
+    lines = log_lines(out) if out is not None else []
+    seen = SimpleNamespace(failed_tests=extract_failed_tests("\n".join(lines)),
+                           tail=lines[-_EXTERNAL_TAIL_LINES:])
+    return classify.is_external([seen])
+
+
 def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None,
-              strict: bool = False) -> list[Evidence] | None:
+              strict: bool = False, external: bool = False) -> list[Evidence] | None:
     """某個非綠 run 是否純屬容量取消：是回證據清單，否 None。
     容量 job 至少一支；其餘非綠 job 全是衍生失敗（或 skipped）；run 級 `failure` 必須有衍生失敗
     的 job 或 failure 級容量 annotation 來解釋它（否則是沒人解釋得了的紅，不吸收）。
-    `strict`＝任何一步讀不到都 raise `ReadError`（看板取證用；等待端保守回「不是容量」）。"""
+    `strict`＝任何一步讀不到都 raise `ReadError`（看板取證用；等待端保守回「不是容量」）。
+    `external=True`（重跑端用）＝外部服務錯誤的失敗 job 也算外部因素（規則名 `external`）。"""
     jobs = jobs if jobs is not None else fetch_jobs(r, run)
     if jobs is None:
         return None
@@ -275,12 +302,14 @@ def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None,
             found.append(Evidence(rid, att, int(job.get("id") or 0), rule, minutes))
         elif conclusion == "failure" and _is_derived_failure(job, run, strict):
             derived += 1
+        elif conclusion == "failure" and external and _is_external_failure(job, run):
+            found.append(Evidence(rid, att, int(job.get("id") or 0), "external", 0.0))
         else:
             return None
     # run 級 failure 的解釋有兩種：缺片衍生失敗（彙總 job 紅），或 failure 級 annotation 本身——
     # GitHub 對「not acquired by Runner」寫 failure 級 annotation 並把整個 run 判 failure
     # （run 49592695319：全部 job 皆 cancelled、無任何衍生失敗，run 級仍是 failure）
-    explained = derived > 0 or any(e.rule == "annotation" for e in found)
+    explained = derived > 0 or any(e.rule in ("annotation", "external") for e in found)
     if not found or (r.get("conclusion") == "failure" and not explained):
         return None
     return found
@@ -289,38 +318,54 @@ def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None,
 @dataclass
 class Decision:
     """`handle` 的結果。verdict：`rerun`（已重跑或等 GitHub 翻狀態，繼續等）｜`exhausted`｜
-    `other`（含重跑指令失敗；照舊判 fail）。`rerun_rounds`＝本次呼叫新發的重跑輪數（0 或 1）。"""
+    `other`（有真紅可判、或重跑指令失敗；照舊判 fail）。`rerun_rounds`＝本次新發的重跑輪數（0/1）。
+    `external`＝紅的裡屬外部因素的 run（名 → 清單列）；`verdict="other"` 時非空＝混合紅，
+    呼叫端仍須讓這幾支重跑到綠或到總時限。`rerun_names`＝本次重跑（或等翻狀態）的 workflow。"""
     verdict: str
     rules: tuple[str, ...] = ()
     rerun_rounds: int = 0
     evidence: list[Evidence] = field(default_factory=list)
+    external: dict[str, dict] = field(default_factory=dict)
+    rerun_names: tuple[str, ...] = ()
 
     @property
     def exhausted_reason(self) -> str:
         """用盡時的 reason 代號：有 annotation 證據用新代號，純 window 沿用 CI-01 既有代號。"""
+        if self.rules == ("external",):
+            return "external_exhausted"
         return ("cloud_capacity_exhausted" if "annotation" in self.rules
                 else "queue_timeout_exhausted")
 
 
 def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
            now: Callable[[], datetime], say: Callable[[str], None]) -> Decision:
-    """對全部非綠 run 做判準；全部屬容量取消才重跑（同 SHA 合計 ≤ `QUEUE_RERUN_MAX`）。"""
+    """逐支 run 判：外部因素的那幾支重跑（同 SHA 合計 ≤ `QUEUE_RERUN_MAX` 輪），真紅不重跑。"""
     done = ledger.done_keys(sha)
+    waiting: dict[str, dict] = {}
     fresh: dict[str, tuple[dict, list[Evidence]]] = {}
+    real = False
     for name, r in bad.items():
         if run_key(r) in done:
+            waiting[name] = r
             continue
-        found = judge_run(r, run)
+        found = judge_run(r, run, external=True)
         if found is None:
-            return Decision("other")
-        fresh[name] = (r, found)
-    if not fresh:
-        say("容量取消已重跑，等 GitHub 更新 run 狀態")
-        return Decision("rerun")
+            real = True
+        else:
+            fresh[name] = (r, found)
+    external = {**waiting, **{n: r for n, (r, _e) in fresh.items()}}
     rules = tuple(sorted({e.rule for _r, evs in fresh.values() for e in evs}))
     all_ev = [e for _r, evs in fresh.values() for e in evs]
+    if not fresh:
+        if waiting:
+            say("外部因素已重跑，等 GitHub 更新 run 狀態")
+            return Decision("rerun", external=external, rerun_names=tuple(waiting))
+        return Decision("other")
     if ledger.used(sha) >= QUEUE_RERUN_MAX:
-        return Decision("exhausted", rules, evidence=all_ev)
+        if waiting:
+            return Decision("rerun", external=external, rerun_names=tuple(waiting))
+        return Decision("other" if real else "exhausted", rules, evidence=all_ev,
+                        external=external)
     stamp = now().astimezone(UTC).isoformat(timespec="seconds")
     # 每輪唯一：同行程同秒的兩輪不得併成一輪
     batch = f"{stamp}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
@@ -331,19 +376,20 @@ def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
         except (OSError, subprocess.SubprocessError) as exc:
             rc, err = 1, str(exc)
         if rc != 0 and not already_moved(rid, att, run):
-            say(f"容量取消重跑失敗 run={rid}：{err.strip()}")
+            say(f"外部因素重跑失敗 run={rid}：{err.strip()}")
             return Decision("other")
         first = evs[0]
-        ledger.record({"event": EVENT_ANNOTATION if first.rule == "annotation" else EVENT_WINDOW,
+        ledger.record({"event": EVENT_WINDOW if first.rule == "window" else EVENT_ANNOTATION,
                        "run": rid, "attempt": att, "job": first.job, "rule": first.rule,
                        "minutes": round(first.minutes, 2), "workflow": name, "sha": sha,
                        "batch": batch, "at": stamp})
         say(f"ci_rerun run={rid} attempt={att} rule={first.rule} minutes={first.minutes:.1f}"
             " ⇒ gh run rerun --failed")
-    return Decision("rerun", rules, 1, all_ev)
+    return Decision("rerun", rules, 1, all_ev, external, tuple(external))
 
 
 def rerun_label(rules: Sequence[str]) -> str:
     """末行 `rerun=<規則>×<n>` 的規則名：window 沿用 CI-01 既有名 `queue_timeout`。"""
-    names = sorted({"queue_timeout" if r == "window" else "cloud_capacity" for r in rules})
+    label = {"window": "queue_timeout", "external": "external"}
+    names = sorted({label.get(r, "cloud_capacity") for r in rules})
     return "+".join(names)
