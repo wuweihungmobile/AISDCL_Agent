@@ -210,31 +210,46 @@ def _compare(base: str, head: str, run: Runner) -> str | None:
     return str(body.get("status") or "") if isinstance(body, dict) else None
 
 
-def _proof_of(fact: RunFact, green: RunFact, needed: set[str], ev: Evidence,
-              now: datetime | None, run: Runner) -> tuple[str, proof.Proof]:
-    """一支 main 綠證不證明得了修好：`(憑什麼算修好, 判決)`，前者空＝不算。滿 30 天的舊紅守衛不採
-    計、log 也多半過期，job 綠而看不出測試的照收，但寫明 `unproven`。"""
+def _moved(moves: dict[str, str], green: RunFact, runs: list[RunFact]) -> RunFact | None:
+    """宣告把 job 搬到別支 workflow 檔：那支檔在 `green` 那個提交或之後的第一支 main 綠。"""
+    file = next(new.partition(".yml:")[0] for new in moves.values() if ".yml:" in new) + ".yml"
+    return min((r for r in runs if r.path.split("@")[0].endswith("/" + file)
+                and r.branch == "main" and r.event in PROOF_EVENTS and r.status == "completed"
+                and r.conclusion == "success"
+                and (r.sha == green.sha or r.created_at > green.created_at)),
+               key=lambda r: r.created_at, default=None)
+
+
+def _proof_of(fact: RunFact, green: RunFact, needed: set[str], ev: Evidence, runs: list[RunFact],
+              now: datetime | None, run: Runner) -> tuple[str, proof.Proof, RunFact]:
+    """一支 main 綠證不證明得了修好：`(憑什麼算修好, 判決, 哪一支綠)`，前者空＝不算。滿 30 天的舊紅
+    守衛不採計、log 也多半過期，job 綠而看不出測試的照收，但寫明 `unproven`。"""
     if fact.conclusion == "skipped" and not needed:
-        return "", proof.Proof(proof.UNPROVEN, "略過的 run 沒有 job 名，無法對照", "jobs")
+        return "", proof.Proof(proof.UNPROVEN, "略過的 run 沒有 job 名，無法對照", "jobs"), green
     soft = ev.category in TRANSIENT or fact.conclusion == "skipped"  # 沒有程式可修
     want = proof.Want(fact.sha, frozenset(needed), ev.failed_tests, () if soft else ev.failed_steps)
     jobs = jobs_of(green.id, green.attempt, run)
     got = proof.run_proof(want, jobs, green.sha, run=run)
     if got.kind in ("no-job", "steps") and ev.issue and (
             moves := proof.moves_between(fact.sha, green.sha, ev.issue, run)):
+        if any(".yml:" in new for new in moves.values()):
+            if (there := _moved(moves, green, runs)) is None:
+                return "", proof.Proof(proof.UNPROVEN, "宣告搬去的那支 workflow 在 main 還沒有綠",
+                                       "moving"), green
+            green, jobs = there, jobs_of(there.id, there.attempt, run)
         got = proof.run_proof(want, jobs, green.sha, run=run, moves=moves)
     word = got.word
     if not word:  # 該綠的都綠了，但沒有測試名可對
         if soft:
-            return "no-code", got
+            return "no-code", got, green
         got = proof.related(fact.sha, green.sha, issue=ev.issue, log=ev.log_tail, run=run,
                             workflow=fact.path.split("@")[0])
         word = got.why
     if got.word == proof.PROVEN:
-        return word, got
+        return word, got, green
     old = now is not None and now - fact.created_at >= timedelta(days=Policy().rerun_window_days)
     return (proof.UNPROVEN if old and got.word == proof.UNPROVEN
-            and got.kind not in ("jobs", "no-job") else ""), got
+            and got.kind not in ("jobs", "no-job") else ""), got, green
 
 
 def _fix(fact: RunFact, needed: set[str], ev: Evidence, runs: list[RunFact], run: Runner,
@@ -264,13 +279,15 @@ def _fix(fact: RunFact, needed: set[str], ev: Evidence, runs: list[RunFact], run
                 break
             checked += 1
             try:
-                word, got = _proof_of(fact, green, needed, ev, now, run)
+                word, got, seen_in = _proof_of(fact, green, needed, ev, runs, now, run)
             except ReadError:
                 continue
             if word:
                 return replace(ev, fix_gap="", gap_kind="", gap_run=0, fix=FixProof(
-                    sha=green.sha, run_id=green.id, jobs=tuple(sorted(needed)), tests=word))
+                    sha=seen_in.sha, run_id=seen_in.id, jobs=tuple(sorted(needed)), tests=word))
             gaps[green.id] = got
+            if got.kind == "moving":  # 不記進水位：等搬去的那支綠了再比一次
+                continue
             if got.mute and green is todo[-1]:
                 dead |= {g.id for g in todo}
                 break
@@ -284,7 +301,7 @@ def _fix(fact: RunFact, needed: set[str], ev: Evidence, runs: list[RunFact], run
     if not gaps:
         return ev
     last = max(gaps)
-    word = "是綠的" if gaps[last].kind in ("jobs", "no-job") else "同 job 綠"
+    word = "是綠的" if gaps[last].kind in ("jobs", "no-job", "moving") else "同 job 綠"
     return replace(ev, fix_gap=f"run {last} {word}，但{gaps[last].why}", gap_run=last,
                    gap_kind=gaps[last].kind)
 
@@ -388,7 +405,10 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
 
 def _carry(ev: Evidence, prior: Evidence | None, read: bool) -> Evidence:
     """上一版同一筆帶過來的：log 過期時的名字與群鍵；同一群的 Issue 與判定。"""
-    if prior is None or not prior.collected:
+    if prior is None:
+        return ev
+    ev = replace(ev, reopened=prior.reopened)  # 接手寬限跟著這一筆，不因重跑而少
+    if not prior.collected:
         return ev
     if ev.log_expired and not read:
         ev = replace(ev, category=prior.category, failed_tests=prior.failed_tests,

@@ -28,6 +28,8 @@ HIDDEN_WORKFLOWS = {
 }
 #: main 綠解不掉的群寫進理由、缺陷群 Issue 與派修任務書的同一句。
 ONLY_ROOTED = "main 綠不會自動解除，只收 rooted 判定"
+#: 重跑到點、但同一支 workflow 已有別的 run 在跑而沒發：在排隊，不是沒人管（守衛照算有理由）。
+YIELD = "yield"
 
 
 class ReadError(RuntimeError):

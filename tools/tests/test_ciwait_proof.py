@@ -289,7 +289,6 @@ class TestCancelledByHandIsNotCapacity(unittest.TestCase):
 
 class Named(World):
     """紅的 log 有測試名；`green_log` 是綠 run 的 log（沒給就是什麼測試都沒列）。"""
-    touched: tuple = ()
 
     def _rest(self, argv):
         path = argv[-1]
@@ -299,14 +298,11 @@ class Named(World):
             return 0, LOG if red else self.green_log or "nothing\n", ""
         if f"/contents/{TESTS}" in path:
             return 0, json.dumps({"content": base64.b64encode(SOURCE.encode()).decode()}), ""
-        rc, out, err = super()._rest(argv)
-        if "/commits/" in path and rc == 0:
-            out = json.dumps({**json.loads(out), "files": [{"filename": f} for f in self.touched]})
-        return rc, out, err
+        return super()._rest(argv)
 
 
 class TestRootedNeedsTheTest(unittest.TestCase):
-    def say(self, text, green_log="nothing\n", touched=(), hub_type=Named):
+    def say(self, text, green_log="nothing\n", touched=("src/fix.py",), hub_type=Named):
         hub = hub_type(row(1, age_h=900, attempt=2, sha="a" * 40), green(sha="c" * 40, age_h=100))
         hub.line = ["a" * 40, "c" * 40]
         hub.green_log, hub.touched = green_log, touched

@@ -6,9 +6,9 @@ WHY：①看板先上線、守衛後合入。舊程式標的「已修好」沒�
 分支被刪掉重建時，期限若從重建那一刻起算，逾期的紅可以反覆洗寬限（S9 P2-7）。所以上線時刻取固定
 Issue 的建立時刻，重建後逐筆的起點取「上線時刻與 run 建立時刻較晚者」。
 
-接手期的寬限（`deadline`）：守衛版程式還沒寫過這份看板之前（`Board.guarded_at` 空），舊標記一律先不
-擋；接手後給 `GRACE`，讓會逐支列出測試名的 CI 跑完一輪、證明不了的有時間判定。這段寬限不會重來：新程
-式不寫沒有證明的「已修好」。
+接手期的寬限（`deadline`）：守衛版程式還沒寫過這份看板之前（`Board.guarded_at` 空），舊標記與等重跑
+的外部因素一律先不擋；接手後給 `GRACE`，讓會逐支列出測試名的 CI 跑完一輪、證明不了的有時間判定。這段
+寬限不會重來：新程式不寫沒有證明的「已修好」。
 """
 
 from __future__ import annotations
@@ -21,6 +21,8 @@ from .model import Board, Evidence, Item, Policy, RunFact, State
 
 #: 接手後給舊標記多久補證明。macOS 沒機器時一輪 CI 可能拖上大半天。
 GRACE = timedelta(hours=24)
+#: 等 GitHub 恢復的成因（重跑就可能轉綠）。
+EXTERNAL = ("cloud-capacity", "external")
 #: 有舊標記待補時，為比修復證明重讀整份清單至少隔多久（平時一小時）。
 RECHECK_EVERY = timedelta(minutes=15)
 
@@ -76,7 +78,10 @@ def is_history(run: RunFact, started_at: str, now: datetime, *, still_red: bool)
 def deadline(item: Item, board: Board, now: datetime) -> datetime:
     """沒有理由的紅最晚何時要處理完（守衛用）。接手期的舊標記見檔頭。"""
     due = item.term_due if item.backlog else item.triage_due
-    if not (item.evidence.reopened or unproven_fix(item, now) or unproven_verdict(item, now)):
-        return due
     since = parse_ts(board.guarded_at) if board.guarded_at else None
+    #: 舊程式不記「排隊中」：等重跑的外部因素看不出是在排隊還是沒人管
+    blurred = since is None and item.state is State.RERUN and item.evidence.category in EXTERNAL
+    if not (blurred or item.evidence.reopened or unproven_fix(item, now)
+            or unproven_verdict(item, now)):
+        return due
     return max(due, since + GRACE) if since else max(due, now)

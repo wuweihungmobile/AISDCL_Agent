@@ -82,9 +82,11 @@ def _known(kind: type, raw: dict) -> dict:
 
 def _evidence(raw: dict) -> Evidence:
     fix = raw["fix"] and _known(FixProof, raw["fix"])
+    # 舊程式把 unittest 總結行 `FAILED (failures=1)` 收成測試名：沒有一支綠 run 列得出它
+    names = tuple(t for t in raw["failed_tests"] if not t.startswith("("))
     return Evidence(**{
-        **_known(Evidence, raw),
-        **{k: tuple(raw[k]) for k in ("failed_jobs", "failed_steps", "failed_tests")},
+        **_known(Evidence, raw), "failed_tests": names,
+        **{k: tuple(raw[k]) for k in ("failed_jobs", "failed_steps")},
         "fix": FixProof(**{**fix, "jobs": tuple(fix["jobs"])}) if fix else None})
 
 
@@ -163,14 +165,14 @@ def _head(run: Runner) -> str | None:
 
 def born(run: Runner) -> str | None:
     """固定 Issue 的建立時刻＝看板首次上線的時刻：寬限從這裡起算，刪看板分支洗不掉。None＝從沒開過；
-    讀不到回空字串。"""
+    讀不到 raise `ReadError`（當成空的，重建出來的每一筆都會從 run 建立時刻起算，一上來就逾期）。"""
+    rows = gh_read(["gh", "issue", "list", "--label", LABEL, "--state", "all", "--limit", "50",
+                    "--json", "number,title,createdAt"], run)
     try:
-        rows = gh_read(["gh", "issue", "list", "--label", LABEL, "--state", "all", "--limit", "50",
-                        "--json", "number,title,createdAt"], run)
         return min((str(r.get("createdAt") or "") for r in rows if r.get("title") == TITLE),
                    default=None)
-    except (ReadError, AttributeError, TypeError):
-        return ""
+    except (AttributeError, TypeError) as exc:
+        raise ReadError(f"看板 Issue 清單讀不懂：{exc}") from exc
 
 
 def load(run: Runner) -> Board | None:

@@ -50,6 +50,7 @@ class World(Hub):
         self.reject_rerun = ""
         self.reject_issue = ""                       # "create"｜"close"｜"reopen"
         self.changed: list[str] = []                 # 任兩點之間動到的檔（抽不到測試名的紅看它）
+        self.touched: tuple = ("src/fix.py",)        # 每個提交動到的檔；空＝空提交
         self.old_guard: set[str] = set()             # 這些提交上的守護 workflow 是舊版
 
     def __call__(self, argv):
@@ -83,7 +84,8 @@ class World(Hub):
                        "commits": [], "files": [{"filename": f} for f in self.changed]})
         if "/commits/" in path:
             sha = path.rsplit("/", 1)[1]
-            return ok({"sha": next(s for s in self.line if s.startswith(sha))})
+            return ok({"sha": next(s for s in self.line if s.startswith(sha)),
+                       "files": [{"filename": f} for f in self.touched]})
         if "/contents/" in path:
             sha = path.rsplit("ref=", 1)[1]
             text = "run: --cloud-guard" if sha in self.old_guard else "run: --board-tick"

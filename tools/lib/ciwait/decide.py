@@ -26,6 +26,8 @@ from .model import (
 GUARD, MASTER, HELMSMAN = "guard", "master", "helmsman"
 #: 重跑舊碼就可能轉綠的成因：退避重試，不派修。
 TRANSIENT = frozenset({"cloud-capacity", "external", "superseded", "cancelled"})
+#: 沒領到機器、被新推送或人取消：沒有程式可修，幾支廢棄提交都遇到也不是「重複發生的缺陷」。
+NO_CODE = TRANSIENT - {"external"}
 #: 沒有程式可修、只能等人或等外部的成因。
 _UNFIXABLE = frozenset({"cloud-capacity", "external"})
 #: 只重跑失敗 job 就夠的結論；其餘（取消、啟動失敗、過期…）整支重跑。
@@ -70,6 +72,8 @@ def _retry(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
 def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
            now: datetime) -> Item:
     """一筆非綠（或重跑在途）的處置。`prior`＝上一版看板的同一筆。"""
+    if ev.repeated and ev.category in NO_CODE:  # 舊看板記的重複發生：照從未進 main 收
+        ev = replace(ev, repeated=False, never_landed=True)
     if prior and prior.state in TERMINAL and prior.run.attempt == run.attempt \
             and run.status == "completed":
         return replace(prior, run=run)

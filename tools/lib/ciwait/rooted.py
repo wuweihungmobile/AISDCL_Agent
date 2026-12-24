@@ -190,7 +190,7 @@ def fix_problem(text: str, members: list[Item], run: Runner) -> tuple[str, str, 
     if not members:
         return "", sha, "no-members"
     touched = {str(f.get("filename")) for f in body.get("files") or [] if isinstance(f, dict)}
-    if touched and not any(proof.relevant(touched, m.evidence.log_tail) for m in members):
-        return f"docs-only：{sha[:12]} 只改了文件，不會是這個紅的修復提交", "", ""
+    if not any(proof.relevant(touched, m.evidence.log_tail) for m in members):
+        return (f"docs-only：{sha[:12]} 是空提交或只改了文件，不會是這個紅的修復提交"), "", ""
     why, got = _green_problem(sha, touched, members, fields, moves, run)
     return why, sha, got

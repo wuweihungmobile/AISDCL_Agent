@@ -86,10 +86,10 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
              now: datetime, checkpoint: Callable[[dict[int, Evidence]], None] | None = None,
              held_below: datetime | None = None,
              ) -> tuple[dict[int, Evidence], dict[int, str]]:
-    """回 `(run id → 新證據, run id → 取證失敗原因)`。新的取證先於重查；取證內可重跑者先、其次
-    新到舊；重查內最久沒查的先（新綠不斷進來時舊項不餓死）。比 `held_below` 舊的不重查（清單只有
-    近頁，拿半份比會把水位推過頭；留給下一次全量）。"""
-    todo = []
+    """回 `(run id → 新證據, run id → 取證失敗原因)`。滿 30 天的守衛不判，一律排最後；新的取證先於重
+    查；取證內可重跑者先、其次新到舊；重查內最久沒查的先（新綠不斷進來時舊項不餓死）。比`n    `
+    held_below` 舊的不重查（清單只有近頁，拿半份比會把水位推過頭；留給下一次全量）。"""
+    todo, floor = [], now - timedelta(days=Policy().rerun_window_days)
     for fact in facts:
         old = prior.get(fact.id)
         rank = _wants_evidence(fact, old, runs, now)
@@ -97,11 +97,12 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
             continue
         if rank is not None:
             seen = old.evidence.seen_green if rank else ""
-            todo.append((rank, seen, not decide.rerunnable(fact, Policy(), now),
+            todo.append((fact.created_at < floor, rank, seen,
+                         not decide.rerunnable(fact, Policy(), now),
                          -fact.created_at.timestamp(), fact.id, fact))
     got: dict[int, Evidence] = {}
     failed: dict[int, str] = {}
-    for rank, *_key, fact in sorted(todo, key=lambda t: t[:5]):
+    for _old, rank, *_key, fact in sorted(todo, key=lambda t: t[:6]):
         if meter.exhausted:
             break
         old = prior.get(fact.id)

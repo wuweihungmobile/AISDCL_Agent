@@ -394,8 +394,8 @@ class VerdictGh(Gh):
             return 0, "PASSED t\n", ""
         if "/commits/" in path:
             sha = path.rsplit("/", 1)[1]
-            return (0, json.dumps({"sha": self.fix}), "") if self.fix.startswith(sha) \
-                else (1, "", "gh: Not Found (HTTP 404)")
+            return (0, json.dumps({"sha": self.fix, "files": [{"filename": "src/fix.py"}]}),
+                    "") if self.fix.startswith(sha) else (1, "", "gh: Not Found (HTTP 404)")
         if "/compare/" in path:
             base, head = path.split("/compare/")[1].split("?")[0].split("...")
             base = self.MAIN if base == "main" else base

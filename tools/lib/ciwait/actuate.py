@@ -32,7 +32,17 @@ from .groups import (  # noqa: F401  -- 呼叫端與測試沿用 `actuate.<名>`
     sync_groups,
     sync_signals,
 )
-from .model import E2E_PREFIX, PREFLIGHT_PREFIX, TERMINAL, Item, Policy, ReadError, RunFact, State
+from .model import (
+    E2E_PREFIX,
+    PREFLIGHT_PREFIX,
+    TERMINAL,
+    YIELD,
+    Item,
+    Policy,
+    ReadError,
+    RunFact,
+    State,
+)
 from .quota import throttled
 
 PREFLIGHT, MAIN_TIP, OTHER, OLD_RED = range(4)
@@ -73,11 +83,11 @@ def _handed_over(fact: RunFact, runs: list[RunFact]) -> bool:
 
 def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: int = 0,
              skip: frozenset[int] = frozenset(), taken: frozenset[str] = frozenset()) -> list[Item]:
-    """本趟可執行的重跑（沒被拒過的先、舊的先）。讓路者留在 `items` 原位、理由改成 `yield`（不耗
-    重跑次數）。`now` 不影響挑選：到不到點已由 `decide` 寫在 `action` 上。
-    `self_id`＝正在跑這一趟的 run：它自己（與排在它後面的同 workflow run，併發組 `queue: max`
-    不互相取消）不算忙碌，否則守護自身的紅永遠不會被重跑。`skip`／`taken`＝本趟已試過的 run 與
-    已發出重跑的 workflow。"""
+    """本趟可執行的重跑（沒被拒過的先、舊的先）。讓路與排在同 workflow 別支後面的留在 `items` 原位、
+    理由改成 `yield`（不耗重跑次數；守衛看它才知道是在排隊）。`now` 不影響挑選：到不到點已由
+    `decide` 寫在 `action` 上。`self_id`＝正在跑這一趟的 run：它自己（與排在它後面的同 workflow
+    run，併發組 `queue: max` 不互相取消）不算忙碌，否則守護自身的紅永遠不會被重跑。`skip`／`taken`＝
+    本趟已試過的 run 與已發出重跑的 workflow。"""
     tip, mac = _main_tip(runs), Policy().macos_workflows
     own = next((r.workflow for r in runs if r.id == self_id), None)
     live = [r for r in runs if r.status != "completed" and r.id != self_id
@@ -99,12 +109,12 @@ def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: 
         if _handed_over(item.run, runs):
             items[index] = replace(item, reason="預跑分支：已由同提交較新的 run 接手")
             continue
-        if workflow in mac and mac_busy_higher and level(item.run) == OLD_RED:
-            items[index] = replace(item, reason="yield")
+        if workflow in busy or (workflow in mac and mac_busy_higher
+                                and level(item.run) == OLD_RED):
+            items[index] = replace(item, reason=YIELD)
             continue
-        if workflow not in busy:
-            busy.add(workflow)
-            chosen.append(item)
+        busy.add(workflow)
+        chosen.append(item)
     return chosen
 
 

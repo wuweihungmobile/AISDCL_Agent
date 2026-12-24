@@ -22,8 +22,19 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import board as board_mod
-from . import classify, exits, ghio, population, proof, repairfix, stopgate, takeover, verdicts
-from .decide import MAX_RERUNS, SELF_WORKFLOWS
+from . import (
+    classify,
+    decide,
+    exits,
+    ghio,
+    population,
+    proof,
+    repairfix,
+    stopgate,
+    takeover,
+    verdicts,
+)
+from .decide import MAX_RERUNS, NO_CODE, SELF_WORKFLOWS
 from .evidence import REPO, jobs_of
 from .ghio import Runner, gh_read, parse_ts
 from .model import (
@@ -32,7 +43,9 @@ from .model import (
     HIDDEN,
     PREFLIGHT_PREFIX,
     TERMINAL,
+    YIELD,
     Board,
+    Evidence,
     Excuse,
     Item,
     Policy,
@@ -118,11 +131,11 @@ def _fresh(due: datetime | None, now: datetime) -> bool:
 def _retrying(item: Item, now: datetime) -> tuple[Excuse | None, str]:
     """等重跑的外部因素：綠才算結束，到點沒重跑就失效。"""
     run, ev = item.run, item.evidence
-    if ev.category not in ("cloud-capacity", "external"):
+    if ev.category not in takeover.EXTERNAL:
         return None, "重跑中但不是外部因素，結果出來前不算理由"
     # 首跑的紅：期限是「守護看到之後就該重跑」，不是 GitHub 的 25 天
     due = item.first_seen + RERUN_SLACK if run.attempt == 1 and item.action else item.due
-    if not _fresh(due, now):
+    if not _fresh(due, now) and item.reason != YIELD:  # 排在同 workflow 別支後面的還在隊裡
         return None, "外部因素但逾時沒有重跑"
     if ev.category == "cloud-capacity":
         return ((Excuse.CAPACITY_RETRY, "") if ev.capacity_streak > 0
@@ -132,6 +145,13 @@ def _retrying(item: Item, now: datetime) -> tuple[Excuse | None, str]:
     if not classify.EXTERNAL.search(ev.log_tail):
         return None, "沒有外部服務的錯誤原文"
     return Excuse.EXTERNAL_RETRY, ""
+
+
+def _proven(ev: Evidence) -> bool:
+    """修復證明齊全：哪個提交、哪支綠 run、紅掉的 job 都在裡面、憑什麼算修好。"""
+    fix = ev.fix
+    return bool(fix and fix.sha and fix.run_id and set(ev.failed_jobs) <= set(fix.jobs)
+                and fix.tests not in ("", proof.UNPROVEN))
 
 
 def _legacy(item: Item, policy: Policy) -> bool:
@@ -152,12 +172,11 @@ def excuse(item: Item, now: datetime, policy: Policy | None = None) -> tuple[Exc
     if _legacy(item, policy):
         return Excuse.LEGACY, ""
     probe = run.branch.startswith(E2E_PREFIX) or run.workflow == E2E_WORKFLOW
+    if item.state in (State.FIXED, State.RERUN) and _proven(ev):
+        return Excuse.FIXED, ""  # 證明已齊而守護還要照例重跑一次的，不必等那臺機器
     if item.state is State.FIXED:
-        fix = ev.fix
-        good = fix and fix.sha and fix.run_id and set(ev.failed_jobs) <= set(fix.jobs)
-        if good and fix.tests in ("", proof.UNPROVEN):
-            return None, "標已修好但沒有證明原失敗測試跑過"
-        return (Excuse.FIXED, "") if good else (None, "標已修好但沒有完整的修復證明")
+        return None, ("標已修好但沒有證明原失敗測試跑過" if ev.fix and ev.fix.run_id and set(
+            ev.failed_jobs) <= set(ev.fix.jobs) else "標已修好但沒有完整的修復證明")
     if item.state is State.ARCHIVED:
         if ev.verdict == "rooted" and ev.covered:
             good = ev.verdict_fix and ev.verdict_at and ev.verdict_proof
@@ -225,6 +244,10 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
             if item is None or outside(fact):  # 看板還沒列到的外部 PR 也認得
                 item = replace(item or takeover.seed(fact, "", False), run=fact)
             behind = item.run.attempt != fact.attempt
+            if behind and fact.status != "completed":  # 剛補發重跑，看板還沒跟上
+                item = replace(item, action="", due=fact.updated_at)
+            if item.evidence.repeated and item.evidence.category in NO_CODE:  # 舊程式記的
+                item = decide.decide(item.run, item.evidence, policy, item, now)
             got, why = excuse(item, now, policy)
             if behind and now - fact.updated_at > BOARD_LAG:
                 got, why = None, "看板的證據是舊的那一次執行"

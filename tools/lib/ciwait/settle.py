@@ -42,7 +42,7 @@ def judge(fact: RunFact, ev: Evidence, old: Item | None, now: datetime, backlog:
         old = opened
     stale = fact.status == "completed" and ev.attempt not in (0, fact.attempt)
     if stale:  # 舊 attempt 的證據不得拿來開群或派修
-        ev = Evidence(attempt=ev.attempt, recurred=ev.recurred)
+        ev = Evidence(attempt=ev.attempt, recurred=ev.recurred, reopened=ev.reopened)
     item = decide.decide(fact, ev, Policy(), old, now)
     if (old is None and backlog) or ev.legacy_guard:
         item = replace(item, backlog=True)
@@ -93,7 +93,7 @@ def retire_unlanded(items: list[Item], meter: Meter, now: datetime,
         if looked >= LANDING_PER_TICK:
             break
         ev = evidence.landing(item.run, item.evidence, branches, pr_heads, run=meter)
-        if ev.never_landed and _real(item) and len(
+        if ev.never_landed and _real(item) and ev.category not in decide.NO_CODE and len(
                 {i.run.sha for i in items if i.evidence.group == ev.group and _real(i)}) > 1:
             ev = replace(ev, never_landed=False, repeated=True)
         if ev != item.evidence:
