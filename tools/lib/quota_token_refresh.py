@@ -29,6 +29,7 @@ LATCH_NAME = "autosdd_token_refresh.json"
 LATCH_SECONDS = 8 * 3600
 TIMEOUT_SECONDS = 120
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# 刻意不帶 `--effort`（參數檔 AUTOSDD_MODEL_EFFORT）：這一跑只為換權杖，拉高 effort 只燒額度。
 ARGV_TAIL = ["-p", "--model", "haiku", "--no-session-persistence", "--disable-slash-commands"]
 
 

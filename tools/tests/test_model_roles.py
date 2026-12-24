@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
 import os
 import shutil
+import subprocess
 import sys
 import types
 import unittest
@@ -25,21 +27,28 @@ from unittest import mock
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
+sys.path.insert(0, str(_REPO_ROOT / ".claude" / "hooks"))
 import model_roles  # noqa: E402
 import quota_gate  # noqa: E402
 import quota_messages  # noqa: E402
+import context_budget_guard as guard  # noqa: E402
 import quota_policy  # noqa: E402
 import resume_route  # noqa: E402
 import session_brief  # noqa: E402
 
 import session_resume_planner as planner  # noqa: E402
+import test_sessionctl_handoff as handoff_fixtures  # noqa: E402
+from lib.sessionctl import handoff, park_cli  # noqa: E402
 
 _HELM, _SUB, _DOWN = ("AUTOSDD_MODEL_HELMSMAN", "AUTOSDD_MODEL_SUBAGENT",
                       "AUTOSDD_MODEL_DOWNGRADE")
+_REAL_RUN = subprocess.run
 _ALL_KEYS = (_HELM, _SUB, _DOWN)
 _FIELDS = {_HELM: "helmsman", _SUB: "subagent", _DOWN: "downgrade"}
 _DEFAULTS = {_HELM: "", _SUB: "sonnet", _DOWN: "haiku"}
 _CHILD_KEY = "CLAUDE_CODE_SUBAGENT_MODEL"
+_EFFORT = "AUTOSDD_MODEL_EFFORT"
+_LEVELS = ("low", "medium", "high", "xhigh", "max")
 #: 改動前 `model_hint_line()` 在 kind=weekly_scoped 時的逐字輸出（預設字面不得漂移）。
 _OLD_HINT = ("   🔻 降級建議：kind=weekly_scoped 已進收緊帶 ⇒ 建議派工帶 "
              "model: sonnet/haiku 續跑（只建議不自動改模型；cap 不受本行影響）。\n")
@@ -55,7 +64,7 @@ class _Sandbox(unittest.TestCase):
         self.set_env({"AUTOSDD_HANDBACK_DIR": str(self.tmp / "hb"),
                       "AUTOSDD_HANDOFF_DIR": str(self.tmp / "ho"),
                       "AUTOSDD_TRACE_DIR": str(self.tmp / "tr")})
-        for key in (*_ALL_KEYS, _CHILD_KEY, _CHILD_KEY + "_FORCE", "AUTOSDD_UNATTENDED"):
+        for key in (*_ALL_KEYS, _EFFORT, _CHILD_KEY, _CHILD_KEY + "_FORCE", "AUTOSDD_UNATTENDED"):
             os.environ.pop(key, None)
 
     def set_env(self, values: dict[str, str]) -> None:
@@ -584,6 +593,226 @@ class ModelRolesModuleShapeTest(unittest.TestCase):
         strings = {n.value for n in ast.walk(tree)
                    if isinstance(n, ast.Constant) and isinstance(n.value, str)}
         self.assertEqual(strings & set(quota_policy.MODEL_FAMILIES), set())
+
+
+
+# ═══════════════════════════ 8. 主控 effort：參數檔 → `--effort` ═══════════════════════════
+class EffortValueTest(unittest.TestCase):
+    def test_the_key_ships_empty_and_the_shared_file_asks_for_max(self) -> None:
+        spec = next((s for s in quota_policy.ENV_SPEC if s.name == _EFFORT), None)
+        self.assertIsNotNone(spec, f"{_EFFORT} 沒進 ENV_SPEC")
+        self.assertEqual((spec.attr, spec.default, spec.section), (None, "", "policy"))
+        shared = (_REPO_ROOT / "env.shared").read_text(encoding="utf-8")
+        self.assertEqual(quota_policy.parse_env_text(shared).get(_EFFORT), "max")
+
+    def test_legal_levels_become_the_flag_and_empty_adds_nothing(self) -> None:
+        for level in _LEVELS:
+            roles, problems = model_roles.load_model_roles({_EFFORT: level})
+            self.assertEqual((model_roles.effort_argv(roles), problems), (["--effort", level], []))
+        self.assertEqual(model_roles.effort_argv(model_roles.load_model_roles({})[0]), [])
+
+    def test_a_bad_level_is_dropped_out_loud_without_touching_the_other_keys(self) -> None:
+        for bad in ("ultra", "MAX", "max --dangerously-skip-permissions"):
+            env = {_EFFORT: bad, _HELM: "fable", "AUTOSDD_QUOTA_HALT_PCT": "88"}
+            roles, problems = model_roles.load_model_roles(env)
+            self.assertEqual((roles.effort, roles.helmsman), ("", "fable"), bad)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn(_EFFORT, problems[0])
+            self.assertEqual(quota_policy.load_policy(env)[0].halt_pct, 88.0)
+
+    def test_the_roles_line_shows_the_current_level(self) -> None:
+        roles = model_roles.load_model_roles({_EFFORT: "xhigh"})[0]
+        self.assertIn("effort=xhigh", model_roles.roles_line(roles))
+        self.assertIn("effort=（空＝不帶旗標）", model_roles.roles_line(model_roles.DEFAULT_ROLES))
+
+
+#: 假 claude：真行程，把收到的 argv 寫成 JSON；`RECORD_NEW` 有值時另造一份逐字稿當接手憑證。
+_RECORDER = """import json, os, sys
+with open(os.environ["RECORD_ARGV"], "w", encoding="utf-8") as handle:
+    json.dump(sys.argv[1:], handle)
+if os.environ.get("RECORD_NEW"):
+    with open(os.environ["RECORD_NEW"], "a", encoding="utf-8") as handle:
+        handle.write("{}\\n")
+"""
+
+
+class EffortReachesEveryWindowTest(_Sandbox):
+    """端到端：參數檔（暫存 repo 的 `env.shared`）→ 三個開窗入口 → 假 claude 行程實收的 argv。
+    不開視窗：只把執行檔換成錄影腳本，旗標一律由受測碼自己組。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo = self.tmp / "repo"
+        self.proj = self.tmp / "proj"
+        for folder in (self.repo, self.proj):
+            folder.mkdir()
+        self.record = self.tmp / "argv.json"
+        self.recorder = self.tmp / "fake_claude.py"
+        self.recorder.write_text(_RECORDER, encoding="utf-8")
+        self.set_env({guard.SENTINEL_OFF_ENV: "1"})
+
+    def param(self, level: str) -> None:
+        (self.repo / "env.shared").write_text(f"{_EFFORT}={level}\n", encoding="utf-8",
+                                              newline="\n")
+
+    def run_fake(self, argv, new: Path | None = None) -> None:
+        self.assertEqual(argv[0], "claude")
+        env = {**os.environ, "RECORD_ARGV": str(self.record), "RECORD_NEW": str(new or "")}
+        _REAL_RUN([sys.executable, str(self.recorder), *argv[1:]], env=env, check=True,
+                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def assert_effort(self, level: str) -> None:
+        got = json.loads(self.record.read_text(encoding="utf-8"))
+        self.record.unlink()
+        if not level:
+            self.assertNotIn("--effort", got)
+            return
+        self.assertEqual(got[got.index("--effort") + 1], level, got)
+        self.assertEqual(got.count("--effort"), 1, got)
+
+    def test_handoff_spawn(self) -> None:
+        test = self
+
+        class _Window(handoff_fixtures.FakeRunner):
+            def __call__(self, argv, **kw):
+                if kw.get("wait", True):
+                    return super().__call__(argv, **kw)
+                test.run_fake(argv, test.proj / f"new-{level or 'none'}.jsonl")
+                return 0, "", 4242
+
+        maker = handoff_fixtures._Base("setUp")
+        maker.setUp()
+        self.addCleanup(maker.doCleanups)
+        self.repo = maker.repo  # 交接包記的 repo 要與 spawn 的一致（副作用隔離）
+        for number, level in enumerate(("max", "high", "")):
+            self.param(level)
+            pkg = maker.make(sid=f"effort-{number}")
+            maker.fill_main(pkg)
+            with mock.patch("sys.stdout"):
+                rc = handoff.spawn(pkg, runner=_Window(), platform_name="win32", env={},
+                                   repo=self.repo, projects_dir=self.proj,
+                                   roster_mod=handoff_fixtures.FakeRoster(), alive=lambda _p: True,
+                                   sleep=lambda _s: None, disarm=lambda _s: 0, wait_seconds=0.0)
+            self.assertEqual(rc, 0, level)
+            self.assert_effort(level)
+
+    def test_park_resume_and_fork(self) -> None:
+        transcript = self.proj / "sid-park.jsonl"
+        transcript.write_text("{}\n", encoding="utf-8")
+
+        def window(argv, **_kw):
+            self.run_fake(argv, self.proj / "forked.jsonl" if "--fork-session" in argv
+                          else transcript)
+            return 0, "", 4242
+
+        for level, fork in (("max", False), ("high", True), ("", False)):
+            self.param(level)
+            (self.proj / "forked.jsonl").unlink(missing_ok=True)
+            with mock.patch("sys.stdout"):
+                rc = park_cli.spawn_resume("sid-park", self.tmp / "pkg.md", runner=window,
+                                           platform_name="win32", env={}, repo=self.repo,
+                                           projects_dir=self.proj, alive=lambda _p: True,
+                                           sleep=lambda _s: None, wait_seconds=0.0, fork=fork)
+            self.assertEqual(rc, 0, level)
+            self.assert_effort(level)
+
+    def test_unattended_window_resume_and_fresh(self) -> None:
+        (self.tmp / "p.md").write_text("# 任務書", encoding="utf-8")
+        transcript = self.tmp / "sid-1.jsonl"
+        transcript.write_text('{"type":"assistant"}\n', encoding="utf-8")
+
+        def fake_run(argv, **kwargs):
+            if argv[:1] == ["claude"]:
+                self.run_fake(argv)
+                return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+            if argv[:1] == ["git"]:
+                return _REAL_RUN(argv, **kwargs)
+            return types.SimpleNamespace(returncode=1, stdout="", stderr="")
+
+        for target, name, value in ((planner.subprocess, "run", fake_run),
+                                    (resume_route, "_REPO_ROOT", self.repo),
+                                    (resume_route, "handback_postcheck", lambda *a: "written")):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        args = planner.build_parser().parse_args(["--probe-command", "claude"])
+        for level, sid in (("max", "sid-1"), ("high", ""), ("", "sid-1")):
+            self.param(level)
+            state = {"plan_path": str(self.tmp / "p.md"), "session_id": sid,
+                     "transcript": str(transcript) if sid else ""}
+            planner._run_resume(args, state, self.tmp / "log.jsonl")
+            self.assert_effort(level)
+
+
+# ═══════════════════════════ 9. 鎖：新增開窗站點必須帶 `--effort` ═══════════════════════════
+#: 組得出 claude argv、但刻意不帶旗標的站點（鍵＝檔案::函式，值＝WHY）。
+_NO_EFFORT = {
+    "tools/lib/resume_route.py::probe_argv": "額度探針：只問通不通，拉高 effort 只燒額度",
+    "tools/lib/quota_token_refresh.py::refresh_once": "權杖刷新的最小呼叫：同上",
+}
+_CARRIERS = ("effort_argv(", "_posture_argv(")
+
+
+def _claude_argv_sites(source: str) -> list[tuple[str, bool]]:
+    """`(函式名, 有沒有帶 effort)`：首元素指向 claude 執行檔的 list 字面＝一個開窗站點。"""
+    tree = ast.parse(source)
+    wants_exe = 'which("claude")' in source
+    owner: dict[ast.AST, ast.AST] = {}
+    for func in ast.walk(tree):
+        if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for node in ast.walk(func):
+                owner[node] = func
+    sites = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.List) and node.elts):
+            continue
+        head = node.elts[0]
+        parts = head.values if isinstance(head, ast.BoolOp) else [head]
+        named = any(
+            (isinstance(p, ast.Constant) and p.value in ("claude", "claude.exe"))
+            or (isinstance(p, ast.Name) and (p.id == "claude" or (wants_exe and p.id == "exe")))
+            for p in parts)
+        if not named or (len(node.elts) == 1 and isinstance(head, ast.Constant)):
+            continue
+        func = owner.get(node)
+        body = ast.get_source_segment(source, func or node) or ""
+        sites.append((func.name if func else "<module>", any(c in body for c in _CARRIERS)))
+    return sites
+
+
+class WindowSitesCarryEffortTest(unittest.TestCase):
+    """掃 `tools/`（測試、realverify 案例、probe 腳本是測試視窗，不掃）。"""
+
+    def _sites(self) -> dict[str, bool]:
+        found: dict[str, bool] = {}
+        skip = ("tools/tests/", "tools/lib/realverify/", "tools/probe/")
+        for path in sorted((_REPO_ROOT / "tools").rglob("*.py")):
+            rel = path.relative_to(_REPO_ROOT).as_posix()
+            if rel.startswith(skip):
+                continue
+            for name, carried in _claude_argv_sites(path.read_text(encoding="utf-8")):
+                key = f"{rel}::{name}"
+                found[key] = found.get(key, True) and carried
+        return found
+
+    def test_every_window_site_carries_the_flag_or_is_exempted_with_a_reason(self) -> None:
+        found = self._sites()
+        self.assertEqual(sorted(k for k, ok in found.items() if not ok and k not in _NO_EFFORT), [],
+                         "新增的開窗站點要帶 resume_route.effort_argv()，刻意不帶就登記 WHY")
+
+    def test_the_scan_still_sees_the_known_sites_and_no_exemption_is_stale(self) -> None:
+        found = self._sites()
+        for key in ("tools/lib/sessionctl/handoff.py::spawn",
+                    "tools/lib/sessionctl/park_cli.py::spawn_resume",
+                    "tools/lib/resume_route.py::resume_argv",
+                    "tools/lib/resume_route.py::fresh_argv", *_NO_EFFORT):
+            self.assertIn(key, found)
+
+    def test_the_scan_has_teeth(self) -> None:
+        bare = 'def go(claude):\n    run([claude or "claude", "-r", "s"])\n'
+        kept = 'def go(claude):\n    run([claude, "p", *effort_argv()])\n'
+        self.assertEqual(_claude_argv_sites(bare), [("go", False)])
+        self.assertEqual(_claude_argv_sites(kept), [("go", True)])
 
 
 if __name__ == "__main__":

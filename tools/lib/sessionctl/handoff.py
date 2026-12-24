@@ -432,7 +432,8 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
                    "DEC 只認掌舵者在本視窗親打。")
     started = _aware(now)
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10)
-    rc, out, pid = runner([claude or "claude", prompt], cwd=str(repo),
+    effort = resume_route.effort_argv(env, repo)  # 參數檔的主控 effort（空＝不帶）
+    rc, out, pid = runner([claude or "claude", prompt, *effort], cwd=str(repo),
                           env=handover_env(env, path),
                           creationflags=flags, wait=False)
     if rc != 0 or pid is None:

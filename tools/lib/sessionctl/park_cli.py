@@ -14,6 +14,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import resume_route
 import sandbox_scope
 
 from . import (
@@ -334,7 +335,8 @@ def spawn_resume(sid: str, pkg, *, runner=None, platform_name: str | None = None
         prompt += FORK_PROMPT_TAIL.format(cmd=handoff._CMD, pkg=pkg)  # noqa: SLF001
     started = datetime.now().astimezone()
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10)
-    argv = [claude or "claude", "-r", sid, *(["--fork-session"] if fork else []), prompt]
+    argv = [claude or "claude", "-r", sid, *(["--fork-session"] if fork else []), prompt,
+            *resume_route.effort_argv(env, repo)]
     rc, out, pid = (runner or handoff.build.default_runner)(
         argv, cwd=str(repo), env=handoff.handover_env(env, pkg), creationflags=flags, wait=False)
     if rc != 0 or pid is None:

@@ -199,7 +199,7 @@ def rv_a1(ctx: CaseContext) -> None:
     rcode = ("import sys,json;sys.path.insert(0,sys.argv[1]);import os;from pathlib import Path;"
              "from sessionctl import switch;r=switch.choose_resume_route(sys.argv[2],sys.argv[3],Path(sys.argv[4]),sys.argv[5]);"  # noqa: E501
              "print(json.dumps(r))")
-    route = _run_py(rcode, str(REPO / "tools" / "lib"), find_claude(), sb.sid, str(tpath), str(plan), env=sb.env())  # noqa: E501
+    route = _run_py(rcode, str(REPO / "tools" / "lib"), find_claude(), sb.sid, str(tpath), str(plan), env=sb.env({"AUTOSDD_MODEL_EFFORT": ""}))  # noqa: E501
     ctx.check(route.get("strategy") == "FRESH_SESSION_WITH_STATE" and "-r" not in (route.get("argv") or []),  # noqa: E501
               f"逐字稿缺席應降級 FRESH 且 argv 不帶 -r：{route.get('strategy')} {route.get('reason')}")  # noqa: E501
     argv = [route["argv"][0], "--model", "haiku", *route["argv"][1:]]

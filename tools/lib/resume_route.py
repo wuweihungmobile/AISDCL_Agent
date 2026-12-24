@@ -136,6 +136,16 @@ def _roles() -> model_roles.ModelRoles:
     return model_roles.load_model_roles(os.environ)[0]
 
 
+def effort_argv(env=None, repo: Path | None = None) -> list[str]:
+    """開主控視窗的 `--effort` 旗標：值自讀參數檔層（`repo` 的 env.shared → .env）、`env` 覆寫。
+    自讀而不靠行程 env：換手、park、巡邏器、CI 修復這幾條路不一定跑過 `apply_env_defaults`。"""
+    import quota_env_layers  # noqa: PLC0415 — lazy：同 weekly_why，不擴大 hook 鏈 import 面
+
+    merged = {**quota_env_layers.merged_file_env(repo or _REPO_ROOT),
+              **(os.environ if env is None else env)}
+    return model_roles.effort_argv(model_roles.load_model_roles(merged)[0])
+
+
 def role_env() -> dict[str, str]:
     """併進喚醒窗口子行程環境的鍵（子代理預設模型）；由 `spawn_env()` 併入，planner 不直接取用。"""
     return model_roles.child_env(_roles())
@@ -197,7 +207,8 @@ PROBE_WALL_SECONDS = 90
 
 
 def probe_argv(claude: str, model: str | None = None) -> list[str]:
-    """額度付費探針的 argv（搬自 planner）；`model` 缺席＝降級角色（`AUTOSDD_MODEL_DOWNGRADE`）。"""
+    """額度付費探針的 argv（搬自 planner）；`model` 缺席＝降級角色（`AUTOSDD_MODEL_DOWNGRADE`）。
+    刻意不帶 `--effort`：只問通不通，拉高 effort 只燒額度。"""
     return [claude, "-p", "ok", "--model", model or _roles().downgrade, "--output-format", "json"]
 
 
@@ -208,8 +219,8 @@ def _posture_argv() -> list[str]:
     # 2026-09-07：不再選檔（見 `UNATTENDED_SETTINGS` 上方裁決），兩路同一份姿態檔 ⇒
     # A-PRE 預檢（`preflight_problem()` 預設值）與 argv 實際指到的檔結構上必然同一份。
     # improving_113 W1：主控模型旗標接在姿態檔之後（仍在 `--add-dir` 之前）；空＝不帶旗標。
-    return ["--permission-mode", "acceptEdits", "--settings", str(UNATTENDED_SETTINGS),
-            *model_roles.model_argv(_roles())]
+    return [*effort_argv(), "--permission-mode", "acceptEdits",
+            "--settings", str(UNATTENDED_SETTINGS), *model_roles.model_argv(_roles())]
 
 
 # v2.1.13 C5：settings 檔 `additionalDirectories` 的 `~` 展開 [需核對]（施工圖 §3(a)

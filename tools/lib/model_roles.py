@@ -1,5 +1,5 @@
-"""模型角色（improving_113 W1）：主控／子代理／降級三個角色的模型，由 `env.shared`／`.env`
-的三個鍵設定（`env.shared` 跨機同步、本機 `.env` 放例外；載入鏈見 `quota_env_layers`）。
+"""模型角色（improving_113 W1）：主控／子代理／降級三個角色的模型與主控 effort，由 `env.shared`／`.env`
+的鍵設定（`env.shared` 跨機同步、本機 `.env` 放例外；載入鏈見 `quota_env_layers`）。
 
 純函式、零 I/O：env 由呼叫端注入（`quota_gate.policy_env()` 或行程的 `os.environ`），本檔
 不讀環境、不碰檔案——hook 鏈上的人話面（`quota_messages`／`session_brief`）與喚醒 argv 組裝
@@ -20,6 +20,9 @@
     守衛也讀不到派工目標）。值 `inherit`（只有本鍵收）＝顯式不注入：`child_env` 回空、行程既有
     的原生變數原樣保留、子代理沿用視窗模型；字面 `inherit` 不寫進子行程環境。
   · 降級 `AUTOSDD_MODEL_DOWNGRADE`：降級建議的第二階、額度付費探針用的模型。
+  · 主控 effort `AUTOSDD_MODEL_EFFORT`：本 repo 開出的主控視窗帶 `--effort`（`effort_argv`）。空＝
+    不帶旗標。刻意用旗標而非 `CLAUDE_CODE_EFFORT_LEVEL`：那個變數優先序最高，視窗內 `/effort` 會失效、
+    子代理自己的層級也被蓋掉。模型不支援的層級由 claude 自動降到該模型的最高層，本檔不分家族。
 """
 from __future__ import annotations
 
@@ -32,6 +35,9 @@ import quota_policy
 HELMSMAN_ENV = "AUTOSDD_MODEL_HELMSMAN"
 SUBAGENT_ENV = "AUTOSDD_MODEL_SUBAGENT"
 DOWNGRADE_ENV = "AUTOSDD_MODEL_DOWNGRADE"
+EFFORT_ENV = "AUTOSDD_MODEL_EFFORT"
+#: `claude --effort` 收的層級（`claude --help` 2.1.358）；只收這些字面，值才能原樣進 argv。
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 #: Claude Code 認的「子代理預設模型」環境變數（喚醒窗口環境注入用）。
 CHILD_ENV_KEY = "CLAUDE_CODE_SUBAGENT_MODEL"
 #: 子代理鍵專屬的哨兵值：＝不注入。主控要沿用請留空；降級值會拿去當 `--model`，不收。
@@ -46,11 +52,12 @@ _SHOWN_MAX = 40
 
 
 class ModelRoles(NamedTuple):
-    """三個角色的模型值；空字串＝該角色沒有指定（只有主控的出廠預設是空）；子代理另可為 inherit。"""
+    """三個角色的模型值與主控 effort；空字串＝沒有指定（主控模型與 effort 的出廠預設是空）。"""
 
     helmsman: str
     subagent: str
     downgrade: str
+    effort: str = ""
 
     @property
     def pinned_subagent(self) -> str:
@@ -95,7 +102,12 @@ def load_model_roles(env: Mapping[str, str]) -> tuple[ModelRoles, list[str]]:
                             f"且只含 A-Za-z0-9._[]-{more}）⇒ 採用預設 {back}")
             raw = ""
         values.append(raw or default)
-    return ModelRoles(*values), problems
+    effort = str(env.get(EFFORT_ENV) or "").strip()
+    if effort and effort not in EFFORT_LEVELS:
+        problems.append(f"{EFFORT_ENV}={effort[:_SHOWN_MAX]!r} 不是合法層級（要 "
+                        f"{'／'.join(EFFORT_LEVELS)}）⇒ 不帶 --effort")
+        effort = ""
+    return ModelRoles(*values, effort), problems
 
 
 def child_env(roles: ModelRoles) -> dict[str, str]:
@@ -110,12 +122,19 @@ def model_argv(roles: ModelRoles) -> list[str]:
     return ["--model", roles.helmsman] if roles.helmsman else []
 
 
+def effort_argv(roles: ModelRoles) -> list[str]:
+    """開主控視窗的 `--effort <層級>`；空＝不帶旗標。開窗站點一律經這裡（經
+    `resume_route.effort_argv` 取參數檔），`test_model_roles.py` 掃描守著。"""
+    return ["--effort", roles.effort] if roles.effort else []
+
+
 def roles_line(roles: ModelRoles, problems: Sequence[str] = ()) -> str:
     """三角色設定行（一行人話，無縮排無換行；`--pace` 與 SessionStart 簡報共用這一份字面）。"""
     helm = roles.helmsman or "（空＝沿用存檔／設定鏈）"
     sub = f"{INHERIT}（不注入，沿用視窗模型）" if roles.subagent == INHERIT else roles.subagent
+    effort = roles.effort or "（空＝不帶旗標）"
     line = (f"模型角色（env.shared／.env AUTOSDD_MODEL_*）：主控={helm}｜子代理={sub}"
-            f"｜降級={roles.downgrade}（主控值只管無人喚醒窗口；互動視窗自己的模型"
+            f"｜降級={roles.downgrade}｜effort={effort}（主控模型只管無人喚醒窗口；互動視窗自己的模型"
             " env.shared／.env 管不到，派工請明寫 model:）")
     if problems:
         line += f" ⚠️ 有 {len(problems)} 個設定值不合法、已退回預設：{'；'.join(problems)}"
