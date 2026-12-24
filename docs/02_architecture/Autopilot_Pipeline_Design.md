@@ -239,6 +239,8 @@ python tools/autopilot.py push [--dry-run]
 
 ---
 
+- **OI-20261224-004（linked worktree 跑全套）**：排程洩漏圍籬的重排豁免讀 OIR 事件帳本，真 driver 只寫主工作樹那份。圍籬在 linked worktree 內執行時，由 git common dir（`.git` 檔 → gitdir → `commondir`）推得主工作樹並**加讀**其帳本，不靠環境變數；推不出（主工作樹、獨立 clone、submodule、讀不到）＝維持只讀自己（autopilot clone 仍靠 `AUTOSDD_MAIN_WORKTREE`）。判死規則不變：兩邊帳本都沒有記錄的新排程照舊判死。
+
 ## 10. 模組落點（依 `docs/02_architecture/Root_Layout_and_Module_Placement.md` §2）
 
 | 內容 | 落點 | SSOT §2 對應 | 備註 |

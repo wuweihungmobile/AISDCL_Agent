@@ -204,6 +204,7 @@
 | AC-OW-01d | `status=shell` 長時間不變 ⇒ 不終止 | `OW::AutopilotTest::test_shell_never_killed` |
 | AC-FN-01a | 圍籬期間真痕跡目錄（tmp 模擬）新增一列帶 `%TEMP%`／`sc-*`／夾具 sid ⇒ 判洩漏；真系統同時段寫入的非夾具形列 ⇒ 不判 | runner 既有測試檔（WP-FENCE 現查）`::TraceFenceTest` |
 | AC-FN-01b | runner 抽出為純搬移：`min_tests_note_stale_tokens` 自 `min_tests_margin`（或備援家）import 的結果與搬移前逐字相同；runner raw 行數 ≤ 新 SPECIAL 門檻 | `::TraceFenceTest::test_extraction_is_pure_move`＋AC-QV-08a 同鎖 |
+| AC-FN-01c | 真 `git worktree`：圍籬在 linked worktree 內、重排事件只在主工作樹 OI 帳本（不設 `AUTOSDD_MAIN_WORKTREE`）⇒ 不判洩漏；兩邊帳本都沒有 ⇒ 判洩漏（OI-20261224-004） | `test_context_budget_guard.py::LeakFenceTest::test_a_linked_worktree_also_reads_the_main_worktree_oi_ledger` |
 
 ## 3. 突變清單（MU；QA 逐條實打，每條至少一條 AT 轉紅，未轉紅＝補斷言）
 

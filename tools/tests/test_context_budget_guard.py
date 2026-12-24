@@ -15152,6 +15152,33 @@ class LeakFenceTest(unittest.TestCase):
         carrier = Path(ta.__file__).parent / "autopilot" / "carrier.py"
         self.assertIn(f'MAIN_TREE_ENV = "{ta.MAIN_TREE_ENV}"', carrier.read_text(encoding="utf-8"))
 
+    def test_a_linked_worktree_also_reads_the_main_worktree_oi_ledger(self) -> None:
+        """OI-20261224-004：linked worktree 跑全套時，主樹真 driver 換班只寫主樹帳本；沒有
+        `AUTOSDD_MAIN_WORKTREE` 也要認得。兩邊帳本都沒記的新排程照舊判死。"""
+        import transcript_activity as ta  # noqa: PLC0415
+
+        label = "AutoSDD_OpenItem_OI-20261120-003_209912312359"
+        main = _tmpdir(self, "leak-fence-main-")
+        wt = _tmpdir(self, "leak-fence-wt-") / "wt"
+        for args in (("init", "-q"),
+                     ("-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                      "commit", "-q", "--allow-empty", "-m", "i"),
+                     ("worktree", "add", "-q", "--detach", str(wt))):
+            subprocess.run(["git", "-C", str(main), *args], check=True, capture_output=True,
+                           env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+        ledger = main / ta.OI_LEDGER_REL
+        ledger.parent.mkdir(parents=True)
+        row = self._oi_ledger(label).read_text(encoding="utf-8")
+        fake = str(wt / "tools" / "lib" / "transcript_activity.py")
+        with unittest.mock.patch.object(ta, "__file__", fake), \
+                unittest.mock.patch.dict(os.environ):
+            os.environ.pop(ta.MAIN_TREE_ENV, None)
+            for text, want in ((row, (0, [])), ("", (1, [label]))):
+                ledger.write_text(text, encoding="utf-8")
+                with self.subTest(recorded=bool(text)):
+                    rc, record, _err, _out = self._fence_oi([label], None)
+                    self.assertEqual((rc, record["leaked_jobs"]), want)
+
     def test_unmeasurable_enumeration_is_said_out_loud_and_never_reds(self) -> None:
         """控制組（fail-open）：`list_jobs()` 回 `None`＝量不到 ⇒ **不判死**（沒有證據不能
         扣帽子，同 `_arm_sentinel` 對 `None` 的既有紀律），但必須出聲說「量不到」——把它

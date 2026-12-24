@@ -337,16 +337,28 @@ OI_LEDGER_REL = "docs/06_quality/OpenItems_Event_Ledger.jsonl"
 
 #: autopilot 的獨立 clone 內，真 driver 寫的是 `--root` 指向的主工作樹帳本、不是 clone 自己那份；
 #: carrier 注入此變數（值＝主樹絕對路徑，與 `autopilot/carrier.py::MAIN_TREE_ENV` 字面相等，
-#: `LeakFenceTest` 文字鎖）。未設＝只讀本 repo 帳本。
+#: `LeakFenceTest` 文字鎖）。未設且非 linked worktree＝只讀本 repo 帳本。
 MAIN_TREE_ENV = "AUTOSDD_MAIN_WORKTREE"
 
 
+def _linked_main_worktree(root: Path) -> Path | None:
+    """`root` 是 linked worktree 時回主工作樹（`.git` 檔 → gitdir → `commondir`，即 git common
+    dir）；主樹／獨立 clone（`.git` 是目錄）、submodule 或讀不到一律 None。純讀檔、不起行程。"""
+    try:
+        head, _, target = (root / ".git").read_text(encoding="utf-8").strip().partition(" ")
+        gitdir = root / target
+        common = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+    except (OSError, ValueError):
+        return None
+    return common.parent if head == "gitdir:" and common.name == ".git" else None
+
+
 def _oi_ledgers() -> list[Path]:
-    """預設要讀的 OI 帳本：本 repo 帳本，加 `MAIN_TREE_ENV` 指向且不同的主樹帳本。"""
-    own = Path(__file__).resolve().parents[2] / OI_LEDGER_REL
-    main = os.environ.get(MAIN_TREE_ENV, "").strip()
-    extra = Path(main) / OI_LEDGER_REL if main else None
-    return [own] if extra is None or extra == own else [own, extra]
+    """預設要讀的 OI 帳本：本 repo 帳本，加主工作樹那份——`MAIN_TREE_ENV`（autopilot clone）或
+    linked worktree 推得（OI-20261224-004：真 driver 只寫主樹帳本）。"""
+    root = Path(__file__).resolve().parents[2]
+    mains = (os.environ.get(MAIN_TREE_ENV, "").strip(), _linked_main_worktree(root))
+    return list(dict.fromkeys(Path(m) / OI_LEDGER_REL for m in (root, *mains) if m))
 
 
 #: 合法登記者前綴（OI-20261217-026）：`driver:*`＝驅動器自我重排；`sid:*`＝真 session 以
