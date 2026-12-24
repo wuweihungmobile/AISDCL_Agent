@@ -12,8 +12,8 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 
 # tools/tests → tools → 根目錄（REPO_ROOT）；ci-gate.sh 位於 AISDLC_SDD/scripts/ 下。
@@ -521,7 +521,8 @@ class PytestResultNamesCensusTest(unittest.TestCase):
         self.assertIn("FAILED", names["T::test_sub"], done.stdout)
         self.assertEqual({n.split("::", 1)[1] for n in extract_failed_tests(done.stdout)},
                          {"test_no", "T::test_sub"}, done.stdout)
-        said = "[gw0] [ 9%] SUBSKIPPED(n='1') a.py::T::test_sub \n[gw0] [ 9%] PASSED a.py::T::test_sub"
+        said = ("[gw0] [ 9%] SUBSKIPPED(n='1') a.py::T::test_sub \n"
+                "[gw0] [ 9%] PASSED a.py::T::test_sub")
         self.assertEqual(named_results(said.splitlines())["a.py::T::test_sub"],
                          {"PASSED", "SKIPPED"})
 

@@ -114,7 +114,7 @@ class WorkflowBranchLockTest(unittest.TestCase):
 
 
     def test_every_workflow_job_can_be_shown_green_on_a_preflight_branch(self):
-        """AC-CI-54g：修紅的提交要拿得出「紅掉的 job 已轉綠」；任一支 workflow 叫不動、或某支 job 手動
+        """AC-CI-54g：修紅的提交要拿得出「紅掉的 job 已轉綠」；任一支 workflow 叫不動、某支 job 手動
         也不跑，它的紅就永遠合不進修正。收尾 job（`failure()`）只在別人紅時才跑，不必自己綠。"""
         for stem, doc in cp._workflow_docs(_REPO).items():
             self.assertTrue(cp.dispatchable(doc), f"{stem} 沒有 workflow_dispatch")
@@ -131,7 +131,7 @@ class WorkflowBranchLockTest(unittest.TestCase):
 class FixPreflightTest(unittest.TestCase):
     """修紅宣告（`must`）強制預跑；沒動到 CI 結構面也一樣。"""
 
-    def go(self, text, must, files=("README.md",), dispatch=None, ci=None):
+    def go(self, text, must, files=("notes.md",), dispatch=None, ci=None):
         self.git, self.ci, self.sent = _Git(list(files)), ci or _Ci([cp.CiResult(0)]), []
 
         def send(_main, file, branch):
@@ -148,7 +148,7 @@ class FixPreflightTest(unittest.TestCase):
         """路徑不符、不聽預跑分支、紅來自排程，三種都要派。"""
         branch = f"ci-preflight/{TIP[:12]}"
         hand = WF.replace("on:\n", "on:\n  workflow_dispatch:\n")
-        for text, must, files in ((hand, "demo-ci.yml", ("README.md",)),
+        for text, must, files in ((hand, "demo-ci.yml", ("notes.md",)),
                                   (hand.replace(', "ci-preflight/**"', ""), "demo-ci.yml",
                                    ("tools/x.py",)),
                                   (hand, "demo-ci.yml@dispatch", ("tools/x.py",))):

@@ -1,6 +1,6 @@
-"""擋下時印的出路照做就通、判定完本機立刻認得（`ciwait/exits.py`、`verdicts.py`、`proof.py`；APD §21.12
-十一；§9.13 (k)）。每一種擋各一支：先真的擋住，再把印出來的指令原樣執行（只把 `<…>` 換成真值），
-然後真的放行。GitHub 用記憶體替身，候選提交用真 git。"""
+"""擋下時印的出路照做就通、判定完本機立刻認得（`ciwait/exits.py`、`verdicts.py`、`proof.py`）。
+APD §21.12 十一；§9.13 (k)。每一種擋各一支：先真的擋住，再把印出來的指令原樣執行（只把
+`<…>` 換成真值），然後真的放行。GitHub 用記憶體替身，候選提交用真 git。"""
 from __future__ import annotations
 
 import contextlib
@@ -44,6 +44,7 @@ from lib.ciwait.model import ONLY_ROOTED, State  # noqa: E402
 from lib.ciwait.tick import tick as tick_one  # noqa: E402
 
 ROOT = _HERE.parents[1]
+GREEN_RUN = "那支 main 綠 run 的編號"
 
 
 def commands(text):
@@ -185,7 +186,7 @@ class TestPrintedWayWorks(Printed):
         for hours in (0, 3):
             tick(hub, hours)
         way = self.blocked(hub, 3.1, "沒有逐支列出測試")
-        done = run_as_printed(self, hub, 3.2, way[0], 修復提交=C, **{"那支 main 綠 run 的編號": "60"})
+        done = run_as_printed(self, hub, 3.2, way[0], 修復提交=C, **{GREEN_RUN: "60"})
         self.assertEqual(done, 0)
         self.passes(hub, 3.3)
 
@@ -302,7 +303,7 @@ class TestPrintedWayWorks(Printed):
         hub.rows.append(green(50, age_h=-3.3))
         hub.said[50] = PASSED
         way = self.blocked(hub, 3.4, "不是理由")
-        done = run_as_printed(self, hub, 3.5, way[0], 修復提交=C, **{"那支 main 綠 run 的編號": "50"})
+        done = run_as_printed(self, hub, 3.5, way[0], 修復提交=C, **{GREEN_RUN: "50"})
         self.assertEqual(done, 0)
         self.passes(hub, 3.6)
 
@@ -319,7 +320,7 @@ class TestPrintedWayWorks(Printed):
         self.assertGreater(seen, 100, "名字真的掃到了")
 
 class TestRenames(Printed):
-    """紅的 job 改名、步驟改名、搬到別支 workflow、整支 workflow 起不來：修紅的提交先在候選上驗過才放行，
+    """紅的 job 或步驟改名、搬到別支 workflow、整支 workflow 起不來：修紅提交先在候選上驗過才放行，
     上 main 後看板自己結案。"""
 
     def setUp(self):
@@ -346,7 +347,7 @@ class TestRenames(Printed):
         return gate(hub, hours, "--tree", str(self.root), "--tip", tip, "--base", self.base)
 
     def fixed_by(self, hub, line, shape, log=PASSED, file="ci.yml"):
-        """提交一筆訊息含 `line` 的修紅：候選上的 run 長 `shape`、印 `log` ⇒ 放行；落到 main 跑綠 ⇒ 結
+        """提交訊息帶 `line` 的修紅：候選上的 run 長 `shape`、印 `log` ⇒ 放行；落到 main 跑綠 ⇒ 結
         案。回候選判決的輸出。"""
         tip = self.commit(f"fix\n\n{line}")
         rows = {"sha": tip, "file": file}
@@ -450,7 +451,7 @@ class TestRenames(Printed):
         self.passes(hub, 3.3)
 
     def test_a_workflow_that_never_started(self):
-        """S9 P1-2(b)：語法壞、一支 job 都沒有。以前修正提交過不了守衛，判定又要先上 main，互相卡死。"""
+        """S9 P1-2(b)：語法壞、一支 job 都沒有。修正提交過不了守衛，判定又要先上 main，互相卡死。"""
         hub = grown(red(1, "startup_failure"))
         hub.shape[1] = []
         for hours in (0, 3):
@@ -666,7 +667,8 @@ class TestForgedIssue(Printed):
             card = next(i for i in hub.issues if i["title"] != B.TITLE)
             mark, rest = card["body"].split("\n", 1)
             card["labels"].append("verdict:rooted")
-            card["body"] = f"{mark}\n<!-- ci-rooted:{C} {when.isoformat()} run:50/tests:1 -->\n{rest}"
+            card["body"] = (f"{mark}\n<!-- ci-rooted:{C} {when.isoformat()} run:50/tests:1 -->\n"
+                            f"{rest}")
             for hours in (3, 4):
                 self.assertIsNot(tick(hub, hours)[1].state, State.ARCHIVED)
                 self.blocked(hub, hours + 0.1, "證明不了修好了")

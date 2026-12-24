@@ -1,4 +1,4 @@
-"""守衛接手舊看板、期限從哪裡起算、排隊與沒機器怎麼算（`ciwait/takeover.py`、`gate.py`、`settle.py`；
+"""守衛接手舊看板、期限從哪裡起算、排隊與沒機器怎算（`ciwait/takeover.py`、`gate.py`、`settle.py`；
 APD §21.12 十一）。每支都走完整的一趟守護＋真 CLI，GitHub 用記憶體替身。"""
 from __future__ import annotations
 
@@ -27,7 +27,8 @@ NAME, OTHER = "test_x.T.test_one", "test_x.T.test_two"
 A, C, D, E = ("a" * 40, "c" * 40, "d" * 40, "e" * 40)
 FAILED = f"===== FAIL: {NAME} =====\n##[error]Process completed with exit code 1.\n"
 PASSED = f"PASSED {NAME}\nPASSED {OTHER}\n"
-SOURCE = "class T:\n    def test_one(self):\n        pass\n\n    def test_two(self):\n        pass\n"
+SOURCE = ("class T:\n    def test_one(self):\n        pass\n\n"
+          "    def test_two(self):\n        pass\n")
 #: 守護這幾趟都發不出重跑（額度用完）：那一筆留在原來的那次執行。
 NO_QUOTA = "API rate limit exceeded"
 NO_MACHINE = [{"message": "The job was not acquired by Runner of type hosted even after multiple "
@@ -62,7 +63,8 @@ class Site(World):
                 self.calls.append(argv)
                 rid = argv[3] if argv[1] == "run" else argv[-1].split("/runs/")[1].split("/")[0]
                 found = self.find(rid)
-                found.update(status="in_progress", conclusion=None, updated_at=self.clock.isoformat(),
+                found.update(status="in_progress", conclusion=None,
+                             updated_at=self.clock.isoformat(),
                              run_attempt=found["run_attempt"] + 1)
                 return 0, "", ""
         if argv[1:3] == ["run", "delete"]:
@@ -71,8 +73,9 @@ class Site(World):
         if argv[1:3] == ["workflow", "run"]:
             file = argv[3]
             like = next(r for r in self.rows if r["path"].endswith("/" + file))
-            self.rows.append({**like, "id": 900, "event": "workflow_dispatch", "head_branch": "main",
-                              "head_sha": self.line[-1], "status": "completed", "run_attempt": 1,
+            self.rows.append({**like, "id": 900, "event": "workflow_dispatch",
+                              "head_branch": "main", "head_sha": self.line[-1],
+                              "status": "completed", "run_attempt": 1,
                               "conclusion": "success", "created_at": self.clock.isoformat(),
                               "updated_at": self.clock.isoformat()})
             return 0, "", ""
@@ -362,8 +365,8 @@ class TestDeadlines(unittest.TestCase):
 
 class TestQuota(unittest.TestCase):
     def test_an_old_mark_still_rerunning_does_not_keep_reading_the_whole_list(self):
-        """舊標記待補時每 15 分鐘讀一次整份清單；還在重跑的那筆查不了，不得讓這個節奏停不下來（GitHub 每小時
-        只給 1000 次）。"""
+        """舊標記待補時每 15 分鐘讀一次整份清單；還在重跑的那筆查不了，不得讓這個節奏停不下來
+        （GitHub 每小時只給 1000 次）。"""
         for status, done, pages in (("in_progress", "", 0), ("completed", "failure", 1)):
             hub = Site(*(green(n, age_h=n) for n in range(2, 8)), red(1, age_h=90, attempt=1),
                        red(10, age_h=80, file="other.yml"))  # 另一筆舊紅，一直在等比對
@@ -408,7 +411,7 @@ class TestNoMachine(unittest.TestCase):
         self.assertEqual(gate(hub, 13.1)[0], 1, "沒有任何一支在跑、也沒人補發＝真的沒人管")
 
     def test_only_the_takeover_forgives_a_queue_that_waited_too_long(self):
-        """舊程式只挑最舊的先重跑，接手那一刻別支可能已等了幾天：給一次寬限；守衛自己寫的看板沒有。"""
+        """舊程式只挑最舊的先重跑，接手時別支可能已等了幾天：給一次寬限；守衛自己寫的看板沒有。"""
         for inherited, want in ((True, [0, 0, 1]), (False, [1, 1, 1])):
             hub = Site(*(red(n, "cancelled", age_h=90 - n) for n in (1, 2)))
             for n in (1, 2):

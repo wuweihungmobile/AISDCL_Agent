@@ -105,7 +105,8 @@ class TestTheTestReallyRan(unittest.TestCase):
 
     def test_a_name_cut_at_a_space_needs_every_variant_green(self):
         """舊程式把 `test_p[a b]` 記成 `test_p[a`：同開頭的每一支都要通過。"""
-        cut, both = "tests/t.py::test_p[a", "PASSED tests/t.py::test_p[a b]\n{} tests/t.py::test_p[a c]\n"
+        cut = "tests/t.py::test_p[a"
+        both = "PASSED tests/t.py::test_p[a b]\n{} tests/t.py::test_p[a c]\n"
         self.assertEqual(self.ask(cut, both.format("PASSED")).word, proof.PROVEN)
         self.assertEqual(self.ask(cut, both.format("XFAIL")).word, proof.SKIPPED)
 
@@ -203,7 +204,7 @@ class TestRedWithoutATestName(unittest.TestCase):
 
 
 class TestTheRootRunnerListsWhatPassed(unittest.TestCase):
-    """根層跑測工具：只有真的通過的才列名（真子行程那條路在 `test_run_root_unittests`）。"""
+    """根層跑測工具：只有真的通過的才列名（真子行程那條路在跑測工具自己的測試檔）。"""
 
     def test_only_a_real_pass_is_listed_and_the_guard_can_read_it(self):
         class T(unittest.TestCase):

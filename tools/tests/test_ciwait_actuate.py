@@ -155,7 +155,8 @@ class NothingIsCancelledTest(unittest.TestCase):
     def test_no_code_of_ours_cancels_a_run(self):
         """S2 P1-6：讓機器時取消舊紅重跑，會把它變成我們自己造的 `cancelled`。"""
         root = Path(__file__).resolve().parents[2]
-        files = [p for d in ("tools/lib/ciwait", "tools/lib/autopilot") for p in (root / d).glob("*.py")]
+        files = [p for d in ("tools/lib/ciwait", "tools/lib/autopilot")
+                 for p in (root / d).glob("*.py")]
         files += [root / "tools/ci_wait.py", *(root / ".github/workflows").glob("*.yml")]
         self.assertGreater(len(files), 40)
         verbs = re.compile(r"""["']run["'],\s*["']cancel["']|gh run cancel|/cancel\b""")

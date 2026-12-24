@@ -57,7 +57,7 @@ _GIT_ENV = {
 
 
 def setUpModule() -> None:
-    """非綠守衛預設放行：拋棄式 repo 沒有 GitHub 可問。守衛自己的案例（`RedGateMergeTest`）換回真的。"""
+    """非綠守衛預設放行：拋棄式 repo 沒有 GitHub 可問。守衛的案例（`RedGateMergeTest`）換回真的。"""
     p = mock.patch.object(redgate, "ask", return_value=redgate.PASS)
     p.start()
     unittest.addModuleCleanup(p.stop)

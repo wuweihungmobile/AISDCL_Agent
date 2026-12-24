@@ -92,7 +92,8 @@ class TestExcuses(unittest.TestCase):
                                                {"category": "unknown"}, {"due_h": None}]),
             (Excuse.EXTERNAL_RETRY, EXTERNAL, [{"log_tail": "boom"}, {"attempt": 5},
                                                {"due_h": -1.1}]),
-            (Excuse.FIXED, FIXED, [{"fix": None}, {"fix": FixProof("c" * 40, 0, ("unit",), "proven")},
+            (Excuse.FIXED, FIXED, [{"fix": None},
+                                   {"fix": FixProof("c" * 40, 0, ("unit",), "proven")},
                                    {"fix": FixProof("c" * 40, 9, ("unit",))},
                                    {"fix": FixProof("c" * 40, 9, ("unit",), "unproven")},
                                    {"fix": FixProof("c" * 40, 9, ("other",), "proven")}]),
@@ -201,7 +202,8 @@ class TestJudge(unittest.TestCase):
 
     def test_a_green_that_proves_nothing_blocks_and_says_how_to_prove_it(self):
         """S4 洞 1：同 job 之後綠過、但看不出原測試跑過 ⇒ 照擋，並給出路。"""
-        got = judge([red(fix_gap="run 9 同 job 綠，但綠 log 沒有這支測試名", failed_tests=("t.A.b",))])
+        got = judge([red(fix_gap="run 9 同 job 綠，但綠 log 沒有這支測試名",
+                         failed_tests=("t.A.b",))])
         self.assertEqual(got.rc, 1)
         self.assertIn("run 9 同 job 綠", got.blocked[0].missing)
         for word in ("--board-verdict 2 rooted", "run=<那支 main 綠 run 的編號>"):

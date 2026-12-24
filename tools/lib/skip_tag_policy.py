@@ -703,7 +703,9 @@ _SITE_CLASS_CENSUS: dict[str, dict[str, int]] = {
         # 🔴 R218 CLOSE1 曾因 `test_sched_isolation.py` 類別層 `skipUnless(_WIN, …)` 重釘 39→40；
         # FIX6（5bf381b4）拿掉該類別 skip、三支 E2E 改在 POSIX 經 schedule_backend 真跑（darwin
         # skip 天花板 50>48），故回 40→39（收緊方向；本表判準是「相等」）。
-        "tool-absence": 39,
+        # 🔴 2026-12-25 重釘 39→40（OI-20261209-006；**非放寬**）：`test_ciwait_proof.py` 的
+        # 樣本類別帶 `skipIf(True, …)`，驗「被跳過的不得列名為通過」；沒有真測試被跳過。
+        "tool-absence": 40,
         # 🔴 R88 重釘 `runtime-skipTest` 20→22（**非放寬**，同上：本表判準是「相等」）。
         # DEF-200-104 的第三個掃描面（SDD LATEST hook 樹的 console-spawn 判準）新增兩支測試，
         # 兩支皆以函式體內 `self.skipTest("[TOOL-ABSENCE] …")` 對「解不出 LATEST／該樹無
@@ -789,7 +791,8 @@ _SITE_CLASS_CENSUS: dict[str, dict[str, int]] = {
         # CI 紅閉環 WP-LNX 曾重釘 37→38（真容器 E2E 類在 docker／映像缺席時 skipTest），
         # 合入全套撞 S3（untagged 2>0）與 M6 漂移；同輪回填 38→37（**縮減、非放寬**）：
         # 該類移出 tools/tests，真容器驗證歸 realverify RV-AP-CI06（TCS §9.8 T-16）。
-        "runtime-skipTest": 36,
+        # 🔴 2026-12-25 重釘 36→37（OI-20261209-006；**非放寬**）：同上那個樣本類別。
+        "runtime-skipTest": 37,
         "unclassified": 0,
     },
     # 🔴 R81 包 F 重釘 `windows-only` 9→10：並行包在
