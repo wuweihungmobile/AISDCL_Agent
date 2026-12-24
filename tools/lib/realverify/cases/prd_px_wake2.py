@@ -108,7 +108,7 @@ def wake_chain(ctx: CaseContext, sb: Sandbox, *, claude: str, notify: bool) -> d
     if notify:
         junk = sb.root / "tmp" / "autosdd_resume_plan_00000000-0000-4000-8000-000000000000.md"
         planner(sb, "--sentinel-tick", "--plan", str(junk), "--task-name", "AutoSDD_Sentinel_junk", AUTOSDD_DESKTOP_NOTIFY="1", **base)
-        q = sb.root / "traces" / "autosdd_notify_queue.json"
+        q = sb.home / "traces" / "autosdd_notify_queue.json"
         ctx.check(q.is_file() and len(json.loads(q.read_text(encoding="utf-8"))) == 1, "第一次投遞（無東西可救的 loud 告警）應入列失投佇列")
         out["queued"] = json.loads(q.read_text(encoding="utf-8"))
     _wait_until(reset.timestamp() + 125)  # reset＋skew（120 s）之後

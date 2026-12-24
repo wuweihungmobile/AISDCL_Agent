@@ -60,10 +60,13 @@ def summarize_and_gc(pkg, acker: str, env=None, *, table=..., backend=None) -> N
     try:
         from . import ackevents, othersession, parkearly, sentgc, sentinel_relay  # noqa: PLC0415
 
-        sentinel_relay.after_ack(pkg, acker, env)  # REQ-CTL-61：手動開窗接手也先武裝、後卸舊
-
+        # 列舉必須在接力卸舊之前：接力會卸 owner 的舊哨兵，卸完才列舉摘要就永遠看不到它
         if table is ...:
-            table = sentgc.job_table(env, repo_root=park_cli._REPO, backend=backend)  # noqa: SLF001
+            try:
+                table = sentgc.job_table(env, repo_root=park_cli._REPO, backend=backend)  # noqa: SLF001
+            except Exception:  # noqa: BLE001 — 量不到不得擋掉接力
+                table = None
+        relayed = sentinel_relay.after_ack(pkg, acker, env)  # REQ-CTL-61：先武裝、後卸舊
         note = ""  # AS-4：`handoff --ack` 已把開場差異寫進 .ack 第二行起，與封存後事件摘要合併印出
         try:
             note = "".join(Path(pkg).with_suffix(".ack").read_text(encoding="utf-8").splitlines(True)[1:])  # noqa: E501
@@ -71,6 +74,8 @@ def summarize_and_gc(pkg, acker: str, env=None, *, table=..., backend=None) -> N
             pass
         print((f"── 交接前提重驗（ack 當下）──\n{note}" if note else "")
               + ackevents.summary(pkg, acker, env, table=table))
+        if relayed and table is not None:  # 接力已卸的那支不再交給 GC
+            table = [r for r in table if r.get("sid") != handoff._sid_of(Path(pkg))]  # noqa: SLF001
         sentgc.sweep(acker, env, repo_root=park_cli._REPO, table=table, backend=backend,  # noqa: SLF001
                      min_idle_s=othersession.SENTINEL_INTERVAL_SECONDS + parkearly.CHILD_TIMEOUT_SECONDS)  # noqa: E501
     except Exception as exc:  # noqa: BLE001 — 不得讓已成功的 ack 變 rc≠0

@@ -245,6 +245,32 @@ class ScopeTest(_Fence):
         self.assertEqual(len(self.gc_rows()), 1)
 
 
+    def test_ack_summary_still_shows_the_old_sentinel_the_relay_unloads(self) -> None:
+        """REQ-CTL-61 的接力會卸 owner 舊哨兵：列舉必須先於接力，否則摘要只剩「無此工作」。"""
+        import io  # noqa: PLC0415
+        from contextlib import redirect_stdout  # noqa: PLC0415
+
+        from lib.sessionctl import ackhook  # noqa: PLC0415
+
+        sb = "cccccccc-9999-4000-8000-0000000000cc"
+        home = self._sandbox(sb)
+        pkg = self.tmp / f"{sb}_20261126T154649Z.md"
+        pkg.write_text(f"# x <!-- sessionctl-handoff sid={sb} at=x -->\n", encoding="utf-8")
+        be = _Jobs([_row(sb)])
+
+        def relay_unloads(*_a, **_k):
+            be.rows = []
+            return True
+
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch("lib.sessionctl.park_cli._REPO", home), \
+                mock.patch("lib.sessionctl.sentinel_relay.after_ack", relay_unloads), \
+                mock.patch("lib.sessionctl.ackevents._default_proc", return_value=("dead", None)):
+            ackhook.summarize_and_gc(pkg, ACKER, os.environ, backend=be)
+        self.assertIn("LastTaskResult=1", out.getvalue())
+        self.assertEqual(be.disarmed, [], "接力已卸的那支不得再交給 GC")
+
+
 class JobStatesTest(unittest.TestCase):
     def test_parse_rows_handles_never_run_and_empty_next_run(self) -> None:
         out = ("AutoSDD_Sentinel_a\tReady\t2026-11-28T10:21:52.0000000+08:00\t1\t\n"

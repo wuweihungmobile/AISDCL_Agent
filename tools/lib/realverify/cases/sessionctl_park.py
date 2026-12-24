@@ -222,7 +222,7 @@ def ctl(sb: Sandbox, *args: str, extra: dict | None = None, timeout: int = 180, 
 def write_quota(sb: Sandbox, axes: list[dict]) -> None:
     """沙盒專屬額度快取（`AUTOSDD_QUOTA_CACHE_DIR` 指到這裡；絕不碰主控的真快取）。"""
     now = datetime.now().astimezone()
-    d = sb.root / "qcache"
+    d = sb.home / "qcache"  # `sb.env()` 指向家目錄；worktree 沙盒的 root≠home
     d.mkdir(exist_ok=True)
     body = {"schema": "autosdd.quota/2", "source": "endpoint", "http_status": 200,
             "measured_at": now.isoformat(timespec="seconds"), "axes": axes}
@@ -326,7 +326,7 @@ def park_cleanup(sb: Sandbox):
 
 
 def force_rmtree(path: Path) -> None:
-    if path.exists():
+    if path.is_dir():  # linked worktree 的 `.git` 是檔案（非唯讀物件庫）：不碰，隨沙盒一起清
         shutil.rmtree(path, onerror=_writable_then_retry)
 
 

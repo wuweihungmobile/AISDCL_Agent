@@ -83,6 +83,18 @@ def _runtime_problem(c: Case, evidences: list[str]) -> str:
     return rv_coverage_ledger.runtime_problem(c.id, evidences, meta, wall)
 
 
+def _primary_error(exc: Exception) -> tuple[Exception, str]:
+    """清理段另拋的例外不得蓋掉案例自己的判定：沿 `__context__` 找案例主動丟的斷言／缺件。
+    回（判定用的例外, 附註）。"""
+    if not isinstance(exc, (AssertionError, EnvMissing)):
+        cur: BaseException | None = exc
+        while cur is not None and not cur.__suppress_context__:
+            cur = cur.__context__
+            if isinstance(cur, (AssertionError, EnvMissing)):
+                return cur, f"\n清理階段另拋：{type(exc).__name__}: {exc}"
+    return exc, ""
+
+
 def run_case(c: Case) -> Outcome:
     key = f"{c.fn.__module__.rsplit('.', 1)[-1]}.py::{c.fn.__name__}"
     if key in interactive.UNMIGRATED:  # R217 F5：未改走互動入口的開窗案例不跑（會跳信任框）
@@ -92,15 +104,19 @@ def run_case(c: Case) -> Outcome:
     try:
         c.fn(ctx)  # 排程鎖不在這裡持有（REQ-WP-110）：短案例由 `@case` 包整案、soak 案例區段自包
         out = Outcome(c.id, "pass")
-    except EnvMissing as e:
-        out = Outcome(c.id, "env", str(e))
-    except AssertionError as e:
-        out = Outcome(c.id, "fail", _with_kept(str(e), ctx))
-    except Exception as e:  # noqa: BLE001 - 案例內任何例外都是失敗，不是 skip
-        out = Outcome(c.id, "fail", _with_kept(
-            f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}", ctx))
+    except Exception as raised:  # noqa: BLE001 - 案例內任何例外都是失敗，不是 skip
+        e, note = _primary_error(raised)
+        if isinstance(e, EnvMissing):
+            out = Outcome(c.id, "env", str(e) + note)
+        else:
+            text = str(e) if isinstance(e, AssertionError) else (
+                f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}")
+            out = Outcome(c.id, "fail", _with_kept(text + note, ctx))
     finally:
-        residue = ctx.close()
+        try:
+            residue = ctx.close()
+        except Exception as exc:  # noqa: BLE001 - 收尾拋例外照樣算殘留，不得蓋掉案例判定
+            residue = [f"RESIDUE cleanup {type(exc).__name__}: {exc}"]
     after = _take()  # 一定在 `ctx.close()` 之後（MU-SE-12）：案例自己清掉的東西不算洩漏
     out.evidence, out.notes, out.tokens = ctx.evidences, ctx.notes + residue, ctx.tokens()
     if out.status == "pass":  # REQ-WP-99／100：空殼案例與等待不足不得拿 PASS

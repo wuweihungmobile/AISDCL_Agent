@@ -63,7 +63,10 @@ def rv_ctl30(ctx: CaseContext) -> None:
         ctx.check(f"{OWNER[:8]}-20261126-flk5-halfwork → {sha[:12]}（不在 HEAD）" in text, f"第 4 欄缺 halfwork 附 SHA 與「不在 HEAD」：{text[:1200]}")
         ctx.check(f"{OWNER[:8]}-20261128-wip-preserved → " in text, "第 4 欄缺 wip-preserved 標籤")
         from lib.sessionctl import handoff_build  # noqa: PLC0415
-        order = [text.find(h) for h in handoff_build.MECH_HEADINGS]
+        # 比對整行 `### N 標題`：標題字樣在前言裡也會出現，子字串會找到前言那一個
+        lines = text.splitlines()
+        wanted = [f"### {i} {h}" for i, h in enumerate(handoff_build.MECH_HEADINGS, 1)]
+        order = [lines.index(w) if w in lines else -1 for w in wanted]
         ctx.check(len(order) == 17 and all(i >= 0 for i in order) and order == sorted(order), f"17 欄標題缺漏或亂序：{order}")
         ctx.evidence(f"RV-CTL30 stash create {sha[:12]}；第 4 欄同列 halfwork（不在 HEAD）與 wip-preserved；機械層標題 {len(handoff_build.MECH_HEADINGS)} 欄全在")
 

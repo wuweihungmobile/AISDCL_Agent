@@ -31,6 +31,7 @@ from lib.realverify import driver, interactive, ledger, quota_preflight, runner,
 from lib.realverify.cases import quotawall_census as qw_census  # noqa: E402
 from lib.realverify.cases import quotawall_plan as qw_plan  # noqa: E402
 from lib.realverify.cases import quotawall_watch_wall as qw_wall  # noqa: E402
+from lib.realverify.cases.sessionctl_park import force_rmtree, write_quota  # noqa: E402
 from lib.realverify.driver import EnvMissing, _kill_tree  # noqa: E402
 from lib.realverify.sandbox import (  # noqa: E402
     PROBE_HOOK_SRC,
@@ -279,6 +280,34 @@ class RunnerTest(unittest.TestCase):
             raise KeyError("x")
 
         self.assertEqual(runner.run_case(self._case("RV-T-crash", crash)).status, "fail")
+
+    def test_cleanup_error_never_hides_the_case_failure(self):
+        def body(ctx):
+            try:
+                ctx.check(False, "真正的失敗")
+            finally:
+                raise NotADirectoryError("清理炸了")
+
+        out = runner.run_case(self._case("RV-T-mask", body))
+        self.assertEqual(out.status, "fail")
+        self.assertTrue(out.detail.startswith("真正的失敗"), out.detail[:200])
+        self.assertIn("清理階段另拋：NotADirectoryError", out.detail)
+
+    def test_force_rmtree_tolerates_the_git_file_of_a_linked_worktree(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / ".git"
+            p.write_text("gitdir: x\n", encoding="utf-8")
+            force_rmtree(p)
+            self.assertTrue(p.is_file())
+
+    def test_quota_is_written_where_a_worktree_sandbox_env_points(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "wt"
+            root.mkdir()
+            sb = interactive.WorktreeSandbox(root=root, host=Path(d) / "host")
+            write_quota(sb, [])
+            self.assertTrue((Path(sb.env()["AUTOSDD_QUOTA_CACHE_DIR"]) / "autosdd_quota.json")
+                            .is_file())
 
     def test_select_excludes_long_unless_asked(self):
         reg = {"A": self._case("A", None), "B": self._case("B", None, long=True)}
@@ -981,7 +1010,7 @@ class ParkCarrierMatchesCurrentCliTest(unittest.TestCase):
         with mock.patch.object(sys, "path", [str(_TOOLS / "lib"), *sys.path]):
             from lib import quota_policy  # noqa: PLC0415
         with tempfile.TemporaryDirectory() as d:
-            sp.write_park_grade_quota(types.SimpleNamespace(root=Path(d)))
+            sp.write_park_grade_quota(types.SimpleNamespace(root=Path(d), home=Path(d)))
             q = Path(d) / "qcache" / "autosdd_quota.json"
             axis = json.loads(q.read_text(encoding="utf-8"))["axes"][0]
         self.assertEqual(axis["kind"], "five_hour")

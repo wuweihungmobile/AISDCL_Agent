@@ -91,21 +91,22 @@ def after_spawn(old_sid: str, pid: int, fresh: list[str], projects: Path, *, env
 
 
 def after_ack(pkg, acker: str, env=None, *, projects_dir: Path | None = None,
-              S: dict | None = None, disarm=None) -> None:
-    """手動開窗接手者 `--ack` 當下補武裝（spawn 開的窗重跑一次是冪等的）。沒有 acker 的逐字稿
+              S: dict | None = None, disarm=None) -> bool:
+    """手動開窗接手者 `--ack` 當下補武裝（重跑冪等）。回有沒有卸舊。沒有 acker 的逐字稿
     就什麼都不做：沒有它哨兵無從巡邏，舊哨兵原樣保留。任何例外只出聲，不改 ack 的 rc。"""
     env = os.environ if env is None else env
     try:
         old = handoff._sid_of(Path(pkg))
         if not acker or acker == old:
-            return
+            return False
         projects = projects_dir or handoff._project_dir(handoff.repo_of(pkg))
         transcript = Path(projects) / f"{acker}.jsonl"
         if transcript.is_file():
-            relay(old, [(acker, transcript)], env=env, S=S, disarm=disarm)
+            return relay(old, [(acker, transcript)], env=env, S=S, disarm=disarm)
     except Exception as exc:  # noqa: BLE001 — ack 已成功
         print(f"⚠️ ack 後哨兵接力失敗（不影響接手）：{type(exc).__name__}: {exc}",
               file=sys.stderr)
+    return False
 
 
 def walled_successor(sid: str) -> str:

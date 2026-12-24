@@ -90,7 +90,8 @@ def _arm(ctx: CaseContext, sb, exe, *, lead_min: float, ctx_tokens, age_s: float
 
 
 # ═════════════════════════════════════════════════════════ E2E-QW-12
-@case("RV-QW12", "quotawall", refs=("E2E-QW-12", "REQ-QW-32", "REQ-QW-42", "REQ-QW-61"), long=True, sched=True, sched_scope="section")
+# lease_minutes：(a) 讓路重排到「新 wake＋10 分」，未宣告時下方 lease=45 會被默默壓成 30 分
+@case("RV-QW12", "quotawall", refs=("E2E-QW-12", "REQ-QW-32", "REQ-QW-42", "REQ-QW-61"), long=True, sched=True, sched_scope="section", lease_minutes=45)
 def rv_qw12(ctx: CaseContext) -> None:
     """E2E-QW-12 四變體（各自沙盒、各自真 park job、假 claude）：(a) 到點時 keepwarm 因替身 reset 延後仍在等 ⇒
     `park_yield_primary`、新排程 NextRunTime＝新 wake＋10 分；(b) keepwarm 正常結束、主控寫出記錄 ⇒ skip、假 claude 0；
