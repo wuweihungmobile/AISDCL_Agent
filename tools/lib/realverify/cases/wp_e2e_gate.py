@@ -212,8 +212,8 @@ def rv_wp41(ctx: CaseContext) -> None:
                 f.unlink()
             except OSError:
                 pass
-    t = run([PY, "-m", "unittest", "tools.tests.test_doc_loc_baseline_freshness_r60.TestR74RootClaudeMdHookClaimsMatchRegistration", "tools.tests.test_doc_loc_baseline_freshness_r60.TestR79EveryRegisteredHookIsNamedInClaudeMd"],
-            cwd=REPO, env={**os.environ, "PYTHONUTF8": "1"}, timeout=280)
+    t = run([PY, "-m", "unittest", "test_doc_loc_baseline_freshness_r60.TestR74RootClaudeMdHookClaimsMatchRegistration", "test_doc_loc_baseline_freshness_r60.TestR79EveryRegisteredHookIsNamedInClaudeMd"],
+            cwd=REPO / "tools" / "tests", env={**os.environ, "PYTHONUTF8": "1"}, timeout=280)
     tail = (t.stdout + t.stderr).strip().splitlines()
     ctx.check(t.returncode == 0 and tail and tail[-1] == "OK", f"守衛表雙向鎖應綠：rc={t.returncode} {tail[-3:]}")
     ev(ctx, "stop_hook_success_and_locks", f"repo 根真 haiku 回合：{ok[0][:100]!r}；TestR74／TestR79 OK（{[x for x in tail if x.startswith('Ran')][-1:]}）")

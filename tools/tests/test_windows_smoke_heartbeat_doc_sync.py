@@ -34,7 +34,7 @@ WHY（為何非得有這道鎖）：
     與 `test_install_windows_nightly.py` 負責。
 
 執行：python tools/run_root_unittests.py
-      python -m unittest tools.tests.test_windows_smoke_heartbeat_doc_sync -v
+      python -m unittest discover -s tools/tests -p test_windows_smoke_heartbeat_doc_sync.py -v
 """
 from __future__ import annotations
 

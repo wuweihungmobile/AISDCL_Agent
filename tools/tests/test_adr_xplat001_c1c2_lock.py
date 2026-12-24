@@ -73,7 +73,7 @@ discover**，pytest 函式風格的測試檔會被**整檔零收集**（R60 Scan
   ⚠️ **不要因為這道鎖是綠的就以為 §4.3 已被完全保證。**
 
 執行：python tools/run_root_unittests.py
-      python -m unittest tools.tests.test_adr_xplat001_c1c2_lock -v
+      python -m unittest discover -s tools/tests -p test_adr_xplat001_c1c2_lock.py -v
 """
 from __future__ import annotations
 

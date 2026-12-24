@@ -41,7 +41,7 @@ WHY（為何非得有這道鎖）：
   （鎖存在、但掃不到東西或斷言恆真）。
 
 執行：python tools/run_root_unittests.py
-      python -m unittest tools.tests.test_defect_id_reference_integrity -v
+      python -m unittest discover -s tools/tests -p test_defect_id_reference_integrity.py -v
 """
 from __future__ import annotations
 

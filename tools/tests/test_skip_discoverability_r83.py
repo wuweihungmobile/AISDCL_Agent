@@ -82,7 +82,7 @@ Windows hook 載具在不在、schtasks 的 Action 字串）。**stale 自檢**�
   · 判「有沒有提到兩個平台」抓得到「完全沒交代另一邊」，抓不到「交代了但寫錯」。
   · **執行期**才成立的指令（playbook 內容、使用者輸入）完全不在靜態掃描面上。
 
-執行：python3 -m unittest tools.tests.test_skip_discoverability_r83 -v
+執行：python3 -m unittest discover -s tools/tests -p test_skip_discoverability_r83.py -v
 """
 from __future__ import annotations
 

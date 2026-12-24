@@ -10,7 +10,7 @@ workflow 一致性機械鎖——R54 round 1/2〔DEF-101-420/424〕連續兩輪�
 `test_main_against_real_repo_workflows_is_green` 跑一次，確認目前 11 支
 workflow 確實一致）。
 
-執行：python3 -m unittest tools.tests.test_check_gha_action_versions -v
+執行：python3 -m unittest discover -s tools/tests -p test_check_gha_action_versions.py -v
 （亦由 tools/run_root_unittests.py discover 納入）
 """
 from __future__ import annotations

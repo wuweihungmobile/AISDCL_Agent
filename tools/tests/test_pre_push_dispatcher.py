@@ -17,7 +17,7 @@ CrossPlatform_R151_Guard_Prose_Migration.md〈test_pre_push_dispatcher.py 模組
   8. 整合閘門實跑失敗 → rc=1 擋 push（接線不等於閘門：rc 沒接上就只是裝飾）
   9. 整合閘門檔缺失 → fail-loud rc=1（閘門蒸發不得以全綠偽裝正常）
 
-執行：python -m unittest tools.tests.test_pre_push_dispatcher -v
+執行：python -m unittest discover -s tools/tests -p test_pre_push_dispatcher.py -v
 （亦由 tools/run_root_unittests.py discover 納入 pre-push root-infra leg 與
 root-infra-ci / windows-compat-ci / macos-compat-ci 對應 step）
 """

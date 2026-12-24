@@ -30,7 +30,7 @@ WHY：根層 `tools/`／AISDLC_SDD 樹過去無任何 ruff 閘門，此類問題
   〈第七輪 史料搬遷〉。
 
 執行：python tools/run_root_unittests.py
-      python -m unittest tools.tests.test_no_invalid_escape_sequences -v
+      python -m unittest discover -s tools/tests -p test_no_invalid_escape_sequences.py -v
 """
 from __future__ import annotations
 

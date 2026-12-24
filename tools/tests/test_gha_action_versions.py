@@ -24,7 +24,7 @@ stdlib-only」前提（R57），該前提 R68 起已被 repo 自己推翻（pyya
 二套掃描器，B 節維持原樣。更早史料見 CrossPlatform_DEF200275_Context_Metering_Evidence.md〈第七輪
 史料搬遷〉；取捨全文搬至 Guard_Line_History_2.md〈R186 淨減法搬遷〉§28。  round-label-ok
 
-執行：python3 -m unittest tools.tests.test_gha_action_versions -v
+執行：python3 -m unittest discover -s tools/tests -p test_gha_action_versions.py -v
 （亦由 tools/run_root_unittests.py discover 納入）
 """
 from __future__ import annotations

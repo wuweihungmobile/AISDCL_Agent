@@ -6,7 +6,7 @@
 全部案例以 tmp fixture 注入（scan/audit_exemptions 收明確路徑），**不依賴真實
 repo 文件現況**——工具落地當下真實文件尚未收斂（預期紅），fixture 自證即可。
 
-執行：python3 -m unittest tools.tests.test_check_pytest_baseline_sites -v
+執行：python3 -m unittest discover -s tools/tests -p test_check_pytest_baseline_sites.py -v
 （亦由 tools/run_root_unittests.py discover 納入）
 """
 from __future__ import annotations

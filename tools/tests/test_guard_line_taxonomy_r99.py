@@ -16,7 +16,7 @@
   5. BOM 檔與語法錯誤檔的處置：跳過並標記，不中止（條文一 §4）。
 
 執行：python tools/tests/test_guard_line_taxonomy_r99.py
-      python -m unittest tools.tests.test_guard_line_taxonomy_r99 -v
+      python -m unittest discover -s tools/tests -p test_guard_line_taxonomy_r99.py -v
       python -m pytest tools/tests/test_guard_line_taxonomy_r99.py -q
 """
 from __future__ import annotations

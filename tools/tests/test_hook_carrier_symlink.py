@@ -5,7 +5,7 @@
 test_single_venv_identity.py 的既有風格：純函式／純檔案系統操作即可驗紅驗綠，
 不需要真正建置的環境）。
 
-執行：python -m unittest tools.tests.test_hook_carrier_symlink -v
+執行：python -m unittest discover -s tools/tests -p test_hook_carrier_symlink.py -v
 """
 from __future__ import annotations
 

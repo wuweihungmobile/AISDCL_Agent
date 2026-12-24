@@ -192,7 +192,7 @@
 #   以鏡子自證方式從**本註解表本身**抽出期望值，再從 YAML 實況重算三個 job 的 `runs-on`
 #   與 run-step shell 分佈並斷言相等，同時斷言全檔無 `defaults:` 區塊（該表成立的前提）。
 #   任一側漂移即紅燈，快照不會再靜默過期。改動本檔步驟後請重跑上列 pyyaml 指令同步更新
-#   上表，並以 `python3 -m unittest tools.tests.test_gha_action_versions -v` 覆核。
+#   上表，並以 `python3 -m unittest discover -s tools/tests -p test_gha_action_versions.py -v` 覆核。
 #   （同款「全部 step 一律 shell: pwsh」的過期宣稱原亦存在於 tools/tests/test_ps51_compat.py
 #   檔頭，已於 R57 一併訂正——見該檔內以「R57 QA-R57-04 訂正」為錨的註記；此處刻意
 #   **不寫死行號**，行號必漂移，這是本 repo 反覆的教訓，round 2 抓到的正是此處寫死的
@@ -243,6 +243,8 @@ on:
       - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/link_safe_remove.py"  # junction-safe worktree 移除唯一入口（DEF-200-702）：tools/tests/test_link_safe_remove.py 消費
       - "tools/lib/temp_roots.py"  # 測試／autopilot 暫存根單一判準（OI-20261208-029）：tools/tests/test_temp_roots.py 消費
+      - "tools/lib/temp_gc.py"  # 過期測試暫存回收（OI-20261208-029）：tools/tests/test_temp_roots.py 消費
+      - "AutoClaude/tools/tree_state.py"  # 夜間自提交不算換樹（OI-20261223-023）：tools/tests/test_autopilot_nightly_backfill.py 消費
       - "tools/lib/proc_identity.py"  # 行程身分判準單一家（OI-20261208-005）：tools/tests/test_autopilot_merge.py 消費
       - "tools/lib/failure_patterns.py"  # 失敗測試名 regex 單一家（TCS-Autopilot §9.0(b)）：ciwait.failures／autopilot.failure_evidence 消費
       - "tools/lib/switch_thresholds.py"  # 換 session／監督門檻鍵與 threshold()（OI-20261208-018）：sessionctl.switch 重新匯出，tools/tests 消費
@@ -788,6 +790,8 @@ on:
       - "tools/lib/autopilot/**"  # autopilot（自動駕駛合入／推送管線）：tools/tests/test_autopilot_*.py 消費；落點規範 docs/02_architecture/Root_Layout_and_Module_Placement.md
       - "tools/lib/link_safe_remove.py"  # junction-safe worktree 移除唯一入口（DEF-200-702）：tools/tests/test_link_safe_remove.py 消費
       - "tools/lib/temp_roots.py"  # 測試／autopilot 暫存根單一判準（OI-20261208-029）：tools/tests/test_temp_roots.py 消費
+      - "tools/lib/temp_gc.py"  # 過期測試暫存回收（OI-20261208-029）：tools/tests/test_temp_roots.py 消費
+      - "AutoClaude/tools/tree_state.py"  # 夜間自提交不算換樹（OI-20261223-023）：tools/tests/test_autopilot_nightly_backfill.py 消費
       - "tools/lib/proc_identity.py"  # 行程身分判準單一家（OI-20261208-005）：tools/tests/test_autopilot_merge.py 消費
       - "tools/lib/failure_patterns.py"  # 失敗測試名 regex 單一家（TCS-Autopilot §9.0(b)）：ciwait.failures／autopilot.failure_evidence 消費
       - "tools/lib/switch_thresholds.py"  # 換 session／監督門檻鍵與 threshold()（OI-20261208-018）：sessionctl.switch 重新匯出，tools/tests 消費
