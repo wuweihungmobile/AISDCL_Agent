@@ -190,7 +190,11 @@ class TestFilesGoThroughTheSeamTest(unittest.TestCase):
 
     def _trees(self, root: Path):
         for path in sorted(root.rglob("*.py")):
-            yield path, ast.parse(path.read_text(encoding="utf-8"))
+            try:
+                text = path.read_text(encoding="utf-8")
+            except FileNotFoundError:  # 平行跑的別支測試剛刪掉自己的暫存檔，不屬於這棵樹
+                continue
+            yield path, ast.parse(text)
 
     def test_no_test_file_imports_tempfile_directly(self) -> None:
         offenders = set()
