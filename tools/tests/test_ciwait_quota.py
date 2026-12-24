@@ -12,6 +12,7 @@ import sys
 import time
 import unittest
 from _temp_scope import tempfile
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -26,7 +27,7 @@ from test_ciwait_recheck import World, at  # noqa: E402
 from test_ciwait_tick import NOW, B, go, items, row  # noqa: E402
 
 import ci_wait  # noqa: E402
-from lib.ciwait import ghio, quota, repair  # noqa: E402
+from lib.ciwait import ghio, listing, quota, repair  # noqa: E402
 from lib.ciwait.model import State  # noqa: E402
 
 _WORKFLOWS = _HERE.parents[1] / ".github" / "workflows"
@@ -186,6 +187,61 @@ class TestIncremental(unittest.TestCase):
         self.assertEqual(rc, 0, lines)
         self.assertIn(5, self.pages(hub), "有全量")
         self.assertEqual(items(hub)[1].state, State.FIXED, items(hub)[1].reason)
+
+    def hidden_proof(self):
+        """舊紅（近 3 頁外）先看過一次；之後合格的綠補在清單深處，近頁另有一支不合格的綠。"""
+        hub = self.big(row(1, age_h=200, workflow="shellcheck-ci", attempt=2))
+
+        class Other(Metered):
+            def _rest(self, argv):
+                if any("/runs/600/" in a and "/jobs?" in a for a in argv):
+                    return 0, ('{"total_count":1,"jobs":[{"id":1,"name":"other",'
+                               '"status":"completed","conclusion":"success","steps":[]}]}'), ""
+                return super()._rest(argv)
+
+        hub.__class__ = Other
+        hub.rows.insert(-1, row(500, "success", age_h=60, workflow="shellcheck-ci"))
+        hub.rows.insert(5, row(600, "success", age_h=0.2, workflow="shellcheck-ci"))
+        return hub
+
+    def test_old_proofs_force_a_full_read_at_most_hourly_and_miss_no_green(self):
+        """QA F1：距上次全量不到 1 小時不再全量；那些舊紅的水位原樣，下次全量仍看得到綠。"""
+        hub = self.hidden_proof()
+        before = items(hub)[1].evidence.seen_green
+        rc, lines = go(hub, now=at(0.5))
+        self.assertEqual(rc, 0, lines)
+        self.assertEqual(self.pages(hub), [1, 2, 3], "一小時內不全量")
+        self.assertEqual(items(hub)[1].evidence.seen_green, before, "水位不動")
+        rc, lines = go(hub, now=at(1.2))
+        self.assertIn(5, self.pages(hub), "滿一小時才全量")
+        self.assertEqual(items(hub)[1].state, State.FIXED, items(hub)[1].reason)
+
+    def test_a_full_read_for_another_reason_neither_digs_nor_delays_the_next_round(self):
+        """一小時內別的原因讀了全量：舊紅仍不重查；也不把下一輪往後推（否則永遠輪不到）。"""
+        hub = self.hidden_proof()
+        first = B.load(hub).proof_at
+        hub.rows.insert(-1, row(2, "skipped", age_h=300))  # 深處多一筆 ⇒ 計數不等 ⇒ 全量
+        rc, lines = go(hub, now=at(0.5))
+        self.assertEqual(rc, 0, lines)
+        self.assertIn(5, self.pages(hub), "有全量")
+        self.assertNotEqual(items(hub)[1].state, State.FIXED, items(hub)[1].reason)
+        self.assertEqual(B.load(hub).proof_at, first)
+        go(hub, now=at(1.2))
+        self.assertEqual(items(hub)[1].state, State.FIXED, items(hub)[1].reason)
+
+    def test_the_opening_floor_counts_the_full_read_it_is_about_to_make(self):
+        """QA F1：要讀全量的趟次，額度不夠就開趟前整趟不做，不是讀到一半才延後。"""
+        old = replace(B.load(self.hidden_proof()), total=3400)
+        full = listing.minimum_quota(old, at(1.2)) - listing.minimum_quota(old, at(0.5))
+        self.assertGreaterEqual(full, 30, "全量要多算整份清單頁")
+
+    def test_a_recent_red_waiting_for_proof_does_not_pull_the_whole_list(self):
+        """QA 突變⑥：比近頁新的紅要比證明，不必全量。"""
+        hub = self.big(row(1, age_h=2, workflow="shellcheck-ci", attempt=2))
+        hub.rows.insert(5, row(600, "success", age_h=0.2, workflow="shellcheck-ci"))
+        rc, lines = go(hub, now=at(1.5))
+        self.assertEqual(rc, 0, lines)
+        self.assertEqual(self.pages(hub), [1, 2, 3])
 
     def test_a_rerun_we_sent_is_read_back_even_outside_the_window(self):
         hub = self.big(row(1, age_h=200))

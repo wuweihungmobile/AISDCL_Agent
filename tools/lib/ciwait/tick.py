@@ -69,13 +69,17 @@ def _wants_evidence(fact: RunFact, old: Item | None, runs: list[RunFact]) -> int
 
 def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], meter: Meter,
              now: datetime, checkpoint: Callable[[dict[int, Evidence]], None] | None = None,
+             held_below: datetime | None = None,
              ) -> tuple[dict[int, Evidence], dict[int, str]]:
     """回 `(run id → 新證據, run id → 取證失敗原因)`。新的取證先於重查；取證內可重跑者先、其次
-    新到舊；重查內最久沒查的先（新綠不斷進來時舊項不餓死）。"""
+    新到舊；重查內最久沒查的先（新綠不斷進來時舊項不餓死）。比 `held_below` 舊的不重查（清單只有
+    近頁，拿半份比會把水位推過頭；留給下一次全量）。"""
     todo = []
     for fact in facts:
         old = prior.get(fact.id)
         rank = _wants_evidence(fact, old, runs)
+        if rank == 1 and held_below and fact.created_at < held_below:
+            continue
         if rank is not None:
             seen = old.evidence.seen_green if rank else ""
             todo.append((rank, seen, not decide.rerunnable(fact, Policy(), now),
@@ -170,12 +174,22 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     `trust`。"""
     prior = {i.run.id: i for i in old.items} if old else {}
 
+    age = listing.age_of(old.proof_at, now) if old else None
+    recent = age is not None and age < listing.OLDER_EVERY
+
     def older(seen: list[RunFact], floor: datetime) -> bool:
-        """比最近幾頁更舊的 run 要比修復證明：它的綠可能在清單外，拿半份比會把水位推過頭。"""
-        return any(f.created_at < floor and _wants_evidence(f, prior.get(f.id), seen) is not None
-                   for f in population.nongreen(seen))
+        """比最近幾頁更舊的 run 要比修復證明：它的綠可能在清單外 ⇒ 改全量。這一小時內比過一輪
+        （`recent`）就不為它讀；整筆重取者照舊全量。"""
+        ranks = [_wants_evidence(f, prior.get(f.id), seen)
+                 for f in population.nongreen(seen) if f.created_at < floor]
+        return any(r == 0 or (r == 1 and not recent) for r in ranks)
 
     runs, trust, total, full_at = listing.read(old, meter, now, older)
+    #: 比過一輪後的一小時內，舊紅整批不重查（連為別的原因讀了全量的趟次也一樣，水位不動）
+    held_below = listing.head_floor(runs) if recent else None
+    proof_at = old.proof_at if old else ""
+    if not recent and full_at != (old.full_at if old else ""):
+        proof_at = full_at
     #: 上一版是「從沒成功讀到清單」的空看板＝這趟仍是首次匯入（或重建）
     blank = old is not None and not old.items and not old.trust.ok
     rebuilt = (old is None and _rebuilt(meter)) or (blank and bool(old.rebuilt_at))
@@ -214,7 +228,8 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             items.append(_judge(fact, ev, known, now, backlog, failed.get(fact.id, "")))
         return Board(generated_at=now, trust=trust, items=items, in_flight=in_flight,
                      resolved=resolved, signals=sig, rebuilt_at=rebuilt_at,
-                     quiet_flaky=old.quiet_flaky if old else 0, total=total, full_at=full_at)
+                     quiet_flaky=old.quiet_flaky if old else 0, total=total, full_at=full_at,
+                     proof_at=proof_at)
 
     def checkpoint(got: dict[int, Evidence]) -> None:
         """取證途中先存：守護被砍掉也不白做。清單時間沿用上一份（不讓下一趟以為已經做完）。"""
@@ -238,7 +253,8 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     meter.exhausted = False
     meter.deadline = deadline  # 牆鐘只管取證；母體與對帳一定讀完
     meter.limit = limit - min(SIGNAL_RESERVE, max(0, limit - meter.calls) // 5)
-    got, failed = _collect(facts, runs, prior, meter, now, None if dry_run else checkpoint)
+    got, failed = _collect(facts, runs, prior, meter, now, None if dry_run else checkpoint,
+                           held_below)
     spent, meter.limit, meter.exhausted = meter.exhausted, limit, False
     unread: list[str] = []
     signals = evidence.signals(runs, signals, run=meter, now=now, failed=unread)

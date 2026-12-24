@@ -135,6 +135,7 @@ class Board:
     quiet_flaky: int = 0       # 窗內沒再犯、Issue 仍開的偶發群數
     total: int = 0             # 這份清單時 GitHub 的 run 總數
     full_at: str = ""          # 最近一次全量讀清單的時刻
+    proof_at: str = ""         # 最近一輪舊紅修復證明比對的時刻（至多每小時一輪）
     sent: list[int] = field(default_factory=list)    # 上一趟發過重跑的 run（下趟單獨重讀）
     notes: list[str] = field(default_factory=list)   # 缺陷群 Issue 操作失敗（下趟補做）
     tip_jobs: str = ""         # main 最新提交 job 層的略過／取消

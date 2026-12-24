@@ -110,6 +110,7 @@ def from_json(text: str) -> Board:
             rebuilt_at=str(raw.get("rebuilt_at", "")),
             quiet_flaky=int(raw.get("quiet_flaky", 0)),
             total=int(raw.get("total", 0)), full_at=str(raw.get("full_at", "")),
+            proof_at=str(raw.get("proof_at", "")),
             sent=list(raw.get("sent", [])), notes=list(raw.get("notes", [])),
             tip_jobs=str(raw.get("tip_jobs", "")), tip_key=str(raw.get("tip_key", "")))
     except (ValueError, KeyError, TypeError, AttributeError) as exc:

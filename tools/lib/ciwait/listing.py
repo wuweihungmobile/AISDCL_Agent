@@ -19,6 +19,8 @@ from .quota import Meter
 
 #: 全量讀清單至少一天一次；清單總數比上一版少超過這個比例＝不可信。
 FULL_EVERY, SHRINK_LIMIT = timedelta(hours=24), 0.05
+#: 比近頁舊的紅比修復證明，至少隔這麼久才做一輪（含為它讀全量）：每趟做會把額度吃滿。
+OLDER_EVERY = timedelta(hours=1)
 #: 總數大減時至多逐支查幾筆「看板有、清單沒有」的 run（平均抽）。
 GONE_CHECKS = 200
 
@@ -98,13 +100,34 @@ def tip_jobs(old: Board | None, runs: list[RunFact], meter: Meter) -> tuple[str,
                  f"{found.count('cancelled')}（{sha[:12]}）")
 
 
+def age_of(stamp: str, now: datetime) -> timedelta | None:
+    """距 `stamp` 多久；沒有紀錄回 None。"""
+    last = parse_ts(stamp) if stamp else None
+    return now - last if last else None
+
+
+def head_floor(runs: list[RunFact]) -> datetime | None:
+    """近幾頁涵蓋到的最舊建立時刻；清單不超過近頁＝None（沒有「更舊的」）。"""
+    window = population.HEAD_PAGES * population.PER_PAGE
+    if len(runs) <= window:
+        return None
+    return sorted((r.created_at for r in runs), reverse=True)[window - 1]
+
+
 def minimum_quota(old: Board | None, now: datetime) -> int:
-    """這一趟最少要多少額度：固定開銷（清單頁）＋依待辦量的寫入預留。"""
+    """這一趟最少要多少額度：固定開銷（清單頁）＋依待辦量的寫入預留。可能讀全量的趟次（有未取證
+    項，或距上次舊紅比對滿 `OLDER_EVERY` 且有紅等修復證明）另加整份清單頁。"""
     pages = population.HEAD_PAGES
-    last = parse_ts(old.full_at) if old and old.full_at else None
-    if old is None or last is None or now - last >= FULL_EVERY:
-        pages = max(pages, (old.total if old else 0) // population.PER_PAGE + 2)
+    age = age_of(old.full_at, now) if old else None
+    proof = age_of(old.proof_at, now) if old else None
+    due = proof is None or proof >= OLDER_EVERY
+    whole = (old.total if old else 0) // population.PER_PAGE + 2
     items = old.items if old else []
+    if old is None or age is None or age >= FULL_EVERY:
+        pages = max(pages, whole)
+    elif any(i.state not in TERMINAL and not i.evidence.fix
+             and (not i.evidence.collected or due) for i in items):
+        pages += whole  # 先讀近頁，發現不夠才改全量：兩段都要算
     groups = {i.evidence.group for i in items if i.action == "open_group"}
     reruns = {i.run.workflow for i in items if i.state is State.RERUN and i.action}
     return quota.BASE_OVERHEAD + pages + quota.write_reserve(groups=len(groups),
