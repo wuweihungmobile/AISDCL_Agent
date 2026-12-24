@@ -108,8 +108,8 @@ MUTANTS = (
     ("X1b timed_out 當綠", "population.py", 'f.status == "completed" and f.conclusion != "success"]', 'f.status == "completed" and f.conclusion not in ("success", "timed_out")]'),
     ("X2 缺陷 Issue 清單讀失敗當空", "groups.py", 'found: dict[str, dict] = {}\n', 'found: dict[str, dict] = {}\n    rows = []\n'),
     ("X3 固定 Issue 寫失敗仍算成功", "board.py", 'warn(f"看板 Issue 更新失敗：{exc}")\n        return False', 'warn(f"看板 Issue 更新失敗：{exc}")\n        return True'),
-    ("X4 一趟恆 rc 0", "tick.py", "return 0 if ok and state.trust.ok else 3", "return 0"),
-    ("X5 缺陷群同步失敗不算失敗", "tick.py", 'say(f"缺陷群同步失敗：{exc}")\n        ok = False', 'say(f"缺陷群同步失敗：{exc}")'),
+    ("X4 一趟恆 rc 0", "tick.py", "return 0 if ok and (state.trust.ok or state.missed_why) else 3", "return 0"),
+    ("X5 缺陷群同步失敗不算失敗", "tick.py", 'misses.append(f"缺陷群同步失敗：{exc}")\n        else:\n            ok = False', 'misses.append(f"缺陷群同步失敗：{exc}")'),
     ("X6 重跑在途從看板消失", "tick.py", '    facts += [r for r in runs if r.status != "completed" and r.id in prior]\n', ""),
     ("X7 永不派接力", "tick.py", "    if wait and not dry_run:", "    if False:"),
     ("X8 attempt 變了不重新取證", "tick.py", "not old.evidence.collected or old.run.attempt != fact.attempt\n            or old.evidence.attempt not in (0, fact.attempt)", "not old.evidence.collected"),
@@ -117,12 +117,12 @@ MUTANTS = (
     ("X10 看板過期門檻拿掉", "local.py", "return age if age > STALE_HOURS else 0.0", "return 0.0"),
     ("X11 寫入衝突不重算", "tick.py", "for retry in (False, True):", "for retry in (True,):"),
     ("X12 看板寫入例外當成功", "tick.py", "            saved, retry = False, True", "            saved, retry = True, True"),
-    ("X13 偶發信號永不更新", "tick.py", "signals = evidence.signals(runs, signals, run=meter, now=now, failed=unread)", "pass"),
+    ("X13 偶發信號永不更新", "tick.py", "signals = evidence.signals([r for r in runs if r.id not in red_inside], signals, run=meter,\n                               now=now, failed=unread)", "pass"),
     ("X14 修復證明不比對", "evidence.py", "MAX_LOG_JOBS, MAX_COMPARES, MAX_GREEN_CHECKS = 6, 30, 8", "MAX_LOG_JOBS, MAX_COMPARES, MAX_GREEN_CHECKS = 6, 0, 8"),
     ("X15 取證新舊順序反轉", "tick.py", "-fact.created_at.timestamp(), fact.id, fact", "fact.created_at.timestamp(), fact.id, fact"),
 )
 _SUITE = ("test_ciwait_actuate", "test_ciwait_board", "test_ciwait_decide", "test_ciwait_evidence", "test_ciwait_local",
-          "test_ciwait_population", "test_ciwait_repair", "test_ciwait_tick", "test_ci_wait")
+          "test_ciwait_gate", "test_ciwait_population", "test_ciwait_proof", "test_ciwait_repair", "test_ciwait_tick", "test_ci_wait")
 
 
 @case("RV-AP-CI35", FAMILY, refs=("E2E-CI-35",))
