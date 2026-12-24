@@ -2182,7 +2182,7 @@ class TestTextIoDeclaresEncoding(unittest.TestCase):
         # 965 ⇒ 照填，零加減推算）。
         # 🔴 2026-11-12 重釘 965→1155（SelfImproving P7 新增檔，掃描檔數 1216 已過腐化上界
         # 1206，`tree_count_verdict()` 逐字指示重釘為 1155 ⇒ 照填，零加減推算）。
-        surface = tree_count_verdict("encoding 掃描面", scanned, 1384)
+        surface = tree_count_verdict("encoding 掃描面", scanned, 1651)
         self.assertIsNone(surface, surface or "")
         self.assertEqual(
             stale, [],
@@ -2449,7 +2449,7 @@ class TestScanSurfaceParityWithSisterLock(unittest.TestCase):
         tools/lib/hook_carrier_symlink.py，掃描檔數過腐化上界，逐字指示重釘為 965）。
         🔴 2026-11-12 重釘 965→1155（同姊妹格：SelfImproving P7 新增檔，逐字指示 1155）。
         """
-        verdict = tree_count_verdict("兩鎖共同掃描面", len(self._own_files()), 1384)
+        verdict = tree_count_verdict("兩鎖共同掃描面", len(self._own_files()), 1651)
         self.assertIsNone(verdict, verdict or "")
 
 

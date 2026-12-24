@@ -58,7 +58,7 @@ class Site(World):
             self.said[int(rid)] = log
 
     def __call__(self, argv):
-        if argv[1:3] == ["run", "rerun"] or argv[-1].endswith("/rerun"):  # posix-abs-ok: URL
+        if argv[1:3] == ["run", "rerun"] or argv[-1].endswith("/rerun"):
             if not self.reject_rerun:
                 self.calls.append(argv)
                 rid = argv[3] if argv[1] == "run" else argv[-1].split("/runs/")[1].split("/")[0]

@@ -38,7 +38,8 @@ NAMED_LOG = MODULE_LOG + f"PASSED {NAME}\n"
 
 
 class TestTheTestReallyRan(unittest.TestCase):
-    """S9 P1-3：綠 run 要逐支寫出原失敗測試通過；推論（模組綠、skip 清單沒有它）一律不收。"""
+    """S9 P1-3：`tools/lib/ciwait/proof.py` 只收綠 run 逐支寫出「原失敗測試通過」；推論（模組綠、
+    skip 清單沒有它）一律不收。"""
     PYTEST, PYPATH = "tests/test_x.py::T::test_one[a]", "AutoClaude/tests/test_x.py"
 
     def ask(self, name=NAME, log=NAMED_LOG, now_source=SOURCE, path=PATH):
