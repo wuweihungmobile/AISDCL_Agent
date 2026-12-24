@@ -17,7 +17,7 @@ from pathlib import Path
 from lib import link_safe_remove, temp_roots
 
 from . import carrier as cr
-from . import childenv, linuxleg, nightly_backfill, outcome, precheck, scratchgc
+from . import childenv, linuxleg, nightly_backfill, outcome, precheck, redgate, scratchgc
 from .conflictbundle import write_bundle
 from .failure_evidence import preserve_failure_evidence, preserve_leg_tails
 from .ledgersplit import LEDGER_GLOBS, is_ledger, split_ledger
@@ -278,6 +278,10 @@ def _run(
     legs,  # (linux_leg, ci_preflight)：5.5 容器腿、5.7 CI 結構預跑（APD §21.14）
     checks,  # (precheck_fn, rerun)：4.7 合入前快檢、紅項目在主樹 HEAD 上重跑
 ) -> MergeResult:
+    # 非綠守衛（APD §21.12 十一）：開頭問一次（擋得下的不白跑全套）、ff 前再問一次（跑的期間會變）
+    held, must = redgate.merge_opening(main, tip, head)
+    if held:
+        return done("red", held, legs="ci_red_gate")
     rc = cr.make_clone(main, clone, g)
     if rc.returncode != 0:
         return done("carrier_leak", [rc.stderr.strip()[-300:]], why="clone_failed")
@@ -371,10 +375,14 @@ def _run(
         outcome.trace(home, branch=branch, step="linux_leg", **leg_kv)
         if leg.blocks:
             return done("red", [leg.tail], legs=leg.label, **leg_kv)
-    pf = legs[1](clone, head, new_tip) if legs[1] else None  # 5.7 CI 結構預跑（§21.14）
+    # 5.7 CI 預跑（§21.14）：結構面變更，或修紅宣告要驗的那幾支（`must`）
+    pf = legs[1](clone, head, new_tip, **must) if legs[1] else None
     leg_kv.update(pf.fields() if pf else {})
     if pf is not None and pf.blocks:
         return done("red", pf.detail, legs="ci_preflight", **leg_kv)
+    gate_rc, said = redgate.merge_final(main, new_tip, head, clone)
+    if gate_rc != redgate.PASS:
+        return done("red", said, legs="ci_red_gate", gate_rc=gate_rc, ff_held=1, **leg_kv)
     # 6 ff（main 只多了夜間回填提交時續做，APD §3.6）
     why = nightly_backfill.fast_forward(g, cg, main, clone, head, new_tip, leg_kv, home, branch)
     if why is not None:

@@ -174,9 +174,10 @@ from pathlib import Path
 repo, main, home, tmp, venv, mode = (Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]),
                                      Path(sys.argv[4]), Path(sys.argv[5]), sys.argv[6])
 sys.path[:0] = [str(repo / "tools" / "lib"), str(repo / "tools")]
-from lib.autopilot import childenv, linuxleg, merge, outcome
+from lib.autopilot import childenv, linuxleg, merge, outcome, redgate
 from lib.ciwait import classify
 
+redgate.ask = lambda *_a, **_k: 0  # 本案例不驗非綠守衛（拋棄式 repo 沒有 GitHub）；守衛＝RV-AP-CI35
 outputs, seen = [], {}
 
 def record(argv, **kw):

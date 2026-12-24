@@ -14,6 +14,9 @@ name: PG E2E (Labeled PR)
 on:
   pull_request:
     types: [labeled]
+  # 修紅用：合入預跑以 `gh workflow run --ref ci-preflight/<sha>` 派，證明這支 job 在候選上轉綠
+  # （APD §21.12 十一；AC-CI-54g）。手動派一律真的跑，只有 PR 留言那一步不適用。
+  workflow_dispatch:
 
 defaults:
   run:
@@ -51,7 +54,7 @@ jobs:
           - 5432:5432
 
     env:
-      RUN_PG_E2E: ${{ github.event.label.name == 'needs-pg-e2e' }}
+      RUN_PG_E2E: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'needs-pg-e2e' }}
       AUTOCLAUDE_TEST_PG_DSN: "postgresql+asyncpg://autoclaude:autoclaude@localhost:5432/autoclaude"
       AUTOCLAUDE_DB_DSN: "postgresql+asyncpg://autoclaude:autoclaude@localhost:5432/autoclaude"
       AUTOCLAUDE_ALLOW_INSECURE_DB: "1"
@@ -111,7 +114,7 @@ jobs:
             --history .ac4_history.jsonl
 
       - name: Comment AC4 progress on PR
-        if: always() && env.RUN_PG_E2E == 'true'
+        if: always() && env.RUN_PG_E2E == 'true' && github.event_name == 'pull_request'
         uses: actions/github-script@v8
         with:
           script: |

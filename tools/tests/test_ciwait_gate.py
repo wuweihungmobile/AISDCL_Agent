@@ -271,6 +271,22 @@ class TestEvaluate(unittest.TestCase):
         rc, said = self.ask(hub, tip)
         self.assertEqual(rc, 0, said)
         self.assertIn("fixing=#2", said[-1])
+        hub.tip_rows.insert(0, run_row(12, tip, "failure"))
+        hub.jobs[12] = [{"id": 2, "name": "unit", "conclusion": "failure"}]
+        self.assertEqual(self.ask(hub, tip)[0], 1, "同一提交後來又紅：最新一次才算")
+        hub.jobs[12][0]["conclusion"] = "skipped"
+        self.assertEqual(self.ask(hub, tip)[0], 0, "略過不蓋掉先前的綠")
+
+    def test_the_fix_hint_covers_groups_in_grace_and_marks_scheduled_reds(self):
+        nightly = red(7, workflow="drift-daily", first_h=1.0)
+        nightly = replace(nightly, run=replace(nightly.run, event="schedule"))
+        hub = Hub([red(first_h=1.0), nightly, red(8, workflow="old", made_h=24 * 31)])
+        rc, said = self.ask(hub, self.commit("x\n\nCI-Fix: #2"), need_green=False)
+        self.assertEqual(rc, 0)
+        self.assertIn("CI_FIX_WORKFLOWS=drift-daily.yml@dispatch,root-infra-ci.yml", said)
+        self.base = self.git("rev-parse", "HEAD")
+        rc, said = self.ask(hub, self.commit("y\n\nCI-Fix: #77"), need_green=False)
+        self.assertFalse([s for s in said if "root-infra" in s], "#2 之外的宣告不增列")
 
     def test_a_fix_claim_for_something_else_does_not_open_the_gate(self):
         hub = Hub([red()])

@@ -1200,7 +1200,8 @@ class TestWorkflowsNeverCancelOrSkip(unittest.TestCase):
         self.assertGreaterEqual(len(steps), 5)
         self.assertEqual([s.splitlines()[0] for s in steps
                           if not re.search(r"(?m)^        if: .*env\.RUN_PG_E2E == 'true'", s)], [])
-        self.assertIn("RUN_PG_E2E: ${{ github.event.label.name == 'needs-pg-e2e' }}", text)
+        self.assertIn("RUN_PG_E2E: ${{ github.event_name == 'workflow_dispatch' || "
+                      "github.event.label.name == 'needs-pg-e2e' }}", text)
 
     def test_concurrency_criterion_flags_each_bad_shape(self) -> None:
         group = "concurrency:\n  group: x-${{ github.ref }}"

@@ -111,6 +111,16 @@ def quota_action(root: Path) -> str:
 write_brief = outcome.write_brief  # 任務書寫檔只有 outcome 一家；舊名保留給既有呼叫點
 
 
+def _preflight(fn: Callable, main: Path, base: str, target: str, must: tuple[str, ...],
+               emit: Callable[[str], object]) -> bool:
+    """在 main 工作樹推預跑分支：pre-push 照跑，所以牆鐘上限與全套同源。"""
+    res = fn(main, base, target, main=main, must=must, push_timeout=SUITE_TIMEOUT_SECONDS)
+    for line in res.detail:
+        emit(line)
+    emit(f"[ci-preflight] state={res.state} reason={res.reason or 'none'}")
+    return res.state == "green"
+
+
 def push(
     *,
     main: Path,
@@ -124,6 +134,7 @@ def push(
     ci_ctx: cifail.CiContext | None = None,
     emit: Callable[[str], object] | None = None,
     gate_fn: Callable[[Path, str, Callable[[str], object]], int] | None = None,
+    preflight_fn: Callable | None = None,
     no_wait: bool = False,
     nap: Callable[[float], object] = time.sleep,
 ) -> tuple[str, str]:
@@ -162,7 +173,13 @@ def push(
             )
         target = prefix
     if remote_ref == "main":  # 只守 main：預跑分支正是用來證明「修好了」的，不能擋
-        gate_rc = (gate_fn or partial(redgate.ask, "push"))(main, target, emit or print)
+        ask = gate_fn or partial(redgate.ask, "push")
+        gate_rc = ask(main, target, emit or print)
+        # 修紅的提交還沒在這個 SHA 上驗過（合入後又多了提交、或直接提交在 main）：先預跑再問一次
+        if gate_rc == redgate.BLOCKED and preflight_fn is not None and not dry_run:
+            must = redgate.push_fix_targets(main, target)
+            if must and _preflight(preflight_fn, main, base, target, must, emit or print):
+                gate_rc = ask(main, target, emit or print)
         if gate_rc != 0:
             return "red", outcome.line("PUSH", "red", legs="ci_red_gate", gate_rc=gate_rc)
     if prepush_fn is not None:

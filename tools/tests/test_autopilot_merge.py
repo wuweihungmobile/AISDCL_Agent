@@ -16,26 +16,33 @@ import subprocess
 import sys
 import unittest
 from _temp_scope import drop_tree, tempfile
+from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
+from test_ciwait_gate import FIXED, NOW, Hub, red, run_row  # noqa: E402
 from test_realverify_prd_coverage import _entry, _mini_root  # noqa: E402
 
 from lib.autopilot import (  # noqa: E402
     backend_leg,
     childenv,
     cimap,
+    cipreflight,
     container_legs,
     engine_bridge_leg,
     linuxleg,
     outcome,
     precheck,
+    pushgate,
+    redgate,
 )
 from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import merge as mg  # noqa: E402
+from lib.ciwait import gate, population  # noqa: E402
 from lib.realverify import coverage, coverage_sources, ledger  # noqa: E402
 
 LEDGER = "docs/06_quality/AutoSDD_Defect_Log.md"
@@ -47,6 +54,13 @@ _GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_SYSTEM": os.devnull,
 }
+
+
+def setUpModule() -> None:
+    """非綠守衛預設放行：拋棄式 repo 沒有 GitHub 可問。守衛自己的案例（`RedGateMergeTest`）換回真的。"""
+    p = mock.patch.object(redgate, "ask", return_value=redgate.PASS)
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 def _git(cwd: Path, *args: str, check: bool = True) -> str:
@@ -2102,6 +2116,144 @@ class FastLayerFlagTest(unittest.TestCase):
     def test_flag_needs_exactly_one_argument_so_git_push_cannot_hit_it(self) -> None:
         text = (_REPO / precheck.HOOK).read_text(encoding="utf-8")
         self.assertIn('[ "$#" -eq 1 ] && [ "$1" = "--fast-layer-only" ]', text)
+
+GATED_CI = """name: root-infra-ci
+on:
+  push:
+    branches: [main, "ci-preflight/**"]
+  workflow_dispatch:
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps: []
+"""
+
+
+class RedGateMergeTest(unittest.TestCase):
+    """合入關接非綠守衛（APD §21.12 十一；REQ-AP-CI-54）；`tools/lib/autopilot/redgate.py`。"""
+
+    def _case(self, msg: str = "agent work") -> World:
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, msg)
+        return w
+
+    def test_merge_asks_at_the_start_and_again_right_before_ff(self) -> None:
+        """AC-CI-54b：開頭被擋 ⇒ 不跑全套；開頭判不出 ⇒ 全套照跑但不 ff；ff 前非 0 一律不 ff。"""
+        for answers, held, suites in (([1], False, 0), ([0, 1], True, 1), ([3, 3], True, 1),
+                                      ([0, 3], True, 1)):
+            with mock.patch.object(redgate, "ask", side_effect=answers) as ask:
+                w = self._case()
+                before = w.head()
+                res, suite = w.run()
+            self.assertEqual((res.verdict, w.head()), ("red", before), answers)
+            self.assertEqual((ask.call_count, len(suite.calls)), (len(answers), suites))
+            self.assertIn("legs=ci_red_gate", res.line)
+            self.assertEqual("ff_held=1" in res.line, held)
+        with mock.patch.object(redgate, "ask", side_effect=[3, 0]):
+            self.assertEqual(self._case().run()[0].verdict, "ok", "中途恢復就放行")
+
+    def test_the_last_look_is_at_the_commit_that_will_land(self) -> None:
+        seen: list[tuple] = []
+
+        def ask(at, root, tip, _emit, *, base="", claim_only=False, tree=None):
+            seen.append((at, root, tip, base, claim_only, tree is not None))
+            return 0
+        w = self._case()
+        head, tip = w.head(), _git(w.main, "rev-parse", "worktree-agent-x")
+        with mock.patch.object(redgate, "ask", ask):
+            self.assertEqual(w.run()[0].verdict, "ok")
+        self.assertEqual(seen, [("merge", w.main, tip, head, True, False),
+                                ("merge", w.main, w.head(), head, False, True)])
+
+    def _github(self, w: World, hub: Hub) -> tuple[list, Callable]:
+        """真判準、真預跑、真推送（本機 bare 當 origin）；只有 GitHub 是假的。"""
+        waited: list[tuple[str, list[str]]] = []
+
+        def ask(at, root, tip, emit, *, base="", claim_only=False, tree=None):
+            return gate.enforce(at, root=tree or root, tip=tip, base=base, run=hub, now=hub.now,
+                                need_green=not claim_only, say=emit)
+
+        def ci_wait(_main, args, _emit):
+            if args[0] != "--commit":
+                return cipreflight.CiResult(0)
+            waited.append((args[1], args[3:-2:2]))
+            hub.tip_rows = [run_row(9, args[1])]
+            hub.jobs = {9: [{"id": 1, "name": "unit", "conclusion": hub.unit}]}
+            return cipreflight.CiResult(0 if hub.unit == "success" else 1)
+        for target, name, new in ((redgate, "ask", ask),
+                                  (population, "recent_nongreen", lambda run, _s: list(run.live)),
+                                  (population, "one_run", lambda _r, _x: None)):
+            p = mock.patch.object(target, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        be = cipreflight.Backend(ci_wait=ci_wait, sleep=lambda _s: None,
+                                 dispatch=lambda *_a: self.fail("推送就會觸發的不重派"))
+        hub.now, hub.unit = NOW, "success"
+
+        def preflight(*a, main=w.main, **k):
+            return cipreflight.run(*a, main=main, backend=be, emit=lambda _s: None, **k)
+        return waited, preflight
+
+    def _world(self) -> World:
+        w = World(self)
+        w.commit(w.main, {".github/workflows/root-infra-ci.yml": GATED_CI}, "ci")
+        bare = w.root / "origin.git"
+        _git(w.root, "init", "-q", "--bare", "-b", "main", str(bare))
+        _git(w.main, "remote", "add", "origin", str(bare))
+        _git(w.main, "push", "-q", "origin", "main")
+        return w
+
+    def test_red_blocks_work_but_never_the_fix(self) -> None:
+        """端到端：有紅 → 一般提交被擋 → 修紅提交（沒動 workflow）強制預跑、綠了才進 → 推送放行
+        → 轉綠後一般提交放行。"""
+        w, hub = self._world(), Hub([red()])
+        waited, leg = self._github(w, hub)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        before = w.head()
+        res, suite = w.run(ci_preflight=leg)
+        self.assertEqual((res.verdict, w.head(), suite.calls, waited), ("red", before, [], []))
+
+        w.commit(w.agent("worktree-agent-fix"), {"fix.txt": "x\n"}, "fix it\n\nCI-Fix: #2")
+        hub.unit = "failure"
+        res, _ = w.run("worktree-agent-fix", ci_preflight=leg)
+        self.assertEqual((res.verdict, w.head(), len(waited)), ("red", before, 1), res)
+        self.assertIn("legs=ci_preflight", res.line, "預跑紅就停，不 ff")
+        hub.unit = "success"
+        res, _ = w.run("worktree-agent-fix", ci_preflight=leg)
+        self.assertEqual(res.verdict, "ok", res)
+        self.assertEqual(waited[-1], (w.head(), ["root-infra-ci"]), "預跑的就是落地的那個提交")
+
+        def push(**more):
+            return pushgate.push(main=w.main, home=w.home, quota_fn=lambda _r: "CONTINUE",
+                                 emit=lambda _s: None, **more)
+        with mock.patch.object(pushgate, "net_problems", return_value=[]):
+            self.assertEqual(push(dry_run=True)[0], "ok", "同一個提交預跑過，推送不必再驗")
+            w.commit(w.main, {"later.txt": "x\n"}, "帳本之類的後續提交")
+            self.assertEqual(push()[0], "red", "SHA 變了：沒有預跑能力就擋")
+            hub.unit = "failure"
+            self.assertEqual(push(preflight_fn=leg)[0], "red", "預跑紅不得放行")
+            hub.unit = "success"
+            verdict, line = push(preflight_fn=leg)
+        self.assertEqual(verdict, "ok", line)
+        self.assertEqual(waited[-1][0], w.head())
+        self.assertEqual(_git(w.root / "origin.git", "rev-parse", "main"), w.head())
+
+        _waited, leg = self._github(w, Hub([red(**FIXED)]))
+        self.assertEqual(w.run(ci_preflight=leg)[0].verdict, "ok", "轉綠後一般提交放行")
+
+    def test_a_group_still_in_grace_is_preflighted_before_it_starts_to_block(self) -> None:
+        """全套要跑很久：開頭還在寬限內的群，ff 前可能已經擋人；宣告了就先預跑。"""
+        w, hub = self._world(), Hub([red(first_h=1.0)])
+        waited, leg = self._github(w, hub)
+        w.commit(w.agent(), {"fix.txt": "x\n"}, "fix it\n\nCI-Fix: #2")
+        suite = FakeSuite(w.head())
+
+        def slow(*a):
+            hub.now = NOW + timedelta(hours=2)
+            return suite(*a)
+        res, _ = w.run(suite=slow, ci_preflight=leg)
+        self.assertEqual((res.verdict, len(waited)), ("ok", 1), res)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,6 +18,7 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
+from lib.autopilot import cimap  # noqa: E402
 from lib.autopilot import cipreflight as cp  # noqa: E402
 
 TIP = "abcdef0123456789abcdef0123456789abcdef01"
@@ -71,11 +72,12 @@ def _tree(text=WF) -> Path:
     return root
 
 
-def _run(git, ci, root, clock=None):
+def _run(git, ci, root, clock=None, dispatch=None, **kw):
     t = {"v": 0.0}
     be = cp.Backend(git=git, ci_wait=ci, sleep=lambda s: t.__setitem__("v", t["v"] + s),
-                    clock=clock or (lambda: t["v"]))
-    return cp.run(root, "0" * 40, TIP, main=root, backend=be, emit=lambda s: None)
+                    clock=clock or (lambda: t["v"]),
+                    dispatch=dispatch or (lambda *a: (1, "不該派")))
+    return cp.run(root, "0" * 40, TIP, main=root, backend=be, emit=lambda s: None, **kw)
 
 
 class SurfaceLockTest(unittest.TestCase):
@@ -111,6 +113,64 @@ class WorkflowBranchLockTest(unittest.TestCase):
         self.assertEqual(cp.preflight_workflows(root, ["tools/a.py"]), (["demo-ci"], ["demo-ci"]))
 
 
+    def test_every_workflow_job_can_be_shown_green_on_a_preflight_branch(self):
+        """AC-CI-54g：修紅的提交要拿得出「紅掉的 job 已轉綠」；任一支 workflow 叫不動、或某支 job 手動
+        也不跑，它的紅就永遠合不進修正。收尾 job（`failure()`）只在別人紅時才跑，不必自己綠。"""
+        for stem, doc in cp._workflow_docs(_REPO).items():
+            self.assertTrue(cp.dispatchable(doc), f"{stem} 沒有 workflow_dispatch")
+            needs = {k for k, v in ((cp._on(doc)["workflow_dispatch"] or {}).get("inputs") or {}
+                                    ).items() if v.get("required") and "default" not in v}
+            given = {p.split("=")[0] for p in cp.DISPATCH_INPUTS.get(f"{stem}.yml", ())}
+            self.assertEqual(needs, given, f"{stem} 的必填輸入沒給值")
+            for jid, job in doc["jobs"].items():
+                if str(job.get("if")) != "failure()":
+                    self.assertTrue(cimap._if_runs_on_push(job.get("if"), "workflow_dispatch"),
+                                    f"{stem}/{jid} 手動觸發時不跑")
+
+
+class FixPreflightTest(unittest.TestCase):
+    """修紅宣告（`must`）強制預跑；沒動到 CI 結構面也一樣。"""
+
+    def go(self, text, must, files=("README.md",), dispatch=None, ci=None):
+        self.git, self.ci, self.sent = _Git(list(files)), ci or _Ci([cp.CiResult(0)]), []
+
+        def send(_main, file, branch):
+            self.sent.append((file, branch))
+            return dispatch.pop(0) if dispatch else (0, "")
+        return _run(self.git, self.ci, _tree(text), dispatch=send, must=must)
+
+    def test_a_push_that_covers_the_red_job_is_not_sent_twice(self):
+        got = self.go(WF, ("demo-ci.yml",), files=("tools/x.py",))
+        self.assertEqual((got.state, self.sent), ("green", []))
+        self.assertEqual(self.ci.calls[0][:4], ["--commit", TIP, "--workflow", "demo-ci"])
+
+    def test_what_a_push_cannot_trigger_is_dispatched_on_the_branch(self):
+        """路徑不符、不聽預跑分支、紅來自排程，三種都要派。"""
+        branch = f"ci-preflight/{TIP[:12]}"
+        hand = WF.replace("on:\n", "on:\n  workflow_dispatch:\n")
+        for text, must, files in ((hand, "demo-ci.yml", ("README.md",)),
+                                  (hand.replace(', "ci-preflight/**"', ""), "demo-ci.yml",
+                                   ("tools/x.py",)),
+                                  (hand, "demo-ci.yml@dispatch", ("tools/x.py",))):
+            got = self.go(text, (must,), files)
+            self.assertEqual((got.state, self.sent), ("green", [("demo-ci.yml", branch)]), must)
+            self.assertIn("demo-ci", self.ci.calls[0])
+
+    def test_unreachable_or_failed_dispatch_never_passes(self):
+        got = self.go(WF, ("demo-ci.yml",))
+        self.assertEqual((got.state, got.reason), ("error", "fix_workflow_unreachable"))
+        self.assertIn("沒有 workflow_dispatch", got.detail[0])
+        self.assertEqual(self.go(WF, ("gone.yml",)).reason, "fix_workflow_unreachable")
+        hand = WF.replace("on:\n", "on:\n  workflow_dispatch:\n")
+        got = self.go(hand, ("demo-ci.yml",), dispatch=[(1, "HTTP 422")] * cp.DISPATCH_TRIES)
+        self.assertEqual((got.state, got.reason, self.ci.calls),
+                         ("error", "ci_preflight_dispatch_failed", []))
+        self.assertIn("HTTP 422", got.detail[0])
+        self.assertIn("--delete", [c for c in self.git.calls if c[:1] == ["push"]][-1])
+        got = self.go(hand, ("demo-ci.yml",), dispatch=[(1, "ref 還沒看到"), (0, "")])
+        self.assertEqual((got.state, len(self.sent)), ("green", 2))
+
+
 class RunTest(unittest.TestCase):
     def test_no_structure_change_skips_without_push(self):
         git = _Git(["tools/lib/foo.py"])
@@ -127,8 +187,8 @@ class RunTest(unittest.TestCase):
         self.assertIn(f"{TIP}:refs/heads/ci-preflight/{TIP[:12]}", pushes[0])
         self.assertIn("--delete", pushes[-1])
         self.assertEqual(ci.calls[0][:4], ["--commit", TIP, "--workflow", "demo-ci"])
-        self.assertEqual([c[0] for c in ci.board], ["--board-yield", "--board-retire"],
-                         "推送前讓出機器、刪分支後歸群並刪非綠 run")
+        self.assertEqual([c[0] for c in ci.board], ["--board-retire"],
+                         "刪分支後歸群；推送前不取消任何別的 run（取消＝自己造非綠）")
 
     def test_red_blocks_with_detail(self):
         fail = cp.CiResult(1, {"verdict": "fail"}, {"workflows": [

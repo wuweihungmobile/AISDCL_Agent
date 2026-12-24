@@ -96,7 +96,7 @@ class Verdict:
 
 
 BLOCKED_EXIT = ("出口：`python tools/ci_wait.py --board` 看逐筆；修紅的提交帶 `CI-Fix: #<Issue>`，"
-                "先讓紅掉的 job 在這個提交上跑綠（`ci-preflight/*` 預跑）就放行；"
+                "`autopilot merge`／`push` 會先讓紅掉的 job 在這個提交上預跑，跑綠就放行；"
                 "已修好的用 `--board-verdict <Issue> rooted --proof <提交>`。")
 UNKNOWN_EXIT = ("出口：確認 `gh auth status` 與網路；看板停擺就在本機跑 "
                 "`python tools/ci_wait.py --board-tick` 重建")
@@ -272,8 +272,12 @@ def tip_problem(members: list[Item], tip: str, run: Runner) -> str:
         rows = body.get("workflow_runs") if isinstance(body, dict) else None
         if not isinstance(rows, list):
             raise ReadError(f"{file} 在候選提交上的 run 清單形狀不對")
-        jobs = [j for f in map(population._fact, rows) if f.sha == tip  # noqa: SLF001
-                for j in jobs_of(f.id, f.attempt, run) if j.get("conclusion") == "success"]
+        last: dict[str, dict] = {}  # 同名 job 看最新一次有結論的：先綠後紅不算綠
+        for fact in sorted(map(population._fact, rows), key=lambda f: f.id):  # noqa: SLF001
+            if fact.sha == tip:
+                last |= {str(j.get("name")): j for j in jobs_of(fact.id, fact.attempt, run)
+                         if j.get("conclusion") in ("success", "failure", "timed_out")}
+        jobs = [j for j in last.values() if j["conclusion"] == "success"]
         short = sorted(needed - {str(j.get("name")) for j in jobs})
         if short:
             return f"{file} 在 {tip[:12]} 上還沒有綠的：{'、'.join(short)}"
@@ -285,10 +289,17 @@ def tip_problem(members: list[Item], tip: str, run: Runner) -> str:
     return ""
 
 
-def fix_workflows(board: Board, issues: tuple[int, ...]) -> list[str]:
-    """修紅的提交預跑時必須跑到的 workflow 檔名（合入管線用）。"""
-    return sorted({i.run.path.split("@")[0].rsplit("/", 1)[-1] for i in board.items
-                   if i.evidence.issue in issues and i.state not in TERMINAL})
+def fix_workflows(board: Board, issues: tuple[int, ...], now: datetime) -> list[str]:
+    """修紅的提交預跑時必須跑到的 workflow 檔名（合入管線用）。還在寬限內的也算：等全套跑完它就擋人了。
+    `@dispatch`＝紅來自排程或手動，那支 job 未必會被推送觸發，要另外派。"""
+    floor = now - timedelta(days=Policy().rerun_window_days)
+    files: dict[str, bool] = {}
+    for i in board.items:
+        if i.evidence.issue in issues and i.state not in TERMINAL and i.run.created_at >= floor:
+            file = i.run.path.split("@")[0].rsplit("/", 1)[-1]
+            by_hand = i.run.event in ("schedule", "workflow_dispatch")
+            files[file] = files.get(file, False) or by_hand
+    return [f"{file}{'@dispatch' if by_hand else ''}" for file, by_hand in sorted(files.items())]
 
 
 def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, base: str = "",
@@ -301,10 +312,13 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
             return Verdict(UNKNOWN, at, reason=why)
         live = live_reds(board, run, now)
         got = judge(live, board, now, at=at)
-        if got.rc != BLOCKED or not (root and base and tip):
-            return got
-        proven, notes = [], []
-        for issue in claims(root, base, tip):
+        said = claims(root, base, tip) if root and base and tip else ()
+        # 給合入管線讀：預跑至少要跑到這幾支，ff 前才驗得到 job 綠
+        must = fix_workflows(board, said, now) if said and not need_green else []
+        proven, notes = [], [f"CI_FIX_WORKFLOWS={','.join(must)}"] if must else []
+        if got.rc != BLOCKED or not said:
+            return replace(got, notes=tuple(notes))
+        for issue in said:
             members = _open_members(board, issue, got.blocked)
             why = "它不在擋著的清單裡" if not members else (
                 tip_problem(members, tip, run) if need_green else "")
@@ -312,8 +326,6 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
                 notes.append(f"CI-Fix #{issue} 不成立：{why}")
             else:
                 proven.append(issue)
-        if proven and not need_green:  # 給合入管線讀：預跑至少要跑到這幾支，ff 前才驗得到 job 綠
-            notes.append(f"CI_FIX_WORKFLOWS={','.join(fix_workflows(board, tuple(proven)))}")
         return replace(judge(live, board, now, fixing=tuple(proven), at=at), notes=tuple(notes))
     except ReadError as exc:
         return Verdict(UNKNOWN, at, reason=f"讀不到 GitHub：{' '.join(str(exc).split())[:200]}")

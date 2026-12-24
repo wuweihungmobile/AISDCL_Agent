@@ -104,8 +104,8 @@ def _eval_bool(n: ast.AST) -> bool:
     raise ValueError(type(n).__name__)
 
 
-def _if_runs_on_push(expr: object) -> bool:
-    """job 的 `if:` 在 event=push 下是否成立。已知原子（event_name 比較、always／success／failure／
+def _if_runs_on_push(expr: object, event: str = "push") -> bool:
+    """job 的 `if:` 在 `event` 下是否成立。已知原子（event_name 比較、always／success／failure／
     cancelled）精確求值；其餘不認得的原子（needs.*、github.event.* …）一律當成立——寧可多算一個單位，
     不可少算（漏算＝盲區）。"""
     if expr is None:
@@ -115,7 +115,7 @@ def _if_runs_on_push(expr: object) -> bool:
         s = s[3:-2].strip()
     s = re.sub(
         r"github\.event_name\s*(==|!=)\s*'(\w+)'",
-        lambda m: str((m.group(1) == "==") == (m.group(2) == "push")),
+        lambda m: str((m.group(1) == "==") == (m.group(2) == event)),
         s,
     )
     s = re.sub(r"\b(always|success)\(\)", "True", s)

@@ -6,7 +6,9 @@ WHY（暴露證據）：2026-12-17 OI-016 把 `macos-unittests-census` 由 macOS
 本機任何一層結構上都驗不到 workflow 本身的變更；唯一能驗它的是 GitHub。故：待合入差異觸及
 「CI 結構面」（`SURFACE`，判準只住本檔）⇒ 先把候選提交推到暫存分支 `ci-preflight/<sha12>`，以
 `tools/ci_wait.py` 等受影響 workflow 全綠才准快轉 main；紅＝`MERGE_VERDICT=red legs=ci_preflight`
-附失敗明細；容量紅由本閘自己每 15 分重跑／改派（`ci_wait --once`，看板守護只當後備）；結束一律刪
+附失敗明細。另一個觸發＝修紅（§21.12 十一）：候選帶 `CI-Fix: #<Issue>` 時，不論改了什麼都要跑到
+當初紅的那幾支 workflow；推送觸發不到的（排程才跑、路徑不符、不聽預跑分支）改用 `gh workflow run
+--ref <暫存分支>` 派。容量紅由本閘自己每 15 分重跑／改派（`ci_wait --once`，看板守護只當後備）；結束一律刪
 暫存分支。
 
 推送從 merge 的載具 clone 發出（clone 不繼承主樹本機設定 `core.hooksPath`——候選全套剛在同一個
@@ -41,6 +43,11 @@ _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _TOOLS = Path(__file__).resolve().parents[2]
 VERDICT_PREFIX = "CI_WAIT_VERDICT="
 CAPACITY_REASONS = ("cloud_capacity_exhausted",)
+#: 必填輸入的 workflow 派發時要帶的值（其餘用該檔的預設）。
+DISPATCH_INPUTS = {"ci-red-relay.yml": ("wait_sec=60",)}
+#: 剛推的分支 GitHub 可能還查不到 ref：派發失敗隔幾秒再試，共試幾次。
+DISPATCH_TRIES, DISPATCH_GAP_SEC = 3, 20
+PUSH_TIMEOUT = 600
 
 
 @dataclass(frozen=True)
@@ -133,10 +140,18 @@ def _workflow_docs(root: Path) -> dict[str, dict]:
     return docs
 
 
+def _on(doc: dict) -> object:
+    return doc["on"] if "on" in doc else doc.get(True)
+
+
+def dispatchable(doc: dict) -> bool:
+    on = _on(doc)
+    return on == "workflow_dispatch" or (isinstance(on, list | dict) and "workflow_dispatch" in on)
+
+
 def push_branches(doc: dict) -> list[str] | None:
     """`on.push.branches`；無 push 觸發回 None，無 branches 篩選回 `[]`（＝所有分支）。"""
-    on = doc["on"] if "on" in doc else doc.get(True)
-    has, cfg = cimap._push_cfg(on)
+    has, cfg = cimap._push_cfg(_on(doc))
     if not has:
         return None
     raw = cfg.get("branches")
@@ -159,7 +174,41 @@ def preflight_workflows(root: Path, files: list[str]) -> tuple[list[str], list[s
     return names, blind
 
 
+def fix_plan(root: Path, must: Iterable[str],
+             pushed: Iterable[str]) -> tuple[list[str], list[str], list[str]]:
+    """修紅要跑到的 workflow：`(要等的 name:, 要另外派的檔名, 跑不到的原因)`。`must` 每項是
+    `<檔>[@dispatch]`；`pushed`＝推送就會觸發的 `name:`，已涵蓋的不重派。"""
+    docs = _workflow_docs(root)
+    names, send, why = [], [], []
+    for item in must:
+        file, _at, mark = item.partition("@")
+        doc = docs.get(file.removesuffix(".yml"))
+        if doc is None:
+            why.append(f"{file} 不在候選樹裡：紅掉的 job 沒有地方可以跑綠")
+            continue
+        name = str(doc.get("name") or file.removesuffix(".yml"))
+        names.append(name)
+        if name in pushed and not mark:
+            continue
+        if dispatchable(doc):
+            send.append(file)
+        else:
+            why.append(f"{file} 沒有 workflow_dispatch：預跑分支上叫不動它")
+    return names, send, why
+
+
 # ---------------------------------------------------------------- 外部動作（可注入）
+def _dispatch(main: Path, file: str, branch: str) -> tuple[int, str]:
+    argv = ["gh", "workflow", "run", file, "--ref", branch]
+    argv += [a for pair in DISPATCH_INPUTS.get(file, ()) for a in ("-f", pair)]
+    try:
+        p = subprocess.run(argv, cwd=main, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=120, creationflags=_NOWIN, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 127, str(exc)
+    return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
+
+
 def _git(cwd: Path, *args: str, timeout: int = 600) -> tuple[int, str]:
     try:
         p = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
@@ -206,6 +255,7 @@ class Backend:
     """外部動作縫；預設＝真 git／真 `tools/ci_wait.py`。測試換成假的，絕不碰真 GitHub。"""
 
     git: Callable[..., tuple[int, str]] = _git
+    dispatch: Callable[[Path, str, str], tuple[int, str]] = _dispatch
     ci_wait: Callable[[Path, list[str], Callable[[str], object]], CiResult] = _ci_wait
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
@@ -252,9 +302,24 @@ def _settle(sha: str, names: list[str], main: Path, be: Backend,
         res = nxt
 
 
+def _send(files: list[str], branch: str, main: Path, be: Backend) -> str:
+    """逐支派發；回失敗原因（空＝都派出去了）。"""
+    for file in files:
+        for left in range(DISPATCH_TRIES - 1, -1, -1):
+            rc, out = be.dispatch(main, file, branch)
+            if rc == 0:
+                break
+            if not left:
+                return f"{file}：{out[-300:]}"
+            be.sleep(DISPATCH_GAP_SEC)
+    return ""
+
+
 def run(clone: Path, head: str, new_tip: str, *, main: Path, backend: Backend | None = None,
-        emit: Callable[[str], object] = print) -> PreflightResult:
-    """merge 步驟 5.7：`(clone, head, new_tip)` 與 Linux 腿同簽名（CLI 以 partial 綁 `main`）。"""
+        emit: Callable[[str], object] = print, must: tuple[str, ...] = (),
+        push_timeout: int = PUSH_TIMEOUT) -> PreflightResult:
+    """merge 步驟 5.7：`(clone, head, new_tip)` 與 Linux 腿同簽名（CLI 以 partial 綁 `main`）。
+    `must`＝修紅宣告要驗的 workflow（`redgate.fix_targets`）；非空時不論有沒有觸及結構面都預跑。"""
     be = backend or Backend()
     rc, out = be.git(clone, "-c", "core.quotepath=false", "diff", "--name-only", "--no-renames",
                      head, new_tip)
@@ -262,13 +327,20 @@ def run(clone: Path, head: str, new_tip: str, *, main: Path, backend: Backend | 
         return PreflightResult("error", "ci_preflight_diff_failed", detail=[out[-300:]])
     files = [f for f in out.splitlines() if f.strip()]
     hits = surface_hits(files, lambda p: be.git(clone, "diff", "-U0", head, new_tip, "--", p)[1])
-    if not hits:
+    if not hits and not must:
         return PreflightResult("skip", "no_ci_structure_change")
     try:
         names, blind = preflight_workflows(clone, files)
+        extra, send, why = fix_plan(clone, must, [n for n in names if n not in blind])
     except Exception as exc:  # noqa: BLE001 — workflow 讀不到＝不猜，擋
         return PreflightResult("error", "workflow_unreadable", detail=[repr(exc)[:300]])
-    if blind:
+    if why:
+        return PreflightResult("error", "fix_workflow_unreachable", workflows=tuple(extra),
+                               detail=why)
+    if not hits:  # 只為修紅而跑：不聽預跑分支的那幾支由 `send` 派，其餘不擋
+        names, blind = [n for n in names if n not in blind], []
+    names = list(dict.fromkeys([*names, *extra]))
+    if blind := [n for n in blind if n not in extra]:
         why = [f"{n} 的 on.push.branches 未含 {BRANCH_GLOB}" for n in blind]
         return PreflightResult("error", "workflow_not_preflightable", workflows=tuple(names),
                                detail=why)
@@ -278,19 +350,22 @@ def run(clone: Path, head: str, new_tip: str, *, main: Path, backend: Backend | 
     rc, url = be.git(main, "remote", "get-url", "origin")
     if rc != 0 or not url:
         return PreflightResult("error", "no_origin", branch, tuple(names), [url[-300:]])
-    # 推送前讓出 macOS 機器（排隊中的舊紅重跑）；讀不到不取消任何東西，也不擋預跑
-    be.ci_wait(main, ["--board-yield"], emit)
-    rc, out = be.git(clone, "push", url, f"{new_tip}:refs/heads/{branch}")
+    rc, out = be.git(clone, "push", url, f"{new_tip}:refs/heads/{branch}", timeout=push_timeout)
     if rc != 0:
         return PreflightResult("error", "ci_preflight_push_failed", branch, tuple(names),
                                [out[-300:]])
     try:
         be.git(main, "fetch", "-q", str(clone), new_tip)  # ci_wait 在主樹解 SHA
-        emit(f"[ci-preflight] {branch} 觸及 CI 結構面：{', '.join(hits)}；等 {', '.join(names)}")
-        state, reason, res = _settle(new_tip, names, main, be, emit)
+        because = f"觸及 CI 結構面：{', '.join(hits)}" if hits else "修紅的提交要先轉綠"
+        emit(f"[ci-preflight] {branch} {because}；等 {', '.join(names)}"
+             + (f"（另派 {', '.join(send)}）" if send else ""))
+        if why := _send(send, branch, main, be):
+            state, reason, res = "error", "ci_preflight_dispatch_failed", CiResult(3)
+        else:
+            state, reason, res = _settle(new_tip, names, main, be, emit)
     finally:
         be.git(clone, "push", url, "--delete", f"refs/heads/{branch}")
         # 暫存分支上的非綠 run：歸缺陷群、不刪（刪除須掌舵者開政策，REQ-AP-CI-45）。失敗留在看板
         be.ci_wait(main, ["--board-retire", branch], emit)
-    detail = [] if state == "green" else _detail(res)
+    detail = [] if state == "green" else [why] if why else _detail(res)
     return PreflightResult(state, "" if state == "green" else reason, branch, tuple(names), detail)

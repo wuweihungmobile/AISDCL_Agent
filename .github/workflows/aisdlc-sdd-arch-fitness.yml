@@ -110,7 +110,8 @@ jobs:
 
   nightly-strict:
     name: architecture fitness (strict gate)
-    if: github.event_name == 'schedule'
+    # 手動也跑：修紅的提交要能在預跑分支上證明這支 job 已轉綠（`gh workflow run --ref`；AC-CI-54g）
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # R40 起：本 job 不再 commit/push 回 main（TREND.yaml 已 git-ignore），故先前

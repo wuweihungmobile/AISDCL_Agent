@@ -136,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         ci_ctx=cifail.CiContext(branch=args.branch),
         emit=print,
         no_wait=args.no_wait,
+        preflight_fn=cipreflight.run,
     )
     print(line)
     return outcome.push_exit_code(verdict, line)

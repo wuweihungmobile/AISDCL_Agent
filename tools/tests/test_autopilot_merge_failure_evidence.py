@@ -17,7 +17,7 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
-from test_autopilot_merge import World, _git, _write  # noqa: E402
+from test_autopilot_merge import World, _git, _write, setUpModule  # noqa: E402, F401
 
 from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import failure_evidence as fe  # noqa: E402

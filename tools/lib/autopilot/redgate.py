@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -15,6 +16,8 @@ from pathlib import Path
 PASS, BLOCKED, UNKNOWN = 0, 1, 3
 CLI = Path(__file__).resolve().parents[2] / "ci_wait.py"
 TIMEOUT_SECONDS = 600
+#: 守衛印的「修紅宣告要驗哪幾支 workflow」（`gate.fix_workflows`）；`@dispatch`＝推送觸發不到那支 job。
+_FIX_LINE = re.compile(r"^CI_FIX_WORKFLOWS=(\S+)$")
 
 
 def ask(at: str, root: Path, tip: str, emit: Callable[[str], object], *, base: str = "",
@@ -35,3 +38,31 @@ def ask(at: str, root: Path, tip: str, emit: Callable[[str], object], *, base: s
     for line in (got.stdout + got.stderr).splitlines():
         emit(line)
     return got.returncode if got.returncode in (PASS, BLOCKED) else UNKNOWN
+
+
+def fix_targets(said: list[str]) -> tuple[str, ...]:
+    """候選帶 `CI-Fix` 時預跑必須跑到的 `<workflow 檔>[@dispatch]`；沒有回空。"""
+    hits = [m.group(1) for s in said if (m := _FIX_LINE.match(s))]
+    return tuple(x for x in hits[-1].split(",") if x) if hits else ()
+
+
+def merge_opening(main: Path, tip: str, base: str) -> tuple[list[str], dict[str, tuple[str, ...]]]:
+    """合入開頭：`(擋下的說明, 給預跑的參數)`。判不出不在這裡擋（全套照跑，停在 ff 前）。"""
+    said: list[str] = []
+    if ask("merge", main, tip, said.append, base=base, claim_only=True) == BLOCKED:
+        return said or ["非綠守衛擋下"], {}
+    must = fix_targets(said)
+    return [], {"must": must} if must else {}
+
+
+def merge_final(main: Path, tip: str, base: str, clone: Path) -> tuple[int, list[str]]:
+    """ff 之前：`(rc, 說明)`；非 0（含判不出）一律不准 ff。"""
+    said: list[str] = []
+    return ask("merge", main, tip, said.append, base=base, tree=clone), said
+
+
+def push_fix_targets(main: Path, tip: str) -> tuple[str, ...]:
+    """推送被擋時：候選帶的 `CI-Fix` 若對得上擋著的群，回預跑要跑到的 workflow；對不上回空。"""
+    said: list[str] = []
+    ok = ask("push", main, tip, said.append, claim_only=True) == PASS
+    return fix_targets(said) if ok else ()
