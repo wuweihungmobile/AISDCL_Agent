@@ -846,6 +846,44 @@ class RealReaderTests(_Fence):
         self.assertFalse(watch.ended_turn(SID, "a1", base))
         self.assertFalse(watch.ended_turn(SID, "nope", base))
 
+    def _overrun_after(self, lines: list[dict]) -> str:
+        """代理檔寫入 `lines` 後跑一輪 watch（wall 120 分、現在＝T0），回輸出。"""
+        path = self._agent_file(lines)
+        out = io.StringIO()
+        clock = _Clock()
+        watch.run(SID, watch.Cfg(keepwarm_min=1), now_fn=clock.now, sleep_fn=clock.sleep,
+                  roster_fn=lambda: [_agent(last=T0, started=T0 - 300 * MIN)], out=out, pid=4242,
+                  end_turn_fn=lambda _a: True, quota_fn=lambda: False, anchor_fn=lambda: None,
+                  budget=_Budget(), projects_dir=str(path.parents[2]),
+                  read_quota=lambda _now: None, refresh=_no_refresh)
+        return out.getvalue()
+
+    def test_overrun_counts_from_the_latest_resume_of_a_stopped_agent(self) -> None:
+        """OI-20261223-010。WHY：額度停工三小時後以 SendMessage 續跑的代理，工時若含暫停時間，
+        每次重掛 watch 都立刻 overrun。續跑記錄＝`type=user` 且 `origin.kind=coordinator`；其後的
+        逐字稿再長（超過尾端 256 KB）也要找得到。"""
+        def resume(at: float) -> dict:
+            return {"type": "user", "isMeta": True, "origin": {"kind": "coordinator"},
+                    "timestamp": _iso(at), "message": {"role": "user", "content": "續跑"}}
+        filler = {"type": "assistant", "timestamp": _iso(T0), "message": {"content": "x" * 300_000}}
+        out = self._overrun_after([resume(T0 - 200 * MIN), resume(T0 - 10 * MIN), filler])
+        self.assertNotEqual(_event(out), "overrun", out)
+
+    def test_overrun_still_fires_past_the_wall_since_the_resume(self) -> None:
+        """續跑後自己又跑超過牆鐘＝照舊 overrun，明細寫自續跑起的分鐘數。"""
+        out = self._overrun_after([{"type": "user", "origin": {"kind": "coordinator"},
+                                    "timestamp": _iso(T0 - 130 * MIN)}])
+        self.assertEqual(_event(out), "overrun", out)
+        self.assertIn("已跑 130.0 分（自最近一次續跑起）", out)
+
+    def test_a_correction_queued_to_a_working_agent_does_not_reset_the_clock(self) -> None:
+        """執行中插話是 `attachment/queued_command`，代理沒停過 ⇒ 不得把工時歸零。"""
+        out = self._overrun_after([{"type": "attachment", "timestamp": _iso(T0 - 5 * MIN),
+                                    "attachment": {"type": "queued_command",
+                                                   "origin": {"kind": "coordinator"}}}])
+        self.assertEqual(_event(out), "overrun", out)
+        self.assertIn("已跑 300.0 分", out)
+
     def _seed_low_quota(self, pct: float) -> None:
         """隔離額度快取先種一份新鮮讀數：空目錄會讓子行程的 `pace_state` 拿真憑證量真額度
         （2026-11-17 nightly 短窗過門檻 ⇒ quota）。"""

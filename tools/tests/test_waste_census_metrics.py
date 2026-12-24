@@ -383,6 +383,18 @@ class ResumeMetricsTest(_Base):
         self.assertEqual(with_cred["m_r4"], {"stop_block": 3, "stops_without_credential": 0})
         self.assertEqual(without["m_r4"], {"stop_block": 3, "stops_without_credential": 1})
 
+    def test_a_gap_that_resumed_itself_before_reset_needs_no_credential(self) -> None:
+        """OI-20261209-015（2026-12-23 00:50 實例：掛著 watch 等代理，重置前自己被完成通知叫醒）。
+        WHY：M-R4 量「停工後沒有載具可以叫醒」；重置前就自己接著做＝載具存在。重置前由真人叫醒、
+        或重置後才接著做，仍算無憑證停點。"""
+        burn = [_burn()]  # 短窗 reset＝_INC_RESET 20:00Z
+        early = "2026-11-15T19:50:00Z"
+        for wake, bare in (([_a(early)], 0), ([_u(early, "繼續"), _a(early)], 1),
+                           ([_a("2026-11-15T20:10:00Z")], 1)):
+            with self.subTest(first=wake[0]["type"], at=wake[0]["timestamp"]):
+                got, stops, _un = self._metrics([_a(_INC_LAST), *wake], burn)
+                self.assertEqual((len(stops), got["m_r4"]["stops_without_credential"]), (1, bare))
+
     def test_at_c1_park_trace_stop_below_prepare_threshold_is_counted(self) -> None:
         """resume.py：f2260ce7 形態——五小時窗只有 84%（< 準備門檻 85，park 走 --why 路徑）、間隔起點
         附近有 park_armed ⇒ 仍計為停點（reset 取 fire_at）；沒有痕跡的同樣 84% 閒置不計。

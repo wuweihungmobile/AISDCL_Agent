@@ -29,6 +29,7 @@ from . import (
     procstop,
     qw_plan,
     roster,
+    rosterscan,
     switch,
     watch_rent,
     watch_wake,
@@ -215,12 +216,14 @@ def decide(agents: list[dict], now: float, started_at: float, cfg: Cfg, quota_hi
         found["stall"] = f"最後一筆記錄距今 ≥ {cfg.stall_min:g} 分：\n{rows}"
     late = []
     for a in agents:
-        began = _epoch(a.get("started_at"))
+        began = a.get("resumed_at") or _epoch(a.get("started_at"))  # 暫停時間不算工時
         if began is not None and now - began >= cfg.wall_min * 60:
             late.append((a, (now - began) / 60))
     if late:
-        rows = "\n".join(f"  - {_label(a)}｜已跑 {m:.1f} 分" for a, m in late)
-        found["overrun"] = f"自啟動起已 ≥ {cfg.wall_min:g} 分仍未交卷：\n{rows}"
+        rows = "\n".join(
+            f"  - {_label(a)}｜已跑 {m:.1f} 分"
+            + ("（自最近一次續跑起）" if a.get("resumed_at") else "") for a, m in late)
+        found["overrun"] = f"自啟動（或最近一次續跑）起已 ≥ {cfg.wall_min:g} 分仍未交卷：\n{rows}"
     if (rent_detail := rent_found(agents, cfg)) is not None:
         found["rent"] = rent_detail
     ref = started_at if kw_anchor is None else kw_anchor
@@ -374,6 +377,10 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
                 last = _epoch(a.get("last_at"))
                 if last is not None and now - last >= cfg.stall_min * 60:
                     a["end_turn"] = bool(end_turn_fn(a))
+                began = _epoch(a.get("started_at"))  # 只對看似超時者讀全檔找續跑點
+                if began is not None and now - began >= cfg.wall_min * 60:
+                    a["resumed_at"] = rosterscan.resumed_at(
+                        roster._agent_path(sid, str(a.get("id")), projects_dir))
             hit, anchor = quota_fn(), anchor_fn()
             state["anchor"] = anchor
             if not holding and holder.acquire(sid, pid):
@@ -425,7 +432,8 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
                 how = DISPOSAL[event]
                 if event == "quota":
                     how = watch_wake.quota_disposal(band) or how
-                print(f"處置：{how}", file=out)
+                note = f"；{state['resume_note']}" if event == "resume" else ""
+                print(f"處置：{how}{note}", file=out)
                 out.write(cutvoice.watch_text(agents, sid, transcript(), projects_dir))  # CTL-20
                 out.write(watch_wake.due_suffix(sid, event, pend, agents))  # 待換逾期字尾
                 switch.trace(EV_WATCH_VERDICT, sid=sid, verdict=event, agents=len(agents), **extra)

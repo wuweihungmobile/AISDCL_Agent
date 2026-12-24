@@ -161,6 +161,16 @@ class _Base(unittest.TestCase):
             pkg.with_suffix(".ack").write_text("acked x sid=other-sid", encoding="utf-8")
         return pkg
 
+    def arm_park(self, pkg: Path) -> None:
+        """掛一張 armed 的 park 備援標記，指向 `pkg`。"""
+        now = datetime.now(UTC)
+        marker = {"schema": park.SCHEMA, "sid": SID, "route": park.ROUTE_DONE,
+                  "status": "armed", "parked_at": now.isoformat(),
+                  "valid_until": (now + timedelta(hours=9)).isoformat(),
+                  "why": "測試：備援掛著，還有剩餘工作", "jobs": [], "pkg": str(pkg),
+                  **qw_schema.marker_extra(T0 + 100 * MIN, "reset", T0 + 110 * MIN, False, None)}
+        self.assertTrue(park.write_marker(marker)[0])
+
 
 def _verdict(out: str) -> str:
     return out.strip().splitlines()[-1]
@@ -276,14 +286,7 @@ class ResumeTest(_Base):
         if not sealed:
             seal.sealed_path(pkg).unlink()
         if parked:
-            now = datetime.now(UTC)
-            marker = {"schema": park.SCHEMA, "sid": SID, "route": park.ROUTE_DONE,
-                      "status": "armed", "parked_at": now.isoformat(),
-                      "valid_until": (now + timedelta(hours=9)).isoformat(),
-                      "why": "測試：備援掛著，還有剩餘工作", "jobs": [], "pkg": str(pkg),
-                      **qw_schema.marker_extra(T0 + 100 * MIN, "reset", T0 + 110 * MIN,
-                                               False, None)}
-            self.assertTrue(park.write_marker(marker)[0])
+            self.arm_park(pkg)
         self.write(_asst(T0))
         _rc, out = self.run_kw(_Clock(T0 + 1 * MIN), _const(99.5, T0 + 100 * MIN))
         self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
@@ -706,6 +709,17 @@ class WatchCarrierTest(_Base):
         self.assertEqual(out.strip().splitlines()[-1].split()[0], "WATCH_VERDICT=keepwarm")
         self.assertEqual(w_clock.t, kw_clock.t)
 
+    def test_watch_resume_that_cannot_record_says_the_backup_is_still_armed(self) -> None:
+        """OI-20261224-006。WHY：watch 的 resume 路沒記成續跑時，主控若照做就與到點的備援同時動
+        同一棵工作樹；必須講明備援仍在並給撤備援指令。"""
+        self._transcript()
+        self.arm_park(self.package(acked=False))
+        with mock.patch.object(seal, "mark_resumed", return_value=False):
+            _rc, out = self._watch(_Clock(T0 + 1 * MIN), _const(99.5, T0 + 100 * MIN))
+        self.assertEqual(out.strip().splitlines()[-1].split()[0], "WATCH_VERDICT=resume")
+        self.assertIn("park 備援仍在", out)
+        self.assertIn("park --cancel", out)
+
     def test_watch_resume_at_target_and_wall_is_silent(self) -> None:
         """REQ-QW-18／29。WHY：單跳到目標時 watch 判 `resume`（主控該接著做事）；牆中 watch 不判任何
         事件、不記保溫帳，只寫心跳（牆內叫醒＝429）。"""
@@ -716,6 +730,7 @@ class WatchCarrierTest(_Base):
         self.assertEqual(out.strip().splitlines()[-1].split()[0], "WATCH_VERDICT=resume")
         self.assertIn(keepwarm.DISPOSAL["resume"], out)
         self.assertAlmostEqual(clock.t, reset + SKEW, delta=60)
+        self.assertIn("沒有記任何交接包為續跑", out)  # OI-20261224-006：與 keepwarm 同一句實話
         # 牆中：整段時間都在牆內 ⇒ 到 reset＋s 之前沒有任何事件
         wall = _Quota(lambda t: (100, T0 + 200 * MIN) if t < T0 + 200 * MIN
                       else (20, T0 + 500 * MIN))

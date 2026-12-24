@@ -106,11 +106,18 @@ def _quantiles(values: list[float]) -> dict:
             "p90": p90, "values": [round(v, 1) for v in ordered]}
 
 
+def _resumed_itself(stop: dict, recs: list[dict]) -> bool:
+    """重置前就由非真人的記錄接著做 ⇒ 叫醒載具存在（背景通知、watch 等），不是無憑證停工。"""
+    if stop["reset"] is None or stop["next"] >= stop["reset"]:
+        return False
+    return next(r for r in recs if r["ts"] == stop["next"])["kind"] != "human"
+
+
 def metrics(stops: list[dict], records: list[dict], traces: list[dict]) -> dict:
     """M-R1：stop.reset → 之後第一筆 assistant（分鐘；reset 落在間隔內者才計）；M-R2：reset 後第一筆
     對話記錄為真人提示（非機器前綴）；M-R3：該記錄之後第一個帶 usage 的 assistant 的
     cache_creation tokens 與 pp；M-R4：park_stop_block 件數與無憑證停點（前後 TRACE_NEAR_S 內
-    無 park_armed／park_done）。"""
+    無 park_armed／park_done，且不是重置前自己接著做）。"""
     recs = sorted(records, key=lambda r: r["ts"])
     waits, by_human, rewrite = [], 0, 0
     for stop in stops:
@@ -127,7 +134,8 @@ def metrics(stops: list[dict], records: list[dict], traces: list[dict]) -> dict:
                    None)
         rewrite += int(hit["cc"]) if hit else 0
     anchors = trace_anchors(traces)
-    bare = [s for s in stops if _trace_hit(s["start"], anchors) is None]
+    bare = [s for s in stops if _trace_hit(s["start"], anchors) is None
+            and not _resumed_itself(s, recs)]
     return {"stops": len(stops), "m_r1": _quantiles(waits), "m_r2": by_human,
             "m_r3": {"tokens": rewrite, "pp": round(rewrite * COEF_WRITE_PP, 1)},
             "m_r4": {"stop_block": sum(1 for t in traces if t.get("event") == "park_stop_block"),

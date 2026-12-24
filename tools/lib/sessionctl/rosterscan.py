@@ -1,4 +1,5 @@
-"""名冊的兩個「持久小狀態」：killed 通知的增量全掃（DEF-01）與殘局退役帳（REQ-WP-43）。
+"""名冊的兩個「持久小狀態」：killed 通知的增量全掃（DEF-01）與殘局退役帳（REQ-WP-43）；另附
+代理逐字稿的續跑點讀取（`resumed_at`）。
 
 DES §7。判準與讀寫住這裡、`roster.py` 只呼叫（roster 的 LOC 已貼天花板）。
 · killed 增量掃：擁有者主逐字稿動輒數十 MB，被 TaskStop 的代理其 `<status>killed</status>` 通知
@@ -17,6 +18,8 @@ from datetime import datetime
 from pathlib import Path
 
 import endurance_env
+
+from . import procstop
 
 _KILLED_RE = re.compile(r"<task-id>([A-Za-z0-9_-]{1,80})</task-id>.{0,600}?<status>killed</status>",
                         re.DOTALL)
@@ -104,6 +107,29 @@ def killed_ids(main: Path | None, owner: str) -> set[str]:
     except OSError:
         pass  # 快取寫不進去只是下次多讀一點，不影響結果
     return ids
+
+
+def resumed_at(path: Path | None) -> float | None:
+    """停住的代理最近一次被 SendMessage 續跑的時刻（`type=user` ∧ `origin.kind=coordinator`）；
+    執行中插話是 `attachment/queued_command`，不算。續跑記錄可能早被擠出尾端，故讀全檔。"""
+    try:
+        lines = path.read_bytes().splitlines() if path is not None else []
+    except OSError:
+        return None
+    best = None
+    for line in lines:
+        if b'"coordinator"' not in line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        origin = rec.get("origin") if isinstance(rec, dict) else None
+        if rec.get("type") == "user" and isinstance(origin, dict) \
+                and origin.get("kind") == "coordinator":
+            at = procstop.parse_iso(rec.get("timestamp"))
+            best = at if best is None or (at is not None and at > best) else best
+    return best
 
 
 def retired_ids() -> set[str]:

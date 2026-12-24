@@ -210,7 +210,8 @@ class WakeCtl:
             ctx, tx = int(state.get("ctx") or 0), self.transcript_fn()
             model = roster._scan(Path(tx), False).get("model") if tx is not None else None
             kw_ledger.clear(self.sid, tx, ctx, keepwarm.n_star(ctx, model))
-            kw_run.mark_resumed_if_owner(self.sid, self.env)
+            resumed = kw_run.mark_resumed_if_owner(self.sid, self.env)
+            state["resume_note"] = kw_run.resume_note(self.sid, self.env, resumed)
             return event
         if event != "keepwarm":
             return event
