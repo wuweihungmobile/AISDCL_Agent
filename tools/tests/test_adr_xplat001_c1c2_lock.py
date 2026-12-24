@@ -628,7 +628,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p7_fixtures.py": 494,
     "_temp_scope.py": 25,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 11087,
+    "test_adr_xplat001_c1c2_lock.py": 11096,
     "test_apply_lock.py": 465,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -651,7 +651,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_check_defect_log_crossref.py": 3955,
     "test_check_gha_action_versions.py": 295,
     "test_check_hooks_liveness.py": 3841,
-    "test_check_pending_handoff.py": 494,
+    "test_check_pending_handoff.py": 499,
     "test_check_pytest_baseline_sites.py": 315,
     "test_check_script_parity.py": 2007,
     "test_check_wrapper_thinness.py": 1153,
@@ -856,7 +856,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_suite_lock_oi017.py": 294,
     "test_suite_shard.py": 938,
     "test_system_file_guard.py": 559,
-    "test_temp_roots.py": 373,
+    "test_temp_roots.py": 370,
     "test_tlc_runner_timeout.py": 315,
     "test_tools_lib_package_import_boundary.py": 245,
     "test_wake_chain_halt_r278.py": 1275,
@@ -4202,7 +4202,7 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "第一百九十二列（OI-20261209-006、OI-20261225-004）："
      "看板自己的守護與接力不蓋掉、不擠掉真 CI的回歸鎖，加本檔自身漂移，"
      "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
-    ("R214", 222424, 225365, +2941,  # round-label-ok redgaterepin193
+    ("R214", 222424, 225376, +2952,  # round-label-ok redgaterepin193
      "[非淨減法輪][回歸鎖軌已滿，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的R214 名冊列承接] "
      "第一百九十三列（OI-20261209-006、OI-20261224-013）："
      "非綠守衛（每筆非綠都要有附證據的理由，否則擋合入、推送、收工）的回歸鎖，加本檔自身漂移，"
@@ -4308,7 +4308,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (96853, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (96864, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4524,7 +4524,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "獨立 QA 兩輪（s11-qa-batch3 同意合入、"
         "s15-qa-batch3-full 對這三筆無 P1／P2），指出的存活突變已補斷言並實打轉紅；"
         "主控依凍結常態規則准許重釘。"
-        "第一百九十三列（redgaterepin193）+2941＝96853。"
+        "第一百九十三列（redgaterepin193）+2952＝96864。"
         "獨立 QA 退件（s9-qa-red-gate）後逐項修復："
         "s10-red-gate-fixes、s16-guard-flags、s17-guard-tests；"
         "合入前終審見 s19-qa-guard-final，PASS 才合入；"
@@ -5605,7 +5605,7 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 _REPIN_LOG_FROZEN_PREFIX_LEN = 540
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "4debc9896f846c27501a2db146e55316281858486b5efb104b0ac11ffe36c053")
+    "a4f0164df3aed54237fba91feba233485f4ef9741f4b9dca0eadde38357dc2ba")
 
 
 def repin_log_history_digest(
@@ -5988,7 +5988,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "961c748c2d99", "0dfa0e4d1f04", "DEF-200-586"),  # round-label-ok boardb2ledger190
     ("R214", "0dfa0e4d1f04", "a13e386f069d", "DEF-200-586"),  # round-label-ok deliveryledger191
     ("R214", "a13e386f069d", "1b5152da7f42", "DEF-200-586"),  # round-label-ok boardselfledger192
-    ("R214", "1b5152da7f42", "4debc9896f84", "DEF-200-586"),  # round-label-ok redgateledger193
+    ("R214", "1b5152da7f42", "a4f0164df3ae", "DEF-200-586"),  # round-label-ok redgateledger193
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

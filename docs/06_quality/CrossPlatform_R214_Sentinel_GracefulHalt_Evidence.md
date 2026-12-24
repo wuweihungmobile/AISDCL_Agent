@@ -230,12 +230,12 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 ## 重釘第一百九十三列逐檔清單（OI-20261209-006、OI-20261224-013 非綠守衛（每筆非綠都要有附證據的理由，否則擋合入、推送、收工））
 
 - _platform_helpers.py 587→598
-- test_adr_xplat001_c1c2_lock.py 11071→11087
+- test_adr_xplat001_c1c2_lock.py 11071→11096
 - test_autopilot_cipreflight.py 169→229
 - test_autopilot_merge.py 2107→2259
 - test_autopilot_nightly_backfill.py 297→298
 - test_autopilot_push.py 717→782
-- test_check_pending_handoff.py 491→494
+- test_check_pending_handoff.py 491→499
 - test_ci_gate_xdist_allowlist.py 395→531
 - test_ci_hidden_red_lock.py 0→110
 - test_ciwait_actuate.py 664→651
@@ -255,8 +255,8 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_run_root_unittests.py 5630→5639
 - test_sessionctl_hooks.py 672→674
 - test_suite_lock_oi017.py 293→294
-- test_temp_roots.py 369→373
+- test_temp_roots.py 369→370
 - test_windowsapps_guard_cross_consistency.py 2162→2166
 - test_workflow_permission_concurrency_lock.py 1892→1893
 
-逐檔差合計 +2941；淨額 222424→225365，全額歸主軌，名冊 R214 列 93912→96853。
+逐檔差合計 +2952；淨額 222424→225376，全額歸主軌，名冊 R214 列 93912→96864。
