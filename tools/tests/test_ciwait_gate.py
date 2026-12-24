@@ -261,7 +261,9 @@ class TestEvaluate(unittest.TestCase):
         rc, said = self.ask(hub, tip)
         self.assertEqual(rc, 1, "只有宣告、job 還沒在候選上綠")
         self.assertTrue(any("還沒有綠的：unit" in s for s in said), said)
-        self.assertEqual(self.ask(hub, tip, need_green=False)[0], 0, "合入開頭只看宣告")
+        rc, said = self.ask(hub, tip, need_green=False)
+        self.assertEqual(rc, 0, "合入開頭只看宣告")
+        self.assertIn("CI_FIX_WORKFLOWS=root-infra-ci.yml", said, "預跑要跑到哪幾支要講出來")
         hub.tip_rows, hub.jobs = [run_row(9, tip)], {9: [{"id": 1, "name": "unit",
                                                           "conclusion": "failure"}]}
         self.assertEqual(self.ask(hub, tip)[0], 1, "候選上那支 job 也紅")

@@ -312,6 +312,8 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
                 notes.append(f"CI-Fix #{issue} 不成立：{why}")
             else:
                 proven.append(issue)
+        if proven and not need_green:  # 給合入管線讀：預跑至少要跑到這幾支，ff 前才驗得到 job 綠
+            notes.append(f"CI_FIX_WORKFLOWS={','.join(fix_workflows(board, tuple(proven)))}")
         return replace(judge(live, board, now, fixing=tuple(proven), at=at), notes=tuple(notes))
     except ReadError as exc:
         return Verdict(UNKNOWN, at, reason=f"讀不到 GitHub：{' '.join(str(exc).split())[:200]}")

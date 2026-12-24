@@ -747,7 +747,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 
 - 不在表內＝沒有理由。寬限 2 小時（看板第一次看到起算；沒入板的自該次執行結束起算），首次匯入的歷史項 72 小時、逐筆算不整批豁免；過後不論狀態與負責者（已立單、修失敗、等核准）一律擋。建立滿 30 天的只計數。
 - **原測試真的跑過**（`proof.py`）：綠 log 直接寫它通過；或 log 講得出它的模組跑完 rc 0、skip 清單沒有它，且原始碼在綠提交上還有它；pytest 另要求 skip 筆數與列名相符。看不出來時：`fixed` 照收但計入末行 `unproven=`；`rooted` 一律拒絕並寫明缺什麼。出路：`--proof '<SHA> run=<看得到它的 main 綠 run>'`、`test=<修復提交裡改到的替代測試>`；紅的 log 抽不到測試名時 `step=<看板記下的失敗步驟>`；或以 `CI-Fix` 提交讓同 job 在 main 真的轉綠。
-- **修紅放行**：提交訊息獨立一行 `CI-Fix: #<缺陷群 Issue>`，該群確實擋著，且紅掉的 job 在候選提交上全綠（先推 `ci-preflight/*`）。多群紅時修好一群即可放行。合入開頭只驗宣告（`--claim-only`），ff 前驗 job。
+- **修紅放行**：提交訊息獨立一行 `CI-Fix: #<缺陷群 Issue>`，該群確實擋著，且紅掉的 job 在候選提交上全綠（先推 `ci-preflight/*`）。多群紅時修好一群即可放行。合入開頭只驗宣告（`--claim-only`），並印 `CI_FIX_WORKFLOWS=<workflow 檔,…>`＝預跑必須跑到的 workflow（不論變更有沒有命中它的 paths）；ff 前驗 job。
 - **四關**：合入（開頭與 ff 前）、推送（`pushgate.push` 與 pre-push，後者在慢層之前；只守 `refs/heads/main`，預跑分支不判）、收工（七）、雲端（`--red-gate cloud`；GitHub 端的必要狀態檢查待掌舵者決定）。編輯、提交、跑測試不受影響。
 - **修正卡在本機**（`localfacts.py`；只列名、不改判決）：main 有滿 2 小時沒推的提交、帶 `CI-Fix` 的分支合不進去、派修排程不在。
 - **藏在綠裡的紅**：job 層 `continue-on-error` 的 workflow 記在 `model.HIDDEN_WORKFLOWS`，守護逐支查 job，紅的以結論 `job_failure` 入板、整支重跑；還有沒查過的 ⇒ 判不出。步驟層 `continue-on-error` 與 `|| true` 連 job 結論都蓋掉，只准出現在 `test_ci_hidden_red_lock.py` 的具名清單。
