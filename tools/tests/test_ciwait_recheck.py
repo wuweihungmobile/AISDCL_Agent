@@ -470,5 +470,57 @@ class TestSameEventFamily(unittest.TestCase):
         self.assertTrue(items(hub)[1].backlog)
 
 
+class TestSurvivingMutants(unittest.TestCase):
+    """第二次 QA 存活的四個突變（T2／T3／E2／E3）。"""
+
+    def test_a_vanished_red_is_recorded_as_deleted_not_green(self):
+        hub = World(row(1, age_h=900), row(2, age_h=901),
+                    *(row(n, "success", age_h=n) for n in range(10, 50)))
+        go(hub)
+        hub.rows = hub.rows[1:]
+        hub.branches.add("x")
+        go(hub, now=at(1))
+        self.assertEqual([(r["id"], r["how"]) for r in B.load(hub).resolved], [(1, "deleted")])
+
+    def test_a_red_after_the_first_import_is_not_history(self):
+        hub = World(row(1, age_h=900))
+        go(hub)
+        hub.rows[:0] = [row(3, "success", age_h=-2), row(2, age_h=-1)]  # 之後又轉綠也不算歷史
+        go(hub, now=at(3))
+        self.assertFalse(items(hub)[2].backlog)
+
+    def test_one_green_job_of_two_red_ones_is_no_proof(self):
+        class TwoJobs(World):
+            def _rest(self, argv):
+                path = " ".join(argv)
+                if "/jobs?" in path:
+                    green_run = "/runs/2/" in path
+                    jobs = [{"id": n, "name": name, "status": "completed", "runner_name": "r",
+                             "conclusion": "success" if green_run and name == "a" else "failure",
+                             "steps": [{"name": "s", "conclusion": "failure"}]}
+                            for n, name in ((11, "a"), (12, "b"))]
+                    return 0, json.dumps({"total_count": 2, "jobs": jobs}), ""
+                return super()._rest(argv)
+
+        hub = TwoJobs(row(1, attempt=2, age_h=30), row(2, "success", age_h=1))
+        go(hub)
+        got = items(hub)[1]
+        self.assertEqual((got.state, got.evidence.fix), (State.FIXING, None), got.reason)
+
+    def test_a_vanished_commit_is_not_called_never_landed(self):
+        class NoCommit(World):
+            def _rest(self, argv):
+                if any(a.endswith("...main") for a in argv if "/compare/" in a):
+                    return 1, "", "gh: Not Found (HTTP 404)"
+                return super()._rest(argv)
+
+        hub = NoCommit(row(1, attempt=2, age_h=30, branch="ci-preflight/x"))
+        for k in (0, 1, 2):
+            go(hub, now=at(k))
+        got = items(hub)[1]
+        self.assertFalse(got.evidence.never_landed)
+        self.assertEqual(got.state, State.FIXING)
+
+
 if __name__ == "__main__":
     unittest.main()
