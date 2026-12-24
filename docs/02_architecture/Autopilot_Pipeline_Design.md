@@ -83,8 +83,8 @@ python tools/autopilot.py merge --branch <代理分支> [--base-at-dispatch <sha
 | 3 | 帳本檔（`docs/06_quality/AutoSDD_Defect_Log*.md`、外部阻塞帳、結構性長債帳）的變更自各提交剝離，集中成**尾端單一提交**（§4.3） | 剝離後某提交為空 ⇒ 丟棄該提交並記痕跡 |
 | 4 | 補連動鎖（只套工具算出、在既有上限內的值）：`--print-guard-lines` 建議值、`_TREE_FILE_FLOORS`、E501 存量、skip 普查、`MIN_TESTS`＋ONBOARDING 同步；`repin_growth_problems()` 非空 ⇒ 停 | `repin_blocked`（不改上限常數） |
 | 4.5 | **載具組裝與自證**（ADR-XPLAT-018 §2；回應 ADR-XPLAT-006 爭點 5）：①clone 根建 `.venv` 連結指向主樹 `.venv`（Windows＝directory junction，POSIX＝symlink；pre-push 的 `pick_repo_python` 只認 `$TOPLEVEL/.venv`，DEF-200-315）；②全套的環境一律設 `PYTHONPATH=<clone>/AutoClaude<sep><clone>/tools`（`os.pathsep`），讓 clone 的原始碼排在 editable `.pth` 之前；③自證：以 clone 的 `.venv` 直譯器、同一份環境，在 clone 根執行 `import autoclaude, lib.quota_policy` 並印 `__file__`，兩者都必須位於 clone 之下；④（v1.2，N-03；ADR-XPLAT-018 D5）依 `autopilot/carrier.py` 的 `CARRIER_LOCAL_STATE` 白名單處置機器本地狀態：`.dev_env_state.json` 複製並驗 clone 內存在且內容雜湊等於主樹；**`.env` 不進 clone**（v1.3，R-02；取代 v1.2 的同卷硬連結）——在 clone 的 `.git/` 寫標記 `autopilot-clone`，全套環境設 `AUTOSDD_LOCAL_ENV_FILE=<主樹>/.env`，env 鏈本機層的兩個讀者家（`quota_env_layers`、引擎 `config.py` 的 `_ENV_FILES`）在「變數有設＋標記存在＋讀預設 repo 根」時改從該路徑唯讀讀取；驗：clone 根無 `.env`、以 clone 直譯器印出兩個讀者家的本機層路徑皆解析到主樹 `.env`（規則全文 ADR-XPLAT-018 D5〈`.env` 路徑覆寫〉）；產物與快取不帶 | 任一不在 clone 之下 ⇒ `carrier_leak`（附兩個實際路徑），不跑全套；白名單項缺、雜湊不等、clone 根有 `.env`，或本機層路徑沒有解析到主樹 `.env` ⇒ `carrier_divergence`（附缺項），不跑全套 |
-| 4.7 | **基線**（v1.2，N-03；ADR-XPLAT-018 D5 第 2 點）：同一 clone、同一環境，在主樹本地 HEAD（未套代理提交）上跑一次步驟 5 的同款全套——clone 內 `git switch --detach <主樹 HEAD sha>` 跑、跑完 `git switch <拋棄式分支>` 切回（clone 工作樹乾淨，皆非鐵律五毀滅形態；同鍵命中快取時不切換）；以 `(主樹 HEAD sha, 白名單內容雜湊, 主樹 .venv 直譯器路徑)` 為鍵快取於 `~/.autosdd/autopilot/baseline.jsonl`，同鍵綠者重用 | 基線紅本身不中止：記下紅 leg 集合交步驟 5 判定 |
-| 5 | 跑 pre-push 同款全套：以合成 stdin（`refs/heads/main <新 sha> refs/heads/main <origin/main sha>`）在 clone 內直接呼叫 `<clone>/tools/git-hooks/pre-push`，環境同 4.5；經 `sessionctl runlong`／`waitfor` 分段等待（子代理快取壽命） | 與 4.7 基線對照：基線綠＋候選紅 ⇒ `red`（附失敗 leg 與末段 40 行）；候選紅 leg ⊆ 基線紅 leg ⇒ `carrier_divergence legs=<…>`（載具或主樹本身的問題，不算代理的；產修復任務書、不 ff）；候選多出基線沒有的紅 leg ⇒ `red`（只列多出者） |
+| 4.7 | **合入前快檢**（OI-20261209-006；`autopilot/precheck.py`；取代原「整套基線」步與其快取）：任何全套之前，在 clone 內跑①pre-push 快層（同一支 hook 的 `--fast-layer-only`，清單不抄第二份）②明列的掃描型模組 `SCAN_MODULES` ③本次變更的受影響測試（不截檔數），行程數取 `cpu_budget`，全部跑完一次列出；末行 `PRECHECK_VERDICT=ok\|red failed=<…> sec=<n>`。開發者端 `autopilot check` 同構（暫存 clone 先套自動重釘再跑，含未提交修改） | 紅 ⇒ 只在主樹 HEAD 重跑紅的那幾支判歸屬：本來就紅 ⇒ `carrier_divergence legs=precheck`，否則 `red legs=precheck`；都不跑全套 |
+| 5 | 跑 pre-push 同款全套：以合成 stdin（`refs/heads/main <新 sha> refs/heads/main <origin/main sha>`）在 clone 內直接呼叫 `<clone>/tools/git-hooks/pre-push`，環境同 4.5；經 `sessionctl runlong`／`waitfor` 分段等待（子代理快取壽命） | 紅才歸屬：由失敗明細取測試名 → 模組，切到主樹 HEAD **只重跑那幾支**；同名測試在主樹也紅 ⇒ `carrier_divergence legs=<模組>`（不 ff）；主樹綠或紅的是另一支 ⇒ `red`（其中主樹本來就紅者列 `main_red=`）；抽不到測試名（例：帳本淨額棘輪）一律 `red`，不猜。全套紅而快檢沒跑到的模組印 `precheck_miss=` |
 | 6 | 全綠 ⇒ 主樹 `git fetch <clone> <拋棄式分支>` 後 `git merge --ff-only FETCH_HEAD`；刪 clone 的 `.venv` **連結本身**（不得遞迴進目標；Windows 以 `os.rmdir` 刪 junction、POSIX 以 `os.unlink`，刪前驗 `is_junction()`／`is_symlink()`，驗不到即中止清理並記痕跡）；再刪 clone 目錄；代理 worktree `git worktree remove <路徑>`（**不帶 `--force`**）；`git branch -d <代理分支>` | `ff_refused`（主樹在步驟 0 後被動過） |
 | 7 | 末行 `MERGE_VERDICT=ok sha=<新 HEAD>` | — |
 
@@ -411,6 +411,8 @@ python tools/autopilot.py push [--dry-run]
 
 ### 20.2 REQ-AP-MG-03 補充：基線與候選同範圍 stdin、基線鍵含範圍指紋（WP-MERGE-E；缺陷號由主控合入時登記）
 
+> 2026-12-24（OI-20261209-006）：整套基線與其快取已刪除，本節與下列測試名為歷史紀錄；現行歸屬判定見 §3.2 步 4.7／5。
+
 - **缺口**：§3 步驟 4.7 的基線用 `refs/heads/main <head> refs/heads/main <origin>` 當 pre-push stdin。pre-push 只依 stdin 的 `<remote>..<local>` 差集決定觸發哪些 leg（不讀 HEAD）；本地 main＝origin/main 時差集為空、慢 leg 全不觸發、基線恆綠，載具造成的紅（`carrier_divergence` 本應攔下）被算成代理的 `red`。證據：WP-MERGE-D 報告〈已知設計缺口〉；座標 `tools/lib/autopilot/merge.py` 步驟 4.7。
 - **修法（消除成因）**：基線與候選共用同一份 `scope_stdin`（`<new_tip>` 對 `<origin>`），兩者只差檢出內容（基線 detach 在 `head`）；基線快取鍵末尾加 `carrier.scope_fingerprint`（因 `merge.py` 達護欄層 LOC 上限 400，基線判定兩函式與基線快取同住 `carrier.py`；`git diff --name-only --no-renames <origin> <new_tip>` 路徑集合的 sha256 前 16 碼，origin 全零或取不到＝`scope-unknown`），同一 head 換範圍＝觸發的 leg 集可能不同，不得共用別的範圍的綠。
 - **連動**：基線用候選範圍後，推送範圍帳本淨額棘輪（只取決於範圍差集）對基線同樣會紅；該行屬候選而非載具，`carrier.carrier_candidates` 將含「淨額棘輪」的紅行排除出 `base_red`，避免把真紅誤判成 `carrier_divergence`。
@@ -483,7 +485,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 1. 容量 job：`conclusion=cancelled ∧ steps=[] ∧ runner_name=="" ∧`（該 job 的 check-run annotations 任一則命中 `CAPACITY_PATTERNS`〔初值兩條：`not acquired by Runner`、`capacity constraints`，字樣表一處定義〕∨ §6 的 14.5～16 分窗）。
 2. 其餘非綠 job 必須全是**衍生失敗**：`--log-failed` 的問題行僅有以 `suite_shard.MISSING_SHARD_PREFIX` 開頭者；或 `conclusion=skipped`。
 3. 1 成立至少一支且 2 對其餘全成立 ⇒ `cloud-capacity`；任何一支 job 讀不到（gh 失敗）⇒ 不判容量（保守）。run 級 `conclusion=failure` 必須有人解釋：至少一支衍生失敗，或至少一則容量證據來自 failure 級 annotation（GitHub 會因 `not acquired by Runner` 直接把 run 判 failure，即使所有 job 都是 cancelled；實例 run 49592695319，OI-20261216-003）；只有 §6 時間窗證據者不吸收。
-4. 重跑：`gh run rerun <run> --failed`；同 SHA 合計 ≤ `QUEUE_RERUN_MAX`（與 §6 共用計數，痕跡讀回去重，`wait` 與 `once` 跨行程不重複燒額度）；痕跡 `ci_rerun {sha, run, attempt, job, rule: annotation|window}`。
+4. 重跑：`gh run rerun <run> --failed`；同 SHA 合計 ≤ `QUEUE_RERUN_MAX`（與 §6 共用計數，痕跡讀回去重，`wait` 與 `once` 跨行程不重複燒額度）；痕跡 `ci_rerun {sha, run, attempt, job, rule: annotation|window|external}`。重跑端另把「失敗 job 抽不到測試名且尾段命中 `classify.EXTERNAL`」視為外部因素，逐支 run 重跑（`external`），不因同 SHA 另有真紅而整包放棄。
 5. 重跑後 attempt 長時間 queued（本案 attempt 2 自 17:14 起排隊）⇒ `once` 回 pending，由 `ci_max_open_hours` 兜底，不另設重跑。
 
 ### 21.4 失效模式與「失效可偵測」
@@ -599,7 +601,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 | E-12 | §21.4〈結案旁路〉偵測物 | 「已結案但 W 在後代 SHA 仍紅」 | 普查探針無 git 祖先資訊，以 run 建立時間近似「後代」；錄製資料缺 `headBranch` 欄時視為目標分支；預設只對最多 `--max-classify` 個紅 SHA 抓 log 分類，其餘誠實計 `unknown`（不猜）——普查是量測、不接閘門，近似方向偏多報（WP-CIW 偏離 7、8） |
 | E-13 | §21.9 E2E-CI-1 載具 | 真 `autopilot push --branch` | realverify 案例在淺複本沙盒內呼叫同一個 `pushgate.push`（`remote_ref`＝一次性分支、`oi_root`＝沙盒帳），不經 `tools/autopilot.py` 指令列——WHY：指令列作用在主線工作樹與真 OIR 帳，會把整棵主線推到 `ci-e2e/*` 並把測試項寫進真帳；指令列 `--branch` 轉送與 rc 表由 `test_autopilot_push.py::PushCliContractTest` 鎖住，兩者走同一函式與同一 rc 表（`outcome.push_exit_code`） |
 | E-14 | §21.1 E2E 探針 workflow | — | `.github/workflows/ci-e2e-probe.yml` 的步驟名含「: 」（`===== FAIL: <名> =====`）未加引號，YAML 解析失敗、GitHub 會拒收整支 workflow——收尾以 `test_suite_shard.py` 的 workflow 解析抓到並加引號修掉（WP-AP 交卷時未經任何 YAML 解析器）；E2E-CI-1～3／8 因此在合入前根本無法觸發 |
-| E-15 | 檔頭 v1.5 版本註記（步驟 5 候選紅取證，`failure_evidence.py`） | 「把 `<clone>/tools/.last_failure_*.log` 複製」＝glob 收 clone 內全部失敗明細 | 基線全套與候選全套跑在**同一個 clone**（基線明細留到候選之後），glob 全收會把基線的失敗測試混進 `failed_tests`／`failed_count`：2026-12-09 合入第 4 次紅，末行 `failed_count=8`（候選實際 3 failures＋1 error），基線的 R81 系 4 支被當成候選紅，主控追錯方向。定案：`merge` 在候選全套開跑前以 `failure_evidence.failure_logs(clone)` 記下已存在的明細檔名，取證時這批照樣複製但檔名加 `baseline-` 前綴、不擷取測試名——`failed_tests`／`failed_count` 只代表候選，末行格式不變。鎖＝`test_autopilot_merge_failure_evidence.py::BaselineDetailIsNotCandidateTest`（突變「退回 glob 全收」與「merge 不傳基線記名」皆轉紅） |
+| E-15 | 檔頭 v1.5 版本註記（步驟 5 候選紅取證，`failure_evidence.py`） | 「把 `<clone>/tools/.last_failure_*.log` 複製」＝glob 收 clone 內全部失敗明細 | 基線全套與候選全套跑在**同一個 clone**（基線明細留到候選之後），glob 全收會把基線的失敗測試混進 `failed_tests`／`failed_count`：2026-12-09 合入第 4 次紅，末行 `failed_count=8`（候選實際 3 failures＋1 error），基線的 R81 系 4 支被當成候選紅，主控追錯方向。定案：`merge` 在候選全套開跑前以 `failure_evidence.failure_logs(clone)` 記下已存在的明細檔名，取證時這批照樣複製但檔名加 `baseline-` 前綴、不擷取測試名——`failed_tests`／`failed_count` 只代表候選，末行格式不變。鎖＝`test_autopilot_merge_failure_evidence.py::BaselineDetailIsNotCandidateTest`（突變「退回 glob 全收」與「merge 不傳基線記名」皆轉紅）。（2026-12-24：整套基線已刪，候選先跑、重跑在取證之後，`failure_logs`／`baseline-` 前綴隨之移除。） |
 
 ### 21.12 CI 非綠看板（唯一母體、唯一判定、獨立對帳；取代原 §21.12～§21.15；REQ-AP-CI-40～52）
 
@@ -663,7 +665,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 - **期限（J1）**：`triage_due = first_seen + 2h`（有成因、負責者、下一步）；`term_due = first_seen + 72h`。`first_seen`＝看板第一次看到該筆非綠。逾期是旗標不是狀態，逾期項持續列名。導入時的歷史項標 `backlog=true`、分開計數；main 上同一 workflow 在該筆紅之後沒有任何成功者是目前仍紅，不算歷史。
 - **時間相依閘**：舊提交重跑仍紅的，走 4／7（重跑紅＋修復證明 ⇒ FIXED，證據註記 `time-gate`）。閘本身列缺陷：重跑（`GITHUB_RUN_ATTEMPT>1`）時新鮮度以 HEAD 提交時間為現在。
 - **重跑排程**：同一 workflow 一次至多一支、該 workflow 有排隊或進行中 run 時不發（舊提交帶舊併發設定，會互殺）；本次守護 run 自己（與排在它後面的同 workflow run）不算忙碌，否則守護自身的紅永遠不重跑。GitHub 拒絕重跑 ⇒ 記次數與原文（看板列名、排到後面、同趟換下一筆；該趟首次被拒 rc 3）；被拒但 run 已在進行或 attempt 已前進＝別人先做了，不算失敗。齡越接近 25 天越先。
-- **預跑分支（`ci-preflight/*`）兩邊動作**：等待端是第一線（即時重跑 2 次；之後每 15 分一次，macOS 連 2 次容量紅且在分支頂端就改派；`ci_wait --once` 內 `actuate.preflight_retry`），守護是後備（紅後 30 分內不動；同提交已有較新 run 的舊 run 不重跑）。兩邊發動作前都以 GitHub 事實防重複。
+- **預跑分支（`ci-preflight/*`）兩邊動作**：等待端是第一線（即時重跑 2 次；之後每 15 分一次，macOS 連 2 次容量紅且在分支頂端就改派；`ci_wait --once` 內 `actuate.preflight_retry`），守護是後備（紅後 30 分內不動；同提交已有較新 run 的舊 run 不重跑）。兩邊發動作前都以 GitHub 事實防重複。**逐支處理**（OI-20261209-006）：外部因素（容量、`classify.EXTERNAL`）只重跑那一支；另有真紅時整體仍紅、真紅一律不重跑，末行帶 `external=<w,…>`，預跑閘據此等外部那幾支跑到綠或總時限才收暫存分支。
 - **macOS 優先序（A11；arm64 機器稀少，一次推送的 5 個 job 就佔滿 5 併發）**：`0` 主線合入預跑（`ci-preflight/*`）＞`1` main 最新提交＞`2` 其他（nightly、其他分支）＞`3` 舊紅重跑。有任何更高優先的 macOS run 排隊或進行中 ⇒ 不發舊紅重跑（狀態仍 RERUN，原因 `yield`，不耗重跑次數）；舊紅重跑全域同時至多一支。推預跑分支或 main 前，本機跑 `ci_wait --board-yield`：只取消**尚在排隊、零步驟**的第 3 級重跑（之後重排）；絕不取消第 0～2 級或已開跑的 job。25 天期限不構成插隊理由，逼近時列入固定 Issue 出聲。
 - **偶發（J4）**：success 且 `attempt>1` 的首次紅記一筆信號（workflow、job、測試名）；同鍵 14 天內兩次 ⇒ 立缺陷群。
 
