@@ -87,6 +87,11 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
         return item(State.ARCHIVED, "", "", "never_landed", None)
 
     if run.branch.startswith(E2E_PREFIX):
+        # 分支頂端就是 main 提交時永遠判不成 never_landed：修復證明或根治判定是它的出口
+        if ev.fix:
+            return item(State.FIXED, "", "", f"同 job 自 {ev.fix.sha[:12]} 起轉綠", None)
+        if ev.verdict == "rooted" and ev.covered:
+            return item(State.ARCHIVED, "", "", "刻意造的紅，成因群已根治", None)
         return item(State.TRIAGE, MASTER, "open_group" if ev.collected and not ev.issue else "",
                     "刻意造的紅：不重跑、不派修，分支收掉即封存", term_due)
 

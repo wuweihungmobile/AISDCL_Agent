@@ -500,6 +500,29 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
                           or c[-1].endswith("/rerun")])  # posix-abs-ok: URL
 
 
+class TestDeliberateRedOnAMainCommit(unittest.TestCase):
+    """QA N5：`ci-e2e/*` 頂端就是 main 提交、分支沒刪 ⇒ 原本沒有任何出口。"""
+
+    def hub(self, **green_kw):
+        hub = World(row(1, sha="a" * 40, age_h=30, branch="ci-e2e/x"), green(**green_kw))
+        hub.line = ["a" * 40, "c" * 40]
+        hub.branches.add("ci-e2e/x")
+        go(hub)
+        return hub
+
+    def test_a_later_main_green_of_the_same_job_ends_it(self):
+        self.assertEqual(items(self.hub())[1].state, State.FIXED)
+
+    def test_a_rooted_verdict_ends_it(self):
+        hub = self.hub(event="workflow_dispatch")  # 手動派的綠不是修復證明，只能走判定
+        self.assertEqual(items(hub)[1].state, State.TRIAGE)
+        hub.rooted("c" * 40, at(1))
+        for k in (2, 3):
+            go(hub, now=at(k))
+        self.assertEqual(items(hub)[1].state, State.ARCHIVED, items(hub)[1].reason)
+        self.assertEqual(hub.defects()[0]["state"], "CLOSED")
+
+
 class TestJobLevelLine(unittest.TestCase):
     def jobs_hub(self, *conclusions, **kw):
         class Jobs(World):
