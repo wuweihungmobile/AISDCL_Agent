@@ -66,6 +66,7 @@ class Verdict:
     nongreen: int = 0
     grace: int = 0
     old: int = 0
+    unproven: int = 0           # 算已修好、但綠 log 看不出原測試跑過的（只列數，不擋）
     excused: tuple[tuple[int, str], ...] = ()
     blocked: tuple[Block, ...] = ()
     fixing: tuple[int, ...] = ()
@@ -77,6 +78,7 @@ class Verdict:
         gaps = ",".join(f"{b.run}:{'_'.join(b.missing.split())}" for b in self.blocked)
         out = (f"CI_RED_GATE={_WORD[self.rc]} at={self.at} nongreen={self.nongreen} "
                f"excused={len(self.excused)} blocked={len(self.blocked)} grace={self.grace} "
+               f"unproven={self.unproven} "
                f"missing={gaps or 'none'}")
         if self.fixing:
             out += f" fixing={','.join(f'#{n}' for n in self.fixing)}"
@@ -193,7 +195,7 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
     seen |= {i.run.id: i.run for i in board.items if i.run.conclusion == HIDDEN}
     floor = now - timedelta(days=policy.rerun_window_days)
     window = [f for f in seen.values() if f.created_at >= floor]
-    grace, excused, blocked = 0, [], []
+    grace, unproven, excused, blocked = 0, 0, [], []
     for fact in sorted(window, key=lambda f: f.id):
         item = items.get(fact.id)
         if item is None:
@@ -206,6 +208,8 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
                 got, why = None, "看板的證據是舊的那一次執行"
             if got:
                 excused.append((fact.id, got.value))
+                fix = item.evidence.fix
+                unproven += got is Excuse.FIXED and fix.tests != proof.PROVEN
                 continue
             deadline = item.term_due if item.backlog else item.triage_due
             issue = item.evidence.issue
@@ -215,8 +219,8 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
             blocked.append(Block(fact.id, fact.workflow, issue, why))
     used = tuple(sorted({b.issue for b in blocked if b.issue and b.issue in fixing}))
     return Verdict(BLOCKED if blocked and not used else PASS, at, nongreen=len(window), grace=grace,
-                   old=len(seen) - len(window), excused=tuple(excused), blocked=tuple(blocked),
-                   fixing=used)
+                   old=len(seen) - len(window), unproven=unproven,
+                   excused=tuple(excused), blocked=tuple(blocked), fixing=used)
 
 
 # ---------------------------------------------------------------- 取料

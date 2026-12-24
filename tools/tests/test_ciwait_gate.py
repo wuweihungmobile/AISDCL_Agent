@@ -180,6 +180,12 @@ class TestJudge(unittest.TestCase):
         got = judge([red(conclusion=HIDDEN)])
         self.assertEqual((got.rc, got.nongreen), (1, 1))
 
+    def test_a_fix_nobody_saw_the_test_pass_in_is_counted(self):
+        seen = FixProof("c" * 40, 9, ("unit",), tests="proven")
+        got = judge([red(**FIXED), red(3, state=State.FIXED, fix=seen)])
+        self.assertEqual((got.rc, got.unproven), (0, 1))
+        self.assertIn(" unproven=1 ", got.line())
+
     def test_a_rerun_that_turned_green_is_not_held_against_anyone(self):
         self.assertEqual(judge([red()], live=[]).rc, 0)
 

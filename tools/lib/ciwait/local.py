@@ -118,7 +118,9 @@ def _compare(board: Board, run: Runner, now: datetime) -> tuple[int, str]:
             return 1, f"CI_BOARD_CHECK=mismatch missing={_ids(missing)} extra={_ids(extra)}{stale}"
     if stale:
         return 1, f"CI_BOARD_CHECK=mismatch{stale}{detail}"
-    return 0, f"CI_BOARD_CHECK=ok nongreen={sum(listed.values())}{detail}"
+    masked = sum(1 for i in board.items if i.run.conclusion == HIDDEN)
+    return 0, (f"CI_BOARD_CHECK=ok nongreen={sum(listed.values())}"
+               f"{f' hidden={masked}' if masked else ''}{detail}")
 
 
 def check(run: Runner, now: datetime) -> tuple[int, str]:
