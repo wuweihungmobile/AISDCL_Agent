@@ -1,0 +1,352 @@
+"""非綠守衛的唯一判準（`lib/ciwait/gate.py`；APD §21.12 十一；§9.13 (k)；REQ-AP-CI-54）。"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import subprocess
+import sys
+import unittest
+from _temp_scope import tempfile
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
+
+from test_ciwait_board import B, FakeGitHub, board, fact, item  # noqa: E402
+
+import ci_wait  # noqa: E402
+from lib.ciwait import gate, ghio, localfacts, population  # noqa: E402
+from lib.ciwait.model import (  # noqa: E402
+    HIDDEN,
+    Evidence,
+    Excuse,
+    FixProof,
+    Policy,
+    ReadError,
+    State,
+)
+
+NOW = datetime(2026, 12, 27, 12, 0, tzinfo=UTC)
+TIP = "f" * 40
+
+
+def red(rid=1, state=State.FIXING, first_h=5.0, due_h=None, backlog=False, conclusion="failure",
+        workflow="root-infra-ci", branch="main", made_h=5.0, attempt=2, action="", **ev):
+    """一筆看板項；時間一律相對本檔的 NOW。"""
+    first = NOW - timedelta(hours=first_h)
+    ev = {"collected": True, "issue": 2, "attempt": attempt, "failed_jobs": ("unit",), **ev}
+    base = item(rid, state=state, owner="issue#2", conclusion=conclusion, workflow=workflow,
+                branch=branch, attempt=attempt)
+    made = NOW - timedelta(hours=made_h)
+    return replace(base, first_seen=first, triage_due=first + timedelta(hours=2), action=action,
+                   term_due=first + timedelta(hours=72), backlog=backlog,
+                   due=None if due_h is None else NOW + timedelta(hours=due_h),
+                   run=replace(base.run, created_at=made, updated_at=made,
+                               path=f".github/workflows/{workflow}.yml"),
+                   evidence=Evidence(**ev))
+
+
+def world(items, **kw):
+    kw.setdefault("at", NOW - timedelta(minutes=5))
+    return board(items, **kw)
+
+
+def judge(items, live=None, now=NOW, **kw):
+    runs = [i.run for i in items if i.run.conclusion != HIDDEN] if live is None else live
+    return gate.judge(runs, world(items), now, **kw)
+
+
+CAPACITY = {"state": State.RERUN, "category": "cloud-capacity", "capacity_streak": 1, "due_h": 0.2}
+EXTERNAL = {"state": State.RERUN, "category": "external", "due_h": 0.2,
+            "log_tail": "Received status code 429 from server"}
+FIXED = {"state": State.FIXED, "fix": FixProof("c" * 40, 9, ("unit",))}
+ROOTED = {"state": State.ARCHIVED, "verdict": "rooted", "covered": True, "verdict_fix": "c" * 40,
+          "verdict_at": "2026-12-26T00:00:00+00:00", "verdict_proof": "run:9/tests:1"}
+CAUGHT = {"state": State.ARCHIVED, "never_landed": True, "branch": "ci-preflight/x"}
+LANDLESS = {**CAUGHT, "branch": "feature/x"}
+LEGACY = {"workflow": "ci-red-guard", "conclusion": "cancelled", "legacy_guard": True,
+          "made_h": 24 * 5}
+
+
+class TestExcuses(unittest.TestCase):
+    def test_excuse_set_is_closed_and_each_needs_evidence(self):
+        """每個理由拿掉任一件證據就不成立；七種以外沒有理由。"""
+        cases = (
+            (Excuse.CAPACITY_RETRY, CAPACITY, [{"capacity_streak": 0}, {"due_h": -1.1},
+                                               {"category": "unknown"}, {"due_h": None}]),
+            (Excuse.EXTERNAL_RETRY, EXTERNAL, [{"log_tail": "boom"}, {"attempt": 5},
+                                               {"due_h": -1.1}]),
+            (Excuse.FIXED, FIXED, [{"fix": None}, {"fix": FixProof("c" * 40, 0, ("unit",))},
+                                   {"fix": FixProof("c" * 40, 9, ("other",))}]),
+            (Excuse.ROOTED, ROOTED, [{"covered": False}, {"verdict_fix": ""}, {"verdict_at": ""},
+                                     {"verdict_proof": ""}]),
+            (Excuse.PREFLIGHT_CAUGHT, CAUGHT, [{"never_landed": False}, {"issue": 0},
+                                               {"branch": "ci-e2e/x"}]),
+            (Excuse.NEVER_LANDED, LANDLESS, [{"never_landed": False}, {"issue": 0}]),
+            (Excuse.LEGACY, LEGACY, [{"legacy_guard": False}, {"made_h": 1},
+                                     {"conclusion": "failure"}, {"workflow": "root-infra-ci"}]),
+        )
+        self.assertEqual({c[0] for c in cases}, set(Excuse))
+        for want, good, breaks in cases:
+            self.assertEqual(gate.excuse(red(**good), NOW)[0], want)
+            self.assertEqual(judge([red(**good)]).rc, 0, want)
+            for change in breaks:
+                got, why = gate.excuse(red(**{**good, **change}), NOW)
+                self.assertIsNone(got, (want, change))
+                self.assertTrue(why, "要說缺什麼")
+                self.assertEqual(judge([red(**{**good, **change})]).rc, 1, (want, change))
+
+    def test_vague_verdicts_are_not_a_reason(self):
+        """S2 P1-5：`bypassed`／`open` 可以記，照擋。"""
+        for verdict in ("bypassed", "open"):
+            got = judge([red(verdict=verdict)])
+            self.assertEqual(got.rc, 1)
+            self.assertIn("不是理由", got.blocked[0].missing)
+
+    def test_capacity_excuse_lapses_when_rerun_overdue(self):
+        self.assertEqual(judge([red(**{**CAPACITY, "due_h": -0.9})]).rc, 0)
+        self.assertEqual(judge([red(**{**CAPACITY, "due_h": -1.1})]).rc, 1)
+        # 首跑的紅 `due` 是 25 天後；守護看到之後一直沒重跑就不算理由
+        first = {**CAPACITY, "attempt": 1, "action": "rerun_all", "due_h": 24 * 24}
+        self.assertEqual(judge([red(**first, first_h=1.9)]).rc, 0)
+        self.assertEqual(judge([red(**first, first_h=2.1)]).rc, 1)
+
+    def test_a_deliberate_probe_after_the_cutoff_has_no_reason(self):
+        old = red(branch="ci-e2e/x", made_h=24 * 5)
+        self.assertEqual(gate.excuse(old, NOW)[0], Excuse.LEGACY)
+        self.assertIsNone(gate.excuse(red(branch="ci-e2e/x", made_h=5), NOW)[0])
+        self.assertLess(NOW - timedelta(days=5), Policy().excuse_cutoff)
+
+
+class TestJudge(unittest.TestCase):
+    def test_unlisted_nongreen_blocks_after_grace(self):
+        """看板漏列的紅，靠即時清單擋得到。"""
+        def live(hours):
+            made = NOW - timedelta(hours=hours)
+            return [replace(fact(7), created_at=made, updated_at=made)]
+        got = judge([], live=live(3))
+        self.assertEqual((got.rc, got.blocked[0].run), (1, 7))
+        self.assertIn("missing=7:看板沒列到", got.line())
+        self.assertEqual(judge([], live=live(1)).rc, 0)
+
+    def test_owner_or_issue_never_exempts(self):
+        """S2 P1-2：立單、修失敗、等核准，過了寬限一律擋。"""
+        for state, why in ((State.FIXING, "尚未修好"), (State.BLOCKED, "等人處置"),
+                           (State.TRIAGE, "尚未修好")):
+            self.assertEqual(judge([red(state=state, first_h=1.9)]).rc, 0)
+            got = judge([red(state=state, first_h=80)])
+            self.assertEqual(got.rc, 1, state)
+            self.assertIn(why, got.blocked[0].missing)
+        waiting = red(state=State.BLOCKED, conclusion="action_required", first_h=80)
+        self.assertEqual(judge([waiting]).rc, 1)
+
+    def test_recent_backlog_item_is_not_exempt(self):
+        self.assertEqual(judge([red(backlog=True, first_h=71)]).rc, 0)
+        self.assertEqual(judge([red(backlog=True, first_h=73)]).rc, 1)
+
+    def test_older_than_thirty_days_is_counted_not_blocked(self):
+        got = judge([red(made_h=24 * 31, first_h=100), red(2, **FIXED)])
+        self.assertEqual((got.rc, got.nongreen, got.old), (0, 1, 1))
+
+    def test_unreadable_stale_or_disabled_is_never_pass(self):
+        fine = red(**FIXED)
+        cases = {
+            "看板不存在": None,
+            "不可信": world([fine], ok=False, reason="x"),
+            "沒更新": world([fine], at=NOW - timedelta(hours=6.1)),
+            "連續讀寫": world([fine], missed_since=(NOW - timedelta(hours=7)).isoformat()),
+            "沒查過": world([fine], hidden_pending=1),
+        }
+        for word, state in cases.items():
+            got = gate.judge([fine.run], state, NOW, at="push")
+            self.assertEqual(got.rc, 3, word)
+            self.assertIn(word, got.reason)
+            self.assertTrue(got.line().startswith("CI_RED_GATE=unknown at=push "), got.line())
+        ok = world([fine], missed_since=(NOW - timedelta(hours=1)).isoformat())
+        self.assertEqual(gate.judge([fine.run], ok, NOW).rc, 0, "剛開始讀不到還不到期限")
+
+    def test_evidence_of_an_older_attempt_expires(self):
+        kept = red(**CAPACITY)
+        for minutes, rc in ((20, 0), (40, 1)):
+            again = replace(kept.run, attempt=3, updated_at=NOW - timedelta(minutes=minutes))
+            self.assertEqual(judge([kept], live=[again]).rc, rc, minutes)
+
+    def test_a_red_job_inside_a_green_run_counts(self):
+        """S2 P1-7：看板上的 HIDDEN 項不在 GitHub 的非綠清單裡，照樣要有理由。"""
+        got = judge([red(conclusion=HIDDEN)])
+        self.assertEqual((got.rc, got.nongreen), (1, 1))
+
+    def test_a_rerun_that_turned_green_is_not_held_against_anyone(self):
+        self.assertEqual(judge([red()], live=[]).rc, 0)
+
+
+def run_row(rid, sha, conclusion="success"):
+    at = (NOW - timedelta(hours=1)).isoformat()
+    return {"id": rid, "name": "root-infra-ci", "path": "w", "event": "push", "head_sha": sha,
+            "head_branch": "ci-preflight/x", "status": "completed", "conclusion": conclusion,
+            "created_at": at, "updated_at": at, "run_attempt": 1, "html_url": ""}
+
+
+class Hub(FakeGitHub):
+    """看板之外，再加：即時清單、候選提交上的 run、job、log 與原始碼。"""
+
+    def __init__(self, items, live=None, **kw):
+        super().__init__()
+        assert B.save(world(items, **kw), self)
+        self.live = [i.run for i in items] if live is None else live
+        self.tip_rows: list[dict] = []
+        self.jobs: dict[int, list[dict]] = {}
+        self.sources: dict[str, str] = {}
+
+    def _api(self, argv):
+        path = argv[-1]
+        ok = lambda o: (0, json.dumps(o), "")  # noqa: E731
+        if "/git/" in " ".join(argv):
+            return super()._api(argv)
+        if "head_sha=" in path:
+            return ok({"total_count": len(self.tip_rows), "workflow_runs": self.tip_rows})
+        if "/jobs?" in path:
+            rows = self.jobs.get(int(path.split("/runs/")[1].split("/")[0]), [])
+            return ok({"total_count": len(rows), "jobs": rows})
+        return 1, "", "gh: Not Found (HTTP 404)"
+
+
+class TestEvaluate(unittest.TestCase):
+    def setUp(self):
+        for name, value in (("recent_nongreen", lambda run, _since: list(run.live)),
+                            ("one_run", lambda _rid, _run: None)):
+            p = mock.patch.object(population, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        tmp = tempfile.TemporaryDirectory(prefix="ci_red_gate_repo_")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.git("init", "-q", "-b", "main")
+        self.git("commit", "-q", "--allow-empty", "-m", "base")
+        self.base = self.git("rev-parse", "HEAD")
+
+    def git(self, *args, **env):
+        got = subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t.example",
+             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+            capture_output=True, text=True, encoding="utf-8", check=True,
+            env={**__import__("os").environ, **env} if env else None)
+        return got.stdout.strip()
+
+    def commit(self, text, **env):
+        self.git("commit", "-q", "--allow-empty", "-m", text, **env)
+        return self.git("rev-parse", "HEAD")
+
+    def ask(self, hub, tip="", **kw):
+        said = []
+        rc = gate.enforce("push", root=self.root, tip=tip, base=self.base, run=hub, now=NOW,
+                          say=said.append, **kw)
+        return rc, said
+
+    def test_fix_branch_passes_only_when_red_job_green_on_tip(self):
+        hub = Hub([red()])
+        plain = self.commit("work")
+        self.assertEqual(self.ask(hub, plain)[0], 1, "沒有 CI-Fix 照擋")
+        tip = self.commit("fix it\n\nCI-Fix: #2")
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 1, "只有宣告、job 還沒在候選上綠")
+        self.assertTrue(any("還沒有綠的：unit" in s for s in said), said)
+        self.assertEqual(self.ask(hub, tip, need_green=False)[0], 0, "合入開頭只看宣告")
+        hub.tip_rows, hub.jobs = [run_row(9, tip)], {9: [{"id": 1, "name": "unit",
+                                                          "conclusion": "failure"}]}
+        self.assertEqual(self.ask(hub, tip)[0], 1, "候選上那支 job 也紅")
+        hub.jobs = {9: [{"id": 1, "name": "unit", "conclusion": "success"}]}
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 0, said)
+        self.assertIn("fixing=#2", said[-1])
+
+    def test_a_fix_claim_for_something_else_does_not_open_the_gate(self):
+        hub = Hub([red()])
+        tip = self.commit("x\n\nCI-Fix: #77")
+        rc, said = self.ask(hub, tip, need_green=False)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("CI-Fix #77 不成立" in s for s in said), said)
+        tip = self.commit("提到 CI-Fix: #2 但不是獨立一行")
+        self.assertEqual(gate.claims(self.root, self.base, tip), (77,))
+
+    def test_fixing_one_of_two_groups_is_enough_to_move(self):
+        """不鎖死：多群紅時一次修一群。"""
+        hub = Hub([red(), red(5, issue=6)])
+        tip = self.commit("x\n\nCI-Fix: #6")
+        hub.tip_rows, hub.jobs = [run_row(9, tip)], {9: [{"id": 1, "name": "unit",
+                                                          "conclusion": "success"}]}
+        self.assertEqual(self.ask(hub, tip)[0], 0)
+
+    def test_every_read_failure_is_unknown(self):
+        hub = Hub([red(**FIXED)])
+        self.assertEqual(self.ask(hub)[0], 0)
+        for broken in (ReadError("HTTP 502"), RuntimeError("bug")):
+            with mock.patch.object(population, "recent_nongreen", side_effect=broken):
+                rc, said = self.ask(hub)
+            self.assertEqual(rc, 3, broken)
+            self.assertIn("CI_RED_GATE=unknown", said[-1])
+        hub.fail = "git/ref"
+        self.assertEqual(self.ask(hub)[0], 3)
+        self.assertEqual(self.ask(Hub([red(**FIXED)]), "no-such-commit")[0], 3)
+
+    def test_cli_prints_the_line_and_the_rc(self):
+        for hub, rc in ((Hub([red(**FIXED)], at=datetime.now(UTC)), 0), (FakeGitHub(), 3)):
+            hub.live = []
+            out = io.StringIO()
+            with mock.patch.object(ghio, "default_runner", hub), contextlib.redirect_stdout(out):
+                self.assertEqual(ci_wait.main(["--red-gate", "merge"]), rc)
+            self.assertRegex(out.getvalue().splitlines()[-1], r"^CI_RED_GATE=\w+ at=merge ")
+
+    def test_unpushed_main_older_than_two_hours_is_named(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.base)
+        self.assertEqual(localfacts.unpushed(self.root, NOW), "")
+        when = (NOW - timedelta(hours=3)).isoformat()
+        self.commit("fix\n\nCI-Fix: #2", GIT_COMMITTER_DATE=when, GIT_AUTHOR_DATE=when)
+        said = localfacts.unpushed(self.root, NOW)
+        self.assertIn("1 筆沒推上 GitHub", said)
+        self.assertIn("#2", said)
+        self.assertEqual(localfacts.unpushed(self.root, NOW - timedelta(hours=2)), "")
+
+    def test_a_fix_branch_that_cannot_merge_is_named(self):
+        self.git("checkout", "-q", "-b", "fix-x")
+        self.commit("fix\n\nCI-Fix: #2")
+        self.git("checkout", "-q", "main")
+        row = {"branch": "fix-x", "step": "end", "verdict": "red",
+               "ts": (NOW - timedelta(hours=3)).isoformat()}
+        self.assertIn("fix-x（#2）", localfacts.unmerged(self.root, NOW, [row])[0])
+        self.assertEqual(localfacts.unmerged(self.root, NOW, [row, {**row, "verdict": "ok"}]), [])
+
+
+class TestLiveList(unittest.TestCase):
+    def hub(self, rows, total=None):
+        def run(argv):
+            path = argv[-1]
+            hit = rows if "status=failure" in path else []
+            page = int(path.rsplit("page=", 1)[1])
+            return 0, json.dumps({"total_count": len(hit) if total is None else total,
+                                  "workflow_runs": hit[(page - 1) * 100:page * 100]}), ""
+        return run
+
+    def test_reads_every_page_and_refuses_a_short_list(self):
+        rows = [run_row(n, "a" * 40, "failure") for n in range(1, 151)]
+        since = NOW - timedelta(days=30)
+        self.assertEqual(len(population.recent_nongreen(self.hub(rows), since)), 150)
+        with self.assertRaises(ReadError):
+            population.recent_nongreen(self.hub(rows[:3], total=9), since)
+
+    def test_a_rerun_in_progress_is_looked_up_one_by_one(self):
+        """即時清單只有已結束的非綠；重跑中的不得因此從守衛眼前消失。"""
+        running = replace(red().run, status="in_progress", conclusion="", attempt=3)
+        with mock.patch.object(population, "recent_nongreen", lambda _r, _s: []), \
+                mock.patch.object(population, "one_run", lambda _rid, _r: running):
+            got = gate.live_reds(world([red()]), None, NOW)
+        self.assertEqual(got, [running])
+        self.assertEqual(gate.judge(got, world([red()]), NOW).rc, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -92,7 +92,8 @@ jobs:
 
       - name: Run labeled PR 真實 PG e2e（pg_real marker）+ junit XML
         if: env.RUN_PG_E2E == 'true'
-        continue-on-error: true
+        # 這裡刻意沒有 continue-on-error：步驟層一蓋，連 job 結論都是綠，看板看不到。不擋 PR 由 job 層
+        # 負責，後續步驟都是 always()，紅了照樣收數據。
         # DEF-200-274 第十輪：workflow 頂層 defaults.run.working-directory: AutoClaude
         # 隱式吃到全域 -n auto --dist worksteal；真 PG 單一資料庫不可多 worker 併發
         # 存取，與 autoclaude-ci.yml 兩處同支測試呼叫端（行 539／566）一致補回
