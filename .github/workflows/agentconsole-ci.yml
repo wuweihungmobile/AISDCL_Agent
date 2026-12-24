@@ -158,6 +158,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          # 沒有快取時每趟重抓全部相依，會被 Maven Central 以 429 限流（run 51574647417）
+          cache: gradle
+          cache-dependency-path: |
+            AgentConsole/backend/*.gradle.kts
+            AgentConsole/backend/gradle/wrapper/gradle-wrapper.properties
       - name: Gradle clean build（maxParallelForks=2；Testcontainers 用 runner 內建 Docker）
         working-directory: AgentConsole/backend
         run: sh gradlew clean build --no-daemon --parallel

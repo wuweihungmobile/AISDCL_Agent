@@ -139,8 +139,9 @@ class LogEvidenceTest(unittest.TestCase):
 
     def test_external_service_error_is_its_own_category(self):
         gh = red_gh()
-        gh.logs[11] = "curl: (22) HTTP 503\n##[error]exit 22\n"
-        self.assertEqual(evidence.collect(fact(), [fact()], None, run=gh).category, "external")
+        for line in ("curl: (22) HTTP 503", "> Received status code 429 from server: Too Many Requests"):
+            gh.logs[11] = f"{line}\n##[error]exit 22\n"
+            self.assertEqual(evidence.collect(fact(), [fact()], None, run=gh).category, "external")
 
     def test_group_key_sorts_the_names(self):
         ev = Evidence(failed_jobs=("j",), failed_tests=("b", "a"))

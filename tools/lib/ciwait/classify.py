@@ -45,7 +45,8 @@ def _regression(text: str, tests: Sequence[str], cross: frozenset[str]) -> bool:
 EXTERNAL = re.compile(
     r"HTTP(?: Error)? 50[234]\b|50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)"
     r"|Could not resolve host|Temporary failure in name resolution|ECONNRESET|ETIMEDOUT"
-    r"|Connection (?:reset by peer|timed out)|API rate limit exceeded|TLS handshake timeout",
+    r"|Connection (?:reset by peer|timed out)|API rate limit exceeded|TLS handshake timeout"
+    r"|status code 429\b|429 (?:Client Error: )?Too Many Requests",
     re.IGNORECASE)
 
 
