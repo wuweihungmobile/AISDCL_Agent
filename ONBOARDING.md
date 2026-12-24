@@ -484,7 +484,7 @@ powershell -ExecutionPolicy Bypass -File scripts\ci-gate.ps1   # 偵測到 Git B
 >
 > | job id | workflow | 最近一次 completed run 的 job 層結論（schedule／workflow_dispatch） | run id ／ commit | 判讀（機械回填） |
 > |---|---|---|---|---|
-> | `macos-nightly-full` | macos-compat-ci.yml | 🔴 cancelled | `50850853254` ／ `98510d3a` | schedule run（建立 2026-12-21T16:51:25+00:00）；run 層 failure；job 層「macOS nightly full suite（深度回歸，非阻斷）」cancelled |
+> | `macos-nightly-full` | macos-compat-ci.yml | 🔴 skipped | `51435437429` ／ `66d8fc90` | workflow_dispatch run（建立 2026-12-23T20:52:10+00:00）；run 層 success；job 層「macOS nightly full suite（深度回歸，非阻斷）」skipped |
 > | `windows-nightly-full` | windows-compat-ci.yml | ✅ success | `50827796486` ／ `98510d3a` | schedule run（建立 2026-12-21T14:56:26+00:00）；run 層 success；job 層「Windows nightly full suite（深度回歸，非阻斷）」success |
 >
 > 對應的機器欄位是錨上的 `nightly-red`（值＝以逗號分隔的 `<workflow 檔名>:<job id>` 集合，
