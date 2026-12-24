@@ -19,7 +19,7 @@ from test_ciwait_recheck import World, at  # noqa: E402
 from test_ciwait_tick import NOW, B, go, items, row  # noqa: E402
 
 import ci_wait  # noqa: E402
-from lib.ciwait import ghio, groups  # noqa: E402
+from lib.ciwait import ghio, groups, population  # noqa: E402
 from lib.ciwait.model import State  # noqa: E402
 
 FLOWS = ".github/workflows/"
@@ -359,6 +359,32 @@ class TestDeadlines(unittest.TestCase):
         got = items(hub)
         self.assertIs(got[1].state, State.FIXED, got[1].reason)
         self.assertTrue(any(got[n].evidence.fix is None for n in old), "預算要真的不夠")
+
+class TestQuota(unittest.TestCase):
+    def test_an_old_mark_still_rerunning_does_not_keep_reading_the_whole_list(self):
+        """舊標記待補時每 15 分鐘讀一次整份清單；還在重跑的那筆查不了，不得讓這個節奏停不下來（GitHub 每小時
+        只給 1000 次）。"""
+        for status, done, pages in (("in_progress", "", 0), ("completed", "failure", 1)):
+            hub = Site(*(green(n, age_h=n) for n in range(2, 8)), red(1, age_h=90, attempt=1),
+                       red(10, age_h=80, file="other.yml"))  # 另一筆舊紅，一直在等比對
+            hub.reject_rerun, hub.said = NO_QUOTA, {2: PASSED}
+            with mock.patch.object(population, "PER_PAGE", 2), \
+                    mock.patch.object(population, "HEAD_PAGES", 1):
+                tick(hub, 0)
+                hub.rows.insert(0, green(11, age_h=-0.4, file="other.yml"))
+                now = {"status": status, "conclusion": done}
+                hub.find(1).update(now)
+
+                def old(body, now=now):
+                    mine = next(i for i in body["items"] if i["run"]["id"] == 1)
+                    mine["run"].update(now)
+                    mine["evidence"]["fix"].pop("tests")
+                rewrite(hub, old)
+                before = len(hub.calls)
+                tick(hub, 0.5)
+            whole = [c for c in hub.calls[before:] if "/runs?per_page=2&page=4" in c[-1]]
+            self.assertEqual(len(whole), pages, status)
+
 
 class TestNoMachine(unittest.TestCase):
     """真看板推演：GitHub 幾天沒有 macOS 機器時，推送被「排隊」與「重複發生」擋死。"""

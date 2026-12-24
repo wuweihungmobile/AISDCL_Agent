@@ -149,7 +149,8 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
 
     age = listing.age_of(old.proof_at, now) if old else None
     recent = age is not None and age < (
-        takeover.RECHECK_EVERY if any(takeover.unproven_fix(i, now) for i in prior.values())
+        takeover.RECHECK_EVERY if any(takeover.unproven_fix(i, now) for i in prior.values()
+                                      if i.run.status == "completed")  # 還在重跑的查不了
         else listing.OLDER_EVERY)
 
     def older(seen: list[RunFact], floor: datetime) -> bool:
