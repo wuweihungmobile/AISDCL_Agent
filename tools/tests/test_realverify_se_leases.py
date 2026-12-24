@@ -668,6 +668,21 @@ class LedgerFormatLockTest(unittest.TestCase):
             finally:
                 self.assertEqual(sb.cleanup(), [])
 
+    def test_sandbox_cleanup_reaps_orphans_of_every_process_it_started(self):
+        """收割函式有自己的測試；這裡守的是收尾真的呼叫它（否則父先死的子孫卡住刪除）。"""
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(leases, "LEASE_DIR", Path(d) / "L"),
+            mock.patch.object(leases_undo, "list_procs", return_value=[]),
+        ):
+            sb = sandbox.Sandbox.create()
+            dead = mock.Mock(pid=4321, **{"poll.return_value": 0})
+            sb.procs.append(dead)
+            with mock.patch.object(sandbox, "reap_orphaned_children", return_value=[99]) as reap:
+                notes = sb.cleanup()
+            reap.assert_called_once_with(dead)
+            self.assertEqual(notes, ["killed orphan pid 99"])
+
 
 if __name__ == "__main__":
     unittest.main()

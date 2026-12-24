@@ -884,6 +884,13 @@ class RealReaderTests(_Fence):
         self.assertEqual(_event(out), "overrun", out)
         self.assertIn("已跑 300.0 分", out)
 
+    def test_a_user_record_from_another_origin_does_not_reset_the_clock(self) -> None:
+        """只有 `origin.kind=coordinator` 是續跑：別的來源即使內容提到 coordinator 也不算。"""
+        out = self._overrun_after([{"type": "user", "timestamp": _iso(T0 - 5 * MIN),
+                                    "origin": {"kind": "peer", "name": "coordinator"}}])
+        self.assertEqual(_event(out), "overrun", out)
+        self.assertIn("已跑 300.0 分", out)
+
     def _seed_low_quota(self, pct: float) -> None:
         """隔離額度快取先種一份新鮮讀數：空目錄會讓子行程的 `pace_state` 拿真憑證量真額度
         （2026-11-17 nightly 短窗過門檻 ⇒ quota）。"""
