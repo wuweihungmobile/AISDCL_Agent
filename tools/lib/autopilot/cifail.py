@@ -172,7 +172,8 @@ def list_workflows(root: Path, sha: str) -> list[str]:
     """該提交已有 run 的 workflow 名（去重、保序、不含看板自己的）；gh 不可讀 ⇒ 空（呼叫端改立
     work 項）。"""
     fields = "workflowName,headSha"
-    argv = ["gh", "run", "list", "--commit", sha, "--json", fields, "--limit", "100"]
+    # 上限同 `ciwait.core.RUNS_PER_COMMIT`：太小時看板的 run 會把真 CI 擠出清單
+    argv = ["gh", "run", "list", "--commit", sha, "--json", fields, "--limit", "1000"]
     try:
         proc = subprocess.run(  # noqa: S603
             argv,

@@ -485,5 +485,26 @@ class RerunSingleHomeTest(unittest.TestCase):
                          "舊的就地重跑函式已移除，不留第二份")
 
 
+class NewerPushWindowTest(unittest.TestCase):
+    """`has_newer_run`：被較新推送取消與排不到機器的分界，判錯會派錯處置。"""
+
+    def test_later_runs_cannot_push_the_newer_commit_out_of_the_list(self):
+        """看板一天數十支 run 都在 main 上；只看最新 50 筆，就看不到取消當時那筆較新的推送。"""
+        rows = [{"databaseId": n, "headSha": "b" * 40, "createdAt": "2026-12-25T03:00:00Z"}
+                for n in range(60)]
+        rows.append({"databaseId": 99, "headSha": "c" * 40, "createdAt": "2026-12-24T10:05:00Z"})
+
+        def gh(argv):
+            low, high = (argv[argv.index("--created") + 1].split("..") if "--created" in argv
+                         else ("", "9"))
+            hit = [x for x in rows if low <= x["createdAt"] <= high]
+            return 0, json.dumps(hit[:int(argv[argv.index("--limit") + 1])]), ""
+
+        job = {"head_branch": "main", "head_sha": "a" * 40, "created_at": "2026-12-24T10:00:00Z",
+               "completed_at": "2026-12-24T10:20:00Z"}
+        self.assertTrue(capacity.has_newer_run(job, gh))
+        self.assertFalse(capacity.has_newer_run({**job, "head_sha": "c" * 40}, gh))
+
+
 if __name__ == "__main__":
     unittest.main()

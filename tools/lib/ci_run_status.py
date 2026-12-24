@@ -57,7 +57,8 @@ def check_ci_run_status(
                  + " — 週/日頻兜底軌已死（最新一次 push 的綠燈遮蔽不了它）")
         try:
             r = subprocess.run(
-                ["gh", "run", "list", "--limit", "1",
+                # 只看推送觸發的：看板接力幾乎一直在執行中，不限定就永遠拿到它、蓋掉真紅
+                ["gh", "run", "list", "--event", "push", "--limit", "1",
                  "--json", "status,conclusion,updatedAt,workflowName"],
                 timeout=15, capture_output=True, encoding="utf-8", errors="replace",
             )

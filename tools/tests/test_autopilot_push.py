@@ -405,10 +405,14 @@ class CiPendingHandoffTest(_CiWorld):
         from lib.ciwait.model import SELF_WORKFLOWS  # noqa: PLC0415
 
         self.assertEqual(cifail.BOARD_WORKFLOWS, SELF_WORKFLOWS)
-        names = ("root-infra-ci", *sorted(SELF_WORKFLOWS))
-        rows = json.dumps([{"workflowName": n, "headSha": _SHA} for n in names])
-        done = subprocess.CompletedProcess([], 0, rows, "")
-        with mock.patch.object(cifail.subprocess, "run", return_value=done):
+        names = [*sorted(SELF_WORKFLOWS) * 200, "root-infra-ci", "root-infra-ci"]  # 新到舊；重跑兩筆
+        rows = [{"workflowName": n, "headSha": _SHA} for n in names]
+
+        def gh(argv, **_kw):
+            keep = int(argv[argv.index("--limit") + 1])
+            return subprocess.CompletedProcess(argv, 0, json.dumps(rows[:keep]), "")
+
+        with mock.patch.object(cifail.subprocess, "run", side_effect=gh):
             self.assertEqual(cifail.list_workflows(self.oi, _SHA), ["root-infra-ci"])
 
     def test_budget_exhaustion_is_reported_as_budget(self) -> None:

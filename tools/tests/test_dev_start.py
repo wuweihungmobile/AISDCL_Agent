@@ -3278,6 +3278,24 @@ class TestCiLiveness(DevStartTestCase):
         self.assertEqual(dev_start.WARNINGS, [],
                           "run 尚未跑完不得誤判為異常並 _warn")
 
+    def test_the_sleeping_board_relay_cannot_hide_a_red_push(self):
+        """看板接力幾乎一直在執行中；不限定事件時最新一筆永遠是它，真紅會被說成「正常」。"""
+        dev_start.SUMMARY["sync"] = "已是最新（origin/main）"
+        rows = [{"event": event, "status": status, "conclusion": conclusion,
+                 "updatedAt": "2026-12-25T01:00:00Z", "workflowName": name}
+                for event, status, conclusion, name in (
+                    ("workflow_dispatch", "in_progress", None, "ci-red-relay"),
+                    ("push", "completed", "failure", "root-infra-ci"))]
+
+        def gh(argv, **_kw):
+            want = argv[argv.index("--event") + 1] if "--event" in argv else None
+            return self._gh_result(json.dumps([x for x in rows if want in (None, x["event"])][:1]))
+
+        with mock.patch.object(dev_start.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(dev_start.subprocess, "run", side_effect=gh), \
+             mock.patch("builtins.print"):
+            self.assertIn("CI 活性異常", dev_start._check_ci_liveness(is_repo=True))
+
     def test_queued_status_is_normal_not_warning(self):
         dev_start.SUMMARY["sync"] = "已是最新（origin/main）"
         payload = json.dumps([{"status": "queued", "conclusion": None,

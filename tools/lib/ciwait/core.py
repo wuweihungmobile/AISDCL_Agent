@@ -61,6 +61,9 @@ PASS_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 MAX_CONSECUTIVE_QUERY_FAILURES = 5
 _SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 _JSON_FIELDS = "databaseId,workflowName,status,conclusion,headSha,headBranch,attempt,createdAt"
+#: 一個提交最多列幾筆 run（gh 自動分頁，真有那麼多筆才會多查）。看板守護與接力都跑在 main 頂端、
+#: 一天數十支；上限太小時真 CI 被擠出清單，會判成沒有 CI 或誤判綠。
+RUNS_PER_COMMIT = "1000"
 
 #: 舊名（測試／外部引用）：持久痕跡寫入函式與 (run, attempt) 鍵。
 _trace_default = capacity.trace_to_file
@@ -86,7 +89,8 @@ def query_runs(sha: str, run: Runner) -> tuple[list[dict] | None, str, bool]:
     """查該提交的 workflow run。回 (runs, 錯誤, fatal)；fatal＝重試也不會好（gh 缺席）。
 
     不相信 gh 的過濾：每筆都核對 headSha 等於完整 SHA，不符一律丟掉。"""
-    argv = ["gh", "run", "list", "--commit", sha, "--json", _JSON_FIELDS, "--limit", "100"]
+    argv = ["gh", "run", "list", "--commit", sha, "--json", _JSON_FIELDS, "--limit",
+            RUNS_PER_COMMIT]
     try:
         rc, out, err = run(argv)
     except FileNotFoundError:
@@ -110,6 +114,14 @@ def watched(runs: list[dict], asked: Iterable[str]) -> dict[str, dict]:
     names = set(asked)
     return {n: r for n, r in latest_per_workflow(runs).items()
             if (n in names if names else n not in SELF_WORKFLOWS)}
+
+
+def board_reds(runs: list[dict], waited: Iterable[str]) -> str:
+    """看板自己的工作紅了：附在心跳後的一句。不擋推送（看板會逐筆處理），但推送的人要當場看到。"""
+    red = sorted(n for n, r in latest_per_workflow(runs).items()
+                 if n in SELF_WORKFLOWS and n not in waited and r.get("status") == "completed"
+                 and r.get("conclusion") not in PASS_CONCLUSIONS)
+    return f"｜看板自己的工作有紅（不擋）：{'、'.join(red)}" if red else ""
 
 
 def latest_per_workflow(runs: list[dict]) -> dict[str, dict]:
@@ -255,7 +267,8 @@ def wait(opts: Options, *, run: Runner = default_runner,
             short = max(0, opts.expect - len(cur)) if opts.expect else 0
             pending = {n: r for n, r in cur.items() if r.get("status") != "completed"}
             done = len(cur) - len(pending)
-            say(f"完成 {done}/{len(cur)}：{_summary(cur) or '（尚無 run）'}")
+            say(f"完成 {done}/{len(cur)}：{_summary(cur) or '（尚無 run）'}"
+                f"{board_reds(runs, cur)}")
             incomplete = bool(missing) or short > 0 or not cur
             if incomplete and elapsed >= grace:
                 why = (f"缺少指定 workflow：{'、'.join(missing)}" if missing

@@ -176,16 +176,20 @@ def has_newer_run(job: dict, run: Runner, *, strict: bool = False) -> bool:
     """同 ref 在 job 存活區間內是否有不同 SHA 的 run 被建立。查不到＝當作有（保守）；
     `strict`（看板取證）下讀不到改 raise `ReadError`。"""
     branch = job.get("head_branch")
+    start, end = parse_ts(job.get("created_at")), parse_ts(job.get("completed_at"))
     data = None
     if branch:
+        # 直接限定那段時間：只看最新幾十筆時，後來的 run（看板一天就數十支）會把它擠掉
+        span = ([] if not (start and end) else
+                ["--created", "..".join(t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+                                        for t in (start, end))])
         with contextlib.suppress(ReadError):
-            data = gh_read(["gh", "run", "list", "--branch", str(branch), "--json",
-                            "databaseId,headSha,createdAt", "--limit", "50"], run)
+            data = gh_read(["gh", "run", "list", "--branch", str(branch), *span, "--json",
+                            "databaseId,headSha,createdAt", "--limit", "100"], run)
     if not isinstance(data, list):
         if strict and branch:
             raise ReadError(f"gh run list --branch {branch} 讀不到")
         return True
-    start, end = parse_ts(job.get("created_at")), parse_ts(job.get("completed_at"))
     for item in data:
         made = parse_ts(item.get("createdAt")) if isinstance(item, dict) else None
         if made and start and end and start <= made <= end \

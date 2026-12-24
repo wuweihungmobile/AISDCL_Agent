@@ -104,7 +104,21 @@ class ExitCodeTest(unittest.TestCase):
         relay = r("ci-red-relay", "in_progress", None, rid=9)
         w = _World([[r("a"), r("ci-red-guard", conclusion="failure", rid=8), relay]])
         self.assertEqual(w.wait(grace_min=1), core.EXIT_PASS)
+        self.assertTrue(any("ci-red-guard" in ln for ln in w.lines), "不擋，但推送的人要當場看到")
         self.assertEqual(sorted(core.watched([r("a"), relay], ["ci-red-relay"])), ["ci-red-relay"])
+        self.assertEqual(run_once_with(_World([[r("a"), relay]]).run)[0], core.EXIT_PASS)
+        named = run_once_with(_World([[r("a"), relay]]).run, workflows=("a", "ci-red-relay"))
+        self.assertEqual(named[0], core.EXIT_TIMEOUT, "單次快照點名時照等")
+
+    def test_board_runs_never_crowd_the_real_ci_out_of_the_list(self):
+        """看板守護與接力都跑在 main 頂端、一天數十支；查詢筆數太小時真紅被擠出清單而判沒有 CI。"""
+        rows = [r("ci-red-guard", rid=n) for n in range(900, 500, -1)]
+        rows.append(r("a", conclusion="failure", rid=2))
+
+        def gh(argv):
+            return 0, json.dumps(rows[:int(argv[argv.index("--limit") + 1])]), ""
+
+        self.assertIn("a", core.watched(core.query_runs(FULL, gh)[0], ()))
 
     def test_waits_while_pending_then_passes(self):
         """前幾輪還有 in_progress ⇒ 繼續等、每輪睡 interval，最終全過回 0；每輪都印心跳。"""
@@ -736,8 +750,10 @@ class SinceCommitDescendantTest(unittest.TestCase):
         runs = {"A": [sr("A", S_)], "ci-red-relay": [sr("ci-red-relay", S_, None, 9)],
                 "ci-red-guard": [sr("ci-red-guard", S_, "failure", 8)]}
         every = ("ci-red-relay", "A", "ci-red-guard")
-        rc, last, _w = self._go(runs, workflows=every)
+        rc, lines = run_once_with(_SinceWorld(runs), sha=S_, since=True, workflows=every)
+        last = lines[-1]
         self.assertEqual((rc, "green=A=1@" in last, "ci-red" in last), (0, True, False), last)
+        self.assertTrue(any("ci-red-relay、ci-red-guard" in ln for ln in lines), "略過了什麼要印出來")
         for conclusion, want in ((None, core.EXIT_TIMEOUT), ("failure", core.EXIT_FAIL)):
             got = self._go({**runs, "A": [sr("A", S_, conclusion)]}, workflows=every)
             self.assertEqual(got[0], want, got[1])
