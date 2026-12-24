@@ -156,13 +156,14 @@ idle：舊判準（mtime）=-12530s；新判準（對話）=1514s
 - 既有檔：test_ciwait_capacity.py 739→744、test_context_budget_guard.py 16311→16318、test_platform_neutral_paths.py 5855→5856、
   test_quota_rush.py 486→487、test_sessionctl_oldwin.py 1395→1458、test_sessionctl_watch.py 1045→1051、test_adr_xplat001_c1c2_lock.py 10952→10968。
 
-## 重釘第一百八十九列逐檔清單（OI-20261209-006 CI 非綠看板第二次整合）
+## 重釘第一百八十九列逐檔清單（OI-20261209-006 CI 非綠看板第二次整合與兩次 QA 退件修正）
 
-- test_adr_xplat001_c1c2_lock.py 11028→11037
+- test_adr_xplat001_c1c2_lock.py 11028→11045
 - test_autopilot_cipreflight.py 155→160
+- test_autopilot_merge.py 1854→1951
 - test_autopilot_push.py 737→700
 - test_ci_wait.py 920→815
-- test_ciwait_actuate.py 0→651
+- test_ciwait_actuate.py 0→664
 - test_ciwait_board.py 0→317
 - test_ciwait_capacity.py 744→399
 - test_ciwait_cloudguard.py 776→0
@@ -170,14 +171,19 @@ idle：舊判準（mtime）=-12530s；新判準（對話）=1514s
 - test_ciwait_evidence.py 0→380
 - test_ciwait_local.py 0→336
 - test_ciwait_population.py 0→239
+- test_ciwait_quota.py 0→256
+- test_ciwait_recheck.py 0→535
 - test_ciwait_redaudit.py 541→0
-- test_ciwait_repair.py 0→741
-- test_ciwait_tick.py 0→747
+- test_ciwait_repair.py 0→745
+- test_ciwait_tick.py 0→751
+- test_context_budget_guard.py 16325→16352
 - test_doc_loc_baseline_freshness_r60.py 7247→7281
 - test_openitems_drive.py 1532→1508
+- test_realverify_coverage_freshness.py 233→253
 - test_sessionctl_watch.py 1052→1015
 - test_temp_roots.py 370→369
 - test_workflow_permission_concurrency_lock.py 1808→1892
 
-淨額 218141→220036（+1895），全額歸主軌，名冊 R214 列 89629→91524。名冊例外理由：獨立 QA 對前一版（+837）原則同意，
-條件＝P1 修完、存活突變轉紅；本列自驗 16 個自擬突變全紅（RV-AP-CI35），主控依凍結常態規則准許；獨立 QA 再審尚未進行。
+逐檔差合計 +2853；淨額 218141→220994，全額歸主軌，名冊 R214 列 89629→92482。名冊例外理由：
+第二次獨立 QA 當時不同意（N1～N3 與存活突變修完後以新數字重送即原則同意）；本列是修完後的數字，
+QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後補鎖再打轉紅）；獨立 QA 複驗尚未進行。

@@ -353,7 +353,7 @@ class TestOldGuardIsNeverRevived(unittest.TestCase):
         for k in range(3):
             go(hub, now=at(k))
         self.assertFalse([c for c in hub.calls if c[1:3] == ["run", "rerun"]
-                          or c[-1].endswith("/rerun")])
+                          or c[-1].endswith("/rerun")])  # posix-abs-ok: URL
         got = items(hub)[rid]
         self.assertEqual((got.state, got.action), (State.TRIAGE, "open_group")
                          if not got.evidence.issue else (State.TRIAGE, ""))
@@ -372,7 +372,7 @@ class TestOldGuardIsNeverRevived(unittest.TestCase):
         hub.unreadable = {"/contents/"}
         go(hub)
         self.assertFalse([c for c in hub.calls if c[1:3] == ["run", "rerun"]
-                          or c[-1].endswith("/rerun")])
+                          or c[-1].endswith("/rerun")])  # posix-abs-ok: URL
         hub.old_guard, hub.unreadable = {"a" * 40}, set()
         self.check(hub)
 
