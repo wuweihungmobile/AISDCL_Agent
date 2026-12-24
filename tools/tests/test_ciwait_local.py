@@ -23,7 +23,7 @@ from test_ciwait_board import NOW, B, FakeGitHub, board, fact, item  # noqa: E40
 
 from lib.ciwait import local as L  # noqa: E402
 from lib.ciwait import population  # noqa: E402
-from lib.ciwait.model import NONGREEN, ReadError, State  # noqa: E402
+from lib.ciwait.model import NONGREEN, FixProof, ReadError, State  # noqa: E402
 
 _REPO = _HERE.parents[1]
 
@@ -362,6 +362,30 @@ class TestDispatch(_Env):
         self.assertIn("--board-verdict", history[history.index("--title") + 1])
         self.go([item(1, state=State.FIXED, owner="", issue=1)], oir)
         self.assertEqual([r["state"] for r in oir.rows], ["closed", "closed"])
+
+    def proven(self, rid, sha, days, **kw):
+        """一支由修復證明收掉的紅（缺陷群 #4）。"""
+        row = item(rid, state=State.FIXED, owner="", issue=4, **kw)
+        return replace(row, evidence=replace(row.evidence, fix=FixProof("c" * 40, 9, ("job",))),
+                       run=replace(row.run, sha=sha * 40, created_at=NOW - timedelta(days=days)))
+
+    def test_the_third_proven_red_in_two_weeks_hangs_one_repeat_item(self):
+        """QA 取捨 a①：同群紅了又綠三支提交 ⇒ 另掛「反覆」待查；紅照樣是 FIXED。"""
+        oir = _Oir(FakeGitHub())
+        two = [self.proven(1, "a", 10), self.proven(2, "b", 5)]
+        self.assertEqual(self.go([*two, self.proven(3, "b", 1)], oir), [], "同一支提交不算三支")
+        rows = [*two, self.proven(3, "d", 1)]
+        self.assertEqual(self.go(rows, oir), ["OI-1"])
+        opened = next(v for v in oir.verbs if v[0] == "open")
+        self.assertIn("反覆", opened[opened.index("--title") + 1])
+        self.assertEqual(opened[opened.index("--scope") + 1], L.SCOPE)
+        self.assertEqual(self.go(rows, oir), [], "一群一筆")
+        oir.rows[0]["state"] = "closed"
+        self.assertEqual(self.go(rows, oir), [], "查過結案後，沒有新的紅不重掛")
+        self.assertEqual(self.go([*rows, self.proven(4, "e", 0)], oir), ["OI-2"])
+        for quiet in ([self.proven(1, "a", 40), self.proven(2, "b", 30), self.proven(3, "d", 1)],
+                      [self.proven(n, s, n, backlog=True) for n, s in enumerate("abd", 1)]):
+            self.assertEqual(self.go(quiet, _Oir(FakeGitHub())), [])
 
     def test_outside_names_cannot_mark_up_the_item_title(self):
         row = self.fixing(1)

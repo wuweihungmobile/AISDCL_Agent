@@ -14,9 +14,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import board as board_mod
-from . import repair
+from . import repair, settle
 from .ghio import Runner
-from .model import TERMINAL, Board, Item, Policy, ReadError
+from .model import E2E_PREFIX, E2E_WORKFLOW, TERMINAL, Board, Item, Policy, ReadError, State
 
 _TOOLS = Path(__file__).resolve().parents[2]
 _DONE_STATES = ("closed", "retired")
@@ -29,6 +29,10 @@ HISTORY_SOURCE = "docs/02_architecture/Autopilot_Pipeline_Design.md#ci-board-his
 HISTORY_SCOPE = "ci-board-history"
 _HISTORY_TITLE = ("CI 歷史缺陷群判定：逐群 python tools/ci_wait.py --board-verdict ISSUE "
                   "rooted|bypassed|open --proof 提交或說明（清單見固定 Issue，標籤 ci-board）")
+
+
+#: 紅了又綠、一再重演的群（修復證明收得掉，但沒人查根因）；`-<issue>-<run id>` 是冪等鍵。
+REPEAT_SOURCE = "docs/02_architecture/Autopilot_Pipeline_Design.md#ci-board-repeat-"
 
 
 def source_of(issue: int) -> str:
@@ -78,6 +82,37 @@ def _live_rows(rows: list[dict]) -> dict[str, str]:
             and str(r.get("source")).startswith((_SOURCE_PREFIX, HISTORY_SOURCE))}
 
 
+def _recurring(board: Board) -> dict[int, int]:
+    """缺陷群 → 最近一支。任一 14 天窗內 3 支以上不同提交的新紅都由修復證明收掉
+    （`settle` 同一套窗）；歷史積壓與刻意造的紅不算。"""
+    groups: dict[int, list[Item]] = {}
+    for item in board.items:
+        if (item.state is State.FIXED and item.evidence.fix and item.evidence.issue
+                and not item.backlog and not item.run.branch.startswith(E2E_PREFIX)
+                and item.run.workflow != E2E_WORKFLOW):
+            groups.setdefault(item.evidence.issue, []).append(item)
+    return {issue: max(held) for issue, members in groups.items()
+            if (held := settle._chronic(members))}  # noqa: SLF001 — 同套件的同一套窗
+
+
+def _open_repeats(board: Board, rows: list[dict], root: Path, run: Runner,
+                  errors: list[str]) -> list[str]:
+    """「反覆」待查：一群同時只掛一筆；結案後要有更新的一支紅才再掛。不影響 FIXED、不代為結案。"""
+    opened: list[str] = []
+    for issue, newest in sorted(_recurring(board).items()):
+        prefix = f"{REPEAT_SOURCE}{issue}-"
+        if any(str(r.get("source")).startswith(prefix)
+               and (r.get("state") not in _DONE_STATES or r.get("source") == f"{prefix}{newest}")
+               for r in rows):
+            continue
+        title = f"CI 缺陷群 #{issue} 反覆：14 天內 3 支以上提交紅了又綠，待查根因"
+        try:
+            opened.append(_open_item(title, f"{prefix}{newest}", SCOPE, root, run))
+        except ReadError as exc:
+            errors.append(f"反覆 #{issue} {exc}")
+    return opened
+
+
 def _sync_backlog(board: Board, root: Path, run: Runner, now: datetime,
                   errors: list[str]) -> tuple[list[str], dict[str, str]]:
     """缺陷群 ↔ 積壓項。新紅一群一項；歷史群全部合成一項（不論待判定或待修）。
@@ -91,8 +126,9 @@ def _sync_backlog(board: Board, root: Path, run: Runner, now: datetime,
     history = any(board_mod.needs_verdict(m) or board_mod.dispatchable(m, now)
                   for m in board_mod.defect_groups(board.items).values()
                   if board_mod.is_history(m))
-    live = _live_rows(_oir_rows(root, run))
-    opened: list[str] = []
+    rows = _oir_rows(root, run)
+    live = _live_rows(rows)
+    opened = _open_repeats(board, rows, root, run, errors)
     for issue, members in sorted(due.items()):
         if source_of(issue) in live:
             continue
