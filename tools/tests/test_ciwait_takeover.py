@@ -407,6 +407,21 @@ class TestNoMachine(unittest.TestCase):
             go(hub, now=at(hours))
         self.assertEqual(gate(hub, 13.1)[0], 1, "沒有任何一支在跑、也沒人補發＝真的沒人管")
 
+    def test_only_the_takeover_forgives_a_queue_that_waited_too_long(self):
+        """舊程式只挑最舊的先重跑，接手那一刻別支可能已等了幾天：給一次寬限；守衛自己寫的看板沒有。"""
+        for inherited, want in ((True, [0, 0, 1]), (False, [1, 1, 1])):
+            hub = Site(*(red(n, "cancelled", age_h=90 - n) for n in (1, 2)))
+            for n in (1, 2):
+                hub.cannot_get_a_machine(n)
+            tick(hub, -80)
+            if inherited:
+                rewrite(hub, written_by_the_old_program)
+            got = []
+            for hours in (0, 23, 25):
+                tick(hub, hours)
+                got.append(gate(hub, hours + 0.1)[0])
+            self.assertEqual(got, want, inherited)
+
     def test_two_lost_machines_on_dropped_commits_are_not_a_defect(self):
         """真例：#15 四支預跑提交都沒領到 macOS 機器，只收帶修復提交的判定，可是沒有程式可修。"""
         rows = [red(n, "cancelled", sha=f"{n}" * 40, age_h=9 - n, branch=f"ci-preflight/{n}")

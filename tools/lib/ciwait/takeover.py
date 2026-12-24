@@ -8,7 +8,7 @@ Issue 的建立時刻，重建後逐筆的起點取「上線時刻與 run 建立
 
 接手期的寬限（`deadline`）：守衛版程式還沒寫過這份看板之前（`Board.guarded_at` 空），舊標記與等重跑
 的外部因素一律先不擋；接手後給 `GRACE`，讓會逐支列出測試名的 CI 跑完一輪、證明不了的有時間判定。這段
-寬限不會重來：新程式不寫沒有證明的「已修好」。
+寬限不會重來：只給接手那一趟從舊看板帶過來的（`Evidence.reopened`），新建或重建的看板都沒有。
 """
 
 from __future__ import annotations
@@ -44,9 +44,12 @@ def unproven_verdict(item: Item, now: datetime) -> bool:
             and not ev.verdict_proof and _young(item.run, now))
 
 
-def reopen(item: Item, now: datetime, *, rechecked: bool) -> Item:
+def reopen(item: Item, now: datetime, *, rechecked: bool, inherited: bool = False) -> Item:
     """舊標記放掉終態，讓 `decide` 照新證據重判。「已修好」要這趟真的重查到了才放（`rechecked`）；
-    「已根治」直接放回待判，判定由 `groups` 重驗後再套回來。"""
+    「已根治」直接放回待判，判定由 `groups` 重驗後再套回來。`inherited`＝接手那一趟：舊程式只挑最
+    舊的先重跑，別支可能已經等過頭，所以等重跑的外部因素也給接手寬限。"""
+    if inherited and item.state is State.RERUN and item.evidence.category in EXTERNAL:
+        return replace(item, evidence=replace(item.evidence, reopened=True))
     if unproven_verdict(item, now):
         ev = replace(item.evidence, verdict="", covered=False, reopened=True)
         return replace(item, state=State.TRIAGE, evidence=ev)
@@ -76,7 +79,7 @@ def is_history(run: RunFact, started_at: str, now: datetime, *, still_red: bool)
 
 
 def deadline(item: Item, board: Board, now: datetime) -> datetime:
-    """沒有理由的紅最晚何時要處理完（守衛用）。接手期的舊標記見檔頭。"""
+    """沒有理由的紅最晚何時要處理完（守衛用）。接手期的寬限見檔頭。"""
     due = item.term_due if item.backlog else item.triage_due
     since = parse_ts(board.guarded_at) if board.guarded_at else None
     #: 舊程式不記「排隊中」：等重跑的外部因素看不出是在排隊還是沒人管

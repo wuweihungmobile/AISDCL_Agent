@@ -28,7 +28,7 @@ HIDDEN_WORKFLOWS = {
 }
 #: main 綠解不掉的群寫進理由、缺陷群 Issue 與派修任務書的同一句。
 ONLY_ROOTED = "main 綠不會自動解除，只收 rooted 判定"
-#: 重跑到點、但同一支 workflow 已有別的 run 在跑而沒發：在排隊，不是沒人管（守衛照算有理由）。
+#: 重跑到點、但同一支 workflow 已有別的 run 在跑而沒發：在排隊，不是沒人管（上限見 `gate`）。
 YIELD = "yield"
 
 
@@ -122,7 +122,7 @@ class Evidence:
     recurred: bool = False      # 根治判定後復發
     repeated: bool = False      # 同成因在 2 支以上從未進 main 的提交上出現
     legacy_guard: bool = False  # 舊版守護／接力的紅：重跑會復活舊機制
-    reopened: bool = False      # 舊程式標的終態，守衛接手時重開（期限見 `takeover.deadline`）
+    reopened: bool = False      # 守衛接手時從舊看板帶過來、給一次寬限的（`takeover.deadline`）
 
 
 @dataclass(frozen=True)

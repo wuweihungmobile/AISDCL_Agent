@@ -83,11 +83,11 @@ def _handed_over(fact: RunFact, runs: list[RunFact]) -> bool:
 
 def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: int = 0,
              skip: frozenset[int] = frozenset(), taken: frozenset[str] = frozenset()) -> list[Item]:
-    """本趟可執行的重跑（沒被拒過的先、舊的先）。讓路與排在同 workflow 別支後面的留在 `items` 原位、
-    理由改成 `yield`（不耗重跑次數；守衛看它才知道是在排隊）。`now` 不影響挑選：到不到點已由
-    `decide` 寫在 `action` 上。`self_id`＝正在跑這一趟的 run：它自己（與排在它後面的同 workflow
-    run，併發組 `queue: max` 不互相取消）不算忙碌，否則守護自身的紅永遠不會被重跑。`skip`／`taken`＝
-    本趟已試過的 run 與已發出重跑的 workflow。"""
+    """本趟可執行的重跑：沒被拒過的先、最久沒動過的先（沒機器時才會輪流，別支不會餓死）。讓路與排在同
+    workflow 別支後面的留在 `items` 原位、理由改成 `yield`（不耗重跑次數；守衛看它才知道是在排隊）。
+    `now` 不影響挑選：到不到點已由 `decide` 寫在 `action` 上。`self_id`＝正在跑這一趟的 run：它自己
+    （與排在它後面的同 workflow run，併發組 `queue: max` 不互相取消）不算忙碌，否則守護自身的紅永遠
+    不會被重跑。`skip`／`taken`＝本趟已試過的 run 與已發出重跑的 workflow。"""
     tip, mac = _main_tip(runs), Policy().macos_workflows
     own = next((r.workflow for r in runs if r.id == self_id), None)
     live = [r for r in runs if r.status != "completed" and r.id != self_id
@@ -100,7 +100,7 @@ def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: 
 
     def rank(pair: tuple[int, Item]) -> tuple[bool, int, datetime, int]:
         fact = pair[1].run
-        return pair[1].evidence.rerun_errors > 0, level(fact), fact.created_at, fact.id
+        return pair[1].evidence.rerun_errors > 0, level(fact), fact.updated_at, fact.id
 
     chosen: list[Item] = []
     todo = ((i, x) for i, x in enumerate(items) if _executable(x) and x.run.id not in skip)

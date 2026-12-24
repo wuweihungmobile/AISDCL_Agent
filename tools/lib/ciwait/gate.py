@@ -4,8 +4,8 @@ WHY：掌舵者 2026-12-24「全綠, 非綠的部分, 都要合理的理由! 請
 合入、推送（`autopilot push` 與 pre-push）、收工、雲端四關都呼叫這裡，不准各寫一份。界線：
 - `judge` 是純函式。母體＝GitHub 即時清單（看板漏了也看得到）＋看板上「run 綠、job 紅」的項。
 - 理由是封閉列舉 `model.Excuse`，由證據推得，不收文字：`bypassed`／`open`／「已知問題」都不算。
-- 等重跑的外部因素：到點後 1 小時內重跑、或排在同 workflow 別支後面（`yield`），才算有人在管；修復證
-  明已齊的不必等那次重跑。
+- 等重跑的外部因素：到點後 1 小時內重跑才算有人在管；排在同 workflow 別支後面的（`yield`）放寬到 24
+  小時，再久沒輪到就擋。修復證明已齊的不必等那次重跑。
 - 沒有理由的，寬限 2 小時（首次匯入的歷史項 72 小時）；負責者是誰、有沒有立單都不影響。起算點與接手
   舊看板的寬限住 `takeover`。
 - 讀不到、看板過期、不可信、開關沒開 ⇒ rc 3「判不出」，**不是通過**。
@@ -64,6 +64,8 @@ GATES = ("merge", "push", "stop", "cloud")
 STALE_HOURS = 6
 #: 重跑到點後多久還沒動＝理由失效；非綠變動後看板多久還沒跟上＝證據過期。
 RERUN_SLACK, BOARD_LAG = timedelta(hours=1), timedelta(minutes=30)
+#: 排在同 workflow 別支後面（`yield`）的最多等這麼久：一直輪不到＝沒人管，出路是自己發一次重跑。
+QUEUE_LIMIT = timedelta(hours=24)
 #: 看板時間比現在還新這麼多＝本機時鐘不對（或看板壞掉），期限算不得數。
 CLOCK_SLACK = timedelta(minutes=15)
 #: 看板說在重跑、即時清單沒有的，至多逐支查幾筆。
@@ -127,10 +129,6 @@ UNKNOWN_EXIT = ("出口：確認 `gh auth status` 與網路；看板停擺就在
 
 
 # ---------------------------------------------------------------- 理由
-def _fresh(due: datetime | None, now: datetime) -> bool:
-    return due is not None and now <= due + RERUN_SLACK
-
-
 def _retrying(item: Item, now: datetime) -> tuple[Excuse | None, str]:
     """等重跑的外部因素：綠才算結束，到點沒重跑就失效。"""
     run, ev = item.run, item.evidence
@@ -138,8 +136,9 @@ def _retrying(item: Item, now: datetime) -> tuple[Excuse | None, str]:
         return None, "重跑中但不是外部因素，結果出來前不算理由"
     # 首跑的紅：期限是「守護看到之後就該重跑」，不是 GitHub 的 25 天
     due = item.first_seen + RERUN_SLACK if run.attempt == 1 and item.action else item.due
-    if not _fresh(due, now) and item.reason != YIELD:  # 排在同 workflow 別支後面的還在隊裡
-        return None, "外部因素但逾時沒有重跑"
+    queued = item.reason == YIELD
+    if due is None or now > due + (QUEUE_LIMIT if queued else RERUN_SLACK):
+        return None, "排隊超過一天還沒輪到重跑" if queued else "外部因素但逾時沒有重跑"
     if ev.category == "cloud-capacity":
         return ((Excuse.CAPACITY_RETRY, "") if ev.capacity_streak > 0
                 else (None, "沒有領不到機器的證據"))

@@ -110,6 +110,12 @@ class ScheduleTest(unittest.TestCase):
         items = [item(fact(1, age=3)), item(fact(2, age=24)), item(fact(3, wf="other", age=1))]
         self.assertEqual(self.pick(items, [i.run for i in items]), [2, 3])
 
+    def test_a_red_that_keeps_failing_does_not_starve_the_rest(self):
+        """沒機器時每次重跑都又紅：剛試過的排到後面，否則最舊那支一直插隊，別支永遠輪不到。"""
+        tried = replace(fact(1, age=24), updated_at=NOW - timedelta(hours=1))
+        items = [item(tried), item(fact(2, age=9)), item(fact(3, age=3))]
+        self.assertEqual(self.pick(items, [i.run for i in items]), [2])
+
     def test_busy_workflow_gets_nothing(self):
         for status in ("queued", "in_progress", "waiting", "pending"):
             with self.subTest(status):

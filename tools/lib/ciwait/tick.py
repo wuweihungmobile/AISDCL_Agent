@@ -87,8 +87,8 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
              held_below: datetime | None = None,
              ) -> tuple[dict[int, Evidence], dict[int, str]]:
     """回 `(run id → 新證據, run id → 取證失敗原因)`。滿 30 天的守衛不判，一律排最後；新的取證先於重
-    查；取證內可重跑者先、其次新到舊；重查內最久沒查的先（新綠不斷進來時舊項不餓死）。比`n    `
-    held_below` 舊的不重查（清單只有近頁，拿半份比會把水位推過頭；留給下一次全量）。"""
+    查；取證內可重跑者先、其次新到舊；重查內最久沒查的先（新綠不斷進來時舊項不餓死）。比
+    `held_below` 舊的不重查（清單只有近頁，拿半份比會把水位推過頭；留給下一次全量）。"""
     todo, floor = [], now - timedelta(days=Policy().rerun_window_days)
     for fact in facts:
         old = prior.get(fact.id)
@@ -145,7 +145,8 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             deadline: float | None = None) -> tuple[Board, list[RunFact]]:
     """母體＋取證＋判定（除取證途中的看板存檔外不寫任何東西）。不可信 ⇒ 回上一份清單加
     `trust`。"""
-    prior = {i.run.id: takeover.reopen(i, now, rechecked=False) for i in old.items} if old else {}
+    prior = {i.run.id: takeover.reopen(i, now, rechecked=False, inherited=not old.guarded_at)
+             for i in old.items} if old else {}
 
     age = listing.age_of(old.proof_at, now) if old else None
     recent = age is not None and age < (

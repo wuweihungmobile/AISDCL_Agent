@@ -151,6 +151,21 @@ class TestPrintedWayWorks(Printed):
         hub.finish(1, hours=5)
         self.passes(hub, 5.1)
 
+    def test_a_queue_that_never_reaches_it(self):
+        """排在同 workflow 別支後面的也有上限：一天都沒輪到就擋，自己發一次就通。"""
+        hub = grown(*(red(n, "cancelled", age_h=4 + n) for n in (1, 2)))
+        for n in (1, 2):
+            hub.cannot_get_a_machine(n)
+        for hours in (0, 6, 12, 18):
+            got = tick(hub, hours)
+        waiting = next(n for n in (1, 2) if got[n].run.status == "completed")
+        self.passes(hub, 18.1)
+        tick(hub, 24)
+        way = self.blocked(hub, 24.1, "排隊超過一天")
+        self.assertEqual(way, [f"gh run rerun {waiting}"])
+        self.assertEqual(run_as_printed(self, hub, 24.2, way[0]), 0)
+        self.passes(hub, 24.3)
+
     def test_a_first_red_that_waits_for_its_rerun(self):
         hub = grown(red(1, attempt=1))
         hub.reject_rerun = "API rate limit exceeded"
