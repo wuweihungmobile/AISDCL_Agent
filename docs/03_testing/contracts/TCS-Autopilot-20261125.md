@@ -548,12 +548,12 @@
 
 ### 9.3 E2E 覆蓋表（一功能一列；全部入帳 `RealVerify_Result_Ledger.md` 才算結；案例 id 登記 `docs/06_quality/RealVerify_Protocol/cases.json`，家族檔 `tools/lib/realverify/cases/autopilot_ci.py`）
 
-載具共通：**真 GitHub**（`ci-e2e/<ts>` 一次性分支＋`.github/workflows/ci-e2e-probe.yml`，紅綠由分支內旗標檔決定）、真 `gh`、真 `git push`、真 `tools/autopilot.py push`、真 `tools/openitems.py`（沙盒帳＋R-VER 隔離的排程命名空間）。收尾：刪遠端 `ci-e2e/*` 分支、OI 以機械結案（不作廢）、暫存放 `D:\tmp\ci_e2e\`（mac `tmp`）用完即刪。禁用 `gh run rerun`（容量類改錄製重放，不得對真 run 重跑製造資料）。
+載具共通：**真 GitHub**（CI-02／05 讀 main 既有的歷史紅 run；CI-07 用 `ci-e2e/<ts>` 一次性分支＋恆綠的 `.github/workflows/ci-e2e-probe.yml`）、真 `gh`、真 `git push`、真 `tools/autopilot.py push`、真 `tools/openitems.py`（沙盒帳＋R-VER 隔離的排程命名空間）。收尾：刪遠端 `ci-e2e/*` 分支、OI 以機械結案（不作廢）、暫存放 `D:\tmp\ci_e2e\`（mac `tmp`）用完即刪。禁用 `gh run rerun`（容量類改錄製重放，不得對真 run 重跑製造資料）。
 
 | 功能 | E2E | 載具與步驟 | realverify | 斷言 | 不可達與備援 |
 |---|---|---|---|---|---|
-| CI-02／03 互動 | E2E-CI-1 | 互動形態（前景真 `autopilot push --branch ci-e2e/<ts>`）：旗標設紅→推→等 | `RV-AP-CI02` | 末行 `PUSH_VERDICT=ci_fail oi=<id>`；任務書含探針失敗測試名與 run id；OIR 多一列 `check.ci`；類別為 `regression` 或 `unknown`（探針只在單一 workflow 紅，依規則不得宣稱 platform） | 無 |
-| CI-05 互動 | E2E-CI-2 | 承上：旗標改綠再推新 SHA→手動觸發一次真驅動器一跳（`openitems.py drive` 真排程路徑） | `RV-AP-CI05` | 先試 `close --by human`、`convert`、`retire` 皆被拒；驅動器巡邏後 OI 結案，`evidence` 含綠 SHA 與 run id | 無 |
+| CI-02／03 互動 | E2E-CI-1 | 拿 main 上仍紅的歷史真紅提交當「剛推上去的」跑真 `pushgate.push`（只有 `git push` 那一步不動作；**不造紅**，AC-CI-54i） | `RV-AP-CI02` | 末行 `PUSH_VERDICT=ci_fail oi=<id>`；任務書含失敗測試名與那支歷史 run id；OIR 多一列 `check.ci` | 沒有歷史紅可用＝環境缺件，不為此造紅 |
+| CI-05 互動 | E2E-CI-2 | 承上：HEAD 移到之後整個提交全綠的 main 提交再收尾一次（push 內 `sweep-ci`，與驅動器同一判準） | `RV-AP-CI05` | 先試 `close --by human`、`convert`、`retire` 皆被拒；OI 結案，`evidence` 的 run id@綠 SHA 是紅提交的後代 | 無 |
 | CI-02／07 無人 | E2E-CI-3 | 無人面：`AUTOSDD_UNATTENDED=1` 下真 `claude -p`（realverify 沙盒，載具 C；B 設小使前景等待先逾時）執行 `autopilot push`，session 在 CI 完成前結束；其後推綠 | `RV-AP-CI07` | `PUSH_VERDICT=ci_pending oi=<id>`；session 結束後**無任何 claude 行程存活**；OI 仍由排程巡邏（driver）結案；`last_check` 時間戳在 2×`ci_poll_minutes` 內 | 無人窗口額度吃真 `claude -p`：以 `--model haiku` 最短任務書；額度帶不允許時案例記 `deferred_quota` 不算結 |
 | CI-04 | E2E-CI-4 | ① 真 `gh api` 讀 run 48110959155（保存期內）的 jobs＋annotations，餵真 `ciwait.capacity` 判準（不 rerun）；② 以假 `gh` 載具回放 attempt 1→attempt 2 綠，真 `ci_wait` 行程 | `RV-AP-CI04` | ① 判 `cloud-capacity`；② 恰 1 次 `rerun --failed`、痕跡 `ci_rerun`、最終 rc0 | 容量現象無法誘發：①②合為備援；run 超過 GitHub 保存期（約 90 天）則 ① 記 `expired`、改以夾具為主證並照實記錄 |
 | CI-06 | E2E-CI-5 | 真 docker＋真 `autopilot merge --linux-affected`：候選＝c75a40d5（修復前）；再以修復分支 | `RV-AP-CI06` | 前者 `linux=red` 至少重現 2 類（路徑上限、無 `.venv`，以 `classify` 類別為證）；後者 `linux=ok`；docker 缺席 ⇒ 案例記 `skip_docker_absent`（不算 PASS） | macOS 專屬與 runner 映像漂移不可本機重現（已劃界）；Docker Desktop 缺席的機器改於有 docker 的機器補跑，未補跑前不算結 |
@@ -966,7 +966,6 @@ def live_refs(run: Runner) -> tuple[set[str], set[str]]          # 現存分支�
 def schedule(items, runs, now, *, self_id=0, skip=frozenset(), taken=frozenset()) -> list[Item]   # 回本趟可執行者
 def preflight_retry(row, *, run, now, say) -> bool               # 預跑等待端第一線重跑／改派
 def priority(fact: RunFact, main_tip: str) -> int                # 0 預跑｜1 main 最新｜2 其他｜3 舊紅重跑
-def yield_low(runs: list[RunFact], *, run: Runner, dry_run: bool) -> list[int]      # 只取消排隊中零步驟的第 3 級
 def execute(items, *, run, dry_run, errors: dict[int, str] | None = None) -> list[tuple[int, bool]]
 # groups.py（`actuate` 轉出同名）
 def sync_groups(items, *, run, dry_run, problems=None) -> dict[str, tuple[int, str]]  # 就地標 covered／recurred
@@ -994,7 +993,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 判定與執行的固定數值（住處＝各常數；改要改這裡）：非容量暫時性成因重跑超過 3 次仍紅轉 FIXING（`decide.MAX_RERUNS`）；預跑分支守護寬限 30 分（`decide.PREFLIGHT_GRACE`）、等待端 14 分（`actuate.PREFLIGHT_WAIT`）；本趟發過動作或有在途 run 就 15 分後回看、趟失敗 30 分（`decide.RECHECK`、`tick.FAILED_RECHECK_SEC`）；取證牆鐘 20 分、每 50 筆存一次（`tick.EVIDENCE_WALL_SEC`、`CHECKPOINT_EVERY`）。同一 attempt 的重跑被 GitHub 拒絕 3 次即歸群轉 FIXING（`decide.MAX_REJECTS`；額度擋下的不算）。看板寫入永遠保留最後 20 次額度（`quota.SAVE_RESERVE`）；剩餘額度少於固定開銷加依待辦量的寫入預留 ⇒ 整趟不做、rc 0、印 `CI_BOARD_SKIP=quota`、接力睡到重置。清單平時只讀最近 3 頁加看板存量，逐結論計數不等、有未取證舊項、有更舊的 run 要整筆取證或比修復證明、或距上次全量滿 24 小時（`listing.FULL_EVERY`）讀全量；舊紅的修復證明比對至多每 1 小時一輪（`listing.OLDER_EVERY`、看板欄 `proof_at`），未到點不為它讀全量、也不重查；開趟額度下限在可能讀全量時計入整份清單頁；守護趟清單裡沒有本次 `GITHUB_RUN_ID`、⇒ `unknown` rc 3 且不更新看板；看板上的 run 不在清單裡就逐支查（不看比例；一趟至多 50、`listing.GONE_CHECKS`、不扣取證預算）：查得到或清單空 ⇒ 同樣處置；404 記 `deleted`；沒查到的留在看板。總數比上一版少超過 5%（`listing.SHRINK_LIMIT`）且對帳不符亦同樣處置。接力每 5 分鐘看一次。
 
 (b) 末行：`CI_BOARD=<ok|unknown> nongreen=<n> failure=<n> cancelled=<n> skipped=<n> other=<n> triage=<n> rerun=<n> fixing=<n> blocked=<n> fixed=<n> archived=<n> in_flight=<n> overdue=<n> backlog=<n> needs_verdict=<群> to_fix=<群> flaky=<群> oldest=<run id|none> at=<ISO>`；本趟沒更新完時另帶 `missed_since=<ISO>`；`unknown` 時另帶 `reason=`。`--board` 在這一行之前另印「main 最新提交 job 層：略過 N、取消 M」（看板母體只算 run；固定 Issue 同有；額度不足寫明未讀）。`--board` 的 rc 0＝可信且新（有非綠也是 0）｜1＝看板超過 6 小時（行尾加 `stale=<時>h`）｜3＝不可信。
-(c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--board-yield`（rc 0；3 讀不到時不取消任何東西）、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到、看板過期、或不是缺陷群 Issue）、`--board-verdict <issue> rooted|bypassed|open --proof <提交或說明>`（rc 0 已寫／1 拒絕／3 讀寫失敗；`rooted` 要三件事：提交在 main 上、紅提交本來不含它、群內最新的紅之後有含它的 main 綠且同 job 成功；另須證明原失敗測試在綠 run 跑過且通過，見 (k)；通過後在 Issue 內文第二行記下 `ci-rooted:<SHA> <判定時刻> <測試證據>`，只有標籤沒有紀錄者不生效；`bypassed`／`open` 只留紀錄、末行帶 `excuse=no`，說明不足 4 個字拒收）、`--red-gate merge|push|stop|cloud [--tip SHA] [--base SHA] [--tree DIR] [--claim-only]`（(k)；rc 0／1／3、`--board-rate`（14 天非綠率與分母；rc 0／1 過期／3）。守護與接力 workflow 另有上線開關：repository variable `CI_BOARD_ENABLED` 不是 `true` 即印明並成功結束（預設關）。`--board-retire <暫存分支>` 先歸缺陷群；刪除政策沒開（預設）即到此為止、rc 0。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
+(c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--board-fix <issue> apply|drop [--proof 原因]`（在線主控套用無人窗口的修正檔或退回；末行 `CI_FIX=<ok|check-red|refused|failed|dropped> issue=<n> …`；rc 0／1 拒絕或快檢紅／3 git 失敗）、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到、看板過期、或不是缺陷群 Issue）、`--board-verdict <issue> rooted|bypassed|open --proof <提交或說明>`（rc 0 已寫／1 拒絕／3 讀寫失敗；`rooted` 要三件事：提交在 main 上、紅提交本來不含它、群內最新的紅之後有含它的 main 綠且同 job 成功；另須證明原失敗測試在綠 run 跑過且通過，見 (k)；通過後在 Issue 內文第二行記下 `ci-rooted:<SHA> <判定時刻> <測試證據>`，只有標籤沒有紀錄者不生效；`bypassed`／`open` 只留紀錄、末行帶 `excuse=no`，說明不足 4 個字拒收）、`--red-gate merge|push|stop|cloud [--tip SHA] [--base SHA] [--tree DIR] [--claim-only]`（(k)；rc 0／1／3、`--board-rate`（14 天非綠率與分母；rc 0／1 過期／3）。守護與接力 workflow 另有上線開關：repository variable `CI_BOARD_ENABLED` 不是 `true` 即印明並成功結束（預設關）。`--board-retire <暫存分支>` 先歸缺陷群；刪除政策沒開（預設）即到此為止、rc 0。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
 (d) 儲存：分支 `ci-board`（孤兒）只含 `board.json`（`schema=1`）。
 
 #### (e) 取代表
@@ -1016,7 +1015,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 41 | 獨立對帳，不可信即 `unknown` rc 3 | AC-CI-41a 少一頁、空陣列、401、429、壞 JSON、count≠list、count=2500 分窗 | C1-N3、C5-N1、C5-N2 |
 | 42 | 逐筆單一狀態、期限、負責者、證據 | AC-CI-42a 性質測試：任意事實組合恰一狀態；非終態必有 owner 與期限 | C2-P、C6-N1 |
 | 43 | 終態只 FIXED／ARCHIVED；後代綠非終態 | AC-CI-43a 有後代綠、attempt=1、可重跑 ⇒ RERUN；43b 修復證明三態（非後代／job 未跑／合格）；43c 分支綠、PR 綠、不在 main 祖先鏈的綠都不是證明；43d 從未進 main 且來源已收掉 ⇒ `never_landed`（不稱已修復），群無未終態成員即留言關閉；同一群有 2 支以上不同提交則不自動關、轉 FIXING，出口＝群內最新紅之後 main 上含全部紅 job 的綠，或涵蓋該紅的 `rooted`；任一 14 天窗內 3 支以上不同提交的紅（一再復發）只收 `rooted`、main 綠不解除，且對既有缺陷 Issue 留言一次寫明出口指令；判過 `rooted` 又紅的群同樣只收 `rooted`；同群 14 天內 3 支以上不同提交的新紅都由修復證明收掉者照記 `FIXED`，派修另掛一筆「反覆」待查（一群一筆）；`ci-e2e/*` 的紅不重跑、不計入重複、不派修（頂端是 main 提交者以修復證明或 `rooted` 收）；43e `rooted` 只封存「判定前建立且不含修復提交」的紅，其後的紅＝復發（撤標籤與紀錄、重開、照新紅派修），查不到 compare 就留著等 | C1-N1、C2-N1、C2-N2 |
-| 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌（本次 run 除外）不發、非容量暫時性超過 3 次轉 FIXING、逾時直接進缺陷群、被拒換下一筆並列名、被拒 3 次轉 FIXING、舊版守護／接力（該提交的守護 workflow 不含 `--board-tick`）的紅不重跑改待判定 | AC-CI-44a（含守護自身的紅可重跑、拒絕可見）；44b 容量恆取消推進 7 天仍列名並升級；44c 有預跑或 main 最新的 macOS run 在排隊 ⇒ 不發舊紅重跑；`yield_low` 不取消第 0～2 級與已開跑者 | C2-N4 |
+| 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌（本次 run 除外）不發、非容量暫時性超過 3 次轉 FIXING、逾時直接進缺陷群、被拒換下一筆並列名、被拒 3 次轉 FIXING、舊版守護／接力（該提交的守護 workflow 不含 `--board-tick`）的紅不重跑改待判定 | AC-CI-44a（含守護自身的紅可重跑、拒絕可見）；44b 容量恆取消推進 7 天仍列名並升級；44c 有預跑或 main 最新的 macOS run 在排隊 ⇒ 不發舊紅重跑；我們的程式與 workflow 一律不取消 run（取消＝自己造非綠） | C2-N4 |
 | 45 | 刪除須掌舵者開啟政策（預設不刪）；開啟後限探針／預跑分支且留紀錄 | AC-CI-45a 預設政策下沒有任何路徑發出 DELETE、`delete_ephemeral` 拒絕並印原因；45b 開啟後 main run 刪除仍被拒、resolved 可對帳 | C2-N3、C4-N3 |
 | 46 | 成因群、缺陷 Issue、認領過期重派、歷史群須先判定 | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開；46d 歷史群沒有判定不派修、`--board-verdict` 是出口，`rooted` 指不出 main 上的修復提交即拒絕；46e log 內容偽造不出群標記；46f 開／重開／關 Issue 被拒記進看板、該趟 rc 3、下一趟補做 | C3-N1～N4 |
 | 47 | 固定 Issue 常開、全部非綠、0 也顯示 | AC-CI-47a | C6-P、C6-N2 |
@@ -1025,16 +1024,16 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 50 | 不再產生取消與略過 | AC-CI-50a workflow 靜態鎖（群組含 sha 或 `queue: max`；每事件有無條件 job） | C4-N1、C4-N2 |
 | 51 | 偶發信號 14 天兩次立群 | AC-CI-51a | C3-N3 |
 | 52 | 14 天非綠率可重跑量測（`ci_wait --board-rate`） | AC-CI-52a 刪除／轉綠不改善比率；52b 指令印比率與分母 | C4-P |
-| 53 | 無人修復執行者（`ciwait/repair.py`；APD §21.12 四） | AC-CI-53a 條件全成立才起一個窗口、任一不成立印原因代號（有人在工作含子代理與全部 worktree；量不到不起）；53b 新紅＞偶發＞歷史、一拍一群、認領期限＝窗口牆鐘、群內只取可信成員；53c 72 小時 2 次未轉綠 ⇒ BLOCKED／掌舵者，固定 Issue 與簡報最前面，拿掉標籤後次數只算最後一則 BLOCKED 留言之後者；53f 外人留言不認領不計次、`workflow_run` 不派、逾牆鐘整棵行程樹停下（含父行程已結束的孫行程），停不掉即留鎖；53d 缺陷群進主控積壓（新紅各一筆、scope `ci-board`、排最前；歷史群合一筆、不插隊），群解掉即結案；53e 排程 install／remove／status 與 NextRunTime 回讀 | C3-P、C7-P |
-| 54 | 每筆非綠都要有附證據的理由，否則合入、推送、收工都擋（APD §21.12 十一） | AC-CI-54a 理由封閉、每件證據缺一即不成立、`bypassed`／`open` 不算；寬限 2 小時（歷史 72 小時）後不論負責者一律擋；看板漏列、藏在綠裡的也算；54b `autopilot push` rc 1／3 都不推；54c pre-push 同判準、在慢層之前擋、只守 main、缺判準也擋（取代 AC-CI-02f 的只提醒段）；54d 收工關沒有無聲放行的路徑；54e `CI-Fix` 只有在該群擋著且紅掉的 job 於候選提交全綠才放行；54f job 層 continue-on-error 與監看清單雙向一致、步驟層與「失敗接 true」具名封閉；54g 刪掉或略過原測試不算修好、`rooted` 證明不了就拒絕並寫出路；54h 守護暫時讀不到 GitHub 不變紅但標明、連續 2 小時變紅、看板滿 6 小時各關 rc 3 | S2 P1-2～P1-7 |
+| 53 | 無人修復執行者（`ciwait/repair.py`；APD §21.12 四） | AC-CI-53a 條件全成立才起一個窗口、任一不成立印原因代號（有人在工作含子代理與全部 worktree；量不到不起）；53b 新紅＞偶發＞歷史、一拍一群、認領期限＝窗口牆鐘、群內只取可信成員；53c 72 小時 2 次未轉綠 ⇒ BLOCKED／掌舵者，固定 Issue 與簡報最前面，拿掉標籤後次數只算最後一則 BLOCKED 留言之後者；53f 外人留言不認領不計次、`workflow_run` 不派、逾牆鐘整棵行程樹停下（含父行程已結束的孫行程），停不掉即留鎖；53d 缺陷群進主控積壓（新紅各一筆、scope `ci-board`、排最前；歷史群合一筆、不插隊），群解掉即結案；53e 排程 install／remove／status 與 NextRunTime 回讀；53g 窗口只交修正檔：主工作樹與 git 歷史不動、有差異＝待合入不計失敗也不再派、沒差異或動到 `.claude/` 才算失敗、滿 2 小時守衛原因與簡報點名、`--board-fix apply` 出帶 `CI-Fix` 的新分支、無人環境拒絕、套不上不留殘跡 | C3-P、C7-P |
+| 54 | 每筆非綠都要有附證據的理由，否則合入、推送、收工都擋（APD §21.12 十一） | AC-CI-54a 理由封閉、每件證據缺一即不成立、`bypassed`／`open` 不算；寬限 2 小時（歷史 72 小時）後不論負責者一律擋；看板漏列、藏在綠裡的也算；54b `autopilot push` rc 1／3 都不推；54c pre-push 同判準、在慢層之前擋、只守 main、缺判準也擋（取代 AC-CI-02f 的只提醒段）；54d 收工關沒有無聲放行的路徑；54e `CI-Fix` 只有在該群擋著且紅掉的 job 於候選提交全綠才放行；54f job 層 continue-on-error 與監看清單雙向一致、步驟層與「失敗接 true」具名封閉；54g 帶 `CI-Fix` 的候選一定預跑到當初紅的 workflow，推送觸發不到的用 `workflow_dispatch` 派，每支 workflow 與 job 手動時都跑得起來；端到端：有紅→一般提交擋→修紅提交過→轉綠→一般提交過；54h 原測試在綠 run 跑過且通過才算修好，刪掉、略過、看不出來都不算，抽不到測試名的紅要有相關提交，`rooted` 帶證據可收 30 天內的紅；54i 我們自己不製造非綠：不取消 run、探針恆綠、驗收不造紅；54j 真缺陷的 log 帶「HTTP 503」不當外部因素，run 51574647417 的 429 仍是；54k 守護暫時讀不到 GitHub 不變紅但標明、連續 2 小時變紅、看板滿 6 小時各關 rc 3 | S2 P1-2～P1-7 |
 
 #### (g) 突變清單（QA 逐條實打，任一全綠＝補斷言）
 
-MU-CI-60 母體拿掉 cancelled；61 拿掉 skipped；62 只收 main；63 加 14 天窗；64 後代綠即終態；65 讀失敗回空清單；66 對帳恆 ok；67 count 上限不分窗；68 期限設無限；69 刪除不留紀錄；70 BLOCKED 不計入總數；71 忙碌 workflow 照重跑；72 認領永不過期；73 macOS 優先序反轉或 `yield_low` 取消高優先者。
+MU-CI-60 母體拿掉 cancelled；61 拿掉 skipped；62 只收 main；63 加 14 天窗；64 後代綠即終態；65 讀失敗回空清單；66 對帳恆 ok；67 count 上限不分窗；68 期限設無限；69 刪除不留紀錄；70 BLOCKED 不計入總數；71 忙碌 workflow 照重跑；72 認領永不過期；73 macOS 優先序反轉，或任何一處改成取消 run。
 
 MU-CI-74 有互動視窗仍起窗；75 額度非 CONTINUE 仍起窗；76 同時起兩個窗口；77 認領過期不重派；78 失敗次數不計（永不 BLOCKED）；79 不可信看板仍派修。
 
-MU-CI-80 任一理由拿掉證據檢查；81 只看看板不看即時清單；82 rc 3 當通過（判準、推送關、收工關各一）；83 不看重跑到期；84 恢復歷史項整批豁免；85 立單即不算；86 只看 `CI-Fix` 宣告不看 job；87 pre-push 只印不擋；88 hook 判準模組缺席當空字串；89 刪掉／略過測試也算修好；90 綠裡的紅不列入；91 真失敗也當暫時、或暫時失敗永不變紅。
+MU-CI-80 任一理由拿掉證據檢查；81 只看看板不看即時清單；82 rc 3 當通過（判準、推送關、收工關各一）；83 不看重跑到期；84 恢復歷史項整批豁免；85 立單即不算；86 只看 `CI-Fix` 宣告不看 job；87 pre-push 只印不擋；88 hook 判準模組缺席當空字串；89 刪掉／略過測試也算修好；90 綠裡的紅不列入；91 真失敗也當暫時、或暫時失敗永不變紅；92 合入拿掉 ff 前或開頭那次；93 修紅宣告不強制預跑、或派不出去當通過；94 看不出來也算修好、不相干提交也算相關；95 外部字樣不看步驟；96 待合入計成修失敗、或放太久不點名；97 無人環境可套用修正檔。
 
 #### (h) E2E
 
@@ -1051,10 +1050,10 @@ MU-CI-80 任一理由拿掉證據檢查；81 只看看板不看即時清單；82
 真跑案例＝`RV-AP-CI30`～`RV-AP-CI36`（`realverify/cases/autopilot_ci_board.py`）：30／31／33／34 離線重放（30 沒有 jobs 錄製、只驗母體；33 是併發組與 job 條件的靜態鎖，不是真推三次）；35 在 HEAD 複本上打 16 個突變；32／36 未設 `AUTOSDD_RV_CI_LIVE_WRITE=1` 一律判環境缺件。
 
 E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、雲端看板 `trust.ok`）：
-1. 在 `ci-preflight/*` 暫存分支推一支必敗的小測試（`tools/tests/test_e2e_ci36_probe.py`，一行錯斷言），等看板出缺陷群並超過 2 小時。`ci-e2e/*` 只用來驗「看得到、不派修、刪分支即封存」，它永遠不會成為派修候選；不要在 main 手動派紅。
+1. 等看板上有一群真的待修紅超過 2 小時（**不為驗收造紅**，AC-CI-54i）。沒有待修的紅＝案例未驗，照實寫，不算過。
 2. `python tools/ci_wait.py --board-dispatch-install`，貼回讀的 `next=`（NextRunTime 值）。
 3. 關閉或閒置所有互動視窗超過 2 小時；不得設 `AUTOSDD_TRACE_DIR`（預設接縫在測試環境拒起真 claude）。
-4. 通過判準（全部）：痕跡 `ci_repair_log.jsonl` 出現 `spawned`；該群 Issue 有 `ci-claim`、`ci-repair-attempt`、結束留言；修復提交在 GitHub 上原測試轉綠；看板該群到終態；`ci_repair/<issue>-*/handback.md` 四節齊。
+4. 通過判準（全部）：痕跡 `ci_repair_log.jsonl` 出現 `fix_ready`；該群 Issue 有 `ci-claim`、`ci-repair-attempt`、`ci-repair-fix`；主控以 `--board-fix <issue> apply` 套用、合入、推送後，GitHub 上原測試轉綠；看板該群到終態；`ci_repair/<issue>-*/handback.md` 四節齊。
 5. 收尾：`--board-dispatch-remove`、刪探針分支（限自造）。
 
 #### (i) 實作切分（P1～P4 可平行、檔案不重疊；整合棒序列）
@@ -1067,7 +1066,7 @@ E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、�
 | P2 取證與處置 | `ciwait/evidence.py`、`ciwait/actuate.py`、`test_ciwait_evidence.py`、`test_ciwait_actuate.py`（可 import `failures`／`classify`／`capacity`／`ghio`；`greenproof`、`backoff`、`reroute`、`flaky` 邏輯**搬入**不 import） | log 410 ⇒ `log_expired` 且仍有群鍵；修復證明三態；忙碌 workflow 不重跑；cancelled 整支重跑；Issue 同群鍵冪等；fork `action_required` 不重跑；優先序四級與讓路（AC-CI-44c） | `python -m unittest test_ciwait_evidence test_ciwait_actuate` |
 | P3 看板與本機 | `ciwait/board.py`、`ciwait/local.py`、`test_ciwait_board.py`、`test_ciwait_local.py` | 往返序列化；0 筆仍渲染 0 與時間；`unknown` 橫幅保留舊清單；快進被拒回 False；看板少一筆 ⇒ `check` rc 1；過期看板簡報明說 | `python -m unittest test_ciwait_board test_ciwait_local` |
 | P4 源頭 | `.github/workflows/**`（`ci-red-guard.yml` 除外）、`test_workflow_permission_concurrency_lock.py`、`test_doc_loc_baseline_freshness_r60.py` 的 nightly 齡判準 | 群組缺 sha 轉紅；job 層 if 可使整支 run 略過者轉紅；`GITHUB_RUN_ATTEMPT=2` 以提交時間判齡 | `python -m unittest test_workflow_permission_concurrency_lock test_ci_paths_cover_root_consumers test_doc_loc_baseline_freshness_r60` |
-| 整合棒（P1～P3 後） | `ciwait/tick.py`、`ghio.py`、`capacity.py`、`tools/ci_wait.py`、`ci-red-guard.yml`、`ci-red-relay.yml`、`sessionctl/watch.py`、`autopilot.py`、`session_brief_oi.py`、`autopilot/cipreflight.py`（推送前呼叫 `--board-yield`）、`openitems/{driver_ci,ci_check}.py`、realverify `autopilot_ci_redguard.py`、舊模組與舊測試刪除、`check_pending_handoff.py` 的 diff | E2E-CI-30 重放；`ci_wait --board-tick --dry-run` 假 gh 一趟 | `python -m unittest test_ci_wait test_ciwait_population test_ciwait_decide test_ciwait_evidence test_ciwait_actuate test_ciwait_board test_ciwait_local` |
+| 整合棒（P1～P3 後） | `ciwait/tick.py`、`ghio.py`、`capacity.py`、`tools/ci_wait.py`、`ci-red-guard.yml`、`ci-red-relay.yml`、`sessionctl/watch.py`、`autopilot.py`、`session_brief_oi.py`、`autopilot/cipreflight.py`（預跑；不取消別的 run）、`openitems/{driver_ci,ci_check}.py`、realverify `autopilot_ci_redguard.py`、舊模組與舊測試刪除、`check_pending_handoff.py` 的 diff | E2E-CI-30 重放；`ci_wait --board-tick --dry-run` 假 gh 一趟 | `python -m unittest test_ci_wait test_ciwait_population test_ciwait_decide test_ciwait_evidence test_ciwait_actuate test_ciwait_board test_ciwait_local` |
 
 #### (j) 遷移與回填
 
@@ -1088,16 +1087,22 @@ HIDDEN_WORKFLOWS: dict[str, tuple[str, ...]]  # workflow 名 → 會跑到那支
 def excuse(item: Item, now: datetime, policy: Policy | None = None) -> tuple[Excuse | None, str]
 def judge(live: list[RunFact], board: Board | None, now: datetime, *, fixing=(), at="cloud", policy=None) -> Verdict
 def enforce(at: str, *, root: Path, tip="", base="", need_green=True, run=None, now=None, say=print) -> int
-def fix_workflows(board: Board, issues: tuple[int, ...]) -> list[str]   # 修紅提交預跑必須跑到的 workflow 檔
+def fix_workflows(board: Board, issues: tuple[int, ...], now: datetime) -> list[str]   # `<workflow 檔>[@dispatch]`；修紅提交預跑必須跑到
 # autopilot/redgate.py（合入、推送呼叫 CLI 的唯一一處）
 def ask(at, root, tip, emit, *, base="", claim_only=False, tree=None) -> int   # 起不來、逾時、認不得的 rc ⇒ 3
+def merge_opening(main, tip, base) -> tuple[list[str], dict]    # 開頭：(擋下的說明, 給預跑的 {"must": …})；判不出不擋
+def merge_final(main, tip, base, clone) -> tuple[int, list[str]]    # ff 前：非 0 一律 `gate_rc=<rc> ff_held=1`
+# autopilot/cipreflight.py：run(clone, head, new_tip, *, main, must=(), …)；fix_plan(root, must, pushed) -> (要等的, 要派的, 跑不到的原因)
+# repairfix.py：prepare／collect／discard（派修前後）、overdue(trace, now) -> {issue: 一句話}、apply／drop（在線主控）
 # stopgate.py
 def stop_gate(now: float, fresh_min=60, *, remember=True) -> StopGate    # .block 推回｜.note 只出聲
 # proof.py：check(names, red_sha, green_sha, jobs, *, run, same_job=True) -> Proof   # proven｜unproven｜gone｜skipped
+#           related(red_sha, green_sha, *, issue, workflow, log, run) -> Proof          # 抽不到測試名的紅
+# classify.py：external_log(lines) -> bool                                # 每個報錯的步驟都出自下載或裝相依
 # population.py：recent_nongreen(run, since) -> list[RunFact]             # 逐結論、筆數不符 raise ReadError
 ```
 
-末行：`CI_RED_GATE=<pass|blocked|unknown> at=<關> nongreen=<n> excused=<n> blocked=<n> grace=<n> unproven=<n> missing=<run>:<缺什麼>,…|none[ fixing=#<Issue>,…][ reason=<判不出的原因>]`。以 key 取值；空白一律換成底線。`grace`＝還在寬限內；`unproven`＝以 `fixed` 計入、但綠 log 看不出原測試跑過。`PUSH_VERDICT=red legs=ci_red_gate gate_rc=<1|3>`。數值住處：`gate.STALE_HOURS`（6）、`gate.RERUN_SLACK`（1 小時）、`gate.BOARD_LAG`（30 分）、`missed.LIMIT`（2 小時）、`stopgate.REWAKE_MIN`（120）。
+末行：`CI_RED_GATE=<pass|blocked|unknown> at=<關> nongreen=<n> excused=<n> blocked=<n> grace=<n> missing=<run>:<缺什麼>,…|none[ fixing=#<Issue>,…][ reason=<判不出的原因>]`。以 key 取值；空白一律換成底線。`grace`＝還在寬限內。`FixProof.tests`＝`proven`｜`declared:<提交>`｜`touched:<檔>`｜`no-code`｜`unproven`（滿 30 天才收，守衛不採計）。`PUSH_VERDICT=red legs=ci_red_gate gate_rc=<1|3>`。數值住處：`gate.STALE_HOURS`（6）、`gate.RERUN_SLACK`（1 小時）、`gate.BOARD_LAG`（30 分）、`missed.LIMIT`（2 小時）、`repairfix.OVERDUE`（2 小時）、`legacy` 的界線＝`Board.started_at`（看板首次上線時刻，不寫死日期）、`stopgate.REWAKE_MIN`（120）。
 
 ## 10. 推送前偵測（REQ-AP-CI-10～14；只增不改；Architect＋SA 第 1 棒 2026-12-10；v1.5；OI-20261210-019）
 
