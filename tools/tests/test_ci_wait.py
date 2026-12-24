@@ -107,8 +107,8 @@ class ExitCodeTest(unittest.TestCase):
         note = next(ln for ln in w.lines if "看板自己的工作有紅" in ln)
         self.assertIn("ci-red-guard", note, "不擋，但推送的人要當場看到")
         self.assertNotIn("ci-red-relay", note, "還在睡的接力不是紅")
-        self.assertEqual(core.board_reds([r("ci-red-guard", conclusion="failure")], ["ci-red-guard"]),
-                         "", "點名在等的已在主清單，不重複列")
+        guard = r("ci-red-guard", conclusion="failure")
+        self.assertEqual(core.board_reds([guard], ["ci-red-guard"]), "", "點名在等的不重複列")
         self.assertEqual(sorted(core.watched([r("a"), relay], ["ci-red-relay"])), ["ci-red-relay"])
         self.assertEqual(run_once_with(_World([[r("a"), relay]]).run)[0], core.EXIT_PASS)
         named = run_once_with(_World([[r("a"), relay]]).run, workflows=("a", "ci-red-relay"))
@@ -757,7 +757,8 @@ class SinceCommitDescendantTest(unittest.TestCase):
         rc, lines = run_once_with(_SinceWorld(runs), sha=S_, since=True, workflows=every)
         last = lines[-1]
         self.assertEqual((rc, "green=A=1@" in last, "ci-red" in last), (0, True, False), last)
-        self.assertTrue(any("ci-red-relay、ci-red-guard" in ln for ln in lines), "略過了什麼要印出來")
+        told = any("ci-red-relay、ci-red-guard" in ln for ln in lines)
+        self.assertTrue(told, "略過了什麼要印出來")
         for conclusion, want in ((None, core.EXIT_TIMEOUT), ("failure", core.EXIT_FAIL)):
             got = self._go({**runs, "A": [sr("A", S_, conclusion)]}, workflows=every)
             self.assertEqual(got[0], want, got[1])

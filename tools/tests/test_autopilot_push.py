@@ -405,7 +405,8 @@ class CiPendingHandoffTest(_CiWorld):
         from lib.ciwait.model import SELF_WORKFLOWS  # noqa: PLC0415
 
         self.assertEqual(cifail.BOARD_WORKFLOWS, SELF_WORKFLOWS)
-        names = [*sorted(SELF_WORKFLOWS) * 200, "root-infra-ci", "root-infra-ci"]  # 新到舊；重跑兩筆
+        # 新到舊；同一支 workflow 重跑過，所以有兩筆
+        names = [*sorted(SELF_WORKFLOWS) * 200, "root-infra-ci", "root-infra-ci"]
         rows = [{"workflowName": n, "headSha": _SHA} for n in names]
 
         def gh(argv, **_kw):
