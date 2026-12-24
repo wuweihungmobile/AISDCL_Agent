@@ -3,7 +3,8 @@
 WHY 獨立一檔：`tick` 管順序；本檔管「清單讀多少、讀到的可不可信、額度夠不夠開工」。界線：
 - 平時只讀最近幾頁加看板存量；讀全量：每日一次、逐結論
   計數對不上、有未取證的舊項、有舊 run 要比修復證明。
-- 清單裡沒有本次 run、或總數比上一版大減 ⇒ `meter.hold`：判不可信且連看板都不更新。
+- 看板項從清單消失就逐支查（上限 `GONE_CHECKS`）；沒查到的留在看板。查得到、清單裡沒有本次
+  run、或總數大減而對帳不符 ⇒ `meter.hold`：判不可信且連看板都不更新。
 """
 
 from __future__ import annotations
@@ -21,22 +22,25 @@ from .quota import Meter
 FULL_EVERY, SHRINK_LIMIT = timedelta(hours=24), 0.05
 #: 比近頁舊的紅比修復證明，至少隔這麼久才做一輪（含為它讀全量）：每趟做會把額度吃滿。
 OLDER_EVERY = timedelta(hours=1)
-#: 總數大減時至多逐支查幾筆「看板有、清單沒有」的 run（平均抽）。
-GONE_CHECKS = 200
+#: 一趟至多逐支查幾筆「看板有、清單沒有」的 run（平均抽）；次數不扣取證預算（`Meter.aside`）。
+GONE_CHECKS = 50
 
 
-def _unexplained_shrink(old: Board, runs: list[RunFact], meter: Meter) -> str:
-    """總數大減是不是真的刪了紀錄：看板上有、清單沒有的 run 逐支查到 404 才算；回空字串＝是。
-    清單整份是空的、或有一支其實還查得到＝清單不全。只少了看板外的綠（沒有任何一筆會離開看板）
-    也算。"""
+def _vanished(old: Board, runs: list[RunFact], meter: Meter) -> tuple[str, list[RunFact]]:
+    """看板上有、清單沒有的 run：逐支查到 404 才算真的刪了。回 `(清單不可信原因, 沒查到的)`。
+    清單整份是空的、或有一支其實還查得到＝清單不全；超過上限沒查到的由呼叫端留在看板。只少了
+    看板外的綠（沒有任何一筆會離開看板）不算問題。"""
     if not runs:
-        return "清單是空的"
+        return "清單是空的", []
     listed = {r.id for r in runs}
-    gone = sorted(i.run.id for i in old.items if i.run.id not in listed)
-    for rid in gone[::max(1, -(-len(gone) // GONE_CHECKS))]:
-        if population.one_run(rid, meter) is not None:
-            return f"run {rid} 查得到卻不在清單裡"
-    return ""
+    gone = sorted((i.run for i in old.items if i.run.id not in listed), key=lambda r: r.id)
+    size = min(GONE_CHECKS, len(gone))
+    picked = {n * len(gone) // size for n in range(size)}
+    for n in sorted(picked):
+        meter.aside += 1
+        if population.one_run(gone[n].id, meter) is not None:
+            return f"run {gone[n].id} 查得到卻不在清單裡", []
+    return "", [r for n, r in enumerate(gone) if n not in picked]
 
 
 def read(old: Board | None, meter: Meter, now: datetime,
@@ -61,19 +65,21 @@ def read(old: Board | None, meter: Meter, now: datetime,
             runs, trust = population.fetch(meter)  # 增量帶著看板存量，大減時看不出誰不見了
             got, full_at = (runs, trust, len(runs)), now.isoformat(timespec="seconds")
         runs, trust, count = got
-        gone_why = ""
-        if count < total * (1 - SHRINK_LIMIT) and trust.ok:
-            gone_why = _unexplained_shrink(old, runs, meter)
+        gone_why, unchecked = "", []
+        listed = {r.id for r in runs}
+        if old and trust.ok and (count < total * (1 - SHRINK_LIMIT)
+                                 or any(i.run.id not in listed for i in old.items)):
+            gone_why, unchecked = _vanished(old, runs, meter)
     except ReadError as exc:
         return [], Trust(ok=False, reason=" ".join(str(exc).split())[:300]), total, full_at
     mine = int(os.environ.get("GITHUB_RUN_ID") or 0)
     if os.environ.get("GITHUB_WORKFLOW") == "ci-red-guard" and mine not in {r.id for r in runs}:
         meter.hold = f"清單裡沒有正在跑的本次 run {mine}"
-    elif count < total * (1 - SHRINK_LIMIT) and (gone_why or not trust.ok):
+    elif gone_why or (count < total * (1 - SHRINK_LIMIT) and not trust.ok):
         meter.hold = f"run 總數自 {total} 掉到 {count}（{gone_why or trust.reason}）"
     if meter.hold:
         return [], Trust(ok=False, reason=meter.hold), total, full_at
-    return runs, trust, count, full_at
+    return runs + unchecked, trust, count, full_at
 
 
 def tip_jobs(old: Board | None, runs: list[RunFact], meter: Meter) -> tuple[str, str]:

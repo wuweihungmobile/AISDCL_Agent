@@ -120,7 +120,8 @@ class Hub(FakeGitHub):
             return ok({"content": "cnVuOiAtLWJvYXJkLXRpY2s="})
         if "/actions/runs/" in path:
             rid = int(path.rsplit("/", 1)[1])
-            return ok(next(r for r in self.rows if r["id"] == rid))
+            found = next((r for r in self.rows if r["id"] == rid), None)
+            return ok(found) if found else (1, "", "gh: Not Found (HTTP 404)")
         query = dict(p.split("=", 1) for p in path.split("?", 1)[1].split("&"))
         rows = self.rows
         if "status" in query:

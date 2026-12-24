@@ -247,7 +247,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     reserve = quota.write_reserve(
         groups=pending, reruns=len({f.workflow for f in facts
                                     if decide.rerunnable(f, Policy(), now)}))
-    limit = _evidence_limit(meter, budget, reserve)
+    limit = _evidence_limit(meter, budget + meter.aside, reserve)
     meter.limit = limit  # job 層那一行先讀：呼叫很少，排在取證後面就永遠輪不到
     tip = listing.tip_jobs(old, runs, meter)
     meter.exhausted = False

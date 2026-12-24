@@ -320,8 +320,8 @@ class TestImplausibleListIsUnknown(unittest.TestCase):
             rc, lines = go(hub)
         self.assertEqual((rc, hub.head, hub.issues), (3, None, []), lines)
 
-    def mixed(self):
-        """100 支，其中第 91～100 支是紅；清單端點可藏掉某些 id，單支查詢照樣查得到。"""
+    def mixed(self, total=100, first_red=91):
+        """`total` 支，`first_red` 起是紅；清單與計數端點可藏掉某些 id，單支查詢照樣查得到。"""
         class Truncated(World):
             hidden: set = set()
 
@@ -338,10 +338,51 @@ class TestImplausibleListIsUnknown(unittest.TestCase):
                 finally:
                     self.rows = rows
 
-        hub = Truncated(*(row(n, "success" if n <= 90 else "failure", age_h=n)
-                          for n in range(1, 101)))
+        hub = Truncated(*(row(n, "success" if n < first_red else "failure", age_h=n / 4)
+                          for n in range(1, total + 1)))
         go(hub)
         return hub
+
+    def test_a_short_list_and_short_counts_below_the_threshold_delete_nothing(self):
+        """QA F2：清單與計數同時短漏 53 支（不到 5%）：不得記成 deleted、不得離開看板。"""
+        hub = self.mixed(1160, 1101)
+        head = hub.head
+        hub.hidden = set(range(1101, 1154))
+        rc, lines = go(hub, now=at(1))
+        self.check_untouched(hub, rc, lines, head)
+        self.assertEqual((len(items(hub)), B.load(hub).resolved), (60, []))
+
+    def test_deletions_beyond_the_check_cap_stay_on_the_board_until_checked(self):
+        """查詢有上限：沒查到的項留著（下一趟再查），不得當成已刪；查詢不扣取證預算。"""
+        hub = self.mixed()
+        hub.rows = [r for r in hub.rows if r["id"] not in range(91, 96)]
+        budgets = []
+        real = tick._evidence_limit  # noqa: SLF001
+
+        def spy(meter, budget, reserve):
+            budgets.append(budget)
+            return real(meter, budget, reserve)
+
+        with mock.patch.object(listing, "GONE_CHECKS", 3), \
+                mock.patch.object(tick, "_evidence_limit", spy):
+            rc, lines = go(hub, now=at(1))
+            self.assertEqual(rc, 0, lines)
+            deleted = [r["id"] for r in B.load(hub).resolved if r["how"] == "deleted"]
+            self.assertEqual((len(deleted), len(items(hub))), (3, 7))
+            self.assertEqual(budgets, [tick.CALL_CAP + 3])
+            rc, lines = go(hub, now=at(2))
+        self.assertEqual(rc, 0, lines)
+        deleted = {r["id"] for r in B.load(hub).resolved if r["how"] == "deleted"}
+        self.assertEqual((deleted, len(items(hub))), (set(range(91, 96)), 5))
+
+    def test_every_sampled_vanished_run_is_checked_not_just_the_first(self):
+        """QA 突變②：清單少兩支，id 較小的那支真的刪了、另一支其實還在。"""
+        hub = self.mixed()
+        hub.rows = [r for r in hub.rows if r["id"] != 91]
+        hub.hidden = {92}
+        head = hub.head
+        rc, lines = go(hub, now=at(1))
+        self.check_untouched(hub, rc, lines, head)
 
     def test_a_tenth_missing_from_the_list_is_unknown_but_a_few_deletions_are_not(self):
         hub = self.mixed()

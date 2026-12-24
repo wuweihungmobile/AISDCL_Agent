@@ -42,6 +42,7 @@ class Meter:
     def __init__(self, run: Runner, clock: Callable[[], float] = time.monotonic) -> None:
         self._run, self._lock, self._cache = run, threading.Lock(), {}
         self.calls, self.limit, self.exhausted = 0, None, False
+        self.aside = 0                     # 不扣取證預算的呼叫（清單消失項的逐支查）
         self.clock, self.deadline = clock, None
         self.start: int | None = None      # 開趟時的剩餘額度（讀不到＝None，不做保留）
         self.reset: datetime | None = None
