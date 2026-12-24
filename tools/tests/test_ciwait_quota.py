@@ -191,17 +191,18 @@ class TestSwitch(unittest.TestCase):
                         r'|if \[ "\$CI_BOARD_ENABLED" != "true" \]; then)\n', name)
             self.assertEqual(env["CI_BOARD_ENABLED"], "${{ vars.CI_BOARD_ENABLED }}")
 
-    @unittest.skipIf(os.name == "nt", "在 Linux runner 上真跑那幾段 shell")
     def test_disabled_scripts_exit_zero_without_touching_gh(self):
+        from lib.autopilot.carrier import find_bash
         for name in ("ci-red-guard", "ci-red-relay"):
             doc = yaml.safe_load((_WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
             (job,) = doc["jobs"].values()
             for step in (s for s in job["steps"] if "run" in s):
                 for value in ("", "false", "TRUE"):
-                    got = subprocess.run(["bash", "-euc", step["run"]], capture_output=True,
+                    got = subprocess.run([find_bash(), "-euc", step["run"]], capture_output=True,
                                          encoding="utf-8", timeout=30, check=False,
-                                         env={"PATH": "/usr/bin:/bin",
-                                              "CI_BOARD_ENABLED": value, "WAIT_SEC": "5"})
+                                         env={**os.environ, "CI_BOARD_ENABLED": value,
+                                              "WAIT_SEC": "5"}, creationflags=getattr(
+                                             subprocess, "CREATE_NO_WINDOW", 0))
                     self.assertEqual(got.returncode, 0, got.stderr)
 
 
