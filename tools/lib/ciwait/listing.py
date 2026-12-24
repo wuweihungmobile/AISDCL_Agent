@@ -19,6 +19,22 @@ from .quota import Meter
 
 #: 全量讀清單至少一天一次；清單總數比上一版少超過這個比例＝不可信。
 FULL_EVERY, SHRINK_LIMIT = timedelta(hours=24), 0.05
+#: 總數大減時至多逐支查幾筆「看板有、清單沒有」的 run（平均抽）。
+GONE_CHECKS = 200
+
+
+def _unexplained_shrink(old: Board, runs: list[RunFact], meter: Meter) -> str:
+    """總數大減是不是真的刪了紀錄：看板上有、清單沒有的 run 逐支查到 404 才算；回空字串＝是。
+    清單整份是空的、或有一支其實還查得到＝清單不全。只少了看板外的綠（沒有任何一筆會離開看板）
+    也算。"""
+    if not runs:
+        return "清單是空的"
+    listed = {r.id for r in runs}
+    gone = sorted(i.run.id for i in old.items if i.run.id not in listed)
+    for rid in gone[::max(1, -(-len(gone) // GONE_CHECKS))]:
+        if population.one_run(rid, meter) is not None:
+            return f"run {rid} 查得到卻不在清單裡"
+    return ""
 
 
 def read(old: Board | None, meter: Meter, now: datetime,
@@ -27,7 +43,7 @@ def read(old: Board | None, meter: Meter, now: datetime,
     """回 `(清單, 對帳, GitHub 總數, 最近全量時刻)`。清單明顯不對時另設 `meter.hold`。"""
     total, full_at = (old.total, old.full_at) if old else (0, "")
     try:
-        got = None
+        got, partial = None, False
         last = parse_ts(full_at) if full_at else None
         if old and old.trust.ok and old.items and last and now - last < FULL_EVERY:
             known = [i.run for i in old.items]
@@ -38,17 +54,21 @@ def read(old: Board | None, meter: Meter, now: datetime,
             got = population.fetch_recent(meter, known, reread,
                                           min([old.generated_at - timedelta(hours=2), *waiting]),
                                           older)
-        if got is None:
-            runs, trust = population.fetch(meter)
+            partial = got is not None
+        if got is None or (partial and got[2] < total * (1 - SHRINK_LIMIT)):
+            runs, trust = population.fetch(meter)  # 增量帶著看板存量，大減時看不出誰不見了
             got, full_at = (runs, trust, len(runs)), now.isoformat(timespec="seconds")
+        runs, trust, count = got
+        gone_why = ""
+        if count < total * (1 - SHRINK_LIMIT) and trust.ok:
+            gone_why = _unexplained_shrink(old, runs, meter)
     except ReadError as exc:
         return [], Trust(ok=False, reason=" ".join(str(exc).split())[:300]), total, full_at
-    runs, trust, count = got
     mine = int(os.environ.get("GITHUB_RUN_ID") or 0)
     if os.environ.get("GITHUB_WORKFLOW") == "ci-red-guard" and mine not in {r.id for r in runs}:
         meter.hold = f"清單裡沒有正在跑的本次 run {mine}"
-    elif count < total * (1 - SHRINK_LIMIT):
-        meter.hold = f"run 總數自 {total} 掉到 {count}"
+    elif count < total * (1 - SHRINK_LIMIT) and (gone_why or not trust.ok):
+        meter.hold = f"run 總數自 {total} 掉到 {count}（{gone_why or trust.reason}）"
     if meter.hold:
         return [], Trust(ok=False, reason=meter.hold), total, full_at
     return runs, trust, count, full_at

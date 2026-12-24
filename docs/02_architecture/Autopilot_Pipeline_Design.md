@@ -689,7 +689,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 - `ci-red-guard.yml`：`workflow_run`（全分支、含成功）＋每小時 `schedule`＋`workflow_dispatch`；workflow 層 `concurrency: {group: ci-red-guard, queue: max}`；步驟層早退：`board.generated_at`（＝該趟開始取清單的時刻）晚於觸發 run 的完成時間 ⇒ 正常結束。`checkout` 不保留憑證。取證牆鐘 20 分、途中每 50 筆先存看板（沿用上一份清單時間）。上線開關：repository variable `CI_BOARD_ENABLED` 不是 `true` 就印明並成功結束（守護與接力皆然；預設關，合入不會開跑）。本趟發過動作或有在途 run（含剛改派的 dispatch）⇒ 15 分後回看；接力步驟 `always()`，趟失敗也排 30 分後回看。權限 `contents: write`、`actions: write`、`issues: write`、`checks: read`。
 - `ci-red-relay.yml`（新）：`workflow_dispatch(wait_sec)`，每 5 分鐘醒一次，看到更新的 relay run 即正常結束，到點則 dispatch 守護。不設併發組。同時至多一支在睡（重疊 ≤5 分）。
 - 額度（`GITHUB_TOKEN` 每小時 1000 次）：開趟先問 `rate_limit`，少於固定開銷加依待辦量的寫入預留就整趟不做（rc 0、印 `CI_BOARD_SKIP=quota`、接力睡到重置）；取證上限每趟 600 次呼叫且扣掉預留，超出者留 TRIAGE、下一趟續做；最後 20 次只給看板寫入；被速率限制擋下的呼叫不算失敗。
-- 清單：平時讀最近 3 頁加看板存量（發過重跑與在途者逐支重讀）；逐結論計數不等、有未取證的舊項、有比最近 3 頁更舊的 run 要取證或比修復證明（清單外的綠看不到、水位會推過頭）、或滿 24 小時讀全量。守護趟清單沒有本次 `GITHUB_RUN_ID`、或總數比上一版少超過 5% ⇒ `unknown` rc 3 且不更新看板（紀錄真的被刪時：刪 `ci-board` 分支重建）。
+- 清單：平時讀最近 3 頁加看板存量（發過重跑與在途者逐支重讀）；逐結論計數不等、有未取證的舊項、有比最近 3 頁更舊的 run 要取證或比修復證明（清單外的綠看不到、水位會推過頭）、或滿 24 小時讀全量。守護趟清單沒有本次 `GITHUB_RUN_ID`、⇒ `unknown` rc 3 且不更新看板。總數比上一版少超過 5% 時改讀全量，看板上有而清單沒有的 run 逐支查詢（至多 `listing.GONE_CHECKS`）：全部 404（或只少了看板外的綠）＝真的刪了紀錄，照常更新並記 `deleted`；任一支查得到、清單是空的、對帳不符或查詢失敗 ⇒ 仍是 `unknown`。
 - 看板母體只算 run；固定 Issue 與 `--board` 另印一行 main 最新提交 job 層的略過／取消數。
 - 看板寫入以 git 快進推送做樂觀鎖：被拒即重取重算。
 

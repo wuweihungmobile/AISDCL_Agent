@@ -311,15 +311,50 @@ class TestImplausibleListIsUnknown(unittest.TestCase):
             rc, lines = go(hub)
         self.assertEqual((rc, hub.head, hub.issues), (3, None, []), lines)
 
-    def test_a_tenth_missing_is_unknown_but_a_few_deletions_are_not(self):
-        hub = World(*(row(n, "success", age_h=n) for n in range(1, 101)))
+    def mixed(self):
+        """100 支，其中第 91～100 支是紅；清單端點可藏掉某些 id，單支查詢照樣查得到。"""
+        class Truncated(World):
+            hidden: set = set()
+
+            def _rest(self, argv):
+                path = next(a for a in argv if a.startswith(("repos/", "rate_limit")))
+                if "/actions/runs/" in path and path.rsplit("/", 1)[1].isdigit():
+                    rid = int(path.rsplit("/", 1)[1])
+                    found = next((r for r in self.rows if r["id"] == rid), None)
+                    return (0, json.dumps(found), "") if found else (
+                        1, "", "gh: Not Found (HTTP 404)")
+                rows, self.rows = self.rows, [r for r in self.rows if r["id"] not in self.hidden]
+                try:
+                    return super()._rest(argv)
+                finally:
+                    self.rows = rows
+
+        hub = Truncated(*(row(n, "success" if n <= 90 else "failure", age_h=n)
+                          for n in range(1, 101)))
         go(hub)
+        return hub
+
+    def test_a_tenth_missing_from_the_list_is_unknown_but_a_few_deletions_are_not(self):
+        hub = self.mixed()
         head = hub.head
-        hub.rows = hub.rows[:90]
+        hub.hidden = set(range(91, 101))  # 清單少了、紀錄其實還在
         rc, lines = go(hub, now=at(1))
         self.check_untouched(hub, rc, lines, head)
-        hub.rows = [row(n, "success", age_h=n) for n in range(1, 97)]
+        hub.hidden = set()
+        hub.rows = [r for r in hub.rows if r["id"] not in (1, 2, 3, 4)]
         self.assertEqual(go(hub, now=at(2))[0], 0)
+
+    def test_really_deleted_records_do_not_keep_the_guard_red_forever(self):
+        """QA 3 之 P2-4：真的清掉超過 5% 的紀錄（單支查詢 404），守護要能繼續。"""
+        for gone in (range(91, 101), range(1, 11)):  # 刪紅的；只刪綠的
+            with self.subTest(gone=gone):
+                hub = self.mixed()
+                hub.rows = [r for r in hub.rows if r["id"] not in gone]
+                rc, lines = go(hub, now=at(1))
+                self.assertEqual(rc, 0, lines)
+                self.assertEqual(B.load(hub).total, 90)
+                deleted = {r["id"] for r in B.load(hub).resolved if r["how"] == "deleted"}
+                self.assertEqual(deleted, set(gone) & set(range(91, 101)))
 
 
 class TestRootedNeedsGreen(unittest.TestCase):
