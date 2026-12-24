@@ -112,7 +112,7 @@ MUTANTS = (
     ("X5 缺陷群同步失敗不算失敗", "tick.py", 'say(f"缺陷群同步失敗：{exc}")\n        ok = False', 'say(f"缺陷群同步失敗：{exc}")'),
     ("X6 重跑在途從看板消失", "tick.py", '    facts += [r for r in runs if r.status != "completed" and r.id in prior]\n', ""),
     ("X7 永不派接力", "tick.py", "    if wait and not dry_run:", "    if False:"),
-    ("X8 attempt 變了不重新取證", "tick.py", "not old.evidence.collected or old.run.attempt != fact.attempt", "not old.evidence.collected"),
+    ("X8 attempt 變了不重新取證", "tick.py", "not old.evidence.collected or old.run.attempt != fact.attempt\n            or old.evidence.attempt not in (0, fact.attempt)", "not old.evidence.collected"),
     ("X9 不可信看板也早退", "tick.py", "if old and old.trust.ok and finished", "if old and finished"),
     ("X10 看板過期門檻拿掉", "local.py", "return age if age > STALE_HOURS else 0.0", "return 0.0"),
     ("X11 寫入衝突不重算", "tick.py", "for retry in (False, True):", "for retry in (True,):"),
