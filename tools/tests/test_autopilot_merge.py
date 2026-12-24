@@ -2030,6 +2030,15 @@ class PrecheckMergeE2ETest(unittest.TestCase):
                    if not (_REPO / "tools" / "tests" / f"{m}.py").is_file()]
         self.assertEqual(missing, [])
 
+    def test_the_longest_unit_is_dispatched_first(self) -> None:
+        # 排到最後的長單位會單獨拖長牆鐘（2026-12-24 快檢實跑 25 分）
+        units = precheck._units(_REPO, dict(os.environ),
+                                ["test_worktree_paths", "test_check_hooks_liveness"])
+        seed = json.loads((_REPO / "tools/lib/parallel_timing_seed.json").read_text("utf-8"))
+        costs = [seed.get(u, float("inf")) for u in units]
+        self.assertEqual(costs, sorted(costs, reverse=True), units)
+        self.assertGreater(len(set(costs)), 1, "樣本要分得出先後")
+
     def test_affected_tests_are_not_capped(self) -> None:
         files = [f"tools/tests/{p.name}" for p in (_REPO / "tools" / "tests").glob("test_*.py")]
         self.assertGreater(len(precheck.plan(_REPO, files)), 100)

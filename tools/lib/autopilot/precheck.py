@@ -126,11 +126,13 @@ _PROBE = r"""
 import json, sys, unittest
 tests, lib = sys.argv[1], sys.argv[2]
 sys.path[:0] = [tests, lib]
-import dispatch_granularity, parallel_shard
+import dispatch_granularity, parallel_shard, parallel_timing_cache as cache
 suite = unittest.TestLoader().loadTestsFromNames(sys.argv[3:])
 units = dispatch_granularity.auto_suite_dispatch_units(
     parallel_shard._flatten(suite), parallel_shard.worker_count())
-print("UNITS=" + json.dumps(sorted(units)))
+seed = cache.read_json(cache.SEED_PATH)
+# 最久的先派（沒量過的當最久）：排到最後會單獨拖長整體牆鐘
+print("UNITS=" + json.dumps(sorted(units, key=lambda u: (-seed.get(u, float("inf")), u))))
 """
 
 
