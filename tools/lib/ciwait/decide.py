@@ -73,7 +73,7 @@ def _retry(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
 def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
            now: datetime) -> Item:
     """一筆非綠（或重跑在途）的處置。`prior`＝上一版看板的同一筆。"""
-    if ev.repeated and ev.category in NO_CODE:  # 舊看板記的重複發生：照從未進 main 收
+    if ev.repeated and ev.category in NO_CODE:  # 不算重複發生（含舊看板記下的）
         ev = replace(ev, repeated=False, never_landed=True)
     if prior and prior.state in TERMINAL and prior.run.attempt == run.attempt \
             and run.status == "completed":

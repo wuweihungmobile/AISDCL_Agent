@@ -460,22 +460,25 @@ class TestRenames(Printed):
 class TestShards(Printed):
     """S9 P2-4 真例 48076564154：測試換了一片跑，只看同名那片就永遠證明不了。"""
 
-    def shards(self, last="success"):
+    def shards(self, name=NAME, other="success"):
         hub = grown(red(1), green(50))
         jobs = [f"mac 分片 ({n})" for n in (1, 2, 3)]
         hub.shape = {1: [(jobs[2], "failure", "tests")],
-                     50: [(jobs[0], "success", "tests"), (jobs[1], "success", "tests"),
-                          (jobs[2], last, "tests"), ("smoke", "success", "x")]}
-        hub.said[50] = [f"PASSED {NAME}\n", "ok\n", f"PASSED {OTHER}\n", "ok\n"]
+                     50: [(jobs[0], "success", "tests"), (jobs[1], other, "tests"),
+                          (jobs[2], "success", "tests"), ("smoke", "success", "x")]}
+        hub.said = {1: f"===== FAIL: {name} =====\n##[error]x\n",
+                    50: [f"PASSED {name}\n", "ok\n", f"PASSED {OTHER}\n", "ok\n"]}
         return hub
 
     def test_a_test_that_moved_to_another_shard(self):
-        hub = self.shards()
-        got = tick(hub, 0)[1]
-        self.assertEqual((got.state, got.evidence.fix.tests), (State.FIXED, "proven"))
+        for name in (NAME, "tests/test_x.py::test_one"):
+            got = tick(self.shards(name), 0)[1]
+            self.assertIs(got.state, State.FIXED, got.reason)
+            self.assertEqual(got.evidence.fix.tests, "proven")
 
     def test_the_whole_family_must_be_green(self):
-        self.assertIsNone(tick(self.shards(last="cancelled"), 0)[1].evidence.fix)
+        """紅的那片綠了、別片沒跑完：測試可能就在那一片。"""
+        self.assertIsNone(tick(self.shards(other="cancelled"), 0)[1].evidence.fix)
 
     def test_a_root_test_may_run_in_another_job_of_the_same_run(self):
         """根層測試只有一套跑測工具會印，搬到別支 job 也認得；pytest 名各 job 不同套，不借。"""
@@ -592,6 +595,18 @@ class TestVerdictCountsAtOnce(Printed):
             tick(hub, hours)
         self.assertEqual(B.load(hub).verdicts, [])
         self.assertIn("blocked=2 ", gate(hub, 7.1)[1])
+
+    def test_a_red_the_verdict_never_looked_at_is_not_covered(self):
+        """判定時看板還沒列到的舊紅：建立得比判定早，但查不到它含不含修復提交。"""
+        hub, number = self.judged()
+        hub.rows.append(red(2, age_h=-1))
+        self.assertEqual(self.judge(hub, number), 0)
+        hub.unreadable = {f"/compare/{C}"}
+        for hours in (3.4, 6):
+            go(hub, now=at(hours))
+        out = gate(hub, 6.1)[1]
+        self.assertIn("excused=1 blocked=1 ", out)
+        self.assertIn("run 2（", out)
 
     def test_an_unreadable_board_is_never_taken_for_judged(self):
         hub, number = self.judged()
