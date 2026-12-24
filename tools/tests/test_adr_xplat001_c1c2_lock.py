@@ -4177,7 +4177,7 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
     ("R214", 218141, 220036, +1895,  # round-label-ok oi006repin189
      "[非淨減法輪][回歸鎖軌已滿，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的R214 名冊列承接] "
-     "第一百八十九列（OI-20261209-006 CI 非綠看板整合：母體、判定、取證、處置、看板、派修、一趟與主控裁決的回歸鎖，"
+     "第一百八十九列（OI-20261209-006 CI 非綠看板整合：各模組與主控裁決的回歸鎖，"
      "刪除舊紅燈處置鎖檔），加本檔自身漂移，"
      "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
 )
@@ -5565,7 +5565,7 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 _REPIN_LOG_FROZEN_PREFIX_LEN = 536
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "b1e5ffa119bca18e8eb6404d7d4689a7bd58037866b5372f37aaca1648fb5cc8")
+    "b201c037c97f876abfc4682e3c6d99781d0b9f2cf17e85a701dc78d7a77d87d6")
 
 
 def repin_log_history_digest(
@@ -5944,7 +5944,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "edd5cd9012e9", "10d172cf44de", "DEF-200-586"),  # round-label-ok oi003ledger186
     ("R214", "10d172cf44de", "71cd0982c752", "DEF-200-586"),  # round-label-ok oi003ledger187
     ("R214", "71cd0982c752", "d7424b9ad8f3", "DEF-200-586"),  # round-label-ok oi029ledger188
-    ("R214", "d7424b9ad8f3", "b1e5ffa119bc", "DEF-200-586"),  # round-label-ok oi006ledger189
+    ("R214", "d7424b9ad8f3", "b201c037c97f", "DEF-200-586"),  # round-label-ok oi006ledger189
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
