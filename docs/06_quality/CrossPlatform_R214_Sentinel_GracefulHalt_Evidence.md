@@ -255,7 +255,8 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_run_root_unittests.py 5630→5639
 - test_sessionctl_hooks.py 672→674
 - test_suite_lock_oi017.py 293→294
+- test_temp_roots.py 369→373
 - test_windowsapps_guard_cross_consistency.py 2162→2166
 - test_workflow_permission_concurrency_lock.py 1892→1893
 
-逐檔差合計 +2937；淨額 222424→225361，全額歸主軌，名冊 R214 列 93912→96849。
+逐檔差合計 +2941；淨額 222424→225365，全額歸主軌，名冊 R214 列 93912→96853。
