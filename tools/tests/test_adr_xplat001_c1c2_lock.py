@@ -83,6 +83,7 @@ import inspect
 import re
 import sys
 import unittest
+from _temp_scope import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
@@ -10997,6 +10998,7 @@ class TestGuardBucketRatchet(unittest.TestCase):
 
     def test_transient_modules_of_parallel_tests_are_not_read(self) -> None:
         """平行測試的暫存模組（`_zzz_*`）列得到、讀的時候可能剛被刪：偶發變紅的成因。"""
+        gbp = self._policy()
         with tempfile.TemporaryDirectory(prefix="bucket_") as tmp:
             tests = Path(tmp, gbp.GUARD_SURFACE_REL)
             tests.mkdir(parents=True)
