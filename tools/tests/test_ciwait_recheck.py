@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import unittest
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -19,7 +20,7 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_decide import ev, fact, judge  # noqa: E402
 from test_ciwait_tick import NOW, B, Hub, go, items, row  # noqa: E402
 
-from lib.ciwait import actuate, repair  # noqa: E402
+from lib.ciwait import actuate, repair, tick  # noqa: E402
 from lib.ciwait.model import State  # noqa: E402
 
 OLD_H = 24 * 40          # 超過重跑窗
@@ -475,6 +476,45 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
     def test_a_third_commit_outside_the_window_still_settles(self):
         hub, _third = self.daily(24 * 15)
         self.assertEqual(items(hub)[3].state, State.ARCHIVED, items(hub)[3].reason)
+
+    def settled_with(self, jobs):
+        """兩支未進 main 的紅＋之後一支 main 綠，那支綠的 job 清單是 `jobs`。"""
+        hub = self.test_two_commits_seen_in_the_same_tick_are_not_archived()
+        hub.rows.insert(0, green(rid=52, sha="0" * 40, age_h=-3))
+        with mock.patch("lib.ciwait.evidence.jobs_of", return_value=jobs):
+            for k in (4, 5):
+                go(hub, now=at(k))
+        return {i.state for i in items(hub).values()}
+
+    def test_a_skipped_job_on_main_is_not_a_green(self):
+        """QA 突變 Q2：綠 run 裡同名 job 被略過＝那支 job 沒跑過。"""
+        self.assertEqual(self.settled_with([{"name": "job", "conclusion": "skipped"}]),
+                         {State.FIXING})
+
+    def test_a_group_without_job_names_is_never_settled_by_a_green(self):
+        """QA 突變 Q5：沒有 job 名＝空集合是任何 job 清單的子集。"""
+        hub = self.test_two_commits_seen_in_the_same_tick_are_not_archived()
+        rows = list(items(hub).values())
+        rows = [replace(i, evidence=replace(i.evidence, failed_jobs=())) for i in rows]
+        runs = [i.run for i in rows] + [replace(
+            rows[0].run, id=52, conclusion="success", branch="main", event="push",
+            created_at=at(3), updated_at=at(3))]
+        with mock.patch("lib.ciwait.evidence.jobs_of",
+                        return_value=[{"name": "job", "conclusion": "success"}]):
+            tick._settled_on_main(rows, runs, hub, at(4))  # noqa: SLF001
+        self.assertEqual({i.state for i in rows}, {State.FIXING})
+
+    def test_deliberate_reds_do_not_count_as_repeats(self):
+        """QA 突變 Q3：同群另一支是 `ci-e2e/*` 刻意造的紅，不得讓單次真紅變成重複發生。"""
+        hub = self.landing_hub()
+        go(hub, now=at(-100))
+        hub.rows = [self.pre(1, 80), self.pre(2, 70, branch="ci-e2e/2")] + hub.rows
+        hub.branches.add("ci-e2e/2")
+        for k in (0, 1, 2):
+            go(hub, now=at(k))
+        got = items(hub)
+        self.assertFalse(got[1].evidence.repeated)
+        self.assertEqual(got[1].state, State.ARCHIVED, got[1].reason)
 
     def test_a_rooted_verdict_ends_a_repeated_group(self):
         rep = {"issue": 3, "repeated": True, "verdict": "rooted"}
