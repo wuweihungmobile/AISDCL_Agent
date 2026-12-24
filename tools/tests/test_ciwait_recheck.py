@@ -730,12 +730,12 @@ class TestRootedOnlyGroupsSayHowToCloseThem(unittest.TestCase):
 
     def test_brief_and_issue_body_name_the_only_exit(self):
         for members in (self.members(()), self.members(("job",), f"x：{ONLY_ROOTED}")):
-            for text in (repair.brief(7, members, Path("h.md")),
+            for text in (repair.brief(7, members, Path("h.md"), Path("t"), Path("r")),
                          "\n".join(groups._describe(members))):  # noqa: SLF001
                 self.assertIn(ONLY_ROOTED, text)
                 self.assertIn("rooted --proof", text)
         plain = self.members(("job",))
-        self.assertNotIn(ONLY_ROOTED, repair.brief(7, plain, Path("h.md")))
+        self.assertNotIn(ONLY_ROOTED, repair.brief(7, plain, Path("h.md"), Path("t"), Path("r")))
 
 
 class TestProbeWorkflowIsNeverDispatched(unittest.TestCase):

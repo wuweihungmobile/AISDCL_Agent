@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import board as board_mod
-from . import classify, ghio, population, proof
+from . import classify, ghio, population, proof, repairfix, stopgate
 from .decide import MAX_RERUNS, SELF_WORKFLOWS
 from .evidence import REPO, jobs_of
 from .ghio import Runner, gh_read, parse_ts
@@ -302,6 +302,15 @@ def fix_workflows(board: Board, issues: tuple[int, ...], now: datetime) -> list[
     return [f"{file}{'@dispatch' if by_hand else ''}" for file, by_hand in sorted(files.items())]
 
 
+def _waiting(got: Verdict, now: datetime) -> Verdict:
+    """擋下的群若在本機有放太久的修正檔，把它寫進原因：該做的是合入，不是再修一次。"""
+    late = {} if got.at == "cloud" or not got.blocked else repairfix.overdue(
+        stopgate.trace_dir(), now)
+    return replace(got, blocked=tuple(
+        replace(b, missing=f"{b.missing}；{late[b.issue]}") if b.issue in late else b
+        for b in got.blocked))
+
+
 def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, base: str = "",
              tip: str = "", need_green: bool = True, loaded: Board | None = None) -> Verdict:
     """讀看板（`loaded`＝呼叫端剛讀過的那份）與即時清單再判。`need_green=False`＝合入開頭：只看修紅宣告有沒有對到擋著的群
@@ -317,7 +326,7 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
         must = fix_workflows(board, said, now) if said and not need_green else []
         proven, notes = [], [f"CI_FIX_WORKFLOWS={','.join(must)}"] if must else []
         if got.rc != BLOCKED or not said:
-            return replace(got, notes=tuple(notes))
+            return replace(_waiting(got, now), notes=tuple(notes))
         for issue in said:
             members = _open_members(board, issue, got.blocked)
             why = "它不在擋著的清單裡" if not members else (
@@ -326,7 +335,8 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
                 notes.append(f"CI-Fix #{issue} 不成立：{why}")
             else:
                 proven.append(issue)
-        return replace(judge(live, board, now, fixing=tuple(proven), at=at), notes=tuple(notes))
+        return replace(_waiting(judge(live, board, now, fixing=tuple(proven), at=at), now),
+                       notes=tuple(notes))
     except ReadError as exc:
         return Verdict(UNKNOWN, at, reason=f"讀不到 GitHub：{' '.join(str(exc).split())[:200]}")
 

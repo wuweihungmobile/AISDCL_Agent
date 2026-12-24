@@ -105,7 +105,7 @@ def _step_is_external(step: Sequence[str]) -> bool:
 
 
 def external_log(lines: Sequence[str]) -> bool:
-    """一支失敗 job 的 log（去掉時間戳）是不是外部服務壞掉：每個報錯步驟都要出自下載或裝相依。
+    """失敗 job 的 log 是不是外部服務壞掉：報錯的步驟都要出自下載或裝相依。`lines` 已去時間戳。
 
     WHY（S4 洞 3）：只看「尾段有沒有 HTTP 503」會把真缺陷當外部因素重跑約 6.6 小時才立案。"""
     failed = [s for s in _steps(lines) if any(ln.startswith(_ERROR) for ln in s)]
@@ -113,7 +113,7 @@ def external_log(lines: Sequence[str]) -> bool:
 
 
 def is_external(jobs: Sequence) -> bool:
-    """`jobs`＝`failures.JobFailure` 們：全部抽不到失敗測試名，且 log 判為外部（`external_log`）。"""
+    """`jobs`＝`failures.JobFailure` 們：全部抽不到失敗測試名，且 log 都判為外部。"""
     return bool(jobs) and all(not j.failed_tests and j.external for j in jobs)
 
 

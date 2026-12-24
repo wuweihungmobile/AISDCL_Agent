@@ -20,7 +20,8 @@ CI 非綠看板（REQ-AP-CI-40～53；`lib/ciwait/tick.py`）——任何狀態�
     --board-rate                            14 天非綠率與分母；rc 0｜1 過期｜3
     --board-check                           本機獨立對帳；rc 0｜1｜3
     --board-dispatch[-install|-remove|-status]   無人修復排程
-    --board-yield [--dry-run]               推送前讓出 macOS 機器（只取消排隊中的舊紅重跑）
+    --board-fix <issue> apply|drop [--proof 原因]   在線主控套用無人窗口的修正檔（新分支＋提交＋
+                                            `autopilot check`）或退回；rc 0｜1 拒絕或快檢紅｜3
     --red-gate merge|push|stop|cloud [--tip SHA] [--base SHA] [--tree DIR] [--claim-only]
                                             非綠守衛的唯一判準（`lib/ciwait/gate.py`）；rc 0 放行｜
                                             1 擋下｜3 判不出（不是通過）；末行 `CI_RED_GATE=`
@@ -115,7 +116,8 @@ def _board(ns: argparse.Namespace) -> int | None:
 
     now = datetime.now().astimezone()
     if not (ns.board or ns.board_tick or ns.board_check or ns.board_yield or ns.board_retire
-            or ns.board_verdict or ns.board_rate or ns.red_gate or ns.group_status is not None):
+            or ns.board_verdict or ns.board_fix or ns.board_rate or ns.red_gate
+            or ns.group_status is not None):
         return None
     from lib.ciwait import actuate, board, gate, ghio, local, tick  # noqa: PLC0415
     from lib.ciwait.model import ReadError  # noqa: PLC0415
@@ -136,6 +138,17 @@ def _board(ns: argparse.Namespace) -> int | None:
             if stopgate.may_spawn() else list)
     elif ns.board_yield:
         rc, line = tick.yield_runners(run=run, dry_run=ns.dry_run)
+    elif ns.board_fix:
+        from lib.ciwait import repair, repairfix, stopgate  # noqa: PLC0415
+
+        number, verb = ns.board_fix
+        if not number.isdigit() or verb not in ("apply", "drop"):
+            return _usage("--board-fix 要給缺陷群 Issue 編號與 apply｜drop")
+        trace, issue = stopgate.trace_dir(), int(number)
+        rc, line = (repairfix.apply(issue, root=Path(__file__).resolve().parents[1], trace=trace)
+                    if verb == "apply" else
+                    repairfix.drop(issue, ns.proof, trace=trace,
+                                   say=lambda text: repair._comment(issue, text, run)))  # noqa: SLF001
     elif ns.board_retire:
         return actuate.retire_branch(ns.board_retire, run=run, now=now)
     elif ns.board_verdict:
@@ -206,7 +219,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--board-retire", default="", metavar="BRANCH", help="暫存分支收尾")
     ap.add_argument("--group-status", type=int, default=None, metavar="ISSUE")
     ap.add_argument("--board-verdict", nargs=2, default=None, metavar=("ISSUE", "VERDICT"))
-    ap.add_argument("--proof", default="", help="（--board-verdict）修復提交或說明")
+    ap.add_argument("--board-fix", nargs=2, default=None, metavar=("ISSUE", "apply|drop"))
+    ap.add_argument("--proof", default="",
+                    help="（--board-verdict）修復提交或說明；（--board-fix drop）退回原因")
     ap.add_argument("--budget", type=int, default=600, help="（--board-tick）API 呼叫上限")
     ap.add_argument("--dry-run", action="store_true",
                     help="（--board-tick／--board-yield）只列會做的事，不寫入")

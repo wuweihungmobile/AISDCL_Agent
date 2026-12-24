@@ -6,6 +6,9 @@
 FIXING／逾期 TRIAGE 群；來源可信、無有效認領、72 小時內嘗試少於 2 次；2 小時內沒有互動視窗做過
 真實工作；額度判決 CONTINUE；本機沒有另一個修復窗口。
 
+窗口只交修正檔，不提交、不合入、不推送（`repairfix`；無人窗口的授權不放寬）：有修正檔＝待合入，
+不計修失敗，也不再派第二個窗口；沒有才算一次失敗。
+
 不採信代理自述：修好與否由看板在 GitHub 轉綠後判定。認領與嘗試次數都寫在缺陷群 Issue 上（換機
 不失憶）；2 次仍沒修好 ⇒ 掛 `ci-repair-blocked` 標籤（`board.apply_blocked` 投影成 BLOCKED／
 掌舵者）。掌舵者要重試：拿掉標籤即可——次數只算最後一則 BLOCKED 留言之後的嘗試。
@@ -27,6 +30,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import board as board_mod
+from . import gate, repairfix
 from .ghio import Runner, gh_read, parse_ts, trusted_bodies
 from .model import E2E_WORKFLOW, Board, Evidence, Item, Policy, ReadError, RunFact, State
 from .presence import interactive_state
@@ -36,13 +40,16 @@ ATTEMPT_WINDOW = timedelta(hours=72)
 MAX_ATTEMPTS = 2
 BOARD_STALE = timedelta(hours=6)
 TRUSTED_EVENTS = board_mod.TRUSTED_EVENTS  # 不可信事件的成員不餵給有推送權限的無人代理
-LOG_FILE, LOCK_FILE, DIR_NAME = "ci_repair_log.jsonl", "ci_repair_window.lock", "ci_repair"
+LOG_FILE, LOCK_FILE = "ci_repair_log.jsonl", "ci_repair_window.lock"
+DIR_NAME = repairfix.DIR_NAME
 TASK_NAME, SCHEDULE_MINUTES = "AutoSDD_CIRepair_Dispatch", 60
 #: 存在＝某個無人窗口停不乾淨，可能仍在改工作樹：不放行下一個窗口，人工確認後刪掉。
 WEDGE_FILE = "ci_repair_window.wedged"
 FLAKY = "flaky"
 _CLAIM = re.compile(r"ci-claim:\s*(\S+)\s+until\s+(\S+)")
 _ATTEMPT = re.compile(r"ci-repair-attempt:\s*(\S+)")
+_FIX = re.compile(r"ci-repair-fix:\s*(\S+) base=([0-9a-f]{40})")
+_DROPPED = re.compile(r"ci-repair-fix-dropped:\s*(\S+)")
 #: 「已交給掌舵者」留言的標記：嘗試次數從最後一則這種留言之後起算。
 _BLOCK_MARK = "<!-- ci-repair-blocked -->"
 _TOOLS = Path(__file__).resolve().parents[2]
@@ -51,7 +58,7 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 @dataclass(frozen=True)
 class Outcome:
-    reason: str          # 原因代號；`spawned`＝起過窗口
+    reason: str          # 原因代號；`fix_ready`／`no_fix`＝起過窗口，有／沒有修正檔
     issue: int = 0
     detail: str = ""
 
@@ -71,6 +78,9 @@ class Deps:
     claude: Callable[[], str | None]
     spawn: Callable[[list[str], dict, Path, Path], int]
     on_start: Callable[[int, datetime], None] = lambda _issue, _until: None
+    prepare: Callable[[Path, str], tuple[Path, str]] = repairfix.prepare
+    collect: Callable[..., tuple[repairfix.Fix | None, str]] = repairfix.collect
+    discard: Callable[[Path, Path], None] = repairfix.discard
 
 
 class TreeNotStopped(RuntimeError):
@@ -232,6 +242,13 @@ def recent_attempts(bodies: list[str], now: datetime) -> int:
     return sum(1 for s in stamps if s is not None and s.tzinfo and now - s < ATTEMPT_WINDOW)
 
 
+def fix_waiting(bodies: list[str], landed: Callable[[str], bool]) -> bool:
+    """這一群有修正檔等著合入：沒被退回、也還沒進 main（`landed(base)`）。別台機器產的也算。"""
+    dropped = {at for body in bodies for at in _DROPPED.findall(body)}
+    return any(at not in dropped and not landed(base)
+               for body in bodies for at, base in _FIX.findall(body))
+
+
 def _comment(issue: int, text: str, run: Runner) -> None:
     gh_read(["gh", "issue", "comment", str(issue), "--body", text], run, raw=True)
 
@@ -246,7 +263,8 @@ def _block(issue: int, run: Runner) -> None:
                     f"{MAX_ATTEMPTS} 次仍未轉綠 ⇒ BLOCKED，負責者：掌舵者。", run)
 
 
-def _select(groups: list, run: Runner, now: datetime) -> tuple[int, list[Item], str]:
+def _select(groups: list, run: Runner, now: datetime,
+            root: Path) -> tuple[int, list[Item], str]:
     """回 `(issue, members, "")`；沒有可派的群回 `(0, [], 最後一個跳過原因)`。"""
     blocked = set(board_mod.blocked_issues(run))
     why = "no_group"
@@ -263,6 +281,8 @@ def _select(groups: list, run: Runner, now: datetime) -> tuple[int, list[Item], 
             bodies = _comments(issue, run)
             if live_claims(bodies, now):
                 why = "claimed"
+            elif fix_waiting(bodies, lambda sha, n=issue: n in gate.claims(root, sha, "main")):
+                why = "fix_waiting"
             elif recent_attempts(bodies, now) >= MAX_ATTEMPTS:
                 _block(issue, run)
                 why = "blocked"
@@ -276,7 +296,7 @@ def _plain(text: object, limit: int = 200) -> str:
     return board_mod.safe_text(text, limit)
 
 
-def brief(issue: int, members: list[Item], handback: Path) -> str:
+def brief(issue: int, members: list[Item], handback: Path, tree: Path, root: Path) -> str:
     first = min(members, key=lambda i: (i.run.created_at, i.run.id))
     tests = sorted({t for i in members for t in i.evidence.failed_tests})
     steps = sorted({t for i in members for t in i.evidence.failed_steps})
@@ -292,7 +312,7 @@ def brief(issue: int, members: list[Item], handback: Path) -> str:
                   if _is_flaky(members) else "")
     only = "" if _is_flaky(members) else board_mod.rooted_only_note(members)
     if only:
-        only = f"\n## 出口\n{only}你不要下這個判定：把 SHA 寫進交接的〈下一步指令〉。\n"
+        only = f"\n## 出口\n{only}你不要下這個判定：修正合入並轉綠後由主控下。\n"
     return f"""# CI 缺陷群 #{issue} 無人修復任務書
 
 ## 事實
@@ -309,15 +329,19 @@ def brief(issue: int, members: list[Item], handback: Path) -> str:
 
 {flaky_note}{only}
 ## 驗收
-1. 失敗測試先在本機重現；只能在雲端重現時寫明理由與依據。
-2. 修成因：不得加長逾時、不得跳過或停用測試、不得放寬門檻或棘輪。
-3. 在獨立 worktree 分支提交（訊息繁中，最後獨立一行 `CI-Fix: #{issue}`；沒有這一行，合入與推送會被
-   非綠守衛擋下）。
-4. `python tools/autopilot.py merge --branch <分支>` 合入，`python tools/autopilot.py push` 推送。
-5. 修好與否由 CI 看板在 GitHub 轉綠後判定，你的自述不算數。
+你只交修正檔，不提交、不合入、不推送（這個窗口沒有那些權限，試了也會被擋）。
+1. 只改這棵工作樹裡的檔：`{tree}`（已從 main 開好；主工作樹一個字都不要動）。Python 用
+   `{root}` 底下的 `.venv`。
+2. 失敗測試先在本機重現；只能在雲端重現時寫明理由與依據。
+3. 修成因：不得加長逾時、不得跳過或停用測試、不得放寬門檻或棘輪。
+4. 驗證紀錄寫 {handback.with_name(repairfix.VERIFY)}：每條指令、rc、末三行輸出。
+5. 窗口結束後，程式把那棵樹的全部差異存成修正檔 `{repairfix.PATCH}`，交在線主控套用並合入；所以樹裡
+   不要留暫存檔。改不出來就還原成沒有差異，並在交接寫清楚卡在哪。
+6. 修好與否由 CI 看板在 GitHub 轉綠後判定，你的自述不算數。
 
 ## 禁止
-`--no-verify`、任何 `*_OFF` 逃生口、`git push --force`、毀滅性 git（reset --hard／clean／stash）、
+`git commit`／`git push`／`git worktree remove`、任何 `*_OFF` 逃生口、
+毀滅性 git（reset --hard／clean／stash）、
 改 `.claude/**`、重跑或刪除 GitHub run、碰本群以外的缺陷、關閉 Issue。
 
 ## 交接
@@ -340,15 +364,22 @@ def _run_window(issue: int, members: list[Item], claude: str, *, run: Runner, no
     import resume_route  # noqa: PLC0415
     import unattended_authz  # noqa: PLC0415
 
+    name = f"{issue}-{now:%Y%m%d%H%M%S}"
+    try:
+        tree, base = deps.prepare(deps.root, name)
+    except (ReadError, OSError) as exc:  # 沒起窗就不認領、不計次
+        return Outcome("worktree_failed", issue, " ".join(str(exc).split())[:160])
     until = now + timedelta(seconds=unattended_authz.RESUME_HARD_WALL_SECONDS)
     token = f"ci-repair-{secrets.token_hex(4)}"
     _comment(issue, f"ci-claim: {token} until {until.isoformat()}", run)
     if live_claims(_comments(issue, run), now)[:1] != [token]:
+        deps.discard(deps.root, tree)
         return Outcome("claim_lost", issue)  # 另一台機器先認領
-    tdir = deps.trace / DIR_NAME / f"{issue}-{now:%Y%m%d%H%M%S}"
+    tdir = deps.trace / DIR_NAME / name
     tdir.mkdir(parents=True, exist_ok=True)
     handback, task = tdir / "handback.md", tdir / "brief.md"
-    task.write_text(brief(issue, members, handback), encoding="utf-8", newline="\n")
+    task.write_text(brief(issue, members, handback, tree, deps.root), encoding="utf-8",
+                    newline="\n")
     prompt = (f"你是 CI 缺陷群 #{issue} 的無人修復者：先完整讀任務書 {task}，照其驗收與禁止事項"
               f"執行；handback 寫到 {handback}（四節標題逐字）。")
     _comment(issue, f"ci-repair-attempt: {now.isoformat()}\n無人修復窗口啟動。", run)
@@ -357,6 +388,7 @@ def _run_window(issue: int, members: list[Item], claude: str, *, run: Runner, no
     try:
         rc = deps.spawn(resume_route.fresh_argv(claude, prompt, tdir), _env(), deps.root, tdir)
     except OSError as exc:
+        deps.discard(deps.root, tree)
         _comment(issue, f"無人修復窗口起不來：{type(exc).__name__}（已計入嘗試次數）。", run)
         return Outcome("spawn_failed", issue, type(exc).__name__)
     except TreeNotStopped as exc:
@@ -369,9 +401,22 @@ def _run_window(issue: int, members: list[Item], claude: str, *, run: Runner, no
         return Outcome("tree_not_stopped", issue, str(exc)[:160])
     note = resume_route.handback_verdict(str(handback), started.timestamp())
     minutes = (datetime.now().astimezone() - started).total_seconds() / 60
-    _comment(issue, f"無人修復窗口結束：rc={rc}，{minutes:.0f} 分，handback={note}。"
+    ended = f"無人修復窗口結束：rc={rc}，{minutes:.0f} 分，handback={note}"
+    try:
+        fix, why = deps.collect(deps.root, tree, base, tdir, issue, now.isoformat())
+    except (ReadError, OSError) as exc:
+        said = " ".join(str(exc).split())[:160]
+        fix, why = None, f"修正檔存不成（工作樹 {tree.name} 保留）：{said}"
+    if fix is None:
+        _comment(issue, f"{ended}，沒有修正檔（{why}）。這次計入修失敗。", run)
+        said = "_".join(why.split())[:120]
+        return Outcome("no_fix", issue, f"rc={rc} handback={note} why={said}")
+    proved = "有" if (tdir / repairfix.VERIFY).is_file() else "**沒有**"
+    _comment(issue, f"ci-repair-fix: {fix.at} base={fix.base}\n{ended}。修正檔待合入"
+                    f"（{len(fix.files)} 個檔，{proved}驗證紀錄），不計修失敗。在線主控："
+                    f"`python tools/ci_wait.py --board-fix {issue} apply`。"
                     "是否修好由看板在 GitHub 轉綠後判定。", run)
-    return Outcome("spawned", issue, f"rc={rc} handback={note}")
+    return Outcome("fix_ready", issue, f"rc={rc} handback={note} files={len(fix.files)}")
 
 
 def attempt(board: Board, *, run: Runner, now: datetime, deps: Deps) -> Outcome:
@@ -404,7 +449,7 @@ def _attempt(board: Board, *, run: Runner, now: datetime, deps: Deps) -> Outcome
     if not ready:
         return Outcome("too_young")
     try:
-        issue, members, why = _select(ready, run, now)
+        issue, members, why = _select(ready, run, now, deps.root)
         if why:
             return Outcome(why)
         if why := deps.interactive(now):

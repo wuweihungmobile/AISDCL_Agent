@@ -16,10 +16,10 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import actuate, gate, population, repair, stopgate
+from . import actuate, gate, population, repair, repairfix, stopgate
 from . import board as board_mod
 from .backlog import (  # noqa: F401 — SCOPE／source_of 是本模組對外座標
     BY,
@@ -254,6 +254,12 @@ def is_real_session(transcript: str | None, env: dict[str, str] | None = None) -
     return Path(transcript).resolve().is_relative_to((home / "projects").resolve())
 
 
+def _late_fixes(now: float) -> list[str]:
+    """放太久沒合入的修正檔；看板讀不到時照樣要說（它只看本機檔案）。"""
+    late = repairfix.overdue(stopgate.trace_dir(), datetime.fromtimestamp(now, UTC))
+    return [f"🔴 #{issue} {text}" for issue, text in sorted(late.items())]
+
+
 def brief_line(*, now: float | None = None) -> str:
     """開窗簡報：與 CLI 同一行 `CI_BOARD=…`，過期／讀不到／對帳不符附在後面。"""
     now = time.time() if now is None else now
@@ -264,7 +270,7 @@ def brief_line(*, now: float | None = None) -> str:
     line = cache.get("summary")
     if not line:
         why = cache.get("check") or "尚無本機快取（背景查詢中）"
-        return f"CI_BOARD=unknown reason=看板讀不到：{why}"
+        return "；".join([f"CI_BOARD=unknown reason=看板讀不到：{why}", *_late_fixes(now)])
     notes = []
     built = parse_ts(cache.get("generated_at"))
     if built is not None and now - built.timestamp() > STALE_HOURS * 3600:
@@ -279,7 +285,7 @@ def brief_line(*, now: float | None = None) -> str:
     if age_min > CACHE_FRESH_MIN:
         notes.append(f"（{age_min:.0f} 分前讀到）")
     banner = board_mod.blocked_banner(list(cache.get("blocked") or []))
-    return "；".join([x for x in (banner, line, *notes) if x])
+    return "；".join([x for x in (banner, line, *_late_fixes(now), *notes) if x])
 
 
 class BoardProbe:

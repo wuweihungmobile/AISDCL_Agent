@@ -12,7 +12,7 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import gate, repair
+from . import gate, repair, repairfix, stopgate
 from .ghio import parse_ts
 
 #: 修正停在本機超過這麼久就列名。
@@ -67,6 +67,7 @@ def dispatcher(root: Path, now: datetime, backend: object) -> str:
 
 def collect(root: Path, now: datetime, backend: object) -> list[str]:
     """`backend`＝本機排程後端（由 CLI 給）。"""
+    repairfix.settle(stopgate.trace_dir(), lambda base, n: n in gate.claims(root, base, "main"))
     found = [unpushed(root, now), *unmerged(root, now, merge_trace())]
     try:
         found.append(dispatcher(root, now, backend))

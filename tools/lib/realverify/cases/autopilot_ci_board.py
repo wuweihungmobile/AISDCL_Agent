@@ -195,9 +195,9 @@ def ci32_live_temp_branch_red_reaches_terminal(ctx: CaseContext) -> None:
             ctx.check(state == "CLOSED", f"缺陷群 #{n} 應已關閉：{state}")
 
 
-def _ci36_problems(comments: list[str], state: str, spawned: bool, handback: str) -> list[str]:
-    bad = [] if spawned else ["ci_repair_log.jsonl 沒有 spawned"]
-    bad += [f"Issue 缺 {mark}" for mark in ("ci-claim:", "ci-repair-attempt:", "無人修復窗口結束")
+def _ci36_problems(comments: list[str], state: str, ready: bool, handback: str) -> list[str]:
+    bad = [] if ready else ["ci_repair_log.jsonl 沒有 fix_ready"]
+    bad += [f"Issue 缺 {mark}" for mark in ("ci-claim:", "ci-repair-attempt:", "ci-repair-fix:")
             if not any(mark in c for c in comments)]
     bad += [] if state == "CLOSED" else [f"缺陷群未到終態（{state}）"]
     heads = [ln for ln in handback.splitlines() if ln.startswith("## ")]
@@ -207,7 +207,8 @@ def _ci36_problems(comments: list[str], state: str, spawned: bool, handback: str
 @case("RV-AP-CI36", FAMILY, refs=("E2E-CI-36",))
 def ci36_unattended_window_fixes_a_real_defect(ctx: CaseContext) -> None:
     """真 GitHub＋本機排程（TCS §9.13 (h) 步驟 1～5）。第一次跑（沒給 Issue）：裝派修排程並回讀；
-    閒置超過 2 小時、窗口修完後設 `AUTOSDD_RV_CI36_ISSUE=<缺陷群號>` 再跑：唯讀驗五條通過判準並移除排程。"""
+    閒置超過 2 小時、窗口交出修正檔，主控以 `ci_wait --board-fix <缺陷群號> apply` 套用、合入、推送並轉綠後，設
+    `AUTOSDD_RV_CI36_ISSUE=<缺陷群號>` 再跑：唯讀驗五條通過判準並移除排程。"""
     _require_live()
     issue = os.environ.get("AUTOSDD_RV_CI36_ISSUE", "")
     env_trace = os.environ.pop("AUTOSDD_TRACE_DIR", None)  # 派修排程與痕跡一律用正式位置
@@ -222,13 +223,13 @@ def ci36_unattended_window_fixes_a_real_defect(ctx: CaseContext) -> None:
                                       encoding="utf-8", errors="replace", timeout=600, check=False, creationflags=NOWIN)
                 ctx.evidence(f"{verb} rc={proc.returncode} {proc.stdout.strip()[-400:]}")
                 ctx.check(proc.returncode == 0, f"{verb} 失敗：{proc.stderr[-300:]}")
-            raise EnvMissing("排程已裝；閒置超過 2 小時、窗口跑完後帶 AUTOSDD_RV_CI36_ISSUE 再跑一次")
+            raise EnvMissing("排程已裝；閒置超過 2 小時、修正檔合入並轉綠後帶 AUTOSDD_RV_CI36_ISSUE 再跑一次")
         body = json.loads(_gh(ctx, "issue", "view", issue, "--json", "state,comments"))
         log = trace / "ci_repair_log.jsonl"
         text = log.read_text(encoding="utf-8") if log.is_file() else ""
-        spawned = any('"spawned"' in ln and re.search(rf"\b{issue}\b", ln) for ln in text.splitlines())
+        ready = any('"fix_ready"' in ln and re.search(rf"\b{issue}\b", ln) for ln in text.splitlines())
         backs = sorted((trace / "ci_repair").glob(f"{issue}-*/handback.md"))
-        bad = _ci36_problems([c["body"] for c in body["comments"]], body["state"], spawned,
+        bad = _ci36_problems([c["body"] for c in body["comments"]], body["state"], ready,
                              backs[-1].read_text(encoding="utf-8") if backs else "")
         ctx.evidence(f"issue=#{issue} at={datetime.now(UTC).isoformat(timespec='seconds')} problems={bad}")
         ctx.check(not bad, "；".join(bad))
