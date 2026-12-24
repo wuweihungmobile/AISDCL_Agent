@@ -438,6 +438,44 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
         self.assertEqual(hub.defects()[0]["state"], "CLOSED")
         self.assertEqual(repair.candidates(B.load(hub), at(40)), [])
 
+    def daily(self, gap_h):
+        """每天紅一支不同提交、隔天 main 就綠；第三支在第二支之後 `gap_h` 小時。"""
+        hub = self.landing_hub(self.pre(1, 80))
+        for k in (0, 1):
+            go(hub, now=at(k))
+        third = 24 + gap_h
+        for rid, hours in ((2, 24), (3, third)):
+            hub.rows.insert(0, self.pre(rid, -hours))
+            go(hub, now=at(hours + 1))
+            hub.rows.insert(0, green(rid=50 + rid, sha="0" * 40, age_h=-(hours + 2)))
+            for k in (3, 4, 5):
+                go(hub, now=at(hours + k))
+        return hub, third
+
+    def test_the_third_commit_in_two_weeks_is_not_settled_by_a_green(self):
+        """QA N8／X7：每天復發、每天自動關＝永遠沒人查根因。"""
+        hub, third = self.daily(24)
+        got = items(hub)
+        self.assertEqual((got[1].state, got[2].state), (State.ARCHIVED, State.ARCHIVED))
+        self.assertEqual(got[3].state, State.FIXING, got[3].reason)
+        self.assertIn("只收 rooted", got[3].reason)
+        self.assertEqual(hub.defects()[0]["state"], "OPEN")
+        self.assertTrue(repair.candidates(B.load(hub), at(third + 40)))
+        go(hub, now=at(24 * 60))
+        self.assertEqual(items(hub)[3].state, State.FIXING, "事後安靜多久都不自動關")
+        hub.line = [r["head_sha"] for r in (self.pre(1, 0), self.pre(2, 0), self.pre(3, 0))]
+        hub.line += ["c" * 40]
+        hub.rows.insert(0, green(rid=60, sha="c" * 40, age_h=-(24 * 61)))
+        hub.rooted("c" * 40, at(24 * 61 + 1))
+        for k in (2, 3):
+            go(hub, now=at(24 * 61 + k))
+        self.assertEqual(items(hub)[3].state, State.ARCHIVED, items(hub)[3].reason)
+        self.assertEqual(hub.defects()[0]["state"], "CLOSED", "rooted 要真的收得掉")
+
+    def test_a_third_commit_outside_the_window_still_settles(self):
+        hub, _third = self.daily(24 * 15)
+        self.assertEqual(items(hub)[3].state, State.ARCHIVED, items(hub)[3].reason)
+
     def test_a_rooted_verdict_ends_a_repeated_group(self):
         rep = {"issue": 3, "repeated": True, "verdict": "rooted"}
         for covered, want in ((True, State.ARCHIVED), (False, State.FIXING)):
