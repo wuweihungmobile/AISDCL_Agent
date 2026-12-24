@@ -1052,7 +1052,7 @@ E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、�
 
 | 包 | 持有檔 | 先寫的失敗測試 | 驗收指令（cwd＝`tools/tests`） |
 |---|---|---|---|
-| P1 母體與判定 | `ciwait/population.py`、`ciwait/decide.py`、`test_ciwait_population.py`、`test_ciwait_decide.py`、`fixtures/ciboard/**` | 非 main skipped 在母體；少一頁 ⇒ `ok=False`；2500 分窗；後代綠＋attempt 1 ⇒ RERUN；轉移表第 0～9 列各一；任意組合恰一狀態 | `python -m unittest test_ciwait_population test_ciwait_decide` |
+| P1 母體與判定 | `ciwait/population.py`、`ciwait/decide.py`、`test_ciwait_population.py`、`test_ciwait_decide.py`、`fixtures/ciboard/**` | 非 main 的略過也在母體；少一頁 ⇒ `ok=False`；2500 分窗；後代綠＋attempt 1 ⇒ RERUN；轉移表第 0～9 列各一；任意組合恰一狀態 | `python -m unittest test_ciwait_population test_ciwait_decide` |
 | P2 取證與處置 | `ciwait/evidence.py`、`ciwait/actuate.py`、`test_ciwait_evidence.py`、`test_ciwait_actuate.py`（可 import `failures`／`classify`／`capacity`／`ghio`；`greenproof`、`backoff`、`reroute`、`flaky` 邏輯**搬入**不 import） | log 410 ⇒ `log_expired` 且仍有群鍵；修復證明三態；忙碌 workflow 不重跑；cancelled 整支重跑；Issue 同群鍵冪等；fork `action_required` 不重跑；優先序四級與讓路（AC-CI-44c） | `python -m unittest test_ciwait_evidence test_ciwait_actuate` |
 | P3 看板與本機 | `ciwait/board.py`、`ciwait/local.py`、`test_ciwait_board.py`、`test_ciwait_local.py` | 往返序列化；0 筆仍渲染 0 與時間；`unknown` 橫幅保留舊清單；快進被拒回 False；看板少一筆 ⇒ `check` rc 1；過期看板簡報明說 | `python -m unittest test_ciwait_board test_ciwait_local` |
 | P4 源頭 | `.github/workflows/**`（`ci-red-guard.yml` 除外）、`test_workflow_permission_concurrency_lock.py`、`test_doc_loc_baseline_freshness_r60.py` 的 nightly 齡判準 | 群組缺 sha 轉紅；job 層 if 可使整支 run 略過者轉紅；`GITHUB_RUN_ATTEMPT=2` 以提交時間判齡 | `python -m unittest test_workflow_permission_concurrency_lock test_ci_paths_cover_root_consumers test_doc_loc_baseline_freshness_r60` |

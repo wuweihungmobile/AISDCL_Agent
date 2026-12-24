@@ -127,7 +127,8 @@ try:
     from lib.openitems import gate  # type: ignore[import-not-found]
 except Exception:  # noqa: BLE001
     gate = None  # type: ignore[assignment]
-# CI 非綠看板閘（REQ-AP-CI-48）：只讀看板快取（≤60 分），零子行程；import 不到或快取舊＝放行（fail-open）。
+# CI 非綠看板閘（REQ-AP-CI-48）：只讀看板快取（≤60 分），零子行程；
+# import 不到或快取舊＝放行（fail-open）。
 try:
     from lib.ciwait import local as ciboard  # type: ignore[import-not-found]
 except Exception:  # noqa: BLE001
