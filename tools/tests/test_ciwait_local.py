@@ -195,14 +195,11 @@ class TestBriefAndGate(_Env):
         L.check(gh, NOW)
         self.assertIn("讀不到或不可信", L.gate_reason(self.ts()))
 
-    def test_a_guard_never_switched_on_is_explained_but_not_blocked(self):
-        self.assertEqual(L.gate_note(self.ts()), "", "還沒查過：不出聲")
+    def test_a_guard_never_switched_on_is_not_blocked(self):
         self.assertEqual(L.check(FakeGitHub(), NOW)[0], 3)
         for after in (0, 61):
             self.assertEqual(L.gate_reason(self.ts(after_min=after)), "")
-            self.assertIn("只說明不擋", L.gate_note(self.ts(after_min=after)))
-        self.checked([item(1)])
-        self.assertEqual(L.gate_note(self.ts()), "")
+            self.assertIn("讀不到", L.brief_line(now=self.ts(after_min=after)))
 
     def test_stale_cache_spawns_one_background_check(self):
         calls = []

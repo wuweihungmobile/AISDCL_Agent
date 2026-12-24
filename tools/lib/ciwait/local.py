@@ -372,7 +372,7 @@ def _told_lately(reason: str, now: float) -> bool:
 def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN, *, remember: bool = True) -> str:
     """Stop 閘（不讀 GitHub）：對帳不符、主控名下逾期每次都推回；看板讀不到或快取不能用也推回，
     但過期而上次正常者先等背景刷新、同一個讀不到的原因一段時間只推一次（`remember=False`＝只問
-    現況、不佔掉那一次）。守護從沒開過（本機沒讀到過看板）不擋，說明走 `gate_note`。"""
+    現況、不佔掉那一次）。守護從沒開過（本機沒讀到過看板）不擋（開窗簡報照樣說讀不到）。"""
     cache, unusable = _cache_state(now, fresh_min)
     unsure, work, why = [], [], ""
     if unusable:
@@ -400,15 +400,6 @@ def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN, *, remember: boo
     body = "\n".join(f"- {x}" for x in (*unsure, *work))
     return (f"🔴 CI 非綠看板：\n{body}\n出口：`python tools/ci_wait.py --board` 看逐筆；"
             "歸群判定或派修後 `python tools/ci_wait.py --board-check` 重判。")
-
-def gate_note(_now: float) -> str:
-    """只說明不擋：查過 GitHub、但從沒讀到過看板（守護沒開過）時的一行。"""
-    cache = _read_json(CACHE_FILE)
-    if cache.get("rc") != 3 or _guard_seen(cache):
-        return ""
-    return ("CI 看板：本機從沒讀到過看板（守護沒開？），非綠燈目前沒有人看；"
-            "只說明不擋。出口：`python tools/ci_wait.py --board-check`。")
-
 
 class BoardProbe:
     """`sessionctl watch` 的 `ci_red` 事件源：看板閘文字（只讀快取；過期由 `brief_line` 背景刷新）。
