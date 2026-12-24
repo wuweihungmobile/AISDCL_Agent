@@ -107,6 +107,7 @@ def from_json(text: str) -> Board:
                         listed=tuple((k, v) for k, v in trust["listed"])),
             items=[_item(i) for i in raw["items"]], in_flight=list(raw["in_flight"]),
             resolved=list(raw["resolved"]), signals=list(raw["signals"]),
+            started_at=str(raw.get("started_at", "")),
             rebuilt_at=str(raw.get("rebuilt_at", "")),
             quiet_flaky=int(raw.get("quiet_flaky", 0)),
             total=int(raw.get("total", 0)), full_at=str(raw.get("full_at", "")),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import unittest
 from _temp_scope import tempfile
@@ -142,45 +143,16 @@ class ScheduleTest(unittest.TestCase):
               fact(branch="feature"), fact(att=2))], [0, 1, 2, 3])
 
 
-class YieldLowTest(unittest.TestCase):
-    def runs(self):
-        return [tip_run(),
-                fact(1, wf=MAC, att=2, status="queued"),                     # 舊紅重跑、排隊
-                fact(2, wf=MAC, att=2, status="queued"),                     # 舊紅重跑、已開跑
-                fact(3, wf=MAC, sha=TIP, att=2, status="queued"),            # main 最新
-                fact(4, wf=MAC, branch="ci-preflight/x", att=2, status="queued"),
-                fact(5, wf=MAC, branch="feature", status="queued"),          # 其他
-                fact(6, wf="ci", att=2, status="queued")]                    # 非 macOS
-
-    def gh(self):
-        gh = Gh()
-        gh.jobs = {n: [{"id": n, "status": "queued", "steps": []}] for n in range(1, 7)}
-        gh.jobs[2] = [{"id": 2, "status": "in_progress", "steps": [{"name": "x"}]}]
-        return gh
-
-    def test_only_queued_zero_step_old_reds_are_cancelled(self):
-        gh = self.gh()
-        self.assertEqual(actuate.yield_low(self.runs(), run=gh, dry_run=False), [1])
-        self.assertEqual(gh.writes, [["gh", "run", "cancel", "1"]])
-
-    def test_a_run_that_started_meanwhile_is_left_alone(self):
-        gh = self.gh()
-        gh.status[1] = "in_progress"
-        self.assertEqual(actuate.yield_low(self.runs(), run=gh, dry_run=False), [])
-        self.assertEqual(gh.writes, [])
-
-    def test_unreadable_cancels_nothing(self):
-        gh = self.gh()
-        gh.jobs[2] = [{"id": 2, "status": "queued", "steps": []}]
-        gh.fail = "runs/2/"
-        with self.assertRaises(ReadError):
-            actuate.yield_low(self.runs(), run=gh, dry_run=False)
-        self.assertEqual(gh.writes, [])
-
-    def test_dry_run_only_lists(self):
-        gh = self.gh()
-        self.assertEqual(actuate.yield_low(self.runs(), run=gh, dry_run=True), [1])
-        self.assertEqual(gh.writes, [])
+class NothingIsCancelledTest(unittest.TestCase):
+    def test_no_code_of_ours_cancels_a_run(self):
+        """S2 P1-6：讓機器時取消舊紅重跑，會把它變成我們自己造的 `cancelled`。"""
+        root = Path(__file__).resolve().parents[2]
+        files = [p for d in ("tools/lib/ciwait", "tools/lib/autopilot") for p in (root / d).glob("*.py")]
+        files += [root / "tools/ci_wait.py", *(root / ".github/workflows").glob("*.yml")]
+        self.assertGreater(len(files), 40)
+        verbs = re.compile(r"""["']run["'],\s*["']cancel["']|gh run cancel|/cancel\b""")
+        hits = [p.name for p in files if verbs.search(p.read_text(encoding="utf-8"))]
+        self.assertEqual(hits, [])
 
 
 class ExecuteTest(unittest.TestCase):

@@ -169,14 +169,16 @@ def _write_back(items: list[Item], opened: dict[str, tuple[int, str]], now: date
     return out
 
 
-def _rebuilt(run: Runner) -> bool:
-    """看板分支不存在、固定 Issue 卻在（或讀不到）＝重建，不是首次匯入。"""
+def _born(run: Runner) -> str | None:
+    """看板分支不存在時：固定 Issue 還在＝重建，回它的建立時刻（讀不到回空字串）；None＝首次。"""
     try:
         rc, out, _err = run(["gh", "issue", "list", "--label", board.LABEL, "--state", "all",
-                             "--limit", "50", "--json", "number,title"])
-        return rc != 0 or any(r.get("title") == board.TITLE for r in json.loads(out))
+                             "--limit", "50", "--json", "number,title,createdAt"])
+        mine = [str(r.get("createdAt") or "") for r in json.loads(out)
+                if r.get("title") == board.TITLE] if rc == 0 else [""]
+        return min(mine, default=None)
     except (ReadError, OSError, subprocess.SubprocessError, ValueError, AttributeError):
-        return True
+        return ""
 
 
 def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
@@ -204,7 +206,9 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         proof_at = full_at
     #: 上一版是「從沒成功讀到清單」的空看板＝這趟仍是首次匯入（或重建）
     blank = old is not None and not old.items and not old.trust.ok
-    rebuilt = (old is None and _rebuilt(meter)) or (blank and bool(old.rebuilt_at))
+    born = _born(meter) if old is None else old.started_at
+    rebuilt = (old is None and born is not None) or (blank and bool(old.rebuilt_at))
+    started_at = now.isoformat(timespec="seconds") if born is None else born
     rebuilt_at = now.isoformat(timespec="seconds") if rebuilt else (old.rebuilt_at if old else "")
     if old is None and rebuilt:
         say(f"看板分支不見了，重建於 {rebuilt_at}（期限自此重算）")
@@ -217,7 +221,8 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             why = f"清單讀不到：{trust.reason}"[:200]
             if old and old.trust.ok:  # 上一份照舊可信；時間不動，滿 `gate.STALE_HOURS` 守衛就判不出
                 trust = old.trust
-        return replace(kept, trust=trust, rebuilt_at=rebuilt_at, missed_why=why), []
+        return replace(kept, trust=trust, rebuilt_at=rebuilt_at, missed_why=why,
+                       started_at=started_at), []
     #: 首趟（沒有看板，或之前只寫過不可信的空看板）匯入的紅，除了「目前仍紅」者都是歷史積壓。
     first = not rebuilt_at and (old is None or blank)
     stale = now - timedelta(days=Policy().rerun_window_days)
@@ -244,6 +249,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             items.append(_judge(fact, ev, known, now, backlog, failed.get(fact.id, "")))
         return Board(generated_at=now, trust=trust, items=items, in_flight=in_flight,
                      resolved=resolved, signals=sig, rebuilt_at=rebuilt_at,
+                     started_at=started_at,
                      quiet_flaky=old.quiet_flaky if old else 0, total=total, full_at=full_at,
                      proof_at=proof_at, hidden_seen=looked, hidden_pending=unlooked)
 
@@ -472,13 +478,4 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
     return 0 if ok and (state.trust.ok or state.missed_why) else 3
 
 
-def yield_runners(*, run: Runner, dry_run: bool) -> tuple[int, str]:
-    """推送前讓出 macOS 機器；讀不到就一支都不取消。"""
-    try:
-        ids = actuate.yield_low(population.list_runs(run), run=run, dry_run=dry_run)
-    except ReadError as exc:
-        return 3, f"CI_YIELD=unknown cancelled=0 reason={' '.join(str(exc).split())}"
-    return 0, f"CI_YIELD=ok cancelled={len(ids)}"
-
-
-__all__ = ["CALL_CAP", "Meter", "compute", "tick", "yield_runners"]
+__all__ = ["CALL_CAP", "Meter", "compute", "tick"]

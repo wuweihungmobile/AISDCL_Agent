@@ -23,6 +23,7 @@ sys.path.insert(0, str(_REPO / "tools" / "lib"))
 sys.path.insert(0, str(_REPO / "AutoClaude" / "tools"))
 import test_autopilot_merge as base  # noqa: E402
 import tree_state  # noqa: E402
+from test_autopilot_merge import setUpModule  # noqa: E402, F401
 
 from lib.autopilot import nightly_backfill as nb  # noqa: E402
 

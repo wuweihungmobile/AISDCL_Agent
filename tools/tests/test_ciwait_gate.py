@@ -50,9 +50,16 @@ def red(rid=1, state=State.FIXING, first_h=5.0, due_h=None, backlog=False, concl
                    evidence=Evidence(**ev))
 
 
+ONLINE = NOW - timedelta(days=2)      # 看板首次上線
+
+
 def world(items, **kw):
     kw.setdefault("at", NOW - timedelta(minutes=5))
+    kw.setdefault("started_at", ONLINE.isoformat())
     return board(items, **kw)
+
+
+OLD_OK = Policy(excuse_cutoff=ONLINE)
 
 
 def judge(items, live=None, now=NOW, **kw):
@@ -94,10 +101,10 @@ class TestExcuses(unittest.TestCase):
         )
         self.assertEqual({c[0] for c in cases}, set(Excuse))
         for want, good, breaks in cases:
-            self.assertEqual(gate.excuse(red(**good), NOW)[0], want)
+            self.assertEqual(gate.excuse(red(**good), NOW, OLD_OK)[0], want)
             self.assertEqual(judge([red(**good)]).rc, 0, want)
             for change in breaks:
-                got, why = gate.excuse(red(**{**good, **change}), NOW)
+                got, why = gate.excuse(red(**{**good, **change}), NOW, OLD_OK)
                 self.assertIsNone(got, (want, change))
                 self.assertTrue(why, "要說缺什麼")
                 self.assertEqual(judge([red(**{**good, **change})]).rc, 1, (want, change))
@@ -118,10 +125,13 @@ class TestExcuses(unittest.TestCase):
         self.assertEqual(judge([red(**first, first_h=2.1)]).rc, 1)
 
     def test_a_deliberate_probe_after_the_cutoff_has_no_reason(self):
-        old = red(branch="ci-e2e/x", made_h=24 * 5)
-        self.assertEqual(gate.excuse(old, NOW)[0], Excuse.LEGACY)
-        self.assertIsNone(gate.excuse(red(branch="ci-e2e/x", made_h=5), NOW)[0])
-        self.assertLess(NOW - timedelta(days=5), Policy().excuse_cutoff)
+        """界線＝看板首次上線時刻，不是寫死的日期；不知道何時上線就一筆都不算舊帳。"""
+        old, new = red(branch="ci-e2e/x", made_h=24 * 5), red(branch="ci-e2e/x", made_h=5)
+        self.assertIsNone(Policy().excuse_cutoff)
+        for started, item_, want in ((ONLINE.isoformat(), old, 0), (ONLINE.isoformat(), new, 1),
+                                     (NOW.isoformat(), new, 0), ("", old, 1)):
+            got = gate.judge([item_.run], world([item_], started_at=started), NOW)
+            self.assertEqual(got.rc, want, (started, item_.run.created_at))
 
 
 class TestJudge(unittest.TestCase):

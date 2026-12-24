@@ -115,7 +115,7 @@ def _board(ns: argparse.Namespace) -> int | None:
     from datetime import datetime  # noqa: PLC0415
 
     now = datetime.now().astimezone()
-    if not (ns.board or ns.board_tick or ns.board_check or ns.board_yield or ns.board_retire
+    if not (ns.board or ns.board_tick or ns.board_check or ns.board_retire
             or ns.board_verdict or ns.board_fix or ns.board_rate or ns.red_gate
             or ns.group_status is not None):
         return None
@@ -136,8 +136,6 @@ def _board(ns: argparse.Namespace) -> int | None:
         rc, line = local.check(run, now, (lambda: localfacts.collect(
             Path(__file__).resolve().parents[1], now, schedcache.select_backend()))
             if stopgate.may_spawn() else list)
-    elif ns.board_yield:
-        rc, line = tick.yield_runners(run=run, dry_run=ns.dry_run)
     elif ns.board_fix:
         from lib.ciwait import repair, repairfix, stopgate  # noqa: PLC0415
 
@@ -206,7 +204,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--recompute", action="store_true", help="（--board）自 GitHub 重算，不寫")
     ap.add_argument("--board-rate", action="store_true", help="14 天非綠率與分母")
     ap.add_argument("--board-check", action="store_true", help="本機獨立對帳")
-    ap.add_argument("--board-yield", action="store_true", help="推送前讓出 macOS 機器")
     ap.add_argument("--red-gate", default="", choices=("merge", "push", "stop", "cloud"),
                     help="非綠守衛：每筆非綠都要有附證據的理由，否則 rc 1；判不出 rc 3")
     ap.add_argument("--tip", default="", metavar="SHA", help="（--red-gate）候選提交，認 CI-Fix")
@@ -224,12 +221,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="（--board-verdict）修復提交或說明；（--board-fix drop）退回原因")
     ap.add_argument("--budget", type=int, default=600, help="（--board-tick）API 呼叫上限")
     ap.add_argument("--dry-run", action="store_true",
-                    help="（--board-tick／--board-yield）只列會做的事，不寫入")
+                    help="（--board-tick）只列會做的事，不寫入")
     ns = ap.parse_args(argv)
     if (rc := _board(ns)) is not None:
         return rc
     if ns.dry_run:
-        return _usage("--dry-run 只能與 --board-tick／--board-yield 併用")
+        return _usage("--dry-run 只能與 --board-tick 併用")
     if ns.since_commit is not None:
         if not ns.once:
             return _usage("--since-commit 只能與 --once 併用")

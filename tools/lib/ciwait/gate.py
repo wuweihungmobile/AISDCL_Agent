@@ -126,8 +126,8 @@ def _retrying(item: Item, now: datetime) -> tuple[Excuse | None, str]:
 
 def _legacy(item: Item, policy: Policy) -> bool:
     run = item.run
-    if run.created_at >= policy.excuse_cutoff:
-        return False
+    if policy.excuse_cutoff is None or run.created_at >= policy.excuse_cutoff:
+        return False  # 不知道何時上線＝沒有舊帳可言
     old_guard = (run.workflow in SELF_WORKFLOWS and run.conclusion in ("cancelled", "skipped")
                  and item.evidence.legacy_guard)
     return old_guard or run.branch.startswith(E2E_PREFIX) or run.workflow == E2E_WORKFLOW
@@ -192,6 +192,8 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
     if why := _unknown(board, now):
         return Verdict(UNKNOWN, at, reason=why, nongreen=len(live))
     policy = policy or Policy()
+    if policy.excuse_cutoff is None:
+        policy = replace(policy, excuse_cutoff=parse_ts(board.started_at))
     items = {i.run.id: i for i in board.items}
     seen = {f.id: f for f in live}
     seen |= {i.run.id: i.run for i in board.items if i.run.conclusion == HIDDEN}

@@ -699,6 +699,9 @@ class TestQaRebuiltBoard(unittest.TestCase):
         """P2-10（QA R17）。"""
         hub = Hub(row(1, age_h=900))
         go(hub)
+        online = B.load(hub).started_at
+        self.assertEqual(online, NOW.isoformat(timespec="seconds"), "首次上線時刻＝舊帳的界線")
+        next(i for i in hub.issues if i["title"] == B.TITLE)["createdAt"] = online
         hub.head = None
         hub.rows.append(row(2, age_h=1))
         later = NOW + timedelta(hours=1)
@@ -711,6 +714,7 @@ class TestQaRebuiltBoard(unittest.TestCase):
         self.assertTrue(any("重建於" in line for line in lines))
         go(hub, now=NOW + timedelta(hours=2))
         self.assertEqual(B.load(hub).rebuilt_at, state.rebuilt_at)
+        self.assertEqual(B.load(hub).started_at, online, "重建不得把舊帳的界線往後推")
 
 
 class TestQaSurvivingMutants(unittest.TestCase):

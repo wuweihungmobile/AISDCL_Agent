@@ -2,7 +2,8 @@
 
 WHY：判定只說「這筆該做什麼」，這裡決定「這一趟能不能做」並真的做。界線：
 - 同一 workflow 一次至多一支，有排隊或進行中 run 就不發（舊提交帶舊併發設定，會互殺）。
-- macOS 機器稀少：預跑＞main 最新＞其他＞舊紅重跑；取消只動排隊中、零步驟的舊紅重跑。
+- macOS 機器稀少：預跑＞main 最新＞其他＞舊紅重跑；讓路＝不發重跑。**不取消任何 run**：取消本身就是
+  一筆我們自己造的非綠（掌舵者 2026-12-24「不能見紅」），已在排隊的重跑至多佔一個位子，等它跑完。
 - 改道不改變原 run 的 attempt，所以冪等看 GitHub 上是否已有改道標籤的 dispatch run，不靠看板。
 - 缺陷群以內文隱藏標記認人；Issue 清單讀不到或可能截斷 ⇒ 不建立任何東西。
 """
@@ -105,30 +106,6 @@ def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: 
             busy.add(workflow)
             chosen.append(item)
     return chosen
-
-
-def yield_low(runs: list[RunFact], *, run: Runner, dry_run: bool) -> list[int]:
-    """推預跑分支或 main 前讓出機器：只取消尚在排隊、零步驟的舊紅重跑。先全部查完再取消，
-    任一讀不到 ⇒ `ReadError`、一支都不取消。"""
-    tip, mac = _main_tip(runs), Policy().macos_workflows
-    idle: list[int] = []
-    for fact in runs:
-        if (fact.workflow not in mac or fact.status not in _QUEUED
-                or priority(fact, tip) != OLD_RED):
-            continue
-        now_run = gh_read(["gh", "api", f"{REPO}/actions/runs/{fact.id}"], run)
-        if not isinstance(now_run, dict):
-            raise ReadError(f"run {fact.id} 形狀不對")
-        if now_run.get("status") not in _QUEUED or now_run.get("run_attempt") != fact.attempt:
-            continue
-        jobs = jobs_of(fact.id, fact.attempt, run)
-        if any(j.get("status") == "in_progress" or (j.get("status") != "completed"
-                                                    and j.get("steps")) for j in jobs):
-            continue
-        idle.append(fact.id)
-    if dry_run:
-        return idle
-    return [rid for rid in idle if not gh_write(["gh", "run", "cancel", str(rid)], run)[0]]
 
 
 # ── 執行 ─────────────────────────────────────────────────────────────────────

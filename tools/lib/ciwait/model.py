@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 
 NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
@@ -125,8 +125,9 @@ class Policy:
     backoff_minutes: tuple[int, ...] = (15, 30, 60, 120, 720)   # 末值重複使用
     reroute_after: int = 2
     macos_workflows: tuple[str, ...] = ("macos-compat-ci",)
-    #: 早於此刻的舊守護取消／略過與刻意探針算 `legacy`；之後的不算（機制已改，不該再有）
-    excuse_cutoff: datetime = datetime(2026, 12, 26, tzinfo=UTC)
+    #: 早於此刻的舊守護取消／略過與刻意探針算 `legacy`；之後的不算（機制已改，不該再有）。
+    #: None＝取看板首次上線時刻 `Board.started_at`：不寫死日期，上線延後也不必改
+    excuse_cutoff: datetime | None = None
     delete_ephemeral: bool = False   # 刪除 GitHub run 紀錄須掌舵者開啟（REQ-AP-CI-45）
 
 
@@ -161,6 +162,7 @@ class Board:
     in_flight: list[int] = field(default_factory=list)
     resolved: list[dict] = field(default_factory=list)   # {id, attempt, how: green|deleted, at}
     signals: list[dict] = field(default_factory=list)    # {key, run, at}
+    started_at: str = ""       # 看板首次上線的時刻（重建時取固定 Issue 的建立時刻；空＝不知道）
     rebuilt_at: str = ""       # 看板分支不見後重建的時刻（期限自此重算）
     quiet_flaky: int = 0       # 窗內沒再犯、Issue 仍開的偶發群數
     total: int = 0             # 這份清單時 GitHub 的 run 總數

@@ -568,24 +568,21 @@ class CiPendingHandoffTest(_CiWorld):
                                capture_output=True, text=True, encoding="utf-8").stdout.split()
         self.assertEqual(sorted(heads), ["refs/heads/ci-e2e/x", "refs/heads/main"])
 
-    def test_probe_script_red_and_green(self) -> None:
-        """`tools/probe/ciwait_e2e_probe.py`：旗標 red ⇒ rc 1 且印可被 ci_wait 抽名的
-        `===== FAIL: <名> =====`；green／缺檔 ⇒ rc 0。"""
+    def test_nothing_of_ours_can_make_a_red_run_on_purpose(self) -> None:
+        """AC-CI-54i：探針恆綠、workflow 沒有輸入可選；驗收案例不寫會讓它紅的旗標、不推造紅分支。"""
         probe = _REPO / "tools" / "probe" / "ciwait_e2e_probe.py"
-        for flag, rc in (("red", 1), ("green", 0), (None, 0)):
-            d = Path(tempfile.mkdtemp(prefix="ap_probe_"))
-            self.addCleanup(drop_tree, d)
-            if flag:
-                (d / "ci-e2e").mkdir()
-                (d / "ci-e2e" / "flag").write_text(flag + "\n", encoding="utf-8")
-            p = subprocess.run([sys.executable, str(probe), str(d)], capture_output=True, text=True,
-                               encoding="utf-8", check=False)
-            self.assertEqual(p.returncode, rc, p.stdout + p.stderr)
-            if rc:
-                from lib.failure_patterns import extract_failed_tests  # noqa: PLC0415
-
-                self.assertEqual(extract_failed_tests(p.stdout),
-                                 ["ciwait_e2e_probe.ProbeTest.test_flag_must_be_green"])
+        d = Path(tempfile.mkdtemp(prefix="ap_probe_"))
+        self.addCleanup(drop_tree, d)
+        (d / "ci-e2e").mkdir()
+        (d / "ci-e2e" / "flag").write_text("red\n", encoding="utf-8")
+        p = subprocess.run([sys.executable, str(probe), str(d)], cwd=d, capture_output=True,
+                           text=True, encoding="utf-8", check=False)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        flow = (_REPO / ".github/workflows/ci-e2e-probe.yml").read_text(encoding="utf-8")
+        self.assertNotIn("inputs", flow)
+        case = (_REPO / "tools/lib/realverify/cases/autopilot_ci.py").read_text(encoding="utf-8")
+        for word in ("set_flag", '"flag"', "flag=red"):
+            self.assertNotIn(word, case)
 
     def test_push_ok_line_carries_ci_state(self) -> None:
         """AC-CI-02d：綠 ⇒ `PUSH_VERDICT=ok … ci=pass`；`no_runs` ⇒ `ci=no_runs`。"""
