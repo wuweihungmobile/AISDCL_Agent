@@ -20,7 +20,15 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_decide import ev, fact, judge  # noqa: E402
 from test_ciwait_tick import NOW, B, Hub, go, items, row  # noqa: E402
 
-from lib.ciwait import actuate, evidence, groups, repair, tick  # noqa: E402
+from lib.ciwait import (  # noqa: E402
+    actuate,
+    evidence,
+    groups,
+    listing,
+    population,
+    repair,
+    tick,
+)
 from lib.ciwait.model import ONLY_ROOTED, State  # noqa: E402
 
 OLD_H = 24 * 40          # 超過重跑窗
@@ -731,6 +739,69 @@ class TestSameEventFamily(unittest.TestCase):
         hub.broken = set()
         go(hub, now=at(2))
         self.assertTrue(items(hub)[1].backlog)
+
+
+class TestThirdReviewMutants(unittest.TestCase):
+    """第三次 QA 存活的突變 M3～M6、M8、M10。"""
+
+    def test_a_recurrence_leaves_no_member_marked_covered(self):
+        """M3：判定後又紅，同群舊紅不得在同一趟被記成「可封存」。"""
+        hub = World(row(1, sha="a" * 40, age_h=OLD_H), row(3, sha="d" * 40, age_h=-3))
+        hub.line = ["a" * 40, "c" * 40, "d" * 40]
+        go(hub)
+        members = list(items(hub).values())
+        again = groups._apply_rooted(  # noqa: SLF001
+            members, [0, 1], ("c" * 40, at(-2)), hub)
+        self.assertTrue(again)
+        self.assertEqual([m.evidence.covered for m in members], [False, False])
+
+    def test_recollecting_the_same_group_remembers_the_recurrence(self):
+        """M4：重新取證（新 attempt、log 過期）不得忘記復發。"""
+        hub = World(row(1, attempt=2, age_h=30))
+        go(hub)
+        got = items(hub)[1]
+        prior = replace(got.evidence, recurred=True, issue=9)
+        again = evidence.collect(got.run, [got.run], prior, run=hub)
+        self.assertEqual((again.group, again.issue, again.recurred), (prior.group, 9, True))
+
+    def test_recent_pages_that_do_not_reach_back_far_enough_are_not_used(self):
+        """M5：最近幾頁銜接不上上一趟 ⇒ 不得用增量。"""
+        hub = World(*(row(n, "success", age_h=n / 10) for n in range(1, 351)))
+        self.assertIsNone(population.fetch_recent(hub, [], set(), at(-1000)))
+        self.assertIsNotNone(population.fetch_recent(hub, [], set(), at(-1)))
+
+    def test_an_old_unread_item_pulls_the_whole_list(self):
+        """M6：有舊項還沒取到證據 ⇒ 增量要銜接到它，否則全量。"""
+        hub = World(*(row(n + 1000, "success", age_h=n / 10) for n in range(350)),
+                    row(1, age_h=900))
+        hub.unreadable = {"/runs/1/attempts/"}
+        go(hub)
+        hub.calls.clear()
+        listing.read(B.load(hub), tick.Meter(hub), at(1))  # 不帶 `older`：只看銜接點
+        self.assertTrue([c for c in hub.calls if any("page=5" in a for a in c)], "沒有全量")
+    def test_rejections_are_counted_per_attempt(self):
+        """M8：新 attempt 的重跑被拒次數從零起算。"""
+        hub = World(row(1, age_h=5))
+        hub.reject_rerun = "gh: Forbidden (HTTP 403)"
+        go(hub)
+        self.assertEqual(items(hub)[1].evidence.rerun_errors, 1)
+        hub.reject_rerun, hub.rows = "", [row(1, age_h=5, attempt=2)]
+        go(hub, now=at(1))
+        self.assertEqual(items(hub)[1].evidence.rerun_errors, 0)
+
+    def test_a_quota_hit_does_not_hide_a_failed_issue_write(self):
+        """M10：額度擋下部分呼叫時，缺陷群寫入失敗仍要讓該趟 rc 3。"""
+        class NoLabels(World):
+            def __call__(self, argv):
+                if argv[1] == "label":
+                    return 1, "", "gh: API rate limit exceeded (HTTP 403)"
+                return super().__call__(argv)
+
+        hub = NoLabels(row(1, attempt=2, age_h=5))
+        hub.reject_issue = "create"
+        rc, lines = go(hub)
+        self.assertEqual(rc, 3, lines)
+        self.assertIn("API 額度擋下", "\n".join(lines))
 
 
 class TestSurvivingMutants(unittest.TestCase):
