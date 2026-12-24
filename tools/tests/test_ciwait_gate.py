@@ -35,7 +35,8 @@ TIP = "f" * 40
 
 
 def red(rid=1, state=State.FIXING, first_h=5.0, due_h=None, backlog=False, conclusion="failure",
-        workflow="root-infra-ci", branch="main", made_h=5.0, attempt=2, action="", **ev):
+        workflow="root-infra-ci", branch="main", made_h=5.0, attempt=2, action="", event="push",
+        head_repo="", **ev):
     """一筆看板項；時間一律相對本檔的 NOW。"""
     first = NOW - timedelta(hours=first_h)
     ev = {"collected": True, "issue": 2, "attempt": attempt, "failed_jobs": ("unit",), **ev}
@@ -45,8 +46,8 @@ def red(rid=1, state=State.FIXING, first_h=5.0, due_h=None, backlog=False, concl
     return replace(base, first_seen=first, triage_due=first + timedelta(hours=2), action=action,
                    term_due=first + timedelta(hours=72), backlog=backlog,
                    due=None if due_h is None else NOW + timedelta(hours=due_h),
-                   run=replace(base.run, created_at=made, updated_at=made,
-                               path=f".github/workflows/{workflow}.yml"),
+                   run=replace(base.run, created_at=made, updated_at=made, event=event,
+                               head_repo=head_repo, path=f".github/workflows/{workflow}.yml"),
                    evidence=Evidence(**ev))
 
 
@@ -56,6 +57,7 @@ ONLINE = NOW - timedelta(days=2)      # 看板首次上線
 def world(items, **kw):
     kw.setdefault("at", NOW - timedelta(minutes=5))
     kw.setdefault("started_at", ONLINE.isoformat())
+    kw.setdefault("guarded_at", ONLINE.isoformat())
     return board(items, **kw)
 
 
@@ -77,11 +79,14 @@ CAUGHT = {"state": State.ARCHIVED, "never_landed": True, "branch": "ci-preflight
 LANDLESS = {**CAUGHT, "branch": "feature/x"}
 LEGACY = {"workflow": "ci-red-guard", "conclusion": "cancelled", "legacy_guard": True,
           "made_h": 24 * 5}
+FORK = {"state": State.BLOCKED, "conclusion": "action_required", "event": "pull_request",
+        "head_repo": "someone/fork", "issue": 0, "failed_jobs": ()}
+FORK_RED = {**FORK, "conclusion": "failure"}
 
 
 class TestExcuses(unittest.TestCase):
     def test_excuse_set_is_closed_and_each_needs_evidence(self):
-        """每個理由拿掉任一件證據就不成立；七種以外沒有理由。"""
+        """每個理由拿掉任一件證據就不成立；九種以外沒有理由。"""
         cases = (
             (Excuse.CAPACITY_RETRY, CAPACITY, [{"capacity_streak": 0}, {"due_h": -1.1},
                                                {"category": "unknown"}, {"due_h": None}]),
@@ -96,6 +101,8 @@ class TestExcuses(unittest.TestCase):
             (Excuse.PREFLIGHT_CAUGHT, CAUGHT, [{"never_landed": False}, {"issue": 0},
                                                {"branch": "ci-e2e/x"}]),
             (Excuse.NEVER_LANDED, LANDLESS, [{"never_landed": False}, {"issue": 0}]),
+            (Excuse.AWAITING_APPROVAL, FORK, [{"head_repo": ""}, {"event": "push"}]),
+            (Excuse.FOREIGN_PR, FORK_RED, [{"head_repo": ""}, {"event": "workflow_dispatch"}]),
             (Excuse.LEGACY, LEGACY, [{"legacy_guard": False}, {"made_h": 1},
                                      {"conclusion": "failure"}, {"workflow": "root-infra-ci"}]),
         )
@@ -194,10 +201,13 @@ class TestJudge(unittest.TestCase):
 
     def test_a_green_that_proves_nothing_blocks_and_says_how_to_prove_it(self):
         """S4 洞 1：同 job 之後綠過、但看不出原測試跑過 ⇒ 照擋，並給出路。"""
-        got = judge([red(fix_gap="run 9 同 job 綠，但綠 log 沒有這支測試名")])
+        got = judge([red(fix_gap="run 9 同 job 綠，但綠 log 沒有這支測試名", failed_tests=("t.A.b",))])
         self.assertEqual(got.rc, 1)
-        for word in ("run 9 同 job 綠", "--board-verdict", "run=<原測試跑過且綠的 run>"):
-            self.assertIn(word, got.blocked[0].missing)
+        self.assertIn("run 9 同 job 綠", got.blocked[0].missing)
+        for word in ("--board-verdict 2 rooted", "run=<那支 main 綠 run 的編號>"):
+            self.assertIn(word, got.blocked[0].way)
+        self.assertIn(got.blocked[0].way, "\n".join(got.lines()))
+        self.assertNotIn("--board-verdict", got.line(), "末行只留原因")
 
     def test_a_rerun_that_turned_green_is_not_held_against_anyone(self):
         self.assertEqual(judge([red()], live=[]).rc, 0)
@@ -256,7 +266,14 @@ class TestEvaluate(unittest.TestCase):
             env={**__import__("os").environ, **env} if env else None)
         return got.stdout.strip()
 
-    def commit(self, text, **env):
+    def commit(self, text, path="src/a.py", **env):
+        """改 `path` 一行再提交；空字串＝空提交。"""
+        if path:
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write("x\n")
+            self.git("add", "-A")
         self.git("commit", "-q", "--allow-empty", "-m", text, **env)
         return self.git("rev-parse", "HEAD")
 
@@ -308,7 +325,7 @@ class TestEvaluate(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertTrue(any("CI-Fix #77 不成立" in s for s in said), said)
         tip = self.commit("提到 CI-Fix: #2 但不是獨立一行")
-        self.assertEqual(gate.claims(self.root, self.base, tip), (77,))
+        self.assertEqual(gate.claims(self.root, self.base, tip), {77: {}})
 
     def test_fixing_one_of_two_groups_is_enough_to_move(self):
         """不鎖死：多群紅時一次修一群。"""

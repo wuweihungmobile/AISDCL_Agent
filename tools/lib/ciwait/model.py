@@ -54,6 +54,8 @@ class Excuse(StrEnum):
     ROOTED = "rooted"
     PREFLIGHT_CAUGHT = "preflight_caught"
     NEVER_LANDED = "never_landed"
+    AWAITING_APPROVAL = "awaiting_approval"   # 外部 PR 等掌舵者核准
+    FOREIGN_PR = "foreign_pr"                 # 外部 PR 自己的紅：程式不在本 repo
     LEGACY = "legacy"
 
 
@@ -71,6 +73,7 @@ class RunFact:
     created_at: datetime
     updated_at: datetime
     url: str = ""
+    head_repo: str = ""         # 來源不是本 repo 時的 repo 全名（fork 的 PR）；本 repo 或不知道＝空
 
 
 @dataclass(frozen=True)
@@ -78,8 +81,9 @@ class FixProof:
     sha: str
     run_id: int
     jobs: tuple[str, ...]
-    #: 憑什麼算修好：proven（原測試跑過且綠）｜declared:<提交>｜touched:<檔>（抽不到測試名的紅）｜
-    #: no-code（沒機器、取消等，沒有程式可修）｜unproven（滿 30 天的才收，守衛不採計）
+    #: 憑什麼算修好：proven（原測試逐支列名通過）｜declared:<提交>｜touched:<檔>（抽不到測試名的紅）
+    #: ｜no-code（沒機器、取消等，沒有程式可修）｜unproven（滿 30 天的才收，守衛不採計）｜空＝舊程式
+    #: 標的，沒有證明，由 `takeover` 排進重查
     tests: str = ""
 
 
@@ -101,7 +105,9 @@ class Evidence:
     branch_tip: bool = False
     on_main: bool = False       # 已查明紅提交在 main 上（不再查 never_landed）
     never_landed: bool = False  # 紅提交從未進 main 且分支／PR 已收掉
-    fix_gap: str = ""           # 同 job 之後綠過、卻不算修好：缺什麼
+    fix_gap: str = ""           # 之後 main 綠過、卻不算修好：缺什麼
+    gap_kind: str = ""          # 上面那句是哪一種（`proof.Proof.kind`；`exits` 依它給出路）
+    gap_run: int = 0            # 上面那句說的是哪一支綠 run
     seen_green: str = ""        # 修復證明已查到哪一支 main 綠（完成時刻）
     rerun_errors: int = 0       # 這個 attempt 上重跑／改道被 GitHub 拒絕的次數
     last_error: str = ""        # 最近一次被拒的原文（截短）
@@ -113,6 +119,7 @@ class Evidence:
     recurred: bool = False      # 根治判定後復發
     repeated: bool = False      # 同成因在 2 支以上從未進 main 的提交上出現
     legacy_guard: bool = False  # 舊版守護／接力的紅：重跑會復活舊機制
+    reopened: bool = False      # 舊程式標的終態，守衛接手時重開（期限見 `takeover.deadline`）
 
 
 @dataclass(frozen=True)
@@ -163,7 +170,9 @@ class Board:
     resolved: list[dict] = field(default_factory=list)   # {id, attempt, how: green|deleted, at}
     signals: list[dict] = field(default_factory=list)    # {key, run, at}
     started_at: str = ""       # 看板首次上線的時刻（重建時取固定 Issue 的建立時刻；空＝不知道）
-    rebuilt_at: str = ""       # 看板分支不見後重建的時刻（期限自此重算）
+    rebuilt_at: str = ""       # 看板分支不見後重建的時刻（只是紀錄：期限不從這裡起算）
+    guarded_at: str = ""       # 守衛版程式首次寫這份看板的時刻（空＝還是舊程式寫的）
+    verdicts: list[dict] = field(default_factory=list)   # 根治判定（`verdicts`；Issue 只是顯示）
     quiet_flaky: int = 0       # 窗內沒再犯、Issue 仍開的偶發群數
     total: int = 0             # 這份清單時 GitHub 的 run 總數
     full_at: str = ""          # 最近一次全量讀清單的時刻
@@ -176,6 +185,11 @@ class Board:
     missed_why: str = ""
     hidden_seen: list[str] = field(default_factory=list)   # 已看過 job 層的綠 run（`id.attempt`）
     hidden_pending: int = 0    # 還沒看過 job 層的綠 run 支數（>0＝不知道有沒有藏著的紅）
+
+
+def outside(fact: RunFact) -> bool:
+    """外部 PR（來源 repo 不是本 repo）的 run：程式不在我們手上，不擋 main，只列名。"""
+    return bool(fact.head_repo) and fact.event.startswith("pull_request")
 
 
 def as_listed(fact: RunFact) -> RunFact:

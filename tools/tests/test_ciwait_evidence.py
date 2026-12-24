@@ -39,7 +39,9 @@ def fact(rid=1, conclusion="failure", *, wf="ci", sha=RED, att=1, age=1.0, event
                    created_at=made, updated_at=made + timedelta(minutes=30))
 
 
-def job(jid, name="unit", conclusion="failure", steps=(("test", "failure"),), **extra):
+def job(jid, name="unit", conclusion="failure", steps=None, **extra):
+    if steps is None:
+        steps = (("test", "success" if conclusion == "success" else "failure"),)
     return {"id": jid, "name": name, "conclusion": conclusion, "status": "completed",
             "runner_name": "r1",
             "steps": [{"name": n, "conclusion": c} for n, c in steps], **extra}

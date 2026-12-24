@@ -15,9 +15,7 @@ WHY：各步的判準各住各的模組，本檔只管順序與三條界線：
 
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -34,6 +32,7 @@ from . import (
     population,
     quota,
     settle,
+    takeover,
 )
 from .ghio import Runner, parse_ts, transient
 from .model import (
@@ -45,6 +44,7 @@ from .model import (
     ReadError,
     RunFact,
     State,
+    Trust,
 )
 from .quota import Meter
 
@@ -66,13 +66,17 @@ def _evidence_limit(meter: Meter, budget: int, reserve: int) -> int:
     return min(budget, meter.calls + max(0, (remaining or 0) - reserve))
 
 
-def _wants_evidence(fact: RunFact, old: Item | None, runs: list[RunFact]) -> int | None:
-    """取證順位（小者先）：0 整筆重取｜1 只重查修復證明（有還沒比過的 main 綠）；None＝不用。"""
+def _wants_evidence(fact: RunFact, old: Item | None, runs: list[RunFact],
+                    now: datetime) -> int | None:
+    """取證順位（小者先）：0 整筆重取｜1 只重查修復證明（有還沒比過的 main 綠，或舊程式標的「已修
+    好」沒有證明）；None＝不用。"""
     if fact.status != "completed":
         return None
     if (old is None or not old.evidence.collected or old.run.attempt != fact.attempt
             or old.evidence.attempt not in (0, fact.attempt)):
         return 0
+    if takeover.unproven_fix(old, now):
+        return 1
     if old.state in TERMINAL or old.evidence.fix:
         return None
     return 1 if evidence.proof_pending(fact, runs, old.evidence) else None
@@ -88,7 +92,7 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
     todo = []
     for fact in facts:
         old = prior.get(fact.id)
-        rank = _wants_evidence(fact, old, runs)
+        rank = _wants_evidence(fact, old, runs, now)
         if rank == 1 and held_below and fact.created_at < held_below:
             continue
         if rank is not None:
@@ -118,40 +122,6 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
             checkpoint(got)
     return got, failed
 
-def _judge(fact: RunFact, ev: Evidence, old: Item | None, now: datetime, backlog: bool,
-           why: str = "") -> Item:
-    stale = fact.status == "completed" and ev.attempt not in (0, fact.attempt)
-    if stale:  # 舊 attempt 的證據不得拿來開群或派修
-        ev = Evidence(attempt=ev.attempt, recurred=ev.recurred)
-    item = decide.decide(fact, ev, Policy(), old, now)
-    if (old is None and backlog) or ev.legacy_guard:
-        item = replace(item, backlog=True)
-    if why and not ev.collected:
-        item = replace(item, reason=f"取證失敗：{why}")
-    if stale and item.state not in TERMINAL:
-        item = replace(item, reason=f"證據待更新（{item.reason}）")
-    return item
-
-
-def _resolved(old: Board, runs: list[RunFact], now: datetime, still: set[int]) -> list[dict]:
-    """離開母體者：轉綠記 `green`；清單上已不存在記 `deleted`。`still`＝run 綠但仍有 job 紅的。"""
-    live = {r.id: r for r in runs}
-    out = list(old.resolved)
-    known = {(r["id"], r["how"]) for r in out}
-    for item in old.items:
-        fact = live.get(item.run.id)
-        if fact is None:
-            how, attempt = "deleted", item.run.attempt
-        elif (fact.status == "completed" and fact.conclusion == "success"
-              and fact.id not in still):
-            how, attempt = "green", fact.attempt
-        else:
-            continue
-        if (item.run.id, how) not in known:
-            out.append({"id": item.run.id, "attempt": attempt, "how": how, "at": now.isoformat(),
-                        "conclusion": item.run.conclusion, "sha": item.run.sha})
-    return out
-
 
 def _write_back(items: list[Item], opened: dict[str, tuple[int, str]], now: datetime,
                 before: list[Item]) -> list[Item]:
@@ -169,32 +139,22 @@ def _write_back(items: list[Item], opened: dict[str, tuple[int, str]], now: date
     return out
 
 
-def _born(run: Runner) -> str | None:
-    """看板分支不存在時：固定 Issue 還在＝重建，回它的建立時刻（讀不到回空字串）；None＝首次。"""
-    try:
-        rc, out, _err = run(["gh", "issue", "list", "--label", board.LABEL, "--state", "all",
-                             "--limit", "50", "--json", "number,title,createdAt"])
-        mine = [str(r.get("createdAt") or "") for r in json.loads(out)
-                if r.get("title") == board.TITLE] if rc == 0 else [""]
-        return min(mine, default=None)
-    except (ReadError, OSError, subprocess.SubprocessError, ValueError, AttributeError):
-        return ""
-
-
 def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             say: Callable[[str], None], *, dry_run: bool = True,
             deadline: float | None = None) -> tuple[Board, list[RunFact]]:
     """母體＋取證＋判定（除取證途中的看板存檔外不寫任何東西）。不可信 ⇒ 回上一份清單加
     `trust`。"""
-    prior = {i.run.id: i for i in old.items} if old else {}
+    prior = {i.run.id: takeover.reopen(i, now, rechecked=False) for i in old.items} if old else {}
 
     age = listing.age_of(old.proof_at, now) if old else None
-    recent = age is not None and age < listing.OLDER_EVERY
+    recent = age is not None and age < (
+        takeover.RECHECK_EVERY if any(takeover.unproven_fix(i, now) for i in prior.values())
+        else listing.OLDER_EVERY)
 
     def older(seen: list[RunFact], floor: datetime) -> bool:
         """比最近幾頁更舊的 run 要比修復證明：它的綠可能在清單外 ⇒ 改全量。這一小時內比過一輪
         （`recent`）就不為它讀；整筆重取者照舊全量。"""
-        ranks = [_wants_evidence(f, prior.get(f.id), seen)
+        ranks = [_wants_evidence(f, prior.get(f.id), seen, now)
                  for f in population.nongreen(seen) if f.created_at < floor]
         return any(r == 0 or (r == 1 and not recent) for r in ranks)
 
@@ -206,12 +166,17 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         proof_at = full_at
     #: 上一版是「從沒成功讀到清單」的空看板＝這趟仍是首次匯入（或重建）
     blank = old is not None and not old.items and not old.trust.ok
-    born = _born(meter) if old is None else old.started_at
+    try:  # 上線時刻只認固定 Issue：刪掉看板分支重建也不變
+        born = old.started_at if old and old.started_at else board.born(meter)
+    except ReadError as exc:
+        born = ""
+        if old is None:  # 不知道是首次還是重建，也不知道期限從哪裡算：這趟不寫
+            trust = Trust(ok=False, reason=f"固定 Issue 讀不到：{' '.join(str(exc).split())[:200]}")
     rebuilt = (old is None and born is not None) or (blank and bool(old.rebuilt_at))
     started_at = now.isoformat(timespec="seconds") if born is None else born
     rebuilt_at = now.isoformat(timespec="seconds") if rebuilt else (old.rebuilt_at if old else "")
     if old is None and rebuilt:
-        say(f"看板分支不見了，重建於 {rebuilt_at}（期限自此重算）")
+        say(f"看板分支不見了，重建於 {rebuilt_at}（期限照上線時刻與 run 建立時刻算，不重來）")
     if meter.hold:
         say(f"清單不可信：{meter.hold}；不更新看板（若真的刪了紀錄，刪 {board.BRANCH} 分支重建）")
     if not trust.ok:
@@ -225,7 +190,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
                        started_at=started_at), []
     #: 首趟（沒有看板，或之前只寫過不可信的空看板）匯入的紅，除了「目前仍紅」者都是歷史積壓。
     first = not rebuilt_at and (old is None or blank)
-    stale = now - timedelta(days=Policy().rerun_window_days)
+    guarded_at = (old.guarded_at if old else "") or now.isoformat(timespec="seconds")
     facts = population.nongreen(runs)
     facts += [r for r in runs if r.status != "completed" and r.id in prior]
     in_flight = [r.id for r in runs if r.status != "completed" and r.id not in prior
@@ -241,15 +206,17 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     def build(got: dict[int, Evidence], failed: dict[int, str], sig: list[dict]) -> Board:
         items = []
         for fact in facts:
-            known = prior.get(fact.id)
+            known, backlog = prior.get(fact.id), first and not still_red(fact)
+            if known is None and rebuilt:  # 目前仍紅的照新紅派修
+                known = takeover.seed(fact, started_at, takeover.is_history(
+                    fact, started_at, now, still_red=still_red(fact)))
             ev = got.get(fact.id) or (known.evidence if known else Evidence())
-            # 目前仍紅的照新紅派修；重建時另外超過重跑窗的一律算歷史
-            backlog = ((first and not still_red(fact))
-                       or (rebuilt and (not still_red(fact) or fact.created_at < stale)))
-            items.append(_judge(fact, ev, known, now, backlog, failed.get(fact.id, "")))
+            items.append(settle.judge(fact, ev, known, now, backlog, failed.get(fact.id, ""),
+                                      rechecked=fact.id in got))
         return Board(generated_at=now, trust=trust, items=items, in_flight=in_flight,
                      resolved=resolved, signals=sig, rebuilt_at=rebuilt_at,
-                     started_at=started_at,
+                     started_at=started_at, guarded_at=guarded_at,
+                     verdicts=list(old.verdicts) if old else [],
                      quiet_flaky=old.quiet_flaky if old else 0, total=total, full_at=full_at,
                      proof_at=proof_at, hidden_seen=looked, hidden_pending=unlooked)
 
@@ -265,7 +232,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         finally:
             meter.limit, meter.deadline = saved_limit, saved_deadline
 
-    pending = sum(1 for f in facts if _wants_evidence(f, prior.get(f.id), runs) == 0)
+    pending = sum(1 for f in facts if _wants_evidence(f, prior.get(f.id), runs, now) == 0)
     reserve = quota.write_reserve(
         groups=pending, reruns=len({f.workflow for f in facts
                                     if decide.rerunnable(f, Policy(), now)}))
@@ -274,7 +241,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     tip = listing.tip_jobs(old, runs, meter)
     masked, looked, unlooked = hidden.scan(runs, prior, old.hidden_seen if old else [], meter, now)
     facts += masked
-    resolved = _resolved(old, runs, now, {f.id for f in masked}) if old else []
+    resolved = settle.resolved(old, runs, now, {f.id for f in masked}) if old else []
     meter.exhausted = False
     meter.deadline = deadline  # 牆鐘只管取證；母體與對帳一定讀完
     meter.limit = limit - min(SIGNAL_RESERVE, max(0, limit - meter.calls) // 5)
@@ -340,11 +307,12 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
     settle.settled_on_main(state.items, runs, meter, now)
     try:
         before = list(state.items)
-        opened = actuate.sync_groups(state.items, run=meter, dry_run=dry_run, problems=problems)
+        opened = actuate.sync_groups(state.items, run=meter, dry_run=dry_run, problems=problems,
+                                     rows=state.verdicts, online=parse_ts(state.guarded_at))
         state.items = _write_back(state.items, opened, now, before)
         quiet: list[int] = []
         actuate.sync_signals(state.signals, run=meter, dry_run=dry_run, now=now, quiet=quiet,
-                             problems=problems)
+                             problems=problems, rows=state.verdicts)
         state.quiet_flaky = len(quiet)
     except ReadError as exc:
         say(f"缺陷群同步失敗：{exc}")

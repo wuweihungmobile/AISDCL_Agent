@@ -19,7 +19,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import actuate, gate, population, repair, repairfix, stopgate
+from . import actuate, gate, population, repair, repairfix, stopgate, verdicts
 from . import board as board_mod
 from .backlog import (  # noqa: F401 — SCOPE／source_of 是本模組對外座標
     BY,
@@ -142,7 +142,7 @@ def check(run: Runner, now: datetime,
             seen["blocked"] = board_mod.blocked_issues(run)
         except ReadError as exc:  # 讀不到保留上一份清單（write_cache 只覆寫有給的鍵）
             print(f"BLOCKED 標籤讀不到：{exc}", file=sys.stderr)
-        board = board_mod.apply_blocked(board, list(seen.get("blocked") or []))
+        board = board_mod.apply_blocked(verdicts.apply(board), list(seen.get("blocked") or []))
         seen |= {"summary": board_mod.summary_line(board, now),
                  "generated_at": board.generated_at.isoformat()}
     got = gate.evaluate("stop", run=run, now=now, loaded=board)
@@ -170,7 +170,7 @@ def board_line(run: Runner, now: datetime) -> tuple[int, str]:
         state = board_mod.load(run)
         if state is None:
             raise ReadError("看板不存在")
-        state = board_mod.apply_blocked(state, board_mod.blocked_issues(run))
+        state = board_mod.apply_blocked(verdicts.apply(state), board_mod.blocked_issues(run))
     except ReadError as exc:
         return 3, f"CI_BOARD=unknown reason=看板讀不到：{' '.join(str(exc).split())}"
     line = board_mod.summary_line(state, now)
@@ -197,7 +197,7 @@ def group_status(issue: int, *, run: Runner, now: datetime) -> tuple[int, str]:
         return out(3, "unknown", " reason=沒有可信的看板")
     if age := _stale_hours(state, now):
         return out(3, "unknown", f" reason=看板過期 {age:.1f} 小時")
-    live = [i.run.id for i in state.items
+    live = [i.run.id for i in verdicts.apply(state).items
             if i.evidence.issue == issue and i.state not in TERMINAL]
     if live:
         return out(1, "open", f" runs={len(live)}")
@@ -331,6 +331,7 @@ def dispatch(board: Board, *, root: Path, run: Runner, now: datetime,
     if not board.trust.ok:
         raise ReadError(f"看板不可信，不派修：{board.trust.reason}")
     errors: list[str] = []
+    board = verdicts.apply(board)  # 剛判過根治的群不再派人修
     opened, live = _sync_backlog(board, root, run, now, errors)
     if deps is None:
         deps = repair.default_deps(root)

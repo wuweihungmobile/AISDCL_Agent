@@ -22,7 +22,7 @@ spawn/pickle 的坑。
 彙總協定：每個模組各自的 subprocess 印一行 JSON 到 stdout：
     {"testsRun": int,
      "skipped"/"errors"/"failures": [[test_id, reason_或_tb, is_fixture], ...],
-     "unexpectedSuccesses": [test_id, ...]}
+     "unexpectedSuccesses": [test_id, ...], "passed": [test_id, ...]}
 parent 用**自己**discovery 階段（尚未 `run()` 過）的 suite 建 `id -> TestCase` 字典，
 把非 fixture 條目重建成 `(真 TestCase 實例, reason/tb)`（天然滿足
 `isinstance(test, TestCase)` 與 `test.id()`）；fixture 條目建一個非 `TestCase`、帶
@@ -218,6 +218,30 @@ def merge_results(
     return merged
 
 
+def report_passed(names: list[str]) -> None:
+    """CI 上逐支印出通過的測試：非綠守衛只認「原失敗測試在綠 run 有列名且通過」（APD §21.12 十一；
+    格式的判準住 `failure_patterns.named_results`）。本機不印，免得淹掉輸出。"""
+    if names and os.environ.get("GITHUB_ACTIONS") == "true":
+        print("\n".join(f"PASSED {name}" for name in names), flush=True)
+
+
+class NamedResult(unittest.TextTestResult):
+    """另記真的通過的測試：略過、預期失敗、意外通過、任一 subTest 失敗或略過都不會走到
+    `addSuccess`。"""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.passed: list[str] = []
+
+    def addSuccess(self, test: unittest.TestCase) -> None:  # noqa: N802 — stdlib 介面名
+        super().addSuccess(test)
+        self.passed.append(test.id())
+
+    def stopTestRun(self) -> None:  # noqa: N802 — 序列模式在這裡印；worker 的 stdout 已導向 devnull
+        super().stopTestRun()
+        report_passed(self.passed)
+
+
 def _entries(bucket) -> list[list[object]]:
     out: list[list[object]] = []
     for test, reason_or_tb in bucket:
@@ -265,7 +289,8 @@ def _worker_main(start_dir: str, modules: list[str]) -> int:
     try:
         loader = unittest.TestLoader()
         suite = unittest.TestSuite(loader.loadTestsFromName(m) for m in modules)
-        result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+        result = unittest.TextTestRunner(
+            stream=io.StringIO(), verbosity=0, resultclass=NamedResult).run(suite)
     except BaseException as exc:  # noqa: BLE001 — worker 崩潰須完整回報，故意不窄化
         _emit({"shard_crashed": True, "modules": modules, "tb": repr(exc)})
         return 3
@@ -278,7 +303,7 @@ def _worker_main(start_dir: str, modules: list[str]) -> int:
         "skipped": _entries(result.skipped),
         "errors": _entries(result.errors),
         "failures": _entries(result.failures),
-        "unexpectedSuccesses": unexpected,
+        "unexpectedSuccesses": unexpected, "passed": result.passed,
     })
     return 0
 
@@ -652,6 +677,7 @@ def run_parallel(
                 crashes.append((module, rc, stdout, stderr))
                 continue
             payloads.append(parsed)
+            report_passed(parsed.get("passed") or [])
         merged = merge_results(payloads, known_tests_by_id)
         merged.module_timings = module_timings
         merged.module_finish_times = module_finish_times

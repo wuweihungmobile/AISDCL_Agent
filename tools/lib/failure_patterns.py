@@ -1,35 +1,67 @@
-"""失敗測試名的擷取判準（單一家）：`autopilot/failure_evidence.py` 與 `ciwait/failures.py` 共用。
+"""失敗測試名與逐支測試結果的擷取判準（單一家）：`autopilot/failure_evidence.py`、`ciwait/failures.py`、
+`ciwait/proof.py` 共用。
 
 WHY：合入全套紅燈（clone 內的 `.last_failure_*.log`）與 CI 的 `gh run view --log-failed` 是**同一份
 runner 輸出**（`# run_root_unittests 失敗明細` 區塊的 `===== FAIL: <id> =====` 標頭，或 pytest 摘要
 `FAILED <nodeid>`）。兩邊各寫一份 regex，格式一改就會其中一邊靜默抽不到名字、任務書寫成
-`failed_tests=unknown`。regex 字面只准住本檔（TCS-Autopilot §9.0(b)、AC-CI-03f）。
+`failed_tests=unknown`。regex 字面只准住本檔（TCS-Autopilot §9.0(b)、AC-CI-03f）。紅的名字與綠的
+列名（`named_results`）寫法要相同才對得起來，所以也住這裡。
 """
 
 from __future__ import annotations
 
 import re
 
-UNITTEST_HEADER = re.compile(r"^===== (?:FAIL|ERROR|UNEXPECTED SUCCESS): (\S+) =====$")
-#: `FAILED (failures=1)`／`FAILED (errors=2)` 是 unittest 的總結行，不是測試名。
-PYTEST_SUMMARY = re.compile(r"^(?:FAILED|ERROR) (?!\()(\S+)")
+#: `===== FAIL: 模組.類別.方法 =====`；subTest 失敗時名字後面多一段 `(n=1)` 或 `[訊息]`，要去掉才認
+#: 得是哪一支。`setUpClass (模組.類別)` 這種 fixture 層條目不是測試名（沒有點），不收。
+UNITTEST_HEADER = re.compile(
+    r"^===== (?:FAIL|ERROR|UNEXPECTED SUCCESS): ([^\s()]*[.:][^\s()]*)(?: [\[(].*)? =====$")
+#: `FAILED (failures=1)`／`FAILED (errors=2)` 是 unittest 的總結行，不是測試名。參數化的中括號裡可有
+#: 空白，收到 ` - 訊息` 或行尾為止。
+PYTEST_SUMMARY = re.compile(r"^(?:FAILED|ERROR) (?!\()([^\s\[]+(?:\[.*?\](?= - |$))?)")
 #: Gradle（AgentConsole backend）：`<Class> > <method>() FAILED`。WHY：2026-12-17 63cb10b1 的
 #: agentconsole-ci 首跑紅於 `ResearchWatchSourceApiIT > AT_965_5_1_…() FAILED`，重跑轉綠；舊兩條
 #: regex 都抽不到它，偶發帳只能寫 unknown（OI-20261217-031；APD §21.14 ⑬）。
 #: `> Task :test FAILED` 以 `>` 起頭不命中。
 GRADLE_FAILED = re.compile(r"^([A-Za-z_][\w.$]*) > (.+?)(?:\(\))? FAILED$")
-#: 同一個格式的通過與略過（`build.gradle.kts` 的 `testLogging` 讓綠 run 也印）。
-GRADLE_DONE = re.compile(r"^([A-Za-z_][\w.$]*) > (.+?)(?:\(\))? (PASSED|SKIPPED)$")
+#: 逐支結果。pytest `-r…p` 摘要、xdist 的 `-v`，以及根層跑測工具在 CI 上印的
+#: `PASSED 模組.類別.方法`；`SKIPPED [2] 檔:行` 是分群行，不是名字。
+_WORD = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)"
+_WORD_FIRST = re.compile(rf"^(?:\[gw\d+\]\s+)?(?:\[\s*\d+%\]\s+)?{_WORD} (?!\[|\()(.+)$")
+#: 名字在前：pytest 單行程的 `-v`（`<nodeid> PASSED [ 5%]`）、`模組.類別.方法 PASSED`。
+_WORD_LAST = re.compile(
+    rf"^(\S+::.*?|[\w.]+\.\w+) {_WORD}(?: \(.*\))?(?:\s+\[\s*\d+%\])?$")
+#: unittest `-v`：`方法 (模組.類別.方法) ... ok`；`setUpClass (模組.類別) ... skipped 'x'` 記在類別
+#: 名下。
+_UNITTEST_LINE = re.compile(r"^\S+ \(([\w.]+)\)(?: .*)? \.\.\. (\w+)")
+#: 同一個 Gradle 格式的通過與略過（`build.gradle.kts` 的 `testLogging` 讓綠 run 也印）。
+_GRADLE_DONE = re.compile(r"^([A-Za-z_][\w.$]*) > (.+?)(?:\(\))? (PASSED|SKIPPED|FAILED)$")
+#: 根層跑測工具的 skip 清單：`- [已標籤 [ENV-DISABLED]] <名>`、`- [未標籤] setUpClass (<類別>)`。
+_CENSUS = re.compile(r"^- \[(?:已標籤 \[.*?\]|未標籤)\] (?:\w+ \()?([\w.]+)\)?$")
+_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
 
-def gradle_results(lines: list[str]) -> dict[str, str]:
-    """綠 log 的 Gradle 逐支結果：`<Class>.<method>` → `PASSED`／`SKIPPED`；名字寫法與
-    `extract_failed_tests` 相同，才對得起來。參數化測試一支 SKIPPED 就算 SKIPPED。"""
-    out: dict[str, str] = {}
+def named_results(lines: list[str]) -> dict[str, set[str]]:
+    """log 裡逐支列名的測試 → 出現過的結果（`PASSED`、`SKIPPED`、`XFAIL`、`FAILED`…）。名字寫法與
+    `extract_failed_tests` 相同；沒有列名的不在裡面，由呼叫端當成看不出來。"""
+    out: dict[str, set[str]] = {}
     for raw in lines:
-        if hit := GRADLE_DONE.match(raw.strip()):
-            name = f"{hit.group(1)}.{hit.group(2)}"
-            out[name] = "SKIPPED" if "SKIPPED" in (hit.group(3), out.get(name)) else "PASSED"
+        line = _COLOR.sub("", raw).strip()
+        if hit := _WORD_FIRST.match(line):
+            word, name = hit.groups()
+            if word != "PASSED":  # 後面接 ` - 理由`；通過的整行都是名字（參數裡可有 ` - `）
+                name = re.match(r"[^\s\[]+(?:\[.*?\](?= - |$))?", name).group(0)
+        elif hit := _WORD_LAST.match(line):
+            name, word = hit.groups()
+        elif hit := _GRADLE_DONE.match(line):
+            name, word = f"{hit.group(1)}.{hit.group(2)}", hit.group(3)
+        elif hit := _UNITTEST_LINE.match(line):
+            name, word = hit.group(1), "PASSED" if hit.group(2) == "ok" else hit.group(2).upper()
+        elif hit := _CENSUS.match(line):
+            name, word = hit.group(1), "SKIPPED"
+        else:
+            continue
+        out.setdefault(name, set()).add(word)
     return out
 
 

@@ -137,6 +137,8 @@ class TestIncremental(unittest.TestCase):
     def big(self, *extra):
         greens = [row(1000 + n, "success", age_h=n / 10) for n in range(350)]
         hub = Metered(*greens, *extra)
+        hub.log = "FAILED tools/t.py::test_x - x\n##[error]boom\n"
+        hub.green_log = "PASSED tools/t.py::test_x\n"
         rc, lines = go(hub)
         self.assertEqual(rc, 0, lines)
         hub.calls.clear()

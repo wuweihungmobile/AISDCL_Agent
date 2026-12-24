@@ -2,8 +2,9 @@
 
 WHY 獨立一檔：處置（`actuate`）管「重跑誰」，本檔管「成因群在 GitHub 上長什麼樣」。界線：
 - 缺陷群以內文第一行的隱藏標記認人；Issue 清單讀不到或可能截斷 ⇒ 不建立任何東西。
-- `rooted` 要有紀錄（內文第二行：修復提交＋判定時刻）才有效；只蓋「判定前建立且不含該提交」的紅，
-  之後的新紅一律是復發：撤掉判定、重開 Issue。
+- `rooted` 以看板分支上程式寫的紀錄為準（`verdicts`），Issue 的標籤與內文第二行只是顯示；只蓋「判定
+  前建立且不含該提交」的紅，之後的新紅一律是復發：撤掉判定、重開 Issue。守衛接手前舊程式只寫在 Issue
+  上的判定，用它記下的修復提交重驗一次，過了才寫進看板，不過就撤掉。
 - 開／重開／關 Issue 被拒不得無聲：記進 `problems`（下一趟補做）。
 """
 
@@ -16,7 +17,7 @@ import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from . import board
+from . import board, verdicts
 from .evidence import SIGNAL_DAYS
 from .ghio import Runner, gh_read, gh_write, parse_ts
 from .model import ONLY_ROOTED, TERMINAL, Item, ReadError, State
@@ -144,7 +145,7 @@ def _set_body(number: int, body: str, run: Runner, problems: list[str] | None) -
 
 
 def _revoke(issue: dict, why: str, run: Runner, problems: list[str] | None) -> None:
-    """撤掉 `rooted`：標籤、紀錄、留言。"""
+    """撤掉 `rooted` 的顯示：標籤、內文紀錄、留言（看板上的紀錄由呼叫端撤）。"""
     number = issue["number"]
     _write(["gh", "issue", "edit", str(number), "--remove-label", VERDICT_PREFIX + "rooted"],
            f"#{number} 撤判定", run, problems)
@@ -168,10 +169,10 @@ def _against(item: Item, fix: str, at: datetime, run: Runner) -> tuple[bool, boo
     return status in ("behind", "diverged"), False
 
 
-def _apply_rooted(items: list[Item], live: list[int], record: tuple[str, datetime, str],
+def _apply_rooted(items: list[Item], live: list[int], record: verdicts.Verdict,
                   run: Runner) -> bool:
     """把 `rooted` 紀錄套到未終態成員（就地更新證據）；回「有復發」。"""
-    fix, at, proof = record
+    fix, at, proof = record.fix, record.at, record.proof
     stamp = at.isoformat()
     marks: dict[int, tuple[bool, bool]] = {}
     for n in live:
@@ -189,11 +190,31 @@ def _apply_rooted(items: list[Item], live: list[int], record: tuple[str, datetim
     return again
 
 
+def _adopt(issue: dict, members: list[Item], rows: list[dict], online: datetime | None,
+           run: Runner) -> tuple[verdicts.Verdict | None, str]:
+    """守衛接手前，舊程式只寫在 Issue 上的判定：重驗一次。回 `(寫進看板的判定, 該撤掉的原因)`；兩者
+    皆空＝沒有這種判定，或這趟讀不到（下趟再驗）。接手後才出現在 Issue 上的紀錄不是程式寫的，不看。
+    """
+    claim = rooted_record(issue.get("body"))
+    if claim is None or online is None or claim[1] >= online or not members:
+        return None, ""
+    try:
+        why, sha, proof = fix_problem(claim[0], members, run)
+    except ReadError:
+        return None, ""
+    if why:
+        return None, f"舊判定沒有測試證據，重驗不過：{why[:300]}"
+    verdicts.put(rows, issue["number"], sha, claim[1].isoformat(), proof,
+                 (m.run.id for m in members))
+    return verdicts.find(rows, issue["number"]), ""
+
+
 def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
                 run: Runner, now: datetime | None = None) -> tuple[int, str]:
-    """歷史缺陷群的人工判定：掛 `verdict:` 標籤並留證明。`members`＝看板上該群未終態成員。
-    `rooted` 另在內文記下修復提交、判定時刻與測試證據。`bypassed`／`open` 只是紀錄，**不是非綠的
-    合理理由**（`gate` 照擋）。rc 0 已寫｜1 拒絕（沒寫）｜3 讀寫失敗。"""
+    """歷史缺陷群的人工判定。`members`＝看板上該群未終態成員。`rooted` 驗過後先寫進看板（修復提交、
+    判定時刻、測試證據、驗過哪幾支），守衛下一次讀看板就認得；Issue 的標籤、內文、留言是顯示。
+    `bypassed`／`open` 只是標籤，**不是非綠的合理理由**（`gate` 照擋），並撤掉先前的 `rooted`。
+    rc 0 已寫｜1 拒絕（沒寫）｜3 讀寫失敗。"""
     def out(rc: int, word: str) -> tuple[int, str]:
         return rc, f"CI_VERDICT={word} issue={issue} verdict={board.safe_text(verdict, 20)}"
 
@@ -215,6 +236,13 @@ def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
                 return out(1, f"refused reason={why}")
             stamp = (now or datetime.now(UTC)).isoformat(timespec="seconds")
             record = f"<!-- ci-rooted:{sha} {stamp} {tests} -->"
+            why = verdicts.write(run, lambda rows: verdicts.put(
+                rows, issue, sha, stamp, tests, (m.run.id for m in members)))
+        else:
+            why = verdicts.write(run, lambda rows: verdicts.drop(rows, issue))
+            why = "" if why == verdicts.OLD_BOARD else why  # 舊看板上本來就沒有判定可撤
+        if why:
+            return out(1 if why == verdicts.OLD_BOARD else 3, f"refused reason={why}")
     except (ReadError, OSError, subprocess.SubprocessError, ValueError, KeyError,
             TypeError, AttributeError) as exc:
         return out(3, f"failed reason={' '.join(str(exc).split())[:160]}")
@@ -239,11 +267,13 @@ def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
 
 
 def sync_groups(items: list[Item], *, run: Runner, dry_run: bool,
-                problems: list[str] | None = None) -> dict[str, tuple[int, str]]:
-    """一群一張 Issue：缺者建立、人手關掉而成員未終態者重開；成員全終態時，有修復證明或判定
-    `rooted` 者關閉，含 `never_landed` 成員者留言說明後關閉（偶發群除外）。回
-    `{群鍵: (編號, 判定)}`；`rooted` 的蓋得到／復發記在 `items`（就地更新）。"""
-    issues = _issues(run)
+                problems: list[str] | None = None, rows: list[dict] | None = None,
+                online: datetime | None = None) -> dict[str, tuple[int, str]]:
+    """一群一張 Issue：缺者建立、人手關掉而成員未終態者重開；成員全終態時，有修復證明或判定 `rooted`
+    者關閉，含 `never_landed` 成員者留言說明後關閉（偶發群除外）。回 `{群鍵: (編號, 判定)}`；
+    `rooted` 的蓋得到／復發記在 `items`（就地更新）。`rows`＝看板上的判定紀錄（就地增刪）；`online`
+    ＝守衛接手這份看板的時刻。"""
+    issues, rows = _issues(run), [] if rows is None else rows
     groups: dict[str, list[int]] = {}
     for index, item in enumerate(items):
         if item.evidence.group:
@@ -262,18 +292,19 @@ def sync_groups(items: list[Item], *, run: Runner, dry_run: bool,
                 opened += 1
                 out[key] = (number, "")
             continue
-        verdict = _verdict(issue)
-        if verdict == "rooted":
-            record = rooted_record(issue.get("body"))
-            live_spots = [n for n in spots if items[n].state not in TERMINAL
-                          and items[n].run.status == "completed"]
-            if record is None:
-                verdict = ""
-            elif _apply_rooted(items, live_spots, record, run):
-                verdict = ""
-                if not dry_run:
-                    _revoke(issue, "判定之後又出現同一成因的紅", run, problems)
-            members = [items[n] for n in spots]
+        label, record = _verdict(issue), verdicts.find(rows, issue["number"])
+        live_spots = [n for n in spots if items[n].state not in TERMINAL
+                      and items[n].run.status == "completed"]
+        why = ""
+        if label == "rooted" and record is None:
+            record, why = _adopt(issue, [items[n] for n in live_spots], rows, online, run)
+        if record and _apply_rooted(items, live_spots, record, run):
+            record, why = None, "判定之後又出現同一成因的紅"
+            verdicts.drop(rows, issue["number"])
+        if why and not dry_run:
+            _revoke(issue, why, run, problems)
+        verdict = "rooted" if record else label if label != "rooted" else ""
+        members = [items[n] for n in spots]
         out[key] = (issue["number"], verdict)
         if dry_run:
             continue
@@ -302,8 +333,8 @@ _UNLANDED_NOTE = ("本群已無未終態成員：紅提交從未進 main，且�
 
 
 def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool, now: datetime,
-                 quiet: list[int] | None = None,
-                 problems: list[str] | None = None) -> dict[str, tuple[int, str]]:
+                 quiet: list[int] | None = None, problems: list[str] | None = None,
+                 rows: list[dict] | None = None) -> dict[str, tuple[int, str]]:
     """偶發信號同鍵 14 天內來自兩支不同 run ⇒ 立缺陷群（REQ-AP-CI-51）。關閉後又再犯即重開。
     就地在信號列記 `issue`／`open`：看板、派修與積壓由此看得到這種沒有非綠成員的群。
     `quiet` 收窗內一次都沒再犯、Issue 仍開著的偶發群編號（看板淡出時留一行）。"""
@@ -314,7 +345,7 @@ def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool, now: dateti
         if row.get("key") and at and at > cutoff:
             hits.setdefault(row["key"], {})[row["run"]] = at
     repeated = {key: seen for key, seen in hits.items() if len(seen) >= 2}
-    issues = _issues(run)
+    issues, rows = _issues(run), [] if rows is None else rows
     if quiet is not None:
         recent = {_digest(key) for key in hits}
         quiet += [i["number"] for mark, i in issues.items()
@@ -332,17 +363,15 @@ def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool, now: dateti
                     out[key] = (number, "")
                     _annotate(signals, key, number, True)
             continue
-        verdict = _verdict(issue)
+        verdict, record = _verdict(issue), verdicts.find(rows, issue["number"])
         closed_at = parse_ts(issue.get("closedAt"))
         again = bool(closed_at) and max(seen.values()) > closed_at
-        if verdict == "rooted":
-            record = rooted_record(issue.get("body"))
-            if record is None:
-                verdict = ""
-            elif max(seen.values()) > record[1]:
-                verdict, again = "", True
-                if not dry_run:
-                    _revoke(issue, "判定之後又偶發", run, problems)
+        if record and max(seen.values()) > record.at:
+            record, again = None, True
+            verdicts.drop(rows, issue["number"])
+            if not dry_run:
+                _revoke(issue, "判定之後又偶發", run, problems)
+        verdict = "rooted" if record else verdict if verdict != "rooted" else ""
         out[key] = (issue["number"], verdict)
         if not dry_run and again:
             number = issue["number"]

@@ -3838,7 +3838,10 @@ class ParallelShardRealSubprocessProtocolIntegrationTest(unittest.TestCase):
                 suite, self._tests_dir, module_counts,
             )
 
-        with mock.patch.object(parallel_shard, "worker_count", return_value=3):
+        said = io.StringIO()
+        with mock.patch.object(parallel_shard, "worker_count", return_value=3), \
+                mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), \
+                contextlib.redirect_stdout(said):
             thread = threading.Thread(target=_call, daemon=True)
             thread.start()
             thread.join(timeout=self._HARD_TIMEOUT_SECONDS)
@@ -3848,6 +3851,12 @@ class ParallelShardRealSubprocessProtocolIntegrationTest(unittest.TestCase):
             f"run_parallel() 逾時 {self._HARD_TIMEOUT_SECONDS}s 未返回——"
             "疑似 stderr backpressure 死鎖復發，真實子行程被 pipe buffer 卡死",
         )
+        # 非綠守衛只認逐支列名（APD §21.12 十一）：CI 上只有真的通過的才印
+        named = [ln.split(" ", 1)[1] for ln in said.getvalue().splitlines()
+                 if ln.startswith("PASSED ")]
+        self.assertEqual(sorted(n.split(".", 1)[1] for n in named), [
+            "LoudStderrTest.test_pass", "LoudStdoutStderrTest.test_pass",
+            "MixedResultsTest.test_a_sleep", "MixedResultsTest.test_b_pass"])
         self.assertIn("merged", result_holder, "run_parallel() 沒有正常回傳結果")
         merged = result_holder["merged"]
 

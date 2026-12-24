@@ -29,6 +29,7 @@ from lib.ciwait import (  # noqa: E402
     repair,
     settle,
     tick,
+    verdicts,
 )
 from lib.ciwait.model import ONLY_ROOTED, State  # noqa: E402
 
@@ -181,13 +182,18 @@ class TestRootedOnlyCoversOldReds(unittest.TestCase):
         hub = World(row(1, "success", age_h=1))
         go(hub)
         sig = [{"key": "w|job|t", "run": n, "at": at(-1).isoformat()} for n in (7, 8)]
+        rows = lambda: B.load(hub).verdicts  # noqa: E731
         actuate.sync_signals(sig, run=hub, dry_run=False, now=NOW)
         number = hub.defects()[0]["number"]
         rc, line = actuate.set_verdict(number, "rooted", "c" * 40, members=[], run=hub,
                                        now=at(1))
         self.assertEqual(rc, 0, line)
+        actuate.sync_signals(sig, run=hub, dry_run=False, now=at(2), rows=rows())
+        self.assertFalse(sig[-1]["open"], "判過根治、沒有再犯")
         sig.append({"key": "w|job|t", "run": 9, "at": at(5).isoformat()})
-        actuate.sync_signals(sig, run=hub, dry_run=False, now=at(6))
+        kept = rows()
+        actuate.sync_signals(sig, run=hub, dry_run=False, now=at(6), rows=kept)
+        self.assertEqual(kept, [], "看板上的判定一起撤掉")
         self.assertEqual(hub.defects()[0]["state"], "OPEN")
         self.assertNotIn("verdict:rooted", hub.defects()[0]["labels"])
         self.assertTrue(sig[-1]["open"])
@@ -854,8 +860,8 @@ class TestThirdReviewMutants(unittest.TestCase):
         hub.line = ["a" * 40, "c" * 40, "d" * 40]
         go(hub)
         members = list(items(hub).values())
-        again = groups._apply_rooted(  # noqa: SLF001
-            members, [0, 1], ("c" * 40, at(-2), "run:1/tests:1"), hub)
+        again = groups._apply_rooted(members, [0, 1], verdicts.Verdict(  # noqa: SLF001
+            "c" * 40, at(-2), "run:1/tests:1", frozenset({1})), hub)
         self.assertTrue(again)
         self.assertEqual([m.evidence.covered for m in members], [False, False])
 

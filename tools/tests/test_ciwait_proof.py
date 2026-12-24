@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import base64
+import contextlib
+import io
 import json
+import os
 import sys
 import unittest
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
+from unittest import mock
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
@@ -19,60 +23,91 @@ from test_ciwait_recheck import World, at, green  # noqa: E402
 from test_ciwait_tick import NOW as TICK_NOW  # noqa: E402
 from test_ciwait_tick import Hub, go, items, row  # noqa: E402
 
+from lib import parallel_shard  # noqa: E402
 from lib.ciwait import actuate, evidence, gate, local, proof  # noqa: E402
 from lib.ciwait.model import HIDDEN, State  # noqa: E402
-from lib.failure_patterns import extract_failed_tests  # noqa: E402
+from lib.failure_patterns import extract_failed_tests, named_results  # noqa: E402
 
 TESTS = "tools/" + "tests/"
 PATH, NAME = TESTS + "test_x.py", "test_x.T.test_one"
 SOURCE = ("class T:\n    def test_one(self):\n        pass\n\n"
           "    def test_two(self):\n        pass\n")
 MODULE_LOG = "[progress] 3/9 test_x rc=0 1.0s\n"
+#: 根層跑測工具在 CI 上逐支印通過的測試（`parallel_shard`）。
+NAMED_LOG = MODULE_LOG + f"PASSED {NAME}\n"
 
 
 class TestTheTestReallyRan(unittest.TestCase):
-    def ask(self, name=NAME, log=MODULE_LOG, now_source=SOURCE, path=PATH, same_job=True):
+    """S9 P1-3：綠 run 要逐支寫出原失敗測試通過；推論（模組綠、skip 清單沒有它）一律不收。"""
+    PYTEST, PYPATH = "tests/test_x.py::T::test_one[a]", "AutoClaude/tests/test_x.py"
+
+    def ask(self, name=NAME, log=NAMED_LOG, now_source=SOURCE, path=PATH):
         gh = Gh()
         gh.files = {(path, RED): SOURCE}
         if now_source is not None:
             gh.files[(path, FIX)] = now_source
         gh.logs[21] = log
-        return proof.check((name,), RED, FIX, [job(21, conclusion="success")], run=gh,
-                           same_job=same_job)
+        return proof.check((name,), RED, FIX, [job(21, conclusion="success")], run=gh)
 
     def test_the_log_names_it_as_passed(self):
-        for log in ("test_one (test_x.T.test_one) ... ok\n", "test_x.T.test_one PASSED\n"):
-            self.assertEqual(self.ask(log=log, now_source=None).word, proof.PROVEN)
+        for log in (NAMED_LOG, f"test_one ({NAME}) ... ok\n", f"{NAME} PASSED\n".replace(
+                NAME, self.PYTEST)):
+            name = self.PYTEST if "::" in log else NAME
+            self.assertEqual(self.ask(name, log, now_source=None).word, proof.PROVEN, log)
+        for line in (f"PASSED {self.PYTEST}", f"[gw1] [ 9%] PASSED {self.PYTEST}"):
+            self.assertEqual(self.ask(self.PYTEST, line + "\n").word, proof.PROVEN, line)
 
-    def test_the_module_finished_green_and_it_is_not_among_the_skips(self):
-        self.assertEqual(self.ask().word, proof.PROVEN)
-        self.assertEqual(self.ask(log="[progress] 3/9 test_x.T rc=0 1.0s\n").word, proof.PROVEN)
-        for log in ("[progress] 3/9 test_x rc=1 1.0s\n", "[progress] 3/9 test_xy rc=0 1.0s\n",
-                    "all good\n"):
-            self.assertEqual(self.ask(log=log).word, proof.UNPROVEN, log)
+    def test_a_unittest_that_did_not_pass_is_never_proof(self):
+        """預期失敗、整類或整個模組略過、模組層綠：job 都會綠。"""
+        for tail, word in (
+                ("", proof.UNPROVEN), ("OK (expected failures=1)\n", proof.UNPROVEN),
+                (f"test_one ({NAME}) ... expected failure\n", proof.SKIPPED),
+                (f"test_one ({NAME}) ... unexpected success\n", proof.SKIPPED),
+                (f"test_one ({NAME}) ... skipped 'x'\n", proof.SKIPPED),
+                ("setUpClass (test_x.T) ... skipped 'x'\n", proof.SKIPPED),
+                ("setUpModule (test_x) ... skipped 'x'\n", proof.SKIPPED),
+                ("   - [已標籤 [TOOL-ABSENCE]] setUpClass (test_x.T)\n", proof.SKIPPED),
+                (f"   - [未標籤] {NAME}\n", proof.SKIPPED),
+                (f"PASSED {NAME}_more\n", proof.UNPROVEN)):
+            self.assertEqual(self.ask(log=MODULE_LOG + tail).word, word, tail)
 
-    def test_a_deleted_or_skipped_test_is_not_a_fix(self):
-        gone = SOURCE.replace("test_one", "test_renamed")
-        self.assertEqual(self.ask(now_source=gone).word, proof.GONE)
-        self.assertEqual(self.ask(now_source=None).word, proof.GONE)
-        skipped = MODULE_LOG + "  - [已標籤 [ENV-DISABLED]] test_x.T.test_one\n"
-        self.assertEqual(self.ask(log=skipped).word, proof.SKIPPED)
-        other = MODULE_LOG + "  - [已標籤 [ENV-DISABLED]] test_x.T.test_one_more\n"
-        self.assertEqual(self.ask(log=other).word, proof.PROVEN, "名字只是開頭相同")
-
-    def test_pytest_needs_every_skip_accounted_for(self):
-        name = "tests/test_x.py::T::test_one[a]"
-        path = "AutoClaude/" + name.split("::")[0]
+    def test_a_pytest_that_did_not_pass_is_never_proof(self):
+        """xfail、`--deselect`、少跑一個檔、整檔略過：通過數照樣好看。"""
         for log, word in (
-                ("5 passed in 1.0s\n", proof.PROVEN),
-                ("SKIPPED [1] tests/test_x.py:5: no\n5 passed, 1 skipped in 1.0s\n", proof.PROVEN),
-                ("SKIPPED [1] tests/test_x.py:2: no\n5 passed, 1 skipped in 1.0s\n",
-                 proof.SKIPPED),
-                ("5 passed, 1 skipped in 1.0s\n", proof.UNPROVEN),
-                ("", proof.UNPROVEN)):
-            self.assertEqual(self.ask(name, log, path=path).word, word, log)
-        self.assertEqual(self.ask(name, "5 passed in 1.0s\n", path=path, same_job=False).word,
-                         proof.UNPROVEN, "別的 job 的通過數證明不了它有收這支")
+                ("10 passed in 1.0s\n", proof.UNPROVEN),
+                ("10 passed, 1 xfailed in 1.0s\n", proof.UNPROVEN),
+                ("10 passed, 1 deselected in 1.0s\n", proof.UNPROVEN),
+                ("SKIPPED [1] tests/test_x.py:5: no\n5 passed, 1 skipped in 1.0s\n",
+                 proof.UNPROVEN),
+                (f"XFAIL {self.PYTEST} - why\n", proof.SKIPPED),
+                (f"XPASS {self.PYTEST}\n", proof.SKIPPED),
+                (f"{self.PYTEST} SKIPPED (no) [ 5%]\n", proof.SKIPPED),
+                ("PASSED tests/test_x.py::T::test_one[ab]\n", proof.UNPROVEN)):
+            self.assertEqual(self.ask(self.PYTEST, log, path=self.PYPATH).word, word, log)
+
+    def test_one_bad_result_beats_any_pass(self):
+        for bad in (f"FAILED {NAME} - x\n", f"   - [未標籤] {NAME}\n"):
+            self.assertEqual(self.ask(log=NAMED_LOG + bad).word, proof.SKIPPED, bad)
+
+    def test_a_deleted_test_is_named_as_gone(self):
+        gone = SOURCE.replace("test_one", "test_renamed")
+        for source in (gone, None):
+            self.assertEqual(self.ask(log=MODULE_LOG, now_source=source).word, proof.GONE)
+
+    def test_a_module_that_could_not_load_is_proven_by_any_test_in_it(self):
+        """`_FailedTest`、`shard_crash` 是佔位名，綠 run 不會有它；看那個模組有沒有測試真的通過。"""
+        for name in ("unittest.loader._FailedTest.test_x", "shard_crash::test_x",
+                     "shard_crash::test_x.T"):
+            self.assertEqual(self.ask(name).word, proof.PROVEN, name)
+            self.assertNotEqual(self.ask(name, MODULE_LOG).word, proof.PROVEN, name)
+            self.assertNotEqual(self.ask(name, NAMED_LOG.replace("test_x.", "test_xy.")).word,
+                                proof.PROVEN, name)
+
+    def test_a_name_cut_at_a_space_needs_every_variant_green(self):
+        """舊程式把 `test_p[a b]` 記成 `test_p[a`：同開頭的每一支都要通過。"""
+        cut, both = "tests/t.py::test_p[a", "PASSED tests/t.py::test_p[a b]\n{} tests/t.py::test_p[a c]\n"
+        self.assertEqual(self.ask(cut, both.format("PASSED")).word, proof.PROVEN)
+        self.assertEqual(self.ask(cut, both.format("XFAIL")).word, proof.SKIPPED)
 
     def test_an_expired_log_or_unknown_tool_is_unproven_not_passed(self):
         self.assertEqual(self.ask(log=410).word, proof.UNPROVEN)
@@ -81,13 +116,17 @@ class TestTheTestReallyRan(unittest.TestCase):
         self.assertTrue(got.why)
         self.assertEqual(proof.check((), RED, FIX, [], run=Gh()).word, "")
 
-    def test_the_unittest_summary_line_is_not_a_test_name(self):
-        """S2 P2：`FAILED (failures=1)` 曾被當成測試名，不同缺陷併成一群。"""
+    def test_red_names_survive_subtests_and_parameters(self):
+        """S2 P2：總結行不是測試名；subTest、帶空白的參數要收得到完整的那一支。"""
         self.assertEqual(extract_failed_tests("FAILED (failures=1)\nFAILED (errors=2)\n"), [])
+        text = (f"===== FAIL: {NAME} (n=1) =====\n===== ERROR: {NAME} [why] (n=2) =====\n"
+                "===== ERROR: setUpClass (test_x.T) =====\n"
+                "FAILED tests/t.py::test_p[a b] - assert [1] == [2]\n")
+        self.assertEqual(extract_failed_tests(text), [NAME, "tests/t.py::test_p[a b]"])
 
 
 class TestFixProofNeedsTheTest(unittest.TestCase):
-    def fix(self, log=MODULE_LOG, source=SOURCE):
+    def fix(self, log=NAMED_LOG, source=SOURCE):
         gh = Gh()
         gh.jobs = {(1, 1): [job(11)], (2, 1): [job(21, conclusion="success")]}
         gh.logs = {11: LOG, 21: log}
@@ -99,8 +138,9 @@ class TestFixProofNeedsTheTest(unittest.TestCase):
     def test_deleting_or_skipping_the_test_does_not_close_the_red(self):
         self.assertEqual(self.fix().tests, proof.PROVEN)
         self.assertIsNone(self.fix(log="ok\n"), "看不出來＝證明不了，不算修好")
-        self.assertIsNone(self.fix(source="class T:\n    pass\n"))
-        self.assertIsNone(self.fix(log=MODULE_LOG + "skipped: test_x.T.test_one\n"))
+        self.assertIsNone(self.fix(log=MODULE_LOG), "模組綠、沒有逐支列名")
+        self.assertIsNone(self.fix(log=MODULE_LOG, source="class T:\n    pass\n"))
+        self.assertIsNone(self.fix(log=f"{MODULE_LOG}SKIPPED {NAME}\n"))
 
 
     def test_the_gap_is_kept_and_a_red_past_thirty_days_is_only_labelled(self):
@@ -162,6 +202,47 @@ class TestRedWithoutATestName(unittest.TestCase):
         self.assertEqual(evidence.collect(runs[0], runs, None, run=gh).fix.tests, "no-code")
 
 
+class TestTheRootRunnerListsWhatPassed(unittest.TestCase):
+    """根層跑測工具：只有真的通過的才列名（真子行程那條路在 `test_run_root_unittests`）。"""
+
+    def test_only_a_real_pass_is_listed_and_the_guard_can_read_it(self):
+        class T(unittest.TestCase):
+            def test_ok(self):
+                with self.subTest(n=1):
+                    self.assertTrue(True)
+
+            def test_part_skipped(self):
+                with self.subTest(n=1):
+                    self.skipTest("x")
+
+            @unittest.expectedFailure
+            def test_expected(self):
+                self.fail("還是壞的")
+
+            @unittest.skipIf(True, "x")
+            def test_skipped(self):
+                self.fail("沒跑")
+
+        class Whole(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls):
+                raise unittest.SkipTest("整類沒跑")
+
+            def test_never(self):
+                self.fail("沒跑")
+
+        load = unittest.defaultTestLoader.loadTestsFromTestCase
+        for where, want in (("true", [T("test_ok").id()]), ("", [])):
+            said = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": where}), \
+                    contextlib.redirect_stdout(said):
+                got = unittest.TextTestRunner(
+                    stream=io.StringIO(), resultclass=parallel_shard.NamedResult).run(
+                        unittest.TestSuite([load(T), load(Whole)]))
+            self.assertTrue(got.wasSuccessful(), "job 是綠的")
+            self.assertEqual(list(named_results(said.getvalue().splitlines())), want)
+
+
 class TestGradleNames(unittest.TestCase):
     """AgentConsole backend：綠 run 也逐支印結果（`build.gradle.kts` 的 `testLogging`）。"""
     NAME = "ResearchApiIT.AT_1_逾時會重試"
@@ -207,8 +288,7 @@ class TestCancelledByHandIsNotCapacity(unittest.TestCase):
 
 
 class Named(World):
-    """紅的 log 有測試名；`green_log` 是綠 run 的 log。"""
-    green_log = "nothing\n"
+    """紅的 log 有測試名；`green_log` 是綠 run 的 log（沒給就是什麼測試都沒列）。"""
     touched: tuple = ()
 
     def _rest(self, argv):
@@ -216,7 +296,7 @@ class Named(World):
         if path.endswith("/logs"):
             rid = int(path.split("/jobs/")[1].split("/")[0]) // 10
             red = next(r for r in self.rows if r["id"] == rid)["conclusion"] != "success"
-            return 0, LOG if red else self.green_log, ""
+            return 0, LOG if red else self.green_log or "nothing\n", ""
         if f"/contents/{TESTS}" in path:
             return 0, json.dumps({"content": base64.b64encode(SOURCE.encode()).decode()}), ""
         rc, out, err = super()._rest(argv)
@@ -246,7 +326,7 @@ class TestRootedNeedsTheTest(unittest.TestCase):
             self.assertIn(word, line)
 
     def test_proof_is_recorded_and_reaches_the_board(self):
-        hub, (rc, line) = self.say("c" * 40, green_log=MODULE_LOG)
+        hub, (rc, line) = self.say("c" * 40, green_log=NAMED_LOG)
         self.assertEqual(rc, 0, line)
         self.assertIn(" run:50/tests:1 -->", hub.defects()[0]["body"].splitlines()[1])
         hub.rows = hub.rows[:1]
@@ -255,14 +335,14 @@ class TestRootedNeedsTheTest(unittest.TestCase):
 
     def test_the_ways_out(self):
         """證明不了的出路：指另一支看得到的綠 run、指替代測試。"""
-        _hub, (rc, line) = self.say("c" * 40 + " run=50", green_log=f"{NAME} PASSED\n")
+        _hub, (rc, line) = self.say("c" * 40 + " run=50", green_log=NAMED_LOG)
         self.assertEqual(rc, 0, line)
         _hub, (rc, line) = self.say("c" * 40 + " run=1")
         self.assertIn("run 1 不是", line)
         swap = "c" * 40 + " test=test_y.T.test_new"
         self.assertIn("不在修復提交", self.say(swap, touched=("notes.txt",))[1][1])
         _hub, (rc, line) = self.say(swap, touched=(TESTS + "test_y.py",),
-                                    green_log="test_y.T.test_new PASSED\n")
+                                    green_log="PASSED test_y.T.test_new\n")
         self.assertEqual(rc, 0, line)
 
     def test_a_red_without_a_test_name_needs_its_step_named(self):
@@ -303,7 +383,7 @@ class TestYoungRedLeavesThroughAVerdict(unittest.TestCase):
         self.assertEqual(got.rc, 1)
         self.assertIn("run 50 同 job 綠", got.blocked[0].missing)
         number = hub.defects()[0]["number"]
-        hub.green_log = f"{NAME} PASSED\n"
+        hub.green_log = NAMED_LOG
         rc, line = actuate.set_verdict(
             number, "rooted", "c" * 40 + " run=50", run=hub, now=at(6),
             members=B.defect_groups(B.load(hub).items)[str(number)])

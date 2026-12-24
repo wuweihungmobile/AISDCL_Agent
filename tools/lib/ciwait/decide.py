@@ -20,6 +20,7 @@ from .model import (
     Policy,
     RunFact,
     State,
+    outside,
 )
 
 GUARD, MASTER, HELMSMAN = "guard", "master", "helmsman"
@@ -94,8 +95,13 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
         return item(State.RERUN, GUARD, "", "重跑進行中", now + RECHECK)
 
     # 紅提交從未進 main、分支／PR 已收掉且成因已歸群：封存列名，不是「已修復」
-    if ev.never_landed and ev.issue:
+    if ev.never_landed and (ev.issue or outside(run)):
         return item(State.ARCHIVED, "", "", "never_landed", None)
+
+    if outside(run):  # 程式不在我們手上：不重跑、不立單、不派修，只列名等掌舵者
+        return item(State.BLOCKED, HELMSMAN, "", f"外部 PR（{run.head_repo}）等掌舵者核准或關閉"
+                    if run.conclusion == "action_required" else
+                    f"外部 PR（{run.head_repo}）自己的紅，由對方修或關閉 PR", term_due)
 
     if run.branch.startswith(E2E_PREFIX):
         # 分支頂端就是 main 提交時永遠判不成 never_landed：修復證明或根治判定是它的出口

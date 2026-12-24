@@ -18,6 +18,8 @@ for _p in (str(_TOOLS), str(_TOOLS / "lib")):
     if _p not in sys.path:
         sys.path.append(_p)
 
+from test_ciwait_board import B, FakeGitHub, board  # noqa: E402
+
 from lib.autopilot import cipreflight  # noqa: E402
 from lib.ciwait import actuate, core, decide, once, population  # noqa: E402
 from lib.ciwait.model import (  # noqa: E402
@@ -257,16 +259,13 @@ class GroupIssueTest(unittest.TestCase):
             with self.subTest(state=state, verdict=verdict, fix=bool(fix)):
                 gh = Gh()
                 actuate.sync_groups([red()], run=gh, dry_run=False)
-                if verdict:
-                    gh.issues[0]["labels"] = [{"name": f"verdict:{verdict}"}]
-                    mark, rest = gh.issues[0]["body"].split("\n", 1)
-                    record = f"<!-- ci-rooted:{'f' * 40} {NOW.isoformat()} -->"
-                    gh.issues[0]["body"] = "\n".join((mark, record, rest))
+                rows = [{"issue": 100, "fix": "f" * 40, "at": NOW.isoformat(),
+                         "proof": "run:1/tests:1", "runs": [1]}] if verdict else []
                 gh.writes.clear()
                 member = red(state=state, issue=100, fix=fix)
                 seen = replace(member.evidence, covered=True, verdict_at=NOW.isoformat())
                 actuate.sync_groups([replace(member, action="", evidence=seen)], run=gh,
-                                    dry_run=False)
+                                    dry_run=False, rows=rows)
                 self.assertEqual(["gh", "issue", "close", "100"] in gh.writes, closes)
 
     def test_unreadable_issue_list_creates_nothing(self):
@@ -372,8 +371,12 @@ class VerdictGh(Gh):
         self.fix, self.ancestors = fix, {(fix, self.MAIN)}
         self.issues = [{"number": 5, "state": "OPEN", "title": "t", "body": "b",
                         "closedAt": None, "labels": [{"name": "ci-defect"}]}]
+        self.hub = FakeGitHub()          # 看板分支：判定寫在這裡
+        assert B.save(board(guarded_at=NOW.isoformat()), self.hub)
 
     def __call__(self, argv):
+        if any("/git/" in a for a in argv):
+            return self.hub(argv)
         if argv[1:3] == ["issue", "view"]:
             row = next((i for i in self.issues if str(i["number"]) == argv[3]), None)
             return (0, json.dumps(row), "") if row else (1, "", "no such issue")
@@ -388,7 +391,7 @@ class VerdictGh(Gh):
             return 0, json.dumps({"total_count": 1, "jobs": [
                 {"id": 90, "name": "unit", "conclusion": "success", "steps": []}]}), ""
         if path.endswith("/jobs/90/logs"):
-            return 0, "t PASSED\n", ""
+            return 0, "PASSED t\n", ""
         if "/commits/" in path:
             sha = path.rsplit("/", 1)[1]
             return (0, json.dumps({"sha": self.fix}), "") if self.fix.startswith(sha) \
@@ -437,6 +440,8 @@ class VerdictTest(unittest.TestCase):
         rc, line = self.say(gh, "rooted", f"{gh.fix[:12]} <!-- x --> @a",
                             members=[red(1, issue=5)])
         self.assertEqual(rc, 0, line)
+        self.assertEqual([(r["issue"], r["fix"], r["runs"]) for r in B.load(gh.hub).verdicts],
+                         [(5, gh.fix, [1])], "看板上的紀錄才算數")
         edit = next(w for w in gh.writes if w[1:3] == ["issue", "edit"])
         self.assertEqual(edit[edit.index("--add-label") + 1], "verdict:rooted")
         self.assertIn("verdict:open", edit[edit.index("--remove-label") + 1])

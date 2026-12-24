@@ -45,7 +45,7 @@ def scan(runs: list[RunFact], prior: dict[int, Item], seen: list[str], meter: Me
         try:
             jobs = evidence.jobs_of(fact.id, fact.attempt, meter)
         except ReadError as exc:
-            if "HTTP 404" in str(exc):  # 紀錄已被 GitHub 清掉：查不到也不會再有
+            if "HTTP 404" in str(exc) or "HTTP 410" in str(exc):  # 紀錄已被 GitHub 清掉，不會再有
                 done.add(key)
             else:
                 pending += 1

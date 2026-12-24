@@ -46,6 +46,17 @@ def _count(body: dict) -> int:
     return n
 
 
+def _head_repo(raw: dict) -> str:
+    """來源不是本 repo 時回它的全名（fork 已刪＝GitHub 回 null）；本 repo 或欄位缺席回空字串。"""
+    if "head_repository" not in raw:
+        return ""
+    head, own = raw["head_repository"], raw.get("repository")
+    if head is None:
+        return "（來源 repo 已刪除）"
+    names = [str(r.get("full_name") or "") if isinstance(r, dict) else "" for r in (head, own)]
+    return names[0] if all(names) and names[0].lower() != names[1].lower() else ""
+
+
 def _fact(raw: object) -> RunFact:
     if not isinstance(raw, dict):
         raise ReadError("run 列不是物件")
@@ -60,7 +71,7 @@ def _fact(raw: object) -> RunFact:
         event=str(raw.get("event") or ""), branch=str(raw.get("head_branch") or ""),
         sha=str(raw.get("head_sha") or ""), status=str(raw["status"]),
         conclusion=str(raw.get("conclusion") or ""), created_at=created, updated_at=updated,
-        url=str(raw.get("html_url") or ""))
+        url=str(raw.get("html_url") or ""), head_repo=_head_repo(raw))
 
 
 def _page(number: int, run: Runner) -> tuple[int, list[RunFact]]:

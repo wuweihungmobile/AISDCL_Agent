@@ -522,7 +522,7 @@ def run_with_floor(start_dir: Path, min_tests: int) -> int:
     dispatch_units = dispatch_granularity.auto_suite_dispatch_units(_flatten(suite), parallel_shard.worker_count())
     result = (parallel_shard.run_parallel(suite, start_dir, dispatch_units)
         if parallel_shard.should_run_parallel(start_dir, _TESTS_DIR, parallel_shard.worker_count())
-        else unittest.TextTestRunner(verbosity=1).run(suite))
+        else unittest.TextTestRunner(verbosity=1, resultclass=parallel_shard.NamedResult).run(suite))
     report_module_timings(result)
     dispatch_imbalance.report_dispatch_imbalance(result, parallel_shard.worker_count())
     report_windows_native_skips(result)

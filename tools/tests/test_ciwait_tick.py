@@ -42,6 +42,7 @@ class Hub(FakeGitHub):
         self.broken: set[str] = set()      # 路徑含此字串 ⇒ HTTP 500
         self.branches: set[str] = {"main"}
         self.log = "##[error]boom\n"
+        self.green_log: str | None = None  # 綠 run 的 log；None＝與紅的同一份
         self.remaining = 5000
         self.deleted: list[str] = []
         self.cancelled: list[str] = []
@@ -106,7 +107,9 @@ class Hub(FakeGitHub):
                 return 1, "", "gh: Branch not found (HTTP 404)"
             return ok({"commit": {"sha": "f" * 40}})
         if path.endswith("/logs"):
-            return 0, self.log, ""
+            rid = int(path.split("/jobs/")[1].split("/")[0]) // 10
+            green = any(r["id"] == rid and r["conclusion"] == "success" for r in self.rows)
+            return 0, self.green_log if green and self.green_log is not None else self.log, ""
         if "/jobs?" in path:
             rid = int(path.split("/runs/")[1].split("/")[0])
             found = next((r for r in self.rows if r["id"] == rid), None)
@@ -431,8 +434,8 @@ class TestTimeGate(unittest.TestCase):
 
     def category(self, name, attempt):
         hub = Hub(row(1, attempt=attempt), row(2, "success", age_h=1))
-        hub.log = (f"FAILED {name}::test_x - AssertionError\n##[error]boom\n"
-                   f"{name}::test_x PASSED\n")  # 紅綠共用一份 log：後一行給綠 run 看
+        hub.log = f"FAILED {name}::test_x - AssertionError\n##[error]boom\n"
+        hub.green_log = f"PASSED {name}::test_x\n"
         fact = [f for f in tick.population.list_runs(hub)]
         red = next(f for f in fact if f.id == 1)
         return evidence.collect(red, fact, None, run=hub)
@@ -625,6 +628,7 @@ class TestFirstImportStillRed(unittest.TestCase):
     def test_a_rebuild_applies_the_same_rule_and_the_thirty_day_window(self):
         hub = Hub(row(1, age_h=900, workflow="old"))
         go(hub)
+        next(i for i in hub.issues if i["title"] == B.TITLE)["createdAt"] = NOW.isoformat()
         hub.head = None
         hub.rows += [row(2, age_h=50), row(3, "success", age_h=40), row(4, age_h=30)]
         go(hub, now=NOW + timedelta(hours=1))

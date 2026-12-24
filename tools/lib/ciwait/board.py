@@ -20,7 +20,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, replace
+from dataclasses import asdict, fields, replace
 from datetime import datetime
 
 from . import decide
@@ -74,18 +74,24 @@ def _when(raw: object) -> datetime:
     return got
 
 
+def _known(kind: type, raw: dict) -> dict:
+    """只留這一版認得的欄位：之後的版本多寫了欄位，退回這一版仍讀得懂看板。"""
+    names = {f.name for f in fields(kind)}
+    return {k: v for k, v in raw.items() if k in names}
+
+
 def _evidence(raw: dict) -> Evidence:
-    fix = raw["fix"]
+    fix = raw["fix"] and _known(FixProof, raw["fix"])
     return Evidence(**{
-        **raw,
+        **_known(Evidence, raw),
         **{k: tuple(raw[k]) for k in ("failed_jobs", "failed_steps", "failed_tests")},
         "fix": FixProof(**{**fix, "jobs": tuple(fix["jobs"])}) if fix else None})
 
 
 def _item(raw: dict) -> Item:
-    run = raw["run"]
+    run = _known(RunFact, raw["run"])
     return Item(**{
-        **raw,
+        **_known(Item, raw),
         "run": RunFact(**{**run, "created_at": _when(run["created_at"]),
                           "updated_at": _when(run["updated_at"])}),
         "state": State(raw["state"]),
@@ -109,6 +115,8 @@ def from_json(text: str) -> Board:
             resolved=list(raw["resolved"]), signals=list(raw["signals"]),
             started_at=str(raw.get("started_at", "")),
             rebuilt_at=str(raw.get("rebuilt_at", "")),
+            guarded_at=str(raw.get("guarded_at", "")),
+            verdicts=[v for v in raw.get("verdicts", []) if isinstance(v, dict)],
             quiet_flaky=int(raw.get("quiet_flaky", 0)),
             total=int(raw.get("total", 0)), full_at=str(raw.get("full_at", "")),
             proof_at=str(raw.get("proof_at", "")),
@@ -151,6 +159,18 @@ def _head(run: Runner) -> str | None:
         raise
     except (KeyError, TypeError) as exc:
         raise ReadError(f"ref 回應缺欄位：{exc}") from exc
+
+
+def born(run: Runner) -> str | None:
+    """固定 Issue 的建立時刻＝看板首次上線的時刻：寬限從這裡起算，刪看板分支洗不掉。None＝從沒開過；
+    讀不到回空字串。"""
+    try:
+        rows = gh_read(["gh", "issue", "list", "--label", LABEL, "--state", "all", "--limit", "50",
+                        "--json", "number,title,createdAt"], run)
+        return min((str(r.get("createdAt") or "") for r in rows if r.get("title") == TITLE),
+                   default=None)
+    except (ReadError, AttributeError, TypeError):
+        return ""
 
 
 def load(run: Runner) -> Board | None:
@@ -389,7 +409,8 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
     if board.hidden_pending:
         head.append(f"> ⚠️ 還有 {board.hidden_pending} 支綠 run 沒查過裡面有沒有紅 job\n")
     if board.rebuilt_at:
-        head.append(f"> ⚠️ 看板分支曾經不見，重建於 {safe_text(board.rebuilt_at)}（期限自此重算）\n")
+        head.append(f"> ⚠️ 看板分支曾經不見，重建於 {safe_text(board.rebuilt_at)}"
+                    "（期限不從重建起算）\n")
     if not board.trust.ok:
         head.append(f"> ⚠️ **數字不可信**：{safe_text(board.trust.reason, 500)}\n"
                     f"> 以下是上一份清單（時間 {at}），不代表現況。\n")

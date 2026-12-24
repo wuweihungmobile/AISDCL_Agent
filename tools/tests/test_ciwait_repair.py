@@ -267,7 +267,7 @@ class TestFixesWaitToBeMerged(_Base):
                            check=lambda tree, _r: seen.append(tree) or 0)
         self.assertEqual(rc, 0, line)
         branch = re.search(r"branch=(\S+)", line).group(1)
-        self.assertEqual(gate.claims(self.root, "main", branch), (1,))
+        self.assertEqual(gate.claims(self.root, "main", branch), {1: {}})
         self.assertEqual(self.git("show", f"{branch}:a.py"), "x = 2")
         self.assertEqual(self.git("diff", "--name-only", "main", branch, "--", "b.py"), "")
         self.assertIn("已套到分支", F.apply(1, root=self.root, trace=self.trace)[1])
@@ -674,16 +674,16 @@ class TestFlakyGroups(_Base):
     def test_closed_or_rooted_group_is_not_dispatched(self):
         rows = self.signals()
         self.gh.issues[0]["labels"].append("verdict:rooted")
-        later = (NOW + timedelta(days=1)).isoformat()
-        mark, rest = self.gh.issues[0]["body"].split("\n", 1)
-        self.gh.issues[0]["body"] = "\n".join(
-            (mark, f"<!-- ci-rooted:{'f' * 40} {later} -->", rest))
+        judged = {"issue": self.gh.issues[0]["number"], "fix": "f" * 40, "proof": "no-members",
+                  "at": (NOW + timedelta(days=1)).isoformat(), "runs": []}
         listed = [{**i, "labels": [{"name": n} for n in i["labels"]], "closedAt": None}
                   for i in self.gh.issues]
         real = self.gh._issue
         self.patch(self.gh, "_issue", lambda argv: (0, json.dumps(listed), "")
                    if argv[1:3] == ["issue", "list"] else real(argv))
         actuate.sync_signals(rows, run=self.gh, dry_run=False, now=NOW)
+        self.assertTrue(R.candidates(board([], signals=rows), NOW), "只有標籤、看板沒紀錄：不算")
+        actuate.sync_signals(rows, run=self.gh, dry_run=False, now=NOW, rows=[judged])
         self.assertEqual(R.candidates(board([], signals=rows), NOW), [])
 
 
