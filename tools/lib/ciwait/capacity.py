@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -26,7 +27,7 @@ from datetime import UTC, datetime
 
 from lib import suite_shard
 
-from .ghio import Runner, fetch_jobs, gh_json, log_lines, parse_ts, run_key
+from .ghio import GhError, Runner, fetch_jobs, gh_read, log_lines, parse_ts, run_key
 from .model import ReadError
 
 #: 容量類 job annotation 的字面子字串（不分大小寫；字樣表只在此處定義）。
@@ -88,7 +89,9 @@ def rerun_failed(rid: int, run: Runner) -> tuple[bool, str]:
 def already_moved(rid: int, attempt: int, run: Runner) -> bool:
     """那個「已完成的 attempt」是否已被別人重跑（守護、預跑等待端或人手同時動作的防重複）。
     讀不到回 False（照原結果處理）。"""
-    data = gh_json(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{rid}"], run)
+    data = None
+    with contextlib.suppress(ReadError):
+        data = gh_read(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{rid}"], run)
     if not isinstance(data, dict):
         return False
     return (str(data.get("status") or "completed") != "completed"
@@ -162,8 +165,11 @@ def has_newer_run(job: dict, run: Runner, *, strict: bool = False) -> bool:
     """同 ref 在 job 存活區間內是否有不同 SHA 的 run 被建立。查不到＝當作有（保守）；
     `strict`（看板取證）下讀不到改 raise `ReadError`。"""
     branch = job.get("head_branch")
-    data = gh_json(["gh", "run", "list", "--branch", str(branch), "--json",
-                    "databaseId,headSha,createdAt", "--limit", "50"], run) if branch else None
+    data = None
+    if branch:
+        with contextlib.suppress(ReadError):
+            data = gh_read(["gh", "run", "list", "--branch", str(branch), "--json",
+                            "databaseId,headSha,createdAt", "--limit", "50"], run)
     if not isinstance(data, list):
         if strict and branch:
             raise ReadError(f"gh run list --branch {branch} 讀不到")
@@ -180,14 +186,11 @@ def has_newer_run(job: dict, run: Runner, *, strict: bool = False) -> bool:
 def _read(argv: list[str], run: Runner) -> str | None:
     """唯讀查詢原文；GitHub 已清掉（404／410）回 None，其他讀不到 raise `ReadError`。"""
     try:
-        rc, out, err = run(argv)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ReadError(f"{' '.join(argv[1:4])} 讀取失敗：{type(exc).__name__}") from exc
-    if rc == 0:
-        return out
-    if "HTTP 404" in err or "HTTP 410" in err or "log not found" in err:
-        return None
-    raise ReadError(f"{' '.join(argv[1:4])} rc={rc}：{err.strip()[:160]}")
+        return gh_read(argv, run, raw=True)
+    except GhError as exc:
+        if "HTTP 404" in exc.err or "HTTP 410" in exc.err or "log not found" in exc.err:
+            return None
+        raise
 
 
 def annotations(job: dict, run: Runner) -> list[str]:

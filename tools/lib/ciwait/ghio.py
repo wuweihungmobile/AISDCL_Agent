@@ -7,6 +7,7 @@ WHY 獨立一檔：`core`（等待迴圈）、`capacity`（雲端容量判準）
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -41,13 +42,38 @@ def parse_ts(value: object) -> datetime | None:
         return None
 
 
-def gh_json(argv: list[str], run: Runner) -> object | None:
-    """唯讀 gh 查詢；任何失敗回 None（呼叫端一律往保守＝不重跑、照舊判 fail）。"""
+class GhError(ReadError):
+    """gh 回非 0 或起不來；`err` 留原文供判「不存在」「非快進」。"""
+
+    def __init__(self, argv: list[str], err: str) -> None:
+        super().__init__(f"{' '.join(argv[:3])} 失敗：{err.strip()[:200]}")
+        self.err = err
+
+
+def gh_read(argv: list[str], run: Runner, *, raw: bool = False) -> object:
+    """讀不到就 raise `ReadError`（`GhError`），絕不回空值當沒事；`raw` 回原文，否則回解析後的
+    JSON。非寫成不可的寫入（看板物件、認領留言）也走這支。"""
     try:
-        rc, out, _err = run(argv)
-        return json.loads(out) if rc == 0 else None
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
+        rc, out, err = run(argv)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise GhError(argv, f"{type(exc).__name__} {exc}") from exc
+    if rc != 0:
+        raise GhError(argv, err or out or f"rc={rc}")
+    if raw:
+        return out
+    try:
+        return json.loads(out)
+    except ValueError as exc:
+        raise ReadError(f"{' '.join(argv[:3])} 回應不是 JSON：{str(exc)[:120]}") from exc
+
+
+def gh_write(argv: list[str], run: Runner) -> tuple[str, str]:
+    """會改動遠端、失敗不中止整趟的呼叫：回 `(失敗原因, stdout)`，原因空字串＝成功。"""
+    try:
+        rc, out, err = run(argv)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return f"{type(exc).__name__} {exc}"[:160], ""
+    return ("" if rc == 0 else " ".join((err or out or f"rc={rc}").split())[:160]), out
 
 
 def run_key(r: dict) -> tuple[int, int]:
@@ -62,7 +88,9 @@ def jobs_path(rid: int, att: int) -> str:
 def fetch_jobs(r: dict, run: Runner) -> list[dict] | None:
     """某 run 的最新 attempt 的 job 清單；讀不到回 None。"""
     rid, att = run_key(r)
-    data = gh_json(["gh", "api", f"{jobs_path(rid, att)}?per_page=100"], run)
+    data = None
+    with contextlib.suppress(ReadError):
+        data = gh_read(["gh", "api", f"{jobs_path(rid, att)}?per_page=100"], run)
     jobs = data.get("jobs") if isinstance(data, dict) else data
     return [j for j in jobs if isinstance(j, dict)] if isinstance(jobs, list) else None
 

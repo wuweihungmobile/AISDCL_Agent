@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import board as board_mod
-from .ghio import Runner, parse_ts, trusted_bodies
+from .ghio import Runner, gh_read, parse_ts, trusted_bodies
 from .model import Board, Evidence, Item, Policy, ReadError, RunFact, State
 from .presence import interactive_state
 
@@ -179,7 +179,7 @@ def _flaky_members(issue: int, rows: list[dict]) -> list[Item]:
 def _closed(issue: int, run: Runner) -> bool:
     """偶發群的開關狀態以 GitHub 當下為準（看板上的記號可能是舊的）。"""
     try:
-        body = json.loads(_gh(["gh", "issue", "view", str(issue), "--json", "state"], run))
+        body = gh_read(["gh", "issue", "view", str(issue), "--json", "state"], run)
         return str(body["state"]).upper() == "CLOSED"
     except (ValueError, KeyError, TypeError) as exc:
         raise ReadError(f"issue #{issue} 讀不懂：{type(exc).__name__}") from exc
@@ -188,8 +188,7 @@ def _closed(issue: int, run: Runner) -> bool:
 def _with_source(item: Item, run: Runner) -> Item:
     """查不到的 run（被人刪了等）保持不可信，不讓它擋住整趟派修。"""
     try:
-        body = json.loads(_gh(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{item.run.id}"],
-                              run))
+        body = gh_read(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{item.run.id}"], run)
         fact = replace(item.run, event=str(body["event"]), branch=str(body["head_branch"]),
                        sha=str(body["head_sha"]), url=str(body["html_url"]))
     except (ReadError, ValueError, KeyError, TypeError) as exc:
@@ -203,19 +202,9 @@ def _since(members: list[Item]) -> datetime:
     return min(i.first_seen for i in ([m for m in members if not m.backlog] or members))
 
 
-def _gh(argv: list[str], run: Runner) -> str:
-    try:
-        rc, out, err = run(argv)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        raise ReadError(f"gh 執行失敗：{type(exc).__name__}") from exc
-    if rc != 0:
-        raise ReadError(f"gh {' '.join(argv[1:4])} 失敗：{(err or out).strip()[:160]}")
-    return out
-
-
 def _comments(issue: int, run: Runner) -> list[str]:
     try:
-        body = json.loads(_gh(["gh", "issue", "view", str(issue), "--json", "state,comments"], run))
+        body = gh_read(["gh", "issue", "view", str(issue), "--json", "state,comments"], run)
         return trusted_bodies(body["comments"])
     except (ValueError, KeyError, TypeError) as exc:
         raise ReadError(f"issue #{issue} 讀不懂：{type(exc).__name__}") from exc
@@ -240,14 +229,14 @@ def recent_attempts(bodies: list[str], now: datetime) -> int:
 
 
 def _comment(issue: int, text: str, run: Runner) -> None:
-    _gh(["gh", "issue", "comment", str(issue), "--body", text], run)
+    gh_read(["gh", "issue", "comment", str(issue), "--body", text], run, raw=True)
 
 
 def _block(issue: int, run: Runner) -> None:
     label = board_mod.BLOCKED_LABEL
-    _gh(["gh", "label", "create", label, "--force", "--color", "B60205",
-         "--description", "無人修復失敗 2 次，待掌舵者"], run)
-    _gh(["gh", "issue", "edit", str(issue), "--add-label", label], run)
+    gh_read(["gh", "label", "create", label, "--force", "--color", "B60205",
+         "--description", "無人修復失敗 2 次，待掌舵者"], run, raw=True)
+    gh_read(["gh", "issue", "edit", str(issue), "--add-label", label], run, raw=True)
     hours = ATTEMPT_WINDOW.total_seconds() / 3600
     _comment(issue, f"{_BLOCK_MARK}\n無人修復在 {hours:.0f} 小時內嘗試 "
                     f"{MAX_ATTEMPTS} 次仍未轉綠 ⇒ BLOCKED，負責者：掌舵者。", run)

@@ -19,8 +19,8 @@ from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from . import board, capacity, decide, evidence, population
-from .evidence import REPO, SIGNAL_DAYS, api, jobs_of
-from .ghio import Runner, parse_ts
+from .evidence import REPO, SIGNAL_DAYS, jobs_of
+from .ghio import GhError, Runner, gh_read, gh_write, parse_ts
 from .model import PREFLIGHT_PREFIX, TERMINAL, Item, Policy, ReadError, RunFact, State
 
 PREFLIGHT, MAIN_TIP, OTHER, OLD_RED = range(4)
@@ -41,17 +41,6 @@ MAX_NEW_ISSUES = 20
 #: 群標記只認**內文第一行**：後面的內文含外來 log。
 _MARK = re.compile(r"\A\s*<!-- ci-group:([0-9a-f]{16}) -->[ \t\r]*(?=\n|\Z)")
 
-
-def _ok(argv: list[str], run: Runner) -> str | None:
-    """會改動遠端的呼叫：成功回 stdout，失敗回 None。"""
-    try:
-        rc, out, _err = run(argv)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out if rc == 0 else None
-
-
-# ── 排程 ─────────────────────────────────────────────────────────────────────
 
 def _main_tip(runs: list[RunFact]) -> str:
     pushes = [r for r in runs if r.branch == "main" and r.event == "push"]
@@ -126,7 +115,7 @@ def yield_low(runs: list[RunFact], *, run: Runner, dry_run: bool) -> list[int]:
         if (fact.workflow not in mac or fact.status not in _QUEUED
                 or priority(fact, tip) != OLD_RED):
             continue
-        now_run = api(f"{REPO}/actions/runs/{fact.id}", run)
+        now_run = gh_read(["gh", "api", f"{REPO}/actions/runs/{fact.id}"], run)
         if not isinstance(now_run, dict):
             raise ReadError(f"run {fact.id} 形狀不對")
         if now_run.get("status") not in _QUEUED or now_run.get("run_attempt") != fact.attempt:
@@ -138,15 +127,15 @@ def yield_low(runs: list[RunFact], *, run: Runner, dry_run: bool) -> list[int]:
         idle.append(fact.id)
     if dry_run:
         return idle
-    return [rid for rid in idle if _ok(["gh", "run", "cancel", str(rid)], run) is not None]
+    return [rid for rid in idle if not gh_write(["gh", "run", "cancel", str(rid)], run)[0]]
 
 
 # ── 執行 ─────────────────────────────────────────────────────────────────────
 
 def _dispatched(file: str, label: str, sha: str, run: Runner) -> bool:
     """該提交是否已改道過。dispatch run 的 job 還沒出現或沒帶 labels ⇒ 當作是（寧可不再派）。"""
-    body = api(f"{REPO}/actions/workflows/{file}/runs?event=workflow_dispatch&head_sha={sha}"
-               "&per_page=30", run)
+    body = gh_read(["gh", "api", f"{REPO}/actions/workflows/{file}/runs"
+                    f"?event=workflow_dispatch&head_sha={sha}&per_page=30"], run)
     rows = body.get("workflow_runs") if isinstance(body, dict) else None
     if not isinstance(rows, list) or len(rows) < int(body.get("total_count") or 0):
         raise ReadError(f"{file} 的 dispatch 清單不完整")
@@ -158,15 +147,6 @@ def _dispatched(file: str, label: str, sha: str, run: Runner) -> bool:
     return False
 
 
-def _post(argv: list[str], run: Runner) -> str:
-    """會改動遠端的呼叫：成功回空字串，失敗回原因（寫進看板）。"""
-    try:
-        rc, out, err = run(argv)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return f"{type(exc).__name__} {exc}"
-    return "" if rc == 0 else " ".join((err or out or f"rc={rc}").split())[:160]
-
-
 def _reroute(fact: RunFact, run: Runner, dry_run: bool) -> str | None:
     """改派機型。回空字串＝已派（或早就派過）；None＝分支已前進、不適用；其他＝失敗原因。"""
     route = ROUTES.get(fact.workflow)
@@ -174,15 +154,15 @@ def _reroute(fact: RunFact, run: Runner, dry_run: bool) -> str | None:
         return None
     file, key, label = route
     try:
-        tip = api(f"{REPO}/branches/{fact.branch}", run)["commit"]["sha"]
+        tip = gh_read(["gh", "api", f"{REPO}/branches/{fact.branch}"], run)["commit"]["sha"]
         if tip != fact.sha:
             return None  # dispatch 只能指 ref：分支已前進就不是這筆了
         if _dispatched(file, label, fact.sha, run):
             return ""
     except (ReadError, KeyError, TypeError) as exc:
         return f"改派前查詢失敗：{' '.join(str(exc).split())[:120]}"
-    return "" if dry_run else _post(["gh", "workflow", "run", file, "--ref", fact.branch,
-                                     "-f", f"{key}={label}"], run)
+    return "" if dry_run else gh_write(["gh", "workflow", "run", file, "--ref", fact.branch,
+                                        "-f", f"{key}={label}"], run)[0]
 
 
 def _send(fact: RunFact, action: str, run: Runner, dry_run: bool) -> str | None:
@@ -196,7 +176,8 @@ def _send(fact: RunFact, action: str, run: Runner, dry_run: bool) -> str | None:
         ok, err = capacity.rerun_failed(fact.id, run)
         why = "" if ok else " ".join((err or "rerun 失敗").split())[:160]
     else:
-        why = _post(["gh", "api", "-X", "POST", f"{REPO}/actions/runs/{fact.id}/rerun"], run)
+        why = gh_write(["gh", "api", "-X", "POST", f"{REPO}/actions/runs/{fact.id}/rerun"],
+                       run)[0]
     return "" if why and capacity.already_moved(fact.id, fact.attempt, run) else why
 
 
@@ -220,7 +201,7 @@ def preflight_retry(row: dict, *, run: Runner, now: datetime, say: Callable[[str
     `row`＝`gh run list` 列。回 True＝已發動作或別人已經動了（繼續等）。"""
     rid, attempt = int(row.get("databaseId") or 0), int(row.get("attempt") or 1)
     try:
-        fact = population._fact(api(f"{REPO}/actions/runs/{rid}", run))
+        fact = population._fact(gh_read(["gh", "api", f"{REPO}/actions/runs/{rid}"], run))
         if fact.status != "completed" or fact.attempt > attempt:
             return True
         if now - fact.updated_at < PREFLIGHT_WAIT:
@@ -248,15 +229,10 @@ def _digest(key: str) -> str:
 
 def _issues(run: Runner) -> dict[str, dict]:
     """標記摘要 → Issue（同摘要取編號最小者）。"""
-    try:
-        rc, out, err = run(["gh", "issue", "list", "--label", ISSUE_LABEL, "--state", "all",
-                            "--limit", str(ISSUE_LIMIT), "--json",
-                            "number,title,state,body,labels,closedAt"])
-        rows = json.loads(out) if rc == 0 else None
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        raise ReadError(f"gh issue list 失敗：{type(exc).__name__}") from exc
+    rows = gh_read(["gh", "issue", "list", "--label", ISSUE_LABEL, "--state", "all", "--limit",
+                    str(ISSUE_LIMIT), "--json", "number,title,state,body,labels,closedAt"], run)
     if not isinstance(rows, list):
-        raise ReadError(f"gh issue list rc={rc}：{err.strip()[:160]}")
+        raise ReadError("gh issue list 回應不是陣列")
     if len(rows) >= ISSUE_LIMIT:
         raise ReadError("缺陷群 Issue 達清單上限，可能截斷")
     found: dict[str, dict] = {}
@@ -275,12 +251,13 @@ def _create(key: str, lines: list[str], run: Runner) -> int:
     """開一張缺陷群 Issue；失敗回 0（下一趟重試；先查清單所以不會重複）。"""
     for name, color in ((ISSUE_LABEL, "b60205"), *((VERDICT_PREFIX + v, "ededed")
                                                    for v in VERDICTS)):
-        _ok(["gh", "label", "create", name, "--color", color, "--force"], run)
+        gh_write(["gh", "label", "create", name, "--color", color, "--force"], run)
     body = "\n".join([f"<!-- ci-group:{_digest(key)} -->",
                       f"成因群：{board.safe_text(key, 2000)}", "", *lines])
-    out = _ok(["gh", "issue", "create", "--title", f"CI 缺陷群：{board.safe_text(key, 180)}",
-               "--label", ISSUE_LABEL, "--body", body[:60_000]], run)
-    hit = re.search(r"/issues/(\d+)", out or "")
+    title = f"CI 缺陷群：{board.safe_text(key, 180)}"
+    why, out = gh_write(["gh", "issue", "create", "--title", title, "--label", ISSUE_LABEL,
+                         "--body", body[:60_000]], run)
+    hit = not why and re.search(r"/issues/(\d+)", out)
     return int(hit.group(1)) if hit else 0
 
 
@@ -302,7 +279,7 @@ _SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 
 
 def _compare(base: str, head: str, run: Runner) -> str:
-    body = api(f"{REPO}/compare/{base}...{head}?per_page=1", run)
+    body = gh_read(["gh", "api", f"{REPO}/compare/{base}...{head}?per_page=1"], run)
     if not isinstance(body, dict) or not body.get("status"):
         raise ReadError("compare 回應缺 status")
     return str(body["status"])
@@ -313,7 +290,7 @@ def _fix_problem(proof: str, members: list[Item], run: Runner) -> str:
     hit = _SHA.search(proof)
     if not hit:
         return "rooted 須指出 main 上的修復提交（--proof 含提交 SHA）"
-    body = api(f"{REPO}/commits/{hit.group(0)}", run)
+    body = gh_read(["gh", "api", f"{REPO}/commits/{hit.group(0)}"], run)
     sha = str(body.get("sha") or "") if isinstance(body, dict) else ""
     if not sha:
         raise ReadError("提交查詢缺 sha")
@@ -347,16 +324,17 @@ def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
             TypeError, AttributeError) as exc:
         return out(3, f"failed reason={' '.join(str(exc).split())[:160]}")
     for name in VERDICTS:
-        _ok(["gh", "label", "create", VERDICT_PREFIX + name, "--color", "ededed", "--force"], run)
+        label = VERDICT_PREFIX + name
+        gh_write(["gh", "label", "create", label, "--color", "ededed", "--force"], run)
     others = ",".join(VERDICT_PREFIX + v for v in VERDICTS if v != verdict)
     edit = ["gh", "issue", "edit", str(issue), "--add-label", VERDICT_PREFIX + verdict,
             "--remove-label", others]
     note = f"判定 {verdict}。證明：{board.safe_text(proof, 1000)}"
-    if _ok(edit, run) is None or _ok(["gh", "issue", "comment", str(issue), "--body", note],
-                                     run) is None:
+    if gh_write(edit, run)[0] or gh_write(["gh", "issue", "comment", str(issue), "--body", note],
+                                          run)[0]:
         return out(3, "failed reason=寫入被拒")
     if verdict == "rooted" and not members:  # 沒有非綠成員（偶發群）：看板不會替它關
-        _ok(["gh", "issue", "close", str(issue)], run)
+        gh_write(["gh", "issue", "close", str(issue)], run)
     return out(0, "ok")
 
 
@@ -391,14 +369,15 @@ def sync_groups(items: list[Item], *, run: Runner, dry_run: bool) -> dict[str, t
         # 成員還沒讀到 rooted 就仍非終態是正常的一趟時差；讀到了仍非終態才算人手關早了
         if closed and live and (verdict != "rooted"
                                 or any(m.evidence.verdict == "rooted" for m in live)):
-            _ok(["gh", "issue", "reopen", str(issue["number"])], run)
+            gh_write(["gh", "issue", "reopen", str(issue["number"])], run)
         elif not closed and not live and (
                 verdict == "rooted"
                 or any(m.state is State.FIXED and m.evidence.fix for m in members)):
-            _ok(["gh", "issue", "close", str(issue["number"])], run)
+            gh_write(["gh", "issue", "close", str(issue["number"])], run)
         elif (not closed and not live and not is_flaky_body(issue.get("body"))
                 and any(m.evidence.never_landed for m in members)):
-            _ok(["gh", "issue", "close", str(issue["number"]), "--comment", _UNLANDED_NOTE], run)
+            gh_write(["gh", "issue", "close", str(issue["number"]),
+                      "--comment", _UNLANDED_NOTE], run)
     return out
 
 
@@ -440,7 +419,7 @@ def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool, now: dateti
         closed_at = parse_ts(issue.get("closedAt"))
         again = bool(closed_at) and max(seen.values()) > closed_at
         if not dry_run and again:
-            _ok(["gh", "issue", "reopen", str(issue["number"])], run)
+            gh_write(["gh", "issue", "reopen", str(issue["number"])], run)
         is_open = str(issue.get("state")).upper() != "CLOSED" or again
         _annotate(signals, key, issue["number"], is_open and verdict != "rooted")
     return out
@@ -466,14 +445,12 @@ def _annotate(signals: list[dict], key: str, number: int, is_open: bool) -> None
 def _branch_gone(branch: str, run: Runner) -> bool:
     """只有明確的 404 算不存在；其他讀不到一律 `ReadError`。"""
     try:
-        rc, _out, err = run(["gh", "api", f"{REPO}/branches/{quote(branch, safe='')}"])
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ReadError(f"分支查詢失敗：{type(exc).__name__}") from exc
-    if rc == 0:
-        return False
-    if "HTTP 404" in err:
-        return True
-    raise ReadError(f"分支查詢 rc={rc}：{err.strip()[:160]}")
+        gh_read(["gh", "api", f"{REPO}/branches/{quote(branch, safe='')}"], run, raw=True)
+    except GhError as exc:
+        if "HTTP 404" in exc.err:
+            return True
+        raise
+    return False
 
 
 _DELETE_OFF = "reason=delete-not-enabled（刪除 GitHub 執行紀錄須掌舵者開啟政策）"
@@ -489,7 +466,7 @@ def delete_ephemeral(rid: int, *, run: Runner, now: datetime, reason: str,
     if not (policy or Policy()).delete_ephemeral:
         return out(1, f"refused {_DELETE_OFF}")
     try:
-        row = api(f"{REPO}/actions/runs/{rid}", run)
+        row = gh_read(["gh", "api", f"{REPO}/actions/runs/{rid}"], run)
         branch = str(row["head_branch"])
         if not branch.startswith(EPHEMERAL_PREFIXES):
             return out(1, "refused reason=not-ephemeral-branch")
@@ -509,7 +486,7 @@ def delete_ephemeral(rid: int, *, run: Runner, now: datetime, reason: str,
             return out(3, "failed reason=board-write-rejected")
     except (ReadError, KeyError, TypeError) as exc:
         return out(3, f"failed reason={' '.join(str(exc).split())[:160]}")
-    if _ok(["gh", "api", "-X", "DELETE", f"{REPO}/actions/runs/{rid}"], run) is None:
+    if gh_write(["gh", "api", "-X", "DELETE", f"{REPO}/actions/runs/{rid}"], run)[0]:
         return out(3, "failed reason=delete-rejected")
     return out(0, "ok")
 
@@ -522,7 +499,8 @@ def retire_branch(branch: str, *, run: Runner, now: datetime, say=print,
         say(f"CI_DELETE=refused reason=not-ephemeral-branch branch={branch}")
         return 1
     try:
-        body = api(f"{REPO}/actions/runs?branch={quote(branch, safe='')}&per_page=100", run)
+        query = f"branch={quote(branch, safe='')}&per_page=100"
+        body = gh_read(["gh", "api", f"{REPO}/actions/runs?{query}"], run)
         rows = [r for r in body["workflow_runs"]
                 if r["status"] == "completed" and r["conclusion"] != "success"]
         facts = [population._fact(r) for r in body["workflow_runs"]]

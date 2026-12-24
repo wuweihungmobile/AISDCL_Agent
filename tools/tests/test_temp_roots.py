@@ -183,8 +183,7 @@ class TestFilesGoThroughTheSeamTest(unittest.TestCase):
 
     #: 接縫本身，與 2026-12-24 時由他人持有、尚未改接的檔。
     _DIRECT_IMPORT_ALLOWED = {
-        "_temp_scope.py", "_platform_helpers.py", "test_ci_wait.py", "test_ciwait_capacity.py",
-        "test_ciwait_cloudguard.py", "test_ciwait_redaudit.py",
+        "_temp_scope.py", "_platform_helpers.py",
     }
     #: 沒帶 prefix 的 TemporaryDirectory／NamedTemporaryFile（自清型）；只降不升。
     _ANONYMOUS_SELF_CLEANING_CEILING = 447

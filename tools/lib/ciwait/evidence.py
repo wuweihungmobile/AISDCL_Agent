@@ -11,8 +11,6 @@ WHY：判定（`decide`）是純函式，它需要的事實全在這裡向 GitHu
 
 from __future__ import annotations
 
-import json
-import subprocess
 from dataclasses import replace
 from datetime import datetime, timedelta
 from urllib.parse import quote
@@ -20,7 +18,7 @@ from urllib.parse import quote
 from lib.failure_patterns import extract_failed_tests
 
 from . import capacity, classify, failures
-from .ghio import Runner, jobs_path, log_lines, parse_ts
+from .ghio import GhError, Runner, gh_read, jobs_path, log_lines, parse_ts
 from .model import Evidence, FixProof, Policy, ReadError, RunFact
 
 REPO = "repos/{owner}/{repo}"
@@ -44,23 +42,13 @@ TIME_GATE_TESTS = ("test_doc_loc_baseline_freshness", "test_realverify_coverage_
                    "test_skip_ceiling_ratchet")
 
 
-def api(path: str, run: Runner) -> object:
-    """唯讀 REST 查詢；任何失敗 raise `ReadError`。"""
-    try:
-        rc, out, err = run(["gh", "api", path])
-        if rc != 0:
-            raise ReadError(f"gh api {path} rc={rc}：{(err or out).strip()[:200]}")
-        return json.loads(out)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        raise ReadError(f"gh api {path} 讀取失敗：{type(exc).__name__}") from exc
-
-
 def jobs_of(rid: int, attempt: int, run: Runner) -> list[dict]:
     """某 attempt 的全部 job；分頁不完整 ⇒ `ReadError`。"""
     rows: list[dict] = []
     seen: set[object] = set()
     for page in range(1, MAX_JOB_PAGES + 1):
-        body = api(f"{jobs_path(rid, attempt)}?per_page={PER_PAGE}&page={page}", run)
+        query = f"per_page={PER_PAGE}&page={page}"
+        body = gh_read(["gh", "api", f"{jobs_path(rid, attempt)}?{query}"], run)
         got = body.get("jobs") if isinstance(body, dict) else None
         total = body.get("total_count") if isinstance(body, dict) else None
         if not isinstance(got, list) or not isinstance(total, int):
@@ -78,14 +66,12 @@ def jobs_of(rid: int, attempt: int, run: Runner) -> list[dict]:
 def _log(job: dict, run: Runner) -> list[str] | None:
     """單一 job（該 attempt 本身）的全 log；已過期回 None，其他失敗 `ReadError`。"""
     try:
-        rc, out, err = run(["gh", "api", f"{REPO}/actions/jobs/{job.get('id')}/logs"])
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ReadError(f"job {job.get('id')} log 讀取失敗：{type(exc).__name__}") from exc
-    if rc == 0:
-        return log_lines(out)
-    if "HTTP 410" in err or "HTTP 404" in err:
-        return None
-    raise ReadError(f"job {job.get('id')} log rc={rc}：{err.strip()[:160]}")
+        out = gh_read(["gh", "api", f"{REPO}/actions/jobs/{job.get('id')}/logs"], run, raw=True)
+    except GhError as exc:
+        if "HTTP 410" in exc.err or "HTTP 404" in exc.err:
+            return None
+        raise
+    return log_lines(out)
 
 
 def _tail(lines: list[str]) -> list[str]:
@@ -175,7 +161,7 @@ def capacity_streak(fact: RunFact, run: Runner) -> int:
 def _is_tip(fact: RunFact, run: Runner) -> bool:
     """讀不到（含分支已刪）＝不是頂端＝不改道。"""
     try:
-        body = api(f"{REPO}/branches/{quote(fact.branch, safe='')}", run)
+        body = gh_read(["gh", "api", f"{REPO}/branches/{quote(fact.branch, safe='')}"], run)
         return body["commit"]["sha"] == fact.sha
     except (ReadError, KeyError, TypeError):
         return False
@@ -204,7 +190,7 @@ def proof_pending(fact: RunFact, runs: list[RunFact], ev: Evidence) -> bool:
 def _compare(base: str, head: str, run: Runner) -> str | None:
     """`base...head` 的狀態；提交已不存在回空字串，其他讀不到回 None（下趟再查）。"""
     try:
-        body = api(f"{REPO}/compare/{base}...{head}", run)
+        body = gh_read(["gh", "api", f"{REPO}/compare/{base}...{head}"], run)
     except ReadError as exc:
         return "" if "HTTP 404" in str(exc) else None
     return str(body.get("status") or "") if isinstance(body, dict) else None

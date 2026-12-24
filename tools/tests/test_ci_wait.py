@@ -460,7 +460,7 @@ class QueueTimeoutTest(unittest.TestCase):
 
     def test_default_trace_lands_in_the_trace_dir(self):
         import os
-        import tempfile
+        from _temp_scope import tempfile
         row = {"event": "ci_queue_timeout", "run": 1, "attempt": 1, "minutes": 15.0}
         with tempfile.TemporaryDirectory() as td, \
                 mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": td}):
@@ -518,7 +518,7 @@ class QueueTimeoutRealProcessTest(unittest.TestCase):
 
     def test_real_process_reruns_once_then_passes(self):
         import os
-        import tempfile
+        from _temp_scope import tempfile
         sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
                              encoding="utf-8", cwd=_REPO_ROOT, check=True).stdout.strip()
         with tempfile.TemporaryDirectory() as td:
@@ -745,7 +745,7 @@ class FailuresJsonTest(unittest.TestCase):
     不可寫 ⇒ rc 3。"""
 
     def _tmp(self):
-        import tempfile
+        from _temp_scope import tempfile
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         return Path(td.name)

@@ -11,8 +11,8 @@ import json
 import os
 import re
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path

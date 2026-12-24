@@ -21,6 +21,7 @@ failures.json 帶）。
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -40,8 +41,8 @@ from .core import (
     run_tokens,
     write_failures,
 )
-from .ghio import Runner, default_runner, gh_json, parse_ts
-from .model import PREFLIGHT_PREFIX
+from .ghio import Runner, default_runner, gh_read, parse_ts
+from .model import PREFLIGHT_PREFIX, ReadError
 
 _LIST_FIELDS = ("databaseId,workflowName,status,conclusion,headSha,headBranch,attempt,"
                 "createdAt,event")
@@ -80,8 +81,10 @@ def _since_entries(opts: OnceOptions, run: Runner
     descendant: dict[str, bool] = {opts.sha: True}  # 同一 SHA 跨 workflow 只問 git 一次
     entries: dict[str, tuple[dict, str]] = {}
     for w in opts.workflows:
-        data = gh_json(["gh", "run", "list", "--branch", branch, "--workflow", w, "--json",
-                        _LIST_FIELDS, "--limit", "50"], run)
+        data = None
+        with contextlib.suppress(ReadError):
+            data = gh_read(["gh", "run", "list", "--branch", branch, "--workflow", w, "--json",
+                            _LIST_FIELDS, "--limit", "50"], run)
         if not isinstance(data, list):
             return {}, "query_failed", f"gh run list --workflow {w} 讀不到"
         rows = [d for d in data if isinstance(d, dict) and d.get("headSha")]

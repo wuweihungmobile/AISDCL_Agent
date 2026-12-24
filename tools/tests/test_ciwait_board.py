@@ -1,14 +1,12 @@
 """看板存讀與投影（TCS-Autopilot §9.13；REQ-AP-CI-47～49；APD §21.12 七）。
 
-受測：`tools/lib/ciwait/board.py`。`decide`（P1）缺席時以同判準的替身補上，整合後自動改用真模組。
+受測：`tools/lib/ciwait/board.py`。
 """
 from __future__ import annotations
 
 import base64
-import importlib
 import json
 import sys
-import types
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,9 +15,8 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
-from lib import ciwait  # noqa: E402
+from lib.ciwait import board as B  # noqa: E402
 from lib.ciwait.model import (  # noqa: E402
-    TERMINAL,
     Board,
     Evidence,
     FixProof,
@@ -29,36 +26,6 @@ from lib.ciwait.model import (  # noqa: E402
     State,
     Trust,
 )
-
-
-def _stand_in(name: str, **attrs) -> None:
-    """P1 尚未合入時的替身；真模組在就用真的。"""
-    full = f"lib.ciwait.{name}"
-    try:
-        importlib.import_module(full)
-    except ModuleNotFoundError:
-        mod = types.ModuleType(full)
-        mod.__dict__.update(attrs)
-        sys.modules[full] = mod
-        setattr(ciwait, name, mod)
-
-
-def _overdue(item, now):
-    if item.state in TERMINAL:
-        return False
-    return now > item.term_due or (item.state is State.TRIAGE and now > item.triage_due)
-
-
-def _no_network(*_a, **_k):
-    raise AssertionError("測試沒有裝替身就打了母體查詢")
-
-
-_stand_in("decide", overdue=_overdue)
-_stand_in("population", count_by_conclusion=_no_network, list_runs=_no_network,
-          nongreen=lambda runs: [r for r in runs
-                                 if r.status == "completed" and r.conclusion != "success"])
-
-from lib.ciwait import board as B  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 

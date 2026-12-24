@@ -16,7 +16,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import subprocess
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -25,7 +24,7 @@ from dataclasses import asdict, replace
 from datetime import datetime
 
 from . import decide
-from .ghio import Runner, parse_ts
+from .ghio import GhError, Runner, gh_read, parse_ts
 from .model import (
     TERMINAL,
     Board,
@@ -112,31 +111,6 @@ def from_json(text: str) -> Board:
 
 
 # ---------------------------------------------------------------- 外部呼叫
-class _Refused(ReadError):
-    """gh 回非 0；`err` 留原文供判「不存在」與「非快進」。"""
-
-    def __init__(self, argv: list[str], err: str) -> None:
-        super().__init__(f"gh {' '.join(argv[1:4])} 失敗：{err.strip()[:200]}")
-        self.err = err
-
-
-def _call(argv: list[str], run: Runner) -> str:
-    try:
-        rc, out, err = run(argv)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        raise ReadError(f"gh 執行失敗：{type(exc).__name__} {str(exc)[:160]}") from exc
-    if rc != 0:
-        raise _Refused(argv, err or out)
-    return out
-
-
-def _get(argv: list[str], run: Runner) -> object:
-    try:
-        return json.loads(_call(argv, run))
-    except ValueError as exc:
-        raise ReadError(f"gh 回應不是 JSON：{str(exc)[:120]}") from exc
-
-
 @contextmanager
 def _file(text: str) -> Iterator[str]:
     """內容走暫存檔：Windows 的 argv 上限約 32k 字元，看板遠大於此。"""
@@ -151,15 +125,15 @@ def _file(text: str) -> Iterator[str]:
 
 def _send(method: str, path: str, body: dict, run: Runner) -> dict:
     with _file(json.dumps(body, ensure_ascii=False)) as payload:
-        return _get(["gh", "api", "--method", method, f"{_REPO_API}/{path}",
+        return gh_read(["gh", "api", "--method", method, f"{_REPO_API}/{path}",
                      "--input", payload], run)
 
 
 def _head(run: Runner) -> str | None:
     try:
-        ref = _get(["gh", "api", f"{_REPO_API}/ref/heads/{BRANCH}"], run)
+        ref = gh_read(["gh", "api", f"{_REPO_API}/ref/heads/{BRANCH}"], run)
         return ref["object"]["sha"]
-    except _Refused as exc:
+    except GhError as exc:
         if "HTTP 404" in exc.err:
             return None
         raise
@@ -172,11 +146,11 @@ def load(run: Runner) -> Board | None:
     board = None
     if head is not None:
         try:
-            tree = _get(["gh", "api", f"{_REPO_API}/commits/{head}"], run)["tree"]["sha"]
-            rows = _get(["gh", "api", f"{_REPO_API}/trees/{tree}"], run)["tree"]
+            tree = gh_read(["gh", "api", f"{_REPO_API}/commits/{head}"], run)["tree"]["sha"]
+            rows = gh_read(["gh", "api", f"{_REPO_API}/trees/{tree}"], run)["tree"]
             sha = next((e["sha"] for e in rows if e["path"] == FILE), None)
             if sha is not None:
-                blob = _get(["gh", "api", f"{_REPO_API}/blobs/{sha}"], run)
+                blob = gh_read(["gh", "api", f"{_REPO_API}/blobs/{sha}"], run)
                 board = from_json(base64.b64decode(blob["content"]).decode("utf-8"))
         except (KeyError, TypeError, ValueError) as exc:
             raise ReadError(f"看板物件缺欄位或解不開：{exc}") from exc
@@ -197,7 +171,7 @@ def save(board: Board, run: Runner) -> bool:
             _send("PATCH", f"refs/heads/{BRANCH}", {"sha": commit, "force": False}, run)
         else:
             _send("POST", "refs", {"ref": f"refs/heads/{BRANCH}", "sha": commit}, run)
-    except _Refused as exc:
+    except GhError as exc:
         if "fast forward" in exc.err or "already exists" in exc.err:
             return False  # _BASE 保留舊值：沒重讀就重試仍會被拒
         raise
@@ -280,7 +254,7 @@ def _counts(board: Board, now: datetime) -> dict[str, int]:
 
 def blocked_issues(run: Runner) -> list[int]:
     """掛著 `BLOCKED_LABEL` 的開啟中缺陷群；讀不到 raise `ReadError`（不當成沒有）。"""
-    rows = _get(["gh", "issue", "list", "--label", BLOCKED_LABEL, "--state", "open", "--limit",
+    rows = gh_read(["gh", "issue", "list", "--label", BLOCKED_LABEL, "--state", "open", "--limit",
                  str(BLOCKED_LIMIT), "--json", "number"], run)  # gh 超過 100 自行分頁
     if isinstance(rows, list) and len(rows) >= BLOCKED_LIMIT:
         raise ReadError(f"{BLOCKED_LABEL} 清單達上限 {BLOCKED_LIMIT}，可能截斷")
@@ -419,24 +393,24 @@ def sync_issue(board: Board, *, run: Runner, now: datetime,
                warn: Callable[[str], None] = print) -> bool:
     """更新固定 Issue；讀不到清單就不動（寧可不更新，也不開第二張）。回 False＝沒寫成。"""
     try:
-        rows = _get(["gh", "issue", "list", "--label", LABEL, "--state", "all", "--limit", "50",
+        rows = gh_read(["gh", "issue", "list", "--label", LABEL, "--state", "all", "--limit", "50",
                      "--json", "number,state,title"], run)
         mine = sorted((r for r in rows if r["title"] == TITLE), key=lambda r: r["number"])
         with _file(render_issue(board, now, blocked_issues(run))) as body:
             if not mine:
-                _call(["gh", "label", "create", LABEL, "--force", "--color", "B60205",
-                       "--description", "CI 非綠看板（常開）"], run)
-                out = _call(["gh", "issue", "create", "--title", TITLE, "--label", LABEL,
-                             "--body-file", body], run)
+                gh_read(["gh", "label", "create", LABEL, "--force", "--color", "B60205",
+                       "--description", "CI 非綠看板（常開）"], run, raw=True)
+                out = gh_read(["gh", "issue", "create", "--title", TITLE, "--label", LABEL,
+                             "--body-file", body], run, raw=True)
                 try:  # 置頂失敗（已滿 3 張）不影響看板本身
-                    _call(["gh", "issue", "pin", out.strip().rsplit("/", 1)[-1]], run)
+                    gh_read(["gh", "issue", "pin", out.strip().rsplit("/", 1)[-1]], run, raw=True)
                 except ReadError as exc:
                     warn(f"看板 Issue 置頂失敗：{exc}")
                 return True
             number = str(mine[0]["number"])
             if mine[0]["state"] != "OPEN":
-                _call(["gh", "issue", "reopen", number], run)
-            _call(["gh", "issue", "edit", number, "--body-file", body], run)
+                gh_read(["gh", "issue", "reopen", number], run, raw=True)
+            gh_read(["gh", "issue", "edit", number, "--body-file", body], run, raw=True)
     except (ReadError, KeyError, TypeError) as exc:
         warn(f"看板 Issue 更新失敗：{exc}")
         return False

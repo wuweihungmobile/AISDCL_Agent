@@ -13,13 +13,11 @@ WHY：舊機制各自定義母體（14 天窗、只收 main、只收紅五結論
 
 from __future__ import annotations
 
-import json
-import subprocess
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
-from .ghio import Runner, parse_ts
+from .ghio import Runner, gh_read, parse_ts
 from .model import NONGREEN, ReadError, RunFact, Trust
 
 PER_PAGE = 100
@@ -33,13 +31,8 @@ _RUNS = "repos/{owner}/{repo}/actions/runs"
 
 
 def _api(path: str, run: Runner) -> dict:
-    try:
-        rc, out, err = run(["gh", "api", path])
-        if rc != 0:
-            raise ReadError(f"gh api rc={rc}：{(err or out).strip()[:200]}")
-        body = json.loads(out)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        raise ReadError(f"gh api 讀取失敗：{type(exc).__name__} {str(exc)[:160]}") from exc
+    """物件回應的端點；形狀不對 raise `ReadError`。"""
+    body = gh_read(["gh", "api", path], run)
     if not isinstance(body, dict):
         raise ReadError("gh api 回應不是物件")
     return body
@@ -111,13 +104,9 @@ def _rows(path: str, run: Runner) -> list[dict]:
     """陣列回應的清單端點全部分頁讀完；讀不到或形狀不對 raise `ReadError`。"""
     out: list[dict] = []
     for page in range(1, MAX_PAGES + 1):
-        try:
-            rc, text, err = run(["gh", "api", f"{path}per_page={PER_PAGE}&page={page}"])
-            rows = json.loads(text) if rc == 0 else None
-        except (OSError, subprocess.SubprocessError, ValueError) as exc:
-            raise ReadError(f"gh api 讀取失敗：{type(exc).__name__}") from exc
+        rows = gh_read(["gh", "api", f"{path}per_page={PER_PAGE}&page={page}"], run)
         if not isinstance(rows, list):
-            raise ReadError(f"gh api rc={rc}：{(err or text).strip()[:160]}")
+            raise ReadError(f"{path} 回應不是陣列")
         out += [r for r in rows if isinstance(r, dict)]
         if len(rows) < PER_PAGE:
             return out
