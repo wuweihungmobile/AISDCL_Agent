@@ -13,8 +13,6 @@ from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 
-import yaml
-
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
@@ -295,13 +293,15 @@ class TestPrintedWayWorks(Printed):
 
     def test_every_name_survives_being_pasted_into_a_shell(self):
         """job 與步驟名會原樣印進雙引號裡；這幾個字會被終端機或 `--proof` 的解析吃掉。"""
+        seen = 0
         for flow in sorted((ROOT / FLOWS).glob("*.yml")):
-            jobs = yaml.safe_load(flow.read_text(encoding="utf-8"))["jobs"]
-            for key, job in jobs.items():
-                for name in (job.get("name", key), *(s.get("name", "")
-                                                     for s in job.get("steps") or [])):
-                    self.assertNotRegex(name, r"[\"`$\\]| => |\s(?:run|test|job|step)=", flow.name)
-
+            for name in re.findall(r"^\s*(?:- )?name:[ \t]*(\S.*?)[ \t]*$",
+                                   flow.read_text(encoding="utf-8"), re.M):
+                bare = name[1:-1] if name[0] in "\"'" and name[-1] == name[0] else name
+                bare = re.sub(r"\$\{\{.*?\}\}", "", bare)  # GitHub 會先代成值
+                self.assertNotRegex(bare, r"[\"`$\\]| => |\s(?:run|test|job|step)=", flow.name)
+                seen += 1
+        self.assertGreater(seen, 100, "名字真的掃到了")
 
 class TestRenames(Printed):
     """紅的 job 改名、步驟改名、搬到別支 workflow、整支 workflow 起不來：修紅的提交先在候選上驗過才放行，
