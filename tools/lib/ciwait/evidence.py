@@ -11,6 +11,7 @@ WHY：判定（`decide`）是純函式，它需要的事實全在這裡向 GitHu
 
 from __future__ import annotations
 
+import base64
 from dataclasses import replace
 from datetime import datetime, timedelta
 from urllib.parse import quote
@@ -18,6 +19,7 @@ from urllib.parse import quote
 from lib.failure_patterns import extract_failed_tests
 
 from . import capacity, classify, failures
+from .decide import SELF_WORKFLOWS
 from .ghio import GhError, Runner, gh_read, jobs_path, log_lines, parse_ts
 from .model import Evidence, FixProof, Policy, ReadError, RunFact
 
@@ -29,6 +31,8 @@ _HARD = frozenset({"failure", "timed_out"})
 #: 超出者一律視為「未讀」＝少抽測試名或未證明，不會變成已修）。
 MAX_LOG_JOBS, MAX_COMPARES, MAX_GREEN_CHECKS = 6, 30, 8
 SIGNAL_DAYS, SIGNALS_PER_RUN = 14, 3
+#: 守護 workflow 與它「已是看板版」的可驗事實（提交的檔案內容含這個字樣）。
+GUARD_FILE, GUARD_MARK = ".github/workflows/ci-red-guard.yml", "--board-tick"
 #: 可當修復證明的 main run 事件（`pull_request` 的 workflow 內容由對方決定，不算）。
 PROOF_EVENTS = ("push", "schedule", "workflow_dispatch")
 #: 紅的事件屬「程式碼變更」類（證明須是 main push）；其餘（排程、手動）證明須非 push。
@@ -246,6 +250,20 @@ def _time_gate(fact: RunFact, ev: Evidence) -> Evidence:
     return ev
 
 
+def _old_guard(sha: str, run: Runner) -> bool:
+    """該提交上的守護 workflow 還不是看板版（重跑它＝舊機制復活）。檔案不存在也算舊。"""
+    try:
+        body = gh_read(["gh", "api", f"{REPO}/contents/{GUARD_FILE}?ref={sha}"], run)
+    except GhError as exc:
+        if "HTTP 404" in exc.err:
+            return True
+        raise
+    try:
+        return GUARD_MARK not in base64.b64decode(body["content"]).decode("utf-8", "replace")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ReadError(f"{sha[:12]} 的守護 workflow 讀不懂：{exc}") from exc
+
+
 def refresh(fact: RunFact, runs: list[RunFact], ev: Evidence, *, run: Runner) -> Evidence:
     """只重查修復證明（成因、log、群不變）。"""
     needed = {str(j.get("name")) for j in _bad_jobs(fact, jobs_of(fact.id, fact.attempt, run))}
@@ -296,7 +314,8 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     fix, seen = _fix(fact, {str(j.get("name")) for j in bad}, category == "cloud-capacity",
                      runs, "", run)
     ev = Evidence(
-        collected=True, category=category,
+        collected=True, category=category, attempt=fact.attempt,
+        legacy_guard=fact.workflow in SELF_WORKFLOWS and _old_guard(fact.sha, run),
         failed_jobs=tuple(sorted({str(j.get("name")) for j in named})),
         failed_steps=tuple(sorted({str(s.get("name")) for s in red_steps})),
         failed_tests=tests,
@@ -316,7 +335,7 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
                      log_tail=prior.log_tail, extract_failed=prior.extract_failed,
                      group=prior.group or ev.group)
     if ev.group == prior.group:
-        ev = replace(ev, issue=prior.issue, verdict=prior.verdict)
+        ev = replace(ev, issue=prior.issue, verdict=prior.verdict, recurred=prior.recurred)
     return ev
 
 

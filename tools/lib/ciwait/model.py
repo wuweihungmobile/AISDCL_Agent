@@ -72,6 +72,13 @@ class Evidence:
     seen_green: str = ""        # 修復證明已查到哪一支 main 綠（完成時刻）
     rerun_errors: int = 0       # 這個 attempt 上重跑／改道被 GitHub 拒絕的次數
     last_error: str = ""        # 最近一次被拒的原文（截短）
+    attempt: int = 0            # 本份證據取自哪個 attempt（0＝未記）
+    verdict_fix: str = ""       # `rooted` 記下的修復提交
+    verdict_at: str = ""        # `rooted` 的判定時刻
+    covered: bool = False       # 已查明：建立於判定前且不含修復提交（才可封存）
+    recurred: bool = False      # 根治判定後復發
+    repeated: bool = False      # 同成因在 2 支以上從未進 main 的提交上出現
+    legacy_guard: bool = False  # 舊版守護／接力的紅：重跑會復活舊機制
 
 
 @dataclass(frozen=True)
@@ -120,3 +127,9 @@ class Board:
     signals: list[dict] = field(default_factory=list)    # {key, run, at}
     rebuilt_at: str = ""       # 看板分支不見後重建的時刻（期限自此重算）
     quiet_flaky: int = 0       # 窗內沒再犯、Issue 仍開的偶發群數
+    total: int = 0             # 這份清單時 GitHub 的 run 總數
+    full_at: str = ""          # 最近一次全量讀清單的時刻
+    sent: list[int] = field(default_factory=list)    # 上一趟發過重跑的 run（下趟單獨重讀）
+    notes: list[str] = field(default_factory=list)   # 缺陷群 Issue 操作失敗（下趟補做）
+    tip_jobs: str = ""         # main 最新提交 job 層的略過／取消
+    tip_key: str = ""          # 上面那行算自哪些 run（沒變就不重讀）

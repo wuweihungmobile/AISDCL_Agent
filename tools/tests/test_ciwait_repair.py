@@ -523,6 +523,10 @@ class TestFlakyGroups(_Base):
     def test_closed_or_rooted_group_is_not_dispatched(self):
         rows = self.signals()
         self.gh.issues[0]["labels"].append("verdict:rooted")
+        later = (NOW + timedelta(days=1)).isoformat()
+        mark, rest = self.gh.issues[0]["body"].split("\n", 1)
+        self.gh.issues[0]["body"] = "\n".join(
+            (mark, f"<!-- ci-rooted:{'f' * 40} {later} -->", rest))
         listed = [{**i, "labels": [{"name": n} for n in i["labels"]], "closedAt": None}
                   for i in self.gh.issues]
         real = self.gh._issue

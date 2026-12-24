@@ -105,7 +105,10 @@ def from_json(text: str) -> Board:
             items=[_item(i) for i in raw["items"]], in_flight=list(raw["in_flight"]),
             resolved=list(raw["resolved"]), signals=list(raw["signals"]),
             rebuilt_at=str(raw.get("rebuilt_at", "")),
-            quiet_flaky=int(raw.get("quiet_flaky", 0)))
+            quiet_flaky=int(raw.get("quiet_flaky", 0)),
+            total=int(raw.get("total", 0)), full_at=str(raw.get("full_at", "")),
+            sent=list(raw.get("sent", [])), notes=list(raw.get("notes", [])),
+            tip_jobs=str(raw.get("tip_jobs", "")), tip_key=str(raw.get("tip_key", "")))
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ReadError(f"board.json 讀不懂：{type(exc).__name__} {str(exc)[:160]}") from exc
 
@@ -348,6 +351,9 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
                    if i.state not in TERMINAL and i.evidence.group and not i.evidence.issue})
     if blocked:
         head.append(f"> {blocked_banner(blocked)}（無人修復 2 次仍未轉綠）\n")
+    if board.notes:
+        head.append("> ⚠️ 缺陷群 Issue 操作失敗（下一趟補做）："
+                    f"{safe_text('；'.join(board.notes), 800)}\n")
     if board.rebuilt_at:
         head.append(f"> ⚠️ 看板分支曾經不見，重建於 {safe_text(board.rebuilt_at)}（期限自此重算）\n")
     if not board.trust.ok:
@@ -368,6 +374,7 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
         f"負責者 {safe_text(old.owner)}）"
         if old else "最久一筆：無未終態項",
         "負責者：" + ("、".join(f"{safe_text(k)} {v}" for k, v in owners.most_common()) or "—"),
+        *([safe_text(board.tip_jobs, 200)] if board.tip_jobs else []),
         "", "```", summary_line(board, now).replace("`", ""), "```", ""]
     head += _verdict_section(board, now)
     if flaky := flaky_groups(board):

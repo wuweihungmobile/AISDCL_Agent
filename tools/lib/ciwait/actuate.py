@@ -32,6 +32,7 @@ from .groups import (  # noqa: F401  -- 呼叫端與測試沿用 `actuate.<名>`
     sync_signals,
 )
 from .model import PREFLIGHT_PREFIX, TERMINAL, Item, Policy, ReadError, RunFact, State
+from .quota import throttled
 
 PREFLIGHT, MAIN_TIP, OTHER, OLD_RED = range(4)
 #: 機制自造的暫存分支；只有這些分支上的非綠 run 可刪（REQ-AP-CI-45）。
@@ -166,10 +167,11 @@ def _reroute(fact: RunFact, run: Runner, dry_run: bool) -> str | None:
 
 
 def _send(fact: RunFact, action: str, run: Runner, dry_run: bool) -> str | None:
-    """發一個重跑類動作：空字串＝已發（或別人已經發了）；None＝改派不適用（沒有發、不算被拒）；
-    其他＝被拒原因。"""
+    """發一個重跑類動作：空字串＝已發（或別人已經發了）；None＝沒有發、也不算被拒（改派不適用、
+    或額度擋下）；其他＝被拒原因。"""
     if action == "reroute":
-        return _reroute(fact, run, dry_run)
+        why = _reroute(fact, run, dry_run)
+        return None if why and throttled(why) else why
     if dry_run:
         return ""
     if action == "rerun_failed":
@@ -178,6 +180,8 @@ def _send(fact: RunFact, action: str, run: Runner, dry_run: bool) -> str | None:
     else:
         why = gh_write(["gh", "api", "-X", "POST", f"{REPO}/actions/runs/{fact.id}/rerun"],
                        run)[0]
+    if why and throttled(why):
+        return None  # 額度擋下的：沒發出去，也不是 GitHub 拒絕
     return "" if why and capacity.already_moved(fact.id, fact.attempt, run) else why
 
 

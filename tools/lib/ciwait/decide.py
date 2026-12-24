@@ -23,6 +23,10 @@ _FAILED_ONLY = frozenset({"failure", "timed_out"})
 RECHECK = timedelta(minutes=15)
 #: 非容量成因連續重跑超過這個次數仍紅就不再當暫時性（交給人修）。
 MAX_RERUNS = 3
+#: 同一 attempt 的重跑被 GitHub 拒絕這麼多次就不再試（歸群派修）。
+MAX_REJECTS = 3
+#: 守護自己的兩支 workflow；舊版重跑＝舊機制復活，所以取到證據前也不重跑。
+SELF_WORKFLOWS = frozenset({"ci-red-guard", "ci-red-relay"})
 #: 預跑分支的紅先留給等待端（它 15 分重跑／改派）；守護過這段時間沒人動才接手。
 PREFLIGHT_GRACE = timedelta(minutes=30)
 
@@ -82,6 +86,10 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
     if ev.never_landed and ev.issue:
         return item(State.ARCHIVED, "", "", "never_landed", None)
 
+    # 從未進 main 的成因在多支提交上出現＝重複發生的真問題，不自動關
+    if ev.repeated and not ev.fix:
+        return fixing("同一成因在多支不同提交上出現")
+
     if (ev.collected and ev.category in TRANSIENT and ev.category != "cloud-capacity"
             and run.attempt - 1 > MAX_RERUNS):
         if ev.fix:
@@ -95,9 +103,12 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
             return item(State.RERUN, GUARD, "", "預跑分支：等待端先處理", grace)
         if action and ev.rerun_errors:
             reason = f"重跑被拒 {ev.rerun_errors} 次：{ev.last_error}"
+            if ev.collected and ev.rerun_errors >= MAX_REJECTS:
+                return fixing(reason)
         return item(State.RERUN, GUARD, action, reason, due)
 
-    if rerunnable(run, policy, now):
+    revives = ev.legacy_guard or (run.workflow in SELF_WORKFLOWS and not ev.collected)
+    if rerunnable(run, policy, now) and not revives:
         if run.attempt == 1:
             return rerun(_rerun_action(run), "還沒重跑過",
                          run.created_at + timedelta(days=policy.must_rerun_by_days))
@@ -110,8 +121,10 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
     else:
         if run.conclusion == "skipped" and ev.fix:
             return item(State.FIXED, "", "", f"同 job 自 {ev.fix.sha[:12]} 起真的跑綠", None)
-        if ev.verdict == "rooted":
+        if ev.verdict == "rooted" and ev.covered:
             return item(State.ARCHIVED, "", "", "不可重跑，成因群已根治", None)
+        if ev.recurred and not ev.fix:
+            return fixing("根治判定後復發")
         if ev.verdict in ("bypassed", "open"):
             return fixing(f"不可重跑，成因群判定 {ev.verdict}")
         if run.attempt >= 2 and ev.fix:
@@ -125,6 +138,8 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
     reason = "尚未取證"
     if ev.collected:
         reason = "needs_verdict" if ev.issue else "待歸群判定"
+    if ev.legacy_guard:
+        reason = "needs_verdict"
     return item(State.TRIAGE, MASTER, "open_group" if needs_group else "", reason, triage_due)
 
 def overdue(item: Item, now: datetime) -> bool:

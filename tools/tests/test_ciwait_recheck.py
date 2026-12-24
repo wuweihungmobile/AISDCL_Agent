@@ -1,0 +1,474 @@
+"""第二次獨立 QA 退件的鎖（`lib/ciwait`）：每條一支 QA 情境、一支換過情境。GitHub 一律用記憶體替身。
+
+受測：`tools/lib/ciwait/groups.py`、`tick.py`、`decide.py`、`evidence.py`、`quota.py`、`population.py`。
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import sys
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest import mock
+
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
+
+from test_ciwait_tick import NOW, B, Hub, go, items, row  # noqa: E402
+
+from lib.ciwait import actuate, repair  # noqa: E402
+from lib.ciwait.model import State  # noqa: E402
+
+OLD_H = 24 * 40          # 超過重跑窗
+
+
+def at(hours: float):
+    return NOW + timedelta(hours=hours)
+
+
+class World(Hub):
+    """Hub 加上：線性提交史（compare 依序號）、Issue 編輯／標籤／檢視、main 綠清單、額度。"""
+
+    def __init__(self, *rows):
+        super().__init__(*rows)
+        self.line = [f"{n}" * 40 for n in "abcde"]   # 舊到新；main＝最後一個
+        self.unreadable: set[str] = set()            # 路徑含此字串 ⇒ HTTP 502
+        self.reject_rerun = ""
+        self.reject_issue = ""                       # "create"｜"close"｜"reopen"
+        self.old_guard: set[str] = set()             # 這些提交上的守護 workflow 是舊版
+
+    def __call__(self, argv):
+        if argv[1:3] == ["issue", "edit"] and ("--add-label" in argv or "--remove-label" in argv):
+            self.calls.append(argv)
+            found = next(i for i in self.issues if str(i["number"]) == argv[3])
+            gone = argv[argv.index("--remove-label") + 1].split(",") \
+                if "--remove-label" in argv else []
+            add = [argv[argv.index("--add-label") + 1]] if "--add-label" in argv else []
+            found["labels"] = [x for x in found["labels"] if x not in gone] + add
+            return 0, "", ""
+        if argv[1:2] == ["issue"] and argv[2] == self.reject_issue \
+                and ("ci-defect" in argv or argv[2] != "create"):
+            self.calls.append(argv)
+            return 1, "", "gh: Forbidden (HTTP 403)"
+        if self.reject_rerun and (argv[1:3] == ["run", "rerun"] or argv[-1].endswith("/rerun")):
+            self.calls.append(argv)
+            return 1, "", self.reject_rerun
+        return super().__call__(argv)
+
+    def _rest(self, argv):
+        path = next(a for a in argv if a.startswith(("repos/", "rate_limit")))
+        ok = lambda o: (0, json.dumps(o), "")  # noqa: E731
+        if any(token in path for token in self.unreadable):
+            return 1, "", "gh: Server Error (HTTP 502)"
+        if "/compare/" in path:
+            base, head = path.split("/compare/")[1].split("?")[0].split("...")
+            rank = {s: n for n, s in enumerate(self.line)} | {"main": len(self.line) - 1}
+            if base not in rank or head not in rank:
+                return ok({"status": "ahead"})
+            gap = rank[head] - rank[base]
+            return ok({"status": "ahead" if gap > 0 else "behind" if gap else "identical"})
+        if "/commits/" in path:
+            sha = path.rsplit("/", 1)[1]
+            return ok({"sha": next(s for s in self.line if s.startswith(sha))})
+        if "/contents/" in path:
+            sha = path.rsplit("ref=", 1)[1]
+            text = "run: --cloud-guard" if sha in self.old_guard else "run: --board-tick"
+            return ok({"content": base64.b64encode(text.encode()).decode()})
+        if "/actions/workflows/" in path and "status=success" in path:
+            rows = [r for r in self.rows
+                    if r["conclusion"] == "success" and r["head_branch"] == "main"]
+            return ok({"total_count": len(rows), "workflow_runs": rows})
+        return super()._rest(argv)
+
+    def defects(self):
+        return [i for i in self.issues if i["title"] != B.TITLE]
+
+    def rooted(self, fix: str, when) -> None:
+        """走正式出口下 rooted（記下修復提交與判定時刻）。"""
+        issue = self.defects()[0]["number"]
+        members = B.defect_groups(B.load(self).items).get(str(issue), [])
+        rc, line = actuate.set_verdict(issue, "rooted", fix, members=members, run=self, now=when)
+        assert rc == 0, line
+
+
+def green(rid=50, sha="c" * 40, age_h=1.0, **kw):
+    return row(rid, "success", sha=sha, age_h=age_h, **kw)
+
+
+class TestRootedOnlyCoversOldReds(unittest.TestCase):
+    """N1：`rooted` 只封存判定前建立、且不含修復提交的紅。"""
+
+    def setup_archived(self, when=1):
+        hub = World(row(1, sha="a" * 40, age_h=OLD_H), green())
+        hub.line = ["a" * 40, "c" * 40, "d" * 40]
+        go(hub)
+        hub.rooted("c" * 40, at(when))
+        go(hub, now=at(when + 0.25))
+        go(hub, now=at(when + 0.5))
+        self.assertEqual(items(hub)[1].state, State.ARCHIVED)
+        return hub
+
+    def test_a_new_red_after_the_verdict_revokes_it_and_reopens(self):
+        hub = self.setup_archived()
+        self.assertEqual(hub.defects()[0]["state"], "CLOSED")
+        hub.rows.insert(0, row(3, sha="d" * 40, age_h=-3, attempt=2))
+        go(hub, now=at(4))
+        go(hub, now=at(5))
+        got = items(hub)[3]
+        self.assertEqual((got.state, got.backlog), (State.FIXING, False), got.reason)
+        self.assertEqual(hub.defects()[0]["state"], "OPEN")
+        self.assertNotIn("verdict:rooted", hub.defects()[0]["labels"])
+        self.assertEqual(items(hub)[1].state, State.ARCHIVED, "舊的已封存項不倒退")
+        go(hub, now=at(24 * 40))
+        self.assertEqual(items(hub)[3].state, State.FIXING, "滿 30 天也不得封存")
+
+    def test_a_red_that_predates_the_verdict_but_contains_the_fix_is_a_recurrence(self):
+        """換情境：紅在判定**之前**就建立、下判定時看板還沒看到，而且它已經含修復提交。"""
+        hub = World(row(1, sha="a" * 40, age_h=OLD_H), green())
+        hub.line = ["a" * 40, "c" * 40, "d" * 40]
+        go(hub)
+        hub.rows.insert(0, row(3, "failure", sha="d" * 40, age_h=-0.5, attempt=2))
+        hub.rooted("c" * 40, at(1))
+        go(hub, now=at(1.5))
+        go(hub, now=at(24 * 31))
+        got = items(hub)[3]
+        self.assertEqual(got.state, State.FIXING, got.reason)
+        self.assertNotIn("verdict:rooted", hub.defects()[0]["labels"])
+        self.assertEqual(hub.defects()[0]["state"], "OPEN")
+
+    def test_a_label_without_a_recorded_verdict_archives_nothing(self):
+        hub = World(row(1, "skipped", sha="a" * 40, age_h=OLD_H))
+        go(hub)
+        hub.defects()[0]["labels"].append("verdict:rooted")
+        go(hub, now=at(1))
+        go(hub, now=at(24 * 31))
+        got = items(hub)[1]
+        self.assertEqual((got.state, got.reason), (State.TRIAGE, "needs_verdict"))
+
+    def test_an_unreadable_compare_keeps_the_item_waiting(self):
+        hub = World(row(1, sha="a" * 40, age_h=OLD_H), green())
+        hub.line = ["a" * 40, "c" * 40]
+        go(hub)
+        hub.rooted("c" * 40, at(1))
+        hub.unreadable = {"/compare/" + "c" * 40}
+        go(hub, now=at(2))
+        self.assertNotEqual(items(hub)[1].state, State.ARCHIVED)
+
+    def test_a_flaky_group_that_flakes_again_after_rooted_is_visible_again(self):
+        hub = World(row(1, "success", age_h=1))
+        go(hub)
+        sig = [{"key": "w|job|t", "run": n, "at": at(-1).isoformat()} for n in (7, 8)]
+        actuate.sync_signals(sig, run=hub, dry_run=False, now=NOW)
+        number = hub.defects()[0]["number"]
+        rc, line = actuate.set_verdict(number, "rooted", "c" * 40, members=[], run=hub,
+                                       now=at(1))
+        self.assertEqual(rc, 0, line)
+        sig.append({"key": "w|job|t", "run": 9, "at": at(5).isoformat()})
+        actuate.sync_signals(sig, run=hub, dry_run=False, now=at(6))
+        self.assertEqual(hub.defects()[0]["state"], "OPEN")
+        self.assertNotIn("verdict:rooted", hub.defects()[0]["labels"])
+        self.assertTrue(sig[-1]["open"])
+
+
+class TestEvidenceBelongsToItsAttempt(unittest.TestCase):
+    """N2：舊 attempt 的證據不得貼到新 attempt。"""
+
+    def rerun_red(self, broken: str, attempt: int = 2):
+        hub = World(row(1, age_h=5, sha="a" * 40))
+        hub.log = "FAILED tools/t.py::test_flaky - x\n##[error]b\n"
+        go(hub)
+        self.assertEqual(items(hub)[1].evidence.failed_tests, ("tools/t.py::test_flaky",))
+        before = len(hub.defects())
+        hub.rows = [row(1, age_h=5, attempt=attempt, sha="a" * 40)]
+        hub.log = "FAILED tools/t.py::test_REAL_DEFECT - x\n##[error]b\n"
+        hub.unreadable = {broken}
+        go(hub, now=at(1))
+        got = items(hub)[1]
+        self.assertIn("證據待更新", got.reason)
+        self.assertEqual((got.evidence.collected, got.evidence.group, got.action), (False, "", ""))
+        self.assertEqual(len(hub.defects()), before, "不得拿舊證據開群")
+        hub.unreadable = set()
+        go(hub, now=at(2))
+        got = items(hub)[1]
+        self.assertEqual(got.evidence.failed_tests, ("tools/t.py::test_REAL_DEFECT",))
+        self.assertEqual(got.state, State.FIXING)
+
+    def test_a_502_on_the_new_attempt_is_retried_until_it_reads(self):
+        self.rerun_red("/attempts/2/")
+
+    def test_a_log_500_two_attempts_later_is_not_the_old_log(self):
+        """換情境：兩趟之間跳了兩個 attempt，job 清單讀得到、log 讀不到。"""
+        self.rerun_red("/logs", attempt=3)
+
+    def test_running_out_of_budget_on_the_new_attempt_is_not_the_old_evidence(self):
+        hub = World(row(1, age_h=5))
+        go(hub)
+        hub.rows = [row(1, age_h=5, attempt=2)]
+        go(hub, now=at(1), budget=0)
+        got = items(hub)[1]
+        self.assertFalse(got.evidence.collected, got.reason)
+        self.assertIn("證據待更新", got.reason)
+
+
+class TestRejectedRerunHasAnEnd(unittest.TestCase):
+    """P2-1：重跑被拒 3 次 ⇒ 歸群、FIXING。"""
+
+    def run_ticks(self, hub, n=5):
+        for k in range(n):
+            go(hub, now=at(24 * k))
+        return items(hub)[1]
+
+    def test_a_startup_failure_github_refuses_goes_to_repair(self):
+        hub = World(row(1, "startup_failure", age_h=1))
+        hub.reject_rerun = "This workflow run cannot be retried"
+        got = self.run_ticks(hub)
+        self.assertEqual(got.state, State.FIXING, got.reason)
+        self.assertIn("重跑被拒 3 次", got.reason)
+        self.assertEqual(len(hub.defects()), 1)
+
+    def test_a_refused_retry_of_a_cancelled_second_attempt_also_ends(self):
+        """換情境：暫時性成因（取消）第二個 attempt，退避重試一直被拒。"""
+        hub = World(row(1, "cancelled", age_h=30, attempt=2))
+        hub.reject_rerun = "gh: Forbidden (HTTP 403)"
+        self.assertEqual(self.run_ticks(hub).state, State.FIXING)
+
+    def test_two_refusals_are_not_the_end(self):
+        hub = World(row(1, "startup_failure", age_h=1))
+        hub.reject_rerun = "nope"
+        self.assertEqual(self.run_ticks(hub, 2).state, State.RERUN)
+
+
+class TestIssueWritesAreNotSilent(unittest.TestCase):
+    """P2-2：開／重開／關 Issue 失敗 ⇒ 記進看板、rc 3、下一趟補做。"""
+
+    def test_a_refused_create_reddens_the_tick_and_is_retried(self):
+        hub = World(row(1, attempt=2, age_h=4))
+        hub.reject_issue = "create"
+        rc, lines = go(hub)
+        self.assertEqual(rc, 3, lines)
+        self.assertIn("開缺陷群失敗", " ".join(B.load(hub).notes))
+        card = next(i for i in hub.issues if i["title"] == B.TITLE)
+        self.assertIn("開缺陷群失敗", card["body"])
+        hub.reject_issue = ""
+        rc, lines = go(hub, now=at(1))
+        self.assertEqual((rc, len(hub.defects()), B.load(hub).notes), (0, 1, []), lines)
+
+    def test_a_refused_close_is_reported_and_done_next_time(self):
+        """換情境：關閉被拒。"""
+        hub = World(row(1, age_h=5, attempt=2))
+        go(hub)
+        hub.rows.insert(0, green(sha="c" * 40, age_h=1))
+        hub.reject_issue = "close"
+        rc, lines = go(hub, now=at(1))
+        self.assertEqual(rc, 3, lines)
+        self.assertIn("關閉", " ".join(B.load(hub).notes))
+        hub.reject_issue = ""
+        rc, _lines = go(hub, now=at(2))
+        self.assertEqual((rc, hub.defects()[0]["state"]), (0, "CLOSED"))
+
+
+class TestImplausibleListIsUnknown(unittest.TestCase):
+    """P2-3：清單沒有本次 run、或總數大減 ⇒ unknown，不更新看板。"""
+
+    def guard_env(self, rid):
+        return mock.patch.dict(os.environ, {"GITHUB_WORKFLOW": "ci-red-guard",
+                                            "GITHUB_RUN_ID": str(rid)})
+
+    def check_untouched(self, hub, rc, lines, head):
+        self.assertEqual(rc, 3, lines)
+        self.assertTrue(lines[-1].startswith("CI_BOARD=unknown "), lines[-1])
+        self.assertEqual(hub.head, head, "不得更新看板")
+
+    def test_an_empty_list_with_empty_counts_is_unknown(self):
+        hub = World(row(1, age_h=900), row(2, age_h=100), row(3, "success", age_h=1))
+        go(hub)
+        saved, head = hub.rows, hub.head
+        hub.rows = []
+        rc, lines = go(hub, now=at(1))
+        self.check_untouched(hub, rc, lines, head)
+        hub.rows = saved
+        go(hub, now=at(2))
+        self.assertTrue(all(i.backlog for i in items(hub).values()), "恢復後歷史仍是歷史")
+        self.assertEqual(B.load(hub).resolved, [])
+
+    def test_a_list_without_this_run_is_unknown_even_on_first_import(self):
+        """換情境：首次匯入、總數沒得比，但清單裡沒有正在跑的自己。"""
+        hub = World(row(1, age_h=900))
+        with self.guard_env(777):
+            rc, lines = go(hub)
+        self.assertEqual((rc, hub.head, hub.issues), (3, None, []), lines)
+
+    def test_a_tenth_missing_is_unknown_but_a_few_deletions_are_not(self):
+        hub = World(*(row(n, "success", age_h=n) for n in range(1, 101)))
+        go(hub)
+        head = hub.head
+        hub.rows = hub.rows[:90]
+        rc, lines = go(hub, now=at(1))
+        self.check_untouched(hub, rc, lines, head)
+        hub.rows = [row(n, "success", age_h=n) for n in range(1, 97)]
+        self.assertEqual(go(hub, now=at(2))[0], 0)
+
+
+class TestRootedNeedsGreen(unittest.TestCase):
+    """P2-4：`rooted` 要有該提交或其 main 後代同 job 的綠，且群內沒有更新的紅。"""
+
+    def refuse(self, hub, word):
+        go(hub)
+        members = B.defect_groups(B.load(hub).items)[str(hub.defects()[0]["number"])]
+        rc, line = actuate.set_verdict(hub.defects()[0]["number"], "rooted", "c" * 40,
+                                       members=members, run=hub, now=at(1))
+        self.assertEqual(rc, 1, line)
+        self.assertIn(word, line)
+        self.assertNotIn("verdict:rooted", hub.defects()[0]["labels"])
+
+    def test_no_green_of_that_job_after_the_fix_is_refused(self):
+        hub = World(row(1, age_h=900, attempt=2, sha="a" * 40))
+        hub.line = ["a" * 40, "c" * 40]
+        self.refuse(hub, "no-green-proof")
+
+    def test_a_member_newer_than_the_green_is_refused(self):
+        """換情境：有綠，但之後群裡又紅過。"""
+        hub = World(row(1, age_h=900, attempt=2, sha="a" * 40),
+                    green(sha="c" * 40, age_h=100),
+                    row(2, age_h=3, attempt=2, sha="b" * 40, branch="x"))
+        hub.line = ["a" * 40, "b" * 40, "c" * 40]
+        self.refuse(hub, "no-green-proof")
+
+
+class TestOldGuardIsNeverRevived(unittest.TestCase):
+    """P2-5：舊版守護／接力的紅不重跑、改待判定。"""
+
+    def check(self, hub, rid=1):
+        for k in range(3):
+            go(hub, now=at(k))
+        self.assertFalse([c for c in hub.calls if c[1:3] == ["run", "rerun"]
+                          or c[-1].endswith("/rerun")])
+        got = items(hub)[rid]
+        self.assertEqual((got.state, got.action), (State.TRIAGE, "open_group")
+                         if not got.evidence.issue else (State.TRIAGE, ""))
+        self.assertEqual(repair.candidates(B.load(hub), at(24)), [])
+
+    def test_a_cancelled_old_guard_run_is_not_rerun(self):
+        hub = World(row(1, "cancelled", workflow="ci-red-guard", event="schedule", age_h=48,
+                        sha="a" * 40))
+        hub.old_guard = {"a" * 40}
+        self.check(hub)
+
+    def test_an_old_relay_whose_contents_cannot_be_read_is_not_rerun(self):
+        """換情境：接力、且那一趟連舊檔都讀不到（未取證也不得重跑）。"""
+        hub = World(row(1, workflow="ci-red-relay", event="workflow_dispatch", age_h=48,
+                        sha="a" * 40))
+        hub.unreadable = {"/contents/"}
+        go(hub)
+        self.assertFalse([c for c in hub.calls if c[1:3] == ["run", "rerun"]
+                          or c[-1].endswith("/rerun")])
+        hub.old_guard, hub.unreadable = {"a" * 40}, set()
+        self.check(hub)
+
+
+class TestRepeatedUnlandedGroup(unittest.TestCase):
+    """P2-6：同一成因有 2 支以上不同提交 ⇒ 不自動關，進派修候選。"""
+
+    def landing_hub(self, *rows):
+        hub = World(*rows, row(90, "success", age_h=1, workflow="other"))
+        hub.line = [r["head_sha"] for r in rows] + ["0" * 40]
+        hub.line = ["0" * 40] + [r["head_sha"] for r in rows]
+
+        class Diverged(World):
+            def _rest(self, argv):
+                if any(a.endswith("...main") for a in argv if "/compare/" in a):
+                    return 0, json.dumps({"status": "diverged"}), ""
+                return super()._rest(argv)
+
+        hub.__class__ = Diverged
+        return hub
+
+    def pre(self, rid, age_h, branch=None, **kw):
+        return row(rid, age_h=age_h, branch=branch or f"ci-preflight/{rid}", attempt=2, **kw)
+
+    def test_the_same_test_on_three_days_stays_open(self):
+        hub = self.landing_hub(self.pre(1, 80))
+        for k in (0, 1):
+            go(hub, now=at(k))
+        self.assertEqual(hub.defects()[0]["state"], "CLOSED")
+        hub.rows.insert(0, self.pre(2, -24))
+        for k in (25, 26, 27):
+            go(hub, now=at(k))
+        got = items(hub)[2]
+        self.assertEqual(got.state, State.FIXING, got.reason)
+        self.assertEqual(hub.defects()[0]["state"], "OPEN")
+        self.assertTrue(repair.candidates(B.load(hub), at(40)))
+
+    def test_two_commits_seen_in_the_same_tick_are_not_archived(self):
+        """換情境：兩支同一趟就看到，其中一支是 PR 事件。"""
+        hub = self.landing_hub(self.pre(1, 50),
+                               self.pre(2, 40, branch="feature/x", event="pull_request"))
+        for k in (0, 1, 2):
+            go(hub, now=at(k))
+        self.assertEqual({i.state for i in items(hub).values()}, {State.FIXING})
+        self.assertEqual(hub.defects()[0]["state"], "OPEN")
+
+
+class TestJobLevelLine(unittest.TestCase):
+    def jobs_hub(self, *conclusions, **kw):
+        class Jobs(World):
+            def _rest(self, argv):
+                if any("/runs/7/attempts/" in a for a in argv):
+                    jobs = [{"id": n, "name": f"j{n}", "conclusion": c, "status": "completed",
+                             "steps": []} for n, c in enumerate(conclusions)]
+                    return 0, json.dumps({"total_count": len(jobs), "jobs": jobs}), ""
+                return super()._rest(argv)
+
+        return Jobs(row(7, "success", age_h=1, sha="b" * 40), **kw)
+
+    def test_skipped_and_cancelled_jobs_of_the_main_tip_are_counted(self):
+        hub = self.jobs_hub("success", "skipped", "skipped", "cancelled")
+        go(hub)
+        want = "main 最新提交 job 層：略過 2、取消 1"
+        self.assertIn(want, B.load(hub).tip_jobs)
+        card = next(i for i in hub.issues if i["title"] == B.TITLE)
+        self.assertIn(want, card["body"])
+
+    def test_no_budget_says_so_instead_of_zero(self):
+        hub = self.jobs_hub("skipped")
+        go(hub, budget=0)
+        self.assertIn("未讀", B.load(hub).tip_jobs)
+
+
+class TestSameEventFamily(unittest.TestCase):
+    """P3：首次匯入「目前仍紅」與修復證明同一套事件分類。"""
+
+    def test_a_red_schedule_leg_is_not_history_because_a_push_leg_is_green(self):
+        hub = World(row(1, event="schedule", age_h=30, attempt=2),
+                    row(2, "success", age_h=2))
+        go(hub)
+        self.assertFalse(items(hub)[1].backlog)
+
+    def test_a_red_push_is_not_history_because_a_schedule_is_green(self):
+        hub = World(row(1, age_h=30, attempt=2), row(2, "success", event="schedule", age_h=2))
+        go(hub)
+        self.assertFalse(items(hub)[1].backlog)
+
+    def test_a_failed_rebuild_does_not_turn_history_into_new_reds(self):
+        hub = World(row(1, age_h=900), row(2, age_h=800), row(3, "success", age_h=1))
+        go(hub)
+        hub.head, hub.broken = None, {"actions/runs?"}
+        go(hub, now=at(1))
+        hub.broken = set()
+        go(hub, now=at(2))
+        self.assertTrue(all(i.backlog for i in items(hub).values()))
+
+    def test_a_failed_first_import_is_still_a_first_import(self):
+        """換情境：第一趟就讀不到（不是重建）。"""
+        hub = World(row(1, age_h=900), row(3, "success", age_h=1))
+        hub.broken = {"actions/runs?"}
+        go(hub)
+        hub.broken = set()
+        go(hub, now=at(2))
+        self.assertTrue(items(hub)[1].backlog)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,6 +8,8 @@ WHY：各步的判準各住各的模組，本檔只管順序與三條界線：
 - 守護有牆鐘上限：取證滿 `EVIDENCE_WALL_SEC` 就停、已取到的先存（途中每 `CHECKPOINT_EVERY` 筆
   也存一次），重跑與寫看板照做。
 - `dry_run` 一個字都不寫出去。
+- 開趟先問剩餘額度，不夠就整趟不做、接力睡到重置（`quota`）；額度擋下的不算失敗。
+- 平時只讀最近幾頁加看板存量，逐結論對不上、有未取證的舊項、或距上次全量滿一天才全量讀。
 任何輸出的 CI 狀態只有 `CI_BOARD=` 這一行。
 """
 
@@ -16,73 +18,42 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
-from . import actuate, board, decide, evidence, population
+from . import actuate, board, decide, evidence, population, quota
 from .ghio import Runner, parse_ts
 from .model import TERMINAL, Board, Evidence, Item, Policy, ReadError, RunFact, State, Trust
+from .quota import Meter
 
 #: 雲端每趟 API 呼叫上限（`GITHUB_TOKEN` 每小時 1000 次）。
 CALL_CAP = 600
-#: 取證之後還要重跑、開 Issue、寫看板；`rate_limit` 剩餘額度至少替這些留這麼多。
-CALL_RESERVE = 100
 #: 取證預算裡留給偶發信號的上限（否則歷史積壓會一直把它擠掉）。
 SIGNAL_RESERVE = 100
-#: 內容不會變的查詢（同提交的 compare、某 attempt 的 job 與 log）跨筆快取。
-_CACHEABLE = ("/compare/", "/attempts/", "/actions/jobs/")
 #: 取證階段的牆鐘上限（守護 job 30 分逾時，留時間做重跑與寫看板）。
 EVIDENCE_WALL_SEC, CHECKPOINT_EVERY = 20 * 60, 50
 #: 重跑被拒後同一趟改挑下一筆的回合數；一趟至多查幾支紅提交是否進過 main。
 EXECUTE_ROUNDS, LANDING_PER_TICK = 3, 100
 #: 這一趟失敗時多久後仍要回看（接力鏈不得因一次失敗中斷）。
 FAILED_RECHECK_SEC = 1800
+#: 全量讀清單至少一天一次；清單總數比上一版少超過這個比例＝不可信。
+FULL_EVERY, SHRINK_LIMIT = timedelta(hours=24), 0.05
 
 
-class Meter:
-    """數 gh 呼叫、快取不變的查詢；`limit` 有值且用完 ⇒ `ReadError`。"""
-
-    def __init__(self, run: Runner, clock: Callable[[], float] = time.monotonic) -> None:
-        self._run, self._lock, self._cache = run, threading.Lock(), {}
-        self.calls, self.limit, self.exhausted = 0, None, False
-        self.clock, self.deadline = clock, None
-
-    def __call__(self, argv: list[str]) -> tuple[int, str, str]:
-        key = tuple(argv)
-        keep = argv[:2] == ["gh", "api"] and len(argv) == 3 and any(
-            m in argv[2] for m in _CACHEABLE)
-        with self._lock:
-            if keep and key in self._cache:
-                return self._cache[key]
-            if (self.limit is not None and self.calls >= self.limit) or (
-                    self.deadline is not None and self.clock() >= self.deadline):
-                self.exhausted = True
-                raise ReadError("API 呼叫預算用完")
-            self.calls += 1
-        got = self._run(argv)
-        if keep and got[0] == 0:
-            self._cache[key] = got
-        return got
-
-
-def _evidence_limit(meter: Meter, budget: int) -> int:
-    """取證階段的累計呼叫上限。`rate_limit` 查詢不耗額度；讀不到就不取證。"""
-    try:
-        rc, out, _err = meter(["gh", "api", "rate_limit"])
-        remaining = json.loads(out)["resources"]["core"]["remaining"] if rc == 0 else 0
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        remaining = 0
-    return min(budget, meter.calls + max(0, int(remaining) - CALL_RESERVE))
+def _evidence_limit(meter: Meter, budget: int, reserve: int) -> int:
+    """取證階段的累計呼叫上限；剩餘額度讀不到就不取證。"""
+    remaining = meter.remaining()
+    return min(budget, meter.calls + max(0, (remaining or 0) - reserve))
 
 
 def _wants_evidence(fact: RunFact, old: Item | None, runs: list[RunFact]) -> int | None:
     """取證順位（小者先）：0 整筆重取｜1 只重查修復證明（有還沒比過的 main 綠）；None＝不用。"""
     if fact.status != "completed":
         return None
-    if old is None or not old.evidence.collected or old.run.attempt != fact.attempt:
+    if (old is None or not old.evidence.collected or old.run.attempt != fact.attempt
+            or old.evidence.attempt not in (0, fact.attempt)):
         return 0
     if old.state in TERMINAL or old.evidence.fix:
         return None
@@ -127,11 +98,16 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
 
 def _judge(fact: RunFact, ev: Evidence, old: Item | None, now: datetime, backlog: bool,
            why: str = "") -> Item:
+    stale = fact.status == "completed" and ev.attempt not in (0, fact.attempt)
+    if stale:  # 舊 attempt 的證據不得拿來開群或派修
+        ev = Evidence(attempt=ev.attempt, recurred=ev.recurred)
     item = decide.decide(fact, ev, Policy(), old, now)
-    if old is None and backlog:
+    if (old is None and backlog) or ev.legacy_guard:
         item = replace(item, backlog=True)
     if why and not ev.collected:
         item = replace(item, reason=f"取證失敗：{why}")
+    if stale and item.state not in TERMINAL:
+        item = replace(item, reason=f"證據待更新（{item.reason}）")
     return item
 
 
@@ -155,15 +131,16 @@ def _resolved(old: Board, runs: list[RunFact], now: datetime) -> list[dict]:
 
 
 def _write_back(items: list[Item], opened: dict[str, tuple[int, str]], now: datetime,
-                ) -> list[Item]:
-    """缺陷群編號與判定寫回證據並重判。"""
+                before: list[Item]) -> list[Item]:
+    """缺陷群編號、判定與 `rooted` 蓋得到與否寫回證據並重判。"""
     out = []
-    for item in items:
+    for item, old in zip(items, before, strict=True):
         hit = opened.get(item.evidence.group) if item.evidence.group else None
-        if hit is None or (item.evidence.issue, item.evidence.verdict) == hit:
+        same = hit is None or (item.evidence.issue, item.evidence.verdict) == hit
+        if same and item.evidence == old.evidence:
             out.append(item)
             continue
-        ev = replace(item.evidence, issue=hit[0], verdict=hit[1])
+        ev = replace(item.evidence, issue=hit[0], verdict=hit[1]) if hit else item.evidence
         fresh = decide.decide(item.run, ev, Policy(), item, now)
         out.append(replace(fresh, backlog=item.backlog))
     return out
@@ -179,41 +156,91 @@ def _rebuilt(run: Runner) -> bool:
         return True
 
 
+def _listing(old: Board | None, meter: Meter, now: datetime,
+             ) -> tuple[list[RunFact], Trust, int, str]:
+    """回 `(清單, 對帳, GitHub 總數, 最近全量時刻)`。清單明顯不對時另設 `meter.hold`。"""
+    total, full_at = (old.total, old.full_at) if old else (0, "")
+    try:
+        got = None
+        last = parse_ts(full_at) if full_at else None
+        if old and old.trust.ok and old.items and last and now - last < FULL_EVERY:
+            known = [i.run for i in old.items]
+            waiting = [i.run.created_at for i in old.items
+                       if i.state not in TERMINAL and not i.evidence.collected]
+            reread = set(old.in_flight) | set(old.sent) | {
+                r.id for r in known if r.status != "completed"}
+            got = population.fetch_recent(meter, known, reread,
+                                          min([old.generated_at - timedelta(hours=2), *waiting]))
+        if got is None:
+            runs, trust = population.fetch(meter)
+            got, full_at = (runs, trust, len(runs)), now.isoformat(timespec="seconds")
+    except ReadError as exc:
+        return [], Trust(ok=False, reason=" ".join(str(exc).split())[:300]), total, full_at
+    runs, trust, count = got
+    mine = int(os.environ.get("GITHUB_RUN_ID") or 0)
+    if os.environ.get("GITHUB_WORKFLOW") == "ci-red-guard" and mine not in {r.id for r in runs}:
+        meter.hold = f"清單裡沒有正在跑的本次 run {mine}"
+    elif count < total * (1 - SHRINK_LIMIT):
+        meter.hold = f"run 總數自 {total} 掉到 {count}"
+    if meter.hold:
+        return [], Trust(ok=False, reason=meter.hold), total, full_at
+    return runs, trust, count, full_at
+
+
+def _tip_jobs(old: Board | None, runs: list[RunFact], meter: Meter) -> tuple[str, str]:
+    """main 最新提交各 run 的 job 層略過／取消數（看板母體只算 run，這行讓人對得上勾選清單）。
+    回 `(算自哪些 run, 那一行)`。"""
+    sha = actuate._main_tip(runs)  # noqa: SLF001
+    latest: dict[str, RunFact] = {}
+    for fact in sorted(runs, key=lambda f: f.id):
+        if fact.sha == sha and fact.branch == "main" and fact.status == "completed":
+            latest[fact.workflow] = fact
+    if not latest:
+        return "", ""
+    key = f"{sha}:" + ",".join(f"{f.id}.{f.attempt}" for f in sorted(latest.values(),
+                                                                     key=lambda f: f.id))
+    if old and old.tip_key == key:
+        return key, old.tip_jobs
+    head = f"main 最新提交 job 層（{sha[:12]}）"
+    try:
+        found = [str(j.get("conclusion")) for f in latest.values()
+                 for j in evidence.jobs_of(f.id, f.attempt, meter)]
+    except ReadError:
+        return "", f"{head}：額度不足或讀不到，未讀"
+    return key, (f"main 最新提交 job 層：略過 {found.count('skipped')}、取消 "
+                 f"{found.count('cancelled')}（{sha[:12]}）")
+
+
 def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             say: Callable[[str], None], *, dry_run: bool = True,
             deadline: float | None = None) -> tuple[Board, list[RunFact]]:
     """母體＋取證＋判定（除取證途中的看板存檔外不寫任何東西）。不可信 ⇒ 回上一份清單加
     `trust`。"""
-    try:
-        runs, trust = population.fetch(meter)
-    except ReadError as exc:
-        runs, trust = [], Trust(ok=False, reason=" ".join(str(exc).split())[:300])
-    rebuilt = old is None and _rebuilt(meter)
+    runs, trust, total, full_at = _listing(old, meter, now)
+    #: 上一版是「從沒成功讀到清單」的空看板＝這趟仍是首次匯入（或重建）
+    blank = old is not None and not old.items and not old.trust.ok
+    rebuilt = (old is None and _rebuilt(meter)) or (blank and bool(old.rebuilt_at))
     rebuilt_at = now.isoformat(timespec="seconds") if rebuilt else (old.rebuilt_at if old else "")
-    if rebuilt:
+    if old is None and rebuilt:
         say(f"看板分支不見了，重建於 {rebuilt_at}（期限自此重算）")
+    if meter.hold:
+        say(f"清單不可信：{meter.hold}；不更新看板（若真的刪了紀錄，刪 {board.BRANCH} 分支重建）")
     if not trust.ok:
         kept = old or Board(generated_at=now, trust=trust, items=[])
         return replace(kept, trust=trust, rebuilt_at=rebuilt_at), []
     prior = {i.run.id: i for i in old.items} if old else {}
     #: 首趟（沒有看板，或之前只寫過不可信的空看板）匯入的紅，除了「目前仍紅」者都是歷史積壓。
-    first = not rebuilt_at and (old is None or (not old.items and not old.trust.ok))
+    first = not rebuilt_at and (old is None or blank)
     stale = now - timedelta(days=Policy().rerun_window_days)
     facts = population.nongreen(runs)
     facts += [r for r in runs if r.status != "completed" and r.id in prior]
     in_flight = [r.id for r in runs if r.status != "completed" and r.id not in prior
                  and (r.attempt > 1
                       or (r.event == "workflow_dispatch" and r.workflow in actuate.ROUTES))]
-    green: dict[str, datetime] = {}  # workflow → main 上最近一次成功的建立時刻
-    for r in runs:
-        if (r.status == "completed" and r.conclusion == "success" and r.branch == "main"
-                and r.event in evidence.PROOF_EVENTS):
-            green[r.workflow] = max(green.get(r.workflow, r.created_at), r.created_at)
-
     def still_red(fact: RunFact) -> bool:
-        """main 上的紅，且同一 workflow 在它之後沒有任何成功。"""
+        """main 上的紅，且它之後沒有可當修復證明的成功（事件分類與修復證明同一套）。"""
         return (fact.branch == "main" and fact.event in evidence.PROOF_EVENTS
-                and not (fact.workflow in green and green[fact.workflow] > fact.created_at))
+                and not evidence._greens(fact, runs, False))  # noqa: SLF001
 
     signals = old.signals if old else []
     resolved = _resolved(old, runs, now) if old else []
@@ -229,7 +256,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             items.append(_judge(fact, ev, known, now, backlog, failed.get(fact.id, "")))
         return Board(generated_at=now, trust=trust, items=items, in_flight=in_flight,
                      resolved=resolved, signals=sig, rebuilt_at=rebuilt_at,
-                     quiet_flaky=old.quiet_flaky if old else 0)
+                     quiet_flaky=old.quiet_flaky if old else 0, total=total, full_at=full_at)
 
     def checkpoint(got: dict[int, Evidence]) -> None:
         """取證途中先存：守護被砍掉也不白做。清單時間沿用上一份（不讓下一趟以為已經做完）。"""
@@ -243,7 +270,11 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         finally:
             meter.limit, meter.deadline = saved_limit, saved_deadline
 
-    limit = _evidence_limit(meter, budget)
+    pending = sum(1 for f in facts if _wants_evidence(f, prior.get(f.id), runs) == 0)
+    reserve = quota.write_reserve(
+        groups=pending, reruns=len({f.workflow for f in facts
+                                    if decide.rerunnable(f, Policy(), now)}))
+    limit = _evidence_limit(meter, budget, reserve)
     meter.deadline = deadline  # 牆鐘只管取證；母體與對帳一定讀完
     meter.limit = limit - min(SIGNAL_RESERVE, max(0, limit - meter.calls) // 5)
     got, failed = _collect(facts, runs, prior, meter, now, None if dry_run else checkpoint)
@@ -253,8 +284,12 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     if unread:
         say(f"偶發信號 {len(unread)} 筆這趟讀不到（下趟再讀）：{unread[0][:200]}")
     meter.limit, meter.deadline, meter.exhausted = None, None, spent or meter.exhausted
+    state = build(got, failed, signals)
+    spent, meter.limit = meter.exhausted, limit  # job 層那一行同樣受預算管，不算取證用完
+    state.tip_key, state.tip_jobs = _tip_jobs(old, runs, meter)
+    meter.limit, meter.exhausted = None, spent
     say(f"取證 {len(got)} 筆、失敗 {len(failed)} 筆" + ("、預算用完" if meter.exhausted else ""))
-    return build(got, failed, signals), runs
+    return state, runs
 
 
 def _retire_unlanded(items: list[Item], meter: Meter, now: datetime,
@@ -262,7 +297,7 @@ def _retire_unlanded(items: list[Item], meter: Meter, now: datetime,
     """紅提交從未進 main 且分支／PR 已收掉者封存（就地更新）。"""
     todo = [(n, i) for n, i in enumerate(items)
             if i.state not in TERMINAL and i.run.status == "completed" and i.evidence.issue
-            and not (i.evidence.on_main or i.evidence.never_landed)
+            and not (i.evidence.on_main or i.evidence.never_landed or i.evidence.repeated)
             and not (i.run.branch == "main" and i.run.event in evidence.PROOF_EVENTS)]
     if not todo:
         return
@@ -276,6 +311,9 @@ def _retire_unlanded(items: list[Item], meter: Meter, now: datetime,
         if looked >= LANDING_PER_TICK:
             break
         ev = evidence.landing(item.run, item.evidence, branches, pr_heads, run=meter)
+        if ev.never_landed and len({i.run.sha for i in items
+                                    if i.evidence.group == ev.group}) > 1:
+            ev = replace(ev, never_landed=False, repeated=True)
         if ev != item.evidence:
             looked += 1
             fresh = decide.decide(item.run, ev, Policy(), item, now)
@@ -299,6 +337,8 @@ def _rerun(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_r
             word = "會做" if dry_run else ("已發" if sent else "失敗")
             say(f"{word} {action[rid]} run={rid}" + (f"：{errors[rid]}" if rid in errors else ""))
         tried |= {rid for rid, _sent in done}
+        if not dry_run:
+            state.sent += [rid for rid, sent in done if sent]
         taken |= {i.run.workflow for i in due if i.run.id not in errors}
         for index, item in enumerate(state.items):
             why = errors.get(item.run.id)
@@ -317,12 +357,15 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
          say: Callable[[str], None]) -> tuple[bool, int]:
     """缺陷群、偶發、重跑（就地更新 `state.items`）。回 (全部成功, 已試重跑數)；首次被拒算失敗。"""
     ok = True
+    problems: list[str] = []
     _retire_unlanded(state.items, meter, now, say)  # 先封存，缺陷群同一趟就能收掉
     try:
-        state.items = _write_back(
-            state.items, actuate.sync_groups(state.items, run=meter, dry_run=dry_run), now)
+        before = list(state.items)
+        opened = actuate.sync_groups(state.items, run=meter, dry_run=dry_run, problems=problems)
+        state.items = _write_back(state.items, opened, now, before)
         quiet: list[int] = []
-        actuate.sync_signals(state.signals, run=meter, dry_run=dry_run, now=now, quiet=quiet)
+        actuate.sync_signals(state.signals, run=meter, dry_run=dry_run, now=now, quiet=quiet,
+                             problems=problems)
         state.quiet_flaky = len(quiet)
     except ReadError as exc:
         say(f"缺陷群同步失敗：{exc}")
@@ -332,7 +375,10 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
         wanted = {i.evidence.group for i in state.items
                   if i.action == "open_group" and i.evidence.group}
         say(f"會開缺陷群 {min(len(wanted), actuate.MAX_NEW_ISSUES)}／待開 {len(wanted)}")
-    return ok and not rejected, tried
+    state.notes = problems
+    for line in problems:
+        say(line)
+    return ok and not rejected and not problems, tried
 
 def _next_wait(state: Board, tried: int, now: datetime) -> int | None:
     """下一次該回來看的秒數；None＝沒有要等的。本趟發過動作或有在途 run ⇒ 至多 15 分。"""
@@ -349,6 +395,30 @@ def _output(**values: object) -> None:
             handle.writelines(f"{k}={v}\n" for k, v in values.items())
 
 
+def _need(old: Board | None) -> int:
+    """這一趟最少要多少額度：固定開銷（清單頁）＋依待辦量的寫入預留。"""
+    pages = population.HEAD_PAGES
+    last = parse_ts(old.full_at) if old and old.full_at else None
+    if old is None or last is None or datetime.now(UTC) - last >= FULL_EVERY:
+        pages = max(pages, (old.total if old else 0) // population.PER_PAGE + 2)
+    items = old.items if old else []
+    groups = {i.evidence.group for i in items if i.action == "open_group"}
+    reruns = {i.run.workflow for i in items if i.state is State.RERUN and i.action}
+    return quota.BASE_OVERHEAD + pages + quota.write_reserve(groups=len(groups),
+                                                             reruns=len(reruns))
+
+
+def _defer(meter: Meter, now: datetime, dry_run: bool, say: Callable[[str], None],
+           left: int | None, need: int) -> int:
+    """額度不夠：整趟不做、rc 0、印明原因，接力睡到重置。"""
+    wait = quota.wait_for_reset(meter, now, FAILED_RECHECK_SEC)
+    say(f"CI_BOARD_SKIP=quota remaining={left} need={need} next={wait}s"
+        "（API 額度不足，本趟不做事；看板維持上一版）")
+    if not dry_run:
+        _output(next_wait_sec=wait)
+    return 0
+
+
 def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
          trigger_at: str = "", say: Callable[[str], None] = print,
          clock: Callable[[], float] = time.monotonic) -> int:
@@ -356,10 +426,16 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
     meter = Meter(run, clock)
     started = clock()
     tried = 0
+    left = meter.remaining()
+    meter.start = left
+    if left is not None and left <= quota.SAVE_RESERVE + quota.BASE_OVERHEAD:
+        return _defer(meter, now, dry_run, say, left, quota.SAVE_RESERVE + quota.BASE_OVERHEAD)
     for retry in (False, True):
         try:
             old = board.load(meter)
         except ReadError as exc:
+            if meter.hit:
+                return _defer(meter, now, dry_run, say, left, 0)
             say(f"CI_BOARD=unknown reason=看板讀不到：{' '.join(str(exc).split())}")
             if not dry_run:
                 _output(next_wait_sec=FAILED_RECHECK_SEC)
@@ -369,14 +445,22 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
             say(f"看板已涵蓋觸發事件（{trigger_at}），本趟不重算")
             say(board.summary_line(old, now))
             return 0
+        need = _need(old)
+        if left is not None and left < need:
+            return _defer(meter, now, dry_run, say, left, need)
         state, runs = compute(old, meter, now, budget, say, dry_run=dry_run,
                               deadline=started + EVIDENCE_WALL_SEC)
         ok = state.trust.ok
         if ok:
             ok, sent = _act(state, runs, meter, now, dry_run, say)
             tried += sent
+        if meter.hold:
+            say(board.summary_line(state, now))
+            return 3
         if dry_run:
             break
+        if meter.hit and not state.trust.ok:
+            return _defer(meter, now, dry_run, say, left, 0)
         try:
             saved = board.save(state, meter)
         except ReadError as exc:
@@ -390,8 +474,13 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
             say("看板沒寫進去（別的寫入者先寫了）")
             break
     wait = _next_wait(state, tried, now) if state.trust.ok else None
+    if meter.hit:  # 額度擋下的部分下一趟補做：不算失敗，睡到重置
+        say("API 額度擋下了部分呼叫：本趟做到哪算哪，重置後補做")
+        ok = state.trust.ok and not state.notes
     if not (ok and state.trust.ok):
         wait = min(wait or FAILED_RECHECK_SEC, FAILED_RECHECK_SEC)
+    if meter.hit or meter.exhausted:  # 沒別的待辦也要接力，否則剩下的取證沒人叫
+        wait = max(wait or 0, quota.wait_for_reset(meter, now, FAILED_RECHECK_SEC))
     if wait and not dry_run:
         _output(next_wait_sec=wait)
     say(f"API 呼叫 {meter.calls} 次")

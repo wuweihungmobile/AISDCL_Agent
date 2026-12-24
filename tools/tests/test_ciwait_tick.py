@@ -116,6 +116,8 @@ class Hub(FakeGitHub):
             return ok({"total_count": 1, "jobs": jobs})
         if "/compare/" in path:
             return ok({"status": "ahead"})
+        if "/contents/" in path:  # 預設是看板版的守護
+            return ok({"content": "cnVuOiAtLWJvYXJkLXRpY2s="})
         if "/actions/runs/" in path:
             rid = int(path.rsplit("/", 1)[1])
             return ok(next(r for r in self.rows if r["id"] == rid))
@@ -204,9 +206,10 @@ class TestTick(unittest.TestCase):
 
     def test_rate_limit_remaining_caps_the_budget(self):
         hub = Hub(row(1, age_h=900))
-        hub.remaining = tick.CALL_RESERVE
-        go(hub)
-        self.assertFalse(items(hub)[1].evidence.collected)
+        hub.remaining = 20  # 只夠看板寫入的保留額度：整趟不做、rc 0、什麼都不寫
+        rc, lines = go(hub)
+        self.assertEqual((rc, hub.head), (0, None), lines)
+        self.assertFalse([c for c in hub.calls if "/jobs?" in " ".join(c)])  # posix-abs-ok: URL
 
     def test_group_issue_number_is_written_back(self):
         hub = Hub(row(1, age_h=900))

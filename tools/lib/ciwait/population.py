@@ -17,7 +17,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
-from .ghio import Runner, gh_read, parse_ts
+from .ghio import GhError, Runner, gh_read, parse_ts
 from .model import NONGREEN, ReadError, RunFact, Trust
 
 PER_PAGE = 100
@@ -123,6 +123,43 @@ def live_refs(run: Runner) -> tuple[set[str], set[str]]:
         raise ReadError(f"分支／PR 清單缺欄位：{exc}") from exc
     return branches, heads
 
+def one_run(rid: int, run: Runner) -> RunFact | None:
+    """單支 run；明確的 404（紀錄已不在）回 None，其他讀不到 raise。"""
+    try:
+        return _fact(_api(f"{_RUNS}/{rid}", run))
+    except GhError as exc:
+        if "HTTP 404" in exc.err:
+            return None
+        raise
+
+
+def fetch_recent(run: Runner, known: list[RunFact], reread: set[int],
+                 since: datetime) -> tuple[list[RunFact], Trust, int] | None:
+    """最近 `HEAD_PAGES` 頁＋看板存量（`known`）＋`reread` 逐支重讀。回 None＝增量不可靠
+    （與上一趟銜接不上、或非綠逐結論與 GitHub 計數不等），呼叫端改全量。"""
+    total, recent = 0, {}
+    for number in range(1, HEAD_PAGES + 1):
+        total, facts = _page(number, run)
+        _merge(recent, facts)
+        if len(facts) < PER_PAGE:
+            break
+    seen = dict(recent)
+    if len(recent) < total:  # 沒讀完：舊的靠看板存量
+        if min(f.created_at for f in recent.values()) > since:
+            return None
+        for fact in known:
+            seen.setdefault(fact.id, fact)
+        for rid in sorted(reread - set(recent)):
+            fresh = one_run(rid, run)
+            if fresh is None:
+                seen.pop(rid, None)
+            else:
+                seen[rid] = fresh
+    runs = _ordered(seen)
+    trust = reconcile(runs, count_by_conclusion(run), None)
+    return (runs, trust, total) if trust.ok else None
+
+
 def nongreen(runs: list[RunFact]) -> list[RunFact]:
     """母體。結論不在 `NONGREEN` 內的新結論也算（對帳會另外判不可信）。"""
     return [f for f in runs if f.status == "completed" and f.conclusion != "success"]
@@ -164,14 +201,14 @@ def total_runs(run: Runner) -> int:
     return _count(_api(f"{_RUNS}?per_page=1", run))
 
 
-def reconcile(runs: list[RunFact], counts: dict[str, int], total: int) -> Trust:
+def reconcile(runs: list[RunFact], counts: dict[str, int], total: int | None) -> Trust:
     """清單與獨立計數逐結論相等、總數相等才可信。"""
     listed = Counter(f.conclusion or "(空)" for f in nongreen(runs))
     names = [*NONGREEN, *sorted(set(listed) - set(NONGREEN))]
     bad = [f"{n} 清單 {listed[n]}≠計數 {counts.get(n, '查不到')}" for n in names
            if (n in listed or n in counts) and listed[n] != counts.get(n)]
     bad += [f"{n} 沒有計數" for n in NONGREEN if n not in counts and n not in listed]
-    if len(runs) != total:
+    if total is not None and len(runs) != total:
         bad.append(f"總數 清單 {len(runs)}≠GitHub {total}")
     return Trust(ok=not bad, reason="；".join(bad), github=tuple(sorted(counts.items())),
                  listed=tuple(sorted(listed.items())))

@@ -287,9 +287,14 @@ class GroupIssueTest(unittest.TestCase):
                 actuate.sync_groups([red()], run=gh, dry_run=False)
                 if verdict:
                     gh.issues[0]["labels"] = [{"name": f"verdict:{verdict}"}]
+                    mark, rest = gh.issues[0]["body"].split("\n", 1)
+                    record = f"<!-- ci-rooted:{'f' * 40} {NOW.isoformat()} -->"
+                    gh.issues[0]["body"] = "\n".join((mark, record, rest))
                 gh.writes.clear()
                 member = red(state=state, issue=100, fix=fix)
-                actuate.sync_groups([replace(member, action="")], run=gh, dry_run=False)
+                seen = replace(member.evidence, covered=True, verdict_at=NOW.isoformat())
+                actuate.sync_groups([replace(member, action="", evidence=seen)], run=gh,
+                                    dry_run=False)
                 self.assertEqual(["gh", "issue", "close", "100"] in gh.writes, closes)
 
     def test_unreadable_issue_list_creates_nothing(self):
@@ -401,6 +406,14 @@ class VerdictGh(Gh):
             row = next((i for i in self.issues if str(i["number"]) == argv[3]), None)
             return (0, json.dumps(row), "") if row else (1, "", "no such issue")
         path = argv[-1]
+        if "/actions/workflows/" in path:  # 修復提交之後、同 workflow 的 main 綠
+            when = NOW.isoformat()
+            return 0, json.dumps({"workflow_runs": [{
+                "id": 900, "status": "completed", "conclusion": "success", "event": "push",
+                "head_branch": "main", "head_sha": self.fix, "created_at": when,
+                "updated_at": when}]}), ""
+        if "/attempts/" in path:
+            return 0, json.dumps({"total_count": 0, "jobs": []}), ""
         if "/commits/" in path:
             sha = path.rsplit("/", 1)[1]
             return (0, json.dumps({"sha": self.fix}), "") if self.fix.startswith(sha) \

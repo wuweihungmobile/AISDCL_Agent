@@ -91,7 +91,7 @@ class TransitionTableTest(unittest.TestCase):
         self.check(judge(fact(attempt=2), ev(issue=31)), State.FIXING, "issue#31", "")
 
     def test_rows_5_to_9_when_github_refuses_reruns(self):
-        self.check(judge(fact(age=OLD), ev(verdict="rooted")), State.ARCHIVED, "", "")
+        self.check(judge(fact(age=OLD), ev(verdict="rooted", covered=True)), State.ARCHIVED, "", "")
         self.check(judge(fact("skipped"), ev(fix=FIX)), State.FIXED, "", "")
         for verdict in ("bypassed", "open"):
             self.check(judge(fact(age=OLD), ev(verdict=verdict, issue=5)),
@@ -168,7 +168,7 @@ class OverdueTest(unittest.TestCase):
         self.assertFalse(overdue(judge(fact(age=timedelta(days=24))), NOW))
 
     def test_terminal_states_are_never_overdue(self):
-        done = judge(fact(age=OLD), ev(verdict="rooted"))
+        done = judge(fact(age=OLD), ev(verdict="rooted", covered=True))
         self.assertFalse(overdue(done, NOW + timedelta(days=99)))
 
 
