@@ -750,11 +750,20 @@ class TestQaSurvivingMutants(unittest.TestCase):
         self.assertIn("test_new", " ".join(items(hub)[1].evidence.failed_tests))
 
     def test_x9_an_untrusted_board_never_exits_early(self):
-        hub = Hub(row(1))
+        class Denied(Hub):  # 5xx 算暫時、看板仍可信；憑證失效才會讓看板不可信
+            denied = False
+
+            def _rest(self, argv):
+                if self.denied and any("actions/runs?" in a for a in argv):
+                    return 1, "", "gh: Bad credentials (HTTP 401)"
+                return super()._rest(argv)
+
+        hub = Denied(row(1))
         go(hub)
-        hub.broken = {"actions/runs?"}
+        hub.denied = True
         go(hub, now=NOW + timedelta(hours=1))
-        hub.broken = set()
+        self.assertFalse(B.load(hub).trust.ok, "前提不成立，下面的斷言是空轉")
+        hub.denied = False
         go(hub, now=NOW + timedelta(hours=2), trigger_at=(NOW - timedelta(hours=1)).isoformat())
         self.assertTrue(B.load(hub).trust.ok)
 
