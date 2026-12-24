@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from _temp_scope import tempfile
 from pathlib import Path
@@ -240,6 +241,18 @@ class TestStopHookWiring(unittest.TestCase):
         self.assertIn("systemMessage", doc)
         trace = self.tmp / "tr" / "handoff_block.jsonl"
         self.assertTrue(trace.exists(), "阻斷必須留痕跡（沒觸發＝檔不長大）")
+
+    def test_a_red_ci_board_cache_blocks_the_stop(self) -> None:
+        # 看板模組改名而 hook 靠 fail-open 吞掉 import 失敗＝收工閘無聲失效（實際發生過）
+        trace = self.tmp / "tr"
+        trace.mkdir()
+        (trace / "ci_board_cache.json").write_text(json.dumps(
+            {"at": time.time(), "rc": 1, "check": "CI_BOARD_CHECK=mismatch missing=77"}),
+            encoding="utf-8")
+        done = self._run(claim="任務完成，CI 全綠；目前沒有任何事卡在等您。")
+        doc = json.loads(done.stdout or "{}")
+        self.assertEqual(doc.get("decision"), "block", done.stderr)
+        self.assertIn("missing=77", doc["reason"])
 
     def test_the_second_stop_and_a_question_in_the_turn_are_silent(self) -> None:
         self.assertEqual(self._run(active=True).stdout, "")

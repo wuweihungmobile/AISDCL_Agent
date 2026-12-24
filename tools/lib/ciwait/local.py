@@ -27,6 +27,9 @@ from .model import TERMINAL, Board, Item, Policy, ReadError
 CACHE_FILE, MARK_FILE, LOG_FILE = "ci_board_cache.json", "ci_board.spawned", "ci_board_check.log"
 STALE_HOURS = 6
 CACHE_FRESH_MIN = 60
+#: 存在＝本機讀到過看板（守護開過）；快取缺席或壞掉時靠它分辨「從沒開過」。
+SEEN_FILE = "ci_board_seen.json"
+STALE_HEAD = "看板快取"
 SPAWN_GAP_MIN = 10
 WOKE_FILE, REWAKE_MIN = "ci_board_woke.json", 120
 _TOOLS = Path(__file__).resolve().parents[2]
@@ -62,6 +65,8 @@ def _write_cache(**fields: object) -> None:
     try:
         (_trace_dir() / CACHE_FILE).write_text(json.dumps(body, ensure_ascii=False),
                                                encoding="utf-8", newline="\n")
+        if fields.get("generated_at"):
+            (_trace_dir() / SEEN_FILE).write_text("{\"seen\": true}", encoding="utf-8")
     except (OSError, ImportError) as exc:
         print(f"看板快取寫不進去：{exc}", file=sys.stderr)
 
@@ -247,9 +252,21 @@ def _may_spawn() -> bool:
     return not (os.environ.get("AUTOSDD_TRACE_DIR") or os.environ.get("GITHUB_ACTIONS"))
 
 
-def _refresh(now: float) -> None:
-    if not _may_spawn() or now - float(_read_json(MARK_FILE).get("at") or 0) < SPAWN_GAP_MIN * 60:
-        return
+def _number(value: object) -> float:
+    """快取欄位壞掉一律當 0（缺席），不讓型別錯誤被 hook 的 fail-open 吞掉。"""
+    return value if isinstance(value, int | float) else 0
+
+
+def _guard_seen(cache: dict) -> bool:
+    return bool(cache.get("generated_at") or _read_json(SEEN_FILE))
+
+
+def _refresh(now: float) -> str:
+    """背景起一支對帳；回這次刷新的下落（給閘的那一行用）。"""
+    if not _may_spawn():
+        return "本環境不背景查詢"
+    if now - _number(_read_json(MARK_FILE).get("at")) < SPAWN_GAP_MIN * 60:
+        return "背景查詢已派出、尚未回來"
     flags = {"start_new_session": True} if os.name != "nt" else {
         "creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
@@ -262,6 +279,8 @@ def _refresh(now: float) -> None:
                              **flags)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         print(f"看板背景查詢起不來：{exc}", file=sys.stderr)
+        return f"背景查詢起不來：{type(exc).__name__}"
+    return "已派背景查詢"
 
 
 def is_real_session(transcript: str | None, env: dict[str, str] | None = None) -> bool:
@@ -281,7 +300,7 @@ def brief_line(*, now: float | None = None) -> str:
     """開窗簡報：與 CLI 同一行 `CI_BOARD=…`，過期／讀不到／對帳不符附在後面。"""
     now = time.time() if now is None else now
     cache = _read_json(CACHE_FILE)
-    age_min = (now - float(cache.get("at") or 0)) / 60
+    age_min = (now - _number(cache.get("at"))) / 60
     if age_min > CACHE_FRESH_MIN:
         _refresh(now)
     line = cache.get("summary")
@@ -302,15 +321,36 @@ def brief_line(*, now: float | None = None) -> str:
     return "；".join([x for x in (banner, line, *notes) if x])
 
 
-def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN) -> str:
-    """Stop 閘（零子行程、只讀快取）：對帳不符或主控名下逾期 ⇒ 推回文字；否則空字串。"""
+def _cache_state(now: float, fresh_min: float) -> tuple[dict, str]:
+    """`(快取, 不能用的原因)`；原因空字串＝欄位完好且夠新。"""
     cache = _read_json(CACHE_FILE)
-    if now - float(cache.get("at") or 0) > fresh_min * 60:
-        return ""
+    at = _number(cache.get("at"))
+    if not (at and isinstance(cache.get("rc"), int)
+            and isinstance(cache.get("master_overdue", 0), int)
+            and isinstance(cache.get("master_ids", []), list)):
+        return cache, "缺席或壞掉"
+    if now - at > fresh_min * 60:
+        return cache, f"過期（上次對帳 {datetime.fromtimestamp(at):%m-%d %H:%M}）"
+    return cache, ""
+
+
+def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN) -> str:
+    """Stop 閘（不讀 GitHub）：對帳不符、主控名下逾期、看板讀不到或快取不能用 ⇒ 推回文字。
+    快取不能用時先叫背景刷新；守護從沒開過（本機沒讀到過看板）不擋，說明走 `gate_note`。"""
+    cache, unusable = _cache_state(now, fresh_min)
     lines = []
+    if unusable:
+        how = _refresh(now)
+        if not _guard_seen(cache):
+            return ""
+        lines.append(f"{STALE_HEAD}{unusable}，現在判不出有沒有新的無主紅（{how}）")
+        if unusable == "缺席或壞掉":
+            cache = {}
+    elif cache["rc"] == 3 and _guard_seen(cache):
+        lines.append(f"看板讀不到或不可信：{cache.get('check')}")
     if cache.get("rc") == 1:
         lines.append(f"看板與 GitHub 獨立對帳不符：{cache.get('check')}")
-    if late := int(cache.get("master_overdue") or 0):
+    if late := cache.get("master_overdue"):
         ids = "、".join(map(str, cache.get("master_ids") or []))
         lines.append(f"主控名下有 {late} 筆 CI 非綠逾期（run {ids}）")
     if not lines:
@@ -320,17 +360,33 @@ def gate_reason(now: float, fresh_min: float = CACHE_FRESH_MIN) -> str:
             "歸群判定或派修後 `python tools/ci_wait.py --board-check` 重判。")
 
 
+def gate_note(_now: float) -> str:
+    """只說明不擋：查過 GitHub、但從沒讀到過看板（守護沒開過）時的一行。"""
+    cache = _read_json(CACHE_FILE)
+    if cache.get("rc") != 3 or _guard_seen(cache):
+        return ""
+    return ("CI 看板：本機從沒讀到過看板（守護沒開？），非綠燈目前沒有人看；"
+            "只說明不擋。出口：`python tools/ci_wait.py --board-check`。")
+
+
 class BoardProbe:
     """`sessionctl watch` 的 `ci_red` 事件源：看板閘文字（只讀快取；過期由 `brief_line` 背景刷新）。
     同一段文字叫醒後 `REWAKE_MIN` 分內不再叫。"""
 
     def __init__(self) -> None:
         self.pending = ""
+        self.stale_since: float | None = None
 
     def __call__(self) -> str | None:
         now = time.time()
         brief_line(now=now)
         text = gate_reason(now)
+        if STALE_HEAD in text:  # 剛叫的背景刷新要一點時間；刷不回來才叫醒
+            self.stale_since = now if self.stale_since is None else self.stale_since
+            if now - self.stale_since < SPAWN_GAP_MIN * 60:
+                return None
+        else:
+            self.stale_since = None
         last = _read_json(WOKE_FILE)
         if not text or (last.get("text") == text and now - float(last.get("at") or 0)
                         < REWAKE_MIN * 60):

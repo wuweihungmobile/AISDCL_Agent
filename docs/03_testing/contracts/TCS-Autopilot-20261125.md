@@ -1012,7 +1012,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 45 | 刪除須掌舵者開啟政策（預設不刪）；開啟後限探針／預跑分支且留紀錄 | AC-CI-45a 預設政策下沒有任何路徑發出 DELETE、`delete_ephemeral` 拒絕並印原因；45b 開啟後 main run 刪除仍被拒、resolved 可對帳 | C2-N3、C4-N3 |
 | 46 | 成因群、缺陷 Issue、認領過期重派、歷史群須先判定 | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開；46d 歷史群沒有判定不派修、`--board-verdict` 是出口，`rooted` 指不出 main 上的修復提交即拒絕；46e log 內容偽造不出群標記；46f 開／重開／關 Issue 被拒記進看板、該趟 rc 3、下一趟補做 | C3-N1～N4 |
 | 47 | 固定 Issue 常開、全部非綠、0 也顯示 | AC-CI-47a | C6-P、C6-N2 |
-| 48 | 簡報／CLI 同一行；本機獨立第二來源與 6 小時新鮮度 | AC-CI-48a 看板被竄改少一筆 ⇒ `--board-check` rc 1 | C5-P、C5-N3 |
+| 48 | 簡報／CLI 同一行；本機獨立第二來源與 6 小時新鮮度 | AC-CI-48a 看板被竄改少一筆 ⇒ `--board-check` rc 1；48b 收工閘快取過期／缺席／壞掉且守護開過 ⇒ 推回（不得無聲放行），hook 匯入看板模組且 rc 1 快取 ⇒ `decision=block` | C5-P、C5-N3 |
 | 49 | 守護可重入、早退、接力不堆積、看板樂觀鎖 | AC-CI-49a | C5-P |
 | 50 | 不再產生取消與略過 | AC-CI-50a workflow 靜態鎖（群組含 sha 或 `queue: max`；每事件有無條件 job） | C4-N1、C4-N2 |
 | 51 | 偶發信號 14 天兩次立群 | AC-CI-51a | C3-N3 |

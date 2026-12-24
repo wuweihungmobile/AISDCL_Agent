@@ -165,9 +165,44 @@ class TestBriefAndGate(_Env):
         self.checked([item(2, first_h=500, backlog=True)])
         self.assertEqual(L.gate_reason(self.ts()), "")
 
-    def test_gate_ignores_old_cache(self):
+    def test_an_expired_cache_is_said_and_still_shows_the_last_reds(self):
+        """過期不得無聲放行：先叫刷新、印原因與出口。"""
         self.checked([item(1, first_h=5)])
-        self.assertEqual(L.gate_reason(self.ts(after_min=61)), "")
+        calls = []
+        self.patch(L.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
+        self.patch(L, "_may_spawn", lambda: True)
+        reason = L.gate_reason(self.ts(after_min=61))
+        self.assertEqual([a[-1] for a in calls], ["--board-check"])
+        for word in ("快取過期", "--board-check", "1 筆"):
+            self.assertIn(word, reason)
+
+    def test_a_missing_or_broken_cache_is_said_once_the_board_was_seen(self):
+        self.checked([item(1)])
+        cache = self.tmp / L.CACHE_FILE
+        for broken in (None, "{not json", '{"at": "x", "rc": 0}',
+                       f'{{"at": {self.ts()}, "rc": "0", "master_overdue": "y"}}'):
+            with self.subTest(broken=broken):
+                if broken is None:
+                    cache.unlink()
+                else:
+                    cache.write_text(broken, encoding="utf-8")
+                self.assertIn("缺席或壞掉", L.gate_reason(self.ts()))
+                self.assertIn("CI_BOARD=", L.brief_line(now=self.ts()))
+
+    def test_an_untrusted_board_is_not_silent(self):
+        gh, _ = self.checked([item(1)])
+        gh.fail = "git/ref"
+        L.check(gh, NOW)
+        self.assertIn("讀不到或不可信", L.gate_reason(self.ts()))
+
+    def test_a_guard_never_switched_on_is_explained_but_not_blocked(self):
+        self.assertEqual(L.gate_note(self.ts()), "", "還沒查過：不出聲")
+        self.assertEqual(L.check(FakeGitHub(), NOW)[0], 3)
+        for after in (0, 61):
+            self.assertEqual(L.gate_reason(self.ts(after_min=after)), "")
+            self.assertIn("只說明不擋", L.gate_note(self.ts(after_min=after)))
+        self.checked([item(1)])
+        self.assertEqual(L.gate_note(self.ts()), "")
 
     def test_stale_cache_spawns_one_background_check(self):
         calls = []
@@ -330,6 +365,17 @@ class TestBoardProbe(unittest.TestCase):
             self.assertEqual(probe(), "🔴 x", "沒叫醒（沒 settle）下一輪仍要判到")
             probe.settle()
             self.assertIsNone(probe())
+
+    def test_a_stale_cache_waits_for_the_refresh_before_waking(self):
+        stale = f"🔴 CI 非綠看板：\n- {L.STALE_HEAD}過期"
+        with tempfile.TemporaryDirectory(prefix="ciboard_probe_") as tmp, mock.patch.dict(
+                os.environ, {"AUTOSDD_TRACE_DIR": tmp}), mock.patch.object(
+                L, "gate_reason", return_value=stale), mock.patch.object(L.time, "time") as now:
+            probe = L.BoardProbe()
+            now.return_value = 1000.0
+            self.assertIsNone(probe(), "背景刷新還沒回來就叫醒＝每次過期都叫一次")
+            now.return_value = 1000.0 + L.SPAWN_GAP_MIN * 60
+            self.assertEqual(probe(), stale, "刷不回來就要叫")
 
 
 if __name__ == "__main__":
