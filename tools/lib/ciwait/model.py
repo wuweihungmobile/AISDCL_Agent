@@ -10,6 +10,8 @@ NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
             "action_required", "neutral", "stale")
 #: 預跑暫存分支前綴（等待端＝第一線、看板守護＝後備）。
 PREFLIGHT_PREFIX = "ci-preflight/"
+#: 刻意造紅的驗收分支：不重跑、不算重複發生、不派修，分支收掉即封存。
+E2E_PREFIX = "ci-e2e/"
 
 
 class ReadError(RuntimeError):

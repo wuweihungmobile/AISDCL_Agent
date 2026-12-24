@@ -171,8 +171,8 @@ idle：舊判準（mtime）=-12530s；新判準（對話）=1514s
 - test_ciwait_evidence.py 0→380
 - test_ciwait_local.py 0→336
 - test_ciwait_population.py 0→239
-- test_ciwait_quota.py 0→263
-- test_ciwait_recheck.py 0→535
+- test_ciwait_quota.py 0→264
+- test_ciwait_recheck.py 0→577
 - test_ciwait_redaudit.py 541→0
 - test_ciwait_repair.py 0→745
 - test_ciwait_tick.py 0→751
@@ -184,6 +184,6 @@ idle：舊判準（mtime）=-12530s；新判準（對話）=1514s
 - test_temp_roots.py 370→369
 - test_workflow_permission_concurrency_lock.py 1808→1892
 
-逐檔差合計 +2860；淨額 218141→221001，全額歸主軌，名冊 R214 列 89629→92489。名冊例外理由：
+逐檔差合計 +2903；淨額 218141→221044，全額歸主軌，名冊 R214 列 89629→92532。名冊例外理由：
 第二次獨立 QA 當時不同意（N1～N3 與存活突變修完後以新數字重送即原則同意）；本列是修完後的數字，
-QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後補鎖再打轉紅）；獨立 QA 複驗尚未進行。
+QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後補鎖再打轉紅）；第三次獨立 QA 複驗另抓到一條（重複群沒有出口），已修並補鎖。

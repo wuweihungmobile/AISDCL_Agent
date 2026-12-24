@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from .model import PREFLIGHT_PREFIX, TERMINAL, Evidence, Item, Policy, RunFact, State
+from .model import E2E_PREFIX, PREFLIGHT_PREFIX, TERMINAL, Evidence, Item, Policy, RunFact, State
 
 GUARD, MASTER, HELMSMAN = "guard", "master", "helmsman"
 #: 重跑舊碼就可能轉綠的成因：退避重試，不派修。
@@ -86,8 +86,15 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
     if ev.never_landed and ev.issue:
         return item(State.ARCHIVED, "", "", "never_landed", None)
 
-    # 從未進 main 的成因在多支提交上出現＝重複發生的真問題，不自動關
+    if run.branch.startswith(E2E_PREFIX):
+        return item(State.TRIAGE, MASTER, "open_group" if ev.collected and not ev.issue else "",
+                    "刻意造的紅：不重跑、不派修，分支收掉即封存", term_due)
+
+    # 從未進 main 的成因在多支提交上出現＝重複發生的真問題，不自動關；出口＝根治判定，或 main 上
+    # 同 job 之後真的綠（`tick._settled_on_main`）——這種紅自己永遠拿不到修復證明
     if ev.repeated and not ev.fix:
+        if ev.verdict == "rooted" and ev.covered:
+            return item(State.ARCHIVED, "", "", "從未進 main，成因群已根治", None)
         return fixing("同一成因在多支不同提交上出現")
 
     if (ev.collected and ev.category in TRANSIENT and ev.category != "cloud-capacity"

@@ -31,12 +31,12 @@ from .groups import (  # noqa: F401  -- 呼叫端與測試沿用 `actuate.<名>`
     sync_groups,
     sync_signals,
 )
-from .model import PREFLIGHT_PREFIX, TERMINAL, Item, Policy, ReadError, RunFact, State
+from .model import E2E_PREFIX, PREFLIGHT_PREFIX, TERMINAL, Item, Policy, ReadError, RunFact, State
 from .quota import throttled
 
 PREFLIGHT, MAIN_TIP, OTHER, OLD_RED = range(4)
 #: 機制自造的暫存分支；只有這些分支上的非綠 run 可刪（REQ-AP-CI-45）。
-EPHEMERAL_PREFIXES = (PREFLIGHT_PREFIX, "ci-e2e/")
+EPHEMERAL_PREFIXES = (PREFLIGHT_PREFIX, E2E_PREFIX)
 _QUEUED = frozenset({"queued", "waiting", "pending", "requested"})
 #: 預跑等待端同一支 run 兩次動作至少隔這麼久（`cipreflight.BACKOFF_POLL_MIN`；少 1 分容時鐘誤差）。
 PREFLIGHT_WAIT = timedelta(minutes=14)

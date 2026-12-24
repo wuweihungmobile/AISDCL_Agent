@@ -186,8 +186,9 @@ class TestSwitch(unittest.TestCase):
             for step in job["steps"]:
                 env.update(step.get("env", {}))
                 if "run" in step:
-                    self.assertIn('CI_BOARD_ENABLED" ', step["run"].split("\n")[0]
-                                  .replace("!=", "").replace("=", ""), f"{name}: {step['run']}")
+                    self.assertRegex(  # 逐字：比較式改成預設開，Windows 上也要紅
+                        step["run"], r'\A(\[ "\$CI_BOARD_ENABLED" = "true" \] \|\| exit 0'
+                        r'|if \[ "\$CI_BOARD_ENABLED" != "true" \]; then)\n', name)
             self.assertEqual(env["CI_BOARD_ENABLED"], "${{ vars.CI_BOARD_ENABLED }}")
 
     @unittest.skipIf(os.name == "nt", "在 Linux runner 上真跑那幾段 shell")

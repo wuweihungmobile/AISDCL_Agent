@@ -25,7 +25,17 @@ from datetime import datetime, timedelta
 
 from . import actuate, board, decide, evidence, listing, population, quota
 from .ghio import Runner, parse_ts
-from .model import TERMINAL, Board, Evidence, Item, Policy, ReadError, RunFact, State
+from .model import (
+    E2E_PREFIX,
+    TERMINAL,
+    Board,
+    Evidence,
+    Item,
+    Policy,
+    ReadError,
+    RunFact,
+    State,
+)
 from .quota import Meter
 
 #: 雲端每趟 API 呼叫上限（`GITHUB_TOKEN` 每小時 1000 次）。
@@ -255,12 +265,44 @@ def _retire_unlanded(items: list[Item], meter: Meter, now: datetime,
         if looked >= LANDING_PER_TICK:
             break
         ev = evidence.landing(item.run, item.evidence, branches, pr_heads, run=meter)
-        if ev.never_landed and len({i.run.sha for i in items
-                                    if i.evidence.group == ev.group}) > 1:
+        if ev.never_landed and _real(item) and len(
+                {i.run.sha for i in items if i.evidence.group == ev.group and _real(i)}) > 1:
             ev = replace(ev, never_landed=False, repeated=True)
         if ev != item.evidence:
             looked += 1
             fresh = decide.decide(item.run, ev, Policy(), item, now)
+            items[index] = replace(fresh, backlog=item.backlog)
+
+
+def _real(item: Item) -> bool:
+    return not item.run.branch.startswith(E2E_PREFIX)
+
+
+def _settled_on_main(items: list[Item], runs: list[RunFact], meter: Meter, now: datetime) -> None:
+    """重複發生的群（`repeated`）：群內最新一筆紅之後，main 上同 workflow 的綠含全部紅 job ⇒ 解除
+    （就地更新成 `never_landed`）。沒有這個出口，它們拿不到修復證明、會永遠 FIXING。"""
+    jobs: dict[int, set[str]] = {}
+    for index, item in enumerate(items):
+        ev = item.evidence
+        if item.state in TERMINAL or not ev.repeated or not ev.failed_jobs:
+            continue
+        newest = max(i.run.created_at for i in items if i.evidence.group == ev.group and _real(i))
+        green = max((r for r in runs if r.workflow == item.run.workflow and r.branch == "main"
+                     and r.event in evidence.PROOF_EVENTS and r.conclusion == "success"
+                     and r.status == "completed" and r.created_at > newest),
+                    key=lambda r: r.created_at, default=None)
+        if green is None:
+            continue
+        try:
+            if green.id not in jobs:
+                jobs[green.id] = {str(j.get("name")) for j in
+                                  evidence.jobs_of(green.id, green.attempt, meter)
+                                  if j.get("conclusion") == "success"}
+        except ReadError:
+            continue  # 讀不到就維持待修，下一趟再查
+        if set(ev.failed_jobs) <= jobs[green.id]:
+            fresh = decide.decide(item.run, replace(ev, repeated=False, never_landed=True),
+                                  Policy(), item, now)
             items[index] = replace(fresh, backlog=item.backlog)
 
 
@@ -303,6 +345,7 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
     ok = True
     problems: list[str] = []
     _retire_unlanded(state.items, meter, now, say)  # 先封存，缺陷群同一趟就能收掉
+    _settled_on_main(state.items, runs, meter, now)
     try:
         before = list(state.items)
         opened = actuate.sync_groups(state.items, run=meter, dry_run=dry_run, problems=problems)

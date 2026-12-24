@@ -16,6 +16,7 @@ from unittest import mock
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
+from test_ciwait_decide import ev, fact, judge  # noqa: E402
 from test_ciwait_tick import NOW, B, Hub, go, items, row  # noqa: E402
 
 from lib.ciwait import actuate, repair  # noqa: E402
@@ -418,6 +419,47 @@ class TestRepeatedUnlandedGroup(unittest.TestCase):
             go(hub, now=at(k))
         self.assertEqual({i.state for i in items(hub).values()}, {State.FIXING})
         self.assertEqual(hub.defects()[0]["state"], "OPEN")
+        return hub
+
+    def test_a_later_main_green_of_the_same_job_settles_the_group(self):
+        """R1：沒進 main 的紅自己拿不到修復證明；main 之後真的綠就要有出口。"""
+        hub = self.test_two_commits_seen_in_the_same_tick_are_not_archived()
+        hub.rows.insert(0, green(rid=51, sha="0" * 40, age_h=45))
+        go(hub, now=at(3))
+        self.assertEqual({i.state for i in items(hub).values()}, {State.FIXING}, "綠早於最新紅")
+        hub.rows.insert(0, green(rid=52, sha="0" * 40, age_h=-3))
+        with mock.patch("lib.ciwait.evidence.jobs_of",
+                        return_value=[{"name": "other", "conclusion": "success"}]):
+            go(hub, now=at(3.5))
+        self.assertEqual({i.state for i in items(hub).values()}, {State.FIXING}, "不是同一個 job")
+        for k in (4, 5):
+            go(hub, now=at(k))
+        self.assertEqual({i.state for i in items(hub).values()}, {State.ARCHIVED})
+        self.assertEqual(hub.defects()[0]["state"], "CLOSED")
+        self.assertEqual(repair.candidates(B.load(hub), at(40)), [])
+
+    def test_a_rooted_verdict_ends_a_repeated_group(self):
+        rep = {"issue": 3, "repeated": True, "verdict": "rooted"}
+        for covered, want in ((True, State.ARCHIVED), (False, State.FIXING)):
+            got = judge(fact(attempt=2), ev(covered=covered, **rep))
+            self.assertIs(got.state, want, got.reason)
+
+    def test_deliberate_reds_are_never_rerun_nor_dispatched(self):
+        """換情境：`ci-e2e/*` 三支提交同一成因（真資料 51461634212 等）；分支還在時也不派修。"""
+        rows = [row(n, age_h=30 * n, branch=f"ci-e2e/{n}") for n in (1, 2, 3)]
+        hub = self.landing_hub()
+        go(hub, now=at(-100))  # 先有看板：之後的紅是新紅，不是首次匯入的歷史
+        hub.rows, hub.branches = rows + hub.rows, [f"ci-e2e/{n}" for n in (1, 2, 3)]
+        for k in (0, 1, 30):
+            go(hub, now=at(k))
+        self.assertEqual({i.state for i in items(hub).values()}, {State.TRIAGE})
+        self.assertEqual(repair.candidates(B.load(hub), at(40)), [])
+        hub.branches = []
+        for k in (41, 42):
+            go(hub, now=at(k))
+        self.assertEqual({i.reason for i in items(hub).values()}, {"never_landed"})
+        self.assertFalse([c for c in hub.calls if c[1:3] == ["run", "rerun"]
+                          or c[-1].endswith("/rerun")])  # posix-abs-ok: URL
 
 
 class TestJobLevelLine(unittest.TestCase):

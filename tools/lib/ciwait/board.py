@@ -26,6 +26,7 @@ from datetime import datetime
 from . import decide
 from .ghio import GhError, Runner, gh_read, parse_ts
 from .model import (
+    E2E_PREFIX,
     TERMINAL,
     Board,
     Evidence,
@@ -217,7 +218,9 @@ def needs_verdict(members: list[Item]) -> bool:
 
 
 def dispatchable(members: list[Item], now: datetime) -> bool:
-    """這一群現在是「待修」：FIXING 或逾期 TRIAGE；歷史群另須判定為 open／bypassed。"""
+    """這一群現在是「待修」：FIXING 或逾期 TRIAGE；歷史群另須判定為 open／bypassed。刻意造的紅
+    （`ci-e2e/*`）不算。"""
+    members = [m for m in members if not m.run.branch.startswith(E2E_PREFIX)]
     if is_history(members) and not any(m.evidence.verdict in ("open", "bypassed")
                                        for m in members):
         return False
