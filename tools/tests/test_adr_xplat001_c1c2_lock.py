@@ -10995,6 +10995,15 @@ class TestGuardBucketRatchet(unittest.TestCase):
         import guard_bucket_policy
         return guard_bucket_policy
 
+    def test_transient_modules_of_parallel_tests_are_not_read(self) -> None:
+        """平行測試的暫存模組（`_zzz_*`）列得到、讀的時候可能剛被刪：偶發變紅的成因。"""
+        with tempfile.TemporaryDirectory(prefix="bucket_") as tmp:
+            tests = Path(tmp, gbp.GUARD_SURFACE_REL)
+            tests.mkdir(parents=True)
+            for name in ("test_a.py", "_zzz_b.py"):
+                (tests / name).write_text("", encoding="utf-8")
+            self.assertEqual([p.name for p in gbp.guard_surface_files(Path(tmp))], ["test_a.py"])
+
     def test_shrink_only_buckets_did_not_grow(self) -> None:
         """守散文／守自己兩桶只准往下（主牙）。"""
         gbp = self._policy()

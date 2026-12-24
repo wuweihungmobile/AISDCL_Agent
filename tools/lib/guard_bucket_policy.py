@@ -232,7 +232,9 @@ CACHE_PARTS: frozenset[str] = frozenset(
 
 def guard_surface_files(root) -> list:
     """棘輪真正管的那個面：**非遞迴** `tools/tests/*.py`（含未追蹤檔）。"""
-    return sorted((root / GUARD_SURFACE_REL).glob(GUARD_LINE_GLOB))
+    # `_zzz_*`＝平行測試合成的暫存模組，列得到、讀的時候可能剛被刪
+    return sorted(p for p in (root / GUARD_SURFACE_REL).glob(GUARD_LINE_GLOB)
+                  if not p.name.startswith("_zzz_"))
 
 
 def classify_units(root, paths, grain: str = "chunk") -> list[dict]:

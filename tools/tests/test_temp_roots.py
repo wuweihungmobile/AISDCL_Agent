@@ -189,12 +189,9 @@ class TestFilesGoThroughTheSeamTest(unittest.TestCase):
     _ANONYMOUS_SELF_CLEANING_CEILING = 447
 
     def _trees(self, root: Path):
-        for path in sorted(root.rglob("*.py")):
-            try:
-                text = path.read_text(encoding="utf-8")
-            except FileNotFoundError:  # 平行跑的別支測試剛刪掉自己的暫存檔，不屬於這棵樹
-                continue
-            yield path, ast.parse(text)
+        # `_zzz_*`＝平行測試合成的暫存模組，列得到、讀的時候可能剛被刪
+        for path in sorted(p for p in root.rglob("*.py") if not p.name.startswith("_zzz_")):
+            yield path, ast.parse(path.read_text(encoding="utf-8"))
 
     def test_no_test_file_imports_tempfile_directly(self) -> None:
         offenders = set()

@@ -208,6 +208,8 @@ class TestStopHookWiring(unittest.TestCase):
                  if k not in ("AUTOSDD_UNATTENDED", "AUTOSDD_HANDOFF_GUARD_OFF")}
         child.update({"CLAUDE_PROJECT_DIR": str(_hermetic_project_dir(self.tmp)),
                       "PYTHONUTF8": "1",
+                      # 本機額度緊時收工關設計上不推回：不隔離的話，測試紅綠跟著真額度走
+                      "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp),
                       "AUTOSDD_TRACE_DIR": str(self.tmp / "tr"), **(env or {})})
         return subprocess.run([sys.executable, str(_HOOK)], input=payload, capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=60, env=child)
@@ -223,6 +225,7 @@ class TestStopHookWiring(unittest.TestCase):
         payload = {"hook_event_name": "Stop", "session_id": "sid-handoff",
                    "last_assistant_message": _INCIDENT, "transcript_path": str(self.transcript)}
         env = {"CLAUDE_PROJECT_DIR": str(_hermetic_project_dir(self.tmp)),
+               "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp),
                "AUTOSDD_TRACE_DIR": str(self.tmp / "tr")}
         outs = []
         for launching in (True, False):
@@ -377,6 +380,8 @@ class TestMidworkStopWiring(unittest.TestCase):
                  if k not in ("AUTOSDD_UNATTENDED", "AUTOSDD_HANDOFF_GUARD_OFF")}
         child.update({"CLAUDE_PROJECT_DIR": str(_hermetic_project_dir(self.tmp)),
                       "PYTHONUTF8": "1",
+                      # 本機額度緊時收工關設計上不推回：不隔離的話，測試紅綠跟著真額度走
+                      "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp),
                       "AUTOSDD_TRACE_DIR": str(self.tmp / "tr"), **(env or {})})
         return subprocess.run([sys.executable, str(_HOOK)], input=json.dumps(doc),
                               capture_output=True, text=True, encoding="utf-8", errors="replace",
