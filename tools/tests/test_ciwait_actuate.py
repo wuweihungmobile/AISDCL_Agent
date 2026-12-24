@@ -19,7 +19,15 @@ for _p in (str(_TOOLS), str(_TOOLS / "lib")):
 
 from lib.autopilot import cipreflight  # noqa: E402
 from lib.ciwait import actuate, core, decide, once, population  # noqa: E402
-from lib.ciwait.model import Evidence, Item, Policy, ReadError, RunFact, State  # noqa: E402
+from lib.ciwait.model import (  # noqa: E402
+    Evidence,
+    Item,
+    Policy,
+    ReadError,
+    RunFact,
+    State,
+    Trust,
+)
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 TIP, OLD = "c" * 40, "a" * 40
@@ -353,6 +361,28 @@ class SignalGroupTest(unittest.TestCase):
         for rows in ([self.sig(1), self.sig(1)], [self.sig(1), self.sig(2, days=15)]):
             self.assertEqual(actuate.sync_signals(rows, run=gh, dry_run=False, now=NOW), {})
         self.assertEqual(gh.writes, [])
+
+
+class TestQuietFlaky(unittest.TestCase):
+    """主控裁決 B：偶發群 14 天沒再犯自看板淡出，固定 Issue 仍留一行數目。"""
+
+    def test_open_flaky_issues_without_a_recent_hit_are_counted(self):
+        gh, maker = Gh(), SignalGroupTest("sig")
+        actuate.sync_signals([maker.sig(1), maker.sig(2)], run=gh, dry_run=False, now=NOW)
+        for rows, expected in (([], 1), ([maker.sig(1, days=15)], 1), ([maker.sig(3)], 0)):
+            quiet: list[int] = []
+            actuate.sync_signals(rows, run=gh, dry_run=False, now=NOW, quiet=quiet)
+            self.assertEqual(len(quiet), expected, rows)
+        gh.issues[0]["state"] = "CLOSED"
+        actuate.sync_signals([], run=gh, dry_run=False, now=NOW, quiet=quiet)
+        self.assertEqual(quiet, [])
+
+    def test_the_fixed_issue_says_how_many_are_quiet(self):
+        state = actuate.board.Board(generated_at=NOW, trust=Trust(ok=True), items=[],
+                                    quiet_flaky=2)
+        text = actuate.board.render_issue(state, NOW)
+        self.assertIn("另有 2 個偶發群已 14 天未再犯，Issue 仍開", text)
+        self.assertEqual(actuate.board.from_json(actuate.board.to_json(state)).quiet_flaky, 2)
 
 
 class VerdictGh(Gh):

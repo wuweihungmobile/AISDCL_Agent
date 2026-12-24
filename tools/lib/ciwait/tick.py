@@ -196,7 +196,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         kept = old or Board(generated_at=now, trust=trust, items=[])
         return replace(kept, trust=trust, rebuilt_at=rebuilt_at), []
     prior = {i.run.id: i for i in old.items} if old else {}
-    #: 首趟（沒有看板，或之前只寫過不可信的空看板）匯入的都是歷史積壓。
+    #: 首趟（沒有看板，或之前只寫過不可信的空看板）匯入的紅，除了「目前仍紅」者都是歷史積壓。
     first = not rebuilt_at and (old is None or (not old.items and not old.trust.ok))
     stale = now - timedelta(days=Policy().rerun_window_days)
     facts = population.nongreen(runs)
@@ -204,6 +204,17 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     in_flight = [r.id for r in runs if r.status != "completed" and r.id not in prior
                  and (r.attempt > 1
                       or (r.event == "workflow_dispatch" and r.workflow in actuate.ROUTES))]
+    green: dict[str, datetime] = {}  # workflow → main 上最近一次成功的建立時刻
+    for r in runs:
+        if (r.status == "completed" and r.conclusion == "success" and r.branch == "main"
+                and r.event in evidence.PROOF_EVENTS):
+            green[r.workflow] = max(green.get(r.workflow, r.created_at), r.created_at)
+
+    def still_red(fact: RunFact) -> bool:
+        """main 上的紅，且同一 workflow 在它之後沒有任何成功。"""
+        return (fact.branch == "main" and fact.event in evidence.PROOF_EVENTS
+                and not (fact.workflow in green and green[fact.workflow] > fact.created_at))
+
     signals = old.signals if old else []
     resolved = _resolved(old, runs, now) if old else []
 
@@ -212,11 +223,13 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         for fact in facts:
             known = prior.get(fact.id)
             ev = got.get(fact.id) or (known.evidence if known else Evidence())
-            # 重建時只有早已不能重跑的算歷史積壓；近期的紅仍當新紅
-            backlog = first or (rebuilt and fact.created_at < stale)
+            # 目前仍紅的照新紅派修；重建時另外超過重跑窗的一律算歷史
+            backlog = ((first and not still_red(fact))
+                       or (rebuilt and (not still_red(fact) or fact.created_at < stale)))
             items.append(_judge(fact, ev, known, now, backlog, failed.get(fact.id, "")))
         return Board(generated_at=now, trust=trust, items=items, in_flight=in_flight,
-                     resolved=resolved, signals=sig, rebuilt_at=rebuilt_at)
+                     resolved=resolved, signals=sig, rebuilt_at=rebuilt_at,
+                     quiet_flaky=old.quiet_flaky if old else 0)
 
     def checkpoint(got: dict[int, Evidence]) -> None:
         """取證途中先存：守護被砍掉也不白做。清單時間沿用上一份（不讓下一趟以為已經做完）。"""
@@ -304,14 +317,16 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
          say: Callable[[str], None]) -> tuple[bool, int]:
     """缺陷群、偶發、重跑（就地更新 `state.items`）。回 (全部成功, 已試重跑數)；首次被拒算失敗。"""
     ok = True
+    _retire_unlanded(state.items, meter, now, say)  # 先封存，缺陷群同一趟就能收掉
     try:
         state.items = _write_back(
             state.items, actuate.sync_groups(state.items, run=meter, dry_run=dry_run), now)
-        actuate.sync_signals(state.signals, run=meter, dry_run=dry_run, now=now)
+        quiet: list[int] = []
+        actuate.sync_signals(state.signals, run=meter, dry_run=dry_run, now=now, quiet=quiet)
+        state.quiet_flaky = len(quiet)
     except ReadError as exc:
         say(f"缺陷群同步失敗：{exc}")
         ok = False
-    _retire_unlanded(state.items, meter, now, say)
     tried, rejected = _rerun(state, runs, meter, now, dry_run, say)
     if dry_run:
         wanted = {i.evidence.group for i in state.items

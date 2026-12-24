@@ -105,7 +105,8 @@ def from_json(text: str) -> Board:
                         listed=tuple((k, v) for k, v in trust["listed"])),
             items=[_item(i) for i in raw["items"]], in_flight=list(raw["in_flight"]),
             resolved=list(raw["resolved"]), signals=list(raw["signals"]),
-            rebuilt_at=str(raw.get("rebuilt_at", "")))
+            rebuilt_at=str(raw.get("rebuilt_at", "")),
+            quiet_flaky=int(raw.get("quiet_flaky", 0)))
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ReadError(f"board.json 讀不懂：{type(exc).__name__} {str(exc)[:160]}") from exc
 
@@ -398,6 +399,8 @@ def render_issue(board: Board, now: datetime, blocked: list[int] | None = None) 
     if flaky := flaky_groups(board):
         head += [f"偶發群：{len(flaky)}（{'、'.join(f'#{n}' for n in sorted(flaky))}）"
                  "——重跑轉綠兩次以上，待修", ""]
+    if board.quiet_flaky:
+        head += [f"另有 {board.quiet_flaky} 個偶發群已 14 天未再犯，Issue 仍開", ""]
     if open_:
         head += [f"### 未終態逐筆（{len(open_)}）", "",
                  "| run | 結論 | 狀態 | 負責者 | 齡 | 期限 | 逾期 | workflow | 分支 | 理由 |",

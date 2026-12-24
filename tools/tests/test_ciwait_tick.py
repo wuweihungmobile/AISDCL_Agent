@@ -142,7 +142,8 @@ def items(hub):
 
 class TestTick(unittest.TestCase):
     def test_first_import_takes_every_nongreen_as_backlog(self):
-        hub = Hub(row(1), row(2, "cancelled", age_h=900), row(3, "skipped"), row(4, "success"))
+        hub = Hub(row(1), row(2, "cancelled", age_h=900), row(3, "skipped"),
+                  row(4, "success", age_h=1))
         rc, lines = go(hub)
         self.assertEqual(rc, 0, lines)
         self.assertEqual(sorted(items(hub)), [1, 2, 3])
@@ -552,6 +553,38 @@ class TestQaReruns(unittest.TestCase):
             self.assertEqual(written(), ["next_wait_sec=1800"])
 
 
+class TestFirstImportStillRed(unittest.TestCase):
+    """主控裁決 A：匯入時 main 上該 workflow 之後沒有任何成功＝目前仍紅，不是歷史積壓。"""
+
+    def backlog(self, hub):
+        return {i.run.id: i.backlog for i in B.load(hub).items}
+
+    def test_only_reds_followed_by_a_main_success_of_that_workflow_are_history(self):
+        hub = Hub(row(1, age_h=50), row(2, "success", age_h=40), row(3, age_h=30),
+                  row(4, age_h=50, workflow="other"),
+                  row(5, "success", age_h=1, workflow="other", branch="x"),
+                  row(6, age_h=20, branch="x"), row(7, age_h=20, event="pull_request"),
+                  row(8, age_h=900, workflow="third"))
+        go(hub)
+        self.assertEqual(self.backlog(hub),
+                         {1: True, 3: False, 4: False, 6: True, 7: True, 8: False})
+
+    def test_a_current_red_on_main_is_dispatched_like_a_new_one(self):
+        hub = Hub(row(1, attempt=2))
+        go(hub)
+        members = list(B.defect_groups(B.load(hub).items).values())
+        self.assertTrue(B.dispatchable(members[0], NOW))
+        self.assertFalse(B.needs_verdict(members[0]))
+
+    def test_a_rebuild_applies_the_same_rule_and_the_thirty_day_window(self):
+        hub = Hub(row(1, age_h=900, workflow="old"))
+        go(hub)
+        hub.head = None
+        hub.rows += [row(2, age_h=50), row(3, "success", age_h=40), row(4, age_h=30)]
+        go(hub, now=NOW + timedelta(hours=1))
+        self.assertEqual(self.backlog(hub), {1: True, 2: True, 4: False})
+
+
 class TestQaNeverLanded(unittest.TestCase):
     def test_preflight_red_off_main_is_archived_once_grouped_and_branch_gone(self):
         class OffMain(Hub):
@@ -568,6 +601,13 @@ class TestQaNeverLanded(unittest.TestCase):
         go(hub, now=NOW + timedelta(hours=1))
         self.assertEqual((items(hub)[1].state, items(hub)[1].reason),
                          (State.ARCHIVED, "never_landed"))
+        # 主控裁決 B：同一趟留言說明並關群，不刪任何 run
+        group = next(i for i in hub.issues if i["title"] != B.TITLE)
+        closes = [c for c in hub.calls if c[1:3] == ["issue", "close"]]
+        self.assertEqual((group["state"], len(closes), hub.deleted), ("CLOSED", 1, []))
+        self.assertIn("never_landed", closes[0][closes[0].index("--comment") + 1])
+        go(hub, now=NOW + timedelta(hours=2))
+        self.assertEqual(group["state"], "CLOSED")
 
 
 class TestQaFixRecheck(unittest.TestCase):

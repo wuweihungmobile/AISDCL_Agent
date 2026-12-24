@@ -198,15 +198,14 @@ def group_status(issue: int, *, run: Runner, now: datetime) -> tuple[int, str]:
         rc, raw, _err = run(["gh", "issue", "view", str(issue), "--json", "state,labels,body"])
         body = json.loads(raw) if rc == 0 else None
         names = {str(x.get("name")) for x in body["labels"]}
-        lines = str(body["body"]).split("\n")
+        text = body["body"]
         is_open = str(body["state"]).upper() == "OPEN"
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
             AttributeError):
         return out(3, "unknown", " reason=Issue 讀不到")
     if actuate.ISSUE_LABEL not in names:
         return out(3, "unknown", " reason=不是缺陷群 Issue")
-    flaky = issue in board_mod.flaky_groups(state) or any(
-        ln.startswith(actuate.FLAKY_LINE) for ln in lines[1:5])
+    flaky = issue in board_mod.flaky_groups(state) or actuate.is_flaky_body(text)
     if flaky and is_open and actuate.VERDICT_PREFIX + "rooted" not in names:
         return out(1, "open", " reason=偶發群尚無判定或修復")
     return out(0, "resolved")

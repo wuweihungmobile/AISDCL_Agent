@@ -912,6 +912,7 @@ class Board:
     in_flight: list[int] = field(default_factory=list)
     resolved: list[dict] = field(default_factory=list)   # {id, attempt, how: green|deleted, at}
     signals: list[dict] = field(default_factory=list)    # {key, run, at}
+    quiet_flaky: int = 0   # 14 天沒再犯、Issue 仍開的偶發群數
     rebuilt_at: str = ""   # 看板分支不見後重建的時刻
 ```
 
@@ -985,7 +986,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 40 | 母體＝全部非綠，零過濾 | AC-CI-40a 非 main／fork 事件／skipped／cancelled／守護自身／齡 5 分與 400 天各一筆全在 | C1-P、C1-N2 |
 | 41 | 獨立對帳，不可信即 `unknown` rc 3 | AC-CI-41a 少一頁、空陣列、401、429、壞 JSON、count≠list、count=2500 分窗 | C1-N3、C5-N1、C5-N2 |
 | 42 | 逐筆單一狀態、期限、負責者、證據 | AC-CI-42a 性質測試：任意事實組合恰一狀態；非終態必有 owner 與期限 | C2-P、C6-N1 |
-| 43 | 終態只 FIXED／ARCHIVED；後代綠非終態 | AC-CI-43a 有後代綠、attempt=1、可重跑 ⇒ RERUN；43b 修復證明三態（非後代／job 未跑／合格）；43c 分支綠、PR 綠、不在 main 祖先鏈的綠都不是證明；43d 從未進 main 且來源已收掉 ⇒ `never_landed`（不稱已修復） | C1-N1、C2-N1、C2-N2 |
+| 43 | 終態只 FIXED／ARCHIVED；後代綠非終態 | AC-CI-43a 有後代綠、attempt=1、可重跑 ⇒ RERUN；43b 修復證明三態（非後代／job 未跑／合格）；43c 分支綠、PR 綠、不在 main 祖先鏈的綠都不是證明；43d 從未進 main 且來源已收掉 ⇒ `never_landed`（不稱已修復），群無未終態成員即留言關閉 | C1-N1、C2-N1、C2-N2 |
 | 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌（本次 run 除外）不發、非容量暫時性超過 3 次轉 FIXING、逾時直接進缺陷群、被拒換下一筆並列名 | AC-CI-44a（含守護自身的紅可重跑、拒絕可見）；44b 容量恆取消推進 7 天仍列名並升級；44c 有預跑或 main 最新的 macOS run 在排隊 ⇒ 不發舊紅重跑；`yield_low` 不取消第 0～2 級與已開跑者 | C2-N4 |
 | 45 | 刪除須掌舵者開啟政策（預設不刪）；開啟後限探針／預跑分支且留紀錄 | AC-CI-45a 預設政策下沒有任何路徑發出 DELETE、`delete_ephemeral` 拒絕並印原因；45b 開啟後 main run 刪除仍被拒、resolved 可對帳 | C2-N3、C4-N3 |
 | 46 | 成因群、缺陷 Issue、認領過期重派、歷史群須先判定 | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開；46d 歷史群沒有判定不派修、`--board-verdict` 是出口，`rooted` 指不出 main 上的修復提交即拒絕；46e log 內容偽造不出群標記 | C3-N1～N4 |
@@ -1036,7 +1037,7 @@ E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、�
 
 #### (j) 遷移與回填
 
-1. 首趟：904 筆全部進看板（不需取證即可見）；齡 <30 天者依轉移表進 RERUN／FIXING，其餘先 TRIAGE、`backlog=true`。
+1. 首趟：904 筆全部進看板（不需取證即可見）；齡 <30 天者依轉移表進 RERUN／FIXING，其餘先 TRIAGE。`backlog=true` 只標歷史項：main 上同一 workflow 在該筆紅之後沒有任何成功者不標（重建看板另加 30 天窗）。
 2. 之後每趟取證至多 150 支，依「可重跑者先、其次新到舊」。群鍵用 jobs／steps（log 多半已過期）。
 3. 既有成因分析（舊紅根因報告）以群為單位寫入 `verdict:` 標籤；`rooted` ⇒ ARCHIVED，其餘派修。
 4. 舊追蹤 Issue（標籤 `ci-red-guard`）於看板首次 `ok` 後關閉並留連結。

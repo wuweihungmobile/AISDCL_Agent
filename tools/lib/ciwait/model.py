@@ -119,3 +119,4 @@ class Board:
     resolved: list[dict] = field(default_factory=list)   # {id, attempt, how: green|deleted, at}
     signals: list[dict] = field(default_factory=list)    # {key, run, at}
     rebuilt_at: str = ""       # 看板分支不見後重建的時刻（期限自此重算）
+    quiet_flaky: int = 0       # 窗內沒再犯、Issue 仍開的偶發群數

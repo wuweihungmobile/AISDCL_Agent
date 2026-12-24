@@ -361,8 +361,9 @@ def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
 
 
 def sync_groups(items: list[Item], *, run: Runner, dry_run: bool) -> dict[str, tuple[int, str]]:
-    """一群一張 Issue：缺者建立、人手關掉而成員未終態者重開、成員全終態且有修復證明或判定
-    `rooted` 者關閉。回 `{群鍵: (編號, 判定)}`。"""
+    """一群一張 Issue：缺者建立、人手關掉而成員未終態者重開；成員全終態時，有修復證明或判定
+    `rooted` 者關閉，含 `never_landed` 成員者留言說明後關閉（偶發群除外）。回
+    `{群鍵: (編號, 判定)}`。"""
     issues = _issues(run)
     groups: dict[str, list[Item]] = {}
     for item in items:
@@ -395,13 +396,21 @@ def sync_groups(items: list[Item], *, run: Runner, dry_run: bool) -> dict[str, t
                 verdict == "rooted"
                 or any(m.state is State.FIXED and m.evidence.fix for m in members)):
             _ok(["gh", "issue", "close", str(issue["number"])], run)
+        elif (not closed and not live and not is_flaky_body(issue.get("body"))
+                and any(m.evidence.never_landed for m in members)):
+            _ok(["gh", "issue", "close", str(issue["number"]), "--comment", _UNLANDED_NOTE], run)
     return out
 
 
-def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool,
-                 now: datetime) -> dict[str, tuple[int, str]]:
+_UNLANDED_NOTE = ("本群已無未終態成員：紅提交從未進 main，且分支／PR 已收掉（never_landed）。"
+                  "自動關閉；這不是「已修復」，沒有刪除任何 run。")
+
+
+def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool, now: datetime,
+                 quiet: list[int] | None = None) -> dict[str, tuple[int, str]]:
     """偶發信號同鍵 14 天內來自兩支不同 run ⇒ 立缺陷群（REQ-AP-CI-51）。關閉後又再犯即重開。
-    就地在信號列記 `issue`／`open`：看板、派修與積壓由此看得到這種沒有非綠成員的群。"""
+    就地在信號列記 `issue`／`open`：看板、派修與積壓由此看得到這種沒有非綠成員的群。
+    `quiet` 收窗內一次都沒再犯、Issue 仍開著的偶發群編號（看板淡出時留一行）。"""
     cutoff = now - timedelta(days=SIGNAL_DAYS)
     hits: dict[str, dict[int, datetime]] = {}
     for row in signals:
@@ -409,9 +418,12 @@ def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool,
         if row.get("key") and at and at > cutoff:
             hits.setdefault(row["key"], {})[row["run"]] = at
     repeated = {key: seen for key, seen in hits.items() if len(seen) >= 2}
-    if not repeated:
-        return {}
     issues = _issues(run)
+    if quiet is not None:
+        recent = {_digest(key) for key in hits}
+        quiet += [i["number"] for mark, i in issues.items()
+                  if mark not in recent and is_flaky_body(i.get("body"))
+                  and str(i.get("state")).upper() == "OPEN" and _verdict(i) != "rooted"]
     out: dict[str, tuple[int, str]] = {}
     for key, seen in sorted(repeated.items()):
         issue = issues.get(_digest(key))
@@ -434,8 +446,13 @@ def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool,
     return out
 
 
-#: 偶發群 Issue 內文的類別行開頭（`local.group_status` 認它：沒有非綠成員 ≠ 已解）。
+#: 偶發群 Issue 內文的類別行開頭（沒有非綠成員 ≠ 已解）。
 FLAKY_LINE = "偶發：重跑轉綠"
+
+
+def is_flaky_body(body: object) -> bool:
+    """只看內文開頭幾行：log 尾段裡的同樣字樣不算。"""
+    return any(ln.startswith(FLAKY_LINE) for ln in str(body).split("\n")[1:5])
 
 
 def _annotate(signals: list[dict], key: str, number: int, is_open: bool) -> None:
