@@ -359,7 +359,8 @@ def _run(
     if cand.rc != 0:
         # OI-20261208-019：clone 隨後會被刪，失敗明細要先搬到持久痕跡目錄並把測試名附進末行
         found = preserve_failure_evidence(clone, state, stamp, cand_log)
-        return _red_suite(cand, found, clone, pre, on_base, done)
+        verdict, detail, kv = precheck.red_suite(cand, found, clone, pre, on_base)
+        return done(verdict, detail, **kv)
     if os.path.exists(clone / ".env"):
         outcome.trace(home, branch=branch, step="clone_env_written")
     leg = legs[0](clone, head, new_tip) if legs[0] else None  # 5.5 Linux 腿（REQ-AP-CI-06）
@@ -391,27 +392,6 @@ def _run(
         same_volume=str(cr.same_volume(main, clone.parent)).lower(),
         **kv,
     )
-
-
-def _red_suite(cand, found, clone, pre, on_base, done) -> MergeResult:
-    """全套紅的歸屬：有測試名且認得出檔案者才回主樹 HEAD 重跑；否則一律算候選的紅。"""
-    kv: dict[str, object] = {**found.verdict_fields()}
-    items: dict[str, set[str]] = {}
-    unknown = not found.failed_tests
-    for name in found.failed_tests:
-        item = precheck.item_of(clone, name)
-        if item is None:
-            unknown = True
-        else:
-            items.setdefault(item, set()).add(precheck.normalize_name(name))
-    if pre is not None and (miss := sorted(set(items) - pre.ran)):
-        kv["precheck_miss"] = "|".join(miss)
-    extra = precheck.attribute(items, on_base(list(items))) if items else []
-    if items and not unknown and not extra:
-        return done("carrier_divergence", [cand.tail], legs="|".join(sorted(items)), **kv)
-    if set(extra) < set(items):
-        kv["main_red"] = "|".join(sorted(set(items) - set(extra)))
-    return done("red", [cand.tail], legs="|".join(cand.red_legs), **kv)
 
 
 def _became_empty(cg: cr.Git) -> bool:

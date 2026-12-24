@@ -114,8 +114,8 @@ SCAN_MODULES: tuple[str, ...] = (
     "test_workflow_timeout_coverage",
     "test_worktree_paths",
 )
-#: AutoClaude 側的登記鎖（engine-bridge 容器腿 12-23 紅於「模組未登記」）。
-SCAN_PYTEST: tuple[str, ...] = ("AutoClaude/tests/test_research_capability.py",)
+#: 劃界：engine-bridge 的模組登記鎖（12-23 紅過）需要該服務的相依（fastapi／psycopg），主機
+#: `.venv` 沒有，只能在 engine-bridge 容器腿驗，不列入本快檢。
 
 _UNITTEST_HEAD = re.compile(r"^(?:ERROR|FAIL|UNEXPECTED SUCCESS): (\S+) \(([^)]+)\)", re.M)
 _PYTEST_HEAD = re.compile(r"^(?:FAILED|ERROR) (\S+)", re.M)
@@ -174,8 +174,8 @@ class CheckResult:
 
 
 def _python(tree: Path) -> str:
-    venv = tree / ".venv"
-    return str(cr.venv_python(venv)) if venv.is_dir() else sys.executable
+    found = cr.venv_python(tree / ".venv")
+    return str(found) if found.is_file() else sys.executable
 
 
 def _run(argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> tuple[int, str]:
@@ -226,7 +226,7 @@ def plan(tree: Path, changed: Sequence[str]) -> list[str]:
     affected, _capped = linuxleg.affected_tests(tree, changed, limit=None)
     wanted = [*SCAN_MODULES, *(Path(f).stem for f in affected)]
     mods = [m for m in dict.fromkeys(wanted) if _exists(tree, m)]
-    return [FAST, *mods, *(p for p in SCAN_PYTEST if _exists(tree, p))]
+    return [FAST, *mods]
 
 
 def _fast_layer(tree: Path, env: Mapping[str, str]) -> dict[str, ItemResult]:
@@ -336,6 +336,30 @@ def attribute(candidate: Mapping[str, set[str]], base: Mapping[str, ItemResult])
     return extra
 
 
+def red_suite(cand, found, clone: Path, pre: CheckResult | None,
+              on_base: Callable[[list[str]], Mapping[str, ItemResult]]
+              ) -> tuple[str, list[str], dict[str, object]]:
+    """全套紅的歸屬 → `(verdict, detail, 末行鍵值)`。有測試名且認得出檔案者才回主樹 HEAD 重跑；
+    否則一律算候選的紅。"""
+    kv: dict[str, object] = {**found.verdict_fields()}
+    items: dict[str, set[str]] = {}
+    unknown = not found.failed_tests
+    for name in found.failed_tests:
+        item = item_of(clone, name)
+        if item is None:
+            unknown = True
+        else:
+            items.setdefault(item, set()).add(normalize_name(name))
+    if pre is not None and (miss := sorted(set(items) - pre.ran)):
+        kv["precheck_miss"] = "|".join(miss)
+    extra = attribute(items, on_base(list(items))) if items else []
+    if items and not unknown and not extra:
+        return "carrier_divergence", [cand.tail], {"legs": "|".join(sorted(items)), **kv}
+    if set(extra) < set(items):
+        kv["main_red"] = "|".join(sorted(set(items) - set(extra)))
+    return "red", [cand.tail], {"legs": "|".join(cand.red_legs), **kv}
+
+
 # ---------------------------------------------------------------- 開發者端 `autopilot check`
 def _copy_worktree_state(tree: Path, clone: Path) -> str:
     """把 `tree` 的未提交修改與未追蹤檔搬進 clone 並提交（驗的是「現在這個樣子」）。回問題字串。"""
@@ -362,8 +386,8 @@ def _copy_worktree_state(tree: Path, clone: Path) -> str:
 
 
 def check_worktree(tree: Path, *, base: str | None = None, home: Path | None = None,
-                   workers: int | None = None,
-                   emit: Callable[[str], object] = print) -> CheckResult:
+                   workers: int | None = None, emit: Callable[[str], object] = print,
+                   repin_fn: Callable = repin.repin) -> CheckResult:
     """`autopilot check`：與合入同構——暫存 clone 內先套自動重釘、再跑快檢。
 
     選「暫存副本重釘」而非「就地跑再註記」：自動重釘會改的值（`_TREE_FILE_FLOORS`、
@@ -385,7 +409,7 @@ def check_worktree(tree: Path, *, base: str | None = None, home: Path | None = N
         why = _copy_worktree_state(tree, clone)
         if why:
             return CheckResult({}, time.monotonic() - start, [why])
-        problems = repin.repin(clone, os.environ)
+        problems = repin_fn(clone, os.environ)
         venv = cr.venv_source(main)
         if venv is None:
             return CheckResult({}, time.monotonic() - start, ["找不到可連結的主樹 .venv"])

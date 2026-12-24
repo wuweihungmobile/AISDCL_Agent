@@ -203,6 +203,87 @@ class NegativeControlTest(unittest.TestCase):
         self.assertIn("reason=queue_timeout_exhausted", lines[-1])
 
 
+class _MixedGh:
+    """三支 run：沒拿到機器（window 形態）、429 限流、真的測試紅。重跑過的那支下一次清單轉綠。"""
+
+    RUNS = {"macos-ci": 11, "backend-ci": 22, "unit-ci": 33}
+
+    def __init__(self, green_after_rerun: bool = True):
+        self.calls: list[list[str]] = []
+        self.green_after_rerun = green_after_rerun
+        self.moved: set[int] = set()
+
+    def reruns(self) -> list[int]:
+        return [int(c[3]) for c in self.calls if c[:3] == ["gh", "run", "rerun"]]
+
+    def _row(self, name: str, rid: int) -> dict:
+        ok = rid in self.moved
+        return {"databaseId": rid, "workflowName": name, "status": "completed",
+                "conclusion": "success" if ok else "failure", "headSha": rp.SHA_CAP,
+                "headBranch": "main", "attempt": 2 if ok else 1}
+
+    def __call__(self, argv):
+        self.calls.append(list(argv))
+        if argv[:3] == ["gh", "run", "list"]:
+            rows = [self._row(n, i) for n, i in self.RUNS.items()]
+            return 0, json.dumps([] if "--branch" in argv else rows), ""
+        if argv[:2] == ["gh", "api"] and "/jobs" in argv[2]:
+            rid = int(argv[2].split("/")[-4])
+            job = {"id": rid * 10, "name": "j", "conclusion": "failure",
+                   "steps": [{"name": "s"}], "runner_name": "r", "head_branch": "main",
+                   "head_sha": rp.SHA_CAP}
+            if rid == 11:
+                job.update(conclusion="cancelled", steps=[], runner_name="",
+                           created_at="2026-12-08T16:50:40Z", completed_at="2026-12-08T17:05:41Z")
+            return 0, json.dumps({"jobs": [job]}), ""
+        if argv[:2] == ["gh", "api"] and "/annotations" in argv[2]:
+            msg = "The job was not acquired by Runner of type hosted"
+            return 0, json.dumps([{"message": msg}]), ""
+        if argv[:4] == ["gh", "run", "view", "--job"]:
+            body = ("> Could not GET https://repo.example/x. Received status code 429"
+                    if argv[4] == "220" else "===== FAIL: a.B.test_x =====\nAssertionError")
+            return 0, body, ""
+        if argv[:3] == ["gh", "run", "rerun"]:
+            if self.green_after_rerun:
+                self.moved.add(int(argv[3]))
+            return 0, "", ""
+        return 1, "", "unexpected"
+
+
+class MixedExternalAndRealRedTest(unittest.TestCase):
+    """OI-20261209-006：外部紅逐支重跑。WHY：舊作法只要有一支不是容量紅就整包放棄，12-24 19:50
+    的預跑（429＋沒機器＋其他紅並存）75 分全廢。"""
+
+    def test_only_the_external_runs_are_rerun_and_the_verdict_stays_red(self) -> None:
+        gh, lines = _MixedGh(), []
+        rc = core.wait(core.Options(sha=rp.SHA_CAP, interval_sec=30), run=gh, now=lambda: NOW,
+                       sleep=lambda _s: None, emit=lines.append, trace=[].append)
+        self.assertEqual(rc, core.EXIT_FAIL)
+        self.assertEqual(sorted(gh.reruns()), [11, 22], "真紅（33）一律不重跑")
+        self.assertIn("rerun=cloud_capacity+external×1", lines[-1])
+        self.assertNotIn("external=", lines[-1], "外部那幾支已轉綠")
+
+    def test_external_stays_listed_when_the_budget_is_spent(self) -> None:
+        gh, lines, traces = _MixedGh(green_after_rerun=False), [], []
+        ledger_rows = [{"event": "ci_rerun", "sha": rp.SHA_CAP, "batch": str(i), "run": 1,
+                        "attempt": i} for i in range(capacity.QUEUE_RERUN_MAX)]
+        ledger = capacity.RerunLedger(traces.append)
+        for row in ledger_rows:
+            ledger.record(row)
+        bad = {n: gh._row(n, i) for n, i in gh.RUNS.items()}
+        got = capacity.handle(bad, sha=rp.SHA_CAP, run=gh, ledger=ledger, now=lambda: NOW,
+                              say=lines.append)
+        self.assertEqual((got.verdict, sorted(got.external)), ("other", ["backend-ci", "macos-ci"]))
+        self.assertEqual(gh.reruns(), [], "次數上限沿用 QUEUE_RERUN_MAX，不放大")
+        line = core.format_verdict("fail", sha="x", runs=3, external=got.external)
+        self.assertTrue(line.endswith("external=backend-ci,macos-ci"), line)
+
+    def test_a_job_with_named_failures_is_not_external_even_with_a_429_line(self) -> None:
+        def run(argv):
+            return (0, "status code 429\n===== FAIL: a.B.test_x =====", "")
+        self.assertFalse(capacity._is_external_failure({"id": 1}, run))
+
+
 class Run49592695319AllCancelledTest(unittest.TestCase):
     """OI-20261216-003：全部非綠 job 都是容量取消（含彙總 job 自己也沒拿到 runner）、
     GitHub 因 failure 級 annotation 把 run 級判成 `failure`。
