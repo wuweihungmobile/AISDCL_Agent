@@ -180,7 +180,7 @@ class TestPrintedWayWorks(Printed):
         for source, log, word in ((SOURCE.replace("test_one", "gone"), "PASSED test_x.T.test_two\n",
                                    "已經沒有它"), (SOURCE, f"SKIPPED {NAME}\n", "不是通過")):
             hub = grown(red(1), green())
-            hub.commits[C], hub.source = ("rewrite", ("tools/tests/test_y.py",)), SOURCE
+            hub.commits[C], hub.source = ("rewrite", ("tools/tests/" + "test_y.py",)), SOURCE
             hub.said[50] = log + f"PASSED {new}\n"
             real = hub._rest
 
