@@ -219,7 +219,7 @@ def _posture_argv() -> list[str]:
     # 2026-09-07：不再選檔（見 `UNATTENDED_SETTINGS` 上方裁決），兩路同一份姿態檔 ⇒
     # A-PRE 預檢（`preflight_problem()` 預設值）與 argv 實際指到的檔結構上必然同一份。
     # improving_113 W1：主控模型旗標接在姿態檔之後（仍在 `--add-dir` 之前）；空＝不帶旗標。
-    return [*effort_argv(), "--permission-mode", "acceptEdits",
+    return ["--permission-mode", "acceptEdits", *effort_argv(),
             "--settings", str(UNATTENDED_SETTINGS), *model_roles.model_argv(_roles())]
 
 

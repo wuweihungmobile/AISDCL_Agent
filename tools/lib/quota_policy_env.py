@@ -240,7 +240,7 @@ ENV_SPEC: tuple[EnvVar, ...] = (
     EnvVar("AUTOSDD_MODEL_DOWNGRADE", None, "haiku", "model", None, None,
            "降級建議的第二階模型，同時是額度付費探針（--probe-quota）用的模型", "policy"),
     EnvVar("AUTOSDD_MODEL_EFFORT", None, "", "model", None, None,
-           "本 repo 開出的主控視窗帶 --effort 的層級：low／medium／high／xhigh／max；留空＝不帶旗標",
+           "本 repo 開出的主控視窗帶 --effort 的層級：low／medium／high／xhigh／max；空＝不帶",
            "policy"),
     EnvVar("AUTOSDD_QUOTA_RESERVE_PP_PER_DAY", None, 2.0, "float", 0.0, 10.0,
            "週保留段每剩一天保留的 pp（quota_reserve.py；0＝停用）", "policy"),

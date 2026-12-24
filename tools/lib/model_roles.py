@@ -1,5 +1,6 @@
-"""模型角色（improving_113 W1）：主控／子代理／降級三個角色的模型與主控 effort，由 `env.shared`／`.env`
-的鍵設定（`env.shared` 跨機同步、本機 `.env` 放例外；載入鏈見 `quota_env_layers`）。
+"""模型角色（improving_113 W1）：主控／子代理／降級三個角色的模型與主控 effort，
+由 `env.shared`／`.env` 的鍵設定（`env.shared` 跨機同步、本機 `.env` 放例外；
+載入鏈見 `quota_env_layers`）。
 
 純函式、零 I/O：env 由呼叫端注入（`quota_gate.policy_env()` 或行程的 `os.environ`），本檔
 不讀環境、不碰檔案——hook 鏈上的人話面（`quota_messages`／`session_brief`）與喚醒 argv 組裝
@@ -21,8 +22,9 @@
     的原生變數原樣保留、子代理沿用視窗模型；字面 `inherit` 不寫進子行程環境。
   · 降級 `AUTOSDD_MODEL_DOWNGRADE`：降級建議的第二階、額度付費探針用的模型。
   · 主控 effort `AUTOSDD_MODEL_EFFORT`：本 repo 開出的主控視窗帶 `--effort`（`effort_argv`）。空＝
-    不帶旗標。刻意用旗標而非 `CLAUDE_CODE_EFFORT_LEVEL`：那個變數優先序最高，視窗內 `/effort` 會失效、
-    子代理自己的層級也被蓋掉。模型不支援的層級由 claude 自動降到該模型的最高層，本檔不分家族。
+    不帶旗標。刻意用旗標而非 `CLAUDE_CODE_EFFORT_LEVEL`：那個變數優先序最高，
+    視窗內 `/effort` 會失效、子代理自己的層級也被蓋掉。
+    模型不支援的層級由 claude 自動降到該模型的最高層，本檔不分家族。
 """
 from __future__ import annotations
 

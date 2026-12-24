@@ -28,16 +28,16 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / ".claude" / "hooks"))
+import context_budget_guard as guard  # noqa: E402
 import model_roles  # noqa: E402
 import quota_gate  # noqa: E402
 import quota_messages  # noqa: E402
-import context_budget_guard as guard  # noqa: E402
 import quota_policy  # noqa: E402
 import resume_route  # noqa: E402
 import session_brief  # noqa: E402
+import test_sessionctl_handoff as handoff_fixtures  # noqa: E402
 
 import session_resume_planner as planner  # noqa: E402
-import test_sessionctl_handoff as handoff_fixtures  # noqa: E402
 from lib.sessionctl import handoff, park_cli  # noqa: E402
 
 _HELM, _SUB, _DOWN = ("AUTOSDD_MODEL_HELMSMAN", "AUTOSDD_MODEL_SUBAGENT",
