@@ -25,6 +25,7 @@ from unittest import mock
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
+import skip_platform_estimate as estimate  # noqa: E402
 from test_ciwait_gate import FIXED, NOW, Hub, red, run_row  # noqa: E402
 from test_realverify_prd_coverage import _entry, _mini_root  # noqa: E402
 
@@ -2311,6 +2312,147 @@ class PrecheckMentionTest(unittest.TestCase):
         text = "\n".join([note, leg, "  ❌ 子閘門失敗", total, why])
         self.assertEqual(mg.parse_red_legs(text, 1), [leg, "❌ 子閘門失敗"])
         self.assertEqual(mg.parse_red_legs("\n".join([note, why]), 1), ["rc=1"])
+
+
+#: 略過估算的替身：只回一筆，驗快檢探針有沒有呼叫它、紅有沒有傳出來。
+_ESTIMATE_STUB = """seen = []
+install = lambda: seen.append("install")
+uninstall = lambda: seen.append("uninstall")
+
+
+def problems(cases):
+    print("+ test_new.C.test_windows_only order=" + ",".join(seen))
+    return [("tools/tests@linux 略過數超過上限", "明細")]
+"""
+
+
+class PrecheckLikeGitHubTest(unittest.TestCase):
+    """GitHub 上才紅的三種成因，快檢要在本機重現（OI-20261225-009；`e2915c70`）。"""
+
+    _tree = PrecheckStrictnessTest._tree
+    PROBE = f"tools/tests/{NEW_MOD}.py"
+
+    def _unit(self, body: str) -> precheck.ItemResult:
+        source = ("import os, sys, unittest\n\n\nclass C(unittest.TestCase):\n"
+                  f"    def test_x(self):\n        {body}\n")
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        return precheck.run_items(self._tree({self.PROBE: source}), env, [NEW_MOD],
+                                  workers=1)[NEW_MOD]
+
+    def test_tests_run_with_the_windows_runner_console(self) -> None:
+        got = self._unit("self.assertEqual((os.environ.get('PYTHONUTF8'), "
+                         "os.environ.get('PYTHONIOENCODING')), (None, 'cp1252'))")
+        self.assertTrue(got.ok, got.tail)
+
+    def test_the_red_tail_stays_readable(self) -> None:
+        got = self._unit("self.fail(chr(0x6574) + chr(0x6a94))")
+        self.assertFalse(got.ok)
+        self.assertIn(chr(0x6574) + chr(0x6a94), got.tail)
+
+    def test_the_static_probe_asks_the_platform_skip_estimate(self) -> None:
+        tree = self._tree({precheck.RUNNER: _RUNNER_STUB,
+                           "tools/lib/skip_platform_estimate.py": _ESTIMATE_STUB,
+                           "tools/lib/parallel_shard.py": "_flatten = lambda suite: []\n"})
+        got = precheck._static(tree, dict(os.environ))
+        self.assertEqual((got.ok, got.names), (False, {"tools/tests@linux 略過數超過上限"}),
+                         got.tail)
+        self.assertIn("order=install,uninstall", got.tail, "要在探索前後包住")
+
+    def test_a_broken_estimate_is_not_silently_skipped(self) -> None:
+        tree = self._tree({precheck.RUNNER: _RUNNER_STUB,
+                           "tools/lib/skip_platform_estimate.py": "import no_such_module\n"})
+        got = precheck._static(tree, dict(os.environ))
+        self.assertEqual((got.ok, got.unstarted), (False, True))
+
+    def test_the_linux_leg_temp_root_is_a_symlink(self) -> None:
+        """macOS 的 `/var` 是符號連結：容器內暫存根照樣走連結，兩個暫存根變數都指到它。"""
+        script = linuxleg._SCRIPT
+        self.assertIn("ln -s /tmp/real /tmp/t; export TMPDIR=/tmp/t; ", script)
+        self.assertNotRegex(script, r"mkdir -p [^;]*/tmp/t\b", "先建成目錄就連不成")
+        argv = linuxleg.container_argv("img:1", Path("/c"), ["test_x.py"], "n")
+        self.assertIn("AUTOSDD_TEST_TMP_ROOT=/tmp/t", argv)
+
+
+class SkipPlatformEstimateTest(unittest.TestCase):
+    """`tools/lib/skip_platform_estimate.py`：在本機估別平台的略過集合。"""
+
+    WIN = estimate.WINDOWS_NATIVE_SKIP_TAG
+    MAC = estimate.MAC_NATIVE_SKIP_TAG
+
+    def _cases(self) -> list:
+        win, mac = self.WIN, self.MAC
+        estimate.install()
+        try:
+            @unittest.skipUnless(True, f"{win} 整類")
+            class Base(unittest.TestCase):
+                def test_in_class(self): ...
+
+            class Child(Base):
+                def test_child(self): ...
+
+            class Plain(unittest.TestCase):
+                @unittest.skipIf(False, f"{mac} 單支")
+                def test_mac(self): ...
+
+                @unittest.skipIf(False, "缺工具")
+                def test_untagged(self): ...
+
+                def test_runtime(self):
+                    if not win:
+                        self.skipTest(f"{WINDOWS_NATIVE_SKIP_TAG} 執行期")  # noqa: F821
+        finally:
+            estimate.uninstall()
+        return [Base("test_in_class"), Child("test_child"), Child("test_in_class"),
+                Plain("test_mac"), Plain("test_untagged"), Plain("test_runtime")]
+
+    def test_tags_follow_decorators_inheritance_and_runtime_skips(self) -> None:
+        self.assertIs(unittest.skipIf, estimate._ORIGINAL[0], "探索完要還原")
+        got = [estimate.platform_tags(c) for c in self._cases()]
+        self.assertEqual(got, [{self.WIN}] * 3 + [{self.MAC}, set(), {self.WIN}])
+
+    def test_a_subclass_tag_does_not_leak_to_its_parent(self) -> None:
+        estimate.install()
+        try:
+            class Parent(unittest.TestCase):
+                def test_x(self): ...
+
+            @unittest.skipUnless(True, f"{self.WIN} 子類")
+            class Child(Parent):
+                pass
+        finally:
+            estimate.uninstall()
+        self.assertEqual(estimate.platform_tags(Parent("test_x")), set())
+        self.assertEqual(estimate.platform_tags(Child("test_x")), {self.WIN})
+
+    def test_predict_counts_per_platform(self) -> None:
+        tagged = {"m.C.win": {self.WIN}, "m.C.mac": {self.MAC}, "m.C.old": set(),
+                  "m.C.both": set()}
+        ledger = {"m.C.old", "m.C.deleted", "m.C.exempt_gone"}
+        exempt = ["m.C.exempt_gone"]
+        self.assertEqual(estimate.predict(ledger, tagged, "linux", exempt),
+                         (4, ["m.C.mac", "m.C.win"], ["m.C.deleted"]))
+        self.assertEqual(estimate.predict(ledger, tagged, "darwin", exempt),
+                         (3, ["m.C.win"], ["m.C.deleted"]))
+
+    def _problems(self, ledger_ids: list, ceiling: int) -> list:
+        cases = self._cases()[:1]
+        path = Path(tempfile.mkdtemp(prefix="ap_skip_ledger_")) / "ledger.json"
+        self.addCleanup(drop_tree, path.parent)
+        path.write_text(json.dumps({"t@linux": {"skipped": ledger_ids}}), encoding="utf-8")
+        table = {"t@linux": {"platform": ceiling}}
+        with mock.patch.object(estimate.skip_group_policy, "_RUNTIME_SKIP_CEILING", table):
+            return estimate.problems(cases, ledger_path=path, tree="t")
+
+    def test_over_the_ceiling_names_the_tests(self) -> None:
+        got = dict(self._problems([], 0))
+        self.assertEqual(sorted(got), ["t@linux 略過 id 落款不符", "t@linux 略過數超過上限"])
+        self.assertIn("1 支 > 上限 0", got["t@linux 略過數超過上限"])
+        self.assertIn("test_in_class", got["t@linux 略過數超過上限"])
+
+    def test_within_the_ceiling_and_on_the_ledger_is_quiet(self) -> None:
+        ids = [self._cases()[0].id()]
+        self.assertEqual(self._problems(ids, 1), [])
+        self.assertEqual([n for n, _ in self._problems(ids, 0)], ["t@linux 略過數超過上限"])
 
 
 class CheckWorktreeE2ETest(unittest.TestCase):

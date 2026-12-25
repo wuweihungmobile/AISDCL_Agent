@@ -56,7 +56,9 @@ Guard = Callable[[Callable[[], int]], int]
 # SSOT `cpu_budget`）：60 檔擠在單一行程序列跑，機器一忙就撞容器牆鐘。綠的輸出先印、紅的排最後，
 # 末行列紅檔名（上層只留尾段）。
 _SCRIPT = (
-    "set -e; mkdir -p /tmp/w /tmp/home /tmp/t /tmp/leg; git clone -q file:///src /tmp/w; "
+    "set -e; mkdir -p /tmp/w /tmp/home /tmp/leg /tmp/real; "
+    # 暫存根走符號連結（macOS 的 `/var` 就是）：沒解析真路徑的比對在此現形（OI-20261225-009）
+    "ln -s /tmp/real /tmp/t; export TMPDIR=/tmp/t; git clone -q file:///src /tmp/w; "
     "cd /tmp/w/tools/tests; w=$(python3 ../lib/cpu_budget.py --legs 1); "
     'echo "[cpu_budget] linux-leg workers=$w"; '
     """printf '%s\\n' "$@" | xargs -P "$w" -I{} sh -c """

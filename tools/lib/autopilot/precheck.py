@@ -46,6 +46,10 @@ RUNNER = "tools/run_root_unittests.py"
 #: `_run` 起不來的輸出前綴。起不來≠紅：主樹也起不來時是載具問題，不得讀成「main 本來就紅」。
 UNSTARTED = "ERROR: 起不來："
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+#: 根層測試照 GitHub Windows runner 的主控台跑：沒有 UTF-8 模式、子行程管線是 cp1252。本機若固定
+#: UTF-8，「比對子行程輸出」的錯要到 GitHub 才現形（OI-20261225-009；`e2915c70`）。
+CI_CONSOLE_ENCODING = "cp1252"
+_ESCAPED = re.compile(r"\\u([0-9a-f]{4})")
 
 #: 掃描型鎖（掃整棵樹、任何改動都可能翻紅者）。出過事的模組一律留在表內。
 SCAN_MODULES: tuple[str, ...] = (
@@ -148,7 +152,7 @@ print("UNITS=" + json.dumps(sorted(units, key=lambda u: (-seed.get(u, float("inf
 # 在受測樹的直譯器內呼叫全套 runner 自己的函式。`main()` 多一道開跑前判定而這裡沒接，
 # 由測試比對 `main()` 抓出來。
 _PREFLIGHT = r"""
-import sys
+import os, sys
 sys.path.insert(0, sys.argv[1])
 import run_root_unittests as R
 bad = []
@@ -157,7 +161,15 @@ if R.report_min_tests_note_stale_tokens():
 if R.report_missing_third_party_prereqs() or R.suite_shard.spec_problem():
     bad.append("第三方相依齊備性／分片參數檢查")
 bad += R.report_untagged_windows_skip_decorators(R._TESTS_DIR, R._PATTERN)
+lib, estimate = os.path.join(sys.argv[1], "lib"), None
+if os.path.isfile(os.path.join(lib, "skip_platform_estimate.py")):
+    # 別平台的略過數要在探索時記下標籤才估得出；匯入失敗照炸，不得悄悄不估
+    sys.path.append(lib)
+    import parallel_shard, skip_platform_estimate as estimate
+    estimate.install()
 suite = R.discover_suite(R._TESTS_DIR)
+if estimate:
+    estimate.uninstall()
 count = suite.countTestCases()
 if count < R.MIN_TESTS:
     R.report_floor_failure(R._TESTS_DIR, count, R.MIN_TESTS, R.discovery_placeholders(suite),
@@ -168,6 +180,10 @@ if gaps:
     R.report_collection_gaps(gaps, R._TESTS_DIR)
     bad += [f"收集面缺口：{g}" for g in gaps]
 bad += [f"佔位測試：{mid}" for mid, _ in R.report_discovery_placeholders(suite)]
+if estimate:
+    for name, detail in estimate.problems(parallel_shard._flatten(suite)):
+        print(detail)
+        bad.append(name)
 for line in bad:
     print("PREFLIGHT=" + line)
 print("PREFLIGHT_DONE")
@@ -317,12 +333,20 @@ def _units(tree: Path, env: Mapping[str, str], mods: list[str]) -> list[str]:
     return [u for u in units if u.split(".", 1)[0] in mods] + [m for m in mods if m not in covered]
 
 
+def _ci_console(env: Mapping[str, str]) -> dict[str, str]:
+    out = {k: v for k, v in env.items() if k != "PYTHONUTF8"}
+    out["PYTHONIOENCODING"] = CI_CONSOLE_ENCODING
+    return out
+
+
 def _one_unit(tree: Path, env: Mapping[str, str], unit: str) -> tuple[str, bool, set[str], str]:
     """回 `(項目, 綠否, 紅的測試名, 全部輸出)`。"""
     if unit.endswith(".py"):  # pytest 項目
         rc, text = _run(*mentions.pytest_call(tree, _python(tree), unit, env))
         return unit, mentions.passed(unit, rc), set(_PYTEST_HEAD.findall(text)), text
-    rc, text = _run([_python(tree), "-m", "unittest", unit], tree / TESTS_DIR, env)
+    rc, text = _run([_python(tree), "-m", "unittest", unit], tree / TESTS_DIR, _ci_console(env))
+    if rc:  # cp1252 管線把中文印成 \\uXXXX，還原成字給人讀
+        text = _ESCAPED.sub(lambda m: chr(int(m.group(1), 16)), text)
     ok = rc == 0 and re.search(r"^Ran \d+ tests? in ", text, re.M) is not None
     names = {_test_name(m, w) for m, w in _UNITTEST_HEAD.findall(text)}
     return unit.split(".", 1)[0], ok, names, text
