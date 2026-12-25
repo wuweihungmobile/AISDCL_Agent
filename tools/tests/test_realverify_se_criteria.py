@@ -361,6 +361,15 @@ class StopRunnerIdentityTest(unittest.TestCase):
         kill.assert_not_called()
         self.assertIsNone(bystander.poll())
 
+    def test_a_delayed_kill_needs_the_same_creation_stamp(self) -> None:
+        born = (True, "2026-12-25T10:00:00+08:00")
+        for now, expected in ((born, 1), ((True, "2026-12-25T10:05:00+08:00"), 0),
+                              ((False, None), 0)):
+            with self.subTest(now=now), mock.patch.object(lib, "kill_pid") as kill, \
+                    mock.patch.object(lib.sandbox_scope, "proc_probe", return_value=now):
+                lib.kill_if_same(4321, born)
+                self.assertEqual(kill.call_count, expected)
+
     def test_a_live_runner_still_has_its_owner_pid_killed(self) -> None:
         proc = spawn_stdlib_sleeper(600)
         self.addCleanup(proc.stdout.close)

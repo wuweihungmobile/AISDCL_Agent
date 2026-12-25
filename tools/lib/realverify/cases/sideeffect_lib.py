@@ -422,6 +422,12 @@ def pid_alive(pid: int) -> bool:
     return sandbox_scope.proc_probe(pid)[0]
 
 
+def kill_if_same(pid: int, born: tuple) -> None:
+    """`born`＝起先量到的 `proc_probe(pid)`：隔很久才下手時用它認人，pid 被回收後不得誤殺。"""
+    if born[0] and sandbox_scope.proc_probe(pid) == born:
+        kill_pid(pid)
+
+
 def finish_runner(runner: Runner, timeout_s: float = 30.0) -> str:
     """等子 runner 行程結束（已被殺或自然結束）並回輸出全文；逾時就殺它的 pid。"""
     try:

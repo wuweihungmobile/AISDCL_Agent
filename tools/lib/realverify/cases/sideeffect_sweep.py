@@ -14,6 +14,8 @@ import time
 import uuid
 from pathlib import Path
 
+from lib import sandbox_scope
+
 from ..interactive import NotTrusted
 from ..sandbox import real_autosdd
 from ..sweep_legacy import KNOWN_SIDS
@@ -23,6 +25,7 @@ from .sideeffect_lib import (
     control_dir,
     ends_with_sweep,
     hash_tree,
+    kill_if_same,
     kill_pid,
     kills_runners,
     ledger_rows,
@@ -141,6 +144,7 @@ def rv_se18(ctx: CaseContext) -> None:
     kill_pid(int(info["pid"]))
     ctx.check(_wait_dead(int(info["pid"])), "LOCK 主人行程殺不掉")
     p1, x_root = int(info["p1_pid"]), Path(info["root"])
+    p1_born = sandbox_scope.proc_probe(p1)  # 下手前隔著兩次完整的 realverify，要認人
     r1 = _realverify("run", "--case", "RV-SE-NOOP", env=henv)
     ctx.check(r1.returncode == 2 and "reason=orphans" in r1.stdout, f"第一次 NOOP 應拒跑（rc 2、reason=orphans）：rc={r1.returncode} {r1.stdout[-400:]}")
     files = sorted((h.home / "handback").glob("realverify_orphans_*.md"))
@@ -156,7 +160,7 @@ def rv_se18(ctx: CaseContext) -> None:
     r3 = _realverify("run", "--case", "RV-SE-NOOP", env=henv)
     ctx.check(r3.returncode == 0 and "REALVERIFY_VERDICT=pass" in r3.stdout, f"abandon 後第二次 NOOP 應 PASS：rc={r3.returncode} {r3.stdout[-400:]}")
     note_seen = "abandoned" in r3.stdout
-    kill_pid(p1)
+    kill_if_same(p1, p1_born)
     ctx.check(_wait_dead(p1), "P1 殺不掉")
     first = _realverify("sweep", env=henv).stdout.strip().splitlines()[-1]
     gone = not x_root.exists()
