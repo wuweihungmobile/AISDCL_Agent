@@ -11,6 +11,8 @@ import subprocess
 import sys
 import time
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing
 from ..sandbox import REPO, kill_tree
 from . import CaseContext, case
@@ -71,9 +73,8 @@ def rv_il1(ctx: CaseContext) -> None:
     young.unlink()
     # 變體二：有真 git 行程 ⇒ kept（git hash-object --stdin 讀 stdin 不返回）
     lock = _make_lock(sb, 700)
-    holder = subprocess.Popen(["git", "hash-object", "--stdin"], cwd=str(sb.root), stdin=subprocess.PIPE,  # noqa: S603,S607
+    holder = popen_into(sb.procs, ["git", "hash-object", "--stdin"], cwd=str(sb.root), stdin=subprocess.PIPE,  # noqa: S603,S607
                               stdout=subprocess.PIPE, creationflags=NOWIN)
-    sb.procs.append(holder)
     try:
         time.sleep(1.0)
         ctx.check(holder.poll() is None, "佔鎖用的真 git 行程應仍活著")

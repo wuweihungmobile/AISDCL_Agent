@@ -15,6 +15,8 @@ import sys
 import time
 from datetime import datetime, timedelta
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing
 from ..sandbox import REPO
 from . import CaseContext, case
@@ -65,10 +67,9 @@ def _seed_pings(sb, transcript_path, offset_from_star: int) -> tuple[int, int]:
 
 
 def _watch_proc(sb, *args: str, env_extra: dict | None = None) -> subprocess.Popen:
-    p = subprocess.Popen([sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, *args], cwd=str(sb.root),  # noqa: S603
+    p = popen_into(sb.procs, [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, *args], cwd=str(sb.root),  # noqa: S603
                          env=sb.env({**NO_QUOTA, **LOW_CTX, **_sandbox_oir_root(sb), **(env_extra or {})}), stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=_NOWIN)
-    sb.procs.append(p)
     return p
 
 

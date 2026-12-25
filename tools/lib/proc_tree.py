@@ -92,6 +92,30 @@ def _kernel32():
     return k32
 
 
+def popen_into(procs, args, **kw) -> subprocess.Popen:
+    """起子行程並交給 `procs.append`。Windows 上先暫停著起、指派完才放行——否則子行程搶在指派前起的
+    子孫不是工作物件成員，收尾收不到（獨立 QA s23 P3-1）。"""
+    if os.name == "nt":
+        kw["creationflags"] = kw.get("creationflags", 0) | 0x4  # CREATE_SUSPENDED
+    proc = subprocess.Popen(args, **kw)  # noqa: S603
+    try:
+        procs.append(proc)
+    finally:  # 指派失敗也要放行：留著暫停的行程只會讓案例空等到逾時
+        _resume(proc)
+    return proc
+
+
+def _resume(proc) -> None:
+    handle = _open_handle(proc)
+    if handle is None:
+        return
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtResumeProcess.argtypes = [ctypes.c_void_p]
+    if ntdll.NtResumeProcess(handle):
+        proc.kill()
+        raise OSError(f"暫停中的子行程放行失敗 pid={proc.pid}")
+
+
 class SandboxProcs(list):
     """沙盒自己起的 Popen 清單；`append` 時指派進本清單的 Job Object。收尾只結束該工作的成員：
     「是不是我們的」由核心的成員資格決定，不靠 pid／ppid 猜（pid 回收後，舊父殘留行程的子孫會冒充

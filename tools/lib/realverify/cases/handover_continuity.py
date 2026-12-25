@@ -19,6 +19,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from .. import fakeclaude
 from ..driver import EnvMissing
 from ..sandbox import REPO, kill_tree
@@ -130,8 +132,7 @@ def _stand_in(ctx: CaseContext, sb, world: dict, *, child: list[str] | None) -> 
     exe.parent.mkdir(exist_ok=True)
     shutil.copyfile(system32 / ("PING.EXE" if child is None else "cmd.exe"), exe)
     argv = [str(exe), "-n", "300", "127.0.0.1"] if child is None else [str(exe), "/c", str(system32 / "cmd.exe"), "/c", *child]
-    proc = subprocess.Popen(argv, cwd=str(sb.root), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NOWIN)  # noqa: S603
-    sb.procs.append(proc)
+    proc = popen_into(sb.procs, argv, cwd=str(sb.root), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NOWIN)  # noqa: S603
     time.sleep(1.5)
     api = winapi()
     handle = api.open(proc.pid)

@@ -16,6 +16,8 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
 from .ctxthreshold import NOWIN, OPUS, SONNET, _put_agent, _quiet_watch
@@ -188,12 +190,11 @@ def _put_main(slug: Path, sid: str, model: str, ctx_tokens: int, age_s: float) -
 def _keepwarm_ledger(sb: Sandbox, projects: Path, sid: str, model: str, label: str) -> dict:
     _put_main(projects / "slug", sid, model, 300_000, 90)
     env = sb.env({**NO_QUOTA, "CLAUDE_PROJECT_DIR": str(sb.root)})
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         [sys.executable, str(SESSIONCTL), "keepwarm", "--sid", sid, "--projects-dir",
          str(projects / "slug"), "--min", "1", "--poll-sec", "1"], cwd=str(sb.root), env=env,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         creationflags=NOWIN)
-    sb.procs.append(proc)
     rc, text, last, _ended = _finish(proc, 120)
     path = Path(env["AUTOSDD_TRACE_DIR"]) / "keepwarm" / f"{sid}.json"
     ok = path.is_file()

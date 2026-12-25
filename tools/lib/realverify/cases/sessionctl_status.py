@@ -14,6 +14,8 @@ import subprocess
 import time
 from datetime import datetime, timedelta
 
+from lib.proc_tree import popen_into
+
 from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
 from .sessionctl_park import (  # noqa: E501
@@ -74,9 +76,8 @@ def _spawn_idle_claude(sb: Sandbox) -> subprocess.Popen:
     if not exe:
         from ..driver import EnvMissing
         raise EnvMissing("找不到 claude 執行檔")
-    p = subprocess.Popen([exe, "-p", "--model", "haiku", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--session-id", sb.sid],  # noqa: E501
+    p = popen_into(sb.procs, [exe, "-p", "--model", "haiku", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--session-id", sb.sid],  # noqa: E501
                          cwd=str(sb.root), env=sb.env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NOWIN)  # noqa: E501
-    sb.procs.append(p)
     return p
 
 

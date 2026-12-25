@@ -209,7 +209,7 @@ def _claude_standin(sb: Sandbox) -> subprocess.Popen:
     proj = sb.root / "tmp" / "standin_proj"
     proj.mkdir(parents=True, exist_ok=True)
     fakeclaude.configure(sb.home, "resume_ok", sleep=240, projdir=proj)
-    return kill_after(sb, subprocess.Popen([str(exe), "-r", "rv-standin-bg", "-p"], cwd=str(sb.root), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000 if sys.platform == "win32" else 0))  # noqa: S603
+    return kill_after(sb, [str(exe), "-r", "rv-standin-bg", "-p"], cwd=str(sb.root), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000 if sys.platform == "win32" else 0)  # noqa: S603
 
 
 def _pace(ctx: CaseContext, sb: Sandbox, tr) -> str:

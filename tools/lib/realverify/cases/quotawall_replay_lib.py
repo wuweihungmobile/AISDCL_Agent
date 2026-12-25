@@ -16,6 +16,8 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing, find_claude
 from ..sandbox import REPO, Sandbox, projects_dir, real_autosdd, slug_of, write_excludes
 from .autoswitch_hand import qw_schema  # 套件邊界：經存量檔間接取用（同 quotawall_keepwarm）
@@ -131,9 +133,8 @@ class LiveWindow:
         argv = [str(exe), "-p", "--model", "haiku", "--session-id", self.sid, "--permission-mode", "bypassPermissions", prompt]
         env = sb.env(dict.fromkeys(("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
                                     "BASH_DEFAULT_BACKGROUND_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"), ceiling))
-        self.proc = subprocess.Popen(argv, cwd=str(sb.root), env=env, stdin=subprocess.DEVNULL,  # noqa: S603
+        self.proc = popen_into(sb.procs, argv, cwd=str(sb.root), env=env, stdin=subprocess.DEVNULL,  # noqa: S603
                                      stdout=out, stderr=subprocess.STDOUT, creationflags=NOWIN)
-        sb.procs.append(self.proc)
         self._wait_tool_call(ctx, sb, ceiling)
         self.exe = live / f"claude.exe.old.{int(time.time() * 1000)}.{self.proc.pid}"
         try:

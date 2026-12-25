@@ -11,6 +11,8 @@ import shutil
 import time
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing
 from ..sandbox import REPO, claude_home, projects_dir, slug_of
 from . import CaseContext, case
@@ -90,9 +92,8 @@ def rv_t5(ctx: CaseContext) -> None:
     sb = ctx.sandbox(probe_hooks=False)
     exe = find_claude()
     prompt = "Use the PowerShell tool exactly once to run: Start-Sleep -Seconds 45 . Then reply DONE."
-    proc = subprocess.Popen([exe, "-p", "--model", "haiku", "--session-id", sb.sid, "--allowedTools=PowerShell,Bash", prompt], cwd=str(sb.root), env=sb.env(),  # noqa: S603
+    proc = popen_into(sb.procs, [exe, "-p", "--model", "haiku", "--session-id", sb.sid, "--allowedTools=PowerShell,Bash", prompt], cwd=str(sb.root), env=sb.env(),  # noqa: S603
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    sb.procs.append(proc)
     reg = claude_home() / "sessions"
     row = None
     t0 = time.monotonic()

@@ -16,6 +16,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing, find_claude
 from ..sandbox import REPO, claude_home, kill_tree, projects_dir, slug_of
 from . import CaseContext, case
@@ -55,11 +57,10 @@ def _start_long(ctx: CaseContext, sb, exe: Path, command: str) -> subprocess.Pop
     """以複製出來的 claude 起 `-p` 長回合（背景 PowerShell 指令），回自己起的 Popen。"""
     prompt = ("Make exactly one tool call: the PowerShell tool with run_in_background=true, timeout=3600000 and this exact command: "
               f"{command}\nAfter it returns, reply with the single word LAUNCHED. When it later finishes, reply with the single word DONE. Never start any other command.")
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         [str(exe), "-p", "--model", "haiku", "--session-id", sb.sid, "--dangerously-skip-permissions", "--debug-file", str(sb.root / "debug_realcli.log"), prompt],
         cwd=str(sb.root), env=sb.env({**dict.fromkeys(("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", "BASH_DEFAULT_BACKGROUND_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"), "3600000"), "DISABLE_AUTOUPDATER": "1"}), stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN)
-    sb.procs.append(proc)
     sb.used_resume = True
     tr = projects_dir() / slug_of(sb.root) / f"{sb.sid}.jsonl"
     got = _until(lambda: tr.is_file() and "LAUNCHED" in tr.read_text(encoding="utf-8", errors="replace").split('"type":"assistant"', 1)[-1], 180)
@@ -227,9 +228,8 @@ def rv_qw17(ctx: CaseContext) -> None:
     renamed = _rename(claude_exe, proc.pid)
     other = sb.root / "realcli" / "claude-x.exe"
     shutil.copyfile(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe", other)  # platform-ok: Windows 專屬真機載具
-    stranger = subprocess.Popen([str(other), "/c", "ping -n 120 127.0.0.1 >nul"], cwd=str(sb.root), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
+    stranger = popen_into(sb.procs, [str(other), "/c", "ping -n 120 127.0.0.1 >nul"], cwd=str(sb.root), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
                                 stderr=subprocess.DEVNULL, creationflags=NOWIN)
-    sb.procs.append(stranger)
     time.sleep(1)
     img_new, img_x = _image(proc.pid), _image(stranger.pid)
     judge = _product(f"from lib.sessionctl import procstop; print([procstop.image_allowed({img_new!r}), procstop.image_allowed({img_x!r})])", sb.env(), sb.root)

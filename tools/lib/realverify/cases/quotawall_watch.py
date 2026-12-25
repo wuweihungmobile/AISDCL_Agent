@@ -17,6 +17,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..sandbox import Sandbox
 from . import CaseContext, case
 from .autoswitch_hand import (
@@ -63,12 +65,11 @@ class _Rig:
             return {}
 
     def _start(self) -> subprocess.Popen:
-        proc = subprocess.Popen(  # noqa: S603
+        proc = popen_into(self.sb.procs,  # noqa: S603
             [sys.executable, str(SESSIONCTL), "watch", "--sid", self.sb.sid, "--poll-sec", "2",
              "--projects-dir", str(self.tr.parent.parent)],
             cwd=str(self.sb.root), env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, creationflags=NOWIN)
-        self.sb.procs.append(proc)
         return proc
 
     def watch(self, tag: str, timeout_s: float) -> tuple[bool, int, str]:

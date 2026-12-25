@@ -15,6 +15,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing
 from ..sandbox import Sandbox, projects_dir, slug_of
 from . import CaseContext, case
@@ -107,9 +109,8 @@ class _Driver:
                [PY, str(self.sb.root / "tools" / "sessionctl.py"), "keepwarm", "--sid", self.sb.sid, "--projects-dir", str(transcript.parent),
                 "--min", "1", "--poll-sec", "2", "--heartbeat-min", "1"])
         with log.open("wb") as out:
-            proc = subprocess.Popen(cmd, cwd=str(self.sb.root), env=self.env, stdin=subprocess.DEVNULL, stdout=out,  # noqa: S603
+            proc = popen_into(self.sb.procs, cmd, cwd=str(self.sb.root), env=self.env, stdin=subprocess.DEVNULL, stdout=out,  # noqa: S603
                                     stderr=subprocess.STDOUT, creationflags=NOWIN)
-        self.sb.procs.append(proc)
         return proc
 
     def fire(self, label: str, deadline: datetime) -> str:

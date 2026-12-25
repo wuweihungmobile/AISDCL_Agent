@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from lib import platform_utils, sandbox_scope
+from lib.proc_tree import popen_into
 
 from .. import leases
 from ..driver import EnvMissing
@@ -272,8 +273,7 @@ def rv_ctl29(ctx: CaseContext) -> None:
         old = wait_ran(name, i0["last_run"] if i0 else "")
         ctx.check(old["last_result"] != 0 and bool(old["next_run"]), f"舊哨兵應：LastTaskResult≠0 且已重排（NextRunTime 非空）：{old}")
         pkg, acker = _copy_ack_world(ctx, sb)
-        alive = subprocess.Popen([PY, "-c", f"import time; time.sleep(600)  # old-window {sb.sid}"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        sb.procs.append(alive)
+        alive = popen_into(sb.procs, [PY, "-c", f"import time; time.sleep(600)  # old-window {sb.sid}"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
             before = task_info(name)
             r = ctl(sb, "handoff", "--ack", str(pkg), extra={"CLAUDE_CODE_SESSION_ID": acker})

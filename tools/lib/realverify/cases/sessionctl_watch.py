@@ -21,6 +21,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing, RunResult, run_claude
 from ..sandbox import REPO, Sandbox, projects_dir
 from ..transcript import Transcript
@@ -149,11 +151,10 @@ def _wait_running_agent(ctx: CaseContext, sb: Sandbox, bg: _Bg, timeout_s: float
 def _watch(sb: Sandbox, *args: str, env_extra: dict | None = None, timeout_s: float = 240):
     """真 `python tools/sessionctl.py watch --sid <沙盒 sid> …`；回 (rc, stdout＋stderr, 末行判決)。"""  # noqa: E501
     argv = [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, *args]
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         argv, cwd=str(sb.root), env=sb.env({**NO_QUOTA, **(env_extra or {})}),
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    sb.procs.append(proc)
     try:
         out, _ = proc.communicate(timeout=timeout_s)
     except subprocess.TimeoutExpired:
@@ -253,11 +254,10 @@ def rv_w1(ctx: CaseContext) -> None:
     agent = _wait_running_agent(ctx, sb, bg)
     before = _meta_of(agent).get("finished")
     ctx.check(before is not True, f"watch 啟動前代理 meta.finished 已是 True：{before!r}")
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, "--poll-sec", "2", "--stall-min", "20"],  # noqa: E501
         cwd=str(sb.root), env=sb.env(NO_QUOTA), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    sb.procs.append(proc)
     t0 = time.monotonic()
     while _meta_of(agent).get("finished") is not True and time.monotonic() - t0 < 240:
         ctx.check(proc.poll() is None, f"代理交卷前 watch 已結束 rc={proc.returncode}")
@@ -431,11 +431,10 @@ def rv_w6(ctx: CaseContext) -> None:
     # watch_verdict=idle agents=0）。本案測「保溫點叫醒」不是門檻，故把門檻下修到 1
     # （env 只准下修），不改產品判準。
     proc_env = sb.env({**NO_QUOTA, "AUTOSDD_KEEPWARM_MIN_CTX_TOKENS": "1"})
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, "--poll-sec", "30"],  # noqa: E501
         cwd=str(sb.root), env=proc_env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    sb.procs.append(proc)
     time.sleep(70)
     hb = _heartbeat(sb)
     ctx.check(hb is not None, "watch 跑了 70 秒仍沒有心跳檔（trace_dir/watch/<sid>.<pid>.json）")

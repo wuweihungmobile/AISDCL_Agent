@@ -22,6 +22,8 @@ import sys
 import time
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
@@ -63,10 +65,9 @@ def rv_lw1(ctx: CaseContext) -> None:
     sb = ctx.sandbox(probe_hooks=False)
     out, done = sb.root / "long.txt", sb.root / "long.txt.done"
     code = "import time;print('開始',flush=True);time.sleep(8);print('結束')"
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         [sys.executable, str(SESSIONCTL), "runlong", "--out", str(out), "--", sys.executable, "-c", code],  # noqa: E501
         env=sb.env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN)  # noqa: E501
-    sb.procs.append(proc)
     t0 = time.time()
     first = _py("waitfor", "--done", str(done), "--max-sec", "2", env=sb.env())
     ctx.check(first.returncode == 0 and _last(first.stdout).startswith("WAITFOR_VERDICT=pending"),

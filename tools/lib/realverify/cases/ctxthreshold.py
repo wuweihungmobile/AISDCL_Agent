@@ -24,6 +24,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
@@ -90,12 +92,11 @@ def _quiet_watch(ctx: CaseContext, sb: Sandbox, projects: Path, *extra: str,
     out_path = ctx.tmpdir("AutoSDD_RV_ct_") / "watch.out"
     handle = out_path.open("wb")
     before = _beat_files(sb)
-    proc =subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, "--projects-dir", str(projects),
          "--stall-min", "20", "--poll-sec", "1", *extra], cwd=str(sb.root),
         env=sb.env({**NO_QUOTA, **(env_extra or {})}), stdin=subprocess.DEVNULL, stdout=handle,
         stderr=subprocess.STDOUT, creationflags=NOWIN)
-    sb.procs.append(proc)
     stamps: set[str] = set()
     last = None
     # WHY 兩段期限：冷啟動（import、首輪心跳）不該吃掉觀察窗；寬限 90 秒等第一筆心跳，

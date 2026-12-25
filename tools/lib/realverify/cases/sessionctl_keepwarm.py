@@ -22,6 +22,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing
 from ..sandbox import Sandbox
 from ..transcript import Transcript
@@ -74,10 +76,9 @@ def _sandbox_oir_root(sb: Sandbox) -> dict:
 def _start_keepwarm(sb: Sandbox, transcript: Path, minutes: int, env_extra: dict | None = None) -> subprocess.Popen:  # noqa: E501
     argv = [sys.executable, str(SESSIONCTL), "keepwarm", "--sid", sb.sid, "--projects-dir", str(transcript.parent),  # noqa: E501
             "--min", str(minutes), "--poll-sec", "5"]
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         argv, cwd=str(sb.root), env=sb.env({**NO_QUOTA, **LOW_CTX, **_sandbox_oir_root(sb), **(env_extra or {})}), stdin=subprocess.DEVNULL,  # noqa: E501
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # noqa: E501
-    sb.procs.append(proc)
     return proc
 
 

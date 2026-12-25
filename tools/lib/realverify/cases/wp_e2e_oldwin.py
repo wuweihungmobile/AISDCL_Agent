@@ -22,6 +22,8 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..sandbox import claude_home, slug_of
 from . import CaseContext, case
 from .prd_px_lib import ev
@@ -328,9 +330,8 @@ def rv_wp54(ctx: CaseContext) -> None:
 
         raise EnvMissing("本案例需要 Windows（舊視窗自動關閉只在 Windows 實作）")
     sb, env = _box(ctx)
-    sleeper = subprocess.Popen([PY, "-c", "import time; time.sleep(180)"], cwd=str(sb.root), stdin=subprocess.DEVNULL,  # noqa: S603
+    sleeper = popen_into(sb.procs, [PY, "-c", "import time; time.sleep(180)"], cwd=str(sb.root), stdin=subprocess.DEVNULL,  # noqa: S603
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NOWIN)
-    sb.procs.append(sleeper)
     time.sleep(0.5)
     born = _born_of(sleeper.pid)
     ctx.check(born > 0 and sleeper.poll() is None, "sleeper 應活著且取得到建立時刻")

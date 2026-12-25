@@ -18,6 +18,8 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox, projects_dir, real_autosdd, slug_of
 from . import CaseContext, case
@@ -61,11 +63,10 @@ class _Kw:
 
     def __init__(self, sb: Sandbox, env: dict, tr_dir: Path, clock: _Clock, *args: str) -> None:
         self.clock, self.lines = clock, []
-        self.proc = subprocess.Popen(  # noqa: S603
+        self.proc = popen_into(sb.procs,  # noqa: S603
             [sys.executable, str(SESSIONCTL), "keepwarm", "--sid", sb.sid, "--projects-dir", str(tr_dir), "--poll-sec", "2", *args],
             cwd=str(sb.root), env={**env, "CLAUDE_PROJECT_DIR": str(sb.root)}, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NOWIN)
-        sb.procs.append(self.proc)
         self._t = threading.Thread(target=self._pump, daemon=True)
         self._t.start()
 

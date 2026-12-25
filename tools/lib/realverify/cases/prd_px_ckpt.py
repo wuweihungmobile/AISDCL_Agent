@@ -13,6 +13,8 @@ import subprocess
 import sys
 import time
 
+from lib.proc_tree import popen_into
+
 from ..sandbox import REPO
 from . import CaseContext
 from .autoresume import _find_transcript, _first_assistant_midpoint, _run_py
@@ -97,10 +99,9 @@ def px15(ctx: CaseContext) -> None:
     rng = random.Random(20261120)
     outcomes = {"latest": 0, "fallback": 0}
     for _ in range(20):
-        proc = subprocess.Popen([_PY, "-c", _SAVE_LOOP.format(ac=_AC, ck=ck)], stdout=subprocess.PIPE,  # noqa: S603,E501
+        proc = popen_into(sb.procs, [_PY, "-c", _SAVE_LOOP.format(ac=_AC, ck=ck)], stdout=subprocess.PIPE,  # noqa: S603,E501
                                 stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",  # noqa: E501
                                 creationflags=_NW)
-        sb.procs.append(proc)
         ctx.check(proc.stdout.readline().strip() == "READY", "存檔迴圈沒起來")
         time.sleep(rng.uniform(0.0, 0.08))
         if sys.platform == "win32":

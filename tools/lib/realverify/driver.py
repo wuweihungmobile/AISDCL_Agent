@@ -10,6 +10,8 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from . import quota_preflight
 from .sandbox import Sandbox, kill_tree
 
@@ -73,13 +75,12 @@ def run_claude(
     argv += [*extra_args, prompt]
     t0 = time.monotonic()
     since = time.time() if since is None else since
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         argv, cwd=str(sb.root), env=sb.env(env_extra),
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         start_new_session=os.name != "nt",  # POSIX：自成行程群組，`kill_tree` 才砍得到整棵樹
     )
-    sb.procs.append(proc)
     timed_out = False
     try:
         out, err = proc.communicate(timeout=timeout_s)

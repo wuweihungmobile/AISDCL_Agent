@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from lib import sandbox_scope
+from lib.proc_tree import popen_into
 
 from ..driver import find_claude
 from ..sandbox import kill_tree, projects_dir, slug_of
@@ -237,11 +238,10 @@ def _claude_with_keepwarm(ctx: CaseContext, sb) -> int:
     prompt = ("Make exactly one tool call: the PowerShell tool with run_in_background=true and this exact command: "
               f"{cmd}\nAfter it returns, reply with the single word LAUNCHED. Never start any other command.")
     log = sb.root / "debug_qw13.log"
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         [find_claude(), "-p", "--model", "haiku", "--session-id", sb.sid, "--dangerously-skip-permissions", "--debug-file", str(log), prompt],
         cwd=str(sb.root), env=sb.env({"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "3600000"}), stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN)
-    sb.procs.append(proc)
     sb.used_resume = True
     holder = sb.root / "traces" / "keepwarm" / f"{sb.sid}.holder"
     got = _until(holder.is_file, 150, 2.0)

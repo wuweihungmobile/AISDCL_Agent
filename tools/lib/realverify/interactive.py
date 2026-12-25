@@ -29,6 +29,8 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from . import leases
 from .driver import EnvMissing, find_claude
 from .sandbox import (
@@ -228,10 +230,9 @@ def open_window(sb: Sandbox, args: list[str], *, visible: bool = True,
     if "-p" in args or "--print" in args:
         raise ValueError("`-p` 不是互動視窗，請用 driver.run_claude")
     leases.track_process([sb.sid, str(sb.home)])  # 視窗行程以沙盒 sid 為鍵：先登記後開（REQ-SE-52）
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         [claude or find_claude(), *args], cwd=str(sb.root), env=sb.env(env_extra),
         creationflags=_NEWCON if visible else _NOWIN)
-    sb.procs.append(proc)
     return proc
 
 

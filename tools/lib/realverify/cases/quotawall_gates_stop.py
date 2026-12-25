@@ -188,10 +188,10 @@ def _sub_e(ctx: CaseContext) -> list[str]:
 
 def _start_keepwarm(sb: Sandbox, tr: Path, *, t_kw: str | None = "1", **env: str) -> tuple[subprocess.Popen, list[str]]:
     """真 keepwarm 行程（沙盒複本）；背景讀 stdout；等到 `KEEPWARM_PLAN` 首行。"""
-    proc = kill_after(sb, subprocess.Popen([sys.executable, str(sb.root / "tools" / "sessionctl.py"), "keepwarm", "--sid", sb.sid,  # noqa: S603
+    proc = kill_after(sb, [sys.executable, str(sb.root / "tools" / "sessionctl.py"), "keepwarm", "--sid", sb.sid,  # noqa: S603
                                             "--projects-dir", str(tr.parent), *(["--min", t_kw] if t_kw else []), "--poll-sec", "2"], cwd=str(sb.root),
                                            env=gate_env(sb, **env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                           stderr=subprocess.STDOUT, creationflags=NOWIN))
+                                           stderr=subprocess.STDOUT, creationflags=NOWIN)
     lines: list[str] = []
     threading.Thread(target=lambda: lines.extend(x.decode("utf-8", errors="replace").rstrip() for x in iter(proc.stdout.readline, b"")), daemon=True).start()
     deadline = time.time() + 45

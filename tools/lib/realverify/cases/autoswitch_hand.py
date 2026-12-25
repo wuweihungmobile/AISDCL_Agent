@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from lib.proc_tree import popen_into
 from lib.sessionctl import qw_schema
 
 from ..driver import EnvMissing
@@ -212,10 +213,9 @@ def rv_as14(ctx: CaseContext) -> None:
     sb = ctx.sandbox()
     pkg = seal_session(ctx, sb)
     env = sc_env(sb)
-    stand = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", sb.sid],  # noqa: S603
+    stand = popen_into(sb.procs, [sys.executable, "-c", "import time; time.sleep(300)", sb.sid],  # noqa: S603
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,  # noqa: E501
                              creationflags=_NOWIN)
-    sb.procs.append(stand)
     row = {"event": "session_switch_spawned", "at": datetime.now().astimezone().isoformat(), "pid": stand.pid,  # noqa: E501
            "sid": sb.sid, "handoff": str(pkg), "ok": True}
     with (sb.root / "traces" / "autosdd_session_switch.jsonl").open("a", encoding="utf-8", newline="\n") as f:  # noqa: E501

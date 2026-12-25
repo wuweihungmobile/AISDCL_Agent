@@ -19,6 +19,8 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..driver import EnvMissing
 from ..sandbox import REPO
 from . import CaseContext, case
@@ -64,9 +66,8 @@ def _fake_claude(ctx: CaseContext, sb, name: str) -> subprocess.Popen:
     exe = sb.root / "bin" / name
     exe.parent.mkdir(exist_ok=True)
     shutil.copyfile(src, exe)
-    proc = subprocess.Popen([str(exe), "/c", "ping -n 300 127.0.0.1 >nul"], cwd=str(sb.root), stdin=subprocess.DEVNULL,  # noqa: S603
+    proc = popen_into(sb.procs, [str(exe), "/c", "ping -n 300 127.0.0.1 >nul"], cwd=str(sb.root), stdin=subprocess.DEVNULL,  # noqa: S603
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NOWIN)
-    sb.procs.append(proc)
     return proc
 
 

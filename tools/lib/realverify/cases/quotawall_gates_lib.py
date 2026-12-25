@@ -15,6 +15,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import popen_into
+
 from ..sandbox import Sandbox, projects_dir, slug_of, venv_python
 from ..transcript import Transcript
 from . import CaseContext
@@ -200,6 +202,5 @@ def stop_payload(sb: Sandbox, tr: Path, *, claim: str = "OK。", tasks: list | N
             "last_assistant_message": claim, "background_tasks": tasks or [], "stop_hook_active": active}
 
 
-def kill_after(sb: Sandbox, proc: subprocess.Popen) -> subprocess.Popen:
-    sb.procs.append(proc)
-    return proc
+def kill_after(sb: Sandbox, args: list[str], **kw) -> subprocess.Popen:
+    return popen_into(sb.procs, args, **kw)

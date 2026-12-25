@@ -18,6 +18,8 @@ import sys
 import time
 from datetime import datetime, timedelta
 
+from lib.proc_tree import popen_into
+
 from ..sandbox import REPO, Sandbox
 from . import CaseContext
 from .autoswitch_hand import (
@@ -35,11 +37,10 @@ NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _start_kw(sb: Sandbox, env: dict, tr_dir, *args: str) -> subprocess.Popen:
-    proc = subprocess.Popen(  # noqa: S603
+    proc = popen_into(sb.procs,  # noqa: S603
         [sys.executable, str(SESSIONCTL), "keepwarm", "--sid", sb.sid, "--projects-dir", str(tr_dir), "--poll-sec", "2", *args],
         cwd=str(sb.root), env={**env, "CLAUDE_PROJECT_DIR": str(sb.root)}, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NOWIN)
-    sb.procs.append(proc)
     return proc
 
 
