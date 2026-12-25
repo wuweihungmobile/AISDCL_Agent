@@ -55,7 +55,7 @@ class Site(World):
         #: run → [(job 名, 結論, 步驟名[, 機器標籤])]；沒給＝一支 unit，標籤看 workflow 檔名
         self.shape: dict[int, list[tuple]] = {}
         self.said: dict[int, str] = {}            # run → log；沒給看結論
-        self.commits: dict[str, tuple] = {}       # 提交 → (訊息, 動到的檔)
+        self.commits: dict[str, tuple] = {}       # 提交 → (訊息, 動到的檔)；不在 line 上＝候選
         self.source = SOURCE                      # 每一支測試檔的內容
         #: 檔案路徑，或 `(路徑, 提交)` → 內容；None＝沒有這個檔。優先於上面那一份
         self.files: dict[object, str | None] = {}
@@ -124,17 +124,18 @@ class Site(World):
             return 0, text[job % 10] if isinstance(text, list) else text, ""
         if "/compare/" in path:
             base, head = path.split("/compare/")[1].split("?")[0].split("...")
-            rank = {s: n for n, s in enumerate(self.line)} | {"main": len(self.line) - 1}
+            line = [*self.line, *({head} & {*self.commits} - {*self.line})]  # 候選接在 main 後面
+            rank = {s: n for n, s in enumerate(line)} | {"main": len(self.line) - 1}
             if base not in rank or head not in rank:
                 return ok({"status": "diverged", "commits": [], "files": []})
-            gap, inside = rank[head] - rank[base], self.line[rank[base] + 1:rank[head] + 1]
+            gap, inside = rank[head] - rank[base], line[rank[base] + 1:rank[head] + 1]
             said = [(s, *self.commits.get(s, ("", ()))) for s in inside]
             return ok({"status": "ahead" if gap > 0 else "behind" if gap else "identical",
                        "commits": [{"sha": s, "commit": {"message": m}} for s, m, _f in said],
-                       "files": [{"filename": f} for *_x, files in said for f in files]})
+                       "files": [self._changed(f) for *_x, files in said for f in files]})
         if "/commits/" in path and path.rsplit("/", 1)[1] in self.commits:
             sha = path.rsplit("/", 1)[1]
-            return ok({"sha": sha, "files": [{"filename": f} for f in self.commits[sha][1]]})
+            return ok({"sha": sha, "files": [self._changed(f) for f in self.commits[sha][1]]})
         if "/contents/" in path and "ci-red-guard.yml" not in path:
             name, sha = path.split("/contents/")[1].split("?ref=")
             text = self.files.get((name, sha), self.files.get(name, self._text(name)))
@@ -150,6 +151,11 @@ class Site(World):
                     and all(r[keys[k]] == v for k, v in want.items() if k in keys)]
             return ok({"total_count": len(rows), "workflow_runs": rows})
         return super()._rest(argv)
+
+    @staticmethod
+    def _changed(file):
+        """提交動到的一個檔；要寫改名、差異原文就直接給 GitHub 那一列。"""
+        return file if isinstance(file, dict) else {"filename": file, "status": "modified"}
 
     def _text(self, name):
         """沒有特別指定的檔：workflow 有那個叫 `tests` 的步驟，AutoClaude 與根層的測試檔都在。"""

@@ -21,11 +21,11 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from functools import partial
 from pathlib import Path
 
 from . import board as board_mod
 from . import (
+    candidate,
     classify,
     decide,
     exits,
@@ -38,8 +38,8 @@ from . import (
     verdicts,
 )
 from .decide import MAX_RERUNS, NO_CODE, SELF_WORKFLOWS
-from .evidence import REPO, SIGNAL_DAYS, jobs_of
-from .ghio import Runner, gh_read, parse_ts
+from .evidence import SIGNAL_DAYS
+from .ghio import Runner, parse_ts
 from .model import (
     E2E_PREFIX,
     E2E_WORKFLOW,
@@ -369,71 +369,6 @@ def _open_members(board: Board, issue: int, blocked: tuple[Block, ...]) -> list[
     return [i for i in board.items if i.run.id in ids]
 
 
-def _moved_to(item: Item, moves: dict[str, str]) -> str:
-    """紅掉的 job 全部搬到別支 workflow 時回那支檔名；否則是它自己的檔。"""
-    files = {moves.get(j, "").partition(".yml:")[0] for j in item.evidence.failed_jobs
-             if ".yml:" in moves.get(j, "")}
-    return f"{files.pop()}.yml" if len(files) == 1 else exits.workflow_file(item)
-
-
-def _latest_jobs(runs: list[list[dict]]) -> list[dict]:
-    """同一提交跑過幾支 run（舊到新）：同名 job 看最新一次有結論的，先綠後紅不算綠；略過、還在跑的不
-    蓋掉先前的結論。GitHub 會把長名截成一樣，所以同一支 run 裡同名的全部留著，有一支紅就是紅。"""
-    last: dict[str, list[dict]] = {}
-    for jobs in runs:
-        done: dict[str, list[dict]] = {}
-        for j in jobs:
-            name = str(j.get("name"))
-            if j.get("conclusion") in ("success", "failure", "timed_out"):
-                done.setdefault(name, []).append(j)
-            else:
-                last.setdefault(name, [j])
-        last |= done
-    return [j for same in last.values() for j in same]
-
-
-def tip_problem(members: list[Item], tip: str, run: Runner,
-                moves: dict[str, str] | None = None) -> str:
-    """這一群的紅在 `tip` 上是不是全修好了（`proof.run_proof`）；空字串＝是。"""
-    moves = moves or {}
-    files: dict[str, list[Item]] = {}
-    for m in members:
-        files.setdefault(_moved_to(m, moves), []).append(m)
-    for file, group in sorted(files.items()):
-        body = gh_read(["gh", "api", f"{REPO}/actions/workflows/{file}/runs"
-                        f"?head_sha={tip}&per_page=30"], run)
-        rows = body.get("workflow_runs") if isinstance(body, dict) else None
-        if not isinstance(rows, list):
-            raise ReadError(f"{file} 在候選提交上的 run 清單形狀不對")
-        facts = sorted((f for f in map(population._fact, rows) if f.sha == tip),  # noqa: SLF001
-                       key=lambda f: f.id)
-        jobs = _latest_jobs([jobs_of(f.id, f.attempt, run) for f in facts])
-        for m in group:
-            ev = m.evidence
-            if not jobs or (not ev.failed_jobs and facts[-1].conclusion != "success"):
-                names = "、".join(ev.failed_jobs) or "整支 workflow"
-                return f"{file} 在 {tip[:12]} 上還沒有綠的：{names}"
-            want = proof.Want(m.run.sha, frozenset(ev.failed_jobs), ev.failed_tests,
-                              ev.failed_steps, partial(jobs_of, m.run.id, m.run.attempt, run),
-                              flow=m.run.path.split("@")[0])
-            got = proof.run_proof(want, jobs, tip, run=run, moves=moves)
-            if got.word not in ("", proof.PROVEN):
-                return f"{file} 在 {tip[:12]} 上{got.why}"
-    return ""
-
-
-def fix_workflows(board: Board, said: dict[int, dict[str, str]], now: datetime) -> list[str]:
-    """修紅的提交預跑時必須跑到的 workflow 檔名（合入管線用）。寬限內的也算：全套跑完它就擋人了。
-    `@dispatch`＝紅來自排程或手動，那支 job 未必會被推送觸發，要另外派。"""
-    floor = now - timedelta(days=Policy().rerun_window_days)
-    files: dict[str, bool] = {}
-    for i in board.items:
-        if i.evidence.issue in said and i.state not in TERMINAL and i.run.created_at >= floor:
-            file = _moved_to(i, said[i.evidence.issue])
-            files[file] = files.get(file, False) or bool(exits.dispatch(i))
-    return [f"{file}{'@dispatch' if by_hand else ''}" for file, by_hand in sorted(files.items())]
-
-
 def _waiting(got: Verdict, now: datetime) -> Verdict:
     """擋下的群若在本機有放太久的修正檔，把它寫進原因：該做的是合入，不是再修一次。"""
     late = {} if got.at == "cloud" or not got.blocked else repairfix.overdue(
@@ -457,18 +392,19 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
         got = judge(live, board, now, at=at)
         said = claims(root, base, tip) if root and base and tip else {}
         # 給合入管線讀：預跑至少要跑到這幾支，ff 前才驗得到 job 綠
-        must = fix_workflows(board, said, now) if said and not need_green else []
+        must = candidate.fix_workflows(board, said, now) if said and not need_green else []
         proven, notes = [], [f"CI_FIX_WORKFLOWS={','.join(must)}"] if must else []
         if got.rc != BLOCKED or not said:
             return replace(_waiting(got, now), notes=(*got.notes, *notes))
         for issue, moves in sorted(said.items()):
-            members = _open_members(board, issue, got.blocked)
+            members, owed = _open_members(board, issue, got.blocked), []
             if not members:
                 why = "它不在擋著的清單裡"
             elif _only_docs(root, base, tip, issue, members):
                 why = "紅 log 沒有測試名，而宣告的提交只改了文件"
             else:
-                why = tip_problem(members, tip, run, moves) if need_green else ""
+                why, owed = candidate.problem(members, tip, run, moves) if need_green else ("", [])
+            notes += owed
             if why:
                 notes.append(f"CI-Fix #{issue} 不成立：{why}")
             else:

@@ -196,8 +196,9 @@ def _silent(name: str, listed: dict[str, set[str]], skips: dict[str, set[str]],
 def _loaded(name: str, want: Want, red: list[dict], jobs: list[dict], green_sha: str,
             run: Runner) -> bool:
     """整個檔載入失敗、同 job 沒列名它時算不算修好：pytest 只要有一個檔載入失敗整個指令就失敗，所以
-    要檔還在、紅掉的步驟在同名同平台的 job 成功、而且那個步驟的指令沒改又看得到 `pytest`。"""
-    if not want.flow or not testnames.exists(name, want.red_sha, green_sha, run):
+    要紅掉的步驟在同名同平台的 job 成功、而且那個步驟的指令沒改又看得到 `pytest`。檔刪了也算修好，由
+    `check` 說它少了哪些測試。"""
+    if not want.flow:
         return False
     groups = {shard_family(n) for n in want.jobs}
     hit = [j for j in red if shard_family(str(j.get("name"))) in groups
@@ -223,31 +224,39 @@ def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict]
           reds: set[str] = frozenset(), judged: bool = False,
           loaded: Callable[[str], bool] | None = None) -> Proof:
     """整組測試：每一支都列名通過才是 `proven`。沒有測試名回空字串。`needed`＝原本紅掉的 job 名。
-    沒過的全都是標了平台標籤的略過，`names` 才回那些平台。"""
+    沒過的全都是標了平台標籤的略過，`names` 才回那些平台。載入失敗的檔修到變少（`lost`）排在最後：
+    回它就代表別的都過了，候選關才敢放行。"""
     if not names:
         return Proof("")
     listed, skips, folded = _read(names, jobs, needed, run, reds)
     unlisted = [n for n in names if not _said(n, listed)]
     bad: list[Proof] = []
+    fewer: dict[str, list[str]] = {}
     for name in sorted(names, key=lambda n: n in unlisted):  # 列名說沒過的先講，再講沒列名的
         look = run if name in unlisted[:MAX_SOURCES] else None
         got = _judge(name, listed, red_sha, green_sha, same_job=same_job, run=look)
-        if got.word == UNPROVEN and loaded and _silent(name, listed, skips, folded):
+        if got.word in (UNPROVEN, GONE) and loaded and _silent(name, listed, skips, folded):
             got = Proof(PROVEN) if loaded(name) else replace(got, why=got.why + _LOAD_HINT)
-        if got.word == PROVEN and not judged and (
-                gone := testnames.lost(name, red_sha, green_sha, run)):
-            got = Proof(UNPROVEN, f"修好之後會跑的測試少了 {'、'.join(gone[:10])}", "lost",
-                        names=tuple(gone))
+        elif got.word == GONE and testnames.PLACEHOLDER.match(name):  # 整個模組刪掉＝它的測試全少了
+            got = Proof(PROVEN)
         if got.word != PROVEN:
-            got = replace(got, why=f"{name}：{got.why}")
-            bad.append(got if got.kind == "lost"
-                       else _unproven_skip(name, got, skips, folded))
-    if not bad:
-        return Proof(PROVEN, f"{len(names)} 支原失敗測試逐支列名通過")
-    if bad[0].kind == "lost":
-        return bad[0]
-    homes = set(bad[0].names).intersection(*(b.names for b in bad[1:]))
-    return replace(bad[0], names=tuple(sorted(homes)))
+            bad.append(_unproven_skip(name, replace(got, why=f"{name}：{got.why}"), skips, folded))
+        elif not judged and (gone := testnames.lost(name, red_sha, green_sha, run)):
+            fewer[name] = gone
+    if bad:
+        homes = set(bad[0].names).intersection(*(b.names for b in bad[1:]))
+        return replace(bad[0], names=tuple(sorted(homes)))
+    if fewer:
+        return _fewer(fewer)
+    return Proof(PROVEN, f"{len(names)} 支原失敗測試逐支列名通過")
+
+
+def _fewer(fewer: dict[str, list[str]]) -> Proof:
+    """別的都過了，只剩修好後會跑的測試變少（`{紅名: 少掉的}`）。"""
+    said = [f"{name}：修好之後會跑的測試少了 {'、'.join(x[:10])}" for name, x in fewer.items()]
+    more = f"；另有 {len(said) - 3} 個檔也變少" if said[3:] else ""
+    names = [x for gone in fewer.values() for x in gone]
+    return Proof(UNPROVEN, "；".join(said[:3]) + more, "lost", names=tuple(names[:20]))
 
 
 def systems_of(jobs: list[dict], needed: Iterable[str]) -> set[str]:
@@ -283,14 +292,18 @@ def check_each(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[
                red: list[dict], *, run: Runner, needed: Iterable[str], same_job: bool = True,
                **how: object) -> Proof:
     """`check`，但在哪個平台紅就要那個平台的 job 列名通過（S27c 規則一）。"""
-    got = Proof("")
+    got = fewer = Proof("")
     for system, mine in _by_platform(names, red, needed, run).items():
         if not mine:
             continue
         got = check(mine, red_sha, green_sha, on(jobs, {system}), run=run, same_job=same_job,
                     needed=needed if same_job else (), reds={system} if system else set(), **how)
-        if got.word != PROVEN:
+        if got.kind == "lost":  # 別的平台也要過，才輪得到說「只剩變少」
+            fewer = got
+        elif got.word != PROVEN:
             return got
+    if fewer.kind:
+        return fewer
     return got if len(names) < 2 or got.word != PROVEN else Proof(
         PROVEN, f"{len(names)} 支原失敗測試逐支列名通過")
 

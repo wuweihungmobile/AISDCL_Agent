@@ -563,9 +563,8 @@ class TestNothingIsSilent(Printed):
             self.assertEqual((rc, "排不到機器已" in out), (0, hours > 24), f"{hours} 小時：{out}")
 
 
-class TestRenames(Printed):
-    """紅的 job 或步驟改名、搬到別支 workflow、整支 workflow 起不來：修紅提交先在候選上驗過才放行，
-    上 main 後看板自己結案。"""
+class WithCandidate(Printed):
+    """候選提交（合入、推送時判的那一個）住真的 git 夾。"""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="ci_gate_rename_repo_")
@@ -589,6 +588,11 @@ class TestRenames(Printed):
 
     def ask(self, hub, hours, tip):
         return gate(hub, hours, "--tree", str(self.root), "--tip", tip, "--base", self.base)
+
+
+class TestRenames(WithCandidate):
+    """紅的 job 或步驟改名、搬到別支 workflow、整支 workflow 起不來：修紅提交先在候選上驗過才放行，
+    上 main 後看板自己結案。"""
 
     def fixed_by(self, hub, line, shape, log=PASSED, file="ci.yml"):
         """提交訊息帶 `line` 的修紅：候選上的 run 長 `shape`、印 `log` ⇒ 放行；落到 main 跑綠 ⇒ 結
@@ -1140,6 +1144,128 @@ class TestAFileThatWouldNotLoad(Printed):
 
     def test_listed_and_nothing_missing_still_closes(self):
         self.passes(self.world(log="PASSED tests/test_a.py::test_a\n"), 3)
+
+
+class TestTheCandidateMayRunFewerTests(WithCandidate):
+    """S32 P1-1：判定只能對 main 上的提交下，候選關先擋「會跑的測試變少」等於沒有出路。所以候選放行並說
+    清楚後果；上 main 後看板照樣不自動結案，照印的判定下了才走。"""
+
+    END = "##[error]Process completed with exit code 1.\n"
+    PATH, ROOTED = "AutoClaude/tests/test_a.py", "tools/" + "tests/test_a.py"
+    LOAD = f"ERROR tests/test_a.py - ModuleNotFoundError\n{END}"
+    ROOT_LOAD = f"===== ERROR: unittest.loader._FailedTest.test_a =====\n{END}"
+    BOTH = "def test_a():\n    pass\n\ndef test_b():\n    pass\n"
+    KEPT = "def test_a():\n    pass\n"
+    BROKEN = f"import nosuch\n\n{BOTH}"
+    #: 字串裡的範例不是測試，但逐行看會以為是。
+    SAMPLE = 'TEXT = """\ndef test_in_a_string():\n    pass\n"""\n\n'
+    LISTED, WAY = "PASSED tests/test_a.py::test_a\n", "上了 main 後要有人下判定"
+
+    def late(self, now, log=LISTED, *, then=BROKEN, said=LOAD, path=PATH, shape=None):
+        """紅超過 2 小時才修好，候選已預跑綠。回 `(GitHub, 候選, rc, 輸出)`。"""
+        hub = grown(red(1, age_h=4))
+        hub.said[1], hub.files[(path, A)] = said, then
+        if shape:
+            hub.shape[1] = shape
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        tip = self.commit(f"fix\n\nCI-Fix: #{items(hub)[1].evidence.issue}")
+        hub.commits[tip], hub.files[(path, tip)] = ("fix", (path,)), now
+        self.runs(hub, 70, tip, log, 3.2, shape, branch="ci-preflight/x")
+        return hub, tip, *self.ask(hub, 3.5, tip)
+
+    def runs(self, hub, rid, tip, log, hours, shape=None, **more):
+        hub.rows.append(green(rid, sha=tip, age_h=-hours, **more))
+        hub.said[rid] = log
+        if shape:
+            hub.shape[rid] = [(name, "success", *rest) for name, _done, *rest in shape]
+
+    def lands(self, hub, tip, shape=None):
+        """候選上了 main，同一支 job 在 main 跑綠。"""
+        hub.line.append(tip)
+        self.runs(hub, 71, tip, hub.said[70], 4, shape)
+        tick(hub, 5)
+
+    def test_it_passes_with_a_warning_and_main_still_wants_the_verdict(self):
+        old, new = "class TestOld:\n    def test_k(self):\n        pass\n", "TestNew"
+        case = "class T:\n    def test_one(self):\n        pass\n"
+        root = {"path": self.ROOTED, "said": self.ROOT_LOAD, "log": "PASSED test_a.T.test_one\n"}
+        gone = {"now": None, "log": "PASSED tests/test_b.py::test_y\n"}
+        for what, name, more in (
+                ("連同過時的測試一起刪", "test_b", {"now": self.KEPT}),
+                ("改了名", "test_b", {"now": self.BOTH.replace("test_b", "test_c")}),
+                ("類別改名", "TestOld::test_k", {
+                    "now": old.replace("TestOld", new), "then": f"import nosuch\n{old}",
+                    "log": "PASSED tests/test_a.py::TestNew::test_k\n"}),
+                ("根層模組", "T::test_two", {**root, "now": case, "then": f"import nosuch\n{SOURCE}"}),
+                ("整個檔刪掉", "test_b", gone),
+                ("整個檔刪掉、抽不到測試名", self.PATH, {**gone, "then": "from base import *\n"}),
+                ("根層模組整個刪掉", "T::test_two", {
+                    **root, "now": None, "then": f"import nosuch\n{SOURCE}", "log": PASSED})):
+            with self.subTest(what):
+                hub, tip, rc, out = self.late(**more)
+                self.assertEqual(rc, 0, out)
+                told = next(ln for ln in out.splitlines() if self.WAY in ln)
+                self.assertIn(name, told)
+                self.lands(hub, tip)
+                way = self.blocked(hub, 5.1, name)
+                said = re.findall(r"`(python [^`]+)`", told)
+                self.assertEqual(said, way, "候選關先說的那條，就是上 main 後印的那條")
+                self.assertEqual(run_as_printed(self, hub, 5.2, said[0], 修復提交=tip), 0)
+                self.assertRegex(B.load(hub).verdicts[0]["proof"], f"/lost:.*{name}")
+                self.passes(hub, 5.3)
+
+    def test_fixing_a_syntax_error_loses_nothing(self):
+        """S32 a5：紅的版本讀不成語法樹時逐行抽名，會把字串裡的範例也算成測試；修好的那版也要同一種抽法。"""
+        for good in (self.SAMPLE + self.BOTH, self.SAMPLE + SOURCE):
+            for then, now in ((f"{good}\nX = (\n", good), (good, f"{good}\nX = (\n")):
+                with self.subTest(good=good[-20:], broken=then is not good):
+                    hub, tip, rc, out = self.late(now, then=then)
+                    self.assertEqual((rc, self.WAY in out), (0, False), out)
+                    self.lands(hub, tip)
+                    self.assertIs(items(hub)[1].state, State.FIXED)
+
+    def test_a_real_loss_next_to_a_syntax_error_is_still_seen(self):
+        hub, tip, rc, out = self.late(self.SAMPLE + self.KEPT,
+                                      then=f"{self.SAMPLE}{self.BOTH}\nX = (\n")
+        self.assertEqual((rc, "test_b" in out, "test_in_a_string" in out), (0, True, False), out)
+        self.lands(hub, tip)
+        self.blocked(hub, 5.1, "test_b")
+
+    def test_fewer_tests_never_hides_another_problem(self):
+        """放行的只有「變少」：同一筆紅裡另一支沒過，或在另一個平台沒過，照擋。"""
+        other = "tests/test_c.py::test_z"
+        said = self.LOAD.replace(self.END, f"FAILED {other} - assert 0\n{self.END}")
+        off = f"{self.LISTED}SKIPPED {other} - Skipped: 先關\n"
+        hub, _tip, rc, out = self.late(self.KEPT, off, said=said)
+        self.assertEqual((rc, other in out), (1, True), out)
+        for bad in (0, 1):
+            with self.subTest(bad=bad):
+                shape = [("lin", "failure", "tests", "ubuntu-latest"),
+                         ("mac", "failure", "tests", "macos-latest")]
+                logs = [self.LISTED, self.LISTED]
+                logs[bad] = off
+                reds = [self.LOAD, self.LOAD]
+                reds[bad] = said
+                hub, _tip, rc, out = self.late(self.KEPT, logs, said=reds, shape=shape)
+                self.assertEqual((rc, other in out), (1, True), out)
+
+    def test_once_it_is_on_main_the_verdict_is_the_only_way(self):
+        """修復已經上 main、看板也說了少哪些：再帶一次 `CI-Fix` 不能代替判定，否則永遠不會有人下。"""
+        hub, fix, rc, out = self.late(self.KEPT)
+        self.assertEqual(rc, 0, out)
+        self.lands(hub, fix)
+        self.base = fix
+        for rid, now, want in ((72, self.KEPT, 1), (73, self.BOTH, 0)):  # 照樣少一支｜加回去了
+            with self.subTest(want=want):
+                tip = self.commit(f"more\n\nCI-Fix: #{items(hub)[1].evidence.issue}")
+                hub.commits[tip], hub.files[(self.PATH, tip)] = ("more", (self.PATH,)), now
+                self.runs(hub, rid, tip, self.LISTED, 4.5, branch="ci-preflight/y")
+                rc, out = self.ask(hub, 5.1, tip)
+                self.assertEqual((rc, self.WAY in out), (want, False), out)
+        self.assertEqual(run_as_printed(self, hub, 5.2, self.blocked(hub, 5.1, "test_b")[0],
+                                        修復提交=fix), 0)
+        self.passes(hub, 5.3)
 
 
 class TestNamesNoGreenRunWouldEverPrint(Printed):

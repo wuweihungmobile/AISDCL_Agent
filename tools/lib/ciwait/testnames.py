@@ -165,19 +165,23 @@ def _by_lines(text: str) -> set[str]:
     return out
 
 
-def running(text: str) -> set[str]:
-    """檔裡「會跑的測試函式」（`類別::函式`）；掛略過或預期失敗的不算。"""
+def _running(then: str, now: str) -> tuple[set[str], set[str]]:
+    """紅、綠兩版各自「會跑的測試函式」（`類別::函式`）；掛略過或預期失敗的不算。紅的那一版常常就是語
+    法錯誤：任一版讀不成語法樹，兩版都逐行抽，字串裡的範例 `def test_…` 才不會只算到一邊（S32 a5：只
+    補一個括號，卻被說少了 30 支從來沒有的測試）。"""
+    red: set[str] = set()
+    green: set[str] = set()
     try:
-        tree = ast.parse(text)
+        _walk(ast.parse(then), "", red)
+        _walk(ast.parse(now), "", green)
     except (SyntaxError, ValueError):
-        return _by_lines(text)
-    out: set[str] = set()
-    _walk(tree, "", out)
-    return out
+        return _by_lines(then), _by_lines(now)
+    return red, green
 
 
 def lost(name: str, red_sha: str, green_sha: str, run: Runner) -> list[str]:
-    """整個檔（模組、類別）載入失敗的紅名：紅的那一版會跑、綠的這一版不會跑的測試函式。"""
+    """整個檔（模組、類別）載入失敗的紅名：紅的那一版會跑、綠的這一版不會跑的測試函式。整個檔不見了就
+    是全部（抽不到名字就寫那個檔）。"""
     if name.endswith(".py"):
         paths, inside = split(name)[0], ""
     elif PLACEHOLDER.match(name):
@@ -188,12 +192,15 @@ def lost(name: str, red_sha: str, green_sha: str, run: Runner) -> list[str]:
     else:
         return []
     out: set[str] = set()
+    seen = False
     for path in paths:
         if (then := source(path, red_sha, run)) is not None:
             now = source(path, green_sha, run)
-            gone = running(then) - running(now or "")
-            out |= {x for x in gone if x.startswith(inside)}
-    return sorted(out)
+            red, green = _running(then, now or "")
+            gone = {x for x in red - green if x.startswith(inside)}
+            out |= gone or ({path} if now is None else set())
+            seen = True
+    return sorted(out) if seen else [f"{name}（找不到紅的那一版，看不出有沒有少）"]
 
 
 # ---------------------------------------------------------------- 紅掉的步驟指令有沒有改
@@ -246,11 +253,3 @@ def same_pytest_step(flow: str, step: str, red_sha: str, green_sha: str, run: Ru
     red, green = _step_blocks(then, step), _step_blocks(now, step)
     return bool(red) and red == green and all(
         "pytest" in "\n".join(_run_of(block)) for block in red)
-
-
-def exists(name: str, red_sha: str, green_sha: str, run: Runner) -> bool:
-    """紅提交上有那個檔，綠提交上也還在。"""
-    for path in split(name)[0]:
-        if source(path, red_sha, run) is not None:
-            return source(path, green_sha, run) is not None
-    return False
