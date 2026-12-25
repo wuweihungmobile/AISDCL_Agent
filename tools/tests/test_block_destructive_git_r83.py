@@ -3406,18 +3406,30 @@ class TestMaskInertNestedScanIsBounded(unittest.TestCase):
                 self.assertTrue(G.destructive_git_hits(command))
 
     def test_unbalanced_openers_cost_scales_linearly(self) -> None:
-        def best(openers: int) -> float:
-            command = 'echo "$(" ' * openers + "\ngit stash"
-            runs = []
-            for _ in range(3):
-                began = time.perf_counter()
-                G.mask_inert(command)
-                runs.append(time.perf_counter() - began)
-            return min(runs)
+        """數守衛執行了幾行、量 CPU 時間，不量牆鐘：機器忙時大的那次會被插隊，牆鐘比值就失真
+        （2026-12-26 main 的 macOS 假紅：輸入 8 倍、牆鐘 25.2 倍）。"""
+        def lines(openers: int) -> int:
+            ran = 0
 
-        small, large = best(500), best(4_000)
-        self.assertLess(large / small, 24, f"輸入放大 8 倍、成本放大 {large / small:.1f} 倍")
-        self.assertLess(large, 2.0, f"4,000 個未收尾開頭 {large:.2f}s：逼近 hook 逾時＝fail-open")
+            def local(_frame, event, _arg):
+                nonlocal ran
+                ran += event == "line"
+                return local
+
+            before = sys.gettrace()
+            sys.settrace(lambda frame, *_a: local if frame.f_globals is vars(G) else None)
+            try:
+                G.mask_inert('echo "$(" ' * openers + "\ngit stash")
+            finally:
+                sys.settrace(before)
+            return ran
+
+        small, large = lines(50), lines(400)
+        self.assertLess(large / small, 10, f"輸入放大 8 倍、執行行數 {small}→{large}")
+        began = time.process_time()
+        G.mask_inert('echo "$(" ' * 4_000 + "\ngit stash")
+        took = time.process_time() - began
+        self.assertLess(took, 2.0, f"4,000 個未收尾開頭 {took:.2f}s：逼近 hook 逾時＝fail-open")
 
 
 class TestIronLaw6CiPollLoopIsBlocked(unittest.TestCase):
