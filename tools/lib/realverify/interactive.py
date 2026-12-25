@@ -309,7 +309,9 @@ def spawn_markers(fn: ast.AST) -> list[str]:
                 out.append(f"L{n.lineno} --spawn")
             if _call_name(n) == "spawn_resume" or _is_handoff_spawn(n):
                 out.append(f"L{n.lineno} {_call_name(n)}()")
-            if n.args and isinstance(n.args[0], ast.List) and _is_interactive_argv(n.args[0], claude_names):  # noqa: E501
+            lists = [a for a in (*n.args, *(k.value for k in n.keywords if k.arg == "args"))
+                     if isinstance(a, ast.List)]  # `popen_into(procs, [...])` 的清單是第二個位置
+            if any(_is_interactive_argv(a, claude_names) for a in lists):
                 out.append(f"L{n.lineno} 互動 claude argv")
     return out
 

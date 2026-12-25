@@ -654,6 +654,11 @@ class InteractiveWindowEntryLockTest(unittest.TestCase):
         "    subprocess.Popen([exe, '--model', 'haiku', 'hi'])\n",
         "a.py::literal_claude": "def literal_claude(ctx):\n"
         "    subprocess.Popen(['claude', 'hi'])\n",
+        # 案例改走 popen_into 後，清單是第二個位置或 rgs= 關鍵字（獨立 QA s29 P2-B）
+        "a.py::popen_into_claude": "def popen_into_claude(ctx):\n"
+        "    popen_into(sb.procs, ['claude', 'hi'])\n",
+        "a.py::keyword_argv": "def keyword_argv(ctx):\n"
+        "    popen_into(sb.procs, args=['claude', 'hi'])\n",
         "a.py::_helper": "def _helper(sb):\n    subprocess.Popen(['claude', 'hi'])\n",
         "a.py::uses_helper": "def uses_helper(ctx):\n    _helper(ctx.sandbox())\n",
     }

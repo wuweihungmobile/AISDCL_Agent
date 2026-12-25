@@ -8,7 +8,7 @@ Windows 主控台常為 cp950/cp1252，子行程輸出 UTF-8（emoji／中文）
 六棵樹原始碼，防未來複製舊 pattern 再踩一次（手法鏡射 test_platform_neutral_paths.py）。
 
 AST 判準（非行級 regex；heuristic 邊界如下，均為刻意取捨）：
-  - `ast.Call` 且 func 尾名 ∈ {run, Popen, check_output, check_call, call}
+  - `ast.Call` 且 func 尾名 ∈ {run, Popen, check_output, check_call, call, popen_into, kill_after}
     （尾名比對會涵蓋非 subprocess 的同名方法，但違規另須帶 text/universal_newlines
     keyword，實務上為 subprocess 專屬簽名，誤報率極低；真誤報以行尾標記豁免）；
   - keywords 含 `text=True` 或 `universal_newlines=True`（僅 `ast.Constant` 值為
@@ -56,7 +56,8 @@ _REPO_ROOT = _TESTS_DIR.parents[1]
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 import sdd_latest  # noqa: E402
 
-_FUNC_TAILS = frozenset({"run", "Popen", "check_output", "check_call", "call"})
+_FUNC_TAILS = frozenset({"run", "Popen", "check_output", "check_call", "call",
+                         "popen_into", "kill_after"})  # 後兩個＝實機案例的起行程入口
 _FLAG_KWARGS = ("text", "universal_newlines")
 _OK_MARKER = "encoding-ok:"
 
@@ -588,9 +589,11 @@ class TestSubprocessEncodingHygiene(unittest.TestCase):
             "import subprocess\n"
             "subprocess.run(['x'], capture_output=True, text=True)\n"
             "subprocess.check_output(['x'], universal_newlines=True)\n"
+            "popen_into(procs, ['x'], text=True)\n"  # 實機案例的起行程入口
+            "kill_after(sb, ['x'], text=True)\n"
         )
         self.assertEqual(pf, [])
-        self.assertEqual(len(off), 2, off)
+        self.assertEqual(len(off), 4, off)
         self.assertIn("fixture_case.py:2: text=True 無 encoding", off[0])
         self.assertIn("fixture_case.py:3: universal_newlines=True 無 encoding", off[1])
         self.assertEqual(stale, [])
