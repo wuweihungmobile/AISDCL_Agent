@@ -1986,6 +1986,13 @@ def _precheck_merge(w: World, suite: FakeSuite | None = None):
 
 
 class PrecheckMergeE2ETest(unittest.TestCase):
+    def test_a_preflight_probe_that_did_not_finish_is_never_green(self) -> None:
+        for rc, text in ((1, "Traceback"), (0, ""), (1, "PREFLIGHT_DONE")):
+            with self.subTest(rc=rc, text=text), \
+                    mock.patch.object(precheck, "_run", lambda *a, r=(rc, text): r):
+                got = precheck._static(_REPO, dict(os.environ))
+                self.assertEqual((got.ok, got.unstarted), (False, True))
+
     def test_long_line_is_red_at_precheck_and_no_suite_runs(self) -> None:
         w = _precheck_world(self)
         w.commit(w.agent(), {"tools/lib/long.py": _LONG}, "plant a long line")

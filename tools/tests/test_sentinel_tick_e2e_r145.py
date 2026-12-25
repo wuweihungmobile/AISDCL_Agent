@@ -292,6 +292,45 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
         self.assertFalse(look({**state, "state": "patrolling"}))
         self.assertEqual(asked, [])
 
+    def test_the_early_look_needs_an_hour_still_to_wait(self) -> None:
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        from lib.sessionctl import sentinel_early  # noqa: PLC0415
+        now, asked = datetime.now(UTC).astimezone(), []
+        ruling = SimpleNamespace(action="CONTINUE", degraded=False, reserve_until="", vid="v")
+
+        def gather(sid, transcript, now):
+            asked.append(sid)
+            return SimpleNamespace(ruling=ruling, state=SimpleNamespace(measured_at=now.isoformat()))
+
+        for minutes, want in ((59, False), (61, True)):
+            state = {"state": "waiting", "reset_at": (now + timedelta(minutes=minutes)).isoformat()}
+            self.assertIs(sentinel_early.look(
+                state, "sid-early-near", None, None, now, gather=gather), want, minutes)
+        self.assertEqual(len(asked), 1)
+
+    def test_a_superseded_decision_is_never_turned_into_a_probe(self) -> None:
+        from lib.sessionctl import sentinel_early  # noqa: PLC0415
+        now = datetime.now(UTC).astimezone()
+        for extra in ({"state": "superseded"}, {"superseded_by": "sid-new"}):
+            decision = {"action": "disarm", "at": None, "reason": "r", **extra}
+            self.assertEqual(sentinel_early.revise(decision, True, 4000, now, 900), decision)
+
+    def test_another_driver_blocks_the_early_wake_in_the_real_tick(self) -> None:
+        """撞線事件之後有另一個駕駛 ⇒ 即使額度已恢復、閒置夠久也不起第二窗。"""
+        hit = {"kind": "seven_day", "timestamp": (datetime.now(UTC) - timedelta(seconds=4000)).isoformat(),
+               "text": "You've hit your weekly limit · resets Dec 29, 9am (Asia/Taipei)"}
+        for sid, driver, want in (("sid-early-alone", None, 1),
+                                  ("sid-early-driven", {"kind": "assistant", "timestamp": "x"}, 0)):
+            with self.subTest(sid), \
+                    unittest.mock.patch.object(
+                        planner.guard, "unhandled_limit_event", lambda _t, h=hit: h), \
+                    unittest.mock.patch.object(
+                        planner.transcript_activity, "live_driver", lambda *a, d=driver: d):
+                _rc, _registers, resumes, _now = self._waiting_tick(
+                    sid, used_pct=1.0, reset_source="transcript-verbatim", marker=False)
+                self.assertEqual(len(resumes), want)
+
     def test_a_superseding_session_disarms_the_real_tick_and_clears_the_marker(self) -> None:
         """DEF-200-532：同專案他 session 標記後累積 ≥24 回合／≥600 s ⇒ 真 tick disarm＋清標記。"""
         sid, t0 = "sid-d532-old", datetime.now(UTC) - timedelta(seconds=4880)
