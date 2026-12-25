@@ -34,6 +34,7 @@ from . import (
     quota,
     settle,
     takeover,
+    verdicts,
 )
 from .ghio import Runner, parse_ts, transient
 from .model import (
@@ -61,6 +62,8 @@ PROBE_PER_TICK = 60
 EXECUTE_ROUNDS = 3
 #: 這一趟失敗時多久後仍要回看（接力鏈不得因一次失敗中斷）。
 FAILED_RECHECK_SEC = 1800
+#: 看板一直被別的寫入者搶先時多久後再來一趟。
+LOST_RACE_SEC = 60
 
 
 def _evidence_limit(meter: Meter, budget: int, reserve: int) -> int:
@@ -387,7 +390,8 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
     meter.start = left
     if left is not None and left <= quota.SAVE_RESERVE + quota.BASE_OVERHEAD:
         return _defer(meter, now, dry_run, say, left, quota.SAVE_RESERVE + quota.BASE_OVERHEAD)
-    for retry in (False, True):
+    lost = False
+    for _pass in range(2):
         try:
             old = board.load(meter)
         except ReadError as exc:
@@ -422,12 +426,11 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
         if meter.hit and not state.trust.ok:
             return _defer(meter, now, dry_run, say, left, 0)
         try:
-            saved = board.save(state, meter)
+            saved = verdicts.save_over(state, old, meter)
         except ReadError as exc:
             say(f"看板寫入失敗：{exc}")
-            if transient(exc):  # 沒寫進去＝看板時間不動，守衛會看到它過期
-                break
-            saved, retry = False, True
+            ok = ok and transient(exc)  # 沒寫進去＝看板時間不動，守衛會看到它過期
+            break
         if saved:
             heard: list[str] = []
             if not board.sync_issue(state, run=meter, now=now, warn=heard.append):
@@ -439,10 +442,9 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
             for line in heard:
                 say(line)
             break
-        if retry:
-            ok = False
-            say("看板沒寫進去（別的寫入者先寫了）")
-            break
+    else:  # 兩趟都搶輸不判紅（自己製造非綠）；看板時間不動，過期後各關照擋
+        lost = True
+        say("看板沒寫進去（別的寫入者一直先寫），1 分後再來一趟")
     wait = _next_wait(state, tried, now) if state.trust.ok else None
     if meter.hit:  # 額度擋下的部分下一趟補做：不算失敗，睡到重置
         say("API 額度擋下了部分呼叫：本趟做到哪算哪，重置後補做")
@@ -454,6 +456,8 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
         ok = False
     if not (ok and state.trust.ok) or state.missed_why:
         wait = min(wait or FAILED_RECHECK_SEC, FAILED_RECHECK_SEC)
+    if lost:
+        wait = LOST_RACE_SEC
     if meter.hit or meter.exhausted:  # 沒別的待辦也要接力，否則剩下的取證沒人叫
         wait = max(wait or 0, quota.wait_for_reset(meter, now, FAILED_RECHECK_SEC))
     if wait and not dry_run:

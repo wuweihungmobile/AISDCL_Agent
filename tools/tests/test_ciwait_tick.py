@@ -20,7 +20,15 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_board import B, FakeGitHub  # noqa: E402
 
 import ci_wait  # noqa: E402
-from lib.ciwait import actuate, evidence, ghio, local, neverstarted, tick  # noqa: E402
+from lib.ciwait import (  # noqa: E402
+    actuate,
+    evidence,
+    ghio,
+    local,
+    neverstarted,
+    tick,
+    verdicts,
+)
 from lib.ciwait.model import NONGREEN, Evidence, Policy, State  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
@@ -656,6 +664,71 @@ class TestQaReruns(unittest.TestCase):
         with github_env() as written:
             self.assertEqual(go(hub)[0], 3)
             self.assertEqual(written(), ["next_wait_sec=1800"])
+
+
+def judged(issue):
+    """人工判定寫進看板的那一筆改動（`--board-verdict` 只動判定列，不動看板時間）。"""
+    return lambda theirs: verdicts.put(theirs.verdicts, issue, "c" * 40, NOW.isoformat(),
+                                       "run:9/tests:1", [1])
+
+
+class TestWriteRace(unittest.TestCase):
+    """2026-12-26 main 兩筆守護紅（run 51843133924、51843375453）：人工判定逐群送出時，守護每次算完
+    要存都搶輸，重算一次再輸就 rc 3——自己製造非綠（OI-20261226-005）。"""
+    LATER = NOW + timedelta(hours=1)
+
+    def race(self, *changes):
+        """守護每次要存檔前，先有別人把 `changes` 的下一筆寫進看板。回 (rc, 輸出, 算了幾趟)。"""
+        hub, real, todo = Hub(row(1)), B.save, iter(changes)
+        go(hub)
+
+        def save(state, run):
+            if change := next(todo, None):
+                other = lambda argv: hub(argv)  # noqa: E731 — 另一個寫入者自己的 runner
+                theirs = B.load(other)
+                change(theirs)
+                self.assertTrue(real(theirs, other))
+            return real(state, run)
+
+        with mock.patch.object(B, "save", save), \
+                mock.patch.object(tick, "compute", wraps=tick.compute) as computed:
+            rc, lines = go(hub, now=self.LATER)
+        return hub, rc, lines, computed.call_count
+
+    def test_a_verdict_landing_first_is_merged_without_starting_over(self):
+        hub, rc, lines, passes = self.race(judged(7), judged(8))
+        state = B.load(hub)
+        self.assertEqual((rc, passes, state.generated_at), (0, 1, self.LATER), lines)
+        self.assertEqual([v["issue"] for v in state.verdicts], [7, 8])
+
+    def test_a_verdict_withdrawn_meanwhile_stays_withdrawn(self):
+        """併過一次之後對方又撤掉：下一次合併要以併過的那份為底，不得把它救回來。"""
+        hub, rc, lines, passes = self.race(
+            judged(7), lambda theirs: verdicts.drop(theirs.verdicts, 7))
+        self.assertEqual((rc, passes, B.load(hub).verdicts), (0, 1, []), lines)
+
+    def test_another_guard_writing_first_starts_over(self):
+        """別支守護整份重算過：不能拿舊的蓋上去，照舊整趟重算。"""
+        def newer(theirs):
+            theirs.generated_at = NOW + timedelta(minutes=30)
+
+        hub, rc, lines, passes = self.race(newer)
+        self.assertEqual((rc, passes, B.load(hub).generated_at), (0, 2, self.LATER), lines)
+
+    def test_losing_every_time_is_not_red_and_comes_back_in_a_minute(self):
+        """看板時間不動：真的一直寫不進去，過期後各關照擋。"""
+        with github_env() as written:
+            hub, rc, lines, passes = self.race(*map(judged, range(7, 40)))
+            self.assertEqual(written()[-1], "next_wait_sec=60")
+        self.assertEqual((rc, passes, B.load(hub).generated_at), (0, 2, NOW), lines)
+        self.assertIn("看板沒寫進去", "\n".join(lines))
+
+    def test_each_side_keeps_what_it_changed(self):
+        old = [{"issue": n, "fix": "old"} for n in (1, 2, 3)]
+        newer, adopted = {"issue": 1, "fix": "newer"}, {"issue": 4, "fix": "guard"}
+        # 守護撤了 1、2，收編 4；別人重判 1、撤了 3
+        self.assertEqual(verdicts.merge(old, [old[2], adopted], [newer, old[1]]),
+                         [newer, adopted])
 
 
 class TestFirstImportStillRed(unittest.TestCase):

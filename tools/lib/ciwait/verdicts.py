@@ -67,6 +67,27 @@ def write(run: Runner, change: Callable[[list[dict]], bool]) -> str:
     return "看板一直有別的寫入者，稍後再下一次"
 
 
+def merge(base: list[dict], mine: list[dict], theirs: list[dict]) -> list[dict]:
+    """守護與人工判定都改過判定列時的三方合併：`base` 之後別人動過的那幾群照別人的（剛驗過），其餘照
+    守護這一趟的。"""
+    old, ours, new = ({r.get("issue"): r for r in rows} for rows in (base, mine, theirs))
+    picked = ((new if new.get(n) != old.get(n) else ours).get(n) for n in {**old, **new, **ours})
+    return [row for row in picked if row]
+
+
+def save_over(state: Board, old: Board | None, run: Runner) -> bool:
+    """存守護這一趟（從 `old` 算出來）的看板。被人工判定搶先寫了（那支只改判定列、不動看板時間）就併
+    進來再存，不整趟重算；別支守護寫的、或連搶 `WRITE_TRIES` 次都輸，回 False。"""
+    for _ in range(WRITE_TRIES):
+        if board_mod.save(state, run):
+            return True
+        now = board_mod.load(run)
+        if old is None or now is None or now.generated_at != old.generated_at:
+            return False
+        state.verdicts, old = merge(old.verdicts, state.verdicts, now.verdicts), now
+    return False
+
+
 def _covers(board: Board, item: Item, got: Verdict) -> bool:
     """這筆是判定當下驗過的紅，而且判定之後同群沒有新紅（有就是復發：判定作廢，由守護撤掉）。以成因群認，
     新紅還沒編到 Issue 也算。"""
