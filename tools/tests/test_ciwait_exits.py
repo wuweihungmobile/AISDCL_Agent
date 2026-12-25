@@ -1637,7 +1637,8 @@ class TestTheCandidateGateSaysAWayThatWorks(Scene):
     def test_a_renamed_or_reparametrised_test_keeps_its_old_name_for_now(self):
         bad = f"FAILED tests/test_a.py::test_a - x\n{self.END}"
         new = "PASSED tests/test_a.py::test_a[1]\n"
-        self.refused(self.candidate(self.start(bad, src=self.KEPT), new), "原名先留著", "另一個提交")
+        self.refused(self.candidate(self.start(bad, src=self.KEPT), new),
+                     "原名先留著", "另一個提交")
         _tip, rc, out = self.candidate(self.start(bad, src=self.KEPT), self.LISTED)
         self.assertEqual(rc, 0, out)
 
@@ -1712,7 +1713,8 @@ class TestTheWayAfterItLandedUnlisted(Scene):
         self.assertEqual(run_as_printed(self, hub, 3.1, sent), 0)
         hub.shape[900], hub.said[900] = self.NIGHT, self.LISTED
         verdict = next(c for c in way if "run=<" in c)
-        self.assertEqual(run_as_printed(self, hub, 3.2, verdict, 修復提交=C, **{GREEN_RUN: "900"}), 0)
+        rc = run_as_printed(self, hub, 3.2, verdict, 修復提交=C, **{GREEN_RUN: "900"})
+        self.assertEqual(rc, 0)
         self.passes(hub, 3.3)
 
     def test_a_new_parameter_name_is_pointed_at_with_test(self):
@@ -1737,7 +1739,8 @@ class TestQaMutantsBite(Scene):
     def judged(self, hub, *more, fix=("tools/tests/test_x.py",), hours=3.0):
         hub.commits[C] = ("fix", fix)
         number = str(items(hub)[1].evidence.issue)
-        return cli(hub, at(hours), "--board-verdict", number, "rooted", "--proof", " ".join((C, *more)))
+        proof = " ".join((C, *more))
+        return cli(hub, at(hours), "--board-verdict", number, "rooted", "--proof", proof)
 
     def two_platforms(self, step, logs):
         hub = Site(green(40, age_h=60))
@@ -1861,7 +1864,8 @@ class TestOtherCorners(Scene):
     def test_the_verdict_records_the_test_an_alias_switched_off(self):
         needs = "needs = pytest.mark.skipif(gone is None, reason='x')\n\n"
         both = self.BROKEN + "\ndef test_b():\n    pass\n"
-        off = needs + both.replace("import nosuch\n\n", "").replace("def test_b", "@needs\ndef test_b")
+        off = both.replace("import nosuch\n\n", "")
+        off = needs + off.replace("def test_b", "@needs\ndef test_b")
         hub = self.start(self.LOAD, file=self.LNX, src=both, age=0.2)
         self.landed(hub, self.LISTED + "SKIPPED tests/test_a.py::test_b - Skipped: x\n",
                     file=self.LNX, now=off)
@@ -1873,7 +1877,7 @@ class TestOtherCorners(Scene):
     def test_more_than_three_deleted_root_modules_do_not_block(self):
         names = [f"test_m{k}" for k in range(5)]
         rows = "".join(f"===== ERROR: unittest.loader._FailedTest.{n} =====\n" for n in names)
-        hub = self.start(rows + self.END, file=self.LNX, path="tools/tests/test_m0.py")
+        hub = self.start(rows + self.END, file=self.LNX, path=f"tools/tests/{names[0]}.py")
         hub.files[("tools/tests", A)] = "[]"
         tip = self.commit(f"drop\n\nCI-Fix: #{items(hub)[1].evidence.issue}")
         for name in names:
