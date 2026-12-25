@@ -669,7 +669,9 @@ class SandboxOwnedProcsTest(unittest.TestCase):
         table = [(child.pid, root.pid)]
         with mock.patch.object(self.lock, "list_pid_ppid_pairs_windows", return_value=table):
             self.assertEqual(self.procs.strays(settle_s=0), [child.pid])
-            with mock.patch.object(self.ident, "created_filetime", return_value=None):
+            real = self.ident.created_filetime
+            with mock.patch.object(self.ident, "created_filetime",  # 只有根讀不到
+                                   side_effect=lambda p: None if p == root.pid else real(p)):
                 self.assertEqual(self.procs.strays(settle_s=0), [])
             root.kill()
             root.wait(timeout=30)

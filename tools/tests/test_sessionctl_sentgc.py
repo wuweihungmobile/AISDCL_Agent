@@ -270,6 +270,18 @@ class ScopeTest(_Fence):
         self.assertIn("LastTaskResult=1", out.getvalue())
         self.assertEqual(be.disarmed, [], "接力已卸的那支不得再交給 GC")
 
+    def test_an_unreadable_job_table_does_not_block_the_relay(self) -> None:
+        from lib.sessionctl import ackhook  # noqa: PLC0415
+
+        pkg = self.tmp / "cccccccc-9999-4000-8000-0000000000cc_20261126T154649Z.md"
+        pkg.write_text("# x\n", encoding="utf-8")
+        with mock.patch.object(sentgc, "job_table", side_effect=OSError("排程器不可用")), \
+                mock.patch.object(sentgc, "sweep"), \
+                mock.patch("lib.sessionctl.ackevents.summary", return_value="摘要"), \
+                mock.patch("lib.sessionctl.sentinel_relay.after_ack") as relay:
+            ackhook.summarize_and_gc(pkg, ACKER, os.environ)
+        relay.assert_called_once()
+
 
 class JobStatesTest(unittest.TestCase):
     def test_parse_rows_handles_never_run_and_empty_next_run(self) -> None:

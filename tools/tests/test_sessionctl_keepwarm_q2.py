@@ -422,6 +422,41 @@ class ParkBackupAfterResumeTest(_Base):
         os.utime(pkg, (0, 0))
         self.assertEqual(self.fire(pkg)[:2], (False, ["expired"]))
 
+    def second_package(self, *, ack_by: str = "") -> Path:
+        """同 sid 較新的一包（預設 live＋已封存；`ack_by` 給了＝被那個 session 接走）。"""
+        pkg = self.hdir / f"{SID}_20261122T010000Z.md"
+        pkg.write_text(f"# 交接包 <!-- sessionctl-handoff sid={SID} at=x -->\n", encoding="utf-8")
+        pkg.with_suffix(".sealed").write_text(datetime.now(UTC).isoformat() + "\n",
+                                              encoding="utf-8")
+        if ack_by:
+            pkg.with_suffix(".ack").write_text(f"acked x sid={ack_by}", encoding="utf-8")
+        return pkg
+
+    def test_only_an_armed_backup_with_a_live_package_counts(self) -> None:
+        pkg = self.package(acked=False)
+        self.arm_park(pkg)
+        self.assertIsNotNone(kw_run.live_backup(SID, self.env))
+        park.write_marker(park.read_marker(SID) | {"status": "cancelled"})
+        self.assertIsNone(kw_run.live_backup(SID, self.env), "已撤的備援不算")
+        self.arm_park(pkg)
+        pkg.with_suffix(".ack").write_text("acked x sid=other-sid", encoding="utf-8")
+        self.assertIsNone(kw_run.live_backup(SID, self.env), "包已不是 live")
+
+    def test_a_handed_over_session_records_nothing_even_for_the_backup_package(self) -> None:
+        older = self.package(acked=False)
+        self.arm_park(older)
+        self.second_package(ack_by="other-sid")
+        self.assertFalse(kw_run.mark_resumed_if_owner(SID, self.env))
+        self.assertFalse(seal.resumed_path(older).exists())
+
+    def test_one_failed_record_out_of_two_targets_is_not_a_success(self) -> None:
+        older = self.package(acked=False)
+        self.arm_park(older)
+        self.second_package()
+        with mock.patch.object(seal, "mark_resumed", side_effect=lambda p: p == older) as marked:
+            self.assertFalse(kw_run.mark_resumed_if_owner(SID, self.env))
+        self.assertEqual(marked.call_count, 2)
+
     def test_resume_note_only_mentions_a_backup_that_exists(self) -> None:
         self.assertNotIn("park 備援", kw_run.resume_note(SID, self.env, True))
         self.arm_park(self.package(acked=False))

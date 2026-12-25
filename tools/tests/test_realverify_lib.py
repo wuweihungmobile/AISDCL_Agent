@@ -293,6 +293,22 @@ class RunnerTest(unittest.TestCase):
         self.assertTrue(out.detail.startswith("真正的失敗"), out.detail[:200])
         self.assertIn("清理階段另拋：NotADirectoryError", out.detail)
 
+    def test_a_deliberately_suppressed_context_is_not_dug_up(self):
+        def body(ctx):
+            try:
+                ctx.check(False, "刻意吞掉的前一個錯")
+            except AssertionError:
+                raise ValueError("新的錯") from None
+
+        out = runner.run_case(self._case("RV-T-suppressed", body))
+        self.assertTrue(out.detail.startswith("ValueError: 新的錯"), out.detail[:200])
+
+    def test_a_close_that_raises_is_residue_not_a_crash(self):
+        with mock.patch.object(rv_cases.CaseContext, "close", side_effect=OSError("關不掉")):
+            out = runner.run_case(self._case("RV-T-close", lambda ctx: ctx.evidence("e")))
+        self.assertEqual(out.status, "fail")
+        self.assertIn("RESIDUE cleanup OSError", out.detail)
+
     def test_force_rmtree_tolerates_the_git_file_of_a_linked_worktree(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / ".git"

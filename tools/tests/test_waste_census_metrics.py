@@ -390,6 +390,7 @@ class ResumeMetricsTest(_Base):
         burn = [_burn()]  # 短窗 reset＝_INC_RESET 20:00Z
         early = "2026-11-15T19:50:00Z"
         for wake, bare in (([_a(early)], 0), ([_u(early, "繼續"), _a(early)], 1),
+                           ([_a("2026-11-15T20:00:00Z")], 1),  # 重置當刻＝不算自行接續
                            ([_a("2026-11-15T20:10:00Z")], 1)):
             with self.subTest(first=wake[0]["type"], at=wake[0]["timestamp"]):
                 got, stops, _un = self._metrics([_a(_INC_LAST), *wake], burn)
