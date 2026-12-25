@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import importlib
 import json
 import os
 import shutil
@@ -2443,6 +2444,60 @@ class PrecheckLikeGitHubTest(unittest.TestCase):
         self.assertIn("AUTOSDD_TEST_TMP_ROOT=/tmp/t", argv)
 
 
+_SKIP_WAYS = '''import unittest
+from skip_tag_policy import WINDOWS_NATIVE_SKIP_TAG as TAG
+import skip_tag_policy
+
+REASON = f"{TAG} 常數"
+
+def need_windows(case):
+    case.skipTest(REASON)
+
+class Raises(unittest.TestCase):
+    def test_x(self):
+        raise unittest.SkipTest(f"{TAG} x")
+
+class InSetUpClass(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        raise unittest.SkipTest(TAG + " x")
+    def test_x(self): ...
+
+class Chained(unittest.TestCase):
+    def test_x(self):
+        self.skipTest(skip_tag_policy.WINDOWS_NATIVE_SKIP_TAG + " x")
+
+class Helper(unittest.TestCase):
+    def _need(self):
+        self._deeper()
+    def _deeper(self):
+        self.skipTest(f"{TAG} x")
+    def test_x(self):
+        self._need()
+
+class _Base(unittest.TestCase):
+    def setUp(self):
+        self.skipTest(f"{TAG} x")
+
+class BaseSetUp(_Base):
+    def setUp(self):
+        super().setUp()
+    def test_x(self): ...
+
+class ModuleHelper(unittest.TestCase):
+    def test_x(self):
+        need_windows(self)
+
+class OnlyAString(unittest.TestCase):
+    def test_x(self):
+        sample = "self.skipTest(f'{WINDOWS_NATIVE_SKIP_TAG} x')"
+
+class Overridden(_Base):
+    def setUp(self): ...
+    def test_x(self): ...
+'''
+
+
 class SkipPlatformEstimateTest(unittest.TestCase):
     """`tools/lib/autopilot/platform_skips.py`：在本機估別平台的略過集合。"""
 
@@ -2508,6 +2563,20 @@ class SkipPlatformEstimateTest(unittest.TestCase):
         finally:
             estimate.uninstall()
         self.assertEqual(estimate.platform_tags(Keyword("test_x")), {self.WIN})
+
+    def test_every_way_of_writing_a_runtime_skip_is_seen(self) -> None:
+        """`raise SkipTest`、`setUpClass`、屬性串接、輔助方法、基底類別 `setUp` 都估得到。"""
+        root = Path(tempfile.mkdtemp(prefix="ap_skip_ways_"))
+        self.addCleanup(drop_tree, root)
+        (root / "ap_skip_ways_sample.py").write_text(_SKIP_WAYS, encoding="utf-8")
+        with mock.patch.object(sys, "path", [str(root), *sys.path]):
+            sample = importlib.import_module("ap_skip_ways_sample")
+        self.addCleanup(sys.modules.pop, "ap_skip_ways_sample", None)
+        for name in ("Raises", "InSetUpClass", "Chained", "Helper", "BaseSetUp", "ModuleHelper"):
+            got = estimate.platform_tags(getattr(sample, name)("test_x"))
+            self.assertEqual(got, {self.WIN}, name)
+        for name in ("OnlyAString", "Overridden"):
+            self.assertEqual(estimate.platform_tags(getattr(sample, name)("test_x")), set(), name)
 
     def test_predict_counts_per_platform(self) -> None:
         tagged = {"m.C.win": {self.WIN}, "m.C.mac": {self.MAC}, "m.C.old": set(),

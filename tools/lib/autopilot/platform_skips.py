@@ -9,21 +9,33 @@ WHY：略過數上限與 M6 id 集合只在各平台實跑時才數得到；新�
 `skip_runtime_report` 讀的 `skip_id_ledger.json`、豁免＝`_M6_EXEMPT`。本檔不定義任何上限。
 
 用法：**探索測試模組之前** `install()`，探索完把 suite 交給 `problems()`。
-看得到：裝飾器、函式體與 `setUp` 內寫標籤的 `skipTest`。看不到：不帶平台標籤的略過（缺工具等）
-在別的平台上的增減。
+看得到：裝飾器；`skipTest`／`raise SkipTest` 的理由裡（直寫、常數、`模組.常數`）帶標籤，且寫在
+測試本體、`setUp`／`setUpClass`（含 `super()` 接到的基底）、`setUpModule`，或它們呼叫的
+`self.`／`cls.`／`super().` 方法與同模組函式裡。
+
+看不到（樹上出現時要改寫成裝飾器或直寫理由）：理由先存進區域變數或當參數傳給輔助函式、
+別的模組的輔助函式、`skipTest` 以外的間接呼叫（`getattr`、存進屬性的函式）、不帶任何標籤的略過；
+略過外面的條件不求值（寫了平台標籤就算那個平台的略過）。
 """
 
 from __future__ import annotations
 
+import ast
+import functools
 import inspect
-import re
+import sys
 import unittest
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import skip_group_policy
 import skip_runtime_report
-from skip_tag_policy import MAC_NATIVE_SKIP_TAG, WINDOWS_NATIVE_SKIP_TAG
+from skip_tag_policy import (
+    ALL_SKIP_TAGS,
+    MAC_NATIVE_SKIP_TAG,
+    TOOL_ABSENCE_SKIP_TAG,
+    WINDOWS_NATIVE_SKIP_TAG,
+)
 
 #: 剖面 → 在那個平台上會略過的標籤
 SKIPPED_TAGS: Mapping[str, tuple[str, ...]] = {
@@ -32,15 +44,19 @@ SKIPPED_TAGS: Mapping[str, tuple[str, ...]] = {
 }
 _MARK = "__platform_skip_tags__"
 _PLATFORM_TAGS = (WINDOWS_NATIVE_SKIP_TAG, MAC_NATIVE_SKIP_TAG)
-_RUNTIME = re.compile(
-    r"skipTest\(\s*f?[\"']?\{?(WINDOWS_NATIVE|MAC_NATIVE|\[WINDOWS-NATIVE|\[MAC-NATIVE)")
+#: 理由裡以名字引用標籤常數時的對照（解不出值時的退路）
+_TAG_NAMES = {
+    "WINDOWS_NATIVE_SKIP_TAG": WINDOWS_NATIVE_SKIP_TAG,
+    "MAC_NATIVE_SKIP_TAG": MAC_NATIVE_SKIP_TAG,
+    "TOOL_ABSENCE_SKIP_TAG": TOOL_ABSENCE_SKIP_TAG,
+}
 
 
 def _marking(factory):
     def wrapped(*args, **kwargs):
         inner = factory(*args, **kwargs)
         reason = str(kwargs["reason"] if "reason" in kwargs else args[-1]).lstrip()
-        tags = tuple(t for t in _PLATFORM_TAGS if reason.startswith(t))
+        tags = tuple(t for t in ALL_SKIP_TAGS if reason.startswith(t))
 
         def decorate(obj):
             if tags:  # 條件在本機不成立時裝飾器原樣交回物件，故先記在物件上
@@ -65,27 +81,107 @@ def uninstall() -> None:
 _ORIGINAL = (unittest.skipIf, unittest.skipUnless)
 
 
-def _runtime_tags(func: object) -> tuple[str, ...]:
+def _parse(func: object) -> ast.Module | None:
     try:
         source = inspect.getsource(func)
-    except (OSError, TypeError):
+        # 方法原始碼帶縮排：包一層 `if` 即可解析（`dedent` 遇到多行字串會失手）
+        return ast.parse(f"if 1:\n{source}" if source[:1] in (" ", "\t") else source)
+    except (OSError, TypeError, SyntaxError):
+        return None
+
+
+def _value(node: ast.AST, names: Mapping[str, object]) -> object:
+    """`名字`／`模組.名字` 在該模組裡的值；解不出回 None。"""
+    if isinstance(node, ast.Name):
+        return names.get(node.id)
+    if isinstance(node, ast.Attribute):
+        return getattr(_value(node.value, names), node.attr, None)
+    return None
+
+
+def _tags_in(expr: ast.AST, names: Mapping[str, object]) -> set[str]:
+    """一個略過理由運算式裡出現的標籤。"""
+    found: set[str] = set()
+    for node in ast.walk(expr):
+        if isinstance(node, ast.Constant):
+            text = node.value
+        else:
+            name = getattr(node, "id", getattr(node, "attr", ""))
+            text = _TAG_NAMES.get(name) or _value(node, names)
+        if isinstance(text, str):
+            found.update(t for t in ALL_SKIP_TAGS if t in text)
+    return found
+
+
+@functools.cache  # `setUp` 之類被幾百支測試共用，只解析一次
+def _calls(func: object) -> tuple[set[str], list[tuple[str, str]]]:
+    """回（本函式裡略過呼叫帶的標籤, 它呼叫的 `(種類, 名字)`；種類＝self｜super｜module）。"""
+    tree = _parse(func)
+    tags: set[str] = set()
+    calls: list[tuple[str, str]] = []
+    names = getattr(func, "__globals__", {})
+    for node in ast.walk(tree) if tree else ():
+        if not isinstance(node, ast.Call):
+            continue
+        target = node.func
+        last = getattr(target, "attr", getattr(target, "id", ""))
+        if last in ("skipTest", "SkipTest"):
+            for arg in (*node.args, *(k.value for k in node.keywords)):
+                tags.update(_tags_in(arg, names))
+        elif isinstance(target, ast.Name):
+            calls.append(("module", target.id))
+        elif isinstance(target, ast.Attribute):
+            owner = target.value
+            if isinstance(owner, ast.Name) and owner.id in ("self", "cls"):
+                calls.append(("self", target.attr))
+            elif isinstance(owner, ast.Call) and getattr(owner.func, "id", "") == "super":
+                calls.append(("super", target.attr))
+    return tags, calls
+
+
+def _lookup(cls: type, name: str, after: type | None = None) -> tuple[type | None, object]:
+    """MRO 上（`after` 之後）第一個自己定義 `name` 的類別與那支函式；不進 `unittest` 本身。"""
+    mro = cls.__mro__
+    for klass in mro[mro.index(after) + 1 if after else 0:]:
+        if name in klass.__dict__ and not klass.__module__.startswith("unittest"):
+            raw = klass.__dict__[name]
+            return klass, inspect.unwrap(getattr(raw, "__func__", raw))
+    return None, None
+
+
+def _runtime_tags(func: object, cls: type | None = None, owner: type | None = None,
+                  seen: set | None = None) -> tuple[str, ...]:
+    """`func` 與它呼叫到的輔助方法／同模組函式裡，執行期略過帶的標籤。"""
+    seen = set() if seen is None else seen
+    if func is None or func in seen:
         return ()
-    found = set()
-    for hit in _RUNTIME.findall(source):
-        found.add(WINDOWS_NATIVE_SKIP_TAG if "WINDOWS" in hit else MAC_NATIVE_SKIP_TAG)
-    return tuple(found)
+    seen.add(func)
+    tags, calls = _calls(func)
+    module = getattr(func, "__module__", None)
+    for kind, name in calls:
+        if kind == "module":
+            callee = getattr(func, "__globals__", {}).get(name)
+            if inspect.isfunction(callee) and callee.__module__ == module:
+                tags.update(_runtime_tags(callee, cls, None, seen))
+        elif cls is not None and (kind == "self" or owner is not None):
+            where, callee = _lookup(cls, name, owner if kind == "super" else None)
+            tags.update(_runtime_tags(callee, cls, where, seen))
+    return tuple(tags)
 
 
 def platform_tags(case: unittest.TestCase) -> set[str]:
-    """一支測試身上的平台略過標籤（方法、整條類別繼承鏈、執行期 `skipTest`）。"""
+    """一支測試身上的略過標籤（裝飾器、整條類別繼承鏈、執行期略過）。"""
     cls = type(case)
     method = getattr(cls, case._testMethodName, None)
     tags = set(getattr(method, _MARK, ()))
     for klass in cls.__mro__:
         tags.update(klass.__dict__.get(_MARK, ()))
-    for func in (method, cls.__dict__.get("setUp")):
-        if func is not None:
-            tags.update(_runtime_tags(inspect.unwrap(func)))
+    seen: set = set()
+    for name in (case._testMethodName, "setUp", "asyncSetUp", "setUpClass"):
+        where, func = _lookup(cls, name)
+        tags.update(_runtime_tags(func, cls, where, seen))
+    module = sys.modules.get(cls.__module__)
+    tags.update(_runtime_tags(getattr(module, "setUpModule", None), None, None, seen))
     return tags
 
 
