@@ -355,8 +355,8 @@ def probe(fact: RunFact, runs: list[RunFact], ev: Evidence, *, run: Runner) -> E
     """舊證據只補問一次「是不是從沒開始跑」；不是就原樣保留，讀不到 raise `ReadError`。"""
     bad = _bad_jobs(fact, jobs_of(fact.id, fact.attempt, run))
     if not neverstarted.never_started(bad, run):
-        return replace(ev, probed=True)
-    ev = replace(ev, probed=True, category=neverstarted.NEVER_STARTED, log_tail="",
+        return replace(ev, probed=neverstarted.PROBE)
+    ev = replace(ev, probed=neverstarted.PROBE, category=neverstarted.NEVER_STARTED, log_tail="",
                  log_expired=False, extract_failed=False, seen_green="", fix=None)
     return _fix(fact, {str(j.get("name")) for j in bad}, ev, runs, run, None)
 
@@ -390,7 +390,7 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     if fact.status != "completed":
         return prior or Evidence()
     if outside(fact):  # 外部 PR：不讀外人控制的 log、不歸群，只要知道它來自哪裡
-        return Evidence(collected=True, attempt=fact.attempt, probed=True,
+        return Evidence(collected=True, attempt=fact.attempt, probed=neverstarted.PROBE,
                         never_landed=bool(prior and prior.never_landed))
     jobs = jobs_of(fact.id, fact.attempt, run)
     bad = _bad_jobs(fact, jobs)
@@ -408,7 +408,7 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     tests = tuple(testnames.real_names(
         sorted({t for j in read for t in j.failed_tests}), fact.sha, run))
     ev = Evidence(
-        collected=True, category=category, attempt=fact.attempt, probed=True,
+        collected=True, category=category, attempt=fact.attempt, probed=neverstarted.PROBE,
         legacy_guard=fact.workflow in SELF_WORKFLOWS and _old_guard(fact.sha, run),
         failed_jobs=tuple(sorted({str(j.get("name")) for j in named})),
         failed_steps=tuple(sorted({str(s.get("name")) for s in red_steps})),

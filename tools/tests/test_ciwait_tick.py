@@ -359,7 +359,7 @@ class TestNeverStartedBacklog(unittest.TestCase):
         hub.billed = frozenset({1, 3})  # 3 號零步驟但沒有付款失敗的註記
         go(hub)  # 註記還沒有：照舊是成因不明、待判定
         state = B.load(hub)
-        stale = [replace(i, evidence=replace(i.evidence, probed=False, failed_jobs=("舊名",)))
+        stale = [replace(i, evidence=replace(i.evidence, probed=True, failed_jobs=("舊名",)))
                  for i in state.items]
         B.save(replace(state, items=stale), hub)
         self.assertEqual((items(hub)[1].state, items(hub)[1].evidence.category),
@@ -373,7 +373,7 @@ class TestNeverStartedBacklog(unittest.TestCase):
         self.assertEqual(group["state"], "CLOSED")
         other = items(hub)[3].evidence  # 只補問一次，舊證據原樣留著
         self.assertEqual((other.category, other.probed, other.failed_jobs),
-                         ("unknown", True, ("舊名",)))
+                         ("unknown", neverstarted.PROBE, ("舊名",)))
         before = len(hub.calls)
         go(hub, NOW + timedelta(hours=4))
         self.assertFalse([c for c in hub.calls[before:] if "check-runs/" in c[-1]])
@@ -385,7 +385,7 @@ class TestNeverStartedBacklog(unittest.TestCase):
                                    evidence=Evidence(collected=True, **kw))
 
         prior = {rid: item(rid) for rid in range(1, 71)}
-        prior[99] = item(99, probed=True)
+        prior[99] = item(99, probed=neverstarted.PROBE)
         self.assertEqual(tick._probes(prior), frozenset(range(11, 71)))  # noqa: SLF001
 
 

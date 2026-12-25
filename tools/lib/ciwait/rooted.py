@@ -2,10 +2,12 @@
 (k)）。
 
 `--proof` 的寫法：
-`<修復提交> [run=<綠 run>] [test=<替代測試>] [job=<舊> => <新>] [step=<步驟>[ => <新>]]`。
+`<修復提交> [run=<綠 run>] [test=[<舊> => ]<替代測試>] [job=<舊> => <新>] [step=<步驟>[ => <新>]]`。
 - 修復提交要在 main 上、紅的提交不含它，而且動到 `.md` 以外的檔（或紅 log 點名的那份文件）。
-- `run=`：同 job 的綠 log 看不到測試名時，改指一支看得到的 main 綠 run（任何 workflow）。
-- `test=`：原測試已改名或拆掉時指替代測試；它的檔案必須在修復提交裡被改到。
+- `run=`：同 job 的綠 log 看不到測試名時，改指一支看得到的 main 綠 run（任何 workflow）。同一支
+  workflow 的紅 job 分在推送與夜間兩種 run 才跑得到時，用逗號指多支，合起來要蓋住全部紅 job。
+- `test=`：原測試已改名或拆掉時指替代測試；它的檔案必須在修復提交裡被改到。群裡還有別的測試時寫
+  `<舊> => <新>`（可寫多次），只換那一支，其餘照原名逐支驗。
 - `job=`：紅的 job 改了名、或搬到別支 workflow（`<舊> => <檔名>.yml:<新>`）。
 - `step=`：紅的 log 抽不到測試名時，指明當時失敗的是哪個步驟（名稱可含空白）；程式驗它是看板記下的
   失敗步驟、而且在綠 job 裡成功。步驟改了名就寫 `<舊> => <新>`。
@@ -69,9 +71,9 @@ def _fields(text: str) -> tuple[str, dict[str, str], dict[str, str]]:
     fields, moves = {}, {}
     for key, value in zip(rest[::2], rest[1::2], strict=True):
         old, arrow, new = value.strip().partition(" => ")
-        if arrow and key in ("job", "step"):  # 改名的可以有好幾支，逐個寫
+        if arrow:  # 改名的可以有好幾支，逐個寫
             moves[old.strip()] = new.strip()
-        fields[key] = old.strip() if key in ("job", "step") else value.strip()
+        fields[key] = old.strip()
     return head, fields, moves
 
 
@@ -92,9 +94,9 @@ def _step_problem(members: list[Item], said: str) -> str:
 
 
 def _told(numbers: str, fix: str, newest: datetime,
-          run: Runner) -> tuple[RunFact, list[dict]] | None:
+          run: Runner) -> tuple[list[RunFact], list[dict]] | None:
     """人指的綠 run（可用逗號串多支：不同平台的測試由各自平台的 run 列名）；任一支不是修復提交之後、
-    晚於群內最新紅的 main 綠回 None。回 `(最新的那支, 全部的成功 job)`。"""
+    晚於群內最新紅的 main 綠回 None。回 `(舊到新, 全部的成功 job)`。"""
     facts, jobs = [], []
     for number in (n.strip() for n in numbers.split(",")):
         fact = population.one_run(int(number), run) if number.isdigit() else None
@@ -104,15 +106,16 @@ def _told(numbers: str, fix: str, newest: datetime,
             return None
         facts.append(fact)
         jobs += [j for j in jobs_of(fact.id, fact.attempt, run) if j.get("conclusion") == "success"]
-    return max(facts, key=lambda f: f.id), jobs
+    return sorted(facts, key=lambda f: f.id), jobs
 
 
 def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields: dict[str, str],
-                moves: dict[str, str], told: tuple[RunFact, list[dict]] | None,
+                moves: dict[str, str], told: tuple[list[RunFact], list[dict]] | None,
                 run: Runner) -> tuple[str, str]:
     """一支 workflow 的紅：`(拒絕原因, 證據)`。"""
-    names = (fields["test"],) if "test" in fields else tuple(sorted(
-        {t for m in group for t in m.evidence.failed_tests}))
+    names = tuple(sorted({moves.get(t, t) for m in group for t in m.evidence.failed_tests}))
+    if (only := fields.get("test")) and only not in moves:
+        names = (only,)
     needed = frozenset().union(*({GUARD_JOB} if _renamed(m) else m.evidence.failed_jobs
                                  for m in group))
     steps = tuple(sorted({s for m in group if not m.evidence.failed_tests and not _renamed(m)
@@ -125,8 +128,10 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
     moved = {new.partition(".yml:")[0] for new in moves.values() if ".yml:" in new}
     file = f"{moved.pop()}.yml" if len(moved) == 1 else file
     first: tuple[RunFact, proof.Proof] | None = None
-    for green in _greens(file, fix, newest, run):
-        here = jobs_of(green.id, green.attempt, run)
+    # 人指明的那幾支先看、合起來看：夜間 job 每週才跑，不在最近幾支綠裡，那支又沒有推送才跑的
+    named = [f for f in told[0][::-1] if f.path.split("@")[0].endswith("/" + file)] if told else []
+    for greens in [*([named] if named else []), *([g] for g in _greens(file, fix, newest, run))]:
+        green, here = greens[0], [j for g in greens for j in jobs_of(g.id, g.attempt, run)]
         got = proof.run_proof(want, here, green.sha, run=run, moves=moves, judged=True)
         if got.word in ("", proof.PROVEN):
             break
@@ -138,14 +143,15 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
     if why := _step_problem(group, fields.get("step", "")):
         return why, ""
     if not names:
-        return "", f"run:{green.id}/{'step' if 'step' in fields else 'job'}"
+        said = "+".join(str(g.id) for g in greens)
+        return "", f"run:{said}/{'step' if 'step' in fields else 'job'}"
     home = ""
     if told:
         # 原本跑它的 job 自己說略過（只在那個平台壞、就在那裡標略過）⇒ 要標籤說的那個平台作證
         good = [j for j in here if j.get("conclusion") == "success"]
         reds = proof.systems_of(red, needed)
         now = {new.rpartition(".yml:")[2] for new in moves.values()}
-        said, jobs = told
+        said, jobs = told[0][-1], told[1]
         got, homes = proof.told_proof(names, base, said.sha, good, jobs, needed=needed | now,
                                       reds=reds, red=red, run=run, judged=True)
         if got.word != proof.PROVEN:
@@ -195,7 +201,8 @@ def _green_problem(fix: str, touched: set[str], members: list[Item], fields: dic
     """修復提交（或其後代）在 main 上同 job 跑綠、晚於群內每一支紅，且原失敗測試逐支列名通過。
     回 `(拒絕原因, 證據)`。"""
     newest = max(m.run.created_at for m in members)
-    if other := fields.get("test", ""):
+    red = {t for m in members for t in m.evidence.failed_tests}
+    for other in {fields.get("test", ""), *(moves[t] for t in red & set(moves))} - {"", *moves}:
         if other.split("::")[0].split(".")[0].rsplit("/", 1)[-1] not in {
                 p.rsplit("/", 1)[-1].split(".")[0] for p in touched}:
             return f"替代測試 {other} 的檔案不在修復提交 {fix[:12]} 裡", ""

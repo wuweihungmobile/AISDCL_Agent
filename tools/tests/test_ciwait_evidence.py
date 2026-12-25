@@ -256,7 +256,8 @@ class NeverStartedTest(unittest.TestCase):
     def test_billing_failure_is_recognised_and_a_later_main_green_closes_it(self):
         gh = billed_gh()
         ev = self.collect(gh, [self.LATER])
-        self.assertEqual((ev.category, ev.probed, ev.log_expired), ("never-started", True, False))
+        self.assertEqual((ev.category, ev.probed, ev.log_expired),
+                         ("never-started", neverstarted.PROBE, False))
         self.assertEqual((ev.fix.run_id, ev.fix.tests, ev.fix.jobs),
                          (2, "no-code", ("lint", "unit")))
         costly = [c for c in gh.calls if c[-1].endswith("logs") or "compare/" in c[-1]]
@@ -274,6 +275,14 @@ class NeverStartedTest(unittest.TestCase):
         gh = billed_gh()
         del gh.annotations[12]
         self.assertNotEqual(self.collect(gh).category, "never-started")
+
+    def test_one_unpaid_and_one_without_a_machine_is_still_a_stall(self):
+        """run 31119121708（2026-08-06）：兩支都一步沒跑，一支付款失敗、一支沒領到機器。"""
+        gh = billed_gh()
+        gh.annotations[12] = [{"message": "The job was not acquired by Runner of type hosted"}]
+        self.assertEqual(self.collect(gh).category, "never-started")
+        gh.annotations[11] = gh.annotations[12]
+        self.assertNotEqual(self.collect(gh).category, "never-started", "全是沒機器的歸容量類")
 
     def test_only_skipped_or_no_jobs_is_not_a_stall(self):
         for jobs in ([], [job(13, "gate", "skipped", ())]):
@@ -310,16 +319,16 @@ class NeverStartedTest(unittest.TestCase):
         runs = [self.RED_RUN, self.LATER]
         got = evidence.probe(self.RED_RUN, runs, old, run=billed_gh())
         self.assertEqual((got.category, got.probed, got.issue, got.group, got.fix.run_id),
-                         ("never-started", True, 7, "ci|lint,unit|", 2))
+                         ("never-started", neverstarted.PROBE, 7, "ci|lint,unit|", 2))
         gh = billed_gh()
         gh.annotations = {}
         self.assertEqual(evidence.probe(self.RED_RUN, runs, old, run=gh),
-                         replace(old, probed=True))
+                         replace(old, probed=neverstarted.PROBE))
 
     def test_only_old_nameless_unknown_evidence_is_asked_again(self):
         old = Evidence(collected=True)
         self.assertTrue(neverstarted.needs_probe(old))
-        for change in ({"collected": False}, {"probed": True}, {"category": "external"},
+        for change in ({"collected": False}, {"probed": neverstarted.PROBE}, {"category": "external"},
                        {"failed_steps": ("test",)}, {"failed_tests": ("t",)}):
             self.assertFalse(neverstarted.needs_probe(replace(old, **change)), change)
 

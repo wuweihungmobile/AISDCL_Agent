@@ -737,6 +737,76 @@ class TestRenames(WithCandidate):
         self.assertEqual(run_as_printed(self, hub, 3.2, fill(way[2]), 修復提交=C), 0)
         self.passes(hub, 3.3)
 
+    SPLIT = [("smoke", "success", "gate"), ("分片 (1)", "success", "tests v2"),
+             ("分片 (2)", "success", "tests v2")]
+
+    def split(self, after, before=None):
+        """紅在 smoke 的 `tests` 步驟、log 沒有測試名；之後 main 長成 `after`。回判定的 (rc, 輸出)。"""
+        hub = self.renamed(after, before=before or [("smoke", "failure", "tests")],
+                           said="boom\n##[error]Process completed with exit code 1.\n", log="ok\n")
+        return cli(hub, at(3.1), "--board-verdict", str(items(hub)[1].evidence.issue), "rooted",
+                   "--proof", f"{C} step=tests => tests v2")
+
+    def test_a_step_split_out_into_new_jobs(self):
+        """三支流程的 tools/tests 步驟搬進後來才有的分片 job，111 筆舊紅因此收不了案。"""
+        rc, out = self.split(self.SPLIT)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_split_out_step_needs_every_new_job_green_on_the_same_platform(self):
+        smoke, one, two = self.SPLIT
+        for why, after, before in (
+                ("有一片沒綠", [smoke, one, ("分片 (2)", "cancelled", "tests v2")], None),
+                ("名字被截成一樣的前一片沒綠",
+                 [smoke, ("分片", "cancelled", "tests v2"), ("分片", "success", "tests v2")], None),
+                ("換了平台", [smoke, (*one, "windows-latest"), (*two, "windows-latest")], None),
+                ("那組 job 本來就在", self.SPLIT,
+                 [("smoke", "failure", "tests"), ("分片 (1)", "success", "x")])):
+            with self.subTest(why):
+                rc, out = self.split(after, before)
+                self.assertEqual((rc, "沒有在綠 job 裡成功" in out), (1, True), out)
+
+    def test_a_replaced_test_does_not_excuse_the_others_in_the_group(self):
+        """群裡只有一支改名：換那一支，別支照原名要列名通過。"""
+        now = "test_x.T.test_two_v2"
+        ours, both_ran = "tools/tests/test_x.py", f"PASSED {NAME}\nPASSED {now}\n"
+        for log, file, want in ((both_ran, ours, 0), (f"PASSED {now}\n", ours, 1),
+                                (f"PASSED {NAME}\n", ours, 1), (both_ran, "src/a.py", 1)):
+            both = f"===== FAIL: {NAME} =====\n===== FAIL: {OTHER} =====\n##[error]x\n"
+            hub = self.renamed([("unit", "success", "tests")], said=both, log=log)
+            hub.commits[C] = ("fix", (file,))
+            rc, out = cli(hub, at(3.1), "--board-verdict", str(items(hub)[1].evidence.issue),
+                          "rooted", "--proof", f"{C} test={OTHER} => {now}")
+            self.assertEqual(rc, want, (log, file, out))
+
+    def test_a_weekly_job_is_proven_by_the_run_the_judge_names(self):
+        """夜間 job 每週才跑一次，最近幾支綠都是推送觸發的、沒有它：判定時指明那一支。"""
+        hub = self.renamed([("smoke", "success", "x")], before=[("nightly", "failure", "tests")],
+                           said="boom\n##[error]x\n", log="ok\n")
+        hub.rows += [green(49, age_h=2, event="schedule"),
+                     *(green(60 + n, age_h=0.9 - n / 100) for n in range(9))]
+        hub.shape |= {49: [("nightly", "success", "tests")],
+                      **{60 + n: [("smoke", "success", "x")] for n in range(9)}}
+        hub.said |= {n: "ok\n" for n in (49, *range(60, 69))}
+        number = str(items(hub)[1].evidence.issue)
+        for told, want in (("", 1), (" run=60", 1), (" run=49", 0)):
+            rc, out = cli(hub, at(3.1), "--board-verdict", number, "rooted", "--proof",
+                          f"{C}{told} step=tests")
+            self.assertEqual(rc, want, (told, out))
+
+    def test_jobs_that_never_share_a_run_are_proven_by_two_runs_together(self):
+        """紅的那次夜間 job 與推送才跑的 job 都壞了，沒有一支綠同時有兩者。"""
+        hub = self.renamed([("smoke", "success", "x")],
+                           before=[("nightly", "failure", "tests"), ("smoke", "failure", "x")],
+                           said="boom\n##[error]x\n", log="ok\n")
+        hub.rows += [green(49, age_h=2, event="schedule"), green(48, age_h=2, branch="work")]
+        hub.shape[49], hub.said[49] = [("nightly", "success", "tests"), ("smoke", "skipped", "")], "ok\n"
+        number = str(items(hub)[1].evidence.issue)
+        for told, want in (("49", 1), ("50", 1), ("49,50,48", 1), ("49,50", 0)):  # 48 不在 main 上
+            rc, out = cli(hub, at(3.1), "--board-verdict", number, "rooted", "--proof",
+                          f"{C} run={told} step=tests step=x")
+            self.assertEqual(rc, want, (told, out))
+        self.assertIn("run:50+49/step", json.dumps(B.load(hub).verdicts))
+
     def test_a_workflow_that_never_started(self):
         """S9 P1-2(b)：語法壞、一支 job 都沒有。修正提交過不了守衛，判定又要先上 main，互相卡死。"""
         hub = grown(red(1, "startup_failure"))

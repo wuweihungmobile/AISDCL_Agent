@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .capacity import annotations
+from .capacity import CAPACITY_PATTERNS, annotations
 from .ghio import Runner
 from .model import NEVER_STARTED, Evidence, FixProof, RunFact
 
@@ -17,23 +17,28 @@ from .model import NEVER_STARTED, Evidence, FixProof, RunFact
 PATTERNS = (
     "The job was not started because recent account payments have failed or your spending limit "
     "needs to be increased",)
-__all__ = ["NEVER_STARTED", "PATTERNS", "later", "needs_probe", "never_started", "proven"]
+#: 判準的版本：改了判準就加一，舊證據會再補問一次。2＝認得付款失敗與沒領到機器混在同一支 run。
+PROBE = 2
+__all__ = ["NEVER_STARTED", "PATTERNS", "PROBE", "later", "needs_probe", "never_started", "proven"]
 _JOB_OK = frozenset({"success", "skipped", "neutral"})
 
 
 def never_started(jobs: list[dict], run: Runner) -> bool:
-    """非綠且非略過的 job **每一支**都零步驟、annotation 又都說付款失敗才算；annotation 讀不到
-    raise `ReadError`（下趟再讀，不當成「沒有」）。"""
+    """非綠且非略過的 job **每一支**都零步驟、annotation 又都說付款失敗才算；夾著「沒領到機器」的也
+    算（同樣一步沒跑），但全是沒機器的歸容量類。annotation 讀不到 raise `ReadError`（下趟再讀）。"""
     red = [j for j in jobs if j.get("conclusion") not in _JOB_OK]
     if not red or any(j.get("steps") != [] for j in red):
         return False
-    needles = [p.lower() for p in PATTERNS]
-    return all(any(n in m.lower() for m in annotations(j, run) for n in needles) for j in red)
+    said = ["\n".join(annotations(j, run)).lower() for j in red]
+    unpaid = [any(p.lower() in text for p in PATTERNS) for text in said]
+    return any(unpaid) and all(
+        paid or any(p.lower() in text for p in CAPACITY_PATTERNS)
+        for paid, text in zip(unpaid, said, strict=True))
 
 
 def needs_probe(ev: Evidence) -> bool:
-    """舊版取的證：成因不明、沒有失敗步驟也沒有失敗測試名、還沒問過是不是從沒開始跑。"""
-    return (ev.collected and not ev.probed and ev.category == "unknown"
+    """舊版取的證：成因不明、沒有失敗步驟也沒有失敗測試名、還沒用現行判準問過是不是從沒開始跑。"""
+    return (ev.collected and ev.probed < PROBE and ev.category == "unknown"
             and not ev.failed_steps and not ev.failed_tests)
 
 

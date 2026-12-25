@@ -392,6 +392,17 @@ def _renamed(names: Iterable[str], moves: dict[str, str], still: set[str],
                  if odd else "")
 
 
+def _split_out(step: str, want: Want, red: list[dict], jobs: list[dict]) -> bool:
+    """這個步驟搬進了紅的那次還沒有的 job（例：拆成分片）：帶著它的每一支 job 都要綠、步驟成功，而且
+    跑在紅的那個平台。那組 job 本來就在＝不是搬家，是拿別支頂替。"""
+    carriers = [(shard_family(str(j.get("name"))),  # 長名會被截成一樣：逐支看，不能以名字為鍵
+                 j.get("conclusion") == "success" == s.get("conclusion"))
+                for j in jobs for s in j.get("steps") or [] if str(s.get("name")) == step]
+    homes, before = {n for n, _ok in carriers}, {shard_family(str(j.get("name"))) for j in red}
+    return bool(red and carriers) and all(ok for _n, ok in carriers) and not homes & before and all(
+        same_system(then, now, red, jobs) for then in want.jobs for now in homes)
+
+
 def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
               moves: dict[str, str] | None = None, judged: bool = False) -> Proof:
     """這支 run（`jobs`＝它的全部 job）證不證明得了 `want`：紅掉的 job 全綠，原失敗測試逐支列名通
@@ -429,7 +440,7 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
     done = {str(s.get("name")) for j in good if shard_family(str(j.get("name"))) in groups
             for s in j.get("steps") or [] if s.get("conclusion") == "success"}
     steps, odd = _renamed(want.steps, moves, done, fake)
-    if missing := sorted(steps - done):
+    if missing := sorted(s for s in steps - done if not _split_out(s, want, red, jobs)):
         lost = "、".join(missing)
         return Proof(UNPROVEN, f"當時失敗的步驟「{lost}」沒有在綠 job 裡成功{odd}", "steps",
                      names=tuple(missing))

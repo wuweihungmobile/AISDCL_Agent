@@ -233,6 +233,34 @@ class NeverStartedDecisionTest(unittest.TestCase):
                       State.FIXED)
 
 
+class NoCodeToFixTest(unittest.TestCase):
+    """被新推送取代、被取消、沒領到機器：沒有程式可修。過了 GitHub 的可重跑期，之後同 job 也綠過，就沒有
+    東西可給人判了（2026-12-26 看板有 70 筆這種卡在待判定）。"""
+    KINDS = ("superseded", "cancelled", "cloud-capacity")
+
+    def test_beyond_rerunning_a_later_green_of_the_same_job_closes_it(self):
+        for category in self.KINDS:
+            for run, more in ((fact("cancelled", age=OLD), {}),
+                              (fact("cancelled"), {"legacy_guard": True})):
+                with self.subTest(category, **more):
+                    done = judge(run, ev(category, fix=FIX, issue=3, **more))
+                    self.assertIs(done.state, State.FIXED)
+                    self.assertIn("沒有程式可修", done.reason)
+                    self.assertIsNot(judge(run, ev(category, issue=3, **more)).state, State.FIXED)
+                    for verdict in ("open", "bypassed"):
+                        said = ev(category, fix=FIX, issue=3, verdict=verdict, **more)
+                        self.assertIs(judge(run, said).state, State.FIXING)
+
+    def test_while_github_allows_it_is_rerun_first(self):
+        for category in self.KINDS:
+            self.assertIs(judge(fact("cancelled"), ev(category, fix=FIX)).state, State.RERUN)
+
+    def test_other_causes_still_need_someone(self):
+        for category in ("unknown", "regression", "external", "ratchet"):
+            got = judge(fact(age=OLD), ev(category, fix=FIX, issue=3))
+            self.assertIn(got.state, (State.TRIAGE, State.BLOCKED), category)
+
+
 class RepeatedCauseTest(unittest.TestCase):
     def test_only_causes_without_code_stop_counting_as_a_repeat(self):
         """沒機器的幾支廢棄提交不是缺陷；外部服務錯誤在好幾支提交上都中，仍要有人看。"""

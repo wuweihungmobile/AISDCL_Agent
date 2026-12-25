@@ -126,11 +126,15 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
         return fixing("同一成因在多支不同提交上出現")
 
     spent = run.attempt - 1 > MAX_RERUNS
-    # 一步都沒跑：之後 main 綠過、又不再重跑它，就結案（不要求先重跑過）
-    if (ev.category == NEVER_STARTED and ev.fix and ev.verdict not in ("bypassed", "open")
-            and (spent or ev.legacy_guard or not rerunnable(run, policy, now))):
-        return item(State.FIXED, "", "",
-                    f"從沒開始跑（帳號付款失敗），自 run {ev.fix.run_id} 起正常", None)
+    # 沒有程式可修（一步都沒跑、被取代、取消、沒領到機器）：之後 main 綠過、又不再重跑它，就結案，
+    # 不要求先重跑過，也沒有東西可給人判
+    over = ev.legacy_guard or not rerunnable(run, policy, now)
+    if (ev.category in NO_CODE and ev.fix and ev.verdict not in ("bypassed", "open")
+            and (over or (spent and ev.category == NEVER_STARTED))):
+        return item(State.FIXED, "", "", (
+            f"從沒開始跑（帳號付款失敗），自 run {ev.fix.run_id} 起正常"
+            if ev.category == NEVER_STARTED else
+            f"沒有程式可修（{ev.category}），同 job 自 {ev.fix.sha[:12]} 起轉綠"), None)
 
     # 沒領到機器、從沒開始跑的沒有程式可修，重跑幾次仍紅也不派修
     if (ev.collected and ev.category in TRANSIENT - {"cloud-capacity", NEVER_STARTED}

@@ -126,7 +126,7 @@ class Evidence:
     repeated: bool = False      # 同成因在 2 支以上從未進 main 的提交上出現
     legacy_guard: bool = False  # 舊版守護／接力的紅：重跑會復活舊機制
     reopened: bool = False      # 守衛接手時從舊看板帶過來、給一次寬限的（`takeover.deadline`）
-    probed: bool = False        # 取證時已問過是不是從沒開始跑（舊證據只補問一次）
+    probed: int = 0             # 用第幾版判準問過「從沒開始跑」（`neverstarted.PROBE`）
 
 
 @dataclass(frozen=True)
