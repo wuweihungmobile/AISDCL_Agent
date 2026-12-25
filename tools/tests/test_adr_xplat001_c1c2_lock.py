@@ -629,7 +629,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p7_fixtures.py": 494,
     "_temp_scope.py": 25,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 11120,
+    "test_adr_xplat001_c1c2_lock.py": 11131,
     "test_apply_lock.py": 465,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
@@ -644,7 +644,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_autopilot_repin.py": 287,
     "test_bash32_compat.py": 973,
     "test_bash_probe_spec_contract.py": 863,
-    "test_block_destructive_git_r83.py": 3496,
+    "test_block_destructive_git_r83.py": 3508,
     "test_bootstrap_core.py": 436,
     "test_bootstrap_ps1.py": 161,
     "test_bounded_wait_lock.py": 226,
@@ -663,9 +663,9 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_ciwait_actuate.py": 662,
     "test_ciwait_board.py": 438,
     "test_ciwait_capacity.py": 707,
-    "test_ciwait_decide.py": 246,
-    "test_ciwait_evidence.py": 606,
-    "test_ciwait_exits.py": 2027,
+    "test_ciwait_decide.py": 274,
+    "test_ciwait_evidence.py": 615,
+    "test_ciwait_exits.py": 2097,
     "test_ciwait_failures.py": 225,
     "test_ciwait_gate.py": 723,
     "test_ciwait_local.py": 578,
@@ -675,7 +675,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_ciwait_recheck.py": 972,
     "test_ciwait_repair.py": 901,
     "test_ciwait_takeover.py": 528,
-    "test_ciwait_tick.py": 866,
+    "test_ciwait_tick.py": 939,
     "test_claim_provenance_r86.py": 2006,
     "test_clean_venv_carrier.py": 281,
     "test_component_sanitizer_shared_layer_lock.py": 274,
@@ -4218,6 +4218,11 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "第一百九十五列（OI-20261209-006、OI-20261225-009、OI-20261225-027）："
      "容器紅重跑再擋、估算補寫法、試跑紅只放行自己、交接不重複開項的回歸鎖，加本檔自身漂移，"
      "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
+    ("R214", 230087, 230290, +203,  # round-label-ok followuprepin196
+     "[非淨減法輪][回歸鎖軌已滿，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的R214 名冊列承接] "
+     "第一百九十六列（OI-20261226-003、OI-20261226-005、OI-20261226-006）："
+     "守護搶寫不判紅、沒程式可修的自己結案、判定認搬家、成本測試數行數的回歸鎖，加本檔自身漂移，"
+     "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
 )
 
 
@@ -4319,7 +4324,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (101575, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (101778, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4548,6 +4553,11 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第一百九十五列（followuprepin195）+496＝101575。"
         "主控查證成因後修復，測試先紅後綠；"
         "突變逐一抓到（首輪存活一個，補測試後抓到）；"
+        "合入前另有獨立 QA 複驗，PASS 才合入；"
+        "主控依凍結常態規則准許重釘。"
+        "第一百九十六列（followuprepin196）+203＝101778。"
+        "主控查證成因後修復，測試先紅後綠；"
+        "突變逐一抓到（首輪存活兩個，補測試後抓到）；"
         "合入前另有獨立 QA 複驗，PASS 才合入；"
         "主控依凍結常態規則准許重釘。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
@@ -5623,10 +5633,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 542
+_REPIN_LOG_FROZEN_PREFIX_LEN = 543
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "c9d21d3592f938000ce7decd2f330f88d26d9943022a0ca77b9d21c3839ffc35")
+    "edde5757929dcaa065df008441a32705667c688597edf01465266b6468c595e0")
 
 
 def repin_log_history_digest(
@@ -6012,6 +6022,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "1b5152da7f42", "250d8f7e6935", "DEF-200-586"),  # round-label-ok redgateledger193
     ("R214", "250d8f7e6935", "55f3c545c8ba", "DEF-200-586"),  # round-label-ok samesystemledger194
     ("R214", "55f3c545c8ba", "c9d21d3592f9", "DEF-200-586"),  # round-label-ok followupledger195
+    ("R214", "c9d21d3592f9", "edde5757929d", "DEF-200-586"),  # round-label-ok followupledger196
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

@@ -310,3 +310,14 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_waste_census_metrics.py 699→717
 
 逐檔差合計 +496；淨額 229591→230087，全額歸主軌，名冊 R214 列 101079→101575。
+
+## 重釘第一百九十六列逐檔清單（OI-20261226-003、OI-20261226-005、OI-20261226-006 守護搶寫不判紅、沒程式可修的自己結案、判定認搬家、成本測試數行數）
+
+- test_adr_xplat001_c1c2_lock.py 11120→11131
+- test_block_destructive_git_r83.py 3496→3508
+- test_ciwait_decide.py 246→274
+- test_ciwait_evidence.py 606→615
+- test_ciwait_exits.py 2027→2097
+- test_ciwait_tick.py 866→939
+
+逐檔差合計 +203；淨額 230087→230290，全額歸主軌，名冊 R214 列 101575→101778。
