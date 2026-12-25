@@ -29,6 +29,7 @@ import argparse
 import json
 import sys
 import tomllib
+from datetime import date
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -185,11 +186,39 @@ def build_pr_comment(rows: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+#: 同一場景連續幾晚「無法比較」就判紅（OI-20261225-003）：一直量不到等於沒有守門，不能安靜。
+UNMEASURED_NIGHTS_LIMIT = 3
+
+
+def unmeasured_streak(path: Path, rows: list[dict], today: str) -> list[str]:
+    """按場景累計「無法比較」的晚數（同一天重跑只算一晚、量到一次歸零），回達上限者。"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    stale: list[str] = []
+    for row in rows:
+        name = row["scenario"]
+        if not row["advisory"]:
+            data.pop(name, None)
+            continue
+        nights, last = data.get(name, (0, ""))
+        if last != today:
+            nights, last = nights + 1, today
+        data[name] = [nights, last]
+        if nights >= UNMEASURED_NIGHTS_LIMIT:
+            stale.append(f"{name} 已連續 {nights} 晚")
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8", newline="\n")
+    return stale
+
+
 def check(
     results_path: Path,
     baseline_path: Path,
     *,
     comment_out: Path | None = None,
+    streak_path: Path | None = None,
+    today: str | None = None,
 ) -> int:
     baseline_data = load_baseline(baseline_path)
     results = load_results(results_path)
@@ -341,7 +370,13 @@ def check(
     # SD_09 W3 Round 2 audit P0-6 修復（三態）：
     #   0=全綠 / 2=有 WARN（含 undersampled BLOCK→WARN 退化）或有未判定 / 1=有 BLOCK
     # 讓 ps1 summary 區分「綠」與「觀察期等待」— 不再用單 rc 0 蓋過真實 WARN 信號
-    if block_count > 0:
+    stale = []
+    if streak_path:
+        stale = unmeasured_streak(streak_path, rows, today or date.today().isoformat())
+    if stale:
+        print(f"::error::守門已連續 {UNMEASURED_NIGHTS_LIMIT} 晚量不到：{'；'.join(stale)}"
+              "（找閒置時段重量，或依環境重建基線）")
+    if block_count > 0 or stale:
         return 1
     if warn_count > 0 or unjudged > 0:
         return 2
@@ -367,8 +402,13 @@ def main() -> int:
         default=PROJECT_ROOT / "perf_regression_comment.md",
         help="PR comment markdown 輸出路徑",
     )
+    parser.add_argument(
+        "--streak-file", type=Path, default=None,
+        help="夜間用：累計各場景連續「無法比較」晚數的檔；達上限判紅",
+    )
     args = parser.parse_args()
-    return check(args.results, args.baseline, comment_out=args.comment_out)
+    return check(args.results, args.baseline, comment_out=args.comment_out,
+                 streak_path=args.streak_file)
 
 
 if __name__ == "__main__":

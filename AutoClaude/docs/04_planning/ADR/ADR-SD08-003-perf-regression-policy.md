@@ -221,6 +221,10 @@ A/A 單組比值的最大值：安靜 1.079、爭用 1.130（擋線 1.15）。
 占用 ≥ 25% 的量測不寫入 `.perf_history.jsonl`。判準與量法只住 `tools/perf_host_load.py`；
 門檻 15% 與 CI 的 A/B 閘（§2.8）不變。
 
+一直量不到等於沒有守門：nightly 帶 `--streak-file .perf_unmeasured_streak.json`，同一場景連續 3 晚
+都是「無法比較」（滿載或跨環境；同一天重跑只算一晚）⇒ 第 3 晚起 rc=1 並印「守門已連續 N 晚量不到」，
+量到一次就歸零。解法是找閒置時段重量，或依該環境重建基線。
+
 ## 3. CI Job 草稿（W5 落地；歷史紀錄，現行接線見 §2.8）
 
 `.github/workflows/autoclaude-ci.yml` 新增 `perf-baseline-nightly` job：

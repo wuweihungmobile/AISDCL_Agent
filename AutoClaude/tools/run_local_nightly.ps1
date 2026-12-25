@@ -1561,7 +1561,8 @@ $rc3 = Invoke-Stage 'perf-baseline' {
   if ((Test-Path .perf_baseline.toml) -and (Test-Path perf_results.json)) {
     Invoke-Native {
       & $script:PyExe tools/perf_regression_check.py perf_results.json .perf_baseline.toml `
-        --comment-out perf_regression_comment.md
+        --comment-out perf_regression_comment.md `
+        --streak-file .perf_unmeasured_streak.json
     }
     $regressionRcRef.Value = $LASTEXITCODE
   } else {

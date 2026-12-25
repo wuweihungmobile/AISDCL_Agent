@@ -74,6 +74,8 @@ mutation_backlog_*.md
 
 # SD_Improving_08 W5 perf baseline runtime artifact（tests/perf/conftest.py 寫入；CI artifact 為 SSOT）
 perf_results.json
+# 夜間「連續幾晚無法比較」的計數（OI-20261225-003）
+.perf_unmeasured_streak.json
 
 # SD_Improving_09 W0 nightly 採集 artifact（每日 1 筆累計，本機 SSOT；不入 git history）
 .perf_history.jsonl

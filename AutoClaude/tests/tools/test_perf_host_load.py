@@ -1,8 +1,10 @@
 """滿載時的超標標為無法比較、閒置時真的變慢仍要紅（OI-20261225-003）。"""
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -52,6 +54,52 @@ def test_busy_fraction_is_the_share_of_the_slept_window():
     slept: list[float] = []
     got = perf_host_load.busy_fraction(0.5, ticks=lambda: next(ticks), sleep=slept.append)
     assert (got, slept) == (0.3, [0.5])
+
+
+def test_a_night_that_cannot_compare_three_times_turns_red(tmp_path, capsys):
+    """一直量不到等於沒有守門：同日重跑不累加、第 3 晚判紅、量到一次就歸零。"""
+    streak = tmp_path / "streak.json"
+    busy, idle = _files(tmp_path, 4.6, 0.9), None
+
+    def night(day: str, files=busy) -> int:
+        return perf_regression_check.check(*files, streak_path=streak, today=day)
+
+    assert [night("d1"), night("d1"), night("d2")] == [2, 2, 2]
+    assert night("d3") == 1
+    assert "守門已連續 3 晚量不到" in capsys.readouterr().out
+    idle = _files(tmp_path, 2.1, 0.02)
+    assert night("d4", idle) == 0
+    busy = _files(tmp_path, 4.6, 0.9)
+    assert night("d5", busy) == 2
+
+
+def test_nightly_hands_the_checker_its_streak_file():
+    ps1 = (Path(__file__).resolve().parents[2] / "tools" / "run_local_nightly.ps1").read_text(
+        "utf-8-sig")
+    assert "--streak-file .perf_unmeasured_streak.json" in ps1
+
+
+def test_a_quarter_of_the_machine_already_counts_as_loaded():
+    assert [perf_host_load.loaded(x) for x in (0.24, 0.25, 0.3, None)] == [False, True, True, False]
+
+
+@pytest.mark.parametrize(("before", "after"), [(0.01, 0.9), (0.9, 0.01)])
+def test_the_busier_of_before_and_after_is_recorded(monkeypatch, before, after):
+    """只量跑前會漏掉跑到一半才滿載的那一次。"""
+    path = Path(__file__).resolve().parents[1] / "perf" / "conftest.py"
+    spec = importlib.util.spec_from_file_location("perf_conftest_under_test", path)
+    conftest = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(conftest)
+    seen = iter([before, after])
+    monkeypatch.setattr(conftest, "_host_load",
+                        lambda: SimpleNamespace(busy_fraction=lambda: next(seen)))
+    fixture = conftest._sample_host_load
+    run = getattr(fixture, "__wrapped__", None) or fixture._get_wrapped_function()
+    gen = run()
+    next(gen)
+    conftest._PERF_RESULTS.append(SimpleNamespace(scenario="s"))
+    next(gen, None)
+    assert conftest._HOST_BUSY == {"s": 0.9}
 
 
 def test_this_platform_can_actually_measure():
