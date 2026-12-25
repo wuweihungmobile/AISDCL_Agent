@@ -662,6 +662,19 @@ class RerunWhileOthersStillRunTest(unittest.TestCase):
         self.assertEqual(gh.wait(timeout_min=10), core.EXIT_TIMEOUT, gh.lines[-1])
         self.assertEqual((gh.minute(), gh.sent), (10, {11: [0.0]}))
 
+    def test_a_run_that_used_its_share_is_left_alone_and_the_other_is_awaited(self) -> None:
+        """一支已重跑 2 次、另一支還沒：只重跑後者；後者還沒翻狀態時也不得提早判紅。"""
+        gh = _SlowSiblingGh({"mac": (11, "capacity", 0), "win": (12, "capacity", 0)}, flip=9)
+        ledger = capacity.RerunLedger(gh.traces.append)
+        for n in range(capacity.QUEUE_RERUN_MAX):
+            ledger.record({"event": "ci_rerun", "sha": rp.SHA_CAP, "batch": str(n), "run": 11,
+                           "attempt": 7 + n})
+        bad = {name: gh._row(name, *flow) for name, flow in gh.flows.items()}
+        for sent in ((12,), ()):
+            got = capacity.handle(bad, sha=rp.SHA_CAP, run=gh, ledger=ledger, now=lambda: gh.t,
+                                  say=gh.lines.append)
+            self.assertEqual((got.verdict, got.sent, list(gh.sent)), ("rerun", sent, [12]))
+
     def test_a_refused_rerun_keeps_waiting_and_ends_red(self) -> None:
         gh = _SlowSiblingGh({"mac": (11, "capacity", 0), "slow": (44, "green", 30)}, rerun_rc=1)
         self.assertEqual(gh.wait(), core.EXIT_FAIL)
