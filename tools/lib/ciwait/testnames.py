@@ -308,11 +308,6 @@ def fewer(names: Iterable[str], red_sha: str, green_sha: str, run: Runner,
     return out
 
 
-def lost(name: str, red_sha: str, green_sha: str, run: Runner) -> list[str]:
-    """`fewer`，只問一個名字。"""
-    return fewer([name], red_sha, green_sha, run).get(name, [])
-
-
 # ---------------------------------------------------------------- 紅掉的步驟指令有沒有改
 def _step_blocks(text: str, step: str) -> list[list[str]]:
     """workflow 裡叫 `step` 的步驟（沒取名的叫 `Run <指令首行>`）各自的整段文字，去掉註解與空行。"""

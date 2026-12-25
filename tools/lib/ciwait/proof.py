@@ -227,8 +227,10 @@ def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict]
     unlisted = [n for n in names if not _said(n, listed)]
     bad: list[Proof] = []
     fine: list[str] = []
+    modules = [n for n in unlisted if testnames.PLACEHOLDER.match(n)]  # 整個模組刪掉的要逐個認
+    looked = {*unlisted[:testnames.MAX_SOURCES], *modules[:testnames.MAX_TOUCHED]}
     for name in sorted(names, key=lambda n: n in unlisted):  # 列名說沒過的先講，再講沒列名的
-        look = run if name in unlisted[:testnames.MAX_SOURCES] else None
+        look = run if name in looked else None
         got = _judge(name, listed, red_sha, green_sha, same_job=same_job, run=look)
         if got.word in (UNPROVEN, GONE) and loaded and _silent(name, listed, skips, folded):
             got = Proof(PROVEN) if loaded(name) else replace(got, why=got.why + _LOAD_HINT)
@@ -359,7 +361,10 @@ def _impostors(want: Want, moves: dict[str, str], run: Runner,
         file, cross, job = new.partition(".yml:")
         if (want.named or want.tests) and old in want.jobs and same_system(
                 old, job if cross else new, red, list(jobs)):
-            continue
+            log = read_log([j for j in red if shard_family(str(j.get("name")))
+                            == shard_family(old)], run)
+            if not log or extract_failed_tests("\n".join(log), job_log=True):
+                continue  # 它自己沒有測試名可對（例如另一支 job 是建置紅）就照查冒充
         if cross:
             text = testnames.source(f".github/workflows/{file}.yml", want.red_sha, run) or ""
             if re.search(rf"^\s*(?:name:\s*)?['\"]?{re.escape(job)}['\"]?:?\s*$", text, re.M):

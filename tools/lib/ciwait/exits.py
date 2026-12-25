@@ -7,7 +7,9 @@ WHY：守衛擋得住、但提示寫的指令照做不通，等於鎖死（S9 P2
 
 from __future__ import annotations
 
-from . import platforms
+from collections.abc import Iterable
+
+from . import platforms, proof
 from .model import E2E_PREFIX, E2E_WORKFLOW, ONLY_ROOTED, Item, State
 
 _VERDICT = 'python tools/ci_wait.py --board-verdict {issue} rooted --proof "<修復提交>{more}"'
@@ -15,6 +17,12 @@ _VERDICT = 'python tools/ci_wait.py --board-verdict {issue} rooted --proof "<修
 TICK = "等守護下一趟，或在本機跑 `python tools/ci_wait.py --board-tick`"
 #: 只在排程或手動時跑的紅：推上 main 不會觸發它。
 _BY_HAND = ("schedule", "workflow_dispatch")
+#: 手動派得到、會在那個平台逐支列名（根層套件與 AutoClaude 全套）的 workflow。
+_HAND = {"darwin": "macos-compat-ci.yml", "win32": "windows-compat-ci.yml"}
+_WHERE = {file: system for system, file in _HAND.items()}
+#: 整個檔起不來、步驟指令又非改不可時的路：另開一步逐支列名，綠 log 就看得到那個檔的每一支。
+_ADD_STEP = ("在同一支 job 加一步逐支列名跑那個檔（`run: python -m pytest {file} -rsfExXp "
+             "--no-fold-skipped`，不帶 -k／-m，env 照修好的寫）")
 
 
 def workflow_file(item: Item) -> str:
@@ -37,6 +45,58 @@ def rerun(item: Item) -> str:
 
 def _renames(issue: object, names: tuple[str, ...]) -> str:
     return "、".join(f"`CI-Fix: #{issue} {name} => <新名>`" for name in names)
+
+
+def by_hand(systems: Iterable[str], names: Iterable[str]) -> str:
+    """這些測試紅在這些平台，手動派哪支 workflow 列得出它們；不是那兩套的名字回空字串。"""
+    names = tuple(names)
+    if not names or not all(proof.root_suite(n) or n.startswith("tests/") for n in names):
+        return ""
+    return "、".join(f"`gh workflow run {_HAND[s]} --ref main`"
+                    for s in sorted(systems) if s in _HAND)
+
+
+def _stuck(item: Item, verdict) -> str:
+    """修復上了 main、同 job 綠了，log 卻沒列出它：除了指別支綠 run，還有哪些路。"""
+    names, out = item.evidence.failed_tests, ""
+    if any(not n.endswith(".py") for n in names):
+        out += f"；改了名或參數化了就指新名字：`{verdict(' test=<修復提交裡的新測試名>')}`"
+    if files := [n for n in names if n.endswith(".py")]:
+        out += f"；步驟指令有改或本來就篩掉它：{_ADD_STEP.format(file=files[0])}"
+    if sent := by_hand({_WHERE.get(workflow_file(item), "")}, names):
+        out += f"；沒有列得出的 run 就手動派 {sent}，跑綠後填它的編號"
+    return out
+
+
+def candidate_way(item: Item, kind: str, names: tuple[str, ...]) -> str:
+    """修復還沒上 main（合入、推送關）被擋時的路。
+    判定指令在這時一律會被拒收（`not-on-main`），不印。"""
+    ev, issue = item.evidence, item.evidence.issue
+    if kind == "jobs":
+        return f"讓紅掉的 job 在這個提交上跑綠（{workflow_file(item)}；autopilot 會先預跑）"
+    if kind in ("no-job", "steps"):
+        lines = _renames(issue, names or ev.failed_jobs[:1])
+        return f"改了名就在提交訊息加獨立一行 {lines}；沒改名就把它加回來跑綠"
+    if kind == "system":
+        return "讓那支 job 回原本的平台跑綠：在哪個平台紅就要那個平台的綠"
+    if kind == "folded":
+        return "跑它的 pytest 指令加 `--no-fold-skipped`，略過才會逐支列名"
+    if kind == "home":
+        where = platforms.named(names)
+        return (f"略過理由說它只屬於 {where}：要 {where} 的 job 在這個提交上逐支列出它通過"
+                "（在候選分支上手動派那個平台的 workflow，或讓那支 job 跑到這個測試）")
+    if kind == "skipped":
+        return ("讓原測試真的跑過並通過；它只屬於別的平台就在略過理由最前面標 "
+                "[WINDOWS-NATIVE-ONLY]／[MAC-NATIVE-ONLY]／[POSIX-NATIVE-ONLY]，"
+                "並讓那個平台在這個提交上逐支列出它通過")
+    ways = []
+    if any(not n.endswith(".py") for n in ev.failed_tests):
+        ways.append("改了名或參數：原名先留著過這一次，改名放到下一次合入的另一個提交；沒改名就讓紅的"
+                    "那支 job 逐支列出它（`-rsfExXp --no-fold-skipped`）")
+    if files := [n for n in ev.failed_tests if n.endswith(".py")]:
+        ways.append("步驟指令或 env 有改就把那個改動拆到下一次合入的另一個提交；"
+                    f"原因就在那個步驟而非改不可時，{_ADD_STEP.format(file=files[0])}")
+    return "；".join(ways) or "讓紅的那支 job 重新跑到原本失敗的東西並通過"
 
 
 def way_out(item: Item) -> str:
@@ -97,7 +157,8 @@ def way_out(item: Item) -> str:
         auto = (f"本群{ONLY_ROOTED}：" if ONLY_ROOTED in item.reason else
                 "修復上 main 後，下一支逐支列出這些測試通過的 main 綠 run 會自動結案；已經有這樣"
                 "的 run（要跟紅的 job 同一個平台）：")
-        return f"{auto}`{verdict(' run=<那支 main 綠 run 的編號>')}`{after}"
+        stuck = _stuck(item, verdict) if ev.gap_kind == "unproven" else ""
+        return f"{auto}`{verdict(' run=<那支 main 綠 run 的編號>')}`{stuck}{after}"
     step = f" step={ev.failed_steps[0]}" if ev.failed_steps else ""
     return (f"修好了：`{verdict(step)}`（修復提交要在 main 上，且動到 .md 以外的檔）；"
             f"暫時故障：`{rerun(item)}`，轉綠就自動結案{after}")

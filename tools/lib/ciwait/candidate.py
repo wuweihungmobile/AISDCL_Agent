@@ -2,8 +2,9 @@
 （APD §21.12 十一；§9.13 (k)）。
 
 WHY 獨立一檔：`gate` 判每一筆非綠有沒有理由，這裡判「還沒進 main 的提交」。用的是同一份證明
-（`proof.run_proof`），只差一條：載入失敗的檔修好後會跑的測試變少，候選放行並說清楚後果。判定只能對
-main 上的提交下，候選先擋等於沒有出路（S32 P1-1）；上 main 後看板照樣不自動結案，要有人下判定。
+(`proof.run_proof`)，只差兩條：載入失敗的檔修好後會跑的測試變少、或紅的測試標了只屬於別的平台而那個
+平台在候選上已列名通過，候選放行並說清楚後果。判定只能對 main 上的提交下，候選先擋等於沒有出路（S32
+P1-1、P1-3）；上 main 後看板照樣不自動結案，要有人下判定。
 """
 
 from __future__ import annotations
@@ -11,8 +12,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from functools import partial
 
-from . import exits, population, proof
-from .evidence import REPO, jobs_of
+from . import exits, platforms, population, proof
+from .evidence import PROOF_EVENTS, REPO, jobs_of
 from .ghio import Runner, gh_read
 from .model import TERMINAL, Board, Item, Policy, ReadError
 
@@ -40,12 +41,54 @@ def _latest_jobs(runs: list[list[dict]]) -> list[dict]:
     return [j for same in last.values() for j in same]
 
 
-def _owed(item: Item, names: tuple[str, ...]) -> str:
-    """放行了，但上 main 之後欠一個判定。"""
-    return (f"📣 CI-Fix #{item.evidence.issue}：先放行，上了 main 後要有人下判定，少掉的是 "
-            f"{'、'.join(names[:10])}（載入失敗的檔修好後會跑的測試變少，看板不會自動結案；沒人下判定，"
-            "之後的推送會被擋）。確認是刻意拿掉的，上 main 跑綠後下 `python tools/ci_wait.py "
-            f'--board-verdict {item.evidence.issue} rooted --proof "<修復提交>"`')
+def _owed(item: Item, names: tuple[str, ...], homes: str = "") -> str:
+    """放行了，但上 main 之後欠一個判定。`homes`＝紅的測試標了只屬於這些平台
+    （否則是檔裡的測試變少）。"""
+    issue = item.evidence.issue
+    what = (f"要判定的是 {'、'.join(item.evidence.failed_tests[:10])}（標了只屬於 {homes}"
+            if homes else
+            f"少掉的是 {'、'.join(names[:10])}（載入失敗的檔修好後會跑的測試變少")
+    more = f" run=<{homes} 上逐支列出它通過的 main 綠 run 編號>" if homes else ""
+    return (f"📣 CI-Fix #{issue}：先放行，上了 main 後要有人下判定，{what}，看板不會自動結案；"
+            "沒人下判定，之後的推送會被擋）。確認是刻意的，上 main 跑綠後下 "
+            "`python tools/ci_wait.py "
+            f'--board-verdict {issue} rooted --proof "<修復提交>{more}"`')
+
+
+def _listed_on(m: Item, sha: str, own: list[dict], moves: dict[str, str], run: Runner,
+               main: bool = False) -> int:
+    """標籤說的那個平台，在 `sha` 上哪一支綠 run 逐支列名通過了它（上 main 後的判定要的
+    就是這個，一支 run 要涵蓋全部）；沒有回 0。`main`＝只認判定收得下的（main 上、晚於這筆紅）。"""
+    ev = m.evidence
+    body = gh_read(["gh", "api", f"{REPO}/actions/runs?head_sha={sha}&per_page=50"], run)
+    rows = body.get("workflow_runs") if isinstance(body, dict) else None
+    if not isinstance(rows, list):
+        raise ReadError(f"{sha[:12]} 的 run 清單形狀不對")
+    red = jobs_of(m.run.id, m.run.attempt, run)
+    needed = frozenset(ev.failed_jobs) | {new.rpartition(".yml:")[2] for new in moves.values()}
+    for fact in map(population._fact, rows):  # noqa: SLF001
+        if fact.sha != sha or fact.conclusion != "success" or main and (
+                fact.branch != "main" or fact.event not in PROOF_EVENTS
+                or fact.created_at <= m.run.created_at):
+            continue
+        jobs = [j for j in jobs_of(fact.id, fact.attempt, run) if j.get("conclusion") == "success"]
+        got, homes = proof.told_proof(ev.failed_tests, m.run.sha, sha, own, jobs, needed=needed,
+                                      reds=proof.systems_of(red, ev.failed_jobs), red=red, run=run)
+        if got.word == proof.PROVEN and homes:
+            return fact.id
+    return 0
+
+
+def _already_listed(m: Item, moves: dict[str, str], run: Runner) -> int:
+    """這一筆的修復早就上了 main、標籤說的平台也列出來了（判定現在就下得了）：回那支 run。"""
+    ev = m.evidence
+    if ev.gap_kind != "home" or not ev.gap_run:
+        return 0
+    fact = population.one_run(ev.gap_run, run)
+    if fact is None:
+        return 0
+    own = [j for j in jobs_of(fact.id, fact.attempt, run) if j.get("conclusion") == "success"]
+    return _listed_on(m, fact.sha, own, moves, run, main=True)
 
 
 def verdict_due(board: Board, issue: int) -> bool:
@@ -56,11 +99,20 @@ def verdict_due(board: Board, issue: int) -> bool:
 
 
 def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | None = None, *,
-            due: bool = False) -> tuple[str, list[str]]:
-    """這一群的紅在 `tip` 上是不是全修好了：`(還缺什麼, 放行但上 main 後欠的)`；前者空＝修好了。
+            due: bool = False) -> tuple[str, list[str], str]:
+    """這一群的紅在 `tip` 上是不是全修好了：`(還缺什麼, 放行但上 main 後欠的, 出路)`；
+    第一個空＝修好了。
     `due`＝判定現在就下得了（`verdict_due`）：這時不再放行「變少」，否則每次帶 `CI-Fix` 就過、永遠
     不會有人下判定。"""
     moves, owed = moves or {}, []
+
+    def stuck(m: Item, file: str, why: str, kind: str,
+              names: tuple[str, ...] = ()) -> tuple[str, list[str], str]:
+        way = exits.candidate_way(m, kind, names)
+        if m.evidence.gap_kind:  # main 上已經有一份同 job 綠的修復：照它下判定的指令仍然有效
+            way += f"；已經上了 main 的那份修復則是：{exits.way_out(m)}"
+        return f"{file} 在 {tip[:12]} 上{why}", [], way
+
     files: dict[str, list[Item]] = {}
     for m in members:
         files.setdefault(_moved_to(m, moves), []).append(m)
@@ -77,16 +129,25 @@ def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | 
             ev = m.evidence
             if not jobs or (not ev.failed_jobs and facts[-1].conclusion != "success"):
                 names = "、".join(ev.failed_jobs) or "整支 workflow"
-                return f"{file} 在 {tip[:12]} 上還沒有綠的：{names}", []
+                return stuck(m, file, f"還沒有綠的：{names}", "jobs")
             want = proof.Want(m.run.sha, frozenset(ev.failed_jobs), ev.failed_tests,
                               ev.failed_steps, partial(jobs_of, m.run.id, m.run.attempt, run),
                               flow=m.run.path.split("@")[0])
             got = proof.run_proof(want, jobs, tip, run=run, moves=moves)
             if got.kind == "lost" and not due:
                 owed.append(_owed(m, got.names))
+            elif got.kind == "lost":  # 只欠判定：指令下得了，原樣印
+                return f"{file} 在 {tip[:12]} 上{got.why}", [], exits.way_out(m)
+            elif got.kind == "home" and _listed_on(
+                    m, tip, [j for j in jobs if j.get("conclusion") == "success"], moves, run):
+                if ran := _already_listed(m, moves, run):  # 別讓每次帶 `CI-Fix` 都過、沒人判定
+                    return (f"{file} 在 {tip[:12]} 上{got.why}；修復早就上了 main，只欠判定", [],
+                            f"下判定：`python tools/ci_wait.py --board-verdict {m.evidence.issue} "
+                            f'rooted --proof "<修復提交> run={ran}"`')
+                owed.append(_owed(m, got.names, platforms.named(got.names)))
             elif got.word not in ("", proof.PROVEN):
-                return f"{file} 在 {tip[:12]} 上{got.why}", []
-    return "", list(dict.fromkeys(owed))
+                return stuck(m, file, got.why, got.kind, got.names)
+    return "", list(dict.fromkeys(owed)), ""
 
 
 def fix_workflows(board: Board, said: dict[int, dict[str, str]], now: datetime) -> list[str]:

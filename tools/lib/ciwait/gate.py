@@ -398,6 +398,7 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
         if got.rc != BLOCKED or not said:
             return replace(_waiting(got, now), notes=(*got.notes, *notes))
         once = Meter(run)  # 同一次判決裡，compare、log、某提交上的檔都只讀一次
+        ways: dict[int, str] = {}  # 候選上的出路：看板那幾行叫人下判定，這時一律被拒收
         for issue, moves in sorted(said.items()):
             members, owed = _open_members(board, issue, got.blocked), []
             if not members:
@@ -406,14 +407,18 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
                 why = "紅 log 沒有測試名，而宣告的提交只改了文件"
             else:
                 due = candidate.verdict_due(board, issue)
-                why, owed = candidate.problem(members, tip, once, moves,
-                                              due=due) if need_green else ("", [])
+                why, owed, way = candidate.problem(members, tip, once, moves,
+                                                   due=due) if need_green else ("", [], "")
+                if way:
+                    ways[issue] = way
             notes += owed
             if why:
                 notes.append(f"CI-Fix #{issue} 不成立：{why}")
             else:
                 proven.append(issue)
         got = judge(live, board, now, fixing=tuple(proven), at=at)
+        got = replace(got, blocked=tuple(replace(b, way=ways.get(b.issue, b.way))
+                                         for b in got.blocked))
         return replace(_waiting(got, now), notes=(*got.notes, *notes))
     except ReadError as exc:
         return Verdict(UNKNOWN, at, reason=f"讀不到 GitHub：{' '.join(str(exc).split())[:200]}")

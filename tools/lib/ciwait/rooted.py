@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from . import platforms, population, proof, testnames
+from . import exits, platforms, population, proof, testnames
 from .evidence import GUARD_JOB, GUARD_WORKFLOW, MAX_GREEN_CHECKS, PROOF_EVENTS, REPO, jobs_of
 from .ghio import Runner, gh_read, parse_ts
 from .model import Item, ReadError, RunFact
@@ -26,8 +26,6 @@ _SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 _ROOTED = re.compile(r"\A[^\n]*\n<!-- ci-rooted:([0-9a-f]{40}) (\S+)(?: (\S+))? -->")
 #: 值到下一個鍵或結尾為止，可含空白（job、步驟名）。
 _KEY = re.compile(r"(?:^|\s)(run|test|job|step)=")
-#: 手動派得到、會在那個平台跑根層套件並逐支列名的 workflow。
-_HAND = {"darwin": "macos-compat-ci.yml", "win32": "windows-compat-ci.yml"}
 WAY_OUT = ("；出路：`run=<列得出這些測試通過的 main 綠 run>`、`test=<修復提交裡的替代測試>`，"
            "或以 `CI-Fix: #<Issue>` 的提交讓同 job 在 main 真的轉綠（看板自動結案，不必判定）")
 #: 原本跑它的 job 略過了（或看不出有沒有）時的出路：別支綠 run 不能單獨作證。
@@ -150,22 +148,24 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
             return _refusal(file, fix, said, got, names), ""
         green = said
         home = f"/home:{platforms.named(homes)}" if homes else ""
-    # 下判定收下的，修好後不再跑的測試要寫在紀錄上（自動結案不收這種）
-    gone = sorted({f for t in {t for m in group for t in m.evidence.failed_tests}
-                   for f in testnames.lost(t, group[0].run.sha, green.sha, run)})
+    # 下判定收下的，修好後不再跑的測試要寫在紀錄上（自動結案不收這種）；別名裝飾器標掉的要看綠 log
+    good = [j for j in (*here, *(told[1] if told else ())) if j.get("conclusion") == "success"]
+    listed = proof._read((), good, needed, run)[0]  # noqa: SLF001
+    gone = sorted({f for row in testnames.fewer(
+        {t for m in group for t in m.evidence.failed_tests}, group[0].run.sha, green.sha, run,
+        listed).values() for f in row})
     fewer = f"/lost:{'、'.join(gone[:20])}" if gone else ""
     return "", f"run:{green.id}/tests:{len(names)}{home}{fewer}"
 
 
 def _platform_way(got: proof.Proof, names: tuple[str, ...]) -> str:
     """紅的平台沒有證據時的出路。手動派的指令只在那支 workflow 手動時真的逐支列名這些測試才印：根層
-    套件在 compat 兩支的 unittests job 會；AutoClaude 全套在那兩支不逐支列名，不印。"""
+    套件在 compat 兩支的 unittests job，AutoClaude 全套在 nightly-full job（`local_ci_gate.py` 在
+    GitHub 上帶 `-rsfExXp --no-fold-skipped`）。"""
     way = ("；出路：讓紅的那個平台的 job 重新跑到它（之後同一支 job 的 main 綠自動結案），或 "
            "`run=<同一平台上逐支列出它通過的 main 綠 run>`，或 `test=<修復提交裡的替代測試>`")
-    files = [f"{_HAND[s]}" for s in got.names if s in _HAND]
-    if files and all(proof.root_suite(n) for n in names):
-        way += "；手動派：" + "、".join(f"`gh workflow run {f} --ref main`" for f in files)
-    return way
+    sent = exits.by_hand(got.names, names)
+    return f"{way}；手動派：{sent}" if sent else way
 
 
 def _refusal(file: str, fix: str, green: RunFact | None, got: proof.Proof | None,
