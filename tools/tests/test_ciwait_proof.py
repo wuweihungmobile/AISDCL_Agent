@@ -37,6 +37,17 @@ MODULE_LOG = "[progress] 3/9 test_x rc=0 1.0s\n"
 NAMED_LOG = MODULE_LOG + f"PASSED {NAME}\n"
 
 
+class TestDeclaredLine(unittest.TestCase):
+    def test_windows_line_endings_declare_the_same_fix(self):
+        """提交 d0759faa 帶 `CI-Fix: #136`、行尾 CRLF：合入認得、雲端守護認不得，修好了還擋著收工。"""
+        for text, want in (("修\n\nCI-Fix: #136\n\nCo", {136: {}}),
+                           ("CI-Fix: #7 舊 名 => a.yml:新 名\nx", {7: {"舊 名": "a.yml:新 名"}}),
+                           ("修 CI-Fix: #9 不算", {})):
+            with self.subTest(text):
+                self.assertEqual(proof.declared(text), want)
+                self.assertEqual(proof.declared(text.replace("\n", "\r\n")), want)
+
+
 class TestTheTestReallyRan(unittest.TestCase):
     """S9 P1-3：`tools/lib/ciwait/proof.py` 只收綠 run 逐支寫出「原失敗測試通過」；推論（模組綠、
     skip 清單沒有它）一律不收。"""

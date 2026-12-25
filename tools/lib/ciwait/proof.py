@@ -38,10 +38,11 @@ from .runjobs import (
 
 PROVEN, UNPROVEN, GONE, SKIPPED = "proven", "unproven", "gone", "skipped"
 _REPO = "repos/{owner}/{repo}"
-#: 修紅的提交在訊息裡獨立一行的宣告。紅的 job（或步驟）改了名時接在同一行：
+#: 修紅的提交在訊息裡獨立一行的宣告（行尾可能是 CRLF：本機讀 git 會轉換，GitHub API 給原
+#: 樣）。紅的 job（或步驟）改了名時接在同一行：
 #: `CI-Fix: #7 舊名 => 新名`；搬到別支 workflow 寫 `舊名 => 檔名.yml:新名`。
 FIX_TRAILER = re.compile(
-    r"^CI-Fix:[ \t]*#(\d+)(?:[ \t]+(\S.*?)[ \t]+=>[ \t]+(\S.*?))?[ \t]*$",
+    r"^CI-Fix:[ \t]*#(\d+)(?:[ \t]+(\S.*?)[ \t]+=>[ \t]+(\S.*?))?[ \t\r]*$",
     re.MULTILINE | re.IGNORECASE)
 #: 到處都有、認不出是哪一個檔的檔名。
 _COMMON_NAMES = frozenset({"readme.md", "claude.md", "__init__.py", "conftest.py", "index.ts"})
