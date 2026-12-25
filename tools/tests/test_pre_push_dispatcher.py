@@ -666,7 +666,7 @@ class TestPrePushDispatcher(unittest.TestCase):
         self._write("docs/x.md", "# changed\n")
         line = self._push_line(self._commit_all("work"), self.base_sha)
         red = {"FAKE_RED_GATE": "1"}
-        for url in ("C:/t/clone", "/tmp/clone", "file:///rv"):
+        for url in (self.repo.as_posix(), "../bare.git", "file:///rv"):
             rc, out, err = self._run_dispatcher(line, red, "autopilot-clone", url)
             self.assertEqual(rc, 0, f"{url}：{out}{err}")
         self.assertFalse(self.marker_red_gate.exists())

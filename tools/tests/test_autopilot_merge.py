@@ -451,7 +451,7 @@ class LockTest(unittest.TestCase):
         ):
             mg.run_prepush(tmp, {}, "", tmp / "log")
         self.assertEqual(seen["timeout"], locks.SUITE_TIMEOUT_SECONDS)
-        # 沒告訴 hook 目的地 ⇒ 它在 clone 裡問 GitHub、讀不到、擋下每一次合入（2026-12-25 首次合入實例）
+        # 不給目的地 ⇒ hook 去問 GitHub、讀不到、每次合入都被擋（2026-12-25 實例）
         self.assertEqual(seen["argv"][2:], ["autopilot-clone", tmp.as_posix()])
 
     def test_fresh_lock_blocks_and_old_lock_is_taken_and_touch_renews(self) -> None:
