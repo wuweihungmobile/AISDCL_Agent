@@ -9,12 +9,17 @@ WHY：任一條退化，孤兒就會在掌舵者桌面再冒出一次（DEF-200-
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
+import io
+import itertools
 import json
 import os
 import subprocess
 import sys
 import threading
 import time
+import types
 import unittest
 from _temp_scope import tempfile
 from datetime import datetime
@@ -28,7 +33,12 @@ _TOOLS = Path(__file__).resolve().parents[1]
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
-from lib import sandbox_scope  # noqa: E402
+if str(_TOOLS / "lib") not in sys.path:  # bootstrap_lock 以平鋪方式 import
+    sys.path.append(str(_TOOLS / "lib"))
+
+import bootstrap_lock  # noqa: E402
+
+from lib import proc_identity, proc_tree, sandbox_scope  # noqa: E402
 from lib.realverify import (  # noqa: E402  # noqa: E402
     leases,
     leases_discover,
@@ -581,167 +591,407 @@ class StuckOrphanRetryTest(_Fake):
         self.assertEqual((list(stuck), calls), (["X"], leases_discover.STUCK_ATTEMPTS))
 
 
-@unittest.skipUnless(sys.platform == "win32", "[WINDOWS-NATIVE-ONLY] Job Object 只在 Windows")
-class SandboxOwnedProcsTest(unittest.TestCase):
-    """收尾只結束「本沙盒工作物件的成員」，不靠 pid／ppid 猜（獨立 QA s15 P1：pid 回收誤殺）。
-    角色全是本測試自己起的假行程。"""
+# 工作物件劇本的兩個「世界」，同一組斷言：模擬世界（記憶體行程表＋kernel32／ntdll 契約）每個
+# 平台都跑，只換掉 `proc_tree` 看到的作業系統，被測的指派／放行／收尾／列舉是真程式；真世界
+# （真行程＋真 Job Object）在 Windows 再跑一次、順便核對模擬沒走樣。子孫繼承成員資格、脫離
+# 工作、ctypes 結構佈局是核心的行為，只有真世界證得了。
+_SUSPENDED, _BREAKAWAY_OK = 0x4, 0x800
 
-    def setUp(self):
-        sys.path.append(str(_TOOLS / "lib"))
-        import bootstrap_lock  # noqa: PLC0415
 
-        from lib import proc_identity, proc_tree  # noqa: PLC0415
+class _FakeProc:
+    def __init__(self, pid, ppid, script):
+        self.pid, self.ppid, self.born, self.script = pid, ppid, pid, script
+        self._handle = pid  # Popen 的 Handle 是 int 子類
+        self.returncode, self.suspended, self.stdout, self.child = None, False, io.BytesIO(), None
 
-        self.lock, self.ident, self.tree = bootstrap_lock, proc_identity, proc_tree
-        self.procs = proc_tree.SandboxProcs()
-        self.addCleanup(self.procs.close)
+    def poll(self):
+        return self.returncode
 
-    def spawn(self, code="import time; time.sleep(60)", **kw):
-        base = getattr(sys, "_base_executable", sys.executable)  # 不經 venv 轉接層
-        kw.setdefault("creationflags", subprocess.CREATE_NO_WINDOW)
-        proc = subprocess.Popen([base, "-c", code], **kw)  # noqa: S603
-        self.addCleanup(self.tree.kill_tree, proc)
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            raise subprocess.TimeoutExpired("fake", timeout)
+        return self.returncode
+
+    def kill(self):
+        if self.returncode is None:
+            self.returncode = 1
+
+
+class FakeJobWorld:
+    """行程腳本：`sleep` 一直活著；`ran` 一放行就印字收工；`spawner` 一放行就起一支子行程。"""
+
+    def __init__(self, case):
+        self.procs, self.jobs, self.refuse_assign = {}, {}, False
+        self._ids = itertools.count(1000, 4)
+        lib_path = list(sys.path)
+        for target, name, value in (
+                (proc_tree, "os", types.SimpleNamespace(name="nt", path=os.path)),
+                (proc_tree, "sys", types.SimpleNamespace(platform="win32", path=lib_path)),
+                (proc_tree, "subprocess", types.SimpleNamespace(
+                    Popen=self._popen, PIPE=subprocess.PIPE,
+                    TimeoutExpired=subprocess.TimeoutExpired)),
+                (ctypes, "WinDLL", self._load),
+                (proc_identity, "created_filetime",
+                 lambda pid: getattr(self.procs.get(pid), "born", None)),
+                (proc_identity, "pid_alive", self.alive),
+                (bootstrap_lock, "list_pid_ppid_pairs_windows", self._pairs)):
+            patch = mock.patch.object(target, name, value, create=True)
+            patch.start()
+            case.addCleanup(patch.stop)
+
+    # ---- 行程表 ----
+    def _new(self, ppid=1, script="sleep"):
+        proc = _FakeProc(next(self._ids), ppid, script)
+        self.procs[proc.pid] = proc
         return proc
 
-    def kids(self, pid):
-        pairs = self.lock.list_pid_ppid_pairs_windows() or []
-        return [child for child, parent in pairs if parent == pid]
+    def _run(self, proc):
+        proc.suspended = False
+        if proc.script == "ran":
+            proc.stdout, proc.returncode = io.BytesIO(b"ran\n"), 0
+        elif proc.script == "spawner":
+            proc.child = self._child_of(proc)
 
-    def parent_with_child(self, *, own_first):
-        parent = subprocess.Popen(["cmd", "/c", "ping -n 60 127.0.0.1 >nul"],  # noqa: S603, S607
-                                  creationflags=subprocess.CREATE_NO_WINDOW)
-        self.addCleanup(self.tree.kill_tree, parent)
-        if own_first:
-            self.procs.append(parent)
-        wait_until(lambda: len(self.kids(parent.pid)) >= 2, "cmd 的子行程（conhost＋ping）",
-                   producer=parent)
-        kids = self.kids(parent.pid)
-        if not own_first:
-            self.procs.append(parent)
+    def _child_of(self, parent):
+        child = self._new(ppid=parent.pid)
+        for job in self.jobs.values():  # 核心契約：成員起的子行程自動是成員
+            if parent.pid in job["pids"]:
+                job["pids"].add(child.pid)
+        return child
+
+    def _popen(self, args, creationflags=0, **_kw):
+        proc = self._new(script=args[0])
+        proc.suspended = bool(creationflags & _SUSPENDED)
+        if not proc.suspended:
+            self._run(proc)
+        return proc
+
+    def _pairs(self):
+        return [(p.pid, p.ppid) for p in self.procs.values() if p.returncode is None]
+
+    def alive(self, pid):
+        return pid in self.procs and self.procs[pid].returncode is None
+
+    # ---- kernel32／ntdll 契約 ----
+    def _load(self, name, **_kw):
+        if name == "ntdll":
+            def resume(handle):
+                self._run(self.procs[handle])
+                return 0
+
+            return types.SimpleNamespace(NtResumeProcess=resume)
+
+        def create(*_a):
+            handle = next(self._ids)
+            self.jobs[handle] = {"flags": 0, "pids": set()}
+            return handle
+
+        def set_info(job, klass, info, _size):
+            assert klass == 9, klass  # JobObjectExtendedLimitInformation
+            self.jobs[job]["flags"] = info[4]
+            return 1
+
+        def assign(job, handle):
+            if self.refuse_assign or not self.alive(handle):
+                return 0
+            self.jobs[job]["pids"].add(handle)
+            return 1
+
+        def terminate(job, code):
+            for pid in self.jobs[job]["pids"]:
+                if self.alive(pid):
+                    self.procs[pid].returncode = code
+            return 1
+
+        def query(job, klass, buf, _size, _ret):
+            live = sorted(p for p in self.jobs[job]["pids"] if self.alive(p))
+            if klass == 1:  # BasicAccountingInformation：第 10 格＝ActiveProcesses
+                buf[10] = len(live)
+                return 1
+            assert klass == 3, klass  # BasicProcessIdList：兩個 DWORD＋size_t 陣列
+            dwords = ctypes.cast(buf, ctypes.POINTER(ctypes.c_uint32))
+            dwords[0] = dwords[1] = len(live)
+            first = 8 // ctypes.sizeof(ctypes.c_size_t)
+            buf[first:first + len(live)] = live
+            return 1
+
+        return types.SimpleNamespace(
+            CreateJobObjectW=create, SetInformationJobObject=set_info,
+            AssignProcessToJobObject=assign, TerminateJobObject=terminate,
+            QueryInformationJobObject=query, CloseHandle=lambda _job: 1)
+
+    # ---- 劇本 ----
+    def spawn(self):
+        return self._new()
+
+    def spawn_parent(self):
+        return self._new()
+
+    def kids(self, parent):
+        return [self._child_of(parent).pid]
+
+    def kill_parent(self, parent):
+        parent.kill()
+
+    def spawn_with_window(self, procs):
+        root = proc_tree.popen_into(procs, ["spawner"])
+        return root, root.child.pid
+
+    def breakaway(self, procs, member):
+        """成員以 `CREATE_BREAKAWAY_FROM_JOB` 起子行程：工作物件沒開放就是拒絕存取。"""
+        denied = any(member.pid in j["pids"] and not j["flags"] & _BREAKAWAY_OK
+                     for j in self.jobs.values())
+        return (1, b"access denied") if denied else (0, b"")
+
+    def spawn_member(self):
+        return self._new()
+
+    def start(self, procs):
+        return proc_tree.popen_into(procs, ["ran"], stdout=subprocess.PIPE)
+
+    def track(self, _proc):
+        pass
+
+    def exit_code(self, proc):
+        assert proc.returncode is not None, f"行程仍暫停／未結束 pid={proc.pid}"
+        return proc.returncode
+
+    def assignment_fails(self):
+        return mock.patch.object(self, "refuse_assign", True)
+
+
+class RealJobWorld:
+    """真行程、真 Job Object（只有 Windows 會被選用）。角色全是本測試自己起的假行程。"""
+
+    def __init__(self, case):
+        self.case = case
+        self.base = getattr(sys, "_base_executable", sys.executable)  # 不經 venv 轉接層
+        self.alive = proc_identity.pid_alive
+
+    def spawn(self, code="import time; time.sleep(60)", **kw):
+        kw.setdefault("creationflags", getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        proc = subprocess.Popen([self.base, "-c", code], **kw)  # noqa: S603
+        self.case.addCleanup(proc_tree.kill_tree, proc)
+        return proc
+
+    def spawn_parent(self):
+        line = "ping -n 60 127.0.0.1 >nul"
+        parent = subprocess.Popen(["cmd", "/c", line],  # noqa: S603,S607  # xplat-ok: 限 win32
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.case.addCleanup(proc_tree.kill_tree, parent)
+        return parent
+
+    def kids(self, parent):
+        def listed():
+            pairs = bootstrap_lock.list_pid_ppid_pairs_windows() or []
+            return [child for child, ppid in pairs if ppid == parent.pid]
+
+        wait_until(lambda: len(listed()) >= 2, "cmd 的子行程（conhost＋ping）", producer=parent)
+        return listed()
+
+    def kill_parent(self, parent):
         parent.kill()  # 只砍父（案例 `proc.kill()` 的形狀）
         wait_for_exit(parent)
-        survivors = [pid for pid in kids if self.ident.pid_alive(pid)]
-        self.assertTrue(survivors, "前提：子行程活過父行程")
-        for pid in survivors:  # 清理只認建立時刻相同的那一支：pid 回收後不得誤殺
-            self.addCleanup(self.kill_if_same, pid, self.ident.created_filetime(pid))
-        return parent, survivors
+        for pid, _ppid in bootstrap_lock.list_pid_ppid_pairs_windows() or []:
+            if _ppid == parent.pid:  # 清理只認建立時刻相同的那一支：pid 回收後不得誤殺
+                self.case.addCleanup(self._kill_if_same, pid, proc_identity.created_filetime(pid))
 
-    def kill_if_same(self, pid, born):
-        if born is not None and self.ident.created_filetime(pid) == born:
-            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, check=False)
+    def _kill_if_same(self, pid, born):
+        if born is not None and proc_identity.created_filetime(pid) == born:
+            argv = ["/F", "/PID", str(pid)]
+            subprocess.run(["taskkill", *argv],  # noqa: S603,S607  # xplat-ok: 限 win32
+                           capture_output=True, check=False)
 
-    def wait_gone(self, pids):
-        return still_alive(pids, self.ident.pid_alive)
-
-    def test_orphan_of_a_dead_parent_is_terminated_as_a_member(self):
-        _parent, survivors = self.parent_with_child(own_first=True)
-        self.assertEqual(self.procs.strays(settle_s=0), [])  # 成員不算脫逃
-        killed, left = self.procs.end_members()
-        self.assertTrue(set(survivors) <= set(killed), (killed, survivors))
-        self.assertEqual((left, self.wait_gone(survivors), self.procs.strays()), (0, [], []))
-
-    def test_child_started_before_assignment_is_listed_and_not_terminated(self):
-        _parent, survivors = self.parent_with_child(own_first=False)
-        killed, _left = self.procs.end_members()
-        self.assertFalse(set(killed) & set(survivors), (killed, survivors))
-        self.assertTrue(set(self.procs.strays(settle_s=0)) & set(survivors))
-        self.assertTrue(all(map(self.ident.pid_alive, survivors)))
-
-    def test_processes_that_are_not_members_survive_whatever_the_ppid_table_says(self):
-        older = self.spawn()  # 舊父殘留的行程：比沙盒子行程早出生
-        time.sleep(0.05)
-        root = self.spawn()
-        self.procs.append(root)
-        time.sleep(0.05)
-        grandchild = self.spawn()  # 舊父殘留行程之後起的子孫
-        reused = self.spawn()  # pid 被回收後的新行程
-        child = self.spawn()  # 通過逐層驗證的非成員：只列、不殺
-        table = [(older.pid, root.pid), (grandchild.pid, older.pid), (child.pid, root.pid)]
-        with mock.patch.object(self.lock, "list_pid_ppid_pairs_windows", return_value=table):
-            killed, _left = self.procs.end_members()
-            strays = self.procs.strays(settle_s=0)
-        others = {older.pid, grandchild.pid, reused.pid, child.pid}
-        self.assertIn(root.pid, killed)  # 成員另有 conhost
-        self.assertEqual((set(killed) & others, strays), (set(), [child.pid]))
-        self.assertEqual([p.poll() for p in (older, grandchild, reused, child)], [None] * 4)
-
-    def test_unverifiable_root_lists_nothing(self):
-        root = self.spawn()
-        child = self.spawn()
-        list.append(self.procs, root)
-        table = [(child.pid, root.pid)]
-        with mock.patch.object(self.lock, "list_pid_ppid_pairs_windows", return_value=table):
-            self.assertEqual(self.procs.strays(settle_s=0), [child.pid])
-            real = self.ident.created_filetime
-            with mock.patch.object(self.ident, "created_filetime",  # 只有根讀不到
-                                   side_effect=lambda p: None if p == root.pid else real(p)):
-                self.assertEqual(self.procs.strays(settle_s=0), [])
-            root.kill()
-            wait_for_exit(root)
-            with mock.patch.object(root, "_handle", None):  # 視同 handle 已放掉（真的放掉會讓清理
-                self.assertEqual(self.procs.strays(settle_s=0), [])  # 對回收過的 pid 下手）
-
-    def test_every_appended_process_becomes_a_member(self):
-        first, second = self.spawn(), self.spawn()
-        self.procs.extend([first, second])
-        self.assertTrue({first.pid, second.pid} <= self.procs._member_ids())  # noqa: SLF001
-
-    def test_popen_into_leaves_no_window_before_assignment(self):
+    def spawn_with_window(self, procs):
         code = ("import subprocess, sys, time; g = subprocess.Popen([sys.executable, '-c',"
                 " 'import time; time.sleep(60)'], creationflags=0x08000000);"
                 " print(g.pid, flush=True); time.sleep(60)")
-        real = self.tree._open_handle  # noqa: SLF001
+        real = proc_tree._open_handle  # noqa: SLF001
 
         def slow(proc):
             time.sleep(1.0)  # 拉開「起好→指派」的空窗（實測是忙執行緒搶 GIL）
             return real(proc)
 
-        with mock.patch.object(self.tree, "_open_handle", side_effect=slow):
-            root = self.tree.popen_into(
-                self.procs, [getattr(sys, "_base_executable", sys.executable), "-c", code],
-                stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
-        self.addCleanup(root.stdout.close)
-        self.addCleanup(self.tree.kill_tree, root)
-        self.addCleanup(self.procs.end_members)
+        with mock.patch.object(proc_tree, "_open_handle", side_effect=slow):
+            root = proc_tree.popen_into(procs, [self.base, "-c", code], stdout=subprocess.PIPE,
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.case.addCleanup(root.stdout.close)
+        self.case.addCleanup(proc_tree.kill_tree, root)
+        self.case.addCleanup(procs.end_members)
         lines: list[bytes] = []
         reader = threading.Thread(target=lambda: lines.append(root.stdout.readline()), daemon=True)
         reader.start()
         join_bounded(reader, ceiling=60)  # 沒放行的子行程不會印：要紅，不要卡死
-        grandchild = int(lines[0])
-        self.assertIn(grandchild, self.procs._member_ids())  # noqa: SLF001
+        return root, int(lines[0])
 
-    def test_member_can_still_break_away(self):
-        """產品的脫離式 spawn（`CREATE_BREAKAWAY_FROM_JOB`）在沙盒裡不得變成拒絕存取。"""
+    def spawn_member(self):
         code = ("import subprocess, sys; sys.stdin.read(); subprocess.Popen([sys.executable, '-c',"
                 " 'pass'], creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB).wait()")
-        member = self.spawn(code, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.procs.extend([member])
+        return self.spawn(code, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def breakaway(self, _procs, member):
         _out, err = communicate_bounded(member, b"")
-        self.assertEqual(member.returncode, 0, err)
-
-@unittest.skipUnless(sys.platform == "win32", "[WINDOWS-NATIVE-ONLY] 暫停起／放行只在 Windows")
-class PopenIntoBranchTest(unittest.TestCase):
-    """`popen_into` 的失敗分支（獨立 QA s29 突變缺口）：任一條退化都會留下永遠暫停的行程，
-    或把好好的子行程弄死／弄丟旗標。角色全是本測試自己起的假行程。"""
-
-    def setUp(self):
-        from lib import proc_tree  # noqa: PLC0415
-
-        self.tree, self.started = proc_tree, []
+        return member.returncode, err
 
     def start(self, procs):
-        base = getattr(sys, "_base_executable", sys.executable)
-        return self.tree.popen_into(procs, [base, "-c", "print('ran')"], stdout=subprocess.PIPE,
-                                    creationflags=subprocess.CREATE_NO_WINDOW)
+        return proc_tree.popen_into(procs, [self.base, "-c", "print('ran')"],
+                                    stdout=subprocess.PIPE,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def track(self, proc):
+        self.case.addCleanup(proc.stdout.close)
+        self.case.addCleanup(wait_for_exit, proc)
+        self.case.addCleanup(proc.kill)
+
+    def exit_code(self, proc):
+        return wait_for_exit(proc, stall=20)
+
+    @contextlib.contextmanager
+    def assignment_fails(self):
+        k32 = proc_tree._kernel32()  # noqa: SLF001
+        k32.AssignProcessToJobObject = lambda *_a: 0
+        with mock.patch.object(proc_tree, "_kernel32", return_value=k32):
+            yield
+
+
+#: Windows 上兩個世界都跑；其他平台沒有 Job Object，跑模擬世界。
+WORLDS = (FakeJobWorld, RealJobWorld) if sys.platform == "win32" else (FakeJobWorld,)
+
+
+def in_every_world(method):
+    """劇本逐世界各跑一次，世界之間清乾淨。"""
+    def run(self):
+        for world in WORLDS:
+            with self.subTest(world=world.__name__):
+                try:
+                    self.world = world(self)
+                    method(self)
+                finally:
+                    self.doCleanups()
+
+    run.__name__, run.__doc__ = method.__name__, method.__doc__
+    return run
+
+
+class SandboxOwnedProcsTest(unittest.TestCase):
+    """收尾只結束「本沙盒工作物件的成員」，不靠 pid／ppid 猜（獨立 QA s15 P1：pid 回收誤殺）。
+    劇本在上面每個世界各跑一次（模擬世界各平台、真 Job Object 限 Windows）。"""
+
+    def setUp(self):
+        self.tree, self.ident, self.lock = proc_tree, proc_identity, bootstrap_lock
+
+    def sandbox_procs(self):
+        procs = self.tree.SandboxProcs()
+        self.addCleanup(procs.close)
+        return procs
+
+    def parent_with_child(self, procs, *, own_first):
+        parent = self.world.spawn_parent()
+        if own_first:
+            procs.append(parent)
+        kids = self.world.kids(parent)
+        if not own_first:
+            procs.append(parent)
+        self.world.kill_parent(parent)
+        survivors = [pid for pid in kids if self.world.alive(pid)]
+        self.assertTrue(survivors, "前提：子行程活過父行程")
+        return survivors
+
+    @in_every_world
+    def test_orphan_of_a_dead_parent_is_terminated_as_a_member(self):
+        procs = self.sandbox_procs()
+        survivors = self.parent_with_child(procs, own_first=True)
+        self.assertEqual(procs.strays(settle_s=0), [])  # 成員不算脫逃
+        killed, left = procs.end_members()
+        self.assertTrue(set(survivors) <= set(killed), (killed, survivors))
+        self.assertEqual((left, still_alive(survivors, self.world.alive), procs.strays()),
+                         (0, [], []))
+
+    @in_every_world
+    def test_child_started_before_assignment_is_listed_and_not_terminated(self):
+        procs = self.sandbox_procs()
+        survivors = self.parent_with_child(procs, own_first=False)
+        killed, _left = procs.end_members()
+        self.assertFalse(set(killed) & set(survivors), (killed, survivors))
+        self.assertTrue(set(procs.strays(settle_s=0)) & set(survivors))
+        self.assertTrue(all(map(self.world.alive, survivors)))
+
+    @in_every_world
+    def test_processes_that_are_not_members_survive_whatever_the_ppid_table_says(self):
+        procs = self.sandbox_procs()
+        older = self.world.spawn()  # 舊父殘留的行程：比沙盒子行程早出生
+        time.sleep(0.05)
+        root = self.world.spawn()
+        procs.append(root)
+        time.sleep(0.05)
+        grandchild = self.world.spawn()  # 舊父殘留行程之後起的子孫
+        reused = self.world.spawn()  # pid 被回收後的新行程
+        child = self.world.spawn()  # 通過逐層驗證的非成員：只列、不殺
+        table = [(older.pid, root.pid), (grandchild.pid, older.pid), (child.pid, root.pid)]
+        with mock.patch.object(self.lock, "list_pid_ppid_pairs_windows", return_value=table):
+            killed, _left = procs.end_members()
+            strays = procs.strays(settle_s=0)
+        others = {older.pid, grandchild.pid, reused.pid, child.pid}
+        self.assertIn(root.pid, killed)  # 成員另有 conhost
+        self.assertEqual((set(killed) & others, strays), (set(), [child.pid]))
+        self.assertEqual([p.poll() for p in (older, grandchild, reused, child)], [None] * 4)
+
+    @in_every_world
+    def test_unverifiable_root_lists_nothing(self):
+        procs = self.sandbox_procs()
+        root = self.world.spawn()
+        child = self.world.spawn()
+        list.append(procs, root)
+        table = [(child.pid, root.pid)]
+        with mock.patch.object(self.lock, "list_pid_ppid_pairs_windows", return_value=table):
+            self.assertEqual(procs.strays(settle_s=0), [child.pid])
+            real = self.ident.created_filetime
+            with mock.patch.object(self.ident, "created_filetime",  # 只有根讀不到
+                                   side_effect=lambda p: None if p == root.pid else real(p)):
+                self.assertEqual(procs.strays(settle_s=0), [])
+            root.kill()
+            root.wait(timeout=60)
+            with mock.patch.object(root, "_handle", None):  # 視同 handle 已放掉（真的放掉會讓清理
+                self.assertEqual(procs.strays(settle_s=0), [])  # 對回收過的 pid 下手）
+
+    @in_every_world
+    def test_every_appended_process_becomes_a_member(self):
+        procs = self.sandbox_procs()
+        first, second = self.world.spawn(), self.world.spawn()
+        procs.extend([first, second])
+        self.assertTrue({first.pid, second.pid} <= procs._member_ids())  # noqa: SLF001
+
+    @in_every_world
+    def test_popen_into_leaves_no_window_before_assignment(self):
+        procs = self.sandbox_procs()
+        _root, grandchild = self.world.spawn_with_window(procs)
+        self.assertIn(grandchild, procs._member_ids())  # noqa: SLF001
+
+    @in_every_world
+    def test_member_can_still_break_away(self):
+        """產品的脫離式 spawn（`CREATE_BREAKAWAY_FROM_JOB`）在沙盒裡不得變成拒絕存取。"""
+        procs = self.sandbox_procs()
+        member = self.world.spawn_member()
+        procs.extend([member])
+        code, err = self.world.breakaway(procs, member)
+        self.assertEqual(code, 0, err)
+
+
+class PopenIntoBranchTest(unittest.TestCase):
+    """`popen_into` 的失敗分支（獨立 QA s29 突變缺口）：任一條退化都會留下永遠暫停的行程，
+    或把好好的子行程弄死／弄丟旗標。世界同上。"""
+
+    def setUp(self):
+        self.tree, self.started = proc_tree, []
 
     def track(self, proc):
         self.started.append(proc)
-        self.addCleanup(proc.stdout.close)
-        self.addCleanup(wait_for_exit, proc)
-        self.addCleanup(proc.kill)
+        self.world.track(proc)
 
+    @in_every_world
     def test_a_failing_append_still_resumes_the_child(self):
         case = self
+        self.started.clear()
 
         class Refusing(list):
             def append(self, proc):
@@ -749,22 +999,23 @@ class PopenIntoBranchTest(unittest.TestCase):
                 raise RuntimeError("登記失敗")
 
         with self.assertRaises(RuntimeError):
-            self.start(Refusing())
+            self.world.start(Refusing())
         proc = self.started[0]
-        self.assertEqual(wait_for_exit(proc, stall=20), 0)
+        self.assertEqual(self.world.exit_code(proc), 0)
         self.assertEqual(proc.stdout.read().strip(), b"ran")
 
+    @in_every_world
     def test_a_failed_job_assignment_leaves_the_child_running(self):
-        k32 = self.tree._kernel32()  # noqa: SLF001
-        k32.AssignProcessToJobObject = lambda *_a: 0
         procs = self.tree.SandboxProcs()
         self.addCleanup(procs.close)
-        with mock.patch.object(self.tree, "_kernel32", return_value=k32):
-            proc = self.start(procs)
+        with self.world.assignment_fails():
+            proc = self.world.start(procs)
         self.track(proc)
-        self.assertEqual(wait_for_exit(proc, stall=20), 0)
+        self.assertEqual(self.world.exit_code(proc), 0)
         self.assertEqual(proc.stdout.read().strip(), b"ran")
+        self.assertNotIn(proc.pid, procs._member_ids())  # noqa: SLF001
 
+    @in_every_world
     def test_a_failed_resume_ends_the_child_and_reports_it(self):
         real = self.tree.ctypes.WinDLL
         for status in (1, -1073741790):  # NTSTATUS：錯誤碼是負值
@@ -776,11 +1027,12 @@ class PopenIntoBranchTest(unittest.TestCase):
                                        ntdll if name == "ntdll" else real(name, **kw)):
                     try:
                         with self.assertRaisesRegex(OSError, "放行失敗"):
-                            self.start(procs)
+                            self.world.start(procs)
                     finally:
                         self.track(procs[0])
-                self.assertNotEqual(wait_for_exit(procs[0], stall=20), 0)
+                self.assertNotEqual(self.world.exit_code(procs[0]), 0)
 
+    @in_every_world
     def test_the_caller_creation_flags_are_kept(self):
         for given, expected in ((None, 0x4), (0x08000000, 0x08000004)):
             kw = {} if given is None else {"creationflags": given}
