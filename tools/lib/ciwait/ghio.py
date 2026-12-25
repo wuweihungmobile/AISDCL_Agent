@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 import subprocess
 from collections.abc import Callable
@@ -18,6 +19,9 @@ from .model import ReadError
 
 #: 單次外部指令的牆鐘上限（秒）；卡住的 gh 不得吃掉整個截止時間。
 CALL_TIMEOUT_SEC = 60
+#: 上傳（`--input`）按檔案大小放寬：以這個速率估、下限 `CALL_TIMEOUT_SEC`、上限如下。WHY：看板 JSON
+#: 2.4 MB、這台機器上傳約 26 KB/s，固定 60 秒寫不進去（2026-12-25 本機下判定連兩次逾時）。
+UPLOAD_BYTES_PER_SEC, UPLOAD_TIMEOUT_MAX_SEC = 10 * 1024, 300
 
 #: runner 契約：argv → (rc, stdout, stderr)；執行檔不存在時 raise FileNotFoundError。
 Runner = Callable[[list[str]], tuple[int, str, str]]
@@ -31,12 +35,21 @@ _STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?")
 ESCAPE_FLAG = "--allow-escape-sequences"
 
 
+def timeout_for(argv: list[str]) -> float:
+    """這個呼叫最多等多久（秒）。讀不到檔案大小（含 `--input -`）照一般呼叫。"""
+    try:
+        size = os.path.getsize(argv[argv.index("--input") + 1])
+    except (ValueError, IndexError, OSError):
+        return CALL_TIMEOUT_SEC
+    return min(UPLOAD_TIMEOUT_MAX_SEC, max(CALL_TIMEOUT_SEC, size / UPLOAD_BYTES_PER_SEC))
+
+
 def default_runner(argv: list[str]) -> tuple[int, str, str]:
     """真執行外部指令。argv 為 list、UTF-8 解碼、Windows 上不另開 console 視窗。"""
     for cmd in (argv, [*argv, ESCAPE_FLAG]):
         r = subprocess.run(
             cmd, capture_output=True, encoding="utf-8", errors="replace", shell=False,
-            timeout=CALL_TIMEOUT_SEC, check=False,
+            timeout=timeout_for(argv), check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode == 0 or ESCAPE_FLAG not in (r.stderr or "") or argv[:1] != ["gh"]:
             break

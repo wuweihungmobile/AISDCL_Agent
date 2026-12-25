@@ -6,6 +6,7 @@ import base64
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -207,6 +208,28 @@ class ReadFailureTest(unittest.TestCase):
         gh.jobs[(1, 1)] = [job(100 + n, f"ok{n}", "success") for n in range(100)] + [job(11)]
         gh.logs[11] = LOG
         self.assertEqual(evidence.collect(fact(), [fact()], None, run=gh).failed_jobs, ("unit",))
+
+
+class UploadWaitTest(unittest.TestCase):
+    def waited(self, argv) -> float:
+        done = subprocess.CompletedProcess(argv, 0, "", "")
+        with mock.patch.object(ghio.subprocess, "run", return_value=done) as run:
+            ghio.default_runner(argv)
+        return run.call_args.kwargs["timeout"]
+
+    def test_upload_waits_by_file_size_between_the_floor_and_the_cap(self):
+        kb = 1024
+        with tempfile.TemporaryDirectory() as folder:
+            body = Path(folder) / "body.json"
+            for size, want in ((10 * kb, 60), (2400 * kb, 240), (9000 * kb, 300)):
+                body.write_bytes(b"x" * size)
+                argv = ["gh", "api", "repos/o/r/git/blobs", "--input", str(body)]
+                self.assertEqual(self.waited(argv), want, size)
+
+    def test_other_calls_and_unreadable_bodies_keep_the_fixed_wait(self):
+        for argv in (["gh", "api", "x"], ["gh", "api", "x", "--input", "-"],
+                     ["gh", "api", "x", "--input"]):
+            self.assertEqual(self.waited(argv), ghio.CALL_TIMEOUT_SEC, argv)
 
 
 class CancelledAndCapacityTest(unittest.TestCase):
