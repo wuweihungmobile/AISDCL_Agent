@@ -245,6 +245,10 @@ def raw_json(rid: int) -> bytes:
     return B.to_json(board([item(rid)])).encode("utf-8")
 
 
+#: 壓縮格式的樹：看板本體＋舊檔名上的墓碑。
+PACKED = ["board.json", "board.json.gz"]
+
+
 class TestPacked(unittest.TestCase):
     """看板改存 `board.json.gz`；雲端（main 上的舊程式）認得新檔名之前，本機不得先換格式。"""
 
@@ -260,7 +264,7 @@ class TestPacked(unittest.TestCase):
         gh, src = FakeGitHub(), board([item(1, branch="分支")])
         with on_actions(""):
             self.assertTrue(B.save(src, gh))
-        self.assertEqual(list(stored(gh)), ["board.json.gz"])
+        self.assertEqual(sorted(stored(gh)), PACKED)
         data = stored(gh)["board.json.gz"]
         self.assertEqual(gzip.decompress(data).decode("utf-8"), B.to_json(src))
         self.assertEqual(data[4:8], bytes(4), "gzip 表頭不得帶時間：同內容要同位元組")
@@ -283,13 +287,28 @@ class TestPacked(unittest.TestCase):
         self.assertEqual(self.ids(gh), [1])
         with on_actions("true"):
             self.assertTrue(B.save(board([item(2)]), gh))
-        self.assertEqual(list(stored(gh)), ["board.json.gz"])
+        self.assertEqual(sorted(stored(gh)), PACKED)
         local = lambda a: gh(a)  # noqa: E731
         with on_actions(""):
             self.assertEqual(self.ids(local), [2])
             self.assertTrue(B.save(board([item(3)]), local))
-        self.assertEqual(list(stored(gh)), ["board.json.gz"])
+        self.assertEqual(sorted(stored(gh)), PACKED)
         self.assertEqual(self.ids(gh), [3])
+
+    def test_the_old_name_holds_a_tombstone_nobody_reads_as_a_board(self):
+        """`tools/lib/ciwait/board.py`：舊程式只認 `board.json`，讀到墓碑要停，不能整份重建。"""
+        gh = FakeGitHub()
+        with on_actions("true"):
+            self.assertTrue(B.save(board([item(1)]), gh))
+        stone = stored(gh)["board.json"]
+        self.assertEqual(stone.decode("utf-8"), B.TOMBSTONE)
+        self.assertLess(len(stone), 100)
+        with self.assertRaisesRegex(ReadError, "schema"):
+            B.from_json(stone.decode("utf-8"))
+        only = FakeGitHub()
+        plant(only, {"board.json": stone})
+        with self.assertRaisesRegex(ReadError, "schema"):
+            B.load(only)
 
     def test_packed_file_wins_over_a_leftover_old_one(self):
         gh = FakeGitHub()
@@ -317,7 +336,7 @@ class TestPacked(unittest.TestCase):
             self.assertFalse(B.save(board([item(3)]), mine))
             self.assertEqual(self.ids(mine), [2])
             self.assertTrue(B.save(board([item(3)]), mine))
-        self.assertEqual(list(stored(gh)), ["board.json.gz"])
+        self.assertEqual(sorted(stored(gh)), PACKED)
 
 
 class TestSummary(unittest.TestCase):

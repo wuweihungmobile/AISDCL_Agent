@@ -3,7 +3,9 @@
 儲存：孤兒分支 `ci-board` 只含一個看板檔（JSON，schema=1）：`board.json.gz`（gzip；上傳量約
 原文的十二分之一，本機頻寬小時整份原文寫不進去）。舊格式 `board.json` 仍讀得到；分支上還是舊檔時
 只有 GitHub Actions（跑的是 main 上的程式）能升級，本機照舊格式寫——雲端舊程式只認舊檔名，看不到
-就會當看板不見而整份重建。寫入走 git data API，以
+就會當看板不見而整份重建。升級後的樹裡另放一個極小的 `board.json`（墓碑，`TOMBSTONE`）：重跑舊提交的
+守護 run 時，舊程式讀到認不得的 schema 會停下來，而不是當看板不見、整份重建而丟掉判定。新程式優先讀
+`.gz`。寫入走 git data API，以
 `force=false` 更新 ref 當樂觀鎖：`load` 記下讀到的提交，`save` 以它為父提交，期間有人寫過
 就被 GitHub 拒絕（回 False，呼叫端重讀重算）。讀不到、壞內容一律 `ReadError`，只有
 「分支或檔案不存在」回 None。
@@ -48,6 +50,8 @@ from .model import (
 SCHEMA = 1
 BRANCH, FILE, LABEL = "ci-board", "board.json.gz", "ci-board"
 PLAIN = "board.json"  # 舊格式（未壓縮）
+#: 升級後放在舊檔名的墓碑：`schema` 不是本版認得的數字，新舊程式的 `from_json` 都拒讀。
+TOMBSTONE = json.dumps({"schema": "moved", "moved_to": FILE})
 TITLE = "CI 非綠看板"
 BODY_MAX = 60_000
 #: 無人修復 2 次仍未轉綠的缺陷群 Issue 標籤（`repair` 掛；掌舵者拿掉即重試）。
@@ -225,12 +229,17 @@ def save(board: Board, run: Runner) -> bool:
         base = _head(run)
         found = None if base is None else _entry(base, run)
         current = found and found[0]
-    # 樹裡只放一個檔：升級那一次，舊檔就從分支上消失
+    # 看板內容只放一個檔；壓縮格式時舊檔名放墓碑
     name = PLAIN if current == PLAIN and os.environ.get("GITHUB_ACTIONS") != "true" else FILE
     try:
         blob = _send("POST", "blobs", _payload(to_json(board), name), run)
+        entries = [(name, blob["sha"])]
+        if name == FILE:
+            stone = _send("POST", "blobs", _payload(TOMBSTONE, PLAIN), run)
+            entries.append((PLAIN, stone["sha"]))
         tree = _send("POST", "trees", {"tree": [
-            {"path": name, "mode": "100644", "type": "blob", "sha": blob["sha"]}]}, run)
+            {"path": path, "mode": "100644", "type": "blob", "sha": sha}
+            for path, sha in entries]}, run)
         commit = _send("POST", "commits", {
             "message": f"ci-board {board.generated_at.isoformat()}", "tree": tree["sha"],
             "parents": [base] if base else []}, run)["sha"]

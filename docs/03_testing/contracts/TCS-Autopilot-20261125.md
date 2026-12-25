@@ -996,7 +996,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 
 (b) 末行：`CI_BOARD=<ok|unknown> nongreen=<n> failure=<n> cancelled=<n> skipped=<n> other=<n> triage=<n> rerun=<n> fixing=<n> blocked=<n> fixed=<n> archived=<n> in_flight=<n> overdue=<n> backlog=<n> needs_verdict=<群> to_fix=<群> flaky=<群> oldest=<run id|none> at=<ISO>`；本趟沒更新完時另帶 `missed_since=<ISO>`；`unknown` 時另帶 `reason=`。`--board` 在這一行之前另印「main 最新提交 job 層：略過 N、取消 M」（看板母體只算 run；固定 Issue 同有；額度不足寫明未讀）。`--board` 的 rc 0＝可信且新（有非綠也是 0）｜1＝看板超過 6 小時（行尾加 `stale=<時>h`）｜3＝不可信。
 (c) CLI：`--board-tick [--dry-run] [--budget N]`、`--board [--recompute]`、`--board-check`、`--board-dispatch`、`--board-fix <issue> apply|drop [--proof 原因]`（在線主控套用無人窗口的修正檔或退回；末行 `CI_FIX=<ok|check-red|refused|failed|dropped> issue=<n> …`；rc 0／1 拒絕或快檢紅／3 git 失敗）、`--group-status <issue>`（rc 0 已解／1 未解／3 讀不到、看板過期、或不是缺陷群 Issue）、`--board-verdict <issue> rooted|bypassed|open --proof <提交或說明>`（rc 0 已寫／1 拒絕／3 讀寫失敗；`rooted` 要三件事：提交在 main 上、紅提交本來不含它、群內最新的紅之後有含它的 main 綠且同 job 成功；另須證明原失敗測試在綠 run 跑過且通過，見 (k)；通過後在 Issue 內文第二行記下 `ci-rooted:<SHA> <判定時刻> <測試證據>`，只有標籤沒有紀錄者不生效；`bypassed`／`open` 只留紀錄、末行帶 `excuse=no`，說明不足 4 個字拒收）、`--red-gate merge|push|stop|cloud [--tip SHA] [--base SHA] [--tree DIR] [--claim-only]`（(k)；rc 0／1／3、`--board-rate`（14 天非綠率與分母；rc 0／1 過期／3）。守護與接力 workflow 另有上線開關：repository variable `CI_BOARD_ENABLED` 不是 `true` 即印明並成功結束（預設關）。`--board-retire <暫存分支>` 先歸缺陷群；刪除政策沒開（預設）即到此為止、rc 0。移除：`--cloud-guard`、`--red-audit`、`--heal-red`、`--main-red`、`--sweep`、`--since-days`。
-(d) 儲存：分支 `ci-board`（孤兒）只含一個看板檔 `board.json.gz`（gzip、`mtime=0`；內容為 `schema=1` 的 JSON）。舊格式 `board.json` 讀得到；分支上還是舊檔時本機照舊格式寫、只有 GitHub Actions（`GITHUB_ACTIONS=true`）升級，升級後分支上只留一個檔。壞掉的壓縮檔一律 `ReadError`。
+(d) 儲存：分支 `ci-board`（孤兒）只含一個看板檔 `board.json.gz`（gzip、`mtime=0`；內容為 `schema=1` 的 JSON）。舊格式 `board.json` 讀得到；分支上還是舊檔時本機照舊格式寫、只有 GitHub Actions（`GITHUB_ACTIONS=true`）升級，升級後看板內容只留 `.gz`，舊檔名 `board.json` 放墓碑（`board.TOMBSTONE`，`schema` 是本版不認得的值）：舊程式讀到會停下來，不會當看板不見而整份重建。壞掉的壓縮檔一律 `ReadError`。
 
 #### (e) 取代表
 
@@ -1083,7 +1083,7 @@ E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、�
 
 ```python
 # model.py
-class Excuse(StrEnum): CAPACITY_RETRY | EXTERNAL_RETRY | FIXED | ROOTED | PREFLIGHT_CAUGHT | NEVER_LANDED | AWAITING_APPROVAL | FOREIGN_PR | LEGACY
+class Excuse(StrEnum): CAPACITY_RETRY | EXTERNAL_RETRY | FIXED | ROOTED | PREFLIGHT_CAUGHT | NEVER_LANDED | CANDIDATE_PROVEN | AWAITING_APPROVAL | FOREIGN_PR | LEGACY
 HIDDEN = "job_failure"                        # 看板專用結論：run 綠、裡面有 job 紅
 HIDDEN_WORKFLOWS: dict[str, tuple[str, ...]]  # workflow 名 → 會跑到那支 job 的事件（空＝全部）
 # gate.py
@@ -1124,6 +1124,8 @@ def stop_gate(now: float, fresh_min=60, *, remember=True) -> StopGate    # .bloc
 - **同平台、整檔載入、不能修到變少**（S27c；APD §21.12）：`test_ciwait_exits.TestOnlyTheSamePlatformCounts`、`TestMergedIntoAnExistingJob`、`TestAFileThatWouldNotLoad`、`TestNamesNoGreenRunWouldEverPrint`。介面：`proof.check_each`（分平台）、`runjobs.moved_system`、`proof.Want(named, flow)`、`run_proof(judged=)`（判定不擋少掉的測試）、`ciwait.testnames`（`unit／members／fewer／lost／same_pytest_step／real_names`）；`Proof.kind` 多 `system`、`platform`、`lost`。
 - **變少、很多檔、別名略過、Gradle 方法**（獨立 QA S32 P1-1／P1-2／P2-1／P2-2）：`TestTheCandidateMayRunFewerTests`（候選放行並說清楚、main 照樣要判定、語法錯誤不冒假名、不得蓋掉別的問題、只欠判定時不放行）、`TestManyFilesThatWouldNotLoad`（讀取次數不隨檔數長、同一次判決各讀一次、清單看不全與看不完）、`TestAFileThatWouldNotLoad`（別名、`pytestmark`、條件定義；本來就略過的不誤擋）、`TestNamesNoGreenRunWouldEverPrint`（方法層單位、`test=類別.新方法(型別)`）。`lost` 只在別的都過了才回，候選關憑它放行；`fewer(names, 紅, 綠, run, listed)` 的 `listed` 是綠 log 的逐支結果，不給就看不到別名略過。
 - **出路走得通、突變咬得住**（獨立 QA S32 P1-3／P2-3／P2-4）：`TestTheCandidateGateSaysAWayThatWorks`（照候選關印的文字做就放行、不印會被拒收的指令）、`TestAPlatformTagOnTheCandidate`（平台標籤放行與「只欠判定」不放行）、`TestTheWayAfterItLandedUnlisted`（印出的手動派與 `test=` 原樣執行走得通）、`TestQaMutantsBite`（QA 突變各一個情境）、`TestOtherCorners`（沒測試名的 job 併進綠 job 照查冒充；刪四個以上根層模組不擋）。
+- **沒進 main 的試跑紅，候選自己作證**（`ciwait/trialred.py`；2026-12-25 第二批卡在合入最後一關）：擋著的紅所屬缺陷群每一筆未結案的紅都只在 `ci-preflight/*`（推送或手動觸發）、提交不在 main 時，合入與推送不必宣告 `CI-Fix`，同一把尺驗候選（同平台、原失敗測試逐支列名通過；要「先放行、上 main 後補判定」的不算），只放行被證明的那幾筆（理由 `candidate_proven`），逐筆印憑哪個提交、哪支 run。證明不了照擋；合入開頭先講這些紅與合入期間（2 小時）會過寬限的紅，並把要跑的 workflow 列進 `CI_FIX_WORKFLOWS`。
+- **頂端沒有試跑就往回找祖先**（`candidate.proven_on`；`CI-Fix` 與試跑紅共用）：合入後又加了入帳提交時，取 `base..tip` 內最近一個跑過該 workflow 的祖先作證；從它到頂端只准動與這筆紅無關的文件（`proof.relevant`：`.md` 與 `docs/**/*_Event_Ledger.jsonl`，且紅 log 沒點名）。那個祖先的試跑紅或沒跑完不往更舊找。
 - **判定紀錄**：看板分支上的列 `{issue, fix, at, proof, runs}`；Issue 內文第二行手改不生效；看板讀不到 rc 3；舊程式寫的看板拒收 `rooted`。
 - **判定後本機立刻認得**：`verdicts.apply` 供 `gate.judge`、合入、推送、收工、`--group-status`、簡報、派修共用；同群判定之後又有新紅＝判定不生效。
 - **外部 PR**：`awaiting_approval`／`foreign_pr` 不擋 main、每次列名（證據＝事件 `pull_request` 且 `head_repo` 不是本 repo）。
