@@ -1544,6 +1544,18 @@ class LinuxLegTest(unittest.TestCase):
         res, _ = _leg(self, _SequenceDocker([green]))
         self.assertNotIn("linux_retried", res.fields())
 
+    def test_every_named_red_file_is_rerun(self) -> None:
+        """點名兩個紅檔就重跑兩個：只重跑第一個，會把第二個沒重跑到的紅當成綠（獨立 QA s47）。"""
+        seen = []
+
+        def once(picked, workers, _suffix):
+            seen.append((list(picked), workers))
+            return _cp(1 if len(seen) == 1 else 0, "linuxleg 紅檔： test_x test_z\n")
+
+        files = [f"tools/tests/test_{n}.py" for n in "xyz"]
+        self.assertEqual(linuxleg.linuxretry.run_twice(files, once)[1], 2)
+        self.assertEqual(seen, [(files, None), ([files[0], files[2]], 1)])
+
     def test_rerun_without_named_red_files_reruns_everything(self) -> None:
         """容器逾時或紅了卻沒列檔名 ⇒ 整組重跑一次（平行度照舊）。"""
         for first in (subprocess.TimeoutExpired("docker", 1), _cp(125, "daemon error")):

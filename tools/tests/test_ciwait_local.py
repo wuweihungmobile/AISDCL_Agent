@@ -179,6 +179,33 @@ class TestBriefAndGate(_Env):
         self.checked([item(2, first_h=73, backlog=True)])
         self.assertIn("run 2（", L.gate_reason(self.ts()))
 
+    def woken(self, probe):
+        with mock.patch.object(L.time, "time", return_value=self.ts(1)):
+            text = probe()
+            if text:
+                probe.settle()
+        return bool(text)
+
+    def test_watch_wakes_for_each_new_red_even_beyond_the_listed_five(self):
+        """獨立 QA s47 P2：推回文字只列 5 筆，第 7 筆沒列出來也要叫；清單遞補不是新紅。"""
+        probe, last = L.BoardProbe(), item(7, first_h=5)
+        six = [item(n, first_h=5) for n in range(1, 7)]
+        again = replace(last, run=replace(last.run, attempt=last.run.attempt + 1))
+        for items, wakes, why in ((six, True, "第一次"), (six, False, "同一批"),
+                                  ([*six, last], True, "6+1"), ([*six[1:], last], False, "清單遞補"),
+                                  ([*six[1:], again], True, "重跑後又紅")):
+            self.checked(items)
+            self.assertEqual(self.woken(probe), wakes, why)
+
+    def test_watch_wakes_when_the_board_misses_another_run(self):
+        """看板漏了一筆、那筆還在寬限內（不在擋著的清單裡）：換一筆就是新的事。"""
+        probe = L.BoardProbe()
+        for run, wakes in ((8, True), (8, False), (9, True)):
+            stopgate.write_json(L.CACHE_FILE, {
+                "at": self.ts(), "rc": 1, "check": f"CI_BOARD_CHECK=mismatch missing={run} extra=none",
+                "red_gate": {"rc": 0, "work": [], "ids": []}})
+            self.assertEqual(self.woken(probe), wakes, run)
+
     def test_an_expired_cache_is_said_and_still_shows_the_last_reds(self):
         """過期不得無聲放行：先叫刷新、印原因與出口。"""
         self.checked([item(1, first_h=5)])
@@ -516,6 +543,11 @@ class TestBoardProbe(unittest.TestCase):
                 self.assertIsNone(probe(), (runs, facts, why))
             cache([22, 33], [])
             self.assertIn("run 33", probe() or "", "多出新的紅就要再叫")
+            for sec, wakes in ((30, True), (31, False)):  # 判不出的原因只差數字＝同一件事
+                stopgate.write_json(L.CACHE_FILE, {"at": L.time.time(), "rc": 3, "red_gate": {
+                    "rc": 3, "reason": f"查詢逾時 {sec} 秒", "work": []}})
+                self.assertEqual(bool(probe()), wakes, sec)
+                probe.settle()
 
     def test_a_stale_cache_waits_for_the_refresh_before_waking(self):
         stale = f"🔴 CI 非綠看板：\n- {L.STALE_HEAD}過期"

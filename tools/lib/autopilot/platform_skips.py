@@ -145,7 +145,8 @@ def _lookup(cls: type, name: str, after: type | None = None) -> tuple[type | Non
     for klass in mro[mro.index(after) + 1 if after else 0:]:
         if name in klass.__dict__ and not klass.__module__.startswith("unittest"):
             raw = klass.__dict__[name]
-            return klass, inspect.unwrap(getattr(raw, "__func__", raw))
+            func = inspect.unwrap(getattr(raw, "__func__", raw))
+            return klass, func if inspect.isfunction(func) else None  # 可呼叫物件沒有原始碼可看
     return None, None
 
 

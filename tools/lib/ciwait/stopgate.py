@@ -129,6 +129,21 @@ def facts_line() -> str:
     return "；".join(map(str, facts)) if isinstance(facts, list) else ""
 
 
+def woke_keys(text: str) -> set[str]:
+    """`watch` 叫醒閂鎖的鍵：每一筆擋著的紅（run 與第幾次嘗試；推回文字沒列出的也算）、對帳缺的
+    編號；其餘原因去掉數字。本機事實那一行不算：筆數與時刻一直變，拿整段文字當鍵會把同一批紅
+    當成新事件（OI-20261226-001：7 分鐘內叫醒兩次）。"""
+    red = read_json(CACHE_FILE).get("red_gate")
+    ids = red.get("ids") if isinstance(red, dict) else None
+    keys = {str(x) for x in (re.findall(r"\brun (\d+)", text) if ids is None else ids)}
+    facts = f"- {facts_line()}"
+    for line in text.splitlines():
+        if line != facts and not re.match(r"- (run|另有) \d+", line):
+            keys.update(re.findall(r"(?:missing|unlisted)=\S+", line)
+                        or [re.sub(r"\d+", "#", line)])
+    return keys
+
+
 def _told_lately(kinds: list[str], now: float) -> bool:
     """這些原因全都在 `REWAKE_MIN` 分內推過＝True；否則記下這一次。"""
     told = read_json(GATE_FILE).get("told")

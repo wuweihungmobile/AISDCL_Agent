@@ -403,10 +403,12 @@ class ResumeMetricsTest(_Base):
         armed = {"event": "park_armed", "sid": "s1", "at": "2026-11-15T17:00:00Z",
                  "reset_at": "2026-11-15T20:00:00Z", "fire_at": "2026-11-15T20:12:00Z"}
         cancel = {"event": "park_cancelled", "sid": "s1", "at": "2026-11-15T18:00:00Z"}
+        done = {**cancel, "event": "park_done"}
         other_reset = {**armed, "reset_at": "2026-11-15T15:00:00Z"}
         already_fired = {**armed, "fire_at": "2026-11-15T17:30:00Z"}
         recs = [_a(_INC_LAST), _a("2026-11-15T20:14:00Z")]
-        for traces, bare in (([armed], 0), ([armed, cancel], 1), ([other_reset], 1),
+        for traces, bare in (([armed], 0), ([armed, cancel], 1), ([armed, done], 1),
+                             ([other_reset], 1),
                              ([already_fired], 1), ([{**cancel, "sid": "s2"}, armed], 0)):
             with self.subTest(traces=traces):
                 got, stops, _un = self._metrics(recs, [_burn()], traces)

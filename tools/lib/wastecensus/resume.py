@@ -64,12 +64,15 @@ def _trace_hit(start: float,
     return (max(resets) if resets else None,)
 
 
+_UNPARKED = ("park_cancelled", "park_done")
+
+
 def _standing_credential(stop: dict, traces: list[dict]) -> bool:
     """停點開始前就掛好、還沒到點、等的是同一個 reset 窗的 park job ⇒ 有憑證（不論多早掛的）。
 
     WHY（OI-20261209-015，2026-12-25 17:42 實例）：15:52 已掛 park（reset 18:30、到點 18:42），
     110 分鐘後主控撞到同一窗的牆停下；只看停點前後 TRACE_NEAR_S 會把它誤記成無憑證。
-    同一 session 在停點前 park_cancelled 過就不算。"""
+    同一 session 在停點前把它撤掉（park_cancelled／park_done）過就不算。"""
     if stop["reset"] is None:
         return False
     for row in traces:
@@ -80,7 +83,7 @@ def _standing_credential(stop: dict, traces: list[dict]) -> bool:
             continue
         if abs(reset - stop["reset"]) > TRACE_NEAR_S:
             continue
-        if not any(c.get("event") == "park_cancelled" and c.get("sid") == row.get("sid")
+        if not any(c.get("event") in _UNPARKED and c.get("sid") == row.get("sid")
                    and at <= (_epoch(c.get("at")) or 0.0) <= stop["start"] for c in traces):
             return True
     return False

@@ -19,7 +19,7 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_board import B, FakeGitHub, board, fact, item  # noqa: E402
 
 import ci_wait  # noqa: E402
-from lib.ciwait import candidate, gate, ghio, localfacts, population  # noqa: E402
+from lib.ciwait import candidate, gate, ghio, localfacts, population, trialred  # noqa: E402
 from lib.ciwait.model import (  # noqa: E402
     HIDDEN,
     ONLY_ROOTED,
@@ -646,6 +646,14 @@ class TestTrialRed(unittest.TestCase):
             self.assertEqual(rc, want, said)
             self.assertIn("欠判定", "\n".join(said))
         self.assertIn("missing=2:", said[-1])
+
+    def test_a_group_with_a_main_red_still_counts_as_fixed_when_owing(self):
+        """群裡混了進過 main 的紅：上 main 後有人會補判定，照一般宣告走（獨立 QA s47 存活突變）。"""
+        both = [red(1, **TRIAL), red(2)]
+        trials = trialred.Trials(left=(1,))
+        self.assertEqual(trials.declared(both, ["欠判定"]), (trials, True))
+        self.assertEqual(trials.declared(both[:1], ["欠判定"]),
+                         (replace(trials, proven=(1,)), False))
 
     def test_a_red_without_a_test_name_is_not_fixed_by_documents(self):
         hub = Hub([red(1, **TRIAL)])

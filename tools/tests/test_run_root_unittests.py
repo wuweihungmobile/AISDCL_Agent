@@ -4520,7 +4520,7 @@ class ParallelShardSigtermCleanupTest(unittest.TestCase):
                 if idx == 0 and not on_windows:
                     os.kill(os.getpid(), signal.SIGTERM)
                 if not on_windows:
-                    proc.killed.wait(900)  # 被砍才結束：固定 0.3 秒在機器忙時會搶在清理之前跑完
+                    proc.killed.wait(120)  # 被砍才結束：固定 0.3 秒在機器忙時會搶在清理之前跑完
                 return "", ""
 
             proc.communicate = _communicate
