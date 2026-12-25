@@ -88,16 +88,93 @@ def _kernel32():
     k32.TerminateJobObject.argtypes = [vp, u32]
     k32.QueryInformationJobObject.argtypes = [vp, ctypes.c_int, vp, u32, vp]
     k32.CloseHandle.argtypes = [vp]
+    k32.SetInformationJobObject.argtypes = [vp, ctypes.c_int, vp, u32]
     return k32
 
 
-def reap_orphaned_children(proc: subprocess.Popen) -> list[int]:
-    """`proc` 已結束而子孫還活著（`taskkill /T` 追不到已死的父）時沿 ppid 收掉；回收掉的 pid。
+class SandboxProcs(list):
+    """沙盒自己起的 Popen 清單；`append` 時指派進本清單的 Job Object。收尾只結束該工作的成員：
+    「是不是我們的」由核心的成員資格決定，不靠 pid／ppid 猜（pid 回收後，舊父殘留行程的子孫會冒充
+    我們的子孫）。脫離工作（breakaway）、指派前就起好的子行程不是成員 ⇒ `strays` 只列、不殺。"""
 
-    只在 Windows、且 Popen 仍握著 handle 時動手：握著期間 pid 不會被重用，ppid 指向它的行程
-    （建立時刻不早於它）就是它的子孫。POSIX 由行程群組處理。"""
+    def __init__(self):
+        super().__init__()
+        self._job = None
+
+    def append(self, proc) -> None:
+        super().append(proc)
+        handle = _open_handle(proc)
+        if handle is None:
+            return
+        k32 = _kernel32()
+        if self._job is None:
+            self._job = _new_owned_job(k32)
+        if self._job:  # 已結束的行程指派不進去：它起過的子行程由 `strays` 列出
+            k32.AssignProcessToJobObject(self._job, handle)
+
+    def extend(self, procs) -> None:
+        for proc in procs:
+            self.append(proc)
+
+    def end_members(self, timeout: float = 5.0) -> tuple[list[int], int]:
+        """結束工作物件裡還活著的成員；回 (被結束的 pid, 逾時仍活著的成員數)。"""
+        if not self._job:
+            return [], 0
+        k32 = _kernel32()
+        killed = sorted(self._member_ids())
+        k32.TerminateJobObject(self._job, 1)
+        deadline = time.monotonic() + timeout
+        while (left := _members(0, self._job)) > 0 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return killed, max(left, 0)
+
+    def _member_ids(self) -> set[int]:
+        if not self._job:
+            return set()
+        ids = (ctypes.c_size_t * 1025)()  # JOBOBJECT_BASIC_PROCESS_ID_LIST：兩個 DWORD＋pid 陣列
+        _kernel32().QueryInformationJobObject(self._job, 3, ids, ctypes.sizeof(ids), None)
+        count = ctypes.cast(ids, ctypes.POINTER(ctypes.c_uint32))[1]
+        first = 8 // ctypes.sizeof(ctypes.c_size_t)
+        return {int(ids[first + i]) for i in range(count)}
+
+    def strays(self, settle_s: float = 2.0) -> list[int]:
+        """不是成員、但可逐層證明是清單內行程子孫且還活著的 pid（剛被砍的給 `settle_s` 秒消失）。"""
+        deadline = time.monotonic() + settle_s
+        while True:
+            seen = {pid for proc in self for pid in _verified_descendants(proc)}
+            found = sorted(seen - self._member_ids())
+            if not found or time.monotonic() >= deadline:
+                return found
+            time.sleep(0.1)
+
+    def close(self) -> None:
+        release(self._job)
+        self._job = None
+
+
+def _open_handle(proc) -> int | None:
+    """Windows 上仍握著 handle 的 Popen 回其 handle（握著期間 pid 不會被重用）；否則 None。"""
     handle = getattr(proc, "_handle", None)
-    if os.name != "nt" or proc.poll() is None or handle is None or getattr(handle, "closed", False):
+    if os.name != "nt" or not isinstance(handle, int):  # Popen 的 Handle 是 int 子類
+        return None
+    return None if getattr(handle, "closed", False) else int(handle)
+
+
+def _new_owned_job(k32):
+    """允許 breakaway 的工作物件：產品的脫離式 spawn 在沙盒裡照常成功（脫離者不歸我們結束）。"""
+    job = k32.CreateJobObjectW(None, None)
+    size = 144 if ctypes.sizeof(ctypes.c_void_p) == 8 else 112  # EXTENDED_LIMIT_INFORMATION
+    info = (ctypes.c_uint32 * (size // 4))()
+    info[4] = 0x800  # LimitFlags＝JOB_OBJECT_LIMIT_BREAKAWAY_OK
+    if job and k32.SetInformationJobObject(job, 9, info, size):
+        return job
+    release(job)
+    return None
+
+
+def _verified_descendants(proc) -> list[int]:
+    """逐層驗證：子行程建立時刻不早於**直接父**才算，不合格整枝剪掉。只供列舉，不據以結束行程。"""
+    if _open_handle(proc) is None:
         return []
     from lib import proc_identity  # noqa: PLC0415 — 只有 Windows 收尾用得到
     lib_dir = os.path.dirname(os.path.abspath(__file__))
@@ -108,16 +185,19 @@ def reap_orphaned_children(proc: subprocess.Popen) -> list[int]:
     if born is None:
         return []
     pairs = bootstrap_lock.list_pid_ppid_pairs_windows() or []
-    reaped = []
-    for pid in sorted(bootstrap_lock.collect_descendant_pids(proc.pid, pairs)):
-        started = proc_identity.created_filetime(pid)
-        if started is not None and started >= born and proc_identity.pid_alive(pid):
-            subprocess.run(  # noqa: S603
-                ["taskkill", "/F", "/PID", str(pid)], capture_output=True,  # noqa: S607
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
-            reaped.append(pid)
-    return reaped
-
+    frontier, seen, found = [(proc.pid, born)], {proc.pid}, []
+    while frontier:
+        parent, parent_born = frontier.pop()
+        for pid, ppid in pairs:
+            if ppid != parent or pid in seen:
+                continue
+            started = proc_identity.created_filetime(pid)
+            if started is None or started < parent_born or not proc_identity.pid_alive(pid):
+                continue
+            seen.add(pid)
+            found.append(pid)
+            frontier.append((pid, started))
+    return found
 
 def kill_tree(proc: subprocess.Popen) -> None:
     """連同子行程樹一起砍（只砍我們自己 spawn 的這個 pid 的樹）。Windows 用 `taskkill /T /F`；

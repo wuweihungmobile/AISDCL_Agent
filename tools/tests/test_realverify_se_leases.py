@@ -577,37 +577,113 @@ class StuckOrphanRetryTest(_Fake):
         self.assertEqual((list(stuck), calls), (["X"], leases_discover.STUCK_ATTEMPTS))
 
 
-@unittest.skipUnless(sys.platform == "win32", "父先死的子孫收割只有 Windows 路徑")
-class ReapOrphanedChildrenTest(unittest.TestCase):
-    def test_child_of_an_already_dead_parent_is_reaped_before_the_sandbox_is_removed(self):
+@unittest.skipUnless(sys.platform == "win32", "Job Object 只在 Windows")
+class SandboxOwnedProcsTest(unittest.TestCase):
+    """收尾只結束「本沙盒工作物件的成員」，不靠 pid／ppid 猜（獨立 QA s15 P1：pid 回收誤殺）。
+    角色全是本測試自己起的假行程。"""
+
+    def setUp(self):
         sys.path.append(str(_TOOLS / "lib"))
         import bootstrap_lock  # noqa: PLC0415
 
         from lib import proc_identity, proc_tree  # noqa: PLC0415
 
+        self.lock, self.ident, self.tree = bootstrap_lock, proc_identity, proc_tree
+        self.procs = proc_tree.SandboxProcs()
+        self.addCleanup(self.procs.close)
+
+    def spawn(self, code="import time; time.sleep(60)", **kw):
+        base = getattr(sys, "_base_executable", sys.executable)  # 不經 venv 轉接層
+        kw.setdefault("creationflags", subprocess.CREATE_NO_WINDOW)
+        proc = subprocess.Popen([base, "-c", code], **kw)  # noqa: S603
+        self.addCleanup(self.tree.kill_tree, proc)
+        return proc
+
+    def kids(self, pid):
+        pairs = self.lock.list_pid_ppid_pairs_windows() or []
+        return [child for child, parent in pairs if parent == pid]
+
+    def parent_with_child(self, *, own_first):
         parent = subprocess.Popen(["cmd", "/c", "ping -n 60 127.0.0.1 >nul"],  # noqa: S603, S607
                                   creationflags=subprocess.CREATE_NO_WINDOW)
-        self.addCleanup(proc_tree.kill_tree, parent)
-
-        def children():
-            pairs = bootstrap_lock.list_pid_ppid_pairs_windows() or []
-            return [pid for pid, ppid in pairs if ppid == parent.pid]
-
+        self.addCleanup(self.tree.kill_tree, parent)
+        if own_first:
+            self.procs.append(parent)
         deadline = time.monotonic() + 30
-        while len(children()) < 2 and time.monotonic() < deadline:  # conhost＋ping 都起來
+        while len(self.kids(parent.pid)) < 2 and time.monotonic() < deadline:  # conhost＋ping
             time.sleep(0.1)
-        kids = children()
+        kids = self.kids(parent.pid)
+        if not own_first:
+            self.procs.append(parent)
         parent.kill()  # 只砍父（案例 `proc.kill()` 的形狀）
         parent.wait(timeout=30)
-        survivors = [pid for pid in kids if proc_identity.pid_alive(pid)]
+        survivors = [pid for pid in kids if self.ident.pid_alive(pid)]
         self.assertTrue(survivors, "前提：子行程活過父行程")
-        reaped = proc_tree.reap_orphaned_children(parent)
-        self.assertTrue(set(reaped) & set(survivors), (reaped, survivors))
-        deadline = time.monotonic() + 10
-        while any(map(proc_identity.pid_alive, survivors)) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        self.assertEqual([p for p in survivors if proc_identity.pid_alive(p)], [])
+        for pid in survivors:
+            self.addCleanup(subprocess.run, ["taskkill", "/F", "/PID", str(pid)],
+                            capture_output=True, check=False)
+        return parent, survivors
 
+    def wait_gone(self, pids):
+        deadline = time.monotonic() + 10
+        while any(map(self.ident.pid_alive, pids)) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return [p for p in pids if self.ident.pid_alive(p)]
+
+    def test_orphan_of_a_dead_parent_is_terminated_as_a_member(self):
+        _parent, survivors = self.parent_with_child(own_first=True)
+        self.assertEqual(self.procs.strays(settle_s=0), [])  # 成員不算脫逃
+        killed, left = self.procs.end_members()
+        self.assertTrue(set(survivors) <= set(killed), (killed, survivors))
+        self.assertEqual((left, self.wait_gone(survivors), self.procs.strays()), (0, [], []))
+
+    def test_child_started_before_assignment_is_listed_and_not_terminated(self):
+        _parent, survivors = self.parent_with_child(own_first=False)
+        killed, _left = self.procs.end_members()
+        self.assertFalse(set(killed) & set(survivors), (killed, survivors))
+        self.assertTrue(set(self.procs.strays(settle_s=0)) & set(survivors))
+        self.assertTrue(all(map(self.ident.pid_alive, survivors)))
+
+    def test_processes_that_are_not_members_survive_whatever_the_ppid_table_says(self):
+        older = self.spawn()  # 舊父殘留的行程：比沙盒子行程早出生
+        time.sleep(0.05)
+        root = self.spawn()
+        self.procs.append(root)
+        time.sleep(0.05)
+        grandchild = self.spawn()  # 舊父殘留行程之後起的子孫
+        reused = self.spawn()  # pid 被回收後的新行程
+        child = self.spawn()  # 通過逐層驗證的非成員：只列、不殺
+        table = [(older.pid, root.pid), (grandchild.pid, older.pid), (child.pid, root.pid)]
+        with mock.patch.object(self.lock, "list_pid_ppid_pairs_windows", return_value=table):
+            killed, _left = self.procs.end_members()
+            strays = self.procs.strays(settle_s=0)
+        others = {older.pid, grandchild.pid, reused.pid, child.pid}
+        self.assertIn(root.pid, killed)  # 成員另有 conhost
+        self.assertEqual((set(killed) & others, strays), (set(), [child.pid]))
+        self.assertEqual([p.poll() for p in (older, grandchild, reused, child)], [None] * 4)
+
+    def test_unverifiable_root_lists_nothing(self):
+        root = self.spawn()
+        child = self.spawn()
+        list.append(self.procs, root)
+        table = [(child.pid, root.pid)]
+        with mock.patch.object(self.lock, "list_pid_ppid_pairs_windows", return_value=table):
+            self.assertEqual(self.procs.strays(settle_s=0), [child.pid])
+            with mock.patch.object(self.ident, "created_filetime", return_value=None):
+                self.assertEqual(self.procs.strays(settle_s=0), [])
+            root.kill()
+            root.wait(timeout=30)
+            root._handle.Close()  # noqa: SLF001 — handle 放掉後 pid 可能被回收
+            self.assertEqual(self.procs.strays(settle_s=0), [])
+
+    def test_member_can_still_break_away(self):
+        """產品的脫離式 spawn（`CREATE_BREAKAWAY_FROM_JOB`）在沙盒裡不得變成拒絕存取。"""
+        code = ("import subprocess, sys; sys.stdin.read(); subprocess.Popen([sys.executable, '-c',"
+                " 'pass'], creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB).wait()")
+        member = self.spawn(code, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.procs.extend([member])
+        _out, err = member.communicate(b"", timeout=60)
+        self.assertEqual(member.returncode, 0, err)
 
 class LedgerFormatLockTest(unittest.TestCase):
     """leases.py 帳格式與 `sessionctl/rv_orphans.py` 的讀端常數相等（改格式就要同步，
@@ -668,21 +744,22 @@ class LedgerFormatLockTest(unittest.TestCase):
             finally:
                 self.assertEqual(sb.cleanup(), [])
 
-    def test_sandbox_cleanup_reaps_orphans_of_every_process_it_started(self):
-        """收割函式有自己的測試；這裡守的是收尾真的呼叫它（否則父先死的子孫卡住刪除）。"""
+    def test_sandbox_cleanup_ends_its_members_and_lists_strays(self):
+        """工作物件有自己的測試；這裡守的是收尾真的呼叫它（否則父先死的子孫卡住刪除）。"""
         with (
             tempfile.TemporaryDirectory() as d,
             mock.patch.object(leases, "LEASE_DIR", Path(d) / "L"),
             mock.patch.object(leases_undo, "list_procs", return_value=[]),
         ):
             sb = sandbox.Sandbox.create()
-            dead = mock.Mock(pid=4321, **{"poll.return_value": 0})
-            sb.procs.append(dead)
-            with mock.patch.object(sandbox, "reap_orphaned_children", return_value=[99]) as reap:
+            with (
+                mock.patch.object(sb.procs, "end_members", return_value=([99], 1)),
+                mock.patch.object(sb.procs, "strays", return_value=[77]),
+            ):
                 notes = sb.cleanup()
-            reap.assert_called_once_with(dead)
-            self.assertEqual(notes, ["killed orphan pid 99"])
-
+            self.assertEqual(notes[0], "killed orphan pid 99")
+            self.assertEqual([n.split(" ")[0] for n in notes[1:]], ["RESIDUE", "RESIDUE"])
+            self.assertIn("77", notes[2])
 
 if __name__ == "__main__":
     unittest.main()
