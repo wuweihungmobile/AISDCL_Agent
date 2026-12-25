@@ -278,7 +278,7 @@ SE 產品面 L1 拒絕（喚醒對象合法性，PRD §11.9 R-VER-4）→ §7.2 
 - 末行 `PARK_VERDICT=armed route=… primary_wake_at=<ISO> backup_fire_at=<ISO> next_run=<排程器自報值> sentinel=<armed|absent>`；其上一行提示 §6.3 的主載具與貼憑證。
 
 ### 7.2 到點前置（照舊）
-未 armed／已 ack／已 `.resumed` 且其後有 AI 回合（`resumed`；量不到有沒有回合 ⇒ 不接手但公告）／過期 ⇒ skip；`.resumed` 之後沒有任何 AI 回合 ⇒ 撤 `.resumed` 照常往下走；`live_driver`（含 harness auto-continuation）⇒ skip（沉默接手這條只看續跑之後的記錄：叫醒前的打字不讓備援默默讓路）。
+未 armed／已 ack／已 `.resumed` 且其後有 AI 回合（`resumed`；量不到有沒有回合 ⇒ 不接手但公告）／過期 ⇒ skip；`.resumed` 之後沒有任何 AI 回合 ⇒ 撤 `.resumed` 照常往下走；`live_driver`（含 harness auto-continuation）⇒ skip（沉默接手這條只看續跑時刻往前 15 秒之後的記錄，本關與主載具讓路觀察同一個下界：叫醒前的打字不讓備援默默讓路，觸發續跑的那則打字仍看得到）。
 
 ### 7.3 主載具讓路（新）
 讀 `holder.read(sid)`，四個分支互斥（r4 把「正常釋放」與「已死」拆開，QA2 P2-3）：

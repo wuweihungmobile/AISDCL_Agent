@@ -81,7 +81,7 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
                     f"`claude -r {sid}`，或\n"
                     f"`python tools/sessionctl.py handoff --spawn {pkg}`。\n"))
             return rc
-        silent, woke_at = True, since
+        silent, woke_at = True, since - 15  # 觸發續跑的那則打字早於 `.resumed` 一瞬，要看得到
     driver = transcript_activity.live_driver(transcript, now, after=woke_at)
     if driver is not None:
         return skip("live_driver", driver_kind=driver["kind"], driver_at=driver["timestamp"])
@@ -115,7 +115,7 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
                            f"## 卡在哪\n交接包 {pkg} 無人接。\n\n## 下一步指令\n"
                            f"`python tools/sessionctl.py handoff --spawn {pkg}`，或 `claude -r {sid}`。\n"))  # noqa: E501
         return rc
-    verdict = park_yield.decide(sid, marker, env, S, clock, find)
+    verdict = park_yield.decide(sid, marker, env, S, clock, find, after=woke_at)
     if verdict["act"] == "skip":
         return skip(verdict["reason"])
     if verdict["act"] == "rearm":

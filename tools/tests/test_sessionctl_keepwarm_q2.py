@@ -27,11 +27,13 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 import quota_policy  # noqa: E402
 
 from lib.sessionctl import (  # noqa: E402
+    forward,
     handoff,
     holder,
     keepwarm,
     kw_ledger,
     kw_run,
+    oldwin_park,
     park,
     park_announce,
     park_chain,
@@ -506,6 +508,92 @@ class ParkBackupAfterResumeTest(_Base):
         self.assertNotIn("park 備援", kw_run.resume_note(SID, self.env, True))
         self.arm_park(self.package(acked=False))
         self.assertIn("沒有就照常接手", kw_run.resume_note(SID, self.env, True))
+
+class ParkBackupRealDecideTest(_Base):
+    """同一條路走**真的** `park_yield.decide`（獨立 QA s29 P2-A）：上面那組把它整個換掉，
+    讓路觀察沒帶續跑下界時照樣全綠。只替掉開窗、排程撤除與時鐘；`.resumed` 一律由產品自己寫。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        patch = mock.patch.dict(os.environ, {"AUTOSDD_HANDBACK_DIR": str(self.tmp / "handback"),
+                                             "AUTOSDD_DESKTOP_NOTIFY": ""})
+        patch.start()
+        self.addCleanup(patch.stop)
+        (self.tmp / "handback").mkdir()
+
+    def fresh(self) -> Path:
+        for stale in (*self.hdir.glob("*"), *self.tdir.glob("*")):
+            if stale.is_file():
+                stale.unlink()
+        pkg = self.package(acked=False)
+        self.arm_park(pkg)
+        return pkg
+
+    def typed(self, epoch: float) -> None:
+        self.append({"type": "user", "timestamp": _iso(epoch), "origin": {"kind": "human"},
+                     "message": {"role": "user", "content": "請繼續"}})
+
+    def answered(self, epoch: float) -> dict:
+        record = _asst(epoch)
+        record["message"]["model"] = "claude-x"
+        return record
+
+    def fire(self, pkg: Path, after: timedelta) -> tuple[list, list]:
+        """到點跑真的 park job；回 (開窗呼叫, skip 理由)。"""
+        marker = park.read_marker(SID)
+        marker["jobs"] = [{"label": "L"}]
+        at = [datetime.now().astimezone() + after]
+        opened: list[str] = []
+        seams = {"transcript": lambda _s: self.path, "alive": lambda *_a: False,
+                 "platform": "win32",
+                 "sleep": lambda sec: at.__setitem__(0, at[0] + timedelta(seconds=sec)),
+                 "spawn": lambda *_a, **_k: opened.append("fresh") or 0,
+                 "resume": lambda *_a, **_k: opened.append("resume") or 0}
+        with mock.patch.object(park_cli, "_disarm_verified", return_value=True):
+            park_fire.run(types.SimpleNamespace(claude=None), SID, dict(self.env), seams,
+                          lambda: at[0], marker, "L", pkg, at[0])
+        return opened, [r.get("reason") for r in self.traces("handoff_spawn_skipped")]
+
+    def test_input_before_the_wake_then_silence_is_taken_over(self) -> None:
+        """叫醒前 3 分鐘有人打字／AI 回過、叫醒後零動作：備援要接手並記 `park_resumed_silent`。"""
+        for label in ("真人打字", "AI 回過"):
+            with self.subTest(label):
+                pkg = self.fresh()
+                self.write(_asst(T0))
+                before = datetime.now(UTC).timestamp() - 180
+                if label == "真人打字":
+                    self.typed(before)
+                else:
+                    self.append(self.answered(before))
+                _rc, out = self.run_kw(_Clock(T0 + 1 * MIN), _const(99.5, T0 + 100 * MIN))
+                self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
+                self.assertTrue(seal.resumed_path(pkg).exists())
+                opened, reasons = self.fire(pkg, timedelta(minutes=10))
+                self.assertEqual((len(opened), reasons), (1, []))
+                self.assertEqual(len(self.traces("park_resumed_silent")), 1)
+
+    def test_a_prompt_in_the_original_window_is_not_doubled(self) -> None:
+        """打字觸發續跑（UserPromptSubmit hook 本體）、AI 首筆還沒落盤時備援到點：讓路。
+        逐字稿先寫、hook 後記，打字時刻早於 `.resumed` 一瞬（真機中位 0.13 秒）。"""
+        for prompt, cold, alive in (("請繼續", False, True), ("請繼續", False, False),
+                                    ("留：請繼續", True, True)):
+            with self.subTest(prompt=prompt, alive=alive):
+                pkg = self.fresh()
+                now = datetime.now(UTC).timestamp()
+                self.write(self.answered(now - 40 * MIN))
+                self.typed(now - 0.13)
+                forward.prompt_verdict(
+                    {"prompt": prompt, "session_id": SID, "transcript_path": str(self.path)},
+                    dict(self.env), cache=lambda *_a, **_k: {"cold": cold, "idle_s": 5},
+                    crons=lambda *_a: False, preflight=lambda *_a, **_k: [],
+                    alive=lambda *_a: False, spawn=lambda *_a, **_k: 1, platform_name="win32")
+                self.assertTrue(seal.resumed_path(pkg).exists(), "前提：hook 記了續跑")
+                windows = [{"entrypoint": "cli", "pid": 1}] if alive else []
+                with mock.patch.object(oldwin_park.procstop, "live_windows_of",
+                                       return_value=windows):
+                    opened, reasons = self.fire(pkg, timedelta(seconds=8))
+                self.assertEqual((opened, reasons), ([], ["live_driver"]))
+
 
 # ═══════════════════════════════════════════════════════════════ 牆、defer、提前重置
 class WallAndDeferTest(_Base):

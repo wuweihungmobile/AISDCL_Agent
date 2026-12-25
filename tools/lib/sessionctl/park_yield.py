@@ -43,39 +43,40 @@ def _skip(reason: str) -> dict:
     return {"act": "skip", "reason": reason, "stuck": False, "when": None}
 
 
-def _observe(sid: str, marker: dict, find, now_fn, sleep, S: dict, *, row_gone: bool) -> dict:
+def _observe(sid: str, marker: dict, find, now_fn, sleep, S: dict, *, row_gone: bool,
+             after: float = 0.0) -> dict:
     """觀察期：每 `OBSERVE_STEP` 秒重看 driver 與 holder；回判決（B／C 共用）。"""
     import transcript_activity  # noqa: PLC0415
 
     read, start = S.get("holder") or holder.read, now_fn()
     while True:
         now = now_fn()
-        driver = transcript_activity.live_driver(find(sid), now)
+        driver = transcript_activity.live_driver(find(sid), now, after=after)
         if driver is not None:
             return _skip("primary_woke")
         if not row_gone and read(sid) is None:  # B 期間記錄消失 ⇒ 轉 C 重判
-            return _branch_c(sid, marker, find, now_fn, sleep, S)
+            return _branch_c(sid, marker, find, now_fn, sleep, S, after)
         if (now_fn() - start).total_seconds() >= OBSERVE_SEC:
             return _go("primary_stuck", stuck=True)
         sleep(OBSERVE_STEP)
 
 
-def _branch_c(sid: str, marker: dict, find, now_fn, sleep, S: dict) -> dict:
+def _branch_c(sid: str, marker: dict, find, now_fn, sleep, S: dict, after: float = 0.0) -> dict:
     marks = _verdict_marks(sid, marker)
     if not marks:
         return _go("no_primary")  # D：沒有任何判決痕跡
     if marks[-1].get("verdict") == "handed_over":
         return _skip("handed_over")
-    return _observe(sid, marker, find, now_fn, sleep, S, row_gone=True)
+    return _observe(sid, marker, find, now_fn, sleep, S, row_gone=True, after=after)
 
 
-def decide(sid: str, marker: dict, env, S: dict, clock, find) -> dict:
+def decide(sid: str, marker: dict, env, S: dict, clock, find, after: float = 0.0) -> dict:
     """見模組說明。`S` 縫：`holder`（讀記錄）、`holder_live`（`is_live`）、`sleep`。"""
     sleep = S.get("sleep") or time.sleep
     row = (S.get("holder") or holder.read)(sid)
     wake = qw_schema.holder_wake(row).wake_at if row is not None else None
     if row is None:
-        return _branch_c(sid, marker, find, clock, sleep, S)
+        return _branch_c(sid, marker, find, clock, sleep, S, after)
     if not (S.get("holder_live") or holder.is_live)(row):
         return _go("primary_dead")  # D
     if wake is not None and wake > clock().timestamp():  # A
@@ -84,7 +85,7 @@ def decide(sid: str, marker: dict, env, S: dict, clock, find) -> dict:
             return {"act": "rearm", "reason": "primary_alive", "stuck": False,
                     "when": wake + BACKUP_GRACE_MIN * 60, "done": done}
         return _go("yield_exhausted")
-    return _observe(sid, marker, find, clock, sleep, S, row_gone=False)
+    return _observe(sid, marker, find, clock, sleep, S, row_gone=False, after=after)
 
 
 def rearm_fields(marker: dict, when: float) -> dict:
