@@ -289,8 +289,9 @@ def fewer(names: Iterable[str], red_sha: str, green_sha: str, run: Runner,
     out: dict[str, list[str]] = {}
     for name, (paths, inside) in whole.items():
         if files is not None:  # 跑測的目錄不在 `_PREFIXES` 時，比路徑結尾
+            tail = "/" + re.sub(r"^(?:\.\.?/)+", "", paths[0])
             paths = [p for p in paths if p in files] or sorted(
-                f for f in files if f.endswith("/" + paths[0]))
+                f for f in files if f"/{f}".endswith(tail))
         if not paths:
             continue
         left -= 1

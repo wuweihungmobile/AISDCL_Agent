@@ -48,9 +48,18 @@ def _owed(item: Item, names: tuple[str, ...]) -> str:
             f'--board-verdict {item.evidence.issue} rooted --proof "<修復提交>"`')
 
 
-def problem(members: list[Item], tip: str, run: Runner,
-            moves: dict[str, str] | None = None) -> tuple[str, list[str]]:
-    """這一群的紅在 `tip` 上是不是全修好了：`(還缺什麼, 放行但上 main 後欠的)`；前者空＝修好了。"""
+def verdict_due(board: Board, issue: int) -> bool:
+    """這一群的修復早就在 main 上跑綠、每一筆都只欠判定：判定現在就下得了。群裡還有一筆不是（例如更
+    新的紅，還沒有綠），判定會被拒收，不算。"""
+    return all(i.evidence.gap_kind == "lost" for i in board.items
+               if i.evidence.issue == issue and i.state not in TERMINAL)
+
+
+def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | None = None, *,
+            due: bool = False) -> tuple[str, list[str]]:
+    """這一群的紅在 `tip` 上是不是全修好了：`(還缺什麼, 放行但上 main 後欠的)`；前者空＝修好了。
+    `due`＝判定現在就下得了（`verdict_due`）：這時不再放行「變少」，否則每次帶 `CI-Fix` 就過、永遠
+    不會有人下判定。"""
     moves, owed = moves or {}, []
     files: dict[str, list[Item]] = {}
     for m in members:
@@ -73,8 +82,7 @@ def problem(members: list[Item], tip: str, run: Runner,
                               ev.failed_steps, partial(jobs_of, m.run.id, m.run.attempt, run),
                               flow=m.run.path.split("@")[0])
             got = proof.run_proof(want, jobs, tip, run=run, moves=moves)
-            # 看板已經說少了哪些＝修復早在 main 上，判定下得了：這時再放行就永遠不會有人下
-            if got.kind == "lost" and ev.gap_kind != "lost":
+            if got.kind == "lost" and not due:
                 owed.append(_owed(m, got.names))
             elif got.word not in ("", proof.PROVEN):
                 return f"{file} 在 {tip[:12]} 上{got.why}", []

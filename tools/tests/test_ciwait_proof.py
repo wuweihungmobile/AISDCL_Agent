@@ -25,7 +25,7 @@ from test_ciwait_tick import Hub, go, items, row  # noqa: E402
 
 from lib import parallel_shard  # noqa: E402
 from lib.ciwait import actuate, evidence, gate, local, proof  # noqa: E402
-from lib.ciwait.model import HIDDEN, State  # noqa: E402
+from lib.ciwait.model import HIDDEN, ReadError, State  # noqa: E402
 from lib.failure_patterns import extract_failed_tests, named_results  # noqa: E402
 
 TESTS = "tools/" + "tests/"
@@ -103,6 +103,26 @@ class TestTheTestReallyRan(unittest.TestCase):
             self.assertNotEqual(self.ask(name, MODULE_LOG).word, proof.PROVEN, name)
             self.assertNotEqual(self.ask(name, NAMED_LOG.replace("test_x.", "test_xy.")).word,
                                 proof.PROVEN, name)
+
+    def test_what_compare_cannot_show_is_read_file_by_file(self):
+        """S32 P1-2：動過哪些檔看不全（綠的不是紅的後代、提交查不到）就逐檔看，不得當成沒動過；讀不到
+        GitHub 是讀不到，不算看不全。"""
+        gh = Gh()
+        gh.files = {(PATH, RED): SOURCE, (PATH, FIX): SOURCE.split("    def test_two")[0]}
+        gh.logs[21] = NAMED_LOG
+
+        def ask(run):
+            return proof.check(("unittest.loader._FailedTest.test_x",), RED, FIX,
+                               [job(21, conclusion="success")], run=run)
+
+        for status, kind in (("diverged", "lost"), ("behind", "lost"), ("ahead", "")):
+            gh.compare = {(RED, FIX): status}
+            self.assertEqual(ask(gh).kind, kind, status)
+        self.assertEqual(ask(lambda argv: (1, "", "gh: Not Found (HTTP 404)")
+                             if "/compare/" in argv[-1] else gh(argv)).kind, "lost")
+        gh.fail = "compare/"
+        with self.assertRaises(ReadError):
+            ask(gh)
 
     def test_a_name_cut_at_a_space_needs_every_variant_green(self):
         """舊程式把 `test_p[a b]` 記成 `test_p[a`：同開頭的每一支都要通過。"""

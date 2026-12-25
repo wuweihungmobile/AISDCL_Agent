@@ -405,7 +405,9 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
             elif _only_docs(root, base, tip, issue, members):
                 why = "紅 log 沒有測試名，而宣告的提交只改了文件"
             else:
-                why, owed = candidate.problem(members, tip, once, moves) if need_green else ("", [])
+                due = candidate.verdict_due(board, issue)
+                why, owed = candidate.problem(members, tip, once, moves,
+                                              due=due) if need_green else ("", [])
             notes += owed
             if why:
                 notes.append(f"CI-Fix #{issue} 不成立：{why}")

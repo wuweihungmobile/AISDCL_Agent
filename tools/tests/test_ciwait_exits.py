@@ -1170,8 +1170,9 @@ class TestAFileThatWouldNotLoad(Printed):
         for what, fixed, more in (
                 ("別名", needs + late, {}), ("從別的檔拿來的別名", late, {}),
                 ("別名寫成好幾行、紅的是語法錯誤", self.FIXED.replace(
-                    "def test_b", "@needs(\n    gone,\n)\ndef test_b"),
-                 {"broken": f"{self.FIXED}\nX = (\n"}),
+                    "def test_b", "@needs(\n    9,\n)\ndef test_b"),
+                 {"broken": self.FIXED.replace(
+                     "def test_b", "@needs(\n    3,\n)\ndef test_b") + "\nX = (\n"}),
                 ("換了參數的別名", self.FIXED.replace("def test_b", "@needs(9)\ndef test_b"),
                  {"broken": self.BROKEN.replace("def test_b", "@needs(3)\ndef test_b")}),
                 ("整類掛別名", f"@needs\n{self.KLASS}", {"broken": self.KLASS, "log": self.K_OFF}),
@@ -1344,6 +1345,32 @@ class TestTheCandidateMayRunFewerTests(WithCandidate):
                                         修復提交=fix), 0)
         self.passes(hub, 5.3)
 
+    def test_a_newer_red_in_the_group_reopens_the_candidate_way(self):
+        """同一群又有更新的紅（還在寬限裡也算）：這時判定會被拒（那筆還沒有綠），候選關不放行就兩頭堵死。"""
+        for hours in (5.5, 8):
+            with self.subTest(hours=hours):
+                hub, fix, _rc, _out = self.late(self.KEPT)
+                self.lands(hub, fix)
+                hub.line.append(D)
+                hub.commits[D], hub.files[(self.PATH, D)] = ("x", (self.PATH,)), self.BROKEN
+                hub.rows.append(red(3, sha=D, age_h=-5.2))
+                hub.said[3] = self.LOAD
+                for when in (5.3, 5.4, hours):
+                    tick(hub, when)
+                issue = {i.evidence.issue for i in items(hub).values()} - {0}
+                self.assertEqual(len(issue), 1, "同一群")
+                rc, out = cli(hub, at(hours + 0.01), "--board-verdict", str(*issue), "rooted",
+                              "--proof", fix)
+                self.assertEqual(rc, 1, out)
+                self.base = D
+                self.commit("sync")
+                self.base = self.git("rev-parse", "HEAD")
+                tip = self.commit(f"again\n\nCI-Fix: #{str(*issue)}")
+                hub.commits[tip], hub.files[(self.PATH, tip)] = ("again", (self.PATH,)), self.KEPT
+                self.runs(hub, 74, tip, self.LISTED, hours - 0.1, branch="ci-preflight/w")
+                rc, out = self.ask(hub, hours + 0.02, tip)
+                self.assertEqual((rc, self.WAY in out), (0, True), out)
+
 
 class TestManyFilesThatWouldNotLoad(WithCandidate):
     """S32 P1-2：共用模組壞掉 ⇒ 幾百個測試檔同時載入失敗。逐檔讀會燒光守護的取證預算，修好了也永遠結不
@@ -1360,7 +1387,7 @@ class TestManyFilesThatWouldNotLoad(WithCandidate):
         names = [f"tests/test_m{k}.py" for k in range(n)]
         hub = grown(red(1, age_h=0.2), site=Counted)
         hub.said[1] = "".join(f"ERROR {x} - ImportError: core\n" for x in names) + self.END
-        hub.files |= {f"AutoClaude/{x}": self.SRC for x in names}
+        hub.files |= {path: self.SRC for path in (*(f"AutoClaude/{x}" for x in names), *(now or {}))}
         hub.files[f"{FLOWS}ci.yml"] = self.FULL if listed else FLOW
         for hours in (0, 0.3):
             tick(hub, hours)
@@ -1410,8 +1437,10 @@ class TestManyFilesThatWouldNotLoad(WithCandidate):
                 "status": "renamed"}
         full = tuple(f"src/{k}.py" for k in range(300))
         lines = "@@ -1 +1 @@\n-import core\n+import core2\n"
+        far = "Other/pkg_v2/tests/test_m2.py"
         for what, changed, now in (
                 ("動過", (path,), {path: self.LESS}), ("改名走了", (away,), {path: None}),
+                ("跑測的目錄不在名單上", (far,), {far: self.LESS}),
                 ("清單列滿", full, {path: self.LESS}),
                 ("整個檔刪掉、原文只有匯入", ({"filename": path, "status": "removed",
                                                "patch": lines[:26]},), {path: None}),
