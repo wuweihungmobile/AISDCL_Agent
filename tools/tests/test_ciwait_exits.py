@@ -1220,8 +1220,8 @@ class TestAFileThatWouldNotLoad(Printed):
 
 
 class TestTheCandidateMayRunFewerTests(WithCandidate):
-    """S32 P1-1：判定只能對 main 上的提交下，候選關先擋「會跑的測試變少」等於沒有出路。候選放行並說
-    清楚後果；上 main 後看板照樣不自動結案，照印的判定下了才走。"""
+    """`tools/lib/ciwait/candidate.py`（S32 P1-1）：判定只能對 main 上的提交下，候選關先擋「會跑的
+    測試變少」等於沒有出路。候選放行並說清楚後果；上 main 後不自動結案，照印的判定下了才走。"""
 
     END = "##[error]Process completed with exit code 1.\n"
     PATH, ROOTED = "AutoClaude/tests/test_a.py", "tools/" + "tests/test_a.py"
@@ -1384,8 +1384,8 @@ class TestTheCandidateMayRunFewerTests(WithCandidate):
 
 
 class TestManyFilesThatWouldNotLoad(WithCandidate):
-    """S32 P1-2：共用模組壞掉 ⇒ 幾百個測試檔同時載入失敗。逐檔讀會燒光守護的取證預算，修好了也永遠結
-    不了案；先問一次「紅到綠之間動過哪些檔」，沒動過的不可能少測試。"""
+    """`tools/lib/ciwait/testnames.py`（S32 P1-2）：共用模組壞掉 ⇒ 幾百個測試檔同時載入失敗。逐檔讀
+    會燒光守護的取證預算，修好也結不了案；先問一次「動過哪些檔」，沒動過的不可能少測試。"""
 
     END = "##[error]Process completed with exit code 1.\n"
     FULL = FLOW.replace(" -k 'path or shell'", "")
@@ -1569,7 +1569,7 @@ class TestNamesNoGreenRunWouldEverPrint(Printed):
 
 
 class Scene(WithCandidate):
-    """紅在某支 workflow 上、步驟指令看得到 `pytest`。`start` 之後看板已取證。"""
+    """`tools/lib/ciwait/exits.py` 的情境：步驟指令看得到 `pytest`；`start` 之後看板已取證。"""
 
     WIN, LNX = "windows-compat-ci.yml", "autoclaude-ci.yml"
     TA = "AutoClaude/tests/test_a.py"
@@ -1842,7 +1842,7 @@ class TestQaMutantsBite(Scene):
 
 
 class TestOtherCorners(Scene):
-    """QA 的 P3 第 2 條，與 S34a 留下的「刪掉四個以上根層模組」。"""
+    """`tools/lib/ciwait/proof.py`：沒有測試名的 job 搭便車、一次刪掉四個以上根層模組。"""
 
     def test_a_nameless_job_folded_into_a_green_one_is_still_checked(self):
         shape = [("unit", "failure", "tests"), ("build", "failure", "compile"),

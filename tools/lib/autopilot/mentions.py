@@ -25,11 +25,13 @@ COMMON_NAMES = frozenset({
 })
 
 ROOT_TESTS = "tools/tests"
-#: (子專案根, 觸發前綴, 測試目錄)。根層測試每次都看，子專案的要改到自己的範圍才看。
-SUBPROJECTS: tuple[tuple[str, tuple[str, ...], str], ...] = (
-    ("AISDLC_SDD/", ("AISDLC_SDD/scripts/",), "AISDLC_SDD/scripts/tests"),
-    ("AutoClaude/", ("AutoClaude/tools/", "AutoClaude/tests/"), "AutoClaude/tests"),
+#: (子專案根, 測試目錄)。不限改到子專案才看：根層的檔也會被子專案的測試讀。
+SUBPROJECTS: tuple[tuple[str, str], ...] = (
+    ("AISDLC_SDD/", "AISDLC_SDD/scripts/tests"),
+    ("AutoClaude/", "AutoClaude/tests"),
 )
+#: 住在子專案、掃的卻是根層全樹的測試（從檔名看不出來，2026-12-25 送到 GitHub 才現形）：每次都跑。
+ROOT_SCANNERS = ("AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py",)
 #: 要外部服務或量效能的目錄，快檢不挑；同類的個別測試靠 `-m` 濾掉。
 _SKIPPED_DIRS = ("AutoClaude/tests/perf/",)
 _AUTOCLAUDE_ARGS = ("-p", "no:xdist", "-o", "addopts=", "-m", "not pg_real and not perf")
@@ -87,15 +89,12 @@ def items(tree: Path, changed: Sequence[str]) -> list[str]:
     shared = _shared_names(tree, changed)
     root = sorted((tree / ROOT_TESTS).glob("test_*.py"))
     out = [PurePosixPath(f).stem for f in _hits(tree, root, _rules(changed, shared))]
-    for sub, prefixes, tests in SUBPROJECTS:
-        mine = [c for c in changed if c.startswith(prefixes)]
-        if not mine:
-            continue
+    for sub, tests in SUBPROJECTS:
         files = sorted((tree / tests).rglob("test_*.py"))
-        picked = {c for c in mine if c.startswith(f"{tests}/") and (tree / c) in files}
-        picked.update(_hits(tree, files, _rules(mine, shared, sub)))
+        picked = {c for c in changed if c.startswith(f"{tests}/") and (tree / c) in files}
+        picked.update(_hits(tree, files, _rules(changed, shared, sub)))
         out += sorted(f for f in picked if not f.startswith(_SKIPPED_DIRS))
-    return out
+    return [*out, *(f for f in ROOT_SCANNERS if f not in out and (tree / f).is_file())]
 
 
 def pytest_call(tree: Path, python: str, unit: str,

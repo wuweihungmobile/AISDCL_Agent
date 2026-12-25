@@ -170,7 +170,7 @@ def _ci_wait(ctx: CaseContext, *args: str) -> subprocess.CompletedProcess:
 
 def _load_board():
     """用看板自己的讀法：分支上是壓縮檔還是舊檔由它認。"""
-    sys.path.insert(0, str(REPO / "tools" / "lib"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from ciwait import board, ghio  # noqa: PLC0415
 
     return board.load(ghio.default_runner)

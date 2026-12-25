@@ -2260,8 +2260,13 @@ class PrecheckMentionTest(unittest.TestCase):
         got = self._picked(files, f"{self.SUB}/ci-gate.ps1")
         self.assertIn(f"{tests}/test_gate.py", got)
         self.assertNotIn(f"{tests}/test_else.py", got)
-        self.assertNotIn(f"{tests}/test_gate.py", self._picked(files, "docs/ci-gate.ps1"),
-                         "子專案的測試只在改到它自己的範圍時才看")
+
+    def test_root_changes_reach_subproject_tests(self) -> None:
+        """子專案的測試讀根層的檔也要跑；掃根層全樹的那支每次都跑。"""
+        reads, scanner = f"{self.SUB}/tests/test_z.py", precheck.mentions.ROOT_SCANNERS[0]
+        got = self._picked({reads: "x = 'budget.py'\n", scanner: "x = 1\n"}, "tools/budget.py")
+        self.assertEqual([i for i in got if "/" in i], [reads, scanner])
+        self.assertTrue((_REPO / scanner).is_file())
 
     def test_autoclaude_changed_and_naming_tests_are_picked_but_not_perf(self) -> None:
         files = {"AutoClaude/tests/tools/test_names.py": "x = 'gate_tool.py'\n",

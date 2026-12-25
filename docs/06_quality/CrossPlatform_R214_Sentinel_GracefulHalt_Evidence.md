@@ -266,7 +266,7 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 ## 重釘第一百九十四列逐檔清單（OI-20261209-006、OI-20261218-001、OI-20261224-006、OI-20261225-002 守衛證據只認同一種作業系統、備援不多開視窗、哨兵提早醒有上限）
 
 - test_adr_xplat001_c1c2_lock.py 11098→11109
-- test_autopilot_merge.py 2261→2509
+- test_autopilot_merge.py 2261→2514
 - test_ci_gate_xdist_allowlist.py 532→631
 - test_ciwait_actuate.py 652→662
 - test_ciwait_board.py 317→419
@@ -289,4 +289,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_subprocess_encoding_hygiene.py 1521→1524
 - test_waste_census_metrics.py 686→699
 
-逐檔差合計 +3223；淨額 225703→228926，全額歸主軌，名冊 R214 列 97191→100414。
+逐檔差合計 +3228；淨額 225703→228931，全額歸主軌，名冊 R214 列 97191→100419。
