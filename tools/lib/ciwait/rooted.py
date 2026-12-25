@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from . import exits, platforms, population, proof, testnames
@@ -65,28 +66,43 @@ def _greens(file: str, fix: str, newest: datetime, run: Runner) -> list[RunFact]
             if compare(fix, g.sha, run) in ("ahead", "identical")]
 
 
-def _fields(text: str) -> tuple[str, dict[str, str], dict[str, str], dict[str, str]]:
-    """`--proof` → `(鍵之前的字, {鍵: 值}, job 與步驟的 {舊名: 新名}, 測試的 {舊名: 新名})`。"""
+@dataclass(frozen=True)
+class Said:
+    """下判定的人在 `--proof` 裡說的話。"""
+    head: str = ""                                          # 第一個鍵之前的字（修復提交在這裡）
+    run: str = ""                                           # 指的綠 run，逗號隔開
+    test: str = ""                                          # 整組換掉的替代測試
+    swaps: dict[str, str] = field(default_factory=dict)     # 逐支換的測試：舊名 → 新名
+    moves: dict[str, str] = field(default_factory=dict)     # 改名的 job 與步驟：舊名 → 新名
+    steps: frozenset[str] = frozenset()                     # 指名的失敗步驟（改了名的記舊名）
+
+
+def said(text: str) -> Said:
     head, *rest = _KEY.split(text)
-    fields, moves, swaps = {}, {}, {}
+    plain: dict[str, str] = {}
+    swaps, moves, steps = {}, {}, set()
     for key, value in zip(rest[::2], rest[1::2], strict=True):
-        old, arrow, new = value.strip().partition(" => ")
+        old, arrow, new = (part.strip() for part in value.partition(" => "))
+        if key == "step":
+            steps.add(old)
         if arrow:  # 改名的可以有好幾支，逐個寫
-            (swaps if key == "test" else moves)[old.strip()] = new.strip()
-        if not arrow or key != "test":
-            fields[key] = old.strip()
-    return head, fields, moves, swaps
+            (swaps if key == "test" else moves)[old] = new
+        else:
+            plain[key] = old
+    return Said(head, plain.get("run", ""), plain.get("test", ""), swaps, moves, frozenset(steps))
 
 
-def _swap_problem(fix: str, touched: set[str], members: list[Item], fields: dict[str, str],
-                  swaps: dict[str, str]) -> str:
+def _swap_problem(fix: str, touched: set[str], members: list[Item], told: Said) -> str:
     """替代測試站不站得住：逐支換的舊名要是這群的原失敗測試，替代測試的檔案要在修復提交裡。"""
-    if swaps and "test" in fields:
+    red = {t for m in members for t in m.evidence.failed_tests}
+    if told.swaps and told.test:
         return "test=<替代測試>（整組換掉）與 test=<舊> => <新>（逐支換）不能混用"
-    if lost := sorted(set(swaps) - {t for m in members for t in m.evidence.failed_tests}):
+    if lost := sorted(set(told.swaps) - red):
         return f"test= 的舊名 {'、'.join(lost)} 不是這群的原失敗測試"
+    if same := sorted({told.test, *told.swaps.values()} & red):
+        return f"test= 寫的 {'、'.join(same)} 本來就是這群的原失敗測試，不是替代測試；沒改名就不用寫"
     files = {p.rsplit("/", 1)[-1].split(".")[0] for p in touched}
-    for other in sorted({*swaps.values(), *filter(None, [fields.get("test")])}):
+    for other in sorted({*told.swaps.values(), told.test} - {""}):
         if other.split("::")[0].split(".")[0].rsplit("/", 1)[-1] not in files:
             return f"替代測試 {other} 的檔案不在修復提交 {fix[:12]} 裡"
     return ""
@@ -97,12 +113,12 @@ def _renamed(item: Item) -> bool:
     return item.evidence.legacy_guard and item.run.workflow == GUARD_WORKFLOW
 
 
-def _step_problem(members: list[Item], said: str) -> str:
+def _step_problem(members: list[Item], named: frozenset[str]) -> str:
     """抽不到測試名的紅：下判定的人要指明當時失敗的是哪個步驟（綠不綠由 `run_proof` 驗）。"""
     blind = [m for m in members if not m.evidence.failed_tests and not _renamed(m)
              and (m.evidence.extract_failed or m.evidence.log_expired)]
     known = sorted({s for m in blind for s in m.evidence.failed_steps})
-    if not known or said in known:
+    if not known or named & set(known):
         return ""
     return (f"no-test-name：run {blind[0].run.id} 的 log 抽不到失敗測試名，判不出修好的是不是"
             f"同一件事；請加 step=<當時失敗的步驟>（看板記下的：{'、'.join(known)}）")
@@ -124,17 +140,17 @@ def _told(numbers: str, fix: str, newest: datetime,
     return sorted(facts, key=lambda f: f.id), jobs
 
 
-def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields: dict[str, str],
-                moves: dict[str, str], told: tuple[list[RunFact], list[dict]] | None,
-                run: Runner, swaps: dict[str, str] | None = None) -> tuple[str, str]:
+def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, words: Said,
+                told: tuple[list[RunFact], list[dict]] | None, run: Runner) -> tuple[str, str]:
     """一支 workflow 的紅：`(拒絕原因, 證據)`。"""
-    names = (fields["test"],) if "test" in fields else tuple(sorted(
-        {(swaps or {}).get(t, t) for m in group for t in m.evidence.failed_tests}))
+    moves = words.moves
+    names = (words.test,) if words.test else tuple(sorted(
+        {words.swaps.get(t, t) for m in group for t in m.evidence.failed_tests}))
     needed = frozenset().union(*({GUARD_JOB} if _renamed(m) else m.evidence.failed_jobs
                                  for m in group))
     steps = tuple(sorted({s for m in group if not m.evidence.failed_tests and not _renamed(m)
                           for s in m.evidence.failed_steps}))
-    base = fix if "test" in fields else group[0].run.sha
+    base = fix if words.test else group[0].run.sha  # 逐支換的照紅的提交比
     # 群內每一支紅的全部 job：在哪些平台紅、紅的是哪幾個步驟都看它
     red = [j for m in group for j in jobs_of(m.run.id, m.run.attempt, run)]
     want = proof.Want(base, needed, () if told else names, () if names else steps,
@@ -146,7 +162,8 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
     named = [f for f in told[0][::-1] if f.path.split("@")[0].endswith("/" + file)] if told else []
     for greens in [*([named] if named else []), *([g] for g in _greens(file, fix, newest, run))]:
         green, here = greens[0], [j for g in greens for j in jobs_of(g.id, g.attempt, run)]
-        got = proof.run_proof(want, here, green.sha, run=run, moves=moves, judged=True)
+        got = proof.run_proof(want, here, green.sha, run=run, moves=moves, judged=True,
+                              named=words.steps)
         if got.word in ("", proof.PROVEN):
             break
         first = first or (green, got)
@@ -154,23 +171,23 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
             return _refusal(file, fix, *first), ""
     else:
         return _refusal(file, fix, *(first or (None, None))), ""
-    if why := _step_problem(group, fields.get("step", "")):
+    if why := _step_problem(group, words.steps):
         return why, ""
     if not names:
-        said = "+".join(str(g.id) for g in greens)
-        return "", f"run:{said}/{'step' if 'step' in fields else 'job'}"
+        seen = "+".join(str(g.id) for g in greens)
+        return "", f"run:{seen}/{'step' if words.steps else 'job'}"
     home = ""
     if told:
         # 原本跑它的 job 自己說略過（只在那個平台壞、就在那裡標略過）⇒ 要標籤說的那個平台作證
         good = [j for j in here if j.get("conclusion") == "success"]
         reds = proof.systems_of(red, needed)
         now = {new.rpartition(".yml:")[2] for new in moves.values()}
-        said, jobs = told[0][-1], told[1]
-        got, homes = proof.told_proof(names, base, said.sha, good, jobs, needed=needed | now,
+        last, jobs = told[0][-1], told[1]
+        got, homes = proof.told_proof(names, base, last.sha, good, jobs, needed=needed | now,
                                       reds=reds, red=red, run=run, judged=True)
         if got.word != proof.PROVEN:
-            return _refusal(file, fix, said, got, names), ""
-        green = said
+            return _refusal(file, fix, last, got, names), ""
+        green = last
         home = f"/home:{platforms.named(homes)}" if homes else ""
     # 下判定收下的，修好後不再跑的測試要寫在紀錄上（自動結案不收這種）；別名裝飾器標掉的要看綠 log
     good = [j for j in (*here, *(told[1] if told else ())) if j.get("conclusion") == "success"]
@@ -210,22 +227,22 @@ def _refusal(file: str, fix: str, green: RunFact | None, got: proof.Proof | None
             f"（{got.word}；{got.why}）{way}")
 
 
-def _green_problem(fix: str, touched: set[str], members: list[Item], fields: dict[str, str],
-                   moves: dict[str, str], swaps: dict[str, str], run: Runner) -> tuple[str, str]:
+def _green_problem(fix: str, touched: set[str], members: list[Item], words: Said,
+                   run: Runner) -> tuple[str, str]:
     """修復提交（或其後代）在 main 上同 job 跑綠、晚於群內每一支紅，且原失敗測試逐支列名通過。
     回 `(拒絕原因, 證據)`。"""
     newest = max(m.run.created_at for m in members)
-    if why := _swap_problem(fix, touched, members, fields, swaps):
+    if why := _swap_problem(fix, touched, members, words):
         return why, ""
-    told = _told(fields["run"], fix, newest, run) if "run" in fields else None
-    if "run" in fields and told is None:
-        return f"run {fields['run']} 不是修復提交之後、晚於群內最新紅的 main 綠", ""
+    told = _told(words.run, fix, newest, run) if words.run else None
+    if words.run and told is None:
+        return f"run {words.run} 不是修復提交之後、晚於群內最新紅的 main 綠", ""
     files: dict[str, list[Item]] = {}
     for m in members:
         files.setdefault(m.run.path.split("@")[0].rsplit("/", 1)[-1], []).append(m)
     proofs = []
     for file, group in sorted(files.items()):
-        why, got = _file_proof(file, group, fix, newest, fields, moves, told, run, swaps)
+        why, got = _file_proof(file, group, fix, newest, words, told, run)
         if why:
             return why, ""
         proofs.append(got)
@@ -234,8 +251,8 @@ def _green_problem(fix: str, touched: set[str], members: list[Item], fields: dic
 
 def fix_problem(text: str, members: list[Item], run: Runner) -> tuple[str, str, str]:
     """`rooted` 的證明 → `(拒絕原因, 修復提交全 SHA, 測試證據)`。"""
-    head, fields, moves, swaps = _fields(text)
-    hit = _SHA.search(head)
+    words = said(text)
+    hit = _SHA.search(words.head)
     if not hit:
         return "rooted 須指出 main 上的修復提交（--proof 含提交 SHA）", "", ""
     body = gh_read(["gh", "api", f"{REPO}/commits/{hit.group(0)}"], run)
@@ -252,5 +269,5 @@ def fix_problem(text: str, members: list[Item], run: Runner) -> tuple[str, str, 
     touched = {str(f.get("filename")) for f in body.get("files") or [] if isinstance(f, dict)}
     if not any(proof.relevant(touched, m.evidence.log_tail) for m in members):
         return (f"docs-only：{sha[:12]} 是空提交或只改了文件，不會是這個紅的修復提交"), "", ""
-    why, got = _green_problem(sha, touched, members, fields, moves, swaps, run)
+    why, got = _green_problem(sha, touched, members, words, run)
     return why, sha, got

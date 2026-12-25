@@ -208,6 +208,13 @@ class TestStore(unittest.TestCase):
         self.assertEqual([i.run.id for i in B.load(mine).items], [2])
         self.assertTrue(B.save(board([item(3)]), mine))
 
+    def test_an_empty_board_file_is_broken_not_absent(self):
+        """空檔當成「沒有看板」會整份重建，歷史全丟。"""
+        gh = FakeGitHub()
+        plant(gh, {"board.json": b""})
+        with self.assertRaises(ReadError):
+            B.load(gh)
+
     def test_two_first_writers_only_one_wins(self):
         gh = FakeGitHub()
         a, b = (lambda x: gh(x)), (lambda x: gh(x))

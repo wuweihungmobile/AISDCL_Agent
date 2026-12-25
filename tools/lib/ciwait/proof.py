@@ -406,10 +406,12 @@ def _split_out(step: str, want: Want, red: list[dict], jobs: list[dict]) -> bool
 
 
 def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
-              moves: dict[str, str] | None = None, judged: bool = False) -> Proof:
+              moves: dict[str, str] | None = None, judged: bool = False,
+              named: frozenset[str] = frozenset()) -> Proof:
     """這支 run（`jobs`＝它的全部 job）證不證明得了 `want`：紅掉的 job 全綠，原失敗測試逐支列名通
     過；沒有測試名的，紅掉的步驟要成功，並回 `word` 空字串（提交有沒有關係由呼叫端看 `related`）。
-    `moves`＝`CI-Fix` 宣告的改名（job 或步驟）。`judged`＝有人下判定：修好後測試變少不擋。"""
+    `moves`＝`CI-Fix` 宣告的改名（job 或步驟）。`judged`＝有人下判定：修好後測試變少不擋；`named`＝
+    他指名的步驟。"""
     good, moves = [j for j in jobs if j.get("conclusion") == "success"], moves or {}
     if not want.jobs:
         whole = good and all(j.get("conclusion") in FINE for j in jobs)
@@ -442,8 +444,8 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
     done = {str(s.get("name")) for j in good if shard_family(str(j.get("name"))) in groups
             for s in j.get("steps") or [] if s.get("conclusion") == "success"}
     steps, odd = _renamed(want.steps, moves, done, fake)
-    # 搬家要有人說（`CI-Fix` 宣告的新名，或下判定的人指明步驟）：不相干的新 job 也可能有同名步驟
-    said = steps if judged else set(moves.values())
+    # 搬家要有人逐個說（宣告的新名，或下判定的人指名的步驟）：不相干的新 job 也可能有同名步驟
+    said = {*named, *moves.values()}
     if missing := sorted(s for s in steps - done
                          if s not in said or not _split_out(s, want, red, jobs)):
         lost = "、".join(missing)

@@ -62,7 +62,7 @@ _REPO_API = "repos/{owner}/{repo}/git"
 #: PR 完成而觸發，而 REST 的 run 物件一律回本 repo 的 `head_repository`，取不到來源就不可信。
 TRUSTED_EVENTS = ("push", "schedule", "workflow_dispatch")
 #: runner → 它最近一次讀到（或寫出）的 `(看板提交, 看板檔名)`；None＝還沒有分支／沒有看板檔。
-_BASE: dict[Runner, tuple[str | None, str | None, str]] = {}
+_BASE: dict[Runner, tuple[str | None, str | None, str | None]] = {}
 
 
 # ---------------------------------------------------------------- 序列化
@@ -200,7 +200,7 @@ def _entry(head: str, run: Runner) -> tuple[str, str] | None:
 def load(run: Runner) -> Board | None:
     head = _head(run)
     found = None if head is None else _entry(head, run)
-    board, text = None, ""
+    text = None
     if found:
         try:
             blob = gh_read(["gh", "api", f"{_REPO_API}/blobs/{found[1]}"], run)
@@ -208,17 +208,17 @@ def load(run: Runner) -> Board | None:
             if found[0] == FILE:
                 data = gzip.decompress(data)
             text = data.decode("utf-8")
-            board = from_json(text)
         except (KeyError, TypeError, ValueError, OSError, EOFError, zlib.error) as exc:
             raise ReadError(f"看板物件缺欄位或解不開：{exc}") from exc
     _BASE[run] = (head, found and found[0], text)
-    return board
+    return seen(run)
 
 
 def seen(run: Runner) -> Board | None:
-    """這個寫入者上次讀到或存成的看板（重新解析一份，不受呼叫端就地改動影響）；沒有回 None。"""
-    text = _BASE[run][2] if run in _BASE else ""
-    return from_json(text) if text else None
+    """這個寫入者上次讀到或存成的看板（重新解析一份，不受呼叫端就地改動影響）；分支上沒有檔回 None，
+    空檔、壞檔 raise `ReadError`。"""
+    got = _BASE.get(run)
+    return None if got is None or got[2] is None else from_json(got[2])
 
 
 def _payload(text: str, name: str) -> dict:
@@ -238,9 +238,8 @@ def save(board: Board, run: Runner) -> bool:
         current = found and found[0]
     # 看板內容只放一個檔；壓縮格式時舊檔名放墓碑
     name = PLAIN if current == PLAIN and os.environ.get("GITHUB_ACTIONS") != "true" else FILE
-    text = to_json(board)
     try:
-        blob = _send("POST", "blobs", _payload(text, name), run)
+        blob = _send("POST", "blobs", _payload(text := to_json(board), name), run)
         entries = [(name, blob["sha"])]
         if name == FILE:
             stone = _send("POST", "blobs", _payload(TOMBSTONE, PLAIN), run)

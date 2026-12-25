@@ -766,6 +766,18 @@ class TestRenames(WithCandidate):
                       "--proof", f"{C} step=tests")
         self.assertEqual(rc, 0, out)
 
+    def test_only_the_steps_the_judge_names_may_have_moved(self):
+        """獨立 QA s50：兩個步驟都不在原 job 了，只指名一個，另一個的同名步驟不能跟著算。"""
+        before = [("one", "failure", "compile"), ("two", "failure", "link")]
+        after = [("one", "success", "x"), ("two", "success", "x"),
+                 ("別的 job", "success", "compile"), ("另一個 job", "success", "link")]
+        for named, want in (("step=compile", 1), ("step=compile step=link", 0)):
+            hub = self.renamed(after, before=before, log="ok\n",
+                               said="boom\n##[error]Process completed with exit code 1.\n")
+            rc, out = cli(hub, at(3.1), "--board-verdict", str(items(hub)[1].evidence.issue),
+                          "rooted", "--proof", f"{C} {named}")
+            self.assertEqual(rc, want, (named, out))
+
     def test_a_split_out_step_needs_every_new_job_green_on_the_same_platform(self):
         smoke, one, two = self.SPLIT
         for why, after, before in (
@@ -805,7 +817,8 @@ class TestRenames(WithCandidate):
                            (f"{swap} test={now} => {now}", "不是這群"),
                            (f"{swap} step={now} => x", "不在修復提交"),
                            (f"{swap} test={NAME}", "不能混用"),
-                           (f"test=test_z.T.a => {NAME}", "不是這群")):
+                           (f"test=test_z.T.a => {NAME}", "不是這群"),
+                           (f"test={NAME}", "不是替代測試")):
             rc, out = cli(hub, at(3.1), "--board-verdict", number, "rooted", "--proof",
                           f"{C} {more}")
             self.assertEqual((rc, word in out), (1, True), (more, out))
@@ -1250,6 +1263,14 @@ class TestAFileThatWouldNotLoad(Printed):
         rc, out = cli(hub, at(3), "--board-verdict", str(items(hub)[1].evidence.issue), "rooted",
                       "--proof", f"{C} test=tests/test_b.py::test_old => {renamed}")
         self.assertEqual((rc, "tests/test_a.py" in out), (1, True), out)
+
+    def test_naming_the_red_test_itself_is_not_a_replacement(self):
+        """獨立 QA s50：把原紅名寫進 `test=`，比對基準就換成修復提交，加了 --ignore 也收。"""
+        changed = FLOW.replace("tests -q", "tests -q --ignore=tests/test_a.py")
+        hub = self.world(green_flow=changed)
+        rc, out = cli(hub, at(3), "--board-verdict", str(items(hub)[1].evidence.issue), "rooted",
+                      "--proof", f"{C} test=tests/test_a.py")
+        self.assertEqual((rc, "不是替代測試" in out), (1, True), out)
 
     def test_the_step_must_succeed_on_the_same_platform(self):
         for shape in ([("unit", "success", "lint")],
@@ -1897,7 +1918,7 @@ class TestCornersOfTheWayOut(unittest.TestCase):
                 mock.patch.object(proof, "_read", side_effect=listing), \
                 mock.patch.object(rooted.testnames, "fewer", return_value={}):
             why, got = rooted._file_proof(  # noqa: SLF001
-                "root-infra-ci.yml", [item_], "c" * 40, item_.run.created_at, {}, {},
+                "root-infra-ci.yml", [item_], "c" * 40, item_.run.created_at, rooted.said(""),
                 ([green], named), None)
         self.assertEqual((why, got), ("", "run:7/tests:1"))
         self.assertEqual(read, [[1, 2]])
