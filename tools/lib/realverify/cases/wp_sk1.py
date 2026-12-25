@@ -17,7 +17,15 @@ from .sessionctl_park import (
     seed_session,
     write_quota,
 )
-from .wp_soak import SENTINEL_INTERVAL_S, real_log_events, soak_cleanup, touch_alive
+from .wp_soak import (
+    LEASE_SEGMENT_MIN,
+    SENTINEL_INTERVAL_S,
+    LeaseKeeper,
+    real_log_events,
+    refusals,
+    soak_cleanup,
+    touch_alive,
+)
 
 KIND = "soak"
 # 延後性質（OI-20261209-011）：只看自己沙盒的 sid／逐字稿／哨兵事件、不起 claude、不呼叫 API。
@@ -32,7 +40,8 @@ SECS = 21_600
 WALL_SECONDS = SECS + 30 * 60
 
 
-@case("RV-SK1", "workprogress", refs=("E2E-WP-57", "REQ-WP-87", "§11.1"), sched=True, long=True, sched_scope="section")
+@case("RV-SK1", "workprogress", refs=("E2E-WP-57", "REQ-WP-87", "§11.1"), sched=True, long=True, sched_scope="section",
+      lease_minutes=LEASE_SEGMENT_MIN)
 def rv_sk1(ctx: CaseContext) -> None:
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
@@ -42,6 +51,8 @@ def rv_sk1(ctx: CaseContext) -> None:
         tp = seed_session(ctx, sb)
         with ctx.sched_section():  # 只有武裝（建排程）與回讀在鎖內
             arm(ctx, sb, tp)
+            lease = LeaseKeeper(sb)
+            lease.renew()  # 哨兵每 900 秒重排一次，租約要活得比下一次觸發久
             t = get_task(task_name(sb))
         ctx.check(t is not None and bool(t["next_run_time"]), f"哨兵排程不在或無 NextRunTime：{t}")
         t0 = time.monotonic()
@@ -49,6 +60,7 @@ def rv_sk1(ctx: CaseContext) -> None:
         n_records0 = len(tp.read_text(encoding="utf-8").splitlines())
         while time.monotonic() - t0 < secs:
             time.sleep(60)
+            lease.renew()
             if claude_procs(sb.sid):
                 spawned += [p["pid"] for p in claude_procs(sb.sid)]
             if time.monotonic() - last_alive >= 3600:
@@ -56,6 +68,7 @@ def rv_sk1(ctx: CaseContext) -> None:
                 last_alive = time.monotonic()
         wall = time.monotonic() - t0
         evs = real_log_events(sb.sid)
+        ctx.check(not refusals(sb), f"哨兵副作用被隔離層拒絕（鏈斷過）：{refusals(sb)[:3]}")
         woken = [e for e in evs if e.get("event") == "sentinel_woken"]
         need = int(secs / SENTINEL_INTERVAL_S) - 1
         ctx.check(len(woken) >= need, f"巡邏 tick 數 {len(woken)} < {need}（6h÷{SENTINEL_INTERVAL_S}s−1）；事件={sorted({e.get('event') for e in evs})}")  # noqa: E501

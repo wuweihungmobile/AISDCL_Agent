@@ -18,12 +18,22 @@ from .sessionctl_park import (
     seed_session,
     write_quota,
 )
-from .wp_soak import SENTINEL_INTERVAL_S, real_log_events, soak_cleanup
+from .wp_soak import (
+    LEASE_SEGMENT_MIN,
+    SENTINEL_INTERVAL_S,
+    LeaseKeeper,
+    inject_standin_claude,
+    real_log_events,
+    refusals,
+    soak_cleanup,
+    standin_resumes,
+    touch_alive,
+)
 
 KIND = "soak"
-# 延後性質（OI-20261209-011）：只碰自己沙盒（互動視窗不影響斷言）；但 4 次真 `claude -p -r --model haiku` 續跑花 token。
+# 延後性質（OI-20261209-011）：只碰自己沙盒（互動視窗不影響斷言）；續跑打沙盒替身，不花 token。
 NEEDS_QUIET_WINDOW = False
-SPENDS_CLAUDE_TOKENS = True
+SPENDS_CLAUDE_TOKENS = False
 MIN_WALL_SECONDS = 86_400
 DESIGNED_WAIT_SECONDS = 86_400
 SECS = 86_400
@@ -32,57 +42,61 @@ SECS = 86_400
 WALL_SECONDS = SECS + 60 * 60
 
 
-@case("RV-SK2", "workprogress", refs=("E2E-WP-58", "REQ-WP-88", "§11.8"), sched=True, long=True, sched_scope="section")
+@case("RV-SK2", "workprogress", refs=("E2E-WP-58", "REQ-WP-88", "§11.8"), sched=True, long=True, sched_scope="section",
+      lease_minutes=LEASE_SEGMENT_MIN)
 def rv_sk2(ctx: CaseContext) -> None:
     """每約 5 小時注入一筆真格式撞線記錄（reset＝now＋3～4 分），真哨兵＋真 schtasks 在 reset 後以
-    `claude -p -r --model haiku` 續跑；4 次續跑都在原逐字稿寫出新的 assistant 記錄，且每次距 reset ≤ 一個巡邏間隔。"""  # noqa: E501
+    `claude -p -r` 續跑沙盒替身（真 claude 不得被沙盒目標呼叫，D-18）；4 次續跑都打到原 session
+    並在原逐字稿寫出新行，且每次距 reset ≤ 一個巡邏間隔；租約分段續。"""
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
-    # WHY：排程器叫起的 tick 吃的是機器環境，不是本案例的子行程環境（`AUTOSDD_MODEL_*` 傳不過去）；沙盒副本的
-    # `quota_env_layers` 以自己的根讀 `.env`，所以把模型角色寫進沙盒 `.env`，續跑與付費探針才確定是 haiku
-    # （否則 4 次真續跑落在使用者預設模型）。`.env` 排除出 git，免得動到沙盒工作樹乾淨判準。
-    (sb.root / ".env").write_text("AUTOSDD_MODEL_HELMSMAN=haiku\nAUTOSDD_MODEL_SUBAGENT=haiku\nAUTOSDD_MODEL_DOWNGRADE=haiku\n", encoding="utf-8", newline="\n")
-    with (sb.root / ".git" / "info" / "exclude").open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write("\n.env\n")
     write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
     secs, cycles = SECS, 4
     with soak_cleanup(ctx, sb):  # 收尾（撤排程）才持鎖；25 小時等待不持鎖
         tp = seed_session(ctx, sb)
+        inject_standin_claude(ctx, sb, tp)
         with ctx.sched_section():  # 只有武裝（建排程）在鎖內
             arm(ctx, sb, tp)
+        lease = LeaseKeeper(sb)
+        lease.renew()
         t0 = time.monotonic()
         gaps, resumed_after = [], []
         for i in range(cycles):
             due = t0 + i * (secs / cycles)
             while time.monotonic() < due:
                 time.sleep(30)
+                lease.renew()
             reset = reset_in(3)
             n0 = len(tp.read_text(encoding="utf-8").splitlines())
             append_limit_event(tp, datetime.now().astimezone(), limit_text(reset))
 
-            def new_assistant() -> datetime | None:
+            def standin_line() -> datetime | None:
                 for ln in tp.read_text(encoding="utf-8", errors="replace").splitlines()[n0:]:
                     try:
                         d = json.loads(ln)
                     except ValueError:
                         continue
-                    m = d.get("message") if isinstance(d, dict) else None
-                    if d.get("type") == "assistant" and isinstance(m, dict) and m.get("model") != "<synthetic>":
-                        return datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00"))
+                    if isinstance(d, dict) and d.get("type") == "fakeclaude":
+                        return datetime.fromisoformat(d["at"].replace("Z", "+00:00"))
                 return None
 
             deadline = time.monotonic() + (3 + 25) * 60
             got = None
             while time.monotonic() < deadline and got is None:
                 time.sleep(20)
-                got = new_assistant()
-            ctx.check(got is not None, f"第 {i + 1} 次 reset 後 {28} 分內逐字稿沒有續跑寫出的新 assistant 記錄（哨兵沒續跑？）；事件={sorted({e.get('event') for e in real_log_events(sb.sid)})}")  # noqa: E501
+                lease.renew()
+                got = standin_line()
+            ctx.check(got is not None, f"第 {i + 1} 次 reset 後 {28} 分內逐字稿沒有續跑寫出的新行（哨兵沒續跑？）；事件={sorted({e.get('event') for e in real_log_events(sb.sid)})}；隔離拒絕={refusals(sb)[:3]}")  # noqa: E501
             gap = (got - reset.astimezone()).total_seconds()
             ctx.check(gap <= SENTINEL_INTERVAL_S, f"第 {i + 1} 次續跑距 reset {gap:.0f}s > 一個巡邏間隔 {SENTINEL_INTERVAL_S}s")
             gaps.append(gap)
             resumed_after.append(got.isoformat(timespec="seconds"))
+            ctx.check(len(standin_resumes(sb)) > i, f"第 {i + 1} 次：替身沒收到帶 -r {sb.sid} 的續跑呼叫")
+            touch_alive(tp)  # 替身寫的行不算對話記錄：補一筆合成回覆，哨兵才把它當續上的 session
         while time.monotonic() - t0 < secs:
             time.sleep(30)
-        ev(ctx, "resumes_written", f"{len(gaps)} 次續跑皆寫出新 assistant 記錄：{resumed_after}")
+            lease.renew()
+        ctx.check(not refusals(sb), f"哨兵副作用被隔離層拒絕（鏈斷過）：{refusals(sb)[:3]}")
+        ev(ctx, "resumes_written", f"{len(gaps)} 次續跑皆打到原 session 並寫出新行（沙盒替身）：{resumed_after}")
         ev(ctx, "gap_within_interval", f"各次距 reset 秒數={[round(g) for g in gaps]}（≤{SENTINEL_INTERVAL_S}）")
         ev(ctx, "waits_seconds", f"{time.monotonic() - t0:.0f}")

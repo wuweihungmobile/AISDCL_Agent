@@ -23,9 +23,11 @@ sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
 
 from lib import rv_coverage_ledger as cl  # noqa: E402
+from lib import sandbox_scope  # noqa: E402
 from lib.realverify.cases import sessionctl_watch as watch  # noqa: E402
 from lib.realverify.cases import wp_e2e_drive as drive_cases  # noqa: E402
 from lib.realverify.cases import wp_e2e_helm as helm  # noqa: E402
+from lib.realverify.cases import wp_soak  # noqa: E402
 from lib.realverify.cases.wp_oir import GOOD, LEDGER_REL, seed_docs  # noqa: E402
 
 _REDIRECTS = ("AUTOSDD_TRACE_DIR", "AUTOSDD_QUOTA_CACHE_DIR", "AUTOSDD_HANDOFF_DIR",
@@ -232,6 +234,58 @@ class RealHistoryCensusCarrierTest(_Base):
                if ("waste_census" in line or "census)," in line)
                and ("env=sb.env(" in line or "env=_env(sb" in line)]
         self.assertEqual(bad, [])
+
+
+class SoakCarrierTest(_Base):
+    """受測模組：`tools/lib/realverify/cases/wp_soak.py`（分段續租與替身注入；假時鐘，不起排程）。
+
+    WHY（OI-20261120-004／-005）：30 分租約撐不過哨兵 900 秒一次的重排；OS 起的 tick 落到真 claude。
+    """
+
+    def _six_hours(self, keeper_factory) -> list[str]:
+        """假時鐘走 6 小時：每 60 秒一圈、每 900 秒一次重排登記；回被拒的原因。"""
+        home = self.root / "home"
+        home.mkdir()
+        base = datetime.now().astimezone()
+        clock = [0]
+        now = lambda: base + timedelta(seconds=clock[0])  # noqa: E731
+        sandbox_scope.write_identity(home, run_id="t", sid="s", owner_pid=os.getpid(), now=base)
+        sandbox_scope.grant(home, until=base + timedelta(minutes=30), now=base)  # 武裝時的預設
+        keeper = keeper_factory(SimpleNamespace(home=home), lambda: clock[0], now)
+        refused = []
+        for clock[0] in range(0, 21_600 + 1, 60):
+            keeper.renew()
+            if clock[0] % 900 == 0:
+                verdict = sandbox_scope.register_verdict(
+                    cwd=home, fire_at=now() + timedelta(seconds=900), now=now())
+                if not verdict.allow:
+                    refused.append(verdict.reason)
+        return refused
+
+    def test_segmented_renewal_keeps_every_reschedule_allowed_for_six_hours(self):
+        self.assertEqual(self._six_hours(
+            lambda sb, clock, now: wp_soak.LeaseKeeper(sb, clock=clock, now=now)), [])
+
+    def test_without_renewal_the_patrol_is_refused(self):
+        refused = self._six_hours(lambda *_a: SimpleNamespace(renew=lambda: None))
+        self.assertIn("lease_shorter_than_fire", refused)
+
+    def test_standin_replaces_the_default_claude_of_the_sandbox_planner(self):
+        root = self.root / "sbx"
+        (root / "tools").mkdir(parents=True)
+        planner = root / "tools" / "session_resume_planner.py"
+        planner.write_bytes((_TOOLS / "session_resume_planner.py").read_bytes())
+        for args in (["init", "-q"], ["config", "user.email", "rv@example.invalid"],
+                     ["config", "user.name", "rv"]):
+            subprocess.run(["git", *args], cwd=root, check=True,  # noqa: S603,S607
+                           capture_output=True)
+        exe = root / "bin" / "claude.exe"
+        ctx = _Ctx(SimpleNamespace(root=root, home=root))
+        ctx.fake_claude = lambda sb, **kw: exe
+        wp_soak.inject_standin_claude(ctx, ctx.sb, self.root / "t.jsonl")
+        self.assertIn(f'dest="probe_command", default={str(exe)!r},',
+                      planner.read_text(encoding="utf-8"))
+        self.assertTrue(sandbox_scope.exe_in_home(exe, root))
 
 
 if __name__ == "__main__":

@@ -8,17 +8,83 @@ from __future__ import annotations
 import contextlib
 import glob
 import json
+import subprocess
 import tempfile
-from collections.abc import Iterator
-from datetime import datetime
+import time
+from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib import sandbox_scope
+
+from .. import fakeclaude
 from ..sandbox import Sandbox
 from . import CaseContext
 from .sentinel import append_limit_event
 from .sessionctl_park import park_cleanup
 
 SENTINEL_INTERVAL_S = 900  # session_resume_planner.SENTINEL_INTERVAL_SECONDS（schedule_backend 以它登記重複間隔）
+# soak 分段續租：每段租約 LEASE_SEGMENT_MIN 分、每 LEASE_RENEW_S 秒續一次（單段遠低於 LEASE_CAP，不放寬上限）。
+LEASE_SEGMENT_MIN = 60
+LEASE_RENEW_S = 600
+
+
+class LeaseKeeper:
+    """soak 期間分段續租沙盒租約。
+
+    WHY（OI-20261120-004／-005，2026-12-10 實跡）：預設 30 分租約比哨兵 900 秒一次的重排活得短，
+    第 3 次重排起被 L1 以 `lease_shorter_than_fire` 拒絕登記，6 小時裡沒有哨兵。案例行程死掉時
+    租約最晚一段後失效（主人存活另有判準），不留長命授權。`clock`／`now` 可注入假時鐘。"""
+
+    def __init__(self, sb: Sandbox, *, clock: Callable[[], float] = time.monotonic,
+                 now: Callable[[], datetime] = lambda: datetime.now().astimezone()) -> None:
+        self.sb, self.clock, self.now, self.last = sb, clock, now, None
+
+    def renew(self) -> None:
+        """首次呼叫即續；之後距上次滿 `LEASE_RENEW_S` 才續。放在長等待迴圈裡每圈呼叫。"""
+        if self.last is not None and self.clock() - self.last < LEASE_RENEW_S:
+            return
+        at = self.now()
+        sandbox_scope.grant(self.sb.home, until=at + timedelta(minutes=LEASE_SEGMENT_MIN), now=at,
+                            max_minutes=LEASE_SEGMENT_MIN)
+        self.last = self.clock()
+
+
+def inject_standin_claude(ctx: CaseContext, sb: Sandbox, tp: Path) -> Path:
+    """把沙盒工具副本的 `--claude` 預設改指沙盒替身，回替身路徑（在 `install_tools` 之後呼叫）。
+
+    WHY（OI-20261120-005，2026-12-16 實跡）：OS 排程器起的哨兵 tick 不帶 `--claude`，落到 PATH 上的
+    真 `claude`，被隔離層以 `sandbox_real_exe` 拒絕後哨兵自拆。改的是沙盒副本、不動產品碼；替身
+    `resume_ok`：`-r` 續跑往原逐字稿寫一行、探針（不帶 `-r`）rc 0。"""
+    exe = ctx.fake_claude(sb, mode="resume_ok", rc=0, sleep=5, projdir=tp.parent)
+    planner = sb.root / "tools" / "session_resume_planner.py"
+    text = planner.read_text(encoding="utf-8")
+    needle = 'dest="probe_command", default="claude",'
+    ctx.check(text.count(needle) == 1, f"沙盒 planner 找不到唯一的 {needle!r}（產品改了寫法？）")
+    planner.write_bytes(text.replace(needle, f'dest="probe_command", default={str(exe)!r},')
+                        .encode("utf-8"))
+    for args in (["add", "-A"], ["commit", "-q", "-m", "rv sandbox stand-in claude"]):
+        subprocess.run(["git", *args], cwd=str(sb.root), check=True, capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return exe
+
+
+def standin_resumes(sb: Sandbox) -> list[list[str]]:
+    """替身收到的續跑呼叫（帶 `-r <沙盒 sid>` 且非 fork）的 argv 清單。"""
+    calls = [c.get("argv") or [] for c in fakeclaude.calls(sb.home)]
+    return [a for a in calls if fakeclaude.shape_of(a) == ("resume", sb.sid)]
+
+
+def refusals(sb: Sandbox) -> list[dict]:
+    """沙盒痕跡裡被隔離層拒絕的副作用（`sideeffect_refused`）；soak 期間任一筆＝哨兵鏈斷過。"""
+    path = sb.home / "traces" / "autosdd_session_switch.jsonl"
+    if not path.is_file():
+        return []
+    out = []
+    for ln in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if '"sideeffect_refused"' in ln:
+            out.append(json.loads(ln))
+    return out
 
 
 @contextlib.contextmanager
