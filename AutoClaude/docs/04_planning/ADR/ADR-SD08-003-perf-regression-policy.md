@@ -7,7 +7,7 @@
 | 對應 PM 拍板 | SD_08 PM #6（雙軌：CI nightly + perf machine 季度校準）|
 | 提案人 | SD（實作可行性主導）|
 | 核准日期 | 2026-05-18（SD_08 W0 T0-ADR3）|
-| 修訂歷史 | v1.0（2026-05-18，初版）；v1.1（2026-05-21，SD_09 W0 二次/三次 audit S-2 結構性問題 → samples=7 統計噪音必然，升 baseline samples ≥ 20）；v1.3（2026-12-24，OI-20261224-011：CI 阻塞判準改為同機 A/B → §2.8；跨環境未判定不再回 rc=0）；v1.2（2026-09-14，DEF-200-298：baseline 全數由 Windows 本機 nightly 鎖定卻與 ubuntu CI runner 比對，15% 相對門檻在 ~ms 場景對 runner 抖動零鑑別力 → 新增 §2.7 環境 provenance + advisory 分流；同日四方審查 T1 blocking 修復：advisory 分流訂正為「等級照算＋通知強度依等級分流」（原誤把 level 蓋成 advisory 字面、annotation 一律 `::warning::`）；`perf_environment()` CI 判準收窄為只認 `GITHUB_ACTIONS`；DEF-200-300 衛生修補（`.perf_baseline.toml` 寫出強制 LF）同批完成）|
+| 修訂歷史 | v1.4（2026-12-26，OI-20261225-008：本機夜間成敗改由同機 A/B 閘決定 → §2.10）；v1.0（2026-05-18，初版）；v1.1（2026-05-21，SD_09 W0 二次/三次 audit S-2 結構性問題 → samples=7 統計噪音必然，升 baseline samples ≥ 20）；v1.3（2026-12-24，OI-20261224-011：CI 阻塞判準改為同機 A/B → §2.8；跨環境未判定不再回 rc=0）；v1.2（2026-09-14，DEF-200-298：baseline 全數由 Windows 本機 nightly 鎖定卻與 ubuntu CI runner 比對，15% 相對門檻在 ~ms 場景對 runner 抖動零鑑別力 → 新增 §2.7 環境 provenance + advisory 分流；同日四方審查 T1 blocking 修復：advisory 分流訂正為「等級照算＋通知強度依等級分流」（原誤把 level 蓋成 advisory 字面、annotation 一律 `::warning::`）；`perf_environment()` CI 判準收窄為只認 `GITHUB_ACTIONS`；DEF-200-300 衛生修補（`.perf_baseline.toml` 寫出強制 LF）同批完成）|
 
 ---
 
@@ -224,6 +224,32 @@ A/A 單組比值的最大值：安靜 1.079、爭用 1.130（擋線 1.15）。
 一直量不到等於沒有守門：nightly 帶 `--streak-file .perf_unmeasured_streak.json`，同一場景連續 3 晚
 都是「無法比較」（滿載或跨環境；同一天重跑只算一晚）⇒ 第 3 晚起 rc=1 並印「守門已連續 N 晚量不到」，
 量到一次就歸零。解法是找閒置時段重量，或依該環境重建基線。
+
+### 2.10 本機夜間（v1.4 / OI-20261225-008）
+
+**WHY**：Windows 本機夜間（`tools/run_local_nightly.ps1` Stage 3，22:30）原本拿 p95 毫秒數比
+`.perf_baseline.toml` 的舊值。`decide_correction` 是 2 ms 量級、只取 20 個樣本，同一提交
+`98510d3a` 連三晚量到 3.5／2.4／3.4 ms，常常假紅。
+
+**做法**：同 §2.8 的閘，加旗標 `--local-state .perf_ab_local_base.json`（不進版控，每台機器各記）。
+
+1. stage 成敗只看本閘：0 通過；1 退化、3 無法比較都紅。`perf_results.json` 缺檔照舊紅。
+2. pytest 採樣與 `perf_baseline_lock` 照跑（季度趨勢）。`perf_regression_check` 的絕對毫秒比對
+   只印不判（rc 寫進 log）——**§2.9 的「連續 3 晚量不到就 rc=1」在本機夜間因此也只印不擋**。
+3. 基準＝**上一次本機對打通過的提交**；只有 rc=0 才更新。沒通過的提交記在狀態檔的 `red`
+   清單，之後不會從歷史紀錄被撿回來當基準。
+4. 狀態檔缺席／壞掉／指到不存在或非 HEAD 祖先的提交：改取 `.perf_history.jsonl` 最近一筆
+   「非 HEAD、是 HEAD 祖先、不在 `red`」的提交，並印明原因。連一筆都沒有＝印明「第一次」、
+   記下 HEAD 當下次基準並通過；有祖先提交但全在 `red`＝rc 3。
+5. 解套與 §2.8 相同：`AutoClaude/.perf_accept.toml` 登記。
+6. 上次通過後受量路徑沒變＝「未量測」並通過。量的是**已提交的 HEAD**，不含工作樹未提交的改動
+   （舊的絕對值比對量的是工作樹）。
+
+**邊界**：緩慢累積（每晚 < 15%）擋不到，與 §2.8 相同。§2.8 的門檻與偵測率是 Linux 容器量的，
+不是 Windows 本機的量測。狀態檔遺失或壞掉時 `red` 清單一併遺失，且本節上線前的歷史紀錄
+沒有經過任何閘——兩者都只影響「沒有狀態檔」的那一次選基準。
+
+**macOS**：`run_local_nightly.sh` 沒有效能階段，維持現狀。
 
 ## 3. CI Job 草稿（W5 落地；歷史紀錄，現行接線見 §2.8）
 

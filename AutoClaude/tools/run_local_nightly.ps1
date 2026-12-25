@@ -9,7 +9,7 @@
                                             內另跑 <monorepo>/tools/run_root_unittests.py
   - mutation-test (Docker / Linux mutmut) — 觀察期 #1（Docker 解 Windows 限制）
   - pg-e2e-nightly + AC4 collector        — 觀察期 #2（R9 含 PG contract；R10 recall rc [ref]）
-  - perf-baseline-nightly                  — 補強信號
+  - perf-baseline-nightly                  — 補強信號；成敗看同機 A/B 閘（ADR-SD08-003 §2.10）
   - drift_log 被動掃描                     — 觀察期 #3
   - observability-snapshot                 — D-16 30 天取證
   - sdd-fsm-chaos                          — R10：Rule 9.9.4 本地補償（CI 停擺期間）
@@ -1536,6 +1536,9 @@ function Invoke-NightlyBackfillCommit {
 }
 
 # ----- Stage 3: perf-baseline-nightly -----
+# OI-20261225-008：本 stage 的成敗只由同機 A/B 閘（tools/perf_ab_gate.py --local-state）決定，
+# 判準與選基準都住 python（ADR-SD08-003 §2.10）。pytest 採樣與 perf_baseline_lock 照跑（季度
+# 趨勢）；perf_regression_check 的絕對毫秒比對只印不判（2ms 量級抖動，常假紅）。
 # SD_09 W2 audit P1-AUDIT-17 修復：紀律 #7 cache fresh
 # 跑前移除舊 perf_results.json 避免「舊 results + 當次 crash → 老資料騙過驗證」
 if (Test-Path 'perf_results.json') {
@@ -1569,7 +1572,7 @@ $rc3 = Invoke-Stage 'perf-baseline' {
     Log 'baseline 或 results 不存在；首次跑請手動 perf_baseline_lock' 'WARN'
   }
   # SD_09 W2-#1：samples=20 累積；連續 7 次達標自動 lock .perf_baseline.toml
-  # 紀律 #1：baseline_lock 是觀察期工具（不影響 stage rc）；保留 regression_check rc 作 stage rc
+  # 紀律 #1：baseline_lock 是觀察期工具（不影響 stage rc）
   if (Test-Path perf_results.json) {
     $shortSha = if ($sha) { $sha } else { 'unknown' }
     Invoke-Native {
@@ -1581,10 +1584,17 @@ $rc3 = Invoke-Stage 'perf-baseline' {
     }
     $baselineLockRcRef.Value = $LASTEXITCODE
     # SD_09 W2 D-10 雙印佐證：明確 log 兩個 rc 來源，避免 nightly summary 之 perf=0 與內部 BLOCK 信號矛盾
-    Log "[perf] regression_check_rc=$($regressionRcRef.Value), baseline_lock_rc=$($baselineLockRcRef.Value)" 'INFO'
-    # 紀律 #1：保留 regression_check 的真實 fail 信號，不被 lock rc 覆蓋
-    $global:LASTEXITCODE = $regressionRcRef.Value
+    Log "[perf] regression_check_rc=$($regressionRcRef.Value)（只印不判）, baseline_lock_rc=$($baselineLockRcRef.Value)" 'INFO'
   }
+  # 成敗：同機 A/B 閘。基準＝上次通過的提交，通過才更新（量的是已提交的 HEAD，不是工作樹）。
+  Invoke-Native {
+    & $script:PyExe tools/perf_ab_gate.py --local-state .perf_ab_local_base.json --report-dir perf_ab
+  }
+  $abGateRc = $LASTEXITCODE
+  # 閘只回 0／1／3；2 是 argparse 或找不到腳本，Invoke-Stage 會把 2 當 WARN，改記 1。
+  if ($abGateRc -eq 2) { $abGateRc = 1 }
+  Log "[perf] ab_gate_rc=$abGateRc（本 stage 成敗依此；報告 AutoClaude/perf_ab/perf_ab_report.md）" 'INFO'
+  $global:LASTEXITCODE = $abGateRc
 }
 
 Invoke-NightlyBackfillCommit

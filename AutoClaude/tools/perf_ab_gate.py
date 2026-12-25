@@ -26,7 +26,14 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO_ROOT / "tools" / "lib"))
-from perf_ab_base import BaseUnavailable, commit_sha, git, resolve_base  # noqa: E402
+from perf_ab_base import (  # noqa: E402
+    BaseUnavailable,
+    commit_sha,
+    git,
+    record_local_result,
+    resolve_base,
+    resolve_local_base,
+)
 from perf_ab_worker import SCENARIOS  # noqa: E402
 from platform_utils import (  # noqa: E402
     init_utf8_streams as _init_utf8_streams,  # type: ignore[import-not-found]
@@ -237,10 +244,24 @@ def unchanged(report_dir: Path, base: str, head: str) -> int:
     return RC_PASS
 
 
+def first_run(report_dir: Path, head: str, reason: str) -> int:
+    text = f"第一次，記下 HEAD `{head[:10]}` 當下次基準（{reason}）"
+    print(f"::notice title=Perf A/B::{text}")
+    write_outputs(report_dir, f"## Perf A/B 回歸閘：未量測\n\n{text}\n",
+                  {"status": "first_run", "head": head})
+    return RC_PASS
+
+
 def run_gate(repo: Path, args: argparse.Namespace, workdir: Path) -> int:
     try:
         head = commit_sha(repo, args.head)
-        base, how = resolve_base(repo, head, explicit=args.base, env=os.environ)
+        if args.local_state:
+            base, how = resolve_local_base(repo, head, args.local_state)
+            if base is None:
+                return first_run(args.report_dir, head, how)
+            print(f"[perf-ab-local] 基準 {base[:10]}（{how}）")
+        else:
+            base, how = resolve_base(repo, head, explicit=args.base, env=os.environ)
         if os.environ.get("GITHUB_EVENT_NAME") != "schedule" and not git(
             repo, "diff", "--name-only", base, head, "--", *MEASURED_PATHS
         ).stdout.strip():
@@ -283,7 +304,10 @@ def run_gate(repo: Path, args: argparse.Namespace, workdir: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     _init_utf8_streams()
     parser = argparse.ArgumentParser(description="同機 A/B 效能回歸閘（ADR-SD08-003 §2.8）")
-    parser.add_argument("--base", help="指定基準提交（預設依 CI 事件推定）")
+    chooser = parser.add_mutually_exclusive_group()
+    chooser.add_argument("--base", help="指定基準提交（預設依 CI 事件推定）")
+    chooser.add_argument("--local-state", type=Path,
+                         help="本機夜間：基準＝此檔記的上次通過提交，通過才更新（ADR §2.10）")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--repo", type=Path, default=REPO_ROOT)
     parser.add_argument("--report-dir", type=Path, default=Path("perf_ab"))
@@ -291,8 +315,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--samples", type=int, default=SAMPLES)
     args = parser.parse_args(argv)
+    if args.local_state:
+        try:  # 量測要幾分鐘，先釘住提交：期間 HEAD 移動不得讓「量的」與「記的」不同
+            args.head = commit_sha(args.repo, args.head)
+        except BaseUnavailable as exc:
+            return cannot_compare(args.report_dir, str(exc))
     with tempfile.TemporaryDirectory(prefix="perf_ab_sides_") as tmp:
-        return run_gate(args.repo, args, Path(tmp))
+        rc = run_gate(args.repo, args, Path(tmp))
+    if args.local_state:
+        record_local_result(args.local_state, args.head, passed=rc == RC_PASS,
+                            report=(args.report_dir / "perf_ab_report.json").resolve())
+    return rc
 
 
 if __name__ == "__main__":

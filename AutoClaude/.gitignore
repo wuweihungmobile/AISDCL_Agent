@@ -108,3 +108,6 @@ scripts/example_workspace/docs/*
 !scripts/example_workspace/docs/sdd_auth_spec.md
 # perf_ab_gate.py 報告目錄（CI 與本機試跑產物）
 perf_ab/
+# 本機夜間 A/B 閘的基準狀態檔（ADR-SD08-003 §2.10；每台機器各自記）
+.perf_ab_local_base.json
+.perf_ab_local_base.json.tmp
