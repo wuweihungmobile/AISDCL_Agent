@@ -187,14 +187,17 @@ def platform_tags(case: unittest.TestCase) -> set[str]:
 
 def predict(ledger_ids: set[str], tagged: Mapping[str, set[str]], profile_platform: str,
             exempt: Iterable[str]) -> tuple[int, list[str], list[str]]:
-    """純函式：回 `(估計略過數, 落款缺的新 id, 落款有但樹上已沒有的 id)`。
+    """純函式：回 `(估計略過數, 落款缺的新 id, 落款有但這個平台已不會略過的 id)`。
 
-    `tagged`＝現在樹上每支測試的 id → 平台標籤（沒有標籤的也在表上，值為空集合）。"""
+    `tagged`＝現在樹上每支測試的 id → 略過標籤（沒有標籤的也在表上，值為空集合）。已不會略過
+    ＝樹上沒這支，或它還在卻不帶這個平台的標籤；帶缺工具之類非平台標籤的不算（那由實跑決定）。"""
     skips = set(SKIPPED_TAGS[profile_platform])
     now = {i for i, tags in tagged.items() if tags & skips}
     exempt = set(exempt)
     new = sorted(now - ledger_ids - exempt)
-    gone = sorted(ledger_ids - set(tagged) - exempt)
+    gone = sorted(
+        i for i in ledger_ids - exempt
+        if i not in tagged or not (tagged[i] & skips or tagged[i] - set(_PLATFORM_TAGS)))
     return len(ledger_ids) + len(new) - len(gone), new, gone
 
 

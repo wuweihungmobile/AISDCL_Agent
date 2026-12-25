@@ -2579,7 +2579,7 @@ class SkipPlatformEstimateTest(unittest.TestCase):
             self.assertEqual(estimate.platform_tags(getattr(sample, name)("test_x")), set(), name)
 
     def test_predict_counts_per_platform(self) -> None:
-        tagged = {"m.C.win": {self.WIN}, "m.C.mac": {self.MAC}, "m.C.old": set(),
+        tagged = {"m.C.win": {self.WIN}, "m.C.mac": {self.MAC}, "m.C.old": {"[TOOL-ABSENCE]"},
                   "m.C.both": set()}
         ledger = {"m.C.old", "m.C.deleted", "m.C.exempt_gone"}
         exempt = ["m.C.exempt_gone"]
@@ -2587,6 +2587,14 @@ class SkipPlatformEstimateTest(unittest.TestCase):
                          (4, ["m.C.mac", "m.C.win"], ["m.C.deleted"]))
         self.assertEqual(estimate.predict(ledger, tagged, "darwin", exempt),
                          (3, ["m.C.win"], ["m.C.deleted"]))
+
+    def test_a_ledger_id_that_lost_its_platform_skip_is_listed(self) -> None:
+        """落款內的測試拿掉平台略過（到處都跑），GitHub 的集合比對會紅；缺工具那種不算。"""
+        tagged = {"m.C.now_runs": set(), "m.C.mac_only": {self.MAC}, "m.C.tool": {"[TOOL-ABSENCE]"}}
+        self.assertEqual(estimate.predict(set(tagged), tagged, "linux", []),
+                         (2, [], ["m.C.now_runs"]))
+        self.assertEqual(estimate.predict(set(tagged), tagged, "darwin", []),
+                         (1, [], ["m.C.mac_only", "m.C.now_runs"]))
 
     def _problems(self, ledger_ids: list, ceiling: int) -> list:
         cases = self._cases()[:1]
