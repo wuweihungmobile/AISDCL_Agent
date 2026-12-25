@@ -165,7 +165,9 @@ NO_LOCAL_CHANNEL_ALTERNATIVES = {
 # job 起始行（workflows 的 job 鍵一律縮排 2 空格）／`runs-on:`／`services:`。
 _JOB_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$", re.MULTILINE)
 _RUNS_ON_RE = re.compile(r"^    runs-on:\s*(\S+)\s*$", re.MULTILINE)
-_RUNS_ON_INPUT_EXPR_RE = re.compile(r"^\$\{\{inputs\.[A-Za-z0-9_]+\|\|'([A-Za-z0-9.-]+)'\}\}$")
+_RUNS_ON_INPUT_EXPR_RE = re.compile(  # 前段＝重跑才換的機器；本機 act 恆為第一次執行，不走那段
+    r"^\$\{\{(?:github\.run_attempt>1&&'[A-Za-z0-9.-]+'\|\|)?"
+    r"inputs\.[A-Za-z0-9_]+\|\|'([A-Za-z0-9.-]+)'\}\}$")
 _SERVICES_RE = re.compile(r"^    services:\s*$", re.MULTILINE)
 # `.actrc` 的 runner 映射鍵：`-P <label>=<image>`。
 _ACTRC_RUNNER_RE = re.compile(r"^-P\s+([^=\s]+)=", re.MULTILINE)

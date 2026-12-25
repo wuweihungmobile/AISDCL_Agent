@@ -42,6 +42,7 @@ _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 #: 掃描型鎖（掃整棵樹、任何改動都可能翻紅者）。出過事的模組一律留在表內。
 SCAN_MODULES: tuple[str, ...] = (
+    "test_act_local_runner_image",
     "test_adr_xplat001_c1c2_lock",
     "test_archive_defect_log",
     "test_autopilot_childenv",
