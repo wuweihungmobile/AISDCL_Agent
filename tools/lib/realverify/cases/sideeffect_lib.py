@@ -434,12 +434,13 @@ def finish_runner(runner: Runner, timeout_s: float = 30.0) -> str:
 
 
 def stop_runner(runner: Runner) -> None:
-    """收掉子 runner（已死就不動）：先殺它自己的 pid（ready 檔裡的真直譯器 pid），再殺啟動它的 Popen。"""
+    """收掉子 runner（已死就不動）：先殺它自己的 pid（ready 檔裡的真直譯器 pid），再殺啟動它的 Popen。
+    Popen 已結束 ⇒ 那個 pid 可能早被別的程式拿走，一律不碰。"""
     if runner.info is None and runner.ready_path.is_file():
         runner.info = json.loads(runner.ready_path.read_text(encoding="utf-8"))
-    if runner.info and runner.info.get("pid") and pid_alive(int(runner.info["pid"])):
-        kill_pid(int(runner.info["pid"]))
     if runner.proc.poll() is None:
+        if runner.info and runner.info.get("pid") and pid_alive(int(runner.info["pid"])):
+            kill_pid(int(runner.info["pid"]))
         runner.proc.kill()
         runner.proc.wait(timeout=15)
 

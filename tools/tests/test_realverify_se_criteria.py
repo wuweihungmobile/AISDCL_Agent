@@ -21,6 +21,8 @@ sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
 import endurance_env  # noqa: E402
+from _bounded_wait import wait_for_exit  # noqa: E402
+from _platform_helpers import spawn_stdlib_sleeper  # noqa: E402
 
 from lib.realverify import cases as rv_cases  # noqa: E402
 from lib.realverify import snapshot  # noqa: E402
@@ -339,6 +341,37 @@ class ContractMutationTest(unittest.TestCase):
         self.assertTrue(misc._prd_lost_lines(old, cut)[0])
         self.assertTrue(misc._prd_lost_lines(old, ["alpha line", "gamma line"])[0])
 
+
+class StopRunnerIdentityTest(unittest.TestCase):
+    """收尾只憑裸 pid 殺行程會誤殺（pid 被回收；獨立 QA s23 P2-2）。角色全是本測試起的假行程。"""
+
+    def test_a_pid_taken_over_after_the_runner_ended_is_not_killed(self) -> None:
+        runner_proc = spawn_stdlib_sleeper(600)
+        self.addCleanup(runner_proc.stdout.close)
+        runner_proc.kill()
+        wait_for_exit(runner_proc)
+        bystander = spawn_stdlib_sleeper(600)  # 扮演拿走舊 pid 的無關行程
+        self.addCleanup(bystander.stdout.close)
+        self.addCleanup(wait_for_exit, bystander)
+        self.addCleanup(bystander.kill)
+        runner = lib.Runner(runner_proc, _FAKE, _FAKE / "no-ready", _FAKE / "no-out",
+                            info={"pid": bystander.pid})
+        with mock.patch.object(lib, "kill_pid") as kill:
+            lib.stop_runner(runner)
+        kill.assert_not_called()
+        self.assertIsNone(bystander.poll())
+
+    def test_a_live_runner_still_has_its_owner_pid_killed(self) -> None:
+        proc = spawn_stdlib_sleeper(600)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(wait_for_exit, proc)
+        self.addCleanup(proc.kill)
+        runner = lib.Runner(proc, _FAKE, _FAKE / "no-ready", _FAKE / "no-out",
+                            info={"pid": proc.pid})
+        with mock.patch.object(lib, "kill_pid") as kill:
+            lib.stop_runner(runner)
+        kill.assert_called_once_with(proc.pid)
+        self.assertIsNotNone(proc.poll())
 
 if __name__ == "__main__":
     unittest.main()
