@@ -297,9 +297,9 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 ## 重釘第一百九十五列逐檔清單（OI-20261209-006、OI-20261225-009、OI-20261225-027 容器關紅了先重跑一次再擋、快檢略過估算看得懂更多寫法、欠判定的試跑紅只放行自己、交接不重複開項）
 
 - test_adr_xplat001_c1c2_lock.py 11109→11120
-- test_autopilot_merge.py 2685→2828
-- test_ciwait_gate.py 689→715
-- test_ciwait_local.py 524→545
+- test_autopilot_merge.py 2685→2840
+- test_ciwait_gate.py 689→723
+- test_ciwait_local.py 524→577
 - test_realverify_lib.py 1296→1297
 - test_realverify_sched_acl_owner.py 125→152
 - test_realverify_wp_rest_cases.py 199→313
@@ -307,6 +307,6 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_sessionctl_handoff_check.py 612→675
 - test_sessionctl_longwait.py 405→409
 - test_suite_lock_oi017.py 294→308
-- test_waste_census_metrics.py 699→715
+- test_waste_census_metrics.py 699→717
 
-逐檔差合計 +441；淨額 229591→230032，全額歸主軌，名冊 R214 列 101079→101520。
+逐檔差合計 +495；淨額 229591→230086，全額歸主軌，名冊 R214 列 101079→101574。
