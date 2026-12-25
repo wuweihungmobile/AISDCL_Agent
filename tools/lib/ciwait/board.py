@@ -1,6 +1,9 @@
 """CI 非綠看板的儲存與投影（TCS-Autopilot §9.13；REQ-AP-CI-47～49；APD §21.12 六、七）。
 
-儲存：孤兒分支 `ci-board` 只含 `board.json`（schema=1）。寫入走 git data API，以
+儲存：孤兒分支 `ci-board` 只含一個看板檔（JSON，schema=1）：`board.json.gz`（gzip；上傳量約
+原文的十二分之一，本機頻寬小時整份原文寫不進去）。舊格式 `board.json` 仍讀得到；分支上還是舊檔時
+只有 GitHub Actions（跑的是 main 上的程式）能升級，本機照舊格式寫——雲端舊程式只認舊檔名，看不到
+就會當看板不見而整份重建。寫入走 git data API，以
 `force=false` 更新 ref 當樂觀鎖：`load` 記下讀到的提交，`save` 以它為父提交，期間有人寫過
 就被 GitHub 拒絕（回 False，呼叫端重讀重算）。讀不到、壞內容一律 `ReadError`，只有
 「分支或檔案不存在」回 None。
@@ -14,9 +17,11 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import json
 import os
 import tempfile
+import zlib
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -41,7 +46,8 @@ from .model import (
 )
 
 SCHEMA = 1
-BRANCH, FILE, LABEL = "ci-board", "board.json", "ci-board"
+BRANCH, FILE, LABEL = "ci-board", "board.json.gz", "ci-board"
+PLAIN = "board.json"  # 舊格式（未壓縮）
 TITLE = "CI 非綠看板"
 BODY_MAX = 60_000
 #: 無人修復 2 次仍未轉綠的缺陷群 Issue 標籤（`repair` 掛；掌舵者拿掉即重試）。
@@ -51,8 +57,8 @@ _REPO_API = "repos/{owner}/{repo}/git"
 #: 可交給無人代理的事件：fork／PR 的 run 帶外部可控的 log 與分支名；`workflow_run` 可由 fork 的
 #: PR 完成而觸發，而 REST 的 run 物件一律回本 repo 的 `head_repository`，取不到來源就不可信。
 TRUSTED_EVENTS = ("push", "schedule", "workflow_dispatch")
-#: runner → 它最近一次讀到（或寫出）的看板提交；None＝讀到「還沒有分支」。
-_BASE: dict[Runner, str | None] = {}
+#: runner → 它最近一次讀到（或寫出）的 `(看板提交, 看板檔名)`；None＝還沒有分支／沒有看板檔。
+_BASE: dict[Runner, tuple[str | None, str | None]] = {}
 
 
 # ---------------------------------------------------------------- 序列化
@@ -130,7 +136,7 @@ def from_json(text: str) -> Board:
             hidden_seen=list(raw.get("hidden_seen", [])),
             hidden_pending=int(raw.get("hidden_pending", 0)))
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise ReadError(f"board.json 讀不懂：{type(exc).__name__} {str(exc)[:160]}") from exc
+        raise ReadError(f"看板檔讀不懂：{type(exc).__name__} {str(exc)[:160]}") from exc
 
 
 # ---------------------------------------------------------------- 外部呼叫
@@ -176,29 +182,55 @@ def born(run: Runner) -> str | None:
         raise ReadError(f"看板 Issue 清單讀不懂：{exc}") from exc
 
 
+def _entry(head: str, run: Runner) -> tuple[str, str] | None:
+    """提交裡的看板檔 `(檔名, blob sha)`；新格式優先，兩種都沒有回 None。"""
+    try:
+        tree = gh_read(["gh", "api", f"{_REPO_API}/commits/{head}"], run)["tree"]["sha"]
+        rows = gh_read(["gh", "api", f"{_REPO_API}/trees/{tree}"], run)["tree"]
+        shas = {e["path"]: e["sha"] for e in rows}
+    except (KeyError, TypeError) as exc:
+        raise ReadError(f"看板物件缺欄位：{exc}") from exc
+    return next(((n, shas[n]) for n in (FILE, PLAIN) if n in shas), None)
+
+
 def load(run: Runner) -> Board | None:
     head = _head(run)
+    found = None if head is None else _entry(head, run)
     board = None
-    if head is not None:
+    if found:
         try:
-            tree = gh_read(["gh", "api", f"{_REPO_API}/commits/{head}"], run)["tree"]["sha"]
-            rows = gh_read(["gh", "api", f"{_REPO_API}/trees/{tree}"], run)["tree"]
-            sha = next((e["sha"] for e in rows if e["path"] == FILE), None)
-            if sha is not None:
-                blob = gh_read(["gh", "api", f"{_REPO_API}/blobs/{sha}"], run)
-                board = from_json(base64.b64decode(blob["content"]).decode("utf-8"))
-        except (KeyError, TypeError, ValueError) as exc:
+            blob = gh_read(["gh", "api", f"{_REPO_API}/blobs/{found[1]}"], run)
+            data = base64.b64decode(blob["content"])
+            if found[0] == FILE:
+                data = gzip.decompress(data)
+            board = from_json(data.decode("utf-8"))
+        except (KeyError, TypeError, ValueError, OSError, EOFError, zlib.error) as exc:
             raise ReadError(f"看板物件缺欄位或解不開：{exc}") from exc
-    _BASE[run] = head
+    _BASE[run] = (head, found and found[0])
     return board
 
 
+def _payload(text: str, name: str) -> dict:
+    """blob 的請求本體。`mtime=0`：同內容得同位元組。"""
+    if name == PLAIN:
+        return {"content": text, "encoding": "utf-8"}
+    packed = gzip.compress(text.encode("utf-8"), mtime=0)
+    return {"content": base64.b64encode(packed).decode("ascii"), "encoding": "base64"}
+
+
 def save(board: Board, run: Runner) -> bool:
-    base = _BASE[run] if run in _BASE else _head(run)
+    if run in _BASE:
+        base, current = _BASE[run]
+    else:
+        base = _head(run)
+        found = None if base is None else _entry(base, run)
+        current = found and found[0]
+    # 樹裡只放一個檔：升級那一次，舊檔就從分支上消失
+    name = PLAIN if current == PLAIN and os.environ.get("GITHUB_ACTIONS") != "true" else FILE
     try:
-        blob = _send("POST", "blobs", {"content": to_json(board), "encoding": "utf-8"}, run)
+        blob = _send("POST", "blobs", _payload(to_json(board), name), run)
         tree = _send("POST", "trees", {"tree": [
-            {"path": FILE, "mode": "100644", "type": "blob", "sha": blob["sha"]}]}, run)
+            {"path": name, "mode": "100644", "type": "blob", "sha": blob["sha"]}]}, run)
         commit = _send("POST", "commits", {
             "message": f"ci-board {board.generated_at.isoformat()}", "tree": tree["sha"],
             "parents": [base] if base else []}, run)["sha"]
@@ -212,7 +244,7 @@ def save(board: Board, run: Runner) -> bool:
         raise
     except (KeyError, TypeError) as exc:
         raise ReadError(f"寫看板的回應缺欄位：{exc}") from exc
-    _BASE[run] = commit
+    _BASE[run] = (commit, name)
     return True
 
 
@@ -360,10 +392,12 @@ def _hours(since: datetime, now: datetime) -> str:
 
 
 def _board_link(board: Board) -> str:
+    """看板分支的目錄頁（新舊檔名都指得到）＋解出全文的指令。"""
     url = next((i.run.url for i in board.items if "/actions/runs/" in i.run.url), "")
-    if not url:
-        return f"分支 {BRANCH} 的 {FILE}"
-    return f"{url.split('/actions/runs/')[0]}/blob/{BRANCH}/{FILE}"
+    where = f"{url.split('/actions/runs/')[0]}/tree/{BRANCH}" if url else f"分支 {BRANCH}"
+    return (f"{where} 的 {FILE}，在本 repo 解出全文：`git fetch origin {BRANCH} && python -c "
+            "\"import gzip,subprocess,sys;sys.stdout.buffer.write(gzip.decompress("
+            f"subprocess.check_output(['git','show','FETCH_HEAD:{FILE}'])))\" > {PLAIN}`")
 
 
 def _row(item: Item, now: datetime) -> str:

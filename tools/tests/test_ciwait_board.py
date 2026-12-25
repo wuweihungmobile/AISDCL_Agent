@@ -5,11 +5,14 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import json
+import os
 import sys
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
@@ -94,7 +97,8 @@ class FakeGitHub:
             kind, sha = path.split("/")
             return ok(self.objects[sha])
         if path == "blobs":
-            raw = base64.b64encode(body["content"].encode("utf-8")).decode("ascii")
+            raw = (body["content"] if body["encoding"] == "base64"
+                   else base64.b64encode(body["content"].encode("utf-8")).decode("ascii"))
             return ok({"sha": self._new({"content": raw, "encoding": "base64"})})
         if path == "trees":
             return ok({"sha": self._new({"tree": body["tree"]})})
@@ -219,6 +223,103 @@ class TestStore(unittest.TestCase):
             B.save(board([]), gh)
 
 
+def on_actions(value: str):
+    """本機／GitHub Actions 由測試自己指定：CI 上跑測試時 GITHUB_ACTIONS 本來就是 true。"""
+    return mock.patch.dict(os.environ, {"GITHUB_ACTIONS": value})
+
+
+def stored(gh) -> dict:
+    """看板分支目前的樹：檔名 → 位元組。"""
+    rows = gh.objects[gh.objects[gh.head]["tree"]["sha"]]["tree"]
+    return {r["path"]: base64.b64decode(gh.objects[r["sha"]]["content"]) for r in rows}
+
+
+def plant(gh, files: dict) -> None:
+    """不經 `save` 直接擺一個看板分支（模擬舊程式或壞檔）。"""
+    rows = [{"path": name, "sha": gh._new({"content": base64.b64encode(data).decode("ascii")})}
+            for name, data in files.items()]
+    gh.head = gh._new({"tree": {"sha": gh._new({"tree": rows})}, "parents": []})
+
+
+def raw_json(rid: int) -> bytes:
+    return B.to_json(board([item(rid)])).encode("utf-8")
+
+
+class TestPacked(unittest.TestCase):
+    """看板改存 `board.json.gz`；雲端（main 上的舊程式）認得新檔名之前，本機不得先換格式。"""
+
+    def old_branch(self):
+        gh = FakeGitHub()
+        plant(gh, {"board.json": raw_json(1)})
+        return gh
+
+    def ids(self, gh):
+        return [i.run.id for i in B.load(gh).items]
+
+    def test_new_branch_is_packed_and_reads_back_equal(self):
+        gh, src = FakeGitHub(), board([item(1, branch="分支")])
+        with on_actions(""):
+            self.assertTrue(B.save(src, gh))
+        self.assertEqual(list(stored(gh)), ["board.json.gz"])
+        data = stored(gh)["board.json.gz"]
+        self.assertEqual(gzip.decompress(data).decode("utf-8"), B.to_json(src))
+        self.assertEqual(data[4:8], bytes(4), "gzip 表頭不得帶時間：同內容要同位元組")
+        self.assertEqual(B.load(gh), src)
+
+    def test_old_file_is_read_and_local_write_keeps_old_format(self):
+        for loaded in (True, False):  # 沒先 load 就 save 也要先看分支上是什麼
+            with self.subTest(loaded=loaded), on_actions(""):
+                gh = self.old_branch()
+                run = lambda a, gh=gh: gh(a)  # noqa: E731
+                if loaded:
+                    self.assertEqual(self.ids(run), [1])
+                self.assertTrue(B.save(board([item(2)]), run))
+                self.assertTrue(B.save(board([item(3)]), run))
+                self.assertEqual(list(stored(gh)), ["board.json"])
+                self.assertEqual(json.loads(stored(gh)["board.json"])["items"][0]["run"]["id"], 3)
+
+    def test_actions_upgrades_to_a_single_packed_file_then_local_follows(self):
+        gh = self.old_branch()
+        self.assertEqual(self.ids(gh), [1])
+        with on_actions("true"):
+            self.assertTrue(B.save(board([item(2)]), gh))
+        self.assertEqual(list(stored(gh)), ["board.json.gz"])
+        local = lambda a: gh(a)  # noqa: E731
+        with on_actions(""):
+            self.assertEqual(self.ids(local), [2])
+            self.assertTrue(B.save(board([item(3)]), local))
+        self.assertEqual(list(stored(gh)), ["board.json.gz"])
+        self.assertEqual(self.ids(gh), [3])
+
+    def test_packed_file_wins_over_a_leftover_old_one(self):
+        gh = FakeGitHub()
+        plant(gh, {"board.json": raw_json(1), "board.json.gz": gzip.compress(raw_json(2))})
+        self.assertEqual(self.ids(gh), [2])
+
+    def test_damaged_packed_file_is_read_error_not_empty_board(self):
+        good = gzip.compress(raw_json(1), mtime=0)
+        broken = good[:10] + b"\xff" * 8 + good[18:]
+        for data in (b"", b"not gzip", good[:-12], broken, gzip.compress(b"\xff")):
+            gh = FakeGitHub()
+            plant(gh, {"board.json.gz": data, "board.json": raw_json(1)})
+            with self.subTest(data=data[:12]), self.assertRaises(ReadError):
+                B.load(gh)
+
+    def test_someone_else_wrote_first_then_reload_and_write(self):
+        gh = self.old_branch()
+        mine, theirs = (lambda a: gh(a)), (lambda a: gh(a))
+        with on_actions(""):
+            B.load(mine)
+        with on_actions("true"):
+            B.load(theirs)
+            self.assertTrue(B.save(board([item(2)]), theirs))
+        with on_actions(""):
+            self.assertFalse(B.save(board([item(3)]), mine))
+            self.assertEqual(self.ids(mine), [2])
+            self.assertTrue(B.save(board([item(3)]), mine))
+        self.assertEqual(list(stored(gh)), ["board.json.gz"])
+
+
 class TestSummary(unittest.TestCase):
     def test_every_nongreen_counted_including_blocked_cancelled_skipped(self):
         """MU-CI-70／60／61：BLOCKED、取消、略過都在總數內；狀態數加總＝總數。"""
@@ -269,7 +370,8 @@ class TestIssue(unittest.TestCase):
     def test_long_list_truncates_and_links_board(self):
         text = B.render_issue(board([item(n, workflow="w" * 150) for n in range(1, 900)]), NOW)
         self.assertLessEqual(len(text), B.BODY_MAX)
-        self.assertIn("https://github.com/o/r/blob/ci-board/board.json", text)
+        self.assertIn("https://github.com/o/r/tree/ci-board 的 board.json.gz", text)
+        self.assertIn("FETCH_HEAD:board.json.gz", text)
         self.assertIn("非綠總數：899", text)
 
     def test_hostile_names_are_neutralised(self):

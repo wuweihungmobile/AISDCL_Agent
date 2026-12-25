@@ -632,7 +632,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
                                                     ▼
                               actuate（重跑／改道／缺陷群 Issue）
                                                     ▼
-              board.json（孤兒分支 ci-board）─► 固定 Issue／開窗簡報／CLI
+              board.json.gz（孤兒分支 ci-board）─► 固定 Issue／開窗簡報／CLI
 ```
 
 - **母體（A1）**：`status=completed ∧ conclusion≠success` 的全部 run，不帶分支、事件、天數過濾；含 cancelled、skipped、守護自身。進行中且 `attempt>1` 者另列具名類別 `in_flight`，不靜默消失。
@@ -700,7 +700,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 #### 七、投影（A4、A10、C6）
 
 - 看板分支不見而固定 Issue 還在＝重建：印警告、看板與 Issue 寫「重建於何時」（期限自此重算）；首次匯入時除「目前仍紅」（main 上同一 workflow 之後沒有任何成功）者外標 `backlog`，目前仍紅者照新紅派修；重建同一規則，另外超過 30 天重跑窗者一律標積壓。
-- 固定 Issue（標籤 `ci-board`，常開、全綠時顯示 0 與時間）：`trust`、產生時間、非綠總數與三結論分列、各狀態數、逾期數、歷史積壓數、待判定與待修群數、偶發群、最久一筆（id、時長）、負責者、未終態逐筆（超過 60k 截斷並連到 `board.json`）。
+- 固定 Issue（標籤 `ci-board`，常開、全綠時顯示 0 與時間）：`trust`、產生時間、非綠總數與三結論分列、各狀態數、逾期數、歷史積壓數、待判定與待修群數、偶發群、最久一筆（id、時長）、負責者、未終態逐筆（超過 60k 截斷，連到 `ci-board` 分支目錄頁並附解出全文的指令）。看板檔＝gzip 的 `board.json.gz`（上傳量約原文的十二分之一，本機頻寬小時原文整份寫不進去）。看全文：`git fetch origin ci-board && python -c "import gzip,subprocess,sys;sys.stdout.buffer.write(gzip.decompress(subprocess.check_output(['git','show','FETCH_HEAD:board.json.gz'])))" > board.json`。舊格式 `board.json` 仍讀得到：分支上還是舊檔時只有 GitHub Actions 能升級，本機照舊格式寫（雲端舊程式只認舊檔名，看不到會整份重建）。
 - 開窗簡報與 CLI 印同一行 `CI_BOARD=…`（不得只印「無無主紅」一類單一數字）。看板超過 6 小時未更新或讀不到 ⇒ 明說過期或讀不到（`--board` rc 1／3、`--group-status` rc 3）。本機對帳看到清單時間之後另有非綠未入板 ⇒ 簡報改印 `CI_BOARD=unknown`；超過 30 分（`local.UNLISTED_GRACE_MIN`）仍沒入板 ⇒ 對帳 rc 1、收工閘推回。
 - 收工關（Stop hook，只讀本機快取；`stopgate.py`）：有非綠沒有理由（十一）、對帳不符每次都推回。判不出（讀不到、不可信、快取逾 60 分、缺席或壞掉、開關沒開、判準模組載不進來）一律推回並叫背景對帳；同一原因 2 小時內不重複推回，但每次都有看得見的一行並記進 `ci_red_gate.jsonl`（推過的時刻記 `ci_board_gate.json`；`watch` 只問現況、不佔掉那一次）。第二次 Stop、無人窗口、逃生口、額度牆、已交棒的舊視窗不推回，同樣出聲留紀錄。`sessionctl watch` 對「快取不能用」先等背景對帳 10 分再叫醒。
 - 量測（J5）：14 天非綠率＝窗內「曾經非綠」的 run／窗內建立的全部 run（以看板的 items＋resolved＋信號計，轉綠與刪除不會讓數字變好看）；cancelled 與 failure 分列；目標 <3%。指令 `ci_wait --board-rate` 印比率與分母。
@@ -732,7 +732,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 
 #### 十、修復不留後遺症三問
 
-換機／換人：狀態全由 GitHub 事實與 `board.json` 重建，不依賴本機痕跡；本機只讀。文件一致：PRD 修訂列、本節、TCS §9.13 同批；舊 §21.13～§21.15 編號不再使用。之後再看：job 層 `queue: max` 須預跑驗證；`GITHUB_TOKEN` 重跑完成是否再發 `workflow_run` 未驗證（有接力鏈兜底）。
+換機／換人：狀態全由 GitHub 事實與看板檔 `board.json.gz` 重建，不依賴本機痕跡；本機只讀。文件一致：PRD 修訂列、本節、TCS §9.13 同批；舊 §21.13～§21.15 編號不再使用。之後再看：job 層 `queue: max` 須預跑驗證；`GITHUB_TOKEN` 重跑完成是否再發 `workflow_run` 未驗證（有接力鏈兜底）。
 
 #### 十一、非綠守衛：每筆非綠都要有附證據的理由（REQ-AP-CI-54；掌舵者 2026-12-24「全綠, 非綠的部分, 都要合理的理由! 請QA嚴密把守! ==> 用程式機械式守衛」）
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import gzip
 import io
 import json
 import sys
@@ -200,11 +201,14 @@ def tick(hub, hours):
 
 
 def rewrite(hub, change):
-    """直接改看板分支上的 `board.json`。"""
-    commit = hub.objects[hub.objects[hub.head]["tree"]["sha"]]["tree"][0]["sha"]
-    body = json.loads(base64.b64decode(hub.objects[commit]["content"]))
+    """直接改看板分支上的看板檔；寫回舊格式 `board.json`（舊程式寫的就是它）。"""
+    row = hub.objects[hub.objects[hub.head]["tree"]["sha"]]["tree"][0]
+    blob = hub.objects[row["sha"]]
+    raw = base64.b64decode(blob["content"])
+    body = json.loads(gzip.decompress(raw) if row["path"].endswith(".gz") else raw)
     change(body)
-    hub.objects[commit]["content"] = base64.b64encode(json.dumps(body).encode()).decode()
+    row["path"] = "board.json"
+    blob["content"] = base64.b64encode(json.dumps(body).encode()).decode()
 
 
 def written_by_the_old_program(body):

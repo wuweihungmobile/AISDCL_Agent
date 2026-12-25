@@ -168,6 +168,14 @@ def _ci_wait(ctx: CaseContext, *args: str) -> subprocess.CompletedProcess:
     return proc
 
 
+def _load_board():
+    """用看板自己的讀法：分支上是壓縮檔還是舊檔由它認。"""
+    sys.path.insert(0, str(REPO / "tools" / "lib"))
+    from ciwait import board, ghio  # noqa: PLC0415
+
+    return board.load(ghio.default_runner)
+
+
 @case("RV-AP-CI32", FAMILY, refs=("E2E-CI-32",))
 def ci32_live_temp_branch_red_reaches_terminal(ctx: CaseContext) -> None:
     """真 GitHub。先由人推一支必紅的 `ci-preflight/*` 分支並設 `AUTOSDD_RV_CI32_BRANCH`，跑兩次：
@@ -182,14 +190,15 @@ def ci32_live_temp_branch_red_reaches_terminal(ctx: CaseContext) -> None:
     ctx.check(bool(red), f"{branch} 上沒有非綠 run")
     alive = branch in [r["name"] for r in json.loads(_gh(ctx, "api", "--paginate", "repos/{owner}/{repo}/branches?per_page=100"))]
     _ci_wait(ctx, "--board-tick")
-    raw = _gh(ctx, "api", "repos/{owner}/{repo}/contents/board.json?ref=ci-board", "-H", "Accept: application/vnd.github.raw")
-    mine = [i for i in json.loads(raw)["items"] if i["run"]["id"] in red]
-    ctx.check(len(mine) == len(red), f"看板漏列：{sorted(red - {i['run']['id'] for i in mine})}")
-    issues = {i["evidence"]["issue"] for i in mine}
-    ctx.evidence(f"branch_alive={alive} states={[i['state'] for i in mine]} issues={sorted(issues)}")
+    board = _load_board()
+    ctx.check(board is not None, "ci-board 上沒有看板")
+    mine = [i for i in board.items if i.run.id in red]
+    ctx.check(len(mine) == len(red), f"看板漏列：{sorted(red - {i.run.id for i in mine})}")
+    issues = {i.evidence.issue for i in mine}
+    ctx.evidence(f"branch_alive={alive} states={[i.state.value for i in mine]} issues={sorted(issues)}")
     ctx.check(all(issues), "尚有紅未歸缺陷群（重跑中的要等下一趟）")
     if not alive:
-        ctx.check(all(i["state"] == "archived" and i["reason"] == "never_landed" for i in mine), "分支已刪，應封存為 never_landed")
+        ctx.check(all(i.state.value == "archived" and i.reason == "never_landed" for i in mine), "分支已刪，應封存為 never_landed")
         for n in issues:
             state = json.loads(_gh(ctx, "issue", "view", str(n), "--json", "state"))["state"]
             ctx.check(state == "CLOSED", f"缺陷群 #{n} 應已關閉：{state}")
