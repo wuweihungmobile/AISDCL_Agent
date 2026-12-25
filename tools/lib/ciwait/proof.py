@@ -253,7 +253,7 @@ def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict]
     if bad:
         homes = set(bad[0].names).intersection(*(b.names for b in bad[1:]))
         return replace(bad[0], names=tuple(sorted(homes)))
-    if not judged and (fewer := testnames.fewer(fine, red_sha, green_sha, run)):
+    if not judged and (fewer := testnames.fewer(fine, red_sha, green_sha, run, listed)):
         return _fewer(fewer)
     return Proof(PROVEN, f"{len(names)} 支原失敗測試逐支列名通過")
 

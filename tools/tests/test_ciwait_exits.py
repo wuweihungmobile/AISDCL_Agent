@@ -1157,6 +1157,56 @@ class TestAFileThatWouldNotLoad(Printed):
     def test_listed_and_nothing_missing_still_closes(self):
         self.passes(self.world(log="PASSED tests/test_a.py::test_a\n"), 3)
 
+    A_RAN = "PASSED tests/test_a.py::test_a\n"
+    B_OFF = f"{A_RAN}SKIPPED tests/test_a.py::test_b - Skipped: x\n"
+    KLASS = "class TestK:\n    def test_a(self):\n        pass\n\n    def test_b(self):\n        pass\n"
+    K_OFF = B_OFF.replace("::test", "::TestK::test")
+
+    def test_a_skip_only_the_log_can_see_counts_as_fewer(self):
+        """S32 P2-1：修載入時順手掛別名裝飾器（`needs = pytest.mark.skipif(…)`）、類別或模組的
+        `pytestmark`，看原始碼認不出是略過；綠 log 說它略過、而且掛的東西前後不同，就是修到變少。"""
+        needs = "needs = pytest.mark.skipif(gone is None, reason='x')\n\n"
+        late = self.FIXED.replace("def test_b", "@needs\ndef test_b")
+        for what, fixed, more in (
+                ("別名", needs + late, {}), ("從別的檔拿來的別名", late, {}),
+                ("別名寫成好幾行、紅的是語法錯誤", self.FIXED.replace(
+                    "def test_b", "@needs(\n    gone,\n)\ndef test_b"),
+                 {"broken": f"{self.FIXED}\nX = (\n"}),
+                ("換了參數的別名", self.FIXED.replace("def test_b", "@needs(9)\ndef test_b"),
+                 {"broken": self.BROKEN.replace("def test_b", "@needs(3)\ndef test_b")}),
+                ("整類掛別名", f"@needs\n{self.KLASS}", {"broken": self.KLASS, "log": self.K_OFF}),
+                ("類別 pytestmark", self.KLASS.replace(":\n", ":\n    pytestmark = [slow, needs]\n", 1),
+                 {"broken": self.KLASS, "log": self.K_OFF}),
+                ("模組 pytestmark", f"pytestmark = needs\n{self.FIXED}", {}),
+                ("匯入不到就不定義", self.FIXED.replace(
+                    "def test_b():\n    pass", "if gone:\n    def test_b():\n        pass"),
+                 {"log": self.A_RAN})):
+            with self.subTest(what):
+                hub = self.world(**{"fixed": fixed, "log": self.B_OFF, **more})
+                way = self.blocked(hub, 3, "test_b")
+                self.assertNotIn("少了 test_a", items(hub)[1].evidence.fix_gap)
+                self.assertEqual(run_as_printed(self, hub, 3.1, way[0], 修復提交=C), 0)
+                self.passes(hub, 3.2)
+
+    def test_what_was_skipped_all_along_or_still_runs_is_not_fewer(self):
+        """只看差異：本來就略過的、掛了東西但照樣通過的、篩選步驟本來就不跑的，都不得誤擋。"""
+        needs, only = "@needs\ndef test_b", "@pytest.mark.skipif(WIN, reason='x')\ndef test_b"
+        when = "if WIN:\n    def test_b():\n        pass\n"
+        ran = f"{self.A_RAN}PASSED tests/test_a.py::test_b\n"
+        for what, fixed, more in (
+                ("本來就掛著同一個別名", self.FIXED.replace("def test_b", needs),
+                 {"broken": self.BROKEN.replace("def test_b", needs), "log": self.B_OFF}),
+                ("本來就包在同一個條件裡", f"def test_a():\n    pass\n\n{when}",
+                 {"broken": f"import nosuch\n\ndef test_a():\n    pass\n\n{when}", "log": self.A_RAN}),
+                ("掛了別名但照樣通過", self.FIXED.replace("def test_b", needs), {"log": ran}),
+                ("只在別的平台略過，這裡通過", self.FIXED.replace("def test_b", only), {"log": ran}),
+                ("參數化，有一組通過", self.FIXED.replace("def test_b", "@params\ndef test_b"), {
+                    "log": f"{self.A_RAN}PASSED tests/test_a.py::test_b[1]\n"
+                           "SKIPPED tests/test_a.py::test_b[2] - Skipped: x\n"}),
+                ("篩選步驟沒跑到它", self.FIXED.replace("def test_b", needs), {"log": self.A_RAN})):
+            with self.subTest(what):
+                self.passes(self.world(**{"fixed": fixed, **more}), 3)
+
 
 class TestTheCandidateMayRunFewerTests(WithCandidate):
     """S32 P1-1：判定只能對 main 上的提交下，候選關先擋「會跑的測試變少」等於沒有出路。所以候選放行並說
@@ -1243,6 +1293,21 @@ class TestTheCandidateMayRunFewerTests(WithCandidate):
         self.assertEqual((rc, "test_b" in out, "test_in_a_string" in out), (0, True, False), out)
         self.lands(hub, tip)
         self.blocked(hub, 5.1, "test_b")
+
+    def test_a_root_module_that_got_a_new_skip(self):
+        """根層 unittest 同一條（S32 P2-1）：理由寫在略過清單裡，整類略過記在類別名下。"""
+        end = "理由：gone 沒裝\nPASSED test_a.T.test_one\n"
+        one = SOURCE.replace("def test_two", "@needs_gone\n    def test_two")
+        for what, now, off in (("掛在函式", one, "test_a.T.test_two"),
+                               ("掛在類別", f"@needs_gone\n{SOURCE}\n", "setUpClass (test_a.T)")):
+            with self.subTest(what):
+                keep = end if what == "掛在函式" else end.replace("T.test_one", "K.test_k")
+                hub, tip, rc, out = self.late(
+                    now, f"- [未標籤] {off}\n{keep}", then=f"import nosuch\n{SOURCE}",
+                    said=self.ROOT_LOAD, path=self.ROOTED)
+                self.assertEqual((rc, "T::test_two" in out), (0, True), out)
+                self.lands(hub, tip)
+                self.blocked(hub, 5.1, "T::test_two")
 
     def test_fewer_tests_never_hides_another_problem(self):
         """放行的只有「變少」：同一筆紅裡另一支沒過，或在另一個平台沒過，照擋。"""

@@ -128,62 +128,101 @@ def _there(path: str, sha: str, run: Runner) -> bool:
 
 
 # ---------------------------------------------------------------- 載入失敗的檔不能修到變少
-def _marked(decorators: list) -> bool:
-    for node in decorators:
-        node = node.func if isinstance(node, ast.Call) else node
-        word = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
-        if word in _NOT_RUN:
-            return True
-    return False
+#: 測試（`類別::函式`）→ 掛在它與外層上、決定它跑不跑的東西。
+_Tests = dict[str, tuple[str, ...]]
 
 
-def _walk(node: ast.AST, inside: str, out: set[str]) -> None:
+def _marks(node: ast.AST) -> tuple[str, ...]:
+    """掛在這一層的東西：裝飾器、`pytestmark`、包住定義的 `if`／`try`。"""
+    if isinstance(node, ast.If | ast.Try):
+        return ("try" if isinstance(node, ast.Try) else f"if {ast.unparse(node.test)}",)
+    found = list(getattr(node, "decorator_list", ()))
+    for line in node.body if isinstance(node, ast.Module | ast.ClassDef) else ():
+        if isinstance(line, ast.Assign) and getattr(line.targets[0], "id", "") == "pytestmark":
+            many = isinstance(line.value, ast.List | ast.Tuple)
+            found += line.value.elts if many else [line.value]
+    return tuple(map(ast.unparse, found))
+
+
+def _off(mark: str) -> bool:
+    """直接寫出來的略過或預期失敗（`pytest.mark.skipif(…)`、`skipUnless(…)`）。"""
+    return re.match(r"[\w.]*", mark).group().rsplit(".", 1)[-1] in _NOT_RUN
+
+
+def _walk(node: ast.AST, inside: str, over: tuple[str, ...], out: _Tests) -> None:
     for child in ast.iter_child_nodes(node):
+        marks = (*over, *_marks(child))
         if isinstance(child, ast.ClassDef):
-            if not _marked(child.decorator_list):
-                _walk(child, f"{inside}{child.name}::", out)
+            _walk(child, f"{inside}{child.name}::", marks, out)
         elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
-            if child.name.startswith("test") and not _marked(child.decorator_list):
-                out.add(inside + child.name)
+            if child.name.startswith("test") and not any(map(_off, marks)):
+                out[inside + child.name] = marks
         else:
-            _walk(child, inside, out)
+            _walk(child, inside, marks, out)
 
 
-def _by_lines(text: str) -> set[str]:
-    """紅的那一版常常就是語法錯誤：逐行認 `class`／`def` 與它上面的裝飾器。"""
-    out, marks, classes = set(), [], []  # classes＝[(縮排, 名字, 標了不跑)]
+def _by_lines(text: str) -> _Tests:
+    """讀不成語法樹時逐行認 `class`／`def` 與它上面的裝飾器（`pytestmark`、`if` 看不到）。"""
+    out: _Tests = {}
+    marks: list[str] = []
+    scopes: list[tuple[int, str, tuple[str, ...]]] = []  # (縮排, 類別名, 掛在它與外層上的裝飾器)
     for line in text.splitlines():
-        body = line.lstrip()
-        indent = len(line) - len(body)
-        if body.startswith("@"):
-            marks.append(re.split(r"[(\s]", body[1:])[0].rsplit(".", 1)[-1])
-            continue
+        body = line.strip()
+        indent = len(line) - len(line.lstrip())
         hit = re.match(r"(class|def|async def)\s+(\w+)", body)
-        if not hit:
-            if body and not body.startswith(("#", ")", "]", "}")) and not marks:
-                classes = [c for c in classes if c[0] < indent]
-            continue
-        classes = [c for c in classes if c[0] < indent]
-        off, marks = bool(_NOT_RUN & set(marks)), []
-        if hit.group(1) == "class":
-            classes.append((indent, hit.group(2), off))
-        elif hit.group(2).startswith("test") and not off and not any(c[2] for c in classes):
-            out.add("".join(f"{c[1]}::" for c in classes) + hit.group(2))
+        if body.startswith("@"):
+            marks.append(body[1:])
+        elif marks and not hit:  # 裝飾器寫成好幾行
+            marks[-1] += body
+        elif hit or not body.startswith(("#", ")", "]", "}")) and body:
+            scopes = [s for s in scopes if s[0] < indent]
+        if hit:
+            over, marks = (*(scopes[-1][2] if scopes else ()), *marks), []
+            if hit.group(1) == "class":
+                scopes.append((indent, hit.group(2), over))
+            elif hit.group(2).startswith("test") and not any(map(_off, over)):
+                out["".join(f"{s[1]}::" for s in scopes) + hit.group(2)] = over
     return out
 
 
-def _running(then: str, now: str) -> tuple[set[str], set[str]]:
-    """紅、綠兩版各自「會跑的測試函式」（`類別::函式`）；掛略過或預期失敗的不算。紅的那一版常常就是語
-    法錯誤：任一版讀不成語法樹，兩版都逐行抽，字串裡的範例 `def test_…` 才不會只算到一邊（S32 a5：只
-    補一個括號，卻被說少了 30 支從來沒有的測試）。"""
-    red: set[str] = set()
-    green: set[str] = set()
+def _running(then: str, now: str) -> tuple[_Tests, _Tests]:
+    """紅、綠兩版各自「會跑的測試函式」；直接標了略過或預期失敗的不算。紅的那一版常常就是語法錯誤：
+    任一版讀不成語法樹，兩版都逐行抽，字串裡的範例 `def test_…` 才不會只算到一邊（S32 a5：只補一個括
+    號，卻被說少了 30 支從來沒有的測試）。"""
+    red: _Tests = {}
+    green: _Tests = {}
     try:
-        _walk(ast.parse(then), "", red)
-        _walk(ast.parse(now), "", green)
+        for text, out in ((then, red), (now, green)):
+            tree = ast.parse(text)
+            _walk(tree, "", _marks(tree), out)
     except (SyntaxError, ValueError):
         return _by_lines(then), _by_lines(now)
     return red, green
+
+
+def _heard(name: str, listed: dict[str, set[str]]) -> dict[str, set[str]]:
+    """綠 log 對這個檔裡每一支說了什麼：`{類別::函式: {結果}}`，參數去掉；整類略過記在類別名下。"""
+    hit = PLACEHOLDER.match(name)
+    start = f"{hit.group(1).split('.')[0]}." if hit else f"{name.partition('::')[0]}::"
+    out: dict[str, set[str]] = {}
+    for full, words in listed.items():
+        if full.startswith(start):
+            test = full[len(start):].split("[")[0].replace(".", "::")
+            out.setdefault(test, set()).update(words)
+    return out
+
+
+def _stopped(test: str, then: tuple[str, ...], now: tuple[str, ...] | None,
+             heard: dict[str, set[str]]) -> bool:
+    """紅的那一版會跑的這支，修好之後是不是不跑了。綠 log 說它通過就是還在跑；綠的那一版沒有它、或
+    直接標了略過，就是不跑。別名裝飾器、`pytestmark` 看原始碼認不出是不是略過，要 log 說它沒通過、
+    而且掛的東西前後不同才算（S32 P2-1）；前後一樣＝本來就略過。新包進 `if`／`try`、log 又列了同檔
+    別支卻沒列它＝根本沒定義。"""
+    words = set().union(*(w for x, w in heard.items() if test == x or test.startswith(f"{x}::")))
+    if "PASSED" in words or now is None:
+        return "PASSED" not in words
+    wrapped = any(m.startswith(("if ", "try")) for m in set(now) - set(then))
+    return now != then and bool(words or (heard and wrapped))
 
 
 def _imports_only(row: dict) -> bool:
@@ -217,20 +256,25 @@ def _whole(name: str) -> tuple[list[str], str] | None:
     return ([p + path for p in _PREFIXES], cls + "::") if _class_of(name) else None
 
 
-def _dropped(path: str, inside: str, red_sha: str, green_sha: str, run: Runner) -> set[str] | None:
+def _dropped(path: str, inside: str, red_sha: str, green_sha: str, run: Runner,
+             heard: dict[str, set[str]]) -> set[str] | None:
     """這個檔修好之後不再跑的測試；整個檔不見了就是全部（抽不到名字就寫那個檔）。紅的那一版沒有它回
     None。"""
     if (then := source(path, red_sha, run)) is None:
         return None
     now = source(path, green_sha, run)
     red, green = _running(then, now or "")
-    return {x for x in red - green if x.startswith(inside)} or ({path} if now is None else set())
+    gone = {test for test, marks in red.items()
+            if test.startswith(inside) and _stopped(test, marks, green.get(test), heard)}
+    return gone or ({path} if now is None else set())
 
 
-def fewer(names: Iterable[str], red_sha: str, green_sha: str, run: Runner) -> dict[str, list[str]]:
+def fewer(names: Iterable[str], red_sha: str, green_sha: str, run: Runner,
+          listed: dict[str, set[str]] | None = None) -> dict[str, list[str]]:
     """整個檔（模組、類別）載入失敗的紅名 → 修好之後不再跑的測試函式；沒少的不在裡面。先問一次動過哪
     些檔，沒動過的不可能少、不讀：共用模組壞掉時幾百個檔同時紅，逐檔讀會燒光取證預算，修好了也永遠結不
-    了案（S32 P1-2）。看不完的寫「看不出有沒有少」，要有人看過，不當成沒少。"""
+    了案（S32 P1-2）。看不完的寫「看不出有沒有少」，要有人看過，不當成沒少。`listed`＝綠 log 的逐支
+    結果；沒給就只比原始碼。"""
     whole = {n: at for n in names if (at := _whole(n))}
     files = _touched(red_sha, green_sha, run) if whole else None
     left = MAX_SOURCES if files is None else MAX_TOUCHED
@@ -245,7 +289,8 @@ def fewer(names: Iterable[str], red_sha: str, green_sha: str, run: Runner) -> di
         if left < 0:
             out[name] = [f"{name}（檔太多沒逐檔看，看不出有沒有少）"]
             continue
-        got = [_dropped(path, inside, red_sha, green_sha, run) for path in paths]
+        heard = _heard(name, listed or {})
+        got = [_dropped(path, inside, red_sha, green_sha, run, heard) for path in paths]
         gone = set().union(*(g for g in got if g))
         if files is None and all(g is None for g in got):
             gone = {f"{name}（找不到紅的那一版，看不出有沒有少）"}
