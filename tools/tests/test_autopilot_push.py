@@ -381,6 +381,22 @@ class PushGateTest(unittest.TestCase):
             with mock.patch.object(redgate.subprocess, "run", side_effect=effect):
                 self.assertEqual(redgate.ask("push", Path("."), "t", lambda _s: None), want)
 
+    def test_the_merge_opening_says_the_warnings_right_away(self) -> None:
+        """合入開頭放行時，守衛的提醒要當場印；擋下時整段交給呼叫端，不重複印。"""
+        from lib.autopilot import redgate
+
+        warn = "📣 run 7 會在合入期間過寬限"
+        for rc, want in ((0, ([], {"must": ("a.yml",)})),
+                         (1, (["CI_FIX_WORKFLOWS=a.yml", warn, "CI_RED_GATE=x"], {}))):
+            def ask(_at, _root, _tip, emit, _rc=rc, **_kw):
+                for line in ("CI_FIX_WORKFLOWS=a.yml", warn, "CI_RED_GATE=x"):
+                    emit(line)
+                return _rc
+            shown: list[str] = []
+            with mock.patch.object(redgate, "ask", ask):
+                self.assertEqual(redgate.merge_opening(Path("."), "t", "b", shown.append), want)
+            self.assertEqual(shown, [warn] if rc == 0 else [])
+
     def test_prefix_none_when_tail_not_ledger(self) -> None:
         """AC-G1-02d（MU-G1-5）：尾端提交不是純帳本提交 ⇒ prefix=none、不推任何一點。"""
         r, _ = _push_world(self)

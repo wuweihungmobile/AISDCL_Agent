@@ -46,11 +46,16 @@ def fix_targets(said: list[str]) -> tuple[str, ...]:
     return tuple(x for x in hits[-1].split(",") if x) if hits else ()
 
 
-def merge_opening(main: Path, tip: str, base: str) -> tuple[list[str], dict[str, tuple[str, ...]]]:
-    """合入開頭：`(擋下的說明, 給預跑的參數)`。判不出不在這裡擋（全套照跑，停在 ff 前）。"""
+def merge_opening(main: Path, tip: str, base: str, emit: Callable[[str], object] = print,
+                  ) -> tuple[list[str], dict[str, tuple[str, ...]]]:
+    """合入開頭：`(擋下的說明, 給預跑的參數)`。判不出不在這裡擋（全套照跑，停在 ff 前）。
+    放行時守衛的提醒（📣：最後要憑什麼放行、哪些紅會在合入期間過寬限）當場印，不等跑完才說。"""
     said: list[str] = []
     if ask("merge", main, tip, said.append, base=base, claim_only=True) == BLOCKED:
         return said or ["非綠守衛擋下"], {}
+    for line in said:
+        if line.startswith("📣"):
+            emit(line)
     must = fix_targets(said)
     return [], {"must": must} if must else {}
 
