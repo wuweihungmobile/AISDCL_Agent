@@ -175,7 +175,7 @@
 | AT-PK-77 | INC 合成夾具：最後 assistant 19:17:12.620Z；`quota_burn` 樣本 five_hour=98、`resets_at`=20:00:00Z；下一筆 human 00:54:03.896Z（443 字）；下一筆 assistant 00:54:22.783Z（cc 188,230） | M-R1＝294.4±0.1 分鐘；M-R2＝1；M-R3＝188,230 token（≈10.4pp） | 已實作（`tools/tests/test_waste_census_metrics.py::ResumeMetricsTest::test_at_pk_77_incident_fixture`） |
 | AT-PK-78 | reset 後第一筆為 `按交接包繼續：…`／`auto-continuation`／`origin.kind=sdk` | M-R2＝0；M-R1 仍量到第一筆 assistant | 已實作（`…::ResumeMetricsTest::test_at_pk_78_machine_wakeups_are_not_a_human`） |
 | AT-PK-79 | 間隔 ≥30 分但前 15 分鐘無 `quota_burn` 樣本 | 計入 `unmeasured`，輸出明列 | 已實作（`…::ResumeMetricsTest::test_at_pk_79_unmeasured_gaps_are_counted_not_dropped`） |
-| AT-PK-80 | M-R4：停點前後 10 分鐘內有／無 `park_armed`、`park_done`；`park_stop_block` 件數 | 無痕跡者計入「無憑證停點」；block 件數獨立列出 | 已實作（`…::ResumeMetricsTest::test_at_pk_80_stops_without_a_credential_are_listed`） |
+| AT-PK-80 | M-R4：停點前後 10 分鐘內有／無 `park_armed`、`park_done`；`park_stop_block` 件數 | 無痕跡者計入「無憑證停點」；停點前就掛好、等同一 reset 窗且未取消的 `park_armed`，與重置前由非真人記錄自己接著做的停點，都不算無憑證（OI-20261209-015）；block 件數獨立列出 | 已實作（`…::ResumeMetricsTest::test_at_pk_80_stops_without_a_credential_are_listed`、`…::test_a_park_job_armed_earlier_for_the_same_window_is_a_credential`、`…::test_a_gap_that_resumed_itself_before_reset_needs_no_credential`） |
 | AT-PK-81 | `--resume-metrics` 與既有 `--since-days`、`--out`、`--replay-hard-ctx` | `--replay-hard-ctx` 既有行為不變；不寫 repo 內任何檔 | 已實作（`…::ResumeMetricsTest::test_at_pk_81_resume_metrics_cli_coexists_with_replay_and_writes_nothing`） |
 
 ### 2.11 排程載具與跨檔鎖
