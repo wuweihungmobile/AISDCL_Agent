@@ -315,9 +315,10 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 
 - test_adr_xplat001_c1c2_lock.py 11120→11131
 - test_block_destructive_git_r83.py 3496→3508
+- test_ciwait_board.py 438→445
 - test_ciwait_decide.py 246→274
-- test_ciwait_evidence.py 606→615
-- test_ciwait_exits.py 2027→2097
-- test_ciwait_tick.py 866→939
+- test_ciwait_evidence.py 606→616
+- test_ciwait_exits.py 2027→2165
+- test_ciwait_tick.py 866→946
 
-逐檔差合計 +203；淨額 230087→230290，全額歸主軌，名冊 R214 列 101575→101778。
+逐檔差合計 +286；淨額 230087→230373，全額歸主軌，名冊 R214 列 101575→101861。

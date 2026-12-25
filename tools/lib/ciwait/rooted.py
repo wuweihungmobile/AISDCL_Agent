@@ -100,7 +100,7 @@ def _swap_problem(fix: str, touched: set[str], members: list[Item], told: Said) 
     if lost := sorted(set(told.swaps) - red):
         return f"test= 的舊名 {'、'.join(lost)} 不是這群的原失敗測試"
     if same := sorted({told.test, *told.swaps.values()} & red):
-        return f"test= 寫的 {'、'.join(same)} 本來就是這群的原失敗測試，不是替代測試；沒改名就不用寫"
+        return f"test= 寫的 {'、'.join(same)} 本來就是這群的紅名，不是替代測試；沒改名就不用寫"
     files = {p.rsplit("/", 1)[-1].split(".")[0] for p in touched}
     for other in sorted({*told.swaps.values(), told.test} - {""}):
         if other.split("::")[0].split(".")[0].rsplit("/", 1)[-1] not in files:
