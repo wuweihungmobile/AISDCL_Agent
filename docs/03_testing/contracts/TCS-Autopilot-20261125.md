@@ -1124,6 +1124,7 @@ def stop_gate(now: float, fresh_min=60, *, remember=True) -> StopGate    # .bloc
 - **接手期**：`Board.guarded_at` 空時舊標記不擋；接手後寬限 `takeover.GRACE`（24 小時），重查節流 `takeover.RECHECK_EVERY`（15 分）。看板時間比現在新超過 `CLOCK_SLACK`＝判不出。
 - **紅名與綠名同一套**（AC-CI-54p／54q）：`failure_patterns._steps` 依 `##[group]Run` 切步驟、`[test-scope] <目錄>/` 冠範圍；`extract_failed_tests(…, job_log=True)` 在根層跑測工具的步驟只收它自己的明細；`proof._unit` 認整個單位起不來的名字；`proof._impostors` 剔除新名在紅的那次就有的改名宣告（別支 workflow 看紅提交上的檔）。
 - **等重跑**（AC-CI-54l）：排程同級之間最久沒動過的先；讓路與排隊者理由 `yield`、不耗次數，自到點起算 `QUEUE_LIMIT`；剛補發重跑而看板落後，以那次執行的更新時刻起算 1 小時、看板落後逾 `BOARD_LAG` 即不算。`decide.NO_CODE`（沒機器、被取消、被取代）不算重複發生，含舊看板記下的 `repeated`。
+- **換機器才綠不准無聲**（P2-B）：偶發信號往回跳過沒機器／只有取消的 attempt；鍵去片號；紅綠兩次 `labels` 不同記 `moved`，各關列名、末行 `moved=<n>`、rc 不變。改派前該次執行已在改派標籤上即改為重跑。測試：`test_ciwait_evidence.FirstRedSurvivesTest`、`test_ciwait_exits.TestNothingIsSilent`、`test_ciwait_actuate`。
 - **證明已齊不等重跑**：狀態 RERUN 而 `Evidence.fix` 齊全（提交、run、紅掉的 job 全在內、`tests` 非空非 `unproven`）即 `fixed`。
 - **出路**（AC-CI-54m）：`test_ciwait_exits.TestPrintedWayWorks` 每一種擋一支，走真 CLI；`Evidence.gap_names` 記改了名的是哪幾支，提示逐支印。
 - **接手寬限**（AC-CI-54n）：`Evidence.reopened` 跟著那一筆；`takeover.reopen(…, inherited=True)` 只在接手那一趟對等重跑的外部因素成立。`board.born()` 讀不到 raise `ReadError`，重建那趟不寫看板、各關 rc 3。
