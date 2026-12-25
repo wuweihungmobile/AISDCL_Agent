@@ -538,16 +538,20 @@ class PytestResultNamesCensusTest(unittest.TestCase):
         self.assertEqual(_python_nameless(source), (1, [2]))
 
     def _really_run(self, files: dict[str, str], *flags: str) -> str:
-        """真起一次 pytest（CI 那組 `-r` 旗標），回它印的東西。"""
+        """真起一次 pytest（CI 那組 `-r` 旗標），回它印的東西。
+        兩個跨平台前提：子行程固定 UTF-8（cp1252 主控台會把中文理由印成跳脫碼）；暫存目錄取解析後
+        的真路徑（macOS `/var` 是符號連結，不解析會讓檔名變成 `../../var/…`）。"""
         with tempfile.TemporaryDirectory(prefix="pytest_result_names_") as tmp:
+            root = str(Path(tmp).resolve())
             for name, body in files.items():
-                Path(tmp, name).write_text(body, encoding="utf-8")
+                Path(root, name).write_text(body, encoding="utf-8")
             done = subprocess.run(
                 [sys.executable, "-m", "pytest", "-q", "-rsfExXp", *flags, "-p",
-                 "no:cacheprovider", "-c", os.devnull, "--rootdir", tmp, "--confcutdir", tmp,
+                 "no:cacheprovider", "-c", os.devnull, "--rootdir", root, "--confcutdir", root,
                  *files],
-                cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                env={**os.environ, "PYTEST_ADDOPTS": ""}, timeout=120)
+                cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                env={**os.environ, "PYTEST_ADDOPTS": "", "PYTHONUTF8": "1",
+                     "PYTHONIOENCODING": "utf-8"}, timeout=120)
         return done.stdout + done.stderr
 
     def test_every_kind_of_skip_is_listed_with_its_name_and_reason(self) -> None:
