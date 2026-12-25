@@ -586,6 +586,11 @@ class TestVerdictDue(unittest.TestCase):
         self.assertFalse(self.due(red(1), trial), "main 那筆還沒有綠")
         self.assertFalse(self.due(red(1, gap_kind="home", gap_run=50)), "標籤那種另走一路")
 
+    def test_a_closed_red_neither_needs_proof_nor_outranks_the_green(self):
+        owed = red(1, gap_kind="lost", gap_run=50)
+        for closed in (State.ARCHIVED, State.FIXED):
+            self.assertTrue(self.due(owed, red(60, state=closed)), closed)
+
     def test_a_green_older_than_the_newest_red_cannot_carry_a_verdict(self):
         old = red(1, gap_kind="lost", gap_run=50)
         for newer in (red(60, **TRIAL), red(60)):

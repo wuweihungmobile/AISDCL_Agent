@@ -208,7 +208,9 @@ def tick(hub, hours):
 
 def rewrite(hub, change):
     """直接改看板分支上的看板檔；寫回舊格式 `board.json`（舊程式寫的就是它）。"""
-    row = hub.objects[hub.objects[hub.head]["tree"]["sha"]]["tree"][0]
+    tree = hub.objects[hub.objects[hub.head]["tree"]["sha"]]
+    row = next(r for r in tree["tree"] if r["path"] == B.FILE or len(tree["tree"]) == 1)
+    tree["tree"] = [row]  # 舊程式寫的樹只有一個檔，沒有墓碑
     blob = hub.objects[row["sha"]]
     raw = base64.b64decode(blob["content"])
     body = json.loads(gzip.decompress(raw) if row["path"].endswith(".gz") else raw)

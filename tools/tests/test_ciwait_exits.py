@@ -10,6 +10,7 @@ import re
 import shlex
 import subprocess
 import sys
+import types
 import unittest
 from _temp_scope import tempfile
 from pathlib import Path
@@ -42,7 +43,7 @@ from test_ciwait_takeover import (  # noqa: E402
     tick,
 )
 
-from lib.ciwait import exits, local, proof, verdicts  # noqa: E402
+from lib.ciwait import candidate, exits, local, population, proof, rooted, verdicts  # noqa: E402
 from lib.ciwait.model import ONLY_ROOTED, State  # noqa: E402
 from lib.ciwait.tick import tick as tick_one  # noqa: E402
 
@@ -56,6 +57,13 @@ def commands(text):
     ways = [ln for ln in text.splitlines() if "出路：" in ln]
     return [c for ln in ways for c in re.findall(r"`([^`]+)`", ln)
             if c.startswith(("python ", "gh ", "CI-Fix"))]
+
+
+def evidenced(**ev):
+    """一筆已取證的看板項（給直接呼叫內部函式的情境）。"""
+    from test_ciwait_gate import red as board_red
+
+    return board_red(1, failed_tests=("tests/test_a.py::test_a",), **ev)
 
 
 def run_as_printed(case, hub, hours, command, **fill):
@@ -1743,6 +1751,84 @@ class TestTwoTagsInOneRedJob(Scene):
             with self.subTest(what):
                 _hub, _tip, rc, out = self.tagged(*also, log=log)
                 self.assertEqual(rc, 1, out)
+
+
+class TestCornersOfTheWayOut(unittest.TestCase):
+    """tools/lib/ciwait/exits.py、rooted.py：獨立 QA s39 存活突變 E1、R1。"""
+
+    def test_the_manual_dispatch_names_the_platform_the_red_was_on(self):
+        item_ = evidenced(workflow="macos-compat-ci")
+        said = exits._stuck(item_, lambda more: more)  # noqa: SLF001
+        self.assertIn("macos-compat-ci.yml", said)
+        self.assertNotIn("windows-compat-ci.yml", said)
+
+    def test_the_verdict_record_reads_the_listing_of_the_run_people_named(self):
+        here, named = [{"conclusion": "success", "id": 1}], [{"conclusion": "success", "id": 2}]
+        green = types.SimpleNamespace(id=7, sha="g" * 40, attempt=1)
+        read = []
+
+        def listing(_names, jobs, *_a):
+            read.append([j["id"] for j in jobs])
+            return {}, {}, set()
+
+        ok = proof.Proof(proof.PROVEN)
+        item_ = evidenced()
+        with mock.patch.object(rooted, "_greens", return_value=[green]), \
+                mock.patch.object(rooted, "jobs_of", return_value=here), \
+                mock.patch.object(proof, "run_proof", return_value=ok), \
+                mock.patch.object(proof, "told_proof", return_value=(ok, set())), \
+                mock.patch.object(proof, "_read", side_effect=listing), \
+                mock.patch.object(rooted.testnames, "fewer", return_value={}):
+            why, got = rooted._file_proof(  # noqa: SLF001
+                "root-infra-ci.yml", [item_], "c" * 40, item_.run.created_at, {}, {},
+                (green, named), None)
+        self.assertEqual((why, got), ("", "run:7/tests:1"))
+        self.assertEqual(read, [[1, 2]])
+
+
+class TestCandidateCornersStillBite(unittest.TestCase):
+    """tools/lib/ciwait/candidate.py：獨立 QA s39 存活突變各一個情境（C2、C3；S40 M5）。"""
+
+    def test_a_repair_already_on_main_keeps_its_command_in_the_way_out(self):
+        item_ = evidenced(gap_kind="lost", gap_run=40, gap_names=("t",))
+        with mock.patch.object(candidate, "tip_runs", return_value=[]):
+            why, _owed, way = candidate.problem([item_], "f" * 40, None)
+        self.assertIn("還沒有綠的", why)
+        self.assertIn("已經上了 main 的那份修復則是", way)
+        self.assertIn("--board-verdict", way)
+        with mock.patch.object(candidate, "tip_runs", return_value=[]):
+            self.assertNotIn("--board-verdict",
+                             candidate.problem([evidenced()], "f" * 40, None)[2])
+
+    def test_a_renamed_job_counts_under_its_new_name_when_listing_platforms(self):
+        item_ = evidenced()
+        seen = []
+
+        def told(*_a, needed, **_k):
+            seen.append(needed)
+            return proof.Proof(proof.PROVEN), {"win32"}
+
+        fact = population._fact({  # noqa: SLF001
+            "id": 9, "name": "w", "path": "w", "event": "push", "head_sha": "f" * 40,
+            "head_branch": "x", "status": "completed", "conclusion": "success",
+            "created_at": "2026-12-27T00:00:00Z", "updated_at": "2026-12-27T00:00:00Z",
+            "run_attempt": 1, "html_url": ""})
+        with mock.patch.object(candidate, "gh_read", return_value={"workflow_runs": [{}]}), \
+                mock.patch.object(candidate.population, "_fact", return_value=fact), \
+                mock.patch.object(candidate, "jobs_of", return_value=[]), \
+                mock.patch.object(candidate.proof, "told_proof", side_effect=told):
+            got = candidate._listed_on(item_, "f" * 40, [], {"unit": "ci.yml:new-unit"}, None)
+        self.assertEqual(got, (9,))
+        self.assertEqual(seen[0], frozenset({"unit", "new-unit"}))
+
+    def test_a_mixed_failure_does_not_borrow_the_other_tags_platform(self):
+        skipped = ("SKIPPED tests/test_a.py::test_a - Skipped: [WINDOWS-NATIVE-ONLY] x\n"
+                   "FAILED tests/test_a.py::test_b - boom\n")
+        jobs = [{"id": 1, "name": "unit", "conclusion": "success", "labels": []}]
+        with mock.patch.object(proof, "read_log", return_value=skipped.splitlines()):
+            got = proof.check(("tests/test_a.py::test_a", "tests/test_a.py::test_b"), "a", "b",
+                              jobs, run=None, judged=True)
+        self.assertEqual(got.names, (), got)
 
 
 class TestTheWayAfterItLandedUnlisted(Scene):

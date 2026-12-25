@@ -21,7 +21,7 @@ from .model import TERMINAL, Board, Item, Policy, ReadError
 #: `proven_on` 的祖先清單。
 Earlier = Callable[[], list[tuple[str, list[str]]]]
 #: `run=` 可寫多支：一支 run 涵蓋不了全部平台時。
-_SEVERAL = "，一支涵蓋不了全部平台就用逗號串起來"
+_SEVERAL = "（一支涵蓋不了全部平台時 `run=` 用逗號串多支）"
 
 
 def _moved_to(item: Item, moves: dict[str, str]) -> str:
@@ -80,11 +80,14 @@ def _owed(item: Item, names: tuple[str, ...], homes: str = "") -> str:
     what = (f"要判定的是 {'、'.join(item.evidence.failed_tests[:10])}（標了只屬於 {homes}"
             if homes else
             f"少掉的是 {'、'.join(names[:10])}（載入失敗的檔修好後會跑的測試變少")
-    more = f" run=<{homes} 上逐支列出它通過的 main 綠 run 編號{_SEVERAL}>" if homes else ""
+    more = f" run=<{homes} 上逐支列出它通過的 main 綠 run 編號>" if homes else ""
+    if sent := exits.dispatch(item):
+        what += f"；它只在排程或手動時跑，上 main 後要自己派 `{sent}`"
     return (f"📣 CI-Fix #{issue}：先放行，上了 main 後要有人下判定，{what}，看板不會自動結案；"
             "沒人下判定，之後的推送會被擋）。確認是刻意的，上 main 跑綠後下 "
             "`python tools/ci_wait.py "
-            f'--board-verdict {issue} rooted --proof "<修復提交>{more}"`')
+            f'--board-verdict {issue} rooted --proof "<修復提交>{more}"`'
+            f"{_SEVERAL if homes else ''}")
 
 
 def _listed_on(m: Item, sha: str, own: list[dict], moves: dict[str, str], run: Runner,
