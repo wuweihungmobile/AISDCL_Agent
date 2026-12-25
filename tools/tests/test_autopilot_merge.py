@@ -2414,6 +2414,16 @@ class PrecheckLikeGitHubTest(unittest.TestCase):
                          "('utf-8', 'cp1252', 'utf-8'))")
         self.assertTrue(got.ok, got.tail)
 
+    def test_the_runner_console_still_raises_on_unencodable_text(self) -> None:
+        """runner 上印不出的字是炸掉而不是變問號：模擬時不得放寬編碼錯誤處理。"""
+        code = "print(chr(0x6574))"
+        got = self._unit("import subprocess; r = subprocess.run("
+                         f"[sys.executable, '-X', 'utf8=0', '-c', {code!r}], capture_output=True, "
+                         "env={k: v for k, v in os.environ.items() if k != 'PYTHONIOENCODING'}); "
+                         "self.assertIn(b'UnicodeEncodeError', r.stderr); "
+                         "self.assertNotEqual(r.returncode, 0)")
+        self.assertTrue(got.ok, got.tail)
+
     def test_the_red_tail_stays_readable(self) -> None:
         got = self._unit("self.fail(chr(0x6574) + chr(0x6a94))")
         self.assertFalse(got.ok)
