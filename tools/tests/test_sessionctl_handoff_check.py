@@ -379,6 +379,49 @@ class UndoneEntrySlicing(unittest.TestCase):
         self.assertNotIn("他節 （", new)
 
 
+class ResealReusesTheSameNumber(unittest.TestCase):
+    """受測模組：`tools/lib/sessionctl/handoff_backlog.py`（OI-20261225-027）。
+
+    WHY：主控層整份重貼、行尾 OI 編號被洗掉時，〈未完成〉同一條曾重複開 2～5 筆。"""
+
+    TEXT = "18:30 額度重置後派獨立 QA 複驗第二批守衛"
+
+    @staticmethod
+    def row(number: int, title: str, state: str = "open", package: str = "p.md") -> dict:
+        return {"id": f"OI-20261225-{number:03d}", "title": title, "state": state,
+                "source": f"handoff:{package}#未完成-{number}", "opened_seq": number}
+
+    def register(self, items: str, rows: list) -> tuple[str, list[str]]:
+        from lib.sessionctl import handoff_backlog  # noqa: PLC0415
+
+        opened: list[str] = []
+
+        def runner(argv):
+            opened.append(argv[argv.index("--title") + 1])
+            return 0, f"open OI-20261226-{len(opened):03d}\n"
+        new, _ = handoff_backlog.register(
+            f"## 未完成\n{items}\n## 下一步\nx", package="p.md", sid="s", repo=Path("."),
+            env={}, runner=runner, lister=lambda argv: (0, json.dumps(rows)))
+        return new, opened
+
+    def test_the_same_number_and_package_reuses_the_open_id(self) -> None:
+        new, opened = self.register(f"1. {self.TEXT}（已排定）", [self.row(1, self.TEXT)])
+        self.assertEqual(opened, [])
+        self.assertIn("（OI-20261225-001）", new)
+
+    def test_closed_other_package_or_another_job_under_that_number_opens_anew(self) -> None:
+        for rows in ([self.row(1, self.TEXT, state="closed")],
+                     [self.row(1, self.TEXT, package="q.md")],
+                     [self.row(2, self.TEXT)],
+                     [self.row(1, "清掉磁碟上的舊容器映像")]):
+            with self.subTest(rows=rows):
+                self.assertEqual(self.register(f"1. {self.TEXT}", rows)[1], [self.TEXT])
+
+    def test_an_id_still_written_on_another_line_is_not_handed_out_twice(self) -> None:
+        items = f"1. {self.TEXT}\n2. 修 Y（OI-20261225-001）"
+        self.assertEqual(self.register(items, [self.row(1, self.TEXT)])[1], [self.TEXT])
+
+
 class SandboxNeverWritesTheRealLedger(unittest.TestCase):
     """OI-20261210-012：沙盒 session（真 `claude -p`）封存時的收件把測試指令寫進正式帳本。"""
 
