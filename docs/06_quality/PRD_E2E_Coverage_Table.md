@@ -59,7 +59,7 @@
 > 證據時效：RV-P1（PASS 2026-12-09T15:35:57Z）⇐ .claude/hooks/check_pending_handoff.py 於 2026-12-24T20:38:17+08:00 改動
 > 證據時效：RV-P2（PASS 2026-12-09T15:36:47Z）⇐ .claude/hooks/check_pending_handoff.py 於 2026-12-24T20:38:17+08:00 改動
 > 證據時效：RV-PB1（PASS 2026-11-19T23:56:27Z）⇐ tools/lib/sessionctl/handoff.py 於 2026-12-25T00:41:18+08:00 改動
-> 證據時效：RV-PP1（PASS 2026-11-20T02:52:23Z）⇐ tools/git-hooks/pre-push 於 2026-12-25T00:41:17+08:00 改動
+> 證據時效：RV-PP1（PASS 2026-11-20T02:52:23Z）⇐ tools/git-hooks/pre-push 於 2026-12-25T14:01:35+08:00 改動
 > 證據時效：RV-PR1（PASS 2026-12-09T21:15:45Z）⇐ tools/lib/sessionctl/handoff.py 於 2026-12-25T00:41:18+08:00 改動
 > 證據時效：RV-PR2（PASS 2026-12-09T21:16:26Z）⇐ tools/lib/sessionctl/handoff.py 於 2026-12-25T00:41:18+08:00 改動
 > 證據時效：RV-PR3（PASS 2026-12-23T10:14:20Z）⇐ tools/lib/sessionctl/handoff.py 於 2026-12-25T00:41:18+08:00 改動
@@ -155,7 +155,7 @@
 > 證據時效：RV-WP04（PASS 2026-12-22T15:03:33Z）⇐ tools/lib/sessionctl/handoff.py 於 2026-12-25T00:41:18+08:00 改動
 > 證據時效：RV-WP05（PASS 2026-12-22T15:06:26Z）⇐ tools/lib/sessionctl/handoff.py 於 2026-12-25T00:41:18+08:00 改動
 > 證據時效：RV-WP06（PASS 2026-11-21T06:10:54Z）⇐ tools/lib/sessionctl/handoff.py 於 2026-12-25T00:41:18+08:00 改動
-> 證據時效：RV-WP09（PASS 2026-11-21T01:44:09Z）⇐ tools/lib/realverify/sandbox.py 於 2026-12-24T00:40:32+08:00 改動
+> 證據時效：RV-WP09（PASS 2026-11-21T01:44:09Z）⇐ tools/lib/realverify/sandbox.py 於 2026-12-25T14:01:28+08:00 改動
 > 證據時效：RV-WP13（PASS 2026-11-21T06:11:29Z）⇐ tools/lib/sessionctl/handoff.py 於 2026-12-25T00:41:18+08:00 改動
 > 證據時效：RV-WP19（PASS 2026-12-16T03:12:21Z）⇐ tools/lib/sessionctl/watch.py 於 2026-12-24T20:38:13+08:00 改動
 > 證據時效：RV-WP20（PASS 2026-12-15T23:24:59Z）⇐ tools/lib/sessionctl/watch.py 於 2026-12-24T20:38:13+08:00 改動
