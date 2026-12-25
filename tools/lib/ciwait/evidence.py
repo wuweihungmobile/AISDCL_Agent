@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from lib.failure_patterns import extract_failed_tests
 
-from . import capacity, classify, failures, proof
+from . import capacity, classify, failures, proof, testnames
 from .decide import SELF_WORKFLOWS, TRANSIENT
 from .ghio import GhError, Runner, gh_read, jobs_path, log_lines, parse_ts
 from .model import Evidence, FixProof, Policy, ReadError, RunFact, causeless, outside
@@ -384,7 +384,8 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     timeout = _timed_out(bad, run)
     read, expired = _read_logs(hard or (named if timeout else []), run)
     category = _category(fact, runs, jobs, read, bool(hard), timeout, run)
-    tests = tuple(sorted({t for j in read for t in j.failed_tests}))
+    tests = tuple(testnames.real_names(
+        sorted({t for j in read for t in j.failed_tests}), fact.sha, run))
     ev = Evidence(
         collected=True, category=category, attempt=fact.attempt,
         legacy_guard=fact.workflow in SELF_WORKFLOWS and _old_guard(fact.sha, run),

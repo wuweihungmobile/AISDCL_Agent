@@ -1110,5 +1110,48 @@ class TestAFileThatWouldNotLoad(Printed):
         self.passes(self.world(log="PASSED tests/test_a.py::test_a\n"), 3)
 
 
+class TestNamesNoGreenRunWouldEverPrint(Printed):
+    """S24 P2-D 其餘：類別層錯誤、Gradle 的假方法名、訊息夾帶的別次明細、跑測工具自己當掉。"""
+
+    END = "##[error]Process completed with exit code 1.\n"
+
+    def test_whole_class_and_fake_gradle_names_are_proven_by_their_members(self):
+        for bad, good in (
+                ("ERROR tests/test_a.py::TestK - x", "PASSED tests/test_a.py::TestK::test_q"),
+                ("SourceMidwayTest > works(int) > executionError FAILED",
+                 "SourceMidwayTest > works(int) > [1] 1 PASSED"),
+                ("a.b.SourceTest > works(int) > initializationError FAILED",
+                 "a.b.SourceTest > works(int) > [1] 1 PASSED"),
+                ("AfterAllBrokenTest > executionError FAILED", "AfterAllBrokenTest > a() PASSED")):
+            with self.subTest(bad):
+                hub = grown(red(1, age_h=5), green(50))
+                hub.said |= {1: f"{bad}\n{self.END}", 50: good + "\n"}
+                for hours in (0, 0.3):
+                    tick(hub, hours)
+                self.passes(hub, 3)
+
+    def bad_log(self, *names):
+        rows = "".join(f"===== FAIL: {n} =====\n" for n in names)
+        hub = grown(red(1, age_h=5))
+        hub.said[1] = rows + self.END
+        hub.files[("tools/tests", A)] = "[]"
+        for name in ("test_sample", "run_parallel"):
+            hub.files |= {(f"tools/tests/{name}.py", A): None, (f"tools/tests/{name}", A): None}
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        return items(hub)[1].evidence
+
+    def test_names_of_files_that_never_existed_are_dropped_but_real_ones_stay(self):
+        got = self.bad_log(NAME, "test_sample.Sample.test_bad", "shard_crash::run_parallel",
+                           "shard_crash::test_x")
+        self.assertEqual(sorted(got.failed_tests), sorted([NAME, "shard_crash::test_x"]))
+
+    def test_nothing_left_means_no_test_name(self):
+        for name in ("test_sample.Sample.test_bad", "shard_crash::run_parallel"):
+            with self.subTest(name):
+                got = self.bad_log(name)
+                self.assertEqual((got.failed_tests, got.extract_failed), ((), True))
+
+
 if __name__ == "__main__":
     unittest.main()

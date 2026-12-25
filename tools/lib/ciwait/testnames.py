@@ -92,6 +92,34 @@ def deleted(name: str, red_sha: str, green_sha: str, run: Runner) -> str:
     return ""
 
 
+def real_names(names: list[str], sha: str, run: Runner) -> list[str]:
+    """剔掉不是這次真的跑過的名字：失敗訊息夾帶另一次跑測工具的明細（`test_sample.…`）、跑測工具自己
+    當掉的 `shard_crash::run_parallel`。判準只有一個：紅提交上讀得到 `tools/tests`，而裡面沒有那個
+    模組（檔或目錄都沒有）。pytest 與 Gradle 的名字、讀不出的一律留著——不能把真的失敗剔掉。"""
+    out = []
+    for name in names:
+        if name.startswith("shard_crash::"):
+            module = name.partition("::")[2].split(".")[0]
+        elif (name.startswith("test_") and "::" not in name and not name.endswith(".py")
+                and len(name.split(".")) >= 3):
+            module = name.split(".")[0]
+        else:
+            module = ""
+        if not module or _there(f"{_UNITTEST_DIR}{module}.py", sha, run) \
+                or _there(f"{_UNITTEST_DIR}{module}", sha, run) \
+                or not _there(_UNITTEST_DIR.rstrip("/"), sha, run):
+            out.append(name)
+    return out
+
+
+def _there(path: str, sha: str, run: Runner) -> bool:
+    """有沒有這個檔或目錄；讀得到東西但讀不懂（目錄回清單）當作有。"""
+    try:
+        return source(path, sha, run) is not None
+    except ReadError:
+        return True
+
+
 # ---------------------------------------------------------------- 載入失敗的檔不能修到變少
 def _marked(decorators: list) -> bool:
     for node in decorators:

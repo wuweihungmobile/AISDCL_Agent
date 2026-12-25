@@ -167,7 +167,7 @@ def _why_skipped(name: str, skips: dict[str, set[str]]) -> set[str]:
 def _maybe_skipped(name: str, folded: set[str]) -> bool:
     """舊格式的合併行有沒有可能就是這支：位置是它的檔，或是看不出屬於哪個測試檔的地方（共用輔助檔、
     pytest 自己的檔、沒寫位置）。只套單支 pytest 名；整檔名照原本的規則。"""
-    if "::" not in name or testnames.unit(name):
+    if "::" not in name:
         return False
     mine = name.split("::")[0]
     return any(at == mine or not re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", at)
