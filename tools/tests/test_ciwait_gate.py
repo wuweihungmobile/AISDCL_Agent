@@ -622,6 +622,25 @@ class TestTrialRed(unittest.TestCase):
         self.assertEqual(rc, 1, said)
         self.assertIn("missing=2:", said[-1])
 
+    def test_the_opening_of_a_merge_does_not_credit_a_trial_group_either(self):
+        hub = Hub([red(1, **TRIAL), red(2, issue=3, workflow="other-ci")])
+        rc, said = self.ask(hub, self.commit("x\n\nCI-Fix: #2"), need_green=False)
+        self.assertEqual(rc, 1, said)
+        self.assertIn("missing=2:", said[-1])
+
+    def test_a_trial_group_owing_a_verdict_releases_only_itself(self):
+        owed = mock.patch.object(candidate, "problem", return_value=("", ["欠判定"], ""))
+        other = red(2, issue=3, workflow="other-ci")
+        for items, want in (([red(1, **TRIAL)], 0), ([red(1, **TRIAL), other], 1)):
+            hub = Hub(items)
+            tip = self.commit(f"x{want}\n\nCI-Fix: #2")
+            self.green_on(hub, tip)
+            with owed:
+                rc, said = self.ask(hub, tip)
+            self.assertEqual(rc, want, said)
+            self.assertIn("欠判定", "\n".join(said))
+        self.assertIn("missing=2:", said[-1])
+
     def test_a_red_without_a_test_name_is_not_fixed_by_documents(self):
         hub = Hub([red(1, **TRIAL)])
         tip = self.commit("words", "docs/a.md")

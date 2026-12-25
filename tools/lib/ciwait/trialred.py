@@ -8,7 +8,8 @@ WHY：試跑版本被更新的版本取代後沒有人會再修它，但同一�
   同一缺陷群只要有一筆不是就整群照舊。
 - 證據跟 `CI-Fix` 同一把尺（`candidate.problem`）：同平台、原失敗測試在候選上逐支列名通過。
   要「先放行、上 main 後補判定」的（測試變少、只屬於別平台）不算——沒進 main 的紅沒有人會補判定。
-- 只放行被證明的那幾筆，不像 `CI-Fix` 修好一群就放行其他群。
+- 只放行被證明的那幾筆，不像 `CI-Fix` 修好一群就放行其他群。試跑群帶了 `CI-Fix` 也一樣：已由候選
+  作證、或只欠判定的，都不拿來放行別群（合入開頭就照這條擋）。
 """
 
 from __future__ import annotations
@@ -31,6 +32,18 @@ class Trials:
     ways: tuple[tuple[int, str], ...] = ()  # 證明不了的 run 與出路
     notes: tuple[str, ...] = ()
     workflows: tuple[str, ...] = ()       # 預跑必須跑到的 `<檔>[@dispatch]`
+    left: tuple[int, ...] = ()            # 整群都是被丟下的試跑紅的那些 run
+
+    def settled(self, members: list, moves: dict, need_green: bool) -> bool:
+        """這一群已由候選作證放行，宣告不必再驗。合入開頭帶了改名的照宣告走（跑完才知道）。"""
+        return all(m.run.id in self.proven for m in members) and (need_green or not moves)
+
+    def declared(self, members: list, owed: list) -> tuple[Trials, bool]:
+        """`CI-Fix` 成立之後：`(結果, 算不算修好一群)`。欠判定的試跑群只放行自己（沒進 main
+        的紅沒有人會補判定，不能拿它放行別群）。"""
+        if owed and all(m.run.id in self.left for m in members):
+            return replace(self, proven=self.proven + tuple(m.run.id for m in members)), False
+        return self, True
 
 
 def _left_behind(item: Item, fact: RunFact | None, run: Runner) -> bool:
@@ -123,7 +136,8 @@ def prove(items: list[Item], tip: str, run: Runner, earlier: candidate.Earlier |
         if ONLY_ROOTED in item.reason:  # 一再復發的群上了 main 也不離開看板
             way += f"；要讓它永久離開看板：{exits.way_out(item)}"
         ways.append((rid, f"這是沒進 main 的試跑紅：{way}"))
-    return Trials(tuple(proven), tuple(ways), tuple(notes), workflows(items))
+    return Trials(tuple(proven), tuple(ways), tuple(notes), workflows(items),
+                  tuple(i.run.id for i in items))
 
 
 def promised(items: list[Item]) -> Trials:
@@ -131,7 +145,8 @@ def promised(items: list[Item]) -> Trials:
     notes = tuple(f"📣 run {i.run.id}（{i.run.workflow}）是沒進 main 的試跑紅：不必宣告，預跑要在 "
                   f"{exits.workflow_file(i)} 做到{_passes(i)}，否則合入最後一關照擋"
                   for i in items)
-    return Trials(tuple(i.run.id for i in items), (), notes, workflows(items))
+    ids = tuple(i.run.id for i in items)
+    return Trials(ids, (), notes, workflows(items), ids)
 
 
 def apply(got, trials: Trials):  # noqa: ANN001, ANN201 — `gate.Verdict`，不反向 import

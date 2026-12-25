@@ -449,7 +449,7 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
             members, owed = _open_members(board, issue, got.blocked), []
             if not members:
                 why = "它不在擋著的清單裡"
-            elif need_green and all(m.run.id in trials.proven for m in members):
+            elif trials.settled(members, moves, need_green):
                 continue  # 已由候選作證放行：不必靠宣告，也不拿它放行別群
             elif _only_docs(root, base, tip, issue, members):
                 why = "紅 log 沒有測試名，而宣告的提交只改了文件"
@@ -466,7 +466,8 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
             if why:
                 notes.append(f"CI-Fix #{issue} 不成立：{why}")
             else:
-                proven.append(issue)
+                trials, fixed = trials.declared(members, owed)
+                proven += [issue] if fixed else []
         got = judge(live, board, now, fixing=tuple(proven), at=at)
         got = replace(got, blocked=tuple(replace(b, way=ways.get(b.issue, b.way))
                                          for b in got.blocked))
