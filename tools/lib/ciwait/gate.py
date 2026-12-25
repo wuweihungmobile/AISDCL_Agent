@@ -360,7 +360,7 @@ def _only_docs(root: Path, base: str, tip: str, issue: int, members: list[Item])
         return False  # 有測試名的看它在候選上通過沒有，不看動了什麼檔
     for row in _git(root, "log", "--format=%H%x00%B%x01", f"{base}..{tip}").split("\x01"):
         sha, _nul, message = row.strip().partition("\x00")
-        if issue in proof.declared(message):
+        if not issue or issue in proof.declared(message):  # 0＝沒有宣告可認，整段提交都算
             files = _git(root, "show", "--name-only", "--format=", sha).split("\n")
             if any(proof.relevant(filter(None, files), m.evidence.log_tail) for m in members):
                 return False
@@ -402,7 +402,7 @@ def _earlier(root: Path, base: str, tip: str) -> candidate.Earlier:
 
 def _trials(board: Board, live: list[RunFact], got: Verdict, now: datetime, *, at: str,
             run: Runner, tip: str, need_green: bool, said: set[int],
-            earlier: candidate.Earlier | None) -> tuple:
+            earlier: candidate.Earlier | None, docs: Callable | None) -> tuple:
     """沒進 main 的試跑紅憑候選作證（`trialred`）：`(結果, 合入期間會過寬限的提醒)`。只在合入與
     推送、且有候選提交時做；`need_green=False`＝合入開頭，往後看一趟合入的時間，現在就講。"""
     if not tip or at not in ("merge", "push"):
@@ -412,7 +412,7 @@ def _trials(board: Board, live: list[RunFact], got: Verdict, now: datetime, *, a
         after, then = trialred.later(board, now)
         soon = [b for b in judge(live, after, then, at=at).blocked if b.run not in ids]
     items = trialred.eligible(board, ids + tuple(b.run for b in soon), live, run)
-    trials = (trialred.prove(items, tip, run, earlier) if need_green
+    trials = (trialred.prove(items, tip, run, earlier, docs) if need_green
               else trialred.promised(items))
     return trials, trialred.warn(board, soon, trials, said)
 
@@ -435,7 +435,8 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
         once = Meter(run)  # 同一次判決裡，compare、log、某提交上的檔都只讀一次
         earlier = _earlier(root, base, tip) if root and base and tip else None
         trials, warned = _trials(board, live, got, now, at=at, run=once, tip=tip,
-                                 need_green=need_green, said=set(said), earlier=earlier)
+                                 need_green=need_green, said=set(said), earlier=earlier,
+                                 docs=earlier and (lambda i: _only_docs(root, base, tip, 0, [i])))
         wanted = sorted(set(must) | set(trials.workflows))
         wanted = [w for w in wanted if f"{w}@dispatch" not in wanted]
         proven, notes = [], [f"CI_FIX_WORKFLOWS={','.join(wanted)}"] if wanted else []
@@ -448,6 +449,8 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
             members, owed = _open_members(board, issue, got.blocked), []
             if not members:
                 why = "它不在擋著的清單裡"
+            elif need_green and all(m.run.id in trials.proven for m in members):
+                continue  # 已由候選作證放行：不必靠宣告，也不拿它放行別群
             elif _only_docs(root, base, tip, issue, members):
                 why = "紅 log 沒有測試名，而宣告的提交只改了文件"
             else:

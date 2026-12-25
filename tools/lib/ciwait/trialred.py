@@ -13,12 +13,13 @@ WHY：試跑版本被更新的版本取代後沒有人會再修它，但同一�
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from . import candidate, evidence, exits
 from .ghio import Runner
-from .model import PREFLIGHT_PREFIX, TERMINAL, Board, Excuse, Item, RunFact, outside
+from .model import ONLY_ROOTED, PREFLIGHT_PREFIX, TERMINAL, Board, Excuse, Item, RunFact, outside
 
 #: 合入開頭往後看多久（一趟合入約 100 分鐘）：這段期間會過寬限的紅，一開始就講。
 HORIZON = timedelta(hours=2)
@@ -85,35 +86,50 @@ def _used(item: Item, at: str, run: Runner) -> str:
     return "、".join(out) or "（同名 job 合併判定）"
 
 
-def prove(items: list[Item], tip: str, run: Runner,
-          earlier: candidate.Earlier | None = None) -> Trials:
+def _passes(item: Item) -> str:
+    """作證要看到什麼：紅 log 有測試名才比得了逐支列名。"""
+    return ("原失敗測試逐支列名通過" if item.evidence.failed_tests
+            else "紅掉的 job 跑綠（紅 log 沒有測試名，沒有逐支列名可比）")
+
+
+def prove(items: list[Item], tip: str, run: Runner, earlier: candidate.Earlier | None = None,
+          docs_only: Callable[[Item], bool] | None = None) -> Trials:
     """逐筆驗候選的試跑；通過的列入放行並說明憑哪一支。"""
     proven, ways, notes = [], [], []
     for item in items:
         rid, file = item.run.id, exits.workflow_file(item)
-        why, owed, _way = candidate.problem([item], tip, run, earlier=earlier)
+        why, owed, better = candidate.problem([item], tip, run, earlier=earlier)
+        if not why and not owed and docs_only and docs_only(item):
+            why = "紅 log 沒有測試名，而候選只改了文件"  # 跟 `CI-Fix` 同一把尺
+            better = "紅 log 沒有測試名：候選要動到程式（或紅 log 點名的文件）才算修好"
         if not why and not owed:
             proven.append(rid)
             at = candidate.proven_on(file, tip, [item], run, earlier)
             whose = f"候選 {at[:12]} " if at == tip else (
                 f"祖先 {at[:12]}（到候選 {tip[:12]} 之間只動了無關的文件）")
             notes.append(f"📣 run {rid}（{item.run.workflow}）是沒進 main 的試跑紅：憑{whose}"
-                         f"的試跑 run {_used(item, at, run)} 逐支列名通過放行")
+                         f"的試跑 run {_used(item, at, run)} {_passes(item)}放行")
             continue
         issue = item.evidence.issue
         why = why or f"{file} 只能先放行、上 main 後補判定"
         notes.append(f"run {rid} 憑候選作證不成立：{why}")
-        ways.append((rid, f"這是沒進 main 的試跑紅：讓候選 {tip[:12]} 自己跑一次 {file} 的試跑"
-                          "（`python tools/autopilot.py merge`／`push` 會代跑），原失敗測試逐支列名"
-                          "通過就放行，不必重跑舊版本"
-                          + (f"；證明只到一半的，提交訊息帶 `CI-Fix: #{issue}`" if issue else "")))
+        way = (f"讓候選 {tip[:12]} 自己跑一次 {file} 的試跑（`python tools/autopilot.py merge`／"
+               f"`push` 會代跑），{_passes(item)}就放行，不必重跑舊版本"
+               + (f"；證明只到一半的，提交訊息帶 `CI-Fix: #{issue}`" if issue else ""))
+        if better and issue and candidate.tip_runs(
+                file, candidate.proven_on(file, tip, [item], run, earlier), run):
+            # 跑過了還不成立：再跑一次沒有用
+            way = better + ("（宣告寫在候選的提交訊息）" if "CI-Fix:" in better else "")
+        if ONLY_ROOTED in item.reason:  # 一再復發的群上了 main 也不離開看板
+            way += f"；要讓它永久離開看板：{exits.way_out(item)}"
+        ways.append((rid, f"這是沒進 main 的試跑紅：{way}"))
     return Trials(tuple(proven), tuple(ways), tuple(notes), workflows(items))
 
 
 def promised(items: list[Item]) -> Trials:
     """合入開頭：還沒跑試跑，先放行、講清楚最後憑什麼放行。"""
     notes = tuple(f"📣 run {i.run.id}（{i.run.workflow}）是沒進 main 的試跑紅：不必宣告，預跑要在 "
-                  f"{exits.workflow_file(i)} 逐支列名通過原失敗測試，否則合入最後一關照擋"
+                  f"{exits.workflow_file(i)} 做到{_passes(i)}，否則合入最後一關照擋"
                   for i in items)
     return Trials(tuple(i.run.id for i in items), (), notes, workflows(items))
 
