@@ -2294,6 +2294,7 @@ class PrecheckMentionTest(unittest.TestCase):
                           (f"{self.SUB}/tests/test_a.py", _REPO)):
             argv, got_cwd, got = precheck.mentions.pytest_call(_REPO, "py", unit, env)
             self.assertEqual((got_cwd, got["PYTHONPATH"]), (cwd, "keep"), argv)
+            self.assertEqual("addopts=" in argv, cwd != _REPO, "子專案的 -n auto 要關掉")
         self.assertFalse(precheck.mentions.passed(f"{self.SUB}/tests/test_a.py", 5))
 
     def test_red_legs_are_only_failure_conclusions(self) -> None:
