@@ -437,7 +437,7 @@ def check_worktree(tree: Path, *, base: str | None = None, home: Path | None = N
     try:
         cg = cr.Git(clone)
         if (cr.make_clone(tree, clone, cr.Git(tree)).returncode != 0
-                or cg("checkout", "-q", "-b", "ap-ts", head).returncode != 0):
+                or cg("checkout", "-q", "-b", "autopilot-tip-sync", head).returncode != 0):
             return CheckResult({}, time.monotonic() - start, ["暫存 clone 建不起來"])
         why = _copy_worktree_state(tree, clone)
         if why:

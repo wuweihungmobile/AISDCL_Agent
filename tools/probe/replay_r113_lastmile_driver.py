@@ -207,7 +207,7 @@ def _isolated_handback_dir():
     ——防止本腳本任何一步意外碰到使用者真正的 `~/.autosdd/handback`（PRD §3(b)1
     的逃生口本來就是為了「單元測試／沙箱不得在家目錄留下移動零件」而設）。
     """
-    tmp = Path(tempfile.mkdtemp(prefix="replay-r113-hb-"))
+    tmp = Path(tempfile.mkdtemp(prefix="replay-r113-heartbeat-"))
     old = os.environ.get("AUTOSDD_HANDBACK_DIR")
     os.environ["AUTOSDD_HANDBACK_DIR"] = str(tmp)
     try:
@@ -259,7 +259,7 @@ def scenario_g1_preflight_real_settings_passes() -> None:
 # G2 —— 交接可見性（§3(b)）
 # ═══════════════════════════════════════════════════════════════════════════
 def scenario_g2_handback_verdict(break_mode: str | None) -> None:
-    tmp = Path(tempfile.mkdtemp(prefix="replay-r113-g2-"))
+    tmp = Path(tempfile.mkdtemp(prefix="replay-r113-gate2-"))
     try:
         spawn_at = datetime.now().timestamp()
         written_text = _handback_text("還有第 4 步")
@@ -448,7 +448,7 @@ def scenario_g3g4_relay_chain_to_exhaustion() -> None:
 
 
 def scenario_g3g4_no_progress_stop_rearms() -> None:
-    tmp = Path(tempfile.mkdtemp(prefix="replay-r113-noprog-"))
+    tmp = Path(tempfile.mkdtemp(prefix="replay-r113-no-progress-"))
     try:
         plan = _build_plan(tmp, "T-replay-noprog", "sid-noprog")
         # 假 spawn 例外（rc=None）：handback_verdict/files_changed 維持 `_run_resume`

@@ -582,7 +582,7 @@ def _self_test() -> int:
     expect(_SYN_ID not in ledger_def_ids("沒有表格的散文提到 " + _SYN_ID, [],
                                          resolved_only=True),
            "版面解析不到的檔不猜狀態 ⇒ 一個 ID 都不貢獻給 done_ids")
-    done_td = tempfile.TemporaryDirectory(prefix="handoff_done_")
+    done_td = tempfile.TemporaryDirectory(prefix="handoff_census_done_")
     keep, _REPO_ROOT = _REPO_ROOT, Path(done_td.name)
     try:
         d2 = _REPO_ROOT / "docs" / "06_quality"
@@ -604,7 +604,7 @@ def _self_test() -> int:
            "生產豁免表為空、天花板 0（DEF-200-241 治本後不再核准歷史假陽性豁免）")
     syn_exempt = {("docs/04_planning/R997_HANDOFF.md", _SYN_ID):  # round-label-ok：合成鍵
                   "合成豁免：理由長度須達門檻才算登記，本句刻意寫滿二十字以上。"}
-    exempt_td = tempfile.TemporaryDirectory(prefix="handoff_exempt_")
+    exempt_td = tempfile.TemporaryDirectory(prefix="handoff_census_exempt_")
     keep, _REPO_ROOT = _REPO_ROOT, Path(exempt_td.name)
     try:
         rel, def_id = next(iter(syn_exempt))

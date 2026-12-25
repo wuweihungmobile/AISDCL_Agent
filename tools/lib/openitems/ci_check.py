@@ -115,7 +115,7 @@ def evaluate(check: dict, root: Path, *, run: Runner | None = None, script: Path
              env: dict | None = None) -> CiResult:
     """跑一次 `ci_wait --once --since-commit`；rc／末行／失敗明細打包。子行程自己出錯（rc 124／127、
     沒有末行）一律落在「還沒完成」（rc 不是 0／1 ⇒ 判 pending），不得被讀成綠。"""
-    scratch = Path(tempfile.mkdtemp(prefix="oi_ci_"))
+    scratch = Path(tempfile.mkdtemp(prefix="openitems_ci_"))
     try:
         argv = build_argv(check, scratch / "failures.json", script)
         child_env = {**(os.environ if env is None else env), "PYTHONUTF8": "1"}

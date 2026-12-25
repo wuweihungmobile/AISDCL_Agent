@@ -35,10 +35,11 @@ PREFIXES = (
     "ap_ci_trace_", "ap_ci_oi_", "ap_ci_home_", "pp_dispatcher_", "pc_dispatcher_",
     "net_ratchet_repo_", "coe_test_", "rv_ci_backoff_", "rv_ci_redguard_", "rv_ci_board_",
     "crossref_test_",
-    "ap_ci_failures_", "ap_ci_preflight_", "autosdd_git_template_", "autosdd_probe_",
-    "autosdd_rvprobe_", "autosdd_schtasks_", "autosdd_spawnwatch_", "engine_resume_job_sim_",
-    "openitems_drive_e2e_", "realverify_leases_e2e_", "rv_wp73_sync_", "two_project_fanout_",
-    "wakechain_e2e_",
+    "autopilot_ci_failures_", "ap_ci_preflight_", "autosdd_git_template_", "autosdd_probe_",
+    "autosdd_realverify_probe_", "autosdd_schtasks_", "autosdd_spawnwatch_",
+    "engine_resume_job_sim_", "openitems_drive_e2e_", "realverify_leases_e2e_", "rv_wp73_sync_",
+    "two_project_fanout_", "wakechain_e2e_",
+    "ap_ci_failures_", "autosdd_rvprobe_",  # 2026-12-26 改名前的舊前綴：只認殘留
 )
 _NAME = re.compile(
     "^(?:" + "|".join(map(re.escape, PREFIXES)) + ")"

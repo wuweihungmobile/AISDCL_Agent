@@ -103,7 +103,7 @@ def run_verification(
     *, mock: bool, config: str, playbook: str, repo_root: Path, timeout: int = 900
 ) -> int:
     """真跑 orchestration（耗 claude 額度）。回傳行程退碼。"""
-    workdir = Path(tempfile.mkdtemp(prefix="corr_loop_"))
+    workdir = Path(tempfile.mkdtemp(prefix="autoclaude_correction_loop_"))
     env = dict(os.environ)
     srv: ThreadingHTTPServer | None = None
     try:

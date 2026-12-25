@@ -73,7 +73,7 @@ def run_ps(script: str, timeout: int = 90) -> tuple[int, str]:
     """以 powershell.exe（5.1）跑一段腳本；BOM＋CRLF 落檔（同 planner.run_powershell）。"""
     if os.name != "nt":  # 作用域內平台守衛：powershell.exe（5.1）是 Windows 專屬載具
         return 127, "not windows"
-    folder = Path(tempfile.mkdtemp(prefix="autosdd_rvprobe_"))
+    folder = Path(tempfile.mkdtemp(prefix="autosdd_realverify_probe_"))
     path = folder / "run.ps1"
     path.write_bytes(("﻿" + script.replace("\r\n", "\n").replace("\n", "\r\n")).encode("utf-8"))
     try:

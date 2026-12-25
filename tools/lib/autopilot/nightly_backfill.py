@@ -140,8 +140,8 @@ def tree_diff_problem(git: Git, a: str, b: str, root: Path) -> str:
 
 
 def replay(clone: Git, main: Path, head: str, now: str, tip: str) -> tuple[str, str]:
-    """`head..now` 全是回填提交時，在 clone 內把 `head..tip` 接到 `now` 上（只動物件與 ap-ts
-    ref、不碰任何工作樹）。回 `(新 tip, "")` 或 `("", 拒絕原因)`。"""
+    """`head..now` 全是回填提交時，在 clone 內把 `head..tip` 接到 `now` 上（只動物件與
+    autopilot-tip-sync ref、不碰任何工作樹）。回 `(新 tip, "")` 或 `("", 拒絕原因)`。"""
     main_git = Git(main)
     if main_git("merge-base", "--is-ancestor", head, now).returncode != 0:
         return "", "主線歷史被改寫"
@@ -168,7 +168,7 @@ def replay(clone: Git, main: Path, head: str, now: str, tip: str) -> tuple[str, 
     why = tree_diff_problem(clone, tip, prev, main)
     if why:
         return "", f"接上後的內容與驗證過的不同：{why}"
-    if clone("update-ref", "refs/heads/ap-ts", prev).returncode != 0:
+    if clone("update-ref", "refs/heads/autopilot-tip-sync", prev).returncode != 0:
         return "", "update-ref 失敗"
     return prev, ""
 
@@ -187,7 +187,7 @@ def fast_forward(g: Git, cg: Git, main: Path, clone: Path, head: str, tip: str,
                 return [why]
             fields["replayed"], head = 1, now
             outcome.trace(home, branch=branch, step="nightly_replay", onto=head, sha=tip)
-        g("fetch", str(clone), "ap-ts")
+        g("fetch", str(clone), "autopilot-tip-sync")
         if ff_past_quick_table(g):
             return None
         if g.out("rev-parse", "HEAD") == head:

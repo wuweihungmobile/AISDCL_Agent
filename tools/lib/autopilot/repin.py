@@ -1,6 +1,6 @@
 """自動重釘（APD §3.2 步驟 4；WP-MERGE 接續棒，主控裁示不接受延後）。
 
-只套「工具自己算得出、且不含人為核准語意」的棘輪值，套在 clone 的 `ap-ts` 分支並自行提交：
+只套「工具算得出、且不含人為核准語意」的棘輪值，套在 clone 的 `autopilot-tip-sync` 分支並自行提交：
   ① `skip_tag_policy._TREE_FILE_FLOORS`（只上修、`int(實測×0.8)`；判準＝`tree_floor_problems`）
   ② `skip_tag_policy._SITE_CLASS_CENSUS`（只准縮小或不變；上升、unclassified 非 0 ⇒ 擋）
   ③ c1c2 `_FROZEN_GUARD_LINES` 逐檔值（`--print-guard-lines` 當回合實量）

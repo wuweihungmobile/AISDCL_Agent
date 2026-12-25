@@ -291,7 +291,7 @@ def _run(
         return done("carrier_leak", [rc.stderr.strip()[-300:]], why="clone_failed")
     cg = cr.Git(clone, runner=git_runner)
     ident = ("-c", "user.name=autopilot", "-c", "user.email=autopilot@localhost")
-    co = cg("checkout", "-q", "-b", "ap-full", head)
+    co = cg("checkout", "-q", "-b", "autopilot-full-run", head)
     if co.returncode != 0:
         return done("carrier_leak", [co.stderr.strip()[-300:]], why="checkout_failed")
     for sha in todo:
@@ -314,20 +314,20 @@ def _run(
             [f"cherry-pick {sha[:12]} 失敗且非空衝突：{pick.stderr.strip()[-300:]}"],
             why="cherry_pick_failed",
         )
-    full = cg.out("rev-list", "--reverse", f"{head}..ap-full").split()
+    full = cg.out("rev-list", "--reverse", f"{head}..autopilot-full-run").split()
     new_tip, stats = split_ledger(cg, head, full)
     outcome.trace(home, branch=branch, step="ledger_split", **stats)
-    cg("update-ref", "refs/heads/ap-ts", new_tip)
-    cg("switch", "-q", "ap-ts")
+    cg("update-ref", "refs/heads/autopilot-tip-sync", new_tip)
+    cg("switch", "-q", "autopilot-tip-sync")
     if repin is not None:
         problems = repin(clone, base_env)
         if problems:
             return done("repin_blocked", problems)
-        # DEF-200-684：repin 提交在 ap-ts 上、tip 已前進；範圍 stdin 須取重釘後的 tip，
+        # DEF-200-684：repin 提交在 autopilot-tip-sync 上、tip 已前進；範圍 stdin 須取重釘後的 tip，
         # 否則 repin 動到的檔不在範圍內、消費檔 leg 靜默漏跑。取不到＝紅。
-        new_tip = cg.out("rev-parse", "--verify", "-q", "refs/heads/ap-ts")
+        new_tip = cg.out("rev-parse", "--verify", "-q", "refs/heads/autopilot-tip-sync")
         if not new_tip:
-            msg = "repin 後解析不到 ap-ts tip（範圍 stdin 無法決定）"
+            msg = "repin 後解析不到 autopilot-tip-sync tip（範圍 stdin 無法決定）"
             return done("carrier_leak", [msg], why="no_tip")
     # 4.5 載具組裝與自證
     link_src = venv_src

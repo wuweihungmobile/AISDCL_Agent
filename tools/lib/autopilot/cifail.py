@@ -124,7 +124,8 @@ def run_ci_wait(
     """前景跑 `ci_wait --commit <sha> --timeout-min B --failures-json <暫存>`；輸出逐行 `emit`。"""
     env = env if env is not None else os.environ
     budget = foreground_budget_min(is_unattended(env), env)
-    workdir = Path(tempfile.mkdtemp(prefix="ap_ci_failures_", dir=temp_roots.configured_tmp_root()))
+    workdir = Path(tempfile.mkdtemp(prefix="autopilot_ci_failures_",
+                                    dir=temp_roots.configured_tmp_root()))
     report = workdir / "failures.json"
     argv = [
         sys.executable,
