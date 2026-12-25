@@ -1005,6 +1005,38 @@ class TestOnlyTheSamePlatformCounts(Printed):
                 hub = self.world(red_shape, [bad, bad], done, [mine, ok], file=LNX)
                 self.assertEqual(gate(hub, 3)[0], rc)
 
+    def test_a_red_without_a_test_name_does_not_move_platforms_either(self):
+        bad = "error: build broke\n##[error]Process completed with exit code 2.\n"
+        for label, rc in (("ubuntu-latest", 1), ("macos-15-intel", 0)):
+            with self.subTest(label):
+                hub = grown(red(1, age_h=5, file=MAC), green(50, file=MAC))
+                hub.shape |= {50: [("unit", "success", "tests", label)]}
+                hub.said |= {1: bad, 50: "ok\n"}
+                hub.commits[C] = ("fix", (f".github/workflows/{MAC}",))
+                for hours in (0, 0.3):
+                    tick(hub, hours)
+                self.assertEqual(gate(hub, 3)[0], rc)
+
+    def test_each_platform_answers_for_its_own_names_only(self):
+        other = "tests/test_a.py::test_y"
+        red_shape = [("mac", "failure", "tests", "macos-latest"),
+                     ("lin", "failure", "tests", "ubuntu-latest")]
+        done = [(n, "success", s, label) for n, _c, s, label in red_shape]
+        end = "##[error]Process completed with exit code 1.\n"
+        hub = self.world(red_shape, [f"FAILED {CASE} - x\n{end}", f"FAILED {other} - x\n{end}"],
+                         done, [f"PASSED {CASE}\n", f"PASSED {other}\n"], file=LNX)
+        self.assertEqual(gate(hub, 3)[0], 0)
+
+    def test_a_verdict_does_not_borrow_the_root_suite_across_platforms(self):
+        both = [("unit", "success", "tests"), ("lin", "success", "tests", "ubuntu-latest")]
+        hub = self.world([("unit", "failure", "tests")], FAILED, both, ["ok\n", PASSED])
+        hub.rows.append(green(60, file=LNX))
+        hub.said[60] = "ok\n"
+        hub.commits[C] = ("fix", ("tools/tests/test_x.py",))
+        rc, out = cli(hub, at(3.1), "--board-verdict", str(items(hub)[1].evidence.issue),
+                      "rooted", "--proof", f"{C} run=60")
+        self.assertEqual(rc, 1, out)
+
 
 class TestMergedIntoAnExistingJob(Printed):
     """S24 P2-C：紅的 job 併進本來就有的 job。同平台而且逐支列名通過才算；別的不算。"""
