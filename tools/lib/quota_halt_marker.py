@@ -208,4 +208,5 @@ def halt_marker_or_rejection(sid: str, decision: object, now: datetime,
             "binding": decision.binding.kind if decision.binding is not None else "",
             "reset_at": str(resets_at or ""), "at": now.isoformat(),
             "transcript": str(transcript) if transcript else "",
-            "resolved_source": source, "account": account or None}, None
+            "resolved_source": source, "account": account or None,
+            "pct": getattr(decision.binding, "pct", None)}, None  # 撞線當時讀數：哨兵早醒要它下降

@@ -147,7 +147,8 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
                 self.assertAlmostEqual((at - now).total_seconds(), want_after, delta=2)
 
     def _waiting_tick(self, sid: str, *, used_pct: float, idle: int = 4000,
-                      reset_source: str = "halt-marker", marker: bool = True):
+                      reset_source: str = "halt-marker", marker: bool = True,
+                      extra_axes: tuple = (), hit_pct: float | None = None):
         """哨兵已排到 4 天後的週 reset；之後快取出現一份新讀數。回 `(rc, 註冊, resume, now)`。"""
         now = datetime.now(UTC).astimezone()
         reset = (now + timedelta(days=4)).isoformat(timespec="seconds")
@@ -162,13 +163,16 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
             qg.write_halt_marker(sid, {
                 "sid": sid, "band": "halt", "binding": "seven_day", "account": "eaf5241f6fe2",
                 "reset_at": reset, "at": (now - timedelta(hours=1)).isoformat(),
-                "transcript": str(transcript), "resolved_source": "payload"})
+                "transcript": str(transcript), "resolved_source": "payload",
+                **({} if hit_pct is None else {"pct": hit_pct})})
         cache = qg.quota_cache_path()
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps({
             "schema": qg.quota_schema(), "account_key": "eaf5241f6fe2",
             "measured_at": now.isoformat(timespec="seconds"),
-            "axes": [{"kind": "seven_day", "pct": used_pct, "resets_at": reset}]}),
+            "axes": [{"kind": "seven_day", "pct": used_pct, "resets_at": reset},
+                     *({"kind": k, "pct": p, "resets_at": reset,
+                        **({"scope_model": m} if m else {})} for k, p, m in extra_axes)]}),
             encoding="utf-8")
         self.addCleanup(lambda: cache.unlink(missing_ok=True))
         registers, resumes = [], []
@@ -194,6 +198,62 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
         self.assertEqual((rc, resumes, len(registers)), (0, [], 1))
         self.assertAlmostEqual((registers[0] - now).total_seconds(),
                                planner.SENTINEL_INTERVAL_SECONDS, delta=5)
+
+    def test_any_full_axis_means_no_early_reset(self) -> None:
+        """OI-20261225-002：模型分軌週限（或任一軸）仍滿 ⇒ 不算提前恢復，安靜等原 reset。
+        五小時窗已重置而別的模型滿也一樣：寧可晚醒，不每兩個巡邏空轉一圈。"""
+        for sid, axes in (("sid-early-opus", (("weekly_scoped", 100.0, "Opus"),)),
+                          ("sid-early-5h", (("five_hour", 3.0, None),
+                                            ("seven_day_sonnet", 100.0, None)))):
+            with self.subTest(sid):
+                rc, registers, resumes, now = self._waiting_tick(
+                    sid, used_pct=40.0, reset_source="transcript-verbatim", marker=False,
+                    extra_axes=axes)
+                self.assertEqual(resumes, [])
+                self.assertLessEqual((registers[0] - now).total_seconds() if registers else 0,
+                                     planner.SENTINEL_INTERVAL_SECONDS + 5)
+
+    def test_a_recorded_hit_reading_must_really_drop(self) -> None:
+        """撞線當時讀數在標記上 ⇒ 比照 park 路要求下降 ≥ EARLY_DROP_PP；沒降就照舊等。"""
+        for sid, cur, want in (("sid-early-jitter", 38.0, 0), ("sid-early-dropped", 30.0, 1)):
+            with self.subTest(sid):
+                _rc, _registers, resumes, _now = self._waiting_tick(
+                    sid, used_pct=cur, hit_pct=40.0)
+                self.assertEqual(len(resumes), want)
+
+    def test_the_hit_reading_outlives_the_voided_marker(self) -> None:
+        """標記作廢後的下一輪巡邏仍比同一個撞線讀數；離開等待狀態才忘掉。"""
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        from lib.sessionctl import sentinel_early  # noqa: PLC0415
+        now = datetime.now(UTC).astimezone()
+        state = {"state": "waiting", "reset_at": (now + timedelta(days=4)).isoformat()}
+        ruling = SimpleNamespace(action="CONTINUE", degraded=False, reserve_until="", vid="v")
+
+        marker_pct = [40.0]
+
+        def gather(sid, transcript, now):
+            return SimpleNamespace(ruling=ruling, hit_pct=marker_pct[0], state=SimpleNamespace(
+                measured_at=now.isoformat(), account_key=None,
+                axes=(quota_policy.Axis("seven_day", 38.0, None),)))
+
+        def look():
+            return sentinel_early.look(state, "sid-early-kept", None, None, now, gather=gather)
+
+        self.assertFalse(look())
+        marker_pct[0] = None
+        self.assertFalse(look(), "標記作廢後不得放寬")
+        state["state"] = "armed"
+        self.assertFalse(look())
+        self.assertNotIn(sentinel_early.HIT_PCT_KEY, state)
+
+    def test_the_halt_marker_records_the_reading_at_the_hit(self) -> None:
+        now = datetime.now(UTC).astimezone()
+        decision = type("D", (), {"band": "halt", "per_axis": (), "binding": quota_policy.Axis(
+            "seven_day", 97.0, (now + timedelta(days=2)).isoformat())})()
+        marker, rejected = qg.halt_marker_or_rejection("sid-hit-pct", decision, now, None, "payload")
+        self.assertIsNone(rejected)
+        self.assertEqual(marker["pct"], 97.0)
 
     def test_early_reset_never_starts_a_second_driver(self) -> None:
         """session 剛動過、或 harness 自己會續接 ⇒ 不提早叫醒。"""

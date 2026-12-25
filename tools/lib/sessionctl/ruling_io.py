@@ -34,6 +34,7 @@ class Snapshot:
     plan: object
     policy: object
     ruling: QR.Ruling
+    hit_pct: float | None = None  # 停工標記記下的撞線當時讀數（作廢前取）
 
 
 def _posture(path: Path) -> dict | None:
@@ -69,8 +70,9 @@ def compose(state, decision, now: datetime, *, sid: str = "", transcript=None, e
                             refresh=lambda _n: state, **(plan_seams or {}))
     # QVD §7.2：先作廢過時標記（換帳號／提前重置），再把剩下的當判決輸入。
     early: list = []
+    held = qg.read_halt_marker(sid) if sid else None
     voided = acctswitch.reconcile(sid, state, policy, now, early=early,
-                                  halt_marker=qg.read_halt_marker(sid) if sid else None)
+                                  halt_marker=held)
     markers = [m for m in (qg.read_halt_marker(sid),) if m] if sid else []
     r = QR.ruling(state, decision, model=model, policy=policy, now=now, markers=markers,
                   voided=voided, early=len(early),
@@ -80,7 +82,7 @@ def compose(state, decision, now: datetime, *, sid: str = "", transcript=None, e
                   no_carrier=_no_carrier(env),
                   detail="" if state.usable() else qg.MEASURE_NOTE.get("reason", ""),
                   reserve_cfg=quota_reserve.config(env))
-    return Snapshot(state, decision, plan, policy, r)
+    return Snapshot(state, decision, plan, policy, r, (held or {}).get("pct"))
 
 
 def gather(sid: str = "", transcript=None, *, env=None, now: datetime | None = None,
