@@ -328,7 +328,8 @@ class NeverStartedTest(unittest.TestCase):
     def test_only_old_nameless_unknown_evidence_is_asked_again(self):
         old = Evidence(collected=True)
         self.assertTrue(neverstarted.needs_probe(old))
-        for change in ({"collected": False}, {"probed": neverstarted.PROBE}, {"category": "external"},
+        for change in ({"collected": False}, {"probed": neverstarted.PROBE},
+                       {"category": "external"},
                        {"failed_steps": ("test",)}, {"failed_tests": ("t",)}):
             self.assertFalse(neverstarted.needs_probe(replace(old, **change)), change)
 

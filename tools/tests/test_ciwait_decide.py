@@ -234,8 +234,8 @@ class NeverStartedDecisionTest(unittest.TestCase):
 
 
 class NoCodeToFixTest(unittest.TestCase):
-    """被新推送取代、被取消、沒領到機器：沒有程式可修。過了 GitHub 的可重跑期，之後同 job 也綠過，就沒有
-    東西可給人判了（2026-12-26 看板有 70 筆這種卡在待判定）。"""
+    """`tools/lib/ciwait/decide.py`：被新推送取代、被取消、沒領到機器，都沒有程式可修。過了可重跑
+    期，之後同 job 也綠過，就沒有東西可給人判了（2026-12-26 看板有 70 筆這種卡在待判定）。"""
     KINDS = ("superseded", "cancelled", "cloud-capacity")
 
     def test_beyond_rerunning_a_later_green_of_the_same_job_closes_it(self):

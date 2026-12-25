@@ -741,14 +741,14 @@ class TestRenames(WithCandidate):
              ("分片 (2)", "success", "tests v2")]
 
     def split(self, after, before=None):
-        """紅在 smoke 的 `tests` 步驟、log 沒有測試名；之後 main 長成 `after`。回判定的 (rc, 輸出)。"""
+        """紅在 smoke 的 `tests` 步驟、log 沒有測試名；之後 main 長成 `after`。回判定的結果。"""
         hub = self.renamed(after, before=before or [("smoke", "failure", "tests")],
                            said="boom\n##[error]Process completed with exit code 1.\n", log="ok\n")
         return cli(hub, at(3.1), "--board-verdict", str(items(hub)[1].evidence.issue), "rooted",
                    "--proof", f"{C} step=tests => tests v2")
 
     def test_a_step_split_out_into_new_jobs(self):
-        """三支流程的 tools/tests 步驟搬進後來才有的分片 job，111 筆舊紅因此收不了案。"""
+        """三支流程的根層測試步驟搬進後來才有的分片 job，111 筆舊紅因此收不了案。"""
         rc, out = self.split(self.SPLIT)
         self.assertEqual(rc, 0, out)
 
@@ -768,7 +768,7 @@ class TestRenames(WithCandidate):
     def test_a_replaced_test_does_not_excuse_the_others_in_the_group(self):
         """群裡只有一支改名：換那一支，別支照原名要列名通過。"""
         now = "test_x.T.test_two_v2"
-        ours, both_ran = "tools/tests/test_x.py", f"PASSED {NAME}\nPASSED {now}\n"
+        ours, both_ran = "unit/test_x.py", f"PASSED {NAME}\nPASSED {now}\n"
         for log, file, want in ((both_ran, ours, 0), (f"PASSED {now}\n", ours, 1),
                                 (f"PASSED {NAME}\n", ours, 1), (both_ran, "src/a.py", 1)):
             both = f"===== FAIL: {NAME} =====\n===== FAIL: {OTHER} =====\n##[error]x\n"
@@ -799,7 +799,8 @@ class TestRenames(WithCandidate):
                            before=[("nightly", "failure", "tests"), ("smoke", "failure", "x")],
                            said="boom\n##[error]x\n", log="ok\n")
         hub.rows += [green(49, age_h=2, event="schedule"), green(48, age_h=2, branch="work")]
-        hub.shape[49], hub.said[49] = [("nightly", "success", "tests"), ("smoke", "skipped", "")], "ok\n"
+        hub.shape[49] = [("nightly", "success", "tests"), ("smoke", "skipped", "")]
+        hub.said[49] = "ok\n"
         number = str(items(hub)[1].evidence.issue)
         for told, want in (("49", 1), ("50", 1), ("49,50,48", 1), ("49,50", 0)):  # 48 不在 main 上
             rc, out = cli(hub, at(3.1), "--board-verdict", number, "rooted", "--proof",
@@ -1834,7 +1835,7 @@ class TestCornersOfTheWayOut(unittest.TestCase):
 
     def test_the_verdict_record_reads_the_listing_of_the_run_people_named(self):
         here, named = [{"conclusion": "success", "id": 1}], [{"conclusion": "success", "id": 2}]
-        green = types.SimpleNamespace(id=7, sha="g" * 40, attempt=1)
+        green = types.SimpleNamespace(id=7, sha="g" * 40, attempt=1, path=FLOWS + "other.yml")
         read = []
 
         def listing(_names, jobs, *_a):
@@ -1851,7 +1852,7 @@ class TestCornersOfTheWayOut(unittest.TestCase):
                 mock.patch.object(rooted.testnames, "fewer", return_value={}):
             why, got = rooted._file_proof(  # noqa: SLF001
                 "root-infra-ci.yml", [item_], "c" * 40, item_.run.created_at, {}, {},
-                (green, named), None)
+                ([green], named), None)
         self.assertEqual((why, got), ("", "run:7/tests:1"))
         self.assertEqual(read, [[1, 2]])
 

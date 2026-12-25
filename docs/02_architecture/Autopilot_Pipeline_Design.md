@@ -654,7 +654,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 | 5 | 不可重跑 ∧ 群判定 `rooted` ∧ 該紅建立於判定前且不含修復提交 | **ARCHIVED**（略過且有修復證明 ⇒ FIXED） | — | — | 無 | 終態 |
 | 6 | 不可重跑 ∧ 群判定 `bypassed`／`open` | FIXING | 缺陷群負責人 | 72 小時 | 派修 | 群轉 `rooted` ⇒ ARCHIVED |
 | 7 | 不可重跑 ∧ attempt≥2 ∧ 有修復證明 | **FIXED** | — | — | 無 | 終態 |
-| 7a | 沒有程式可修（`decide.NO_CODE`：被取代、取消、沒領到機器、從沒開始跑）∧（不可重跑 ∨ 舊版守護的紅）∧ 之後 main 同 job 綠過 ∧ 群沒判 `bypassed`／`open` | **FIXED** | — | — | 無 | 終態；沒有東西可給人判（2026-12-26 有 70 筆這種卡在待判定） |
+| 7a | 沒有程式可修（`decide.NO_CODE`：被取代、取消、沒領到機器、從沒開始跑）∧（不可重跑 ∨ 舊版守護的紅）∧ 之後 main 同 job 綠過 ∧ 群沒判 `bypassed`／`open` | **FIXED** | — | — | 無 | 終態；沒有東西可給人判（實例：70 筆這種卡在待判定，OI-20261226-003） |
 | 8 | 不可重跑 ∧ 容量／外部服務／`action_required`（沒有 7a 的綠） | BLOCKED | 掌舵者 | 72 小時升級 | 列名、不自動核准 fork run | 人工處置或 GitHub 端消失 |
 | 9 | 其餘（含尚未取證；已歸群無判定者理由 `needs_verdict`；不可重跑 ∧ attempt≥2 ∧ 逾時走 FIXING） | TRIAGE | 主控 | 2 小時分流 | 收證據、歸群 | 有群與判定 ⇒ 5／6 |
 
