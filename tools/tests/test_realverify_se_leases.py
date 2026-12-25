@@ -784,7 +784,8 @@ class PopenIntoBranchTest(unittest.TestCase):
     def test_the_caller_creation_flags_are_kept(self):
         for given, expected in ((None, 0x4), (0x08000000, 0x08000004)):
             kw = {} if given is None else {"creationflags": given}
-            with self.subTest(given=given), mock.patch.object(self.tree.subprocess, "Popen") as popen:
+            popen_patch = mock.patch.object(self.tree.subprocess, "Popen")
+            with self.subTest(given=given), popen_patch as popen:
                 self.tree.popen_into([], ["x"], **kw)
                 self.assertEqual(popen.call_args.kwargs["creationflags"], expected)
 
