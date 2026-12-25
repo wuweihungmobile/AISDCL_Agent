@@ -514,11 +514,12 @@ class PytestResultNamesCensusTest(unittest.TestCase):
                  "-c", os.devnull, "--rootdir", tmp, "test_case.py"],
                 cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 env={**os.environ, "PYTEST_ADDOPTS": ""}, timeout=120)
-        names = {n.split("::", 1)[1]: words
+        names = {n.split("::", 1)[-1]: words
                  for n, words in named_results(done.stdout.splitlines()).items()}
-        self.assertEqual(names["test_ok"], {"PASSED"}, done.stdout)
-        self.assertEqual(names["test_no"], {"FAILED"}, done.stdout)
-        self.assertIn("FAILED", names["T::test_sub"], done.stdout)
+        said = done.stdout + done.stderr
+        self.assertEqual(names.get("test_ok"), {"PASSED"}, said)
+        self.assertEqual(names.get("test_no"), {"FAILED"}, said)
+        self.assertIn("FAILED", names.get("T::test_sub", ()), said)
         self.assertEqual({n.split("::", 1)[1] for n in extract_failed_tests(done.stdout)},
                          {"test_no", "T::test_sub"}, done.stdout)
         said = ("[gw0] [ 9%] SUBSKIPPED(n='1') a.py::T::test_sub \n"
