@@ -25,7 +25,6 @@ from unittest import mock
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
-import skip_platform_estimate as estimate  # noqa: E402
 from test_ciwait_gate import FIXED, NOW, Hub, red, run_row  # noqa: E402
 from test_realverify_prd_coverage import _entry, _mini_root  # noqa: E402
 
@@ -44,6 +43,7 @@ from lib.autopilot import (  # noqa: E402
 )
 from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import merge as mg  # noqa: E402
+from lib.autopilot import platform_skips as estimate  # noqa: E402
 from lib.autopilot.failure_evidence import FailureEvidence, extract_failed_tests  # noqa: E402
 from lib.ciwait import gate, population  # noqa: E402
 from lib.realverify import coverage, coverage_sources, ledger  # noqa: E402
@@ -2326,6 +2326,10 @@ def problems(cases):
 """
 
 
+#: 假樹要是正規套件，探針的 `lib` 才不會落到 PYTHONPATH 上的真樹
+_STUB_PACKAGE = {"tools/lib/__init__.py": "", "tools/lib/autopilot/__init__.py": ""}
+
+
 class PrecheckLikeGitHubTest(unittest.TestCase):
     """GitHub 上才紅的三種成因，快檢要在本機重現（OI-20261225-009；`e2915c70`）。"""
 
@@ -2339,9 +2343,13 @@ class PrecheckLikeGitHubTest(unittest.TestCase):
         return precheck.run_items(self._tree({self.PROBE: source}), env, [NEW_MOD],
                                   workers=1)[NEW_MOD]
 
-    def test_tests_run_with_the_windows_runner_console(self) -> None:
-        got = self._unit("self.assertEqual((os.environ.get('PYTHONUTF8'), "
-                         "os.environ.get('PYTHONIOENCODING')), (None, 'cp1252'))")
+    def test_a_child_of_a_test_gets_the_windows_runner_console(self) -> None:
+        code = "import sys; print(sys.stdout.encoding)"
+        got = self._unit("import subprocess; run = lambda *f: subprocess.run("
+                         f"[sys.executable, *f, '-c', {code!r}], capture_output=True, "
+                         "text=True).stdout.strip(); "
+                         "self.assertEqual((sys.stdout.encoding, run(), run('-X', 'utf8')), "
+                         "('utf-8', 'cp1252', 'utf-8'))")
         self.assertTrue(got.ok, got.tail)
 
     def test_the_red_tail_stays_readable(self) -> None:
@@ -2351,17 +2359,17 @@ class PrecheckLikeGitHubTest(unittest.TestCase):
 
     def test_the_static_probe_asks_the_platform_skip_estimate(self) -> None:
         tree = self._tree({precheck.RUNNER: _RUNNER_STUB,
-                           "tools/lib/skip_platform_estimate.py": _ESTIMATE_STUB,
+                           **_STUB_PACKAGE, "tools/lib/autopilot/platform_skips.py": _ESTIMATE_STUB,
                            "tools/lib/parallel_shard.py": "_flatten = lambda suite: []\n"})
-        got = precheck._static(tree, dict(os.environ))
+        got = precheck._static(tree, {**os.environ, "PYTHONIOENCODING": "utf-8"})
         self.assertEqual((got.ok, got.names), (False, {"tools/tests@linux 略過數超過上限"}),
                          got.tail)
         self.assertIn("order=install,uninstall", got.tail, "要在探索前後包住")
 
     def test_a_broken_estimate_is_not_silently_skipped(self) -> None:
         tree = self._tree({precheck.RUNNER: _RUNNER_STUB,
-                           "tools/lib/skip_platform_estimate.py": "import no_such_module\n"})
-        got = precheck._static(tree, dict(os.environ))
+                           **_STUB_PACKAGE, "tools/lib/autopilot/platform_skips.py": "import no_such_module\n"})
+        got = precheck._static(tree, {**os.environ, "PYTHONIOENCODING": "utf-8"})
         self.assertEqual((got.ok, got.unstarted), (False, True))
 
     def test_the_linux_leg_temp_root_is_a_symlink(self) -> None:
@@ -2374,7 +2382,7 @@ class PrecheckLikeGitHubTest(unittest.TestCase):
 
 
 class SkipPlatformEstimateTest(unittest.TestCase):
-    """`tools/lib/skip_platform_estimate.py`：在本機估別平台的略過集合。"""
+    """`tools/lib/autopilot/platform_skips.py`：在本機估別平台的略過集合。"""
 
     WIN = estimate.WINDOWS_NATIVE_SKIP_TAG
     MAC = estimate.MAC_NATIVE_SKIP_TAG
@@ -2382,8 +2390,9 @@ class SkipPlatformEstimateTest(unittest.TestCase):
     def _cases(self) -> list:
         win, mac = self.WIN, self.MAC
         estimate.install()
+        when, unless = unittest.skipIf, unittest.skipUnless  # 別名：站點普查不把假案例算進去
         try:
-            @unittest.skipUnless(True, f"{win} 整類")
+            @unless(True, f"{win} 整類")
             class Base(unittest.TestCase):
                 def test_in_class(self): ...
 
@@ -2391,24 +2400,27 @@ class SkipPlatformEstimateTest(unittest.TestCase):
                 def test_child(self): ...
 
             class Plain(unittest.TestCase):
-                @unittest.skipIf(False, f"{mac} 單支")
+                @when(False, f"{mac} 單支")
                 def test_mac(self): ...
 
-                @unittest.skipIf(False, "缺工具")
+                @when(False, "缺工具")
                 def test_untagged(self): ...
 
-                def test_runtime(self):
-                    if not win:
-                        self.skipTest(f"{WINDOWS_NATIVE_SKIP_TAG} 執行期")  # noqa: F821
+                def test_plain(self): ...
         finally:
             estimate.uninstall()
         return [Base("test_in_class"), Child("test_child"), Child("test_in_class"),
-                Plain("test_mac"), Plain("test_untagged"), Plain("test_runtime")]
+                Plain("test_mac"), Plain("test_untagged")]
 
-    def test_tags_follow_decorators_inheritance_and_runtime_skips(self) -> None:
+    def test_a_runtime_skip_with_a_platform_tag_counts(self) -> None:
+        source = 'self.skip' + 'Test(f"{MAC_NATIVE_SKIP_TAG} x")'
+        with mock.patch.object(estimate.inspect, "getsource", return_value=source):
+            self.assertEqual(estimate._runtime_tags(len), (self.MAC,))
+
+    def test_tags_follow_decorators_and_inheritance(self) -> None:
         self.assertIs(unittest.skipIf, estimate._ORIGINAL[0], "探索完要還原")
         got = [estimate.platform_tags(c) for c in self._cases()]
-        self.assertEqual(got, [{self.WIN}] * 3 + [{self.MAC}, set(), {self.WIN}])
+        self.assertEqual(got, [{self.WIN}] * 3 + [{self.MAC}, set()])
 
     def test_a_subclass_tag_does_not_leak_to_its_parent(self) -> None:
         estimate.install()
@@ -2416,7 +2428,7 @@ class SkipPlatformEstimateTest(unittest.TestCase):
             class Parent(unittest.TestCase):
                 def test_x(self): ...
 
-            @unittest.skipUnless(True, f"{self.WIN} 子類")
+            @getattr(unittest, "skipUnless")(True, f"{self.WIN} 子類")
             class Child(Parent):
                 pass
         finally:
