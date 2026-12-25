@@ -1144,6 +1144,8 @@ class TestAFileThatWouldNotLoad(Printed):
         marked = kept + "\n@pytest.mark.skip\ndef test_b():\n    pass\n"
         klass = "@unittest.skip('x')\nclass T:\n    def test_b(self):\n        pass\n" + kept
         for what, more in (("刪掉", {"fixed": kept}), ("標略過", {"fixed": marked}),
+                           ("標略過、紅的是語法錯誤", {
+                               "fixed": marked, "broken": f"{self.FIXED}\nX = (\n"}),
                            ("整類標略過", {"fixed": klass, "broken": "def (:\n" + self.FIXED}),
                            ("有列名也一樣", {"fixed": kept,
                                              "log": "PASSED tests/test_a.py::test_a\n"})):
