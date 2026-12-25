@@ -628,6 +628,12 @@ class TestTrialRed(unittest.TestCase):
         self.assertEqual(rc, 1, said)
         self.assertIn("missing=2:", said[-1])
 
+    def test_the_opening_lets_a_declared_rename_wait_for_the_run(self):
+        hub = Hub([red(1, **TRIAL), red(2, issue=3, workflow="other-ci")])
+        tip = self.commit("x\n\nCI-Fix: #2 unit => unit-tests")
+        rc, said = self.ask(hub, tip, need_green=False)
+        self.assertEqual(rc, 0, said)
+
     def test_a_trial_group_owing_a_verdict_releases_only_itself(self):
         owed = mock.patch.object(candidate, "problem", return_value=("", ["欠判定"], ""))
         other = red(2, issue=3, workflow="other-ci")
