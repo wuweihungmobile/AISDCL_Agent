@@ -439,7 +439,7 @@ class LockTest(unittest.TestCase):
         seen: dict = {}
 
         def fake_run(argv, **kw):
-            seen.update(kw)
+            seen.update(kw, argv=argv)
             Path(kw["stdout"].name).write_text("ok\n", encoding="utf-8")
             return subprocess.CompletedProcess(argv, 0)
 
@@ -451,6 +451,8 @@ class LockTest(unittest.TestCase):
         ):
             mg.run_prepush(tmp, {}, "", tmp / "log")
         self.assertEqual(seen["timeout"], locks.SUITE_TIMEOUT_SECONDS)
+        # 沒告訴 hook 目的地 ⇒ 它在 clone 裡問 GitHub、讀不到、擋下每一次合入（2026-12-25 首次合入實例）
+        self.assertEqual(seen["argv"][2:], ["autopilot-clone", tmp.as_posix()])
 
     def test_fresh_lock_blocks_and_old_lock_is_taken_and_touch_renews(self) -> None:
         from lib.autopilot import locks

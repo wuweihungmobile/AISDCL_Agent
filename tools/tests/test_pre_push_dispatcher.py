@@ -344,9 +344,10 @@ class TestPrePushDispatcher(unittest.TestCase):
         return str(shim)
 
     def _run_dispatcher(
-        self, stdin_text: str, extra_env: dict[str, str] | None = None
+        self, stdin_text: str, extra_env: dict[str, str] | None = None, *dest: str
     ) -> tuple[int, str, str]:
         """於 fake repo cwd 以探測到的 bash 真跑 dispatcher，回傳 (rc, stdout, stderr)。
+        `dest`＝git 給 hook 的兩個參數（遠端名、目的地）；不給＝不知道推去哪裡。
 
         `extra_env`（多 CPU 平衡負載第二十二輪新增）：測試並行段的逃生口
         `AUTOSDD_PREPUSH_SERIAL_LEGS` 等場景專屬覆寫，預設 None 不影響既有呼叫點。
@@ -379,7 +380,7 @@ class TestPrePushDispatcher(unittest.TestCase):
         if extra_env:
             env.update(extra_env)
         proc = subprocess.run(
-            [_BASH, "tools/git-hooks/pre-push"],
+            [_BASH, "tools/git-hooks/pre-push", *dest],
             cwd=str(self.repo),
             # bytes 餵 stdin：text 模式會把 \n 翻成 os.linesep（Windows=\r\n），
             # \r 黏進 sha 欄位 → git diff 失敗 → 誤觸 fail-safe，測試全面失真。
@@ -658,6 +659,19 @@ class TestPrePushDispatcher(unittest.TestCase):
         rc, _out, err = self._run_dispatcher(self._push_line(sha, self.base_sha))
         self.assertEqual(rc, 1)
         self.assertIn("非綠守衛無法執行", err)
+
+    def test_red_gate_skips_only_a_local_path_destination(self) -> None:
+        """合入工具在 clone 內預演推 main：目的地是本機路徑 ⇒ 不判（否則每次合入都被擋）；
+        GitHub 的寫法照判，看起來像磁碟代號的 ssh 別名也照判。"""
+        self._write("docs/x.md", "# changed\n")
+        line = self._push_line(self._commit_all("work"), self.base_sha)
+        red = {"FAKE_RED_GATE": "1"}
+        for url in ("C:/t/clone", "/tmp/clone", "file:///rv"):
+            rc, out, err = self._run_dispatcher(line, red, "autopilot-clone", url)
+            self.assertEqual(rc, 0, f"{url}：{out}{err}")
+        self.assertFalse(self.marker_red_gate.exists())
+        for url in ("https://github.com/o/r.git", "git@github.com:o/r.git", "g:o/r"):
+            self.assertEqual(self._run_dispatcher(line, red, "origin", url)[0], 1, url)
 
     def test_branch_deletion_runs_no_legs(self) -> None:
         """情境 5：刪除遠端分支（local_sha 全零）→ 所有 leg 不跑、且不落入 fail-safe。

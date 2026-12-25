@@ -55,14 +55,15 @@ def parse_red_legs(text: str, rc: int) -> list[str]:
 
 
 def run_prepush(clone: Path, env: Mapping[str, str], stdin: str, log: Path) -> SuiteResult:
-    """在 clone 內以合成 stdin 直接呼叫 `<clone>/tools/git-hooks/pre-push`（APD §3.3）。"""
+    """在 clone 內以合成 stdin 直接呼叫 `<clone>/tools/git-hooks/pre-push`（APD §3.3）。
+    目的地照 git 的慣例給第 2 個參數＝clone 路徑：GitHub 的 main 不會動，hook 據此不問非綠守衛。"""
     bash = cr.find_bash()
     if bash is None:
         return SuiteResult(127, ["找不到 Git Bash（Find-GitBash 的 Python 對等）"])
     hook = (clone / "tools" / "git-hooks" / "pre-push").as_posix()
     with log.open("w", encoding="utf-8", errors="replace") as fh:
         proc = subprocess.run(
-            [bash, hook],
+            [bash, hook, "autopilot-clone", clone.as_posix()],
             input=stdin,
             cwd=clone,
             env=dict(env),
