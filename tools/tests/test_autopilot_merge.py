@@ -2498,6 +2498,17 @@ class SkipPlatformEstimateTest(unittest.TestCase):
         self.assertEqual(estimate.platform_tags(Parent("test_x")), set())
         self.assertEqual(estimate.platform_tags(Child("test_x")), {self.WIN})
 
+    def test_a_keyword_reason_is_accepted_and_tagged(self) -> None:
+        """`skipUnless(條件, reason=…)` 是合法寫法：不得炸掉整個模組。"""
+        estimate.install()
+        try:
+            @getattr(unittest, "skipUnless")(True, reason=f"{self.WIN} 具名")
+            class Keyword(unittest.TestCase):
+                def test_x(self): ...
+        finally:
+            estimate.uninstall()
+        self.assertEqual(estimate.platform_tags(Keyword("test_x")), {self.WIN})
+
     def test_predict_counts_per_platform(self) -> None:
         tagged = {"m.C.win": {self.WIN}, "m.C.mac": {self.MAC}, "m.C.old": set(),
                   "m.C.both": set()}

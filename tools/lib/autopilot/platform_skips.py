@@ -37,9 +37,9 @@ _RUNTIME = re.compile(
 
 
 def _marking(factory):
-    def wrapped(*args):
-        inner = factory(*args)
-        reason = str(args[-1]).lstrip()
+    def wrapped(*args, **kwargs):
+        inner = factory(*args, **kwargs)
+        reason = str(kwargs["reason"] if "reason" in kwargs else args[-1]).lstrip()
         tags = tuple(t for t in _PLATFORM_TAGS if reason.startswith(t))
 
         def decorate(obj):
