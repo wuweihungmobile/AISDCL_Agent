@@ -13,7 +13,7 @@ import time
 
 from ..sandbox import projects_dir, slug_of
 from . import CaseContext, case
-from .autoswitch_hand import qw_schema  # 套件邊界：經存量檔間接取用
+from .autoswitch_hand import quotawall_schema  # 套件邊界：經存量檔間接取用
 from .prd_px_lib import ev, t5, t5_sandbox_env
 from .quotawall_keepwarm import CTX_TOKENS, _Clock, _fresh_cache, _Kw, _last_verdict
 from .quotawall_keepwarm_early import ANCHOR_AGE_S, CHAIN_T_KW_MIN, R1_S, _ping_turn
@@ -55,8 +55,8 @@ def _park_early(ctx: CaseContext, bad: list[str], sealed: bool) -> None:
     mk = marker_of(sb)
     label = mk["jobs"][0]["label"]
     ctx.sched_track(label)
-    if mk.get(qw_schema.MK_PRIMARY_SOURCE) != "reset":
-        bad.append(f"{d} 標記 primary_source 期望 reset、實得 {mk.get(qw_schema.MK_PRIMARY_SOURCE)!r}")
+    if mk.get(quotawall_schema.MK_PRIMARY_SOURCE) != "reset":
+        bad.append(f"{d} 標記 primary_source 期望 reset、實得 {mk.get(quotawall_schema.MK_PRIMARY_SOURCE)!r}")
     args = ("--min", str(CHAIN_T_KW_MIN), "--idle-min", "2")
     with t5(sb, clock.responder()) as stub:
         env = t5_sandbox_env(sb, stub, **LOW_MIN_CTX)

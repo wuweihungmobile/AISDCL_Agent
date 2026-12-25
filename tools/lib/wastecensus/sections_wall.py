@@ -15,7 +15,7 @@
 付費 ping」推得；(sid, reset) 的 reset 取 run 帶的欄位（若有）、否則同 sid 最近的 `park_armed`
 ／`keepwarm_early_reset`、再否則空。舊資料的 park 失敗沒有終態痕跡，原因由 oldwin 痕跡（同
 sid、job 開始後 5 分鐘內的 close_refused／close_failed）對應。事件名只有
-`session_switch_spawning` 來自 `qw_schema`（其餘是字面，兩邊相等由
+`session_switch_spawning` 來自 `quotawall_schema`（其餘是字面，兩邊相等由
 `test_waste_census_wall.py` 斷言，REQ-SS-21 同款）。
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 import re
 
-from lib.sessionctl import qw_calc, qw_schema
+from lib.sessionctl import quotawall_calc, quotawall_schema
 
 from .annotate import units
 from .pace_metrics import epoch, hour_key, short_samples
@@ -42,7 +42,7 @@ EV_STOP_MUTED, EV_SPAWNED_SWITCH = "quotawall_stop_muted", "session_switch_spawn
 OLDWIN_FAIL_EVENTS = ("oldwin_close_refused", "oldwin_close_failed")
 
 CUT_MARK = "continuing automatically at"
-WALL_TEXT_RE = re.compile(r"hit your|usage limit", re.IGNORECASE)  # 同 sessionctl/qw_wall
+WALL_TEXT_RE = re.compile(r"hit your|usage limit", re.IGNORECASE)  # 同 sessionctl/quotawall_wall
 MIN_CC_FRAC = 0.5      # M-K7：後一筆 cache_creation ≥ 這個比例 × 前一筆上下文
 CROSS_HIT = 0.9        # M-K8：reset 後首筆 cache_read ≥ 這個比例 × 前一筆上下文
 NOT_RESUMED_MIN = 30   # M-K9：reset 後這麼久內該 sid 與其 fork／FRESH 皆無 assistant 記錄
@@ -56,7 +56,7 @@ LEGACY_READ_S = 180.0  # 舊資料：ping 後這麼久內的第一筆 Stop 讀�
 PING_PAIR_MAX_S = 3 * 3600.0
 AGENT_TAIL_TURNS = 4   # 在飛代理收尾預估：該代理最後幾回合的加權單位
 MIN_INTERVALS = 8      # REQ-QW-52：量測區間不足 ⇒ 未校準
-KEY_PP, KEY_BURN, KEY_AGENT = qw_calc.KEY_PP, qw_calc.KEY_BURN, qw_calc.KEY_AGENT
+KEY_PP, KEY_BURN, KEY_AGENT = quotawall_calc.KEY_PP, quotawall_calc.KEY_BURN, quotawall_calc.KEY_AGENT  # noqa: E501
 _PING_VERDICTS = ("ping", "resume", "cap", "handed_over")
 
 
@@ -65,7 +65,7 @@ def _ctx(turn: dict) -> int:
 
 
 def _at(row: dict) -> float | None:
-    return qw_schema.parse_epoch(row.get("at"))
+    return quotawall_schema.parse_epoch(row.get("at"))
 
 
 def _pick(values: list[float], frac: float) -> float | None:
@@ -116,7 +116,7 @@ def m_k7(mains: list[dict]) -> dict:
 def _norm_reset(raw) -> str | None:
     """reset 取整到整點（伺服器在 :59:59.9／:00:00.1 之間抖動）後的 ISO；解不出 ⇒ None。"""
     key = hour_key(raw) if raw else None
-    return None if key is None else qw_schema.iso(key)
+    return None if key is None else quotawall_schema.iso(key)
 
 
 def _reset_for(sid: str, at: float, traces: list[dict]) -> str | None:
@@ -141,7 +141,7 @@ def kw_runs(traces: list[dict]) -> tuple[list[dict], list[dict]]:
     for at, row in sorted((x for x in stamped if x[0] is not None), key=lambda x: x[0]):
         sid = str(row.get("sid") or "")
         cur = live.setdefault(sid, {"sid": sid, "pings": [], "mode": None, "reset": None})
-        cur["mode"] = row.get("mode") if row.get("mode") in qw_schema.MODES else cur["mode"]
+        cur["mode"] = row.get("mode") if row.get("mode") in quotawall_schema.MODES else cur["mode"]
         cur["reset"] = row.get("reset") or cur["reset"]
         verdict = row.get("verdict")
         if verdict == "ping":
@@ -199,7 +199,7 @@ def _run_row(run: dict, by_sid: dict, traces: list[dict]) -> dict:
     mode, ok, hit, ctx0 = _mode_of(run), None, None, None
     if run["end"] == "resume":
         ok, hit, ctx0 = _cross(run, by_sid)
-    cost = sum(qw_calc.p_of(r.get("ctx") or ctx0) for _a, r in run["pings"])
+    cost = sum(quotawall_calc.p_of(r.get("ctx") or ctx0) for _a, r in run["pings"])
     gain = W_CC1 * ctx0 - cost if ok and ctx0 else None
     reset = _norm_reset(run["reset"]) or _reset_for(run["sid"], run["end_at"], traces)
     return {"sid": run["sid"][:8], "reset": reset, "mode": mode, "pings": len(run["pings"]),
@@ -256,7 +256,7 @@ def _job_outcome(job: dict, rows: list[dict], oldwin: list[dict]) -> tuple[str, 
                    if isinstance(a, dict) and a.get("reason")}
         return "failed", sorted(reasons) or ["chain_failed"]
     failed = by(EV_RESUME_FAILED, EV_SPAWN_FAILED) or [
-        r for r in rows if qw_schema.is_failure_row(r)]
+        r for r in rows if quotawall_schema.is_failure_row(r)]
     if failed:
         first = failed[0]
         label = f"rc={first['rc']}" if "rc" in first else "spawn_failed"
@@ -290,7 +290,7 @@ def _not_resumed(mains: list[dict], traces: list[dict], now: float) -> dict:
     lost, judged, pending = [], 0, 0
     for armed in (r for r in traces if r.get("event") == EV_ARMED):
         sid, born = armed.get("sid"), _at(armed)
-        reset = qw_schema.parse_epoch(armed.get("reset_at"))
+        reset = quotawall_schema.parse_epoch(armed.get("reset_at"))
         if born is None or reset is None or sid not in by_sid:
             continue
         end = reset + NOT_RESUMED_MIN * 60
@@ -438,7 +438,7 @@ def calibrate_quotawall(pop: dict, traces: list[dict], burn: list[dict]) -> dict
     BURN：基礎燒速（N＝0 區間），另附每支代理燒速 `agent_burn`（見 `_burn_split`）；
     AGENT：在飛代理最後 `AGENT_TAIL_TURNS` 回合加權單位 ÷1000 × PP 建議值的 p75（需 PP 先有值）。"""
     intervals, sources = _ping_intervals(traces)
-    kunits = sum(qw_calc.p_of(c) / 1000.0 for _d, c in intervals)
+    kunits = sum(quotawall_calc.p_of(c) / 1000.0 for _d, c in intervals)
     total = sum(d for d, _c in intervals)
     pp_rec, why = None, f"區間 n={len(intervals)} < {MIN_INTERVALS}"
     if len(intervals) >= MIN_INTERVALS:

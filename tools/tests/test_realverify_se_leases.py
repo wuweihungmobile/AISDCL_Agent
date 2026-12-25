@@ -1059,19 +1059,19 @@ class SandboxSpawnSiteLockTest(unittest.TestCase):
 
 
 class LedgerFormatLockTest(unittest.TestCase):
-    """leases.py 帳格式與 `sessionctl/rv_orphans.py` 的讀端常數相等（改格式就要同步，
+    """leases.py 帳格式與 `sessionctl/realverify_orphans.py` 的讀端常數相等（改格式就要同步，
     REQ-SE-36）。"""
 
     def test_reader_constants_equal_the_writer(self):
-        from lib.sessionctl import rv_orphans  # noqa: PLC0415
+        from lib.sessionctl import realverify_orphans  # noqa: PLC0415
 
-        self.assertEqual(rv_orphans.PENDING, leases._PENDING)  # noqa: SLF001
-        self.assertEqual(rv_orphans.SCHED_KIND, "sched_job")
+        self.assertEqual(realverify_orphans.PENDING, leases._PENDING)  # noqa: SLF001
+        self.assertEqual(realverify_orphans.SCHED_KIND, "sched_job")
         self.assertEqual(
-            (rv_orphans.SCHED_KIND,), leases.KINDS
+            (realverify_orphans.SCHED_KIND,), leases.KINDS
         )  # status 只讀排程種類（見 leases.KINDS 註解）
         self.assertEqual(
-            Path.home().joinpath(*rv_orphans.LEASE_DIR_PARTS),
+            Path.home().joinpath(*realverify_orphans.LEASE_DIR_PARTS),
             leases.LEASE_DIR,
         )
         self.assertEqual(

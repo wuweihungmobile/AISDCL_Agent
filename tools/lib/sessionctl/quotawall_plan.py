@@ -3,7 +3,7 @@
 `plan` 只看**短窗軸**（`park.short_axes`／伺服器原值）；不讀 `quota_policy.decide` 的 band、配速床、
 趕工戳記。階段依序：`none`（量不到／reset 不明／舊窗讀數／模式非 auto 且非 notify／無人窗口）→
 `wall` → `close`（R ≤ V）→ `nodispatch`（R ≤ L）→ `free`。任何例外 ⇒ `none`（fail-open）。
-本檔不擋、不推、不寫檔（痕跡除外）；擋與推在 `qw_verdict`，接線在 Q4。
+本檔不擋、不推、不寫檔（痕跡除外）；擋與推在 `quotawall_verdict`，接線在 Q4。
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import procstop, qw_calc, qw_schema, qw_wall, roster, switch
+from . import procstop, quotawall_calc, quotawall_schema, quotawall_wall, roster, switch
 
 NONE, WALL, CLOSE, NODISPATCH, FREE = "none", "wall", "close", "nodispatch", "free"
 STAGES = (NONE, WALL, CLOSE, NODISPATCH, FREE)
@@ -133,7 +133,7 @@ def _note_outlier(sid: str, costs, scaled: float) -> None:
         return
     _outlier_seen.add(key)
     switch.trace("ping_cost_outlier", sid=sid, samples=list(costs), scaled=scaled,
-                 x=qw_calc.OUTLIER_X)
+                 x=quotawall_calc.OUTLIER_X)
 
 
 def plan(sid: str, transcript, env, now: datetime, *, read_quota=None, refresh=None,
@@ -146,40 +146,40 @@ def plan(sid: str, transcript, env, now: datetime, *, read_quota=None, refresh=N
             return Plan(NONE, "unattended")
         if switch.switch_mode(env) not in ("auto", "notify"):
             return Plan(NONE, "mode_off")
-        reading = qw_wall.fresh_reading(read_quota, refresh, now)
+        reading = quotawall_wall.fresh_reading(read_quota, refresh, now)
         if reading.state is None:
             switch.trace("quotawall_unmeasured", sid=sid, reason=reading.reason)
-            wall = qw_wall.wall_state(transcript, now, read_quota=lambda _n: None)
+            wall = quotawall_wall.wall_state(transcript, now, read_quota=lambda _n: None)
             if wall["wall"]:  # 牆的①②只需要逐字稿；額度量不到不等於沒有牆
                 return Plan(WALL, reading.reason or "unmeasured", wall=wall)
             return Plan(NONE, reading.reason or "unmeasured")
-        _, live = qw_wall._classify(reading.state, now)
+        _, live = quotawall_wall._classify(reading.state, now)
         pct = max(a.pct for a in live)
-        reset = max(qw_wall._reset_epoch(a) for a in live)
+        reset = max(quotawall_wall._reset_epoch(a) for a in live)
         ctx = _ctx_of(transcript)
-        cv = qw_calc.calibrated_value
-        burn, cal_burn = cv(env, qw_calc.KEY_BURN, qw_calc.BURN_DEFAULT_PP_PER_MIN)
-        agent, cal_agent = cv(env, qw_calc.KEY_AGENT, qw_calc.AGENT_EST_DEFAULT_PP)
-        scaled, cal_pp = qw_calc.ping_pp(ctx, env)
+        cv = quotawall_calc.calibrated_value
+        burn, cal_burn = cv(env, quotawall_calc.KEY_BURN, quotawall_calc.BURN_DEFAULT_PP_PER_MIN)
+        agent, cal_agent = cv(env, quotawall_calc.KEY_AGENT, quotawall_calc.AGENT_EST_DEFAULT_PP)
+        scaled, cal_pp = quotawall_calc.ping_pp(ctx, env)
         row = ledger if ledger is not None else _ledger_row(sid)
-        costs = qw_schema.ping_costs(row)
-        pp, src = qw_calc.ping_pp_eff(scaled, costs)
-        if qw_calc.is_outlier(scaled, costs):
+        costs = quotawall_schema.ping_costs(row)
+        pp, src = quotawall_calc.ping_pp_eff(scaled, costs)
+        if quotawall_calc.is_outlier(scaled, costs):
             _note_outlier(sid, costs, scaled)
         n_live, n_known = (live_fn or live_count)(sid, transcript)
         r = max(0.0, 100.0 - pct)
         age = None if reading.age is None else int(reading.age)
         if reading.stale:
-            r = qw_wall.extrapolate(r, reading.age, qw_calc.account_burn(burn, n_live))
+            r = quotawall_wall.extrapolate(r, reading.age, quotawall_calc.account_burn(burn, n_live))  # noqa: E501
         d_min = (reset - now.timestamp()) / 60.0
-        k = qw_calc.k_of(d_min, ctx, env)
-        v = qw_calc.v_of(k, pp, burn)
-        limit = qw_calc.limit_of(v, agent, n_live, d_min)
+        k = quotawall_calc.k_of(d_min, ctx, env)
+        v = quotawall_calc.v_of(k, pp, burn)
+        limit = quotawall_calc.limit_of(v, agent, n_live, d_min)
         invariant = "ok" if v < 100.0 - _prepare_pct(env) else "broken"
         if invariant == "broken":
             _warn(f"額度牆 invariant=broken：V={v:.2f} ≥ 100−準備門檻（k={k}、ping_pp={pp:.3f}）"
                   " ⇒ close 時讀數可能尚未進準備帶；判準照算")
-        wall = qw_wall.wall_state(transcript, now, read_quota=lambda _n: reading.state)
+        wall = quotawall_wall.wall_state(transcript, now, read_quota=lambda _n: reading.state)
         stage = (WALL if wall["wall"] else CLOSE if r <= v else NODISPATCH if r <= limit else FREE)
         return Plan(stage, "", d_min, k, v, limit, r, reset, ctx, cal_pp, cal_burn, cal_agent,
                     invariant, reading.reading_at, age, reading.stale, pp, src, wall,
@@ -238,16 +238,16 @@ def wake_target(sid: str, transcript, env, now: datetime, *, marker=None,
         p = plan_ or plan(sid, transcript, env, now, **plan_seams)
         pct = None if p.r is None else 100.0 - p.r
         if park.credential_ok(marker, now)[0] and _pkg_live(marker):
-            prim = qw_schema.marker_primary(marker)
+            prim = quotawall_schema.marker_primary(marker)
             if prim.wake_at is not None:
-                ref = (prim.wake_at - qw_calc.skew_min() * 60, pct, p.reading_at) \
+                ref = (prim.wake_at - quotawall_calc.skew_min() * 60, pct, p.reading_at) \
                     if prim.source == "reset" else empty
                 return prim.wake_at, "park", ref
         win = _wait_reset_win(sid, transcript, env, now, ruling, p, plan_seams.get("read_quota"))
         if win is not None:
-            return win + qw_calc.skew_min() * 60, "ruling_wait_reset", (win, pct, p.reading_at)
+            return win + quotawall_calc.skew_min() * 60, "ruling_wait_reset", (win, pct, p.reading_at)  # noqa: E501
         if p.stage in (CLOSE, WALL) and p.reset is not None:
-            return p.reset + qw_calc.skew_min() * 60, "reset", (p.reset, pct, p.reading_at)
+            return p.reset + quotawall_calc.skew_min() * 60, "reset", (p.reset, pct, p.reading_at)
     except Exception:  # noqa: BLE001
         pass
     return None, "none", empty

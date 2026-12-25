@@ -177,7 +177,8 @@ class S4URegistrationTest(unittest.TestCase):
                 mock.patch.object(leases, "LEASE_DIR", Path(d)), \
                 mock.patch.object(sched_s4u, "register_once", return_value={"x": 1}) as s4, \
                 mock.patch.object(sched, "register_once", return_value={"y": 1}) as plain:
-            self.assertEqual(leases.register_once("AutoSDD_RealVerify_a", "2026-12-06T10:00:00", "q",
+            self.assertEqual(leases.register_once("AutoSDD_RealVerify_a", "2026-12-06T10:00:00",
+                "q",
                                                   s4u_workdir="W"), {"x": 1})
             self.assertEqual(s4.call_args.kwargs["working_dir"], "W")
             got = leases.register_once("AutoSDD_RealVerify_b", "2026-12-06T10:00:00", "q")

@@ -3,8 +3,8 @@
 WHY 與 `switchplan` 分兩檔：`handoff.advise_once` 要呼叫 `switchplan`，而讀取事實（封存、交接包、
 逐字稿、額度）必須 import `seal`／`handoff`——放在同一檔會成環（handoff → switchplan → seal →
 handoff）。本檔向各真相源取值、不重寫判準：封存四值 `seal.effective`、已交棒 `seal.handed_over`、
-硬線 `switch.threshold`、快取冷熱 `cachestate`、額度 `park._pace_state`／`qw_plan`；量不到一律保守值
-（`None`／`unknown`），不猜。`watch` 與 `controlfacts` 共用 `pending_state`。
+硬線 `switch.threshold`、快取冷熱 `cachestate`、額度 `park._pace_state`／`quotawall_plan`；量不到
+一律保守值（`None`／`unknown`），不猜。`watch` 與 `controlfacts` 共用 `pending_state`。
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from . import (
     park,
     parkprobe,
     premium,
-    qw_plan,
+    quotawall_plan,
     roster,
     seal,
     switch,
@@ -118,7 +118,7 @@ def quota_facts(sid: str, transcript, env, now: datetime, S: Mapping | None = No
     """額度面輸入（QVD §3.5 C13 ④）：由 `ruling_io` 取**判決**組 `Quota`，本檔不自讀門檻。
     縫：`S["state"](now)` 換讀數、`S["plan"]` 換計畫（只取 `d_min`／`stale`）。取數失敗 ⇒
     `action=None`（`_wall` 回 None，與量不到偏續跑同向）。"""
-    from . import ruling_io  # noqa: PLC0415 — lazy：ruling_io 依賴 qw_plan／keepwarm
+    from . import ruling_io  # noqa: PLC0415 — lazy：ruling_io 依賴 quotawall_plan／keepwarm
 
     S = S or {}
 
@@ -136,7 +136,7 @@ def quota_facts(sid: str, transcript, env, now: datetime, S: Mapping | None = No
     snap = _guard(_snap, None)
     r = getattr(snap, "ruling", None)
     # 診斷／排程用（QVD §3.5.3 白名單）：只取 d_min／stale 供輪詢形態，不據以決定五類。
-    plan = _guard(lambda: (S.get("plan") or qw_plan.plan)(sid, transcript, env, now), None)
+    plan = _guard(lambda: (S.get("plan") or quotawall_plan.plan)(sid, transcript, env, now), None)
     marker = _guard(lambda: park.read_marker(sid), None)
     cred = bool(_guard(lambda: park.credential_ok(marker, now)[0], False))
     return switchplan.Quota(

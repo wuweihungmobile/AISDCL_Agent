@@ -108,12 +108,14 @@ def _passed(cond: int, sid: str, *, context: str = "", show: str = "", **fields)
 
 def _stay(sid: str, env) -> bool:
     """DES §8 觸發 2：判「留在本窗」（`留：`／快取熱／`f4_resume_cheaper`）∧ 本 sid 為最新包的
-    原主人 ∧ 包 live ∧ 已封存 ∧ 未交棒 ⇒ 記續跑（`.resumed`、作廢封存）。判準單一家＝`kw_run`
+    原主人 ∧ 包 live ∧ 已封存 ∧ 未交棒 ⇒ 記續跑（`.resumed`、作廢封存）。判準單一家＝`keepwarm_run`
     （觸發 1 同一支）。WHY：留下來繼續的原視窗就是自續跑；不記的話封存閘／冷叫醒閘仍把它當
     「已封存待交棒」推回。"""
-    from . import kw_run  # noqa: PLC0415 — lazy：kw_run 依賴面大，hook 鏈只有判到「留」才付
+    from . import (
+        keepwarm_run,  # noqa: PLC0415 — lazy：keepwarm_run 依賴面大，hook 鏈只有判到「留」才付
+    )
 
-    return kw_run.mark_resumed_if_owner(sid, env)
+    return keepwarm_run.mark_resumed_if_owner(sid, env)
 
 
 def _handed_over_verdict(pkg: Path, payload: dict, mode: str, now: datetime, alive) -> dict:
@@ -243,11 +245,11 @@ def prompt_verdict(payload, env=None, *, now: datetime | None = None, spawn=None
 
 
 def _failure_note(payload, env) -> str:
-    """park 到點失敗提示（`qw_prompt`；同專案任一視窗、同一失敗只一次）；任何例外 ⇒ 空。"""
+    """park 到點失敗提示（`quotawall_prompt`；同專案任一視窗、同一失敗只一次）；任何例外 ⇒ 空。"""
     try:
-        from . import qw_prompt  # noqa: PLC0415
+        from . import quotawall_prompt  # noqa: PLC0415
 
-        return qw_prompt.failure_notice(payload, env)
+        return quotawall_prompt.failure_notice(payload, env)
     except Exception:  # noqa: BLE001
         return ""
 

@@ -29,7 +29,7 @@ from . import (
     handoff_backlog,
     handoff_check,
     promptchain,
-    qw_schema,
+    quotawall_schema,
     roster,
     switch,
 )
@@ -196,7 +196,7 @@ def _spawned(path: Path, now: datetime | None = None) -> bool:
     的 `session_switch_spawning` 意圖（R218 Q1，DES S-13）。唯讀。
 
     意圖＝「job 即將／正在開窗」，先於任何 spawn 呼叫寫下，才沒有「窗已開、痕跡還沒落」的競態窗。
-    其後同 attempt 有失敗列（`qw_schema.is_failure_row`）者不算；意圖只在 `at` 起
+    其後同 attempt 有失敗列（`quotawall_schema.is_failure_row`）者不算；意圖只在 `at` 起
     `SPAWN_INTENT_TTL_SEC` 內有效，逾時且無成功列 ⇒ 不算交棒（job 已死，不得永久「已交棒」）。"""
     try:
         lines = (endurance_env.trace_dir_peek()[0] / _TRACE_NAME).read_text(
@@ -213,14 +213,14 @@ def _spawned(path: Path, now: datetime | None = None) -> bool:
             continue
         if not isinstance(rec, dict) or rec.get("handoff") != str(path):
             continue
-        attempt = rec.get(qw_schema.SPAWN_ATTEMPT_KEY)
+        attempt = rec.get(quotawall_schema.SPAWN_ATTEMPT_KEY)
         if rec.get("event") == "session_switch_spawned" and rec.get("ok") is True:
             return True
-        if qw_schema.is_failure_row(rec):
+        if quotawall_schema.is_failure_row(rec):
             failed.add(attempt)
-        elif rec.get("event") == qw_schema.EV_SPAWNING:
+        elif rec.get("event") == quotawall_schema.EV_SPAWNING:
             intents[attempt] = rec.get("at")
-    return any(qw_schema.intent_live(at, stamp) for attempt, at in intents.items()
+    return any(quotawall_schema.intent_live(at, stamp) for attempt, at in intents.items()
                if attempt not in failed)
 
 

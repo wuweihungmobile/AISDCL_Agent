@@ -17,7 +17,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lib.sessionctl import qw_schema, switchexec
+from lib.sessionctl import quotawall_schema, switchexec
 
 from .. import fakeclaude
 from ..sandbox import REPO, Sandbox, projects_dir, slug_of
@@ -127,7 +127,7 @@ def _worker_failed(sc: Scene, n: int = 1) -> list[dict]:
 
 
 def _spawning(sc: Scene) -> list[dict]:
-    return spawn_trace(sc.sb, qw_schema.EV_SPAWNING)
+    return spawn_trace(sc.sb, quotawall_schema.EV_SPAWNING)
 
 
 # ───────────────────────────────────────────────────────────── AS-22／23／24
@@ -190,7 +190,7 @@ def rv_as24(ctx: CaseContext) -> None:
     at = datetime.now().astimezone().isoformat()
     try:
         for label, row in (("①spawned", {"event": "session_switch_spawned", "ok": True, "pid": 1}),
-                           ("②spawning", {"event": qw_schema.EV_SPAWNING, "attempt": 1, "origin": "stop_fallback"})):
+                           ("②spawning", {"event": quotawall_schema.EV_SPAWNING, "attempt": 1, "origin": "stop_fallback"})):
             trace.write_text(json.dumps({**row, "at": at, "sid": sc.sid, "handoff": str(sc.pkg)}) + "\n", encoding="utf-8")
             before = len(_spawning(sc))
             rc, doc, err = sc.stop(stop_hook_active=True)

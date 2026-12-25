@@ -19,7 +19,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import oldwin, park, procstop, se_gate
+from . import oldwin, park, procstop, side_effect_gate
 
 
 def _rearm(sid: str, pkg, when: float, env, now: datetime, S: dict,
@@ -34,7 +34,7 @@ def _rearm(sid: str, pkg, when: float, env, now: datetime, S: dict,
     if marker is None or marker.get("status") != "armed":
         return "failed"
     fire = erj.fire_time(datetime.fromtimestamp(when).astimezone(), 0, now)
-    reg = se_gate.register("oldwin_park._rearm", repo=park_cli._REPO, pkg=pkg, fire=fire, env=env,
+    reg = side_effect_gate.register("oldwin_park._rearm", repo=park_cli._REPO, pkg=pkg, fire=fire, env=env,  # noqa: E501
                            sid=sid, claude=marker.get("claude"))
     if reg.rc:
         return "refused"  # L1 拒絕：呼叫端終局 refused（不重排、不進失敗鏈）

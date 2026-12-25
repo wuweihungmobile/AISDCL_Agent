@@ -54,11 +54,11 @@ def _wall_pretool(payload: dict, env, now, seams: dict) -> tuple[int, str]:
     """額度牆擋派（QuotaWall §6.1、W11a；判準 `quotawall.pretool_verdict`）。fail-open。
 
     WHY（H.2-2）：這是 rc 2 硬擋，輸入污染的代價是工作被擋；它的上線前提是 `ping_pp_eff` 的乾淨
-    樣本門檻（REQ-QW-74，已在 `qw_calc`／`qw_schema`）已生效——順序鎖的行為斷言＝AT-QW-84。"""
+    樣本門檻（REQ-QW-74，已在 `quotawall_calc`／`quotawall_schema`）已生效——順序鎖的行為斷言＝AT-QW-84。"""  # noqa: E501
     try:
-        from . import qw_guard  # noqa: PLC0415 — lazy：只有 Agent／Task／Workflow 才付
+        from . import quotawall_guard  # noqa: PLC0415 — lazy：只有 Agent／Task／Workflow 才付
 
-        return qw_guard.pretool(payload, env, now=now, **seams)
+        return quotawall_guard.pretool(payload, env, now=now, **seams)
     except Exception:  # noqa: BLE001
         return 0, ""
 
@@ -136,7 +136,7 @@ def _finalized_wake(payload: dict, env) -> str:
 def stop_verdict(payload: dict, env=None, *, mute: str | None = None, raw_env=None,
                  backlog=None, yield_oi: bool = False, **seams) -> str:
     """Stop 推回的合成（ARCH §1.4 互斥兩組；QuotaWall §6.2～§6.4）；回 reason，不成立 ⇒ `""`；
-    任何例外 `""`。`mute`＝呼叫端（hook）已算好的 `qw_guard.mute` 結果（缺省自己算）；
+    任何例外 `""`。`mute`＝呼叫端（hook）已算好的 `quotawall_guard.mute` 結果（缺省自己算）；
     `raw_env`＝hook 行程的原始環境（主載具閘的 `off` 判準用，OIR 讓路注入不算）；其餘為測試縫。
 
     · 牆中（`mute=="wall"`）：整體回 `""`（只剩出聲，不推回）。
@@ -154,21 +154,23 @@ def stop_verdict(payload: dict, env=None, *, mute: str | None = None, raw_env=No
             return ""  # 迴圈煞車：第二次 Stop 一律放行
         sid = roster._payload_sid(payload)
         supervise.record_crons(payload, sid)  # 只記錄、不影響任何判決
-        from . import qw_guard  # noqa: PLC0415 — lazy：與 park 同一條「Stop 沒走到就不付」紀律
+        from . import (
+            quotawall_guard,  # noqa: PLC0415 — lazy：與 park 同一條「Stop 沒走到就不付」紀律
+        )
 
-        if (qw_guard.mute(payload, env, **seams) if mute is None else mute) == "wall":
+        if (quotawall_guard.mute(payload, env, **seams) if mute is None else mute) == "wall":
             return ""
         if sid and seal.agents_running(payload, sid):
             # WHY：在飛側只准冷叫醒閘（已交棒該 TaskStop）、額度牆（close 該 TaskStop）與監督閘
             # （沒人看管該掛 watch）；冷叫醒優先——互斥兩組見 ARCH §1.4；封存／park 要求無在飛
             # 代理，不在這一側。
-            return (_finalized_wake(payload, env) or qw_guard.inflight(payload, env, **seams)
+            return (_finalized_wake(payload, env) or quotawall_guard.inflight(payload, env, **seams)
                     or supervise.stop_verdict(payload, env))
         wake = _finalized_wake(payload, env)
         if wake:
             return wake
-        quota, covers = qw_guard.idle(payload, env, **seams)
-        gate = "" if (quota or covers) else qw_guard.primary_gate(
+        quota, covers = quotawall_guard.idle(payload, env, **seams)
+        gate = "" if (quota or covers) else quotawall_guard.primary_gate(
             payload, env, raw_env=raw_env, now=seams.get("now"))
         sealed = seal.stop_verdict(payload, env)
         # 已封存卻開不了窗（非 Windows／前置不過／notify）：推回一次並指路（§2.20.7）；此時不推保溫
@@ -188,8 +190,8 @@ def stop_verdict(payload: dict, env=None, *, mute: str | None = None, raw_env=No
 def stop_notice(payload: dict, env=None, **seams) -> str:
     """S-18 閂鎖之後的 `systemMessage`「備援缺席」（不 block）；Stop 沒有推回時由 hook 帶出。"""
     try:
-        from . import qw_guard  # noqa: PLC0415
+        from . import quotawall_guard  # noqa: PLC0415
 
-        return qw_guard.stop_notice(payload, os.environ if env is None else env, **seams)
+        return quotawall_guard.stop_notice(payload, os.environ if env is None else env, **seams)
     except Exception:  # noqa: BLE001
         return ""

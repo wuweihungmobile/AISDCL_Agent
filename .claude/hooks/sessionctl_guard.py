@@ -9,7 +9,7 @@
 `converge.stop_verdict`；其尾端另判 park＝額度停工憑證 `park.stop_verdict`，
 逃生口 `AUTOSDD_PARK_GUARD_OFF`）。額度牆（QuotaWall Q4）：Agent／Task／Workflow 的
 PreToolUse 於 `converge_verdict` 內併判 `quotawall.pretool_verdict`（W11a，逃生口
-`AUTOSDD_QUOTAWALL_OFF`）；Stop 先算牆中／準備帶靜音（`qw_guard.mute`，牆中整體不推回）、
+`AUTOSDD_QUOTAWALL_OFF`）；Stop 先算牆中／準備帶靜音（`quotawall_guard.mute`，牆中整體不推回）、
 OIR 讓路在準備帶不設 KEEPWARM_OFF，無推回時帶出「備援缺席」（`converge.stop_notice`）。
 第七類停（DEF-200-706，ADR §2.22）：Stop 讀 OIR 可自主積壓（`openitems.backlog.load`，讀不到＝
 None），經 `converge.stop_verdict` 交 `idlework`——判決 CONTINUE ∧ 積壓在 ⇒ 推回「做下一件」並
@@ -117,9 +117,9 @@ def main() -> int:
             if not payload.get("stop_hook_active"):  # 完成閘讓路：OIR undriven 不叫掛保溫（§4.4）
                 try:
                     from lib.openitems import gate  # noqa: PLC0415
-                    from lib.sessionctl import qw_guard  # noqa: PLC0415
+                    from lib.sessionctl import quotawall_guard  # noqa: PLC0415
 
-                    mute = qw_guard.mute(payload, os.environ)
+                    mute = quotawall_guard.mute(payload, os.environ)
                     # 額度準備帶（quota）時不讓路：close 階段正需要掛主載具（REQ-QW-16）
                     sid_ = str(payload.get("session_id") or "")
                     if mute != "quota" and gate.keepwarm_yields(sid_):

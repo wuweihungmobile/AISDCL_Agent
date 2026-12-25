@@ -3,9 +3,10 @@
 AT-SE-10／11／12／
 15／28／31／36／37／43／44／49／50 的 sessionctl 半邊）。
 
-受測模組：`tools/lib/sessionctl/se_gate.py`（共用接點）、`park_cli.py`（`_cmd_fire`／`_cmd_park`／
+受測模組：`tools/lib/sessionctl/side_effect_gate.py`（共用接點）、`park_cli.py`（`_cmd_fire`／
+`_cmd_park`／
 `spawn_resume`）、`handoff.py`（`spawn`／`announce`）、`oldwin_sched.py`（`schedule_retry`）、
-`oldwin_park.py`（`_rearm`）、`park.py`（`STATUSES`＝含 `refused`）、`rv_orphans.py`、
+`oldwin_park.py`（`_rearm`）、`park.py`（`STATUSES`＝含 `refused`）、`realverify_orphans.py`、
 `tools/sessionctl.py`。
 
 WHY（幽靈 session 57d0ccad）：驗證案例的 park 排程在沙盒外到點，開了真視窗跑 `claude -r`。判準是
@@ -41,8 +42,8 @@ from lib.sessionctl import (  # noqa: E402
     oldwin_sched,
     park,
     park_cli,
-    rv_orphans,
-    se_gate,
+    realverify_orphans,
+    side_effect_gate,
     switch,
 )
 
@@ -574,7 +575,7 @@ class RefusedReadEndTest(_SeFence):
                                     now=now, read_quota=lambda _n: state, policy_fn=lambda: policy,
                                     carrier_fn=lambda: True, spawned_fn=lambda _s, _e: False)
         self.assertIn("沒有任何續航憑證", verdict)
-        notes = se_gate.refused_notes(SID)
+        notes = side_effect_gate.refused_notes(SID)
         self.assertEqual(len(notes), 1)
         self.assertIn("產品面拒絕", notes[0])
         for word in ("失敗", "failed", "FAIL"):
@@ -582,11 +583,12 @@ class RefusedReadEndTest(_SeFence):
         emitted: list[str] = []
         text = handoff.announce(lambda m: emitted.append(m) or True, base=self.hdir, sid=SID)
         self.assertIn("產品面拒絕", text)
-        self.assertEqual(se_gate.refused_notes("other-sid"), [])
+        self.assertEqual(side_effect_gate.refused_notes("other-sid"), [])
 
 
 class RvOrphanLineTest(unittest.TestCase):
-    """tools/lib/sessionctl/rv_orphans.py：`sessionctl status` 的孤兒行只讀帳檔（AT-SE-28）。"""
+    """tools/lib/sessionctl/realverify_orphans.py：`sessionctl status` 的孤兒行只讀帳檔
+    （AT-SE-28）。"""
 
     def test_at_se_28_counts_only_pending_rows_with_a_dead_owner_and_changes_nothing(self) -> None:
         """一份 made＋主人已死、一份 revoked（結清）、一份 made＋主人存活 ⇒ n=1；帳檔位元組與 mtime
@@ -605,24 +607,25 @@ class RvOrphanLineTest(unittest.TestCase):
                     ("c", row("C", "made", os.getpid()) + "壞列\n")):
                 (folder / f"{name}.jsonl").write_text(body, encoding="utf-8")
             before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir()}
-            with mock.patch.object(rv_orphans, "lease_dir", return_value=folder):
+            with mock.patch.object(realverify_orphans, "lease_dir", return_value=folder):
                 # 主人存活但驗不到建立時間時改看 expires_at（null＝不判孤兒）
                 with mock.patch.object(sandbox_scope, "proc_probe",
                                        side_effect=lambda pid: (pid == os.getpid(), None)):
-                    line = rv_orphans.status_line()
+                    line = realverify_orphans.status_line()
             self.assertEqual(line, "realverify 孤兒 n=1")
             self.assertEqual({p.name: (p.read_bytes(), p.stat().st_mtime_ns)
                               for p in folder.iterdir()}, before)
-            with mock.patch.object(rv_orphans, "lease_dir", return_value=folder / "none"):
-                self.assertEqual(rv_orphans.status_line(), "realverify 孤兒 n=0")
+            with mock.patch.object(realverify_orphans, "lease_dir", return_value=folder / "none"):
+                self.assertEqual(realverify_orphans.status_line(), "realverify 孤兒 n=0")
 
     def test_format_constants_equal_the_writer_and_there_is_no_realverify_import(self) -> None:
-        """rv_orphans.py 的帳格式常數與寫端 `realverify/leases.py` 逐一相等；sessionctl 套件無
+        """realverify_orphans.py 的帳格式常數與寫端 `realverify/leases.py` 逐一相等；sessionctl
+        套件無
         import。"""
         from lib.realverify import leases
-        self.assertEqual((rv_orphans.SCHED_KIND,), leases.KINDS)
-        self.assertEqual(rv_orphans.PENDING, leases._PENDING)
-        self.assertEqual(rv_orphans.lease_dir(), leases.LEASE_DIR)
+        self.assertEqual((realverify_orphans.SCHED_KIND,), leases.KINDS)
+        self.assertEqual(realverify_orphans.PENDING, leases._PENDING)
+        self.assertEqual(realverify_orphans.lease_dir(), leases.LEASE_DIR)
         for path in (_ROOT / "tools" / "lib" / "sessionctl").glob("*.py"):
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 code = line.split("#", 1)[0]
@@ -673,7 +676,7 @@ class EntryAndRegistryTest(unittest.TestCase):
 
     def test_sites_registry_matches_source(self) -> None:
         """sandbox_scope.py::SITES 的 sessionctl 列：函式真的存在，且函式本體呼叫
-        se_gate.check／register
+        side_effect_gate.check／register
         （漏接線或漏登記皆紅；登記的類別與實際呼叫的接點一致）。"""
         import ast
         rows = [s for s in sandbox_scope.SITES if s.module.startswith("lib.sessionctl.")]
@@ -685,7 +688,8 @@ class EntryAndRegistryTest(unittest.TestCase):
                         if isinstance(n, ast.FunctionDef) and n.name == site.function)
             calls = {n.func.attr for n in ast.walk(func)
                      if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                     and isinstance(n.func.value, ast.Name) and n.func.value.id == "se_gate"}
+                     and isinstance(n.func.value, ast.Name)
+                         and n.func.value.id == "side_effect_gate"}
             expect = "register" if site.kind == "register" else "check"
             self.assertIn(expect, calls, f"{site}")
 

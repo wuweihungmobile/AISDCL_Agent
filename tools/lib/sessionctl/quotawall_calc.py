@@ -10,9 +10,9 @@ from __future__ import annotations
 import math
 import sys
 
-from . import costmodel, qw_schema
+from . import costmodel, quotawall_schema
 
-# ── 程式常數（DES §4；其餘跨包欄名在 qw_schema）
+# ── 程式常數（DES §4；其餘跨包欄名在 quotawall_schema）
 IDLE_LIMIT_MIN = 50          # L_idle：最後一段閒置上限（＜55 harness 閒置壓縮＜60 快取）
 W_CLOSE = 4                  # 收尾回合（封存＋park＋掛 keepwarm）的保溫等價次數
 BACKUP_GRACE_MIN = 10        # park 備援到點＝主載具預定醒來＋此寬限
@@ -79,10 +79,10 @@ def ping_pp(ctx, env) -> tuple[float, bool]:
 
 def qualified_mean(scaled: float, clean_costs) -> float | None:
     """W11c③：合格的量測均值；乾淨樣本不足 `MIN_CLEAN_SAMPLES`、或均值超過縮放×`OUTLIER_X`
-    （整批離群）⇒ None。`clean_costs`＝`qw_schema.ping_costs` 的乾淨 pp 串。"""
+    （整批離群）⇒ None。`clean_costs`＝`quotawall_schema.ping_costs` 的乾淨 pp 串。"""
     if len(list(clean_costs)) < MIN_CLEAN_SAMPLES:
         return None
-    mean = qw_schema.measured_mean(clean_costs)
+    mean = quotawall_schema.measured_mean(clean_costs)
     return None if mean is None or mean > scaled * OUTLIER_X else mean
 
 
@@ -90,7 +90,7 @@ def is_outlier(scaled: float, clean_costs) -> bool:
     """乾淨樣本夠數、但均值超過縮放×`OUTLIER_X`（呼叫端落 `ping_cost_outlier` 痕跡）。"""
     if len(list(clean_costs)) < MIN_CLEAN_SAMPLES:
         return False
-    mean = qw_schema.measured_mean(clean_costs)
+    mean = quotawall_schema.measured_mean(clean_costs)
     return mean is not None and mean > scaled * OUTLIER_X
 
 

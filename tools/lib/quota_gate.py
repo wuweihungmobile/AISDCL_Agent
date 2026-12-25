@@ -421,7 +421,7 @@ def _blank(source: str, reason: str = "") -> quota_policy.QuotaState:
 # `resets_at` 一律**原字串原封不動**帶過去：轉本地／重新格式化會製造 naive 時間戳，
 # 而跨 DST 的 naive 相減實測差 3600 秒且完全靜默（本 repo 已有具名機械物禁止持久化它）。
 def read_quota(now: datetime, path: Path | None = None, *, max_age=0.0) -> quota_policy.QuotaState:
-    """讀快取並判新鮮度（`max_age` 0＝TTL；見 qw_wall.default_read）。`axes == ()`＝量不到。"""
+    """讀快取判新鮮度（`max_age` 0＝TTL；同 quotawall_wall.default_read）。空 `axes`＝量不到。"""
     try:
         data = json.loads((path or quota_cache_path()).read_text(encoding="utf-8"))
     except (OSError, ValueError):

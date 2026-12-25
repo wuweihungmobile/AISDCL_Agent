@@ -27,7 +27,7 @@ from . import (
     idlework,
     keepwarm,
     procstop,
-    qw_plan,
+    quotawall_plan,
     roster,
     rosterscan,
     switch,
@@ -350,7 +350,7 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
         if not found_tx or found_tx[0] is None:
             found_tx[:] = [keepwarm.find_transcript(sid, projects_dir)]
         return found_tx[0]
-    plan_fn = plan_fn or (lambda t: qw_plan.plan(
+    plan_fn = plan_fn or (lambda t: quotawall_plan.plan(
         sid, transcript(), env, datetime.fromtimestamp(t).astimezone(), read_quota=read_quota,
         refresh=refresh))
     plans = watch_wake.PlanCache(plan_fn)
@@ -386,7 +386,7 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
             if not holding and holder.acquire(sid, pid):
                 holding = True
                 wctl.start(now, pid)
-            if plans.get(now).stage == qw_plan.WALL:  # REQ-QW-18：牆中不判事件、不記帳、只寫心跳
+            if plans.get(now).stage == quotawall_plan.WALL:  # REQ-QW-18：牆中只寫心跳
                 write_heartbeat(sid, cfg, started, now, pid, anchor, wctl.due())
                 sleep_fn(poll_sec)
                 continue
@@ -412,7 +412,7 @@ def run(sid: str, cfg: Cfg, *, now_fn=time.time, sleep_fn=time.sleep,
                 event, detail = verdict
                 extra: dict = {}
                 if event == "quota":
-                    print("\n".join(qw_plan.plan_lines(plans.get(now, force=True))), file=out)
+                    print("\n".join(quotawall_plan.plan_lines(plans.get(now, force=True))), file=out)  # noqa: E501
                 elif event == "keepwarm" and not agents and idlework.wake_verdict(
                         sid, transcript(), env, datetime.fromtimestamp(now).astimezone()).kind:
                     event, detail = "work", "OIR 有可自主進行的積壓且額度許可（第七類停）"

@@ -5,8 +5,8 @@ WHY：2026-12-07 sid 8636385a 收尾列出「還沒結的」後 7 次 `KEEPWARM_
   · `stop_verdict`：Stop 時推回「去做下一件」，在 `converge` 合成次序排在保溫閘之前並取代它；
   · `wake_verdict`：keepwarm／watch 到保溫點時先問一次，成立 ⇒ `KEEPWARM_VERDICT=work`、不重掛。
 積壓清單以**參數**傳入（sessionctl 不 import openitems；hook 組合層讀 `backlog.load`，叫醒端走
-`fetch_backlog` 子行程 `openitems.py backlog --json`，同 `oi_kick` 先例）。每項 `{id, title}`。
-判準全看狀態不看措辭：判決 CONTINUE ∧ 可做積壓 ≥ 1 ∧ 非合法停。無人窗口全程 no-op。
+`fetch_backlog` 子行程 `openitems.py backlog --json`，同 `openitems_kick` 先例）。
+每項 `{id, title}`。判準看狀態不看措辭：判決 CONTINUE ∧ 可做積壓 ≥ 1 ∧ 非合法停；無人窗口 no-op。
 防迴圈：每回合至多一次（`stop_hook_active`）、同項 `ITEM_CAP`、整 session `SESSION_CAP`、
 真人提示歸零；帳寫不進去視為已達上限（失效往少推走）。
 """
@@ -23,7 +23,7 @@ from pathlib import Path
 import endurance_env
 import quota_messages
 
-from . import kw_ledger, park, procstop, roster, seal, switch
+from . import keepwarm_ledger, park, procstop, roster, seal, switch
 
 EV_STOP, EV_WAKE, EV_IGNORED = "idlework_stop_block", "idlework_wake", "idlework_ignored"
 ITEM_CAP, SESSION_CAP, LIST_LIMIT = 3, 10, 3  # 只准下修
@@ -47,7 +47,7 @@ def _ledger(sid: str, *, write: bool = False) -> Path:
 
 def read_ledger(sid: str, transcript) -> dict:
     """`{pushes, total}`；真人提示標記變了＝歸零；缺檔／壞檔＝零。"""
-    mark = kw_ledger.human_mark(transcript) if transcript is not None else ""
+    mark = keepwarm_ledger.human_mark(transcript) if transcript is not None else ""
     try:
         row = json.loads(_ledger(sid).read_text(encoding="utf-8"))
         if row.get("human") == mark and isinstance(row.get("pushes"), dict):
@@ -78,7 +78,7 @@ def human_stop(sid: str, transcript, now: datetime) -> bool:
     if not (marker and marker.get("route") == park.ROUTE_DONE and park.credential_ok(marker, now)[0]
             and str(marker.get("human_stop") or "").strip()):
         return False
-    last = kw_ledger.human_mark(transcript).split("|")[0] if transcript is not None else ""
+    last = keepwarm_ledger.human_mark(transcript).split("|")[0] if transcript is not None else ""
     at, parked = procstop.parse_iso(last), procstop.parse_iso(marker.get("parked_at"))
     return not (at is not None and parked is not None and at > parked)
 
@@ -91,7 +91,7 @@ def ci_items(items) -> list:
 
 def human_recent(transcript, now: datetime) -> bool:
     """掌舵者在 `HALT_QUIESCE_SECONDS` 內打過字（同驅動器讓路判準）；量不到＝否。"""
-    at = procstop.parse_iso(kw_ledger.human_mark(transcript).split("|")[0]) if transcript else None
+    at = procstop.parse_iso(keepwarm_ledger.human_mark(transcript).split("|")[0]) if transcript else None  # noqa: E501
     return at is not None and now.timestamp() - at <= quota_messages.HALT_QUIESCE_SECONDS
 
 
@@ -201,7 +201,7 @@ def stop_verdict(payload: dict, env=None, *, backlog=None, yield_oi: bool = Fals
 
 def fetch_backlog(env=None, *, runner=None, sid: str = "") -> list | None:
     """叫醒端取數：子行程 `openitems.py backlog --json`（逾時 30 s）；失敗 ⇒ `None`。真行程才外呼
-    （同 `oi_kick`：測試給 `env` 字典時不碰真實 OIR，要驗就注入 `runner(argv)->(rc, out)`）。"""
+    （同 `openitems_kick`：測試給 `env` 字典時不碰真實 OIR，要驗就注入 `runner(argv)->(rc, out)`）。"""  # noqa: E501
     env = os.environ if env is None else env
     if runner is None and env is not os.environ:
         return None

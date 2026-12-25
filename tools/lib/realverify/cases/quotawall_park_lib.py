@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 
 from ..sandbox import Sandbox
-from .autoswitch_hand import qw_schema  # 套件邊界：經存量檔間接取用
+from .autoswitch_hand import quotawall_schema  # 套件邊界：經存量檔間接取用
 from .quotawall_keepwarm import _Kw
 from .sideeffect_lib import _procs_json
 
@@ -30,7 +30,7 @@ def wait_plan(kw: _Kw, timeout_s: float = 60.0) -> dict | None:
             m = PLAN_LINE.search(line)
             if m:
                 wake = None if m[2] == "none" else datetime.fromisoformat(m[2]).timestamp()
-                return {"mode": m[1], qw_schema.HOLDER_WAKE_AT: wake, "k": int(m[3]), "source": m[4], "early": m[5]}
+                return {"mode": m[1], quotawall_schema.HOLDER_WAKE_AT: wake, "k": int(m[3]), "source": m[4], "early": m[5]}
         if kw.proc.poll() is not None:
             kw._t.join(timeout=5)  # noqa: SLF001 — 收完最後輸出再看一次
             if not any(PLAN_LINE.search(ln) for _t, ln in kw.lines):

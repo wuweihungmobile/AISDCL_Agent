@@ -1,9 +1,11 @@
-"""tools/lib/sessionctl/qw_guard.py、qw_prompt.py、qw_cli.py、converge.py、midwork.py、forward.py：
+"""tools/lib/sessionctl/quotawall_guard.py、quotawall_prompt.py、quotawall_cli.py、converge.py、
+midwork.py、forward.py：
 R218 QuotaWall Q4（含 W11a）守衛接線的驗收測試（TCS-QuotaWall AT-QW-15～19、22、30～32、53、55、
 67、68、70、83、84、96；MU-QW-35、52、53）。
 
 縫：假時鐘（`now`）、`read_quota`／`live_fn`／`ledger`／`carrier_fn` 注入、tmp 痕跡目錄；
-不開任何測試用環境變數。本檔只用判準入口（`converge.*`、`qw_guard.*`、`midwork.background_idle`）；
+不開任何測試用環境變數。本檔只用判準入口（`converge.*`、`quotawall_guard.*`、
+`midwork.background_idle`）；
 兩支 hook 的接線（子行程）見真行程 smoke 與 test_sessionctl_hooks。
 """
 from __future__ import annotations
@@ -29,14 +31,14 @@ from lib.sessionctl import (  # noqa: E402
     forward,
     midwork,
     park,
-    qw_calc,
-    qw_cli,
-    qw_guard,
-    qw_latch,
-    qw_plan,
-    qw_prompt,
-    qw_schema,
-    qw_verdict,
+    quotawall_calc,
+    quotawall_cli,
+    quotawall_guard,
+    quotawall_latch,
+    quotawall_plan,
+    quotawall_prompt,
+    quotawall_schema,
+    quotawall_verdict,
     ruling_io,
 )
 
@@ -117,7 +119,8 @@ class _Base(unittest.TestCase):
 
 # ═══════════════════════════════════════════════════════════ PreToolUse 擋派（W11a）
 class PreToolWiringTest(_Base):
-    """tools/lib/sessionctl/converge.py::converge_verdict → qw_guard.pretool（AT-QW-15、16、17、
+    """tools/lib/sessionctl/converge.py::converge_verdict → quotawall_guard.pretool（AT-QW-15、16、
+    17、
     83；MU-QW-52）。"""
 
     def verdict(self, pct, tool="Agent", env=None, **extra):
@@ -156,7 +159,7 @@ class PreToolWiringTest(_Base):
 
 
 class OrderLockTest(_Base):
-    """tools/lib/sessionctl/converge.py＋qw_calc.ping_pp_eff：W11a 的順序鎖——乾淨樣本門檻先於
+    """tools/lib/sessionctl/converge.py＋quotawall_calc.ping_pp_eff：W11a 的順序鎖——乾淨樣本門檻先於
     擋派接線（REQ-QW-71；AT-QW-84、96；MU-QW-53）。"""
 
     POLLUTED = {"schema": "autosdd.keepwarm/2",
@@ -166,7 +169,7 @@ class OrderLockTest(_Base):
         self.transcript = _write_transcript(self.tmp / f"{SID}.jsonl", ctx)
         seams = self.seams(pct, 204, n=n, ledger=ledger if ledger is not None else self.POLLUTED)
         rc, msg = converge.converge_verdict(self.pre("Agent"), {}, **seams)
-        plan = qw_plan.plan(SID, self.transcript, {}, NOW, read_quota=seams["read_quota"],
+        plan = quotawall_plan.plan(SID, self.transcript, {}, NOW, read_quota=seams["read_quota"],
                             live_fn=seams["live_fn"], ledger=seams["ledger"])
         return rc, msg, plan
 
@@ -189,8 +192,8 @@ class OrderLockTest(_Base):
         """MU-QW-53：把乾淨樣本門檻拿掉（n＝1 即採用量測、離群不丟棄）而保留 hook 接線 ⇒ 同一
         輸入變 rc 2（污染值被當成真成本）。證明本檔的綠來自門檻、不是巧合。"""
         mutated = {"schema": "autosdd.keepwarm/2", "ping_costs": [{"pp": 6.0, "clean": True}]}
-        with (mock.patch.object(qw_calc, "MIN_CLEAN_SAMPLES", 1),
-              mock.patch.object(qw_calc, "OUTLIER_X", 1000)):
+        with (mock.patch.object(quotawall_calc, "MIN_CLEAN_SAMPLES", 1),
+              mock.patch.object(quotawall_calc, "OUTLIER_X", 1000)):
             rc, _msg, plan = self.run_case(47, 289_728, ledger=mutated)
             seams = self.seams(47, 204, ledger=mutated)
             r = ruling_io.current(SID, self.transcript, {}, NOW, read_quota=seams["read_quota"],
@@ -211,12 +214,13 @@ def _marker(pkg: Path, wake_min: float = 120) -> dict:
             "jobs": [{"label": "AutoSDD_HandoffSpawn_6c1d2e3f_x", "role": "primary",
                       "fire_at": NOW.isoformat(), "credential": "NextRunTime = x"}],
             "reason": "測試", "outcome": None,
-            **qw_schema.marker_extra(now + wake_min * 60, "reset", now + wake_min * 60 + 600,
+            **quotawall_schema.marker_extra(now + wake_min * 60, "reset", now + wake_min * 60 + 600,
                                      False, None)}
 
 
 class StopSideTest(_Base):
-    """tools/lib/sessionctl/converge.py::stop_verdict → qw_guard（AT-QW-18、19、22、30、32、67、
+    """tools/lib/sessionctl/converge.py::stop_verdict → quotawall_guard（AT-QW-18、19、22、30、32、
+    67、
     68、70）。"""
 
     def setUp(self) -> None:
@@ -239,10 +243,11 @@ class StopSideTest(_Base):
         靜音分類 `wall` 與 `quota`／"" 互斥。"""
         self.assertEqual(self.verdict(self.stop(tasks=[]), 100), "")
         self.assertIn("quotawall_stop_muted", self.events())
-        self.assertEqual(qw_guard.mute(self.stop(), {}, **self.seams(100)), "wall")
-        self.assertEqual(qw_guard.mute(self.stop(), {}, **self.seams(93)), "quota")  # close
-        self.assertEqual(qw_guard.mute(self.stop(), {}, **self.seams(90)), "quota")  # nodispatch
-        self.assertEqual(qw_guard.mute(self.stop(), {}, **self.seams(50)), "")
+        self.assertEqual(quotawall_guard.mute(self.stop(), {}, **self.seams(100)), "wall")
+        self.assertEqual(quotawall_guard.mute(self.stop(), {}, **self.seams(93)), "quota")  # close
+        self.assertEqual(quotawall_guard.mute(self.stop(), {}, **self.seams(90)),
+            "quota")  # nodispatch
+        self.assertEqual(quotawall_guard.mute(self.stop(), {}, **self.seams(50)), "")
 
     def test_at_qw_22_inflight_close_asks_taskstop_before_any_finalize(self) -> None:
         """D-D WHY：close 且代理在飛 ⇒ 先 TaskStop 全部在飛代理再結束回合；訊息不得要求先封存
@@ -259,7 +264,7 @@ class StopSideTest(_Base):
         """REQ-QW-12 WHY：收尾五步只在判決 PARK 且計畫 close 才推；PARK×nodispatch（只是不再派新
         代理、在飛照跑）若也推，每次停止都被催收工。拿掉 `p.stage != CLOSE` 條件必紅。"""
         seams = self.seams(90)
-        snap = qw_verdict.snapshot(self.stop(tasks=[]), {}, NOW, seams)
+        snap = quotawall_verdict.snapshot(self.stop(tasks=[]), {}, NOW, seams)
         self.assertEqual((snap.ruling.action, snap.plan.stage), ("PARK", "nodispatch"))
         for tasks in ([], [{"id": "a1", "type": "subagent", "status": "running"}]):
             with self.subTest(tasks=bool(tasks)):
@@ -272,12 +277,12 @@ class StopSideTest(_Base):
         for step in ("handoff --build", "--finalize", "sessionctl.py park", "keepwarm --sid"):
             self.assertIn(step, why)
         pk = self.with_park()
-        with pk[0], pk[1], mock.patch.object(qw_plan, "_pkg_live", return_value=True):
+        with pk[0], pk[1], mock.patch.object(quotawall_plan, "_pkg_live", return_value=True):
             only_kw = self.verdict(self.stop(tasks=[]), 93)
             self.assertIn("keepwarm --sid", only_kw)
             self.assertNotIn("--finalize", only_kw)
-        live = {"pid": 1, **qw_schema.holder_extra(NOW.timestamp() + 3600, "chain", "reset")}
-        with (pk[0], pk[1], mock.patch.object(qw_plan, "_pkg_live", return_value=True),
+        live = {"pid": 1, **quotawall_schema.holder_extra(NOW.timestamp() + 3600, "chain", "reset")}
+        with (pk[0], pk[1], mock.patch.object(quotawall_plan, "_pkg_live", return_value=True),
               mock.patch("lib.sessionctl.holder.read", return_value=live),
               mock.patch("lib.sessionctl.holder.is_live", return_value=True)):
             self.assertEqual(self.verdict(self.stop(tasks=[KEEPWARM_SHELL]), 93), "")
@@ -320,7 +325,7 @@ class StopSideTest(_Base):
         """S-18：close、無 park、running keepwarm＋holder 活且 mode＝chain：同一 (sid, 短窗視窗)
         只推一次——reset 觀測值漂移 ±5／＋70 分不算換窗；讀數已降（91）才算新窗再推一次；其後
         Stop 回 systemMessage「備援缺席」。MU-QW-40：閂鎖以 reset 精確值當鍵必紅。"""
-        row = {"pid": 1, **qw_schema.holder_extra(NOW.timestamp() + 3600, "chain", "reset")}
+        row = {"pid": 1, **quotawall_schema.holder_extra(NOW.timestamp() + 3600, "chain", "reset")}
         tasks = [KEEPWARM_SHELL]
 
         def at(pct, reset_min):
@@ -344,10 +349,10 @@ class StopSideTest(_Base):
 
     def test_at_qw_70_latch_unwritable_never_loses_the_push(self) -> None:
         """閂鎖讀寫失敗 ⇒ 視為未推（寧可多推一次，不漏推）。"""
-        row = {"pid": 1, **qw_schema.holder_extra(NOW.timestamp() + 3600, "chain", "reset")}
+        row = {"pid": 1, **quotawall_schema.holder_extra(NOW.timestamp() + 3600, "chain", "reset")}
         with (mock.patch("lib.sessionctl.holder.read", return_value=row),
               mock.patch("lib.sessionctl.holder.is_live", return_value=True),
-              mock.patch.object(qw_latch, "_write", return_value=False)):
+              mock.patch.object(quotawall_latch, "_write", return_value=False)):
             for _ in range(2):
                 self.assertIn("收尾還缺", self.verdict(self.stop(tasks=[KEEPWARM_SHELL]), 94))
 
@@ -359,7 +364,7 @@ class MidworkPrimaryTest(_Base):
 
     def holder(self, mode="chain", wake_min=60):
         # midwork 用真實 now 判 wake_at 是否在未來，所以這裡的時刻相對真實當下
-        row = {"pid": 1, **qw_schema.holder_extra(datetime.now().timestamp() + wake_min * 60,
+        row = {"pid": 1, **quotawall_schema.holder_extra(datetime.now().timestamp() + wake_min * 60,
                                                   mode, "reset")}
         return (mock.patch("lib.sessionctl.holder.read", return_value=row),
                 mock.patch("lib.sessionctl.holder.is_live", return_value=True))
@@ -399,7 +404,8 @@ class MidworkPrimaryTest(_Base):
 
 # ═══════════════════════════════════════════════════════════ UserPromptSubmit
 class ForwardStayAndFailureNoticeTest(_Base):
-    """tools/lib/sessionctl/forward.py＋qw_prompt.py：留在本窗記續跑（REQ-QW-40；AT-QW-51）與 park
+    """tools/lib/sessionctl/forward.py＋quotawall_prompt.py：留在本窗記續跑（REQ-QW-40；AT-QW-51）與
+    park
     失敗提示（REQ-QW-35；AT-QW-53）。"""
 
     def payload(self, prompt="繼續"):
@@ -438,11 +444,11 @@ class ForwardStayAndFailureNoticeTest(_Base):
         for env in ({"AUTOSDD_UNATTENDED": "1"}, {"AUTOSDD_SESSIONCTL_GUARD_OFF": "1"},
                     {"AUTOSDD_SESSION_SWITCH_MODE": "off"}):
             with self.subTest(env=env):
-                self.assertEqual(qw_prompt.failure_notice(self.payload(), env, now=NOW), "")
-        self.assertEqual(qw_prompt.failure_notice(
+                self.assertEqual(quotawall_prompt.failure_notice(self.payload(), env, now=NOW), "")
+        self.assertEqual(quotawall_prompt.failure_notice(
             self.payload(), {}, now=NOW + timedelta(days=park.AT_MAX_SECONDS // 86400 + 1)), "")
-        with mock.patch.object(qw_prompt, "failed_markers", side_effect=RuntimeError("x")):
-            self.assertEqual(qw_prompt.failure_notice(self.payload(), {}, now=NOW), "")
+        with mock.patch.object(quotawall_prompt, "failed_markers", side_effect=RuntimeError("x")):
+            self.assertEqual(quotawall_prompt.failure_notice(self.payload(), {}, now=NOW), "")
 
     def test_at_qw_51_staying_in_this_window_records_the_resume(self) -> None:
         """WHY：留在本窗（快取熱／`f4_resume_cheaper`／`留：`）的原主人就是自續跑；不記 `.resumed`
@@ -463,14 +469,14 @@ class ForwardStayAndFailureNoticeTest(_Base):
 
 # ═══════════════════════════════════════════════════════════ 動詞與 status 列
 class VerbAndStatusTest(_Base):
-    """tools/lib/sessionctl/qw_cli.py：`sessionctl quotawall` 與 status 憑證列（AT-QW-55；
+    """tools/lib/sessionctl/quotawall_cli.py：`sessionctl quotawall` 與 status 憑證列（AT-QW-55；
     E2E-QW-01、25 的單元前身）。"""
 
     def run_cli(self, argv, env=None, **seams) -> tuple[int, str]:
         out = io.StringIO()
         seams = {"now": NOW, "read_quota": _reader(_state(93)), "live_fn": _live(0),
                  "ledger": {}, **seams}
-        rc = qw_cli.cli(argv, env if env is not None else {}, out=out, **seams)
+        rc = quotawall_cli.cli(argv, env if env is not None else {}, out=out, **seams)
         return rc, out.getvalue()
 
     def test_verb_prints_plan_lines_and_target_with_rc0(self) -> None:
@@ -496,7 +502,7 @@ class VerbAndStatusTest(_Base):
         with (mock.patch("lib.sessionctl.holder.read", return_value=None),
               mock.patch("lib.sessionctl.park_status.sentinel_line",
                          return_value="sentinel: absent")):
-            lines = qw_cli.status_lines(SID)
+            lines = quotawall_cli.status_lines(SID)
         self.assertEqual([x.split(":")[0] for x in lines], ["primary", "backup", "sentinel"])
         self.assertEqual(lines[0], "primary: absent")
 

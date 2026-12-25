@@ -15,7 +15,7 @@ from datetime import datetime
 
 from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
-from .autoswitch_hand import qw_schema  # 套件邊界：經存量檔間接取用
+from .autoswitch_hand import quotawall_schema  # 套件邊界：經存量檔間接取用
 from .prd_px_lib import ORG_HEADERS, ev, t5, t5_sandbox_env
 from .quotawall_keepwarm import _Clock, _Kw, _last_verdict, _ledger, _traces
 from .quotawall_plan import LOW_MIN_CTX, parse_plan, run_cli
@@ -42,8 +42,8 @@ def _turn(lines: list[str], number: int, sid: str, at: float) -> dict:
 
 def _marks(sb: Sandbox, env: dict, tr) -> tuple[str, str, int]:
     """(human_mark, work_mark, n*)——用產品自己的函式在子行程算。"""
-    code = ("import sys,json; from lib.sessionctl import kw_ledger, keepwarm; "
-            "print(json.dumps([kw_ledger.human_mark(sys.argv[1]), kw_ledger.work_mark(sys.argv[1]), keepwarm.n_star(int(sys.argv[2]), 'claude-haiku-4-5')]))")
+    code = ("import sys,json; from lib.sessionctl import keepwarm_ledger, keepwarm; "
+            "print(json.dumps([keepwarm_ledger.human_mark(sys.argv[1]), keepwarm_ledger.work_mark(sys.argv[1]), keepwarm.n_star(int(sys.argv[2]), 'claude-haiku-4-5')]))")
     return tuple(json.loads(sandbox_python(sb, env, code, str(tr), str(CTX))))
 
 
@@ -51,7 +51,7 @@ def _preset(sb: Sandbox, pings: int, human: str, work: str, star: int) -> None:
     path = sb.root / "traces" / "keepwarm" / f"{sb.sid}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"schema": "autosdd.keepwarm/2", "sid": sb.sid, "pings": pings, "n_star": star, "ctx": CTX,
-                                "human": human, "work": work, qw_schema.LEDGER_PING_COSTS: []}), encoding="utf-8")
+                                "human": human, "work": work, quotawall_schema.LEDGER_PING_COSTS: []}), encoding="utf-8")
 
 
 def _plan_line(kw: _Kw, wait_s: float = 60) -> str:
@@ -98,14 +98,14 @@ def _variant_acd(ctx: CaseContext, bad: list[str]) -> None:
                 pct[0] += 1.0
                 bumps += 1
             led = _ledger(sb)
-            ctx.evidence(f"(c) 第 {len(verdicts)} 次 ping 後 帳 pings={led.get('pings')} ping_costs={led.get(qw_schema.LEDGER_PING_COSTS)} 重掛首行={rearm_plans[-1]!r} 替身→{pct[0]}")
+            ctx.evidence(f"(c) 第 {len(verdicts)} 次 ping 後 帳 pings={led.get('pings')} ping_costs={led.get(quotawall_schema.LEDGER_PING_COSTS)} 重掛首行={rearm_plans[-1]!r} 替身→{pct[0]}")
             if len(verdicts) == 4:  # 第 4 次叫醒＝第 3 筆乾淨樣本已入帳
                 q = run_cli(sb, env, "quotawall", "--sid", sb.sid, "--projects-dir", str(tr.parent))
                 plan = parse_plan(q.stdout)
                 ctx.evidence(f"(c) quotawall={plan}")
                 if (plan.get("ping_pp"), plan.get("ping_pp_src"), plan.get("calibrated")) != ("1.000", "measured", "no"):
                     bad.append(f"(c) 期望 ping_pp=1.000 ping_pp_src=measured calibrated=no：{plan}")
-                costs = _pp_of(led.get(qw_schema.LEDGER_PING_COSTS) or [])
+                costs = _pp_of(led.get(quotawall_schema.LEDGER_PING_COSTS) or [])
                 if len(costs) < 3 or any(c != 1 for c in costs):
                     bad.append(f"(c) ping_costs 期望 ≥3 筆且皆 1（不得有 0）：{costs}")
         end_at = clock.since()

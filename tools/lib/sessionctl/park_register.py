@@ -1,6 +1,6 @@
 """`park` 登記時的 QuotaWall 增量（DES §7.1；R218 Q3；自 `park_cli._cmd_park` 搬出以守 LOC 線）。
 
-· `marker_fields`：標記併入的五個欄位（欄名住 `qw_schema`；偏好取自**登記行程**的環境，job
+· `marker_fields`：標記併入的五個欄位（欄名住 `quotawall_schema`；偏好取自**登記行程**的環境，job
 是排程器以
   真環境跑起來的，行程環境帶不過去，所以必須在登記時存進標記）。
 · `ensure_sentinel`：嘗試武裝本 sid 的哨兵（既有 `--arm-sentinel` 路；`AUTOSDD_SENTINEL_OFF` 有設
@@ -15,8 +15,8 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import qw_schema
-from .qw_calc import BACKUP_GRACE_MIN
+from . import quotawall_schema
+from .quotawall_calc import BACKUP_GRACE_MIN
 
 CLOSE_STUCK_ENV = "AUTOSDD_PARK_CLOSE_STUCK_WINDOW"
 ARM_TIMEOUT_SECONDS = 120
@@ -32,7 +32,7 @@ def marker_fields(primary: datetime, backup: datetime, *, at_mode: bool, env) ->
     （S-19 據此判是否適用）。"""
     import quota_escalation  # noqa: PLC0415
 
-    return qw_schema.marker_extra(
+    return quotawall_schema.marker_extra(
         primary.timestamp(), "at" if at_mode else "reset", backup.timestamp(),
         env.get(CLOSE_STUCK_ENV) == "1", env.get(quota_escalation.NOTIFY_ENV))
 

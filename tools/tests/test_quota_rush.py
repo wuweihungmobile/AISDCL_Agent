@@ -434,7 +434,7 @@ class StaticLocksTest(unittest.TestCase):
             # WP-QV：判決家（compose 缺省 env＝policy_env()；pace_report 先取 policy_env()）
             "tools/lib/sessionctl/ruling_io.py": (0, 2),
             # R218 Q1：只讀 prepare_pct（戳記只墊高水位、不動門檻值）
-            "tools/lib/sessionctl/qw_plan.py": (0, 1),
+            "tools/lib/sessionctl/quotawall_plan.py": (0, 1),
             "tools/lib/wastecensus/resume.py": (1, 0),
             "tools/lib/wastecensus/weekly_spend.py": (1, 0),  # 週用量去向：經 policy_env
             # W5：park 提早恢復重放讀 prepare_pct；env 缺省時經 policy_env()，不自建空 env

@@ -33,7 +33,7 @@ from lib.sessionctl import (  # noqa: E402
     park_status,
     park_takeover,
     park_yield,
-    qw_schema,
+    quotawall_schema,
     seal,
 )
 
@@ -99,7 +99,7 @@ class YieldTest(_Fence, unittest.TestCase):
                                      lambda _sid: self.tmp / "t.jsonl")
 
     def row(self, wake_in_s: float) -> dict:
-        extra = qw_schema.holder_extra((NOW + timedelta(seconds=wake_in_s)).timestamp(),
+        extra = quotawall_schema.holder_extra((NOW + timedelta(seconds=wake_in_s)).timestamp(),
                                        "chain", "reset")
         return {"pid": 4242, "sid": SID, **extra}
 
@@ -198,7 +198,7 @@ class ChainTest(_Fence, unittest.TestCase):
     def test_failure_writes_a_same_attempt_failure_row_so_no_handover(self) -> None:
         self.results["RESUME"], self.results["FRESH"] = [1], [1]
         self.run_chain(preflight=lambda *_a, **_k: [])
-        rows = [t for t in self.traces() if t["event"] == qw_schema.EV_SPAWNING]
+        rows = [t for t in self.traces() if t["event"] == quotawall_schema.EV_SPAWNING]
         self.assertEqual([(r.get("attempt"), r.get("ok")) for r in rows],
                          [(1, None), (1, False), (2, None), (2, False)])
         self.assertFalse(seal._spawned(self.pkg), "全部失敗＝沒有交棒")
@@ -249,7 +249,7 @@ class ChainTest(_Fence, unittest.TestCase):
         self.run_chain()
         self.results["RESUME"] = [0]
         self.run_chain()
-        nums = [t["attempt"] for t in self.traces() if t["event"] == qw_schema.EV_SPAWNING]
+        nums = [t["attempt"] for t in self.traces() if t["event"] == quotawall_schema.EV_SPAWNING]
         self.assertEqual(nums, [1, 2])
 
 
@@ -265,7 +265,8 @@ class AnnounceTest(_Fence, unittest.TestCase):
 
     def run_announce(self, desktop: str, env=None):
         marker = dict(_marker("H"), pkg=str(self.pkg),
-                      **qw_schema.marker_extra(NOW.timestamp(), "reset", NOW.timestamp(), False,
+                      **quotawall_schema.marker_extra(NOW.timestamp(), "reset", NOW.timestamp(),
+                          False,
                                                desktop or None))
         park_announce.announce(SID, self.pkg, marker, self.attempts, env=env or {},
                                notify=lambda t, b: self.notified.append(t) or 0)
@@ -305,12 +306,12 @@ class RegisterAndStatusTest(_Fence, unittest.TestCase):
         fields = park_register.marker_fields(
             NOW, park_register.backup_time(NOW), at_mode=False,
             env={"AUTOSDD_PARK_CLOSE_STUCK_WINDOW": "1", "AUTOSDD_DESKTOP_NOTIFY": "1"})
-        prim = qw_schema.marker_primary(fields)
+        prim = quotawall_schema.marker_primary(fields)
         self.assertEqual((prim.source, prim.close_stuck_window, prim.desktop_notify),
                          ("reset", True, "1"))
         self.assertEqual(prim.backup_fire_at - prim.wake_at, 600)
         at_fields = park_register.marker_fields(NOW, NOW, at_mode=True, env={})
-        self.assertEqual(qw_schema.marker_primary(at_fields).source, "at")
+        self.assertEqual(quotawall_schema.marker_primary(at_fields).source, "at")
 
     def test_sentinel_off_never_touches_the_scheduler(self) -> None:
         touched: list = []
@@ -346,7 +347,7 @@ class RegisterAndStatusTest(_Fence, unittest.TestCase):
         self.assertEqual(lines[0], "primary: absent")
         self.assertTrue(lines[1].startswith("backup: next_run="))
         self.assertEqual(lines[2], "sentinel: absent")
-        row = {"pid": 7, **qw_schema.holder_extra(NOW.timestamp(), "chain", "park")}
+        row = {"pid": 7, **quotawall_schema.holder_extra(NOW.timestamp(), "chain", "park")}
         live = park_status.primary_line(SID, row=row, live=lambda _r: True)
         self.assertIn("live pid=7", live)
         self.assertIn("mode=chain", live)
@@ -369,7 +370,7 @@ class TakeoverTest(_Fence, unittest.TestCase):
         patches = [
             mock.patch("lib.sessionctl.park_cli._fire_route",
                        return_value=(park.FIRE_FRESH, "t", None)),
-            mock.patch("lib.sessionctl.se_gate.check", return_value=None),
+            mock.patch("lib.sessionctl.side_effect_gate.check", return_value=None),
             mock.patch("transcript_activity.live_driver", return_value=None),
             mock.patch("lib.sessionctl.park_cli._find_transcript", return_value=None),
             mock.patch("lib.sessionctl.park_yield.decide",
@@ -421,8 +422,9 @@ class TakeoverTest(_Fence, unittest.TestCase):
 
     def test_at_qw_74_expired_intent_without_a_new_transcript_fails_then_takes_over(self) -> None:
         park.write_marker(dict(_marker("H"), pkg=str(self.pkg)))
-        old = (NOW - timedelta(seconds=qw_schema.SPAWN_INTENT_TTL_SEC + 30)).isoformat()
-        _write_trace(self, qw_schema.EV_SPAWNING, sid=SID, handoff=str(self.pkg), route="FRESH",
+        old = (NOW - timedelta(seconds=quotawall_schema.SPAWN_INTENT_TTL_SEC + 30)).isoformat()
+        _write_trace(self, quotawall_schema.EV_SPAWNING, sid=SID, handoff=str(self.pkg),
+            route="FRESH",
                      fork=False, attempt=1, at=old)
         with mock.patch("lib.sessionctl.park_announce.announce"):
             self.assertEqual(self.tick(), "fired")
@@ -432,8 +434,9 @@ class TakeoverTest(_Fence, unittest.TestCase):
 
     def test_at_qw_74_expired_intent_with_a_new_transcript_is_recovered(self) -> None:
         park.write_marker(dict(_marker("H"), pkg=str(self.pkg)))
-        old = NOW - timedelta(seconds=qw_schema.SPAWN_INTENT_TTL_SEC + 30)
-        _write_trace(self, qw_schema.EV_SPAWNING, sid=SID, handoff=str(self.pkg), route="FRESH",
+        old = NOW - timedelta(seconds=quotawall_schema.SPAWN_INTENT_TTL_SEC + 30)
+        _write_trace(self, quotawall_schema.EV_SPAWNING, sid=SID, handoff=str(self.pkg),
+            route="FRESH",
                      fork=False, attempt=1, at=old.isoformat())
         fresh = self.proj / "11111111-2222-3333-4444-555555555555.jsonl"
         fresh.write_text("{}\n", encoding="utf-8")
@@ -446,7 +449,8 @@ class TakeoverTest(_Fence, unittest.TestCase):
 
     def test_an_intent_inside_the_ttl_is_left_alone(self) -> None:
         park.write_marker(dict(_marker("H"), pkg=str(self.pkg)))
-        _write_trace(self, qw_schema.EV_SPAWNING, sid=SID, handoff=str(self.pkg), route="FRESH",
+        _write_trace(self, quotawall_schema.EV_SPAWNING, sid=SID, handoff=str(self.pkg),
+            route="FRESH",
                      fork=False, attempt=1, at=(NOW - timedelta(seconds=10)).isoformat())
         self.assertIsNone(self.tick())
         self.assertEqual(self.spawned, [])
@@ -475,7 +479,7 @@ class TickFlagTakeoverTest(_Fence, unittest.TestCase):
                                              "AUTOSDD_SESSION_SWITCH_MODE": "auto"}),
                 mock.patch("lib.sessionctl.park_cli._fire_route",
                            return_value=(park.FIRE_FRESH, "t", None)),
-                mock.patch("lib.sessionctl.se_gate.check", return_value=None),
+                mock.patch("lib.sessionctl.side_effect_gate.check", return_value=None),
                 mock.patch("lib.sessionctl.handoff._refusals", return_value=[]),
                 mock.patch("lib.sessionctl.park_announce.announce"),
                 mock.patch("transcript_activity.live_driver", return_value=None),
@@ -570,7 +574,7 @@ class RegisterCliTest(_CliFence, unittest.TestCase):
         rc, _out, _err = self.run_cli(**self.sentinel_seams())
         self.assertEqual(rc, 0)
         marker = park.read_marker(SID)
-        prim = qw_schema.marker_primary(marker)
+        prim = quotawall_schema.marker_primary(marker)
         self.assertEqual((NOW.replace(hour=20, minute=2, second=0, microsecond=0)).timestamp(),
                          prim.wake_at)
         self.assertEqual(prim.backup_fire_at - prim.wake_at, 600)
@@ -605,7 +609,7 @@ class RegisterCliTest(_CliFence, unittest.TestCase):
     def test_the_marker_records_the_registering_process_preferences(self) -> None:
         self.run_cli(env={"AUTOSDD_DESKTOP_NOTIFY": "1", "AUTOSDD_PARK_CLOSE_STUCK_WINDOW": "1"},
                      **self.sentinel_seams())
-        prim = qw_schema.marker_primary(park.read_marker(SID))
+        prim = quotawall_schema.marker_primary(park.read_marker(SID))
         self.assertEqual((prim.desktop_notify, prim.close_stuck_window, prim.source),
                          ("1", True, "reset"))
 
@@ -614,7 +618,7 @@ class RegisterCliTest(_CliFence, unittest.TestCase):
         rc, _out, _err = self.run_cli("--at", at, "--note", "週額度停工到時間再接手",
                                       **self.sentinel_seams())
         self.assertEqual(rc, 0)
-        self.assertEqual(qw_schema.marker_primary(park.read_marker(SID)).source, "at")
+        self.assertEqual(quotawall_schema.marker_primary(park.read_marker(SID)).source, "at")
 
     def test_at_qw_38_a_close_stage_below_the_prepare_threshold_is_accepted(self) -> None:
         import types
@@ -656,7 +660,7 @@ class ForkSpawnSuccessTest(_Fence, unittest.TestCase):
         self.orig = self.proj / f"{SID}.jsonl"
         self.orig.write_text("{}\n", encoding="utf-8")
         self.argvs: list = []
-        patch = mock.patch("lib.sessionctl.se_gate.check", return_value=None)
+        patch = mock.patch("lib.sessionctl.side_effect_gate.check", return_value=None)
         patch.start()
         self.addCleanup(patch.stop)
         resumed = mock.patch("lib.sessionctl.seal.mark_resumed")
@@ -723,7 +727,7 @@ class FireL1RefusalNeverReadsThePrimaryTest(_CliFence, unittest.TestCase):
         seams = {"backend": self.backend, "holder": lambda _s: reads.append(1) or None,
                  "spawn": lambda *a, **k: self.fail("不得 spawn"),
                  "resume": lambda *a, **k: self.fail("不得 spawn"), "platform": W32}
-        with mock.patch("lib.sessionctl.se_gate.check", return_value=verdict):
+        with mock.patch("lib.sessionctl.side_effect_gate.check", return_value=verdict):
             rc = self.cli.run(
                 ["--session-id", SID, "--fire", "--job", label, "--pkg", str(self.pkg),
                  "--fire-at", NOW.isoformat()], env=self.env, now=NOW, seams=seams)

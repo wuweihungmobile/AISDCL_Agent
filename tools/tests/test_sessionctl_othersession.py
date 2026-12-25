@@ -307,7 +307,8 @@ class ParkFireOtherSessionTest(P.JobTest, unittest.TestCase):
     def test_at_ctl_112_announce_defaults_are_unchanged_for_the_failure_chain(self) -> None:
         with mock.patch("lib.sessionctl.park_announce._enqueue") as enq, \
                 mock.patch("lib.sessionctl.park_announce._handback") as hb, \
-                mock.patch("lib.sessionctl.park_announce.se_gate.check", return_value=None):
+                mock.patch("lib.sessionctl.park_announce.side_effect_gate.check",
+                    return_value=None):
             park_announce.announce(P.SID, self.pkg, park.read_marker(P.SID), [], repo=P._REPO_ROOT
                                    if hasattr(P, "_REPO_ROOT") else None)
         self.assertEqual(enq.call_args.args[0], "park 到點續航失敗")

@@ -17,7 +17,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from . import qw_schema, se_gate, switch
+from . import quotawall_schema, side_effect_gate, switch
 
 _REPO = Path(__file__).resolve().parents[3]
 OFF_VALUES = ("", "0", "false", "off", "no")
@@ -28,7 +28,7 @@ def notify_enabled(marker: dict, env=None) -> bool:
     import quota_escalation  # noqa: PLC0415
 
     env = os.environ if env is None else env
-    saved = qw_schema.marker_primary(marker).desktop_notify
+    saved = quotawall_schema.marker_primary(marker).desktop_notify
     now = env.get(quota_escalation.NOTIFY_ENV)
     return saved.strip().lower() not in OFF_VALUES and (
         now is None or str(now).strip().lower() not in OFF_VALUES)
@@ -80,7 +80,7 @@ def announce(sid: str, pkg, marker: dict, attempts: list, *, claude: str | None 
     （handback 檔名尾碼）／`handback_text` 由呼叫端傳入（WP-SW REQ-CTL-52 泛化）；缺省＝失敗鏈字面逐字不變。"""  # noqa: E501
     import quota_escalation  # noqa: PLC0415
 
-    if se_gate.check("park_announce.announce", repo=repo or _REPO, pkg=pkg, sid=sid,
+    if side_effect_gate.check("park_announce.announce", repo=repo or _REPO, pkg=pkg, sid=sid,
                      claude=claude):
         return
     _handback(sid, pkg, attempts, tail, handback_text)
@@ -90,7 +90,7 @@ def announce(sid: str, pkg, marker: dict, attempts: list, *, claude: str | None 
     rc = quota_escalation.NOTIFY_OFF_RC
     if notify_enabled(marker, env):
         key, saved = quota_escalation.NOTIFY_ENV, os.environ.get(quota_escalation.NOTIFY_ENV)
-        os.environ[key] = qw_schema.marker_primary(marker).desktop_notify
+        os.environ[key] = quotawall_schema.marker_primary(marker).desktop_notify
         try:
             rc = (notify or quota_escalation.notify)(title, body)
         finally:

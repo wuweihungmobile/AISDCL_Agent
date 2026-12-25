@@ -29,7 +29,7 @@ from . import (
     keepwarm,
     park,
     procstop,
-    qw_schema,
+    quotawall_schema,
     roster,
     seal,
     supervise,
@@ -99,23 +99,23 @@ def _next_wake(sid: str, beat: dict | None, marker: dict | None, now: float) -> 
     （心跳新鮮且 pid 活著）、park 標記主載具（armed）。都沒有 ⇒ `(None, None)`。"""
     found: list[tuple[float, str]] = []
     row = _guard(lambda: holder.read(sid), None)
-    wake = _guard(lambda: qw_schema.holder_wake(row), None)
+    wake = _guard(lambda: quotawall_schema.holder_wake(row), None)
     if wake is not None and wake.wake_at is not None and _guard(
             lambda: holder.is_live(row), False):
         found.append((wake.wake_at, "keepwarm"))
     if beat and _guard(lambda: _beat_fresh(beat, now) and supervise.pid_alive(
             beat.get("pid")), False):
-        stamp = qw_schema.parse_epoch(beat.get("keepwarm_at"))
+        stamp = quotawall_schema.parse_epoch(beat.get("keepwarm_at"))
         if stamp is not None:
             found.append((stamp, "watch"))
     if isinstance(marker, dict) and marker.get("status") == "armed":
-        primary = qw_schema.marker_primary(marker).wake_at
+        primary = quotawall_schema.marker_primary(marker).wake_at
         if primary is not None:
             found.append((primary, "park"))
     if not found:
         return None, None
     stamp, carrier = min(found)
-    return qw_schema.iso(stamp), carrier
+    return quotawall_schema.iso(stamp), carrier
 
 
 def control_state(payload: Mapping | None = None, sid: str | None = None,

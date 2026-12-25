@@ -11,7 +11,16 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from . import holder, qw_calc, qw_latch, qw_plan, qw_schema, qw_wall, roster, switch
+from . import (
+    holder,
+    quotawall_calc,
+    quotawall_latch,
+    quotawall_plan,
+    quotawall_schema,
+    quotawall_wall,
+    roster,
+    switch,
+)
 
 DISPATCH_TOOLS = ("Agent", "Task", "Workflow")
 _STEPS = ("python tools/sessionctl.py handoff --build", "補完交接包主控層",
@@ -20,11 +29,11 @@ _KEEPWARM = "python tools/sessionctl.py keepwarm --sid <sid>（run_in_background
 
 
 def _off(env) -> bool:
-    return bool(env.get(qw_calc.OFF_ENV)) or bool(env.get(qw_plan.UNATTENDED_ENV)) \
+    return bool(env.get(quotawall_calc.OFF_ENV)) or bool(env.get(quotawall_plan.UNATTENDED_ENV)) \
         or switch.switch_mode(env) == "off"
 
 
-def _facts(p: qw_plan.Plan) -> str:
+def _facts(p: quotawall_plan.Plan) -> str:
     return (f"階段 {p.stage}｜短窗剩餘 R={p.r:.1f}pp、V={p.v:.2f}、L={p.limit:.2f}"
             f"｜距 reset D={p.d_min:.0f} 分"
             f"｜calibrated={'yes' if p.calibrated else 'no'}")
@@ -33,7 +42,7 @@ def _facts(p: qw_plan.Plan) -> str:
 def snapshot(payload: dict, env, now: datetime, seams: dict | None = None):
     """當下判決快照（QVD §3.5 C2：本檔的提示與靜音一律以判決為準，不另讀計畫自判）。縫：
     `read_quota`（讀數）、`ledger`／`live_fn`（計畫其餘縫）；`refresh` 由同一份讀數代替。"""
-    from . import ruling_io  # noqa: PLC0415 — lazy：ruling_io 依賴 qw_plan／keepwarm
+    from . import ruling_io  # noqa: PLC0415 — lazy：ruling_io 依賴 quotawall_plan／keepwarm
 
     seams = seams or {}
     raw = payload.get("transcript_path") if isinstance(payload, dict) else None
@@ -54,7 +63,7 @@ def _has_park(sid: str, now: datetime) -> bool:
     from . import park  # noqa: PLC0415
 
     marker = park.read_marker(sid)
-    return park.credential_ok(marker, now)[0] and qw_plan._pkg_live(marker)
+    return park.credential_ok(marker, now)[0] and quotawall_plan._pkg_live(marker)
 
 
 def stop_verdict(payload: dict, env, now: datetime, *, inflight: bool, snap=None,
@@ -72,21 +81,21 @@ def stop_verdict(payload: dict, env, now: datetime, *, inflight: bool, snap=None
         sid = roster._payload_sid(payload)
         snap = snap or snapshot(payload, env, now, seams)
         p, r = snap.plan, snap.ruling
-        if r.action != "PARK" or p.stage != qw_plan.CLOSE:
+        if r.action != "PARK" or p.stage != quotawall_plan.CLOSE:
             return ""
         head = f"額度牆（Stop）：{_facts(p)}\n{r.line()}\n"
         if inflight:
             return (head + "先 TaskStop 全部在飛代理（成品留在工作樹），"
                     "然後結束回合；下一次 Stop 會帶你走收尾。（只推這一次。）")
-        park_ok, primary_ok = _has_park(sid, now), qw_latch.primary_live(payload, sid, now)
+        park_ok, primary_ok = _has_park(sid, now), quotawall_latch.primary_live(payload, sid, now)
         if park_ok and primary_ok:
             return ""
-        if primary_ok and qw_latch.latch_seen(sid, p.reset, 100 - p.r, now.timestamp(),
+        if primary_ok and quotawall_latch.latch_seen(sid, p.reset, 100 - p.r, now.timestamp(),
                                               p.reading_at):
             return ""
         todo = ([] if park_ok else list(_STEPS)) + ([] if primary_ok else [_KEEPWARM])
         if primary_ok:
-            qw_latch.latch_mark(sid, p.reset, 100 - p.r, now.timestamp())
+            quotawall_latch.latch_mark(sid, p.reset, 100 - p.r, now.timestamp())
         return (head + "收尾還缺：" + " → ".join(todo)
                 + "\n（交接包須先寫完主控層；park 只是備援，主載具是 keepwarm。只推這一次。）")
     except Exception:  # noqa: BLE001 — fail-open
@@ -99,12 +108,12 @@ def absent_notice(payload: dict, env, now: datetime, *, snap=None, **seams) -> s
         env = os.environ if env is None else env
         sid = roster._payload_sid(payload)
         snap = snap or snapshot(payload, env, now, seams)
-        if (snap.ruling.action != "PARK" or snap.plan.stage != qw_plan.CLOSE or _off(env)
-                or _has_park(sid, now) or not qw_latch.primary_live(payload, sid, now)):
+        if (snap.ruling.action != "PARK" or snap.plan.stage != quotawall_plan.CLOSE or _off(env)
+                or _has_park(sid, now) or not quotawall_latch.primary_live(payload, sid, now)):
             return ""
         row = holder.read(sid)
-        wake = qw_schema.holder_wake(row)
-        when = qw_schema.iso(wake.wake_at) if wake and wake.wake_at else "?"
+        wake = quotawall_schema.holder_wake(row)
+        when = quotawall_schema.iso(wake.wake_at) if wake and wake.wake_at else "?"
         switch.trace("quotawall_backup_absent", sid=sid, wake=when, vid=snap.ruling.vid)
         return (f"備援缺席：主載具在跑（預定 {when} 醒來）；未登記 park 備援，"
                 "主載具失效時沒有第二道網。")
@@ -118,7 +127,7 @@ def stop_mute(payload: dict, env, now: datetime, **seams) -> str:
     try:
         env = os.environ if env is None else env
         transcript = payload.get("transcript_path") if isinstance(payload, dict) else None
-        if qw_wall.wall_state(transcript, now, read_quota=seams.get("read_quota"))["wall"]:
+        if quotawall_wall.wall_state(transcript, now, read_quota=seams.get("read_quota"))["wall"]:
             return "wall"
         if _off(env):
             return ""

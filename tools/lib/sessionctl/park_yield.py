@@ -19,8 +19,8 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
-from . import holder, park_chain, qw_schema, switch
-from .qw_calc import BACKUP_GRACE_MIN, OBSERVE_SEC
+from . import holder, park_chain, quotawall_schema, switch
+from .quotawall_calc import BACKUP_GRACE_MIN, OBSERVE_SEC
 
 MAX_RESCHEDULES = 3
 OBSERVE_STEP = 10
@@ -30,9 +30,9 @@ EV_YIELD = "park_yield_primary"
 
 def _verdict_marks(sid: str, marker: dict) -> list[dict]:
     """本 sid 在 park 登記之後的 `keepwarm_verdict` 列（舊→新）。"""
-    parked = qw_schema.parse_epoch(marker.get("parked_at")) or 0.0
+    parked = quotawall_schema.parse_epoch(marker.get("parked_at")) or 0.0
     return [r for r in park_chain.trace_rows("keepwarm_verdict")
-            if r.get("sid") == sid and (qw_schema.parse_epoch(r.get("at")) or 0.0) >= parked]
+            if r.get("sid") == sid and (quotawall_schema.parse_epoch(r.get("at")) or 0.0) >= parked]
 
 
 def _go(reason: str = "", stuck: bool = False) -> dict:
@@ -74,7 +74,7 @@ def decide(sid: str, marker: dict, env, S: dict, clock, find, after: float = 0.0
     """見模組說明。`S` 縫：`holder`（讀記錄）、`holder_live`（`is_live`）、`sleep`。"""
     sleep = S.get("sleep") or time.sleep
     row = (S.get("holder") or holder.read)(sid)
-    wake = qw_schema.holder_wake(row).wake_at if row is not None else None
+    wake = quotawall_schema.holder_wake(row).wake_at if row is not None else None
     if row is None:
         return _branch_c(sid, marker, find, clock, sleep, S, after)
     if not (S.get("holder_live") or holder.is_live)(row):
@@ -89,12 +89,12 @@ def decide(sid: str, marker: dict, env, S: dict, clock, find, after: float = 0.0
 
 
 def rearm_fields(marker: dict, when: float) -> dict:
-    """重排時併進標記的欄位：次數＋新的備援到點（欄名住 `qw_schema`）。"""
+    """重排時併進標記的欄位：次數＋新的備援到點（欄名住 `quotawall_schema`）。"""
     return {RESCHEDULES_KEY: int(marker.get(RESCHEDULES_KEY) or 0) + 1,
-            qw_schema.MK_BACKUP_FIRE_AT: qw_schema.iso(when)}
+            quotawall_schema.MK_BACKUP_FIRE_AT: quotawall_schema.iso(when)}
 
 
 def trace_yield(sid: str, label: str, decision: dict, now: datetime) -> None:
     switch.trace(EV_YIELD, sid=sid, job=label, reason=decision["reason"],
-                 rearm_to=qw_schema.iso(decision["when"]), done=decision.get("done", 0),
+                 rearm_to=quotawall_schema.iso(decision["when"]), done=decision.get("done", 0),
                  now=now.isoformat())

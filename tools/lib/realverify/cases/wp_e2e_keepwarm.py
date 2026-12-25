@@ -130,7 +130,7 @@ def rv_wp20(ctx: CaseContext) -> None:
     """E2E-WP-20：沙盒真逐字稿、`AUTOSDD_KEEPWARM_MINUTES=1`、保溫帳預置 n*−2（子代理已全部交卷＝沒有背景代理；env 值 1 依 `t_kw_minutes` 夾到下限 15，watch 的保溫點以逐字稿時間前推 30 分到達）。真 keepwarm 叫醒一次
     （`KEEPWARM_VERDICT=ping`、輸出含處置表 ping 列文字、帳 pings＋1）；帳到 n*−1 ⇒ 下一次叫醒後帳滿、判 `cap`；
     帳滿時再起 keepwarm 立即 `cap`；（r2）重掛的 watch 在下一個保溫點以 `WATCH_VERDICT=cap` rc 0 自行結束、行程不殘留。
-    〔預置 n*−2 而非 n*−1：`kw_run._conclude` 在第 k＝n* 次叫醒即判 cap，n*−1 起算首次叫醒就是 cap、看不到 ping 列〕"""
+    〔預置 n*−2 而非 n*−1：`keepwarm_run._conclude` 在第 k＝n* 次叫醒即判 cap，n*−1 起算首次叫醒就是 cap、看不到 ping 列〕"""
     sb = ctx.sandbox()
     r = ctx.run_claude(sb, "Reply with exactly: ok")
     ctx.check(r.rc == 0, f"第一回合 rc={r.rc} {r.stderr[:200]}")
@@ -277,7 +277,7 @@ def _call_sites(ctx: CaseContext, sb, items: list[str]) -> None:
 
 def _stub_site(ctx: CaseContext, sb, site: str) -> None:
     code = ("import sys; sys.path[:0] = [sys.argv[1] + '/tools/lib', sys.argv[1] + '/tools']\n"
-            "from lib.sessionctl import oi_kick\nprint(oi_kick.kick(sys.argv[2]))\n")
+            "from lib.sessionctl import openitems_kick\nprint(openitems_kick.kick(sys.argv[2]))\n")
     r = subprocess.run([sys.executable, "-c", code, str(REPO), site], cwd=str(sb.root), env=sb.env(_sandbox_oir_root(sb)),  # noqa: S603
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90, creationflags=_NOWIN)
     ctx.check(r.returncode == 0 and "kick=ok n=3" in r.stdout, f"{site} 呼叫點 kick 應成功：rc={r.returncode} {r.stdout[-200:]!r} {r.stderr[-200:]!r}")

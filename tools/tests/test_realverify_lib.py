@@ -29,8 +29,8 @@ from _bounded_wait import wait_for_exit, wait_until  # noqa: E402
 from lib.realverify import cases as rv_cases  # noqa: E402
 from lib.realverify import driver, interactive, ledger, quota_preflight, runner, sched  # noqa: E402
 from lib.realverify.cases import quotawall_census as qw_census  # noqa: E402
-from lib.realverify.cases import quotawall_plan as qw_plan  # noqa: E402
-from lib.realverify.cases import quotawall_watch_wall as qw_wall  # noqa: E402
+from lib.realverify.cases import quotawall_plan as quotawall_plan  # noqa: E402
+from lib.realverify.cases import quotawall_watch_wall as quotawall_wall  # noqa: E402
 from lib.realverify.cases.sessionctl_park import force_rmtree, write_quota  # noqa: E402
 from lib.realverify.driver import EnvMissing, _kill_tree  # noqa: E402
 from lib.realverify.sandbox import (  # noqa: E402
@@ -218,7 +218,7 @@ class Qw15NotifyEnvTest(unittest.TestCase):
     def test_only_the_on_round_lets_the_marker_preference_through(self):
         from lib import endurance_env  # noqa: PLC0415
         from lib.realverify.cases import quotawall_park_fire as fire  # noqa: PLC0415
-        from lib.sessionctl import park_announce, qw_schema  # noqa: PLC0415
+        from lib.sessionctl import park_announce, quotawall_schema  # noqa: PLC0415
 
         base = {"AUTOSDD_DESKTOP_NOTIFY": ""}
         with mock.patch.object(fire, "sentinel_env", side_effect=lambda _sb: dict(base)):
@@ -226,7 +226,7 @@ class Qw15NotifyEnvTest(unittest.TestCase):
                 env = fire._qw15_register_env(None, tag)  # noqa: SLF001
                 argv = endurance_env.job_env_argv(env, sandbox=True)
                 job = dict(x.split("=", 1) for x in argv if "=" in x)
-                marker = {qw_schema.MK_DESKTOP_NOTIFY: "1"}
+                marker = {quotawall_schema.MK_DESKTOP_NOTIFY: "1"}
                 self.assertEqual(park_announce.notify_enabled(marker, job), want, (tag, argv))
 
 
@@ -1048,7 +1048,7 @@ class ParkBackupGraceCarrierTest(unittest.TestCase):
         """SE04(c) 縮短租約須蓋得住 `--at`（約 +3～4 分）＋寬限，
         否則 L1 以 lease_shorter_than_fire 拒登記。"""
         from lib.realverify.cases import sideeffect_gate as sg  # noqa: PLC0415
-        from lib.sessionctl.qw_calc import BACKUP_GRACE_MIN  # noqa: PLC0415
+        from lib.sessionctl.quotawall_calc import BACKUP_GRACE_MIN  # noqa: PLC0415
 
         self.assertGreaterEqual(sg._SHORT_LEASE_MIN, 5 + BACKUP_GRACE_MIN)
 
@@ -1247,25 +1247,25 @@ class QuotaWallResumeStallLimitTest(unittest.TestCase):
 
     def test_limit_follows_the_replan_period_and_still_fails_beyond_it(self):
         """時限由 `watch_wake.PLAN_EVERY_SECONDS` 推得（快取到期才看得到）；超時或沒判都要紅。"""
-        period, limit = watch_wake.PLAN_EVERY_SECONDS, qw_wall.STALL_LIMIT_S
+        period, limit = watch_wake.PLAN_EVERY_SECONDS, quotawall_wall.STALL_LIMIT_S
         self.assertTrue(period < limit <= period + 30)
-        self.assertEqual(qw_wall._resume_problems("WATCH_VERDICT=stall", limit), [])
-        self.assertTrue(qw_wall._resume_problems("WATCH_VERDICT=stall", limit + 1))
-        self.assertTrue(qw_wall._resume_problems("", 1.0))
+        self.assertEqual(quotawall_wall._resume_problems("WATCH_VERDICT=stall", limit), [])
+        self.assertTrue(quotawall_wall._resume_problems("WATCH_VERDICT=stall", limit + 1))
+        self.assertTrue(quotawall_wall._resume_problems("", 1.0))
 
 
 class QuotawallPlanParseTest(unittest.TestCase):
     def test_takes_last_plan_line(self):
         text = ("a\nQUOTAWALL_PLAN=stage=free k=1\nQUOTAWALL_PLAN=stage=close k=3 V=7.50\n"
                 "QUOTAWALL_TARGET=none")
-        self.assertEqual(qw_plan.parse_plan(text), {"stage": "close", "k": "3", "V": "7.50"})
+        self.assertEqual(quotawall_plan.parse_plan(text), {"stage": "close", "k": "3", "V": "7.50"})
 
     def test_none_stage_keeps_reason(self):
-        self.assertEqual(qw_plan.parse_plan("QUOTAWALL_PLAN=stage=none reason=unmeasured\n"),
+        self.assertEqual(quotawall_plan.parse_plan("QUOTAWALL_PLAN=stage=none reason=unmeasured\n"),
                          {"stage": "none", "reason": "unmeasured"})
 
     def test_missing_line_is_empty(self):
-        self.assertEqual(qw_plan.parse_plan("nothing"), {})
+        self.assertEqual(quotawall_plan.parse_plan("nothing"), {})
 
 
 class QuotawallGroupMismatchTest(unittest.TestCase):
@@ -1273,15 +1273,16 @@ class QuotawallGroupMismatchTest(unittest.TestCase):
 
     def test_match_has_no_mismatch(self):
         plan = {"stage": "close", "k": "3", "calibrated": "no"}
-        self.assertEqual(qw_plan.group_mismatches(1, self.GROUP, _qw_proc(), 0, plan), [])
+        self.assertEqual(quotawall_plan.group_mismatches(1, self.GROUP, _qw_proc(), 0, plan), [])
 
     def test_field_and_rc_mismatch_reported(self):
         plan = {"stage": "free", "k": "3", "calibrated": "no"}
-        out = qw_plan.group_mismatches(1, self.GROUP, _qw_proc(rc=1), 0, plan)
+        out = quotawall_plan.group_mismatches(1, self.GROUP, _qw_proc(rc=1), 0, plan)
         self.assertEqual(len(out), 2)
 
     def test_missing_calibrated_reported(self):
-        out = qw_plan.group_mismatches(1, self.GROUP, _qw_proc(), 0, {"stage": "close", "k": "3"})
+        out = quotawall_plan.group_mismatches(1, self.GROUP, _qw_proc(), 0, {"stage": "close",
+            "k": "3"})
         self.assertEqual(len(out), 1)
         self.assertIn("calibrated", out[0])
 
@@ -1289,8 +1290,9 @@ class QuotawallGroupMismatchTest(unittest.TestCase):
         grp = {"name": "g", "want": {"stage": None, "invariant": "broken"}}
         plan = {"stage": "close", "invariant": "broken", "calibrated": "yes"}
         warn = "x invariant=broken y\n"
-        self.assertEqual(qw_plan.group_mismatches(8, grp, _qw_proc(err=warn), 0, plan), [])
-        self.assertEqual(len(qw_plan.group_mismatches(8, grp, _qw_proc(err=warn * 2), 0, plan)), 1)
+        self.assertEqual(quotawall_plan.group_mismatches(8, grp, _qw_proc(err=warn), 0, plan), [])
+        self.assertEqual(len(quotawall_plan.group_mismatches(8, grp, _qw_proc(err=warn * 2), 0,
+            plan)), 1)
 
 
 if __name__ == "__main__":

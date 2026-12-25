@@ -23,7 +23,7 @@ from lib.proc_tree import popen_into
 from ..sandbox import REPO, Sandbox
 from . import CaseContext
 from .autoswitch_hand import (
-    qw_schema,  # REQ-QW-63 欄名常數；經存量檔間接取用（套件邊界鎖，同 983e8560）
+    quotawall_schema,  # REQ-QW-63 欄名常數；經存量檔間接取用（套件邊界鎖，同 983e8560）
 )
 from .prd_px_lib import ORG_HEADERS, t5, t5_sandbox_env, usage_payload
 from .quotawall_plan import LOW_MIN_CTX, SESSIONCTL, _cache_path, age_cache_reading
@@ -103,8 +103,8 @@ def stale_c(ctx: CaseContext) -> list[str]:
         ctx.evidence(f"c_ledger {row}")
         if "KEEPWARM_PLAN mode=chain" not in text or "KEEPWARM_VERDICT=ping" not in text:
             bad.append(f"(c) 期望真 chain 且 ping 一次、實得 {text[-300:]!r}")
-        if row.get(qw_schema.LEDGER_LAST_PING_PCT) != 95:
-            bad.append(f"(c) 該次 ping 的痕跡讀數期望 95、實得 {row.get(qw_schema.LEDGER_LAST_PING_PCT)!r}（帳 {row}）")
+        if row.get(quotawall_schema.LEDGER_LAST_PING_PCT) != 95:
+            bad.append(f"(c) 該次 ping 的痕跡讀數期望 95、實得 {row.get(quotawall_schema.LEDGER_LAST_PING_PCT)!r}（帳 {row}）")
         if inc != 1:
             bad.append(f"(c) 替身補量請求增量期望 1、實得 {inc}")
     return bad

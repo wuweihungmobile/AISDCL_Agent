@@ -1186,7 +1186,8 @@ sys.exit(verbs.main(sys.argv[4:]))
 class KickRealProcessTest(unittest.TestCase):
     """E2E-WP-72（真 openitems 行程＋沙盒 OIR＋替身排程載具；不動真排程器）。
     (v) 的真 `claude -p` 活動由案例 RV-WP72（δ 包）承接；此處 (v) 以 AT-WP-103(c) 的
-    三道判準判決代驗。(w) 呼叫點：`oi_kick.kick` 經真行程重排；呼叫點接線見各 sessionctl 測試。"""
+    三道判準判決代驗。(w) 呼叫點：`openitems_kick.kick` 經真行程重排；呼叫點接線見各 sessionctl
+    測試。"""
 
     def setUp(self) -> None:
         self.root, self.tmp = make_root(), Path(tempfile.mkdtemp(prefix="oi_kick_"))
@@ -1258,7 +1259,7 @@ class KickRealProcessTest(unittest.TestCase):
     def test_call_site_kick_through_a_real_process_and_failure_is_swallowed(self):  # E2E-WP-72(w)
         import io  # noqa: PLC0415 — 只此測試用
 
-        from lib.sessionctl import oi_kick  # noqa: PLC0415
+        from lib.sessionctl import openitems_kick  # noqa: PLC0415
         ids = self.queued(2)
 
         def runner(cred):
@@ -1268,14 +1269,15 @@ class KickRealProcessTest(unittest.TestCase):
             return run
         env, err = {"CLAUDE_PROJECT_DIR": str(self.root)}, io.StringIO()
         before = self.slots(ids)
-        self.assertEqual(oi_kick.kick("park_done", env=env, runner=runner("fail"), err=err),
+        self.assertEqual(openitems_kick.kick("park_done", env=env, runner=runner("fail"), err=err),
                          "kick=failed")
         self.assertEqual(self.slots(ids), before)
-        self.assertEqual(oi_kick.kick("handoff_spawn", env=env, runner=runner("ok"), err=err),
+        self.assertEqual(openitems_kick.kick("handoff_spawn", env=env, runner=runner("ok"),
+            err=err),
                          "kick=ok n=2")
         self.assertNotEqual(self.slots(ids), before)
         self.assertIn("kick=ok n=2", err.getvalue())
-        self.assertEqual(oi_kick.kick("x", env={}), "kick=skipped")  # 自給 env＝不碰真實 OIR
+        self.assertEqual(openitems_kick.kick("x", env={}), "kick=skipped")  # 自給 env＝不碰真實 OIR
 
 
 class RequeueTest(DriverTestCase):

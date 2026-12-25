@@ -83,7 +83,7 @@ def scan_main_file(path: Path) -> tuple[str, list[dict]]:
 def scan_walls(path: Path) -> list[dict]:
     """主逐字稿裡的額度牆記錄 `[{ts, kind}]`（時間序）：`cut`＝harness 切斷通知（system，內文含
     `continuing automatically at`）、`synthetic`＝主鏈 `<synthetic>` assistant 且內文含限額字樣
-    （同 sessionctl/qw_wall 的 ①②；③短窗讀數逐字稿裡沒有）。只認這兩個字樣，壞行略過。"""
+    （同 sessionctl/quotawall_wall 的 ①②；③短窗讀數逐字稿裡沒有）。只認這兩個字樣，壞行略過。"""
     walls: list[dict] = []
     try:
         handle = path.open(encoding="utf-8", errors="replace")
@@ -286,7 +286,7 @@ def print_wall_calibration(c: dict) -> None:
     print(f"   PP 區間來源：{c['pp']['sources']}；Δ 合計 {c['pp']['sum_delta']:g} pp")
     per = c["agent_burn"]
     value = per["reason"] if per["rec"] is None else f"{per['rec']:.3f} pp／分  區間 n={per['n']}"
-    builtin = sw.qw_calc.AGENT_BURN_PP_PER_MIN
+    builtin = sw.quotawall_calc.AGENT_BURN_PP_PER_MIN
     print(f"   每支代理燒速（量測參考，不寫設定鍵；程式內建 {builtin:g}）：{value}")
     if per["n_high"] < c["min_n"]:
         print(f"   高併發：N≥3 僅 {per['n_high']} 個區間（< {c['min_n']}），"

@@ -351,16 +351,16 @@ def no_claude_procs_child_env(tmp: Path) -> dict[str, str]:
 
 def fence_background_claude(case: unittest.TestCase) -> None:
     """行程內測試用：額度牆 `n_live` 不得數到本機真在飛的 `claude -p`（並行代理會把判決推成
-    NODISPATCH）。列舉縫＝`qw_plan.procstop.list_processes`；行程列舉快取前後都作廢。"""
+    NODISPATCH）。列舉縫＝`quotawall_plan.procstop.list_processes`；行程列舉快取前後都作廢。"""
     from unittest import mock
 
-    from lib.sessionctl import qw_plan
+    from lib.sessionctl import quotawall_plan
 
-    fence = mock.patch.object(qw_plan.procstop, "list_processes", lambda *_a, **_k: [])
+    fence = mock.patch.object(quotawall_plan.procstop, "list_processes", lambda *_a, **_k: [])
     fence.start()
     case.addCleanup(fence.stop)
-    qw_plan.drop_proc_cache()
-    case.addCleanup(qw_plan.drop_proc_cache)
+    quotawall_plan.drop_proc_cache()
+    case.addCleanup(quotawall_plan.drop_proc_cache)
 
 
 # `#` 只在引號外、且位於行首或這些字元之後才算註解起點（避免誤剝 `$#`、`c#`）。

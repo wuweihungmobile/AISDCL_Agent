@@ -1,7 +1,7 @@
 """watch 的額度牆與主載具接線（R218 Q2；DES §5.7、§6.5；REQ-QW-17／18／29）。
 
-自 `watch.py` 抽出（LOC 分級；判準本體在 `kw_wake`／`qw_plan`，這裡只做 watch 專屬的接線）：
-  · `PlanCache`：額度牆 `plan` 的節流讀取（每 `PLAN_EVERY_SECONDS` 一次；補量由 `qw_wall` 的
+自 `watch.py` 抽出（LOC 分級；判準本體在 `keepwarm_wake`／`quotawall_plan`，本檔只做 watch 接線）：
+  · `PlanCache`：額度牆 `plan` 的節流讀取（每 `PLAN_EVERY_SECONDS` 一次；補量由 `quotawall_wall` 的
     S-23 年齡規則決定，零 token）。
   · `quota_keys`：額度事件的閂鎖鍵＝單一權威判決（QVD §3.5 C4：`(acct, ACTION, win)`，
     不另算第二套）；`quota_disposal`：處置依判決動作（一個動作一列）。
@@ -13,7 +13,18 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from . import holder, keepwarm, kw_ledger, kw_run, kw_wake, qw_calc, qw_plan, roster, seal, switch
+from . import (
+    holder,
+    keepwarm,
+    keepwarm_ledger,
+    keepwarm_run,
+    keepwarm_wake,
+    quotawall_calc,
+    quotawall_plan,
+    roster,
+    seal,
+    switch,
+)
 
 PLAN_EVERY_SECONDS = 120.0
 _RANK = {"NODISPATCH": 1, "WAIT_RESET": 2, "PARK": 3, "HALT_WEEKLY": 4}
@@ -63,7 +74,7 @@ def quota_keys(sid: str, transcript, env, now: float | None, plan=None,
 
         from . import ruling_io  # noqa: PLC0415 — lazy：判決取數吃 quota 匯入鏈
 
-        if plan is not None and plan.stage == qw_plan.WALL:
+        if plan is not None and plan.stage == quotawall_plan.WALL:
             return []
         when = datetime.fromtimestamp(now).astimezone() if now else datetime.now().astimezone()
         if read_quota is not None:
@@ -102,7 +113,7 @@ def fresh_n_live(plans: PlanCache, now: float) -> int | None:
     `claude -p` 行程數起伏不是新派工）。WHY：節流快取的舊計畫 N 落後於
     真實在飛數時，首次閂鎖記下偏小的 `n_latched`，重掛的新 watch（快取空、量到真值）比它大 ⇒
     被誤判為「新派工」而同鍵重發。寫入端與比較端都吃當下重量，兩端才一致。"""
-    qw_plan.drop_proc_cache()
+    quotawall_plan.drop_proc_cache()
     plan = plans.get(now, force=True)
     n = getattr(plan, "n_agents", None)  # 只計子代理，行程數不是新派工
     return n if n is not None else getattr(plan, "n_live", None)
@@ -166,15 +177,15 @@ class WakeCtl:
                 soft = "small_ctx" if small else ""
         except Exception:  # noqa: BLE001
             pass
-        self.car = kw_wake.begin(self.sid, tx, self.env, now, self.cfg.keepwarm_min,
-                                 qw_calc.IDLE_LIMIT_MIN, soft=soft, read_quota=self.read_quota,
-                                 refresh=self.refresh, anchor_fn=self.anchor_fn)
+        self.car = keepwarm_wake.begin(
+            self.sid, tx, self.env, now, self.cfg.keepwarm_min, quotawall_calc.IDLE_LIMIT_MIN,
+            soft=soft, read_quota=self.read_quota, refresh=self.refresh, anchor_fn=self.anchor_fn)
         self._publish()
 
     def _publish(self) -> None:
         """有目標時把主載具計畫寫進 holder 列（`wake_at`／`mode`／`target_source`，S-12）。"""
         if self.targeted():
-            extra = kw_wake.holder_extra(self.car, self.due())
+            extra = keepwarm_wake.holder_extra(self.car, self.due())
             if extra is not None:
                 holder.acquire(self.sid, self.pid, extra=extra)
 
@@ -183,14 +194,14 @@ class WakeCtl:
 
     def due(self) -> float | None:
         """有目標時的下一個叫醒時刻（排程序列第一個）；無目標 ⇒ `None`（照 R216：錨點＋T_kw）。"""
-        return kw_wake.next_due(self.car) if self.targeted() else None
+        return keepwarm_wake.next_due(self.car) if self.targeted() else None
 
     def classify(self, now: float, state: dict, budget_kind) -> str | None:
         """`decide` 的 `kw_verdict`：回 `keepwarm`｜`cap`｜`idle`｜`resume`｜`handed_over`；
         牆內延後／牆中 reset 不明 ⇒ `None`（本輪不判）。`budget_kind()`＝叫醒預算判決（R216：
         `keepwarm`／`cap`／`idle`，依錨點快取）；有目標時 `cap` 不適用（只屬於 periodic）。"""
         if self.targeted():
-            oc = kw_wake.at_due(self.car, now, self.due() or now)
+            oc = keepwarm_wake.at_due(self.car, now, self.due() or now)
             state["oc"] = oc
             if oc.kind in ("defer", "wait"):
                 if oc.kind == "defer":
@@ -209,13 +220,13 @@ class WakeCtl:
         if event == "resume":
             ctx, tx = int(state.get("ctx") or 0), self.transcript_fn()
             model = roster._scan(Path(tx), False).get("model") if tx is not None else None
-            kw_ledger.clear(self.sid, tx, ctx, keepwarm.n_star(ctx, model))
-            resumed = kw_run.mark_resumed_if_owner(self.sid, self.env)
-            state["resume_note"] = kw_run.resume_note(self.sid, self.env, resumed)
+            keepwarm_ledger.clear(self.sid, tx, ctx, keepwarm.n_star(ctx, model))
+            resumed = keepwarm_run.mark_resumed_if_owner(self.sid, self.env)
+            state["resume_note"] = keepwarm_run.resume_note(self.sid, self.env, resumed)
             return event
         if event != "keepwarm":
             return event
-        plan = kw_wake._measure(self.car, now) if self.car is not None else None
+        plan = keepwarm_wake._measure(self.car, now) if self.car is not None else None
         if isinstance(self.budget, keepwarm.WakeBudget):
             ok = self.budget.charge(state["pings"], state["ctx"], state["star"], plan=plan, now=now)
         else:
@@ -225,5 +236,5 @@ class WakeCtl:
     def trace_early(self, now: float, state: dict) -> None:
         oc = state.get("oc")
         if oc is not None and oc.kind == "early":
-            switch.trace(kw_wake.EV_EARLY_RESET, sid=self.sid,
+            switch.trace(keepwarm_wake.EV_EARLY_RESET, sid=self.sid,
                          reset=getattr(oc.plan, "reset", None))

@@ -22,7 +22,7 @@ from lib.proc_tree import popen_into
 from ..sandbox import Sandbox
 from . import CaseContext, case
 from .autoswitch_hand import (
-    qw_schema,  # noqa: F401  欄名常數經存量檔間接取用（套件邊界鎖，同 983e8560）
+    quotawall_schema,  # noqa: F401  欄名常數經存量檔間接取用（套件邊界鎖，同 983e8560）
 )
 from .prd_px_lib import ORG_HEADERS, ev, t5, t5_sandbox_env, usage_payload
 from .quotawall_plan import LOW_MIN_CTX, PLAN_RE, SESSIONCTL, parse_plan

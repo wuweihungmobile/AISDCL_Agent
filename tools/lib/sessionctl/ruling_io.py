@@ -2,7 +2,7 @@
 
 判準住扁平 `quota_ruling`（純函式）；本檔只做 I/O：讀快取（逾 TTL 經**既有單一站點**補量一次，
 halt 標記不得壓住補量，R-4.1.6-6）→ 以同一份 `state` 呼叫 `quota_gate.dispatch_decision()`
-與 `qw_plan.plan()` → `quota_ruling.ruling()`，回不可變快照；呼叫端不得再讀第二次快取拼湊。
+與 `quotawall_plan.plan()` → `quota_ruling.ruling()`，回不可變快照；呼叫端不得再讀第二次快取拼湊。
 `pace_report()` 自 `quota_gate` 搬入（QVD §9：hub 成員只縮不長），首行＝判決行。
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ import quota_policy
 import quota_reserve
 import quota_ruling as QR
 
-from . import acctswitch, keepwarm, qw_calc, qw_plan, roster, switch
+from . import acctswitch, keepwarm, quotawall_calc, quotawall_plan, roster, switch
 
 USAGE_RC = 2
 
@@ -47,7 +47,7 @@ def _posture(path: Path) -> dict | None:
 
 def default_next_est(plan, env, n_plan: int | None = None) -> float:
     """§5：`next_est` 缺省＝`cal_agent × max(1, n_plan)`（缺 n_plan＝在飛數）。"""
-    agent = qw_calc.calibrated_value(env, qw_calc.KEY_AGENT, qw_calc.AGENT_EST_DEFAULT_PP)[0]
+    agent = quotawall_calc.calibrated_value(env, quotawall_calc.KEY_AGENT, quotawall_calc.AGENT_EST_DEFAULT_PP)[0]  # noqa: E501
     n = n_plan if n_plan is not None else (getattr(plan, "n_live", None) or 0)
     return float(agent) * max(1, int(n))
 
@@ -61,12 +61,12 @@ def compose(state, decision, now: datetime, *, sid: str = "", transcript=None, e
             model=None, next_est: float | None = None, plan=None,
             plan_seams: dict | None = None) -> Snapshot:
     """同一份 `state`／`decision` 組判決（hook 端 C1 與 `gather` 共用；不再取數）。
-    `plan_seams`＝`qw_plan.plan` 的其餘縫（`ledger`／`live_fn`；測試用）。缺 `env` ⇒ `policy_env()`
-    （檔案層＋真環境＋趕工戳記疊加，AT-QP-55：政策一律經它，不得只讀 `os.environ`）。"""
+    `plan_seams`＝`quotawall_plan.plan` 的其餘縫（`ledger`／`live_fn`；測試用）。缺 `env` ⇒
+    `policy_env()`（檔案層＋真環境＋趕工戳記疊加，AT-QP-55：政策一律經它，不只讀 `os.environ`）。"""
     env = qg.policy_env() if env is None else env
     policy = quota_policy.load_policy(env)[0]
     if plan is None:
-        plan = qw_plan.plan(sid or "", transcript, env, now, read_quota=lambda _n: state,
+        plan = quotawall_plan.plan(sid or "", transcript, env, now, read_quota=lambda _n: state,
                             refresh=lambda _n: state, **(plan_seams or {}))
     # QVD §7.2：先作廢過時標記（換帳號／提前重置），再把剩下的當判決輸入。
     early: list = []
@@ -125,7 +125,7 @@ def _file_live(sid: str, transcript) -> tuple[int, bool]:
     try:
         slug = Path(transcript).parent if transcript is not None else None
         return len(roster.running(sid, projects_dir=slug)), False
-    except Exception:  # noqa: BLE001 — 量不到＝不加燒量（同 qw_plan.live_count）
+    except Exception:  # noqa: BLE001 — 量不到＝不加燒量（同 quotawall_plan.live_count）
         return 0, False
 
 
@@ -289,7 +289,7 @@ def pace_block(args, deps) -> int:
     print(pace_report(model=model, sid=sid, transcript=aim), end="")
     print(deps.quota_reconcile.ledger_gap_line(), end="")
     print(deps.modelmix.pace_line(qg, guard.model_family(model) or None), end="")
-    print(deps.qw_cli.pace_line(sid, aim), end="")
+    print(deps.quotawall_cli.pace_line(sid, aim), end="")
     if aim:
         print(deps.harness_feed.session_line(source, sid), file=sys.stderr)
         if (liveness := deps.sentinel_lifecycle.liveness_line(sid)):

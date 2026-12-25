@@ -544,9 +544,10 @@ class QuotaLatchTests(_Fence):
 
 
 def _plan(stage: str, n_live: int | None = 1):
-    """`qw_plan.Plan` 的完整替身（`plan_lines` 要格式化全部數值欄位）。"""
-    from lib.sessionctl import qw_plan  # noqa: PLC0415
-    return qw_plan.Plan(stage=stage, d_min=90.0, k=2, v=20.0, limit=57.0, r=53.0, reset=T0 + 5400,
+    """`quotawall_plan.Plan` 的完整替身（`plan_lines` 要格式化全部數值欄位）。"""
+    from lib.sessionctl import quotawall_plan  # noqa: PLC0415
+    return quotawall_plan.Plan(stage=stage, d_min=90.0, k=2, v=20.0, limit=57.0, r=53.0,
+        reset=T0 + 5400,
                         ping_pp=1.5, ping_pp_src="measured", n_live=n_live)
 
 

@@ -19,7 +19,7 @@ import sandbox_scope
 from . import (
     handoff,
     idlework,
-    oi_kick,
+    openitems_kick,
     park,
     park_fire,
     park_register,
@@ -27,7 +27,7 @@ from . import (
     park_spawn,
     park_status,
     parkprobe,
-    se_gate,
+    side_effect_gate,
     switch,
 )
 
@@ -42,7 +42,7 @@ def job_label(sid: str, fire: datetime) -> str:
 
 
 def job_argv(label: str, sid: str, pkg, fire: datetime, extra=()) -> list[str]:
-    """`extra`＝`se_gate.register` 判決的 `--job-env`／`--claude`（無顯式值 ⇒ 空 ⇒ 逐字不變）。"""
+    """`extra`＝`side_effect_gate.register` 判決的 `--job-env`／`--claude`（無顯式值 ⇒ 空 ⇒ 逐字不變）。"""  # noqa: E501
     import win_spawn  # noqa: PLC0415 — lazy
 
     return [win_spawn.quiet_python(), str(_REPO / "tools" / "sessionctl.py"), "park", "--fire",
@@ -139,7 +139,7 @@ def _cmd_park(opts, sid: str, env, S: dict, now: datetime) -> int:
     fire = park_register.backup_time(primary)
     route, reason = park.park_route((primary - now).total_seconds(), unattended=False,
                                     mode="auto", carrier_ok=True)
-    reg = se_gate.register("park_cli._cmd_park", repo=_REPO, pkg=pkg, fire=fire, env=env,
+    reg = side_effect_gate.register("park_cli._cmd_park", repo=_REPO, pkg=pkg, fire=fire, env=env,
                            sid=sid, claude=opts.claude)
     if reg.rc:
         return reg.rc  # L1 拒絕：不取代舊標記、不登記（rc 4／job 環境值不合法 2）
@@ -219,7 +219,7 @@ def _cmd_done(opts, sid: str, env, S: dict, now: datetime) -> int:
         return 1
     switch.trace("park_done", sid=sid, why=opts.why.strip(), valid_until=limit.isoformat())
     print(f"有效到 {limit.isoformat()}（reset 或 5 小時，取早者）；到期後 Stop 守衛恢復判準")
-    (S.get("kick") or oi_kick.kick)("park_done", env=env)  # REQ-WP-109：收工＝讓排隊項提前跑
+    (S.get("kick") or openitems_kick.kick)("park_done", env=env)  # REQ-WP-109：收工＝讓排隊項提前跑
     return 0
 
 
@@ -317,7 +317,7 @@ def spawn_resume(sid: str, pkg, *, runner=None, platform_name: str | None = None
     if env.get(park.UNATTENDED_ENV) and not flag_from_tick:
         _err("❌ 無人窗口不開互動視窗。")
         return 1
-    if se_gate.check("park_cli.spawn_resume", repo=repo or _REPO, pkg=pkg, sid=sid, claude=claude,
+    if side_effect_gate.check("park_cli.spawn_resume", repo=repo or _REPO, pkg=pkg, sid=sid, claude=claude,  # noqa: E501
                      projects_dir=projects_dir):  # L1：早於 runner；與無人旗標互不相依
         return sandbox_scope.RC_SIDEEFFECT_REFUSED
     if switch.switch_mode(env) != "auto" or (platform_name or sys.platform) != "win32":
@@ -353,7 +353,7 @@ def _cmd_fire(opts, sid: str, env, S: dict, clock) -> int:
     except (TypeError, ValueError):
         late = None
     switch.trace("park_job_start", job=label, sid=sid, fire_at=opts.fire_at, late_s=late)
-    refusal = se_gate.check("park_cli._cmd_fire", repo=_REPO, pkg=pkg, sid=sid, claude=opts.claude,
+    refusal = side_effect_gate.check("park_cli._cmd_fire", repo=_REPO, pkg=pkg, sid=sid, claude=opts.claude,  # noqa: E501
                             job=label)  # L1：先於一切讀標記／讓路觀察／spawn；拒絕＝終局
     marker = parkprobe.early_view(park.read_marker(sid), env)  # early＝提前到點：停用 §7.3 分支 A
     if refusal is not None:

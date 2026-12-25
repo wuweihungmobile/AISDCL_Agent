@@ -4,7 +4,7 @@ ping 實測 Δ（R218 Q2；DES §5.2、S-24、S-25；REQ-QW-65／66）。
 自 `keepwarm.py` 抽出（LOC 分級；`keepwarm` 重新匯出本檔公開名，既有呼叫端與測試不變）。
 歸零（S-24）＝真人提示（`human_mark`）∨ 主控真工作記錄（`work_mark`）∨ 視窗翻新（`clear`）；
 任一歸零一併清空 `last_ping_*`（區間內有真工作／真人提示／換窗者不得算 Δ）。`ping_costs` 是量測
-史料，歸零不清。欄名（`last_ping_pct`／`last_ping_at`／`ping_costs`）只 import `qw_schema`。
+史料，歸零不清。欄名（`last_ping_pct`／`last_ping_at`／`ping_costs`）只 import `quotawall_schema`。
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import quota_halt_marker
 import quota_limits
 import transcript_activity
 
-from . import control, midwork, qw_schema
+from . import control, midwork, quotawall_schema
 
 #: /2（W11c③）：`ping_costs` 每筆 `{pp, clean}`；/1 檔的樣本一律不乾淨（讀回 `[]`），
 #: `pings`／`last_ping_*` 照舊保留（升版只汰除污染樣本，不吞既有保溫進度）。
@@ -89,10 +89,10 @@ def read_ledger(sid: str) -> dict:
         if isinstance(row, dict) and type(row.get("pings")) is int and row["pings"] >= 0:
             reset = row.get(_LAST_RESET)
             return {"pings": row["pings"], "human": str(row.get("human") or ""),
-                    "work": str(row.get(_WORK) or ""), "last": qw_schema.last_ping(row),
-                    "last_n": qw_schema.last_ping_n(row),
+                    "work": str(row.get(_WORK) or ""), "last": quotawall_schema.last_ping(row),
+                    "last_n": quotawall_schema.last_ping_n(row),
                     "last_reset": reset if type(reset) in (int, float) else None,
-                    "costs": qw_schema.ping_costs(row) if row.get("schema") == SCHEMA else []}
+                    "costs": quotawall_schema.ping_costs(row) if row.get("schema") == SCHEMA else []}  # noqa: E501
         _warn(f"保溫帳 {path} 結構不符 ⇒ 當作零")
     except FileNotFoundError:
         pass
@@ -129,7 +129,7 @@ def record_ping(sid: str, pings: int, ctx: int, star: int, mark: str, *, work: s
     path = ledger_path(sid, write=True)
     pct, at, n_live = (tuple(last) + (None,))[:3] if last else (None, None, None)
     row = {"schema": SCHEMA, "sid": sid, "pings": pings, "n_star": star, "ctx": ctx, "human": mark,
-           _WORK: work, **qw_schema.ledger_extra(pct, at, costs, n_live),
+           _WORK: work, **quotawall_schema.ledger_extra(pct, at, costs, n_live),
            _LAST_RESET: last_reset if last else None,
            "acct": quota_halt_marker.cache_account()}  # QVD §7.2：保溫帳綁帳號（量不到＝null）
     try:

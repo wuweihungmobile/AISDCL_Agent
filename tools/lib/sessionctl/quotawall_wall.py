@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 import transcript_activity
 
-from . import qw_calc, qw_schema, roster
+from . import quotawall_calc, quotawall_schema, roster
 
 CUT, SYNTHETIC, QUOTA = "cut", "synthetic", "quota"
 CACHE_LIFE_SEC = 3600  # 主控快取壽命（1 小時層）：cold_at＝最後一筆真 usage ＋ 此值
@@ -60,7 +60,7 @@ def default_refresh(now: datetime):
 
 
 def _reset_epoch(axis) -> float | None:
-    return qw_schema.parse_epoch(axis.resets_at)
+    return quotawall_schema.parse_epoch(axis.resets_at)
 
 
 def short_view(state) -> tuple[list, list]:
@@ -85,7 +85,7 @@ def _classify(state, now: datetime) -> tuple[str, list]:
 
 
 def _age(state, now: datetime) -> tuple[float | None, float | None]:
-    at = qw_schema.parse_epoch(getattr(state, "measured_at", None))
+    at = quotawall_schema.parse_epoch(getattr(state, "measured_at", None))
     return at, None if at is None else max(0.0, now.timestamp() - at)
 
 
@@ -95,7 +95,7 @@ def fresh_reading(read_quota, refresh, now: datetime) -> Reading:
         state = (read_quota or default_read)(now)
         verdict, live = _classify(state, now)
         at, age = _age(state, now)
-        old = verdict == "ok" and age is not None and age > qw_calc.stale_age_seconds()
+        old = verdict == "ok" and age is not None and age > quotawall_calc.stale_age_seconds()
         if verdict in ("unmeasured", "no_reset") or not (old or verdict == "dead"):
             return Reading(state if verdict == "ok" else None, at, age, False,
                            "" if verdict == "ok" else verdict, False)
@@ -104,7 +104,7 @@ def fresh_reading(read_quota, refresh, now: datetime) -> Reading:
             verdict2, _ = _classify(new, now)
             at2, age2 = _age(new, now)
             if verdict2 == "ok":
-                again = age2 is not None and age2 > qw_calc.stale_age_seconds()
+                again = age2 is not None and age2 > quotawall_calc.stale_age_seconds()
                 return Reading(new, at2, age2, again, "", True)
             return Reading(None, at, age, False,
                            "stale_window" if verdict2 == "dead" else verdict2, True)
@@ -129,7 +129,7 @@ def _real_usage_after(path: Path, since: float) -> bool:
         if (rec.get("isSidechain") or roster._usage(rec) is None
                 or (isinstance(msg, dict) and msg.get("model") == "<synthetic>")):
             continue
-        stamp = qw_schema.parse_epoch(rec.get("timestamp"))
+        stamp = quotawall_schema.parse_epoch(rec.get("timestamp"))
         if stamp is not None and stamp > since:
             return True
     return False
@@ -153,10 +153,10 @@ def _synthetic_wall(path: Path) -> bool:
 def _cutoff(path: Path, now: datetime) -> tuple[bool, float | None]:
     """①最後一筆切斷記錄之後無續接、無新真 usage ⇒ `(True, 切斷通知自報的下次續接 epoch｜None)`。"""
     sig = transcript_activity.usage_limit_signals(path)
-    cut = qw_schema.parse_epoch(sig["cutoff_at"])
+    cut = quotawall_schema.parse_epoch(sig["cutoff_at"])
     if cut is None:
         return False, None
-    resumed = qw_schema.parse_epoch(sig["reset_notice_at"])
+    resumed = quotawall_schema.parse_epoch(sig["reset_notice_at"])
     if (resumed is not None and resumed > cut) or _real_usage_after(path, cut):
         return False, None
     import quota_limits  # noqa: PLC0415

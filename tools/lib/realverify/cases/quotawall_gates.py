@@ -121,8 +121,8 @@ def rv_qw03(ctx: CaseContext) -> None:
 # ═════════════════════════════════════════════════════ E2E-QW-31′／32′（重放：判決＋兩支真 PreToolUse hook）
 def _seed_ledger(sb: Sandbox, costs: tuple[float, ...]) -> None:
     """污染保溫帳（真寫帳函式，schema 同產品）：`ping_costs`＝`costs`。"""
-    code = ("import sys; sys.path[:0]=['tools','tools/lib']; from lib.sessionctl import kw_ledger;"
-            f"kw_ledger.record_ping({sb.sid!r}, 1, 289000, 5, '', costs={list(costs)!r})")
+    code = ("import sys; sys.path[:0]=['tools','tools/lib']; from lib.sessionctl import keepwarm_ledger;"
+            f"keepwarm_ledger.record_ping({sb.sid!r}, 1, 289000, 5, '', costs={list(costs)!r})")
     r = subprocess.run([sys.executable, "-c", code], cwd=str(sb.root), env=gate_env(sb), capture_output=True, text=True, encoding="utf-8", timeout=60)  # noqa: S603
     if r.returncode != 0:
         raise AssertionError(f"寫保溫帳失敗：{r.stderr[-300:]}")

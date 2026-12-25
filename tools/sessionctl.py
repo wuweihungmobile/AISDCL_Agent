@@ -12,7 +12,7 @@
       換手決策表（唯讀、零 token；lib/sessionctl/switchplan；印 Inputs／Decision／reason／carrier／
       credential，末行 `SWITCH_PLAN=<動作> reason=…`）
   quotawall [--sid] [--projects-dir]
-      額度牆計畫（唯讀、零 token；lib/sessionctl/qw_cli；印 stage／R／V／L 與末行
+      額度牆計畫（唯讀、零 token；lib/sessionctl/quotawall_cli；印 stage／R／V／L 與末行
       `QUOTAWALL_PLAN=`、`QUOTAWALL_TARGET=`）
   watch [--sid] [--stall-min] [--wall-min] [--ctx-max] [--poll-sec]
       背景代理監督（lib/sessionctl/watch；以 run_in_background 掛著，結束＝叫醒主控）
@@ -96,15 +96,15 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stdout.write(f"control: ?（量不到：{type(exc).__name__}）\n")
         rc = roster.cli(args)
         if verb == "status" and rc == 0:  # R3 WP-4B FR-W9：監督一行（依心跳檔）
-            from lib.sessionctl import oldwin_sched, qw_cli, rv_orphans, supervise
+            from lib.sessionctl import oldwin_sched, quotawall_cli, realverify_orphans, supervise
 
             sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
             sys.stdout.write((supervise.status_line(sid) if sid
                               else "監督：無法判斷（缺 CLAUDE_CODE_SESSION_ID）") + "\n")
             if sid:  # QuotaWall §10：主載具／備援／哨兵三列憑證（缺席照實印 absent）
-                sys.stdout.write("\n".join(qw_cli.status_lines(sid)) + "\n")
+                sys.stdout.write("\n".join(quotawall_cli.status_lines(sid)) + "\n")
             sys.stdout.write(oldwin_sched.status_text())  # R217：舊窗重試排程與「只提醒」列
-            sys.stdout.write(rv_orphans.status_line() + "\n")  # 真機驗證租約帳孤兒（只讀）
+            sys.stdout.write(realverify_orphans.status_line() + "\n")  # 真機驗證租約帳孤兒（只讀）
             from lib.sessionctl import acctswitch  # R-4.1.7-6：帳號指紋（只讀快取身分欄）
 
             sys.stdout.write(acctswitch.status_line() + "\n")
@@ -146,9 +146,9 @@ def main(argv: list[str] | None = None) -> int:
 
         return ruling_io.cli(rest)
     if verb == "quotawall":  # QuotaWall S-9：唯讀額度牆計畫（零 token；末行 QUOTAWALL_PLAN=）
-        from lib.sessionctl import qw_cli
+        from lib.sessionctl import quotawall_cli
 
-        return qw_cli.cli(rest)
+        return quotawall_cli.cli(rest)
     if verb in ("runlong", "waitfor"):  # R216 WP-D：子代理長等待（背景跑＋每段 <5 分鐘前景回來看）
         from lib.sessionctl import longwait
 

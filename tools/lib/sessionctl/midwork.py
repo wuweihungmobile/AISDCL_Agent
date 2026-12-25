@@ -81,7 +81,7 @@ def background_idle(payload: dict) -> bool:
     帶目標的主載具（running shell ∧ holder 活、`wake_at` 在未來、mode∈chain／single）是會在
     預定時刻叫醒主控續工的事件源 ⇒ 有它在就不是閒置，半路停工不判。`periodic` 只保溫不續工，
     維持排除（舊行為）。競態寬限：holder 尚未寫入但有 running 的本 sid keepwarm shell ⇒ 同一
-    背景任務 id 只寬限一次（`qw_latch.latch_grace`；**有副作用，一個 Stop 只准呼叫一次**）。"""
+    背景任務 id 只寬限一次（`quotawall_latch.latch_grace`；**有副作用，一個 Stop 只准呼叫一次**）。"""  # noqa: E501
     if "background_tasks" not in payload:
         return False
     raw = payload["background_tasks"]
@@ -99,19 +99,23 @@ def _primary_event_source(payload: dict, shells: list[dict]) -> bool:
     try:
         from datetime import datetime  # noqa: PLC0415
 
-        from . import holder, qw_latch, roster  # noqa: PLC0415 — lazy：hook 鏈不為這一格預付成本
+        from . import (  # noqa: PLC0415 — lazy：hook 鏈不為這一格預付成本
+            holder,
+            quotawall_latch,
+            roster,
+        )
 
         sid = roster._payload_sid(payload)
         if not sid:
             return False
-        if qw_latch.primary_live(payload, sid, datetime.now().astimezone()):
+        if quotawall_latch.primary_live(payload, sid, datetime.now().astimezone()):
             return True
         if holder.read(sid) is not None:
             return False
         for task in shells:
             cmd = str(task.get("command") or "")
             if roster.KEEPWARM_CMD_RE.search(cmd) and sid in cmd:
-                return qw_latch.latch_grace(sid, task.get("id"))
+                return quotawall_latch.latch_grace(sid, task.get("id"))
         return False
     except Exception:  # noqa: BLE001
         return False

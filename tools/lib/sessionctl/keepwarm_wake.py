@@ -1,6 +1,6 @@
 """主載具叫醒判準（R218 Q2；DES §5.2、§5.4、§5.5、§8、S-13／S-19／S-23／S-24／S-25）。
 
-`keepwarm.run`（`kw_run`）與 `watch.run` 共用同一份：計畫（`begin`）、下一個叫醒時刻
+`keepwarm.run`（`keepwarm_run`）與 `watch.run` 共用同一份：計畫（`begin`）、下一個叫醒時刻
 （`next_due`）、叫醒當下的判決（`at_due`）、defer 期間的提前重置輪詢（`poll_early`）、ping 實測 Δ
 （`ping_cost`）。零 token；時鐘、讀數、補量全由參數注入。
 
@@ -15,8 +15,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple
 
-from . import qw_calc, qw_plan, qw_schema, seal, switch
-from .qw_verdict import DISPATCH_TOOLS
+from . import quotawall_calc, quotawall_plan, quotawall_schema, seal, switch
+from .quotawall_verdict import DISPATCH_TOOLS
 
 HARD_SKIPS = ("unattended", "mode", "off", "handed_over")
 EV_DEFER, EV_EARLY_RESET = "keepwarm_defer", "keepwarm_early_reset"
@@ -80,7 +80,7 @@ def _model(c: Carrier):
 
 def _measure(c: Carrier, now: float):
     """補量讀短窗後的 `Plan`（S-23：陳舊先補量一次）；記在 `c.plan`。"""
-    c.plan = qw_plan.plan(c.sid, c.transcript, c.env, dt_of(now), read_quota=c.read_quota,
+    c.plan = quotawall_plan.plan(c.sid, c.transcript, c.env, dt_of(now), read_quota=c.read_quota,
                           refresh=c.refresh)
     return c.plan
 
@@ -90,7 +90,7 @@ def begin(sid, transcript, env, now: float, t_kw: float, idle: float, *, soft: s
     """啟動時讀一次 `plan` 與 `wake_target`（DES §5.2）。"""
     c = Carrier(sid, transcript, env, t_kw, idle, read_quota, refresh, soft, anchor_fn)
     p = _measure(c, now)
-    c.target, c.source, c.ref = qw_plan.wake_target(sid, transcript, env, dt_of(now), plan_=p,
+    c.target, c.source, c.ref = quotawall_plan.wake_target(sid, transcript, env, dt_of(now), plan_=p,  # noqa: E501
                                                     read_quota=read_quota)
     return c
 
@@ -107,9 +107,9 @@ def kind_of(c: Carrier, anchor) -> tuple[str, int, bool]:
     # QVD §3.6：判決 WAIT_RESET 的來源只單跳到 win＋s、不付費 ping（不計 n*、不受 small_ctx 限制）
     if anchor is None or p is None or p.r is None or c.soft or c.source == "ruling_wait_reset":
         return "single", 0, False
-    k = qw_calc.k_of((c.target - anchor) / 60 - qw_calc.skew_min(), p.ctx, c.env,
+    k = quotawall_calc.k_of((c.target - anchor) / 60 - quotawall_calc.skew_min(), p.ctx, c.env,
                      t_kw_min=c.t_kw, idle=c.idle)
-    ok = qw_calc.affordable(p.r, k, p.ping_pp, p.ctx, _model(c))
+    ok = quotawall_calc.affordable(p.r, k, p.ping_pp, p.ctx, _model(c))
     return ("chain" if ok and k > 0 else "single"), k, ok
 
 
@@ -122,8 +122,8 @@ def next_due(c: Carrier) -> float | None:
     if anchor is None:
         return c.target
     mode, k, ok = kind_of(c, anchor)
-    seq = qw_calc.schedule(anchor, c.target, k, ok and mode == "chain", c.t_kw,
-                           qw_calc.skew_min(), c.idle)
+    seq = quotawall_calc.schedule(anchor, c.target, k, ok and mode == "chain", c.t_kw,
+                           quotawall_calc.skew_min(), c.idle)
     return seq[0]
 
 
@@ -139,12 +139,12 @@ def plan_fields(c: Carrier, due: float | None) -> dict:
 
 def holder_extra(c: Carrier, due: float | None) -> dict | None:
     f = plan_fields(c, due)
-    return None if f["when"] is None else qw_schema.holder_extra(
+    return None if f["when"] is None else quotawall_schema.holder_extra(
         f["when"], f["mode"], f["source"])
 
 
 def _same_window(ref_reset: float, obs_reset: float) -> bool:
-    return abs(obs_reset - ref_reset) <= qw_calc.LATCH_RESET_TOL_MIN * 60
+    return abs(obs_reset - ref_reset) <= quotawall_calc.LATCH_RESET_TOL_MIN * 60
 
 
 def _check_early(c: Carrier, now: float) -> bool:
@@ -153,7 +153,7 @@ def _check_early(c: Carrier, now: float) -> bool:
     pct = _pct(p)
     if not c.early or pct is None or p.reset is None:
         return False
-    if qw_calc.early_reset(c.ref, p.reset, pct, p.reading_at):
+    if quotawall_calc.early_reset(c.ref, p.reset, pct, p.reading_at):
         return True
     ref_reset, ref_pct, ref_at = c.ref
     if (_same_window(ref_reset, p.reset) and (p.reading_at is None or ref_at is None
@@ -179,7 +179,7 @@ def at_due(c: Carrier, now: float, due: float) -> Outcome:
     if handed is not None:
         return Outcome("handed_over", f"交接包已交棒（{handed}）")
     p = _measure(c, now)
-    wall = p.wall if p.stage == qw_plan.WALL and p.wall else None
+    wall = p.wall if p.stage == quotawall_plan.WALL and p.wall else None
     pct = _pct(p)
     if (wall is not None and pct is not None and pct < 100 and not p.stale
             and p.reset is not None and c.target is not None and p.reset > c.target):
@@ -191,13 +191,13 @@ def at_due(c: Carrier, now: float, due: float) -> Outcome:
         reset = wall.get("reset")
         if reset is None:
             return Outcome("wait", "牆內且 reset 不明（不猜時刻）", p)
-        new = reset + qw_calc.skew_min() * 60
+        new = reset + quotawall_calc.skew_min() * 60
         if new > now:  # 牆內不結束：延到 reset＋s，不 ping、不記帳
             keep_ref = c.ref[0] is not None or c.source != "park"  # `park --at` 不適用 S-19
             c.target, c.source, c.deferred = new, "reset", True
             if keep_ref:
                 c.ref = (reset, 100.0, p.reading_at)
-            return Outcome("defer", f"牆內：延到 reset＋s（{qw_schema.iso(new)}）", p)
+            return Outcome("defer", f"牆內：延到 reset＋s（{quotawall_schema.iso(new)}）", p)
     # 「提前」＝早於目標：到了目標時刻才看到新窗是準時，不記 `keepwarm_early_reset`
     if (c.target is None or now < c.target - 1.0) and _check_early(c, now):
         return Outcome("early", "提前重置：reset 晚於參照且讀數已降", p)
@@ -225,7 +225,7 @@ def _dispatched_between(transcript, t0: float, t1: float) -> bool | None:
                         or not any(isinstance(b, dict) and b.get("type") == "tool_use"
                                    and b.get("name") in DISPATCH_TOOLS for b in blocks)):
                     continue
-                at = qw_schema.parse_epoch(rec.get("timestamp"))
+                at = quotawall_schema.parse_epoch(rec.get("timestamp"))
                 if at is None or t0 < at <= t1:
                     return True
     except (OSError, TypeError):
@@ -247,13 +247,13 @@ def ping_cost(sid: str, row: dict, p, now: float, *, transcript=None, live=None)
     """S-25：相鄰兩次 ping 叫醒的讀數差。回 `(last, costs, last_reset)` 供寫帳（`last` 帶本次
     在飛數作第三欄）。Δ 只在上一筆存在、兩筆皆非 stale、同一視窗、Δ ≥ 0 時**候選**；候選 Δ 再過
     `interval_clean`（W11c②）：乾淨才入 `ping_costs`，不乾淨只落痕跡 `clean=false`。本次讀數
-    stale／量不到 ⇒ `last` 清空。`live(sid, transcript)->(N, 量得到)` 缺＝`qw_plan.live_count`。"""
+    stale／量不到 ⇒ `last` 清空。`live(sid, transcript)->(N, 量得到)` 缺＝`quotawall_plan.live_count`。"""  # noqa: E501
     costs, prev = list(row["costs"]), row["last"]
     pct = _pct(p)
     if p is None or pct is None or p.reset is None or p.stale:
         return None, costs, None
     try:
-        n_now, known = (live or qw_plan.live_count)(sid, transcript)
+        n_now, known = (live or quotawall_plan.live_count)(sid, transcript)
         n_now = n_now if known else None
     except Exception:  # noqa: BLE001 — 讀不到在飛數 ⇒ 不乾淨（不是例外）
         n_now = None
@@ -262,6 +262,6 @@ def ping_cost(sid: str, row: dict, p, now: float, *, transcript=None, live=None)
         delta = pct - prev[0]
         clean = interval_clean(row, now, n_now, transcript)
         if clean:
-            costs = qw_schema.append_cost(costs, delta)
+            costs = quotawall_schema.append_cost(costs, delta)
         switch.trace(EV_PING_COST, sid=sid, delta=delta, pct=pct, clean=clean)
     return (pct, now, n_now), costs, p.reset

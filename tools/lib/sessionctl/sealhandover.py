@@ -26,7 +26,7 @@ from . import (
     handoff,
     park,
     park_chain,
-    qw_schema,
+    quotawall_schema,
     roster,
     seal,
     switch,
@@ -214,8 +214,8 @@ def execute(payload, env=None, *, now: datetime | None = None, plan_fn=None, lau
         else:
             n = park_chain.next_attempt(a.pkg)
             # 意圖先於 spawn 呼叫，才沒有「窗已開、痕跡還沒落」的競態窗（轉送據此判已交棒）
-            switch.trace(qw_schema.EV_SPAWNING, sid=sid, handoff=str(a.pkg),
-                         **{qw_schema.SPAWN_ATTEMPT_KEY: n}, origin="stop_fallback")
+            switch.trace(quotawall_schema.EV_SPAWNING, sid=sid, handoff=str(a.pkg),
+                         **{quotawall_schema.SPAWN_ATTEMPT_KEY: n}, origin="stop_fallback")
             pid = (launcher or switchexec.launch_worker)(a.pkg)
             switchexec._trace(sid, "stop_fallback", "spawned" if pid else "launch_failed",  # noqa: SLF001
                               pid=pid, **fields)
@@ -234,20 +234,20 @@ def execute(payload, env=None, *, now: datetime | None = None, plan_fn=None, lau
 
 def _mark_failed(sid: str, pkg, attempt, rc) -> None:
     """同 attempt 的失敗列：`seal._spawned` 據此立即不算交棒（不必等 90 秒 TTL）。"""
-    switch.trace(qw_schema.EV_SPAWNING, sid=sid, handoff=str(pkg), ok=False, rc=rc,
-                 **{qw_schema.SPAWN_ATTEMPT_KEY: attempt}, origin="stop_fallback")
+    switch.trace(quotawall_schema.EV_SPAWNING, sid=sid, handoff=str(pkg), ok=False, rc=rc,
+                 **{quotawall_schema.SPAWN_ATTEMPT_KEY: attempt}, origin="stop_fallback")
 
 
 def worker_failed(pkg, rc: int) -> None:
     """detached worker 結束且 rc≠0：替本包最近一筆未失敗的備援意圖補同 attempt 失敗列。"""
-    rows = [r for r in park_chain.trace_rows(qw_schema.EV_SPAWNING)
+    rows = [r for r in park_chain.trace_rows(quotawall_schema.EV_SPAWNING)
             if str(r.get("handoff")) == str(pkg) and r.get("origin") == "stop_fallback"]
-    failed = {r.get(qw_schema.SPAWN_ATTEMPT_KEY) for r in rows if qw_schema.is_failure_row(r)}
-    live = [r for r in rows if not qw_schema.is_failure_row(r)
-            and r.get(qw_schema.SPAWN_ATTEMPT_KEY) not in failed]
+    failed = {r.get(quotawall_schema.SPAWN_ATTEMPT_KEY) for r in rows if quotawall_schema.is_failure_row(r)}  # noqa: E501
+    live = [r for r in rows if not quotawall_schema.is_failure_row(r)
+            and r.get(quotawall_schema.SPAWN_ATTEMPT_KEY) not in failed]
     if live:
         _mark_failed(handoff._sid_of(Path(pkg)), pkg,  # noqa: SLF001
-                     live[-1].get(qw_schema.SPAWN_ATTEMPT_KEY), rc)
+                     live[-1].get(quotawall_schema.SPAWN_ATTEMPT_KEY), rc)
 
 
 def stop_push(payload, env=None, **seams) -> str:

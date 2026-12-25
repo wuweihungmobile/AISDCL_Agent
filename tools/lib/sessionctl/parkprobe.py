@@ -5,7 +5,7 @@ WHY（2026-11-22 真事件）：`65389f03` 週額度 100% ⇒ `park --at` 到 11
 文字組裝：**不 import `park_cli`／`parkearly`**（import 方向 planner → parkearly → {parkprobe,
 park_cli}、park_cli → parkprobe，無環）；唯一的額度讀取是 `park._pace_state`（經 `quota_meter`
 的唯讀 GET、TTL≥180 秒），不新增第二個端點知識（PRD §15.5 紅線 1 豁免四條件）。
-基準欄名常數住本檔、**不進 `qw_schema`**（單包兩端；DES D-CT-9）。
+基準欄名常數住本檔、**不進 `quotawall_schema`**（單包兩端；DES D-CT-9）。
 """
 from __future__ import annotations
 

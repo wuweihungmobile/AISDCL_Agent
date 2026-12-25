@@ -646,7 +646,7 @@ class StaticScansTest(unittest.TestCase):
     def test_event_names_are_one_set_and_disjoint_from_quotawall(self) -> None:
         """AT-CTL-73：新痕跡事件名集中在 `control.CTL_EVENTS`，與 QW 的事件名集合不相交。"""
         qw_events = set()
-        for path in _SESSIONCTL.glob("qw_*.py"):
+        for path in _SESSIONCTL.glob("quotawall_*.py"):
             text = path.read_text(encoding="utf-8")
             qw_events |= set(re.findall(r'\bEV_\w+\s*=\s*"([a-z_]+)"', text))
             qw_events |= set(re.findall(r'switch\.trace\(\s*"([a-z_]+)"', text))

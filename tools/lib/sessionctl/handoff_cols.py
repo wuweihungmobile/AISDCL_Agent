@@ -121,9 +121,9 @@ def col16(env, sid: str, now: datetime) -> str:
         return f"status={mark.get('status')}" if isinstance(mark, dict) else "無標記"
 
     def warm() -> str:
-        from . import kw_ledger  # noqa: PLC0415
+        from . import keepwarm_ledger  # noqa: PLC0415
 
-        return f"pings={kw_ledger.read_ledger(sid).get('pings', 0)}" if sid else "（無 sid）"
+        return f"pings={keepwarm_ledger.read_ledger(sid).get('pings', 0)}" if sid else "（無 sid）"
 
     return "\n".join([
         f"- SDD 三件組：{sdd}",

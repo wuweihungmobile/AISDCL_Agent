@@ -16,7 +16,7 @@ from pathlib import Path
 
 import endurance_env
 
-from . import holder, qw_calc, qw_schema, roster
+from . import holder, quotawall_calc, quotawall_schema, roster
 
 LATCH_DIR = "quotawall"
 
@@ -53,7 +53,7 @@ def same_window(latched, reset_now, pct_now, now: float, reading_at: float | Non
     if not isinstance(latched, dict):
         return False
     l_reset, l_pct, l_at = latched.get("reset"), latched.get("pct"), latched.get("at")
-    if type(l_reset) in (int, float) and now >= l_reset + qw_calc.LATCH_RESET_TOL_MIN * 60:
+    if type(l_reset) in (int, float) and now >= l_reset + quotawall_calc.LATCH_RESET_TOL_MIN * 60:
         return False
     if (pct_now is not None and type(l_pct) in (int, float) and pct_now < l_pct
             and (reading_at is None or type(l_at) not in (int, float) or reading_at >= l_at)):
@@ -101,7 +101,7 @@ def primary_live(payload: dict, sid: str, now: datetime, *, row=None,
         row = holder.read(sid) if row is None else row
         if not holder.is_live(row, alive=alive, token=token):
             return False
-        wake = qw_schema.holder_wake(row)
+        wake = quotawall_schema.holder_wake(row)
         return (wake is not None and wake.wake_at is not None
                 and wake.wake_at > now.timestamp() and wake.mode in ("chain", "single"))
     except Exception:  # noqa: BLE001

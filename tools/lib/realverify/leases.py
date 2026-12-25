@@ -9,8 +9,8 @@ WHY：事故（DEF-200-632）＝載具登記了正式前綴排程、代理被額
 intent／made／revoked／unverified／abandoned／closed。撤銷序＝process → sched_job → worktree → 目錄
 （`UNDO_ORDER`）。非排程原語住 `leases_undo.py`；發現式掃描住 `leases_discover.py`。
 鎖：realverify 套件內呼叫排程撤銷（`sched.remove`／`backend.disarm`）的函式只准在本檔（見測試）。
-`sessionctl status` 的孤兒行（`sessionctl/rv_orphans.py`）只讀本帳的 `kind`／`state`／`owner_*`／
-`expires_at` 欄與目錄名，不匯入本檔；那些常數與本檔的相等由測試核對。
+`sessionctl status` 的孤兒行（`sessionctl/realverify_orphans.py`）只讀本帳的 `kind`／`state`／
+`owner_*`／`expires_at` 欄與目錄名，不匯入本檔；那些常數與本檔的相等由測試核對。
 """
 
 from __future__ import annotations
@@ -29,9 +29,9 @@ from lib import sandbox_scope
 from . import leases_undo, sched
 
 ALL_KINDS = ("sandbox_root", "sched_job", "transcript_dir", "process", "worktree", "temp_file")
-#: 舊名保留（相容）：`sessionctl/rv_orphans.py`（`status` 的孤兒行，REQ-SE-36）只讀排程種類，兩者相等由  # noqa: E501
+#: 舊名保留（相容）：`sessionctl/realverify_orphans.py`（`status` 的孤兒行，REQ-SE-36）只讀排程種類，兩者相等由  # noqa: E501
 #: `test_sessionctl_se_isolation` 鎖。其餘種類的孤兒由 `sweep`／`run` 開頭處理；`status` 暫不計它們——  # noqa: E501
-#: 待 rv_orphans 擴讀全種類後，把本常數改成 `ALL_KINDS`（持有者＝sessionctl 站點包，本包不碰該檔）。
+#: 待 realverify_orphans 擴讀全種類後，把本常數改成 `ALL_KINDS`（持有者＝sessionctl 站點包，本包不碰該檔）。  # noqa: E501
 KINDS = ("sched_job",)
 UNDO_ORDER = ("process", "sched_job", "worktree", "sandbox_root", "transcript_dir", "temp_file")
 _PENDING = ("intent", "made", "unverified")

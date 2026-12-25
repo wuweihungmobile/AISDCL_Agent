@@ -2,7 +2,7 @@
 
 AT-CT-01～13（REQ-CT-01、02、08、09）＋ AT-CT-16／29（REQ-CT-14 的設定面）。
 被測：`tools/lib/sessionctl/costmodel.py`（係數表、`read_weight`／`write_weight`／`price_tier`）、
-`tools/lib/sessionctl/premium.py`、`keepwarm.py`、`longwait.py`、`qw_calc.py`、
+`tools/lib/sessionctl/premium.py`、`keepwarm.py`、`longwait.py`、`quotawall_calc.py`、
 `tools/lib/wastecensus/ctx_line_audit.py`（靜態鎖）、`tools/lib/quota_policy_env.py`（ENV_SPEC）。
 縫：`NOW`／tmp 圍籬／行程內 stderr 捕捉；不讀本機真實 `~/.claude`、不開任何測試用環境變數鉤。
 """
@@ -27,7 +27,7 @@ import quota_policy as Q  # noqa: E402
 import quota_policy_env  # noqa: E402
 
 from lib import claude_price_weights  # noqa: E402
-from lib.sessionctl import costmodel, keepwarm, longwait, premium, qw_calc  # noqa: E402
+from lib.sessionctl import costmodel, keepwarm, longwait, premium, quotawall_calc  # noqa: E402
 from lib.wastecensus import ctx_line_audit, reader, weekly_spend  # noqa: E402
 from lib.wastecensus import sections_keep as sk  # noqa: E402
 
@@ -171,7 +171,7 @@ class SingleSourceLockTest(_Fresh):
         self.assertEqual(len(got), 3)
 
     def test_at_ct_08_modules_expose_no_read_price_constant_any_more(self) -> None:
-        for module in (keepwarm, premium, longwait, reader, qw_calc, costmodel):
+        for module in (keepwarm, premium, longwait, reader, quotawall_calc, costmodel):
             for name in ("W_CR", "READ_WEIGHT"):
                 with self.subTest(module=module.__name__, name=name):
                     self.assertFalse(hasattr(module, name))
@@ -218,7 +218,7 @@ class AccumulatorFollowsTheModelTest(_Fresh):
 
 
 class NStarFollowsTheCoefficientTest(_Fresh):
-    """keepwarm／sections_keep／qw_calc／longwait 的 n*：rc 一律取自係數表（REQ-CT-09）。"""
+    """keepwarm／sections_keep／quotawall_calc／longwait 的 n*：rc 一律取自係數表（REQ-CT-09）。"""
 
     def test_at_ct_12_n_star_agrees_across_keepwarm_and_the_census_and_moves_with_rc(self) -> None:
         want = math.floor(2.0 * 300_000 / (2 * 0.05 * 300_000 + 4500))
@@ -230,9 +230,9 @@ class NStarFollowsTheCoefficientTest(_Fresh):
         self.assertEqual(sk.n_star(300_000, UNKNOWN), 9)
 
     def test_at_ct_12_the_quota_ping_unit_reads_the_quota_weight_not_the_cost_one(self) -> None:
-        """主控裁決②：`qw_calc.p_of(c)＝2·0.1·c＋P_FIX`，不隨成本面的 0.05 動。"""
-        self.assertEqual(qw_calc.p_of(300_000), 2 * 0.1 * 300_000 + keepwarm.P_FIX)
-        self.assertEqual(qw_calc.p_of(0), keepwarm.P_FIX)
+        """主控裁決②：`quotawall_calc.p_of(c)＝2·0.1·c＋P_FIX`，不隨成本面的 0.05 動。"""
+        self.assertEqual(quotawall_calc.p_of(300_000), 2 * 0.1 * 300_000 + keepwarm.P_FIX)
+        self.assertEqual(quotawall_calc.p_of(0), keepwarm.P_FIX)
 
     def test_at_ct_13_the_f2_segment_cap_uses_the_model_rate(self) -> None:
         c = 300_000

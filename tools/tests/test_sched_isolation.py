@@ -371,7 +371,8 @@ def _ps(script: str, timeout: int = 60) -> str:
 
 
 class SentinelSandboxE2ETest(unittest.TestCase):
-    """E2E-S2：真子行程。沙盒＝暫存目錄 `AutoSDD_RealVerify_sbx_*` 的工具副本；排程環境不帶 AUTOSDD_*。
+    """E2E-S2：真子行程。沙盒＝暫存目錄 `AutoSDD_RealVerify_sbx_*` 的工具副本；排程環境不帶
+    AUTOSDD_*。
     Windows 另走真 schtasks（Action／XML 的 EndBoundary 只有 schtasks 有）；其他平台走同一組判準的
     子行程路徑（登記搬運、到點首判、探測拒絕），不 skip——launchd／無載具沒有 EndBoundary 可驗。"""
 
@@ -379,7 +380,8 @@ class SentinelSandboxE2ETest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.sid = str(uuid.uuid4())
         cls.task = f"AutoSDD_Sentinel_{cls.sid}"
-        cls.home = Path(tempfile.gettempdir()) / f"AutoSDD_RealVerify_sbx_s2e2e{uuid.uuid4().hex[:6]}"
+        cls.home = Path(tempfile.gettempdir(
+            )) / f"AutoSDD_RealVerify_sbx_s2e2e{uuid.uuid4().hex[:6]}"
         (cls.home / ".git").mkdir(parents=True)
         cls.addClassCleanup(cls._cleanup)
         # 來源唯讀、目的在 %TEMP%：不是樹內寫入

@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from lib.sessionctl import qw_schema
+from lib.sessionctl import quotawall_schema
 
 from ..sandbox import Sandbox, claude_home
 from . import CaseContext, case
@@ -177,8 +177,8 @@ def _run_variant(ctx: CaseContext, tag: str, w: dict, bad: list[str]) -> None:
             return
         mk = marker_of(sb)
         ctx.sched_track(mk["jobs"][0]["label"])
-        if mk.get(qw_schema.MK_PRIMARY_SOURCE) != "reset":
-            bad.append(f"{tag} 標記 primary_source 期望 reset：{mk.get(qw_schema.MK_PRIMARY_SOURCE)}")
+        if mk.get(quotawall_schema.MK_PRIMARY_SOURCE) != "reset":
+            bad.append(f"{tag} 標記 primary_source 期望 reset：{mk.get(quotawall_schema.MK_PRIMARY_SOURCE)}")
         q = run_cli(sb, env, "quotawall", "--sid", sb.sid, "--projects-dir", str(tr.parent))
         plan = parse_plan(q.stdout)
         ctx.evidence(f"{tag} plan={plan}")
@@ -186,7 +186,7 @@ def _run_variant(ctx: CaseContext, tag: str, w: dict, bad: list[str]) -> None:
             bad.append(f"{tag} quotawall 期望 nodispatch／ping_pp≈0.896／calibrated=no：{plan}")
         args = ("--min", "5", "--idle-min", "6")
         anchor = datetime.fromisoformat(json.loads(last_main_assistant(tr))["timestamp"].replace("Z", "+00:00")).timestamp()
-        target = datetime.fromisoformat(mk[qw_schema.MK_PRIMARY_WAKE_AT]).timestamp() if isinstance(mk[qw_schema.MK_PRIMARY_WAKE_AT], str) else float(mk[qw_schema.MK_PRIMARY_WAKE_AT])
+        target = datetime.fromisoformat(mk[quotawall_schema.MK_PRIMARY_WAKE_AT]).timestamp() if isinstance(mk[quotawall_schema.MK_PRIMARY_WAKE_AT], str) else float(mk[quotawall_schema.MK_PRIMARY_WAKE_AT])
         want_k = max(0, -(-int(target - anchor - 6 * 60) // 300))
         kw = _Kw(sb, env, tr.parent, clock, *args)
         if tag == "B":
@@ -257,7 +257,7 @@ def _variant_b(ctx: CaseContext, w: dict, first: str, sha: str, bad: list[str]) 
         bad.append(f"B 期望 session_switch_spawned ok／fork／新 sid：{spawned}")
     elif not (tr.parent / f"{spawned['new_sid']}.jsonl").is_file():
         bad.append(f"B 新 sid 逐字稿不存在：{spawned['new_sid']}")
-    if qw_schema.EV_SPAWNING not in [e.get("event") for e in rows]:
+    if quotawall_schema.EV_SPAWNING not in [e.get("event") for e in rows]:
         bad.append("B 缺 session_switch_spawning 意圖")
     if _digest(tr) != sha:
         bad.append("B 原 sid 逐字稿在殺 keepwarm 後被改寫")

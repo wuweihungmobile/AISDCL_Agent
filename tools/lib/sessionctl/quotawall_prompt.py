@@ -18,7 +18,7 @@ from pathlib import Path
 import endurance_env
 import transcript_activity
 
-from . import park, qw_schema, roster, switch
+from . import park, quotawall_schema, roster, switch
 
 EV_NOTICE = "park_failure_notice"
 SEEN_NAME = "park_failure_notice.json"
@@ -57,7 +57,7 @@ def failed_markers(now: datetime, seen: dict, project: Path | None,
         if marker is None or marker.get("status") != "failed":
             continue
         outcome = marker.get("outcome") if isinstance(marker.get("outcome"), dict) else {}
-        at = qw_schema.parse_epoch(outcome.get("at"))
+        at = quotawall_schema.parse_epoch(outcome.get("at"))
         if (at is None or now.timestamp() - at > MAX_AGE_SECONDS
                 or seen.get(sid) == outcome.get("at")):
             continue

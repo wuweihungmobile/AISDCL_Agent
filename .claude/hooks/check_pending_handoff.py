@@ -339,13 +339,12 @@ def midwork_stop(payload: dict, claim: str, tools: set[str],
 
 
 def _quota_mute(payload: dict) -> str:
-    """QuotaWall §6.4 靜音分類（判準住 `tools/lib/sessionctl/qw_guard.py`）：`wall`＝牆中，
+    """QuotaWall §6.4 靜音分類（判準住 `tools/lib/sessionctl/quotawall_guard.py`）：`wall`＝牆中，
     三種推回全部不出；`quota`＝準備帶，完成閘改一行 systemMessage；`""`＝照舊。
     import／判準失敗＝""（fail-open）。"""
     try:
-        from lib.sessionctl import qw_guard  # type: ignore[import-not-found]  # noqa: PLC0415
-
-        return qw_guard.mute(payload, os.environ)
+        from lib.sessionctl import quotawall_guard  # type: ignore[import-not-found]  # noqa: PLC0415, E501, I001
+        return quotawall_guard.mute(payload, os.environ)
     except Exception:  # noqa: BLE001
         return ""
 

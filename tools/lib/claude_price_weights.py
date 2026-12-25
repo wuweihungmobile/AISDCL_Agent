@@ -35,7 +35,7 @@ _LEGACY_MARKS = ("opus-4", "sonnet-4", "haiku-4", "opus-3", "sonnet-3", "haiku-3
 _TIER_FAMILIES = ("haiku-5-5",)   # 提示 > 100,000 tokens 時整組單價 ×5
 _TIER_THRESHOLD, _TIER_MULTIPLIER = 100_000, 5
 _TTL_WRITE = {"5m": W_CC5, "1h": W_CC1}
-#: 額度面（`qw_calc.p_of`）的讀取權重：與成本面 `read_weight` **分開的具名來源**，維持 0.1
+#: 額度面（`quotawall_calc.p_of`）的讀取權重：與成本面 `read_weight` **分開的具名來源**，維持 0.1
 #: （TCS-CtxThreshold §9 C 主控裁決②；M-CT5 量到訂閱額度照價目比例計時再開）。
 QUOTA_READ_WEIGHT = 0.1
 # 〔係數表區塊 止〕

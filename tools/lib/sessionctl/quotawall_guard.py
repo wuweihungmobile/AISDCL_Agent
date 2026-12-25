@@ -24,11 +24,11 @@ from . import (
     keepwarm,
     park,
     quotawall,
-    qw_calc,
-    qw_latch,
-    qw_plan,
-    qw_schema,
-    qw_verdict,
+    quotawall_calc,
+    quotawall_latch,
+    quotawall_plan,
+    quotawall_schema,
+    quotawall_verdict,
     roster,
     seal,
     switch,
@@ -49,7 +49,7 @@ def plan_seams(seams: dict) -> dict:
     return {k: seams[k] for k in PLAN_SEAMS if seams.get(k) is not None}
 
 
-def pp_source(plan: qw_plan.Plan) -> str:
+def pp_source(plan: quotawall_plan.Plan) -> str:
     """`ping_pp` 的來源三值（H.3 W11a）：已校準 `calibrated`、乾淨樣本合格的實測 `measured`、
     否則按上下文縮放 `scaled`。"""
     return "calibrated" if plan.calibrated else plan.ping_pp_src
@@ -87,9 +87,9 @@ def _carrier(carrier_fn=None) -> bool:
 def _snap(payload: dict, env, now: datetime, seams: dict):
     """當下判決快照（QVD C2：判準只看判決）；`AUTOSDD_QUOTAWALL_OFF` ⇒ `None`（只關推回；牆中
     偵測與靜音不經這裡）。"""
-    if env.get(qw_calc.OFF_ENV):
+    if env.get(quotawall_calc.OFF_ENV):
         return None
-    return qw_verdict.snapshot(payload, env, now, seams)
+    return quotawall_verdict.snapshot(payload, env, now, seams)
 
 def inflight(payload: dict, env=None, *, now: datetime | None = None, **seams) -> str:
     """§6.2 在飛側：`close` ⇒ 先 TaskStop 全部在飛代理再結束回合（訊息不含任何 finalize 字樣）。"""
@@ -108,26 +108,26 @@ def _park_facts(snap):
     r = getattr(snap, "ruling", None)
     if r is None or r.action not in ("PARK", "HALT_WEEKLY"):
         return None
-    reset = qw_schema.parse_epoch(r.win if r.action == "PARK" else r.wk)
+    reset = quotawall_schema.parse_epoch(r.win if r.action == "PARK" else r.wk)
     if reset is None:
         return None
     hits = park.measured_short(snap.state, datetime.fromtimestamp(reset - 1).astimezone())
     return (reset, max((a.pct for a in hits), default=100.0),
-            qw_schema.parse_epoch(getattr(snap.state, "measured_at", None)))
+            quotawall_schema.parse_epoch(getattr(snap.state, "measured_at", None)))
 
 def _legacy(payload: dict, env, now: datetime, sid: str, seams: dict, snap) -> str:
     """非 close：`park.stop_verdict`（判決 PARK｜HALT_WEEKLY），主載具在跑時套 S-18 閂鎖。"""
     why = park.stop_verdict(payload, env, now=now, read_quota=seams.get("read_quota"),
                             carrier_fn=seams.get("carrier_fn"))
-    if not why or not qw_latch.primary_live(payload, sid, now):
+    if not why or not quotawall_latch.primary_live(payload, sid, now):
         return why
     facts = _park_facts(snap)
     if facts is None:
         return why
     reset, pct, at = facts
-    if qw_latch.latch_seen(sid, reset, pct, now.timestamp(), at):
+    if quotawall_latch.latch_seen(sid, reset, pct, now.timestamp(), at):
         return ""
-    qw_latch.latch_mark(sid, reset, pct, now.timestamp())
+    quotawall_latch.latch_mark(sid, reset, pct, now.timestamp())
     return why
 
 
@@ -141,11 +141,11 @@ def idle(payload: dict, env=None, *, now: datetime | None = None,
             return "", False
         now, sid = _now(now), roster._payload_sid(payload)
         snap = _snap(payload, env, now, seams)
-        if snap is None or snap.plan.stage == qw_plan.WALL:
+        if snap is None or snap.plan.stage == quotawall_plan.WALL:
             return "", False  # 牆中靜音；QUOTAWALL_OFF
         if snap.ruling.action not in ("PARK", "HALT_WEEKLY") and not snap.ruling.reserve_until:
             return "", False  # S-16：額度照樣用到接近滿；WAIT_RESET 由保溫閘推 keepwarm
-        if snap.plan.stage == qw_plan.CLOSE:
+        if snap.plan.stage == quotawall_plan.CLOSE:
             if not _carrier(seams.get("carrier_fn")):
                 return "", False
             return quotawall.stop_verdict(payload, env, now, inflight=False, snap=snap), True
@@ -177,12 +177,12 @@ def primary_gate(payload: dict, env=None, *, raw_env=None, now: datetime | None 
                 or raw.get(keepwarm.OFF_ENV)):
             return ""
         sid, now = roster._payload_sid(payload), _now(now)
-        if not sid or qw_latch.running_supervision(payload) or seal.handed_over(sid, env):
+        if not sid or quotawall_latch.running_supervision(payload) or seal.handed_over(sid, env):
             return ""
         marker = armed_h_marker(sid, now)
         if marker is None:
             return ""
-        wake = qw_schema.marker_primary(marker).wake_at
+        wake = quotawall_schema.marker_primary(marker).wake_at
         switch.trace(EV_PRIMARY_GATE, sid=sid, wake_at=wake)
         return ("主載具閘（Stop）：park 備援已登記，但本 session 沒有在跑的主載具"
                 "（keepwarm／watch）。park 只是備援——排程器可能失敗（2026-11-20 22:42 事件）；"
@@ -207,9 +207,9 @@ def stop_notice(payload: dict, env=None, *, now: datetime | None = None, **seams
         snap = _snap(payload, env, now, seams)
         if snap is None or snap.ruling.action not in ("PARK", "HALT_WEEKLY"):
             return ""
-        if snap.plan.stage == qw_plan.CLOSE:
+        if snap.plan.stage == quotawall_plan.CLOSE:
             return quotawall.absent_notice(payload, env, now, snap=snap)
-        if not qw_latch.primary_live(payload, sid, now):
+        if not quotawall_latch.primary_live(payload, sid, now):
             return ""
         marker = park.read_marker(sid)
         if park.credential_ok(marker, now)[0] or _park_facts(snap) is None:

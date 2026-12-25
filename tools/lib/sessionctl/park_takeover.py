@@ -28,8 +28,8 @@ from . import (
     park_announce,
     park_chain,
     park_yield,
-    qw_schema,
-    se_gate,
+    quotawall_schema,
+    side_effect_gate,
     switch,
 )
 
@@ -50,22 +50,22 @@ def last_patrol_at(log: Path) -> float | None:
         except ValueError:
             continue
         if isinstance(rec, dict) and rec.get("event") == "sentinel_woken":
-            when = qw_schema.parse_epoch(rec.get("at"))
+            when = quotawall_schema.parse_epoch(rec.get("at"))
             if when is not None:
                 stamps.append(when)
     return stamps[-1] if stamps else None
 
 
 def _stale_intents(pkg: str, now: float) -> list[dict]:
-    rows = [r for r in park_chain.trace_rows(qw_schema.EV_SPAWNING, "session_switch_spawned")
+    rows = [r for r in park_chain.trace_rows(quotawall_schema.EV_SPAWNING, "session_switch_spawned")
             if str(park_chain._pkg_of(r)) == pkg]  # noqa: SLF001
     if any(r.get("event") == "session_switch_spawned" and r.get("ok") is True for r in rows):
         return []
-    failed = {r.get(qw_schema.SPAWN_ATTEMPT_KEY) for r in rows if qw_schema.is_failure_row(r)}
-    return [r for r in rows if r.get("event") == qw_schema.EV_SPAWNING
-            and not qw_schema.is_failure_row(r) and r.get(qw_schema.SPAWN_ATTEMPT_KEY) not in failed
-            and (stamp := qw_schema.parse_epoch(r.get("at"))) is not None
-            and now - stamp > qw_schema.SPAWN_INTENT_TTL_SEC]
+    failed = {r.get(quotawall_schema.SPAWN_ATTEMPT_KEY) for r in rows if quotawall_schema.is_failure_row(r)}  # noqa: E501
+    return [r for r in rows if r.get("event") == quotawall_schema.EV_SPAWNING
+            and not quotawall_schema.is_failure_row(r) and r.get(quotawall_schema.SPAWN_ATTEMPT_KEY) not in failed  # noqa: E501
+            and (stamp := quotawall_schema.parse_epoch(r.get("at"))) is not None
+            and now - stamp > quotawall_schema.SPAWN_INTENT_TTL_SEC]
 
 
 def _recovered(sid: str, intent: dict, S: dict) -> str | None:
@@ -73,7 +73,7 @@ def _recovered(sid: str, intent: dict, S: dict) -> str | None:
     if intent.get("route") != park.FIRE_FRESH and not intent.get("fork"):
         return None  # 普通 -r 不產生新 sid 檔；有人在動由 live_driver 兜住
     proj = Path(S["projects_dir"]) if S.get("projects_dir") else handoff._project_dir(_REPO)
-    since = qw_schema.parse_epoch(intent.get("at")) or 0.0
+    since = quotawall_schema.parse_epoch(intent.get("at")) or 0.0
     try:
         for path in sorted(proj.glob("*.jsonl")):
             if path.stem != sid and path.stat().st_size > 0 and path.stat().st_mtime >= since:
@@ -145,14 +145,14 @@ def _expired(sid: str, marker: dict, pkg: Path, now: float, S: dict) -> str | No
     if stem is not None:
         switch.trace("session_switch_spawned", sid=sid, handoff=str(pkg), ok=True, recovered=True,
                      new_sid=stem, route=intent.get("route"),
-                     **{qw_schema.SPAWN_ATTEMPT_KEY: intent.get(qw_schema.SPAWN_ATTEMPT_KEY)})
+                     **{quotawall_schema.SPAWN_ATTEMPT_KEY: intent.get(quotawall_schema.SPAWN_ATTEMPT_KEY)})  # noqa: E501
         _write(marker, "fired", "park_spawn_recovered", [], takeover="recovered")
         switch.trace("park_spawn_recovered", sid=sid, pkg=str(pkg), new_sid=stem)
         return "recovered"
     attempts = [{"route": intent.get("route"), "attempted": True, "rc": None,
                  "reason": "intent_expired", "fork": bool(intent.get("fork"))}]
     switch.trace("park_intent_expired", sid=sid, pkg=str(pkg),
-                 **{qw_schema.SPAWN_ATTEMPT_KEY: intent.get(qw_schema.SPAWN_ATTEMPT_KEY)})
+                 **{quotawall_schema.SPAWN_ATTEMPT_KEY: intent.get(quotawall_schema.SPAWN_ATTEMPT_KEY)})  # noqa: E501
     new = _write(marker, "failed", "park_intent_expired", attempts, takeover="")
     park_announce.announce(sid, pkg, new, attempts, claude=marker.get("claude"))
     return "intent_expired"
@@ -170,7 +170,7 @@ def on_patrol(sid: str, log: Path, *, env=None, S: dict | None = None, clock=Non
         if marker is None or marker["status"] not in ("armed", "failed") or not marker.get("pkg"):
             return None
         pkg = Path(marker["pkg"])
-        if se_gate.check("park_takeover.on_patrol", repo=_REPO, pkg=pkg, sid=sid,
+        if side_effect_gate.check("park_takeover.on_patrol", repo=_REPO, pkg=pkg, sid=sid,
                          claude=marker.get("claude")):
             _write(marker, "refused", "sideeffect_refused", [], takeover="refused")
             return "refused"
@@ -181,7 +181,7 @@ def on_patrol(sid: str, log: Path, *, env=None, S: dict | None = None, clock=Non
         marker = park.read_marker(sid) or marker
         outcome = marker.get("outcome") or {}
         patrol = last_patrol_at(log)
-        done_at = qw_schema.parse_epoch(outcome.get("at"))
+        done_at = quotawall_schema.parse_epoch(outcome.get("at"))
         if (marker["status"] != "failed" or outcome.get("takeover") or done_at is None
                 or (patrol is not None and done_at <= patrol)) and result is None:
             return None

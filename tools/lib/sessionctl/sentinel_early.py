@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 import quota_messages
 import transcript_activity
 
-from . import park, parkprobe, qw_schema, ruling_io, switch
+from . import park, parkprobe, quotawall_schema, ruling_io, switch
 
 EV_PROBE, EV_ERROR = "sentinel_early_probe", "sentinel_early_error"
 RECOVERED_REASON = "額度提前恢復（原 reset 時刻未到）⇒ 現在就花一次探測確認，不再等原時刻"
@@ -45,7 +45,7 @@ def look(state: dict, sid: str, transcript, event: dict | None, now: datetime, *
          gather=None) -> bool:
     """本哨兵正在等一個還很遠的 reset、而額度現在已經放行 ⇒ True。不在等待中 ⇒ 不取數。"""
     try:
-        reset = qw_schema.parse_epoch(state.get("reset_at"))
+        reset = quotawall_schema.parse_epoch(state.get("reset_at"))
         # harness 切斷通知那一路：視窗還開著、harness 到點自己續接，提早起第二個駕駛＝雙窗
         if (state.get("state") != "waiting" or reset is None
                 or state.get("reset_source") == transcript_activity.RESET_SOURCE
@@ -59,8 +59,8 @@ def look(state: dict, sid: str, transcript, event: dict | None, now: datetime, *
         snap = (gather or ruling_io.gather)(sid, transcript, now=now)
         if (hit_pct := getattr(snap, "hit_pct", None)) is not None:
             state[HIT_PCT_KEY] = hit_pct
-        read = qw_schema.parse_epoch(snap.state.measured_at)
-        hit = qw_schema.parse_epoch((event or {}).get("timestamp"))
+        read = quotawall_schema.parse_epoch(snap.state.measured_at)
+        hit = quotawall_schema.parse_epoch((event or {}).get("timestamp"))
         axes = getattr(snap.state, "axes", ())
         base = {parkprobe.MK_PARKED_PCT: state.get(HIT_PCT_KEY)}
         allowed = (parkprobe.evaluate(base, snap.state, snap.ruling, now)["recovered"]

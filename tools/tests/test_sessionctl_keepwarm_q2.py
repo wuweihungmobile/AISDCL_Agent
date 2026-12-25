@@ -1,4 +1,5 @@
-"""tools/lib/sessionctl/kw_run.py（含 kw_wake／kw_ledger／watch_wake）：R218 QuotaWall Q2 主載具
+"""tools/lib/sessionctl/keepwarm_run.py（含 keepwarm_wake／keepwarm_ledger／watch_wake）：R218
+QuotaWall Q2 主載具
 （TCS-QuotaWall REQ-QW-20～29、65、66；AT-QW-21、23～28、35、63、65、75、78～81；
  MU-QW-29、47～51）。
 
@@ -31,8 +32,8 @@ from lib.sessionctl import (  # noqa: E402
     handoff,
     holder,
     keepwarm,
-    kw_ledger,
-    kw_run,
+    keepwarm_ledger,
+    keepwarm_run,
     oldwin_park,
     park,
     park_announce,
@@ -40,8 +41,8 @@ from lib.sessionctl import (  # noqa: E402
     park_cli,
     park_fire,
     park_yield,
-    qw_plan,
-    qw_schema,
+    quotawall_plan,
+    quotawall_schema,
     seal,
     switch,
     watch,
@@ -128,7 +129,7 @@ class _Base(unittest.TestCase):
         self.env = {"AUTOSDD_HANDOFF_DIR": str(self.hdir)}
         self.path = self.slug / f"{SID}.jsonl"
         self.live: tuple | Exception = (0, True)  # 在飛單位數 `(N, 量得到)`；測試改它即可
-        probe = mock.patch.object(qw_plan, "live_count", side_effect=self._live_probe)
+        probe = mock.patch.object(quotawall_plan, "live_count", side_effect=self._live_probe)
         probe.start()
         self.addCleanup(probe.stop)
 
@@ -178,7 +179,8 @@ class _Base(unittest.TestCase):
                   "status": "armed", "parked_at": now.isoformat(),
                   "valid_until": (now + timedelta(hours=9)).isoformat(),
                   "why": "測試：備援掛著，還有剩餘工作", "jobs": [], "pkg": str(pkg),
-                  **qw_schema.marker_extra(T0 + 100 * MIN, "reset", T0 + 110 * MIN, False, None)}
+                  **quotawall_schema.marker_extra(T0 + 100 * MIN, "reset", T0 + 110 * MIN, False,
+                      None)}
         self.assertTrue(park.write_marker(marker)[0])
 
 
@@ -193,7 +195,8 @@ def _plan_line(out: str) -> dict:
 
 # ═══════════════════════════════════════════════════════════════ 模式與首行
 class PlanLineTest(_Base):
-    """tools/lib/sessionctl/kw_run.py：首行 `KEEPWARM_PLAN`、holder 列三欄（AT-QW-23、28）。"""
+    """tools/lib/sessionctl/keepwarm_run.py：首行 `KEEPWARM_PLAN`、holder 列三欄（AT-QW-23、28）。
+    """
 
     def test_chain_single_periodic_first_line_and_holder_row(self) -> None:
         """REQ-QW-28。WHY：首行是 D-K 憑證（主控要把它貼進回覆）、holder 列是 S-18 主載具憑證；
@@ -211,11 +214,11 @@ class PlanLineTest(_Base):
                 plan = _plan_line(out)
                 self.assertEqual((plan["mode"], plan["target_source"], plan["early"]), want)
                 self.assertTrue(out.splitlines()[0].startswith("KEEPWARM_PLAN"), "必須是首行")
-                row = qw_schema.holder_wake(seen[0])
+                row = quotawall_schema.holder_wake(seen[0])
                 self.assertEqual((row.mode, row.target_source), (want[0], want[1]))
                 if name != "periodic":  # 目標＝reset＋s，而且 wake_at 欄與首行同值
                     self.assertEqual(row.wake_at, reset + SKEW)
-                    self.assertEqual(plan["wake_at"], qw_schema.iso(reset + SKEW))
+                    self.assertEqual(plan["wake_at"], quotawall_schema.iso(reset + SKEW))
                 self.assertIsNone(holder.read(SID), "結束必須釋放保溫錨")
 
     def test_chain_k_and_first_ping_follow_the_future_schedule_only(self) -> None:
@@ -224,8 +227,8 @@ class PlanLineTest(_Base):
         不是目標。"""
         reset = T0 + 100 * MIN
         self.write(_asst(T0))
-        kw_ledger.record_ping(SID, 6, 300_000, 9, kw_ledger.human_mark(self.path),
-                              work=kw_ledger.work_mark(self.path))
+        keepwarm_ledger.record_ping(SID, 6, 300_000, 9, keepwarm_ledger.human_mark(self.path),
+                              work=keepwarm_ledger.work_mark(self.path))
         clock = _Clock(T0 + 1 * MIN)
         _rc, out = self.run_kw(clock, _const(93, reset))
         plan = _plan_line(out)
@@ -246,17 +249,18 @@ class PlanLineTest(_Base):
                           "status": "armed", "parked_at": datetime.now(UTC).isoformat(),
                           "valid_until": (datetime.now(UTC) + timedelta(hours=9)).isoformat(),
                           "why": "測試：還有剩餘工作", "jobs": [], "pkg": str(pkg),
-                          **qw_schema.marker_extra(target, source, target + 600, False, None)}
+                          **quotawall_schema.marker_extra(target, source, target + 600, False,
+                              None)}
                 self.assertTrue(park.write_marker(marker)[0])
                 _rc, out = self.run_kw(_Clock(T0 + 1 * MIN), _const(40, target - SKEW))
                 plan = _plan_line(out)
                 self.assertEqual((plan["target_source"], plan["early"]), ("park", early))
-                self.assertEqual(plan["wake_at"], qw_schema.iso(target))
+                self.assertEqual(plan["wake_at"], quotawall_schema.iso(target))
                 self.assertNotIn("reason=park", out)
 
 
 class SingleHopTest(_Base):
-    """tools/lib/sessionctl/kw_run.py：付不起時退成單跳（AT-QW-21、MU-QW-47）。"""
+    """tools/lib/sessionctl/keepwarm_run.py：付不起時退成單跳（AT-QW-21、MU-QW-47）。"""
 
     def test_unaffordable_or_small_context_goes_single_with_zero_pings(self) -> None:
         """REQ-QW-21。WHY：不得不掛——沒預算付費保溫時仍要在 reset 後叫醒主控（單跳到目標），否則
@@ -276,7 +280,8 @@ class SingleHopTest(_Base):
 
 
 class ResumeTest(_Base):
-    """tools/lib/sessionctl/kw_run.py：到目標＝resume，並記原主人續跑（AT-QW-27、AT-QW-52）。"""
+    """tools/lib/sessionctl/keepwarm_run.py：到目標＝resume，並記原主人續跑（AT-QW-27、AT-QW-52）。
+    """
 
     def test_resume_row_exists_and_marks_the_owner_session_resumed(self) -> None:
         """REQ-QW-27、DES §8 觸發 1。WHY：原主人在原窗續工＝沒有交棒；不記 `.resumed`，
@@ -397,7 +402,7 @@ class ParkBackupAfterResumeTest(_Base):
                 self.turn()
                 opened, reasons, _said = self.fire(pkg)
                 self.assertEqual((opened, reasons[-1]), (False, "resumed"))
-                kw_ledger.ledger_path(SID).unlink(missing_ok=True)
+                keepwarm_ledger.ledger_path(SID).unlink(missing_ok=True)
 
     def test_a_woken_window_without_any_ai_turn_is_taken_over(self) -> None:
         for label, after in (("零動作", None), ("額度仍牆的合成訊息", {"model": "<synthetic>"}),
@@ -482,18 +487,18 @@ class ParkBackupAfterResumeTest(_Base):
     def test_only_an_armed_backup_with_a_live_package_counts(self) -> None:
         pkg = self.package(acked=False)
         self.arm_park(pkg)
-        self.assertIsNotNone(kw_run.live_backup(SID, self.env))
+        self.assertIsNotNone(keepwarm_run.live_backup(SID, self.env))
         park.write_marker(park.read_marker(SID) | {"status": "cancelled"})
-        self.assertIsNone(kw_run.live_backup(SID, self.env), "已撤的備援不算")
+        self.assertIsNone(keepwarm_run.live_backup(SID, self.env), "已撤的備援不算")
         self.arm_park(pkg)
         pkg.with_suffix(".ack").write_text("acked x sid=other-sid", encoding="utf-8")
-        self.assertIsNone(kw_run.live_backup(SID, self.env), "包已不是 live")
+        self.assertIsNone(keepwarm_run.live_backup(SID, self.env), "包已不是 live")
 
     def test_a_handed_over_session_records_nothing_even_for_the_backup_package(self) -> None:
         older = self.package(acked=False)
         self.arm_park(older)
         self.second_package(ack_by="other-sid")
-        self.assertFalse(kw_run.mark_resumed_if_owner(SID, self.env))
+        self.assertFalse(keepwarm_run.mark_resumed_if_owner(SID, self.env))
         self.assertFalse(seal.resumed_path(older).exists())
 
     def test_one_failed_record_out_of_two_targets_is_not_a_success(self) -> None:
@@ -501,13 +506,13 @@ class ParkBackupAfterResumeTest(_Base):
         self.arm_park(older)
         self.second_package()
         with mock.patch.object(seal, "mark_resumed", side_effect=lambda p: p == older) as marked:
-            self.assertFalse(kw_run.mark_resumed_if_owner(SID, self.env))
+            self.assertFalse(keepwarm_run.mark_resumed_if_owner(SID, self.env))
         self.assertEqual(marked.call_count, 2)
 
     def test_resume_note_only_mentions_a_backup_that_exists(self) -> None:
-        self.assertNotIn("park 備援", kw_run.resume_note(SID, self.env, True))
+        self.assertNotIn("park 備援", keepwarm_run.resume_note(SID, self.env, True))
         self.arm_park(self.package(acked=False))
-        self.assertIn("沒有就照常接手", kw_run.resume_note(SID, self.env, True))
+        self.assertIn("沒有就照常接手", keepwarm_run.resume_note(SID, self.env, True))
 
 class ParkBackupRealDecideTest(_Base):
     """同一條路走**真的** `park_yield.decide`（獨立 QA s29 P2-A）：上面那組把它整個換掉，
@@ -597,7 +602,7 @@ class ParkBackupRealDecideTest(_Base):
 
 # ═══════════════════════════════════════════════════════════════ 牆、defer、提前重置
 class WallAndDeferTest(_Base):
-    """tools/lib/sessionctl/kw_wake.py：牆內不結束、defer、提前重置（AT-QW-24～26）。"""
+    """tools/lib/sessionctl/keepwarm_wake.py：牆內不結束、defer、提前重置（AT-QW-24～26）。"""
 
     def test_a_wake_inside_the_wall_is_deferred_and_never_pings(self) -> None:
         """REQ-QW-24。WHY：保溫在牆內醒＝一次 429（T923／T926）。讀數 100 ⇒ 目標延到 reset＋s，
@@ -629,7 +634,7 @@ class WallAndDeferTest(_Base):
         self.assertIn("KEEPWARM_DEFER", out)
         self.assertEqual(len(self.traces("keepwarm_defer")), 1)
         self.assertGreaterEqual(clock.t, later + SKEW)
-        wakes = {qw_schema.holder_wake(r).wake_at for r in rows if r}
+        wakes = {quotawall_schema.holder_wake(r).wake_at for r in rows if r}
         self.assertEqual(wakes, {reset + SKEW, later + SKEW}, "defer 後 holder 的 wake_at 跟著改")
         self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
 
@@ -690,7 +695,7 @@ class WallAndDeferTest(_Base):
                   "parked_at": datetime.now(UTC).isoformat(),
                   "valid_until": (datetime.now(UTC) + timedelta(hours=9)).isoformat(),
                   "why": "測試：指定時刻續工", "jobs": [], "pkg": str(pkg),
-                  **qw_schema.marker_extra(target, "at", target + 600, False, None)}
+                  **quotawall_schema.marker_extra(target, "at", target + 600, False, None)}
         self.assertTrue(park.write_marker(marker)[0])
         quota = _Quota(lambda t: (93, target - SKEW) if t < T0 + 40 * MIN
                        else (20, target + 300 * MIN))
@@ -705,7 +710,7 @@ class WallAndDeferTest(_Base):
 
 
 class PollingTest(_Base):
-    """tools/lib/sessionctl/kw_run.py：牆鐘輪詢與 darwin 心跳（AT-QW-26、AT-QW-65）。"""
+    """tools/lib/sessionctl/keepwarm_run.py：牆鐘輪詢與 darwin 心跳（AT-QW-26、AT-QW-65）。"""
 
     def test_a_frozen_process_ends_within_one_poll_after_the_deadline(self) -> None:
         """REQ-QW-25。WHY：機器睡眠／行程被凍結跨過截止（睡了 40 分鐘）後，必須下一輪就結束；
@@ -745,17 +750,17 @@ class PollingTest(_Base):
 
 # ═══════════════════════════════════════════════════════════════ 保溫帳歸零與 Δ
 class WorkMarkTest(_Base):
-    """tools/lib/sessionctl/kw_ledger.py：主控真工作記錄的歸零標記（AT-QW-79；MU-QW-51）。"""
+    """tools/lib/sessionctl/keepwarm_ledger.py：主控真工作記錄的歸零標記（AT-QW-79；MU-QW-51）。"""
 
     def _seed(self, pings: int = 6) -> None:
         self.write(_asst(T0))
-        kw_ledger.record_ping(SID, pings, 300_000, 9, kw_ledger.human_mark(self.path),
-                              work=kw_ledger.work_mark(self.path))
+        keepwarm_ledger.record_ping(SID, pings, 300_000, 9, keepwarm_ledger.human_mark(self.path),
+                              work=keepwarm_ledger.work_mark(self.path))
 
     def _pings_after(self, *records: dict) -> int:
         self._seed()
         self.append(*records)
-        return kw_ledger.load_ledger(SID, self.path)["pings"]
+        return keepwarm_ledger.load_ledger(SID, self.path)["pings"]
 
     def test_real_work_zeroes_the_ledger_but_supervision_calls_do_not(self) -> None:
         """REQ-QW-65。WHY：讀 keepwarm 輸出並重掛的回合若歸零，periodic 的 cap 永遠不觸發＝無限
@@ -805,7 +810,7 @@ class WorkMarkTest(_Base):
 
 
 class PingCostTest(_Base):
-    """tools/lib/sessionctl/kw_wake.py：ping 實測 Δ（AT-QW-80；MU-QW-49／50）。"""
+    """tools/lib/sessionctl/keepwarm_wake.py：ping 實測 Δ（AT-QW-80；MU-QW-49／50）。"""
 
     def _two_pings(self, first: float, second: float, *, reset2: float | None = None,
                    between=()) -> dict:
@@ -835,18 +840,19 @@ class PingCostTest(_Base):
         之間自行收斂。Δ＝相鄰兩次 ping 叫醒的讀數差（重掛啟動時不量）。採用量測值要乾淨樣本 ≥ 3
         （W11c③）：兩筆時仍用縮放值，第三筆進帳後才生效。"""
         row = self._two_pings(80, 81)
-        self.assertEqual(qw_schema.ping_costs(row), [1.0])
+        self.assertEqual(quotawall_schema.ping_costs(row), [1.0])
         self.assertEqual([t["clean"] for t in self.traces("keepwarm_ping_cost")], [True])
         read = _const(81, T0 + 400 * MIN).read
         now = datetime.fromtimestamp(T0 + 48 * MIN, UTC)
 
         def plan_now():
-            return qw_plan.plan(SID, self.path, {}, now, read_quota=read, refresh=_no_refresh,
+            return quotawall_plan.plan(SID, self.path, {}, now, read_quota=read,
+                refresh=_no_refresh,
                                 live_fn=lambda *_a: (0, True))
         self.assertEqual((plan_now().ping_pp_src, plan_now().ping_pp), ("scaled", 0.5))
         self.setUp()  # 乾淨起點：連四次 ping ⇒ 三筆乾淨樣本
         row = self._chain([80, 81, 82, 83])
-        self.assertEqual(qw_schema.ping_costs(row), [1.0, 1.0, 1.0])
+        self.assertEqual(quotawall_schema.ping_costs(row), [1.0, 1.0, 1.0])
         plan = plan_now()
         self.assertEqual((round(plan.ping_pp, 2), plan.ping_pp_src, plan.calibrated),
                          (1.0, "measured", False))
@@ -863,7 +869,7 @@ class PingCostTest(_Base):
             with self.subTest(name):
                 self.setUp()
                 row = self._chain([80, 83], lives)
-                self.assertEqual(len(qw_schema.ping_costs(row)), kept)
+                self.assertEqual(len(quotawall_schema.ping_costs(row)), kept)
                 self.assertEqual([t["clean"] for t in self.traces("keepwarm_ping_cost")],
                                  [bool(kept)])
         self.setUp()  # ④：讀取拋例外 ⇒ 視為不乾淨，叫醒本身不得因此失敗
@@ -874,30 +880,30 @@ class PingCostTest(_Base):
         self.live = OSError("roster down")
         _rc, out = self.run_kw(_Clock(T0 + 47 * MIN), _const(83, reset))
         self.assertTrue(_verdict(out).startswith("KEEPWARM_VERDICT=ping"), out)
-        self.assertEqual(qw_schema.ping_costs(self.ledger()), [])
+        self.assertEqual(quotawall_schema.ping_costs(self.ledger()), [])
 
     def test_interval_clean_needs_both_endpoints_and_no_dispatch_in_between(self) -> None:
-        """tools/lib/sessionctl/kw_wake.py interval_clean／_dispatched_between（REQ-QW-73）。
+        """tools/lib/sessionctl/keepwarm_wake.py interval_clean／_dispatched_between（REQ-QW-73）。
         WHY：判準＝兩端點在飛數皆量到且為 0，且逐字稿區間內無主控派工 tool_use；子代理自己的
         記錄（sidechain）不算；讀不到逐字稿 ⇒ 不乾淨。"""
-        from lib.sessionctl import kw_wake  # noqa: PLC0415
+        from lib.sessionctl import keepwarm_wake  # noqa: PLC0415
         t0, t1 = T0, T0 + 46 * MIN
         row = {"last": (80.0, t0, 0), "last_n": 0}
         self.write(_asst(T0 + 10 * MIN, tools=[("Read", {"file_path": "x"})]))
-        self.assertTrue(kw_wake.interval_clean(row, t1, 0, self.path))
-        self.assertFalse(kw_wake.interval_clean(row, t1, None, self.path))     # 本端量不到
-        self.assertFalse(kw_wake.interval_clean({**row, "last_n": None}, t1, 0, self.path))
-        self.assertFalse(kw_wake.interval_clean({**row, "last": None}, t1, 0, self.path))
-        self.assertFalse(kw_wake.interval_clean(row, t1, 0, self.tmp / "missing.jsonl"))
-        self.assertFalse(kw_wake.interval_clean(row, t1, 0, None))
+        self.assertTrue(keepwarm_wake.interval_clean(row, t1, 0, self.path))
+        self.assertFalse(keepwarm_wake.interval_clean(row, t1, None, self.path))     # 本端量不到
+        self.assertFalse(keepwarm_wake.interval_clean({**row, "last_n": None}, t1, 0, self.path))
+        self.assertFalse(keepwarm_wake.interval_clean({**row, "last": None}, t1, 0, self.path))
+        self.assertFalse(keepwarm_wake.interval_clean(row, t1, 0, self.tmp / "missing.jsonl"))
+        self.assertFalse(keepwarm_wake.interval_clean(row, t1, 0, None))
         self.write(_asst(T0 + 10 * MIN, tools=[("Agent", {"prompt": "x"})]))
-        self.assertFalse(kw_wake.interval_clean(row, t1, 0, self.path))        # 區間內派工
+        self.assertFalse(keepwarm_wake.interval_clean(row, t1, 0, self.path))        # 區間內派工
         self.write(_asst(T0 - 10 * MIN, tools=[("Agent", {})]))                # 區間外
-        self.assertTrue(kw_wake.interval_clean(row, t1, 0, self.path))
+        self.assertTrue(keepwarm_wake.interval_clean(row, t1, 0, self.path))
         side = _asst(T0 + 10 * MIN, tools=[("Agent", {})])
         side["isSidechain"] = True
         self.write(side)
-        self.assertTrue(kw_wake.interval_clean(row, t1, 0, self.path))
+        self.assertTrue(keepwarm_wake.interval_clean(row, t1, 0, self.path))
 
     def test_unreliable_intervals_are_not_recorded(self) -> None:
         """REQ-QW-66③～⑦。WHY：區間內有真工作、換窗、讀數反降的 Δ 不是保溫成本，記了會把
@@ -910,16 +916,16 @@ class PingCostTest(_Base):
                 self.setUp()
                 args = {"first": 80, "second": 83, **kw}
                 row = self._two_pings(args.pop("first"), args.pop("second"), **args)
-                self.assertEqual(qw_schema.ping_costs(row), [])
+                self.assertEqual(quotawall_schema.ping_costs(row), [])
                 self.assertEqual(self.traces("keepwarm_ping_cost"), [])
 
     def test_only_the_latest_five_costs_are_kept(self) -> None:
         """AT-QW-80⑧。WHY：帳只留最近 5 筆，計畫取近 3 筆平均；無界成長會讓舊值壓住新情況。"""
         costs: list[float] = []
         for delta in range(1, 8):
-            costs = qw_schema.append_cost(costs, float(delta))
+            costs = quotawall_schema.append_cost(costs, float(delta))
         self.assertEqual(costs, [3.0, 4.0, 5.0, 6.0, 7.0])
-        self.assertEqual(qw_schema.measured_mean(costs), 6.0)
+        self.assertEqual(quotawall_schema.measured_mean(costs), 6.0)
 
 
 class WatchWallTest(unittest.TestCase):

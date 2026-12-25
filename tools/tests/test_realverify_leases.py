@@ -140,7 +140,8 @@ class ReplayOwnerTest(_Base):
         with mock.patch.object(sched, "remove"):  # 撤銷動作無效：回讀仍在
             self.assertEqual(leases.replay(NOW), ["AutoSDD_RealVerify_x"])
         self.assertNotIn("closed", [r["state"] for r in self.rows("r1")])
-        self.assertEqual(leases.orphan_idents(NOW), ["AutoSDD_RealVerify_x"], "下次仍是孤兒，不會被假結清")
+        self.assertEqual(leases.orphan_idents(NOW), ["AutoSDD_RealVerify_x"],
+            "下次仍是孤兒，不會被假結清")
 
     def test_corrupt_line_does_not_blind_the_ledger(self):
         self.put("r1", "AutoSDD_RealVerify_x", "made")
@@ -202,7 +203,8 @@ class RunnerWiringTest(_Base):
                 mock.patch.object(runner, "run_case", return_value=passed), \
                 mock.patch.object(sched, "sched_lock", mock.MagicMock()), \
                 mock.patch.object(leases, "revoke_run", return_value=[]), \
-                mock.patch.object(leases, "discover_sweep", return_value=["AutoSDD_RealVerify_leak"]):
+                mock.patch.object(leases, "discover_sweep", return_value=[
+                    "AutoSDD_RealVerify_leak"]):
             self.assertEqual(runner.run("t", [self._case()], write_ledger=False), 1)
 
     def test_cleanup_all_rv_is_gone_and_sched_remove_lives_only_in_leases(self):

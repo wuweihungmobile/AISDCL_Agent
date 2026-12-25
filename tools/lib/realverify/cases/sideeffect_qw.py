@@ -160,8 +160,8 @@ def _yield_rearm(ctx: CaseContext, resume_ctx: int, *, wake_min: int) -> str:
     armed = arm_park(ctx, sb, exe, at=now() + timedelta(minutes=3), ctx_tokens=resume_ctx, extra_env=_AUTO)
     sleeper = subprocess.Popen([PY, "-c", "import time; time.sleep(600)", sb.sid], cwd=str(sb.root), creationflags=NOWIN)  # noqa: S603
     try:
-        code = ("import time\nfrom lib.sessionctl import holder, qw_schema\n"
-                f"print(holder.acquire({sb.sid!r}, {sleeper.pid}, extra=qw_schema.holder_extra(time.time()+{wake_min * 60}, 'chain', 'park')))")
+        code = ("import time\nfrom lib.sessionctl import holder, quotawall_schema\n"
+                f"print(holder.acquire({sb.sid!r}, {sleeper.pid}, extra=quotawall_schema.holder_extra(time.time()+{wake_min * 60}, 'chain', 'park')))")
         r = product_call(sb, code)
         ctx.check(r.returncode == 0 and "True" in r.stdout, f"(b) 寫 holder 失敗 rc={r.returncode} {r.stdout[-200:]} {r.stderr[-300:]}")
         fire_now(ctx, armed.label)

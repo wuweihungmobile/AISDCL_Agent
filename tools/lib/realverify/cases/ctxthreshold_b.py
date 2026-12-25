@@ -207,7 +207,7 @@ def rv_ct10(ctx: CaseContext) -> None:
     """c＝300,000 的保溫 n*：(a) Opus 真 `sessionctl keepwarm --min 1` ⇒ 保溫帳 `n_star`＝
     ⌊2.0·c/(2·0.05·c+4500)⌋＝17；(b) 未知模型（rc 0.1）＝⌊2.0·c/(2·0.1·c+4500)⌋＝9；(c) census
     `sections_keep.n_star` 與產品同式同值，`waste_census --switch-metrics` 真跑 rc 0；
-    (d) longwait `n_s*`＝⌊1.25·c/(rc·c+1500)⌋（Opus 22／未知 11）；(e) `qw_calc.p_of(c)`＝
+    (d) longwait `n_s*`＝⌊1.25·c/(rc·c+1500)⌋（Opus 22／未知 11）；(e) `quotawall_calc.p_of(c)`＝
     64,500＝讀額度權重常數 0.1（`QUOTA_READ_WEIGHT`）、與成本面 `read_weight`（Opus 0.05）分開。"""
     sb = ctx.sandbox()
     tmp = ctx.tmpdir("AutoSDD_RealVerify_ct10_")
@@ -229,11 +229,11 @@ def rv_ct10(ctx: CaseContext) -> None:
     ctx.check(got["unknown"]["row"]["n_star"] < got["opus"]["row"]["n_star"],
               "CT10：未知模型 n* 應較小")
     code = ("import sys,json;sys.path.insert(0,'tools');sys.path.insert(0,'tools/lib');"
-            "from lib.sessionctl import costmodel, longwait, qw_calc;"
+            "from lib.sessionctl import costmodel, longwait, quotawall_calc;"
             "from lib.wastecensus import sections_keep as sk;"
             "o,u,c=sys.argv[1],sys.argv[2],300000;"
             "print(json.dumps({'ck':[sk.n_star(c,o),sk.n_star(c,u)],"
-            "'ns':[longwait.n_s_star(c,o),longwait.n_s_star(c,u)],'p':qw_calc.p_of(c),"
+            "'ns':[longwait.n_s_star(c,o),longwait.n_s_star(c,u)],'p':quotawall_calc.p_of(c),"
             "'qrw':costmodel.QUOTA_READ_WEIGHT,'rw':costmodel.read_weight(o,c)}))")
     py = _py(sb, code, OPUS, "claude-rvct10-unknown-9")
     ctx.check(py.returncode == 0, f"CT10：量測行程失敗 rc={py.returncode} {py.stderr[-300:]!r}")
@@ -242,7 +242,7 @@ def rv_ct10(ctx: CaseContext) -> None:
               f"CT10(c)：census n* 與產品不同源：{val['ck']}")
     ctx.check(val["ns"] == [22, 11], f"CT10(d)：longwait n_s* 要 [22, 11]：{val['ns']}")
     ctx.check(val["p"] == 64_500 and val["qrw"] == 0.1 and val["rw"] == 0.05,
-              f"CT10(e)：qw_calc 要維持額度權重 0.1、成本面 0.05 分開：{val}")
+              f"CT10(e)：quotawall_calc 要維持額度權重 0.1、成本面 0.05 分開：{val}")
     (tmp / "census_out.jsonl").write_text("", encoding="utf-8")
     run = subprocess.run(  # noqa: S603
         [sys.executable, str(CENSUS), "--switch-metrics", "--since-days", "1", "--base",
@@ -254,4 +254,4 @@ def rv_ct10(ctx: CaseContext) -> None:
     ctx.check(run.returncode == 0 and "M-K" in run.stdout,
               f"CT10(c)：waste_census --switch-metrics rc={run.returncode} {run.stderr[-300:]!r}")
     ctx.evidence(f"RV-CT10 n* opus={want['opus']}／未知={want['unknown']}（保溫帳）；census 同值；"
-                 f"n_s*={val['ns']}；qw_calc p(c)={val['p']:,.0f}（額度權重 0.1）")
+                 f"n_s*={val['ns']}；quotawall_calc p(c)={val['p']:,.0f}（額度權重 0.1）")

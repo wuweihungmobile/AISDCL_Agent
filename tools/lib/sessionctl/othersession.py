@@ -22,7 +22,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from . import qw_schema, switch
+from . import quotawall_schema, switch
 
 OTHER_SESSION_SCAN_MAX_STEPS = 200
 OTHER_SESSION_MAX_DEFERS = 3  # 用盡 ⇒ 終局 skip（改 0 即直接終局）；只准不變或下修
@@ -94,7 +94,7 @@ def active(project_dir, own_sid: str, now: datetime, *, interval_s: int = SENTIN
 def rearm_fields(marker: dict, when: float) -> dict:
     """延後重排時併進標記的欄位：本類延後次數＋新的備援到點。"""
     return {DEFERS_KEY: int(marker.get(DEFERS_KEY) or 0) + 1,
-            qw_schema.MK_BACKUP_FIRE_AT: qw_schema.iso(when)}
+            quotawall_schema.MK_BACKUP_FIRE_AT: quotawall_schema.iso(when)}
 
 
 def trace(action: str, sid: str, other: dict, **extra) -> None:

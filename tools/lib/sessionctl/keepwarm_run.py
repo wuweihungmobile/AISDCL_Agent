@@ -18,11 +18,11 @@ from pathlib import Path
 from . import (
     holder,
     idlework,
-    kw_ledger,
-    kw_wake,
-    oi_kick,
-    qw_calc,
-    qw_schema,
+    keepwarm_ledger,
+    keepwarm_wake,
+    openitems_kick,
+    quotawall_calc,
+    quotawall_schema,
     roster,
     seal,
     switch,
@@ -92,69 +92,69 @@ def run(sid: str, transcript, *, t_kw_min: float, env=None, now_fn=time.time, sl
         refresh=None, platform_name: str | None = None, kick=None) -> int:
     """見檔頭。縫（全可注入，不開任何測試用環境變數）：`now_fn`／`sleep_fn`／`read_quota`
     （短窗讀數）／`refresh`（補量）／`platform_name`（darwin 心跳與 `backup=absent(platform)`）／
-    `kick`（判 cap 時叫 `openitems kick` 的替身，簽名同 `oi_kick.kick`）。"""
+    `kick`（判 cap 時叫 `openitems kick` 的替身，簽名同 `openitems_kick.kick`）。"""
     from . import keepwarm  # noqa: PLC0415
 
     env, out = os.environ if env is None else env, out or sys.stdout
     poll = keepwarm.POLL_SECONDS if poll_sec is None else poll_sec
     plat = sys.platform if platform_name is None else platform_name
-    idle = qw_calc.IDLE_LIMIT_MIN if idle_min is None else min(idle_min, qw_calc.IDLE_LIMIT_MIN)
+    idle = quotawall_calc.IDLE_LIMIT_MIN if idle_min is None else min(idle_min, quotawall_calc.IDLE_LIMIT_MIN)  # noqa: E501
 
     def finish(verdict: str, tail: str, detail: str, note: str = "", **fields) -> int:
         print(f"[{_stamp(now_fn())}] {verdict}：{detail}", file=out)
         print(f"處置：{keepwarm.DISPOSAL[verdict]}{note}", file=out)
         switch.trace(keepwarm.EV_VERDICT, sid=sid, verdict=verdict, **fields)
         if verdict == "cap":  # REQ-WP-109：保溫放手＝人和主控都要離開 ⇒ 讓排隊的 OI 驅動器提前跑
-            (kick or oi_kick.kick)("keepwarm_cap", env=env, err=out)  # 先於末行；不改 rc／判決
+            (kick or openitems_kick.kick)("keepwarm_cap", env=env, err=out)  # 先於末行；不改判決
         print(f"KEEPWARM_VERDICT={verdict} {tail}".rstrip(), file=out, flush=True)
         return 0
 
     scan = roster._scan(Path(transcript), False) if transcript is not None else {}
     ctx, model = scan.get("ctx_tokens"), scan.get("model")
     why = "no_transcript" if transcript is None else keepwarm.skip_reason(sid, env, ctx=ctx)
-    if why and (why in kw_wake.HARD_SKIPS or why in ("no_transcript", "switch_due")):
+    if why and (why in keepwarm_wake.HARD_SKIPS or why in ("no_transcript", "switch_due")):
         return finish("skip", f"reason={why}", f"不掛保溫（{why}）", reason=why)
-    car = kw_wake.begin(sid, transcript, env, now_fn(), t_kw_min, idle, soft=why,
+    car = keepwarm_wake.begin(sid, transcript, env, now_fn(), t_kw_min, idle, soft=why,
                         read_quota=read_quota, refresh=refresh)
     if why and car.periodic:  # no_usage／small_ctx 且沒有目標：沒有東西值得等
         return finish("skip", f"reason={why}", f"不掛保溫（{why}）", reason=why)
     wall = getattr(car.plan, "wall", None) or {}
     if wall.get("wall"):  # E2E-QW-02／AT-QW-09：牆來源（cut／synthetic／quota）落痕跡
         switch.trace("keepwarm_wall", sid=sid, source=wall.get("source"))
-    row, star = kw_ledger.load_ledger(sid, transcript), keepwarm.n_star(ctx, model)
+    row, star = keepwarm_ledger.load_ledger(sid, transcript), keepwarm.n_star(ctx, model)
     if car.periodic and row["pings"] >= star:
         return finish("cap", f"k={star}", f"保溫帳已達上限 {star} 次", k=star, n_star=star)
     me = os.getpid() if pid is None else pid
-    due = kw_wake.next_due(car)
+    due = keepwarm_wake.next_due(car)
     # REQ-WP-31：同 sid 只准一個保溫持有者（watch 或另一個 keepwarm）；活著的別人持有 ⇒ 立即結束
-    if not holder.acquire(sid, me, extra=kw_wake.holder_extra(car, due)):
+    if not holder.acquire(sid, me, extra=keepwarm_wake.holder_extra(car, due)):
         return finish("skip", "reason=holder_running",
                       "同一 sid 已有保溫持有者（watch 或 keepwarm）在叫醒，不重複叫醒",
                       reason="holder_running")
     try:
-        f = kw_wake.plan_fields(car, due)
+        f = keepwarm_wake.plan_fields(car, due)
         print(f"KEEPWARM_PLAN mode={f['mode']} wake_at="
-              f"{'none' if f['when'] is None else qw_schema.iso(f['when'])} k={f['k']} "
+              f"{'none' if f['when'] is None else quotawall_schema.iso(f['when'])} k={f['k']} "
               f"target_source={f['source']} early={f['early']}"
               + ("" if plat == "win32" else " backup=absent(platform)"), file=out, flush=True)
-        beat_every = min(heartbeat_min or qw_calc.MAC_HEARTBEAT_MIN, qw_calc.MAC_HEARTBEAT_MIN) * 60
+        beat_every = min(heartbeat_min or quotawall_calc.MAC_HEARTBEAT_MIN, quotawall_calc.MAC_HEARTBEAT_MIN) * 60  # noqa: E501
         beat_at = now_fn()
         while True:
-            due, now = kw_wake.next_due(car), now_fn()
+            due, now = keepwarm_wake.next_due(car), now_fn()
             if due is None:
                 return finish("skip", "reason=no_usage", "逐字稿尾端找不到帶 usage 的記錄",
                               reason="no_usage")
             oc = None
             if now >= due:
-                oc = kw_wake.at_due(car, now, due)
+                oc = keepwarm_wake.at_due(car, now, due)
                 if oc.kind == "defer":
-                    switch.trace(kw_wake.EV_DEFER, sid=sid, reason=oc.detail, wake_at=car.target)
-                    print(f"KEEPWARM_DEFER wake_at={qw_schema.iso(car.target)} {oc.detail}",
+                    switch.trace(keepwarm_wake.EV_DEFER, sid=sid, reason=oc.detail, wake_at=car.target)  # noqa: E501
+                    print(f"KEEPWARM_DEFER wake_at={quotawall_schema.iso(car.target)} {oc.detail}",
                           file=out, flush=True)
-                    holder.acquire(sid, me, extra=kw_wake.holder_extra(car, due))
+                    holder.acquire(sid, me, extra=keepwarm_wake.holder_extra(car, due))
                     continue
             else:
-                oc = kw_wake.poll_early(car, now)
+                oc = keepwarm_wake.poll_early(car, now)
             if oc is not None and oc.kind not in ("wait", "defer"):
                 break
             if plat == "darwin" and now - beat_at >= beat_every:
@@ -176,8 +176,8 @@ def _conclude(sid, transcript, env, car, oc, now, finish, ctx0, model0=None) -> 
         return finish("handed_over", "", oc.detail, reason="handed_over")
     if oc.kind in ("early", "resume"):  # 視窗翻新：帳歸零、記原主人續跑（DES §8 觸發 1）
         if oc.kind == "early":
-            switch.trace(kw_wake.EV_EARLY_RESET, sid=sid, reset=getattr(oc.plan, "reset", None))
-        kw_ledger.clear(sid, transcript, ctx, keepwarm.n_star(ctx, model))
+            switch.trace(keepwarm_wake.EV_EARLY_RESET, sid=sid, reset=getattr(oc.plan, "reset", None))  # noqa: E501
+        keepwarm_ledger.clear(sid, transcript, ctx, keepwarm.n_star(ctx, model))
         resumed = mark_resumed_if_owner(sid, env)
         return finish("resume", "", oc.detail, note=f"；{resume_note(sid, env, resumed)}",
                       source=car.source, early=oc.kind == "early", resumed=resumed)
@@ -186,11 +186,11 @@ def _conclude(sid, transcript, env, car, oc, now, finish, ctx0, model0=None) -> 
         top = work.top[0]["id"]
         return finish("work", f"n={work.n} top={top}", f"OIR 有 {work.n} 項可自主積壓",
                       n=work.n, top=top)
-    star, row = keepwarm.n_star(ctx, model), kw_ledger.load_ledger(sid, transcript)
+    star, row = keepwarm.n_star(ctx, model), keepwarm_ledger.load_ledger(sid, transcript)
     k = row["pings"] + 1
-    last, costs, last_reset = kw_wake.ping_cost(sid, row, oc.plan, now, transcript=transcript)
-    saved = kw_ledger.record_ping(sid, k, ctx, star, kw_ledger.human_mark(transcript),
-                                  work=kw_ledger.work_mark(transcript), last=last, costs=costs,
+    last, costs, last_reset = keepwarm_wake.ping_cost(sid, row, oc.plan, now, transcript=transcript)
+    saved = keepwarm_ledger.record_ping(sid, k, ctx, star, keepwarm_ledger.human_mark(transcript),
+                                  work=keepwarm_ledger.work_mark(transcript), last=last, costs=costs,  # noqa: E501
                                   last_reset=last_reset)
     if (car.periodic and k >= star) or not saved:
         return finish("cap", f"k={star}", f"第 {k} 次、上限 {star}（寫帳成功＝{saved}）",

@@ -23,7 +23,7 @@ import resume_route
 import sandbox_scope
 
 from . import handoff_build as build
-from . import oi_kick, owned, switch, switchplan
+from . import openitems_kick, owned, switch, switchplan
 from .spawn_dedup import SPAWN_DEDUP_SECONDS, _duplicate_refusals, _new_files  # noqa: F401
 
 MAIN_MARK = "## 主控層"
@@ -232,7 +232,7 @@ def announce(emit, *, base: Path | None = None, now: datetime | None = None,
     """未 ack 且未過期的交接包各出聲至多 3 行（含路徑）；**不寫 ack**。回出聲文字（無則空）。
     `sid`（hook payload 的 session_id，缺則讀環境變數）＝本 session：包的原主人就是自己（續跑）⇒
     改提示「直接續做、不要接手」——叫自己 ack 自己的包是 R216 QA P2-1 的誘因。"""
-    from . import handoff_verify, se_gate  # noqa: PLC0415 — lazy：hook 鏈 import 本檔
+    from . import handoff_verify, side_effect_gate  # noqa: PLC0415 — lazy：hook 鏈 import 本檔
 
     notes, me = [], str(sid or (os.environ if env is None else env).get("CLAUDE_CODE_SESSION_ID") or "")  # noqa: E501
     for row in list_handoffs(base, now, env):
@@ -250,7 +250,7 @@ def announce(emit, *, base: Path | None = None, now: datetime | None = None,
                         else f"  {ABSENT}。\n")
                      + f"  接手後執行：{_CMD} --ack {path}" + handoff_verify.diff_note(path))
 
-    text = "\n".join(notes + se_gate.refused_notes(me))
+    text = "\n".join(notes + side_effect_gate.refused_notes(me))
     return text if text and emit(text) else ""
 
 
@@ -395,7 +395,7 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
           origin: str | None = None, kick=None, flag_from_tick: bool = False) -> int:
     """另開可見互動視窗接手。成功憑證＝行程存活**且**專案逐字稿目錄在限時內出現新檔；
     沒出現回非零並照實說「未見逐字稿」。非 Windows 與 `notify`／`off` 只印手動指令（不外呼）。
-    成功後呼叫 `kick`（縫；預設 `oi_kick.kick`）：只出聲、不改 rc。
+    成功後呼叫 `kick`（縫；預設 `openitems_kick.kick`）：只出聲、不改 rc。
     `extra_prompt_file`（轉送用）：起步提示多一句指向掌舵者在舊視窗的最新指令原文，並聲明其中
     K=1 決定不算已表態；不給時起步提示逐字不變。`origin`：誰觸發的
     （`stop_fallback`＝C 列備援 worker），只進 `session_switch_spawned` 痕跡
@@ -406,10 +406,10 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
         print("❌ 無人窗口不開互動視窗；續跑選路由 planner 的 FRESH 路負責（不外呼、不解除哨兵）。",
               file=sys.stderr)
         return 1
-    from . import se_gate  # noqa: PLC0415 — lazy（同 announce）
+    from . import side_effect_gate  # noqa: PLC0415 — lazy（同 announce）
 
     # L1（副作用隔離）：早於一切 git／名冊／視窗外呼；與無人旗標互不相依（兩道圍籬各自拒絕）
-    if se_gate.check("handoff.spawn", repo=repo, pkg=path, sid=_sid_of(path), claude=claude,
+    if side_effect_gate.check("handoff.spawn", repo=repo, pkg=path, sid=_sid_of(path), claude=claude,  # noqa: E501
                      projects_dir=projects_dir):
         return sandbox_scope.RC_SIDEEFFECT_REFUSED
     runner = runner or build.default_runner
@@ -468,7 +468,7 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
     print(f"✅ 新 session 已起（pid={pid}，逐字稿 {fresh[0]}）。\n"
           "🔴 本 session 請於本回合收尾，之後不得再動工作樹（避免同工作樹雙駕駛）。\n"
           + HANDOVER_CLOSING_RULE + "\n" + CLOSE_OLD_WINDOW_HINT)
-    (kick or oi_kick.kick)("handoff_spawn", env=env)  # REQ-WP-109：交棒成功＝讓排隊項提前跑
+    (kick or openitems_kick.kick)("handoff_spawn", env=env)  # REQ-WP-109：交棒成功＝讓排隊項提前跑
     return 0
 
 

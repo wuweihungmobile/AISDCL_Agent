@@ -27,7 +27,13 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
-from lib.sessionctl import keepwarm, kw_wake, qw_calc, qw_schema, qw_wall  # noqa: E402
+from lib.sessionctl import (  # noqa: E402
+    keepwarm,
+    keepwarm_wake,
+    quotawall_calc,
+    quotawall_schema,
+    quotawall_wall,
+)
 from lib.wastecensus import keep_load  # noqa: E402
 from lib.wastecensus import sections_keep as sk  # noqa: E402
 from lib.wastecensus import sections_wall as sw  # noqa: E402
@@ -142,7 +148,7 @@ class WallScanTest(unittest.TestCase):
 
     def test_the_wall_text_and_cut_mark_equal_the_guard_side(self) -> None:
         """REQ-SS-21 同款：wastecensus 不 import 守衛判準，兩邊字樣相等由這裡釘住。"""
-        self.assertEqual(sw.WALL_TEXT_RE.pattern, qw_wall._WALL_TEXT_RE.pattern)
+        self.assertEqual(sw.WALL_TEXT_RE.pattern, quotawall_wall._WALL_TEXT_RE.pattern)
         import transcript_activity  # noqa: PLC0415
 
         self.assertEqual(sw.CUT_MARK, transcript_activity._CUTOFF_MARK)
@@ -193,7 +199,7 @@ class KeepwarmEffectivenessTest(unittest.TestCase):
     def test_saved_units_is_two_c_minus_pings(self) -> None:
         """WHY：省下＝「若放冷會重寫的 2c」減「保溫實際付的 Σp」；只對真的保住快取的 run 計。"""
         got = sw.m_k8(self._mains(), self._traces())
-        p = qw_calc.p_of(self.CTX)  # 額度面單價（讀價 0.1 維持；TCS-CtxThreshold §9 C②）
+        p = quotawall_calc.p_of(self.CTX)  # 額度面單價（讀價 0.1 維持；TCS-CtxThreshold §9 C②）
         self.assertAlmostEqual(got["saved_units"], W_CC1 * (self.CTX + 1) - 2 * p, places=3)
 
     def test_backup_fired_yield_muted_and_walls_without_trigger(self) -> None:
@@ -366,7 +372,7 @@ class CalibrateQuotawallTest(unittest.TestCase):
 
     def test_pp_is_the_ratio_of_summed_delta_to_summed_kunits(self) -> None:
         got = sw.calibrate_quotawall(_pop(), self._ping_rows(8), [])
-        kunits = 8 * qw_calc.p_of(self.CTX) / 1000.0
+        kunits = 8 * quotawall_calc.p_of(self.CTX) / 1000.0
         self.assertAlmostEqual(got["pp"]["rec"], 8 / kunits, places=9)
         self.assertEqual(got["pp"]["sources"], {"ping_cost": 8, "legacy_readings": 0})
 
@@ -451,8 +457,8 @@ class SchemaDisciplineTest(unittest.TestCase):
     """AT-QW-61 的量測面條款與事件名兩邊相等（REQ-QW-63、REQ-SS-21 同款）。"""
 
     def test_sections_wall_takes_field_names_from_qw_schema_not_its_own_literals(self) -> None:
-        """WHY：十一個跨包欄名只住 qw_schema；量測模組若自己寫一份，改名就靜默不一致。"""
-        eleven = {getattr(qw_schema, n) for n in (
+        """WHY：十一個跨包欄名只住 quotawall_schema；量測模組若自己寫一份，改名就靜默不一致。"""
+        eleven = {getattr(quotawall_schema, n) for n in (
             "MK_PRIMARY_WAKE_AT", "MK_PRIMARY_SOURCE", "MK_BACKUP_FIRE_AT",
             "MK_CLOSE_STUCK_WINDOW", "MK_DESKTOP_NOTIFY", "HOLDER_WAKE_AT",
             "HOLDER_TARGET_SOURCE", "EV_SPAWNING", "LEDGER_LAST_PING_PCT",
@@ -462,14 +468,14 @@ class SchemaDisciplineTest(unittest.TestCase):
         literals = {n.value for n in ast.walk(tree)
                     if isinstance(n, ast.Constant) and isinstance(n.value, str)}
         self.assertEqual(literals & eleven, set())
-        self.assertIs(sw.qw_schema, qw_schema)
+        self.assertIs(sw.quotawall_schema, quotawall_schema)
 
     def test_event_names_equal_the_producer_side(self) -> None:
         self.assertEqual(sw.EV_KW_VERDICT, keepwarm.EV_VERDICT)
-        self.assertEqual(sw.EV_KW_PING_COST, kw_wake.EV_PING_COST)
-        self.assertEqual(sw.EV_KW_EARLY_RESET, kw_wake.EV_EARLY_RESET)
+        self.assertEqual(sw.EV_KW_PING_COST, keepwarm_wake.EV_PING_COST)
+        self.assertEqual(sw.EV_KW_EARLY_RESET, keepwarm_wake.EV_EARLY_RESET)
         self.assertEqual((sw.KEY_PP, sw.KEY_BURN, sw.KEY_AGENT),
-                         (qw_calc.KEY_PP, qw_calc.KEY_BURN, qw_calc.KEY_AGENT))
+                         (quotawall_calc.KEY_PP, quotawall_calc.KEY_BURN, quotawall_calc.KEY_AGENT))
 
     def test_park_events_exist_in_park_cli_and_the_rest_in_the_design(self) -> None:
         """WHY：park_cli 已產出的事件名逐字在原始碼；Q3／Q4 尚未落地的（讓路、失敗鏈、靜音）

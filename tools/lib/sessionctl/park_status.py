@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sys
 
-from . import holder, qw_schema
+from . import holder, quotawall_schema
 
 
 def primary_line(sid: str, *, row=None, live=None) -> str:
@@ -16,8 +16,8 @@ def primary_line(sid: str, *, row=None, live=None) -> str:
     alive = (live or holder.is_live)(row) if row else False
     if not row or not alive:
         return "primary: absent"
-    wake = qw_schema.holder_wake(row)
-    when = qw_schema.iso(wake.wake_at) if wake and wake.wake_at is not None else "unknown"
+    wake = quotawall_schema.holder_wake(row)
+    when = quotawall_schema.iso(wake.wake_at) if wake and wake.wake_at is not None else "unknown"
     mode = (wake.mode if wake else None) or "unknown"
     return f"primary: live pid={row.get('pid')} wake_at={when} mode={mode}"
 

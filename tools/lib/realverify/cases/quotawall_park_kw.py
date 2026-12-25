@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 
 from ..sandbox import REPO, projects_dir, slug_of
 from . import CaseContext, case
-from .autoswitch_hand import qw_schema  # 套件邊界：經存量檔間接取用
+from .autoswitch_hand import quotawall_schema  # 套件邊界：經存量檔間接取用
 from .prd_px_lib import ev, t5, t5_sandbox_env
 from .quotawall_keepwarm import CTX_TOKENS, _Clock, _Kw, _last_verdict, _ledger
 from .quotawall_park_lib import resume, suspend, wait_plan
@@ -94,7 +94,7 @@ def rv_qw06(ctx: CaseContext) -> None:
             want = ("chain", "reset") if chain_expected else ("single", "ruling_wait_reset")
             ctx.check((plan["mode"], plan["source"]) == want, f"第 {n + 1} 臂（D={d_min:.1f} 分）期望 mode/source={want}、實得 {plan}")
             ctx.check(plan["mode"] != "chain" or plan["k"] == k_expected, f"第 {n + 1} 臂 k 期望 {k_expected}（公式以實際錨點重算）、實得 {plan['k']}")
-            ctx.check(plan[qw_schema.HOLDER_WAKE_AT] is not None and abs(plan[qw_schema.HOLDER_WAKE_AT] - target_epoch) < 45, f"第 {n + 1} 臂 wake_at 期望≈reset＋2 分、實得 {plan}")
+            ctx.check(plan[quotawall_schema.HOLDER_WAKE_AT] is not None and abs(plan[quotawall_schema.HOLDER_WAKE_AT] - target_epoch) < 45, f"第 {n + 1} 臂 wake_at 期望≈reset＋2 分、實得 {plan}")
             bound = (WAIT_LIMIT_MIN * 60 + SKEW_S if plan["mode"] == "single" else max(t_kw, idle) * 60) + 1
             done = kw.wait_end(start + bound + 75)
             end = clock.since()
@@ -141,9 +141,9 @@ rv_qw06.MIN_WALL_SECONDS = rv_qw06.DESIGNED_WAIT_SECONDS = 1320  # 末臂目標�
 # ═════════════════════════════════════════════════════════ E2E-QW-07
 def _ledger_full(sb, env, tr) -> int:
     """用產品寫帳函式把保溫帳預寫成 pings＝n*（human／work 標記＝當前）；回 n*。"""
-    code = ("from lib.sessionctl import keepwarm, kw_ledger\n"
+    code = ("from lib.sessionctl import keepwarm, keepwarm_ledger\n"
             f"tr={str(tr)!r}; n=keepwarm.n_star({CTX_TOKENS}, keepwarm.model_of(tr))\n"
-            f"assert kw_ledger.record_ping({sb.sid!r}, n, {CTX_TOKENS}, n, kw_ledger.human_mark(tr), work=kw_ledger.work_mark(tr))\nprint(n)\n")
+            f"assert keepwarm_ledger.record_ping({sb.sid!r}, n, {CTX_TOKENS}, n, keepwarm_ledger.human_mark(tr), work=keepwarm_ledger.work_mark(tr))\nprint(n)\n")
     r = subprocess.run([sys.executable, "-c", code], cwd=str(REPO / "tools"), env=env, capture_output=True, text=True,  # noqa: S603
                        encoding="utf-8", timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
@@ -184,7 +184,7 @@ def rv_qw07(ctx: CaseContext) -> None:
         k_c = max(0, math.ceil(((cclock.zero + reset_abs + SKEW_S - _anchor_of(ctr)) / 60.0 - 5) / 4))
         ctx.check(star >= k_c > 0, f"(c) 前提 n*≥首段 k 不成立（n*={star}、k={k_c}）")
 
-        d_wake = datetime.fromisoformat(armed.marker[qw_schema.MK_PRIMARY_WAKE_AT]).timestamp()
+        d_wake = datetime.fromisoformat(armed.marker[quotawall_schema.MK_PRIMARY_WAKE_AT]).timestamp()
         dclock = _Clock()
         dclock.fn = lambda _t: {"five_hour": (97.0, dclock.reset_in(d_wake - dclock.zero))}
         dstub_cm = t5(dsb, dclock.responder())
@@ -198,14 +198,14 @@ def rv_qw07(ctx: CaseContext) -> None:
             sb, tr, clock, env = boxes[tag]
             kws[tag] = _Kw(sb, env, tr.parent, clock, *run_args)
         plans = {t: wait_plan(kw) for t, kw in kws.items()}
-        ctx.evidence(f"plans={plans} n*(c)={star} k(c)={k_c} primary_wake_at(d)={armed.marker[qw_schema.MK_PRIMARY_WAKE_AT]}")
+        ctx.evidence(f"plans={plans} n*(c)={star} k(c)={k_c} primary_wake_at(d)={armed.marker[quotawall_schema.MK_PRIMARY_WAKE_AT]}")
         for tag in ("a", "b"):
             p, clock = plans[tag], boxes[tag][2]
-            ctx.check(p is not None and p["mode"] == "single" and abs(p[qw_schema.HOLDER_WAKE_AT] - (clock.zero + reset_abs + SKEW_S)) < 45,
+            ctx.check(p is not None and p["mode"] == "single" and abs(p[quotawall_schema.HOLDER_WAKE_AT] - (clock.zero + reset_abs + SKEW_S)) < 45,
                       f"({tag}) 期望 single、wake_at≈reset＋2 分、實得 {p}")
         ctx.check(plans["c"] is not None and plans["c"]["mode"] == "chain" and plans["c"]["k"] == k_c, f"(c) 期望 chain k={k_c}、實得 {plans['c']}")
         ctx.check(plans["d"] is not None and plans["d"]["mode"] == "single" and plans["d"]["source"] == "park"
-                  and abs(plans["d"][qw_schema.HOLDER_WAKE_AT] - d_wake) < 2, f"(d) 期望 single／park／wake_at＝primary_wake_at、實得 {plans['d']}")
+                  and abs(plans["d"][quotawall_schema.HOLDER_WAKE_AT] - d_wake) < 2, f"(d) 期望 single／park／wake_at＝primary_wake_at、實得 {plans['d']}")
 
         # (d) 主控在 park 目標時刻被叫醒後就要寫出記錄：park job 在目標＋10 分到點，比 (c) 的末跳早，不能等 (c) 跑完才寫
         def d_turn() -> None:
@@ -284,7 +284,7 @@ def rv_qw08(ctx: CaseContext) -> None:
         env = t5_sandbox_env(sb, stub, **LOW_MIN_CTX)
         kw = _Kw(sb, env, tr.parent, clock, "--poll-sec", "60")
         plan = wait_plan(kw)
-        ctx.check(plan is not None and plan["mode"] == "single" and abs(plan[qw_schema.HOLDER_WAKE_AT] - (clock.zero + target)) < 45,
+        ctx.check(plan is not None and plan["mode"] == "single" and abs(plan[quotawall_schema.HOLDER_WAKE_AT] - (clock.zero + target)) < 45,
                   f"期望 single、wake_at≈零點＋{target:.0f} 秒、實得 {plan}")
         while clock.since() < target - 150:  # 早於 TCS「目標前 1 分」：凍結窗須跨過不只一個 60 秒輪詢，否則累計睡眠秒數當時鐘的錯法照樣 ≤65 秒結束
             time.sleep(1)

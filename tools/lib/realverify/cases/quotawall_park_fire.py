@@ -19,7 +19,7 @@ from lib.proc_tree import popen_into
 from ..driver import find_claude
 from ..sandbox import kill_tree, projects_dir, slug_of
 from . import CaseContext, case
-from .autoswitch_hand import qw_schema
+from .autoswitch_hand import quotawall_schema
 from .prd_px_lib import ev, t5, t5_sandbox_env
 from .quotawall_keepwarm import _Clock, _fresh_cache, _Kw, _last_verdict
 from .quotawall_notify_sink import SINK_PATCH, argv_problems
@@ -112,9 +112,9 @@ def rv_qw12(ctx: CaseContext) -> None:
             sb, exe = new_box(ctx, mode=mode, sleep=5)
             armed = _arm(ctx, sb, exe, lead_min=3, ctx_tokens=ctx_tokens, age_s=1800, lease=45, why=f"rv qw12 {tag} yield check")
             fin = sessionctl(sb, "handoff", "--finalize", str(armed.pkg))
-            ctx.evidence(f"({tag}) finalize rc={fin.returncode} fire_at={iso_at(armed.fire_at)} primary={armed.marker[qw_schema.MK_PRIMARY_WAKE_AT]}")
+            ctx.evidence(f"({tag}) finalize rc={fin.returncode} fire_at={iso_at(armed.fire_at)} primary={armed.marker[quotawall_schema.MK_PRIMARY_WAKE_AT]}")
             clock = _Clock()
-            wake = _epoch(armed.marker[qw_schema.MK_PRIMARY_WAKE_AT])
+            wake = _epoch(armed.marker[quotawall_schema.MK_PRIMARY_WAKE_AT])
             state = {"reset": wake - 120.0, "pct": 90.0}
             clock.fn = lambda _t, s=state, c=clock: {"five_hour": (s["pct"], c.reset_in(s["reset"] - c.zero))}
             if tag == "a":  # 到目標時回 100％＋reset 延後 ⇒ keepwarm defer（wake_at 更新到新 reset＋2 分）
@@ -137,7 +137,7 @@ def rv_qw12(ctx: CaseContext) -> None:
 
         # (a)：目標時刻那次讀數要現取——快取 TTL 內的舊讀數（90%）會讓主載具照原目標 resume、不 defer
         asb, aarm = boxes["a"][0], boxes["a"][1]
-        time.sleep(max(0.0, _epoch(aarm.marker[qw_schema.MK_PRIMARY_WAKE_AT]) - 20 - time.time()))
+        time.sleep(max(0.0, _epoch(aarm.marker[quotawall_schema.MK_PRIMARY_WAKE_AT]) - 20 - time.time()))
         _fresh_cache(asb)
         fire_max = max(b[1].fire_at for b in boxes.values())
         kws["b"].wait_end(kws["b"].clock.since() + 420)
@@ -162,7 +162,7 @@ def rv_qw12(ctx: CaseContext) -> None:
         ctx.check(bool(yields), f"(a) 沒有 park_yield_primary；痕跡={[e.get('event') for e in events(asb)]}")
         mk = marker_of(asb)
         holder = json.loads((asb.root / "traces" / "keepwarm" / f"{asb.sid}.holder").read_text(encoding="utf-8"))
-        new_wake = qw_schema.holder_wake(holder).wake_at
+        new_wake = quotawall_schema.holder_wake(holder).wake_at
         label = mk["jobs"][0]["label"]
         task = get_task(label)
         next_run = _epoch(task["next_run_time"]) if task and task["next_run_time"] else None
@@ -181,7 +181,7 @@ def rv_qw12(ctx: CaseContext) -> None:
         # (c) 卡死 ⇒ 觀察 180 秒後 RESUME
         csb = boxes["c"][0]
         done_c = _until(lambda: _rows(csb, "park_resumed", "park_spawned", "park_chain_failed"), 420)
-        start_c, spawn_c, route_c = _rows(csb, "park_job_start"), _rows(csb, qw_schema.EV_SPAWNING), _rows(csb, "park_route")
+        start_c, spawn_c, route_c = _rows(csb, "park_job_start"), _rows(csb, quotawall_schema.EV_SPAWNING), _rows(csb, "park_route")
         cc = calls(csb)
         ctx.evidence(f"(c) job_start={start_c} route={route_c} spawning={spawn_c} attempts={_rows(csb, 'park_attempt')} calls={cc} done={done_c}")
         if not (done_c and spawn_c and cc and start_c):
@@ -411,7 +411,7 @@ def rv_qw15(ctx: CaseContext) -> None:
         on_sb = boxes["on"][0]
         path = on_sb.home / "traces" / "park" / f"{on_sb.sid}.json"
         mk = json.loads(path.read_text(encoding="utf-8"))
-        mk[qw_schema.MK_DESKTOP_NOTIFY] = "1"  # 案例自有的標記操作（記入證據）
+        mk[quotawall_schema.MK_DESKTOP_NOTIFY] = "1"  # 案例自有的標記操作（記入證據）
         path.write_text(json.dumps(mk, ensure_ascii=False), encoding="utf-8", newline="\n")
         ctx.evidence("(on) 登記後把標記 desktop_notify 改寫為 '1'")
         fire_max = max(b[3] for b in boxes.values())

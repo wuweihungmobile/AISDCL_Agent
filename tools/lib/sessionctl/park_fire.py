@@ -19,7 +19,7 @@ from . import (
     park_chain,
     park_diag,
     park_yield,
-    qw_schema,
+    quotawall_schema,
     seal,
     switch,
 )
@@ -127,7 +127,7 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
         if res == "refused":  # 重排前 L1 拒絕＝終局 refused，不進失敗鏈
             return finish(0, "refused", "sideeffect_refused", reason="rearm_refused")
         # failed：排不出重排 ⇒ 不能把備援丟掉，往下走（舊窗晚醒時 keepwarm 的交棒重判兜住）
-    stuck = verdict["stuck"] and qw_schema.marker_primary(marker).close_stuck_window
+    stuck = verdict["stuck"] and quotawall_schema.marker_primary(marker).close_stuck_window
     route, why, held = park_cli._fire_route(transcript, env, now)
     switch.trace("park_route", sid=sid, job=label, route=route, why=why, ctx=held,
                  **park_diag.fields(transcript, held))  # AS-3d：量不到時加記三欄，選路不變

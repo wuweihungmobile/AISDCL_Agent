@@ -294,8 +294,8 @@ class StopVerdictTest(_Fence):
         # WP-QV（QVD C2／C7）：閒置側先看**判決**；判決 PARK（stage 非 close）才落到 park 判準。
         snap = SimpleNamespace(plan=SimpleNamespace(stage="free"),
                                ruling=SimpleNamespace(action="PARK"))
-        with (mock.patch("lib.sessionctl.qw_wall.default_read", return_value=None),
-              mock.patch("lib.sessionctl.qw_verdict.snapshot", return_value=snap),
+        with (mock.patch("lib.sessionctl.quotawall_wall.default_read", return_value=None),
+              mock.patch("lib.sessionctl.quotawall_verdict.snapshot", return_value=snap),
               mock.patch.object(park, "stop_verdict", return_value="PARK-REASON") as fake):
             self.assertEqual(converge.stop_verdict({"session_id": SID}, {}), "PARK-REASON")
             fake.assert_called_once()
@@ -357,7 +357,7 @@ class StopVerdictTest(_Fence):
     def test_at_pk_18b_unmeasured_is_traced(self) -> None:
         """park.py：量不到不推回，但落 `park_verdict_unmeasured`（失效可偵測，不靜默）。"""
         self.assertEqual(self.verdict(read_quota=lambda _n: _state(axes=())), "")
-        # 判決的計畫輸入（qw_plan）另落 `quotawall_unmeasured`；本格只鎖 park 自己的那一列。
+        # 判決的計畫輸入（quotawall_plan）另落 `quotawall_unmeasured`；本格只鎖 park 自己的那一列。
         self.assertIn("park_verdict_unmeasured", [t["event"] for t in self.traces()])
 
     def test_at_pk_30_non_credentials_are_pushed_back(self) -> None:

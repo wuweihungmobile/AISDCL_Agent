@@ -103,10 +103,10 @@ import transcript_activity  # noqa: E402  # DEF-200-560／562：session 存活�
 import unattended_authz  # noqa: E402  # DEF-200-575：無人回合時間邊界（牆鐘／harness 背景等待上限）的家（tools/lib）
 
 import _stdio_utf8  # noqa: E402,F401  # Windows 非 UTF-8 終端印中文／emoji 防崩潰
-from lib.sessionctl import (  # noqa: E402,F401  # 選路/模型/park/QW/判決（modelmix／qw_cli 經 ruling_io.pace_block 的 deps 取用）
+from lib.sessionctl import (  # noqa: E402,F401  # 選路/模型/park/QW/判決（modelmix／quotawall_cli 經 ruling_io.pace_block 的 deps 取用）
     modelmix,
     parkearly,
-    qw_cli,
+    quotawall_cli,
     ruling_io,
     sentinel_early,
     sentinel_relay,

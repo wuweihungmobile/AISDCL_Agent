@@ -27,7 +27,7 @@ from typing import Any, NamedTuple
 import endurance_env
 import sandbox_scope
 
-from . import handoff, park, qw_schema, switch
+from . import handoff, park, quotawall_schema, switch
 
 EV_ATTEMPT = "park_attempt"
 TRACE_NAME = "autosdd_session_switch.jsonl"
@@ -72,7 +72,7 @@ def _pkg_of(rec: dict):
 def next_attempt(pkg) -> int:
     """同一個交接包已用過的 attempt 最大值＋1（job 與哨兵接手共用同一本帳，序號不重複，
     否則舊失敗列會把新意圖誤判成已失敗）。"""
-    used = [r.get(qw_schema.SPAWN_ATTEMPT_KEY) for r in trace_rows(qw_schema.EV_SPAWNING)
+    used = [r.get(quotawall_schema.SPAWN_ATTEMPT_KEY) for r in trace_rows(quotawall_schema.EV_SPAWNING)  # noqa: E501
             if str(_pkg_of(r)) == str(pkg)]
     return 1 + max((n for n in used if type(n) is int), default=0)
 
@@ -80,22 +80,22 @@ def next_attempt(pkg) -> int:
 def write_intent(sid: str, pkg, attempt: int, route: str, fork: bool) -> None:
     """spawn 呼叫**之前**寫（先於任何呼叫，才沒有「窗已開、痕跡還沒落」的競態窗）。"""
     owner = "handoff" if (route == park.FIRE_FRESH or fork) else "pkg"
-    switch.trace(qw_schema.EV_SPAWNING, sid=sid, route=route, fork=fork,
-                 **{owner: str(pkg), qw_schema.SPAWN_ATTEMPT_KEY: attempt})
+    switch.trace(quotawall_schema.EV_SPAWNING, sid=sid, route=route, fork=fork,
+                 **{owner: str(pkg), quotawall_schema.SPAWN_ATTEMPT_KEY: attempt})
 
 
 def write_failed(sid: str, pkg, attempt: int, route: str, fork: bool, rc) -> None:
-    """同 attempt 的失敗列（`qw_schema.is_failure_row` 認）。"""
+    """同 attempt 的失敗列（`quotawall_schema.is_failure_row` 認）。"""
     owner = "handoff" if (route == park.FIRE_FRESH or fork) else "pkg"
-    switch.trace(qw_schema.EV_SPAWNING, sid=sid, route=route, fork=fork, ok=False, rc=rc,
-                 **{owner: str(pkg), qw_schema.SPAWN_ATTEMPT_KEY: attempt})
+    switch.trace(quotawall_schema.EV_SPAWNING, sid=sid, route=route, fork=fork, ok=False, rc=rc,
+                 **{owner: str(pkg), quotawall_schema.SPAWN_ATTEMPT_KEY: attempt})
 
 
 def _record(sid: str, attempts: list, attempt: int, route: str, attempted: bool, rc, reason: str,
             fork: bool) -> None:
     row = {"route": route, "attempted": attempted, "rc": rc, "reason": reason, "fork": fork}
     attempts.append(row)
-    switch.trace(EV_ATTEMPT, sid=sid, **{qw_schema.SPAWN_ATTEMPT_KEY: attempt}, **row)
+    switch.trace(EV_ATTEMPT, sid=sid, **{quotawall_schema.SPAWN_ATTEMPT_KEY: attempt}, **row)
 
 
 def _preflight(S: dict, pkg) -> list[str]:

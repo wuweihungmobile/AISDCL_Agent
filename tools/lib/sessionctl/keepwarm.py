@@ -25,8 +25,10 @@ from pathlib import Path
 
 import endurance_env
 
-from . import costmodel, kw_ledger, procstop, roster, seal, switch
-from .kw_ledger import SCHEMA as SCHEMA  # 再匯出：保溫帳 schema 對外仍以 `keepwarm.SCHEMA` 取用
+from . import costmodel, keepwarm_ledger, procstop, roster, seal, switch
+from .keepwarm_ledger import (
+    SCHEMA as SCHEMA,  # 再匯出：保溫帳 schema 對外仍以 `keepwarm.SCHEMA` 取用
+)
 
 EV_VERDICT = "keepwarm_verdict"
 EV_STOP_BLOCK = "keepwarm_stop_block"
@@ -131,11 +133,11 @@ def deadline(transcript, t_kw_min: float) -> float | None:
 
 
 # ───────────────────────────────────────────────────────────── 保溫帳
-# 帳的讀寫與歸零標記住 kw_ledger.py（LOC 分級抽出）；此處重新匯出，呼叫端與測試不變。
-ledger_path, human_mark, work_mark = (kw_ledger.ledger_path, kw_ledger.human_mark,
-                                      kw_ledger.work_mark)
-read_ledger, load_ledger, record_ping = (kw_ledger.read_ledger, kw_ledger.load_ledger,
-                                         kw_ledger.record_ping)
+# 帳的讀寫與歸零標記住 keepwarm_ledger.py（LOC 分級抽出）；此處重新匯出，呼叫端與測試不變。
+ledger_path, human_mark, work_mark = (keepwarm_ledger.ledger_path, keepwarm_ledger.human_mark,
+                                      keepwarm_ledger.work_mark)
+read_ledger, load_ledger, record_ping = (keepwarm_ledger.read_ledger, keepwarm_ledger.load_ledger,
+                                         keepwarm_ledger.record_ping)
 
 
 # ───────────────────────────────────────────────────────────── 不掛的情形
@@ -144,7 +146,7 @@ def skip_reason(sid: str, env, *, ctx, now: datetime | None = None) -> str:
     no_usage → small_ctx`：無人窗口（print 模式背景上限會殺掉它）、模式非 auto、
     `AUTOSDD_KEEPWARM_OFF`、已交棒、量不到上下文、上下文太小。R218 Q2 起**沒有 `park`**：park 只是
     備援，主載具照掛（REQ-QW-20）；有 `wake_target` 時只有前四項會讓指令不掛，`no_usage`／
-    `small_ctx` 只讓它不付費 ping、仍單跳到目標（`kw_run`）。`now` 保留供呼叫端相容。"""
+    `small_ctx` 只讓它不付費 ping、仍單跳到目標（`keepwarm_run`）。`now` 保留供呼叫端相容。"""
     if env.get("AUTOSDD_UNATTENDED"):
         return "unattended"
     if switch.switch_mode(env) != "auto":
@@ -231,7 +233,7 @@ def _wait_reset_push(sid: str, transcript: Path, running: list, ruling_fn) -> st
         return None
     if getattr(r, "action", None) != "WAIT_RESET":
         return None
-    # 保溫持有者＝watch 或 keepwarm（REQ-WP-31 同 sid 只准一個；與 `kw_run` 同判準）：
+    # 保溫持有者＝watch 或 keepwarm（REQ-WP-31 同 sid 只准一個；與 `keepwarm_run` 同判準）：
     # 任一在跑即已有叫醒載具，再推回只會得 `skip reason=holder_running`（OI-20261207-011）。
     if any(t.get("type") == "shell" and roster.is_supervision_shell(t) for t in running):
         return ""
@@ -242,12 +244,12 @@ def _wait_reset_push(sid: str, transcript: Path, running: list, ruling_fn) -> st
 
 # ───────────────────────────────────────────────────────────── 指令本體（D7／D8）
 def run(sid: str, transcript, **kw) -> int:
-    """阻塞到叫醒時刻才結束；本體住 `kw_run.py`（LOC 分級抽出）。簽名見 `kw_run.run`：`t_kw_min`／
-    `env`／`now_fn`／`sleep_fn`／`poll_sec`／`out`／`pid`／`idle_min`／`heartbeat_min`／
+    """阻塞到叫醒時刻才結束；本體住 `keepwarm_run.py`（LOC 分級抽出）。簽名見 `keepwarm_run.run`：
+    `t_kw_min`／`env`／`now_fn`／`sleep_fn`／`poll_sec`／`out`／`pid`／`idle_min`／`heartbeat_min`／
     `read_quota`／`refresh`／`platform_name`。"""
-    from . import kw_run  # noqa: PLC0415 — kw_run 反向 import 本檔，頂層會成環
+    from . import keepwarm_run  # noqa: PLC0415 — keepwarm_run 反向 import 本檔，頂層會成環
 
-    return kw_run.run(sid, transcript, **kw)
+    return keepwarm_run.run(sid, transcript, **kw)
 
 
 class WakeBudget:
@@ -275,14 +277,14 @@ class WakeBudget:
         """記一次叫醒（帳上 pings 設為 `pings+1`）；寫不進去／找不到逐字稿 ⇒ `False`。`plan`／`now`
         （叫醒當下補量後的 `Plan` 與時刻，watch 傳入）供 S-25 記相鄰兩次 ping 的實測 Δ。"""
         from . import (
-            kw_wake,  # noqa: PLC0415 — kw_wake 不 import 本檔，但保持與 run 同一種 lazy 形態
+            keepwarm_wake,  # noqa: PLC0415 — keepwarm_wake 不 import 本檔，但保持與 run 同一種 lazy 形態
         )
 
         transcript = find_transcript(self.sid, self.projects_dir)
         if transcript is None:
             return False
         row = load_ledger(self.sid, transcript)
-        last, costs, last_reset = kw_wake.ping_cost(
+        last, costs, last_reset = keepwarm_wake.ping_cost(
             self.sid, row, plan, time.time() if now is None else now, transcript=transcript)
         return record_ping(self.sid, pings + 1, ctx, star, human_mark(transcript),
                            work=work_mark(transcript), last=last, costs=costs,

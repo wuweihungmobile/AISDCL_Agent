@@ -1398,7 +1398,7 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "非呼叫：`WATCH_CMD = \"python tools/sessionctl.py watch\"` 是組進出聲訊息、給主控"
         "照抄的指令前綴，本行程只輸出文字、不 spawn；與同表 `park.py` 同型"
     ),
-    "tools/lib/sessionctl/qw_verdict.py": (
+    "tools/lib/sessionctl/quotawall_verdict.py": (
         "非呼叫：`python tools/sessionctl.py keepwarm／handoff／park` 是組進 watch 額度閂鎖處置表、"
         "給主控照抄的指令字樣（R218 QuotaWall 判決文案），本行程只輸出文字、不 spawn；"
         "與同表 `keepwarm.py`／`park.py`／`seal.py` 同型"

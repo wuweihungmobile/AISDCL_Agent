@@ -65,7 +65,7 @@ class _Fence(unittest.TestCase):
         # QuotaWall Q4：Stop／PreToolUse 現在先問 `quotawall.plan`（讀真實額度、真行程表）；本檔只測
         # 收斂閘，把額度讀數圍成「量不到」＝stage none（額度牆判準另在
         # test_sessionctl_quotawall_q4）
-        quota = mock.patch("lib.sessionctl.qw_wall.default_read", return_value=None)
+        quota = mock.patch("lib.sessionctl.quotawall_wall.default_read", return_value=None)
         quota.start()
         self.addCleanup(quota.stop)
 
@@ -350,7 +350,8 @@ class StopVerdictTest(_Fence):
         parked = "額度停工守衛（Stop）：PARK-REASON"
         # WP-QV（QVD C2／C7）：閒置側先看判決；判決 PARK 才落到 park 判準（不讀真額度）
         snap = mock.Mock(plan=mock.Mock(stage="free"), ruling=mock.Mock(action="PARK"))
-        self.enterContext(mock.patch("lib.sessionctl.qw_verdict.snapshot", return_value=snap))
+        self.enterContext(mock.patch("lib.sessionctl.quotawall_verdict.snapshot",
+            return_value=snap))
         with mock.patch("lib.sessionctl.park.stop_verdict", return_value=parked):
             both = converge.stop_verdict(self.stop(), self.env)
         self.assertIn("封存閘（Stop）", both)

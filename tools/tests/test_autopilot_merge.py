@@ -420,7 +420,8 @@ class MergeSafetyFixTest(unittest.TestCase):
         self.assertEqual((suite.calls, w.head()), ([], head))
 
     def test_checkout_failure_is_carrier_leak(self) -> None:
-        """D6：clone 內 `checkout -b autopilot-full-run` 失敗 ⇒ carrier_leak（checkout_failed），不續行。"""
+        """D6：clone 內 `checkout -b autopilot-full-run` 失敗 ⇒ carrier_leak（checkout_failed），
+        不續行。"""
         w = World(self)
         w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
         res, suite = w.run(git_runner=_failing_runner("checkout"))
@@ -638,7 +639,8 @@ class CarrierTest(unittest.TestCase):
         return w
 
     def test_scope_stdin_includes_the_repin_commit(self) -> None:
-        """AC-MG-03i（DEF-200-684）：repin 提交在 autopilot-tip-sync 上，範圍 stdin 的 local 必須是重釘後的 tip，
+        """AC-MG-03i（DEF-200-684）：repin 提交在 autopilot-tip-sync 上，範圍 stdin 的 local
+        必須是重釘後的 tip，
         repin 動到的檔才在 pre-push 的差集內（舊碼用重釘前 tip ⇒ 消費檔 leg 靜默漏跑）。
         （MU-MG-20：範圍 stdin 還原成 split_ledger 回傳的 new_tip）"""
         w = self._world_with_origin()

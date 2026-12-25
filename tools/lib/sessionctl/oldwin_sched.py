@@ -17,7 +17,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import handoff, oldwin, procstop, se_gate
+from . import handoff, oldwin, procstop, side_effect_gate
 
 DEFAULT_PREFIX = "AutoSDD_OldWinClose_"
 _REPO = Path(__file__).resolve().parents[3]
@@ -79,8 +79,8 @@ def _index(write: dict | None = None) -> dict:
 
 def job_argv(label: str, old_sid: str, new_sid: str, pkg, env, extra=()) -> list[str]:
     """重試工作的 argv：排程不帶環境變數 ⇒ trace_dir 與 quiet 分鐘數隨 argv 帶過去（沙盒才不會
-    讀到真機的痕跡目錄）。`extra`＝`se_gate.register` 判決的 `--job-env`（居所與行為開關的允許表
-    轉送；舊 `--trace-dir` 相容保留一版）。"""
+    讀到真機的痕跡目錄）。`extra`＝`side_effect_gate.register` 判決的 `--job-env`（居所與行為開關的
+    允許表轉送；舊 `--trace-dir` 相容保留一版）。"""
     import endurance_env  # noqa: PLC0415
     import win_spawn  # noqa: PLC0415
 
@@ -100,7 +100,7 @@ def schedule_retry(old_sid: str, new_sid: str, pkg, when: float, *, env=None,
 
     env, now = os.environ if env is None else env, handoff._aware(now)
     fire = erj.fire_time(datetime.fromtimestamp(when).astimezone(), 0, now)
-    reg = se_gate.register("oldwin_sched.schedule_retry", repo=_REPO, pkg=pkg, fire=fire, env=env,
+    reg = side_effect_gate.register("oldwin_sched.schedule_retry", repo=_REPO, pkg=pkg, fire=fire, env=env,  # noqa: E501
                            sid=old_sid)
     if reg.rc:
         return reg.rc, ""  # L1 拒絕：不刪既有工作、不登記

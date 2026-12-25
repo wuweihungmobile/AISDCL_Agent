@@ -147,7 +147,8 @@ class SandboxDisablesConnectorsTest(unittest.TestCase):
 
     def _env(self):
         from lib.realverify import sandbox
-        return sandbox.Sandbox(root=Path(tempfile.gettempdir()) / "AutoSDD_RealVerify_sbx_unit0685").env()
+        return sandbox.Sandbox(root=Path(tempfile.gettempdir(
+            )) / "AutoSDD_RealVerify_sbx_unit0685").env()
 
     def test_env_carries_the_switch(self):
         self.assertEqual(self._env()["ENABLE_CLAUDEAI_MCP_SERVERS"], "false")

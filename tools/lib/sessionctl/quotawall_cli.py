@@ -15,15 +15,15 @@ import sys
 from collections.abc import Mapping
 from datetime import datetime
 
-from . import keepwarm, park, park_status, qw_plan, qw_schema, roster
+from . import keepwarm, park, park_status, quotawall_plan, quotawall_schema, roster
 
 USAGE_RC = 2
 
 
-def _target_line(sid: str, transcript, env, now: datetime, plan: qw_plan.Plan,
+def _target_line(sid: str, transcript, env, now: datetime, plan: quotawall_plan.Plan,
                  ruling=None) -> str:
-    when, source, _ref = qw_plan.wake_target(sid, transcript, env, now, plan_=plan, ruling=ruling)
-    return (f"QUOTAWALL_TARGET={'none' if when is None else qw_schema.iso(when)} "
+    when, source, _ref = quotawall_plan.wake_target(sid, transcript, env, now, plan_=plan, ruling=ruling)  # noqa: E501
+    return (f"QUOTAWALL_TARGET={'none' if when is None else quotawall_schema.iso(when)} "
             f"source={source}")
 
 
@@ -42,13 +42,13 @@ def cli(argv: list[str], env: Mapping | None = None, *, now: datetime | None = N
         return USAGE_RC
     now = now or datetime.now().astimezone()
     transcript = keepwarm.find_transcript(sid, args.projects_dir)
-    plan = qw_plan.plan(sid, transcript, env, now, **seams)
+    plan = quotawall_plan.plan(sid, transcript, env, now, **seams)
     from . import ruling_io  # noqa: PLC0415 — QVD C17：首行＝判決行，計畫細節降為診斷段
 
     ruling = ruling_io.current(sid, transcript, env, now, read_quota=seams.get("read_quota"),
                                plan=plan).ruling
     print(ruling.line(), file=out)
-    for line in qw_plan.plan_lines(plan):
+    for line in quotawall_plan.plan_lines(plan):
         print(line, file=out)
     print(_target_line(sid, transcript, env, now, plan, ruling), file=out)
     return 0
@@ -62,9 +62,9 @@ def pace_line(sid: str | None, transcript, env: Mapping | None = None, *,
     if not sid:
         return ""
     try:
-        plan = qw_plan.plan(sid, transcript, os.environ if env is None else env,
+        plan = quotawall_plan.plan(sid, transcript, os.environ if env is None else env,
                             now or datetime.now().astimezone(), **seams)
-        return "" if plan.stage == qw_plan.NONE else qw_plan.plan_lines(plan)[-1] + "\n"
+        return "" if plan.stage == quotawall_plan.NONE else quotawall_plan.plan_lines(plan)[-1] + "\n"  # noqa: E501
     except Exception:  # noqa: BLE001 — 唯讀診斷行，量不到不得拖垮 --pace
         return ""
 

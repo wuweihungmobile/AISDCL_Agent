@@ -4,7 +4,7 @@ WHY：排程器全機共用，全套的洩漏圍籬只看「期間新增的 `Aut
 案例正在跑時，它的沙盒排程會被算到本次全套頭上（2026-12-23 02:25 合入全套因此判死）。
 放行要三件同時成立：工作（名稱或定義）指到某份租約帳登記的東西、該帳的持有行程活著且建立
 時間相符、持有者不在本行程樹裡。持有者已死的殘留、自己行程樹種的、查無租約的，照舊判死。
-只讀租約帳，不匯入 realverify 套件（同 `sessionctl/rv_orphans.py`）。
+只讀租約帳，不匯入 realverify 套件（同 `sessionctl/realverify_orphans.py`）。
 """
 from __future__ import annotations
 

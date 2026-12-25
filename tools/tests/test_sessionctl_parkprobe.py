@@ -50,7 +50,7 @@ from lib.sessionctl import (  # noqa: E402
     park_yield,
     parkearly,
     parkprobe,
-    qw_schema,
+    quotawall_schema,
 )
 
 FIRE_AT = NOW + timedelta(hours=3)  # 剩餘等待 3 小時，遠大於 EARLY_MIN_WAIT_MIN
@@ -62,7 +62,7 @@ def _early_marker(pkg=None, **over) -> dict:
     marker = dict(_marker("H"), pkg=str(pkg) if pkg else None, parked_pct=100.0,
                   parked_account="acct-A", fire_at=FIRE_AT.isoformat(),
                   valid_until=(FIRE_AT + timedelta(seconds=park.YIELD_GRACE_SECONDS)).isoformat(),
-                  **qw_schema.marker_extra(FIRE_AT.timestamp(), "at", FIRE_AT.timestamp(),
+                  **quotawall_schema.marker_extra(FIRE_AT.timestamp(), "at", FIRE_AT.timestamp(),
                                            False, None))
     marker["jobs"][0].update(label=LABEL, fire_at=FIRE_AT.isoformat())
     marker.update(over)
@@ -248,7 +248,7 @@ class ImportDirectionAndScanTest(unittest.TestCase):
 
     def test_at_ctl_58_baseline_constants_do_not_live_in_qw_schema(self) -> None:
         for name in ("parked_pct", "parked_account"):
-            self.assertEqual([ln for ln in self.lines("qw_schema.py") if name in ln], [])
+            self.assertEqual([ln for ln in self.lines("quotawall_schema.py") if name in ln], [])
         self.assertTrue(any("parked_pct" in ln for ln in self.lines("parkprobe.py")))
 
     def test_at_ctl_65_69_the_only_quota_read_is_park_pace_state(self) -> None:
@@ -376,7 +376,7 @@ class TickFiresThroughTheQ3PathTest(_EarlyFence, unittest.TestCase):
         self.assertFalse(park.fire_route(small, False)[1].startswith("account_changed"))
 
     def test_at_ctl_61_early_disables_only_the_reschedule_branch(self) -> None:
-        row = {"pid": 4242, "sid": SID, **qw_schema.holder_extra(
+        row = {"pid": 4242, "sid": SID, **quotawall_schema.holder_extra(
             (NOW + timedelta(minutes=5)).timestamp(), "chain", "reset")}
         S = {"holder": lambda _s: row, "holder_live": lambda _r: True}
         env = {parkprobe.EARLY_ENV: "1"}
@@ -401,10 +401,10 @@ class TickFiresThroughTheQ3PathTest(_EarlyFence, unittest.TestCase):
 
     def test_at_ctl_64_a_live_reset_primary_handles_it_but_an_at_primary_does_not(self) -> None:
         row = {"pid": 4242, "sid": SID,
-               **qw_schema.holder_extra(NOW.timestamp() - 600, "chain", "reset")}
+               **quotawall_schema.holder_extra(NOW.timestamp() - 600, "chain", "reset")}
         with mock.patch.object(parkearly.holder, "read", return_value=row), \
                 mock.patch.object(parkearly.holder, "is_live", return_value=True):
-            park.write_marker(dict(self.marker, **{qw_schema.MK_PRIMARY_SOURCE: "reset"}))
+            park.write_marker(dict(self.marker, **{quotawall_schema.MK_PRIMARY_SOURCE: "reset"}))
             self.assertIsNone(self.tick(), "reset 型主載具活著 ⇒ 由 early_reset 處理，不重判")
             self.assertEqual(self.recovered_events(), [])
         with mock.patch.object(parkearly.holder, "read", return_value=row), \

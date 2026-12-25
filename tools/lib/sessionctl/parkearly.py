@@ -25,7 +25,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from . import handoff, holder, park, parkprobe, qw_schema, seal, switch
+from . import handoff, holder, park, parkprobe, quotawall_schema, seal, switch
 
 EV_ERROR = "park_early_error"
 CHILD_TIMEOUT_SECONDS = 600  # 讓路觀察 180 s ＋兩條路的 spawn 等待；短於哨兵 15 分鐘巡邏
@@ -47,7 +47,7 @@ def _precheck(marker: dict, env, now: datetime, S: dict) -> str:
         return "mode"
     if not park.yields(marker, now):  # armed ∧ route H ∧ 在 valid_until 內
         return "not_armed"
-    fire = qw_schema.parse_epoch(marker.get("fire_at"))
+    fire = quotawall_schema.parse_epoch(marker.get("fire_at"))
     if fire is None or fire - now.timestamp() < parkprobe.EARLY_MIN_WAIT_MIN * 60:
         return "wait_short"
     if not marker.get("pkg"):
@@ -83,7 +83,7 @@ def _other_session(marker: dict, env, now: datetime, S: dict) -> str:
 def _primary_handles(marker: dict, sid: str) -> bool:
     """QW S-19 的 `early_reset` 管「短窗 reset 型」主載具：標記 `primary_source=reset` 且主載具
     （keepwarm 持有者）還活著 ⇒ 由它處理，本分支不對同一事件再答一次（DES §8.3 步驟 4）。"""
-    if qw_schema.marker_primary(marker).source != "reset":
+    if quotawall_schema.marker_primary(marker).source != "reset":
         return False
     row = holder.read(sid)
     return row is not None and holder.is_live(row)
@@ -189,7 +189,7 @@ def fire_early(sid: str, marker: dict, verdict: dict, env, now: datetime, S: dic
             park.write_marker(restored if before is None else dict(restored, **{key: before}))
     status = (park.read_marker(sid) or marker)["status"]
     if status == "fired":
-        saved = (qw_schema.parse_epoch(marker["fire_at"]) - now.timestamp()) / 60
+        saved = (quotawall_schema.parse_epoch(marker["fire_at"]) - now.timestamp()) / 60
         switch.trace(parkprobe.EV_RECOVERED, sid=sid, saved_min=round(saved, 1),
                      account_changed=verdict["account_changed"], reading=verdict["cur"],
                      parked_pct=verdict["baseline"])

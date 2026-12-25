@@ -31,7 +31,7 @@ from lib.sessionctl import (  # noqa: E402
     handoff,
     midwork,
     park,
-    qw_schema,
+    quotawall_schema,
     seal,
     sealhandover,
     switchexec,
@@ -150,7 +150,7 @@ class SpawnScopeTest(_Box):
         seen: dict = {}
 
         def launcher(pkg):
-            seen["intent_first"] = bool(self.rows(qw_schema.EV_SPAWNING))
+            seen["intent_first"] = bool(self.rows(quotawall_schema.EV_SPAWNING))
             return 4242
         got = sealhandover.execute(self.payload(), self.env, launcher=launcher, **self.seams())
         self.assertEqual((got.kind, got.why), ("spawn", "launched"))
@@ -366,7 +366,7 @@ class ConvergeAndMidworkTest(_Box):
         with mock.patch.object(sealhandover, "stop_push", return_value="HAND"), \
                 mock.patch.object(converge.keepwarm, "stop_verdict", return_value="KEEP") as keep, \
                 mock.patch.object(converge.switchexec, "stop_push") as bound, \
-                mock.patch("lib.sessionctl.qw_wall.default_read", return_value=None):
+                mock.patch("lib.sessionctl.quotawall_wall.default_read", return_value=None):
             why = converge.stop_verdict(self.payload(), self.env)
         self.assertIn("HAND", why)
         self.assertNotIn("KEEP", why)
@@ -408,7 +408,7 @@ class Replay75c537aaTest(_Box):
         self.assertEqual((got.kind, got.origin, got.why), ("spawn", "stop", "launched"))
         self.assertEqual(self.launched, [self.pkg])
         self.assertEqual(self.exec_rows("spawned")[0]["origin"], "stop")
-        self.assertEqual(len(self.rows(qw_schema.EV_SPAWNING)), 1)
+        self.assertEqual(len(self.rows(quotawall_schema.EV_SPAWNING)), 1)
 
     def test_the_real_hook_process_under_notify_pushes_once_and_never_spawns(self) -> None:
         """真 hook 行程（hook 版本無關的事實）：notify 下不開窗——既不會誤開真視窗，也驗到

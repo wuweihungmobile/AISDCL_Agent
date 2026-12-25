@@ -82,12 +82,12 @@ class ParkDoneKickTest(_CliFence, unittest.TestCase):
 
         def kick(site, **_kw):
             sites.append(site)
-            raise RuntimeError("kick 掛了")  # 呼叫點必須自己吞：此處由 oi_kick 真實作負責
-        from lib.sessionctl import oi_kick  # noqa: PLC0415
+            raise RuntimeError("kick 掛了")  # 呼叫點必須自己吞：此處由 openitems_kick 真實作負責
+        from lib.sessionctl import openitems_kick  # noqa: PLC0415
 
         def guarded(site, **kw):
             sites.append(site)
-            return oi_kick.kick(site, runner=lambda _a: (_ for _ in ()).throw(OSError("x")),
+            return openitems_kick.kick(site, runner=lambda _a: (_ for _ in ()).throw(OSError("x")),
                                 env={}, err=io.StringIO())
         rc, _out, _err = self.run_cli("--done", "--why", "沒有剩餘工作了啦", kick=guarded)
         self.assertEqual((rc, sites), (0, ["park_done"]))

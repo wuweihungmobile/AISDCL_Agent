@@ -20,7 +20,7 @@ from lib.proc_tree import popen_into
 
 from ..driver import EnvMissing, find_claude
 from ..sandbox import REPO, Sandbox, projects_dir, real_autosdd, slug_of, write_excludes
-from .autoswitch_hand import qw_schema  # 套件邊界：經存量檔間接取用（同 quotawall_keepwarm）
+from .autoswitch_hand import quotawall_schema  # 套件邊界：經存量檔間接取用（同 quotawall_keepwarm）
 from .sessionctl_park import ps
 
 INCIDENT_SID = "4a45bc75-afdb-4e86-82de-be508230e99b"
@@ -69,10 +69,10 @@ def replay_copy(sb: Sandbox, upto: int, *, wall_reset: datetime | None = None, e
         hhmm = wall_reset.strftime("%I:%M%p").lstrip("0").lower()
         raw = raw.replace(WALL_CLOCK_TEXT, f"resets {hhmm} (Asia/Taipei)").replace(CUT_CLOCK_TEXT, f"continuing automatically at {hhmm}")
     recs = [json.loads(r) for r in raw.split("\n")[:upto] if r.strip()]
-    stamps = [qw_schema.parse_epoch(r.get("timestamp")) for r in recs if r.get("timestamp")]
+    stamps = [quotawall_schema.parse_epoch(r.get("timestamp")) for r in recs if r.get("timestamp")]
     shift = (time.time() - end_age_s) - max(s for s in stamps if s is not None)
     for rec in recs:
-        at = qw_schema.parse_epoch(rec.get("timestamp")) if rec.get("timestamp") else None
+        at = quotawall_schema.parse_epoch(rec.get("timestamp")) if rec.get("timestamp") else None
         if at is not None:
             rec["timestamp"] = iso_z(at + shift)
         if "sessionId" in rec:

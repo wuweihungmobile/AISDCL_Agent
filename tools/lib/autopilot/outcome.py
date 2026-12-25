@@ -1,6 +1,6 @@
 """`MERGE_VERDICT=`／`PUSH_VERDICT=` 末行組字與 `merge.jsonl` 痕跡（APD §3.2、§10）。
 
-v1.0 名 `verdict.py`，改名以免與 `quota_ruling`、`qw_verdict` 混淆（F-26）。
+v1.0 名 `verdict.py`，改名以免與 `quota_ruling`、`quotawall_verdict` 混淆（F-26）。
 """
 
 from __future__ import annotations

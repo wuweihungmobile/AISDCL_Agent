@@ -33,7 +33,7 @@ from lib.sessionctl import (  # noqa: E402
     control,
     controlfacts,
     holder,
-    qw_schema,
+    quotawall_schema,
     roster,
     rosterscope,
 )
@@ -358,12 +358,13 @@ class ControlFactsTest(_Fence):
         self.heartbeat(SID, keepwarm_in_min=40)
         wake = datetime.now(UTC) + timedelta(minutes=10)
         with mock.patch.object(holder, "acquire", wraps=holder.acquire):
-            self.assertTrue(holder.acquire(SID, os.getpid(), extra=qw_schema.holder_extra(
+            self.assertTrue(holder.acquire(SID, os.getpid(), extra=quotawall_schema.holder_extra(
                 wake.timestamp(), "chain", "reset")))
         state = controlfacts.control_state(self.payload(), SID, self.env_over)
         self.assertEqual(state.next_wake_carrier, "keepwarm")
-        self.assertEqual(qw_schema.parse_epoch(state.next_wake), qw_schema.parse_epoch(
-            qw_schema.iso(wake.timestamp())))
+        self.assertEqual(quotawall_schema.parse_epoch(state.next_wake),
+            quotawall_schema.parse_epoch(
+            quotawall_schema.iso(wake.timestamp())))
 
     def test_everything_missing_is_conservative_not_guessed(self) -> None:
         state = controlfacts.control_state({}, "no-such-session", self.env_over)

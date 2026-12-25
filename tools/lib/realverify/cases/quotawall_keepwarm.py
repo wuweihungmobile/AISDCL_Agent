@@ -24,7 +24,7 @@ from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox, projects_dir, real_autosdd, slug_of
 from . import CaseContext, case
 from .autoswitch_hand import (
-    qw_schema,  # REQ-QW-63 欄名常數；經存量檔間接取用（套件邊界鎖，同 983e8560）
+    quotawall_schema,  # REQ-QW-63 欄名常數；經存量檔間接取用（套件邊界鎖，同 983e8560）
 )
 from .prd_px_lib import ORG_HEADERS, ev, t5, t5_sandbox_env, usage_payload
 from .quotawall_plan import LOW_MIN_CTX, PLAN_RE, SESSIONCTL, parse_plan, run_cli
@@ -193,7 +193,7 @@ def rv_qw33(ctx: CaseContext) -> None:
         bad.append(f"R2（區間內有在飛代理）的 Δ 痕跡期望 clean=false、實得 {costs[:1]}")
     if clean_flags != [False, False, True, True, True, True]:
         bad.append(f"各筆 Δ 的 clean 旗標期望 [F,F,T,T,T,T]（R2 在飛、R3 上端點在飛、R4～R7 乾淨）、實得 {clean_flags}")
-    costs6 = qw_schema.ping_costs(led6) if led6 else []
+    costs6 = quotawall_schema.ping_costs(led6) if led6 else []
     if len(costs6) != 3:
         bad.append(f"R6 後帳上乾淨樣本期望 3 筆（在飛區間 Δ 不入帳）、實得 {costs6}")
     if src2 == "measured":
@@ -234,10 +234,10 @@ def _t_replay_copy(sb: Sandbox, upto: int, reset_local: datetime) -> tuple[Path,
     raw = _find_t().read_text(encoding="utf-8", errors="replace")
     rows = raw.replace(WALL_CLOCK_TEXT, clock_txt).replace(CUT_CLOCK_TEXT, f"continuing automatically at {hhmm}").split("\n")[:upto]
     recs = [json.loads(r) for r in rows if r.strip()]
-    stamps = [qw_schema.parse_epoch(r.get("timestamp")) for r in recs if r.get("timestamp")]
+    stamps = [quotawall_schema.parse_epoch(r.get("timestamp")) for r in recs if r.get("timestamp")]
     shift = (time.time() - 20) - max(s for s in stamps if s is not None)
     for rec in recs:
-        at = qw_schema.parse_epoch(rec.get("timestamp")) if rec.get("timestamp") else None
+        at = quotawall_schema.parse_epoch(rec.get("timestamp")) if rec.get("timestamp") else None
         if at is not None:
             rec["timestamp"] = _iso_z(at + shift)
         if "sessionId" in rec:
@@ -324,7 +324,7 @@ def rv_qw02(ctx: CaseContext) -> None:
         bad.append(f"牆內保溫帳位元組應不變、實得 before={before!r} 取樣={in_wall!r}")
     # reset 邊界之後只允許 REQ-QW-65（r7，晚於 §4 本列）的「視窗翻新歸零」：pings＝0、無 last_ping、無乾淨樣本
     led_after = _ledger(sb)
-    if after != before and (led_after.get("pings") != 0 or qw_schema.ping_costs(led_after) or qw_schema.last_ping(led_after)):
+    if after != before and (led_after.get("pings") != 0 or quotawall_schema.ping_costs(led_after) or quotawall_schema.last_ping(led_after)):
         bad.append(f"reset 後保溫帳只能是歸零帳（REQ-QW-65）、實得 {led_after}")
     ctx.evidence(f"traces(keepwarm_verdict)={_traces(sb, 'keepwarm_verdict')}")
     all_rows = [json.loads(ln) for ln in (sb.root / "traces" / "autosdd_session_switch.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()] \

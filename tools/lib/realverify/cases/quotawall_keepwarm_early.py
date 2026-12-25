@@ -3,7 +3,7 @@
 
 參數照 E2E-QW-29(c)′ 先例（TCS r11）：r10 起 reset ≤ 等待上限（45 分）＝判決 WAIT_RESET 只單跳不 ping，原文「讀數 90、目標 now＋6 分、
 `--min 1`」不可能成 chain ⇒ 改 93％／reset＋150 分、`--min 30 --idle-min 2`、錨點推早使每個 chain ping 約 40 秒後到期（案例自有的時間操作，記證據檔）。
-產品的 keepwarm 每個叫醒時刻（ping）即結束行程（`kw_run.run` 判 ping 即 `finish`），「第 2 個叫醒時刻」＝主控重掛後的第二支行程：
+產品的 keepwarm 每個叫醒時刻（ping）即結束行程（`keepwarm_run.run` 判 ping 即 `finish`），「第 2 個叫醒時刻」＝主控重掛後的第二支行程：
 第 1 支 ping 後在逐字稿補一筆主控 ping 回合（錨點後移），第 2 支 `begin` 讀到原窗（取參照）後替身才改讀數，期望照 TCS 原文。
 """
 from __future__ import annotations

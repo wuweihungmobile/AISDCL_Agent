@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from lib.proc_tree import popen_into
-from lib.sessionctl import qw_schema
+from lib.sessionctl import quotawall_schema
 
 from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox
@@ -104,7 +104,7 @@ def rv_as05(ctx: CaseContext) -> None:
         def outcome():
             return (spawn_trace(sb, "session_switch_spawned") or
                     [r for r in spawn_trace(sb, "switch_exec") if r.get("outcome") == "worker_failed"] or  # noqa: E501
-                    spawn_trace(sb, qw_schema.EV_SPAWNING))
+                    spawn_trace(sb, quotawall_schema.EV_SPAWNING))
         got = wait_for(outcome, 90, 2.0)
         ctx.check(bool(got), "worker 90 秒內沒有留下任何 spawn／失敗痕跡")
         ctx.evidence(f"RV-AS05 {sb.sid[:8]} bg_tasks／preflight 兩子案不 spawn；備援 hook {dt:.1f}s rc0；worker 痕跡 {got[-1].get('event')}／{got[-1].get('outcome')}")  # noqa: E501

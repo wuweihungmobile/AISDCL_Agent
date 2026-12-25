@@ -6,8 +6,8 @@ WHY：前棒佇列只用「見 75c537aa…〈未完成〉2、4、5」這種指�
 預設 `work`（往「去做」的方向保守：沒標記的就沒人做才是本案成因）；行首 `〔人決:<理由>〕` ⇒ `human`
 （理由為 OIR 封閉集，「需要開發」不在其中）。指標行不登記（留給 `handoff_check` 判缺）。
 
-sessionctl 不 import openitems 套件：以子行程 `tools/openitems.py open`（同 `oi_kick` 先例）。
-只在 `env is os.environ`（真行程）或注入 `runner` 時外呼：測試與沙盒不得碰真實 OIR。
+sessionctl 不 import openitems 套件：以子行程 `tools/openitems.py open`（同 `openitems_kick`
+先例）。只在 `env is os.environ`（真行程）或注入 `runner` 時外呼：測試與沙盒不得碰真實 OIR。
 登記後把 OI id 回寫到該行行尾，主控層其餘文字逐字保留。
 重貼主控層把行尾 id 洗掉時，先沿用同一交接包、同一條號的未結項，不再開一筆（OI-20261225-027）。
 """

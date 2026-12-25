@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
-from lib.sessionctl import qw_cli, qw_plan  # noqa: E402
+from lib.sessionctl import quotawall_cli, quotawall_plan  # noqa: E402
 
 PLANNER = ROOT / "tools" / "session_resume_planner.py"
 SID = "7e57ab1e-0000-4000-8000-00000000b93a"
@@ -30,7 +30,7 @@ def _axes(five=80.0, five_min=38, week=58.0, week_min=8233):
 
 
 class TestPaceLineSeam(unittest.TestCase):
-    """AT-QW-93：`qw_cli.pace_line`（planner 唯一呼叫者）的判準——量不到不印、不報錯。"""
+    """AT-QW-93：`quotawall_cli.pace_line`（planner 唯一呼叫者）的判準——量不到不印、不報錯。"""
 
     def _state(self):
         import quota_policy as Q
@@ -38,7 +38,7 @@ class TestPaceLineSeam(unittest.TestCase):
         return Q.QuotaState(axes, NOW.isoformat(), "cache")
 
     def test_prints_the_machine_line_when_measurable(self) -> None:
-        line = qw_cli.pace_line(SID, None, {}, now=NOW, read_quota=lambda n: self._state(),
+        line = quotawall_cli.pace_line(SID, None, {}, now=NOW, read_quota=lambda n: self._state(),
                                 refresh=lambda n: None, live_fn=lambda s, t: (0, True))
         self.assertTrue(line.startswith("QUOTAWALL_PLAN=stage="), line)
         self.assertTrue(line.endswith("\n"))
@@ -46,13 +46,14 @@ class TestPaceLineSeam(unittest.TestCase):
 
     def test_unmeasurable_prints_nothing(self) -> None:
         """無 sid、無人窗口（stage=none）、讀數例外 ⇒ 空字串、不拋。"""
-        self.assertEqual(qw_cli.pace_line(None, None, {}, now=NOW), "")
-        self.assertEqual(qw_cli.pace_line(SID, None, {"AUTOSDD_UNATTENDED": "1"}, now=NOW), "")
+        self.assertEqual(quotawall_cli.pace_line(None, None, {}, now=NOW), "")
+        self.assertEqual(quotawall_cli.pace_line(SID, None, {"AUTOSDD_UNATTENDED": "1"}, now=NOW),
+            "")
 
         def boom(_n):
             raise RuntimeError("x")
         seams = {"read_quota": boom, "refresh": boom}
-        self.assertEqual(qw_cli.pace_line(SID, None, {}, now=NOW, **seams), "")
+        self.assertEqual(quotawall_cli.pace_line(SID, None, {}, now=NOW, **seams), "")
 
     def test_quota_gate_never_imports_sessionctl(self) -> None:
         """MU-QW-62 後半：`quota_gate*` 不得 import `sessionctl`（依賴成環；AST 鎖）。"""
@@ -68,7 +69,8 @@ class TestPaceLineSeam(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_planner_calls_pace_line_in_the_pace_branch(self) -> None:
-        """MU-QW-62 前半：`--pace` 分支必須呼叫 `qw_cli.pace_line`（缺席即紅）。QVD §9／C3（WP-QV）
+        """MU-QW-62 前半：`--pace` 分支必須呼叫 `quotawall_cli.pace_line`（缺席即紅）。QVD §9／C3
+        （WP-QV）
         ：
         區塊整段抽到 `sessionctl/ruling_io.pace_block`（planner 只留委派），鎖跟著移到抽出處。"""
         src = PLANNER.read_text(encoding="utf-8")
@@ -76,7 +78,7 @@ class TestPaceLineSeam(unittest.TestCase):
         self.assertIn("ruling_io.pace_block(", branch)
         block = (PLANNER.parent / "lib" / "sessionctl" / "ruling_io.py").read_text(encoding="utf-8")
         body = block[block.index("def pace_block("):block.index("def cli(")]
-        self.assertIn("qw_cli.pace_line(", body)
+        self.assertIn("quotawall_cli.pace_line(", body)
 
 
 class TestPaceRealProcess(unittest.TestCase):
@@ -118,7 +120,7 @@ class TestPaceRealProcess(unittest.TestCase):
         self.assertIn("短窗=converge five_hour 80%", r.stdout)
         plan = [ln for ln in r.stdout.splitlines() if ln.startswith("QUOTAWALL_PLAN=")]
         self.assertEqual(len(plan), 1, r.stdout + r.stderr)
-        self.assertNotIn(qw_plan.NONE + " reason", plan[0])
+        self.assertNotIn(quotawall_plan.NONE + " reason", plan[0])
 
     def test_unmeasurable_prints_no_line_and_same_rc(self) -> None:
         """無額度快取＋無人窗口（plan 自判 none）⇒ 不出 QW 行、rc 與 r8 相同（0）。"""

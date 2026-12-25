@@ -231,7 +231,7 @@ def ruling(state, decision, *, model, policy, now: datetime, markers=(), plan=No
            billing: str = "unknown", voided: int = 0, early: int = 0, no_carrier: bool = False,
            detail: str = "", reserve_cfg: tuple[float, float] | None = None) -> Ruling:
     """QVD §3.2 決策表（由上而下第一個命中即短路）。`decision`＝`quota_gate.dispatch_decision()`
-    的輸出（cap 唯一來源）；`plan`＝`qw_plan.Plan`（只經第 3～5 列影響動作，從不影響 cap）。"""
+    的輸出（cap 唯一來源）；`plan`＝`quotawall_plan.Plan`（只經第 3～5 列影響動作，從不影響 cap）。"""  # noqa: E501
     acct = getattr(state, "account_key", None) or None
     usable = bool(getattr(state, "axes", ())) and state.usable()
     axes = classify(state, now)

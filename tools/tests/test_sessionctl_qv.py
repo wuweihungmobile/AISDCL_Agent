@@ -35,7 +35,7 @@ import quota_ruling as QR  # noqa: E402
 import sentinel_lifecycle as SL  # noqa: E402  # 模組級圍籬原語（判決取數會寫額度快取／痕跡）
 from _platform_helpers import fence_background_claude, no_claude_procs_child_env  # noqa: E402
 
-from lib.sessionctl import qw_plan, ruling_io  # noqa: E402
+from lib.sessionctl import quotawall_plan, ruling_io  # noqa: E402
 
 _MODULE_FENCES: list[dict] = []
 
@@ -138,7 +138,8 @@ class VerdictTest(unittest.TestCase):
 
     def test_87pct_14min_waits_reset_not_park(self):
         """AC-QV-01a：E2 情境（87%、D=14、stage=free、等待上限 45）⇒ WAIT_RESET，輸出不含 PARK。"""
-        r = _rule(_state(_short(87, 14)), plan=qw_plan.Plan("free", d_min=14, r=13, v=1, limit=5))
+        r = _rule(_state(_short(87, 14)), plan=quotawall_plan.Plan("free", d_min=14, r=13, v=1,
+            limit=5))
         self.assertEqual(r.action, QR.WAIT_RESET)
         self.assertNotIn("PARK", QR.line(r))
         self.assertEqual(r.cap, 0)
@@ -167,24 +168,25 @@ class VerdictTest(unittest.TestCase):
 
     def test_table_rows_3_park_or_nodispatch(self):
         self.assertEqual(_rule(_state(_short(90, 120))).action, QR.PARK)
-        no_reset = _rule(_state(_axis("five_hour", 90, None)), plan=qw_plan.Plan("close"))
+        no_reset = _rule(_state(_axis("five_hour", 90, None)), plan=quotawall_plan.Plan("close"))
         self.assertEqual(no_reset.action, QR.NODISPATCH, "短窗 reset 量不到不出 PARK（F-07）")
         bare = _rule(_state(_axis("five_hour", 90, None), _week(10)))
         self.assertEqual((bare.action, bare.win), (QR.NODISPATCH, None),
                          "短窗讀數 ≥ prepare 而 reset 缺：不得因軸被濾掉而落 CONTINUE（F-07）")
-        stage = _rule(_state(_short(40, 100)), plan=qw_plan.Plan("close", reset=(
+        stage = _rule(_state(_short(40, 100)), plan=quotawall_plan.Plan("close", reset=(
             NOW + timedelta(minutes=100)).timestamp()))
         self.assertEqual(stage.action, QR.PARK, "stage close 走第 3 列")
         neg = _rule(_state(_short(84, 120)))
         self.assertEqual(neg.action, QR.CONTINUE)
 
     def test_table_rows_4_nodispatch(self):
-        r = _rule(_state(_short(40)), plan=qw_plan.Plan("nodispatch", r=60, v=1, limit=70))
+        r = _rule(_state(_short(40)), plan=quotawall_plan.Plan("nodispatch", r=60, v=1, limit=70))
         self.assertEqual(r.action, QR.NODISPATCH)
-        self.assertEqual(_rule(_state(_short(40)), plan=qw_plan.Plan("free")).action, QR.CONTINUE)
+        self.assertEqual(_rule(_state(_short(40)), plan=quotawall_plan.Plan("free")).action,
+            QR.CONTINUE)
 
     def test_table_rows_5_next_est_three_ways(self):
-        plan = qw_plan.Plan("free", r=20.0, v=2.0)
+        plan = quotawall_plan.Plan("free", r=20.0, v=2.0)
         far = _rule(_state(_short(80, 120)), plan=plan, next_est=18.0)
         near = _rule(_state(_short(80, 20)), plan=plan, next_est=18.0)
         none = _rule(_state(_axis("five_hour", 80, None)), plan=plan, next_est=18.0)
@@ -207,7 +209,7 @@ class VerdictTest(unittest.TestCase):
                 (10, 60, 86, 96), stages, resets, (None, 1.0, 50.0), markers,
                 ("fable", "sonnet"), (True, False)):
             st = _state(_axis("five_hour", pct, rm), _week(pct)) if usable else _state()
-            plan = None if stage is None else qw_plan.Plan(stage, r=30.0, v=2.0)
+            plan = None if stage is None else quotawall_plan.Plan(stage, r=30.0, v=2.0)
             r = _rule(st, _dec(cap=3), model=model, plan=plan, markers=mk, next_est=est)
             with self.subTest(pct=pct, stage=stage, rm=rm, est=est, mk=len(mk), usable=usable):
                 self.assertIn(r.action, QR.ACTIONS)
@@ -223,7 +225,7 @@ class VerdictTest(unittest.TestCase):
                     for x in path.read_text(encoding="utf-8").splitlines()}
         at346 = datetime.fromisoformat("2026-11-25T03:46:19+08:00")
         r = _rule(_burn_state(rows["2026-11-25T03:46:19+08:00"]), now=at346,
-                  plan=qw_plan.Plan("free"))
+                  plan=quotawall_plan.Plan("free"))
         self.assertEqual(r.action, QR.WAIT_RESET)
         self.assertTrue(r.win.startswith("2026-11-25T04:00"), r.win)
         at400 = datetime.fromisoformat("2026-11-25T04:00:32+08:00")
@@ -387,8 +389,9 @@ class GatherTest(_Fenced):
     def test_current_reuses_caller_plan(self):
         """REQ-QW-04：`sessionctl quotawall` 已算好的計畫不得在取數路徑重算（重算＝警告印兩行）。"""
         self._cache(30, age=0)
-        given = ruling_io.qw_plan.Plan(ruling_io.qw_plan.FREE, "")
-        with mock.patch.object(ruling_io.qw_plan, "plan", side_effect=AssertionError("重算")):
+        given = ruling_io.quotawall_plan.Plan(ruling_io.quotawall_plan.FREE, "")
+        with mock.patch.object(ruling_io.quotawall_plan, "plan",
+            side_effect=AssertionError("重算")):
             snap = ruling_io.current("", None, {}, datetime.now().astimezone(), plan=given)
         self.assertIs(snap.plan, given)
 
@@ -509,7 +512,7 @@ class ConsumerTest(_Fenced):
     def test_switchplan_wait_reset_never_parks(self):
         """AC-QV-12a：E2 讀數（87%、D=14、stage free）⇒ WAIT_RESET ⇒ STAY wait_reset、keepwarm。"""
         from lib.sessionctl import switchplan  # noqa: PLC0415
-        r = _rule(_state(_short(87, 14)), plan=qw_plan.Plan("free"))
+        r = _rule(_state(_short(87, 14)), plan=quotawall_plan.Plan("free"))
         got = switchplan.decide(switchplan.Inputs(quota=self._plan_quota(r, wait_min=14)))
         self.assertEqual((got.action, got.flags.keepwarm), ("STAY", True))
         self.assertIn("wait_reset", got.reason)
@@ -523,7 +526,7 @@ class ConsumerTest(_Fenced):
 
         def d(q):
             return switchplan.decide(inp(quota=q))
-        park_r = _rule(_state(_short(92, 90), _week(10)), plan=qw_plan.Plan("close"))
+        park_r = _rule(_state(_short(92, 90), _week(10)), plan=quotawall_plan.Plan("close"))
         self.assertEqual(park_r.action, QR.PARK)
         got = d(self._plan_quota(park_r, wait_min=90))
         self.assertEqual((got.action, got.target), (A.PARK_UNTIL, park_r.win))
@@ -536,7 +539,7 @@ class ConsumerTest(_Fenced):
         spend = _rule(_state(_short(10), _axis("spend", 100, None)))
         self.assertEqual(d(self._plan_quota(spend)).reason, "spend_limit")
         for r in (_rule(_state(_short(10), _week(80))),
-                  _rule(_state(_short(40)), plan=qw_plan.Plan("nodispatch"))):
+                  _rule(_state(_short(40)), plan=quotawall_plan.Plan("nodispatch"))):
             self.assertNotIn(d(self._plan_quota(r)).action, (A.PARK_UNTIL, A.PARK_POLL))
         self.assertNotIn(d(switchplan.Quota(action=None)).action, (A.PARK_UNTIL, A.PARK_POLL))
         names = {f.name for f in __import__("dataclasses").fields(switchplan.Quota)}
@@ -563,7 +566,7 @@ class ConsumerTest(_Fenced):
         不呼叫 `fire_early`（縫計數 0）、痕跡 `park_early_probe` 帶 `action=PARK`。"""
         from lib.sessionctl import parkprobe  # noqa: PLC0415
         state = _state(_short(80, 120))
-        r = _rule(state, plan=qw_plan.Plan("close"))
+        r = _rule(state, plan=quotawall_plan.Plan("close"))
         self.assertEqual(r.action, QR.PARK)
         verdict, fired = self._early(state, r)
         self.assertEqual((verdict["action"], verdict["recovered"], fired), (QR.PARK, False, 0))
@@ -627,7 +630,7 @@ class ParkTest(_Fenced):
 
         def plan(_sid, transcript, *_a, **_k):
             seen.append(transcript)
-            return qw_plan.Plan("close" if transcript is not None else "free")
+            return quotawall_plan.Plan("close" if transcript is not None else "free")
         S = {"quota": lambda _n: _state(_short(84, 203)), "plan": plan,
              "transcript": lambda _s: tx}
         err = __import__("io").StringIO()
@@ -640,7 +643,7 @@ class ParkTest(_Fenced):
     def test_next_est_drives_park_or_wait(self):
         """AC-QV-04b／MU-QV-10：`--next-est` ≥ R−V 且 D>45 ⇒ PARK（回 reset＝win）；D≤45 ⇒
         WAIT_RESET 不登記；`next_est` < R−V（且缺省下界也小於）⇒ CONTINUE。"""
-        plan = qw_plan.Plan("free", r=40.0, v=5.0, n_live=0)
+        plan = quotawall_plan.Plan("free", r=40.0, v=5.0, n_live=0)
         (reset, _a, _s, rc), _err = self._resolve(_state(_short(60, 120)), next_est=36.0,
                                                   plan=plan)
         self.assertEqual(rc, 0)
@@ -667,11 +670,11 @@ class ParkTest(_Fenced):
 
     def test_next_est_default_and_floor(self):
         """AC-QV-04d／MU-QV-18：缺省＝`cal_agent × max(1, n_plan)`；給的值低於缺省 ⇒ 取缺省。"""
-        from lib.sessionctl import qw_calc  # noqa: PLC0415
-        agent = qw_calc.AGENT_EST_DEFAULT_PP
+        from lib.sessionctl import quotawall_calc  # noqa: PLC0415
+        agent = quotawall_calc.AGENT_EST_DEFAULT_PP
         self.assertEqual(ruling_io.default_next_est(SimpleNamespace(n_live=3), {}), agent * 3)
         self.assertEqual(ruling_io.default_next_est(SimpleNamespace(n_live=0), {}), agent)
-        plan = qw_plan.Plan("free", r=agent * 2 + 5.0, v=5.0, n_live=2)  # R−V＝2×cal_agent
+        plan = quotawall_plan.Plan("free", r=agent * 2 + 5.0, v=5.0, n_live=2)  # R−V＝2×cal_agent
         (_r, _a, _s, rc), _err = self._resolve(_state(_short(60, 120)), next_est=0.5, plan=plan)
         self.assertEqual(rc, 0, "給的 0.5pp 低於缺省 2×cal_agent ⇒ 取缺省 ⇒ 放不下 ⇒ PARK")
 
@@ -715,35 +718,35 @@ class RulingWaitResetTest(_Fenced):
         return path
 
     def _wait(self):
-        r = _rule(_state(_short(87, 14)), plan=qw_plan.Plan("free"))
+        r = _rule(_state(_short(87, 14)), plan=quotawall_plan.Plan("free"))
         self.assertEqual(r.action, QR.WAIT_RESET)
         return r
 
     def test_small_ctx_still_wakes_at_win(self):
         """AC-QV-11a／MU-QV-22：判決 WAIT_RESET、ctx 小 ⇒ `wake_target` 回 `ruling_wait_reset`
         （win＋skew）；small_ctx 只是軟原因，`kind_of` 為單跳。"""
-        from lib.sessionctl import keepwarm, kw_wake, qw_calc  # noqa: PLC0415
+        from lib.sessionctl import keepwarm, keepwarm_wake, quotawall_calc  # noqa: PLC0415
         r = self._wait()
-        at, src, _ref = qw_plan.wake_target(SID, None, {}, NOW, marker=None,
-                                            plan_=qw_plan.Plan("free"), ruling=r)
+        at, src, _ref = quotawall_plan.wake_target(SID, None, {}, NOW, marker=None,
+                                            plan_=quotawall_plan.Plan("free"), ruling=r)
         win = datetime.fromisoformat(r.win).timestamp()
-        self.assertEqual((src, at), ("ruling_wait_reset", win + qw_calc.skew_min() * 60))
+        self.assertEqual((src, at), ("ruling_wait_reset", win + quotawall_calc.skew_min() * 60))
         env = {"AUTOSDD_SESSION_SWITCH_MODE": "auto"}
         self.assertEqual(keepwarm.skip_reason(SID, env, ctx=10), "small_ctx")
-        self.assertNotIn("small_ctx", kw_wake.HARD_SKIPS)
-        car = kw_wake.Carrier(SID, None, env, 45.0, 50.0, soft="small_ctx", target=at,
-                              source=src, plan=qw_plan.Plan("free", r=13.0))
-        self.assertEqual(kw_wake.kind_of(car, NOW.timestamp())[0], "single")
+        self.assertNotIn("small_ctx", keepwarm_wake.HARD_SKIPS)
+        car = keepwarm_wake.Carrier(SID, None, env, 45.0, 50.0, soft="small_ctx", target=at,
+                              source=src, plan=quotawall_plan.Plan("free", r=13.0))
+        self.assertEqual(keepwarm_wake.kind_of(car, NOW.timestamp())[0], "single")
 
     def test_cap_does_not_block_single_hop(self):
-        """AC-QV-11b／MU-QV-23：保溫帳已達 n* 也照單跳（`kind_of` 不看帳；`kw_run` 的 cap 只管
+        """AC-QV-11b／MU-QV-23：保溫帳已達 n* 也照單跳（`kind_of` 不看帳；`keepwarm_run` 的 cap 只管
         periodic 無目標者）。"""
-        from lib.sessionctl import kw_run, kw_wake  # noqa: PLC0415
-        car = kw_wake.Carrier(SID, None, {}, 45.0, 50.0, target=NOW.timestamp() + 900,
-                              source="ruling_wait_reset", plan=qw_plan.Plan("free", r=13.0))
+        from lib.sessionctl import keepwarm_run, keepwarm_wake  # noqa: PLC0415
+        car = keepwarm_wake.Carrier(SID, None, {}, 45.0, 50.0, target=NOW.timestamp() + 900,
+                              source="ruling_wait_reset", plan=quotawall_plan.Plan("free", r=13.0))
         self.assertFalse(car.periodic)
-        self.assertEqual(kw_wake.kind_of(car, NOW.timestamp()), ("single", 0, False))
-        src = Path(kw_run.__file__).read_text(encoding="utf-8")
+        self.assertEqual(keepwarm_wake.kind_of(car, NOW.timestamp()), ("single", 0, False))
+        src = Path(keepwarm_run.__file__).read_text(encoding="utf-8")
         self.assertIn('if car.periodic and row["pings"] >= star:', src)
 
     def test_unattended_hands_to_sentinel(self):
@@ -769,7 +772,7 @@ class RulingWaitResetTest(_Fenced):
         for env in ({"AUTOSDD_SESSION_SWITCH_MODE": "notify"}, {"AUTOSDD_KEEPWARM_OFF": "1"}):
             with self.subTest(env=env):
                 self.assertTrue(ruling_io._no_carrier(env))  # noqa: SLF001
-        r = _rule(_state(_short(87, 14)), plan=qw_plan.Plan("free"), no_carrier=True)
+        r = _rule(_state(_short(87, 14)), plan=quotawall_plan.Plan("free"), no_carrier=True)
         self.assertIn("不會在重置後自動叫醒", r.reason)
         self.assertNotIn(QR.NO_CARRIER_NOTE, self._wait().reason)
 
@@ -1027,7 +1030,7 @@ class LocTest(unittest.TestCase):
 LOCK_NAMES = frozenset({"read_quota", "refresh_quota_blocking", "settled_quota", "pace_state",
                         "_pace_state", "default_read", "default_refresh", "prepare_hits",
                         "halt_verdict", "read_halt_marker", "weekly_forces_fresh"})
-LOCK_QUAL = {"decide": "quota_policy", "plan": "qw_plan"}
+LOCK_QUAL = {"decide": "quota_policy", "plan": "quotawall_plan"}
 #: B4（量測與重放）、B5（測試）不掃。
 LOCK_EXCLUDE = ("tools/probe/", "tools/lib/wastecensus/", "tools/lib/realverify/", "tools/tests/")
 #: (ii) 門檻比較：運算元子樹含這兩個屬性名；判決家與政策檔本身不計。
@@ -1123,7 +1126,7 @@ _B1 = "判決管線內部取數／組帶（判決的輸入，不據以行動；Q
 _B1W = "包裝入口：只轉手讀數、本身不比門檻（QVD §3.5.2 B1 包裝入口）"
 _B1P = "計畫內部取數：計畫是判決輸入 plan（QVD §3.5.2 B1 計畫內部取數）"
 _RULING = "判決家本身（ruling_io 取數＋組判決；QVD §3.5.3 白名單定義）"
-_QG, _QW = "tools/lib/quota_gate.py", "tools/lib/sessionctl/qw_wall.py"
+_QG, _QW = "tools/lib/quota_gate.py", "tools/lib/sessionctl/quotawall_wall.py"
 _RI = "tools/lib/sessionctl/ruling_io.py"
 #: 白名單（相等比對；QVD §3.5.3）：三元組 → (分類, WHY)。改白名單＝改 QVD §3.5 同 commit。
 RULING_INPUT_SITES: dict[tuple[str, str, str], tuple[str, str]] = {
@@ -1164,16 +1167,17 @@ RULING_INPUT_SITES: dict[tuple[str, str, str], tuple[str, str]] = {
         ("B8", "只取 account_key 判帳號換了沒"),
     ("tools/lib/sessionctl/watch.py", "run", "plan"):
         ("diag", "watch plan_fn：只取 d_min 決定下一次 tick；判決另取"),
-    ("tools/lib/sessionctl/kw_wake.py", "_measure", "plan"):
+    ("tools/lib/sessionctl/keepwarm_wake.py", "_measure", "plan"):
         ("diag", "保溫 ping 時刻與 wake_target；五類由叫醒後判決重算"),
-    ("tools/lib/sessionctl/kw_wake.py", "_measure", "read_quota"):
+    ("tools/lib/sessionctl/keepwarm_wake.py", "_measure", "read_quota"):
         ("diag", "同上鏈：注入縫轉手給計畫"),
     ("tools/lib/sessionctl/watch_wake.py", "start", "read_quota"):
-        ("diag", "WakeCtl.start 把注入的取數縫轉手給 kw_wake.begin"),
+        ("diag", "WakeCtl.start 把注入的取數縫轉手給 keepwarm_wake.begin"),
     ("tools/lib/sessionctl/switchfacts.py", "quota_facts", "plan"):
         ("diag", "只取 d_min／stale 供輪詢形態"),
-    ("tools/lib/sessionctl/qw_cli.py", "cli", "plan"): ("diag", "計畫細節診斷段（首行判決行）"),
-    ("tools/lib/sessionctl/qw_cli.py", "pace_line", "plan"): ("diag", "--pace 的 QW 診斷行"),
+    ("tools/lib/sessionctl/quotawall_cli.py", "cli", "plan"): ("diag",
+        "計畫細節診斷段（首行判決行）"),
+    ("tools/lib/sessionctl/quotawall_cli.py", "pace_line", "plan"): ("diag", "--pace 的 QW 診斷行"),
     (_RI, "compose", "plan"): ("ruling", _RULING),
     (_RI, "compose", "read_halt_marker"): ("ruling", _RULING),
     (_RI, "gather", "pace_state"): ("ruling", _RULING),
@@ -1201,10 +1205,12 @@ QVD_EXPECTED = frozenset({
     f"{_QG}::pace_state", f"{_QG}::settled_quota", f"{_QG}::quota_gate",
     f"{_QG}::dispatch_decision", f"{_QG}::compact_margin_breached",
     "tools/lib/resume_cost.py::five_hour_reading", "tools/lib/resume_route.py::weekly_why",
-    "tools/lib/sessionctl/kw_wake.py::_measure", "tools/lib/sessionctl/modelmix.py::pace_line",
+    "tools/lib/sessionctl/keepwarm_wake.py::_measure",
+        "tools/lib/sessionctl/modelmix.py::pace_line",
     "tools/sessionctl.py::_advice", "tools/lib/sessionctl/park.py::_pace_state",
     "tools/lib/sessionctl/park_cli.py::_cmd_done", "tools/lib/sessionctl/parkprobe.py::baseline",
-    "tools/lib/sessionctl/qw_cli.py::cli", "tools/lib/sessionctl/qw_cli.py::pace_line",
+    "tools/lib/sessionctl/quotawall_cli.py::cli",
+        "tools/lib/sessionctl/quotawall_cli.py::pace_line",
     f"{_QW}::default_read", f"{_QW}::default_refresh", f"{_QW}::fresh_reading",
     f"{_QW}::wall_state", f"{_QW}::_quota_reset",
     "tools/lib/sessionctl/switchfacts.py::quota_facts",
@@ -1246,9 +1252,9 @@ class SingleHouseTest(unittest.TestCase):
 
     def test_wrapper_entry_sites_are_seen(self):
         """AC-QV-10d 前半：以包裝入口取數（`park._pace_state`、`quota_gate.pace_state`、
-        `settled_quota`、`qw_wall.default_read`）各一次都紅並列出檔＋函式。"""
+        `settled_quota`、`quotawall_wall.default_read`）各一次都紅並列出檔＋函式。"""
         for call in ("park._pace_state(now)", "quota_gate.pace_state(now)",
-                     "quota_gate.settled_quota(True)", "qw_wall.default_read(now)"):
+                     "quota_gate.settled_quota(True)", "quotawall_wall.default_read(now)"):
             src = f"def f(now):\n    return {call}\n"
             got = scan_source(src, "tools/lib/w.py")
             self.assertEqual({(s[0], s[1]) for s in got}, {("tools/lib/w.py", "f")}, call)
@@ -1261,7 +1267,7 @@ class SingleHouseTest(unittest.TestCase):
         ref = scan_source("def g(now):\n    fn = quota_gate.pace_state\n    return fn(now)\n",
                           "a.py")
         self.assertEqual(ref, {("a.py", "g", "pace_state")})
-        bound = scan_source("from lib.sessionctl.qw_wall import default_read\n\n"
+        bound = scan_source("from lib.sessionctl.quotawall_wall import default_read\n\n"
                             "def f(read_quota=None, now=None):\n"
                             "    return (read_quota or default_read)(now)\n", "a.py")
         self.assertEqual(bound, {("a.py", "f", "default_read")})
@@ -1309,7 +1315,8 @@ class SingleHouseTest(unittest.TestCase):
             self.assertTrue(why.strip(), key)
         diag = {k[0].rsplit("/", 1)[-1].replace(".py", "") for k, v in RULING_INPUT_SITES.items()
                 if v[0] == "diag"}
-        self.assertEqual(diag, {"watch", "kw_wake", "watch_wake", "switchfacts", "qw_cli"})
+        self.assertEqual(diag, {"watch", "keepwarm_wake", "watch_wake", "switchfacts",
+            "quotawall_cli"})
         pairs = {f"{k[0]}::{k[1]}" for k, v in RULING_INPUT_SITES.items() if v[0] != "ruling"}
         self.assertEqual(pairs, set(QVD_EXPECTED))
         self.assertTrue(all(why.strip() for why in PENDING_REWIRE.values()))
@@ -1318,7 +1325,7 @@ class SingleHouseTest(unittest.TestCase):
 # ───────────────────────────────────────────── REQ-AP-AC-01～04（換帳號；QVD §7）
 import quota_rush  # noqa: E402
 
-from lib.sessionctl import acctswitch, kw_ledger  # noqa: E402
+from lib.sessionctl import acctswitch, keepwarm_ledger  # noqa: E402
 
 OLD, NEW = "34cd3507237f", "eaf5241f6fe2"
 REAL_SID = "406454ea-91fc-4481-9c11-b28ed7d9e95f"
@@ -1412,8 +1419,8 @@ class AcctSwitchTest(_Fenced):
         self._write_cache(NEW, [("five_hour", 5.0, _iso(now + timedelta(hours=2)))], now)
         quota_rush.issue(1, "換帳號驗收用的趕工戳記", sid=SID, now=now, env={})
         self.assertEqual(json.loads(quota_rush.stamp_path().read_text("utf-8"))["account"], NEW)
-        kw_ledger.record_ping(SID, 1, 1000, 9, "")
-        row = json.loads(kw_ledger.ledger_path(SID).read_text(encoding="utf-8"))
+        keepwarm_ledger.record_ping(SID, 1, 1000, 9, "")
+        row = json.loads(keepwarm_ledger.ledger_path(SID).read_text(encoding="utf-8"))
         self.assertEqual(row["acct"], NEW)
 
     def test_mismatch_voids_marker(self):

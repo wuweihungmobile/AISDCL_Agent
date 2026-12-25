@@ -124,9 +124,9 @@ TOOLS = {tools!r}
 sys.path[:0] = [TOOLS, TOOLS + "/lib"]
 import lib.sessionctl  # noqa: F401  # 與 sessionctl.py 同一條匯入路徑
 import sandbox_scope
-from lib.sessionctl import se_gate
+from lib.sessionctl import side_effect_gate
 
-_orig = se_gate.check
+_orig = side_effect_gate.check
 
 
 def _spy(site, **kw):
@@ -136,7 +136,7 @@ def _spy(site, **kw):
     return verdict
 
 
-se_gate.check = _spy
+side_effect_gate.check = _spy
 sys.argv = ["sessionctl.py", *{args!r}]
 runpy.run_path(TOOLS + "/sessionctl.py", run_name="__main__")
 '''
