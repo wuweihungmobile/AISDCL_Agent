@@ -339,7 +339,7 @@ _JUSTIFIED_SERIAL_SITES: tuple[tuple[str, str, str], ...] = (
      "單檔／窄範圍呼叫，平行無收益"),
     ("AutoClaude/tools/run_local_nightly.ps1", "tests/perf/ -v --tb=short -m perf",
      "perf 計時純度"),
-    ("AISDLC_SDD/scripts/ci-gate.ps1", '-m "not chaos" -q @PytestReport -p no:xdist',
+    ("AISDLC_SDD/scripts/ci-gate.ps1", '-m "not chaos" -q -rs @PytestReport -p no:xdist',
      "chaos／凍結基線 snapshot 競態，v0.01 不可原地修"),
     ("workflows/aisdlc-sdd-fsm-chaos-nightly.yml", "-m chaos -v -rsfExX",
      "chaos／凍結基線 snapshot 競態，v0.01 不可原地修"),

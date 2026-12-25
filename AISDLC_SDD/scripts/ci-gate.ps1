@@ -80,8 +80,8 @@ if (-not $env:AUTOSDD_PARALLEL_TESTS_WORKERS -and -not $env:PYTEST_XDIST_AUTO_NU
 $fw   = Join-Path $repo "AISDLC_SDD_v0.01"
 Set-Location $fw
 
-# 非綠守衛（APD §21.12 十一）：與 ci-gate.sh 對稱，GitHub 上失敗、通過、略過都逐支印名。
-$PytestReport = @("-rs")
+# 非綠守衛（APD §21.12 十一）：與 ci-gate.sh 對稱，GitHub 上失敗、通過、略過都逐支印名（pytest 的 `-r` 後者為準，接在 `-rs` 後面）。
+$PytestReport = @()
 if ($env:GITHUB_ACTIONS -eq "true") { $PytestReport = @("-rsfExXp", "--no-fold-skipped") }
 
 Write-Host "==> [1/3] pytest -m 'not chaos'（全套，含 offline reachability BFS）"
@@ -98,7 +98,7 @@ Write-Host "==> [1/3] pytest -m 'not chaos'（全套，含 offline reachability 
 # （序列執行），對稱點是允許清單語意本身，不是逐字複製旗標。
 # `-p no:xdist`：本樹無 addopts 強制平行，加此旗標只是把「本來就序列跑」的
 # 事實顯式化（零行為改變），讓 pytest 呼叫站點普查鎖辨識出這是刻意序列。
-& $py -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q @PytestReport -p no:xdist
+& $py -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q -rs @PytestReport -p no:xdist
 if ($LASTEXITCODE -ne 0) { throw "pytest 失敗" }
 
 # DEF-200-318：fallback 原本硬寫死只跑凍結基線，從無 LATEST 軌——補上（帶 xdist，
@@ -114,7 +114,7 @@ if ($latestRc -eq 0 -and $LATEST) {
     if (Test-Path $latestDir) {
       Write-Host "==> [1b/3] pytest -m 'not chaos'（LATEST 軌：$LATEST，帶 xdist）"
       Set-Location $latestDir
-      & $py -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q @PytestReport -n auto --dist worksteal
+      & $py -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q -rs @PytestReport -n auto --dist worksteal
       if ($LASTEXITCODE -ne 0) { throw "pytest 失敗（LATEST 軌 $LATEST）" }
       # DEF-101-960：skip 分群普查（tools/lib/pytest_skip_census.py）只接在 ci-gate.sh 的 LATEST 軌；本 fallback 刻意不接——
       # 它不是任何 CI 執行者（Windows CI 一律經 Git Bash 委派 ci-gate.sh），且此處的 pytest 沒有 tee 出 -rs 輸出檔可餵。
