@@ -90,27 +90,38 @@ def _listed_on(m: Item, sha: str, own: list[dict], moves: dict[str, str], run: R
     return 0
 
 
-def _already_listed(m: Item, moves: dict[str, str], run: Runner) -> int:
+def _already_listed(m: Item, moves: dict[str, str], run: Runner, newest: int = 0) -> int:
     """這一筆的修復早就上了 main、標籤說的平台也列出來了（判定現在就下得了）：回那支 run。"""
     ev = m.evidence
-    if ev.gap_kind != "home" or not ev.gap_run:
+    if ev.gap_kind != "home" or ev.gap_run <= newest:
         return 0
     fact = population.one_run(ev.gap_run, run)
     if fact is None:
         return 0
     own = [j for j in jobs_of(fact.id, fact.attempt, run) if j.get("conclusion") == "success"]
-    return _listed_on(m, fact.sha, own, moves, run, main=True)
+    ran = _listed_on(m, fact.sha, own, moves, run, main=True)
+    return ran if ran > newest else 0
+
+
+def _open_red(board: Board, issue: int) -> list[Item]:
+    return [i for i in board.items if i.evidence.issue == issue and i.state not in TERMINAL]
+
+
+def newest_red(board: Board, issue: int) -> int:
+    """這一群最新一筆還沒結案的紅（run 編號）；判定指的綠要晚於它才收得下。"""
+    return max((i.run.id for i in _open_red(board, issue)), default=0)
 
 
 def verdict_due(board: Board, issue: int) -> bool:
-    """這一群的修復早就在 main 上跑綠、每一筆都只欠判定：判定現在就下得了。群裡還有一筆不是（例如更
-    新的紅，還沒有綠），判定會被拒收，不算。"""
-    return all(i.evidence.gap_kind == "lost" for i in board.items
-               if i.evidence.issue == issue and i.state not in TERMINAL)
+    """這一群 main 上的紅都只欠判定、而且那支綠晚於群內每一筆未結案的紅：判定現在就下得了（跟
+    `rooted` 收判定的條件相同）。沒進 main 的紅不要求它自己有證明。"""
+    landed = [i.evidence for i in _open_red(board, issue) if i.run.branch == "main"]
+    newest = newest_red(board, issue)
+    return bool(landed) and all(e.gap_kind == "lost" and e.gap_run > newest for e in landed)
 
 
 def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | None = None, *,
-            due: bool = False) -> tuple[str, list[str], str]:
+            due: bool = False, newest: int = 0) -> tuple[str, list[str], str]:
     """這一群的紅在 `tip` 上是不是全修好了：`(還缺什麼, 放行但上 main 後欠的, 出路)`；
     第一個空＝修好了。
     `due`＝判定現在就下得了（`verdict_due`）：這時不再放行「變少」，否則每次帶 `CI-Fix` 就過、永遠
@@ -145,7 +156,8 @@ def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | 
                 return f"{file} 在 {tip[:12]} 上{got.why}", [], exits.way_out(m)
             elif got.kind == "home" and _listed_on(
                     m, tip, [j for j in jobs if j.get("conclusion") == "success"], moves, run):
-                if ran := _already_listed(m, moves, run):  # 別讓每次帶 `CI-Fix` 都過、沒人判定
+                # 別讓每次帶 `CI-Fix` 都過、沒人判定；群裡有更新的紅時那支舊的綠不算
+                if ran := _already_listed(m, moves, run, newest):
                     return (f"{file} 在 {tip[:12]} 上{got.why}；修復早就上了 main，只欠判定", [],
                             f"下判定：`python tools/ci_wait.py --board-verdict {m.evidence.issue} "
                             f'rooted --proof "<修復提交> run={ran}"`')

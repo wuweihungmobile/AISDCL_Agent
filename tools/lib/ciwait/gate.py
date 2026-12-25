@@ -430,7 +430,9 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
             else:
                 due = candidate.verdict_due(board, issue)
                 why, owed, way = candidate.problem(members, tip, once, moves,
-                                                   due=due) if need_green else ("", [], "")
+                                                   due=due,
+                                                   newest=candidate.newest_red(board, issue),
+                                                   ) if need_green else ("", [], "")
                 if way:
                     ways[issue] = way
             notes += owed

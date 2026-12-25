@@ -525,5 +525,42 @@ class TestTrialRed(unittest.TestCase):
         self.assertNotIn("會在合入期間過寬限", "\n".join(said), "已經帶了宣告")
 
 
+class TestVerdictDue(unittest.TestCase):
+    """tools/lib/ciwait/candidate.py：判定現在下不下得了，跟 `rooted` 收判定同一個條件。"""
+
+    @staticmethod
+    def due(*items):
+        return candidate.verdict_due(world(items), 2)
+
+    def test_unlanded_reds_need_no_proof_of_their_own(self):
+        landed = red(1, gap_kind="lost", gap_run=50)
+        trial = red(2, **TRIAL)
+        self.assertTrue(self.due(landed, trial), "試跑紅永遠不會有自己的綠")
+        self.assertFalse(self.due(trial), "main 上沒有任何一支綠可指")
+        self.assertFalse(self.due(red(1), trial), "main 那筆還沒有綠")
+        self.assertFalse(self.due(red(1, gap_kind="home", gap_run=50)), "標籤那種另走一路")
+
+    def test_a_green_older_than_the_newest_red_cannot_carry_a_verdict(self):
+        old = red(1, gap_kind="lost", gap_run=50)
+        for newer in (red(60, **TRIAL), red(60)):
+            self.assertFalse(self.due(old, newer), newer.run.branch)
+        self.assertEqual(candidate.newest_red(world([old, red(60)]), 2), 60)
+        self.assertFalse(self.due(red(50, gap_kind="lost", gap_run=50)), "要晚於那筆紅")
+
+    def test_a_listing_older_than_a_newer_red_is_not_waiting_for_a_verdict(self):
+        item_ = red(1, gap_kind="home", gap_run=50)
+        with mock.patch.object(candidate.population, "one_run", return_value=item_.run), \
+                mock.patch.object(candidate, "jobs_of", return_value=[]), \
+                mock.patch.object(candidate, "_listed_on", return_value=50):
+            self.assertEqual(candidate._already_listed(item_, {}, None, 40), 50)
+            self.assertEqual(candidate._already_listed(item_, {}, None, 50), 0)
+            self.assertEqual(candidate._already_listed(item_, {}, None, 60), 0)
+        with mock.patch.object(candidate.population, "one_run", return_value=item_.run), \
+                mock.patch.object(candidate, "jobs_of", return_value=[]), \
+                mock.patch.object(candidate, "_listed_on", return_value=45):
+            self.assertEqual(candidate._already_listed(item_, {}, None, 47), 0,
+                             "平台列名的那支也要晚於群內最新的紅")
+
+
 if __name__ == "__main__":
     unittest.main()
