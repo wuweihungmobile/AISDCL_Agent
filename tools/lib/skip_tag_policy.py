@@ -30,6 +30,11 @@ from pathlib import Path
 # 本模組」的呼叫端也成立。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sdd_latest  # noqa: E402
+from skip_tag_homes import (  # noqa: E402
+    MAC_NATIVE_SKIP_TAG,
+    POSIX_NATIVE_SKIP_TAG,
+    WINDOWS_NATIVE_SKIP_TAG,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,15 +43,13 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 # 回歸測試連續 5+ 輪「全 APPROVE」卻從未在原生 Windows 上真正跑過——`unittest`
 # 預設摘要（`skipped=N`）不區分「一般性 skip」與「這支測試的驗證價值僅在原生
 # Windows 上成立、這次環境不符沒跑」，是造成該漏洞連續多輪未被發現的根因之一。
-WINDOWS_NATIVE_SKIP_TAG = "[WINDOWS-NATIVE-ONLY]"
+# 字面住 `skip_tag_homes`（輕量，執行期也要認）
 
 # R74：反方向的對稱標籤（PKG-4 E／F）。
 #   `[POSIX-NATIVE-ONLY]`＝驗證價值只在非 Windows（POSIX）平台成立，**這次跑在
 #                          Windows 上所以沒跑**。
 #   `[MAC-NATIVE-ONLY]`  ＝更窄的 darwin 專屬版（`brew`／`launchd`／BSD `ps` 這類）。
 # 兩者都視為「已標籤」——判準只問「作者有沒有標明這是哪一側的覆蓋損失」。
-POSIX_NATIVE_SKIP_TAG = "[POSIX-NATIVE-ONLY]"
-MAC_NATIVE_SKIP_TAG = "[MAC-NATIVE-ONLY]"
 NON_WINDOWS_SKIP_TAGS: tuple[str, ...] = (POSIX_NATIVE_SKIP_TAG, MAC_NATIVE_SKIP_TAG)
 
 # 🔴 R75 新增（QA-R74-02）：第三種語意——**這支測試沒跑是因為機器缺工具／缺環境**，
@@ -683,7 +686,7 @@ _SITE_CLASS_CENSUS: dict[str, dict[str, int]] = {
         # `test_selfimproving_p7_push.py::test_AT_749_5_E_2_c_…` 的 Windows 限定 skip）；
         # 該測試其後改為各平台都真的會跑（Windows 用 8.3 短名／`\\?\`／大小寫／斜線別名，POSIX 用
         # 符號連結／結尾斜線／`..` 別名），skip 站點移除 ⇒ 改回 15（TCS-P7 勘誤 E-78）。
-        "windows-only": 15,
+        "windows-only": 17,
         "posix-only": 10,
         # 🔴 本輪重釘 `tool-absence` 36 → 37（**非放寬**：本表判準是「相等」，任一格變動都
         # 必須有人回來改，失敗訊息自己會印出該填的數字 ⇒ 重釘是設計好的流程）。新站點＝

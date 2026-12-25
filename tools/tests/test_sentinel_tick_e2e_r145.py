@@ -267,7 +267,7 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
         now = datetime.now(UTC).astimezone()
         decision = type("D", (), {"band": "halt", "per_axis": (), "binding": quota_policy.Axis(
             "seven_day", 97.0, (now + timedelta(days=2)).isoformat())})()
-        marker, rejected = qg.halt_marker_or_rejection("sid-hit-pct", decision, now, None, "payload")
+        marker, rejected = qg.halt_marker_or_rejection("sid-hit", decision, now, None, "payload")
         self.assertIsNone(rejected)
         self.assertEqual(marker["pct"], 97.0)
 
@@ -317,7 +317,8 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
 
         def gather(sid, transcript, now):
             asked.append(sid)
-            return SimpleNamespace(ruling=ruling, state=SimpleNamespace(measured_at=now.isoformat()))
+            return SimpleNamespace(
+                ruling=ruling, state=SimpleNamespace(measured_at=now.isoformat()))
 
         for minutes, want in ((59, False), (61, True)):
             state = {"state": "waiting", "reset_at": (now + timedelta(minutes=minutes)).isoformat()}
@@ -334,7 +335,8 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
 
     def test_another_driver_blocks_the_early_wake_in_the_real_tick(self) -> None:
         """撞線事件之後有另一個駕駛 ⇒ 即使額度已恢復、閒置夠久也不起第二窗。"""
-        hit = {"kind": "seven_day", "timestamp": (datetime.now(UTC) - timedelta(seconds=4000)).isoformat(),
+        at = datetime.now(UTC) - timedelta(seconds=4000)
+        hit = {"kind": "seven_day", "timestamp": at.isoformat(),
                "text": "You've hit your weekly limit · resets Dec 29, 9am (Asia/Taipei)"}
         for sid, driver, want in (("sid-early-alone", None, 1),
                                   ("sid-early-driven", {"kind": "assistant", "timestamp": "x"}, 0)):

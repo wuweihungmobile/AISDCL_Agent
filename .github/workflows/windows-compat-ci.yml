@@ -435,6 +435,7 @@ on:
       - "CLAUDE.md"
       - "tools/lib/windows_skip_tags.py"
       - "tools/lib/skip_tag_policy.py"
+      - "tools/lib/skip_tag_homes.py"
       - "tools/lib/skip_static_scan.py"
       - "tools/lib/skip_source_io.py"
       # 🔴 R83：本輪新增的第 N 支 tools/lib/ SSOT（`schedule_backend.py`＝「這台機器用哪個
@@ -974,6 +975,7 @@ on:
       - "CLAUDE.md"
       - "tools/lib/windows_skip_tags.py"
       - "tools/lib/skip_tag_policy.py"
+      - "tools/lib/skip_tag_homes.py"
       - "tools/lib/skip_static_scan.py"
       - "tools/lib/skip_source_io.py"
       # 🔴 R83：本輪新增的第 N 支 tools/lib/ SSOT（`schedule_backend.py`＝「這台機器用哪個

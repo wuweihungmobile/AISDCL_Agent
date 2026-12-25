@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from failure_patterns import pytest_skip  # noqa: E402  ← pytest 略過行的寫法只有一家
 from skip_profile_key import platform_of, profile_axis_problems  # noqa: E402
+from skip_tag_homes import TAG_HOME_PLATFORMS as _TAG_HOME_PLATFORMS  # noqa: E402
 from skip_tag_policy import (  # noqa: E402
     _EXEMPT_HANDOVER_RE,
     DEBT_SKIP_TAG,
@@ -1233,15 +1234,7 @@ def skip_group_census_problems(
 # 落款＝`docs/06_quality/skip_id_ledger.json`）。本檔刻意不複製 id 集合：兩個粒度各有
 # 各的用途（本檔擋退步、那邊答覆蓋），但同一份 id 不得住兩個家。
 # 形狀＝`dict[str, tuple[str, ...]]`：標籤字面 → 唯一跑得到它的平台（標籤語意的直接編碼）。
-# 刻意寫成兩行而非逐條一行：本檔緊貼 `guardrail_lib<=400`，而註解不計 `count_loc`。
-_TAG_HOME_PLATFORMS = {WINDOWS_NATIVE_SKIP_TAG: ("win32",), MAC_NATIVE_SKIP_TAG: ("darwin",),
-                       POSIX_NATIVE_SKIP_TAG: ("darwin", "linux")}
-
-
-# 純函式：這句 skip 理由說它只在哪些平台跑得到；沒有平台標籤回空。非綠守衛用它判別的平台的綠能不能
-# 替這支略過的測試作證（APD §21.12 十一）。
-def home_platforms(reason: str) -> tuple[str, ...]:
-    return next((p for t, p in _TAG_HOME_PLATFORMS.items() if reason.lstrip().startswith(t)), ())
+# 表住 `skip_tag_homes`。
 
 
 # 純函式：`platform` 上的 `platform` 群 skip，需要哪些平台才承接得住（由標籤語意推導）。

@@ -581,7 +581,7 @@ class StuckOrphanRetryTest(_Fake):
         self.assertEqual((list(stuck), calls), (["X"], leases_discover.STUCK_ATTEMPTS))
 
 
-@unittest.skipUnless(sys.platform == "win32", "Job Object 只在 Windows")
+@unittest.skipUnless(sys.platform == "win32", "[WINDOWS-NATIVE-ONLY] Job Object 只在 Windows")
 class SandboxOwnedProcsTest(unittest.TestCase):
     """收尾只結束「本沙盒工作物件的成員」，不靠 pid／ppid 猜（獨立 QA s15 P1：pid 回收誤殺）。
     角色全是本測試自己起的假行程。"""
@@ -719,7 +719,7 @@ class SandboxOwnedProcsTest(unittest.TestCase):
         _out, err = communicate_bounded(member, b"")
         self.assertEqual(member.returncode, 0, err)
 
-@unittest.skipUnless(sys.platform == "win32", "暫停起／放行只在 Windows")
+@unittest.skipUnless(sys.platform == "win32", "[WINDOWS-NATIVE-ONLY] 暫停起／放行只在 Windows")
 class PopenIntoBranchTest(unittest.TestCase):
     """`popen_into` 的失敗分支（獨立 QA s29 突變缺口）：任一條退化都會留下永遠暫停的行程，
     或把好好的子行程弄死／弄丟旗標。角色全是本測試自己起的假行程。"""

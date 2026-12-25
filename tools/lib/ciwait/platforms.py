@@ -2,14 +2,14 @@
 
 WHY：在哪個平台紅，就要那個平台的證據；別的平台的綠不能單獨替它作證（獨立 QA S24 P2-A：macOS 上
 標略過，再拿同名測試在 Linux 的通過結案）。平台一律用 `sys.platform` 的值：
-job 看 GitHub jobs API 的 `labels`，略過標籤的「家」只有一份，住 `skip_group_policy`。
+job 看 GitHub jobs API 的 `labels`，略過標籤的「家」只有一份，住 `skip_tag_homes`。
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 
-from lib.skip_group_policy import home_platforms
+from lib.skip_tag_homes import home_platforms
 
 #: runner 標籤開頭 → 平台。機型、版本、架構不同（arm64／Intel）算同一種。
 _LABELS = {"macos": "darwin", "windows": "win32", "ubuntu": "linux", "linux": "linux"}

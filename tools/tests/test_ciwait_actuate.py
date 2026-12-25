@@ -216,7 +216,8 @@ class ExecuteTest(unittest.TestCase):
                 gh.jobs[1] = [{"id": 5, "conclusion": done, "labels": ["macos-15-intel"]}]
                 actuate.execute([self.reroute_item()], run=gh, dry_run=False)
                 self.assertEqual(any("workflow" in w for w in gh.writes), sent, gh.writes)
-                self.assertEqual(any(w[-1].endswith("/rerun") for w in gh.writes), not sent)
+                rerun = any(w[-1].endswith("/rerun") for w in gh.writes)
+                self.assertEqual(rerun, not sent)
 
         gh = Gh()
         gh.dispatched = [{"id": 50, "run_attempt": 1}]

@@ -329,7 +329,7 @@ ON_WINDOWS, ON_MAC, ON_POSIX = (f"[{x}-NATIVE-ONLY]" for x in ("WINDOWS", "MAC",
 
 
 class TestEachPlatformNeedsItsOwnProof(Printed):
-    """S24 P2-A（S19 P2-2 的另一半）：只在 macOS 壞的測試，在 macOS 標略過或排除，再指 Linux 的綠替它作
+    """S24 P2-A：只在 macOS 壞的測試，在 macOS 標略過或排除，再指 Linux 的綠替它作
     證。在哪個平台紅就要那個平台的證據；本來就只屬於別的平台的，略過理由寫平台標籤才收。"""
 
     def world(self, own, other=f"PASSED {CASE}\n", *, name=CASE, here=MAC, there=LNX, **more):

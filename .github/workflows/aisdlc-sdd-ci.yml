@@ -89,6 +89,7 @@ on:
       - "tools/lib/skip_group_policy.py"  # census 直接 import：天花板與執行者登記表 SSOT
       - "tools/lib/skip_profile_key.py"  # census 直接 import：剖面鍵文法 SSOT
       - "tools/lib/skip_tag_policy.py"  # skip_group_policy 的 import：skip 分群標籤政策
+      - "tools/lib/skip_tag_homes.py"  # skip_tag_policy 的 import：平台標籤字面與所屬平台
       - "tools/lib/failure_patterns.py"  # skip_group_policy 的 import：pytest 略過行的解析（非綠守衛共用）
       - "tools/lib/platform_utils.py"  # census 入口 __main__ 的 init_utf8_streams（stdio UTF-8 唯一實作）
       # R84／C3：test_hook_wiring_cwd_safety.py 現在會**複製**這支啟動器來構造
@@ -140,6 +141,7 @@ on:
       - "tools/lib/skip_group_policy.py"  # census 直接 import：天花板與執行者登記表 SSOT
       - "tools/lib/skip_profile_key.py"  # census 直接 import：剖面鍵文法 SSOT
       - "tools/lib/skip_tag_policy.py"  # skip_group_policy 的 import：skip 分群標籤政策
+      - "tools/lib/skip_tag_homes.py"  # skip_tag_policy 的 import：平台標籤字面與所屬平台
       - "tools/lib/failure_patterns.py"  # skip_group_policy 的 import：pytest 略過行的解析（非綠守衛共用）
       - "tools/lib/platform_utils.py"  # census 入口 __main__ 的 init_utf8_streams（stdio UTF-8 唯一實作）
       # R84／C3：test_hook_wiring_cwd_safety.py 現在會**複製**這支啟動器來構造
