@@ -78,7 +78,7 @@ def rv_ct04(ctx: CaseContext) -> None:
     落 `resume_gate_override`、無人仍 rc 2、(f) 目標代理不在本 sid ⇒ rc 0（TCS §9 D 現況）、
     (g) `AUTOSDD_RESUME_AGENT_TOKENS` 只准下修（下修 ⇒ 300,000 冷被擋；上修 ⇒ 850,000 仍擋）。"""
     sb = ctx.sandbox()
-    tmp = ctx.tmpdir("AutoSDD_RV_ct04_")
+    tmp = ctx.tmpdir("AutoSDD_RealVerify_ct04_")
     slug = tmp / "slug"
     _put_agent(slug, sb.sid, "rvct04hot", OPUS, 600_000)
     _put_agent(slug, sb.sid, "rvct04c300", OPUS, 300_000)
@@ -143,7 +143,7 @@ def rv_ct06(ctx: CaseContext) -> None:
     `env_example_problems` 與 `--print-env-example` 比對）且無退役鍵；(c) `--print-env-example`
     無舊鍵、四新鍵出廠值正確。"""
     sb = ctx.sandbox()
-    tmp = ctx.tmpdir("AutoSDD_RV_ct06_")
+    tmp = ctx.tmpdir("AutoSDD_RealVerify_ct06_")
     _put_agent(tmp / "slug", sb.sid, "rvct06a", SONNET, 300_000)
     text0, beat0 = _quiet_watch(ctx, sb, tmp, label="CT06(a-未設)")
     text1, beat1 = _quiet_watch(ctx, sb, tmp, env_extra={RETIRED: "200000"}, label="CT06(a-退役鍵)")
@@ -210,7 +210,7 @@ def rv_ct10(ctx: CaseContext) -> None:
     (d) longwait `n_s*`＝⌊1.25·c/(rc·c+1500)⌋（Opus 22／未知 11）；(e) `qw_calc.p_of(c)`＝
     64,500＝讀額度權重常數 0.1（`QUOTA_READ_WEIGHT`）、與成本面 `read_weight`（Opus 0.05）分開。"""
     sb = ctx.sandbox()
-    tmp = ctx.tmpdir("AutoSDD_RV_ct10_")
+    tmp = ctx.tmpdir("AutoSDD_RealVerify_ct10_")
     c = 300_000
     want = {"opus": int(2.0 * c // (2 * 0.05 * c + 4500)),
             "unknown": int(2.0 * c // (2 * 0.1 * c + 4500))}

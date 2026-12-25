@@ -138,7 +138,7 @@ class SnapshotDiffTest(_Home):
         )
         before = self.take()
         self.sched["AutoSDD_HandoffSpawn_x"] = (
-            r"pythonw C:\T\AutoSDD_RV_sbx_zzzz\x.py"
+            r"pythonw C:\T\AutoSDD_RealVerify_sbx_zzzz\x.py"
         )
         self.sched["AutoSDD_OpenItem_OI-1"] = "pythonw other"
         self.procs.append([5, "claude.exe -r SBXSID123"])
@@ -147,7 +147,7 @@ class SnapshotDiffTest(_Home):
         ) as fh:
             fh.write('{"sid":"SBXSID123"}\n')
         items = snapshot.diff(
-            before, self.take(), ["AutoSDD_RV_sbx_zzzz", "SBXSID123"]
+            before, self.take(), ["AutoSDD_RealVerify_sbx_zzzz", "SBXSID123"]
         )
         self.assertEqual(
             {(i["face"], i["token"] != "") for i in items},
@@ -161,8 +161,8 @@ class SnapshotDiffTest(_Home):
 
     def test_tokens_for_uses_this_cases_identifiers_only(self):
         sb = mock.Mock(
-            root=Path(tempfile.gettempdir()) / "AutoSDD_RV_sbx_abcd1234",
-            home=Path(tempfile.gettempdir()) / "AutoSDD_RV_sbx_abcd1234",
+            root=Path(tempfile.gettempdir()) / "AutoSDD_RealVerify_sbx_abcd1234",
+            home=Path(tempfile.gettempdir()) / "AutoSDD_RealVerify_sbx_abcd1234",
             sid="SID-1",
         )
         toks = snapshot.tokens_for([sb], "RID-1")
@@ -509,7 +509,7 @@ class FakeClaudeTableTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as d,
             mock.patch.object(leases, "LEASE_DIR", Path(d) / "L"),
         ):
-            home = Path(d) / "AutoSDD_RV_sbx_fake0001"
+            home = Path(d) / "AutoSDD_RealVerify_sbx_fake0001"
             if os.name != "nt":
                 with self.assertRaises(EnvMissing):
                     fakeclaude.build(home)
@@ -568,7 +568,7 @@ class FakeClaudeTableTest(unittest.TestCase):
                 Path(d),
                 "resume_ok",
                 sleep=3,
-                projdir=Path(d) / "AutoSDD_RV_sbx_x" / "proj",
+                projdir=Path(d) / "AutoSDD_RealVerify_sbx_x" / "proj",
             )
             rows = leases.read_rows(next((Path(d) / "L").glob("*.jsonl")))
             self.assertEqual(
@@ -602,7 +602,7 @@ class SweepLegacyTest(_Home):
                 "x" if p.suffix != ".jsonl" else "57d0ccad\n",
                 encoding="utf-8",
             )
-        x7 = self.claude / "projects" / "C--T-AutoSDD-RV-sbx-78znhvop"
+        x7 = self.claude / "projects" / "C--T-AutoSDD-RealVerify-sbx-78znhvop"
         x7.mkdir()
         return files, keep, x7
 

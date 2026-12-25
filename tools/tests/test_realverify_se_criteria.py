@@ -155,7 +155,7 @@ class ProdSnapshotTokenTest(unittest.TestCase):
     """P2-2：正式替身的 sid／根必須進快照字樣，否則漏轉送 TRACE_DIR 也照樣 PASS。"""
 
     def test_se09_registers_box_tokens_before_anything_can_fail(self) -> None:
-        boxes = [SimpleNamespace(sid=f"sid-{t}", root=_FAKE / f"AutoSDD_RVprod_r-{t}")
+        boxes = [SimpleNamespace(sid=f"sid-{t}", root=_FAKE / f"AutoSDD_RealVerifyProd_r-{t}")
                  for t in "abc"]
         ctx = _ctx()
 

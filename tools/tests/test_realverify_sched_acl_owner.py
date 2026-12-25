@@ -89,7 +89,7 @@ class CaseWiringTest(unittest.TestCase):
 
     def _run(self, listing, rows=()):
         ctx = CaseContext("RV-ACL1")
-        tmp = tempfile.TemporaryDirectory(prefix="AutoSDD_RVunit_acl_")
+        tmp = tempfile.TemporaryDirectory(prefix="AutoSDD_RealVerifyUnit_acl_")
         self.addCleanup(tmp.cleanup)
         (Path(tmp.name) / m.sched_acl.SAMPLE_FILE).write_text(
             "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8-sig")

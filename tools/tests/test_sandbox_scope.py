@@ -36,7 +36,7 @@ import sandbox_scope as ss  # noqa: E402
 NOW = datetime.now().astimezone().replace(microsecond=0)
 
 
-def _sandbox(parent: Path, name: str = "AutoSDD_RV_sbx_t1") -> Path:
+def _sandbox(parent: Path, name: str = "AutoSDD_RealVerify_sbx_t1") -> Path:
     home = parent / name
     (home / ".git").mkdir(parents=True)
     ss.write_identity(home, run_id="r1", sid="s1", owner_pid=os.getpid(), now=NOW)
@@ -70,14 +70,14 @@ class IdentityAndHomeTest(_Tmp):
         (marked / "wt").mkdir()
         self.assertTrue(ss.is_sandbox(marked / "wt"))  # ⑤身分檔在上一層
         # ②大小寫異、無身分檔：判準走 normcase＝只在大小寫不敏感檔案系統（Windows）才同名；
-        # POSIX 上 `autosdd_rv_SBX_x` 是另一個目錄名，不得誤認為沙盒（那會把一般目錄鎖成唯讀）
+        # POSIX 上 `autosdd_realverify_SBX_x` 是另一個目錄名，不得誤認為沙盒（那會把一般目錄鎖成唯讀）
         self.assertEqual(
-            ss.is_sandbox(self.tmp / "autosdd_rv_SBX_x"), os.path.normcase("A") == "a"
+            ss.is_sandbox(self.tmp / "autosdd_realverify_SBX_x"), os.path.normcase("A") == "a"
         )
-        self.assertTrue(ss.is_sandbox(self.tmp / "C--x-AutoSDD-RV-sbx-abc"))  # ③slug 段（原大小寫）
+        self.assertTrue(ss.is_sandbox(self.tmp / "C--x-AutoSDD-RealVerify-sbx-abc"))  # ③slug 段（原大小寫）
         self.assertEqual(
-            ss.sandbox_home(self.tmp / "AutoSDD_RV_sbx_q" / "a" / "b").name.lower(),
-            "autosdd_rv_sbx_q",
+            ss.sandbox_home(self.tmp / "AutoSDD_RealVerify_sbx_q" / "a" / "b").name.lower(),
+            "autosdd_realverify_sbx_q",
         )
 
     def test_at_se_04_grant_clamps_to_lease_max_and_cap_and_revoke_nulls(self) -> None:
@@ -159,7 +159,7 @@ class VerdictTest(_Tmp):
             now=NOW,
         )
         self.assertEqual((same.allow, same.reason), (True, "production"))
-        wt = self.tmp / "AutoSDD_RV_sbx_wt" / "wt"
+        wt = self.tmp / "AutoSDD_RealVerify_sbx_wt" / "wt"
         wt.mkdir(parents=True)
         (wt / ".git").write_text("gitdir: ../x\n", encoding="utf-8")
         self.assertEqual(
@@ -169,13 +169,13 @@ class VerdictTest(_Tmp):
     def test_at_se_08_missing_targets_only_matter_when_a_sandbox_is_flagged(self) -> None:
         """沙盒家已刪、pkg 指向它→target_missing；沙盒在而 pkg 檔已刪→target_missing；
         正式 pkg 已刪→allow production。"""
-        gone = self.tmp / "AutoSDD_RV_sbx_gone"
+        gone = self.tmp / "AutoSDD_RealVerify_sbx_gone"
         prod = self.tmp / "Prod"
         (prod / ".git").mkdir(parents=True)
         self.assertEqual(
             ss.target_verdict(cwd=prod, pkg=_pkg(self.tmp, gone), now=NOW).reason, "target_missing"
         )
-        home = _sandbox(self.tmp, "AutoSDD_RV_sbx_ok")
+        home = _sandbox(self.tmp, "AutoSDD_RealVerify_sbx_ok")
         self.assertEqual(
             ss.target_verdict(cwd=home, pkg=home / "handoff" / "absent.md", now=NOW).reason,
             "target_missing",
@@ -443,7 +443,7 @@ class JobEnvTest(_Tmp):
 
     def test_at_se_37_missing_sandbox_home_applies_nothing_and_builds_nothing(self) -> None:
         """已刪沙盒家目錄下的居所 ⇒ ResidenceMissing(rc 9)；環境與目錄皆不動（MU-SE-22）。"""
-        value = str(self.tmp / "AutoSDD_RV_sbx_gone" / "traces")
+        value = str(self.tmp / "AutoSDD_RealVerify_sbx_gone" / "traces")
         before = sorted(p.name for p in self.tmp.rglob("*"))
         with mock.patch.dict(os.environ, {}, clear=False):
             for key in ("AUTOSDD_TRACE_DIR", "AUTOSDD_SENTINEL_OFF"):  # 後者＝runner 洩漏圍籬
@@ -474,7 +474,7 @@ class JobEnvTest(_Tmp):
             "print('TRACE=' + os.environ.get('AUTOSDD_TRACE_DIR', ''))\n"
         )
         lib = str(_REPO_ROOT / "tools" / "lib")
-        gone = self.tmp / "AutoSDD_RV_sbx_gone" / "traces"
+        gone = self.tmp / "AutoSDD_RealVerify_sbx_gone" / "traces"
         proc = subprocess.run(
             [sys.executable, "-c", script, lib, "--job-env", f"AUTOSDD_TRACE_DIR={gone}"],
             capture_output=True,
@@ -485,7 +485,7 @@ class JobEnvTest(_Tmp):
         )
         self.assertEqual(proc.returncode, 9, proc.stderr)
         self.assertEqual(len(proc.stderr.strip().splitlines()), 1)
-        self.assertFalse((self.tmp / "AutoSDD_RV_sbx_gone").exists())
+        self.assertFalse((self.tmp / "AutoSDD_RealVerify_sbx_gone").exists())
         ok = subprocess.run(
             [
                 sys.executable,

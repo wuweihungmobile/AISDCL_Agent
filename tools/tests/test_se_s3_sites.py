@@ -78,7 +78,7 @@ class _Base(unittest.TestCase):
         self.tmp = Path(self._tmp.name).resolve()
 
     def sandbox(self, lease_min: int | None = 30) -> Path:
-        home = self.tmp / f"AutoSDD_RV_sbx_{uuid.uuid4().hex[:8]}"
+        home = self.tmp / f"AutoSDD_RealVerify_sbx_{uuid.uuid4().hex[:8]}"
         (home / ".git").mkdir(parents=True)
         (home / "traces").mkdir()
         ss.write_identity(home, run_id="r1", sid="s1", owner_pid=os.getpid(), now=NOW)
@@ -280,7 +280,7 @@ class NotifySiteTest(_Base):
     """tools/lib/quota_escalation.py：`alert`／`patrol_housekeeping` 的通知首判。"""
 
     def _dead_sandbox_transcript(self) -> Path:
-        path = self.tmp / "C--x-AutoSDD-RV-sbx-abc12345" / "s.jsonl"
+        path = self.tmp / "C--x-AutoSDD-RealVerify-sbx-abc12345" / "s.jsonl"
         path.parent.mkdir()
         path.write_text("{}", encoding="utf-8")
         return path

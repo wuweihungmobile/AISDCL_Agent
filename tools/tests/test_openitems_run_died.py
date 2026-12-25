@@ -405,7 +405,7 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
             "ev": "open", "id": oi_ledger.next_id(ev, now), "by": "human", "title": "t",
             "source": SRC, "scope": "r217", "kind": "auto", "check": check,
             "ts": (now - timedelta(minutes=60)).isoformat(timespec="seconds")}])[0]["id"]
-        task = "AutoSDD_RV_sbx_oi_died_task"
+        task = "AutoSDD_RealVerify_sbx_oi_died_task"
         oi_ledger.append(root, lambda _e: [{
             "ev": "drive", "id": item_id, "by": "human", "task": task, "credential": "c",
             "ts": (now - timedelta(minutes=3)).isoformat(timespec="seconds"),

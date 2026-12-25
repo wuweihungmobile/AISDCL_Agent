@@ -39,7 +39,7 @@ from lib.sessionctl import (  # noqa: E402
 
 OWNER = "798a7bf1-a991-4a08-8ab8-d0736296f823"
 ACKER = "bbbbbbbb-1111-2222-3333-444444444444"
-LABEL = "AutoSDD_RV_sbx_HandoffSpawn_798a7bf1_202611152002"
+LABEL = "AutoSDD_RealVerify_sbx_HandoffSpawn_798a7bf1_202611152002"
 SOURCE_DIR = _REPO_ROOT / "tools" / "lib" / "sessionctl"
 
 

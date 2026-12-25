@@ -17,7 +17,7 @@ import sandbox_scope  # noqa: E402
 import sentinel_lifecycle  # noqa: E402
 from _platform_helpers import ABS_FAKE_REPO, spawn_stdlib_sleeper  # noqa: E402
 
-SBX = "AutoSDD_RV_sbx_13798972"
+SBX = "AutoSDD_RealVerify_sbx_13798972"
 JOB = "AutoSDD_HandoffSpawn_23ea2c7e_202612230226"
 BOX = ABS_FAKE_REPO / "Temp" / SBX
 XML = f'<Arguments>"{BOX / "tools" / "sessionctl.py"}" park --fire</Arguments>'

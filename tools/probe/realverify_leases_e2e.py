@@ -4,9 +4,9 @@ E2E-S5-01（代理被殺）：真子行程用 `leases.register_once` 登記沙�
 finally** 就 `os._exit`（模擬被額度切斷）；排程仍在、XML 含 EndBoundary＋
 DeleteExpiredTaskAfter；父行程 `replay` 依帳判主人已死 ⇒ 排程被撤並回讀確認不存在。
 E2E-S5-02（主人存活不撤）：本行程自己登記的排程，`replay` 不動它；`revoke_run` 才撤。
-E2E-S5-03（發現式掃描）：未登記的 `AutoSDD_RV_` 殘留被 `discover_sweep` 撤；帳上存活主人的不動。
-全程帳目錄用暫存目錄（`LEASE_DIR` 換掉），不碰真 `~/.autosdd`；排程名 `AutoSDD_RV_leasee2e_*`、觸發
-時刻在 2 小時後且 Action 為 `pythonw -c pass`，永不干擾真工作。結尾回讀確認殘留 0。
+E2E-S5-03（發現式掃描）：未登記的 `AutoSDD_RealVerify_` 殘留被 `discover_sweep` 撤；存活主人的不動。
+全程帳目錄用暫存目錄（`LEASE_DIR` 換掉），不碰真 `~/.autosdd`；排程
+`AutoSDD_RealVerify_leasee2e_*`、2 小時後觸發、Action＝`pythonw -c pass`；結尾回讀殘留 0。
 末行 `LEASES_E2E_VERDICT=pass|fail`；rc 0／1。
 """
 from __future__ import annotations
@@ -44,7 +44,7 @@ def _xml(name: str) -> str:
 def main() -> int:
     results: list[tuple[str, bool, str]] = []
     tag = uuid.uuid4().hex[:8]
-    names = {k: f"AutoSDD_RV_leasee2e_{k}_{tag}" for k in ("kill", "live", "stray")}
+    names = {k: f"AutoSDD_RealVerify_leasee2e_{k}_{tag}" for k in ("kill", "live", "stray")}
     fire = (datetime.now() + timedelta(hours=2)).replace(microsecond=0)
     at = fire.isoformat(timespec="seconds")
     lease_dir = Path(tempfile.mkdtemp(prefix="realverify_leases_e2e_")) / "leases"

@@ -4,7 +4,7 @@ WHY：L1／L2 擋的是「已知的洩漏路徑」；新型外洩第一次出現
 一次真環境的各個面，差異裡**含本案沙盒字樣**（沙盒根／sid／slug／run_id）者＝外洩，案例判 fail。
 不含字樣的差異（掌舵者真主控、`AutoSDD_OpenItem_OI-*`、真哨兵同時在跑）只記 note，不判（D-9）。
 全部**唯讀**；`~/.claude.json` 只取 `projects` 鍵名（不讀值、不寫，REQ-SE-51）。
-偏離 D-9 的一處（WHY）：per-case 字樣不含泛用前綴 `AutoSDD_RV_sbx_`——別的 realverify 視窗（如 OpenItem
+偏離 D-9 的一處（WHY）：per-case 字樣不含泛用前綴 `AutoSDD_RealVerify_sbx_`——別的 realverify 視窗（如 OpenItem
 驅動器）同時在跑時，它們的沙盒必然含泛用前綴，會把本案誤判為洩漏；本案**自己**的根／sid／slug／run_id
 已足以抓到本案的洩漏（外洩物必含其一）。
 """  # noqa: E501

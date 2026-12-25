@@ -69,7 +69,7 @@ class LedgerBeforeActionTest(_Base):
             return {"next_run_time": "x"}
 
         with mock.patch.object(sched, "register_once", side_effect=fake_register):
-            leases.register_once("AutoSDD_RV_t1", "2026-11-21T12:00:00", "-c pass")
+            leases.register_once("AutoSDD_RealVerify_t1", "2026-11-21T12:00:00", "-c pass")
         self.assertEqual(seen, [["intent"]], "動作前帳上必須已有 intent 列")
         states = [r["state"] for r in self.rows(leases.current_run_id())]
         self.assertEqual(states, ["intent", "made"])
@@ -77,14 +77,14 @@ class LedgerBeforeActionTest(_Base):
     def test_register_failure_leaves_intent_so_replay_can_still_revoke(self):
         with mock.patch.object(sched, "register_once", side_effect=RuntimeError("boom")), \
                 self.assertRaises(RuntimeError):
-            leases.register_once("AutoSDD_RV_t2", "2026-11-21T12:00:00", "-c pass")
-        self.existing.add("AutoSDD_RV_t2")  # 半登記：排程器其實有了
+            leases.register_once("AutoSDD_RealVerify_t2", "2026-11-21T12:00:00", "-c pass")
+        self.existing.add("AutoSDD_RealVerify_t2")  # 半登記：排程器其實有了
         self.assertEqual(leases.replay(NOW), [])  # 本行程 pid 沒被標活（假 proc_probe）＝死
-        self.assertNotIn("AutoSDD_RV_t2", self.existing)
+        self.assertNotIn("AutoSDD_RealVerify_t2", self.existing)
 
     def test_os_expiry_is_fire_plus_lease_max(self):
         with mock.patch.object(sched, "register_once", return_value={}) as reg:
-            leases.register_once("AutoSDD_RV_t3", "2026-11-21T12:00:00", "-c pass")
+            leases.register_once("AutoSDD_RealVerify_t3", "2026-11-21T12:00:00", "-c pass")
         self.assertEqual(reg.call_args.kwargs["expire_at_local_iso"], "2026-11-21T12:30:00")
 
     def test_unknown_kind_is_refused_loudly(self):
@@ -94,9 +94,9 @@ class LedgerBeforeActionTest(_Base):
     def test_sched_script_carries_endboundary_and_delete_expired_only_when_asked(self):
         with mock.patch.object(sched, "_ps", return_value=(0, "")) as ps, \
                 mock.patch.object(sched, "read_back", return_value={"next_run_time": "x"}):
-            sched.register_once("AutoSDD_RV_a", "2026-11-21T12:00:00", "-c pass",
+            sched.register_once("AutoSDD_RealVerify_a", "2026-11-21T12:00:00", "-c pass",
                                 expire_at_local_iso="2026-11-21T12:30:00")
-            sched.register_once("AutoSDD_RV_b", "2026-11-21T12:00:00", "-c pass")
+            sched.register_once("AutoSDD_RealVerify_b", "2026-11-21T12:00:00", "-c pass")
         with_exp, without = ps.call_args_list[0].args[0], ps.call_args_list[1].args[0]
         self.assertIn("EndBoundary = '2026-11-21T12:30:00'", with_exp)
         self.assertIn("DeleteExpiredTaskAfter = 'PT0S'", with_exp)
@@ -106,53 +106,53 @@ class LedgerBeforeActionTest(_Base):
 
 class ReplayOwnerTest(_Base):
     def test_dead_owner_is_orphan_and_gets_revoked_and_closed(self):
-        self.put("r1", "AutoSDD_RV_x", "made")
-        self.existing.add("AutoSDD_RV_x")
+        self.put("r1", "AutoSDD_RealVerify_x", "made")
+        self.existing.add("AutoSDD_RealVerify_x")
         self.assertEqual(leases.replay(NOW), [])
         self.assertEqual(self.existing, set())
         self.assertEqual([r["state"] for r in self.rows("r1")], ["made", "revoked", "closed"])
 
     def test_verified_alive_owner_is_never_revoked_even_after_expiry(self):
         self.alive[4242] = (True, STARTED)
-        self.put("r1", "AutoSDD_RV_x", "made", expires_at=NOW - timedelta(hours=9))
-        self.existing.add("AutoSDD_RV_x")
+        self.put("r1", "AutoSDD_RealVerify_x", "made", expires_at=NOW - timedelta(hours=9))
+        self.existing.add("AutoSDD_RealVerify_x")
         self.assertEqual(leases.replay(NOW), [])
-        self.assertIn("AutoSDD_RV_x", self.existing)
+        self.assertIn("AutoSDD_RealVerify_x", self.existing)
 
     def test_pid_reuse_with_different_start_time_counts_as_dead(self):
         self.alive[4242] = (True, "2026-11-21T11:59:00+08:00")
-        self.put("r1", "AutoSDD_RV_x", "made")
-        self.existing.add("AutoSDD_RV_x")
+        self.put("r1", "AutoSDD_RealVerify_x", "made")
+        self.existing.add("AutoSDD_RealVerify_x")
         leases.replay(NOW)
         self.assertEqual(self.existing, set())
 
     def test_unverifiable_owner_falls_back_to_expires_at(self):
         self.alive[4242] = (True, None)
-        self.put("r1", "AutoSDD_RV_keep", "made", expires_at=NOW + timedelta(minutes=5))
-        self.put("r2", "AutoSDD_RV_drop", "made", expires_at=NOW - timedelta(minutes=5))
-        self.existing |= {"AutoSDD_RV_keep", "AutoSDD_RV_drop"}
+        self.put("r1", "AutoSDD_RealVerify_keep", "made", expires_at=NOW + timedelta(minutes=5))
+        self.put("r2", "AutoSDD_RealVerify_drop", "made", expires_at=NOW - timedelta(minutes=5))
+        self.existing |= {"AutoSDD_RealVerify_keep", "AutoSDD_RealVerify_drop"}
         leases.replay(NOW)
-        self.assertEqual(self.existing, {"AutoSDD_RV_keep"})
+        self.assertEqual(self.existing, {"AutoSDD_RealVerify_keep"})
 
     def test_unrevokable_task_is_reported_and_account_is_not_closed(self):
-        self.put("r1", "AutoSDD_RV_x", "made")
-        self.existing.add("AutoSDD_RV_x")
+        self.put("r1", "AutoSDD_RealVerify_x", "made")
+        self.existing.add("AutoSDD_RealVerify_x")
         with mock.patch.object(sched, "remove"):  # 撤銷動作無效：回讀仍在
-            self.assertEqual(leases.replay(NOW), ["AutoSDD_RV_x"])
+            self.assertEqual(leases.replay(NOW), ["AutoSDD_RealVerify_x"])
         self.assertNotIn("closed", [r["state"] for r in self.rows("r1")])
-        self.assertEqual(leases.orphan_idents(NOW), ["AutoSDD_RV_x"], "下次仍是孤兒，不會被假結清")
+        self.assertEqual(leases.orphan_idents(NOW), ["AutoSDD_RealVerify_x"], "下次仍是孤兒，不會被假結清")
 
     def test_corrupt_line_does_not_blind_the_ledger(self):
-        self.put("r1", "AutoSDD_RV_x", "made")
+        self.put("r1", "AutoSDD_RealVerify_x", "made")
         with (self.dir / "r1.jsonl").open("a", encoding="utf-8") as f:
             f.write('{"truncated": \n')
-        self.existing.add("AutoSDD_RV_x")
+        self.existing.add("AutoSDD_RealVerify_x")
         leases.replay(NOW)
         self.assertEqual(self.existing, set())
 
     def test_fully_closed_old_account_is_pruned_but_pending_one_is_not(self):
-        self.put("old", "AutoSDD_RV_a", "revoked")
-        self.put("pend", "AutoSDD_RV_b", "made")
+        self.put("old", "AutoSDD_RealVerify_a", "revoked")
+        self.put("pend", "AutoSDD_RealVerify_b", "made")
         self.alive[4242] = (True, STARTED)
         past = datetime.now().timestamp() - leases.PRUNE_AFTER_S - 60
         for n in ("old", "pend"):
@@ -166,21 +166,21 @@ class ReplayOwnerTest(_Base):
 class DiscoverSweepTest(_Base):
     def test_unregistered_residue_is_removed_but_live_owner_account_is_kept(self):
         self.alive[4242] = (True, STARTED)
-        self.put("other", "AutoSDD_RV_theirs", "made")  # 別的視窗、主人活
-        self.existing |= {"AutoSDD_RV_theirs", "AutoSDD_RV_stray"}
-        self.assertEqual(leases.discover_sweep(NOW), ["AutoSDD_RV_stray"])
-        self.assertEqual(self.existing, {"AutoSDD_RV_theirs"})
+        self.put("other", "AutoSDD_RealVerify_theirs", "made")  # 別的視窗、主人活
+        self.existing |= {"AutoSDD_RealVerify_theirs", "AutoSDD_RealVerify_stray"}
+        self.assertEqual(leases.discover_sweep(NOW), ["AutoSDD_RealVerify_stray"])
+        self.assertEqual(self.existing, {"AutoSDD_RealVerify_theirs"})
 
     def test_own_run_leftover_is_reported_as_leak(self):
         self.alive[4242] = (True, STARTED)
-        self.put("mine", "AutoSDD_RV_left", "made")
-        self.existing.add("AutoSDD_RV_left")
-        self.assertEqual(leases.discover_sweep(NOW, own_run_id="mine"), ["AutoSDD_RV_left"])
+        self.put("mine", "AutoSDD_RealVerify_left", "made")
+        self.existing.add("AutoSDD_RealVerify_left")
+        self.assertEqual(leases.discover_sweep(NOW, own_run_id="mine"), ["AutoSDD_RealVerify_left"])
 
     def test_dry_run_removes_nothing(self):
-        self.existing.add("AutoSDD_RV_stray")
-        self.assertEqual(leases.discover_sweep(NOW, dry_run=True), ["AutoSDD_RV_stray"])
-        self.assertEqual(self.existing, {"AutoSDD_RV_stray"})
+        self.existing.add("AutoSDD_RealVerify_stray")
+        self.assertEqual(leases.discover_sweep(NOW, dry_run=True), ["AutoSDD_RealVerify_stray"])
+        self.assertEqual(self.existing, {"AutoSDD_RealVerify_stray"})
 
 
 class RunnerWiringTest(_Base):
@@ -188,7 +188,7 @@ class RunnerWiringTest(_Base):
         return runner.Case("RV-T-s", "t", lambda ctx: None, (), False, True)
 
     def test_orphan_that_cannot_be_revoked_refuses_the_whole_batch(self):
-        stuck = ([], {"AutoSDD_RV_z": "stuck"})
+        stuck = ([], {"AutoSDD_RealVerify_z": "stuck"})
         with mock.patch.object(leases_discover, "preflight", return_value=stuck), \
                 mock.patch.object(leases_discover, "refusal_handback", return_value=None), \
                 mock.patch.object(runner, "run_case") as rc:
@@ -202,7 +202,7 @@ class RunnerWiringTest(_Base):
                 mock.patch.object(runner, "run_case", return_value=passed), \
                 mock.patch.object(sched, "sched_lock", mock.MagicMock()), \
                 mock.patch.object(leases, "revoke_run", return_value=[]), \
-                mock.patch.object(leases, "discover_sweep", return_value=["AutoSDD_RV_leak"]):
+                mock.patch.object(leases, "discover_sweep", return_value=["AutoSDD_RealVerify_leak"]):
             self.assertEqual(runner.run("t", [self._case()], write_ledger=False), 1)
 
     def test_cleanup_all_rv_is_gone_and_sched_remove_lives_only_in_leases(self):

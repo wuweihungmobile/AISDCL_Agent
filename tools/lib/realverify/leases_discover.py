@@ -23,12 +23,14 @@ from . import leases, leases_undo, sched
 from .sandbox import slug_of
 
 SBX = sandbox_scope.SBX_PREFIX
-PROD = "AutoSDD_RVprod_"
+PROD = sandbox_scope.PROD_PREFIX
+_SBX_ALT = "(?:" + "|".join(map(re.escape, sandbox_scope.SBX_PREFIXES)) + ")"
+_PROD_ALT = "(?:" + "|".join(map(re.escape, sandbox_scope.PROD_PREFIXES)) + ")"
 # 路徑 token 以空白／引號／`=` 為界：`--job-env KEY=<沙盒家>\traces` 的 `KEY=` 不得併入沙盒根
 # （併入後解成不存在的路徑＝誤判主人已死，活沙盒的排程被撤；RV-WP47／56，OI-20261216-009 鄰案）。
-_SBX_ROOT_RE = re.compile(r"(?<![^\s\"'=])[^\s\"'=]*" + re.escape(SBX) + r"[A-Za-z0-9]+", re.I)
-_PROD_RUN_RE = re.compile(re.escape(PROD) + r"(\d{8}T\d{6}-\d+-[0-9a-f]{6})", re.I)
-_PROD_SLUG_RE = re.compile(r"AutoSDD-RVprod-(\d{8}T\d{6}-\d+-[0-9a-f]{6})", re.I)
+_SBX_ROOT_RE = re.compile(r"(?<![^\s\"'=])[^\s\"'=]*" + _SBX_ALT + r"[A-Za-z0-9]+", re.I)
+_PROD_RUN_RE = re.compile(_PROD_ALT + r"(\d{8}T\d{6}-\d+-[0-9a-f]{6})", re.I)
+_PROD_SLUG_RE = re.compile(_PROD_ALT.replace("_", "-") + r"(\d{8}T\d{6}-\d+-[0-9a-f]{6})", re.I)
 
 
 @dataclass(frozen=True)
@@ -88,7 +90,7 @@ def _scan_sched(now: datetime) -> list[Finding]:
     out: list[Finding] = []
     keep = leases.live_idents(now)
     for name, action in sorted(sched.list_actions("AutoSDD_*").items()):
-        if name.startswith(sched.PREFIX):                    # 舊規則：RV 前綴排程不在存活帳內＝殘留
+        if name.startswith(sandbox_scope.NAME_PREFIXES):  # 舊規則：RV 排程不在存活帳＝殘留
             if name not in keep:
                 out.append(Finding("sched", name, "RV 排程不在任何主人存活的帳內"))
             continue
@@ -104,12 +106,16 @@ def _scan_sched(now: datetime) -> list[Finding]:
     return out
 
 
+def _glob_all(root: Path, prefixes: tuple[str, ...]) -> list[Path]:
+    return sorted({d for prefix in prefixes for d in root.glob(f"{prefix}*")})
+
+
 def _scan_dirs(now: datetime, tmp_root: Path) -> list[Finding]:
     out: list[Finding] = []
-    for d in sorted(tmp_root.glob(f"{SBX}*")):
+    for d in _glob_all(tmp_root, sandbox_scope.SBX_PREFIXES):
         if d.is_dir() and _home_state(d, now) == "dead":
             out.append(Finding("dir", str(d), "沙盒家目錄的主人已死（或無身分檔且逾 LEASE_CAP）"))
-    for d in sorted(tmp_root.glob(f"{PROD}*")):
+    for d in _glob_all(tmp_root, sandbox_scope.PROD_PREFIXES):
         m = _PROD_RUN_RE.search(d.name)
         if d.is_dir() and m and _prod_dead(m.group(1), now):
             out.append(Finding("dir", str(d), "RVprod 目錄的 run 帳非存活"))
@@ -123,14 +129,14 @@ def classify_projects(now: datetime, projects: Path, sessions: Path | None,
     out: list[tuple[Path, bool, str]] = []
     if not projects.is_dir():
         return out
-    live_roots = {slug_of(p) for p in tmp_root.glob(f"{SBX}*") if p.is_dir()}
+    live_roots = {slug_of(p) for p in _glob_all(tmp_root, sandbox_scope.SBX_PREFIXES) if p.is_dir()}
     cwd_slugs = {slug_of(r["cwd"]) for r in claude_session_registry.registry_rows(sessions) if isinstance(r.get("cwd"), str)}  # noqa: E501
-    mark = slug_of(SBX)
+    marks = [slug_of(p) for p in sandbox_scope.SBX_PREFIXES]
     for folder in sorted(projects.iterdir()):
         if not folder.is_dir():
             continue
         busy = any(s == folder.name or s.startswith(folder.name + "-") for s in cwd_slugs)
-        if mark in folder.name:
+        if any(mark in folder.name for mark in marks):
             held = any(folder.name == s or folder.name.startswith(s + "-") for s in live_roots)
             if held:
                 out.append((folder, False, "沙盒根仍存在"))

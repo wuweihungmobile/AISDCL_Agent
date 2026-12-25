@@ -381,9 +381,9 @@ def own_pending(run_id: str, kind: str = "sched_job") -> set[str]:
 
 def discover_sweep(now: datetime | None = None, *, dry_run: bool = False,
                    own_run_id: str | None = None) -> list[str]:
-    """舊規則的發現式掃描（未登記殘留）：`AutoSDD_RV_*` 排程不在任何「主人存活」帳列內 ⇒ 撤。
+    """舊規則發現式掃描（未登記殘留）：`AutoSDD_RealVerify_*` 排程不在任何「主人存活」帳列內 ⇒ 撤。
     `own_run_id` 的帳列視為已收尾（批次結束時呼叫，仍在的就是漏清）。回被判為殘留的工作名
-    （dry_run 時不撤）。沙盒字樣／RVprod 的擴充規則見 `leases_discover.scan`。"""
+    （dry_run 時不撤）。沙盒／RVprod 擴充規則見 `leases_discover.scan`。"""
     keep = live_idents(now)
     if own_run_id:
         keep -= own_pending(own_run_id)

@@ -198,8 +198,8 @@ class SandboxTest(_FakeCarrierMixin, unittest.TestCase):
 
 class SchedNamingTest(unittest.TestCase):
     def test_every_name_carries_the_rv_prefix(self):
-        self.assertEqual(sched.rv_name("x"), "AutoSDD_RV_x")
-        self.assertEqual(sched.rv_name("AutoSDD_RV_y"), "AutoSDD_RV_y")
+        self.assertEqual(sched.rv_name("x"), "AutoSDD_RealVerify_x")
+        self.assertEqual(sched.rv_name("AutoSDD_RealVerify_y"), "AutoSDD_RealVerify_y")
 
     def test_lock_is_exclusive_and_released(self):
         tmp = tempfile.TemporaryDirectory()  # 私有鎖檔：真全域鎖可能正被同機 realverify 案例持有
@@ -513,11 +513,11 @@ class R217SandboxCleanupTest(unittest.TestCase):
         tmp_root.mkdir()
         sessions = Path(self._td.name) / "sessions"
         sessions.mkdir()
-        alive_root = tmp_root / "AutoSDD_RV_sbx_alive1"
+        alive_root = tmp_root / "AutoSDD_RealVerify_sbx_alive1"
         alive_root.mkdir()
-        gone = tmp_root / "AutoSDD_RV_sbx_gone01"
-        used = tmp_root / "AutoSDD_RV_sbx_used01"
-        orphan2 = tmp_root / "AutoSDD_RV_sbx_gone02"
+        gone = tmp_root / "AutoSDD_RealVerify_sbx_gone01"
+        used = tmp_root / "AutoSDD_RealVerify_sbx_used01"
+        orphan2 = tmp_root / "AutoSDD_RealVerify_sbx_gone02"
         for p in (alive_root, gone, used, orphan2):
             (self.projects / slug_of(p)).mkdir()
         other = self.projects / "C--Users-me-Projects-real"

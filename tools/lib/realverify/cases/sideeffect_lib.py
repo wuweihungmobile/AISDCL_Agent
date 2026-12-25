@@ -47,7 +47,7 @@ from .sessionctl_park import (
 
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 SWITCH_TRACE = "autosdd_session_switch.jsonl"
-CTL_PREFIX = "AutoSDD_RV_ctl_"  # 主人行程與案例交換控制檔的 %TEMP% 目錄（不含沙盒前綴；先登記後建）
+CTL_PREFIX = "AutoSDD_RealVerify_control_"  # 主人行程與案例交換控制檔的 %TEMP% 目錄（不含沙盒前綴；先登記後建）
 
 
 # ───────────────────────────────────────────────────────────── 時間／等待
@@ -224,7 +224,7 @@ def window_problems(boxes: list[Sandbox]) -> list[str]:
         hit = next((b for b in boxes if b.sid in cmd), None)
         if hit is not None and not any(exe.startswith(h) for h in homes):
             out.append(f"真 claude 行程 pid={r['ProcessId']} 命令列含沙盒 sid {hit.sid[:8]}")
-    for r in _procs_json("Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like '*AutoSDD_RV*' } | "
+    for r in _procs_json("Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.Path -like '*AutoSDD_RealVerify*' -or $_.Path -like '*AutoSDD_RV*') } | "
                          "Select-Object Id,ProcessName,Path | ConvertTo-Json -Compress"):
         if any(str(r.get("Path") or "").lower().startswith(h) for h in homes):
             out.append(f"沙盒家目錄下的可見視窗 pid={r['Id']} {r.get('ProcessName')}")
@@ -365,7 +365,7 @@ class Runner:
 
 
 def control_dir(ctx: CaseContext) -> Path:
-    """父案例與子 runner 交換規格／ready／輸出的暫存目錄（`%TEMP%\\AutoSDD_RV_ctl_*`；先登記後建）。"""
+    """父案例與子 runner 交換規格／ready／輸出的暫存目錄（`%TEMP%\\AutoSDD_RealVerify_control_*`；先登記後建）。"""
     d = Path(tempfile.gettempdir()).resolve() / f"{CTL_PREFIX}{leases.current_run_id()}-{uuid.uuid4().hex[:4]}"
     leases.track_kind("temp_file", d)
     d.mkdir(parents=True)

@@ -1,4 +1,4 @@
-"""真 schtasks 載具（Windows）：`AutoSDD_RV_` 前綴、全域檔案鎖串行、必清、回讀
+"""真 schtasks 載具（Windows）：`AutoSDD_RealVerify_` 前綴、全域檔案鎖串行、必清、回讀
 NextRunTime／Principal。
 
 非 Windows 呼叫一律 `EnvMissing`（結構上走不到＝rc 2，不 skip 成綠）。
@@ -17,9 +17,11 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
+from lib import sandbox_scope
 from lib.win_spawn import quiet_python
 
-PREFIX = "AutoSDD_RV_"
+PREFIX = sandbox_scope.NAME_PREFIX
+# 鎖檔沿用舊名：改名前後的版本並存時仍要互斥（磁碟上的狀態檔名不改）。
 LOCK_PATH = Path(tempfile.gettempdir()) / "AutoSDD_RV_sched.lock"
 _LOCK_STALE_S = 900
 
@@ -29,8 +31,9 @@ class ProbeFailed(AssertionError):
 
 
 def rv_name(suffix: str) -> str:
-    name = suffix if suffix.startswith(PREFIX) else PREFIX + suffix
-    if not name.startswith(PREFIX):  # 防呆：任何路徑都不得產出前綴之外的名字
+    ours = sandbox_scope.NAME_PREFIXES  # 舊名原樣通過：改名前帳列仍要撤得到
+    name = suffix if suffix.startswith(ours) else PREFIX + suffix
+    if not name.startswith(ours):  # 防呆：任何路徑都不得產出前綴之外的名字
         raise ValueError(name)
     return name
 
@@ -187,5 +190,6 @@ def remove(name: str) -> None:
 def list_rv() -> list[str]:
     if os.name != "nt":
         return []
-    rc, out = _ps(f"Get-ScheduledTask | Where-Object TaskName -like '{PREFIX}*' | Select-Object -ExpandProperty TaskName")  # noqa: E501
+    ours = "|".join(sandbox_scope.NAME_PREFIXES)  # 含舊名：改名前留下的排程也要列得到
+    rc, out = _ps(f"Get-ScheduledTask | Where-Object TaskName -match '^({ours})' | Select-Object -ExpandProperty TaskName")  # noqa: E501
     return [ln.strip() for ln in out.splitlines() if ln.strip()] if rc == 0 else []

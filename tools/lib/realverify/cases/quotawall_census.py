@@ -78,7 +78,7 @@ def rv_qw18(ctx: CaseContext) -> None:
     fresh = path.read_bytes()[before:].decode("utf-8", errors="replace") if path.is_file() else ""
     there = "檔案存在" if path.is_file() else "檔案不存在（無真痕跡可污染）"
     ctx.evidence(f"after_new_bytes={len(fresh.encode('utf-8'))}；{there}")
-    leaked = [w for w in (mark, tempfile.gettempdir(), "AutoSDD_RV_sbx", "sandbox", "沙盒") if w and w in fresh]
+    leaked = [w for w in (mark, tempfile.gettempdir(), "AutoSDD_RealVerify_sbx", "AutoSDD_RV_sbx", "sandbox", "沙盒") if w and w in fresh]
     ctx.check(not leaked, f"真痕跡檔新增段含測試殘跡：{leaked}")
     ev(ctx, "qw18_real_trace_clean", f"oldwin 測試 rc 0；真痕跡新增 {len(fresh.encode('utf-8'))} bytes 不含標記／tmp／沙盒字樣")
 

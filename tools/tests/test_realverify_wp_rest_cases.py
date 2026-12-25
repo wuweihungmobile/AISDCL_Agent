@@ -72,7 +72,7 @@ class _Ctx:
 
 class _Base(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(prefix="AutoSDD_RVunit_wp_rest_")
+        tmp = tempfile.TemporaryDirectory(prefix="AutoSDD_RealVerifyUnit_wp_rest_")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 

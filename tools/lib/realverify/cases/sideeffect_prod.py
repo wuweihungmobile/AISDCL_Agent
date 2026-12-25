@@ -2,7 +2,7 @@
 # WHY：全檔以中文敘述斷言訊息，東亞寬字元計 2 欄、折行會切斷句意；E501 於本檔整體豁免。
 """sideeffect 家族（五）：RV-SE09＝正式目標回歸（拋棄式「正式」repo＋假 claude）。
 
-正式目標＝名稱不是 `AutoSDD_RV_sbx_`、沒有身分檔的 repo（L1 對它不介入）。本案例用 `%TEMP%\\AutoSDD_RVprod_<run_id>-<x>` 拋棄式 repo 裝入
+正式目標＝名稱不是 `AutoSDD_RealVerify_sbx_`、沒有身分檔的 repo（L1 對它不介入）。本案例用 `%TEMP%\\AutoSDD_RealVerifyProd_<run_id>-<x>` 拋棄式 repo 裝入
 tools，證明：正式目標的 park 登記**不帶** EndBoundary、通知／哨兵只准關閉值且不合法值不得讓正式登記失敗（D-20）、到點行為與修改前逐字
 相同（RESUME 正常走到假 claude）。🔴 安全：這類 repo **沒有 L1 保護**，所以①前置先跑 `test_sessionctl_se_isolation`（任一紅 ⇒ ENV、不登記
 任何排程）；②一律 `--claude <假>`；③(b) 登記後在 repo 根放一個未追蹤檔使任何 FRESH 嘗試被 `handoff._refusals` 在 runner 之前拒絕。
@@ -50,7 +50,7 @@ PARK_ATTEMPTS = 1  # 同 sideeffect_replay：QW Q3 落地後每次 spawn 嘗試 
 
 def _prod_box(ctx: CaseContext, tag: str, *, mode: str) -> SimpleNamespace:
     """拋棄式正式 repo：先登記帳列（repo、projects slug、行程）、後建；裝 tools、基線 commit、假 claude、合成逐字稿、交接包。"""
-    repo = Path(tempfile.gettempdir()).resolve() / f"AutoSDD_RVprod_{leases.current_run_id()}-{tag}"
+    repo = Path(tempfile.gettempdir()).resolve() / f"AutoSDD_RealVerifyProd_{leases.current_run_id()}-{tag}"
     sid = str(uuid.uuid4())
     leases.track_kind("temp_file", repo)
     leases.track_kind("transcript_dir", projects_dir() / slug_of(repo))

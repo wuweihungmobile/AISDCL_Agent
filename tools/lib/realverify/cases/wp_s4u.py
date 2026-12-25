@@ -2,7 +2,7 @@
 # WHY：全檔以中文敘述斷言訊息，東亞寬字元計 2 欄、折行會切斷句意；E501 於本檔整體豁免。
 """RV-WP71（E2E-WP-71／REQ-WP-108，TCS-WorkProgress r5.1）：無人身分（S4U）真的讀得到額度，讀不到時帶具名原因。
 
-真排程：以 S4U 身分一次性登記三支 `AutoSDD_RV_` 工作（正面／憑證不可讀／憑證過期），各跑 `tools/probe/realverify_s4u_pace_job.py`
+真排程：以 S4U 身分一次性登記三支 `AutoSDD_RealVerify_` 工作（正面／憑證不可讀／憑證過期），各跑 `tools/probe/realverify_s4u_pace_job.py`
 （`--pace` 子行程＋`throttle.read_pace`＋失敗變體另走真 `driver_run.run_driver`）；另以互動身分起同一支腳本當基準。
 S4U 註冊需提權：非提權視窗 ⇒ `EnvMissing`（rc 2），不退回 Interactive。判決三態：真環境（憑證不在／本身已過期／
 互動基準也量不到）⇒ ENV；其餘全有證據才 PASS。**強制走補量**：S4U 的額度快取目錄是尚未建立的子目錄，讀數只能來自 S4U

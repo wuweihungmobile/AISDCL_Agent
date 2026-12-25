@@ -157,7 +157,7 @@ def _t1_body(ctx: CaseContext, sb: Sandbox) -> None:
     out = st.stdout
     ctx.check(st.returncode == 0, f"status rc={st.returncode} {st.stderr[-200:]}")
     ctx.check("rv-t1-worker" in out, f"status 沒列出沙盒背景代理：\n{out[-800:]}")
-    name = "AutoSDD_RV_T1_" + sb.sid[:8]
+    name = "AutoSDD_RealVerify_T1_" + sb.sid[:8]
     ctx.check(name in out, f"status 沒列出沙盒排程 {name}：\n{out[-800:]}")
     v = run([PY, str(REPO / "tools" / "session_resume_planner.py"), "--verify-schtasks", "--task-name", name], cwd=sb.root, env=_pace_env(sb), timeout=90)  # noqa: E501
     ctx.check(v.returncode == 0 and re.search(r"\d{4}[-/]\d{2}[-/]\d{2}", v.stdout) is not None, f"--verify-schtasks 沒印 NextRunTime 值：rc={v.returncode} {v.stdout[-300:]}")  # noqa: E501

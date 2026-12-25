@@ -10,7 +10,7 @@ WHY（Rule 9）：A6f 鑑定——RV-SK1／SK2 的沙盒哨兵 `AutoSDD_Sentinel
   · 到點首判拿掉 ⇒ 主人已死／租約過期的沙盒哨兵照樣醒來探測；
   · 執行檔判準拿掉 ⇒ 沙盒目標用真 `claude`；
   · 自毀拿掉 ⇒ 沙盒排程（哨兵每 15 分重排）靠人清。
-E2E 類走真子行程＋真 schtasks（Windows），沙盒前綴 `AutoSDD_RV_sbx_`，環境不帶任何 AUTOSDD_*
+E2E 類走真子行程＋真 schtasks（Windows），沙盒前綴 `AutoSDD_RealVerify_sbx_`，環境不帶任何 AUTOSDD_*
 （等同排程器的真環境）。
 """
 
@@ -61,7 +61,7 @@ _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 def _sandbox(parent: Path, lease_min: int | None = 20, *, owner_pid: int | None = None,
              now: datetime | None = None) -> Path:
     now = now or NOW
-    home = parent / f"AutoSDD_RV_sbx_{uuid.uuid4().hex[:8]}"
+    home = parent / f"AutoSDD_RealVerify_sbx_{uuid.uuid4().hex[:8]}"
     (home / ".git").mkdir(parents=True)
     ss.write_identity(home, run_id="r1", sid="s1", owner_pid=owner_pid or os.getpid(), now=now)
     if lease_min is not None:
@@ -210,7 +210,7 @@ class TickGateTest(_Tmp):
 
     def test_a_sandbox_transcript_slug_flags_an_official_checkout(self) -> None:
         """真 tools＋沙盒逐字稿：cwd 正式、逐字稿 slug 含沙盒片段、無可讀身分檔 ⇒ 拒絕。"""
-        transcript = self.tmp / "C--x-AutoSDD-RV-sbx-abc12345" / "s.jsonl"
+        transcript = self.tmp / "C--x-AutoSDD-RealVerify-sbx-abc12345" / "s.jsonl"
         transcript.parent.mkdir()
         transcript.write_text("{}", encoding="utf-8")
         self.assertEqual(self._gate(self.tmp, transcript=str(transcript)),
@@ -371,7 +371,7 @@ def _ps(script: str, timeout: int = 60) -> str:
 
 
 class SentinelSandboxE2ETest(unittest.TestCase):
-    """E2E-S2：真子行程。沙盒＝暫存目錄 `AutoSDD_RV_sbx_*` 的工具副本；排程環境不帶 AUTOSDD_*。
+    """E2E-S2：真子行程。沙盒＝暫存目錄 `AutoSDD_RealVerify_sbx_*` 的工具副本；排程環境不帶 AUTOSDD_*。
     Windows 另走真 schtasks（Action／XML 的 EndBoundary 只有 schtasks 有）；其他平台走同一組判準的
     子行程路徑（登記搬運、到點首判、探測拒絕），不 skip——launchd／無載具沒有 EndBoundary 可驗。"""
 
@@ -379,7 +379,7 @@ class SentinelSandboxE2ETest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.sid = str(uuid.uuid4())
         cls.task = f"AutoSDD_Sentinel_{cls.sid}"
-        cls.home = Path(tempfile.gettempdir()) / f"AutoSDD_RV_sbx_s2e2e{uuid.uuid4().hex[:6]}"
+        cls.home = Path(tempfile.gettempdir()) / f"AutoSDD_RealVerify_sbx_s2e2e{uuid.uuid4().hex[:6]}"
         (cls.home / ".git").mkdir(parents=True)
         cls.addClassCleanup(cls._cleanup)
         # 來源唯讀、目的在 %TEMP%：不是樹內寫入

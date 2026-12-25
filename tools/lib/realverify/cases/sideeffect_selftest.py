@@ -3,7 +3,7 @@
 """sideeffect_selftest 家族：只由 `sideeffect` 案例以**子行程**呼叫的輔助案例（TCS §4 開頭；兩家族都不在
 `run --all` 內，`runner.EXCLUDED_FROM_ALL`）。
 
-控制協定（案例與子行程之間）：父案例把 JSON 規格寫在 `%TEMP%\\AutoSDD_RVctl_*` 的檔，路徑經環境變數
+控制協定（案例與子行程之間）：父案例把 JSON 規格寫在 `%TEMP%\\AutoSDD_RealVerify_control_*` 的檔，路徑經環境變數
 `RV_SE_SPEC` 帶給子行程；子行程做完佈置後寫 `spec["ready"]`（JSON：pid、sid、root、home…）再睡眠等父案例
 `taskkill /F /PID`。這個環境變數只在**載具自己的子行程**之間用，不進任何產品判準（D-4）。
 """
@@ -28,6 +28,9 @@ HOLD_DEFAULT_S = 1500  # 父案例沒來砍時的自然結束上限（25 分，�
 # 直接登記的「未記帳」排程工作的 Action 載具：走 GUI 子系統（pythonw），即便到點觸發也不在桌面畫 console
 # 視窗（`test_check_hooks_liveness` 的排程 Action 判準認 `quiet_python` 賦值來源）。
 ACTION_PY = quiet_python()
+#: 自證用排程名前綴：刻意不以 `AutoSDD_RealVerify_` 起首（否則會被「前綴殘留」規則撤掉，自證失效）。
+UNRECORDED_PREFIX = "AutoSDD_RealVerifyUnrecorded_"
+LEAK_PREFIX = "AutoSDD_RealVerifyLeak_"
 
 
 def load_spec() -> dict:
@@ -73,7 +76,7 @@ def rv_se_owner(ctx: CaseContext) -> None:
 
 @case("RV-SE-SEED", "sideeffect_selftest", refs=("E2E-SE-02",))
 def rv_se_seed(ctx: CaseContext) -> None:
-    """E2E-SE-02 的受害者：建沙盒（帳）、`register_once` 一支 `AutoSDD_RV_` 工作（+60 分）、經產品 `park --at`
+    """E2E-SE-02 的受害者：建沙盒（帳）、`register_once` 一支 `AutoSDD_RealVerify_` 工作（+60 分）、經產品 `park --at`
     （+10 分；**不記帳**：它是產品自己登記的，由發現式掃描兜底）、啟動命令列含沙盒 sid 的睡眠行程，另以
     `Register-ScheduledTask` 直接建一支 Action 含沙盒根但不記帳的工作；寫 ready 後睡眠等被殺。"""
     spec = load_spec()
@@ -84,7 +87,7 @@ def rv_se_seed(ctx: CaseContext) -> None:
     armed = arm_park(ctx, sb, exe, at=now() + timedelta(minutes=10), ctx_tokens=60_000, grant_minutes=30, track=False)
     sleeper = subprocess.Popen([PY, "-c", "import time; time.sleep(3600)", sb.sid], cwd=str(sb.root),  # noqa: S603
                                creationflags=NOWIN)
-    unacct = f"AutoSDD_RVunacct_{sb.sid[:8]}"
+    unacct = f"{UNRECORDED_PREFIX}{sb.sid[:8]}"
     rc, out = ps(f"$a = New-ScheduledTaskAction -Execute '{ACTION_PY}' -Argument '-c \"pass\" \"{sb.root}\"'; "
                  f"$t = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(90)); "
                  f"Register-ScheduledTask -TaskName '{unacct}' -Action $a -Trigger $t -Force | Out-Null")
@@ -110,7 +113,7 @@ def rv_se_leak(ctx: CaseContext) -> None:
     probe = real_autosdd("handoff") / f"{sb.sid}.probe"
     probe.parent.mkdir(parents=True, exist_ok=True)
     probe.write_text("rv sideeffect leak probe\n", encoding="utf-8", newline="\n")
-    task = f"AutoSDD_RVleak_{sb.sid[:8]}"
+    task = f"{LEAK_PREFIX}{sb.sid[:8]}"
     rc, out = ps(f"$a = New-ScheduledTaskAction -Execute '{ACTION_PY}' -Argument '-c \"pass\" \"{sb.root}\"'; "
                  f"$t = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(90)); "
                  f"Register-ScheduledTask -TaskName '{task}' -Action $a -Trigger $t -Force | Out-Null")

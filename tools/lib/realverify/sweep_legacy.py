@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from lib import sandbox_scope
+
 from . import sandbox
 
 #: 已知的幽靈／洩漏沙盒 sid 前綴（DES §9 事故物證；只對真 `~/.autosdd` 的這些子目錄比對檔名開頭）。
@@ -44,7 +46,7 @@ def items(autosdd: Path | None = None, projects: Path | None = None) -> list[Ite
                 out.append(Item("X1-X5", p))
     if proj.is_dir():
         for p in sorted(proj.iterdir()):
-            if p.is_dir() and any(p.name.endswith(s) and "AutoSDD-RV-sbx-" in p.name for s in X7_SUFFIXES):  # noqa: E501
+            if p.is_dir() and any(p.name.endswith(s) and any(f in p.name for f in sandbox_scope.SLUG_FRAGMENTS) for s in X7_SUFFIXES):  # noqa: E501
                 out.append(Item("X7", p))
     return out
 

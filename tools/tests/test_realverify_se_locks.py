@@ -82,7 +82,7 @@ class ResidenceAndEnvTest(unittest.TestCase):
         self,
     ):
         sb = sandbox.Sandbox(
-            root=Path(tempfile.gettempdir()) / "AutoSDD_RV_sbx_unit0001"
+            root=Path(tempfile.gettempdir()) / "AutoSDD_RealVerify_sbx_unit0001"
         )
         env = sb.env()
         for key, name in sandbox.RESIDENCE_DIRS.items():
@@ -170,7 +170,7 @@ class ResidenceAndEnvTest(unittest.TestCase):
         from lib.realverify.cases.sessionctl_park import ctl_env  # noqa: PLC0415
 
         sb = sandbox.Sandbox(
-            root=Path(tempfile.gettempdir()) / "AutoSDD_RV_sbx_unit0002"
+            root=Path(tempfile.gettempdir()) / "AutoSDD_RealVerify_sbx_unit0002"
         )
         self.assertEqual(ctl_env(sb)["AUTOSDD_SENTINEL_OFF"], "1")
         self.assertNotIn(

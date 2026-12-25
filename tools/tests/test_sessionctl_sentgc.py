@@ -188,7 +188,7 @@ class SweepTest(_Fence):
 
 class ScopeTest(_Fence):
     def _sandbox(self, sid: str) -> Path:
-        home = self.tmp / "AutoSDD_RV_sbx_unit"
+        home = self.tmp / "AutoSDD_RealVerify_sbx_unit"
         home.mkdir()
         sandbox_scope.write_identity(home, run_id="r1", sid=sid, owner_pid=os.getpid(), now=NOW)
         return home
@@ -200,7 +200,7 @@ class ScopeTest(_Fence):
         home = self._sandbox(sb)
         rows = [_row(sb), _row(f"{sb}-ctl"), _row("406454ea-91fc-4481-9c11-b28ed7d9e95f"),
                 {**_row("x"), "name": "AutoSDD_HandoffSpawn_798a7bf1_202611152002"},
-                {**_row("x"), "name": "AutoSDD_RV_Sentinel_x"}]
+                {**_row("x"), "name": "AutoSDD_RealVerify_Sentinel_x"}]
         be = _Jobs(rows)
         table = sentgc.job_table(os.environ, repo_root=home, backend=be)
         self.assertEqual(sorted(r["name"] for r in table),
@@ -214,7 +214,7 @@ class ScopeTest(_Fence):
         self.assertTrue(all(r["name"].startswith("AutoSDD_Sentinel_") for r in real))
 
     def test_at_ctl_140_sandbox_with_unreadable_identity_scopes_to_nothing(self) -> None:
-        home = self.tmp / "AutoSDD_RV_sbx_noid"
+        home = self.tmp / "AutoSDD_RealVerify_sbx_noid"
         home.mkdir()
         be = _Jobs([_row("406454ea-91fc-4481-9c11-b28ed7d9e95f")])
         self.assertEqual(sentgc.job_table(os.environ, repo_root=home, backend=be), [])

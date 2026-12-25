@@ -1,4 +1,4 @@
-"""S4U 一次性排程登記（Windows；RV-WP71 用）：以 S4U 登記 `AutoSDD_RV_` 前綴工作，登記後補本人 FA。
+"""S4U 一次性排程登記（Windows；RV-WP71）：以 S4U 登記 `AutoSDD_RealVerify_` 前綴工作，再補本人 FA。
 
 為什麼要它：額度取數的無人行程（SI 巡邏、OI 驅動器）是 S4U／排程身分，行程環境與互動視窗不同；
 `sched.register_once` 是 Interactive 型，驗不到無人身分。本檔只加 S4U 這一種登記，其餘（回讀、撤銷、

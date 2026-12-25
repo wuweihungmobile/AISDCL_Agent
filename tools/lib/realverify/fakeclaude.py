@@ -18,13 +18,15 @@ import uuid
 from pathlib import Path
 from typing import NamedTuple
 
+from lib import sandbox_scope
+
 from . import leases, sched
 
 MODES = ("resume_ok", "fresh_ok", "fail")
 DEFAULT_SLEEP_S = 20
 DEFAULT_RC = 1
 EXE_REL = Path("bin") / "claude.exe"
-OUT_PREFIX = "AutoSDD_RVout_"  # 家外替身目錄前綴：刻意不含沙盒前綴，不在任何沙盒家目錄之下（D-18 驗證用）  # noqa: E501
+OUT_PREFIX = sandbox_scope.OUTPUT_PREFIX  # 家外替身目錄前綴：刻意不含沙盒前綴，不在任何沙盒家目錄之下（D-18 驗證用）  # noqa: E501
 
 #: 判定表（唯一真相源）：`(模式, argv 形狀, 動作)`，自上而下第一列命中即回；末列是兜底 fail。
 #: 形狀 `resume`＝含 `-r <sid>` 且不含 `--fork-session`；`fresh`＝不含 `-r`，或含 `--fork-session`。
@@ -192,7 +194,7 @@ def calls(home: Path | str) -> list[dict]:
 
 
 def outside_home(run_id: str | None = None) -> Path:
-    """家外替身的「家」：`%TEMP%\\AutoSDD_RVout_<run_id>`（名稱不含沙盒前綴；先登記 `temp_file` 再建）。"""  # noqa: E501
+    """家外替身的「家」：`%TEMP%\\AutoSDD_RealVerifyOutput_<run_id>`（名稱不含沙盒前綴；先登記 `temp_file` 再建）。"""  # noqa: E501
     rid = run_id or leases.current_run_id()
     home = Path(tempfile.gettempdir()).resolve() / f"{OUT_PREFIX}{rid}"
     leases.track_kind("temp_file", home)

@@ -19,13 +19,15 @@ from lib import link_safe_remove, sandbox_scope
 from . import sched
 
 #: 目錄／暫存檔名稱必須帶其一才准刪（防帳列被竄改後 rmtree 到不相干的路徑）。
-SAFE_NAME_MARKERS = ("AutoSDD_RV_sbx_", "AutoSDD_RVprod_", "AutoSDD_RVout_", "AutoSDD_RV_",
-                     "AutoSDD-RV-sbx-", "AutoSDD-RVprod-")
+SAFE_NAME_MARKERS = (
+    *sandbox_scope.NAME_PREFIXES, *sandbox_scope.PROD_PREFIXES, *sandbox_scope.OUTPUT_PREFIXES,
+    *sandbox_scope.SLUG_FRAGMENTS,
+    *(p.replace("_", "-") for p in sandbox_scope.PROD_PREFIXES))
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def name_is_ours(path: Path | str) -> bool:
-    """路徑的**任一段**帶載具前綴即算「是我們的」（含 `…\\AutoSDD_RV_sbx_x\\wt` 這種子目錄）。"""
+    """路徑的**任一段**帶載具前綴即算「是我們的」（含 `…_sbx_x\\wt` 子目錄）。"""
     return any(m.lower() in part.lower() for part in Path(path).parts for m in SAFE_NAME_MARKERS)
 
 

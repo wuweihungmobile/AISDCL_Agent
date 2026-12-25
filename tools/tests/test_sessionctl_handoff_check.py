@@ -456,11 +456,11 @@ class SandboxNeverWritesTheRealLedger(unittest.TestCase):
         return calls
 
     def test_sandbox_residence_with_a_repo_outside_opens_nothing(self) -> None:
-        sandbox = Path(tempfile.gettempdir()) / "AutoSDD_RV_sbx_oi012"
+        sandbox = Path(tempfile.gettempdir()) / "AutoSDD_RealVerify_sbx_oi012"
         self.assertEqual(self._opened(Path(__file__).parents[2], str(sandbox / "handoff")), [])
 
     def test_a_ledger_inside_the_sandbox_or_a_normal_session_still_registers(self) -> None:
-        sandbox = Path(tempfile.gettempdir()) / "AutoSDD_RV_sbx_oi012"
+        sandbox = Path(tempfile.gettempdir()) / "AutoSDD_RealVerify_sbx_oi012"
         self.assertEqual(len(self._opened(sandbox / "repo", str(sandbox / "handoff"))), 1)
         normal = str(Path(tempfile.gettempdir()) / "plain-handoff")
         self.assertEqual(len(self._opened(Path(__file__).parents[2], normal)), 1)

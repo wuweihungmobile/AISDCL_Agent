@@ -3,7 +3,7 @@
 問題：Windows 工作排程器對「從未執行就過了 `EndBoundary`、且 `DeleteExpiredTaskAfter=PT0S`」的一次性
 工作（含被停用者），多久之後會把它自己刪掉？DES 的 OS 自毀（D-5）與 E2E-SE-04(c) 的判準來源。
 
-做法：登記一支停用的 `AutoSDD_RV_probe_<id>`（Action＝`pythonw -c pass`，永不干擾任何真工作）→
+做法：登記一支停用的 `AutoSDD_RealVerify_probe_<id>`（Action＝`pythonw -c pass`，不干擾真工作）→
 輪詢 `Get-ScheduledTask` 直到消失或逾時 → finally 一律解除登記並回讀確認。登記**之前**先寫 L2 帳列
 （`~/.autosdd/realverify_leases/<run_id>.jsonl`，格式同 DES §5.1；本棒時 `leases.py` 尚未落地，
 所以這裡自帶兩個最小寫入函式，格式相容，S5 落地後以 `leases.replay` 讀得懂）。
@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import win_spawn  # noqa: E402 — 無 console 載具的 SSOT（quiet_python）
 
-PROBE_PREFIX = "AutoSDD_RV_probe_"
+PROBE_PREFIX = "AutoSDD_RealVerify_probe_"
 LEASE_DIR_PARTS = (".autosdd", "realverify_leases")
 #: 首次觸發與 EndBoundary 相距（秒）：EndBoundary 必須晚於 StartBoundary，排程器以分鐘為粒度。
 START_AHEAD_SEC = 60
@@ -128,7 +128,8 @@ def measure(max_wait: int, poll: int, *, now_fn=datetime.now, sleep_fn=time.slee
             run_fn=run_ps, via_product: bool = False) -> tuple[str, dict]:
     """量一次。回 `(判決, 細節)`；finally 一律解除登記。時鐘與 PowerShell 皆可注入。"""
     run_id = f"probe-{uuid.uuid4().hex[:8]}"
-    name = f"{PROBE_PREFIX if not via_product else 'AutoSDD_RV_sbx_s1e2e_'}{run_id.split('-')[1]}"
+    head = PROBE_PREFIX if not via_product else "AutoSDD_RealVerify_sbx_s1e2e_"
+    name = f"{head}{run_id.split('-')[1]}"
     start = now_fn() + timedelta(seconds=START_AHEAD_SEC)
     end = start + timedelta(seconds=END_AFTER_START_SEC)
     info: dict = {"name": name, "start": f"{start:%H:%M:%S}", "end_boundary": f"{end:%H:%M:%S}"}

@@ -119,7 +119,7 @@ def probe_ready(cwd: Path, *, timeout_s: float = PROBE_TIMEOUT_S, claude: str | 
     if os.name != "nt":
         return "unknown", "非 Windows：沒有已驗證的隱藏主控台載具"
     exe = claude or find_claude()
-    dbg = Path(tempfile.gettempdir()) / f"AutoSDD_RV_trustprobe_{uuid.uuid4().hex[:8]}.log"
+    dbg = Path(tempfile.gettempdir()) / f"AutoSDD_RealVerify_trustprobe_{uuid.uuid4().hex[:8]}.log"
     env = {k: v for k, v in os.environ.items() if k not in _DROP_ENV}
     env["AUTOSDD_SENTINEL_OFF"] = "1"
     leases.track_kind("temp_file", dbg)  # 探針 debug log：先登記後建立（REQ-SE-52）

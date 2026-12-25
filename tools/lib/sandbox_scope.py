@@ -17,8 +17,17 @@ from typing import NamedTuple
 
 SCHEMA = 1
 IDENTITY_NAME = ".autosdd_sandbox.json"
-SBX_PREFIX = "AutoSDD_RV_sbx_"          # 路徑段（家目錄名）
-SLUG_FRAGMENT = "AutoSDD-RV-sbx-"       # ~/.claude/projects 的 slug 段
+# realverify 名稱前綴的單一家。各組第 0 項＝現行名稱；其後是 2026-12-26 改名前的舊名，只認不再產生
+# （改名前留下的排程、暫存目錄、slug 仍要收得到；舊名對照見落點文件）。
+# `PROD_`／`OUTPUT_` 刻意**不以** `NAME_PREFIX` 起首，否則清掃器會把它們當沙盒物。
+NAME_PREFIXES = ("AutoSDD_RealVerify_", "AutoSDD_RV_")
+PROD_PREFIXES = ("AutoSDD_RealVerifyProd_", "AutoSDD_RVprod_")
+OUTPUT_PREFIXES = ("AutoSDD_RealVerifyOutput_", "AutoSDD_RVout_")
+SBX_PREFIXES = tuple(f"{p}sbx_" for p in NAME_PREFIXES)   # 路徑段（家目錄名）
+NAME_PREFIX, PROD_PREFIX, OUTPUT_PREFIX = NAME_PREFIXES[0], PROD_PREFIXES[0], OUTPUT_PREFIXES[0]
+SBX_PREFIX = SBX_PREFIXES[0]
+SLUG_FRAGMENTS = tuple(p.replace("_", "-") for p in SBX_PREFIXES)  # ~/.claude/projects 的 slug 段
+SLUG_FRAGMENT = SLUG_FRAGMENTS[0]
 LEASE_MAX = 30                           # 分；`grant` 預設上限（程式常數，不開 env，D-2）
 LEASE_CAP = 300                          # 分；案例宣告 `lease_minutes` 的絕對上限
 #: spawn 站點被 L1 拒絕的專屬 rc（D-24）；與 CLI 既有拒絕碼＝4、spawn 失敗 1、
@@ -97,15 +106,15 @@ def _has_identity(folder: Path) -> bool:
 
 
 def sandbox_home(path) -> Path | None:
-    """本層或上一層有身分檔者；否則依路徑段 `AutoSDD_RV_sbx_*` 取該段為家；都無 ⇒ None。"""
+    """本層或上一層有身分檔者；否則依路徑段 `AutoSDD_RealVerify_sbx_*` 取該段為家；都無 ⇒ None。"""
     here = Path(path)
     for folder in (here, here.parent):
         if _has_identity(folder):
             return Path(_norm(folder))
-    prefix = os.path.normcase(SBX_PREFIX)
+    prefixes = tuple(os.path.normcase(p) for p in SBX_PREFIXES)
     parts = here.parts
     for index, part in enumerate(parts):
-        if os.path.normcase(part).startswith(prefix):
+        if os.path.normcase(part).startswith(prefixes):
             return Path(_norm(Path(*parts[: index + 1])))
     return None
 
@@ -113,7 +122,8 @@ def sandbox_home(path) -> Path | None:
 def is_sandbox(path) -> bool:
     if sandbox_home(path) is not None:
         return True
-    return any(os.path.normcase(SLUG_FRAGMENT) in seg for seg in _segments(path))
+    marks = [os.path.normcase(f) for f in SLUG_FRAGMENTS]
+    return any(mark in seg for seg in _segments(path) for mark in marks)
 
 
 def git_root(path) -> Path:

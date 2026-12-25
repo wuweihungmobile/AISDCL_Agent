@@ -9,7 +9,7 @@ AT-SE-10／11／12／
 `tools/sessionctl.py`。
 
 WHY（幽靈 session 57d0ccad）：驗證案例的 park 排程在沙盒外到點，開了真視窗跑 `claude -r`。判準是
-「目標自帶的身分檔＋租約」，不是環境變數——所以這裡的沙盒全是 tmp 下 `AutoSDD_RV_sbx_*`
+「目標自帶的身分檔＋租約」，不是環境變數——所以這裡的沙盒全是 tmp 下 `AutoSDD_RealVerify_sbx_*`
 目錄＋真身分檔，
 痕跡／handback／交接包居所全指向 tmp，從不碰真排程器、真 `~/.autosdd`、真 `~/.claude`。
 """
@@ -87,7 +87,7 @@ class _SeFence(unittest.TestCase):
         self.hdir = self.tmp / "handoff"
         for folder in (self.tdir, self.bdir, self.hdir):
             folder.mkdir()
-        self.home = self.tmp / "AutoSDD_RV_sbx_t1"
+        self.home = self.tmp / "AutoSDD_RealVerify_sbx_t1"
         self.prod = self.tmp / "prodrepo"
         for folder in (self.home, self.prod):
             folder.mkdir()
@@ -662,7 +662,7 @@ class EntryAndRegistryTest(unittest.TestCase):
         """tools/sessionctl.py：居所值指向已刪的沙盒家 ⇒ 真行程 rc 9、stderr 一行、目錄不被建立；
         不在允許表的鍵 ⇒ rc 2。"""
         with tempfile.TemporaryDirectory(prefix="tw-entry-") as tmp:
-            gone = Path(tmp) / "AutoSDD_RV_sbx_gone" / "traces"
+            gone = Path(tmp) / "AutoSDD_RealVerify_sbx_gone" / "traces"
             before = sorted(p.name for p in Path(tmp).iterdir())
             done = self.run_entry("--job-env", f"AUTOSDD_TRACE_DIR={gone}", "oldwin", "--status")
             self.assertEqual(done.returncode, 9, done.stderr)

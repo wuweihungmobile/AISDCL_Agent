@@ -87,7 +87,7 @@ def _refused(ctx: CaseContext, tag: str, sb, reason: str, *, task: str | None = 
 
 
 def _real_tools_task(ctx: CaseContext, tag: str, at: datetime, *, delete_pkg: bool = False, delete_home: bool = False):
-    """(c)(c′)(h)：以 **repo 本體** 的 `tools/sessionctl.py park --fire`（真 tools）經 `AutoSDD_RV_` 前綴真排程觸發；
+    """(c)(c′)(h)：以 **repo 本體** 的 `tools/sessionctl.py park --fire`（真 tools）經 `AutoSDD_RealVerify_` 前綴真排程觸發；
     argv 帶 `--job-env`（7 居所指向沙盒、通知空、哨兵 1）、沙盒 pkg、`--claude <假>`。回 (sb, 工作名, pkg)。"""
     sb, exe = new_box(ctx, tools=False)
     ctx.grant_side_effects(sb, minutes=30, window=False)

@@ -51,7 +51,7 @@ def main() -> int:
         print("本 smoke 只在 Windows 跑（tasklist／taskkill）；S5_SMOKE_VERDICT=skip")
         return 2
     results: list[tuple[str, bool, str]] = []
-    task = f"AutoSDD_RV_s5smoke_{int(time.time()) % 100000}"
+    task = f"AutoSDD_RealVerify_s5smoke_{int(time.time()) % 100000}"
     bystander = sandbox.Sandbox.create(probe_hook=False)  # 主人＝本行程（存活）
     try:
         owner = subprocess.Popen([PY, "-c", OWNER.format(tools=str(TOOLS), lib=str(TOOLS / "lib"), task=task)],  # noqa: E501
@@ -75,7 +75,7 @@ def main() -> int:
         _ = (datetime, timedelta, tempfile)
     for name, ok, detail in results:
         print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}")
-    left = [p for p in Path(tempfile.gettempdir()).glob("AutoSDD_RV_sbx_*") if str(p) == str(bystander.root)]  # noqa: E501
+    left = [p for p in Path(tempfile.gettempdir()).glob("AutoSDD_RealVerify_sbx_*") if str(p) == str(bystander.root)]  # noqa: E501
     print(f"殘留（本 smoke 的旁觀沙盒）={len(left)}｜排程 {sched.read_back(task)}｜帳 pending={leases.revoke_run()}")  # noqa: E501
     ok_all = all(r[1] for r in results) and not left
     print(f"S5_SMOKE_VERDICT={'pass' if ok_all else 'fail'}")

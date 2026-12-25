@@ -89,7 +89,7 @@ def _quiet_watch(ctx: CaseContext, sb: Sandbox, projects: Path, *extra: str,
                  env_extra: dict | None = None, label: str) -> tuple[str, dict | None]:
     """起真 watch，觀察心跳 ≥ `QUIET_BEATS` 輪前進且輸出無判決，然後終止自己的 watch pid。回
     (輸出, 最後一筆心跳)。中途自己結束（出了判決）⇒ check 失敗。"""
-    out_path = ctx.tmpdir("AutoSDD_RV_ct_") / "watch.out"
+    out_path = ctx.tmpdir("AutoSDD_RealVerify_ct_") / "watch.out"
     handle = out_path.open("wb")
     before = _beat_files(sb)
     proc = popen_into(sb.procs,  # noqa: S603
@@ -140,7 +140,7 @@ def rv_ct01(ctx: CaseContext) -> None:
     `WATCH_VERDICT=budget`，心跳 `ctx_max`＝700000；(b)(c) stderr 出「已退役」。這就是 2026-12-17
     09:33 事件（202,008 子代理被舊 20 萬線停掉）的修前紅／修後綠案例。"""
     sb = ctx.sandbox()
-    tmp = ctx.tmpdir("AutoSDD_RV_ct01_")
+    tmp = ctx.tmpdir("AutoSDD_RealVerify_ct01_")
     _put_agent(tmp / "slug", sb.sid, "rvct01a", SONNET, 202_008)
     for tag, env in (("a", {}), ("b", {"AUTOSDD_WATCH_AGENT_CTX_TOKENS": "150000"}),
                      ("c", {"AUTOSDD_WATCH_AGENT_CTX_TOKENS": "200000"})):
@@ -158,7 +158,7 @@ def rv_ct02(ctx: CaseContext) -> None:
     autocompact 與 WIP、不含「每輪都更貴」）；(c) 700,000＋env HARD=900000（只准下修⇒退回
     出廠）同 (b) 且 stderr 出聲；(d) 150,000＋`--ctx-max 120000` ⇒ budget。"""
     sb = ctx.sandbox()
-    tmp = ctx.tmpdir("AutoSDD_RV_ct02_")
+    tmp = ctx.tmpdir("AutoSDD_RealVerify_ct02_")
     _put_agent(tmp / "slug", sb.sid, "rvct02a", OPUS, 699_999)
     _quiet_watch(ctx, sb, tmp, label="CT02(a)")
     last = ""
@@ -188,7 +188,7 @@ def rv_ct03(ctx: CaseContext) -> None:
     ⇒ rent、
     明細只列 B；(d) 閂鎖檔 `<sid>.rent.json` 含 A、B 與觸發時戳；明細行含 A_agent 與門檻 4,000。"""
     sb = ctx.sandbox()
-    tmp = ctx.tmpdir("AutoSDD_RV_ct03_")
+    tmp = ctx.tmpdir("AutoSDD_RealVerify_ct03_")
     args = ("--projects-dir", str(tmp), "--stall-min", "20", "--poll-sec", "1")
     _put_agent(tmp / "slug", sb.sid, "rvct03aaaa", SONNET, 300_000)
     got = _watch(sb, *args, env_extra=RENT_SMALL, timeout_s=60)
@@ -279,7 +279,7 @@ def rv_ct05(ctx: CaseContext) -> None:
     agent；只放合規 ⇒ rc 0。(b) 真檔 `.claude/agents/autosdd-specialist.md` 含檢查點字面、
     `--ctx-line-audit` 對真樹 rc 0（含專職代理本文與根 CLAUDE.md 派工段無舊停手字面）。
     (c) 真 `claude -p` 變體屬 opt-in／long：本案不跑，證據欄明寫「未驗」。"""
-    tmp = ctx.tmpdir("AutoSDD_RV_ct05_")
+    tmp = ctx.tmpdir("AutoSDD_RealVerify_ct05_")
     slug = tmp / "slug"
     put_specialist(slug, "sidcompliant", "rvct05ok", steps_compliant())
     rc, out, err = _census("--agent-checkpoints", "--projects-dir", str(tmp), "--since-days", "1")
@@ -331,7 +331,7 @@ def rv_ct07(ctx: CaseContext) -> None:
     （本機樣本不足或沒有逐字稿 ⇒ 判 ENV、不當 PASS）；(c) 凍結子代理母體 M-CT4 三列與快照期望一致；
     (d) `--agent-rent-metrics --switch-metrics` 末行 `CT_OBSERVE_VERDICT=ok｜reopen` 且逐項帶
     判定。"""
-    tmp = ctx.tmpdir("AutoSDD_RV_ct07_")
+    tmp = ctx.tmpdir("AutoSDD_RealVerify_ct07_")
     fx = _FX / "autoswitch"
     traces = tmp / "traces"
     traces.mkdir()
@@ -395,7 +395,7 @@ def rv_ct09(ctx: CaseContext) -> None:
     未知模型 stderr 恰一次。"""
     rc, out, err = _census("--ctx-line-audit")
     ctx.check(rc == 0 and "violations=0" in out, f"CT09(a) 真樹應零違規：rc={rc} {out[-500:]!r}")
-    tmp = ctx.tmpdir("AutoSDD_RV_ct09_")
+    tmp = ctx.tmpdir("AutoSDD_RealVerify_ct09_")
     for rel, plant in (("tools/lib/sessionctl/keepwarm.py", "\nW_CR = 0.1\n"),
                        ("tools/lib/sessionctl/watch.py",
                         "\n\ndef _planted(ctx_tokens):\n    return ctx_tokens >= 200000\n")):

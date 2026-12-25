@@ -46,6 +46,7 @@ from lib.realverify import (  # noqa: E402  # noqa: E402
     sandbox,
     sched,
 )
+from lib.realverify.cases import sideeffect_selftest  # noqa: E402
 
 NOW = datetime(2026, 11, 22, 12, 0, 0).astimezone()
 STARTED = "2026-11-22T10:00:00+08:00"
@@ -104,7 +105,7 @@ class _Fake(unittest.TestCase):
                     side_effect=lambda: [
                         n
                         for n in self.sched_tasks
-                        if n.startswith("AutoSDD_RV_")
+                        if n.startswith(sandbox_scope.NAME_PREFIXES)
                     ],
                 ),
                 {},
@@ -164,8 +165,8 @@ class ReplayAllKindsTest(_Fake):
     AT-SE-19、MU-SE-09／17）。"""
 
     def test_dead_owner_rows_are_revoked_in_the_documented_order(self):
-        root = self.ours("AutoSDD_RV_sbx_aaaa1111")
-        wt = self.ours("AutoSDD_RV_sbx_aaaa1111_wt")
+        root = self.ours("AutoSDD_RealVerify_sbx_aaaa1111")
+        wt = self.ours("AutoSDD_RealVerify_sbx_aaaa1111_wt")
         self.procs = [(900, "claude.exe", f"claude.exe -r {SID} x")]
         self.sched_tasks["AutoSDD_HandoffSpawn_aaaaaaaa_x"] = "a"
         for kind, ident, meta in (
@@ -234,7 +235,7 @@ class ReplayAllKindsTest(_Fake):
         self.assertIn("kill:55", self.calls)
 
     def test_a_live_verified_owner_is_never_replayed_whatever_the_kind(self):
-        root = self.ours("AutoSDD_RV_sbx_bbbb2222")
+        root = self.ours("AutoSDD_RealVerify_sbx_bbbb2222")
         self.alive[4242] = (True, STARTED)
         self.put("r1", "sandbox_root", root)
         self.assertEqual(leases.replay(NOW), [])
@@ -267,12 +268,12 @@ class AbandonTest(_Fake):
     def test_abandon_only_touches_the_ledger_and_later_replays_have_nothing_to_do(
         self,
     ):
-        root = self.ours("AutoSDD_RV_sbx_cccc3333")
+        root = self.ours("AutoSDD_RealVerify_sbx_cccc3333")
         self.procs = [(9, "x", f"x {SID}")]
         self.put("r1", "sandbox_root", root)
         self.put("r1", "process", f"sid:{SID}", meta={"keys": [SID]})
-        self.sched_tasks["AutoSDD_RV_t"] = "a"
-        self.put("r1", "sched_job", "AutoSDD_RV_t")
+        self.sched_tasks["AutoSDD_RealVerify_t"] = "a"
+        self.put("r1", "sched_job", "AutoSDD_RealVerify_t")
         with self.assertRaises(ValueError):
             leases.abandon("r1", "短")
         self.assertEqual(self.calls, [])
@@ -311,8 +312,8 @@ class DiscoverTest(_Fake):
 
     def test_dirs_with_a_dead_owner_are_found_a_live_owner_is_kept(self):
         dead, live = (
-            self.ours("AutoSDD_RV_sbx_dead0001"),
-            self.ours("AutoSDD_RV_sbx_live0002"),
+            self.ours("AutoSDD_RealVerify_sbx_dead0001"),
+            self.ours("AutoSDD_RealVerify_sbx_live0002"),
         )
         self.alive[100] = (True, None)
         self.identity(dead, 99)
@@ -321,9 +322,9 @@ class DiscoverTest(_Fake):
         self.assertEqual(names, {dead.name})
 
     def test_identityless_dir_needs_to_be_older_than_lease_cap(self):
-        old = self.ours("AutoSDD_RV_sbx_old00003")
+        old = self.ours("AutoSDD_RealVerify_sbx_old00003")
         self.ours(
-            "AutoSDD_RV_sbx_new00004"
+            "AutoSDD_RealVerify_sbx_new00004"
         )  # 新目錄：mtime 未過 LEASE_CAP ⇒ 不該被找到
         past = datetime.now().timestamp() - (sandbox_scope.LEASE_CAP + 1) * 60
         os.utime(old, (past, past))
@@ -332,8 +333,8 @@ class DiscoverTest(_Fake):
 
     def test_scheduled_task_with_a_sandbox_root_in_its_action(self):
         dead, live = (
-            self.ours("AutoSDD_RV_sbx_dead0005"),
-            self.ours("AutoSDD_RV_sbx_live0006"),
+            self.ours("AutoSDD_RealVerify_sbx_dead0005"),
+            self.ours("AutoSDD_RealVerify_sbx_live0006"),
         )
         self.alive[100] = (True, None)
         self.identity(dead, 99)
@@ -354,7 +355,7 @@ class DiscoverTest(_Fake):
         # OI-20261216-009 鄰案（RV-WP47／56）：OIR 驅動器 Action 帶
         # `--job-env AUTOSDD_TRACE_DIR=<家>\traces`；`KEY=` 不得被吃進沙盒根
         # （否則解成不存在的路徑＝主人已死，活沙盒的排隊排程被別的 realverify 撤掉）。
-        live = self.ours("AutoSDD_RV_sbx_live0007")
+        live = self.ours("AutoSDD_RealVerify_sbx_live0007")
         self.alive[100] = (True, None)
         self.identity(live, 100)
         action = (
@@ -401,7 +402,7 @@ class DiscoverTest(_Fake):
         )
         for i, r in enumerate(rid):
             self.sched_tasks[f"AutoSDD_Sentinel_p{i}"] = (
-                rf"pythonw C:\t\AutoSDD_RVprod_{r}\tools\x.py"
+                rf"pythonw C:\t\AutoSDD_RealVerifyProd_{r}\tools\x.py"
             )
         self.sched_tasks["AutoSDD_Sentinel_ok"] = r"pythonw D:\repo\x.py"
         found = {f.ident for f in self.scan() if f.kind == "sched"}
@@ -416,7 +417,7 @@ class DiscoverTest(_Fake):
         )
 
     def test_abandoned_path_and_its_children_are_note_only(self):
-        root = self.ours("AutoSDD_RV_sbx_aban0007")
+        root = self.ours("AutoSDD_RealVerify_sbx_aban0007")
         child = root / "tools"
         child.mkdir()
         self.put("r1", "sandbox_root", root)
@@ -445,7 +446,7 @@ class DiscoverTest(_Fake):
     def test_abandoned_leftover_is_still_disposed_once_it_can_be(self):
         """`leases_discover.apply`：DES §5.3「殘留物仍由發現式掃描在條件成立時處理」（E2E-SE-18：
         殺 P1 後 sweep 刪 X 根）。abandon 不等於永久豁免處置。"""
-        root = self.ours("AutoSDD_RV_sbx_aban0008")
+        root = self.ours("AutoSDD_RealVerify_sbx_aban0008")
         self.put("r1", "sandbox_root", root)
         leases.abandon("r1", "放棄這個沙盒根的帳")
         found = [leases_discover.Finding("dir", str(root), "x", "note")]
@@ -457,7 +458,7 @@ class DiscoverTest(_Fake):
         self,
     ):
         projects = self.tmp / "projects"
-        gone = projects / "C--T-AutoSDD-RV-sbx-gone0008"
+        gone = projects / "C--T-AutoSDD-RealVerify-sbx-gone0008"
         gone.mkdir(parents=True)
         res = sandbox.sweep_orphans(
             projects=projects,
@@ -479,7 +480,7 @@ class RootLockedKeepsIdentityTest(_Fake):
         raise PermissionError("WinError 32 root is the cwd of another process")
 
     def test_identity_survives_a_failed_root_removal_and_marks_the_owner_dead(self):
-        root = self.tmp / "AutoSDD_RV_sbx_locked1"
+        root = self.tmp / "AutoSDD_RealVerify_sbx_locked1"
         root.mkdir()
         sandbox_scope.write_identity(root, run_id="r1", sid=SID, owner_pid=2**22 + 7, now=NOW)
         (root / "payload.txt").write_text("x", encoding="utf-8")
@@ -494,7 +495,7 @@ class RootLockedKeepsIdentityTest(_Fake):
         self.assertIn(str(root), [f.ident for f in found if f.kind == "dir"])
 
     def test_no_identity_is_not_invented(self):
-        root = self.tmp / "AutoSDD_RV_sbx_locked2"
+        root = self.tmp / "AutoSDD_RealVerify_sbx_locked2"
         root.mkdir()
         (root / "payload.txt").write_text("x", encoding="utf-8")
         with mock.patch.object(sandbox.shutil, "rmtree", self._locked_rmtree), \
@@ -508,7 +509,7 @@ class AllSettledStillClosesTest(_Fake):
     （RV-SE11「本批所有帳檔都應 closed」；沒補＝帳永遠停在 revoked）。"""
 
     def test_revoke_run_appends_closed_when_everything_was_settled_individually(self):
-        root = self.ours("AutoSDD_RV_sbx_settled1")
+        root = self.ours("AutoSDD_RealVerify_sbx_settled1")
         self.put("r9", "sandbox_root", root)
         self.put("r9", "sandbox_root", root, "revoked")
         self.assertEqual(leases.revoke_run("r9"), [])
@@ -531,8 +532,8 @@ class DeadRegistryRowsTest(_Fake):
     def test_only_dead_rows_inside_the_sandbox_are_removed(self):
         folder = self.tmp / "sessions"
         folder.mkdir()
-        box = self.tmp / "AutoSDD_RV_sbx_dr1"
-        other = self.tmp / "AutoSDD_RV_sbx_dr1x"
+        box = self.tmp / "AutoSDD_RealVerify_sbx_dr1"
+        other = self.tmp / "AutoSDD_RealVerify_sbx_dr1x"
         self._row(folder, 2**22 + 11, box / "wt")  # 死行程、cwd 在沙盒內 ⇒ 刪
         self._row(folder, 2**22 + 12, other)  # 死行程、別的沙盒（前綴相同）⇒ 留
         self.alive[os.getpid()] = (True, None)
@@ -1132,6 +1133,46 @@ class LedgerFormatLockTest(unittest.TestCase):
             self.assertEqual(notes[0], "killed orphan pid 99")
             self.assertEqual([n.split(" ")[0] for n in notes[1:]], ["RESIDUE", "RESIDUE"])
             self.assertIn("77", notes[2])
+
+class RenamedPrefixTest(_Fake):
+    """2026-12-26 改名（OI-20261215-001）：舊前綴只認不產生；四個自證名稱不得被當成沙盒物。"""
+
+    OLD_DIRS = ("AutoSDD_RV_sbx_dead0009", "AutoSDD_RVprod_20261125T101010-1-abcdef")
+
+    def found(self) -> set[str]:
+        rows = leases_discover.scan(NOW, tmp_root=self.tmp, projects=self.tmp / "projects",
+                                    sessions=self.tmp / "ses")
+        return {Path(f.ident).name for f in rows}
+
+    def test_leftovers_with_the_old_prefixes_are_still_collected(self):
+        for name in self.OLD_DIRS:
+            box = self.ours(name)
+            self.assertTrue(leases_undo.name_is_ours(box), name)
+        past = datetime.now().timestamp() - (sandbox_scope.LEASE_CAP + 1) * 60
+        os.utime(self.tmp / self.OLD_DIRS[0], (past, past))
+        self.sched_tasks["AutoSDD_RV_stray"] = "pythonw -c pass"
+        self.assertEqual(self.found(), {*self.OLD_DIRS, "AutoSDD_RV_stray"})
+        self.assertIsNotNone(sandbox_scope.sandbox_home(self.tmp / self.OLD_DIRS[0] / "a"))
+        self.assertTrue(sandbox_scope.is_sandbox(self.tmp / "C--T-AutoSDD-RV-sbx-gone0009"))
+        self.assertEqual(sched.rv_name("AutoSDD_RV_x"), "AutoSDD_RV_x")
+        self.assertEqual(sched.rv_name("x"), "AutoSDD_RealVerify_x")
+        # 突變：只認新前綴 ⇒ 舊殘留排程掃不到（本格因此不是空轉）
+        with mock.patch.object(sandbox_scope, "NAME_PREFIXES", ("AutoSDD_RealVerify_",)):
+            self.assertNotIn("AutoSDD_RV_stray", self.found())
+
+    def test_the_four_self_proof_names_are_not_taken_for_sandbox_things(self):
+        heads = (sideeffect_selftest.UNRECORDED_PREFIX, sideeffect_selftest.LEAK_PREFIX,
+                 sandbox_scope.OUTPUT_PREFIX, sandbox_scope.PROD_PREFIX)
+        for head in heads:
+            self.assertFalse(head.startswith(sandbox_scope.NAME_PREFIXES), head)
+            self.assertIsNone(sandbox_scope.sandbox_home(self.tmp / f"{head}deadbeef"), head)
+        for head in heads[:2]:  # 排程名：不入帳也不得被「前綴殘留」規則撤掉
+            self.sched_tasks[f"{head}deadbeef"] = "pythonw -c pass"
+        self.assertEqual(self.found(), set())
+        # 突變：名字若寫成帶底線的 `AutoSDD_RealVerify_…` 就會被當殘留撤掉
+        self.sched_tasks["AutoSDD_RealVerify_Unrecorded_deadbeef"] = "pythonw -c pass"
+        self.assertEqual(self.found(), {"AutoSDD_RealVerify_Unrecorded_deadbeef"})
+
 
 if __name__ == "__main__":
     unittest.main()

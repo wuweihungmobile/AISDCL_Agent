@@ -25,7 +25,8 @@ def repo_slug(repo: Path | None = None) -> str:
 
 def is_sandbox_slug(slug: object) -> bool:
     """slug 屬真機驗證沙盒（`sandbox_scope.SLUG_FRAGMENT`；與 `is_sandbox` 同樣先 normcase）。"""
-    return os.path.normcase(sandbox_scope.SLUG_FRAGMENT) in os.path.normcase(str(slug or ""))
+    folded = os.path.normcase(str(slug or ""))
+    return any(os.path.normcase(f) in folded for f in sandbox_scope.SLUG_FRAGMENTS)
 
 
 def scope_dirs(projects: Path, session_id: str | None, all_projects: bool = False, *,

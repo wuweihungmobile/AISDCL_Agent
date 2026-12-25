@@ -41,7 +41,7 @@ from lib.sessionctl import (  # noqa: E402
 SID = "814608d1-c56d-4b1f-9303-6b2dbff9b0d0"
 OTHER = "a1b2c3d4-0000-1111-2222-333333333333"
 SBX_SLUG = "C--Users-x-AppData-Local-Temp-" + sandbox_scope.SLUG_FRAGMENT + "vi8s6abz"
-SBX_LITERAL = "AutoSDD-RV-sbx-"  # 僅供原始碼掃描斷言用；產品碼不得出現此字面
+SBX_LITERAL = "AutoSDD-RealVerify-sbx-"  # 僅供原始碼掃描斷言用；產品碼不得出現此字面
 
 
 def _iso(minutes_ago: float) -> str:

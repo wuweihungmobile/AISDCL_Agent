@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import link_safe_remove
+import sandbox_scope
 import temp_roots
 
 MAX_AGE_SECONDS = 24 * 3600
@@ -31,7 +32,8 @@ MAX_AGE_SECONDS = 24 * 3600
 #: 寧可漏收不可誤收：只列本 repo 測試／驗證載具自己取的名字。realverify 沙盒根有租約帳，
 #: 由 `realverify.py sweep` 管，這裡不碰。
 PREFIXES = (
-    temp_roots.SCOPE_PREFIX, "suite_tmp_", "AutoSDD_RV_", "ap_world_", "ap_push_", "ap_e2e_",
+    temp_roots.SCOPE_PREFIX, "suite_tmp_", *sandbox_scope.NAME_PREFIXES, "ap_world_",
+    "ap_push_", "ap_e2e_",
     "ap_ci_trace_", "ap_ci_oi_", "ap_ci_home_", "pp_dispatcher_", "pc_dispatcher_",
     "net_ratchet_repo_", "coe_test_", "rv_ci_backoff_", "rv_ci_redguard_", "rv_ci_board_",
     "crossref_test_",
