@@ -1077,6 +1077,7 @@ E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、�
 3. 既有成因分析（舊紅根因報告）以群為單位用 `--board-verdict` 寫入；`rooted`（須過上列三件事）⇒ 判定前的舊紅 ARCHIVED，驗不過者用 `bypassed`／`open` 派修。滿 30 天沒有修復證明也沒有有效判定的項留在待判定。
 4. 舊追蹤 Issue（標籤 `ci-red-guard`）於看板首次 `ok` 後關閉並留連結。
 5. 舊模組在整合棒同一提交刪除，不保留雙軌。
+6. 從沒開始跑的紅（`ciwait/neverstarted.py`；APD §21.12）：舊證據中未終態、`unknown`、沒有失敗步驟與測試名者，一趟至多補問 60 筆、記 `probed` 不重問。鎖＝`test_ciwait_evidence.NeverStartedTest`、`test_ciwait_decide.NeverStartedDecisionTest`、`test_ciwait_tick.TestNeverStartedBacklog`。真例：run 30183814876（job 89744889911）。
 
 #### (k) 非綠守衛（REQ-AP-CI-54；APD §21.12 十一）
 
