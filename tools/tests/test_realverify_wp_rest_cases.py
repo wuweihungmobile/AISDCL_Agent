@@ -22,8 +22,8 @@ _TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
 
+from lib import quota_gate, sandbox_scope  # noqa: E402
 from lib import rv_coverage_ledger as cl  # noqa: E402
-from lib import sandbox_scope  # noqa: E402
 from lib.realverify.cases import sessionctl_watch as watch  # noqa: E402
 from lib.realverify.cases import wp_e2e_drive as drive_cases  # noqa: E402
 from lib.realverify.cases import wp_e2e_helm as helm  # noqa: E402
@@ -269,6 +269,27 @@ class SoakCarrierTest(_Base):
     def test_without_renewal_the_patrol_is_refused(self):
         refused = self._six_hours(lambda *_a: SimpleNamespace(renew=lambda: None))
         self.assertIn("lease_shorter_than_fire", refused)
+
+    def test_the_keeper_answers_the_probe_from_the_sandbox_not_the_real_endpoint(self):
+        """WHY（OI-20261120-005，2026-12-26 短跑 1296 秒）：額度檔過期 ⇒ 探測改問真端點，真端點
+        限流就多等一個巡邏間隔。對照組：同一份檔放 15 分鐘（一個巡邏間隔）就會去問真端點。"""
+        from lib.realverify.cases import wp_sk2  # noqa: PLC0415
+
+        home = self.root / "home"
+        home.mkdir()
+        now = datetime.now().astimezone()
+        sandbox_scope.write_identity(home, run_id="t", sid="s", owner_pid=os.getpid(), now=now)
+        wp_sk2.SoakKeeper(SimpleNamespace(home=home)).renew()
+        asked = []
+        refresh = lambda: asked.append(1)  # noqa: E731  # 真端點的替身：回 None＝量不到
+        with mock.patch.dict(os.environ, {"AUTOSDD_QUOTA_CACHE_DIR": str(home / "qcache")}):
+            verdict = quota_gate.endpoint_probe_verdict(now + timedelta(seconds=60),
+                                                        refresh=refresh)
+            self.assertTrue(verdict and verdict["open"], verdict)
+            self.assertEqual(asked, [])
+            stale = quota_gate.endpoint_probe_verdict(now + timedelta(seconds=900),
+                                                      refresh=refresh)
+            self.assertEqual((stale, asked), (None, [1]))
 
     def test_standin_replaces_the_default_claude_of_the_sandbox_planner(self):
         root = self.root / "sbx"

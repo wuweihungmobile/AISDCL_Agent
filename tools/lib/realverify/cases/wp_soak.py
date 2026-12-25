@@ -21,7 +21,7 @@ from .. import fakeclaude
 from ..sandbox import Sandbox
 from . import CaseContext
 from .sentinel import append_limit_event
-from .sessionctl_park import park_cleanup
+from .sessionctl_park import axis, park_cleanup, write_quota
 
 SENTINEL_INTERVAL_S = 900  # session_resume_planner.SENTINEL_INTERVAL_SECONDS（schedule_backend 以它登記重複間隔）
 # soak 分段續租：每段租約 LEASE_SEGMENT_MIN 分、每 LEASE_RENEW_S 秒續一次（單段遠低於 LEASE_CAP，不放寬上限）。
@@ -48,6 +48,17 @@ class LeaseKeeper:
         sandbox_scope.grant(self.sb.home, until=at + timedelta(minutes=LEASE_SEGMENT_MIN), now=at,
                             max_minutes=LEASE_SEGMENT_MIN)
         self.last = self.clock()
+
+
+class SoakKeeper(LeaseKeeper):
+    """續租之外，每圈都把沙盒額度檔寫成新的（短窗、週軸各 5%）。
+
+    WHY（OI-20261120-005，2026-12-26 短跑實跡）：額度檔 180 秒就過期，過期後哨兵的探測改問真端點；
+    真端點限流時量不到，無人模式不花錢探測 ⇒ 多等一個巡邏間隔，案例紅在別人的限流上。"""
+
+    def renew(self) -> None:
+        super().renew()
+        write_quota(self.sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
 
 
 def inject_standin_claude(ctx: CaseContext, sb: Sandbox, tp: Path) -> Path:

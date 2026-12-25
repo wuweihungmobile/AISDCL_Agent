@@ -139,7 +139,7 @@
 | REQ-WP-85 | R217 結案＝`realverify coverage --require-pass` rc 0：全部 `normal` 條目的每個 E2E 最近一次結果為 PASS 且符合 REQ-WP-82 的條件，`pass_debt` 為空；OIR `driven`／`escalated` 不算；不符 ⇒ rc 1 並列出條目 | §15.4 | E1 |
 | REQ-WP-86 | 本檔每個 E2E-WP-xx 都是一個 RealVerify 案例：已點名者沿用 id，其餘為 `RV-WPxx`（家族 `workprogress`）；`cases.json` 的 `refs` 必含 `E2E-WP-xx` | §15.3 | A6 |
 | REQ-WP-87 | RV-SK1（soak）：§11.1 6 小時零 token，沙盒真哨兵巡邏跑滿 6 小時（租約分段續，單段 60 分、不放寬上限；OI-20261120-004）；巡邏 tick ≥ 6h÷巡邏間隔−1、沙盒 spawn 的 `claude` 行程數＝0、無付費探針痕跡；`MIN_WALL_SECONDS`＝21,600 | §8-5 | A6 |
-| REQ-WP-88 | RV-SK2（soak）：§11.8 24 小時／4 次 reset，沙盒 session 每約 5 小時注入一筆真逐字稿格式的撞線記錄，真哨兵＋真 schtasks 在每次 reset 後 `claude -p -r` 續跑沙盒替身（沙盒目標不得呼叫真 claude，D-18；OI-20261120-005）；4 次都打到原 session 並寫出新行、每次距 reset ≤ 一個巡邏間隔；`MIN_WALL_SECONDS`＝86,400 | §8-5 | A6 |
+| REQ-WP-88 | RV-SK2（soak）：§11.8 24 小時／4 次 reset，沙盒 session 每約 5 小時注入一筆真逐字稿格式的撞線記錄，真哨兵＋真 schtasks 在每次 reset 後 `claude -p -r` 續跑沙盒替身（沙盒目標不得呼叫真 claude，D-18；OI-20261120-005），等待期間沙盒額度檔每圈更新（探測不問真端點，不受它限流影響）；4 次都打到原 session 並寫出新行、每次距 reset ≤ 一個巡邏間隔；`MIN_WALL_SECONDS`＝86,400 | §8-5 | A6 |
 | REQ-WP-89 | RV-K2B：V-K2，以 `quota_policy` 既有門檻鍵使真實讀數落在等效 95～99% 帶；真 hook 出聲一次、寫出可重啟點任務書、同一 reset 窗不重複 | §8-5 | A6 |
 | REQ-WP-90 | RV-OB4（E2E-SS-05，`due` 2026-12-02）、RV-OB5（V-PK5，`due` 2026-11-30）：observe 案例，到期跑 `waste_census --switch-metrics`／`--resume-metrics --since-days 14`，達標 PASS | §8-5 | A6、A8 |
 | REQ-WP-91 | RV-UI1：畫面可見（V-SS4／V-PK4／V5／V-W2／V-C2／V-F1 畫面半）。沙盒預植 trust 開真互動視窗，觸發 Stop 推回與 `systemMessage`；用 `PrintWindow` 擷取視窗，再用 `Windows.Media.Ocr` 比對守衛字樣；OCR 元件不可用 ⇒ rc 2（環境缺件，不算綠） | §8-2 | A6 |
