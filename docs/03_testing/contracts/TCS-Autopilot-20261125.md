@@ -1115,8 +1115,9 @@ def stop_gate(now: float, fresh_min=60, *, remember=True) -> StopGate    # .bloc
 **(k) 增補（2026-12-25；取代上文中衝突者）**
 
 - **證明只認逐支列名通過**（AC-CI-54h）：`named_results` 對該名回 `{PASSED}` 才算；任何 `SKIPPED`／`XFAIL`／`XPASS`／`FAILED`／`ERROR`（含 subTest 行）、沒列名、讀不到都不算。沒有「模組跑完 rc 0」之類推論。
-- **跑測指令列名鎖**：`test_ci_gate_xdist_allowlist.PytestResultNamesCensusTest`——每個 workflow／`ci-gate.sh` 的 pytest 指令與兩支 python 載具的 argv 要列得出失敗名與通過名；例外（四條 mutmut `--runner`）逐條登記、死列即紅；另有一支真起 pytest 驗旗標印得出 `named_results` 讀得到的名字。
+- **跑測指令列名鎖**：`test_ci_gate_xdist_allowlist.PytestResultNamesCensusTest`——每個 workflow／`ci-gate.sh`／`ci-gate.ps1` 的 pytest 指令與兩支 python 載具的 argv 要列得出失敗名、通過名，並帶 `--no-fold-skipped`；workflow 執行行點到的腳本裡有 pytest 指令而不在掃描面也紅（只追一層呼叫）；例外（四條 mutmut `--runner`）逐條登記、死列即紅；另有一支真起 pytest 驗旗標印得出 `named_results` 讀得到的名字。
 - **`--proof`**：`<修復提交> [run=<綠 run>] [test=<替代測試>] [job=<舊> => <新>] [step=<步驟>[ => <新>]]`；`job=`、`step=` 可寫多組；值可含空白，讀到下一個鍵或結尾。`CI-Fix: #N 舊名 => 新名` 宣告改名，改了幾支就寫幾行；舊名仍在的那一條不算數（照原名要求），不連累其他宣告。搬到別支 workflow（`檔名.yml:新名`）者，上 main 後看那支檔在同提交或之後的 main 綠；還沒綠就等，不記進水位。
+- **略過與別的平台**（獨立 QA S24 P2-A）：`test_ciwait_exits.TestEachPlatformNeedsItsOwnProof`。`run=` 只在原 job 的綠 log 沒說略過時單獨作證；說略過時要平台標籤（不含紅的平台）＋該平台的 job 逐支列名通過（`proof.told_proof`）；合併格式的略過行看不出是哪一支即拒收。`Proof.kind` 多 `home`（`names`＝平台，提示直接印該平台的 `run=`）與 `folded`。介面：`failure_patterns.skip_reasons(lines) -> (名→理由, 合併行位置)`、`ciwait.platforms.system_of／home_of／named`。
 - **判定紀錄**：看板分支上的列 `{issue, fix, at, proof, runs}`；Issue 內文第二行手改不生效；看板讀不到 rc 3；舊程式寫的看板拒收 `rooted`。
 - **判定後本機立刻認得**：`verdicts.apply` 供 `gate.judge`、合入、推送、收工、`--group-status`、簡報、派修共用；同群判定之後又有新紅＝判定不生效。
 - **外部 PR**：`awaiting_approval`／`foreign_pr` 不擋 main、每次列名（證據＝事件 `pull_request` 且 `head_repo` 不是本 repo）。
