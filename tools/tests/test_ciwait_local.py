@@ -192,7 +192,8 @@ class TestBriefAndGate(_Env):
         six = [item(n, first_h=5) for n in range(1, 7)]
         again = replace(last, run=replace(last.run, attempt=last.run.attempt + 1))
         for items, wakes, why in ((six, True, "第一次"), (six, False, "同一批"),
-                                  ([*six, last], True, "6+1"), ([*six[1:], last], False, "清單遞補"),
+                                  ([*six, last], True, "6+1"),
+                                  ([*six[1:], last], False, "清單遞補"),
                                   ([*six[1:], again], True, "重跑後又紅")):
             self.checked(items)
             self.assertEqual(self.woken(probe), wakes, why)
@@ -202,7 +203,7 @@ class TestBriefAndGate(_Env):
         probe = L.BoardProbe()
         for run, wakes in ((8, True), (8, False), (9, True)):
             stopgate.write_json(L.CACHE_FILE, {
-                "at": self.ts(), "rc": 1, "check": f"CI_BOARD_CHECK=mismatch missing={run} extra=none",
+                "at": self.ts(), "rc": 1, "check": f"CI_BOARD_CHECK=mismatch missing={run}",
                 "red_gate": {"rc": 0, "work": [], "ids": []}})
             self.assertEqual(self.woken(probe), wakes, run)
 
@@ -536,8 +537,8 @@ class TestBoardProbe(unittest.TestCase):
             cache([11, 22], [])
             self.assertTrue(probe())
             probe.settle()
-            for runs, facts, why in (([11, 22], ["本機 main 有 2 筆沒推，最舊 12-25 22:48"], "尚未修好"),
-                                     ([11, 22], ["本機 main 有 9 筆沒推，最舊 12-25 23:10"], "重跑中"),
+            for runs, facts, why in (([11, 22], ["main 有 2 筆沒推，最舊 22:48"], "尚未修好"),
+                                     ([11, 22], ["main 有 9 筆沒推，最舊 23:10"], "重跑中"),
                                      ([22], [], "尚未修好")):
                 cache(runs, facts, why)
                 self.assertIsNone(probe(), (runs, facts, why))

@@ -42,7 +42,7 @@ import console_orphan_census  # noqa: E402
 import pace_contract  # noqa: E402  # DEF-200-444：TempFenceTest 的字面相等鎖對端
 import quota_meter  # noqa: E402  # DEF-200-445：圍籬要隔離的快取目錄變數名 SSOT
 import unattended_authz  # noqa: E402  # DEF-200-574：runner 姿態圍籬 `posture_fence` 的家
-from _bounded_wait import join_bounded  # noqa: E402
+from _bounded_wait import join_bounded, wait_until  # noqa: E402
 
 #: DEF-200-170：刻意取 **runner 手上的那一個** module 物件。`tools/lib` 同時也在 `sys.path`
 #: 上（runner 自己插的），改寫成 `from lib import min_tests_margin` 會拿到**第二個副本**，
@@ -4519,8 +4519,8 @@ class ParallelShardSigtermCleanupTest(unittest.TestCase):
             def _communicate():
                 if idx == 0 and not on_windows:
                     os.kill(os.getpid(), signal.SIGTERM)
-                if not on_windows:
-                    proc.killed.wait(120)  # 被砍才結束：固定 0.3 秒在機器忙時會搶在清理之前跑完
+                if not on_windows:  # 被砍才結束：固定 0.3 秒在機器忙時會搶在清理之前跑完
+                    wait_until(proc.killed.is_set, "子行程被 kill()", ceiling=120)
                 return "", ""
 
             proc.communicate = _communicate
