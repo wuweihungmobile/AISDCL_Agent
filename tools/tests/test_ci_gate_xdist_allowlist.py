@@ -339,7 +339,7 @@ _JUSTIFIED_SERIAL_SITES: tuple[tuple[str, str, str], ...] = (
      "單檔／窄範圍呼叫，平行無收益"),
     ("AutoClaude/tools/run_local_nightly.ps1", "tests/perf/ -v --tb=short -m perf",
      "perf 計時純度"),
-    ("AISDLC_SDD/scripts/ci-gate.ps1", '-m "not chaos" -q -rs -p no:xdist',
+    ("AISDLC_SDD/scripts/ci-gate.ps1", '-m "not chaos" -q @PytestReport -p no:xdist',
      "chaos／凍結基線 snapshot 競態，v0.01 不可原地修"),
     ("workflows/aisdlc-sdd-fsm-chaos-nightly.yml", "-m chaos -v -rsfExX",
      "chaos／凍結基線 snapshot 競態，v0.01 不可原地修"),
@@ -405,12 +405,13 @@ class PytestInvocationSiteCensusTest(unittest.TestCase):
 # `-r` 單給 `s` 會蓋掉預設的 `fE`（紅了不印是哪一支），沒有 `p` 或 `-v` 則綠了不印通過名。略過沒帶
 # `--no-fold-skipped` 會合併成 `SKIPPED [n] 檔:行`，看不出是哪一支；`-v` 也不印整檔略過與理由，所以
 # 帶了 `-v` 仍要 `-rs…`（S24 P2-A：標略過之後拿別的平台的綠就能結案）。
-_RESULT_NAME_SHELL = (*sorted(_WORKFLOWS_DIR.glob("*.yml")), CI_GATE)
+_RESULT_NAME_SHELL = (*sorted(_WORKFLOWS_DIR.glob("*.yml")), CI_GATE, CI_GATE_PS1)
 _RESULT_NAME_PYTHON = (_p("AutoClaude", "tools", "local_ci_gate.py"),
                        _p("tools", "integration_gate_core.py"))
 _SHELL_PYTEST_RE = re.compile(r"-m\s+pytest\b|(?:^\s*(?:run:\s*)?|[;&|]\s*)pytest\s")
 _UNFOLD = "--no-fold-skipped"
 _REPORT_VARIABLE = f'then PYTEST_P="p {_UNFOLD}"; fi'
+_REPORT_SPLAT = f'{{ $PytestReport = @("-rsfExXp", "{_UNFOLD}") }}'
 _REPORT_HELPER = (f'return ["-rsfExXp", "{_UNFOLD}"] if os.environ.get("GITHUB_ACTIONS") == "true"'
                   ' else []')
 #: `(檔名, 指令片段, 為什麼可以不列名)`
@@ -424,8 +425,14 @@ _NAMELESS_ALLOWED: tuple[tuple[str, str, str], ...] = tuple(
         ("autoclaude-mutation-on-change.yml", "tests/plugins/token_guard")))
 
 
+#: 檔裡有 pytest 指令、workflow 的執行行也點到它，但 CI 那一行跑不到 pytest 的腳本。
+_SCRIPT_WITHOUT_CI_PYTEST = {
+    "tools/sync_onboarding_baselines.py": "CI 只跑 --check-snapshot（比指紋，不起 pytest）"}
+
+
 def _lists_names(command: str) -> bool:
     command = command.replace("${PYTEST_P}", f"p {_UNFOLD}")  # ci-gate.sh：GitHub 上才補的
+    command = command.replace("@PytestReport", f"-rsfExXp {_UNFOLD}")  # ci-gate.ps1 同上
     given = re.findall(r"(?<!\S)-r([A-Za-z]+)", command)
     chars = given[-1] if given else "fE"
     verbose = re.search(r"(?<!\S)-v(?!\S)", command) and not re.search(r"(?<!\S)-q(?!\S)", command)
@@ -494,6 +501,30 @@ class PytestResultNamesCensusTest(unittest.TestCase):
             self.assertEqual(bare, [], f"{path.name} 的 pytest argv 沒帶 ci_report_args()")
             self.assertIn(_REPORT_HELPER, source, path.name)
         self.assertIn(_REPORT_VARIABLE, CI_GATE.read_text(encoding="utf-8"))
+        self.assertIn(_REPORT_SPLAT, CI_GATE_PS1.read_text(encoding="utf-8-sig"))
+
+    def test_every_script_a_workflow_runs_is_in_scope(self) -> None:
+        """workflow 呼叫的腳本裡有 pytest 指令，就得在上面兩個掃描面裡（只追一層呼叫）。"""
+        listed = subprocess.run(
+            ["git", "ls-files", "-z", "*.py", "*.sh", "*.ps1"], cwd=REPO_ROOT, check=True,
+            capture_output=True, timeout=60).stdout.decode("utf-8").split("\0")
+        ran = "\n".join(
+            line for path in sorted(_WORKFLOWS_DIR.glob("*.yml"))
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith(("#", '- "', "- '")))  # 註解與 paths 篩選不算執行
+        covered = {p.relative_to(REPO_ROOT).as_posix()
+                   for p in (*_RESULT_NAME_SHELL, *_RESULT_NAME_PYTHON)}
+        found = set()
+        for name in filter(None, listed):
+            base = name.rsplit("/", 1)[-1]
+            if (base.startswith("test_") or "/tests/" in f"/{name}"
+                    or not re.search(rf"(?<![\w-]){re.escape(base)}(?![\w-])", ran)):
+                continue
+            if _pytest_call_windows((REPO_ROOT / name).read_text(encoding="utf-8-sig")):
+                found.add(name)
+        self.assertIn("AISDLC_SDD/scripts/ci-gate.sh", found, "掃描面塌了")
+        self.assertEqual(sorted(found - covered - set(_SCRIPT_WITHOUT_CI_PYTEST)), [])
+        self.assertEqual(sorted(set(_SCRIPT_WITHOUT_CI_PYTEST) - found), [], "例外清單有死列")
 
     def test_negative_self_proof(self) -> None:
         for command in ("python -m pytest -q -rs tests/", "pytest -q", "python -m pytest -v -rs",
