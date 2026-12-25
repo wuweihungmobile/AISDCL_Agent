@@ -299,6 +299,7 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_adr_xplat001_c1c2_lock.py 11109→11120
 - test_autopilot_merge.py 2685→2828
 - test_ciwait_gate.py 689→715
+- test_ciwait_local.py 524→545
 - test_realverify_lib.py 1296→1297
 - test_realverify_sched_acl_owner.py 125→152
 - test_realverify_wp_rest_cases.py 199→313
@@ -308,4 +309,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_suite_lock_oi017.py 294→308
 - test_waste_census_metrics.py 699→715
 
-逐檔差合計 +420；淨額 229591→230011，全額歸主軌，名冊 R214 列 101079→101499。
+逐檔差合計 +441；淨額 229591→230032，全額歸主軌，名冊 R214 列 101079→101520。
