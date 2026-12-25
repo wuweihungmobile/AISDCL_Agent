@@ -511,7 +511,7 @@ class PytestResultNamesCensusTest(unittest.TestCase):
             Path(tmp, "test_case.py").write_text(case, encoding="utf-8")
             done = subprocess.run(
                 [sys.executable, "-m", "pytest", "-q", "-rsfExXp", "-p", "no:cacheprovider",
-                 "-c", os.devnull, "--rootdir", tmp, "test_case.py"],
+                 "-c", os.devnull, "--rootdir", tmp, "--confcutdir", tmp, "test_case.py"],
                 cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 env={**os.environ, "PYTEST_ADDOPTS": ""}, timeout=120)
         names = {n.split("::", 1)[-1]: words
