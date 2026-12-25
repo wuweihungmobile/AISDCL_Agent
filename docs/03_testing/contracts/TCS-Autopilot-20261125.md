@@ -486,9 +486,10 @@
 | AC-CI-03h | 任務書含 SHA、各失敗 job 名、失敗測試名、尾段、run id、類別；OIR 的 `brief` 指向該檔且檔存在；題名含 SHA 前 12 碼與類別 | `PS::CiFailOpensOiTest::test_brief_content_and_oi_title` |
 | AC-CI-03i | 分片 job（名稱帶 `(i/N)` 或 matrix 後綴）逐 job 抓 log：3 片各抽自己的失敗名、不串片、不漏片 | `CF::ShardedJobsTest` |
 | AC-CI-04a | run 48110959155 attempt 1 錄製（jobs＋annotations＋彙總 job `--log-failed` 僅缺片行）⇒ `cloud-capacity`；`gh run rerun <run> --failed` 恰 1 次；痕跡 `ci_rerun` 含 run／attempt／job／rule=annotation | `CC::Run48110959155ReplayTest` |
-| AC-CI-04b | 負控全部不判容量（真紅的 run 不重跑；同 SHA 其他屬外部因素的 run 照樣逐支重跑，見 `CC::MixedExternalAndRealRedTest`）：同 run 另有一 job 程式紅（問題行非缺片字樣）；annotation 讀不到（gh 失敗）；容量 job 有步驟（`steps≠[]`）；`runner_name≠""`；第 3 次同 SHA ⇒ `exhausted`（rc1、`reason=cloud_capacity_exhausted`、category `cloud-capacity`）；`skipped` 的衍生 job 不破壞判準 | `CC::NegativeControlTest` |
+| AC-CI-04b | 負控全部不判容量（真紅的 run 不重跑；同 SHA 其他屬外部因素的 run 照樣逐支重跑，見 `CC::MixedExternalAndRealRedTest`）：同 run 另有一 job 程式紅（問題行非缺片字樣）；annotation 讀不到（gh 失敗）；容量 job 有步驟（`steps≠[]`）；`runner_name≠""`；同一支 run 第 3 次 ⇒ `exhausted`（rc1、`reason=cloud_capacity_exhausted`、category `cloud-capacity`）；`skipped` 的衍生 job 不破壞判準 | `CC::NegativeControlTest` |
 | AC-CI-04c | 缺片字樣同源：實呼叫 `suite_shard.merge_records` 於缺一片的假紀錄，其 problems 每一行都以 `MISSING_SHARD_PREFIXES` 之一開頭；`capacity` 與 `shard_census` 皆經該常數 | `CC::MarkerSingleHomeTest` |
 | AC-CI-04d | 重跑配額跨行程：`wait`、兩次 `once` 各為獨立行程（共用痕跡檔讀回去重）合計 ≤2；同一 `(run,attempt)` 不重複重跑 | `CC::RerunBudgetSharedTest` |
+| AC-CI-04f | 排不到機器的那支一跑完就重跑、其他照等；新 attempt 之前不拿舊紅下結論、不重發；各支次數分開算；真紅與外部服務錯誤不提早動；`--timeout-min` 仍是硬上限（OI-20261225-006） | `CC::RerunWhileOthersStillRunTest` |
 | AC-CI-04e | `gh run rerun` 的 argv 字面只准出現在 `capacity.py`（AST 站點鎖）；`core.queue_rerun` 改委派 capacity（REQ-AP-CI-01 既有 AT `CW::QueueTimeoutTest` 全數照舊綠） | `CC::RerunSingleHomeTest` |
 | AC-CI-04f | 用盡後立案題名含「非程式錯」、category `cloud-capacity`、不進 `backlog --json`；其後代 SHA 該 workflow 綠 ⇒ 驅動器結案（證據同 05d） | `OD::CiPendingNotCountedTest::test_capacity_not_in_backlog` |
 | AC-CI-05a | `{"ci":…}` 子型：sha 非 40 碼小寫 hex、workflows 空／含空字串、帶 `argv`／`pass`／未知鍵 ⇒ 拒；正例通過 | `OL::CiCheckSpecTest` |

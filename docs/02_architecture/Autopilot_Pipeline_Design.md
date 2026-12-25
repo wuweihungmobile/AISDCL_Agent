@@ -183,7 +183,7 @@ python tools/autopilot.py push [--dry-run]
 
 - 落點：`tools/lib/ciwait/core.py`（現 127／400）新增 `classify_attempt(jobs_json) -> "queue_timeout"|"other"`；`wait()` 在某 run `conclusion=cancelled` 時以 `gh api repos/{o}/{r}/actions/runs/{id}/attempts/{n}/jobs` 取 jobs。
 - 判準（全部成立）：該 attempt 至少一支 job `conclusion=cancelled ∧ steps==[] ∧ runner_name=="" ∧ 14.5 分 ≤ completed_at−created_at ≤ 16 分`，且同 ref 在 `[created_at, completed_at]` 間沒有更新的 run（排除 concurrency 自取消）。
-- 命中 ⇒ `gh run rerun <id> --failed`（同 sha 至多 `CI_QUEUE_RERUN_MAX=2` 次）並繼續等；末行 `CI_WAIT_VERDICT=pass rerun=queue_timeout×<n>`；超過 ⇒ `CI_WAIT_VERDICT=fail reason=queue_timeout_exhausted`（rc 1，既有語意）。
+- 命中 ⇒ `gh run rerun <id> --failed`（同 sha 每支 run 至多 `CI_QUEUE_RERUN_MAX=2` 次）並繼續等；末行 `CI_WAIT_VERDICT=pass rerun=queue_timeout×<n>`；超過 ⇒ `CI_WAIT_VERDICT=fail reason=queue_timeout_exhausted`（rc 1，既有語意）。
 - 每次命中落痕跡 `ci_queue_timeout {run, attempt, minutes}`；退役條件＝連續 7 天零命中（只記錄，不自動移除程式；退役由下一個觸及者依痕跡決定）。
 - 不改 `runs-on`。換付費 runner 屬 `[COST]`（§2）：只有 `queue_timeout_exhausted` 連續 7 天每天出現時，主控才以 `[COST]` 題（`服務：GitHub Actions；預估：<n> 美元`）問人；現況未觸發。
 
@@ -485,7 +485,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 1. 容量 job：`conclusion=cancelled ∧ steps=[] ∧ runner_name=="" ∧`（該 job 的 check-run annotations 任一則命中 `CAPACITY_PATTERNS`〔初值兩條：`not acquired by Runner`、`capacity constraints`，字樣表一處定義〕∨ §6 的 14.5～16 分窗）。
 2. 其餘非綠 job 必須全是**衍生失敗**：`--log-failed` 的問題行僅有以 `suite_shard.MISSING_SHARD_PREFIX` 開頭者；或 `conclusion=skipped`。
 3. 1 成立至少一支且 2 對其餘全成立 ⇒ `cloud-capacity`；任何一支 job 讀不到（gh 失敗）⇒ 不判容量（保守）。run 級 `conclusion=failure` 必須有人解釋：至少一支衍生失敗，或至少一則容量證據來自 failure 級 annotation（GitHub 會因 `not acquired by Runner` 直接把 run 判 failure，即使所有 job 都是 cancelled；實例 run 49592695319，OI-20261216-003）；只有 §6 時間窗證據者不吸收。
-4. 重跑：`gh run rerun <run> --failed`；同 SHA 合計 ≤ `QUEUE_RERUN_MAX`（與 §6 共用計數，痕跡讀回去重，`wait` 與 `once` 跨行程不重複燒額度）；痕跡 `ci_rerun {sha, run, attempt, job, rule: annotation|window|external}`。重跑端另把「失敗 job 抽不到測試名且尾段命中 `classify.EXTERNAL`」視為外部因素，逐支 run 重跑（`external`），不因同 SHA 另有真紅而整包放棄。
+4. 重跑：`gh run rerun <run> --failed`；同 SHA 每支 run ≤ `QUEUE_RERUN_MAX` 次（與 §6 共用計數，痕跡讀回去重，`wait` 與 `once` 跨行程不重複燒額度）；痕跡 `ci_rerun {sha, run, attempt, job, rule: annotation|window|external}`。重跑端另把「失敗 job 抽不到測試名且尾段命中 `classify.EXTERNAL`」視為外部因素，逐支 run 重跑（`external`），不因同 SHA 另有真紅而整包放棄。`wait` 在某支跑完、判為排不到機器時當下就重跑那一支，其他照等（OI-20261225-006）；外部服務錯誤仍等全部跑完。
 5. 重跑後 attempt 長時間 queued（本案 attempt 2 自 17:14 起排隊）⇒ `once` 回 pending，由 `ci_max_open_hours` 兜底，不另設重跑。
 
 ### 21.4 失效模式與「失效可偵測」
@@ -665,7 +665,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 - **期限（J1）**：`triage_due = first_seen + 2h`（有成因、負責者、下一步）；`term_due = first_seen + 72h`。`first_seen`＝看板第一次看到該筆非綠。逾期是旗標不是狀態，逾期項持續列名。導入時的歷史項標 `backlog=true`、分開計數；main 上同一 workflow 在該筆紅之後沒有任何成功者是目前仍紅，不算歷史。
 - **時間相依閘**：舊提交重跑仍紅的，走 4／7（重跑紅＋修復證明 ⇒ FIXED，證據註記 `time-gate`）。閘本身列缺陷：重跑（`GITHUB_RUN_ATTEMPT>1`）時新鮮度以 HEAD 提交時間為現在。
 - **重跑排程**：同一 workflow 一次至多一支、該 workflow 有排隊或進行中 run 時不發（舊提交帶舊併發設定，會互殺）；本次守護 run 自己（與排在它後面的同 workflow run）不算忙碌，否則守護自身的紅永遠不重跑。GitHub 拒絕重跑 ⇒ 記次數與原文（看板列名、排到後面、同趟換下一筆；該趟首次被拒 rc 3）；被拒但 run 已在進行或 attempt 已前進＝別人先做了，不算失敗。同級之間最久沒動過的先：沒重跑過的自然是舊的先，沒機器時剛試過的排到後面，別支不會餓死（只看建立時刻的話，最舊那支會一直插隊）。
-- **預跑分支（`ci-preflight/*`）兩邊動作**：等待端是第一線（即時重跑 2 次；之後每 15 分一次，macOS 連 2 次容量紅且在分支頂端就改派；`ci_wait --once` 內 `actuate.preflight_retry`），守護是後備（紅後 30 分內不動；同提交已有較新 run 的舊 run 不重跑）。兩邊發動作前都以 GitHub 事實防重複。**逐支處理**（OI-20261209-006）：外部因素（容量、`classify.EXTERNAL`）只重跑那一支；另有真紅時整體仍紅、真紅一律不重跑，末行帶 `external=<w,…>`。預跑閘只有純容量紅才退避續等；有真紅、或外部服務錯誤的重跑次數用完，立刻判紅並放開合入鎖（真缺陷的 log 也可能帶 503／429），那幾支由看板接著重跑。
+- **預跑分支（`ci-preflight/*`）兩邊動作**：等待端是第一線（每支即時重跑 2 次，排不到機器的那支一跑完就發、不等其他支；之後每 15 分一次，macOS 連 2 次容量紅且在分支頂端就改派；`ci_wait --once` 內 `actuate.preflight_retry`），守護是後備（紅後 30 分內不動；同提交已有較新 run 的舊 run 不重跑）。兩邊發動作前都以 GitHub 事實防重複。**逐支處理**（OI-20261209-006）：外部因素（容量、`classify.EXTERNAL`）只重跑那一支；另有真紅時整體仍紅、真紅一律不重跑，末行帶 `external=<w,…>`。預跑閘只有純容量紅才退避續等；有真紅、或外部服務錯誤的重跑次數用完，立刻判紅並放開合入鎖（真缺陷的 log 也可能帶 503／429），那幾支由看板接著重跑。
 - **macOS 優先序（A11；arm64 機器稀少，一次推送的 5 個 job 就佔滿 5 併發）**：`0` 主線合入預跑（`ci-preflight/*`）＞`1` main 最新提交＞`2` 其他（nightly、其他分支）＞`3` 舊紅重跑。有任何更高優先的 macOS run 排隊或進行中 ⇒ 不發舊紅重跑（狀態仍 RERUN，原因 `yield`，不耗重跑次數）；舊紅重跑全域同時至多一支。**不取消任何 run**：讓路只靠「不發」，取消會把那筆變成自己造的 `cancelled`（掌舵者 2026-12-24「不能見紅」；原 `--board-yield` 已移除，鎖＝`NothingIsCancelledTest`）；已在排隊的舊紅重跑全域至多一支，等它跑完。25 天期限不構成插隊理由，逼近時列入固定 Issue 出聲。
 - **偶發（J4）**：success 且 `attempt>1` 的首次紅記一筆信號（workflow、job、測試名）；同鍵 14 天內兩次 ⇒ 立缺陷群。
 
