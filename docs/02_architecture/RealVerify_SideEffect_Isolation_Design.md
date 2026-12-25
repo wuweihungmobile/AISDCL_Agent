@@ -2,9 +2,9 @@
 
 > 🔒 **spec-frozen（r5，2026-11-21）**：approver＝掌舵者（常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d line 13；主控執行）；reason＝聯合 QA 第五輪 `r218_joint_specqa5_report.md`（本稿 r5 PASS）、第六輪 `r218_joint_specqa6_report.md`（PASS、無缺陷）；主控親驗 PRD 只追加；與 QuotaWall r8 同 commit 凍結，§10.2.1 X-1～X-22 為兩稿介面單一真相源。
 
-> 角色：SD 系統設計（R218-B，AISDLC 第 2 階段）。**r2**（2026-11-20）：依 SCG 獨立審查 FAIL（P1×1、P2×8、P3×7，scratchpad `r218b_specqa_report.md`）逐條改版，處置見附錄 B。**r3**（2026-11-21）：依第二輪 QA FAIL（P1×1、P2×6、P3×8，scratchpad `r218b_specqa2_report.md`）逐條改版，處置見附錄 C。**r4**（2026-11-21）：依第三輪 QA FAIL（P1×1、P2×4、P3×5，scratchpad `r218b_specqa3_report.md`）逐條改版，並與 QW r6 **聯合改版**（同一 SD 同時改兩稿）：兩稿交叉的介面字面以本稿 **§10.2.1 跨規格介面對照表**為單一真相源，處置見附錄 D。**r5**（2026-11-21）：依聯合 QA 第四輪 FAIL（P2×2、P3×2，scratchpad `r218_joint_specqa_report.md`）與 QW r7 聯合改版：正式目標替身不留哨兵孤兒、L2 加認 `AutoSDD_RVprod_`（D-27）、spawn 站點拒絕一律以 `RC_SIDEEFFECT_REFUSED` 常數連 reason 斷言、§10.2.1 修 X-4／X-11 並補 X-19～X-22，處置見附錄 E。第五輪聯合 QA（本稿 r5 PASS、P3×1）：只補 TCS 表頭 r5 列與「相容＝QW r7／r8」（B5-P3-1），及 X-19 的 `reason=sentinel_off` 字面（隨 QW r8 QW5-P3-2，不改本稿任何 REQ／AT／E2E／MU）。量測基準 HEAD＝`133c3a38`（工作樹另有 R217 期 A 與 R218 F5 未提交實作，見 §10 前置）。
+> 角色：SD 系統設計（R218-B，AISDLC 第 2 階段）。**r2**（2026-11-20）：依 SCG 獨立審查 FAIL（P1×1、P2×8、P3×7，scratchpad `r218b_specqa_report.md`）逐條改版，處置見附錄 B。**r3**（2026-11-21）：依第二輪 QA FAIL（P1×1、P2×6、P3×8，scratchpad `r218b_specqa2_report.md`）逐條改版，處置見附錄 C。**r4**（2026-11-21）：依第三輪 QA FAIL（P1×1、P2×4、P3×5，scratchpad `r218b_specqa3_report.md`）逐條改版，並與 QW r6 **聯合改版**（同一 SD 同時改兩稿）：兩稿交叉的介面字面以本稿 **§10.2.1 跨規格介面對照表**為單一真相源，處置見附錄 D。**r5**（2026-11-21）：依聯合 QA 第四輪 FAIL（P2×2、P3×2，scratchpad `r218_joint_specqa_report.md`）與 QW r7 聯合改版：正式目標替身不留哨兵孤兒、L2 加認 `AutoSDD_RealVerifyProd_`（D-27）、spawn 站點拒絕一律以 `RC_SIDEEFFECT_REFUSED` 常數連 reason 斷言、§10.2.1 修 X-4／X-11 並補 X-19～X-22，處置見附錄 E。第五輪聯合 QA（本稿 r5 PASS、P3×1）：只補 TCS 表頭 r5 列與「相容＝QW r7／r8」（B5-P3-1），及 X-19 的 `reason=sentinel_off` 字面（隨 QW r8 QW5-P3-2，不改本稿任何 REQ／AT／E2E／MU）。量測基準 HEAD＝`133c3a38`（工作樹另有 R217 期 A 與 R218 F5 未提交實作，見 §10 前置）。
 > 輸入：Architect 報告（下稱 **ARC**，scratchpad `r218b_architect_report.md`）、SA 報告（下稱 **SA**，同目錄 `r218b_sa_report.md`）、F6 分析稿（下稱 **F6**，`r218_f6_analysis.md`）、F5 設計稿（下稱 **F5**，`r218_f5_design.md`；已落地未提交 `tools/lib/realverify/interactive.py`）。四檔在 sid 4a45bc75 的 scratchpad，收尾窗口把關鍵段落抄進證據檔。
-> 事故逐字稿：`C:\Users\wuwei\.claude\projects\C--Users-wuwei-AppData-Local-Temp-AutoSDD-RV-sbx-78znhvop\57d0ccad-fa1b-4e17-bc44-e31c7642f8a3.jsonl`（下稱 **T57**）；真痕跡 `~/.autosdd/traces/autosdd_session_switch.jsonl`（下稱 **SW**）、`autosdd_sentinel_unloads.jsonl`（下稱 **UL**）。行號＝檔案行號。
+> 事故逐字稿：`C:\Users\wuwei\.claude\projects\C--Users-wuwei-AppData-Local-Temp-AutoSDD-RealVerify-sbx-78znhvop\57d0ccad-fa1b-4e17-bc44-e31c7642f8a3.jsonl`（下稱 **T57**）；真痕跡 `~/.autosdd/traces/autosdd_session_switch.jsonl`（下稱 **SW**）、`autosdd_sentinel_unloads.jsonl`（下稱 **UL**）。行號＝檔案行號。
 > 上游：`docs/01_requirements/AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md`（下稱 **PRD**）。修憲走 §16.5 (i)，本棒已追加修訂表 v2.1.25 列、§11.4 註記、新增 §11.9（R-VER-1～6）、§15.5 紅線 13、§16.6 新列（只追加、修憲前原文一字不動，見附錄 A）。
 > 相容：R218 `docs/02_architecture/QuotaWall_CacheContinuity_Design.md` r7／r8（下稱 **QW**；r8 為 QW 第五輪 QA 內部修訂，交叉介面僅 X-19 補 `reason=sentinel_off` 字面；§7.1 `backup_fire_at`、§7.3 job 內重登記、§7.4 `--fork-session`、§7.5 失敗鏈、§7.6 哨兵接手、S-17、E2E-QW-13）。需 QW 同步的項目列 §10.2；兩稿交叉的介面字面列 §10.2.1（QW 引用同一節，不另抄）。
 > 驗收規格：`docs/03_testing/contracts/TCS-SideEffectIsolation-20261120.md`（下稱 **TCS**；前綴 `REQ-SE-`／`AT-SE-`／`E2E-SE-`／`MU-SE-`）。
@@ -36,7 +36,7 @@
 ### 0.3 SD 代決（主控／掌舵者可隨時以 T1 推翻）
 | 代號 | 決定 | WHY |
 |---|---|---|
-| D-1 | 沙盒身分以**沙盒家目錄的身分檔** `.autosdd_sandbox.json` 為主證、路徑段 `AutoSDD_RV_sbx_*`／slug 段 `AutoSDD-RV-sbx-` 為副證；任一成立即「是沙盒」。**家目錄**＝一般沙盒的根；worktree 沙盒的外層（worktree 本身在 `<外層>/wt`，r2）。`is_sandbox` 對給定路徑查「本層或上一層」的身分檔 | 排程 job 跑的是沙盒內 `tools/` 複本（UL L97 argv0 在沙盒），`_REPO` 就是沙盒根——「目標 slug 必須等於本 repo 主 checkout」在這條路上恆成立、擋不住；只有目標自帶的資料能穿過排程邊界。r2：`git worktree add` 要求目的目錄不存在或為空（QA P2-1），身分檔改放外層才建得起來 |
+| D-1 | 沙盒身分以**沙盒家目錄的身分檔** `.autosdd_sandbox.json` 為主證、路徑段 `AutoSDD_RealVerify_sbx_*`／slug 段 `AutoSDD-RealVerify-sbx-` 為副證；任一成立即「是沙盒」。**家目錄**＝一般沙盒的根；worktree 沙盒的外層（worktree 本身在 `<外層>/wt`，r2）。`is_sandbox` 對給定路徑查「本層或上一層」的身分檔 | 排程 job 跑的是沙盒內 `tools/` 複本（UL L97 argv0 在沙盒），`_REPO` 就是沙盒根——「目標 slug 必須等於本 repo 主 checkout」在這條路上恆成立、擋不住；只有目標自帶的資料能穿過排程邊界。r2：`git worktree add` 要求目的目錄不存在或為空（QA P2-1），身分檔改放外層才建得起來 |
 | D-2 | 預設**拒絕**：沙盒目標要放行，必須有租約（`allow_until` 未過期 **且** 主人行程可驗證仍活）；租約由案例當下明示授與，預設上限 `LEASE_MAX`＝30 分；案例可在原始碼常數宣告 `lease_minutes`，上限 `LEASE_CAP`＝300 分（兩者皆程式常數、不開 env） | 安全預設；案例崩潰 ⇒ 主人死 ⇒ 立刻失效。r2：QW 長案例（V-W1 4 小時、park＝醒來＋10 分）在 30 分上限下結構上做不到（QA P2-4）；主人存活是主判準、時限是 pid 重用兜底，放寬到 5 小時的代價只在「pid 重用且建立時間相同」時出現 |
 | D-3 | 判準住**單檔共用工具** `tools/lib/sandbox_scope.py`，不建套件 | 呼叫者橫跨 sessionctl 套件、openitems 套件、扁平的 planner／quota_escalation／engine_resume_job；`Root_Layout` §2：套件間不得互 import，只准 import 共用單檔。判準只有一支檔、PRD 無後續階段 |
 | D-4 | 判準模組**不讀任何環境變數**（AST 鎖：無 `os.environ`／`getenv`），也不開行程（git 根以「往上找 `.git`」解析，r2） | ARC §五：產品讀 `AUTOSDD_REALVERIFY=1` 自我拒絕＝到點 job 看不到；r2：`git rev-parse` 會吃 `GIT_DIR` 等環境變數且違反「不開行程」（QA P3-2） |
@@ -44,7 +44,7 @@
 | D-6 | job 環境轉送用單一旗標 `--job-env <KEY>=<VAL>`（可重複），只轉送**行程環境中顯式設定**且屬 `JOB_ENV_KEYS` 的鍵，值受各鍵允許值約束；入口最先套用；正式環境無顯式值 ⇒ argv 逐字不變 | 統一形態取代 oldwin／openitems 各自的 `--trace-dir`；正式行為零變動是回歸判準。r2 由 `--residence` 擴為 `--job-env`（Q-4） |
 | D-7 | 副作用帳住 `~/.autosdd/realverify_leases/<run_id>.jsonl`（realverify 自有、只追加）；撤銷只在 realverify 執行開頭／`realverify sweep` 做；`sessionctl status` 只唯讀報孤兒數 | 撤銷是破壞性動作，只給載具自己做；status 是唯讀契約 |
 | D-8 | 產品自己開出的視窗沒法「先登記」，以**沙盒 sid** 為登記鍵：撤銷時查 `Win32_Process.CommandLine` 含已登記沙盒 sid 或沙盒根者才砍（先驗身分、驗不到不砍）。QW §7.4 的 `claude -r <sid> --fork-session` 新窗命令列仍帶舊 sid，比對成立（r2） | 與 `procstop` 的「先驗行程身分、驗不到不砍」同原則 |
-| D-9 | 快照 diff（單案層**與批次層**）只把「含沙盒根／沙盒 sid／沙盒 slug／run_id／`AutoSDD_RV_sbx_` 字樣」的差異與 `~/.claude.json` 新增鍵判 fail，其他差異只記 note（r2：批次層對齊，QA P2-6） | 掌舵者的真主控、`AutoSDD_OpenItem_OI-*`、真哨兵同時在跑會產生真變化 |
+| D-9 | 快照 diff（單案層**與批次層**）只把「含沙盒根／沙盒 sid／沙盒 slug／run_id／`AutoSDD_RealVerify_sbx_` 字樣」的差異與 `~/.claude.json` 新增鍵判 fail，其他差異只記 note（r2：批次層對齊，QA P2-6） | 掌舵者的真主控、`AutoSDD_OpenItem_OI-*`、真哨兵同時在跑會產生真變化 |
 | D-10 | 桌面通知（toast）結構上量不到 ⇒ 以 L1 在通知站點拒絕＋**job 環境轉送通知關閉值**（r2，案例行程與 job 兩側都關）＋快照檢查真痕跡無沙盒 sid 的通知事件，三者合起來覆蓋；殘餘盲區列誠實劃界 | ARC S13；QA P1-1③ |
 | D-11 | `realverify run` 開頭重放副作用帳；有撤不掉的孤兒 ⇒ 整批拒跑（rc 2，末行 `REALVERIFY_VERDICT=fail reason=orphans`），**同時寫 handback 並依通知開關入佇列**；人工出口 `sweep --abandon <run_id> --why "<至少 8 字>"`；`unverified` 行程若已不存在即轉 `revoked`（r2，QA P3-1）。r3：handback 與佇列都走 `endurance_env` 的居所（`AUTOSDD_HANDBACK_DIR`、`trace_dir()`；預設即真 `~/.autosdd`），不寫死路徑；abandoned 豁免同時套到**發現式掃描**的項目——以 `git_root` 同一套正規化（`resolve()`＋`normcase`）比對 abandoned ident，命中者只記 note、不再使 run 拒跑 | Fail loud；接 nightly 後不得每夜靜默失敗。r3：寫死 `~/.autosdd/handback` 會讓 E2E-SE-18 在真環境留檔、依掌舵者真實開關入真佇列（QA P2-5）；不套發現式掃描則沙盒根被 P1 鎖住時第二次 NOOP 仍拒跑（QA P3-5） |
 | D-12 | R217 a1／E2E-08「把 `realverify run --all --long` 接進 nightly／SI 巡邏」**在本設計 E2E-SE 全 PASS 前不得接**；機械鎖範圍含本機 nightly 安裝器與 local_ci_gate，判準為 token 級（r2，QA P2-7） | SA §4.3 C |
@@ -61,14 +61,14 @@
 | D-23（r4） | **沙盒工作樹保持乾淨**：`Sandbox.create` 在 `git init` 後把 `sandbox.LOCAL_EXCLUDES` 一次寫進 `<根>/.git/info/exclude`；`LOCAL_EXCLUDES`＝`/.autosdd_sandbox.json`＋7 個居所目錄名（由 `Sandbox.env()` 的同一張表 `RESIDENCE_DIRS` 推得，不手抄）＋`/bin/`＋`/fakeclaude.*`；`install_tools` 的 `_EXCLUDES`（`cases/sessionctl_park.py:35`）改由同一常數推得。正式目標替身 repo（E2E-SE-09）以同一輔助函式寫 exclude，登記後再**刻意**加一個不在 exclude 的未追蹤檔 `RVPROD_DIRTY.txt`、HEAD 不打 wip tag | 第三輪 QA P2-1：居所、替身、設定檔都落在 git 根下 ⇒ `park` 的 `spawn_preflight`（`park_cli.py:165`）與 `handoff._refusals`（`handoff.py:340-353`）拒絕，E2E-SE-01／02／04～06／09／10／17 跑不起來。第三輪 QA P1-1 修法 2：正式替身 repo 不受 L1 保護，以現行前置檢查（不靠環境變數）讓 FRESH 結構上開不了窗；RESUME 路（`spawn_resume`）現行不驗工作樹，不受影響 |
 | D-24（r4） | spawn 站點（`spawn_resume`〔含 `fork=True`〕、`handoff.spawn`）的 L1 拒絕回**專屬 rc `RC_SIDEEFFECT_REFUSED`＝10**（常數住 `sandbox_scope`，與 `_RC_REFUSED`＝4、spawn 失敗 1、`RC_RESIDENCE_MISSING`＝9 及入口其他 rc 字面皆不相等，AT-SE-48 鎖）並落 `sideeffect_refused`；呼叫端見此 rc ⇒ **終局 `refused`**：`_cmd_fire`（QW Q3 前與後同語意）`_settle(..., "refused", reason)`、不寫 handback、不入佇列、不嘗試另一路、自拆、rc 0；QW §7.5 該次 `park_attempt` 記實際 rc 與 `reason=sideeffect_refused`（不再有第 2 筆）、`session_switch_spawning` 同 attempt 寫失敗列；互動 `handoff --spawn` 以 rc 10 結束、stderr 一行理由。排程登記站點的 L1 拒絕維持 rc 4（CLI 既有拒絕碼）但必須同時落 `sideeffect_refused` 痕跡並在 stderr 帶 reason，驗收一律斷言 reason（不只斷言 rc） | 第三輪 QA P2-2：r3 宣稱 spawn 站點拒絕是終局，但 `_cmd_fire` 只拿到 rc≠0，現行會寫 handback 並設 `failed`（`park_cli.py:433-435`），QW §7.5-1 還會改走另一路；第三輪 QA P3-2：rc 4 已用於無人窗口、模式非 auto、量不到 reset（`park_cli.py:75-83`），只斷言 rc 4 會假綠 |
 | D-25（r4） | `cases/sessionctl_park.ctl_env` 對 `AUTOSDD_SENTINEL_OFF` 的 pop（`:124`）**撤除**：沙盒一律帶 `SENTINEL_OFF=1`；真要武裝沙盒哨兵的案例（E2E-SE-07、E2E-SE-17(d)(e)、QW E2E-QW-15）以 `ctl_env(arm_sentinel=True)` 顯式要求，原始碼該處附 WHY 註解，且必在有效租約內＋`--claude` 替身（L1／L2／D-18 兜底） | 第三輪 QA P3-5：無條件 pop ⇒ 每個沙盒 `park` 都真的武裝 `AutoSDD_Sentinel_<沙盒 sid>`；顯式要求使「誰需要真哨兵」可 grep、可審 |
-| D-27（r5） | **正式目標替身（`AutoSDD_RVprod_<run_id>`）不得留下哨兵孤兒**：①E2E-SE-09 (a)(b) 的登記行程設 `AUTOSDD_SENTINEL_OFF=1`（不武裝）；②(c) 刻意不關（驗 D-20 的顯式空值），故在 `park` 之前先把 `AutoSDD_Sentinel_<替身 sid>` 以 `sched_job` 記入 L2（`intent`），QW Q3 後斷言它真的被武裝（`Get-ScheduledTaskInfo` 的 `NextRunTime` 非空）再撤除並回讀確認不存在；QW Q3 前斷言它不存在並把該列記 `revoked`；③L2 發現式掃描加認 `AutoSDD_RVprod_`（§5.3），以 `<run_id>` 的帳主人判孤兒——案例崩潰時下一次 `run`／`sweep` 撤得掉 | 聯合 QA 第四輪 B-P2-1：QW §7.1「park 登記時嘗試武裝本 sid 哨兵」在 Q3 後對正式替身 repo 生效；正式目標不帶 `EndBoundary`、發現式掃描只認 `AutoSDD_RV_sbx_`，`sweep` 撤不掉 ⇒ repo 刪掉後該工作每次巡邏都啟動失敗、永不自我解除（紅線 13 那一類），L3 也會判 LEAK。前綴 `AutoSDD_RVprod_` 只由 E2E-SE-09 產生，加認它不會撤到真工作 |
+| D-27（r5） | **正式目標替身（`AutoSDD_RealVerifyProd_<run_id>`）不得留下哨兵孤兒**：①E2E-SE-09 (a)(b) 的登記行程設 `AUTOSDD_SENTINEL_OFF=1`（不武裝）；②(c) 刻意不關（驗 D-20 的顯式空值），故在 `park` 之前先把 `AutoSDD_Sentinel_<替身 sid>` 以 `sched_job` 記入 L2（`intent`），QW Q3 後斷言它真的被武裝（`Get-ScheduledTaskInfo` 的 `NextRunTime` 非空）再撤除並回讀確認不存在；QW Q3 前斷言它不存在並把該列記 `revoked`；③L2 發現式掃描加認 `AutoSDD_RealVerifyProd_`（§5.3），以 `<run_id>` 的帳主人判孤兒——案例崩潰時下一次 `run`／`sweep` 撤得掉 | 聯合 QA 第四輪 B-P2-1：QW §7.1「park 登記時嘗試武裝本 sid 哨兵」在 Q3 後對正式替身 repo 生效；正式目標不帶 `EndBoundary`、發現式掃描只認 `AutoSDD_RealVerify_sbx_`，`sweep` 撤不掉 ⇒ repo 刪掉後該工作每次巡邏都啟動失敗、永不自我解除（紅線 13 那一類），L3 也會判 LEAK。前綴 `AutoSDD_RealVerifyProd_` 只由 E2E-SE-09 產生，加認它不會撤到真工作 |
 | D-26（r4） | PRD R-VER-2「起 `claude`…由替身承接」限定為**到點 job 的**開窗或起 `claude` | 第三輪 QA P3-4：未限定時與既有案例真跑 `claude -p`、E2E-SE-16、QW E2E-QW-14／27 的真無頭呼叫字面衝突 |
 
 ### 0.4 待主控決定（開放問題）
 1. **工作包先後**：QW r3 §12 已採本稿建議序（A9＋F5 → SE S1 → {S2∥S3∥S5} → S6 → QW Q 系列），r1 的本題已關閉。新題：E2E-SE-17（QW 新站點的 L1 真機驗證）的案例程式只能在 QW Q3 之後寫，持有面是 `cases/**`——本稿建議**由 QW Q6 一併落地**（§10.2 第 4 項），本稿 S7 對 E2E-SE-17 以 OI 承接到 QW Q6 收尾。
 2. **既有外洩物的刪除**：`~/.autosdd` 內 6 件沙盒產物（§9）由 `realverify sweep --legacy --apply` 刪除需主控同意；`~/.claude.json` 兩把失效沙盒信任鍵屬全域設定，只寫建議、須掌舵者同意。
 3. **F5 宿主一次性信任**仍待掌舵者決定（F5 §6）；未信任時 E2E-SE-16 判 ENV。本設計三項真機證明都不需要開窗，不受此題阻塞。
-4. **EndBoundary 自刪實測**（r2）：Windows 對「從未執行就過了 `EndBoundary` 的一次性工作」何時刪除，無現查證據。設計不依賴它（L1＋L2 已足）；S1 第一動作跑 `tools/probe/sandbox_scope_endboundary.py`（只登記一支 `AutoSDD_RV_probe_*` 停用工作、Action＝`pythonw -c pass`，登記前寫 L2 帳），把實測秒數寫進證據檔，E2E-SE-04(b) 以此為判準來源。實測若顯示 OS 不刪停用工作，E2E-SE-04(b) 改以「工作過期後 `sweep` 發現式掃描撤除」為判準，並把 D-5 的 OS 自毀降為「到點不執行」單一語意（屆時回報主控）。
+4. **EndBoundary 自刪實測**（r2）：Windows 對「從未執行就過了 `EndBoundary` 的一次性工作」何時刪除，無現查證據。設計不依賴它（L1＋L2 已足）；S1 第一動作跑 `tools/probe/sandbox_scope_endboundary.py`（只登記一支 `AutoSDD_RealVerify_probe_*` 停用工作、Action＝`pythonw -c pass`，登記前寫 L2 帳），把實測秒數寫進證據檔，E2E-SE-04(b) 以此為判準來源。實測若顯示 OS 不刪停用工作，E2E-SE-04(b) 改以「工作過期後 `sweep` 發現式掃描撤除」為判準，並把 D-5 的 OS 自毀降為「到點不執行」單一語意（屆時回報主控）。
 
 **本節判準**：§0.2～§0.3 每個代決在 TCS 有對應 REQ 或 AT；§0.4 四題在交卷時列給主控。
 
@@ -84,7 +84,7 @@
 | E4 | `handoff_dir()` 刻意不給 env 出口 | `sandbox.py:88-90` |
 | E5 | park 案例 `real_traces=True` 移除 trace 圍籬 | `cases/sessionctl_park.py:121-129` |
 | E6 | park job argv 只帶 `--pkg`，不帶任何居所；oldwin 已帶 `--trace-dir` | `park_cli.py:28-33`；`oldwin_sched.py:80-91` |
-| E7 | 清理只認 `AutoSDD_RV_*`（批次正常結束才掃）與 oldwin 沙盒前綴 | `realverify/sched.py:23,113-124`；`runner.py:82`；`sandbox.py:213-235` |
+| E7 | 清理只認 `AutoSDD_RealVerify_*`（批次正常結束才掃）與 oldwin 沙盒前綴 | `realverify/sched.py:23,113-124`；`runner.py:82`；`sandbox.py:213-235` |
 | E8 | 第二起實證：沙盒 truqufqq 的 handback 落真 `~/.autosdd/handback`；PX11 沙盒 sid 的 `.checked` 落真 `handoff/` | SA §2.2；F6 §5 |
 | E9 | 沙盒 park 排程 17 筆入正式命名空間，11 筆真觸發（9 skip＋2 spawn） | SA §2.3 |
 | E10 | 每案 `git init` ⇒ 互動視窗必跳信任框；F5 以宿主 worktree 解（未提交） | F5 §2、§4 |
@@ -104,7 +104,7 @@
 | S2 | 排程 `AutoSDD_Sentinel_*`／`SessionResume_*` | `sentinel_lifecycle`、planner | 同上 | 同上 | `_run_resume`／`_sentinel_tick`（含 QW §7.6 接手）首判 | 同上 |
 | S3 | 排程 `AutoSDD_OldWinCloseSbx_*` | `oldwin_sched.schedule_retry` | 同上（`--trace-dir` 併入 `--job-env`） | 同上 | 登記站點判；到點走 `_cmd_fire` 首判 | 同上 |
 | S4 | 排程 openitems／`AutoSDD_EngineResume_*`／SI | `openitems/drive.py:122`、`engine_resume_job.arm`、`selfimproving/schedarm.arm` | 同上 | 同上 | 登記站點、driver／resume job 入口 | 同上 |
-| S5 | 排程 `AutoSDD_RV_*` | `realverify/sched.py` | — | 帳列（取代 `cleanup_all_rv`） | 不適用（載具自有） | 同上 |
+| S5 | 排程 `AutoSDD_RealVerify_*` | `realverify/sched.py` | — | 帳列（取代 `cleanup_all_rv`） | 不適用（載具自有） | 同上 |
 | S6 | 互動視窗／`claude` 行程（含無頭 `claude -p`，r3） | `spawn_resume`（含 `fork=True`）、`handoff.spawn`、planner `probe_quota`、SI `patrolrun.launch`、F5 探針與 `open_window` | cwd＝沙盒；E2E 一律假 `claude`，每一次嘗試同一個（D-14） | 帳列 `process`（依沙盒 sid／根比對命令列） | spawn／headless 站點首判，含 `sandbox_real_exe`（D-18） | 行程命令列 |
 | S7 | 交接包 `~/.autosdd/handoff` | `handoff_build` | `AUTOSDD_HANDOFF_DIR` | 隨沙盒根刪 | pkg 檔頭 `repo 根` 參與判準 | 檔名集合 |
 | S8 | handback／plans | park 失敗、哨兵、QW §7.5 失敗鏈 | `AUTOSDD_HANDBACK_DIR`、`AUTOSDD_PLAN_DIR` | 同上 | L1 拒絕永不進失敗鏈（D-13） | 同上 |
@@ -137,10 +137,10 @@
 | 函式 | 行為 |
 |---|---|
 | `write_identity(home, *, run_id, sid, owner_pid, now)` | 寫身分檔；回路徑 |
-| `sandbox_home(path) -> Path \| None` | 本層或上一層有身分檔者；否則依路徑段 `AutoSDD_RV_sbx_*` 取該段為家（不要求存在）；都無 ⇒ None |
+| `sandbox_home(path) -> Path \| None` | 本層或上一層有身分檔者；否則依路徑段 `AutoSDD_RealVerify_sbx_*` 取該段為家（不要求存在）；都無 ⇒ None |
 | `grant(home, *, until, now, max_minutes=LEASE_MAX, window=False)` | 寫 `allow_until`＝`min(until, now+min(max_minutes, LEASE_CAP))`；`LEASE_MAX`＝30、`LEASE_CAP`＝300（程式常數）；再呼叫即續租（不改已登記排程，D-15） |
 | `revoke(home)` | `allow_until`＝null |
-| `is_sandbox(path) -> bool` | `sandbox_home(path)` 非 None ∨ 路徑段含 slug 片段 `AutoSDD-RV-sbx-`；Windows 不分大小寫 |
+| `is_sandbox(path) -> bool` | `sandbox_home(path)` 非 None ∨ 路徑段含 slug 片段 `AutoSDD-RealVerify-sbx-`；Windows 不分大小寫 |
 | `git_root(path) -> Path` | 往上找 `.git`（目錄或檔案皆可）；找不到回原路徑；回傳前 `resolve()`＋`os.path.normcase` |
 | `pkg_root(pkg) -> Path \| None` | 讀交接包檔頭 `repo 根：` 一行（格式 SSOT＝`handoff_build`，名稱以常數共用）；讀不到 None |
 | `target_verdict(*, cwd, pkg=None, transcript=None, exe=None, now) -> Verdict` | 見 §3.3；`Verdict(allow, reason, roots)`；`exe`＝本次要用的 `claude` 執行檔（spawn／tick／headless 類站點必傳，未給 `--claude` 時傳 `"claude"`；其他類別傳 None，r3） |
@@ -213,7 +213,7 @@
 - 判定表的 SSOT＝純函式 `fakeclaude.decide(argv, cfg) -> Action`；C# 原始碼由同一張表產生（AT-SE-46 驗表、E2E 驗真執行檔）。
 - **QW 的正控用 `resume_ok`**（§10.2-7）；fork／FRESH 路的正控用 `fresh_ok`；失敗注入用 `fail`。
 - 產生前寫 L2 `temp_file` 列；產生失敗（無 PowerShell 5.1）⇒ 依賴它的 E2E 判 ENV。
-- **家外替身**（E2E-SE-01(i)、E2E-SE-06(c)）：同一產生器輸出到 `%TEMP%\AutoSDD_RVout_<run_id>\bin\claude.exe`（名稱刻意不含 `AutoSDD_RV_sbx_`，不在任何沙盒家目錄之下；先登記 L2 `temp_file`）——用來驗 D-18，突變拿掉判準時被叫到的也只是替身。
+- **家外替身**（E2E-SE-01(i)、E2E-SE-06(c)）：同一產生器輸出到 `%TEMP%\AutoSDD_RealVerifyOutput_<run_id>\bin\claude.exe`（名稱刻意不含 `AutoSDD_RealVerify_sbx_`，不在任何沙盒家目錄之下；先登記 L2 `temp_file`）——用來驗 D-18，突變拿掉判準時被叫到的也只是替身。
 
 ---
 
@@ -231,7 +231,7 @@
 ### 5.3 重放（`replay(now)`）
 - 孤兒判準（D-16）：主人**可驗證存活**（pid 存在且建立時間相符）⇒ 不是孤兒、不撤；主人可驗證已死（pid 不在，或建立時間不符）⇒ 孤兒；主人存活驗不到（讀不到建立時間）⇒ 以 `expires_at` 已過為準。
 - 撤銷順序：process（先驗命令列含沙盒 sid 或根——含 QW `--fork-session` 新窗，其命令列帶舊 sid——驗不到不砍，記 `unverified`；下次重放時該 pid 已不存在 ⇒ 轉 `revoked`）→ sched_job（`Unregister`，回讀確認不存在）→ worktree（`worktree remove`＋`prune`，宿主不動）→ sandbox_root／transcript_dir／temp_file（rmtree，失敗 5 次重試同 `_remove_tree`）。每項寫 `revoked`；全數 revoked 或 abandoned 寫 `closed`。
-- 發現式掃描（未登記殘留）：排程 `AutoSDD_*` 的 Execute／Arguments／WorkingDirectory 含 `AutoSDD_RV_sbx_`、且無「主人可驗證存活」的身分檔指向它 ⇒ 撤；**（r5，D-27）含 `AutoSDD_RVprod_<run_id>`（E2E-SE-09 的正式目標替身 repo；刻意無身分檔）⇒ 以該 `<run_id>` 的 L2 帳主人判：主人可驗證存活 ⇒ 留；帳不存在、主人已死或帳已 `closed` ⇒ 撤**；`%TEMP%\AutoSDD_RVprod_*` 目錄與 `~/.claude/projects/*AutoSDD-RVprod-*` 同一主人判準 ⇒ 刪；`%TEMP%\AutoSDD_RV_sbx_*` 家目錄的身分檔主人已死（或無身分檔且 mtime 超過 `LEASE_CAP`）⇒ 刪；`~/.claude/projects/*AutoSDD-RV-sbx-*` 而沙盒家已不存在 ⇒ 刪（`~/.claude/sessions` 有活 cwd 指向者跳過）。
+- 發現式掃描（未登記殘留）：排程 `AutoSDD_*` 的 Execute／Arguments／WorkingDirectory 含 `AutoSDD_RealVerify_sbx_`、且無「主人可驗證存活」的身分檔指向它 ⇒ 撤；**（r5，D-27）含 `AutoSDD_RealVerifyProd_<run_id>`（E2E-SE-09 的正式目標替身 repo；刻意無身分檔）⇒ 以該 `<run_id>` 的 L2 帳主人判：主人可驗證存活 ⇒ 留；帳不存在、主人已死或帳已 `closed` ⇒ 撤**；`%TEMP%\AutoSDD_RealVerifyProd_*` 目錄與 `~/.claude/projects/*AutoSDD-RealVerifyProd-*` 同一主人判準 ⇒ 刪；`%TEMP%\AutoSDD_RealVerify_sbx_*` 家目錄的身分檔主人已死（或無身分檔且 mtime 超過 `LEASE_CAP`）⇒ 刪；`~/.claude/projects/*AutoSDD-RealVerify-sbx-*` 而沙盒家已不存在 ⇒ 刪（`~/.claude/sessions` 有活 cwd 指向者跳過）。
 - 撤不掉的 ⇒ 回 `unrevoked` 清單；`runner.run` 開頭見非空 ⇒ 整批拒跑（D-11），並：寫 handback `<handback 居所>/realverify_orphans_<run_id>.md`（居所＝`endurance_env` 的 `AUTOSDD_HANDBACK_DIR`，預設真 `~/.autosdd/handback`；列每項 ident、撤不掉的原因、`sweep --abandon` 指令）、依 `quota_escalation.enqueue` 既有語意入通知佇列（佇列居所＝`trace_dir()`；通知開關關閉時照其規則不入列）。
 - `sweep --abandon <run_id> --why "<至少 8 字>"`：把該帳未完成列記 `abandoned`（附 why）後寫 `closed`；只動帳，不砍行程、不刪檔；之後 run 不再因該帳拒跑。殘留物仍由發現式掃描在條件成立時處理；**發現式掃描的項目若以正規化路徑（`resolve()`＋`normcase`）等於任一 abandoned ident 或位於其下 ⇒ 只記 note，不計入 `unrevoked`**（r3，D-11）。
 
@@ -303,8 +303,8 @@
 | X4 | `~/.autosdd/context_feed/57d0ccad-….json` | **仍在** | 刪 | 同上 |
 | X5 | `~/.autosdd/traces/park/57d0ccad-….json` | 仍在（終態） | 刪 | 同上 |
 | X6 | `traces/autosdd_session_switch.jsonl` L469～L473、L480～L485；`autosdd_sentinel_unloads.jsonl` L73～L97 中沙盒列 | 共用只追加帳 | **不刪**（史料；量測面以沙盒字樣過濾） | — |
-| X7 | `~/.claude/projects/*AutoSDD-RV-sbx-*` 3 目錄（78znhvop、og6lrctv、truqufqq） | 沙盒根皆已不在 | 78znhvop 保留到 E2E-SE-01 取樣後刪；其餘 `realverify sweep` 刪 | 主控 |
-| X8 | `~/.claude.json` 兩把 `AutoSDD_RV_sbx_78znhvop` 信任鍵 | 失效 | **建議移除**；全域設定，須掌舵者同意；本設計任何程式不寫此檔 | 掌舵者 |
+| X7 | `~/.claude/projects/*AutoSDD-RealVerify-sbx-*` 3 目錄（78znhvop、og6lrctv、truqufqq） | 沙盒根皆已不在 | 78znhvop 保留到 E2E-SE-01 取樣後刪；其餘 `realverify sweep` 刪 | 主控 |
+| X8 | `~/.claude.json` 兩把 `AutoSDD_RealVerify_sbx_78znhvop` 信任鍵 | 失效 | **建議移除**；全域設定，須掌舵者同意；本設計任何程式不寫此檔 | 掌舵者 |
 | X9 | `realverify_kept/` 65 目錄 | 屬設計 | 不屬外洩；另案訂上限 | — |
 
 `realverify sweep --legacy`：以上 X1～X5、X7 的固定清單＋「真 `~/.autosdd` 任意檔名含已知沙盒 sid」；無 `--apply` 只列；`--apply` 才刪；永不觸及 X6、X8。
@@ -345,7 +345,7 @@
 任一列字面改動須兩稿同一 commit 改；兩稿凍結以本表逐列 diff 核對為前置。
 | # | 介面字面 | 值／語意 | SE 座標 | QW 座標 |
 |---|---|---|---|---|
-| X-1 | 替身執行檔 | `<家>/bin/claude.exe`（GUI 子系統）；家外替身 `%TEMP%\AutoSDD_RVout_<run_id>\bin\claude.exe` | §4.4 | §0.6 R-8、§16 表頭；TCS §4 共通 |
+| X-1 | 替身執行檔 | `<家>/bin/claude.exe`（GUI 子系統）；家外替身 `%TEMP%\AutoSDD_RealVerifyOutput_<run_id>\bin\claude.exe` | §4.4 | §0.6 R-8、§16 表頭；TCS §4 共通 |
 | X-2 | 替身模式載體 | `<家>/fakeclaude.mode`；缺席＝`fail` | §4.4；REQ-SE-27 | §0.4-8；TCS §4 共通 |
 | X-3 | 三模式 | `resume_ok`（`-r <sid>` 且無 `--fork-session`，追加原 sid 逐字稿）／`fresh_ok`（無 `-r` 或含 `--fork-session`，新建 uuid 逐字稿）／`fail`（立即以 `fakeclaude.rc`〔缺席 1〕結束）；成功模式遇不適用 argv 照 `fail` | §4.4 表；AT-SE-46 | §0.4-8、§16 V-W7／V-W8；TCS §4 共通 |
 | X-4 | 存活秒數 | `<家>/fakeclaude.sleep`，缺席 20 | §4.4 | §0.4-8（「成功模式存活 `fakeclaude.sleep`〔缺席 20 秒〕」）；TCS §4 共通（r5 改座標：S-20 只引用「行程仍活」判準、不提秒數） |
@@ -363,7 +363,7 @@
 | X-16 | QW 新站點進 `SITES` | `spawn_resume(fork=True)`、§7.3 job 內重排（`register_verdict`）、§7.5 第 3 步通知與入列、§7.6 接手；QW Q3 同 commit | §10.2-2；REQ-SE-17 | §12 Q3；REQ-QW-39 |
 | X-17 | 沙盒工作樹乾淨 | `LOCAL_EXCLUDES` 寫 `.git/info/exclude` ⇒ 建好居所與替身後 porcelain 空（FRESH 正控與 park 登記的前置） | D-23；AT-SE-01 | TCS §4 共通 |
 | X-18 | 黃金序列重釘 | AT-SE-31、E2E-SE-09、E2E-SE-01(e1)(e3)、09(b)(c) 的 Q3 後版本由 QW Q3 同 commit 重釘 | §10.2-9 | §12 Q3 |
-| X-19 | （r5）park 登記附帶武裝本 sid 哨兵 | QW Q3 起 `park` 登記時走既有 `--arm-sentinel` 路武裝 `AutoSDD_Sentinel_<sid>`（遵守 `AUTOSDD_SENTINEL_OFF`：有設 ⇒ 零次排程器呼叫、末行 `sentinel=absent reason=sentinel_off`〔QW r8 補字面〕；其他拒絕時末行 `sentinel=absent reason=…`）；SE 側：沙盒 `ctl_env()` 恆帶 `SENTINEL_OFF=1`、哨兵是 register 類站點（`sentinel_lifecycle` 武裝，§3.4）；正式目標替身（`AutoSDD_RVprod_`）的 E2E 要嘛設 `SENTINEL_OFF=1`、要嘛先記入 L2 並撤除；L2 發現式掃描認 `AutoSDD_RVprod_` | D-25、D-27、§3.4、§5.3；E2E-SE-09 | §7.1；REQ-QW-30；AT-QW-37、AT-QW-82（r8） |
+| X-19 | （r5）park 登記附帶武裝本 sid 哨兵 | QW Q3 起 `park` 登記時走既有 `--arm-sentinel` 路武裝 `AutoSDD_Sentinel_<sid>`（遵守 `AUTOSDD_SENTINEL_OFF`：有設 ⇒ 零次排程器呼叫、末行 `sentinel=absent reason=sentinel_off`〔QW r8 補字面〕；其他拒絕時末行 `sentinel=absent reason=…`）；SE 側：沙盒 `ctl_env()` 恆帶 `SENTINEL_OFF=1`、哨兵是 register 類站點（`sentinel_lifecycle` 武裝，§3.4）；正式目標替身（`AutoSDD_RealVerifyProd_`）的 E2E 要嘛設 `SENTINEL_OFF=1`、要嘛先記入 L2 並撤除；L2 發現式掃描認 `AutoSDD_RealVerifyProd_` | D-25、D-27、§3.4、§5.3；E2E-SE-09 | §7.1；REQ-QW-30；AT-QW-37、AT-QW-82（r8） |
 | X-20 | （r5）痕跡名與 reason 詞彙 | 痕跡：`park_job_start`、`park_route`、`park_resumed`、`park_spawned`、`park_attempt`、`park_chain_failed`、`sideeffect_refused`（欄 `site`、`reason`）；L1 reason：`target_missing`／`root_mismatch`／`sandbox_unreadable`／`sandbox_no_lease`／`sandbox_lease_expired`／`sandbox_owner_dead`／`sandbox_real_exe`／`lease_shorter_than_fire`／`error:<類名>`；QW 失敗鏈 reason：`sideeffect_refused`（spawn 站點）、`platform_unsupported`、`intent_expired`、前置拒絕原因原樣 | §3.3、§3.4；REQ-SE-10～12 | §7.0、§7.5、§7.6；REQ-QW-34／36／38 |
 | X-21 | （r5）沙盒哨兵顯式要求 | `cases/sessionctl_park.ctl_env(arm_sentinel=True)`＋呼叫點上方 `# WHY`；其餘沙盒一律 `SENTINEL_OFF=1` | D-25；AT-SE-18 | TCS E2E-QW-15 |
 | X-22 | （r5）`park --status` 輸出 | SE：`refused` 狀態印 `refused` 與 reason（D-21）；QW：主載具／備援／哨兵三列（`primary: live pid wake_at mode`／`absent`、`next_run`／`absent`／`absent(platform)`、哨兵）；兩稿各自加列、互不改對方列，`refused` 標記下三列照印 | D-21；AT-SE-43 | §10、S-9；REQ-QW-37；AT-QW-55 |
@@ -512,7 +512,7 @@
 
 | QA 條 | 處置 | 座標 |
 |---|---|---|
-| B-P2-1 QW §7.1 武裝哨兵使 E2E-SE-09 留真排程孤兒 | D-27：09 (a)(b) 登記行程設 `SENTINEL_OFF=1` 並斷言 `sentinel=absent`、該工作不存在；(c) 先把 `AutoSDD_Sentinel_<替身 sid>` 以 `sched_job` 記入 L2，Q3 後斷言武裝（`NextRunTime` 非空）再撤除、回讀不存在，Q3 前斷言不存在；(c) 的 Arguments 比對改為「(a) 去掉 `--job-env AUTOSDD_SENTINEL_OFF=1` 一組後逐字相同」；L2 發現式掃描加認 `AutoSDD_RVprod_`（以 `<run_id>` 帳主人判）；§10.2.1 補 X-19 | D-27、§5.3、§10.2.1 X-19；TCS REQ-SE-32、AT-SE-26、E2E-SE-09、MU-SE-34 |
+| B-P2-1 QW §7.1 武裝哨兵使 E2E-SE-09 留真排程孤兒 | D-27：09 (a)(b) 登記行程設 `SENTINEL_OFF=1` 並斷言 `sentinel=absent`、該工作不存在；(c) 先把 `AutoSDD_Sentinel_<替身 sid>` 以 `sched_job` 記入 L2，Q3 後斷言武裝（`NextRunTime` 非空）再撤除、回讀不存在，Q3 前斷言不存在；(c) 的 Arguments 比對改為「(a) 去掉 `--job-env AUTOSDD_SENTINEL_OFF=1` 一組後逐字相同」；L2 發現式掃描加認 `AutoSDD_RealVerifyProd_`（以 `<run_id>` 帳主人判）；§10.2.1 補 X-19 | D-27、§5.3、§10.2.1 X-19；TCS REQ-SE-32、AT-SE-26、E2E-SE-09、MU-SE-34 |
 | B-P2-2 spawn 站點 rc 殘留 rc 4 | AT-SE-39 與 E2E-SE-17(a) 的 `spawn_resume(fork=True)` 無租約改為以 `sandbox_scope.RC_SIDEEFFECT_REFUSED` 常數比對並斷言 reason `sandbox_no_lease`＋`sideeffect_refused`；E2E-SE-17(a) 拆兩種觸發：(a1) 直接呼叫 spawn 站點 ⇒ 常數 rc；(a2) 經真排程 `_cmd_fire` ⇒ fire 站點先拒（標記 `refused`、無 `park_attempt`、fork spawn 0 次）；§7.3 重排的登記站點拒絕仍 rc 4＋reason `lease_shorter_than_fire` | TCS AT-SE-39、E2E-SE-17(a)；D-24、X-8、X-9 |
 | B-P3-1 09(b) 漏傳 `--claude` 的殘餘 | E2E-SE-09 前置：先跑 AT-SE-44（QW Q3 後再加 AT-QW-71）；任一紅 ⇒ 判 ENV、不登記 | TCS E2E-SE-09 |
 | B-P3-2 09(c) 不敲 toast 的理由 | 寫明 (c) 模式＝`notify`：到點只到 `park_route` 後模式拒絕、不 spawn、不進失敗鏈，故 `desktop_notify`＝1 也不會呼叫 `notify` | TCS E2E-SE-09 |

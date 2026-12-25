@@ -173,9 +173,9 @@ python tools/autopilot.py push [--dry-run]
 | `AUTOSDD_SNAPSHOT_GATE_OFF` | （未實作） | agent 子行程（pre-commit） | 放寬閘門 | 入族（代決 ②） |
 | `AUTOSDD_GIT_GUARD_OFF` | `shell_tokens.py`（`block_destructive_git.py` hook）；`ledger_closing_guards.py:43` 只在註解提及 | hook | 放寬閘門 | 不入族：hook 行程環境模型改不到（根 CLAUDE.md 已載「模型碰不到」） |
 | `AUTOSDD_CONTEXT_GUARD_OFF`、`AUTOSDD_QUOTA_GUARD_OFF` | `quota_gate.py`、`quota_policy_env.py`（`context_budget_guard.py` hook） | hook | 放寬閘門 | 不入族：同上 |
-| `AUTOSDD_SESSIONCTL_GUARD_OFF`、`AUTOSDD_PARK_GUARD_OFF` | `sessionctl/forward.py`、`qw_prompt.py`、`park.py`、`qw_guard.py`（`sessionctl_guard.py` hook） | hook | 放寬閘門 | 不入族：同上 |
+| `AUTOSDD_SESSIONCTL_GUARD_OFF`、`AUTOSDD_PARK_GUARD_OFF` | `sessionctl/forward.py`、`quotawall_prompt.py`、`park.py`、`quotawall_guard.py`（`sessionctl_guard.py` hook） | hook | 放寬閘門 | 不入族：同上 |
 | `AUTOSDD_QUOTA_BURNDOWN_OFF` | `quota_burndown.py`、`quota_policy_env.py` | hook 與 agent 子行程（`--pace`、`sessionctl quota`）皆讀 | 改變 `cap` 輸入 | 不入族；**登記理論洞**：模型在指令裡設它可讓 CLI 判決的 `cap` 與 hook 判決不同（兩個答案）。無暴露證據（R197 量、不挖），進〈理論洞清單〉 |
-| `AUTOSDD_KEEPWARM_OFF`、`AUTOSDD_QUOTAWALL_OFF`、`AUTOSDD_OLDWIN_AUTOCLOSE_OFF`、`AUTOSDD_RESUME_OFF`、`AUTOSDD_SENTINEL_OFF`、`AUTOSDD_SI_PATROL_OFF`、`AUTOSDD_CONTEXT_SIGNAL_OFF` | `sessionctl/keepwarm.py`、`qw_calc.py`、`qw_guard.py`、`qw_verdict.py`、`oldwin.py`、planner、`session_brief.py`、`sentinel_lifecycle.py`、`endurance_env.py`、`dispatch_granularity.py`、`parallel_shard.py`、`park_register.py`、`quota_messages.py`、`selfimproving/patrol.py`、`patrolreport.py` | 兩者皆有 | 關掉自動化（不放寬任何閘） | 不入族：方向是「少做」，不是「繞過檢查」；`SENTINEL_OFF`／`RESUME_OFF` 已有 SessionStart 🔴 出聲（DEF-200-561） |
+| `AUTOSDD_KEEPWARM_OFF`、`AUTOSDD_QUOTAWALL_OFF`、`AUTOSDD_OLDWIN_AUTOCLOSE_OFF`、`AUTOSDD_RESUME_OFF`、`AUTOSDD_SENTINEL_OFF`、`AUTOSDD_SI_PATROL_OFF`、`AUTOSDD_CONTEXT_SIGNAL_OFF` | `sessionctl/keepwarm.py`、`quotawall_calc.py`、`quotawall_guard.py`、`quotawall_verdict.py`、`oldwin.py`、planner、`session_brief.py`、`sentinel_lifecycle.py`、`endurance_env.py`、`dispatch_granularity.py`、`parallel_shard.py`、`park_register.py`、`quota_messages.py`、`selfimproving/patrol.py`、`patrolreport.py` | 兩者皆有 | 關掉自動化（不放寬任何閘） | 不入族：方向是「少做」，不是「繞過檢查」；`SENTINEL_OFF`／`RESUME_OFF` 已有 SessionStart 🔴 出聲（DEF-200-561） |
 
 ---
 
@@ -232,7 +232,7 @@ python tools/autopilot.py push [--dry-run]
 | `.claude/hooks/sessionctl_guard.py` 對應文案 | 同上 | 改寫 |
 | `.claude/hooks/context_budget_guard.py:916` | 「本次自動產生失敗，請手動跑」 | 改寫：產生失敗即記痕跡，下一次工具呼叫由程式重試（R-4.5.12-1「由程式持續重試或改道」）；訊息改陳述「已排重試」 |
 | `tools/lib/quota_messages.py:496` | 「收斂後請手動跑 planner」 | 改寫：指路的動作屬主控可代決 ⇒ 改為「主控收斂後執行 …」或由程式在收斂點自動執行（WP-HOOK 依該分支現查決定，二擇一寫進交卷） |
-| `sessionctl/qw_prompt.py:77` | 「請手動」 | WP-HOOK 審視：屬 harness 信任對話框等程式做不到的人機介面 ⇒ 入例外清單附 WHY；否則改寫 |
+| `sessionctl/quotawall_prompt.py:77` | 「請手動」 | WP-HOOK 審視：屬 harness 信任對話框等程式做不到的人機介面 ⇒ 入例外清單附 WHY；否則改寫 |
 | 月度支出上限（spend 軸撞限）提示 | 要人提高上限 | 例外：屬 `[COST]` 型人工動作（QV 設計 §3.2 第 1 列） |
 
 ---
@@ -253,7 +253,7 @@ python tools/autopilot.py push [--dry-run]
 
 | 內容 | 落點 | SSOT §2 對應 | 備註 |
 |---|---|---|---|
-| 合入／推送判準 | 新套件 `tools/lib/autopilot/`（`__init__.py`、`merge.py`、`carrier.py`、`pushgate.py`、`ledgersplit.py`、`locks.py`、`outcome.py`） | 函式庫列（兩支以上檔 ⇒ 第一天成套件） | 不 import 其他套件；判決以子行程呼叫 `tools/sessionctl.py quota --json` 取得（走資料）。`failure_evidence.py`＝紅燈失敗明細保全（v1.5）；`outcome.py`＝`MERGE_VERDICT`／`PUSH_VERDICT` 末行組字（v1.0 名 `verdict.py`，改名以免與 `quota_ruling`、`qw_verdict` 混淆，F-26）；`carrier.py`＝§3.2 步 4.5 的 clone、連結與自證 |
+| 合入／推送判準 | 新套件 `tools/lib/autopilot/`（`__init__.py`、`merge.py`、`carrier.py`、`pushgate.py`、`ledgersplit.py`、`locks.py`、`outcome.py`） | 函式庫列（兩支以上檔 ⇒ 第一天成套件） | 不 import 其他套件；判決以子行程呼叫 `tools/sessionctl.py quota --json` 取得（走資料）。`failure_evidence.py`＝紅燈失敗明細保全（v1.5）；`outcome.py`＝`MERGE_VERDICT`／`PUSH_VERDICT` 末行組字（v1.0 名 `verdict.py`，改名以免與 `quota_ruling`、`quotawall_verdict` 混淆，F-26）；`carrier.py`＝§3.2 步 4.5 的 clone、連結與自證 |
 | 指令入口 | 新 `tools/autopilot.py`（`merge`／`push`；薄殼） | 指令入口列 | 指令字面寫進本檔後即對外契約 |
 | 推送範圍棘輪 | 既有 `tools/lib/ledger_closing_guards.py` | 存量扁平（缺陷帳本家族） | — |
 | 治理閘逃生口述詞 | 新扁平 `tools/lib/human_escape.py`（`honored()`、`HUMAN_ONLY_ESCAPES`） | 函式庫：單檔共用工具（`human` 前綴 1 支） | 守衛面（CLOSE 加入根 CLAUDE.md〈守衛面准入〉清單） |
@@ -343,7 +343,7 @@ python tools/autopilot.py push [--dry-run]
 | 詢問閘類別 | 五類 | 三類 | 三類；`[K1]` 註明來源；`[COST]` 加 `服務：` | 掌舵者原話兩類＋既有 K=1 例外（F-24）；非 Claude 服務不讀 Claude 計費姿態（F-11） |
 | 詢問閘判準 | 只看標籤 | 標籤＋必填欄＋名詞詞表優先 | 標籤＋必填欄＋「要不要＋可代決動作」句型 | 名詞詞表擋掉真正的第 1、2 類題（F-11） |
 | 付費 runner | — | 「K=1 類，未代決」 | `[COST]`，現況未觸發 | 三類定義下 K1 只指 SelfImproving DEC（F-11 ③） |
-| 合入／推送末行組字檔名 | — | `autopilot/verdict.py` | `autopilot/outcome.py` | 與 `quota_ruling`／`qw_verdict` 混淆（F-26） |
+| 合入／推送末行組字檔名 | — | `autopilot/verdict.py` | `autopilot/outcome.py` | 與 `quota_ruling`／`quotawall_verdict` 混淆（F-26） |
 | runner LOC | — | 「現查」 | 具體抽出清單 | SPECIAL 餘裕 0（F-12） |
 
 ---
@@ -419,10 +419,10 @@ python tools/autopilot.py push [--dry-run]
 - **已知取捨**：以完整路徑集合指紋（超集、保守）而非三值 leg 旗標，因為 pre-push 另有消費檔清單與整合閘門觸發，旗標會漏；代價是不同變更範圍的候選不共用基線綠。
 - **驗收**：`tools/tests/test_autopilot_merge.py::CarrierTest::{test_baseline_uses_candidate_scope_stdin_when_local_equals_origin, test_baseline_green_when_carrier_healthy_then_agent_red_is_red, test_baseline_key_includes_scope_fingerprint, test_scope_fingerprint_is_order_independent_and_unknown_on_zero_origin, test_ratchet_red_is_candidate_not_carrier}`；MU-MG-18（基線 stdin 還原）、MU-MG-19（鍵去指紋）。
 
-### 20.3 REQ-AP-MG-03 補充：範圍 stdin 的 tip 取重釘後的 ap-ts（DEF-200-684）
+### 20.3 REQ-AP-MG-03 補充：範圍 stdin 的 tip 取重釘後的 autopilot-tip-sync（DEF-200-684）
 
-- **缺口**：步驟 4.7／5 的 `scope_stdin` 用 `split_ledger` 回傳的 `new_tip`，但步驟 4.4 的 repin 會把重釘值提交在 `ap-ts` 上，tip 已前進。重釘動到的檔（暴露案例：`tools/lib/skip_tag_policy.py` 的 `_TREE_FILE_FLOORS`）不在 `<origin>..<new_tip>` 差集，pre-push 的消費檔 leg（`run_sdd_consumer`，paths 取自 `aisdlc-sdd-ci.yml`）不觸發；合入綠、後續 `autopilot push` 才在同一範圍紅。證據：2026-11-30 `suite-20261129T152737597206Z.log` 無該 leg、`appush4.log` 有且紅。
-- **修法（消除成因）**：repin 之後以 `rev-parse --verify -q refs/heads/ap-ts` 重取 tip 作為範圍 stdin 與基線指紋的 `new_tip`；取不到 ⇒ `carrier_leak`（`why=no_tip`），不靜默沿用舊 tip。
+- **缺口**：步驟 4.7／5 的 `scope_stdin` 用 `split_ledger` 回傳的 `new_tip`，但步驟 4.4 的 repin 會把重釘值提交在 `autopilot-tip-sync` 上，tip 已前進。重釘動到的檔（暴露案例：`tools/lib/skip_tag_policy.py` 的 `_TREE_FILE_FLOORS`）不在 `<origin>..<new_tip>` 差集，pre-push 的消費檔 leg（`run_sdd_consumer`，paths 取自 `aisdlc-sdd-ci.yml`）不觸發；合入綠、後續 `autopilot push` 才在同一範圍紅。證據：2026-11-30 `suite-20261129T152737597206Z.log` 無該 leg、`appush4.log` 有且紅。
+- **修法（消除成因）**：repin 之後以 `rev-parse --verify -q refs/heads/autopilot-tip-sync` 重取 tip 作為範圍 stdin 與基線指紋的 `new_tip`；取不到 ⇒ `carrier_leak`（`why=no_tip`），不靜默沿用舊 tip。
 - **驗收**：`tools/tests/test_autopilot_merge.py::CarrierTest::test_scope_stdin_includes_the_repin_commit`（MU-MG-20：還原為重釘前 tip ⇒ 紅）。
 
 ---

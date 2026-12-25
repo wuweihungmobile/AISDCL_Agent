@@ -4,11 +4,11 @@
 - 上游：`docs/01_requirements/AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md` 修訂表 v2.1.28 與 v2.1.29（勘誤）、§4.1.6（R-4.1.6-1～8 及其【v2.1.29 勘誤】）、§4.1.7（R-4.1.7-1～6）、§4.1.5 R-4.1.5-1（量不到 ⇒ `cap ≤ cap_prepare`，本設計遵守、不取代）、§15.5 紅線 14、§4.1.4／§4.2.3【v2.1.24】／§4.5.10／§4.5.11 的【v2.1.28 註記】、§16.6 2026-11-25 第一列。
 - 驗收：`docs/03_testing/contracts/TCS-Autopilot-20261125.md`（REQ-AP-QV-01～11、REQ-AP-AC-01～04）。
 - 兄弟設計：`docs/02_architecture/Autopilot_Pipeline_Design.md`（合入、推送、棘輪、CI、舊視窗、詢問類別閘、測試圍籬；〈外部限制〉全文住那裡，本檔 §2 只摘與額度有關者）。
-- 先例與被消費的設計：`docs/02_architecture/QuotaWall_CacheContinuity_Design.md`（額度牆計畫 `qw_plan`、閂鎖、保溫）、`docs/02_architecture/Control_Handover_Design.md`（park 等待期間額度提前恢復、`parkprobe.account_changed`）。
+- 先例與被消費的設計：`docs/02_architecture/QuotaWall_CacheContinuity_Design.md`（額度牆計畫 `quotawall_plan`、閂鎖、保溫）、`docs/02_architecture/Control_Handover_Design.md`（park 等待期間額度提前恢復、`parkprobe.account_changed`）。
 
-**為什麼另立一份、不併入 `Control_Handover_Design.md`**：Control_Handover 管的是「誰在控制背景代理、何時換手」（控制面），本檔管的是「額度現在准許做什麼」（判決面）。兩者的消費關係是單向的（控制面讀判決），併在一起會讓 128 KB 的控制面文件再承擔一條獨立的判準鏈，審查時無法單獨凍結。QuotaWall 設計是本檔的**輸入**（`qw_plan` 是判決函式的一個參數），也不併入。
+**為什麼另立一份、不併入 `Control_Handover_Design.md`**：Control_Handover 管的是「誰在控制背景代理、何時換手」（控制面），本檔管的是「額度現在准許做什麼」（判決面）。兩者的消費關係是單向的（控制面讀判決），併在一起會讓 128 KB 的控制面文件再承擔一條獨立的判準鏈，審查時無法單獨凍結。QuotaWall 設計是本檔的**輸入**（`quotawall_plan` 是判決函式的一個參數），也不併入。
 
-**命名**（v1.1 起；F-10、F-26）：判決純函式住扁平檔 `tools/lib/quota_ruling.py`，取數與 CLI 住 `tools/lib/sessionctl/ruling_io.py`。刻意不用 `qv_` 前綴：與既有 `sessionctl/qw_verdict.py` 只差一個字母。對外字面仍是 PRD 已定的 `QUOTA_VERDICT=` 判決行與 `python tools/sessionctl.py quota` 動詞（指令字面＝對外契約，不改）。下文「判決」皆指 `quota_ruling.ruling()` 的輸出。
+**命名**（v1.1 起；F-10、F-26）：判決純函式住扁平檔 `tools/lib/quota_ruling.py`，取數與 CLI 住 `tools/lib/sessionctl/ruling_io.py`。刻意不用 `qv_` 前綴：與既有 `sessionctl/quotawall_verdict.py` 只差一個字母。對外字面仍是 PRD 已定的 `QUOTA_VERDICT=` 判決行與 `python tools/sessionctl.py quota` 動詞（指令字面＝對外契約，不改）。下文「判決」皆指 `quota_ruling.ruling()` 的輸出。
 
 ---
 
@@ -61,7 +61,7 @@ SD-0 於 2026-11-25 經 `claude-code-guide` 子代理查官方文件（`code.cla
 | `decision` | `quota_gate.dispatch_decision(state, now, env, model, event)`（v1.1 新增；自 `quota_gate()` L1053～L1112 原樣抽出：`load_policy`→`quota_burndown.active`→`quota_policy.decide(…, active_model, burndown)`→`quota_availability.evaluate`→`quota_stability.evaluate`→cap 改寫） | band、cap、binding、`recommended_fanout`；**派工閘與判決共用這一份**（F-01 ②）。配速床（§2.15）與趕工戳記都只經由它影響 `cap` |
 | `model` | 呼叫端：主控家族（`--pace`、Stop、watch）；派工判斷用 Agent／Task 呼叫的目標模型 | 決定哪些模型分軌週軸（`quota_policy.MODEL_SCOPED_KINDS`）進第 2 列，與 DEF-200-436「只擋指名模型」同義（F-06） |
 | `markers` | `quota_halt_marker.read_halt_marker()`、`quota_rush`、`sessionctl/park.py` | **只收 `account` 等於 `state.account_key` 者**；不符者交 §7 作廢流程；舊格式（無 `account`）依 R-4.1.7-5 |
-| `plan` | `sessionctl/qw_plan`（吃同一份 `state`） | `stage`、`r`（R）、`v`（V）、`limit`（L）、`d_min`（D）、`reset`（欄名照 `qw_plan.Plan` L25～L46 現查）。**`Plan` 沒有 cap 欄**（`k` 是保溫次數，不是派工上限）；`plan` 只經 §3.2 第 3～5 列影響**動作**，從不影響 `cap`（v1.2，QA 複審 N-06） |
+| `plan` | `sessionctl/quotawall_plan`（吃同一份 `state`） | `stage`、`r`（R）、`v`（V）、`limit`（L）、`d_min`（D）、`reset`（欄名照 `quotawall_plan.Plan` L25～L46 現查）。**`Plan` 沒有 cap 欄**（`k` 是保溫次數，不是派工上限）；`plan` 只經 §3.2 第 3～5 列影響**動作**，從不影響 `cap`（v1.2，QA 複審 N-06） |
 | `n_live` | `sessionctl/roster`（在飛代理數） | 給計畫序列與 `next_est` 缺省值 |
 | `next_est` | park `--next-est <pp>`（選填；缺省值見 §5） | 取代 `--why` |
 | `policy` | `quota_policy.load_policy()` | prepare／halt 百分比、`QV_WAIT_RESET_MIN` |
@@ -81,7 +81,7 @@ SD-0 於 2026-11-25 經 `claude-code-guide` 子代理查官方文件（`code.cla
 
 - `D`＝到短窗 reset 的分鐘數（`plan.D`）。
 - `QV_WAIT_RESET_MIN` 出廠＝`AUTOSDD_KEEPWARM_MINUTES`（同一個數，不另設；WHY：保溫間隔是主載具的叫醒粒度，等的上限等於一次保溫間隔時，最壞只多叫醒一次）。新鍵只在 `quota_policy` 的 `ENV_SPEC` 以「別名＝保溫分鐘」登記，數字現查 `--print-env-example`。
-- `cap`（v1.2 改寫，N-06）：`CONTINUE` 時＝`decision.cap`，**唯一來源**（PRD R-4.1.6-2【v2.1.29 勘誤】「cap 的唯一來源＝派工閘同一條管線」逐字成立；v1.1 的 `min(decision.cap, plan.cap)` 刪除——`qw_plan.Plan` 無此欄，取兩者最小等於替實作棒開第二個 cap 來源，即 G11 的形狀）。`decision.cap is None`（free 帶不設限）⇒ 判決 `cap＝policy.max_fanout`，與 `pace_contract.payload()` 把 `None` 換成 `max_fanout` 的既有規則同一個數、同一來源（`quota_policy.py` `max_fanout`，`AUTOSDD_QUOTA_MAX_FANOUT`），不另設。其他動作恆 0。QuotaWall 計畫要收緊派工的唯一途徑是讓 `plan.stage` 命中第 3／4 列（改動作），不是改 cap。動作只看原始讀數與標記；配速床、趕工戳記、清倉授權、平穩機制只改 `cap`，**不改動作**（F-08 ②③）。
+- `cap`（v1.2 改寫，N-06）：`CONTINUE` 時＝`decision.cap`，**唯一來源**（PRD R-4.1.6-2【v2.1.29 勘誤】「cap 的唯一來源＝派工閘同一條管線」逐字成立；v1.1 的 `min(decision.cap, plan.cap)` 刪除——`quotawall_plan.Plan` 無此欄，取兩者最小等於替實作棒開第二個 cap 來源，即 G11 的形狀）。`decision.cap is None`（free 帶不設限）⇒ 判決 `cap＝policy.max_fanout`，與 `pace_contract.payload()` 把 `None` 換成 `max_fanout` 的既有規則同一個數、同一來源（`quota_policy.py` `max_fanout`，`AUTOSDD_QUOTA_MAX_FANOUT`），不另設。其他動作恆 0。QuotaWall 計畫要收緊派工的唯一途徑是讓 `plan.stage` 命中第 3／4 列（改動作），不是改 cap。動作只看原始讀數與標記；配速床、趕工戳記、清倉授權、平穩機制只改 `cap`，**不改動作**（F-08 ②③）。
 - 帳號量不到但有讀數（`account_key is None` 而軸可用）：照讀數判，判決行 `acct=none`；標記依 R-4.1.7-5 舊格式規則處理。v1.0 第 1 列「帳號量不到且有任何軸 ≥ prepare ⇒ NODISPATCH」刪除（與 PRD 用語不一致、且與 R-4.1.5-1 衝突，F-02）。
 - 純函式：不讀檔、不讀環境、不讀牆鐘；全部經參數。
 
@@ -104,34 +104,34 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 1. 讀快取；年齡 > TTL，或 §7.1 任一觸發器成立 ⇒ 經**既有單一站點** `quota_gate.refresh_quota_blocking()` 補量一次（紅線 1 (b) 端點知識站點不增加；`claim_refresh_slot` 名額與 `settled_quota()` 既有語意不變）。
 2. **halt 標記不得壓住補量**（R-4.1.6-6）：刪除 `quota_messages.halted_pace_text()` 的「標記有效即不補量」分支；TTL 節流照舊（同一 TTL 內至多一次）。
 3. 429／逾時 ⇒ `note_degraded` 既有降級出聲；判決走 §3.2 第 6 列（量不到但非鎖死）。
-4. 以同一份 `state` 呼叫 `quota_gate.dispatch_decision()` 與 `qw_plan.plan()`，再呼叫 `quota_ruling.ruling()`；回傳不可變快照；呼叫端不得再讀第二次快取拼湊。
+4. 以同一份 `state` 呼叫 `quota_gate.dispatch_decision()` 與 `quotawall_plan.plan()`，再呼叫 `quota_ruling.ruling()`；回傳不可變快照；呼叫端不得再讀第二次快取拼湊。
 
 ### 3.5 消費端普查與處置（F-01；同一個 commit 改齊；舊判讀刪除，不留第二個家）
 
-**普查方法**（SD-1 當回合以 Grep 掃 `tools/**`、`.claude/hooks/*.py`，樣式：`read_quota(`、`quota_policy.decide(`、`decide(state`、`prepare_hits(`、`qw_plan.plan(`、`halt_verdict(`、`read_halt_marker(`、`weekly_forces_fresh(`、`.band`；v1.2 依 QA 複審 N-02 加包裝入口 `pace_state(`、`_pace_state(`、`settled_quota(`、`default_read(`／`default_refresh(` 與 `prepare_pct`／`halt_pct` 的比較運算；v1.3 依 QA 第三輪 R-01 改以 AST「引用」判準普查（不只字面 `name(`，`BoolOp` 縫與函式參照一併收；結果見 §3.5.3 預期命中站點清單）；實作棒第一動作以同一組樣式重掃，表外新出現的站點一律預設「改接」，且 §3.5.3 的鎖會讓漏掉的站點轉紅，不靠記得）。
+**普查方法**（SD-1 當回合以 Grep 掃 `tools/**`、`.claude/hooks/*.py`，樣式：`read_quota(`、`quota_policy.decide(`、`decide(state`、`prepare_hits(`、`quotawall_plan.plan(`、`halt_verdict(`、`read_halt_marker(`、`weekly_forces_fresh(`、`.band`；v1.2 依 QA 複審 N-02 加包裝入口 `pace_state(`、`_pace_state(`、`settled_quota(`、`default_read(`／`default_refresh(` 與 `prepare_pct`／`halt_pct` 的比較運算；v1.3 依 QA 第三輪 R-01 改以 AST「引用」判準普查（不只字面 `name(`，`BoolOp` 縫與函式參照一併收；結果見 §3.5.3 預期命中站點清單）；實作棒第一動作以同一組樣式重掃，表外新出現的站點一律預設「改接」，且 §3.5.3 的鎖會讓漏掉的站點轉紅，不靠記得）。
 
 #### 3.5.1 改接（據以行動的判讀；一律改讀判決）
 
 | # | 消費端 | 現況（檔：函式／行） | 改為 |
 |---|---|---|---|
 | C1 | **派工閘（PreToolUse，真正的致動器）** | `tools/lib/quota_gate.py` `quota_gate()` L1031～L1180（經 `context_budget_guard.py`）：自行 `decide()`、halt 帶 rc 2、prepare 帶動作、fanout cap 帳 | 新增注入依賴 `rule`（hook 端傳 `sessionctl.ruling_io.rule_from_decision`；扁平 hub 不 import 套件，比照既有「六個注入依賴全部來自 hook 端」）。`dispatch_decision()` 抽出後，`quota_gate()` 只依判決：`ACTION ≠ CONTINUE` ⇒ 擋展開型派工（rc 2，訊息附判決行）；`CONTINUE` ⇒ 以判決 `cap` 記 fanout 帳；halt／prepare 的副作用（halt 標記、任務書、喚醒武裝）改由判決的 `ACTION` 與 `decision.binding` 驅動，閂鎖鍵加 `acct` |
-| C2 | QuotaWall 擋派與提示 | `sessionctl/qw_guard.py` L106／L124（`qw_plan.plan`、`prepare_hits`）；`sessionctl/qw_verdict.py` `pretool_verdict()`／`stop_verdict()`／`absent_notice()`／`mute()`（L63～L157；經 `sessionctl_guard.py`、`check_pending_handoff.py`） | qw_guard 的擋派分支退役（判決第 3、4 列已涵蓋 stage close／wall／nodispatch，致動器只留 C1 一處，免得兩支 hook 各擋各的、訊息各說各的）；`qw_verdict` 的提示與 mute 改以判決行為準（`mute` 的鍵＝vid） |
+| C2 | QuotaWall 擋派與提示 | `sessionctl/quotawall_guard.py` L106／L124（`quotawall_plan.plan`、`prepare_hits`）；`sessionctl/quotawall_verdict.py` `pretool_verdict()`／`stop_verdict()`／`absent_notice()`／`mute()`（L63～L157；經 `sessionctl_guard.py`、`check_pending_handoff.py`） | quotawall_guard 的擋派分支退役（判決第 3、4 列已涵蓋 stage close／wall／nodispatch，致動器只留 C1 一處，免得兩支 hook 各擋各的、訊息各說各的）；`quotawall_verdict` 的提示與 mute 改以判決行為準（`mute` 的鍵＝vid） |
 | C3 | `--pace` | `tools/session_resume_planner.py` `main()` 的 `args.pace` 區塊；首行由 `quota_gate.pace_report` 產；L1617 halted 行；`tools/lib/quota_messages.py` `halted_pace_text()` L169（自行 `quota_policy.decide` 判 `BAND_HALT` 決定要不要印「換模型」提示；v1.2 補列，N-02） | 首行＝`QUOTA_VERDICT=` 行；halted 行只在 `HALT_WEEKLY` 且同帳號標記時出現；整個區塊抽到 `ruling_io.pace_block()`（§9）；`halted_pace_text()` 的 `decide` 呼叫刪除，「換模型有沒有用」提示改依判決（`HALT_WEEKLY` 且 `mdl=` 的週軸是模型分軌軸 ⇒ 印），改為吃注入的判決物件（扁平檔不 import 套件） |
 | C4 | watch 額度事件 | `sessionctl/watch_wake.py` `quota_keys()` L60（`park.prepare_hits`）；`watch.py` L296（`plan_fn`） | 單一序列：鍵＝`(acct, ACTION, win)`，只有 `WAIT_RESET｜PARK｜HALT_WEEKLY｜NODISPATCH` 觸發；末行 `WATCH_VERDICT=quota action=<A> vid=<v> expires_at=<t>`；處置表一個動作一列，`WAIT_RESET` 列不含「park」字樣 |
 | C5 | watch 閂鎖 | `sessionctl/keepwarm.py` `quota_latch`、`SERIES`（raw／plan 兩序列） | 一序列，鍵加 `acct`；`SERIES` 表退役 |
 | C6 | park 前置 | `sessionctl/park_reset.py` `resolve()` L46～L61（`why_ok` 分支、`_close_stage`、`prepare_hits`） | 當下重算判決；非 `PARK｜HALT_WEEKLY` ⇒ rc 4 並印判決行；`--why` 參數自 `park_cli` 移除（傳入即 argparse 錯誤並指路 `--next-est`）；`--at` 保留，但判決須為 `HALT_WEEKLY` 或 `--next-est` 判放不下；拒絕文案不再出現 `--why`（`--done --why` 除外，F-07） |
 | C7 | Stop 停工推回 | `sessionctl/park.py` `stop_verdict()` L319～L341（`prepare_hits`） | 判決為 `PARK｜HALT_WEEKLY` 且無續航憑證才推回；`WAIT_RESET` ⇒ 不推 park；**推主控掛叫醒載具的是 `keepwarm.stop_verdict()`**（§3.6 末「掛載的推動者」，v1.2，N-05），本分支不重複推 |
 | C8 | Stop 收斂閘的額度牆摘要 | `sessionctl/converge.py` `stop_verdict()`（合成封存／park／保溫三閘） | 額度相關句一律引判決行；不得另行判帶 |
-| C9 | 保溫叫醒目標 | `sessionctl/qw_plan.py` `wake_target()` L207～L232；`kw_wake.py` L76；`kw_run.py` | 新增來源 `ruling_wait_reset`（§3.6） |
+| C9 | 保溫叫醒目標 | `sessionctl/quotawall_plan.py` `wake_target()` L207～L232；`keepwarm_wake.py` L76；`keepwarm_run.py` | 新增來源 `ruling_wait_reset`（§3.6） |
 | C10 | SessionStart 簡報 | `tools/lib/session_brief.py` `quota_line()` L219～L250（L240 `decide`）、L505～L506（第二處 `decide`） | 兩處皆改：由呼叫端（SessionStart hook）注入判決，簡報以 `quota_ruling.brief_line(r)` 呈現（扁平檔不 import 套件，§8） |
 | C11 | 哨兵巡邏 | planner `_sentinel_tick()` L664 讀 `quota_messages.halt_verdict`；L1482 `read_halt_marker` | 讀判決：`HALT_WEEKLY｜PARK` 維持撞線等待；無人窗口的 `WAIT_RESET` 依 §3.6 交哨兵武裝；帳號不符的 halt 標記交 §7 |
 | C12 | 無人續燒判帶 | `tools/lib/relay_machine.py` L149～L161（`decide(...).band ∈ {free, notice}`） | 改為判決 `ACTION == CONTINUE`（`deg=unmeasured` 時沿用 relay 既有 fail-closed：不續燒） |
-| C13 | 換手決策的額度輸入**與換手計畫的 park 分支**（v1.2 擴寫，N-01 ②） | `sessionctl/switchfacts.py` `quota_facts()` L113～L131（自行取 `park._pace_state`、`qw_plan.plan`、`prepare_pct` 組 `switchplan.Quota`）；`sessionctl/switchplan.py` `_short_hit()`／`_wall()` L99～L120（`stage∈{close,wall}` 或 `short_pct ≥ prepare_pct` 或 `weekly_pct ≥ prepare_pct` ⇒ `PARK_UNTIL`／`PARK_POLL`；經 `controlfacts.decide`、`watch_wake.py` L120～L131 消費）——E2 情境（87%、D=14）判決為 `WAIT_RESET`，它卻出 PARK，且週軸以 prepare（不是 halt）判，與決策表第 2 列也不同 | ①`switchplan.Quota` 的判讀欄 `stage`／`short_pct`／`weekly_pct`／`prepare_pct` 退役，改帶判決欄 `action`（`ACTION`）、`win`、`wk`、`vid`；`credential`、`stale`、`wait_min`（＝`plan.d_min`，只供 `long_wait` 輪詢形態）、`target_axis` 保留。②`_wall()` 依判決 ACTION 對映、不再自比門檻：`PARK` ⇒ `PARK_UNTIL`（`long_wait` 或 `target_axis≠short` 時 `PARK_POLL`），目標＝`win`；`HALT_WEEKLY` ⇒ `PARK_POLL`，目標＝`wk`（`wk=none` 的 spend 列 ⇒ 不出 PARK，回 `STAY` 理由 `spend_limit`）；**`WAIT_RESET` ⇒ `STAY`、理由 `wait_reset`、`Flags.keepwarm=True`、carrier＝`keepwarm（ruling_wait_reset）`，絕不出 `PARK_*`**；`NODISPATCH`／`CONTINUE` ⇒ 回 `None`（交下一列）。**新規則（v1.3 照實改寫，R-06）**：`credential` 為真 ⇒ 不重出 PARK（回 `None`）。這是**行為變更**，不是「照舊」：現行 `_short_hit()` L101～L102 在 `stage∈{close,wall}` 時不看 `credential` 就判 PARK，只有 `short_pct ≥ prepare_pct` 與週軸兩支才看 `credential`。改後一律先看 `credential`：已經 park 過（有效 park 憑證）就不再要主控 park 一次。WHY：判決 `PARK` 表示「該停」，有效憑證表示「已經停好、排程已掛」；再出 `PARK_*` 只會讓 watch／controlfacts 重複推主控做同一件事；而 `park` 遇到已 armed 的標記是先撤舊排程再重登記（`park_cli._supersede()` L75～L83），等於白做一次排程撤裝，撤裝任一失敗時連新的也不登記。③`_short_hit()` 刪除（無呼叫端）。④`switchfacts.quota_facts()` 改由 `ruling_io.gather()` 取判決後組 `Quota`（不再自讀 `park._pace_state`／`policy`；`qw_plan.plan` 只取 `d_min`、`stale`，屬 C 站點診斷用，見 §3.5.3 白名單）；取數失敗 ⇒ `action=None` ⇒ `_wall` 回 `None`（與 `decide` 的「量不到偏續跑」同向）。⑤量測重放 `wastecensus/sections_ctl.py` L184（B4）依新 `Inputs` 形狀同 commit 改，不另寫判準。⑥（v1.3，R-03）`sessionctl/statuscmd.py` L54～L56 的 `Quota:` 診斷行印 `q.stage`／`q.short_pct`／`q.weekly_pct`／`q.prepare_pct`，這些欄退役後改印判決欄 `action`／`win`／`wk`／`vid`（`credential`／`wait_min`／`target_axis` 照印）；同 commit 改，否則 `status` 一跑就 `AttributeError` |
+| C13 | 換手決策的額度輸入**與換手計畫的 park 分支**（v1.2 擴寫，N-01 ②） | `sessionctl/switchfacts.py` `quota_facts()` L113～L131（自行取 `park._pace_state`、`quotawall_plan.plan`、`prepare_pct` 組 `switchplan.Quota`）；`sessionctl/switchplan.py` `_short_hit()`／`_wall()` L99～L120（`stage∈{close,wall}` 或 `short_pct ≥ prepare_pct` 或 `weekly_pct ≥ prepare_pct` ⇒ `PARK_UNTIL`／`PARK_POLL`；經 `controlfacts.decide`、`watch_wake.py` L120～L131 消費）——E2 情境（87%、D=14）判決為 `WAIT_RESET`，它卻出 PARK，且週軸以 prepare（不是 halt）判，與決策表第 2 列也不同 | ①`switchplan.Quota` 的判讀欄 `stage`／`short_pct`／`weekly_pct`／`prepare_pct` 退役，改帶判決欄 `action`（`ACTION`）、`win`、`wk`、`vid`；`credential`、`stale`、`wait_min`（＝`plan.d_min`，只供 `long_wait` 輪詢形態）、`target_axis` 保留。②`_wall()` 依判決 ACTION 對映、不再自比門檻：`PARK` ⇒ `PARK_UNTIL`（`long_wait` 或 `target_axis≠short` 時 `PARK_POLL`），目標＝`win`；`HALT_WEEKLY` ⇒ `PARK_POLL`，目標＝`wk`（`wk=none` 的 spend 列 ⇒ 不出 PARK，回 `STAY` 理由 `spend_limit`）；**`WAIT_RESET` ⇒ `STAY`、理由 `wait_reset`、`Flags.keepwarm=True`、carrier＝`keepwarm（ruling_wait_reset）`，絕不出 `PARK_*`**；`NODISPATCH`／`CONTINUE` ⇒ 回 `None`（交下一列）。**新規則（v1.3 照實改寫，R-06）**：`credential` 為真 ⇒ 不重出 PARK（回 `None`）。這是**行為變更**，不是「照舊」：現行 `_short_hit()` L101～L102 在 `stage∈{close,wall}` 時不看 `credential` 就判 PARK，只有 `short_pct ≥ prepare_pct` 與週軸兩支才看 `credential`。改後一律先看 `credential`：已經 park 過（有效 park 憑證）就不再要主控 park 一次。WHY：判決 `PARK` 表示「該停」，有效憑證表示「已經停好、排程已掛」；再出 `PARK_*` 只會讓 watch／controlfacts 重複推主控做同一件事；而 `park` 遇到已 armed 的標記是先撤舊排程再重登記（`park_cli._supersede()` L75～L83），等於白做一次排程撤裝，撤裝任一失敗時連新的也不登記。③`_short_hit()` 刪除（無呼叫端）。④`switchfacts.quota_facts()` 改由 `ruling_io.gather()` 取判決後組 `Quota`（不再自讀 `park._pace_state`／`policy`；`quotawall_plan.plan` 只取 `d_min`、`stale`，屬 C 站點診斷用，見 §3.5.3 白名單）；取數失敗 ⇒ `action=None` ⇒ `_wall` 回 `None`（與 `decide` 的「量不到偏續跑」同向）。⑤量測重放 `wastecensus/sections_ctl.py` L184（B4）依新 `Inputs` 形狀同 commit 改，不另寫判準。⑥（v1.3，R-03）`sessionctl/statuscmd.py` L54～L56 的 `Quota:` 診斷行印 `q.stage`／`q.short_pct`／`q.weekly_pct`／`q.prepare_pct`，這些欄退役後改印判決欄 `action`／`win`／`wk`／`vid`（`credential`／`wait_min`／`target_axis` 照印）；同 commit 改，否則 `status` 一跑就 `AttributeError` |
 | C21 | **park 提前恢復**（v1.2 新增，N-01 ①） | `sessionctl/parkearly.py` `tick()` L89～L117（`park._pace_state`→`parkprobe.evaluate`→`recovered` ⇒ `fire_early` 起 `park --fire`＝提前「續跑」）；`sessionctl/parkprobe.py` `evaluate()` L60～L75（`recovered ⇔ cur ≤ parked_pct − EARLY_DROP_PP ∧ cur < policy.prepare_pct`）——cur < prepare 但 `plan.stage=close` 時判決為 `PARK`，它卻提前續跑 | `parkearly.tick` 改為：取 `ruling_io.gather()` 的判決 ⇒ **`fire_early` 的必要條件＝`ACTION == CONTINUE` 且無 `deg=unmeasured`**；`parkprobe.evaluate` 改簽名為 `evaluate(marker, state, ruling, now)`：`recovered ⇔ ruling.action == CONTINUE ∧ ¬ruling.degraded ∧ cur ≤ parked_pct − EARLY_DROP_PP`。`cur < policy.prepare_pct` 這一半**退役**（准許與否只由判決決定）；`cur ≤ parked_pct − 5pp` 這一半**保留為判決之後的遲滯閘**（WHY：它只能讓提前恢復更少、不能讓它在判決不准時發生——一個只收緊、不放寬的 AND 項不構成第二個判讀家；用途是避免讀數在 prepare 附近抖動時 park／提前恢復來回翻轉，Control_Handover DES §8.3 的既有設計理由）。`account_changed` 分支不變（換帳號＝另一個判決輸入，判決本身以新帳號 `state` 重算）。痕跡 `park_early_probe` 加欄 `vid`、`action`。（v1.3，R-04）量測重放 `wastecensus/sections_ctl.py` L321 的 `replay_park_early(…, policy or SimpleNamespace(prepare_pct=…))` 跟隨 `parkprobe.evaluate` 的新簽名同 commit 改（改傳以重放讀數重算的判決物件，不再傳 `prepare_pct`），不另寫判準；`parkprobe.baseline()` L43 只記錄基準、不決定，列 §3.5.2 B8 |
 | C14 | 交接包額度欄 | `sessionctl/handoff_build.py` L125 | 寫判決行（§4 第 3 點：`--ack` 時重算） |
 | C15 | escalation | `tools/lib/quota_escalation.py` L335（`decide(read_quota(now)…)`） | 改讀判決（第 1 列 spend ⇒ escalate 既有路徑）；同行數替換，淨增 0（該檔 400／400，§9） |
 | C16 | 原始讀數工具 | `tools/lib/quota_meter.py --json` | 首行印「診斷用，判斷請看 `python tools/sessionctl.py quota`」（R-4.1.6-7） |
-| C17 | QuotaWall CLI | `sessionctl/qw_cli.py` L44／L59 | 首行印判決行；計畫細節降為診斷段 |
+| C17 | QuotaWall CLI | `sessionctl/quotawall_cli.py` L44／L59 | 首行印判決行；計畫細節降為診斷段 |
 | C18 | **SelfImproving 巡邏與研究免掃**（主控代決 ①；REQ-AP-QV-09） | `tools/lib/selfimproving/sched.py` `quota_check()`／`quota_verdict()` L232～L265（含 `measured_state()` L248～L249 的取數，v1.3 依引用普查點名）、`patrol.py` `_quota()` L96～L105（L233 呼叫）、`fourq.py` `_free_band()` L35 | 經子行程 `python tools/sessionctl.py quota --json` 取判決（SI 套件不得 import sessionctl，SSOT §2；也不 import 扁平 `quota_ruling`，因為它需要 sessionctl 的取數）：跳過＝`ACTION ≠ CONTINUE` **或** `deg=unmeasured`（保留 SI 一向的 fail-closed）；降載＝`--json` 的 `band ∈ {notice, converge}`（與現行降載集合同義）；子行程失敗或輸出不可解析＝跳過（fail-closed）。`writeverbs.py` L254 與 `evspec.py` 的 `--band` 值改記判決的 `ACTION`（`quota-band` 附註值＝判決行） |
 | C19 | 新 CLI 動詞 | — | `python tools/sessionctl.py quota [--json] [--next-est <pp>] [--model <family>]`（入口薄殼只分派，判準在 `quota_ruling`，取數在 `ruling_io`） |
 | C20 | Stop 宣稱守衛 | `.claude/hooks/check_claim_provenance.py` | 新增一族（只出聲）：最後一則回覆含額度判斷詞（「已重置」「可以派」「不需要 park」「halt」「額度夠」）而本回合 tool_result 無未過期 `QUOTA_VERDICT=` ⇒ 出聲（R-4.1.6-7）；假紅以真實語料量（TCS E2E-AP-QV-06） |
@@ -140,7 +140,7 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 
 | # | 站點 | WHY |
 |---|---|---|
-| B1 | 判決管線內部（取數與組帶）：`quota_gate.read_quota`／`refresh_quota_blocking`／`settled_quota`／`pace_state`／`dispatch_decision`／`quota_floor_reading`、`quota_policy.decide`（含 `quota_policy*.py` 內部的門檻比較與 `quota_policy_env.py` L378 跨欄位不變式驗證）、`quota_burndown.py` L145／L159／L299～L351（halt 門檻內的清倉判定）、`quota_availability.py`、`quota_stability.py`、`quota_reconcile.py`、`quota_pace_floor.py`、`quota_gate.py` L618／L657（`pace_floor=False` 對照）、`quota_gate.py` `endpoint_probe_verdict()` L756～L757（v1.3 補列，R-01 引用普查：L0 零成本探針，只回「端點快取每軸 <100%＝額度開著」的伺服器事實，供哨兵省下付費探針；不比 prepare／halt、從不回 closed，續跑准許仍由 C11 的判決決定）；**包裝入口**（v1.2 補列，N-02）：`sessionctl/park.py` `_pace_state()` L369～L372、`sessionctl/qw_wall.py` `default_read()`／`default_refresh()` L36～L53——只有 `ruling_io.gather()` 與 C 站點中明文標「診斷用」者可呼叫它們（§3.5.3）；**計畫內部取數**：`sessionctl/qw_plan.py` `plan()` L133～L166 與 `qw_wall.py` `fresh_reading()` L89／L97、`wall_state()` L184、`_quota_reset()` L197（v1.3 補列，R-01：只取 live 軸的 reset 時刻供計畫）（計畫本身＝判決輸入 `plan`；`ruling_io.gather()` 以 `read_quota=lambda _n: state` 注入同一份 state，§3.4 第 4 步，故不構成第二次取數） | 它們是判決的**輸入**，不據以行動；判決只此一家呼叫它們組合成動作。包裝入口只轉手讀數，本身不比門檻 |
+| B1 | 判決管線內部（取數與組帶）：`quota_gate.read_quota`／`refresh_quota_blocking`／`settled_quota`／`pace_state`／`dispatch_decision`／`quota_floor_reading`、`quota_policy.decide`（含 `quota_policy*.py` 內部的門檻比較與 `quota_policy_env.py` L378 跨欄位不變式驗證）、`quota_burndown.py` L145／L159／L299～L351（halt 門檻內的清倉判定）、`quota_availability.py`、`quota_stability.py`、`quota_reconcile.py`、`quota_pace_floor.py`、`quota_gate.py` L618／L657（`pace_floor=False` 對照）、`quota_gate.py` `endpoint_probe_verdict()` L756～L757（v1.3 補列，R-01 引用普查：L0 零成本探針，只回「端點快取每軸 <100%＝額度開著」的伺服器事實，供哨兵省下付費探針；不比 prepare／halt、從不回 closed，續跑准許仍由 C11 的判決決定）；**包裝入口**（v1.2 補列，N-02）：`sessionctl/park.py` `_pace_state()` L369～L372、`sessionctl/quotawall_wall.py` `default_read()`／`default_refresh()` L36～L53——只有 `ruling_io.gather()` 與 C 站點中明文標「診斷用」者可呼叫它們（§3.5.3）；**計畫內部取數**：`sessionctl/quotawall_plan.py` `plan()` L133～L166 與 `quotawall_wall.py` `fresh_reading()` L89／L97、`wall_state()` L184、`_quota_reset()` L197（v1.3 補列，R-01：只取 live 軸的 reset 時刻供計畫）（計畫本身＝判決輸入 `plan`；`ruling_io.gather()` 以 `read_quota=lambda _n: state` 注入同一份 state，§3.4 第 4 步，故不構成第二次取數） | 它們是判決的**輸入**，不據以行動；判決只此一家呼叫它們組合成動作。包裝入口只轉手讀數，本身不比門檻 |
 | B2 | 續跑選路成本：`tools/lib/resume_route.py` `weekly_forces_fresh()` L161～L185、`tools/lib/resume_cost.py` L165 | 輸出是「怎麼續」（resume 或 fresh），不是五類決定；前提是呼叫端已由判決（C11／C12）准許續跑。選路門檻 `converge_pct` 屬成本模型（ADR-XPLAT-004 §2.13），不是准許與否 |
 | B3 | 模型平衡建議：`sessionctl/modelmix.py` L79、`tools/sessionctl.py` L49 | 資訊性建議（「改派哪個家族較省」），輸出標「建議（非判決）」，不據以擋派或停工 |
 | B4 | 量測與重放：`tools/probe/**`、`tools/lib/wastecensus/**`（含 `pace_replay.py`）、`tools/lib/realverify/**` | 不接閘門 rc、不據以行動（各檔頭自述） |
@@ -152,14 +152,14 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 #### 3.5.3 機械鎖（REQ-AP-QV-10；F-01 ③）
 
 - `QV::SingleHouseTest`：AST 掃 `tools/**/*.py`（除 B4、B5 目錄）與 `.claude/hooks/*.py`，收集兩類站點（檔＋外層函式名），與白名單常數 `RULING_INPUT_SITES` **相等比對**：多一處（新增私有判讀）紅；少一處而白名單未改也紅（同 `hook_wiring.SHELL_FORM_CENSUS` 的相等判準）。
-  - **(i) 引用站點**（v1.3 自「呼叫站點」改為「引用站點」，R-01）：清單名稱＝`read_quota`、`refresh_quota_blocking`、`settled_quota`、`pace_state`、`_pace_state`、`default_read`、`default_refresh`、`prepare_hits`、`halt_verdict`、`read_halt_marker`、`weekly_forces_fresh`，加兩個限定名 `decide`（值的末段名解析為 `quota_policy`，含 import 別名與 `quota_gate.quota_policy.decide` 鏈）、`plan`（值的末段名解析為 `qw_plan`）。收集規則：
+  - **(i) 引用站點**（v1.3 自「呼叫站點」改為「引用站點」，R-01）：清單名稱＝`read_quota`、`refresh_quota_blocking`、`settled_quota`、`pace_state`、`_pace_state`、`default_read`、`default_refresh`、`prepare_hits`、`halt_verdict`、`read_halt_marker`、`weekly_forces_fresh`，加兩個限定名 `decide`（值的末段名解析為 `quota_policy`，含 import 別名與 `quota_gate.quota_policy.decide` 鏈）、`plan`（值的末段名解析為 `quotawall_plan`）。收集規則：
     - `ast.Attribute`（Load 語境）其 `attr` 為清單名稱 ⇒ 命中，**不論根是什麼**（import 的模組、以參數注入的模組〔`session_brief.quota_line(quota_gate, …)` 這類扁平 hub 寫法〕、物件欄位〔`self.read_quota`〕），也**不論出現在哪個位置**：呼叫的 `func`、`BoolOp` 注入縫 `(S.get("quota") or park._pace_state)(now)`、賦值右側 `fn = quota_gate.pace_state`、引數 `f(read_quota=c.read_quota)`、參數預設值、容器字面；
-    - `ast.Name`（Load 語境）其 id **解析到模組層綁定**（`from … import` 進來的名稱含別名，或本模組頂層 `def`）且綁定的實名在清單內 ⇒ 命中（如 `qw_wall.fresh_reading` 的 `(read_quota or default_read)(now)` 中的 `default_read`）；
-    - 不算：`def` 定義本身、import 行、賦值目標（Store 語境）、**與清單同名的函式參數或區域變數**（例 `(read_quota or default_read)` 中的 `read_quota` 是參數）。WHY：參數只轉手呼叫端注入的值；那個值的源頭——參數預設值或呼叫端傳入的參照——必然以上兩條之一被收在源頭站點，不會整片失明；若連參數同名都收，純轉手的 `qw_plan.plan`、`kw_wake.begin`、`kw_run.run`、`WakeCtl.__init__` 都得入白名單，白名單會被轉手站點淹沒（SD-3 實測：收參數同名 54 站、不收 50 站，差的 4 站全是轉手）。
+    - `ast.Name`（Load 語境）其 id **解析到模組層綁定**（`from … import` 進來的名稱含別名，或本模組頂層 `def`）且綁定的實名在清單內 ⇒ 命中（如 `quotawall_wall.fresh_reading` 的 `(read_quota or default_read)(now)` 中的 `default_read`）；
+    - 不算：`def` 定義本身、import 行、賦值目標（Store 語境）、**與清單同名的函式參數或區域變數**（例 `(read_quota or default_read)` 中的 `read_quota` 是參數）。WHY：參數只轉手呼叫端注入的值；那個值的源頭——參數預設值或呼叫端傳入的參照——必然以上兩條之一被收在源頭站點，不會整片失明；若連參數同名都收，純轉手的 `quotawall_plan.plan`、`keepwarm_wake.begin`、`keepwarm_run.run`、`WakeCtl.__init__` 都得入白名單，白名單會被轉手站點淹沒（SD-3 實測：收參數同名 54 站、不收 50 站，差的 4 站全是轉手）。
     - 站點粒度＝（檔，最外層 `def` 名〔模組層引用記 `<module>`〕，**引用的清單名稱**）三元組（v1.3）。WHY：只到（檔，函式）的話，一個函式入白名單後，同函式內日後再多引用一個判讀原語（例：C1 `quota_gate()` 改接後殘留 `quota_policy.decide`）鎖就看不見；記到名稱，函式內多一種引用即是新三元組、必紅。同一函式對同一名稱的多處引用（行號）不分開計。
-    - v1.2 只收「直接呼叫」（`Call.func` 為名稱或屬性），看不見 repo 主流的注入縫寫法——parkearly L104、parkprobe L43、qw_guard L123、switchfacts L116／L141、park L339、park_reset L58、park_cli L197、qw_wall L89／L97／L184／L197 都是 `BoolOp` 縫——而白名單又列了這些站點，相等比對必紅（QA 第三輪 R-01）。v1.2 之前（v1.1）連包裝入口都不收（N-02）。
+    - v1.2 只收「直接呼叫」（`Call.func` 為名稱或屬性），看不見 repo 主流的注入縫寫法——parkearly L104、parkprobe L43、quotawall_guard L123、switchfacts L116／L141、park L339、park_reset L58、park_cli L197、quotawall_wall L89／L97／L184／L197 都是 `BoolOp` 縫——而白名單又列了這些站點，相等比對必紅（QA 第三輪 R-01）。v1.2 之前（v1.1）連包裝入口都不收（N-02）。
   - **(ii) 門檻比較站點**：`ast.Compare` 節點的任一運算元子樹含屬性名 `prepare_pct` 或 `halt_pct`（`ast.Attribute.attr`），且所在檔不屬 `quota_policy*.py`／`quota_ruling.py`（N-02）。v1.2 普查（SD-2 當回合 `git grep -n -E "(prepare_pct|halt_pct)"` 過濾比較運算）的現存站點：`quota_burndown.py` L145／L159（B1）、`quota_gate.py` L499 `compact_margin_breached`（B6）、`sessionctl/park.py` L132 `prepare_hits`（C4／C6／C7 改接後無呼叫端即刪；仍有者必入表）、`park_reset.py` L69（C6）、`parkprobe.py` L72（C21）、`switchplan.py` L104／L110（C13）、`watch_wake.py` L64（C4）。改接完成後 (ii) 的白名單只剩 B1、B6 兩列的站點。誠實劃界：以區域變數轉存門檻（`p = policy.prepare_pct; if x >= p`）的比較，(ii) 看不見；(i) 仍會抓到該站點取數那一呼叫，故不構成整片失明。
-- **白名單 `RULING_INPUT_SITES` 的定義**（v1.2，N-09；v1.3 加 B8 與 `watch_wake.start`，R-01）：＝B1～B3、B6～B8 的站點 ＋ `quota_ruling`／`ruling_io` 本身 ＋ **C 站點中明文標「診斷／排程用、不據以決定五類」者**，逐項附 WHY；後者現有：C4 `watch.py` L296 的 `plan_fn`（只取 `d_min` 決定 watch 的下一次 tick 時刻；判決另取）、C9 `kw_wake.py` L76（`qw_plan.plan` 決定保溫 ping 的時刻與 `wake_target`；叫醒時刻不是五類決定，五類決定由叫醒後的判決重算）與同一鏈的 `watch_wake.py` `WakeCtl.start()` L155（`self.read_quota` 把注入的取數縫轉手給 `kw_wake.begin`，v1.3 補列）、C13 `switchfacts.quota_facts()` 的 `qw_plan.plan`（只取 `d_min`／`stale` 供輪詢形態）、C17 `qw_cli.py` L44／L59（計畫細節診斷段，首行為判決行）。C 站點改接後若仍有一般呼叫（非上列），即屬漏改，鎖紅。
+- **白名單 `RULING_INPUT_SITES` 的定義**（v1.2，N-09；v1.3 加 B8 與 `watch_wake.start`，R-01）：＝B1～B3、B6～B8 的站點 ＋ `quota_ruling`／`ruling_io` 本身 ＋ **C 站點中明文標「診斷／排程用、不據以決定五類」者**，逐項附 WHY；後者現有：C4 `watch.py` L296 的 `plan_fn`（只取 `d_min` 決定 watch 的下一次 tick 時刻；判決另取）、C9 `keepwarm_wake.py` L76（`quotawall_plan.plan` 決定保溫 ping 的時刻與 `wake_target`；叫醒時刻不是五類決定，五類決定由叫醒後的判決重算）與同一鏈的 `watch_wake.py` `WakeCtl.start()` L155（`self.read_quota` 把注入的取數縫轉手給 `keepwarm_wake.begin`，v1.3 補列）、C13 `switchfacts.quota_facts()` 的 `quotawall_plan.plan`（只取 `d_min`／`stale` 供輪詢形態）、C17 `quotawall_cli.py` L44／L59（計畫細節診斷段，首行為判決行）。C 站點改接後若仍有一般呼叫（非上列），即屬漏改，鎖紅。
 - 白名單常數住測試檔，每項附一句 WHY；改白名單＝改本節表（同一 commit）。
 - 誠實劃界（v1.3 改寫，R-01）：(i) 看不見的只剩以 `getattr(mod, "read_quota")` 字串取得、`importlib` 動態載入後取用的站點；別名 import（`from lib.quota_gate import read_quota as rq`）由綁定解析仍可認；參數同名的轉手不收，但其源頭會被收（見 (i) 不算條的 WHY）。
 - **預期命中站點清單**（v1.3，SD-3 當回合以 (i) 判準的 AST 普查腳本對 b96ee367 真樹實跑：50 個（檔，函式）、74 處引用；(ii) 另見上段）。改接前（＝實作棒起點）每一站都必須落在下表某一列；改接完成後，「改接」欄為 C 的站點不得再以本清單名稱引用（改讀 `ruling_io`），只剩「白名單」欄為是者，加上 `quota_ruling.py`／`ruling_io.py` 自身的站點——此即 `RULING_INPUT_SITES` 的初值，實作棒以同一判準重跑核對，不一致者先改本表再改常數：
@@ -180,7 +180,7 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 | `selfimproving/patrol.py::_quota`、`selfimproving/sched.py::measured_state`、`::quota_check` | L103；L248～L249；L265 | C18 | 否（改子行程取判決） |
 | `session_brief.py::quota_line`、`::schtasks_trigger` | L240～L241；L505～L506 | C10 | 否 |
 | `sessionctl/handoff_build.py::_quota_text` | L125 | C14 | 否 |
-| `sessionctl/kw_wake.py::_measure` | L76 | C9（診斷／排程） | 是 |
+| `sessionctl/keepwarm_wake.py::_measure` | L76 | C9（診斷／排程） | 是 |
 | `sessionctl/modelmix.py::pace_line`、`tools/sessionctl.py::_advice` | L79；L49 | B3 | 是 |
 | `sessionctl/park.py::_pace_state` | L372 | B1（包裝入口） | 是 |
 | `sessionctl/park.py::stop_verdict` | L339、L341 | C7 | 否 |
@@ -188,16 +188,16 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 | `sessionctl/park_reset.py::resolve` | L58、L60 | C6 | 否 |
 | `sessionctl/parkearly.py::tick` | L104 | C21 | 否 |
 | `sessionctl/parkprobe.py::baseline` | L43 | B8（v1.3，R-04） | 是 |
-| `sessionctl/qw_cli.py::cli`、`::pace_line` | L44；L59 | C17（診斷） | 是 |
-| `sessionctl/qw_guard.py::_park_facts`、`::_plan` | L123～L124；L106 | C2 | 否（擋派分支退役） |
-| `sessionctl/qw_verdict.py::pretool_verdict`、`::stop_verdict`、`::absent_notice`、`::stop_mute` | L74；L105；L132；L157 | C2 | 否 |
-| `sessionctl/qw_wall.py::default_read`、`::default_refresh` | L39；L53 | B1（包裝入口；2026-12-17 `default_read` 另引 `read_quota(max_age=inf)` 先取快取原值——年齡判準與外推歸 `fresh_reading`〔TCS-QuotaWall REQ-QW-64／S-23〕，讀不到才退回 `_pace_state`；RV-QW29(b) 真機實證舊路徑讓外推永遠走不到） | 是 |
-| `sessionctl/qw_wall.py::fresh_reading`、`::wall_state`、`::_quota_reset` | L89、L97；L184；L197 | B1（計畫內部取數；`_quota_reset` v1.3 補列） | 是 |
+| `sessionctl/quotawall_cli.py::cli`、`::pace_line` | L44；L59 | C17（診斷） | 是 |
+| `sessionctl/quotawall_guard.py::_park_facts`、`::_plan` | L123～L124；L106 | C2 | 否（擋派分支退役） |
+| `sessionctl/quotawall_verdict.py::pretool_verdict`、`::stop_verdict`、`::absent_notice`、`::stop_mute` | L74；L105；L132；L157 | C2 | 否 |
+| `sessionctl/quotawall_wall.py::default_read`、`::default_refresh` | L39；L53 | B1（包裝入口；2026-12-17 `default_read` 另引 `read_quota(max_age=inf)` 先取快取原值——年齡判準與外推歸 `fresh_reading`〔TCS-QuotaWall REQ-QW-64／S-23〕，讀不到才退回 `_pace_state`；RV-QW29(b) 真機實證舊路徑讓外推永遠走不到） | 是 |
+| `sessionctl/quotawall_wall.py::fresh_reading`、`::wall_state`、`::_quota_reset` | L89、L97；L184；L197 | B1（計畫內部取數；`_quota_reset` v1.3 補列） | 是 |
 | `sessionctl/switchfacts.py::quota_facts` | L116～L117 | C13 | （`quota_facts`, `plan`）＝是（L117，只取 `d_min`／`stale`）；（`quota_facts`, `_pace_state`）移除 |
 | `sessionctl/switchfacts.py::account_changed` | L141 | B8（v1.3 補列） | 是 |
 | `sessionctl/watch.py::run` | L296 | C4（診斷／排程） | 是 |
 | `sessionctl/watch_wake.py::quota_keys` | L60 | C4 | 否 |
-| `sessionctl/watch_wake.py::start` | L155（`self.read_quota` 轉手給 `kw_wake.begin`） | C9 鏈（診斷／排程，v1.3 補列） | 是 |
+| `sessionctl/watch_wake.py::start` | L155（`self.read_quota` 轉手給 `keepwarm_wake.begin`） | C9 鏈（診斷／排程，v1.3 補列） | 是 |
 | `session_resume_planner.py::sentinel_decide`、`::_sentinel_tick` | L664；L1482 | C11 | 否 |
 | `session_resume_planner.py::main` | L1617 | C3 | 否（halted 行改依判決） |
 
@@ -207,7 +207,7 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 
 | 判決 | 窗口 | 載具 | 叫醒目標 |
 |---|---|---|---|
-| `WAIT_RESET` | 互動、模式 auto、未設 `AUTOSDD_KEEPWARM_OFF`、未交棒 | `sessionctl keepwarm`：`qw_plan.wake_target()` 新增來源 `ruling_wait_reset`（優先序：park 標記 → **判決 WAIT_RESET** → stage close／wall）。目標＝`win＋qw_calc.skew_min()`。此來源**不受** `skip_reason()` 的 `no_usage`／`small_ctx` 與保溫帳 n*（`cap`）限制：比照 R218「有 `wake_target` 時只有前四項會讓指令不掛」，且 n* 只計付費 ping、不計這一次單跳 | `win`＋時鐘容差 |
+| `WAIT_RESET` | 互動、模式 auto、未設 `AUTOSDD_KEEPWARM_OFF`、未交棒 | `sessionctl keepwarm`：`quotawall_plan.wake_target()` 新增來源 `ruling_wait_reset`（優先序：park 標記 → **判決 WAIT_RESET** → stage close／wall）。目標＝`win＋quotawall_calc.skew_min()`。此來源**不受** `skip_reason()` 的 `no_usage`／`small_ctx` 與保溫帳 n*（`cap`）限制：比照 R218「有 `wake_target` 時只有前四項會讓指令不掛」，且 n* 只計付費 ping、不計這一次單跳 | `win`＋時鐘容差 |
 | `WAIT_RESET` | 無人窗口（`AUTOSDD_UNATTENDED`） | 無頭窗口不能等（print 模式背景上限會殺掉它，ADR-XPLAT-004 §2.12）⇒ 寫 handback 後結束，哨兵依判決武裝撞線等待（C11 擴及 `WAIT_RESET`），到 `win＋skew` 由既有無人續跑路徑接手 | 同上 |
 | `WAIT_RESET` | 互動但模式非 auto 或設 `AUTOSDD_KEEPWARM_OFF` | 無程式載具：判決行理由句明寫「人已關閉自動換手／保溫：本視窗不會在重置後自動叫醒」（這是人的設定選擇，不是半路停工；Stop 半路停工判準把這個理由句視為合法換手標記） | — |
 | `WAIT_RESET` | 已交棒 | 不適用（新 session 自己判） | — |
@@ -216,12 +216,12 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 | `HALT_WEEKLY` | 全部 | 既有：哨兵撞線等待；互動另可 `park --at <週 reset>` | `wk`（spend 列無 reset ⇒ 走 `LIMIT_SPEND` escalate） |
 | `NODISPATCH` | 全部 | 不需叫醒：在飛照跑；下一次 watch tick、保溫 ping 或工具呼叫時以 `expires_at` 重算 | — |
 
-`wake_target` 回傳來源字串集合改為 `{park, ruling_wait_reset, reset, none}`；`kw_run` 對 `ruling_wait_reset` 只單跳不 ping（不付費）。
+`wake_target` 回傳來源字串集合改為 `{park, ruling_wait_reset, reset, none}`；`keepwarm_run` 對 `ruling_wait_reset` 只單跳不 ping（不付費）。
 
 **掛載的推動者**（v1.2，QA 複審 N-05；上表只規定「掛上之後」不受限制，這一段規定「誰叫主控掛」）：Stop 時由既有 Stop 保溫閘 `sessionctl/keepwarm.py` `stop_verdict()`（L158～L186，經 `converge.stop_verdict` 合成）負責，**不另開分支、不由 `park.stop_verdict` 推**（WHY：保溫閘本來就是「回合結束後沒有東西會叫醒它 ⇒ 推回一次要求掛 keepwarm」的那一支，訊息、閂鎖、`stop_hook_active` 放行語意都已在；`park.stop_verdict` 推的是 park，混進去會讓 C7 的「`WAIT_RESET` 不推 park」失守）。判準改為兩段：
 
 1. 前置照舊：非 `stop_hook_active`；payload 有 `background_tasks` 欄（舊 harness 無此欄＝量不到＝不判）；`skip_reason()` 的**前四項**（`unattended`／`mode`／`off`／`handed_over`）任一成立 ⇒ 不推（模式非 auto／保溫關閉時由判決理由句明寫無載具，上表第三列；無人窗口交哨兵，上表第二列）。
-2. **判決分支（新，先判）**：以 `ruling_io.gather()` 取當下判決（keepwarm 在 sessionctl 套件內，可直接呼叫；取數失敗 ⇒ 跳過本分支、落回第 3 段）；`ACTION == WAIT_RESET` 且 `background_tasks` 內**沒有 running 的保溫持有者 shell**（`roster.is_supervision_shell`：`sessionctl.py watch`／`keepwarm`）⇒ 推回一次，`small_ctx`／`no_usage` 與保溫帳 `pings ≥ n*` **皆不豁免**；其他 running 背景任務（代理、無關 shell）不視為叫醒載具（WHY：它們在 reset 之前就可能結束或不在 `win` 叫醒；E2 情境即 watch 已結束）。running 的 watch 與 keepwarm 同列（v1.3，OI-20261207-011）：REQ-WP-31 同 sid 只准一個保溫持有者，watch 在跑時再掛 keepwarm 只會得 `KEEPWARM_VERDICT=skip reason=holder_running`，推回與處置自相矛盾（2026-12-07 sid f134d675 連 4 個回合白推）；判準與 `kw_run` 的持有者語意同源，不另寫第二份。推回文案：「判決 WAIT_RESET（短窗 <win> 重置）：請掛 `python tools/sessionctl.py keepwarm --sid <sid>`（`run_in_background`、輸出導檔）——它只單跳到重置後叫醒、不付費 ping。」並附判決行。
+2. **判決分支（新，先判）**：以 `ruling_io.gather()` 取當下判決（keepwarm 在 sessionctl 套件內，可直接呼叫；取數失敗 ⇒ 跳過本分支、落回第 3 段）；`ACTION == WAIT_RESET` 且 `background_tasks` 內**沒有 running 的保溫持有者 shell**（`roster.is_supervision_shell`：`sessionctl.py watch`／`keepwarm`）⇒ 推回一次，`small_ctx`／`no_usage` 與保溫帳 `pings ≥ n*` **皆不豁免**；其他 running 背景任務（代理、無關 shell）不視為叫醒載具（WHY：它們在 reset 之前就可能結束或不在 `win` 叫醒；E2 情境即 watch 已結束）。running 的 watch 與 keepwarm 同列（v1.3，OI-20261207-011）：REQ-WP-31 同 sid 只准一個保溫持有者，watch 在跑時再掛 keepwarm 只會得 `KEEPWARM_VERDICT=skip reason=holder_running`，推回與處置自相矛盾（2026-12-07 sid f134d675 連 4 個回合白推）；判準與 `keepwarm_run` 的持有者語意同源，不另寫第二份。推回文案：「判決 WAIT_RESET（短窗 <win> 重置）：請掛 `python tools/sessionctl.py keepwarm --sid <sid>`（`run_in_background`、輸出導檔）——它只單跳到重置後叫醒、不付費 ping。」並附判決行。
 3. 非 `WAIT_RESET`：原判準不變（無任何 running 背景任務、`skip_reason` 全六項、`pings < n*`）。
 
 第二次 Stop 放行（`stop_hook_active`）照舊，不寫閂鎖——每回合至多一個額外回合。
@@ -255,7 +255,7 @@ QUOTA_VERDICT=<ACTION> acct=<12 碼|none> win=<短窗 reset ISO|none> wk=<週 re
 | `park --done --why` | 保留（`--done` 宣告「沒有剩餘工作」，不是推翻額度判決） | 無 |
 | `park --at <ISO> --why` | `park --at <ISO>`＋判決須為 `HALT_WEEKLY` 或 `--next-est` 判放不下 | `--at` 的自由文字理由改寫入痕跡欄 `note`（只記錄、不參與判定） |
 
-- **`next_est` 缺省值**（F-25）：未給 `--next-est` 時＝`qw_calc.cal_agent × max(1, n_plan)`（`cal_agent`＝QuotaWall 既有的每代理校準燒量；`n_plan`＝主控在交接包或派工意圖登記的下一棒代理數，缺＝在飛數 `n_live`）。模型給的值低於缺省值時取缺省值（只能往上調，方向保守：多 park、不少 park）。
+- **`next_est` 缺省值**（F-25）：未給 `--next-est` 時＝`quotawall_calc.cal_agent × max(1, n_plan)`（`cal_agent`＝QuotaWall 既有的每代理校準燒量；`n_plan`＝主控在交接包或派工意圖登記的下一棒代理數，缺＝在飛數 `n_live`）。模型給的值低於缺省值時取缺省值（只能往上調，方向保守：多 park、不少 park）。
 
 ---
 
@@ -327,7 +327,7 @@ WHY：SSOT §2 第一列「跨模組只准 import `tools/lib/` 的共用單檔�
 quota_policy ← quota_ruling（純函式；扁平）
                   ↑            ↑
 quota_gate ───────┘            │（quota_gate 只 import quota_ruling 的型別與 line()；判決由 hook 注入）
-sessionctl/ruling_io ──→ quota_gate.dispatch_decision、qw_plan、roster、quota_ruling
+sessionctl/ruling_io ──→ quota_gate.dispatch_decision、quotawall_plan、roster、quota_ruling
 hooks／planner ──→ sessionctl/ruling_io（取判決）──→ 注入 quota_gate()、session_brief
 selfimproving ──→ 子行程 `python tools/sessionctl.py quota --json`（走資料，不 import）
 ```
@@ -358,11 +358,11 @@ engine-bridge 閉包（SSOT §4 第 6 點）：`quota_ruling` 只被 `quota_gate
 |---|---|---|---|---|
 | `tools/session_resume_planner.py`（cli 750） | 750／750 | +4（哨兵讀判決） | ①`main()` 的 `args.pace` 區塊（L1568～L1582）→ `ruling_io.pace_block(args, deps)`，planner 留 2 行；②`_halt_marker_probe_path()`（L1515～L1524）→ `quota_halt_marker.py` | 約 +18 |
 | `tools/lib/quota_messages.py`（lib 400） | 400／400 | +6（帳號比對、刪不補量分支約 −4） | `halt_verdict()`（L194～L239）與 `halt_marker_or_rejection()`（L254～L283）→ `tools/lib/quota_halt_marker.py`；`posture_line()` 的計費姿態推導 → `quota_ruling.billing_from_posture()`；`quota_messages` 留 re-export 一行 | 約 +70 |
-| `tools/lib/quota_gate.py`（hub 500） | 496／500 | +10（`dispatch_decision` 簽章與回傳、`rule` 注入、閂鎖鍵 acct；`quota_gate()` 本體以判決取代 L1053～L1112 後淨減） | `pace_report()`（L912～L987）→ `ruling_io.pace_report()`；呼叫端（planner、`qw_cli`、測試）以 `git grep -n pace_report` 全數改接，`quota_gate` 不留 delegate（hub 成員清單只縮不長） | 約 +60 |
+| `tools/lib/quota_gate.py`（hub 500） | 496／500 | +10（`dispatch_decision` 簽章與回傳、`rule` 注入、閂鎖鍵 acct；`quota_gate()` 本體以判決取代 L1053～L1112 後淨減） | `pace_report()`（L912～L987）→ `ruling_io.pace_report()`；呼叫端（planner、`quotawall_cli`、測試）以 `git grep -n pace_report` 全數改接，`quota_gate` 不留 delegate（hub 成員清單只縮不長） | 約 +60 |
 | `tools/lib/session_brief.py`（lib 400） | 398／400 | +2 | `quota_line()`（L219～L250）→ `quota_ruling.brief_line()`；L505～L506 第二處改讀注入判決 | 約 +28 |
 | `tools/lib/quota_escalation.py`（lib 400） | 400／400 | 0（L335 同行數替換） | 若替換超出一行：把 L335 所在的判帶函式整段（實作棒現查邊界）搬到 `quota_halt_marker.py`（escalation 判定的自然家同為 halt 族） | 0 |
 | `.claude/hooks/context_budget_guard.py`（special 1104） | 1104／1104 | +5（PostToolUse 呼叫 `acctswitch.tick()`、PreToolUse 傳 `rule` 依賴） | `_known_table_cache_path()`／`known_model_windows_path()`／`load_known_model_windows()`（L380～L447）→ 新扁平檔 `tools/lib/model_window_table.py`（前綴 `model` 現 1 支，加入後 2 支 <3）；CLOSE 把 `SPECIAL_FILES` 該檔門檻下修為新實值（棘輪雙邊咬人） | 約 +53，門檻下修後歸 0 |
-| `tools/lib/relay_machine.py`、`sessionctl/switchfacts.py`、`handoff_build.py`、`converge.py`、`qw_guard.py`（擋派分支退役，淨減）、`qw_verdict.py`、`qw_cli.py`、`qw_plan.py`、`kw_wake.py`、`kw_run.py`、SI `sched.py`／`patrol.py`／`fourq.py`／`writeverbs.py`／`evspec.py` | 現查 | 各 ≤ +15 | 實作棒逐檔現查；任一檔超過分級 90% 時先列抽出清單交主控 | — |
+| `tools/lib/relay_machine.py`、`sessionctl/switchfacts.py`、`handoff_build.py`、`converge.py`、`quotawall_guard.py`（擋派分支退役，淨減）、`quotawall_verdict.py`、`quotawall_cli.py`、`quotawall_plan.py`、`keepwarm_wake.py`、`keepwarm_run.py`、SI `sched.py`／`patrol.py`／`fourq.py`／`writeverbs.py`／`evspec.py` | 現查 | 各 ≤ +15 | 實作棒逐檔現查；任一檔超過分級 90% 時先列抽出清單交主控 | — |
 | 其他觸及檔 | `watch.py` 283、`watch_wake.py` 142、`keepwarm.py` 220、`park_cli.py` 320、`park_reset.py` 61、`quota_rush.py` 186、`quota_halt_marker.py` 20、`quota_meter.py` 327、`check_claim_provenance.py` 510／750 | 各 ≤ +30 | 不需抽出 | — |
 
 抽出原則：只搬、不改行為（搬移 commit 與行為變更 commit 分開，搬移那一個 commit 全套必須綠，證明搬移零行為差異）。
@@ -379,7 +379,7 @@ engine-bridge 閉包（SSOT §4 第 6 點）：`quota_ruling` 只被 `quota_gate
 | halt 標記 schema | `quota_halt_marker.py` | 痕跡目錄 | `quota_messages`、planner、`acctswitch` | WP-AC（在 WP-QV 收工並親驗後） |
 | rush 戳記 schema | `quota_rush.py` | — | `quota_pace_floor`、`statuscmd` | WP-AC |
 | watch 閂鎖鍵 | `keepwarm.py` | — | `watch_wake.py` | WP-QV |
-| 叫醒來源 `ruling_wait_reset` | `qw_plan.py`、`kw_run.py` | 本檔 §3.6 | keepwarm、哨兵 | WP-QV |
+| 叫醒來源 `ruling_wait_reset` | `quotawall_plan.py`、`keepwarm_run.py` | 本檔 §3.6 | keepwarm、哨兵 | WP-QV |
 | `ENV_SPEC` 新鍵 `QV_WAIT_RESET_MIN` | `quota_policy_env.py` | `env.shared` 不改（別名） | `quota_ruling` | WP-QV |
 | SelfImproving 判決消費 | `selfimproving/{sched,patrol,fourq,writeverbs,evspec}.py`（v1.2 統一清單，N-08） | SelfImproving_PRD AC-SI-30-1／NFR-SI-07-5／FC-l 註記 | SI 巡邏 | WP-QV（SI 套件只改消費端；`sched.py` 的既有 SI 測試改斷言同 commit） |
 | `SPECIAL_FILES` 門檻、c1c2、`_TREE_FILE_FLOORS` | `AutoClaude/tools/check_loc_budget.py`、`tools/tests/test_adr_xplat001_c1c2_lock.py`、`tools/lib/skip_tag_policy.py` | 兩站點 guard-total | 全套 | **CLOSE 單一窗口**（並行包只回報建議值） |
@@ -399,7 +399,7 @@ WP-QV 與 WP-AC 動同一組 quota 檔 ⇒ **串行**。SI 套件測試（`tools
 | park `--why` 退役 | `tools/lib/sessionctl/park_reset.py`、`park_cli.py` | E4（L2504→L2508） |
 | halt 不壓補量 | `tools/lib/quota_messages.py` | E1、E3（L210） |
 | 標記綁帳號與作廢 | `tools/lib/quota_halt_marker.py`、`quota_rush.py`、`sessionctl/keepwarm.py`、`.claude/hooks/context_budget_guard.py` | E3（halt 標記原檔無帳號欄、L173、L210）、E7（`quota_burn` 空洞） |
-| WAIT_RESET 叫醒載具 | `sessionctl/qw_plan.py`、`kw_run.py` | E2（03:46 stage=free、87%、D=14：判決若為 WAIT_RESET 而無載具＝第六類停） |
+| WAIT_RESET 叫醒載具 | `sessionctl/quotawall_plan.py`、`keepwarm_run.py` | E2（03:46 stage=free、87%、D=14：判決若為 WAIT_RESET 而無載具＝第六類停） |
 | 換手計畫與 park 提前恢復改讀判決（C13、C21；v1.2） | `sessionctl/switchplan.py`、`switchfacts.py`、`parkearly.py`、`parkprobe.py` | E2（`watch9.log` 03:46：87%／D=14 讀數下 `WATCH_VERDICT=quota` 指向「封存→park」，判決應為 `WAIT_RESET`；同一讀數代入 `switchplan._short_hit`，`87 ≥ prepare_pct` 即判 PARK——由碼推得，非另行重放）；QA 複審 N-01 實讀座標（`switchplan.py` L99～L120、`parkprobe.py` L60～L75） |
 | `WAIT_RESET` 的 Stop 掛載推回（v1.2） | `sessionctl/keepwarm.py` `stop_verdict()` | E2（判決 `WAIT_RESET` 而主控收尾後無任何載具＝第六類停原形）；QA 複審 N-05 實讀 `keepwarm.py` L172～L176 的 `small_ctx`／n* 不推回分支 |
 | Stop 宣稱守衛 QV 族 | `.claude/hooks/check_claim_provenance.py` | E6（L2553、L2564） |
@@ -468,7 +468,7 @@ WP-QV 與 WP-AC 動同一組 quota 檔 ⇒ **串行**。SI 套件測試（`tools
 
 | 發現 | 本檔落點 |
 |---|---|
-| R-01 鎖只收直接呼叫，看不見 `BoolOp` 縫與函式參照；白名單收了收不到的站點 | §3.5 普查方法；§3.5.3 (i) 改為「引用站點」（屬性任何根、名稱解析到模組層綁定；參數同名轉手不收並附 WHY）、劃界句改寫、新〈預期命中站點清單〉（真樹 50 個（檔，函式）、74 處引用，逐站歸屬與改接後白名單）；白名單鍵改為（檔，函式，引用名稱）三元組；§3.5.2 B1 補 `endpoint_probe_verdict`、`qw_wall._quota_reset`，新 B8（`parkprobe.baseline`、`switchfacts.account_changed`）；白名單 `diag` 補 `watch_wake.WakeCtl.start`；C18 點名 `sched.measured_state` |
+| R-01 鎖只收直接呼叫，看不見 `BoolOp` 縫與函式參照；白名單收了收不到的站點 | §3.5 普查方法；§3.5.3 (i) 改為「引用站點」（屬性任何根、名稱解析到模組層綁定；參數同名轉手不收並附 WHY）、劃界句改寫、新〈預期命中站點清單〉（真樹 50 個（檔，函式）、74 處引用，逐站歸屬與改接後白名單）；白名單鍵改為（檔，函式，引用名稱）三元組；§3.5.2 B1 補 `endpoint_probe_verdict`、`quotawall_wall._quota_reset`，新 B8（`parkprobe.baseline`、`switchfacts.account_changed`）；白名單 `diag` 補 `watch_wake.WakeCtl.start`；C18 點名 `sched.measured_state` |
 | R-03 `statuscmd.py` 未列入 C13 | §3.5.1 C13 ⑥ |
 | R-04 `parkprobe.baseline` 未列、`sections_ctl.py` L321 重放未隨簽名改 | §3.5.2 B8；§3.5.1 C21 末句 |
 | R-06 C13「`credential` 為真照舊不出 PARK」不實 | §3.5.1 C13 ② 改寫為新規則並標明是行為變更（附 WHY） |
