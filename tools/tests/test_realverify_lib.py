@@ -972,9 +972,10 @@ print("OK")
 
 
 class SchedLockRealProcessE2ETest(unittest.TestCase):
-    """E2E-WP-73／MU-WP-41：真行程互相取鎖。soak 秒數與逾時可由環境變數放大成規格值 90／30。"""
+    """E2E-WP-73／MU-WP-41：真行程互相取鎖。soak 秒數與逾時可由環境變數放大成規格值 90／30。
+    soak 在對方判完就被砍掉，設長不多花時間；設短則機器忙時會先放鎖，對照組就不逾時。"""
 
-    SOAK = float(__import__("os").environ.get("REALVERIFY_P3B_SOAK_S", "20"))
+    SOAK = float(__import__("os").environ.get("REALVERIFY_P3B_SOAK_S", "300"))
     TIMEOUT = float(__import__("os").environ.get("REALVERIFY_P3B_TIMEOUT_S", "6"))
 
     def _run(self, mode):

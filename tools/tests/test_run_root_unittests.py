@@ -4501,10 +4501,10 @@ class ParallelShardSigtermCleanupTest(unittest.TestCase):
 
         class _FakeProc:
             def __init__(self):
-                self.killed = False
+                self.killed = threading.Event()
 
             def kill(self):
-                self.killed = True
+                self.killed.set()
 
         # Windows：`os.kill(pid, SIGTERM)`＝TerminateProcess，沒有 handler 可攔（windows-compat-ci
         # 實測 rc=15、整個 worker 被殺）⇒ 此平台只驗 (c) handler 掛上／還原，(a)(b) 由 POSIX 承擔。
@@ -4519,7 +4519,8 @@ class ParallelShardSigtermCleanupTest(unittest.TestCase):
             def _communicate():
                 if idx == 0 and not on_windows:
                     os.kill(os.getpid(), signal.SIGTERM)
-                time.sleep(0.3)  # 模擬「還在跑」，時間夠讓其餘 worker 也真的登記進 started
+                if not on_windows:
+                    proc.killed.wait(900)  # 被砍才結束：固定 0.3 秒在機器忙時會搶在清理之前跑完
                 return "", ""
 
             proc.communicate = _communicate
@@ -4550,7 +4551,7 @@ class ParallelShardSigtermCleanupTest(unittest.TestCase):
             snapshot = list(started)
         self.assertTrue(snapshot)
         for proc in snapshot:
-            self.assertTrue(proc.killed, "已啟動的子行程必須被 kill()，不得放生成孤兒")
+            self.assertTrue(proc.killed.is_set(), "已啟動的子行程必須被 kill()，不得放生成孤兒")
 
 
 class ParallelShardSigtermIgnoredOffMainThreadTest(unittest.TestCase):

@@ -44,7 +44,9 @@ def fake_main():
         subprocess.run([sys.executable, __file__], env=env, timeout=60, check=True)
     if os.environ.get("T_RAISE"):
         raise RuntimeError("boom")
-    time.sleep(float(os.environ.get("T_HOLD", "0")))
+    release, limit = os.environ.get("T_UNTIL"), time.monotonic() + 900  # 測試端死了也不留孤兒
+    while release and not os.path.exists(release) and time.monotonic() < limit:
+        time.sleep(0.05)
     log("end")
     return 0
 
@@ -63,6 +65,7 @@ class SuiteLockE2ETestCase(unittest.TestCase):
         self.script.write_text(_CHILD, encoding="utf-8", newline="\n")
         self.log = self.tmp / "log.txt"
         self.lock = self.tmp / "root_suite.lock"
+        self.release = self.tmp / "release"
         self.procs: list[subprocess.Popen] = []
         self.addCleanup(self._reap)
 
@@ -72,7 +75,7 @@ class SuiteLockE2ETestCase(unittest.TestCase):
                 proc.kill()
             proc.communicate()
 
-    def _spawn(self, tag: str, **extra: str) -> subprocess.Popen:
+    def _spawn(self, tag: str, out=subprocess.PIPE, **extra: str) -> subprocess.Popen:
         env = {k: v for k, v in os.environ.items() if k not in (
             "AUTOSDD_SUITE_LOCK_HELD", "GITHUB_ACTIONS", "AUTOSDD_TEST_SHARD")}
         env.update(T_TOOLS=str(TOOLS), T_LOG=str(self.log), T_TAG=tag,
@@ -81,7 +84,7 @@ class SuiteLockE2ETestCase(unittest.TestCase):
         env.update(extra)
         # 只用標準庫 ⇒ 基底直譯器（venv 啟動器的孫行程 kill 後仍握鎖檔，OI-20261209-013）
         proc = subprocess.Popen(
-            [stdlib_child_python(), str(self.script)], env=env, stdout=subprocess.PIPE,
+            [stdlib_child_python(), str(self.script)], env=env, stdout=out,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         self.procs.append(proc)
         return proc
@@ -98,22 +101,32 @@ class SuiteLockE2ETestCase(unittest.TestCase):
         wait_until(lambda: key in self._events(), f"event {key}（子行程事件檔）",
                    producer=self.procs[-1], interval=0.1)
 
-    def test_second_suite_waits_and_starts_only_after_first_ends(self) -> None:
-        first = self._spawn("A", T_HOLD="3")
+    def _hold(self) -> subprocess.Popen:
+        """起第一套並等它握住鎖；`self.release` 出現才放手。不用固定秒數：機器忙時第二套起得慢，
+        第一套會先放手，等於沒測到「等」（2026-12-26 快檢實跡：等了 1 秒卻沒有等待行）。"""
+        first = self._spawn("A", T_UNTIL=str(self.release))
         self._wait_event("A:start")
-        second = self._spawn("B")
-        out_b = communicate_bounded(second)[0]
+        return first
+
+    def test_second_suite_waits_and_starts_only_after_first_ends(self) -> None:
+        first = self._hold()
+        shown = self.tmp / "b.txt"
+        with shown.open("wb") as sink:
+            second = self._spawn("B", out=sink)
+        wait_until(lambda: "[suite_lock] 等待 pid=" in shown.read_text("utf-8", "replace"),
+                   "第二套印出等待行", producer=second)
+        self.release.touch()
+        communicate_bounded(second)
         communicate_bounded(first)
+        out_b = shown.read_text("utf-8", "replace")
         ev = self._events()
         self.assertEqual((first.returncode, second.returncode), (0, 0), out_b)
         self.assertGreaterEqual(ev["B:start"], ev["A:end"], "套與套並行了")
-        self.assertIn("[suite_lock] 等待 pid=", out_b)
         self.assertRegex(out_b, r"等待 pid=\d+ cmd=\S*child\.py")
         self.assertFalse(self.lock.exists(), "結束後鎖檔應釋放")
 
     def test_killed_holder_is_taken_over_not_deadlocked(self) -> None:
-        first = self._spawn("A", T_HOLD="120")
-        self._wait_event("A:start")
+        first = self._hold()
         self.assertIn(f"A:pid{first.pid}", self._events(), "持鎖者須是直接子行程")
         first.kill()
         communicate_bounded(first)
@@ -130,10 +143,10 @@ class SuiteLockE2ETestCase(unittest.TestCase):
         self.assertFalse(self.lock.exists(), "例外離開仍須釋放")
 
     def test_wait_timeout_is_loud_and_never_runs_in_parallel(self) -> None:
-        first = self._spawn("A", T_HOLD="8")
-        self._wait_event("A:start")
+        first = self._hold()
         second = self._spawn("B", AUTOSDD_SUITE_LOCK_WAIT_SEC="1.5")
         out_b = communicate_bounded(second)[0]
+        self.release.touch()
         communicate_bounded(first)
         self.assertEqual(second.returncode, 1, out_b)
         self.assertIn("等待逾時", out_b)
@@ -150,10 +163,11 @@ class SuiteLockE2ETestCase(unittest.TestCase):
                             ("shard", {"AUTOSDD_TEST_SHARD": "1/2"})):
             with self.subTest(name):
                 self.log.unlink(missing_ok=True)
-                first = self._spawn("A", T_HOLD="4")
-                self._wait_event("A:start")
+                self.release.unlink(missing_ok=True)
+                first = self._hold()
                 other = self._spawn("B", **extra)
                 out = communicate_bounded(other)[0]
+                self.release.touch()
                 communicate_bounded(first)
                 ev = self._events()
                 self.assertEqual(other.returncode, 0, out)

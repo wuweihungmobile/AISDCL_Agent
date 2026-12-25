@@ -265,15 +265,19 @@ class RunlongTest(unittest.TestCase):
     def test_stale_done_from_a_previous_run_is_cleared_at_start(self) -> None:
         """舊 `.done` 殘留會讓 waitfor 在新一輪剛開始就誤報完成。"""
         longwait.done_path(self.out).write_text('{"rc": 0}', encoding="utf-8")
+        release = self.out.with_name("release")  # 看完才放行：固定秒數在機器忙時會先跑完
+        code = ("import os,sys,time\nfor _ in range(6000):\n"
+                "    if os.path.exists(sys.argv[1]): break\n    time.sleep(0.05)")
         proc = subprocess.Popen([sys.executable, str(SESSIONCTL), "runlong",
                                  "--out", str(self.out), "--",
-                                 sys.executable, "-c", "import time;time.sleep(3)"],
+                                 sys.executable, "-c", code, str(release)],
                                 creationflags=NOWIN,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: kill_process_tree(proc))
         wait_until(self.out.exists, "runlong 開出輸出檔", producer=proc)
         time.sleep(0.5)
         self.assertFalse(longwait.done_path(self.out).exists())
+        release.touch()
         wait_for_exit(proc)
 
     def test_unlaunchable_command_still_leaves_done_with_127(self) -> None:
