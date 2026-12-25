@@ -668,7 +668,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_ciwait_exits.py": 2027,
     "test_ciwait_failures.py": 225,
     "test_ciwait_gate.py": 723,
-    "test_ciwait_local.py": 577,
+    "test_ciwait_local.py": 578,
     "test_ciwait_population.py": 239,
     "test_ciwait_proof.py": 517,
     "test_ciwait_quota.py": 361,
@@ -4213,10 +4213,10 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "第一百九十四列（OI-20261209-006、OI-20261218-001、OI-20261224-006、OI-20261225-002）："
      "守衛證據只認同一種作業系統、備援不多開視窗、哨兵提早醒有上限的回歸鎖，加本檔自身漂移，"
      "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
-    ("R214", 229591, 230086, +495,  # round-label-ok followuprepin195
+    ("R214", 229591, 230087, +496,  # round-label-ok followuprepin195
      "[非淨減法輪][回歸鎖軌已滿，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的R214 名冊列承接] "
      "第一百九十五列（OI-20261209-006、OI-20261225-009、OI-20261225-027）："
-     "容器關紅了先重跑一次再擋、快檢略過估算看得懂更多寫法、欠判定的試跑紅只放行自己、交接不重複開項的回歸鎖，加本檔自身漂移，"
+     "容器紅重跑再擋、估算補寫法、試跑紅只放行自己、交接不重複開項的回歸鎖，加本檔自身漂移，"
      "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
 )
 
@@ -4319,7 +4319,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (101574, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (101575, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4545,7 +4545,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "s27a、s27b、s27c、s31、s28；快檢補漏 s30 複驗 PASS；"
         "守衛部分合入前另有獨立 QA 複驗，PASS 才合入；"
         "主控依凍結常態規則准許重釘。"
-        "第一百九十五列（followuprepin195）+495＝101574。"
+        "第一百九十五列（followuprepin195）+496＝101575。"
         "主控查證成因後修復，測試先紅後綠；"
         "突變逐一抓到（首輪存活一個，補測試後抓到）；"
         "合入前另有獨立 QA 複驗，PASS 才合入；"
@@ -5626,7 +5626,7 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 _REPIN_LOG_FROZEN_PREFIX_LEN = 542
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "4adaf61795ead2c236167a3e1fc4a7abe0759e7ae6cf22f1f655ceb3aea5f387")
+    "c9d21d3592f938000ce7decd2f330f88d26d9943022a0ca77b9d21c3839ffc35")
 
 
 def repin_log_history_digest(
@@ -6011,7 +6011,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "a13e386f069d", "1b5152da7f42", "DEF-200-586"),  # round-label-ok boardselfledger192
     ("R214", "1b5152da7f42", "250d8f7e6935", "DEF-200-586"),  # round-label-ok redgateledger193
     ("R214", "250d8f7e6935", "55f3c545c8ba", "DEF-200-586"),  # round-label-ok samesystemledger194
-    ("R214", "55f3c545c8ba", "4adaf61795ea", "DEF-200-586"),  # round-label-ok followupledger195
+    ("R214", "55f3c545c8ba", "c9d21d3592f9", "DEF-200-586"),  # round-label-ok followupledger195
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
