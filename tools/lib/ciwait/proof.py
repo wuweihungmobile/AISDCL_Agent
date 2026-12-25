@@ -393,14 +393,16 @@ def _renamed(names: Iterable[str], moves: dict[str, str], still: set[str],
 
 
 def _split_out(step: str, want: Want, red: list[dict], jobs: list[dict]) -> bool:
-    """這個步驟搬進了紅的那次還沒有的 job（例：拆成分片）：帶著它的每一支 job 都要綠、步驟成功，而且
-    跑在紅的那個平台。那組 job 本來就在＝不是搬家，是拿別支頂替。"""
-    carriers = [(shard_family(str(j.get("name"))),  # 長名會被截成一樣：逐支看，不能以名字為鍵
-                 j.get("conclusion") == "success" == s.get("conclusion"))
-                for j in jobs for s in j.get("steps") or [] if str(s.get("name")) == step]
-    homes, before = {n for n, _ok in carriers}, {shard_family(str(j.get("name"))) for j in red}
-    return bool(red and carriers) and all(ok for _n, ok in carriers) and not homes & before and all(
-        same_system(then, now, red, jobs) for then in want.jobs for now in homes)
+    """這個步驟搬進了紅的那次還沒有的 job（例：拆成分片）：同一組的每一片都要綠、步驟成功（整支略過
+    也算缺片），而且跑在紅的那個平台。那組 job 本來就在＝不是搬家，是拿別支頂替。"""
+    def ran(job: dict) -> list[object]:
+        return [s.get("conclusion") for s in job.get("steps") or [] if str(s.get("name")) == step]
+
+    homes = {shard_family(str(j.get("name"))) for j in jobs if ran(j)}
+    group = [j for j in jobs if shard_family(str(j.get("name"))) in homes]
+    return (bool(red and group) and not homes & {shard_family(str(j.get("name"))) for j in red}
+            and all({j.get("conclusion"), *(ran(j) or ["missing"])} == {"success"} for j in group)
+            and all(same_system(then, now, red, jobs) for then in want.jobs for now in homes))
 
 
 def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
@@ -440,7 +442,10 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
     done = {str(s.get("name")) for j in good if shard_family(str(j.get("name"))) in groups
             for s in j.get("steps") or [] if s.get("conclusion") == "success"}
     steps, odd = _renamed(want.steps, moves, done, fake)
-    if missing := sorted(s for s in steps - done if not _split_out(s, want, red, jobs)):
+    # 搬家要有人說（`CI-Fix` 宣告的新名，或下判定的人指明步驟）：不相干的新 job 也可能有同名步驟
+    said = steps if judged else set(moves.values())
+    if missing := sorted(s for s in steps - done
+                         if s not in said or not _split_out(s, want, red, jobs)):
         lost = "、".join(missing)
         return Proof(UNPROVEN, f"當時失敗的步驟「{lost}」沒有在綠 job 裡成功{odd}", "steps",
                      names=tuple(missing))

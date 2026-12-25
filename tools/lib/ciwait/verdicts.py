@@ -75,16 +75,17 @@ def merge(base: list[dict], mine: list[dict], theirs: list[dict]) -> list[dict]:
     return [row for row in picked if row]
 
 
-def save_over(state: Board, old: Board | None, run: Runner) -> bool:
-    """存守護這一趟（從 `old` 算出來）的看板。被人工判定搶先寫了（那支只改判定列、不動看板時間）就併
-    進來再存，不整趟重算；別支守護寫的、或連搶 `WRITE_TRIES` 次都輸，回 False。"""
+def save_over(state: Board, run: Runner) -> bool:
+    """存守護這一趟的看板。被人工判定搶先寫了（除了判定列，跟自己上次讀寫的一字不差）就併進來再存，
+    不整趟重算；別的也變了（別支守護、記下刪除的）、或連搶 `WRITE_TRIES` 次都輸，回 False。"""
     for _ in range(WRITE_TRIES):
+        mine = board_mod.seen(run)
         if board_mod.save(state, run):
             return True
         now = board_mod.load(run)
-        if old is None or now is None or now.generated_at != old.generated_at:
+        if mine is None or now is None or replace(now, verdicts=mine.verdicts) != mine:
             return False
-        state.verdicts, old = merge(old.verdicts, state.verdicts, now.verdicts), now
+        state.verdicts = merge(mine.verdicts, state.verdicts, now.verdicts)
     return False
 
 

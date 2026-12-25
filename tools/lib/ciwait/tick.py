@@ -426,7 +426,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
         if meter.hit and not state.trust.ok:
             return _defer(meter, now, dry_run, say, left, 0)
         try:
-            saved = verdicts.save_over(state, old, meter)
+            saved = verdicts.save_over(state, meter)
         except ReadError as exc:
             say(f"看板寫入失敗：{exc}")
             ok = ok and transient(exc)  # 沒寫進去＝看板時間不動，守衛會看到它過期

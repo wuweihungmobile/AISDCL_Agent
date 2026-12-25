@@ -715,6 +715,13 @@ class TestWriteRace(unittest.TestCase):
         hub, rc, lines, passes = self.race(newer)
         self.assertEqual((rc, passes, B.load(hub).generated_at), (0, 2, self.LATER), lines)
 
+    def test_a_writer_that_changed_more_than_verdicts_starts_over(self):
+        """獨立 QA s48 P3-1：記下刪除的那支同樣不動看板時間，只看時間會把它的紀錄蓋掉。"""
+        gone = {"id": 99, "attempt": 1, "how": "deleted", "at": NOW.isoformat()}
+        hub, rc, lines, passes = self.race(lambda theirs: theirs.resolved.append(gone))
+        self.assertEqual((rc, passes), (0, 2), lines)
+        self.assertIn(gone, B.load(hub).resolved)
+
     def test_losing_every_time_is_not_red_and_comes_back_in_a_minute(self):
         """看板時間不動：真的一直寫不進去，過期後各關照擋。"""
         with github_env() as written:

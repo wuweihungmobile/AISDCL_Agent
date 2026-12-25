@@ -752,12 +752,27 @@ class TestRenames(WithCandidate):
         rc, out = self.split(self.SPLIT)
         self.assertEqual(rc, 0, out)
 
+    def test_a_step_that_merely_shows_up_elsewhere_closes_nothing_by_itself(self):
+        """獨立 QA s48 P3-2：原 job 拿掉步驟、不相干的新 job 有同名步驟，沒人宣告就不算搬家。"""
+        after = [("smoke", "success", "gate"), ("別的 job", "success", "tests")]
+        hub = self.renamed(after, before=[("smoke", "failure", "tests")],
+                           said="boom\n##[error]Process completed with exit code 1.\n", log="ok\n")
+        hub.commits[C] = ("ci: x", (".github/workflows/ci.yml",))  # 動到那支 workflow＝相關的提交
+        hub.rows.append(green(51, age_h=-3.05))
+        hub.shape[51], hub.said[51] = after, "ok\n"
+        got = tick(hub, 4)[1]
+        self.assertEqual((got.state, got.evidence.gap_run), (State.FIXING, 51))
+        rc, out = cli(hub, at(4.1), "--board-verdict", str(items(hub)[1].evidence.issue), "rooted",
+                      "--proof", f"{C} step=tests")
+        self.assertEqual(rc, 0, out)
+
     def test_a_split_out_step_needs_every_new_job_green_on_the_same_platform(self):
         smoke, one, two = self.SPLIT
         for why, after, before in (
                 ("有一片沒綠", [smoke, one, ("分片 (2)", "cancelled", "tests v2")], None),
                 ("名字被截成一樣的前一片沒綠",
                  [smoke, ("分片", "cancelled", "tests v2"), ("分片", "success", "tests v2")], None),
+                ("有一片整支略過", [smoke, one, ("分片 (2)", "skipped", "")], None),
                 ("換了平台", [smoke, (*one, "windows-latest"), (*two, "windows-latest")], None),
                 ("那組 job 本來就在", self.SPLIT,
                  [("smoke", "failure", "tests"), ("分片 (1)", "success", "x")])):
@@ -777,6 +792,23 @@ class TestRenames(WithCandidate):
             rc, out = cli(hub, at(3.1), "--board-verdict", str(items(hub)[1].evidence.issue),
                           "rooted", "--proof", f"{C} test={OTHER} => {now}")
             self.assertEqual(rc, want, (log, file, out))
+
+    def test_a_replacement_cannot_be_smuggled_past_the_repair_commit(self):
+        """獨立 QA s48 P2-1、P2-2：再寫一條改名就躲過「替代測試要在修復提交裡」；舊名打錯也收。"""
+        now = "test_x.T.test_two_v2"
+        both = f"===== FAIL: {NAME} =====\n===== FAIL: {OTHER} =====\n##[error]x\n"
+        hub = self.renamed([("unit", "success", "tests")], said=both,
+                           log=f"PASSED {NAME}\nPASSED {now}\n")
+        hub.commits[C] = ("fix", ("src/a.py",))
+        swap, number = f"test={OTHER} => {now}", str(items(hub)[1].evidence.issue)
+        for more, word in ((f"{swap}", "不在修復提交"),
+                           (f"{swap} test={now} => {now}", "不是這群"),
+                           (f"{swap} step={now} => x", "不在修復提交"),
+                           (f"{swap} test={NAME}", "不能混用"),
+                           (f"test=test_z.T.a => {NAME}", "不是這群")):
+            rc, out = cli(hub, at(3.1), "--board-verdict", number, "rooted", "--proof",
+                          f"{C} {more}")
+            self.assertEqual((rc, word in out), (1, True), (more, out))
 
     def test_a_weekly_job_is_proven_by_the_run_the_judge_names(self):
         """夜間 job 每週才跑一次，最近幾支綠都是推送觸發的、沒有它：判定時指明那一支。"""
@@ -1204,6 +1236,20 @@ class TestAFileThatWouldNotLoad(Printed):
                            ("看不到 pytest", {"flow": FLOW.replace("python -m pytest", "make")})):
             with self.subTest(what):
                 self.blocked(self.world(**more), 3, "證明不了修好了")
+
+    def test_swapping_one_test_does_not_move_the_yardstick_of_the_others(self):
+        """獨立 QA s48 P2-2：換掉一支之後，載入失敗的那支改拿修復提交比指令，加了 --ignore 也收。"""
+        changed = FLOW.replace("tests -q", "tests -q --ignore=tests/test_a.py")
+        renamed = "tests/test_b.py::test_new"
+        hub = self.world(green_flow=changed, log=f"{self.QUIET}PASSED {renamed}\n")
+        hub.said[1] = f"FAILED tests/test_b.py::test_old - x\n{self.RED}"
+        hub.rows[1].update(run_attempt=3)
+        hub.commits[C] = ("fix", (self.PATH, "AutoClaude/tests/test_b.py"))
+        tick(hub, 0.6)
+        self.assertEqual(len(items(hub)[1].evidence.failed_tests), 2)
+        rc, out = cli(hub, at(3), "--board-verdict", str(items(hub)[1].evidence.issue), "rooted",
+                      "--proof", f"{C} test=tests/test_b.py::test_old => {renamed}")
+        self.assertEqual((rc, "tests/test_a.py" in out), (1, True), out)
 
     def test_the_step_must_succeed_on_the_same_platform(self):
         for shape in ([("unit", "success", "lint")],
