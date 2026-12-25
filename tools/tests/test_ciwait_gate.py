@@ -660,6 +660,7 @@ class TestTrialRed(unittest.TestCase):
         hub = Hub([replace(red(1, **TRIAL), reason=f"一再復發：{ONLY_ROOTED}")])
         _rc, said = self.ask(hub, self.commit("next version"))
         self.assertIn("--board-verdict 2 rooted", "\n".join(said))
+        self.assertIn("不能只改文件或事件帳", "\n".join(said))
 
 
 class TestVerdictDue(unittest.TestCase):

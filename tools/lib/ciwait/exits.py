@@ -161,5 +161,5 @@ def way_out(item: Item) -> str:
         stuck = _stuck(item, verdict) if ev.gap_kind == "unproven" else ""
         return f"{auto}`{verdict(' run=<那支 main 綠 run 的編號>')}`{stuck}{after}"
     step = f" step={ev.failed_steps[0]}" if ev.failed_steps else ""
-    return (f"修好了：`{verdict(step)}`（修復提交要在 main 上，且動到 .md 以外的檔）；"
+    return (f"修好了：`{verdict(step)}`（修復提交要在 main 上，且不能只改文件或事件帳）；"
             f"暫時故障：`{rerun(item)}`，轉綠就自動結案{after}")
