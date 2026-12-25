@@ -79,9 +79,9 @@ def declared(text: str) -> dict[int, dict[str, str]]:
 # ---------------------------------------------------------------- 測試列名
 def _said(name: str, listed: dict[str, set[str]]) -> set[str]:
     """log 說這支測試怎麼了；沒有列名回空集合。"""
-    if unit := testnames.unit(name):
-        words = set().union(listed.get(name, set()),
-                            *(w for n, w in listed.items() if n.startswith(unit)))
+    if testnames.unit(name):
+        words = set().union(*(listed.get(n, set()) for n in (
+            name, *testnames.members(name, listed))))
         return words - {"SKIPPED"} if "PASSED" in words else words
     if "[" in name and not name.endswith("]"):  # 舊程式在參數的空白處截斷過：同開頭的每一支都算
         return set().union(*(w for n, w in listed.items() if n.startswith(name)))
@@ -151,8 +151,8 @@ def _read(names: tuple[str, ...], jobs: list[dict], needed: Iterable[str], run: 
 
 def _why_skipped(name: str, skips: dict[str, set[str]]) -> set[str]:
     """log 給的略過理由：這支測試自己的、它整個檔的、它整類或整個模組的。"""
-    if unit := testnames.unit(name):
-        keys = [k for k in skips if k == name or k.startswith(unit)]
+    if testnames.unit(name):
+        keys = [name, *testnames.members(name, skips)]
     elif "[" in name and not name.endswith("]"):
         keys = [k for k in skips if k.startswith(name)]
     else:

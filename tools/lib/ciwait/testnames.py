@@ -20,10 +20,10 @@ _PREFIXES = ("", "AutoClaude/", "AISDLC_SDD/", "AgentConsole/engine-bridge/")
 _UNITTEST_DIR = "tools/tests/"
 #: 佔位名：模組載入失敗、整片當掉（根層跑測工具）。
 PLACEHOLDER = re.compile(r"^(?:shard_crash::|(?:\w+\.)*_FailedTest\.)([\w.]+)$")
-#: Gradle 的假方法名：類別、或某支參數化方法起不來、拆不掉時印的。
-_GRADLE_BROKEN = re.compile(
-    r"^(?P<cls>.+?)(?:\.executionError|\.initializationError"
-    r"|\.[^.()]+(?:\([^)]*\))? > (?:executionError|initializationError))$")
+#: Gradle 的假方法名：前面那一段（類別、巢狀類別、某支參數化方法）起不來、拆不掉時印的。
+_GRADLE_BROKEN = re.compile(r"^(.+?)(\.| > )(?:executionError|initializationError)$")
+#: Gradle 參數化方法本身的名字；log 只列它的每一組（`類別.方法(型別) > [1] 值`）。
+_GRADLE_METHOD = re.compile(r"^[^:]+\([^()]*\)$")
 #: 看得到動過哪些檔時，動過的至多讀幾個（一個檔讀紅綠兩版）；看不到時至多逐檔看幾個。
 MAX_TOUCHED, MAX_SOURCES = 50, 3
 #: compare 一次最多列這麼多個檔；列滿就當作沒列完。
@@ -53,15 +53,23 @@ def _class_of(name: str) -> bool:
 
 
 def unit(name: str) -> str:
-    """整個單位（檔、類別、模組）起不來的紅名 → 綠 run 裡屬於它的測試名怎麼開頭；一般測試名回空字
-    串。WHY：綠 run 永遠不會列出這種名字，照一般測試名比對就永遠證明不了，那筆紅會鎖住推送三十天
-    （S19 P1-1）。"""
+    """整個單位（檔、類別、模組、Gradle 的一支參數化方法）的名字 → 綠 run 裡屬於它的測試名怎麼開頭；
+    一般測試名回空字串。WHY：綠 run 永遠不會列出這種名字，照一般測試名比對就永遠證明不了，那筆紅會鎖
+    住推送三十天（S19 P1-1）；單位取大了（方法起不來卻看整個類別），那支標掉也自動結案（S32 P2-2）。
+    """
     if hit := PLACEHOLDER.match(name):
         return hit.group(1) + "."
     if name.endswith(".py") or _class_of(name):  # pytest 收集錯誤只寫檔名（或檔名加類別）
         return name + "::"
-    hit = _GRADLE_BROKEN.match(name)
-    return hit.group("cls") + "." if hit else ""
+    if hit := _GRADLE_BROKEN.match(name):
+        return "".join(hit.groups())
+    return f"{name} > " if _GRADLE_METHOD.match(name) else ""
+
+
+def members(name: str, listed: Iterable[str]) -> list[str]:
+    """`listed` 裡屬於這個單位的名字。Gradle 整支方法標略過時只印方法自己那一行，也算。"""
+    start = unit(name)
+    return [n for n in listed if n.startswith(start) or f"{n} > " == start]
 
 
 def split(name: str) -> tuple[list[str], str]:

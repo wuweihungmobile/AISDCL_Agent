@@ -1464,6 +1464,45 @@ class TestNamesNoGreenRunWouldEverPrint(Printed):
                     tick(hub, hours)
                 self.passes(hub, 3)
 
+    def gradle(self, bad, good):
+        hub = grown(red(1, age_h=5), green(50))
+        hub.said |= {1: f"{bad} FAILED\n{self.END}", 50: f"{good}SourceTest > other() PASSED\n"}
+        hub.commits[C] = ("fix", ("AgentConsole/backend/src/test/java/a/b/SourceTest.java",))
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        return hub
+
+    def test_a_broken_gradle_method_is_proven_by_that_method_only(self):
+        """S32 P2-2：某支參數化方法起不來，單位是那支方法。同類別別的方法通過不算，標 `@Disabled` 或刪掉
+        就不自動結案；巢狀類別同一條。"""
+        broken = "SourceTest > works(int) > initializationError"
+        inner = "SourceTest > Inner > initializationError"
+        for what, bad, good in (
+                ("標 @Disabled", broken, "SourceTest > works(int) SKIPPED\n"), ("刪掉", broken, ""),
+                ("改名", broken, "SourceTest > works2(int) > [1] 1 PASSED\n"),
+                ("開頭一樣的別支", broken.replace("(int)", ""), "SourceTest > worksToo() PASSED\n"),
+                ("拆不掉", broken.replace("initialization", "execution"), ""),
+                ("巢狀類別", inner, "SourceTest > Inner2 > deep() PASSED\n")):
+            with self.subTest(what):
+                hub = self.gradle(bad, good)
+                self.blocked(hub, 3, bad.split(" > ")[1])
+                self.assertIn("SKIPPED" if "SKIPPED" in good else "沒有列出它",
+                              items(hub)[1].evidence.fix_gap)
+        for good in ("SourceTest > Inner > deep() PASSED\n", "SourceTest > Inner > Low > x() PASSED\n"):
+            self.passes(self.gradle(inner, good), 3)
+
+    def test_a_renamed_gradle_method_leaves_through_a_verdict(self):
+        hub = self.gradle("SourceTest > works(int) > initializationError",
+                          "SourceTest > works2(int) > [1] 1 PASSED\nSourceTest > gone(int) SKIPPED\n")
+        number = str(items(hub)[1].evidence.issue)
+        for test, rc in (("SourceTest.gone(int)", 1), ("SourceTest.works(int)", 1),
+                         ("SourceTest.works2(int)", 0)):
+            with self.subTest(test):
+                got, out = cli(hub, at(3.1), "--board-verdict", number, "rooted", "--proof",
+                               f"{C} test={test}")
+                self.assertEqual(got, rc, out)
+        self.passes(hub, 3.2)
+
     def bad_log(self, *names):
         rows = "".join(f"===== FAIL: {n} =====\n" for n in names)
         hub = grown(red(1, age_h=5))
