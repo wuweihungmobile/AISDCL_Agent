@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import types
 import unittest
 from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
@@ -29,7 +30,13 @@ from lib.sessionctl import (  # noqa: E402
     holder,
     keepwarm,
     kw_ledger,
+    kw_run,
     park,
+    park_announce,
+    park_chain,
+    park_cli,
+    park_fire,
+    park_yield,
     qw_plan,
     qw_schema,
     seal,
@@ -330,6 +337,95 @@ class ResumeTest(_Base):
         self.assertFalse(seal.resumed_path(holder_box[0]).exists())
         self.assertFalse(keepwarm.ledger_path(SID).exists(), "不計 pings")
 
+
+class ParkBackupAfterResumeTest(_Base):
+    """park 備援到點 vs. 續跑記錄（獨立 QA s15 P2-1）：讓路要有「真的在做」的證據。"""
+
+    def resume(self, *, sealed: bool = False, quota: bool = True) -> Path:
+        pkg = self.package(acked=False)
+        if not sealed:
+            seal.sealed_path(pkg).unlink()
+        self.arm_park(pkg)
+        self.write(_asst(T0))
+        readings = _const(99.5, T0 + 100 * MIN) if quota else None
+        _rc, out = self.run_kw(_Clock(T0 + 1 * MIN), readings)
+        self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
+        self.assertTrue(seal.resumed_path(pkg).exists())
+        return pkg
+
+    def turn(self, *, model: str = "claude-x", **extra) -> None:
+        record = _asst(datetime.now(UTC).timestamp() + 60)
+        record["message"]["model"] = model
+        self.append(record | extra)
+
+    def fire(self, pkg: Path, transcript: Path | None = None) -> tuple[bool, list, list]:
+        """跑 park job 本體；回 (有沒有開窗鏈, skip 理由, 公告 tail)。"""
+        marker = park.read_marker(SID)
+        marker["jobs"] = [{"label": "L"}]
+        opened, said = [], []
+
+        def chain(*_a, **_k):
+            opened.append(seal.resumed_path(pkg).exists())
+            return types.SimpleNamespace(kind="fired", event="SPAWNED",
+                                         attempts=[{"rc": 0, "route": "x", "fork": False}])
+
+        with mock.patch.object(park_chain, "run", chain), \
+                mock.patch.object(park_chain, "settle"), \
+                mock.patch.object(park_announce, "announce",
+                                  side_effect=lambda *_a, **k: said.append(k["tail"])), \
+                mock.patch.object(park_cli, "_disarm_verified"), \
+                mock.patch.object(park_cli, "_fire_route", return_value=("r", "w", 1)), \
+                mock.patch.object(park_yield, "decide",  # 讓路觀察另有自己的測試
+                                  return_value={"act": "go", "stuck": False}):
+            park_fire.run(types.SimpleNamespace(claude="claude"), SID, dict(self.env),
+                          {"transcript": lambda _s: transcript or self.path,
+                           "alive": lambda *_a: False},
+                          None, marker, "L", pkg, datetime.now(UTC) + timedelta(minutes=30))
+        self.assertNotIn(True, opened, "開窗時包必須回到 live（.resumed 已撤）")
+        reasons = [r.get("reason") for r in self.traces("handoff_spawn_skipped")]
+        return bool(opened), reasons, said
+
+    def test_a_window_that_worked_after_the_wake_is_left_alone(self) -> None:
+        for sealed in (True, False):
+            with self.subTest(sealed=sealed):
+                pkg = self.resume(sealed=sealed)
+                self.turn()
+                opened, reasons, _said = self.fire(pkg)
+                self.assertEqual((opened, reasons[-1]), (False, "resumed"))
+                kw_ledger.ledger_path(SID).unlink(missing_ok=True)
+
+    def test_a_woken_window_without_any_ai_turn_is_taken_over(self) -> None:
+        for label, after in (("零動作", None), ("額度仍牆的合成訊息", {"model": "<synthetic>"}),
+                             ("API 錯誤", {"isApiErrorMessage": True}),
+                             ("只有子代理側鏈", {"isSidechain": True})):
+            with self.subTest(label):
+                pkg = self.resume()
+                if after:
+                    self.turn(**after)
+                self.assertEqual(self.fire(pkg)[0], True)
+                self.assertFalse(seal.resumed_path(pkg).exists())
+        self.assertTrue(self.traces("park_resumed_silent"))
+
+    def test_unreadable_quota_resume_is_taken_over_when_nothing_happens(self) -> None:
+        self.assertTrue(self.fire(self.resume(quota=False))[0])
+
+    def test_unmeasurable_activity_does_not_open_a_second_driver_but_is_announced(self) -> None:
+        pkg = self.resume()
+        opened, reasons, said = self.fire(pkg, transcript=self.tmp / "gone.jsonl")
+        self.assertEqual((opened, reasons, said),
+                         (False, ["resumed_unverified"], ["park_resumed_unverified"]))
+        seal.resumed_path(pkg).write_text("壞掉的時刻\n", encoding="utf-8")
+        self.assertEqual(self.fire(pkg)[1][-1], "resumed_unverified")
+
+    def test_an_aged_out_package_is_not_revived_by_its_resume_record(self) -> None:
+        pkg = self.resume()
+        os.utime(pkg, (0, 0))
+        self.assertEqual(self.fire(pkg)[:2], (False, ["expired"]))
+
+    def test_resume_note_only_mentions_a_backup_that_exists(self) -> None:
+        self.assertNotIn("park 備援", kw_run.resume_note(SID, self.env, True))
+        self.arm_park(self.package(acked=False))
+        self.assertIn("沒有就照常接手", kw_run.resume_note(SID, self.env, True))
 
 # ═══════════════════════════════════════════════════════════════ 牆、defer、提前重置
 class WallAndDeferTest(_Base):

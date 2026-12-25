@@ -12,7 +12,17 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from . import handoff, park, park_announce, park_chain, park_diag, park_yield, qw_schema, switch
+from . import (
+    handoff,
+    park,
+    park_announce,
+    park_chain,
+    park_diag,
+    park_yield,
+    qw_schema,
+    seal,
+    switch,
+)
 
 _RC_REFUSED = 4
 
@@ -42,12 +52,35 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
     if pkg.with_suffix(".ack").exists():
         return skip("acked")
     row = next((r for r in handoff.list_handoffs(env=env) if r["path"] == pkg), None)
-    if row is None or row["state"] != "live":
+    if row is None or row["state"] not in ("live", "resumed"):
         return skip("expired")
     import transcript_activity  # noqa: PLC0415
 
     find = S.get("transcript") or (lambda s: park_cli._find_transcript(s, env))
     transcript = find(sid)
+    silent = False  # 記了續跑、但之後沒有任何 AI 回合（叫醒了沒動作／視窗已關）⇒ 照常接手
+    if row["state"] == "resumed":
+        if handoff.aged_out(pkg, handoff._aware(now), env):
+            return skip("expired")
+        since = seal.resumed_at(pkg)
+        acted = None if since is None else transcript_activity.ai_turn_after(transcript, since)
+        if acted:
+            return skip("resumed")
+        if acted is None:  # 量不到有沒有在做：不開第二個駕駛，但必須出聲
+            rc = skip("resumed_unverified")
+            park_announce.announce(
+                sid, pkg, marker, [], claude=opts.claude, env=env, notify=S.get("notify"),
+                repo=park_cli._REPO,  # noqa: SLF001
+                title="park 接手已放棄：量不到原視窗有沒有續做", tail="park_resumed_unverified",
+                body=(f"session {sid[:8]} 記了續跑，但讀不到逐字稿或續跑時刻；手動接手："
+                      f"python tools/sessionctl.py handoff --spawn {pkg}"),
+                handback_text=(
+                    "## 做了什麼\npark 到點時交接包記為續跑、量不到有沒有 AI 回合，未接手。\n\n"
+                    f"## 卡在哪\n交接包 {pkg} 可能無人接。\n\n## 下一步指令\n"
+                    f"`claude -r {sid}`，或\n"
+                    f"`python tools/sessionctl.py handoff --spawn {pkg}`。\n"))
+            return rc
+        silent = True
     driver = transcript_activity.live_driver(transcript, now)
     if driver is not None:
         return skip("live_driver", driver_kind=driver["kind"], driver_at=driver["timestamp"])
@@ -97,6 +130,9 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
     route, why, held = park_cli._fire_route(transcript, env, now)
     switch.trace("park_route", sid=sid, job=label, route=route, why=why, ctx=held,
                  **park_diag.fields(transcript, held))  # AS-3d：量不到時加記三欄，選路不變
+    if silent:  # 續跑宣稱沒有兌現：包回到 live，開窗站點與哨兵接手看到同一個狀態
+        seal.resumed_path(pkg).unlink(missing_ok=True)
+        switch.trace("park_resumed_silent", sid=sid, job=label, pkg=str(pkg))
     out = park_chain.run(sid, pkg, route, claude=opts.claude, env=env, S=S, clock=clock,
                          stuck_close=stuck)
     if out.kind == "skipped":

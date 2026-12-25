@@ -88,12 +88,16 @@ def _state(path: Path, now: datetime, env) -> str:
         return "acked"
     if path.with_suffix(".resumed").exists():  # 原 session 自己續跑（seal.mark_resumed）
         return "resumed"
+    return "expired" if aged_out(path, now, env) else "live"
+
+
+def aged_out(path: Path, now: datetime, env) -> bool:
+    """包超過 TTL（或讀不到）。"""
     try:
         age = now.timestamp() - path.stat().st_mtime
     except OSError:
-        return "expired"
-    ttl_hours = switch.threshold(switch.HANDOFF_TTL_KEY, env)[0]
-    return "expired" if age > ttl_hours * 3600 else "live"
+        return True
+    return age > switch.threshold(switch.HANDOFF_TTL_KEY, env)[0] * 3600
 
 
 def _sid_of(path: Path) -> str:

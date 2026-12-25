@@ -243,6 +243,15 @@ def resumed_path(path) -> Path:
     return Path(path).with_suffix(".resumed")
 
 
+def resumed_at(path) -> float | None:
+    """`.resumed` 記下的續跑時刻（epoch 秒）；讀不到／格式壞＝None。"""
+    try:
+        return datetime.fromisoformat(resumed_path(path).read_text(encoding="utf-8").strip()) \
+            .timestamp()
+    except (OSError, ValueError):
+        return None
+
+
 def mark_resumed(path, now: datetime | None = None) -> bool:
     """包的原主人 session 自己續跑（park RESUME／`claude -r`／自己 `--ack`）⇒ 作廢封存、記續跑。
 

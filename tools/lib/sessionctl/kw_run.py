@@ -66,7 +66,16 @@ def mark_resumed_if_owner(sid: str, env) -> bool:
 def resume_note(sid: str, env, resumed: bool) -> str:
     """`resume` 處置列的後半句：照實講記了沒、備援還在不在（沒做到的事不得宣稱）。"""
     if resumed:
-        return "交接包已記為續跑（DES §8）；park 備援到點會 skip"
+        from . import park  # noqa: PLC0415
+
+        note = "交接包已記為續跑（DES §8）"
+        try:
+            marker = park.read_marker(sid)
+        except Exception:  # noqa: BLE001 — 只影響這句附註
+            return note + "；park 備援狀態量不到"
+        if marker is None or marker["status"] != "armed":
+            return note
+        return note + "；park 備援到點時，本視窗之後有 AI 回合就讓路、沒有就照常接手"
     try:
         backup = live_backup(sid, env)
     except Exception as exc:  # noqa: BLE001 — 量不到就照實講量不到，不得當成沒有備援

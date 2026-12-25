@@ -108,6 +108,21 @@ def _is_conversation(record: dict) -> bool:
         kind == "user" and _origin_kind(record) in _CONVERSATION_ORIGINS)
 
 
+def ai_turn_after(transcript: Path | None, since_epoch: float) -> bool | None:
+    """`since_epoch` 之後主對話有沒有真模型回合（`<synthetic>`／API 錯誤不算）；沒檔＝None。"""
+    if transcript is None or not transcript.is_file():
+        return None
+    for record in _records(transcript, '"assistant"'):
+        message = record.get("message")
+        if record.get("type") != "assistant" or record.get("isSidechain") \
+                or record.get("isApiErrorMessage") \
+                or (isinstance(message, dict) and message.get("model") == "<synthetic>"):
+            continue
+        if (_epoch(record.get("timestamp")) or 0) > since_epoch:
+            return True
+    return False
+
+
 def newest_conversation_at(paths: list[Path]) -> float | None:
     """這批逐字稿裡**對話記錄**的最新 timestamp（epoch 秒）；一筆都沒有回 `None`。
 

@@ -31,9 +31,9 @@ ANCHOR_AGE_S = CHAIN_T_KW_MIN * 60 - 40  # 錨點推早：第 1 個 chain ping �
 R1_S = 150 * 60  # 原窗 reset＝零點後 150 分（> 等待上限 ⇒ 來源 reset、chain）
 
 
-def _ping_turn(tr) -> None:
+def _ping_turn(tr, age_s: float = ANCHOR_AGE_S) -> None:
     """主控 ping 回合：補一筆主鏈 assistant 記錄，時戳＝現在－ANCHOR_AGE_S（錨點後移、下一個 chain ping 約 40 秒後）。"""
-    stamp = (datetime.now(UTC) - timedelta(seconds=ANCHOR_AGE_S)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    stamp = (datetime.now(UTC) - timedelta(seconds=age_s)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     use = {"input_tokens": 1, "cache_read_input_tokens": CTX_TOKENS - 1, "cache_creation_input_tokens": 0, "output_tokens": 5}
     rec = {"type": "assistant", "timestamp": stamp, "isSidechain": False,
            "message": {"id": "msg_rvqw09_ping", "role": "assistant", "model": "claude-haiku-4-5",

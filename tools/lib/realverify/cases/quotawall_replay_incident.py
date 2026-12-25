@@ -206,6 +206,8 @@ def _run_variant(ctx: CaseContext, tag: str, w: dict, bad: list[str]) -> None:
             kw = _Kw(sb, env, tr.parent, clock, *args)
         end_at = clock.since()
         kw.kill()
+        if _last_verdict(outs[-1]) == "KEEPWARM_VERDICT=resume":
+            _ping_copy(tr, sb.sid)  # 叫醒後本視窗做了一回合；沒有回合時備援照常接手
     _variant_a(ctx, w, outs, want_k, end_at, reset_abs, bad)
 
 
@@ -226,8 +228,8 @@ def _variant_a(ctx: CaseContext, w: dict, outs: list[str], want_k: int, end_at: 
     mk = _wait_job(sb)
     reasons = _skip_reasons(sb)
     ctx.evidence(f"A park job：marker={mk['status']} skip={reasons} 假 claude={len(calls(sb))}")
-    if len(reasons) != 1 or reasons[0] not in ("primary_woke", "live_driver", "expired"):
-        bad.append(f"A park job 期望 skip（primary_woke／live_driver／expired）：{reasons}")
+    if len(reasons) != 1 or reasons[0] not in ("primary_woke", "live_driver", "resumed"):
+        bad.append(f"A park job 期望 skip（primary_woke／live_driver／resumed）：{reasons}")
     if calls(sb):
         bad.append(f"A 假 claude 應 0 次呼叫：{calls(sb)}")
     _common(w, "A", bad)

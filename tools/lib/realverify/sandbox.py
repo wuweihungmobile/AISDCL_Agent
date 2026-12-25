@@ -412,7 +412,8 @@ class Sandbox:
         killed, stuck = self.procs.end_members()  # 父先死的子孫會以沙盒為 cwd 卡住刪除
         notes += [f"killed orphan pid {i}" for i in killed]
         notes += [f"RESIDUE process job-members {stuck} still alive"] if stuck else []
-        notes += [f"RESIDUE process pid {i} 不在沙盒工作物件內，未結束" for i in self.procs.strays()]
+        notes += [f"RESIDUE process pid {i} 不在沙盒工作物件內，未結束"
+                  for i in self.procs.strays()]
         self.procs.close()
         left = leases.revoke_items([("process", f"sid:{self.sid}")])  # 產品自己開的視窗／行程（D-8）  # noqa: E501
         notes += [f"RESIDUE process {i}" for i in left]
