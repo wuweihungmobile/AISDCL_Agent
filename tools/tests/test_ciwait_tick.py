@@ -8,8 +8,10 @@ import os
 import sys
 import unittest
 from _temp_scope import tempfile
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _HERE = Path(__file__).resolve().parent
@@ -18,8 +20,8 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_board import B, FakeGitHub  # noqa: E402
 
 import ci_wait  # noqa: E402
-from lib.ciwait import actuate, evidence, ghio, local, tick  # noqa: E402
-from lib.ciwait.model import NONGREEN, Policy, State  # noqa: E402
+from lib.ciwait import actuate, evidence, ghio, local, neverstarted, tick  # noqa: E402
+from lib.ciwait.model import NONGREEN, Evidence, Policy, State  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 
@@ -323,6 +325,60 @@ class TestTick(unittest.TestCase):
         rc, line = local._compare(B.load(hub), hub, NOW)  # noqa: SLF001
         self.assertEqual(rc, 1, line)
         self.assertIn("missing=2", line)
+
+
+class BilledHub(Hub):
+    """`billed` 裡的 run：job 零步驟、log 早清掉了；`notes` 給不給註記由各測試決定。"""
+
+    billed: frozenset[int] = frozenset()
+
+    def _rest(self, argv):
+        path = next(a for a in argv if a.startswith(("repos/", "rate_limit")))
+        rid = int(path.split("/runs/")[1].split("/")[0]) if "/jobs?" in path else 0
+        if rid in self.billed:
+            return 0, json.dumps({"total_count": 1, "jobs": [
+                {"id": rid * 10, "name": "job", "conclusion": "failure", "status": "completed",
+                 "steps": [], "runner_name": ""}]}), ""
+        if path.endswith("/logs"):
+            return 1, "", "gh: Not Found (HTTP 404)"
+        return super()._rest(argv)
+
+
+class TestNeverStartedBacklog(unittest.TestCase):
+    def test_old_unknown_items_are_asked_once_then_closed_with_their_issue(self):
+        hub = BilledHub(row(1, age_h=900), row(2, "success", age_h=800),
+                        row(3, age_h=900, workflow="other"))
+        hub.billed = frozenset({1, 3})  # 3 號零步驟但沒有付款失敗的註記
+        go(hub)  # 註記還沒有：照舊是成因不明、待判定
+        state = B.load(hub)
+        stale = [replace(i, evidence=replace(i.evidence, probed=False, failed_jobs=("舊名",)))
+                 for i in state.items]
+        B.save(replace(state, items=stale), hub)
+        self.assertEqual((items(hub)[1].state, items(hub)[1].evidence.category),
+                         (State.TRIAGE, "unknown"))
+        hub.notes = {10: [{"message": neverstarted.PATTERNS[0]}]}
+        go(hub, NOW + timedelta(hours=2))
+        done = items(hub)[1]
+        self.assertEqual((done.state, done.evidence.category, done.evidence.fix.run_id),
+                         (State.FIXED, "never-started", 2))
+        group = next(i for i in hub.issues if i["number"] == done.evidence.issue)
+        self.assertEqual(group["state"], "CLOSED")
+        other = items(hub)[3].evidence  # 只補問一次，舊證據原樣留著
+        self.assertEqual((other.category, other.probed, other.failed_jobs),
+                         ("unknown", True, ("舊名",)))
+        before = len(hub.calls)
+        go(hub, NOW + timedelta(hours=4))
+        self.assertFalse([c for c in hub.calls[before:] if "check-runs/" in c[-1]])
+
+    def test_one_round_asks_at_most_sixty_newest_first(self):
+        def item(rid, **kw):
+            fact = SimpleNamespace(status="completed")
+            return SimpleNamespace(run=fact, state=State.TRIAGE,
+                                   evidence=Evidence(collected=True, **kw))
+
+        prior = {rid: item(rid) for rid in range(1, 71)}
+        prior[99] = item(99, probed=True)
+        self.assertEqual(tick._probes(prior), frozenset(range(11, 71)))  # noqa: SLF001
 
 
 class TestVerdictCli(unittest.TestCase):

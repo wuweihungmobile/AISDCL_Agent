@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from .model import (
     E2E_PREFIX,
+    NEVER_STARTED,
     PREFLIGHT_PREFIX,
     SELF_WORKFLOWS,
     TERMINAL,
@@ -26,7 +27,7 @@ from .model import (
 
 GUARD, MASTER, HELMSMAN = "guard", "master", "helmsman"
 #: 重跑舊碼就可能轉綠的成因：退避重試，不派修。
-TRANSIENT = frozenset({"cloud-capacity", "external", "superseded", "cancelled"})
+TRANSIENT = frozenset({"cloud-capacity", "external", "superseded", "cancelled", NEVER_STARTED})
 #: 沒領到機器、被新推送或人取消：沒有程式可修，幾支廢棄提交都遇到也不是「重複發生的缺陷」。
 NO_CODE = TRANSIENT - {"external"}
 #: 沒有程式可修、只能等人或等外部的成因。
@@ -124,8 +125,16 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
             return item(State.ARCHIVED, "", "", "從未進 main，成因群已根治", None)
         return fixing("同一成因在多支不同提交上出現")
 
-    if (ev.collected and ev.category in TRANSIENT and ev.category != "cloud-capacity"
-            and run.attempt - 1 > MAX_RERUNS):
+    spent = run.attempt - 1 > MAX_RERUNS
+    # 一步都沒跑：之後 main 綠過、又不再重跑它，就結案（不要求先重跑過）
+    if (ev.category == NEVER_STARTED and ev.fix and ev.verdict not in ("bypassed", "open")
+            and (spent or ev.legacy_guard or not rerunnable(run, policy, now))):
+        return item(State.FIXED, "", "",
+                    f"從沒開始跑（帳號付款失敗），自 run {ev.fix.run_id} 起正常", None)
+
+    # 沒領到機器、從沒開始跑的沒有程式可修，重跑幾次仍紅也不派修
+    if (ev.collected and ev.category in TRANSIENT - {"cloud-capacity", NEVER_STARTED}
+            and spent):
         if ev.fix:
             return item(State.FIXED, "", "", f"重跑仍紅，{ev.fix.sha[:12]} 起轉綠", None)
         return fixing(f"重跑 {run.attempt - 1} 次仍紅（{ev.category}）")

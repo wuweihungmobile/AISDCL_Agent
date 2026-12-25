@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from lib.failure_patterns import extract_failed_tests
 
-from . import capacity, classify, failures, proof, testnames
+from . import capacity, classify, failures, neverstarted, proof, testnames
 from .decide import SELF_WORKFLOWS, TRANSIENT
 from .ghio import GhError, Runner, gh_read, jobs_path, log_lines, parse_ts
 from .model import Evidence, FixProof, Policy, ReadError, RunFact, causeless, outside
@@ -194,11 +194,18 @@ def _unchecked(greens: list[RunFact], seen: str) -> list[RunFact]:
     return [g for g in greens if mark is None or g.updated_at > mark]
 
 
+def _candidates(fact: RunFact, runs: list[RunFact], category: str) -> list[RunFact]:
+    """這個成因認哪些 main 綠。從沒開始跑的任何事件都認，但要晚於它最後一次紅。"""
+    if category == neverstarted.NEVER_STARTED:
+        return neverstarted.later(fact, _greens(fact, runs, True))
+    return _greens(fact, runs, category == "cloud-capacity")
+
+
 def proof_pending(fact: RunFact, runs: list[RunFact], ev: Evidence) -> bool:
     """有還沒比過的 main 綠（上一趟沒查到、或之後才完成的）。"""
     if outside(fact):
         return False
-    return bool(_unchecked(_greens(fact, runs, ev.category == "cloud-capacity"), ev.seen_green))
+    return bool(_unchecked(_candidates(fact, runs, ev.category), ev.seen_green))
 
 
 def _compare(base: str, head: str, run: Runner) -> str | None:
@@ -258,7 +265,9 @@ def _fix(fact: RunFact, needed: set[str], ev: Evidence, runs: list[RunFact], run
          now: datetime | None) -> Evidence:
     """補上修復證明、查到哪、還缺什麼。比過且不算數的綠記進水位，下一趟只看更新的；任何一支讀不到，
     水位停在它之前。有測試名的先看最新那支綠：跑測工具若還不會逐支列名，更舊的也不會，整批略過。"""
-    todo = _unchecked(_greens(fact, runs, ev.category == "cloud-capacity"), ev.seen_green)
+    todo = _unchecked(_candidates(fact, runs, ev.category), ev.seen_green)
+    if ev.category == neverstarted.NEVER_STARTED:
+        return neverstarted.proven(ev, todo, needed)
     descendant: dict[str, str | None] = {}
     dead: set[int] = set()                      # 比過而不算數的
     gaps: dict[int, proof.Proof] = {}
@@ -342,6 +351,16 @@ def refresh(fact: RunFact, runs: list[RunFact], ev: Evidence, *, run: Runner,
     return _time_gate(fact, _fix(fact, needed, ev, runs, run, now))
 
 
+def probe(fact: RunFact, runs: list[RunFact], ev: Evidence, *, run: Runner) -> Evidence:
+    """舊證據只補問一次「是不是從沒開始跑」；不是就原樣保留，讀不到 raise `ReadError`。"""
+    bad = _bad_jobs(fact, jobs_of(fact.id, fact.attempt, run))
+    if not neverstarted.never_started(bad, run):
+        return replace(ev, probed=True)
+    ev = replace(ev, probed=True, category=neverstarted.NEVER_STARTED, log_tail="",
+                 log_expired=False, extract_failed=False, seen_green="", fix=None)
+    return _fix(fact, {str(j.get("name")) for j in bad}, ev, runs, run, None)
+
+
 def landing(fact: RunFact, ev: Evidence, branches: set[str], pr_heads: set[str], *,
             run: Runner) -> Evidence:
     """紅提交從未進 main 且來源已收掉（分支不存在；PR 事件＝沒有開啟中的 PR）⇒ `never_landed`。
@@ -371,7 +390,7 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     if fact.status != "completed":
         return prior or Evidence()
     if outside(fact):  # 外部 PR：不讀外人控制的 log、不歸群，只要知道它來自哪裡
-        return Evidence(collected=True, attempt=fact.attempt,
+        return Evidence(collected=True, attempt=fact.attempt, probed=True,
                         never_landed=bool(prior and prior.never_landed))
     jobs = jobs_of(fact.id, fact.attempt, run)
     bad = _bad_jobs(fact, jobs)
@@ -382,12 +401,14 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
         s for s in steps if s.get("conclusion") == "cancelled"]
     # 零步驟的舊 job 也要試讀：GitHub 會清掉舊 run 的步驟清單（log 回 410）
     timeout = _timed_out(bad, run)
-    read, expired = _read_logs(hard or (named if timeout else []), run)
-    category = _category(fact, runs, jobs, read, bool(hard), timeout, run)
+    stalled = neverstarted.never_started(bad, run)  # 沒跑過就沒有 log 可讀
+    read, expired = ([], 0) if stalled else _read_logs(hard or (named if timeout else []), run)
+    category = neverstarted.NEVER_STARTED if stalled else _category(
+        fact, runs, jobs, read, bool(hard), timeout, run)
     tests = tuple(testnames.real_names(
         sorted({t for j in read for t in j.failed_tests}), fact.sha, run))
     ev = Evidence(
-        collected=True, category=category, attempt=fact.attempt,
+        collected=True, category=category, attempt=fact.attempt, probed=True,
         legacy_guard=fact.workflow in SELF_WORKFLOWS and _old_guard(fact.sha, run),
         failed_jobs=tuple(sorted({str(j.get("name")) for j in named})),
         failed_steps=tuple(sorted({str(s.get("name")) for s in red_steps})),

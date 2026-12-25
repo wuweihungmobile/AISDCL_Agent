@@ -28,6 +28,8 @@ HIDDEN_WORKFLOWS = {
 }
 #: main 綠解不掉的群寫進理由、缺陷群 Issue 與派修任務書的同一句。
 ONLY_ROOTED = "main 綠不會自動解除，只收 rooted 判定"
+#: 成因類別「從沒開始跑」：非綠的 job 全是零步驟、GitHub 註記帳號付款失敗（`neverstarted`）。
+NEVER_STARTED = "never-started"
 #: 重跑到點、但同一支 workflow 已有別的 run 在跑而沒發：在排隊，不是沒人管（上限見 `gate`）。
 YIELD = "yield"
 
@@ -92,7 +94,7 @@ class FixProof:
 @dataclass(frozen=True)
 class Evidence:
     collected: bool = False
-    category: str = "unknown"   # CATEGORIES 除 regression ∪ {superseded, cancelled, time-gate}
+    category: str = "unknown"   # classify.CATEGORIES 除 regression，另加取證自己認的幾類
     failed_jobs: tuple[str, ...] = ()
     failed_steps: tuple[str, ...] = ()
     failed_tests: tuple[str, ...] = ()
@@ -123,6 +125,7 @@ class Evidence:
     repeated: bool = False      # 同成因在 2 支以上從未進 main 的提交上出現
     legacy_guard: bool = False  # 舊版守護／接力的紅：重跑會復活舊機制
     reopened: bool = False      # 守衛接手時從舊看板帶過來、給一次寬限的（`takeover.deadline`）
+    probed: bool = False        # 取證時已問過是不是從沒開始跑（舊證據只補問一次）
 
 
 @dataclass(frozen=True)

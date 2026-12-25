@@ -17,12 +17,12 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 
 from .ghio import parse_ts
-from .model import Board, Evidence, Item, Policy, RunFact, State
+from .model import NEVER_STARTED, Board, Evidence, Item, Policy, RunFact, State
 
 #: 接手後給舊標記多久補證明。macOS 沒機器時一輪 CI 可能拖上大半天。
 GRACE = timedelta(hours=24)
 #: 等 GitHub 恢復的成因（重跑就可能轉綠）。
-EXTERNAL = ("cloud-capacity", "external")
+EXTERNAL = ("cloud-capacity", "external", NEVER_STARTED)
 #: 有舊標記待補時，為比修復證明重讀整份清單至少隔多久（平時一小時）。
 RECHECK_EVERY = timedelta(minutes=15)
 

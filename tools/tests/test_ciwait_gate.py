@@ -117,6 +117,14 @@ class TestExcuses(unittest.TestCase):
                 self.assertTrue(why, "要說缺什麼")
                 self.assertEqual(judge([red(**{**good, **change})]).rc, 1, (want, change))
 
+    def test_never_started_waits_on_the_same_deadline_as_an_outside_cause(self):
+        stalled = {"state": State.RERUN, "category": "never-started", "due_h": 0.2}
+        self.assertEqual(gate.excuse(red(**stalled), NOW, OLD_OK)[0], Excuse.EXTERNAL_RETRY)
+        for change in ({"attempt": 5}, {"due_h": -1.1}, {"due_h": None}):
+            self.assertIsNone(gate.excuse(red(**{**stalled, **change}), NOW, OLD_OK)[0], change)
+        green = {**stalled, "fix": FixProof("c" * 40, 9, ("unit",), "no-code")}
+        self.assertEqual(gate.excuse(red(**green), NOW, OLD_OK)[0], Excuse.FIXED)
+
     def test_vague_verdicts_are_not_a_reason(self):
         """S2 P1-5：`bypassed`／`open` 可以記，照擋。"""
         for verdict in ("bypassed", "open"):

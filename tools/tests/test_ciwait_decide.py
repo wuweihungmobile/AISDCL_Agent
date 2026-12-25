@@ -208,6 +208,31 @@ class QaEveryRedHasAWayOutTest(unittest.TestCase):
                          "rerun_failed")
 
 
+class NeverStartedDecisionTest(unittest.TestCase):
+    PROOF = FixProof("f" * 40, 99, ("unit",), "no-code")
+
+    def test_beyond_rerunning_a_later_green_closes_it_without_any_rerun(self):
+        done = judge(fact(age=OLD), ev("never-started", fix=self.PROOF))
+        self.assertEqual((done.state, done.reason),
+                         (State.FIXED, "從沒開始跑（帳號付款失敗），自 run 99 起正常"))
+        waiting = judge(fact(age=OLD), ev("never-started"))
+        self.assertIs(waiting.state, State.TRIAGE)
+        self.assertEqual(waiting.reason, "待歸群判定")
+
+    def test_a_human_verdict_still_outranks_the_green(self):
+        for verdict in ("open", "bypassed"):
+            got = judge(fact(age=OLD), ev("never-started", fix=self.PROOF, verdict=verdict))
+            self.assertIs(got.state, State.FIXING, verdict)
+
+    def test_still_rerunnable_reruns_like_an_outside_cause_and_never_dispatches_a_fixer(self):
+        first = judge(fact(), ev("never-started", fix=self.PROOF))
+        self.assertEqual((first.state, first.action), (State.RERUN, "rerun_failed"))
+        stuck = judge(fact(attempt=6), ev("never-started"))
+        self.assertIs(stuck.state, State.RERUN)
+        self.assertIs(judge(fact(attempt=6), ev("never-started", fix=self.PROOF)).state,
+                      State.FIXED)
+
+
 class RepeatedCauseTest(unittest.TestCase):
     def test_only_causes_without_code_stop_counting_as_a_repeat(self):
         """沒機器的幾支廢棄提交不是缺陷；外部服務錯誤在好幾支提交上都中，仍要有人看。"""

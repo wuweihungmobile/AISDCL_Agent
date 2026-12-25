@@ -29,6 +29,7 @@ from . import (
     hidden,
     listing,
     missed,
+    neverstarted,
     population,
     quota,
     settle,
@@ -54,6 +55,8 @@ CALL_CAP = 600
 SIGNAL_RESERVE = 100
 #: 取證階段的牆鐘上限（守護 job 30 分逾時，留時間做重跑與寫看板）。
 EVIDENCE_WALL_SEC, CHECKPOINT_EVERY = 20 * 60, 50
+#: 舊證據一趟至多補問幾筆「是不是從沒開始跑」（每筆約 2 次讀取）。
+PROBE_PER_TICK = 60
 #: 重跑被拒後同一趟改挑下一筆的回合數。
 EXECUTE_ROUNDS = 3
 #: 這一趟失敗時多久後仍要回看（接力鏈不得因一次失敗中斷）。
@@ -66,14 +69,23 @@ def _evidence_limit(meter: Meter, budget: int, reserve: int) -> int:
     return min(budget, meter.calls + max(0, (remaining or 0) - reserve))
 
 
+def _probes(prior: dict[int, Item]) -> frozenset[int]:
+    """這一趟要補問的舊證據（新到舊，至多 `PROBE_PER_TICK` 筆）。"""
+    due = [rid for rid, i in prior.items() if i.state not in TERMINAL
+           and i.run.status == "completed" and neverstarted.needs_probe(i.evidence)]
+    return frozenset(sorted(due, reverse=True)[:PROBE_PER_TICK])
+
+
 def _wants_evidence(fact: RunFact, old: Item | None, runs: list[RunFact],
-                    now: datetime) -> int | None:
+                    now: datetime, probes: frozenset[int] = frozenset()) -> int | None:
     """取證順位（小者先）：0 整筆重取｜1 只重查修復證明（有還沒比過的 main 綠，或舊程式標的「已修
     好」沒有證明）；None＝不用。"""
     if fact.status != "completed":
         return None
     if (old is None or not old.evidence.collected or old.run.attempt != fact.attempt
             or old.evidence.attempt not in (0, fact.attempt)):
+        return 0
+    if fact.id in probes:
         return 0
     if takeover.unproven_fix(old, now):
         return 1
@@ -84,7 +96,7 @@ def _wants_evidence(fact: RunFact, old: Item | None, runs: list[RunFact],
 
 def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], meter: Meter,
              now: datetime, checkpoint: Callable[[dict[int, Evidence]], None] | None = None,
-             held_below: datetime | None = None,
+             held_below: datetime | None = None, probes: frozenset[int] = frozenset(),
              ) -> tuple[dict[int, Evidence], dict[int, str]]:
     """回 `(run id → 新證據, run id → 取證失敗原因)`。滿 30 天的守衛不判，一律排最後；新的取證先於重
     查；取證內可重跑者先、其次新到舊；重查內最久沒查的先（新綠不斷進來時舊項不餓死）。比
@@ -92,7 +104,7 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
     todo, floor = [], now - timedelta(days=Policy().rerun_window_days)
     for fact in facts:
         old = prior.get(fact.id)
-        rank = _wants_evidence(fact, old, runs, now)
+        rank = _wants_evidence(fact, old, runs, now, probes)
         if rank == 1 and held_below and fact.created_at < held_below:
             continue
         if rank is not None:
@@ -106,8 +118,11 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
         if meter.exhausted:
             break
         old = prior.get(fact.id)
+        # 只差沒問過的走小路；執行換了次數等本來就要整筆重取的照舊
+        ask = fact.id in probes and _wants_evidence(fact, old, runs, now) != 0
         try:
-            ev = (evidence.refresh(fact, runs, old.evidence, run=meter, now=now) if rank else
+            ev = (evidence.probe(fact, runs, old.evidence, run=meter) if ask else
+                  evidence.refresh(fact, runs, old.evidence, run=meter, now=now) if rank else
                   evidence.collect(fact, runs, old.evidence if old else None, run=meter, now=now))
         except ReadError as exc:
             if not meter.exhausted:
@@ -153,11 +168,12 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         takeover.RECHECK_EVERY if any(takeover.unproven_fix(i, now) for i in prior.values()
                                       if i.run.status == "completed")  # 還在重跑的查不了
         else listing.OLDER_EVERY)
+    probes = _probes(prior)
 
     def older(seen: list[RunFact], floor: datetime) -> bool:
         """比最近幾頁更舊的 run 要比修復證明：它的綠可能在清單外 ⇒ 改全量。這一小時內比過一輪
         （`recent`）就不為它讀；整筆重取者照舊全量。"""
-        ranks = [_wants_evidence(f, prior.get(f.id), seen, now)
+        ranks = [_wants_evidence(f, prior.get(f.id), seen, now, probes)
                  for f in population.nongreen(seen) if f.created_at < floor]
         return any(r == 0 or (r == 1 and not recent) for r in ranks)
 
@@ -249,7 +265,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     meter.deadline = deadline  # 牆鐘只管取證；母體與對帳一定讀完
     meter.limit = limit - min(SIGNAL_RESERVE, max(0, limit - meter.calls) // 5)
     got, failed = _collect(facts, runs, prior, meter, now, None if dry_run else checkpoint,
-                           held_below)
+                           held_below, probes)
     spent, meter.limit, meter.exhausted = meter.exhausted, limit, False
     unread: list[str] = []
     red_inside = {f.id for f in masked}

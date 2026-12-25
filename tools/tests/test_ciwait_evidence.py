@@ -20,7 +20,7 @@ for _p in (str(_TOOLS), str(_TOOLS / "lib")):
         sys.path.append(_p)
 
 from lib import suite_shard  # noqa: E402
-from lib.ciwait import evidence, ghio, groups  # noqa: E402
+from lib.ciwait import evidence, ghio, groups, neverstarted  # noqa: E402
 from lib.ciwait.model import Evidence, ReadError, RunFact, outside  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
@@ -230,6 +230,97 @@ class UploadWaitTest(unittest.TestCase):
         for argv in (["gh", "api", "x"], ["gh", "api", "x", "--input", "-"],
                      ["gh", "api", "x", "--input"]):
             self.assertEqual(self.waited(argv), ghio.CALL_TIMEOUT_SEC, argv)
+
+
+BILLING = [{"message": "The job was not started because recent account payments have failed or "
+            "your spending limit needs to be increased. Please check the 'Billing & plans' "
+            "section in your settings"}]
+
+
+def billed_gh():
+    """兩支沒開始跑的紅 job，加一支下游略過的。"""
+    gh = Gh()
+    gh.jobs[(1, 1)] = [job(11, steps=()), job(12, "lint", steps=()),
+                       job(13, "gate", "skipped", ())]
+    gh.annotations = {11: BILLING, 12: BILLING}
+    return gh
+
+
+class NeverStartedTest(unittest.TestCase):
+    RED_RUN = fact(age=40)
+    LATER = replace(fact(2, "success", sha=FIX, age=30, event="schedule"), id=2)
+
+    def collect(self, gh, runs=()):
+        return evidence.collect(self.RED_RUN, [self.RED_RUN, *runs], None, run=gh)
+
+    def test_billing_failure_is_recognised_and_a_later_main_green_closes_it(self):
+        gh = billed_gh()
+        ev = self.collect(gh, [self.LATER])
+        self.assertEqual((ev.category, ev.probed, ev.log_expired), ("never-started", True, False))
+        self.assertEqual((ev.fix.run_id, ev.fix.tests, ev.fix.jobs),
+                         (2, "no-code", ("lint", "unit")))
+        self.assertFalse([c for c in gh.calls if "/logs" in c[-1] or "compare/" in c[-1]])
+
+    def test_one_job_that_really_ran_and_failed_disqualifies_the_run(self):
+        gh = billed_gh()
+        gh.jobs[(1, 1)][1] = job(12, "lint")
+        gh.logs[12] = LOG
+        ev = self.collect(gh, [self.LATER])
+        self.assertNotEqual(ev.category, "never-started")
+        self.assertIsNone(ev.fix)
+
+    def test_every_stalled_job_needs_the_billing_note(self):
+        gh = billed_gh()
+        del gh.annotations[12]
+        self.assertNotEqual(self.collect(gh).category, "never-started")
+
+    def test_only_skipped_or_no_jobs_is_not_a_stall(self):
+        for jobs in ([], [job(13, "gate", "skipped", ())]):
+            self.assertFalse(neverstarted.never_started(jobs, billed_gh()), jobs)
+
+    def test_a_machine_that_never_came_is_still_capacity(self):
+        gh = Gh()
+        gh.jobs[(1, 1)] = [job(11, conclusion="cancelled", steps=(), runner_name="")]
+        gh.annotations = {11: [{"message": "The job was not acquired by Runner of type hosted"}]}
+        red = fact(conclusion="cancelled")
+        self.assertEqual(evidence.collect(red, [red], None, run=gh).category, "cloud-capacity")
+
+    def test_unreadable_note_raises_so_the_next_round_reads_again(self):
+        gh = billed_gh()
+        gh.fail = "check-runs/"
+        with self.assertRaises(ReadError):
+            self.collect(gh)
+        with self.assertRaises(ReadError):
+            evidence.probe(self.RED_RUN, [], Evidence(collected=True), run=gh)
+
+    def test_only_a_later_main_green_of_the_same_workflow_counts(self):
+        green = self.LATER
+        meanwhile = self.RED_RUN.created_at + timedelta(minutes=10)  # 紅還沒跑完就建立的
+        for name, other in (("早於紅", replace(green, created_at=meanwhile)),
+                            ("別的分支", replace(green, branch="x")),
+                            ("別支 workflow", replace(green, workflow="other")),
+                            ("對方決定內容的事件", replace(green, event="pull_request")),
+                            ("紅", replace(green, conclusion="failure"))):
+            self.assertIsNone(self.collect(billed_gh(), [other]).fix, name)
+
+    def test_probe_only_rewrites_evidence_that_really_never_started(self):
+        old = Evidence(collected=True, failed_jobs=("lint", "unit"), issue=7, group="ci|lint,unit|",
+                       log_expired=True, seen_green=NOW.isoformat())
+        runs = [self.RED_RUN, self.LATER]
+        got = evidence.probe(self.RED_RUN, runs, old, run=billed_gh())
+        self.assertEqual((got.category, got.probed, got.issue, got.group, got.fix.run_id),
+                         ("never-started", True, 7, "ci|lint,unit|", 2))
+        gh = billed_gh()
+        gh.annotations = {}
+        self.assertEqual(evidence.probe(self.RED_RUN, runs, old, run=gh),
+                         replace(old, probed=True))
+
+    def test_only_old_nameless_unknown_evidence_is_asked_again(self):
+        old = Evidence(collected=True)
+        self.assertTrue(neverstarted.needs_probe(old))
+        for change in ({"collected": False}, {"probed": True}, {"category": "external"},
+                       {"failed_steps": ("test",)}, {"failed_tests": ("t",)}):
+            self.assertFalse(neverstarted.needs_probe(replace(old, **change)), change)
 
 
 class CancelledAndCapacityTest(unittest.TestCase):

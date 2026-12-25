@@ -44,6 +44,7 @@ from .model import (
     E2E_PREFIX,
     E2E_WORKFLOW,
     HIDDEN,
+    NEVER_STARTED,
     PREFLIGHT_PREFIX,
     TERMINAL,
     YIELD,
@@ -151,6 +152,8 @@ def _retrying(item: Item, now: datetime) -> tuple[Excuse | None, str]:
                 else (None, "沒有領不到機器的證據"))
     if run.attempt - 1 > MAX_RERUNS:
         return None, f"外部錯誤已重跑 {run.attempt - 1} 次仍紅"
+    if ev.category == NEVER_STARTED:  # 證據是取證時讀到的付款失敗註記，沒有 log
+        return Excuse.EXTERNAL_RETRY, ""
     if not classify.EXTERNAL.search(ev.log_tail):
         return None, "沒有外部服務的錯誤原文"
     return Excuse.EXTERNAL_RETRY, ""
