@@ -487,6 +487,8 @@ _ALLOWED_RUNNER_LABELS = frozenset({
     # OI-20261218-001（APD §21.14 ⑫）：macOS arm64 容量改道的 Intel 標籤；GitHub docs
     # 「GitHub-hosted runners」標準 runner 表列 x64（2026-12-18 查證）。
     "macos-15-intel",
+    # 同表的 macOS 26 x64 標籤；只供手動 dispatch 試跑，重跑用的仍是上一個（S27b，P2-B）
+    "macos-26-intel",
 })
 _RUNS_ON_RE = re.compile(r"^\s*runs-on:\s*(\S+)\s*$")
 #: `${{ … }}` 運算式——本鎖判不出任意運算式的真值，故不套白名單，改為「出現即需人裁定」。

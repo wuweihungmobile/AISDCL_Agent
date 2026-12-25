@@ -1140,7 +1140,7 @@ on:
         # macos-latest 時跑（改道是補 push 的驗證，不重跑週檢）。
         description: "macOS smoke／分片 job 的 runner 標籤（容量改道用；預設 macos-latest＝arm64）"
         type: choice
-        options: [macos-latest, macos-15-intel]
+        options: [macos-latest, macos-15-intel, macos-26-intel]
         default: macos-latest
 
 # 純驗證、不寫回 repo → 最小權限唯讀。

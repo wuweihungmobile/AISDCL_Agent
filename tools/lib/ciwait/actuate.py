@@ -153,12 +153,28 @@ def _reroute(fact: RunFact, run: Runner, dry_run: bool) -> str | None:
                                         "-f", f"{key}={label}"], run)[0]
 
 
+def _on_route(fact: RunFact, run: Runner) -> bool:
+    """最近一次執行非綠的 job 是否已在改派標籤上；讀不到當不是（照舊走改派）。"""
+    route = ROUTES.get(fact.workflow)
+    if route is None:
+        return False
+    try:
+        jobs = jobs_of(fact.id, fact.attempt, run)
+    except ReadError:
+        return False
+    return any(j.get("conclusion") != "success" and route[2] in (j.get("labels") or [])
+               for j in jobs)
+
+
 def _send(fact: RunFact, action: str, run: Runner, dry_run: bool) -> str | None:
     """發一個重跑類動作：空字串＝已發（或別人已經發了）；None＝沒有發、也不算被拒（改派不適用、
     或額度擋下）；其他＝被拒原因。"""
     if action == "reroute":
-        why = _reroute(fact, run, dry_run)
-        return None if why and throttled(why) else why
+        if not _on_route(fact, run):
+            why = _reroute(fact, run, dry_run)
+            return None if why and throttled(why) else why
+        # 這一次已經在改派機型上：另派一支只會多佔機器、多一筆非綠
+        action = "rerun_failed" if fact.conclusion in ("failure", "timed_out") else "rerun_all"
     if dry_run:
         return ""
     if action == "rerun_failed":

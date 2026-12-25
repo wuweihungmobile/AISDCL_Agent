@@ -208,7 +208,16 @@ class ExecuteTest(unittest.TestCase):
                          [(1, True)])
         self.assertEqual(gh.writes, [])
 
-    def test_manual_dispatch_on_the_default_label_does_not_count(self):
+    def test_an_attempt_already_on_intel_is_rerun_not_dispatched(self):
+        for done, sent in (("cancelled", False), ("success", True)):
+            with self.subTest(done):
+                gh = Gh()
+                gh.status[1], gh.attempt = "completed", 2
+                gh.jobs[1] = [{"id": 5, "conclusion": done, "labels": ["macos-15-intel"]}]
+                actuate.execute([self.reroute_item()], run=gh, dry_run=False)
+                self.assertEqual(any("workflow" in w for w in gh.writes), sent, gh.writes)
+                self.assertEqual(any(w[-1].endswith("/rerun") for w in gh.writes), not sent)
+
         gh = Gh()
         gh.dispatched = [{"id": 50, "run_attempt": 1}]
         gh.jobs[50] = [{"id": 5, "labels": ["macos-latest"]}]
