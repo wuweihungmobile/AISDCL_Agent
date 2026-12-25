@@ -757,7 +757,7 @@
 |---|---|---|
 | E2E-CI-23 | 真 git（本機 bare origin）＋真 `cipreflight.run`＋真 `ci_wait.py` 子行程；workflow 變更提交 | 綠 ⇒ `state=green`、`branch=ci-preflight/<sha12>`、受影響＝demo-ci、暫存分支已刪；同提交紅 ⇒ `state=red`。RV-AP-CI23 |
 | E2E-CI-24 | 真 `ci_wait.py --red-audit --oi-root <沙盒>`，三紅祖先鏈 | rc 1 `CI_RED_AUDIT=orphan n=3`、快取列 3 支；頂端預種新鮮退避 ⇒ rc 0 `ok n=0`、輸出含 `superseded:`。RV-AP-CI24 |
-| E2E-CI-25 | 真 `ci_wait.py --heal-red`，頂端 macOS run 兩 attempt 容量取消 | 一次 `gh workflow run macos-compat-ci.yml --ref main -f macos_runner=macos-15-intel`、無 rerun、`ci_reroute_dispatch` 痕跡、末行 `reroute=1`；再跑不重發。RV-AP-CI25 |
+| E2E-CI-25 | 真 `ci_wait.py --heal-red`，頂端 macOS run 兩 attempt 容量取消（workflow 還是舊版、重跑不換機器的提交；最近一次已在 Intel 的直接重跑、不另派，PRD v2.1.55） | 一次 `gh workflow run macos-compat-ci.yml --ref main -f macos_runner=macos-15-intel`、無 rerun、`ci_reroute_dispatch` 痕跡、末行 `reroute=1`；再跑不重發。RV-AP-CI25 |
 | E2E-CI-26 | 真 `ci_wait.py --heal-red --oi-root <沙盒>`＋真 `openitems.py`，agentconsole-ci attempt 1 Gradle 紅、attempt 2 綠 | 末行 `flaky=1`、沙盒 OIR 帳一筆 work 項含測試名；再跑 `flaky=0`、不重複立案。RV-AP-CI26 |
 
 **既知取捨**：預跑閘把 CI 結構變更的合入時間拉長到 GitHub 一輪（macOS 40～70 分，容量紅最長 240 分）——只對結構面差異收這個成本；`workflow_dispatch` 只能指 ref，故改道只做分支頂端，舊紅交給後代（稽核 `superseded`）；`backoff` 有主判準依賴本機痕跡，換機後首輪會判無主直到該機跑一次 `--heal-red`（寧可多叫，不可漏）。
