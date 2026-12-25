@@ -11,8 +11,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 HERE = str(Path(__file__).resolve().parent)
+_TOOLS = str(Path(__file__).resolve().parents[3])
+# 單位自身 UTF-8 走唯一實作 `_stdio_utf8`（受測樹在 PYTHONPATH 上的那份優先，沒有才用快檢自己的）
 _MAIN = ("import sys, unittest\n"
-         "for s in (sys.stdout, sys.stderr): s.reconfigure(encoding='utf-8', errors='replace')\n"
+         f"sys.path.append({_TOOLS!r})\n"
+         "import _stdio_utf8\n"
+         f"sys.path.remove({_TOOLS!r})\n"
          "unittest.main(module=None, argv=['unittest', sys.argv[1]])")
 
 

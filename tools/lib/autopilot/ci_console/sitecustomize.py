@@ -7,7 +7,10 @@ runner 是 en-US：Python 沒開 UTF-8 模式、也沒指定 `PYTHONIOENCODING` 
 import os
 import sys
 
+#: 這裡是在重現 runner 的 cp1252，不是又一份「強制 UTF-8」（那個只有 `_stdio_utf8` 一份）
+_RUNNER_PIPE = {"encoding": "cp1252"}
+
 if not sys.flags.utf8_mode and not os.environ.get("PYTHONIOENCODING"):
     for _stream in (sys.stdin, sys.stdout, sys.stderr):
         if _stream is not None and not _stream.isatty():
-            _stream.reconfigure(encoding="cp1252", errors=_stream.errors)
+            _stream.reconfigure(**_RUNNER_PIPE, errors=_stream.errors)

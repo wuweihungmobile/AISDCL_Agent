@@ -1105,8 +1105,10 @@ class RealToolFromWorktreeE2ETest(unittest.TestCase):
         w = World(self)
         for rel in _TOOL_FILES:
             _write(w.main, rel, (_REPO / rel).read_text(encoding="utf-8"))
-        for src in (_REPO / "tools" / "lib" / "autopilot").glob("*.py"):
-            _write(w.main, f"tools/lib/autopilot/{src.name}", src.read_text(encoding="utf-8"))
+        package = _REPO / "tools" / "lib" / "autopilot"
+        for src in package.rglob("*.py"):
+            _write(w.main, f"tools/lib/autopilot/{src.relative_to(package).as_posix()}",
+                   src.read_text(encoding="utf-8"))
         _write(w.main, SI_LEDGER, '{"seq":1}\n')
         _git(w.main, "add", "-A")
         _git(w.main, "commit", "-q", "-m", "tool + si ledger")
@@ -2368,7 +2370,8 @@ class PrecheckLikeGitHubTest(unittest.TestCase):
 
     def test_a_broken_estimate_is_not_silently_skipped(self) -> None:
         tree = self._tree({precheck.RUNNER: _RUNNER_STUB,
-                           **_STUB_PACKAGE, "tools/lib/autopilot/platform_skips.py": "import no_such_module\n"})
+                           **_STUB_PACKAGE,
+                           "tools/lib/autopilot/platform_skips.py": "import no_such_module\n"})
         got = precheck._static(tree, {**os.environ, "PYTHONIOENCODING": "utf-8"})
         self.assertEqual((got.ok, got.unstarted), (False, True))
 
