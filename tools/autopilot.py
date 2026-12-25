@@ -72,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument(
         "--linux-affected",
         action="store_true",
-        help="本次合入強制啟用 Linux 腿（AUTOSDD_LINUX_LEG_MODE=off 時升為 observe）",
+        help="本次合入強制啟用 Linux 腿（AUTOSDD_LINUX_LEG_MODE=off 時升回預設 gate）",
     )
     sub.add_parser("ratchet")
     sub.add_parser("nightly-commit", help="提交夜間工作回填的追蹤檔（核對過才提交、不推送）")

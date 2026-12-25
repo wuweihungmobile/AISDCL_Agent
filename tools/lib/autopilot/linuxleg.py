@@ -6,9 +6,9 @@ Linux 才會現形的紅提早到本機。映像標籤規則（Dockerfile 內容
 （`--network none`），缺什麼就誠實 `skip`，**永不偽綠**。WP-PD-3 增修：映像缺席時 merge 內自動
 建置一次（只有建置可上網；建置失敗＝skip `build_failed` 並出聲、計入 `uncovered`），不再靜默 skip。
 
-模式 `AUTOSDD_LINUX_LEG_MODE=observe|gate|off`（預設 observe：只記錄不擋 ff；gate：紅擋 ff）。
-受影響檔算法只做**一層** import 展開（變更模組 → import 它的測試檔）；動態載入（importlib、
-子行程）看不見，是已知劃界，故模式預設 observe、升級 gate 的判準在 APD §21.6。
+模式 `AUTOSDD_LINUX_LEG_MODE=observe|gate|off`（預設 gate：紅擋 ff；observe：只記錄）。紅了先重跑
+一次、兩次都紅才算紅（`linuxretry`）；改 gate 的理由在 APD §21.6。受影響檔算法只做**一層** import
+展開（變更模組 → import 它的測試檔）；動態載入（importlib、子行程）看不見，是已知劃界。
 """
 
 from __future__ import annotations
@@ -24,9 +24,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from . import linuxretry
+
 MODE_ENV = "AUTOSDD_LINUX_LEG_MODE"
 MODES = ("observe", "gate", "off")
-DEFAULT_MODE = "observe"
+DEFAULT_MODE = "gate"
 VALUES = ("ok", "red", "skip")
 REASONS = (
     "docker_absent",
@@ -59,7 +61,7 @@ _SCRIPT = (
     "set -e; mkdir -p /tmp/w /tmp/home /tmp/leg /tmp/real; "
     # 暫存根走符號連結（macOS 的 `/var` 就是）：沒解析真路徑的比對在此現形（OI-20261225-009）
     "ln -s /tmp/real /tmp/t; export TMPDIR=/tmp/t; git clone -q file:///src /tmp/w; "
-    "cd /tmp/w/tools/tests; w=$(python3 ../lib/cpu_budget.py --legs 1); "
+    "cd /tmp/w/tools/tests; w=${LEG_WORKERS:-$(python3 ../lib/cpu_budget.py --legs 1)}; "
     'echo "[cpu_budget] linux-leg workers=$w"; '
     """printf '%s\\n' "$@" | xargs -P "$w" -I{} sh -c """
     """'python3 -m unittest {} >/tmp/leg/{}.log 2>&1 || touch /tmp/leg/{}.red'; red=; """
@@ -83,6 +85,7 @@ class LegResult:
     capped: bool = False
     tail: str = ""
     mode: str = DEFAULT_MODE
+    retried: int = 0  # 第一次紅、重跑的檔數（0＝沒重跑）
     name: str = "linux"  # 末行鍵前綴；engine_bridge 腿共用本結局型別（WP-PD-3）
 
     @property
@@ -106,11 +109,13 @@ class LegResult:
             out[f"{p}_files"] = self.files
         if self.capped:
             out[f"{p}_capped"] = 1
+        if self.retried:
+            out[f"{p}_retried"] = self.retried
         return out
 
 
 def resolve_mode(env: Mapping[str, str], *, force: bool = False) -> str:
-    """環境 → 模式；未知值＝預設 observe。`force`（`--linux-affected`）把 off 升為 observe。"""
+    """環境 → 模式；未知值＝預設 gate。`force`（`--linux-affected`）把 off 升回預設。"""
     raw = (env.get(MODE_ENV) or "").strip().lower()
     mode = raw if raw in MODES else DEFAULT_MODE
     return DEFAULT_MODE if force and mode == "off" else mode
@@ -214,13 +219,16 @@ def changed_files(clone: Path, base: str, tip: str, runner: Runner | None = None
     return [p for p in proc.stdout.split("\0") if p] if proc.returncode == 0 else []
 
 
-def container_argv(tag: str, clone: Path, files: Sequence[str], name: str) -> list[str]:
+def container_argv(
+    tag: str, clone: Path, files: Sequence[str], name: str, workers: int | None = None
+) -> list[str]:
     """`docker run` 的 argv：用完即棄、無網路、來源唯讀、tmpfs 暫存、不掛 `.venv`、非 root。
 
     `--init`：讓 tini 當 PID 1（與 engine_bridge 腿同）。沒有它時 `exec python3` 自己是 PID 1：
     ①孤兒孫行程被收養給不收屍的 python，砍樹後仍以殭屍態「活著」（test_openitems_run_died）；
     ②測試以 `os.getpid()==1` 對撞 `holder.live_other(sid, 1)` 的哨兵值（test_sessionctl_watch）。"""
     mods = [PurePosixPath(f).stem for f in files]
+    pin = [] if workers is None else ["-e", f"LEG_WORKERS={workers}"]
     return [
         "docker", "run", "--rm", "--init", "--name", name,
         "--network", "none",
@@ -229,7 +237,7 @@ def container_argv(tag: str, clone: Path, files: Sequence[str], name: str) -> li
         "--tmpfs", "/tmp:exec,mode=1777,size=4g",
         "-e", "TMPDIR=/tmp", "-e", "HOME=/tmp/home", "-e", "AUTOSDD_TEST_TMP_ROOT=/tmp/t",
         "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "PYTHONUTF8=1",
-        tag, "sh", "-c", _SCRIPT, "sh", *mods,
+        *pin, tag, "sh", "-c", _SCRIPT, "sh", *mods,
     ]  # fmt: skip
 
 
@@ -323,12 +331,14 @@ def run_leg(
         res.reason = "docker_absent"
         return res
     name = f"autosdd-linuxleg-{uuid.uuid4().hex[:8]}"
-    box: dict[str, subprocess.CompletedProcess | str] = {}
+    box: dict[str, tuple] = {}
 
-    def body() -> int:
+    def once(
+        picked: Sequence[str], workers: int | None, suffix: str
+    ) -> subprocess.CompletedProcess | str:
         try:
-            box["proc"] = runner(
-                container_argv(res.img, Path(clone), files, name),
+            return runner(
+                container_argv(res.img, Path(clone), picked, name + suffix, workers),
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -337,19 +347,28 @@ def run_leg(
                 creationflags=_NOWIN,
             )
         except subprocess.TimeoutExpired:
-            _docker(runner, "rm", "-f", name, timeout=60)
-            box["timeout"] = f"容器逾時（{TIMEOUT_SECONDS}s）已移除"
+            _docker(runner, "rm", "-f", name + suffix, timeout=60)
+            return f"容器逾時（{TIMEOUT_SECONDS}s）已移除"
+
+    def body() -> int:
+        box["run"] = linuxretry.run_twice(files, once)
         return 0
 
     (guard or _default_guard)(body)
-    if "timeout" in box:
-        res.value, res.tail = "red", str(box["timeout"])
-        return res
-    proc = box.get("proc")
-    if not isinstance(proc, subprocess.CompletedProcess):  # 鎖逾時：body 沒跑，不得當成綠
+    if "run" not in box:  # 鎖逾時：body 沒跑，不得當成綠
         res.value, res.tail = "red", "suite_lock 逾時未取得，Linux 腿沒有執行"
         return res
-    return _classify_run(proc.returncode, (proc.stdout or "") + (proc.stderr or ""), res)
+    last, res.retried, first = box["run"]
+    if isinstance(last, str):
+        res.value, res.tail = "red", last
+    else:
+        _classify_run(last.returncode, linuxretry.output_of(last), res)
+        if res.retried and res.value == "skip":  # 重跑沒跑到測試＝沒有推翻第一次的紅
+            res.value, res.reason = "red", ""
+    if res.retried and res.value == "red":
+        head = "\n".join(first.splitlines()[-40:])
+        res.tail = f"== 第一次\n{head}\n== 重跑\n{res.tail}"
+    return res
 
 
 def build_image(

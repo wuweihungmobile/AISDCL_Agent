@@ -510,7 +510,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 
 - 受影響檔：clone 內 `git diff --name-only <origin>..<候選>` ∩ `tools/tests/test_*.py`，加上「改動的 `tools/lib`／`tools/*.py` 被哪些測試檔 import」的靜態反查（AST，一層；SD 定上限）。0 支 ⇒ `skip reason=no_affected`。
 - 執行：`docker run --rm --network none -v <clone>:/w:ro` 固定映像，容器內暫存寫 `/tmp`（暫存根 `TMPDIR`／`AUTOSDD_TEST_TMP_ROOT` 走符號連結，重現 macOS `/var`），不掛 `.venv`（刻意：重現乾淨 runner 無 `.venv` 的 env-missing 類）；worker 數取 `cpu_budget`；於持有 `suite_lock` 期間、Windows 全套之後串行。
-- 模式：`observe`（預設）→ `gate`。升級判準：普查連續 ≥10 次 merge 中，`linux=red` 皆在其後 CI 對應 workflow 紅（precision=1），且 `linux=ok` 而 CI Linux 紅的漏抓率 ≤20%；達標由主控依普查輸出改參數（代決，WHY 入帳）。
+- 模式：預設 `gate`（紅擋 ff）；`AUTOSDD_LINUX_LEG_MODE=observe|off` 可改。**紅了先重跑一次、兩次都紅才算紅**：點得出紅檔就只重跑紅檔且一次一支，點不出（容器逾時、起不來）就整組重跑；末行 `linux_retried=<檔數>` 表示重跑過。改成 `gate` 的理由（掌舵者「CI 不能見紅」）：observe 的紅只記錄，推上去才由 GitHub 紅出來。歷次合入中「容器紅而 GitHub 綠」的兩次都不是偶發：`66d8fc90` 是 PATH 判準漏掉容器內的連結 `.venv`（確定性，`b86336f2` 修掉）、`d0a6ce76` 是整個容器 900 秒逾時（取樹方式與序列執行，`d8c2456f` 修掉）。重跑只濾得掉負載造成的紅，確定性的環境差異兩次都紅、照擋，那時要修測試或容器，不是改回 `observe`。鎖逾時照舊記紅、映像建不起來照舊 skip。原升級判準（連續 ≥10 次 merge 的 precision／漏抓率普查）不再作為前提。
 - **抓不到（明列）**：macOS 專屬（BSD／GNU 工具差、`/private/var` 符號連結、APFS 大小寫、launchd）、GitHub Windows runner 映像漂移（py launcher 版本消失、8.3 短名）、需要真憑證或真 gh 的測試、全集級判準（MIN_TESTS／skip 天花板／分片彙總）。這些只由 CI-05 綠才結案兜底。
 
 ### 21.7 模組落點（依 `docs/02_architecture/Root_Layout_and_Module_Placement.md` §2；全部是既有列補檔名，**不新增模組列**）
@@ -592,8 +592,8 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 | E-3 | §21.1 OIR 參數 | `ci_poll_minutes` 建議 30 | 定案 20（量測依據見 TCS §9.0(d)） |
 | E-4 | §21.1 Linux 腿映像落點 | 「既有 Dockerfile 擴充或新目錄，SD 定」 | `tools/act/Dockerfile.linuxleg`（同目錄第二檔）；SSOT §2 `tools/act/` 列說明已補「／Linux 腿容器」與 WHY |
 | E-5 | §21.6 「於持有 `suite_lock` 期間、Windows 全套之後串行」 | 同一把 `suite_lock` 包住全套與腿 | 全套在 pre-push 子行程內**自取** `suite_lock`（`childenv` 白名單刻意不轉送「已持有」旗標，否則子行程會繞過全機互斥）；merge 外層全程持 repo 鎖 `autopilot.lock`，全套結束後 Linux 腿在 `suite_lock.guard` 內執行。可觀察語意不變：全機同時只一套重測試、腿恆在全套之後（WP-LNX U-1；外層先持 `suite_lock` 會讓全套自鎖） |
-| E-6 | §21.6 | 未規定腿取鎖逾時 | 腿取 `suite_lock` 逾時（腿本體沒跑）記 `linux=red` 並在尾段寫明逾時，**不**記 skip、不擴 REASONS 封閉集——WHY：skip 會被普查當成「此候選無 Linux 問題」，偽綠；observe 模式下 red 不擋 ff（WP-LNX U-2） |
-| E-7 | §21.6〈抓不到〉 | — | 補列：容器基底 python 為 3.12（CI root-infra 為 3.11）、容器內無 `pwsh`／`gh`；需要它們的測試在 Linux 腿上的紅不代表 CI 紅——這是預設 `observe`、升級 `gate` 需普查 precision=1 的理由之一（WP-LNX U-4；Dockerfile 檔頭同載）。任一容器腿（linux／engine_bridge／backend）判紅時（observe 與 gate 皆然），完整尾段落 `<state>/failure-evidence-<stamp>/<腿名>_leg_tail_<stamp>.log`，`MERGE_VERDICT=` 末行與 merge.jsonl 末筆帶 `<腿名>_tail=<路徑>` 指向它；ok／skip 不產檔（`failure_evidence.preserve_leg_tails`；OI-20261216-010：6a4de928 合入時 `linux=red` 查不到明細） |
+| E-6 | §21.6 | 未規定腿取鎖逾時 | 腿取 `suite_lock` 逾時（腿本體沒跑）記 `linux=red` 並在尾段寫明逾時，**不**記 skip、不擴 REASONS 封閉集——WHY：skip 會被普查當成「此候選無 Linux 問題」，偽綠；observe 模式下 red 不擋 ff、預設 `gate` 下擋（WP-LNX U-2） |
+| E-7 | §21.6〈抓不到〉 | — | 補列：容器基底 python 為 3.12（CI root-infra 為 3.11）、容器內無 `pwsh`／`gh`；需要它們的測試在 Linux 腿上的紅不代表 CI 紅——容器綠紅與 CI 不一致時要對照這些差異（WP-LNX U-4；Dockerfile 檔頭同載）。任一容器腿（linux／engine_bridge／backend）判紅時（observe 與 gate 皆然），完整尾段落 `<state>/failure-evidence-<stamp>/<腿名>_leg_tail_<stamp>.log`，`MERGE_VERDICT=` 末行與 merge.jsonl 末筆帶 `<腿名>_tail=<路徑>` 指向它；ok／skip 不產檔（`failure_evidence.preserve_leg_tails`；OI-20261216-010：6a4de928 合入時 `linux=red` 查不到明細） |
 | E-8 | §21.1 `autopilot merge` Linux 腿 | — | `python tools/autopilot.py linux-image build` 與 merge 一樣作用在**主線工作樹**（`carrier.main_root`），從 linked worktree 執行亦然；映像只能在 Dockerfile 合入主線後建（WP-LNX U-3）。函式 API `merge.merge(..., linux_leg=None)` 預設不跑腿，只有 CLI 恆傳入——WHY：既有呼叫者與測試不因新增功能多起 docker |
 | E-9 | §21.2 `autopilot push` | 未規定 rc；無分支旗標 | `push --branch <b>`（預設 main）同時決定推送目標 ref 與 OIR 項的 `branch`；rc＝`outcome.push_exit_code`：`ok`／`nothing`／**已交接的** `ci_pending`（末行 `oi=<id>` 且無 `oi_error=`）⇒ 0，其餘（含立案失敗的 `ci_pending oi=none`）⇒ 1。WHY：`ci_pending` 是「推送完成、CI 終態已交 OIR 驅動器」，回 1 會讓無人窗口把交棒成功當失敗去修；立案失敗則沒人追蹤該 SHA，必須大聲失敗。判決仍以末行為準 |
 | E-10 | §21.2 pre-push advisory | — | advisory 段讀 `AUTOSDD_CI_ADVISORY_BRANCH`（預設 main）與 `AUTOSDD_ADVISORY_OI_ROOT`（預設主樹）——只供 E2E-CI-8 載具把查詢與立案導到一次性分支與沙盒帳；`tools/tests/test_root_infra_parity.py` 以 `_PRE_PUSH_ADVISORY_ONLY` 登記 advisory 對 `tools/ci_wait.py` 的消費（自證測試在同檔） |
@@ -824,7 +824,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 - `ct:linux_unittests`：既有受影響腿；`affected_tests` 改用 `cimap` 觸發集合判定「該不該跑」（`root-infra-ci` 觸發＝必跑），受影響檔演算法不變（TH-2 未證，不擴）。
 - `ct:engine_bridge`：同一 Linux 映像家族加 PG18 sidecar（`AgentConsole/docker` 既有 compose 或 CI 同版服務容器），跑 agentconsole-ci engine-bridge 的同一條 pytest 指令（`cpu_budget` workers）；`--network` 限 sidecar 私網。Windows 原生不跑（OI-20261210-021 假紅）。
 - **映像缺席不得靜默**：merge 先 `image inspect`，缺席即在 merge 內**自動建置**（`build_image`，建置階段允許網路，執行階段仍 `--network none`／私網）；建置失敗 ⇒ 該執行者記 `skip reason=no_image` **且**列入 `UNCOVERED`。`MERGE_VERDICT=` 新增 `uncovered=<n>` 與 `uncovered_units=`；`linux=skip` 而 `cimap` 判定 Linux 單位被觸發 ⇒ 落痕跡 `merge_uncovered` 並由 `ciwait_red_census` 計數（「本機未覆蓋而 CI 紅」＝M-PD2）。
-- 模式沿用 §21.6 `observe → gate`；升級判準不變，量測改吃 M-PD1／M-PD2。
+- 模式沿用 §21.6（linux 腿已預設 `gate`）；量測吃 M-PD1／M-PD2。
 
 **D-4 AgentConsole backend。** 30 天兩筆真紅（45193226601、42820053546）＝有暴露證據，必須有執行者或明列原因。`ct:agentconsole_backend`：`gradle:jdk21` 系映像、掛宿主 docker socket 讓 Testcontainers 可用，只在 `AgentConsole/backend/**` 觸發時跑。SD 若實測不可行（Docker Desktop socket 權限／牆鐘 > 15 分），改 `none:no_local_toolchain` 並在 SD 報告附實測輸出——這是唯一允許 SD 改執行者種類的格，WHY＝可行性只有實跑能答。
 

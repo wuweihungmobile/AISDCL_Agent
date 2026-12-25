@@ -463,7 +463,7 @@
 | 無人窗口前景等待預算 B | `min(40, X)` 分鐘，X＝環境 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` 存在且 >0 ⇒ `ceiling_min − 10`；存在且為 0（無限）⇒ 40；**不存在（harness 預設 10 分鐘）⇒ 7**。互動窗口 B＝40（既有預設不變） | 現查 `tools/lib/unattended_authz.py`：`RESUME_BG_WAIT_CEILING_SECONDS=4*3600`（spawn 注入，故 resume 窗口 X＝230 ⇒ B＝40）；未注入時 harness 預設 10 分鐘，前景工具 timeout 上限亦 10 分，故取 7。函式 `cifail.foreground_budget_min(unattended, env)`；`--timeout-min` 必須 < 工具 timeout |
 | Linux 腿 Dockerfile 落點 | **`tools/act/Dockerfile.linuxleg`**（同目錄第二檔） | SSOT §2 既有列 `tools/act/`＝「本機 act 載具」，Linux 腿是同類「本機容器載具」，不新增目錄列；CLOSE 時把該列說明補「／Linux 腿容器」並寫 WHY。`FROM` 與既有 `tools/act/Dockerfile` 同基底 `catthehacker/ubuntu:act-latest`（GitHub ubuntu runner 的近似映像，已本機拉過 ⇒ merge 期間零網路）；build 為顯式動作 `python tools/autopilot.py linux-image build`，merge 不 build、不 pull；映像標籤＝`autosdd-linuxleg:<Dockerfile 內容 sha12>`，缺該標籤 ⇒ `linux=skip reason=no_image` |
 | 任務書路徑放哪 | OIR `open` 事件新增選填鍵 **`brief`** | 既有 `source` 受白名單前綴限制（`~/.autosdd/autopilot/` 不在內），見 U-2；`unknown keys` 現行不被拒，新鍵走 `OL` 的形狀測試 |
-| Linux 腿模式 | `AUTOSDD_LINUX_LEG_MODE=observe\|gate\|off`，預設 `observe` | 升級判準＝APD §21.6（連續 ≥10 次 merge、precision=1、漏抓率 ≤20%），由主控依普查改預設並入帳 |
+| Linux 腿模式 | `AUTOSDD_LINUX_LEG_MODE=observe\|gate\|off`，預設 `gate` | 紅了重跑一次、兩次都紅才算紅（APD §21.6）；末行 `linux_retried=<檔數>` |
 | 受影響檔上限 | 60 檔（超過取排序後前 60、末行 `linux_capped=1`）；容器牆鐘 900 秒；每檔一個行程平行跑，worker 數取 `cpu_budget`（2026-12-24：單行程序列跑 60 檔在忙機上撞牆鐘） | 全集 15 分鐘級；受影響腿必須明顯短於全套 |
 
 ### 9.1 AC → AT
@@ -500,7 +500,7 @@
 | AC-CI-05e | `sweep-ci` 對綠項關、紅／pending 項不動；末行格式；`--sha` 過濾 | `OG::SweepCiTest` |
 | AC-CI-06a | 受影響檔算法（純函式，樹用 tmp）：變更測試檔直接入列；變更 `tools/lib/x.py` ⇒ import 它的測試檔（一層 AST，含 `import x`／`from x import`／`from lib.x import`）；變更 `tools/y.py` 同；0 支 ⇒ `skip reason=no_affected`；>60 ⇒ 前 60＋`linux_capped=1` | `MG::LinuxLegTest::test_affected_algorithm` |
 | AC-CI-06b | `linux=` 值集合 `{ok,red,skip}`；skip 的 `linux_reason` ∈ `{docker_absent,no_image,no_affected,no_tests,mode_off,non_linux_capable}`；docker 缺席、標籤缺席、容器內收集 0 支 ⇒ 皆 skip，**絕不印 ok** | `MG::LinuxLegTest::test_skip_reasons_never_ok` |
-| AC-CI-06c | 模式：`observe` 時 `linux=red` 不改 ff 判決（仍 ff、`MERGE_VERDICT=ok linux=red`）；`gate` 時 red 擋 ff；`off` 不啟動容器 | `MG::LinuxLegTest::test_modes` |
+| AC-CI-06c | 模式：`observe` 時 `linux=red` 不改 ff 判決（仍 ff、`MERGE_VERDICT=ok linux=red`）；`gate`（預設）時 red 擋 ff；`off` 不啟動容器；紅檔單獨重跑一次，兩次紅才 red | `MG::LinuxLegTest::test_modes`、`::test_red_files_are_rerun_alone_and_only_twice_red_blocks` |
 | AC-CI-06d | 容器指令形狀（注入 runner 擷取 argv）：含 `--rm`、`--network none`、`:ro` 掛載、`TMPDIR=/tmp`、不含 `.venv` 掛載；映像標籤含 Dockerfile sha12 並寫入 verdict `linux_img=` | `MG::LinuxLegTest::test_container_argv_shape` |
 | AC-CI-06e | 序列：Linux 腿在 Windows 全套之後、同一把 `suite_lock` 持有期間內（呼叫序列斷言：lock 取得 < 全套 < linux 腿 < lock 釋放）；merge 期間不呼叫 `docker pull`／`docker build` | `MG::LinuxLegTest::test_runs_under_suite_lock_after_suite` |
 | AC-CI-07a | 驅動器對 ci 項 rc2／rc3／rc1：寫 `attempt result=pending`，`attempts`／`deferrals` 計數不增（跑 10 跳仍不因 `max_attempts` 升級）；下一跳排程＝`ci_poll_minutes` | `OD::CiPendingNotCountedTest::test_pending_not_counted_and_rescheduled` |

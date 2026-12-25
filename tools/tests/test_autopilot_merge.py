@@ -1398,6 +1398,23 @@ class FakeDocker:
         return [c[1] for c in self.calls if c[0] == "docker"]
 
 
+class _SequenceDocker(FakeDocker):
+    """`docker run` 依序回傳給定結局（例外就拋出）。"""
+
+    def __init__(self, outcomes: list) -> None:
+        super().__init__()
+        self.outcomes = list(outcomes)
+
+    def __call__(self, argv, **kw):
+        if argv[:2] != ["docker", "run"]:
+            return super().__call__(argv, **kw)
+        self.calls.append(list(argv))
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
 def _leg_tree(tc: unittest.TestCase) -> Path:
     """拋棄式「clone」：Dockerfile＋被測試 import 的模組＋測試檔（Linux 腿只讀它）。"""
     root = Path(tempfile.mkdtemp(prefix="ap_leg_"))
@@ -1509,6 +1526,33 @@ class LinuxLegTest(unittest.TestCase):
         self.assertEqual(res.value, "red")
         self.assertIn("rm", slow.docker_subcommands())
 
+    def test_red_files_are_rerun_alone_and_only_twice_red_blocks(self) -> None:
+        """紅檔單獨重跑一次（LEG_WORKERS=1）：第二次綠放行並記 `linux_retried`，兩次紅才算紅。"""
+        red = _cp(1, "Ran 2 tests in 1s\nlinuxleg 紅檔： test_x\n")
+        green = _cp(0, "Ran 2 tests in 1s\n")
+        for second, value in ((green, "ok"), (red, "red"), (_cp(0, "no summary"), "red")):
+            fake = _SequenceDocker([red, second])
+            res, _ = _leg(self, fake)
+            self.assertEqual((res.value, res.fields()["linux_retried"]), (value, 1), second)
+            self.assertEqual(res.blocks, value == "red", "預設 gate")
+            runs = [c for c in fake.calls if c[:2] == ["docker", "run"]]
+            self.assertEqual(len(runs), 2, "只重跑一次")
+            self.assertEqual(runs[1][-1], "test_x")
+            self.assertIn("LEG_WORKERS=1", runs[1])
+            self.assertNotIn("LEG_WORKERS=1", runs[0])
+        res, _ = _leg(self, _SequenceDocker([green]))
+        self.assertNotIn("linux_retried", res.fields())
+
+    def test_rerun_without_named_red_files_reruns_everything(self) -> None:
+        """容器逾時或紅了卻沒列檔名 ⇒ 整組重跑一次（平行度照舊）。"""
+        for first in (subprocess.TimeoutExpired("docker", 1), _cp(125, "daemon error")):
+            fake = _SequenceDocker([first, _cp(0, "Ran 2 tests in 1s\n")])
+            res, _ = _leg(self, fake)
+            self.assertEqual((res.value, res.retried), ("ok", 1), first)
+            runs = [c for c in fake.calls if c[:2] == ["docker", "run"]]
+            self.assertEqual(runs[1][-1], "test_x")
+            self.assertNotIn("LEG_WORKERS=1", runs[1])
+
     def test_modes(self) -> None:
         """AC-CI-06c／MU-CI-25：observe 紅不擋 ff；gate 紅擋 ff 且主樹不動；off 不啟動容器。"""
         for mode, verdict, moved in (("observe", "ok", True), ("gate", "red", False)):
@@ -1529,12 +1573,13 @@ class LinuxLegTest(unittest.TestCase):
         res, _ = _leg(self, fake, mode="off")
         self.assertEqual((res.value, res.reason), ("skip", "mode_off"))
         self.assertEqual(fake.calls, [], "off 不得起任何子行程")
-        self.assertEqual(linuxleg.resolve_mode({}), "observe", "預設 observe")
+        self.assertEqual(linuxleg.resolve_mode({}), "gate", "預設 gate")
+        self.assertEqual(linuxleg.resolve_mode({linuxleg.MODE_ENV: "observe"}), "observe")
         self.assertEqual(linuxleg.resolve_mode({linuxleg.MODE_ENV: "GATE"}), "gate")
-        self.assertEqual(linuxleg.resolve_mode({linuxleg.MODE_ENV: "bogus"}), "observe")
+        self.assertEqual(linuxleg.resolve_mode({linuxleg.MODE_ENV: "bogus"}), "gate")
         off = {linuxleg.MODE_ENV: "off"}
         self.assertEqual(linuxleg.resolve_mode(off), "off")
-        self.assertEqual(linuxleg.resolve_mode(off, force=True), "observe", "--linux-affected")
+        self.assertEqual(linuxleg.resolve_mode(off, force=True), "gate", "--linux-affected")
 
     def test_container_argv_shape(self) -> None:
         """AC-CI-06d／MU-CI-26：--rm／無網路／唯讀掛載／TMPDIR=/tmp／不掛 .venv／非 root。"""
@@ -1624,7 +1669,7 @@ class LinuxLegTest(unittest.TestCase):
         self.assertEqual(linuxleg.build_image(root, have), ("no_dockerfile", ""))
 
     def test_cli_wires_flag_and_subcommand(self) -> None:
-        """`--linux-affected` 把 off 升為 observe 並交給 merge；`linux-image build` 回 rc。"""
+        """`--linux-affected` 把 off 升為 gate 並交給 merge；`linux-image build` 回 rc。"""
         import importlib.util  # `autopilot` 名稱在 sys.path 上也是 tools/lib 套件：以路徑載入
 
         cli = _REPO / "tools" / "autopilot.py"
@@ -1637,7 +1682,7 @@ class LinuxLegTest(unittest.TestCase):
             seen.update(kw)
             return mg.MergeResult("ok", "MERGE_VERDICT=ok")
 
-        for flag, env_mode, want in ((False, "off", "off"), (True, "off", "observe")):
+        for flag, env_mode, want in ((False, "off", "off"), (True, "off", "gate")):
             with (
                 mock.patch.dict(os.environ, {linuxleg.MODE_ENV: env_mode}),
                 mock.patch.object(autopilot._merge, "merge", fake_merge),
