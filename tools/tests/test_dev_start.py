@@ -1049,6 +1049,48 @@ class TestCheckNightlyFlag(DevStartTestCase):
         sync.assert_not_called()
 
 
+class TestRenameWaitsOutBriefLocks(unittest.TestCase):
+    """`tools/lib/platform_utils.py` 的 `rename_waiting_out_locks`：Windows 剛執行過或正被掃描的檔
+    會讓資料夾改名短暫被拒，等它放手；等不到、或不是這種鎖，照原樣拋出。"""
+
+    def _rename(self, denied: int, code: int | None = 5):
+        class Denied(PermissionError):
+            winerror = code
+
+        clock, tried = [0.0], []
+
+        def rename(_self, _dst):
+            tried.append(1)
+            if len(tried) <= denied:
+                raise Denied(13, "存取被拒")
+
+        def sleep(sec):
+            clock[0] += sec
+        utils = dev_start.platform_utils
+        with mock.patch.object(Path, "rename", rename), \
+                mock.patch.object(utils.time, "sleep", sleep), \
+                mock.patch.object(utils.time, "monotonic", lambda: clock[0]):
+            try:
+                utils.rename_waiting_out_locks(Path("a"), Path("b"))
+            except PermissionError:
+                return "raised", len(tried), clock[0]
+        return "ok", len(tried), clock[0]
+
+    def test_a_brief_lock_is_waited_out(self):
+        for code in (5, 32):
+            self.assertEqual(self._rename(3, code)[:2], ("ok", 4))
+
+    def test_a_lasting_lock_still_raises_and_the_wait_is_bounded(self):
+        outcome, tried, waited = self._rename(10**6)
+        self.assertEqual(outcome, "raised")
+        self.assertGreater(tried, 10)
+        self.assertLessEqual(waited, 6)
+
+    def test_other_denials_are_not_retried(self):
+        """POSIX 的權限不足沒有 winerror：等再久也不會好。"""
+        self.assertEqual(self._rename(1, None)[:2], ("raised", 1))
+
+
 class TestCacheRestoreTrustRestoredBranch(DevStartTestCase):
     """QA 複審覆蓋缺口立案（round 2／b2a9cf2 核心防線，原文＝Guard_Repin 證據檔 §D-4）。
     透過 _ensure_venv_shape() 驗證端到端行為（含實際 rename 是否發生），而非只測

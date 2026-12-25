@@ -825,7 +825,7 @@ def _ensure_venv_shape(now: str) -> str:
                         # 讓「不可逆」的宣稱名副其實（非阻塞覆蓋，事後仍可自行檢視/刪除）
                         ts = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
                         backup = ROOT / f".venv-cache-{other}.bak-{ts}"
-                        cache_other.rename(backup)
+                        platform_utils.rename_waiting_out_locks(cache_other, backup)
                         _warn(f"{cache_other.name}/ 已有內容 — 換手保留前已改名為 {backup.name}/"
                               f"（未覆蓋；確認不需要可自行刪除該備份目錄）")
                     else:
@@ -836,7 +836,7 @@ def _ensure_venv_shape(now: str) -> str:
                 cache_other_ready = False
             if cache_other_ready:
                 try:
-                    venv.rename(cache_other)
+                    platform_utils.rename_waiting_out_locks(venv, cache_other)
                     print(f"    偵測到另一平台形狀的 .venv → 換手保留為 {cache_other.name}/")
                 except OSError as e:
                     _warn(f".venv 換手失敗（改名為 {cache_other.name}/ 時發生 {e}）"
@@ -861,7 +861,7 @@ def _ensure_venv_shape(now: str) -> str:
             trustworthy, reason = _cache_restore_trust(cache_mine, flavor, now)
             if trustworthy:
                 try:
-                    cache_mine.rename(venv)
+                    platform_utils.rename_waiting_out_locks(cache_mine, venv)
                     print(f"    自 {cache_mine.name}/ 秒級換回本平台 .venv")
                     return "restored"
                 except OSError as e:

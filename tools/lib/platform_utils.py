@@ -19,6 +19,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 
@@ -39,6 +40,29 @@ def is_macos() -> bool:
 
 def is_posix() -> bool:
     return sys.platform != "win32"
+
+
+#: 目錄改名被短暫鎖住時最多等多久、多久試一次。
+_RENAME_WAIT_S, _RENAME_STEP_S = 5.0, 0.05
+
+
+def rename_waiting_out_locks(src: Path, dst: Path) -> None:
+    """`src.rename(dst)`，容忍 Windows 短暫鎖住樹內的檔：剛執行過的程式、防毒即時掃描都會握著檔案
+    毫秒到數秒，這時改名回 WinError 5／32。有界等它放手，等不到照原樣拋出；POSIX 沒有這種鎖，
+    第一次就定案。
+
+    WHY：`dev_start` 換回快取前要先執行一次裡面的直譯器，緊接著就改名整個資料夾——機器忙時約 1%
+    被拒，於是白白重建虛擬環境（2026-12-26 合入快檢因此紅；壓力重現 15／1260，全是 WinError 5）。
+    同族先例：DEF-200-229（checkpoint 的 `os.replace`）。"""
+    deadline = time.monotonic() + _RENAME_WAIT_S
+    while True:
+        try:
+            src.rename(dst)
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32) or time.monotonic() >= deadline:
+                raise
+            time.sleep(_RENAME_STEP_S)
 
 
 def os_label() -> str:

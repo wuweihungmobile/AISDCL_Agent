@@ -278,6 +278,7 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_ciwait_proof.py 493→517
 - test_ciwait_takeover.py 490→528
 - test_ciwait_tick.py 810→866
+- test_dev_start.py 6802→6844
 - test_gha_action_versions.py 731→733
 - test_platform_utils_dedup.py 1168→1177
 - test_realverify_lib.py 1207→1296
@@ -291,4 +292,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_subprocess_encoding_hygiene.py 1521→1524
 - test_waste_census_metrics.py 686→699
 
-逐檔差合計 +3846；淨額 225703→229549，全額歸主軌，名冊 R214 列 97191→101037。
+逐檔差合計 +3888；淨額 225703→229591，全額歸主軌，名冊 R214 列 97191→101079。
