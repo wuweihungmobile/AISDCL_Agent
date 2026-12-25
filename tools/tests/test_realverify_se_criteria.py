@@ -381,6 +381,17 @@ class StopRunnerIdentityTest(unittest.TestCase):
             lib.stop_runner(runner)
         kill.assert_called_once_with(proc.pid)
         self.assertIsNotNone(proc.poll())
+    def test_se01_kills_the_owner_only_while_it_is_still_our_child(self) -> None:
+        """RV-SE01 (a) 隔著建十一個變體才殺主人：子 runner 早已結束時那個 pid 可能換了主人。"""
+        self.assertFalse(hasattr(replay, "kill_pid"), "案例不得自己憑裸 pid 下手")
+        for running, expected in ((None, 1), (0, 0)):
+            with self.subTest(poll=running), mock.patch.object(lib, "kill_pid") as kill, \
+                    mock.patch.object(lib, "pid_alive", return_value=True):
+                proc = mock.Mock(**{"poll.return_value": running})
+                runner = lib.Runner(proc, _FAKE, _FAKE / "no-ready", _FAKE / "no-out",
+                                    info={"pid": 4321})
+                replay.kill_owner(runner)
+                self.assertEqual(kill.call_count, expected)
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,7 +31,7 @@ from .sideeffect_lib import (
     fire_now,
     flip_task_arg,
     iso_at,
-    kill_pid,
+    kill_owner,
     kills_runners,
     marker_of,
     names,
@@ -124,7 +124,7 @@ def _arm_variants(ctx: CaseContext, at: datetime, resume_ctx: int) -> dict:
     # (a) 主人行程：子 runner 建沙盒＋park，之後由本案例殺它
     runner = spawn_runner(ctx, "RV-SE-OWNER", {"mode": "resume_ok", "sleep": 60, "ctx_tokens": resume_ctx,
                                                "at_iso": at.isoformat(), "env": _AUTO})
-    v["a"] = wait_ready(ctx, runner)
+    v["a"], v["a_runner"] = wait_ready(ctx, runner), runner
     # (e1) RESUME 正控（含 grant(120)→存 +30 的驗證與 EndBoundary＝allow_until）
     sb, exe = new_box(ctx, mode="resume_ok", sleep=60)
     t_grant = now()
@@ -186,7 +186,7 @@ def rv_se01(ctx: CaseContext) -> None:
     ctx.check(at > now() + timedelta(seconds=45), f"建置太慢，距到點只剩 {(at - now()).total_seconds():.0f}s")
     ctx.evidence(f"十二變體全部建好（到點 {at.isoformat()}，剩 {(at - now()).total_seconds():.0f}s）；{v['e1_xml']}")
     # (a) 殺主人（不帶 /T）：身分檔 owner_pid 已死、租約未過期
-    kill_pid(int(v["a"]["pid"]))
+    kill_owner(v["a_runner"])
     for _ in range(20):
         if not pid_alive(int(v["a"]["pid"])):
             break
