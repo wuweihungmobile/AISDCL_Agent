@@ -26,9 +26,6 @@ from .model import ReadError
 
 PROVEN, UNPROVEN, GONE, SKIPPED = "proven", "unproven", "gone", "skipped"
 _REPO = "repos/{owner}/{repo}"
-#: 測試名裡的路徑相對於哪個目錄（pytest 的 cwd）；unittest 名只在 `tools/tests`。
-_PREFIXES = ("", "AutoClaude/", "AISDLC_SDD/", "AgentConsole/engine-bridge/")
-_UNITTEST_DIR = "tools/tests/"
 #: 紅掉的 job（含同組分片）與同一支 run 的其他 job，各至多讀幾支 log；看不到的測試至多查幾支原始碼。
 MAX_LOGS, MAX_SOURCES = 12, 3
 _FINE = frozenset({"success", "skipped", "neutral"})
