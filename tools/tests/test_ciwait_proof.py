@@ -388,6 +388,9 @@ class TestRootedNeedsTheTest(unittest.TestCase):
         self.assertEqual(rc, 0, line)
         _hub, (rc, line) = self.say("c" * 40 + " run=1")
         self.assertIn("run 1 不是", line)
+        _hub, (rc, line) = self.say("c" * 40 + " run=50,1", green_log=NAMED_LOG)
+        self.assertEqual(rc, 1, "串多支時有一支不合格就整個拒收，不默默略過")
+        self.assertIn("run 50,1 不是", line)
         swap = "c" * 40 + " test=test_y.T.test_new"
         self.assertIn("不在修復提交", self.say(swap, touched=("notes.txt",))[1][1])
         _hub, (rc, line) = self.say(swap, touched=(TESTS + "test_y.py",),

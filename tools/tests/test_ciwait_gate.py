@@ -22,6 +22,7 @@ import ci_wait  # noqa: E402
 from lib.ciwait import candidate, gate, ghio, localfacts, population  # noqa: E402
 from lib.ciwait.model import (  # noqa: E402
     HIDDEN,
+    ONLY_ROOTED,
     Evidence,
     Excuse,
     FixProof,
@@ -466,6 +467,7 @@ class TestTrialRed(unittest.TestCase):
             ("main 分支的紅", [red(1)], {}),
             ("功能分支的紅", [red(1, branch="feature/x", attempt=1)], {}),
             ("紅提交已在 main", [red(1, **TRIAL)], {"compare": "ahead"}),
+            ("紅提交就是 main 頂端", [red(1, **TRIAL)], {"compare": "identical"}),
             ("比不出來", [red(1, **TRIAL)], {"compare": ""}),
             ("看板記著在 main", [red(1, on_main=True, **TRIAL)], {}),
             ("PR 觸發", [red(1, event="pull_request", **TRIAL)], {}),
@@ -569,6 +571,76 @@ class TestTrialRed(unittest.TestCase):
         self.assertNotIn("CI-Fix: #4", text, "一趟合入之內不會過寬限的不講")
         rc, said = self.ask(hub, self.commit("y\n\nCI-Fix: #3"), need_green=False)
         self.assertNotIn("會在合入期間過寬限", "\n".join(said), "已經帶了宣告")
+
+
+    def test_a_candidate_that_ran_red_cannot_borrow_the_green_below(self):
+        hub = Hub([red(1, **TRIAL)])
+        proved = self.commit("next version")
+        top = self.commit("ledger", self.BOOKS)
+        hub.tip_rows = [run_row(9, proved), run_row(10, top)]
+        hub.jobs = {9: UNIT_GREEN, 10: [{**UNIT_GREEN[0], "conclusion": "failure"}]}
+        self.assertEqual(self.ask(hub, top)[0], 1)
+
+    def test_a_closed_main_red_in_the_group_does_not_close_the_door(self):
+        hub = Hub([red(1, **TRIAL), red(2, state=State.ARCHIVED)])
+        tip = self.commit("next version")
+        self.green_on(hub, tip)
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 0, said)
+
+    def test_a_hand_started_trial_red_asks_the_preflight_to_dispatch(self):
+        hub = Hub([red(1, event="workflow_dispatch", **TRIAL)])
+        _rc, said = self.ask(hub, self.commit("next version"))
+        self.assertIn("CI_FIX_WORKFLOWS=root-infra-ci.yml@dispatch", said)
+
+    def renamed_job(self, hub, tip):
+        hub.tip_rows = [run_row(9, tip)]
+        hub.jobs = {9: [{**UNIT_GREEN[0], "name": "unit-tests"}]}
+
+    def test_once_the_candidate_ran_the_way_out_is_the_one_that_works(self):
+        hub = Hub([red(1, **TRIAL)])
+        tip = self.commit("next version")
+        self.renamed_job(hub, tip)
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 1, said)
+        text = "\n".join(said)
+        self.assertIn("CI-Fix: #2 unit => ", text)
+        self.assertNotIn("自己跑一次", text, "跑過了，再跑一次沒有用")
+
+    def test_a_declared_rename_is_not_locked_out(self):
+        hub = Hub([red(1, **TRIAL), red(2, issue=3, workflow="other-ci")])
+        tip = self.commit("x\n\nCI-Fix: #2 unit => unit-tests")
+        self.renamed_job(hub, tip)
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 0, said)
+
+    def test_a_trial_group_proven_by_the_candidate_carries_no_other_group(self):
+        hub = Hub([red(1, **TRIAL), red(2, issue=3, workflow="other-ci")])
+        tip = self.commit("x\n\nCI-Fix: #2")
+        self.green_on(hub, tip)
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 1, said)
+        self.assertIn("missing=2:", said[-1])
+
+    def test_a_red_without_a_test_name_is_not_fixed_by_documents(self):
+        hub = Hub([red(1, **TRIAL)])
+        tip = self.commit("words", "docs/a.md")
+        self.green_on(hub, tip)
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 1, said)
+        self.assertIn("只改了文件", "\n".join(said))
+        tip = self.commit("code", "src/b.py")
+        self.green_on(hub, tip)
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 0, said)
+        text = "\n".join(said)
+        self.assertIn("沒有逐支列名可比", text)
+        self.assertNotIn("逐支列名通過放行", text)
+
+    def test_a_chronic_trial_group_still_shows_how_to_close_it(self):
+        hub = Hub([replace(red(1, **TRIAL), reason=f"一再復發：{ONLY_ROOTED}")])
+        _rc, said = self.ask(hub, self.commit("next version"))
+        self.assertIn("--board-verdict 2 rooted", "\n".join(said))
 
 
 class TestVerdictDue(unittest.TestCase):
