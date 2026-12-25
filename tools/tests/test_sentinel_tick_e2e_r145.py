@@ -16,6 +16,7 @@ import unittest.mock
 from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / ".claude" / "hooks"))
@@ -28,6 +29,7 @@ import quota_policy  # noqa: E402
 import sentinel_lifecycle as SL  # noqa: E402
 
 import session_resume_planner as planner  # noqa: E402
+from lib.sessionctl import sentinel_early  # noqa: E402
 
 _MODULE_FENCES: list[dict] = []  # DEF-200-446：模組級圍籬 handle 堆疊（後進先出）
 
@@ -145,6 +147,89 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
                 (_plan, _sid, at, tick), = registers
                 self.assertEqual(tick, planner.SENTINEL_TICK)
                 self.assertAlmostEqual((at - now).total_seconds(), want_after, delta=2)
+
+    def _waiting_tick(self, sid: str, *, used_pct: float, idle: int = 4000,
+                      reset_source: str = "halt-marker", marker: bool = True):
+        """哨兵已排到 4 天後的週 reset；之後快取出現一份新讀數。回 `(rc, 註冊, resume, now)`。"""
+        now = datetime.now(UTC).astimezone()
+        reset = (now + timedelta(days=4)).isoformat(timespec="seconds")
+        transcript = self._transcript(sid, mtime=now.timestamp() - idle)
+        plan = self._write_plan(sid, transcript, f"T-{sid}")
+        text = plan.read_text(encoding="utf-8")
+        state = planner.parse_relay(text)
+        state.update(state="waiting", reset_at=reset, reset_source=reset_source,
+                     **{planner.schedule_backend.CRED_KEY_SCHTASKS: "cred-e2e-stub"})
+        plan.write_text("# D23 e2e 任務書\n\n" + planner.render_relay(state), encoding="utf-8")
+        if marker:
+            qg.write_halt_marker(sid, {
+                "sid": sid, "band": "halt", "binding": "seven_day", "account": "eaf5241f6fe2",
+                "reset_at": reset, "at": (now - timedelta(hours=1)).isoformat(),
+                "transcript": str(transcript), "resolved_source": "payload"})
+        cache = qg.quota_cache_path()
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({
+            "schema": qg.quota_schema(), "account_key": "eaf5241f6fe2",
+            "measured_at": now.isoformat(timespec="seconds"),
+            "axes": [{"kind": "seven_day", "pct": used_pct, "resets_at": reset}]}),
+            encoding="utf-8")
+        self.addCleanup(lambda: cache.unlink(missing_ok=True))
+        registers, resumes = [], []
+        mock_patch = unittest.mock.patch.object
+        with mock_patch(planner, "_register_and_record", lambda p, s, at, tick: (
+                registers.append(at), (0, "cred-e2e-stub"))[1]), \
+                mock_patch(planner, "_resume_tick", lambda a: resumes.append(a) or 7):
+            rc = planner._sentinel_tick(self._args(plan, f"T-{sid}"))
+        return rc, registers, resumes, now
+
+    def test_an_early_reset_wakes_the_waiting_sentinel(self) -> None:
+        """OI-20261225-002：額度提前重置 ⇒ 這一輪巡邏就交棒續跑，不等 4 天後。"""
+        for sid, source, marker in (("sid-early-halt", "halt-marker", True),
+                                    ("sid-early-event", "transcript-verbatim", False)):
+            with self.subTest(sid):
+                rc, registers, resumes, _now = self._waiting_tick(
+                    sid, used_pct=0.0, reset_source=source, marker=marker)
+                self.assertEqual((rc, registers, len(resumes)), (7, [], 1))
+
+    def test_a_far_reset_is_waited_for_one_patrol_at_a_time(self) -> None:
+        """額度仍滿 ⇒ 不叫醒，但下一次叫醒最晚一個巡邏間隔後，才看得到提前重置。"""
+        rc, registers, resumes, now = self._waiting_tick("sid-early-full", used_pct=100.0)
+        self.assertEqual((rc, resumes, len(registers)), (0, [], 1))
+        self.assertAlmostEqual((registers[0] - now).total_seconds(),
+                               planner.SENTINEL_INTERVAL_SECONDS, delta=5)
+
+    def test_early_reset_never_starts_a_second_driver(self) -> None:
+        """session 剛動過、或 harness 自己會續接 ⇒ 不提早叫醒。"""
+        for sid, over in (("sid-early-busy", {"idle": 100}),
+                          ("sid-early-harness", {"reset_source": "harness-cutoff-notice",
+                                                 "marker": False})):
+            with self.subTest(sid):
+                _rc, _registers, resumes, _now = self._waiting_tick(sid, used_pct=0.0, **over)
+                self.assertEqual(resumes, [])
+
+    def test_the_early_look_stays_out_of_park_and_of_stale_readings(self) -> None:
+        """park 排程待命歸 `parkearly`；撞線之前量的低讀數不算恢復；不在等待中不取數。"""
+        now = datetime.now(UTC).astimezone()
+        state = {"state": "waiting", "reset_at": (now + timedelta(days=4)).isoformat()}
+        ruling = SimpleNamespace(action="CONTINUE", degraded=False, reserve_until="", vid="v")
+        asked = []
+
+        def gather(sid, transcript, now):
+            asked.append(sid)
+            return SimpleNamespace(ruling=ruling, state=SimpleNamespace(
+                measured_at=(now - timedelta(minutes=2)).isoformat()))
+
+        def look(st=state, event=None):
+            return sentinel_early.look(st, "sid-early-unit", None, event, now, gather=gather)
+
+        self.assertTrue(look())
+        later = {"timestamp": (now - timedelta(minutes=1)).isoformat()}
+        self.assertFalse(look(event=later), "讀數早於撞線")
+        with unittest.mock.patch.object(sentinel_early.park, "read_marker", return_value={}), \
+                unittest.mock.patch.object(sentinel_early.park, "yields", return_value=True):
+            self.assertFalse(look(), "park 待命中")
+        asked.clear()
+        self.assertFalse(look({**state, "state": "patrolling"}))
+        self.assertEqual(asked, [])
 
     def test_a_superseding_session_disarms_the_real_tick_and_clears_the_marker(self) -> None:
         """DEF-200-532：同專案他 session 標記後累積 ≥24 回合／≥600 s ⇒ 真 tick disarm＋清標記。"""

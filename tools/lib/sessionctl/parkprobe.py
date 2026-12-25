@@ -57,6 +57,13 @@ def account_changed(marker, now_key) -> bool:
     return bool(then) and bool(now_key) and then != now_key
 
 
+def ruling_allows(ruling) -> bool:
+    """提前恢復放行條件（park 與哨兵等 reset 共用）：判決 `CONTINUE`、量得到、不在週保留段。"""
+    return (getattr(ruling, "action", None) == "CONTINUE"
+            and not getattr(ruling, "degraded", True)
+            and not getattr(ruling, "reserve_until", ""))  # 週保留段內不提前續跑
+
+
 def evaluate(marker: dict, state, ruling, now: datetime) -> dict:
     """純判準：回 `{reason, recovered, cur, baseline, account_changed, action, vid}`。讀不到 ⇒
     `unmeasured`；無基準 ⇒ `no_baseline`（不判）。QVD §3.5 C21：准許與否**只由判決**決定——
@@ -71,10 +78,7 @@ def evaluate(marker: dict, state, ruling, now: datetime) -> dict:
     cur = reading(state) if state.axes else None
     if cur is None:
         return dict(out, reason=REASON_UNMEASURED)
-    allowed = (getattr(ruling, "action", None) == "CONTINUE"
-               and not getattr(ruling, "degraded", True)
-               and not getattr(ruling, "reserve_until", ""))  # 週保留段內不提前續跑
-    hit = allowed and cur <= base - EARLY_DROP_PP
+    hit = ruling_allows(ruling) and cur <= base - EARLY_DROP_PP
     return dict(out, cur=cur, recovered=hit, reason=REASON_RECOVERED if hit else REASON_HOLD,
                 account_changed=account_changed(marker, state.account_key))
 
