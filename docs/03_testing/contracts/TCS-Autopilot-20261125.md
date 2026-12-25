@@ -1019,10 +1019,10 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int) -> int
 | 43 | 終態只 FIXED／ARCHIVED；後代綠非終態 | AC-CI-43a 有後代綠、attempt=1、可重跑 ⇒ RERUN；43b 修復證明三態（非後代／job 未跑／合格）；43c 分支綠、PR 綠、不在 main 祖先鏈的綠都不是證明；43d 從未進 main 且來源已收掉 ⇒ `never_landed`（不稱已修復），群無未終態成員即留言關閉；同一群有 2 支以上不同提交則不自動關、轉 FIXING，出口＝群內最新紅之後 main 上含全部紅 job 的綠，或涵蓋該紅的 `rooted`；任一 14 天窗內 3 支以上不同提交的紅（一再復發）只收 `rooted`、main 綠不解除，且對既有缺陷 Issue 留言一次寫明出口指令；判過 `rooted` 又紅的群同樣只收 `rooted`；同群 14 天內 3 支以上不同提交的新紅都由修復證明收掉者照記 `FIXED`，派修另掛一筆「反覆」待查（一群一筆）；`ci-e2e/*` 的紅不重跑、不計入重複、不派修（頂端是 main 提交者以修復證明或 `rooted` 收）；43e `rooted` 只封存「判定前建立且不含修復提交」的紅，其後的紅＝復發（撤標籤與紀錄、重開、照新紅派修），查不到 compare 就留著等 | C1-N1、C2-N1、C2-N2 |
 | 44 | 重跑排程：25 天前必跑、每 workflow 一支、忙碌（本次 run 除外）不發、非容量暫時性超過 3 次轉 FIXING、逾時直接進缺陷群、被拒換下一筆並列名、被拒 3 次轉 FIXING、舊版守護／接力（該提交的守護 workflow 不含 `--board-tick`）的紅不重跑改待判定 | AC-CI-44a（含守護自身的紅可重跑、拒絕可見）；44b 容量恆取消推進 7 天仍列名並升級；44c 有預跑或 main 最新的 macOS run 在排隊 ⇒ 不發舊紅重跑；我們的程式與 workflow 一律不取消 run（取消＝自己造非綠） | C2-N4 |
 | 45 | 刪除須掌舵者開啟政策（預設不刪）；開啟後限探針／預跑分支且留紀錄 | AC-CI-45a 預設政策下沒有任何路徑發出 DELETE、`delete_ephemeral` 拒絕並印原因；45b 開啟後 main run 刪除仍被拒、resolved 可對帳 | C2-N3、C4-N3 |
-| 46 | 成因群、缺陷 Issue、認領過期重派、歷史群須先判定 | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開；46d 歷史群沒有判定不派修、`--board-verdict` 是出口，`rooted` 指不出 main 上的修復提交即拒絕；46e log 內容偽造不出群標記；46f 開／重開／關 Issue 被拒記進看板、該趟 rc 3、下一趟補做 | C3-N1～N4 |
+| 46 | 成因群、缺陷 Issue、認領過期重派、歷史群須先判定（沒有程式可修的不必，見 46g） | AC-CI-46a 同 workflow 兩成因兩群；46b claim 過期 ⇒ 再派；46c 人手關 Issue 而成員未終態 ⇒ 重開；46d 歷史群沒有判定不派修、`--board-verdict` 是出口，`rooted` 指不出 main 上的修復提交即拒絕；46e log 內容偽造不出群標記；46f 開／重開／關 Issue 被拒記進看板、該趟 rc 3、下一趟補做；46g 被取代、取消、沒領到機器而不能再重跑（或舊版守護）的，之後同 job 綠過就結案；還能重跑的先重跑，真失敗照舊要判定（`test_ciwait_decide.NoCodeToFixTest`） | C3-N1～N4 |
 | 47 | 固定 Issue 常開、全部非綠、0 也顯示 | AC-CI-47a | C6-P、C6-N2 |
 | 48 | 簡報／CLI 同一行；本機獨立第二來源與 6 小時新鮮度 | AC-CI-48a 看板被竄改少一筆 ⇒ `--board-check` rc 1；48b 收工關快取過期／缺席／壞掉、守護從沒開過 ⇒ 都推回；同一個「判不出」原因 2 小時只推一次、其餘每次出聲一行；對帳不符與沒有理由的非綠每次都推，hook 匯入判準模組且 rc 1 快取 ⇒ `decision=block` | C5-P、C5-N3 |
-| 49 | 守護可重入、早退、接力不堆積、看板樂觀鎖 | AC-CI-49a | C5-P |
+| 49 | 守護可重入、早退、接力不堆積、看板樂觀鎖 | AC-CI-49a；49b 存檔時被人工判定搶先：併進來再存、只算一趟、兩邊的判定都在，對方中途撤掉的不救回；別支守護寫的整趟重算；一直搶輸 rc 0、1 分後接力、看板時間不動（`test_ciwait_tick.TestWriteRace`） | C5-P |
 | 50 | 不再產生取消與略過 | AC-CI-50a workflow 靜態鎖（群組含 sha 或 `queue: max`；每事件有無條件 job） | C4-N1、C4-N2 |
 | 51 | 偶發信號 14 天兩次立群 | AC-CI-51a | C3-N3 |
 | 52 | 14 天非綠率可重跑量測（`ci_wait --board-rate`） | AC-CI-52a 刪除／轉綠不改善比率；52b 指令印比率與分母 | C4-P |
@@ -1036,6 +1036,8 @@ MU-CI-60 母體拿掉 cancelled；61 拿掉 skipped；62 只收 main；63 加 14
 MU-CI-74 有互動視窗仍起窗；75 額度非 CONTINUE 仍起窗；76 同時起兩個窗口；77 認領過期不重派；78 失敗次數不計（永不 BLOCKED）；79 不可信看板仍派修。
 
 MU-CI-80 任一理由拿掉證據檢查；81 只看看板不看即時清單；82 rc 3 當通過（判準、推送關、收工關各一）；83 不看重跑到期；84 恢復歷史項整批豁免；85 立單即不算；86 只看 `CI-Fix` 宣告不看 job；87 pre-push 只印不擋；88 hook 判準模組缺席當空字串；89 刪掉／略過測試也算修好；90 綠裡的紅不列入；91 真失敗也當暫時、或暫時失敗永不變紅；92 合入拿掉 ff 前或開頭那次；93 修紅宣告不強制預跑、或派不出去當通過；94 看不出來也算修好、不相干提交也算相關；95 外部字樣不看步驟；96 待合入計成修失敗、或放太久不點名；97 無人環境可套用修正檔。
+
+MU-CI-98 搶寫輸了判紅、存檔蓋掉別人的判定、別支守護寫的也照併、第二次合併仍以最舊那份為底（各一）；99 真失敗也照「沒有程式可修」結案、還能重跑的不重跑就結案；100 步驟搬家不看那組 job 是否本來就在、有沒有每一片都綠、平台（各一）；101 `test=<舊> => <新>` 放過群裡別的測試；102 `run=` 指多支時只看一支、或任一支不符條件也收；103 全是沒機器的也算付款失敗。
 
 #### (h) E2E
 
@@ -1119,7 +1121,7 @@ def stop_gate(now: float, fresh_min=60, *, remember=True) -> StopGate    # .bloc
 
 - **證明只認逐支列名通過**（AC-CI-54h）：`named_results` 對該名回 `{PASSED}` 才算；任何 `SKIPPED`／`XFAIL`／`XPASS`／`FAILED`／`ERROR`（含 subTest 行）、沒列名、讀不到都不算。沒有「模組跑完 rc 0」之類推論。
 - **跑測指令列名鎖**：`test_ci_gate_xdist_allowlist.PytestResultNamesCensusTest`——每個 workflow／`ci-gate.sh`／`ci-gate.ps1` 的 pytest 指令與兩支 python 載具的 argv 要列得出失敗名、通過名，並帶 `--no-fold-skipped`；workflow 執行行點到的腳本裡有 pytest 指令而不在掃描面也紅（只追一層呼叫）；例外（四條 mutmut `--runner`）逐條登記、死列即紅；另有一支真起 pytest 驗旗標印得出 `named_results` 讀得到的名字。
-- **`--proof`**：`<修復提交> [run=<綠 run>] [test=<替代測試>] [job=<舊> => <新>] [step=<步驟>[ => <新>]]`；`job=`、`step=` 可寫多組；值可含空白，讀到下一個鍵或結尾。`CI-Fix: #N 舊名 => 新名` 宣告改名，改了幾支就寫幾行；舊名仍在的那一條不算數（照原名要求），不連累其他宣告。搬到別支 workflow（`檔名.yml:新名`）者，上 main 後看那支檔在同提交或之後的 main 綠；還沒綠就等，不記進水位。
+- **`--proof`**：`<修復提交> [run=<綠 run>[,<綠 run>…]] [test=[<舊> => ]<替代測試>] [job=<舊> => <新>] [step=<步驟>[ => <新>]]`；`job=`、`step=`、`test=<舊> => <新>` 可寫多組；`run=` 指多支時同一支 workflow 的合起來蓋住全部紅 job，每支都要是修復提交之後、晚於群內最新紅的 main 綠；步驟可以搬進紅的那次還沒有的 job（每一支都綠、同平台）；鎖＝`test_ciwait_exits.TestRenames`；值可含空白，讀到下一個鍵或結尾。`CI-Fix: #N 舊名 => 新名` 宣告改名，改了幾支就寫幾行；舊名仍在的那一條不算數（照原名要求），不連累其他宣告。搬到別支 workflow（`檔名.yml:新名`）者，上 main 後看那支檔在同提交或之後的 main 綠；還沒綠就等，不記進水位。
 - **略過與別的平台**（獨立 QA S24 P2-A）：`test_ciwait_exits.TestEachPlatformNeedsItsOwnProof`。`run=` 只有紅掉那個平台的 job 能替沒列名的作證；說略過時要平台標籤（不含紅的平台）＋該平台的 job 逐支列名通過（`proof.told_proof`）；合併格式的略過行看不出是哪一支即拒收。`Proof.kind` 多 `home`（`names`＝平台，提示直接印該平台的 `run=`）與 `folded`。介面：`failure_patterns.skip_reasons(lines) -> (名→理由, 合併行位置)`、`ciwait.platforms.system_of／home_of／named`。
 - **同平台、整檔載入、不能修到變少**（S27c；APD §21.12）：`test_ciwait_exits.TestOnlyTheSamePlatformCounts`、`TestMergedIntoAnExistingJob`、`TestAFileThatWouldNotLoad`、`TestNamesNoGreenRunWouldEverPrint`。介面：`proof.check_each`（分平台）、`runjobs.moved_system`、`proof.Want(named, flow)`、`run_proof(judged=)`（判定不擋少掉的測試）、`ciwait.testnames`（`unit／members／fewer／lost／same_pytest_step／real_names`）；`Proof.kind` 多 `system`、`platform`、`lost`。
 - **變少、很多檔、別名略過、Gradle 方法**（獨立 QA S32 P1-1／P1-2／P2-1／P2-2）：`TestTheCandidateMayRunFewerTests`（候選放行並說清楚、main 照樣要判定、語法錯誤不冒假名、不得蓋掉別的問題、只欠判定時不放行）、`TestManyFilesThatWouldNotLoad`（讀取次數不隨檔數長、同一次判決各讀一次、清單看不全與看不完）、`TestAFileThatWouldNotLoad`（別名、`pytestmark`、條件定義；本來就略過的不誤擋）、`TestNamesNoGreenRunWouldEverPrint`（方法層單位、`test=類別.新方法(型別)`）。`lost` 只在別的都過了才回，候選關憑它放行；`fewer(names, 紅, 綠, run, listed)` 的 `listed` 是綠 log 的逐支結果，不給就看不到別名略過。
