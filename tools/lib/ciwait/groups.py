@@ -21,7 +21,7 @@ from . import board, verdicts
 from .evidence import SIGNAL_DAYS
 from .ghio import Runner, gh_read, gh_write, parse_ts
 from .model import ONLY_ROOTED, TERMINAL, Item, ReadError, State
-from .quota import throttled
+from .quota import Meter, throttled
 from .rooted import compare as _compare
 from .rooted import fix_problem, rooted_record
 
@@ -231,7 +231,7 @@ def set_verdict(issue: int, verdict: str, proof: str, *, members: list[Item],
         if ISSUE_LABEL not in names:
             return out(1, f"refused reason=不是缺陷群 Issue（缺 {ISSUE_LABEL} 標籤）")
         if verdict == "rooted":
-            why, sha, tests = fix_problem(proof, members, run)
+            why, sha, tests = fix_problem(proof, members, Meter(run))  # 同一份只讀一次
             if why:
                 return out(1, f"refused reason={why}")
             stamp = (now or datetime.now(UTC)).isoformat(timespec="seconds")

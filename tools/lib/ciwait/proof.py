@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+from functools import cache
 
 from lib.failure_patterns import extract_failed_tests, named_results, skip_reasons
 
@@ -26,8 +27,8 @@ from .model import ReadError
 
 PROVEN, UNPROVEN, GONE, SKIPPED = "proven", "unproven", "gone", "skipped"
 _REPO = "repos/{owner}/{repo}"
-#: 紅掉的 job（含同組分片）與同一支 run 的其他 job，各至多讀幾支 log；看不到的測試至多查幾支原始碼。
-MAX_LOGS, MAX_SOURCES = 12, 3
+#: 紅掉的 job（含同組分片）與同一支 run 的其他 job，各至多讀幾支 log。
+MAX_LOGS = 12
 _FINE = frozenset({"success", "skipped", "neutral"})
 #: 跨 runner 分片在 job 名後面的片號；測試會換片，比對時看整組。
 _SHARD = re.compile(r" \(\d+\)$")
@@ -193,30 +194,36 @@ def _silent(name: str, listed: dict[str, set[str]], skips: dict[str, set[str]],
                     for at in folded))
 
 
-def _loaded(name: str, want: Want, red: list[dict], jobs: list[dict], green_sha: str,
-            run: Runner) -> bool:
+def _loader(want: Want, red: list[dict], jobs: list[dict], green_sha: str,
+            run: Runner) -> Callable[[str], bool]:
     """整個檔載入失敗、同 job 沒列名它時算不算修好：pytest 只要有一個檔載入失敗整個指令就失敗，所以
     要紅掉的步驟在同名同平台的 job 成功、而且那個步驟的指令沒改又看得到 `pytest`。檔刪了也算修好，由
-    `check` 說它少了哪些測試。"""
-    if not want.flow:
-        return False
-    groups = {shard_family(n) for n in want.jobs}
-    hit = [j for j in red if shard_family(str(j.get("name"))) in groups
-           and j.get("conclusion") not in _FINE
-           and name in extract_failed_tests("\n".join(read_log([j], run)), job_log=True)]
-    for job in hit:
-        steps = [str(s.get("name")) for s in job.get("steps") or []
-                 if s.get("conclusion") in ("failure", "timed_out")]
-        system = platforms.system_of(job)
-        done = {str(s.get("name")) for j in jobs
-                if shard_family(str(j.get("name"))) == shard_family(str(job.get("name")))
-                and platforms.system_of(j) == system and j.get("conclusion") == "success"
-                for s in j.get("steps") or [] if s.get("conclusion") == "success"}
-        if not system or not steps or not set(steps) <= done or not all(
+    `check` 說它少了哪些測試。紅 log 與 workflow 檔一次判決只看一遍，不跟著檔數長。"""
+    @cache
+    def reds() -> list[tuple[list[str], bool]]:
+        """每支紅掉的 job：`(它說哪些測試紅了, 紅掉的步驟是不是原樣再跑且成功)`。"""
+        out = []
+        for job in red:
+            family, system = shard_family(str(job.get("name"))), platforms.system_of(job)
+            if family not in {shard_family(n) for n in want.jobs} or job.get("conclusion") in _FINE:
+                continue
+            steps = {str(s.get("name")) for s in job.get("steps") or []
+                     if s.get("conclusion") in ("failure", "timed_out")}
+            done = {str(s.get("name")) for j in jobs if j.get("conclusion") == "success"
+                    and platforms.system_of(j) == system
+                    and shard_family(str(j.get("name"))) == family
+                    for s in j.get("steps") or [] if s.get("conclusion") == "success"}
+            names = extract_failed_tests("\n".join(read_log([job], run)), job_log=True)
+            out.append((names, bool(system and steps) and steps <= done and all(
                 testnames.same_pytest_step(want.flow, s, want.red_sha, green_sha, run)
-                for s in steps):
-            return False
-    return bool(hit)
+                for s in steps)))
+        return out
+
+    def loaded(name: str) -> bool:
+        hit = [good for names, good in reds() if name in names] if want.flow else []
+        return bool(hit) and all(hit)
+
+    return loaded
 
 
 def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict], *, run: Runner,
@@ -231,22 +238,22 @@ def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict]
     listed, skips, folded = _read(names, jobs, needed, run, reds)
     unlisted = [n for n in names if not _said(n, listed)]
     bad: list[Proof] = []
-    fewer: dict[str, list[str]] = {}
+    fine: list[str] = []
     for name in sorted(names, key=lambda n: n in unlisted):  # 列名說沒過的先講，再講沒列名的
-        look = run if name in unlisted[:MAX_SOURCES] else None
+        look = run if name in unlisted[:testnames.MAX_SOURCES] else None
         got = _judge(name, listed, red_sha, green_sha, same_job=same_job, run=look)
         if got.word in (UNPROVEN, GONE) and loaded and _silent(name, listed, skips, folded):
             got = Proof(PROVEN) if loaded(name) else replace(got, why=got.why + _LOAD_HINT)
         elif got.word == GONE and testnames.PLACEHOLDER.match(name):  # 整個模組刪掉＝它的測試全少了
             got = Proof(PROVEN)
-        if got.word != PROVEN:
+        if got.word == PROVEN:
+            fine.append(name)
+        else:
             bad.append(_unproven_skip(name, replace(got, why=f"{name}：{got.why}"), skips, folded))
-        elif not judged and (gone := testnames.lost(name, red_sha, green_sha, run)):
-            fewer[name] = gone
     if bad:
         homes = set(bad[0].names).intersection(*(b.names for b in bad[1:]))
         return replace(bad[0], names=tuple(sorted(homes)))
-    if fewer:
+    if not judged and (fewer := testnames.fewer(fine, red_sha, green_sha, run)):
         return _fewer(fewer)
     return Proof(PROVEN, f"{len(names)} 支原失敗測試逐支列名通過")
 
@@ -254,7 +261,7 @@ def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict]
 def _fewer(fewer: dict[str, list[str]]) -> Proof:
     """別的都過了，只剩修好後會跑的測試變少（`{紅名: 少掉的}`）。"""
     said = [f"{name}：修好之後會跑的測試少了 {'、'.join(x[:10])}" for name, x in fewer.items()]
-    more = f"；另有 {len(said) - 3} 個檔也變少" if said[3:] else ""
+    more = f"；另有 {len(said) - 3} 個檔也是" if said[3:] else ""
     names = [x for gone in fewer.values() for x in gone]
     return Proof(UNPROVEN, "；".join(said[:3]) + more, "lost", names=tuple(names[:20]))
 
@@ -465,7 +472,7 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
     if want.tests:
         got = check_each(
             want.tests, want.red_sha, green_sha, good, red, run=run, needed=needed, judged=judged,
-            loaded=lambda name: _loaded(name, want, red, good, green_sha, run))
+            loaded=_loader(want, red, good, green_sha, run))
         if got.kind != SKIPPED or not got.names or not want.was:
             return got
         if not belongs_elsewhere(got.names, systems_of(red, want.jobs)):

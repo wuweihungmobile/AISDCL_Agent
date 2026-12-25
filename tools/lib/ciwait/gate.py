@@ -59,6 +59,7 @@ from .model import (
     causeless,
     outside,
 )
+from .quota import Meter
 
 PASS, BLOCKED, UNKNOWN = 0, 1, 3
 GATES = ("merge", "push", "stop", "cloud")
@@ -396,6 +397,7 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
         proven, notes = [], [f"CI_FIX_WORKFLOWS={','.join(must)}"] if must else []
         if got.rc != BLOCKED or not said:
             return replace(_waiting(got, now), notes=(*got.notes, *notes))
+        once = Meter(run)  # 同一次判決裡，compare、log、某提交上的檔都只讀一次
         for issue, moves in sorted(said.items()):
             members, owed = _open_members(board, issue, got.blocked), []
             if not members:
@@ -403,7 +405,7 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
             elif _only_docs(root, base, tip, issue, members):
                 why = "紅 log 沒有測試名，而宣告的提交只改了文件"
             else:
-                why, owed = candidate.problem(members, tip, run, moves) if need_green else ("", [])
+                why, owed = candidate.problem(members, tip, once, moves) if need_green else ("", [])
             notes += owed
             if why:
                 notes.append(f"CI-Fix #{issue} 不成立：{why}")

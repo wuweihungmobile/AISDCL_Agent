@@ -71,9 +71,21 @@ def run_as_printed(case, hub, hours, command, **fill):
     return cli(hub, at(hours), *argv[2:])[0]
 
 
-def grown(*rows, first=None):
+class Counted(Site):
+    """記下每一次讀 GitHub 的路徑。"""
+
+    def __init__(self, *rows):
+        super().__init__(*rows)
+        self.reads = []
+
+    def _rest(self, argv):
+        self.reads.append(next(a for a in argv if a.startswith(("repos/", "rate_limit"))))
+        return super()._rest(argv)
+
+
+def grown(*rows, first=None, site=Site):
     """看板先上線、紅後來才出現（不是首次匯入的歷史，寬限 2 小時）。"""
-    hub = Site(first or green(40, age_h=60))
+    hub = site(first or green(40, age_h=60))
     hub.said[40] = PASSED
     tick(hub, -50)
     hub.rows += rows
@@ -1266,6 +1278,105 @@ class TestTheCandidateMayRunFewerTests(WithCandidate):
         self.assertEqual(run_as_printed(self, hub, 5.2, self.blocked(hub, 5.1, "test_b")[0],
                                         修復提交=fix), 0)
         self.passes(hub, 5.3)
+
+
+class TestManyFilesThatWouldNotLoad(WithCandidate):
+    """S32 P1-2：共用模組壞掉 ⇒ 幾百個測試檔同時載入失敗。逐檔讀會燒光守護的取證預算，修好了也永遠結不
+    了案；先問一次「紅到綠之間動過哪些檔」，沒動過的不可能少測試。"""
+
+    END = "##[error]Process completed with exit code 1.\n"
+    FULL = FLOW.replace(" -k 'path or shell'", "")
+    SRC = "import core\n\n\ndef test_a():\n    pass\n\n\ndef test_b():\n    pass\n"
+    LESS = "import core\n\n\ndef test_a():\n    pass\n"
+
+    def world(self, n, *, listed=True, changed=("AutoClaude/core.py",), now=None):
+        """`n` 個檔 2 小時內就修好、上了 main；`changed`＝修的提交動到的檔，`now`＝動過的檔的新內容。
+        回 `(GitHub, 修好後那一趟讀了哪些路徑)`。"""
+        names = [f"tests/test_m{k}.py" for k in range(n)]
+        hub = grown(red(1, age_h=0.2), site=Counted)
+        hub.said[1] = "".join(f"ERROR {x} - ImportError: core\n" for x in names) + self.END
+        hub.files |= {f"AutoClaude/{x}": self.SRC for x in names}
+        hub.files[f"{FLOWS}ci.yml"] = self.FULL if listed else FLOW
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        hub.commits[C] = ("fix: core", changed)
+        hub.files |= {(path, C): text for path, text in (now or {}).items()}
+        hub.rows.append(green(50, age_h=-1))
+        hub.said[50] = ("".join(f"PASSED {x}::test_a\n" for x in names) if listed
+                        else "PASSED tests/test_z.py::test_path\n")
+        hub.reads.clear()
+        tick(hub, 1.5)
+        return hub, list(hub.reads)
+
+    def test_the_first_look_after_the_fix_closes_it_at_the_same_price(self):
+        for listed in (True, False):
+            with self.subTest(listed=listed):
+                few, many = (self.world(n, listed=listed) for n in (4, 60))
+                for hub, _reads in (few, many):
+                    self.assertIs(items(hub)[1].state, State.FIXED, items(hub)[1].evidence.fix_gap)
+                self.assertEqual(len(few[1]), len(many[1]), "讀取次數不得跟著檔數長")
+
+    def test_one_verdict_reads_each_thing_once(self):
+        """推送關判一次、下一次判定，各自：compare、每支 job 的 log、workflow 檔都只讀一次。"""
+        def once(hub, what):
+            again = {p: n for p in set(hub.reads) if (n := hub.reads.count(p)) > 1
+                     and any(k in p for k in ("/compare/", "/logs", "/contents/", "/attempts/"))}
+            self.assertEqual((again, bool(hub.reads)), ({}, True), what)
+            hub.reads.clear()
+
+        hub, _reads = self.world(8, listed=False, changed=("AutoClaude/tests/test_m1.py",),
+                                 now={"AutoClaude/tests/test_m1.py": self.LESS})
+        way = self.blocked(hub, 3, "test_b")
+        tip = self.commit(f"fix\n\nCI-Fix: #{items(hub)[1].evidence.issue}")
+        hub.commits[tip] = ("fix", ("AutoClaude/tests/test_m1.py",))
+        hub.rows.append(green(70, sha=tip, age_h=-2, branch="ci-preflight/x"))
+        hub.said[70] = hub.said[50]
+        hub.reads.clear()
+        self.assertEqual(self.ask(hub, 3.1, tip)[0], 0)
+        once(hub, "推送關")
+        self.assertEqual(run_as_printed(self, hub, 3.2, way[0], 修復提交=C), 0)
+        once(hub, "判定")
+        self.assertIn("lost:test_b", B.load(hub).verdicts[0]["proof"])
+
+    def test_a_touched_file_is_still_compared(self):
+        """省讀取不能省掉該看的：動過的、改名走的（清單只有舊名）、清單列滿看不到的，照樣說得出少了誰。"""
+        path = "AutoClaude/tests/test_m2.py"
+        away = {"filename": "AutoClaude/tests/helper.py", "previous_filename": path,
+                "status": "renamed"}
+        full = tuple(f"src/{k}.py" for k in range(300))
+        lines = "@@ -1 +1 @@\n-import core\n+import core2\n"
+        for what, changed, now in (
+                ("動過", (path,), {path: self.LESS}), ("改名走了", (away,), {path: None}),
+                ("清單列滿", full, {path: self.LESS}),
+                ("整個檔刪掉、原文只有匯入", ({"filename": path, "status": "removed",
+                                               "patch": lines[:26]},), {path: None}),
+                ("匯入之外還改了一行", ({"filename": path, "status": "modified",
+                                         "patch": f"{lines}-def test_b():\n"},), {path: self.LESS})):
+            for listed in (True, False):
+                with self.subTest(what, listed=listed):
+                    hub, _reads = self.world(3, listed=listed, changed=changed, now=now)
+                    self.blocked(hub, 3, "test_b")
+
+    def test_a_file_whose_imports_only_changed_is_not_read(self):
+        """共用模組改了名，修法就是改每個測試檔的匯入：看差異原文就知道沒少，不必讀。"""
+        rows = tuple({"filename": f"AutoClaude/tests/test_m{k}.py", "status": "modified",
+                      "patch": "@@ -1,3 +1,3 @@\n-import core\n+from pkg import core  # 搬家\n \n"}
+                     for k in range(60))
+        hub, reads = self.world(60, changed=rows)
+        self.assertIs(items(hub)[1].state, State.FIXED, items(hub)[1].evidence.fix_gap)
+        self.assertEqual([p for p in reads if "test_m" in p], [])
+
+    def test_too_many_to_look_at_wants_a_person_not_a_silent_pass(self):
+        """看不完的要說看不完：main 上不自動結案、判定下得了；候選關放行並說清楚。"""
+        full = tuple(f"src/{k}.py" for k in range(300))
+        for n, changed, most in ((5, full, 40), (70, tuple(
+                f"AutoClaude/tests/test_m{k}.py" for k in range(70)), 150)):
+            with self.subTest(n=n):
+                hub, reads = self.world(n, changed=changed)
+                self.assertLess(len(reads), most)
+                way = self.blocked(hub, 3, "看不出有沒有少")
+                self.assertEqual(run_as_printed(self, hub, 3.1, way[0], 修復提交=C), 0)
+                self.passes(hub, 3.2)
 
 
 class TestNamesNoGreenRunWouldEverPrint(Printed):

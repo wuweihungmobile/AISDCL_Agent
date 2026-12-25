@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import base64
 import re
+from collections.abc import Iterable
 
 from .ghio import GhError, Runner, gh_read
 from .model import ReadError
@@ -23,6 +24,12 @@ PLACEHOLDER = re.compile(r"^(?:shard_crash::|(?:\w+\.)*_FailedTest\.)([\w.]+)$")
 _GRADLE_BROKEN = re.compile(
     r"^(?P<cls>.+?)(?:\.executionError|\.initializationError"
     r"|\.[^.()]+(?:\([^)]*\))? > (?:executionError|initializationError))$")
+#: 看得到動過哪些檔時，動過的至多讀幾個（一個檔讀紅綠兩版）；看不到時至多逐檔看幾個。
+MAX_TOUCHED, MAX_SOURCES = 50, 3
+#: compare 一次最多列這麼多個檔；列滿就當作沒列完。
+_COMPARE_LIMIT = 300
+#: 差異原文裡只動到匯入、註解、空行的一行。
+_IMPORT_LINE = re.compile(r"[+-]\s*(?:#.*|(?:from\s+\S+\s+)?import\s[^;]*)?")
 #: 掛在函式或類別上就代表它不算「會跑的測試」。
 _NOT_RUN = frozenset({"skip", "skipif", "skipIf", "skipUnless", "xfail", "expectedFailure"})
 
@@ -179,28 +186,77 @@ def _running(then: str, now: str) -> tuple[set[str], set[str]]:
     return red, green
 
 
+def _imports_only(row: dict) -> bool:
+    """這個檔只改了匯入、註解、空行：定義與裝飾器一字沒動，讀了也一樣。"""
+    diff = [x for x in str(row.get("patch") or "").splitlines() if x.startswith(("+", "-"))]
+    return row.get("status") == "modified" and bool(diff) and all(map(_IMPORT_LINE.fullmatch, diff))
+
+
+def _touched(red_sha: str, green_sha: str, run: Runner) -> frozenset[str] | None:
+    """紅到綠之間動過、所以可能少測試的檔（改名的新舊路徑都算）。看不全回 None：清單列滿，或綠的不是
+    紅的後代（那時 compare 只列分岔之後綠那邊動的）。"""
+    try:
+        body = gh_read(["gh", "api", f"{_REPO}/compare/{red_sha}...{green_sha}"], run)
+    except GhError as exc:
+        if "HTTP 404" in exc.err:
+            return None
+        raise
+    rows = body.get("files") if isinstance(body, dict) else None
+    if (not isinstance(rows, list) or len(rows) >= _COMPARE_LIMIT
+            or body.get("status") not in ("ahead", "identical")):
+        return None
+    return frozenset(str(path) for row in rows if not _imports_only(row)
+                     for path in (row.get("filename"), row.get("previous_filename")) if path)
+
+
+def _whole(name: str) -> tuple[list[str], str] | None:
+    """整個檔（模組、類別）起不來的紅名 → `(可能的路徑, 只看哪個類別底下)`；別種名字回 None。"""
+    if name.endswith(".py") or PLACEHOLDER.match(name):
+        return split(name)[0], ""
+    path, _sep, cls = name.partition("::")
+    return ([p + path for p in _PREFIXES], cls + "::") if _class_of(name) else None
+
+
+def _dropped(path: str, inside: str, red_sha: str, green_sha: str, run: Runner) -> set[str] | None:
+    """這個檔修好之後不再跑的測試；整個檔不見了就是全部（抽不到名字就寫那個檔）。紅的那一版沒有它回
+    None。"""
+    if (then := source(path, red_sha, run)) is None:
+        return None
+    now = source(path, green_sha, run)
+    red, green = _running(then, now or "")
+    return {x for x in red - green if x.startswith(inside)} or ({path} if now is None else set())
+
+
+def fewer(names: Iterable[str], red_sha: str, green_sha: str, run: Runner) -> dict[str, list[str]]:
+    """整個檔（模組、類別）載入失敗的紅名 → 修好之後不再跑的測試函式；沒少的不在裡面。先問一次動過哪
+    些檔，沒動過的不可能少、不讀：共用模組壞掉時幾百個檔同時紅，逐檔讀會燒光取證預算，修好了也永遠結不
+    了案（S32 P1-2）。看不完的寫「看不出有沒有少」，要有人看過，不當成沒少。"""
+    whole = {n: at for n in names if (at := _whole(n))}
+    files = _touched(red_sha, green_sha, run) if whole else None
+    left = MAX_SOURCES if files is None else MAX_TOUCHED
+    out: dict[str, list[str]] = {}
+    for name, (paths, inside) in whole.items():
+        if files is not None:  # 跑測的目錄不在 `_PREFIXES` 時，比路徑結尾
+            paths = [p for p in paths if p in files] or sorted(
+                f for f in files if f.endswith("/" + paths[0]))
+        if not paths:
+            continue
+        left -= 1
+        if left < 0:
+            out[name] = [f"{name}（檔太多沒逐檔看，看不出有沒有少）"]
+            continue
+        got = [_dropped(path, inside, red_sha, green_sha, run) for path in paths]
+        gone = set().union(*(g for g in got if g))
+        if files is None and all(g is None for g in got):
+            gone = {f"{name}（找不到紅的那一版，看不出有沒有少）"}
+        if gone:
+            out[name] = sorted(gone)
+    return out
+
+
 def lost(name: str, red_sha: str, green_sha: str, run: Runner) -> list[str]:
-    """整個檔（模組、類別）載入失敗的紅名：紅的那一版會跑、綠的這一版不會跑的測試函式。整個檔不見了就
-    是全部（抽不到名字就寫那個檔）。"""
-    if name.endswith(".py"):
-        paths, inside = split(name)[0], ""
-    elif PLACEHOLDER.match(name):
-        paths, inside = split(name)[0], ""
-    elif _class_of(name):
-        path, _sep, cls = name.partition("::")
-        paths, inside = [p + path for p in _PREFIXES], cls + "::"
-    else:
-        return []
-    out: set[str] = set()
-    seen = False
-    for path in paths:
-        if (then := source(path, red_sha, run)) is not None:
-            now = source(path, green_sha, run)
-            red, green = _running(then, now or "")
-            gone = {x for x in red - green if x.startswith(inside)}
-            out |= gone or ({path} if now is None else set())
-            seen = True
-    return sorted(out) if seen else [f"{name}（找不到紅的那一版，看不出有沒有少）"]
+    """`fewer`，只問一個名字。"""
+    return fewer([name], red_sha, green_sha, run).get(name, [])
 
 
 # ---------------------------------------------------------------- 紅掉的步驟指令有沒有改
