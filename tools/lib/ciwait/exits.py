@@ -139,8 +139,9 @@ def way_out(item: Item) -> str:
                 f"{after}")
     if ev.gap_kind == "home":
         where = platforms.named(ev.gap_names)
+        more = "，一支涵蓋不了全部平台就用逗號串起來" if len(ev.gap_names) > 1 else ""
         return (f"略過理由說它只屬於 {where}，用那個平台的綠作證："
-                f"`{verdict(f' run=<{where} 上逐支列出它通過的 main 綠 run 編號>')}`{after}")
+                f"`{verdict(f' run=<{where} 上逐支列出它通過的 main 綠 run 編號{more}>')}`{after}")
     if ev.gap_kind == "folded":
         return ("跑它的 pytest 指令加 `--no-fold-skipped`，略過才會逐支列名；之後同一支 job 的"
                 f" main 綠自動結案。已改寫成別支測試就："

@@ -240,8 +240,11 @@ def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict]
             fine.append(name)
         else:
             bad.append(_unproven_skip(name, replace(got, why=f"{name}：{got.why}"), skips, folded))
-    if bad:
-        homes = set(bad[0].names).intersection(*(b.names for b in bad[1:]))
+    if bad:  # 全是標了平台標籤的略過時，各支看各自的平台（取聯集）；夾著別種就只留共同的
+        each = all(b.kind == SKIPPED and b.names for b in bad)
+        homes = set(bad[0].names)
+        for b in bad[1:]:
+            homes = homes | set(b.names) if each else homes & set(b.names)
         return replace(bad[0], names=tuple(sorted(homes)))
     if not judged and (fewer := testnames.fewer(fine, red_sha, green_sha, run, listed)):
         return _fewer(fewer)

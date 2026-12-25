@@ -551,14 +551,14 @@ class TestVerdictDue(unittest.TestCase):
         item_ = red(1, gap_kind="home", gap_run=50)
         with mock.patch.object(candidate.population, "one_run", return_value=item_.run), \
                 mock.patch.object(candidate, "jobs_of", return_value=[]), \
-                mock.patch.object(candidate, "_listed_on", return_value=50):
-            self.assertEqual(candidate._already_listed(item_, {}, None, 40), 50)
-            self.assertEqual(candidate._already_listed(item_, {}, None, 50), 0)
-            self.assertEqual(candidate._already_listed(item_, {}, None, 60), 0)
+                mock.patch.object(candidate, "_listed_on", return_value=(50, 51)):
+            self.assertEqual(candidate._already_listed(item_, {}, None, 40), (50, 51))
+            self.assertEqual(candidate._already_listed(item_, {}, None, 50), ())
+            self.assertEqual(candidate._already_listed(item_, {}, None, 60), ())
         with mock.patch.object(candidate.population, "one_run", return_value=item_.run), \
                 mock.patch.object(candidate, "jobs_of", return_value=[]), \
-                mock.patch.object(candidate, "_listed_on", return_value=45):
-            self.assertEqual(candidate._already_listed(item_, {}, None, 47), 0,
+                mock.patch.object(candidate, "_listed_on", return_value=(45, 51)):
+            self.assertEqual(candidate._already_listed(item_, {}, None, 47), (),
                              "平台列名的那支也要晚於群內最新的紅")
 
 

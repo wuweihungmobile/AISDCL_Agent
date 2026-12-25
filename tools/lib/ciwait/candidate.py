@@ -17,6 +17,9 @@ from .evidence import PROOF_EVENTS, REPO, jobs_of
 from .ghio import Runner, gh_read
 from .model import TERMINAL, Board, Item, Policy, ReadError
 
+#: `run=` 可寫多支：一支 run 涵蓋不了全部平台時。
+_SEVERAL = "，一支涵蓋不了全部平台就用逗號串起來"
+
 
 def _moved_to(item: Item, moves: dict[str, str]) -> str:
     """紅掉的 job 全部搬到別支 workflow 時回那支檔名；否則是它自己的檔。"""
@@ -59,7 +62,7 @@ def _owed(item: Item, names: tuple[str, ...], homes: str = "") -> str:
     what = (f"要判定的是 {'、'.join(item.evidence.failed_tests[:10])}（標了只屬於 {homes}"
             if homes else
             f"少掉的是 {'、'.join(names[:10])}（載入失敗的檔修好後會跑的測試變少")
-    more = f" run=<{homes} 上逐支列出它通過的 main 綠 run 編號>" if homes else ""
+    more = f" run=<{homes} 上逐支列出它通過的 main 綠 run 編號{_SEVERAL}>" if homes else ""
     return (f"📣 CI-Fix #{issue}：先放行，上了 main 後要有人下判定，{what}，看板不會自動結案；"
             "沒人下判定，之後的推送會被擋）。確認是刻意的，上 main 跑綠後下 "
             "`python tools/ci_wait.py "
@@ -67,9 +70,10 @@ def _owed(item: Item, names: tuple[str, ...], homes: str = "") -> str:
 
 
 def _listed_on(m: Item, sha: str, own: list[dict], moves: dict[str, str], run: Runner,
-               main: bool = False) -> int:
-    """標籤說的那個平台，在 `sha` 上哪一支綠 run 逐支列名通過了它（上 main 後的判定要的
-    就是這個，一支 run 要涵蓋全部）；沒有回 0。`main`＝只認判定收得下的（main 上、晚於這筆紅）。"""
+               main: bool = False) -> tuple[int, ...]:
+    """標籤說的那些平台，在 `sha` 上哪幾支綠 run 逐支列名通過了它們（上 main 後的判定要的就是這個；
+    一支 run 涵蓋不了全部時回多支）；沒有回空。
+    `main`＝只認判定收得下的（main 上、晚於這筆紅）。"""
     ev = m.evidence
     body = gh_read(["gh", "api", f"{REPO}/actions/runs?head_sha={sha}&per_page=50"], run)
     rows = body.get("workflow_runs") if isinstance(body, dict) else None
@@ -77,30 +81,44 @@ def _listed_on(m: Item, sha: str, own: list[dict], moves: dict[str, str], run: R
         raise ReadError(f"{sha[:12]} 的 run 清單形狀不對")
     red = jobs_of(m.run.id, m.run.attempt, run)
     needed = frozenset(ev.failed_jobs) | {new.rpartition(".yml:")[2] for new in moves.values()}
+    greens: list[tuple[int, list[dict]]] = []
+
+    def covers(picked: list[tuple[int, list[dict]]]) -> bool:
+        got, homes = proof.told_proof(ev.failed_tests, m.run.sha, sha, own,
+                                      [j for _rid, jobs in picked for j in jobs], needed=needed,
+                                      reds=proof.systems_of(red, ev.failed_jobs), red=red, run=run)
+        return got.word == proof.PROVEN and bool(homes)
+
     for fact in map(population._fact, rows):  # noqa: SLF001
         if fact.sha != sha or fact.conclusion != "success" or main and (
                 fact.branch != "main" or fact.event not in PROOF_EVENTS
                 or fact.created_at <= m.run.created_at):
             continue
-        jobs = [j for j in jobs_of(fact.id, fact.attempt, run) if j.get("conclusion") == "success"]
-        got, homes = proof.told_proof(ev.failed_tests, m.run.sha, sha, own, jobs, needed=needed,
-                                      reds=proof.systems_of(red, ev.failed_jobs), red=red, run=run)
-        if got.word == proof.PROVEN and homes:
-            return fact.id
-    return 0
+        greens.append((fact.id, [j for j in jobs_of(fact.id, fact.attempt, run)
+                                 if j.get("conclusion") == "success"]))
+        if covers(greens[-1:]):
+            return (fact.id,)
+    if len(greens) < 2 or not covers(greens):
+        return ()
+    for one in list(greens):  # 拿掉沒有貢獻的，判定指令只列需要的那幾支
+        rest = [g for g in greens if g is not one]
+        if covers(rest):
+            greens = rest
+    return tuple(sorted(rid for rid, _jobs in greens))
 
 
-def _already_listed(m: Item, moves: dict[str, str], run: Runner, newest: int = 0) -> int:
-    """這一筆的修復早就上了 main、標籤說的平台也列出來了（判定現在就下得了）：回那支 run。"""
+def _already_listed(m: Item, moves: dict[str, str], run: Runner,
+                    newest: int = 0) -> tuple[int, ...]:
+    """這一筆的修復早就上了 main、標籤說的平台也列出來了（判定現在就下得了）：回那幾支 run。"""
     ev = m.evidence
     if ev.gap_kind != "home" or ev.gap_run <= newest:
-        return 0
+        return ()
     fact = population.one_run(ev.gap_run, run)
     if fact is None:
-        return 0
+        return ()
     own = [j for j in jobs_of(fact.id, fact.attempt, run) if j.get("conclusion") == "success"]
     ran = _listed_on(m, fact.sha, own, moves, run, main=True)
-    return ran if ran > newest else 0
+    return ran if ran and ran[0] > newest else ()
 
 
 def _open_red(board: Board, issue: int) -> list[Item]:
@@ -160,7 +178,7 @@ def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | 
                 if ran := _already_listed(m, moves, run, newest):
                     return (f"{file} 在 {tip[:12]} 上{got.why}；修復早就上了 main，只欠判定", [],
                             f"下判定：`python tools/ci_wait.py --board-verdict {m.evidence.issue} "
-                            f'rooted --proof "<修復提交> run={ran}"`')
+                            f'rooted --proof "<修復提交> run={",".join(map(str, ran))}"`')
                 owed.append(_owed(m, got.names, platforms.named(got.names)))
             elif got.word not in ("", proof.PROVEN):
                 return stuck(m, file, got.why, got.kind, got.names)

@@ -1699,6 +1699,52 @@ class TestAPlatformTagOnTheCandidate(Scene):
                 self.assertIn("Linux／macOS", out)
 
 
+class TestTwoTagsInOneRedJob(Scene):
+    """tools/lib/ciwait/proof.py：一支 job 紅兩支、各屬一個平台（獨立 QA s39 P2-2）。"""
+
+    MAC = "macos-compat-ci.yml"
+    TWO = "def test_a():\n    pass\n\ndef test_b():\n    pass\n"
+    BAD = ("FAILED tests/test_a.py::test_a - x\nFAILED tests/test_a.py::test_b - x\n"
+           f"{Scene.END}")
+    TAGGED = ("SKIPPED tests/test_a.py::test_a - Skipped: [WINDOWS-NATIVE-ONLY] x\n"
+              "SKIPPED tests/test_a.py::test_b - Skipped: [MAC-NATIVE-ONLY] y\n")
+    ON_A, ON_B = ("PASSED tests/test_a.py::test_a\n", "PASSED tests/test_a.py::test_b\n")
+
+    def tagged(self, *also, log=TAGGED):
+        hub = self.start(self.BAD, file=self.LNX, src=self.TWO)
+        return hub, *self.candidate(hub, log, file=self.LNX, now=self.TWO, also=also)
+
+    def test_each_name_is_proven_on_its_own_platform(self):
+        hub, tip, rc, out = self.tagged((self.WIN, self.ON_A), (self.MAC, self.ON_B))
+        self.assertEqual(rc, 0, out)
+        told = next(ln for ln in out.splitlines() if "上了 main 後要有人下判定" in ln)
+        self.assertIn("逗號", told)
+        hub.line.append(tip)
+        for rid, (file, log) in enumerate(((self.WIN, self.ON_A), (self.MAC, self.ON_B),
+                                           (self.LNX, self.TAGGED)), 80):
+            hub.rows.append(green(rid, sha=tip, age_h=-4, file=file))
+            hub.said[rid] = log
+        tick(hub, 5)
+        self.blocked(hub, 5.1, "只屬於")
+        command = re.findall(r"`(python [^`]+)`", told)[0]
+        fill = re.search(r"run=<([^>]+)>", command).group(1)
+        for only in ("80", "81", "80,82"):
+            self.assertNotEqual(run_as_printed(self, hub, 5.2, command, 修復提交=tip,
+                                               **{fill: only}), 0, only)
+        self.assertEqual(run_as_printed(self, hub, 5.4, command, 修復提交=tip,
+                                        **{fill: "80,81"}), 0)
+        self.passes(hub, 5.5)
+
+    def test_one_platform_missing_or_one_name_really_skipped_is_refused(self):
+        plain = self.TAGGED.replace("[MAC-NATIVE-ONLY] y", "y")
+        for what, also, log in (
+                ("沒有 macOS 的列名", ((self.WIN, self.ON_A),), self.TAGGED),
+                ("一支是沒標籤的略過", ((self.WIN, self.ON_A), (self.MAC, self.ON_B)), plain)):
+            with self.subTest(what):
+                _hub, _tip, rc, out = self.tagged(*also, log=log)
+                self.assertEqual(rc, 1, out)
+
+
 class TestTheWayAfterItLandedUnlisted(Scene):
     """S32 P2-3：已經在 main 而 log 沒列出它——手動派、指新名字兩條路都要印、都要走得通。"""
 

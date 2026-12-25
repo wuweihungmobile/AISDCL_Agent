@@ -91,16 +91,20 @@ def _step_problem(members: list[Item], said: str) -> str:
             f"同一件事；請加 step=<當時失敗的步驟>（看板記下的：{'、'.join(known)}）")
 
 
-def _told(number: str, fix: str, newest: datetime,
+def _told(numbers: str, fix: str, newest: datetime,
           run: Runner) -> tuple[RunFact, list[dict]] | None:
-    """人指的綠 run；不是修復提交之後、晚於群內最新紅的 main 綠回 None。"""
-    fact = population.one_run(int(number), run) if number.isdigit() else None
-    if (fact is None or fact.branch != "main" or fact.event not in PROOF_EVENTS
-            or fact.conclusion != "success" or fact.created_at <= newest
-            or compare(fix, fact.sha, run) not in ("ahead", "identical")):
-        return None
-    jobs = jobs_of(fact.id, fact.attempt, run)
-    return fact, [j for j in jobs if j.get("conclusion") == "success"]
+    """人指的綠 run（可用逗號串多支：不同平台的測試由各自平台的 run 列名）；任一支不是修復提交之後、
+    晚於群內最新紅的 main 綠回 None。回 `(最新的那支, 全部的成功 job)`。"""
+    facts, jobs = [], []
+    for number in (n.strip() for n in numbers.split(",")):
+        fact = population.one_run(int(number), run) if number.isdigit() else None
+        if (fact is None or fact.branch != "main" or fact.event not in PROOF_EVENTS
+                or fact.conclusion != "success" or fact.created_at <= newest
+                or compare(fix, fact.sha, run) not in ("ahead", "identical")):
+            return None
+        facts.append(fact)
+        jobs += [j for j in jobs_of(fact.id, fact.attempt, run) if j.get("conclusion") == "success"]
+    return max(facts, key=lambda f: f.id), jobs
 
 
 def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields: dict[str, str],
