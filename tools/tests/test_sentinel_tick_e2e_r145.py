@@ -16,7 +16,6 @@ import unittest.mock
 from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / ".claude" / "hooks"))
@@ -29,7 +28,6 @@ import quota_policy  # noqa: E402
 import sentinel_lifecycle as SL  # noqa: E402
 
 import session_resume_planner as planner  # noqa: E402
-from lib.sessionctl import sentinel_early  # noqa: E402
 
 _MODULE_FENCES: list[dict] = []  # DEF-200-446：模組級圍籬 handle 堆疊（後進先出）
 
@@ -208,6 +206,9 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
 
     def test_the_early_look_stays_out_of_park_and_of_stale_readings(self) -> None:
         """park 排程待命歸 `parkearly`；撞線之前量的低讀數不算恢復；不在等待中不取數。"""
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        from lib.sessionctl import sentinel_early  # noqa: PLC0415
         now = datetime.now(UTC).astimezone()
         state = {"state": "waiting", "reset_at": (now + timedelta(days=4)).isoformat()}
         ruling = SimpleNamespace(action="CONTINUE", degraded=False, reserve_until="", vid="v")

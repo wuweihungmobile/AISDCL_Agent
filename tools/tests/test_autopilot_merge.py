@@ -2170,7 +2170,7 @@ class PrecheckUnstartedE2ETest(unittest.TestCase):
 
 
 class PrecheckStrictnessTest(unittest.TestCase):
-    """快檢不得比全套寬（獨立 QA s8 的存活突變）。"""
+    """`tools/lib/autopilot/precheck.py` 的快檢不得比全套寬（獨立 QA s8 的存活突變）。"""
 
     def _tree(self, files: dict[str, str]) -> Path:
         root = Path(tempfile.mkdtemp(prefix="ap_precheck_tree_"))
