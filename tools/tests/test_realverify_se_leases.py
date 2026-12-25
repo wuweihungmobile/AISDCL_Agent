@@ -20,6 +20,9 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
+from _bounded_wait import communicate_bounded, wait_for_exit, wait_until
+from _bounded_wait import survivors as still_alive
+
 _TOOLS = Path(__file__).resolve().parents[1]
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
@@ -609,14 +612,13 @@ class SandboxOwnedProcsTest(unittest.TestCase):
         self.addCleanup(self.tree.kill_tree, parent)
         if own_first:
             self.procs.append(parent)
-        deadline = time.monotonic() + 30
-        while len(self.kids(parent.pid)) < 2 and time.monotonic() < deadline:  # conhost＋ping
-            time.sleep(0.1)
+        wait_until(lambda: len(self.kids(parent.pid)) >= 2, "cmd 的子行程（conhost＋ping）",
+                   producer=parent)
         kids = self.kids(parent.pid)
         if not own_first:
             self.procs.append(parent)
         parent.kill()  # 只砍父（案例 `proc.kill()` 的形狀）
-        parent.wait(timeout=30)
+        wait_for_exit(parent)
         survivors = [pid for pid in kids if self.ident.pid_alive(pid)]
         self.assertTrue(survivors, "前提：子行程活過父行程")
         for pid in survivors:
@@ -625,10 +627,7 @@ class SandboxOwnedProcsTest(unittest.TestCase):
         return parent, survivors
 
     def wait_gone(self, pids):
-        deadline = time.monotonic() + 10
-        while any(map(self.ident.pid_alive, pids)) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        return [p for p in pids if self.ident.pid_alive(p)]
+        return still_alive(pids, self.ident.pid_alive)
 
     def test_orphan_of_a_dead_parent_is_terminated_as_a_member(self):
         _parent, survivors = self.parent_with_child(own_first=True)
@@ -674,7 +673,7 @@ class SandboxOwnedProcsTest(unittest.TestCase):
                                    side_effect=lambda p: None if p == root.pid else real(p)):
                 self.assertEqual(self.procs.strays(settle_s=0), [])
             root.kill()
-            root.wait(timeout=30)
+            wait_for_exit(root)
             root._handle.Close()  # noqa: SLF001 — handle 放掉後 pid 可能被回收
             self.assertEqual(self.procs.strays(settle_s=0), [])
 
@@ -684,7 +683,7 @@ class SandboxOwnedProcsTest(unittest.TestCase):
                 " 'pass'], creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB).wait()")
         member = self.spawn(code, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         self.procs.extend([member])
-        _out, err = member.communicate(b"", timeout=60)
+        _out, err = communicate_bounded(member, b"")
         self.assertEqual(member.returncode, 0, err)
 
 class LedgerFormatLockTest(unittest.TestCase):
