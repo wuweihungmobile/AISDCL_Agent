@@ -180,14 +180,17 @@ def check_problems(root: Path = REPO) -> list[str]:
 
 
 def local_quick_table(root: Path = REPO) -> bool:
-    """工作樹的表＝未提交的快速重產原樣（逐字等於產物），且 HEAD 版本不帶標記（OI-20261224-005）。
+    """工作樹的表＝未提交的程式產物原樣，且 HEAD 版本不帶快速標記（OI-20261224-005）。快速版（入帳時
+    重產）逐字相等；完整版（排程驅動器驗過後跑 `--write`）剝掉時效標記後相等——時效會隨新提交變動。
     手改、讀不到 HEAD、已把快速版提交進去 ⇒ False。"""
     table = Path(root) / src.TABLE_REL
     head = git_paths.run(Path(root), "show", f"HEAD:{src.TABLE_REL.as_posix()}")
     if head.returncode != 0 or _is_quick(head.stdout) or not table.is_file():
         return False
     text = table.read_text(encoding="utf-8")
-    return _is_quick(text) and text == quick_text(root)
+    if _is_quick(text):
+        return text == quick_text(root)
+    return unmark(text) == render(root, freshness=False)
 
 
 def lock_problems(root: Path = REPO) -> list[str]:

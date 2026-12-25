@@ -1027,6 +1027,20 @@ class CoverageQuickTableMergeTest(unittest.TestCase):
         self.assertEqual(self._read(w.main), quick)
         self.assertEqual(_git(w.main, "show", f"HEAD:{self.TABLE}"), official)
 
+    def test_full_table_rewritten_by_the_driver_does_not_block_either(self) -> None:
+        """排程驅動器驗過後跑完整版 `--write`：2026-12-26 01:06 真合入因此一起步就判 dirty。"""
+        w = self._world()
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        self._run_case(w.main)
+        coverage.write(w.main)
+        full = self._read(w.main)
+        self.assertNotIn("證據時效：未套用", full)
+        self.assertIn(f"M {self.TABLE}", _git(w.main, "status", "--porcelain", "-uall"))
+        self.assertEqual(w.run()[0].verdict, "ok")
+        self.assertEqual(self._read(w.main), full)
+        _write(w.main, self.TABLE, full + "人手備註\n")
+        self.assertEqual(cr.dirty_lines(cr.Git(w.main)), [f" M {self.TABLE}"])
+
     def test_merge_that_changes_the_table_lands_official_and_stays_consistent(self) -> None:
         w = self._world()
         wt = w.agent()
