@@ -491,7 +491,8 @@ class RerouteWorkflowLockTest(unittest.TestCase):
         self.assertEqual(spec["type"], "choice")
         self.assertIn(label, spec["options"])
         self.assertEqual(spec["default"], "macos-latest")
-        want = f"${{{{inputs.{key}||'macos-latest'}}}}"
+        # 重跑換 Intel：排不到 arm64 的紅再排同一種機器多半再撞一次，main 自己的紅才轉得了綠
+        want = f"${{{{github.run_attempt>1&&'{label}'||inputs.{key}||'macos-latest'}}}}"
         for job in ("macos-smoke", "macos-unittests"):
             self.assertEqual(self.doc["jobs"][job]["runs-on"], want, job)
 

@@ -1151,8 +1151,8 @@ jobs:
   macos-smoke:
     name: macOS smoke（實際執行關鍵腳本，非僅語法解析）
     if: github.event_name != 'schedule'
-    # 容量改道（APD §21.14 ⑫；OI-20261218-001）：dispatch 輸入 macos_runner，push 回落 macos-latest
-    runs-on: ${{inputs.macos_runner||'macos-latest'}}
+    # 容量改道（APD §21.12 三；OI-20261218-001）：第一次用 arm64（或 dispatch 指定的），重跑一律換 Intel
+    runs-on: ${{github.run_attempt>1&&'macos-15-intel'||inputs.macos_runner||'macos-latest'}}
     timeout-minutes: 35
     concurrency:
       group: macos-compat-ci-smoke-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
@@ -1561,8 +1561,8 @@ jobs:
   macos-unittests:
     name: macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）
     if: github.event_name != 'schedule'
-    # 容量改道（APD §21.14 ⑫；OI-20261218-001）：dispatch 輸入 macos_runner，push 回落 macos-latest
-    runs-on: ${{inputs.macos_runner||'macos-latest'}}
+    # 容量改道（APD §21.12 三；OI-20261218-001）：第一次用 arm64（或 dispatch 指定的），重跑一律換 Intel
+    runs-on: ${{github.run_attempt>1&&'macos-15-intel'||inputs.macos_runner||'macos-latest'}}
     # OI-20261208-015（沿 DEF-200-593／677 同一套機制）：原本 macos-smoke 內的「tools/tests/」一步
     # 單 runner 跑全集，整支 job 最近三次 push 牆鐘 29.4／30.5／33.2 分、上限 35，已逼近逾時；
     # 全集種子負載亦越過 test_suite_shard 舊「單 runner 錨點」（該絆線觸發了這次分片，見該檔）。

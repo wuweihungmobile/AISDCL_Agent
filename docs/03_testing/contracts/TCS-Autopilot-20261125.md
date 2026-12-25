@@ -488,8 +488,9 @@
 | AC-CI-04a | run 48110959155 attempt 1 錄製（jobs＋annotations＋彙總 job `--log-failed` 僅缺片行）⇒ `cloud-capacity`；`gh run rerun <run> --failed` 恰 1 次；痕跡 `ci_rerun` 含 run／attempt／job／rule=annotation | `CC::Run48110959155ReplayTest` |
 | AC-CI-04b | 負控全部不判容量（真紅的 run 不重跑；同 SHA 其他屬外部因素的 run 照樣逐支重跑，見 `CC::MixedExternalAndRealRedTest`）：同 run 另有一 job 程式紅（問題行非缺片字樣）；annotation 讀不到（gh 失敗）；容量 job 有步驟（`steps≠[]`）；`runner_name≠""`；同一支 run 第 3 次 ⇒ `exhausted`（rc1、`reason=cloud_capacity_exhausted`、category `cloud-capacity`）；`skipped` 的衍生 job 不破壞判準 | `CC::NegativeControlTest` |
 | AC-CI-04c | 缺片字樣同源：實呼叫 `suite_shard.merge_records` 於缺一片的假紀錄，其 problems 每一行都以 `MISSING_SHARD_PREFIXES` 之一開頭；`capacity` 與 `shard_census` 皆經該常數 | `CC::MarkerSingleHomeTest` |
-| AC-CI-04d | 重跑配額跨行程：`wait`、兩次 `once` 各為獨立行程（共用痕跡檔讀回去重）合計 ≤2；同一 `(run,attempt)` 不重複重跑 | `CC::RerunBudgetSharedTest` |
-| AC-CI-04f | 排不到機器的那支一跑完就重跑、其他照等；新 attempt 之前不拿舊紅下結論、不重發；各支次數分開算；真紅與外部服務錯誤不提早動；`--timeout-min` 仍是硬上限（OI-20261225-006） | `CC::RerunWhileOthersStillRunTest` |
+| AC-CI-04d | 重跑配額跨行程：`wait`、兩次 `once` 各為獨立行程（共用痕跡檔讀回去重），每支 run 合計 ≤2；同一 `(run,attempt)` 不重複重跑 | `CC::RerunBudgetSharedTest` |
+| AC-CI-04g | 排不到機器的那支一跑完就重跑、其他照等；新 attempt 之前不拿舊紅下結論、不重發；各支次數分開算；真紅與外部服務錯誤不提早動；`--timeout-min` 仍是硬上限（OI-20261225-006） | `CC::RerunWhileOthersStillRunTest` |
+| AC-CI-04h | macOS 重跑自動換機器：`macos-smoke`／`macos-unittests` 第一次用 `macos-latest`（arm64），`github.run_attempt>1` 用 `macos-15-intel`；`macos-nightly-full` 不換（沒在 Intel 驗過）；重跑用的標籤同樣要過白名單（OI-20261218-001） | `test_ciwait_actuate.py`、`test_gha_action_versions.py::TestRunnerLabelWhitelist` |
 | AC-CI-04e | `gh run rerun` 的 argv 字面只准出現在 `capacity.py`（AST 站點鎖）；`core.queue_rerun` 改委派 capacity（REQ-AP-CI-01 既有 AT `CW::QueueTimeoutTest` 全數照舊綠） | `CC::RerunSingleHomeTest` |
 | AC-CI-04f | 用盡後立案題名含「非程式錯」、category `cloud-capacity`、不進 `backlog --json`；其後代 SHA 該 workflow 綠 ⇒ 驅動器結案（證據同 05d） | `OD::CiPendingNotCountedTest::test_capacity_not_in_backlog` |
 | AC-CI-05a | `{"ci":…}` 子型：sha 非 40 碼小寫 hex、workflows 空／含空字串、帶 `argv`／`pass`／未知鍵 ⇒ 拒；正例通過 | `OL::CiCheckSpecTest` |

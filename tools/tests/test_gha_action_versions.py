@@ -490,15 +490,19 @@ _ALLOWED_RUNNER_LABELS = frozenset({
 })
 _RUNS_ON_RE = re.compile(r"^\s*runs-on:\s*(\S+)\s*$")
 #: `${{ … }}` 運算式——本鎖判不出任意運算式的真值，故不套白名單，改為「出現即需人裁定」。
-#: 唯一擴充（OI-20261218-001，容量改道）：`${{inputs.<名>||'<字面>'}}` 這**一種**形態可解——
-#: 取值面＝該 workflow `workflow_dispatch.inputs.<名>` 的 `choice` options ∪ 回落字面，逐一套
-#: 白名單（`resolve_runner_expr`）；解不出（非 choice、缺輸入、其他運算式）照舊紅，不加豁免。
+#: 唯一擴充（OI-20261218-001，容量改道）：`${{inputs.<名>||'<字面>'}}`，前面可多一段
+#: `github.run_attempt>1&&'<重跑用的字面>'||`，這**一種**形態可解——取值面＝該 workflow
+#: `workflow_dispatch.inputs.<名>` 的 `choice` options ∪ 各字面，逐一套白名單
+#: （`resolve_runner_expr`）；解不出（非 choice、缺輸入、其他運算式）照舊紅，不加豁免。
 _RUNNER_EXPR_RE = re.compile(r"\$\{\{")
-_RUNNER_INPUT_EXPR_RE = re.compile(r"^\$\{\{inputs\.([A-Za-z0-9_]+)\|\|'([A-Za-z0-9.-]+)'\}\}$")
+_RUNNER_INPUT_EXPR_RE = re.compile(
+    r"^\$\{\{(?:github\.run_attempt>1&&'(?P<rerun>[A-Za-z0-9.-]+)'\|\|)?"
+    r"inputs\.(?P<key>[A-Za-z0-9_]+)\|\|'(?P<lit>[A-Za-z0-9.-]+)'\}\}$")
 
 
 def resolve_runner_expr(label: str, workflow_text: str) -> list[str] | None:
-    """`${{inputs.X||'lit'}}` ⇒ [X 的 choice options…, lit]；其餘（或 X 不是 choice）回 None。"""
+    """`${{inputs.X||'lit'}}` ⇒ [X 的 choice options…, lit]（有重跑段再加它的字面）；其餘（或 X
+    不是 choice）回 None。"""
     import yaml  # noqa: PLC0415
 
     mt = _RUNNER_INPUT_EXPR_RE.match(label)
@@ -506,10 +510,10 @@ def resolve_runner_expr(label: str, workflow_text: str) -> list[str] | None:
         return None
     doc = yaml.safe_load(workflow_text) or {}
     on = doc.get("on", doc.get(True)) or {}
-    spec = ((on.get("workflow_dispatch") or {}).get("inputs") or {}).get(mt.group(1))
+    spec = ((on.get("workflow_dispatch") or {}).get("inputs") or {}).get(mt["key"])
     if not isinstance(spec, dict) or spec.get("type") != "choice" or not spec.get("options"):
         return None
-    return [str(o) for o in spec["options"]] + [mt.group(2)]
+    return [*map(str, spec["options"]), mt["lit"], *([mt["rerun"]] if mt["rerun"] else [])]
 
 
 def _expr_labels() -> list[tuple[str, str, list[str] | None]]:
@@ -578,6 +582,10 @@ class TestRunnerLabelWhitelist(unittest.TestCase):
         self.assertIsNone(resolve_runner_expr("${{ matrix.os }}", wf))
         self.assertEqual(resolve_runner_expr("${{inputs.c||'macos-latest'}}", wf),
                          ["macos-latest", "macos-latest"])
+        rerun = "${{github.run_attempt>%d&&'macos-99'||inputs.c||'macos-latest'}}"
+        self.assertEqual(resolve_runner_expr(rerun % 1, wf),
+                         ["macos-latest", "macos-latest", "macos-99"], "重跑用的標籤也要過白名單")
+        self.assertIsNone(resolve_runner_expr(rerun % 2, wf))
 
     def test_no_unresolvable_matrix_runner_sneaks_in(self) -> None:
         """`${{ … }}` 形態本鎖判不出真值 ⇒ 出現即要求人裁定，不得靜默放行（唯一可解形態除外）。"""
