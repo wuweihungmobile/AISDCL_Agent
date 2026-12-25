@@ -1,4 +1,4 @@
-# 受測面：tools/lib/selfimproving/mea.py（程式碼鎖，非散文）
+# 受測面：tools/lib/selfimproving/measure.py（程式碼鎖，非散文）
 """SelfImproving P3 測試共用夾具（TCS-SelfImproving-P3 §5；底線開頭、不被收集）。
 
 建在 P1、P2 夾具之上（呼叫形態不變，R134）；各 P3 測試檔的 `setUpModule` 呼叫 `fx.setup("si_p3_")`。

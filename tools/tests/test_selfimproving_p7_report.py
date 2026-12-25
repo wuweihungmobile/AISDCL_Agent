@@ -515,7 +515,7 @@ class TestReasons(P7TestCase):
         for path in sorted(PKG.glob("*.py")):
             if path.name != "nextstep.py":
                 seen[path.name] = string_constants(path)
-        known = {("RUN-BUSY", "patrol.py"), ("PUSH-GIT-UNAVAILABLE", "btwrite.py"),
+        known = {("RUN-BUSY", "patrol.py"), ("PUSH-GIT-UNAVAILABLE", "backtest_write.py"),
                  ("PUSH-GIT-UNAVAILABLE", "promote.py"), ("PUSH-GIT-UNAVAILABLE", "schedwrite.py"),
                  # P7 前既有字串；固定白話句無法在實作端迴避
                  ("PUSH-GIT-UNAVAILABLE", "writeverbs.py")}

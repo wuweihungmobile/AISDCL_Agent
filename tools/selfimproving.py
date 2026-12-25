@@ -587,8 +587,8 @@ def _obs_write(repo: Path, args: argparse.Namespace) -> int:
 
 def _backtest(repo: Path, args: argparse.Namespace) -> int:
     """`backtest`（P6，FR-SI-46）：C 類（`AUTOSDD_UNATTENDED` 有設一律拒收，連 `cases --check`）；
-    判準與寫檔在 `btcases`／`btwrite`／`btrecord`，只在此延遲 import。"""
-    from lib.selfimproving import btcases
+    判準與寫檔在 `backtest_cases`／`backtest_write`／`backtest_record`，只在此延遲 import。"""
+    from lib.selfimproving import backtest_cases
     from lib.selfimproving import writeverbs as wv
 
     js, cmd = args.json, args.bt_cmd
@@ -599,30 +599,30 @@ def _backtest(repo: Path, args: argparse.Namespace) -> int:
         return out.rc
     try:
         if cmd == "cases" and args.check:
-            got = btcases.check_latest(repo, Git(repo))
+            got = backtest_cases.check_latest(repo, Git(repo))
             obj = {"ok": True, "verb": "backtest", "sub": "cases-check", **got}
             out = wv.Out(0, json.dumps(obj, ensure_ascii=False) + "\n" if js else
                          "ok backtest cases-check " + " ".join(f"{k}={v}" for k, v in got.items())
                          + "\n")
         elif cmd == "cases":
-            from lib.selfimproving import btwrite
+            from lib.selfimproving import backtest_write
 
-            out = btwrite.cases_build(repo, args.version, js)
+            out = backtest_write.cases_build(repo, args.version, js)
         elif cmd == "prepare":
-            from lib.selfimproving import btwrite
+            from lib.selfimproving import backtest_write
 
-            out = btwrite.prepare(repo, args.seed, args.k, args.root, js)
+            out = backtest_write.prepare(repo, args.seed, args.k, args.root, js)
         elif cmd == "cleanup":
-            from lib.selfimproving import btwrite
+            from lib.selfimproving import backtest_write
 
-            out = btwrite.cleanup(repo, args.batch, args.root, js)
+            out = backtest_write.cleanup(repo, args.batch, args.root, js)
         else:
-            from lib.selfimproving import btrecord
+            from lib.selfimproving import backtest_record
 
-            out = (btrecord.score(repo, args.batch, args.root, js) if cmd == "score" else
-                   btrecord.answer(repo, args.batch, args.case, args.file, args.agent_id,
+            out = (backtest_record.score(repo, args.batch, args.root, js) if cmd == "score" else
+                   backtest_record.answer(repo, args.batch, args.case, args.file, args.agent_id,
                                    args.root, js))
-    except btcases.BtError as exc:
+    except backtest_cases.BtError as exc:
         out = wv.reject(repo, "backtest", exc.codes, js)
     _emit(out.text)
     return out.rc
@@ -650,9 +650,9 @@ def _obs_archive(repo: Path, args: argparse.Namespace) -> int:
 
 
 def _measure(repo: Path, args: argparse.Namespace) -> int:
-    from lib.selfimproving import meawrite
+    from lib.selfimproving import measure_write
 
-    res = meawrite.measure(repo, by=args.by, record_check=args.record_check, as_json=args.json)
+    res = measure_write.measure(repo, by=args.by, record_check=args.record_check, as_json=args.json)
     _emit(res.text)
     return res.rc
 

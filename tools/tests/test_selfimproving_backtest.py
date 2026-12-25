@@ -1,6 +1,7 @@
 """SelfImproving P6 歷史缺陷反事實回測的驗收測試（TCS-SelfImproving-P6 BT 檔與 SY 的 BT 部分）。
 
-受測模組：`tools/lib/selfimproving/btcases.py`、`btscore.py`、`btwrite.py`、`btrecord.py`、
+受測模組：`tools/lib/selfimproving/backtest_cases.py`、`backtest_score.py`、`backtest_write.py`、
+`backtest_record.py`、
 `status.py`（`backtest` 鍵）、`evcheck.py`（結果帳本對帳）、`fourqparse.py`（`PROOF-BACKTEST`）、
 `unattended.py`、入口 `tools/selfimproving.py`。方法名含 AT 底線形；全部以暫存 git repo 與假家目錄
 （`px.claude_home`）進行，不讀真實家目錄、不連網、不呼叫任何模型、不在真 repo 建 worktree。
@@ -28,7 +29,7 @@ import _selfimproving_fixtures as fx
 import _selfimproving_p6_fixtures as px
 import _selfimproving_p7_fixtures as p7x
 
-from lib.selfimproving import btcases, btscore, evspec, fourqparse
+from lib.selfimproving import backtest_cases, backtest_score, evspec, fourqparse
 from lib.selfimproving import events as si_events
 from lib.selfimproving import writeverbs as wv
 from lib.selfimproving.git import Git
@@ -100,7 +101,7 @@ class BtCase(fx.SiTestCase):
 
 
 class TestCases(BtCase):
-    """tools/lib/selfimproving/btcases.py、btwrite.py（AC-SI-46-1）。"""
+    """tools/lib/selfimproving/backtest_cases.py、backtest_write.py（AC-SI-46-1）。"""
 
     def build(self, repo, *extra):
         rc, out, err = self.bt(repo, "cases", "--build", *extra)
@@ -138,7 +139,7 @@ class TestCases(BtCase):
         self.build(repo)
         obj = self.load(repo)
         got = {e["id"]: e["reason"] for e in obj["excluded"]}
-        self.assertEqual(set(got.values()), set(btcases.EXCLUDE_REASONS))
+        self.assertEqual(set(got.values()), set(backtest_cases.EXCLUDE_REASONS))
         case_ids = {c["id"] for c in obj["cases"]}
         for ident, why in {**info["obs"], **info["def"]}.items():
             if why:
@@ -147,14 +148,14 @@ class TestCases(BtCase):
 
     def test_AT_646_1_2_deterministic_versioned_and_never_overwritten(self):
         repo, _ = px.bt_repo()
-        with mock.patch.object(btcases, "now_iso", return_value="2026-11-10T09:00:00+08:00"):
+        with mock.patch.object(backtest_cases, "now_iso", return_value="2026-11-10T09:00:00+08:00"):
             self.build(repo)
-        with mock.patch.object(btcases, "now_iso", return_value="2026-11-10T10:00:00+08:00"):
+        with mock.patch.object(backtest_cases, "now_iso", return_value="2026-11-10T10:00:00+08:00"):
             self.assertEqual(self.build(repo, "--version", "2")[0], 0)
         one, two = self.load(repo, 1), self.load(repo, 2)
         self.assertEqual((one["version"], two["version"]), (1, 2))
         self.assertNotEqual(one["generated_at"], two["generated_at"])
-        self.assertEqual(btcases.dumps(one["cases"]), btcases.dumps(two["cases"]))
+        self.assertEqual(backtest_cases.dumps(one["cases"]), backtest_cases.dumps(two["cases"]))
         path = repo / px.BT_DIR / "cases-v1.json"
         before = path.read_bytes()
         rc, out, _ = self.build(repo, "--version", "1")
@@ -168,7 +169,7 @@ class TestCases(BtCase):
         self.build(repo)
         path = repo / px.BT_DIR / "cases-v1.json"
         raw = path.read_bytes()
-        self.assertEqual(raw, btcases.dumps(json.loads(raw)).encode("utf-8"))
+        self.assertEqual(raw, backtest_cases.dumps(json.loads(raw)).encode("utf-8"))
         self.assertTrue(raw.endswith(b"}\n") and b"\r" not in raw)
         self.assertEqual(self.bt(repo, "cases", "--check")[0], 0)
         path.write_bytes(raw.replace(b'"version": 1', b'"version":  1', 1))
@@ -176,13 +177,13 @@ class TestCases(BtCase):
         self.assertEqual((rc, self.codes(out)), (1, {"BT-CASES-FORMAT"}))
         obj = json.loads(raw)
         obj["cases"][0]["pre_commit"] = "0" * 40
-        path.write_bytes(btcases.dumps(obj).encode("utf-8"))
+        path.write_bytes(backtest_cases.dumps(obj).encode("utf-8"))
         rc, out, _ = self.bt(repo, "cases", "--check")
         self.assertEqual((rc, self.codes(out)), (1, {"BT-CASES-FORMAT"}))
 
 
 class TestPrepare(BtCase):
-    """tools/lib/selfimproving/btwrite.py（AC-SI-46-2）。"""
+    """tools/lib/selfimproving/backtest_write.py（AC-SI-46-2）。"""
 
     def test_AT_646_2_1_reproducible_sampling_and_repo_outside_snapshots(self):
         repo, _ = px.bt_repo()
@@ -200,7 +201,7 @@ class TestPrepare(BtCase):
             snap = Path(c["snap"])
             self.assertEqual(git_out(snap, "rev-parse", "HEAD"), by_id["pre_commit"])
             self.assertEqual(git_out(snap, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD")  # detached
-            self.assertFalse(btscore.inside(repo, snap))
+            self.assertFalse(backtest_score.inside(repo, snap))
             task = (root / "BT-001" / "tasks" / f"{c['slot']}.md").read_text(encoding="utf-8")
             self.assertIn(c["nonce"], task)
             self.assertIn(c["snap"], task)
@@ -267,13 +268,13 @@ class TestPrepare(BtCase):
             self.assertEqual(a[:2], ("-c", "core.longpaths=true"))
             self.assertEqual(k.get("timeout"), 600)
         self.assertFalse(any("--force" in a for a, _ in calls))
-        tree = ast.parse((PKG / "btwrite.py").read_text(encoding="utf-8"))
+        tree = ast.parse((PKG / "backtest_write.py").read_text(encoding="utf-8"))
         self.assertFalse([n for n in ast.walk(tree) if isinstance(n, ast.Constant)
                           and isinstance(n.value, str) and "--force" in n.value])
 
 
 class TestAnswer(BtCase):
-    """tools/lib/selfimproving/btrecord.py（AC-SI-46-3）。"""
+    """tools/lib/selfimproving/backtest_record.py（AC-SI-46-3）。"""
 
     def put(self, obj) -> str:
         f = fx.new_dir("ans")
@@ -327,7 +328,7 @@ class TestAnswer(BtCase):
 
 
 class TestScore(unittest.TestCase):
-    """tools/lib/selfimproving/btscore.py（AC-SI-46-4）。"""
+    """tools/lib/selfimproving/backtest_score.py（AC-SI-46-4）。"""
 
     def test_AT_646_4_1_score_case_golden_table(self):
         two = ["src/a.py", "src/b.py"]
@@ -342,23 +343,23 @@ class TestScore(unittest.TestCase):
             (two, ["src/a.py", "src/b.py"], 1, 1, 1, 1, Fraction(1), Fraction(1)),
         ]
         for changed, sus, rank, h1, h3, h5, prec, rec in table:
-            got = btscore.score_case(changed, sus)
+            got = backtest_score.score_case(changed, sus)
             self.assertEqual((got["rank"], got["hit1"], got["hit3"], got["hit5"],
                               got["precision"], got["recall"]),
                              (rank, h1, h3, h5, prec, rec), (changed, sus))
 
     def test_AT_646_4_E_1_aggregate_uses_exact_arithmetic(self):
-        zero = btscore.aggregate([])
+        zero = backtest_score.aggregate([])
         self.assertEqual((zero["n"], zero["prec_pm"], zero["rec_pm"], zero["n0"]), (0, 0, 0, True))
 
         def agg(*ps):
-            return btscore.aggregate([{"hit1": 0, "hit3": 0, "hit5": 0, "precision": p,
+            return backtest_score.aggregate([{"hit1": 0, "hit3": 0, "hit5": 0, "precision": p,
                                        "recall": Fraction(0)} for p in ps])
         self.assertEqual(agg(Fraction(1, 3))["prec_pm"], 333)
         self.assertEqual(agg(Fraction(2, 3))["prec_pm"], 667)
         self.assertEqual(agg(Fraction(1, 8), Fraction(3, 8))["prec_pm"], 250)
         self.assertEqual(agg(Fraction(1, 2000))["prec_pm"], 1)  # 恰 .5 進位
-        tree = ast.parse((PKG / "btscore.py").read_text(encoding="utf-8"))
+        tree = ast.parse((PKG / "backtest_score.py").read_text(encoding="utf-8"))
         calls = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call)
                  and isinstance(n.func, ast.Name)}
         self.assertFalse(calls & {"float", "round"})
@@ -367,7 +368,7 @@ class TestScore(unittest.TestCase):
 
 
 class TestScoreFlow(BtCase):
-    """tools/lib/selfimproving/btrecord.py（AC-SI-46-4 彙總只算 ok 案）。"""
+    """tools/lib/selfimproving/backtest_record.py（AC-SI-46-4 彙總只算 ok 案）。"""
 
     def test_AT_646_4_2_only_ok_cases_enter_the_denominator(self):
         repo, _ = px.bt_repo()
@@ -382,7 +383,7 @@ class TestScoreFlow(BtCase):
 
 
 class TestInside(unittest.TestCase):
-    """tools/lib/selfimproving/btscore.py 的 `inside`（兩種路徑語意各跑一組，零 skip）。"""
+    """tools/lib/selfimproving/backtest_score.py 的 `inside`（兩種路徑語意各跑一組，零 skip）。"""
 
     def test_inside_table_for_both_path_semantics(self):
         ident = lambda p: p  # noqa: E731
@@ -397,15 +398,16 @@ class TestInside(unittest.TestCase):
                  ("/snap/s1", "/etc/passwd", False)]
         for mod, rows in ((ntpath, nt), (posixpath, posix)):
             for snap, target, want in rows:
-                self.assertEqual(btscore.inside(snap, target, pathmod=mod, realpath=ident), want,
+                self.assertEqual(backtest_score.inside(snap, target, pathmod=mod, realpath=ident),
+                    want,
                                  (mod.__name__, target))
         link = {"/snap/s1/link": "/etc/passwd"}
-        self.assertFalse(btscore.inside(  # posix-abs-ok: 同上
+        self.assertFalse(backtest_score.inside(  # posix-abs-ok: 同上
             "/snap/s1", "/snap/s1/link", pathmod=posixpath, realpath=lambda p: link.get(p, p)))
 
 
 class TestLeakAudit(BtCase):
-    """tools/lib/selfimproving/btscore.py 的 `audit_case`（AC-SI-46-5；fail-closed）。"""
+    """tools/lib/selfimproving/backtest_score.py 的 `audit_case`（AC-SI-46-5；fail-closed）。"""
 
     NONCE = "n0nce1234567"
 
@@ -419,7 +421,7 @@ class TestLeakAudit(BtCase):
 
     def audit(self, lines, **kw):
         with px.claude_home(self.repo, SID, {self.aid: lines} if lines is not None else {}):
-            return btscore.audit_case(self.repo, self.aid, str(self.snap), self.NONCE, **kw)
+            return backtest_score.audit_case(self.repo, self.aid, str(self.snap), self.NONCE, **kw)
 
     def clean(self):
         return px.clean_lines(self.NONCE, self.snap)
@@ -462,15 +464,15 @@ class TestLeakAudit(BtCase):
         for lines in ([{"type": "garbage"}], [px.line("user", f"任務碼 {self.NONCE}")]):
             self.assertEqual(self.audit(lines), "transcript-missing")  # 零 assistant 行
         with px.claude_home(self.repo, SID, {self.aid: c}):
-            base = btscore.transcript.transcript_dir(self.repo) / SID / "subagents"
+            base = backtest_score.transcript.transcript_dir(self.repo) / SID / "subagents"
             sib = base.parent.parent / "other-sid" / "subagents"
             sib.mkdir(parents=True)
             shutil.copy(base / f"agent-{self.aid}.jsonl", sib / f"agent-{self.aid}.jsonl")
-            self.assertEqual(btscore.audit_case(self.repo, self.aid, str(snap), self.NONCE),
+            self.assertEqual(backtest_score.audit_case(self.repo, self.aid, str(snap), self.NONCE),
                              "transcript-missing")  # 同 id 兩檔
             (base / f"agent-{self.aid}.jsonl").write_bytes(b"not json\n")
             (sib / f"agent-{self.aid}.jsonl").unlink()
-            self.assertEqual(btscore.audit_case(self.repo, self.aid, str(snap), self.NONCE),
+            self.assertEqual(backtest_score.audit_case(self.repo, self.aid, str(snap), self.NONCE),
                              "transcript-missing")  # 不可解析
 
     def handback(self, hid="toolu_h1", *, err=False, flag=True, echo=True):
@@ -490,7 +492,7 @@ class TestLeakAudit(BtCase):
         return [*self.clean()[:-1], *self.handback()]
 
     def test_AT_646_5_E_3_harness_handback_tool_is_not_a_leak(self):
-        """tools/lib/selfimproving/btscore.py：交卷工具不算洩漏，路徑與其他工具判準不變。"""
+        """tools/lib/selfimproving/backtest_score.py：交卷工具不算洩漏，路徑與其他工具判準不變。"""
         c = self.clean()
         bad_read = px.line("tool", name="Read", input_={"file_path": str(self.repo / "a.py")})
         bash = px.line("tool", name="Bash", input_={"command": "ls"})
@@ -499,7 +501,8 @@ class TestLeakAudit(BtCase):
         self.assertEqual(self.audit([*c[:-1], bash, *self.handback()]), "tool-not-allowed:Bash")
 
     def test_AT_646_5_E_4_handback_closure_needs_a_matching_ok_result(self):
-        """tools/lib/selfimproving/btscore.py `_closed`：收尾只認緊鄰交卷 id 的非錯誤回應。"""
+        """tools/lib/selfimproving/backtest_score.py `_closed`：收尾只認緊鄰交卷 id 的非錯誤回應。
+        """
         c = self.clean()[:-1]
         for flag in (True, False):
             self.assertIsNone(self.audit([*c, *self.handback(flag=flag)]), flag)
@@ -516,12 +519,13 @@ class TestLeakAudit(BtCase):
             self.assertEqual(self.audit(t), "transcript-open", len(t))
 
     def test_AT_646_5_E_5_handback_alone_is_not_a_read(self):
-        """tools/lib/selfimproving/btscore.py：只交卷、零讀取＝no-reads（交卷不計入讀取）。"""
+        """tools/lib/selfimproving/backtest_score.py：只交卷、零讀取＝no-reads（交卷不計入讀取）。
+        """
         c = self.clean()
         self.assertEqual(self.audit([c[0], *self.handback()]), "no-reads")
 
     def test_AT_646_5_E_6_read_target_falls_back_to_path_key(self):
-        """tools/lib/selfimproving/btscore.py `_tool_verdict`：file_path 優先、其次 path。"""
+        """tools/lib/selfimproving/backtest_score.py `_tool_verdict`：file_path 優先、其次 path。"""
         c, snap = self.clean(), self.snap
         inside, outside = str(snap / "src" / "a.py"), str(self.repo / "a.py")
 
@@ -537,7 +541,8 @@ class TestLeakAudit(BtCase):
         empty = fx.new_dir("emptyhome")
         empty.mkdir()
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(empty)}):
-            self.assertEqual(btscore.audit_case(self.repo, self.aid, str(self.snap), self.NONCE),
+            self.assertEqual(backtest_score.audit_case(self.repo, self.aid, str(self.snap),
+                self.NONCE),
                              "transcript-missing")
         repo, _ = px.bt_repo()
         batch, meta, bdir = self.prepared(repo, 2, 2)
@@ -550,7 +555,7 @@ class TestLeakAudit(BtCase):
 
 
 class TestLedger(BtCase):
-    """tools/lib/selfimproving/btrecord.py、evcheck.py（AC-SI-46-6）。"""
+    """tools/lib/selfimproving/backtest_record.py、evcheck.py（AC-SI-46-6）。"""
 
     def test_AT_646_6_1_ledger_row_and_event_agree(self):
         repo, _ = px.bt_repo(matrix=False)
@@ -615,7 +620,7 @@ class TestLedger(BtCase):
 
 
 class TestCleanup(BtCase):
-    """tools/lib/selfimproving/btwrite.py（AC-SI-46-7）。"""
+    """tools/lib/selfimproving/backtest_write.py（AC-SI-46-7）。"""
 
     def test_AT_646_7_1_cleanup_uses_worktree_remove_then_prune(self):
         repo, _ = px.bt_repo()
@@ -749,8 +754,8 @@ def cap():
 
 
 ALLOWED = tuple(re.compile(p) for p in (
-    r"^tools/lib/selfimproving/(registry|netguard|htmltext|expand|evspec6|btcases|btscore|regwrite"
-    r"|btwrite|btrecord)\.py$",
+    r"^tools/lib/selfimproving/(registry|netguard|htmltext|expand|evspec6|backtest_cases"
+    r"|backtest_score|regwrite|backtest_write|backtest_record)\.py$",
     r"^tools/lib/selfimproving/(fetch|research|evspec|events|evcheck|check|fourqparse|params"
     r"|consoleaudit|patrol|patrolrun|status|unattended|sched|issuemap)\.py$",
     r"^tools/selfimproving\.py$",
@@ -795,9 +800,10 @@ class TestSystem(BtCase):
         counts = {k: sum(1 for v in c.CAPABILITY.values() if v == k) for k in c.CATEGORIES}
         want = {"ro": 57, "rw": 15, "net": 2, "exec": 6}
         self.assertEqual((len(c.CAPABILITY), counts), (80, want))
-        for n in ("registry", "netguard", "htmltext", "expand", "evspec6", "btcases", "btscore"):
+        for n in ("registry", "netguard", "htmltext", "expand", "evspec6", "backtest_cases",
+            "backtest_score"):
             self.assertEqual(c.CAPABILITY[f"{n}.py"], "ro", n)
-        for n in ("regwrite", "btwrite", "btrecord"):
+        for n in ("regwrite", "backtest_write", "backtest_record"):
             self.assertEqual(c.CAPABILITY[f"{n}.py"], "rw", n)
         names = {p.name for p in c.PKG.glob("*.py")}
         texts = {n: (c.PKG / n).read_text(encoding="utf-8") for n in names}
@@ -809,10 +815,11 @@ class TestSystem(BtCase):
     def test_AT_690_1_E_1_registry_judgement_has_teeth_for_the_new_files(self):
         c = cap()
         injections = {
-            "btcases": ("\n_X = Path('a').write_text('x')\n", "btcases.py", "寫入"),
+            "backtest_cases": ("\n_X = Path('a').write_text('x')\n", "backtest_cases.py", "寫入"),
             "htmltext": ("\nimport socket\n", "htmltext.py", "socket"),
-            "btscore": ("\nfrom . import btwrite\n", "btscore.py", "btwrite"),
-            "btwrite": ("\nimport subprocess\n", "btwrite.py", "subprocess"),
+            "backtest_score": ("\nfrom . import backtest_write\n", "backtest_score.py",
+                "backtest_write"),
+            "backtest_write": ("\nimport subprocess\n", "backtest_write.py", "subprocess"),
         }
         for key, (code, fname, cause) in injections.items():
             with self.subTest(key):
@@ -823,9 +830,9 @@ class TestSystem(BtCase):
                                                + code, encoding="utf-8")
                 got = c.capability_problems(pkg, c.CAPABILITY, c.ENTRY)
                 self.assertTrue([g for g in got if fname in g and cause in g], got)
-        reg = {k: v for k, v in c.CAPABILITY.items() if k != "btcases.py"}
+        reg = {k: v for k, v in c.CAPABILITY.items() if k != "backtest_cases.py"}
         got = c.capability_problems(c.PKG, reg, c.ENTRY)
-        self.assertTrue([g for g in got if "btcases.py" in g and "未登記" in g], got)
+        self.assertTrue([g for g in got if "backtest_cases.py" in g and "未登記" in g], got)
 
     def test_AT_690_3_1_no_regression_on_counts_and_skip_output(self):
         repo = fx.p1_base()
@@ -850,12 +857,12 @@ class TestSystem(BtCase):
         """tools/tests/_selfimproving_p6_fixtures.py 的範圍守衛機制（AT-690-4-1）：夾具 git repo 上
         「設了基準且越界＝紅」「只改允許集合＝綠」「終點早於 HEAD 時只看 BASE..TIP」。"""
         bad, base = px.scope_fixture({"README.md": "x\n"}, {
-            "tools/lib/selfimproving/btcases.py": "a\n",
+            "tools/lib/selfimproving/backtest_cases.py": "a\n",
             "docs/01_requirements/SelfImproving_PRD.md": "p\n"})
         good, gbase = px.scope_fixture({"README.md": "x\n"},
-                                       {"tools/lib/selfimproving/btcases.py": "a\n"})
+                                       {"tools/lib/selfimproving/backtest_cases.py": "a\n"})
         tipped, tbase = px.scope_fixture({"README.md": "x\n"},
-                                         {"tools/lib/selfimproving/btscore.py": "a\n"},
+                                         {"tools/lib/selfimproving/backtest_score.py": "a\n"},
                                          {"AgentConsole/late.txt": "z\n"})
         for repo in (bad, good, tipped):
             self.addCleanup(shutil.rmtree, repo.parent, True)

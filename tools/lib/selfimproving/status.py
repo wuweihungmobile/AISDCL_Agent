@@ -11,12 +11,12 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from . import btscore as si_btscore
+from . import backtest_score as si_btscore
 from . import capacity as si_capacity
-from . import consoleaudit, fourqparse, meaplan
+from . import consoleaudit, fourqparse, measure_plan
 from . import events as si_events
 from . import fold as si_fold
-from . import mea as si_mea
+from . import measure as si_measure
 from . import params as si_params
 from . import registry as si_registry
 from . import scan as si_scan
@@ -90,18 +90,18 @@ def measure_value(repo: Path, git: Git, params: dict, events: list[dict] | None)
         return {"status": "NOT-EVALUABLE", "reason": "carrier-not-established"}
     if not set(MEASURE_KEYS) <= si_params.valid_keys(params):
         return {"status": "NOT-EVALUABLE", "reason": "params-invalid"}
-    ctx = si_mea.build_ctx(repo, git, params, events)
+    ctx = si_measure.build_ctx(repo, git, params, events)
     if ctx.bad:
-        return {"status": "NOT-EVALUABLE", "reason": si_mea.INVALID}
-    plan = meaplan.plan(ctx)
-    bad = meaplan.input_problems(ctx, plan)
+        return {"status": "NOT-EVALUABLE", "reason": si_measure.INVALID}
+    plan = measure_plan.plan(ctx)
+    bad = measure_plan.input_problems(ctx, plan)
     if bad:
         return {"status": "NOT-EVALUABLE", "reason": bad[0].lower()}
     keep = ("prop", "state", "result", "n_opp")
     return {"status": "read", "due": len(plan),
-            "windows": [{k: w[k] for k in keep} for w in meaplan.window_rows(ctx)],
-            "candidates_unsettled": meaplan.unsettled_candidates(ctx),
-            "rollback_pending": meaplan.rollback_pending(ctx)}
+            "windows": [{k: w[k] for k in keep} for w in measure_plan.window_rows(ctx)],
+            "candidates_unsettled": measure_plan.unsettled_candidates(ctx),
+            "rollback_pending": measure_plan.rollback_pending(ctx)}
 
 
 def schedule_value(events: list[dict] | None, params: dict, read_home: bool, now=None,

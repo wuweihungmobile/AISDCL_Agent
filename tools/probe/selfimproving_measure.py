@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib.selfimproving import events as si_events  # noqa: E402
-from lib.selfimproving import mea, meastat  # noqa: E402
+from lib.selfimproving import measure, measure_stat  # noqa: E402
 from lib.selfimproving import params as si_params  # noqa: E402
 from lib.selfimproving.git import Git  # noqa: E402
 
@@ -46,9 +46,9 @@ def build_report(repo: Path) -> dict:
     """探針輸出物件（鍵序固定）；`params.json` 的量測鍵無效拋 `UsageError`。"""
     params, git = _load_params(repo), Git(repo)
     events = si_events.load_sound_events(repo / si_events.LEDGER_REL)
-    ctx = mea.build_ctx(repo, git, params, events or [])
-    rep = meastat.metrics(repo, git, ctx, events is not None)
-    fp, parts = meastat.fingerprint(repo, params)
+    ctx = measure.build_ctx(repo, git, params, events or [])
+    rep = measure_stat.metrics(repo, git, ctx, events is not None)
+    fp, parts = measure_stat.fingerprint(repo, params)
     return {"schema_rev": 1, "fingerprint": fp, "fingerprint_parts": parts, "head_sha": git.head(),
             "params": {k: params[k] for k in ("w_opp", "w_min", "w_evt", "w_n")},
             "success": rep["success"], "info": rep["info"], "falsification": rep["falsification"],

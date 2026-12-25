@@ -1,7 +1,8 @@
-# 受測面：tools/lib/selfimproving/mea.py（程式碼鎖，非散文）
+# 受測面：tools/lib/selfimproving/measure.py（程式碼鎖，非散文）
 """SelfImproving P3 採納量測窗、回滾偵測與劣化暫停的驗收（TCS-SelfImproving-P3 §2 A 組；21 個 AT）。
 
-受測：`tools/lib/selfimproving/mea.py`、`meaplan.py`、`meawrite.py`（`measure` 動詞與 attr 動詞的
+受測：`tools/lib/selfimproving/measure.py`、`measure_plan.py`、`measure_write.py`（`measure` 動詞與
+attr 動詞的
 同鎖追加）、`fold.py`（R114 的 amend 校驗與 SUSPENDED）。情境建構器住
 `_selfimproving_p3_fixtures.py`。
 """
@@ -21,7 +22,7 @@ from _selfimproving_p3_fixtures import D3, evl, win
 
 from lib.selfimproving import card as si_card
 from lib.selfimproving import decgrammar
-from lib.selfimproving import meawrite as si_meawrite
+from lib.selfimproving import measure_write as si_meawrite
 
 
 def setUpModule():

@@ -330,7 +330,7 @@ def sha_lf(raw: bytes) -> str:
 
 def loop_snapshot(repo: Path, params: dict, events: list[dict] | None) -> dict:
     """迴圈層快照（唯讀、不寫 `mea.*`；D-EQA-26）：M1、M4、M5a、M5b 的狀態、值、n、理由。"""
-    from . import mea, meastat  # 延遲：量測碼只在入帳時載入
+    from . import measure, measure_stat  # 延遲：量測碼只在入帳時載入
     from .git import Git
     from .status import MEASURE_KEYS
 
@@ -341,8 +341,8 @@ def loop_snapshot(repo: Path, params: dict, events: list[dict] | None) -> dict:
     if not set(MEASURE_KEYS) <= si_params.valid_keys(params):
         return ne("params-invalid")
     git = Git(repo)
-    ctx = mea.build_ctx(repo, git, params, events)
-    s = meastat.metrics(repo, git, ctx, carrier=True)["success"]
+    ctx = measure.build_ctx(repo, git, params, events)
+    s = measure_stat.metrics(repo, git, ctx, carrier=True)["success"]
     return {"m1": s["m1"], "m4": s["m4"], "m5a": s["m5"]["main"], "m5b": s["m5"]["all"]}
 
 

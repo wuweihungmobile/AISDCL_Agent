@@ -1,8 +1,8 @@
 """SelfImproving 反事實回測的案例庫：常數、案例產生純函式、抽樣、批次讀取（FR-SI-46；P6）。
 
 能力類別 `ro`：只讀兩份帳本與 git 歷史（git 事實一律經 `git.py` 的 `Git`），不寫任何檔；寫檔在
-`btwrite.py`。案例＝已修好缺陷的「修復前快照」資料：症狀取自帳本指定欄、`changed_files` 取自修復
-commit 的程式檔。確定性：同一帳本與同一 git 歷史重跑產生的 `cases[]` 位元組相同（AC-SI-46-1）。
+`backtest_write.py`。案例＝已修好缺陷的「修復前快照」資料：症狀取自帳本指定欄、`changed_files` 取自
+修復 commit 的程式檔。確定性：同一帳本與同一 git 歷史重跑產生的 `cases[]` 位元組相同（AC-SI-46-1）。
 """
 
 from __future__ import annotations

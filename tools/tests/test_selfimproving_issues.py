@@ -35,8 +35,8 @@ from lib.selfimproving import events as si_events
 from lib.selfimproving import fold as si_fold
 from lib.selfimproving import issuemap as im
 from lib.selfimproving import issues
-from lib.selfimproving import mea as si_mea
-from lib.selfimproving import meaplan as si_meaplan
+from lib.selfimproving import measure as si_measure
+from lib.selfimproving import measure_plan as si_meaplan
 from lib.selfimproving.git import Git
 
 TOOLS = fx.TOOLS
@@ -916,7 +916,7 @@ class TestFormalIssues(IssueCase):
         repo = self.rollback_repo()
         events = si_events.load_sound_events(repo / si_events.LEDGER_REL)
         params = si_check.params_for(repo, "export_limit_max")
-        ctx = si_mea.build_ctx(repo, Git(repo), params, events)
+        ctx = si_measure.build_ctx(repo, Git(repo), params, events)
         want = set(si_meaplan.rollback_pending(ctx))
         self.assertEqual(want, {pid(1), pid(4)})
         with card_ok():
@@ -934,7 +934,7 @@ class TestFormalIssues(IssueCase):
         with card_ok():
             self.assertEqual(self.items_of(repo)[pid(1)]["status"], "待您決定")
         params = si_check.params_for(repo, "export_limit_max")
-        ctx = si_mea.build_ctx(repo, Git(repo), params, loaded)
+        ctx = si_measure.build_ctx(repo, Git(repo), params, loaded)
         self.assertEqual(si_meaplan.rollback_pending(ctx), [])  # 不判事件合法性，與議題中心刻意不同
 
 

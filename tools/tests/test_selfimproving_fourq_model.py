@@ -309,13 +309,14 @@ class TestQ4(ParseCase):
         self.assertEqual([e["kind"] for e in after if e["kind"].startswith("mea.")], [])
         self.assertTrue(len(before) < len((R / fx.EVL).read_bytes()))
         ev = [e for e in after if e["kind"] == "fourq.review"][0]
-        from lib.selfimproving import mea, meastat
+        from lib.selfimproving import measure, measure_stat
         from lib.selfimproving.git import Git
 
         prm = json.loads(fx.read(R, fx.PARAMS))
         before_ev = after[:-1]
         git = Git(R)
-        s = meastat.metrics(R, git, mea.build_ctx(R, git, prm, before_ev), carrier=True)["success"]
+        s = measure_stat.metrics(R, git, measure.build_ctx(R, git, prm, before_ev),
+            carrier=True)["success"]
 
         def one(name, it):  # 測試自己的格式化：與被測函式獨立書寫
             if it["status"] != "read":
@@ -332,7 +333,7 @@ class TestQ4(ParseCase):
             "m1": {"status": "read", "value": 0.1, "n": 3}, "m4": {"status": "read", "value": 2},
             "m5": {"main": {"status": "read", "value": 0.25, "n": 4},
                    "all": {"status": "read", "value": 0.5, "n": 8}}}}
-        with mock.patch.object(meastat, "metrics", return_value=fake):
+        with mock.patch.object(measure_stat, "metrics", return_value=fake):
             snap = fourqparse.loop_snapshot(R, prm, before_ev)
         self.assertEqual(fourqparse.loop_text(snap),
                          "M1=read(0.1,n=3);M4=read(2);M5a=read(0.25,n=4);M5b=read(0.5,n=8)")

@@ -68,10 +68,10 @@ CAPABILITY: dict[str, str] = {
             "consoleaudit",
             "obsrows",
             "decheck",
-            "mea",
-            "meaplan",
-            "meastat",
-            "meacheck",
+            "measure",
+            "measure_plan",
+            "measure_stat",
+            "measure_check",
             "capacity",
             "retire",
             "churn",
@@ -90,8 +90,8 @@ CAPABILITY: dict[str, str] = {
             "htmltext",
             "expand",
             "evspec6",
-            "btcases",
-            "btscore",
+            "backtest_cases",
+            "backtest_score",
             # P7（RD 半）
             "nextstep",
             "propdetail",
@@ -105,8 +105,9 @@ CAPABILITY: dict[str, str] = {
     **{
         f"{n}.py": "rw"
         for n in ("evwrite", "propfiles", "writeverbs", "decwrite", "sandbox", "promote",
-            "obswrite", "obsarchive", "meawrite", "schedwrite", "fourq", "regwrite", "btwrite",
-            "btrecord", "patrolreport")
+            "obswrite", "obsarchive", "measure_write", "schedwrite", "fourq", "regwrite",
+                "backtest_write",
+            "backtest_record", "patrolreport")
     },
     **{f"{n}.py": "net" for n in ("fetch", "research")},
     **{f"{n}.py": "exec" for n in ("runner", "verify", "patrol", "patrolrun", "schedarm",
@@ -694,19 +695,19 @@ class TestDynamicPurity(SiTestCase):
 class TestP3Registry(unittest.TestCase):
     """P3 的能力登記（TCS-P3 R132；AT-340-4-2、AT-340-4-E-2）。"""
 
-    P3_RO = ("mea", "meastat", "meacheck", "capacity", "retire", "churn")
+    P3_RO = ("measure", "measure_stat", "measure_check", "capacity", "retire", "churn")
 
     def test_AT_340_4_2_p3_registry_closure_and_load_surface(self):
         self.assertEqual(capability_problems(PKG, CAPABILITY, ENTRY), [])
         names = {p.name for p in PKG.glob("*.py")}
         self.assertEqual(names, set(CAPABILITY))
         counts = tuple(sum(1 for v in CAPABILITY.values() if v == k) for k in CATEGORIES)
-        optional = (PKG / "meaplan.py").exists()
+        optional = (PKG / "measure_plan.py").exists()
         self.assertEqual((len(CAPABILITY), counts),
                          (80, (57, 15, 2, 6)) if optional else (76, (54, 15, 2, 5)))
-        for n in (*self.P3_RO, *(("meaplan",) if optional else ())):
+        for n in (*self.P3_RO, *(("measure_plan",) if optional else ())):
             self.assertEqual(CAPABILITY[f"{n}.py"], "ro", n)
-        self.assertEqual(CAPABILITY["meawrite.py"], "rw")
+        self.assertEqual(CAPABILITY["measure_write.py"], "rw")
         self.assertEqual({n for n, k in CAPABILITY.items() if k == "exec"}, {
             "runner.py", "verify.py", "patrol.py", "patrolrun.py", "schedarm.py", "patrolpush.py"})
         self.assertEqual(sorted(p for p, _ in forbid_calls(PKG, ENTRY)), [])
@@ -720,17 +721,17 @@ class TestP3Registry(unittest.TestCase):
         tmp.mkdir()
         for label, argv in loaded.items():
             mods = importtime_modules([*argv, str(tmp)], ENTRY)
-            self.assertFalse(mods & {"meawrite", "runner", "verify"}, (label, mods))
+            self.assertFalse(mods & {"measure_write", "runner", "verify"}, (label, mods))
         probe = fx.ROOT / "tools" / "probe" / "selfimproving_measure.py"
         mods = importtime_modules(["--repo", str(tmp)], probe)
-        self.assertFalse(mods & {"meawrite", "runner", "verify"}, mods)
+        self.assertFalse(mods & {"measure_write", "runner", "verify"}, mods)
         for path in [*PKG.glob("*.py"), ENTRY]:
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for fn_or_mod in [tree, *[n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]]:
                 if fn_or_mod is tree:
                     for node in tree.body:
                         if isinstance(node, (ast.Import, ast.ImportFrom)):
-                            self.assertNotIn("meawrite", ast.unparse(node), path.name)
+                            self.assertNotIn("measure_write", ast.unparse(node), path.name)
 
     def test_AT_340_4_E_2_registry_check_has_teeth(self):
         def copy_pkg(**edits):
@@ -752,11 +753,11 @@ class TestP3Registry(unittest.TestCase):
         pkg, entry = copy_pkg()
         self.assertEqual(capability_problems(pkg, reg, entry), [])
         injections = {
-            "mea": ("\nfrom . import meawrite\n", "mea.py", "meawrite"),
+            "measure": ("\nfrom . import measure_write\n", "measure.py", "measure_write"),
             "capacity": ("\nimport subprocess\n", "capacity.py", "subprocess"),
             "retire": ("\n\ndef _x():\n    set_maturity('a')\n", "retire.py", "set_maturity"),
             "extra": ("X = 1\n", "extra.py", "未登記"),
-            "status": ("\nfrom . import meawrite\n", "status.py", "meawrite"),
+            "status": ("\nfrom . import measure_write\n", "status.py", "measure_write"),
             "churn": ("\nimport rule_loader\n", "churn.py", "rule_loader"),
         }
         for key, (code, fname, cause) in injections.items():

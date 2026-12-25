@@ -15,7 +15,7 @@ from . import card as si_card
 from . import events as si_events
 from . import fold as si_fold
 from . import issues as si_issues
-from . import meaplan as si_meaplan
+from . import measure_plan as si_meaplan
 from . import paths as si_paths
 from . import propdetail as si_propdetail
 from . import refs as si_refs

@@ -13,10 +13,10 @@ import json
 import os
 from pathlib import Path
 
-from . import btcases, btscore, evwrite
+from . import backtest_cases, backtest_score, evwrite
 from . import events as si_events
 from . import writeverbs as wv
-from .btcases import BtError
+from .backtest_cases import BtError
 from .git import Git
 
 PAUSE_HOOK = None  # 測試鉤子：洩漏稽核完成之後、取事件帳本寫入鎖之前（不沿用 evwrite.PAUSE_HOOK）
@@ -43,14 +43,14 @@ def answer(repo: Path, batch: str, slot: str, file: str, agent_id: str, root: st
            as_json: bool) -> wv.Out:
     """`answer`：驗格式後原樣複製為 `answers/<槽位>.json`，並在 `binding.json` 記 `agent_id`。"""
     base = Path(root) if root else None
-    meta, bdir = btcases.load_batch(base, batch), btcases.batch_dir(base, batch)
-    if not btcases.SLOT_RE.match(slot) or slot not in {c.get("slot") for c in meta["cases"]}:
+    meta, bdir = backtest_cases.load_batch(base, batch), backtest_cases.batch_dir(base, batch)
+    if not backtest_cases.SLOT_RE.match(slot) or slot not in {c.get("slot") for c in meta["cases"]}:
         raise BtError([("BT-ANSWER-CASE-UNKNOWN", f"批次 {batch} 沒有案 {slot}")])
     dest = bdir / "answers" / f"{slot}.json"
     exists = BtError([("BT-ANSWER-EXISTS", f"{slot} 已有答案，不覆寫")])
     if dest.exists():
         raise exists
-    if not btscore.AGENT_ID_RE.match(agent_id):
+    if not backtest_score.AGENT_ID_RE.match(agent_id):
         raise BtError([("BT-ANSWER-FORMAT", "--agent-id 須為 8～32 位小寫十六進位")])
     try:
         raw = Path(file).read_bytes()
@@ -58,7 +58,7 @@ def answer(repo: Path, batch: str, slot: str, file: str, agent_id: str, root: st
     except (OSError, ValueError) as exc:
         raise BtError([("BT-ANSWER-FORMAT", f"答案檔讀不到或不是 JSON（{type(exc).__name__}）")]
                       ) from exc
-    codes = btscore.answer_codes(obj, slot)
+    codes = backtest_score.answer_codes(obj, slot)
     if codes:
         raise BtError(codes)
     try:
@@ -68,8 +68,8 @@ def answer(repo: Path, batch: str, slot: str, file: str, agent_id: str, root: st
     try:
         bind = _json_file(bdir / "binding.json")
         bind.setdefault("answers", {})[slot] = {"agent_id": agent_id,
-                                                "answered_at": btcases.now_iso()}
-        (bdir / "binding.json").write_bytes(btcases.dumps(bind).encode("utf-8"))
+                                                "answered_at": backtest_cases.now_iso()}
+        (bdir / "binding.json").write_bytes(backtest_cases.dumps(bind).encode("utf-8"))
     except (OSError, BtError) as exc:
         dest.unlink(missing_ok=True)
         raise wv.UsageError(f"binding.json 更新失敗（{type(exc).__name__}）") from exc
@@ -90,18 +90,18 @@ def _evaluate(repo: Path, meta: dict, bdir: Path) -> tuple[list[dict], list[dict
             obj = json.loads(ans.read_bytes().decode("utf-8"))
         except (OSError, ValueError):
             obj = None
-        if obj is None or btscore.answer_codes(obj, slot):
+        if obj is None or backtest_score.answer_codes(obj, slot):
             per_case.append({"case": ident, "status": "unanswered"})
             continue
         agent = (bind.get(slot) or {}).get("agent_id")
-        why = btscore.audit_case(repo, agent, c["snap"], c["nonce"]) if agent else \
+        why = backtest_score.audit_case(repo, agent, c["snap"], c["nonce"]) if agent else \
             "transcript-missing"
-        model = btscore.models_of(repo, agent) if agent else None
+        model = backtest_score.models_of(repo, agent) if agent else None
         models |= {model} if model else set()
         if why:
             per_case.append({"case": ident, "status": "contaminated", "reason": why})
             continue
-        sc = btscore.score_case(c["changed_files"], obj["suspects"])
+        sc = backtest_score.score_case(c["changed_files"], obj["suspects"])
         scored.append(sc)
         per_case.append({"case": ident, "status": "ok", "rank": sc["rank"]})
     return per_case, scored, models
@@ -109,7 +109,7 @@ def _evaluate(repo: Path, meta: dict, bdir: Path) -> tuple[list[dict], list[dict
 
 def _row(repo: Path, meta: dict, agg: dict, per_case: list[dict], models: set[str]) -> dict:
     count = lambda s: sum(1 for p in per_case if p["status"] == s)  # noqa: E731
-    return {"batch": meta["batch"], "scored_at": btcases.now_iso(),
+    return {"batch": meta["batch"], "scored_at": backtest_cases.now_iso(),
             "cases_version": meta["cases_version"], "cases_sha256": meta["cases_sha256"],
             "seed": meta["seed"], "k": meta["k"], "head_sha": Git(repo).head(), "n": agg["n"],
             "unanswered": count("unanswered"), "contaminated": count("contaminated"),
@@ -168,17 +168,17 @@ def _render(row: dict, as_json: bool):
 def score(repo: Path, batch: str, root: str | None, as_json: bool) -> wv.Out:
     """`score`：確定性評分＋洩漏稽核＋入帳（結果帳本一行＋事件）；同批只准一次。"""
     base = Path(root) if root else None
-    meta, bdir = btcases.load_batch(base, batch), btcases.batch_dir(base, batch)
+    meta, bdir = backtest_cases.load_batch(base, batch), backtest_cases.batch_dir(base, batch)
     params = wv.params_for(repo, "event_max_bytes")
     scored_before = BtError([("BT-BATCH-SCORED", f"{batch} 已入帳過")])
     prior = si_events.load_sound_events(repo / si_events.LEDGER_REL) or []
     if any(e.get("kind") == "backtest.result" and e.get("batch") == batch for e in prior):
         raise scored_before
-    _, raw = btcases.load(btcases.cases_path(repo, meta["cases_version"]))
-    if btcases.sha_of(raw) != meta["cases_sha256"]:
+    _, raw = backtest_cases.load(backtest_cases.cases_path(repo, meta["cases_version"]))
+    if backtest_cases.sha_of(raw) != meta["cases_sha256"]:
         raise BtError([("BT-CASES-SHA-MISMATCH", "案例檔缺或雜湊與批次記錄不符")])
     per_case, scored, models = _evaluate(repo, meta, bdir)
-    row = _row(repo, meta, btscore.aggregate(scored), per_case, models)
+    row = _row(repo, meta, backtest_score.aggregate(scored), per_case, models)
     line = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if PAUSE_HOOK is not None:
         PAUSE_HOOK()
@@ -187,7 +187,7 @@ def score(repo: Path, batch: str, root: str | None, as_json: bool) -> wv.Out:
         if any(e.get("kind") == "backtest.result" and e.get("batch") == batch
                for e in state.events):
             raise evwrite.Reject(scored_before.codes)
-        lno = _append_row(repo / btcases.RESULTS_REL, line, state)
+        lno = _append_row(repo / backtest_cases.RESULTS_REL, line, state)
         return {"kind": "backtest.result", "by": "main", **{k: row[k] for k in _EVENT_KEYS},
-                "ledger_line": lno, "row_sha256": btcases.sha_of(line)}
+                "ledger_line": lno, "row_sha256": backtest_cases.sha_of(line)}
     return wv.append(repo, "backtest", build, params, as_json, _render(row, as_json))

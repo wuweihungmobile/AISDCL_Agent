@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import fold as si_fold
-from . import mea as si_mea
+from . import measure as si_measure
 from . import rows as si_rows
 
 Code = tuple[str, str]
@@ -47,8 +47,8 @@ def cycles(group: list) -> int:
 def _new_evidence(c, group: list) -> bool:
     """R128 (d)：來源中至少一列的 instant 晚於群最近一筆 `retire` 的晉升時刻、且其證據座標集合與
     群內全部既有 PROP 之 `sources` 的座標聯集不相交。"""
-    rows = si_mea.universe(Path(c.repo_real))
-    since = si_mea.parse_t(next(p.promote_t for p in reversed(group) if p.action == "retire"))
+    rows = si_measure.universe(Path(c.repo_real))
+    since = si_measure.parse_t(next(p.promote_t for p in reversed(group) if p.action == "retire"))
     seen = {x for p in group for s in p.sources if s in rows
             for x in si_rows.coord_set(rows[s].coords)}
     return since is not None and any(

@@ -239,10 +239,10 @@ def attr_settle(repo: Path, kind: str, att: str, by: str, note: str | None, as_j
         ev = {"kind": kind, "by": by, "att": att, **({"note": note} if note else {})}
         if a.type != "link":
             return ev
-        from . import meawrite  # 延遲 import：只有 link 型落定才同鎖追加 mea.amend（R121 (e)）
+        from . import measure_write  # 延遲 import：只有 link 型落定才同鎖追加 mea.amend（R121 (e)）
 
         sim = {**ev, "seq": state.last_seq + 1, "t": evwrite.now_iso()}
-        return [ev, *({**x, "by": by} for x in meawrite.plan_amends(repo, [*state.events, sim]))]
+        return [ev, *({**x, "by": by} for x in measure_write.plan_amends(repo, [*state.events, sim]))]  # noqa: E501
     return append(repo, "attr-" + kind.split(".")[1], build, params, as_json,
                   lambda e: ok_text(kind, e["seq"], None, [("att", att)], as_json))
 

@@ -2,7 +2,7 @@
 
 能力類別 `ro`：只讀事件與帳本、不寫檔、不呼叫 git 以外的子行程；`measure`、`status`、`export`、
 量測探針共用這一份窗規則（單一實作，不得有第二份）。全部時刻是 aware datetime；DEF 列日精度，
-一律保守化為發現日期當天 `23:59:59+00:00`。規劃（`mea.plan`）住 `meaplan.py`。
+一律保守化為發現日期當天 `23:59:59+00:00`。規劃（`measure.plan`）住 `measure_plan.py`。
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import fold as si_fold
-from . import meacheck
+from . import measure_check
 from . import refs as si_refs
 from .defs import load_rows
 from .git import Git
@@ -70,7 +70,7 @@ class Ctx:
     roots: dict = field(default_factory=dict)
     by_id: dict = field(default_factory=dict)
     rollbacks: dict = field(default_factory=dict)
-    bad: list = field(default_factory=list)  # meacheck.field_problems：非空＝不可評估
+    bad: list = field(default_factory=list)  # measure_check.field_problems：非空＝不可評估
 
 
 def parse_t(text) -> datetime | None:
@@ -182,7 +182,7 @@ def _common_dir(targets: list) -> str:
 def build_ctx(repo: Path, git: Git, params: dict, events: list) -> Ctx:
     f = si_fold.fold(events, params.get("stop_after_bad"), params.get("verify_runs_max"))
     ctx = Ctx(params, events, f)
-    ctx.bad = meacheck.field_problems(events)
+    ctx.bad = measure_check.field_problems(events)
     _universe(repo, ctx)
     ctx.rows.sort(key=win_key)
     ctx.by_id = {r.id: r for r in ctx.rows}

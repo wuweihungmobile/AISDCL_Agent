@@ -13,7 +13,7 @@ import statistics
 from datetime import UTC, date, datetime
 
 from . import fold as si_fold
-from . import mea as si_mea
+from . import measure as si_measure
 from . import params as si_params
 from . import rows as si_rows
 from .git import Git
@@ -40,7 +40,7 @@ def _read(value, n: int, reason: str | None) -> dict:
     return {"status": "read", "value": value, "n": n}
 
 
-def _per_prop(ctx: si_mea.Ctx) -> list[dict]:
+def _per_prop(ctx: si_measure.Ctx) -> list[dict]:
     prm = ctx.params
     base: dict = {}
     for e in ctx.events:
@@ -66,7 +66,7 @@ def _per_prop(ctx: si_mea.Ctx) -> list[dict]:
 
 
 def _why(carrier: bool, bad: bool) -> str:
-    return si_mea.INVALID if bad else CARRIER if not carrier else "no-evaluable-window"
+    return si_measure.INVALID if bad else CARRIER if not carrier else "no-evaluable-window"
 
 
 def _m1(rows: list[dict], carrier: bool, bad: bool = False) -> dict:
@@ -80,14 +80,14 @@ def _m1(rows: list[dict], carrier: bool, bad: bool = False) -> dict:
             "per_prop": per}
 
 
-def _falsification(ctx: si_mea.Ctx, rows: list[dict], carrier: bool, bad: bool = False) -> dict:
+def _falsification(ctx: si_measure.Ctx, rows: list[dict], carrier: bool, bad: bool = False) -> dict:
     ok = {r["prop"]: r for r in rows if r["evaluable"]}
     if bad or not carrier or not ok:
         return {"falsified": None, "falsified_keys": [], "missing": [_why(carrier, bad)]}
     by_key: dict = {}
     for p in ctx.props:
         if p.id in ok:
-            for k in si_mea.prop_keys(ctx, p):
+            for k in si_measure.prop_keys(ctx, p):
                 by_key.setdefault(k, []).append(ok[p.id])
     keys = sorted(k for k, rs in by_key.items() if _adjacent(sorted(rs, key=lambda r: r["_seq"])))
     return {"falsified": bool(keys), "falsified_keys": keys, "missing": []}
@@ -98,14 +98,14 @@ def _adjacent(rs: list[dict]) -> bool:
                for a, b in zip(rs, rs[1:], strict=False))
 
 
-def _m5(ctx: si_mea.Ctx, carrier: bool) -> tuple[dict, int]:
+def _m5(ctx: si_measure.Ctx, carrier: bool) -> tuple[dict, int]:
     closed, late, first = [], 0, {}
     for w in si_fold.effective_windows(ctx.f):
         first.setdefault(w["prop"], w)
     for w in first.values():
         if w["effective"] == "pending":
             continue
-        at = si_mea.parse_t(w.get("at"))
+        at = si_measure.parse_t(w.get("at"))
         rolls = ctx.rollbacks.get(w["prop"], [])
         late += sum(1 for t in rolls if at is not None and t > at)
         hit = at is not None and any(t <= at for t in rolls)
@@ -128,7 +128,7 @@ def _days(git: Git, sha: str, day: str) -> int | None:
     return (datetime.fromtimestamp(stamp, UTC).date() - date.fromisoformat(day)).days
 
 
-def _median(ctx: si_mea.Ctx, items: list, git: Git) -> dict:
+def _median(ctx: si_measure.Ctx, items: list, git: Git) -> dict:
     vals, excluded = [], 0
     for sha, day in items:
         d = _days(git, sha, day) if sha else None
@@ -146,12 +146,12 @@ def _sha_of(text: str) -> str | None:
     return m.group(1) if m else None
 
 
-def _m3_items(ctx: si_mea.Ctx) -> list:
+def _m3_items(ctx: si_measure.Ctx) -> list:
     status = {r.id: r.disp for r in ctx.rows if r.kind == "DEF"}
     items = []
     for r in ctx.rows:
-        if r.kind != "OBS" or not si_mea.is_candidate(ctx, r) \
-                or si_mea.cand_state(ctx, r.id)[0] != "confirmed":
+        if r.kind != "OBS" or not si_measure.is_candidate(ctx, r) \
+                or si_measure.cand_state(ctx, r.id)[0] != "confirmed":
             continue
         tok = si_rows.disp_token(r.disp) or ""
         items.append((_sha_of(tok) or (_sha_of(status.get(tok, "")) if
@@ -159,7 +159,7 @@ def _m3_items(ctx: si_mea.Ctx) -> list:
     return items
 
 
-def _global_m1(ctx: si_mea.Ctx) -> dict:
+def _global_m1(ctx: si_measure.Ctx) -> dict:
     if ctx.anchor is None:
         return {"status": "NOT-EVALUABLE", "reason": "anchor-unavailable", "n": 0}
     hit = {a.ev.get("reopens") for atts in ctx.links.values() for a in atts
@@ -173,7 +173,7 @@ def _global_m1(ctx: si_mea.Ctx) -> dict:
     return {"status": "read", "value": sum(1 for r in fixed if r.id in hit) / n, "n": n}
 
 
-def _m4(ctx: si_mea.Ctx, repo, carrier: bool) -> dict:
+def _m4(ctx: si_measure.Ctx, repo, carrier: bool) -> dict:
     bad = [w for w in ctx.f.warns if w[0] == "COOLDOWN-BYPASS-SUSPECT"]
     if not carrier:
         return {"status": "NOT-EVALUABLE", "reason": CARRIER, "drafts": []}
@@ -185,11 +185,11 @@ def _m4(ctx: si_mea.Ctx, repo, carrier: bool) -> dict:
     return {"status": "read", "value": len(bad), "drafts": drafts}
 
 
-def metrics(repo, git: Git, ctx: si_mea.Ctx, carrier: bool = True) -> dict:
+def metrics(repo, git: Git, ctx: si_measure.Ctx, carrier: bool = True) -> dict:
     """`{"success","info","falsification","ne"}`（R125、R126 (b)；`carrier`＝事件帳本在場）。"""
     bad = bool(ctx.bad)  # mea.* 事件欄位不合：窗相關指標一律不可評估（不讀壞欄位）
     rows = [] if bad else _per_prop(ctx)
-    m5, late = ({k: _read(None, 0, si_mea.INVALID) for k in ("main", "all")}, 0) if bad \
+    m5, late = ({k: _read(None, 0, si_measure.INVALID) for k in ("main", "all")}, 0) if bad \
         else _m5(ctx, carrier)
     decisions: dict = {}
     for e in ctx.events:

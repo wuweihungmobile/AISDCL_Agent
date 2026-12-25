@@ -2,7 +2,7 @@
 """SelfImproving P3 量測腳本（C11）的驗收（TCS-SelfImproving-P3 §2 C 組；12 個 AT）。
 
 受測：`tools/probe/selfimproving_measure.py`（M1～M5、資訊欄、反證條件、判準指紋、純度與不接閘門）與
-其唯讀依賴 `tools/lib/selfimproving/meastat.py`、`mea.py`、`defs.py`（DEF 解析差分）。
+其唯讀依賴 `tools/lib/selfimproving/measure_stat.py`、`measure.py`、`defs.py`（DEF 解析差分）。
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from lib.selfimproving import defs as si_defs
 from lib.selfimproving import params as si_params
 
 PROBE = fx.ROOT / "tools" / "probe" / "selfimproving_measure.py"
-ALLOWED_RO = {"mea", "meastat", "defs", "params", "events", "fold", "refs", "git", "rows",
+ALLOWED_RO = {"measure", "measure_stat", "defs", "params", "events", "fold", "refs", "git", "rows",
               "ledger"}
 _NET = {"socket", "ssl", "http", "urllib", "requests", "httpx", "aiohttp", "ftplib", "smtplib"}
 _MODEL = {"anthropic", "openai", "claude_agent_sdk"}

@@ -15,8 +15,8 @@ from pathlib import Path
 
 from . import card as si_card
 from . import events as si_events
-from . import evwrite, meacheck, meaplan, meastat, unattended
-from . import mea as si_mea
+from . import evwrite, measure_check, measure_plan, measure_stat, unattended
+from . import measure as si_measure
 from . import props as si_props
 from . import writeverbs as wv
 from .git import Git
@@ -43,12 +43,12 @@ def plan_amends(repo: Path, events: list[dict]) -> list[dict]:
     無任何窗時回空清單（絕不使 attr 動詞拒收）。"""
     try:
         params = wv.params_for(repo, *_PARAM_KEYS)
-        ctx = si_mea.build_ctx(repo, Git(repo), params, si_events.sound(events))
+        ctx = si_measure.build_ctx(repo, Git(repo), params, si_events.sound(events))
     except (wv.UsageError, OSError, ValueError):
         return []
     if ctx.bad or not ctx.obs_ok or not ctx.def_ok:
         return []
-    return [e for e in meaplan.plan(ctx) if e["kind"] == "mea.amend"]
+    return [e for e in measure_plan.plan(ctx) if e["kind"] == "mea.amend"]
 
 
 def _fit(text: str, limit: int) -> str:
@@ -57,10 +57,10 @@ def _fit(text: str, limit: int) -> str:
     return text
 
 
-def _card_text(repo: Path, ctx: si_mea.Ctx, p: si_mea.Prop, win: dict, limit: int) -> str:
-    at = si_mea.parse_t(win["at"])
-    rec = [r for r in ctx.rows if r.at > p.at and (o := si_mea.owner_of(ctx, r)) is not None
-           and o.id == p.id and si_mea.cand_state(ctx, r.id)[0] == "confirmed"
+def _card_text(repo: Path, ctx: si_measure.Ctx, p: si_measure.Prop, win: dict, limit: int) -> str:
+    at = si_measure.parse_t(win["at"])
+    rec = [r for r in ctx.rows if r.at > p.at and (o := si_measure.owner_of(ctx, r)) is not None
+           and o.id == p.id and si_measure.cand_state(ctx, r.id)[0] == "confirmed"
            and at is not None and r.at <= at]
     pe = max((e for e in ctx.events if e["kind"] == "prop" and e.get("id") == p.id),
              key=lambda e: e["rev"])
@@ -83,11 +83,11 @@ def _card_text(repo: Path, ctx: si_mea.Ctx, p: si_mea.Prop, win: dict, limit: in
     return "\n".join(lines) + "\n"
 
 
-def _cards(repo: Path, ctx: si_mea.Ctx) -> list[dict]:
-    wins, limit = meaplan.first_windows(ctx), ctx.params["card_line_max"]
+def _cards(repo: Path, ctx: si_measure.Ctx) -> list[dict]:
+    wins, limit = measure_plan.first_windows(ctx), ctx.params["card_line_max"]
     return [{"prop": pid, "text": _card_text(repo, ctx, next(p for p in ctx.props if p.id == pid),
                                               wins[pid], limit)}
-            for pid in meaplan.rollback_pending(ctx)]
+            for pid in measure_plan.rollback_pending(ctx)]
 
 
 def _render(obj: dict, as_json: bool) -> str:
@@ -122,15 +122,15 @@ def measure(repo: Path, *, by: str = "main", record_check: bool = False,
         raise wv.UsageError(f"HOME-UNWRITABLE {exc}") from exc
     ledger = repo / si_events.LEDGER_REL
     path = evwrite.lock_path_for(si, ledger)
-    first = si_mea.build_ctx(repo, git, params, si_events.load_sound_events(ledger) or [])
+    first = si_measure.build_ctx(repo, git, params, si_events.load_sound_events(ledger) or [])
     cap, appended = 5 * len(first.props), []
 
     def build(state):
-        ctx = si_mea.build_ctx(repo, git, params, state.events)
+        ctx = si_measure.build_ctx(repo, git, params, state.events)
         if ctx.bad:
-            raise evwrite.Reject(meacheck.reject_codes(ctx.bad))
-        events = meaplan.plan(ctx)
-        bad = meaplan.input_problems(ctx, events)
+            raise evwrite.Reject(measure_check.reject_codes(ctx.bad))
+        events = measure_plan.plan(ctx)
+        bad = measure_plan.input_problems(ctx, events)
         if bad:
             raise evwrite.Reject([(c, f"{c} 缺少輸入，不寫出不可恢復的紀錄") for c in bad])
         if not events:
@@ -158,19 +158,19 @@ def measure(repo: Path, *, by: str = "main", record_check: bool = False,
         return _reject(repo, [("LOCK-BUSY", str(exc))], as_json)
     except OSError as exc:
         raise wv.UsageError(f"事件追加失敗（{exc.__class__.__name__}），帳本未變動") from exc
-    ctx = si_mea.build_ctx(repo, git, params, si_events.load_sound_events(ledger) or [])
+    ctx = si_measure.build_ctx(repo, git, params, si_events.load_sound_events(ledger) or [])
     obj = {"ok": True, "kind": "measure", "events": len(appended), "props": len(ctx.props),
            "appended": [{"seq": e["seq"], "kind": e["kind"], "prop": e.get("prop")}
                         for e in appended],
-           "windows": [{k: w[k] for k in _WIN_KEYS} for w in meaplan.window_rows(ctx)],
+           "windows": [{k: w[k] for k in _WIN_KEYS} for w in measure_plan.window_rows(ctx)],
            "rollback_cards": _cards(repo, ctx),
            "check_report": check}
     return Result(0, _render(obj, as_json), obj)
 
 
 def _check_event(repo: Path, git: Git, params: dict, state, by: str) -> dict:
-    ctx = si_mea.build_ctx(repo, git, params, state.events)
-    ev = meastat.check_report(repo, params, meastat.metrics(repo, git, ctx, True))
+    ctx = si_measure.build_ctx(repo, git, params, state.events)
+    ev = measure_stat.check_report(repo, params, measure_stat.metrics(repo, git, ctx, True))
     last = next((e for e in reversed(state.events) if e["kind"] == "mea.report"
                  and e.get("report") == "check"), None)
     if last is not None and {k: v for k, v in last.items() if k not in ("seq", "t", "by")} == ev:

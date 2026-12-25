@@ -1,7 +1,8 @@
-# 受測面：tools/lib/selfimproving/meacheck.py（程式碼鎖，非散文）
+# 受測面：tools/lib/selfimproving/measure_check.py（程式碼鎖，非散文）
 """SelfImproving P3 的 `mea.*` 欄位表、`measure` 動詞與 `status`／`export` 增量（TCS-P3 §2 B 組）。
 
-受測：`tools/lib/selfimproving/meacheck.py`（`events.mea`，`check` 第 33 項）、`meawrite.py`
+受測：`tools/lib/selfimproving/measure_check.py`（`events.mea`，`check` 第 33 項）、
+`measure_write.py`
 （`measure` 的 CLI 契約、拒收與並行）、`status.py`、`export.py`（`window` 末鍵與 `measure` 物件）。
 """
 
@@ -22,8 +23,8 @@ import _selfimproving_p3_fixtures as f3
 from _selfimproving_p3_fixtures import D3, evl, win
 
 from lib import apply_lock
-from lib.selfimproving import evwrite, meacheck
-from lib.selfimproving import meawrite as si_meawrite
+from lib.selfimproving import evwrite, measure_check
+from lib.selfimproving import measure_write as si_meawrite
 from lib.selfimproving import transcript as si_transcript
 
 PROBE = fx.ROOT / "tools" / "probe" / "selfimproving_measure.py"
@@ -173,7 +174,7 @@ class TestEventTableAndCheck(VerbTestCase):
 
     @staticmethod
     def codes(events):
-        return sorted({f.code for f in meacheck.findings(events)})
+        return sorted({f.code for f in measure_check.findings(events)})
 
     def test_AT_340_1_E_3_missing_list_must_be_sorted_and_deduplicated(self):
         def codes(missing):
@@ -332,7 +333,7 @@ class TestMeasureVerb(VerbTestCase):
                    "promote_seq": f3.promote_seq(R, s["P"])}
         n0 = len(fx.EV(R))
         plans = [[dict(endless)] for _ in range(9)] + [[]] * 3
-        with mock.patch.object(si_meawrite.meaplan, "plan", side_effect=plans):
+        with mock.patch.object(si_meawrite.measure_plan, "plan", side_effect=plans):
             res = si_meawrite.measure(R, by="main")
         self.assertEqual(res.rc, 1, res.text)
         self.assertIn("MEASURE-NOT-CONVERGING", res.text)

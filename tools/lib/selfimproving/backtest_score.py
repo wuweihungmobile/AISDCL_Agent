@@ -14,7 +14,7 @@ import re
 from fractions import Fraction
 from pathlib import Path
 
-from . import btcases, transcript
+from . import backtest_cases, transcript
 from .ledger import Finding
 
 ANSWER_KEYS = {"case", "suspects", "hypothesis", "direction"}
@@ -44,7 +44,7 @@ def answer_codes(obj, slot: str) -> list[tuple[str, str]]:
     if not isinstance(obj, dict) or set(obj) != ANSWER_KEYS or obj["case"] != slot:
         return [bad]
     sus = obj["suspects"]
-    if not (isinstance(sus, list) and 1 <= len(sus) <= btcases.BT_TOP
+    if not (isinstance(sus, list) and 1 <= len(sus) <= backtest_cases.BT_TOP
             and all(_literal_path_ok(s) for s in sus)):
         return [bad]
     texts = (obj["hypothesis"], obj["direction"])
@@ -225,7 +225,7 @@ def models_of(repo: Path, agent_id: str) -> str | None:
 
 
 def _row_lines(repo: Path) -> list[bytes]:
-    p = repo / btcases.RESULTS_REL
+    p = repo / backtest_cases.RESULTS_REL
     raw = p.read_bytes() if p.is_file() else b""
     lines = raw.split(b"\n")
     return lines[:-1] if lines and lines[-1] == b"" else lines
@@ -241,11 +241,11 @@ def ledger_findings(repo: Path, events: list[dict]) -> list[Finding]:
             out.append(Finding(sub, "BT-RESULT-MISSING", "fail", f"結果帳本沒有第 {n} 行"))
         else:
             bound.add(n)
-            if btcases.sha_of(lines[n - 1]) != ev["row_sha256"]:
+            if backtest_cases.sha_of(lines[n - 1]) != ev["row_sha256"]:
                 out.append(Finding(sub, "BT-RESULT-SHA-MISMATCH", "fail",
                                    f"第 {n} 行雜湊與事件不符"))
-        _, raw = btcases.load(btcases.cases_path(repo, ev["cases_version"]))
-        if btcases.sha_of(raw) != ev["cases_sha256"]:
+        _, raw = backtest_cases.load(backtest_cases.cases_path(repo, ev["cases_version"]))
+        if backtest_cases.sha_of(raw) != ev["cases_sha256"]:
             out.append(Finding(sub, "BT-CASES-SHA-MISMATCH", "fail",
                                f"cases-v{ev['cases_version']}.json 缺或雜湊與事件不符"))
     return out + [Finding(f"results.jsonl L{i}", "BT-ROW-UNBOUND", "fail", "沒有事件綁定這一行")
