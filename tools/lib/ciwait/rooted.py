@@ -26,6 +26,8 @@ _SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 _ROOTED = re.compile(r"\A[^\n]*\n<!-- ci-rooted:([0-9a-f]{40}) (\S+)(?: (\S+))? -->")
 #: 值到下一個鍵或結尾為止，可含空白（job、步驟名）。
 _KEY = re.compile(r"(?:^|\s)(run|test|job|step)=")
+#: 手動派得到、會在那個平台跑根層套件並逐支列名的 workflow。
+_HAND = {"darwin": "macos-compat-ci.yml", "win32": "windows-compat-ci.yml"}
 WAY_OUT = ("；出路：`run=<列得出這些測試通過的 main 綠 run>`、`test=<修復提交裡的替代測試>`，"
            "或以 `CI-Fix: #<Issue>` 的提交讓同 job 在 main 真的轉綠（看板自動結案，不必判定）")
 #: 原本跑它的 job 略過了（或看不出有沒有）時的出路：別支綠 run 不能單獨作證。
@@ -114,9 +116,10 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
     steps = tuple(sorted({s for m in group if not m.evidence.failed_tests and not _renamed(m)
                           for s in m.evidence.failed_steps}))
     base = fix if "test" in fields else group[0].run.sha
-    red = group[0].run
+    # 群內每一支紅的全部 job：在哪些平台紅、紅的是哪幾個步驟都看它
+    red = [j for m in group for j in jobs_of(m.run.id, m.run.attempt, run)]
     want = proof.Want(base, needed, () if told else names, () if names else steps,
-                      lambda: jobs_of(red.id, red.attempt, run))
+                      lambda: red)
     moved = {new.partition(".yml:")[0] for new in moves.values() if ".yml:" in new}
     file = f"{moved.pop()}.yml" if len(moved) == 1 else file
     first: tuple[RunFact, proof.Proof] | None = None
@@ -138,24 +141,40 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
     if told:
         # 原本跑它的 job 自己說略過（只在那個平台壞、就在那裡標略過）⇒ 要標籤說的那個平台作證
         good = [j for j in here if j.get("conclusion") == "success"]
-        reds = set().union(*(proof.systems_of(jobs_of(m.run.id, m.run.attempt, run),
-                                              m.evidence.failed_jobs) for m in group))
+        reds = proof.systems_of(red, needed)
         now = {new.rpartition(".yml:")[2] for new in moves.values()}
         said, jobs = told
         got, homes = proof.told_proof(names, base, said.sha, good, jobs, needed=needed | now,
-                                      reds=reds, run=run)
+                                      reds=reds, red=red, run=run)
         if got.word != proof.PROVEN:
-            return _refusal(file, fix, said, got), ""
+            return _refusal(file, fix, said, got, names), ""
         green = said
         home = f"/home:{platforms.named(homes)}" if homes else ""
     return "", f"run:{green.id}/tests:{len(names)}{home}"
 
 
-def _refusal(file: str, fix: str, green: RunFact | None, got: proof.Proof | None) -> str:
+def _platform_way(got: proof.Proof, names: tuple[str, ...]) -> str:
+    """紅的平台沒有證據時的出路。手動派的指令只在那支 workflow 手動時真的逐支列名這些測試才印：根層
+    套件在 compat 兩支的 unittests job 會；AutoClaude 全套在那兩支不逐支列名，不印。"""
+    way = ("；出路：讓紅的那個平台的 job 重新跑到它（之後同一支 job 的 main 綠自動結案），或 "
+           "`run=<同一平台上逐支列出它通過的 main 綠 run>`，或 `test=<修復提交裡的替代測試>`")
+    files = [f"{_HAND[s]}" for s in got.names if s in _HAND]
+    if files and all(proof.root_suite(n) for n in names):
+        way += "；手動派：" + "、".join(f"`gh workflow run {f} --ref main`" for f in files)
+    return way
+
+
+def _refusal(file: str, fix: str, green: RunFact | None, got: proof.Proof | None,
+             names: tuple[str, ...] = ()) -> str:
     if green is None or got.kind in ("jobs", "no-job"):
         why = f"；{got.why}" if got else ""
         return (f"no-green-proof：{file} 在群內最新的紅之後，沒有含 {fix[:12]} 且同 job 跑綠的 "
                 f"main run（群內有更新的紅，或修復還沒驗到{why}）。job 改了名就加 job=<舊> => <新>")
+    if got.kind == "system":
+        return f"platform-changed：綠 run {green.id} {got.why}；出路：讓那支 job 回原本的平台跑綠"
+    if got.kind == "platform":
+        return (f"test-not-proven：證明不了原失敗測試在綠 run {green.id} 跑過且通過"
+                f"（{got.word}；{got.why}）{_platform_way(got, names)}")
     if got.kind == "steps":
         return f"step-not-green：綠 run {green.id} {got.why}；步驟改了名就寫 step=<舊> => <新>"
     way = SKIP_WAY_OUT if got.kind in (proof.SKIPPED, "home", "folded") else WAY_OUT

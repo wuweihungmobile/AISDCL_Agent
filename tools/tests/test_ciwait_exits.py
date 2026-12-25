@@ -430,9 +430,16 @@ class TestEachPlatformNeedsItsOwnProof(Printed):
         self.assertEqual(self.ask(hub, issue)[0], 0)
         self.passes(hub, 3.2)
 
-    def test_unlisted_without_any_skip_keeps_the_old_way(self):
-        """原 job 沒說略過、只是沒列名（例如指令篩掉了）：照舊收人指的綠。"""
+    def test_a_command_that_leaves_the_test_out_is_not_vouched_for_by_another_platform(self):
+        """原 job 沒說略過、只是沒列名（指令篩掉了）：別的平台的綠不算（S27a 留下的 t_p3）。"""
         hub, issue = self.world("1 passed, 1 deselected in 0.1s\n")
+        rc, out = self.ask(hub, issue)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("在哪個平台紅就要那個平台的綠", out)
+        self.blocked(hub, 3.2, "證明不了修好了")
+
+    def test_and_the_same_platform_listing_it_is_accepted(self):
+        hub, issue = self.world("1 passed, 1 deselected in 0.1s\n", there="macos-extra.yml")
         self.assertEqual(self.ask(hub, issue)[0], 0)
         self.passes(hub, 3.2)
 
@@ -955,6 +962,46 @@ class TestRootedProof(Printed):
         got = tick(hub, 0)[1]
         self.assertEqual(exits.dispatch(got),
                          "gh workflow run ci-red-relay.yml --ref main -f wait_sec=60")
+
+
+class TestOnlyTheSamePlatformCounts(Printed):
+    """S27c 規則一：在哪個平台紅就要那個平台的證據，自動結案也一樣。"""
+
+    def world(self, red_shape, red_log, green_shape, green_log, *, file=MAC):
+        hub = grown(red(1, age_h=5, file=file), green(50, file=file))
+        hub.shape |= {1: red_shape, 50: green_shape}
+        hub.said |= {1: red_log, 50: green_log}
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        return hub
+
+    def test_a_job_that_changed_platform_under_the_same_name_is_not_green(self):
+        bad = f"FAILED {CASE} - assert 0\n##[error]Process completed with exit code 1.\n"
+        for label, rc in (("ubuntu-latest", 1), ("windows-latest", 1), ("macos-15-intel", 0)):
+            with self.subTest(label):
+                hub = self.world([("unit", "failure", "tests")], bad,
+                                 [("unit", "success", "tests", label)], f"PASSED {CASE}\n")
+                self.assertEqual(gate(hub, 3)[0], rc)
+
+    def test_the_root_suite_is_not_borrowed_from_another_platform(self):
+        mac = [("unit", "failure", "tests")]
+        both = [("unit", "success", "tests"), ("lin", "success", "tests", "ubuntu-latest")]
+        hub = self.world(mac, FAILED, both, ["ok\n", PASSED])
+        self.assertEqual(gate(hub, 3)[0], 1)
+        two = [("unit", "success", "tests"), ("m2", "success", "tests", "macos-15")]
+        hub = self.world(mac, FAILED, two, ["ok\n", PASSED])
+        self.assertEqual(gate(hub, 3)[0], 0)
+
+    def test_red_on_two_platforms_needs_each_of_them(self):
+        bad = f"FAILED {CASE} - assert 0\n##[error]Process completed with exit code 1.\n"
+        red_shape = [("mac", "failure", "tests", "macos-latest"),
+                     ("lin", "failure", "tests", "ubuntu-latest")]
+        done = [(n, "success", s, label) for n, _c, s, label in red_shape]
+        ok = f"PASSED {CASE}\n"
+        for mine, rc in (("1 passed, 1 deselected in 0.1s\n", 1), (ok, 0)):
+            with self.subTest(rc=rc):
+                hub = self.world(red_shape, [bad, bad], done, [mine, ok], file=LNX)
+                self.assertEqual(gate(hub, 3)[0], rc)
 
 
 if __name__ == "__main__":

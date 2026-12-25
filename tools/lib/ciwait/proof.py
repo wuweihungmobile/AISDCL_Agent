@@ -20,7 +20,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 
-from lib.failure_patterns import named_results, skip_reasons
+from lib.failure_patterns import extract_failed_tests, named_results, skip_reasons
 
 from . import platforms
 from .ghio import GhError, Runner, gh_read, log_lines
@@ -187,21 +187,22 @@ def read_log(jobs: list[dict], run: Runner) -> list[str]:
     return out
 
 
-def _root_suite(name: str) -> bool:
+def root_suite(name: str) -> bool:
     """`tools/tests` 的 unittest 名：只有根層跑測工具會印，在哪支 job 看到都是同一套測試。"""
     return bool(_PLACEHOLDER.match(name)) or (
         name.startswith("test_") and "::" not in name and not name.endswith(".py"))
 
 
-def _read(names: tuple[str, ...], jobs: list[dict], needed: Iterable[str],
-          run: Runner) -> tuple[dict[str, set[str]], dict[str, set[str]], set[str]]:
+def _read(names: tuple[str, ...], jobs: list[dict], needed: Iterable[str], run: Runner,
+          reds: set[str] = frozenset()
+          ) -> tuple[dict[str, set[str]], dict[str, set[str]], set[str]]:
     """`(列名結果, 略過理由, 合併行位置)`。先讀 `needed` 那幾支 job（同組分片一起讀）；根層 unittest
-    在那裡看不到時，才往同一支 run 的其他 job 找。"""
+    在那裡看不到時，才往同一支 run 的其他 job 找，而且只找紅掉的那些平台。"""
     groups = {shard_family(n) for n in needed}
     first = [j for j in jobs if not groups or shard_family(str(j.get("name"))) in groups]
     lines = read_log(first, run)
-    if any(_root_suite(n) and not _said(n, named_results(lines)) for n in names):
-        lines += read_log([j for j in jobs if j not in first], run)
+    if any(root_suite(n) and not _said(n, named_results(lines)) for n in names):
+        lines += read_log([j for j in on(jobs, reds) if j not in first], run)
     return (named_results(lines), *skip_reasons(lines))
 
 
@@ -243,12 +244,13 @@ def _unproven_skip(name: str, got: Proof, skips: dict[str, set[str]],
 
 
 def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict], *, run: Runner,
-          same_job: bool = True, needed: Iterable[str] = ()) -> Proof:
+          same_job: bool = True, needed: Iterable[str] = (),
+          reds: set[str] = frozenset()) -> Proof:
     """整組測試：每一支都列名通過才是 `proven`。沒有測試名回空字串。`needed`＝原本紅掉的 job 名。
     沒過的全都是標了平台標籤的略過，`names` 才回那些平台。"""
     if not names:
         return Proof("")
-    listed, skips, folded = _read(names, jobs, needed, run)
+    listed, skips, folded = _read(names, jobs, needed, run, reds)
     unlisted = [n for n in names if not _said(n, listed)]
     bad: list[Proof] = []
     for name in sorted(names, key=lambda n: n in unlisted):  # 列名說沒過的先講，再講沒列名的
@@ -269,6 +271,58 @@ def systems_of(jobs: list[dict], needed: Iterable[str]) -> set[str]:
     return {platforms.system_of(j) for j in jobs if shard_family(str(j.get("name"))) in groups}
 
 
+def on(jobs: list[dict], systems: set[str]) -> list[dict]:
+    """跑在 `systems` 的 job。兩邊任一看不出平台（缺 `labels`）就照舊全算；真 GitHub 一定有。"""
+    if not systems or "" in systems:
+        return list(jobs)
+    return [j for j in jobs if platforms.system_of(j) in ("", *systems)]
+
+
+def _by_platform(names: tuple[str, ...], red: list[dict], needed: Iterable[str],
+                 run: Runner) -> dict[str, tuple[str, ...]]:
+    """`{平台: 在那個平台紅的測試}`。只紅在一個平台就是全部；紅在好幾個平台才去讀紅 log 分家，紅 log
+    裡找不到的名字（過期、宣告的替代測試）每個平台都要。"""
+    groups = {shard_family(n) for n in needed}
+    mine = [j for j in red if shard_family(str(j.get("name"))) in groups
+            and j.get("conclusion") not in _FINE]
+    systems = {platforms.system_of(j) for j in mine} - {""}
+    if len(systems) < 2:
+        return {s: names for s in systems} or {"": names}
+    said = {s: set(extract_failed_tests("\n".join(read_log(on(mine, {s}), run)), job_log=True))
+            for s in systems}
+    lost = set(names) - set().union(*said.values())
+    return {s: tuple(n for n in names if n in said[s] | lost) for s in sorted(systems)}
+
+
+def check_each(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict],
+               red: list[dict], *, run: Runner, needed: Iterable[str],
+               same_job: bool = True) -> Proof:
+    """`check`，但在哪個平台紅就要那個平台的 job 列名通過（S27c 規則一）。"""
+    got = Proof("")
+    for system, mine in _by_platform(names, red, needed, run).items():
+        if not mine:
+            continue
+        got = check(mine, red_sha, green_sha, on(jobs, {system}), run=run, same_job=same_job,
+                    needed=needed if same_job else (), reds={system} if system else set())
+        if got.word != PROVEN:
+            return got
+    return got if len(names) < 2 or got.word != PROVEN else Proof(
+        PROVEN, f"{len(names)} 支原失敗測試逐支列名通過")
+
+
+def moved_system(needed: dict[str, str], red: list[dict], jobs: list[dict]) -> list[str]:
+    """同名（或宣告改名）的 job 換了平台的那幾支。`needed`＝`{現在的名字: 紅的那次的名字}`。"""
+    out = []
+    for now, then in needed.items():
+        was = {platforms.system_of(j) for j in red if shard_family(str(j.get("name")))
+               == shard_family(then) and j.get("conclusion") not in _FINE} - {""}
+        got = {platforms.system_of(j) for j in jobs if shard_family(str(j.get("name")))
+               == shard_family(now) and j.get("conclusion") == "success"}
+        if was and got and "" not in got and not was <= got:
+            out.append(now)
+    return sorted(out)
+
+
 def belongs_elsewhere(homes: Iterable[str], reds: set[str]) -> bool:
     """標籤說的平台不含任何一個紅掉的平台，而且紅掉的平台都認得出。"""
     return bool(homes) and bool(reds) and reds <= platforms.KNOWN and not reds & set(homes)
@@ -276,17 +330,18 @@ def belongs_elsewhere(homes: Iterable[str], reds: set[str]) -> bool:
 
 def told_proof(names: tuple[str, ...], red_sha: str, green_sha: str, own: list[dict],
                theirs: list[dict], *, needed: Iterable[str], reds: set[str],
-               run: Runner) -> tuple[Proof, set[str]]:
-    """人指了別支綠 run（`theirs`）時：原本跑它的 job（`own`）自己說略過的測試，只有「標籤說它屬於
-    別的平台，而且那個平台的 job 逐支列名通過」才收。回 `(判決, 憑哪些平台作證)`。"""
-    listed, skips, folded = _read(names, own, needed, run)
+               red: list[dict], run: Runner) -> tuple[Proof, set[str]]:
+    """人指了別支綠 run（`theirs`）時：原本跑它的 job（`own`）逐支列名通過就算數；沒列名的只在
+    `theirs` 裡紅掉那個平台的 job 找。`own` 自己說略過的，只有「標籤說它屬於別的平台，而且那個平台的
+    job 逐支列名通過」才收。回 `(判決, 憑哪些平台作證)`。`red`＝紅的那次的 job。"""
+    listed, skips, folded = _read(names, own, needed, run, reds)
     plain, homes = [], set()
     for name in names:
         words = _said(name, listed)
         why = _why_skipped(name, skips)
         if words == {"PASSED"}:
-            plain.append(name)
-        elif words - {"PASSED", "SKIPPED"}:
+            continue
+        if words - {"PASSED", "SKIPPED"}:
             return Proof(SKIPPED, f"{name}：原本跑它的 job 說它是 {'／'.join(sorted(words))}，"
                                   "不是通過", SKIPPED), set()
         elif why or words:
@@ -310,8 +365,15 @@ def told_proof(names: tuple[str, ...], red_sha: str, green_sha: str, own: list[d
                          "folded"), set()
         else:
             plain.append(name)
-    got = check(tuple(plain), red_sha, green_sha, theirs, run=run, same_job=False)
-    return (got if plain else Proof(PROVEN)), homes
+    if not plain:
+        return Proof(PROVEN), homes
+    got = check_each(tuple(plain), red_sha, green_sha, on(theirs, reds), red, run=run,
+                     needed=needed, same_job=False)
+    if got.word != PROVEN:
+        where = platforms.named(reds - {""})
+        got = replace(got, kind="platform", names=tuple(sorted(reds - {""})), why=(
+            f"{got.why}；在哪個平台紅就要那個平台的綠（{where}）"))
+    return got, homes
 
 
 # ---------------------------------------------------------------- 一支綠 run 夠不夠
@@ -381,11 +443,18 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
         lost = [n for n in short if shard_family(n) not in groups]
         why = f"沒有「{'、'.join(lost)}」這支 job" if lost else f"還沒有綠的：{'、'.join(short)}"
         return Proof(UNPROVEN, why + odd, "no-job" if lost else "jobs", names=tuple(lost))
+    red = want.was() if want.was else []
+    then = {n: n for n in want.jobs} | {
+        new.rpartition(".yml:")[2]: old for old, new in moves.items() if old in want.jobs}
+    if changed := moved_system({n: then.get(n, n) for n in needed}, red, jobs):
+        was = platforms.named(systems_of(red, want.jobs) - {""})
+        return Proof(UNPROVEN, f"「{'、'.join(changed)}」換了平台，原本紅在 {was}；在哪個平台紅就要"
+                               f"那個平台的綠{odd}", "system", names=tuple(changed))
     if want.tests:
-        got = check(want.tests, want.red_sha, green_sha, good, run=run, needed=needed)
+        got = check_each(want.tests, want.red_sha, green_sha, good, red, run=run, needed=needed)
         if got.kind != SKIPPED or not got.names or not want.was:
             return got
-        if not belongs_elsewhere(got.names, systems_of(want.was(), want.jobs)):
+        if not belongs_elsewhere(got.names, systems_of(red, want.jobs)):
             return replace(got, names=())
         where = platforms.named(got.names)
         return replace(got, kind="home", why=f"{got.why}；它只屬於 {where}，要那個平台的綠作證")

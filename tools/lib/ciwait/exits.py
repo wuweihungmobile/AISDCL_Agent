@@ -65,6 +65,10 @@ def way_out(item: Item) -> str:
         lines = _renames(issue, ev.gap_names or ev.failed_jobs[:1])
         return (f"job 改了名：在提交訊息加獨立一行 {lines}（新 job 要綠，而且列得出原失敗測試；"
                 f"搬到別支 workflow 就寫 `<檔名>.yml:<新名>`）；沒改名就把它加回來跑綠{after}")
+    if ev.gap_kind == "system":
+        lost = "、".join(ev.gap_names or ev.failed_jobs[:1])
+        return (f"job「{lost}」換了平台：在哪個平台紅就要那個平台的綠。讓它回原本的平台跑綠就自動"
+                f"結案{after}")
     if ev.gap_kind == "steps":
         lost = ev.gap_names or ev.failed_steps[:1]
         said = "".join(f" step={name} => <新名>" for name in lost)
@@ -89,7 +93,7 @@ def way_out(item: Item) -> str:
     if ev.failed_tests:
         auto = (f"本群{ONLY_ROOTED}：" if ONLY_ROOTED in item.reason else
                 "修復上 main 後，下一支逐支列出這些測試通過的 main 綠 run 會自動結案；已經有這樣"
-                "的 run：")
+                "的 run（要跟紅的 job 同一個平台）：")
         return f"{auto}`{verdict(' run=<那支 main 綠 run 的編號>')}`{after}"
     step = f" step={ev.failed_steps[0]}" if ev.failed_steps else ""
     return (f"修好了：`{verdict(step)}`（修復提交要在 main 上，且動到 .md 以外的檔）；"
