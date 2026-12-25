@@ -794,3 +794,5 @@
 | 2026-12-25T15:44:13Z | RV-OB5 | fail | 1 | RV-OB5 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-OB5_20261225T234409 | 11 | RV-OB5 | 48b0b0cb11c1286e |
 | 2026-12-25T15:44:30Z | RV-OB4 | pass | 1 | - | m_k2_zero=M-K2＝0（近 14 天，due=2026-12-02） | 16 | RV-OB4 | 7cbd0b19ad590146 |
 | 2026-12-25T15:58:26Z | RV-OB4 | pass | 1 | - | m_k2_zero=M-K2＝0（近 14 天，due=2026-12-02） | 22 | RV-OB4 | 0a2534567e568a47 |
+| 2026-12-25T22:01:42Z | RV-OB5 | pass | 1 | - | no_uncertified_stops=M-R4 無憑證停點＝0; r1_p90_not_worse=M-R1 p90＝12.2 分 ≤ 基線 294.4（due=2026-11-30） | 20 | RV-OB5 | 0c76733956188261 |
+| 2026-12-25T22:01:57Z | RV-ACL1 | env | 1 | RV-ACL1 | ENV-MISSING RV-ACL1 | 13 | RV-ACL1 | 393215f42b4c5bee |
