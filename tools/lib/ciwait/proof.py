@@ -22,16 +22,21 @@ from functools import cache
 from lib.failure_patterns import extract_failed_tests, named_results, skip_reasons
 
 from . import platforms, testnames
-from .ghio import GhError, Runner, gh_read, log_lines
+from .ghio import Runner, gh_read
 from .model import ReadError
+from .runjobs import (
+    FINE,
+    moved_system,
+    on,
+    read_log,
+    same_system,
+    shard_family,
+    systems_of,
+    uncovered,
+)
 
 PROVEN, UNPROVEN, GONE, SKIPPED = "proven", "unproven", "gone", "skipped"
 _REPO = "repos/{owner}/{repo}"
-#: 紅掉的 job（含同組分片）與同一支 run 的其他 job，各至多讀幾支 log。
-MAX_LOGS = 12
-_FINE = frozenset({"success", "skipped", "neutral"})
-#: 跨 runner 分片在 job 名後面的片號；測試會換片，比對時看整組。
-_SHARD = re.compile(r" \(\d+\)$")
 #: 修紅的提交在訊息裡獨立一行的宣告。紅的 job（或步驟）改了名時接在同一行：
 #: `CI-Fix: #7 舊名 => 新名`；搬到別支 workflow 寫 `舊名 => 檔名.yml:新名`。
 FIX_TRAILER = re.compile(
@@ -111,25 +116,6 @@ _LOAD_HINT = ("（整檔載入失敗：同名同平台 job 的同一步驟指令
               "否則要同平台逐支列出它的綠）")
 
 
-def check_one(name: str, red_sha: str, green_sha: str, lines: list[str], *, same_job: bool = True,
-              run: Runner) -> Proof:
-    """一支測試在一份綠 log 裡的結果。`same_job`＝這份 log 出自原本會跑它的 job（只影響說明）。"""
-    return _judge(name, named_results(lines), red_sha, green_sha, same_job=same_job, run=run)
-
-
-def read_log(jobs: list[dict], run: Runner) -> list[str]:
-    """幾支 job 的全 log 接起來；已過期的那支略過。"""
-    out: list[str] = []
-    for job in jobs[:MAX_LOGS]:
-        try:
-            out += log_lines(gh_read(
-                ["gh", "api", f"{_REPO}/actions/jobs/{job.get('id')}/logs"], run, raw=True))
-        except GhError as exc:
-            if "HTTP 410" not in exc.err and "HTTP 404" not in exc.err:
-                raise
-    return out
-
-
 def root_suite(name: str) -> bool:
     """`tools/tests` 的 unittest 名：只有根層跑測工具會印，在哪支 job 看到都是同一套測試。"""
     return bool(testnames.PLACEHOLDER.match(name)) or (
@@ -205,7 +191,7 @@ def _loader(want: Want, red: list[dict], jobs: list[dict], green_sha: str,
         out = []
         for job in red:
             family, system = shard_family(str(job.get("name"))), platforms.system_of(job)
-            if family not in {shard_family(n) for n in want.jobs} or job.get("conclusion") in _FINE:
+            if family not in {shard_family(n) for n in want.jobs} or job.get("conclusion") in FINE:
                 continue
             steps = {str(s.get("name")) for s in job.get("steps") or []
                      if s.get("conclusion") in ("failure", "timed_out")}
@@ -266,26 +252,13 @@ def _fewer(fewer: dict[str, list[str]]) -> Proof:
     return Proof(UNPROVEN, "；".join(said[:3]) + more, "lost", names=tuple(names[:20]))
 
 
-def systems_of(jobs: list[dict], needed: Iterable[str]) -> set[str]:
-    """`needed` 那幾支 job（同組分片一起算）跑在哪些平台。"""
-    groups = {shard_family(n) for n in needed}
-    return {platforms.system_of(j) for j in jobs if shard_family(str(j.get("name"))) in groups}
-
-
-def on(jobs: list[dict], systems: set[str]) -> list[dict]:
-    """跑在 `systems` 的 job。兩邊任一看不出平台（缺 `labels`）就照舊全算；真 GitHub 一定有。"""
-    if not systems or "" in systems:
-        return list(jobs)
-    return [j for j in jobs if platforms.system_of(j) in ("", *systems)]
-
-
 def _by_platform(names: tuple[str, ...], red: list[dict], needed: Iterable[str],
                  run: Runner) -> dict[str, tuple[str, ...]]:
     """`{平台: 在那個平台紅的測試}`。只紅在一個平台就是全部；紅在好幾個平台才去讀紅 log 分家，紅 log
     裡找不到的名字（過期、宣告的替代測試）每個平台都要。"""
     groups = {shard_family(n) for n in needed}
     mine = [j for j in red if shard_family(str(j.get("name"))) in groups
-            and j.get("conclusion") not in _FINE]
+            and j.get("conclusion") not in FINE]
     systems = {platforms.system_of(j) for j in mine} - {""}
     if len(systems) < 2:
         return {s: names for s in systems} or {"": names}
@@ -313,28 +286,6 @@ def check_each(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[
         return fewer
     return got if len(names) < 2 or got.word != PROVEN else Proof(
         PROVEN, f"{len(names)} 支原失敗測試逐支列名通過")
-
-
-def moved_system(needed: dict[str, str], red: list[dict], jobs: list[dict]) -> list[str]:
-    """同名（或宣告改名）的 job 換了平台的那幾支。`needed`＝`{現在的名字: 紅的那次的名字}`。"""
-    out = []
-    for now, then in needed.items():
-        was = {platforms.system_of(j) for j in red if shard_family(str(j.get("name")))
-               == shard_family(then) and j.get("conclusion") not in _FINE} - {""}
-        got = {platforms.system_of(j) for j in jobs if shard_family(str(j.get("name")))
-               == shard_family(now) and j.get("conclusion") == "success"}
-        if was and got and "" not in got and not was <= got:
-            out.append(now)
-    return sorted(out)
-
-
-def _same_system(then: str, now: str, red: list[dict], jobs: list[dict]) -> bool:
-    """兩支 job 都認得出平台，而且紅的平台現在那支都有跑（缺 `labels` 不算認得出）。"""
-    was = {platforms.system_of(j) for j in red if shard_family(str(j.get("name")))
-           == shard_family(then) and j.get("conclusion") not in _FINE}
-    got = {platforms.system_of(j) for j in jobs if shard_family(str(j.get("name")))
-           == shard_family(now) and j.get("conclusion") == "success"}
-    return bool(was) and "" not in was | got and was <= got
 
 
 def belongs_elsewhere(homes: Iterable[str], reds: set[str]) -> bool:
@@ -392,21 +343,6 @@ def told_proof(names: tuple[str, ...], red_sha: str, green_sha: str, own: list[d
 
 
 # ---------------------------------------------------------------- 一支綠 run 夠不夠
-def shard_family(name: str) -> str:
-    """去掉片號的 job 名（`… (3)` → `…`）。"""
-    return _SHARD.sub("", name)
-
-
-def uncovered(needed: Iterable[str], jobs: list[dict]) -> list[str]:
-    """`needed` 裡還沒有綠的 job 名。同組分片（GitHub 也會把長名截成一樣）要整組都綠才算。"""
-    green: dict[str, bool] = {}
-    for job in jobs:
-        if job.get("conclusion") not in ("skipped", "neutral"):
-            group = shard_family(str(job.get("name")))
-            green[group] = green.get(group, True) and job.get("conclusion") == "success"
-    return sorted(n for n in needed if not green.get(shard_family(n)))
-
-
 def _impostors(want: Want, moves: dict[str, str], run: Runner,
                jobs: Iterable[dict] = ()) -> set[str]:
     """宣告的新名在紅的那次就已經有了＝不是改名，是拿本來就綠的 job（或步驟）頂替。回這些宣告的舊
@@ -419,7 +355,7 @@ def _impostors(want: Want, moves: dict[str, str], run: Runner,
     out = set()
     for old, new in moves.items():
         file, cross, job = new.partition(".yml:")
-        if (want.named or want.tests) and old in want.jobs and _same_system(
+        if (want.named or want.tests) and old in want.jobs and same_system(
                 old, job if cross else new, red, list(jobs)):
             continue
         if cross:
@@ -453,7 +389,7 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
     `moves`＝`CI-Fix` 宣告的改名（job 或步驟）。`judged`＝有人下判定：修好後測試變少不擋。"""
     good, moves = [j for j in jobs if j.get("conclusion") == "success"], moves or {}
     if not want.jobs:
-        whole = good and all(j.get("conclusion") in _FINE for j in jobs)
+        whole = good and all(j.get("conclusion") in FINE for j in jobs)
         return Proof("" if whole else UNPROVEN, "" if whole else "整支 workflow 還沒有全綠", "jobs")
     there, fake = {str(j.get("name")) for j in jobs}, _impostors(want, moves, run, jobs)
     needed, odd = _renamed(want.jobs, moves, there, fake)
