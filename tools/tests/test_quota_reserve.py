@@ -279,11 +279,11 @@ class WeeklySpendReportTest(unittest.TestCase):
 class CaseDeclarationTest(unittest.TestCase):
     def test_long_cases_declare_their_spend_and_quiet_needs(self):
         """REQ-QW-94：零 token 案例不受週額度延後；長案不為互動讓路。"""
-        zero = ["RV-SK1", "RV-OB4", "RV-OB5", "RV-PX02", "RV-PX03", "RV-PX06", "RV-PX16"]
+        zero = ["RV-SK1", "RV-SK2", "RV-OB4", "RV-OB5", "RV-PX02", "RV-PX03", "RV-PX06", "RV-PX16"]
         for cid in zero:
             self.assertEqual((case_info(cid).spends_claude_tokens,
                               case_info(cid).needs_quiet_window), (False, False), cid)
-        for cid in ("RV-SK2", "RV-KW9", "RV-W6", "RV-PX26", "RV-PX27"):
+        for cid in ("RV-KW9", "RV-W6", "RV-PX26", "RV-PX27"):
             self.assertEqual((case_info(cid).spends_claude_tokens,
                               case_info(cid).needs_quiet_window), (True, False), cid)
         self.assertFalse(case_info("RV-WP35").spends_claude_tokens)
