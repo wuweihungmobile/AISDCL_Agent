@@ -240,15 +240,16 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_ci_hidden_red_lock.py 0→110
 - test_ciwait_actuate.py 664→652
 - test_ciwait_capacity.py 510→707
+- test_ciwait_decide.py 212→221
 - test_ciwait_evidence.py 396→416
-- test_ciwait_exits.py 0→707
+- test_ciwait_exits.py 0→838
 - test_ciwait_gate.py 0→419
 - test_ciwait_local.py 479→524
-- test_ciwait_proof.py 0→471
+- test_ciwait_proof.py 0→493
 - test_ciwait_quota.py 359→361
 - test_ciwait_recheck.py 961→972
 - test_ciwait_repair.py 745→901
-- test_ciwait_takeover.py 0→484
+- test_ciwait_takeover.py 0→490
 - test_ciwait_tick.py 752→810
 - test_gha_action_versions.py 723→731
 - test_openitems_gate.py 729→730
@@ -260,4 +261,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_windowsapps_guard_cross_consistency.py 2162→2166
 - test_workflow_permission_concurrency_lock.py 1892→1893
 
-逐檔差合計 +3095；淨額 222424→225519，全額歸主軌，名冊 R214 列 93912→97007。
+逐檔差合計 +3263；淨額 222424→225687，全額歸主軌，名冊 R214 列 93912→97175。
