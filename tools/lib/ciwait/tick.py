@@ -47,6 +47,7 @@ from .model import (
     RunFact,
     State,
     Trust,
+    stuck_in_queue,
 )
 from .quota import Meter
 
@@ -214,8 +215,9 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
     first = not rebuilt_at and (old is None or blank)
     guarded_at = (old.guarded_at if old else "") or now.isoformat(timespec="seconds")
     facts = population.nongreen(runs)
-    facts += [r for r in runs if r.status != "completed" and r.id in prior]
-    in_flight = [r.id for r in runs if r.status != "completed" and r.id not in prior
+    tracked = {r.id for r in runs if r.id in prior or stuck_in_queue(r, now)}
+    facts += [r for r in runs if r.status != "completed" and r.id in tracked]
+    in_flight = [r.id for r in runs if r.status != "completed" and r.id not in tracked
                  and (r.attempt > 1
                       or (r.event == "workflow_dispatch" and r.workflow in actuate.ROUTES))]
     def still_red(fact: RunFact) -> bool:

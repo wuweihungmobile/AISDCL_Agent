@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
@@ -32,6 +32,9 @@ ONLY_ROOTED = "main 綠不會自動解除，只收 rooted 判定"
 NEVER_STARTED = "never-started"
 #: 重跑到點、但同一支 workflow 已有別的 run 在跑而沒發：在排隊，不是沒人管（上限見 `gate`）。
 YIELD = "yield"
+#: 處置「取消卡死的排隊」，與排隊多久算卡死：GitHub 有時收下重跑卻沒真的排進去，那支 run 不會自己結
+#: 束。領不到機器的工作它 15～21 分就放棄（2026-12-26 量 21 個），所以 6 小時不會誤認正常排隊。
+CANCEL_STUCK, QUEUE_DEAD = "cancel_stuck", timedelta(hours=6)
 
 
 class ReadError(RuntimeError):
@@ -79,6 +82,12 @@ class RunFact:
     updated_at: datetime
     url: str = ""
     head_repo: str = ""         # 來源不是本 repo 時的 repo 全名（fork 的 PR）；本 repo 或不知道＝空
+
+
+def stuck_in_queue(run: RunFact, now: datetime) -> datetime | None:
+    """排隊太久沒開始（不算有人在跑，也不會自己結束）就回到點的那一刻；其餘回 None。"""
+    due = run.updated_at + QUEUE_DEAD
+    return due if run.status == "queued" and now > due else None
 
 
 @dataclass(frozen=True)
@@ -150,7 +159,8 @@ class Item:
     run: RunFact
     state: State
     owner: str                  # "guard"｜"master"｜"helmsman"｜"issue#<n>"｜""（僅終態）
-    action: str                 # ""｜"rerun_failed"｜"rerun_all"｜"reroute"｜"open_group"
+    #: ""｜"rerun_failed"｜"rerun_all"｜"reroute"｜"cancel_stuck"｜"open_group"
+    action: str
     reason: str                 # 人讀；代號 never_landed｜timeout｜needs_verdict 為兩端約定
     first_seen: datetime
     due: datetime | None

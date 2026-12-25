@@ -55,7 +55,7 @@ class Hub(FakeGitHub):
         self.green_log: str | None = None  # 綠 run 的 log；None＝與紅的同一份
         self.remaining = 5000
         self.deleted: list[str] = []
-        self.cancelled: list[str] = []
+        self.cancelled: list[int] = []
         self.notes: dict[int, list[dict]] = {}   # job id → annotation
         self.open_prs: set[str] = set()
 
@@ -110,6 +110,12 @@ class Hub(FakeGitHub):
         if "/pulls?" in path:
             return ok([{"head": {"ref": n}} for n in sorted(self.open_prs)])
         if "-X" in argv and path.endswith("/rerun"):
+            return 0, "", ""
+        if "-X" in argv and path.endswith("/cancel"):
+            rid = int(path.split("/runs/")[1].split("/")[0])
+            self.cancelled.append(rid)
+            next(r for r in self.rows if r["id"] == rid).update(
+                status="completed", conclusion="cancelled")
             return 0, "", ""
         if "/branches/" in path:
             name = path.split("/branches/")[1].replace("%2F", "/")
@@ -651,6 +657,19 @@ class TestQaReruns(unittest.TestCase):
             go(hub)
             self.assertEqual(written(), ["next_wait_sec=900"])
         self.assertEqual(B.load(hub).in_flight, [5])
+
+    def test_a_dead_queue_is_freed_and_the_old_macos_reds_move_again(self):
+        """真例縮影：幽靈排隊在看板上只算「在途」，macOS 舊紅全部讓路，2026-12-24 起兩天沒動。"""
+        mac = "macos-compat-ci"
+        ghost = row(9, None, "queued", "ci-preflight/x", 48, 3, mac)
+        hub = Hub(row(1, workflow=mac, age_h=60), ghost, row(20, "success", age_h=1))
+        hub.branches.add("ci-preflight/x")
+        rc, lines = go(hub)
+        self.assertEqual((rc, hub.cancelled, reruns(hub)), (0, [9], ["1"]), lines)
+        self.assertEqual(B.load(hub).in_flight, [], "不再當成有人在跑")
+        go(hub, now=NOW + timedelta(hours=1))
+        self.assertTrue(any(c[-1].endswith("/runs/9/rerun") for c in hub.calls), "取消後照常重跑")
+        self.assertEqual(hub.cancelled, [9])
 
     def test_quiet_board_asks_for_no_relay(self):
         hub = Hub(row(1, age_h=900))

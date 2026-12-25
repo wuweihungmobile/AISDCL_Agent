@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib.ciwait.decide import decide, overdue, rerunnable  # noqa: E402
 from lib.ciwait.model import (  # noqa: E402
+    CANCEL_STUCK,
     NONGREEN,
     TERMINAL,
     Evidence,
@@ -43,6 +44,27 @@ def ev(category="regression", **kw):
 
 def judge(run, evidence=Evidence(), prior=None, now=NOW):
     return decide(run, evidence, P, prior, now)
+
+
+class DeadQueueTest(unittest.TestCase):
+    """GitHub 收下重跑卻沒真的排進去：那支 run 永遠停在 queued（51396249438，2026-12-24 起兩天）。"""
+
+    def test_only_a_run_queued_past_the_limit_is_cancelled(self):
+        for status, idle, action in (("queued", timedelta(hours=5, minutes=59), ""),
+                                     ("queued", timedelta(hours=6, minutes=1), CANCEL_STUCK),
+                                     ("in_progress", timedelta(days=3), ""),
+                                     ("waiting", timedelta(days=3), "")):
+            with self.subTest(status, idle=idle):
+                got = judge(fact(status=status, attempt=3, idle=idle))
+                self.assertEqual((got.state, got.action), (State.RERUN, action))
+
+    def test_a_queue_that_cannot_be_cancelled_is_handed_over(self):
+        run = fact(status="queued", attempt=3, idle=timedelta(hours=9))
+        refused = {"last_error": "HTTP 409", "issue": 5}
+        self.assertEqual(judge(run, ev(rerun_errors=2, **refused)).action, CANCEL_STUCK)
+        got = judge(run, ev(rerun_errors=3, **refused))
+        self.assertIs(got.state, State.FIXING)
+        self.assertIn("HTTP 409", got.reason)
 
 
 class TransitionTableTest(unittest.TestCase):

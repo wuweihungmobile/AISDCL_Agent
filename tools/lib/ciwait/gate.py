@@ -259,8 +259,8 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
             if item is None or outside(fact):  # 看板還沒列到的外部 PR 也認得
                 item = replace(item or takeover.seed(fact, "", False), run=fact)
             behind = item.run.attempt != fact.attempt
-            if fact.status != "completed":  # GitHub 說正在跑＝有人在管，不看板上那個舊期限
-                item = replace(item, action="", due=now)
+            if fact.status != "completed":  # 正在跑＝有人在管，不看板上那個舊期限；卡死的排隊不算
+                item = replace(item, action="", due=decide.stuck_in_queue(fact, now) or now)
             elif behind:  # 剛又跑完一次，看板還沒跟上（最多容忍 `BOARD_LAG`，見下）
                 item = replace(item, action="", due=fact.updated_at)
             if item.evidence.repeated and item.evidence.category in NO_CODE:  # 舊程式記的
@@ -276,7 +276,8 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
                     notes.append(_no_machine_note(fact, item, now))
                 continue
             deadline = takeover.deadline(item, board, now)
-            issue, way = item.evidence.issue, exits.TICK if behind else exits.way_out(item)
+            busy = behind or fact.status != "completed"  # 自己重跑不了
+            issue, way = item.evidence.issue, exits.TICK if busy else exits.way_out(item)
         if now <= deadline:
             grace += 1
         else:

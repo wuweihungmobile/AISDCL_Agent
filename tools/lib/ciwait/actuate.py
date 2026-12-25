@@ -4,6 +4,7 @@ WHY：判定只說「這筆該做什麼」，這裡決定「這一趟能不能�
 - 同一 workflow 一次至多一支，有排隊或進行中 run 就不發（舊提交帶舊併發設定，會互殺）。
 - macOS 機器稀少：預跑＞main 最新＞其他＞舊紅重跑；讓路＝不發重跑。**不取消任何 run**：取消本身就是
   一筆我們自己造的非綠（掌舵者 2026-12-24「不能見紅」），已在排隊的重跑至多佔一個位子，等它跑完。
+  唯一例外＝排隊 6 小時還沒開始的（`_cancel`）：它不會自己結束，不取消就不能重跑，還一直佔著位子。
 - 改道不改變原 run 的 attempt，所以冪等看 GitHub 上是否已有改道標籤的 dispatch run，不靠看板。
 - 缺陷群以內文隱藏標記認人；Issue 清單讀不到或可能截斷 ⇒ 不建立任何東西。
 """
@@ -33,6 +34,7 @@ from .groups import (  # noqa: F401  -- 呼叫端與測試沿用 `actuate.<名>`
     sync_signals,
 )
 from .model import (
+    CANCEL_STUCK,
     E2E_PREFIX,
     PREFLIGHT_PREFIX,
     TERMINAL,
@@ -42,6 +44,7 @@ from .model import (
     ReadError,
     RunFact,
     State,
+    stuck_in_queue,
 )
 from .quota import throttled
 
@@ -69,9 +72,12 @@ def priority(fact: RunFact, main_tip: str) -> int:
 
 
 def _executable(item: Item) -> bool:
-    """`action_required`（fork 待核准）與略過永遠不重跑。"""
-    return (item.state is State.RERUN and bool(item.action) and item.run.status == "completed"
-            and item.run.conclusion not in ("action_required", "skipped"))
+    """`action_required`（fork 待核准）與略過永遠不重跑；還沒跑完的只有卡死的排隊能動（取消它）。"""
+    if item.state is not State.RERUN or not item.action:
+        return False
+    if item.run.status != "completed":
+        return item.action == CANCEL_STUCK
+    return item.run.conclusion not in ("action_required", "skipped")
 
 
 def _handed_over(fact: RunFact, runs: list[RunFact]) -> bool:
@@ -85,12 +91,13 @@ def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: 
              skip: frozenset[int] = frozenset(), taken: frozenset[str] = frozenset()) -> list[Item]:
     """本趟可執行的重跑：沒被拒過的先、最久沒動過的先（沒機器時才會輪流，別支不會餓死）。讓路與排在同
     workflow 別支後面的留在 `items` 原位、理由改成 `yield`（不耗重跑次數；守衛看它才知道是在排隊）。
-    `now` 不影響挑選：到不到點已由 `decide` 寫在 `action` 上。`self_id`＝正在跑這一趟的 run：它自己
-    （與排在它後面的同 workflow run，併發組 `queue: max` 不互相取消）不算忙碌，否則守護自身的紅永遠
-    不會被重跑。`skip`／`taken`＝本趟已試過的 run 與已發出重跑的 workflow。"""
+    `now` 只用來認卡死的排隊（不算忙碌）；到點沒已由 `decide` 寫在 `action`。`self_id`＝正在跑這一趟
+    的 run：它自己（與排在它後面的同 workflow run，`queue: max` 不互相取消）不算忙碌，否則守護自身的
+    紅永遠不會被重跑。`skip`／`taken`＝本趟已試過的 run 與已發出重跑的 workflow。"""
     tip, mac = _main_tip(runs), Policy().macos_workflows
     own = next((r.workflow for r in runs if r.id == self_id), None)
     live = [r for r in runs if r.status != "completed" and r.id != self_id
+            and not stuck_in_queue(r, now)
             and not (r.workflow == own and r.status in _QUEUED)]
     busy = {r.workflow for r in live} | taken
     mac_busy_higher = any(r.workflow in mac and priority(r, tip) < OLD_RED for r in live)
@@ -106,6 +113,9 @@ def schedule(items: list[Item], runs: list[RunFact], now: datetime, *, self_id: 
     todo = ((i, x) for i, x in enumerate(items) if _executable(x) and x.run.id not in skip)
     for index, item in sorted(todo, key=rank):
         workflow = item.run.workflow
+        if item.action == CANCEL_STUCK:  # 只是取消，不佔機器：不必等，也不佔這支 workflow 的名額
+            chosen.append(item)
+            continue
         if _handed_over(item.run, runs):
             items[index] = replace(item, reason="預跑分支：已由同提交較新的 run 接手")
             continue
@@ -166,6 +176,18 @@ def _on_route(fact: RunFact, run: Runner) -> bool:
                for j in jobs)
 
 
+def _cancel(fact: RunFact, run: Runner) -> str | None:
+    """取消卡死的排隊；回傳同 `_send`。清單是幾分鐘前的，動手前再讀一次：真的開始跑了就不動它。"""
+    path = f"{REPO}/actions/runs/{fact.id}"
+    try:
+        if gh_read(["gh", "api", path], run).get("status") != "queued":
+            return ""
+        why = gh_write(["gh", "api", "-X", "POST", f"{path}/cancel"], run)[0]
+    except ReadError as exc:
+        why = " ".join(str(exc).split())[:160]
+    return None if why and throttled(why) else why
+
+
 def _send(fact: RunFact, action: str, run: Runner, dry_run: bool) -> str | None:
     """發一個重跑類動作：空字串＝已發（或別人已經發了）；None＝沒有發、也不算被拒（改派不適用、
     或額度擋下）；其他＝被拒原因。"""
@@ -177,6 +199,8 @@ def _send(fact: RunFact, action: str, run: Runner, dry_run: bool) -> str | None:
         action = "rerun_failed" if fact.conclusion in ("failure", "timed_out") else "rerun_all"
     if dry_run:
         return ""
+    if action == CANCEL_STUCK:
+        return _cancel(fact, run)
     if action == "rerun_failed":
         ok, err = capacity.rerun_failed(fact.id, run)
         why = "" if ok else " ".join((err or "rerun 失敗").split())[:160]

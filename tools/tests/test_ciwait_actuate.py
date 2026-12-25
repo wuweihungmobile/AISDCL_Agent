@@ -23,6 +23,7 @@ from test_ciwait_board import B, FakeGitHub, board  # noqa: E402
 from lib.autopilot import cipreflight  # noqa: E402
 from lib.ciwait import actuate, core, decide, once, population  # noqa: E402
 from lib.ciwait.model import (  # noqa: E402
+    CANCEL_STUCK,
     Evidence,
     Item,
     Policy,
@@ -129,9 +130,9 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(self.pick(items, [i.run for i in items]), [])
 
     def test_old_red_yields_to_any_higher_macos_run_and_says_so(self):
-        for higher in (fact(9, wf=MAC, branch="ci-preflight/x", status="queued"),
+        for higher in (fact(9, wf=MAC, branch="ci-preflight/x", status="queued", age=0.01),
                        fact(9, wf=MAC, sha=TIP, status="in_progress"),
-                       fact(9, wf=MAC, branch="feature", status="queued")):
+                       fact(9, wf=MAC, branch="feature", status="queued", age=0.01)):
             with self.subTest(higher.branch, status=higher.status):
                 items = [item(fact(1, wf=MAC))]
                 self.assertEqual(self.pick(items, [items[0].run, higher, tip_run()]), [])
@@ -141,8 +142,18 @@ class ScheduleTest(unittest.TestCase):
         items = [item(fact(1, wf=MAC, age=3)), item(fact(2, wf=MAC, age=9))]
         runs = [i.run for i in items] + [tip_run()]
         self.assertEqual(self.pick(items, runs), [2])
-        in_flight = fact(9, wf=MAC, att=2, status="queued")
+        in_flight = fact(9, wf=MAC, att=2, status="queued", age=0.01)
         self.assertEqual(self.pick(items, runs + [in_flight]), [])
+
+    def test_a_dead_queue_blocks_nobody_and_its_cancel_never_waits(self):
+        """2026-12-24 起一支幽靈排隊讓 11 筆 macOS 舊紅全部讓路，兩天一筆都沒重跑。"""
+        ghost = fact(9, wf=MAC, att=3, branch="ci-preflight/x", status="queued", age=2)
+        items = [item(fact(1, wf=MAC)), item(ghost, action=CANCEL_STUCK)]
+        runs = [i.run for i in items] + [tip_run()]
+        self.assertEqual(self.pick(items, runs), [9, 1])
+        alive = fact(8, wf=MAC, sha=TIP, status="in_progress", age=0.01)
+        self.assertEqual(self.pick(items, [*runs, alive]), [9])
+        self.assertEqual(items[0].reason, "yield", "有別支真的在跑，舊紅照舊讓路")
 
     def test_priority_has_four_levels(self):
         self.assertEqual(
@@ -152,16 +163,17 @@ class ScheduleTest(unittest.TestCase):
 
 
 class NothingIsCancelledTest(unittest.TestCase):
-    def test_no_code_of_ours_cancels_a_run(self):
-        """S2 P1-6：讓機器時取消舊紅重跑，會把它變成我們自己造的 `cancelled`。"""
+    def test_only_a_dead_queue_is_ever_cancelled(self):
+        """S2 P1-6：讓機器時取消舊紅重跑，會把它變成我們自己造的 `cancelled`。唯一例外＝從沒開始的
+        幽靈排隊（`actuate._cancel`）：不取消，GitHub 也不准重跑它。"""
         root = Path(__file__).resolve().parents[2]
         files = [p for d in ("tools/lib/ciwait", "tools/lib/autopilot")
                  for p in (root / d).glob("*.py")]
         files += [root / "tools/ci_wait.py", *(root / ".github/workflows").glob("*.yml")]
         self.assertGreater(len(files), 40)
         verbs = re.compile(r"""["']run["'],\s*["']cancel["']|gh run cancel|/cancel\b""")
-        hits = [p.name for p in files if verbs.search(p.read_text(encoding="utf-8"))]
-        self.assertEqual(hits, [])
+        hits = [p.name for p in files for _ in verbs.findall(p.read_text(encoding="utf-8"))]
+        self.assertEqual(hits, ["actuate.py"])
 
 
 class ExecuteTest(unittest.TestCase):
@@ -180,6 +192,22 @@ class ExecuteTest(unittest.TestCase):
                  item(fact(5, status="queued"))]
         self.assertEqual(actuate.execute(items, run=gh, dry_run=False), [])
         self.assertEqual(gh.writes, [])
+
+    def test_a_dead_queue_is_reread_right_before_it_is_cancelled(self):
+        """清單是幾分鐘前的：這期間真的開始跑了就不准取消。"""
+        ghost = item(fact(1, att=3, status="queued", age=2), action=CANCEL_STUCK)
+        for seen, sent in (("queued", 1), ("in_progress", 0), ("completed", 0)):
+            with self.subTest(seen):
+                gh = Gh()
+                gh.status[1] = seen
+                self.assertEqual(actuate.execute([ghost], run=gh, dry_run=False), [(1, True)])
+                self.assertEqual([w[-1] for w in gh.writes],
+                                 ["repos/{owner}/{repo}/actions/runs/1/cancel"] * sent)
+        gh, errors = Gh(), {}
+        gh.fail = "/cancel"
+        self.assertEqual(actuate.execute([ghost], run=gh, dry_run=False, errors=errors),
+                         [(1, False)])
+        self.assertIn("500", errors[1])
 
     def test_rejected_rerun_is_reported(self):
         gh = Gh()

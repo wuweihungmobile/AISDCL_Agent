@@ -11,6 +11,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 
 from .model import (
+    CANCEL_STUCK,
     E2E_PREFIX,
     NEVER_STARTED,
     PREFLIGHT_PREFIX,
@@ -23,6 +24,7 @@ from .model import (
     State,
     causeless,
     outside,
+    stuck_in_queue,
 )
 
 GUARD, MASTER, HELMSMAN = "guard", "master", "helmsman"
@@ -97,6 +99,10 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
         return item(State.FIXING, f"issue#{ev.issue}" if ev.issue else MASTER,
                     "" if ev.issue else "open_group", reason, term_due)
 
+    if dead := stuck_in_queue(run, now):
+        if ev.rerun_errors >= MAX_REJECTS:
+            return fixing(f"卡在排隊又取消不掉（被拒 {ev.rerun_errors} 次）：{ev.last_error}")
+        return item(State.RERUN, GUARD, CANCEL_STUCK, "排隊太久沒開始：取消後重跑", dead)
     if run.status != "completed":
         return item(State.RERUN, GUARD, "", "重跑進行中", now + RECHECK)
 

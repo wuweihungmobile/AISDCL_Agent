@@ -403,6 +403,20 @@ class TestEvaluate(unittest.TestCase):
         self.assertEqual(localfacts.unmerged(self.root, NOW, [row, {**row, "verdict": "ok"}]), [])
 
 
+class TestDeadQueue(unittest.TestCase):
+    def test_a_dead_queue_is_no_excuse(self):
+        """GitHub 說在排隊＝有人在管，只在真的會輪到時成立；排隊超過 6 小時沒開始就不收。"""
+        for hours, status, want in ((5, "queued", gate.PASS), (8, "queued", gate.BLOCKED),
+                                    (8, "in_progress", gate.PASS)):
+            with self.subTest(status, hours=hours):
+                red_one = red(**{**CAPACITY, "first_h": 80})
+                live = replace(red_one.run, status=status, conclusion="",
+                               updated_at=NOW - timedelta(hours=hours))
+                got = judge([red_one], [live])
+                self.assertEqual(got.rc, want)
+                self.assertTrue(all("--board-tick" in b.way for b in got.blocked), got.blocked)
+
+
 class TestLiveList(unittest.TestCase):
     def hub(self, rows, total=None):
         def run(argv):
