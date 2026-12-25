@@ -66,7 +66,7 @@ def _open_of_package(root: Path, package: str, run) -> list[dict]:
     """這份交接包登記過、尚未結案的 OIR 項（`openitems list --json`）；讀不到回空（照舊開新項）。"""
     try:
         _rc, out = run(_cli(root, "list", "--json"))
-        rows = json.loads(out)
+        rows, _end = json.JSONDecoder().raw_decode(out.lstrip())  # 後面還有一行 OPENITEMS_LIST
         return sorted((r for r in rows if r.get("state") not in ("closed", "retired")
                        and str(r.get("source", "")).startswith(f"handoff:{package}#未完成-")),
                       key=lambda r: r.get("opened_seq", 0))

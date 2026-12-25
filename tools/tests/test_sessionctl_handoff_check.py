@@ -422,6 +422,26 @@ class ResealReusesTheSameNumber(unittest.TestCase):
         self.assertEqual(self.register(items, [self.row(1, self.TEXT)])[1], [self.TEXT])
 
 
+class ResealAgainstTheRealCli(unittest.TestCase):
+    """受測模組：`tools/lib/sessionctl/handoff_backlog.py`＋真 `openitems.py` 子行程（暫存帳本）。
+
+    WHY：`list --json` 的 JSON 後面還有一行摘要，只用假外呼驗不到解析。"""
+
+    def test_a_reseal_with_the_id_wiped_gets_the_same_id_back(self) -> None:
+        from lib.sessionctl import handoff_backlog  # noqa: PLC0415
+
+        main = "## 未完成\n1. 18:30 額度重置後派獨立 QA 複驗第二批守衛\n## 下一步\nx"
+        with tempfile.TemporaryDirectory(prefix="AutoSDD_reseal_") as tmp:
+            params = Path(tmp) / "docs/06_quality/OpenItems_Protocol"
+            params.mkdir(parents=True)
+            shutil.copy(Path(__file__).parents[2] / params.relative_to(tmp) / "params.json", params)
+            first, _ = handoff_backlog.register(main, package="p.md", sid="s", repo=Path(tmp))
+            second, notes = handoff_backlog.register(main, package="p.md", sid="s",
+                                                     repo=Path(tmp))
+        self.assertIn("（OI-", first, notes)
+        self.assertEqual(second, first, notes)
+
+
 class SandboxNeverWritesTheRealLedger(unittest.TestCase):
     """OI-20261210-012：沙盒 session（真 `claude -p`）封存時的收件把測試指令寫進正式帳本。"""
 
