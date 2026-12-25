@@ -105,8 +105,8 @@ class TestTheTestReallyRan(unittest.TestCase):
                                 proof.PROVEN, name)
 
     def test_what_compare_cannot_show_is_read_file_by_file(self):
-        """S32 P1-2：動過哪些檔看不全（綠的不是紅的後代、提交查不到）就逐檔看，不得當成沒動過；讀不到
-        GitHub 是讀不到，不算看不全。"""
+        """S32 P1-2：動過哪些檔看不全（綠的不是紅的後代、提交查不到）就逐檔看，不得當成沒動過；讀不
+        到 GitHub 是讀不到，不算看不全。"""
         gh = Gh()
         gh.files = {(PATH, RED): SOURCE, (PATH, FIX): SOURCE.split("    def test_two")[0]}
         gh.logs[21] = NAMED_LOG
@@ -118,8 +118,9 @@ class TestTheTestReallyRan(unittest.TestCase):
         for status, kind in (("diverged", "lost"), ("behind", "lost"), ("ahead", "")):
             gh.compare = {(RED, FIX): status}
             self.assertEqual(ask(gh).kind, kind, status)
-        self.assertEqual(ask(lambda argv: (1, "", "gh: Not Found (HTTP 404)")
-                             if "/compare/" in argv[-1] else gh(argv)).kind, "lost")
+        gone = ask(lambda argv: (1, "", "gh: Not Found (HTTP 404)") if "compare/" in argv[-1]
+                   else gh(argv))
+        self.assertEqual(gone.kind, "lost")
         gh.fail = "compare/"
         with self.assertRaises(ReadError):
             ask(gh)

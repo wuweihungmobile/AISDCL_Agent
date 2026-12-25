@@ -6,7 +6,8 @@ S9 P1-3）。所以只認一件事：綠 run 的 log 逐支寫出它通過；「
 - `skipped`：有列名，但結果不是通過。
 - `gone`：沒有列名，綠提交上也已經沒有它的定義。
 - `unproven`：沒有列名，看不出來；附缺什麼。
-看板的修復證明（`FixProof`）、`rooted` 判定、候選提交上的修紅驗證都走 `run_proof`，只收 `proven`。
+看板的修復證明（`FixProof`）、`rooted` 判定、候選提交上的修紅驗證都走 `run_proof`，只收 `proven`；
+候選提交另收 `lost`（別的都過了，只剩載入失敗的檔會跑的測試變少，見 `candidate`）。
 抽不到測試名的紅（建置失敗、逾時）沒有測試可對：紅掉的步驟要在綠 job 裡成功，再加 `related`——紅到綠
 之間有提交宣告修這一群並動到程式，或動到了紅 log 提到的檔、該 workflow 自己。兩者皆無＝不相干的提交
 剛好綠，不算修好。讀不到 GitHub 一律 `ReadError`，不當成「看不出來」。
@@ -87,7 +88,8 @@ def _said(name: str, listed: dict[str, set[str]]) -> set[str]:
     if testnames.unit(name):
         words = set().union(*(listed.get(n, set()) for n in (
             name, *testnames.members(name, listed))))
-        return words - {"SKIPPED"} if "PASSED" in words else words
+        # 同檔裡略過、預期失敗的別支：本來就這樣的不算沒修好，新掛上去的由 `testnames.fewer` 說
+        return words - {"SKIPPED", "XFAIL", "XPASS"} if "PASSED" in words else words
     if "[" in name and not name.endswith("]"):  # 舊程式在參數的空白處截斷過：同開頭的每一支都算
         return set().union(*(w for n, w in listed.items() if n.startswith(name)))
     if name in listed:

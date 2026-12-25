@@ -1159,7 +1159,8 @@ class TestAFileThatWouldNotLoad(Printed):
 
     A_RAN = "PASSED tests/test_a.py::test_a\n"
     B_OFF = f"{A_RAN}SKIPPED tests/test_a.py::test_b - Skipped: x\n"
-    KLASS = "class TestK:\n    def test_a(self):\n        pass\n\n    def test_b(self):\n        pass\n"
+    KLASS = ("class TestK:\n    def test_a(self):\n        pass\n\n"
+             "    def test_b(self):\n        pass\n")
     K_OFF = B_OFF.replace("::test", "::TestK::test")
 
     def test_a_skip_only_the_log_can_see_counts_as_fewer(self):
@@ -1176,9 +1177,11 @@ class TestAFileThatWouldNotLoad(Printed):
                 ("換了參數的別名", self.FIXED.replace("def test_b", "@needs(9)\ndef test_b"),
                  {"broken": self.BROKEN.replace("def test_b", "@needs(3)\ndef test_b")}),
                 ("整類掛別名", f"@needs\n{self.KLASS}", {"broken": self.KLASS, "log": self.K_OFF}),
-                ("類別 pytestmark", self.KLASS.replace(":\n", ":\n    pytestmark = [slow, needs]\n", 1),
+                ("類別 pytestmark", self.KLASS.replace(
+                    ":\n", ":\n    pytestmark = [slow, needs]\n", 1),
                  {"broken": self.KLASS, "log": self.K_OFF}),
                 ("模組 pytestmark", f"pytestmark = needs\n{self.FIXED}", {}),
+                ("新掛別名的預期失敗", late, {"log": self.B_OFF.replace("SKIPPED", "XFAIL")}),
                 ("匯入不到就不定義", self.FIXED.replace(
                     "def test_b():\n    pass", "if gone:\n    def test_b():\n        pass"),
                  {"log": self.A_RAN})):
@@ -1193,14 +1196,19 @@ class TestAFileThatWouldNotLoad(Printed):
         """只看差異：本來就略過的、掛了東西但照樣通過的、篩選步驟本來就不跑的，都不得誤擋。"""
         needs, only = "@needs\ndef test_b", "@pytest.mark.skipif(WIN, reason='x')\ndef test_b"
         when = "if WIN:\n    def test_b():\n        pass\n"
+        bad = "@pytest.mark.xfail(reason='已知限制')\ndef test_b"
         ran = f"{self.A_RAN}PASSED tests/test_a.py::test_b\n"
         for what, fixed, more in (
                 ("本來就掛著同一個別名", self.FIXED.replace("def test_b", needs),
                  {"broken": self.BROKEN.replace("def test_b", needs), "log": self.B_OFF}),
-                ("本來就包在同一個條件裡", f"def test_a():\n    pass\n\n{when}",
-                 {"broken": f"import nosuch\n\ndef test_a():\n    pass\n\n{when}", "log": self.A_RAN}),
+                ("本來就預期失敗", self.FIXED.replace("def test_b", bad), {
+                    "broken": self.BROKEN.replace("def test_b", bad),
+                    "log": f"{self.A_RAN}XFAIL tests/test_a.py::test_b - 已知限制\n"}),
+                ("本來就包在同一個條件裡", f"def test_a():\n    pass\n\n{when}", {
+                    "broken": f"import nosuch\n\ndef test_a():\n    pass\n\n{when}",
+                    "log": self.A_RAN}),
                 ("掛了別名但照樣通過", self.FIXED.replace("def test_b", needs), {"log": ran}),
-                ("只在別的平台略過，這裡通過", self.FIXED.replace("def test_b", only), {"log": ran}),
+                ("只在別的平台略過", self.FIXED.replace("def test_b", only), {"log": ran}),
                 ("參數化，有一組通過", self.FIXED.replace("def test_b", "@params\ndef test_b"), {
                     "log": f"{self.A_RAN}PASSED tests/test_a.py::test_b[1]\n"
                            "SKIPPED tests/test_a.py::test_b[2] - Skipped: x\n"}),
@@ -1210,8 +1218,8 @@ class TestAFileThatWouldNotLoad(Printed):
 
 
 class TestTheCandidateMayRunFewerTests(WithCandidate):
-    """S32 P1-1：判定只能對 main 上的提交下，候選關先擋「會跑的測試變少」等於沒有出路。所以候選放行並說
-    清楚後果；上 main 後看板照樣不自動結案，照印的判定下了才走。"""
+    """S32 P1-1：判定只能對 main 上的提交下，候選關先擋「會跑的測試變少」等於沒有出路。候選放行並說清
+    楚後果；上 main 後看板照樣不自動結案，照印的判定下了才走。"""
 
     END = "##[error]Process completed with exit code 1.\n"
     PATH, ROOTED = "AutoClaude/tests/test_a.py", "tools/" + "tests/test_a.py"
@@ -1260,7 +1268,8 @@ class TestTheCandidateMayRunFewerTests(WithCandidate):
                 ("類別改名", "TestOld::test_k", {
                     "now": old.replace("TestOld", new), "then": f"import nosuch\n{old}",
                     "log": "PASSED tests/test_a.py::TestNew::test_k\n"}),
-                ("根層模組", "T::test_two", {**root, "now": case, "then": f"import nosuch\n{SOURCE}"}),
+                ("根層模組", "T::test_two", {
+                    **root, "now": case, "then": f"import nosuch\n{SOURCE}"}),
                 ("整個檔刪掉", "test_b", gone),
                 ("整個檔刪掉、抽不到測試名", self.PATH, {**gone, "then": "from base import *\n"}),
                 ("根層模組整個刪掉", "T::test_two", {
@@ -1275,11 +1284,11 @@ class TestTheCandidateMayRunFewerTests(WithCandidate):
                 said = re.findall(r"`(python [^`]+)`", told)
                 self.assertEqual(said, way, "候選關先說的那條，就是上 main 後印的那條")
                 self.assertEqual(run_as_printed(self, hub, 5.2, said[0], 修復提交=tip), 0)
-                self.assertRegex(B.load(hub).verdicts[0]["proof"], f"/lost:.*{name}")
+                self.assertRegex(B.load(hub).verdicts[0]["proof"], f"lost:.*{name}")
                 self.passes(hub, 5.3)
 
     def test_fixing_a_syntax_error_loses_nothing(self):
-        """S32 a5：紅的版本讀不成語法樹時逐行抽名，會把字串裡的範例也算成測試；修好的那版也要同一種抽法。"""
+        """S32 a5：紅的版本讀不成語法樹時逐行抽名，會把字串裡的範例也算成測試；兩版要同一種抽法。"""
         for good in (self.SAMPLE + self.BOTH, self.SAMPLE + SOURCE):
             for then, now in ((f"{good}\nX = (\n", good), (good, f"{good}\nX = (\n")):
                 with self.subTest(good=good[-20:], broken=then is not good):
@@ -1329,7 +1338,7 @@ class TestTheCandidateMayRunFewerTests(WithCandidate):
                 self.assertEqual((rc, other in out), (1, True), out)
 
     def test_once_it_is_on_main_the_verdict_is_the_only_way(self):
-        """修復已經上 main、看板也說了少哪些：再帶一次 `CI-Fix` 不能代替判定，否則永遠不會有人下。"""
+        """修復已經上 main、看板也說了少哪些：再帶一次 `CI-Fix` 不能代替判定，否則永遠沒人下。"""
         hub, fix, rc, out = self.late(self.KEPT)
         self.assertEqual(rc, 0, out)
         self.lands(hub, fix)
@@ -1346,7 +1355,7 @@ class TestTheCandidateMayRunFewerTests(WithCandidate):
         self.passes(hub, 5.3)
 
     def test_a_newer_red_in_the_group_reopens_the_candidate_way(self):
-        """同一群又有更新的紅（還在寬限裡也算）：這時判定會被拒（那筆還沒有綠），候選關不放行就兩頭堵死。"""
+        """同一群又有更新的紅（寬限裡也算）：判定會被拒（那筆還沒有綠），候選關不放行就堵死了。"""
         for hours in (5.5, 8):
             with self.subTest(hours=hours):
                 hub, fix, _rc, _out = self.late(self.KEPT)
@@ -1373,8 +1382,8 @@ class TestTheCandidateMayRunFewerTests(WithCandidate):
 
 
 class TestManyFilesThatWouldNotLoad(WithCandidate):
-    """S32 P1-2：共用模組壞掉 ⇒ 幾百個測試檔同時載入失敗。逐檔讀會燒光守護的取證預算，修好了也永遠結不
-    了案；先問一次「紅到綠之間動過哪些檔」，沒動過的不可能少測試。"""
+    """S32 P1-2：共用模組壞掉 ⇒ 幾百個測試檔同時載入失敗。逐檔讀會燒光守護的取證預算，修好了也永遠結
+    不了案；先問一次「紅到綠之間動過哪些檔」，沒動過的不可能少測試。"""
 
     END = "##[error]Process completed with exit code 1.\n"
     FULL = FLOW.replace(" -k 'path or shell'", "")
@@ -1382,12 +1391,12 @@ class TestManyFilesThatWouldNotLoad(WithCandidate):
     LESS = "import core\n\n\ndef test_a():\n    pass\n"
 
     def world(self, n, *, listed=True, changed=("AutoClaude/core.py",), now=None):
-        """`n` 個檔 2 小時內就修好、上了 main；`changed`＝修的提交動到的檔，`now`＝動過的檔的新內容。
-        回 `(GitHub, 修好後那一趟讀了哪些路徑)`。"""
+        """`n` 個檔 2 小時內就修好、上了 main；`changed`＝修的提交動到的檔，`now`＝它們的新內容。回
+        `(GitHub, 修好後那一趟讀了哪些路徑)`。"""
         names = [f"tests/test_m{k}.py" for k in range(n)]
         hub = grown(red(1, age_h=0.2), site=Counted)
         hub.said[1] = "".join(f"ERROR {x} - ImportError: core\n" for x in names) + self.END
-        hub.files |= {path: self.SRC for path in (*(f"AutoClaude/{x}" for x in names), *(now or {}))}
+        hub.files |= {x: self.SRC for x in (*(f"AutoClaude/{n}" for n in names), *(now or {}))}
         hub.files[f"{FLOWS}ci.yml"] = self.FULL if listed else FLOW
         for hours in (0, 0.3):
             tick(hub, hours)
@@ -1431,7 +1440,7 @@ class TestManyFilesThatWouldNotLoad(WithCandidate):
         self.assertIn("lost:test_b", B.load(hub).verdicts[0]["proof"])
 
     def test_a_touched_file_is_still_compared(self):
-        """省讀取不能省掉該看的：動過的、改名走的（清單只有舊名）、清單列滿看不到的，照樣說得出少了誰。"""
+        """省讀取不能省掉該看的：動過的、改名走的、清單列滿看不到的，照樣說得出少了誰。"""
         path = "AutoClaude/tests/test_m2.py"
         away = {"filename": "AutoClaude/tests/helper.py", "previous_filename": path,
                 "status": "renamed"}
@@ -1444,8 +1453,9 @@ class TestManyFilesThatWouldNotLoad(WithCandidate):
                 ("清單列滿", full, {path: self.LESS}),
                 ("整個檔刪掉、原文只有匯入", ({"filename": path, "status": "removed",
                                                "patch": lines[:26]},), {path: None}),
-                ("匯入之外還改了一行", ({"filename": path, "status": "modified",
-                                         "patch": f"{lines}-def test_b():\n"},), {path: self.LESS})):
+                ("匯入之外還改了一行", ({
+                    "filename": path, "status": "modified", "patch": f"{lines}-def test_b():\n"},),
+                 {path: self.LESS})):
             for listed in (True, False):
                 with self.subTest(what, listed=listed):
                     hub, _reads = self.world(3, listed=listed, changed=changed, now=now)
@@ -1502,8 +1512,8 @@ class TestNamesNoGreenRunWouldEverPrint(Printed):
         return hub
 
     def test_a_broken_gradle_method_is_proven_by_that_method_only(self):
-        """S32 P2-2：某支參數化方法起不來，單位是那支方法。同類別別的方法通過不算，標 `@Disabled` 或刪掉
-        就不自動結案；巢狀類別同一條。"""
+        """S32 P2-2：某支參數化方法起不來，單位是那支方法。同類別別的方法通過不算，標 `@Disabled` 或
+        刪掉就不自動結案；巢狀類別同一條。"""
         broken = "SourceTest > works(int) > initializationError"
         inner = "SourceTest > Inner > initializationError"
         for what, bad, good in (
@@ -1517,12 +1527,13 @@ class TestNamesNoGreenRunWouldEverPrint(Printed):
                 self.blocked(hub, 3, bad.split(" > ")[1])
                 self.assertIn("SKIPPED" if "SKIPPED" in good else "沒有列出它",
                               items(hub)[1].evidence.fix_gap)
-        for good in ("SourceTest > Inner > deep() PASSED\n", "SourceTest > Inner > Low > x() PASSED\n"):
-            self.passes(self.gradle(inner, good), 3)
+        for good in ("deep()", "Low > x()"):
+            self.passes(self.gradle(inner, f"SourceTest > Inner > {good} PASSED\n"), 3)
 
     def test_a_renamed_gradle_method_leaves_through_a_verdict(self):
         hub = self.gradle("SourceTest > works(int) > initializationError",
-                          "SourceTest > works2(int) > [1] 1 PASSED\nSourceTest > gone(int) SKIPPED\n")
+                          "SourceTest > works2(int) > [1] 1 PASSED\n"
+                          "SourceTest > gone(int) SKIPPED\n")
         number = str(items(hub)[1].evidence.issue)
         for test, rc in (("SourceTest.gone(int)", 1), ("SourceTest.works(int)", 1),
                          ("SourceTest.works2(int)", 0)):
