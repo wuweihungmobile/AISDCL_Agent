@@ -5,9 +5,11 @@
 成因與修法見 `tools/lib/sched_acl.py`。單元層只驗得到補權限的腳本字串，`SetSecurityDescriptor`
 的**真寫入**要等下一次 S4U 無人窗（SI 巡邏）真的武裝哨兵才有樣本——本案例唯讀列舉那些樣本。
 全程唯讀：只用 `Schedule.Service` COM 取 `GetSecurityDescriptor`，不建立、不刪除、不修改任何排程。
+無人行程的哨兵多半在事後列舉時已不存在，故另讀登記者當場寫下的樣本（`sched_acl.SAMPLE_FILE`）；
+非提權身分登記不了 S4U，無法自造樣本。
 
 判決三態（純函式 `judge`，AT 以假樣本密閉驗證）：
-- 有樣本（Principal.LogonType=S4U 或 擁有者 O:BA）且全含 `(A;;FA;;;<本人SID>)` ⇒ PASS；
+- 有樣本（現存排程 ∪ 近 14 天登記樣本；Principal.LogonType=S4U 或 擁有者 O:BA）且全含 `(A;;FA;;;<本人SID>)` ⇒ PASS；
 - 有樣本且任一缺 ⇒ FAIL（列名稱與 SDDL）；
 - 沒有任何樣本 ⇒ ENV（環境缺件，rc 2）——**沒有樣本＝沒驗到，不得算 PASS**。
 """
@@ -16,6 +18,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import endurance_env
+import sched_acl
 
 from ..driver import EnvMissing
 from . import CaseContext, case
@@ -45,11 +52,32 @@ def qualifies(s: Sample) -> bool:
     return s.logon_type == LOGON_S4U or s.sddl.startswith("O:BA")
 
 
+#: 登記樣本的時效：更舊的樣本驗的是舊版修法。
+SAMPLE_MAX_AGE_DAYS = 14
+
+
+def recorded_samples(path: Path, self_sid: str, now: datetime) -> list[Sample]:
+    """登記者當場寫下的樣本（同名取最後一筆；他人身分、逾時效、壞行略過）。"""
+    if not path.is_file():
+        return []
+    latest: dict[str, Sample] = {}
+    for ln in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        try:
+            d = json.loads(ln.lstrip("\ufeff"))
+            if d["self"] != self_sid or now - datetime.fromisoformat(d["at"]) > timedelta(
+                    days=SAMPLE_MAX_AGE_DAYS):
+                continue
+            latest[str(d["name"])] = Sample(str(d["name"]), int(d["logon"]), str(d["sddl"]))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return [s for s in latest.values() if s.name.startswith(_PREFIX)]
+
+
 def judge(samples: list[Sample], self_sid: str) -> tuple[str, str]:
     """回 `(pass|fail|env, 說明)`。純函式：不碰排程、不讀環境。"""
     pool = [s for s in samples if s.name not in STALE_REMNANTS and qualifies(s)]
     if not pool:
-        return "env", f"沒有任何 S4U／擁有者 BA 的 {_PREFIX}* 樣本（已排除殘骸 {len(STALE_REMNANTS)} 筆）；要等下一次 SI 巡邏武裝哨兵，不得算 PASS"
+        return "env", f"沒有任何 S4U／擁有者 BA 的 {_PREFIX}* 樣本（已排除殘骸 {len(STALE_REMNANTS)} 筆）；要等下一次無人行程武裝哨兵（當場記樣本），不得算 PASS"
     ace = f"(A;;FA;;;{self_sid})"
     bad = [s for s in pool if ace not in s.sddl]
     if bad:
@@ -93,6 +121,10 @@ def rv_acl1(ctx: CaseContext) -> None:
     sid, samples = parse_listing(out)
     if rc != 0 or not sid:
         raise EnvMissing(f"讀不到排程 SDDL（rc={rc}）：{out[-300:]}")
+    live = {s.name for s in samples}
+    store = endurance_env.trace_dir_peek()[0] / sched_acl.SAMPLE_FILE
+    samples += [s for s in recorded_samples(store, sid, datetime.now().astimezone())
+                if s.name not in live]
     verdict, why = judge(samples, sid)
     if verdict == "env":
         raise EnvMissing(why)

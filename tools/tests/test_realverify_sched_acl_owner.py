@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from _temp_scope import tempfile
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -85,9 +87,14 @@ def _listing(*samples: m.Sample, sid: str = SID) -> tuple[int, str]:
 class CaseWiringTest(unittest.TestCase):
     """案例函式本身：注入假的排程讀取，確認 PASS／FAIL／ENV 對應到 ctx 的行為與證據。"""
 
-    def _run(self, listing):
+    def _run(self, listing, rows=()):
         ctx = CaseContext("RV-ACL1")
-        with mock.patch.object(m, "ps", return_value=listing):
+        tmp = tempfile.TemporaryDirectory(prefix="AutoSDD_RVunit_acl_")
+        self.addCleanup(tmp.cleanup)
+        (Path(tmp.name) / m.sched_acl.SAMPLE_FILE).write_text(
+            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8-sig")
+        with mock.patch.object(m, "ps", return_value=listing), mock.patch.object(
+                m.endurance_env, "trace_dir_peek", return_value=(Path(tmp.name), False)):
             m.rv_acl1(ctx)
         return ctx
 
@@ -109,6 +116,26 @@ class CaseWiringTest(unittest.TestCase):
             self._run((1, "COM 例外"))
         with self.assertRaises(EnvMissing):
             self._run((0, ""))  # rc 0 卻沒有 SELF 行＝讀取失敗，不是「沒有樣本」的另一種寫法
+
+    def test_a_sample_recorded_at_registration_counts_after_the_task_is_gone(self):
+        """受測：`sched_acl_owner.recorded_samples`。WHY（OI-20261129-001）：排程事後已拆掉。"""
+        now = datetime.now().astimezone()
+        row = {"at": now.isoformat(), "name": S4U_OK.name, "logon": 2, "self": SID,
+               "sddl": S4U_OK.sddl}
+        ctx = self._run(_listing(INTERACTIVE), [row])
+        self.assertIn("s4u_samples=1", ctx.evidences)
+        with self.assertRaises(CaseFail):  # 記下來的缺 FA 樣本照紅
+            self._run(_listing(), [{**row, "sddl": S4U_BAD.sddl}])
+        old = (now - timedelta(days=m.SAMPLE_MAX_AGE_DAYS + 1)).isoformat()
+        for stale in ({**row, "at": old}, {**row, "self": "S-1-5-21-9"},
+                      {**row, "name": "AutoSDD_Other_x"}):
+            with self.subTest(stale=stale), self.assertRaises(EnvMissing):
+                self._run(_listing(), [stale])
+
+    def test_registration_script_records_only_s4u_or_ba_owned_tasks(self):
+        script = m.sched_acl.grant_owner_ps("AutoSDD_Sentinel_x")
+        self.assertIn(m.sched_acl.SAMPLE_FILE, script)
+        self.assertIn("$logon -eq 2 -or $full.StartsWith('O:BA')", script)
 
     def test_listing_script_is_read_only(self):
         for verb in ("Register-", "Unregister-", "Set-ScheduledTask", "SetSecurityDescriptor",

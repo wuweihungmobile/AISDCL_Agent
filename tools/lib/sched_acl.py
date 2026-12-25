@@ -16,6 +16,10 @@ import re
 
 import endurance_env
 
+#: 登記當下的 SDDL 樣本檔（RV-ACL1 讀它；`trace_dir` 下）。
+#: WHY（OI-20261129-001）：S4U／擁有者 BA 的哨兵只在無人行程武裝那一刻存在，事後列舉多半沒有
+#: 樣本（實跡：RV-ACL1 多次 rc 2）；登記者當場記一筆，驗證才等得到。
+SAMPLE_FILE = "autosdd_sched_acl_samples.jsonl"
 #: 補權限結果行的前綴（腳本輸出，供取證與測試 grep）。
 MARK = "OWNER-ACL="
 _DENIED = re.compile(r"存取被拒|access is denied|0x80070005", re.IGNORECASE)
@@ -23,6 +27,7 @@ _DENIED = re.compile(r"存取被拒|access is denied|0x80070005", re.IGNORECASE)
 
 def grant_owner_ps(task_q: str) -> str:
     """回 PowerShell 片段（`task_q` 須已做單引號跳脫）：補本人 SID 的 FA 到該工作的 DACL。"""
+    sample = str(endurance_env.trace_dir_peek()[0] / SAMPLE_FILE).replace("'", "''")
     return (
         "try {\n"
         "  $svc = New-Object -ComObject Schedule.Service; $svc.Connect()\n"
@@ -34,6 +39,16 @@ def grant_owner_ps(task_q: str) -> str:
         "  else { $job.SetSecurityDescriptor($dacl + $ace, 0); "
         "Write-Output '" + MARK + "granted' }\n"
         "} catch { Write-Output (\"" + MARK + "failed: \" + $_.Exception.Message) }\n"
+        # 樣本記錄自成一段：寫不進去不得把上面已成立的補權限說成失敗。
+        "try {\n"
+        "  $logon = [int]$job.Definition.Principal.LogonType\n"
+        "  $full = [string]$job.GetSecurityDescriptor(5)\n"
+        "  if ($logon -eq 2 -or $full.StartsWith('O:BA')) {\n"
+        "    $row = @{at=(Get-Date -Format o); name=$job.Name; logon=$logon; self=$sid; "
+        "sddl=$full} | ConvertTo-Json -Compress\n"
+        f"    Add-Content -LiteralPath '{sample}' -Value $row -Encoding utf8\n"
+        "  }\n"
+        "} catch { Write-Output (\"OWNER-ACL-SAMPLE=failed: \" + $_.Exception.Message) }\n"
     )
 
 
