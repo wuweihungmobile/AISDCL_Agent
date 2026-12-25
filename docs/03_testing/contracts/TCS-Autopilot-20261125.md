@@ -619,7 +619,7 @@
 | T-9 | §9.0(b) 類別常數 | 「常數只在 classify.py」 | 七值另有一份在 `openitems/ledger.py::CI_CATEGORIES`（套件間不互相 import，OIR 形狀驗證要用）；兩份以 `CF::ClosedCategoryTest::test_oir_ledger_category_set_mirrors_classify` 對照鎖，任一邊增刪改序即紅 |
 | T-10 | §9.0(c) OIR 驅動器時間戳 | — | `driver_ci` 事件 `ts` 一律帶 offset（`astimezone()`），與 `ledger.now_iso` 同；`test_platform_neutral_paths::TestNaiveLocalTimestampsAreNotPersisted` 守 |
 | T-11 | §9.3 E2E-CI-1 載具 | 真 `autopilot push --branch` | 見 APD §21.11 E-13（沙盒內同一 `pushgate.push`；指令列轉送另有鎖） |
-| T-12 | §9.3 E2E-CI-5 | — | WP-LNX 已以 detached worktree 在 be02a8ed 做過一次反事實真跑（受影響 56 檔、`linux=red`、704 秒），但未做 classify 類別對照與真假紅分辨，`autopilot merge --linux-affected` 真跑亦未做 ⇒ RV-AP-CI06 仍屬 QA 待跑，不得以該次記錄入帳；受影響檔廣時 704 秒已逼近 900 秒牆鐘（逾時記 red），是 `observe` 預設的另一理由 |
+| T-12 | §9.3 E2E-CI-5 | — | WP-LNX 已以 detached worktree 在 be02a8ed 做過一次反事實真跑（受影響 56 檔、`linux=red`、704 秒），但未做 classify 類別對照與真假紅分辨，`autopilot merge --linux-affected` 真跑亦未做 ⇒ RV-AP-CI06 仍屬 QA 待跑，不得以該次記錄入帳；受影響檔廣時 704 秒已逼近 900 秒牆鐘（逾時記 red），當時是 `observe` 預設的另一理由；取樹與平行化修掉後預設已改 `gate`（APD §21.6） |
 | T-13 | AC-CI-09b 唯讀斷言 | 「執行前後 OIR 帳與缺陷帳 sha 不變」 | 單元測試改為兩半：行為面＝`--ledger` 副本一字未變；結構面＝探針與 舊普查模組（已刪） 無寫檔原語（逐行判定）。真帳 sha 不變只在 E2E-CI-7 真跑驗——WHY：單元測試以字面讀真帳會被 compat-ci `paths` 覆蓋鎖（`AISDLC_SDD/scripts/tests/test_ci_paths_cover_root_consumers.py`）判為真帳的消費者，要求把 `OpenItems_Event_Ledger.jsonl` 列入兩支 compat-ci 的 `paths`，等於讓每一次例行帳本提交都觸發全套 CI |
 | T-14 | §9.3 E2E 探針 | — | 同 APD §21.11 E-14：`ci-e2e-probe.yml` YAML 語法錯（步驟名「: 」未加引號）收尾已修 |
 | T-15 | AC-CI-06a～06e 案例 | — | Linux 腿算法案例在拋棄式 repo 內合成 `tools/tests/test_*.py` 路徑（`test_x.py` 等五個名字），被 `test_pre_push_dispatcher.py::TestNamedCarrierFilesActuallyExist` 判為死信；登記進該檔 `_COUNTERFACTUAL_CARRIER_REFS` 並寫明理由（暫存 repo 內的合成檔，不是本樹守門容器；登記帶 stale 自檢） |
