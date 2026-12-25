@@ -107,7 +107,7 @@ def popen_into(procs, args, **kw) -> subprocess.Popen:
 
 def _resume(proc) -> None:
     handle = _open_handle(proc)
-    if handle is None:
+    if sys.platform != "win32" or handle is None:
         return
     ntdll = ctypes.WinDLL("ntdll")
     ntdll.NtResumeProcess.argtypes = [ctypes.c_void_p]
