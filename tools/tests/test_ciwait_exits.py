@@ -1568,5 +1568,312 @@ class TestNamesNoGreenRunWouldEverPrint(Printed):
                 self.assertEqual((got.failed_tests, got.extract_failed), ((), True))
 
 
+class Scene(WithCandidate):
+    """紅在某支 workflow 上、步驟指令看得到 `pytest`。`start` 之後看板已取證。"""
+
+    WIN, LNX = "windows-compat-ci.yml", "autoclaude-ci.yml"
+    TA = "AutoClaude/tests/test_a.py"
+    END = "##[error]Process completed with exit code 1.\n"
+    LOAD = f"ERROR tests/test_a.py - ModuleNotFoundError\n{END}"
+    BROKEN = "import nosuch\n\ndef test_a():\n    pass\n"
+    KEPT = "def test_a():\n    pass\n"
+    QUIET, LISTED = "PASSED tests/test_b.py::test_y\n", "PASSED tests/test_a.py::test_a\n"
+    STEP = FLOW.replace("ubuntu-latest", "windows-latest")
+    ADDED = STEP + "      - name: list\n        run: python -m pytest tests/test_a.py -rsfExXp\n"
+
+    def start(self, log, *, file=WIN, src=BROKEN, flow=STEP, shape=None, age=4.0, path=TA):
+        hub = grown(red(1, age_h=age, file=file), first=green(40, age_h=60, file=file))
+        hub.said[1], hub.files[(path, A)], hub.files[(FLOWS + file, A)] = log, src, flow
+        if shape:
+            hub.shape[1] = shape
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        return hub
+
+    def candidate(self, hub, log, *, file=WIN, now=KEPT, flow=STEP, path=TA, also=()):
+        """修復在候選提交上預跑全綠。`also`＝別支 workflow 在同一提交的綠 `(檔名, log)`。"""
+        tip = self.commit(f"fix\n\nCI-Fix: #{items(hub)[1].evidence.issue}")
+        hub.commits[tip] = ("fix", (path,))
+        hub.files[(path, tip)], hub.files[(FLOWS + file, tip)] = now, flow
+        for rid, (name, said) in enumerate(((file, log), *also), 70):
+            hub.rows.append(green(rid, sha=tip, age_h=-3.2, branch="ci-preflight/x", file=name))
+            hub.said[rid] = said
+        return tip, *self.ask(hub, 3.5, tip)
+
+    def landed(self, hub, log, *, file=WIN, now=KEPT, flow=STEP, path=TA, also=()):
+        """修復兩小時內就上了 main、同 job 已綠。"""
+        hub.files[(path, C)], hub.files[(FLOWS + file, C)] = now, flow
+        hub.commits[C] = ("fix", (path,))
+        for rid, (name, said) in enumerate(((file, log), *also), 50):
+            hub.rows.append(green(rid, age_h=-1, file=name))
+            hub.said[rid] = said
+        tick(hub, 1.5)
+
+
+class TestTheCandidateGateSaysAWayThatWorks(Scene):
+    """S32 P1-3：候選關擋下時印的路照做走得通，而且不印一定被拒收的判定指令。"""
+
+    def refused(self, got, *words):
+        _tip, rc, out = got
+        self.assertEqual(rc, 1, out)
+        way = next(ln for ln in out.splitlines() if "出路：" in ln)
+        for word in words:
+            self.assertIn(word, way)
+        self.assertNotIn("--board-verdict", way, "修復還沒上 main，這個指令會被拒收")
+        return way
+
+    def test_a_load_failure_with_a_changed_step_is_split_or_listed_in_a_new_step(self):
+        changed = self.STEP.replace("tests -q", "tests -q --durations=5")
+        both = changed + self.ADDED.removeprefix(self.STEP)
+        hub = self.start(self.LOAD)
+        self.refused(self.candidate(hub, self.QUIET, flow=changed), "另一個提交",
+                     "python -m pytest tests/test_a.py")
+        for what, flow, log in (("改動拆出去", self.STEP, self.QUIET),
+                                ("同一支 job 加一步", both, self.QUIET + self.LISTED)):
+            with self.subTest(what):
+                _tip, rc, out = self.candidate(self.start(self.LOAD), log, flow=flow)
+                self.assertEqual(rc, 0, out)
+
+    def test_a_renamed_or_reparametrised_test_keeps_its_old_name_for_now(self):
+        bad = f"FAILED tests/test_a.py::test_a - x\n{self.END}"
+        new = "PASSED tests/test_a.py::test_a[1]\n"
+        self.refused(self.candidate(self.start(bad, src=self.KEPT), new), "原名先留著", "另一個提交")
+        _tip, rc, out = self.candidate(self.start(bad, src=self.KEPT), self.LISTED)
+        self.assertEqual(rc, 0, out)
+
+    def test_the_other_kinds_name_their_own_way(self):
+        folded = "SKIPPED [1] tests/test_a.py:3: x\n"
+        one = f"FAILED tests/test_a.py::test_a - x\n{self.END}"
+        self.refused(self.candidate(self.start(one, src=self.KEPT), folded), "--no-fold-skipped")
+        off = "SKIPPED tests/test_a.py::test_a - Skipped: x\n"
+        self.refused(self.candidate(self.start(one, src=self.KEPT), off), "[POSIX-NATIVE-ONLY]")
+        hub = self.start(one, src=self.KEPT)
+        tip, _rc, _out = self.candidate(hub, self.LISTED)
+        hub.shape[70] = [("unit", "failure", "tests")]
+        self.refused((tip, *self.ask(hub, 3.6, tip)), "跑綠")
+
+
+class TestAPlatformTagOnTheCandidate(Scene):
+    """S32 P1-3 f：正解是標平台標籤，而那個平台在候選上已逐支列名通過。"""
+
+    BAD = f"FAILED tests/test_a.py::test_a - x\n{Scene.END}"
+    TAGGED = "SKIPPED tests/test_a.py::test_a - Skipped: [POSIX-NATIVE-ONLY] x\n"
+
+    def tagged(self, *, also):
+        hub = self.start(self.BAD, src=self.KEPT)
+        return hub, *self.candidate(hub, self.TAGGED, also=also)
+
+    def test_it_passes_and_main_still_wants_the_verdict(self):
+        hub, tip, rc, out = self.tagged(also=((self.LNX, self.LISTED),))
+        self.assertEqual(rc, 0, out)
+        told = next(ln for ln in out.splitlines() if "上了 main 後要有人下判定" in ln)
+        self.assertIn("Linux／macOS", told)
+        hub.line.append(tip)
+        for rid, (file, log) in enumerate(((self.WIN, self.TAGGED), (self.LNX, self.LISTED)), 80):
+            hub.rows.append(green(rid, sha=tip, age_h=-4, file=file))
+            hub.said[rid] = log
+        tick(hub, 5)
+        way = self.blocked(hub, 5.1, "只屬於")
+        command = re.findall(r"`(python [^`]+)`", told)[0]
+        fill = re.search(r"run=<([^>]+)>", command).group(1)
+        # 早就上了 main、平台也列出來了：再帶 CI-Fix 不放行，印的指令填好了那支 run
+        again = self.commit(f"more\n\nCI-Fix: #{items(hub)[1].evidence.issue}")
+        hub.commits[again], hub.files[(self.TA, again)] = ("more", (self.TA,)), self.KEPT
+        hub.files[(FLOWS + self.WIN, again)] = self.STEP
+        for rid, (file, log) in enumerate(((self.WIN, self.TAGGED), (self.LNX, self.LISTED)), 90):
+            hub.rows.append(green(rid, sha=again, age_h=-5.2, branch="ci-preflight/y", file=file))
+            hub.said[rid] = log
+        rc, out = self.ask(hub, 5.3, again)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("run=81", out)
+        self.assertEqual(len(way), 1)
+        self.assertEqual(run_as_printed(self, hub, 5.4, command, 修復提交=tip, **{fill: "81"}), 0)
+        self.passes(hub, 5.5)
+
+    def test_without_that_platforms_listing_it_is_refused(self):
+        for what, also in (("沒跑別的平台", ()), ("跑了沒列它", ((self.LNX, self.QUIET),))):
+            with self.subTest(what):
+                _hub, _tip, rc, out = self.tagged(also=also)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("Linux／macOS", out)
+
+
+class TestTheWayAfterItLandedUnlisted(Scene):
+    """S32 P2-3：已經在 main 而 log 沒列出它——手動派、指新名字兩條路都要印、都要走得通。"""
+
+    NIGHT = [("nightly", "success", "local_ci_gate", "windows-latest")]
+
+    def test_the_hand_dispatched_run_is_printed_and_accepted(self):
+        hub = self.start(self.LOAD, age=0.2)
+        self.landed(hub, self.QUIET, flow=self.STEP.replace("-q", "-q -v"))
+        way = self.blocked(hub, 3, "沒有列出它")
+        sent = next(c for c in way if c.startswith("gh workflow run"))
+        self.assertIn(self.WIN, sent)
+        self.assertEqual(run_as_printed(self, hub, 3.1, sent), 0)
+        hub.shape[900], hub.said[900] = self.NIGHT, self.LISTED
+        verdict = next(c for c in way if "run=<" in c)
+        self.assertEqual(run_as_printed(self, hub, 3.2, verdict, 修復提交=C, **{GREEN_RUN: "900"}), 0)
+        self.passes(hub, 3.3)
+
+    def test_a_new_parameter_name_is_pointed_at_with_test(self):
+        bad = f"FAILED tests/test_a.py::test_a - x\n{self.END}"
+        hub = self.start(bad, src=self.KEPT, age=0.2)
+        self.landed(hub, "PASSED tests/test_a.py::test_a[1]\n")
+        way = self.blocked(hub, 3, "沒有列出它")
+        command = next(c for c in way if "test=<" in c)
+        self.assertEqual(run_as_printed(self, hub, 3.1, command, 修復提交=C,
+                                        修復提交裡的新測試名="tests/test_a.py::test_a[1]"), 0)
+        self.passes(hub, 3.2)
+
+    def test_names_of_other_suites_get_no_dispatch_command(self):
+        self.assertEqual(exits.by_hand({"win32"}, ("SourceTest > works",)), "")
+        self.assertEqual(exits.by_hand({"linux"}, ("tests/test_a.py",)), "")
+        self.assertIn(self.WIN, exits.by_hand({"win32"}, (NAME,)))
+
+
+class TestQaMutantsBite(Scene):
+    """S32 P2-4：QA 那批存活的突變，各配一個會改變判決的情境。"""
+
+    def judged(self, hub, *more, fix=("tools/tests/test_x.py",), hours=3.0):
+        hub.commits[C] = ("fix", fix)
+        number = str(items(hub)[1].evidence.issue)
+        return cli(hub, at(hours), "--board-verdict", number, "rooted", "--proof", " ".join((C, *more)))
+
+    def two_platforms(self, step, logs):
+        hub = Site(green(40, age_h=60))
+        tick(hub, -50)
+        hub.rows += [red(1, age_h=5), green(50, age_h=1)]
+        both = [("t", "failure", step, "ubuntu-latest"), ("t", "failure", step, "macos-latest")]
+        hub.shape[1] = both
+        hub.said[1] = logs
+        return hub, both
+
+    def test_an_expired_red_log_still_checks_a_substituted_test(self):
+        hub, both = self.two_platforms("tests", [FAILED, FAILED])
+        hub.shape[50] = [(n, "success", *rest) for n, _done, *rest in both]
+        hub.said[50] = [PASSED, "ok\n"]
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        hub.said[1] = ["", ""]
+        self.assertEqual(self.judged(hub, f"test={NAME}")[0], 1)
+
+    def test_a_job_killed_without_a_failed_step_is_not_a_load_fix(self):
+        hub = self.start(self.LOAD, shape=[("unit", "failure", "")])
+        self.landed(hub, self.QUIET)
+        self.assertEqual(gate(hub, 3)[0], 1)
+
+    def test_an_unknown_machine_cannot_be_replaced_by_a_platform_tag(self):
+        hub = self.start(FAILED, file=self.LNX, shape=[("unit", "failure", "tests", "my-box")])
+        hub.shape[50] = [("unit", "success", "tests", "my-box")]
+        tag = "[WINDOWS-NATIVE-ONLY]"
+        self.landed(hub, f"- [已標籤 {tag}] {NAME}\n理由：{tag} x\nPASSED test_y.T.test_a\n",
+                    file=self.LNX, also=((self.WIN, PASSED),))
+        rc, out = self.judged(hub, "run=51")
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("換了平台", out, "要測的是認不出平台不收標籤，不是被另一條擋下")
+
+    def test_the_own_job_saying_xfail_is_not_outvoted(self):
+        case = "tests/test_a.py::test_x"
+        hub = self.start(f"FAILED {case} - x\n{self.END}", file=self.LNX, src=self.KEPT)
+        self.landed(hub, f"XFAIL {case} - 先放著\n", file=self.LNX,
+                    also=(("root-infra-ci.yml", f"PASSED {case}\n"),))
+        self.assertEqual(self.judged(hub, "run=51", fix=("AutoClaude/x.py",))[0], 1)
+
+    def test_a_folded_skip_in_a_shared_helper_blocks_a_load_fix(self):
+        hub = self.start(self.LOAD)
+        self.landed(hub, self.QUIET + "SKIPPED [2] tests/conftest.py:12: 先略過\n")
+        self.assertEqual(gate(hub, 3)[0], 1)
+
+    def test_a_nameless_red_on_two_platforms_needs_both_green(self):
+        bad = f"error: build broke\n{self.END}"
+        hub, _both = self.two_platforms("make", [bad, bad])
+        hub.shape[50] = [("t", "success", "make", "ubuntu-latest")]
+        hub.said[50] = "ok\n"
+        hub.commits[C] = ("fix", (".github/workflows/ci.yml",))
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        self.assertEqual(gate(hub, 3)[0], 1)
+
+    def test_every_same_named_step_must_run_pytest(self):
+        two = self.STEP + "      - name: tests\n        run: make check\n"
+        hub = self.start(self.LOAD, flow=two)
+        self.landed(hub, self.QUIET, flow=two)
+        self.assertEqual(gate(hub, 3)[0], 1)
+
+    def test_a_comment_in_the_step_is_not_a_change(self):
+        noted = self.STEP.replace("        run:", "        # 為什麼這樣篩\n        run:")
+        hub = self.start(self.LOAD)
+        self.landed(hub, self.QUIET, flow=noted)
+        self.passes(hub, 3)
+
+    def test_a_merge_into_a_quiet_job_is_vouched_by_a_named_run(self):
+        hub = self.start(FAILED, file=self.LNX,
+                         shape=[("unit", "failure", "tests"), ("lint", "success", "ruff")])
+        hub.shape[50] = [("lint", "success", "tests")]
+        self.landed(hub, "ok\n", file=self.LNX, also=(("root-infra-ci.yml", PASSED),))
+        rc, out = self.judged(hub, "job=unit => lint", "run=51")
+        self.assertEqual(rc, 0, out)
+
+    def test_a_failed_job_in_the_named_run_vouches_for_nothing(self):
+        hub = self.start(FAILED)
+        hub.shape[51] = [("nightly", "failure", "tests", "windows-latest")]
+        self.landed(hub, "ok\n", also=(("windows-other.yml", PASSED),))
+        self.assertEqual(self.judged(hub, "run=51")[0], 1)
+
+    def test_a_cancelled_attempt_does_not_hide_the_earlier_real_failure(self):
+        mac = "macos-compat-ci.yml"
+        hub = Site(green(40, age_h=60, file=mac))
+        tick(hub, -50)
+        hub.rows.append(green(1, age_h=1, file=mac))
+        hub.find(1)["run_attempt"] = 3
+        hub.said[1] = f"FAILED tests/test_a.py::test_x - x\n{self.END}"
+        real = hub._rest
+
+        def rest(argv):
+            rc, out, err = real(argv)
+            for n, done in (("1", "failure"), ("2", "cancelled")):
+                if any(f"/runs/1/attempts/{n}/jobs" in a for a in argv):
+                    out = out.replace('"conclusion": "success"', f'"conclusion": "{done}"')
+            return rc, out, err
+        hub._rest = rest
+        tick(hub, 0.2)
+        keys = [row["key"].split("|")[-1] for row in B.load(hub).signals if row["run"] == 1]
+        self.assertEqual(keys, ["tests/test_a.py::test_x"])
+
+
+class TestOtherCorners(Scene):
+    """QA 的 P3 第 2 條，與 S34a 留下的「刪掉四個以上根層模組」。"""
+
+    def test_a_nameless_job_folded_into_a_green_one_is_still_checked(self):
+        shape = [("unit", "failure", "tests"), ("build", "failure", "compile"),
+                 ("lint", "success", "ruff")]
+        hub = self.start([FAILED, f"error: build broke\n{self.END}", "ok\n"], file=self.LNX,
+                         shape=shape)
+        hub.shape[70] = [("unit", "success", "tests"), ("lint", "success", "ruff")]
+        tip = self.commit(f"fix\n\nCI-Fix: #{items(hub)[1].evidence.issue} build => lint")
+        hub.commits[tip] = ("fix", ("tools/x.py",))
+        hub.files[(FLOWS + self.LNX, tip)] = self.STEP
+        hub.rows.append(green(70, sha=tip, age_h=-3.2, branch="ci-preflight/x", file=self.LNX))
+        hub.said[70] = [PASSED, "ok\n"]
+        rc, out = self.ask(hub, 3.5, tip)
+        self.assertEqual(rc, 1, out)
+
+    def test_more_than_three_deleted_root_modules_do_not_block(self):
+        names = [f"test_m{k}" for k in range(5)]
+        rows = "".join(f"===== ERROR: unittest.loader._FailedTest.{n} =====\n" for n in names)
+        hub = self.start(rows + self.END, file=self.LNX, path="tools/tests/test_m0.py")
+        hub.files[("tools/tests", A)] = "[]"
+        tip = self.commit(f"drop\n\nCI-Fix: #{items(hub)[1].evidence.issue}")
+        for name in names:
+            hub.files[(f"tools/tests/{name}.py", A)] = self.KEPT
+            hub.files[(f"tools/tests/{name}.py", tip)] = None
+        hub.commits[tip] = ("drop", tuple(f"tools/tests/{n}.py" for n in names))
+        hub.files[(FLOWS + self.LNX, tip)] = self.STEP
+        hub.rows.append(green(70, sha=tip, age_h=-3.2, branch="ci-preflight/x", file=self.LNX))
+        hub.said[70] = "PASSED test_z.T.test_z\n"
+        rc, out = self.ask(hub, 3.5, tip)
+        self.assertEqual(rc, 0, out)
+
+
 if __name__ == "__main__":
     unittest.main()
