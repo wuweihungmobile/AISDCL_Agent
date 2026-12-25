@@ -104,6 +104,7 @@ SCAN_MODULES: tuple[str, ...] = (
     "test_sandbox_scope",
     "test_script_scan_surface_ssot",
     "test_selfimproving_fourq_gate",
+    "test_sessionctl_crashguard",
     "test_skip_discoverability_r83",
     "test_smoke_ci_sync",
     "test_subprocess_encoding_hygiene",
