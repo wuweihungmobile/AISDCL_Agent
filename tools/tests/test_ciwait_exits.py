@@ -1858,6 +1858,18 @@ class TestOtherCorners(Scene):
         rc, out = self.ask(hub, 3.5, tip)
         self.assertEqual(rc, 1, out)
 
+    def test_the_verdict_records_the_test_an_alias_switched_off(self):
+        needs = "needs = pytest.mark.skipif(gone is None, reason='x')\n\n"
+        both = self.BROKEN + "\ndef test_b():\n    pass\n"
+        off = needs + both.replace("import nosuch\n\n", "").replace("def test_b", "@needs\ndef test_b")
+        hub = self.start(self.LOAD, file=self.LNX, src=both, age=0.2)
+        self.landed(hub, self.LISTED + "SKIPPED tests/test_a.py::test_b - Skipped: x\n",
+                    file=self.LNX, now=off)
+        way = self.blocked(hub, 3, "test_b")
+        command = next(c for c in way if "--board-verdict" in c)
+        self.assertEqual(run_as_printed(self, hub, 3.1, command, 修復提交=C), 0)
+        self.assertIn("lost:test_b", B.load(hub).verdicts[0]["proof"])
+
     def test_more_than_three_deleted_root_modules_do_not_block(self):
         names = [f"test_m{k}" for k in range(5)]
         rows = "".join(f"===== ERROR: unittest.loader._FailedTest.{n} =====\n" for n in names)
