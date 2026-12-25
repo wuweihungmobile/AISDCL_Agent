@@ -355,9 +355,8 @@ def _run(
     if pre is not None:
         outcome.trace(home, branch=branch, step="precheck", line=pre.line())
     if pre is not None and pre.failed:
-        extra = precheck.attribute(pre.failed, on_base(list(pre.failed)))
-        kv = {"legs": "precheck", "failed": ",".join(extra or sorted(pre.failed))}
-        return done("red" if extra else "carrier_divergence", pre.detail(), **kv)
+        verdict, detail, kv = precheck.red_precheck(pre, on_base)
+        return done(verdict, detail, **kv)
     # 5 候選全套
     cand_log = state / f"suite-{stamp}.log"
     cand = suite(clone, env, scope_stdin, cand_log)

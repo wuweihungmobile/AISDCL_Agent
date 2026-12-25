@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import ast
 import functools
 import json
 import os
@@ -42,6 +43,7 @@ from lib.autopilot import (  # noqa: E402
 )
 from lib.autopilot import carrier as cr  # noqa: E402
 from lib.autopilot import merge as mg  # noqa: E402
+from lib.autopilot.failure_evidence import FailureEvidence, extract_failed_tests  # noqa: E402
 from lib.ciwait import gate, population  # noqa: E402
 from lib.realverify import coverage, coverage_sources, ledger  # noqa: E402
 
@@ -2058,6 +2060,153 @@ class PrecheckMergeE2ETest(unittest.TestCase):
     def test_affected_tests_are_not_capped(self) -> None:
         files = [f"tools/tests/{p.name}" for p in (_REPO / "tools" / "tests").glob("test_*.py")]
         self.assertGreater(len(precheck.plan(_REPO, files)), 100)
+
+
+#: 全套開跑前判定的替身：`tools/run_root_unittests.py` 內快檢探針用到的那幾個入口。
+_RUNNER_STUB = """import pathlib
+
+_TESTS_DIR = pathlib.Path(__file__).resolve().parent / "tests"
+_PATTERN, MIN_TESTS = "test_*.py", 0
+
+
+class suite_shard:
+    spec_problem = staticmethod(lambda: "")
+
+
+class _Empty:
+    countTestCases = staticmethod(lambda: 0)
+
+
+report_min_tests_note_stale_tokens = report_missing_third_party_prereqs = lambda: []
+discover_suite = lambda start: _Empty()
+collection_gaps = lambda suite, start: []
+report_discovery_placeholders = lambda suite: []
+
+
+def report_untagged_windows_skip_decorators(tests_dir, pattern):
+    stale = tests_dir.parents[1] / "STALE"
+    if not stale.is_file():
+        return []
+    n = stale.read_text("utf-8").strip()
+    print(f"下限過期，請重釘為 {n}")
+    return [f"掃描面下限：tools/tests 下限過期，請重釘為 {n}"]
+"""
+
+
+class PrecheckStaticScanE2ETest(unittest.TestCase):
+    """全套開頭那段判定快檢也要跑（真例：快檢 ok、全套 27 秒就退出）。"""
+
+    def _world(self, files: dict[str, str] | None = None) -> World:
+        return _precheck_world(self, {"tools/run_root_unittests.py": _RUNNER_STUB, **(files or {})})
+
+    def test_stale_floor_is_red_at_precheck_with_the_number_to_fill(self) -> None:
+        w = self._world()
+        w.commit(w.agent(), {"STALE": "7\n"}, "stale floor")
+        res, suite = _precheck_merge(w)
+        self.assertEqual((res.verdict, suite.calls), ("red", []), res)
+        self.assertIn("failed=static", res.line)
+        self.assertIn("請重釘為 7", "\n".join(res.detail))
+
+    def test_main_already_stale_is_not_the_agents_red_even_if_the_number_moved(self) -> None:
+        w = self._world({"STALE": "7\n"})
+        w.commit(w.agent(), {"STALE": "8\n"}, "number moved")
+        res, _ = _precheck_merge(w)
+        self.assertEqual(res.verdict, "carrier_divergence", res)
+
+    def test_every_gate_main_runs_before_the_suite_is_in_the_probe(self) -> None:
+        """全套開跑前多一道判定而快檢沒接＝又一次「快檢綠、全套秒退」。"""
+        source = (_REPO / "tools/run_root_unittests.py").read_text("utf-8")
+        main = next(n for n in ast.parse(source).body
+                    if isinstance(n, ast.FunctionDef) and n.name == "main")
+        gates = {(c.func.attr if isinstance(c.func, ast.Attribute) else c.func.id)
+                 for stmt in main.body if isinstance(stmt, ast.If)
+                 for c in ast.walk(stmt.test) if isinstance(c, ast.Call)} - {"is_dir"}
+        self.assertIn("report_untagged_windows_skip_decorators", gates)
+        self.assertEqual({g for g in gates if f"{g}(" not in precheck._PREFLIGHT}, set())
+
+
+class PrecheckUnstartedE2ETest(unittest.TestCase):
+    """起不來不是「main 本來就紅」：兩邊都起不來＝載具問題，要照實標。"""
+
+    def _assert_unstarted(self, res, suite) -> None:
+        self.assertEqual((res.verdict, suite.calls), ("carrier_leak", []), res)
+        self.assertIn("why=precheck_unstarted", res.line)
+
+    def test_hook_without_the_flag_on_main_too(self) -> None:
+        w = _precheck_world(self, {precheck.HOOK: "#!/bin/bash\nexit 0\n"})
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        self._assert_unstarted(*_precheck_merge(w))
+
+    def test_no_bash(self) -> None:
+        w = _precheck_world(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        with mock.patch.object(cr, "find_bash", return_value=None):
+            self._assert_unstarted(*_precheck_merge(w))
+
+    def test_interpreter_missing(self) -> None:
+        w = _precheck_world(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        with mock.patch.object(precheck, "_python", return_value=str(w.main / "nope.exe")):
+            self._assert_unstarted(*_precheck_merge(w))
+
+    def test_candidate_breaking_the_hook_stays_its_own_red(self) -> None:
+        w = _precheck_world(self)
+        w.commit(w.agent(), {precheck.HOOK: "#!/bin/bash\nexit 0\n"}, "drop the flag")
+        res, _ = _precheck_merge(w)
+        self.assertEqual(res.verdict, "red", res)
+
+    def test_switch_to_main_failing_never_reads_as_main_red(self) -> None:
+        w = _precheck_world(self, {"tools/lib/long.py": _LONG})
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+
+        def no_detach(cmd, *a, **k):
+            if "switch" in cmd and "--detach" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, "", "boom")
+            return subprocess.run(cmd, *a, **k)
+
+        res, _ = w.run(precheck_fn=functools.partial(precheck.check, workers=2),
+                       base_env=dict(os.environ), git_runner=no_detach)
+        self.assertEqual(res.verdict, "red", res)
+
+
+class PrecheckStrictnessTest(unittest.TestCase):
+    """快檢不得比全套寬（獨立 QA s8 的存活突變）。"""
+
+    def _tree(self, files: dict[str, str]) -> Path:
+        root = Path(tempfile.mkdtemp(prefix="ap_precheck_tree_"))
+        self.addCleanup(drop_tree, root)
+        for rel, text in files.items():
+            _write(root, rel, text)
+        return root
+
+    def test_a_module_that_exits_zero_without_running_is_red(self) -> None:
+        tree = self._tree({f"tools/tests/{NEW_MOD}.py": "import os\nos._exit(0)\n"})
+        got = precheck.run_items(tree, dict(os.environ), [NEW_MOD], workers=1)
+        self.assertFalse(got[NEW_MOD].ok)
+
+    def test_a_hook_without_the_flag_is_red(self) -> None:
+        tree = self._tree({precheck.HOOK: "#!/bin/bash\nexit 0\n"})
+        got = precheck.run_items(tree, dict(os.environ), [precheck.FAST], workers=1)
+        self.assertEqual([(k, v.ok) for k, v in got.items()], [("fast:unsupported", False)])
+
+    def test_a_module_the_expansion_missed_still_runs(self) -> None:
+        with mock.patch.object(precheck, "_run", return_value=(0, 'UNITS=["test_a.C"]')):
+            units = precheck._units(_REPO, {}, ["test_a", "test_b"])
+        self.assertEqual(units, ["test_a.C", "test_b"])
+
+    def test_a_red_subtest_keeps_its_name_in_the_suite_evidence(self) -> None:
+        """抽不到名字的 subTest 紅會被同模組的主樹舊紅吸收成 carrier_divergence。"""
+        names = extract_failed_tests(f"===== FAIL: {BASE_MOD}.C.test_new (name='a b') =====\n")
+        self.assertEqual(names, [f"{BASE_MOD}.C.test_new"])
+
+    def test_an_unrecognised_red_is_never_absorbed_by_an_old_red(self) -> None:
+        tree = self._tree({f"tools/tests/{BASE_MOD}.py": "x = 1\n"})
+        old = f"{BASE_MOD}.C.test_x"
+        found = FailureEvidence(failed_tests=[old, "no_such_module.C.test_y"])
+        verdict, _, _ = precheck.red_suite(
+            mg.SuiteResult(1, ["❌ x"], "tail"), found, tree, None,
+            lambda _items: {BASE_MOD: precheck.ItemResult(False, {old})})
+        self.assertEqual(verdict, "red")
 
 
 class CheckWorktreeE2ETest(unittest.TestCase):

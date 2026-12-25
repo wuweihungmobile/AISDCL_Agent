@@ -3,7 +3,8 @@
 WHY：12-23 起 22 次合入只成 3 次，其中 7 次（214 分）紅在掃描型的鎖，幾分鐘就能抓到，卻排在
 全套（30 分級）之後。本模組把三樣東西提到任何全套之前：①pre-push 快層（呼叫同一支 hook 的
 `--fast-layer-only`，清單不抄第二份）②明列的掃描型模組 `SCAN_MODULES` ③本次變更的受影響測試
-（`linuxleg.affected_tests`，不截檔數）。全部跑完一次列出所有紅。
+（`linuxleg.affected_tests`，不截檔數）④全套開跑前的判定（`STATIC`：呼叫 `run_root_unittests`
+自己的函式，不抄判準）。全部跑完一次列出所有紅。
 
 `SCAN_MODULES` 無法靠原始碼特徵自動抓（S1 §2.2 實測 65 個命中只涵蓋 2/9），故明列；全套紅而
 本快檢沒跑到的模組，合入末行印 `precheck_miss=<模組>`，補進清單才算修完。
@@ -38,6 +39,11 @@ FAST_FLAG = "--fast-layer-only"
 #: 快層整體的項目名；紅時細分成 `fast:<守門>`。
 FAST = "fast"
 FAST_PREFIX = "fast:"
+#: 全套開跑前的判定（這段紅＝整套一支都不跑）。
+STATIC = "static"
+RUNNER = "tools/run_root_unittests.py"
+#: `_run` 起不來的輸出前綴。起不來≠紅：主樹也起不來時是載具問題，不得讀成「main 本來就紅」。
+UNSTARTED = "ERROR: 起不來："
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 #: 掃描型鎖（掃整棵樹、任何改動都可能翻紅者）。出過事的模組一律留在表內。
@@ -137,11 +143,41 @@ print("UNITS=" + json.dumps(sorted(units, key=lambda u: (-seed.get(u, float("inf
 """
 
 
+# 在受測樹的直譯器內呼叫全套 runner 自己的函式。`main()` 多一道開跑前判定而這裡沒接，
+# 由測試比對 `main()` 抓出來。
+_PREFLIGHT = r"""
+import sys
+sys.path.insert(0, sys.argv[1])
+import run_root_unittests as R
+bad = []
+if R.report_min_tests_note_stale_tokens():
+    bad.append("MIN_TESTS 取證敘述保鮮自檢")
+if R.report_missing_third_party_prereqs() or R.suite_shard.spec_problem():
+    bad.append("第三方相依齊備性／分片參數檢查")
+bad += R.report_untagged_windows_skip_decorators(R._TESTS_DIR, R._PATTERN)
+suite = R.discover_suite(R._TESTS_DIR)
+count = suite.countTestCases()
+if count < R.MIN_TESTS:
+    R.report_floor_failure(R._TESTS_DIR, count, R.MIN_TESTS, R.discovery_placeholders(suite),
+                           R.missing_third_party_prereqs())
+    bad.append(f"MIN_TESTS 下限：{count} < {R.MIN_TESTS}")
+gaps = R.collection_gaps(suite, R._TESTS_DIR)
+if gaps:
+    R.report_collection_gaps(gaps, R._TESTS_DIR)
+    bad += [f"收集面缺口：{g}" for g in gaps]
+bad += [f"佔位測試：{mid}" for mid, _ in R.report_discovery_placeholders(suite)]
+for line in bad:
+    print("PREFLIGHT=" + line)
+print("PREFLIGHT_DONE")
+"""
+
+
 @dataclass
 class ItemResult:
     ok: bool
     names: set[str] = field(default_factory=set)
     tail: str = ""
+    unstarted: bool = False
 
 
 @dataclass
@@ -164,7 +200,8 @@ class CheckResult:
     def detail(self) -> list[str]:
         out = [f"重釘擋下：{p}" for p in self.problems]
         for item, names in sorted(self.failed.items()):
-            out.append(f"紅 {item}：{'; '.join(sorted(names)[:5]) or '(無測試名)'}")
+            word = "起不來" if self.results[item].unstarted else "紅"
+            out.append(f"{word} {item}：{'; '.join(sorted(names)[:5]) or '(無測試名)'}")
             if self.results[item].tail:
                 out.append(self.results[item].tail)
         return out
@@ -187,8 +224,10 @@ def _run(argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> tuple[int, s
             text=True, encoding="utf-8", errors="replace", timeout=SUITE_TIMEOUT_SECONDS,
             creationflags=_NOWIN, check=False,
         )  # fmt: skip
-    except (OSError, subprocess.SubprocessError) as exc:
-        return 127, f"ERROR: 起不來：{exc}"
+    except OSError as exc:
+        return 127, f"{UNSTARTED}{exc}"
+    except subprocess.SubprocessError as exc:  # 逾時：跑起來了但沒跑完，算紅不算起不來
+        return 127, f"ERROR: 跑不完：{exc}"
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
@@ -218,8 +257,8 @@ def item_of(tree: Path, name: str) -> str | None:
 
 
 def _exists(tree: Path, item: str) -> bool:
-    if item == FAST:
-        return (tree / HOOK).is_file()
+    if item in (FAST, STATIC):
+        return (tree / (HOOK if item == FAST else RUNNER)).is_file()
     return (tree / (item if item.endswith(".py") else f"{TESTS_DIR}/{item}.py")).is_file()
 
 
@@ -228,24 +267,39 @@ def plan(tree: Path, changed: Sequence[str]) -> list[str]:
     affected, _capped = linuxleg.affected_tests(tree, changed, limit=None)
     wanted = [*SCAN_MODULES, *(Path(f).stem for f in affected)]
     mods = [m for m in dict.fromkeys(wanted) if _exists(tree, m)]
-    return [FAST, *mods]
+    return [FAST, *([STATIC] if _exists(tree, STATIC) else []), *mods]
 
 
 def _fast_layer(tree: Path, env: Mapping[str, str]) -> dict[str, ItemResult]:
     hook = tree / HOOK
     if not hook.is_file() or FAST_FLAG not in hook.read_text(encoding="utf-8", errors="replace"):
         # 不支援旗標的舊 hook 收到它會整套照跑，故寧可紅
-        return {f"{FAST_PREFIX}unsupported": ItemResult(False, tail=f"{HOOK} 沒有 {FAST_FLAG}")}
+        return {f"{FAST_PREFIX}unsupported": ItemResult(
+            False, tail=f"{HOOK} 沒有 {FAST_FLAG}", unstarted=True)}
     bash = cr.find_bash()
     if bash is None:
-        return {f"{FAST_PREFIX}no-bash": ItemResult(False, tail="找不到 Git Bash")}
+        return {f"{FAST_PREFIX}no-bash": ItemResult(
+            False, tail="找不到 Git Bash", unstarted=True)}
     rc, text = _run([bash, hook.as_posix(), FAST_FLAG], tree, env)
     if rc == 0:
         return {FAST: ItemResult(True)}
     reds = [ln.strip() for ln in text.splitlines() if "❌" in ln]
     keys = [m.group(1) or m.group(2) for ln in reds if (m := _FAST_RED.search(ln))]
     tail = "\n".join(text.splitlines()[-30:])
-    return {f"{FAST_PREFIX}{k}": ItemResult(False, tail=tail) for k in keys or [f"rc={rc}"]}
+    dead = text.startswith(UNSTARTED)
+    return {f"{FAST_PREFIX}{k}": ItemResult(False, tail=tail, unstarted=dead)
+            for k in keys or [f"rc={rc}"]}
+
+
+def _static(tree: Path, env: Mapping[str, str]) -> ItemResult:
+    """全套開跑前那段判定。名字抹掉數字：主樹舊紅的數字跟著候選變動時仍是同一筆。"""
+    rc, text = _run([_python(tree), "-c", _PREFLIGHT, str(tree / "tools")], tree / "tools", env)
+    lines = text.splitlines()
+    names = {re.sub(r"\d+", "N", ln[10:]) for ln in lines if ln.startswith("PREFLIGHT=")}
+    done = rc == 0 and "PREFLIGHT_DONE" in lines
+    # 探針自己炸掉（沒有任何判定可讀）＝起不來
+    return ItemResult(done and not names, names, "\n".join(lines[-60:]),
+                      unstarted=not done and not names)
 
 
 def _units(tree: Path, env: Mapping[str, str], mods: list[str]) -> list[str]:
@@ -262,6 +316,7 @@ def _units(tree: Path, env: Mapping[str, str], mods: list[str]) -> list[str]:
 
 
 def _one_unit(tree: Path, env: Mapping[str, str], unit: str) -> tuple[str, bool, set[str], str]:
+    """回 `(項目, 綠否, 紅的測試名, 全部輸出)`。"""
     if unit.endswith(".py"):  # pytest 項目：於所屬子專案根跑
         root = tree / "AutoClaude" if unit.startswith("AutoClaude/") else tree
         rel = unit.removeprefix("AutoClaude/")
@@ -287,16 +342,21 @@ def run_items(tree: Path, env: Mapping[str, str], items: Sequence[str],
     out: dict[str, ItemResult] = {}
     if any(i == FAST or i.startswith(FAST_PREFIX) for i in items):
         out.update(_fast_layer(tree, env))
-    mods = [i for i in items if i != FAST and not i.startswith(FAST_PREFIX)]
+    mods = [i for i in items if i not in (FAST, STATIC) and not i.startswith(FAST_PREFIX)]
     units = _units(tree, env, [m for m in mods if not m.endswith(".py")])
     units += [m for m in mods if m.endswith(".py")]
     with cf.ThreadPoolExecutor(max(1, workers or parallel_shard.worker_count())) as ex:
+        # 靜態判定約半分鐘：佔一個行程與測試並行，不加長快檢牆鐘
+        static = ex.submit(_static, tree, env) if STATIC in items else None
         for item, ok, names, text in ex.map(lambda u: _one_unit(tree, env, u), units):
             got = out.setdefault(item, ItemResult(True))
             if not ok:
                 got.ok = False
                 got.names |= names
                 got.tail = "\n".join(text.splitlines()[-30:])
+                got.unstarted = text.startswith(UNSTARTED)
+        if static is not None:
+            out[STATIC] = static.result()
     return out
 
 
@@ -336,6 +396,19 @@ def attribute(candidate: Mapping[str, set[str]], base: Mapping[str, ItemResult])
         if got is None or got.ok or set(names) - got.names:
             extra.append(item)
     return extra
+
+
+def red_precheck(pre: CheckResult,
+                 on_base: Callable[[list[str]], Mapping[str, ItemResult]]
+                 ) -> tuple[str, list[str], dict[str, object]]:
+    """快檢紅的歸屬 → `(verdict, detail, 末行鍵值)`。起不來且主樹也一樣＝`carrier_leak`。"""
+    extra = attribute(pre.failed, on_base(list(pre.failed)))
+    kv: dict[str, object] = {"legs": "precheck", "failed": ",".join(extra or sorted(pre.failed))}
+    if extra:
+        return "red", pre.detail(), kv
+    if any(pre.results[i].unstarted for i in pre.failed):
+        return "carrier_leak", pre.detail(), {**kv, "why": "precheck_unstarted"}
+    return "carrier_divergence", pre.detail(), kv
 
 
 def red_suite(cand, found, clone: Path, pre: CheckResult | None,
