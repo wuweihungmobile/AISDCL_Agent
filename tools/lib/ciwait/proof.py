@@ -232,8 +232,9 @@ def _unproven_skip(name: str, got: Proof, skips: dict[str, set[str]],
                    folded: set[str]) -> Proof:
     """沒列名通過的那支，是不是被略過了（`names`＝標籤說它屬於哪些平台）。"""
     if why := _why_skipped(name, skips):
-        said = "／".join(sorted(why))
-        return Proof(SKIPPED, f"{name}：綠 log 說它 SKIPPED，不是通過（理由：{said}）", SKIPPED,
+        said = "／".join(sorted(why - {""}))
+        said = f"（理由：{said}）" if said else ""
+        return Proof(SKIPPED, f"{name}：綠 log 說它 SKIPPED，不是通過{said}", SKIPPED,
                      names=tuple(sorted(platforms.home_of(why))))
     if got.word == UNPROVEN and _maybe_skipped(name, folded):
         return replace(got, kind="folded",
