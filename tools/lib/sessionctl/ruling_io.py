@@ -132,7 +132,8 @@ def _file_live(sid: str, transcript) -> tuple[int, bool]:
 def cached(sid: str = "", transcript=None, *, now: datetime | None = None,
            model=None) -> Snapshot:
     """只讀快取的判決（零網路、零子行程、不補量）：SessionStart 簡報（C10）、手動排程時刻、哨兵
-    巡邏（C11／C15：零 token 巡邏契約＝巡邏期間零 HTTP、零子行程）與 `--check` 用——這些站點的
+    巡邏的判決注入（C11／C15：零 token；哨兵「等 reset 時提前醒」另走 `gather`，逾 TTL 會量一次額度
+    端點，見 `sentinel_early`）與 `--check` 用——這些站點的
     既有契約都是「只讀快取」；快取逾 TTL ⇒ 量不到 ⇒ 判決照實帶 `deg=unmeasured`，不猜。"""
     now = now or datetime.now().astimezone()
     env = qg.policy_env()
