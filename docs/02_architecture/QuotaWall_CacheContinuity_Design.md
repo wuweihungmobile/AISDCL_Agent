@@ -278,7 +278,7 @@ SE 產品面 L1 拒絕（喚醒對象合法性，PRD §11.9 R-VER-4）→ §7.2 
 - 末行 `PARK_VERDICT=armed route=… primary_wake_at=<ISO> backup_fire_at=<ISO> next_run=<排程器自報值> sentinel=<armed|absent>`；其上一行提示 §6.3 的主載具與貼憑證。
 
 ### 7.2 到點前置（照舊）
-未 armed／已 ack／已 `.resumed`（交接包非 live）／過期 ⇒ skip；`live_driver`（含 harness auto-continuation）⇒ skip。
+未 armed／已 ack／已 `.resumed` 且其後有 AI 回合（`resumed`；量不到有沒有回合 ⇒ 不接手但公告）／過期 ⇒ skip；`.resumed` 之後沒有任何 AI 回合 ⇒ 撤 `.resumed` 照常往下走；`live_driver`（含 harness auto-continuation）⇒ skip。
 
 ### 7.3 主載具讓路（新）
 讀 `holder.read(sid)`，四個分支互斥（r4 把「正常釋放」與「已死」拆開，QA2 P2-3）：
@@ -318,7 +318,7 @@ SE 產品面 L1 拒絕（喚醒對象合法性，PRD §11.9 R-VER-4）→ §7.2 
 1. keepwarm／watch 判 `resume`（§5.5）且本 sid 最新交接包 live ∧ `.sealed` 存在 ∧ **包未 spawn、未被別 sid ack**（`seal.handed_over(sid) is None`，含 `spawning` 意圖；QA2 P2-3）⇒ 呼叫；已交棒時不會走到這裡（§5.5 先判 `handed_over`），此條件是第二道；
 2. UserPromptSubmit 轉送判「留在本窗」（`forward.py:148` `f4_resume_cheaper`、快取熱、`留：` 前綴）∧ 本 sid 為包的原主人 ∧ 未交棒（同上判準）⇒ 呼叫；
 3. 既有：`handoff --ack` 原主人、park RESUME 成功（`park_cli.py:367`）。
-4. 觸發 1／2 的對象另含「armed park 標記指向且仍 live 的包」，**不問 `.sealed`**（RV-QW37）：park 只要求主控層通得過 finalize、不要求封存，而備援到點只看包是否 live；不記續跑的話，原主人還在做事時備援會另開一個視窗動同一棵工作樹。`resume` 處置列照實講記了沒：記不成且備援仍在 ⇒ 給 `park --cancel`；不得在沒寫 `.resumed` 時宣稱已記。
+4. 觸發 1／2 的對象另含「armed park 標記指向且仍 live 的包」，**不問 `.sealed`**（RV-QW37）：park 只要求主控層通得過 finalize、不要求封存，而備援到點只看包是否 live；不記續跑的話，原主人還在做事時備援會另開一個視窗動同一棵工作樹。`resume` 處置列照實講記了沒：記不成且備援仍在 ⇒ 給 `park --cancel`；不得在沒寫 `.resumed` 時宣稱已記。【2026-12-25】`.resumed` 只是「叫醒了」的宣稱：備援到點另查其後有沒有 AI 回合（§7），沒有就照常接手（叫醒了沒動作、額度讀不到、視窗已關都走這條）。
 效果：`.sealed` 刪除 ⇒ `wake_package` 回 None ⇒ 冷叫醒閘不再推（22:54 誤推消失）；`credential_ok` 失效 ⇒ 若仍在 `close`，Stop 依 §6.2 重新要求封存＋park（不留過期備援）。fork 新窗（§7.4）**不**記續跑（那是交棒）。FRESH 新窗的 `--ack` 與舊窗 `.resumed` 互搶：spawn 前已寫 `spawning` ⇒ 舊窗兩個觸發點都判已交棒、不寫 `.resumed`，互搶在結構上消失。
 
 ---
