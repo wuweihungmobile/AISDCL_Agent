@@ -37,6 +37,7 @@ SPENDS_CLAUDE_TOKENS = False
 MIN_WALL_SECONDS = 86_400
 DESIGNED_WAIT_SECONDS = 86_400
 SECS = 86_400
+CYCLES = 4  # 24 小時內的 reset 次數（§11.8 要求 ≥4）
 # WHY：同 wp_sk1——逾時牆取宣告值最大者，只宣告 SECS 則案例必在牆之後才收尾（rc 124、哨兵排程與沙盒遺留）。
 # WALL_SECONDS 為真上限，餘裕 60 分（設計等待本身不縮）。
 WALL_SECONDS = SECS + 60 * 60
@@ -51,7 +52,7 @@ def rv_sk2(ctx: CaseContext) -> None:
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
     write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
-    secs, cycles = SECS, 4
+    secs, cycles = SECS, CYCLES
     with soak_cleanup(ctx, sb):  # 收尾（撤排程）才持鎖；25 小時等待不持鎖
         tp = seed_session(ctx, sb)
         inject_standin_claude(ctx, sb, tp)
