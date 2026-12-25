@@ -34,6 +34,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(PROJECT_ROOT.parent / "tools" / "lib"))
+sys.path.insert(0, str(PROJECT_ROOT / "tools"))
+from perf_host_load import BUSY_KEY, loaded  # noqa: E402
 from platform_utils import (  # noqa: E402
     init_utf8_streams as _init_utf8_streams,  # type: ignore[import-not-found]
 )
@@ -115,6 +117,17 @@ def load_results_environment(path: Path) -> dict[str, str]:
     return out
 
 
+def load_results_busy(path: Path) -> dict[str, float]:
+    """各場景量測當下的整機占用（OI-20261225-003；沒量到的場景不在表內）。"""
+    if not path.exists():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return {}
+    return {k: v[BUSY_KEY] for k, v in raw.items()
+            if isinstance(v, dict) and isinstance(v.get(BUSY_KEY), (int, float))}
+
+
 def classify(delta_pct: float) -> str:
     """0~1 增量百分比（0.15 = +15%）→ 等級 green / warn / block。"""
     if delta_pct < WARN_THRESHOLD:
@@ -181,6 +194,7 @@ def check(
     baseline_data = load_baseline(baseline_path)
     results = load_results(results_path)
     results_env = load_results_environment(results_path)
+    results_busy = load_results_busy(results_path)
 
     if not baseline_data:
         print(f"::error::baseline 不存在或為空：{baseline_path}", flush=True)
@@ -253,7 +267,17 @@ def check(
             )
 
         advisory = False
-        if cross_environment:
+        busy = results_busy.get(scenario)
+        if level != "green" and loaded(busy):
+            # 機器被別人占住時的超標沒有鑑別力（OI-20261225-003）：無法比較，不是通過也不是紅
+            advisory = True
+            advisory_count += 1
+            print(
+                f"::warning::title=Perf Incomparable::scenario={scenario} host_busy={busy:.0%} "
+                f"baseline_p95={baseline_p95:.1f}ms current_p95={current_p95:.1f}ms "
+                f"delta=+{delta_pct * 100:.1f}% — 量測時整機忙碌，無法比較（閒置時重量）"
+            )
+        elif cross_environment:
             # 跨環境比對缺鑑別力（DEF-200-298 / 四方審查 T1 blocking 修復）：等級照算
             # （green/warn/block）保留供人類參考，不計入 block_count／warn_count；沒有判定
             # 就不是通過，故 rc=2 而非 0（OI-20261224-011）。

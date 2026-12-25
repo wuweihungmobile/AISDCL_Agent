@@ -14,8 +14,12 @@
 """
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+import pytest
 
 if TYPE_CHECKING:  # pragma: no cover
     from autoclaude.utils.perf_baseline import PerfBaseline
@@ -23,6 +27,29 @@ if TYPE_CHECKING:  # pragma: no cover
 
 # Module-level registry：perf 測試各自 append；pytest_sessionfinish 統一寫出。
 _PERF_RESULTS: list[PerfBaseline] = []
+#: 場景 → 量測前後整機占用的較大者（OI-20261225-003；判準在 tools/perf_host_load.py）。
+_HOST_BUSY: dict[str, float] = {}
+
+
+def _host_load():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+    import perf_host_load
+
+    return perf_host_load
+
+
+@pytest.fixture(autouse=True)
+def _sample_host_load():
+    """每支 perf 測試跑前、跑後各量一次整機占用，記到它產出的場景上。"""
+    load = _host_load()
+    before, done = load.busy_fraction(), len(_PERF_RESULTS)
+    yield
+    if len(_PERF_RESULTS) == done:
+        return
+    seen = [x for x in (before, load.busy_fraction()) if x is not None]
+    if seen:
+        for baseline in _PERF_RESULTS[done:]:
+            _HOST_BUSY[baseline.scenario] = round(max(seen), 3)
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -40,5 +67,10 @@ def pytest_sessionfinish(session, exitstatus):
     out_path = Path("perf_results.json")
     try:
         write_perf_results(out_path, list(_PERF_RESULTS))
+        payload = json.loads(out_path.read_text(encoding="utf-8"))
+        for scenario, busy in _HOST_BUSY.items():
+            payload[scenario][_host_load().BUSY_KEY] = busy
+        out_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
     except Exception as exc:  # noqa: BLE001 — perf JSON 寫出失敗不應影響 pytest 退出碼
         print(f"[perf conftest] write_perf_results failed: {exc}")

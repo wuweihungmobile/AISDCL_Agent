@@ -212,6 +212,15 @@ A/A 單組比值的最大值：安靜 1.079、爭用 1.130（擋線 1.15）。
 - 新增場景或量尺改用基準側沒有的 API 時，基準側跑不起來＝紅；以同一份登記指向引入它的
   提交。
 
+### 2.9 滿載時的超標＝無法比較（OI-20261225-003）
+
+本機固定基線（nightly 的 `perf_regression_check`）在機器被別的工作占住時量到的數字沒有鑑別力。
+`tests/perf/conftest.py` 在每支 perf 測試跑前、跑後各量一段 0.5 秒的整機 CPU 占用（本行程睡著，
+占用即別人的負載），較大者寫進 `perf_results.json` 的 `host_busy`。占用 ≥ 25% 且照算為 WARN／BLOCK
+⇒ 該場景列 advisory（rc=2，不是通過、也不是紅）；占用低於 25% 或量不到 ⇒ 判準不變，真的變慢照紅。
+占用 ≥ 25% 的量測不寫入 `.perf_history.jsonl`。判準與量法只住 `tools/perf_host_load.py`；
+門檻 15% 與 CI 的 A/B 閘（§2.8）不變。
+
 ## 3. CI Job 草稿（W5 落地；歷史紀錄，現行接線見 §2.8）
 
 `.github/workflows/autoclaude-ci.yml` 新增 `perf-baseline-nightly` job：

@@ -28,6 +28,8 @@ from pathlib import Path
 from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_REPO_ROOT / "tools"))
+from perf_host_load import BUSY_KEY, loaded  # noqa: E402
 
 # 與 autoclaude/utils/perf_baseline.py::MIN_RUNS 同步（ADR-SD08-003 v1.1）
 MIN_SAMPLES = 20
@@ -267,14 +269,22 @@ def run(
     # 過濾 samples < MIN_SAMPLES 的場景（不寫入 history 避免污染）
     valid_scenarios: dict[str, dict] = {}
     rejected: list[str] = []
+    busy: list[str] = []
     for scen, sec in results.items():
         if not isinstance(sec, dict):
+            continue
+        if loaded(sec.get(BUSY_KEY)):  # 滿載時量的數字不得進基線（OI-20261225-003）
+            busy.append(scen)
             continue
         samples = int(sec.get("samples", 0) or 0)
         if samples < MIN_SAMPLES:
             rejected.append(f"{scen}(samples={samples})")
             continue
         valid_scenarios[scen] = sec
+
+    if busy and not valid_scenarios:
+        return {"status": "skipped_host_busy", "locked": [], "observing": {},
+                "rejected_samples_too_low": rejected, "skipped_host_busy": busy}
 
     if not valid_scenarios:
         raise ValueError(
@@ -355,6 +365,7 @@ def run(
         "locked": list(locked_updates.keys()),
         "observing": observing,
         "rejected_samples_too_low": rejected,
+        "skipped_host_busy": busy,
     }
 
 
