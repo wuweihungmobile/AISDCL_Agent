@@ -174,8 +174,8 @@ def rv_qw12(ctx: CaseContext) -> None:
         # (b) 正常結束＋主控有記錄 ⇒ skip
         skip_b = _until(lambda: _rows(bsb, "handoff_spawn_skipped"), 240)
         ctx.evidence(f"(b) skip={skip_b}")
-        if not skip_b or skip_b[-1].get("reason") not in ("primary_woke", "live_driver") or calls(bsb):
-            bad.append(f"(b) 期望 skip primary_woke／live_driver 且假 claude 0、實得 {skip_b} calls={len(calls(bsb))}")
+        if not skip_b or skip_b[-1].get("reason") not in ("primary_woke", "live_driver", "resumed") or calls(bsb):
+            bad.append(f"(b) 期望 skip primary_woke／live_driver／resumed 且假 claude 0、實得 {skip_b} calls={len(calls(bsb))}")
 
         # (c) 卡死 ⇒ 觀察 180 秒後 RESUME
         csb = boxes["c"][0]

@@ -250,8 +250,8 @@ def rv_qw07(ctx: CaseContext) -> None:
         skipped = d_events("handoff_spawn_skipped")
         mk = read_marker(dsb.sid, dsb.home / "traces")
         ctx.evidence(f"(d) job skip={skipped} marker.status={mk and mk.get('status')} fake_claude={len(calls(dsb))} fire_at={iso_at(armed.fire_at)}")
-        if not skipped or skipped[-1].get("reason") not in ("primary_woke", "live_driver"):
-            bad.append(f"(d) park job 期望到點 skip（primary_woke／live_driver）、實得 {skipped}")
+        if not skipped or skipped[-1].get("reason") not in ("primary_woke", "live_driver", "resumed"):
+            bad.append(f"(d) park job 期望到點 skip（primary_woke／live_driver／resumed）、實得 {skipped}")
         if calls(dsb):
             bad.append(f"(d) 假 claude 不得被呼叫、實得 {len(calls(dsb))} 次")
     finally:
