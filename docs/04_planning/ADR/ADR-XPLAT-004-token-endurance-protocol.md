@@ -1090,7 +1090,7 @@ NextRunTime，rc 才是憑證）；Windows＝`NextRunTime` 非空值。宣稱「
 | M-R1 reset 後閒置 | 停點的 reset 到同專案下一筆 assistant 記錄的分鐘數 | 中位 ≤ 20 且 P90 ≤ 60 | 上線後兩週不降 ⇒ 檢討排程時刻與 Interactive 登入前提 |
 | M-R2 靠人恢復 | 結構判準：停點後 reset 起的**第一筆對話記錄**為真人提示（非 `origin.kind=sdk`／`auto-continuation`）且文字不以機器提示前綴（`按交接包繼續：`、`按磁碟任務書繼續：`）開頭 | 14 天 0 件 | ≥1 ⇒ 逐件看為何沒有憑證（M-R4）。不採「第一筆真人訊息 ≤30 字」判準：對事故事例為偽（行 637 共 443 字、`origin=human`） |
 | M-R3 恢復首回合成本 | 該記錄之後第一個 assistant 回合的 `cache_creation_input_tokens` 與 ×5.5e-5 的 pp | H 中位 ≤ 45k；任一件 >100k 即紅 | 任一件 >100k ⇒ 回頭檢查 H 的 spawn 前置；同時是 X38 再開條件的觀察量 |
-| M-R4 停工無憑證 | `park_stop_block` 件數 ＋ 回放：停點起點前後 10 分鐘內無 `park_armed`／`park_done` 痕跡者；reset 前就由非真人記錄接著做的停點不計（叫醒載具存在；OI-20261209-015） | 逐週降到 0 | `park --done` 使用率 >50% ⇒ 判準太緊；`park_stop_block` 逃生口使用率 >50% ⇒ 同 |
+| M-R4 停工無憑證 | `park_stop_block` 件數 ＋ 回放：停點起點前後 10 分鐘內無 `park_armed`／`park_done` 痕跡者；reset 前就由非真人記錄接著做的停點不計（叫醒載具存在），停點前就掛好、尚未到點、等同一 reset 窗且未 `park_cancelled` 的 `park_armed` 也算憑證（不論多早掛的；OI-20261209-015） | 逐週降到 0 | `park --done` 使用率 >50% ⇒ 判準太緊；`park_stop_block` 逃生口使用率 >50% ⇒ 同 |
 
 **上線前基線**（主控 2026-11-16 親跑 `python tools/probe/waste_census.py --resume-metrics --since-days 14`；事故 sid `798a7bf1` 含在內）：額度停點 6 個、`unmeasured` 55；M-R1 n=3，中位 274.9 分鐘、P90 294.4 分鐘；M-R2 1 件；M-R3 589,565 token（約 32.4pp，係數 5.5e-5）；M-R4 `park_stop_block` 0 件、無憑證停點 6 個（park 上線前自然全無憑證）。n 小，只作方向，不作統計宣稱。
 

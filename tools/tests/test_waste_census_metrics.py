@@ -396,6 +396,22 @@ class ResumeMetricsTest(_Base):
                 got, stops, _un = self._metrics([_a(_INC_LAST), *wake], burn)
                 self.assertEqual((len(stops), got["m_r4"]["stops_without_credential"]), (1, bare))
 
+    def test_a_park_job_armed_earlier_for_the_same_window_is_a_credential(self) -> None:
+        """OI-20261209-015（2026-12-25 17:42 實例：park 在停點 110 分鐘前就掛好、等同一窗）。
+        WHY：只看停點前後 10 分鐘會把仍在倒數的 park job 誤記成無憑證；別窗的、已到點的、
+        取消掉的仍要計為無憑證。"""
+        armed = {"event": "park_armed", "sid": "s1", "at": "2026-11-15T17:00:00Z",
+                 "reset_at": "2026-11-15T20:00:00Z", "fire_at": "2026-11-15T20:12:00Z"}
+        cancel = {"event": "park_cancelled", "sid": "s1", "at": "2026-11-15T18:00:00Z"}
+        other_reset = {**armed, "reset_at": "2026-11-15T15:00:00Z"}
+        already_fired = {**armed, "fire_at": "2026-11-15T17:30:00Z"}
+        recs = [_a(_INC_LAST), _a("2026-11-15T20:14:00Z")]
+        for traces, bare in (([armed], 0), ([armed, cancel], 1), ([other_reset], 1),
+                             ([already_fired], 1), ([{**cancel, "sid": "s2"}, armed], 0)):
+            with self.subTest(traces=traces):
+                got, stops, _un = self._metrics(recs, [_burn()], traces)
+                self.assertEqual((len(stops), got["m_r4"]["stops_without_credential"]), (1, bare))
+
     def test_at_c1_park_trace_stop_below_prepare_threshold_is_counted(self) -> None:
         """resume.py：f2260ce7 形態——五小時窗只有 84%（< 準備門檻 85，park 走 --why 路徑）、間隔起點
         附近有 park_armed ⇒ 仍計為停點（reset 取 fire_at）；沒有痕跡的同樣 84% 閒置不計。

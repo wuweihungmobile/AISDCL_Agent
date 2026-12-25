@@ -64,6 +64,28 @@ def _trace_hit(start: float,
     return (max(resets) if resets else None,)
 
 
+def _standing_credential(stop: dict, traces: list[dict]) -> bool:
+    """停點開始前就掛好、還沒到點、等的是同一個 reset 窗的 park job ⇒ 有憑證（不論多早掛的）。
+
+    WHY（OI-20261209-015，2026-12-25 17:42 實例）：15:52 已掛 park（reset 18:30、到點 18:42），
+    110 分鐘後主控撞到同一窗的牆停下；只看停點前後 TRACE_NEAR_S 會把它誤記成無憑證。
+    同一 session 在停點前 park_cancelled 過就不算。"""
+    if stop["reset"] is None:
+        return False
+    for row in traces:
+        if row.get("event") != "park_armed":
+            continue
+        at, fire, reset = (_epoch(row.get(k)) for k in ("at", "fire_at", "reset_at"))
+        if at is None or fire is None or reset is None or not at <= stop["start"] < fire:
+            continue
+        if abs(reset - stop["reset"]) > TRACE_NEAR_S:
+            continue
+        if not any(c.get("event") == "park_cancelled" and c.get("sid") == row.get("sid")
+                   and at <= (_epoch(c.get("at")) or 0.0) <= stop["start"] for c in traces):
+            return True
+    return False
+
+
 def find_stops(records: list[dict], burn: list[dict], prepare_pct: float,
                traces: list[dict] | None = None) -> tuple[list[dict], int]:
     """回 `(停點列表, unmeasured 件數)`。records＝`{ts, kind, text, cc}`（ts 為 epoch）；
@@ -117,7 +139,7 @@ def metrics(stops: list[dict], records: list[dict], traces: list[dict]) -> dict:
     """M-R1：stop.reset → 之後第一筆 assistant（分鐘；reset 落在間隔內者才計）；M-R2：reset 後第一筆
     對話記錄為真人提示（非機器前綴）；M-R3：該記錄之後第一個帶 usage 的 assistant 的
     cache_creation tokens 與 pp；M-R4：park_stop_block 件數與無憑證停點（前後 TRACE_NEAR_S 內
-    無 park_armed／park_done，且不是重置前自己接著做）。"""
+    無 park_armed／park_done，且不是重置前自己接著做，也沒有早已掛著、等同一窗的 park job）。"""
     recs = sorted(records, key=lambda r: r["ts"])
     waits, by_human, rewrite = [], 0, 0
     for stop in stops:
@@ -135,7 +157,7 @@ def metrics(stops: list[dict], records: list[dict], traces: list[dict]) -> dict:
         rewrite += int(hit["cc"]) if hit else 0
     anchors = trace_anchors(traces)
     bare = [s for s in stops if _trace_hit(s["start"], anchors) is None
-            and not _resumed_itself(s, recs)]
+            and not _resumed_itself(s, recs) and not _standing_credential(s, traces)]
     return {"stops": len(stops), "m_r1": _quantiles(waits), "m_r2": by_human,
             "m_r3": {"tokens": rewrite, "pp": round(rewrite * COEF_WRITE_PP, 1)},
             "m_r4": {"stop_block": sum(1 for t in traces if t.get("event") == "park_stop_block"),
