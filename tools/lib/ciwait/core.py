@@ -24,6 +24,7 @@ CI 約 20 分鐘全綠卻沒被偵測到，主控閒置 78 分鐘。根因兩層
 run」共用同一個假設（GitHub 在寬限內建齊 run）；連兩次相同擋掉剛補出新支的那一次。等待中就
 已列齊的正常情形，完成當次即判，不多等。紅燈照舊立即判。
 
+排不到機器的那支一跑完就重跑、其他照等（OI-20261225-006），不陪整批跑完才處理。
 雲端容量取消的判準與有上限重跑住 `capacity.py`（本檔與 `once.py` 共用，重跑指令只在那裡）。
 所有外部依賴（執行外部指令、時鐘、睡眠、輸出）皆可注入，測試不外呼、不真睡。
 """
@@ -33,6 +34,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -59,6 +61,9 @@ PASS_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 #: 連續幾次查詢失敗就放棄。WHY：偶發網路抖動要容忍，但 gh 未登入／無權限是永久性的，
 #: 無限重試會重演事故的「結束條件永不成立」；5 次 × 預設 60 秒＝最多 5 分鐘內大聲失敗。
 MAX_CONSECUTIVE_QUERY_FAILURES = 5
+#: 還在等別支時，同一個 (run, attempt) 至多提早判幾次。WHY：真紅每輪重讀 job 與 log 是白花額度，
+#: 只判一次又會被一次讀取失敗永久跳過；用完的留到全部跑完照舊判。
+EARLY_JUDGE_TRIES = 3
 _SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 _JSON_FIELDS = "databaseId,workflowName,status,conclusion,headSha,headBranch,attempt,createdAt"
 #: 一個提交最多列幾筆 run（gh 自動分頁，真有那麼多筆才會多查）。看板守護與接力都跑在 main 頂端、
@@ -212,9 +217,9 @@ def wait(opts: Options, *, run: Runner = default_runner,
          trace: Callable[[dict], None] = capacity.trace_to_file) -> int:
     """阻塞到 CI 跑完或到截止時間；回結束碼（最後一行印 `CI_WAIT_VERDICT=…`）。
 
-    外部因素（APD §6、§21.3，判準住 `capacity.py`）：全部完成後，屬容量取消或外部服務錯誤的
-    那幾支 `gh run rerun <id> --failed` 並繼續等（同 SHA 合計至多 `QUEUE_RERUN_MAX` 輪、跨行程
-    計次）；其餘紅（真紅）不重跑，外部那幾支跑完後整體仍判 fail。"""
+    外部因素（APD §6、§21.3，判準住 `capacity.py`）：排不到機器的那支跑完當下、外部服務錯誤的
+    那幾支在全部完成後，`gh run rerun <id> --failed` 並繼續等（每支至多 `QUEUE_RERUN_MAX` 次、
+    跨行程計次）；其餘紅（真紅）不重跑，外部那幾支跑完後整體仍判 fail。"""
     import time as _time
     sleep = sleep or _time.sleep
     start = now()
@@ -224,15 +229,26 @@ def wait(opts: Options, *, run: Runner = default_runner,
     cur: dict[str, dict] = {}
     seen: dict[str, int] = {}  # workflow → 本次等待中列出過的 run id（最新那筆）
     ledger = capacity.RerunLedger(None if trace is capacity.trace_to_file else trace)
-    rounds, rules = 0, set()
+    sent: Counter[int] = Counter()  # run id → 本次等待中發過幾次重跑
+    judged: Counter[tuple[int, int]] = Counter()  # (run, attempt) → 提早判過幾次
+    rules: set[str] = set()
 
     def say(msg: str) -> None:
         stamp = now().astimezone(UTC).isoformat(timespec="seconds")
         emit(f"[{stamp}] ci_wait sha={opts.sha[:12]} {msg}")
 
+    def handle(bad: dict[str, dict], **kw) -> capacity.Decision:
+        decision = capacity.handle(bad, sha=opts.sha, run=run, ledger=ledger, now=now, say=say,
+                                   **kw)
+        if decision.verdict == "rerun":
+            sent.update(decision.sent)
+            rules.update(decision.rules)
+        return decision
+
     def finish(rc: int, msg: str, reason: str = "", *, bad: dict[str, dict] | None = None,
                capacity_names: Iterable[str] = (), external: Iterable[str] = ()) -> int:
         say(msg)
+        rounds = max(sent.values(), default=0)
         wrote, category = write_failures(opts, rc, bad or {}, ledger, run, now, capacity_names)
         if not wrote:
             rc, reason, category = EXIT_NO_RUNS, "failures_json_unwritable", ""
@@ -275,6 +291,13 @@ def wait(opts: Options, *, run: Runner = default_runner,
                        else f"只有 {len(cur)} 支，少於 --expect {opts.expect}" if short
                        else "查不到任何 run：可能這個提交沒有觸發 workflow、SHA 不對、或 gh 未登入")
                 return finish(EXIT_NO_RUNS, f"超過寬限 {opts.grace_min:g} 分鐘仍不齊：{why}")
+            if (incomplete or pending) and elapsed < deadline:
+                red = {n: r for n, r in cur.items() if r.get("status") == "completed"
+                       and r.get("conclusion") not in PASS_CONCLUSIONS
+                       and judged[_run_key(r)] < EARLY_JUDGE_TRIES}
+                if red:
+                    moved = handle(red, external_errors=False).rerun_names
+                    judged.update(_run_key(r) for n, r in red.items() if n not in moved)
             if not incomplete and not pending:
                 bad = {n: r for n, r in cur.items() if r.get("conclusion") not in PASS_CONCLUSIONS}
                 decision = None
@@ -284,14 +307,8 @@ def wait(opts: Options, *, run: Runner = default_runner,
                         return finish(EXIT_PASS, f"全部通過（{len(cur)} 支）")
                     say("全綠，等清單連續兩次相同且過寬限才判 pass")
                 else:
-                    decision = capacity.handle(bad, sha=opts.sha, run=run, ledger=ledger, now=now,
-                                               say=say)
-                if decision is None:
-                    pass
-                elif decision.verdict == "rerun":
-                    rounds += decision.rerun_rounds
-                    rules.update(decision.rules)
-                else:
+                    decision = handle(bad)
+                if decision is not None and decision.verdict != "rerun":
                     hint = "；".join(
                         f"{n}={r.get('conclusion')}"
                         f"（gh run view {r.get('databaseId')} --log-failed）"

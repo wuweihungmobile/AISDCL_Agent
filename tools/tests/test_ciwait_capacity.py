@@ -16,7 +16,7 @@ import os
 import sys
 import unittest
 from _temp_scope import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -265,8 +265,9 @@ class MixedExternalAndRealRedTest(unittest.TestCase):
 
     def test_external_stays_listed_when_the_budget_is_spent(self) -> None:
         gh, lines, traces = _MixedGh(green_after_rerun=False), [], []
-        ledger_rows = [{"event": "ci_rerun", "sha": rp.SHA_CAP, "batch": str(i), "run": 1,
-                        "attempt": i} for i in range(capacity.QUEUE_RERUN_MAX)]
+        ledger_rows = [{"event": "ci_rerun", "sha": rp.SHA_CAP, "batch": str(i), "run": rid,
+                        "attempt": 9 + i}
+                       for i in range(capacity.QUEUE_RERUN_MAX) for rid in (11, 22)]
         ledger = capacity.RerunLedger(traces.append)
         for row in ledger_rows:
             ledger.record(row)
@@ -557,6 +558,115 @@ class RerunSingleHomeTest(unittest.TestCase):
         self.assertIn("capacity.handle(", src)
         self.assertEqual([], [ln for ln in src.splitlines() if "queue_rerun" in ln],
                          "舊的就地重跑函式已移除，不留第二份")
+
+
+class _SlowSiblingGh:
+    """假時鐘上的幾支 workflow：`flows`＝名 → (run id, 形態, 第一次跑完的分鐘)。
+    形態 `capacity`（沒領到機器）｜`429`｜`real`｜`green`。重跑指令收到後 `flip` 分鐘內清單仍
+    停在舊 attempt（GitHub 翻狀態有延遲），`took` 分鐘後新 attempt 綠。"""
+
+    def __init__(self, flows, *, flip=0.0, took=5.0, rerun_rc=0):
+        self.flows, self.flip, self.took, self.rerun_rc = flows, flip, took, rerun_rc
+        self.t = NOW
+        self.sent: dict[int, list[float]] = {}  # run id → 重跑指令的分鐘
+        self.jobs_reads: dict[int, int] = {}
+        self.lines: list[str] = []
+        self.traces: list[dict] = []
+
+    def minute(self) -> float:
+        return (self.t - NOW).total_seconds() / 60
+
+    def _row(self, name, rid, kind, first):
+        attempt, ended = 1, first
+        for at in self.sent.get(rid, []):
+            if self.minute() >= at + self.flip:
+                attempt, ended = attempt + 1, at + self.took
+        done = self.minute() >= ended
+        ok = attempt > 1 or kind == "green"
+        conclusion = ("success" if ok else "cancelled" if kind == "capacity" else "failure")
+        return {"databaseId": rid, "workflowName": name,
+                "status": "completed" if done else "in_progress",
+                "conclusion": conclusion if done else None, "headSha": rp.SHA_CAP,
+                "headBranch": "main", "attempt": attempt}
+
+    def _kind(self, rid):
+        return next(f[1] for f in self.flows.values() if f[0] == rid)
+
+    def __call__(self, argv):
+        if argv[:3] == ["gh", "run", "list"]:
+            rows = [self._row(n, *f) for n, f in self.flows.items()]
+            return 0, json.dumps([] if "--branch" in argv else rows), ""
+        if argv[:3] == ["gh", "run", "rerun"]:
+            if not self.rerun_rc:
+                self.sent.setdefault(int(argv[3]), []).append(self.minute())
+            return self.rerun_rc, "", "denied" if self.rerun_rc else ""
+        if argv[:2] == ["gh", "api"] and "/jobs" in argv[2]:
+            rid = int(argv[2].split("/")[-4])
+            self.jobs_reads[rid] = self.jobs_reads.get(rid, 0) + 1
+            job = {"id": rid * 10, "name": "j", "conclusion": "failure", "steps": [{"name": "s"}],
+                   "runner_name": "r"}
+            if self._kind(rid) == "capacity":
+                job.update(conclusion="cancelled", steps=[], runner_name="")
+            return 0, json.dumps({"jobs": [job]}), ""
+        if argv[:2] == ["gh", "api"] and "/annotations" in argv[2]:
+            return 0, json.dumps([{"message": "was not acquired by Runner"}]), ""
+        if argv[:4] == ["gh", "run", "view", "--job"]:
+            body = ("> Could not GET https://x. Received status code 429\n##[error]x"
+                    if self._kind(int(argv[4]) // 10) == "429"
+                    else "===== FAIL: a.B.test_x =====\nAssertionError")
+            return 0, body, ""
+        if argv[:2] == ["gh", "api"] and "/actions/runs/" in argv[2]:
+            return 0, json.dumps({"status": "completed", "run_attempt": 1}), ""
+        return 1, "", "unexpected"
+
+    def wait(self, **kw) -> int:
+        def sleep(sec):
+            self.t += timedelta(seconds=sec)
+        return core.wait(core.Options(sha=rp.SHA_CAP, interval_sec=60, **kw), run=self,
+                         now=lambda: self.t, sleep=sleep, emit=self.lines.append,
+                         trace=self.traces.append)
+
+
+class RerunWhileOthersStillRunTest(unittest.TestCase):
+    """OI-20261225-006：排不到機器的那支一跑完就重跑，不陪其他 workflow 跑完。WHY：main 因此
+    多紅半小時以上（提交 bdd0e17c 的 macos-compat-ci run 51655778278 第四次才領到機器）。"""
+
+    def test_the_capacity_red_is_rerun_at_once_and_the_new_attempt_is_awaited(self) -> None:
+        gh = _SlowSiblingGh({"mac": (11, "capacity", 0), "slow": (44, "green", 30)}, flip=3)
+        self.assertEqual(gh.wait(), core.EXIT_PASS, gh.lines[-1])
+        self.assertEqual(gh.sent, {11: [0.0]}, "第一次看到就發；清單還停在舊 attempt 時不重發")
+        self.assertIn("pass rerun=cloud_capacity×1 sha=", gh.lines[-1])
+        self.assertEqual(gh.minute(), 30, "慢的那支跑完就收，不再多等一輪重跑")
+
+    def test_runs_that_finish_one_after_another_do_not_spend_each_others_reruns(self) -> None:
+        gh = _SlowSiblingGh({"mac": (11, "capacity", 0), "win": (12, "capacity", 3),
+                             "linux": (13, "capacity", 4), "slow": (44, "green", 30)})
+        self.assertEqual(gh.wait(), core.EXIT_PASS, gh.lines[-1])
+        self.assertEqual(gh.sent, {11: [0.0], 12: [3.0], 13: [4.0]})
+        self.assertIn("rerun=cloud_capacity×1 ", gh.lines[-1], "各重跑一次＝一輪")
+
+    def test_a_real_red_is_neither_rerun_nor_reread_on_every_poll(self) -> None:
+        gh = _SlowSiblingGh({"unit": (33, "real", 0), "slow": (44, "green", 30)})
+        self.assertEqual(gh.wait(), core.EXIT_FAIL)
+        self.assertEqual(gh.sent, {})
+        self.assertLessEqual(gh.jobs_reads[33], core.EARLY_JUDGE_TRIES + 1, gh.jobs_reads)
+
+    def test_an_external_service_error_still_waits_for_the_others(self) -> None:
+        """限流類錯誤馬上重打多半再撞一次；照舊等全部跑完才重跑。"""
+        gh = _SlowSiblingGh({"api": (22, "429", 0), "slow": (44, "green", 30)})
+        self.assertEqual(gh.wait(), core.EXIT_PASS, gh.lines[-1])
+        self.assertEqual(gh.sent, {22: [30.0]})
+
+    def test_timeout_min_stays_a_hard_limit_while_the_new_attempt_runs(self) -> None:
+        gh = _SlowSiblingGh({"mac": (11, "capacity", 0), "slow": (44, "green", 2)}, took=90)
+        self.assertEqual(gh.wait(timeout_min=10), core.EXIT_TIMEOUT, gh.lines[-1])
+        self.assertEqual((gh.minute(), gh.sent), (10, {11: [0.0]}))
+
+    def test_a_refused_rerun_keeps_waiting_and_ends_red(self) -> None:
+        gh = _SlowSiblingGh({"mac": (11, "capacity", 0), "slow": (44, "green", 30)}, rerun_rc=1)
+        self.assertEqual(gh.wait(), core.EXIT_FAIL)
+        self.assertEqual(gh.minute(), 30, "提早重跑失敗不得提早判紅")
+        self.assertEqual(gh.traces, [])
 
 
 class NewerPushWindowTest(unittest.TestCase):

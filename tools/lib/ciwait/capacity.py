@@ -14,8 +14,9 @@
 `classify.EXTERNAL`，例 429）只重跑那一支；同 SHA 另有真紅照樣判紅、真紅一律不重跑
 （OI-20261209-006：舊作法只要有一支不是容量紅就整包放棄）。
 
-重跑上限 `QUEUE_RERUN_MAX` 對同一 SHA 合計、**跨行程**：每次重跑落一列持久痕跡，`wait` 與兩次
-`once` 各是獨立行程，靠讀回痕跡去重與計次，才不會各燒各的額度。
+重跑上限 `QUEUE_RERUN_MAX` 是同一 SHA 上**每支 run** 的次數、**跨行程**：每次重跑落一列持久
+痕跡，`wait` 與兩次 `once` 各是獨立行程，靠讀回痕跡去重與計次，才不會各燒各的額度。逐支計次是因為
+`wait` 一看到排不到機器就重跑（OI-20261225-006）：按整個 SHA 的輪數算，先後跑完的幾支會互吃額度。
 """
 
 from __future__ import annotations
@@ -40,7 +41,8 @@ from .model import ReadError
 #: `not acquired by Runner`＝本案 failure 級 annotation；`capacity constraints`＝GitHub notice。
 CAPACITY_PATTERNS = ("not acquired by Runner", "capacity constraints")
 
-#: 同一 SHA 至多重跑幾輪。WHY：外部現象重跑通常一次就拿到 runner；超過 2 輪仍中＝不是偶發，
+#: 同一 SHA 的同一支 run 至多重跑幾次。WHY：外部現象重跑一次通常就拿到 runner；
+#: 超過 2 次仍中就不是偶發，
 #: 要大聲失敗而非無限重跑。
 QUEUE_RERUN_MAX = 2
 #: 排隊逾時的時間窗（分鐘）：GitHub 在排隊恰 15 分鐘取消零步驟 job；上下界各留 0.5～1 分鐘量測誤差。
@@ -119,11 +121,10 @@ class RerunLedger:
     def rows(self, sha: str) -> list[dict]:
         return [r for r in self._base() if r.get("sha") == sha and r.get("event") in _EVENTS]
 
-    def used(self, sha: str) -> int:
-        """已用掉的重跑輪數＝不同 `batch` 的個數（同一輪重跑多支 run 只算一輪；
-        無 batch 的舊列各算一輪）。"""
-        return len({r.get("batch") or f"legacy-{r.get('run')}-{r.get('attempt')}"
-                    for r in self.rows(sha)})
+    def used(self, sha: str, rid: int) -> int:
+        """這支 run 已重跑幾次＝含它的不同 `batch` 個數（無 batch 的舊列各算一次）。"""
+        return len({r.get("batch") or f"legacy-{r.get('attempt')}"
+                    for r in self.rows(sha) if int(r.get("run") or 0) == rid})
 
     def done_keys(self, sha: str) -> set[tuple[int, int]]:
         """已重跑過的 (run, attempt)——GitHub 狀態翻起來之前不得對同一 attempt 再重跑。"""
@@ -318,13 +319,15 @@ class Decision:
     """`handle` 的結果。verdict：`rerun`（已重跑或等 GitHub 翻狀態，繼續等）｜`exhausted`｜
     `other`（有真紅可判、或重跑指令失敗；照舊判 fail）。`rerun_rounds`＝本次新發的重跑輪數（0/1）。
     `external`＝紅的裡屬外部因素的 run（名 → 清單列）；`verdict="other"` 時非空＝混合紅，
-    呼叫端仍須讓這幾支重跑到綠或到總時限。`rerun_names`＝本次重跑（或等翻狀態）的 workflow。"""
+    呼叫端仍須讓這幾支重跑到綠或到總時限。`rerun_names`＝本次重跑（或等翻狀態）的 workflow；
+    `sent`＝本次真的發出重跑的 run id。"""
     verdict: str
     rules: tuple[str, ...] = ()
     rerun_rounds: int = 0
     evidence: list[Evidence] = field(default_factory=list)
     external: dict[str, dict] = field(default_factory=dict)
     rerun_names: tuple[str, ...] = ()
+    sent: tuple[int, ...] = ()
 
     def capacity_names(self, bad: dict[str, dict]) -> tuple[str, ...]:
         """`bad` 中次數用盡而屬**容量**取消者；外部服務錯誤不算（標成雲端容量會讓真缺陷沒人修）。"""
@@ -344,8 +347,10 @@ class Decision:
 
 
 def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
-           now: Callable[[], datetime], say: Callable[[str], None]) -> Decision:
-    """逐支 run 判：外部因素的那幾支重跑（同 SHA 合計 ≤ `QUEUE_RERUN_MAX` 輪），真紅不重跑。"""
+           now: Callable[[], datetime], say: Callable[[str], None],
+           external_errors: bool = True) -> Decision:
+    """逐支 run 判：外部因素的那幾支重跑（每支 ≤ `QUEUE_RERUN_MAX` 次），真紅不重跑。
+    `external_errors=False`＝只認排不到機器（外部服務錯誤這次不動）。"""
     done = ledger.done_keys(sha)
     waiting: dict[str, dict] = {}
     fresh: dict[str, tuple[dict, list[Evidence]]] = {}
@@ -354,7 +359,7 @@ def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
         if run_key(r) in done:
             waiting[name] = r
             continue
-        found = judge_run(r, run, external=True)
+        found = judge_run(r, run, external=external_errors)
         if found is None:
             real = True
         else:
@@ -367,7 +372,9 @@ def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
             say("外部因素已重跑，等 GitHub 更新 run 狀態")
             return Decision("rerun", external=external, rerun_names=tuple(waiting))
         return Decision("other")
-    if ledger.used(sha) >= QUEUE_RERUN_MAX:
+    allowed = {n: v for n, v in fresh.items()
+               if ledger.used(sha, run_key(v[0])[0]) < QUEUE_RERUN_MAX}
+    if not allowed:
         if waiting:
             return Decision("rerun", external=external, rerun_names=tuple(waiting))
         return Decision("other" if real else "exhausted", rules, evidence=all_ev,
@@ -375,7 +382,7 @@ def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
     stamp = now().astimezone(UTC).isoformat(timespec="seconds")
     # 每輪唯一：同行程同秒的兩輪不得併成一輪
     batch = f"{stamp}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
-    for name, (r, evs) in sorted(fresh.items()):
+    for name, (r, evs) in sorted(allowed.items()):
         rid, att = run_key(r)
         try:
             rc, _out, err = run(["gh", "run", "rerun", str(rid), "--failed"])
@@ -391,7 +398,9 @@ def handle(bad: dict[str, dict], *, sha: str, run: Runner, ledger: RerunLedger,
                        "batch": batch, "at": stamp})
         say(f"ci_rerun run={rid} attempt={att} rule={first.rule} minutes={first.minutes:.1f}"
             " ⇒ gh run rerun --failed")
-    return Decision("rerun", rules, 1, all_ev, external, tuple(external))
+    return Decision("rerun", tuple(sorted({e.rule for _r, evs in allowed.values() for e in evs})),
+                    1, all_ev, external, (*waiting, *allowed),
+                    tuple(run_key(r)[0] for r, _e in allowed.values()))
 
 
 def rerun_label(rules: Sequence[str]) -> str:
