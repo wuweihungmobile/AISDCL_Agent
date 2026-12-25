@@ -1218,8 +1218,8 @@ class TestAFileThatWouldNotLoad(Printed):
 
 
 class TestTheCandidateMayRunFewerTests(WithCandidate):
-    """S32 P1-1：判定只能對 main 上的提交下，候選關先擋「會跑的測試變少」等於沒有出路。候選放行並說清
-    楚後果；上 main 後看板照樣不自動結案，照印的判定下了才走。"""
+    """S32 P1-1：判定只能對 main 上的提交下，候選關先擋「會跑的測試變少」等於沒有出路。候選放行並說
+    清楚後果；上 main 後看板照樣不自動結案，照印的判定下了才走。"""
 
     END = "##[error]Process completed with exit code 1.\n"
     PATH, ROOTED = "AutoClaude/tests/test_a.py", "tools/" + "tests/test_a.py"
