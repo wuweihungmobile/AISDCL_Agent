@@ -621,10 +621,13 @@ class SandboxOwnedProcsTest(unittest.TestCase):
         wait_for_exit(parent)
         survivors = [pid for pid in kids if self.ident.pid_alive(pid)]
         self.assertTrue(survivors, "前提：子行程活過父行程")
-        for pid in survivors:
-            self.addCleanup(subprocess.run, ["taskkill", "/F", "/PID", str(pid)],
-                            capture_output=True, check=False)
+        for pid in survivors:  # 清理只認建立時刻相同的那一支：pid 回收後不得誤殺
+            self.addCleanup(self.kill_if_same, pid, self.ident.created_filetime(pid))
         return parent, survivors
+
+    def kill_if_same(self, pid, born):
+        if born is not None and self.ident.created_filetime(pid) == born:
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, check=False)
 
     def wait_gone(self, pids):
         return still_alive(pids, self.ident.pid_alive)
@@ -674,8 +677,33 @@ class SandboxOwnedProcsTest(unittest.TestCase):
                 self.assertEqual(self.procs.strays(settle_s=0), [])
             root.kill()
             wait_for_exit(root)
-            root._handle.Close()  # noqa: SLF001 — handle 放掉後 pid 可能被回收
-            self.assertEqual(self.procs.strays(settle_s=0), [])
+            with mock.patch.object(root, "_handle", None):  # 視同 handle 已放掉（真的放掉會讓清理
+                self.assertEqual(self.procs.strays(settle_s=0), [])  # 對回收過的 pid 下手）
+
+    def test_every_appended_process_becomes_a_member(self):
+        first, second = self.spawn(), self.spawn()
+        self.procs.extend([first, second])
+        self.assertTrue({first.pid, second.pid} <= self.procs._member_ids())  # noqa: SLF001
+
+    def test_popen_into_leaves_no_window_before_assignment(self):
+        code = ("import subprocess, sys, time; g = subprocess.Popen([sys.executable, '-c',"
+                " 'import time; time.sleep(60)'], creationflags=0x08000000);"
+                " print(g.pid, flush=True); time.sleep(60)")
+        real = self.tree._open_handle  # noqa: SLF001
+
+        def slow(proc):
+            time.sleep(1.0)  # 拉開「起好→指派」的空窗（實測是忙執行緒搶 GIL）
+            return real(proc)
+
+        with mock.patch.object(self.tree, "_open_handle", side_effect=slow):
+            root = self.tree.popen_into(
+                self.procs, [getattr(sys, "_base_executable", sys.executable), "-c", code],
+                stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
+        self.addCleanup(root.stdout.close)
+        self.addCleanup(self.tree.kill_tree, root)
+        self.addCleanup(self.procs.end_members)
+        grandchild = int(root.stdout.readline())
+        self.assertIn(grandchild, self.procs._member_ids())  # noqa: SLF001
 
     def test_member_can_still_break_away(self):
         """產品的脫離式 spawn（`CREATE_BREAKAWAY_FROM_JOB`）在沙盒裡不得變成拒絕存取。"""
@@ -685,6 +713,17 @@ class SandboxOwnedProcsTest(unittest.TestCase):
         self.procs.extend([member])
         _out, err = communicate_bounded(member, b"")
         self.assertEqual(member.returncode, 0, err)
+
+class SandboxSpawnSiteLockTest(unittest.TestCase):
+    """案例起行程一律走 `popen_into`：先起後 `procs.append` 會漏掉指派前就起好的子孫。"""
+
+    def test_no_realverify_site_appends_a_running_process(self):
+        root = _TOOLS / "lib" / "realverify"
+        hits = [f"{p.name}: {line.strip()}" for p in sorted(root.rglob("*.py"))
+                for line in p.read_text(encoding="utf-8").splitlines()
+                if "procs.append(" in line or "procs.extend(" in line]
+        self.assertEqual(hits, [], "改用 lib.proc_tree.popen_into")
+
 
 class LedgerFormatLockTest(unittest.TestCase):
     """leases.py 帳格式與 `sessionctl/rv_orphans.py` 的讀端常數相等（改格式就要同步，

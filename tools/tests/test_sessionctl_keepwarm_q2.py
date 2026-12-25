@@ -27,6 +27,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 import quota_policy  # noqa: E402
 
 from lib.sessionctl import (  # noqa: E402
+    handoff,
     holder,
     keepwarm,
     kw_ledger,
@@ -359,7 +360,8 @@ class ParkBackupAfterResumeTest(_Base):
         self.append(record | extra)
 
     def fire(self, pkg: Path, transcript: Path | None = None,
-             after: timedelta = timedelta(minutes=30)) -> tuple[bool, list, list]:
+             after: timedelta = timedelta(minutes=30),
+             verdict: dict | None = None) -> tuple[bool, list, list]:
         """跑 park job 本體；回 (有沒有開窗鏈, skip 理由, 公告 tail)。"""
         marker = park.read_marker(SID)
         marker["jobs"] = [{"label": "L"}]
@@ -377,7 +379,7 @@ class ParkBackupAfterResumeTest(_Base):
                 mock.patch.object(park_cli, "_disarm_verified"), \
                 mock.patch.object(park_cli, "_fire_route", return_value=("r", "w", 1)), \
                 mock.patch.object(park_yield, "decide",  # 讓路觀察另有自己的測試
-                                  return_value={"act": "go", "stuck": False}):
+                                  return_value=verdict or {"act": "go", "stuck": False}):
             park_fire.run(types.SimpleNamespace(claude="claude"), SID, dict(self.env),
                           {"transcript": lambda _s: transcript or self.path,
                            "alive": lambda *_a: False},
@@ -406,6 +408,26 @@ class ParkBackupAfterResumeTest(_Base):
                 self.assertEqual(self.fire(pkg)[0], True)
                 self.assertFalse(seal.resumed_path(pkg).exists())
         self.assertTrue(self.traces("park_resumed_silent"))
+
+    def test_a_silent_window_still_yields_to_an_opened_window_or_the_primary(self) -> None:
+        for reason, where, value in (
+                ("spawned", (handoff, "_duplicate_refusals"), ["already"]),
+                ("primary_woke", None, {"act": "skip", "reason": "primary_woke"})):
+            with self.subTest(reason):
+                pkg = self.resume()
+                before = len(self.traces("handoff_spawn_skipped"))
+                if where:
+                    with mock.patch.object(*where, return_value=value):
+                        got = self.fire(pkg)
+                else:
+                    got = self.fire(pkg, verdict=value)
+                self.assertEqual((got[0], got[1][before:]), (False, [reason]))
+
+    def test_the_word_assistant_in_another_record_is_not_a_turn(self) -> None:
+        pkg = self.resume()
+        later = datetime.fromtimestamp(seal.resumed_at(pkg) + 60, UTC).isoformat()
+        self.append({"type": "system", "content": "assistant", "timestamp": later})
+        self.assertTrue(self.fire(pkg)[0])
 
     def test_unreadable_quota_resume_is_taken_over_when_nothing_happens(self) -> None:
         self.assertTrue(self.fire(self.resume(quota=False))[0])
