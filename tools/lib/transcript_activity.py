@@ -79,9 +79,10 @@ def _epoch(raw: object) -> float | None:
         return None
 
 
-def _records(path: Path, *needles: str):
+def _records(path: Path, *needles: str, strict: bool = False):
     """該檔的 JSON 記錄（dict）。壞行跳過（逐字稿常有半截尾行）；`needles` 非空時只解析含任一
-    字面的行——逐字稿動輒數十 MB，絕大多數行（attachment／api-request-blob）與判準無關。"""
+    字面的行——逐字稿動輒數十 MB，絕大多數行（attachment／api-request-blob）與判準無關。
+    讀檔失敗預設當沒有記錄；`strict` 時往外拋（呼叫端要分得出「沒有」與「讀不到」）。"""
     try:
         with path.open(encoding="utf-8", errors="replace") as handle:
             for line in handle:
@@ -94,7 +95,8 @@ def _records(path: Path, *needles: str):
                 if isinstance(record, dict):
                     yield record
     except OSError:
-        return
+        if strict:
+            raise
 
 
 def _origin_kind(record: dict) -> object:
@@ -109,17 +111,20 @@ def _is_conversation(record: dict) -> bool:
 
 
 def ai_turn_after(transcript: Path | None, since_epoch: float) -> bool | None:
-    """`since_epoch` 之後主對話有沒有真模型回合（`<synthetic>`／API 錯誤不算）；沒檔＝None。"""
+    """`since_epoch` 之後主對話有沒有真模型回合（`<synthetic>`／API 錯誤不算）；量不到＝None。"""
     if transcript is None or not transcript.is_file():
         return None
-    for record in _records(transcript, '"assistant"'):
-        message = record.get("message")
-        if record.get("type") != "assistant" or record.get("isSidechain") \
-                or record.get("isApiErrorMessage") \
-                or (isinstance(message, dict) and message.get("model") == "<synthetic>"):
-            continue
-        if (_epoch(record.get("timestamp")) or 0) > since_epoch:
-            return True
+    try:
+        for record in _records(transcript, '"assistant"', strict=True):
+            message = record.get("message")
+            if record.get("type") != "assistant" or record.get("isSidechain") \
+                    or record.get("isApiErrorMessage") \
+                    or (isinstance(message, dict) and message.get("model") == "<synthetic>"):
+                continue
+            if (_epoch(record.get("timestamp")) or 0) > since_epoch:
+                return True
+    except OSError:
+        return None
     return False
 
 
@@ -490,17 +495,19 @@ def driver_after(transcript: Path | None, since_epoch: float, now: datetime) -> 
     return None if best is None else {"timestamp": best[1], "kind": best[2]}
 
 
-def live_driver(transcript: Path | None, now: datetime, event: dict | None = None) -> dict | None:
+def live_driver(transcript: Path | None, now: datetime, event: dict | None = None,
+                after: float = 0.0) -> dict | None:
     """「此刻有別的駕駛」＝一個巡邏間隔內（`HALT_QUIESCE_SECONDS`，與寬限提示「不叫醒」同一把尺）、
     且在撞線事件（有給才算）之後有非合成對話記錄（`driver_after`）。
 
     只看「事件之後」不夠：戳了死視窗就走的人類記錄會永遠擋住哨兵的續跑。只看「近期」也不夠：撞線前
     的正常活動不是事件之後的駕駛。兩條取交集（`since`＝兩者較晚者）。`event` 也可傳 `spawn_anchor`
-    的錨（帶 `grace_s` 時錨再往後挪那麼多秒）。
+    的錨（帶 `grace_s` 時錨再往後挪那麼多秒）。`after`（epoch 秒）＝另加的下界：更早的記錄不算。
     """
     floor, anchor = now.timestamp() - quota_messages.HALT_QUIESCE_SECONDS, event or {}
     stamp = _epoch(anchor.get("timestamp"))
     since = floor if stamp is None else max(floor, stamp + float(anchor.get("grace_s") or 0))
+    since = max(since, after)
     return driver_after(transcript, since, now)
 
 

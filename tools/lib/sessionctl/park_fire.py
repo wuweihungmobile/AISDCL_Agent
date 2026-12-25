@@ -59,6 +59,7 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
     find = S.get("transcript") or (lambda s: park_cli._find_transcript(s, env))
     transcript = find(sid)
     silent = False  # 記了續跑、但之後沒有任何 AI 回合（叫醒了沒動作／視窗已關）⇒ 照常接手
+    woke_at = 0.0  # 沉默接手時只看續跑之後有沒有人在動：叫醒前的打字不能讓備援默默讓路
     if row["state"] == "resumed":
         if handoff.aged_out(pkg, handoff._aware(now), env):
             return skip("expired")
@@ -80,8 +81,8 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
                     f"`claude -r {sid}`，或\n"
                     f"`python tools/sessionctl.py handoff --spawn {pkg}`。\n"))
             return rc
-        silent = True
-    driver = transcript_activity.live_driver(transcript, now)
+        silent, woke_at = True, since
+    driver = transcript_activity.live_driver(transcript, now, after=woke_at)
     if driver is not None:
         return skip("live_driver", driver_kind=driver["kind"], driver_at=driver["timestamp"])
     if handoff._duplicate_refusals(pkg, now, S.get("alive") or handoff._alive):

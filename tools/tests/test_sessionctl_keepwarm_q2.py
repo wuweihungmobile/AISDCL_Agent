@@ -358,7 +358,8 @@ class ParkBackupAfterResumeTest(_Base):
         record["message"]["model"] = model
         self.append(record | extra)
 
-    def fire(self, pkg: Path, transcript: Path | None = None) -> tuple[bool, list, list]:
+    def fire(self, pkg: Path, transcript: Path | None = None,
+             after: timedelta = timedelta(minutes=30)) -> tuple[bool, list, list]:
         """跑 park job 本體；回 (有沒有開窗鏈, skip 理由, 公告 tail)。"""
         marker = park.read_marker(SID)
         marker["jobs"] = [{"label": "L"}]
@@ -380,7 +381,7 @@ class ParkBackupAfterResumeTest(_Base):
             park_fire.run(types.SimpleNamespace(claude="claude"), SID, dict(self.env),
                           {"transcript": lambda _s: transcript or self.path,
                            "alive": lambda *_a: False},
-                          None, marker, "L", pkg, datetime.now(UTC) + timedelta(minutes=30))
+                          None, marker, "L", pkg, datetime.now(UTC) + after)
         self.assertNotIn(True, opened, "開窗時包必須回到 live（.resumed 已撤）")
         reasons = [r.get("reason") for r in self.traces("handoff_spawn_skipped")]
         return bool(opened), reasons, said
@@ -415,7 +416,29 @@ class ParkBackupAfterResumeTest(_Base):
         self.assertEqual((opened, reasons, said),
                          (False, ["resumed_unverified"], ["park_resumed_unverified"]))
         seal.resumed_path(pkg).write_text("壞掉的時刻\n", encoding="utf-8")
-        self.assertEqual(self.fire(pkg)[1][-1], "resumed_unverified")
+        self.assertEqual(self.fire(pkg)[1], ["resumed_unverified"] * 2)  # 兩次都要各留一筆
+
+    def test_a_transcript_that_cannot_be_read_is_not_taken_over(self) -> None:
+        pkg = self.resume()
+        real = Path.open
+
+        def locked(path, *args, **kw):
+            if path == self.path:
+                raise PermissionError(13, "locked")
+            return real(path, *args, **kw)
+
+        with mock.patch.object(Path, "open", locked):
+            self.assertEqual(self.fire(pkg)[:2], (False, ["resumed_unverified"]))
+
+    def test_input_before_the_wake_does_not_hide_a_silent_window(self) -> None:
+        for offset, opened, reasons in ((-30, True, []), (30, False, ["live_driver"])):
+            with self.subTest(offset=offset):
+                pkg = self.resume()
+                typed = datetime.fromtimestamp(seal.resumed_at(pkg) + offset, UTC).isoformat()
+                self.append({"type": "user", "origin": {"kind": "human"}, "timestamp": typed})
+                before = len(self.traces("handoff_spawn_skipped"))
+                got = self.fire(pkg, after=timedelta(seconds=60))
+                self.assertEqual((got[0], got[1][before:]), (opened, reasons))
 
     def test_an_aged_out_package_is_not_revived_by_its_resume_record(self) -> None:
         pkg = self.resume()
