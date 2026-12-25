@@ -40,6 +40,7 @@ from .model import ReadError
 #: 容量類 job annotation 的字面子字串（不分大小寫；字樣表只在此處定義）。
 #: `not acquired by Runner`＝本案 failure 級 annotation；`capacity constraints`＝GitHub notice。
 CAPACITY_PATTERNS = ("not acquired by Runner", "capacity constraints")
+
 #: 同一 SHA 的同一支 run 至多重跑幾次。WHY：外部現象重跑一次通常就拿到 runner；
 #: 超過 2 次仍中就不是偶發，
 #: 要大聲失敗而非無限重跑。
