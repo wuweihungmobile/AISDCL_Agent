@@ -2216,6 +2216,85 @@ class PrecheckStrictnessTest(unittest.TestCase):
         self.assertEqual(verdict, "red")
 
 
+class PrecheckMentionTest(unittest.TestCase):
+    """測試把被改的檔當文字讀，快檢也要挑得到（OI-20261225-009）。"""
+
+    _tree = PrecheckStrictnessTest._tree
+    SUB = "AISDLC_SDD/scripts"
+
+    def _picked(self, files: dict[str, str], *changed: str) -> list[str]:
+        return precheck.plan(self._tree(files), list(changed))
+
+    def test_a_test_that_names_the_changed_file_is_picked(self) -> None:
+        files = {"tools/tests/test_reads.py": "# 只在註解提到 planner.py\n",
+                 "tools/tests/test_doc.py": "D = 'gone.md'\n",
+                 "tools/tests/test_other.py": "x = 'quota_planner.py planner.pyc'\n"}
+        got = self._picked(files, "tools/planner.py", "docs/gone.md")  # 兩檔樹上都沒有＝刪除
+        self.assertIn("test_reads", got)
+        self.assertIn("test_doc", got)
+        self.assertNotIn("test_other", got, "檔名只是別的字串的一段，不算提到")
+
+    def test_a_common_name_needs_the_full_path(self) -> None:
+        files = {"tools/tests/test_bare.py": "x = 'README.md __init__.py'\n",
+                 "tools/tests/test_full.py": "x = 'AgentConsole/README.md'\n"}
+        got = self._picked(files, "AgentConsole/README.md", "tools/lib/__init__.py")
+        self.assertIn("test_full", got)
+        self.assertNotIn("test_bare", got)
+
+    def test_subproject_script_tests_are_picked(self) -> None:
+        tests = f"{self.SUB}/tests"
+        files = {f"{tests}/test_gate.py": "x = 'ci-gate.ps1'\n",
+                 f"{tests}/test_else.py": "x = 1\n"}
+        got = self._picked(files, f"{self.SUB}/ci-gate.ps1")
+        self.assertIn(f"{tests}/test_gate.py", got)
+        self.assertNotIn(f"{tests}/test_else.py", got)
+        self.assertNotIn(f"{tests}/test_gate.py", self._picked(files, "docs/ci-gate.ps1"),
+                         "子專案的測試只在改到它自己的範圍時才看")
+
+    def test_autoclaude_changed_and_naming_tests_are_picked_but_not_perf(self) -> None:
+        files = {"AutoClaude/tests/tools/test_names.py": "x = 'gate_tool.py'\n",
+                 "AutoClaude/tests/tools/test_edited.py": "x = 1\n",
+                 "AutoClaude/tests/perf/test_speed.py": "x = 'gate_tool.py'\n"}
+        got = self._picked(files, "AutoClaude/tools/gate_tool.py",
+                           "AutoClaude/tests/tools/test_edited.py",
+                           "AutoClaude/tests/tools/test_removed.py")
+        self.assertEqual([i for i in got if i.startswith("AutoClaude/")],
+                         ["AutoClaude/tests/tools/test_edited.py",
+                          "AutoClaude/tests/tools/test_names.py"])
+
+    def test_subproject_items_run_and_report_red(self) -> None:
+        marks = "[tool.pytest.ini_options]\naddopts = ['-n', 'auto']\nmarkers = ['pg_real: x']\n"
+        red, pg = "AutoClaude/tests/test_red.py", "AutoClaude/tests/test_pg.py"
+        sub = f"{self.SUB}/tests/test_ok.py"
+        tree = self._tree({
+            "AutoClaude/pyproject.toml": marks,
+            red: "def test_x():\n    assert False\n",
+            pg: "import pytest\n\n\n@pytest.mark.pg_real\ndef test_x():\n    assert False\n",
+            sub: "def test_x():\n    pass\n"})
+        got = precheck.run_items(tree, dict(os.environ), [red, pg, sub], workers=2)
+        self.assertEqual({k: v.ok for k, v in got.items()}, {red: False, pg: True, sub: True},
+                         {k: v.tail for k, v in got.items()})
+        self.assertEqual(got[red].names, {"tests/test_red.py::test_x"})
+
+    def test_a_subproject_run_drops_the_root_search_path(self) -> None:
+        env = {"PYTHONPATH": os.pathsep.join(
+            [str(_REPO / "tools" / "tests"), "keep", str(_REPO / "tools")])}
+        for unit, cwd in (("AutoClaude/tests/test_a.py", _REPO / "AutoClaude"),
+                          (f"{self.SUB}/tests/test_a.py", _REPO)):
+            argv, got_cwd, got = precheck.mentions.pytest_call(_REPO, "py", unit, env)
+            self.assertEqual((got_cwd, got["PYTHONPATH"]), (cwd, "keep"), argv)
+        self.assertFalse(precheck.mentions.passed(f"{self.SUB}/tests/test_a.py", 5))
+
+    def test_red_legs_are_only_failure_conclusions(self) -> None:
+        note = "ℹ️ macOS 欄上次量測很久了；真正有牙的是本機平台欄，見同段的 ✅／❌ 那一行"
+        why = "[pre-push dispatcher] 真因＝上面輸出裡**最後一個 ❌ 開頭的行**，往上捲找它，"
+        leg = "[pre-push dispatcher] ❌ root-infra：tools/tests unittest 失敗"
+        total = "[pre-push dispatcher] ❌❌❌ 本次 push 被擋下（rc=1）"
+        text = "\n".join([note, leg, "  ❌ 子閘門失敗", total, why])
+        self.assertEqual(mg.parse_red_legs(text, 1), [leg, "❌ 子閘門失敗"])
+        self.assertEqual(mg.parse_red_legs("\n".join([note, why]), 1), ["rc=1"])
+
+
 class CheckWorktreeE2ETest(unittest.TestCase):
     """`autopilot check` 在開發者 worktree 直接跑：驗的是含未提交修改的現況，且不留 clone。"""
 

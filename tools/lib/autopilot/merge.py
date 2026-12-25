@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -25,6 +26,8 @@ from .locks import SUITE_TIMEOUT_SECONDS, RepoLock
 
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 ZERO = "0" * 40
+#: 失敗結論行；說明文字中段提到 ❌（「✅／❌ 那一行」）不算。
+_RED_LINE = re.compile(r"(?:\[[^\]]*\]\s*)*❌(?!❌)")
 
 
 @dataclass
@@ -45,11 +48,11 @@ SuiteFn = Callable[[Path, Mapping[str, str], str, Path], SuiteResult]
 
 
 def parse_red_legs(text: str, rc: int) -> list[str]:
-    """pre-push 輸出裡 `❌` 開頭的 leg 行（排除末段 `❌❌❌`）；rc≠0 卻無 ❌ 行＝`rc=<n>`。"""
+    """pre-push 輸出裡 `❌` 開頭（前面只准 `[標籤]`）的行，不含末段 `❌❌❌`；沒有＝`rc=<n>`。"""
     legs = []
     for ln in text.splitlines():
         s = ln.strip()
-        if "❌" in s and "❌❌❌" not in s and s not in legs:
+        if _RED_LINE.match(s) and s not in legs:
             legs.append(s)
     return legs or ([f"rc={rc}"] if rc else [])
 

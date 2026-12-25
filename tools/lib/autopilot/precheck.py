@@ -3,8 +3,8 @@
 WHY：12-23 起 22 次合入只成 3 次，其中 7 次（214 分）紅在掃描型的鎖，幾分鐘就能抓到，卻排在
 全套（30 分級）之後。本模組把三樣東西提到任何全套之前：①pre-push 快層（呼叫同一支 hook 的
 `--fast-layer-only`，清單不抄第二份）②明列的掃描型模組 `SCAN_MODULES` ③本次變更的受影響測試
-（`linuxleg.affected_tests`，不截檔數）④全套開跑前的判定（`STATIC`：呼叫 `run_root_unittests`
-自己的函式，不抄判準）。全部跑完一次列出所有紅。
+（`linuxleg.affected_tests` 看 import；`mentions` 看有沒有提到檔名；不截檔數）
+④全套開跑前的判定（`STATIC`：呼叫 `run_root_unittests` 自己的函式，不抄判準）。全部跑完一次列出所有紅。
 
 `SCAN_MODULES` 無法靠原始碼特徵自動抓（S1 §2.2 實測 65 個命中只涵蓋 2/9），故明列；全套紅而
 本快檢沒跑到的模組，合入末行印 `precheck_miss=<模組>`，補進清單才算修完。
@@ -30,7 +30,7 @@ from pathlib import Path
 from lib import temp_roots
 
 from . import carrier as cr
-from . import linuxleg, repin, scratchgc
+from . import linuxleg, mentions, repin, scratchgc
 from .locks import SUITE_TIMEOUT_SECONDS
 
 TESTS_DIR = "tools/tests"
@@ -264,9 +264,9 @@ def _exists(tree: Path, item: str) -> bool:
 
 
 def plan(tree: Path, changed: Sequence[str]) -> list[str]:
-    """本次要跑的項目：快層、掃描清單（樹上有的）、受影響測試（不截檔數）。"""
+    """本次要跑的項目：快層、掃描清單（樹上有的）、受影響測試（import 或提到檔名，不截檔數）。"""
     affected, _capped = linuxleg.affected_tests(tree, changed, limit=None)
-    wanted = [*SCAN_MODULES, *(Path(f).stem for f in affected)]
+    wanted = [*SCAN_MODULES, *(Path(f).stem for f in affected), *mentions.items(tree, changed)]
     mods = [m for m in dict.fromkeys(wanted) if _exists(tree, m)]
     return [FAST, *([STATIC] if _exists(tree, STATIC) else []), *mods]
 
@@ -318,12 +318,9 @@ def _units(tree: Path, env: Mapping[str, str], mods: list[str]) -> list[str]:
 
 def _one_unit(tree: Path, env: Mapping[str, str], unit: str) -> tuple[str, bool, set[str], str]:
     """回 `(項目, 綠否, 紅的測試名, 全部輸出)`。"""
-    if unit.endswith(".py"):  # pytest 項目：於所屬子專案根跑
-        root = tree / "AutoClaude" if unit.startswith("AutoClaude/") else tree
-        rel = unit.removeprefix("AutoClaude/")
-        rc, text = _run([_python(tree), "-m", "pytest", rel, "-q", "-p", "no:cacheprovider"],
-                        root, env)
-        return unit, rc == 0, set(_PYTEST_HEAD.findall(text)), text
+    if unit.endswith(".py"):  # pytest 項目
+        rc, text = _run(*mentions.pytest_call(tree, _python(tree), unit, env))
+        return unit, mentions.passed(unit, rc), set(_PYTEST_HEAD.findall(text)), text
     rc, text = _run([_python(tree), "-m", "unittest", unit], tree / TESTS_DIR, env)
     ok = rc == 0 and re.search(r"^Ran \d+ tests? in ", text, re.M) is not None
     names = {_test_name(m, w) for m, w in _UNITTEST_HEAD.findall(text)}
