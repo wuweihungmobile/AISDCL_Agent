@@ -251,7 +251,8 @@ class Hub(FakeGitHub):
         if "/compare/" in path:
             return ok({"status": self.compare})
         if "head_sha=" in path:
-            return ok({"total_count": len(self.tip_rows), "workflow_runs": self.tip_rows})
+            rows = [r for r in self.tip_rows if f"head_sha={r['head_sha']}" in path]
+            return ok({"total_count": len(rows), "workflow_runs": rows})
         if "/jobs?" in path:
             rows = self.jobs.get(int(path.split("/runs/")[1].split("/")[0]), [])
             return ok({"total_count": len(rows), "jobs": rows})
@@ -507,6 +508,51 @@ class TestTrialRed(unittest.TestCase):
             rc, said = self.ask(hub, tip)
         self.assertEqual(rc, 1, said)
         self.assertTrue(any("只能先放行、上 main 後補判定" in s for s in said), said)
+
+    BOOKS = "docs/06_quality/OpenItems_Event_Ledger.jsonl"
+
+    def test_a_ledger_commit_on_top_rides_the_proof_of_the_commit_below(self):
+        hub = Hub([red(1, **TRIAL)])
+        proved = self.commit("next version")
+        self.commit("ledger", self.BOOKS)
+        top = self.commit("table", "docs/06_quality/PRD_E2E_Coverage_Table.md")
+        self.green_on(hub, proved)
+        rc, said = self.ask(hub, top)
+        self.assertEqual(rc, 0, said)
+        self.assertTrue(any(f"祖先 {proved[:12]}" in s and "試跑 run 9" in s for s in said), said)
+        hub.jobs = {9: [{**UNIT_GREEN[0], "conclusion": "failure"}]}
+        self.assertEqual(self.ask(hub, top)[0], 1, "那個提交的試跑是紅的")
+        hub.jobs = {9: [{**UNIT_GREEN[0], "conclusion": None}]}
+        self.assertEqual(self.ask(hub, top)[0], 1, "那個提交的試跑還沒跑完")
+
+    def test_code_or_a_named_document_on_top_needs_its_own_run(self):
+        for path, log in (("src/b.py", ""), ("docs/x.json", ""),
+                          (self.BOOKS, f"E {self.BOOKS} 壞掉"),
+                          ("docs/a.md", "FAILED docs/a.md")):
+            with self.subTest(path=path, log=log):
+                hub = Hub([red(1, log_tail=log, **TRIAL)])
+                proved = self.commit("next version")
+                self.green_on(hub, proved)
+                self.assertEqual(self.ask(hub, self.commit("more", path))[0], 1)
+
+    def test_a_run_outside_what_is_being_merged_never_counts(self):
+        hub = Hub([red(1, **TRIAL)])
+        self.git("checkout", "-q", "-b", "side")
+        other = self.commit("someone else")
+        self.git("checkout", "-q", "main")
+        self.green_on(hub, other)
+        self.assertEqual(self.ask(hub, self.commit("ledger", self.BOOKS))[0], 1)
+        self.green_on(hub, self.base)
+        self.assertEqual(self.ask(hub, self.git("rev-parse", "HEAD"))[0], 1,
+                         "基準本身不在 base..tip 裡")
+
+    def test_the_declared_path_uses_the_same_ancestor_rule(self):
+        hub = Hub([red(1)])
+        proved = self.commit("fix\n\nCI-Fix: #2")
+        self.green_on(hub, proved)
+        rc, said = self.ask(hub, self.commit("ledger", self.BOOKS))
+        self.assertEqual(rc, 0, said)
+        self.assertEqual(self.ask(hub, self.commit("code", "src/c.py"))[0], 1)
 
     def test_the_opening_names_what_will_expire_during_the_merge(self):
         soon_trial = red(1, first_h=1.0, **TRIAL)

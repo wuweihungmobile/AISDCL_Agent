@@ -73,10 +73,10 @@ def workflows(items: list[Item]) -> tuple[str, ...]:
                          for i in items}))
 
 
-def _used(item: Item, tip: str, run: Runner) -> str:
+def _used(item: Item, at: str, run: Runner) -> str:
     """作證的是候選上哪幾支 run（印給人查的）。"""
     needed, out = set(item.evidence.failed_jobs), []
-    for fact in candidate.tip_runs(exits.workflow_file(item), tip, run):
+    for fact in candidate.tip_runs(exits.workflow_file(item), at, run):
         ran = (fact.conclusion == "success" if not needed else any(
             j.get("conclusion") == "success" and str(j.get("name")) in needed
             for j in evidence.jobs_of(fact.id, fact.attempt, run)))
@@ -85,16 +85,20 @@ def _used(item: Item, tip: str, run: Runner) -> str:
     return "、".join(out) or "（同名 job 合併判定）"
 
 
-def prove(items: list[Item], tip: str, run: Runner) -> Trials:
+def prove(items: list[Item], tip: str, run: Runner,
+          earlier: candidate.Earlier | None = None) -> Trials:
     """逐筆驗候選的試跑；通過的列入放行並說明憑哪一支。"""
     proven, ways, notes = [], [], []
     for item in items:
         rid, file = item.run.id, exits.workflow_file(item)
-        why, owed, _way = candidate.problem([item], tip, run)
+        why, owed, _way = candidate.problem([item], tip, run, earlier=earlier)
         if not why and not owed:
             proven.append(rid)
-            notes.append(f"📣 run {rid}（{item.run.workflow}）是沒進 main 的試跑紅：憑候選 "
-                         f"{tip[:12]} 的試跑 run {_used(item, tip, run)} 逐支列名通過放行")
+            at = candidate.proven_on(file, tip, [item], run, earlier)
+            whose = f"候選 {at[:12]} " if at == tip else (
+                f"祖先 {at[:12]}（到候選 {tip[:12]} 之間只動了無關的文件）")
+            notes.append(f"📣 run {rid}（{item.run.workflow}）是沒進 main 的試跑紅：憑{whose}"
+                         f"的試跑 run {_used(item, at, run)} 逐支列名通過放行")
             continue
         issue = item.evidence.issue
         why = why or f"{file} 只能先放行、上 main 後補判定"

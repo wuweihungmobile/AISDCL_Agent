@@ -21,6 +21,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import cache
 from pathlib import Path
 
 from . import board as board_mod
@@ -380,8 +381,28 @@ def _waiting(got: Verdict, now: datetime) -> Verdict:
         for b in got.blocked))
 
 
+def _earlier(root: Path, base: str, tip: str) -> candidate.Earlier:
+    """`tip` 之前、還沒進 `base` 的祖先（新到舊），各附它到 `tip` 之間改過的檔（`proven_on`）。"""
+    @cache
+    def walk() -> list[tuple[str, list[str]]]:
+        out = []
+        for sha in _git(root, "rev-list", "--first-parent", "-n", "30", f"{base}..{tip}").split():
+            said = _git(root, "-c", "core.quotepath=false", "log", "-m", "--no-renames",
+                        "--name-only", "--format=commit:%H", f"{sha}..{tip}")
+            if sha == tip:
+                continue
+            if not said:  # git 答不出＝不知道動了什麼，不往回找
+                break
+            out.append((sha, [row for row in said.splitlines()
+                              if row and not row.startswith("commit:")]))
+        return out
+
+    return walk
+
+
 def _trials(board: Board, live: list[RunFact], got: Verdict, now: datetime, *, at: str,
-            run: Runner, tip: str, need_green: bool, said: set[int]) -> tuple:
+            run: Runner, tip: str, need_green: bool, said: set[int],
+            earlier: candidate.Earlier | None) -> tuple:
     """沒進 main 的試跑紅憑候選作證（`trialred`）：`(結果, 合入期間會過寬限的提醒)`。只在合入與
     推送、且有候選提交時做；`need_green=False`＝合入開頭，往後看一趟合入的時間，現在就講。"""
     if not tip or at not in ("merge", "push"):
@@ -391,7 +412,8 @@ def _trials(board: Board, live: list[RunFact], got: Verdict, now: datetime, *, a
         after, then = trialred.later(board, now)
         soon = [b for b in judge(live, after, then, at=at).blocked if b.run not in ids]
     items = trialred.eligible(board, ids + tuple(b.run for b in soon), live, run)
-    trials = trialred.prove(items, tip, run) if need_green else trialred.promised(items)
+    trials = (trialred.prove(items, tip, run, earlier) if need_green
+              else trialred.promised(items))
     return trials, trialred.warn(board, soon, trials, said)
 
 
@@ -411,8 +433,9 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
         # 給合入管線讀：預跑至少要跑到這幾支，ff 前才驗得到 job 綠
         must = candidate.fix_workflows(board, said, now) if said and not need_green else []
         once = Meter(run)  # 同一次判決裡，compare、log、某提交上的檔都只讀一次
+        earlier = _earlier(root, base, tip) if root and base and tip else None
         trials, warned = _trials(board, live, got, now, at=at, run=once, tip=tip,
-                                 need_green=need_green, said=set(said))
+                                 need_green=need_green, said=set(said), earlier=earlier)
         wanted = sorted(set(must) | set(trials.workflows))
         wanted = [w for w in wanted if f"{w}@dispatch" not in wanted]
         proven, notes = [], [f"CI_FIX_WORKFLOWS={','.join(wanted)}"] if wanted else []
@@ -432,6 +455,7 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
                 why, owed, way = candidate.problem(members, tip, once, moves,
                                                    due=due,
                                                    newest=candidate.newest_red(board, issue),
+                                                   earlier=earlier,
                                                    ) if need_green else ("", [], "")
                 if way:
                     ways[issue] = way

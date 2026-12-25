@@ -9,6 +9,7 @@ P1-1、P1-3）；上 main 後看板照樣不自動結案，要有人下判定。
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from functools import partial
 
@@ -17,6 +18,8 @@ from .evidence import PROOF_EVENTS, REPO, jobs_of
 from .ghio import Runner, gh_read
 from .model import TERMINAL, Board, Item, Policy, ReadError
 
+#: `proven_on` 的祖先清單。
+Earlier = Callable[[], list[tuple[str, list[str]]]]
 #: `run=` 可寫多支：一支 run 涵蓋不了全部平台時。
 _SEVERAL = "，一支涵蓋不了全部平台就用逗號串起來"
 
@@ -53,6 +56,21 @@ def tip_runs(file: str, tip: str, run: Runner) -> list:
         raise ReadError(f"{file} 在候選提交上的 run 清單形狀不對")
     return sorted((f for f in map(population._fact, rows) if f.sha == tip),  # noqa: SLF001
                   key=lambda f: f.id)
+
+
+def proven_on(file: str, tip: str, members: list[Item], run: Runner,
+              earlier: Earlier | None = None) -> str:
+    """拿哪個提交的試跑作證：`tip` 自己跑過就是它；沒跑過就往回找最近一個跑過的祖先（合入後又加了入
+    帳提交），條件是從那裡到 `tip` 只動了跟這些紅無關的文件（`proof.relevant`）。找不到回 `tip`。
+    `earlier`＝`(祖先, 它到 tip 之間改過的檔)`，新到舊，只含還沒進基準的提交。"""
+    if earlier is None or tip_runs(file, tip, run):
+        return tip
+    for sha, files in earlier():
+        if any(proof.relevant(files, m.evidence.log_tail) for m in members):
+            break
+        if tip_runs(file, sha, run):
+            return sha
+    return tip
 
 
 def _owed(item: Item, names: tuple[str, ...], homes: str = "") -> str:
@@ -139,7 +157,8 @@ def verdict_due(board: Board, issue: int) -> bool:
 
 
 def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | None = None, *,
-            due: bool = False, newest: int = 0) -> tuple[str, list[str], str]:
+            due: bool = False, newest: int = 0,
+            earlier: Earlier | None = None) -> tuple[str, list[str], str]:
     """這一群的紅在 `tip` 上是不是全修好了：`(還缺什麼, 放行但上 main 後欠的, 出路)`；
     第一個空＝修好了。
     `due`＝判定現在就下得了（`verdict_due`）：這時不再放行「變少」，否則每次帶 `CI-Fix` 就過、永遠
@@ -157,7 +176,8 @@ def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | 
     for m in members:
         files.setdefault(_moved_to(m, moves), []).append(m)
     for file, group in sorted(files.items()):
-        facts = tip_runs(file, tip, run)
+        at = proven_on(file, tip, group, run, earlier)
+        facts = tip_runs(file, at, run)
         jobs = _latest_jobs([jobs_of(f.id, f.attempt, run) for f in facts])
         for m in group:
             ev = m.evidence
@@ -167,13 +187,13 @@ def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | 
             want = proof.Want(m.run.sha, frozenset(ev.failed_jobs), ev.failed_tests,
                               ev.failed_steps, partial(jobs_of, m.run.id, m.run.attempt, run),
                               flow=m.run.path.split("@")[0])
-            got = proof.run_proof(want, jobs, tip, run=run, moves=moves)
+            got = proof.run_proof(want, jobs, at, run=run, moves=moves)
             if got.kind == "lost" and not due:
                 owed.append(_owed(m, got.names))
             elif got.kind == "lost":  # 只欠判定：指令下得了，原樣印
                 return f"{file} 在 {tip[:12]} 上{got.why}", [], exits.way_out(m)
             elif got.kind == "home" and _listed_on(
-                    m, tip, [j for j in jobs if j.get("conclusion") == "success"], moves, run):
+                    m, at, [j for j in jobs if j.get("conclusion") == "success"], moves, run):
                 # 別讓每次帶 `CI-Fix` 都過、沒人判定；群裡有更新的紅時那支舊的綠不算
                 if ran := _already_listed(m, moves, run, newest):
                     return (f"{file} 在 {tip[:12]} 上{got.why}；修復早就上了 main，只欠判定", [],

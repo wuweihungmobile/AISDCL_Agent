@@ -448,10 +448,16 @@ def _named_in(path: str, text: str) -> bool:
             and bool(re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", text)))
 
 
+def _document(path: str) -> bool:
+    """`.md`，或 `docs/` 下的事件帳（只記事的文件，每次合入後的入帳提交都會動到）。"""
+    return path.endswith(".md") or (path.startswith("docs/")
+                                    and path.endswith("_Event_Ledger.jsonl"))
+
+
 def relevant(files: Iterable[str], log: str) -> bool:
-    """這個提交夠不夠格說「修了這個紅」：動到 `.md` 以外的檔，或紅 log 點名的那份文件。"""
+    """這些改動跟這個紅有沒有關係：動到文件以外的檔，或紅 log 點名的那份文件。"""
     text = log.replace("\\", "/")
-    return any(not f.endswith(".md") or _named_in(f, text) for f in files)
+    return any(not _document(f) or _named_in(f, text) for f in files)
 
 
 def files_of(sha: str, run: Runner) -> list[str]:
