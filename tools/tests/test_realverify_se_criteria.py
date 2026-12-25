@@ -8,6 +8,7 @@ WHY（Rule 9）：E2E 假綠最常見的兩種來源是「量測失敗當成沒�
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import unittest
 from _temp_scope import tempfile
@@ -392,6 +393,52 @@ class StopRunnerIdentityTest(unittest.TestCase):
                                     info={"pid": 4321})
                 replay.kill_owner(runner)
                 self.assertEqual(kill.call_count, expected)
+    def test_finish_runner_kills_only_when_the_runner_outlives_the_wait(self) -> None:
+        for outcome, expected in ((None, []), (subprocess.TimeoutExpired("x", 0), [4321])):
+            with self.subTest(outcome=outcome), mock.patch.object(lib, "kill_pid") as kill:
+                proc = mock.Mock(**{"wait.side_effect": outcome})
+                runner = lib.Runner(proc, _FAKE, _FAKE / "no-ready", _FAKE / "no-out",
+                                    info={"pid": 4321})
+                lib.finish_runner(runner, timeout_s=0)
+                self.assertEqual([c.args[0] for c in kill.call_args_list], expected)
+                self.assertEqual(proc.kill.call_count, len(expected))
+
+
+class Se18DelayedKillTest(unittest.TestCase):
+    """RV-SE18 隔著三次 realverify 才結束 P1：pid 期間換了主人就不得下手。整支案例跑一遍，
+    行程、排程、真 `~/.autosdd` 全用假的。"""
+
+    def kills(self, *, reused: bool) -> list:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        table = {22: (True, "A")}
+
+        def realverify(*_a, **_k):
+            if reused:
+                table[22] = (True, "B")
+            return SimpleNamespace(returncode=0, stdout="ok\n", stderr="")
+
+        kill = mock.Mock()
+        info = {"pid": 11, "p1_pid": 22, "root": str(root / "x"), "run_id": "r"}
+        box = SimpleNamespace(home=root, env=dict)
+        ctx = _ctx()
+        ctx.check = lambda *_a: None  # 這裡只量「對誰下手」
+        fakes = {"new_box": mock.Mock(return_value=(box, None)), "kill_pid": kill,
+                 "spawn_runner": mock.Mock(), "wait_ready": mock.Mock(return_value=info),
+                 "_wait_dead": mock.Mock(return_value=True), "_realverify": realverify,
+                 "real_autosdd": lambda name: root / name, "rmtree": mock.Mock(),
+                 "ledger_rows": mock.Mock(return_value=[{}]), "sweep_clean": mock.Mock()}
+        with mock.patch.multiple(sweep, **fakes), mock.patch.object(lib, "kill_pid", kill), \
+                mock.patch.object(lib.sandbox_scope, "proc_probe",
+                                  side_effect=lambda pid: table[pid]):
+            sweep.rv_se18(ctx)
+        return [c.args[0] for c in kill.call_args_list]
+
+    def test_p1_is_ended_only_while_it_is_still_the_same_process(self) -> None:
+        self.assertEqual(self.kills(reused=False), [11, 22])
+        self.assertEqual(self.kills(reused=True), [11])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from _temp_scope import tempfile
@@ -20,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from _bounded_wait import communicate_bounded, wait_for_exit, wait_until
+from _bounded_wait import communicate_bounded, join_bounded, wait_for_exit, wait_until
 from _bounded_wait import survivors as still_alive
 
 _TOOLS = Path(__file__).resolve().parents[1]
@@ -702,7 +703,11 @@ class SandboxOwnedProcsTest(unittest.TestCase):
         self.addCleanup(root.stdout.close)
         self.addCleanup(self.tree.kill_tree, root)
         self.addCleanup(self.procs.end_members)
-        grandchild = int(root.stdout.readline())
+        lines: list[bytes] = []
+        reader = threading.Thread(target=lambda: lines.append(root.stdout.readline()), daemon=True)
+        reader.start()
+        join_bounded(reader, ceiling=60)  # 沒放行的子行程不會印：要紅，不要卡死
+        grandchild = int(lines[0])
         self.assertIn(grandchild, self.procs._member_ids())  # noqa: SLF001
 
     def test_member_can_still_break_away(self):
@@ -713,6 +718,76 @@ class SandboxOwnedProcsTest(unittest.TestCase):
         self.procs.extend([member])
         _out, err = communicate_bounded(member, b"")
         self.assertEqual(member.returncode, 0, err)
+
+@unittest.skipUnless(sys.platform == "win32", "暫停起／放行只在 Windows")
+class PopenIntoBranchTest(unittest.TestCase):
+    """`popen_into` 的失敗分支（獨立 QA s29 突變缺口）：任一條退化都會留下永遠暫停的行程，
+    或把好好的子行程弄死／弄丟旗標。角色全是本測試自己起的假行程。"""
+
+    def setUp(self):
+        from lib import proc_tree  # noqa: PLC0415
+
+        self.tree, self.started = proc_tree, []
+
+    def start(self, procs):
+        base = getattr(sys, "_base_executable", sys.executable)
+        return self.tree.popen_into(procs, [base, "-c", "print('ran')"], stdout=subprocess.PIPE,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def track(self, proc):
+        self.started.append(proc)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(wait_for_exit, proc)
+        self.addCleanup(proc.kill)
+
+    def test_a_failing_append_still_resumes_the_child(self):
+        case = self
+
+        class Refusing(list):
+            def append(self, proc):
+                case.track(proc)
+                raise RuntimeError("登記失敗")
+
+        with self.assertRaises(RuntimeError):
+            self.start(Refusing())
+        proc = self.started[0]
+        self.assertEqual(wait_for_exit(proc, stall=20), 0)
+        self.assertEqual(proc.stdout.read().strip(), b"ran")
+
+    def test_a_failed_job_assignment_leaves_the_child_running(self):
+        k32 = self.tree._kernel32()  # noqa: SLF001
+        k32.AssignProcessToJobObject = lambda *_a: 0
+        procs = self.tree.SandboxProcs()
+        self.addCleanup(procs.close)
+        with mock.patch.object(self.tree, "_kernel32", return_value=k32):
+            proc = self.start(procs)
+        self.track(proc)
+        self.assertEqual(wait_for_exit(proc, stall=20), 0)
+        self.assertEqual(proc.stdout.read().strip(), b"ran")
+
+    def test_a_failed_resume_ends_the_child_and_reports_it(self):
+        real = self.tree.ctypes.WinDLL
+        for status in (1, -1073741790):  # NTSTATUS：錯誤碼是負值
+            with self.subTest(status=status):
+                ntdll = mock.Mock()
+                ntdll.NtResumeProcess.return_value = status
+                procs: list = []
+                with mock.patch.object(self.tree.ctypes, "WinDLL", side_effect=lambda name, **kw:
+                                       ntdll if name == "ntdll" else real(name, **kw)):
+                    try:
+                        with self.assertRaisesRegex(OSError, "放行失敗"):
+                            self.start(procs)
+                    finally:
+                        self.track(procs[0])
+                self.assertNotEqual(wait_for_exit(procs[0], stall=20), 0)
+
+    def test_the_caller_creation_flags_are_kept(self):
+        for given, expected in ((None, 0x4), (0x08000000, 0x08000004)):
+            kw = {} if given is None else {"creationflags": given}
+            with self.subTest(given=given), mock.patch.object(self.tree.subprocess, "Popen") as popen:
+                self.tree.popen_into([], ["x"], **kw)
+                self.assertEqual(popen.call_args.kwargs["creationflags"], expected)
+
 
 class SandboxSpawnSiteLockTest(unittest.TestCase):
     """案例起行程一律走 `popen_into`：先起後 `procs.append` 會漏掉指派前就起好的子孫。"""
