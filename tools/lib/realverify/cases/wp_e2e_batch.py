@@ -17,6 +17,7 @@ from ..sandbox import REPO, projects_dir, real_autosdd
 from . import CaseContext, case
 from .prd_px_lib import ev
 from .sessionctl_park import PY, run
+from .wp_lib import real_census
 from .wp_oir import CLI, LEDGER_REL, oi, seed_docs
 
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -54,7 +55,8 @@ def rv_wp01(ctx: CaseContext) -> None:
 
 # ───────────────────────── E2E-WP-26／27：真機量測類 ─────────────────────────
 def _wb2(ctx, sb, sid: str) -> tuple[int, int, str]:
-    r = run([PY, str(REPO / "tools" / "probe" / "waste_census.py"), "--wake-metrics", "--sid", sid], cwd=REPO, env=sb.env(), timeout=300)
+    argv, env = real_census(["--wake-metrics", "--sid", sid])
+    r = run(argv, cwd=REPO, env=env, timeout=300)
     out = r.stdout
     ctx.check(r.returncode == 0, f"--wake-metrics rc={r.returncode} {r.stderr[-200:]}")
     m = re.search(r"M-WB2[^\n]*?：(\d+) 件（子代理完成通知 (\d+) 則）", out)

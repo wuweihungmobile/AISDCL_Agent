@@ -195,5 +195,44 @@ class WatchHardLineCaseTest(_Base):
             watch.rv_w7(_Ctx(_Sandbox(self.root, low)))
 
 
+class RealHistoryCensusCarrierTest(_Base):
+    """受測模組：`tools/lib/realverify/cases/wp_ob5.py`、`wp_ob4.py` 與共用的 `wp_lib.real_census`。
+
+    WHY（OI-20261120-008）：量真機歷史的案例若帶沙盒環境，讀到的是沙盒空痕跡夾。
+    """
+
+    _OUT = ("M-R1 x p90=1.0\nM-R4 park_stop_block 0 件；無憑證停點 0 個\n"
+            "M-K2 x：0 次／\n")
+
+    def _calls(self, module, fn) -> list:
+        seen = []
+
+        def fake_run(argv, *, cwd, env, timeout):
+            seen.append((argv, env))
+            return _proc(0, self._OUT)
+
+        ctx = _Ctx(_Sandbox(self.root))
+        with mock.patch.object(module, "run", fake_run):
+            fn(ctx)
+        return seen
+
+    def test_history_measurements_do_not_read_the_sandbox_residences(self):
+        from lib.realverify.cases import wp_ob4, wp_ob5  # noqa: PLC0415
+
+        for module, fn in ((wp_ob5, wp_ob5.rv_ob5), (wp_ob4, wp_ob4.rv_ob4)):
+            argv, env = self._calls(module, fn)[0]
+            self.assertEqual(env.get("AUTOSDD_TRACE_DIR"), os.environ.get("AUTOSDD_TRACE_DIR"),
+                             module.__name__)
+            self.assertIn("--base", argv, module.__name__)
+
+    def test_no_case_hands_a_sandbox_env_to_waste_census(self):
+        cases = _TOOLS / "lib" / "realverify" / "cases"
+        bad = [f"{p.name}:{n}" for p in sorted(cases.glob("*.py"))
+               for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+               if ("waste_census" in line or "census)," in line)
+               and ("env=sb.env(" in line or "env=_env(sb" in line)]
+        self.assertEqual(bad, [])
+
+
 if __name__ == "__main__":
     unittest.main()

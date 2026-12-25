@@ -9,11 +9,25 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 import time
 from pathlib import Path
 
-from ..sandbox import Sandbox
+from ..sandbox import REPO, Sandbox, main_checkout_root, projects_dir, slug_of
 from ..transcript import Transcript
+
+
+def real_census(args: list[str]) -> tuple[list[str], dict]:
+    """量「真機歷史」的 `waste_census` 呼叫：回 `(argv, env)`（唯讀；不帶 `--out`）。
+
+    WHY（OI-20261120-008）：`sb.env()` 把痕跡居所改到沙盒空夾，量到的是空資料，RV-OB5 因此
+    「輸出缺 M-R4／M-R1」。量歷史一律用真環境；`--base` 指主 checkout 的逐字稿目錄
+    （在 git worktree 裡跑時，census 自己推的 slug 目錄不存在）。"""
+    base = projects_dir() / slug_of(main_checkout_root())
+    argv = [sys.executable, str(REPO / "tools" / "probe" / "waste_census.py"), *args,
+            "--base", str(base)]
+    return argv, {**os.environ, "PYTHONUTF8": "1"}
 
 
 def tool_uses(tr: Transcript) -> list[tuple[int, str, dict]]:

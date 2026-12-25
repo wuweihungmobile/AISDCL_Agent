@@ -16,7 +16,8 @@ from ..driver import EnvMissing
 from ..sandbox import REPO
 from . import CaseContext, case
 from .prd_px_lib import ev
-from .sessionctl_park import PY, run
+from .sessionctl_park import run
+from .wp_lib import real_census
 
 KIND = "observe"
 # 延後性質（OI-20261209-011）：只讀本機逐字稿跑 waste_census（唯讀、零 token）；互動活動是它的資料而非干擾。
@@ -30,8 +31,8 @@ BASELINE_P90_MIN = 294.4
 def rv_ob5(ctx: CaseContext) -> None:
     if datetime.now().astimezone().date().isoformat() < DUE:
         raise EnvMissing(f"observe 未到期（due={DUE}）：不縮短參數代跑，由 OIR observe 驅動器到期觸發")
-    sb = ctx.sandbox(probe_hooks=False)
-    r = run([PY, str(REPO / "tools" / "probe" / "waste_census.py"), "--since-days", "14", "--resume-metrics"], cwd=sb.root, env=sb.env(), timeout=300)
+    argv, env = real_census(["--since-days", "14", "--resume-metrics"])
+    r = run(argv, cwd=REPO, env=env, timeout=300)
     ctx.check(r.returncode == 0, f"waste_census rc={r.returncode} {r.stderr[-300:]}")
     m4 = re.search(r"M-R4[^\n]*?無憑證停點 (\d+) 個", r.stdout)
     m1 = re.search(r"M-R1[^\n]*?p90=([0-9.]+)", r.stdout)

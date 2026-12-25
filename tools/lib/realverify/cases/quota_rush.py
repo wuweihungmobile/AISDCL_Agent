@@ -13,6 +13,7 @@ import time
 from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
 from .sessionctl_park import PY, axis, run, write_quota
+from .wp_lib import real_census
 
 PLANNER = str(REPO / "tools" / "session_resume_planner.py")
 CTL = str(REPO / "tools" / "sessionctl.py")
@@ -86,12 +87,13 @@ def rv_r2(ctx: CaseContext) -> None:
     ctx.check(not (sb.root / "traces" / "quota_rush.json").exists(), "無人 rush 不該寫出戳記檔")
     # V-P6（R217 A7 已落地，反轉）：`--pace-metrics`（M-P1／P3／P4／P7／M-C1）與
     # `--replay-pace-floor`（AC-7 回放）對本機真逐字稿真跑，rc 0 且欄位齊。
-    census = REPO / "tools" / "probe" / "waste_census.py"
-    r = run([PY, str(census), "--since-days", "14", "--pace-metrics"], cwd=sb.root, env=_env(sb), timeout=240)  # noqa: E501
+    argv, env = real_census(["--since-days", "14", "--pace-metrics"])
+    r = run(argv, cwd=REPO, env=env, timeout=240)
     ctx.check(r.returncode == 0, f"--pace-metrics rc={r.returncode} {r.stderr[-300:]}")
     for key in ("M-P1", "M-P3", "M-P4", "M-P7", "M-C1"):
         ctx.check(key in r.stdout, f"--pace-metrics 輸出缺 {key}：\n{r.stdout[:500]}")
-    rp = run([PY, str(census), "--since-days", "14", "--replay-pace-floor"], cwd=sb.root, env=_env(sb), timeout=240)  # noqa: E501
+    argv, env = real_census(["--since-days", "14", "--replay-pace-floor"])
+    rp = run(argv, cwd=REPO, env=env, timeout=240)
     ctx.check(rp.returncode == 0 and "配速床回放 AC-7" in rp.stdout and "會開床的列數" in rp.stdout,
               f"--replay-pace-floor rc={rp.returncode}\n{rp.stdout[:400]}{rp.stderr[-300:]}")
     ctx.evidence("RV-R2 burst 25→20 出聲；無人 rush rc 2；V-P6 --pace-metrics／--replay-pace-floor 真跑 rc 0 欄位齊")  # noqa: E501

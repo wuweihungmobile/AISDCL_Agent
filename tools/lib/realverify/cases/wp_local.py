@@ -18,6 +18,7 @@ from ..sandbox import REPO, kill_tree
 from . import CaseContext, case
 from .prd_px_lib import ev
 from .sessionctl_park import PY, run
+from .wp_lib import real_census
 
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -182,8 +183,8 @@ def rv_sc3(ctx: CaseContext) -> None:
     """對本機真逐字稿真跑 `waste_census --switch-metrics`：輸出「機制自身痕跡」的事件名集合＝sessionctl 程式常數
     （keepwarm／longwait 兩家各自的常數）集合，且不含 `hold_set`（軟線／hold 依掌舵者裁決不實作）。"""
     sb = ctx.sandbox(probe_hooks=False)
-    r = run([PY, str(REPO / "tools" / "probe" / "waste_census.py"), "--since-days", "14", "--switch-metrics"],
-            cwd=sb.root, env=sb.env(), timeout=240)
+    argv, env = real_census(["--since-days", "14", "--switch-metrics"])
+    r = run(argv, cwd=REPO, env=env, timeout=240)
     ctx.check(r.returncode == 0, f"rc={r.returncode} {r.stderr[-300:]}")
     m = re.search(r"機制自身痕跡：(\{.*?\})", r.stdout)
     ctx.check(bool(m), f"輸出缺「機制自身痕跡」：\n{r.stdout[-500:]}")
