@@ -212,6 +212,28 @@ class TestLinesThatOnlyLookLikeResults(unittest.TestCase):
         self.assertEqual(named_results(said), {"a.py::t_x": {"ERROR"}})
 
 
+    def test_two_versions_in_one_job_do_not_vouch_for_each_other(self):
+        """S19 P2-1：SDD 兩版在同一支 job 先後跑、測試同名。LATEST 標略過，凍結版的通過不算數。"""
+        one = "tools/x/test_a.py::test_x"
+        red_log = f"[test-scope] V1/\nPASSED {one}\n[test-scope] V2/\nFAILED {one} - boom"
+        self.assertEqual(extract_failed_tests(red_log, job_log=True), [f"V2/{one}"])
+        said = named_results(red_log.replace("FAILED", "SKIPPED").splitlines())
+        self.assertEqual(said, {f"V1/{one}": {"PASSED"}, f"V2/{one}": {"SKIPPED"}})
+        after = f"[test-scope] V2/\n##[group]Run x\nPASSED {one}"
+        self.assertEqual(list(named_results(after.splitlines())), [one], "下一個步驟就歸零")
+        script = (_HERE.parents[1] / "AISDLC_SDD/scripts/ci-gate.sh").read_text(encoding="utf-8")
+        before, _rest = script.split('"$PY" -m pytest tools/fsm_runtime/tests/', 1)
+        self.assertIn('echo "[test-scope] ${VER}/"', before[-300:])
+
+    def test_pytest_text_quoted_by_a_failing_root_test_is_not_a_test(self):
+        text = ("##[group]Run python run_root\n===== FAIL: test_x.T.test_one =====\n"
+                "FAILED test_case.py::test_no - assert False\n"
+                "##[group]Run python -m pytest\nFAILED tests/test_b.py::test_z - boom")
+        self.assertEqual(extract_failed_tests(text, job_log=True),
+                         ["test_x.T.test_one", "tests/test_b.py::test_z"])
+        self.assertEqual(len(extract_failed_tests(text)), 3, "本機合在一起的輸出照舊全收")
+
+
 class TestTheRootRunnerListsWhatPassed(unittest.TestCase):
     """根層跑測工具：只有真的通過的才列名（真子行程那條路在跑測工具自己的測試檔）。"""
 

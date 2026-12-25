@@ -21,6 +21,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 from . import board as board_mod
@@ -94,6 +95,7 @@ class Verdict:
     fixing: tuple[int, ...] = ()
     reason: str = ""
     notes: tuple[str, ...] = field(default=())
+    deleted: int = 0
 
     def line(self) -> str:
         """各關共用的末行（key=value，以 key 取值）。"""
@@ -101,6 +103,8 @@ class Verdict:
         out = (f"CI_RED_GATE={_WORD[self.rc]} at={self.at} nongreen={self.nongreen} "
                f"excused={len(self.excused)} blocked={len(self.blocked)} grace={self.grace} "
                f"missing={gaps or 'none'}")
+        if self.deleted:
+            out += f" deleted={self.deleted}"
         if self.fixing:
             out += f" fixing={','.join(f'#{n}' for n in self.fixing)}"
         return out + (f" reason={'_'.join(self.reason.split())}" if self.reason else "")
@@ -246,7 +250,9 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
             if item is None or outside(fact):  # 看板還沒列到的外部 PR 也認得
                 item = replace(item or takeover.seed(fact, "", False), run=fact)
             behind = item.run.attempt != fact.attempt
-            if behind and fact.status != "completed":  # 剛補發重跑，看板還沒跟上
+            if fact.status != "completed":  # GitHub 說正在跑＝有人在管，不看板上那個舊期限
+                item = replace(item, action="", due=now)
+            elif behind:  # 剛又跑完一次，看板還沒跟上（最多容忍 `BOARD_LAG`，見下）
                 item = replace(item, action="", due=fact.updated_at)
             if item.evidence.repeated and item.evidence.category in NO_CODE:  # 舊程式記的
                 item = decide.decide(item.run, item.evidence, policy, item, now)
@@ -257,6 +263,8 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
                 excused.append((fact.id, got.value))
                 if outside(fact):
                     notes.append(_outside_note(fact, now))
+                elif got is Excuse.CAPACITY_RETRY and now - item.first_seen > QUEUE_LIMIT:
+                    notes.append(_no_machine_note(fact, item, now))
                 continue
             deadline = takeover.deadline(item, board, now)
             issue, way = item.evidence.issue, exits.TICK if behind else exits.way_out(item)
@@ -267,10 +275,23 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
     if not board.guarded_at and any(takeover.unproven_fix(i, now) for i in board.items):
         notes.append("看板還是舊程式寫的：它標「已修好」的項沒有證明，守衛推上 main 後由守護重新"
                      "取證")
+    gone = [r for r in board.resolved if r.get("how") == "deleted" and r.get("created_at")
+            and (parse_ts(r["created_at"]) or floor) > floor]
+    if gone:  # 刪掉不是轉綠：不擋（刪除要掌舵者開政策），但每次都說
+        notes.append(f"📣 近 30 天有 {len(gone)} 筆非綠的執行紀錄被刪掉，不是轉綠："
+                     + "、".join(str(r["id"]) for r in gone[:10]))
     used = tuple(sorted({b.issue for b in blocked if b.issue and b.issue in fixing}))
     return Verdict(BLOCKED if blocked and not used else PASS, at, nongreen=len(window), grace=grace,
                    old=len(seen) - len(window), excused=tuple(excused),
-                   blocked=tuple(blocked), fixing=used, notes=tuple(notes))
+                   blocked=tuple(blocked), fixing=used, notes=tuple(notes), deleted=len(gone))
+
+
+def _no_machine_note(fact: RunFact, item: Item, now: datetime) -> str:
+    """排不到機器沒有總時限（GitHub 缺貨時擋下推送也變不出機器），所以等超過一天就每次點名：可能是機
+    型寫錯，不能安靜地等到滿 30 天。"""
+    hours = (now - item.first_seen).total_seconds() / 3600
+    return (f"📣 run {fact.id}（{fact.workflow}）排不到機器已 {hours:.0f} 小時、重跑過 "
+            f"{max(0, fact.attempt - 1)} 次；不擋，但要查 `runs-on` 的機型是不是還在 {fact.url}")
 
 
 def _outside_note(fact: RunFact, now: datetime) -> str:
@@ -376,7 +397,7 @@ def tip_problem(members: list[Item], tip: str, run: Runner,
                 names = "、".join(ev.failed_jobs) or "整支 workflow"
                 return f"{file} 在 {tip[:12]} 上還沒有綠的：{names}"
             want = proof.Want(m.run.sha, frozenset(ev.failed_jobs), ev.failed_tests,
-                              ev.failed_steps)
+                              ev.failed_steps, partial(jobs_of, m.run.id, m.run.attempt, run))
             got = proof.run_proof(want, jobs, tip, run=run, moves=moves)
             if got.word not in ("", proof.PROVEN):
                 return f"{file} 在 {tip[:12]} 上{got.why}"

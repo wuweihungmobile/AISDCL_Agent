@@ -208,5 +208,14 @@ class QaEveryRedHasAWayOutTest(unittest.TestCase):
                          "rerun_failed")
 
 
+class RepeatedCauseTest(unittest.TestCase):
+    def test_only_causes_without_code_stop_counting_as_a_repeat(self):
+        """沒機器的幾支廢棄提交不是缺陷；外部服務錯誤在好幾支提交上都中，仍要有人看。"""
+        for category, want in (("external", State.FIXING), ("cloud-capacity", State.ARCHIVED)):
+            got = judge(replace(fact(), branch="ci-preflight/1"),
+                        ev(category, repeated=True, issue=9))
+            self.assertIs(got.state, want, category)
+
+
 if __name__ == "__main__":
     unittest.main()

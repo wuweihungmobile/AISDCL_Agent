@@ -740,7 +740,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 
 | 理由（`model.Excuse`，封閉、由證據推得、不收文字） | 必備證據 | 算結束？ |
 |---|---|---|
-| `capacity_retry` | 看板取證為領不到機器（annotation 或 15 分窗；annotation 寫「canceled by @」的不算）＋重跑到點後未逾 1 小時；排在同 workflow 別支後面的（`yield`）放寬到 24 小時（`gate.QUEUE_LIMIT`），再久沒輪到就擋，出路＝自己發一次 `gh run rerun` | 否，綠才算 |
+| `capacity_retry` | 看板取證為領不到機器（annotation 或 15 分窗；annotation 寫「canceled by @」的不算）＋重跑到點後未逾 1 小時；排在同 workflow 別支後面的（`yield`）放寬到 24 小時（`gate.QUEUE_LIMIT`），再久沒輪到就擋，出路＝自己發一次 `gh run rerun`。GitHub 說正在跑就算有人在管，不看看板上的舊期限；剛跑完而看板還沒跟上的 30 分鐘內同。有人一直重跑卻一直沒機器的**沒有總時限**，等超過 24 小時起每次點名、寫已等幾小時（WHY 不擋：GitHub 缺貨時擋下推送也變不出機器，而且沒有出路） | 否，綠才算 |
 | `external_retry` | 抽不到失敗測試名、且每個報錯的步驟都是下載或裝相依（或字樣出自下載工具自己的輸出）；已在跑測試的步驟一律不算（`classify.external_log`）；log 尾段有錯誤原文、至多重跑 3 次、同上期限 | 否，綠才算 |
 | `fixed` | 修復證明：main 後代提交、同 job 綠，**且**原測試在那支綠 run 真的跑過並通過；抽不到測試名的紅另見下。證明已齊而守護還要照例重跑一次的也算，不必等那臺機器 | 是 |
 | `rooted` | 修復提交＋判定時刻＋涵蓋該紅＋測試證據 | 是 |
@@ -750,7 +750,9 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 | `legacy` | 建立早於看板首次上線時刻（`Board.started_at`）的舊守護取消／略過、刻意探針 | 是 |
 
 - 不在表內＝沒有理由。寬限 2 小時（看板第一次看到起算；沒入板的自該次執行結束起算），首次匯入的歷史項 72 小時、逐筆算不整批豁免；過後不論狀態與負責者（已立單、修失敗、等核准）一律擋。建立滿 30 天的只計數。**刪看板洗不掉期限**：上線時刻取固定 Issue 的建立時刻，重建後逐筆起點取它與 run 建立時刻較晚者。看板時間比本機還新（超過時鐘容差）＝判不出。
-- **原測試真的跑過**（`proof.py`，看板、`rooted`、候選提交三處共用）：只認綠 run **逐支列名且通過**，沒有任何推論（模組 rc 0、skip 清單沒它都不算）。同組分片（去掉 job 名尾的片號；GitHub 截成同名的也算）要整組綠，根層 unittest 再往同一支 run 的其他 job 找；略過、預期失敗、意外通過、任一 subTest 失敗或略過都不列為通過；改名沒宣告、讀不到、看不出來＝不收：那筆照擋，看板記下缺什麼（`Evidence.fix_gap`），擋下的訊息帶照做就通的指令（`exits.py`）。出路：`--proof '<SHA> run=<列得出它的 main 綠 run>'`、`test=<修復提交裡改到的替代測試>`、`job=<舊> => <新>`、`step=<步驟>[ => <新>]`（紅 log 抽不到測試名時指明看板記下的失敗步驟）；`CI-Fix: #N 舊名 => 新名`（改了幾支就寫幾行，`--proof` 的 `job=`、`step=` 同；舊名還在的那一條不算數、照原名要求，不連累其他宣告；搬到別支 workflow 寫 `舊名 => 檔名.yml:新名`，上 main 後看那支檔在同提交或之後的 main 綠，還沒綠就等，綠了自動結案）。一個 job 都沒起來（workflow 啟動失敗）＝同一支 workflow 整支跑綠才算。
+- **原測試真的跑過**（`proof.py`，看板、`rooted`、候選提交三處共用）：只認綠 run **逐支列名且通過**，沒有任何推論（模組 rc 0、skip 清單沒它都不算）。同組分片（去掉 job 名尾的片號；GitHub 截成同名的也算）要整組綠，根層 unittest 再往同一支 run 的其他 job 找；略過、預期失敗、意外通過、任一 subTest 失敗或略過都不列為通過；**整個單位起不來的紅名**（pytest 收集錯誤只寫檔名、Gradle `initializationError`、根層模組載入失敗與分片當掉）綠 run 永遠列不出來，改看那個檔、類別、模組有測試通過而且沒有一支失敗；改名沒宣告、讀不到、看不出來＝不收：那筆照擋，看板記下缺什麼（`Evidence.fix_gap`），擋下的訊息帶照做就通的指令（`exits.py`）。出路：`--proof '<SHA> run=<列得出它的 main 綠 run>'`、`test=<修復提交裡改到的替代測試>`、`job=<舊> => <新>`、`step=<步驟>[ => <新>]`（紅 log 抽不到測試名時指明看板記下的失敗步驟）；`CI-Fix: #N 舊名 => 新名`（改了幾支就寫幾行，`--proof` 的 `job=`、`step=` 同；舊名還在、或新名在紅的那次就已經有了（拿本來就綠的 job 頂替）的那一條不算數、照原名要求，不連累其他宣告；搬到別支 workflow 寫 `舊名 => 檔名.yml:新名`，上 main 後看那支檔在同提交或之後的 main 綠，還沒綠就等，綠了自動結案）。一個 job 都沒起來（workflow 啟動失敗）＝同一支 workflow 整支跑綠才算。
+- **不是測試名的不收**（`failure_patterns`；鎖＝`test_ciwait_exits.TestEveryRedNameHasAWayOut`：每一種失敗寫法修好後都走得掉）：`ERROR gw2 - …`、程式自己印的 `ERROR …`、根層失敗訊息夾帶的 pytest 原文。收了就永遠證明不了，那筆紅滿 2 小時後會鎖住所有推送直到滿 30 天（獨立 QA s19 P1-1）。同一支 job 先後跑兩個版本而測試同名時（SDD v0.01 與 LATEST），`ci-gate.sh` 先印 `[test-scope] <目錄>/`，名字冠上它，一版的通過才不會替另一版作證；下一個步驟自動歸零。
+- **別支 run 不能替略過作證**：`rooted` 用 `run=` 指別支綠 run 時，原本跑它的 job 自己說那支測試被略過就拒收（只在 macOS 壞、就在 macOS 標略過）。
 - **跑測工具要列得出名字**（否則紅永遠結不了案）：GitHub 上每個 pytest 指令要列得出失敗名與通過名——帶 `-v`，或 `-r` 含 `f`、`E`、`p`（慣用 `-rsfExXp`；只給 `-rs` 會蓋掉預設的 `fE`，紅了不印是哪一支）。`ci-gate.sh`（`PYTEST_P`）、`local_ci_gate.py` 與 `integration_gate_core.py`（`ci_report_args()`）的 `p` 只在 GitHub 上加。例外只有四條 mutmut `--runner` 指令（輸出由 mutmut 吃掉）。根層跑測工具在 CI 上逐支印 `PASSED`，Gradle 由 `build.gradle.kts` 的 `testLogging` 印出；pytest 的 `SUBFAILED`／`SUBSKIPPED` 行由 `failure_patterns` 認（外層同時印 `PASSED`，不認就會誤收）。鎖＝`test_ci_gate_xdist_allowlist.PytestResultNamesCensusTest`。vitest、Playwright 抽不到測試名，走下一條。
 - **抽不到測試名的紅（建置失敗、逾時；`proof.related`）**：同 job 綠還不夠，紅到綠之間要有相關提交，任一成立即可：①有提交宣告 `CI-Fix: #<這一群>` 且不只改 `.md`（空提交不算，`rooted` 指的修復提交同）；②動到紅 log 提到的檔（完整路徑，或夠獨特的檔名；`README.md`、`__init__.py` 之類不算）；③動到該 workflow 自己的檔。兩者皆無＝不相干的提交剛好綠，不算修好。沒機器、取消、外部服務、略過沒有程式可修，同 job 綠即可。滿 30 天的舊紅守衛不採計，看不出來的照收但註明 `unproven`。
 - **`legacy` 的界線不寫死日期**：`Policy.excuse_cutoff` 預設 None＝取 `Board.started_at`，即看板第一次成功上線那一趟的時刻，由守護自己寫、之後不變。上線延後不必改程式。看板分支不見而重建時取固定 Issue 的建立時刻，不會把界線往後推；取不到就留空＝一筆都不算舊帳。
@@ -762,7 +764,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 - **每一種擋下都附照貼就通的出路**（`exits.py`；鎖＝`test_ciwait_exits.py`：先真的擋住，再把印出來的指令原樣執行，然後真的放行）：改名的逐支印；一再復發的群寫明 main 綠不會自動解除；剛補發重跑而看板落後時照算在重跑，印「等守護下一趟，或在本機跑 `--board-tick`」；自家分支等核准印核准或收掉 PR；刻意造的紅印 `gh run delete`，由掌舵者執行。
 - **修正卡在本機**（`localfacts.py`；只列名、不改判決）：main 有滿 2 小時沒推的提交、帶 `CI-Fix` 的分支合不進去、派修排程不在。
 - **藏在綠裡的紅**：job 層 `continue-on-error` 的 workflow 記在 `model.HIDDEN_WORKFLOWS`，守護逐支查 job，紅的以結論 `job_failure` 入板、整支重跑；還有沒查過的 ⇒ 判不出。步驟層 `continue-on-error` 與 `|| true` 連 job 結論都蓋掉，只准出現在 `test_ci_hidden_red_lock.py` 的具名清單。
-- **已知的洞**：`git push --no-verify`、`AUTOCLAUDE_SKIP_HOOKS=1`、網頁上直接改 main 都不經本機守衛，要靠 GitHub 端規則；有看板分支寫入權的人仍能偽造判定紀錄；紅放到滿 30 天就只計數不擋（GitHub 已不准重跑）；`CI-Fix` 宣告加上任一非 `.md` 檔即算「相關」（空提交與只改 `.md` 不收），內容對不對要靠審查；單行程或 `-q` 的 pytest 對 subTest **略過**只有分群行、沒有名字（只有 xdist `-v` 印具名行），外層仍列為通過（失敗的 subTest 有具名行，不受影響）。
+- **已知的洞**：`git push --no-verify`、`AUTOCLAUDE_SKIP_HOOKS=1`、網頁上直接改 main 都不經本機守衛，要靠 GitHub 端規則；有看板分支寫入權的人仍能偽造判定紀錄；紅放到滿 30 天就只計數不擋（GitHub 已不准重跑）；`gh run delete` 刪掉的紅不擋，但末行帶 `deleted=<近 30 天筆數>`、每次列出編號；`CI-Fix` 宣告加上任一非 `.md` 檔即算「相關」（空提交與只改 `.md` 不收），內容對不對要靠審查；單行程或 `-q` 的 pytest 對 subTest **略過**只有分群行、沒有名字（只有 xdist `-v` 印具名行），外層仍列為通過（失敗的 subTest 有具名行，不受影響）。
 
 ## 22. 推送前偵測：本機檢查集由 workflow 檔機械推導（只增不改；2026-12-10 Architect＋SA 第 1 棒；OI-20261210-019；REQ-AP-CI-10～14）
 

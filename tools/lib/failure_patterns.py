@@ -45,14 +45,40 @@ _GRADLE_DONE = re.compile(r"^([A-Za-z_][\w.$]*) > (.+?)(?:\(\))? (PASSED|SKIPPED
 #: 根層跑測工具的 skip 清單：`- [已標籤 [ENV-DISABLED]] <名>`、`- [未標籤] setUpClass (<類別>)`。
 _CENSUS = re.compile(r"^- \[(?:已標籤 \[.*?\]|未標籤)\] (?:\w+ \()?([\w.]+)\)?$")
 _COLOR = re.compile(r"\x1b\[[0-9;]*m")
+#: 測試範圍標記。同一支 job 先後跑兩個版本、節點名完全一樣時（`ci-gate.sh` 的 SDD v0.01 與
+#: LATEST），跑測腳本先印 `[test-scope] <目錄>/`，之後的 pytest 名都冠上它，否則一版的通過會替另一
+#: 版作證。
+_SCOPE = re.compile(r"^\[test-scope\]\s*(\S*)$")
+#: job log 裡每個步驟的開頭；範圍標記到此歸零。
+_STEP = re.compile(r"^##\[group\]Run ")
+
+
+def _steps(lines: list[str]) -> list[list[tuple[str, str]]]:
+    """去色後照步驟切開，每行附上當時的範圍：`[[(範圍, 行), …], …]`。沒有步驟標記就是一整段。"""
+    out: list[list[tuple[str, str]]] = [[]]
+    scope = ""
+    for raw in lines:
+        line = _COLOR.sub("", raw).strip()
+        if _STEP.match(line):
+            out.append([])
+            scope = ""
+        if hit := _SCOPE.match(line):
+            scope = hit.group(1)
+            continue
+        out[-1].append((scope, line))
+    return out
+
+
+def _is_pytest(name: str) -> bool:
+    """pytest 的節點名，或收集錯誤只寫的檔名。`ERROR gw2 - …`、`ERROR in ./src…` 都不是。"""
+    return "::" in name or name.endswith(".py")
 
 
 def named_results(lines: list[str]) -> dict[str, set[str]]:
     """log 裡逐支列名的測試 → 出現過的結果（`PASSED`、`SKIPPED`、`XFAIL`、`FAILED`…）。名字寫法與
     `extract_failed_tests` 相同；沒有列名的不在裡面，由呼叫端當成看不出來。"""
     out: dict[str, set[str]] = {}
-    for raw in lines:
-        line = _COLOR.sub("", raw).strip()
+    for scope, line in (row for step in _steps(lines) for row in step):
         if hit := PYTEST_SUBTEST.match(line):
             word, name = hit.groups()
         elif hit := _WORD_FIRST.match(line):
@@ -69,22 +95,35 @@ def named_results(lines: list[str]) -> dict[str, set[str]]:
             name, word = hit.group(1), "SKIPPED"
         else:
             continue
-        out.setdefault(name, set()).add(word)
+        out.setdefault(scope + name if _is_pytest(name) else name, set()).add(word)
     return out
 
 
-def extract_failed_tests(text: str) -> list[str]:
+def _red_name(line: str) -> str:
+    """這一行說哪一支紅了；不是失敗行、或結果字樣後面不是測試名，回空字串。"""
+    if hit := UNITTEST_HEADER.match(line):
+        return hit.group(1)
+    if hit := PYTEST_SUMMARY.match(line):
+        return hit.group(1) if _is_pytest(hit.group(1)) else ""
+    if hit := GRADLE_FAILED.match(line):
+        return f"{hit.group(1)}.{hit.group(2)}"
+    hit = PYTEST_SUBTEST.match(line)
+    return hit.group(2) if hit and hit.group(1) == "FAILED" else ""
+
+
+def extract_failed_tests(text: str, *, job_log: bool = False) -> list[str]:
     """從 unittest 失敗明細（`===== FAIL: <id> =====`）、pytest 摘要（`FAILED <nodeid>`）與
-    Gradle（`<Class> > <method>() FAILED` ⇒ `<Class>.<method>`）取名。"""
+    Gradle（`<Class> > <method>() FAILED` ⇒ `<Class>.<method>`）取名。`job_log`＝這是 GitHub 一支
+    job 的 log：根層跑測工具的步驟只收它自己的明細——失敗訊息常夾帶測試裡另起的 pytest 原文，收進來的
+    名字沒有一支綠 run 列得出，那筆紅就永遠結不了案。"""
     names: list[str] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        hit = UNITTEST_HEADER.match(line) or PYTEST_SUMMARY.match(line)
-        name = hit.group(1) if hit else ""
-        if not hit and (g := GRADLE_FAILED.match(line)):
-            name = f"{g.group(1)}.{g.group(2)}"
-        elif not hit and (s := PYTEST_SUBTEST.match(line)) and s.group(1) == "FAILED":
-            name = s.group(2)
-        if name and name not in names:
-            names.append(name)
+    for step in _steps(text.splitlines()):
+        root = job_log and any(UNITTEST_HEADER.match(line) for _scope, line in step)
+        for scope, line in step:
+            name = _red_name(line)
+            if not name or (root and not UNITTEST_HEADER.match(line)):
+                continue
+            name = scope + name if _is_pytest(name) else name
+            if name not in names:
+                names.append(name)
     return names

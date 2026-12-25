@@ -17,8 +17,8 @@ from __future__ import annotations
 import ast
 import base64
 import re
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 
 from lib.failure_patterns import named_results
 
@@ -35,8 +35,10 @@ MAX_LOGS, MAX_SOURCES = 12, 3
 _FINE = frozenset({"success", "skipped", "neutral"})
 #: 跨 runner 分片在 job 名後面的片號；測試會換片，比對時看整組。
 _SHARD = re.compile(r" \(\d+\)$")
-#: 佔位名：模組載入失敗、整片當掉。綠 run 不會有它，改看那個單位裡有沒有測試通過。
+#: 佔位名：模組載入失敗、整片當掉（根層跑測工具）。
 _PLACEHOLDER = re.compile(r"^(?:shard_crash::|(?:\w+\.)*_FailedTest\.)([\w.]+)$")
+#: Gradle：類別的前置（`@BeforeAll`、容器）起不來時，只印這個假方法名。
+_GRADLE_BROKEN = ".initializationError"
 #: 修紅的提交在訊息裡獨立一行的宣告。紅的 job（或步驟）改了名時接在同一行：
 #: `CI-Fix: #7 舊名 => 新名`；搬到別支 workflow 寫 `舊名 => 檔名.yml:新名`。
 FIX_TRAILER = re.compile(
@@ -58,11 +60,12 @@ class Proof:
 @dataclass(frozen=True)
 class Want:
     """一筆（或一群同 workflow 的）紅要證明什麼。`jobs` 空＝一支 job 都沒起來（workflow 啟動失敗）。
-    """
+    `was`＝去讀紅的那支 run 的全部 job（有人宣告改名時才讀）。"""
     red_sha: str
     jobs: frozenset[str] = frozenset()
     tests: tuple[str, ...] = ()
     steps: tuple[str, ...] = ()
+    was: Callable[[], list[dict]] | None = field(default=None, compare=False)
 
 
 # ---------------------------------------------------------------- 修紅宣告
@@ -88,10 +91,23 @@ def _source(path: str, sha: str, run: Runner) -> str | None:
         raise ReadError(f"{path} 內容讀不懂：{type(exc).__name__}") from exc
 
 
+def _unit(name: str) -> str:
+    """整個單位（檔、類別、模組）起不來的紅名 → 綠 run 裡屬於它的測試名怎麼開頭；一般測試名回空字
+    串。WHY：綠 run 永遠不會列出這種名字，照一般測試名比對就永遠證明不了，那筆紅會鎖住推送三十天
+    （S19 P1-1）。"""
+    if hit := _PLACEHOLDER.match(name):
+        return hit.group(1) + "."
+    if name.endswith(".py"):  # pytest 收集錯誤只寫檔名
+        return name + "::"
+    return name.removesuffix(_GRADLE_BROKEN) + "." if name.endswith(_GRADLE_BROKEN) else ""
+
+
 def _split(name: str) -> tuple[list[str], str]:
     """測試名 → `(可能的檔案路徑, 函式名)`；認不得的形狀回 `([], "")`。函式名空＝只看檔在不在。"""
     if hit := _PLACEHOLDER.match(name):
         return [f"{_UNITTEST_DIR}{hit.group(1).split('.')[0]}.py"], ""
+    if name.endswith(".py"):
+        return [p + name for p in _PREFIXES], ""
     if "::" in name:
         path, *rest = name.split("::")
         return [p + path for p in _PREFIXES], rest[-1].split("[")[0]
@@ -123,8 +139,7 @@ def _deleted(name: str, red_sha: str, green_sha: str, run: Runner) -> str:
 
 def _said(name: str, listed: dict[str, set[str]]) -> set[str]:
     """log 說這支測試怎麼了；沒有列名回空集合。"""
-    if hit := _PLACEHOLDER.match(name):
-        unit = hit.group(1) + "."
+    if unit := _unit(name):
         words = set().union(*(w for n, w in listed.items() if n.startswith(unit)))
         return words - {"SKIPPED"} if "PASSED" in words else words
     if "[" in name and not name.endswith("]"):  # 舊程式在參數的空白處截斷過：同開頭的每一支都算
@@ -171,7 +186,8 @@ def read_log(jobs: list[dict], run: Runner) -> list[str]:
 
 def _root_suite(name: str) -> bool:
     """`tools/tests` 的 unittest 名：只有根層跑測工具會印，在哪支 job 看到都是同一套測試。"""
-    return bool(_PLACEHOLDER.match(name)) or ("::" not in name and name.startswith("test_"))
+    return bool(_PLACEHOLDER.match(name)) or (
+        name.startswith("test_") and "::" not in name and not name.endswith(".py"))
 
 
 def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict], *, run: Runner,
@@ -212,17 +228,39 @@ def uncovered(needed: Iterable[str], jobs: list[dict]) -> list[str]:
     return sorted(n for n in needed if not green.get(shard_family(n)))
 
 
-def _renamed(names: Iterable[str], moves: dict[str, str], still: set[str]) -> tuple[set[str], str]:
+def _impostors(want: Want, moves: dict[str, str], run: Runner) -> set[str]:
+    """宣告的新名在紅的那次就已經有了＝不是改名，是拿本來就綠的 job（或步驟）頂替。回這些宣告的舊
+    名。"""
+    red = want.was() if moves and want.was else []
+    mine = {shard_family(n) for n in want.jobs}
+    there = {shard_family(str(j.get("name"))) for j in red} | {
+        str(s.get("name")) for j in red if shard_family(str(j.get("name"))) in mine
+        for s in j.get("steps") or []}
+    out = set()
+    for old, new in moves.items():
+        file, cross, job = new.partition(".yml:")
+        if cross:
+            text = _source(f".github/workflows/{file}.yml", want.red_sha, run) or ""
+            if re.search(rf"^\s*(?:name:\s*)?['\"]?{re.escape(job)}['\"]?:?\s*$", text, re.M):
+                out.add(old)
+        elif shard_family(new) in there:
+            out.add(old)
+    return out
+
+
+def _renamed(names: Iterable[str], moves: dict[str, str], still: set[str],
+             fake: set[str]) -> tuple[set[str], str]:
     """把宣告改了名的換成新名：`(要對的名字, 不算數的宣告)`。舊名還在就不是改名，照舊名要求（搬到別
-    支 workflow 的不看這條）；只記一筆說明，免得先前寫錯的宣告連累後面對的。"""
+    支 workflow 的不看這條）；`fake` 見 `_impostors`。只記一筆說明，免得寫錯的連累後面對的。"""
     out, odd = set(), []
     for name in names:
         new = moves.get(name) or moves.get(shard_family(name))
-        if new and name in still and ".yml:" not in new:
+        if new and ((name in still and ".yml:" not in new) or {name, shard_family(name)} & fake):
             odd.append(name)
             new = ""
         out.add(new.rpartition(".yml:")[2] if new else name)
-    return out, f"（宣告「{'、'.join(sorted(odd))}」改名，但它還在，不算）" if odd else ""
+    return out, (f"（宣告「{'、'.join(sorted(odd))}」改名，但它還在、或新名在紅的那次就有了，不算）"
+                 if odd else "")
 
 
 def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
@@ -234,8 +272,8 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
     if not want.jobs:
         whole = good and all(j.get("conclusion") in _FINE for j in jobs)
         return Proof("" if whole else UNPROVEN, "" if whole else "整支 workflow 還沒有全綠", "jobs")
-    there = {str(j.get("name")) for j in jobs}
-    needed, odd = _renamed(want.jobs, moves, there)
+    there, fake = {str(j.get("name")) for j in jobs}, _impostors(want, moves, run)
+    needed, odd = _renamed(want.jobs, moves, there, fake)
     if short := uncovered(needed, jobs):
         groups = {shard_family(n) for n in there}
         lost = [n for n in short if shard_family(n) not in groups]
@@ -246,7 +284,7 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
     groups = {shard_family(n) for n in needed}
     done = {str(s.get("name")) for j in good if shard_family(str(j.get("name"))) in groups
             for s in j.get("steps") or [] if s.get("conclusion") == "success"}
-    steps, odd = _renamed(want.steps, moves, done)
+    steps, odd = _renamed(want.steps, moves, done, fake)
     if missing := sorted(steps - done):
         lost = "、".join(missing)
         return Proof(UNPROVEN, f"當時失敗的步驟「{lost}」沒有在綠 job 裡成功{odd}", "steps",

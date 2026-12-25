@@ -282,6 +282,12 @@ class TestOldBoard(unittest.TestCase):
         tick(hub, 80.2)
         self.assertEqual(B.load(hub).started_at, live)
 
+    def test_the_go_live_time_is_the_earliest_pinned_issue(self):
+        """再開一張同名 Issue 不得把舊帳的界線往後推。"""
+        rows = [{"title": title, "createdAt": day} for title, day in (
+            (B.TITLE, "2026-12-25"), (B.TITLE, "2026-12-24"), ("別的", "2026-01-01"))]
+        self.assertEqual(B.born(lambda _argv: (0, json.dumps(rows), "")), "2026-12-24")
+
     def test_what_the_old_program_wrote_badly_is_not_a_dead_end(self):
         """真資料：總結行 `FAILED (failures=1)` 被當成測試名，沒有一支綠 run 列得出它。"""
         hub = Site(red(1, age_h=30))

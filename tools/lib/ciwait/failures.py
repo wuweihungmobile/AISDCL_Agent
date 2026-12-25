@@ -87,7 +87,7 @@ def _failure_of_job(job: dict, run: Runner) -> JobFailure:
         out.extract = "failed"
         return out
     out.extract = "ok"
-    out.failed_tests = extract_failed_tests("\n".join(lines))
+    out.failed_tests = extract_failed_tests("\n".join(lines), job_log=True)
     out.tail = [ln[:TAIL_LINE_CHARS] for ln in lines[-TAIL_LINES:]]
     out.evidence = _evidence(lines)
     return out

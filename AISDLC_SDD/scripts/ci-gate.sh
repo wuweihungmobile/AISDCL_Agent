@@ -225,9 +225,12 @@ run_gate_for_version() {
   if [[ "${VER}" == "${LATEST}" ]]; then
     XDIST_ARGS="-n auto --dist worksteal"
   fi
+  # 兩軌的測試同名：先標範圍，凍結版的通過才不會替 LATEST 作證（非綠守衛，APD §21.12 十一）
+  echo "[test-scope] ${VER}/"
   # shellcheck disable=SC2086
   "$PY" -m pytest tools/fsm_runtime/tests/ -m "not chaos" -q -rsfExX${PYTEST_P} ${XDIST_ARGS} \
     2>&1 | tee "${PYTEST_LOG}"
+  echo "[test-scope]"
   # DEF-06-001：擷取逐軌 `N passed` 收斂計數（取證友善性，純函式 helper 單獨可測）
   local PASSED
   PASSED="$(bash "${REPO_ROOT}/scripts/pytest_passed_count.sh" < "${PYTEST_LOG}")"

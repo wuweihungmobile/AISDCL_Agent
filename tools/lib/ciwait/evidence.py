@@ -102,7 +102,7 @@ def _read_logs(jobs: list[dict], run: Runner) -> tuple[list[failures.JobFailure]
         read.append(failures.JobFailure(
             job_id=int(job.get("id") or 0), name=str(job.get("name")),
             conclusion=str(job.get("conclusion")), failed_tests=extract_failed_tests(
-                "\n".join(lines)), tail=_tail(lines), extract="ok",
+                "\n".join(lines), job_log=True), tail=_tail(lines), extract="ok",
             external=classify.external_log(lines),
             evidence="\n".join(lines[-failures.EVIDENCE_LINES:])))
     return read, expired
@@ -227,7 +227,8 @@ def _proof_of(fact: RunFact, green: RunFact, needed: set[str], ev: Evidence, run
     if fact.conclusion == "skipped" and not needed:
         return "", proof.Proof(proof.UNPROVEN, "略過的 run 沒有 job 名，無法對照", "jobs"), green
     soft = ev.category in TRANSIENT or fact.conclusion == "skipped"  # 沒有程式可修
-    want = proof.Want(fact.sha, frozenset(needed), ev.failed_tests, () if soft else ev.failed_steps)
+    want = proof.Want(fact.sha, frozenset(needed), ev.failed_tests, () if soft else ev.failed_steps,
+                      lambda: jobs_of(fact.id, fact.attempt, run))
     jobs = jobs_of(green.id, green.attempt, run)
     got = proof.run_proof(want, jobs, green.sha, run=run)
     if got.kind in ("no-job", "steps") and ev.issue and (
@@ -434,7 +435,7 @@ def _first_red(fact: RunFact, run: Runner) -> list[str] | None:
         keys: list[str] = []
         for job in hard[:MAX_LOG_JOBS]:
             lines = _log(job, run)
-            names = extract_failed_tests("\n".join(lines or [])) or sorted(
+            names = extract_failed_tests("\n".join(lines or []), job_log=True) or sorted(
                 str(s.get("name")) for s in job.get("steps") or []
                 if s.get("conclusion") in _HARD) or [""]
             keys += [f"{fact.workflow}|{job.get('name')}|{n}" for n in names]

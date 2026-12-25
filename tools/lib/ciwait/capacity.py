@@ -268,7 +268,7 @@ def _is_external_failure(job: dict, run: Runner) -> bool:
     except ReadError:
         return False
     lines = log_lines(out) if out is not None else []
-    return not extract_failed_tests("\n".join(lines)) and classify.external_log(lines)
+    return not extract_failed_tests("\n".join(lines), job_log=True) and classify.external_log(lines)
 
 
 def judge_run(r: dict, run: Runner, *, jobs: list[dict] | None = None,

@@ -110,13 +110,15 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
     steps = tuple(sorted({s for m in group if not m.evidence.failed_tests and not _renamed(m)
                           for s in m.evidence.failed_steps}))
     base = fix if "test" in fields else group[0].run.sha
-    want = proof.Want(base, needed, () if told else names, () if names else steps)
+    red = group[0].run
+    want = proof.Want(base, needed, () if told else names, () if names else steps,
+                      lambda: jobs_of(red.id, red.attempt, run))
     moved = {new.partition(".yml:")[0] for new in moves.values() if ".yml:" in new}
     file = f"{moved.pop()}.yml" if len(moved) == 1 else file
     first: tuple[RunFact, proof.Proof] | None = None
     for green in _greens(file, fix, newest, run):
-        got = proof.run_proof(want, jobs_of(green.id, green.attempt, run), green.sha, run=run,
-                              moves=moves)
+        here = jobs_of(green.id, green.attempt, run)
+        got = proof.run_proof(want, here, green.sha, run=run, moves=moves)
         if got.word in ("", proof.PROVEN):
             break
         first = first or (green, got)
@@ -129,6 +131,11 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
     if not names:
         return "", f"run:{green.id}/{'step' if 'step' in fields else 'job'}"
     if told:
+        # 原本跑它的 job 自己說略過（只在那個平台壞、就在那裡標略過）⇒ 別支 run 的綠不能替它作證
+        good = [j for j in here if j.get("conclusion") == "success"]
+        mine = proof.check(names, base, green.sha, good, run=run, needed=needed)
+        if mine.word == proof.SKIPPED:
+            return _refusal(file, fix, green, mine), ""
         green, jobs = told
         got = proof.check(names, base, green.sha, jobs, run=run, same_job=False)
         if got.word != proof.PROVEN:
