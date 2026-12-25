@@ -2241,6 +2241,17 @@ class PrecheckMentionTest(unittest.TestCase):
         self.assertIn("test_full", got)
         self.assertNotIn("test_bare", got)
 
+    def test_a_shared_name_also_needs_its_directory(self) -> None:
+        tree = self._tree({
+            "tools/lib/alpha/runner.py": "", "tools/lib/beta/runner.py": "",
+            "tools/tests/test_alpha.py": "P = ROOT / ALPHA_DIR / 'runner.py'\n",
+            "tools/tests/test_beta.py": "P = ROOT / 'beta' / 'runner.py'\n"})
+        _git(tree, "init", "-q")
+        _git(tree, "add", "-A")
+        got = precheck.plan(tree, ["tools/lib/alpha/runner.py"])
+        self.assertIn("test_alpha", got)
+        self.assertNotIn("test_beta", got)
+
     def test_subproject_script_tests_are_picked(self) -> None:
         tests = f"{self.SUB}/tests"
         files = {f"{tests}/test_gate.py": "x = 'ci-gate.ps1'\n",

@@ -3,7 +3,8 @@
 WHY：`linuxleg.affected_tests` 只看 import。讀原始碼文字、數行數、比對腳本內容的測試，以及
 子專案自己的 pytest，它挑不到，紅要到全套或 GitHub 預跑才現形（2026-12-25 同批兩次）。
 判準＝測試檔原始碼提到被改檔的檔名（含副檔名）；只在註解裡提到也算，寧可多跑。
-太常見的檔名改比對完整相對路徑，免得把整批測試拉進來。
+太常見的檔名改比對完整相對路徑，免得把整批測試拉進來。樹上不只一個檔叫這個名字時（`runner.py`、
+`sandbox.py`），測試還要提到它的上層目錄名才算：不分這層會把另一個套件最慢的那批測試拉進來。
 
 只給快檢用；Linux 腿的挑法不動（它有檔數上限，加料會擠掉原本會跑的檔）。
 """
@@ -12,6 +13,8 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
@@ -32,40 +35,65 @@ _SKIPPED_DIRS = ("AutoClaude/tests/perf/",)
 _AUTOCLAUDE_ARGS = ("-p", "no:xdist", "-o", "addopts=", "-m", "not pg_real and not perf")
 
 
-def _pattern(changed: Sequence[str], root: str = "") -> re.Pattern[str] | None:
-    needles: set[str] = set()
+#: 一條判準＝(要出現的字串們之一, 另外也要出現的上層目錄名)。
+Rule = tuple[re.Pattern[str], re.Pattern[str] | None]
+
+
+def _shared_names(tree: Path, changed: Sequence[str]) -> set[str]:
+    """不只一個檔在用的檔名（含本次刪掉的）。樹不是 git 庫＝當作都不重名，寧可多跑。"""
+    got = subprocess.run(["git", "-C", str(tree), "ls-files", "-z"], capture_output=True,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+    known = got.stdout.decode("utf-8", "replace").split("\0") if got.returncode == 0 else []
+    count = Counter(PurePosixPath(p).name for p in {*known, *changed} if p)
+    return {name for name, n in count.items() if n > 1}
+
+
+def _rules(changed: Sequence[str], shared: set[str], root: str = "") -> list[Rule]:
+    plain: set[str] = set()
+    rules: list[Rule] = []
     for rel in changed:
-        name = PurePosixPath(rel).name
-        if name.lower() not in COMMON_NAMES:
-            needles.add(name)
-            continue
+        path = PurePosixPath(rel)
         short = rel.removeprefix(root)
-        needles.update({rel, short} if "/" in short else {rel})
-    if not needles:
-        return None
+        if path.name.lower() in COMMON_NAMES:
+            plain.update({rel, short} if "/" in short else {rel})
+        elif path.name in shared and path.parent.name:
+            parent = re.compile(
+                rf"(?<![^\W_]){re.escape(path.parent.name)}(?![^\W_])", re.IGNORECASE)
+            rules.append((_exact({path.name}), parent))
+        else:
+            plain.add(path.name)
+    return [*rules, (_exact(plain), None)] if plain else rules
+
+
+def _exact(needles: set[str]) -> re.Pattern[str]:
     # 前後不得接識別字：`gate.py` 不算提到 `quota_gate.py`
-    return re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, sorted(needles)))})(?![\w-])")
+    body = "|".join(map(re.escape, sorted(needles)))
+    return re.compile(rf"(?<![\w-])(?:{body})(?![\w-])")
 
 
-def _hits(tree: Path, files: Sequence[Path], pattern: re.Pattern[str] | None) -> list[str]:
-    if pattern is None:
-        return []
-    return [p.relative_to(tree).as_posix() for p in files
-            if pattern.search(p.read_text(encoding="utf-8", errors="replace"))]
+def _hits(tree: Path, files: Sequence[Path], rules: Sequence[Rule]) -> list[str]:
+    out = []
+    for p in files if rules else ():
+        text = p.read_text(encoding="utf-8", errors="replace")
+        if any(name.search(text) and (parent is None or parent.search(text))
+               for name, parent in rules):
+            out.append(p.relative_to(tree).as_posix())
+    return out
 
 
 def items(tree: Path, changed: Sequence[str]) -> list[str]:
     """快檢要加跑的項目：根層回模組名，子專案回 repo 相對的 pytest 檔。"""
     tree = Path(tree)
+    shared = _shared_names(tree, changed)
     root = sorted((tree / ROOT_TESTS).glob("test_*.py"))
-    out = [PurePosixPath(f).stem for f in _hits(tree, root, _pattern(changed))]
+    out = [PurePosixPath(f).stem for f in _hits(tree, root, _rules(changed, shared))]
     for sub, prefixes, tests in SUBPROJECTS:
         mine = [c for c in changed if c.startswith(prefixes)]
         if not mine:
             continue
         files = sorted((tree / tests).rglob("test_*.py"))
         picked = {c for c in mine if c.startswith(f"{tests}/") and (tree / c) in files}
-        picked.update(_hits(tree, files, _pattern(mine, sub)))
+        picked.update(_hits(tree, files, _rules(mine, shared, sub)))
         out += sorted(f for f in picked if not f.startswith(_SKIPPED_DIRS))
     return out
 

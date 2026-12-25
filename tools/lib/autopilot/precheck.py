@@ -4,7 +4,8 @@ WHY：12-23 起 22 次合入只成 3 次，其中 7 次（214 分）紅在掃描
 全套（30 分級）之後。本模組把三樣東西提到任何全套之前：①pre-push 快層（呼叫同一支 hook 的
 `--fast-layer-only`，清單不抄第二份）②明列的掃描型模組 `SCAN_MODULES` ③本次變更的受影響測試
 （`linuxleg.affected_tests` 看 import；`mentions` 看有沒有提到檔名；不截檔數）
-④全套開跑前的判定（`STATIC`：呼叫 `run_root_unittests` 自己的函式，不抄判準）。全部跑完一次列出所有紅。
+④全套開跑前的判定（`STATIC`：呼叫 `run_root_unittests`
+自己的函式，不抄判準）。全部跑完一次列出所有紅。
 
 `SCAN_MODULES` 無法靠原始碼特徵自動抓（S1 §2.2 實測 65 個命中只涵蓋 2/9），故明列；全套紅而
 本快檢沒跑到的模組，合入末行印 `precheck_miss=<模組>`，補進清單才算修完。
