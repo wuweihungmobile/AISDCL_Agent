@@ -262,3 +262,26 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_workflow_permission_concurrency_lock.py 1892→1893
 
 逐檔差合計 +3279；淨額 222424→225703，全額歸主軌，名冊 R214 列 93912→97191。
+
+## 重釘第一百九十四列逐檔清單（OI-20261209-006、OI-20261218-001、OI-20261224-006、OI-20261225-002 守衛證據只認同一種作業系統、備援不多開視窗、哨兵提早醒有上限）
+
+- test_adr_xplat001_c1c2_lock.py 11098→11109
+- test_autopilot_merge.py 2261→2417
+- test_ci_gate_xdist_allowlist.py 532→627
+- test_ciwait_actuate.py 652→662
+- test_ciwait_evidence.py 416→491
+- test_ciwait_exits.py 838→1189
+- test_ciwait_takeover.py 490→516
+- test_gha_action_versions.py 731→733
+- test_realverify_lib.py 1207→1296
+- test_realverify_se_criteria.py 344→448
+- test_realverify_se_leases.py 619→881
+- test_sentinel_tick_e2e_r145.py 493→696
+- test_sessionctl_keepwarm_q2.py 691→1010
+- test_sessionctl_qv.py 1853→1883
+- test_sessionctl_sentgc.py 338→376
+- test_sessionctl_watch.py 1015→1060
+- test_subprocess_encoding_hygiene.py 1521→1524
+- test_waste_census_metrics.py 686→699
+
+逐檔差合計 +1832；淨額 225703→227535，全額歸主軌，名冊 R214 列 97191→99023。

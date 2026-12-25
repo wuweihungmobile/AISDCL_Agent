@@ -1143,7 +1143,7 @@ class TestAFileThatWouldNotLoad(Printed):
 
 
 class TestNamesNoGreenRunWouldEverPrint(Printed):
-    """S24 P2-D 其餘：類別層錯誤、Gradle 的假方法名、訊息夾帶的別次明細、跑測工具自己當掉。"""
+    """`tools/lib/ciwait/testnames.py`：類別層錯誤、Gradle 假方法名、夾帶別次明細、跑測當掉。"""
 
     END = "##[error]Process completed with exit code 1.\n"
 

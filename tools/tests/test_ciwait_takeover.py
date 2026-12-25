@@ -46,7 +46,7 @@ NO_MACHINE = [{"message": "The job was not acquired by Runner of type hosted eve
 
 class Site(World):
     """World 之外：每支 run 自己的 job 與 log、照檔名與提交過濾的清單、會動的重跑／派工／刪除、
-    提交的訊息與檔案。沒在 `line` 上的提交＝沒進 main。"""
+    提交的訊息與檔案（給 `tools/lib/ciwait/gate.py` 問）。不在 `line` 上的提交＝沒進 main。"""
 
     def __init__(self, *rows):
         super().__init__(*rows)
