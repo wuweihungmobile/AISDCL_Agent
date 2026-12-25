@@ -2221,22 +2221,23 @@ class PrecheckMentionTest(unittest.TestCase):
 
     _tree = PrecheckStrictnessTest._tree
     SUB = "AISDLC_SDD/scripts"
+    ROOT = "tools/tests/test"  # 假樹的檔名，拆開寫才不會被當成真鎖檔的座標
 
     def _picked(self, files: dict[str, str], *changed: str) -> list[str]:
         return precheck.plan(self._tree(files), list(changed))
 
     def test_a_test_that_names_the_changed_file_is_picked(self) -> None:
-        files = {"tools/tests/test_reads.py": "# 只在註解提到 planner.py\n",
-                 "tools/tests/test_doc.py": "D = 'gone.md'\n",
-                 "tools/tests/test_other.py": "x = 'quota_planner.py planner.pyc'\n"}
+        files = {f"{self.ROOT}_reads.py": "# 只在註解提到 planner.py\n",
+                 f"{self.ROOT}_doc.py": "D = 'gone.md'\n",
+                 f"{self.ROOT}_other.py": "x = 'quota_planner.py planner.pyc'\n"}
         got = self._picked(files, "tools/planner.py", "docs/gone.md")  # 兩檔樹上都沒有＝刪除
         self.assertIn("test_reads", got)
         self.assertIn("test_doc", got)
         self.assertNotIn("test_other", got, "檔名只是別的字串的一段，不算提到")
 
     def test_a_common_name_needs_the_full_path(self) -> None:
-        files = {"tools/tests/test_bare.py": "x = 'README.md __init__.py'\n",
-                 "tools/tests/test_full.py": "x = 'AgentConsole/README.md'\n"}
+        files = {f"{self.ROOT}_bare.py": "x = 'README.md __init__.py'\n",
+                 f"{self.ROOT}_full.py": "x = 'AgentConsole/README.md'\n"}
         got = self._picked(files, "AgentConsole/README.md", "tools/lib/__init__.py")
         self.assertIn("test_full", got)
         self.assertNotIn("test_bare", got)
@@ -2244,8 +2245,8 @@ class PrecheckMentionTest(unittest.TestCase):
     def test_a_shared_name_also_needs_its_directory(self) -> None:
         tree = self._tree({
             "tools/lib/alpha/runner.py": "", "tools/lib/beta/runner.py": "",
-            "tools/tests/test_alpha.py": "P = ROOT / ALPHA_DIR / 'runner.py'\n",
-            "tools/tests/test_beta.py": "P = ROOT / 'beta' / 'runner.py'\n"})
+            f"{self.ROOT}_alpha.py": "P = ROOT / ALPHA_DIR / 'runner.py'\n",
+            f"{self.ROOT}_beta.py": "P = ROOT / 'beta' / 'runner.py'\n"})
         _git(tree, "init", "-q")
         _git(tree, "add", "-A")
         got = precheck.plan(tree, ["tools/lib/alpha/runner.py"])

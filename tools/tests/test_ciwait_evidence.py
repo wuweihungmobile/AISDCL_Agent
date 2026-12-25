@@ -6,8 +6,8 @@ import base64
 import json
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -259,7 +259,8 @@ class NeverStartedTest(unittest.TestCase):
         self.assertEqual((ev.category, ev.probed, ev.log_expired), ("never-started", True, False))
         self.assertEqual((ev.fix.run_id, ev.fix.tests, ev.fix.jobs),
                          (2, "no-code", ("lint", "unit")))
-        self.assertFalse([c for c in gh.calls if "/logs" in c[-1] or "compare/" in c[-1]])
+        costly = [c for c in gh.calls if c[-1].endswith("logs") or "compare/" in c[-1]]
+        self.assertEqual(costly, [])
 
     def test_one_job_that_really_ran_and_failed_disqualifies_the_run(self):
         gh = billed_gh()

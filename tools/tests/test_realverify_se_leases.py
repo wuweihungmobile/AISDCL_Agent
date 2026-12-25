@@ -775,8 +775,10 @@ class RealJobWorld:
         return proc
 
     def spawn_parent(self):
+        if sys.platform != "win32":
+            raise AssertionError("真世界只給 Windows")
         line = "ping -n 60 127.0.0.1 >nul"
-        parent = subprocess.Popen(["cmd", "/c", line],  # noqa: S603,S607  # xplat-ok: 限 win32
+        parent = subprocess.Popen(["cmd", "/c", line],  # noqa: S603,S607
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.case.addCleanup(proc_tree.kill_tree, parent)
         return parent
@@ -797,9 +799,11 @@ class RealJobWorld:
                 self.case.addCleanup(self._kill_if_same, pid, proc_identity.created_filetime(pid))
 
     def _kill_if_same(self, pid, born):
+        if sys.platform != "win32":
+            return
         if born is not None and proc_identity.created_filetime(pid) == born:
             argv = ["/F", "/PID", str(pid)]
-            subprocess.run(["taskkill", *argv],  # noqa: S603,S607  # xplat-ok: 限 win32
+            subprocess.run(["taskkill", *argv],  # noqa: S603,S607
                            capture_output=True, check=False)
 
     def spawn_with_window(self, procs):
@@ -950,7 +954,7 @@ class SandboxOwnedProcsTest(unittest.TestCase):
                                    side_effect=lambda p: None if p == root.pid else real(p)):
                 self.assertEqual(procs.strays(settle_s=0), [])
             root.kill()
-            root.wait(timeout=60)
+            wait_for_exit(root)
             with mock.patch.object(root, "_handle", None):  # 視同 handle 已放掉（真的放掉會讓清理
                 self.assertEqual(procs.strays(settle_s=0), [])  # 對回收過的 pid 下手）
 
