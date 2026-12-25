@@ -191,6 +191,22 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
                 rc, registers, resumes, _now = self._waiting_tick(
                     sid, used_pct=0.0, reset_source=source, marker=marker)
                 self.assertEqual((rc, registers, len(resumes)), (7, [], 1))
+                on_disk = planner.parse_relay(Path(resumes[0].plan).read_text(encoding="utf-8"))
+                self.assertEqual(on_disk["early_tries"][1], 1, "接手的那支重讀檔案，次數要先寫回")
+
+    def test_early_tries_are_capped_per_reset_moment(self) -> None:
+        """端點說放行、實際仍撞線 ⇒ 同一個 reset 至多提早續跑 2 次，換了 reset 才重算（QA s30）。"""
+        from lib.sessionctl import sentinel_early  # noqa: PLC0415
+        now = datetime.now(UTC).astimezone()
+        wait = {"action": "arm_reset", "at": now + timedelta(days=4), "reason": "r"}
+        state = {"reset_at": (now + timedelta(days=4)).isoformat()}
+
+        def act():
+            return sentinel_early.revise(wait, True, 4000, now, 900, state)["action"]
+
+        self.assertEqual([act() for _ in range(4)], ["probe", "probe", "arm_reset", "arm_reset"])
+        state["reset_at"] = (now + timedelta(days=11)).isoformat()
+        self.assertEqual(act(), "probe")
 
     def test_a_far_reset_is_waited_for_one_patrol_at_a_time(self) -> None:
         """額度仍滿 ⇒ 不叫醒，但下一次叫醒最晚一個巡邏間隔後，才看得到提前重置。"""
@@ -314,7 +330,7 @@ class SentinelTickConsumesHaltMarkerE2ETest(unittest.TestCase):
         now = datetime.now(UTC).astimezone()
         for extra in ({"state": "superseded"}, {"superseded_by": "sid-new"}):
             decision = {"action": "disarm", "at": None, "reason": "r", **extra}
-            self.assertEqual(sentinel_early.revise(decision, True, 4000, now, 900), decision)
+            self.assertEqual(sentinel_early.revise(decision, True, 4000, now, 900, {}), decision)
 
     def test_another_driver_blocks_the_early_wake_in_the_real_tick(self) -> None:
         """撞線事件之後有另一個駕駛 ⇒ 即使額度已恢復、閒置夠久也不起第二窗。"""

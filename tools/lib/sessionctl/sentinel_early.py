@@ -26,6 +26,19 @@ RECOVERED_REASON = "額度提前恢復（原 reset 時刻未到）⇒ 現在就�
 _OVERRIDABLE = ("arm_reset", "patrol", "disarm")
 #: 狀態塊裡的撞線當時讀數（取自停工標記；標記會在取數時作廢，故另記一份）。
 HIT_PCT_KEY = "early_hit_pct"
+#: 同一個 reset 時刻至多提早續跑幾次。端點說放行、實際仍撞線時（兩邊說法不一），沒有上限會約每半小時
+#: 起一次窗口（獨立 QA s30）；用完就照舊等原 reset 時刻。
+MAX_EARLY_TRIES, TRIES_KEY = 2, "early_tries"
+
+
+def _spend(state: dict) -> bool:
+    """還有提早續跑的額度就用掉一次；換了 reset 時刻重新計數。"""
+    at, used = state.get(TRIES_KEY) or ("", 0)
+    used = used if at == state.get("reset_at") else 0
+    if used >= MAX_EARLY_TRIES:
+        return False
+    state[TRIES_KEY] = [state.get("reset_at"), used + 1]
+    return True
 
 
 def look(state: dict, sid: str, transcript, event: dict | None, now: datetime, *,
@@ -63,12 +76,14 @@ def look(state: dict, sid: str, transcript, event: dict | None, now: datetime, *
 
 
 def revise(decision: dict, recovered: bool, idle_seconds: float | None, now: datetime,
-           interval: int) -> dict:
+           interval: int, state: dict) -> dict:
     """`sentinel_decide` 的判定 → 實際要做的：恢復 ⇒ `probe`；仍在等 ⇒ 最晚一個巡邏間隔後再看。
-    session 仍在動（靜止不足）、已被接手（superseded）與其他判定一律照舊，不起第二個駕駛。"""
+    session 仍在動（靜止不足）、已被接手（superseded）與其他判定一律照舊，不起第二個駕駛。
+    `state` 記提早續跑的次數，呼叫端交棒前要先寫回磁碟（接手的那支重讀檔案）。"""
     quiet = idle_seconds is not None and idle_seconds >= quota_messages.HALT_QUIESCE_SECONDS
     if (recovered and quiet and decision["action"] in _OVERRIDABLE
-            and decision.get("state") != "superseded" and not decision.get("superseded_by")):
+            and decision.get("state") != "superseded" and not decision.get("superseded_by")
+            and _spend(state)):
         return {"action": "probe", "at": None, "reason": RECOVERED_REASON}
     soon = now + timedelta(seconds=interval)
     if decision["action"] != "arm_reset" or decision["at"] <= soon:

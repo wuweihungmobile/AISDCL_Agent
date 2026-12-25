@@ -192,11 +192,14 @@ UNMEASURED_NIGHTS_LIMIT = 3
 
 def unmeasured_streak(path: Path, rows: list[dict], today: str) -> list[str]:
     """按場景累計「無法比較」的晚數（同一天重跑只算一晚、量到一次歸零），回達上限者。"""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
     stale: list[str] = []
+    try:
+        data = dict(json.loads(path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        data = {}
+    except (OSError, ValueError, TypeError) as exc:  # 壞掉就不知道量不到幾晚了：判紅，不安靜重算
+        data = {}
+        stale.append(f"連續紀錄 {path.name} 讀不懂（{type(exc).__name__}），晚數從頭算")
     for row in rows:
         name = row["scenario"]
         if not row["advisory"]:
@@ -374,7 +377,8 @@ def check(
     if streak_path:
         stale = unmeasured_streak(streak_path, rows, today or date.today().isoformat())
     if stale:
-        print(f"::error::守門已連續 {UNMEASURED_NIGHTS_LIMIT} 晚量不到：{'；'.join(stale)}"
+        print(f"::error::守門已連續 {UNMEASURED_NIGHTS_LIMIT} 晚量不到（或紀錄壞掉）："
+              f"{'；'.join(stale)}"
               "（找閒置時段重量，或依環境重建基線）")
     if block_count > 0 or stale:
         return 1

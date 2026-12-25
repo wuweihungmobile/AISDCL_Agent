@@ -1492,14 +1492,16 @@ def _sentinel_tick(args) -> int:
     early = sentinel_early.look(state, sid := state.get("session_id") or "", transcript, event, now)  # noqa: E501 — OI-20261225-002：須在讀 halt 標記之前（本步可能作廢它）
     halt = ruling_io.sentinel_halt(sid, transcript, now)  # noqa: E501 — QVD C11：讀判決（HALT_WEEKLY／PARK／無人 WAIT_RESET 維持等待）
     decision = sentinel_decide(event, "", idle, now, halt=halt, superseded_by=sentinel_lifecycle.superseding_session(transcript.parent if transcript.is_file() else project_transcript_dir(_REPO_ROOT), sid, halt), grace=grace, driver=driver, stale=sentinel_relay.handed_over(sid) or switch.stale_for(transcript, sid, now, project_transcript_dir(_REPO_ROOT)), park=sessionctl_park.read_marker(sid))  # noqa: E501
-    decision = sentinel_early.revise(decision, early and not driver, idle, now, SENTINEL_INTERVAL_SECONDS)  # noqa: E501
+    decision = sentinel_early.revise(decision, early and not driver, idle, now, SENTINEL_INTERVAL_SECONDS, state)  # noqa: E501
     append_log(log, "sentinel_decided", action=decision["action"], reason=decision["reason"], grace_note_at=(grace or {}).get("timestamp", ""), conversation_idle_seconds=idle, driver_after=driver, anchor={"timestamp": event["timestamp"], "source": "limit_event"} if event else None, plan_in_temp=plan.parent.resolve() == Path(tempfile.gettempdir()).resolve(), **fan)  # noqa: E501 — DEF-200-566：修前武裝的哨兵任務書仍在系統暫存 ⇒ 痕跡出聲（不自動搬）
     print(f"哨兵判定 {decision['action']}：{decision['reason']}")
     if decision.get("state") == "superseded": return switch.settle_superseded(plan, state, decision, log, append_log, _schtasks_remove, _write_relay_best_effort, _cleared_credentials())  # noqa: E501,E701 — sessionctl WP2（D3）：過期 session 不續跑、自我解除
     if decision["action"] == "probe":
         # 🔴 交棒給既有的續航機器，不另寫一份：`--resume-tick` 已經有探測、`tick_plan`
         # 判定、重排／硬停、終態收掉排程的完整實作。它重排時掛的是 `--resume-tick`，
-        # 那正確——一旦進入「等額度」模式，醒來就該探測而不是巡邏。
+        # 那正確——一旦進入「等額度」模式，醒來就該探測而不是巡邏。先寫回狀態：接手的那支重讀檔案，
+        # 沒寫回就忘了已提早續跑幾次。
+        _write_relay_best_effort(plan, state)
         return _resume_tick(args)
     if decision["action"] in ("disarm", "escalate"):
         # 🔴 R81 缺口 A：兩支終態的差別**不是**要不要排程（兩支都不排），而是**要不要

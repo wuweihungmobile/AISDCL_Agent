@@ -73,6 +73,23 @@ def test_a_night_that_cannot_compare_three_times_turns_red(tmp_path, capsys):
     assert night("d5", busy) == 2
 
 
+def test_a_broken_streak_record_is_red_not_a_silent_restart(tmp_path, capsys):
+    streak = tmp_path / "streak.json"
+    streak.write_text('{"s": [2, "d', encoding="utf-8")
+    files = _files(tmp_path, 4.6, 0.9)
+    assert perf_regression_check.check(*files, streak_path=streak, today="d1") == 1
+    assert "讀不懂" in capsys.readouterr().out
+    assert perf_regression_check.check(*files, streak_path=streak, today="d2") == 2
+
+
+def test_the_command_line_passes_the_streak_file_on(tmp_path, monkeypatch):
+    streak = tmp_path / "streak.json"
+    streak.write_text('{"decide_correction": [2, "d0"]}', encoding="utf-8")
+    argv = ["x", *map(str, _files(tmp_path, 4.6, 0.9)), "--streak-file", str(streak)]
+    monkeypatch.setattr("sys.argv", argv)
+    assert perf_regression_check.main() == 1
+
+
 def test_nightly_hands_the_checker_its_streak_file():
     ps1 = (Path(__file__).resolve().parents[2] / "tools" / "run_local_nightly.ps1").read_text(
         "utf-8-sig")
