@@ -3183,6 +3183,45 @@ def _fake_shard_procs(crash_shard: list[str], crash_stderr: str, ok_payload: str
     return fake_popen
 
 
+class OsSpawnRefusalIsRetriedOnceTest(unittest.TestCase):
+    """作業系統當下建不出子行程（2026-12-26 合入：啟動器 rc 101，測試內容沒跑到卻賠掉整輪）：只重跑
+    那個單位一次並印出來；別的紅、或混著別的紅，一律不重跑（重跑會把真的偶發失敗藏掉）。"""
+
+    REFUSED = "101 != 4 : Unable to create process using python.exe"
+
+    def launches(self, *answers: tuple[int, list[str], str]) -> tuple[bool, int, str]:
+        """每個答案＝一次啟動的 `(rc, 紅的訊息, stderr)`；回 `(整套成功, 啟動次數, 印出的字)`。"""
+        shard, left = run_root_unittests.parallel_shard, list(answers)
+
+        def popen(_argv, **_kw):
+            rc, red, err = left.pop(0)
+            body = json.dumps({"testsRun": 1, "skipped": [], "errors": [], "unexpectedSuccesses": [],
+                               "failures": [[f"m.T.t{n}", why, True] for n, why in enumerate(red)]})
+            return types.SimpleNamespace(returncode=rc,
+                                         communicate=lambda: ("" if rc else body, err))
+
+        out = io.StringIO()
+        with (mock.patch.object(shard, "worker_count", return_value=1),
+              mock.patch.object(shard.subprocess, "Popen", side_effect=popen),
+              contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO())):
+            result = shard.run_parallel(unittest.TestSuite(), Path(__file__).parent, {"m": 1})
+        return result.wasSuccessful(), len(answers) - len(left), out.getvalue()
+
+    def test_only_a_pure_os_refusal_is_rerun_and_only_once(self) -> None:
+        refused, green = (0, [self.REFUSED], ""), (0, [], "")
+        for label, answers, want in (
+                ("一次就好", (refused, green), (True, 2)),
+                ("第二次仍紅", (refused, refused, green), (False, 2)),
+                ("工作行程自己沒起來", ((101, [], self.REFUSED), green), (True, 2)),
+                ("普通的紅", ((0, ["boom"], ""), green), (False, 1)),
+                ("混著別的紅", ((0, [self.REFUSED, "boom"], ""), green), (False, 1)),
+                ("別種崩潰", ((1, [], "MemoryError"), green), (False, 1))):
+            with self.subTest(label):
+                ok, started, out = self.launches(*answers)
+                self.assertEqual((ok, started), want, out)
+                self.assertEqual(out.count("[os-spawn-retry]"), started - 1)
+
+
 class ParallelShardCrashDoesNotRaiseTest(unittest.TestCase):
     """DEF-200-274：shard 崩潰時 `run_parallel()` 不得 `raise SystemExit(1)`——它會穿透
     `sentinel_lifecycle.leak_fence()` 的 `rc = run()`（無 try/except）而讓收尾快照／洩漏比對整段

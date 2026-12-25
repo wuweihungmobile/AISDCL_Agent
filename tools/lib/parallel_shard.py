@@ -308,6 +308,22 @@ def _worker_main(start_dir: str, modules: list[str]) -> int:
     return 0
 
 
+#: Windows 的 venv 啟動器建不出真正的 python 時印這句並回 101：測試內容沒跑到，不是程式的紅。
+_OS_SPAWN_REFUSED = "Unable to create process using"
+
+
+def _spawn_refused(rc: int, stdout: str, stderr: str) -> bool:
+    """這個單位的紅是否**全部**出自作業系統建不出子行程（worker 沒起來，或每支紅都印那句）。"""
+    if rc != 0:
+        return _OS_SPAWN_REFUSED in stderr
+    try:
+        parsed = json.loads(stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError):
+        return False
+    red = [*(parsed.get("failures") or []), *(parsed.get("errors") or [])]
+    return bool(red) and all(_OS_SPAWN_REFUSED in str(entry[1]) for entry in red)
+
+
 def _crash_fallback(started: list[subprocess.Popen], exc: BaseException) -> _MergedResult:
     """`run_parallel()` 的收尾共用邏輯：kill 已啟動的孤兒子行程＋印診斷＋把這次崩潰
     包成一筆 `errors` 條目，讓呼叫端讀到的 rc 依然非零而不是把例外拋出去。
@@ -540,6 +556,7 @@ def run_parallel(
         print(f"ℹ️ 本次有 {unknown_n} 個派工單位無歷史耗時基準（新模組或快取未覆蓋），"
               "本輪仍依測試數排序——下次執行後會有基準可用。")
     pending: queue.Queue[str] = queue.Queue()
+    retried: set[str] = set()  # 因建不出子行程而重跑過的單位（至多一次；`started_lock` 保護）
     for module in modules_sorted:
         pending.put(module)
 
@@ -585,6 +602,13 @@ def run_parallel(
                 stdout, stderr = proc.communicate()
                 elapsed = time.monotonic() - started_at
                 finish_at = time.monotonic() - overall_start
+                if module not in retried and _spawn_refused(proc.returncode, stdout, stderr):
+                    with started_lock:
+                        retried.add(module)
+                        print(f"[os-spawn-retry] {module}：作業系統當下建不出子行程、測試沒跑到，"
+                              "重跑一次（第二次仍紅就算紅）", flush=True)
+                    pending.put(module)
+                    continue
                 results.put((module, proc.returncode, stdout, stderr, elapsed, finish_at))
                 # 每完成一個派工單位即時印一行並 flush：輸出導檔時 Python 是整塊緩衝，
                 # 跑完前檔案 0 bytes、看不出死活（掌舵者 2026-11-15 回報「沒有續跑」實為仍在跑）。
