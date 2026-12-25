@@ -370,6 +370,10 @@ class StopRunnerIdentityTest(unittest.TestCase):
                     mock.patch.object(lib.sandbox_scope, "proc_probe", return_value=now):
                 lib.kill_if_same(4321, born)
                 self.assertEqual(kill.call_count, expected)
+        with mock.patch.object(lib, "kill_pid") as kill, \
+                mock.patch.object(lib.sandbox_scope, "proc_probe", return_value=(False, None)):
+            lib.kill_if_same(4321, (False, None))  # 起先就不在：兩次都量不到不算同一支
+        kill.assert_not_called()
 
     def test_a_live_runner_still_has_its_owner_pid_killed(self) -> None:
         proc = spawn_stdlib_sleeper(600)
