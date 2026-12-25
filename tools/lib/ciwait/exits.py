@@ -7,6 +7,7 @@ WHY：守衛擋得住、但提示寫的指令照做不通，等於鎖死（S9 P2
 
 from __future__ import annotations
 
+from . import platforms
 from .model import E2E_PREFIX, E2E_WORKFLOW, ONLY_ROOTED, Item, State
 
 _VERDICT = 'python tools/ci_wait.py --board-verdict {issue} rooted --proof "<修復提交>{more}"'
@@ -69,9 +70,22 @@ def way_out(item: Item) -> str:
         said = "".join(f" step={name} => <新名>" for name in lost)
         return (f"步驟改了名：在提交訊息加獨立一行 {_renames(issue, lost)}，或 `{verdict(said)}`"
                 f"{after}")
-    if ev.gap_kind in ("gone", "skipped"):
-        return (f"讓原測試在同一支 job 真的跑過並通過；已改寫成別支測試就："
+    if ev.gap_kind == "home":
+        where = platforms.named(ev.gap_names)
+        return (f"略過理由說它只屬於 {where}，用那個平台的綠作證："
+                f"`{verdict(f' run=<{where} 上逐支列出它通過的 main 綠 run 編號>')}`{after}")
+    if ev.gap_kind == "folded":
+        return ("跑它的 pytest 指令加 `--no-fold-skipped`，略過才會逐支列名；之後同一支 job 的"
+                f" main 綠自動結案。已改寫成別支測試就："
                 f"`{verdict(' test=<修復提交裡的新測試名>')}`{after}")
+    if ev.gap_kind in ("gone", "skipped"):
+        more = ""
+        if ev.gap_kind == "skipped":
+            more = ("。若它本來就只屬於別的平台：在略過理由最前面標 [WINDOWS-NATIVE-ONLY]／"
+                    "[MAC-NATIVE-ONLY]／[POSIX-NATIVE-ONLY]，"
+                    "上 main 後在判定加 run=那個平台的綠 run")
+        return (f"讓原測試在同一支 job 真的跑過並通過；已改寫成別支測試就："
+                f"`{verdict(' test=<修復提交裡的新測試名>')}`{after}{more}")
     if ev.failed_tests:
         auto = (f"本群{ONLY_ROOTED}：" if ONLY_ROOTED in item.reason else
                 "修復上 main 後，下一支逐支列出這些測試通過的 main 綠 run 會自動結案；已經有這樣"

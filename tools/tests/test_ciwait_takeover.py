@@ -29,6 +29,15 @@ FAILED = f"===== FAIL: {NAME} =====\n##[error]Process completed with exit code 1
 PASSED = f"PASSED {NAME}\nPASSED {OTHER}\n"
 SOURCE = ("class T:\n    def test_one(self):\n        pass\n\n"
           "    def test_two(self):\n        pass\n")
+FLOW = """name: x
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: tests
+        run: python -m pytest tests -q -k 'path or shell'
+"""
 #: 守護這幾趟都發不出重跑（額度用完）：那一筆留在原來的那次執行。
 NO_QUOTA = "API rate limit exceeded"
 NO_MACHINE = [{"message": "The job was not acquired by Runner of type hosted even after multiple "
@@ -42,10 +51,13 @@ class Site(World):
     def __init__(self, *rows):
         super().__init__(*rows)
         self.line, self.clock = [A, C], NOW
-        self.shape: dict[int, list[tuple]] = {}   # run → [(job 名, 結論, 步驟名)]；沒給＝一支 unit
+        #: run → [(job 名, 結論, 步驟名[, 機器標籤])]；沒給＝一支 unit，標籤看 workflow 檔名
+        self.shape: dict[int, list[tuple]] = {}
         self.said: dict[int, str] = {}            # run → log；沒給看結論
         self.commits: dict[str, tuple] = {}       # 提交 → (訊息, 動到的檔)
-        self.source = SOURCE
+        self.source = SOURCE                      # 每一支測試檔的內容
+        #: 檔案路徑，或 `(路徑, 提交)` → 內容；None＝沒有這個檔。優先於上面那一份
+        self.files: dict[object, str | None] = {}
 
     def find(self, rid):
         return next(r for r in self.rows if r["id"] == int(rid))
@@ -85,12 +97,16 @@ class Site(World):
         return got
 
     def _jobs(self, rid):
+        """GitHub 每一支 job 都帶 `labels`（含取消與略過的）。"""
         found = self.find(rid)
         rows = self.shape.get(rid, [("unit", found["conclusion"] or "success", "tests")])
+        file = found["path"].rsplit("/", 1)[-1]
+        usual = next((x for x in ("macos", "windows") if file.startswith(x)), "ubuntu") + "-latest"
         return [{"id": rid * 10 + n, "name": name, "conclusion": done, "status": "completed",
                  "runner_name": "r" if step else "", "head_branch": found["head_branch"],
+                 "labels": label or [usual],
                  "steps": [{"name": step, "conclusion": done}] if step else []}
-                for n, (name, done, step) in enumerate(rows)]
+                for n, (name, done, step, *label) in enumerate(rows)]
 
     def _rest(self, argv):
         path = next(a for a in argv if a.startswith(("repos/", "rate_limit")))
@@ -118,8 +134,12 @@ class Site(World):
         if "/commits/" in path and path.rsplit("/", 1)[1] in self.commits:
             sha = path.rsplit("/", 1)[1]
             return ok({"sha": sha, "files": [{"filename": f} for f in self.commits[sha][1]]})
-        if "/contents/tools/" in path:
-            return ok({"content": base64.b64encode(self.source.encode()).decode()})
+        if "/contents/" in path and "ci-red-guard.yml" not in path:
+            name, sha = path.split("/contents/")[1].split("?ref=")
+            text = self.files.get((name, sha), self.files.get(name, self._text(name)))
+            if text is None:
+                return 1, "", "gh: Not Found (HTTP 404)"
+            return ok({"content": base64.b64encode(text.encode()).decode()})
         if "/actions/workflows/" in path:
             file, query = path.split("/workflows/")[1].split("/runs?")
             want = dict(p.split("=", 1) for p in query.split("&"))
@@ -129,6 +149,12 @@ class Site(World):
                     and all(r[keys[k]] == v for k, v in want.items() if k in keys)]
             return ok({"total_count": len(rows), "workflow_runs": rows})
         return super()._rest(argv)
+
+    def _text(self, name):
+        """沒有特別指定的檔：workflow 有那個叫 `tests` 的步驟，AutoClaude 與根層的測試檔都在。"""
+        if name.startswith(FLOWS):
+            return FLOW
+        return self.source if name.startswith(("tools/tests/", "AutoClaude/tests/")) else None
 
     def cannot_get_a_machine(self, rid):
         """這支 run 的 job 沒領到機器就被 GitHub 取消。"""

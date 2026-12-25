@@ -25,6 +25,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from failure_patterns import pytest_skip  # noqa: E402  ← pytest 略過行的寫法只有一家
 from skip_profile_key import platform_of, profile_axis_problems  # noqa: E402
 from skip_tag_policy import (  # noqa: E402
     _EXEMPT_HANDOVER_RE,
@@ -156,16 +157,14 @@ def open_debt(census: Mapping[str, int]) -> int:
 #     此時「共 0 支 skip」是**量不到**，不是量到零，回綠等於把塌掉當健康。
 #   · 摘要說有、`-rs` 解析不出來 ⇒ `-rs` 從呼叫端消失，或 SKIPPED 行格式改變 ⇒ 紅。
 #
-#: `-rs` 區塊的一行＝`SKIPPED [n] <路徑>:<行號>: <理由>`。
-#: 🔴 位置前綴刻意用**第二個** regex 剝掉，不寫成第一個 regex 裡的 `[^:]*`——
-#: Windows 路徑與行號本身就含 `:`（`tests\x.py:321:`），寫成那樣會讓 136 支只認出 2 支
-#: （R79 落地當回合實測，不是假想；那 2 支剛好是沒有位置前綴的形態，所以看起來還「有在動」）。
-#: 沒有位置前綴的行（無條件 skip）也要吃得下，故 `sub(count=1)` 而不是要求它一定存在。
-_SKIPPED_LINE_RE = re.compile(r"^SKIPPED \[(\d+)\] (.*)$", re.MULTILINE)
-#: 兩種位置形態都要剝：`<檔>.py:<行號>: `（一般）與 `<檔>.py: `（模組層／conftest 層，
-#: 沒有行號——實測 `test_pgvector_real_recall.py` 那 2 支就是這一種，不處理的話理由會
-#: 帶著路徑前綴，標籤判定（標籤必須在**最前面**）當場失效）。
-_SKIP_LOCATION_RE = re.compile(r"^.*?\.py:(?:\d+:)? ")
+#: `-rs` 區塊的行有兩種寫法，解析住 `failure_patterns.pytest_skip`（非綠守衛共用同一份）：
+#: GitHub 上帶 `--no-fold-skipped`，一支一行 `SKIPPED <節點名> - Skipped: <理由>`；本機合併成
+#: `SKIPPED [n] <路徑>:<行號>: <理由>`。
+#: 🔴 合併行的位置前綴不可寫成 `[^:]*`——Windows 路徑與行號本身就含 `:`（`tests\x.py:321:`），
+#: 寫成那樣會讓 136 支只認出 2 支（R79 落地當回合實測，不是假想；那 2 支剛好是沒有位置前綴的
+#: 形態，所以看起來還「有在動」）。`<檔>.py: `（模組層／conftest 層，沒有行號——實測
+#: `test_pgvector_real_recall.py` 那 2 支就是這一種）與完全沒有位置的也要吃得下：理由帶著路徑前綴，
+#: 標籤判定（標籤必須在**最前面**）當場失效。
 
 #: pytest 的**摘要行**（`-q` 與非 `-q` 皆為同一形態的超集合）：至少一個 `N <結果詞>`
 #: 或 `no tests ran`，且尾巴帶 ` in <秒數>s`。刻意不比對整行開頭的 `=` 裝飾——`-q` 沒有。
@@ -179,11 +178,8 @@ _SUMMARY_SKIPPED_RE = re.compile(r"(\d+) skipped\b")
 
 def skipped_reasons(pytest_output: str) -> list[str]:
     """從 `-rs` 區塊抽出每一支 skip 的理由（`SKIPPED [n]` 的 n 代表 n 支，逐支展開）。"""
-    out: list[str] = []
-    for count, rest in _SKIPPED_LINE_RE.findall(pytest_output or ""):
-        reason = _SKIP_LOCATION_RE.sub("", rest, count=1).strip()
-        out.extend([reason] * int(count))
-    return out
+    rows = filter(None, map(pytest_skip, (pytest_output or "").split("\n")))
+    return [row.reason for row in rows for _ in range(row.count)]
 
 
 def declared_skipped(pytest_output: str) -> int | None:
@@ -1240,6 +1236,12 @@ def skip_group_census_problems(
 # 刻意寫成兩行而非逐條一行：本檔緊貼 `guardrail_lib<=400`，而註解不計 `count_loc`。
 _TAG_HOME_PLATFORMS = {WINDOWS_NATIVE_SKIP_TAG: ("win32",), MAC_NATIVE_SKIP_TAG: ("darwin",),
                        POSIX_NATIVE_SKIP_TAG: ("darwin", "linux")}
+
+
+# 純函式：這句 skip 理由說它只在哪些平台跑得到；沒有平台標籤回空。非綠守衛用它判別的平台的綠能不能
+# 替這支略過的測試作證（APD §21.12 十一）。
+def home_platforms(reason: str) -> tuple[str, ...]:
+    return next((p for t, p in _TAG_HOME_PLATFORMS.items() if reason.lstrip().startswith(t)), ())
 
 
 # 純函式：`platform` 上的 `platform` 群 skip，需要哪些平台才承接得住（由標籤語意推導）。

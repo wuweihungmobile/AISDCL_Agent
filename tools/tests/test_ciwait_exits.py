@@ -193,17 +193,6 @@ class TestPrintedWayWorks(Printed):
         self.assertEqual(done, 0)
         self.passes(hub, 3.3)
 
-    def test_another_platform_cannot_vouch_for_a_test_its_own_job_skips(self):
-        """S19 P2-2：只在 macOS 壞，就在 macOS 標略過，再指 Linux 的綠替它作證。"""
-        hub = grown(red(1), green(50, sha=D), green(60, sha=D, file="other.yml"))
-        hub.line, hub.said = [A, C, D], {40: PASSED, 50: f"SKIPPED {NAME}\n", 60: PASSED}
-        for hours in (0, 3):
-            tick(hub, hours)
-        issue = str(items(hub)[1].evidence.issue)
-        rc, out = cli(hub, at(3.1), "--board-verdict", issue, "rooted", "--proof", f"{C} run=60")
-        self.assertEqual((rc, "SKIPPED" in out), (1, True), out)
-        self.blocked(hub, 3.2, "不是通過")
-
     def test_a_test_that_was_rewritten(self):
         """原測試刪掉或略過：指修復提交裡的替代測試。"""
         new = "test_y.T.test_new"
@@ -332,6 +321,126 @@ class TestPrintedWayWorks(Printed):
                 self.assertNotRegex(bare, r"[\"`$\\]| => |\s(?:run|test|job|step)=", flow.name)
                 seen += 1
         self.assertGreater(seen, 100, "名字真的掃到了")
+
+MAC, WIN, LNX = "macos-compat-ci.yml", "windows-compat-ci.yml", "autoclaude-ci.yml"
+OTHER_CASE = "tests/test_a.py::test_y"
+ON_WINDOWS, ON_MAC, ON_POSIX = (f"[{x}-NATIVE-ONLY]" for x in ("WINDOWS", "MAC", "POSIX"))
+
+
+class TestEachPlatformNeedsItsOwnProof(Printed):
+    """S24 P2-A（S19 P2-2 的另一半）：只在 macOS 壞的測試，在 macOS 標略過或排除，再指 Linux 的綠替它作
+    證。在哪個平台紅就要那個平台的證據；本來就只屬於別的平台的，略過理由寫平台標籤才收。"""
+
+    def world(self, own, other=f"PASSED {CASE}\n", *, name=CASE, here=MAC, there=LNX, **more):
+        """`here` 上紅了；修復之後 `here` 綠、log 是 `own`，`there` 也綠、log 是 `other`。"""
+        hub = grown(red(1, age_h=5, file=here), green(50, file=here),
+                    green(60, file=there, **more))
+        bad = f"===== FAIL: {name} =====" if "::" not in name else f"FAILED {name} - assert 0"
+        hub.said |= {1: f"{bad}\n##[error]Process completed with exit code 1.\n", 50: own,
+                     60: other}
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        self.assertEqual(gate(hub, 3)[0], 1, "同 job 的綠不算修好")
+        return hub, str(items(hub)[1].evidence.issue)
+
+    def ask(self, hub, issue, more=" run=60", hours=3.1):
+        return cli(hub, at(hours), "--board-verdict", issue, "rooted", "--proof", C + more)
+
+    def test_a_green_elsewhere_is_refused(self):
+        rest = f"PASSED {OTHER_CASE}\n"
+        cases = {
+            "標略過": f"SKIPPED {CASE} - Skipped: 先略過",
+            "整檔略過": "SKIPPED tests/test_a.py - Skipped: 先略過",
+            "合併格式": "SKIPPED [1] tests/test_a.py:3: 先略過",
+            "合併格式（Windows 路徑）": "SKIPPED [1] tests\\test_a.py:3: 先略過",
+            "標籤說的就是紅的平台": f"SKIPPED {CASE} - Skipped: {ON_MAC} x",
+            "標籤含紅的平台": f"SKIPPED {CASE} - Skipped: {ON_POSIX} x",
+            "缺工具不是平台": f"SKIPPED {CASE} - Skipped: [TOOL-ABSENCE] x",
+            "屬於 Windows，卻指 Linux": f"SKIPPED {CASE} - Skipped: {ON_WINDOWS} x",
+            "標籤不在最前面": f"SKIPPED {CASE} - Skipped: 不是 {ON_WINDOWS}",
+            "合併格式就算有標籤也看不出是哪一支":
+                f"SKIPPED [1] tests/test_a.py:3: {ON_WINDOWS} x"}
+        for what, line in cases.items():
+            with self.subTest(what):
+                hub, issue = self.world(rest + line + "\n")
+                rc, out = self.ask(hub, issue)
+                self.assertEqual(rc, 1, out)
+                self.assertRegex(out, "macOS|略過|SKIPPED")
+                self.blocked(hub, 3.2, "證明不了修好了")
+
+    def test_a_class_skipped_by_its_setup_is_not_visible_in_the_folded_form(self):
+        """合併格式把 `setUpClass` 的略過記在 pytest 自己的檔上，連是哪個測試檔都看不到。"""
+        hub, issue = self.world(
+            "PASSED tests/test_b.py::test_y\n"
+            "SKIPPED [2] ../.venv/lib/site-packages/_pytest/unittest.py:523: 先略過\n",
+            name="tests/test_a.py::T::test_x", other="PASSED tests/test_a.py::T::test_x\n",
+            there="macos-extra.yml")
+        rc, out = self.ask(hub, issue)
+        self.assertEqual((rc, "看不出" in out), (1, True), out)
+
+    def test_the_same_rule_for_the_root_suite(self):
+        """根層 unittest 與 pytest 同一套：同一份 log 換標籤，結果跟著換。"""
+        for tag, there, rc in ((None, LNX, 1), (ON_POSIX, LNX, 1), (ON_WINDOWS, LNX, 1),
+                               (ON_WINDOWS, WIN, 0)):
+            with self.subTest(tag=tag, there=there):
+                mark = f"已標籤 {tag}" if tag else "未標籤"
+                own = f"   - [{mark}] {NAME}\n       理由：{tag or ''} x\nPASSED {OTHER}\n"
+                hub, issue = self.world(own, PASSED, name=NAME, there=there)
+                got, out = self.ask(hub, issue)
+                self.assertEqual(got, rc, out)
+
+    def test_a_test_that_belongs_to_another_platform_leaves_with_that_platforms_green(self):
+        """誤在別的平台跑紅，正確修法就是標略過：印出來的指令照做就通，判定寫明是哪個平台。"""
+        for tag, here, there, where in ((ON_WINDOWS, MAC, WIN, "Windows"),
+                                        (ON_MAC, LNX, MAC, "macOS"), (ON_POSIX, WIN, MAC, "macOS"),
+                                        (ON_POSIX, WIN, LNX, "Linux")):
+            for line in (f"SKIPPED {CASE} - Skipped: {tag} x",
+                         f"SKIPPED tests/test_a.py - Skipped: {tag} 整檔",
+                         f"SKIPPED tests/test_a.py - unittest.case.SkipTest: {tag} 整檔"):
+                with self.subTest(tag=tag, there=there, line=line):
+                    hub, _issue = self.world(f"PASSED {OTHER_CASE}\n{line}\n", here=here,
+                                             there=there)
+                    way = self.blocked(hub, 3.1, "只屬於")
+                    fill = re.search(r"run=<([^>]+)>", way[0]).group(1)
+                    self.assertIn(where, fill)
+                    done = run_as_printed(self, hub, 3.2, way[0], 修復提交=C, **{fill: "60"})
+                    self.assertEqual(done, 0)
+                    self.passes(hub, 3.3)
+                    self.assertIn(f"home:{where}", B.load(hub).verdicts[0]["proof"])
+
+    def test_the_home_platform_must_really_pass_it(self):
+        for other in (f"SKIPPED {CASE} - Skipped: 先略過\n", f"PASSED {OTHER_CASE}\n",
+                      f"XFAIL {CASE} - known\n"):
+            with self.subTest(other):
+                hub, issue = self.world(f"SKIPPED {CASE} - Skipped: {ON_WINDOWS} x\n", other,
+                                        there=WIN)
+                self.assertEqual(self.ask(hub, issue)[0], 1)
+
+    def test_an_untagged_skip_is_told_how_to_become_a_legal_one(self):
+        hub, _issue = self.world(f"SKIPPED {CASE} - Skipped: 先略過\n", there=WIN)
+        self.blocked(hub, 3.1, "不是通過")
+        out = gate(hub, 3.1)[1]
+        for word in (ON_WINDOWS, "略過理由最前面", "test=", "run="):
+            self.assertIn(word, out)
+
+    def test_another_job_on_the_same_platform_may_vouch(self):
+        """別支 workflow、但同一種作業系統（機型不同也算）：照收。"""
+        hub, issue = self.world("PASSED tests/test_b.py::test_z\n", there="macos-extra.yml")
+        hub.shape[60] = [("full", "success", "tests", "macos-15-intel")]
+        self.assertEqual(self.ask(hub, issue)[0], 0)
+        self.passes(hub, 3.2)
+
+    def test_unlisted_without_any_skip_keeps_the_old_way(self):
+        """原 job 沒說略過、只是沒列名（例如指令篩掉了）：照舊收人指的綠。"""
+        hub, issue = self.world("1 passed, 1 deselected in 0.1s\n")
+        self.assertEqual(self.ask(hub, issue)[0], 0)
+        self.passes(hub, 3.2)
+
+    def test_the_home_platform_is_not_offered_when_the_red_machine_is_unknown(self):
+        hub, issue = self.world(f"SKIPPED {CASE} - Skipped: {ON_WINDOWS} x\n", there=WIN)
+        hub.shape[1] = [("unit", "failure", "tests", "self-hosted")]
+        self.assertEqual(self.ask(hub, issue)[0], 1)
+
 
 class TestEveryRedNameHasAWayOut(Printed):
     """S19 P1-1：從紅 log 抽到的名字，綠 run 永遠列不出來 ⇒ 修好了也證明不了，兩小時後所有推送鎖死，

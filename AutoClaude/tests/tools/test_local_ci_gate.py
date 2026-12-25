@@ -436,7 +436,7 @@ def test_gate_pytest_default_args_no_loadgroup_when_pg_absent(
     # GitHub 上多印逐支結果（非綠守衛認名字用），本機不加
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     m.gate_pytest(list(m.DEFAULT_PYTEST_ARGS))
-    assert calls[-1][3:] == [*m.DEFAULT_PYTEST_ARGS, "-rsfExXp"]
+    assert calls[-1][3:] == [*m.DEFAULT_PYTEST_ARGS, "-rsfExXp", "--no-fold-skipped"]
 
 
 # --- (f) liveness advisory 失敗不影響閘門結果 ---

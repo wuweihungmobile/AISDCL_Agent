@@ -103,7 +103,7 @@ jobs:
         # `-p no:xdist -o addopts=`。
         run: |
           python -m pytest tests/integration/test_pgvector_real_recall.py \
-            -v --tb=short -m pg_real -p no:xdist -o addopts= \
+            -v -rsfExX --no-fold-skipped --tb=short -m pg_real -p no:xdist -o addopts= \
             --junitxml=.ac4_junit.xml
 
       - name: Collect AC4 metrics (labeled PR 模式)

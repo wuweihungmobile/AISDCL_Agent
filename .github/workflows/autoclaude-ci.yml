@@ -144,7 +144,7 @@ jobs:
         run: |
           set -o pipefail
           pytest_rc=0
-          python -m pytest tests/ -q -rsfExXp --tb=short \
+          python -m pytest tests/ -q -rsfExXp --no-fold-skipped --tb=short \
             | tee autoclaude-pytest.log || pytest_rc=$?
           echo "AUTOCLAUDE-TEST-PYTEST-RC=$pytest_rc"
           census_rc=0
@@ -240,8 +240,9 @@ jobs:
           pip install -e ".[dev]"
 
       - name: Run equivalence snapshot tests (verbose)
+        # `-rsfExX --no-fold-skipped`：`-v` 不印整檔略過與略過理由，補印才認得出是哪幾支（非綠守衛）。
         run: |
-          python -m pytest tests/equivalence/ -v --tb=short
+          python -m pytest tests/equivalence/ -v -rsfExX --no-fold-skipped --tb=short
 
   # P1 #2：PG 契約測（pgvector/pgvector:pg17 service container）
   # SD_09 R56 P0-1d 揪修：原 postgres:17 無 pgvector extension，但 `alembic upgrade head`
@@ -391,7 +392,7 @@ jobs:
         run: |
           set -o pipefail
           pytest_rc=0
-          python -m pytest tests/contract/ tests/integration/ tests/infra/ -q -rsfExXp --tb=short \
+          python -m pytest tests/contract/ tests/integration/ tests/infra/ -q -rsfExXp --no-fold-skipped --tb=short \
             --dist loadgroup \
             | tee pg-contract-pytest.log || pytest_rc=$?
           echo "PG-CONTRACT-PYTEST-RC=$pytest_rc"
@@ -539,7 +540,7 @@ jobs:
         # SD_09 W0 Z1 解除（2026-05-20，B-09）：X1/Y1/B-01/B-07/B-08 全綠後移除 continue-on-error: true
         run: |
           python -m pytest tests/integration/test_pgvector_real_recall.py \
-            -v --tb=short -m pg_real -p no:xdist -o addopts= \
+            -v -rsfExX --no-fold-skipped --tb=short -m pg_real -p no:xdist -o addopts= \
             --junitxml=.ac4_junit.xml
 
       # 🔴 R79（D-skipped #4）：ADR-SD08-003 §2.2 場景 #4 的 p95 SLA 首次接上通道。
@@ -566,7 +567,7 @@ jobs:
           set -o pipefail
           perf_rc=0
           python -m pytest tests/perf/test_pgvector_recall_perf.py \
-            -q -rsfExXp --tb=short -m pg_real -p no:xdist -o addopts= \
+            -q -rsfExXp --no-fold-skipped --tb=short -m pg_real -p no:xdist -o addopts= \
             | tee pgvector-perf.log || perf_rc=$?
           echo "PGVECTOR-PERF-PYTEST-RC=$perf_rc"
           PGVECTOR_PERF_RC="$perf_rc" python - <<'PY'
@@ -884,7 +885,7 @@ jobs:
           # AutoClaude/pyproject.toml），perf 基準計時會被 worker 互搶 CPU 污染，且
           # tests/perf/conftest.py 的 pytest_sessionfinish 整檔覆寫結果檔在多 worker
           # 下會互蓋；比照同檔 pg_real／mutmut 既有 5 處寫法停用 xdist
-          python -m pytest tests/perf/ -v --tb=short -m perf -p no:xdist -o addopts=
+          python -m pytest tests/perf/ -v -rsfExX --no-fold-skipped --tb=short -m perf -p no:xdist -o addopts=
 
       # SD_09 W0 B-08：確認 perf_results.json 已由 conftest pytest_sessionfinish 寫出
       - name: Verify perf_results.json present

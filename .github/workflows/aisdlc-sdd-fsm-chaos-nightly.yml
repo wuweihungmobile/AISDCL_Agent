@@ -106,7 +106,8 @@ jobs:
           # 修復的競態風險。若日後想重新啟用，見上方分析與 §6.5 的可逆收斂建議。
           # `-p no:xdist`：本 job 無 addopts 強制平行，加此旗標只是把「本來就
           # 序列跑」的事實顯式化（零行為改變），供 pytest 呼叫站點普查鎖辨識。
-          python -m pytest tools/fsm_runtime/tests/ -m chaos -v -p no:xdist
+          # `-rsfExX --no-fold-skipped`：`-v` 不印整檔略過與略過理由，補印才認得出是哪幾支（非綠守衛）。
+          python -m pytest tools/fsm_runtime/tests/ -m chaos -v -rsfExX --no-fold-skipped -p no:xdist
 
       - name: Run 100-round chaos sweep
         working-directory: AISDLC_SDD/AISDLC_SDD_v0.01
@@ -225,7 +226,7 @@ jobs:
           # `[cpu_budget] xdist nodes confirmed=<N>` 兩行可稽核字面，接住上方的
           # broadcast 鏈。`-n auto --dist worksteal`：見本 job 頂部 WHY（原子寫入
           # 已修競態，本機連續 10 次實測全綠）。
-          python -m pytest tools/fsm_runtime/tests/ -m chaos -v -n auto --dist worksteal
+          python -m pytest tools/fsm_runtime/tests/ -m chaos -v -rsfExX --no-fold-skipped -n auto --dist worksteal
 
       - name: Run 100-round chaos sweep
         working-directory: AISDLC_SDD/${{ steps.latest_version.outputs.version }}

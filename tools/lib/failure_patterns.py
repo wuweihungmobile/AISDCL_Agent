@@ -11,6 +11,7 @@ runner 輸出**（`# run_root_unittests 失敗明細` 區塊的 `===== FAIL: <id
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 #: `===== FAIL: 模組.類別.方法 =====`；subTest 失敗時名字後面多一段 `(n=1)` 或 `[訊息]`，要去掉才認
 #: 得是哪一支。`setUpClass (模組.類別)` 這種 fixture 層條目不是測試名（沒有點），不收。
@@ -42,8 +43,15 @@ _WORD_LAST = re.compile(
 _UNITTEST_LINE = re.compile(r"^\S+ \(([\w.]+)\)(?: .*)? \.\.\. (\w+)")
 #: 同一個 Gradle 格式的通過與略過（`build.gradle.kts` 的 `testLogging` 讓綠 run 也印）。
 _GRADLE_DONE = re.compile(r"^([A-Za-z_][\w.$]*) > (.+?)(?:\(\))? (PASSED|SKIPPED|FAILED)$")
-#: 根層跑測工具的 skip 清單：`- [已標籤 [ENV-DISABLED]] <名>`、`- [未標籤] setUpClass (<類別>)`。
-_CENSUS = re.compile(r"^- \[(?:已標籤 \[.*?\]|未標籤)\] (?:\w+ \()?([\w.]+)\)?$")
+#: 根層跑測工具的 skip 清單：`- [已標籤 [ENV-DISABLED]] <名>`、`- [未標籤] setUpClass (<類別>)`；
+#: 下一行是 `理由：…`。
+_CENSUS = re.compile(r"^- \[(?:已標籤 (\[.*?\])|未標籤)\] (?:\w+ \()?([\w.]+)\)?$")
+_CENSUS_WHY = "理由："
+#: pytest 的略過行。帶 `--no-fold-skipped`（CI 都帶）：`SKIPPED <節點名> - Skipped: <理由>`，
+#: 整檔略過的節點名就是檔名。沒帶就合併成 `SKIPPED [n] <檔>:<行>: <理由>`，看不出是哪幾支；
+#: 位置裡本身有冒號，認到第一個 `.py:` 為止，沒有位置的整段都是理由。
+_SKIP_NAMED = re.compile(r"^SKIPPED ([^\s\[]+(?:\[.*?\](?= - |$))?)")
+_SKIP_FOLDED = re.compile(r"^SKIPPED \[(\d+)\] (?:(.*?\.py):(?:\d+:)? )?(.*)$")
 _COLOR = re.compile(r"\x1b\[[0-9;]*m")
 #: 測試範圍標記。同一支 job 先後跑兩個版本、節點名完全一樣時（`ci-gate.sh` 的 SDD v0.01 與
 #: LATEST），跑測腳本先印 `[test-scope] <目錄>/`，之後的 pytest 名都冠上它，否則一版的通過會替另一
@@ -92,11 +100,52 @@ def named_results(lines: list[str]) -> dict[str, set[str]]:
         elif hit := _UNITTEST_LINE.match(line):
             name, word = hit.group(1), "PASSED" if hit.group(2) == "ok" else hit.group(2).upper()
         elif hit := _CENSUS.match(line):
-            name, word = hit.group(1), "SKIPPED"
+            name, word = hit.group(2), "SKIPPED"
         else:
             continue
         out.setdefault(scope + name if _is_pytest(name) else name, set()).add(word)
     return out
+
+
+class Skip(NamedTuple):
+    where: str      # 節點名；整檔略過只有檔名
+    count: int
+    reason: str
+    folded: bool    # 合併行：`where` 是檔名（或空），看不出是哪幾支
+
+
+def pytest_skip(line: str) -> Skip | None:
+    """這一行是不是 pytest 摘要裡的略過（逐支、subTest、合併三種寫法）。skip 普查與非綠守衛共用。"""
+    if hit := _SKIP_FOLDED.match(line):
+        count, where, reason = hit.groups()
+        return Skip((where or "").replace("\\", "/"), int(count), reason.strip(), True)
+    hit = (PYTEST_SUBTEST if line.startswith("SUBSKIPPED") else _SKIP_NAMED).match(line)
+    if not hit or not _is_pytest(hit.group(hit.lastindex)):
+        return None
+    reason = line[hit.end():].removeprefix(" - ").removeprefix("Skipped: ")
+    return Skip(hit.group(hit.lastindex), 1, reason.strip(), False)
+
+
+def skip_reasons(lines: list[str]) -> tuple[dict[str, set[str]], set[str]]:
+    """log 裡的略過：`(名字 → 理由原文, 合併行的位置)`，名字寫法同 `named_results`。整檔略過記在檔名
+    下。合併行只有位置（可能是空的、或共用的輔助檔），看不出略過的是哪幾支，所以另外放。"""
+    out: dict[str, set[str]] = {}
+    folded: set[str] = set()
+    rows = [row for step in _steps(lines) for row in step]
+    for n, (scope, line) in enumerate(rows):
+        if (got := pytest_skip(line)) and got.folded:
+            folded.add(scope + got.where)
+            continue
+        if got:
+            name, why = scope + got.where, got.reason
+        elif hit := _CENSUS.match(line):
+            after = rows[n + 1][1] if n + 1 < len(rows) else ""
+            said = after.startswith(_CENSUS_WHY)
+            name, why = hit.group(2), after[len(_CENSUS_WHY):] if said else hit.group(1) or ""
+        else:
+            continue
+        out.setdefault(name, set()).add(why)
+    return out, folded
 
 
 def _red_name(line: str) -> str:

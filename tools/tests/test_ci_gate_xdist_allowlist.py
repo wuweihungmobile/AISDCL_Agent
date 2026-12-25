@@ -14,6 +14,7 @@ import subprocess
 import sys
 import unittest
 from _temp_scope import tempfile
+from collections import Counter
 from pathlib import Path
 
 # tools/tests → tools → 根目錄（REPO_ROOT）；ci-gate.sh 位於 AISDLC_SDD/scripts/ 下。
@@ -23,7 +24,8 @@ CI_GATE_PS1 = REPO_ROOT / "AISDLC_SDD" / "scripts" / "ci-gate.ps1"
 PRE_PUSH = REPO_ROOT / "tools" / "git-hooks" / "pre-push"
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
-from lib.failure_patterns import extract_failed_tests, named_results  # noqa: E402
+from lib import skip_group_policy  # noqa: E402
+from lib.failure_patterns import extract_failed_tests, named_results, skip_reasons  # noqa: E402
 
 #: DEF-200-289：三處 orchestrator 匯出段的共同錨點字面值（存在即視為已接線；
 #: 三份檔案各自的變數命名慣例不同——bash 用 `"$PY"`／`$TOPLEVEL`，PowerShell 用
@@ -319,7 +321,7 @@ _JUSTIFIED_SERIAL_SITES: tuple[tuple[str, str, str], ...] = (
     ("workflows/autoclaude-ci.yml", "tests/plugins/token_guard", "mutmut runner hash"),
     ("workflows/autoclaude-ci.yml", "test_goal_synthesis_plugin.py", "mutmut runner hash"),
     ("workflows/autoclaude-ci.yml", "tests/core/orchestration", "mutmut runner hash"),
-    ("workflows/autoclaude-ci.yml", "tests/perf/ -v --tb=short -m perf", "perf 計時純度"),
+    ("workflows/autoclaude-ci.yml", "tests/perf/ -v ", "perf 計時純度"),
     ("workflows/autoclaude-mutation-on-change.yml", "tests/plugins/token_guard",
      "mutmut runner hash"),
     ("workflows/autoclaude-pg-e2e-on-label.yml", "test_pgvector_real_recall.py",
@@ -339,7 +341,7 @@ _JUSTIFIED_SERIAL_SITES: tuple[tuple[str, str, str], ...] = (
      "perf 計時純度"),
     ("AISDLC_SDD/scripts/ci-gate.ps1", '-m "not chaos" -q -rs -p no:xdist',
      "chaos／凍結基線 snapshot 競態，v0.01 不可原地修"),
-    ("workflows/aisdlc-sdd-fsm-chaos-nightly.yml", "-m chaos -v -p no:xdist",
+    ("workflows/aisdlc-sdd-fsm-chaos-nightly.yml", "-m chaos -v -rsfExX",
      "chaos／凍結基線 snapshot 競態，v0.01 不可原地修"),
     ("AutoClaude/tools/run_local_nightly.ps1", "-m chaos -q -p no:xdist",
      "chaos／凍結基線 snapshot 競態，v0.01 不可原地修"),
@@ -399,14 +401,18 @@ class PytestInvocationSiteCensusTest(unittest.TestCase):
                           "合成片段不含任何既有登記列，全部應判死列")
 
 
-# ── 非綠守衛（APD §21.12 十一）：GitHub 上的 pytest 指令要列得出失敗名與通過名 ──
-# `-r` 單給 `s` 會蓋掉預設的 `fE`（紅了不印是哪一支），沒有 `p` 或 `-v` 則綠了不印通過名。
+# ── 非綠守衛（APD §21.12 十一）：GitHub 上的 pytest 指令要列得出失敗、通過、略過的名字 ──
+# `-r` 單給 `s` 會蓋掉預設的 `fE`（紅了不印是哪一支），沒有 `p` 或 `-v` 則綠了不印通過名。略過沒帶
+# `--no-fold-skipped` 會合併成 `SKIPPED [n] 檔:行`，看不出是哪一支；`-v` 也不印整檔略過與理由，所以
+# 帶了 `-v` 仍要 `-rs…`（S24 P2-A：標略過之後拿別的平台的綠就能結案）。
 _RESULT_NAME_SHELL = (*sorted(_WORKFLOWS_DIR.glob("*.yml")), CI_GATE)
 _RESULT_NAME_PYTHON = (_p("AutoClaude", "tools", "local_ci_gate.py"),
                        _p("tools", "integration_gate_core.py"))
 _SHELL_PYTEST_RE = re.compile(r"-m\s+pytest\b|(?:^\s*(?:run:\s*)?|[;&|]\s*)pytest\s")
-_REPORT_VARIABLE = 'then PYTEST_P="p"; fi'
-_REPORT_HELPER = 'return ["-rsfExXp"] if os.environ.get("GITHUB_ACTIONS") == "true" else []'
+_UNFOLD = "--no-fold-skipped"
+_REPORT_VARIABLE = f'then PYTEST_P="p {_UNFOLD}"; fi'
+_REPORT_HELPER = (f'return ["-rsfExXp", "{_UNFOLD}"] if os.environ.get("GITHUB_ACTIONS") == "true"'
+                  ' else []')
 #: `(檔名, 指令片段, 為什麼可以不列名)`
 _NAMELESS_ALLOWED: tuple[tuple[str, str, str], ...] = tuple(
     (name, f'--runner="python -m pytest -x -q -p no:xdist -o addopts= {target}',
@@ -419,11 +425,12 @@ _NAMELESS_ALLOWED: tuple[tuple[str, str, str], ...] = tuple(
 
 
 def _lists_names(command: str) -> bool:
-    command = command.replace("${PYTEST_P}", "p")  # ci-gate.sh：GitHub 上才補的 `p`
+    command = command.replace("${PYTEST_P}", f"p {_UNFOLD}")  # ci-gate.sh：GitHub 上才補的
     given = re.findall(r"(?<!\S)-r([A-Za-z]+)", command)
     chars = given[-1] if given else "fE"
     verbose = re.search(r"(?<!\S)-v(?!\S)", command) and not re.search(r"(?<!\S)-q(?!\S)", command)
-    return "A" in chars or ({"f", "E"} <= set(chars) and bool("p" in chars or verbose))
+    return _UNFOLD in command.split() and (
+        "A" in chars or ({"s", "f", "E"} <= set(chars) and bool("p" in chars or verbose)))
 
 
 def _shell_commands(text: str) -> list[tuple[int, str]]:
@@ -476,7 +483,7 @@ class PytestResultNamesCensusTest(unittest.TestCase):
                 if not hit:
                     bare.append(f"{path.name}:{lineno}")
         self.assertGreaterEqual(total, 20, "掃描面塌了：指令寫法變了而判準沒跟上")
-        self.assertEqual(bare, [], "紅時印不出失敗名或綠時印不出通過名（加 -rsfExXp 或 -v）")
+        self.assertEqual(bare, [], f"印不出失敗、通過或略過的名字（加 -rsfExXp {_UNFOLD}）")
         self.assertEqual(sorted(set(_NAMELESS_ALLOWED) - used), [], "例外清單有死列")
 
     def test_every_python_argv_lists_names(self) -> None:
@@ -490,11 +497,75 @@ class PytestResultNamesCensusTest(unittest.TestCase):
 
     def test_negative_self_proof(self) -> None:
         for command in ("python -m pytest -q -rs tests/", "pytest -q", "python -m pytest -v -rs",
-                        "python -m pytest -q -rfE", "python -m pytest -v -q"):
+                        "python -m pytest -q -rfE", "python -m pytest -v -q", "pytest -v tests/"):
+            self.assertFalse(_lists_names(f"{command} {_UNFOLD}"), command)
+        for command in ("pytest -q -rsfExXp", "pytest -v -rsfE", "pytest -rA"):
             self.assertFalse(_lists_names(command), command)
+            self.assertTrue(_lists_names(f"{command} {_UNFOLD}"), command)
         self.assertEqual([n for n, _ in _shell_commands("a\n  pytest -q\nx; pytest -q")], [2, 3])
         source = 'def f():\n    run([py, "-m", "pytest", "-q"])\n'
         self.assertEqual(_python_nameless(source), (1, [2]))
+
+    def _really_run(self, files: dict[str, str], *flags: str) -> str:
+        """真起一次 pytest（CI 那組 `-r` 旗標），回它印的東西。"""
+        with tempfile.TemporaryDirectory(prefix="pytest_result_names_") as tmp:
+            for name, body in files.items():
+                Path(tmp, name).write_text(body, encoding="utf-8")
+            done = subprocess.run(
+                [sys.executable, "-m", "pytest", "-q", "-rsfExXp", *flags, "-p",
+                 "no:cacheprovider", "-c", os.devnull, "--rootdir", tmp, "--confcutdir", tmp,
+                 *files],
+                cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                env={**os.environ, "PYTEST_ADDOPTS": ""}, timeout=120)
+        return done.stdout + done.stderr
+
+    def test_every_kind_of_skip_is_listed_with_its_name_and_reason(self) -> None:
+        """S24 P2-A：pytest 預設把略過合併成 `SKIPPED [n] 檔:行`，守衛看不出是哪一支，標了略過再
+        拿別的平台的綠就能結案。帶 `--no-fold-skipped` 之後每一種略過都要有名字與理由；兩種寫法
+        交給 skip 普查數出來要一模一樣（普查讀不到會當成量測塌掉，CI 直接紅）。"""
+        tag = "[MAC-NATIVE-ONLY] "
+        files = {
+            "test_case.py": (
+                "import pytest, unittest\n"
+                "def test_ok(): pass\n"
+                f"@pytest.mark.skip(reason='{tag}標記')\n"
+                "def test_mark(): pass\n"
+                f"@pytest.mark.skipif(True, reason='{tag}參數 - 有連字號')\n"
+                "@pytest.mark.parametrize('v', ['a b', 'c - d'])\n"
+                "def test_param(v): pass\n"
+                "@pytest.fixture\n"
+                f"def machine(): pytest.skip('{tag}前置')\n"
+                "def test_fixture(machine): pass\n"
+                "class U(unittest.TestCase):\n"
+                "    @classmethod\n"
+                f"    def setUpClass(cls): raise unittest.SkipTest('{tag}整類')\n"
+                "    def test_in_class(self): pass\n"
+                "class V(unittest.TestCase):\n"
+                "    def test_sub(self):\n"
+                f"        with self.subTest(n=1): self.skipTest('{tag}subTest')\n"),
+            "test_whole.py": (
+                f"import pytest\npytest.skip('{tag}整檔', allow_module_level=True)\n"),
+            "test_import.py": (
+                f"import pytest\npytest.importorskip('no_such_mod', reason='{tag}匯入')\n")}
+        want = {"test_case.py::test_mark": "標記",
+                "test_case.py::test_param[a b]": "參數 - 有連字號",
+                "test_case.py::test_param[c - d]": "參數 - 有連字號",
+                "test_case.py::test_fixture": "前置", "test_case.py::U::test_in_class": "整類",
+                "test_case.py::V::test_sub": "subTest", "test_whole.py": "整檔",
+                "test_import.py": "匯入"}
+        named = self._really_run(files, _UNFOLD)
+        self.assertEqual(skip_reasons(named.splitlines()),
+                         ({name: {tag + why} for name, why in want.items()}, set()), named)
+        listed = named_results(named.splitlines())
+        self.assertEqual({n for n, w in listed.items() if "SKIPPED" in w}, set(want), named)
+        folded = self._really_run(files)
+        self.assertNotIn("SKIPPED", set().union(*named_results(folded.splitlines()).values()))
+        counts = [Counter(skip_group_policy.skipped_reasons(text)) for text in (named, folded)]
+        self.assertEqual(counts[0], counts[1], folded)
+        for text in (named, folded):
+            got = skip_group_policy.skipped_reasons(text)
+            self.assertEqual((len(got), skip_group_policy.skip_measurement_problems(text, 8)),
+                             (8, []), text)
 
     def test_the_flags_really_print_names_the_guard_can_read(self) -> None:
         """真起一次 pytest：換版本後摘要寫法一變，這裡先紅。subTest 的外層照印 `PASSED`，
@@ -507,21 +578,14 @@ class PytestResultNamesCensusTest(unittest.TestCase):
             "    def test_sub(self):\n"
             "        with self.subTest(n=1):\n"
             "            self.fail('x')\n")
-        with tempfile.TemporaryDirectory(prefix="pytest_result_names_") as tmp:
-            Path(tmp, "test_case.py").write_text(case, encoding="utf-8")
-            done = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q", "-rsfExXp", "-p", "no:cacheprovider",
-                 "-c", os.devnull, "--rootdir", tmp, "--confcutdir", tmp, "test_case.py"],
-                cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                env={**os.environ, "PYTEST_ADDOPTS": ""}, timeout=120)
+        said = self._really_run({"test_case.py": case}, _UNFOLD)
         names = {n.split("::", 1)[-1]: words
-                 for n, words in named_results(done.stdout.splitlines()).items()}
-        said = done.stdout + done.stderr
+                 for n, words in named_results(said.splitlines()).items()}
         self.assertEqual(names.get("test_ok"), {"PASSED"}, said)
         self.assertEqual(names.get("test_no"), {"FAILED"}, said)
         self.assertIn("FAILED", names.get("T::test_sub", ()), said)
-        self.assertEqual({n.split("::", 1)[1] for n in extract_failed_tests(done.stdout)},
-                         {"test_no", "T::test_sub"}, done.stdout)
+        self.assertEqual({n.split("::", 1)[1] for n in extract_failed_tests(said)},
+                         {"test_no", "T::test_sub"}, said)
         said = ("[gw0] [ 9%] SUBSKIPPED(n='1') a.py::T::test_sub \n"
                 "[gw0] [ 9%] PASSED a.py::T::test_sub")
         self.assertEqual(named_results(said.splitlines())["a.py::T::test_sub"],

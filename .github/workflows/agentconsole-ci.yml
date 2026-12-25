@@ -146,8 +146,8 @@ jobs:
           WORKERS="$(python tools/lib/cpu_budget.py --legs 1)"
           echo "[cpu_budget] xdist workers=${WORKERS}"
           cd AgentConsole/engine-bridge
-          # -rsfExXp：通過、失敗、略過逐支列名，「原失敗測試這次真的跑過」才證明得出來（APD §21.12 十一）
-          python -m pytest -q -rsfExXp -n "${WORKERS}" --dist worksteal -p no:cacheprovider
+          # -rsfExXp --no-fold-skipped：通過、失敗、略過逐支列名，「原失敗測試這次真的跑過」才證明得出來（APD §21.12 十一）
+          python -m pytest -q -rsfExXp --no-fold-skipped -n "${WORKERS}" --dist worksteal -p no:cacheprovider
 
   backend:
     name: backend（Gradle clean build：單元＋Testcontainers 整合＋Checkstyle＋JaCoCo）

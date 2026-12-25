@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from . import population, proof
+from . import platforms, population, proof
 from .evidence import GUARD_JOB, GUARD_WORKFLOW, MAX_GREEN_CHECKS, PROOF_EVENTS, REPO, jobs_of
 from .ghio import Runner, gh_read, parse_ts
 from .model import Item, ReadError, RunFact
@@ -28,6 +28,10 @@ _ROOTED = re.compile(r"\A[^\n]*\n<!-- ci-rooted:([0-9a-f]{40}) (\S+)(?: (\S+))? 
 _KEY = re.compile(r"(?:^|\s)(run|test|job|step)=")
 WAY_OUT = ("；出路：`run=<列得出這些測試通過的 main 綠 run>`、`test=<修復提交裡的替代測試>`，"
            "或以 `CI-Fix: #<Issue>` 的提交讓同 job 在 main 真的轉綠（看板自動結案，不必判定）")
+#: 原本跑它的 job 略過了（或看不出有沒有）時的出路：別支綠 run 不能單獨作證。
+SKIP_WAY_OUT = ("；出路：修好它讓同 job 真的跑過；已改寫成別支就加 `test=<修復提交裡的替代測試>`；"
+                "它本來就只屬於別的平台，就在略過理由最前面標 [WINDOWS-NATIVE-ONLY]／"
+                "[MAC-NATIVE-ONLY]／[POSIX-NATIVE-ONLY]，再指那個平台逐支列出它通過的 main 綠 run")
 
 
 def rooted_record(body: object) -> tuple[str, datetime, str] | None:
@@ -130,17 +134,21 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
         return why, ""
     if not names:
         return "", f"run:{green.id}/{'step' if 'step' in fields else 'job'}"
+    home = ""
     if told:
-        # 原本跑它的 job 自己說略過（只在那個平台壞、就在那裡標略過）⇒ 別支 run 的綠不能替它作證
+        # 原本跑它的 job 自己說略過（只在那個平台壞、就在那裡標略過）⇒ 要標籤說的那個平台作證
         good = [j for j in here if j.get("conclusion") == "success"]
-        mine = proof.check(names, base, green.sha, good, run=run, needed=needed)
-        if mine.word == proof.SKIPPED:
-            return _refusal(file, fix, green, mine), ""
-        green, jobs = told
-        got = proof.check(names, base, green.sha, jobs, run=run, same_job=False)
+        reds = set().union(*(proof.systems_of(jobs_of(m.run.id, m.run.attempt, run),
+                                              m.evidence.failed_jobs) for m in group))
+        now = {new.rpartition(".yml:")[2] for new in moves.values()}
+        said, jobs = told
+        got, homes = proof.told_proof(names, base, said.sha, good, jobs, needed=needed | now,
+                                      reds=reds, run=run)
         if got.word != proof.PROVEN:
-            return _refusal(file, fix, green, got), ""
-    return "", f"run:{green.id}/tests:{len(names)}"
+            return _refusal(file, fix, said, got), ""
+        green = said
+        home = f"/home:{platforms.named(homes)}" if homes else ""
+    return "", f"run:{green.id}/tests:{len(names)}{home}"
 
 
 def _refusal(file: str, fix: str, green: RunFact | None, got: proof.Proof | None) -> str:
@@ -150,8 +158,9 @@ def _refusal(file: str, fix: str, green: RunFact | None, got: proof.Proof | None
                 f"main run（群內有更新的紅，或修復還沒驗到{why}）。job 改了名就加 job=<舊> => <新>")
     if got.kind == "steps":
         return f"step-not-green：綠 run {green.id} {got.why}；步驟改了名就寫 step=<舊> => <新>"
+    way = SKIP_WAY_OUT if got.kind in (proof.SKIPPED, "home", "folded") else WAY_OUT
     return (f"test-not-proven：證明不了原失敗測試在綠 run {green.id} 跑過且通過"
-            f"（{got.word}；{got.why}）{WAY_OUT}")
+            f"（{got.word}；{got.why}）{way}")
 
 
 def _green_problem(fix: str, touched: set[str], members: list[Item], fields: dict[str, str],

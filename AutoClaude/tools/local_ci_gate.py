@@ -101,9 +101,9 @@ import skip_profile_key  # noqa: E402  ← DEF-200-183/303：剖面鍵文法 SSO
 DEFAULT_PYTEST_ARGS = ["tests/", "-q", "-rs", "--tb=short"]
 
 def ci_report_args() -> list[str]:
-    """非綠守衛（APD §21.12 十一）要求紅時印失敗名、綠時印通過名；只在 GitHub 上加，本機輸出不變。
-    排在 `-rs` 之後（`-r` 後者勝）。"""
-    return ["-rsfExXp"] if os.environ.get("GITHUB_ACTIONS") == "true" else []
+    """非綠守衛（APD §21.12 十一）要求失敗、通過、略過都逐支印名（略過預設會合併成檔與行號；下面的
+    skip 普查兩種寫法都認）；只在 GitHub 上加，本機輸出不變。排在 `-rs` 之後（`-r` 後者勝）。"""
+    return ["-rsfExXp", "--no-fold-skipped"] if os.environ.get("GITHUB_ACTIONS") == "true" else []
 
 
 _PG_DSN = "postgresql+asyncpg://autoclaude:autoclaude@localhost:5432/autoclaude"

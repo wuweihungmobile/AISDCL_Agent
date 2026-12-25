@@ -163,10 +163,11 @@ fi
 GATE_SUMMARY=()
 
 # ── 單一版本閘門（雙軌共用）───────────────────────────────────────────────
-# 非綠守衛（APD §21.12 十一）要求紅時印失敗名、綠時印通過名：`-r` 單給 `s` 會蓋掉 pytest 預設的
-# `fE`，紅了不印是哪一支。通過名（`p`）只在 GitHub 上印，本機不被幾千行淹掉。
+# 非綠守衛（APD §21.12 十一）要求紅時印失敗名、綠時印通過名、略過逐支印名：`-r` 單給 `s` 會蓋掉
+# pytest 預設的 `fE`，紅了不印是哪一支；略過預設合併成 `SKIPPED [n] 檔:行`，看不出是哪一支
+# （`--no-fold-skipped`；下面的 skip 普查兩種寫法都認）。這兩樣只在 GitHub 上印，本機不被幾千行淹掉。
 PYTEST_P=""
-if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then PYTEST_P="p"; fi
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then PYTEST_P="p --no-fold-skipped"; fi
 
 run_gate_for_version() {
   local VER="$1"

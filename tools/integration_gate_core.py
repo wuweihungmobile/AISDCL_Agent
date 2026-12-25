@@ -174,9 +174,9 @@ def _pg_dist_args(cwd: Path) -> list[str]:
 
 
 def ci_report_args() -> list[str]:
-    """非綠守衛（APD §21.12 十一）要求紅時印失敗名、綠時印通過名；只在 GitHub 上加，本機輸出不變。
-    排在 `-rs` 之後（`-r` 後者勝）。"""
-    return ["-rsfExXp"] if os.environ.get("GITHUB_ACTIONS") == "true" else []
+    """非綠守衛（APD §21.12 十一）要求失敗、通過、略過都逐支印名（略過預設會合併成檔與行號）；只在
+    GitHub 上加，本機輸出不變。排在 `-rs` 之後（`-r` 後者勝）。"""
+    return ["-rsfExXp", "--no-fold-skipped"] if os.environ.get("GITHUB_ACTIONS") == "true" else []
 
 
 def sec_bridge() -> int:
