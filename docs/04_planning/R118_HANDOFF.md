@@ -75,7 +75,7 @@ policy.py:501-503` 自陳層② 也不得由層① 推導。四層座標與可�
   動工前必做的證偽：以 commit `7f8c96a` 的工作樹狀態重演，該鎖必須紅——不做這一步
   就不知道它有沒有牙。
 - 另註：新增**全新平台標籤類別**還有第五、六座標（`skip_tag_policy.py` 標籤常數、
-  `skip_group_policy.py` `_TAG_HOME_PLATFORMS` 映射）；現行標籤只有 Windows／POSIX／MAC
+  `skip_tag_homes.py` `TAG_HOME_PLATFORMS` 映射）；現行標籤只有 Windows／POSIX／MAC
   三種，無 linux 專屬（主控現查）。
 
 ## 呈報主控／掌舵者的裁決件
