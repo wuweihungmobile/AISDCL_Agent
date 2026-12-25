@@ -770,7 +770,10 @@ def _read_scanned(rel: str) -> str:
 #: 本檔是判準的定義側（樣式字面 ＋ 判準自檢樣本各命中數次），把定義側算進使用側會讓
 #: 判準自我循環——同 `sc7_every_used_scan_code_is_defined` 刻意排除維度表自己的理由。
 _SELF_REL = Path(__file__).resolve().relative_to(_REPO_ROOT).as_posix()
-_STDIO_LEGIT_HOMES = frozenset({_STDIO_IMPL_REL, _SELF_REL})
+#: 重現 GitHub Windows 主控台（cp1252）的那一支：做的是「強制 UTF-8」的反面，改用唯一實作就失去
+#: 它存在的目的，所以不算複本。只准設 cp1252，由 `test_the_runner_console_only_forces_cp1252` 釘住。
+_STDIO_RUNNER_CONSOLE_REL = "tools/lib/autopilot/ci_console/sitecustomize.py"
+_STDIO_LEGIT_HOMES = frozenset({_STDIO_IMPL_REL, _SELF_REL, _STDIO_RUNNER_CONSOLE_REL})
 
 
 def inline_stdio_sites() -> dict[str, int]:
@@ -1119,6 +1122,12 @@ class TestR75StdioUtf8HasOneImplementation(unittest.TestCase):
             "一處必須先論證為何不能用它（例：`.claude/hooks/block_bash_on_windows.py` "
             "的 fail-open 契約，該檔已就地寫明理由）",
         )
+
+    def test_the_runner_console_only_forces_cp1252(self) -> None:
+        """登記的例外只准做它登記的那件事：設成別的編碼（含 UTF-8）或多一處，就是新的複本。"""
+        src = _read_scanned(_STDIO_RUNNER_CONSOLE_REL)
+        self.assertEqual(re.findall(r'reconfigure\(\s*encoding\s*=\s*"([^"]+)"', src), ["cp1252"])
+        self.assertEqual(len(_STDIO_FORCE_RE.findall(src)), 1)
 
     def test_frozen_trees_match_the_worktree(self) -> None:
         """自緊：收斂掉一處而不下修基線 ⇒ 餘裕就是破口（同 `_FROZEN_INLINE_STDIO_SITES`）。"""
