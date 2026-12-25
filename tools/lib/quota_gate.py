@@ -444,7 +444,7 @@ def read_quota(now: datetime, path: Path | None = None, *, max_age=0.0) -> quota
         if isinstance(a, dict) and type(a.get("pct")) in (int, float))
     if measured is None or not axes:
         return _blank("bad-cache")
-    if (now - measured).total_seconds() > (max_age or QUOTA_CACHE_TTL_SECONDS):
+    if not quota_policy.reading_age_ok(measured, now, max_age or QUOTA_CACHE_TTL_SECONDS):
         # 🔴 SA-B4：過期的舊值**不得直接被採信**。這個量非單調（視窗翻頁會驟降）也非
         # 等速（率完全取決於當下在做什麼），所以「上調一個安全邊際」同樣是猜。
         # ⇒ 降級到「量不到」，而量不到有自己的 cap（`degraded_cap`），不是不設限。
@@ -453,7 +453,7 @@ def read_quota(now: datetime, path: Path | None = None, *, max_age=0.0) -> quota
         # 此前完全同形，而它們要求 operator 做的事不同（見 `_blank` 上方那段）。
         return _blank("stale-cache", f"stale-cache（資料在，但已 "
                       f"{int((now - measured).total_seconds())}s > TTL "
-                      f"{QUOTA_CACHE_TTL_SECONDS}s ⇒ 重量一次即可，不是取數壞掉）")
+                      f"{QUOTA_CACHE_TTL_SECONDS}s（負值＝未來時戳）⇒ 重量一次即可，不是取數壞掉）")
     # 🔴 DEF-200-200 ①：TTL 只量「這份讀數幾秒前抓的」，量不到「它描述的那個視窗還在不
     # 在」。實測（本缺陷複驗）：cache age 60s < TTL 180s、而 `five_hour` 的 resets_at 是
     # 30 秒**之前** ⇒ `usable()` 為真、97% 被當現值 ⇒ band=halt cap=0，而該軸其實剛歸零。

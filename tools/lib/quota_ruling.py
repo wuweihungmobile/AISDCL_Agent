@@ -159,17 +159,21 @@ def marker_disposition(marker, acct, state, policy, now: datetime) -> str:
     · 標記不帶帳號（舊格式或寫入時量不到）：綁定軸低於標記門檻且 reset 仍在未來 ⇒ `void`（標記說
       「還在撞線」而本帳號讀數說沒有＝標記不屬於本帳號）；否則帳號量到 ⇒ `backfill`、量不到 ⇒
       `keep`。讀數不可用（補量失敗）⇒ `keep`。
+    讀數時刻在未來 ⇒ 一律 `keep`（只有「帳號不同」這個不靠讀數新舊的結論照舊）。
     reset 已過的低讀數由 reset 本身解釋（交 `halt_verdict` 既有的到點路徑），不作廢。
     門檻比較只住本檔（單一判讀家，QVD §3.5.3）。純函式。"""
     if not isinstance(marker, dict):
         return KEEP
     owner = marker.get("account")
+    if owner and acct and owner != acct:
+        return VOID
+    measured = _aware(getattr(state, "measured_at", None))
+    if measured is not None and not quota_policy.reading_age_ok(measured, now, math.inf):
+        return KEEP  # 讀數時刻在未來（牆鐘往回校正過）：是舊讀數，不作廢也不補寫
     if owner:
         if not acct:
             return KEEP
-        if owner != acct:
-            return VOID
-        written, measured = _aware(marker.get("at")), _aware(getattr(state, "measured_at", None))
+        written = _aware(marker.get("at"))
         fresher = written is not None and measured is not None and measured > written
         return VOID if fresher and _cleared(marker, state, policy, now) else KEEP
     cleared = _cleared(marker, state, policy, now)

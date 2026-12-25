@@ -1664,8 +1664,8 @@ class EarlyResetTest(_Fenced):
     def _how(self, state, acct=NEW, **over):
         return QR.marker_disposition(self._data(**over), acct, state, POLICY, NOW)
 
-    def _rule(self, state, sid=SID):
-        return ruling_io.current(sid, None, {}, NOW, read_quota=lambda _n: state).ruling
+    def _rule(self, state, sid=SID, now=NOW):
+        return ruling_io.current(sid, None, {}, now, read_quota=lambda _n: state).ruling
 
     def _events(self, name):
         path = self.traces / "autosdd_session_switch.jsonl"
@@ -1707,6 +1707,36 @@ class EarlyResetTest(_Fenced):
         }
         self.assertEqual({k: v for k, v in cases.items() if v != QR.KEEP}, {})
 
+    def test_a_reading_from_the_future_keeps(self):
+        """牆鐘往回校正後，快取裡的撞線前低讀數時戳在未來——不得拿它作廢剛寫的標記。"""
+        for ahead in (30, 3600):
+            with self.subTest(ahead=ahead):
+                state = _week_state(0, now=NOW + timedelta(seconds=ahead))
+                self.assertEqual(self._how(state), QR.KEEP)
+                self.assertEqual(self._how(state, account=None), QR.KEEP)
+        self.assertEqual(self._how(_week_state(0, now=NOW + timedelta(seconds=2))), QR.VOID)
+
+    def test_a_future_cache_is_stale_not_fresh(self):
+        """成因端：未來時戳的快取讀成「量不到」⇒ 重量一次，不沿用到時鐘追上為止。"""
+        def cache(ahead):
+            path = self.tmp / "quota.json"
+            path.write_text(json.dumps({
+                "schema": quota_gate.quota_schema(), "account_key": NEW,
+                "measured_at": _iso(NOW + timedelta(seconds=ahead)),
+                "axes": [{"kind": "seven_day", "pct": 3.0,
+                          "resets_at": _iso(NOW + timedelta(days=4))}]}), encoding="utf-8")
+            return quota_gate.read_quota(NOW, path)
+
+        self.assertFalse(cache(3600).usable())
+        self.assertEqual(cache(3600).source, "stale-cache")
+        self.assertTrue(cache(2).usable())
+
+    def test_one_of_two_same_name_axes_still_full_keeps(self):
+        """同名模型軸兩支一高一低：取最高者（取最小會誤放行）。"""
+        state = _state(_axis("weekly_scoped", 100, 6000, scope="Opus"),
+                       _axis("weekly_scoped", 3, 6000, scope="Fable"))
+        self.assertEqual(self._how(state, binding="weekly_scoped"), QR.KEEP)
+
     def test_verdict_voids_traces_and_names_the_cause(self):
         """判決不再 HALT_WEEKLY；痕跡與理由句寫「提前重置」，不冒充換帳號。"""
         path = self._mark()
@@ -1734,8 +1764,8 @@ class EarlyResetTest(_Fenced):
         self.assertEqual(self.err.getvalue().count("提前重置"), 1)
         self.assertEqual(len(self._events("quota_early_reset")), 2)
         self._mark(at=_iso(NOW + timedelta(minutes=1)))
-        later = _week_state(0, now=NOW + timedelta(minutes=2))
-        self.assertEqual(self._rule(later).voided, 1)
+        later = NOW + timedelta(minutes=2)
+        self.assertEqual(self._rule(_week_state(0, now=later), now=later).voided, 1)
         self.assertEqual(self.err.getvalue().count("提前重置"), 2)
 
     def test_next_halt_in_same_window_is_not_latched_out(self):

@@ -205,6 +205,15 @@ class Axis:
     #    `float(axis)` 與 `axis_a < axis_b` 必須拋 TypeError（見 M5 執行期半）。
 
 
+#: 讀數時刻超前現在逾此秒數＝牆鐘往回校正過（秒數是快取時刻截秒與取數耗時的容許）。
+CLOCK_SKEW_SECONDS = 5
+
+
+def reading_age_ok(measured: datetime, now: datetime, max_age: float) -> bool:
+    """讀數能不能當「現在的」用：不舊於 `max_age`、也不是未來的（未來＝其實是校時前的舊讀數）。"""
+    return -CLOCK_SKEW_SECONDS <= (now - measured).total_seconds() <= max_age
+
+
 @dataclass(frozen=True)
 class QuotaState:
     """一次量測的全部事實。🔴 沒有 `.pct`、沒有無參數的取值出口。"""
