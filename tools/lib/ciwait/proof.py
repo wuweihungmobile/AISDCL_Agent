@@ -69,6 +69,8 @@ class Want:
     tests: tuple[str, ...] = ()
     steps: tuple[str, ...] = ()
     was: Callable[[], list[dict]] | None = field(default=None, compare=False)
+    #: 有沒有測試名可逐支對（`tests` 空、但由呼叫端另外對的也算）。
+    named: bool = False
 
 
 # ---------------------------------------------------------------- 修紅宣告
@@ -323,6 +325,15 @@ def moved_system(needed: dict[str, str], red: list[dict], jobs: list[dict]) -> l
     return sorted(out)
 
 
+def _same_system(then: str, now: str, red: list[dict], jobs: list[dict]) -> bool:
+    """兩支 job 都認得出平台，而且紅的平台現在那支都有跑（缺 `labels` 不算認得出）。"""
+    was = {platforms.system_of(j) for j in red if shard_family(str(j.get("name")))
+           == shard_family(then) and j.get("conclusion") not in _FINE}
+    got = {platforms.system_of(j) for j in jobs if shard_family(str(j.get("name")))
+           == shard_family(now) and j.get("conclusion") == "success"}
+    return bool(was) and "" not in was | got and was <= got
+
+
 def belongs_elsewhere(homes: Iterable[str], reds: set[str]) -> bool:
     """標籤說的平台不含任何一個紅掉的平台，而且紅掉的平台都認得出。"""
     return bool(homes) and bool(reds) and reds <= platforms.KNOWN and not reds & set(homes)
@@ -392,9 +403,10 @@ def uncovered(needed: Iterable[str], jobs: list[dict]) -> list[str]:
     return sorted(n for n in needed if not green.get(shard_family(n)))
 
 
-def _impostors(want: Want, moves: dict[str, str], run: Runner) -> set[str]:
+def _impostors(want: Want, moves: dict[str, str], run: Runner,
+               jobs: Iterable[dict] = ()) -> set[str]:
     """宣告的新名在紅的那次就已經有了＝不是改名，是拿本來就綠的 job（或步驟）頂替。回這些宣告的舊
-    名。"""
+    名。例外：有測試名可逐支對、而且新 job 與紅的 job 同平台（併進既有的 job），由列名通過決定。"""
     red = want.was() if moves and want.was else []
     mine = {shard_family(n) for n in want.jobs}
     there = {shard_family(str(j.get("name"))) for j in red} | {
@@ -403,6 +415,9 @@ def _impostors(want: Want, moves: dict[str, str], run: Runner) -> set[str]:
     out = set()
     for old, new in moves.items():
         file, cross, job = new.partition(".yml:")
+        if (want.named or want.tests) and old in want.jobs and _same_system(
+                old, job if cross else new, red, list(jobs)):
+            continue
         if cross:
             text = _source(f".github/workflows/{file}.yml", want.red_sha, run) or ""
             if re.search(rf"^\s*(?:name:\s*)?['\"]?{re.escape(job)}['\"]?:?\s*$", text, re.M):
@@ -436,7 +451,7 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
     if not want.jobs:
         whole = good and all(j.get("conclusion") in _FINE for j in jobs)
         return Proof("" if whole else UNPROVEN, "" if whole else "整支 workflow 還沒有全綠", "jobs")
-    there, fake = {str(j.get("name")) for j in jobs}, _impostors(want, moves, run)
+    there, fake = {str(j.get("name")) for j in jobs}, _impostors(want, moves, run, jobs)
     needed, odd = _renamed(want.jobs, moves, there, fake)
     if short := uncovered(needed, jobs):
         groups = {shard_family(n) for n in there}

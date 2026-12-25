@@ -119,7 +119,7 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
     # 群內每一支紅的全部 job：在哪些平台紅、紅的是哪幾個步驟都看它
     red = [j for m in group for j in jobs_of(m.run.id, m.run.attempt, run)]
     want = proof.Want(base, needed, () if told else names, () if names else steps,
-                      lambda: red)
+                      lambda: red, bool(names))
     moved = {new.partition(".yml:")[0] for new in moves.values() if ".yml:" in new}
     file = f"{moved.pop()}.yml" if len(moved) == 1 else file
     first: tuple[RunFact, proof.Proof] | None = None

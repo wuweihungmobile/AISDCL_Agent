@@ -1004,5 +1004,42 @@ class TestOnlyTheSamePlatformCounts(Printed):
                 self.assertEqual(gate(hub, 3)[0], rc)
 
 
+class TestMergedIntoAnExistingJob(Printed):
+    """S24 P2-C：紅的 job 併進本來就有的 job。同平台而且逐支列名通過才算；別的不算。"""
+
+    BAD = f"===== FAIL: {NAME} =====\n##[error]Process completed with exit code 1.\n"
+    NB = "error: build broke\n##[error]Process completed with exit code 2.\n"
+
+    def world(self, lint_label, *, red_log=BAD, lint_log=PASSED):
+        hub = grown(red(1, age_h=4, attempt=2, file=MAC))
+        hub.shape[1] = [("unit", "failure", "tests"), ("lint", "success", "ruff", lint_label)]
+        hub.said[1] = [red_log, "ok\n"]
+        for hours in (0, 0.3, 0.6):
+            tick(hub, hours)
+        issue = items(hub)[1].evidence.issue
+        hub.commits[C] = (f"ci: x\n\nCI-Fix: #{issue} unit => lint", (".github/workflows/ci.yml",))
+        hub.rows.append(green(50, age_h=-1, file=MAC))
+        hub.shape[50] = [("lint", "success", "tests", lint_label)]
+        hub.said[50] = lint_log
+        tick(hub, 2.5)
+        return hub, str(issue)
+
+    def test_same_platform_and_listed_is_accepted(self):
+        hub, _issue = self.world("macos-latest")
+        self.passes(hub, 3)
+
+    def test_folded_into_a_job_on_another_platform_is_refused(self):
+        hub, _issue = self.world("ubuntu-latest")
+        self.blocked(hub, 3, "證明不了修好了")
+
+    def test_same_platform_without_the_test_listed_is_refused(self):
+        hub, _issue = self.world("macos-latest", lint_log="ok\n")
+        self.blocked(hub, 3, "證明不了修好了")
+
+    def test_without_a_test_name_an_existing_job_is_still_an_impostor(self):
+        hub, _issue = self.world("macos-latest", red_log=self.NB, lint_log="ok\n")
+        self.blocked(hub, 3, "證明不了修好了")
+
+
 if __name__ == "__main__":
     unittest.main()
