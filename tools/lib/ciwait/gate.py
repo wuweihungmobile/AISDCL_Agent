@@ -35,6 +35,7 @@ from . import (
     repairfix,
     stopgate,
     takeover,
+    trialred,
     verdicts,
 )
 from .decide import MAX_RERUNS, NO_CODE, SELF_WORKFLOWS
@@ -379,6 +380,21 @@ def _waiting(got: Verdict, now: datetime) -> Verdict:
         for b in got.blocked))
 
 
+def _trials(board: Board, live: list[RunFact], got: Verdict, now: datetime, *, at: str,
+            run: Runner, tip: str, need_green: bool, said: set[int]) -> tuple:
+    """沒進 main 的試跑紅憑候選作證（`trialred`）：`(結果, 合入期間會過寬限的提醒)`。只在合入與
+    推送、且有候選提交時做；`need_green=False`＝合入開頭，往後看一趟合入的時間，現在就講。"""
+    if not tip or at not in ("merge", "push"):
+        return trialred.Trials(), ()
+    ids, soon = tuple(b.run for b in got.blocked), []
+    if not need_green:
+        after, then = trialred.later(board, now)
+        soon = [b for b in judge(live, after, then, at=at).blocked if b.run not in ids]
+    items = trialred.eligible(board, ids + tuple(b.run for b in soon), live, run)
+    trials = trialred.prove(items, tip, run) if need_green else trialred.promised(items)
+    return trials, trialred.warn(board, soon, trials, said)
+
+
 def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, base: str = "",
              tip: str = "", need_green: bool = True, loaded: Board | None = None) -> Verdict:
     """讀看板（`loaded`＝呼叫端剛讀過的那份）與即時清單再判。`need_green=False`＝合入開頭：只看修紅宣告有沒有對到擋著的群
@@ -394,10 +410,16 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
         said = claims(root, base, tip) if root and base and tip else {}
         # 給合入管線讀：預跑至少要跑到這幾支，ff 前才驗得到 job 綠
         must = candidate.fix_workflows(board, said, now) if said and not need_green else []
-        proven, notes = [], [f"CI_FIX_WORKFLOWS={','.join(must)}"] if must else []
-        if got.rc != BLOCKED or not said:
-            return replace(_waiting(got, now), notes=(*got.notes, *notes))
         once = Meter(run)  # 同一次判決裡，compare、log、某提交上的檔都只讀一次
+        trials, warned = _trials(board, live, got, now, at=at, run=once, tip=tip,
+                                 need_green=need_green, said=set(said))
+        wanted = sorted(set(must) | set(trials.workflows))
+        wanted = [w for w in wanted if f"{w}@dispatch" not in wanted]
+        proven, notes = [], [f"CI_FIX_WORKFLOWS={','.join(wanted)}"] if wanted else []
+        notes += [*trials.notes, *warned]
+        if got.rc != BLOCKED or not said:
+            got = trialred.apply(got, trials)
+            return replace(_waiting(got, now), notes=(*got.notes, *notes))
         ways: dict[int, str] = {}  # 候選上的出路：看板那幾行叫人下判定，這時一律被拒收
         for issue, moves in sorted(said.items()):
             members, owed = _open_members(board, issue, got.blocked), []
@@ -419,6 +441,7 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
         got = judge(live, board, now, fixing=tuple(proven), at=at)
         got = replace(got, blocked=tuple(replace(b, way=ways.get(b.issue, b.way))
                                          for b in got.blocked))
+        got = trialred.apply(got, trials)
         return replace(_waiting(got, now), notes=(*got.notes, *notes))
     except ReadError as exc:
         return Verdict(UNKNOWN, at, reason=f"讀不到 GitHub：{' '.join(str(exc).split())[:200]}")

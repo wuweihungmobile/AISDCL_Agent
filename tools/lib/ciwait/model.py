@@ -58,6 +58,7 @@ class Excuse(StrEnum):
     ROOTED = "rooted"
     PREFLIGHT_CAUGHT = "preflight_caught"
     NEVER_LANDED = "never_landed"
+    CANDIDATE_PROVEN = "candidate_proven"     # 沒進 main 的試跑紅，候選的試跑逐支列名通過
     AWAITING_APPROVAL = "awaiting_approval"   # 外部 PR 等掌舵者核准
     FOREIGN_PR = "foreign_pr"                 # 外部 PR 自己的紅：程式不在本 repo
     LEGACY = "legacy"

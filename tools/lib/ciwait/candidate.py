@@ -41,6 +41,17 @@ def _latest_jobs(runs: list[list[dict]]) -> list[dict]:
     return [j for same in last.values() for j in same]
 
 
+def tip_runs(file: str, tip: str, run: Runner) -> list:
+    """`tip` 這個提交上某支 workflow 的 run，舊到新。"""
+    body = gh_read(["gh", "api", f"{REPO}/actions/workflows/{file}/runs"
+                    f"?head_sha={tip}&per_page=30"], run)
+    rows = body.get("workflow_runs") if isinstance(body, dict) else None
+    if not isinstance(rows, list):
+        raise ReadError(f"{file} 在候選提交上的 run 清單形狀不對")
+    return sorted((f for f in map(population._fact, rows) if f.sha == tip),  # noqa: SLF001
+                  key=lambda f: f.id)
+
+
 def _owed(item: Item, names: tuple[str, ...], homes: str = "") -> str:
     """放行了，但上 main 之後欠一個判定。`homes`＝紅的測試標了只屬於這些平台
     （否則是檔裡的測試變少）。"""
@@ -117,13 +128,7 @@ def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | 
     for m in members:
         files.setdefault(_moved_to(m, moves), []).append(m)
     for file, group in sorted(files.items()):
-        body = gh_read(["gh", "api", f"{REPO}/actions/workflows/{file}/runs"
-                        f"?head_sha={tip}&per_page=30"], run)
-        rows = body.get("workflow_runs") if isinstance(body, dict) else None
-        if not isinstance(rows, list):
-            raise ReadError(f"{file} 在候選提交上的 run 清單形狀不對")
-        facts = sorted((f for f in map(population._fact, rows) if f.sha == tip),  # noqa: SLF001
-                       key=lambda f: f.id)
+        facts = tip_runs(file, tip, run)
         jobs = _latest_jobs([jobs_of(f.id, f.attempt, run) for f in facts])
         for m in group:
             ev = m.evidence

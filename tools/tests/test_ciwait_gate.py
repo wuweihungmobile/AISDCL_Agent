@@ -19,7 +19,7 @@ sys.path.insert(0, str(_HERE))
 from test_ciwait_board import B, FakeGitHub, board, fact, item  # noqa: E402
 
 import ci_wait  # noqa: E402
-from lib.ciwait import gate, ghio, localfacts, population  # noqa: E402
+from lib.ciwait import candidate, gate, ghio, localfacts, population  # noqa: E402
 from lib.ciwait.model import (  # noqa: E402
     HIDDEN,
     Evidence,
@@ -107,7 +107,8 @@ class TestExcuses(unittest.TestCase):
             (Excuse.LEGACY, LEGACY, [{"legacy_guard": False}, {"made_h": 1},
                                      {"conclusion": "failure"}, {"workflow": "root-infra-ci"}]),
         )
-        self.assertEqual({c[0] for c in cases}, set(Excuse))
+        # CANDIDATE_PROVEN 不由 `excuse` 給，要有候選的試跑（TestTrialRed）
+        self.assertEqual({c[0] for c in cases}, set(Excuse) - {Excuse.CANDIDATE_PROVEN})
         for want, good, breaks in cases:
             self.assertEqual(gate.excuse(red(**good), NOW, OLD_OK)[0], want)
             self.assertEqual(judge([red(**good)]).rc, 0, want)
@@ -240,12 +241,15 @@ class Hub(FakeGitHub):
         self.tip_rows: list[dict] = []
         self.jobs: dict[int, list[dict]] = {}
         self.sources: dict[str, str] = {}
+        self.compare = "diverged"  # 紅提交相對 main（`ahead`＝已在 main 上）
 
     def _api(self, argv):
         path = argv[-1]
         ok = lambda o: (0, json.dumps(o), "")  # noqa: E731
         if "/git/" in " ".join(argv):
             return super()._api(argv)
+        if "/compare/" in path:
+            return ok({"status": self.compare})
         if "head_sha=" in path:
             return ok({"total_count": len(self.tip_rows), "workflow_runs": self.tip_rows})
         if "/jobs?" in path:
@@ -326,7 +330,8 @@ class TestEvaluate(unittest.TestCase):
         self.assertIn("CI_FIX_WORKFLOWS=drift-daily.yml@dispatch,root-infra-ci.yml", said)
         self.base = self.git("rev-parse", "HEAD")
         rc, said = self.ask(hub, self.commit("y\n\nCI-Fix: #77"), need_green=False)
-        self.assertFalse([s for s in said if "root-infra" in s], "#2 之外的宣告不增列")
+        self.assertFalse([s for s in said if s.startswith("CI_FIX") and "root-infra" in s],
+                         "#2 之外的宣告不增列")
 
     def test_a_fix_claim_for_something_else_does_not_open_the_gate(self):
         hub = Hub([red()])
@@ -421,6 +426,103 @@ class TestLiveList(unittest.TestCase):
             got = gate.live_reds(world([red()]), None, NOW)
         self.assertEqual(got, [running])
         self.assertEqual(gate.judge(got, world([red()]), NOW).rc, 1)
+
+
+TRIAL = {"branch": "ci-preflight/x", "attempt": 1}
+UNIT_GREEN = [{"id": 1, "name": "unit", "conclusion": "success"}]
+
+
+class TestTrialRed(unittest.TestCase):
+    """tools/lib/ciwait/trialred.py：沒進 main 的試跑紅憑候選自己的試跑作證。"""
+
+    setUp, git, commit, ask = (TestEvaluate.setUp, TestEvaluate.git, TestEvaluate.commit,
+                               TestEvaluate.ask)
+
+    def green_on(self, hub, tip):
+        hub.tip_rows, hub.jobs = [run_row(9, tip)], {9: UNIT_GREEN}
+
+    def test_candidate_run_releases_a_left_behind_red_without_any_claim(self):
+        repeated = red(1, repeated=True, **TRIAL)
+        queued = red(2, state=State.RERUN, issue=0, category="ratchet", **TRIAL)
+        hub = Hub([repeated, queued])
+        tip = self.commit("next version")
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 1, "候選還沒有試跑")
+        self.assertTrue(any("憑候選作證不成立" in s for s in said), said)
+        self.assertTrue(any("自己跑一次 root-infra-ci.yml 的試跑" in s for s in said), said)
+        self.green_on(hub, tip)
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 0, said)
+        for rid in (1, 2):
+            self.assertTrue(any(f"run {rid}（" in s and "試跑 run 9" in s for s in said), said)
+        self.assertEqual(self.ask(hub, "")[0], 1, "沒有候選提交＝照舊")
+        hub.jobs = {9: [{**UNIT_GREEN[0], "conclusion": "failure"}]}
+        self.assertEqual(self.ask(hub, tip)[0], 1, "候選上同一支 job 也紅")
+
+    def test_only_reds_that_live_on_trial_branches_qualify(self):
+        tip = self.commit("next version")
+        cases = (
+            ("main 分支的紅", [red(1)], {}),
+            ("功能分支的紅", [red(1, branch="feature/x", attempt=1)], {}),
+            ("紅提交已在 main", [red(1, **TRIAL)], {"compare": "ahead"}),
+            ("比不出來", [red(1, **TRIAL)], {"compare": ""}),
+            ("看板記著在 main", [red(1, on_main=True, **TRIAL)], {}),
+            ("PR 觸發", [red(1, event="pull_request", **TRIAL)], {}),
+            ("還沒取證", [red(1, collected=False, **TRIAL)], {}),
+            ("同群有 main 的紅", [red(1, **TRIAL), red(2)], {}),
+        )
+        for label, items, hub_says in cases:
+            hub = Hub(items)
+            self.green_on(hub, tip)
+            vars(hub).update(hub_says)
+            rc, said = self.ask(hub, tip)
+            self.assertEqual(rc, 1, f"{label}：{said}")
+            self.assertFalse([s for s in said if "逐支列名通過放行" in s and "run 1（" in s], label)
+
+    def test_stale_evidence_waits_but_a_rerun_in_flight_does_not(self):
+        tip = self.commit("next version")
+        item_ = red(1, **TRIAL)
+        again = replace(item_.run, attempt=2)
+        hub = Hub([item_], live=[again])
+        self.green_on(hub, tip)
+        self.assertEqual(self.ask(hub, tip)[0], 1, "又跑完一次、看板還沒重新取證")
+        hub.live = [replace(again, status="in_progress", conclusion="")]
+        self.assertEqual(self.ask(hub, tip)[0], 0, "正在重跑舊版本不影響候選的證明")
+
+    def test_releasing_a_trial_red_releases_nothing_else(self):
+        other = red(2, issue=3, workflow="other-ci")
+        hub = Hub([red(1, **TRIAL), other])
+        tip = self.commit("next version")
+        self.green_on(hub, tip)
+        rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 1, said)
+        self.assertIn("missing=2:", said[-1])
+        self.assertNotIn("1:", said[-1].split("missing=")[1])
+
+    def test_a_proof_that_still_owes_a_verdict_does_not_count(self):
+        hub = Hub([red(1, **TRIAL)])
+        tip = self.commit("next version")
+        self.green_on(hub, tip)
+        with mock.patch.object(candidate, "problem", return_value=("", ["欠判定"], "")):
+            rc, said = self.ask(hub, tip)
+        self.assertEqual(rc, 1, said)
+        self.assertTrue(any("只能先放行、上 main 後補判定" in s for s in said), said)
+
+    def test_the_opening_names_what_will_expire_during_the_merge(self):
+        soon_trial = red(1, first_h=1.0, **TRIAL)
+        soon_main = red(2, issue=3, first_h=1.0, workflow="other-ci")
+        later = red(3, issue=4, first_h=-1.0, workflow="third-ci")
+        hub = Hub([soon_trial, soon_main, later])
+        tip = self.commit("next version")
+        rc, said = self.ask(hub, tip, need_green=False)
+        self.assertEqual(rc, 0, "還沒過寬限的不擋，只是先講")
+        self.assertIn("CI_FIX_WORKFLOWS=root-infra-ci.yml", said)
+        text = "\n".join(said)
+        self.assertIn("run 2（other-ci）會在合入期間過寬限", text)
+        self.assertIn("CI-Fix: #3", text)
+        self.assertNotIn("CI-Fix: #4", text, "一趟合入之內不會過寬限的不講")
+        rc, said = self.ask(hub, self.commit("y\n\nCI-Fix: #3"), need_green=False)
+        self.assertNotIn("會在合入期間過寬限", "\n".join(said), "已經帶了宣告")
 
 
 if __name__ == "__main__":
