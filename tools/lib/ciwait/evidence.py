@@ -420,36 +420,69 @@ def _carry(ev: Evidence, prior: Evidence | None, read: bool) -> Evidence:
     return ev
 
 
-def _first_red(fact: RunFact, run: Runner) -> list[str] | None:
-    """重跑轉綠的 run：往回最近一個非綠 attempt 的成因鍵。`[""]`＝容量或只有取消（非偶發）；
+def family_key(key: str) -> str:
+    """信號鍵 `workflow|job|測試名` 的 job 去片號：兩個提交之間測試會換片。"""
+    parts = key.split("|", 2)
+    if len(parts) == 3:
+        parts[1] = proof.shard_family(parts[1])
+    return "|".join(parts)
+
+
+def _other_machine(red: dict, green: dict | None) -> bool:
+    """紅的那次與轉綠那次是不是不同機器（兩邊都要有 `labels`、而且轉綠那支真的跑綠）。"""
+    before, after = set(red.get("labels") or ()), set((green or {}).get("labels") or ())
+    return bool(before and after and before != after and green.get("conclusion") == "success")
+
+
+def _first_red(fact: RunFact, run: Runner) -> list[tuple[str, str]] | None:
+    """重跑轉綠的 run：往回最近一個有真失敗的 attempt 的 `(成因鍵, 換機器才綠的 job 名或 "")`。
+    沒領到機器、只有取消的 attempt 說不出成因，繼續往回；往回全是這種才回鍵 `""`（非偶發）；
     None＝往回沒有非綠 attempt。"""
+    nongreen = False
     for attempt in range(fact.attempt - 1, 0, -1):
         jobs = jobs_of(fact.id, attempt, run)
         bad = [j for j in jobs if j.get("conclusion") not in _JOB_OK]
         if not bad:
             continue
+        nongreen = True
         if capacity.judge_run(_as_dict(fact, attempt, None), run, jobs=jobs,
                               strict=True) is not None:
-            return [""]
+            continue
         hard = [j for j in bad if j.get("conclusion") in _HARD]
-        keys: list[str] = []
+        if not hard:
+            continue
+        green = {str(j.get("name")): j for j in jobs_of(fact.id, fact.attempt, run)}
+        keys: dict[str, str] = {}
         for job in hard[:MAX_LOG_JOBS]:
             lines = _log(job, run)
             names = extract_failed_tests("\n".join(lines or []), job_log=True) or sorted(
                 str(s.get("name")) for s in job.get("steps") or []
                 if s.get("conclusion") in _HARD) or [""]
-            keys += [f"{fact.workflow}|{job.get('name')}|{n}" for n in names]
-        return keys[:SIGNALS_PER_RUN] or [""]
-    return None
+            name = str(job.get("name"))
+            # 外部 PR 的 job／測試名是外人寫的，不進守衛的點名
+            hop = name if not outside(fact) and _other_machine(job, green.get(name)) else ""
+            for test in names:
+                key = family_key(f"{fact.workflow}|{name}|{test}")
+                keys[key] = keys.get(key) or hop
+        # 超過上限時先留換機器的
+        return sorted(keys.items(), key=lambda kv: not kv[1])[:SIGNALS_PER_RUN]
+    return [("", "")] if nongreen else None
 
 
 def signals(runs: list[RunFact], prior: list[dict], *, run: Runner, now: datetime,
             failed: list[str] | None = None) -> list[dict]:
-    """14 天內的「重跑轉綠」紀錄 `{key, run, at}`；同一 run 只判一次，逾窗者淘汰。
+    """14 天內的「重跑轉綠」紀錄 `{key, run, at[, moved]}`；同一 run 只判一次，逾窗者淘汰。
     `key=""`＝曾非綠但不是偶發（仍計入非綠率）。單筆讀不到只略過那一筆（下趟再讀），原因記進
     `failed`。"""
     cutoff = now - timedelta(days=SIGNAL_DAYS)
-    kept = [s for s in prior if (parse_ts(s.get("at")) or cutoff) > cutoff]
+    kept, have = [], set()
+    for row in prior:  # 舊版寫的鍵含片號：讀進來就去掉，同一 run 同一鍵只留一列
+        if (parse_ts(row.get("at")) or cutoff) <= cutoff:
+            continue
+        row = {**row, "key": family_key(str(row.get("key") or ""))}
+        if (row["key"], row.get("run")) not in have:
+            have.add((row["key"], row.get("run")))
+            kept.append(row)
     seen = {s.get("run") for s in kept}
     for fact in runs:
         if (fact.conclusion != "success" or fact.status != "completed" or fact.attempt < 2
@@ -461,5 +494,6 @@ def signals(runs: list[RunFact], prior: list[dict], *, run: Runner, now: datetim
             if failed is not None:
                 failed.append(f"run {fact.id}：{exc}")
             continue
-        kept += [{"key": key, "run": fact.id, "at": fact.updated_at.isoformat()} for key in keys]
+        kept += [{"key": key, "run": fact.id, "at": fact.updated_at.isoformat(),
+                  **({"moved": hop} if hop else {})} for key, hop in keys]
     return kept

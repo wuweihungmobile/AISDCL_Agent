@@ -38,7 +38,7 @@ from . import (
     verdicts,
 )
 from .decide import MAX_RERUNS, NO_CODE, SELF_WORKFLOWS
-from .evidence import REPO, jobs_of
+from .evidence import REPO, SIGNAL_DAYS, jobs_of
 from .ghio import Runner, gh_read, parse_ts
 from .model import (
     E2E_PREFIX,
@@ -96,6 +96,7 @@ class Verdict:
     reason: str = ""
     notes: tuple[str, ...] = field(default=())
     deleted: int = 0
+    moved: int = 0
 
     def line(self) -> str:
         """各關共用的末行（key=value，以 key 取值）。"""
@@ -105,6 +106,8 @@ class Verdict:
                f"missing={gaps or 'none'}")
         if self.deleted:
             out += f" deleted={self.deleted}"
+        if self.moved:
+            out += f" moved={self.moved}"
         if self.fixing:
             out += f" fixing={','.join(f'#{n}' for n in self.fixing)}"
         return out + (f" reason={'_'.join(self.reason.split())}" if self.reason else "")
@@ -280,10 +283,21 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
     if gone:  # 刪掉不是轉綠：不擋（刪除要掌舵者開政策），但每次都說
         notes.append(f"📣 近 30 天有 {len(gone)} 筆非綠的執行紀錄被刪掉，不是轉綠："
                      + "、".join(str(r["id"]) for r in gone[:10]))
+    hopped: dict[int, list[str]] = {}
+    since = now - timedelta(days=SIGNAL_DAYS)
+    for row in board.signals:
+        if row.get("moved") and (parse_ts(row.get("at")) or since) > since:
+            test = str(row.get("key")).split("|", 2)[-1] or "（抽不到名字）"
+            hopped.setdefault(row["run"], []).append(f"{row['moved']}／{test}")
+    if hopped:  # 只出聲不擋：可能只是偶發，也可能是只在原機型壞的真缺陷
+        notes.append(f"📣 近 {SIGNAL_DAYS} 天有 {len(hopped)} 筆第一次真的失敗、換機器才綠："
+                     + "；".join(f"run {rid}：{'、'.join(rows)}"
+                                 for rid, rows in list(hopped.items())[:10]))
     used = tuple(sorted({b.issue for b in blocked if b.issue and b.issue in fixing}))
     return Verdict(BLOCKED if blocked and not used else PASS, at, nongreen=len(window), grace=grace,
                    old=len(seen) - len(window), excused=tuple(excused),
-                   blocked=tuple(blocked), fixing=used, notes=tuple(notes), deleted=len(gone))
+                   blocked=tuple(blocked), fixing=used, notes=tuple(notes), deleted=len(gone),
+                   moved=len(hopped))
 
 
 def _no_machine_note(fact: RunFact, item: Item, now: datetime) -> str:

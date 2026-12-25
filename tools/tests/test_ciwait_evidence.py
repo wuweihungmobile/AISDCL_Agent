@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -18,8 +19,8 @@ for _p in (str(_TOOLS), str(_TOOLS / "lib")):
         sys.path.append(_p)
 
 from lib import suite_shard  # noqa: E402
-from lib.ciwait import evidence, ghio  # noqa: E402
-from lib.ciwait.model import Evidence, ReadError, RunFact  # noqa: E402
+from lib.ciwait import evidence, ghio, groups  # noqa: E402
+from lib.ciwait.model import Evidence, ReadError, RunFact, outside  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 RED, FIX = "a" * 40, "b" * 40
@@ -323,6 +324,80 @@ class SignalTest(unittest.TestCase):
         got = evidence.signals([fact(5, "success", att=2), fact(6, "success", att=2)], [],
                                run=gh, now=NOW, failed=notes)
         self.assertEqual(([s["run"] for s in got], len(notes)), ([6], 1))
+
+
+ARM, INTEL = ["macos-latest"], ["macos-15-intel"]
+
+
+class FirstRedSurvivesTest(unittest.TestCase):
+    """P2-B：第一次真的失敗不能因為之後沒機器、換片或換機器而消失。"""
+
+    KEY = "ci|unit|test_x.T.test_one"
+
+    def rerun_green(self, *attempts, last=INTEL, name="unit"):
+        """`attempts`＝各次非綠的 (labels, 有沒有機器)；最後一次在 `last` 上綠。"""
+        gh = Gh()
+        for att, (labels, machine) in enumerate(attempts, 1):
+            jid = 50 + att
+            if machine:
+                gh.jobs[(5, att)] = [job(jid, name, labels=labels)]
+                gh.logs[jid] = LOG
+            else:
+                gh.jobs[(5, att)] = [job(jid, name, "cancelled", steps=(), labels=labels,
+                                         runner_name="")]
+                gh.annotations[jid] = [{"annotation_level": "failure", "message":
+                                        "The job was not acquired by Runner of type hosted "
+                                        "even after multiple attempts"}]
+        last_att = len(attempts) + 1
+        gh.jobs[(5, last_att)] = [job(59, name, "success", labels=last)]
+        return fact(5, "success", att=last_att), gh
+
+    def signal(self, *attempts, **kw):
+        green, gh = self.rerun_green(*attempts, **kw)
+        return evidence.signals([green], [], run=gh, now=NOW)
+
+    def test_no_machine_in_between_keeps_the_earlier_failure(self):
+        got = self.signal((ARM, True), (INTEL, False))
+        self.assertEqual([(s["key"], s.get("moved")) for s in got], [(self.KEY, "unit")])
+
+    def test_only_no_machine_all_the_way_back_is_not_a_flake(self):
+        got = self.signal((ARM, False), (INTEL, False))
+        self.assertEqual([(s["key"], s.get("moved")) for s in got], [("", None)])
+
+    def test_rerun_on_the_same_machine_is_not_listed_as_moved(self):
+        got = self.signal((ARM, True), last=ARM)
+        self.assertEqual([(s["key"], s.get("moved")) for s in got], [(self.KEY, None)])
+
+    def test_missing_labels_are_not_a_move(self):
+        got = self.signal((None, True))
+        self.assertNotIn("moved", got[0])
+
+    def test_outside_pull_request_names_are_not_listed(self):
+        green, gh = self.rerun_green((ARM, True))
+        green = replace(green, event="pull_request", head_repo="someone/fork")
+        self.assertTrue(outside(green))
+        self.assertNotIn("moved", evidence.signals([green], [], run=gh, now=NOW)[0])
+
+    def test_shard_number_is_not_part_of_the_key(self):
+        got = self.signal((ARM, True), name="macOS 分片 (3)")
+        self.assertEqual([(s["key"], s["moved"]) for s in got],
+                         [("ci|macOS 分片|test_x.T.test_one", "macOS 分片 (3)")])
+
+    def test_old_shard_keys_on_the_board_merge_without_double_counting(self):
+        at = NOW.isoformat()
+        old = [{"key": f"ci|unit ({n})|t", "run": 9, "at": at} for n in (1, 2)]
+        got = evidence.signals([], old, run=Gh(), now=NOW)
+        self.assertEqual(got, [{"key": "ci|unit|t", "run": 9, "at": at}])
+
+    def test_an_issue_opened_under_a_shard_key_is_reused(self):
+        rows = [{"key": "ci|unit|t", "run": n, "at": NOW.isoformat(), "issue": 5} for n in (1, 2)]
+        body = f"x\n{groups.FLAKY_LINE}兩次以上。"
+        old = {"舊指紋": {"number": 5, "state": "OPEN", "body": body, "labels": [],
+                          "closedAt": None}}
+        quiet: list[int] = []
+        with mock.patch.object(groups, "_issues", return_value=old):
+            got = groups.sync_signals(rows, run=Gh(), dry_run=True, now=NOW, quiet=quiet)
+        self.assertEqual((got["ci|unit|t"][0], quiet), (5, []))
 
 
 class QaProofMustComeFromMainTest(unittest.TestCase):

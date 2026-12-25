@@ -502,6 +502,20 @@ class TestNothingIsSilent(Printed):
         self.assertIn(" deleted=1", out)
         self.assertIn("被刪掉，不是轉綠：1", out)
 
+    def test_a_run_that_only_passed_on_another_machine_is_named(self):
+        """P2-B：第一次真的失敗、換機器才綠 → 每次點名、不擋；逾 14 天不再列。"""
+        hub = grown()
+        tick(hub, 0)
+        state = B.load(hub)
+        row = {"key": "w|mac 分片|test_a.T.test_b", "run": 7, "moved": "mac 分片 (2)"}
+        state.signals = [{**row, "at": at(0).isoformat()},
+                         {**row, "run": 8, "at": at(-15 * 24).isoformat()}]
+        B.save(state, hub)
+        rc, out = gate(hub, 1)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(" moved=1", out)
+        self.assertIn("換機器才綠：run 7：mac 分片 (2)／test_a.T.test_b", out)
+
     def test_a_cancelled_job_inside_a_green_run_is_listed(self):
         for done in ("failure", "timed_out", "cancelled"):
             hub = grown(green(60, file="windows-compat-ci.yml", event="schedule"))

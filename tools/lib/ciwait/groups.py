@@ -346,14 +346,18 @@ def sync_signals(signals: list[dict], *, run: Runner, dry_run: bool, now: dateti
             hits.setdefault(row["key"], {})[row["run"]] = at
     repeated = {key: seen for key, seen in hits.items() if len(seen) >= 2}
     issues, rows = _issues(run), [] if rows is None else rows
+    # 舊版鍵含片號、Issue 指紋跟著含片號：改靠信號列記下的編號認回來
+    linked = {r.get("key"): r["issue"] for r in signals if r.get("issue")}
+    numbered = {i["number"]: i for i in issues.values()}
     if quiet is not None:
         recent = {_digest(key) for key in hits}
         quiet += [i["number"] for mark, i in issues.items()
                   if mark not in recent and is_flaky_body(i.get("body"))
+                  and i["number"] not in {linked.get(key) for key in hits}
                   and str(i.get("state")).upper() == "OPEN" and _verdict(i) != "rooted"]
     out: dict[str, tuple[int, str]] = {}
     for key, seen in sorted(repeated.items()):
-        issue = issues.get(_digest(key))
+        issue = issues.get(_digest(key)) or numbered.get(linked.get(key))
         if issue is None:
             if not dry_run and len(out) < MAX_NEW_ISSUES:
                 number = _create(key, [f"{FLAKY_LINE}兩次以上。", "",
