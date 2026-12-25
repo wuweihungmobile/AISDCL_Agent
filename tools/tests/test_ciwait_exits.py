@@ -20,6 +20,7 @@ sys.path.insert(0, str(_HERE))
 
 from test_ciwait_takeover import (  # noqa: E402
     FAILED,
+    FLOW,
     FLOWS,
     NAME,
     OTHER,
@@ -488,8 +489,9 @@ class TestEveryRedNameHasAWayOut(Printed):
                 self.passes(hub, 3)
 
     def test_a_file_that_did_not_really_run_is_not_fixed(self):
-        """只寫檔名的紅：那個檔要有測試通過、而且沒有一支說失敗；別的檔通過不算。"""
-        for good in ("PASSED tests/test_b.py::test_x", "SKIPPED tests/test_a.py::test_x",
+        """只寫檔名的紅：那個檔被提到就照它自己的結果（沒提到的走步驟那條，見
+        `TestAFileThatWouldNotLoad`）。"""
+        for good in ("SKIPPED tests/test_a.py::test_x",
                      "PASSED tests/test_a.py::test_x\nFAILED tests/test_a.py::test_y"):
             with self.subTest(good):
                 hub, got = self.fixed("ERROR tests/test_a.py - ModuleNotFoundError", good)
@@ -1039,6 +1041,73 @@ class TestMergedIntoAnExistingJob(Printed):
     def test_without_a_test_name_an_existing_job_is_still_an_impostor(self):
         hub, _issue = self.world("macos-latest", red_log=self.NB, lint_log="ok\n")
         self.blocked(hub, 3, "證明不了修好了")
+
+
+class TestAFileThatWouldNotLoad(Printed):
+    """S24 P2-D：整個檔載入失敗的紅（紅名只有檔名），篩選過的步驟永遠列不出它；同一步驟、同一指令
+    成功就算修好，但修到變少的要有人下判定。"""
+
+    PATH, FLOW_PATH = "AutoClaude/tests/test_a.py", ".github/workflows/ci.yml"
+    BROKEN = "import nosuch\n\ndef test_a():\n    pass\n\ndef test_b():\n    pass\n"
+    FIXED = BROKEN.replace("import nosuch\n\n", "")
+    RED = ("ERROR tests/test_a.py - ModuleNotFoundError\n"
+           "##[error]Process completed with exit code 1.\n")
+    QUIET = "PASSED tests/test_b.py::test_y\n"
+
+    def world(self, *, fixed=FIXED, broken=BROKEN, log=QUIET, flow=None, green_flow=None, **more):
+        hub = grown(red(1, age_h=5), green(50))
+        hub.said |= {1: self.RED, 50: log}
+        hub.files |= {(self.PATH, A): broken, (self.PATH, C): fixed}
+        if flow:
+            hub.files[self.FLOW_PATH] = flow
+        if green_flow:
+            hub.files[(self.FLOW_PATH, C)] = green_flow
+        hub.shape |= more.get("shape", {})
+        hub.commits[C] = ("fix: load", (self.PATH,))
+        for hours in (0, 0.3):
+            tick(hub, hours)
+        return hub
+
+    def test_the_filtered_step_succeeding_again_counts_even_hours_later(self):
+        self.passes(self.world(), 3)
+
+    def test_a_changed_command_is_not_waved_through(self):
+        changed = FLOW.replace("tests -q", "tests -q --ignore=tests/test_a.py")
+        for what, more in (("加了 --ignore", {"green_flow": changed}),
+                           ("看不到 pytest", {"flow": FLOW.replace("python -m pytest", "make")})):
+            with self.subTest(what):
+                self.blocked(self.world(**more), 3, "證明不了修好了")
+
+    def test_the_step_must_succeed_on_the_same_platform(self):
+        for shape in ([("unit", "success", "lint")],
+                      [("unit", "success", "tests", "macos-latest")]):
+            with self.subTest(shape=shape):
+                self.blocked(self.world(shape={50: shape}), 3, "證明不了修好了")
+
+    def test_a_file_that_is_gone_or_skipped_is_not_fixed(self):
+        for what, more in (("整檔刪掉", {"fixed": None}),
+                           ("整檔略過", {"log": "SKIPPED tests/test_a.py - Skipped: 先略過\n"}),
+                           ("合併格式", {"log": "SKIPPED [1] tests/test_a.py:1: 先略過\n"})):
+            with self.subTest(what):
+                self.blocked(self.world(**more), 3, "證明不了修好了")
+
+    def test_fewer_tests_than_before_needs_a_verdict_that_records_them(self):
+        kept = "def test_a():\n    pass\n"
+        marked = kept + "\n@pytest.mark.skip\ndef test_b():\n    pass\n"
+        klass = "@unittest.skip('x')\nclass T:\n    def test_b(self):\n        pass\n" + kept
+        for what, more in (("刪掉", {"fixed": kept}), ("標略過", {"fixed": marked}),
+                           ("整類標略過", {"fixed": klass, "broken": "def (:\n" + self.FIXED}),
+                           ("有列名也一樣", {"fixed": kept,
+                                             "log": "PASSED tests/test_a.py::test_a\n"})):
+            with self.subTest(what):
+                hub = self.world(**more)
+                way = self.blocked(hub, 3, "test_b")
+                self.assertEqual(run_as_printed(self, hub, 3.1, way[0], 修復提交=C), 0)
+                self.assertIn("lost:test_b", B.load(hub).verdicts[0]["proof"])
+                self.passes(hub, 3.2)
+
+    def test_listed_and_nothing_missing_still_closes(self):
+        self.passes(self.world(log="PASSED tests/test_a.py::test_a\n"), 3)
 
 
 if __name__ == "__main__":

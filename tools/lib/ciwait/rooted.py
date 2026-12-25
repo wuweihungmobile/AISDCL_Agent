@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from . import platforms, population, proof
+from . import platforms, population, proof, testnames
 from .evidence import GUARD_JOB, GUARD_WORKFLOW, MAX_GREEN_CHECKS, PROOF_EVENTS, REPO, jobs_of
 from .ghio import Runner, gh_read, parse_ts
 from .model import Item, ReadError, RunFact
@@ -119,13 +119,13 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
     # 群內每一支紅的全部 job：在哪些平台紅、紅的是哪幾個步驟都看它
     red = [j for m in group for j in jobs_of(m.run.id, m.run.attempt, run)]
     want = proof.Want(base, needed, () if told else names, () if names else steps,
-                      lambda: red, bool(names))
+                      lambda: red, bool(names), group[0].run.path.split("@")[0])
     moved = {new.partition(".yml:")[0] for new in moves.values() if ".yml:" in new}
     file = f"{moved.pop()}.yml" if len(moved) == 1 else file
     first: tuple[RunFact, proof.Proof] | None = None
     for green in _greens(file, fix, newest, run):
         here = jobs_of(green.id, green.attempt, run)
-        got = proof.run_proof(want, here, green.sha, run=run, moves=moves)
+        got = proof.run_proof(want, here, green.sha, run=run, moves=moves, judged=True)
         if got.word in ("", proof.PROVEN):
             break
         first = first or (green, got)
@@ -145,12 +145,16 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, fields
         now = {new.rpartition(".yml:")[2] for new in moves.values()}
         said, jobs = told
         got, homes = proof.told_proof(names, base, said.sha, good, jobs, needed=needed | now,
-                                      reds=reds, red=red, run=run)
+                                      reds=reds, red=red, run=run, judged=True)
         if got.word != proof.PROVEN:
             return _refusal(file, fix, said, got, names), ""
         green = said
         home = f"/home:{platforms.named(homes)}" if homes else ""
-    return "", f"run:{green.id}/tests:{len(names)}{home}"
+    # 下判定收下的，修好後不再跑的測試要寫在紀錄上（自動結案不收這種）
+    gone = sorted({f for t in {t for m in group for t in m.evidence.failed_tests}
+                   for f in testnames.lost(t, group[0].run.sha, green.sha, run)})
+    fewer = f"/lost:{'、'.join(gone[:20])}" if gone else ""
+    return "", f"run:{green.id}/tests:{len(names)}{home}{fewer}"
 
 
 def _platform_way(got: proof.Proof, names: tuple[str, ...]) -> str:

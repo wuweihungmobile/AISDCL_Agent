@@ -228,7 +228,8 @@ def _proof_of(fact: RunFact, green: RunFact, needed: set[str], ev: Evidence, run
         return "", proof.Proof(proof.UNPROVEN, "略過的 run 沒有 job 名，無法對照", "jobs"), green
     soft = ev.category in TRANSIENT or fact.conclusion == "skipped"  # 沒有程式可修
     want = proof.Want(fact.sha, frozenset(needed), ev.failed_tests, () if soft else ev.failed_steps,
-                      lambda: jobs_of(fact.id, fact.attempt, run))
+                      lambda: jobs_of(fact.id, fact.attempt, run),
+                      flow=fact.path.split("@")[0])
     jobs = jobs_of(green.id, green.attempt, run)
     got = proof.run_proof(want, jobs, green.sha, run=run)
     if got.kind in ("no-job", "steps") and ev.issue and (

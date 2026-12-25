@@ -1,0 +1,228 @@
+"""紅的測試名指的是什麼、原始碼與 workflow 前後兩版差在哪（APD §21.12 十一；§9.13 (k)）。
+
+WHY：有些紅名是整個單位（檔、類別、模組）起不來，綠 log 永遠不會列出它；照一般測試名比對就永遠
+結不了案，放寬成「job 綠就算」又會讓人把測試刪到剩一支。`proof` 靠這裡分辨兩者。
+"""
+
+from __future__ import annotations
+
+import ast
+import base64
+import re
+
+from .ghio import GhError, Runner, gh_read
+from .model import ReadError
+
+_REPO = "repos/{owner}/{repo}"
+#: 測試名裡的路徑相對於哪個目錄（pytest 的 cwd）；unittest 名只在 `tools/tests`。
+_PREFIXES = ("", "AutoClaude/", "AISDLC_SDD/", "AgentConsole/engine-bridge/")
+_UNITTEST_DIR = "tools/tests/"
+#: 佔位名：模組載入失敗、整片當掉（根層跑測工具）。
+PLACEHOLDER = re.compile(r"^(?:shard_crash::|(?:\w+\.)*_FailedTest\.)([\w.]+)$")
+#: Gradle 的假方法名：類別、或某支參數化方法起不來、拆不掉時印的。
+_GRADLE_BROKEN = re.compile(
+    r"^(?P<cls>.+?)(?:\.executionError|\.initializationError"
+    r"|\.[^.()]+(?:\([^)]*\))? > (?:executionError|initializationError))$")
+#: 掛在函式或類別上就代表它不算「會跑的測試」。
+_NOT_RUN = frozenset({"skip", "skipif", "skipIf", "skipUnless", "xfail", "expectedFailure"})
+
+
+def source(path: str, sha: str, run: Runner) -> str | None:
+    """某提交上的檔案內容；404 回 None。"""
+    try:
+        body = gh_read(["gh", "api", f"{_REPO}/contents/{path}?ref={sha}"], run)
+        return base64.b64decode(body["content"]).decode("utf-8", "replace")
+    except GhError as exc:
+        if "HTTP 404" in exc.err:
+            return None
+        raise
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ReadError(f"{path} 內容讀不懂：{type(exc).__name__}") from exc
+
+
+def _class_of(name: str) -> bool:
+    """`檔::類別`（pytest 的類別層錯誤）：最後一段大寫開頭、不帶參數；測試函式以 `test` 開頭。"""
+    return "::" in name and name.rsplit("::", 1)[-1][:1].isupper() and "[" not in name
+
+
+def unit(name: str) -> str:
+    """整個單位（檔、類別、模組）起不來的紅名 → 綠 run 裡屬於它的測試名怎麼開頭；一般測試名回空字
+    串。WHY：綠 run 永遠不會列出這種名字，照一般測試名比對就永遠證明不了，那筆紅會鎖住推送三十天
+    （S19 P1-1）。"""
+    if hit := PLACEHOLDER.match(name):
+        return hit.group(1) + "."
+    if name.endswith(".py") or _class_of(name):  # pytest 收集錯誤只寫檔名（或檔名加類別）
+        return name + "::"
+    hit = _GRADLE_BROKEN.match(name)
+    return hit.group("cls") + "." if hit else ""
+
+
+def split(name: str) -> tuple[list[str], str]:
+    """測試名 → `(可能的檔案路徑, 函式名)`；認不得的形狀回 `([], "")`。函式名空＝只看檔在不在。"""
+    if hit := PLACEHOLDER.match(name):
+        return [f"{_UNITTEST_DIR}{hit.group(1).split('.')[0]}.py"], ""
+    if name.endswith(".py"):
+        return [p + name for p in _PREFIXES], ""
+    if "::" in name:
+        path, *rest = name.split("::")
+        return [p + path for p in _PREFIXES], rest[-1].split("[")[0]
+    parts = name.split(".")
+    if len(parts) >= 3 and parts[0].startswith("test_"):
+        return [f"{_UNITTEST_DIR}{parts[0]}.py"], parts[-1]
+    return [], ""
+
+
+def _functions(text: str) -> set[str]:
+    """檔裡定義的函式與類別名；語法錯誤回空。"""
+    try:
+        return {n.name for n in ast.walk(ast.parse(text))
+                if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)}
+    except (SyntaxError, ValueError):
+        return set()
+
+
+def deleted(name: str, red_sha: str, green_sha: str, run: Runner) -> str:
+    """紅提交上找得到定義、綠提交上沒有了 ⇒ 回那個檔；否則空字串。"""
+    paths, func = split(name)
+    for path in paths:
+        text = source(path, red_sha, run)
+        if text is not None and (not func or func in _functions(text)):
+            now = source(path, green_sha, run)
+            return "" if now is not None and (not func or func in _functions(now)) else path
+    return ""
+
+
+# ---------------------------------------------------------------- 載入失敗的檔不能修到變少
+def _marked(decorators: list) -> bool:
+    for node in decorators:
+        node = node.func if isinstance(node, ast.Call) else node
+        word = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
+        if word in _NOT_RUN:
+            return True
+    return False
+
+
+def _walk(node: ast.AST, inside: str, out: set[str]) -> None:
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.ClassDef):
+            if not _marked(child.decorator_list):
+                _walk(child, f"{inside}{child.name}::", out)
+        elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+            if child.name.startswith("test") and not _marked(child.decorator_list):
+                out.add(inside + child.name)
+        else:
+            _walk(child, inside, out)
+
+
+def _by_lines(text: str) -> set[str]:
+    """紅的那一版常常就是語法錯誤：逐行認 `class`／`def` 與它上面的裝飾器。"""
+    out, marks, classes = set(), [], []  # classes＝[(縮排, 名字, 標了不跑)]
+    for line in text.splitlines():
+        body = line.lstrip()
+        indent = len(line) - len(body)
+        if body.startswith("@"):
+            marks.append(re.split(r"[(\s]", body[1:])[0].rsplit(".", 1)[-1])
+            continue
+        hit = re.match(r"(class|def|async def)\s+(\w+)", body)
+        if not hit:
+            if body and not body.startswith(("#", ")", "]", "}")) and not marks:
+                classes = [c for c in classes if c[0] < indent]
+            continue
+        classes = [c for c in classes if c[0] < indent]
+        off, marks = bool(_NOT_RUN & set(marks)), []
+        if hit.group(1) == "class":
+            classes.append((indent, hit.group(2), off))
+        elif hit.group(2).startswith("test") and not off and not any(c[2] for c in classes):
+            out.add("".join(f"{c[1]}::" for c in classes) + hit.group(2))
+    return out
+
+
+def running(text: str) -> set[str]:
+    """檔裡「會跑的測試函式」（`類別::函式`）；掛略過或預期失敗的不算。"""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return _by_lines(text)
+    out: set[str] = set()
+    _walk(tree, "", out)
+    return out
+
+
+def lost(name: str, red_sha: str, green_sha: str, run: Runner) -> list[str]:
+    """整個檔（模組、類別）載入失敗的紅名：紅的那一版會跑、綠的這一版不會跑的測試函式。"""
+    if name.endswith(".py"):
+        paths, inside = split(name)[0], ""
+    elif PLACEHOLDER.match(name):
+        paths, inside = split(name)[0], ""
+    elif _class_of(name):
+        path, _sep, cls = name.partition("::")
+        paths, inside = [p + path for p in _PREFIXES], cls + "::"
+    else:
+        return []
+    out: set[str] = set()
+    for path in paths:
+        if (then := source(path, red_sha, run)) is not None:
+            now = source(path, green_sha, run)
+            gone = running(then) - running(now or "")
+            out |= {x for x in gone if x.startswith(inside)}
+    return sorted(out)
+
+
+# ---------------------------------------------------------------- 紅掉的步驟指令有沒有改
+def _step_blocks(text: str, step: str) -> list[list[str]]:
+    """workflow 裡叫 `step` 的步驟（沒取名的叫 `Run <指令首行>`）各自的整段文字，去掉註解與空行。"""
+    lines = [x.rstrip() for x in text.splitlines()
+             if x.strip() and not x.lstrip().startswith("#")]
+    out, n = [], 0
+    while n < len(lines):
+        head = re.match(r"(\s*)- (?=[\w-]+:)", lines[n])
+        n += 1
+        if not head:
+            continue
+        indent = len(head.group(1))
+        block = [lines[n - 1]]
+        while n < len(lines) and len(lines[n]) - len(lines[n].lstrip()) > indent:
+            block.append(lines[n])
+            n += 1
+        keys = [block[0][indent + 2:]] + [x[indent + 2:] for x in block[1:]]
+        name = next((k[5:].strip().strip("'\"") for k in keys if k.startswith("name:")), "")
+        if not name:
+            said = _run_of(block)
+            name = f"Run {said[0].strip()}" if said else ""
+        if name == step:
+            out.append(block)
+    return out
+
+
+def _run_of(block: list[str]) -> list[str]:
+    """步驟裡 `run:` 的內容行。"""
+    for n, line in enumerate(block):
+        hit = re.match(r"(\s*(?:- )?)run:\s*(.*)$", line)
+        if not hit:
+            continue
+        first = hit.group(2)
+        out = [] if first[:1] in ("|", ">", "") else [first]
+        for more in block[n + 1:]:
+            if len(more) - len(more.lstrip()) <= len(hit.group(1)):
+                break
+            out.append(more)
+        return out
+    return []
+
+
+def same_pytest_step(flow: str, step: str, red_sha: str, green_sha: str, run: Runner) -> bool:
+    """那個步驟在紅、綠兩版 workflow 一字不差，而且指令裡直接看得到 `pytest`。"""
+    then, now = source(flow, red_sha, run), source(flow, green_sha, run)
+    if then is None or now is None:
+        return False
+    red, green = _step_blocks(then, step), _step_blocks(now, step)
+    return bool(red) and red == green and all(
+        "pytest" in "\n".join(_run_of(block)) for block in red)
+
+
+def exists(name: str, red_sha: str, green_sha: str, run: Runner) -> bool:
+    """紅提交上有那個檔，綠提交上也還在。"""
+    for path in split(name)[0]:
+        if source(path, red_sha, run) is not None:
+            return source(path, green_sha, run) is not None
+    return False

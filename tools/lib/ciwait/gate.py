@@ -411,7 +411,8 @@ def tip_problem(members: list[Item], tip: str, run: Runner,
                 names = "、".join(ev.failed_jobs) or "整支 workflow"
                 return f"{file} 在 {tip[:12]} 上還沒有綠的：{names}"
             want = proof.Want(m.run.sha, frozenset(ev.failed_jobs), ev.failed_tests,
-                              ev.failed_steps, partial(jobs_of, m.run.id, m.run.attempt, run))
+                              ev.failed_steps, partial(jobs_of, m.run.id, m.run.attempt, run),
+                              flow=m.run.path.split("@")[0])
             got = proof.run_proof(want, jobs, tip, run=run, moves=moves)
             if got.word not in ("", proof.PROVEN):
                 return f"{file} 在 {tip[:12]} 上{got.why}"

@@ -14,15 +14,13 @@ S9 P1-3）。所以只認一件事：綠 run 的 log 逐支寫出它通過；「
 
 from __future__ import annotations
 
-import ast
-import base64
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 
 from lib.failure_patterns import extract_failed_tests, named_results, skip_reasons
 
-from . import platforms
+from . import platforms, testnames
 from .ghio import GhError, Runner, gh_read, log_lines
 from .model import ReadError
 
@@ -36,10 +34,6 @@ MAX_LOGS, MAX_SOURCES = 12, 3
 _FINE = frozenset({"success", "skipped", "neutral"})
 #: 跨 runner 分片在 job 名後面的片號；測試會換片，比對時看整組。
 _SHARD = re.compile(r" \(\d+\)$")
-#: 佔位名：模組載入失敗、整片當掉（根層跑測工具）。
-_PLACEHOLDER = re.compile(r"^(?:shard_crash::|(?:\w+\.)*_FailedTest\.)([\w.]+)$")
-#: Gradle：類別的前置（`@BeforeAll`、容器）起不來時，只印這個假方法名。
-_GRADLE_BROKEN = ".initializationError"
 #: 修紅的提交在訊息裡獨立一行的宣告。紅的 job（或步驟）改了名時接在同一行：
 #: `CI-Fix: #7 舊名 => 新名`；搬到別支 workflow 寫 `舊名 => 檔名.yml:新名`。
 FIX_TRAILER = re.compile(
@@ -71,6 +65,8 @@ class Want:
     was: Callable[[], list[dict]] | None = field(default=None, compare=False)
     #: 有沒有測試名可逐支對（`tests` 空、但由呼叫端另外對的也算）。
     named: bool = False
+    #: 紅的那支 workflow 檔路徑（整檔載入失敗時比它紅掉的步驟指令）。
+    flow: str = ""
 
 
 # ---------------------------------------------------------------- 修紅宣告
@@ -83,69 +79,11 @@ def declared(text: str) -> dict[int, dict[str, str]]:
 
 
 # ---------------------------------------------------------------- 測試列名
-def _source(path: str, sha: str, run: Runner) -> str | None:
-    """某提交上的檔案內容；404 回 None。"""
-    try:
-        body = gh_read(["gh", "api", f"{_REPO}/contents/{path}?ref={sha}"], run)
-        return base64.b64decode(body["content"]).decode("utf-8", "replace")
-    except GhError as exc:
-        if "HTTP 404" in exc.err:
-            return None
-        raise
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ReadError(f"{path} 內容讀不懂：{type(exc).__name__}") from exc
-
-
-def _unit(name: str) -> str:
-    """整個單位（檔、類別、模組）起不來的紅名 → 綠 run 裡屬於它的測試名怎麼開頭；一般測試名回空字
-    串。WHY：綠 run 永遠不會列出這種名字，照一般測試名比對就永遠證明不了，那筆紅會鎖住推送三十天
-    （S19 P1-1）。"""
-    if hit := _PLACEHOLDER.match(name):
-        return hit.group(1) + "."
-    if name.endswith(".py"):  # pytest 收集錯誤只寫檔名
-        return name + "::"
-    return name.removesuffix(_GRADLE_BROKEN) + "." if name.endswith(_GRADLE_BROKEN) else ""
-
-
-def _split(name: str) -> tuple[list[str], str]:
-    """測試名 → `(可能的檔案路徑, 函式名)`；認不得的形狀回 `([], "")`。函式名空＝只看檔在不在。"""
-    if hit := _PLACEHOLDER.match(name):
-        return [f"{_UNITTEST_DIR}{hit.group(1).split('.')[0]}.py"], ""
-    if name.endswith(".py"):
-        return [p + name for p in _PREFIXES], ""
-    if "::" in name:
-        path, *rest = name.split("::")
-        return [p + path for p in _PREFIXES], rest[-1].split("[")[0]
-    parts = name.split(".")
-    if len(parts) >= 3 and parts[0].startswith("test_"):
-        return [f"{_UNITTEST_DIR}{parts[0]}.py"], parts[-1]
-    return [], ""
-
-
-def _functions(source: str) -> set[str]:
-    """檔裡定義的函式名；語法錯誤回空。"""
-    try:
-        return {n.name for n in ast.walk(ast.parse(source))
-                if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
-    except (SyntaxError, ValueError):
-        return set()
-
-
-def _deleted(name: str, red_sha: str, green_sha: str, run: Runner) -> str:
-    """紅提交上找得到定義、綠提交上沒有了 ⇒ 回那個檔；否則空字串。"""
-    paths, func = _split(name)
-    for path in paths:
-        source = _source(path, red_sha, run)
-        if source is not None and (not func or func in _functions(source)):
-            now = _source(path, green_sha, run)
-            return "" if now is not None and (not func or func in _functions(now)) else path
-    return ""
-
-
 def _said(name: str, listed: dict[str, set[str]]) -> set[str]:
     """log 說這支測試怎麼了；沒有列名回空集合。"""
-    if unit := _unit(name):
-        words = set().union(*(w for n, w in listed.items() if n.startswith(unit)))
+    if unit := testnames.unit(name):
+        words = set().union(listed.get(name, set()),
+                            *(w for n, w in listed.items() if n.startswith(unit)))
         return words - {"SKIPPED"} if "PASSED" in words else words
     if "[" in name and not name.endswith("]"):  # 舊程式在參數的空白處截斷過：同開頭的每一支都算
         return set().union(*(w for n, w in listed.items() if n.startswith(name)))
@@ -163,11 +101,16 @@ def _judge(name: str, listed: dict[str, set[str]], red_sha: str, green_sha: str,
     mute = not any("PASSED" in w for w in listed.values())
     if words:
         return Proof(SKIPPED, f"綠 log 說它是 {'／'.join(sorted(words))}，不是通過", SKIPPED)
-    if run is not None and (path := _deleted(name, red_sha, green_sha, run)):
+    if run is not None and (path := testnames.deleted(name, red_sha, green_sha, run)):
         return Proof(GONE, f"{path} 在 {green_sha[:12]} 已經沒有它", GONE, mute)
     where = "原本跑它的 job" if same_job else "那支 run"
     return Proof(UNPROVEN, f"{where}的 log {'沒有逐支列出測試' if mute else '沒有列出它'}",
                  UNPROVEN, mute)
+
+
+#: 整檔載入失敗、又不能自動放行時附上。
+_LOAD_HINT = ("（整檔載入失敗：同名同平台 job 的同一步驟指令沒改且看得到 pytest、又成功才算；"
+              "否則要同平台逐支列出它的綠）")
 
 
 def check_one(name: str, red_sha: str, green_sha: str, lines: list[str], *, same_job: bool = True,
@@ -191,7 +134,7 @@ def read_log(jobs: list[dict], run: Runner) -> list[str]:
 
 def root_suite(name: str) -> bool:
     """`tools/tests` 的 unittest 名：只有根層跑測工具會印，在哪支 job 看到都是同一套測試。"""
-    return bool(_PLACEHOLDER.match(name)) or (
+    return bool(testnames.PLACEHOLDER.match(name)) or (
         name.startswith("test_") and "::" not in name and not name.endswith(".py"))
 
 
@@ -210,7 +153,7 @@ def _read(names: tuple[str, ...], jobs: list[dict], needed: Iterable[str], run: 
 
 def _why_skipped(name: str, skips: dict[str, set[str]]) -> set[str]:
     """log 給的略過理由：這支測試自己的、它整個檔的、它整類或整個模組的。"""
-    if unit := _unit(name):
+    if unit := testnames.unit(name):
         keys = [k for k in skips if k == name or k.startswith(unit)]
     elif "[" in name and not name.endswith("]"):
         keys = [k for k in skips if k.startswith(name)]
@@ -224,7 +167,7 @@ def _why_skipped(name: str, skips: dict[str, set[str]]) -> set[str]:
 def _maybe_skipped(name: str, folded: set[str]) -> bool:
     """舊格式的合併行有沒有可能就是這支：位置是它的檔，或是看不出屬於哪個測試檔的地方（共用輔助檔、
     pytest 自己的檔、沒寫位置）。只套單支 pytest 名；整檔名照原本的規則。"""
-    if "::" not in name or name.endswith(_GRADLE_BROKEN):
+    if "::" not in name or testnames.unit(name):
         return False
     mine = name.split("::")[0]
     return any(at == mine or not re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", at)
@@ -245,9 +188,43 @@ def _unproven_skip(name: str, got: Proof, skips: dict[str, set[str]],
     return got
 
 
+def _silent(name: str, listed: dict[str, set[str]], skips: dict[str, set[str]],
+            folded: set[str]) -> bool:
+    """整個檔起不來的紅名，而綠 log 對那個檔一個字都沒說（沒列名、沒略過、沒有看不出的合併行）。"""
+    return (name.endswith(".py") and not _said(name, listed) and not _why_skipped(name, skips)
+            and all(at != name and re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", at)
+                    for at in folded))
+
+
+def _loaded(name: str, want: Want, red: list[dict], jobs: list[dict], green_sha: str,
+            run: Runner) -> bool:
+    """整個檔載入失敗、同 job 沒列名它時算不算修好：pytest 只要有一個檔載入失敗整個指令就失敗，所以
+    要檔還在、紅掉的步驟在同名同平台的 job 成功、而且那個步驟的指令沒改又看得到 `pytest`。"""
+    if not want.flow or not testnames.exists(name, want.red_sha, green_sha, run):
+        return False
+    groups = {shard_family(n) for n in want.jobs}
+    hit = [j for j in red if shard_family(str(j.get("name"))) in groups
+           and j.get("conclusion") not in _FINE
+           and name in extract_failed_tests("\n".join(read_log([j], run)), job_log=True)]
+    for job in hit:
+        steps = [str(s.get("name")) for s in job.get("steps") or []
+                 if s.get("conclusion") in ("failure", "timed_out")]
+        system = platforms.system_of(job)
+        done = {str(s.get("name")) for j in jobs
+                if shard_family(str(j.get("name"))) == shard_family(str(job.get("name")))
+                and platforms.system_of(j) == system and j.get("conclusion") == "success"
+                for s in j.get("steps") or [] if s.get("conclusion") == "success"}
+        if not system or not steps or not set(steps) <= done or not all(
+                testnames.same_pytest_step(want.flow, s, want.red_sha, green_sha, run)
+                for s in steps):
+            return False
+    return bool(hit)
+
+
 def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict], *, run: Runner,
           same_job: bool = True, needed: Iterable[str] = (),
-          reds: set[str] = frozenset()) -> Proof:
+          reds: set[str] = frozenset(), judged: bool = False,
+          loaded: Callable[[str], bool] | None = None) -> Proof:
     """整組測試：每一支都列名通過才是 `proven`。沒有測試名回空字串。`needed`＝原本紅掉的 job 名。
     沒過的全都是標了平台標籤的略過，`names` 才回那些平台。"""
     if not names:
@@ -258,11 +235,20 @@ def check(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict]
     for name in sorted(names, key=lambda n: n in unlisted):  # 列名說沒過的先講，再講沒列名的
         look = run if name in unlisted[:MAX_SOURCES] else None
         got = _judge(name, listed, red_sha, green_sha, same_job=same_job, run=look)
+        if got.word == UNPROVEN and loaded and _silent(name, listed, skips, folded):
+            got = Proof(PROVEN) if loaded(name) else replace(got, why=got.why + _LOAD_HINT)
+        if got.word == PROVEN and not judged and (
+                gone := testnames.lost(name, red_sha, green_sha, run)):
+            got = Proof(UNPROVEN, f"修好之後會跑的測試少了 {'、'.join(gone[:10])}", "lost",
+                        names=tuple(gone))
         if got.word != PROVEN:
             got = replace(got, why=f"{name}：{got.why}")
-            bad.append(_unproven_skip(name, got, skips, folded))
+            bad.append(got if got.kind == "lost"
+                       else _unproven_skip(name, got, skips, folded))
     if not bad:
         return Proof(PROVEN, f"{len(names)} 支原失敗測試逐支列名通過")
+    if bad[0].kind == "lost":
+        return bad[0]
     homes = set(bad[0].names).intersection(*(b.names for b in bad[1:]))
     return replace(bad[0], names=tuple(sorted(homes)))
 
@@ -297,15 +283,15 @@ def _by_platform(names: tuple[str, ...], red: list[dict], needed: Iterable[str],
 
 
 def check_each(names: tuple[str, ...], red_sha: str, green_sha: str, jobs: list[dict],
-               red: list[dict], *, run: Runner, needed: Iterable[str],
-               same_job: bool = True) -> Proof:
+               red: list[dict], *, run: Runner, needed: Iterable[str], same_job: bool = True,
+               **how: object) -> Proof:
     """`check`，但在哪個平台紅就要那個平台的 job 列名通過（S27c 規則一）。"""
     got = Proof("")
     for system, mine in _by_platform(names, red, needed, run).items():
         if not mine:
             continue
         got = check(mine, red_sha, green_sha, on(jobs, {system}), run=run, same_job=same_job,
-                    needed=needed if same_job else (), reds={system} if system else set())
+                    needed=needed if same_job else (), reds={system} if system else set(), **how)
         if got.word != PROVEN:
             return got
     return got if len(names) < 2 or got.word != PROVEN else Proof(
@@ -341,7 +327,7 @@ def belongs_elsewhere(homes: Iterable[str], reds: set[str]) -> bool:
 
 def told_proof(names: tuple[str, ...], red_sha: str, green_sha: str, own: list[dict],
                theirs: list[dict], *, needed: Iterable[str], reds: set[str],
-               red: list[dict], run: Runner) -> tuple[Proof, set[str]]:
+               red: list[dict], run: Runner, judged: bool = False) -> tuple[Proof, set[str]]:
     """人指了別支綠 run（`theirs`）時：原本跑它的 job（`own`）逐支列名通過就算數；沒列名的只在
     `theirs` 裡紅掉那個平台的 job 找。`own` 自己說略過的，只有「標籤說它屬於別的平台，而且那個平台的
     job 逐支列名通過」才收。回 `(判決, 憑哪些平台作證)`。`red`＝紅的那次的 job。"""
@@ -362,7 +348,8 @@ def told_proof(names: tuple[str, ...], red_sha: str, green_sha: str, own: list[d
                                       f" {platforms.named(reds)} 以外的平台", SKIPPED), set()
             for system in sorted(home):
                 there = [j for j in theirs if platforms.system_of(j) == system]
-                got = check((name,), red_sha, green_sha, there, run=run, same_job=False)
+                got = check((name,), red_sha, green_sha, there, run=run, same_job=False,
+                            judged=judged)
                 if got.word == PROVEN:
                     homes.add(system)
                     break
@@ -379,7 +366,7 @@ def told_proof(names: tuple[str, ...], red_sha: str, green_sha: str, own: list[d
     if not plain:
         return Proof(PROVEN), homes
     got = check_each(tuple(plain), red_sha, green_sha, on(theirs, reds), red, run=run,
-                     needed=needed, same_job=False)
+                     needed=needed, same_job=False, judged=judged)
     if got.word != PROVEN:
         where = platforms.named(reds - {""})
         got = replace(got, kind="platform", names=tuple(sorted(reds - {""})), why=(
@@ -419,7 +406,7 @@ def _impostors(want: Want, moves: dict[str, str], run: Runner,
                 old, job if cross else new, red, list(jobs)):
             continue
         if cross:
-            text = _source(f".github/workflows/{file}.yml", want.red_sha, run) or ""
+            text = testnames.source(f".github/workflows/{file}.yml", want.red_sha, run) or ""
             if re.search(rf"^\s*(?:name:\s*)?['\"]?{re.escape(job)}['\"]?:?\s*$", text, re.M):
                 out.add(old)
         elif shard_family(new) in there:
@@ -443,10 +430,10 @@ def _renamed(names: Iterable[str], moves: dict[str, str], still: set[str],
 
 
 def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
-              moves: dict[str, str] | None = None) -> Proof:
+              moves: dict[str, str] | None = None, judged: bool = False) -> Proof:
     """這支 run（`jobs`＝它的全部 job）證不證明得了 `want`：紅掉的 job 全綠，原失敗測試逐支列名通
     過；沒有測試名的，紅掉的步驟要成功，並回 `word` 空字串（提交有沒有關係由呼叫端看 `related`）。
-    `moves`＝`CI-Fix` 宣告的改名（job 或步驟）。"""
+    `moves`＝`CI-Fix` 宣告的改名（job 或步驟）。`judged`＝有人下判定：修好後測試變少不擋。"""
     good, moves = [j for j in jobs if j.get("conclusion") == "success"], moves or {}
     if not want.jobs:
         whole = good and all(j.get("conclusion") in _FINE for j in jobs)
@@ -466,7 +453,9 @@ def run_proof(want: Want, jobs: list[dict], green_sha: str, *, run: Runner,
         return Proof(UNPROVEN, f"「{'、'.join(changed)}」換了平台，原本紅在 {was}；在哪個平台紅就要"
                                f"那個平台的綠{odd}", "system", names=tuple(changed))
     if want.tests:
-        got = check_each(want.tests, want.red_sha, green_sha, good, red, run=run, needed=needed)
+        got = check_each(
+            want.tests, want.red_sha, green_sha, good, red, run=run, needed=needed, judged=judged,
+            loaded=lambda name: _loaded(name, want, red, good, green_sha, run))
         if got.kind != SKIPPED or not got.names or not want.was:
             return got
         if not belongs_elsewhere(got.names, systems_of(red, want.jobs)):

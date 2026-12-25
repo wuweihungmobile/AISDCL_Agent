@@ -69,6 +69,9 @@ def way_out(item: Item) -> str:
         lost = "、".join(ev.gap_names or ev.failed_jobs[:1])
         return (f"job「{lost}」換了平台：在哪個平台紅就要那個平台的綠。讓它回原本的平台跑綠就自動"
                 f"結案{after}")
+    if ev.gap_kind == "lost":
+        return (f"修好後會跑的測試少了 {'、'.join(ev.gap_names[:5])}：加回去跑過就自動結案；確認是"
+                f"刻意拿掉的就下判定（收下時把少掉的名字寫進紀錄）：`{verdict('')}`{after}")
     if ev.gap_kind == "steps":
         lost = ev.gap_names or ev.failed_steps[:1]
         said = "".join(f" step={name} => <新名>" for name in lost)
