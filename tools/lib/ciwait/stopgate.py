@@ -123,7 +123,7 @@ def _findings(now: float, fresh_min: float) -> tuple[list[tuple[str, str]], list
     return unsure, work
 
 
-def _facts() -> str:
+def facts_line() -> str:
     """修正卡在本機哪一步（只列名；由背景對帳算好）。"""
     facts = read_json(CACHE_FILE).get("facts")
     return "；".join(map(str, facts)) if isinstance(facts, list) else ""
@@ -154,7 +154,7 @@ def stop_gate(now: float, fresh_min: float = CACHE_FRESH_MIN, *,
               remember: bool = True) -> StopGate:
     """收工關判決。`remember=False`＝只問現況：不佔掉那一次推回、不留紀錄（`watch` 用）。"""
     unsure, work = _findings(now, fresh_min)
-    facts = _facts()
+    facts = facts_line()
     if not unsure and not work:
         if not facts or not remember or _told_lately(["facts"], now):
             return StopGate()

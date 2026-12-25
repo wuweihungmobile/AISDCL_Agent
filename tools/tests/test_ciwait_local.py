@@ -496,6 +496,27 @@ class TestBoardProbe(unittest.TestCase):
             probe.settle()
             self.assertIsNone(probe())
 
+    def test_the_latch_follows_the_red_runs_not_the_wording(self):
+        """OI-20261226-001：同三筆紅、只多一句「本機 main 有 N 筆沒推」，7 分鐘內叫醒兩次。"""
+        def cache(runs, facts, why="尚未修好"):
+            stopgate.write_json(L.CACHE_FILE, {
+                "at": L.time.time(), "rc": 0, "facts": facts, "red_gate": {
+                    "rc": 1, "work": [f"run {r}（wf，#1）沒有合理理由：{why}" for r in runs]}})
+
+        with tempfile.TemporaryDirectory(prefix="ciboard_probe_") as tmp, mock.patch.dict(
+                os.environ, {"AUTOSDD_TRACE_DIR": tmp}), mock.patch.object(L, "brief_line"):
+            probe = L.BoardProbe()
+            cache([11, 22], [])
+            self.assertTrue(probe())
+            probe.settle()
+            for runs, facts, why in (([11, 22], ["本機 main 有 2 筆沒推，最舊 12-25 22:48"], "尚未修好"),
+                                     ([11, 22], ["本機 main 有 9 筆沒推，最舊 12-25 23:10"], "重跑中"),
+                                     ([22], [], "尚未修好")):
+                cache(runs, facts, why)
+                self.assertIsNone(probe(), (runs, facts, why))
+            cache([22, 33], [])
+            self.assertIn("run 33", probe() or "", "多出新的紅就要再叫")
+
     def test_a_stale_cache_waits_for_the_refresh_before_waking(self):
         stale = f"🔴 CI 非綠看板：\n- {L.STALE_HEAD}過期"
         with tempfile.TemporaryDirectory(prefix="ciboard_probe_") as tmp, mock.patch.dict(

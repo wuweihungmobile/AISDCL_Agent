@@ -74,7 +74,7 @@ DISPOSAL = {
     "overrun": "讀它的 HB：快完成 ⇒ 重掛 watch 並 `--wall-min <現值+30>`（每支至多一次）；否則 TaskStop＋拆小重派",  # noqa: E501
     "budget": "代理接近模型窗（autocompact 會丟上下文）：TaskStop＋派新代理接它最後的 WIP 提交與報告",  # noqa: E501
     "rent": "預設是讓它做完（只叫醒、不停它；換新要付重建成本，已付的讀價收不回）。僅兩種例外才介入：①HB 檔連續無新產出、原地打轉 ⇒ TaskStop＋拆小重派；②預估剩餘工作很長 ⇒ 熱代理 SendMessage 要它 30 次呼叫內收尾（WIP 提交＋報告），收不了再 TaskStop＋拆小重派（冷代理被續棒閘擋 ⇒ 直接改派新代理）；重掛 watch（同代理不再為租金叫醒）",  # noqa: E501
-    "ci_red": "CI 非綠看板要主控處理：`python tools/ci_wait.py --board` 看那一行與逐筆；歸群判定或派修代理修；重掛 watch（同一訊息 120 分內不再叫醒）",  # noqa: E501
+    "ci_red": "CI 非綠看板要主控處理：`python tools/ci_wait.py --board` 看那一行與逐筆；歸群判定或派修代理修；重掛 watch（同一批紅 120 分內不再叫醒）",  # noqa: E501
     "quota": "先 `python tools/sessionctl.py quota` 重算（判決過期一律重算），再依新 ACTION 查 watch_wake.QUOTA_DISPOSAL 對應列",  # noqa: E501
     "resume": keepwarm.DISPOSAL["resume"],
     "work": keepwarm.DISPOSAL["work"],

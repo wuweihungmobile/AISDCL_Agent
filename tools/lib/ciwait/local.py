@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -288,9 +289,20 @@ def brief_line(*, now: float | None = None) -> str:
     return "；".join([x for x in (banner, line, *_late_fixes(now), *notes) if x])
 
 
+def _woke_keys(text: str) -> set[str]:
+    """叫醒閂鎖的鍵：紅 run 的編號；不是 run 的原因去掉數字。本機事實那一行不算——它的筆數與時刻
+    一直變，比整段文字會把同一批紅當成新事件（OI-20261226-001：7 分鐘內叫醒兩次）。"""
+    facts = f"- {stopgate.facts_line()}"
+    keys: set[str] = set()
+    for line in text.splitlines():
+        if line != facts:
+            keys.update(re.findall(r"\brun (\d+)", line) or [re.sub(r"\d+", "#", line)])
+    return keys
+
+
 class BoardProbe:
     """`sessionctl watch` 的 `ci_red` 事件源：看板閘文字（只讀快取；過期由 `brief_line` 背景刷新）。
-    同一段文字叫醒後 `REWAKE_MIN` 分內不再叫。"""
+    同一批紅叫醒後 `REWAKE_MIN` 分內不再叫；多出新的紅才再叫。"""
 
     def __init__(self) -> None:
         self.pending = ""
@@ -307,8 +319,8 @@ class BoardProbe:
         else:
             self.stale_since = None
         last = stopgate.read_json(WOKE_FILE)
-        if not text or (last.get("text") == text and now - float(last.get("at") or 0)
-                        < REWAKE_MIN * 60):
+        if not text or (now - stopgate.number(last.get("at")) < REWAKE_MIN * 60
+                        and _woke_keys(text) <= set(last.get("keys") or ())):
             return None
         self.pending = text
         return text
@@ -317,7 +329,8 @@ class BoardProbe:
         """watch 真的以 `ci_red` 叫醒時才記下（別的事件搶先時下一輪仍會判到）。"""
         try:
             (stopgate.trace_dir() / WOKE_FILE).write_text(
-                json.dumps({"text": self.pending, "at": time.time()}, ensure_ascii=False),
+                json.dumps({"keys": sorted(_woke_keys(self.pending)), "text": self.pending,
+                            "at": time.time()}, ensure_ascii=False),
                 encoding="utf-8", newline="\n")
         except (OSError, ImportError) as exc:
             print(f"看板叫醒閂鎖寫不進去：{exc}", file=sys.stderr)
