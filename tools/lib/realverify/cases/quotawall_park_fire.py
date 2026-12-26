@@ -286,8 +286,8 @@ def _qw13_box(ctx: CaseContext, mode: str, *, strip: bool):
         _strip_usage(tr)
     pkg = make_package(ctx, sb)
     ctx.grant_side_effects(sb, minutes=45, window=False)
-    at = now() + timedelta(minutes=2)
     with ctx.sched_section():
+        at = now() + timedelta(minutes=2)  # 拿到排程鎖才起算：等別道的區段超過 2 分鐘，--at 就落在過去
         r = sessionctl(sb, "park", "--session-id", sb.sid, "--at", iso_at(at), "--note", "rv qw13 closed window", "--pkg", str(pkg), "--claude", str(exe))
     ctx.check(r.returncode == 0, f"park rc={r.returncode} {r.stdout[-300:]} {r.stderr[-300:]}")
     mk = marker_of(sb)
@@ -373,13 +373,13 @@ def _qw15_box(ctx: CaseContext, resume_ctx: int, tag: str):
     pkg = prep_pkg(ctx, sb, ctx_tokens=resume_ctx, age_s=1800)
     ctx.grant_side_effects(sb, minutes=60, window=False)
     name = f"AutoSDD_Sentinel_{sb.sid}"
-    at = now() + timedelta(minutes=2)
     ctx.sched_track(name)
     from .sessionctl_park import write_park_grade_quota  # noqa: PLC0415
 
     write_park_grade_quota(sb)
     with ctx.sched_section():
         # WHY（D-25）：本案要驗「park 失敗後哨兵接手」，故 park 這一次刻意開沙盒哨兵
+        at = now() + timedelta(minutes=2)  # 同 `_qw13_box`：拿到鎖才起算
         r = run([PY, str(sb.root / "tools" / "sessionctl.py"), "park", "--session-id", sb.sid, "--at", iso_at(at), "--note", "rv qw15 notify", "--pkg", str(pkg), "--claude", str(exe)],
                 cwd=sb.root, env=_qw15_register_env(sb, tag), timeout=240)
     ctx.check(r.returncode == 0, f"park rc={r.returncode} {r.stdout[-300:]} {r.stderr[-300:]}")
