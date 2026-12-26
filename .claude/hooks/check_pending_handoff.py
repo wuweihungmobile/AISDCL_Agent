@@ -344,6 +344,7 @@ def _quota_mute(payload: dict) -> str:
     import／判準失敗＝""（fail-open）。"""
     try:
         from lib.sessionctl import quotawall_guard  # type: ignore[import-not-found]  # noqa: PLC0415, E501, I001
+
         return quotawall_guard.mute(payload, os.environ)
     except Exception:  # noqa: BLE001
         return ""
