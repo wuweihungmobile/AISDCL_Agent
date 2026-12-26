@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import exits, platforms, population, proof, testnames
+from . import exits, lastrun, platforms, population, proof, testnames
 from .evidence import GUARD_JOB, GUARD_WORKFLOW, MAX_GREEN_CHECKS, PROOF_EVENTS, REPO, jobs_of
 from .ghio import Runner, gh_read, parse_ts
 from .model import Item, ReadError, RunFact
@@ -152,7 +152,7 @@ def _file_proof(file: str, group: list[Item], fix: str, newest: datetime, words:
                           for s in m.evidence.failed_steps}))
     base = fix if words.test else group[0].run.sha  # 逐支換的照紅的提交比
     # 群內每一支紅的全部 job：在哪些平台紅、紅的是哪幾個步驟都看它
-    red = [j for m in group for j in jobs_of(m.run.id, m.run.attempt, run)]
+    red = [j for m in group for j in lastrun.red_jobs(m, run, jobs_of)]
     want = proof.Want(base, needed, () if told else names, () if names else steps,
                       lambda: red, bool(names), group[0].run.path.split("@")[0])
     moved = {new.partition(".yml:")[0] for new in moves.values() if ".yml:" in new}

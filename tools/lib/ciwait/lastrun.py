@@ -7,10 +7,11 @@ WHY 獨立一檔：重跑會一直排隊（GitHub 收下卻沒排進去）、跑
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 
-from . import capacity
+from . import capacity, neverstarted
 from .ghio import Runner
 from .model import Evidence, Item, ReadError, RunFact, stuck_in_queue
 
@@ -39,17 +40,25 @@ def of_stuck(fact: RunFact, old: Item | None, run: Runner, now: datetime) -> Run
     return replace(fact, status="completed", conclusion="failure" if red else "cancelled")
 
 
+def went_red(fact: RunFact, jobs: list[dict], run: Runner) -> bool:
+    """這一次真的跑出失敗（超時另問）。掛著 failure 也可能是沒跑成：分片沒領到機器、彙總 job 因缺片
+    而紅；或帳號付款失敗，每支都一步沒跑。"""
+    from .evidence import _HARD, _JOB_OK, _as_dict  # noqa: PLC0415 — 同上
+    bad = [j for j in jobs if j.get("conclusion") not in _JOB_OK]
+    return (any(j.get("conclusion") in _HARD for j in bad)
+            and not neverstarted.never_started(bad, run)
+            and capacity.judge_run(_as_dict(fact, fact.attempt, fact.conclusion or None), run,
+                                   jobs=jobs, strict=True) is None)
+
+
 def red_attempt(fact: RunFact, run: Runner) -> int:
-    """往回最近一個真的紅過的 attempt（失敗或超時；沒領到機器、只是被取消的不算）；沒有回 0。"""
-    from .evidence import _HARD, _JOB_OK, _as_dict, _timed_out, jobs_of  # noqa: PLC0415 — 同上
+    """往回最近一個真的紅過的 attempt（失敗或超時）；沒有回 0。"""
+    from .evidence import _JOB_OK, _timed_out, jobs_of  # noqa: PLC0415 — 同上
     for attempt in range(fact.attempt - 1, 0, -1):
         jobs = jobs_of(fact.id, attempt, run)
         bad = [j for j in jobs if j.get("conclusion") not in _JOB_OK]
-        if any(j.get("conclusion") in _HARD for j in bad):
-            if capacity.judge_run(_as_dict(fact, attempt, None), run, jobs=jobs,
-                                  strict=True) is None:
-                return attempt
-        elif _timed_out(bad, run):
+        past = replace(fact, attempt=attempt, conclusion="")  # 那一次的 run 級結論讀不到
+        if went_red(past, jobs, run) or _timed_out(bad, run):
             return attempt
     return 0
 
@@ -57,3 +66,9 @@ def red_attempt(fact: RunFact, run: Runner) -> int:
 def judged(fact: RunFact, ev: Evidence) -> RunFact:
     """這份證據說的是哪一次：重查修復證明時要拿那一次的 job 去比，不是沒跑成的那次。"""
     return replace(fact, attempt=ev.judged, conclusion="failure") if ev.judged else fact
+
+
+def red_jobs(item: Item, run: Runner, read: Callable[..., list[dict]]) -> list[dict]:
+    """這筆紅的全部 job：證據取自哪一次就讀哪一次（`read`＝`evidence.jobs_of`）。"""
+    fact = judged(item.run, item.evidence)
+    return read(fact.id, fact.attempt, run)

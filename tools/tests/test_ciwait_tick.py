@@ -60,7 +60,9 @@ class Hub(FakeGitHub):
         self.cancelled: list[int] = []
         self.refuse_cancel = ""            # 非空 ⇒ 取消一律回 409 與這句原文
         self.ran: dict[int, str] = {}      # run id → 上一次真跑的 job 結論；queued＝還在排
-        self.ran_at: dict[tuple[int, int], str] = {}   # (run id, 第幾次) → 那一次的 job 結論
+        #: (run id, 第幾次) → 那一次的 job 結論；unpaid＝付款失敗，一步都沒跑
+        self.ran_at: dict[tuple[int, int], str] = {}
+        self.logs: dict[int, str] = {}     # job id → 專屬 log（沒列的用 `log`）
         self.notes: dict[int, list[dict]] = {}   # job id → annotation
         self.open_prs: set[str] = set()
 
@@ -130,7 +132,10 @@ class Hub(FakeGitHub):
                 return 1, "", "gh: Branch not found (HTTP 404)"
             return ok({"commit": {"sha": "f" * 40}})
         if path.endswith("/logs"):
-            rid = int(path.split("/jobs/")[1].split("/")[0]) // 10
+            jid = int(path.split("/jobs/")[1].split("/")[0])
+            if jid in self.logs:
+                return 0, self.logs[jid], ""
+            rid = jid // 10
             green = any(r["id"] == rid and r["conclusion"] == "success" for r in self.rows)
             return 0, self.green_log if green and self.green_log is not None else self.log, ""
         if "/jobs?" in path:
@@ -144,8 +149,10 @@ class Hub(FakeGitHub):
             state = "queued" if done == "queued" else "completed"
             # 每次重跑的 job 編號不同（真 GitHub 如此）；只有分次設定的才分
             jid = rid * 10 + (nth - 1 if (rid, nth) in self.ran_at else 0)
+            unpaid, done = done == "unpaid", "failure" if done == "unpaid" else done
             jobs = [{"id": jid, "name": "job", "conclusion": done, "status": state,
-                     "steps": [{"name": "step", "conclusion": done}], "runner_name": "r"}]
+                     "steps": [] if unpaid else [{"name": "step", "conclusion": done}],
+                     "runner_name": "" if unpaid else "r"}]
             return ok({"total_count": 1, "jobs": jobs})
         if "/compare/" in path:
             return ok({"status": "ahead"})
@@ -723,8 +730,11 @@ class TestQaReruns(unittest.TestCase):
         hub.ran_at = {(9, 1): "failure", (9, 2): end}
         go(hub, now=NOW - timedelta(hours=30))
         self.assertEqual(items(hub)[9].evidence.failed_tests, (test,))
-        hub.rows[0].update(status=status, conclusion=None if end == "queued" else end,
-                           run_attempt=2, updated_at=(NOW - timedelta(hours=20)).isoformat())
+        over = {"queued": None, "unpaid": "failure"}.get(end, end)
+        hub.rows[0].update(status=status, conclusion=over, run_attempt=2,
+                           updated_at=(NOW - timedelta(hours=20)).isoformat())
+        hub.logs[91] = "##[error]缺片\n"
+        hub.notes[91] = [{"message": neverstarted.PATTERNS[0]}] if end == "unpaid" else []
         hub.refuse_cancel = NOT_QUEUED
         self.assertEqual(go(hub)[0], 0)
         return hub, test
@@ -732,8 +742,15 @@ class TestQaReruns(unittest.TestCase):
     def test_a_rerun_that_never_ran_does_not_hide_the_real_red(self):
         """最新那次沒跑成（次數加了卻還在排；跑到一半被新推送取消）：第 1 次的真失敗仍是證據。拿空的
         那次來判會變成「沒有程式可修」，main 又有綠，守衛就放行——藏紅。"""
-        for status, end in (("queued", "queued"), ("completed", "cancelled")):
-            with self.subTest(end):
+        short = mock.patch.object(  # 分片沒領到機器，彙總 job 因缺片而 failure
+            lastrun.capacity, "judge_run",
+            side_effect=lambda r, *_a, **_k: ["沒領到機器"] if r["attempt"] == 2 else None)
+        for status, end, world in (
+                ("queued", "queued", contextlib.nullcontext()),
+                ("completed", "cancelled", contextlib.nullcontext()),
+                ("completed", "unpaid", contextlib.nullcontext()),
+                ("completed", "failure", short)):
+            with self.subTest(end), world:
                 hub, test = self._red_then(status, end)
                 got = items(hub)[9]
                 self.assertEqual((got.evidence.failed_tests, got.evidence.fix), ((test,), None))
@@ -755,6 +772,14 @@ class TestQaReruns(unittest.TestCase):
                 red = next(iter(tick.population.list_runs(hub)))
                 got = evidence.collect(red, [red], None, run=hub)
                 self.assertEqual((got.category, got.judged, got.attempt), (category, judged, 2))
+        hub = Hub(row(9, "cancelled", attempt=3))
+        hub.ran_at = {(9, 1): "failure", (9, 2): "unpaid", (9, 3): "cancelled"}
+        hub.notes = {91: [{"message": neverstarted.PATTERNS[0]}]}
+        third = next(iter(tick.population.list_runs(hub)))
+        got = evidence.collect(third, [third], None, run=hub)
+        self.assertEqual(got.judged, 1, "付款失敗那次也是沒跑成，要再往前找")
+        jobs = lastrun.red_jobs(SimpleNamespace(run=third, evidence=got), hub, evidence.jobs_of)
+        self.assertEqual([j["id"] for j in jobs], [90], "紅的 job 讀的是紅的那次")
         hub.ran_at, hub.notes = {(9, 1): "failure", (9, 2): "cancelled"}, {}
         with mock.patch.object(lastrun.capacity, "judge_run", return_value=["沒領到機器"]):
             self.assertEqual(evidence.collect(red, [red], None, run=hub).judged, 0)
@@ -771,13 +796,14 @@ class TestQaReruns(unittest.TestCase):
         go(hub, now=NOW + timedelta(hours=3))
         got = items(hub)[9]
         self.assertEqual((got.state, got.evidence.fix.tests), (State.FIXED, "proven"))
-        asked = {n for c in hub.calls for n in (1, 2) if f"/runs/9/attempts/{n}/jobs" in " ".join(c)}
+        paths = " ".join(a for c in hub.calls for a in c)
+        asked = {n for n in (1, 2) if f"/runs/9/attempts/{n}/jobs" in paths}
         self.assertEqual(asked, {1}, "比的是紅的那次的 job，不是沒跑成的那次")
 
     def test_a_rerun_seen_running_first_is_still_collected_when_it_ends(self):
         """看板先看到重跑進行中（次數已換、證據還是上一次的），跑完後要取新的那次。"""
         hub, _ = self._red_then("in_progress", "queued")
-        hub.log = "FAILED tools/t.py::test_second - x\n##[error]boom\n"
+        hub.logs[91] = "FAILED tools/t.py::test_second - x\n##[error]boom\n"
         hub.ran_at[9, 2] = "failure"
         hub.rows[0].update(status="completed", conclusion="failure", updated_at=NOW.isoformat())
         go(hub, now=NOW + timedelta(hours=1))

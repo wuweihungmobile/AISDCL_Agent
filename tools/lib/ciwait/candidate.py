@@ -13,7 +13,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from functools import partial
 
-from . import exits, platforms, population, proof
+from . import exits, lastrun, platforms, population, proof
 from .evidence import PROOF_EVENTS, REPO, jobs_of
 from .ghio import Runner, gh_read
 from .model import TERMINAL, Board, Item, Policy, ReadError
@@ -100,7 +100,7 @@ def _listed_on(m: Item, sha: str, own: list[dict], moves: dict[str, str], run: R
     rows = body.get("workflow_runs") if isinstance(body, dict) else None
     if not isinstance(rows, list):
         raise ReadError(f"{sha[:12]} 的 run 清單形狀不對")
-    red = jobs_of(m.run.id, m.run.attempt, run)
+    red = lastrun.red_jobs(m, run, jobs_of)
     needed = frozenset(ev.failed_jobs) | {new.rpartition(".yml:")[2] for new in moves.values()}
     greens: list[tuple[int, list[dict]]] = []
 
@@ -188,7 +188,7 @@ def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | 
                 names = "、".join(ev.failed_jobs) or "整支 workflow"
                 return stuck(m, file, f"還沒有綠的：{names}", "jobs")
             want = proof.Want(m.run.sha, frozenset(ev.failed_jobs), ev.failed_tests,
-                              ev.failed_steps, partial(jobs_of, m.run.id, m.run.attempt, run),
+                              ev.failed_steps, partial(lastrun.red_jobs, m, run, jobs_of),
                               flow=m.run.path.split("@")[0])
             got = proof.run_proof(want, jobs, at, run=run, moves=moves)
             if got.kind == "lost" and not due:

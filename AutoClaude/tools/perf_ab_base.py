@@ -145,7 +145,8 @@ def _read_local_state(path: Path) -> tuple[str | None, list[str], str]:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise BaseUnavailable(
             f"狀態檔 {path} 壞掉（{type(exc).__name__}: {exc}），不知道哪些提交紅過；"
-            f"請先在 {ACCEPT_FILE} 登記最近一次確認通過的提交，再刪掉這個檔") from exc
+            '請把它改寫成 {"commit": "<最近一次確認通過的 40 碼提交>", "red": []}；不要直接刪掉，'
+            "刪掉會改用歷史紀錄，可能撿到紅過的提交") from exc
     return commit, red, "" if commit else "狀態檔尚無通過紀錄"
 
 

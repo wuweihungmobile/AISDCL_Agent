@@ -397,7 +397,8 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     bad = _bad_jobs(fact, jobs)
     hard = [j for j in bad if j.get("conclusion") in _HARD]
     timeout = _timed_out(bad, run)
-    if not hard and not timeout and (real := lastrun.red_attempt(fact, run)):
+    if (fact.attempt > 1 and not timeout and not lastrun.went_red(fact, jobs, run)
+            and (real := lastrun.red_attempt(fact, run))):
         ev = collect(replace(fact, attempt=real, conclusion="failure"), runs, prior, run=run,
                      now=now)
         return replace(ev, attempt=fact.attempt, judged=real)

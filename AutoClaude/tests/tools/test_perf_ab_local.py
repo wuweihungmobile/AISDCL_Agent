@@ -6,6 +6,7 @@ test_perf_ab_gate 的假 repo（工作負載是 sleep，忙碌機器上比值仍
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -98,11 +99,15 @@ def test_a_broken_state_file_is_red_and_kept(repo: Path, tmp_path: Path, content
     state = _state(tmp_path)
     state.write_text(content, encoding="utf-8")
 
-    with pytest.raises(selector.BaseUnavailable, match="壞掉"):
+    with pytest.raises(selector.BaseUnavailable, match="壞掉") as told:
         selector.resolve_local_base(repo, head, state)
     selector.record_local_result(state, head, passed=False, report=tmp_path / "r.json")
 
     assert state.read_text(encoding="utf-8") == content
+    way_out = re.search(r"\{.*?\}", str(told.value).split("改寫成", 1)[1])
+    assert way_out, "訊息要寫出照做就通的內容"
+    state.write_text(way_out[0].replace("<最近一次確認通過的 40 碼提交>", older), encoding="utf-8")
+    assert selector.resolve_local_base(repo, head, state)[0] == older
 
 
 def test_state_pointing_off_branch_falls_back(repo: Path, tmp_path: Path) -> None:
