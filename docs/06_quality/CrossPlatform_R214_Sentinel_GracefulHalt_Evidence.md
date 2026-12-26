@@ -323,10 +323,10 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 
 逐檔差合計 +286；淨額 230087→230373，全額歸主軌，名冊 R214 列 101575→101861。
 
-## 重釘第一百九十七列逐檔清單（OI-20261226-007、OI-20261226-012、OI-20261226-013 卡死排隊不擋守護、牆鐘上限改數外呼、孤兒依逐字稿判死活、改名）
+## 重釘第一百九十七列逐檔清單（OI-20261226-007、OI-20261226-012、OI-20261226-013、OI-20261226-016 卡死排隊不擋守護、牆鐘上限改數外呼、孤兒依逐字稿判死活、漏關運轉補關、改名）
 
 - _bounded_wait.py 169→188
-- test_adr_xplat001_c1c2_lock.py 11131→11142
+- test_adr_xplat001_c1c2_lock.py 11131→11144
 - test_autopilot_merge.py 2840→2857
 - test_bounded_wait_lock.py 226→333
 - test_ciwait_actuate.py 662→705
@@ -348,9 +348,10 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_sched_isolation.py 541→543
 - test_selfimproving_backtest.py 873→880
 - test_selfimproving_capability.py 798→799
-- test_selfimproving_fourq_model.py 549→550
+- test_selfimproving_fourq_model.py 549→564
 - test_selfimproving_measure.py 746→747
 - test_selfimproving_measure_verb.py 552→553
+- test_selfimproving_schedule_advance.py 679→722
 - test_sessionctl_converge.py 546→547
 - test_sessionctl_hooks.py 674→675
 - test_sessionctl_keepwarm_q2.py 1010→1018
@@ -364,4 +365,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_sessionctl_watch.py 1060→1061
 - test_waste_census_wall.py 560→566
 
-逐檔差合計 +683；淨額 230373→231056，全額歸主軌，名冊 R214 列 101861→102544。
+逐檔差合計 +742；淨額 230373→231115，全額歸主軌，名冊 R214 列 101861→102603。
