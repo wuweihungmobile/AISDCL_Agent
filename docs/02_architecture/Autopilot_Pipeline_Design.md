@@ -509,7 +509,7 @@ CI-09 普查（唯讀）：gh 的 main 紅 run 母體 × OIR CI 項 ⇒ 類別�
 ### 21.6 Linux 受影響測試腿（CI-06）與劃界
 
 - 受影響檔：clone 內 `git diff --name-only <origin>..<候選>` ∩ `tools/tests/test_*.py`，加上「改動的 `tools/lib`／`tools/*.py` 被哪些測試檔 import」的靜態反查（AST，一層；SD 定上限）。0 支 ⇒ `skip reason=no_affected`。
-- 執行：`docker run --rm --network none -v <clone>:/w:ro` 固定映像，容器內暫存寫 `/tmp`（暫存根 `TMPDIR`／`AUTOSDD_TEST_TMP_ROOT` 走符號連結，重現 macOS `/var`），不掛 `.venv`（刻意：重現乾淨 runner 無 `.venv` 的 env-missing 類）；worker 數取 `cpu_budget`；於持有 `suite_lock` 期間、Windows 全套之後串行。
+- 執行：`docker run --rm --network none -v <clone>:/w:ro` 固定映像，容器內暫存寫 `/tmp`（暫存根 `TMPDIR`／`AUTOSDD_TEST_TMP_ROOT` 走符號連結，重現 macOS `/var`；深度也比照 mac runner：`TMPDIR` 50 字元、真路徑 56 字元，其下再加一層與 CI runner 同長的 `suite_tmp_<8 碼>` 圍籬目錄；淺了就重現不出路徑上限類紅，OI-20261226-015），不掛 `.venv`（刻意：重現乾淨 runner 無 `.venv` 的 env-missing 類）；worker 數取 `cpu_budget`；於持有 `suite_lock` 期間、Windows 全套之後串行。
 - 模式：預設 `gate`（紅擋 ff）；`AUTOSDD_LINUX_LEG_MODE=observe|off` 可改。**紅了先重跑一次、兩次都紅才算紅**：點得出紅檔就只重跑紅檔且一次一支，點不出（容器逾時、起不來）就整組重跑；末行 `linux_retried=<檔數>` 表示重跑過。改成 `gate` 的理由（掌舵者「CI 不能見紅」）：observe 的紅只記錄，推上去才由 GitHub 紅出來。歷次合入中「容器紅而 GitHub 綠」的兩次都不是偶發：`66d8fc90` 是 PATH 判準漏掉容器內的連結 `.venv`（確定性，`b86336f2` 修掉）、`d0a6ce76` 是整個容器 900 秒逾時（取樹方式與序列執行，`d8c2456f` 修掉）。重跑只濾得掉負載造成的紅，確定性的環境差異兩次都紅、照擋，那時要修測試或容器，不是改回 `observe`。鎖逾時照舊記紅、映像建不起來照舊 skip。原升級判準（連續 ≥10 次 merge 的 precision／漏抓率普查）不再作為前提。
 - **抓不到（明列）**：macOS 專屬（BSD／GNU 工具差、`/private/var` 符號連結、APFS 大小寫、launchd）、GitHub Windows runner 映像漂移（py launcher 版本消失、8.3 短名）、需要真憑證或真 gh 的測試、全集級判準（MIN_TESTS／skip 天花板／分片彙總）。這些只由 CI-05 綠才結案兜底。
 

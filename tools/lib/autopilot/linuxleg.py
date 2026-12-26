@@ -52,15 +52,25 @@ _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 Runner = Callable[..., subprocess.CompletedProcess]
 Guard = Callable[[Callable[[], int]], int]
 
+# 容器內暫存根與 macOS runner 同深（OI-20261226-015）：mac 的 TMPDIR 是 48 字元、解析後多 `/private`
+# 是 56；暫存根太淺就重現不出「路徑上限」那類紅。上層放符號連結＝mac 的 `/var` → `/private/var`。
+_TMP_REAL, _TMP_LINK = "/tmp/private", "/tmp/t"
+_TMP_DEPTH = "folders/zz/zyxvpxvq6csfxvn_n0000000000000/T"
+REAL_TMP_ROOT = f"{_TMP_REAL}/{_TMP_DEPTH}"
+TMP_ROOT = f"{_TMP_LINK}/{_TMP_DEPTH}"
+# CI 經 `run_root_unittests` 跑，暫存根外面多一層 `suite_tmp_<8 碼>/`（`fence_enter`）；腿直接跑
+# `unittest`，不補這層的話假家目錄與假 repo 各短 19 字元，路徑上限紅照樣重現不出來。
+FENCE_NAME = "suite_tmp_linuxleg"
 # 容器內：唯讀來源以 git clone 取進 tmpfs（同 engine_bridge 腿；`cp -a` 3.4 萬檔走 Windows 綁定
 # 掛載要 10 分鐘，牆鐘大半耗在複製）。含完整歷史（根層測試查 git log）。
 # 非 root、無網路、不掛 `.venv`；解譯器與第三方相依全在映像內。每檔一個行程、平行跑（worker 數取
 # SSOT `cpu_budget`）：60 檔擠在單一行程序列跑，機器一忙就撞容器牆鐘。綠的輸出先印、紅的排最後，
 # 末行列紅檔名（上層只留尾段）。
 _SCRIPT = (
-    "set -e; mkdir -p /tmp/w /tmp/home /tmp/leg /tmp/real; "
+    f"set -e; mkdir -p /tmp/w /tmp/home /tmp/leg {REAL_TMP_ROOT}/{FENCE_NAME}; "
     # 暫存根走符號連結（macOS 的 `/var` 就是）：沒解析真路徑的比對在此現形（OI-20261225-009）
-    "ln -s /tmp/real /tmp/t; export TMPDIR=/tmp/t; git clone -q file:///src /tmp/w; "
+    f"ln -s {_TMP_REAL} {_TMP_LINK}; export TMPDIR={TMP_ROOT}/{FENCE_NAME}; "
+    "git clone -q file:///src /tmp/w; "
     "cd /tmp/w/tools/tests; w=${LEG_WORKERS:-$(python3 ../lib/cpu_budget.py --legs 1)}; "
     'echo "[cpu_budget] linux-leg workers=$w"; '
     """printf '%s\\n' "$@" | xargs -P "$w" -I{} sh -c """
@@ -235,7 +245,7 @@ def container_argv(
         "--user", "1000:1000",
         "-v", f"{clone}:/src:ro",
         "--tmpfs", "/tmp:exec,mode=1777,size=4g",
-        "-e", "TMPDIR=/tmp", "-e", "HOME=/tmp/home", "-e", "AUTOSDD_TEST_TMP_ROOT=/tmp/t",
+        "-e", "TMPDIR=/tmp", "-e", "HOME=/tmp/home", "-e", f"AUTOSDD_TEST_TMP_ROOT={TMP_ROOT}",
         "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "PYTHONUTF8=1",
         *pin, tag, "sh", "-c", _SCRIPT, "sh", *mods,
     ]  # fmt: skip

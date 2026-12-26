@@ -29,6 +29,7 @@ sys.path.insert(0, str(_REPO / "tools" / "lib"))
 from test_ciwait_gate import FIXED, NOW, Hub, red, run_row  # noqa: E402
 from test_realverify_prd_coverage import _entry, _mini_root  # noqa: E402
 
+from lib import endurance_env  # noqa: E402
 from lib.autopilot import (  # noqa: E402
     backend_leg,
     childenv,
@@ -2466,12 +2467,20 @@ class PrecheckLikeGitHubTest(unittest.TestCase):
         self.assertEqual((got.ok, got.unstarted), (False, True))
 
     def test_the_linux_leg_temp_root_is_a_symlink(self) -> None:
-        """macOS 的 `/var` 是符號連結：容器內暫存根照樣走連結，兩個暫存根變數都指到它。"""
-        script = linuxleg._SCRIPT
-        self.assertIn("ln -s /tmp/real /tmp/t; export TMPDIR=/tmp/t; ", script)
+        """暫存根上層走符號連結、深度比照 macOS（TMPDIR≥48、解析後≥56；OI-20261226-015）。"""
+        script, root = linuxleg._SCRIPT, linuxleg.TMP_ROOT
+        fence = linuxleg.FENCE_NAME
+        self.assertIn(f"ln -s /tmp/private /tmp/t; export TMPDIR={root}/{fence}; ", script)
+        self.assertTrue(fence.startswith(endurance_env.FENCE_PREFIX), "照 CI 的圍籬目錄形狀")
+        self.assertEqual(len(fence), len(endurance_env.FENCE_PREFIX) + 8, "同 mkdtemp 的長度")
         self.assertNotRegex(script, r"mkdir -p [^;]*/tmp/t\b", "先建成目錄就連不成")
+        self.assertIn(linuxleg.REAL_TMP_ROOT, script.split("ln -s")[0], "真目錄要先建")
+        real = root.replace(linuxleg._TMP_LINK, linuxleg._TMP_REAL, 1)
+        self.assertEqual(real, linuxleg.REAL_TMP_ROOT)
+        self.assertGreaterEqual(len(root), 48)
+        self.assertGreaterEqual(len(linuxleg.REAL_TMP_ROOT), 56)
         argv = linuxleg.container_argv("img:1", Path("/c"), ["test_x.py"], "n")
-        self.assertIn("AUTOSDD_TEST_TMP_ROOT=/tmp/t", argv)
+        self.assertIn(f"AUTOSDD_TEST_TMP_ROOT={root}", argv)
 
 
 _SKIP_WAYS = '''import unittest
