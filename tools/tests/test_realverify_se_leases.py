@@ -871,7 +871,8 @@ class RealJobWorld:
         parent.kill()  # 只砍父（案例 `proc.kill()` 的形狀）
         wait_for_exit(parent)
         # 只收建立時刻不早於父者：父行程編號被回收時，掌舵者的視窗（父行程早已結束）會冒充成子行程
-        # 而被單獨砍掉（2026-12-26 14:56 主控視窗無預警消失）
+        # 而被單獨砍掉（2026-12-26 14:56 主控視窗無預警消失，OI-20261226-018；
+        # 同型前例 OI-20261210-020 只修了 descendant_pids，所以這裡改用它）
         for pid in descendant_pids(parent.pid):
             self.case.addCleanup(self._kill_if_same, pid, proc_identity.created_filetime(pid))
 
