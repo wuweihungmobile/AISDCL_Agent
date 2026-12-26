@@ -30,6 +30,8 @@ sys.path.insert(0, str(TOOLS))
 
 import selfimproving  # noqa: E402
 from lib.selfimproving import params as si_params  # noqa: E402
+from lib.selfimproving import refs as si_refs  # noqa: E402
+from lib.selfimproving.git import Git  # noqa: E402
 
 _STRIP = (
     "GIT_DIR",
@@ -2332,6 +2334,34 @@ class TestParams(SiCase):
         self.assertNotEqual(
             si_params.metrics_problems(prd, "\n".join(lines[: start + 1] + lines[start + 2 :])), []
         )
+
+
+class TestRepoWideSearch(unittest.TestCase):
+    """OI-20261226-021：Intel Mac 夜間全套紅（run 51948430918），全 repo 正則搜尋逾 60 秒。"""
+
+    def test_literal_scan_finds_every_token_without_the_system_regex_engine(self):
+        one, two = (f"{fam}-SI-{n}" for fam, n in (("OBS", "9001"), ("PROP", "9002")))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", tmp], check=True, capture_output=True)
+            (repo / "a.md").write_text(f"x {one} y {two} z\nQ{two[1:]} OBS-SI-\n", encoding="utf-8")
+            (repo / "b.bin").write_bytes(b"\0" + one.encode())
+            (repo / "skip.md").write_text(one, encoding="utf-8")
+            (repo / ".gitignore").write_text("skip.md\n", encoding="utf-8")
+            git = Git(repo)
+            with mock.patch.object(git, "run", wraps=git.run) as run:
+                hits = git.grep_only(si_refs._GREP_PATTERN, si_refs._GREP_LITERAL)
+        self.assertEqual(hits, [("a.md", 1, one), ("a.md", 1, two)])
+        self.assertIn("-F", run.call_args.args)
+        self.assertFalse({"-E", "-G", "-P"} & set(run.call_args.args), "不得再走正則引擎")
+
+    def test_a_timed_out_scan_says_so_instead_of_blaming_git(self):
+        for timed_out, word in ((True, "逾時"), (False, "失敗")):
+            git = SimpleNamespace(available=True, timed_out=timed_out, grep_only=lambda *_a: None)
+            with tempfile.TemporaryDirectory() as tmp:
+                obs, families = si_refs.obs_findings("", None, Path(tmp), git)
+            self.assertEqual([f.code for f in obs + families], ["GIT-UNAVAILABLE"] * 2)
+            self.assertTrue(all(word in f.detail for f in obs + families))
 
 
 if __name__ == "__main__":

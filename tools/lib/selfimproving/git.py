@@ -547,15 +547,18 @@ class Git:
         txt = cp.stdout.strip() if cp is not None and cp.returncode == 0 else ""
         return int(txt) if txt.isdigit() else None
 
-    def grep_only(self, pattern: str) -> list[tuple[str, int, str]] | None:
-        """整個 repo（含未追蹤但未被忽略的檔）的 `-o` 命中：(相對路徑, 行號, 命中片段)。"""
-        cp = self.run("-c", "core.quotepath=false", "grep", "-I", "-n", "-o", "--untracked",
-                      "-E", pattern)
+    def grep_only(self, pattern: str, literal: str) -> list[tuple[str, int, str]] | None:
+        """整個 repo（含未追蹤但未被忽略的檔）的命中：(相對路徑, 行號, 命中片段)。
+
+        `literal`＝每個命中必含的固定字串：git 只用它撈行，片段由 Python 取。WHY：macOS 系統正則引擎
+        對多選一樣式極慢，Intel 機一趟逾 60 秒 ⇒ 判不出（OI-20261226-021）；固定字串同機約 3 秒。"""
+        cp = self.run("-c", "core.quotepath=false", "grep", "-I", "-n", "--untracked",
+                      "-F", "-e", literal)
         if cp is None or cp.returncode not in (0, 1):
             return None
-        hits = []
+        want, hits = re.compile(pattern), []
         for ln in cp.stdout.split("\n"):
             m = _GREP_LINE_RE.match(ln.rstrip("\r"))
             if m:
-                hits.append((m.group(1), int(m.group(2)), m.group(3)))
+                hits += [(m[1], int(m[2]), tok[0]) for tok in want.finditer(m[3])]
         return hits

@@ -15,6 +15,7 @@ _KEY_RE = re.compile(r"^\|\s*(OBS-SI-\d+)\s*\|")
 _DEF_KEY_RE = re.compile(r"^\s*\|\s*(DEF-\d+-\d+)\s*\|")
 _FAMILY_RE = re.compile(r"^(ATT|PROP|DEC|APP|MEA|RUN)-SI-")
 _GREP_PATTERN = r"(OBS|ATT|PROP|DEC|APP|MEA|RUN)-SI-[0-9]+"
+_GREP_LITERAL = "-SI-"  # 每個命中必含（`Git.grep_only` 撈行用）
 _QUALITY = "docs/06_quality"
 _MAX_LOCS = 5
 
@@ -88,9 +89,10 @@ def obs_findings(ledger_text: str, ledger_rel: str | None, repo: Path, git: Git,
     if qdir.is_dir():
         for f in sorted(qdir.glob("SelfImproving_Observation_Ledger_archive*.md")):
             _definitions(_read(f), f"{_QUALITY}/{f.name}", keys, defs)
-    hits = git.grep_only(_GREP_PATTERN)
+    hits = git.grep_only(_GREP_PATTERN, _GREP_LITERAL)
     if hits is None:
-        return [git_ne()], [git_ne()]
+        why = "全 repo 搜尋逾時" if getattr(git, "timed_out", False) else "全 repo 搜尋失敗"
+        return [git_ne(f"{why}，無法判定")], [git_ne(f"{why}，無法判定")]
     mentions: dict[str, list[str]] = {}
     fam_count, fams = 0, set()
     consumed: set[tuple[str, int]] = set()

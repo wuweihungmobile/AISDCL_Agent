@@ -86,8 +86,9 @@ class TestConsolePending(P4TestCase):
         self.assertEqual([self.S(res, i) for i in ids[33:]], ["PASS", "PASS"])
         self.assertEqual((si_params.CHECK_RULES_REV, res["_rc"]), (6, 0), res["overall"])
         real = self.run_main(["check", "--repo", str(ROOT), "--json"])
-        self.assertEqual(real[0], 0, real[1][-400:])
-        self.assertEqual(len(json.loads(real[1])["items"]), 35)
+        items = json.loads(real[1])["items"]
+        self.assertEqual(real[0], 0, [i for i in items if i["status"] != "PASS"])
+        self.assertEqual(len(items), 35)
 
 
 class TestSchedCheckCodes(P4TestCase):
