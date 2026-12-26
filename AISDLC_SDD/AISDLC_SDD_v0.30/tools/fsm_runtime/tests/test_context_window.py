@@ -153,11 +153,11 @@ class ScanTests(unittest.TestCase):
                 lines.append(_assistant("claude-fable-5-1", 1000 + i))
         p = _write(self.tmp, lines)
         self.assertGreater(p.stat().st_size, 5_000_000)
-        t0 = time.perf_counter()
+        t0 = time.process_time()  # CPU 時間：機器忙時牆鐘會變長，它不會
         m = cw.measure(p)
-        elapsed = time.perf_counter() - t0
+        spent = time.process_time() - t0
         self.assertIsNotNone(m.used)
-        self.assertLess(elapsed, 2.0, msg=f"5MB 全掃 {elapsed:.3f}s（寬鬆上界 2s；hook timeout 8s）")
+        self.assertLess(spent, 2.0, msg=f"5MB 全掃用了 {spent:.3f}s CPU（寬鬆上界 2s；hook timeout 8s）")
 
 
 class ResolveWindowTests(unittest.TestCase):

@@ -3,6 +3,10 @@
 為什麼重要：推送與合入都要先過本機全套；固定時限在全套高負載下偶發紅一次就整套重來，上 GitHub
 就是紅燈。等待一律走 `_bounded_wait`；時限本身就是被測行為的站點，在該行註明理由
 （`# 時限即被測行為：…`）才放行。
+
+牆鐘「上限」另有一條沒有豁免的規則：低於一分鐘就紅，AutoClaude、engine-bridge、SDD 最新版也照掃。
+2026-12-26 main 的 Windows CI 就是紅在一個有註記的牆鐘上限（9.45 秒 > 9.36 秒）。要量成本用
+CPU 時間或外呼次數；要證明「沒等它」用事件先後或假時鐘。
 """
 from __future__ import annotations
 
@@ -20,10 +24,17 @@ import _platform_helpers
 from _platform_helpers import spawn_stdlib_sleeper, stdlib_child_python
 
 TESTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(TESTS_DIR.parent / "lib"))
+import sdd_latest  # noqa: E402
+
+REPO = TESTS_DIR.parents[1]
 MARKER = "# 時限即被測行為："
 RUN_FLOOR_SECONDS = 60
 DEADLINE_CEILING_SECONDS = 600
-_CLOCKS = ("time.monotonic()", "time.time()", "time.perf_counter()")
+#: 牆鐘上限只准用來分辨「卡死」：正常幾秒就完，上限放到一分鐘以上才不會隨機器忙閒變色
+CEILING_FLOOR_SECONDS = 60
+_TIGHT = "牆鐘上限不到一分鐘：改判 CPU 時間／外呼次數／事件先後（註記不豁免）"
+_CLOCKS = {"monotonic", "time", "perf_counter"}
 _SPAWNS = ("Popen(", "subprocess.run(", "run_bounded(")
 _QUOTA_SEEDS = ("_seed_low_quota", "calm_quota_env", "write_cache")
 
@@ -34,10 +45,29 @@ def _number(node: ast.AST | None) -> float | None:
     return None
 
 
+def _is_clock(node: ast.AST) -> bool:
+    """`time.monotonic()` 這類牆鐘讀數；`_time.time()`、`__import__("time").time()` 也算。"""
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr in _CLOCKS and "time" in ast.unparse(node.func.value))
+
+
 def _clock_in(node: ast.AST, names: set[str]) -> bool:
-    text = ast.unparse(node)
-    return any(c in text for c in _CLOCKS) or any(
-        isinstance(n, ast.Name) and n.id in names for n in ast.walk(node))
+    return any(_is_clock(n) or isinstance(n, ast.Name) and n.id in names for n in ast.walk(node))
+
+
+def _ceilings(node: ast.AST) -> list[tuple[ast.AST, ast.AST]]:
+    """這個斷言裡每一組「前者必須小於後者」。"""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and len(node.args) > 1:
+        first, second = node.args[:2]
+        return {"assertLess": [(first, second)], "assertLessEqual": [(first, second)],
+                "assertGreater": [(second, first)], "assertGreaterEqual": [(second, first)],
+                }.get(node.func.attr, [])
+    if not (isinstance(node, ast.Assert) and isinstance(node.test, ast.Compare)):
+        return []
+    sides = [node.test.left, *node.test.comparators]
+    return [pair if isinstance(op, (ast.Lt, ast.LtE)) else pair[::-1]
+            for op, *pair in zip(node.test.ops, sides, sides[1:], strict=False)
+            if isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE))]
 
 
 def _call_problem(node: ast.Call) -> str:
@@ -60,20 +90,27 @@ def _scope_problems(func: ast.AST) -> list[tuple[ast.AST, str]]:
     """一個函式內：固定期限迴圈，以及拿牆鐘量差做的斷言。"""
     deadlines: set[str] = set()
     elapsed: set[str] = set()
+    budgets: dict[str, float] = {}  # 期限變數 → 它給了幾秒；看不出來（常數名、參數）就不判
     for node in ast.walk(func):
         if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.BinOp)):
             continue
-        op, left = node.value.op, ast.unparse(node.value.left)
+        op, from_clock = node.value.op, _is_clock(node.value.left)
         names = {t.id for t in node.targets if isinstance(t, ast.Name)}
-        if isinstance(op, ast.Add) and left in _CLOCKS:
+        if isinstance(op, ast.Add) and from_clock:
             budget = _number(node.value.right)
+            budgets.update(dict.fromkeys(names, float("inf") if budget is None else budget))
             if budget is None or budget < DEADLINE_CEILING_SECONDS:
                 deadlines |= names
-        elif isinstance(op, ast.Sub) and left in _CLOCKS:
+        elif isinstance(op, ast.Sub) and from_clock and _number(node.value.right) is None:
             elapsed |= names
     found = []
     for node in ast.walk(func):
-        if isinstance(node, ast.While) and _clock_in(node.test, set()):
+        tight = [limit for value, limit in _ceilings(node) if _clock_in(value, elapsed)
+                 and max(budgets.get(n.id, 0) if isinstance(n, ast.Name) else _number(n) or 0
+                         for n in ast.walk(limit)) < CEILING_FLOOR_SECONDS]
+        if tight:
+            found.append((node, _TIGHT))
+        elif isinstance(node, ast.While) and _clock_in(node.test, set()):
             fixed = any(isinstance(n, ast.Name) and n.id in deadlines
                         for n in ast.walk(node.test))
             since = any(
@@ -97,8 +134,8 @@ def scan(source: str) -> list[tuple[int, str]]:
     for func in ast.walk(tree):
         if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
             found += _scope_problems(func)
-    return sorted({(node.lineno, why) for node, why in found
-                   if not any(MARKER in ln for ln in lines[node.lineno - 1:node.end_lineno])})
+    return sorted({(node.lineno, why) for node, why in found if why == _TIGHT
+                   or not any(MARKER in ln for ln in lines[node.lineno - 1:node.end_lineno])})
 
 
 def unseeded_watch_classes(source: str) -> list[str]:
@@ -142,6 +179,33 @@ class FixedDeadlineLockTest(unittest.TestCase):
                      for line, why in scan(path.read_text(encoding="utf-8"))]
         self.assertEqual(offenders, [], "\n".join(offenders))
 
+    def test_no_tight_wall_clock_ceiling_in_the_other_ci_trees(self) -> None:
+        trees = (REPO / "AutoClaude" / "tests", REPO / "AgentConsole" / "engine-bridge" / "tests",
+                 sdd_latest.resolve_latest_root_fast(REPO / "AISDLC_SDD")
+                 / "tools" / "fsm_runtime" / "tests")
+        offenders = []
+        for path in (p for tree in trees for p in sorted(tree.rglob("*.py"))):
+            source = path.read_text(encoding="utf-8")
+            if any(f"{clock}()" in source for clock in _CLOCKS):
+                offenders += [f"{path.relative_to(REPO).as_posix()}:{line} {why}"
+                              for line, why in scan(source) if why == _TIGHT]
+        self.assertEqual(offenders, [], "\n".join(offenders))
+
+    def test_a_tight_ceiling_is_red_however_it_is_written(self) -> None:
+        start = "def f(s):\n t0 = time.time()\n took = time.time() - t0\n"
+        for line in (f"s.assertLess(took, 5 + 40 * unit)  {MARKER}理由", "assert took < 2.0",
+                     "s.assertGreater(9, took)", "assert 0 < took <= limit",
+                     "s.assertLess(__import__('time').monotonic() - t0, 25)",
+                     "end = time.monotonic() + 20\n assert time.monotonic() < end"):
+            with self.subTest(line=line):
+                self.assertIn(_TIGHT, [why for _, why in scan(f"{start} {line}\n")])
+        for line in ("assert took < 300", "assert took >= 0.25", "assert took < timeout + 120",
+                     "assert time.process_time() - t0 < 2",
+                     "old = time.time() - 9\n assert old < x",
+                     "end = time.monotonic() + LIMIT\n assert time.monotonic() < end"):
+            with self.subTest(line=line):
+                self.assertNotIn(_TIGHT, [why for _, why in scan(f"{start} {line}\n")])
+
     def test_the_scanner_has_teeth(self) -> None:
         bad = {
             "def f(p):\n p.wait(120)\n": "wait",
@@ -150,7 +214,7 @@ class FixedDeadlineLockTest(unittest.TestCase):
             "def f(s):\n s.run([1], timeout=15)\n": "timeout",
             "def f(x):\n d = time.monotonic() + 8\n while time.monotonic() < d:\n  x()\n": "迴圈",
             "def f(x, t):\n while time.time() - t < 5:\n  x()\n": "迴圈",
-            "def f(s):\n t0 = time.monotonic()\n s.assertLess(time.monotonic() - t0, 2)\n": "量差",
+            "def f(s):\n t0 = time.monotonic()\n s.assertLess(time.monotonic() - t0, 90)\n": "量差",
         }
         for source, word in bad.items():
             with self.subTest(source=source):

@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from tools.fsm_runtime import recovery_hint as rh  # noqa: E402
 from tools.fsm_runtime.fsm_runtime import FSMRuntime  # noqa: E402
 from tools.fsm_runtime.state_loader import load_state  # noqa: E402
+from tools.fsm_runtime.tests._lock_clock import lock_clock  # noqa: E402
 from tools.fsm_runtime.transition_rules import is_transition_allowed  # noqa: E402
 
 _SDD_ROOT = Path(__file__).resolve().parents[3]
@@ -265,7 +266,6 @@ class CompleteAutoCompactD4Tests(_Base):
     def test_foreign_lock_reports_lock_timeout_within_one_second_budget(self) -> None:
         """G1（QA-R2-01）：他人持鎖 ⇒ `_reset_today_ledger` 只等 `lock_timeout`（預設 1s）就誠實回
         `lock_timeout=True`，不 raise、state 已轉、帳本不動；hook 端 PENDING 出口最壞 5+1=6s < router 8s。"""
-        import time
         import tools.fsm_runtime.state_loader as sl_mod
         import yaml
         repo = self.tmp / "repo"
@@ -276,10 +276,10 @@ class CompleteAutoCompactD4Tests(_Base):
         (path.parent / f"{path.name}.lock").write_text("pid=0 host=test ts=fresh\n", encoding="utf-8")
         with patch.object(sl_mod, "DEFAULT_STATE_DIR", path.parent):
             self._enter_pending("IMPLEMENTATION")
-            t0 = time.monotonic()
-            out = self.rt.complete_auto_compact()
-            elapsed = time.monotonic() - t0
-        self.assertLess(elapsed, 3.0, msg=f"reset 等鎖 {elapsed:.2f}s（上界應為 1s 量級，不是 5s）")
+            with lock_clock() as clock:
+                out = self.rt.complete_auto_compact()
+        self.assertGreater(clock.waited, 0.5, "沒走到等鎖路徑，下一條就沒有鑑別力")
+        self.assertLess(clock.waited, 3.0, "reset 等鎖的上界應為 1s 量級，不是 5s")
         self.assertEqual(self.state.current, "IMPLEMENTATION")
         self.assertFalse(out["ledger"]["reset"], msg=out)
         self.assertTrue(out["ledger"].get("lock_timeout"), msg=out)

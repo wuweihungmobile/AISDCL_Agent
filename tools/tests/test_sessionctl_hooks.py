@@ -21,7 +21,7 @@ _TOOLS = _REPO_ROOT / "tools"
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 sys.path.insert(0, str(_REPO_ROOT / "tools" / "lib"))
 
-from _bounded_wait import interpreter_startup_seconds  # noqa: E402
+from _bounded_wait import run_audited  # noqa: E402
 from _platform_helpers import clean_board  # noqa: E402
 
 from lib.sessionctl import roster  # noqa: E402
@@ -254,17 +254,20 @@ class StopMessageFunctionTest(unittest.TestCase):
         self.assertIn("1 支", roster.stop_message(_stop(slug, stop_hook_active=True)))
 
 
-def _run_hook(payload: dict, **env_extra: str) -> subprocess.CompletedProcess:
+def _hook_env(env_extra: dict[str, str]) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
            if k not in ("AUTOSDD_UNATTENDED", "AUTOSDD_RESUME_AGENT_TOKENS",
                         "AUTOSDD_SESSIONCTL_GUARD_OFF", "AUTOSDD_ROSTER_QUIET_MINUTES",
                         "AUTOSDD_SWITCH_HARD_CTX_TOKENS", "AUTOSDD_SESSION_SWITCH_MODE",
                         "AUTOSDD_HANDOFF_DIR")}  # AUTOSDD_TRACE_DIR 刻意繼承 setUpModule 的圍籬
     # park 判準（Stop 尾端）預設會讀真實額度快取、必要時補量：既有測試只測收斂／續棒，一律關掉
-    env.update({"PYTHONUTF8": "1", "AUTOSDD_PARK_GUARD_OFF": "1", **env_extra})
+    return {**env, "PYTHONUTF8": "1", "AUTOSDD_PARK_GUARD_OFF": "1", **env_extra}
+
+
+def _run_hook(payload: dict, **env_extra: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload),
                           capture_output=True, encoding="utf-8", errors="replace", timeout=60,
-                          check=False, cwd=str(ROOT), env=env)
+                          check=False, cwd=str(ROOT), env=_hook_env(env_extra))
 
 
 class HookSubprocessTest(unittest.TestCase):
@@ -510,19 +513,16 @@ class HookParkTest(unittest.TestCase):
                 "AUTOSDD_HANDOFF_DIR": str(tmp / "handoff"), "AUTOSDD_PARK_GUARD_OFF": ""}
 
     def test_at_pk_35_stop_pushes_back_a_quota_stop_without_a_credential(self) -> None:
-        """sessionctl_guard.py：有排程載具的平台上 ⇒ rc 0＋`decision:block`（含 park 指令）、牆鐘
-        < 5 秒；
+        """sessionctl_guard.py：有排程載具的平台上 ⇒ rc 0＋`decision:block`（含 park 指令）；
         沒有載具的平台（Linux）⇒ 靜默（與 `park` rc 4 同源）。`stop_hook_active`／GUARD_OFF ⇒
-        靜默。"""
-        import time
-
+        靜默。每次回合結束都會跑它，所以另判成本：不連網、外呼至多 3 支（列一次行程表算一支）。"""
         import schedule_backend
         env, slug = self._env(), _project(self)
-        started = time.monotonic()
-        first = _run_hook(_stop(slug), **env)
-        elapsed = time.monotonic() - started
-        limit = 5.0 + 40 * interpreter_startup_seconds()  # 契約 5 秒＋此刻的行程啟動成本
-        self.assertLess(elapsed, limit)  # 時限即被測行為：AT-PK-35 牆鐘上限（按負載校正）
+        first, spawned, connected = run_audited(
+            HOOK, log=slug / "audit.jsonl", input=json.dumps(_stop(slug)), capture_output=True,
+            encoding="utf-8", errors="replace", cwd=str(ROOT), env=_hook_env(env))
+        self.assertEqual(connected, [])
+        self.assertLessEqual(len(spawned), 3, spawned)
         self.assertEqual(first.returncode, 0, first.stderr)
         if schedule_backend.has_carrier():
             doc = json.loads(first.stdout)

@@ -3195,7 +3195,8 @@ class OsSpawnRefusalIsRetriedOnceTest(unittest.TestCase):
 
         def popen(_argv, **_kw):
             rc, red, err = left.pop(0)
-            body = json.dumps({"testsRun": 1, "skipped": [], "errors": [], "unexpectedSuccesses": [],
+            body = json.dumps({"testsRun": 1, "skipped": [], "errors": [],
+                           "unexpectedSuccesses": [],
                                "failures": [[f"m.T.t{n}", why, True] for n, why in enumerate(red)]})
             return types.SimpleNamespace(returncode=rc,
                                          communicate=lambda: ("" if rc else body, err))

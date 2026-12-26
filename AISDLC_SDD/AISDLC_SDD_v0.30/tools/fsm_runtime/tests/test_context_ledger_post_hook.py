@@ -24,6 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import yaml  # noqa: E402
 
+from tools.fsm_runtime.tests._lock_clock import lock_clock  # noqa: E402
+
 HOOK_MODULE_PATH = (
     Path(__file__).resolve().parents[3] / ".claude" / "hooks" / "context_ledger_post.py"
 )
@@ -289,15 +291,14 @@ class LockTimeoutDegradationTests(_IsolatedBase):
     """
 
     def test_lock_timeout_degrades_within_router_budget(self) -> None:
-        import time
         date = _dt.date.today().isoformat()
         lock = self.root / f"CONTEXT-LEDGER-{date}.yaml.lock"
         # fresh sentinel（mtime＝現在）＝模擬另一支 hook 正持鎖；30s 內不會被當 stale 清掉。
         lock.write_text("pid=0 host=test ts=fresh\n", encoding="utf-8")
-        t0 = time.monotonic()
-        out = self._run(50_000)
-        elapsed = time.monotonic() - t0
-        self.assertLess(elapsed, 8.0, msg=f"降級路徑耗時 {elapsed:.2f}s ≥ router child timeout 8s")
+        with lock_clock() as clock:
+            out = self._run(50_000)
+        self.assertGreater(clock.waited, 4.0, "沒走到等鎖路徑，下一條就沒有鑑別力")
+        self.assertLess(clock.waited, 8.0, "降級路徑又等了第二輪鎖 ⇒ 超過 router child timeout 8s")
         # D31b-1：sidecar 改「每筆一檔」，精確檔名換成家族 glob（`<ledger>.yaml.append.<唯一後綴>`）。
         sidecar_glob = f"CONTEXT-LEDGER-{date}.yaml.append.*"
         self.assertTrue(list(self.root.glob(sidecar_glob)),
@@ -316,7 +317,6 @@ class LockTimeoutDegradationTests(_IsolatedBase):
         """G1（QA-R2-01／ARCH-R2-01／SD-R2-02）：post 先 `_record_audit_and_merge` 逾時 5s→sidecar，再
         `complete_auto_compact`→`_reset_today_ledger` 又等 5s ⇒ 修前實測 10.06s > 8s。LEDGER_DIR 與
         REPO_ROOT/build/reports/fsm 指同處（生產環境如此）才量得到這條路徑。"""
-        import time
         date = _dt.date.today().isoformat()
         ledger_dir = self.root / "repo" / "build" / "reports" / "fsm"
         self.mod.LEDGER_DIR = ledger_dir
@@ -328,10 +328,10 @@ class LockTimeoutDegradationTests(_IsolatedBase):
         lock.write_text("pid=0 host=test ts=fresh\n", encoding="utf-8")
         self._rt.trigger_auto_compact(900_000, 0.9, details={"session_id": "sess-A"})
         self.assertEqual(self._rt.state.current, "AUTO_COMPACT_PENDING")
-        t0 = time.monotonic()
-        out = self._run(120_000, peak=900_000)
-        elapsed = time.monotonic() - t0
-        self.assertLess(elapsed, 8.0, msg=f"PENDING 出口路徑耗時 {elapsed:.2f}s ≥ router child timeout 8s")
+        with lock_clock() as clock:
+            out = self._run(120_000, peak=900_000)
+        self.assertGreater(clock.waited, 4.0, "沒走到等鎖路徑，下一條就沒有鑑別力")
+        self.assertLess(clock.waited, 8.0, "PENDING 出口又等了第二輪鎖 ⇒ 超過 router child timeout 8s")
         self.assertEqual(self._rt.state.current, "SPEC_DRAFTING")
         self.assertIn("[DONE]", out.get("additionalContext", ""), msg=out)
         # D31b-1：sidecar 改「每筆一檔」，精確檔名換成家族 glob。

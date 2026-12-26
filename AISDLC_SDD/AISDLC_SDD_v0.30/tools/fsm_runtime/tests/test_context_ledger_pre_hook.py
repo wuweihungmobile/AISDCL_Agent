@@ -33,6 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import yaml  # noqa: E402
 
+from tools.fsm_runtime.tests._lock_clock import lock_clock  # noqa: E402
+
 HOOK_MODULE_PATH = (
     Path(__file__).resolve().parents[3] / ".claude" / "hooks" / "context_ledger_pre.py"
 )
@@ -737,16 +739,15 @@ class PendingExitLockContentionTests(_IsolatedFsmMixin, unittest.TestCase):
         self._tmp.cleanup()
 
     def test_pending_exit_under_foreign_lock_stays_within_router_budget(self) -> None:
-        import time
         self._rt.trigger_auto_compact(900_000, 0.9, details={"session_id": "sess-A"})
         self.assertEqual(self._rt.state.current, "AUTO_COMPACT_PENDING")
         transcript = _write_transcript(self.root, 120_000, peak=900_000)
-        t0 = time.monotonic()
-        out = self.runner.run({"tool_name": "Write", "tool_input": {"file_path": "src/app.py", "content": "x"},
-                               "transcript_path": transcript, "session_id": "sess-42"}
-                              ).get("hookSpecificOutput", {})
-        elapsed = time.monotonic() - t0
-        self.assertLess(elapsed, 8.0, msg=f"PENDING 出口路徑耗時 {elapsed:.2f}s ≥ router child timeout 8s")
+        with lock_clock() as clock:
+            out = self.runner.run({"tool_name": "Write", "tool_input": {"file_path": "src/app.py", "content": "x"},
+                                   "transcript_path": transcript, "session_id": "sess-42"}
+                                  ).get("hookSpecificOutput", {})
+        self.assertGreater(clock.waited, 0.5, "沒走到等鎖路徑，下一條就沒有鑑別力")
+        self.assertLess(clock.waited, 8.0, "PENDING 出口等鎖合計超過 router child timeout 8s")
         self.assertEqual(self._rt.state.current, "SPEC_DRAFTING")
         self.assertIn("[DONE]", out.get("additionalContext", ""), msg=out)
         self.assertNotIn("permissionDecision", out, msg=out)

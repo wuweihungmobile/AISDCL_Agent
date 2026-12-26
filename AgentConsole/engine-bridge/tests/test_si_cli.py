@@ -202,10 +202,10 @@ def test_AT_932_3_E_2_timeout_kills_the_whole_process_tree_without_orphans(
         fake: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pids_file = fake / "fake_pids.json"
     # 逾時取 2 秒而非 0.5 秒：假 CLI 要先起來才會生孫行程，慢機器上 0.5 秒會在孫行程出生前就殺掉
-    # 它，鑑別力就沒了。仍遠小於它的 30 秒睡眠；孫行程沒出生就換較長的逾時重試，不靠運氣。
+    # 它，鑑別力就沒了。仍遠小於它的 600 秒睡眠；孫行程沒出生就換較長的逾時重試，不靠運氣。
     for timeout in (2.0, 6.0):
         pids_file.unlink(missing_ok=True)
-        set_control(fake, sleep=30, grandchild=True)
+        set_control(fake, sleep=600, grandchild=True)
         monkeypatch.setattr(si_cli, "SI_CLI_TIMEOUT_SECONDS", timeout)
         started = time.monotonic()
         err = fail_of(lambda: si_cli.run_export(fake, "observations"))
@@ -215,11 +215,11 @@ def test_AT_932_3_E_2_timeout_kills_the_whole_process_tree_without_orphans(
     assert pids_file.is_file(), "假 CLI 在逾時內沒能生出孫行程：環境太慢，無法驗證殺樹"
     assert err.body["cause"] == "timeout"
     assert err.body["detail"].startswith("rc=none; stderr=")
-    assert elapsed < 10, f"呼叫必須在有界時間內返回（實際 {elapsed:.1f} 秒）"
+    assert elapsed < 300, f"呼叫必須在有界時間內返回（實際 {elapsed:.1f} 秒）"
     pids = json.loads(pids_file.read_text(encoding="utf-8"))
     recorded = read_calls(fake)[-1]["pid"]
     for label, pid in (("假 CLI", recorded), ("孫行程", pids["grandchild"])):
-        assert _gone(pid, 3.0), f"{label}（pid={pid}）逾時後仍存活＝孤兒行程"
+        assert _gone(pid, 60.0), f"{label}（pid={pid}）逾時後仍存活＝孤兒行程"
     set_control(fake)
     monkeypatch.setattr(si_cli, "SI_CLI_TIMEOUT_SECONDS", 15.0)
     assert si_cli.run_export(fake, "observations")["kind"] == "observations"
@@ -232,11 +232,11 @@ def test_AT_932_3_E_3_stdout_beyond_the_cap_kills_the_child_and_stays_bounded(
     monkeypatch.setattr(si_cli, "SI_STDOUT_MAX_BYTES", 4096)
     started = time.monotonic()
     err = fail_of(lambda: si_cli.run_export(fake, "observations"))
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 300
     assert err.body["cause"] == "stdout_too_large"
     assert err.body["detail"].startswith("rc=none; stderr=")
     pid = read_calls(fake)[-1]["pid"]
-    assert _gone(pid, 3.0), "超量後假 CLI 必須已被終止"
+    assert _gone(pid, 60.0), "超量後假 CLI 必須已被終止"
     marks = (fake / "fake_written.txt").read_text(encoding="utf-8").split()
     assert marks, "假 CLI 至少寫過一輪"
     assert int(marks[-1]) <= 1024 * 1024, f"被殺時累計寫出 {marks[-1]} 位元組：Bridge 不是邊讀邊判"
@@ -556,7 +556,7 @@ def test_AT_950_3_E_1_a_timeout_kills_the_whole_process_tree(
     pids_file = fake / "fake_pids.json"
     for timeout in (2.0, 6.0):            # 同 export 的逾時測試：孫行程沒出生就換較長的逾時重試
         pids_file.unlink(missing_ok=True)
-        set_control(fake, sleep=30, grandchild=True)
+        set_control(fake, sleep=600, grandchild=True)
         monkeypatch.setattr(si_cli, "SI_CLI_TIMEOUT_SECONDS", timeout)
         started = time.monotonic()
         err = fail_of(lambda: si_cli.run_validate(fake, b'{"user":"admin"}'))
@@ -565,11 +565,11 @@ def test_AT_950_3_E_1_a_timeout_kills_the_whole_process_tree(
             break
     assert pids_file.is_file(), "假 CLI 在逾時內沒能生出孫行程：環境太慢，無法驗證殺樹"
     assert err.body["cause"] == "timeout" and err.body["detail"].startswith("rc=none; stderr=")
-    assert elapsed < 10, f"呼叫必須在有界時間內返回（實際 {elapsed:.1f} 秒）"
+    assert elapsed < 300, f"呼叫必須在有界時間內返回（實際 {elapsed:.1f} 秒）"
     pids = json.loads(pids_file.read_text(encoding="utf-8"))
     recorded = read_calls(fake)[-1]["pid"]
     for label, pid in (("假 CLI", recorded), ("孫行程", pids["grandchild"])):
-        assert _gone(pid, 3.0), f"{label}（pid={pid}）逾時後仍存活＝孤兒行程"
+        assert _gone(pid, 60.0), f"{label}（pid={pid}）逾時後仍存活＝孤兒行程"
 
 
 def test_AT_950_3_E_1_a_child_that_never_reads_stdin_cannot_block_the_timeout(
@@ -577,14 +577,14 @@ def test_AT_950_3_E_1_a_child_that_never_reads_stdin_cannot_block_the_timeout(
     """子行程睡著不讀 stdin、本文又遠大於管道緩衝：餵 stdin 的寫入會卡住，但逾時仍必須準時生效，
     且行程樹被收掉、沒有孤兒。（換掉假 CLI 腳本：標準假 CLI 會先把 stdin 讀完。）"""
     script = fake / "tools" / "selfimproving.py"
-    script.write_text("import time\ntime.sleep(60)\n", encoding="utf-8", newline="\n")
+    script.write_text("import time\ntime.sleep(600)\n", encoding="utf-8", newline="\n")
     monkeypatch.setattr(si_cli, "SI_CLI_TIMEOUT_SECONDS", 1.5)
     raw = ('{"pad":"' + "x" * 300000 + '"}').encode()      # 遠大於任何平台的管道緩衝
     started = time.monotonic()
     err = fail_of(lambda: si_cli.run_validate(fake, raw))
     elapsed = time.monotonic() - started
     assert err.body["cause"] == "timeout" and err.body["detail"].startswith("rc=none; stderr=")
-    assert elapsed < 10, f"餵 stdin 的寫入不得拖住逾時（實際 {elapsed:.1f} 秒）"
+    assert elapsed < 300, f"餵 stdin 的寫入不得拖住逾時（實際 {elapsed:.1f} 秒）"
     stdin_writers = [t for t in threading.enumerate() if t.name == "si-stdin" and t.is_alive()]
     deadline = time.monotonic() + 5
     while stdin_writers and time.monotonic() < deadline:

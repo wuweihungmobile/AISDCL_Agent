@@ -35,11 +35,11 @@ def test_hook_completes_under_2s_budget(hook_module, tmp_path):
     # Patch _current_sha to avoid needing real git, and REPO_ROOT to a clean tmp
     with patch.object(hook_module, "_current_sha", return_value="testsha-001"), \
          patch.object(hook_module, "REPO_ROOT", tmp_path):
-        start = time.monotonic()
+        start = time.process_time()  # CPU 時間：機器忙時牆鐘會變長，它不會
         rc = hook_module.main()
-        elapsed = time.monotonic() - start
+        spent = time.process_time() - start
     assert rc == 0
-    assert elapsed < 2.0, f"hook took {elapsed:.3f}s, exceeds 2s budget"
+    assert spent < 2.0, f"hook used {spent:.3f}s of CPU, exceeds 2s budget"
 
 
 def test_hook_writes_warning_when_drift_high(hook_module, tmp_path):
@@ -99,29 +99,32 @@ class _NoAlarmSignal:
 
 def test_windows_thread_guard_timeout_fail_soft(hook_module, tmp_path):
     """DEF-CLDREV-001: on the no-SIGALRM (Windows) path a slow compute_drift
-    must be bounded by the thread guard — hook returns within budget, writes a
-    timeout warning, exit 0 (advisory, never block). Pre-fix the Windows branch
-    set NO timeout at all, so this would hang for the full 2s sleep and fail the
-    elapsed assertion."""
-    import time as _time
+    must be bounded by the thread guard — hook returns before the slow call is
+    done, writes a timeout warning, exit 0 (advisory, never block). Pre-fix the
+    Windows branch set NO timeout at all, so it returned only after the slow
+    call finished and the ordering assertion below failed."""
+    import threading
+
+    release, finished = threading.Event(), threading.Event()
 
     git_dir = tmp_path / ".git"
     git_dir.mkdir()
 
     def _slow(*_a, **_k):
-        _time.sleep(2.0)  # far exceeds the shrunk budget below
+        release.wait(60)  # far exceeds the shrunk budget below
+        finished.set()
 
     with patch.object(hook_module, "signal", _NoAlarmSignal), \
          patch.object(hook_module, "BUDGET_SEC", 0.3), \
          patch.object(hook_module, "_current_sha", return_value="sha-slow"), \
          patch.object(hook_module, "REPO_ROOT", tmp_path), \
          patch.object(hook_module, "compute_drift", side_effect=_slow):
-        start = time.monotonic()
         rc = hook_module.main()
-        elapsed = time.monotonic() - start
+        returned_first = not finished.is_set()
+        release.set()
 
     assert rc == 0  # never raises, never blocks the commit
-    assert elapsed < 1.5, f"thread guard did not bound the wait: {elapsed:.3f}s"
+    assert returned_first, "thread guard did not bound the wait"
     warn = git_dir / "COMMIT_DRIFT_WARNING"
     assert warn.exists()
     assert "timeout" in warn.read_text(encoding="utf-8").lower()

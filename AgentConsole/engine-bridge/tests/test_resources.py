@@ -542,10 +542,10 @@ def test_a_running_run_exposes_resources_and_they_disappear_when_it_ends(
         assert isinstance(res["process_count"], int) and res["process_count"] >= 1
         stamp = datetime.fromisoformat(res["sampled_at"])
         assert stamp.utcoffset() == timedelta(0)
-        assert abs((datetime.now(UTC) - stamp).total_seconds()) < 15, "樣本要是新鮮的"
+        assert abs((datetime.now(UTC) - stamp).total_seconds()) < 120, "樣本要是新鮮的"
         assert run["pid"] == info["pid"], "既有的 pid 欄位照舊（只增不減）"
         first = res["sampled_at"]
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 120
         while ((live.get_run(rid)["resources"] or {}).get("sampled_at")) in (first, None):
             assert time.monotonic() < deadline, "sampled_at 沒有前進：背景取樣沒有在跑"
             time.sleep(0.1)

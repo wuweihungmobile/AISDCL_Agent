@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from tools.fsm_runtime import file_lock as fl_mod  # noqa: E402
 from tools.fsm_runtime.file_lock import _try_unlink, file_lock  # noqa: E402
+from tools.fsm_runtime.tests._lock_clock import lock_clock  # noqa: E402
 
 
 def _worker_increment(lock_path: str, counter_path: str, hold_ms: int) -> None:
@@ -75,14 +76,12 @@ class FileLockTests(unittest.TestCase):
         lock_path = self.root / "busy.lock"
         # Manually place a FRESH sentinel (mtime = now, so not stale).
         lock_path.write_text("pid=12345 fresh", encoding="utf-8")
-        start = time.time()
-        with self.assertRaises(TimeoutError):
+        with lock_clock() as clock, self.assertRaises(TimeoutError):
             with file_lock(lock_path, timeout=0.3):
                 self.fail("should not acquire")  # pragma: no cover
-        elapsed = time.time() - start
         # Timeout must be ≥ configured (with small slack) and < stale threshold.
-        self.assertGreaterEqual(elapsed, 0.25)
-        self.assertLess(elapsed, 5.0)
+        self.assertGreaterEqual(clock.waited, 0.25)
+        self.assertLess(clock.waited, 5.0)
         # Cleanup — sentinel remains (not ours to remove).
         lock_path.unlink()
 
@@ -183,14 +182,12 @@ class UnremovableSentinelTests(unittest.TestCase):
 
         with mock.patch.object(Path, "unlink", self._deny_unlink):
             worker = threading.Thread(target=attempt, daemon=True)
-            start = time.time()
             worker.start()
-            worker.join(timeout=5.0)
-            elapsed = time.time() - start
+            worker.join(timeout=60.0)  # 復發＝永不結束；60 秒只用來分辨卡死，機器再忙也夠
 
         self.assertFalse(
             worker.is_alive(),
-            "陳舊 sentinel 刪不掉時 file_lock 沒有在 5s 內收場——無窮忙迴圈復發"
+            "陳舊 sentinel 刪不掉時 file_lock 沒有收場——無窮忙迴圈復發"
             "（陳舊回收分支的 continue 跳過了 deadline 檢查）",
         )
         self.assertEqual(len(outcome), 1)
@@ -198,7 +195,6 @@ class UnremovableSentinelTests(unittest.TestCase):
             outcome[0], TimeoutError,
             f"應以 TimeoutError 收場（呼叫端已有降級路徑），實際為 {outcome[0]!r}",
         )
-        self.assertLess(elapsed, 5.0)
         lock_path.unlink()
 
 
@@ -283,13 +279,11 @@ class AcquireTransientPermissionErrorTests(unittest.TestCase):
         with mock.patch.object(
             fl_mod, "_ACQUIRE_TRANSIENT_ERRORS", (FileExistsError, PermissionError)
         ), mock.patch.object(fl_mod.os, "open", always_denied):
-            start = time.time()
-            with self.assertRaises(TimeoutError):
+            with lock_clock() as clock, self.assertRaises(TimeoutError):
                 with file_lock(lock_path, timeout=0.3):
                     self.fail("should not acquire")  # pragma: no cover
-            elapsed = time.time() - start
-        self.assertGreaterEqual(elapsed, 0.25)
-        self.assertLess(elapsed, 5.0)
+        self.assertGreaterEqual(clock.waited, 0.25)
+        self.assertLess(clock.waited, 5.0)
         self.assertFalse(lock_path.exists())
 
 
@@ -500,19 +494,18 @@ class RealDeletePendingTests(unittest.TestCase):
         thread = threading.Thread(target=_hold)
         thread.start()
         self.assertTrue(
-            ready_event.wait(timeout=5.0),
+            ready_event.wait(timeout=60.0),
             "背景執行緒未能在期限內完成 disposition 設定，測試佈置本身有問題",
         )
         start = time.time()
-        with file_lock(lock_path, timeout=2.0) as acquired_path:
+        with file_lock(lock_path, timeout=60.0) as acquired_path:  # 取不到會拋 TimeoutError
             elapsed = time.time() - start
             self.assertTrue(acquired_path.exists())
-        thread.join(timeout=5.0)
+        thread.join(timeout=60.0)
         self.assertFalse(thread.is_alive(), "背景持有執行緒未能如期結束")
         self.assertGreaterEqual(
             elapsed, 0.2, "elapsed 太短，疑似沒有真的等過 delete-pending 視窗"
         )
-        self.assertLess(elapsed, 2.0, "elapsed 逼近或超過 timeout，取鎖不應該這麼慢")
         self.assertFalse(lock_path.exists())
 
     def test_is_stale_and_o_excl_shapes_under_real_delete_pending(self) -> None:

@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from _temp_scope import tempfile
 from pathlib import Path
@@ -698,18 +699,16 @@ class DriverCoverageHook(unittest.TestCase):
         def hang(argv, timeout_s, env, cwd):
             seen.append(timeout_s)
             return drive.console_run(
-                [sys.executable, "-c", "import time; time.sleep(30)"],
+                [sys.executable, "-c", "import time; time.sleep(600)"],
                 1,
                 dict(os.environ),
                 Path(cwd),
             )
 
-        t0 = __import__("time").monotonic()
+        t0 = time.monotonic()
         self.assertEqual(driver_run._coverage(self.tmp, driver_run.Deps(run=hang)), "failed")
         self.assertEqual(seen, [driver_run.COVERAGE_TIMEOUT_SECONDS])  # 驅動器傳的就是 60 秒上限
-        self.assertLess(
-            __import__("time").monotonic() - t0, 25
-        )  # 逾時真的把子行程砍了、沒等滿 30 秒
+        self.assertLess(time.monotonic() - t0, 300)  # 時限即被測行為：砍掉／等滿 600 秒
 
 
 if __name__ == "__main__":

@@ -109,9 +109,9 @@ class LiveBridge:
 
     def start(self) -> LiveBridge:
         self.thread.start()
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 120  # 只用來分辨卡死：提早結束由下一行判
         while not self.server.started:
-            assert time.monotonic() < deadline, "uvicorn 20 秒內沒有起來"
+            assert time.monotonic() < deadline, "uvicorn 120 秒內沒有起來"
             assert self.thread.is_alive(), "uvicorn 執行緒提前結束"
             time.sleep(0.02)
         port = self.server.servers[0].sockets[0].getsockname()[1]

@@ -71,7 +71,7 @@ import sdd_latest  # noqa: E402  # DEF-200-275 第七輪 D28：現查 AISDLC_SDD
 import sentinel_lifecycle  # noqa: E402  # R82／HELM-02：哨兵生命週期判準
 from _bounded_wait import (  # noqa: E402
     communicate_bounded,
-    interpreter_startup_seconds,
+    run_audited,
     run_bounded,
     wait_for_exit,
     wait_until,
@@ -2334,33 +2334,16 @@ def _sentinel_event(kind: str, text: str, stamp: str = "2026-08-07T00:44:01.000Z
     return {"kind": kind, "timestamp": stamp, "text": text}
 
 
-def _wait_for(path: Path, seconds: float | None = None) -> bool:
+def _wait_for(path: Path) -> bool:
     """等一個檔案出現；回「有沒有等到」。detached 子行程沒有可 join 的 handle，
     只能靠副作用取證——所以這裡輪詢而不是 `proc.wait()`（那是刻意的非同步）。"""
-    if seconds is None:  # 正向：等事件本身（有界事件等待）
-        return bool(wait_until(path.is_file, f"出現 {path.name}", interval=0.1))
-    end = time.monotonic() + seconds  # 負向觀察窗：太短只會假綠，不會假紅
-    while time.monotonic() < end:  # 時限即被測行為：負向觀察窗
-        if path.is_file():
-            return True
-        time.sleep(0.1)
-    return path.is_file()
+    return bool(wait_until(path.is_file, f"出現 {path.name}", interval=0.1))
 
 
-#: DEF-200-257：`SentinelWiringTest` 正／負向等待時間**具名且同源**。負向斷言
-#: （「不該武裝」）等 `_SENTINEL_NO_ARM_WAIT_S` 秒沒等到才算綠——若這個值短於正向
-#: spawn 的真實延遲，負向就會因「還沒來得及生出來」而假綠。方向鎖兩道：靜態
-#: `NO_ARM < ARM`（`test_the_wait_windows_are_ordered`）＋ 動態：正向測試把實測
-#: spawn 延遲量出來，斷言 `延遲 × 安全係數 ≤ NO_ARM`（等待時間不再是兩個互不相干的字面）。
-_SENTINEL_ARM_WAIT_S = 30.0
-_SENTINEL_NO_ARM_WAIT_S = 8.0
-_SENTINEL_SPAWN_SAFETY_FACTOR = 3.0
-
-
-@functools.cache
-def _no_arm_window() -> float:
-    """負向觀察窗：下限 `_SENTINEL_NO_ARM_WAIT_S`，機器忙時隨直譯器啟動基準放大。"""
-    return max(_SENTINEL_NO_ARM_WAIT_S, 40 * interpreter_startup_seconds())
+def _armings(spawned: list[str]) -> list[str]:
+    """hook 起過的武裝指令。DEF-200-257 的正解：「不該武裝」直接看它有沒有起，不等一段時間
+    猜——等太短會假綠、量延遲校正又會在忙的機器上假紅。"""
+    return [line for line in spawned if "--arm-sentinel" in line]
 
 
 class _StatefulFakeSchedulerBackend:
@@ -2817,9 +2800,10 @@ class SentinelWiringTest(unittest.TestCase):
         env.update(extra or {})
         payload = json.dumps({"hook_event_name": "SessionStart", "source": "startup",
                               "transcript_path": str(self.tmp / "live.jsonl")})
-        return subprocess.run(
-            [sys.executable, str(_HOOK)], input=payload, env=env, capture_output=True,
-            encoding="utf-8", errors="replace", timeout=180, check=False)
+        proc, self.spawned, _ = run_audited(
+            _HOOK, log=self.tmp / "audit.jsonl", input=payload, env=env, capture_output=True,
+            encoding="utf-8", errors="replace")
+        return proc
 
     def _fake_repo(self, marker: Path) -> Path:
         """一個假 repo 根，`tools/session_resume_planner.py` 換成只寫 argv 的替身。
@@ -2846,9 +2830,10 @@ class SentinelWiringTest(unittest.TestCase):
         env.update(extra or {})
         payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Read",
                               "transcript_path": str(transcript)})
-        return subprocess.run(
-            [sys.executable, str(_HOOK)], input=payload, env=env, capture_output=True,
-            encoding="utf-8", errors="replace", timeout=180, check=False)
+        proc, self.spawned, _ = run_audited(
+            _HOOK, log=self.tmp / "audit.jsonl", input=payload, env=env, capture_output=True,
+            encoding="utf-8", errors="replace")
+        return proc
 
     def test_sessionstart_no_longer_spawns_the_arming_run(self) -> None:
         """🔴 R82／HELM-02 的**成因面**：SessionStart 那一刻不得再註冊任何排程。
@@ -2860,7 +2845,7 @@ class SentinelWiringTest(unittest.TestCase):
         proc = self._sessionstart(self._fake_repo(marker))
         self.assertEqual((proc.returncode, proc.stderr), (0, ""),
                          "SessionStart 這一支必須恆靜默、恆 exit 0")
-        self.assertFalse(_wait_for(marker, _no_arm_window()),
+        self.assertEqual(_armings(self.spawned), [],
                          "SessionStart 又在武裝了 ⇒ 每一支短命探針都會留一支排程")
 
     def test_sessionstart_stays_silent_with_a_leftover_handoff_in_the_ambient_env(self) -> None:
@@ -2886,16 +2871,9 @@ class SentinelWiringTest(unittest.TestCase):
         live = _transcript(self.tmp, "earned.jsonl", 40, 900.0)
         proc = self._posttooluse(self._fake_repo(marker), live)
         self.assertEqual(proc.returncode, 0)
-        started = time.monotonic()
-        self.assertTrue(_wait_for(marker, _SENTINEL_ARM_WAIT_S),
-                        "夠格的 session 也沒被武裝 ⇒ 續航整條斷掉")
-        # DEF-200-257 動態方向鎖：負向等待窗必須吃得下實測 spawn 延遲（含安全係數），
-        # 否則同類別三支負向斷言都可能在武裝真的發生之前就先宣告「沒武裝」。
-        spawn_latency = time.monotonic() - started
-        self.assertLessEqual(  # 時限即被測行為：觀察窗已按負載校正，本條釘「窗吃得下 spawn 延遲」
-            spawn_latency * _SENTINEL_SPAWN_SAFETY_FACTOR, _no_arm_window(),
-            f"正向 spawn 實測 {spawn_latency:.2f}s × {_SENTINEL_SPAWN_SAFETY_FACTOR} 已超過"
-            f"負向等待窗 {_no_arm_window():.1f}s ⇒ 三支負向斷言此刻可能是假綠")
+        # 三支負向斷言靠同一份紀錄：這裡釘住「真的武裝時它看得見」，否則那三支是假綠
+        self.assertEqual(len(_armings(self.spawned)), 1, "夠格的 session 也沒被武裝 ⇒ 續航整條斷掉")
+        self.assertTrue(_wait_for(marker), "起了武裝指令，替身卻沒跑到")
         argv = json.loads(marker.read_text(encoding="utf-8"))
         self.assertIn("--arm-sentinel", argv)
         self.assertIn("--transcript", argv)
@@ -2908,7 +2886,7 @@ class SentinelWiringTest(unittest.TestCase):
         marker = self.tmp / "argv_short.json"
         live = _transcript(self.tmp, "short.jsonl", 2, 12.0)
         self.assertEqual(self._posttooluse(self._fake_repo(marker), live).returncode, 0)
-        self.assertFalse(_wait_for(marker, _no_arm_window()), "短命 session 仍然被武裝了")
+        self.assertEqual(_armings(self.spawned), [], "短命 session 仍然被武裝了")
 
     def test_the_off_switch_really_stops_it(self) -> None:
         """人的逃生口。與 context 阻斷那一個刻意分開：兩者關掉的是不同的東西。
@@ -2923,17 +2901,7 @@ class SentinelWiringTest(unittest.TestCase):
         proc = self._posttooluse(self._fake_repo(marker), live,
                                  {"AUTOSDD_SENTINEL_OFF": "1"})
         self.assertEqual(proc.returncode, 0)
-        self.assertFalse(_wait_for(marker, _no_arm_window()), "逃生口沒有真的擋住武裝")
-
-    def test_the_wait_windows_are_ordered(self) -> None:
-        """DEF-200-257 靜態方向鎖：負向窗 < 正向窗，且兩者皆為正數——四個站點共用同一對
-        具名常數，改其中一個而讓關係反轉時這裡當場紅（原本是 3 處 8.0／1 處 30.0 的字面，
-        彼此之間零判準）。"""
-        self.assertGreater(_SENTINEL_NO_ARM_WAIT_S, 0.0)
-        self.assertLess(_SENTINEL_NO_ARM_WAIT_S, _SENTINEL_ARM_WAIT_S,
-                        "負向等待窗不得長於正向等待窗——否則正向那一條反而是較弱的斷言")
-        self.assertGreaterEqual(_SENTINEL_SPAWN_SAFETY_FACTOR, 1.0,
-                                "安全係數 < 1 等於把實測延遲打折，動態鎖失去意義")
+        self.assertEqual(_armings(self.spawned), [], "逃生口沒有真的擋住武裝")
 
     def test_a_missing_planner_is_fail_open_not_a_crash(self) -> None:
         """`.claude/settings.json` 記載過的 P0：hook 誤觸會把所有工具硬鎖死。

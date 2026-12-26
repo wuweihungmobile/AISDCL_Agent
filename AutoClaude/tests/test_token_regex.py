@@ -143,9 +143,9 @@ class TestEdgeCasesAndReDoS:
         import time
         # 10 KB 隨機文字，無 % 號
         long_input = "abc def " * 1000
-        start = time.perf_counter()
+        start = time.process_time()
         result = extract_context_pct(long_input)
-        elapsed = time.perf_counter() - start
+        elapsed = time.process_time() - start
         assert result is None
         assert elapsed < 1.0, f"regex 應在 1s 內完成，實際 {elapsed:.3f}s"
 
@@ -153,9 +153,9 @@ class TestEdgeCasesAndReDoS:
         """長字串末段有 match 時亦應快速完成。"""
         import time
         long_input = ("noise " * 5000) + "[CONTEXT_USAGE: 67%]"
-        start = time.perf_counter()
+        start = time.process_time()
         result = extract_context_pct(long_input)
-        elapsed = time.perf_counter() - start
+        elapsed = time.process_time() - start
         assert result == 67.0
         assert elapsed < 1.0
 
@@ -164,9 +164,9 @@ class TestEdgeCasesAndReDoS:
         import time
         # 100 個重複 pattern 串接
         pathological = "50% context " * 100
-        start = time.perf_counter()
+        start = time.process_time()
         result = extract_context_pct(pathological)
-        elapsed = time.perf_counter() - start
+        elapsed = time.process_time() - start
         # 取最高值（皆為 50% → 50）
         assert result == 50.0
         assert elapsed < 1.0

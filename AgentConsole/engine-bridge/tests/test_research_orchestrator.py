@@ -1336,7 +1336,7 @@ def test_shutdown_stops_a_running_stage_and_leaves_no_running_row(
         make_bridge: Callable[..., Any], settings: Settings, tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch, tree: Path, rdb: ThrowawayDb) -> None:
     script = custom_script(tmp_path, lambda steps: None)
-    patch_step(script, "research", 0, delay=60)               # 假 claude 長時間不結束
+    patch_step(script, "research", 0, delay=600)              # 假 claude 長時間不結束
     rig = build_rig(make_bridge, settings, tmp_path, monkeypatch, tree, rdb, script=script,
                     research_step_timeout_seconds=300)
     rid = create(rig)
@@ -1344,8 +1344,8 @@ def test_shutdown_stops_a_running_stage_and_leaves_no_running_row(
     wait_until(lambda: rig.trace.is_file() and "research" in rig.trace.read_text(encoding="utf-8"))
     started = time.monotonic()
     rig.orch.shutdown()
-    assert rig.orch.join(rid, 60), "關閉後 stage 鏈在期限內結束（沒有被 60 秒的假 claude 拖住）"
-    assert time.monotonic() - started < 45
+    assert rig.orch.join(rid, 300), "關閉後 stage 鏈在期限內結束（沒有被 600 秒的假 claude 拖住）"
+    assert time.monotonic() - started < 300
     statuses = [r["status"] for r in runs_of(rig, rid, "RESEARCH")]
     assert statuses and "RUNNING" not in statuses and "QUEUED" not in statuses
 

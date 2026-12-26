@@ -39,7 +39,7 @@ NAMED_LOG = MODULE_LOG + f"PASSED {NAME}\n"
 
 class TestDeclaredLine(unittest.TestCase):
     def test_windows_line_endings_declare_the_same_fix(self):
-        """提交 d0759faa 帶 `CI-Fix: #136`、行尾 CRLF：合入認得、雲端守護認不得，修好了還擋著收工。"""
+        """提交 d0759faa 帶 `CI-Fix: #136`、行尾 CRLF：合入認得、雲端守護認不得。"""
         for text, want in (("修\n\nCI-Fix: #136\n\nCo", {136: {}}),
                            ("CI-Fix: #7 舊 名 => a.yml:新 名\nx", {7: {"舊 名": "a.yml:新 名"}}),
                            ("修 CI-Fix: #9 不算", {})):

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from contextlib import contextmanager
 from unittest.mock import patch
 
@@ -169,20 +168,20 @@ class TestSessionEndIsNotHeldHostageByThePopup:
 
         上界取 `duration`（彈窗停留秒數）——後端最壞情況就是自己 sleep 完那麼久。
         """
-        started, release = threading.Event(), threading.Event()
+        started, release, finished = (threading.Event() for _ in range(3))
 
         def _slow(title: str, message: str, duration: int) -> bool:
             started.set()
-            release.wait(30)
+            release.wait(60)
+            finished.set()
             return True
 
         with patch(f"{_NF}._try_plyer", side_effect=_slow):
-            t0 = time.monotonic()
             notifier.notify("T", "M", duration=0, enabled=True)
-            elapsed = time.monotonic() - t0
-        assert started.wait(timeout=30), "後端根本沒被呼叫，本測試就不是在量 join 上界"
+            returned_first = not finished.is_set()
+        assert started.wait(timeout=60), "後端根本沒被呼叫，本測試就不是在量 join 上界"
         release.set()
-        assert elapsed < 15, f"notify() 被吊住 {elapsed:.3f}s，join 上界失效"
+        assert returned_first, "notify() 等到後端做完才返回，join 上界失效"
 
 
 class TestDegradationNeverEscalatesToAModalWindow:

@@ -7,11 +7,13 @@
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 HANG_GUARD_SECONDS = 900.0
 STALL_SECONDS = 120.0
@@ -149,14 +151,29 @@ def survivors(pids, is_alive: Callable[[int], bool], *,
     return alive
 
 
-_BASELINE_ARGV = ("-c", "import json, subprocess")
+
+#: 墊片：跑指定腳本，把它每次起行程的指令列與每次連線記成一行 JSON。
+_AUDIT_SHIM = """import json, os, runpy, sys
+log = open(sys.argv[1], "w", encoding="utf-8")
+def note(event, args):
+    if event in ("subprocess.Popen", "socket.connect"):
+        print(json.dumps([event, str(args[1])]), file=log, flush=True)
+sys.addaudithook(note)
+sys.argv = sys.argv[2:]
+sys.path[0] = os.path.dirname(os.path.abspath(sys.argv[0]))
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
-def interpreter_startup_seconds() -> float:
-    """本機此刻起一支空直譯器要幾秒——效能／觀察窗斷言的負載校正基準（忙碌時兩邊一起變慢）。"""
-    started = time.monotonic()
-    subprocess.run([sys.executable, *_BASELINE_ARGV], check=True, capture_output=True)
-    return time.monotonic() - started
+def run_audited(script: Path, *, log: Path, **kwargs) -> tuple:
+    """跑一支 hook，回 `(CompletedProcess, 起過的指令列, 連過的位址)`。
+
+    WHY：hook 慢就慢在外呼與連網。數它們，機器多忙結果都一樣；量牆鐘在忙的雲端機器上會假紅
+    （2026-12-26 main 的 Windows CI：上限 9.36 秒、實測 9.45 秒）。"""
+    done = run_bounded([sys.executable, "-c", _AUDIT_SHIM, str(log), str(script)], **kwargs)
+    rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    return (done, [text for event, text in rows if event == "subprocess.Popen"],
+            [text for event, text in rows if event == "socket.connect"])
 
 
 def join_bounded(*threads: threading.Thread, ceiling: float = HANG_GUARD_SECONDS) -> None:

@@ -863,21 +863,21 @@ class LedgerPerformanceTests(unittest.TestCase):
         self._seed_realistic(1500)
         size = self.path.stat().st_size
         self.assertGreater(size, 300_000, msg=f"夾具過小，非同等規模：{size} bytes")
-        t0 = time.perf_counter()
+        t0 = time.process_time()  # CPU 時間：機器忙時牆鐘會變長，它不會
         append_ledger_entry(self.root, {
             "ts": "2026-09-11T23:59:59+00:00", "phase": "post", "tool": "Bash",
             "target": None, "tokens": 42, "session_id": "test-sess",
             "observed_used": 700000, "window": 967000, "window_source": "test",
         })
-        elapsed = time.perf_counter() - t0
+        elapsed = time.process_time() - t0
         self.assertLess(elapsed, self.LIMIT_SEC, msg=f"append_ledger_entry 耗時 {elapsed:.4f}s ≥ {self.LIMIT_SEC}s 上界")
 
     def test_merge_conversation_overhead_is_fast_at_1500_entry_scale(self) -> None:
         """post hook 在同一把鎖內緊接 append 之後呼叫 merge——兩者合計才是端到端耗時，merge 本身也不得是瓶頸。"""
         self._seed_realistic(1500)
-        t0 = time.perf_counter()
+        t0 = time.process_time()
         merge_conversation_overhead_into_ledger(self.root, merge_every=10)
-        elapsed = time.perf_counter() - t0
+        elapsed = time.process_time() - t0
         self.assertLess(elapsed, self.LIMIT_SEC, msg=f"merge_conversation_overhead_into_ledger 耗時 {elapsed:.4f}s ≥ {self.LIMIT_SEC}s 上界")
 
 

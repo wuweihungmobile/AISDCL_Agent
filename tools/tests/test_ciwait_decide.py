@@ -47,7 +47,7 @@ def judge(run, evidence=Evidence(), prior=None, now=NOW):
 
 
 class DeadQueueTest(unittest.TestCase):
-    """GitHub 收下重跑卻沒真的排進去：那支 run 永遠停在 queued（51396249438，2026-12-24 起兩天）。"""
+    """GitHub 收下重跑卻沒真的排進去：那支 run 永遠停在 queued（51396249438，卡了兩天）。"""
 
     def test_only_a_run_queued_past_the_limit_is_cancelled(self):
         for status, idle, action in (("queued", timedelta(hours=5, minutes=59), ""),

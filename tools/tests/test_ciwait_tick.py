@@ -668,7 +668,8 @@ class TestQaReruns(unittest.TestCase):
         self.assertEqual((rc, hub.cancelled, reruns(hub)), (0, [9], ["1"]), lines)
         self.assertEqual(B.load(hub).in_flight, [], "不再當成有人在跑")
         go(hub, now=NOW + timedelta(hours=1))
-        self.assertTrue(any(c[-1].endswith("/runs/9/rerun") for c in hub.calls), "取消後照常重跑")
+        again = [c for c in hub.calls if c[-1].split("/")[-2:] == ["9", "rerun"]]
+        self.assertTrue(again, "取消後照常重跑")
         self.assertEqual(hub.cancelled, [9])
 
     def test_quiet_board_asks_for_no_relay(self):

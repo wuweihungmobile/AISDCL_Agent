@@ -262,24 +262,27 @@ def closure_hook():
 
 def test_closure_hook_windows_thread_guard_timeout_fail_soft(closure_hook, git_repo: Path):
     """DEF-CLDREV-001：no-SIGALRM 路徑下 evaluate_closure 過慢必須被 thread guard
-    有界。Hook 在 budget 內返回、寫 timeout flag、exit 0（advisory never-block）。
-    修復前 Windows 分支完全不設 timeout → 會 hang 滿 2s sleep、elapsed 斷言轉紅。"""
-    import time
+    有界。Hook 在慢動作還沒做完時就返回、寫 timeout flag、exit 0（advisory never-block）。
+    修復前 Windows 分支完全不設 timeout → 會等慢動作做完才返回、下面的先後順序斷言轉紅。"""
+    import threading
     from unittest.mock import patch
 
+    release, finished = threading.Event(), threading.Event()
+
     def _slow(*_a, **_k):
-        time.sleep(2.0)
+        release.wait(60)
+        finished.set()
 
     with patch.object(closure_hook, "signal", _NoAlarmSignal), \
          patch.object(closure_hook, "BUDGET_SEC", 0.3), \
          patch.object(closure_hook, "repo_root_from", return_value=git_repo), \
          patch.object(closure_hook, "evaluate_closure", side_effect=_slow):
-        start = time.monotonic()
         rc = closure_hook.main()
-        elapsed = time.monotonic() - start
+        returned_first = not finished.is_set()
+        release.set()
 
     assert rc == 0  # 絕不 raise、絕不阻擋 commit
-    assert elapsed < 1.5, f"thread guard 未限制等待：{elapsed:.3f}s"
+    assert returned_first, "thread guard 未限制等待：慢動作做完了 hook 才返回"
     flag = git_repo / ".git" / "CLOSURE_EVIDENCE_VERDICT"
     assert flag.exists()
     assert "timeout" in flag.read_text(encoding="utf-8").lower()

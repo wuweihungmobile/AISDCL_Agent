@@ -95,9 +95,9 @@ class TestSigintCheckpointAndRestart:
         cp = _make_checkpoint(step_idx=3, step_id="T04",
                               run_id=str(uuid.uuid4()))
 
-        t0 = time.perf_counter()
+        t0 = time.process_time()  # CPU 時間：機器忙時牆鐘會變長，它不會
         repo.save_checkpoint("interrupted_run", cp)
-        elapsed = time.perf_counter() - t0
+        elapsed = time.process_time() - t0
         assert elapsed < 2.0, f"checkpoint save latency {elapsed:.3f}s 超過 2s SLO"
 
         # restart：從 step_idx=3 繼續（不重做 step 0~2）
