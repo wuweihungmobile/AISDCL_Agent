@@ -338,3 +338,4 @@
 {"seq":338,"t":"2026-12-26T02:15:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-25T21:00:00+08:00","reason":"run-open","detail":"已有未關運轉 RUN-SI-023"}
 {"seq":339,"t":"2026-12-26T03:00:11+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-25T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=CONTINUE acct=none win=none wk=none cap=2 measured_at=none expires_at=2026-12-26T03:03:05+08:00 vid=bf"}
 {"seq":340,"t":"2026-12-26T13:45:11+08:00","kind":"run.close","by":"patrol","run":"RUN-SI-023","no_event":true}
+{"seq":341,"t":"2026-12-26T21:00:07+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-26T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:00 落在黑窗 ['21:00-01:30']"}

@@ -133,9 +133,9 @@
 > 證據時效：RV-SE02（PASS 2026-11-22T23:22:56Z）⇐ tools/sessionctl.py 於 2026-12-26T18:05:39+08:00 改動
 > 證據時效：RV-SE04（PASS 2026-12-09T21:49:09Z）⇐ tools/sessionctl.py 於 2026-12-26T18:05:39+08:00 改動
 > 證據時效：RV-SE05（PASS 2026-11-22T23:29:42Z）⇐ tools/sessionctl.py 於 2026-12-26T18:05:39+08:00 改動
-> 證據時效：RV-SE06（PASS 2026-12-09T21:51:07Z）⇐ tools/session_resume_planner.py 於 2026-12-26T18:05:40+08:00 改動
-> 證據時效：RV-SE07（PASS 2026-11-22T23:30:55Z）⇐ tools/session_resume_planner.py 於 2026-12-26T18:05:40+08:00 改動
-> 證據時效：RV-SE08（PASS 2026-11-22T23:31:08Z）⇐ tools/session_resume_planner.py 於 2026-12-26T18:05:40+08:00 改動
+> 證據時效：RV-SE06（PASS 2026-12-09T21:51:07Z）⇐ tools/lib/selfimproving/git.py 於 2026-12-26T21:42:37+08:00 改動
+> 證據時效：RV-SE07（PASS 2026-11-22T23:30:55Z）⇐ tools/lib/selfimproving/git.py 於 2026-12-26T21:42:37+08:00 改動
+> 證據時效：RV-SE08（PASS 2026-11-22T23:31:08Z）⇐ tools/lib/selfimproving/git.py 於 2026-12-26T21:42:37+08:00 改動
 > 證據時效：RV-SE09（PASS 2026-12-10T02:21:49Z）⇐ tools/sessionctl.py 於 2026-12-26T18:05:39+08:00 改動
 > 證據時效：RV-SE10（PASS 2026-12-09T20:11:31Z）⇐ tools/sessionctl.py 於 2026-12-26T18:05:39+08:00 改動
 > 證據時效：RV-SE12（PASS 2026-11-22T23:41:33Z）⇐ tools/sessionctl.py 於 2026-12-26T18:05:39+08:00 改動
