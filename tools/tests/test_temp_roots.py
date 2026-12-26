@@ -293,7 +293,7 @@ class ReclaimerKnowsTheOldTestNamesTest(unittest.TestCase):
     def test_old_names_are_known_and_lookalikes_are_not(self) -> None:
         for name in ("aps-539a72f1", "si_p2v_jo9vw8v9", "si_scope_p4f34tzg", "qw_smoke_ab12cd34"):
             self.assertTrue(temp_gc._NAME.match(name), name)
-        for name in ("aps-notes", "si_p2v", "si_scope_final_report", "si_p2v_jo9vw8v9.zip"):
+        for name in ("aps-notes", "si_p2v", "si_scope_analysis", "si_p2v_jo9vw8v9.zip"):
             self.assertFalse(temp_gc._NAME.match(name), name)
 
 

@@ -295,10 +295,13 @@ _SH_SCRIPT_RE = re.compile(r"\.sh(?![\w])", re.IGNORECASE)
 _FIND_GIT_BASH_RE = re.compile(r"Find-GitBash", re.IGNORECASE)
 
 #: 規則④（掌舵者 2026-12-08、12-23 兩次要求）：Windows 版 git 的說明頁開瀏覽器視窗。`git --help`、
-#: `git help`、`git help -a` 只印在終端機，不擋；`=` 是 `$o = git …` 的起頭。
+#: `git help`、`git help -a` 只印在終端機，不擋；`=` 是 `$o = git …` 的起頭。參數逐個比、不跨括號：
+#: `$(git rev-parse --show-toplevel)/x.py --help` 的 --help 不是 git 的。
 _GIT_HELP_RE = re.compile(
-    r"(?:^|[;\n|&{}()=])\s*git(?:\.exe)?(?:\s+-c\s+\S+|\s+--(?!help)[\w-]+(?:=\S+)?)*\s+"
-    r"(?:help\s+[a-z]|[a-z][\w-]*(?:[ \t][^;\n|&]*)?[ \t]--help(?![\w-]))", re.IGNORECASE)
+    r"(?:^|[;\n|&{}()=])[ \t]*git(?:\.exe)?"
+    r"(?:[ \t]+(?:-c(?:[ \t]+[^\s-]\S*)?|-p|--(?!help)[\w-]+(?:=\S+)?))*[ \t]+"
+    r"(?:help(?:[ \t]+(?:-[wim]|--(?:web|man|info)))?[ \t]+[a-z]"
+    r"|[a-z][\w-]*(?:[ \t]+(?!--[ \t])[^\s;|&(){}]+)*[ \t]+--help(?![\w-]))", re.IGNORECASE)
 
 _RC_HINT = (
     "🔴 先單獨跑 `& <exe> <args>`（不接管線），下一句再讀 rc。\n"

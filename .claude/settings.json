@@ -73,7 +73,7 @@
         ]
       },
       {
-        "_comment": "PowerShell 指令字串的極窄 lint（鐵律二首次有牙）。只擋三件事：管線後讀 $LASTEXITCODE／行首裸 cd 或 Set-Location／裸 bash + .sh；其餘一律放行，並提供行內豁免 `# ps-lint-ok: <WHY>`。非 Windows exit 0；tool_name != PowerShell exit 0；退化 payload exit 1（出聲但不阻斷——PowerShell 是本機唯一 shell 載具，對讀不出內容的 payload 硬擋它代價遠大於漏一次 lint）；任何例外 exit 0（fail-open，見本檔 description 記載的 P0）。matcher 刻意只圈 PowerShell：`tools/tests/test_check_hooks_liveness.py` 釘住「對退化 payload 回 rc=2 的守衛，matcher 不得含射程外工具」，本守衛退化回 1 故不受該條約束，但仍取窄 matcher 以維持零附帶面。事後量測的另一半＝tools/probe/audit_session.py。",
+        "_comment": "PowerShell 指令字串的極窄 lint（鐵律二首次有牙）。只擋四件事：管線後讀 $LASTEXITCODE／行首裸 cd 或 Set-Location／裸 bash + .sh／會開瀏覽器的 git 說明頁；其餘一律放行，並提供行內豁免 `# ps-lint-ok: <WHY>`。非 Windows exit 0；tool_name != PowerShell exit 0；退化 payload exit 1（出聲但不阻斷——PowerShell 是本機唯一 shell 載具，對讀不出內容的 payload 硬擋它代價遠大於漏一次 lint）；任何例外 exit 0（fail-open，見本檔 description 記載的 P0）。matcher 刻意只圈 PowerShell：`tools/tests/test_check_hooks_liveness.py` 釘住「對退化 payload 回 rc=2 的守衛，matcher 不得含射程外工具」，本守衛退化回 1 故不受該條約束，但仍取窄 matcher 以維持零附帶面。事後量測的另一半＝tools/probe/audit_session.py。",
         "matcher": "PowerShell",
         "hooks": [
           {
