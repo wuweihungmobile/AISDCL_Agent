@@ -3,7 +3,7 @@
 全部用真 `claude -p --model haiku`（沙盒、repo 外）產生真逐字稿，再真跑 `python tools/sessionctl.py
 keepwarm`／`watch` 子行程與 repo 真的 `sessionctl_guard.py` Stop hook；不 monkeypatch 被測物、不開測試用
 環境變數：時間類條件只用正式參數（`keepwarm --min`）與 ENV_SPEC 已登記的 env 下修
-（`AUTOSDD_KEEPWARM_MIN_CTX_TOKENS`、`AUTOSDD_QUOTA_*_PCT`）。每個案例的 `claude -p` 回合都極小（haiku，
+（`AUTOSDD_KEEPWARM_MIN_CTX_TOKENS`）；RV-KW3／KW4 的額度讀數一律取固定替身快照。每個案例的 `claude -p` 回合都極小（haiku，
 單案 ≤ 約 3 萬 token）。
 
 未涵蓋（誠實劃界）：E2E-SS-04（真 `claude -p` 閒置 45～100 分鐘後第三回合 cache_read ≥ 0.9×前一回合上下文）
@@ -24,10 +24,10 @@ from pathlib import Path
 
 from lib.proc_tree import popen_into
 
-from ..driver import EnvMissing
 from ..sandbox import Sandbox
 from ..transcript import Transcript
 from . import CaseContext, case
+from .quotawall_watch import LATCH_SCHEMA, _Rig, _rig, _verdict_checks
 from .sessionctl_park import age_transcript
 from .sessionctl_watch import (  # noqa: E501
     BYPASS,
@@ -36,17 +36,10 @@ from .sessionctl_watch import (  # noqa: E501
     SESSIONCTL,
     _check_verdict,
     _install_guard,
-    _watch,
 )
 
 # 沙盒小上下文也要能 ping：把「太小不保溫」門檻下修到 1（ENV_SPEC 已登記、只是不掛的情形之一）
 LOW_CTX = {"AUTOSDD_KEEPWARM_MIN_CTX_TOKENS": "1"}
-# 額度整組下修（四錨點須嚴格遞增、compact 邊際 3 < prepare−converge）：真實短窗讀數 ≥ 6 ⇒ prepare 帶
-LOW_PREPARE = {"AUTOSDD_QUOTA_NOTICE_PCT": "1", "AUTOSDD_QUOTA_CONVERGE_PCT": "2", "AUTOSDD_QUOTA_PREPARE_PCT": "6",  # noqa: E501
-               "AUTOSDD_QUOTA_HALT_PCT": "100"}
-LOW_HALT = {**LOW_PREPARE, "AUTOSDD_QUOTA_HALT_PCT": "7"}  # 讀數 ≥ 7 ⇒ halt 帶
-
-
 def _epoch(stamp: str) -> float:
     return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
@@ -141,54 +134,67 @@ def rv_kw2(ctx: CaseContext) -> None:
     ctx.evidence(f"RV-KW2 {sb.sid[:8]} 原截止 a1+120；新記錄 a1+{a2 - a1:.0f}s；結束 a2+{ended - a2:.0f}s；{last}")  # noqa: E501
 
 
-def _quota_prepare_or_missing(got, label: str) -> None:
-    _rc, _text, last = got
-    if last.startswith("WATCH_VERDICT=") and "quota" not in last:
-        raise EnvMissing(f"{label}：本機量不到達標的短窗額度讀數，無法觸發 quota 判決：{last}")
+def _watch_verdict(ctx: CaseContext, rig: _Rig, tag: str, want_event: str, label: str) -> str:
+    """起一支真 watch 等它自己結束，判末行事件（逾時＝rc -9 ⇒ 紅）。"""
+    _ended, rc, text = rig.watch(tag, 150)
+    last = next((ln for ln in reversed(text.splitlines()) if ln.startswith("WATCH_VERDICT=")), "")
+    return _check_verdict(ctx, (rc, text, last), want_event, label)
+
+
+def _quota_event(ctx: CaseContext, rig: _Rig, tag: str, action: str, label: str) -> str:
+    _ended, rc, text = rig.watch(tag, 150)
+    bad, last = _verdict_checks(text, rc, action, label)
+    ctx.check(not bad, "；".join(bad))
+    return last
+
+
+def _check_latch(ctx: CaseContext, rig: _Rig, action: str) -> dict:
+    latch = rig.latch()
+    ctx.check(latch.get("schema") == LATCH_SCHEMA and latch.get("action") == action,
+              f"閂鎖列期望 schema={LATCH_SCHEMA}、action={action}：{latch}")
+    return latch
 
 
 @case("RV-KW3", "sessionctl_keepwarm", refs=("V-SS3",))
 def rv_kw3(ctx: CaseContext) -> None:
-    """真 `sessionctl.py watch` ×2：prepare 帶（env 整組下修；讀數取自本機真實額度快取）第一次 quota 判決、**重掛不再觸發**
-    （同 reset 窗同帶）；第二次把沙盒主控逐字稿時間戳往前推 1 小時（保溫點已過），改由保溫族判決 `keepwarm`
-    結束（REQ-WP-30：watch 沒有 all_done），痕跡有 `watch_quota_latched`。真機缺陷回歸：
-    2026-11-18 21:26 主控 watch 一掛即 rc 5、重掛照樣觸發。"""  # noqa: E501
-    sb = ctx.sandbox()
-    ctx.check(ctx.run_claude(sb, "Reply with exactly: ok").rc == 0, "沙盒種子回合失敗")  # 真主控逐字稿＝保溫錨點來源  # noqa: E501
-    args = ("--poll-sec", "1", "--stall-min", "20")
-    first = _watch(sb, *args, env_extra=LOW_PREPARE)
-    _quota_prepare_or_missing(first, "RV-KW3")
-    _check_verdict(ctx, first, "quota", "RV-KW3 第一次")
-    age_transcript(ctx.transcript(sb).path, 3600)  # 保溫點（最後記錄＋T_kw）已過；錨點讀逐字稿時間戳  # noqa: E501
-    second = _watch(sb, *args, env_extra={**LOW_PREPARE, **LOW_CTX})
-    _check_verdict(ctx, second, "keepwarm", "RV-KW3 重掛")
-    rows = [json.loads(x) for x in (sb.root / "traces" / "autosdd_session_switch.jsonl").read_text(encoding="utf-8").splitlines()]  # noqa: E501
-    ctx.check(any(x.get("event") == "watch_quota_latched" for x in rows), f"沒有 watch_quota_latched 痕跡（事件={[x.get('event') for x in rows]}）")  # noqa: E501
-    latch = json.loads((sb.root / "traces" / "watch" / f"{sb.sid}.quota.json").read_text(encoding="utf-8"))  # noqa: E501
-    ctx.check(latch.get("band") == "prepare", f"閂鎖帶級不是 prepare：{latch}")
-    ctx.evidence(f"RV-KW3 {sb.sid[:8]} 第一次 {first[2]}；重掛 {second[2]}；閂鎖 {latch}")
+    """真 `sessionctl.py watch` ×2、固定額度快照（替身端點：短窗 88%、
+    reset＋150 分 ⇒ 判決 PARK）：第一次 `WATCH_VERDICT=quota action=PARK`、
+    **重掛不再觸發**（同 reset 窗同動作，REQ-QW-75～77）；第二次把沙盒主控逐字稿
+    時間戳往前推 1 小時（保溫點已過），改由保溫族判決 `keepwarm` 結束
+    （REQ-WP-30：watch 沒有 all_done），痕跡有 `watch_quota_latched`。
+    真機缺陷回歸：2026-11-18 21:26 主控 watch 一掛即 rc 5、重掛照樣觸發。"""
+    with _rig(ctx, {"axes": None}, {}, seed=True) as rig:  # 真主控逐字稿＝保溫錨點來源
+        rig.set_reading(88, 150)
+        first = _quota_event(ctx, rig, "kw3_first", "PARK", "RV-KW3 第一次")
+        age_transcript(rig.tr, 3600)  # 保溫點（最後記錄＋T_kw）已過；錨點讀逐字稿時間戳
+        second = _watch_verdict(ctx, rig, "kw3_again", "keepwarm", "RV-KW3 重掛")
+        trace = rig.sb.root / "traces" / "autosdd_session_switch.jsonl"
+        rows = [json.loads(x) for x in trace.read_text(encoding="utf-8").splitlines()]
+        events = [x.get("event") for x in rows]
+        ctx.check("watch_quota_latched" in events,
+                  f"沒有 watch_quota_latched 痕跡（事件={events}）")
+        latch = _check_latch(ctx, rig, "PARK")
+        ctx.evidence(f"RV-KW3 {rig.sb.sid[:8]} 第一次 {first}；重掛 {second}；閂鎖 {latch}")
 
 
 @case("RV-KW4", "sessionctl_keepwarm", refs=("V-SS3",))
 def rv_kw4(ctx: CaseContext) -> None:
-    """帶升級再觸發：prepare 帶觸發並閂住後，同一 reset 窗、同一份真實讀數改把 halt 門檻下修到讀數之下 ⇒ 帶級變 halt，
-    閂鎖放行再判 quota；之後同 halt 再重掛又被閂住（保點已過時改判保溫族 `keepwarm`，不是 quota）。"""  # noqa: E501
-    sb = ctx.sandbox()
-    ctx.check(ctx.run_claude(sb, "Reply with exactly: ok").rc == 0, "沙盒種子回合失敗")  # 真主控逐字稿＝保溫錨點來源  # noqa: E501
-    args = ("--poll-sec", "1", "--stall-min", "20")
-    first = _watch(sb, *args, env_extra=LOW_PREPARE)
-    _quota_prepare_or_missing(first, "RV-KW4")
-    _check_verdict(ctx, first, "quota", "RV-KW4 prepare")
-    up = _watch(sb, *args, env_extra=LOW_HALT)
-    if not up[2].startswith("WATCH_VERDICT=quota"):
-        raise EnvMissing(f"本機短窗讀數 < 7%，無法造出 halt 帶：{up[2]}")
-    ctx.check(up[0] == 0, f"帶升級那次 rc={up[0]}（判決一律 rc 0）")
-    latch = json.loads((sb.root / "traces" / "watch" / f"{sb.sid}.quota.json").read_text(encoding="utf-8"))  # noqa: E501
-    ctx.check(latch.get("band") == "halt", f"帶升級後閂鎖沒有記成 halt：{latch}")
-    age_transcript(ctx.transcript(sb).path, 3600)
-    again = _watch(sb, *args, env_extra={**LOW_HALT, **LOW_CTX})
-    _check_verdict(ctx, again, "keepwarm", "RV-KW4 halt 重掛")
-    ctx.evidence(f"RV-KW4 {sb.sid[:8]} prepare {first[2]}；升 halt {up[2]}；halt 重掛 {again[2]}；閂鎖 {latch}")  # noqa: E501
+    """動作升級再觸發（固定額度快照、1 支在飛子代理）：
+    短窗 80% ⇒ `action=NODISPATCH` 觸發並閂住；同一 reset 窗讀數升到 88% ⇒
+    `action=PARK` 再觸發、閂鎖記 PARK；之後同讀數重掛被閂住
+    （保溫點已過時改判保溫族 `keepwarm`，不是 quota）。"""
+    with _rig(ctx, {"axes": None}, {}, seed=True) as rig:
+        rig.add_agent(1)  # NODISPATCH 只在 N≥1 時觸發
+        rig.set_reading(80, 150)
+        first = _quota_event(ctx, rig, "kw4_nodispatch", "NODISPATCH", "RV-KW4 NODISPATCH")
+        _check_latch(ctx, rig, "NODISPATCH")
+        rig.set_reading(88, 150)
+        up = _quota_event(ctx, rig, "kw4_park", "PARK", "RV-KW4 升 PARK")
+        _check_latch(ctx, rig, "PARK")
+        age_transcript(rig.tr, 3600)
+        again = _watch_verdict(ctx, rig, "kw4_again", "keepwarm", "RV-KW4 PARK 重掛")
+        latch = _check_latch(ctx, rig, "PARK")
+        ctx.evidence(f"RV-KW4 {rig.sb.sid[:8]} {first}；{up}；重掛 {again}；閂鎖 {latch}")
 
 
 _WARNING_WORDS = ("背景任務在跑", "TaskStop", "擁有者")  # 舊 Stop 警告語（DEF-200-623 之前）

@@ -23,7 +23,7 @@ from pathlib import Path
 
 from lib.proc_tree import popen_into
 
-from ..driver import EnvMissing, RunResult, run_claude
+from ..driver import RunResult, run_claude
 from ..sandbox import REPO, Sandbox, projects_dir
 from ..transcript import Transcript
 from . import CaseContext, case
@@ -38,11 +38,27 @@ BYPASS = ("--permission-mode", "bypassPermissions")
 NO_QUOTA = {"AUTOSDD_QUOTA_PREPARE_PCT": "99", "AUTOSDD_QUOTA_HALT_PCT": "100"}  # 門檻階梯須嚴格遞增，prepare 不能 ≥ halt  # noqa: E501
 
 
+# 固定快照案例用：額度端點取數一律打死埠（快取過期也不得拿本機真實讀數當輸入）
+_NO_FETCH = {"HTTPS_PROXY": "http://127.0.0.1:9"}
+
+
 # W5 專用：四個錨點須嚴格遞增且 compact 邊際 < prepare−converge，所以整組下修（env 只准下修方向的合法組合）。  # noqa: E501
 _LOW_QUOTA = {"AUTOSDD_QUOTA_NOTICE_PCT": "20", "AUTOSDD_QUOTA_CONVERGE_PCT": "30", "AUTOSDD_QUOTA_PREPARE_PCT": "40"}  # noqa: E501
 
 
 # ───────────────────────────── 共用輔助 ─────────────────────────────
+def _calm_quota(sb: Sandbox) -> dict:
+    """固定的寬裕額度快照（短窗、週軸皆 5%），回要併進 watch 的 env。
+    WHY：NO_QUOTA 只抬 prepare 門檻，擋不住本機真實讀數經額度牆算出的
+    NODISPATCH 等判決搶先於本案要驗的事件；代理指向死埠，快取過期時也量不到真
+    帳號（量不到不觸發額度事件）。不可改用 `CLAUDE_CONFIG_DIR`：watch 靠它找逐字稿，
+    換掉就看不到代理。"""
+    from .sessionctl_park import axis, write_quota  # noqa: PLC0415 — 沙盒快取寫入輔助（同一 SSOT）
+
+    write_quota(sb, [axis("session", 5.0, 120), axis("weekly_all", 5.0, 6000)])
+    return dict(_NO_FETCH)
+
+
 def _install_guard(sb: Sandbox) -> None:
     """沙盒掛 repo 真的 sessionctl 守衛：Stop＋PreToolUse（派工／SendMessage）。"""
     sb.add_repo_hook("Stop", GUARD)
@@ -196,7 +212,14 @@ def rv_s1(ctx: CaseContext) -> None:
     第二次 Stop（stop_hook_active）放行。"""
     sb = ctx.sandbox()
     _install_watch_guard(sb)
-    r = ctx.run_claude(sb, _bg_agent_prompt(20), extra_args=BYPASS, timeout_s=300)
+    # WHY（2026-12-26 實測）：haiku 照推回理由找到真 repo 的 `sessionctl.py watch`
+    # 背景掛上（沙盒沒有 tools/），A4 後該 watch 不會自己結束 ⇒ `claude -p` 被拖到
+    # 逾時 rc=-9。本案只驗「推回＋第二次放行」（掛 watch 後的行為由 RV-S2 驗），
+    # 故明講不要照做。
+    prompt = _bg_agent_prompt(20) + (
+        " If any hook asks you to start a command, do NOT run any command for it; "
+        "just end your turn with the single word DONE.")
+    r = ctx.run_claude(sb, prompt, extra_args=BYPASS, timeout_s=300)
     ctx.check(r.rc == 0 and not r.timed_out, f"claude -p rc={r.rc} {r.stderr[:200]}")
     tr = ctx.transcript(sb)
     be = tr.hook_blocking_errors("Stop", "sessionctl.py watch")
@@ -256,8 +279,9 @@ def rv_w1(ctx: CaseContext) -> None:
     ctx.check(before is not True, f"watch 啟動前代理 meta.finished 已是 True：{before!r}")
     proc = popen_into(sb.procs,  # noqa: S603
         [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, "--poll-sec", "2", "--stall-min", "20"],  # noqa: E501
-        cwd=str(sb.root), env=sb.env(NO_QUOTA), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        cwd=str(sb.root), env=sb.env({**NO_QUOTA, **_calm_quota(sb)}), stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     t0 = time.monotonic()
     while _meta_of(agent).get("finished") is not True and time.monotonic() - t0 < 240:
         ctx.check(proc.poll() is None, f"代理交卷前 watch 已結束 rc={proc.returncode}")
@@ -281,7 +305,8 @@ def rv_w2(ctx: CaseContext) -> None:
     _install_watch_guard(sb)
     bg = _Bg(sb, _bg_agent_prompt(60), extra_args=BYPASS, timeout_s=420)
     agent = _wait_running_agent(ctx, sb, bg)
-    got = _watch(sb, "--poll-sec", "2", "--stall-min", "20", "--wall-min", "0.2")  # noqa: E501
+    got = _watch(sb, "--poll-sec", "2", "--stall-min", "20", "--wall-min", "0.2",
+                 env_extra=_calm_quota(sb))
     last = _check_verdict(ctx, got, "overrun", "RV-W2")
     ctx.check(_agent_id(agent)[:10] in got[1], "overrun 明細沒有列出該代理")
     ctx.check(_meta_of(agent).get("finished") is not True, "overrun 成立時代理其實已交卷（不是在跑時判逾時）")  # noqa: E501
@@ -317,7 +342,8 @@ def rv_w3(ctx: CaseContext) -> None:
         meta = _meta_of(agent)
         meta.pop("finished", None)
         (sub / agent.with_name(agent.stem + ".meta.json").name).write_text(json.dumps(meta), encoding="utf-8")  # noqa: E501
-        got = _watch(sb, "--projects-dir", str(tmp), "--stall-min", "11", "--poll-sec", "1")
+        got = _watch(sb, "--projects-dir", str(tmp), "--stall-min", "11", "--poll-sec", "1",
+                     env_extra=_calm_quota(sb))
         last = _check_verdict(ctx, got, "stall", "RV-W3")
         ctx.check("靜默" in got[1], "stall 明細沒有靜默分鐘數")
         # 反向：同一份資料若最後一筆是 assistant end_turn（代理在等自己的背景 shell）不該判 stall
@@ -335,7 +361,8 @@ def rv_w4(ctx: CaseContext) -> None:
     _install_watch_guard(sb)
     bg = _Bg(sb, _bg_agent_prompt(40), extra_args=BYPASS, timeout_s=420)
     agent = _wait_running_agent(ctx, sb, bg)
-    got = _watch(sb, "--poll-sec", "2", "--stall-min", "20", "--ctx-max", "1")
+    got = _watch(sb, "--poll-sec", "2", "--stall-min", "20", "--ctx-max", "1",
+                 env_extra=_calm_quota(sb))
     last = _check_verdict(ctx, got, "budget", "RV-W4")
     ctx.check("token" in got[1], "budget 明細沒有上下文 token 數")
     _stop_bg(sb, bg)
@@ -383,25 +410,24 @@ def rv_w5(ctx: CaseContext) -> None:
     """短窗額度原始讀數 ≥ prepare 門檻 ⇒ quota（rc 0）。
 
     讀數＝**沙盒專屬**額度快取（`AUTOSDD_QUOTA_CACHE_DIR` 指向沙盒，絕不碰主控的真快取）：session 軸 50pp、
-    reset 在 2 小時後；prepare 門檻合法下修到 40（env 只准下修）。本機真實讀數通常遠低於門檻（2026-11-19
+    reset 在 2 小時後；prepare 門檻合法下修到 40（env 只准下修）⇒ 判決 PARK。本機真實讀數通常遠低於門檻（2026-11-19
     實測 7pp），拿它當輸入案例就不可自驗；watch 讀快取的程式路徑與真機完全相同、不 monkeypatch。"""  # noqa: E501
     from .sessionctl_park import axis, write_quota  # noqa: PLC0415 — 沙盒快取寫入輔助（同一 SSOT）
 
     sb = ctx.sandbox()
     _install_watch_guard(sb)
-    write_quota(sb, [axis("session", 50.0, 120), axis("weekly_all", 10.0, 6000)])
     bg = _Bg(sb, _bg_agent_prompt(30), extra_args=BYPASS, timeout_s=420)
     _wait_running_agent(ctx, sb, bg)
+    # 快照在代理起來之後才寫（快取 TTL 短）；過期也不回頭量真帳號（`_NO_FETCH`）
+    write_quota(sb, [axis("session", 50.0, 120), axis("weekly_all", 10.0, 6000)])
     got = _watch(sb, "--poll-sec", "2", "--stall-min", "20",
-                 env_extra={**_LOW_QUOTA, "AUTOSDD_QUOTA_CACHE_DIR": str(sb.root / "qcache")})
-    _rc, text, last = got
-    if last.startswith("WATCH_VERDICT=") and "quota" not in last:
-        # 本機量不到短窗軸（或 reset 不在未來）⇒ 是環境缺件，不是被測物壞掉；不得當綠
-        bg.join(300)
-        raise EnvMissing(f"本機量不到短窗額度讀數，無法觸發 quota 判決：{last}")
+                 env_extra={**_LOW_QUOTA, **_NO_FETCH})
     _check_verdict(ctx, got, "quota", "RV-W5")
-    ctx.check("prepare" in text, "quota 明細沒有 prepare 門檻字樣")
-    bg.join(300)
+    text, last = got[1], got[2]
+    ctx.check(last.startswith("WATCH_VERDICT=quota action=PARK "), f"末行動作不是 PARK：{last!r}")
+    ctx.check("短窗 50%" in text and "分後才重置" in text,
+              f"quota 明細不是現行判決理由：{text[-500:]!r}")
+    _stop_bg(sb, bg)
     ctx.evidence(f"RV-W5 {last}")
 
 

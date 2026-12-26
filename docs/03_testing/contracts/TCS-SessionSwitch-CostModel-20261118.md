@@ -30,7 +30,7 @@
 | REQ-SS-06 | Stop 保溫閘：無 running 背景任務 ∧ 非 REQ-SS-05 各條 ∧ `pings < n*` ⇒ 推回一次；`stop_hook_active` 放行；與封存閘／park 合併一則，次序 封存→park→keepwarm | §4.1、§5 D6 | 2 |
 | REQ-SS-07 | 冷叫醒閘：已交棒 ⇒ 全部背景任務照舊要求 TaskStop；只封存未交棒 ⇒ `sessionctl.py keepwarm` shell 不計入 | §4.1 | 2 |
 | REQ-SS-08 | watch 保溫條件改用 REQ-SS-03 的同一錨點函式 | §4.2 | 1 |
-| REQ-SS-09 | watch quota 閂鎖：鍵 `(sid, reset 分鐘, 帶級)`；同鍵不再觸發；帶升級或 reset 改變再觸發；讀／寫失敗 ⇒ 觸發＋stderr 出聲；處置表 quota 列文字更新 | §4.3 | 1 |
+| REQ-SS-09 | watch quota 閂鎖（現行語意，由 TCS-QuotaWall 的 REQ-QW-75～77 接手）：鍵 `(acct, 判決動作, reset 窗)`，動作序 NODISPATCH＜WAIT_RESET＜PARK＜HALT_WEEKLY；同鍵不再觸發；動作升級、reset 改變、換帳號或在飛子代理變多再觸發；讀／寫失敗 ⇒ 觸發＋stderr 出聲；處置表依動作一列。本檔 AT-SS-20～22、MU-10 的「帶級／帶升級」一律讀作「動作／動作升級」 | §4.3 | 1 |
 | REQ-SS-10 | `sessionctl runlong --out <f> -- argv…`：子行程結束後原子寫 `<f>.done`（rc、結束時刻）；子行程 stdout／stderr 落 `<f>`（UTF-8） | §4.5 | 2 |
 | REQ-SS-11 | `sessionctl waitfor --done <f>.done --max-sec S`（預設 240；S ≤ 255，超過夾到 255 並出聲；WHY 不是 270：見狀態列）：完成 rc 0 印尾端 40 行＋`WAITFOR_VERDICT=done rc=<子行程 rc>`；未完成 `WAITFOR_VERDICT=pending`（同為 rc 0，DEF-200-622）；參數錯 rc 2 | §4.5 | 2 |
 | REQ-SS-12 | PreToolUse 長前景閘：payload 有 `agent_id` ∧ 工具 PowerShell／Bash ∧ 非背景 ∧ `timeout > 270000` ⇒ rc 2＋指路；行內 `# keepwarm-ok: <WHY>` 豁免（`AUTOSDD_UNATTENDED` 下無效）；主控（無 `agent_id`）不判；解析失敗放行 | §4.5 | 2 |
@@ -169,7 +169,7 @@
 | Stop 保溫閘／封存閘／冷叫醒閘豁免 | E2E-SS-06 | 真 hook 行程：以 `.venv` 載具執行 `.claude/hooks/sessionctl_guard.py`，stdin 餵 harness 真實 Stop payload 形態（含 `background_tasks`）＋真實逐字稿截取 | AT-SS-15～18 四情境的 stdout JSON（`decision:block` 與否、reason 字樣） | — |
 | PreToolUse 長前景閘 | E2E-SS-07 | 同上載具，餵真實子代理 PreToolUse payload（從真逐字稿取 `agent_id`、`tool_input.timeout` 形態） | rc 2／0 對應 AT-SS-33～35 | — |
 | 子代理分段等待 | E2E-SS-08 | 真 `claude -p --model haiku` 主控，提示派一支前景子代理（`model: haiku`）用 `runlong` 跑 `python -c "import time;time.sleep(420)"` 並以 `waitfor --max-sec 240` 等待 | 子代理逐字稿：相鄰回合間隔皆 < 300 秒；`waitfor` 回合 `cache_read ≥ 0.9×前回合上下文`；`.done` rc 0 | print 模式背景上限 10 分鐘：本案用前景子代理＋總長 < 9 分；若 harness 擋，**〔OI-20261120-001〕計未結**並改互動真機 V-SS2 |
-| watch quota 閂鎖 | E2E-SS-09 | 真行程兩次 `python tools/sessionctl.py watch --sid X --grace-sec 5 --poll-sec 1`，`AUTOSDD_TRACE_DIR`＝tmp，額度快取放真實格式快照（prepare 帶、reset 未來） | 第一次末行 quota；第二次 all_done 且非 quota；把快照改 halt 後第三次 quota（三次皆 rc 0） | — |
+| watch quota 閂鎖（由 REQ-QW-75～77 接手；真跑案例 RV-KW3／RV-KW4） | E2E-SS-09 | 真行程 `python tools/sessionctl.py watch`，真 `claude -p` 種子逐字稿，額度讀數用固定快照（不取本機真實額度），痕跡與閂鎖檔在沙盒 | 短窗 88%：第一次末行 `quota action=PARK`，重掛不觸發（保溫點已過時以 `keepwarm` 結束）；1 支在飛、80% 先 `action=NODISPATCH`，升 88% 再 `action=PARK`，之後重掛不觸發；閂鎖 schema `autosdd.watch.quota/3`、`action` 欄相符（rc 皆 0） | — |
 | hold | E2E-SS-10 | **依掌舵者裁決不實作（2026-11-18，DES §11 D-1＝③ 不設軟線、D-2＝hold 不實作）** | — | 不適用（無作用對象，不〔OI-20261120-021〕計未結） |
 | 收斂閘 HARD | E2E-SS-11 | 真 hook 行程 PreToolUse Agent，真逐字稿截取 ctx 850,000 | rc 2 | — |
 | 轉送 F4 | E2E-SS-12 | 真 hook 行程 UserPromptSubmit，真逐字稿截取＋已封存交接包；以 `AUTOSDD_SESSION_SWITCH_MODE=notify` 走條件 7 路（不 spawn）驗 F4 前段；spawn 本體沿用 TCS-SessionCtl 既有 E2E | c=400k 放行且 `systemMessage` 含原因；c=600k 達條件 7 | spawn 全路徑沿用既有 V-F1（未結照舊） |

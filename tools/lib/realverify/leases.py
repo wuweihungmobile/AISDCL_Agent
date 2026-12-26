@@ -303,13 +303,14 @@ def revoke_run_kinds(kinds: tuple[str, ...], run_id: str | None = None) -> list[
 
 
 def revoke_items(items: list[tuple[str, str]], run_id: str | None = None) -> list[str]:
-    """只撤本 run 指定的 `(kind, ident)`（單一沙盒清理用，不波及同 run 其他沙盒）。回撤不掉的 ident。"""  # noqa: E501
+    """只撤本 run 指定的 `(kind, ident)`（單一沙盒清理用，不波及同 run 其他沙盒）。
+    回撤不掉的 ident，後附原因（清理註記要看得出是誰、為什麼撤不掉）。"""
     rid = run_id or current_run_id()
     want = {(k, str(i)) for k, i in items}
     rows = [r for r in read_rows(_path(rid)) if (r.get("kind"), str(r.get("ident"))) in want]
     rep = Report()
     _revoke_rows(rid, rows, rep, close=False)
-    return [i.split(" ", 1)[1] for i in rep.unrevoked]
+    return [f"{i.split(' ', 1)[1]}（{rep.info.get(i, '')}）" for i in rep.unrevoked]
 
 
 def replay_report(now: datetime | None = None) -> Report:

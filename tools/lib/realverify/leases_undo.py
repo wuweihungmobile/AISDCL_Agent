@@ -12,6 +12,7 @@ import json
 import os
 import signal
 import subprocess
+import time
 from pathlib import Path
 
 from lib import link_safe_remove, sandbox_scope
@@ -24,6 +25,8 @@ SAFE_NAME_MARKERS = (
     *sandbox_scope.SLUG_FRAGMENTS,
     *(p.replace("_", "-") for p in sandbox_scope.PROD_PREFIXES))
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+#: 砍完行程後等它真的從行程表消失的上限（`taskkill /F` 返回時行程可能仍在結束中）。
+EXIT_WAIT_S = 5.0
 
 
 def name_is_ours(path: Path | str) -> bool:
@@ -86,7 +89,12 @@ def revoke_process(meta: dict) -> tuple[str, str]:
         victims = [p for p, _n, c in procs if p != os.getpid() and any(k in c.lower() for k in keys)]  # noqa: E501
     for victim in victims:
         kill_pid(victim)
-    left = [p for p, _n, c in list_procs() if p in victims]
+    deadline = time.monotonic() + EXIT_WAIT_S
+    while True:
+        left = [(p, n, c[:160]) for p, n, c in list_procs() if p in victims]
+        if not left or time.monotonic() >= deadline:
+            break
+        time.sleep(0.5)
     return ("stuck", f"行程仍在 {left}") if left else ("revoked", f"已砍 {len(victims)} 支")
 
 

@@ -99,6 +99,7 @@ SCAN_MODULES: tuple[str, ...] = (
     "test_quota_env_layers",
     "test_quota_policy",
     "test_quota_rush",
+    "test_realverify_prd_coverage",
     "test_realverify_se_locks",
     "test_realverify_wp_rest_cases",
     "test_root_infra_parity",

@@ -88,9 +88,14 @@ class _Rig:
 
 
 @contextlib.contextmanager
-def _rig(ctx: CaseContext, state: dict, extra_env: dict):
+def _rig(ctx: CaseContext, state: dict, extra_env: dict, *, seed: bool = False):
+    """`seed=True`＝主控逐字稿由真 `claude -p` 產生（保溫錨點要真逐字稿）；額度讀數仍一律取替身。"""
     sb = ctx.sandbox(probe_hooks=False)
-    tr = synth_transcript(sb, ctx_tokens=CTX_TOKENS, age_s=30)
+    if seed:
+        ctx.check(ctx.run_claude(sb, "Reply with exactly: ok").rc == 0, "沙盒種子回合失敗")
+        tr = ctx.transcript(sb).path
+    else:
+        tr = synth_transcript(sb, ctx_tokens=CTX_TOKENS, age_s=30)
     with t5(sb, lambda n, req: (500, {}, None) if state["axes"] is None else (200, dict(ORG_HEADERS), usage_payload(**state["axes"]))) as stub:
         yield _Rig(ctx, stub, state, sb, tr, extra_env)
 
