@@ -1,4 +1,4 @@
-"""主控視窗意外消失的事實蒐集與落盤（PRD §4.5.15；ADR-XPLAT-004；OI-20261226-019）。
+"""主控視窗意外消失的事實蒐集與落盤（PRD §4.5.16；ADR-XPLAT-004；OI-20261226-019）。
 
 立案（2026-12-26 14:56 真事故，sid 85bc85f9）：主控 `claude.exe` 被砍，哨兵其後三次巡邏都因
 「逐字稿仍有更新」判 patrol，白停 45 分鐘——判準只看逐字稿靜止多久，從不看行程在不在。
@@ -69,10 +69,12 @@ def record_start(sid: str, now: float | None = None) -> bool:
                   {"sid": sid, "started_at": time.time() if now is None else now})
 
 
-def record_end(sid: str, reason: str, now: float | None = None) -> bool:
+def record_end(sid: str, reason: str, now: float | None = None,
+               idle: float | None = None) -> bool:
     path = state_dir(write=True) / f"{sid}.marker.json"
     data = _read(path)
-    data.update(sid=sid, reason=str(reason), at=time.time() if now is None else now)
+    data.update(sid=sid, reason=str(reason), at=time.time() if now is None else now,
+                idle_s=user_idle_seconds() if idle is None else idle)
     return _write(path, data)
 
 
@@ -131,6 +133,21 @@ def boot_time() -> float | None:
         return None
 
 
+def user_idle_seconds() -> float | None:
+    """使用者最後一次動鍵盤滑鼠距今幾秒；只在 Windows 量得到，量不到回 None。"""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes  # noqa: PLC0415
+
+        info = (ctypes.c_uint * 2)(8, 0)  # LASTINPUTINFO：cbSize、dwTime
+        if not ctypes.windll.user32.GetLastInputInfo(info):
+            return None
+        return ((ctypes.windll.kernel32.GetTickCount() - info[1]) & 0xFFFFFFFF) / 1000.0
+    except (OSError, AttributeError):
+        return None
+
+
 def _norm(path) -> str:
     return os.path.normcase(os.path.abspath(str(path))) if path else ""
 
@@ -156,7 +173,8 @@ def other_windows(sid: str, rows: list[dict], roots, project: Path | None,
     out, wanted = [], [_norm(r) for r in roots if r]
     for row in rows:
         other, pid = str(row.get("sessionId") or ""), row.get("pid")
-        if not other or other == sid or row.get("entrypoint") != "cli" or not isinstance(pid, int):
+        shown = row.get("entrypoint") == "cli" or row.get("kind") == "interactive"  # 編輯器視窗也算
+        if not other or other == sid or not shown or not isinstance(pid, int):
             continue
         born = created_of(pid)  # 取不到建立時刻而 pid 活著：保守算活（不開第二個窗）
         if not (procstop._stamp_matches(row, born, None)  # noqa: SLF001 — 判活單一家

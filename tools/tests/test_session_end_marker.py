@@ -1,4 +1,4 @@
-"""`.claude/hooks/session_end_marker.py` 的行為鎖（PRD §4.5.15；OI-20261226-019）：真的起子行程。"""
+"""`.claude/hooks/session_end_marker.py` 的行為鎖（PRD §4.5.16；OI-20261226-019）：真的起子行程。"""
 import json
 import os
 import subprocess
@@ -39,6 +39,7 @@ class SessionEndMarkerHookTest(unittest.TestCase):
         self.run_hook({"session_id": SID, "hook_event_name": "SessionEnd",
                        "reason": "prompt_input_exit"})
         self.assertEqual(self.marker()["reason"], "prompt_input_exit")
+        self.assertEqual(self.marker()["idle_s"] is None, sys.platform != "win32")
         self.assertGreaterEqual(self.marker()["at"], self.marker()["started_at"])
 
     def test_next_start_clears_previous_end(self):

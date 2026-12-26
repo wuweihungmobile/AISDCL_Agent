@@ -229,8 +229,8 @@ def kill_tree(proc: subprocess.Popen) -> None:
     POSIX 砍行程群組（`driver.run_claude` 以 `start_new_session` 開，群組＝它的樹）。"""
     if os.name == "nt":
         if (handle := _open_handle(proc)) is not None:
-            from lib.sessionctl.winproc import WinApi  # noqa: PLC0415
-            kill_pid_tree(proc.pid, born=WinApi().created(handle))
+            api = _winproc_api()
+            kill_pid_tree(proc.pid, born=api.created(handle), api=api)
     else:
         try:
             if os.getpgid(proc.pid) == proc.pid:  # 只在它是群組領頭時砍群組（否則會砍到呼叫者）
@@ -247,6 +247,14 @@ def kill_tree(proc: subprocess.Popen) -> None:
 _EXIT_WAIT_S = 5.0
 
 
+def _winproc_api():
+    try:
+        from lib.sessionctl.winproc import WinApi  # noqa: PLC0415
+    except ImportError:  # hook 與部分 CLI 只放 `tools/lib`（扁平匯入）
+        from sessionctl.winproc import WinApi  # noqa: PLC0415
+    return WinApi()
+
+
 def kill_pid_tree(pid: int, born: int | None = None, *, api=None,
                   self_pid: int | None = None) -> tuple[list[int], list[str]]:
     """驗身分的連樹砍（全 repo 唯一；取代系統指令的連樹旗標——它只看父行程編號、不驗建立時刻，
@@ -261,8 +269,7 @@ def kill_pid_tree(pid: int, born: int | None = None, *, api=None,
     if api is None:
         if sys.platform != "win32":
             return _kill_posix(pid)
-        from lib.sessionctl.winproc import WinApi  # noqa: PLC0415
-        api = WinApi()
+        api = _winproc_api()
     held: dict[int, tuple[object, int]] = {}
     killed: list[int] = []
     notes: list[str] = []

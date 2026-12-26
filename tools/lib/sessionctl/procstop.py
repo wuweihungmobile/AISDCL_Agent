@@ -425,7 +425,10 @@ def _kill(proc: dict, procs: list[dict], run, windows: bool, tree_kill=None,
                 born - epoch_to_filetime(proc["created"])) >= 2 * CIM_TOLERANCE_100NS:
             return 1
         if tree_kill is None:
-            from lib.proc_tree import kill_pid_tree as tree_kill  # noqa: PLC0415
+            try:
+                from lib.proc_tree import kill_pid_tree as tree_kill  # noqa: PLC0415
+            except ImportError:  # 只有 `tools/lib` 在路徑上（扁平匯入）
+                from proc_tree import kill_pid_tree as tree_kill  # noqa: PLC0415
         return 0 if proc["pid"] in tree_kill(proc["pid"], born)[0] else 1
     rcs = [int(run(["kill", "-KILL", str(pid)]).returncode)
            for pid in _descendants(procs, proc["pid"])]

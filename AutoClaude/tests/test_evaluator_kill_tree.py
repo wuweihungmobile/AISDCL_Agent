@@ -250,6 +250,12 @@ def test_windows_tree_kill_refuses_a_recycled_root_and_its_own_lineage():
     assert recycled.dead == [] and me.dead == []
 
 
+def test_a_recycled_parent_number_is_not_mistaken_for_an_ancestor():
+    """自己的父行程早已結束、編號被自己起的子行程回收：那是要收的對象，不是要保護的祖先。"""
+    api = _TableApi({os.getpid(): (500, 60), 500: (os.getpid(), 70)})
+    assert platform_caps._kill_windows_tree(api, 500, born=70) == [500]
+
+
 def test_kill_process_tree_skips_non_int_pid():
     """測試常以 MagicMock 充當 proc，其 .pid 非 int——不得真的去殺東西。"""
     with patch("autoclaude.utils.platform_caps.subprocess.run") as run:

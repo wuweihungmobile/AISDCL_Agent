@@ -2034,11 +2034,11 @@ distinct = ['arm_reset', 'disarm', 'escalate', 'patrol', 'probe']   count = 5
 
 **R-4.5.16-1（看得出來）** 哨兵每次巡邏除了看逐字稿，還要確認「曾經活著的主控行程現在在不在」（登記檔的 sessionId 與行程建立時刻全等）。曾經活著的證據只認自己記下的（巡邏與 SessionStart 各記一次）或登記檔殘留的互動死列；登記目錄讀不到＝量不到＝不動。行程已不在時，哨兵痕跡要如實寫「主控行程已不在」，不得寫「session 還活著」。偵測時限＝一個巡邏間隔。
 
-**R-4.5.16-2（人關的不打擾）** `SessionEnd` 的原因是 `prompt_input_exit`／`logout`／`clear`／`resume` ⇒ 一律不接回；其他原因（例如關窗的 `other`）要有「之後重開過機」才算意外；沒有結束紀錄才算被砍、當掉或停電，且前提是該代 session 有 `SessionStart` 紀錄（沒有＝分不出來，不接回、只留痕）。
+**R-4.5.16-2（人關的不打擾）** `SessionEnd` 的原因是 `prompt_input_exit`／`logout`／`clear`／`resume` ⇒ 一律不接回；其他原因（例如關窗的 `other`；2026-12-26 真機：按 X 會觸發、0.6 秒內收尾）預設算人關的，但收尾當下使用者已 120 秒以上沒動鍵盤滑鼠、或之後重開過機 ⇒ 算意外；沒有結束紀錄才算被砍、當掉或停電，且前提是該代 session 有 `SessionStart` 紀錄（沒有＝分不出來，不接回、只留痕）。
 
-**R-4.5.16-3（不雙駕駛）** 已封存、已 spawn、已 ack、park 標記有效 ⇒ 不接回。同專案另有活著的互動視窗 ⇒ 不開窗，只留痕並讓那個視窗看得到。同一 sid 有任何活著的行程 ⇒ 不動。
+**R-4.5.16-3（不雙駕駛）** 已封存、已 spawn、已 ack、park 標記有效 ⇒ 不接回。同專案另有活著的互動視窗（含編輯器內的）⇒ 不開窗，只留痕並讓那個視窗看得到。同一 sid 有任何活著的行程 ⇒ 不動。
 
-**R-4.5.16-4（接回走 RESUME）** 有事沒做完（背景代理未收尾、背景 shell 未結束、最後一回合沒講完、或有可自主做的積壓）且對話已靜止至少 120 秒、額度判決為 CONTINUE 時，以 `claude -r <sid>` 接回，提示寫明何時中斷、不是人關的、哪些代理跟著斷了、先核對再接著做、不得 SendMessage 續舊代理；開不起來才退 FRESH（機械層交接包）。`notify`／`off`、`AUTOSDD_RESUME_OFF` ⇒ 只留痕與告警；非 Windows 或量不到行程建立時刻 ⇒ 量不到判活，只留痕、不開窗。
+**R-4.5.16-4（接回走 RESUME）** 有事沒做完（背景代理未收尾、背景 shell 未結束、最後一回合沒講完、或有可自主做的積壓）且對話已靜止至少 120 秒、額度判決為 CONTINUE 或 NODISPATCH（只限制派代理）時，以 `claude -r <sid>` 接回，提示寫明何時中斷、不是人關的、哪些代理跟著斷了、先核對再接著做、不得 SendMessage 續舊代理；確定沒起來才退 FRESH（機械層交接包）；行程已起、只是還沒看到它開始工作 ⇒ 算已接回並告警一次，不得再開第二個。`notify`／`off`、`AUTOSDD_RESUME_OFF` ⇒ 只留痕與告警；非 Windows 或量不到行程建立時刻 ⇒ 量不到判活，只留痕、不開窗。
 
 **R-4.5.16-5（痕跡與告警）** 每個不接回的分支都要留痕（事件名＋原因代號）。同一次死亡只成功接回一次；開窗失敗最多三次，之後告警一次停手；同一 sid 24 小時內最多接回三次。`sessionctl status` 對行程已死但代理未收尾的 sid 印一行。
 
@@ -3151,7 +3151,7 @@ v2.1 自 v2.1.17 起**凍結**。修憲只由下列三種觸發之一開啟：
 | 2026-12-26 | 守護搶寫不判紅、沒有程式可修的舊紅自動結案、根治判定認得搬家（對應修訂表 v2.1.59 列；掌舵者原話同該列；OI-20261226-003、OI-20261226-005、OI-20261226-006） | 〔OI〕 | 依據＝PRD §4.5.14 v2.1.59 增註、APD §21.12、TCS-Autopilot §9.13。實作座標＝`tools/lib/ciwait/{tick,verdicts,decide,neverstarted,proof,rooted}.py`、`tools/tests/test_block_destructive_git_r83.py`。轉 ✅ 條件＝獨立 QA 複驗 PASS、上 main 後第一輪 CI 跑綠，且看板 `needs_verdict=0`。**再開症狀**＝`ci-red-guard` 的紅 log 出現「看板沒寫進去」；或 `CI_BOARD` 的 `needs_verdict` 在歷史判定做完後又長出被取代、取消類的群。 |
 | 2026-12-26 | 卡死的排隊不擋守護重跑（對應修訂表 v2.1.60 列；掌舵者原話同該列；OI-20261226-007） | 〔OI〕 | 依據＝PRD §4.5.14 v2.1.60 增註、APD §21.12、TCS-Autopilot AC-CI-44d。實作座標＝`tools/lib/ciwait/{model,decide,actuate,tick,gate,exits}.py`。轉 ✅ 條件＝獨立 QA PASS、上 main 後看板沒有到點超過 24 小時仍 `yield` 的項。**再開症狀**＝看板同一 workflow 的等重跑項全是 `yield`、而 GitHub 上那支 workflow 只有一支停在 queued。 |
 | 2026-12-26 | 派工閘只算活滿兩分鐘的背景行程、Linux 容器暫存路徑比照 macOS（對應修訂表 v2.1.61 列；掌舵者原話同該列；OI-20261226-014、OI-20261226-015） | 〔OI〕 | 依據＝PRD §4.2.3、§4.5.14 的 v2.1.61 增註、TCS-QuotaWall REQ-QW-72、TCS-Autopilot AC-CI-06d。實作座標＝`tools/lib/sessionctl/{quotawall_plan,quotawall_calc}.py`、`tools/lib/autopilot/linuxleg.py`。轉 ✅ 條件＝獨立 QA PASS、上 main，且 RV-AP-CI06 真跑 PASS。**再開症狀**＝同一則訊息的兩支派工一支擋一支放、而兩次之間沒有新的子代理；或 macOS CI 出現路徑長度紅、而合入紀錄寫 `linux=ok`。 |
-| 2026-12-26 | 主控視窗意外消失的接回（掌舵者原文：「剛剛無預警中斷Seseeion, 請查明原因並解決!」「有背景Subagent執行, 沒有主Agent去掌控Subagent! 這是嚴重問題」；對應修訂表 v2.1.62 列；OI-20261226-019） | 〔OI〕 | 依據＝PRD §4.5.16 R-4.5.16-1～5、ADR-XPLAT-004 §2.26、TCS-SessionCtl §4。實作座標＝`tools/lib/sessionctl/{lost_window,lost_window_facts}.py`、`.claude/hooks/session_end_marker.py`、真機案例 `tools/lib/realverify/cases/lost_window.py`。轉 ✅ 條件＝RV-LOST1～3 真跑通過，且真機確認按 X 關窗時 `SessionEnd` 有被呼叫 |
+| 2026-12-26 | 主控視窗意外消失的接回（掌舵者原文：「剛剛無預警中斷Seseeion, 請查明原因並解決!」「有背景Subagent執行, 沒有主Agent去掌控Subagent! 這是嚴重問題」；對應修訂表 v2.1.62 列；OI-20261226-019） | 〔OI〕 | 依據＝PRD §4.5.16 R-4.5.16-1～5、ADR-XPLAT-004 §2.26、TCS-SessionCtl §4。實作座標＝`tools/lib/sessionctl/{lost_window,lost_window_facts}.py`、`.claude/hooks/session_end_marker.py`、真機案例 `tools/lib/realverify/cases/lost_window.py`。轉 ✅ 條件＝RV-LOST1～3 真跑通過（按 X 關窗會呼叫 `SessionEnd` 已於 2026-12-26 真機確認） |
 
 守衛面相關者另受 `docs/06_quality/FiveQuestion_Audit_Protocol/README.md`〈窗口規則與收斂判定〉S1～S6 約束（只引用、不複寫）；動到守衛面前先附暴露證據（根 CLAUDE.md〈守衛面准入〉）。
 

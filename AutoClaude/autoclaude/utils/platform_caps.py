@@ -138,11 +138,23 @@ def _kill_windows_tree(api, pid: int, born: int | None = None) -> list[int]:
     # 不用系統指令的連樹旗標：它只看父行程編號、不驗建立時刻，編號回收時會砍到使用者無關的視窗
     # （根層 tools/lib/proc_tree.kill_pid_tree 是同一套判準；本套件不得 import 根層 tools）。
     # 判準：根的建立時刻要全等（`born` 有給時）、子行程不早於直接父、讀不到＝不砍、不砍自己與祖先。
+    def born_of(target):
+        handle = api.open(target) if target else None
+        created = api.created(handle) if handle is not None else None
+        if handle is not None:
+            api.close(handle)
+        return created
+
     parent_of = dict(api.snapshot())
     shield, cur = set(), os.getpid()
+    cur_born = born_of(cur)
     while cur and cur not in shield:
         shield.add(cur)
         cur = parent_of.get(cur)
+        up_born = born_of(cur)
+        if up_born is not None and cur_born is not None and up_born > cur_born:
+            break  # 「父」比子晚生＝編號被回收，不是真祖先
+        cur_born = up_born or cur_born
     held: dict[int, tuple[object, int]] = {}
     killed: list[int] = []
 

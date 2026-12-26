@@ -13,7 +13,7 @@ attempt
   有 ⇒ 補寫成功列、標記 `fired`、**不再 spawn**（防雙駕駛）；無 ⇒ 標記改 `failed`（attempts 追加
   `intent_expired`）、出聲、再接手一次。
 哨兵行程是排程器跑的真環境行程；另掛 `lost_window.on_patrol`
-（主控行程意外消失的接回，PRD §4.5.15）。
+（主控行程意外消失的接回，PRD §4.5.16）。
 本檔是 `sandbox_scope.SITES` 的 tick 站點（先過 L1，沙盒租約過期
 ＝標記 `refused`）。任何例外一律吞掉並留痕跡——接手分支不得讓哨兵巡邏自己死掉。
 """
@@ -168,7 +168,7 @@ def on_patrol(sid: str, log: Path, *, env=None, S: dict | None = None, clock=Non
     `flag_from_tick`：env 裡的無人旗是 planner 的 tick 自己補的（進來時沒有）⇒ 只放行開窗。"""
     env, S = os.environ if env is None else env, dict(S or {})
     clock = clock or (lambda: datetime.now().astimezone())
-    # 主控行程意外消失（PRD §4.5.15）：獨立於 park 標記、自帶例外護欄，先跑再看 park 接手
+    # 主控行程意外消失（PRD §4.5.16）：獨立於 park 標記、自帶例外護欄，先跑再看 park 接手
     lost_window.on_patrol(sid, log, env=env, S=S, clock=clock, claude=claude,
                           flag_from_tick=flag_from_tick)
     try:

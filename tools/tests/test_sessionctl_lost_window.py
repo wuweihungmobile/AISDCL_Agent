@@ -1,4 +1,4 @@
-"""主控視窗意外消失的接回（PRD §4.5.15；OI-20261226-019）：登記目錄、逐字稿、狀態全用暫存夾具。"""
+"""主控視窗意外消失的接回（PRD §4.5.16；OI-20261226-019）：登記目錄、逐字稿、狀態全用暫存夾具。"""
 import json
 import os
 import sys
@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _TOOLS = Path(__file__).resolve().parents[1]
@@ -54,12 +55,14 @@ class _Base(unittest.TestCase):
             "quota": lambda: "CONTINUE", "backlog": lambda: [],
             "transcript": lambda _s: self.transcript,
             "ensure": lambda sid, tp, **kw: self.tmp / "pkg.md",
-            "resume": self._resume, "spawn": self._spawn}
+            "resume": self._resume, "spawn": self._spawn,
+            "runner": lambda argv, **kw: (0, "", None)}
         self.resume_rc = self.spawn_rc = 0
         self.write_transcript()
 
     def _resume(self, sid, pkg, **kw):
         self.calls.append(("resume", sid, kw["prompt"]))
+        kw["runner"](["claude", "-r", sid])
         return self.resume_rc
 
     def _spawn(self, pkg, **kw):
@@ -87,25 +90,25 @@ class _Base(unittest.TestCase):
             "message": {"content": [{"type": "tool_use", "name": "PowerShell"}]}}) + "\n",
             encoding="utf-8")
 
-    def row(self, pid, sid, stamp, entrypoint="cli", cwd=None, live=True):
+    def row(self, pid, sid, stamp, entrypoint="cli", cwd=None, live=True, kind=None):
         (self.reg / f"{pid}.json").write_text(json.dumps({
             "pid": pid, "sessionId": sid, "procStart": str(stamp), "entrypoint": entrypoint,
-            "cwd": str(cwd or self.repo)}), encoding="utf-8")
+            "kind": kind, "cwd": str(cwd or self.repo)}), encoding="utf-8")
         if live:
             self.live_stamps[pid] = stamp
 
-    def seen_then_died(self, *, started=True, end=None):
+    def seen_then_died(self, *, started=True, end=None, idle=1.0):
         """上一次巡邏看過它活著；之後行程不在。"""
         if started:
             facts.record_start(SID, BORN.timestamp())
         facts.observe(SID, [{"pid": 8244, "procStart": str(STAMP), "entrypoint": "cli"}],
                       (NOW - timedelta(minutes=10)).timestamp())
         if end:
-            facts.record_end(SID, end, (NOW - timedelta(minutes=9)).timestamp())
+            facts.record_end(SID, end, (NOW - timedelta(minutes=9)).timestamp(), idle=idle)
 
-    def patrol(self, **env):
+    def patrol(self, tick=False, **env):
         return lost_window.on_patrol(SID, self.log, env=dict(os.environ, **env), S=self.S,
-                                     clock=lambda: NOW)
+                                     clock=lambda: NOW, flag_from_tick=tick)
 
     def traces(self):
         path = self.tmp / "trace" / "autosdd_session_switch.jsonl"
@@ -238,11 +241,44 @@ class NobodyElseAndUnfinishedTest(_Base):
         self.write_transcript()
         self.S["quota"] = lambda: "WAIT_RESET"
         self.assertEqual(self.patrol(), "skipped:quota")
-        self.S["quota"] = lambda: "CONTINUE"
+        self.S["quota"] = lambda: "NODISPATCH"  # 只限制派代理，主控自己能繼續做
         self.assertEqual(self.patrol(), "resumed")
+
+    def test_a_window_that_closed_while_nobody_was_there_is_not_a_human_close(self):
+        """終端機半夜自己掛掉，claude 一樣會收尾並回報 `other`；沒人在電腦前就不是人關的。"""
+        self.seen_then_died(end="other", idle=lost_window.HUMAN_AWAY_SECONDS)
+        self.assertEqual(self.patrol(), "resumed")
+
+    def test_an_editor_window_on_the_same_project_also_blocks_a_second_window(self):
+        self.seen_then_died()
+        self.row(77, OTHER, STAMP + 5, entrypoint="claude-vscode", kind="interactive")
+        self.assertEqual(self.patrol(), "skipped:other_window")
+        self.assertEqual(self.calls, [])
+
+    def test_backlog_counts_inside_the_sentinel_tick_and_is_never_charged(self):
+        """哨兵自己補的無人旗標不得讓積壓判定失效；沒接回的巡邏也不得吃掉推進次數（上限 3）。"""
+        self.seen_then_died()
+        self.write_transcript(self.assistant("end_turn"))
+        ruling = SimpleNamespace(action="CONTINUE", degraded=False, reserve_until="")
+        self.S.update(backlog=lambda: [{"id": "OI-1"}], idle_ruling=lambda *_a: ruling,
+                      quota=lambda: "WAIT_RESET")
+        seen = [self.patrol(tick=True, AUTOSDD_UNATTENDED="1") for _ in range(5)]
+        self.assertEqual(seen, ["skipped:quota"] * 5)
+        self.S["quota"] = lambda: "CONTINUE"
+        self.assertEqual(self.patrol(tick=True, AUTOSDD_UNATTENDED="1"), "resumed")
 
 
 class ActionTest(_Base):
+    def test_a_window_that_opened_but_stays_silent_is_never_opened_twice(self):
+        """視窗起來了、只是限時內逐字稿沒長大：再開 FRESH 就是兩個主控做同一份工作；只告警一次。"""
+        self.seen_then_died()
+        self.resume_rc = 1
+        self.S.update(runner=lambda argv, **kw: (0, "", 4242), pid_alive=lambda pid: pid == 4242)
+        with mock.patch.object(park_announce, "announce") as said:
+            self.assertEqual([self.patrol(), self.patrol()], ["resumed", "skipped:already_resumed"])
+        self.assertEqual([c[0] for c in self.calls], ["resume"])
+        said.assert_called_once()
+
     def test_notify_mode_and_resume_off_only_announce_once(self):
         self.seen_then_died()
         for env in ({"AUTOSDD_SESSION_SWITCH_MODE": "notify"}, {"AUTOSDD_RESUME_OFF": "1"}):

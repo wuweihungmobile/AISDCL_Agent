@@ -38,7 +38,7 @@ _UNMEASURED = "量不到"
 
 
 def lost_text(env: Mapping | None = None) -> str:
-    """行程已死但背景代理沒收尾的 session（PRD §4.5.15）；沒有就是空字串。"""
+    """行程已死但背景代理沒收尾的 session（PRD §4.5.16）；沒有就是空字串。"""
     return "".join(f"{line}\n" for line in lost_window.status_lines(env))
 
 

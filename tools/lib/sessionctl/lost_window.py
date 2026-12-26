@@ -1,4 +1,4 @@
-"""主控視窗意外消失 ⇒ 哨兵看得出來並自動接回（PRD §4.5.15；ADR-XPLAT-004；OI-20261226-019）。
+"""主控視窗意外消失 ⇒ 哨兵看得出來並自動接回（PRD §4.5.16；ADR-XPLAT-004；OI-20261226-019）。
 
 判定是純函式 `decide()`（逐條證據、第一個不成立的條件就回原因代號；看不懂就不接手）：
 曾經活著 → 現在不在 → 不是人關的 → 沒有別人接手 → 有事沒做完 → 沒有別的活視窗 → 對話已靜止
@@ -20,6 +20,9 @@ from pathlib import Path
 from . import lost_window_facts as facts
 
 QUIET_SECONDS = 120.0
+HUMAN_AWAY_SECONDS = 120.0  # 收尾當下超過這麼久沒人動鍵盤滑鼠 ⇒ 不是人關的
+#: NODISPATCH 只限制派代理、主控自己能繼續做；它可能持續好幾天，等它的話哨兵會先因閒置解除。
+RESUMABLE = ("CONTINUE", "NODISPATCH")
 MAX_FAILURES = 3  # 同一次死亡開窗失敗幾次後告警停手
 MAX_RESUMES_PER_DAY = 3  # 接回來又立刻死掉的迴圈上限
 RESUME_OFF_ENV = "AUTOSDD_RESUME_OFF"
@@ -52,6 +55,9 @@ def end_verdict(marker: dict, start: float, boot: float | None) -> str:
         reason = str(marker.get("reason"))
         if reason in facts.END_HUMAN:
             return f"closed_by_human:{reason}"
+        away = marker.get("idle_s")
+        if isinstance(away, (int, float)) and away >= HUMAN_AWAY_SECONDS:
+            return ""  # 沒人在電腦前（終端機掛掉、半夜自動重開機）
         return "" if boot is not None and boot > ended else f"closed_by_human:{reason}"
     begun = marker.get("started_at")
     if not (isinstance(begun, (int, float)) and begun >= start - facts._START_SKEW_SECONDS):  # noqa: SLF001
@@ -85,7 +91,7 @@ def decide(f: Facts) -> tuple[str, str, list]:
     quiet = f.quiet()
     if quiet is None or quiet < QUIET_SECONDS:
         return "skip", "not_quiet", pending
-    if f.ruling() != "CONTINUE":
+    if f.ruling() not in RESUMABLE:
         return "skip", "quota", pending
     return "resume", "lost", pending
 
@@ -109,18 +115,27 @@ def _handled(sid: str, transcript: Path, env, now: datetime) -> str:
     return "parked"
 
 
+def _has_backlog(sid: str, transcript: Path, env, now: datetime, S: dict) -> bool:
+    """有沒有可自主做的積壓。只用純判準 `judge`：`wake_verdict` 會記帳，跳過幾次就把次數吃光。"""
+    from . import idlework  # noqa: PLC0415
+
+    items = (S.get("backlog") or (lambda: idlework.fetch_backlog(env, sid=sid)))()
+    if not items:
+        return False
+    ruling = idlework._ruling(sid, transcript, None, S.get("idle_ruling"), "Stop")  # noqa: SLF001
+    return idlework.judge(sid, transcript, items, ruling, env, now=now).kind == "work"
+
+
 def _pending(sid: str, transcript: Path, env, now: datetime, S: dict) -> list[str]:
-    from . import idlework, oldwin  # noqa: PLC0415
+    from . import oldwin  # noqa: PLC0415
 
     stamp = now.timestamp()
     out = [f"agent:{a['id']}" for a in facts.open_agents(sid, transcript, env, stamp)]
     out += [f"shell:{tid}" for tid in oldwin.bg_shells(transcript)[0]]
     if why := facts.midturn(transcript):
         out.append(f"midturn:{why}")
-    if not out:
-        verdict = idlework.wake_verdict(sid, transcript, env, now, backlog_fn=S.get("backlog"),
-                                        ruling_fn=S.get("idle_ruling"))
-        out += ["backlog"] if verdict.kind == "work" else []
+    if not out and _has_backlog(sid, transcript, env, now, S):
+        out.append("backlog")
     return out
 
 
@@ -233,19 +248,34 @@ def _fill_main_layer(pkg: Path, prompt: str) -> None:
 
 def _open_window(sid: str, transcript: Path, pkg: Path, prompt: str, env, S: dict,
                  claude, flag_from_tick: bool) -> tuple[str, int]:
-    """RESUME 開窗；開不起來才 FRESH。回 `(走的路, rc)`。"""
+    """RESUME 開窗；確定沒起來才 FRESH。回 `(走的路, rc)`；行程起來了、只是沒等到逐字稿長大（大的
+    session 載入慢、確認框）＝`<路>_unconfirmed`、rc 0——那時再開一個就是兩個主控做同一份工作。"""
+    import proc_identity  # noqa: PLC0415
+
     from . import handoff, park_cli  # noqa: PLC0415
 
-    kw = {"env": env, "claude": claude, "flag_from_tick": flag_from_tick,
+    base, pids = S.get("runner") or handoff.build.default_runner, []
+
+    def runner(argv, **opts):
+        got = base(argv, **opts)
+        pids.extend([got[2]] if got[0] == 0 and got[2] is not None else [])
+        return got
+
+    def settle(route: str, rc: int) -> tuple[str, int]:
+        up = rc != 0 and any(map(S.get("pid_alive") or proc_identity.pid_alive, pids))
+        return (f"{route}_unconfirmed", 0) if up else (route, rc)
+
+    kw = {"env": env, "claude": claude, "flag_from_tick": flag_from_tick, "runner": runner,
           "platform_name": S.get("platform")}
-    rc = (S.get("resume") or park_cli.spawn_resume)(sid, pkg, prompt=prompt, **kw)
+    route, rc = settle("resume", (S.get("resume") or park_cli.spawn_resume)(
+        sid, pkg, prompt=prompt, **kw))
     if rc == 0:
-        return "resume", 0
+        return route, 0
     try:
         _fill_main_layer(pkg, prompt)
     except OSError:
         return "resume", rc
-    return "fresh", (S.get("spawn") or handoff.spawn)(pkg, origin="lost_window", **kw)
+    return settle("fresh", (S.get("spawn") or handoff.spawn)(pkg, origin="lost_window", **kw))
 
 
 def _act_skip(sid: str, log, state: dict, f: Facts, reason: str, pending: list, env,
@@ -268,9 +298,11 @@ def _act_skip(sid: str, log, state: dict, f: Facts, reason: str, pending: list, 
 
 def _run(sid: str, log, transcript: Path, env, S: dict, now: datetime, claude,
          flag_from_tick: bool) -> str:
-    from . import handoff, switch  # noqa: PLC0415
+    from . import handoff, park, switch  # noqa: PLC0415
 
-    f = gather(sid, transcript, env, now, S)
+    # 哨兵自己補的無人旗標不是「無人窗口」：帶著它問積壓會永遠答沒有
+    view = {k: v for k, v in env.items() if not (flag_from_tick and k == park.UNATTENDED_ENV)}
+    f = gather(sid, transcript, view, now, S)
     if f.live:
         facts.observe(sid, f.live, now.timestamp())
     act, reason, pending = decide(f)
@@ -305,6 +337,9 @@ def _run(sid: str, log, transcript: Path, env, S: dict, now: datetime, claude,
         state["resumes"].append(now.timestamp())
         facts.write_state(state)
         _trace(log, EV_RESUMED, sid, route=route, pending=pending, pid_lost=f.incarnation["pid"])
+        if route.endswith("_unconfirmed"):
+            _announce(sid, pkg, env, S, "主控視窗已接回，請看一眼",
+                      f"session {sid[:8]} 的視窗已開，但還沒看到它開始工作（可能在載入或等確認）。")
         return "resumed"
     death["fails"] = death.get("fails", 0) + 1
     facts.write_state(state)
