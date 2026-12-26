@@ -1,7 +1,7 @@
 """同機 A/B 效能回歸閘（ADR-SD08-003 §2.8 / OI-20261224-011）。
 
-端到端案例用一個極小的假 repo 跑真 CLI：工作負載是 sleep（忙碌機器上比值仍穩定），
-「退化」＝把產品碼的 sleep 放大。
+端到端案例用一個極小的假 repo 跑真 CLI：工作負載只撥快虛擬時鐘，比值與機器忙不忙無關，
+「退化」＝把每次撥快的量放大。
 """
 from __future__ import annotations
 
@@ -44,7 +44,11 @@ def _commit(repo: Path, message: str, files: dict[str, str]) -> str:
 
 
 def _product(seconds: float) -> str:
-    return f"import time\n\n\ndef work():\n    time.sleep({seconds})\n"
+    """不真的睡（OI-20261226-022）：Mac 夜間忙碌時同一份碼量出 1.34 倍，測到的是機器。"""
+    return (
+        "import time\n\n_now = [0]\ntime.perf_counter_ns = lambda: _now[0]\n\n\n"
+        f"def work():\n    _now[0] += {round(seconds * 1e9)}\n"
+    )
 
 
 @pytest.fixture
@@ -87,7 +91,8 @@ def test_same_code_passes(repo: Path, tmp_path: Path) -> None:
     result = _run_gate(repo, tmp_path, "--base", base)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert {r["status"] for r in _report(tmp_path)["rows"]} <= {"pass", "warn"}
+    rows = _report(tmp_path)["rows"]
+    assert {(r["status"], r["ratio"]) for r in rows} == {("pass", 1.0)}, rows
 
 
 def test_unmeasured_change_is_skipped_out_loud_except_on_schedule(
@@ -119,7 +124,7 @@ def test_injected_regression_is_blocked(repo: Path, tmp_path: Path) -> None:
 
     assert result.returncode == 1, result.stdout + result.stderr
     rows = _report(tmp_path)["rows"]
-    assert {r["status"] for r in rows} == {"block"}, rows
+    assert {(r["status"], r["ratio"]) for r in rows} == {("block", 3.0)}, rows
     assert all(r["confirm_ratio"] > gate.BLOCK_RATIO for r in rows), "超線必須另量一組確認"
     assert "::error title=Perf A/B::" in result.stdout
 

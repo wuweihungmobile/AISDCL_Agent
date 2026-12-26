@@ -1,7 +1,7 @@
 """本機夜間的同機 A/B（ADR-SD08-003 §2.10 / OI-20261225-008）。
 
 基準＝上一次本機對打通過的提交（狀態檔）；紅的提交不得變成基準。端到端案例沿用
-test_perf_ab_gate 的假 repo（工作負載是 sleep，忙碌機器上比值仍穩定）。
+test_perf_ab_gate 的假 repo（工作負載只撥快虛擬時鐘，比值與機器忙不忙無關）。
 """
 from __future__ import annotations
 
