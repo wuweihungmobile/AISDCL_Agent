@@ -27,7 +27,7 @@ from _selfimproving_p4_fixtures import MIN, H, O, P4TestCase, Rig, iso
 
 from lib import apply_lock, unattended_authz
 from lib.selfimproving import events as si_events
-from lib.selfimproving import evwrite, patrolrun, promote, sandbox, sched, status
+from lib.selfimproving import evwrite, patrol, patrolrun, promote, sandbox, sched, status
 from lib.selfimproving.git import Git
 
 NOW = datetime.now().astimezone().replace(microsecond=0)
@@ -400,6 +400,49 @@ class TestRunLifecycle(P4TestCase):
         self.assertIn(run2, [r["run"] for r in self.status(R2)["open_runs"]])
         self.assertIn("closed_at", json.loads(
             (self.home / "patrol" / run2 / "spawn.json").read_text(encoding="utf-8")))
+
+    def test_OI_20261226_016_run_left_open_by_the_one_shot_finish_is_closed_later(self):
+        """RUN-SI-023 空轉 16 天的兩個入口：收尾那一刻帳本查不到這個運轉（合入時暫時還原）、run-close
+        被拒。視窗已結束的零提案運轉由之後的心跳補關，隔天的排程照跑。"""
+        real = patrol._real_verbs
+
+        def refuse(argv):
+            return (1, "reject run-close LOCK-BUSY\n", "") if argv[0] == "run-close" else real(argv)
+        for label in ("ledger-reset", "close-refused"):
+            with self.subTest(label):
+                self.new_home()
+                R, rig, run, tdir, _sj = self.spawned()
+                self.write_handback(tdir)
+                rig.live.clear()
+                rig.band = "halt"  # 當時沒有額度，不會另開一個
+                led = R / si_events.LEDGER_REL
+                whole, lost = led.read_bytes(), label == "ledger-reset"
+                if lost:
+                    led.write_bytes(b"".join(ln for ln in whole.splitlines(True)
+                                             if run.encode() not in ln))
+                with mock.patch.object(patrol, "_real_verbs", real if lost else refuse):
+                    self.assertEqual(self.beat(R, O + H + 15 * MIN, rig)[0], 0)
+                if lost:
+                    led.write_bytes(whole)
+                self.assertIn("closed_at", (tdir / "spawn.json").read_text(encoding="utf-8"))
+                self.assertEqual(evs(R, "run.close"), [])
+                for late in (30, 45):  # 第二次確認不會重複關
+                    self.assertEqual(self.beat(R, O + H + late * MIN, rig)[0], 0)
+                self.assertEqual([(c["run"], c.get("no_event")) for c in evs(R, "run.close")],
+                                 [(run, True)])
+                heal = [ln.split(" rc=")[1][0] for ln in self.logs() if "補關" in ln]
+                self.assertEqual(heal, ["0"] if lost else ["1", "0"])  # 關成之後不再試
+                rig.band = "free"
+                self.assertEqual(self.beat(R, O + 25 * H, rig)[0], 0)
+                self.assertEqual(len(rig.spawner.calls), 2, self.logs()[-6:])
+
+    def test_OI_20261226_016_open_run_without_an_unattended_window_is_left_alone(self):
+        """沒有 `spawn.json`＝不是無人視窗跑的（人或主控開的），巡邏不替它關。"""
+        R = self.enabled_repo()
+        run = fx2.open_run(R)
+        self.assertEqual(self.beat(R, O + H, Rig(band="halt"))[0], 0)
+        self.assertEqual(evs(R, "run.close"), [])
+        self.assertEqual([r["run"] for r in self.status(R)["open_runs"]], [run])
 
     def test_AT_438_6_2_one_unattended_run_at_a_time(self):
         R = fx4.p4_base(events=[fx4.sched_set_ev(O, period=60)])  # 一小時一格：硬牆內可跨格

@@ -143,6 +143,20 @@ class TestFormat(ParseCase):
             rc, out, err = self.fq(R, two, run=run)
         self.assertEqual(rc, 0, out + err)
 
+    def test_OBS_SI_490_an_honest_zero_q1_can_be_filed_under_a_degraded_band(self):
+        """降載上限 1、零項 Q1 卻要 2 筆 Q1-X：誠實回報「沒有新做法」必被拒，那次運轉就白跑（RUN-SI-023）。
+        兩筆要過、不設限不行：第三筆照樣超限；其他各問的上限不變。"""
+        R = f5.p5_base()
+        run = fx2.open_run(R)
+
+        def text(n: int) -> str:
+            return answers(run, q1=[f5.Q1X_LINE.format(n=i) for i in range(1, n + 1)])
+        with f5.free_band("converge"):
+            rc, out, _ = self.fq(R, text(3), run=run)
+            self.rejected(rc, out, {"FOURQ-ITEMS-OVER"}, "3")
+            rc, out, err = self.fq(R, text(2), run=run)
+        self.assertEqual(rc, 0, out + err)
+
 
 class TestCoordsAndQueries(ParseCase):
     """受測：`tools/lib/selfimproving/fourqparse.py`（座標、查詢重放、全文引用）。"""

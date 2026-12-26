@@ -38,6 +38,8 @@ TITLES = tuple(f"## Q{i} {q}" for i, q in enumerate(QS, 1))
 HEAD = "# 四問審視 "
 FILE_BYTES_MAX = 24576  # 模組常數：無先例、未校準（PRD AC-SI-41-2）
 QUERIES_MAX = 24
+# 零項 Q1 要舉證的筆數；降載上限（1）比它小時以它為準，否則誠實的零項永遠入不了帳（OBS-SI-490）
+Q1X_MIN = 2
 Q = "docs/06_quality/"
 CORPUS = (Q + "SelfImproving_Observation_Ledger.md",
           Q + "SelfImproving_Observation_Ledger_archive*.md",
@@ -288,8 +290,10 @@ def validate(raw: bytes, repo: Path | None = None, *, run: str | None = None,
         if it.kind in ("Q1", "Q2G") and "|" in _outside_ticks(line):
             probs.append(("FOURQ-PIPE", f"{it.num} 含 ASCII 管線字元"))
     c = counts(items)
-    probs += [("FOURQ-ITEMS-OVER", f"{k} 項數 {c[k]} > {items_max}")
-              for k in ("q1", "q1x", "q2", "q3", "q4") if c[k] > items_max]
+    caps = dict.fromkeys(("q1", "q1x", "q2", "q3", "q4"), items_max)
+    caps["q1x"] = max(items_max, Q1X_MIN)
+    probs += [("FOURQ-ITEMS-OVER", f"{k} 項數 {c[k]} > {cap}")
+              for k, cap in caps.items() if c[k] > cap]
     if not replay or repo is None:
         return probs, items, []
     srcs = si_registry.known_ids(repo)  # P6：鏡像全列 ∪ 凍結舊表全列
@@ -306,8 +310,8 @@ def validate(raw: bytes, repo: Path | None = None, *, run: str | None = None,
             probs += [(c if c == "FOURQ-COORD-ESCAPE" else "FOURQ-Q1-EMPTY-UNJUSTIFIED", d)
                       for q, _ in it.queries
                       for c, d in _coords(it, repo, obs, defs, srcs, q, corp)]
-    if c["q1"] == 0 and c["q1x"] < 2:
-        probs.append(("FOURQ-Q1-EMPTY-UNJUSTIFIED", "零項 Q1 須至少 2 筆 Q1-X"))
+    if c["q1"] == 0 and c["q1x"] < Q1X_MIN:
+        probs.append(("FOURQ-Q1-EMPTY-UNJUSTIFIED", f"零項 Q1 須至少 {Q1X_MIN} 筆 Q1-X"))
     probs += _ref_probs(text, obs, events or [])
     return probs, items, hits
 

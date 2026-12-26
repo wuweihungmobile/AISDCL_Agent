@@ -424,13 +424,10 @@ def _advance_prop(ctx, pid: str) -> bool:
     return promoted
 
 
-def _live(ctx) -> set[str]:
-    live = set()
-    for path in (ctx.si / "patrol").glob("RUN-SI-*/spawn.json"):
-        data = read_json(path)
-        if data is not None and "closed_at" not in data:
-            live.add(path.parent.name)
-    return live
+def _spawned(ctx, *, ended: bool) -> set[str]:
+    """起過無人視窗的運轉：`ended` 取視窗已收尾（有 `closed_at`）的，否則取還沒收尾的。"""
+    rows = {p.parent.name: read_json(p) for p in (ctx.si / "patrol").glob("RUN-SI-*/spawn.json")}
+    return {run for run, d in rows.items() if d is not None and ("closed_at" in d) == ended}
 
 
 def advance(ctx) -> str:
@@ -443,14 +440,17 @@ def advance(ctx) -> str:
         measured = _advance_prop(ctx, pid) or measured
     if measured:
         _step_measure(ctx)
-    f, live, closed = ctx.fold(), _live(ctx), 0
+    f, live, ended, closed = ctx.fold(), _spawned(ctx, ended=False), _spawned(ctx, ended=True), 0
     for run in f.runs.values():
         props = [f.props[i].state for i in run.prop_ids if i in f.props]
-        if run.closed_seq is None and props and run.id not in live and all(
+        # 零提案的運轉由 `_finish` 當場關，但那只做一次：帳本那一刻被暫時還原、或 run-close 被拒，
+        # 運轉就一直開著、每天的排程都因 run-open 跳過（RUN-SI-023 空轉 16 天）⇒ 每次心跳在這裡補關
+        if run.closed_seq is None and (props or run.id in ended) and run.id not in live and all(
                 s in _TERMINAL for s in props):
             rc, out, err = ctx.verb("run-close", "--run", run.id, "--by", "patrol")
+            why = "各提案已離開待決態" if props else "視窗已結束、零提案，補關"
             ctx.log("推進", rc, None if rc == 0 else first_code(out, err),
-                    f"{run.id} 各提案已離開待決態，run-close")
+                    f"{run.id} {why}，run-close")
             closed += rc == 0
     ctx.log("推進", 0, None, f"推進完成（run-close {closed}）")
     return f"完成（run-close {closed}）"

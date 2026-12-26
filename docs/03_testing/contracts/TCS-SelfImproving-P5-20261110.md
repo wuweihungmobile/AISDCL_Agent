@@ -33,7 +33,7 @@
 | AT-441-2-1 | FM | `fx.answers()` 合法檔（Q1 一項、Q2 F＋G、Q3、Q4）`parse`＋`validate` 無問題；各問項數 (1,2,1,1)，`gaps`＝1 | MNF |
 | AT-441-2-E-1 | FM | 變體：缺首行；缺／換序／多／改字標題；項目編號不連號；`Q2-F0` 與 `Q2-F1` 並存；Q1 項缺 `領域`／領域 >20 字；Q4 項多一個標籤 ⇒ 各一個 `FOURQ-FORMAT` | MNF |
 | AT-441-2-E-2 | FM | Q1 項與 Q2-G 行含 ASCII `|` ⇒ `FOURQ-PIPE`；**Q4 的反引號內含 `|` 與 Q3 行不判**（D-EQA-13，對照）；控制字元 `\x07`、`\x85`；單行 `row_max_bytes`＋1；整檔 24,577 bytes；非 UTF-8 ⇒ `-LINE`／`-FILE-BYTES`／`-FORMAT` | MNF |
-| AT-441-2-E-3 | FM | 額度帶經注入縫：`free` 上限 `fourq_items_max`、`notice`／`converge`／量不到上限 `fourq_degrade_items_max`；每問超限各一個 `FOURQ-ITEMS-OVER`；`Q1-X` 另計；恰達上限通過 | MNF |
+| AT-441-2-E-3 | FM | 額度帶經注入縫：`free` 上限 `fourq_items_max`、`notice`／`converge`／量不到上限 `fourq_degrade_items_max`；每問超限各一個 `FOURQ-ITEMS-OVER`；`Q1-X` 另計、上限不低於零項 Q1 的舉證筆數 2（OBS-SI-490）；恰達上限通過 | MNF |
 
 ### AC-SI-41-3 座標、查詢、引用（R170）
 | AT | 檔 | Given／When／Then | 舊碼紅法 |
