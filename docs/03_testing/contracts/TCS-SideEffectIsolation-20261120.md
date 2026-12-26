@@ -55,7 +55,7 @@
 |---|---|---|---|
 | REQ-SE-30 | `~/.autosdd/realverify_leases/<run_id>.jsonl` 只追加；每個載具副作用之前寫 `intent`、之後寫 `made`；kind ∈ {sandbox_root, sched_job, transcript_dir, process, worktree, temp_file} | §5.1、§5.2 | S5 |
 | REQ-SE-31 | `replay`：主人可驗證存活 ⇒ 不是孤兒；可驗證已死 ⇒ 孤兒；驗不到 ⇒ 以 `expires_at` 兜底；撤銷序 process→sched_job→worktree→目錄；process 只在命令列含沙盒 sid／根時砍，否則記 `unverified`，下次重放該 pid 已不存在即轉 `revoked`；排程撤後回讀確認；全數完成寫 `closed`；`intent` 列同樣撤；`ctx.close()` 第一步 `revoke` 租約 | §5.2、§5.3、D-16 | S5 |
-| REQ-SE-32 | 發現式掃描：Action 含 `AutoSDD_RV_sbx_` 而無可驗證存活主人的 `AutoSDD_*` 排程；（r5，D-27）Action 含 `AutoSDD_RVprod_<run_id>` 而該 `<run_id>` 帳不存在、主人已死或帳已 `closed` 的 `AutoSDD_*` 排程（同判準套用 `%TEMP%\AutoSDD_RVprod_*` 與 `~/.claude/projects/*AutoSDD-RVprod-*`）；主人已死（或無身分檔且 mtime 超過 `LEASE_CAP`）的 `%TEMP%\AutoSDD_RV_sbx_*`、沙盒家已不在的 `~/.claude/projects/*AutoSDD-RV-sbx-*`（`~/.claude/sessions` 有活 cwd 者跳過） | §5.3 | S5 |
+| REQ-SE-32 | 發現式掃描：Action 含 `AutoSDD_RV_sbx_` 而無可驗證存活主人的 `AutoSDD_*` 排程；（r5，D-27）Action 含 `AutoSDD_RVprod_<run_id>` 而該 `<run_id>` 帳不存在、主人已死或帳已 `closed` 的 `AutoSDD_*` 排程（同判準套用 `%TEMP%\AutoSDD_RVprod_*` 與 `~/.claude/projects/*AutoSDD-RVprod-*`）；主人已死（或無身分檔且 mtime 超過 `LEASE_CAP`）的 `%TEMP%\AutoSDD_RV_sbx_*`、沙盒家已不在的 `~/.claude/projects/*AutoSDD-RV-sbx-*`（`~/.claude/sessions` 有活 cwd 者跳過；別的暫存根的沙盒目錄改以逐字稿記的 `cwd` 推回沙盒根，根確定不在 ∧ 逾 `LEASE_CAP` 沒動才算，讀不到一律留，OI-20261226-013） | §5.3 | S5 |
 | REQ-SE-33 | `realverify run` 開頭先 `replay`＋發現式掃描；有撤不掉者（不含已 abandoned 的 ident）⇒ 不執行任何案例、rc 2、末行 `REALVERIFY_VERDICT=fail reason=orphans` | §5.3、D-11 | S5 |
 | REQ-SE-34 | 單一家：`sched.cleanup_all_rv`、`_disarm_oldwin_tasks`、`park_cleanup`、`sweep_orphans` 成薄殼；AST 鎖：realverify 套件內呼叫排程撤銷的函式只准在 `leases.py` | §5.5 | S5 |
 | REQ-SE-35 | `python tools/realverify.py sweep [--dry-run]` 末行 `SWEEP_VERDICT=clean\|revoked n=<k>\|unrevoked n=<k>`、判決 rc 0；`--legacy` 只列 DES §9 X1～X5、X7 與含已知沙盒 sid 的真 `~/.autosdd` 檔；`--legacy --apply` 才刪；永不觸及 X6 與 X8 | §5.6、§9 | S5 |
@@ -125,7 +125,7 @@
 | AT-SE-23 | 31、41 | 案例在 `~/.claude/projects` 建沙盒 slug 目錄、`close()` 刪除；spy 記錄 `close()` 內呼叫序 | pass（後快照在清理之後）；`revoke` 是 `close()` 的第一個呼叫，早於任何 disarm／kill／rmtree |
 | AT-SE-24 | 51 | AST／字面普查 `tools/**`、`.claude/hooks/**` 寫檔呼叫的目標 | 無任何寫入 `.claude.json`；tmp 注入 `Path.home()/".claude.json"` 的 `write_text` ⇒ 紅 |
 | AT-SE-25 | 50 | `grant_side_effects(window=True)`：一般 `Sandbox`；`WorktreeSandbox(trust_verdict="ready")` | `NotTrusted`／成功且身分檔 `window=true` |
-| AT-SE-26 | 32 | `SCH` 列出 Action 含沙盒根的工作：主人死／主人活；tmp 家目錄無身分檔 mtime 301 分前／5 分前；projects 目錄有活 session cwd；projects 目錄的 slug 不在本行程暫存根之下（別的暫存根的沙盒）⇒ 不刪（OI-20261226-013）；（r5）`SCH` 列出 `AutoSDD_Sentinel_<sid>`，Action 含 `AutoSDD_RVprod_<run_id>`：該 run 帳主人活／主人死／帳不存在／帳 `closed`；Action 只含一般正式 repo 路徑（無兩種前綴）的 `AutoSDD_Sentinel_*` | 撤／留；刪／留；跳過；留／撤／撤／撤；不動（不屬發現式掃描） |
+| AT-SE-26 | 32 | `SCH` 列出 Action 含沙盒根的工作：主人死／主人活；tmp 家目錄無身分檔 mtime 301 分前／5 分前；projects 目錄有活 session cwd；projects 目錄的 slug 不在本行程暫存根之下（別的暫存根的沙盒，OI-20261226-013）：沒有逐字稿／家仍在／逾時內動過（含只有子代理那層動過）／沒有對得上的 `cwd`／登記檔有活 cwd／家讀不到（權限）⇒ 不刪；家確定不在且逾 `LEASE_CAP` 沒動 ⇒ 刪；（r5）`SCH` 列出 `AutoSDD_Sentinel_<sid>`，Action 含 `AutoSDD_RVprod_<run_id>`：該 run 帳主人活／主人死／帳不存在／帳 `closed`；Action 只含一般正式 repo 路徑（無兩種前綴）的 `AutoSDD_Sentinel_*` | 撤／留；刪／留；跳過；留／撤／撤／撤；不動（不屬發現式掃描） |
 | AT-SE-27 | 34 | AST 掃 realverify 套件撤銷呼叫 | 只在 `leases.py`；舊四函式僅委派 |
 | AT-SE-28 | 36 | `FS` 兩份帳：一份 `state=made` 主人死、一份 `closed`；跑 `sessionctl status` | 印 `realverify 孤兒 n=1`；所有檔 mtime／位元組不變；sessionctl 套件無 `realverify` import |
 | AT-SE-29 | 35 | `sweep`（`FS`）；`--legacy`；`--legacy --apply`（假家目錄放 X1～X8 對應檔） | 末行判決、rc 0；`--legacy` 不改檔；`--apply` 只刪 X1～X5、X7，X6／X8 位元組不變 |

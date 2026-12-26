@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tempfile
@@ -130,28 +131,71 @@ def _root_slugs(tmp_root: Path) -> set[str]:
     return {slug_of(r.rstrip("/\\")).casefold() for r in roots}
 
 
+def _recorded_homes(folder: Path) -> set[Path]:
+    """每支逐字稿第一個 `cwd` 推回的沙盒根；slug 對不上目錄名者不採，讀不到檔就上拋。"""
+    homes: set[Path] = set()
+    for path in folder.glob("*.jsonl"):
+        with path.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                cwd = row.get("cwd") if isinstance(row, dict) else None
+                if not isinstance(cwd, str):
+                    continue
+                if f"{slug_of(cwd)}-".casefold().startswith(f"{folder.name}-".casefold()):
+                    homes |= {h for h in [sandbox_scope.sandbox_home(cwd)] if h is not None}
+                break
+    return homes
+
+
+def _foreign_verdict(folder: Path, busy: bool) -> tuple[bool, str]:
+    """別的暫存根的沙盒逐字稿目錄：以它自己記的 `cwd` 找到家目錄再判死活（OI-20261226-013）。
+    家目錄確定不在 ∧ 沒有行程在用 ∧ 逾 `LEASE_CAP` 沒動過 ⇒ 刪；任何一項不成立或讀不到 ⇒ 留。"""
+    away = "不在本行程暫存根之下"
+    if busy:
+        return False, f"{away}，登記檔 cwd 指向它（有行程在用）"
+    try:
+        homes = _recorded_homes(folder)
+        for home in homes:
+            try:
+                home.stat()
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            return False, f"{away}，它的沙盒根仍存在"
+        idle_min = (time.time() - max(p.stat().st_mtime for p in (folder, *folder.rglob("*")))) / 60
+    except OSError as exc:
+        return False, f"{away}，且讀不到（{type(exc).__name__}）⇒ 不判死"
+    if not homes:
+        return False, f"{away}，逐字稿沒有對得上的 cwd ⇒ 不判死"
+    if idle_min <= sandbox_scope.LEASE_CAP:
+        return False, f"{away}，沙盒根不在但 LEASE_CAP 內還動過"
+    return True, "別的暫存根：逐字稿記的沙盒家已不在、沒有行程在用且逾 LEASE_CAP 沒動"
+
+
 def classify_projects(now: datetime, projects: Path, sessions: Path | None,
                       tmp_root: Path) -> list[tuple[Path, bool, str]]:
     """`~/.claude/projects` 下載具相關目錄的判決：`(目錄, 是否刪, 原因)`。沙盒目錄：家目錄（或其 worktree
-    外層）仍在 ⇒ 留；`~/.claude/sessions` 有活 cwd 指向 ⇒ 留；slug 不在本行程暫存根之下 ⇒ 留（別的暫存根的
-    沙盒，看不到它的家目錄就不能判死，OI-20261226-013）；否則刪。RVprod：run 帳非存活才刪。"""  # noqa: E501
+    外層）仍在 ⇒ 留；`~/.claude/sessions` 有活 cwd 指向 ⇒ 留；slug 不在本行程暫存根之下 ⇒ 交
+    `_foreign_verdict`；否則刪。RVprod：run 帳非存活才刪。"""  # noqa: E501
     out: list[tuple[Path, bool, str]] = []
     if not projects.is_dir():
         return out
     homes = [slug_of(p.name).casefold()
              for p in _glob_all(tmp_root, sandbox_scope.SBX_PREFIXES) if p.is_dir()]
     bases = _root_slugs(tmp_root)
-    cwd_slugs = {slug_of(r["cwd"]) for r in claude_session_registry.registry_rows(sessions) if isinstance(r.get("cwd"), str)}  # noqa: E501
+    cwd_slugs = {slug_of(r["cwd"]).casefold() for r in claude_session_registry.registry_rows(sessions) if isinstance(r.get("cwd"), str)}  # noqa: E501
     marks = [slug_of(p) for p in sandbox_scope.SBX_PREFIXES]
     for folder in sorted(projects.iterdir()):
         if not folder.is_dir():
             continue
-        busy = any(s == folder.name or s.startswith(folder.name + "-") for s in cwd_slugs)
+        name = folder.name.casefold()
+        busy = any(s == name or s.startswith(name + "-") for s in cwd_slugs)
         if any(mark in folder.name for mark in marks):
-            name = folder.name.casefold()
             rest = next((name[len(b) + 1:] for b in bases if name.startswith(b + "-")), "")
             if not rest.startswith(tuple(m.casefold() for m in marks)):
-                out.append((folder, False, "不在本行程暫存根之下（別的暫存根，不由本行程判死）"))
+                out.append((folder, *_foreign_verdict(folder, busy)))
             elif any(rest == h or rest.startswith(h + "-") for h in homes):
                 out.append((folder, False, "沙盒根仍存在"))
             elif busy:

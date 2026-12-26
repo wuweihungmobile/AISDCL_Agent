@@ -480,6 +480,64 @@ class DiscoverTest(_Fake):
         self.assertEqual((res["removed"], [d.exists() for d in away]), ([], [True, True]))
         self.assertIn("不在本行程暫存根之下", res["kept"][0][1])
 
+    def foreign(self, tag, *, cwd=None, idle_min=sandbox_scope.LEASE_CAP + 5):
+        """別的暫存根留下的逐字稿目錄（壞行、沒有 cwd 的行在前）；回 `(逐字稿目錄, 它的沙盒家)`。"""
+        home = self.tmp / "other_root" / f"AutoSDD_RealVerify_sbx_{tag}"
+        folder = self.tmp / "projects" / sandbox.slug_of(home)
+        (folder / "sid" / "subagents").mkdir(parents=True)
+        row = json.dumps({"cwd": str(home) if cwd is None else cwd})
+        text = f'壞行\n{{"type": "summary"}}\n{row}\n'
+        (folder / "s.jsonl").write_text(text, encoding="utf-8")
+        past = datetime.now().timestamp() - idle_min * 60
+        for p in (*folder.rglob("*"), folder):
+            os.utime(p, (past, past))
+        return folder, home
+
+    def sweep(self) -> dict:
+        where = {"projects": self.tmp / "projects", "sessions": self.tmp / "ses"}
+        res = sandbox.sweep_orphans(**where, tmp_root=self.tmp)
+        return {**dict.fromkeys(res["removed"], "刪"), **dict(res["kept"])}
+
+    def test_another_temp_roots_orphan_goes_once_its_own_transcript_proves_the_home_is_gone(self):
+        """別的暫存根的孤兒不是永遠不清：逐字稿記的家不在、沒人用、逾 LEASE_CAP 沒動 ⇒ 收。"""
+        folder, _home = self.foreign("gone0011")
+        self.assertEqual((self.sweep(), folder.exists()), ({folder.name: "刪"}, False))
+
+    def test_another_temp_roots_folder_stays_while_anything_is_uncertain(self):
+        """五種不能判死的情形各一個，少看任何一項就會刪掉別道活沙盒的逐字稿。"""
+        here, home = self.foreign("live0012")
+        home.mkdir(parents=True)
+        fresh, _ = self.foreign("fresh013", idle_min=sandbox_scope.LEASE_CAP - 5)
+        mute, _ = self.foreign("mute0014", cwd=7)
+        elsewhere = self.tmp / "x" / "AutoSDD_RealVerify_sbx_else"
+        astray, _ = self.foreign("stray015", cwd=str(elsewhere))
+        used, used_home = self.foreign("used0016")
+        deep, _ = self.foreign("deep0017")
+        os.utime(deep / "sid" / "subagents")  # 只有子代理那層剛動過
+        (self.tmp / "ses").mkdir()
+        row = json.dumps({"cwd": str(used_home).upper()})
+        (self.tmp / "ses" / "4.json").write_text(row, encoding="utf-8")
+        got = self.sweep()
+        want = {here: "沙盒根仍存在", fresh: "還動過", mute: "沒有對得上的 cwd",
+                astray: "沒有對得上的 cwd", used: "有行程在用", deep: "還動過"}
+        for folder, why in want.items():
+            self.assertIn(why, got[folder.name])
+            self.assertTrue(folder.exists(), why)
+
+    def test_an_unreadable_home_is_not_a_missing_home(self):
+        """看不到（權限）不等於不在：只有「確定沒有這個路徑」才算家不在。"""
+        folder, home = self.foreign("deny0018")
+        real = Path.stat
+
+        def stat(path, **kw):
+            if path.name.casefold() == home.name.casefold():
+                raise PermissionError(13, "denied")
+            return real(path, **kw)
+        with mock.patch.object(Path, "stat", stat):
+            got = self.sweep()
+        self.assertIn("PermissionError", got[folder.name])
+        self.assertTrue(folder.exists())
+
     def test_a_true_orphan_under_our_own_temp_root_is_deleted(self):
         orphan = self.tmp / "projects" / sandbox.slug_of(self.tmp / "AutoSDD_RealVerify_sbx_dead10")
         orphan.mkdir(parents=True)
