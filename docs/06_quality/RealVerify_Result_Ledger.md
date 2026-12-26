@@ -870,3 +870,6 @@
 | 2026-12-26T06:50:04Z | RV-W2 | pass | 1 | - | RV-W2 WATCH_VERDICT=overrun n=1；代理 a0c3265f09 | 25 | RV-W2 | d9479afc2e94e684 |
 | 2026-12-26T06:50:19Z | RV-W5 | pass | 1 | - | RV-W5 WATCH_VERDICT=quota action=PARK vid=7a21c5de expires_at=2026-12-26T14:53:14+08:00 n=1 | 15 | RV-W5 | 4ae922edd169c81e |
 | 2026-12-26T06:50:58Z | RV-S1 | pass | 1 | - | RV-S1 7b676860:51 監督閘推回；Stop payload 在飛子代理 a4686547bf3ecdfa5 | 38 | RV-S1 | a1e71bd2499299bb |
+| 2026-12-26T09:19:15Z | RV-LOST3 | fail | 1 | RV-LOST3 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-LOST3_20261226T171908 | 40 | RV-LOST3 | 20a91eb3e4ffc611 |
+| 2026-12-26T09:22:04Z | family=lost_window | fail | 3 | RV-LOST1 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-LOST1_20261226T172051 | 109 | RV-LOST1,RV-LOST2,RV-LOST3 | e2ee6c04fe9b9306 |
+| 2026-12-26T09:23:38Z | RV-LOST1 | pass | 1 | - | - | 52 | RV-LOST1 | a88d2b3edfaf7ce0 |

@@ -1069,8 +1069,9 @@ class LiveBurnTest(_Base):
         self.assertEqual(plan_with(71, 1200, 1200)[0::2], ("nodispatch", 2))
         self.assertEqual(plan_with(85, 1200, 10)[0::2], ("nodispatch", 1))
         self.assertEqual(plan_with(71, None, None)[0::2], ("nodispatch", 2))
-        later = time.time() + quotawall_calc.LIVE_MIN_AGE_SEC
-        born = [{"pid": 1, "cmd": "claude -p x", "name": "claude", "created": time.time()}]
+        now = time.time()  # 出生與到期由同一個時刻算：分兩次取，計時精度高的平台會差幾微秒
+        later = now + quotawall_calc.LIVE_MIN_AGE_SEC
+        born = [{"pid": 1, "cmd": "claude -p x", "name": "claude", "created": now}]
         quotawall_plan.drop_proc_cache()
         with mock.patch.object(quotawall_plan.procstop, "list_processes", return_value=born):
             self.assertEqual(quotawall_plan.live_count(SID, self.transcript), (0, True))

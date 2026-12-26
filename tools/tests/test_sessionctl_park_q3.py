@@ -548,7 +548,8 @@ class TickFlagTakeoverTest(_Fence, unittest.TestCase):
                     mock.patch.object(planner, "append_log", side_effect=RuntimeError("stop")):
                 with self.assertRaises(RuntimeError):
                     planner._sentinel_tick(args)  # noqa: SLF001
-                self.assertEqual(taken.call_args.kwargs, {"flag_from_tick": added})
+                self.assertEqual(taken.call_args.kwargs,
+                                 {"flag_from_tick": added, "claude": "claude"})
 
 
 class RegisterCliTest(_CliFence, unittest.TestCase):

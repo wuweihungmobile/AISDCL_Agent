@@ -270,10 +270,10 @@ def _perf_stage() -> str:
 
 
 def _run_stage(tmp_path: Path, gate_rc: int, check_rc: int) -> int:
-    """用真的 Windows PowerShell 執行腳本裡那段 perf stage；python 換成只回指定 rc 的替身。"""
-    shell = shutil.which("powershell")
-    if not shell:
-        pytest.skip("[本機工具] 需要 Windows PowerShell")
+    """用真的 PowerShell 執行腳本裡那段 perf stage；python 換成只回指定 rc 的替身。
+    Windows 用夜間實際的 5.1；GitHub 的 Ubuntu／macOS 機器內建 `pwsh`，不得略過。"""
+    shell = shutil.which("powershell") or shutil.which("pwsh")
+    assert shell, "找不到 powershell／pwsh：這段接線沒有被驗到"
     (tmp_path / "perf_results.json").write_text("{}", encoding="utf-8")
     (tmp_path / ".perf_baseline.toml").write_text("", encoding="utf-8")
     harness = f"""

@@ -376,3 +376,20 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_temp_roots.py 370→380
 
 逐檔差合計 +34；淨額 231117→231151，全額歸主軌，名冊 R214 列 102605→102639。
+
+## 重釘第一百九十九列逐檔清單（OI-20261226-018、OI-20261226-019 連樹砍驗身分與掃描鎖、主控意外消失接回）
+
+- test_adr_xplat001_c1c2_lock.py 11155→11168
+- test_check_hooks_liveness.py 3854→3857
+- test_openitems_run_died.py 461→458
+- test_platform_neutral_paths.py 5856→5920
+- test_realverify_se_leases.py 1255→1337
+- test_selfimproving_p7_push.py 4769→4767
+- test_session_end_marker.py 0→68
+- test_sessionctl_handoff.py 1353→1354
+- test_sessionctl_lost_window.py 0→357
+- test_sessionctl_park_q3.py 742→743
+- test_sessionctl_quotawall.py 1174→1175
+- test_sessionctl_roster.py 999→1019
+
+逐檔差合計 +605；淨額 231151→231756，全額歸主軌，名冊 R214 列 102639→103244。
