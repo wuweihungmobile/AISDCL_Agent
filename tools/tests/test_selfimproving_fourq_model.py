@@ -144,8 +144,8 @@ class TestFormat(ParseCase):
         self.assertEqual(rc, 0, out + err)
 
     def test_OBS_SI_490_an_honest_zero_q1_can_be_filed_under_a_degraded_band(self):
-        """降載上限 1、零項 Q1 卻要 2 筆 Q1-X：誠實回報「沒有新做法」必被拒，那次運轉就白跑（RUN-SI-023）。
-        兩筆要過、不設限不行：只有第三筆 Q1-X 超限；其他各問的上限不變。"""
+        """降載上限 1、零項 Q1 卻要 2 筆 Q1-X：誠實回報「沒有新做法」必被拒，那次運轉就白跑
+        （RUN-SI-023）。兩筆要過、不設限不行：只有第三筆 Q1-X 超限；其他各問的上限不變。"""
         R = f5.p5_base()
         run = fx2.open_run(R)
 

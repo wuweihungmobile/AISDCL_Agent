@@ -402,8 +402,8 @@ class TestRunLifecycle(P4TestCase):
             (self.home / "patrol" / run2 / "spawn.json").read_text(encoding="utf-8")))
 
     def test_OI_20261226_016_run_left_open_by_the_one_shot_finish_is_closed_later(self):
-        """RUN-SI-023 空轉 16 天的兩個入口：收尾那一刻帳本查不到這個運轉（合入時暫時還原）、run-close
-        被拒。視窗已結束的零提案運轉由之後的心跳補關，隔天的排程照跑。"""
+        """RUN-SI-023 空轉 16 天的兩個入口：收尾那一刻帳本查不到這個運轉（合入時暫時還原）、
+        run-close 被拒。視窗已結束的零提案運轉由之後的心跳補關，隔天的排程照跑。"""
         real = patrol._real_verbs
 
         def refuse(argv):
