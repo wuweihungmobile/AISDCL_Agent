@@ -598,3 +598,11 @@ E2E（RealVerify `quotawall` 家族，皆零 claude token）：
 | `AC-AC-05f` | 端到端：真行程 `sessionctl.py quota`、沙盒標記與快取當假額度來源 | 重置前 `HALT_WEEKLY`；重置後 `CONTINUE`、作廢 1；第三次不再出聲 | `test_sessionctl_qv::EarlyResetCliE2ETest` |
 
 突變（每條須讓上列測試轉紅）：①拿掉「讀數晚於 `at`」②拿掉門檻比較③讀數不可用時放行。
+
+## 14. r14 增補：E2E-QW-23 的讓路理由（2026-12-26；OI-20261224-006；只追加）
+
+記了續跑的交接包改看「續跑之後有沒有 AI 回合」（`park_fire`）：有 ⇒ `skip resumed`；沒有 ⇒ 備援照常接手（RV-QW37）。本節取代 §8 與 §12 兩列 `E2E-QW-23` 的 `skip live_driver`。
+
+| E2E | 原文 | 改為 | WHY（改後仍抓得到原事故） |
+|---|---|---|---|
+| `E2E-QW-23` | park job `handoff_spawn_skipped reason=live_driver`（且零 spawn） | keepwarm `resume` 後在沙盒逐字稿寫一個主控 AI 回合；`reason=resumed`（且零 spawn） | 原事故要防的是「有人在續工時又開一個」；續工的證據改為續跑之後的 AI 回合，零 spawn 照斷言 |

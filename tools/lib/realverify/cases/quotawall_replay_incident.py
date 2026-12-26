@@ -13,6 +13,7 @@ import re
 import shutil
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -63,7 +64,7 @@ def _skip_reasons(sb: Sandbox) -> list[str]:
 def rv_qw23(ctx: CaseContext) -> None:
     """E2E-QW-23：T 截至 L926、替身 100% 牆（reset＝現在＋4 分）、沙盒 park（`--at` reset＋2 分）＋真 keepwarm single；
     reset＋100 秒把 T L931 自動續接附加到沙盒逐字稿 ⇒ keepwarm 牆內不結束、於 reset＋2 分 `resume`；
-    park job 到點 `skip live_driver`；無任何 spawn。"""
+    叫醒後主控寫出一個 AI 回合 ⇒ park job 到點 `skip resumed`（記了續跑卻沒有回合時備援照常接手，RV-QW37）；無任何 spawn。"""
     started = time.monotonic()
     sb, exe = new_box(ctx, mode="resume_ok", sleep=1)
     reset = (datetime.now().astimezone() + timedelta(minutes=5)).replace(second=0, microsecond=0)
@@ -92,6 +93,9 @@ def rv_qw23(ctx: CaseContext) -> None:
         ended = kw.wait_end(reset_abs + SKEW_S + 90)
         end_at = clock.since()
         kw.kill()
+        rec = {"type": "assistant", "timestamp": datetime.now().astimezone().isoformat(), "sessionId": sb.sid, "uuid": str(uuid.uuid4()),
+               "message": {"id": "msg_rv_qw23", "role": "assistant", "content": [{"type": "text", "text": "resumed"}]}}
+        append_records(tr, [rec])  # 被叫醒的主控有動作（同 RV-QW12 (b)）
     out = kw.text()
     ctx.evidence(f"keepwarm 牆內存活={alive_in_wall} L{T_AUTO_CONTINUE} 附加於 {appended_at:.0f}s 結束於 {end_at:.0f}s（reset＋s＝{reset_abs + SKEW_S:.0f}）輸出={out[-600:]!r}")
     if not alive_in_wall:
@@ -103,13 +107,13 @@ def rv_qw23(ctx: CaseContext) -> None:
     mk = _wait_job(sb)
     reasons, names = _skip_reasons(sb), [e.get("event") for e in events(sb)]
     ctx.evidence(f"park job：marker={mk['status']} skip={reasons} 假 claude 呼叫={len(calls(sb))} events={names}")
-    if reasons != ["live_driver"]:
-        bad.append(f"park job 期望 skip live_driver：{reasons}（marker={mk['status']}）")
+    if reasons != ["resumed"]:
+        bad.append(f"park job 期望 skip resumed：{reasons}（marker={mk['status']}）")
     if calls(sb) or {"park_resumed", "park_spawned", "session_switch_spawned", "park_attempt"} & set(names):
         bad.append(f"不得有任何 spawn：calls={len(calls(sb))} events={names}")
     ctx.check(not bad, f"{len(bad)} 項與 TCS E2E-QW-23 期望不符：\n" + "\n".join(bad))
     ev(ctx, "waits_seconds", f"{time.monotonic() - started:.0f}")
-    ev(ctx, "qw23_wall_resume", f"牆內不結束、{end_at:.0f}s resume；park skip live_driver；零 spawn")
+    ev(ctx, "qw23_wall_resume", f"牆內不結束、{end_at:.0f}s resume；park skip resumed；零 spawn")
 
 
 # ═════════════════════════════════════════════════════════ E2E-QW-22
