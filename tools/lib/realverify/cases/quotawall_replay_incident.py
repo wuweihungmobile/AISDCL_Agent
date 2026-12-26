@@ -244,6 +244,13 @@ def _variant_b(ctx: CaseContext, w: dict, first: str, sha: str, bad: list[str]) 
     ctx.evidence(f"B keepwarm 首行={first!r}（印出後即殺）")
     if "mode=chain" not in first or "target_source=park" not in first:
         bad.append(f"B 首行期望 chain／park：{first!r}")
+    fire_at = datetime.fromisoformat(marker_of(sb)["fire_at"])
+    while datetime.now().astimezone() < fire_at - timedelta(seconds=30):
+        time.sleep(5)
+    row = claude_home() / "sessions" / f"{w['pid']}.json"
+    held = json.loads(row.read_text(encoding="utf-8")).get("sessionId") if row.is_file() else None
+    ctx.evidence(f"B 到點前登記列 sessionId={held}（本案登記的是 {sb.sid}；替身視窗自己可能改寫回去）")
+    _register_window(w["live"], sb)  # 前提「同 sid 有活視窗」要在到點時成立
     mk = _wait_job(sb, 240)
     probe = f"from lib.sessionctl import procstop; print([x['entrypoint'] for x in procstop.live_windows_of({sb.sid!r})])"
     seen = _product(probe, sb.env(), sb.root).stdout.strip()  # 產品眼中的同 sid 活窗
