@@ -42,6 +42,7 @@ class Facts:
     others: Callable[[], list]  # 同專案別的活視窗
     quiet: Callable[[], float | None]  # 對話靜止秒數
     ruling: Callable[[], str]  # 額度判決動作
+    unmeasurable: bool = False  # 這台機器／這個行程量不到判活
 
 
 def end_verdict(marker: dict, start: float, boot: float | None) -> str:
@@ -62,6 +63,8 @@ def decide(f: Facts) -> tuple[str, str, list]:
     """回 `(act, reason, pending)`；`act`＝`alive`｜`skip`｜`resume`。"""
     if not f.registry_ok:
         return "skip", "registry_unreadable", []
+    if f.unmeasurable:
+        return "skip", "liveness_unmeasurable", []
     if f.live:
         return ("alive", "", []) if any(w.get("entrypoint") == "cli" for w in f.live) \
             else ("skip", "another_driver", [])
@@ -122,6 +125,7 @@ def _pending(sid: str, transcript: Path, env, now: datetime, S: dict) -> list[st
 
 
 def gather(sid: str, transcript: Path | None, env, now: datetime, S: dict) -> Facts:
+    import proc_identity  # noqa: PLC0415
     from claude_session_registry import registry_rows  # noqa: PLC0415
 
     from . import procstop  # noqa: PLC0415
@@ -133,6 +137,7 @@ def gather(sid: str, transcript: Path | None, env, now: datetime, S: dict) -> Fa
     state = facts.read_state(sid)
     incarnation = facts.last_incarnation(sid, state, rows)
     stamp = now.timestamp()
+    pid_alive = S.get("pid_alive") or proc_identity.pid_alive
 
     def quiet() -> float | None:
         import transcript_activity  # noqa: PLC0415
@@ -148,7 +153,7 @@ def gather(sid: str, transcript: Path | None, env, now: datetime, S: dict) -> Fa
 
     def others() -> list:
         roots = [S.get("repo") or _REPO, (incarnation or {}).get("cwd")]
-        return facts.other_windows(sid, rows, roots, transcript.parent, created_of)
+        return facts.other_windows(sid, rows, roots, transcript.parent, created_of, pid_alive)
 
     def handled() -> str:
         recent = [t for t in state["resumes"] if stamp - t < 86400]
@@ -160,7 +165,9 @@ def gather(sid: str, transcript: Path | None, env, now: datetime, S: dict) -> Fa
         registry_ok=facts.registry_readable(folder), live=live, incarnation=incarnation,
         marker=facts.read_marker(sid), boot=(S.get("boot") or facts.boot_time)(),
         handled=handled, pending=lambda: _pending(sid, transcript, env, now, S),
-        others=others, quiet=quiet, ruling=ruling)
+        others=others, quiet=quiet, ruling=ruling,
+        unmeasurable=facts.unmeasurable(sid, rows, S.get("platform") or sys.platform, created_of,
+                                        pid_alive))
 
 
 def _key(incarnation: dict) -> str:
@@ -282,7 +289,7 @@ def _run(sid: str, log, transcript: Path, env, S: dict, now: datetime, claude,
     pkg = (S.get("ensure") or handoff.ensure_mechanical)(sid, transcript, env=env,
                                                         repo=S.get("repo") or _REPO)
     off = str(env.get(RESUME_OFF_ENV, "")).strip().lower() not in ("", "0", "false", "no")
-    if switch.switch_mode(env) != "auto" or off or (S.get("platform") or sys.platform) != "win32":
+    if switch.switch_mode(env) != "auto" or off:  # 非 Windows 早在 liveness_unmeasurable 就停了
         _trace(log, EV_SKIPPED, sid, reason="notify_only", pending=pending)
         if not death.get("told"):
             _announce(sid, pkg, env, S, "主控視窗意外消失（不自動接回）",
@@ -342,8 +349,8 @@ def status_lines(env=None, *, S: dict | None = None, now: datetime | None = None
         from . import procstop  # noqa: PLC0415
 
         folder = S.get("sessions_dir")
-        if not facts.registry_readable(folder):
-            return out
+        if not facts.registry_readable(folder) or (S.get("platform") or sys.platform) != "win32":
+            return out  # 非 Windows 量不到判活，不得把活的講成死的
         created_of = S.get("created_of") or procstop.created_filetime
         sids = {p.name.removesuffix(".state.json") for p in facts.state_dir().glob("*.state.json")}
         sids |= {str(r.get("sessionId")) for r in registry_rows(folder)

@@ -139,8 +139,17 @@ def _under(a: str, b: str) -> bool:
     return bool(a and b) and (a == b or a.startswith(b.rstrip(os.sep) + os.sep))
 
 
+def unmeasurable(sid: str, rows: list[dict], platform: str, created_of, pid_alive) -> bool:
+    """量不到判活：非 Windows（procStart 單位未現查），或本 sid 有 pid 活著卻取不到建立時刻。
+    量不到不得當成已死。"""
+    if platform != "win32":
+        return True
+    return any(r.get("sessionId") == sid and isinstance(r.get("pid"), int)
+               and created_of(r["pid"]) is None and pid_alive(r["pid"]) for r in rows)
+
+
 def other_windows(sid: str, rows: list[dict], roots, project: Path | None,
-                  created_of) -> list[dict]:
+                  created_of, pid_alive) -> list[dict]:
     """同專案、別的 sid、仍活著的互動視窗（cwd 互相包含，或它的逐字稿在同一個專案目錄）。"""
     from . import procstop  # noqa: PLC0415
 
@@ -149,7 +158,9 @@ def other_windows(sid: str, rows: list[dict], roots, project: Path | None,
         other, pid = str(row.get("sessionId") or ""), row.get("pid")
         if not other or other == sid or row.get("entrypoint") != "cli" or not isinstance(pid, int):
             continue
-        if not procstop._stamp_matches(row, created_of(pid), None):  # noqa: SLF001 — 判活單一家
+        born = created_of(pid)  # 取不到建立時刻而 pid 活著：保守算活（不開第二個窗）
+        if not (procstop._stamp_matches(row, born, None)  # noqa: SLF001 — 判活單一家
+                or (born is None and pid_alive(pid))):
             continue
         cwd = _norm(row.get("cwd"))
         if any(_under(cwd, r) or _under(r, cwd) for r in wanted) or (

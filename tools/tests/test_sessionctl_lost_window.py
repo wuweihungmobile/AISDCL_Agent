@@ -50,7 +50,7 @@ class _Base(unittest.TestCase):
         self.live_stamps, self.calls = {}, []
         self.S = {
             "sessions_dir": self.reg, "repo": self.repo, "platform": "win32",
-            "created_of": self.live_stamps.get, "boot": lambda: None,
+            "created_of": self.live_stamps.get, "boot": lambda: None, "pid_alive": lambda _p: False,
             "quota": lambda: "CONTINUE", "backlog": lambda: [],
             "transcript": lambda _s: self.transcript,
             "ensure": lambda sid, tp, **kw: self.tmp / "pkg.md",
@@ -251,12 +251,14 @@ class ActionTest(_Base):
             self.assertLessEqual(said.call_count, 1)
         self.assertEqual(self.calls, [])
 
-    def test_non_windows_does_not_open_a_window(self):
+    def test_unmeasurable_liveness_is_never_read_as_dead(self):
         self.seen_then_died()
-        self.S["platform"] = "darwin"
-        with mock.patch.object(park_announce, "announce") as said:
-            self.assertEqual(self.patrol(), "skipped:notify_only")
-        said.assert_called_once()
+        self.row(9, SID, STAMP + 1, live=False)
+        self.S["pid_alive"] = lambda _p: True
+        self.assertEqual(self.patrol(), "skipped:liveness_unmeasurable")
+        self.S.update(pid_alive=lambda _p: False, platform="darwin")
+        self.assertEqual(self.patrol(), "skipped:liveness_unmeasurable")
+        self.assertEqual(lost_window.status_lines(os.environ, S=self.S, now=NOW), [])
         self.assertEqual(self.calls, [])
 
     def test_resume_failure_falls_back_to_fresh_with_finalized_package(self):

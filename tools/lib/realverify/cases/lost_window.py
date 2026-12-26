@@ -13,6 +13,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib import proc_identity
+
 from .. import fakeclaude
 from ..sandbox import Sandbox
 from . import CaseContext, case
@@ -69,15 +71,13 @@ def _age(transcript: Path) -> None:
 @contextmanager
 def _window(sb: Sandbox, exe: Path, sid: str):
     """起一個替身互動視窗並寫登記檔（procStart 與行程建立時刻全等才算活）。"""
-    from lib.sessionctl import procstop  # noqa: PLC0415
-
     proc = subprocess.Popen([str(exe), "-r", sid], cwd=str(sb.root), env=sb.env(),
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     reg = sb.home / ".claude" / "sessions" / f"{proc.pid}.json"
     reg.parent.mkdir(parents=True, exist_ok=True)
     reg.write_text(json.dumps({"pid": proc.pid, "sessionId": sid, "entrypoint": "cli",
-                               "procStart": str(procstop.created_filetime(proc.pid)),
+                               "procStart": str(proc_identity.created_filetime(proc.pid)),
                                "cwd": str(sb.root)}), encoding="utf-8")
     try:
         yield proc

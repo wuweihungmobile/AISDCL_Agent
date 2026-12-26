@@ -1643,7 +1643,7 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 
 已否決：①只看逐字稿靜止秒數（事故當天誤判三次）；②用 `.claude.json` 的 lastSessionId（只記最後一個、不分死活）；③直接走 FRESH（意外中斷沒有主控層交接包，原上下文最完整）。
 
-已知限制：①按 X 關窗時 harness 是否呼叫 `SessionEnd` 未真機驗證；若不呼叫，有未完成工作的 session 會被接回；②開機時刻在 Windows 快速啟動下可能不更新 ⇒ 'other' 原因偏向「人關的」；③非 Windows 只告警；④哨兵因閒置自我解除後就不再重試。
+已知限制：①按 X 關窗時 harness 是否呼叫 `SessionEnd` 未真機驗證；若不呼叫，有未完成工作的 session 會被接回；②開機時刻在 Windows 快速啟動下可能不更新 ⇒ 'other' 原因偏向「人關的」；③非 Windows 量不到判活，只留痕不告警；④哨兵因閒置自我解除後就不再重試。
 
 ## 3. 被否決的方案（各記為何否決）
 
