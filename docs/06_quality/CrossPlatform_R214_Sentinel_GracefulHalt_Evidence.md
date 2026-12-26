@@ -330,10 +330,10 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_autopilot_merge.py 2840→2857
 - test_bounded_wait_lock.py 226→333
 - test_ciwait_actuate.py 662→705
-- test_ciwait_decide.py 274→312
+- test_ciwait_decide.py 274→319
 - test_ciwait_gate.py 723→754
 - test_ciwait_proof.py 517→528
-- test_ciwait_tick.py 946→1001
+- test_ciwait_tick.py 946→1078
 - test_context_budget_guard.py 16352→16320
 - test_openitems_drive.py 1508→1510
 - test_pace_quotawall_line_w11b2.py 132→134
@@ -353,7 +353,7 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_selfimproving_measure_verb.py 552→553
 - test_sessionctl_converge.py 546→547
 - test_sessionctl_hooks.py 674→675
-- test_sessionctl_keepwarm_q2.py 1010→1016
+- test_sessionctl_keepwarm_q2.py 1010→1018
 - test_sessionctl_othersession.py 367→368
 - test_sessionctl_park_q3.py 738→742
 - test_sessionctl_quotawall.py 1124→1174
@@ -364,4 +364,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_sessionctl_watch.py 1060→1061
 - test_waste_census_wall.py 560→566
 
-逐檔差合計 +571；淨額 230373→230944，全額歸主軌，名冊 R214 列 101861→102432。
+逐檔差合計 +657；淨額 230373→231030，全額歸主軌，名冊 R214 列 101861→102518。
