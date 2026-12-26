@@ -778,6 +778,10 @@ class TestLintPowerShellHookBehaviour(unittest.TestCase):
         ("cd 在 || 之後", "echo hi || cd AutoClaude", "Push-Location"),
         ("cd 在 | 之後", "echo hi | cd AutoClaude", "Push-Location"),
         ("cd 在 { 區塊內", "if ($true) { cd AutoClaude }", "Push-Location"),
+        ("git 說明頁：子指令 --help", "git stash --help", "開瀏覽器"),
+        ("git 說明頁：賦值、-C、帶參數", "$o = git -C /repo worktree remove --help 2>&1",
+         "開瀏覽器"),
+        ("git 說明頁：help 子指令", "echo hi; & git.exe help rebase", "開瀏覽器"),
         ("裸 bash", "bash tools/install_mac_nightly.sh", "Find-GitBash"),
         ("bash.exe（上一版只認 `bash` 字面）",
          "bash.exe tools/install_mac_nightly.sh", "Find-GitBash"),
@@ -895,6 +899,9 @@ class TestLintPowerShellHookBehaviour(unittest.TestCase):
     #: 誤擋方向：每一筆都是安全的、或是文件／探針的日常寫法。誤報會讓整個機制被
     #: 關掉，而被關掉的守衛比沒有守衛更糟（本檔守的那支 hook 自己的設計前提）。
     MUST_PASS = (
+        ("git 用法印在終端機", "git stash -h; git --help; git help; git help -a"),
+        ("別的工具的 --help", "git status; python tools/autopilot.py --help"),
+        ("--help 是搜尋字串", "git log --grep=--help; git commit -m 'git stash --help'"),
         ("Push-Location 正解 ＋ 乾淨讀 rc",
          'Push-Location /repo/a; & py a.py; "rc=$LASTEXITCODE"; Pop-Location'),
         ("純管線、沒讀 rc", "Get-ChildItem | Select-Object Name"),

@@ -93,6 +93,8 @@ idle：舊判準（mtime）=-12530s；新判準（對話）=1514s
 12. **ADR-XPLAT-014 三處「白名單 6 格」為帶日期的歷史陳述**（現為 7 格）：原句保留，QA 回修（F-2）已於各處補註「R214 起第 7 格 `harness-cutoff-notice`（DEF-200-562；ADR-XPLAT-004 §2.10）」；ADR-XPLAT-004 §2.10 同記第 7 格。
 13. **已納入（R214，主控裁決，QA 回修 F-4）**：`transcript_activity.py` 實質屬守衛面（planner 每次巡邏必經），原先不在根 `CLAUDE.md`〈守衛面准入〉清單，歷輪證據檔「守衛面量具」的 `git diff --numstat` 路徑集也不含它。現已把 `transcript_activity` 加進該清單的 brace 展開，並於同一批把 `tools/lib/transcript_activity.py` 加進 `docs/06_quality/SelfImproving_Protocol/params.json` 的 `non_evolvable_globs`（`si check` 的 GLOBS-SET-MISMATCH 判準＝PRD 實體 glob ∪ 根 CLAUDE.md 守衛面展開須恰等於該陣列；`params.globs` PASS）。歷輪證據檔裡帶日期的「守衛面量具」指令是當輪快照、不回改；日後的量具路徑集須含本檔。`.claude/hooks/` 的治理檔唯讀集在 `.claude/**` 射程外，本棒不碰。
 14. **寬限提示通道在「有未處理提示」時多掃一輪**：`unhandled_grace_note` 於提示未被續接記錄處理時會再呼叫 `newest_conversation_at(paths)`，而 `conversation_view` 已算過同一批檔一次；只在事故形態（提示未處理）每次巡邏多一輪全檔掃描。函式簽名依任務書 §3.1 固定，未改。
+15. **重跑時機器失聯，job 掛 failure 且有步驟**（`tools/lib/ciwait/lastrun.py::went_red`）：會算成「真的跑出失敗」，上一次的失敗測試名被換掉。獨立 QA s58 在假環境重現，沒有走到放行（拿不到修復證明）；真實資料沒出現過。
+16. **自我精進的運轉號被重新配發**（`patrolrun.py::advance` 補關）：帳本永久丟掉 `run.open`、同號又發給人開的運轉，而舊的 `spawn.json` 還在時，會把新的那次關掉。獨立 QA s59 以夾具重現；真實資料沒有這種殘留目錄。
 
 ## 〈七〉主控親驗（2026-10-21 10:5x～11:1x +08:00；sid `e9f8e2cb-c1fd-4234-8f8a-f1c546529cf1`；每格都是當場輸出）
 
@@ -366,3 +368,11 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_waste_census_wall.py 560→566
 
 逐檔差合計 +744；淨額 230373→231117，全額歸主軌，名冊 R214 列 101861→102605。
+
+## 重釘第一百九十八列逐檔清單（OI-20261223-022、OI-20261226-017 git 說明頁不開瀏覽器、舊測試目錄回收、夜間測試換機器）
+
+- test_adr_xplat001_c1c2_lock.py 11144→11155
+- test_check_hooks_liveness.py 3841→3848
+- test_temp_roots.py 370→380
+
+逐檔差合計 +28；淨額 231117→231145，全額歸主軌，名冊 R214 列 102605→102633。

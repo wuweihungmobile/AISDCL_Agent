@@ -16,7 +16,7 @@ WHY
 
 刻意極窄（這是設計而非偷懶）
 ----------------------------
-只擋三件事，其餘一律放行。理由：**誤報會讓整個機制被關掉**，而被關掉的守衛
+只擋四件事（④＝git 說明頁開瀏覽器），其餘一律放行。理由：**誤報會讓整個機制被關掉**，而被關掉的守衛
 比沒有守衛更糟——它會讓人以為那一面有人在看。每一條都另附行內豁免出口
 （見 `_EXEMPT_RE`），需要寫出違規形態時（例如撰寫文件或重現缺陷）能就地放行，
 不必去動註冊面。
@@ -36,7 +36,7 @@ WHY
   遮蔽後面檢查的訊號，而遮蔽的方向是「看起來變乾淨」，比紅更危險）。
 · 任何非預期例外 → exit 0（fail-open）。`.claude/settings.json` 記載過的 P0：
   hook 誤觸 PreToolUse deny 會把**所有**工具硬鎖死，守衛自身絕不可成為故障源。
-· 上面「只擋三件事」講的是 **lint**。本檔另載一條與 lint 無關的**授權邊界**：
+· 上面「只擋四件事」講的是 **lint**。本檔另載一條與 lint 無關的**授權邊界**：
   環境變數 `AUTOSDD_UNATTENDED` 有設時（＝被排程叫起來的無人看管回合）擋下
   commit／push，且**不吃行內豁免**。互動 session 上那個變數不存在 ⇒ 整段不參與
   判定。射程、擋不到的形態與立案理由全部寫在下方 `UNATTENDED_ENV` 的區塊註解。
@@ -294,6 +294,12 @@ _BARE_BASH_RE = re.compile(
 _SH_SCRIPT_RE = re.compile(r"\.sh(?![\w])", re.IGNORECASE)
 _FIND_GIT_BASH_RE = re.compile(r"Find-GitBash", re.IGNORECASE)
 
+#: 規則④（掌舵者 2026-12-08、12-23 兩次要求）：Windows 版 git 的說明頁開瀏覽器視窗。`git --help`、
+#: `git help`、`git help -a` 只印在終端機，不擋；`=` 是 `$o = git …` 的起頭。
+_GIT_HELP_RE = re.compile(
+    r"(?:^|[;\n|&{}()=])\s*git(?:\.exe)?(?:\s+-c\s+\S+|\s+--(?!help)[\w-]+(?:=\S+)?)*\s+"
+    r"(?:help\s+[a-z]|[a-z][\w-]*(?:[ \t][^;\n|&]*)?[ \t]--help(?![\w-]))", re.IGNORECASE)
+
 _RC_HINT = (
     "🔴 先單獨跑 `& <exe> <args>`（不接管線），下一句再讀 rc。\n"
     "  出口：& <exe> <args>; \"rc=$LASTEXITCODE\"   ← rc 自成一句，前面那一句不接任何管線；"
@@ -316,6 +322,10 @@ _BASH_HINT = (
     "  出口：. \"$(git rev-parse --show-toplevel)/tools/lib/Find-GitBash.ps1\"; "
     "& (Find-GitBash) '<正斜線腳本路徑>'（不帶 -n——那是 noexec 假綠）"
 )
+_GIT_HELP_HINT = (
+    "🔴 Windows 上 git <子指令> --help、git help <子指令> 會開瀏覽器視窗，打擾正在用電腦的人。\n"
+    "  出口：git <子指令> -h（用法直接印在終端機）。"
+)
 #: 🔴 出口寫在**第一行**（R78／SA-01 附帶）：上一版把它放在頁尾，第一次撞到的人
 #: 先讀到的是三段責備、最後才看到出口——而「窄守衛必須有出口」正是本檔的設計前提，
 #: 出口看不見等於沒有。
@@ -330,7 +340,7 @@ _HEADER = (
 )
 _FOOTER = (
     "\n（刻意要原樣寫出這個形態——寫文件／寫探針／重現缺陷本來就會——才加行內豁免 "
-    "`# ps-lint-ok: <理由>`（理由必填）即放行。刻意極窄：本守衛只擋這三件事，其餘一律放行——"
+    "`# ps-lint-ok: <理由>`（理由必填）即放行。刻意極窄：本守衛只擋這四件事，其餘一律放行——"
     "誤報讓機制被整個關掉，比漏擋更糟。回歸鎖：tools/tests/test_check_hooks_liveness.py）"
 )
 
@@ -509,7 +519,7 @@ def _rc_after_pipe(structural: str, expandable: str) -> bool:
 def lint_command(command: str) -> list[str]:
     """回傳命中的違規訊息清單（空 list＝放行）。純函式，紅綠由注入自證。
 
-    **不早退**：三條檢查全部跑完再一次回報。早退會讓第二、三條的訊號被第一條
+    **不早退**：四條檢查全部跑完再一次回報。早退會讓第二、三條的訊號被第一條
     遮蔽，而遮蔽的方向是「看起來變乾淨」。
     """
     # 豁免只認**住在真註解裡**的標記（`keep_comments=True`：註解原樣留、字串照樣遮）。
@@ -542,6 +552,10 @@ def lint_command(command: str) -> list[str]:
             and _SH_SCRIPT_RE.search(command)
             and not _FIND_GIT_BASH_RE.search(command)):
         hits.append(_BASH_HINT)
+
+    # ④ git 說明頁（開瀏覽器）。
+    if _GIT_HELP_RE.search(structural):
+        hits.append(_GIT_HELP_HINT)
 
     return hits
 

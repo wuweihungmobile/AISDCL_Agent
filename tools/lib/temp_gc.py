@@ -42,6 +42,9 @@ PREFIXES = (
     "engine_resume_job_sim_", "openitems_drive_e2e_", "realverify_leases_e2e_", "rv_wp73_sync_",
     "two_project_fanout_", "wakechain_e2e_",
     "ap_ci_failures_", "autosdd_rvprobe_",  # 2026-12-26 改名前的舊前綴：只認殘留
+    # 測試暫存改落小區（2026-12-24）之前直接建在系統暫存的名字：只認殘留（OI-20261223-022）
+    "aps-", "qw_smoke_", "si_bt_", "si_ev_", "si_p2c_", "si_p2e_", "si_p2s_", "si_p2v_",
+    "si_p3c_", "si_p4_", "si_p5g_", "si_p7m_", "si_p7p_", "si_scope_",
 )
 _NAME = re.compile(
     "^(?:" + "|".join(map(re.escape, PREFIXES)) + ")"

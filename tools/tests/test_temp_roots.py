@@ -287,6 +287,16 @@ class ReclaimOnlyTouchesOurStaleUnusedDirsTest(unittest.TestCase):
         self.assertTrue((d / "obj").is_file())
 
 
+class ReclaimerKnowsTheOldTestNamesTest(unittest.TestCase):
+    """改落點之前留在系統暫存的測試目錄沒人回收（2026-12-26 實查 140 個，最舊 12-06）。"""
+
+    def test_old_names_are_known_and_lookalikes_are_not(self) -> None:
+        for name in ("aps-539a72f1", "si_p2v_jo9vw8v9", "si_scope_p4f34tzg", "qw_smoke_ab12cd34"):
+            self.assertTrue(temp_gc._NAME.match(name), name)
+        for name in ("aps-notes", "si_p2v", "si_scope_final_report", "si_p2v_jo9vw8v9.zip"):
+            self.assertFalse(temp_gc._NAME.match(name), name)
+
+
 class ReclaimerKnowsOurLiteralPrefixesTest(unittest.TestCase):
     """`tools/**` 以字面前綴建的暫存，回收器要認得；認不得的須具名例外（只降不升）。
 
