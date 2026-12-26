@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from lib.ciwait.decide import decide, overdue, rerunnable  # noqa: E402
+from lib.ciwait.decide import MAX_RERUNS, decide, overdue, rerunnable  # noqa: E402
 from lib.ciwait.model import (  # noqa: E402
     CANCEL_STUCK,
     NONGREEN,
@@ -65,6 +65,13 @@ class DeadQueueTest(unittest.TestCase):
         got = judge(run, ev(rerun_errors=3, **refused))
         self.assertIs(got.state, State.FIXING)
         self.assertIn("HTTP 403", got.reason)
+
+    def test_a_red_whose_reruns_never_ran_is_retried_then_repaired(self):
+        """重跑都沒跑成：先再試（可能只是偶發），試到上限還是沒有結果就當真缺陷派修，不無限重試。"""
+        red = ev("unknown", failed_tests=("t",), judged=1)
+        for attempt, state in ((2, State.RERUN), (MAX_RERUNS + 2, State.FIXING)):
+            self.assertEqual(judge(fact("cancelled", attempt), red).state, state, attempt)
+        self.assertEqual(judge(fact("cancelled", 2), replace(red, fix=FIX)).state, State.FIXED)
 
     def test_a_dead_queue_is_judged_by_its_last_real_run(self):
         """上一次真跑的證據還在：修好了、已根治的照樣結案，真失敗照樣派修，不陪 GitHub 等；同時每趟

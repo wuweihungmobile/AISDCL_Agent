@@ -131,7 +131,8 @@ REPLACE_ATTEMPTS = 5
 
 
 def _read_local_state(path: Path) -> tuple[str | None, list[str], str]:
-    """回傳 (上次通過的提交, 未通過過的提交, 沒有可用提交時的原因)。"""
+    """回傳 (上次通過的提交, 未通過過的提交, 沒有可用提交時的原因)。檔案在卻讀不懂就 raise：紅過的
+    提交清單也在裡面，當成「沒有狀態檔」走歷史紀錄的退路，會撿到紅過的提交當基準。"""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         commit, red = data["commit"], data.get("red", [])
@@ -142,7 +143,9 @@ def _read_local_state(path: Path) -> tuple[str | None, list[str], str]:
     except FileNotFoundError:
         return None, [], f"狀態檔 {path.name} 不存在"
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        return None, [], f"狀態檔 {path.name} 壞掉（{type(exc).__name__}: {exc}）"
+        raise BaseUnavailable(
+            f"狀態檔 {path} 壞掉（{type(exc).__name__}: {exc}），不知道哪些提交紅過；"
+            f"請先在 {ACCEPT_FILE} 登記最近一次確認通過的提交，再刪掉這個檔") from exc
     return commit, red, "" if commit else "狀態檔尚無通過紀錄"
 
 
@@ -202,7 +205,10 @@ def resolve_local_base(repo: Path, head: str, state: Path) -> tuple[str | None, 
 
 def record_local_result(state: Path, head: str, *, passed: bool, report: Path) -> None:
     """只有通過才把基準推到 HEAD；沒通過只記下這個提交，之後不得從歷史紀錄撿回來當基準。"""
-    commit, red, _ = _read_local_state(state)
+    try:
+        commit, red, _ = _read_local_state(state)
+    except BaseUnavailable:
+        return  # 壞檔原樣留著：覆寫會把它變成「沒有紅過」，之後每晚照紅到有人處理
     if passed:
         commit, red = head, []
     elif head not in red:

@@ -70,9 +70,6 @@ def test_state_commit_is_the_base_and_beats_history(repo: Path, tmp_path: Path) 
     ("content", "reason"),
     [
         (None, "不存在"),
-        ("{not json", "壞掉"),
-        ('["x"]', "壞掉"),
-        ('{"commit": "HEAD"}', "壞掉"),
         ('{"commit": "' + "0" * 40 + '"}', "找不到"),
     ],
 )
@@ -89,6 +86,23 @@ def test_unusable_state_falls_back_to_history_and_says_why(
 
     assert base == older
     assert reason in how and ".perf_history.jsonl" in how
+
+
+@pytest.mark.parametrize("content", ["{not json", '["x"]', '{"commit": "HEAD"}', "\0" * 64])
+def test_a_broken_state_file_is_red_and_kept(repo: Path, tmp_path: Path, content: str) -> None:
+    """紅過的提交清單也在這個檔裡：讀不懂就不能走退路（會撿到紅過的提交當基準，退化被吸收），也不能
+    覆寫成「沒有紅過」。每晚照紅，直到有人登記基準並刪掉它。"""
+    older = _head(repo)
+    head = _commit(repo, "second", {"a.txt": "1"})
+    _history(repo, older)
+    state = _state(tmp_path)
+    state.write_text(content, encoding="utf-8")
+
+    with pytest.raises(selector.BaseUnavailable, match="壞掉"):
+        selector.resolve_local_base(repo, head, state)
+    selector.record_local_result(state, head, passed=False, report=tmp_path / "r.json")
+
+    assert state.read_text(encoding="utf-8") == content
 
 
 def test_state_pointing_off_branch_falls_back(repo: Path, tmp_path: Path) -> None:

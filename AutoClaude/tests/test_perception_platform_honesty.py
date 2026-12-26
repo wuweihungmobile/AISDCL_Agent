@@ -402,12 +402,10 @@ class TestStartBranchHonoursTheProbe:
 
 
 _START_BOUNDEDNESS_CHILD = """
-import sys, time
 from autoclaude.perception.pty_wrapper import PtyWrapper
 w = PtyWrapper(command="cmd", args=["/c", "echo", "hi"], auth_patterns=[], auth_response="")
-t0 = time.time()
 w.start()
-print("ELAPSED=%.2f" % (time.time() - t0))
+print("RETURNED", flush=True)
 w.close()
 """
 
@@ -418,16 +416,12 @@ w.close()
            "非 Windows 上 start() 本來就只有 subprocess 一條路",
 )
 def test_start_returns_within_a_bound_on_windows(tmp_path):
-    """`start()` 必須在有界時間內回返（修復前本機實測 25s／45s 皆不回返）。"""
+    """`start()` 必須回返（修復前卡在 wexpect，永遠不回返）。看「有沒有回返」這個事件，不比幾秒：
+    機器忙時慢幾秒不是缺陷；`timeout` 只是卡死時的看門狗。"""
     proc = subprocess.run(
         [sys.executable, "-c", _START_BOUNDEDNESS_CHILD],
         capture_output=True, text=True, timeout=180,
         cwd=str(_REPO_ROOT), encoding="utf-8", errors="replace",
     )
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr[-2000:]!r}"
-    elapsed = [
-        float(ln.split("=", 1)[1])
-        for ln in proc.stdout.splitlines() if ln.startswith("ELAPSED=")
-    ]
-    assert elapsed, f"子行程沒印出量測值：stdout={proc.stdout!r}"
-    assert elapsed[0] < 60.0, f"start() 花了 {elapsed[0]}s，回返性已退化"
+    assert "RETURNED" in proc.stdout.splitlines(), f"start() 沒有回返：stdout={proc.stdout!r}"

@@ -65,17 +65,18 @@ def drop_proc_cache() -> None:
 def _background_claude(sid: str, min_age: float) -> int | None:
     """背景真 `claude` 行程數（`claude -p` 形態、命令列不含本 sid；與互動視窗無關——額度是帳號
     共用，真機驗證／無人窗口燒的是同一池）。行程身分判準＝`procstop`；列舉失敗 ⇒ None。
-    只計當下已活滿 `min_age` 秒者（快取的是清單，年齡每次重算）；`created` 讀不到照算（偏保守）。"""
+    只計當下已活滿 `min_age` 秒者（快取的是清單，年齡每次重算）；`created` 讀不到、或比現在還新
+    （時鐘回撥）照算（偏保守）。"""
     now = time.monotonic()
     if _proc_cache[1] is None or now - _proc_cache[0] > _PROC_TTL_SEC:
         _proc_cache[:] = [now, procstop.list_processes()]
     procs = _proc_cache[1]
     if procs is None:
         return None
-    born_by = time.time() - min_age if min_age else float("inf")
+    wall = time.time()
     return sum(1 for p in procs if procstop.is_claude(p)
                and procstop._PRINT_RE.search(p["cmd"]) and sid not in p["cmd"]
-               and (p.get("created") is None or p["created"] <= born_by))
+               and not 0 <= wall - (p.get("created") or 0) < min_age)
 
 
 def live_count(sid: str, transcript,

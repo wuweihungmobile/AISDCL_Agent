@@ -133,7 +133,8 @@ class _Base(unittest.TestCase):
         probe.start()
         self.addCleanup(probe.stop)
 
-    def _live_probe(self, _sid, _transcript):
+    def _live_probe(self, _sid, _transcript, min_age=None):
+        self.min_age = min_age
         if isinstance(self.live, Exception):
             raise self.live
         return self.live
@@ -840,6 +841,7 @@ class PingCostTest(_Base):
         之間自行收斂。Δ＝相鄰兩次 ping 叫醒的讀數差（重掛啟動時不量）。採用量測值要乾淨樣本 ≥ 3
         （W11c③）：兩筆時仍用縮放值，第三筆進帳後才生效。"""
         row = self._two_pings(80, 81)
+        self.assertEqual(self.min_age, 0, "判乾淨不套年齡門檻：剛起的行程一樣污染樣本")
         self.assertEqual(quotawall_schema.ping_costs(row), [1.0])
         self.assertEqual([t["clean"] for t in self.traces("keepwarm_ping_cost")], [True])
         read = _const(81, T0 + 400 * MIN).read

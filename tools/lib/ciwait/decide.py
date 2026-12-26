@@ -176,6 +176,8 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
         if ev.collected:
             if ev.fix:
                 return item(State.FIXED, "", "", f"重跑仍紅，{ev.fix.sha[:12]} 起轉綠", None)
+            if ev.judged and not spent:  # 上次重跑沒跑成：真紅還沒被確認過，再跑一次
+                return rerun(*_retry(run, ev, policy, prior, now))
             why = f"證明不了修好了：{ev.fix_gap}" if ev.fix_gap else "重跑仍紅，沒有修復證明"
             return fixing("timeout" if ev.category == "timeout" else why)
     else:

@@ -159,6 +159,7 @@ def _foreign_verdict(folder: Path, busy: bool) -> tuple[bool, str]:
     try:
         homes = _recorded_homes(folder)
         for home in homes:
+            Path(home.anchor).stat()  # 整顆磁碟離線時也是「找不到」：不能當成家不在
             try:
                 home.stat()
             except (FileNotFoundError, NotADirectoryError):

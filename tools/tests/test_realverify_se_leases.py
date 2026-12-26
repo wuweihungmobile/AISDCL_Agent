@@ -525,18 +525,18 @@ class DiscoverTest(_Fake):
             self.assertTrue(folder.exists(), why)
 
     def test_an_unreadable_home_is_not_a_missing_home(self):
-        """看不到（權限）不等於不在：只有「確定沒有這個路徑」才算家不在。"""
+        """看不到（沒權限、整顆磁碟離線）不等於不在：只有磁碟在、路徑確定沒有才算家不在。"""
         folder, home = self.foreign("deny0018")
         real = Path.stat
-
-        def stat(path, **kw):
-            if path.name.casefold() == home.name.casefold():
-                raise PermissionError(13, "denied")
-            return real(path, **kw)
-        with mock.patch.object(Path, "stat", stat):
-            got = self.sweep()
-        self.assertIn("PermissionError", got[folder.name])
-        self.assertTrue(folder.exists())
+        for gone, exc in ((home.name, PermissionError), ("", FileNotFoundError)):
+            def stat(path, _gone=gone.casefold(), _exc=exc, **kw):
+                if path.name.casefold() == _gone:  # 名字是空的＝磁碟根
+                    raise _exc(2, "x")
+                return real(path, **kw)
+            with self.subTest(exc.__name__), mock.patch.object(Path, "stat", stat):
+                got = self.sweep()
+            self.assertIn(exc.__name__, got[folder.name])
+            self.assertTrue(folder.exists())
 
     def test_a_true_orphan_under_our_own_temp_root_is_deleted(self):
         orphan = self.tmp / "projects" / sandbox.slug_of(self.tmp / "AutoSDD_RealVerify_sbx_dead10")

@@ -27,6 +27,7 @@ from . import (
     decide,
     evidence,
     hidden,
+    lastrun,
     listing,
     missed,
     neverstarted,
@@ -87,8 +88,7 @@ def _wants_evidence(fact: RunFact, old: Item | None, runs: list[RunFact],
     好」沒有證明）；None＝不用。"""
     if fact.status != "completed":
         return None
-    if (old is None or not old.evidence.collected or old.run.attempt != fact.attempt
-            or old.evidence.attempt not in (0, fact.attempt)):
+    if not lastrun.holds(fact, old):
         return 0
     if fact.id in probes:
         return 0
@@ -97,23 +97,6 @@ def _wants_evidence(fact: RunFact, old: Item | None, runs: list[RunFact],
     if old.state in TERMINAL or old.evidence.fix:
         return None
     return 1 if evidence.proof_pending(fact, runs, old.evidence) else None
-
-
-def _last_real(fact: RunFact, old: Item | None, meter: Meter, now: datetime) -> RunFact:
-    """重跑被 GitHub 吞掉（卡在排隊）時 attempt 不動，job 還是上一次真跑的：照那一次取證。真的還在
-    排、一步都沒跑過的不算。"""
-    if not stuck_in_queue(fact, now):
-        return fact
-    red = False  # 取過證的只重查修復證明，用不到結論
-    if not (old and old.evidence.collected):
-        try:
-            jobs = evidence.jobs_of(fact.id, fact.attempt, meter)
-        except ReadError:
-            return fact
-        if not jobs or any(j.get("status") != "completed" for j in jobs):
-            return fact
-        red = any(j.get("conclusion") in evidence._HARD for j in jobs)  # noqa: SLF001
-    return replace(fact, status="completed", conclusion="failure" if red else "cancelled")
 
 
 def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], meter: Meter,
@@ -126,7 +109,7 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
     todo, floor = [], now - timedelta(days=Policy().rerun_window_days)
     for fact in facts:
         old = prior.get(fact.id)
-        fact = _last_real(fact, old, meter, now)
+        fact = lastrun.of_stuck(fact, old, meter, now)
         rank = _wants_evidence(fact, old, runs, now, probes)
         if rank == 1 and held_below and fact.created_at < held_below:
             continue

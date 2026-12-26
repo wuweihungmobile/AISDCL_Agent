@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from lib.failure_patterns import extract_failed_tests
 
-from . import capacity, classify, failures, neverstarted, proof, testnames
+from . import capacity, classify, failures, lastrun, neverstarted, proof, testnames
 from .decide import SELF_WORKFLOWS, TRANSIENT
 from .ghio import GhError, Runner, gh_read, jobs_path, log_lines, parse_ts
 from .model import Evidence, FixProof, Policy, ReadError, RunFact, causeless, outside
@@ -347,6 +347,7 @@ def _old_guard(sha: str, run: Runner) -> bool:
 def refresh(fact: RunFact, runs: list[RunFact], ev: Evidence, *, run: Runner,
             now: datetime | None = None) -> Evidence:
     """只重查修復證明（成因、log、群不變）。"""
+    fact = lastrun.judged(fact, ev)
     needed = {str(j.get("name")) for j in _bad_jobs(fact, jobs_of(fact.id, fact.attempt, run))}
     return _time_gate(fact, _fix(fact, needed, ev, runs, run, now))
 
@@ -395,12 +396,16 @@ def collect(fact: RunFact, runs: list[RunFact], prior: Evidence | None, *,
     jobs = jobs_of(fact.id, fact.attempt, run)
     bad = _bad_jobs(fact, jobs)
     hard = [j for j in bad if j.get("conclusion") in _HARD]
+    timeout = _timed_out(bad, run)
+    if not hard and not timeout and (real := lastrun.red_attempt(fact, run)):
+        ev = collect(replace(fact, attempt=real, conclusion="failure"), runs, prior, run=run,
+                     now=now)
+        return replace(ev, attempt=fact.attempt, judged=real)
     named = hard or bad
     steps = [s for j in named for s in j.get("steps") or [] if isinstance(s, dict)]
     red_steps = [s for s in steps if s.get("conclusion") in _HARD] or [
         s for s in steps if s.get("conclusion") == "cancelled"]
     # 零步驟的舊 job 也要試讀：GitHub 會清掉舊 run 的步驟清單（log 回 410）
-    timeout = _timed_out(bad, run)
     stalled = neverstarted.never_started(bad, run)  # 沒跑過就沒有 log 可讀
     read, expired = ([], 0) if stalled else _read_logs(hard or (named if timeout else []), run)
     category = neverstarted.NEVER_STARTED if stalled else _category(

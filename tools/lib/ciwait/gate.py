@@ -30,6 +30,7 @@ from . import (
     classify,
     decide,
     exits,
+    gate_notes,
     ghio,
     population,
     proof,
@@ -40,7 +41,6 @@ from . import (
     verdicts,
 )
 from .decide import MAX_RERUNS, NO_CODE, SELF_WORKFLOWS
-from .evidence import SIGNAL_DAYS
 from .ghio import Runner, parse_ts
 from .model import (
     E2E_PREFIX,
@@ -275,9 +275,9 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
             if got:
                 excused.append((fact.id, got.value))
                 if outside(fact):
-                    notes.append(_outside_note(fact, now))
+                    notes.append(gate_notes.foreign(fact, now))
                 elif got is Excuse.CAPACITY_RETRY and now - item.first_seen > QUEUE_LIMIT:
-                    notes.append(_no_machine_note(fact, item, now))
+                    notes.append(gate_notes.no_machine(fact, item, now))
                 continue
             deadline = takeover.deadline(item, board, now)
             # 自己重跑不了；卡死排隊裡的真失敗不等它，走修復的路
@@ -287,46 +287,12 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
             grace += 1
         else:
             blocked.append(Block(fact.id, fact.workflow, issue, why, way))
-    if not board.guarded_at and any(takeover.unproven_fix(i, now) for i in board.items):
-        notes.append("看板還是舊程式寫的：它標「已修好」的項沒有證明，守衛推上 main 後由守護重新"
-                     "取證")
-    gone = [r for r in board.resolved if r.get("how") == "deleted" and r.get("created_at")
-            and (parse_ts(r["created_at"]) or floor) > floor]
-    if gone:  # 刪掉不是轉綠：不擋（刪除要掌舵者開政策），但每次都說
-        notes.append(f"📣 近 30 天有 {len(gone)} 筆非綠的執行紀錄被刪掉，不是轉綠："
-                     + "、".join(str(r["id"]) for r in gone[:10]))
-    hopped: dict[int, list[str]] = {}
-    since = now - timedelta(days=SIGNAL_DAYS)
-    for row in board.signals:
-        if row.get("moved") and (parse_ts(row.get("at")) or since) > since:
-            test = str(row.get("key")).split("|", 2)[-1] or "（抽不到名字）"
-            hopped.setdefault(row["run"], []).append(f"{row['moved']}／{test}")
-    if hopped:  # 只出聲不擋：可能只是偶發，也可能是只在原機型壞的真缺陷
-        notes.append(f"📣 近 {SIGNAL_DAYS} 天有 {len(hopped)} 筆第一次真的失敗、換機器才綠："
-                     + "；".join(f"run {rid}：{'、'.join(rows)}"
-                                 for rid, rows in list(hopped.items())[:10]))
+    said, gone, hopped = gate_notes.standing(board, now, floor)
     used = tuple(sorted({b.issue for b in blocked if b.issue and b.issue in fixing}))
     return Verdict(BLOCKED if blocked and not used else PASS, at, nongreen=len(window), grace=grace,
                    old=len(seen) - len(window), excused=tuple(excused),
-                   blocked=tuple(blocked), fixing=used, notes=tuple(notes), deleted=len(gone),
-                   moved=len(hopped))
-
-
-def _no_machine_note(fact: RunFact, item: Item, now: datetime) -> str:
-    """排不到機器沒有總時限（GitHub 缺貨時擋下推送也變不出機器），所以等超過一天就每次點名：可能是機
-    型寫錯，不能安靜地等到滿 30 天。"""
-    hours = (now - item.first_seen).total_seconds() / 3600
-    return (f"📣 run {fact.id}（{fact.workflow}）排不到機器已 {hours:.0f} 小時、重跑過 "
-            f"{max(0, fact.attempt - 1)} 次；不擋，但要查 `runs-on` 的機型是不是還在 {fact.url}")
-
-
-def _outside_note(fact: RunFact, now: datetime) -> str:
-    """外部 PR 不擋 main，但每次都出聲：核准要掌舵者按，放著沒人會知道。"""
-    hours = (now - fact.created_at).total_seconds() / 3600
-    todo = ("等掌舵者核准或關掉 PR" if fact.conclusion == "action_required"
-            else f"結論 {fact.conclusion}，由對方修或關掉 PR")
-    return (f"📣 run {fact.id}（{fact.workflow}）是外部 PR（{board_mod.safe_text(fact.head_repo)}:"
-            f"{board_mod.safe_text(fact.branch)}），{hours:.0f} 小時，{todo}；不擋 main {fact.url}")
+                   blocked=tuple(blocked), fixing=used, notes=(*notes, *said), deleted=gone,
+                   moved=hopped)
 
 
 # ---------------------------------------------------------------- 取料

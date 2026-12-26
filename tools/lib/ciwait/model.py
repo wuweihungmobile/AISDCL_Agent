@@ -139,6 +139,7 @@ class Evidence:
     legacy_guard: bool = False  # 舊版守護／接力的紅：重跑會復活舊機制
     reopened: bool = False      # 守衛接手時從舊看板帶過來、給一次寬限的（`takeover.deadline`）
     probed: int = 0             # 用第幾版判準問過「從沒開始跑」（`neverstarted.PROBE`）
+    judged: int = 0             # 最新那次沒跑成，證據取自哪一次（0＝就是最新那次；`lastrun`）
 
 
 @dataclass(frozen=True)

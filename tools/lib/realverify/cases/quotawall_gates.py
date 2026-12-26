@@ -11,7 +11,6 @@ import sys
 import time
 import uuid
 
-from ...sessionctl.quotawall_calc import LIVE_MIN_AGE_SEC
 from .. import fakeclaude
 from ..driver import EnvMissing
 from ..sandbox import Sandbox
@@ -221,6 +220,13 @@ def _pace(ctx: CaseContext, sb: Sandbox, tr) -> str:
     return r.stdout
 
 
+def _live_min_age(sb: Sandbox) -> int:
+    """在飛門檻現值：向沙盒裡的產品問，不 import（套件間不互相 import）。"""
+    code = ("import sys; sys.path[:0]=['tools','tools/lib']; from lib.sessionctl import quotawall_calc;"
+            "print(quotawall_calc.LIVE_MIN_AGE_SEC)")
+    return int(subprocess.run([sys.executable, "-c", code], cwd=str(sb.root), env=gate_env(sb), capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout)  # noqa: S603
+
+
 @case("RV-QW32", "quotawall", refs=("E2E-QW-32", "REQ-QW-72", "REQ-QW-78"), spends_quota=False)
 def rv_qw32(ctx: CaseContext) -> None:
     """E2E-QW-32′：seq 869 快照（讀數 80、reset＋38 分、N＝1 由假 claude 背景行程承擔；剛起時 N＝0，活滿 `LIVE_MIN_AGE_SEC` 才算，OI-20261226-014）。(a) planner `--pace` 含 `短窗=converge five_hour 80% 剩 38 分`；
@@ -233,7 +239,7 @@ def rv_qw32(ctx: CaseContext) -> None:
     if proc.poll() is not None:
         raise EnvMissing(f"假 claude 背景行程沒有活著（rc={proc.returncode}）")
     _measure(ctx, sb, tr, "t1002_young", 80, 38, 0)
-    time.sleep(LIVE_MIN_AGE_SEC + 5)
+    time.sleep(_live_min_age(sb) + 5)
     if proc.poll() is not None:
         raise EnvMissing(f"假 claude 背景行程沒有活滿門檻（rc={proc.returncode}）")
     plan, action = _measure(ctx, sb, tr, "t1002", 80, 38, 1)

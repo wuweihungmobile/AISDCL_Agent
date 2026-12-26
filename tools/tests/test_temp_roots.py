@@ -295,7 +295,7 @@ class ReclaimerKnowsOurLiteralPrefixesTest(unittest.TestCase):
 
     _EXEMPT = {
         "{SANDBOX_PREFIX}ui1_capture_": "realverify 沙盒根有租約帳，由 sweep 管",
-        "{SANDBOX_PREFIX}orphan_sweep_fixture_": "同上",
+        "{SANDBOX_PREFIX}sweep_": "同上",
         "openitems_ci_": "CI 檢查暫存刻意不回收（temp-hygiene 定案：怕誤刪）",
         "replay-r113-heartbeat-": "一次性歷史重放探針，不定期跑",
         "replay-r113-gate2-": "同上",

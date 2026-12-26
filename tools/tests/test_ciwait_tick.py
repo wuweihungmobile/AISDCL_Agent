@@ -23,7 +23,9 @@ import ci_wait  # noqa: E402
 from lib.ciwait import (  # noqa: E402
     actuate,
     evidence,
+    gate,
     ghio,
+    lastrun,
     local,
     neverstarted,
     tick,
@@ -58,6 +60,7 @@ class Hub(FakeGitHub):
         self.cancelled: list[int] = []
         self.refuse_cancel = ""            # 非空 ⇒ 取消一律回 409 與這句原文
         self.ran: dict[int, str] = {}      # run id → 上一次真跑的 job 結論；queued＝還在排
+        self.ran_at: dict[tuple[int, int], str] = {}   # (run id, 第幾次) → 那一次的 job 結論
         self.notes: dict[int, list[dict]] = {}   # job id → annotation
         self.open_prs: set[str] = set()
 
@@ -135,9 +138,13 @@ class Hub(FakeGitHub):
             found = next((r for r in self.rows if r["id"] == rid), None)
             if found is None:
                 return 1, "", "gh: Not Found (HTTP 404)"
-            done = self.ran.get(rid) or found["conclusion"] or "success"
+            nth = int(path.split("/attempts/")[1].split("/")[0])
+            done = (self.ran_at.get((rid, nth)) or self.ran.get(rid) or found["conclusion"]
+                    or "success")
             state = "queued" if done == "queued" else "completed"
-            jobs = [{"id": rid * 10, "name": "job", "conclusion": done, "status": state,
+            # 每次重跑的 job 編號不同（真 GitHub 如此）；只有分次設定的才分
+            jid = rid * 10 + (nth - 1 if (rid, nth) in self.ran_at else 0)
+            jobs = [{"id": jid, "name": "job", "conclusion": done, "status": state,
                      "steps": [{"name": "step", "conclusion": done}], "runner_name": "r"}]
             return ok({"total_count": 1, "jobs": jobs})
         if "/compare/" in path:
@@ -679,7 +686,7 @@ class TestQaReruns(unittest.TestCase):
         self.assertEqual(hub.cancelled, [9])
 
     def test_a_dead_queue_github_holds_is_not_our_rejection(self):
-        """真例 run 51351334085：GitHub 自己還沒排進去，取消回 409。不記被拒、守護不因此變紅、別支照跑，
+        """真例 run 51351334085：GitHub 自己還沒排進去，取消回 409。不記被拒、守護不變紅、別支照跑，
         原文留在證據裡給守衛看，下一趟再試。"""
         mac, said = "macos-compat-ci", f"Cannot cancel a workflow re-run that {NOT_QUEUED}."
         hub = Hub(row(1, workflow=mac, age_h=60), row(20, "success", age_h=1),
@@ -706,6 +713,76 @@ class TestQaReruns(unittest.TestCase):
                 go(hub)
                 got = items(hub)[9]
                 self.assertEqual((got.evidence.collected, got.state), (collected, state))
+
+    def _red_then(self, status, end, proven=False):
+        """第 1 次真失敗並取過證，第 2 次沒跑成（`end`＝那次 job 的結論；queued＝還在排）。"""
+        test = "tools/t.py::test_real"
+        hub = Hub(row(9), row(10, "success", age_h=40), row(20, "success", age_h=1))
+        hub.log = f"FAILED {test} - AssertionError\n##[error]boom\n"
+        hub.green_log = f"PASSED {test if proven else 'tools/t.py::test_other'}\n"
+        hub.ran_at = {(9, 1): "failure", (9, 2): end}
+        go(hub, now=NOW - timedelta(hours=30))
+        self.assertEqual(items(hub)[9].evidence.failed_tests, (test,))
+        hub.rows[0].update(status=status, conclusion=None if end == "queued" else end,
+                           run_attempt=2, updated_at=(NOW - timedelta(hours=20)).isoformat())
+        hub.refuse_cancel = NOT_QUEUED
+        self.assertEqual(go(hub)[0], 0)
+        return hub, test
+
+    def test_a_rerun_that_never_ran_does_not_hide_the_real_red(self):
+        """最新那次沒跑成（次數加了卻還在排；跑到一半被新推送取消）：第 1 次的真失敗仍是證據。拿空的
+        那次來判會變成「沒有程式可修」，main 又有綠，守衛就放行——藏紅。"""
+        for status, end in (("queued", "queued"), ("completed", "cancelled")):
+            with self.subTest(end):
+                hub, test = self._red_then(status, end)
+                got = items(hub)[9]
+                self.assertEqual((got.evidence.failed_tests, got.evidence.fix), ((test,), None))
+                self.assertNotIn(got.state, (State.FIXED, State.ARCHIVED))
+                late = NOW + timedelta(hours=5)
+                live = [f for f in tick.population.list_runs(hub) if f.id == 9]
+                self.assertEqual(gate.judge(live, B.load(hub), late).excused, ())
+
+    def test_only_a_run_that_really_went_red_is_looked_back_to(self):
+        """往回找的是真的紅過的那次：超時算、只是被取消的不算；最新那次自己超時就是它自己的紅。"""
+        slow = [{"message": "The job has exceeded the maximum execution time of 20m0s"}]
+        for first, second, notes, category, judged in (
+                ("cancelled", "cancelled", {90: slow}, "timeout", 1),
+                ("cancelled", "cancelled", {}, "cancelled", 0),
+                ("failure", "cancelled", {91: slow}, "timeout", 0)):
+            with self.subTest(first=first, notes=sorted(notes)):
+                hub = Hub(row(9, "cancelled", attempt=2))
+                hub.ran_at, hub.notes = {(9, 1): first, (9, 2): second}, notes
+                red = next(iter(tick.population.list_runs(hub)))
+                got = evidence.collect(red, [red], None, run=hub)
+                self.assertEqual((got.category, got.judged, got.attempt), (category, judged, 2))
+        hub.ran_at, hub.notes = {(9, 1): "failure", (9, 2): "cancelled"}, {}
+        with mock.patch.object(lastrun.capacity, "judge_run", return_value=["沒領到機器"]):
+            self.assertEqual(evidence.collect(red, [red], None, run=hub).judged, 0)
+
+    def test_a_cancelled_rerun_is_rerun_again_and_closes_on_proof(self):
+        """真紅還沒被重跑確認過：再重跑；原測試在 main 上真的跑過了才結案。比的是紅的那次的 job。"""
+        hub, _ = self._red_then("completed", "cancelled")
+        got = items(hub)[9]
+        self.assertEqual((got.state, got.action, got.evidence.judged),
+                         (State.RERUN, "rerun_all", 1))
+        hub.rows.append(row(30, "success", age_h=-1))  # 之後才有的 main 綠，原測試列名通過
+        hub.green_log = "PASSED tools/t.py::test_real\n"
+        hub.calls.clear()
+        go(hub, now=NOW + timedelta(hours=3))
+        got = items(hub)[9]
+        self.assertEqual((got.state, got.evidence.fix.tests), (State.FIXED, "proven"))
+        asked = {n for c in hub.calls for n in (1, 2) if f"/runs/9/attempts/{n}/jobs" in " ".join(c)}
+        self.assertEqual(asked, {1}, "比的是紅的那次的 job，不是沒跑成的那次")
+
+    def test_a_rerun_seen_running_first_is_still_collected_when_it_ends(self):
+        """看板先看到重跑進行中（次數已換、證據還是上一次的），跑完後要取新的那次。"""
+        hub, _ = self._red_then("in_progress", "queued")
+        hub.log = "FAILED tools/t.py::test_second - x\n##[error]boom\n"
+        hub.ran_at[9, 2] = "failure"
+        hub.rows[0].update(status="completed", conclusion="failure", updated_at=NOW.isoformat())
+        go(hub, now=NOW + timedelta(hours=1))
+        got = items(hub)[9].evidence
+        self.assertEqual((got.attempt, got.failed_tests), (2, ("tools/t.py::test_second",)))
 
     def test_quiet_board_asks_for_no_relay(self):
         hub = Hub(row(1, age_h=900))
