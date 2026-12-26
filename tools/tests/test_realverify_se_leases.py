@@ -28,6 +28,7 @@ from unittest import mock
 
 from _bounded_wait import communicate_bounded, join_bounded, wait_for_exit, wait_until
 from _bounded_wait import survivors as still_alive
+from _platform_helpers import descendant_pids
 
 _TOOLS = Path(__file__).resolve().parents[1]
 if str(_TOOLS) not in sys.path:
@@ -862,19 +863,17 @@ class RealJobWorld:
         return parent
 
     def kids(self, parent):
-        def listed():
-            pairs = bootstrap_lock.list_pid_ppid_pairs_windows() or []
-            return [child for child, ppid in pairs if ppid == parent.pid]
-
-        wait_until(lambda: len(listed()) >= 2, "cmd 的子行程（conhost＋ping）", producer=parent)
-        return listed()
+        wait_until(lambda: len(descendant_pids(parent.pid)) >= 2, "cmd 的子行程（conhost＋ping）",
+                   producer=parent)
+        return descendant_pids(parent.pid)
 
     def kill_parent(self, parent):
         parent.kill()  # 只砍父（案例 `proc.kill()` 的形狀）
         wait_for_exit(parent)
-        for pid, _ppid in bootstrap_lock.list_pid_ppid_pairs_windows() or []:
-            if _ppid == parent.pid:  # 清理只認建立時刻相同的那一支：pid 回收後不得誤殺
-                self.case.addCleanup(self._kill_if_same, pid, proc_identity.created_filetime(pid))
+        # 只收建立時刻不早於父者：父行程編號被回收時，掌舵者的視窗（父行程早已結束）會冒充成子行程
+        # 而被單獨砍掉（2026-12-26 14:56 主控視窗無預警消失）
+        for pid in descendant_pids(parent.pid):
+            self.case.addCleanup(self._kill_if_same, pid, proc_identity.created_filetime(pid))
 
     def _kill_if_same(self, pid, born):
         if sys.platform != "win32":
