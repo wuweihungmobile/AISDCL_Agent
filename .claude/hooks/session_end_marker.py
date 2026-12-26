@@ -9,25 +9,27 @@ SessionStart 寫 `started_at`（證明這一代有接線；沒有它，缺結束
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(_ROOT, "tools", "lib"))
 
 
 def main() -> int:
     try:
         if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli") != "cli":
             return 0
-        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
+        from platform_utils import init_utf8_streams, read_hook_payload  # noqa: PLC0415
+
+        init_utf8_streams()
+        payload = read_hook_payload()
         sid = str(payload.get("session_id") or "")
         event = payload.get("hook_event_name")
         if not sid or any(c in sid for c in "\\/:*?\"<>|.") or event not in (
                 "SessionStart", "SessionEnd"):
             return 0
-        sys.path.insert(0, os.path.join(_ROOT, "tools", "lib"))
         from sessionctl import lost_window_facts as facts  # noqa: PLC0415
 
         if event == "SessionEnd":

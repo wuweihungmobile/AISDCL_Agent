@@ -306,8 +306,7 @@ FORK_PROMPT_TAIL = ("你是從舊視窗 fork 出來的新 session（舊視窗仍
 def spawn_resume(sid: str, pkg, *, runner=None, platform_name: str | None = None, env=None,
                  repo: Path | None = None, projects_dir: Path | None = None, alive=None, sleep=None,
                  wait_seconds: float = handoff.SPAWN_WAIT_SECONDS, claude: str | None = None,
-                 fork: bool = False, flag_from_tick: bool = False,
-                 prompt: str | None = None) -> int:
+                 fork: bool = False, flag_from_tick: bool = False, prompt: str = "") -> int:
     """F4 的 RESUME 路：另開可見互動視窗 `claude -r <sid> <提示>` 續原 session；`fork=True`（同 sid
     有活著的互動舊窗，QW §7.4）加 `--fork-session`，舊窗保留。成功憑證見 `park_spawn.finish`
     （普通＝行程活且原逐字稿變大；fork＝行程活且出現 stem ≠ 原 sid 的新逐字稿）。
@@ -330,8 +329,7 @@ def spawn_resume(sid: str, pkg, *, runner=None, platform_name: str | None = None
     tpath = proj / f"{sid}.jsonl"
     before = {p.name for p in proj.glob("*.jsonl")} if proj.is_dir() else set()
     size0 = tpath.stat().st_size if tpath.is_file() else 0
-    # 缺省＝park 用語；呼叫端（lost_window）可換
-    prompt = prompt or RESUME_PROMPT.format(pkg=pkg, rules=switch.FRESH_HARD_RULES)
+    prompt = prompt or RESUME_PROMPT.format(pkg=pkg, rules=switch.FRESH_HARD_RULES)  # 空＝park 用語
     if fork:
         prompt += FORK_PROMPT_TAIL.format(cmd=handoff._CMD, pkg=pkg)  # noqa: SLF001
     started, flags = datetime.now().astimezone(), getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10)

@@ -82,15 +82,18 @@ class ProbeFailureTest(unittest.TestCase):
     def test_cleanup_survives_one_failed_process_query_but_not_a_dead_probe(self) -> None:
         """收尾段一次查詢失敗就放棄＝沙盒視窗殘留；一直查不到仍要出聲。"""
         rows = [{"pid": 7, "name": "claude.exe", "cmd": "claude -r sid-x"}]
-        for answers, ok in (([sp.ProbeFailed(), rows], True), ([sp.ProbeFailed()] * 3, False)):
+        flaky = [sp.ProbeFailed(), rows] * 2  # 砍之前會再列一次確認身分，兩次都要熬得過單次失敗
+        for answers, ok in ((flaky, True), ([sp.ProbeFailed()] * 3, False)):
             with (
                 mock.patch.object(sp.os, "name", "nt"),
                 mock.patch.object(sp, "claude_procs", side_effect=answers),
-                mock.patch.object(sp.subprocess, "run"),
+                mock.patch("lib.proc_identity.created_filetime", return_value=1),
+                mock.patch("lib.proc_tree.kill_pid_tree", return_value=([7], [])) as kill,
                 mock.patch.object(sp.time, "sleep"),
             ):
                 if ok:
                     self.assertEqual(sp.kill_verified("sid-x"), [7])
+                    kill.assert_called_once_with(7, 1)
                 else:
                     self.assertRaises(sp.ProbeFailed, sp.kill_verified, "sid-x")
 

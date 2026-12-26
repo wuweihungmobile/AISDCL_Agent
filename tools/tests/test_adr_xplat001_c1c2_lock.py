@@ -748,7 +748,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_realverify_lib.py": 1299,
     "test_realverify_prd_coverage.py": 715,
     "test_realverify_sched_acl_owner.py": 152,
-    "test_realverify_se_criteria.py": 448,
+    "test_realverify_se_criteria.py": 451,
     "test_realverify_se_leases.py": 1337,
     "test_realverify_se_locks.py": 874,
     "test_realverify_se_snapshot.py": 653,
@@ -4237,7 +4237,7 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "第一百九十八列（OI-20261223-022、OI-20261226-017）："
      "git 說明頁不開瀏覽器、舊測試目錄回收、夜間測試換機器的回歸鎖，加本檔自身漂移，"
      "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
-    ("R214", 231151, 231756, +605,  # round-label-ok batcheightrepin199
+    ("R214", 231151, 231759, +608,  # round-label-ok batcheightrepin199
      "[非淨減法輪][回歸鎖軌已滿，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的R214 名冊列承接] "
      "第一百九十九列（OI-20261226-018、OI-20261226-019）："
      "連樹砍驗身分與掃描鎖、主控意外消失接回的回歸鎖，加本檔自身漂移，"
@@ -4343,7 +4343,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (103244, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (103247, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4589,7 +4589,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "近三週真實指令普查，擋到的都該擋；"
         "合入前另有獨立 QA 複驗；"
         "主控依凍結常態規則准許重釘。"
-        "第一百九十九列（batcheightrepin199）+605＝103244。"
+        "第一百九十九列（batcheightrepin199）+608＝103247。"
         "2026-12-26 14:56 掌舵者視窗被誤砍的真實事故為證；"
         "獨立 QA（s64）退回一次，"
         "P1 與 P2 全數修正、三個真機案例通過；"
@@ -5670,7 +5670,7 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 _REPIN_LOG_FROZEN_PREFIX_LEN = 546
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "7eb025d5bb121ee10c0d90dd15548a39687bdb4547b763d0f0b40db5b6debb28")
+    "1d2feb6106df5af0a4ea29a280a0efa63138b201954e3526869c84952187a3a1")
 
 
 def repin_log_history_digest(
@@ -6059,7 +6059,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "c9d21d3592f9", "73a7ea93d7f3", "DEF-200-586"),  # round-label-ok followupledger196
     ("R214", "73a7ea93d7f3", "f5f9e41fef1d", "DEF-200-586"),  # round-label-ok batchfiveledger197
     ("R214", "f5f9e41fef1d", "19ede5530679", "DEF-200-586"),  # round-label-ok batchsevenledger198
-    ("R214", "19ede5530679", "7eb025d5bb12", "DEF-200-586"),  # round-label-ok batcheightledger199
+    ("R214", "19ede5530679", "1d2feb6106df", "DEF-200-586"),  # round-label-ok batcheightledger199
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。

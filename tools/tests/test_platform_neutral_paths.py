@@ -5893,7 +5893,7 @@ class TestNoUnverifiedTreeKill(unittest.TestCase):
             scanned += 1
             offenders += [f"{rel}:{n}" for n in scan_tree_flag_kills(text, rel)]
         self.assertGreater(scanned, 3, "掃描面空了")
-        self.assertEqual(offenders, [], "改走 proc_tree.kill_pid_tree（AutoClaude 走 platform_caps）")
+        self.assertEqual(offenders, [], "改走 proc_tree.kill_pid_tree（AutoClaude：platform_caps）")
         self.assertEqual(readers, _PPID_TABLE_READERS)
 
     def test_scanner_has_teeth_and_ignores_single_kills(self) -> None:

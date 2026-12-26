@@ -3,8 +3,8 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
+from _temp_scope import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,9 +23,9 @@ class SessionEndMarkerHookTest(unittest.TestCase):
 
     def run_hook(self, payload, **env):
         text = payload if isinstance(payload, str) else json.dumps(payload)
-        done = subprocess.run([sys.executable, str(LAUNCHER), HOOK], input=text, text=True,
-                              encoding="utf-8", capture_output=True, timeout=60,
-                              env={**self.env, **env}, check=False)
+        done = subprocess.run(  # child-encoding-ok: launcher 轉手 runpy，hook 自帶 UTF-8
+            [sys.executable, str(LAUNCHER), HOOK], input=text, text=True, encoding="utf-8",
+            capture_output=True, timeout=60, env={**self.env, **env}, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def marker(self):

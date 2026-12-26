@@ -383,6 +383,7 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_check_hooks_liveness.py 3854→3857
 - test_openitems_run_died.py 461→458
 - test_platform_neutral_paths.py 5856→5920
+- test_realverify_se_criteria.py 448→451
 - test_realverify_se_leases.py 1255→1337
 - test_selfimproving_p7_push.py 4769→4767
 - test_session_end_marker.py 0→68
@@ -392,4 +393,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_sessionctl_quotawall.py 1174→1175
 - test_sessionctl_roster.py 999→1019
 
-逐檔差合計 +605；淨額 231151→231756，全額歸主軌，名冊 R214 列 102639→103244。
+逐檔差合計 +608；淨額 231151→231759，全額歸主軌，名冊 R214 列 102639→103247。
