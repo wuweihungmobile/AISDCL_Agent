@@ -11,6 +11,7 @@ import sys
 import time
 import uuid
 
+from ...sessionctl.quotawall_calc import LIVE_MIN_AGE_SEC
 from .. import fakeclaude
 from ..driver import EnvMissing
 from ..sandbox import Sandbox
@@ -208,7 +209,7 @@ def _claude_standin(sb: Sandbox) -> subprocess.Popen:
     exe = fakeclaude.build(sb.home)
     proj = sb.root / "tmp" / "standin_proj"
     proj.mkdir(parents=True, exist_ok=True)
-    fakeclaude.configure(sb.home, "resume_ok", sleep=240, projdir=proj)
+    fakeclaude.configure(sb.home, "resume_ok", sleep=420, projdir=proj)
     return kill_after(sb, [str(exe), "-r", "rv-standin-bg", "-p"], cwd=str(sb.root), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000 if sys.platform == "win32" else 0)  # noqa: S603
 
 
@@ -222,7 +223,7 @@ def _pace(ctx: CaseContext, sb: Sandbox, tr) -> str:
 
 @case("RV-QW32", "quotawall", refs=("E2E-QW-32", "REQ-QW-72", "REQ-QW-78"), spends_quota=False)
 def rv_qw32(ctx: CaseContext) -> None:
-    """E2E-QW-32′：seq 869 快照（讀數 80、reset＋38 分、N＝1 由假 claude 背景行程承擔）。(a) planner `--pace` 含 `短窗=converge five_hour 80% 剩 38 分`；
+    """E2E-QW-32′：seq 869 快照（讀數 80、reset＋38 分、N＝1 由假 claude 背景行程承擔；剛起時 N＝0，活滿 `LIVE_MIN_AGE_SEC` 才算，OI-20261226-014）。(a) planner `--pace` 含 `短窗=converge five_hour 80% 剩 38 分`；
     (b) `context_budget_guard` rc 2、stderr 含 QUOTA_VERDICT 且動作∈{NODISPATCH, WAIT_RESET}、不含「續派理由」；`sessionctl_guard` rc 0。"""
     sb = _replay_sandbox(ctx)
     tr = write_transcript(sb, ctx_tokens=289_000)
@@ -231,6 +232,10 @@ def rv_qw32(ctx: CaseContext) -> None:
     time.sleep(1.5)
     if proc.poll() is not None:
         raise EnvMissing(f"假 claude 背景行程沒有活著（rc={proc.returncode}）")
+    _measure(ctx, sb, tr, "t1002_young", 80, 38, 0)
+    time.sleep(LIVE_MIN_AGE_SEC + 5)
+    if proc.poll() is not None:
+        raise EnvMissing(f"假 claude 背景行程沒有活滿門檻（rc={proc.returncode}）")
     plan, action = _measure(ctx, sb, tr, "t1002", 80, 38, 1)
     out = _pace(ctx, sb, tr)
     title = next((ln for ln in out.splitlines() if "短窗=" in ln), "")

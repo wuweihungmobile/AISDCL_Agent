@@ -62,26 +62,30 @@ def drop_proc_cache() -> None:
     _proc_cache[:] = [0.0, None]
 
 
-def _background_claude(sid: str) -> int | None:
+def _background_claude(sid: str, min_age: float) -> int | None:
     """背景真 `claude` 行程數（`claude -p` 形態、命令列不含本 sid；與互動視窗無關——額度是帳號
-    共用，真機驗證／無人窗口燒的是同一池）。行程身分判準＝`procstop`；列舉失敗 ⇒ None。"""
+    共用，真機驗證／無人窗口燒的是同一池）。行程身分判準＝`procstop`；列舉失敗 ⇒ None。
+    只計當下已活滿 `min_age` 秒者（快取的是清單，年齡每次重算）；`created` 讀不到照算（偏保守）。"""
     now = time.monotonic()
     if _proc_cache[1] is None or now - _proc_cache[0] > _PROC_TTL_SEC:
         _proc_cache[:] = [now, procstop.list_processes()]
     procs = _proc_cache[1]
     if procs is None:
         return None
+    born_by = time.time() - min_age if min_age else float("inf")
     return sum(1 for p in procs if procstop.is_claude(p)
-               and procstop._PRINT_RE.search(p["cmd"]) and sid not in p["cmd"])
+               and procstop._PRINT_RE.search(p["cmd"]) and sid not in p["cmd"]
+               and (p.get("created") is None or p["created"] <= born_by))
 
 
-def live_count(sid: str, transcript) -> tuple[int, bool]:
+def live_count(sid: str, transcript,
+               min_age: float = quotawall_calc.LIVE_MIN_AGE_SEC) -> tuple[int, bool]:
     """W11c①的 N：在飛背景子代理（`roster.running`，純讀檔）＋背景 claude 行程；不含主控與待派者。
     回 `(N, 量得到)`；任一半量不到 ⇒ 該半算 0 且第二值 False（PLAN 行標 `n_live=?`）。零 token。"""
     try:
         slug_dir = Path(transcript).parent if transcript is not None else None
         agents = len(roster.running(sid, projects_dir=slug_dir))
-        procs = _background_claude(sid)
+        procs = _background_claude(sid, min_age)
         return agents + (procs or 0), procs is not None
     except Exception:  # noqa: BLE001 — fail-open：量不到＝不加燒量（與 r8 公式同）
         return 0, False

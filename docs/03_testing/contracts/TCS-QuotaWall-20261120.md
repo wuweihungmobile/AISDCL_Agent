@@ -353,7 +353,7 @@
 |---|---|---|---|
 | REQ-QW-70 | （W11a）主控 Agent／Task／Workflow 的 PreToolUse 呼叫 `quotawall.pretool_verdict`：`nodispatch`／`close` ⇒ rc 2，訊息含階段、D、R、V、L、`calibrated`、ping_pp 來源與步驟；子代理放行；`續派理由：<≥8 字>` 放行記 `quotawall_override`；與收斂閘同時成立只出收斂閘＋一行摘要（REQ-QW-10 的接線兌現） | H.3 W11a | Q4 【r10 註記：被 QVD 取代或收窄，以 §9.1 為準】 |
 | REQ-QW-71 | （W11a 順序鎖）`sessionctl_guard` 接上 `pretool_verdict` 的同時，`ping_pp_eff` 的乾淨樣本門檻（REQ-QW-74）必須已生效：污染樣本 `[6.0]`（agents=1）不得使 12:16 情境（讀數 47%）被擋；半成品不得留在運作路徑（被停的包保全後移出工作樹） | H.2 | Q4、W11c 【r10 註記：被 QVD 取代或收窄，以 §9.1 為準】 |
-| REQ-QW-72 | （W11c①）`L＝V＋AGENT_EST＋burn_live×min(D,T_OBS)`，`burn_live＝BURN×N`，N＝在飛背景子代理＋背景真 `claude` 行程；`T_OBS＝30` 只准下修；N＝0 ⇒ 與 r8 逐位相同；不新增設定鍵（沿用 `BURN_PP_PER_MIN`、`AGENT_EST_PP`） | H.3 W11c① | W11c |
+| REQ-QW-72 | （W11c①）`L＝V＋AGENT_EST＋burn_live×min(D,T_OBS)`，`burn_live＝BURN×N`，N＝在飛背景子代理＋背景真 `claude` 行程（行程須已活滿 `LIVE_MIN_AGE_SEC＝120` 秒，`created` 讀不到照算；REQ-QW-73 的乾淨判定不套此門檻；OI-20261226-014）；`T_OBS＝30` 只准下修；N＝0 ⇒ 與 r8 逐位相同；不新增設定鍵（沿用 `BURN_PP_PER_MIN`、`AGENT_EST_PP`） | H.3 W11c① | W11c |
 | REQ-QW-73 | （W11c②）相鄰兩次 ping 叫醒之間任一時刻有在飛子代理或背景 `claude` 行程 ⇒ Δ 不寫進 `ping_costs`（不乾淨）；讀不到在飛狀態 ⇒ 視為不乾淨 | H.3 W11c② | W11c |
 | REQ-QW-74 | （W11c③）量測僅在乾淨樣本 ≥ 3 且量測平均 ≤ 縮放／校準值×3 時合格；`ping_pp_eff＝max(縮放／校準值, 合格量測均值)`（保留 S-25 只抬不降；QA W13 P2-2），無合格量測 ⇒ 縮放／校準值；超上限整批丟棄並落 `ping_cost_outlier`；`kw_ledger` schema `/1`→`/2`（每筆 `{pp,clean}`），舊檔一律不乾淨、讀回 `[]`；`qw_schema.ping_costs` 只回乾淨 pp，跨包欄名仍十一個 | H.3 W11c③ | W11c |
 | REQ-QW-75 | （W11d①）額度閂鎖拆兩條序列各自閂鎖：原始讀數 prepare＜halt、計畫 nodispatch＜close；任一序列升級即重新觸發；同序列同級／較低級不出聲；閂鎖檔升 schema，舊檔視為無閂鎖 | H.3 W11d | W11d 【r10 註記：被 QVD 取代或收窄，以 §9.1 為準】 |
@@ -397,7 +397,7 @@
 |---|---|---|
 | MU-QW-52 | 拿掉 `sessionctl_guard` 對 `quotawall.pretool_verdict` 的呼叫（或對主控放行） | AT-QW-83、E2E-QW-32(b) 【r10：突變與必紅已改寫，見 §9.3】 |
 | MU-QW-53 | 拿掉乾淨樣本門檻（n＝1 即採用量測值）而保留 hook 接線 | AT-QW-84、AT-QW-87①、AT-QW-88、AT-QW-96、E2E-QW-31 |
-| MU-QW-54 | `L` 拿掉 `burn_live×min(D,T_OBS)` 項，或 N 只算子代理不算背景 claude 行程 | AT-QW-85、E2E-QW-32(b) |
+| MU-QW-54 | `L` 拿掉 `burn_live×min(D,T_OBS)` 項，或 N 只算子代理不算背景 claude 行程，或剛起的行程也算進 N | AT-QW-85、E2E-QW-32(b) |
 | MU-QW-55 | `ping_cost` 在區間內有在飛代理／背景 claude 仍記入 | AT-QW-86、E2E-QW-33 |
 | MU-QW-56 | `MIN_CLEAN_SAMPLES` 改 1，或拿掉 `OUTLIER_X` 上限 | AT-QW-87②③④、E2E-QW-33 |
 | MU-QW-57 | 閂鎖回單一序列（prepare＜nodispatch＜close＜halt 一條） | AT-QW-89、E2E-QW-34 【r10：突變與必紅已改寫，見 §9.3】 |

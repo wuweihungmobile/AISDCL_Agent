@@ -28,6 +28,9 @@ BURN_DEFAULT_PP_PER_MIN = 1.0   # pp／分（基礎；`AUTOSDD_QUOTAWALL_BURN_PP
 AGENT_BURN_PP_PER_MIN = 0.4     # pp／分／支（程式常數，不設鍵）
 AGENT_EST_DEFAULT_PP = 5.0
 T_OBS = 30                   # W11c①：在飛者燒量觀察窗（分鐘）；只准下修（過大＝大 D 恆 nodispatch）
+# 背景 `claude -p` 活滿這麼久（秒）才算派工判決的在飛單位（OI-20261226-014）：`limit_of` 把每個單位
+# 算成 `T_OBS` 分的燒量；實量近 14 天 82 支：74 支 ≤45 秒、1 支 66 秒，其餘 182～1332 秒。
+LIVE_MIN_AGE_SEC = 120
 MIN_CLEAN_SAMPLES = 3        # W11c③：量測值採用的乾淨樣本下限；只准上修
 OUTLIER_X = 3                # W11c③：量測均值超過縮放／校準值×此倍數即整批離群；只准下修
 KEY_PP = "AUTOSDD_QUOTAWALL_PP_PER_KUNIT"

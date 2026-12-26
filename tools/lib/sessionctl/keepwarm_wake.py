@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import NamedTuple
 
 from . import quotawall_calc, quotawall_plan, quotawall_schema, seal, switch
@@ -247,13 +248,14 @@ def ping_cost(sid: str, row: dict, p, now: float, *, transcript=None, live=None)
     """S-25：相鄰兩次 ping 叫醒的讀數差。回 `(last, costs, last_reset)` 供寫帳（`last` 帶本次
     在飛數作第三欄）。Δ 只在上一筆存在、兩筆皆非 stale、同一視窗、Δ ≥ 0 時**候選**；候選 Δ 再過
     `interval_clean`（W11c②）：乾淨才入 `ping_costs`，不乾淨只落痕跡 `clean=false`。本次讀數
-    stale／量不到 ⇒ `last` 清空。`live(sid, transcript)->(N, 量得到)` 缺＝`quotawall_plan.live_count`。"""  # noqa: E501
+    stale／量不到 ⇒ `last` 清空。`live(sid, transcript)->(N, 量得到)` 缺＝`live_count` 且
+    **不套年齡門檻**：剛起的行程一樣污染樣本（派工判決的門檻不適用於乾淨判定）。"""
     costs, prev = list(row["costs"]), row["last"]
     pct = _pct(p)
     if p is None or pct is None or p.reset is None or p.stale:
         return None, costs, None
     try:
-        n_now, known = (live or quotawall_plan.live_count)(sid, transcript)
+        n_now, known = (live or partial(quotawall_plan.live_count, min_age=0))(sid, transcript)
         n_now = n_now if known else None
     except Exception:  # noqa: BLE001 — 讀不到在飛數 ⇒ 不乾淨（不是例外）
         n_now = None

@@ -16,6 +16,7 @@ import io
 import json
 import os
 import sys
+import time
 import unittest
 from _temp_scope import tempfile
 from contextlib import redirect_stderr
@@ -1048,6 +1049,34 @@ class LiveBurnTest(_Base):
                     return_value=listed):
                     self.assertEqual(quotawall_plan.live_count(SID, self.transcript), want)
         quotawall_plan._proc_cache[:] = [0.0, None]
+
+    def test_a_seconds_old_background_claude_is_not_a_burning_unit(self) -> None:
+        """OI-20261226-014（2026-12-26 08:09 重放）：兩支剛起的短 `claude -p` 曾讓 71% 派工被擋。
+        活滿門檻的照算照擋；`created` 讀不到照算；年齡按每次計數當下算，不跟行程清單一起快取。"""
+        from lib.sessionctl import quotawall_plan  # noqa: PLC0415
+
+        def plan_with(pct, *ages):
+            procs = [{"pid": i, "cmd": "claude.exe -p x", "name": "claude.exe",
+                      "created": None if age is None else time.time() - age}
+                     for i, age in enumerate(ages)]
+            quotawall_plan.drop_proc_cache()
+            with mock.patch.object(quotawall_plan.procstop, "list_processes", return_value=procs):
+                got = self.plan(pct, 80, live_fn=None)
+            return got.stage, round(got.limit, 2), got.n_live
+
+        self.assertEqual(plan_with(71, 10, 10), plan_with(71))
+        self.assertEqual(plan_with(71)[0::2], ("free", 0))
+        self.assertEqual(plan_with(71, 1200, 1200)[0::2], ("nodispatch", 2))
+        self.assertEqual(plan_with(85, 1200, 10)[0::2], ("nodispatch", 1))
+        self.assertEqual(plan_with(71, None, None)[0::2], ("nodispatch", 2))
+        later = time.time() + quotawall_calc.LIVE_MIN_AGE_SEC
+        born = [{"pid": 1, "cmd": "claude -p x", "name": "claude", "created": time.time()}]
+        quotawall_plan.drop_proc_cache()
+        with mock.patch.object(quotawall_plan.procstop, "list_processes", return_value=born):
+            self.assertEqual(quotawall_plan.live_count(SID, self.transcript), (0, True))
+            self.assertEqual(quotawall_plan.live_count(SID, self.transcript, 0), (1, True))
+            with mock.patch.object(quotawall_plan.time, "time", return_value=later):
+                self.assertEqual(quotawall_plan.live_count(SID, self.transcript), (1, True))
 
 
 class BurnUnitsTest(_Base):
