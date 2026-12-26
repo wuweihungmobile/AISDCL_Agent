@@ -1945,6 +1945,9 @@ _REGISTRATION_BASELINE: dict[tuple[str, str], frozenset[str]] = {
     # 收尾常態規則的機械物（2026-11-01；立案 sid 655d9777 line 8687）：散文交棒且本回合無
     # AskUserQuestion ⇒ decision:block 推回一次（第二次 Stop 放行）。契約見該條目 _comment。
     ("Stop", ".claude/hooks/check_pending_handoff.py"): frozenset({"*"}),
+    # 主控行程意外消失的接回（PRD §4.5.15）：起訖紀錄。
+    ("SessionStart", ".claude/hooks/session_end_marker.py"): frozenset({"*"}),
+    ("SessionEnd", ".claude/hooks/session_end_marker.py"): frozenset({"*"}),
     ("PreCompact", ".claude/hooks/precompact_restart_point.py"): frozenset({"*"}),
     # sessionctl 第二段（ADR-XPLAT-004 §2.13；TCS AT-SC-85／86）：SendMessage 續棒成本閘
     # 與 Stop 出聲；Stop 無 matcher ⇒ `*`。逃生口 AUTOSDD_SESSIONCTL_GUARD_OFF。

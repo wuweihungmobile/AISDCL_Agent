@@ -25,7 +25,37 @@
     ]
   },
   "hooks": {
+    "SessionEnd": [
+      {
+        "_comment": "主控行程意外消失的接回（PRD §4.5.15；OI-20261226-019）：SessionEnd 落 {reason, at}；缺這筆＝被砍或當掉。 恆 exit 0、不出聲。回歸鎖 tools/tests/test_session_end_marker.py。",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/.venv/Scripts/pythonw.exe",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/_hook_launcher.py",
+              ".claude/hooks/session_end_marker.py"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "SessionStart": [
+      {
+        "_comment": "主控行程意外消失的接回（PRD §4.5.15；OI-20261226-019）：SessionStart 記 started_at（證明這一代有接線）並記下活著的視窗。 恆 exit 0、不出聲。回歸鎖 tools/tests/test_session_end_marker.py。",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/.venv/Scripts/pythonw.exe",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/_hook_launcher.py",
+              ".claude/hooks/session_end_marker.py"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
       {
         "hooks": [
           {
