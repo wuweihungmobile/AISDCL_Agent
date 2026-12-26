@@ -64,6 +64,7 @@ class Gh:
         self.issues: list[dict] = []
         self.jobs: dict[int, list[dict]] = {}
         self.status: dict[int, str] = {}
+        self.updated: dict[int, datetime] = {}
         self.attempt = 2
         self.dispatched: list[dict] = []
         self.tips = {"main": TIP}
@@ -100,6 +101,7 @@ class Gh:
             rows = self.jobs.get(rid, [])
             return 0, json.dumps({"total_count": len(rows), "jobs": rows}), ""
         return 0, json.dumps({"id": rid, "status": self.status.get(rid, "queued"),
+                              "updated_at": self.updated.get(rid, NOW).isoformat(),
                               "run_attempt": self.attempt}), ""
 
 
@@ -194,17 +196,19 @@ class ExecuteTest(unittest.TestCase):
         self.assertEqual(gh.writes, [])
 
     def test_a_dead_queue_is_reread_right_before_it_is_cancelled(self):
-        """清單是幾分鐘前的：這期間真的開始跑了就不准取消。"""
+        """清單是幾分鐘前的：這期間開始跑了、或剛有人按了重跑（仍是 queued），都不准取消。"""
         ghost = item(fact(1, att=3, status="queued", age=2), action=CANCEL_STUCK)
-        for seen, sent in (("queued", 1), ("in_progress", 0), ("completed", 0)):
-            with self.subTest(seen):
+        listed = ghost.run.updated_at
+        for seen, moved, sent in (("queued", listed, 1), ("queued", NOW, 0),
+                                  ("in_progress", listed, 0), ("completed", listed, 0)):
+            with self.subTest(seen, moved=moved):
                 gh = Gh()
-                gh.status[1] = seen
+                gh.status[1], gh.updated[1] = seen, moved
                 self.assertEqual(actuate.execute([ghost], run=gh, dry_run=False), [(1, True)])
                 self.assertEqual([w[-1] for w in gh.writes],
                                  ["repos/{owner}/{repo}/actions/runs/1/cancel"] * sent)
         gh, errors = Gh(), {}
-        gh.fail = "/cancel"
+        gh.fail, gh.updated[1] = "/cancel", listed
         self.assertEqual(actuate.execute([ghost], run=gh, dry_run=False, errors=errors),
                          [(1, False)])
         self.assertIn("500", errors[1])

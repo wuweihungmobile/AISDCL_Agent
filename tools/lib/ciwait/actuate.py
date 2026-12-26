@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from . import board, capacity, decide, evidence, population
 from .evidence import REPO, jobs_of
-from .ghio import GhError, Runner, gh_read, gh_write
+from .ghio import GhError, Runner, gh_read, gh_write, parse_ts
 from .groups import (  # noqa: F401  -- 呼叫端與測試沿用 `actuate.<名>`
     FLAKY_LINE,
     ISSUE_LABEL,
@@ -177,10 +177,12 @@ def _on_route(fact: RunFact, run: Runner) -> bool:
 
 
 def _cancel(fact: RunFact, run: Runner) -> str | None:
-    """取消卡死的排隊；回傳同 `_send`。清單是幾分鐘前的，動手前再讀一次：真的開始跑了就不動它。"""
+    """取消卡死的排隊；回傳同 `_send`。清單是幾分鐘前的，動手前再讀一次：開始跑了、或剛有人按了
+    重跑（更新時間變了，重新排隊）就不動它。"""
     path = f"{REPO}/actions/runs/{fact.id}"
     try:
-        if gh_read(["gh", "api", path], run).get("status") != "queued":
+        row = gh_read(["gh", "api", path], run)
+        if row.get("status") != "queued" or parse_ts(row.get("updated_at")) != fact.updated_at:
             return ""
         why = gh_write(["gh", "api", "-X", "POST", f"{path}/cancel"], run)[0]
     except ReadError as exc:

@@ -1338,7 +1338,7 @@ def test_shutdown_stops_a_running_stage_and_leaves_no_running_row(
     script = custom_script(tmp_path, lambda steps: None)
     patch_step(script, "research", 0, delay=600)              # 假 claude 長時間不結束
     rig = build_rig(make_bridge, settings, tmp_path, monkeypatch, tree, rdb, script=script,
-                    research_step_timeout_seconds=300)
+                    research_step_timeout_seconds=1800)  # 遠大於下面的 300：只有 shutdown 停得了它
     rid = create(rig)
     run_stage(rig, rid, "research", wait=False)
     wait_until(lambda: rig.trace.is_file() and "research" in rig.trace.read_text(encoding="utf-8"))

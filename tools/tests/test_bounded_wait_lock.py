@@ -35,6 +35,7 @@ DEADLINE_CEILING_SECONDS = 600
 CEILING_FLOOR_SECONDS = 60
 _TIGHT = "牆鐘上限不到一分鐘：改判 CPU 時間／外呼次數／事件先後（註記不豁免）"
 _CLOCKS = {"monotonic", "time", "perf_counter"}
+_UNITS = {"seconds": 1, "minutes": 60, "hours": 3600, "days": 86400}
 _SPAWNS = ("Popen(", "subprocess.run(", "run_bounded(")
 _QUOTA_SEEDS = ("_seed_low_quota", "calm_quota_env", "write_cache")
 
@@ -46,27 +47,61 @@ def _number(node: ast.AST | None) -> float | None:
 
 
 def _is_clock(node: ast.AST) -> bool:
-    """`time.monotonic()` 這類牆鐘讀數；`_time.time()`、`__import__("time").time()` 也算。"""
-    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-            and node.func.attr in _CLOCKS and "time" in ast.unparse(node.func.value))
+    """牆鐘讀數：`time.time()`、`__import__("time").time()`、`monotonic()`、`datetime.now()`。"""
+    if not isinstance(node, ast.Call):
+        return False
+    if isinstance(node.func, ast.Name):
+        return node.func.id in _CLOCKS - {"time"}
+    owner = ast.unparse(node.func.value) if isinstance(node.func, ast.Attribute) else ""
+    return bool(owner) and (node.func.attr in _CLOCKS and "time" in owner
+                            or node.func.attr == "now" and "datetime" in owner)
 
 
 def _clock_in(node: ast.AST, names: set[str]) -> bool:
     return any(_is_clock(n) or isinstance(n, ast.Name) and n.id in names for n in ast.walk(node))
 
 
+def _assigned(nodes) -> dict[str, ast.AST]:
+    found: dict[str, ast.AST] = {}
+    for node in nodes:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            found.update({t.id: node.value for t in targets if isinstance(t, ast.Name)})
+    return found
+
+
+def _seconds(node: ast.AST, known: dict[str, ast.AST], depth: int = 4) -> float:
+    """這個上限最多給幾秒：名字照賦值展開；查不到來源（參數、匯入）就不判，當成夠寬。"""
+    if isinstance(node, ast.Call):
+        name = ast.unparse(node.func).rsplit(".", 1)[-1]
+        if name == "timedelta":
+            return sum(_UNITS.get(k.arg, 0) * (_number(k.value) or 0) for k in node.keywords)
+        if name in ("max", "min"):
+            return max(_seconds(a, known, depth) for a in node.args)
+        return float("inf") if node.args or node.keywords else 0  # 無參數的讀數不會讓上限變寬
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        name = node.id if isinstance(node, ast.Name) else node.attr
+        return _seconds(known[name], known, depth - 1) if depth and name in known else float("inf")
+    return max([_number(node) or 0]
+               + [_seconds(child, known, depth) for child in ast.iter_child_nodes(node)])
+
+
 def _ceilings(node: ast.AST) -> list[tuple[ast.AST, ast.AST]]:
     """這個斷言裡每一組「前者必須小於後者」。"""
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and len(node.args) > 1:
-        first, second = node.args[:2]
-        return {"assertLess": [(first, second)], "assertLessEqual": [(first, second)],
-                "assertGreater": [(second, first)], "assertGreaterEqual": [(second, first)],
-                }.get(node.func.attr, [])
-    if not (isinstance(node, ast.Assert) and isinstance(node.test, ast.Compare)):
+    flip, test = False, node.test if isinstance(node, ast.Assert) else None
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
+        name, args = node.func.attr, node.args[:2]
+        if len(args) == 2 and name in ("assertLess", "assertLessEqual"):
+            return [tuple(args)]
+        if len(args) == 2 and name in ("assertGreater", "assertGreaterEqual"):
+            return [tuple(args[::-1])]
+        if name in ("assertTrue", "assertFalse"):
+            flip, test = name == "assertFalse", args[0]
+    if not isinstance(test, ast.Compare):
         return []
-    sides = [node.test.left, *node.test.comparators]
-    return [pair if isinstance(op, (ast.Lt, ast.LtE)) else pair[::-1]
-            for op, *pair in zip(node.test.ops, sides, sides[1:], strict=False)
+    sides = [test.left, *test.comparators]
+    return [tuple(pair if isinstance(op, (ast.Lt, ast.LtE)) != flip else pair[::-1])
+            for op, *pair in zip(test.ops, sides, sides[1:], strict=False)
             if isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE))]
 
 
@@ -86,11 +121,15 @@ def _call_problem(node: ast.Call) -> str:
     return ""
 
 
-def _scope_problems(func: ast.AST) -> list[tuple[ast.AST, str]]:
+def _scope_problems(func: ast.AST, shared: dict[str, ast.AST]) -> list[tuple[ast.AST, str]]:
     """一個函式內：固定期限迴圈，以及拿牆鐘量差做的斷言。"""
     deadlines: set[str] = set()
     elapsed: set[str] = set()
-    budgets: dict[str, float] = {}  # 期限變數 → 它給了幾秒；看不出來（常數名、參數）就不判
+    known = {**shared, **_assigned(ast.walk(func))}
+    for name, value in known.items():
+        if any(isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub) and _is_clock(n.left)
+               and _number(n.right) is None for n in ast.walk(value)):
+            elapsed.add(name)
     for node in ast.walk(func):
         if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.BinOp)):
             continue
@@ -98,16 +137,12 @@ def _scope_problems(func: ast.AST) -> list[tuple[ast.AST, str]]:
         names = {t.id for t in node.targets if isinstance(t, ast.Name)}
         if isinstance(op, ast.Add) and from_clock:
             budget = _number(node.value.right)
-            budgets.update(dict.fromkeys(names, float("inf") if budget is None else budget))
             if budget is None or budget < DEADLINE_CEILING_SECONDS:
                 deadlines |= names
-        elif isinstance(op, ast.Sub) and from_clock and _number(node.value.right) is None:
-            elapsed |= names
     found = []
     for node in ast.walk(func):
         tight = [limit for value, limit in _ceilings(node) if _clock_in(value, elapsed)
-                 and max(budgets.get(n.id, 0) if isinstance(n, ast.Name) else _number(n) or 0
-                         for n in ast.walk(limit)) < CEILING_FLOOR_SECONDS]
+                 and _seconds(limit, known) < CEILING_FLOOR_SECONDS]
         if tight:
             found.append((node, _TIGHT))
         elif isinstance(node, ast.While) and _clock_in(node.test, set()):
@@ -131,9 +166,11 @@ def scan(source: str) -> list[tuple[int, str]]:
     lines = source.splitlines()
     found = [(node, why) for node in ast.walk(tree) if isinstance(node, ast.Call)
              for why in [_call_problem(node)] if why]
+    shared = _assigned([*tree.body, *(n for c in tree.body if isinstance(c, ast.ClassDef)
+                                      for n in c.body)])
     for func in ast.walk(tree):
         if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            found += _scope_problems(func)
+            found += _scope_problems(func, shared)
     return sorted({(node.lineno, why) for node, why in found if why == _TIGHT
                    or not any(MARKER in ln for ln in lines[node.lineno - 1:node.end_lineno])})
 
@@ -186,20 +223,26 @@ class FixedDeadlineLockTest(unittest.TestCase):
         offenders = []
         for path in (p for tree in trees for p in sorted(tree.rglob("*.py"))):
             source = path.read_text(encoding="utf-8")
-            if any(f"{clock}()" in source for clock in _CLOCKS):
+            if any(clock in source for clock in ("monotonic(", "perf_counter(", "time()", "now(")):
                 offenders += [f"{path.relative_to(REPO).as_posix()}:{line} {why}"
                               for line, why in scan(source) if why == _TIGHT]
         self.assertEqual(offenders, [], "\n".join(offenders))
 
     def test_a_tight_ceiling_is_red_however_it_is_written(self) -> None:
         start = "def f(s):\n t0 = time.time()\n took = time.time() - t0\n"
-        for line in (f"s.assertLess(took, 5 + 40 * unit)  {MARKER}理由", "assert took < 2.0",
-                     "s.assertGreater(9, took)", "assert 0 < took <= limit",
+        for line in (f"s.assertLess(took, 5 + 40 * unit())  {MARKER}理由", "assert took < 2.0",
+                     "s.assertGreater(9, took)", "limit = 5 + unit()\n assert 0 < took <= limit",
+                     "s.assertTrue(took < 2)", "s.assertFalse(took > 2)", "assert took < SHORT",
+                     "gap = (datetime.now() - at).total_seconds()\n assert abs(gap) < 2",
+                     "assert monotonic() - t0 < 5",
                      "s.assertLess(__import__('time').monotonic() - t0, 25)",
                      "end = time.monotonic() + 20\n assert time.monotonic() < end"):
             with self.subTest(line=line):
-                self.assertIn(_TIGHT, [why for _, why in scan(f"{start} {line}\n")])
+                self.assertIn(_TIGHT, [why for _, why in scan(f"SHORT = 3\n{start} {line}\n")])
         for line in ("assert took < 300", "assert took >= 0.25", "assert took < timeout + 120",
+                     "assert took < LIMIT", "s.assertFalse(took < 2)", "assert took < max(90, x)",
+                     "due = resume(delay_minutes=5)\n assert due > datetime.now()",
+                     "assert datetime.now() - at < timedelta(minutes=6)",
                      "assert time.process_time() - t0 < 2",
                      "old = time.time() - 9\n assert old < x",
                      "end = time.monotonic() + LIMIT\n assert time.monotonic() < end"):

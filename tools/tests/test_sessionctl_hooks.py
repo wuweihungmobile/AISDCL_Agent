@@ -515,14 +515,15 @@ class HookParkTest(unittest.TestCase):
     def test_at_pk_35_stop_pushes_back_a_quota_stop_without_a_credential(self) -> None:
         """sessionctl_guard.py：有排程載具的平台上 ⇒ rc 0＋`decision:block`（含 park 指令）；
         沒有載具的平台（Linux）⇒ 靜默（與 `park` rc 4 同源）。`stop_hook_active`／GUARD_OFF ⇒
-        靜默。每次回合結束都會跑它，所以另判成本：不連網、外呼至多 3 支（列一次行程表算一支）。"""
+        靜默。每個回合都跑它，所以另判成本：不連網、外呼至多 1 支（列行程）、CPU < 5 秒。"""
         import schedule_backend
         env, slug = self._env(), _project(self)
-        first, spawned, connected = run_audited(
+        first, spawned, connected, cpu = run_audited(
             HOOK, log=slug / "audit.jsonl", input=json.dumps(_stop(slug)), capture_output=True,
             encoding="utf-8", errors="replace", cwd=str(ROOT), env=_hook_env(env))
         self.assertEqual(connected, [])
-        self.assertLessEqual(len(spawned), 3, spawned)
+        self.assertLessEqual(len(spawned), 1, spawned)
+        self.assertLess(cpu, 5.0)
         self.assertEqual(first.returncode, 0, first.stderr)
         if schedule_backend.has_carrier():
             doc = json.loads(first.stdout)

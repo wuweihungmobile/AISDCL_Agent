@@ -181,9 +181,10 @@ class TestCheckpointManager:
     def test_schedule_resume_zero_delay(self, tmp_path):
         mgr = CheckpointManager(str(tmp_path))
         cp = self._make_cp()
+        before = datetime.now()
         resume_at = mgr.schedule_resume(cp, delay_minutes=0)
-        # 0 分鐘 delay → 幾乎立即（< 2 秒差）
-        assert abs((resume_at - datetime.now()).total_seconds()) < 2
+        # 0 分鐘 delay → 就是呼叫的那一刻（判先後，不量差幾秒）
+        assert before <= resume_at <= datetime.now()
 
     def test_seconds_until_resume_future(self, tmp_path):
         mgr = CheckpointManager(str(tmp_path))

@@ -3221,6 +3221,7 @@ class OsSpawnRefusalIsRetriedOnceTest(unittest.TestCase):
                 ok, started, out = self.launches(*answers)
                 self.assertEqual((ok, started), want, out)
                 self.assertEqual(out.count("[os-spawn-retry]"), started - 1)
+                self.assertEqual(out.count("第一次的原文"), started - 1)
 
 
 class ParallelShardCrashDoesNotRaiseTest(unittest.TestCase):

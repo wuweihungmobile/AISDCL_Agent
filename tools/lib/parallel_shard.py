@@ -603,10 +603,13 @@ def run_parallel(
                 elapsed = time.monotonic() - started_at
                 finish_at = time.monotonic() - overall_start
                 if module not in retried and _spawn_refused(proc.returncode, stdout, stderr):
+                    raw = f"{stderr}\n{stdout}"
+                    at = raw.find(_OS_SPAWN_REFUSED)
                     with started_lock:
                         retried.add(module)
                         print(f"[os-spawn-retry] {module}：作業系統當下建不出子行程、測試沒跑到，"
-                              "重跑一次（第二次仍紅就算紅）", flush=True)
+                              "重跑一次（第二次仍紅就算紅）。第一次的原文："
+                              f"{raw[max(0, at - 200):at + 300]!r}", flush=True)
                     pending.put(module)
                     continue
                 results.put((module, proc.returncode, stdout, stderr, elapsed, finish_at))

@@ -2800,7 +2800,7 @@ class SentinelWiringTest(unittest.TestCase):
         env.update(extra or {})
         payload = json.dumps({"hook_event_name": "SessionStart", "source": "startup",
                               "transcript_path": str(self.tmp / "live.jsonl")})
-        proc, self.spawned, _ = run_audited(
+        proc, self.spawned, *_ = run_audited(
             _HOOK, log=self.tmp / "audit.jsonl", input=payload, env=env, capture_output=True,
             encoding="utf-8", errors="replace")
         return proc
@@ -2830,7 +2830,7 @@ class SentinelWiringTest(unittest.TestCase):
         env.update(extra or {})
         payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Read",
                               "transcript_path": str(transcript)})
-        proc, self.spawned, _ = run_audited(
+        proc, self.spawned, *_ = run_audited(
             _HOOK, log=self.tmp / "audit.jsonl", input=payload, env=env, capture_output=True,
             encoding="utf-8", errors="replace")
         return proc

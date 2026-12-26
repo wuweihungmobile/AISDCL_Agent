@@ -280,6 +280,7 @@ def test_a_real_process_tree_is_sampled_with_the_contract_types() -> None:
     try:
         assert parent.stdout is not None
         child_pid = int(parent.stdout.readline())
+        asked = datetime.now(UTC)
         sample = TreeSampler(parent.pid).sample()
         assert sample is not None
         assert isinstance(sample.cpu_percent, float) and 0.0 <= sample.cpu_percent <= 100.0
@@ -289,7 +290,7 @@ def test_a_real_process_tree_is_sampled_with_the_contract_types() -> None:
         assert psutil.pid_exists(child_pid)
         stamp = datetime.fromisoformat(sample.sampled_at)
         assert stamp.utcoffset() == timedelta(0)
-        assert abs((datetime.now(UTC) - stamp).total_seconds()) < 30
+        assert asked <= stamp <= datetime.now(UTC)
     finally:
         _kill_tree(parent)
 
@@ -531,6 +532,7 @@ def fast_sampler(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_running_run_exposes_resources_and_they_disappear_when_it_ends(
         fast_sampler, make_bridge: Callable[..., Any], run_body) -> None:
     live = make_bridge()
+    asked = datetime.now(UTC)
     info = live.post_run(run_body(delay="30")).json()
     rid = info["run_id"]
     try:
@@ -542,7 +544,7 @@ def test_a_running_run_exposes_resources_and_they_disappear_when_it_ends(
         assert isinstance(res["process_count"], int) and res["process_count"] >= 1
         stamp = datetime.fromisoformat(res["sampled_at"])
         assert stamp.utcoffset() == timedelta(0)
-        assert abs((datetime.now(UTC) - stamp).total_seconds()) < 120, "樣本要是新鮮的"
+        assert asked <= stamp <= datetime.now(UTC), "樣本要是這次執行才取的"
         assert run["pid"] == info["pid"], "既有的 pid 欄位照舊（只增不減）"
         first = res["sampled_at"]
         deadline = time.monotonic() + 120
