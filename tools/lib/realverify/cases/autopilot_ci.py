@@ -224,6 +224,9 @@ def ci02_red_push_opens_item(ctx: CaseContext) -> None:
 
 def _green_after(red: str, workflow: str) -> str:
     """main 上含 `red`、全部 workflow 皆綠、且那支 workflow 有跑的最新提交。"""
+    head = _gh_json("run", "list", "--branch", "main", "--workflow", workflow, "--limit", "1", "--json", _FIELDS)
+    if not head or head[0]["conclusion"] != "success":  # 結案判準看最新那次（CI-05），它沒綠時 sweep-ci 本就不結
+        raise EnvMissing(f"main 上 {workflow} 最新一次還不是綠（{head[0]['status'] if head else '沒有 run'}），等它跑完再驗")
     rows = _gh_json("run", "list", "--branch", "main", "--workflow", workflow, "--status", "success", "--limit", "30", "--json", _FIELDS)
     for sha in list(dict.fromkeys(r["headSha"] for r in rows))[:8]:
         if sha == red or _run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", red, sha]).returncode != 0:

@@ -41,7 +41,7 @@ class _Rig:
 
     def __init__(self, ctx: CaseContext, stub, state: dict, sb: Sandbox, tr: Path, extra_env: dict) -> None:
         self.ctx, self.stub, self.state, self.sb, self.tr = ctx, stub, state, sb, tr
-        self.env = {**t5_sandbox_env(sb, stub, **LOW_MIN_CTX, **extra_env), "CLAUDE_PROJECT_DIR": str(sb.root)}
+        self.env = {**t5_sandbox_env(sb, stub, **{**LOW_MIN_CTX, **extra_env}), "CLAUDE_PROJECT_DIR": str(sb.root)}  # extra_env 可覆寫同名鍵
 
     def set_reading(self, pct: float, reset_min: float) -> None:
         self.state["axes"] = {"five_hour": (pct, reset_min)}

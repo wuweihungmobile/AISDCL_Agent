@@ -105,7 +105,10 @@ def write_cache(sb: Sandbox, rows: list) -> None:
 
 def gate_env(sb: Sandbox, **extra: str) -> dict:
     """直接餵 hook／跑沙盒 CLI 的環境：額度出口指死埠、交接包與痕跡全在沙盒。"""
+    tmp = sb.root / "tmp"  # 派發帳、撞線閂鎖住系統暫存：不導開，別窗的派工會擋住沙盒守衛、沙盒的派工也寫進真帳
+    tmp.mkdir(exist_ok=True)
     return sb.env({"CLAUDE_PROJECT_DIR": str(sb.root), "HTTPS_PROXY": DEAD_PROXY, "HTTP_PROXY": DEAD_PROXY,
+                   "TEMP": str(tmp), "TMP": str(tmp), "TMPDIR": str(tmp),
                    "PYTHONDONTWRITEBYTECODE": "1", **LOW_MIN_CTX, **extra})
 
 

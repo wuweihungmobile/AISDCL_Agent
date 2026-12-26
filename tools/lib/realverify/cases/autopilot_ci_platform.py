@@ -5,7 +5,7 @@
 載具：
 - CI04：①真 `gh api`（唯讀；任何 rerun 即中止）讀 run 48110959155 attempt 1，餵真 `capacity.judge_run`；
   ②真 `tools/ci_wait.py` 行程，只有 `gh` 經 sitecustomize 重放（attempt 1 容量取消→attempt 2 綠），不對真 GitHub 發 rerun。
-- CI06／CI08：拋棄式 `git clone --shared` 當 main，跑真 `merge.merge()`（真 clone、真載具環境、真痕跡、真 ff），
+- CI06／CI08：拋棄式本機 clone 當 main，跑真 `merge.merge()`（真 clone、真載具環境、真痕跡、真 ff），
   不碰本 repo 的任何分支。CI06 用真 docker Linux 腿；Windows 全套以固定回綠的探針代替（CI06 只斷言 Linux 腿）。
   CI08 的全套以「在載具環境起真直譯器量環境」的探針代替；`AUTOSDD_RV_CI_FULLSUITE=1` 時改跑真 pre-push 全套，
   沒設就在其餘子項全過後判 ENV（「全套綠」沒驗到，不得算 PASS）。
@@ -234,10 +234,10 @@ def _git(cwd: Path, *args: str) -> str:
 
 
 def _throwaway_main(root: Path, base: str, edits: dict[str, str | bytes]) -> Path:
-    """拋棄式 main：共用物件庫的 clone，HEAD=`base`；分支 `rv-candidate` 上一個提交（`edits`：str＝附加、bytes＝整檔覆寫）。"""
+    """拋棄式 main：本機 clone（物件硬連結，不用 `--shared`：alternates 指向宿主路徑，Linux 腿容器裡讀不到），HEAD=`base`；分支 `rv-candidate` 上一個提交（`edits`：str＝附加、bytes＝整檔覆寫）。"""
     main = root / "main"
     sha = _git(REPO, "rev-parse", "--verify", f"{base}^{{commit}}")
-    _git(root, "clone", "-q", "--shared", "--no-checkout", str(REPO), str(main))
+    _git(root, "clone", "-q", "--no-checkout", str(REPO), str(main))
     _git(main, "checkout", "-q", "-B", "main", sha)
     _git(main, "checkout", "-q", "-b", "rv-candidate")
     for rel, body in edits.items():
