@@ -673,7 +673,7 @@ def sentinel_decide(event: dict | None, handled_through: object, idle_seconds: f
     if (v := ruling_io.sentinel_halt_verdict(halt, idle_seconds, now, superseded_by) or transcript_activity.grace_verdict(grace, idle_seconds, now)) is not None:  # noqa: E501 — QVD C11：halt 判讀住判決家
         return v
     if idle_seconds is not None and idle_seconds < SENTINEL_IDLE_SECONDS:
-        return {"action": "patrol", "at": now + timedelta(seconds=SENTINEL_INTERVAL_SECONDS), "reason": f"無未處理撞線；逐字稿 {idle_seconds:.0f}s 前仍有更新 ⇒ " "session 還活著，續巡（本次零 token）"}  # noqa: E501
+        return {"action": "patrol", "at": now + timedelta(seconds=SENTINEL_INTERVAL_SECONDS), "reason": f"無未處理撞線；逐字稿 {idle_seconds:.0f}s 前仍有更新 ⇒ " "續巡（本次零 token）"}  # noqa: E501
     why = ("從來沒有被建立出來（開了沒做事就結束的 session 是常態，不是哨兵失明）" if idle_seconds is None else f"已靜止 {idle_seconds:.0f}s（≥{SENTINEL_IDLE_SECONDS}s）⇒ 工作已結束")  # noqa: E501
     return {"action": "disarm", "at": None,
             "reason": f"無未處理撞線，且逐字稿{why} ⇒ 靜默解除，不叫人"}
@@ -1434,7 +1434,7 @@ def _sentinel_tick(args) -> int:
     plan = Path(args.plan or "unknown")
     log = endurance_log_path(plan)
     if (refused := sched_isolation.tick_gate(_REPO_ROOT, "_sentinel_tick", args.task_name, switch.trace)) is not None: _schtasks_remove(args.task_name); return refused  # noqa: E501,E701,E702 — DES S2 到點首判（巡邏只讀檔，exe 不判；探測分支交棒 `_resume_tick`，那裡帶 exe 再判）；在 `sentinel_woken` 之前，理由同 `_resume_tick`
-    parkearly.tick(args); sessionctl_takeover.on_patrol(plan.stem.removeprefix(PLAN_PREFIX), log, flag_from_tick=getattr(args, "flag_added_by_tick", False))  # noqa: E702,E501 — W6 park 提前恢復探針（tick_gate 之後、sentinel_decide 之前；LOC 餘裕 0 故併一行）；QW §7.6：先於 sentinel_woken（讀上次巡邏）
+    parkearly.tick(args); sessionctl_takeover.on_patrol(plan.stem.removeprefix(PLAN_PREFIX), log, **({"claude": args.claude} if getattr(args, "claude", None) else {}), flag_from_tick=getattr(args, "flag_added_by_tick", False))  # noqa: E702,E501 — W6 park 提前恢復探針（tick_gate 之後、sentinel_decide 之前；LOC 餘裕 0 故併一行）；QW §7.6：先於 sentinel_woken（讀上次巡邏）
     append_log(log, "sentinel_woken", plan=str(plan))
     try:
         text, read_fault = (plan.read_text(encoding="utf-8") if plan.is_file() else ""), ""

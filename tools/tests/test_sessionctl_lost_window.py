@@ -1,0 +1,319 @@
+"""主控視窗意外消失的接回（PRD §4.5.15；OI-20261226-019）：登記目錄、逐字稿、狀態全用暫存夾具。"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+_TOOLS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(_TOOLS / "lib"), str(_TOOLS)]
+
+from lib.sessionctl import (  # noqa: E402
+    handoff,
+    lost_window,
+    park_announce,
+    park_takeover,
+    statuscmd,
+)
+from lib.sessionctl import lost_window_facts as facts  # noqa: E402
+
+SID = "aaaaaaaa-1111-2222-3333-444444444444"
+OTHER = "bbbbbbbb-1111-2222-3333-444444444444"
+AGENT_CWD = "agent-worktree"  # 提示裡要原樣帶出的工作目錄字串
+NOW = datetime(2026, 12, 26, 15, 8).astimezone()
+BORN = NOW - timedelta(hours=1)
+STAMP = int(BORN.timestamp() * 1e7) + facts.FILETIME_EPOCH
+
+
+def _iso(minutes_ago):
+    return (NOW - timedelta(minutes=minutes_ago)).isoformat()
+
+
+class _Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="s62_lost_window_")
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.repo, self.reg, self.proj = (self.tmp / n for n in ("repo", "reg", "proj"))
+        for folder in (self.repo, self.reg, self.proj):
+            folder.mkdir()
+        env = mock.patch.dict(os.environ, {
+            "AUTOSDD_TRACE_DIR": str(self.tmp / "trace"),
+            "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.log = self.tmp / "sentinel.jsonl"
+        self.transcript = self.proj / f"{SID}.jsonl"
+        self.live_stamps, self.calls = {}, []
+        self.S = {
+            "sessions_dir": self.reg, "repo": self.repo, "platform": "win32",
+            "created_of": self.live_stamps.get, "boot": lambda: None,
+            "quota": lambda: "CONTINUE", "backlog": lambda: [],
+            "transcript": lambda _s: self.transcript,
+            "ensure": lambda sid, tp, **kw: self.tmp / "pkg.md",
+            "resume": self._resume, "spawn": self._spawn}
+        self.resume_rc = self.spawn_rc = 0
+        self.write_transcript()
+
+    def _resume(self, sid, pkg, **kw):
+        self.calls.append(("resume", sid, kw["prompt"]))
+        return self.resume_rc
+
+    def _spawn(self, pkg, **kw):
+        self.calls.append(("spawn", str(pkg), kw["origin"]))
+        return self.spawn_rc
+
+    def write_transcript(self, *tail, minutes_ago=15):
+        rows = [{"type": "user", "timestamp": _iso(minutes_ago + 1), "cwd": str(self.repo),
+                 "message": {"role": "user", "content": "修一下"}},
+                *(tail or (self.assistant("tool_use", minutes_ago),))]
+        self.transcript.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    def assistant(self, stop, minutes_ago=15):
+        return {"type": "assistant", "timestamp": _iso(minutes_ago),
+                "message": {"role": "assistant", "stop_reason": stop,
+                            "content": [{"type": "text", "text": "x"}]}}
+
+    def agent(self, name="a1", minutes_ago=14, **meta):
+        folder = self.proj / SID / "subagents"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"agent-{name}.meta.json").write_text(
+            json.dumps({"description": "修監看案例", **meta}), encoding="utf-8")
+        (folder / f"agent-{name}.jsonl").write_text(json.dumps({
+            "type": "assistant", "timestamp": _iso(minutes_ago), "cwd": AGENT_CWD,
+            "message": {"content": [{"type": "tool_use", "name": "PowerShell"}]}}) + "\n",
+            encoding="utf-8")
+
+    def row(self, pid, sid, stamp, entrypoint="cli", cwd=None, live=True):
+        (self.reg / f"{pid}.json").write_text(json.dumps({
+            "pid": pid, "sessionId": sid, "procStart": str(stamp), "entrypoint": entrypoint,
+            "cwd": str(cwd or self.repo)}), encoding="utf-8")
+        if live:
+            self.live_stamps[pid] = stamp
+
+    def seen_then_died(self, *, started=True, end=None):
+        """上一次巡邏看過它活著；之後行程不在。"""
+        if started:
+            facts.record_start(SID, BORN.timestamp())
+        facts.observe(SID, [{"pid": 8244, "procStart": str(STAMP), "entrypoint": "cli"}],
+                      (NOW - timedelta(minutes=10)).timestamp())
+        if end:
+            facts.record_end(SID, end, (NOW - timedelta(minutes=9)).timestamp())
+
+    def patrol(self, **env):
+        return lost_window.on_patrol(SID, self.log, env=dict(os.environ, **env), S=self.S,
+                                     clock=lambda: NOW)
+
+    def traces(self):
+        path = self.tmp / "trace" / "autosdd_session_switch.jsonl"
+        rows = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        return [(r["event"], r.get("reason")) for r in map(json.loads, rows)
+                if r["event"].startswith("lost_window")]
+
+
+class DetectAndResumeTest(_Base):
+    def test_killed_window_with_open_agent_is_resumed_once(self):
+        self.seen_then_died()
+        self.agent()
+        self.assertEqual(self.patrol(), "resumed")
+        kind, sid, prompt = self.calls[0]
+        self.assertEqual((kind, sid), ("resume", SID))
+        for token in ("意外中斷", "a1", "修監看案例", "PowerShell", AGENT_CWD, "SendMessage"):
+            self.assertIn(token, prompt)
+        self.assertEqual(self.patrol(), "skipped:already_resumed")
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("主控行程已不在", self.log.read_text(encoding="utf-8"))
+
+    def test_live_window_is_recorded_and_left_alone(self):
+        self.row(8244, SID, STAMP)
+        self.assertEqual(self.patrol(), "alive")
+        self.assertEqual(facts.read_state(SID)["observed"][0]["pid"], 8244)
+        self.assertEqual(self.calls, [])
+
+    def test_dead_registry_row_counts_as_seen_alive(self):
+        facts.record_start(SID, BORN.timestamp())
+        self.row(8244, SID, STAMP, live=False)
+        self.assertEqual(self.patrol(), "resumed")
+
+    def test_never_seen_is_not_resumed(self):
+        self.row(8244, SID, STAMP, entrypoint="sdk-cli", live=False)
+        self.assertEqual(self.patrol(), "skipped:never_seen")
+
+    def test_unreadable_registry_is_not_judged(self):
+        self.seen_then_died()
+        self.S["sessions_dir"] = self.tmp / "missing"
+        self.assertEqual(self.patrol(), "skipped:registry_unreadable")
+
+    def test_headless_process_on_same_sid_blocks(self):
+        self.seen_then_died()
+        self.row(9, SID, STAMP + 1, entrypoint="sdk-cli")
+        self.assertEqual(self.patrol(), "skipped:another_driver")
+
+
+class HumanCloseTest(_Base):
+    def test_exit_commands_are_never_reopened(self):
+        for reason in facts.END_HUMAN:
+            self.seen_then_died(end=reason)
+            self.S["boot"] = NOW.timestamp
+            self.assertEqual(self.patrol(), f"skipped:closed_by_human:{reason}")
+        self.assertEqual(self.calls, [])
+
+    def test_other_reason_needs_a_reboot_to_count_as_accident(self):
+        self.seen_then_died(end="other")
+        self.assertEqual(self.patrol(), "skipped:closed_by_human:other")
+        self.S["boot"] = (NOW - timedelta(minutes=2)).timestamp
+        self.assertEqual(self.patrol(), "resumed")
+
+    def test_end_marker_of_an_older_incarnation_is_ignored(self):
+        facts.record_end(SID, "prompt_input_exit", (BORN - timedelta(hours=1)).timestamp())
+        self.seen_then_died(started=False)
+        data = facts.read_marker(SID)
+        facts._write(facts.state_dir(write=True) / f"{SID}.marker.json",
+                     dict(data, started_at=BORN.timestamp()))
+        self.assertEqual(self.patrol(), "resumed")
+
+    def test_without_start_record_the_hook_is_unproven(self):
+        self.seen_then_died(started=False)
+        self.assertEqual(self.patrol(), "skipped:end_hook_unproven")
+
+
+class NobodyElseAndUnfinishedTest(_Base):
+    def test_other_live_window_in_same_project_blocks_and_is_told_once(self):
+        self.seen_then_died()
+        self.agent()
+        self.row(39692, OTHER, 111)
+        with mock.patch("lib.sessionctl.oldwin.notice") as notice:
+            self.assertEqual(self.patrol(), "skipped:other_window")
+            self.assertEqual(self.patrol(), "skipped:other_window")
+        self.assertEqual(self.calls, [])
+        notice.assert_called_once()
+        self.assertEqual(notice.call_args.args[0], OTHER)
+
+    def test_live_window_of_another_project_does_not_block(self):
+        self.seen_then_died()
+        self.row(39692, OTHER, 111, cwd=self.tmp / "elsewhere")
+        self.assertEqual(self.patrol(), "resumed")
+
+    def test_handed_over_session_is_skipped(self):
+        self.seen_then_died()
+        with mock.patch("lib.sessionctl.seal.wake_package", return_value=self.tmp / "p.md"):
+            self.assertEqual(self.patrol(), "skipped:handed_over_or_sealed")
+
+    def test_park_marker_owns_the_session(self):
+        self.seen_then_died()
+        marker = {"status": "armed", "valid_until": _iso(-60)}
+        with mock.patch("lib.sessionctl.park.read_marker", return_value=marker):
+            self.assertEqual(self.patrol(), "skipped:parked")
+        with mock.patch("lib.sessionctl.park.read_marker",
+                        return_value=dict(marker, valid_until=_iso(60))):
+            self.assertEqual(self.patrol(), "resumed")
+
+    def test_finished_turn_without_leftovers_is_not_resumed(self):
+        self.seen_then_died()
+        self.write_transcript(self.assistant("end_turn"))
+        self.agent(finished=True)
+        self.assertEqual(self.patrol(), "skipped:nothing_pending")
+
+    def test_each_leftover_kind_counts(self):
+        self.seen_then_died()
+        shell = {"type": "assistant", "timestamp": _iso(15), "message": {"content": [{
+            "type": "tool_use", "id": "t1", "name": "PowerShell",
+            "input": {"command": "sleep 999", "run_in_background": True}}],
+            "stop_reason": "end_turn"}}
+        self.write_transcript(shell)
+        self.assertEqual(lost_window.gather(SID, self.transcript, os.environ, NOW, self.S)
+                         .pending(), ["shell:t1"])
+        self.write_transcript(self.assistant("end_turn"))
+        self.agent()
+        self.assertEqual(lost_window.gather(SID, self.transcript, os.environ, NOW, self.S)
+                         .pending(), ["agent:a1"])
+
+    def test_quiet_and_quota_wait_without_losing_state(self):
+        self.seen_then_died()
+        self.write_transcript(minutes_ago=1)
+        self.assertEqual(self.patrol(), "skipped:not_quiet")
+        self.write_transcript()
+        self.S["quota"] = lambda: "WAIT_RESET"
+        self.assertEqual(self.patrol(), "skipped:quota")
+        self.S["quota"] = lambda: "CONTINUE"
+        self.assertEqual(self.patrol(), "resumed")
+
+
+class ActionTest(_Base):
+    def test_notify_mode_and_resume_off_only_announce_once(self):
+        self.seen_then_died()
+        for env in ({"AUTOSDD_SESSION_SWITCH_MODE": "notify"}, {"AUTOSDD_RESUME_OFF": "1"}):
+            with mock.patch.object(park_announce, "announce") as said:
+                self.assertEqual(self.patrol(**env), "skipped:notify_only")
+            self.assertLessEqual(said.call_count, 1)
+        self.assertEqual(self.calls, [])
+
+    def test_non_windows_does_not_open_a_window(self):
+        self.seen_then_died()
+        self.S["platform"] = "darwin"
+        with mock.patch.object(park_announce, "announce") as said:
+            self.assertEqual(self.patrol(), "skipped:notify_only")
+        said.assert_called_once()
+        self.assertEqual(self.calls, [])
+
+    def test_resume_failure_falls_back_to_fresh_with_finalized_package(self):
+        self.seen_then_died()
+        pkg = self.tmp / "pkg.md"
+        main = f"{handoff.MAIN_MARK}\n\n{handoff._skeleton()}\n"
+        pkg.write_text(f"# 交接包\n\n## 機械層\nx\n\n{main}", encoding="utf-8")
+        self.resume_rc = 1
+        self.assertEqual(self.patrol(), "resumed")
+        self.assertEqual([c[0] for c in self.calls], ["resume", "spawn"])
+        self.assertEqual(handoff.finalize(pkg), (0, []))
+
+    def test_three_failures_then_give_up_and_alert_once(self):
+        self.seen_then_died()
+        self.resume_rc = self.spawn_rc = 1
+        with mock.patch.object(park_announce, "announce") as said:
+            results = [self.patrol() for _ in range(5)]
+        self.assertEqual(results, ["failed"] * 3 + ["skipped:gave_up"] * 2)
+        said.assert_called_once()
+        self.assertIn(("lost_window_gave_up", None), self.traces())
+
+    def test_resume_loop_is_capped(self):
+        self.seen_then_died()
+        state = facts.read_state(SID)
+        state["resumes"] = [NOW.timestamp() - 60] * lost_window.MAX_RESUMES_PER_DAY
+        facts.write_state(state)
+        self.assertEqual(self.patrol(), "skipped:resume_loop")
+
+    def test_every_skip_leaves_a_trace(self):
+        self.seen_then_died(end="clear")
+        self.patrol()
+        self.assertEqual(self.traces(), [("lost_window_skipped", "closed_by_human:clear")])
+
+    def test_probe_error_is_traced_not_raised(self):
+        self.seen_then_died()
+        self.S["boot"] = mock.Mock(side_effect=RuntimeError)
+        self.assertIsNone(self.patrol())
+        self.assertEqual(self.traces(), [("lost_window_skipped", "error:RuntimeError")])
+
+
+class WiringTest(_Base):
+    def test_sentinel_patrol_hook_point_calls_it_with_claude(self):
+        with mock.patch.object(lost_window, "on_patrol") as called:
+            park_takeover.on_patrol(SID, self.log, env={}, claude="c.exe", flag_from_tick=True)
+        self.assertEqual(called.call_args.kwargs["claude"], "c.exe")
+        self.assertTrue(called.call_args.kwargs["flag_from_tick"])
+
+    def test_status_names_dead_session_with_open_agents(self):
+        self.seen_then_died()
+        self.agent()
+        line = "\n".join(lost_window.status_lines(os.environ, S=self.S, now=NOW))
+        self.assertIn(f"claude -r {SID}", line)
+        self.row(8244, SID, STAMP)
+        self.assertEqual(lost_window.status_lines(os.environ, S=self.S, now=NOW), [])
+        with mock.patch.object(lost_window, "status_lines", return_value=["lost: x"]):
+            self.assertEqual(statuscmd.lost_text({}), "lost: x\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

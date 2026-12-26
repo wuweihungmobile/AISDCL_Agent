@@ -319,3 +319,19 @@ R3 增量落點（照 Root_Layout §2；`tools/lib/sessionctl/` 套件內新檔�
 | V-F1 | 封存後等快取冷，在舊視窗打一句真人提示 | 舊視窗畫面顯示轉送說明、新視窗自動開出並讀到轉送原文檔；失敗路徑原文檔仍在；`留：` 開頭的提示留在原視窗 |
 | V-F2 | 已交棒（已 spawn／已 ack）的舊視窗打一句提示 | 畫面顯示「本視窗已交棒」說明與原文檔路徑 |
 | V-HOOK | `claude -p --model haiku --debug hooks`（正面現查） | `Hooks: UserPromptSubmit [...sessionctl_guard.py] finished with status 0`（**已驗**：2026-11-17 主控親跑，註冊後真 harness 觸發記錄） |
+
+## 4. 主控行程意外消失的接回（PRD §4.5.16；OI-20261226-019）
+
+單元鎖＝`tools/tests/test_sessionctl_lost_window.py`、`tools/tests/test_session_end_marker.py`。
+
+| 編號 | 驗收 | 對應 |
+| :---- | :---- | :---- |
+| AT-LOST-1 | 行程不在、無結束紀錄、有未收尾代理 ⇒ 以 `-r <sid>` 接回一次，提示含代理 id／說明／最後工具／工作目錄 | R-4.5.16-1／4 |
+| AT-LOST-2 | 人關的（四種原因；`other` 且其後未重開機）與 hook 未接線的一代 ⇒ 不接回 | R-4.5.16-2 |
+| AT-LOST-3 | 同專案另有活視窗 ⇒ 不開窗、通知該視窗一次；他專案視窗不擋 | R-4.5.16-3 |
+| AT-LOST-4 | 靜止不足／額度不准 ⇒ 本次不動、下次再看 | R-4.5.16-4 |
+| AT-LOST-5 | 失敗三次告警停手；24 小時接回三次封頂；每個不接回分支有痕跡 | R-4.5.16-5 |
+| MU-LOST-1～5 | 拿掉「現在不在」「人關的」「別的活視窗」「有事沒做完」「只接回一次」任一條件，至少一支測試轉紅 | 突變自驗 |
+| E2E-LOST-1（RV-LOST1） | 真起替身視窗、砍掉、跑真的 `--sentinel-tick` ⇒ 以 `-r <sid>` 開替身、留 `lost_window_resumed`；再跑一次不重開 | R-4.5.16-1／4 |
+| E2E-LOST-2（RV-LOST2） | 同上但先落 SessionEnd 紀錄 ⇒ 不開窗、有痕跡 | R-4.5.16-2 |
+| E2E-LOST-3（RV-LOST3） | 同專案另有活替身視窗 ⇒ 不開窗、有痕跡 | R-4.5.16-3 |

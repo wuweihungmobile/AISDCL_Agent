@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
 
                 if (json_rc := statuscmd.json_or_none(args[1:])) is not None:
                     return json_rc
-                sys.stdout.write(statuscmd.control_text(args[1:]))
+                sys.stdout.write(statuscmd.control_text(args[1:]) + statuscmd.lost_text())
             except Exception as exc:  # noqa: BLE001 — 見上；降級行帶例外類名，不靜默
                 if "--json" in args[1:]:
                     sys.stdout.write(f'{{"control": null, "error": "{type(exc).__name__}"}}\n')

@@ -7483,7 +7483,7 @@ class HarnessUsageLimitSignalsTest(unittest.TestCase):
         old = planner.sentinel_decide(None, "", 60.0, now, grace=None)
         self.assertEqual(old, {"action": "patrol", "at": now + timedelta(
             seconds=planner.SENTINEL_INTERVAL_SECONDS), "reason": "無未處理撞線；逐字稿 60s 前"
-            "仍有更新 ⇒ session 還活著，續巡（本次零 token）"}, "grace=None 時既有輸出必須逐字不變")
+            "仍有更新 ⇒ 續巡（本次零 token）"}, "grace=None 時既有輸出必須逐字不變")
         self.assertEqual(planner.sentinel_decide(None, "", planner.SENTINEL_IDLE_SECONDS + 1, now,
                                                  grace=None)["action"], "disarm")
 

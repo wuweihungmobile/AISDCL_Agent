@@ -1633,6 +1633,18 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 
 已知邊界：①新窗在 `--ack` 之前撞牆時舊窗不關（ack 是關窗的硬條件）；②重置時刻之前若另有 session 做了實質工作且本 session 閒置逾 `AUTOSDD_STALE_SESSION_HOURS`，哨兵依 §2.13.3 判已接手而解除（刻意）。
 
+### 2.26 主控行程意外消失的偵測與接回（2026-12-26；OI-20261226-019；上游＝PRD v2.1 §4.5.16）
+
+事故：2026-12-26 14:56 主控 `claude.exe` 被砍（當時無人、無當機記錄、無正常收尾痕跡），有 1 支背景代理在飛。哨兵其後三次巡邏都因逐字稿還在更新窗內判 patrol，白停 45 分鐘。判準只看逐字稿靜止多久，從不看行程在不在。
+
+判準（`tools/lib/sessionctl/lost_window.py::decide`，純函式，逐條、看不懂就不接手）：曾經活著 → 現在不在 → 不是人關的 → 沒有別人接手 → 有事沒做完 → 沒有別的活視窗 → 對話已靜止 120 秒 → 額度 CONTINUE。掛在哨兵既有的 `park_takeover.on_patrol`。
+
+「人關的」靠 `.claude/hooks/session_end_marker.py`：SessionEnd 落原因、SessionStart 落起點。缺結束紀錄只有在同一代有起點紀錄時才當意外——hook 未接線或舊 session 寧可不接，避免把人剛關掉的視窗開回來。
+
+已否決：①只看逐字稿靜止秒數（事故當天誤判三次）；②用 `.claude.json` 的 lastSessionId（只記最後一個、不分死活）；③直接走 FRESH（意外中斷沒有主控層交接包，原上下文最完整）。
+
+已知限制：①按 X 關窗時 harness 是否呼叫 `SessionEnd` 未真機驗證；若不呼叫，有未完成工作的 session 會被接回；②開機時刻在 Windows 快速啟動下可能不更新 ⇒ 'other' 原因偏向「人關的」；③非 Windows 只告警；④哨兵因閒置自我解除後就不再重試。
+
 ## 3. 被否決的方案（各記為何否決）
 
 | 方案 | 出處 | 否決理由 |
