@@ -35,6 +35,9 @@ YIELD = "yield"
 #: 處置「取消卡死的排隊」，與排隊多久算卡死：GitHub 有時收下重跑卻沒真的排進去，那支 run 不會自己結
 #: 束。領不到機器的工作它 15～21 分就放棄（2026-12-26 量 21 個），所以 6 小時不會誤認正常排隊。
 CANCEL_STUCK, QUEUE_DEAD = "cancel_stuck", timedelta(hours=6)
+#: GitHub 收下重跑、自己卻還沒排進去時，取消與再按一次重跑都不准，回覆原文帶這一句（2026-12-26
+#: run 51351334085；前一支卡了兩天才准取消）。誰都動不了：不算我們被拒，每趟再試。
+NOT_QUEUED = "has not yet queued"
 
 
 class ReadError(RuntimeError):

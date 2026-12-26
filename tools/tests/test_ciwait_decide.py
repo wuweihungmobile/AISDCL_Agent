@@ -60,11 +60,27 @@ class DeadQueueTest(unittest.TestCase):
 
     def test_a_queue_that_cannot_be_cancelled_is_handed_over(self):
         run = fact(status="queued", attempt=3, idle=timedelta(hours=9))
-        refused = {"last_error": "HTTP 409", "issue": 5}
+        refused = {"last_error": "HTTP 403", "issue": 5, "category": "cloud-capacity"}
         self.assertEqual(judge(run, ev(rerun_errors=2, **refused)).action, CANCEL_STUCK)
         got = judge(run, ev(rerun_errors=3, **refused))
         self.assertIs(got.state, State.FIXING)
-        self.assertIn("HTTP 409", got.reason)
+        self.assertIn("HTTP 403", got.reason)
+
+    def test_a_dead_queue_is_judged_by_its_last_real_run(self):
+        """上一次真跑的證據還在：修好了、已根治的照樣結案，真失敗照樣派修，不陪 GitHub 等；同時每趟
+        都試著把它取消掉（要先開缺陷群的，開完再取消）。"""
+        rooted = {"verdict": "rooted", "covered": True, "issue": 5}
+        for attempt, extra, state, action in (
+                (1, {"fix": FIX}, State.FIXED, CANCEL_STUCK),
+                (3, {"fix": FIX}, State.FIXED, CANCEL_STUCK),
+                (1, rooted, State.ARCHIVED, CANCEL_STUCK),
+                (3, {"issue": 5}, State.FIXING, CANCEL_STUCK),
+                (3, {}, State.FIXING, "open_group"),
+                (3, {"category": "cloud-capacity", "issue": 5}, State.RERUN, CANCEL_STUCK)):
+            with self.subTest(attempt, **extra):
+                run = fact(status="queued", attempt=attempt, idle=timedelta(hours=9))
+                got = judge(run, ev(**extra))
+                self.assertEqual((got.state, got.action, got.run), (state, action, run))
 
 
 class TransitionTableTest(unittest.TestCase):

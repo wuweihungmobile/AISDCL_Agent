@@ -213,6 +213,17 @@ class ExecuteTest(unittest.TestCase):
                          [(1, False)])
         self.assertIn("500", errors[1])
 
+    def test_a_dead_queue_already_settled_is_still_cancelled(self):
+        """結了案的幽靈也要收掉，不然 GitHub 頁面上永遠掛著一支「排隊中」；跑完的不動。"""
+        for status, sent in (("queued", 1), ("completed", 0)):
+            with self.subTest(status):
+                ghost = item(fact(1, att=3, status=status, age=2), action=CANCEL_STUCK,
+                             state=State.FIXED)
+                gh = Gh()
+                gh.status[1], gh.updated[1] = "queued", ghost.run.updated_at
+                actuate.execute([ghost], run=gh, dry_run=False)
+                self.assertEqual(len(gh.writes), sent)
+
     def test_rejected_rerun_is_reported(self):
         gh = Gh()
         gh.fail = "rerun"

@@ -47,6 +47,7 @@ from .model import (
     E2E_WORKFLOW,
     HIDDEN,
     NEVER_STARTED,
+    NOT_QUEUED,
     PREFLIGHT_PREFIX,
     TERMINAL,
     YIELD,
@@ -260,7 +261,10 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
                 item = replace(item or takeover.seed(fact, "", False), run=fact)
             behind = item.run.attempt != fact.attempt
             if fact.status != "completed":  # 正在跑＝有人在管，不看板上那個舊期限；卡死的排隊不算
-                item = replace(item, action="", due=decide.stuck_in_queue(fact, now) or now)
+                dead = decide.stuck_in_queue(fact, now)
+                if NOT_QUEUED in item.evidence.last_error:  # GitHub 扣著不放，誰都動不了
+                    dead = None
+                item = replace(item, action="", due=dead or now)
             elif behind:  # 剛又跑完一次，看板還沒跟上（最多容忍 `BOARD_LAG`，見下）
                 item = replace(item, action="", due=fact.updated_at)
             if item.evidence.repeated and item.evidence.category in NO_CODE:  # 舊程式記的
@@ -276,7 +280,8 @@ def judge(live: list[RunFact], board: Board | None, now: datetime, *,
                     notes.append(_no_machine_note(fact, item, now))
                 continue
             deadline = takeover.deadline(item, board, now)
-            busy = behind or fact.status != "completed"  # 自己重跑不了
+            # 自己重跑不了；卡死排隊裡的真失敗不等它，走修復的路
+            busy = behind or (fact.status != "completed" and item.state is State.RERUN)
             issue, way = item.evidence.issue, exits.TICK if busy else exits.way_out(item)
         if now <= deadline:
             grace += 1

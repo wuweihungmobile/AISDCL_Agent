@@ -72,12 +72,13 @@ def priority(fact: RunFact, main_tip: str) -> int:
 
 
 def _executable(item: Item) -> bool:
-    """`action_required`（fork 待核准）與略過永遠不重跑；還沒跑完的只有卡死的排隊能動（取消它）。"""
-    if item.state is not State.RERUN or not item.action:
-        return False
-    if item.run.status != "completed":
-        return item.action == CANCEL_STUCK
-    return item.run.conclusion not in ("action_required", "skipped")
+    """`action_required`（fork 待核准）與略過永遠不重跑；還沒跑完的只有卡死的排隊能動（取消它，結了
+    案的也收，不讓它一直掛在排隊中）。"""
+    waiting = item.run.status != "completed"
+    if waiting or item.action == CANCEL_STUCK:
+        return waiting and item.action == CANCEL_STUCK
+    return (item.state is State.RERUN and bool(item.action)
+            and item.run.conclusion not in ("action_required", "skipped"))
 
 
 def _handed_over(fact: RunFact, runs: list[RunFact]) -> bool:

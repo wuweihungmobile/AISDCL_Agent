@@ -102,6 +102,12 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
     if dead := stuck_in_queue(run, now):
         if ev.rerun_errors >= MAX_REJECTS:
             return fixing(f"卡在排隊又取消不掉（被拒 {ev.rerun_errors} 次）：{ev.last_error}")
+        if ev.collected:  # 上一次真跑的證據還在：修好了、已根治、該派修的照樣判，不陪 GitHub 等
+            ran = replace(run, status="completed", conclusion="failure",
+                          attempt=max(run.attempt, 2))  # 按過重跑了，只是被 GitHub 吞掉
+            past = decide(ran, ev, policy, prior, now)
+            if past.state is not State.RERUN:
+                return replace(past, run=run, action=past.action or CANCEL_STUCK)
         return item(State.RERUN, GUARD, CANCEL_STUCK, "排隊太久沒開始：取消後重跑", dead)
     if run.status != "completed":
         return item(State.RERUN, GUARD, "", "重跑進行中", now + RECHECK)

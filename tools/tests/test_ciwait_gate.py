@@ -416,6 +416,23 @@ class TestDeadQueue(unittest.TestCase):
                 self.assertEqual(got.rc, want)
                 self.assertTrue(all("--board-tick" in b.way for b in got.blocked), got.blocked)
 
+    def test_a_dead_queue_github_will_not_let_go_blocks_nobody(self):
+        """真例 run 51351334085：GitHub 收下重跑沒排進去，取消、再按重跑都回 409／403，誰都動不了。守護
+        記下它的原文才放行；放行的只有沒領到機器這類，真失敗照擋，而且給得出能走的路。"""
+        refused = "gh: Cannot cancel a workflow re-run that has not yet queued. (HTTP 409)"
+        for said, want in ((refused, gate.PASS), ("HTTP 403", gate.BLOCKED)):
+            with self.subTest(said):
+                red_one = red(**{**CAPACITY, "first_h": 80, "last_error": said})
+                live = replace(red_one.run, status="queued", conclusion="",
+                               updated_at=NOW - timedelta(hours=40))
+                self.assertEqual(judge([red_one], [live]).rc, want)
+        real = red(state=State.FIXING, first_h=80, last_error=refused)
+        live = replace(real.run, status="queued", conclusion="",
+                       updated_at=NOW - timedelta(hours=40))
+        got = judge([real], [live])
+        self.assertEqual(got.rc, gate.BLOCKED)
+        self.assertNotIn("--board-tick", got.blocked[0].way, "真失敗的路是修，不是等守護")
+
 
 class TestLiveList(unittest.TestCase):
     def hub(self, rows, total=None):

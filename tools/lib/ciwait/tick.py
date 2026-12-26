@@ -38,6 +38,7 @@ from . import (
 )
 from .ghio import Runner, parse_ts, transient
 from .model import (
+    NOT_QUEUED,
     TERMINAL,
     Board,
     Evidence,
@@ -98,6 +99,23 @@ def _wants_evidence(fact: RunFact, old: Item | None, runs: list[RunFact],
     return 1 if evidence.proof_pending(fact, runs, old.evidence) else None
 
 
+def _last_real(fact: RunFact, old: Item | None, meter: Meter, now: datetime) -> RunFact:
+    """重跑被 GitHub 吞掉（卡在排隊）時 attempt 不動，job 還是上一次真跑的：照那一次取證。真的還在
+    排、一步都沒跑過的不算。"""
+    if not stuck_in_queue(fact, now):
+        return fact
+    red = False  # 取過證的只重查修復證明，用不到結論
+    if not (old and old.evidence.collected):
+        try:
+            jobs = evidence.jobs_of(fact.id, fact.attempt, meter)
+        except ReadError:
+            return fact
+        if not jobs or any(j.get("status") != "completed" for j in jobs):
+            return fact
+        red = any(j.get("conclusion") in evidence._HARD for j in jobs)  # noqa: SLF001
+    return replace(fact, status="completed", conclusion="failure" if red else "cancelled")
+
+
 def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], meter: Meter,
              now: datetime, checkpoint: Callable[[dict[int, Evidence]], None] | None = None,
              held_below: datetime | None = None, probes: frozenset[int] = frozenset(),
@@ -108,6 +126,7 @@ def _collect(facts: list[RunFact], runs: list[RunFact], prior: dict[int, Item], 
     todo, floor = [], now - timedelta(days=Policy().rerun_window_days)
     for fact in facts:
         old = prior.get(fact.id)
+        fact = _last_real(fact, old, meter, now)
         rank = _wants_evidence(fact, old, runs, now, probes)
         if rank == 1 and held_below and fact.created_at < held_below:
             continue
@@ -307,7 +326,10 @@ def _rerun(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_r
         taken |= {i.run.workflow for i in due if i.run.id not in errors}
         for index, item in enumerate(state.items):
             why = errors.get(item.run.id)
-            if why:
+            if why and NOT_QUEUED in why:  # GitHub 扣著不放：不算被拒，原文留給守衛看
+                state.items[index] = replace(
+                    item, evidence=replace(item.evidence, last_error=why))
+            elif why:
                 times = item.evidence.rerun_errors + 1
                 if transient(why):
                     misses.append(f"run {item.run.id} 重跑沒發出去：{why}")

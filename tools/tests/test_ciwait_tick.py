@@ -29,7 +29,7 @@ from lib.ciwait import (  # noqa: E402
     tick,
     verdicts,
 )
-from lib.ciwait.model import NONGREEN, Evidence, Policy, State  # noqa: E402
+from lib.ciwait.model import NONGREEN, NOT_QUEUED, Evidence, Policy, State  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 
@@ -56,6 +56,8 @@ class Hub(FakeGitHub):
         self.remaining = 5000
         self.deleted: list[str] = []
         self.cancelled: list[int] = []
+        self.refuse_cancel = ""            # 非空 ⇒ 取消一律回 409 與這句原文
+        self.ran: dict[int, str] = {}      # run id → 上一次真跑的 job 結論；queued＝還在排
         self.notes: dict[int, list[dict]] = {}   # job id → annotation
         self.open_prs: set[str] = set()
 
@@ -114,6 +116,8 @@ class Hub(FakeGitHub):
         if "-X" in argv and path.endswith("/cancel"):
             rid = int(path.split("/runs/")[1].split("/")[0])
             self.cancelled.append(rid)
+            if self.refuse_cancel:
+                return 1, "", f"gh: {self.refuse_cancel} (HTTP 409)"
             next(r for r in self.rows if r["id"] == rid).update(
                 status="completed", conclusion="cancelled")
             return 0, "", ""
@@ -131,8 +135,9 @@ class Hub(FakeGitHub):
             found = next((r for r in self.rows if r["id"] == rid), None)
             if found is None:
                 return 1, "", "gh: Not Found (HTTP 404)"
-            done = found["conclusion"] or "success"
-            jobs = [{"id": rid * 10, "name": "job", "conclusion": done, "status": "completed",
+            done = self.ran.get(rid) or found["conclusion"] or "success"
+            state = "queued" if done == "queued" else "completed"
+            jobs = [{"id": rid * 10, "name": "job", "conclusion": done, "status": state,
                      "steps": [{"name": "step", "conclusion": done}], "runner_name": "r"}]
             return ok({"total_count": 1, "jobs": jobs})
         if "/compare/" in path:
@@ -664,6 +669,7 @@ class TestQaReruns(unittest.TestCase):
         ghost = row(9, None, "queued", "ci-preflight/x", 48, 3, mac)
         hub = Hub(row(1, workflow=mac, age_h=60), ghost, row(20, "success", age_h=1))
         hub.branches.add("ci-preflight/x")
+        hub.ran[9] = "cancelled"  # 上一次沒領到機器
         rc, lines = go(hub)
         self.assertEqual((rc, hub.cancelled, reruns(hub)), (0, [9], ["1"]), lines)
         self.assertEqual(B.load(hub).in_flight, [], "不再當成有人在跑")
@@ -671,6 +677,35 @@ class TestQaReruns(unittest.TestCase):
         again = [c for c in hub.calls if c[-1].split("/")[-2:] == ["9", "rerun"]]
         self.assertTrue(again, "取消後照常重跑")
         self.assertEqual(hub.cancelled, [9])
+
+    def test_a_dead_queue_github_holds_is_not_our_rejection(self):
+        """真例 run 51351334085：GitHub 自己還沒排進去，取消回 409。不記被拒、守護不因此變紅、別支照跑，
+        原文留在證據裡給守衛看，下一趟再試。"""
+        mac, said = "macos-compat-ci", f"Cannot cancel a workflow re-run that {NOT_QUEUED}."
+        hub = Hub(row(1, workflow=mac, age_h=60), row(20, "success", age_h=1),
+                  row(9, None, "queued", "ci-preflight/x", 48, 3, mac))
+        hub.branches.add("ci-preflight/x")
+        hub.refuse_cancel, hub.ran[9] = said, "cancelled"
+        for hour in range(4):
+            rc, lines = go(hub, now=NOW + timedelta(hours=hour))
+            self.assertEqual(rc, 0, lines)
+            ghost = items(hub)[9].evidence
+            self.assertEqual(ghost.rerun_errors, 0)
+            self.assertIn(said, ghost.last_error)
+        self.assertEqual(reruns(hub)[0], "1", "macOS 舊紅沒有陪它等")
+        self.assertEqual(hub.cancelled, [9] * 4, "每趟都再試一次")
+
+    def test_a_swallowed_rerun_is_judged_by_the_run_that_really_happened(self):
+        """重跑被 GitHub 吞掉時 attempt 不動、job 還是上一次的：沒取過證的補取（看板重建後也走得
+        通）；真的還在排、一步都沒跑過的不能當成紅來派修。"""
+        for ran, collected, state in (("failure", True, State.FIXING),
+                                      ("queued", False, State.RERUN)):
+            with self.subTest(ran):
+                hub = Hub(row(9, None, "queued", "main", 48, 2), row(20, "success", age_h=99))
+                hub.ran[9], hub.refuse_cancel = ran, NOT_QUEUED
+                go(hub)
+                got = items(hub)[9]
+                self.assertEqual((got.evidence.collected, got.state), (collected, state))
 
     def test_quiet_board_asks_for_no_relay(self):
         hub = Hub(row(1, age_h=900))
