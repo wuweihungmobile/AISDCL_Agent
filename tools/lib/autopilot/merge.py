@@ -213,7 +213,7 @@ def merge(
                 return done("noop", left, reason="absorbed_kept", unabsorbed=len(left))
             return done("noop", reason="absorbed")
 
-        tmp = Path(tmp_root or temp_roots.configured_tmp_root())
+        tmp = scratchgc.ready_root(tmp_root or temp_roots.configured_tmp_root())
         scratchgc.gc_stale(tmp, home)  # 持鎖＝無他窗合入；回收被殺行程遺留的舊根
         if disk_free is None:
             disk_free = shutil.disk_usage(tmp).free

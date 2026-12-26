@@ -19,6 +19,13 @@ ORPHAN_MAX_AGE_SECONDS = 4 * 3600  # 大於全套逾時（3h）：持鎖下仍�
 _ROOT_NAME = re.compile(r"^autopilot-(scratch-)?[0-9a-f]{8}$")
 
 
+def ready_root(root: Path | str) -> Path:
+    """回傳已存在的載具暫存根：量可用空間與卷冊（`disk_usage`／`stat`）都要它先在。"""
+    path = Path(root)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def remove_root(path: Path, home: Path | None, branch: str = "") -> bool:
     """連結安全地遞迴刪 `path`（唯讀檔 chmod 重試）；刪不掉＝trace 留痕並回 False，不丟例外。"""
     try:

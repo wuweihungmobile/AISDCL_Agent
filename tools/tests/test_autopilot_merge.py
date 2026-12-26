@@ -540,6 +540,12 @@ class CarrierTest(unittest.TestCase):
         w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
         res, suite = w.run(disk_free=1)
         self.assertEqual((res.verdict, suite.calls, list(w.tmp.iterdir())), ("no_space", [], []))
+    def test_missing_tmp_root_is_created(self) -> None:
+        """暫存根還不存在（新機器）：量可用空間前先建出來，不得 FileNotFoundError。"""
+        w = World(self)
+        w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
+        res, _ = w.run(tmp_root=w.root / "not-yet" / "tmp")
+        self.assertEqual(res.verdict, "ok", res.line)
 
     def test_local_state_allowlist_carried_and_verified(self) -> None:
         """AC-MG-03e：`.dev_env_state.json` 帶入且雜湊相等；`.env` 不進 clone、標記在、
