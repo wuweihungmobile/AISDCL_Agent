@@ -322,3 +322,46 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_ciwait_tick.py 866→946
 
 逐檔差合計 +286；淨額 230087→230373，全額歸主軌，名冊 R214 列 101575→101861。
+
+## 重釘第一百九十七列逐檔清單（OI-20261226-007、OI-20261226-012、OI-20261226-013 卡死排隊不擋守護、牆鐘上限改數外呼、孤兒依逐字稿判死活、改名）
+
+- _bounded_wait.py 169→188
+- test_adr_xplat001_c1c2_lock.py 11131→11142
+- test_autopilot_merge.py 2840→2857
+- test_bounded_wait_lock.py 226→333
+- test_ciwait_actuate.py 662→705
+- test_ciwait_decide.py 274→312
+- test_ciwait_gate.py 723→754
+- test_ciwait_proof.py 517→528
+- test_ciwait_tick.py 946→1001
+- test_context_budget_guard.py 16352→16320
+- test_openitems_drive.py 1508→1510
+- test_pace_quotawall_line_w11b2.py 132→134
+- test_realverify_kw8_w6_fixes.py 231→232
+- test_realverify_leases.py 221→223
+- test_realverify_lib.py 1297→1299
+- test_realverify_prd_coverage.py 716→715
+- test_realverify_se_leases.py 1137→1255
+- test_realverify_wp71_s4u.py 385→386
+- test_run_root_unittests.py 5640→5681
+- test_sandbox_scope.py 597→599
+- test_sched_isolation.py 541→543
+- test_selfimproving_backtest.py 873→880
+- test_selfimproving_capability.py 798→799
+- test_selfimproving_fourq_model.py 549→550
+- test_selfimproving_measure.py 746→747
+- test_selfimproving_measure_verb.py 552→553
+- test_sessionctl_converge.py 546→547
+- test_sessionctl_hooks.py 674→675
+- test_sessionctl_keepwarm_q2.py 1010→1016
+- test_sessionctl_othersession.py 367→368
+- test_sessionctl_park_q3.py 738→742
+- test_sessionctl_quotawall.py 1124→1174
+- test_sessionctl_quotawall_q4.py 505→511
+- test_sessionctl_qv.py 1883→1890
+- test_sessionctl_se_isolation.py 694→698
+- test_sessionctl_visibility.py 542→543
+- test_sessionctl_watch.py 1060→1061
+- test_waste_census_wall.py 560→566
+
+逐檔差合計 +571；淨額 230373→230944，全額歸主軌，名冊 R214 列 101861→102432。
