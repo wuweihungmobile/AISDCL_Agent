@@ -348,7 +348,7 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_sched_isolation.py 541→543
 - test_selfimproving_backtest.py 873→880
 - test_selfimproving_capability.py 798→799
-- test_selfimproving_fourq_model.py 549→564
+- test_selfimproving_fourq_model.py 549→566
 - test_selfimproving_measure.py 746→747
 - test_selfimproving_measure_verb.py 552→553
 - test_selfimproving_schedule_advance.py 679→722
@@ -365,4 +365,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_sessionctl_watch.py 1060→1061
 - test_waste_census_wall.py 560→566
 
-逐檔差合計 +742；淨額 230373→231115，全額歸主軌，名冊 R214 列 101861→102603。
+逐檔差合計 +744；淨額 230373→231117，全額歸主軌，名冊 R214 列 101861→102605。
