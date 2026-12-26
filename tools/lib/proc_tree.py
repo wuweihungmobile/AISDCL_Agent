@@ -14,7 +14,7 @@ import time
 
 def contain(proc: subprocess.Popen):
     """Windows：把剛起的子行程放進一個 Job Object——之後它起的子孫即使父行程先結束（脫離行程樹、
-    `taskkill /T` 走不到）仍在 job 裡。回句柄；建不起來或非 Windows 回 None。不設
+    依父行程編號走訪也走不到）仍在 job 裡。回句柄；建不起來或非 Windows 回 None。不設
     KILL_ON_JOB_CLOSE（正常結束不殺任何東西）。`Popen` 回來到指派完成之間的子行程不在 job 裡。"""
     if os.name != "nt":
         return None
@@ -224,12 +224,13 @@ def _verified_descendants(proc) -> list[int]:
     return found
 
 def kill_tree(proc: subprocess.Popen) -> None:
-    """連同子行程樹一起砍（只砍我們自己 spawn 的這個 pid 的樹）。Windows 用 `taskkill /T /F`；
+    """連同子行程樹一起砍（只砍我們自己 spawn 的這個 pid 的樹）。Windows 走 `kill_pid_tree`，根的
+    建立時刻由仍握著的 handle 讀（沒有 handle 的替身只砍本體，不猜 pid）；
     POSIX 砍行程群組（`driver.run_claude` 以 `start_new_session` 開，群組＝它的樹）。"""
     if os.name == "nt":
-        subprocess.run(  # noqa: S603
-            ["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True,  # noqa: S607
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+        if (handle := _open_handle(proc)) is not None:
+            from lib.sessionctl.winproc import WinApi  # noqa: PLC0415
+            kill_pid_tree(proc.pid, born=WinApi().created(handle))
     else:
         try:
             if os.getpgid(proc.pid) == proc.pid:  # 只在它是群組領頭時砍群組（否則會砍到呼叫者）
@@ -240,3 +241,127 @@ def kill_tree(proc: subprocess.Popen) -> None:
         proc.kill()
     except OSError:
         pass
+
+
+#: 砍完後等行程物件真的結束的上限（`TerminateProcess` 只是下令）。
+_EXIT_WAIT_S = 5.0
+
+
+def kill_pid_tree(pid: int, born: int | None = None, *, api=None,
+                  self_pid: int | None = None) -> tuple[list[int], list[str]]:
+    """驗身分的連樹砍（全 repo 唯一；取代系統指令的連樹旗標——它只看父行程編號、不驗建立時刻，
+    父行程編號被回收時會砍到無關的視窗）。回 `(被砍的 pid, 沒砍成的原因)`。
+
+    根先開 handle 讀建立時刻（`born` 有給就要全等）；子孫由 Toolhelp 快照往下收，每一層都要求子行程
+    建立時刻不早於**直接父**，不合格整枝剪掉；對 handle 由葉往根終止，再拍一次收掉中途新生的。
+    永不砍自己與自己的祖先；讀不到建立時刻＝不砍。`api`／`self_pid` 是測試縫（缺席＝真 `WinApi`；
+    非 Windows 缺席 `api` 時只砍自成一組的行程群組或單一 pid）。"""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return [], [f"invalid_pid={pid!r}"]
+    if api is None:
+        if sys.platform != "win32":
+            return _kill_posix(pid)
+        from lib.sessionctl.winproc import WinApi  # noqa: PLC0415
+        api = WinApi()
+    held: dict[int, tuple[object, int]] = {}
+    killed: list[int] = []
+    notes: list[str] = []
+    try:
+        rows = api.snapshot()
+        shield = _own_lineage(api, os.getpid() if self_pid is None else self_pid, rows)
+        if pid in shield:
+            return [], ["self_or_ancestor"]
+        root = api.open(pid)
+        if root is None:
+            return [], ["open_failed"]
+        actual = api.created(root)
+        if actual is None or (born is not None and actual != born):
+            api.close(root)
+            return [], ["born_unreadable" if actual is None else "born_mismatch"]
+        held[pid] = (root, actual)
+        batch = [pid, *_adopt(api, held, rows, shield)]
+        for _sweep in range(2):
+            for victim in reversed(batch):
+                if api.terminate(held[victim][0]):
+                    killed.append(victim)
+                elif api.running(held[victim][0]):
+                    notes.append(f"terminate_failed={victim}")
+            batch = _adopt(api, held, api.snapshot(), shield)
+        deadline = time.monotonic() + _EXIT_WAIT_S
+        while any(api.running(held[p][0]) for p in killed) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return killed, notes
+    finally:
+        for handle, _born in held.values():
+            api.close(handle)
+
+
+def kill_matching(lister) -> list[int]:
+    """依命令列之類的條件挑目標時用：`lister()` 回命中的 pid。先列、讀建立時刻、再列一次仍命中者才
+    連樹砍（根的建立時刻要全等）——挑中之後 pid 被回收，砍不到新主人。回被砍的 pid。"""
+    from lib import proc_identity  # noqa: PLC0415
+
+    born = {pid: proc_identity.created_filetime(pid) for pid in lister()}
+    if not born:
+        return []
+    still = set(lister())
+    return [victim for pid, stamp in born.items()
+            if pid in still and (stamp is not None or sys.platform != "win32")
+            for victim in kill_pid_tree(pid, stamp)[0]]
+
+
+def _adopt(api, held: dict, rows: list[tuple[int, int]], shield: set[int]) -> list[int]:
+    """把 `held` 各行程的新子孫開 handle 收進 `held`（子行程建立時刻不得早於直接父）。"""
+    kids: dict[int, list[int]] = {}
+    for child, parent in rows:
+        kids.setdefault(parent, []).append(child)
+    queue, new = list(held), []
+    while queue:
+        parent = queue.pop(0)
+        for child in kids.get(parent, []):
+            if child in held or child in shield:
+                continue
+            handle = api.open(child)
+            if handle is None:
+                continue
+            born = api.created(handle)
+            if born is None or born < held[parent][1]:
+                api.close(handle)
+                continue
+            held[child] = (handle, born)
+            new.append(child)
+            queue.append(child)
+    return new
+
+
+def _own_lineage(api, me: int, rows: list[tuple[int, int]]) -> set[int]:
+    """自己與祖先的 pid（祖先鏈同樣驗建立時刻：晚於子行程出生的「父」是回收後的別人）。"""
+    def born_of(pid):
+        handle = api.open(pid)
+        born = api.created(handle) if handle is not None else None
+        api.close(handle)
+        return born
+
+    parent = dict(rows)
+    lineage, cur, born = {me}, me, born_of(me)
+    while (up := parent.get(cur)) and up not in lineage:
+        up_born = born_of(up)
+        if up_born is not None and born is not None and up_born > born:
+            break
+        lineage.add(up)
+        cur, born = up, up_born or born
+    return lineage
+
+
+def _kill_posix(pid: int) -> tuple[list[int], list[str]]:
+    """POSIX：目標自成行程群組就砍群組，否則只砍它；永不砍自己與自己的群組。"""
+    if sys.platform == "win32" or pid == os.getpid():
+        return [], ["self_or_ancestor"]
+    try:
+        if os.getpgid(pid) == pid and pid != os.getpgrp():
+            os.killpg(pid, signal.SIGKILL)
+        else:
+            os.kill(pid, signal.SIGKILL)
+    except OSError as exc:
+        return [], [f"kill_failed={type(exc).__name__}"]
+    return [pid], []

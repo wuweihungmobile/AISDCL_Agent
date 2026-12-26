@@ -13,6 +13,9 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib import proc_identity
+from lib.proc_tree import kill_pid_tree
+
 from ..driver import EnvMissing
 from ..sandbox import REPO, projects_dir
 from . import CaseContext, case
@@ -356,7 +359,7 @@ def _stop_gate_reason(sb) -> str:
 
 @case("RV-WP46", "workprogress", lease_minutes=30, refs=("E2E-WP-46", "REQ-WP-03", "REQ-WP-08", "REQ-WP-103", "REQ-WP-104"), sched=True)
 def rv_wp46(ctx: CaseContext) -> None:
-    """E2E-WP-46 外層案例：真排程觸發 run-driver（check＝夾具 RV-OI1）；`start` 一落立即 `taskkill /T /F` 殺驅動器行程樹（等同關機）⇒
+    """E2E-WP-46 外層案例：真排程觸發 run-driver（check＝夾具 RV-OI1）；`start` 一落立即驗身分連樹砍驅動器行程樹（等同關機）⇒
     帳本末列為 start、`openitems list` 立即判 undriven(run_died)（r5 修訂：不等預算）。"""
     if os.name != "nt":
         raise EnvMissing("真 schtasks 載具只在 Windows")
@@ -370,8 +373,7 @@ def rv_wp46(ctx: CaseContext) -> None:
         ctx.check(bool(starts), "排程器應已真觸發 run-driver（帳本有 start）")
         pid = starts[-1].get("pid")
         ctx.check(isinstance(pid, int) and pid > 0, f"start 應帶 pid：{starts[-1]}")
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", creationflags=_NOWIN)
+        kill_pid_tree(pid, proc_identity.created_filetime(pid))
         time.sleep(1)
         last = _events_of(sb, item)[-1]
         ctx.check(last["ev"] == "start", f"殺後帳本末列應為 start（驅動器沒機會寫 attempt）：{last['ev']}")
@@ -379,7 +381,7 @@ def rv_wp46(ctx: CaseContext) -> None:
         ctx.check("undriven(run_died)" in lst and item in lst, f"殺後 list 應立即判 undriven(run_died)：{lst[-400:]}")
         reason = _stop_gate_reason(sb)
         ctx.check(item in reason, f"殺後完成閘（Stop 推回）應列出 {item}：{reason[-400:]!r}")
-        ev(ctx, "run_died_detected", f"taskkill /T /F pid={pid} 後 list 判 undriven(run_died)、帳本末列 start、完成閘列出該列（{item}）")
+        ev(ctx, "run_died_detected", f"連樹砍 pid={pid} 後 list 判 undriven(run_died)、帳本末列 start、完成閘列出該列（{item}）")
     finally:
         left = _disarm_prefix(prefix)
     ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")

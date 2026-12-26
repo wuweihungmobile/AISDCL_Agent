@@ -11,6 +11,7 @@ Windows 行為對照（本機只在 macOS 驗證，Windows 未實測，見 READM
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -69,13 +70,35 @@ def begin_terminate(pid: int) -> list[psutil.Process]:
         descendants = root.children(recursive=True)
     except psutil.Error:          # 列舉子孫失敗（權限／競態）不可連根都不殺
         descendants = []
-    procs = [root, *descendants]
+    procs = [root, *_verified(root, descendants)]
     for proc in procs:
         try:
             proc.terminate()
         except psutil.Error:
             pass
     return procs
+
+
+def _verified(root: psutil.Process,
+              descendants: list[psutil.Process]) -> list[psutil.Process]:
+    """每一層都要求子行程建立時刻不早於**直接父**，且不含自己；讀不到＝不收。
+
+    psutil 的遞迴列舉只拿後代跟根比時間，父行程編號被回收時仍可能收進無關行程。
+    列舉順序父在子前，不合格者的子孫因父不在名單而一併剪掉。"""
+    try:
+        born = {root.pid: root.create_time()}
+    except psutil.Error:
+        return []
+    kept: list[psutil.Process] = []
+    for proc in descendants:
+        try:
+            parent, created = proc.ppid(), proc.create_time()
+        except psutil.Error:
+            continue
+        if proc.pid != os.getpid() and parent in born and created >= born[parent]:
+            born[proc.pid] = created
+            kept.append(proc)
+    return kept
 
 
 def survivors(procs: Iterable[psutil.Process], *,

@@ -54,22 +54,12 @@ def _env(sandbox_root: Path) -> dict[str, str]:
     return env
 
 
-def _taskkill_exe() -> str:
-    """`taskkill` 的絕對路徑（`%SystemRoot%\\System32`；審查 F-10：裸名會先在目前目錄與 venv 找）。
-    找不到系統目錄時退回裸名。"""
-    if sys.platform.startswith("win"):
-        root = os.environ.get("SystemRoot") or os.environ.get("SYSTEMROOT")
-        return str(Path(root) / "System32" / "taskkill.exe") if root else "taskkill"
-    return ""
-
-
 def _kill_tree(proc: subprocess.Popen) -> None:
     """殺行程樹（含孫行程）；兩條各在平台守衛作用域內。"""
     if sys.platform.startswith("win"):
-        try:  # 不開視窗（pythonw 載具）；taskkill 找不到不得讓逾時收尾本身拋例外（審查 F-11／F-12）
-            subprocess.run([_taskkill_exe(), "/T", "/F", "/PID", str(proc.pid)], check=False,
-                           capture_output=True,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        from lib import proc_tree  # noqa: PLC0415
+        try:  # 逾時收尾本身不得拋例外（審查 F-11／F-12）
+            proc_tree.kill_tree(proc)
         except OSError:
             pass
     else:
@@ -105,8 +95,8 @@ def _job_open(pid: int):
     """Windows：建 Job Object 並把子行程指派進去（不設 KILL_ON_JOB_CLOSE、不設 BREAKAWAY_OK：
     正常結束只關句柄、不殺任何東西）。回（句柄或 None, 失敗原因）。誠實劃界：`Popen` 回來到本函式
     指派完成之間有一小段競態窗——這段時間內子行程若已 fork 出孫行程，孫行程不在 job 裡；只用文件化
-    的 `OpenProcess`／`AssignProcessToJobObject`，不用未文件化 API 去消它（逾時時 `_kill_tree` 的
-    `taskkill /T` 仍會再補殺一次仍連得上的子樹）。非 Windows 一律回 (None, "not-windows")。"""
+    的 `OpenProcess`／`AssignProcessToJobObject`，不用未文件化 API 去消它（逾時時 `_kill_tree` 仍會
+    再補殺一次仍連得上的子樹）。非 Windows 一律回 (None, "not-windows")。"""
     if sys.platform != "win32":
         return None, "not-windows"
     try:
@@ -134,7 +124,7 @@ def _job_open(pid: int):
             k32.CloseHandle(job)
             return None, why
         return job, ""
-    except Exception as exc:  # noqa: BLE001  # Job 建不起來一律退回 taskkill，不得讓外呼本身失敗
+    except Exception as exc:  # noqa: BLE001  # Job 建不起來一律退回行程樹終止，不得讓外呼本身失敗
         return None, type(exc).__name__
 
 
@@ -157,7 +147,7 @@ def _job_end(job, *, terminate: bool) -> bool:
 
 def _timeout_kill(proc: subprocess.Popen, job, why: str) -> str:
     """逾時收尾：有 job 先終結整個 job（含父行程鏈斷掉的孫行程），否則退回 `_kill_tree`
-    （`taskkill /T`／`killpg`）；POSIX 子行程自成行程群組，`killpg` 即整棵樹。回 `note` 字樣。"""
+    （`proc_tree`／`killpg`）；POSIX 子行程自成行程群組，`killpg` 即整棵樹。回 `note` 字樣。"""
     if job is not None and _job_end(job, terminate=True):
         proc.kill()
         return "job-terminated"
@@ -238,9 +228,8 @@ def spawn_detached(argv: list[str], *, env: dict[str, str], cwd: Path | None = N
 def kill_pid_tree(pid: int) -> None:
     """依 pid 殺行程樹（逾牆終止用）；找不到行程＝已結束，不拋。兩條各在平台守衛作用域內。"""
     if sys.platform.startswith("win"):
-        subprocess.run([_taskkill_exe(), "/T", "/F", "/PID", str(pid)], check=False,
-                       capture_output=True,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        from lib import proc_tree  # noqa: PLC0415
+        proc_tree.kill_pid_tree(pid)
     else:
         try:
             os.killpg(pid, signal.SIGKILL)

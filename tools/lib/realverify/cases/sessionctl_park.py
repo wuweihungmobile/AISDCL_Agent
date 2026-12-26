@@ -25,6 +25,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from lib import sandbox_scope
+from lib.proc_tree import kill_matching
 
 from .. import leases, sched
 from ..driver import EnvMissing
@@ -146,15 +147,12 @@ def kill_verified(sid: str, *, interactive_only: bool = True) -> list[int]:
     """依 pid＋命令列含沙盒 sid 驗身分後砍行程樹；驗不到不砍。回被砍的 pid。"""
     if os.name != "nt":
         raise EnvMissing("kill_verified 只在 Windows 可跑")
-    killed = []
-    for p in _procs_to_reap(sid):
-        if p["name"].lower() != "claude.exe" or sid not in p["cmd"]:
-            continue
-        if interactive_only and re.search(r"(^|\s)-p(\s|$)", p["cmd"]):
-            continue
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p["pid"])], capture_output=True, creationflags=_NOWIN)  # noqa: E501
-        killed.append(p["pid"])
-    return killed
+    def matched() -> list[int]:
+        return [p["pid"] for p in _procs_to_reap(sid)
+                if p["name"].lower() == "claude.exe" and sid in p["cmd"]
+                and not (interactive_only and re.search(r"(^|\s)-p(\s|$)", p["cmd"]))]
+
+    return kill_matching(matched)
 
 
 def install_tools(sb: Sandbox) -> None:

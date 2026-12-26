@@ -25,6 +25,8 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib.proc_tree import kill_matching
+
 from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox
 from ..transcript import Transcript
@@ -170,12 +172,12 @@ def kill_verified(pid: int, needle: str) -> bool:
     """只在 pid 的命令列含 `needle`（沙盒 sid）且是 claude 行程時才收；驗不到就不砍。"""
     if os.name != "nt":
         raise EnvMissing("kill_verified 只在 Windows 可跑")
-    cl = cmdline_of(pid)
-    if not cl or needle not in cl or "claude" not in cl.lower():
-        return False
-    subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True,  # noqa: S603,S607
-                   creationflags=_NOWIN)
-    return True
+
+    def matched() -> list[int]:
+        cl = cmdline_of(pid)
+        return [int(pid)] if cl and needle in cl and "claude" in cl.lower() else []
+
+    return bool(kill_matching(matched))
 
 
 def spawn_trace(sb: Sandbox, event: str) -> list[dict]:

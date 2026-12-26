@@ -22,9 +22,10 @@ import sys
 import time
 from pathlib import Path
 
-from lib.proc_tree import popen_into
+from lib.proc_tree import kill_matching, popen_into
 
 from ..driver import EnvMissing
+from ..leases_undo import list_procs
 from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
 from .sessionctl_watch import BYPASS, NO_QUOTA, SESSIONCTL, _subagent_files
@@ -199,9 +200,8 @@ def _kill_leftovers(sb: Sandbox) -> None:
     """失敗路徑的善後：子代理起的 runlong／被等行程不在 `sb.procs`；以沙盒路徑為記號找出並結束（只動命令列含本沙盒根者）。"""  # noqa: E501
     if os.name != "nt":
         return
-    ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('"  # noqa: E501
-          + str(sb.root).replace("'", "''") + "') -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")  # noqa: E501
-    subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=60, check=False, creationflags=NOWIN)  # noqa: E501
+    root = str(sb.root).lower()
+    kill_matching(lambda: [p for p, _n, c in list_procs() if root in c.lower()])
 
 
 # ───────────────────────────── RV-LW3：子代理分段等待的快取命中 ─────────────────────────────

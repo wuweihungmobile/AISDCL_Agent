@@ -2776,26 +2776,24 @@ class TestSecAcceptance(RunTestCase):
                     and n.elts[0].value in ("git", "taskkill", "taskkill.exe")]
             self.assertEqual(bare, [], name)  # 沒有 argv[0] 為裸名的呼叫
 
-    def test_AT_749_5_E_4_b_taskkill_is_windowless_absolute_and_the_job_handle_closes_once(self):
-        # 以平台替身走 Windows 分支（各平台皆可驗）
+    def test_AT_749_5_E_4_b_tree_kill_is_verified_and_the_job_handle_closes_once(self):
+        # 以平台替身走 Windows 分支（各平台皆可驗）：兩個出口都交給驗身分的 proc_tree
+        from lib import proc_tree  # noqa: PLC0415
+
         fake = types.SimpleNamespace(pid=1, kill=lambda: None)
         with (mock.patch.object(runner.sys, "platform", "win32"),
-              mock.patch.dict(os.environ, {"SystemRoot": "C:" + "\\" + "WinX"}),
-              mock.patch.object(runner.subprocess, "run") as sub):
+              mock.patch.object(proc_tree, "kill_tree") as tree,
+              mock.patch.object(proc_tree, "kill_pid_tree") as by_pid):
             runner._kill_tree(fake)  # noqa: SLF001
             runner.kill_pid_tree(7)
-        self.assertEqual(sub.call_count, 2)
-        for call in sub.call_args_list:
-            exe = str(call.args[0][0]).replace("\\", "/").lower()
-            self.assertTrue(exe.endswith("system32/taskkill.exe"), call)
-            self.assertEqual(call.kwargs.get("creationflags"), getattr(subprocess,
-                                                                       "CREATE_NO_WINDOW", 0))
+        tree.assert_called_once_with(fake)
+        by_pid.assert_called_once_with(7)
         ends: list = []
         with (mock.patch.object(runner.sys, "platform", "win32"),
               mock.patch.object(runner, "_job_open", return_value=("H", "")),
               mock.patch.object(runner, "_job_end",
                                 side_effect=lambda job, terminate: ends.append(job) and False),
-              mock.patch.object(runner.subprocess, "run", side_effect=OSError("no taskkill"))):
+              mock.patch.object(proc_tree, "kill_tree", side_effect=OSError("no api"))):
             res = runner.run_argv([sys.executable, "-c", "import time; time.sleep(30)"],
                                   env=dict(os.environ), timeout=1)
         self.assertTrue(res.timed_out)

@@ -1250,5 +1250,87 @@ class RenamedPrefixTest(_Fake):
         self.assertEqual(self.found(), {"AutoSDD_RealVerify_Unrecorded_deadbeef"})
 
 
+class _TableApi:
+    """假行程表（`WinApi` 同名介面）：`table[pid] = (父 pid, 建立時刻)`；handle 就是 pid。"""
+
+    def __init__(self, table, late=None):
+        self.table, self.late, self.dead = dict(table), dict(late or {}), []
+
+    def snapshot(self):
+        return [(p, row[0]) for p, row in self.table.items() if p not in self.dead]
+
+    def open(self, pid):
+        return pid if pid in self.table else None
+
+    def created(self, handle):
+        return self.table[handle][1]
+
+    def terminate(self, handle):
+        self.dead.append(handle)
+        self.table.update(self.late)  # 砍第一支之後才生出來的子行程
+        self.late = {}
+        return True
+
+    def running(self, handle):
+        return False
+
+    def close(self, handle):
+        pass
+
+
+class VerifiedTreeKillTest(unittest.TestCase):
+    """OI-20261226-018：父行程編號相同不代表是子行程——回收的編號會讓無關視窗「像」子孫。"""
+
+    #: 10＝本行程、5＝它的父；100＝要砍的根（生於 50）。200 是掌舵者的視窗：父行程編號恰為 100，
+    #: 但生於 20（早於根）；201 是它的子行程。300／301＝真子、真孫；302 掛在真子下但早於真子。
+    TABLE = {5: (0, 1), 10: (5, 2), 100: (10, 50), 200: (100, 20), 201: (200, 60),
+             300: (100, 55), 301: (300, 57), 302: (300, 52), 303: (100, None)}
+
+    def kill(self, pid, born=None, *, table=None, late=None):
+        api = _TableApi(table or self.TABLE, late)
+        killed, notes = proc_tree.kill_pid_tree(pid, born, api=api, self_pid=10)
+        self.assertEqual(sorted(api.dead), sorted(killed))
+        return killed, notes
+
+    def test_only_descendants_born_after_their_direct_parent_are_killed_leaf_first(self):
+        killed, notes = self.kill(100, 50)
+        self.assertEqual((killed, notes), ([301, 300, 100], []))
+
+    def test_root_born_time_must_match_exactly_and_be_readable(self):
+        self.assertEqual(self.kill(100, 51), ([], ["born_mismatch"]))
+        self.assertEqual(self.kill(303), ([], ["born_unreadable"]))
+        self.assertEqual(self.kill(999), ([], ["open_failed"]))
+        self.assertEqual(self.kill(0)[0], [])
+
+    def test_self_and_ancestors_are_never_killed(self):
+        for pid in (10, 5):
+            self.assertEqual(self.kill(pid), ([], ["self_or_ancestor"]), pid)
+        # 掛在目標樹裡的自己（快照成環）也不收
+        table = {**self.TABLE, 10: (100, 70), 5: (0, 1)}
+        self.assertNotIn(10, self.kill(100, table=table)[0])
+
+    def test_a_recycled_parent_number_is_not_an_ancestor(self):
+        # 本行程的父編號 5 後來被別人拿走（生得比本行程晚）⇒ 它不是祖先，可以砍
+        self.assertEqual(self.kill(5, table={**self.TABLE, 5: (0, 9)}), ([5], []))
+
+    def test_a_child_born_during_the_kill_is_swept(self):
+        self.assertIn(400, self.kill(100, late={400: (301, 80)})[0])
+
+    def test_kill_matching_rereads_the_list_before_killing(self):
+        answers = iter([[11, 12], [12, 13]])
+        with mock.patch.object(proc_identity, "created_filetime", return_value=7), \
+                mock.patch.object(proc_tree, "kill_pid_tree",
+                                  side_effect=lambda pid, born: ([pid], [])) as kill:
+            self.assertEqual(proc_tree.kill_matching(lambda: next(answers)), [12])
+        self.assertEqual(kill.call_args_list, [mock.call(12, 7)])
+
+    def test_revoke_refuses_keys_too_short_to_identify_a_sandbox(self):
+        with mock.patch.object(leases_undo, "list_procs",
+                               return_value=[(55, "claude.exe", "claude.exe")]), \
+                mock.patch.object(leases_undo, "kill_pid") as kill:
+            self.assertEqual(leases_undo.revoke_process({"keys": ["claude"]})[0], "unverified")
+        kill.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

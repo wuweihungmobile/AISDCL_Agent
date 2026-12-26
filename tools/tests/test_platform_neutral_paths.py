@@ -5844,6 +5844,70 @@ class TestVenvLauncherChildIsNotKilledViaLauncher(unittest.TestCase):
                 self.assertEqual(got, want, label)
 
 
+# ──── OI-20261226-018：不得用系統指令的連樹旗標砍行程 ────
+#: 依父行程編號挑行程時，只准這兩檔直接讀行程表（前者只等待、後者驗建立時刻後才砍）。
+_PPID_TABLE_READERS = {"tools/lib/bootstrap_lock.py", "tools/lib/proc_tree.py"}
+
+
+def scan_tree_flag_kills(source: str, rel: str) -> list[int]:
+    """回違規行號。`.py` 走 AST：argv 字面或呼叫引數同時含 `taskkill`（字面或名字）與 `/T`，
+    或以 `taskkill` 開頭的指令字串帶 `/T`；其餘檔型逐行（略過註解行）。"""
+    flag = re.compile(r"(^|\s)/t(\s|$)", re.I)
+    if not rel.endswith(".py"):
+        return [n for n, line in enumerate(source.splitlines(), 1)
+                if not line.lstrip().startswith(("#", "::", "REM "))
+                and re.search(r"\btaskkill\b.*\s/t\b", line, re.I)]
+    hits = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.List, ast.Tuple)):
+            parts = node.elts
+        elif isinstance(node, ast.Call):
+            parts = node.args
+        else:
+            continue
+        texts = [p.value for p in parts if isinstance(p, ast.Constant) and isinstance(p.value, str)]
+        names = " ".join(ast.unparse(p) for p in parts if not isinstance(p, ast.Constant))
+        command = any(t.lstrip().lower().startswith("taskkill") and flag.search(t) for t in texts)
+        split = "/t" in [t.strip().lower() for t in texts] and (
+            "taskkill" in names.lower() or any("taskkill" in t.lower() for t in texts))
+        if command or split:
+            hits.append(node.lineno)
+    return hits
+
+
+class TestNoUnverifiedTreeKill(unittest.TestCase):
+    def test_tracked_scripts_never_tree_kill_by_parent_pid(self) -> None:
+        listed = git_paths.run(_REPO_ROOT, "ls-files", "--", "*.py", "*.ps1", "*.psm1", "*.sh",
+                               "*.cmd", "*.bat")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        offenders, readers, scanned = [], set(), 0
+        for rel in listed.stdout.splitlines():
+            path = Path(_REPO_ROOT) / rel
+            if _FROZEN_SDD_RE.match(rel) or not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+            if "list_pid_ppid_pairs_windows" in text and "tests/" not in rel:
+                readers.add(rel)
+            if "taskkill" not in text.lower():
+                continue
+            scanned += 1
+            offenders += [f"{rel}:{n}" for n in scan_tree_flag_kills(text, rel)]
+        self.assertGreater(scanned, 3, "掃描面空了")
+        self.assertEqual(offenders, [], "改走 proc_tree.kill_pid_tree（AutoClaude 走 platform_caps）")
+        self.assertEqual(readers, _PPID_TABLE_READERS)
+
+    def test_scanner_has_teeth_and_ignores_single_kills(self) -> None:
+        for source, rel in (('run(["taskkill", "/T", "/F", "/PID", p])', "a.py"),
+                            ('run([_taskkill_exe(), "/F", "/T"])', "a.py"),
+                            ('run("taskkill /F /T /PID 1", shell=True)', "a.py"),
+                            ("task" + "kill /PID $p /T /F", "a.ps1")):   # 拆字：免得本鎖掃到自己
+            self.assertEqual(scan_tree_flag_kills(source, rel), [1], source)
+        for source, rel in (('run(["taskkill", "/F", "/PID", p])', "a.py"),
+                            ('"""文件提到 taskkill /T 不算。"""', "a.py"),
+                            ("# taskkill /T /F", "a.ps1")):
+            self.assertEqual(scan_tree_flag_kills(source, rel), [], source)
+
+
 if __name__ == "__main__":
     # R78：本檔被當 entry point 直接起（M5 的載具出口就在 TestXplatInjectionMatrix
     # 的 setUpClass），而檔內多處印中文 ⇒ `test_subprocess_encoding_hygiene` 判準要求

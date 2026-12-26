@@ -274,7 +274,7 @@ PowerShell 工具的 cwd **跨呼叫持續**。✅ 絕對路徑；✅ `Push-Loca
 
 ### 🔴 鐵律五：毀滅性 git 指令已由 PreToolUse 阻斷（平台無關）
 
-立案＝多包並行**共用工作樹**上的 `git stash` 真實事故（禁令沒涵蓋到的動詞就是被踩的那個）⇒ 修法是**列舉毀滅形態**機械阻斷，不是加長動詞清單。機械物＝`block_destructive_git.py`（PreToolUse／Bash、PowerShell），回歸鎖 `tools/tests/test_block_destructive_git_r83.py`。
+立案＝共用工作樹上的 `git stash` 事故 ⇒ **列舉毀滅形態**機械阻斷。機械物＝`block_destructive_git.py`（PreToolUse／Bash、PowerShell），回歸鎖 `tools/tests/test_block_destructive_git_r83.py`。
 
 | | 形態 |
 |---|---|
@@ -284,7 +284,8 @@ PowerShell 工具的 cwd **跨呼叫持續**。✅ 絕對路徑；✅ `Push-Loca
 - 判準必須精準是設計約束：擋到讓人無法工作的守衛會被整個關掉，比沒有守衛更糟。假紅普查一律現跑 `python tools/probe/shell_command_corpus.py --summary`；🔴 **兩個母體不能互相替代**——hook 類判準的假紅普查一律以 `--corpus transcripts`（真實輸入面）為母體，tracked 面只回答「repo 內寫死的腳本會不會被擋」。
 - 逃生口兩個、刻意分層且不與既有變數共用：`AUTOSDD_GIT_GUARD_OFF`（模型碰不到——hook 讀自己行程的環境，指令字串裡寫 `VAR=1 git stash` 無效；須在啟動 claude 前設）；行內 `# git-guard-ok: <理由>`（理由必填、須住真註解；`AUTOSDD_UNATTENDED` 有設時無效）。
 - **擋不到什麼的唯一真相源＝該 hook 檔頭的〈誠實劃界〉節**（本檔刻意不複寫清單），現查：`grep -n "擋不到" .claude/hooks/block_destructive_git.py`。
-- 射程外另案：`git rm`｜`branch -D`｜`push --force`（毀的不是未提交的工作樹內容）。
+- 射程外：`git rm`｜`branch -D`｜`push --force`。
+- 🔴 結束行程樹禁 `taskkill /T`（只看父行程編號，會砍到無關視窗）：走 `proc_tree.kill_pid_tree`。
 - 🔴 **Windows `git worktree remove` 會穿透 `.venv` junction 刪掉主 `.venv`**（DEF-200-702，2026-12-06 05:12 真實事故：主 `.venv` 只剩被占用的 `Scripts\`，全部 hook fail-open）：程式碼收 worktree 一律走 `tools/lib/link_safe_remove.py`（`remove_worktree`／`rmtree` 先拆連結再刪）；手動收 worktree 先 `cmd /c rmdir <wt>\.venv`（只拆連結本身）再 `git worktree remove`（不帶 `--force`；分兩次呼叫，PreToolUse 看的是執行前狀態）。本 hook 已擋此形態（OI-20261207-006；暴露證據＝DEF-200-702）：Windows 上目標樹內有 junction／symlink 時，`git worktree remove` 帶不帶 `--force` 一律 rc 2（判準 `worktree_paths.worktree_link_hazard` → `link_safe_remove.first_link`；非 Windows、路徑不存在、解析不到放行）。
 
 ### 🔴 鐵律六：等待／確認機制自己靜默壞掉 ⇒ 無做工空轉（平台無關；DEF-200-044）

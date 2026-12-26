@@ -578,7 +578,7 @@ def kill_process_tree(proc: subprocess.Popen, *, timeout: float = HANG_GUARD_SEC
         pass
     if os.name == "nt":
         # 根死後再拍一次（收掉快照後才生的子行程）；只砍驗過建立時刻的 pid——
-        # `taskkill /T` 只看 parent pid，pid 重用時會連無關行程一起砍
+        # 系統的連樹旗標只看 parent pid，pid 重用時會連無關行程一起砍
         descendants += [p for p in descendant_pids(proc.pid) if p not in descendants]
         for pid in descendants:
             try:

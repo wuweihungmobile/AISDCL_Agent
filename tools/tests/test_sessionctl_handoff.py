@@ -38,7 +38,7 @@ import sentinel_lifecycle as SL  # noqa: E402
 import transcript_activity  # noqa: E402
 
 from lib import sessionctl as sessionctl_pkg  # noqa: E402
-from lib.sessionctl import handoff, oldwin, procstop, roster, switch  # noqa: E402
+from lib.sessionctl import handoff, oldwin, procstop, roster, switch, winproc  # noqa: E402
 from lib.sessionctl import handoff_build as build  # noqa: E402
 
 
@@ -1306,16 +1306,18 @@ class SpawnTraceToStopIdentityTest(_Base):
     def stop(self, created_offset: float, *, cmd: str | None = None) -> tuple[int, list, str]:
         calls: list = []
 
-        def run(argv):
-            calls.append(list(argv))
-            return self._Proc()
+        def tree_kill(pid, born):
+            calls.append((pid, born))
+            return [pid], []
 
+        born = winproc.epoch_to_filetime(NOW.timestamp() + created_offset)
         procs = [{"pid": 4242, "ppid": 1, "created": NOW.timestamp() + created_offset,
                   "cmd": cmd or self.cmd, "name": "claude.exe"}]
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-            rc = procstop.stop_window(SID, runner=run, platform_name="win32", procs=procs,
-                                      disarm=lambda _s: 0, trace=lambda _r: None)
+            rc = procstop.stop_window(SID, platform_name="win32", procs=procs,
+                                      disarm=lambda _s: 0, trace=lambda _r: None,
+                                      tree_kill=tree_kill, created_of=lambda _p: born)
         return rc, calls, err.getvalue()
 
     def test_anchor_comes_from_the_spawn_trace_with_sid_and_spawn_time(self) -> None:
@@ -1327,8 +1329,7 @@ class SpawnTraceToStopIdentityTest(_Base):
         """身分吻合（命令列含交接包路徑內的 sid ∧ 建立時刻貼近痕跡）⇒ 走到砍樹那一步。"""
         rc, calls, _err = self.stop(created_offset=8)
         self.assertEqual(rc, 0)
-        self.assertEqual([c[-1] for c in calls], ["4242"])
-        self.assertEqual(calls[0][1:3], ["/" + f for f in "TF"])  # taskkill 旗標，不是路徑
+        self.assertEqual([pid for pid, _born in calls], [4242])
 
     def test_pid_reuse_created_long_before_the_spawn_is_not_killed(self) -> None:
         """建立時刻與痕跡差一小時（pid 被重用）⇒ 不砍。"""

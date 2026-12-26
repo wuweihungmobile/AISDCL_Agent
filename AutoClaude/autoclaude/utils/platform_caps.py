@@ -70,8 +70,112 @@ def new_session_kwargs() -> dict:
     #   cmd.exe ← python.exe :: cmd.exe /c "python -c "import time; time.sleep(5)""
     # 收在這一格而不是逐一改兩個呼叫端：兩者都已 splat `**_NEW_SESSION_KWARGS`，
     # 改這裡零新增站點，且 `test_evaluator_kill_tree.py` 那條 splat 的 AST 鎖原樣成立。
-    # 對 `kill_process_tree()` 零影響：Windows 側走 `taskkill /T`，不靠 process group。
+    # 對 `kill_process_tree()` 零影響：Windows 側走 handle 驗身分的行程樹終止，不靠 process group。
     return {"creationflags": _NO_WINDOW} if is_windows() else {"start_new_session": True}
+
+
+class _WinProcessApi:
+    # Toolhelp32／行程 handle 原語（只在 Windows 建得起來；測試以假行程表替換 `_win_api`）。
+    def __init__(self) -> None:
+        if sys.platform != "win32":
+            raise OSError("Toolhelp32 只在 Windows")
+        import ctypes
+        import ctypes.wintypes as wt
+
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD), ("pid", wt.DWORD),
+                        ("heap", ctypes.c_size_t), ("module", wt.DWORD), ("threads", wt.DWORD),
+                        ("ppid", wt.DWORD), ("priority", ctypes.c_long), ("flags", wt.DWORD),
+                        ("exe", ctypes.c_wchar * 260)]
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = k32.CreateToolhelp32Snapshot.restype = wt.HANDLE
+        k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+        k32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
+        k32.CloseHandle.argtypes = [wt.HANDLE]
+        k32.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
+        k32.GetProcessTimes.argtypes = [wt.HANDLE] + [ctypes.POINTER(wt.FILETIME)] * 4
+        for name in ("Process32FirstW", "Process32NextW"):
+            getattr(k32, name).argtypes = [wt.HANDLE, ctypes.c_void_p]
+        self._ct, self._wt, self._k32, self._entry = ctypes, wt, k32, Entry
+
+    def open(self, pid: int):
+        return self._k32.OpenProcess(0x0001 | 0x1000, False, pid) or None  # TERMINATE｜QUERY
+
+    def created(self, handle):
+        times = [self._wt.FILETIME() for _ in range(4)]
+        if not self._k32.GetProcessTimes(handle, *(self._ct.byref(t) for t in times)):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+
+    def terminate(self, handle) -> bool:
+        return bool(self._k32.TerminateProcess(handle, 1))
+
+    def close(self, handle) -> None:
+        self._k32.CloseHandle(handle)
+
+    def snapshot(self) -> list[tuple[int, int]]:
+        snap = self._k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+        if snap in (None, self._ct.c_void_p(-1).value):
+            return []
+        rows, entry = [], self._entry()
+        entry.dwSize = self._ct.sizeof(entry)
+        try:
+            more = self._k32.Process32FirstW(snap, self._ct.byref(entry))
+            while more:
+                rows.append((entry.pid, entry.ppid))
+                more = self._k32.Process32NextW(snap, self._ct.byref(entry))
+        finally:
+            self._k32.CloseHandle(snap)
+        return rows
+
+
+def _win_api() -> _WinProcessApi:
+    return _WinProcessApi()
+
+
+def _kill_windows_tree(api, pid: int, born: int | None = None) -> list[int]:
+    # 不用系統指令的連樹旗標：它只看父行程編號、不驗建立時刻，編號回收時會砍到使用者無關的視窗
+    # （根層 tools/lib/proc_tree.kill_pid_tree 是同一套判準；本套件不得 import 根層 tools）。
+    # 判準：根的建立時刻要全等（`born` 有給時）、子行程不早於直接父、讀不到＝不砍、不砍自己與祖先。
+    parent_of = dict(api.snapshot())
+    shield, cur = set(), os.getpid()
+    while cur and cur not in shield:
+        shield.add(cur)
+        cur = parent_of.get(cur)
+    held: dict[int, tuple[object, int]] = {}
+    killed: list[int] = []
+
+    def hold(target: int, not_before: int) -> bool:
+        handle = api.open(target)
+        if handle is None:
+            return False
+        created = api.created(handle)
+        if created is None or created < not_before:
+            api.close(handle)
+            return False
+        held[target] = (handle, created)
+        return True
+
+    try:
+        if pid in shield or not hold(pid, 0) or (born is not None and held[pid][1] != born):
+            return killed
+        batch = [pid]
+        for _sweep in range(2):  # 第二輪收掉第一輪終止期間新生的子行程
+            queue, rows = list(held), api.snapshot()
+            while queue:
+                parent = queue.pop(0)
+                for child, ppid in rows:
+                    if (ppid == parent and child not in held and child not in shield
+                            and hold(child, held[parent][1])):
+                        queue.append(child)
+                        batch.append(child)
+            killed += [victim for victim in reversed(batch) if api.terminate(held[victim][0])]
+            batch = []
+        return killed
+    finally:
+        for handle, _created in held.values():
+            api.close(handle)
 
 
 def kill_process_tree(proc: subprocess.Popen) -> None:
@@ -84,15 +188,14 @@ def kill_process_tree(proc: subprocess.Popen) -> None:
     pid = getattr(proc, "pid", None)
     if not isinstance(pid, int):
         return
-    # Windows：`taskkill /T`（整棵樹）`/F`（強制）。失敗一律吞掉——收殺是
-    # best-effort 的清理路徑，不該讓呼叫端的錯誤處理再被二次例外蓋掉。
+    # Windows：驗身分後逐支終止。失敗一律吞掉——收殺是 best-effort 的清理路徑，不該讓呼叫端的
+    # 錯誤處理再被二次例外蓋掉。
     if is_windows():
         try:
-            # `taskkill` 也是 console 應用：收殺路徑常在無 console 的父行程下觸發
-            # （逾時 → kill），少了旗標就是「逾時的時候順便閃一個框」。
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], timeout=5,
-                           creationflags=_NO_WINDOW, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL)
+            api = _win_api()
+            handle = getattr(proc, "_handle", None)  # Popen 仍握著 handle ⇒ 建立時刻可全等比對
+            born = api.created(int(handle)) if isinstance(handle, int) else None
+            _kill_windows_tree(api, pid, born)
         except Exception:
             pass
         return

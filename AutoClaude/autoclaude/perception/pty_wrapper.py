@@ -358,7 +358,7 @@ class PtyWrapper:
             # ParentProcessId 指向已死行程、繼續執行至逾時）。POSIX 側 R16 P2 為
             # 完全同構的問題（sh fork 出的孫行程變孤兒）。兩邊的收殺實作原本各寫
             # 一份（DEF-101-706），R69 收斂為 platform_caps.kill_process_tree()：
-            # Windows `taskkill /T /F`、POSIX `killpg` SIGTERM→SIGKILL。
+            # Windows 驗身分的行程樹終止、POSIX `killpg` SIGTERM→SIGKILL。
             # 收殺後仍呼叫 terminate() 作為既有防線（對已死行程安全，
             # Popen.terminate() 內部吞掉 ERROR_ACCESS_DENIED）。
             kill_process_tree(self._proc)

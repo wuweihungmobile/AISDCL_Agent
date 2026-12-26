@@ -136,3 +136,22 @@ def test_a_failing_descendant_listing_still_terminates_the_root(monkeypatch) -> 
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+class _Node:
+    def __init__(self, pid: int, ppid: int, born: float) -> None:
+        self.pid, self._ppid, self._born = pid, ppid, born
+
+    def ppid(self) -> int:
+        return self._ppid
+
+    def create_time(self) -> float:
+        return self._born
+
+
+def test_descendants_born_before_their_direct_parent_are_pruned() -> None:
+    """父行程編號相同但早於直接父出生（編號回收）的行程與其子孫不得進終止清單。"""
+    root = _Node(100, 1, 50.0)
+    listed = [_Node(300, 100, 55.0), _Node(301, 300, 57.0), _Node(302, 300, 52.0),
+              _Node(200, 100, 20.0), _Node(201, 200, 60.0)]
+    assert [p.pid for p in procutil._verified(root, listed)] == [300, 301]

@@ -1645,6 +1645,13 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 
 已知限制：①按 X 關窗時 harness 是否呼叫 `SessionEnd` 未真機驗證；若不呼叫，有未完成工作的 session 會被接回；②開機時刻在 Windows 快速啟動下可能不更新 ⇒ 'other' 原因偏向「人關的」；③非 Windows 量不到判活，只留痕不告警；④哨兵因閒置自我解除後就不再重試。
 
+成因與消除（OI-20261226-018）：最可能的成因是「只憑父行程編號」挑子行程再單獨強殺——互動視窗由早已結束的
+短命行程開出，編號一被回收就冒充成子行程（當時快檢正在跑的測試即此形態）。系統指令的連樹旗標同樣只看父行程
+編號。消除：全 repo 的連樹砍收斂到 `tools/lib/proc_tree.py::kill_pid_tree`（根的建立時刻全等、子行程不早於
+直接父、不砍自己與祖先、讀不到即不砍）；AutoClaude 不得 import 根層，於 `platform_caps.py` 做同等驗證。
+上鎖：`test_platform_neutral_paths.py::TestNoUnverifiedTreeKill`；判準回歸：
+`test_realverify_se_leases.py::VerifiedTreeKillTest`。限制：掃描鎖只認 argv 字面，旗標藏在變數裡抓不到。
+
 ## 3. 被否決的方案（各記為何否決）
 
 | 方案 | 出處 | 否決理由 |

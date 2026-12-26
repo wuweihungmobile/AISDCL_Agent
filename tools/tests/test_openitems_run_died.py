@@ -5,7 +5,7 @@ WHY：2026-11-22 14:46 整機重開機殺掉正在跑的 OIR 驅動器，帳本�
 `start.ts＋budget_minutes`（195 分），死掉的驅動器佔住 driven 憑證約 4 小時，完成閘看不到。
 這裡測會讓它說謊的方向：①行程已死或 pid 被復用卻仍算 driven；②量不到開機時間／身分卻把活驅動器判死
 （反向，fail-safe）；③驅動器行內任何例外離開卻不留 attempt；④逾時只砍直接子行程、孫行程殘留。
-縫：fold 的 `run_alive` 注入（單元）、真子行程＋真 `taskkill /T /F`＋真 CLI `list`（E2E）。
+縫：fold 的 `run_alive` 注入（單元）、真子行程＋真連樹砍＋真 CLI `list`（E2E）。
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from test_openitems_drive import (  # noqa: E402
     make_root,
 )
 
-from lib import sandbox_scope  # noqa: E402
+from lib import proc_tree, sandbox_scope  # noqa: E402
 from lib.openitems import drive, driver_run, gate, liveness, throttle  # noqa: E402
 from lib.openitems import ledger as oi_ledger  # noqa: E402
 from lib.openitems import params as oi_params  # noqa: E402
@@ -382,7 +382,7 @@ print(driver_run.run_driver(root, oi_params.load(root), item_id, task, deps), fl
 
 
 class RealRunnerDeathE2ETest(unittest.TestCase):
-    """E2E-WP-46 修訂：真驅動器子行程被 `taskkill /T /F`（等同關機）⇒ 帳本停在 start，
+    """E2E-WP-46 修訂：真驅動器子行程被連樹砍（等同關機）⇒ 帳本停在 start，
     真 CLI `list`／完成閘立即判 `run_died`，不等預算。載具＝真子行程＋真 kill＋真 CLI；
     驅動器用注入 Deps 的啟動器（不碰真排程器、不碰互動讓路與真額度——那兩個會讓測試依賴本機狀態）。
     """
@@ -434,13 +434,10 @@ class RealRunnerDeathE2ETest(unittest.TestCase):
         wait_until(lambda: casepid.exists() and casepid.read_text(encoding="utf-8").strip(),
                    "案例子行程啟動", producer=proc)
         case = int(casepid.read_text(encoding="utf-8"))
-        # DEF-200-668：驅動器本體先砍並收屍（`taskkill /T` 殺序不保證父先子後），再砍案例子行程。
+        # DEF-200-668：驅動器本體先砍並收屍（連樹砍不保證父先子後），再砍案例子行程。
         proc.kill()
         wait_for_exit(proc)
-        argv = (["taskkill", "/T", "/F", "/PID", str(case)] if os.name == "nt"
-                else ["kill", "-9", str(case)])
-        subprocess.run(argv, capture_output=True, creationflags=_NO_WINDOW,  # noqa: S603
-                       check=False)
+        proc_tree.kill_pid_tree(case)
         self.assertEqual(kill_process_tree(proc), [], "驅動器行程樹須全數結束")
         rows = oi_ledger.read_events(path)[0]
         self.assertEqual(rows[-1]["ev"], "start", "缺陷重現：被殺後帳本停在 start、沒有 attempt")

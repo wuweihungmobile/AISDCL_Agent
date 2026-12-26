@@ -11,6 +11,8 @@ import subprocess
 import sys
 import time
 
+from lib.proc_tree import kill_matching
+
 from ..driver import EnvMissing
 from ..sandbox import Sandbox
 from ..transcript import Transcript
@@ -129,7 +131,7 @@ def rv_sup08(ctx: CaseContext) -> None:
     〔TCS 判定寫「shell 輸出檔出現 `[killed]`」：輸出檔位置由 harness 決定、沙盒內不可預知，改取**行程身分**
     （命令列含標記的 python 行程）為判定載體，輸出檔只在找得到時當輔證——差異入報告〕"""  # noqa: E501
     if sys.platform != "win32":
-        raise EnvMissing("RV-SUP08 載具為 Windows 的 powershell.exe／taskkill，他平台備援另案")
+        raise EnvMissing("RV-SUP08 載具為 Windows 的 powershell.exe，他平台備援另案")
     sb = ctx.sandbox(probe_hooks=False)
     marker = f"RVORPH{sb.sid[:8]}"
     agent_p = (f"Use the PowerShell tool with run_in_background=true to run exactly: & '{sys.executable}' -c "  # noqa: E501
@@ -156,6 +158,5 @@ def rv_sup08(ctx: CaseContext) -> None:
         ctx.check(not left, f"TaskStop 後 30 秒仍有孤兒行程 pid={left}")
         ctx.evidence(f"RV-SUP08 {sb.sid[:8]} TaskStop 後標記 {marker} 行程 {time.monotonic() - t0:.0f}s 內不在")  # noqa: E501
     finally:
-        for pid in _alive(marker):
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=_NOWIN)  # noqa: E501,S603,S607
+        kill_matching(lambda: _alive(marker))
         _ = json

@@ -7,14 +7,13 @@ RV-QW05 另用真 `claude -p --model haiku` 走「推回 ⇒ 主控掛 keepwarm�
 from __future__ import annotations
 
 import json
-import os
 import re
-import signal
-import subprocess
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
+
+from lib.proc_tree import kill_matching
 
 from ..sandbox import Sandbox
 from ..transcript import Transcript
@@ -26,7 +25,6 @@ from .autoswitch_lib import seal, tool_uses
 from .prd_px_lib import ev
 from .quotawall_gates_lib import (
     GUARD,
-    NOWIN,
     block_doc,
     gate_sandbox,
     run_hook,
@@ -76,11 +74,7 @@ def _reap_keepwarm(ctx: CaseContext, sb: Sandbox) -> None:
         pid = int(json.loads((sb.root / "traces" / "keepwarm" / f"{sb.sid}.holder").read_text(encoding="utf-8"))["pid"])
     except (OSError, ValueError, KeyError):
         return
-    if sb.sid in cmdline_of(pid):
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NOWIN, check=False)  # noqa: S603,S607
-        else:
-            os.kill(pid, signal.SIGTERM)
+    if kill_matching(lambda: [pid] if sb.sid in cmdline_of(pid) else []):
         ctx.evidence(f"收掉沙盒 keepwarm pid={pid}")
 
 

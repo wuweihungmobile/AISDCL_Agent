@@ -10,7 +10,7 @@
   1. 行為鎖（POSIX 真跑）：孫行程在逾時後不得寫出 marker；且子行程必須真的
      落在**獨立 process group**（見 `test_*_child_runs_in_its_own_process_group`）。
   2. 平台鎖（Windows 分支，mac 上以 monkeypatch 驗證命令列組裝）：
-     kill_process_tree 必須送出 `taskkill /T /F /PID`。
+     kill_process_tree 只收驗過建立時刻的子孫（不用系統指令的連樹旗標）。
   3. 結構鎖（AST 全樹掃描）：autoclaude/ 內任何 `shell=True` 的 subprocess
      呼叫站點都必須落在已登記且具備 kill-tree 收殺路徑的模組內。
 
@@ -38,6 +38,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from autoclaude.execution.evaluator import Evaluator, kill_process_tree
+from autoclaude.utils import platform_caps
 
 _AUTOCLAUDE_ROOT = Path(__file__).resolve().parents[1] / "autoclaude"
 
@@ -194,7 +195,7 @@ def test_new_session_kwargs_are_actually_forwarded_to_popen(modname):
 
 
 # ──────────────────────────────────────────────
-# 2. 平台鎖：Windows taskkill 分支
+# 2. 平台鎖：Windows 驗身分連樹砍分支
 # ──────────────────────────────────────────────
 
 class _FakeProc:
@@ -202,16 +203,51 @@ class _FakeProc:
         self.pid = pid
 
 
-def test_kill_process_tree_uses_taskkill_tree_flag_on_windows():
-    calls = []
+class _TableApi:
+    """假行程表：`table[pid] = (父 pid, 建立時刻)`；handle 就是 pid。"""
+
+    def __init__(self, table):
+        self.table, self.dead = table, []
+
+    def snapshot(self):
+        return [(p, row[0]) for p, row in self.table.items()]
+
+    def open(self, pid):
+        return pid if pid in self.table else None
+
+    def created(self, handle):
+        return self.table[handle][1]
+
+    def terminate(self, handle):
+        self.dead.append(handle)
+        return True
+
+    def close(self, handle):
+        pass
+
+
+#: 4321＝要收的根（生於 50）。9000 父行程編號相同但生於 20（回收編號的無關視窗）；9001＝它的子。
+#: 4400／4401＝真子、真孫；4402 掛在真子下但早於真子；4403 建立時刻讀不到。
+_TABLE = {4321: (1, 50), 9000: (4321, 20), 9001: (9000, 60), 4400: (4321, 55),
+          4401: (4400, 57), 4402: (4400, 52), 4403: (4321, None)}
+
+
+def test_kill_process_tree_kills_only_verified_descendants_on_windows():
+    api = _TableApi(_TABLE)
     with patch("autoclaude.utils.platform_caps.sys.platform", "win32"), \
-         patch("autoclaude.utils.platform_caps.subprocess.run",
-               side_effect=lambda *a, **k: calls.append(a[0])):
+         patch("autoclaude.utils.platform_caps._win_api", return_value=api):
         kill_process_tree(_FakeProc(4321))
-    assert calls == [["taskkill", "/T", "/F", "/PID", "4321"]], (
-        "Windows 側必須以 taskkill /T（整棵樹）/F（強制）回收，"
-        "只殺直接子行程等同缺陷復發"
-    )
+    assert api.dead == [4401, 4400, 4321], (
+        "只收建立時刻不早於直接父的子孫（葉在前）；父行程編號相同但早出生的無關行程不得進砍單")
+
+
+def test_windows_tree_kill_refuses_a_recycled_root_and_its_own_lineage():
+    recycled = _TableApi(_TABLE)
+    assert platform_caps._kill_windows_tree(recycled, 4321, born=51) == []
+    me = _TableApi({os.getpid(): (7001, 60), 7001: (0, 40)})
+    assert platform_caps._kill_windows_tree(me, os.getpid()) == []
+    assert platform_caps._kill_windows_tree(me, 7001) == []
+    assert recycled.dead == [] and me.dead == []
 
 
 def test_kill_process_tree_skips_non_int_pid():

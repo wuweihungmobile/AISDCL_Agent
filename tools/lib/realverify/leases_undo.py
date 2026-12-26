@@ -10,12 +10,11 @@ from __future__ import annotations
 
 import json
 import os
-import signal
 import subprocess
 import time
 from pathlib import Path
 
-from lib import link_safe_remove, sandbox_scope
+from lib import link_safe_remove, proc_identity, proc_tree, sandbox_scope
 
 from . import sched
 
@@ -25,7 +24,9 @@ SAFE_NAME_MARKERS = (
     *sandbox_scope.SLUG_FRAGMENTS,
     *(p.replace("_", "-") for p in sandbox_scope.PROD_PREFIXES))
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-#: 砍完行程後等它真的從行程表消失的上限（`taskkill /F` 返回時行程可能仍在結束中）。
+#: 依命令列挑行程的關鍵字下限（沙盒 sid、根路徑都遠長於此）。
+MIN_KEY_CHARS = 8
+#: 砍完行程後等它真的從行程表消失的上限（終止是非同步的）。
 EXIT_WAIT_S = 5.0
 
 
@@ -55,17 +56,13 @@ def list_procs() -> list[tuple[int, str, str]]:
 
 
 def kill_pid(pid: int) -> None:
-    """連樹砍（Windows `taskkill /T /F`；POSIX SIGKILL）。永不砍自己。"""
-    if pid == os.getpid():
-        return
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True,  # noqa: S603,S607
-                       creationflags=_NOWIN, check=False)
-    else:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except OSError:
-            pass
+    """驗身分的連樹砍（`proc_tree.kill_pid_tree`：永不砍自己與祖先）。"""
+    proc_tree.kill_pid_tree(pid)
+
+
+def _matching(keys: list[str]) -> list[int]:
+    me = os.getpid()
+    return [p for p, _n, c in list_procs() if p != me and any(k in c.lower() for k in keys)]
 
 
 def revoke_process(meta: dict) -> tuple[str, str]:
@@ -73,7 +70,9 @@ def revoke_process(meta: dict) -> tuple[str, str]:
 
     `meta["keys"]`＝沙盒 sid 與根路徑；命令列含其一的行程才算「驗過身分」。`meta["pid"]` 給了就只認該
     pid（但命令列仍須含 key，否則 `unverified`）；沒給＝依 key 掃全行程（涵蓋產品自己開的視窗，D-8）。"""  # noqa: E501
-    keys = [str(k).lower() for k in meta.get("keys") or [] if k]
+    keys = [str(k).lower() for k in meta.get("keys") or [] if len(str(k or "")) >= MIN_KEY_CHARS]
+    if not keys:
+        return "unverified", f"關鍵字少於 {MIN_KEY_CHARS} 字（會掃到無關的視窗），不砍"
     pid = meta.get("pid")
     procs = list_procs()
     if pid is not None:
@@ -86,9 +85,12 @@ def revoke_process(meta: dict) -> tuple[str, str]:
             return "unverified", f"pid {pid} 命令列驗不出沙盒身分，不砍"
         victims = [pid]
     else:
-        victims = [p for p, _n, c in procs if p != os.getpid() and any(k in c.lower() for k in keys)]  # noqa: E501
+        victims = _matching(keys)
+    born = {p: proc_identity.created_filetime(p) for p in victims}
+    victims = [p for p in _matching(keys) if p in born]  # 讀完建立時刻後仍命中才砍
     for victim in victims:
-        kill_pid(victim)
+        if proc_identity.created_filetime(victim) == born[victim]:
+            kill_pid(victim)
     deadline = time.monotonic() + EXIT_WAIT_S
     while True:
         left = [(p, n, c[:160]) for p, n, c in list_procs() if p in victims]

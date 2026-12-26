@@ -39,6 +39,7 @@ from autoclaude.perception.pty_wrapper import (
 )
 from autoclaude.perception.stream_reader import NonBlockingStreamReader
 from autoclaude.perception.text_utils import strip_ansi
+from autoclaude.utils.platform_caps import kill_process_tree
 
 # ──────────────────────────────────────────────
 # NonBlockingStreamReader
@@ -395,7 +396,7 @@ class TestCloseKillsCmdShimGrandchild:
             pty.close()
 
             # 修復前：外層 cmd.exe 已死，但孫行程（真正執行 CLI 者）仍存活；
-            # 修復後 taskkill /T 應遞迴一併終止整棵行程樹。
+            # 修復後應遞迴一併終止整棵行程樹。
             deadline = time.time() + 5
             alive = True
             while time.time() < deadline:
@@ -411,10 +412,7 @@ class TestCloseKillsCmdShimGrandchild:
             assert not alive, f"孫行程 PID {child_pid} 於 close() 後仍存活（P1 缺陷回歸）"
         finally:
             # 測試安全網：即使斷言失敗也不留下背景行程
-            subprocess.run(
-                ["taskkill", "/T", "/F", "/PID", str(pty._proc.pid)],
-                capture_output=True,
-            )
+            kill_process_tree(pty._proc)
 
 
 def _pid_alive(pid: int) -> bool:

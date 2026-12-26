@@ -6,7 +6,7 @@ WHY 獨立一檔：`roster.py` 只做「看見」（純讀檔）；會動行程�
 相差 ≤ `CREATED_TOLERANCE` 秒（pid 重用的新行程建立時刻對不上）；③痕跡帶 pid 者要 pid 相符
 （SEC-2：同 sid 的接手新視窗不是舊 session），痕跡無 pid 者（續跑日誌）只認 print 模式行程；
 `--all-unattended` 另限 print 模式（SEC-1）。外部執行檔（`powershell.exe`／
-`ps`／`taskkill`／`kill`）一律經注入的 `runner`，且只在對應平台分支內組 argv（鐵律三）；測試
+`ps`／`kill`）一律經注入的 `runner`，且只在對應平台分支內組 argv（鐵律三）；測試
 只傳假 runner，不砍真行程。誠實劃界：視窗內子代理只能由擁有者 TaskStop，本檔不碰。
 """
 from __future__ import annotations
@@ -48,10 +48,6 @@ def default_runner(argv):
                           timeout=30, check=False,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
-
-def _taskkill_exe() -> str:
-    root = os.environ.get("SystemRoot") or os.environ.get("SYSTEMROOT")
-    return str(Path(root) / "System32" / "taskkill.exe") if root else "taskkill"
 
 
 def parse_iso(raw: object) -> float | None:
@@ -418,9 +414,19 @@ def _descendants(procs: list[dict], root: int) -> list[int]:
     return list(reversed(order))
 
 
-def _kill(proc: dict, procs: list[dict], run, windows: bool) -> int:
+def _kill(proc: dict, procs: list[dict], run, windows: bool, tree_kill=None,
+          created_of=None) -> int:
+    """Windows：現讀的建立時刻須與列舉（CIM）相符才交給驗身分的連樹砍；rc 0＝本體已砍。"""
     if windows:
-        return int(run([_taskkill_exe(), "/T", "/F", "/PID", str(proc["pid"])]).returncode)
+        from .winproc import epoch_to_filetime  # noqa: PLC0415 — lazy
+
+        born = (created_of or created_filetime)(proc["pid"])
+        if born is None or proc["created"] is None or abs(
+                born - epoch_to_filetime(proc["created"])) >= 2 * CIM_TOLERANCE_100NS:
+            return 1
+        if tree_kill is None:
+            from lib.proc_tree import kill_pid_tree as tree_kill  # noqa: PLC0415
+        return 0 if proc["pid"] in tree_kill(proc["pid"], born)[0] else 1
     rcs = [int(run(["kill", "-KILL", str(pid)]).returncode)
            for pid in _descendants(procs, proc["pid"])]
     return max(rcs or [1])
@@ -444,9 +450,10 @@ def _default_trace(record: dict) -> None:
 
 
 def stop_window(session_id: str, *, runner=None, platform_name=None, now=None, anchors=None,
-                disarm=None, trace=None, procs=None, require_print: bool = False) -> int:
+                disarm=None, trace=None, procs=None, require_print: bool = False,
+                tree_kill=None, created_of=None) -> int:
     """停某 session 的視窗行程樹（先驗身分）。rc：0＝已停或沒有東西要停；1＝驗不到／砍失敗。
-    `anchors`／`disarm`／`trace`／`procs` 是測試縫（缺席走真實痕跡、真排程、真列舉）。"""
+    `anchors`／`disarm`／`trace`／`procs`／`tree_kill`／`created_of` 是測試縫（缺席走真的）。"""
     sid = str(session_id or "")
     if not _SID_RE.match(sid):
         print("❌ session id 格式不合，拒絕（只收英數與 -_）", file=sys.stderr)
@@ -466,8 +473,8 @@ def stop_window(session_id: str, *, runner=None, platform_name=None, now=None, a
         return 1 if notes else 0
     rcs = []
     for proc in ok:
-        rcs.append(_kill(proc, procs, run, windows))
-        print(f"已停 pid {proc['pid']}（taskkill /T /F／kill 樹；rc={rcs[-1]}）")
+        rcs.append(_kill(proc, procs, run, windows, tree_kill, created_of))
+        print(f"已停 pid {proc['pid']}（驗身分連樹砍／kill 樹；rc={rcs[-1]}）")
     disarm_rc = (disarm or _default_disarm)(sid)
     stamp = (now or datetime.now().astimezone()).isoformat(timespec="seconds")
     (trace or _default_trace)({"event": "window_stopped", "session": sid, "at": stamp,

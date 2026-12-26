@@ -10,10 +10,9 @@ from __future__ import annotations
 import json
 import random
 import subprocess
-import sys
 import time
 
-from lib.proc_tree import popen_into
+from lib.proc_tree import kill_tree, popen_into
 
 from ..sandbox import REPO
 from . import CaseContext
@@ -104,10 +103,7 @@ def px15(ctx: CaseContext) -> None:
                                 creationflags=_NW)
         ctx.check(proc.stdout.readline().strip() == "READY", "存檔迴圈沒起來")
         time.sleep(rng.uniform(0.0, 0.08))
-        if sys.platform == "win32":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, creationflags=_NW)  # noqa: S603,S607,E501
-        else:
-            proc.kill()  # POSIX：SIGKILL，同為不給收尾機會的強制結束
+        kill_tree(proc)  # 兩平台都是不給收尾機會的強制結束
         proc.wait(timeout=30)
         res, err = _load(ck)
         ctx.check(res["ok"] and res["step_idx"] is not None and res["step_idx"] >= 1,

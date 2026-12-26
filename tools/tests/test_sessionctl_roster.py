@@ -120,6 +120,15 @@ def _runner(rows: list[dict] | None, calls: list, list_rc: int = 0, kill_rc: int
     return run
 
 
+def _tree_kill_seams(kills: list) -> dict:
+    """Windows 停視窗的兩條測試縫：記下被交去連樹砍的 pid、現讀建立時刻＝NOW（各列皆生於 NOW）。"""
+    def tree_kill(pid, _born):
+        kills.append(pid)
+        return [pid], []
+    return {"tree_kill": tree_kill,
+            "created_of": lambda _pid: winproc.epoch_to_filetime(NOW.timestamp())}
+
+
 def _snap(case: unittest.TestCase, root: Path, **kw) -> dict:
     # R217：killed 快取與退役帳住 trace_dir，名冊測試一律把它圍到 tmp（不寫真實 ~/.autosdd）
     env = {"AUTOSDD_HANDOFF_DIR": str(_tmp(case))}
@@ -319,8 +328,14 @@ class StopWindowTest(unittest.TestCase):
 
     CMD = f'claude.exe -p --model sonnet -r {SID} "按交接包繼續"'
 
-    def _stop(self, rows, anchors, **kw):
+    def _stop(self, rows, anchors, born=None, **kw):
         calls: list = []
+        kills: list = []
+
+        def tree_kill(pid, stamp):
+            kills.append((pid, stamp))
+            return ([] if kw.get("kill_rc") else [pid]), []
+
         disarmed: list = []
         traces: list = []
         err = io.StringIO()
@@ -328,21 +343,18 @@ class StopWindowTest(unittest.TestCase):
             rc = roster.stop_window(
                 SID, runner=_runner(rows, calls, **kw), platform_name="win32", now=NOW,
                 anchors=anchors, disarm=lambda sid: disarmed.append(sid) or 0,
-                trace=traces.append)
-        kills = [c for c in calls if c[0] != "powershell.exe"]
+                trace=traces.append, tree_kill=tree_kill,
+                created_of=lambda _pid: born or winproc.epoch_to_filetime(NOW.timestamp()))
+        self.assertEqual([c for c in calls if c[0] != "powershell.exe"], [])  # 不經外部指令
         return rc, kills, disarmed, traces, err.getvalue()
 
-    def test_at_sc_70_verified_window_is_killed_with_absolute_taskkill(self) -> None:
-        """AT-SC-70：命令列含 sid、建立時刻吻合 ⇒ `taskkill /T /F /PID`（絕對路徑）被呼叫、
+    def test_at_sc_70_verified_window_is_killed_by_the_verified_tree_kill(self) -> None:
+        """AT-SC-70：命令列含 sid、建立時刻吻合 ⇒ 帶現讀建立時刻呼叫驗身分連樹砍、
         哨兵解除、痕跡 `window_stopped`（含 pid 與驗證依據）。"""
         rows = [_win_row(4321, self.CMD, NOW)]
-        root = _tmp(self)
-        with unittest.mock.patch.dict(os.environ, {"SystemRoot": str(root)}):
-            rc, kills, disarmed, traces, _err = self._stop(rows, [NOW.timestamp() + 30])
+        rc, kills, disarmed, traces, _err = self._stop(rows, [NOW.timestamp() + 30])
         self.assertEqual(rc, 0)
-        self.assertEqual(len(kills), 1, kills)
-        self.assertEqual(kills[0][0], str(root / "System32" / "taskkill.exe"))
-        self.assertEqual(kills[0][1:], ["/" + f for f in ("T", "F", "PID")] + ["4321"])  # 旗標
+        self.assertEqual(kills, [(4321, winproc.epoch_to_filetime(NOW.timestamp()))])
         self.assertEqual(disarmed, [SID])
         self.assertEqual((traces[0]["event"], traces[0]["pids"]), ("window_stopped", [4321]))
         self.assertIn("cmdline-sid", traces[0]["basis"])
@@ -379,10 +391,17 @@ class StopWindowTest(unittest.TestCase):
         self.assertIn("沒有 spawn 時刻記錄", err)
 
     def test_kill_failure_is_rc_one_and_said_not_stopped(self) -> None:
-        """身分驗過但 taskkill rc≠0 ⇒ stop_window rc 1（「已停」不得是假的）；痕跡記下 kill_rc。"""
+        """身分驗過但沒砍掉本體 ⇒ stop_window rc 1（「已停」不得是假的）；痕跡記下 kill_rc。"""
         rc, kills, _d, traces, _e = self._stop(
             [_win_row(4321, self.CMD, NOW)], [NOW.timestamp()], kill_rc=1)
         self.assertEqual((rc, len(kills), traces[0]["kill_rc"]), (1, 1, [1]))
+
+    def test_a_pid_recycled_after_listing_is_not_handed_to_the_tree_kill(self) -> None:
+        """列舉之後 pid 換了主人（現讀建立時刻與列舉不符）⇒ 不砍、rc 1。"""
+        rc, kills, _d, _t, _e = self._stop(
+            [_win_row(4321, self.CMD, NOW)], [NOW.timestamp()],
+            born=winproc.epoch_to_filetime(NOW.timestamp() + 60))
+        self.assertEqual((rc, kills), (1, []))
 
     def test_a_non_claude_process_with_the_sid_in_its_cmdline_is_never_killed(self) -> None:
         """POSIX 列全部行程：命令列含 sid、建立時刻吻合的 tail／編輯器不是 claude ⇒ 不砍。"""
@@ -442,12 +461,12 @@ class StopWindowTest(unittest.TestCase):
         rows = [_win_row(10, self.CMD, NOW),
                 _win_row(11, f"claude.exe -r {other}", NOW)]
         calls: list = []
+        kills: list = []
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = procstop.stop_all_unattended(
-                runner=_runner(rows, calls), platform_name="win32",
+                runner=_runner(rows, calls), platform_name="win32", **_tree_kill_seams(kills),
                 anchors=[NOW.timestamp()], disarm=lambda sid: 0, trace=lambda rec: None)
-        kills = [c[-1] for c in calls if c[0] != "powershell.exe"]
-        self.assertEqual((rc, kills), (0, ["10"]))
+        self.assertEqual((rc, kills), (0, [10]))
 
     def test_sec1_all_unattended_spares_an_interactive_window_of_the_same_sid(self) -> None:
         """SEC-1（雙駕駛）：同 sid 一個互動（pid 11）、一個無人（pid 10），建立時刻都貼近錨點，
@@ -455,12 +474,13 @@ class StopWindowTest(unittest.TestCase):
         interactive = f"claude.exe -r {SID}"
         rows = [_win_row(10, self.CMD, NOW), _win_row(11, interactive, NOW)]
         calls: list = []
+        kills: list = []
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = procstop.stop_all_unattended(
-                runner=_runner(rows, calls), platform_name="win32",
+                runner=_runner(rows, calls), platform_name="win32", **_tree_kill_seams(kills),
                 anchors=[NOW.timestamp(), (NOW.timestamp(), 11)],
                 disarm=lambda sid: 0, trace=lambda rec: None)
-        self.assertEqual((rc, [c[-1] for c in calls if c[0] != "powershell.exe"]), (0, ["10"]))
+        self.assertEqual((rc, kills), (0, [10]))
         ok, _notes = procstop.verify(procstop._parse_windows(json.dumps(rows)), SID,
                                      [(NOW.timestamp(), 11)])  # 對照：不限 print 時互動那個會中
         self.assertEqual([p["pid"] for p in ok], [11])
@@ -471,9 +491,9 @@ class StopWindowTest(unittest.TestCase):
         rows = [_win_row(4242, f"claude.exe -r {SID}", NOW)]
         for anchors, killed in (([(NOW.timestamp(), 9999)], []),
                                 ([NOW.timestamp()], []),
-                                ([(NOW.timestamp(), 4242)], ["4242"])):
+                                ([(NOW.timestamp(), 4242)], [4242])):
             rc, kills, _d, _t, err = self._stop(rows, anchors)
-            self.assertEqual([k[-1] for k in kills], killed, anchors)
+            self.assertEqual([pid for pid, _born in kills], killed, anchors)
             if not killed:
                 self.assertNotEqual(rc, 0)
                 self.assertIn("不符", err + "沒有 spawn 時刻記錄")

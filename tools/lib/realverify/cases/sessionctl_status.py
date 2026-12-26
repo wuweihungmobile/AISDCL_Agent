@@ -14,7 +14,7 @@ import subprocess
 import time
 from datetime import datetime, timedelta
 
-from lib.proc_tree import popen_into
+from lib.proc_tree import kill_tree, popen_into
 
 from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
@@ -116,10 +116,10 @@ def rv_t2(ctx: CaseContext) -> None:
         r3 = ctl(sb, "stop", "--window", sb.sid)
         ctx.check(r3.returncode == 0 and f"已停 pid {pid}" in r3.stdout, f"③應砍：rc={r3.returncode} {r3.stdout}{r3.stderr}")  # noqa: E501
         ctx.check(bool(wait_gone(pid)), "③之後行程仍在")
-        ctx.evidence(f"RV-T2 pid {pid}：無痕跡／pid 不符不砍；吻合才砍（taskkill /T /F）")
+        ctx.evidence(f"RV-T2 pid {pid}：無痕跡／pid 不符不砍；吻合才砍（驗身分連樹砍）")
     finally:
         if os.name == "nt" and p.poll() is None:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=_NOWIN)  # noqa: E501
+            kill_tree(p)
         time.sleep(1)
         force_rmtree(sb.root / ".git")
         force_rmtree(sb.root / "tools")
