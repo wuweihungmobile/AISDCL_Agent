@@ -92,7 +92,7 @@ def test_unusable_state_falls_back_to_history_and_says_why(
 @pytest.mark.parametrize("content", ["{not json", '["x"]', '{"commit": "HEAD"}', "\0" * 64])
 def test_a_broken_state_file_is_red_and_kept(repo: Path, tmp_path: Path, content: str) -> None:
     """紅過的提交清單也在這個檔裡：讀不懂就不能走退路（會撿到紅過的提交當基準，退化被吸收），也不能
-    覆寫成「沒有紅過」。每晚照紅，直到有人登記基準並刪掉它。"""
+    覆寫成「沒有紅過」。每晚照紅，直到有人照訊息改寫它；要填的提交有什麼條件，訊息也要講清楚。"""
     older = _head(repo)
     head = _commit(repo, "second", {"a.txt": "1"})
     _history(repo, older)
@@ -105,8 +105,8 @@ def test_a_broken_state_file_is_red_and_kept(repo: Path, tmp_path: Path, content
 
     assert state.read_text(encoding="utf-8") == content
     way_out = re.search(r"\{.*?\}", str(told.value).split("改寫成", 1)[1])
-    assert way_out, "訊息要寫出照做就通的內容"
-    state.write_text(way_out[0].replace("<最近一次確認通過的 40 碼提交>", older), encoding="utf-8")
+    assert way_out and "HEAD 祖先" in way_out[0], "訊息要寫出照做就通的內容與條件"
+    state.write_text(re.sub(r"<[^>]*>", older, way_out[0]), encoding="utf-8")
     assert selector.resolve_local_base(repo, head, state)[0] == older
 
 
