@@ -458,7 +458,7 @@ class DiscoverTest(_Fake):
         self,
     ):
         projects = self.tmp / "projects"
-        gone = projects / "C--T-AutoSDD-RealVerify-sbx-gone0008"
+        gone = projects / sandbox.slug_of(self.tmp / "AutoSDD_RealVerify_sbx_gone0008")
         gone.mkdir(parents=True)
         res = sandbox.sweep_orphans(
             projects=projects,
@@ -468,6 +468,25 @@ class DiscoverTest(_Fake):
         )
         self.assertEqual(res["removed"], [gone.name])
         self.assertTrue(gone.exists(), "dry_run 不刪")
+
+    def test_projects_dir_of_another_temp_root_is_never_deleted(self):
+        """看不到別的暫存根的家目錄，不能據此判死（OI-20261226-013：曾刪掉別道活沙盒的逐字稿）。"""
+        projects, name = self.tmp / "projects", "AutoSDD_RealVerify_sbx_else0009"
+        away = [projects / sandbox.slug_of(self.tmp / "other_root" / name),
+                projects / sandbox.slug_of(Path(f"{self.tmp}-twin") / name)]
+        for d in away:
+            d.mkdir(parents=True)
+        res = sandbox.sweep_orphans(projects=projects, sessions=self.tmp / "ses", tmp_root=self.tmp)
+        self.assertEqual((res["removed"], [d.exists() for d in away]), ([], [True, True]))
+        self.assertIn("不在本行程暫存根之下", res["kept"][0][1])
+
+    def test_a_true_orphan_under_our_own_temp_root_is_deleted(self):
+        orphan = self.tmp / "projects" / sandbox.slug_of(self.tmp / "AutoSDD_RealVerify_sbx_dead10")
+        orphan.mkdir(parents=True)
+        res = sandbox.sweep_orphans(
+            projects=orphan.parent, sessions=self.tmp / "ses", tmp_root=self.tmp
+        )
+        self.assertEqual((res["removed"], orphan.exists()), ([orphan.name], False))
 
 
 class RootLockedKeepsIdentityTest(_Fake):

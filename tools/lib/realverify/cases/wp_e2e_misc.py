@@ -171,18 +171,19 @@ def rv_wp09(ctx: CaseContext) -> None:
     ctx.check(not [n for n in notes if n.startswith("RESIDUE")], f"cleanup 回報殘留：{notes}")
     ctx.check(not sb.root.exists() and not slug_dir.exists(), f"cleanup 後沙盒根或 slug 目錄仍在：{sb.root.exists()} {slug_dir.exists()}")
     # ② sweep 夾具（全在拋棄式目錄，不碰真 projects）
-    base = Path(tempfile.mkdtemp(prefix=f"{SANDBOX_PREFIX}orphan_sweep_fixture_"))
+    base = Path(tempfile.mkdtemp(prefix=f"{SANDBOX_PREFIX}sweep_"))
     try:
         projects, sessions, tmp = base / "projects", base / "sessions", base / "tmp"
         for d in (projects, sessions, tmp):
             d.mkdir()
-        orphan1, orphan2, alive = (f"C--Users-x-AppData-Local-Temp-AutoSDD-RealVerify-sbx-{n}" for n in ("orphanaa", "orphanbb", "aliveccc"))
+        homes = [tmp / f"AutoSDD_RealVerify_sbx_{n}" for n in ("orphanaa", "orphanbb", "aliveccc")]
+        orphan1, orphan2, alive = (slug_of(h) for h in homes)
         for name in (orphan1, orphan2, alive):
             (projects / name).mkdir()
             (projects / name / f"{uuid.uuid4()}.jsonl").write_text("{}\n", encoding="utf-8", newline="\n")
         (projects / "C--other-project").mkdir()  # 非沙盒前綴：絕不碰
         # 登記檔：cwd 的 slug＝alive 目錄名（有行程在用）；沙盒根 aliveccc 本身不存在，只靠登記檔保住
-        (sessions / "99999.json").write_text(json.dumps({"pid": 99999, "cwd": "C:\\Users\\x\\AppData\\Local\\Temp\\AutoSDD_RealVerify_sbx_aliveccc"}), encoding="utf-8", newline="\n")  # platform-ok: 寫進 session 登記檔的 cwd 文字，不當本機路徑解讀
+        (sessions / "99999.json").write_text(json.dumps({"pid": 99999, "cwd": str(homes[2])}), encoding="utf-8", newline="\n")
         r = run([PY, "-I", "-c", _SWEEP_SCRIPT, str(REPO), str(projects), str(sessions), str(tmp)], cwd=REPO, env={**os.environ, "PYTHONUTF8": "1"}, timeout=120)
         ctx.check(r.returncode == 0, f"sweep 子行程 rc={r.returncode} {r.stderr[-400:]}")
         got = json.loads(r.stdout.strip().splitlines()[-1])

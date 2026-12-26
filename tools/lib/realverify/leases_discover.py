@@ -122,14 +122,25 @@ def _scan_dirs(now: datetime, tmp_root: Path) -> list[Finding]:
     return out
 
 
+def _root_slugs(tmp_root: Path) -> set[str]:
+    """本行程暫存根各種寫法的 slug（小寫）：原樣、真路徑（8.3／符號連結）、macOS `/private`。"""
+    roots = {str(tmp_root), os.path.realpath(tmp_root)}
+    roots |= {r.removeprefix("/private") if r.startswith("/private/") else "/private" + r
+              for r in roots if r.startswith("/")}
+    return {slug_of(r.rstrip("/\\")).casefold() for r in roots}
+
+
 def classify_projects(now: datetime, projects: Path, sessions: Path | None,
                       tmp_root: Path) -> list[tuple[Path, bool, str]]:
     """`~/.claude/projects` 下載具相關目錄的判決：`(目錄, 是否刪, 原因)`。沙盒目錄：家目錄（或其 worktree
-    外層）仍在 ⇒ 留；`~/.claude/sessions` 有活 cwd 指向 ⇒ 留；否則刪。RVprod：run 帳非存活才刪。"""  # noqa: E501
+    外層）仍在 ⇒ 留；`~/.claude/sessions` 有活 cwd 指向 ⇒ 留；slug 不在本行程暫存根之下 ⇒ 留（別的暫存根的
+    沙盒，看不到它的家目錄就不能判死，OI-20261226-013）；否則刪。RVprod：run 帳非存活才刪。"""  # noqa: E501
     out: list[tuple[Path, bool, str]] = []
     if not projects.is_dir():
         return out
-    live_roots = {slug_of(p) for p in _glob_all(tmp_root, sandbox_scope.SBX_PREFIXES) if p.is_dir()}
+    homes = [slug_of(p.name).casefold()
+             for p in _glob_all(tmp_root, sandbox_scope.SBX_PREFIXES) if p.is_dir()]
+    bases = _root_slugs(tmp_root)
     cwd_slugs = {slug_of(r["cwd"]) for r in claude_session_registry.registry_rows(sessions) if isinstance(r.get("cwd"), str)}  # noqa: E501
     marks = [slug_of(p) for p in sandbox_scope.SBX_PREFIXES]
     for folder in sorted(projects.iterdir()):
@@ -137,8 +148,11 @@ def classify_projects(now: datetime, projects: Path, sessions: Path | None,
             continue
         busy = any(s == folder.name or s.startswith(folder.name + "-") for s in cwd_slugs)
         if any(mark in folder.name for mark in marks):
-            held = any(folder.name == s or folder.name.startswith(s + "-") for s in live_roots)
-            if held:
+            name = folder.name.casefold()
+            rest = next((name[len(b) + 1:] for b in bases if name.startswith(b + "-")), "")
+            if not rest.startswith(tuple(m.casefold() for m in marks)):
+                out.append((folder, False, "不在本行程暫存根之下（別的暫存根，不由本行程判死）"))
+            elif any(rest == h or rest.startswith(h + "-") for h in homes):
                 out.append((folder, False, "沙盒根仍存在"))
             elif busy:
                 out.append((folder, False, "登記檔 cwd 指向它（有行程在用）"))

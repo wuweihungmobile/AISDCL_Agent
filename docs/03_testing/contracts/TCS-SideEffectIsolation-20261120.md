@@ -125,7 +125,7 @@
 | AT-SE-23 | 31、41 | 案例在 `~/.claude/projects` 建沙盒 slug 目錄、`close()` 刪除；spy 記錄 `close()` 內呼叫序 | pass（後快照在清理之後）；`revoke` 是 `close()` 的第一個呼叫，早於任何 disarm／kill／rmtree |
 | AT-SE-24 | 51 | AST／字面普查 `tools/**`、`.claude/hooks/**` 寫檔呼叫的目標 | 無任何寫入 `.claude.json`；tmp 注入 `Path.home()/".claude.json"` 的 `write_text` ⇒ 紅 |
 | AT-SE-25 | 50 | `grant_side_effects(window=True)`：一般 `Sandbox`；`WorktreeSandbox(trust_verdict="ready")` | `NotTrusted`／成功且身分檔 `window=true` |
-| AT-SE-26 | 32 | `SCH` 列出 Action 含沙盒根的工作：主人死／主人活；tmp 家目錄無身分檔 mtime 301 分前／5 分前；projects 目錄有活 session cwd；（r5）`SCH` 列出 `AutoSDD_Sentinel_<sid>`，Action 含 `AutoSDD_RVprod_<run_id>`：該 run 帳主人活／主人死／帳不存在／帳 `closed`；Action 只含一般正式 repo 路徑（無兩種前綴）的 `AutoSDD_Sentinel_*` | 撤／留；刪／留；跳過；留／撤／撤／撤；不動（不屬發現式掃描） |
+| AT-SE-26 | 32 | `SCH` 列出 Action 含沙盒根的工作：主人死／主人活；tmp 家目錄無身分檔 mtime 301 分前／5 分前；projects 目錄有活 session cwd；projects 目錄的 slug 不在本行程暫存根之下（別的暫存根的沙盒）⇒ 不刪（OI-20261226-013）；（r5）`SCH` 列出 `AutoSDD_Sentinel_<sid>`，Action 含 `AutoSDD_RVprod_<run_id>`：該 run 帳主人活／主人死／帳不存在／帳 `closed`；Action 只含一般正式 repo 路徑（無兩種前綴）的 `AutoSDD_Sentinel_*` | 撤／留；刪／留；跳過；留／撤／撤／撤；不動（不屬發現式掃描） |
 | AT-SE-27 | 34 | AST 掃 realverify 套件撤銷呼叫 | 只在 `leases.py`；舊四函式僅委派 |
 | AT-SE-28 | 36 | `FS` 兩份帳：一份 `state=made` 主人死、一份 `closed`；跑 `sessionctl status` | 印 `realverify 孤兒 n=1`；所有檔 mtime／位元組不變；sessionctl 套件無 `realverify` import |
 | AT-SE-29 | 35 | `sweep`（`FS`）；`--legacy`；`--legacy --apply`（假家目錄放 X1～X8 對應檔） | 末行判決、rc 0；`--legacy` 不改檔；`--apply` 只刪 X1～X5、X7，X6／X8 位元組不變 |
