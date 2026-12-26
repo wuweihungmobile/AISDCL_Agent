@@ -873,3 +873,4 @@
 | 2026-12-26T09:19:15Z | RV-LOST3 | fail | 1 | RV-LOST3 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-LOST3_20261226T171908 | 40 | RV-LOST3 | 20a91eb3e4ffc611 |
 | 2026-12-26T09:22:04Z | family=lost_window | fail | 3 | RV-LOST1 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-LOST1_20261226T172051 | 109 | RV-LOST1,RV-LOST2,RV-LOST3 | e2ee6c04fe9b9306 |
 | 2026-12-26T09:23:38Z | RV-LOST1 | pass | 1 | - | - | 52 | RV-LOST1 | a88d2b3edfaf7ce0 |
+| 2026-12-26T09:40:58Z | family=lost_window | pass | 3 | - | - | 119 | RV-LOST1,RV-LOST2,RV-LOST3 | 2a68fd7a84b20bb1 |
