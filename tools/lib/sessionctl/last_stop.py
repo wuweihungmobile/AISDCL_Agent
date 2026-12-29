@@ -61,6 +61,11 @@ class Stop:
         return self.limit_at if self.limit else self.last_at
 
 
+def _clock(now: datetime | None = None) -> datetime:
+    """唯一的「現在」取值點（真機案例以此撥快時鐘，不改系統時間）。"""
+    return handoff._aware(now)  # noqa: SLF001
+
+
 def _epoch(raw: object) -> float | None:
     try:
         return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
@@ -213,7 +218,7 @@ def find(project: Path, current: str, *, env: Mapping | None = None, now: dateti
          live: Callable[[str], bool] | None = None,
          boot: Callable[[], float | None] | None = None) -> Stop | None:
     """同專案最近一個停下來、沒人接手、視窗已不在的主視窗；沒有 ⇒ `None`。"""
-    env, now = os.environ if env is None else env, handoff._aware(now)  # noqa: SLF001
+    env, now = os.environ if env is None else env, _clock(now)
     if not project.is_dir():
         return None
     stop = _candidate(project, str(current or ""), now)
@@ -383,7 +388,7 @@ def older_package(stop: Stop, env: Mapping, now: datetime) -> Path | None:
 def write_package(stop: Stop, *, env: Mapping | None = None, now: datetime | None = None,
                   repo: Path | None = None, runner=None, quota_fn=None) -> Path:
     """停工紀錄：既有交接包機械層＋「最後一則回覆全文」「停下原因」兩欄；已存在就不覆寫。"""
-    env, now = os.environ if env is None else env, handoff._aware(now)  # noqa: SLF001
+    env, now = os.environ if env is None else env, _clock(now)
     repo = Path(repo or _REPO)
     path = package_path(stop)
     if path.exists():
@@ -408,7 +413,7 @@ def write_package(stop: Stop, *, env: Mapping | None = None, now: datetime | Non
 def block(project: Path, current: str, *, env: Mapping | None = None, now: datetime | None = None,
           repo: Path | None = None, live=None, backlog=None, worktrees=None) -> str:
     """SessionStart 簡報最前面那一塊；沒有上次停工 ⇒ `""`。"""
-    env, now = os.environ if env is None else env, handoff._aware(now)  # noqa: SLF001
+    env, now = os.environ if env is None else env, _clock(now)
     repo = Path(repo or _REPO)
     try:
         stop = find(project, current, env=env, now=now, live=live)
@@ -445,7 +450,7 @@ def _last_context(path: Path) -> tuple[float, int]:
 
 def resume_hint(transcript: Path, *, now: datetime | None = None) -> str:
     """人用 `claude -r` 重開舊視窗：停太久（快取已冷）就提示改開新視窗。只提示、不擋。"""
-    now = handoff._aware(now)  # noqa: SLF001
+    now = _clock(now)
     try:
         last, tokens = _last_context(transcript)
     except OSError:
@@ -463,21 +468,22 @@ def status_line(env: Mapping | None = None, *, repo: Path | None = None) -> str:
     env = os.environ if env is None else env
     try:
         current = str(env.get("CLAUDE_CODE_SESSION_ID") or "")
-        stop = find(handoff._project_dir(Path(repo or _REPO)), current, env=env)  # noqa: SLF001
+        root = Path(repo or env.get("CLAUDE_PROJECT_DIR") or _REPO)
+        stop = find(handoff._project_dir(root), current, env=env)  # noqa: SLF001
     except Exception as exc:  # noqa: BLE001
         return f"last-stop: 量不到（{type(exc).__name__}）"
     if stop is None:
         return ""
     if stop.unreadable:
         return f"last-stop: 讀不到 {stop.transcript}"
-    return f"last-stop: {reason_line(stop, handoff._aware(None))}（詳情：{_CMD} last-stop）"  # noqa: SLF001
+    return f"last-stop: {reason_line(stop, _clock(None))}（詳情：{_CMD} last-stop）"
 
 
 def cli(argv: list[str], env: Mapping | None = None) -> int:
     """`sessionctl last-stop`：印事實、產停工紀錄、印路徑與 ack 指令。rc 0；沒有上次停工也 rc 0。"""
     env = os.environ if env is None else env
     repo = Path(env.get("CLAUDE_PROJECT_DIR") or _REPO)
-    now = handoff._aware(None)  # noqa: SLF001
+    now = _clock(None)
     stop = find(handoff._project_dir(repo), str(env.get("CLAUDE_CODE_SESSION_ID") or ""),  # noqa: SLF001
                 env=env, now=now)
     if stop is None:
