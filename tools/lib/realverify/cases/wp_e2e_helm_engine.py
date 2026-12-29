@@ -247,13 +247,19 @@ def _fire_with_switch(ctx: CaseContext, sb, prefix: str, item: str, timeout_s: f
 @case("RV-WP31", "workprogress", refs=("E2E-WP-31", "REQ-WP-63"), sched=True, lease_minutes=30)
 def rv_wp31(ctx: CaseContext) -> None:
     """E2E-WP-31：`OPENITEMS_HELM=autoclaude-dry-run`，真 `run-driver` 生成 playbook 交真引擎 `--dry-run`：引擎 rc 0、evaluator（`openitems check --id`）過 ⇒ 項目 closed；
-    checkpoint 落 `<痕跡>/openitems/checkpoints/`（正式預設即 `~/.autosdd/openitems/checkpoints/`）、沙盒 slug 下 0 支逐字稿（沒起任何 claude）、`AutoClaude/checkpoints/` 檔數不變。"""
+    checkpoint 落 `<痕跡>/openitems/checkpoints/`（正式預設即 `~/.autosdd/openitems/checkpoints/`）、沙盒 slug 下 0 支逐字稿（沒起任何 claude）、`AutoClaude/checkpoints/` 檔數不變。
+    OI-20261229-003：預設（不帶放行開關）起引擎先被拒、交主控；上述引擎路徑在開關打開的對照組驗。"""
     sb, prefix, key_file = _helm_setup(ctx, "autoclaude-dry-run", brain=False)
     before = _ck_count()
     try:
+        held = _open_item(sb, "auto", {"argv": [PY, "-c", "print('rv-wp31')"], "pass": "rc0"})
+        held_task = [e for e in _events_of(sb, held) if e["ev"] == "drive"][-1]["task"]
+        out0 = _run_driver(sb, held, held_task)  # 預設：不帶開關
+        ctx.check("OPENITEMS_DRIVER=handed_to_main" in out0.stdout, f"預設應交主控：rc={out0.returncode} {out0.stdout[-300:]} {out0.stderr[-200:]}")
+        refused = _check_refused(ctx, sb, held)
         item = _open_item(sb, "auto", {"argv": [PY, "-c", "print('rv-wp31')"], "pass": "rc0"})
         task = [e for e in _events_of(sb, item) if e["ev"] == "drive"][-1]["task"]
-        out = _run_driver(sb, item, task)
+        out = _run_driver(sb, item, task, _SWITCH)
         evs = _events_of(sb, item)
         att = _attempts(evs)
         if att and att[-1].get("result") == "deferred":
@@ -268,6 +274,7 @@ def rv_wp31(ctx: CaseContext) -> None:
         ran = _transcripts(sb)
         ctx.check(not ran, f"DRY_RUN 不得起 claude，沙盒 slug 下卻有逐字稿：{ran}")
         ctx.check(before == _ck_count(), f"AutoClaude/checkpoints 檔數改變 {before}→{_ck_count()}")
+        ev(ctx, "default_refused", f"預設（不帶開關）：{refused}")
         ev(ctx, "dry_run_engine_rc0", proof[:160])
         ev(ctx, "checkpoint_under_openitems", f"{len(ckpt)} 檔：{', '.join(p.relative_to(sb.home).as_posix() for p in ckpt[:3])}")
         ev(ctx, "no_claude_spawned", f"沙盒 slug 逐字稿 0 支；AutoClaude/checkpoints {before}→{_ck_count()}")
