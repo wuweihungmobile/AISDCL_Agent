@@ -31,7 +31,7 @@ if _LIB not in sys.path:
 if _TOOLS not in sys.path:
     sys.path.insert(0, _TOOLS)
 
-from lib import apply_lock  # noqa: E402
+from lib import apply_lock, unattended_authz  # noqa: E402
 
 from . import check as si_check  # noqa: E402
 from . import (  # noqa: E402  # noqa: E402
@@ -236,8 +236,9 @@ def _inputs(ctx: Ctx, events: list[dict], exclude: str | None) -> sched.Inputs:
     dirty = sched.dirty_paths(ctx.repo)
     opened = sched.open_runs(events, exclude)
     problem = sched.spawn_problem(ctx.repo, which=ctx.deps.which, preflight=ctx.deps.preflight)
+    refusal = unattended_authz.headless_autostart_refusal(ctx.environ)  # OI-20261229-003
     return sched.Inputs(
-        enabled=True, blackout=sched.in_blackout(ctx.now, p), quota_skip=verdict["skip"],
+        enabled=True, no_main_agent=refusal is not None, blackout=sched.in_blackout(ctx.now, p), quota_skip=verdict["skip"],
         other_driver=not quiet, dirty=bool(dirty), run_open=bool(opened), spawn_problem=problem,
         details={"blackout": f"本機時分 {sched.local_hm(ctx.now)} 落在黑窗 "
                               f"{p['sched_blackout_local']}",
@@ -245,7 +246,8 @@ def _inputs(ctx: Ctx, events: list[dict], exclude: str | None) -> sched.Inputs:
                      f" why={ctx.quota_why}" if ctx.quota_why else ""),
                  "other-driver": f"近 {p['sched_driver_quiet_minutes']} 分鐘內有對話記錄",
                  "dirty-tree": f"工作樹有非 SI 自有改動：{', '.join(dirty[:3])}",
-                 "run-open": f"已有未關運轉 {'、'.join(opened)}", "spawn-failed": problem or ""})
+                 "run-open": f"已有未關運轉 {'、'.join(opened)}", "spawn-failed": problem or "",
+                 "no-main-agent": "到期、等在線主控依 SOP 開運轉（不自動起無人視窗）"})
 
 
 def _origin_line(repo: Path, seq: int) -> int:

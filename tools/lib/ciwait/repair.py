@@ -1,5 +1,8 @@
 """CI 缺陷群的無人修復執行者（REQ-AP-CI-53；APD §21.12 四）。
 
+🔴 OI-20261229-003：沒有主 Agent 在不起無人窗口（`headless_autostart_refusal`，預設拒絕）。下文描述
+只在掌舵者手動把放行開關放進行程環境時成立；平時紅燈由在線主控處理（開場簡報、收工關）。
+
 每小時一次、零 token 的本機排程跑 `ci_wait --board-dispatch`；下列條件**全部**成立才起一個
 `claude -p` 窗口修**一群**（沿用無人喚醒窗口的全新 session 路：`resume_route.fresh_argv`、
 `settings.unattended.json`、`spawn_env()`），任一不成立印原因代號：看板可信且不舊；有超過 2 小時的
@@ -433,6 +436,9 @@ def _attempt(board: Board, *, run: Runner, now: datetime, deps: Deps) -> Outcome
 
     from lib import sched_isolation  # noqa: PLC0415
 
+    # OI-20261229-003：沒有主 Agent 在就不起無人窗口。放在最前面＝不打 GitHub、不認領、不記嘗試。
+    if unattended_authz.headless_autostart_refusal() is not None:
+        return Outcome("no_main_agent")
     if not board.trust.ok:
         return Outcome("board_untrusted", detail=" ".join(board.trust.reason.split())[:120])
     if now - board.generated_at > BOARD_STALE:
@@ -480,7 +486,13 @@ def schedule(verb: str, backend: object, root: Path, now: datetime) -> tuple[int
     if backend is None:
         return 3, "CI_REPAIR_SCHEDULE=failed reason=no-carrier"
     if verb == "install":
+        import unattended_authz  # noqa: PLC0415
+
         from lib import sched_isolation  # noqa: PLC0415
+
+        if unattended_authz.headless_autostart_refusal() is not None:  # 只剩拒絕的排程不裝
+            return 2, ("CI_REPAIR_SCHEDULE=failed reason=no_main_agent（不起無人修復窗口；紅燈由在線"
+                       "主控處理，已裝的排程用 --board-dispatch-remove 卸除）")
 
         if denied := sched_isolation.register_gate(
                 root, os.environ, now, sched_isolation.jsonl_trace(), "ciwait.repair.schedule"):

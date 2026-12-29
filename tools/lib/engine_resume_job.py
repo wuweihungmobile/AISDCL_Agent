@@ -1,4 +1,6 @@
-"""引擎被拒絕的長睡之外部承接：註冊一次性續跑工作（launchd／schtasks），並充當 job 本體。"""
+"""引擎被拒絕的長睡之外部承接：註冊一次性續跑工作（launchd／schtasks），並充當 job 本體。
+
+OI-20261229-003：沒有主 Agent 在，job 到點不跑引擎，只留下次開場簡報看得到的交接後自拆。"""
 # ─────────────────────────────────────────────────────────────────────────────
 # WHY 這支存在（ARCH-01；引擎側鉤子＝`AutoClaude/autoclaude/core/services/external_resume.py`）
 # 引擎對 > max_inprocess_wait_seconds 的等待拒絕行程內長睡、rc=1 退出，修前之後**沒有任何元件**
@@ -48,6 +50,7 @@ import endurance_env
 import sched_acl
 import sched_isolation
 import schedule_backend as sb
+import unattended_authz
 import win_spawn
 from schedule_backend_calendar import _append_trace, _calendar_of, _descriptor_problems
 
@@ -294,6 +297,8 @@ def run_job(label: str, playbook: str, cwd: str, config: str | None, fire_at: st
         _trace("stale_refused", label=label)
         backend.disarm(label)
         return 3
+    if (why := unattended_authz.headless_autostart_refusal()) is not None:  # OI-20261229-003
+        return _hand_over(backend, label, playbook, cwd, why)
     argv = [_engine_python(), "-m", "autoclaude", playbook]
     argv += ["--config", config] if config else []
     try:
@@ -305,6 +310,16 @@ def run_job(label: str, playbook: str, cwd: str, config: str | None, fire_at: st
     _trace("job_done", label=label, rc=rc)
     backend.disarm(label)
     return rc
+
+
+def _hand_over(backend, label: str, playbook: str, cwd: str, why: str) -> int:
+    """到點但沒有主 Agent：不跑引擎，寫進「無人續跑未讀結局」（下次開場簡報讀一次）後自拆。"""
+    told = endurance_env.record_unattended_outcome(
+        "", f"引擎到點未跑（{why}）；請在 {cwd} 執行 `{sys.executable} -m autoclaude {playbook}`",
+        reset_returned=True, handback_path=playbook)
+    _trace("handed_to_main", label=label, playbook=playbook, cwd=cwd, noted=told)
+    backend.disarm(label)
+    return 0 if told else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -339,6 +354,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--at 必填且須為 ISO 8601（例：2026-10-14T09:05:00+08:00）")
     rc, cred = arm(pb, at, cwd=cwd, config=ns.config)
     print(("✅ " if rc == 0 else "") + cred)
+    if rc == 0 and unattended_authz.headless_autostart_refusal() is not None:
+        print(f"⚠️ 到點只會通知，不會自己跑引擎（沒有主 Agent 不起無人回合）。{_manual_hint(pb, cwd, at)}")
     return rc
 
 

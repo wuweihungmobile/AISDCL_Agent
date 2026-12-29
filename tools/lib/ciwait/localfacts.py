@@ -12,8 +12,11 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import gate, repair, repairfix, stopgate
-from .ghio import parse_ts
+from . import board as board_mod
+from . import gate, repair, repairfix, stopgate, verdicts
+from .backlog import _sync_backlog
+from .ghio import Runner, default_runner, parse_ts
+from .model import ReadError
 
 #: 修正停在本機超過這麼久就列名。
 STUCK = timedelta(hours=2)
@@ -60,12 +63,37 @@ def merge_trace() -> list[dict]:
 
 
 def dispatcher(root: Path, now: datetime, backend: object) -> str:
-    """派修排程在不在；缺席＝沒有人會自動來修。"""
+    """派修排程在不在。門開著時缺席＝沒有人會自動來修；門關著時（預設，OI-20261229-003）它只剩拒絕，
+    缺席是正常的、還掛著才要說（卸除，不得叫人裝）。"""
+    import unattended_authz  # noqa: PLC0415
+
     rc, line = repair.schedule("status", backend, root, now)
+    if unattended_authz.headless_autostart_refusal() is not None:
+        return ("派修排程還掛著但只會拒絕；卸除：ci_wait.py --board-dispatch-remove"
+                if rc == 0 else "")
     return "" if rc == 0 else f"派修排程不在（{line}）；安裝：ci_wait.py --board-dispatch-install"
 
 
-def collect(root: Path, now: datetime, backend: object) -> list[str]:
+def backlog(root: Path, now: datetime, run: Runner) -> str:
+    """缺陷群進主控積壓。原本由每小時的派修排程順手做；該排程在門關著時卸除，改由在線主控的背景
+    對帳做，否則紅燈只剩看板、沒有人的待辦。linked worktree 不寫（帳本是主工作樹的）。"""
+    import unattended_authz  # noqa: PLC0415
+
+    if unattended_authz.headless_autostart_refusal() is None or not (root / ".git").is_dir():
+        return ""
+    errors: list[str] = []
+    try:
+        state = board_mod.load(run)
+        if state is None or not state.trust.ok:
+            return ""  # 看板缺席／不可信由對帳那一行與收工關出聲
+        _sync_backlog(verdicts.apply(state), root, run, now, errors)
+    except ReadError as exc:
+        errors.append(str(exc))
+    return f"缺陷群沒進主控積壓：{'；'.join(errors)[:300]}" if errors else ""
+
+
+def collect(root: Path, now: datetime, backend: object,
+            run: Runner = default_runner) -> list[str]:
     """`backend`＝本機排程後端（由 CLI 給）。"""
     repairfix.settle(stopgate.trace_dir(), lambda base, n: n in gate.claims(root, base, "main"))
     found = [unpushed(root, now), *unmerged(root, now, merge_trace())]
@@ -73,4 +101,8 @@ def collect(root: Path, now: datetime, backend: object) -> list[str]:
         found.append(dispatcher(root, now, backend))
     except Exception as exc:  # noqa: BLE001 — 排程器各平台例外不一；查不到要說，不得讓對帳整支失敗
         found.append(f"派修排程查不到：{type(exc).__name__}")
+    try:
+        found.append(backlog(root, now, run))
+    except Exception as exc:  # noqa: BLE001 — 同上：寫積壓失敗要說，不得讓對帳整支失敗
+        found.append(f"缺陷群沒進主控積壓：{type(exc).__name__}")
     return [x for x in found if x]

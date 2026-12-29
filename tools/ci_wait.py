@@ -140,7 +140,7 @@ def _board(ns: argparse.Namespace) -> int | None:
         from lib.openitems import schedcache  # noqa: PLC0415
 
         rc, line = local.check(run, now, (lambda: localfacts.collect(
-            Path(__file__).resolve().parents[1], now, schedcache.select_backend()))
+            Path(__file__).resolve().parents[1], now, schedcache.select_backend(), run))
             if stopgate.may_spawn() else list)
     elif ns.board_fix:
         from lib.ciwait import repair, repairfix, stopgate  # noqa: PLC0415

@@ -33,7 +33,7 @@ KINDS = (
     "research.registry", "backtest.result",  # P6：欄位表併表見 `events.py`／`evspec6.py`
 )
 SKIP_REASONS = ("disabled", "blackout", "quota-band", "other-driver", "dirty-tree", "run-open",
-                "spawn-failed")
+                "spawn-failed", "no-main-agent")
 PROP_STATES = ("proposed", "approved", "rejected", "returned", "handed-off", "sandboxed",
                "verified", "promoted", "measuring", "closed")
 ROOT_CAUSE_RE = re.compile(r"^[a-z][a-z0-9-]*/[a-z][a-z0-9-]*$")

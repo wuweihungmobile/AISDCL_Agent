@@ -177,8 +177,9 @@ def stop_gate(now: float, fresh_min: float = CACHE_FRESH_MIN, *,
         return StopGate(note=f"🟡 CI 修正卡在本機：{facts}")
     body = "\n".join(f"- {x}" for x in [*(text for _k, text in unsure), *work,
                                         *([facts] if facts else [])])
-    text = (f"🔴 CI 非綠看板：\n{body}\n出口：`python tools/ci_wait.py --board` 看逐筆；修好或"
-            "派修後 `python tools/ci_wait.py --board-check` 重判。")
+    text = (f"🔴 CI 非綠看板：\n{body}\n沒有無人修復窗口，由在線主控處理（自己修或派子代理）。出口："
+            "`python tools/ci_wait.py --board` 看逐筆；修好後 `python tools/ci_wait.py "
+            "--board-check` 重判。")
     if not remember:
         return StopGate(block=text)
     if not work and _told_lately([k for k, _t in unsure], now):

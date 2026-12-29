@@ -154,7 +154,7 @@ def schedule_obj(events: list[dict] | None, params: dict, now: datetime, *, arme
 # ── 跳過（R143、R144）──────────────────────────────────────────────────────────
 @dataclass
 class Inputs:
-    """七項跳過條件的注入值（預設皆不成立）；`details` 以原因名為鍵，供事件 `detail`。"""
+    """八項跳過條件的注入值（預設皆不成立）；`details` 以原因名為鍵，供事件 `detail`。"""
 
     enabled: bool = True
     blackout: bool = False
@@ -164,11 +164,14 @@ class Inputs:
     run_open: bool = False
     spawn_problem: str | None = None
     details: dict | None = None
+    no_main_agent: bool = False  # OI-20261229-003：沒有主 Agent 在不起無人視窗
 
 
 def decide_skip(inp: Inputs) -> str | None:
-    """判序固定 disabled→blackout→quota-band→other-driver→dirty-tree→run-open→spawn-failed。"""
-    order = ((not inp.enabled, "disabled"), (inp.blackout, "blackout"),
+    """判序固定 disabled→no-main-agent→blackout→quota-band→other-driver→dirty-tree→run-open→
+    spawn-failed。`no-main-agent` 排第二：門關著時不管別的條件如何都不起，要讓主控看到「到期在等」。"""
+    order = ((not inp.enabled, "disabled"), (inp.no_main_agent, "no-main-agent"),
+             (inp.blackout, "blackout"),
              (inp.quota_skip, "quota-band"), (inp.other_driver, "other-driver"),
              (inp.dirty, "dirty-tree"), (inp.run_open, "run-open"),
              (inp.spawn_problem is not None, "spawn-failed"))

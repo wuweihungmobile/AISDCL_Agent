@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import unattended_authz  # 套件 __init__ 把 tools/lib 補進 sys.path
+
 from . import drive, driver_ci, evidence, helm, requeue, schedcache, throttle
 from . import fold as oi_fold
 from . import ledger as oi_ledger
@@ -209,9 +211,13 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
         return driver_ci.run_hop(root, params, item, task, deps, guard, finish, _redrive, log)
     n = item["attempts"] + 1
     info = deps.case_info(drive.case_of(item))
+    helm_on = deps.helm_mode(root) == helm.AUTOCLAUDE  # 無人舵手＝AutoClaude 引擎（REQ-WP-64）
+    if (why := unattended_authz.headless_autostart_refusal()) is not None and (
+            helm_on or (drive.case_of(item) and info.spends_claude_tokens)):
+        _hand_to_main(root, item_id, deps, why)  # 不起、不算失敗、不耗次數、不重排
+        return finish("handed_to_main", item["attempts"])
     budget = drive.budget_minutes(item, info, params)
     who = f"driver:{task or 'manual'}"
-    helm_on = deps.helm_mode(root) == helm.AUTOCLAUDE  # 無人舵手＝AutoClaude 引擎（REQ-WP-64）
 
     def event(name: str, **fields) -> dict:
         """帶注入時鐘時間戳的事件（測試撥得動時鐘；生產即真時鐘）。"""
@@ -316,6 +322,14 @@ def _run(root: Path, params: dict, item_id: str, task: str | None, deps: Deps,
     cov = (deps.coverage or (lambda r: _coverage(r, deps)))(root)
     extra_tags.extend(["coverage=failed"] if cov != "ok" else [])
     return finish("pass" if ok else ("escalated" if exhausted else "fail"), n)
+
+
+def _hand_to_main(root: Path, item_id: str, deps: Deps, why: str) -> None:
+    """OI-20261229-003：要起 claude 的項目改成 `work`——進主控的可自主積壓（收工關會推回），帳上只有
+    一筆、不再排程。主控做完以證據結案；原本的 check 留在項目上。"""
+    batch = [{"ev": "convert", "id": item_id, "by": f"driver:{item_id}", "ts": _iso(deps.now()),
+              "kind": "work", "why": f"交在線主控：{why}"}]
+    oi_ledger.append(root, lambda _e: batch)
 
 
 def _spawn_env() -> dict[str, str]:
