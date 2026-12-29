@@ -107,7 +107,7 @@ def rv_nma5(ctx: CaseContext) -> None:
 @case("RV-NMA6", "no_main_agent", refs=("§4.5.17", "OI-20261229-003"), sched=True)
 def rv_nma6(ctx: CaseContext) -> None:
     """讓路觀察中關掉替身視窗 ⇒ `park --fire` 行程把標記改 cancelled、不起 claude、拆排程。"""
-    from lib.sessionctl import procstop  # noqa: PLC0415
+    import proc_identity  # noqa: PLC0415
 
     sb = ctx.sandbox(probe_hooks=False)
     stand_in = None
@@ -116,7 +116,7 @@ def rv_nma6(ctx: CaseContext) -> None:
             _setup(ctx, sb)
             _hook(ctx, sb, "SessionStart")
             stand_in = subprocess.Popen([PY, "-c", "import time; time.sleep(600)"])
-            born = procstop.created_filetime(stand_in.pid)
+            born = proc_identity.created_filetime(stand_in.pid)
             ctx.check(born is not None, "量不到替身視窗的建立時刻")
             row = sb.home / "userhome" / ".claude" / "sessions" / f"{stand_in.pid}.json"
             row.write_text(json.dumps({"pid": stand_in.pid, "sessionId": sb.sid,
