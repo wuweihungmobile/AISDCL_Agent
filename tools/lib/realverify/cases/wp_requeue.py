@@ -52,7 +52,8 @@ def _open_plain(ctx: CaseContext, sb, title: str) -> str:
 def rv_iw6(ctx: CaseContext) -> None:
     """沙盒（`max_deferrals=1`）：真 `claude -p` 剛做完一回合 ⇒ 真 `run-driver` 讓路用盡升級（`escalate deferrals_exhausted`）；
     真 `openitems kick` ⇒ 末行 `kick=ok n=1`、帳本 `requeue` 後有新 `drive`、排程器現查 NextRunTime 非空、項目回 driven。
-    負控（另一沙盒）：`attempts_exhausted` 升級項、已達 `max_requeues` 上限的 `deferrals_exhausted` 項，kick 皆 `n=0`、無 `requeue`。"""
+    負控（另一沙盒）：`attempts_exhausted` 升級項、已達 `max_requeues` 上限的 `deferrals_exhausted` 項，kick 皆 `n=0`、無 `requeue`。
+    OI-20261229-003：預設（不帶放行開關）花 token 的項目先交主控、不讓路也不升級；讓路用盡在開關打開的對照組驗。"""
     if os.name != "nt":
         raise EnvMissing("真 schtasks 載具只在 Windows")
     sb = ctx.sandbox(probe_hooks=False)  # 只能一個沙盒：租約綁最後建立者，第二個沙盒會讓第一個 drive 被隔離拒絕
@@ -75,8 +76,14 @@ def rv_iw6(ctx: CaseContext) -> None:
         r = ctx.run_claude(sb, "Reply with exactly: RV_IW6_BUSY", timeout_s=150)
         ctx.check(r.rc == 0, f"主控回合 rc={r.rc}")
         mark_human_present(ctx, sb)
+        held, held_drv = _open_and_drive(sb)
+        out0 = _run_driver(sb, held, held_drv["task"])  # 預設：不帶開關
+        conv = [e for e in _events_of(sb, held) if e["ev"] == "convert"]
+        ctx.check("OPENITEMS_DRIVER=handed_to_main" in _last(out0.stdout) and bool(conv) and "no_main_agent" in str(conv[-1].get("why")), f"預設應交主控：{_last(out0.stdout)!r} {conv} {out0.stderr[-200:]}")
+        ctx.check(not [e for e in _events_of(sb, held) if e["ev"] in ("start", "attempt", "escalate")], f"被拒的項目不得起跑、記次或升級：{_events_of(sb, held)}")
+        ev(ctx, "default_handed_to_main", f"{_last(out0.stdout)}；convert no_main_agent、無 start／attempt／escalate")
         item, drv = _open_and_drive(sb)
-        out = _run_driver(sb, item, drv["task"])
+        out = _run_driver(sb, item, drv["task"], {"AUTOSDD_HEADLESS_AUTOSTART": "1"})
         last = _last(out.stdout)
         ctx.check(out.returncode == 0 and "OPENITEMS_DRIVER=escalated" in last, f"讓路用盡應升級：rc={out.returncode} {last!r} {out.stderr[-200:]}")
         esc = [e for e in _events_of(sb, item) if e["ev"] == "escalate"]
