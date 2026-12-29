@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..driver import EnvMissing
@@ -65,44 +66,119 @@ def _wb2(ctx, sb, sid: str) -> tuple[int, int, str]:
     return int(m[1]), int(m[2]), (wb1[0].strip() if wb1 else "")
 
 
+def _iso(at: datetime) -> str:
+    return at.isoformat(timespec="seconds")
+
+
+def _wake_fixture(path, *, done: int, dup_gaps: tuple, lone_wakes: int, far_gap: float) -> None:
+    """合成主控逐字稿（`sections_wake` 讀的三種記錄同形）：`done` 則子代理完成通知（間隔 10 分），其中前
+    `len(dup_gaps)` 則後隔指定秒數各接一次監督叫醒；`lone_wakes` 次與完成通知無關的叫醒；最後一則完成通知後
+    `far_gap` 秒（超過重複窗）再叫一次。時間戳相對現在（探針只看近 14 天）。"""
+    t0 = datetime.now().astimezone() - timedelta(hours=14)
+    rows = []
+
+    def note(at, tid, summary):
+        rows.append({"type": "queue-operation", "operation": "enqueue", "timestamp": _iso(at),
+                     "content": f"<task-notification><task-id>{tid}</task-id><summary>{summary}</summary></task-notification>"})
+
+    def turn(at, tid):
+        rows.append({"type": "user", "timestamp": _iso(at), "origin": {"kind": "task-notification"},
+                     "message": {"role": "user", "content": f"<task-notification><task-id>{tid}</task-id></task-notification>"}})
+        rows.append({"type": "assistant", "timestamp": _iso(at), "message": {"id": f"msg_{tid}", "model": "claude-test", "content": []}})
+
+    for i in range(done):
+        at = t0 + timedelta(minutes=10 * i)
+        note(at, f"agent{i}", f'Agent "work {i}" finished')
+        if i < len(dup_gaps):
+            woke = at + timedelta(seconds=dup_gaps[i])
+            note(woke, f"wake{i}", "Background command \"sessionctl watch supervise\" completed (exit code 0)")
+            turn(woke, f"wake{i}")
+    last = t0 + timedelta(minutes=10 * (done - 1))
+    for j in range(lone_wakes):
+        at = t0 + timedelta(minutes=10 * (done + j))
+        note(at, f"lone{j}", "Background command \"sessionctl keepwarm\" completed (exit code 0)")
+        turn(at, f"lone{j}")
+    far = last + timedelta(seconds=far_gap)
+    note(far, "far", "Background command \"sessionctl watch supervise\" completed (exit code 0)")
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8", newline="\n")
+
+
 @case("RV-WP26", "workprogress", refs=("E2E-WP-26", "REQ-WP-33"))
 def rv_wp26(ctx: CaseContext) -> None:
-    """真逐字稿重放 `waste_census --wake-metrics`：修前逐字稿 31ea79d4 的 M-WB2＝8（重現事故）；修後新逐字稿（4a45bc75，
-    子代理完成通知 ≥10 則）M-WB2＝0；M-WB1 印出數值（資訊欄不作判準）。"""
+    """`waste_census --wake-metrics` 重放（子行程）：修前形態（合成，對照 2026-11 事故 31ea79d4：監督叫醒 21 次，
+    其中 8 次在子代理完成通知後 7～30 秒）M-WB2＝8；修後形態（子代理完成通知 ≥10 則，重複窗外仍有叫醒）M-WB2＝0；
+    M-WB1 印出數值（資訊欄不作判準）。事故原逐字稿已被 harness 清掉，故用凍結的合成形態，任何機器都能跑。"""
     sb = ctx.sandbox(probe_hooks=False)
-    pre, pre_n, pre_wb1 = _wb2(ctx, sb, "31ea79d4-a54d-46ee-a950-5b9dff42d598")
-    ctx.check(pre == 8, f"修前逐字稿 31ea79d4 的 M-WB2 應重現 8：{pre}")
-    post, post_n, post_wb1 = _wb2(ctx, sb, "4a45bc75-afdb-4e86-82de-be508230e99b")
-    ctx.check(post_n >= 10 and post == 0, f"修後逐字稿 4a45bc75 的 M-WB2 應為 0（通知 ≥10 則才有鑑別力）：重複叫醒 {post}、通知 {pre_n if False else post_n}")
-    ev(ctx, "wb2_pre_post", f"修前 31ea79d4 M-WB2={pre}（通知 {pre_n} 則）；修後 4a45bc75 M-WB2={post}（通知 {post_n} 則）")
+    base = sb.root / "wake_fixture"
+    base.mkdir()
+    _wake_fixture(base / "prefix-incident.jsonl", done=21, dup_gaps=(7, 9, 12, 15, 18, 22, 27, 30), lone_wakes=12, far_gap=61)
+    _wake_fixture(base / "postfix-incident.jsonl", done=12, dup_gaps=(), lone_wakes=3, far_gap=61)
+
+    def measure(sid):
+        argv, env = real_census(["--wake-metrics", "--sid", sid])
+        argv[argv.index("--base") + 1] = str(base)
+        r = run(argv, cwd=REPO, env=env, timeout=300)
+        ctx.check(r.returncode == 0, f"--wake-metrics rc={r.returncode} {r.stderr[-200:]}")
+        m = re.search(r"M-WB2[^\n]*?：(\d+) 件（子代理完成通知 (\d+) 則）", r.stdout)
+        ctx.check(m is not None, f"沒有 M-WB2 列：{r.stdout[-300:]}")
+        wb1 = re.search(r"M-WB1 [^\n]*", r.stdout)
+        return int(m[1]), int(m[2]), (wb1[0].strip() if wb1 else "")
+
+    pre, pre_n, pre_wb1 = measure("prefix-incident")
+    ctx.check(pre == 8, f"修前形態的 M-WB2 應重現 8：{pre}")
+    post, post_n, post_wb1 = measure("postfix-incident")
+    ctx.check(post_n >= 10 and post == 0, f"修後形態的 M-WB2 應為 0（通知 ≥10 則才有鑑別力）：重複叫醒 {post}、通知 {post_n}")
+    ev(ctx, "wb2_pre_post", f"修前形態 M-WB2={pre}（通知 {pre_n} 則）；修後形態 M-WB2={post}（通知 {post_n} 則）")
     ev(ctx, "wb1_info", f"{pre_wb1} ｜ {post_wb1}")
+
+
+def _status(ctx, env) -> str:
+    r = run([PY, str(REPO / "tools" / "sessionctl.py"), "status"], cwd=REPO, env=env, timeout=120)
+    ctx.check(r.returncode == 0, f"status rc={r.returncode} {r.stderr[-200:]}")
+    ctx.check("ab573c773ef06f035" not in r.stdout, "status 仍列出 ab573c773ef06f035")
+    ctx.check(not re.search(r"安靜", r.stdout), f"status 仍出現「安靜」：{[ln for ln in r.stdout.splitlines() if '安靜' in ln][:2]}")
+    return r.stdout
+
+
+def _retired_ids(path) -> set:
+    ids = set()
+    for ln in (path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else []):
+        try:
+            row = json.loads(ln)
+        except ValueError:
+            continue
+        if row.get("event") == "residue_retired":
+            ids.add(row.get("id"))
+    return ids
 
 
 @case("RV-WP27", "workprogress", refs=("E2E-WP-27", "REQ-WP-42", "REQ-WP-43"))
 def rv_wp27(ctx: CaseContext) -> None:
-    """真機 `sessionctl status`：不再出現 ab573c773ef06f035「安靜」；滿壽命殘局只顯示計數；`retired.jsonl` 有該殘局列。"""
+    """真 `sessionctl status`（子行程）：不再出現 ab573c773ef06f035「安靜」；滿壽命殘局只顯示計數，計數＝`retired.jsonl`
+    的 id 數。兩半：沙盒痕跡目錄放凍結的 3 筆退役列（任何機器都能跑，≥3）；真持久痕跡目錄（唯讀比對，本機有列才比）。"""
     sb = ctx.sandbox(probe_hooks=False)
-    env = {k: v for k, v in os.environ.items()}
-    env["PYTHONUTF8"] = "1"
-    env.pop("AUTOSDD_TRACE_DIR", None)  # 名冊在真持久痕跡目錄
-    r = run([PY, str(REPO / "tools" / "sessionctl.py"), "status"], cwd=REPO, env=env, timeout=120)
-    out = r.stdout
-    ctx.check(r.returncode == 0, f"status rc={r.returncode} {r.stderr[-200:]}")
-    ctx.check("ab573c773ef06f035" not in out, "status 仍列出 ab573c773ef06f035")
-    ctx.check(not re.search(r"安靜", out), f"status 仍出現「安靜」：{[ln for ln in out.splitlines() if '安靜' in ln][:2]}")
+    seeded = sb.home / "traces" / "roster" / "retired.jsonl"
+    seeded.parent.mkdir(parents=True, exist_ok=True)
+    ids = ("a0000000000000001", "a0000000000000002", "a0000000000000003")
+    seeded.write_text("".join(json.dumps({"event": "residue_retired", "id": i, "owner_sid": sb.sid}) + "\n" for i in ids),
+                      encoding="utf-8", newline="\n")
+    env = dict(os.environ, PYTHONUTF8="1", AUTOSDD_TRACE_DIR=str(sb.home / "traces"))
+    out = _status(ctx, env)
     m = re.search(r"已退役殘局：(\d+) 筆", out)
     ctx.check(m is not None and int(m[1]) >= 1, f"沒有「已退役殘局：N 筆」計數行：{out[-300:]}")
+    found = _retired_ids(seeded)
+    ctx.check(len(found) >= 3 and int(m[1]) == len(found), f"status 計數應＝retired.jsonl 的殘局數（≥3）：status {m[1]}、{sorted(found)}")
+    note = f"沙盒：{m[0]}＝retired.jsonl 的 {len(found)} 筆 id"
+    real = dict(os.environ, PYTHONUTF8="1")
+    real.pop("AUTOSDD_TRACE_DIR", None)  # 名冊在真持久痕跡目錄
+    out = _status(ctx, real)
     p = real_autosdd("traces", "roster", "retired.jsonl")  # 真帳：唯讀比對
-    rows = []
-    for ln in (p.read_text(encoding="utf-8", errors="replace").splitlines() if p.is_file() else []):
-        try:
-            rows.append(json.loads(ln))
-        except ValueError:
-            continue
-    ids = {r.get("id") for r in rows if r.get("event") == "residue_retired"}
-    ctx.check(len(ids) >= 3 and int(m[1]) == len(ids), f"status 計數應＝retired.jsonl 的殘局數（≥3）：status {m[1]}、retired.jsonl {sorted(map(str, ids))}（{p}）")
-    ev(ctx, "status_quiet_retired", f"status 無 ab573c773ef06f035／「安靜」；{m[0]}＝retired.jsonl 的 {len(ids)} 筆 id；ab573c773ef06f035 不在退役表（由 E2E-WP-07 不列規則排除，非靠退役）")
-    _ = sb
+    have = _retired_ids(p)
+    if have:
+        m = re.search(r"已退役殘局：(\d+) 筆", out)
+        ctx.check(m is not None and int(m[1]) == len(have), f"真機計數不符：status {m and m[1]}、retired.jsonl {len(have)} 筆（{p}）")
+        note += f"；真機 {len(have)} 筆相符"
+    ev(ctx, "status_quiet_retired", f"status 無 ab573c773ef06f035／「安靜」；{note}")
 
 
 # ───────────────────────── E2E-WP-40：期 C 收尾後的真 repo 現況 ─────────────────────────
