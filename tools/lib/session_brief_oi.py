@@ -21,6 +21,15 @@ def _tools_on_path() -> None:
         sys.path.insert(0, tools)
 
 
+def _open_work(repo: Path) -> tuple[int, list[str]] | None:
+    """未結工作項的摘要：判準住 `openitems`、排版住 `sessionctl`，兩個套件在這裡接起來。"""
+    from lib.openitems import gate  # noqa: PLC0415
+    from lib.sessionctl import last_stop_todo  # noqa: PLC0415
+
+    state = gate.load_state(repo)
+    return last_stop_todo.backlog_summary(None if state is None else state.work)
+
+
 @functools.lru_cache(maxsize=4)
 def _last_stop_texts(raw: str, sid: str, resume: bool, repo: str) -> tuple[str, str]:
     """`(給模型, 給人)`；同一個 hook 行程只算一次。任何失敗說「量不到」，不靜默、不擋開場。"""
@@ -33,7 +42,8 @@ def _last_stop_texts(raw: str, sid: str, resume: bool, repo: str) -> tuple[str, 
             if resume:
                 hint = last_stop.resume_hint(path)
                 return hint, hint.strip()
-            return last_stop.brief(path.parent, sid, repo=Path(repo) if repo else None)
+            return last_stop.brief(path.parent, sid, repo=Path(repo) if repo else None,
+                                   backlog=_open_work)
     except Exception as exc:  # noqa: BLE001
         text = f"📌 上次停工資訊量不到（{type(exc).__name__}）。"
         return f"\n{text}\n", text

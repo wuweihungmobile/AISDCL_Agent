@@ -39,15 +39,20 @@ def clip(title: str, limit: int = 30) -> str:
     return cut.rstrip(_BREAKS + "-") + "…"
 
 
-def _backlog(repo: Path) -> tuple[int, list[str]] | None:
-    """未結工作項（`openitems` 既有積壓判準 `State.work`）：`(數目, 前三項)`；量不到 ⇒ `None`。"""
-    from lib.openitems import gate  # noqa: PLC0415
-
-    state = gate.load_state(repo)
-    if state is None:
+def backlog_summary(rows: list[dict] | None) -> tuple[int, list[str]] | None:
+    """未結工作項清單 ⇒ `(數目, 前三項)`；量不到（`None`）照回 `None`。"""
+    if rows is None:
         return None
-    rows = sorted(state.work, key=lambda i: (i.get("opened", ""), i["id"]))
+    rows = sorted(rows, key=lambda i: (i.get("opened", ""), i["id"]))
     return len(rows), [f"{i['id']} {clip(str(i.get('title') or ''))}".strip() for i in rows[:3]]
+
+
+def _backlog(_repo: Path) -> tuple[int, list[str]] | None:
+    """預設取數＝既有子行程 `idlework.fetch_backlog`（套件之間不互相 import）；開場簡報由組合層
+    `session_brief_oi` 傳入同行程版本，省一次子行程。"""
+    from . import idlework  # noqa: PLC0415
+
+    return backlog_summary(idlework.fetch_backlog())
 
 
 def _git(repo: Path, *args: str, timeout: float = 10.0) -> list[str] | None:

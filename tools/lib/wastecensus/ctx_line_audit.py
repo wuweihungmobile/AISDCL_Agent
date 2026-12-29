@@ -102,10 +102,11 @@ def coefficient_literals(root=None) -> list[str]:
 
 # ───────────────────────────────────────────────── 固定上下文線盤點（REQ-CT-12；R-4.5.15-1）
 #: 白名單鍵（合法的「上下文 ≥ N」來源）：品質硬線兩條＋成本判準的參數（B／S_sub 穩態、冷續棒臨界、
-#: 保溫下限＝不是停線）；退役鍵只准出現在「已退役」出聲處。
+#: 保溫下限、新 session 起始上下文 c0＝都不是停線）；退役鍵只准出現在「已退役」出聲處。
 HARD_KEYS = ("AUTOSDD_SWITCH_HARD_CTX_TOKENS", "AUTOSDD_WATCH_AGENT_HARD_CTX_TOKENS")
 COST_KEYS = ("AUTOSDD_SWITCH_STEADY_CTX_TOKENS", "AUTOSDD_WATCH_AGENT_STEADY_CTX_TOKENS",
-             "AUTOSDD_RESUME_AGENT_TOKENS", "AUTOSDD_KEEPWARM_MIN_CTX_TOKENS")
+             "AUTOSDD_RESUME_AGENT_TOKENS", "AUTOSDD_KEEPWARM_MIN_CTX_TOKENS",
+             "AUTOSDD_SWITCH_FRESH_CTX_TOKENS")
 RETIRED_KEYS = ("AUTOSDD_WATCH_AGENT_CTX_TOKENS",)
 ALLOWED_KEYS = HARD_KEYS + COST_KEYS + RETIRED_KEYS
 MIN_FIXED_LINE = 100_000   # 比較對象是 ≥ 這個字面數值 ⇒ 視為固定線（比它小的是技術閾值，如 5_000）

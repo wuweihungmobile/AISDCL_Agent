@@ -44,6 +44,7 @@ _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset({
     ("wastecensus/boundary_replay.py", "sessionctl"),
     ("wastecensus/ctl_load.py", "sessionctl"),
     ("wastecensus/sections_ctl.py", "sessionctl"),
+    ("wastecensus/sections_keep.py", "sessionctl"),
     ("wastecensus/sections_wall.py", "sessionctl"),
     ("realverify/cases/autoswitch_hand.py", "sessionctl"),
     ("realverify/cases/autoswitch_seal.py", "sessionctl"),

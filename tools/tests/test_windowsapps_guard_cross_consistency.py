@@ -1386,6 +1386,13 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "指令前綴（--finalize／--spawn 提示），本行程只 print、不 spawn；"
         "互動 spawn 的 argv[0] 是已解析的 claude"
     ),
+    "tools/lib/sessionctl/last_stop.py": (
+        "開場停工提示裡給人照打的 `python tools/sessionctl.py …` 指令字串，"
+        "與同表 `tools/lib/sessionctl/park.py` 同型（OI-20261229-003）"
+    ),
+    "tools/lib/sessionctl/last_stop_todo.py": (
+        "同上：「沒做完」那一行附的精確比對指令字串（OI-20261229-003）"
+    ),
     "tools/lib/sessionctl/park.py": (
         "非呼叫：`PARK_CMD = \"python tools/sessionctl.py park\"` 是組進 Stop 推回訊息、給主控"
         "照抄的指令前綴，本行程只輸出文字、不 spawn；排程 argv[0] 由 engine_resume_job 解析"
