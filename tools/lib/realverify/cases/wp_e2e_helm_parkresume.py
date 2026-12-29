@@ -16,6 +16,7 @@ from .. import interactive
 from ..driver import EnvMissing
 from . import CaseContext, case
 from .prd_px_lib import ev
+from .quotawall_park_window import MainWindows
 from .sessionctl_handoff import set_ctx
 from .sessionctl_park import (
     PARK_GRADE_PCT,
@@ -64,7 +65,10 @@ def _quota(sb) -> None:
 @case("RV-PR3", "workprogress", refs=("E2E-WP-16", "REQ-WP-51", "V-SS5"), sched=True, lease_minutes=45)
 def rv_pr3(ctx: CaseContext) -> None:
     """受信任沙盒：真 `claude -p` 建 session（時間戳推舊 3 小時、上下文改 17 萬）→ 交接包 → 真 `park --at now+2` → 排程器在備援到點（約 13 分鐘後）真開 `claude -r <sid>`：
-    痕跡 `park_route route=RESUME`、`park_resumed`，原 sid 逐字稿新增 user 與 assistant 記錄。"""
+    痕跡 `park_route route=RESUME`、`park_resumed`。
+
+    OI-20261229-003 起：原主視窗活著才開接手視窗（夾具以替身主視窗滿足），而同 sid 有活的互動視窗時 RESUME 一律 fork
+    （舊窗保留、不雙開）⇒ 續寫落在 fork 出的新逐字稿（含原歷史）、原逐字稿位元組不變、命令列帶 `--fork-session`。"""
     if os.name != "nt":
         raise EnvMissing("互動視窗載具只在 Windows")
     exe = interactive.find_claude()
@@ -72,13 +76,16 @@ def rv_pr3(ctx: CaseContext) -> None:
     sb.write_file(".claude/settings.local.json", json.dumps({"model": "haiku"}))
     install_tools(sb)
     sid8 = sb.sid[:8]
+    wins = MainWindows()
     try:
+        wins.open(sb)  # park 到點要原主視窗活著才開（OI-20261229-003）
         tpath = seed_session(ctx, sb)
         age_transcript(tpath, 3 * 3600)
         pkg = make_package(ctx, sb)
         ctx.check(set_ctx(tpath, _CTX) >= 1, "逐字稿沒有帶 usage 的 assistant 記錄可改")
         ctx.check(not tree_clean(sb), f"沙盒工作樹不乾淨：{tree_clean(sb)[:200]}")
         before = _records(tpath)
+        original = tpath.read_bytes()
         ctx.grant_side_effects(sb, window=True)  # D-18：真 claude 視窗要身分檔 window=true
         _quota(sb)
         r = ctl(sb, "park", "--session-id", sb.sid, "--at", iso_in(120), "--note", "realverify PR3 續跑", "--pkg", str(pkg), "--claude", exe, extra=_AUTO)
@@ -96,15 +103,25 @@ def rv_pr3(ctx: CaseContext) -> None:
         ctx.check(bool(done) and bool(events("park_resumed")), f"應 park_resumed：chain_failed={events('park_chain_failed')} skipped={events('handoff_spawn_skipped')}")
         route = events("park_route")
         ctx.check(len(route) == 1 and route[0]["route"] == "RESUME", f"park_route 應 RESUME：{route}")
-        grown = wait_until(lambda: all(_records(tpath)[k] > before[k] for k in before), 180, 3.0)
-        after = _records(tpath)
-        ctx.check(bool(grown), f"原逐字稿到點後應新增 user／assistant：{before}→{after}")
+        spawned = events("session_switch_spawned")
+        ctx.check(len(spawned) == 1 and spawned[0].get("ok") and spawned[0].get("route") == "fork" and spawned[0].get("new_sid") not in (None, sb.sid),
+                  f"session_switch_spawned 應恰 1 列 ok／fork／新 sid：{spawned}")
+        forked = tpath.parent / f"{spawned[0]['new_sid']}.jsonl"
+        grown = wait_until(lambda: forked.is_file() and all(_records(forked)[k] > before[k] for k in before), 180, 3.0)
+        after = _records(forked) if forked.is_file() else {}
+        ctx.check(bool(grown), f"續跑逐字稿（含原歷史）到點後應新增 user／assistant：{before}→{after}")
+        ctx.check(tpath.read_bytes() == original, "舊窗仍活著時原 sid 逐字稿不得被寫入（不雙開同 sid）")
         procs = claude_procs(sb.sid)
-        ctx.check(any("-r" in p["cmd"] for p in procs), f"應有 `claude -r {sid8}…` 視窗行程：{[p['name'] for p in procs]}")
+        ctx.check(any("-r" in p["cmd"] and "--fork-session" in p["cmd"] for p in procs), f"應有 `claude -r {sid8}… --fork-session` 視窗行程：{[p['name'] for p in procs]}")
         ev(ctx, "park_route_resume", f"{route[0]['why'][:120]}")
-        ev(ctx, "transcript_grew", f"user／assistant {before}→{after}")
+        ev(ctx, "transcript_grew", f"fork 新逐字稿 user／assistant {before}→{after}；原逐字稿位元組不變")
         ev(ctx, "resume_window_process", f"命令列含 -r {sid8} 的行程 {len(procs)} 支")
     finally:
+        wins.__exit__(None, None, None)
+        forks = [r for r in trace_lines(sb.home / "traces", "autosdd_session_switch.jsonl", sb.sid) if r.get("new_sid")]
+        for row in forks:
+            kill_verified(row["new_sid"])
+            remove_tasks_like(f"AutoSDD_Sentinel_{row['new_sid']}")
         remove_tasks_like(f"AutoSDD_HandoffSpawn_{sid8}_*")
         remove_tasks_like(f"AutoSDD_Sentinel_{sb.sid}")
         kill_verified(sb.sid)

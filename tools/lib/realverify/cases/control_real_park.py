@@ -24,6 +24,7 @@ from ..sandbox import REPO, Sandbox, real_autosdd
 from . import CaseContext, case
 from .control_real import _REAL_TRACE, NEW_ACCT, OLD_ACCT, OWNER, regrant
 from .control_sched import run_nostd, sandbox_tick_argv, trace_events
+from .quotawall_park_window import MainWindows
 from .sentinel import _env, arm, grant_default
 from .sessionctl_park import (
     PY,
@@ -94,7 +95,8 @@ def rv_ctl28(ctx: CaseContext) -> None:
     並出聲；human-only 對照組照常 spawn；移除另一 session 的對照組照常 spawn。"""
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
-    with park_cleanup(sb):
+    with park_cleanup(sb), MainWindows() as wins:
+        wins.open(sb)  # park 到點要原主視窗活著才往下走（讓路／接手判定都在其後；OI-20261229-003）
         tp = seed_session(ctx, sb)
         from .sessionctl_park import age_transcript  # noqa: PLC0415
         age_transcript(tp, 7200)
@@ -145,7 +147,8 @@ def rv_ctl28(ctx: CaseContext) -> None:
         # ── 對照組②：human-only 另一 session ⇒ 不延後、照常 spawn
         sb2 = ctx.sandbox(probe_hooks=False)
         install_tools(sb2)
-        with park_cleanup(sb2):
+        with park_cleanup(sb2), MainWindows() as wins2:
+            wins2.open(sb2)
             tp2 = seed_session(ctx, sb2)
             age_transcript(tp2, 7200)
             write_account_quota(sb2, OLD_ACCT, 90.0, five=96.0, five_minutes=95)
@@ -255,7 +258,8 @@ def rv_ctl27(ctx: CaseContext) -> None:
     install_tools(sb)
     grant_default(sb)
     env = _env(sb)
-    with park_cleanup(sb):
+    with park_cleanup(sb), MainWindows() as wins:
+        wins.open(sb)  # 提前接手走 park --fire：原主視窗活著才開（OI-20261229-003）
         tp, mk = _park_with_baseline(ctx, sb)
         label = mk["jobs"][0]["label"]
         fakeclaude.configure(sb.home, "fresh_ok", sleep=5, projdir=str(tp.parent))  # 讓提前接手的 spawn 走得通（fresh／resume 失敗即退 fresh）
@@ -292,7 +296,8 @@ def rv_ctl27(ctx: CaseContext) -> None:
     install_tools(sb2)
     grant_default(sb2)
     env2 = _env(sb2)
-    with park_cleanup(sb2):
+    with park_cleanup(sb2), MainWindows() as wins2:
+        wins2.open(sb2)  # 有主視窗：「不提前」只能是因為量不到，不是因為沒視窗
         tp2, mk3 = _park_with_baseline(ctx, sb2)
         plan2 = arm(ctx, sb2, tp2)
         regrant(sb2, 40)
