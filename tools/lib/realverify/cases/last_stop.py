@@ -141,7 +141,8 @@ def _scene(ctx: CaseContext) -> Sandbox:
 
 @case("RV-LASTSTOP1", "last_stop", refs=("OI-20261229-003",), spends_quota=False)
 def rv_last_stop1(ctx: CaseContext) -> None:
-    """事故重放：簡報講得出何時停、兩個原因、重置與否、沒做完什麼、從哪接；7 天後仍在；ack 後消失。"""
+    """事故重放：簡報講得出何時停、兩個原因、重置與否、沒做完什麼、從哪接；
+    7 天後仍在；ack 後消失。"""
     sb = _scene(ctx)
     _unmerged_worktree(sb)
     _seed(_project(sb) / f"{_SID}.jsonl")
@@ -215,7 +216,8 @@ def rv_last_stop3(ctx: CaseContext) -> None:
         _seed(path)
         os.utime(path)
         _marker(sb, seeded)
-        got = ctx.run_claude(sb, "你的開場資訊裡有一段以 📌 開頭的話。原樣抄出那一行，不要用任何工具。")
+        ask = "你的開場資訊裡有一段以 📌 開頭的話。原樣抄出那一行，不要用任何工具。"
+        got = ctx.run_claude(sb, ask)
         ctx.check(got.rc == 0 and not got.timed_out, f"claude rc={got.rc} {got.stderr[-200:]}")
         ctx.evidence(f"haiku 回覆：{got.stdout.strip()[:400]}")
         ctx.check("上次停在" in got.stdout and "週額度" in got.stdout,
