@@ -156,14 +156,29 @@ def halted_band_line(halt_marker: dict | None, now: datetime) -> str | None:
             "（本 sid 的 halt 標記尚未過期；這一行只讀標記檔、不打 API，逐軸讀數看 `--pace`）")
 
 
+#: 週額度軸的 kind（停了要等好幾天 ⇒ 訊息要講「可以關窗」）。
+_WEEKLY_KINDS = quota_policy.MODEL_SCOPED_KINDS | {"seven_day", "weekly_all"}
+
+
+def close_window_line(resets_at: object) -> str:
+    """週額度停下時給人看的一句（OI-20261229-003）：關窗後什麼都不會自己跑，別講成會自動接。"""
+    return (f"   🪟 可以放心關掉視窗；重置時刻 {resets_at or '量不到'}；重置後您開新視窗，"
+            "開場會自動提示從哪接（視窗還開著才會自動接，關掉就等您開）。\n")
+
+
+def _weekly_line(axis, resets_at: object) -> str:
+    return close_window_line(resets_at) if getattr(axis, "kind", "") in _WEEKLY_KINDS else ""
+
+
 def halted_pace_text(halted: str, state: quota_policy.QuotaState, ruling, policy=None) -> str:
     """`--pace` 判決行之後的 halted 行（QVD C3）：只在判決 `HALT_WEEKLY` 且同帳號標記時被呼叫；
     不再自行判讀（單一判讀家）。換模型提示依判決：命中的週軸全是模型分軌軸（`ruling.scoped`）才「有用」。"""
     if not state.usable():
         return halted + "\n  （補量已照 TTL 試過一次仍沒有新鮮讀數：本次沒有逐軸讀數）\n"
+    closing = close_window_line(getattr(ruling, "wk", None))
     if getattr(ruling, "scoped", False):
-        return f"{halted}\n  換模型有用：停止的只有模型分軌軸（判決 mdl={ruling.mdl}）\n"
-    return f"{halted}\n  換模型沒有用：停止的軸是全模型共用 ⇒ 只能等 reset 或提額\n"
+        return f"{halted}\n  換模型有用：停止的只有模型分軌軸（判決 mdl={ruling.mdl}）\n{closing}"
+    return f"{halted}\n  換模型沒有用：停止的軸是全模型共用 ⇒ 只能等 reset 或提額\n{closing}"
 
 # QVD §9：halt 判讀族（`halt_verdict`／`halt_marker_or_rejection` 與三個容忍窗常數）純搬移到
 # `quota_halt_marker`（騰 guardrail_lib 餘裕）；此處 re-export，既有消費端零改動。
@@ -399,7 +414,8 @@ def quota_halt_message(decision: quota_policy.Decision, act: dict, event: str = 
                 "launchd，本平台兩者皆無）⇒ 已寫任務書，但**沒有武裝任何喚醒**。"
                 "請自行以 cron／systemd-timer 掛，或留在這裡等人回來。\n")
     elif act["branch"] == QUOTA_BRANCH_ARM and act["armed"]:
-        tail = f"   ✅ 已武裝喚醒（{horizon}）。{evidence_hint()}\n"
+        tail = (f"   ✅ 已武裝喚醒（{horizon}；視窗還開著才會自動接，關掉就等您開）。"
+                f"{evidence_hint()}\n")
     elif act["branch"] == QUOTA_BRANCH_ARM:
         tail = ("   ⚠️ 這一條的 reset 近在眼前、本來該武裝喚醒，但**這次沒有武裝**："
                 + ("哨兵逃生口有設（AUTOSDD_SENTINEL_OFF）。\n" if act["sentinel_off"]
@@ -411,6 +427,8 @@ def quota_halt_message(decision: quota_policy.Decision, act: dict, event: str = 
     else:
         tail = (f"   🔴 這一條{horizon} ⇒ 排程是錯的動作，"
                 "只有人去提額才會回來。\n")
+    tail += next((close_window_line(a.resets_at) for a in _halted_axes(decision)
+                  if a.kind in _WEEKLY_KINDS), "")
     if blocked:
         return head + tail
     # 提醒是模型這一輪唯一會收到的 halt 訊息：reset 時刻一定要在；同一視窗不會再說第二次。
@@ -628,6 +646,7 @@ def quota_prepare_message(decision: quota_policy.Decision, plan: str, now: datet
             f"   {quota_policy.describe(decision)}\n"
             f"   可重啟點任務書：{plan or '（寫不出來——逐字稿路徑不可得）'}\n"
             + throttle_horizon_line(decision, now)
+            + _weekly_line(decision.binding, binding_resets_at(decision))
             + "   下一步：把手上的工作收到可重啟點（工作樹狀態確定／任務書落磁碟），"
               "現查還能派幾個：`python tools/session_resume_planner.py --pace`。\n"
               "   停工前先跑 `python tools/sessionctl.py park` 掛續航憑證；不要叫人回視窗接手。\n")
