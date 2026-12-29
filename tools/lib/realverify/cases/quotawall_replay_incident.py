@@ -24,6 +24,7 @@ from . import CaseContext, case
 from .prd_px_lib import ev, t5, t5_sandbox_env
 from .quotawall_keepwarm import _Clock, _Kw, _last_verdict, _traces
 from .quotawall_park_win import _product
+from .quotawall_park_window import MainWindows
 from .quotawall_plan import LOW_MIN_CTX, parse_plan, run_cli
 from .quotawall_replay_lib import (
     SKEW_S,
@@ -73,6 +74,8 @@ def rv_qw23(ctx: CaseContext) -> None:
     ctx.check(not tree_clean(sb), f"沙盒工作樹不乾淨：{tree_clean(sb)[:200]}")
     ctx.grant_side_effects(sb, minutes=45, window=False)
     at = reset + timedelta(seconds=SKEW_S)
+    wins = MainWindows()
+    wins.open(sb)  # 主視窗在：「零 spawn」只能來自 skip resumed，不能是因為沒視窗（OI-20261229-003）；替身隨沙盒行程一起收
     with ctx.sched_section():
         r = sessionctl(sb, "park", "--session-id", sb.sid, "--at", at.isoformat(timespec="seconds"), "--note", "realverify QW23", "--pkg", str(pkg), "--claude", str(exe))
     ctx.check(r.returncode == 0, f"park rc={r.returncode} {r.stderr[-400:]}")
@@ -105,6 +108,7 @@ def rv_qw23(ctx: CaseContext) -> None:
     if not ended or _last_verdict(out) != "KEEPWARM_VERDICT=resume" or end_at < reset_abs + SKEW_S - 5 or end_at > reset_abs + SKEW_S + 75:
         bad.append(f"期望 reset＋2 分 resume：ended={ended} 於 {end_at:.0f}s {_last_verdict(out)!r}")
     mk = _wait_job(sb)
+    wins.__exit__(None, None, None)
     reasons, names = _skip_reasons(sb), [e.get("event") for e in events(sb)]
     ctx.evidence(f"park job：marker={mk['status']} skip={reasons} 假 claude 呼叫={len(calls(sb))} events={names}")
     if reasons != ["resumed"]:
@@ -125,6 +129,18 @@ def _register_window(live: LiveWindow, sb: Sandbox) -> tuple[int, int]:
     row.update(pid=pid, sessionId=sb.sid, procStart=born, entrypoint="cli", status="idle", cwd=str(sb.root))
     path.write_text(json.dumps(row), encoding="utf-8")
     return pid, born
+
+
+def _register_before_fire(w: dict) -> str:
+    """等到備援到點前 30 秒把活窗登記列重寫一次（替身視窗自己可能改寫回去）：park 到點要原主視窗活著（OI-20261229-003）。
+    回重寫前登記列的 sessionId。"""
+    fire_at = datetime.fromisoformat(marker_of(w["sb"])["fire_at"])
+    while datetime.now().astimezone() < fire_at - timedelta(seconds=30):
+        time.sleep(5)
+    row = claude_home() / "sessions" / f"{w['pid']}.json"
+    held = json.loads(row.read_text(encoding="utf-8")).get("sessionId") if row.is_file() else None
+    _register_window(w["live"], w["sb"])
+    return str(held)
 
 
 def _digest(path: Path) -> str:
@@ -229,6 +245,7 @@ def _variant_a(ctx: CaseContext, w: dict, outs: list[str], want_k: int, end_at: 
         bad.append(f"A 期望 reset＋2 分 resume：{_last_verdict(outs[-1])!r} 於 {end_at:.0f}s")
     if not w["pkg"].with_suffix(".resumed").is_file():
         bad.append("A 交接包沒有寫 .resumed")
+    ctx.evidence(f"A 到點前登記列 sessionId={_register_before_fire(w)}（本案登記的是 {sb.sid}）")
     mk = _wait_job(sb)
     reasons = _skip_reasons(sb)
     ctx.evidence(f"A park job：marker={mk['status']} skip={reasons} 假 claude={len(calls(sb))}")
@@ -244,13 +261,7 @@ def _variant_b(ctx: CaseContext, w: dict, first: str, sha: str, bad: list[str]) 
     ctx.evidence(f"B keepwarm 首行={first!r}（印出後即殺）")
     if "mode=chain" not in first or "target_source=park" not in first:
         bad.append(f"B 首行期望 chain／park：{first!r}")
-    fire_at = datetime.fromisoformat(marker_of(sb)["fire_at"])
-    while datetime.now().astimezone() < fire_at - timedelta(seconds=30):
-        time.sleep(5)
-    row = claude_home() / "sessions" / f"{w['pid']}.json"
-    held = json.loads(row.read_text(encoding="utf-8")).get("sessionId") if row.is_file() else None
-    ctx.evidence(f"B 到點前登記列 sessionId={held}（本案登記的是 {sb.sid}；替身視窗自己可能改寫回去）")
-    _register_window(w["live"], sb)  # 前提「同 sid 有活視窗」要在到點時成立
+    ctx.evidence(f"B 到點前登記列 sessionId={_register_before_fire(w)}（本案登記的是 {sb.sid}）")  # 前提「同 sid 有活視窗」要在到點時成立
     mk = _wait_job(sb, 240)
     probe = f"from lib.sessionctl import procstop; print([x['entrypoint'] for x in procstop.live_windows_of({sb.sid!r})])"
     seen = _product(probe, sb.env(), sb.root).stdout.strip()  # 產品眼中的同 sid 活窗
