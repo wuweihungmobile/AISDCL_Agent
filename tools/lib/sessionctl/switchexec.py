@@ -302,7 +302,9 @@ def on_worker_result(pkg, rc: int, origin: str | None) -> None:
     from . import sealhandover  # noqa: PLC0415 — lazy：它反向 import 本檔
 
     sealhandover.worker_failed(pkg, rc)  # 同 attempt 失敗列：意圖立即失效，不等 TTL
-    if rc != handoff.RC_NO_MAIN_WINDOW:  # 原主視窗不在：`handoff.spawn` 已通知過一次
+    from . import no_main_window  # noqa: PLC0415 — lazy
+
+    if rc != no_main_window.RC_NO_MAIN_WINDOW:  # 原主視窗不在：`handoff.spawn` 已通知過一次
         _alert("備援 spawn 失敗", f"rc={rc}，請手動 --spawn 或在舊視窗打字讓轉送兜底：{pkg}")
 
 

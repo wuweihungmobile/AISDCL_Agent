@@ -918,9 +918,9 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
                                  projects_dir=self.proj, **kw)
 
     def test_stop_fallback_and_park_need_a_living_main_window(self):
-        for origin in handoff.AUTO_ORIGINS:
+        for origin in no_main_window.AUTO_ORIGINS:
             with self.subTest(origin=origin):
-                self.assertEqual(self.spawn(origin=origin), handoff.RC_NO_MAIN_WINDOW)
+                self.assertEqual(self.spawn(origin=origin), no_main_window.RC_NO_MAIN_WINDOW)
         self.runner.assert_not_called()
         self.said.assert_called_once()  # park 路的通知歸呼叫端；這一次是 Stop 備援的
         self.assertIn("Stop 備援", self.said.call_args.kwargs["title"])
@@ -929,7 +929,7 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
         for _ in range(2):
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(handoff.cli(["--spawn", str(self.pkg), "--origin",
-                                              "stop_fallback"]), handoff.RC_NO_MAIN_WINDOW)
+                                              "stop_fallback"]), no_main_window.RC_NO_MAIN_WINDOW)
         self.runner.assert_not_called()
         self.said.assert_called_once()
         self.alerts.assert_not_called()
@@ -937,7 +937,7 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
     def test_an_unmeasurable_window_is_refused_too(self):
         with mock.patch.object(claude_session_registry, "sessions_dir",
                                return_value=self.tmp / "missing"):
-            self.assertEqual(self.spawn(origin="stop_fallback"), handoff.RC_NO_MAIN_WINDOW)
+            self.assertEqual(self.spawn(origin="stop_fallback"), no_main_window.RC_NO_MAIN_WINDOW)
         self.assertIn("量不到", self.said.call_args.kwargs["title"])
         self.runner.assert_not_called()
 

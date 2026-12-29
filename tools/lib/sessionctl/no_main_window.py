@@ -29,6 +29,9 @@ EV_HELD = "probe_held_main_window_present"
 EV_UNKNOWN = "sentinel_main_window_unmeasurable"
 ALIVE, GONE, UNKNOWN = "alive", "gone", "unknown"  # `window_state` 的三態
 _HANDBACK_TAIL = "no_main_window"
+#: 不是真人下的 `--spawn`：開窗前原主視窗必須活著（NMA R-4.5.17-3）。
+AUTO_ORIGINS = ("stop_fallback", "park")
+RC_NO_MAIN_WINDOW = 11  # 與 `RC_SIDEEFFECT_REFUSED`＝10、`RC_RESIDENCE_MISSING`＝9 互異
 _WHY_TEXT = {
     EV_CLOSED: "主控視窗是你（或指令、`sessionctl stop`）關掉的，之後的自動叫醒全部取消。",
     EV_ABSENT: "額度已經回來，但主控視窗不在、也接不回來；不會自己起無人視窗。",
@@ -162,6 +165,23 @@ def notify_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, e
         handback_text=(f"## 做了什麼\n{what}時{seen}（{why}），依規定不自己開窗。\n\n"
                        f"## 下一步指令\n`python tools/sessionctl.py handoff --spawn {pkg}`，"
                        f"或 `claude -r {sid}`。\n"))
+
+
+def refuse_spawn(pkg, origin: str | None, closed_by_us: bool, env, repo,
+                 claude: str | None) -> int:
+    """`handoff.spawn` 真的要開窗之前：自動來源要原主視窗活著。放行回 0；拒絕回
+    `RC_NO_MAIN_WINDOW`（真人手動 `--spawn` 不帶 origin，一律放行）。"""
+    if origin not in AUTO_ORIGINS:
+        return 0
+    from . import handoff  # noqa: PLC0415 — lazy：handoff 反向呼叫本檔
+
+    sid = handoff._sid_of(Path(pkg))  # noqa: SLF001
+    if (deny := park_refusal(sid, closed_by_us=closed_by_us)) is None:
+        return 0
+    if origin == "stop_fallback":  # park 路的收場與通知歸呼叫端（`park_chain`）
+        notify_stop_refused(sid, pkg, *deny, env=env, repo=repo, claude=claude)
+    handoff._manual(pkg, deny[1])  # noqa: SLF001
+    return RC_NO_MAIN_WINDOW
 
 
 def notify_stop_refused(sid: str, pkg, status: str, why: str, *, env=None, repo=None,
