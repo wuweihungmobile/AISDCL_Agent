@@ -23,6 +23,8 @@ from pathlib import Path
 import proc_identity
 from claude_session_registry import registry_rows, sessions_dir  # noqa: F401 — 原名重新匯出
 
+from . import stopclean
+
 #: 命令列含 sid 之外，行程建立時刻與痕跡記錄 spawn 時刻的容許差（秒；ADR §2.13.6 步驟 2）。
 CREATED_TOLERANCE = 120.0
 SENTINEL_PREFIX = "AutoSDD_Sentinel_"
@@ -435,67 +437,6 @@ def _kill(proc: dict, procs: list[dict], run, windows: bool, tree_kill=None,
     return max(rcs or [1])
 
 
-PARENT_EXIT_WAIT_SECONDS = 30.0  # 無頭視窗的父行程（tick）收尾上限
-STOP_REASON = "stopped_by_command"
-
-
-def _job_names(sid: str) -> set[str]:
-    return {f"{SENTINEL_PREFIX}{sid}", f"AutoSDD_SessionResume_{sid}"}
-
-
-def _default_disarm(sid: str) -> int:
-    """撤銷 armed 的 park、拆本 sid 的哨兵／續航排程（只拆排程器列得出來的；量不到照名字拆）。"""
-    import schedule_backend  # noqa: PLC0415 — lazy：只有真的停視窗時才需要
-
-    from . import park, park_cli  # noqa: PLC0415
-
-    marker = park.read_marker(sid)
-    rcs = [park_cli.cancel_marker(sid, event=STOP_REASON)] \
-        if marker is not None and marker.get("status") == "armed" else []
-    listed = schedule_backend.select().list_jobs("AutoSDD_")
-    names = _job_names(sid) if listed is None else _job_names(sid) & set(listed)
-    rcs += [int(schedule_backend.select().disarm(name)) for name in sorted(names)]
-    return max(rcs or [0])
-
-
-def _default_jobs(sid: str) -> list[str] | None:
-    """排程器裡還掛著的本 sid 排程；量不到回 None。"""
-    import schedule_backend  # noqa: PLC0415
-
-    listed = schedule_backend.select().list_jobs("AutoSDD_")
-    return None if listed is None else sorted(_job_names(sid) & set(listed))
-
-
-def _default_mark(sid: str) -> None:
-    """砍行程之前寫「這一代是被命令停的」（砍掉的行程不會跑 `SessionEnd`）。"""
-    from . import lost_window_facts  # noqa: PLC0415
-
-    lost_window_facts.record_end(sid, STOP_REASON)
-
-
-def _wait_exit(pid: int, pid_alive=None, sleep=None, limit: float = PARENT_EXIT_WAIT_SECONDS):
-    """等父行程退場（有上限）：它收尾時可能把排程掛回去，退場後回讀才算數。"""
-    import time  # noqa: PLC0415
-
-    alive = pid_alive or proc_identity.pid_alive
-    deadline = time.monotonic() + limit
-    while alive(pid) and time.monotonic() < deadline:
-        (sleep or time.sleep)(0.2)
-
-
-def _disarm_and_verify(sid: str, disarm, jobs) -> tuple[int, list[str]]:
-    """卸排程並回讀；還在就再卸一次。回 `(最後一次 disarm rc, 仍掛著的)`。"""
-    rc = (disarm or _default_disarm)(sid)
-    # 只注入 `disarm`（測試縫）而沒注入 `jobs` ⇒ 不回讀真排程器
-    reread = jobs if jobs is not None else (None if disarm is not None else _default_jobs)
-    if reread is None:
-        return rc, []
-    left = reread(sid)
-    if left:
-        rc = (disarm or _default_disarm)(sid)
-        left = reread(sid)
-    return rc, ["量不到排程器"] if left is None else list(left)
-
 def _default_trace(record: dict) -> None:
     import endurance_env  # noqa: PLC0415 — lazy
 
@@ -532,31 +473,24 @@ def stop_window(session_id: str, *, runner=None, platform_name=None, now=None, a
     if not ok and notes:
         print("沒有通過身分驗證的視窗行程。")
         return 1
-    (mark or _default_mark)(sid)  # 砍之前寫，父行程收尾時就看得到
+    (mark or stopclean.mark_stopped)(sid)  # 砍之前寫，父行程收尾時就看得到
     if not ok:
         print(f"沒有找到 session {sid} 的執行中視窗。")
-        _rc, left = _disarm_and_verify(sid, disarm, jobs)
-        return _report_left(left, 0)
+        _rc, left = stopclean.disarm_and_verify(sid, disarm, jobs)
+        return stopclean.report_left(left, 0)
     rcs = []
     for proc in ok:
         rcs.append(_kill(proc, procs, run, windows, tree_kill, created_of))
         print(f"已停 pid {proc['pid']}（驗身分連樹砍／kill 樹；rc={rcs[-1]}）")
         if _PRINT_RE.search(proc["cmd"]) and proc["ppid"]:
-            _wait_exit(proc["ppid"], pid_alive)
-    disarm_rc, left = _disarm_and_verify(sid, disarm, jobs)
+            stopclean.wait_exit(proc["ppid"], pid_alive)
+    disarm_rc, left = stopclean.disarm_and_verify(sid, disarm, jobs)
     stamp = (now or datetime.now().astimezone()).isoformat(timespec="seconds")
     (trace or _default_trace)({"event": "window_stopped", "session": sid, "at": stamp,
                                "pids": [p["pid"] for p in ok], "kill_rc": rcs,
                                "basis": "cmdline-sid+trace-pid+created-time",
                                "disarm_rc": disarm_rc, "left": left})
-    return _report_left(left, 0 if all(rc == 0 for rc in rcs) else 1)
-
-
-def _report_left(left: list[str], rc: int) -> int:
-    if not left:
-        return rc
-    print(f"❌ 停不乾淨：仍掛著排程 {'、'.join(left)}（請手動移除）", file=sys.stderr)
-    return 1
+    return stopclean.report_left(left, 0 if all(rc == 0 for rc in rcs) else 1)
 
 
 def stop_all_unattended(*, runner=None, platform_name=None, **seams) -> int:

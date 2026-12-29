@@ -232,7 +232,8 @@ def write_handback(sid: str, event: str, why: str, key: str, state: dict | None)
         if path.is_file() and marker in path.read_text(encoding="utf-8", errors="replace"):
             return path
         plan_line = str((state or {}).get("plan_path") or "")
-        body = (f"## 做了什麼\n{_WHY_TEXT[event]}（{why}）\n\n## 卡在哪\nsession {sid} 的自動喚醒已停；"
+        body = (f"## 做了什麼\n{_WHY_TEXT[event]}（{why}）\n\n"
+                f"## 卡在哪\nsession {sid} 的自動喚醒已停；"
                 f"任務書 {plan_line or '（無）'}。{marker}\n\n"
                 f"## 下一步指令\n要接著做就在 repo 根執行 `claude -r {sid}`。\n")
         path.parent.mkdir(parents=True, exist_ok=True)

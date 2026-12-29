@@ -105,6 +105,7 @@ import unattended_authz  # noqa: E402  # DEF-200-575：無人回合時間邊界�
 import _stdio_utf8  # noqa: E402,F401  # Windows 非 UTF-8 終端印中文／emoji 防崩潰
 from lib.sessionctl import (  # noqa: E402,F401  # 選路/模型/park/QW/判決（modelmix／quotawall_cli 經 ruling_io.pace_block 的 deps 取用）
     modelmix,
+    no_main_window,  # noqa: E402  # NMA R2／R3／R6
     parkearly,
     quotawall_cli,
     ruling_io,
@@ -113,7 +114,6 @@ from lib.sessionctl import (  # noqa: E402,F401  # 選路/模型/park/QW/判決�
     switch,
 )
 from lib.sessionctl import park as sessionctl_park  # noqa: E402  # park 標記讓路（ADR §2.17 D7）
-from lib.sessionctl import no_main_window  # noqa: E402  # NMA R2／R3／R6
 from lib.sessionctl import park_takeover as sessionctl_takeover  # noqa: E402  # QW §7.6
 from probe.audit_session import project_transcript_dir  # noqa: E402
 

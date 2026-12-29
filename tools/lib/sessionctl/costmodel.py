@@ -7,7 +7,8 @@
 單位與 `tools/lib/wastecensus/reader.py` 同一組加權：cache_read 依模型（`read_weight`，
 Opus／Sonnet 5.5＝0.05）／cache_write(1h) 2.0／cache_write(5m) 1.25。一個上下文 c token 的
 session，快取過期後同 session 續跑必整份重寫
-＝ `W_CC1·c`（主控 1 小時層）＋之後 N 次呼叫多讀的 `N·r·(c−c0)`（R7，ADR §2.27）；開新 session 的接手成本＝ `F·(1+q)`（F＝實測接手成本，
+＝ `W_CC1·c`（主控 1 小時層）＋之後 N 次呼叫
+多讀的 `N·r·(c−c0)`（R7，ADR §2.27）；開新 session 的接手成本＝ `F·(1+q)`（F＝實測接手成本，
 q＝失去上下文的品質損失係數，q=1 治理決定，設計 §3.2）。
 """
 from __future__ import annotations
