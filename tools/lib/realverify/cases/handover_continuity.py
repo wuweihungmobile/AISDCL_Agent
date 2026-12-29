@@ -54,7 +54,8 @@ def _sentinel(sid: str) -> str:
 def rv_hc1(ctx: CaseContext) -> None:
     """舊窗有哨兵 → 真 `handoff --spawn`（替身新窗）⇒ 新哨兵存在且 NextRunTime 非空、舊哨兵已卸、痕跡
     `sentinel_relayed`。新窗 0 次工具呼叫即撞週牆 ⇒ 真 tick 判 `arm_reset`、排程改到重置時刻；
-    重置時刻一過，tick 判 `probe`、探測通、續跑。"""
+    重置時刻一過分兩半（OI-20261229-003）：預設（不帶放行開關、新窗已不在）tick 不探測、不起 `claude`，
+    留交接並解除哨兵；重掛後開關打開的對照組 tick 判 `probe`、探測通、續跑。"""
     sb, exe = new_box(ctx, mode="fresh_ok", sleep=45)
     with park_cleanup(sb):
         pkg = prep_pkg(ctx, sb, ctx_tokens=None)
@@ -85,7 +86,8 @@ def rv_hc1(ctx: CaseContext) -> None:
             ev(ctx, "old_sentinel_removed", task_name(sb))
 
             # 新窗 0 次工具呼叫即撞週牆：逐字稿只有交接提示與 harness 的撞線記錄
-            reset = (datetime.now().astimezone() + timedelta(minutes=25)).replace(second=0, microsecond=0)  # 須落在沙盒租約（30 分）內
+            # 須落在沙盒租約（30 分）內，且近於一個巡邏間隔（15 分）：更遠的 reset 哨兵只先睡一個間隔（OI-20261225-002 提早恢復）
+            reset = (datetime.now().astimezone() + timedelta(minutes=10)).replace(second=0, microsecond=0)
             at = datetime.now().astimezone() - timedelta(seconds=30)
             new_tp.write_text(json.dumps({"type": "user", "uuid": "00000000-0000-4000-8000-0000000000a1", "sessionId": new, "cwd": str(sb.root), "timestamp": _iso(1), "message": {"role": "user", "content": "按交接包繼續"}}) + "\n", encoding="utf-8")
             append_limit_event(new_tp, at, _wall(reset))
@@ -107,7 +109,24 @@ def rv_hc1(ctx: CaseContext) -> None:
             past = (datetime.now().astimezone() - timedelta(hours=1)).replace(second=0, microsecond=0)
             append_limit_event(new_tp, past - timedelta(hours=1), _wall(past))
             write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
-            tick = planner(sb, "--sentinel-tick", "--plan", str(plan), "--task-name", _sentinel(new), "--claude", str(exe), timeout=600)
+            before = len(fakeclaude.calls(sb.home))
+            held = planner(sb, "--sentinel-tick", "--plan", str(plan), "--task-name", _sentinel(new), "--claude", str(exe), timeout=600)
+            evs = log_events(sb)
+            names = [e["event"] for e in evs]
+            refused = [e for e in evs if e["event"] == "sentinel_no_main_window"]
+            ctx.check(bool(refused) and refused[-1].get("why") == "no_main_window", f"預設應讀到拒絕收場：{names}\n{(held.stdout + held.stderr)[-600:]}")
+            ctx.check(not ({"probed", "resumed"} & set(names)), f"預設不該探測／續跑：{names}")
+            ctx.check(len(fakeclaude.calls(sb.home)) == before, f"預設起了 claude：{fakeclaude.calls(sb.home)[before:]}")
+            ctx.check(any(sb.home.rglob(f"{new}_no_main_window.md")), "預設沒有留交接")
+            ctx.check(get_task(_sentinel(new)) is None, "預設應解除新 session 的哨兵排程")
+            ev(ctx, "refused_without_main", f"sentinel_no_main_window；替身呼叫 {before}→{before}；交接已寫、排程已拆")
+
+            # 開關打開的對照組：同一個新 session 重掛哨兵，tick 只在本子行程環境帶開關
+            armed = planner(sb, "--arm-sentinel", "--session-id", new, "--transcript", str(new_tp), "--claude", str(exe))
+            ctx.check(armed.returncode == 0 and get_task(_sentinel(new)) is not None, f"重掛哨兵失敗 rc={armed.returncode}\n{armed.stdout[-400:]}{armed.stderr[-300:]}")
+            plan = next((sb.root / "tmp").glob(f"*{new}*.md"))
+            tick = planner(sb, "--sentinel-tick", "--plan", str(plan), "--task-name", _sentinel(new), "--claude", str(exe), timeout=600,
+                           AUTOSDD_HEADLESS_AUTOSTART="1")
             names = [e["event"] for e in log_events(sb)]
             probed = [e for e in log_events(sb) if e["event"] == "probed"]
             resumed = [e for e in log_events(sb) if e["event"] == "resumed"]
