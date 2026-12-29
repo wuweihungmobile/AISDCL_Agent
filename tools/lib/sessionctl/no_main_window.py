@@ -141,11 +141,12 @@ def close_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, at
 
 
 def notify_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, env=None,
-                        notify=None, repo=None) -> None:
-    """只通知：park 到點沒有開窗（人關的不吵——他自己知道）。"""
+                        notify=None, repo=None, claude: str | None = None,
+                        key: str | None = None, what: str = "park 到點") -> None:
+    """只通知：`what` 要開窗時沒有開（人關的不吵——他自己知道）。"""
     unknown = why == "main_window_unmeasurable"
     event = EV_CLOSED if status == "cancelled" else EV_UNKNOWN if unknown else EV_ABSENT
-    write_handback(sid, event, why, f"park:{marker.get('fire_at')}", None)
+    write_handback(sid, event, why, key or f"park:{marker.get('fire_at')}", None)
     if status == "cancelled":
         return
     from . import park_announce  # noqa: PLC0415
@@ -153,12 +154,37 @@ def notify_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, e
     seen = "量不到主控視窗在不在" if unknown else "主控視窗不在"
     park_announce.announce(
         sid, pkg, marker, [], env=env, notify=notify, repo=repo, tail="park_no_main_window",
-        title=f"park 到點：{seen}，沒有開接手視窗",
+        title=f"{what}：{seen}，沒有開接手視窗",
         body=(f"session {sid[:8]}：{seen}（{why}）；要接手請手動："
               f"python tools/sessionctl.py handoff --spawn {pkg}"),
-        handback_text=(f"## 做了什麼\npark 到點時{seen}（{why}），依規定不自己開窗。\n\n"
+        handback_text=(f"## 做了什麼\n{what}時{seen}（{why}），依規定不自己開窗。\n\n"
                        f"## 下一步指令\n`python tools/sessionctl.py handoff --spawn {pkg}`，"
                        f"或 `claude -r {sid}`。\n"))
+
+
+def notify_stop_refused(sid: str, pkg, status: str, why: str, *, env=None, repo=None,
+                        claude: str | None = None) -> None:
+    """Stop 備援要開窗時原主視窗不在：同一個交接包只通知一次（下一次 Stop 可能再派 worker）。"""
+    from . import quotawall_schema, switch  # noqa: PLC0415
+
+    switch.trace("stop_fallback_no_main_window", sid=sid, why=why, package=str(pkg))
+    key = f"stop_fallback:{Path(pkg).name}"
+    if _noted(sid, key):
+        return
+    env = os.environ if env is None else env
+    marker = {quotawall_schema.MK_DESKTOP_NOTIFY: str(env.get("AUTOSDD_DESKTOP_NOTIFY") or "")}
+    notify_park_refused(sid, pkg, marker, status, why, env=env, repo=repo, claude=claude,
+                        key=key, what="Stop 備援")
+
+
+def _noted(sid: str, key: str) -> bool:
+    import resume_route  # noqa: PLC0415
+
+    try:
+        path = resume_route.handback_report(f"{sid}_{_HANDBACK_TAIL}")
+        return f"事件鍵：{key}" in path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
 
 
 def hold_probe_without_main(planner, args, state: dict, plan: Path, log: Path, *,

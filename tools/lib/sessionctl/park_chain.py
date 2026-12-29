@@ -143,7 +143,11 @@ def run(sid: str, pkg, first: str, *, claude: str | None, env, S: dict, clock,
             fn = S.get("resume") or park_cli.spawn_resume
             rc = fn(sid, pkg, env=env, **({"fork": True} if fork else {}), **kw)
         else:
-            rc = (S.get("spawn") or handoff.spawn)(pkg, origin="park", **kw)  # 它自己也查人關
+            ours = {"window_closed_by_us": True} if closed_by_us else {}
+            rc = (S.get("spawn") or handoff.spawn)(pkg, origin="park", **ours, **kw)  # 它自己再查
+        if rc == handoff.RC_NO_MAIN_WINDOW:  # 剛問完到開窗之間視窗不見了：呼叫端收場與通知
+            status, why = no_main_window.park_refusal(sid, S=S) or ("failed", "main_window_gone")
+            return Outcome("no_window", attempts, reason=why, status=status)
         if rc == sandbox_scope.RC_SIDEEFFECT_REFUSED:  # L1 拒絕＝終局：不算失敗、不走另一路
             write_failed(sid, pkg, attempt, route, fork, rc)
             _record(sid, attempts, attempt, route, True, rc, "sideeffect_refused", fork)

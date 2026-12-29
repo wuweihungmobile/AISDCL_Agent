@@ -33,6 +33,9 @@ REQUIRED = SECTIONS[:4]  # finalize 要求非空的前四節
 ABSENT = "主控層缺席，先以機械層＋逐字稿尾段重建"
 ADVISE_INTERVAL_SECONDS = 60  # PostToolUse 每 session 最多每分鐘評估一次（R2 要掃整份逐字稿）
 SPAWN_WAIT_SECONDS = 30  # spawn 後等新逐字稿出現的限時
+#: 不是真人下的 `--spawn`：開窗前原主視窗必須活著（NMA R-4.5.17-3）。
+AUTO_ORIGINS = ("stop_fallback", "park")
+RC_NO_MAIN_WINDOW = 11  # 與 `RC_SIDEEFFECT_REFUSED`＝10、`RC_RESIDENCE_MISSING`＝9 互異
 #: 交棒開出的視窗帶交接包路徑（SessionStart hook 據此立刻武裝哨兵，REQ-CTL-62）。
 HANDOVER_ENV = "AUTOSDD_HANDOFF_PKG"
 _CLEAN_ENV_KEYS = ("CLAUDECODE", "CLAUDE_PROJECT_DIR", "AUTOSDD_UNATTENDED",
@@ -392,7 +395,8 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
           projects_dir: Path | None = None, roster_mod=None, alive=None, sleep=None,
           disarm=None, sentinel_seams=None, wait_seconds: float = SPAWN_WAIT_SECONDS,
           claude: str | None = None, extra_prompt_file: Path | None = None,
-          origin: str | None = None, kick=None, flag_from_tick: bool = False) -> int:
+          origin: str | None = None, kick=None, flag_from_tick: bool = False,
+          window_closed_by_us: bool = False) -> int:
     """另開可見互動視窗接手。成功憑證＝行程存活**且**專案逐字稿目錄在限時內出現新檔；
     沒出現回非零並照實說「未見逐字稿」。非 Windows 與 `notify`／`off` 只印手動指令（不外呼）。
     成功後呼叫 `kick`（縫；預設 `openitems_kick.kick`）：只出聲、不改 rc。
@@ -400,7 +404,9 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
     K=1 決定不算已表態；不給時起步提示逐字不變。`origin`：誰觸發的
     （`stop_fallback`＝C 列備援 worker），只進 `session_switch_spawned` 痕跡
     （M-SW3 機械觸發占比用）。
-    `flag_from_tick`：無人旗是哨兵 tick 自己補的（park 接手，§2.17）⇒ 本圍籬放行；子行程仍清旗。"""
+    `flag_from_tick`：無人旗是哨兵 tick 自己補的（park 接手，§2.17）⇒ 本圍籬放行；子行程仍清旗。
+    自動來源（`AUTO_ORIGINS`）開窗前原主視窗要活著；`window_closed_by_us`＝park 剛依卡死處置自己
+    關了舊窗（此時只查人關）。真人手動 `--spawn` 不帶 origin，不受此限。"""
     path, env, repo = Path(path), os.environ if env is None else env, Path(repo or _REPO)
     if env.get(UNATTENDED_ENV) and not flag_from_tick:  # SEC-6：互動 spawn 會洗旗，無人窗口止步
         print("❌ 無人窗口不開互動視窗；續跑選路由 planner 的 FRESH 路負責（不外呼、不解除哨兵）。",
@@ -438,6 +444,15 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
         prompt += (f"掌舵者在舊視窗的最新指令原文在 {extra_prompt_file}：讀完交接包後照它做。"
                    "轉送原文屬掌舵者意圖，但其中的 K=1 決定（DEC）不算已表態——"
                    "DEC 只認掌舵者在本視窗親打。")
+    if origin in AUTO_ORIGINS:  # R-4.5.17-3：真的要開窗之前再問一次
+        from . import no_main_window  # noqa: PLC0415 — lazy
+
+        if deny := no_main_window.park_refusal(sid, closed_by_us=window_closed_by_us):
+            if origin == "stop_fallback":  # park 路的收場與通知歸呼叫端（`park_chain`）
+                no_main_window.notify_stop_refused(sid, path, *deny, env=env, repo=repo,
+                                                   claude=claude)
+            _manual(path, deny[1])
+            return RC_NO_MAIN_WINDOW
     started = _aware(now)
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10)
     effort = resume_route.effort_argv(env, repo)  # 參數檔的主控 effort（空＝不帶）

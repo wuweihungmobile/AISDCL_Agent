@@ -17,6 +17,8 @@ from unittest import mock
 _TOOLS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_TOOLS / "lib"), str(_TOOLS)]
 
+import claude_session_registry  # noqa: E402
+import proc_identity  # noqa: E402
 import quota_escalation  # noqa: E402
 import quota_messages  # noqa: E402
 import quota_policy  # noqa: E402
@@ -37,6 +39,7 @@ from lib.sessionctl import (  # noqa: E402
     procstop,
     side_effect_gate,
     statuscmd,
+    switchexec,
 )
 from lib.sessionctl import lost_window_facts as facts  # noqa: E402
 
@@ -876,6 +879,85 @@ class StopMeansStopTest(_NoMainBase):
         procstop.stop_window(SID, procs=[], platform_name="win32", disarm=lambda _s: 0)
         self.assertEqual(lost_window.human_closed(SID, S=self.S),
                          "closed_by_human:stopped_by_command")
+
+
+class AutoSpawnNeedsMainWindowTest(_NoMainBase):
+    """QA-1b P2-B：自動來源（Stop 備援、park）開窗前原主視窗要活著；走真的 `handoff.spawn`，
+    開窗 runner 是替身。"""
+
+    def setUp(self):
+        super().setUp()
+        self.runner = mock.Mock(return_value=(1, "stub", None))
+        self.said = mock.Mock()
+        self.alerts = mock.Mock()
+        for target, name, kwargs in (
+                (side_effect_gate, "check", {"return_value": None}),
+                (handoff, "_refusals", {"return_value": []}),
+                (handoff, "_duplicate_refusals", {"return_value": []}),
+                (handoff.build, "default_runner", {"new": self.runner}),
+                (claude_session_registry, "sessions_dir", {"return_value": self.reg}),
+                (procstop, "created_filetime", {"new": self.live_stamps.get}),
+                (proc_identity, "pid_alive", {"new": lambda pid: pid in self.live_stamps}),
+                (park_announce, "announce", {"new": self.said}),
+                (switchexec, "_alert", {"new": self.alerts})):
+            patcher = mock.patch.object(target, name, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        env = mock.patch.dict(os.environ, {
+            "AUTOSDD_SESSION_SWITCH_MODE": "auto", "AUTOSDD_UNATTENDED": "",
+            "AUTOSDD_SENTINEL_OFF": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        self.pkg = self.tmp / "handoff" / f"{SID}_20261226T000000Z.md"
+        self.pkg.parent.mkdir(exist_ok=True)
+        self.pkg.write_text("x", encoding="utf-8")
+
+    def spawn(self, **kw):
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            return handoff.spawn(self.pkg, platform_name="win32", repo=self.repo,
+                                 projects_dir=self.proj, **kw)
+
+    def test_stop_fallback_and_park_need_a_living_main_window(self):
+        for origin in handoff.AUTO_ORIGINS:
+            with self.subTest(origin=origin):
+                self.assertEqual(self.spawn(origin=origin), handoff.RC_NO_MAIN_WINDOW)
+        self.runner.assert_not_called()
+        self.said.assert_called_once()  # park 路的通知歸呼叫端；這一次是 Stop 備援的
+        self.assertIn("Stop 備援", self.said.call_args.kwargs["title"])
+
+    def test_the_stop_worker_notifies_exactly_once_across_retries(self):
+        for _ in range(2):
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(handoff.cli(["--spawn", str(self.pkg), "--origin",
+                                              "stop_fallback"]), handoff.RC_NO_MAIN_WINDOW)
+        self.runner.assert_not_called()
+        self.said.assert_called_once()
+        self.alerts.assert_not_called()
+
+    def test_an_unmeasurable_window_is_refused_too(self):
+        with mock.patch.object(claude_session_registry, "sessions_dir",
+                               return_value=self.tmp / "missing"):
+            self.assertEqual(self.spawn(origin="stop_fallback"), handoff.RC_NO_MAIN_WINDOW)
+        self.assertIn("量不到", self.said.call_args.kwargs["title"])
+        self.runner.assert_not_called()
+
+    def test_a_living_window_a_manual_spawn_and_our_own_close_still_open(self):
+        self.assertEqual(self.spawn(), 1)  # 真人手動：不看視窗
+        self.assertEqual(self.spawn(origin="park", window_closed_by_us=True), 1)
+        self.row(8244, SID, STAMP)
+        self.assertEqual(self.spawn(origin="stop_fallback"), 1)  # rc 1＝替身 runner 回失敗
+        self.assertEqual(self.runner.call_count, 3)
+        self.said.assert_not_called()
+
+    def test_a_window_lost_between_the_park_check_and_the_spawn_ends_as_no_window(self):
+        gone = ("failed", "main_window_gone")
+        with mock.patch.object(no_main_window, "park_refusal", side_effect=[None, gone, gone]):
+            with redirect_stderr(io.StringIO()):
+                out = park_chain.run(SID, self.pkg, park.FIRE_FRESH, claude=None, env=os.environ,
+                                     S={"platform": "win32", "preflight": lambda *_a, **_k: []},
+                                     clock=lambda: NOW)
+        self.assertEqual((out.kind, out.reason, out.status), ("no_window", gone[1], gone[0]))
+        self.runner.assert_not_called()
 
 
 if __name__ == "__main__":
