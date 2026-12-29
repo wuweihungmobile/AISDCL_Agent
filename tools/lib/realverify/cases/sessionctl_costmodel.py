@@ -161,16 +161,21 @@ def _route(sb: Sandbox, tpath: Path, **env_extra: str) -> dict:
 @case("RV-CM3", "sessionctl_costmodel", refs=("AT-SS-46", "AT-SS-47", "MU-20", "MU-21", "E2E-SS-13"))  # noqa: E501
 def rv_cm3(ctx: CaseContext) -> None:
     """無人續跑選路按帳：快取冷（逐字稿時間戳往前 3 小時）＋真小上下文 ⇒ RESUME（帶 `-r`）；
-    冷＋改寫成 25 萬 ⇒ 仍 RESUME（舊 R1 判 FRESH）；冷＋480,000 ⇒ RESUME、480,001 ⇒ FRESH（理由含
-    F4）；熱＋80 萬 ⇒ RESUME；冷＋兩個 compact_boundary ⇒ FRESH（理由含 R2，與成本無關）；R3 鍵設了
-    也不生效。"""
+    冷＋改寫成 25 萬 ⇒ 仍 RESUME（舊 R1 判 FRESH）；熱＋80 萬 ⇒ RESUME；冷＋兩個 compact_boundary ⇒
+    FRESH（理由含 R2，與成本無關）；R3 鍵設了也不生效。
+    2026-12-29 OI-20261229-003（NMA R7）起：冷喚醒把後續 46 次呼叫的
+    讀取也算進去，臨界由 480,000 降到約 280,539（出廠）；
+    `AUTOSDD_SWITCH_FOLLOWUP_CALLS=0` 的對照組仍是 480,000／480,001。"""
     sb, tpath = _warm_session(ctx)
     backdate_transcript(tpath, 3)
     real = _route(sb, tpath)
     ctx.check(real["strategy"] == "SESSION_RESUME" and real["dash_r"], f"冷＋真小上下文應 RESUME：{real}")  # noqa: E501
-    for used, want_fresh in ((250_000, False), (480_000, False), (480_001, True), (HARD, True)):
+    old = {"AUTOSDD_SWITCH_FOLLOWUP_CALLS": "0"}  # 對照組：不計後續讀取＝舊臨界
+    for used, want_fresh, knob in ((250_000, False, {}), (280_539, False, {}), (280_540, True, {}),
+                                   (HARD, True, {}), (250_000, False, old), (480_000, False, old),
+                                   (480_001, True, old), (HARD, True, old)):
         set_ctx(tpath, used)
-        got = _route(sb, tpath, AUTOSDD_SWITCH_R3_CACHE_CREATION_TOKENS="1")
+        got = _route(sb, tpath, AUTOSDD_SWITCH_R3_CACHE_CREATION_TOKENS="1", **knob)
         fresh = got["strategy"] == "FRESH_SESSION_WITH_STATE"
         ctx.check(fresh == want_fresh and (not fresh or "F4" in got["reason"]) and fresh != got["dash_r"],  # noqa: E501
                   f"冷 ctx={used:,} 選路不符（要 {'FRESH' if want_fresh else 'RESUME'}）：{got}")
@@ -187,7 +192,7 @@ def rv_cm3(ctx: CaseContext) -> None:
                                 "level": "info", "timestamp": stamp, "sessionId": sb.sid}) + "\n")
     r2 = _route(sb, tpath)
     ctx.check(r2["strategy"] == "FRESH_SESSION_WITH_STATE" and "R2" in r2["reason"] and not r2["dash_r"], f"兩次壓縮應 FRESH（R2）：{r2}")  # noqa: E501
-    ctx.evidence(f"RV-CM3 {sb.sid[:8]} 冷小→RESUME、冷 480,000→RESUME／480,001→FRESH(F4)、熱 80 萬→RESUME、R2→FRESH")  # noqa: E501
+    ctx.evidence(f"RV-CM3 {sb.sid[:8]} 冷小→RESUME、冷 280,539→RESUME／280,540→FRESH(F4)；FOLLOWUP=0 時 480,000→RESUME／480,001→FRESH；熱 80 萬→RESUME、R2→FRESH")  # noqa: E501
 
 
 @case("RV-CM4", "sessionctl_costmodel", refs=("AT-SS-48", "MU-22", "E2E-SS-12"))
