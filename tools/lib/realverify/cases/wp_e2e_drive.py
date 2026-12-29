@@ -140,17 +140,25 @@ def _events_of(sb, item: str) -> list[dict]:
 @case("RV-WP24", "workprogress", refs=("E2E-WP-24", "REQ-WP-12"), sched=True)
 def rv_wp24(ctx: CaseContext) -> None:
     """沙盒：真 `claude -p` 剛做完一回合（沙盒 slug 下有近期主控對話記錄）時，真 `run-driver` 行程觸發 ⇒ 讓路
-    `attempt(deferred, interactive)`、失敗次數不變、重排新 drive（排程器現查 NextRunTime）。排程名一律沙盒前綴、finally 全撤並斷言 0 殘留。"""
+    `attempt(deferred, interactive)`、失敗次數不變、重排新 drive（排程器現查 NextRunTime）。排程名一律沙盒前綴、finally 全撤並斷言 0 殘留。
+    OI-20261229-003：預設（不帶放行開關）花 token 的項目不起跑、交主控（`convert`／`no_main_agent`）；讓路判準在開關打開的對照組驗。"""
     if os.name != "nt":
         raise EnvMissing("真 schtasks 載具只在 Windows")
     sb = ctx.sandbox(probe_hooks=False)
     prefix = _drive_setup(ctx, sb)
+    ctx.grant_side_effects(sb, window=False)  # drive 需沙盒租約（sandbox_no_lease）
     try:
         r = ctx.run_claude(sb, "Reply with exactly: RV_WP24_BUSY", timeout_s=150)
         ctx.check(r.rc == 0, f"主控回合 rc={r.rc}")
         mark_human_present(ctx, sb)
+        held, held_drv = _open_and_drive(sb)
+        out0 = _run_driver(sb, held, held_drv["task"])  # 預設：不帶開關
+        conv = [e for e in _events_of(sb, held) if e["ev"] == "convert"]
+        ctx.check("OPENITEMS_DRIVER=handed_to_main" in _last(out0.stdout) and bool(conv) and "no_main_agent" in str(conv[-1].get("why")), f"預設應交主控：{_last(out0.stdout)!r} {conv} {out0.stderr[-200:]}")
+        ctx.check(not [e for e in _events_of(sb, held) if e["ev"] in ("start", "attempt")], f"被拒的項目不得起跑或記次：{_events_of(sb, held)}")
+        ctx.evidence(f"RV-WP24 預設（不帶開關）：{_last(out0.stdout)}；convert(work) no_main_agent、無 start／attempt")
         item, drv = _open_and_drive(sb)
-        out = _run_driver(sb, item, drv["task"])
+        out = _run_driver(sb, item, drv["task"], {"AUTOSDD_HEADLESS_AUTOSTART": "1"})
         last = _last(out.stdout)
         ctx.check(out.returncode == 0 and "OPENITEMS_DRIVER=deferred" in last and "reason=interactive" in last, f"run-driver 應讓路 deferred(interactive)：rc={out.returncode} {last!r} {out.stderr[-200:]}")
         evs = _events_of(sb, item)
