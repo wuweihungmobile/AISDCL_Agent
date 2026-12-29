@@ -134,7 +134,7 @@ def from_json(text: str) -> Board:
             total=int(raw.get("total", 0)), full_at=str(raw.get("full_at", "")),
             proof_at=str(raw.get("proof_at", "")),
             sent=list(raw.get("sent", [])), notes=list(raw.get("notes", [])),
-            tip_jobs=str(raw.get("tip_jobs", "")), tip_key=str(raw.get("tip_key", "")),
+            tip_jobs=str(raw.get("tip_jobs", "")),
             missed_since=str(raw.get("missed_since", "")),
             missed_why=str(raw.get("missed_why", "")),
             hidden_seen=list(raw.get("hidden_seen", [])),

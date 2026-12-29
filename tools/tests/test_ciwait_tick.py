@@ -68,6 +68,17 @@ class Hub(FakeGitHub):
         self.logs: dict[int, str] = {}     # job id → 專屬 log（沒列的用 `log`）
         self.notes: dict[int, list[dict]] = {}   # job id → annotation
         self.open_prs: set[str] = set()
+        #: main 最新提交（GraphQL）：提交、勾選清單各狀態的數量（None＝還沒有任何檢查）
+        self.tip_sha = "d" * 40
+        self.tip_checks: dict[str, int] | None = {}
+
+    def tip_reply(self):
+        rollup = None if self.tip_checks is None else {"contexts": {
+            "checkRunCountsByState": [{"state": s, "count": n}
+                                      for s, n in self.tip_checks.items()],
+            "statusContextCountsByState": []}}
+        commit = {"oid": self.tip_sha, "statusCheckRollup": rollup}
+        return {"data": {"repository": {"ref": {"target": commit}}}}
 
     def __call__(self, argv):
         if argv[:3] == ["gh", "run", "rerun"] or (argv[1] == "workflow"):
@@ -75,7 +86,11 @@ class Hub(FakeGitHub):
             return 0, "", ""
         if argv[1] == "api" and not any("/git/" in a for a in argv):
             self.calls.append(argv)
-            return self._rest(argv)
+            if argv[2] != "graphql":
+                return self._rest(argv)
+            if "graphql" in self.broken:
+                return 1, "", "gh: Server Error (HTTP 500)"
+            return 0, json.dumps(self.tip_reply()), ""
         if argv[1:3] == ["issue", "list"]:
             self.calls.append(argv)
             label = argv[argv.index("--label") + 1]
@@ -568,7 +583,8 @@ class TestGuardWorkflows(unittest.TestCase):
 
     def test_guard_runs_the_tick_and_dispatches_the_relay(self):
         self.assertEqual(self.guard["permissions"], {
-            "contents": "write", "actions": "write", "issues": "write", "checks": "read"})
+            "contents": "write", "actions": "write", "issues": "write", "checks": "read",
+            "statuses": "read"})
         self.assertEqual(self.guard["concurrency"], {"group": "ci-red-guard", "queue": "max"})
         job = self.guard["jobs"]["guard"]
         self.assertNotIn("if", job)
@@ -632,7 +648,7 @@ class TestGuardWorkflows(unittest.TestCase):
                 got = subprocess.run([bash, "-e", "-c", script], cwd=tmp, capture_output=True,
                                      text=True, encoding="utf-8", errors="replace", timeout=60)
                 self.assertEqual(got.returncode, rc, got.stdout + got.stderr)
-                self.assertEqual(len((Path(tmp) / "calls").read_text().split()), calls)
+                self.assertEqual(len((Path(tmp) / "calls").read_text(encoding="utf-8").split()), calls)
 
 
 class TestCli(unittest.TestCase):

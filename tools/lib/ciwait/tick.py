@@ -212,7 +212,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
             if old and old.trust.ok:  # 上一份照舊可信；時間不動，滿 `gate.STALE_HOURS` 守衛就判不出
                 trust = old.trust
         return replace(kept, trust=trust, rebuilt_at=rebuilt_at, missed_why=why,
-                       started_at=started_at), []
+                       started_at=started_at, tip_jobs=listing.tip_jobs(meter)), []
     #: 首趟（沒有看板，或之前只寫過不可信的空看板）匯入的紅，除了「目前仍紅」者都是歷史積壓。
     first = not rebuilt_at and (old is None or blank)
     guarded_at = (old.guarded_at if old else "") or now.isoformat(timespec="seconds")
@@ -264,7 +264,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
                                     if decide.rerunnable(f, Policy(), now)}))
     limit = _evidence_limit(meter, budget + meter.aside, reserve)
     meter.limit = limit  # job 層那一行先讀：呼叫很少，排在取證後面就永遠輪不到
-    tip = listing.tip_jobs(old, runs, meter)
+    tip = listing.tip_jobs(meter)
     masked, looked, unlooked = hidden.scan(runs, prior, old.hidden_seen if old else [], meter, now)
     facts += masked
     resolved = settle.resolved(old, runs, now, {f.id for f in masked}) if old else []
@@ -282,7 +282,7 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
         say(f"偶發信號 {len(unread)} 筆這趟讀不到（下趟再讀）：{unread[0][:200]}")
     meter.limit, meter.deadline, meter.exhausted = None, None, spent or meter.exhausted
     state = build(got, failed, signals)
-    state.tip_key, state.tip_jobs = tip
+    state.tip_jobs = tip
     say(f"取證 {len(got)} 筆、失敗 {len(failed)} 筆" + ("、預算用完" if meter.exhausted else ""))
     return state, runs
 

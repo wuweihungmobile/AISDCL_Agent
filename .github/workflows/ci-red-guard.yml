@@ -39,6 +39,7 @@ permissions:
   actions: write
   issues: write
   checks: read
+  statuses: read
 
 concurrency:
   group: ci-red-guard

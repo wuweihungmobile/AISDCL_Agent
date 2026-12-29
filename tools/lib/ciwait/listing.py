@@ -10,11 +10,12 @@ WHY 獨立一檔：`tick` 管順序；本檔管「清單讀多少、讀到的可
 from __future__ import annotations
 
 import os
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
-from . import actuate, evidence, population, quota
-from .ghio import parse_ts
+from . import population, quota
+from .ghio import gh_read, parse_ts
 from .model import TERMINAL, Board, ReadError, RunFact, State, Trust, as_listed
 from .quota import Meter
 
@@ -24,6 +25,14 @@ FULL_EVERY, SHRINK_LIMIT = timedelta(hours=24), 0.05
 OLDER_EVERY = timedelta(hours=1)
 #: 一趟至多逐支查幾筆「看板有、清單沒有」的 run（平均抽）；次數不扣取證預算（`Meter.aside`）。
 GONE_CHECKS = 200
+#: GitHub 提交頁勾選清單＝`statusCheckRollup`（同名重跑只算最新、不含守護自己的排程 job）。REST
+#: `check-runs` 不是同一份：守護每趟掛兩筆在同一提交上，2026-12-30 實測 757 筆對清單 34 項。
+_TIP_QUERY = (
+    "query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){"
+    'ref(qualifiedName:"refs/heads/main"){target{... on Commit{oid statusCheckRollup{'
+    "contexts(first:1){checkRunCountsByState{state count}"
+    " statusContextCountsByState{state count}}}}}}}}")
+_UNFINISHED = ("IN_PROGRESS", "PENDING", "QUEUED", "WAITING", "EXPECTED")
 
 
 def _vanished(old: Board, runs: list[RunFact], meter: Meter) -> tuple[str, list[RunFact]]:
@@ -85,28 +94,25 @@ def read(old: Board | None, meter: Meter, now: datetime,
     return runs + unchecked, trust, count, full_at
 
 
-def tip_jobs(old: Board | None, runs: list[RunFact], meter: Meter) -> tuple[str, str]:
-    """main 最新提交各 run 的 job 層略過／取消數（看板母體只算 run，這行讓人對得上勾選清單）。
-    回 `(算自哪些 run, 那一行)`。"""
-    sha = actuate._main_tip(runs)  # noqa: SLF001
-    latest: dict[str, RunFact] = {}
-    for fact in sorted(runs, key=lambda f: f.id):
-        if fact.sha == sha and fact.branch == "main" and fact.status == "completed":
-            latest[fact.workflow] = fact
-    if not latest:
-        return "", ""
-    key = f"{sha}:" + ",".join(f"{f.id}.{f.attempt}" for f in sorted(latest.values(),
-                                                                     key=lambda f: f.id))
-    if old and old.tip_key == key:
-        return key, old.tip_jobs
-    head = f"main 最新提交 job 層（{sha[:12]}）"
+def tip_jobs(meter: Meter) -> str:
+    """main 最新提交在 GitHub 提交頁那份勾選清單的略過／取消數（1 次呼叫；讀不到就寫未讀）。"""
+    head = "main 最新提交 job 層"
     try:
-        found = [str(j.get("conclusion")) for f in latest.values()
-                 for j in evidence.jobs_of(f.id, f.attempt, meter)]
-    except ReadError:
-        return "", f"{head}：額度不足或讀不到，未讀"
-    return key, (f"main 最新提交 job 層：略過 {found.count('skipped')}、取消 "
-                 f"{found.count('cancelled')}（{sha[:12]}）")
+        got = gh_read(["gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}",
+                       "-f", f"query={_TIP_QUERY}"], meter)
+        commit = got["data"]["repository"]["ref"]["target"]
+        sha, rollup = commit["oid"][:12], commit["statusCheckRollup"]
+        if rollup is None:
+            return f"{head}（{sha}）：還沒有任何檢查"
+        count: Counter[str] = Counter()
+        for kind in ("checkRunCountsByState", "statusContextCountsByState"):
+            for row in rollup["contexts"][kind]:
+                count[row["state"]] += row["count"]
+    except (ReadError, KeyError, TypeError):
+        return f"{head}：額度不足或讀不到，未讀"
+    running = sum(count[s] for s in _UNFINISHED)
+    more = f"，另有 {running} 項還在跑" if running else ""
+    return f"{head}：略過 {count['SKIPPED']}、取消 {count['CANCELLED']}{more}（{sha}）"
 
 
 def age_of(stamp: str, now: datetime) -> timedelta | None:

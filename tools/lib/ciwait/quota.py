@@ -21,8 +21,8 @@ from .model import ReadError
 
 #: 看板寫入與固定 Issue 永遠保留的次數。
 SAVE_RESERVE = 20
-#: 看板讀取＋清單對帳（逐結論計數＋總數）的固定次數，清單頁另計。
-BASE_OVERHEAD = 16
+#: 看板讀取＋清單對帳（逐結論計數＋總數）＋main 最新提交那一行（1 次）的固定次數，清單頁另計。
+BASE_OVERHEAD = 17
 #: 缺陷群標籤（每趟至多一次）＋每張 Issue＋每支重跑的估計次數。
 LABEL_CALLS, ISSUE_CALLS, RERUN_CALLS = 4, 2, 3
 #: 本機保留額度時回的錯誤原文（`throttled` 認得）。

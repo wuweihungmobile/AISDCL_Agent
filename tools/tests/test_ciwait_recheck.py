@@ -795,29 +795,81 @@ class TestDeliberateRedOnAMainCommit(unittest.TestCase):
 
 
 class TestJobLevelLine(unittest.TestCase):
-    def jobs_hub(self, *conclusions, **kw):
-        class Jobs(World):
-            def _rest(self, argv):
-                if any("/runs/7/attempts/" in a for a in argv):
-                    jobs = [{"id": n, "name": f"j{n}", "conclusion": c, "status": "completed",
-                             "steps": []} for n, c in enumerate(conclusions)]
-                    return 0, json.dumps({"total_count": len(jobs), "jobs": jobs}), ""
-                return super()._rest(argv)
+    """main 最新提交那一行直接問 GitHub，不從 run 清單猜（OI-20261209-006）。"""
 
-        return Jobs(row(7, "success", age_h=1, sha="b" * 40), **kw)
+    def hub(self, **checks):
+        hub = World(row(7, "success", age_h=1, sha="b" * 40))
+        hub.tip_checks = checks
+        return hub
 
-    def test_skipped_and_cancelled_jobs_of_the_main_tip_are_counted(self):
-        hub = self.jobs_hub("success", "skipped", "skipped", "cancelled")
-        go(hub)
-        want = "main 最新提交 job 層：略過 2、取消 1"
-        self.assertIn(want, B.load(hub).tip_jobs)
+    def line(self, hub, **kw):
+        go(hub, **kw)
+        return B.load(hub).tip_jobs
+
+    def asked(self, hub):
+        return [c for c in hub.calls if c[1:3] == ["api", "graphql"]]
+
+    def test_the_tip_is_asked_of_github_not_guessed_from_the_run_list(self):
+        """清單裡只剩舊提交的推送（新的被守護紀錄擠掉）：仍講最新提交；下一趟換提交就跟著換。"""
+        hub = self.hub(SKIPPED=2, CANCELLED=1, SUCCESS=5)
+        want = f"main 最新提交 job 層：略過 2、取消 1（{'d' * 12}）"
+        self.assertEqual(self.line(hub), want)
         card = next(i for i in hub.issues if i["title"] == B.TITLE)
         self.assertIn(want, card["body"])
+        hub.tip_sha, hub.tip_checks = "e" * 40, {"SKIPPED": 3}
+        self.assertEqual(self.line(hub, now=at(1)),
+                         f"main 最新提交 job 層：略過 3、取消 0（{'e' * 12}）")
+
+    def test_one_call_reads_the_checklist_the_commit_page_shows(self):
+        """同名重跑只算最新是 `statusCheckRollup` 做的；REST check-runs 是另一份清單。"""
+        hub = self.hub(SKIPPED=1)
+        go(hub)
+        [argv] = self.asked(hub)
+        self.assertIn('ref(qualifiedName:"refs/heads/main")', argv[-1])
+        self.assertIn("statusCheckRollup", argv[-1])
+        self.assertIn("owner={owner}", argv)
+
+    def test_more_than_a_hundred_checks_are_all_counted(self):
+        self.assertIn("略過 250、取消 120", self.line(self.hub(SKIPPED=250, CANCELLED=120)))
+
+    def test_checks_still_running_are_said(self):
+        hub = self.hub(SKIPPED=1, IN_PROGRESS=2, QUEUED=1, WAITING=1, PENDING=1)
+        self.assertIn("取消 0，另有 5 項還在跑（", self.line(hub))
+
+    def test_a_commit_without_any_check_says_so_instead_of_zero(self):
+        hub = self.hub()
+        hub.tip_checks = None
+        self.assertEqual(self.line(hub),
+                         f"main 最新提交 job 層（{'d' * 12}）：還沒有任何檢查")
+
+    def test_an_unreadable_tip_never_keeps_the_old_numbers(self):
+        hub = self.hub(SKIPPED=2)
+        go(hub)
+        hub.broken = {"graphql"}
+        self.assertEqual(self.line(hub, now=at(1)), "main 最新提交 job 層：額度不足或讀不到，未讀")
+
+    def test_a_reply_without_the_commit_is_unread(self):
+        hub = self.hub()
+        hub.tip_reply = lambda: {"data": {"repository": {"ref": None}}}
+        self.assertIn("未讀", self.line(hub))
+
+    def test_an_unreadable_run_list_still_reads_the_tip_afresh(self):
+        hub = self.hub(SKIPPED=2)
+        go(hub)
+        hub.broken, hub.tip_sha = {"actions/runs?"}, "e" * 40
+        self.assertIn("e" * 12, self.line(hub, now=at(1)))
 
     def test_no_budget_says_so_instead_of_zero(self):
-        hub = self.jobs_hub("skipped")
-        go(hub, budget=0)
-        self.assertIn("未讀", B.load(hub).tip_jobs)
+        hub = self.hub(SKIPPED=1)
+        self.assertIn("未讀", self.line(hub, budget=0))
+        self.assertEqual(self.asked(hub), [])
+
+    def test_the_guard_may_read_checks_and_statuses(self):
+        text = (_HERE.parents[1] / ".github/workflows/ci-red-guard.yml").read_text(
+            encoding="utf-8")
+        block = text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("  checks: read", block)
+        self.assertIn("  statuses: read", block)
 
 
 class TestSameEventFamily(unittest.TestCase):

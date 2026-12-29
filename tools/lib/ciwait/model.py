@@ -205,7 +205,6 @@ class Board:
     sent: list[int] = field(default_factory=list)    # 上一趟發過重跑的 run（下趟單獨重讀）
     notes: list[str] = field(default_factory=list)   # 缺陷群 Issue 操作失敗（下趟補做）
     tip_jobs: str = ""         # main 最新提交 job 層的略過／取消
-    tip_key: str = ""          # 上面那行算自哪些 run（沒變就不重讀）
     missed_since: str = ""     # 自何時起每趟都因暫時讀不到 GitHub 而沒更新完（成功一趟即清空）
     missed_why: str = ""
     hidden_seen: list[str] = field(default_factory=list)   # 已看過 job 層的綠 run（`id.attempt`）
