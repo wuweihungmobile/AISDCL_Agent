@@ -165,6 +165,31 @@ class TranscriptCriteriaTest(unittest.TestCase):
         self.assertEqual(ta.all_human_prompts(Path(tmp.name) / "none.jsonl"), [])
         self.assertEqual(ta.all_human_prompts(None), [])
 
+    def test_words_sent_while_the_ai_is_working_are_collected_too(self) -> None:
+        """AI 做事時插進來的話記成 `queued_command` 附件，不是 `type=user`。2026-12-29 掌舵者中途
+        交代的六則因此全部沒進交接包（OI-20261229-004；真語料 66 份逐字稿有 30 則）。背景回報、
+        別的 session、子代理記錄走同一種附件，不得混進來。"""
+        def queued(prompt, kind="human", at="2026-12-29T14:17:18Z", **extra) -> dict:
+            return {"type": "attachment", "timestamp": at, "attachment": {
+                "type": "queued_command", "prompt": prompt, "commandMode": "prompt",
+                "origin": {"kind": kind}}, **extra}
+
+        with tempfile.TemporaryDirectory(prefix="ta-") as tmp:
+            path = _write_jsonl(Path(tmp) / "t.jsonl", [
+                _rec("human", "開頭的任務", "2026-12-29T14:00:00Z"),
+                queued("請注意要修改 PRD"),
+                queued([{"type": "text", "text": "區塊形態"}, {"type": "image", "source": {}}]),
+                queued("<task-notification>背景回報"),
+                queued("別的 session", kind="peer"),
+                queued("子代理開頭夾帶的", isSidechain=True),
+                {"type": "attachment", "origin": {"kind": "human"}, "attachment": {"type": "file"}},
+            ])
+            texts = ["開頭的任務", "請注意要修改 PRD", "區塊形態"]
+            self.assertEqual([p["text"] for p in ta.all_human_prompts(path)], texts)
+            self.assertEqual(ta.all_human_prompts(path)[1],
+                             {"text": texts[1], "at": "2026-12-29T14:17:18Z", "line": 2})
+            self.assertEqual(ta.human_prompts(path, k=2), texts[1:])
+
     def test_last_prompt_at_counts_task_notification_but_not_tool_results(self) -> None:
         """背景任務回報也會開新回合 ⇒ 算提示；tool_result 型 user 與 isMeta 不算。"""
         tmp = tempfile.TemporaryDirectory(prefix="ta-")

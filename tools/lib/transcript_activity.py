@@ -173,22 +173,35 @@ def _excerpt(text: str, limit: int) -> str:
     return text if len(text) <= limit else f"{text[:limit]}…（已截斷，原文 {len(text)} 字）"
 
 
+def human_text(record: dict) -> str | None:
+    """這筆記錄是真人說的話就回全文，否則 `None`。兩種載體：回合開頭的提示（`type=user`），與
+    AI 還在做事時插進來的話（`type=attachment`、`queued_command`）。只認前者的後果：2026-12-29
+    掌舵者中途交代的六則全部沒進交接包（OI-20261229-004）。`origin.kind` 必須是 `human`，另排除
+    `isMeta`、子代理記錄、tool_result 與 harness 注入（`is_machine_prompt`）。"""
+    source = record
+    if record.get("type") == "attachment":
+        queued = record.get("attachment")
+        if not isinstance(queued, dict) or queued.get("type") != "queued_command":
+            return None
+        source = {"origin": queued.get("origin"), "message": {"content": queued.get("prompt")}}
+    elif record.get("type") != "user":
+        return None
+    if record.get("isMeta") or record.get("isSidechain") or _origin_kind(source) != "human":
+        return None
+    text = (_text_of(source) or "").strip()
+    return None if is_machine_prompt(text) else text
+
+
 def human_prompts(path: Path | None, k: int = 3, limit: int = EXCERPT_LIMIT) -> list[str]:
     """逐字稿 `path`（**主檔**；子代理檔不讀）最後 `k` 則**真人**提示原文（時序由舊到新）。
 
-    判準＝`_origin_kind(record) == "human"`（與 `_is_conversation` 同一家，不開第二家），另排除
-    `isMeta`、tool_result、`<system-reminder>`／`<command-…>` 注入。每則上限 `limit` 字並標截斷。
-    讀不到檔／沒有真人提示＝空 list（呼叫端寫「量不到」）。
+    判準＝`human_text`。每則上限 `limit` 字並標截斷。讀不到檔／沒有真人提示＝空 list（呼叫端寫
+    「量不到」）。
     """
     if path is None:
         return []
-    found: list[str] = []
-    for record in _records(path, '"origin"'):
-        if record.get("type") != "user" or record.get("isMeta") or _origin_kind(record) != "human":
-            continue
-        text = (_text_of(record) or "").strip()
-        if not is_machine_prompt(text):
-            found.append(text)
+    found = [text for record in _records(path, '"origin"')
+             if (text := human_text(record)) is not None]
     return [_excerpt(t, limit) for t in found[-k:]] if k > 0 else []
 
 
@@ -229,11 +242,8 @@ def all_human_prompts(path: Path | None) -> list[dict]:
                     record = json.loads(line)
                 except ValueError:
                     continue
-                if (not isinstance(record, dict) or record.get("type") != "user"
-                        or record.get("isMeta") or _origin_kind(record) != "human"):
-                    continue
-                text = (_text_of(record) or "").strip()
-                if not is_machine_prompt(text):
+                text = human_text(record) if isinstance(record, dict) else None
+                if text is not None:
                     found.append({"text": text, "at": str(record.get("timestamp") or ""),
                                   "line": number})
     except OSError:
