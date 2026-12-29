@@ -9,7 +9,7 @@
 
 條目 330（normal 326、例外 4）｜**未覆蓋 0**｜**未 PASS 319**｜PASS 7
 
-> 證據時效：過期 235 條（計未 PASS）。狀態「證據過期」＝PASS 帳列早於受測程式／案例的最後實質提交，重跑該案例即解。
+> 證據時效：過期 236 條（計未 PASS）。狀態「證據過期」＝PASS 帳列早於受測程式／案例的最後實質提交，重跑該案例即解。
 > 證據時效：RV-A1（PASS 2026-11-18T15:26:08Z）⇐ AutoClaude/autoclaude 於 2026-12-29T22:18:39+08:00 改動
 > 證據時效：RV-BC1（PASS 2026-12-05T00:29:05Z）⇐ tools/lib/proc_tree.py 於 2026-12-26T18:05:39+08:00 改動
 > 證據時效：RV-C1（PASS 2026-12-05T16:16:24Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
@@ -155,18 +155,19 @@
 > 證據時效：RV-W5（PASS 2026-12-26T06:50:19Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WB1（PASS 2026-12-09T15:50:31Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WP01（PASS 2026-11-21T06:28:10Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
-> 證據時效：RV-WP02（PASS 2026-11-21T06:18:40Z）⇐ tools/session_resume_planner.py 於 2026-12-29T22:40:08+08:00 改動
-> 證據時效：RV-WP04（PASS 2026-12-22T15:03:33Z）⇐ tools/session_resume_planner.py 於 2026-12-29T22:40:08+08:00 改動
-> 證據時效：RV-WP05（PASS 2026-12-22T15:06:26Z）⇐ tools/session_resume_planner.py 於 2026-12-29T22:40:08+08:00 改動
+> 證據時效：RV-WP02（PASS 2026-11-21T06:18:40Z）⇐ tools/lib/realverify/cases/wp_e2e_drive.py 於 2026-12-30T03:58:59+08:00 改動
+> 證據時效：RV-WP04（PASS 2026-12-22T15:03:33Z）⇐ tools/lib/realverify/cases/wp_e2e_drive.py 於 2026-12-30T03:58:59+08:00 改動
+> 證據時效：RV-WP05（PASS 2026-12-22T15:06:26Z）⇐ tools/lib/realverify/cases/wp_e2e_drive.py 於 2026-12-30T03:58:59+08:00 改動
 > 證據時效：RV-WP06（PASS 2026-11-21T06:10:54Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WP09（PASS 2026-11-21T01:44:09Z）⇐ tools/lib/openitems/driver_run.py 於 2026-12-29T22:23:00+08:00 改動
-> 證據時效：RV-WP13（PASS 2026-11-21T06:11:29Z）⇐ tools/session_resume_planner.py 於 2026-12-29T22:40:08+08:00 改動
+> 證據時效：RV-WP13（PASS 2026-11-21T06:11:29Z）⇐ tools/lib/realverify/cases/wp_e2e_drive.py 於 2026-12-30T03:58:59+08:00 改動
 > 證據時效：RV-WP19（PASS 2026-12-16T03:12:21Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WP20（PASS 2026-12-15T23:24:59Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WP21（PASS 2026-11-21T06:07:27Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WP22（PASS 2026-11-21T01:44:08Z）⇐ tools/lib/openitems/driver_run.py 於 2026-12-29T22:23:00+08:00 改動
 > 證據時效：RV-WP23（PASS 2026-12-22T15:06:42Z）⇐ tools/lib/realverify/coverage_freshness.py 於 2026-12-24T00:40:33+08:00 改動
-> 證據時效：RV-WP25（PASS 2026-11-21T06:05:49Z）⇐ tools/session_resume_planner.py 於 2026-12-29T22:40:08+08:00 改動
+> 證據時效：RV-WP24（PASS 2026-12-29T19:58:51Z）⇐ tools/lib/realverify/cases/wp_e2e_drive.py 於 2026-12-30T03:58:59+08:00 改動
+> 證據時效：RV-WP25（PASS 2026-11-21T06:05:49Z）⇐ tools/lib/realverify/cases/wp_e2e_drive.py 於 2026-12-30T03:58:59+08:00 改動
 > 證據時效：RV-WP26（PASS 2026-11-21T06:03:50Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WP27（PASS 2026-11-21T06:23:11Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WP32（PASS 2026-12-29T19:27:28Z）⇐ tools/lib/realverify/cases/wp_e2e_helm_engine.py 於 2026-12-30T03:40:27+08:00 改動
@@ -187,7 +188,7 @@
 > 證據時效：RV-WP54（PASS 2026-12-15T23:25:10Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WP55（PASS 2026-11-21T06:10:01Z）⇐ tools/sessionctl.py 於 2026-12-29T22:29:26+08:00 改動
 > 證據時效：RV-WP56（PASS 2026-12-16T10:06:30Z）⇐ .claude/hooks/check_pending_handoff.py 於 2026-12-26T12:48:42+08:00 改動
-> 證據時效：RV-WP62（PASS 2026-11-21T06:11:49Z）⇐ tools/session_resume_planner.py 於 2026-12-29T22:40:08+08:00 改動
+> 證據時效：RV-WP62（PASS 2026-11-21T06:11:49Z）⇐ tools/lib/realverify/cases/wp_e2e_drive.py 於 2026-12-30T03:58:59+08:00 改動
 > 證據時效：RV-WP68（PASS 2026-11-29T03:18:36Z）⇐ tools/realverify.py 於 2026-12-26T01:25:27+08:00 改動
 > 證據時效：RV-WP69（PASS 2026-11-29T03:08:05Z）⇐ tools/realverify.py 於 2026-12-26T01:25:27+08:00 改動
 > 證據時效：RV-WP71（PASS 2026-12-16T13:19:08Z）⇐ tools/probe/realverify_s4u_pace_job.py 於 2026-12-29T23:53:11+08:00 改動
@@ -359,7 +360,7 @@
 | REQ-WP-09 | TCS-WorkProgress REQ-WP-09 | RV-WP49 | 2026-11-21T06:03:19Z RV-WP49 | pass | 證據過期 |
 | REQ-WP-10 | TCS-WorkProgress REQ-WP-10 | RV-WP02 | 2026-11-21T06:18:40Z RV-WP02 | pass | 證據過期 |
 | REQ-WP-11 | TCS-WorkProgress REQ-WP-11 | RV-WP03 | 2026-12-22T14:56:38Z RV-WP03 | fail（帳列失敗案例欄含此案例） | 未PASS |
-| REQ-WP-12 | TCS-WorkProgress REQ-WP-12 | RV-WP24 | 2026-11-21T06:06:08Z RV-WP24 | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-WP-12 | TCS-WorkProgress REQ-WP-12 | RV-WP24 | 2026-12-29T19:58:51Z RV-WP24 | pass | 證據過期 |
 | REQ-WP-13 | TCS-WorkProgress REQ-WP-13 | RV-WP25 | 2026-11-21T06:05:49Z RV-WP25 | pass | 證據過期 |
 | REQ-WP-14 | TCS-WorkProgress REQ-WP-14 | RV-WP05 | 2026-12-22T15:06:26Z RV-WP05 | pass | 證據過期 |
 | REQ-WP-15 | TCS-WorkProgress REQ-WP-15 | RV-WP04 | 2026-12-22T15:03:33Z RV-WP04 | pass | 證據過期 |
