@@ -24,10 +24,10 @@ import proc_identity
 from claude_session_registry import registry_rows, sessions_dir  # noqa: F401 — 原名重新匯出
 
 from . import stopclean
+from .stopclean import SENTINEL_PREFIX  # noqa: F401 — 原名重新匯出
 
 #: 命令列含 sid 之外，行程建立時刻與痕跡記錄 spawn 時刻的容許差（秒；ADR §2.13.6 步驟 2）。
 CREATED_TOLERANCE = 120.0
-SENTINEL_PREFIX = "AutoSDD_Sentinel_"
 _SID_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z_-]{6,63}$")
 _UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 _PRINT_RE = re.compile(r"(^|\s)-p(\s|$)")

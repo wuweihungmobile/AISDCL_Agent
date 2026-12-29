@@ -1,7 +1,8 @@
 """`sessionctl stop` 的「停就是停」收尾（NMA R6；OI-20261229-003）：標記、等父行程退場、卸排程回讀。
 
 事故（2026-12-29）：`stop` 卸了哨兵，4 秒後父行程（`pythonw … --sentinel-tick`）收到子行程結束又把
-哨兵登記回來。順序因此固定：砍之前先寫「被命令停的」（掛排程處問 `lost_window.human_closed` 就不重掛）
+哨兵登記回來。順序因此固定：砍之前先寫「被命令停的」
+（掛排程處問 `lost_window.human_closed` 就不重掛）
 → 砍 → 等無頭視窗的父行程退場（有上限）→ 卸排程並回讀（仍在就再卸一次）→ 仍在 ⇒ rc≠0。
 """
 from __future__ import annotations
