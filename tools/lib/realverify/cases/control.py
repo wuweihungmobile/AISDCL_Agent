@@ -98,15 +98,32 @@ def rv_ctl32(ctx: CaseContext) -> None:
                  f"agent.gt_30min={got['agent']['gt_30min']}（量測型、母體會漂移，只斷言不變式）；CLI 列：{line.strip()[:120]}")
 
 
+def _write_park_replay(home: Path) -> dict:
+    """寫合成逐字稿（到 09:50 為止）＋park 痕跡（09:30 armed、10:10 cancelled）；回指向它們的環境。"""
+    proj = home / "config" / "projects" / "D--rv-ctl33"
+    proj.mkdir(parents=True)
+    rows = [{"type": "user", "timestamp": "2026-11-28T09:40:00+08:00", "message": {"role": "user", "content": "繼續"}},
+            {"type": "assistant", "timestamp": "2026-11-28T09:50:00+08:00",
+             "message": {"id": "msg_1", "role": "assistant", "content": [{"type": "text", "text": "park 前收尾"}],
+                         "usage": {"input_tokens": 10, "output_tokens": 10}}}]
+    (proj / f"{OWNER}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8", newline="\n")
+    traces = home / "traces"
+    traces.mkdir()
+    marks = [{"event": "park_armed", "sid": OWNER, "at": "2026-11-28T09:30:00+08:00", "fire_at": "2026-11-28T10:00:00+08:00", "route": "H"},
+             {"event": "park_cancelled", "sid": OWNER, "at": "2026-11-28T10:10:00+08:00"}]
+    (traces / "autosdd_session_switch.jsonl").write_text("".join(json.dumps(r) + "\n" for r in marks), encoding="utf-8", newline="\n")
+    return {**_env(), "CLAUDE_CONFIG_DIR": str(home / "config"), "AUTOSDD_TRACE_DIR": str(traces)}
+
+
 @case("RV-CTL33", "control", refs=("E2E-CTL-33", "REQ-CTL-57", "MU-CTL-64", "MU-CTL-65"))
 def rv_ctl33(ctx: CaseContext) -> None:
-    """真哨兵重放對真逐字稿（406454ea）：09:52 判 patrol（park 讓路）、10:22 as-of 標記為 cancelled 並與磁碟現值並列。"""
+    """哨兵重放（凍結合成素材，形狀照 406454ea：真逐字稿會被保存期限清掉）：09:52 判 patrol（park 讓路）、
+    10:22 as-of 標記為 cancelled 並與磁碟現值並列。"""
+    sb = ctx.sandbox(probe_hooks=False)
+    env = _write_park_replay(sb.root / "ctl33")
     base = [PY, str(REPO / "tools" / "probe" / "sentinel_decide_replay.py"), "--sid", OWNER, "--now"]
-    if not (_HOME_PROJECTS / f"{OWNER}.jsonl").is_file():
-        from ..driver import EnvMissing
-        raise EnvMissing("406454ea 真逐字稿不在本機")
-    r1 = run([*base, "2026-11-28T09:52:00+08:00"], cwd=REPO, env=_env(), timeout=180)
-    r2 = run([*base, "2026-11-28T10:22:00+08:00"], cwd=REPO, env=_env(), timeout=180)
+    r1 = run([*base, "2026-11-28T09:52:00+08:00"], cwd=REPO, env=env, timeout=180)
+    r2 = run([*base, "2026-11-28T10:22:00+08:00"], cwd=REPO, env=env, timeout=180)
     for r in (r1, r2):
         ctx.check(r.returncode == 0, f"重放 rc={r.returncode}\n{r.stderr[-300:]}")
         ctx.check("不重現排程器 stdio 環境" in r.stdout, "標題缺「不重現排程器 stdio 環境」")
