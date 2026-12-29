@@ -3351,7 +3351,7 @@ def _unlink_with_bytecode(path: Path) -> None:
 def _scratch_shard_tree(case: unittest.TestCase) -> tuple[types.ModuleType, Path]:
     """真子行程的合成模組一律建在臨時樹裡（runner 一起複製過去），不落真實 `tools/tests/`：
     同時在跑的掃描器列得到、讀的時候檔已被刪（OI-20261229-002，2026-12-26 合入快檢實紅）。
-    回（那一份 parallel_shard, 臨時 tests 目錄）；worker 只認自己那份的 `parents[1]/tests`。"""
+    回（受測 `tools/lib/parallel_shard.py` 的副本, 臨時 tests 目錄）；它只認 `parents[1]/tests`"""
     tmp = tempfile.TemporaryDirectory(prefix="shard_tree_")
     case.addCleanup(tmp.cleanup)
     real, tools = Path(__file__).resolve().parents[1], Path(tmp.name).resolve() / "tools"
