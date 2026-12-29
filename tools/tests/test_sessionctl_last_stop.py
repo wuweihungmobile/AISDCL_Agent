@@ -18,7 +18,7 @@ for _p in (_TOOLS, _TOOLS / "lib"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from lib.sessionctl import handoff, last_stop  # noqa: E402
+from lib.sessionctl import handoff, last_stop, oldwin  # noqa: E402
 from lib.sessionctl import lost_window_facts as facts  # noqa: E402
 
 _TZ = timezone(timedelta(hours=8))
@@ -173,7 +173,8 @@ class TakenOverTest(_Sandbox):
                    - timedelta(days=2))
         package = last_stop.write_package(self.find(), env=self.env, now=_NOW, repo=self.root,
                                           runner=_NO_GIT, quota_fn=_NO_QUOTA)
-        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": _NEW}):
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": _NEW}), \
+                mock.patch.object(oldwin, "on_ack", return_value=""):  # 不掃真排程與行程表
             self.assertEqual(handoff.ack(package), 0)
         self.assertEqual(self.brief(), "")
 
