@@ -2,6 +2,8 @@
 """quotawall 停工面（park 到點）：RV-QW12（讓路／卡死／交棒重判）、RV-QW13（關窗後失敗鏈三輪）、RV-QW15（失敗出聲＋哨兵接手）。
 
 載具：工具副本沙盒＋假 `claude`（`fakeclaude`）＋真 schtasks park job＋真 keepwarm／真 `claude -p`；不開任何視窗。
+OI-20261229-003 起 park 到點要原主視窗活著才開接手視窗：要驗讓路／失敗鏈的沙盒掛替身主視窗（`MainWindows`）；
+同 sid 有活窗時 RESUME 一律 fork（`-r <sid> --fork-session`）。
 變體各自一個沙盒、同時掛排程、共用一段等待（備援到點＝primary＋10 分是程式常數，照實等）。
 """
 from __future__ import annotations
@@ -16,6 +18,7 @@ from pathlib import Path
 from lib import sandbox_scope
 from lib.proc_tree import popen_into
 
+from .. import interactive
 from ..driver import find_claude
 from ..sandbox import kill_tree, projects_dir, slug_of
 from . import CaseContext, case
@@ -24,12 +27,15 @@ from .prd_px_lib import ev, t5, t5_sandbox_env
 from .quotawall_keepwarm import _Clock, _fresh_cache, _Kw, _last_verdict
 from .quotawall_notify_sink import SINK_PATCH, argv_problems
 from .quotawall_park_lib import resume, sandbox_tree, suspend, wait_plan
+from .quotawall_park_win import _product
+from .quotawall_park_window import MainWindows, refused_problems
 from .quotawall_plan import LOW_MIN_CTX, SESSIONCTL
 from .sentinel import _env as sentinel_env
 from .sessionctl_park import (
     PY,
     age_transcript,
     get_task,
+    install_tools,
     make_package,
     ps,
     remove_tasks_like,
@@ -107,9 +113,12 @@ def rv_qw12(ctx: CaseContext) -> None:
     kws: dict[str, _Kw] = {}
     frozen: dict[str, list[int]] = {}
     stubs = []
+    wins = MainWindows()
     try:
-        for tag, mode, ctx_tokens in (("a", "resume_ok", resume_ctx), ("b", "resume_ok", resume_ctx), ("c", "resume_ok", resume_ctx), ("d", "fresh_ok", None)):
+        # (c) 的假 claude 用 fresh_ok：原主視窗活著 ⇒ RESUME 走 fork，替身只在 fork 形狀下寫出新逐字稿＝成功
+        for tag, mode, ctx_tokens in (("a", "resume_ok", resume_ctx), ("b", "resume_ok", resume_ctx), ("c", "fresh_ok", resume_ctx), ("d", "fresh_ok", None)):
             sb, exe = new_box(ctx, mode=mode, sleep=5)
+            wins.open(sb)
             armed = _arm(ctx, sb, exe, lead_min=3, ctx_tokens=ctx_tokens, age_s=1800, lease=45, why=f"rv qw12 {tag} yield check")
             fin = sessionctl(sb, "handoff", "--finalize", str(armed.pkg))
             ctx.evidence(f"({tag}) finalize rc={fin.returncode} fire_at={iso_at(armed.fire_at)} primary={armed.marker[quotawall_schema.MK_PRIMARY_WAKE_AT]}")
@@ -196,6 +205,8 @@ def rv_qw12(ctx: CaseContext) -> None:
                 bad.append(f"(c) park_route 期望 RESUME、實得 {route_c}")
             if not _rows(csb, "park_attempt"):
                 bad.append("(c) 缺 park_attempt")
+            if not ("-r" in cc[0]["argv"] and csb.sid in cc[0]["argv"] and "--fork-session" in cc[0]["argv"]):
+                bad.append(f"(c) 原主視窗活著 ⇒ argv 期望 -r <sid> --fork-session：{cc[0]['argv'][:4]}")
 
         # (d) FRESH 開出新 session 後恢復舊 keepwarm
         dsb, darm = boxes["d"][0], boxes["d"][1]
@@ -216,6 +227,7 @@ def rv_qw12(ctx: CaseContext) -> None:
     finally:
         for pids in frozen.values():
             resume(pids)
+        wins.__exit__(None, None, None)
         for kw in kws.values():
             kw.kill()
         for cm in stubs:
@@ -237,13 +249,13 @@ def _claude_with_keepwarm(ctx: CaseContext, sb) -> int:
            f"& '{PY}' '{SESSIONCTL}' keepwarm --sid {sb.sid} --projects-dir '{projects_dir() / slug_of(sb.root)}' --min 30 --poll-sec 5")
     prompt = ("Make exactly one tool call: the PowerShell tool with run_in_background=true and this exact command: "
               f"{cmd}\nAfter it returns, reply with the single word LAUNCHED. Never start any other command.")
-    log = sb.root / "debug_qw13.log"
+    log = sb.home / "debug_qw13.log"  # 家目錄：受信任 worktree 沙盒的工作樹要恆乾淨（一般沙盒 home＝root）
     proc = popen_into(sb.procs,  # noqa: S603
         [find_claude(), "-p", "--model", "haiku", "--session-id", sb.sid, "--dangerously-skip-permissions", "--debug-file", str(log), prompt],
         cwd=str(sb.root), env=sb.env({"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "3600000"}), stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN)
     sb.used_resume = True
-    holder = sb.root / "traces" / "keepwarm" / f"{sb.sid}.holder"
+    holder = sb.home / "traces" / "keepwarm" / f"{sb.sid}.holder"  # 痕跡目錄在家目錄（worktree 沙盒 root≠home）
     got = _until(holder.is_file, 150, 2.0)
     ctx.check(bool(got) and proc.poll() is None, f"真 claude -p 沒有掛起 keepwarm holder（rc={proc.poll()}）⇒ 本輪不判 PASS")
     kw_pid = json.loads(holder.read_text(encoding="utf-8"))["pid"]
@@ -276,16 +288,23 @@ def _strip_usage(path: Path) -> None:
     path.write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
 
 
-def _qw13_box(ctx: CaseContext, mode: str, *, strip: bool):
+def _qw13_box(ctx: CaseContext, mode: str, *, strip: bool, notify_site: bool = False):
     """工具副本沙盒 → 真 claude -p 掛 keepwarm → 關窗 → 老化逐字稿 → 交接包 → 真 `park --at`（假 claude）。"""
-    sb, exe = new_box(ctx, mode=mode, sleep=5)
+    if notify_site:
+        # (g) 要看得到通知：park 拒開的通知站點（park_announce.announce）沒有收到 --claude，L1 以預設 "claude" 判，
+        # 一般沙盒一律 "sandbox_real_exe"。受信任沙盒＋身分檔 window=true 才放行；job argv 仍帶假 claude
+        sb = interactive.trusted_sandbox(ctx, probe_hooks=False)
+        install_tools(sb)
+        exe = ctx.fake_claude(sb, mode, sleep=5, projdir=projects_dir() / slug_of(sb.root))
+    else:
+        sb, exe = new_box(ctx, mode=mode, sleep=5)
     _claude_with_keepwarm(ctx, sb)
     tr = transcript_path(sb)
     age_transcript(tr, 3700)  # 快取冷（1h 層）且不是「有人在動」
     if strip:
         _strip_usage(tr)
     pkg = make_package(ctx, sb)
-    ctx.grant_side_effects(sb, minutes=45, window=False)
+    ctx.grant_side_effects(sb, minutes=45, window=notify_site)
     with ctx.sched_section():
         at = now() + timedelta(minutes=2)  # 拿到排程鎖才起算：等別道的區段超過 2 分鐘，--at 就落在過去
         r = sessionctl(sb, "park", "--session-id", sb.sid, "--at", iso_at(at), "--note", "rv qw13 closed window", "--pkg", str(pkg), "--claude", str(exe))
@@ -297,15 +316,26 @@ def _qw13_box(ctx: CaseContext, mode: str, *, strip: bool):
 
 @case("RV-QW13", "quotawall", refs=("E2E-QW-13", "REQ-QW-33", "REQ-QW-34", "REQ-QW-39", "REQ-QW-44", "REQ-QW-61"), long=True, sched=True, sched_scope="section")
 def rv_qw13(ctx: CaseContext) -> None:
-    """E2E-QW-13：真 `claude -p` 沙盒 session 掛 keepwarm 後殺掉行程樹（關窗），真 park 到點（假 claude）：
-    (a) `fail` ⇒ RESUME＋FRESH 兩次皆經同一替身、attempts 兩列、`status=failed`、`park_chain_failed`；
-    (b) `resume_ok`（F4＝RESUME）與 `fresh_ok`（逐字稿無 usage ⇒ FRESH）正控；(c) 到點前撤租約 ⇒ L1 拒絕 `refused`、無嘗試。"""
+    """E2E-QW-13：真 `claude -p` 沙盒 session 掛 keepwarm 後殺掉行程樹（主載具死了），真 park 到點（假 claude）。
+    OI-20261229-003 起分兩組：
+    原主視窗活著（替身主視窗）⇒ (a) `fail`：RESUME（fork）＋FRESH 兩次皆經同一替身、attempts 兩列、`status=failed`、
+    `park_chain_failed`；(b)（F4＝RESUME ⇒ fork）與 (f)（逐字稿無 usage ⇒ FRESH）正控；(c) 到點前撤租約 ⇒ L1 拒絕
+    `refused`、無嘗試。
+    視窗已關 ⇒ (g) 只有行程沒了：不開窗、`failed／main_window_gone`、通知一次；(h) 另有 SessionEnd 紀錄（人關的）：
+    `cancelled／closed_by_human:*`、不通知。兩者假 claude 0 次。"""
     started = time.monotonic()
     bad: list[str] = []
     boxes = {}
+    wins = MainWindows()
     try:
-        for tag, mode, strip in (("a", "fail", False), ("b", "resume_ok", False), ("f", "fresh_ok", True), ("c", "resume_ok", False)):
-            boxes[tag] = _qw13_box(ctx, mode, strip=strip)
+        for tag, mode, strip in (("a", "fail", False), ("b", "fresh_ok", False), ("f", "fresh_ok", True), ("c", "resume_ok", False),
+                                 ("g", "fresh_ok", False), ("h", "fresh_ok", False)):
+            boxes[tag] = _qw13_box(ctx, mode, strip=strip, notify_site=tag == "g")
+            if tag not in ("g", "h"):
+                wins.open(boxes[tag][0])
+        hsb = boxes["h"][0]
+        ended = _product(f"from lib.sessionctl import lost_window_facts as f; print(f.record_start({hsb.sid!r}), f.record_end({hsb.sid!r}, 'prompt_input_exit'))", hsb.env(), hsb.root)
+        ctx.check(ended.stdout.strip() == "True True", f"(h) 寫不進視窗結束紀錄：{ended.stdout[-200:]} {ended.stderr[-300:]}")
         sandbox_scope.revoke(boxes["c"][0].home)  # (c) 到點時沒有租約
         fire_max = max(b[3] for b in boxes.values())
         ctx.evidence("fire_at=" + " ".join(f"{t}={iso_at(b[3])}" for t, b in boxes.items()))
@@ -319,11 +349,15 @@ def rv_qw13(ctx: CaseContext) -> None:
             names = [e.get("event") for e in events(sb)]
             route = [r.get("route") for r in _rows(sb, "park_route")]
             ctx.evidence(f"({tag}) status={mk['status']} route={route} attempts={attempts} calls={[c['argv'][:4] for c in cc]} events={names[-8:]}")
-            if tag == "a":
+            if tag == "g":
+                bad += refused_problems(sb, tag, "failed", "main_window_gone")
+            elif tag == "h":
+                bad += refused_problems(sb, tag, "cancelled", "closed_by_human")
+            elif tag == "a":
                 if not (len(cc) == 2 and len(attempts) == 2 and mk["status"] == "failed" and "park_chain_failed" in names):
                     bad.append(f"(a) 期望 2 次呼叫／attempts 2／failed／park_chain_failed、實得 calls={len(cc)} attempts={len(attempts)} {mk['status']}")
-                elif not (sb.sid in cc[0]["argv"] and "--fork-session" not in cc[0]["argv"] and "-r" not in cc[1]["argv"]):
-                    bad.append(f"(a) argv 期望 RESUME（-r sid）後 FRESH：{[c['argv'][:3] for c in cc]}")
+                elif not (sb.sid in cc[0]["argv"] and "--fork-session" in cc[0]["argv"] and "-r" not in cc[1]["argv"]):
+                    bad.append(f"(a) argv 期望 RESUME（-r sid --fork-session）後 FRESH：{[c['argv'][:4] for c in cc]}")
             elif tag in ("b", "f"):
                 want = "RESUME" if tag == "b" else "FRESH"  # 產品痕跡與 TCS 同為大寫
                 if not route or route[-1] != want:
@@ -331,8 +365,8 @@ def rv_qw13(ctx: CaseContext) -> None:
                 event = "park_resumed" if tag == "b" else "park_spawned"
                 if mk["status"] != "fired" or event not in names or len(cc) != 1:
                     bad.append(f"({tag}) 期望 fired／{event}／呼叫 1 次、實得 {mk['status']} calls={len(cc)}")
-                elif tag == "b" and ("-r" not in cc[0]["argv"] or "--fork-session" in cc[0]["argv"]):
-                    bad.append(f"(b) argv 期望 -r <sid> 無 fork：{cc[0]['argv'][:3]}")
+                elif tag == "b" and ("-r" not in cc[0]["argv"] or sb.sid not in cc[0]["argv"] or "--fork-session" not in cc[0]["argv"] or not _new_sids(sb)):
+                    bad.append(f"(b) argv 期望 -r <sid> --fork-session 且替身寫出新逐字稿：{cc[0]['argv'][:4]} new={_new_sids(sb)}")
                 elif tag == "f" and (str(pkg) not in " ".join(cc[0]["argv"]) or not _new_sids(sb)):
                     bad.append(f"(f) argv 期望含交接包路徑且替身寫出新逐字稿：{cc[0]['argv']} new={_new_sids(sb)}")
             else:
@@ -342,11 +376,12 @@ def rv_qw13(ctx: CaseContext) -> None:
                         and "park_attempt" not in names and "park_yield_primary" not in names):
                     bad.append(f"(c) 期望 refused／sideeffect_refused／無 attempt／無 handback／佇列 0／呼叫 0、實得 {mk['status']} calls={len(cc)} handback={left}")
     finally:
+        wins.__exit__(None, None, None)
         for sb, *_ in boxes.values():
             _drop_tasks(sb)
     ctx.check(not bad, f"{len(bad)} 項與 E2E-QW-13 期望不符：\n" + "\n".join(bad))
     ev(ctx, "waits_seconds", f"{time.monotonic() - started:.0f}")
-    ev(ctx, "qw13_chain", "(a) fail 兩次→failed、(b) resume_ok／fresh_ok 正控、(c) refused")
+    ev(ctx, "qw13_chain", "(a) fail 兩次→failed、(b) RESUME→fork／FRESH 正控、(c) refused、(g) main_window_gone、(h) closed_by_human")
 
 
 rv_qw13.MIN_WALL_SECONDS = rv_qw13.DESIGNED_WAIT_SECONDS = 720  # park 到點＝2 分＋10 分
@@ -376,9 +411,9 @@ def _qw15_box(ctx: CaseContext, resume_ctx: int, tag: str):
     ctx.sched_track(name)
     from .sessionctl_park import write_park_grade_quota  # noqa: PLC0415
 
-    write_park_grade_quota(sb)
     with ctx.sched_section():
         # WHY（D-25）：本案要驗「park 失敗後哨兵接手」，故 park 這一次刻意開沙盒哨兵
+        write_park_grade_quota(sb)  # 拿到鎖才寫：等鎖超過快取 TTL 會去打真端點，量不到就掛不上
         at = now() + timedelta(minutes=2)  # 同 `_qw13_box`：拿到鎖才起算
         r = run([PY, str(sb.root / "tools" / "sessionctl.py"), "park", "--session-id", sb.sid, "--at", iso_at(at), "--note", "rv qw15 notify", "--pkg", str(pkg), "--claude", str(exe)],
                 cwd=sb.root, env=_qw15_register_env(sb, tag), timeout=240)
@@ -405,9 +440,11 @@ def rv_qw15(ctx: CaseContext) -> None:
     resume_ctx, _why = pick_resume_ctx()
     bad: list[str] = []
     boxes = {}
+    wins = MainWindows()
     try:
         for tag in ("off", "on"):
             boxes[tag] = _qw15_box(ctx, resume_ctx, tag)
+            wins.open(boxes[tag][0])  # 失敗鏈與哨兵接手都要原主視窗活著（OI-20261229-003）
         on_sb = boxes["on"][0]
         path = on_sb.home / "traces" / "park" / f"{on_sb.sid}.json"
         mk = json.loads(path.read_text(encoding="utf-8"))
@@ -468,6 +505,7 @@ def rv_qw15(ctx: CaseContext) -> None:
             if not any("-r" not in c["argv"] for c in cc[before:]):
                 bad.append(f"({tag}) 接手應含 FRESH 嘗試（未被 dedup 拒）：{[c['argv'][:2] for c in cc[before:]]}")
     finally:
+        wins.__exit__(None, None, None)
         for sb, *_ in boxes.values():
             _drop_tasks(sb)
     ctx.check(not bad, f"{len(bad)} 項與 E2E-QW-15 期望不符：\n" + "\n".join(bad))
