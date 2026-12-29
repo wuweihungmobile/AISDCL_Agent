@@ -876,3 +876,8 @@
 | 2026-12-26T09:40:58Z | family=lost_window | pass | 3 | - | - | 119 | RV-LOST1,RV-LOST2,RV-LOST3 | 2a68fd7a84b20bb1 |
 | 2026-12-26T10:05:10Z | family=lost_window | pass | 3 | - | - | 118 | RV-LOST1,RV-LOST2,RV-LOST3 | 248c88cb9b32aca9 |
 | 2026-12-29T14:30:16Z | family=no_main_agent | fail | 4 | RV-NMA2 | RV-NMA1 事件 ['sentinel_armed', 'sentinel_closed_by_human']; 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-NMA2_20261229T222858 | 133 | RV-NMA1,RV-NMA2,RV-NMA3,RV-NMA4 | 6918b25b11c334ac |
+| 2026-12-29T14:42:44Z | family=no_main_agent | fail | 4 | RV-NMA2 | RV-NMA1 事件 ['sentinel_armed', 'sentinel_closed_by_human']; 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-NMA2_20261229T224117 | 150 | RV-NMA1,RV-NMA2,RV-NMA3,RV-NMA4 | d520f8b94a9894ef |
+| 2026-12-29T14:44:28Z | RV-NMA2 | fail | 1 | RV-NMA2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-NMA2_20261229T224420 | 36 | RV-NMA2 | 30f88e61a3f46df6 |
+| 2026-12-29T14:45:12Z | RV-NMA2 | fail | 1 | RV-NMA2 | tree=?? userhome/; 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-NMA2_20261229T224503 | 37 | RV-NMA2 | 75eefdd47c0a4b19 |
+| 2026-12-29T14:46:04Z | RV-NMA2 | fail | 1 | RV-NMA2 | 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-NMA2_20261229T224556 | 37 | RV-NMA2 | ed9ca82438b77627 |
+| 2026-12-29T14:47:05Z | RV-NMA2 | pass | 1 | - | - | 54 | RV-NMA2 | 9c958872630193ce |

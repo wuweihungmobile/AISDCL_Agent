@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .. import fakeclaude
-from ..sandbox import Sandbox
+from ..sandbox import Sandbox, write_excludes
 from . import CaseContext, case
 from .sentinel import append_limit_event, arm, grant_default, task_name, tick
 from .sessionctl_park import (
@@ -39,7 +39,7 @@ _HOOK = ".claude/hooks/session_end_marker.py"
 
 def _home(sb: Sandbox) -> dict[str, str]:
     """受測行程的家目錄（沙盒內）：視窗登記檔讀不到真機的視窗。"""
-    return dict.fromkeys(("USERPROFILE", "HOME"), str(sb.root / "home"))
+    return dict.fromkeys(("USERPROFILE", "HOME"), str(sb.home / "userhome"))
 
 
 def _hook(ctx: CaseContext, sb: Sandbox, event: str, **extra) -> None:
@@ -53,7 +53,7 @@ def _hook(ctx: CaseContext, sb: Sandbox, event: str, **extra) -> None:
 
 def _synthetic_transcript(sb: Sandbox) -> Path:
     """合成一份沙盒逐字稿（一輪人類提問＋AI 回合），不起任何 claude。"""
-    path = sb.root / "home" / ".claude" / "projects" / "nma-sandbox" / f"{sb.sid}.jsonl"
+    path = sb.home / "userhome" / ".claude" / "projects" / "nma-sandbox" / f"{sb.sid}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     then = (datetime.now().astimezone() - timedelta(minutes=30)).isoformat()
     base = {"sessionId": sb.sid, "cwd": str(sb.root), "isSidechain": False, "timestamp": then}
@@ -80,7 +80,8 @@ def _hit_wall(transcript: Path) -> None:
 
 def _setup(ctx: CaseContext, sb: Sandbox) -> tuple[Path, Path]:
     install_tools(sb)
-    (sb.root / "home" / ".claude" / "sessions").mkdir(parents=True, exist_ok=True)  # 沒視窗
+    write_excludes(sb.root, ("/userhome/",))  # 假家目錄不算工作樹變更（park 前置要乾淨）
+    (sb.home / "userhome" / ".claude" / "sessions").mkdir(parents=True, exist_ok=True)  # 沒視窗
     write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
     transcript = _synthetic_transcript(sb)
     ensure_fake_claude(sb)
@@ -130,7 +131,7 @@ def rv_nma2(ctx: CaseContext) -> None:
         transcript, plan = _setup(ctx, sb)
         _hook(ctx, sb, "SessionStart")
         pkg = make_package(ctx, sb)
-        parked = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(3600),
+        parked = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(600),
                      "--next-est", "99")  # 沙盒額度很寬，顯式說下一棒放不下才掛得上
         ctx.check(parked.returncode == 0, f"park rc={parked.returncode} {parked.stderr[-300:]}")
         marker = read_marker(sb.sid, sb.home / "traces")
