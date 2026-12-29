@@ -621,6 +621,60 @@ class ResumeAndParkGateTest(_NoMainBase):
                          ("cancelled", "closed_by_human:prompt_input_exit"))
 
 
+class UnmeasurableIsNotAbsentTest(_NoMainBase):
+    """QA-1 P2-2：非 Windows 量不到不等於不在。事故形狀＝登記檔有活視窗、對話靜止 30 小時。"""
+
+    def setUp(self):
+        super().setUp()
+        self.S.update(platform="darwin", pid_alive=lambda pid: pid == 8244,
+                      clock=lambda: NOW)
+        self.row(8244, SID, STAMP)
+        self.write_transcript(self.assistant("end_turn", 1800), minutes_ago=1800)
+
+    def hold(self):
+        return no_main_window.hold_probe_without_main(
+            self.planner, self.args,
+            {"session_id": SID, "transcript": str(self.transcript)},
+            self.plan, self.log, S=self.S)
+
+    def events(self):
+        return [event for event, _fields in self.planner.logged]
+
+    def test_a_live_row_keeps_patrolling_and_says_nothing_about_absence(self):
+        with mock.patch.object(park_announce, "announce") as said:
+            self.assertEqual(self.hold(), 0)
+        said.assert_not_called()
+        self.assertEqual((self.events(), self.planner.armed),
+                         ([no_main_window.EV_HELD], [str(self.transcript)]))
+        self.assertFalse(self.handback().exists())
+        self.assertIsNone(no_main_window.park_refusal(SID, S=self.S))
+
+    def test_an_unreadable_registry_is_unmeasurable_not_gone(self):
+        self.S["sessions_dir"] = self.tmp / "missing"
+        with mock.patch.object(park_announce, "announce") as said:
+            self.assertEqual(self.hold(), 0)
+        said.assert_not_called()
+        self.assertEqual(self.events(), [no_main_window.EV_UNKNOWN])
+        self.assertFalse(self.handback().exists())
+        self.assertTrue(lost_window.still_recoverable(SID, self.transcript, os.environ, NOW, self.S))
+        self.assertEqual(no_main_window.park_refusal(SID, S=self.S),
+                         ("failed", "main_window_unmeasurable"))
+        with mock.patch.object(park_announce, "announce") as said:
+            no_main_window.close_park_refused(SID, self.tmp / "pkg.md", {"fire_at": "x"}, "failed",
+                                              "main_window_unmeasurable")
+        self.assertIn("量不到", said.call_args.kwargs["title"])
+        self.assertNotIn("視窗不在", said.call_args.kwargs["title"])
+
+    def test_a_dead_pid_is_gone(self):
+        self.S["pid_alive"] = lambda _p: False
+        self.assertEqual(no_main_window.park_refusal(SID, S=self.S), ("failed", "main_window_gone"))
+        self.assertFalse(lost_window.still_recoverable(SID, self.transcript, os.environ, NOW, self.S))
+
+    def test_windows_pid_alive_without_a_creation_time_is_unmeasurable(self):
+        self.S.update(platform="win32", created_of=lambda _p: None)
+        self.assertEqual(no_main_window.window_state(SID, S=self.S), no_main_window.UNKNOWN)
+
+
 class StopMeansStopTest(_NoMainBase):
     def test_the_marker_is_written_before_the_kill_and_the_scheduler_is_reread(self):
         order, left = [], [["AutoSDD_Sentinel_x"], []]

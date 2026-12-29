@@ -247,8 +247,12 @@ RETRY_SKIPS = ("not_quiet", "quota", "other_window")
 def still_recoverable(sid: str, transcript: Path, env, now: datetime,
                       S: dict | None = None) -> bool:
     """主視窗不在、但意外接回（或 park）之後還可能把它開回來 ⇒ True。判定沿用 `decide`。
-    量不到（例外）⇒ True：寧可多巡一次（零 token），不提早退場。"""
+    量不到（例外、或視窗三態為 `unknown`）⇒ True：寧可多巡一次（零 token），不提早退場。"""
+    from . import no_main_window  # noqa: PLC0415 — lazy：反向呼叫本檔
+
     try:
+        if no_main_window.window_state(sid, S=S) != no_main_window.GONE:
+            return True
         f = gather(sid, transcript, env, now, dict(S or {}))
         act, reason, _pending_list = decide(f)
         if act == "skip":

@@ -26,10 +26,13 @@ import unattended_authz
 EV_CLOSED = "sentinel_closed_by_human"
 EV_ABSENT = "sentinel_no_main_window"
 EV_HELD = "probe_held_main_window_present"
+EV_UNKNOWN = "sentinel_main_window_unmeasurable"
+ALIVE, GONE, UNKNOWN = "alive", "gone", "unknown"  # `window_state` 的三態
 _HANDBACK_TAIL = "no_main_window"
 _WHY_TEXT = {
     EV_CLOSED: "主控視窗是你（或指令、`sessionctl stop`）關掉的，之後的自動叫醒全部取消。",
     EV_ABSENT: "額度已經回來，但主控視窗不在、也接不回來；不會自己起無人視窗。",
+    EV_UNKNOWN: "量不到主控視窗在不在；不會自己起任何視窗。",
 }
 
 
@@ -53,14 +56,36 @@ def retire_if_human_closed(planner, args, plan: Path, log: Path, *,
     return retire(planner, args, plan, log, sid, EV_CLOSED, why, key)
 
 
-def window_alive(sid: str, *, S: dict | None = None) -> bool:
-    """本 sid 有沒有活著的互動視窗行程（`sdk-cli` 無頭不算）。量不到（非 Windows）＝沒有。"""
+def window_state(sid: str, *, S: dict | None = None) -> str:
+    """本 sid 的互動視窗（`sdk-cli` 無頭不算）：`ALIVE`｜`GONE`｜`UNKNOWN`。量不到不等於不在。
+
+    Windows：登記檔＋行程建立時刻全等。非 Windows（`procStart` 單位未現查）：登記列的 pid 活著＝
+    活。登記檔讀不到、或 Windows 上 pid 活著卻取不到建立時刻 ⇒ `UNKNOWN`。"""
+    import proc_identity  # noqa: PLC0415
+    from claude_session_registry import registry_rows  # noqa: PLC0415
+
+    from . import lost_window_facts as facts  # noqa: PLC0415
     from . import procstop  # noqa: PLC0415
 
     S = S or {}
-    live = procstop.live_windows_of(sid, folder=S.get("sessions_dir"),
-                                    created_of=S.get("created_of"))
-    return any(w.get("entrypoint") != "sdk-cli" for w in live)
+    folder = S.get("sessions_dir")
+    if not facts.registry_readable(folder):
+        return UNKNOWN
+    pid_alive = S.get("pid_alive") or proc_identity.pid_alive
+    created_of = S.get("created_of") or procstop.created_filetime
+    rows = [r for r in registry_rows(folder) if r.get("entrypoint") != "sdk-cli"]
+    if (S.get("platform") or sys.platform) != "win32":
+        return ALIVE if any(r.get("sessionId") == sid and isinstance(r.get("pid"), int)
+                            and pid_alive(r["pid"]) for r in rows) else GONE
+    live = procstop.live_windows_of(sid, folder=folder, created_of=created_of)
+    if any(w.get("entrypoint") != "sdk-cli" for w in live):
+        return ALIVE
+    return UNKNOWN if facts.unmeasurable(sid, rows, "win32", created_of, pid_alive) else GONE
+
+
+def window_alive(sid: str, *, S: dict | None = None) -> bool:
+    """量得到且活著才算（開窗類的正向證據）。"""
+    return window_state(sid, S=S) == ALIVE
 
 
 def resume_refusal(sid: str, *, S: dict | None = None) -> str | None:
@@ -72,7 +97,8 @@ def resume_refusal(sid: str, *, S: dict | None = None) -> str | None:
         return why
     if why := lost_window.human_closed(sid, S=S):
         return why
-    if procstop.live_windows_of(sid, folder=S.get("sessions_dir"), created_of=S.get("created_of")):
+    if window_alive(sid, S=S) or procstop.live_windows_of(
+            sid, folder=S.get("sessions_dir"), created_of=S.get("created_of")):
         return "本 session 已有活視窗（不雙開）"
     return None
 
@@ -97,7 +123,8 @@ def park_refusal(sid: str, *, S: dict | None = None,
     if why := lost_window.human_closed(sid, S=S):
         return "cancelled", why
     if not closed_by_us and not window_alive(sid, S=S):
-        return "failed", "main_window_gone"
+        return "failed", ("main_window_gone" if window_state(sid, S=S) == GONE
+                          else "main_window_unmeasurable")
     return None
 
 
@@ -116,35 +143,22 @@ def close_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, at
 def notify_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, env=None,
                         notify=None, repo=None) -> None:
     """只通知：park 到點沒有開窗（人關的不吵——他自己知道）。"""
-    write_handback(sid, EV_CLOSED if status == "cancelled" else EV_ABSENT, why,
-                   f"park:{marker.get('fire_at')}", None)
+    unknown = why == "main_window_unmeasurable"
+    event = EV_CLOSED if status == "cancelled" else EV_UNKNOWN if unknown else EV_ABSENT
+    write_handback(sid, event, why, f"park:{marker.get('fire_at')}", None)
     if status == "cancelled":
         return
     from . import park_announce  # noqa: PLC0415
 
+    seen = "量不到主控視窗在不在" if unknown else "主控視窗不在"
     park_announce.announce(
         sid, pkg, marker, [], env=env, notify=notify, repo=repo, tail="park_no_main_window",
-        title="park 到點：主控視窗不在，沒有開接手視窗",
-        body=(f"session {sid[:8]} 的主視窗已不在（{why}）；要接手請手動："
+        title=f"park 到點：{seen}，沒有開接手視窗",
+        body=(f"session {sid[:8]}：{seen}（{why}）；要接手請手動："
               f"python tools/sessionctl.py handoff --spawn {pkg}"),
-        handback_text=(f"## 做了什麼\npark 到點時主控視窗不在（{why}），依規定不自己開窗。\n\n"
+        handback_text=(f"## 做了什麼\npark 到點時{seen}（{why}），依規定不自己開窗。\n\n"
                        f"## 下一步指令\n`python tools/sessionctl.py handoff --spawn {pkg}`，"
                        f"或 `claude -r {sid}`。\n"))
-
-
-def _present(planner, sid: str, transcript: Path, now: datetime, S: dict) -> bool:
-    """主視窗在不在。非 Windows 量不到判活 ⇒ 改看對話靜止是否未達哨兵閒置門檻。"""
-    from . import lost_window_facts  # noqa: PLC0415
-
-    if window_alive(sid, S=S):
-        return True
-    platform = S.get("platform") or sys.platform
-    if platform == "win32" and lost_window_facts.registry_readable(S.get("sessions_dir")):
-        return False
-    import transcript_activity  # noqa: PLC0415
-
-    idle = transcript_activity.conversation_view(transcript, now)[0]
-    return idle is not None and idle < planner.SENTINEL_IDLE_SECONDS
 
 
 def hold_probe_without_main(planner, args, state: dict, plan: Path, log: Path, *,
@@ -159,13 +173,16 @@ def hold_probe_without_main(planner, args, state: dict, plan: Path, log: Path, *
     raw = str(state.get("transcript") or "")
     transcript = Path(raw) if raw else planner.resolve_transcript(sid)
     now = (S.get("clock") or (lambda: datetime.now().astimezone()))()
-    if transcript is not None and _present(planner, sid, transcript, now, S):
-        return _patrol_again(planner, args, state, plan, log, transcript, EV_HELD)
+    seen = window_state(sid, S=S)
+    if transcript is not None and seen != GONE:  # 量不到：續巡只留痕，不得宣稱視窗不在
+        event = EV_HELD if seen == ALIVE else EV_UNKNOWN
+        return _patrol_again(planner, args, state, plan, log, transcript, event)
     if (transcript is not None and transcript.is_file()
             and lost_window.still_recoverable(sid, transcript, os.environ, now, S)):
         return _patrol_again(planner, args, state, plan, log, transcript, "probe_held_recoverable")
     key = f"absent:{state.get('reset_at') or state.get('handled_through') or ''}"
-    return retire(planner, args, plan, log, sid, EV_ABSENT, "no_main_window", key,
+    event = EV_UNKNOWN if seen == UNKNOWN else EV_ABSENT
+    return retire(planner, args, plan, log, sid, event, "no_main_window", key,
                   transcript=transcript, S=S)
 
 
