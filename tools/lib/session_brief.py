@@ -542,8 +542,8 @@ def _unattended_note() -> str:
 #: 不續跑，而簡報與 `--pace` 都不說（2026-10-21 事故的次因）。鍵名與語意的 SSOT＝
 #: `quota_policy_env.ENV_SPEC`；字面對齊由 `test_session_brief.py::EscapeHatchNoteTest` 釘住
 #: （本檔不 import quota_policy，維持呼叫端注入慣例）。
-_HATCH_RESUME = ("🔴 續跑逃生口 AUTOSDD_RESUME_OFF 有設（值={value}）⇒ 哨兵醒來只探測、不會以 "
-                 "claude -p -r 續跑；要全自動續跑請清掉它（repo 根 .env 或使用者層環境變數；"
+_HATCH_RESUME = ("🔴 續跑逃生口 AUTOSDD_RESUME_OFF 有設（值={value}）⇒ 哨兵醒來只探測、不自動接回；"
+                 "清掉它才恢復接回（無頭 claude -p 另有預設關閉的門；.env 或使用者層環境變數；"
                  "SSOT＝tools/lib/quota_policy_env.py ENV_SPEC）。")
 _HATCH_SENTINEL = ("🔴 AUTOSDD_SENTINEL_OFF 有設 ⇒ 本機不武裝哨兵，"
                    "額度撞線後沒有任何東西會自動續跑。")

@@ -237,7 +237,8 @@ class TestEverySpawnSiteIsRegistered(unittest.TestCase):
 
     def test_the_switch_is_not_written_into_any_config_file(self):
         """放行開關只認行程環境：寫進參數檔或設定檔＝預設就放行了。"""
-        for rel in ("env.shared", ".env", ".claude/settings.json", _P + "quota_policy_env.py"):
+        for rel in ("env.shared", ".env", ".claude/settings.json", ".claude/settings.local.json",
+                    _P + "quota_policy_env.py"):
             path = _REPO / rel
             if path.is_file():
                 with self.subTest(rel=rel):
