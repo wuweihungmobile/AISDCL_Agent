@@ -17,6 +17,7 @@ from lib.proc_tree import popen_into
 
 from ..driver import EnvMissing
 from ..sandbox import Sandbox, claude_home
+from .autoswitch_hand import quotawall_schema
 from .sideeffect_lib import calls, events, marker_of
 
 #: 替身最長存活秒數（收尾沒跑到時的自滅上限；長於本家族最長租約）。
@@ -33,7 +34,7 @@ class MainWindows:
     def __enter__(self) -> MainWindows:
         return self
 
-    def open(self, sb: Sandbox) -> int:
+    def open(self, sb: Sandbox, sid: str | None = None) -> int:
         """起一支替身並登記成本沙盒 sid 的互動主視窗；回 pid。"""
         exe = getattr(sys, "_base_executable", None) or sys.executable  # 不走 venv 啟動器（pid 要是本體）
         proc = popen_into(sb.procs, [exe, "-c", f"import time; time.sleep({_STAND_IN_SECONDS})"],  # noqa: S603
@@ -45,7 +46,7 @@ class MainWindows:
         if born is None:
             raise EnvMissing(f"量不到替身主視窗 pid={proc.pid} 的建立時刻（判活只在 Windows）")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"pid": proc.pid, "sessionId": sb.sid, "procStart": born, "entrypoint": "cli",
+        path.write_text(json.dumps({"pid": proc.pid, "sessionId": sid or sb.sid, "procStart": born, "entrypoint": "cli",
                                     "status": "idle", "cwd": str(sb.root)}), encoding="utf-8")
         return proc.pid
 
@@ -73,7 +74,7 @@ def refused_problems(sb: Sandbox, tag: str, status: str, why: str) -> list[str]:
         bad.append(f"({tag}) 標記期望 {status}／{why}*、實得 {mk.get('status')}／{event!r}")
     if len(reasons) != 1 or not reasons[0].startswith(why):
         bad.append(f"({tag}) handoff_spawn_skipped 期望恰 1 列 {why}*：{reasons}")
-    if calls(sb) or {"park_route", "park_attempt", "session_switch_spawning", "session_switch_spawned"} & set(names):
+    if calls(sb) or {"park_route", "park_attempt", quotawall_schema.EV_SPAWNING, "session_switch_spawned"} & set(names):
         bad.append(f"({tag}) 不得開窗／選路：calls={len(calls(sb))} events={names}")
     if len(queue) != want_queue:
         bad.append(f"({tag}) 通知佇列期望 {want_queue} 列、實得 {len(queue)}")

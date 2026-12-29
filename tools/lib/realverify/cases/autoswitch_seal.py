@@ -24,6 +24,7 @@ from ..sandbox import REPO, Sandbox, projects_dir, slug_of
 from . import CaseContext, case
 from .autoswitch_hand import _BG_TASK, _kill_spawned, _py
 from .autoswitch_lib import QUIET, run_hook
+from .quotawall_park_window import MainWindows
 from .sessionctl_handoff import (
     _git,
     fill_main_layer,
@@ -158,7 +159,9 @@ def rv_as22(ctx: CaseContext) -> None:
         ctx.grant_side_effects(sc.sb, window=False)
         proj = projects_dir() / slug_of(sc.sb.root)
         exe = ctx.fake_claude(sc.sb, "fresh_ok", sleep=8, projdir=proj)
-        rc2, out2, err2 = run_cli(sc.sb, "handoff", "--spawn", str(sc.pkg), "--origin", "stop_fallback", "--claude", str(exe), env_extra=QUIET, timeout=150)
+        with MainWindows() as wins:  # Stop 備援開窗前要原主視窗活著（R-4.5.17-3）
+            wins.open(sc.sb, sc.sid)
+            rc2, out2, err2 = run_cli(sc.sb, "handoff", "--spawn", str(sc.pkg), "--origin", "stop_fallback", "--claude", str(exe), env_extra=QUIET, timeout=150)
         ok = [r for r in spawn_trace(sc.sb, "session_switch_spawned") if r.get("ok") is True]
         ctx.check(rc2 == 0 and len(ok) == 1 and ok[0].get("origin") == "stop_fallback", f"同一 worker 指令＋替身應成功：rc={rc2} {out2[-200:]} {err2[-300:]} ok={ok}")
         ctx.check(len(fakeclaude.calls(sc.sb.home)) == 1, "替身 claude 應恰被呼叫 1 次")
