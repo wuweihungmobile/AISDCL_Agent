@@ -7,8 +7,10 @@ sid 同時有兩個 claude 行程：
 · 否決（`留：`）⇒ `skip(kept_by_user)`，不 `claude -r`、不重排（掌舵者正在舊窗裡，舊窗本身就是
   駕駛），
   另寫 handback 說明。
-· 有活著的互動舊窗 ⇒ 預設**不關**、回 `fork`（`claude -r <sid> --fork-session` 開新窗；舊窗保留）。
-  只有呼叫端判主載具卡死、標記 `close_stuck_window` 為真（`stuck_close=True`）且 R217 五條件
+· 有活著的互動舊窗（任何非 `sdk-cli`，含 VS Code／桌面版）⇒ 預設**不關**、回 `fork`
+  （`claude -r <sid> --fork-session` 開新窗；舊窗保留）。只有 `entrypoint=cli` 的窗可關
+  （IDE／桌面版一律不關）；呼叫端判主載具卡死、標記 `close_stuck_window` 為真
+  （`stuck_close=True`）且 R217 五條件
   （`close_if_eligible(same_sid=True)`）全成立才關窗，關成功 ⇒ `go`（接普通 `-r`）；缺一仍 `fork`。
   WHY（2026-11-20 22:42）：舊設計「先關再開」遇映像改名即失敗且無備援，掌舵者斷線。
 · 沒有任何活著的舊窗 ⇒ `go`（普通 `-r`）。
@@ -19,7 +21,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import oldwin, park, procstop, side_effect_gate
+from . import no_main_window, oldwin, park, procstop, side_effect_gate
 
 
 def _rearm(sid: str, pkg, when: float, env, now: datetime, S: dict,
@@ -79,9 +81,15 @@ def resume_gate(sid: str, pkg, env, now: datetime, S: dict | None = None,
     if oldwin.vetoed(pkg):
         _handback(sid, pkg, "舊窗已被掌舵者以「留：」保留，沒有 claude -r、也不重試。")
         return {"act": "skip", "reason": "kept_by_user"}
-    if not any(w.get("entrypoint") == "cli" for w in wins):
+    # 兩個判斷分開（OI-20261229-003 QA-1b P2-A）。①「原 sid 還有沒有人在用」：任何非 sdk-cli 的視窗
+    # （含 VS Code／桌面版）都算，判活只用 `no_main_window.window_state`；量不到＝當作還在（fork 換
+    # 新 sid，不會雙開）。本函式只在 win32 被呼叫，故預設 platform。
+    seen = no_main_window.window_state(sid, S={"platform": "win32", **S})
+    if seen == no_main_window.GONE:
         return {"act": "go", "reason": ""}
-    if not stuck_close:
+    # ②「能不能關」：只有 cli 視窗能關；IDE／桌面版行程絕不關（它活著時關掉 cli 也不能同 sid 寫）。
+    closable = bool(wins) and all(w.get("entrypoint") == "cli" for w in wins)
+    if not stuck_close or not closable:
         return {"act": "fork", "reason": "live_window_kept"}  # 預設不關：fork 新窗
     try:
         res = oldwin.close_if_eligible(sid, sid, pkg, same_sid=True, env=env, now=now,

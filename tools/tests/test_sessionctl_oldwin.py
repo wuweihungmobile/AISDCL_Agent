@@ -786,6 +786,18 @@ class R217ParkGateTest(Base):
         gate3 = oldwin_park.resume_gate(OLD, self.pkg, self.env, NOW, self.seams(api2))
         self.assertEqual(gate3["act"], "go")
 
+    def test_nma_live_ide_window_forks_and_is_never_closed(self) -> None:
+        """OI-20261229-003 QA-1b P2-A：VS Code／桌面版視窗活著 ⇒ fork（不得同 sid 續寫）；就算
+        判卡死（`stuck_close`）也不關它——能關的只有 `entrypoint=cli`。無頭 sdk-cli 仍 skip。"""
+        self.marker()
+        for entry in ("claude-vscode", "claude-desktop"):
+            for stuck in (False, True):
+                self.registry(entrypoint=entry)
+                api = FakeApi(_tree())
+                gate = oldwin_park.resume_gate(OLD, self.pkg, self.env, NOW, self.seams(api),
+                                               stuck_close=stuck)
+                self.assertEqual((gate["act"], api.terminated), ("fork", []), (entry, stuck))
+
     def test_at_qw_47_the_22_42_incident_forks_instead_of_failing_on_image(self) -> None:
         """2026-11-20 22:42 重建：活 `cli` 窗、映像 `claude.exe.old.<ts>.<pid>`、F4＝RESUME ⇒ 不呼叫
         terminate、fork（不再因 image_not_allowed 失敗）。"""
