@@ -135,6 +135,22 @@ class IncidentReplayTest(_Sandbox):
         self.assertIn("batch8 還沒合入", stop.last_reply)
         self.assertNotIn("無人視窗", stop.last_reply)
 
+    def test_end_reasons_that_are_not_obviously_human_do_not_break_the_brief(self) -> None:
+        """按 X／關終端機是 `reason=other`；沒有結束紀錄是被砍。三格都要接得上，不得「量不到」。"""
+        self.write(_OLD, _incident_rows())
+        cells = (("other", 1.0, "human", "您關掉視窗"),
+                 ("other", 900.0, "lost", "視窗意外中斷"),
+                 (None, None, "lost", "視窗意外中斷"))
+        for reason, idle, closed, needle in cells:
+            with self.subTest(reason=reason, idle=idle):
+                facts.record_start(_OLD, now=(_WALL - timedelta(hours=2)).timestamp())
+                if reason:
+                    facts.record_end(_OLD, reason, now=_CLOSE.timestamp(), idle=idle)
+                self.assertEqual(self.find().closed, closed)
+                text = self.brief()
+                self.assertIn(needle, text)
+                self.assertNotIn("量不到（", text)
+
     def test_before_the_reset_it_says_how_long_to_wait(self) -> None:
         self.write(_OLD, _incident_rows())
         self.mark_closed()

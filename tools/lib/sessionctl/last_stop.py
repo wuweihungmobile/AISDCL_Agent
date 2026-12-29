@@ -166,14 +166,14 @@ def _candidate(project: Path, current: str, now: datetime) -> Stop | None:
     return best
 
 
-def _closing(stop: Stop, boot: Callable[[], float | None]) -> None:
+def _closing(stop: Stop) -> None:
     from . import lost_window  # noqa: PLC0415 — 「人關的」判準只有那一家
 
     marker = facts.read_marker(stop.sid)
     ended = marker.get("at")
     if isinstance(ended, (int, float)) and ended >= stop.last_at - _SKEW * 2:
         reason = str(marker.get("reason"))
-        human = reason in facts.END_HUMAN or lost_window.end_verdict(marker, ended, boot()) != ""
+        human = reason in facts.END_HUMAN or lost_window.end_verdict(marker, ended) != ""
         stop.closed_at, stop.closed_reason = float(ended), reason
         stop.closed = "human" if human else "lost"
     elif isinstance(marker.get("started_at"), (int, float)) and ended is None:
@@ -215,8 +215,7 @@ def _live(sid: str) -> bool:
 
 
 def find(project: Path, current: str, *, env: Mapping | None = None, now: datetime | None = None,
-         live: Callable[[str], bool] | None = None,
-         boot: Callable[[], float | None] | None = None) -> Stop | None:
+         live: Callable[[str], bool] | None = None) -> Stop | None:
     """同專案最近一個停下來、沒人接手、視窗已不在的主視窗；沒有 ⇒ `None`。"""
     env, now = os.environ if env is None else env, _clock(now)
     if not project.is_dir():
@@ -227,7 +226,7 @@ def find(project: Path, current: str, *, env: Mapping | None = None, now: dateti
     if not stop.unreadable:
         if _taken_over(stop, env, now):
             return None
-        _closing(stop, boot or facts.boot_time)
+        _closing(stop)
     return stop
 
 
