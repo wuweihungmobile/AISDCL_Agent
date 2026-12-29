@@ -16,9 +16,9 @@ import subprocess
 import sys
 import textwrap
 import unittest
-from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
