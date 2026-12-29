@@ -875,3 +875,4 @@
 | 2026-12-26T09:23:38Z | RV-LOST1 | pass | 1 | - | - | 52 | RV-LOST1 | a88d2b3edfaf7ce0 |
 | 2026-12-26T09:40:58Z | family=lost_window | pass | 3 | - | - | 119 | RV-LOST1,RV-LOST2,RV-LOST3 | 2a68fd7a84b20bb1 |
 | 2026-12-26T10:05:10Z | family=lost_window | pass | 3 | - | - | 118 | RV-LOST1,RV-LOST2,RV-LOST3 | 248c88cb9b32aca9 |
+| 2026-12-29T15:56:24Z | family=no_main_agent | pass | 8 | - | AutoSDD_EngineResume_fe5471214d_202612300006 到點：handed_to_main、自拆、假 claude 0 次; OI-20261229-001 到點：convert→work、排程自拆、假 claude 0 次; CI_REPAIR_SCHEDULE=failed reason=no_main_agent（不起無人修復窗口；紅燈由在線主控處理，已裝的排程用 --board-dispatch-remove 卸除）; step=巡視 result=無進行中的無人運轉｜step=入帳 result=將入帳 無｜step=到期 result=跳過 no-main-agent｜step=運轉 result=無待啟動的運轉｜step=推進 result=將檢查 6 個 PROP 的待推進步驟; RV-NMA1 事件 ['sentinel_armed', 'sentinel_closed_by_human'] | 153 | RV-NMA-S1,RV-NMA-S2,RV-NMA-S3,RV-NMA-S4,RV-NMA1,RV-NMA2,RV-NMA3,RV-NMA4 | 2768d9bc14c426a2 |
