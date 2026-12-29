@@ -368,7 +368,7 @@ class TestPatrolAndStatus(GateCase):
         ctx = self.finish(R, run)
         self.assertEqual(ctx.logs.count("FOURQ-NOT-RUN"), 1)
         self.assertEqual([v[0] for v in ctx.verbs], ["run-close"])
-        self.assertEqual(len(si_events.SKIP_REASONS), 7)
+        self.assertEqual(len(si_events.SKIP_REASONS), 8)  # 含 no-main-agent（OI-20261229-003）
 
     def test_AT_444_3_E_1_no_log_when_reviewed_skipped_or_exempt(self):
         R = f5.p5_base()

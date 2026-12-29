@@ -317,7 +317,7 @@ def _hand_over(backend, label: str, playbook: str, cwd: str, why: str) -> int:
     told = endurance_env.record_unattended_outcome(
         "", f"引擎到點未跑（{why}）；請在 {cwd} 執行 `{sys.executable} -m autoclaude {playbook}`",
         reset_returned=True, handback_path=playbook)
-    _trace("handed_to_main", label=label, playbook=playbook, cwd=cwd, noted=told)
+    _trace("handed_to_main", label=label, playbook=playbook, cwd=cwd, noted=told, why=why)
     backend.disarm(label)
     return 0 if told else 1
 

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import textwrap
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -201,6 +202,9 @@ class DriverSealsAnAttemptTest(unittest.TestCase):
         self.params = oi_params.load(self.root)
         self.clock = Clock()
         self.trace = self.root / "_trace"
+        gate = mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"})  # OI-20261229-003
+        gate.start()  # 本族驗的是放行後的驅動；預設拒絕另有鎖
+        self.addCleanup(gate.stop)
         old = os.environ.get("AUTOSDD_TRACE_DIR")
         os.environ["AUTOSDD_TRACE_DIR"] = str(self.trace)
         self.addCleanup(lambda: os.environ.__setitem__("AUTOSDD_TRACE_DIR", old) if old is not None

@@ -803,6 +803,9 @@ class TestSchedule(unittest.TestCase):
             list_tasks=lambda prefix: tasks)
 
     def test_verbs(self):
+        gate = mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"})  # 放行後才裝
+        gate.start()
+        self.addCleanup(gate.stop)
         rc, line = R.schedule("install", self.backend(), _REPO, NOW)
         self.assertEqual(rc, 0)
         self.assertIn("next=2026-12-23T13:00:00", line)

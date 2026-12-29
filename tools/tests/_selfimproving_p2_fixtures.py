@@ -122,7 +122,9 @@ class P2TestCase(SiTestCase):
         super().setUp()
         self.cfg = fx.new_dir("cfg")
         self.cfg.mkdir()
-        patcher = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.cfg)})
+        # 放行無人起動（預設拒絕，OI-20261229-003）：SI 各族驗的是放行後的巡邏行為，預設值另有鎖
+        patcher = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.cfg),
+                                               "AUTOSDD_HEADLESS_AUTOSTART": "1"})
         patcher.start()
         self.addCleanup(patcher.stop)
         for k in ("AUTOSDD_UNATTENDED", "AUTOSDD_SI_AUDIT_KEY"):

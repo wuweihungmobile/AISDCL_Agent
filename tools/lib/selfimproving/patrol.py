@@ -279,7 +279,7 @@ def due(ctx: Ctx) -> tuple[str, str | None]:
     reason = sched.decide_skip(inp)
     if reason is None:
         ctx.due_info = ("SCHED-DUE", "")
-        ctx.log("到期", 0, None, f"本格 {sched.iso(cell[0])} 到期，七種跳過皆不成立")
+        ctx.log("到期", 0, None, f"本格 {sched.iso(cell[0])} 到期，各項跳過條件皆不成立")
         return "到期", sched.iso(cell[0])
     detail = (inp.details or {}).get(reason, reason)
     ctx.due_info = ("SKIP-" + reason.upper(), detail)  # 快照 schedule.current（TCS-P7 AC-SI-47-15）

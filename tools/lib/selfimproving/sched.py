@@ -1,4 +1,4 @@
-"""SelfImproving 排程模型：日曆格折疊、七種跳過的純判準、`status.schedule`（TCS-SelfImproving-P4
+"""SelfImproving 排程模型：日曆格折疊、八種跳過的純判準、`status.schedule`（TCS-SelfImproving-P4
 R142～R145、R158）。
 
 能力類別 `ro`：只讀事件與 git 狀態、不寫、不 import `runner`／`schedwrite`；時間一律由呼叫端注入
