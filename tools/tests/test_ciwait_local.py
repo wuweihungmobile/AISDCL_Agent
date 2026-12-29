@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -376,6 +378,47 @@ class _Oir:
         if verb == "close":
             next(r for r in self.rows if r["id"] == argv[5])["state"] = "closed"
         return 0, "", ""
+
+
+class TestRedReachesTheMaster(_Env):
+    """缺陷群搬進主控積壓、簡報看板行：拿掉任一段接線都要紅（獨立 QA 突變 M6／M7／M10）。"""
+
+    def test_the_background_check_files_the_group_into_the_backlog(self):
+        import unattended_authz  # noqa: PLC0415
+
+        from lib.ciwait import localfacts  # noqa: PLC0415
+
+        (self.tmp / "root" / ".git").mkdir(parents=True)
+        self.patch(unattended_authz, "headless_autostart_refusal", lambda: "門關著")
+        self.patch(localfacts.repair, "schedule", lambda *_a: (1, "none"))
+        gh = FakeGitHub()
+        B.save(board([item(1, state=State.FIXING, owner="issue#1", issue=1, first_h=3)]), gh)
+        oir = _Oir(gh)
+        with mock.patch.dict(os.environ, {"AUTOSDD_AUTOPILOT_HOME": str(self.tmp)}):
+            got = localfacts.collect(self.tmp / "root", NOW, object(), oir)
+        self.assertEqual(got, [])
+        self.assertIn("open", [v[0] for v in oir.verbs])
+
+    def test_board_check_cli_hands_the_local_facts_to_the_cache(self):
+        import ci_wait  # noqa: PLC0415
+        from lib.ciwait import ghio, localfacts  # noqa: PLC0415
+
+        roots = []
+        self.patch(ghio, "default_runner", FakeGitHub())
+        self.patch(stopgate, "may_spawn", lambda: True)
+        self.patch(localfacts, "collect", lambda root, *_a: roots.append(root) or ["FACT"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci_wait.main(["--board-check"])
+        self.assertEqual(roots, [_REPO])
+        self.assertEqual(stopgate.read_json(L.CACHE_FILE).get("facts"), ["FACT"])
+
+    def test_the_session_brief_carries_the_board_line(self):
+        from lib import session_brief_oi  # noqa: PLC0415
+
+        self.assertEqual(session_brief_oi.ci_red_note("t", line=lambda: "X"), " X")
+        self.patch(L, "is_real_session", lambda _t: True)
+        self.patch(L, "brief_line", lambda: "Y")
+        self.assertEqual(session_brief_oi.ci_red_note("t"), " Y")
 
 
 class TestDispatch(_Env):
