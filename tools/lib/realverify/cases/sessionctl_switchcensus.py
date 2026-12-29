@@ -2,7 +2,8 @@
 CostModel E2E-SS-01／02、REQ-SS-20）。
 
 載具：真行程 `python tools/probe/waste_census.py --switch-metrics／--replay-switch／--calibrate-switch`，
-讀本機**真實**專案逐字稿（唯讀、零 token、不開沙盒、不碰任何 session）。
+讀本機**真實**專案逐字稿（唯讀、零 token、不開沙盒、不碰任何 session）；本機母體不足改用凍結合成母體
+（`census_corpus`）。
 母體會隨時間漂移（新逐字稿進來、舊的滾出視窗），所以斷言只判**不變式**——同一份母體快照重放兩次
 逐字相同、重放的 FRESH 決定與正式 `costmodel.fresh_is_cheaper` 逐筆一致、各指標互相對得上——而不是
 把設計文件當日的絕對數字寫死（那是歷史快照，漂移後必假紅）。當日數字對帳寫進證據檔，不寫進斷言。
@@ -15,9 +16,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ..driver import EnvMissing
 from ..sandbox import REPO, real_autosdd
 from . import CaseContext, case
+from .census_corpus import census_base
 
 _PROBE = REPO / "tools" / "probe" / "waste_census.py"
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -30,17 +31,16 @@ def _census(*args: str) -> tuple[int, str, str]:
     return r.returncode, r.stdout, r.stderr
 
 
-def _real_population(ctx: CaseContext, tmp: Path) -> tuple[Path, str]:
-    """真行程讀真逐字稿 → 母體快照；回 (快照路徑, 該次 stdout)。沒有真逐字稿＝環境缺件，不偽造。"""
+def _population(ctx: CaseContext, tmp: Path) -> tuple[Path, str, str]:
+    """真行程讀逐字稿 → 母體快照；回 (快照路徑, 該次 stdout, 母體來源)。"""
+    base, source = census_base(tmp)
     snap = tmp / "population.json"
-    rc, out, err = _census("--since-days", _DAYS, "--replay-switch", "--dump-population", str(snap))
-    if rc == 1 and "逐字稿目錄不存在" in err:
-        raise EnvMissing("本機沒有此專案的真實逐字稿目錄（~/.claude/projects/<slug>）")
+    rc, out, err = _census("--since-days", _DAYS, "--replay-switch", "--dump-population", str(snap),
+                           "--base", str(base))
     ctx.check(rc == 0 and snap.is_file(), f"waste_census rc={rc} {err[-300:]}")
     pop = json.loads(snap.read_text(encoding="utf-8"))
-    if not pop["main"]:
-        raise EnvMissing("近 14 天沒有主控逐字稿，無法重放")
-    return snap, out
+    ctx.check(bool(pop["main"]), f"{source}沒有主控逐字稿，無法重放")
+    return snap, out, source
 
 
 @case("RV-SC1", "sessionctl_switchcensus", refs=("E2E-SS-01", "REQ-SS-20"))
@@ -50,7 +50,7 @@ def rv_sc1(ctx: CaseContext) -> None:
     同一批真實事件逐筆一致；M-K3 件數＝S2 事件數、M-K4 件數＝S1 事件數（兩個入口量的是同一批事件）；
     快照不含對話內容（只有 usage／時間戳／起因／工具名）。"""  # noqa: E501
     with tempfile.TemporaryDirectory(prefix="realverify-switch-replay-") as tmp:
-        snap, out = _real_population(ctx, Path(tmp))
+        snap, out, source = _population(ctx, Path(tmp))
         for needle in ("P1 主控保溫", "P3 額度續跑選路（q=1）", "P4b 邊界軟線掃描", "S1 冷續棒", "S2 子代理分段等待"):  # noqa: E501
             ctx.check(needle in out, f"重放輸出缺「{needle}」：{out[-400:]}")
         flags = ["--population", str(snap), "--switch-metrics", "--replay-switch"]
@@ -79,7 +79,7 @@ def rv_sc1(ctx: CaseContext) -> None:
         ctx.check(rep["p1"]["rewrites"] == met["m_k1"]["count"], "P1 的可保溫重寫件數與 M-K1 不同")
         text = snap.read_text(encoding="utf-8")
         ctx.check(not any(f'"{k}"' in text for k in ("message", "content", "first_prompt", "text")), "快照含對話欄位（應只有 usage／時間戳）")  # noqa: E501
-        ctx.evidence(f"RV-SC1 真母體 主控 {len(pop['main'])}／子代理 {len(pop['sub'])}；P1 保溫省 {rep['p1']['saved']:,.0f}（{rep['p1']['pings']} 次）；"  # noqa: E501
+        ctx.evidence(f"RV-SC1 {source} 主控 {len(pop['main'])}／子代理 {len(pop['sub'])}；P1 保溫省 {rep['p1']['saved']:,.0f}（{rep['p1']['pings']} 次）；"  # noqa: E501
                      f"P3 q=1 FRESH {rep['p3'][-1]['fresh']}/{rep['p3'][-1]['events']}；S2 {rep['subs']['s2_events']} 件 "  # noqa: E501
                      f"{rep['subs']['s2_base']:,.0f}→{rep['subs']['s2_cost']:,.0f}；M-K2＝{met['m_k2']['count']}")  # noqa: E501
 
@@ -92,9 +92,9 @@ def rv_sc2(ctx: CaseContext) -> None:
     p25～p75 內寫進證據（漂移訊號，不當失敗）。"""  # noqa: E501
     with tempfile.TemporaryDirectory(prefix="realverify-switch-calibrate-") as tmp:
         out_json = Path(tmp) / "cal.jsonl"
-        rc, out, err = _census("--since-days", _DAYS, "--calibrate-switch", "--out", str(out_json))
-        if rc == 1 and "逐字稿目錄不存在" in err:
-            raise EnvMissing("本機沒有此專案的真實逐字稿目錄")
+        base, source = census_base(Path(tmp))
+        rc, out, err = _census("--since-days", _DAYS, "--calibrate-switch", "--out", str(out_json),
+                               "--base", str(base))
         ctx.check(rc == 0, f"--calibrate-switch rc={rc} {err[-300:]}")
         cal = json.loads(out_json.read_text(encoding="utf-8").splitlines()[0])["calibrate"]
         f, b, rcost = cal["f"], cal["b"], cal["resume_cost"]
@@ -107,6 +107,6 @@ def rv_sc2(ctx: CaseContext) -> None:
         for needle in ("F 接手成本", "B 接手後穩定上下文", "P_fix", "SESSION_RESUME 首回合實付"):
             ctx.check(needle in out, f"校準輸出缺「{needle}」")
         in_band = f["p25"] <= 480_000 <= f["p75"]
-        ctx.evidence(f"RV-SC2 F n={f['n']} p25={f['p25']:,.0f} 中位={f['median']:,.0f} p75={f['p75']:,.0f}；"  # noqa: E501
+        ctx.evidence(f"RV-SC2 {source} F n={f['n']} p25={f['p25']:,.0f} 中位={f['median']:,.0f} p75={f['p75']:,.0f}；"  # noqa: E501
                      f"出廠 480,000 {'在' if in_band else '不在'}實測 p25～p75 內；B 中位={b['median']:,.0f}；"  # noqa: E501
                      f"resume_cost n={rcost['n']}（冷窗 {rcost['cold_n']} 筆、寫入占比≥80% {rcost['write_share_ge_80pct_cold']} 筆）")  # noqa: E501

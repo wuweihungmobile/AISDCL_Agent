@@ -15,9 +15,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ..driver import EnvMissing
 from ..sandbox import REPO
 from . import CaseContext, case
+from .census_corpus import census_base
 from .prd_px_lib import ev
 
 TESTS = REPO / "tools" / "tests"
@@ -87,17 +87,16 @@ def rv_qw18(ctx: CaseContext) -> None:
 def rv_qw20(ctx: CaseContext) -> None:
     """E2E-QW-20：真本機資料跑 `waste_census --calibrate-quotawall` 兩次：rc 0、印區間數與建議或「未校準」、
     兩次輸出逐位元組相同、`git status` 顯示 `env.shared` 未被工具改動（上線閘結果只入證據，未校準仍 PASS）。"""
-    argv = [sys.executable, "tools/probe/waste_census.py", "--calibrate-quotawall"]
-
     def dirty() -> str:
         return _run(["git", "status", "--porcelain", "--", "env.shared"], cwd=REPO).stdout
 
-    d0 = dirty()
-    a = _run(argv, cwd=REPO)
-    b = _run(argv, cwd=REPO)
-    ctx.evidence(f"run1 rc={a.returncode} bytes={len(a.stdout.encode('utf-8'))}；run2 rc={b.returncode}")
-    if a.returncode == 1 and "逐字稿目錄不存在" in a.stderr:
-        raise EnvMissing("本機沒有此專案的真實逐字稿目錄（~/.claude/projects/<slug>）；真資料只在主樹有")
+    with tempfile.TemporaryDirectory(prefix="realverify-qw20-census-") as tmp:
+        base, source = census_base(Path(tmp))
+        argv = [sys.executable, "tools/probe/waste_census.py", "--calibrate-quotawall", "--base", str(base)]
+        d0 = dirty()
+        a = _run(argv, cwd=REPO)
+        b = _run(argv, cwd=REPO)
+    ctx.evidence(f"母體＝{source}；run1 rc={a.returncode} bytes={len(a.stdout.encode('utf-8'))}；run2 rc={b.returncode}")
     ctx.check(a.returncode == 0 and b.returncode == 0, f"rc 期望 0／0、實得 {a.returncode}／{b.returncode}：{(a.stderr or b.stderr)[-300:]!r}")
     ctx.check(a.stdout.encode("utf-8") == b.stdout.encode("utf-8"), "兩次輸出不是逐位元組相同")
     keys = [ln.strip() for ln in a.stdout.splitlines() if ln.strip().startswith("AUTOSDD_QUOTAWALL_")]
