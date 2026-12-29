@@ -116,6 +116,14 @@ def _chain(sid: str, marker: dict, pkg: Path, env, S: dict, clock, flag_from_tic
     verdict = park_yield.decide(sid, marker, env, S, clock, find)
     if verdict["act"] != "go":
         return f"yield:{verdict['reason']}"  # 不寫接手旗：主載具還活著，之後由它或下次巡邏處理
+    from . import no_main_window  # noqa: PLC0415 — lazy
+
+    if (deny := no_main_window.park_refusal(sid, S=S)) is not None:  # NMA P4：原主視窗活著才開
+        status, why = deny
+        _write(marker, status, "takeover_refused", prior, takeover=f"refused:{why}")
+        no_main_window.notify_park_refused(sid, pkg, marker, status, why, env=env,
+                                           notify=S.get("notify"), repo=_REPO)
+        return f"skipped:{why}"
     claude = marker.get("claude")
     route, _why, _held = park_cli._fire_route(transcript, env, now)
     out = park_chain.run(sid, pkg, route, claude=claude, env=env, S=S, clock=clock,

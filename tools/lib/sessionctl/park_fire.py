@@ -82,6 +82,15 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
                     f"`python tools/sessionctl.py handoff --spawn {pkg}`。\n"))
             return rc
         silent, woke_at = True, since - 15  # 觸發續跑的那則打字早於 `.resumed` 一瞬，要看得到
+    from . import no_main_window  # noqa: PLC0415 — lazy
+
+    if (deny := no_main_window.park_refusal(sid, S=S)) is not None:  # NMA P4：原主視窗活著才開
+        status, why = deny
+        switch.trace("handoff_spawn_skipped", sid=sid, job=label, reason=why)
+        no_main_window.notify_park_refused(sid, pkg, marker, status, why, env=env,
+                                           notify=S.get("notify"),
+                                           repo=park_cli._REPO)  # noqa: SLF001
+        return finish(0, status, why)
     driver = transcript_activity.live_driver(transcript, now, after=woke_at)
     if driver is not None:
         return skip("live_driver", driver_kind=driver["kind"], driver_at=driver["timestamp"])

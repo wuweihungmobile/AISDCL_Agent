@@ -404,6 +404,10 @@ def single_owner_conflict(session_id: str, my_task: str, plan: Path) -> bool:
     ⇒ fail-open 回 `False`（寧可多一支也不要沒有哨兵，同 `_arm_sentinel` 既有紀律）。
     """
     planner = _planner()
+    if why := _no_rearm_reason(str(session_id or "")):  # NMA R2／R6：人關／stop 後不掛排程
+        planner.append_log(planner.endurance_log_path(plan), "register_refused_closed_by_human",
+                           why=why, mine=my_task, session_id=str(session_id or ""))
+        return True
     jobs = planner.schedule_backend.select().list_jobs("AutoSDD_")
     if jobs is None:
         return False
@@ -575,6 +579,14 @@ def _remove_unless_self(planner, state: dict) -> int | None:
     return planner._schtasks_remove(task)
 
 
+def _no_rearm_reason(sid: str) -> str | None:
+    """不得掛排程／接力的原因；None＝照常。「人關的」（含 `sessionctl stop`）判準只有
+    `lost_window.human_closed` 一個家。"""
+    from sessionctl import lost_window  # noqa: PLC0415
+
+    return lost_window.human_closed(sid)
+
+
 def _rearm_after_stop(planner, args, state: dict, plan: Path, log: Path) -> int:
     """G4 判準1（fire 後重掛）：四個停止次態一律重掛哨兵，含失敗路徑（rc=None／
     resume_failed／REFUSE 依 §3(c) 失敗態歸屬同樣走到這裡）。
@@ -583,6 +595,9 @@ def _rearm_after_stop(planner, args, state: dict, plan: Path, log: Path) -> int:
     第二個呼叫點）；重掛失敗 ⇒ 清 arm latch＋loud，讓下一次 SessionStart 的武裝評估
     重新來過，不留一個「宣稱已重掛」的假閂鎖。
     """
+    if why := _no_rearm_reason(str(state.get("session_id") or "")):
+        planner.append_log(log, "rearm_skipped", why=why)
+        return 0
     raw = str(state.get("transcript") or "")
     seen = Path(raw) if raw else planner.resolve_transcript(state.get("session_id") or "")
     args.task_name = planner.DEFAULT_TASK_NAME
@@ -660,6 +675,12 @@ def settle_window(args, state: dict, plan: Path, log: Path, resume_rc: int | Non
         next_st = outcome.pop("next_state")
         state.update(outcome)
         _record_outcome(state, next_st, band, now)  # sessionctl D7b：任何結局都落帳（含非 loud）
+        if why := _no_rearm_reason(str(state.get("session_id") or "")):
+            planner._schtasks_remove(str(state.get("task_name") or ""))
+            state.update(state="disarmed", closed_reason=why, **planner._cleared_credentials())
+            planner.write_relay(plan, state)
+            planner.append_log(log, "relay_stopped_no_rearm", why=why)
+            return resume_rc if resume_rc is not None else 1
         if next_st == STATE_RELAY_NEXT:
             # DEF-200-564：收窗時刻隨狀態塊落盤，下一窗 D5 閘以它為錨（前一棒自己的記錄不算別人）。
             state.update(planner._cleared_credentials(), relay_prev_end=now.isoformat())

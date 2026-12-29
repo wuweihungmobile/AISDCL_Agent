@@ -390,6 +390,11 @@ def _heal_armed_drift(state: dict, now: datetime, idle_threshold: float, tick: s
         return {}
     if not sentinel_lifecycle.armed_but_missing(task, _exact_listing(task)):
         return {}  # 量不到／確實還在 ⇒ 沒有漂移可自癒（量不到不得誤判成漂移）
+    from sessionctl import lost_window  # noqa: PLC0415
+
+    if why := lost_window.human_closed(str(state.get("session_id") or "")):
+        _append_trace(log, "sentinel_armed_drift_skipped_closed", task=task, why=why)
+        return {}  # NMA R2：人關的／`stop` 過 ⇒ 第二條掛排程接縫同樣不重掛
     if os.environ.get(guard.SENTINEL_OFF_ENV):
         # §4-2（DEF-200-239 mac 孿生）：真漂移，但哨兵被關掉（setUpModule 的釘／使用者逃生
         # 口）⇒ 本第二接縫（直呼 select().arm，不經 register_endurance）不重掛，落一筆與自癒

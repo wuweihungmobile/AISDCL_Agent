@@ -7,7 +7,7 @@
 單位與 `tools/lib/wastecensus/reader.py` 同一組加權：cache_read 依模型（`read_weight`，
 Opus／Sonnet 5.5＝0.05）／cache_write(1h) 2.0／cache_write(5m) 1.25。一個上下文 c token 的
 session，快取過期後同 session 續跑必整份重寫
-＝ `W_CC1·c`（主控 1 小時層）；開新 session 的接手成本＝ `F·(1+q)`（F＝實測接手成本，
+＝ `W_CC1·c`（主控 1 小時層）＋之後 N 次呼叫多讀的 `N·r·(c−c0)`（R7，ADR §2.27）；開新 session 的接手成本＝ `F·(1+q)`（F＝實測接手成本，
 q＝失去上下文的品質損失係數，q=1 治理決定，設計 §3.2）。
 """
 from __future__ import annotations
@@ -32,6 +32,8 @@ from lib.claude_price_weights import (  # noqa: F401 — 轉出供 sessionctl �
 
 FRESH_COST_KEY = "AUTOSDD_SWITCH_FRESH_COST_UNITS"
 VALUE_Q_KEY = "AUTOSDD_SWITCH_CONTEXT_VALUE_Q"
+FOLLOWUP_CALLS_KEY = "AUTOSDD_SWITCH_FOLLOWUP_CALLS"
+FRESH_CTX_KEY = "AUTOSDD_SWITCH_FRESH_CTX_TOKENS"
 
 #: 觀測到的「流程內 autocompact」最小上下文（設計 §1.4-1：881,938）。硬線必須嚴格小於它，
 #: 否則 autocompact 會搶在主動交棒之前把上下文砍到 1～2 萬（比交接包更失真，設計 X-2）。
@@ -79,23 +81,41 @@ def fresh_total(env=None) -> float:
     return fresh_cost(env) * (1.0 + value_q(env))
 
 
-def fresh_ctx_threshold(env=None) -> float:
-    """F4 的臨界上下文 `F(1+q)/W_CC1`（出廠 480,000 token）：c 超過它，冷快取下續跑的重寫
-    成本就高過換新。"""
-    return fresh_total(env) / W_CC1
+def followup_calls(env=None) -> float:
+    """`N`：冷喚醒後預期還會呼叫幾次（出廠 46＝實測中位；0＝不計後續讀取）。"""
+    return _param(FOLLOWUP_CALLS_KEY, env, minimum=0.0)
 
 
-def fresh_is_cheaper(c: int | float | None, *, cold: bool, env=None) -> bool:
-    """(F4) 快取**已冷**時，換新 session 是否比同 session 續跑便宜：`W_CC1·c > F(1+q)`。
+def fresh_ctx_tokens(env=None) -> float:
+    """`c0`：新 session 一開始的上下文（出廠 107,095＝實測中位）。"""
+    return _param(FRESH_CTX_KEY, env, minimum=1.0)
 
-    · 快取仍熱 ⇒ 一律 False（讀價 `0.1c` 必小於 F；不是這條要判的情境）；
+
+def _read_rate(model, ctx=None) -> float:
+    """後續呼叫的讀價係數 r；模型量不到＝0.05（Opus／Sonnet 5.5+ 實價，偏向保留上下文）。"""
+    return read_weight(model, ctx) if model else 0.05
+
+
+def fresh_ctx_threshold(env=None, *, followup: float | None = None, model=None) -> float:
+    """F4 的臨界上下文：解 `(W + N·r)·c == F(1+q) + N·r·c0`（r=0.05 時約 28 萬；`followup=0`
+    退回舊式 `F(1+q)/W`＝48 萬）。"""
+    extra = (followup_calls(env) if followup is None else followup) * _read_rate(model)
+    return (fresh_total(env) + extra * fresh_ctx_tokens(env)) / (W_CC1 + extra)
+
+
+def fresh_is_cheaper(c: int | float | None, *, cold: bool, env=None,
+                     followup: float | None = None, model=None) -> bool:
+    """(F4) 快取**已冷**時，換新 session 是否比同 session 續跑便宜：
+    `(W + N·r)·c > F(1+q) + N·r·c0`（NMA R7：續跑不只付一次重寫，之後每次呼叫都要多讀舊內容）。
+    `followup=0`＝不計後續讀取（真人打字觸發的轉送用：人在場，不必替他省到換掉上下文）。
+
+    · 快取仍熱 ⇒ 一律 False（掌舵者要求專注不讓快取過期，不得依上下文大小就換）；
     · c 量不到（None／非正）⇒ False（FRESH 的代價是丟上下文，量不到不該單方面造成資訊損失）；
-    · 邊界：c＝臨界值時相等 ⇒ False（嚴格大於才換新，與設計 §3.3 不等號一致）。
+    · 邊界：c＝臨界值時相等 ⇒ False（嚴格大於才換新）。
     """
     if not cold or c is None or c <= 0:
         return False
-    return W_CC1 * c > fresh_total(env)
-
+    return c > fresh_ctx_threshold(env, followup=followup, model=model)
 
 # ───────────────────────────────────────── 子代理重建代價（ADR §2.24 D2b／D5；rent、續棒閘共用）
 SUB_STEADY_KEY = "AUTOSDD_WATCH_AGENT_STEADY_CTX_TOKENS"
@@ -167,7 +187,7 @@ def boundary_due(premium: float | None, ctx: int | float | None, env=None) -> bo
     return premium >= boundary_total(env) and ctx - steady >= steady / BOUNDARY_FLOOR_DIV
 
 
-def f4_reason(c: int | float, env=None) -> str:
+def f4_reason(c: int | float, env=None, *, model=None) -> str:
     """命中時給人看的理由字串（`fresh_reasons` 逐條列出用）。"""
-    return (f"F4 快取已冷且續跑重寫 {W_CC1 * c:,.0f} 單位 > 換新 {fresh_total(env):,.0f} 單位"
-            f"（上下文 {c:,} > 臨界 {fresh_ctx_threshold(env):,.0f} tokens）")
+    return (f"F4 快取已冷且續跑重寫加後續讀取比換新貴（換新固定 {fresh_total(env):,.0f} 單位）"
+            f"（上下文 {c:,} > 臨界 {fresh_ctx_threshold(env, model=model):,.0f} tokens）")

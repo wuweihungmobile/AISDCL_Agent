@@ -21,7 +21,8 @@ import claude_session_registry
 import endurance_env
 
 FILETIME_EPOCH = 116444736000000000
-END_HUMAN = ("prompt_input_exit", "logout", "clear", "resume")  # 這些一定是人（或指令）關的
+END_HUMAN = ("prompt_input_exit", "logout", "clear", "resume",  # 這些一定是人（或指令）關的
+             "stopped_by_command")  # `sessionctl stop` 砍行程前寫（砍掉的行程不會跑 SessionEnd）
 _START_SKEW_SECONDS = 60.0  # SessionStart 紀錄可以早於行程建立時刻多少（時鐘粒度）
 
 

@@ -156,7 +156,7 @@ def _forward_verdict(pkg: Path, payload: dict, env, now: datetime, *, spawn, ali
     # 留在原視窗（量不到＝不轉送）。C 到期者不受此限（已多付夠了，ski-rental）。
     held = roster._scan(tpath, False).get("ctx_tokens")
     lead = "快取已冷" if cold else "邊界成本已到"
-    if not due and not costmodel.fresh_is_cheaper(held, cold=True, env=env):
+    if not due and not costmodel.fresh_is_cheaper(held, cold=True, env=env, followup=0):
         why = ("上下文量不到" if held is None else
                f"上下文 {held:,} tokens 續跑重寫（{costmodel.W_CC1 * held:,.0f} 單位）比換新"
                f"（{costmodel.fresh_total(env):,.0f} 單位）便宜")

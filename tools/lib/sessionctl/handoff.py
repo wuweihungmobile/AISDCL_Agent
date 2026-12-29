@@ -412,6 +412,10 @@ def spawn(path, *, runner=None, platform_name: str | None = None, env=None,
     if side_effect_gate.check("handoff.spawn", repo=repo, pkg=path, sid=_sid_of(path), claude=claude,  # noqa: E501
                      projects_dir=projects_dir):
         return sandbox_scope.RC_SIDEEFFECT_REFUSED
+    from . import lost_window  # noqa: PLC0415 — lazy
+
+    if (origin or flag_from_tick) and (why := lost_window.human_closed(_sid_of(path))):
+        return _manual(path, why)  # NMA R2：人關的主視窗，自動路徑不得再開它的接班者
     runner = runner or build.default_runner
     mode = switch.switch_mode(env)
     if mode != "auto":

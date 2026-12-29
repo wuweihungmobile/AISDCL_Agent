@@ -113,9 +113,8 @@ from lib.sessionctl import (  # noqa: E402,F401  # 選路/模型/park/QW/判決�
     switch,
 )
 from lib.sessionctl import park as sessionctl_park  # noqa: E402  # park 標記讓路（ADR §2.17 D7）
-from lib.sessionctl import (  # noqa: E402  # QW §7.6 哨兵接手 park 失敗
-    park_takeover as sessionctl_takeover,
-)
+from lib.sessionctl import no_main_window  # noqa: E402  # NMA R2／R3／R6
+from lib.sessionctl import park_takeover as sessionctl_takeover  # noqa: E402  # QW §7.6
 from probe.audit_session import project_transcript_dir  # noqa: E402
 
 #: 任務書預設落點＝系統暫存。刻意不落在 repo 內：`tools/tests/test_platform_neutral_paths.py`
@@ -1159,7 +1158,7 @@ def choose_resume_route(claude: str, session_id: str, transcript: Path | None,
 def _run_resume(args, state: dict, log: Path) -> int | None:
     """額度回來且已授權時，真的把工作續跑起來（帶無人看管訊號）。"""
     sid = str(state.get("session_id") or ""); spawn_at = datetime.now().timestamp(); state["handback_verdict"], state["files_changed"], state["other_driver"] = "missing", 0, False  # noqa: E501,E702 — G2 後檢的 mtime 錨；v2.1.13 G3：本窗乾淨初值；DEF-200-565：`other_driver` 同為本窗事實（狀態塊跨窗持久，不得沿用上一窗的真值）
-    if (why := unattended_authz.headless_autostart_refusal()) is not None: append_log(log, "resume_refused_no_main_agent", why=why); state["route_strategy"] = STRATEGY_REFUSE; return 1  # noqa: E501,E701,E702 — 掌舵者 2026-12-29：沒有主 Agent 在不起無人視窗
+    if (why := no_main_window.resume_refusal(sid)) is not None: append_log(log, "resume_refused_no_main_agent", why=why); state["route_strategy"] = STRATEGY_REFUSE; return 1  # noqa: E501,E701,E702 — 掌舵者 2026-12-29：沒有主 Agent 在不起無人視窗
     transcript = (Path(str(state["transcript"])) if state.get("transcript")
                   else resolve_transcript(sid) if sid else None)
     route = choose_resume_route(args.probe_command, sid, transcript,
@@ -1289,6 +1288,7 @@ def _resume_tick(args) -> int:
         _alert_on_rearm_failure(state, plan, rc, "等待 reset 重掛失敗"); return rc  # noqa: E702
 
     if (refused := sched_isolation.tick_gate(_REPO_ROOT, "_resume_tick:probe", args.task_name, switch.trace, transcript=state.get("transcript") or None, exe=args.probe_command)) is not None: _schtasks_remove(args.task_name); return refused  # noqa: E501,E701,E702 — DES S2：探測／續跑（起 `claude`）前再判一次，帶逐字稿與執行檔（真 claude 不得被沙盒目標呼叫）
+    if (held := no_main_window.hold_probe_without_main(sys.modules[__name__], args, state, plan, log)) is not None: return held  # noqa: E501,E701 — NMA R3：門關著不探測
     verdict = probe_quota(args.probe_command)
     # DEF-200-266 L4：`text`／`source` 必記（此前只記 rc/kind/open ⇒ 假陰性那次「哪個子字串命中」
     # 量不到）；rc=0 ∧ unknown ⇒ `probe_unclassified` loud alert 附輸出（仍掛回巡邏，不猜）。
@@ -1299,8 +1299,7 @@ def _resume_tick(args) -> int:
 
     if decision["action"] == "stop":
         state["state"] = decision["state"]
-        state.update(_cleared_credentials())
-        _write_relay_best_effort(plan, state)
+        state.update(_cleared_credentials()); _write_relay_best_effort(plan, state)  # noqa: E702
         # 終態要把排程收掉。`-Once` 觸發器不會再響，但留著一支死工作會讓下一個人
         # 用 `Get-ScheduledTask` 查現況時看到一支「還在」的續航工作——而它其實已經
         # 放棄了。本 repo 對「查詢載具給出過期事實」有判例，這裡不留那個坑。

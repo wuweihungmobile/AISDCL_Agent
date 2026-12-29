@@ -171,7 +171,16 @@ def planner_tick(entry: str, args, planner) -> int:
     def rearm(state, at, _info):
         return planner._register_and_record(plan, state, at, tick)[0]  # noqa: SLF001
 
-    return run(entry, lambda: body(args), on_crash=rearm, state_ref=PlanRef(plan, planner),
+    def guarded():
+        # NMA R2／R6（OI-20261229-003）：人關的就是關了——排在 parkearly、park_takeover、
+        # lost_window 之前（它們都能開窗），兩種 tick 都經過這裡。
+        from . import no_main_window  # noqa: PLC0415
+
+        log = planner.endurance_log_path(plan)
+        gone = no_main_window.retire_if_human_closed(planner, args, plan, log)
+        return body(args) if gone is None else gone
+
+    return run(entry, guarded, on_crash=rearm, state_ref=PlanRef(plan, planner),
                interval_s=planner.SENTINEL_INTERVAL_SECONDS)
 
 

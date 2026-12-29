@@ -320,6 +320,11 @@ def spawn_resume(sid: str, pkg, *, runner=None, platform_name: str | None = None
     if side_effect_gate.check("park_cli.spawn_resume", repo=repo or _REPO, pkg=pkg, sid=sid, claude=claude,  # noqa: E501
                      projects_dir=projects_dir):  # L1：早於 runner；與無人旗標互不相依
         return sandbox_scope.RC_SIDEEFFECT_REFUSED
+    from . import lost_window  # noqa: PLC0415 — lazy
+
+    if why := lost_window.human_closed(sid):  # NMA R2：人關的不自動續開
+        _err(f"❌ 不自動續跑：{why}。手動做法：在 repo 根執行 `claude -r {sid}`。")
+        return 1
     if switch.switch_mode(env) != "auto" or (platform_name or sys.platform) != "win32":
         _err("❌ 不自動續跑：只有 Windows 且 AUTOSDD_SESSION_SWITCH_MODE=auto 才開窗。"
              f"手動做法：在 repo 根執行 `claude -r {sid}`。")

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -25,6 +26,9 @@ HUMAN_AWAY_SECONDS = 120.0  # 收尾當下超過這麼久沒人動鍵盤滑鼠 �
 RESUMABLE = ("CONTINUE", "NODISPATCH")
 MAX_FAILURES = 3  # 同一次死亡開窗失敗幾次後告警停手
 MAX_RESUMES_PER_DAY = 3  # 接回來又立刻死掉的迴圈上限
+RECENT_DEATH_SECONDS = 2700.0  # 三個巡邏間隔內看到它還活著，才算「剛當掉」
+#: 「只通知、不開窗」的理由（有事沒做完但主視窗早就不在或重開過機）。
+NOTIFY_ONLY_SKIPS = ("death_time_unknown", "boot_unknown", "rebooted", "stale_death")
 RESUME_OFF_ENV = "AUTOSDD_RESUME_OFF"
 EV_SKIPPED, EV_RESUMED = "lost_window_skipped", "lost_window_resumed"
 EV_FAILED, EV_GAVE_UP = "lost_window_failed", "lost_window_gave_up"
@@ -46,23 +50,68 @@ class Facts:
     quiet: Callable[[], float | None]  # 對話靜止秒數
     ruling: Callable[[], str]  # 額度判決動作
     unmeasurable: bool = False  # 這台機器／這個行程量不到判活
+    now: float | None = None  # 判定時刻（epoch）；缺席＝現在
 
 
-def end_verdict(marker: dict, start: float, boot: float | None) -> str:
-    """人關的回原因代號；意外回空字串。`start`＝死掉那一代的行程建立時刻（epoch）。"""
+def end_verdict(marker: dict, start: float) -> str:
+    """人關的回原因代號；意外回空字串。`start`＝死掉那一代的行程建立時刻（epoch）。
+
+    有本代的結束紀錄時：人關原因 ⇒ 人關；收尾時超過 `HUMAN_AWAY_SECONDS` 沒人動鍵鼠 ⇒ 意外；
+    其他（含量不到閒置秒數）⇒ 人關（分不出來往「不自動開窗」倒；NMA 2026-12-29）。「重開機過＝意外」
+    已刪：人自己關機時剛動過滑鼠，卻會被判成意外。"""
     ended = marker.get("at")
     if isinstance(ended, (int, float)) and ended >= start:
         reason = str(marker.get("reason"))
-        if reason in facts.END_HUMAN:
-            return f"closed_by_human:{reason}"
         away = marker.get("idle_s")
-        if isinstance(away, (int, float)) and away >= HUMAN_AWAY_SECONDS:
+        if reason not in facts.END_HUMAN and isinstance(away, (int, float)) \
+                and away >= HUMAN_AWAY_SECONDS:
             return ""  # 沒人在電腦前（終端機掛掉、半夜自動重開機）
-        return "" if boot is not None and boot > ended else f"closed_by_human:{reason}"
+        return f"closed_by_human:{reason}"
     begun = marker.get("started_at")
     if not (isinstance(begun, (int, float)) and begun >= start - facts._START_SKEW_SECONDS):  # noqa: SLF001
         return "end_hook_unproven"  # 這一代沒有 hook 接線的證據 ⇒ 分不出人關的還是被砍的
     return ""
+
+def human_closed(sid: str, *, S: dict | None = None) -> str | None:
+    """本 sid 的主視窗是不是**人關掉的**（NMA R2 唯一判準家，OI-20261229-003）：命中回
+    `closed_by_human:<原因>`，其餘回 None。tick 入口、掛排程、park 到點、開窗都問這一支，不得另抄。
+
+    · 還有活視窗（重開了）⇒ None；沒看過它活著時以 hook 起始紀錄當下界；
+    · 沒有 SessionEnd 紀錄（被砍、當掉）⇒ None（那是意外，走接回路）；
+    · 任何讀取例外 ⇒ None（量不到不宣稱人關的；無人啟動門與「要有主視窗才開窗」兜住）。"""
+    S = S or {}
+    try:
+        from claude_session_registry import registry_rows  # noqa: PLC0415
+
+        from . import procstop  # noqa: PLC0415
+
+        marker = facts.read_marker(sid)
+        if not isinstance(marker.get("at"), (int, float)):
+            return None
+        folder = S.get("sessions_dir")
+        created_of = S.get("created_of") or procstop.created_filetime
+        if procstop.live_windows_of(sid, folder=folder, created_of=created_of):
+            return None
+        seen = facts.last_incarnation(sid, facts.read_state(sid), registry_rows(folder))
+        start = facts.start_epoch(seen["procStart"]) if seen else marker.get("started_at")
+        why = end_verdict(marker, start if isinstance(start, (int, float)) else 0.0)
+        return why if why.startswith("closed_by_human") else None
+    except Exception:  # noqa: BLE001 — 判準壞掉不得讓巡邏死掉
+        return None
+
+
+def _not_fresh_death(f: Facts) -> str:
+    """只接回「剛當掉」的主視窗（NMA P6）：最後一次看到它活著在 45 分鐘內、之後沒重開機。
+    任一量不到 ⇒ 也不接（只通知）。"""
+    seen = (f.incarnation or {}).get("seen_at")
+    if not isinstance(seen, (int, float)):
+        return "death_time_unknown"
+    if f.boot is None:
+        return "boot_unknown"
+    if f.boot > seen:
+        return "rebooted"
+    now = time.time() if f.now is None else f.now
+    return "stale_death" if now - seen > RECENT_DEATH_SECONDS else ""
 
 
 def decide(f: Facts) -> tuple[str, str, list]:
@@ -79,13 +128,15 @@ def decide(f: Facts) -> tuple[str, str, list]:
     start = facts.start_epoch(f.incarnation.get("procStart"))
     if start is None:
         return "skip", "never_seen", []
-    if why := end_verdict(f.marker, start, f.boot):
+    if why := end_verdict(f.marker, start):
         return "skip", why, []
     if why := f.handled():
         return "skip", why, []
     pending = f.pending()
     if not pending:
         return "skip", "nothing_pending", []
+    if why := _not_fresh_death(f):
+        return "skip", why, pending
     if f.others():
         return "skip", "other_window", pending
     quiet = f.quiet()
@@ -180,13 +231,34 @@ def gather(sid: str, transcript: Path | None, env, now: datetime, S: dict) -> Fa
         registry_ok=facts.registry_readable(folder), live=live, incarnation=incarnation,
         marker=facts.read_marker(sid), boot=(S.get("boot") or facts.boot_time)(),
         handled=handled, pending=lambda: _pending(sid, transcript, env, now, S),
-        others=others, quiet=quiet, ruling=ruling,
+        others=others, quiet=quiet, ruling=ruling, now=stamp,
         unmeasurable=facts.unmeasurable(sid, rows, S.get("platform") or sys.platform, created_of,
                                         pid_alive))
 
 
 def _key(incarnation: dict) -> str:
     return f"{incarnation.get('pid')}:{incarnation.get('procStart')}"
+
+
+#: 這些「這次不接」之後還可能成功，哨兵不能因此退場（仍受 45 分鐘「剛當掉」上限約束）。
+RETRY_SKIPS = ("not_quiet", "quota", "other_window")
+
+
+def still_recoverable(sid: str, transcript: Path, env, now: datetime,
+                      S: dict | None = None) -> bool:
+    """主視窗不在、但意外接回（或 park）之後還可能把它開回來 ⇒ True。判定沿用 `decide`。
+    量不到（例外）⇒ True：寧可多巡一次（零 token），不提早退場。"""
+    try:
+        f = gather(sid, transcript, env, now, dict(S or {}))
+        act, reason, _pending_list = decide(f)
+        if act == "skip":
+            return reason in RETRY_SKIPS
+        if act != "resume":
+            return True
+        death = facts.read_state(sid)["deaths"].get(_key(f.incarnation), {})
+        return not (death.get("done") or death.get("fails", 0) >= MAX_FAILURES)
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _trace(log, event: str, sid: str, **fields) -> None:
@@ -246,6 +318,19 @@ def _fill_main_layer(pkg: Path, prompt: str) -> None:
     pkg.write_text(f"{head}{handoff.MAIN_MARK}\n\n{body}\n", encoding="utf-8", newline="\n")
 
 
+def _prefer_fresh(transcript: Path, env, now: datetime) -> bool:
+    """冷快取且 R7 公式說開新較省 ⇒ True（不續跑原視窗）。量不到 ⇒ False（保留上下文）。"""
+    from . import cachestate, costmodel, roster  # noqa: PLC0415
+
+    try:
+        scan = roster._scan(Path(transcript), False)  # noqa: SLF001
+        cold = bool(cachestate.cache_state(transcript, now).get("cold"))
+        return costmodel.fresh_is_cheaper(scan.get("ctx_tokens"), cold=cold, env=env,
+                                          model=scan.get("model"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _open_window(sid: str, transcript: Path, pkg: Path, prompt: str, env, S: dict,
                  claude, flag_from_tick: bool) -> tuple[str, int]:
     """RESUME 開窗；確定沒起來才 FRESH。回 `(走的路, rc)`；行程起來了、只是沒等到逐字稿長大（大的
@@ -267,10 +352,12 @@ def _open_window(sid: str, transcript: Path, pkg: Path, prompt: str, env, S: dic
 
     kw = {"env": env, "claude": claude, "flag_from_tick": flag_from_tick, "runner": runner,
           "platform_name": S.get("platform")}
-    route, rc = settle("resume", (S.get("resume") or park_cli.spawn_resume)(
-        sid, pkg, prompt=prompt, **kw))
-    if rc == 0:
-        return route, 0
+    route, rc = "resume", 0
+    if not _prefer_fresh(transcript, env, datetime.now().astimezone()):
+        route, rc = settle("resume", (S.get("resume") or park_cli.spawn_resume)(
+            sid, pkg, prompt=prompt, **kw))
+        if rc == 0:
+            return route, 0
     try:
         _fill_main_layer(pkg, prompt)
     except OSError:
@@ -283,6 +370,8 @@ def _act_skip(sid: str, log, state: dict, f: Facts, reason: str, pending: list, 
     from . import oldwin  # noqa: PLC0415
 
     _trace(log, EV_SKIPPED, sid, reason=reason, pending=pending)
+    if reason in NOTIFY_ONLY_SKIPS and f.incarnation is not None:
+        _notify_once(sid, state, f, pending, env, S)
     if reason != "other_window" or f.incarnation is None:
         return
     death = state["deaths"].setdefault(_key(f.incarnation), {})
@@ -292,6 +381,22 @@ def _act_skip(sid: str, log, state: dict, f: Facts, reason: str, pending: list, 
         oldwin.notice(other["sid"], f"同專案的主控 session {sid[:8]} 行程已意外消失，它還有未完成的"
                       f"工作（{'、'.join(pending)}）。因為本視窗開著，哨兵沒有自動接回；要接手請先"
                       "核對它的工作樹與代理成果。")
+    death["told"] = True
+    facts.write_state(state)
+
+
+def _notify_once(sid: str, state: dict, f: Facts, pending: list, env, S: dict) -> None:
+    """只通知不開窗（每一代死亡一次）：寫機械層交接＋佇列通知。"""
+    from . import handoff  # noqa: PLC0415
+
+    death = state["deaths"].setdefault(_key(f.incarnation), {})
+    transcript = _transcript_of(sid, env, S)
+    if death.get("told") or transcript is None:
+        return
+    pkg = (S.get("ensure") or handoff.ensure_mechanical)(sid, transcript, env=env,
+                                                        repo=S.get("repo") or _REPO)
+    _announce(sid, pkg, env, S, "主控視窗早就不在（不自動開窗）",
+              f"session {sid[:8]} 的行程已不在，未完成：{'、'.join(pending)}。要接手請手動開。")
     death["told"] = True
     facts.write_state(state)
 
