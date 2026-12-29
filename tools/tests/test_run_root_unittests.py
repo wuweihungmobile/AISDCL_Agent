@@ -13,6 +13,7 @@ import ctypes
 import fnmatch
 import functools
 import importlib
+import importlib.util
 import inspect
 import io
 import json
@@ -3347,11 +3348,30 @@ def _unlink_with_bytecode(path: Path) -> None:
         pyc.unlink(missing_ok=True)
 
 
+def _scratch_shard_tree(case: unittest.TestCase) -> tuple[types.ModuleType, Path]:
+    """真子行程的合成模組一律建在臨時樹裡（runner 一起複製過去），不落真實 `tools/tests/`：
+    同時在跑的掃描器列得到、讀的時候檔已被刪（OI-20261229-002，2026-12-26 合入快檢實紅）。
+    回（那一份 parallel_shard, 臨時 tests 目錄）；worker 只認自己那份的 `parents[1]/tests`。"""
+    tmp = tempfile.TemporaryDirectory(prefix="shard_tree_")
+    case.addCleanup(tmp.cleanup)
+    real, tools = Path(__file__).resolve().parents[1], Path(tmp.name).resolve() / "tools"
+    shutil.copytree(real / "lib", tools / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(real / "_stdio_utf8.py", tools)
+    (tools / "tests").mkdir()
+    spec = importlib.util.spec_from_file_location(
+        "parallel_shard_scratch", tools / "lib" / "parallel_shard.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module, tools / "tests"
+
+
 class SyntheticModuleBytecodeCleanupTest(unittest.TestCase):
     """OI-20261207-007：清理 helper 必須連 .pyc 一起移除，且三組合成模組都改用它。"""
 
     def test_helper_removes_pyc_written_by_a_real_import_subprocess(self) -> None:
-        tests_dir = Path(__file__).resolve().parent
+        tmp = tempfile.TemporaryDirectory(prefix="bytecode_probe_")
+        self.addCleanup(tmp.cleanup)
+        tests_dir = Path(tmp.name)
         mod = tests_dir / f"_zzz_bytecode_cleanup_probe_{os.getpid()}.py"
         mod.write_text("X = 1\n", encoding="utf-8")
         self.addCleanup(_unlink_with_bytecode, mod)
@@ -3383,7 +3403,7 @@ class ParallelShardStderrBackpressureRegressionTest(unittest.TestCase):
     _PAYLOAD_BYTES = 5_000_000
 
     def setUp(self) -> None:
-        self._tests_dir = Path(__file__).resolve().parent
+        self._shard, self._tests_dir = _scratch_shard_tree(self)
         fd, result_path = tempfile.mkstemp(prefix="backpressure_elapsed_", suffix=".txt")
         os.close(fd)
         self._result_path = Path(result_path)
@@ -3415,7 +3435,7 @@ class ParallelShardStderrBackpressureRegressionTest(unittest.TestCase):
         self.addCleanup(self._result_path.unlink, missing_ok=True)
 
     def test_loud_shard_stderr_write_does_not_block_on_slow_shard_sleep(self) -> None:
-        parallel_shard = run_root_unittests.parallel_shard
+        parallel_shard = self._shard
         module_counts = {self._SLOW_MODULE: 1, self._LOUD_MODULE: 1}
         suite = unittest.TestSuite()
 
@@ -3446,7 +3466,7 @@ class LoadBalancingRegressionTest(unittest.TestCase):
     _SLEEP_SECONDS = 2.5
 
     def setUp(self) -> None:
-        self._tests_dir = Path(__file__).resolve().parent
+        self._shard, self._tests_dir = _scratch_shard_tree(self)
         self._paths: list[Path] = []
 
         trivial_path = self._tests_dir / f"{self._TRIVIAL_MODULE}.py"
@@ -3479,7 +3499,7 @@ class LoadBalancingRegressionTest(unittest.TestCase):
             self.addCleanup(_unlink_with_bytecode, p)
 
     def test_two_slow_modules_run_concurrently_not_sequentially(self) -> None:
-        parallel_shard = run_root_unittests.parallel_shard
+        parallel_shard = self._shard
         module_counts = {
             self._TRIVIAL_MODULE: 10,
             self._SLOW_MODULE_A: 1,
@@ -3799,7 +3819,7 @@ class ParallelShardRealSubprocessProtocolIntegrationTest(unittest.TestCase):
     _HARD_TIMEOUT_SECONDS = _SLEEP_SECONDS + 15
 
     def setUp(self) -> None:
-        self._tests_dir = Path(__file__).resolve().parent
+        self._shard, self._tests_dir = _scratch_shard_tree(self)
 
         fd_b, result_path_b = tempfile.mkstemp(prefix="protocol_loud_b_elapsed_", suffix=".txt")
         os.close(fd_b)
@@ -3865,7 +3885,7 @@ class ParallelShardRealSubprocessProtocolIntegrationTest(unittest.TestCase):
         self.addCleanup(self._result_path_c.unlink, missing_ok=True)
 
     def test_real_subprocess_protocol_channel_and_stderr_backpressure(self) -> None:
-        parallel_shard = run_root_unittests.parallel_shard
+        parallel_shard = self._shard
         module_counts = {
             self._MIXED_MODULE: 6,
             self._LOUD_STDERR_MODULE: 1,

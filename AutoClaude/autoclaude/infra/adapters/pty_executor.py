@@ -114,8 +114,6 @@ class PtyExecutor:
                 if self._hotkey is not None and getattr(self._hotkey, "triggered", False):
                     completed = False
                     break
-                if not pty.is_alive:
-                    break
                 line = pty.readline(timeout=self._loop.poll_interval_seconds)
                 if line is None:
                     break
@@ -145,8 +143,8 @@ class PtyExecutor:
         raw_text = "".join(output_lines)
         # 🔴 R100 P2-C（PRD §8-1）：`completed` 此前**從不檢視輸出內容**——上面四個寫
         # `completed = False` 的地方全是 hotkey／interrupt／timeout／啟動失敗，而 CLI 撞
-        # 429 之後是**正常退出**：走 `if not pty.is_alive: break`（或 `line is None`）
-        # 那兩條 break，一個字都不動 completed ⇒ 回 completed=True／exit_code=0。
+        # 429 之後是**正常退出**：走 `line is None` 那條 break，一個字都不動 completed ⇒
+        # 回 completed=True／exit_code=0。
         # 下游 ShellEvaluator 對「無 expected_output_regex 且無 evaluator_command」的 task
         # 恆回成功 ⇒ 撞線那一步被記成 ✓。判準本體不在本檔（quota_meter 一個家）。
         # 母體刻意是 **raw_text**：json 模式下 `text` 會被換成 `parsed["result"]`，

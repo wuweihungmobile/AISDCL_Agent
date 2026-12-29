@@ -8,12 +8,14 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from autoclaude.core.ports import ExecutionOutput
 from autoclaude.core.ports.executor import ExecutionEventKind
 from autoclaude.infra.adapters import PtyExecutor
+from autoclaude.perception.pty_wrapper import PtyWrapper
 from autoclaude.utils.config import ClaudeConfig, LoopConfig
 
 
@@ -39,7 +41,6 @@ class TestPtyExecutorBehavior:
     def test_execute_collects_lines_until_dead(self, mock_pty_class):
         # arrange：模擬 PtyWrapper 三行輸出後結束
         pty = MagicMock()
-        # is_alive 第 1~3 次 True（讀 3 行），第 4 次 False（結束）
         pty.is_alive = True
 
         responses = ["line1\n", "line2\n", "line3\n", None]
@@ -255,3 +256,47 @@ class TestPtyExecutorJsonTokenPct:
         assert "--output-format" not in args
         assert not [e for e in events if e.kind == ExecutionEventKind.TOKEN_PCT]
         assert "plain text" in out.text
+
+
+def _real_cli(tmp_path: Path, body: str) -> PtyExecutor:
+    """真的起子行程的假 CLI（走 subprocess 路徑＝mac／Linux 實際路徑）。"""
+    script = tmp_path / "fake_cli.py"
+    script.write_text(body, encoding="utf-8")
+    cfg = ClaudeConfig(command=sys.executable, extra_args=[str(script)], continue_flag="",
+                       output_format="")
+    return PtyExecutor(cfg, LoopConfig(), log_dir=str(tmp_path / "logs"))
+
+
+@patch("autoclaude.perception.pty_wrapper._WEXPECT_AVAILABLE", False)
+class TestOutputIsDrainedAfterTheProcessExits:
+    """行程結束 ≠ 輸出讀完：CLI 印完就退出時，尾段（含撞額度訊息）不得遺失。"""
+
+    def test_output_of_an_already_exited_cli_is_not_dropped(self, tmp_path):
+        ex = _real_cli(tmp_path, "print('tail-line')\n")
+        original = PtyWrapper.start
+
+        def start_then_wait_for_exit(self):
+            original(self)
+            self._proc.wait(timeout=120)  # 保證第一次讀之前行程已經結束（慢機器上的競態，定格）
+
+        with patch.object(PtyWrapper, "start", start_then_wait_for_exit):
+            out = ex.execute("hi", maintain_context=False, timeout=120, label="drain")
+
+        assert "tail-line" in out.text
+        assert out.completed is True
+
+    def test_a_grandchild_holding_the_pipe_does_not_hold_the_step_open(self, tmp_path):
+        marker = tmp_path / "grandchild_finished"
+        ex = _real_cli(tmp_path, (
+            "import subprocess, sys\n"
+            "print('done-line', flush=True)\n"
+            "subprocess.Popen([sys.executable, '-c',\n"
+            "    'import sys, time; time.sleep(20); open(sys.argv[1], \"w\").close()',\n"
+            f"    {str(marker)!r}], stdout=sys.stdout)\n"
+        ))
+
+        out = ex.execute("hi", maintain_context=False, timeout=300, label="held")
+
+        assert "done-line" in out.text
+        assert out.completed is True
+        assert not marker.exists(), "等到孫行程放開管線才返回＝步驟被掛住"

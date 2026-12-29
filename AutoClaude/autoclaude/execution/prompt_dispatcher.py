@@ -79,8 +79,6 @@ def execute_prompt_impl(
         while time.monotonic() < deadline:
             if runner._hotkey.triggered:
                 break
-            if not pty.is_alive:
-                break
             line = pty.readline(timeout=cfg.loop.poll_interval_seconds)
             if line is None:
                 break

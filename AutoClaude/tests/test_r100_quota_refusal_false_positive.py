@@ -2,7 +2,7 @@
 
 立案（本輪逐行複驗 `PtyExecutor.execute()`，不是引述稽核）：`completed` 初值 True，
 四個寫成 False 的地方全是 hotkey／interrupt／timeout／啟動失敗；CLI 撞 429 之後是
-**正常退出** ⇒ 走 `if not pty.is_alive: break`（或 `line is None`）那兩條 break，
+**正常退出** ⇒ 走讀取迴圈 `line is None` 那條 break，
 一個字都不動 completed ⇒ 回 `completed=True, exit_code=0`。而 `ShellEvaluator` 對
 「無 expected_output_regex 且無 evaluator_command」的 task 恆回 `(None, "", 0)`＝成功
 ⇒ Kernel 記 ✓、ADVANCE。

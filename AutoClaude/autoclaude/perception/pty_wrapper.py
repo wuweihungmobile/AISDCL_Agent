@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -24,6 +25,9 @@ from .stream_reader import NonBlockingStreamReader
 from .text_utils import strip_ansi
 
 logger = logging.getLogger("autoclaude.perception")
+
+#: 子行程結束後，連續這麼久沒有任何輸出才當 EOF（孫行程握著管線時讀取端永遠等不到 EOF）
+_DRAIN_GRACE_SECONDS = 2.0
 
 try:
     import wexpect  # type: ignore
@@ -188,6 +192,7 @@ class PtyWrapper:
         self._child = None
         self._proc = None
         self._reader: NonBlockingStreamReader | None = None
+        self._silent_since: float | None = None  # 行程結束後開始沒輸出的時刻
 
     # ------------------------------------------------------------------
     # 啟動
@@ -276,10 +281,22 @@ class PtyWrapper:
     # 讀取一行（非阻塞）
     # ------------------------------------------------------------------
     def readline(self, timeout: float = 0.2) -> str | None:
-        """回傳解碼後的一行，timeout 內無輸出回傳 ''，結束回傳 None。"""
+        """回傳解碼後的一行，timeout 內無輸出回傳 ''，輸出讀完回傳 None。
+
+        子行程結束不等於輸出讀完（尾段可能還在佇列／管線裡）——呼叫端只靠本函式的 None 收尾，
+        不得自己用 is_alive 搶先跳出迴圈。
+        """
         if _WEXPECT_AVAILABLE and self._child:
-            return self._readline_wexpect(timeout)
-        return self._readline_subprocess(timeout)
+            line = self._readline_wexpect(timeout)
+        else:
+            line = self._readline_subprocess(timeout)
+        if line != "" or self.is_alive:
+            self._silent_since = None
+            return line
+        now = time.monotonic()
+        if self._silent_since is None:
+            self._silent_since = now
+        return None if now - self._silent_since >= _DRAIN_GRACE_SECONDS else ""
 
     def _readline_wexpect(self, timeout: float) -> str | None:
         try:

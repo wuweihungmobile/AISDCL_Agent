@@ -19,7 +19,6 @@ AC-(a) 的裁決（R83）是「不要再嘗試自動變回真舵手，該做的�
 from __future__ import annotations
 
 import ast
-import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -197,11 +196,9 @@ class TestTheDuplicationIsDeliberateNotAnAccident:
                           "from tools", "import tools"):
             assert forbidden not in text, f"能力閘不得依賴護欄層：{forbidden}"
 
-    def test_env_name_matches_the_injection_site_contract(self):
-        """環境變數字面必須與注入端一致——拼錯時本閘恆放行，且完全靜默。"""
+    def test_env_name_matches_the_injection_site_contract(self, interactive, monkeypatch):
+        """環境變數字面必須與注入端一致——拼錯時本閘恆放行，且完全靜默。
+        起點用 `interactive` 清乾淨：無人窗口裡跑整套時外層已帶旗標。"""
         assert unattended_refusal("git push") is None
-        os.environ[_ENV] = "1"
-        try:
-            assert unattended_refusal("git push") is not None
-        finally:
-            os.environ.pop(_ENV, None)
+        monkeypatch.setenv(_ENV, "1")
+        assert unattended_refusal("git push") is not None
