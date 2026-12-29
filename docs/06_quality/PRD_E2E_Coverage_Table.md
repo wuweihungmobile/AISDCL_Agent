@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 330（normal 326、例外 4）｜**未覆蓋 0**｜**未 PASS 321**｜PASS 5
+條目 330（normal 326、例外 4）｜**未覆蓋 0**｜**未 PASS 88**｜PASS 238
 
 > 證據時效：過期 235 條（計未 PASS）。狀態「證據過期」＝PASS 帳列早於受測程式／案例的最後實質提交，重跑該案例即解。
 > 證據時效：RV-A1（PASS 2026-11-18T15:26:08Z）⇐ AutoClaude/autoclaude 於 2026-12-29T22:18:39+08:00 改動
@@ -289,11 +289,11 @@
 | C20 | REQ-SS-20 | RV-SC1 | 2026-12-09T19:38:17Z RV-SC1 | pass | 證據過期 |
 |  |  | RV-SC2 | 2026-12-09T15:34:40Z RV-SC2 | pass |  |
 |  |  | RV-OB4 | 2026-12-25T15:58:26Z RV-OB4 | pass |  |
-| C21 | REQ-SS-21 | RV-SC3 | 2026-12-05T00:29:39Z RV-SC3 | pass | 證據過期 |
-| D01 | ADR-XPLAT-004 §2.10 | RV-N1 | 2026-12-05T20:17:04Z RV-N1 | pass | 證據過期 |
+| C21 | REQ-SS-21 | RV-SC3 | 2026-12-05T00:29:39Z RV-SC3 | pass | PASS |
+| D01 | ADR-XPLAT-004 §2.10 | RV-N1 | 2026-12-05T20:17:04Z RV-N1 | pass | 未PASS |
 |  |  | RV-N2 | 2026-11-22T17:15:47Z RV-N2 | pass |  |
-|  |  | RV-N3 | 2026-11-18T15:14:31Z RV-N3 | pass |  |
-| D02 | ADR-XPLAT-004 §2.11 | RV-N3 | 2026-11-18T15:14:31Z RV-N3 | pass | 證據過期 |
+|  |  | RV-N3 | 2026-12-29T16:04:48Z RV-N3 | fail（帳列失敗案例欄含此案例） |  |
+| D02 | ADR-XPLAT-004 §2.11 | RV-N3 | 2026-12-29T16:04:48Z RV-N3 | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-N5 | 2026-12-09T21:59:14Z RV-N5 | pass |  |
 | D03 | ADR-XPLAT-004 §2.12 | RV-PB1 | 2026-11-19T23:56:27Z RV-PB1 | pass | 證據過期 |
 | D04 | ADR-XPLAT-004 §2.13.2 | RV-CM3 | 2026-12-09T15:39:52Z RV-CM3 | pass | 證據過期 |
@@ -579,9 +579,9 @@
 | REQ-QW-06 | TCS-QuotaWall REQ-QW-06（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-16T20:51:17Z RV-QW01 | pass | 證據過期 |
 | REQ-QW-07 | TCS-QuotaWall REQ-QW-07（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-16T20:51:17Z RV-QW01 | pass | 證據過期 |
 | REQ-QW-08 | TCS-QuotaWall REQ-QW-08（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW03 | — | 無有效帳列 | 未PASS |
-|  |  | RV-QW25 | 2026-12-16T23:37:51Z RV-QW25 | pass |  |
-| REQ-QW-09 | TCS-QuotaWall REQ-QW-09（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-16T20:51:17Z RV-QW01 | pass | 證據過期 |
-| REQ-QW-64 | TCS-QuotaWall REQ-QW-64（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW29 | 2026-12-17T00:18:33Z RV-QW29 | pass | 證據過期 |
+|  |  | RV-QW25 | 2026-12-29T16:07:48Z RV-QW25 | pass |  |
+| REQ-QW-09 | TCS-QuotaWall REQ-QW-09（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-16T20:51:17Z RV-QW01 | pass | PASS |
+| REQ-QW-64 | TCS-QuotaWall REQ-QW-64（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW29 | 2026-12-17T00:18:33Z RV-QW29 | pass | PASS |
 | REQ-QW-10 | TCS-QuotaWall REQ-QW-10（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW03 | — | 無有效帳列 | 未PASS |
 | REQ-QW-11 | TCS-QuotaWall REQ-QW-11（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW03 | — | 無有效帳列 | 未PASS |
 | REQ-QW-12 | TCS-QuotaWall REQ-QW-12（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW04 | — | 無有效帳列 | 未PASS |
@@ -640,18 +640,18 @@
 | REQ-QW-43 | TCS-QuotaWall REQ-QW-43（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW04 | — | 無有效帳列 | 未PASS |
 | REQ-QW-45 | TCS-QuotaWall REQ-QW-45（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW17 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 | REQ-QW-46 | TCS-QuotaWall REQ-QW-46（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW17 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
-| REQ-QW-47 | TCS-QuotaWall REQ-QW-47（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW18 | 2026-12-16T22:55:39Z RV-QW18 | pass | 證據過期 |
-| REQ-QW-50 | TCS-QuotaWall REQ-QW-50（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW02 | 2026-12-25T23:51:07Z RV-QW02 | pass | 證據過期 |
-| REQ-QW-51 | TCS-QuotaWall REQ-QW-51（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW19 | 2026-12-25T23:55:44Z RV-QW19 | pass | 證據過期 |
-| REQ-QW-52 | TCS-QuotaWall REQ-QW-52（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW20 | 2026-12-23T07:35:50Z RV-QW20 | pass | 證據過期 |
-| REQ-QW-54 | TCS-QuotaWall REQ-QW-54（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW22 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
-| REQ-QW-55 | TCS-QuotaWall REQ-QW-55（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW20 | 2026-12-23T07:35:50Z RV-QW20 | pass | 證據過期 |
-| REQ-QW-53 | TCS-QuotaWall REQ-QW-53（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW19 | 2026-12-25T23:55:44Z RV-QW19 | pass | 證據過期 |
-| REQ-QW-60 | TCS-QuotaWall REQ-QW-60（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW21 | 2026-12-25T23:52:04Z RV-QW21 | pass | 證據過期 |
-| REQ-QW-61 | TCS-QuotaWall REQ-QW-61（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW22 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） | 未PASS |
-|  |  | RV-QW23 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
-|  |  | RV-QW13 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
-|  |  | RV-QW25 | 2026-12-16T23:37:51Z RV-QW25 | pass |  |
+| REQ-QW-47 | TCS-QuotaWall REQ-QW-47（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW18 | 2026-12-16T22:55:39Z RV-QW18 | pass | PASS |
+| REQ-QW-50 | TCS-QuotaWall REQ-QW-50（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW02 | 2026-12-25T23:51:07Z RV-QW02 | pass | PASS |
+| REQ-QW-51 | TCS-QuotaWall REQ-QW-51（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW19 | 2026-12-25T23:55:44Z RV-QW19 | pass | PASS |
+| REQ-QW-52 | TCS-QuotaWall REQ-QW-52（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW20 | 2026-12-23T07:35:50Z RV-QW20 | pass | PASS |
+| REQ-QW-54 | TCS-QuotaWall REQ-QW-54（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW22 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| REQ-QW-55 | TCS-QuotaWall REQ-QW-55（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW20 | 2026-12-23T07:35:50Z RV-QW20 | pass | PASS |
+| REQ-QW-53 | TCS-QuotaWall REQ-QW-53（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW19 | 2026-12-25T23:55:44Z RV-QW19 | pass | PASS |
+| REQ-QW-60 | TCS-QuotaWall REQ-QW-60（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW21 | 2026-12-25T23:52:04Z RV-QW21 | pass | PASS |
+| REQ-QW-61 | TCS-QuotaWall REQ-QW-61（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW22 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+|  |  | RV-QW23 | — | fail（帳列失敗案例欄含此案例） |  |
+|  |  | RV-QW13 | — | fail（帳列失敗案例欄含此案例） |  |
+|  |  | RV-QW25 | 2026-12-29T16:07:48Z RV-QW25 | pass |  |
 |  |  | RV-QW07 | — | 無有效帳列 |  |
 |  |  | RV-QW12 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）） |  |
 |  |  | RV-QW28 | — | fail（帳列失敗案例欄含此案例） |  |
