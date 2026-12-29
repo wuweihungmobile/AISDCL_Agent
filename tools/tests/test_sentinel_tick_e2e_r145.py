@@ -458,7 +458,8 @@ class ManualRegisterThenWakeE2ETest(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory(
             prefix="def456_manual_e2e_", ignore_cleanup_errors=True)))
         env = {"AUTOSDD_TRACE_DIR": str(self.tmp / "traces"),
-               "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp)}
+               "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp),
+               "AUTOSDD_HEADLESS_AUTOSTART": "1"}  # 本類驗無人續跑那條路（預設拒絕另有專測）
         self.enterContext(unittest.mock.patch.dict(os.environ, env))
         self.enterContext(unittest.mock.patch("tempfile.gettempdir", return_value=str(self.tmp)))
         self.backend = _FakeBackend()
@@ -489,6 +490,17 @@ class ManualRegisterThenWakeE2ETest(unittest.TestCase):
 
     def _block(self) -> dict | None:
         return planner.parse_relay(self.plan.read_text(encoding="utf-8"))
+
+    def test_without_the_switch_a_woken_job_never_probes(self) -> None:
+        """OI-20261229-003：開關未開（預設）⇒ 註冊訊息不說會自動續跑；醒來不探測、不起 claude。"""
+        os.environ.pop("AUTOSDD_HEADLESS_AUTOSTART", None)
+        rc, out, err = self._run("--register-schtasks", "--at", _AT)
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("會自動續跑", out)
+        with unittest.mock.patch.object(planner, "probe_quota") as probe, \
+                contextlib.redirect_stdout(io.StringIO()):
+            planner.main(["--resume-tick", "--plan", str(self.plan), "--task-name", self.task])
+        probe.assert_not_called()
 
     def test_manual_register_leaves_a_healthy_relay_block(self) -> None:
         rc, out, err = self._run("--register-schtasks", "--at", _AT)
