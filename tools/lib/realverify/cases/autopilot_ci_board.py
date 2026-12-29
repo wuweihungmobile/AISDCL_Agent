@@ -226,6 +226,10 @@ def ci36_unattended_window_fixes_a_real_defect(ctx: CaseContext) -> None:
         import endurance_env  # noqa: PLC0415
 
         trace = endurance_env.trace_dir()
+        if not os.environ.get("AUTOSDD_HEADLESS_AUTOSTART"):  # 預設拒絕（OI-20261229-003）
+            proc = _ci_wait(ctx, "--board-dispatch-install")
+            ctx.check(proc.returncode != 0 and "no_main_agent" in proc.stdout, f"門關著時安裝應被拒：rc={proc.returncode}")
+            raise EnvMissing("無人修復窗口預設關閉：安裝已確認被拒；要驗完整窗口路徑須掌舵者同意放行開關")
         if not issue.isdigit():
             for verb in ("--board-dispatch-install", "--board-dispatch-status"):
                 proc = subprocess.run([sys.executable, str(REPO / "tools" / "ci_wait.py"), verb], cwd=str(REPO), capture_output=True,
