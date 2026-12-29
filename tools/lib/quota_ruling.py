@@ -282,7 +282,8 @@ def ruling(state, decision, *, model, policy, now: datetime, markers=(), plan=No
         rsv, note = _reserve(axes["weekly"], model, policy, now, reserve_cfg)
         if rsv is not None:
             why = (f"週保留段：剩 {rsv.pp:.1f}pp 留給真人提示與 CI 紅修復，自主工作停到 "
-                   f"{_iso(rsv.until, now)}（此時刻後照常）")
+                   f"{_iso(rsv.until, now)}（此時刻後照常）"
+                   "；可放心關掉視窗，重置後開新視窗會自動提示從哪接")
         elif note:
             why += f"；{note}"
     held = "" if rsv is None else _iso(rsv.until, now)

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ for _p in (_TOOLS, _TOOLS / "lib"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from lib.sessionctl import handoff, last_stop, oldwin  # noqa: E402
+from lib.sessionctl import handoff, last_stop, last_stop_todo, oldwin  # noqa: E402
 from lib.sessionctl import lost_window_facts as facts  # noqa: E402
 
 _TZ = timezone(timedelta(hours=8))
@@ -290,6 +291,125 @@ class HookWiringTest(_Sandbox):
         got = session_brief_oi.lead({"session_id": _NEW, "source": "compact",
                                      "transcript_path": str(self.project / "x.jsonl")})
         self.assertEqual(got, "")
+
+
+class UnmergedByContentTest(_Sandbox):
+    """工作樹「未合入」比內容：已換成別的提交進 main 的不算（`git cherry`），不是數領先幾筆。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.git("init", "-q")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        self.git("checkout", "-q", "-b", "main")
+        self.commit(self.repo, "base")
+
+    def git(self, *args: str, cwd: Path | None = None) -> None:
+        subprocess.run(["git", "-c", "core.hooksPath=", *args], cwd=str(cwd or self.repo),
+                       check=True, capture_output=True)
+
+    def commit(self, tree: Path, name: str) -> None:
+        (tree / f"{name}.txt").write_text(name, encoding="utf-8")
+        self.git("add", "-A", cwd=tree)
+        self.git("commit", "-q", "-m", name, cwd=tree)
+
+    def tree(self, name: str, *extra: str) -> Path:
+        path = self.root / name
+        self.git("worktree", "add", "-q", *extra, str(path), "main")
+        return path
+
+    def rows(self) -> dict:
+        return {n: (c, d) for n, c, d in last_stop_todo._worktrees(self.repo, budget=60.0)}
+
+    def test_content_already_in_main_is_not_listed(self) -> None:
+        landed = self.tree("landed", "-b", "landed")
+        self.commit(landed, "feature")
+        self.git("cherry-pick", "-n", "landed")
+        self.git("commit", "-q", "-m", "feature（換一個提交進 main）")
+        open_tree = self.tree("open", "-b", "open")
+        self.commit(open_tree, "half")
+        (open_tree / "dirty.txt").write_text("x", encoding="utf-8")
+        detached = self.tree("detached", "--detach")
+        self.commit(detached, "loose")
+        self.assertEqual(self.rows(), {"open": (1, 1), "detached": (1, 0)})
+
+    def test_out_of_time_says_waiting_not_clean(self) -> None:
+        self.commit(self.tree("open", "-b", "open"), "half")
+        real = last_stop_todo._git
+
+        def slow(repo, *args, timeout=10.0):
+            return None if args[0] in ("status", "cherry") else real(repo, *args, timeout=timeout)
+
+        with mock.patch.object(last_stop_todo, "_git", slow):
+            long, short = last_stop_todo._trees_text(last_stop_todo._worktrees(self.repo))
+        self.assertIn("另有 2 棵工作樹待比對", long)
+        self.assertIn("sessionctl.py last-stop", long)
+        self.assertEqual(short, "另有 2 棵待比對")
+
+
+class ClipTest(unittest.TestCase):
+    def test_no_half_bracket_and_an_ellipsis(self) -> None:
+        title = "PRD §11.1 六小時零 token 真牆鐘（RV-SK；需真人在場的案例）"
+        self.assertEqual(last_stop.clip(title), "PRD §11.1 六小時零 token 真牆鐘…")
+
+    def test_breaks_at_punctuation(self) -> None:
+        got = last_stop.clip("第一段說明先把事情講清楚一點點，第二段說明繼續往下講很多很多字直到超過上限")
+        self.assertEqual(got, "第一段說明先把事情講清楚一點點…")
+
+    def test_short_title_is_untouched(self) -> None:
+        self.assertEqual(last_stop.clip("短標題（完整）"), "短標題（完整）")
+
+
+class HumanFacingTest(_Sandbox):
+    """畫面上給人看的那段：短版≤3 行；與給模型的整塊共用一次計算。"""
+
+    def test_short_version_is_three_lines(self) -> None:
+        self.write(_OLD, _incident_rows())
+        self.mark_closed()
+        _full, short = last_stop.brief(
+            self.project, _NEW, env=self.env, now=_NOW, repo=self.root, live=lambda s: False,
+            backlog=lambda r: (25, ["OI-1 甲"]), worktrees=lambda r: [("a", 1, 0), ("b", None, 0)])
+        lines = short.splitlines()
+        self.assertEqual(len(lines), 3, short)
+        for needle in ("12-26 23:57", "週額度用完", "您關掉視窗"):
+            self.assertIn(needle, lines[0])
+        self.assertEqual(lines[1], "沒做完：未結 25 項、1 棵工作樹有東西沒收、另有 1 棵待比對。")
+        self.assertEqual(lines[2], "直接打「繼續」就會接著做。")
+
+    def test_facts_are_computed_once_per_hook_process(self) -> None:
+        import session_brief_oi  # noqa: PLC0415
+
+        payload = {"session_id": _NEW, "transcript_path": str(self.project / f"{_NEW}.jsonl"),
+                   "cwd": str(self.root)}
+        with mock.patch.object(last_stop, "brief", return_value=("長", "短")) as spy:
+            self.assertEqual(session_brief_oi.lead(payload), "長")
+            self.assertEqual(session_brief_oi.human(payload, "原句"), "短\n原句")
+        self.assertEqual(spy.call_count, 1)
+
+    def test_the_real_hook_prints_it_as_system_message(self) -> None:
+        home = self.root / "home"
+        self.project = home / ".claude" / "projects" / "p"
+        self.project.mkdir(parents=True)
+        self.write(_OLD, _incident_rows(), mtime=datetime.now().astimezone())
+        self.mark_closed()
+        env = {**os.environ, "USERPROFILE": str(home), "HOME": str(home), "PYTHONUTF8": "1",
+               "CLAUDE_PROJECT_DIR": str(self.root), "AUTOSDD_SENTINEL_OFF": "1",
+               "AUTOSDD_DESKTOP_NOTIFY": "", "AUTOSDD_HANDBACK_DIR": str(self.root / "handback"),
+               "AUTOSDD_PLAN_DIR": str(self.root / "plans")}
+        env.pop("CLAUDE_CODE_SESSION_ID", None)
+        payload = {"session_id": _NEW, "hook_event_name": "SessionStart", "source": "startup",
+                   "cwd": str(self.root), "transcript_path": str(self.project / f"{_NEW}.jsonl")}
+        done = subprocess.run(
+            [sys.executable, str(_TOOLS.parent / ".claude" / "hooks" / "context_budget_guard.py")],
+            input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", env=env,
+            cwd=str(self.root), timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr[-500:])
+        rows = [json.loads(ln) for ln in done.stdout.splitlines() if ln.startswith("{")]
+        shown = "\n".join(str(r.get("systemMessage") or "") for r in rows)
+        for needle in ("📌 上次停在 12-", "週額度用完", "您關掉視窗", "直接打「繼續」就會接著做。"):
+            self.assertIn(needle, shown, done.stdout[:800])
 
 
 class CloseWindowWordingTest(unittest.TestCase):

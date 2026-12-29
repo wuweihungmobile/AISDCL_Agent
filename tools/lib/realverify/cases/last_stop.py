@@ -106,7 +106,7 @@ def _project(sb: Sandbox) -> Path:
 
 def _start(ctx: CaseContext, sb: Sandbox, *, now: datetime | None = _NOW,
            source: str = "startup", transcript: Path | None = None,
-           muted: bool = False) -> tuple[str, float]:
+           muted: bool = False, shown: list | None = None) -> tuple[str, float]:
     """跑一次真的 `SessionStart` hook；回（進模型的 `additionalContext`, 秒數）。"""
     wrapper = sb.write_file("run_session_start.py", _WRAPPER)
     payload = {"session_id": sb.sid, "hook_event_name": "SessionStart", "source": source,
@@ -124,6 +124,8 @@ def _start(ctx: CaseContext, sb: Sandbox, *, now: datetime | None = _NOW,
     text = "\n".join(str((r.get("hookSpecificOutput") or {}).get("additionalContext") or "")
                      for r in rows)
     ctx.check("[SDD-CTX-GUARD]" in text, f"簡報沒出現：{done.stdout[:300]!r}")
+    if shown is not None:  # 畫面上給人看的 systemMessage
+        shown.append("\n".join(str(r.get("systemMessage") or "") for r in rows))
     return text, spent
 
 
@@ -153,7 +155,11 @@ def rv_last_stop1(ctx: CaseContext) -> None:
     _start(ctx, sb, muted=True)  # 暖機：第一次匯入要編譯，不算進對照
     base_text, base = _start(ctx, sb, muted=True)
     ctx.check(not _block(base_text), "對照組不該有停工塊")
-    text, spent = _start(ctx, sb)
+    shown: list[str] = []
+    text, spent = _start(ctx, sb, shown=shown)
+    ctx.evidence(f"systemMessage：{shown[0]}")
+    ctx.check("上次停在" in shown[0] and "週額度用完" in shown[0]
+              and "直接打「繼續」就會接著做。" in shown[0], f"畫面上沒有停工短版：{shown[0]!r}")
     block = _block(text)
     ctx.evidence(f"簡報停工塊：{block}")
     ctx.evidence(f"hook 耗時 {spent:.2f}s（同場景拿掉停工塊 {base:.2f}s，差 {spent - base:.2f}s）")

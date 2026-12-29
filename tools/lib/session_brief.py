@@ -399,11 +399,11 @@ def statusline_system_message(
             return None
         installed, matches = _statusline_flags(check_status())
     except Exception:  # noqa: BLE001 — 見檔頭 fail-open 紀律
-        return None
-    if installed and matches:
-        return None
-    return ("ℹ️ 畫面最下方沒有 `ctx NN% …` 狀態列（statusLine 未安裝或與本 checkout 不符）。"
-            f"貼上即安裝：{_install_command()}")
+        installed = matches = True  # 查不到＝狀態列那句不說；停工短版照說
+    note = None if installed and matches else (
+        "ℹ️ 畫面最下方沒有 `ctx NN% …` 狀態列（statusLine 未安裝或與本 checkout 不符）。"
+        f"貼上即安裝：{_install_command()}")
+    return session_brief_oi.human(payload, note) if session_brief_oi else note
 
 
 _FSM_STATE_RE = re.compile(

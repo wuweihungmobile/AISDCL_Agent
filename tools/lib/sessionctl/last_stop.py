@@ -13,12 +13,11 @@ WHY：掌舵者的真實流程是「週額度用完 → 關掉視窗 → 等幾�
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import sys
-import time
 from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +27,7 @@ import transcript_activity
 
 from . import handoff, seal
 from . import lost_window_facts as facts
+from .last_stop_todo import _worktrees, clip, unfinished
 
 LOOKBACK_DAYS = 45  # 週額度最長等 7 天；刻意遠大於它，也與交接包 TTL 無關
 MAX_SCANNED = 20  # 由新到舊最多看幾支逐字稿（開場時間上限）
@@ -250,8 +250,8 @@ _HUMAN_TEXT = {"stopped_by_command": "您下指令停掉它", "resume": "您切�
                "logout": "您登出"}
 
 
-def reason_line(stop: Stop, now: datetime) -> str:
-    """「上次停在何時：為什麼；重置了沒；隔了多久」一行。"""
+def _reasons(stop: Stop, now: datetime) -> str:
+    """為什麼停（可兩個：撞額度牆、關窗），含重置了沒。"""
     parts = []
     if stop.limit:
         if stop.limit == "spend":
@@ -271,103 +271,14 @@ def reason_line(stop: Stop, now: datetime) -> str:
         parts.append("視窗意外中斷（不是您關的）")
     else:
         parts.append("關閉方式量不到")
+    return "；".join(parts)
+
+
+def reason_line(stop: Stop, now: datetime) -> str:
+    """「上次停在何時：為什麼；重置了沒；隔了多久」一行。"""
     latest = max(stop.stopped_at, stop.closed_at or 0.0)
-    return (f"上次停在 {_when(stop.stopped_at)}（session {stop.sid[:8]}）：{'；'.join(parts)}，"
+    return (f"上次停在 {_when(stop.stopped_at)}（session {stop.sid[:8]}）：{_reasons(stop, now)}，"
             f"隔了 {_span(now.timestamp() - latest)}。")
-
-
-# ──────────────────────────────────────────────────────────────── 沒做完的
-def _backlog(repo: Path) -> tuple[int, list[str]] | None:
-    """未結工作項（`openitems` 既有積壓判準 `State.work`）：`(數目, 前三項)`；量不到 ⇒ `None`。"""
-    from lib.openitems import gate  # noqa: PLC0415
-
-    state = gate.load_state(repo)
-    if state is None:
-        return None
-    rows = sorted(state.work, key=lambda i: (i.get("opened", ""), i["id"]))
-    return len(rows), [f"{i['id']} {str(i.get('title') or '')[:30]}".strip() for i in rows[:3]]
-
-
-def _git(repo: Path, *args: str) -> list[str] | None:
-    lines, _why = handoff.build.git_lines(handoff.build.default_runner, repo, *args)
-    return lines
-
-
-def _worktrees(repo: Path, budget: float = 1.2) -> list[tuple[str, int | None, int | None]] | None:
-    """`(工作樹名, 領先 main 的提交數, 未提交檔數)`，只回有東西沒收的；量不到的格子是 `None`。"""
-    listing = _git(repo, "worktree", "list", "--porcelain")
-    if listing is None:
-        return None
-    trees, path = [], None
-    for line in listing:
-        if line.startswith("worktree "):
-            path = Path(line[9:])
-            trees.append([path, ""])
-        elif line.startswith("branch ") and trees:
-            trees[-1][1] = line[7:].removeprefix("refs/heads/")
-    fmt = "--format=%(refname:short)\t%(ahead-behind:main)"
-    refs = _git(repo, "for-each-ref", "refs/heads", fmt)
-    ahead = {}
-    for line in refs or []:
-        name, _, pair = line.partition("\t")
-        ahead[name] = int(pair.split()[0]) if pair.split() else None
-    pool, deadline = ThreadPoolExecutor(8), time.monotonic() + budget
-    jobs = [pool.submit(_git, tree, "status", "--porcelain") for tree, _ in trees]
-    out = []
-    for (tree, branch), job in zip(trees, jobs, strict=True):
-        try:
-            lines = job.result(timeout=max(deadline - time.monotonic(), 0.01))
-        except TimeoutError:
-            lines = None
-        commits = ahead.get(branch, 0 if refs is not None else None) if branch else 0
-        dirty = None if lines is None else len(lines)
-        if commits or dirty or commits is None or dirty is None:
-            out.append((tree.name, commits, dirty))
-    pool.shutdown(wait=False, cancel_futures=True)
-    return sorted(out, key=lambda r: (-(r[1] or 0), -(r[2] or 0), r[0]))
-
-
-def _count(value: int | None) -> str:
-    return "量不到" if value is None else str(value)
-
-
-def _broken(stop: Stop, env: Mapping, now: datetime) -> str:
-    from . import oldwin  # noqa: PLC0415
-
-    agents = facts.open_agents(stop.sid, stop.transcript, env, now.timestamp())
-    shells = oldwin.bg_shells(stop.transcript)[0]
-    if not agents and not shells:
-        return ""
-    ids = "、".join(a["id"][:8] for a in agents[:3])
-    return (f"斷掉的背景代理 {len(agents)} 支" + (f"（{ids}）" if ids else "")
-            + f"、背景工作 {len(shells)} 個")
-
-
-def unfinished_line(stop: Stop, repo: Path, *, env: Mapping, now: datetime,
-                    backlog: Callable | None = None, worktrees: Callable | None = None) -> str:
-    parts = []
-    try:
-        got = (backlog or _backlog)(repo)
-        parts.append("未結工作項量不到" if got is None else
-                     f"未結 {got[0]} 項" + (f"（前三：{'；'.join(got[1])}）" if got[1] else ""))
-    except Exception as exc:  # noqa: BLE001 — 量不到要講出來
-        parts.append(f"未結工作項量不到（{type(exc).__name__}）")
-    try:
-        rows = (worktrees or _worktrees)(repo)
-        if rows is None:
-            parts.append("工作樹狀態量不到")
-        elif rows:
-            shown = "、".join(f"{n}（{_count(c)} 筆未合入、{_count(d)} 個未提交檔）"
-                             for n, c, d in rows[:3])
-            parts.append(f"{len(rows)} 棵工作樹有東西沒收：{shown}" + ("…" if rows[3:] else ""))
-    except Exception as exc:  # noqa: BLE001
-        parts.append(f"工作樹狀態量不到（{type(exc).__name__}）")
-    try:
-        if text := _broken(stop, env, now):
-            parts.append(text)
-    except Exception as exc:  # noqa: BLE001
-        parts.append(f"背景代理量不到（{type(exc).__name__}）")
-    return "沒做完：" + "；".join(parts) + "。"
 
 
 # ──────────────────────────────────────────────────────────────── 交接包
@@ -410,30 +321,40 @@ def write_package(stop: Stop, *, env: Mapping | None = None, now: datetime | Non
 
 
 # ──────────────────────────────────────────────────────────────── 出口
-def block(project: Path, current: str, *, env: Mapping | None = None, now: datetime | None = None,
-          repo: Path | None = None, live=None, backlog=None, worktrees=None) -> str:
-    """SessionStart 簡報最前面那一塊；沒有上次停工 ⇒ `""`。"""
+def brief(project: Path, current: str, *, env: Mapping | None = None,
+          now: datetime | None = None, repo: Path | None = None, live=None, backlog=None,
+          worktrees=None) -> tuple[str, str]:
+    """`(給模型的整塊, 給人看的短版≤3 行)`，停工事實只算一次；沒有上次停工 ⇒ 兩個空字串。"""
     env, now = os.environ if env is None else env, _clock(now)
     repo = Path(repo or _REPO)
     try:
         stop = find(project, current, env=env, now=now, live=live)
         if stop is None:
-            return ""
+            return "", ""
         if stop.unreadable:
-            return (f"\n📌 上次停工資訊讀不到：{stop.transcript}（檔案打不開）。"
-                    f"請告訴使用者，並用 {_CMD} status 與 git log 找回進度。\n")
+            return ((f"\n📌 上次停工資訊讀不到：{stop.transcript}（檔案打不開）。"
+                     f"請告訴使用者，並用 {_CMD} status 與 git log 找回進度。\n"),
+                    "📌 上次停工資訊讀不到（逐字稿打不開）。\n直接打「繼續」就會去找回進度。")
         pkg, older = package_path(stop), older_package(stop, env, now)
-        lines = [f"📌 {reason_line(stop, now)}",
-                 unfinished_line(stop, repo, env=env, now=now, backlog=backlog,
-                                 worktrees=worktrees),
-                 "主控第一個動作：把上面兩行告訴使用者 → 跑 "
+        done_long, done_short = unfinished(stop, repo, env=env, now=now, backlog=backlog,
+                                           worktrees=worktrees)
+        lines = [f"📌 {reason_line(stop, now)}", done_long,
+                 "主控第一個動作（使用者只打「繼續」也照做）：把上面兩行告訴使用者 → 跑 "
                  f"`{_CMD} last-stop`（產出停工紀錄 {pkg}，含上次最後回覆全文）→ 讀它、重驗 → "
                  f"`{_CMD} handoff --ack {pkg}`，然後直接接著做，不用等人重貼背景。"]
         if older:
             lines.append(f"舊交接包（停工前封存，主控層可參考）：{older}")
+        short = (f"📌 上次停在 {_when(stop.stopped_at)}：{_reasons(stop, now)}。\n{done_short}\n"
+                 "直接打「繼續」就會接著做。")
     except Exception as exc:  # noqa: BLE001 — 不得擋 SessionStart，但不靜默
-        return f"\n📌 上次停工資訊量不到（{type(exc).__name__}）：跑 `{_CMD} last-stop` 查。\n"
-    return "\n" + "\n".join(lines) + "\n"
+        return (f"\n📌 上次停工資訊量不到（{type(exc).__name__}）：跑 `{_CMD} last-stop` 查。\n",
+                "📌 上次停工資訊量不到。\n直接打「繼續」就會去查。")
+    return "\n" + "\n".join(lines) + "\n", short
+
+
+def block(project: Path, current: str, **seams) -> str:
+    """SessionStart 簡報最前面那一塊（`brief` 的長版）。"""
+    return brief(project, current, **seams)[0]
 
 
 def _last_context(path: Path) -> tuple[float, int]:
@@ -494,10 +415,11 @@ def cli(argv: list[str], env: Mapping | None = None) -> int:
         return 1
     path = write_package(stop, env=env, now=now, repo=repo)
     print(reason_line(stop, now))
-    print(unfinished_line(stop, repo, env=env, now=now))
+    exact = functools.partial(_worktrees, budget=60.0)  # 這裡不趕時間，全部比完
+    print(unfinished(stop, repo, env=env, now=now, worktrees=exact)[0])
     print(f"停工紀錄：{path}\n讀完重驗後：{_CMD} handoff --ack {path}\nLAST_STOP=found")
     return 0
 
 
-__all__ = ["LOOKBACK_DAYS", "Stop", "block", "cli", "find", "package_path", "resume_hint",
-           "status_line", "write_package"]
+__all__ = ["LOOKBACK_DAYS", "Stop", "block", "brief", "cli", "clip", "find",
+           "package_path", "resume_hint", "status_line", "write_package"]

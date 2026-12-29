@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import io
 import os
 import sys
@@ -20,25 +21,41 @@ def _tools_on_path() -> None:
         sys.path.insert(0, tools)
 
 
-def lead(payload: dict) -> str:
-    """簡報最前面：上次停在哪（新開視窗）／重開舊視窗的成本提示（`claude -r`）。邏輯在
-    `sessionctl/last_stop`；壓縮後重注不說；任何失敗說「量不到」不靜默、不擋 SessionStart。"""
+@functools.lru_cache(maxsize=4)
+def _last_stop_texts(raw: str, sid: str, resume: bool, repo: str) -> tuple[str, str]:
+    """`(給模型, 給人)`；同一個 hook 行程只算一次。任何失敗說「量不到」，不靜默、不擋開場。"""
     try:
-        source, raw = payload.get("source"), payload.get("transcript_path")
-        if source == "compact" or not isinstance(raw, str) or not raw.strip():
-            return ""
         _tools_on_path()
         with contextlib.redirect_stderr(io.StringIO()):
             from lib.sessionctl import last_stop  # noqa: PLC0415
 
             path = Path(raw)
-            if source == "resume":
-                return last_stop.resume_hint(path)
-            repo = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
-            return last_stop.block(path.parent, str(payload.get("session_id") or path.stem),
-                                   repo=Path(repo) if repo else None)
+            if resume:
+                hint = last_stop.resume_hint(path)
+                return hint, hint.strip()
+            return last_stop.brief(path.parent, sid, repo=Path(repo) if repo else None)
     except Exception as exc:  # noqa: BLE001
-        return f"\n📌 上次停工資訊量不到（{type(exc).__name__}）。\n"
+        text = f"📌 上次停工資訊量不到（{type(exc).__name__}）。"
+        return f"\n{text}\n", text
+
+
+def _last_stop(payload: dict) -> tuple[str, str]:
+    raw = payload.get("transcript_path")
+    if payload.get("source") == "compact" or not isinstance(raw, str) or not raw.strip():
+        return "", ""  # 壓縮後重注不說
+    repo = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or ""
+    return _last_stop_texts(raw, str(payload.get("session_id") or Path(raw).stem),
+                            payload.get("source") == "resume", str(repo))
+
+
+def lead(payload: dict) -> str:
+    """簡報最前面：上次停在哪（新開視窗）／重開舊視窗的成本提示。邏輯在 `sessionctl/last_stop`。"""
+    return _last_stop(payload)[0]
+
+
+def human(payload: dict, note: str | None = None) -> str | None:
+    """畫面上給人看的 `systemMessage`：停工短版在前、呼叫端原句 `note` 在後；都沒有 ⇒ `None`。"""
+    return "\n".join(x for x in (_last_stop(payload)[1], note) if x) or None
 
 
 def openitems_line() -> str:
