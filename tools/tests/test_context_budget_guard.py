@@ -281,6 +281,10 @@ def _isolate_trace_dir(case: unittest.TestCase, stack: contextlib.ExitStack) -> 
             os.environ, {endurance_env.TRACE_DIR_ENV: str(_tmpdir(case, "trace-iso-"))}))
 
 
+#: OI-20261229-003：本類驗無人續跑那條路（預設拒絕另有專測），顯式打開關。
+_HEADLESS_ON = unittest.mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"})
+
+
 class TmpdirHygieneTest(unittest.TestCase):
     """DEF-200-260：本檔的 `tempfile.mkdtemp` 只准出現在 `_tmpdir` 內（AST，非字串搜尋）。
 
@@ -1624,6 +1628,7 @@ class RelayStateTest(unittest.TestCase):
                                     "next_run_time": ""}), [])
 
 
+@_HEADLESS_ON
 class PatrolHandbackIsItsOwnOutcomeTest(unittest.TestCase):
     """PRD §4.5.10 E2／E4／E5：**掛回巡邏 ≠ 終止 ≠ 叫人**，三者在痕跡上必須一眼可辨。"""
 
@@ -2984,6 +2989,7 @@ class AllowResumeDefaultTest(unittest.TestCase):
         self.assertTrue(self._parse(["--allow-resume"], off="1"))
 
 
+@_HEADLESS_ON
 class ResumeSpawnCarriesTheUnattendedSignalTest(unittest.TestCase):
     """WHY 全文搬至 CrossPlatform_Guard_Line_History.md〈R115 round-label-ok
     cbg ResumeSpawnCarriesTheUnattendedSignalTest WHY〉節。"""
@@ -3251,6 +3257,7 @@ class WeeklyAxisForcesFreshTest(unittest.TestCase):
                 self.assertEqual(bool(resume_route.weekly_why()), hit, (pct, age))
 
 
+@_HEADLESS_ON
 class UnattendedPermissionPostureTest(unittest.TestCase):
     """WHY 全文搬至 CrossPlatform_Guard_Line_History.md〈R115 round-label-ok
     cbg UnattendedPermissionPostureTest WHY〉節。"""
@@ -3420,6 +3427,7 @@ class HandbackAddDirIsResolvedDynamicallyTest(unittest.TestCase):
                       "機器絕對路徑，動態半格只在 spawn argv 這一層")
 
 
+@_HEADLESS_ON
 class HandbackVisibilityTest(unittest.TestCase):
     """WHY 全文搬至 CrossPlatform_Guard_Line_History.md〈R115 round-label-ok
     cbg HandbackVisibilityTest WHY〉節。"""
@@ -3686,6 +3694,7 @@ class HandbackSessionStartAnnounceTest(unittest.TestCase):
         self.assertIn("本 session 尚無量測", briefs[0], "新視窗（無逐字稿）沒有回退成尚無量測")
 
 
+@_HEADLESS_ON
 class RunResumeConsumesTheRouteTest(unittest.TestCase):
     """R95／Pkg-D 消費端：`_run_resume` 只認選路結果——REFUSE 不 spawn、策略落痕跡。"""
 
@@ -3734,6 +3743,13 @@ class RunResumeConsumesTheRouteTest(unittest.TestCase):
         self.assertEqual([e["strategy"] for e in chosen], [planner.STRATEGY_REFUSE])
         self.assertIn("任務書不存在", stderr.getvalue(), "拒絕武裝沒有出聲＝靜默失效")
 
+    def test_without_the_switch_no_resume_is_ever_spawned(self) -> None:
+        """OI-20261229-003：開關未開（預設）⇒ rc 1、零 spawn、痕跡記拒絕原因。"""
+        with unittest.mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": ""}), \
+                contextlib.redirect_stderr(io.StringIO()):
+            rc, events = self._resume({"plan_path": str(self.tmp / "p.md"), "session_id": "sid-1"})
+        self.assertEqual((rc, self.calls), (1, []))
+        self.assertIn("resume_refused_no_main_agent", [e["event"] for e in events])
     def test_the_degraded_route_is_spawned_and_logged(self) -> None:
         """逐字稿缺檔 ⇒ 真的以 FRESH 形態 spawn（無 `-r`），且策略＋原因寫進痕跡。"""
         plan = self.tmp / "p.md"
@@ -3761,6 +3777,7 @@ class RunResumeConsumesTheRouteTest(unittest.TestCase):
         self.assertNotIn("-r", self.calls[0]["argv"])
 
 
+@_HEADLESS_ON
 class RunResumeSurvivesASpawnExceptionTest(unittest.TestCase):
     """WHY 全文搬至 CrossPlatform_Guard_Line_History.md〈R115 round-label-ok
     cbg RunResumeSurvivesASpawnExceptionTest WHY〉節。"""
@@ -3814,6 +3831,7 @@ class RunResumeSurvivesASpawnExceptionTest(unittest.TestCase):
         self.assertTrue(any(e["event"] == "resumed" for e in events))
 
 
+@_HEADLESS_ON
 class ResumeTickWritesStateOnlyAfterConfirmingTest(unittest.TestCase):
     """🔴 R97：`_resume_tick()` 的 "resume" 分支必須等 `_run_resume()` 真的跑完（不論 round-label-ok
     成敗）才寫狀態塊——此前它在呼叫前就先寫 `"resumed"` 並拆排程，若 `_run_resume()`
@@ -4347,6 +4365,7 @@ class Fix2ResumeCallScriptPathIsJsSafeTest(unittest.TestCase):
         self.assertIn(posix, call, "正斜線 POSIX 路徑被 PureWindowsPath 動到了")
 
 
+@_HEADLESS_ON
 class Inv4UnattendedStopsOnFirstNoProgressTest(unittest.TestCase):
     """INV4：無人續跑一次沒進度（權限牆／沒起來／沒改檔）⇒ 同一 reset 視窗**不再** spawn
     下一窗。等價於無人模式 `no_progress_limit` 收成 1，且不得靠 `AUTOSDD_RELAY_NO_PROGRESS_LIMIT`
@@ -4915,6 +4934,7 @@ class Inv5SingleOwnerTest(unittest.TestCase):
                          "list_jobs 量不到（None）卻沒武裝——誤把 fail-open 當成有衝突 owner")
 
 
+@_HEADLESS_ON
 class RelaySettleWindowTest(unittest.TestCase):
     """WHY 全文搬至 CrossPlatform_Guard_Line_History.md〈R115 round-label-ok
     cbg RelaySettleWindowTest WHY〉節。"""
@@ -5310,6 +5330,7 @@ class Fix3UnattendedOutcomeBannerTest(unittest.TestCase):
                          "游標沒有推進 ⇒ 第二次執行又把同一筆結局洗了一次版")
 
 
+@_HEADLESS_ON
 class RelayFailurePathsTest(unittest.TestCase):
     """V-d3／V-d4：失敗態一律進 WINDOW_DONE 判定並重掛哨兵；`state` 不得寫成 resumed。"""
 
@@ -5569,6 +5590,7 @@ class RearmAfterStopAndSentinelEscalateSurviveAVanishedPlanFileTest(unittest.Tes
         self.assertTrue(loud, f"write_relay 失敗導致連告警都發不出去：{alert_calls}")
 
 
+@_HEADLESS_ON
 class RearmAndSentinelRearmedBranchesAlsoAlertLoudOnFailureTest(unittest.TestCase):
     """對抗式複審發現（規則6修復收尾）：`_resume_tick` 的 `rearm` 分支與 `_sentinel_tick`
     的 `arm_reset`／尾段分支此前只把失敗寫進同名 log 事件（`"rearmed"`／
@@ -5844,6 +5866,7 @@ class SettleWindowCrashStillDisposesTest(unittest.TestCase):
 # 塞進 state，於是 `_run_resume()` 內部真正的接線缺口對整個既有鎖群體隱形）。
 
 
+@_HEADLESS_ON
 class RunResumeWritesHandbackPathIntoStateTest(unittest.TestCase):
     """WHY 全文搬至 CrossPlatform_Guard_Line_History.md〈R115 round-label-ok
     cbg RunResumeWritesHandbackPathIntoStateTest WHY〉節。"""
@@ -5931,6 +5954,7 @@ class RunResumeWritesHandbackPathIntoStateTest(unittest.TestCase):
         self.assertEqual(arm_calls, [], "RELAY_NEXT 不該重掛哨兵——下一窗自己會接手")
 
 
+@_HEADLESS_ON
 class APreFailureIsNeverWrittenAsResumedTest(unittest.TestCase):
     """WHY 全文搬至 CrossPlatform_Guard_Line_History.md〈R115 round-label-ok
     cbg APreFailureIsNeverWrittenAsResumedTest WHY〉節。"""
@@ -5992,6 +6016,7 @@ class APreFailureIsNeverWrittenAsResumedTest(unittest.TestCase):
         self.assertEqual(rc, 1)
 
 
+@_HEADLESS_ON
 class RelaySnapshotBeforeIsLoggedTest(unittest.TestCase):
     """R115 修復 F3（V-c3 半格）：spawn 前的 porcelain 快照此前只活在 `_run_resume()` round-label-ok
     的行程記憶體——`relay_spawned.files_changed_prev` 只留下差集的**數字**，事後沒有
@@ -6037,6 +6062,7 @@ class RelaySnapshotBeforeIsLoggedTest(unittest.TestCase):
         self.assertLess(idx_before, idx_resumed, "前快照事件必須先於 resumed 事件落地")
 
 
+@_HEADLESS_ON
 class RunResumeOtherDriverTest(unittest.TestCase):
     """DEF-200-564／565：`_run_resume()`（不 mock）的兩道新閘——spawn 前最後一道（有人在開車 ⇒
     不 spawn、REFUSE、other_driver 為真）與 spawn 後的事實（≥2 條鏈頭 ⇒ other_driver、停棒）。"""
@@ -6189,6 +6215,7 @@ class ArmedPlanStepThreeTest(unittest.TestCase):
             self.assertTrue(planner._RESUME_RULES in argv and "Workflow(" not in argv, argv)
 
 
+@_HEADLESS_ON
 class Flk2HermeticResumeRouteTest(unittest.TestCase):
     """FLK2（DEF-200-654）回歸鎖：受測碼＝`tools/session_resume_planner.py::choose_resume_route`
     的 FRESH 支線（`tools/lib/sessionctl/handoff.py::ensure_mechanical`）與兩支 `_run_resume`
@@ -6327,6 +6354,7 @@ class PrintModeBgCeilingTest(unittest.TestCase):
         self.assertIn(unattended_authz.HARNESS_BG_KILL_MARK, killed)
 
 
+@_HEADLESS_ON
 class RelayCountsResetOnResetAtChangeTest(unittest.TestCase):
     """WHY 全文搬至 CrossPlatform_Guard_Line_History.md〈R115 round-label-ok
     cbg RelayCountsResetOnResetAtChangeTest WHY〉節。"""
@@ -8142,6 +8170,7 @@ def _fresh_transcript(tmp: Path, name: str, age: float = 5.0) -> Path:
     return path
 
 
+@_HEADLESS_ON
 class PatrolNoticeIsDesktopNotHookTest(unittest.TestCase):
     """B3（整合測試）：預防性提醒必須從**巡邏行程**（`_sentinel_tick`）本身觸發，
     不依賴任何 hook（Pre/PostToolUse）事件——本測試從頭到尾只呼叫 `_sentinel_tick`，
@@ -11897,6 +11926,7 @@ def _transcript(tmp: Path, name: str, turns: int, span_seconds: float) -> Path:
     return path
 
 
+@_HEADLESS_ON
 class SentinelArmingCriterionTest(unittest.TestCase):
     """WHY 全文搬至 CrossPlatform_Guard_Line_History.md〈R115 round-label-ok
     cbg SentinelArmingCriterionTest WHY〉節。"""

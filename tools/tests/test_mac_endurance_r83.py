@@ -101,6 +101,10 @@ def _os_name_sites(source: str, names: tuple[str, ...]) -> list[str]:
     return found
 
 
+#: OI-20261229-003：本類驗無人續跑那條路（預設拒絕另有專測），顯式打開關。
+_HEADLESS_ON = unittest.mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"})
+
+
 class SelectIsTheOnlyPlatformQuestionTest(unittest.TestCase):
     """① 平台差異收斂在一個地方（掌舵者訴求 2：架構簡潔／不重複模組）。"""
 
@@ -1084,6 +1088,7 @@ class SelfDisarmTest(unittest.TestCase):
         self.assertIn(mine, backend.list_jobs("AutoSDD_"))
 
 
+@_HEADLESS_ON
 class ResumeJobSelfDisarmThenSentinelArmTest(unittest.TestCase):
     """DEF-200-516（7-C）：續航 job 自拆是延後 bootout、`launchctl list` 仍列它 ⇒ INV5 讓位 ⇒
     尾段後零哨兵（真機 sid 5535e815：53 分鐘）。launchctl 只回固定清單，`arm()` 只記錄。"""

@@ -54,6 +54,10 @@ _OLD_HINT = ("   🔻 降級建議：kind=weekly_scoped 已進收緊帶 ⇒ 建�
              "model: sonnet/haiku 續跑（只建議不自動改模型；cap 不受本行影響）。\n")
 
 
+#: OI-20261229-003：本類驗無人續跑那條路（預設拒絕另有專測），顯式打開關。
+_HEADLESS_ON = unittest.mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"})
+
+
 class _Sandbox(unittest.TestCase):
     """三鍵與子代理旗標先清空、handback 目錄指進沙箱；結束時環境原樣還原。"""
 
@@ -339,6 +343,7 @@ class RoleEnvTest(_Sandbox):
 
 
 # ═══════════════════════════ 5. planner：spawn 的 argv／環境、付費探針 ═══════════════════════════
+@_HEADLESS_ON
 class WakeSpawnCarriesTheRolesTest(_Sandbox):
     """打真的 `_run_resume()`，只把 `subprocess.run` 換成錄影替身（計算面全程真跑）。
 
@@ -638,6 +643,7 @@ if os.environ.get("RECORD_NEW"):
 """
 
 
+@_HEADLESS_ON
 class EffortReachesEveryWindowTest(_Sandbox):
     """端到端：參數檔（暫存 repo 的 `env.shared`）→ 三個開窗入口 → 假 claude 行程實收的 argv。
     不開視窗：只把執行檔換成錄影腳本，旗標一律由受測碼自己組。"""

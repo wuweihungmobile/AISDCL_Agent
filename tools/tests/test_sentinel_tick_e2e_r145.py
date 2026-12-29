@@ -459,6 +459,8 @@ class ManualRegisterThenWakeE2ETest(unittest.TestCase):
             prefix="def456_manual_e2e_", ignore_cleanup_errors=True)))
         env = {"AUTOSDD_TRACE_DIR": str(self.tmp / "traces"),
                "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp),
+               "AUTOSDD_HANDBACK_DIR": str(self.tmp / "handback"),
+               "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff"),
                "AUTOSDD_HEADLESS_AUTOSTART": "1"}  # 本類驗無人續跑那條路（預設拒絕另有專測）
         self.enterContext(unittest.mock.patch.dict(os.environ, env))
         self.enterContext(unittest.mock.patch("tempfile.gettempdir", return_value=str(self.tmp)))

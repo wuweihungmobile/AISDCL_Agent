@@ -193,19 +193,23 @@ def retire(planner, args, plan: Path, log: Path, sid: str, event: str, why: str,
     return 0
 
 
-def _announce_absent(sid: str, transcript: Path, handback, S: dict) -> None:
-    """機械層交接包＋佇列通知（同一事件只會走到一次：之後哨兵已拆）。失敗不得擋收場。"""
-    from . import handoff, lost_window, switch  # noqa: PLC0415
+def _announce_absent(sid: str, transcript: Path, handback: Path | None, S: dict) -> None:
+    """機械層交接包＋佇列通知（同一事件只會走到一次：之後哨兵已拆）。通知沿用同一份交接檔
+    （不另寫第二份）。失敗不得擋收場。"""
+    from . import handoff, lost_window, park_announce, switch  # noqa: PLC0415
 
     try:
+        repo = S.get("repo") or lost_window._REPO  # noqa: SLF001
         pkg = (S.get("ensure") or handoff.ensure_mechanical)(sid, transcript, env=os.environ,
-                                                             repo=lost_window._REPO)  # noqa: SLF001
-        lost_window._announce(  # noqa: SLF001
-            sid, pkg, os.environ, S, "主控視窗不在（不自動開窗）",
-            f"session {sid[:8]} 撞線後額度回來了，但主視窗不在。要接手請手動開；交接：{handback}")
+                                                             repo=repo)
+        text = handback.read_text(encoding="utf-8") if handback else None
+        park_announce.announce(
+            sid, pkg, {}, [], env=os.environ, notify=S.get("notify"), repo=repo,
+            tail=_HANDBACK_TAIL, handback_text=text and f"{text}交接包：{pkg}\n",
+            title="主控視窗不在（不自動開窗）",
+            body=f"session {sid[:8]} 撞線後額度回來了，但主視窗不在；要接手請手動開。")
     except Exception as exc:  # noqa: BLE001
         switch.trace("no_main_window_notify_failed", sid=sid, error=type(exc).__name__)
-
 
 def _clear_side_state(sid: str, why: str, *, cancel_park: bool) -> tuple[bool, int | None]:
     import sentinel_lifecycle_arm  # noqa: PLC0415
