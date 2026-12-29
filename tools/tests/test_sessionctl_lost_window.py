@@ -51,7 +51,8 @@ class _Base(unittest.TestCase):
         self.live_stamps, self.calls = {}, []
         self.S = {
             "sessions_dir": self.reg, "repo": self.repo, "platform": "win32",
-            "created_of": self.live_stamps.get, "boot": lambda: None, "pid_alive": lambda _p: False,
+            "created_of": self.live_stamps.get, "pid_alive": lambda _p: False,
+            "boot": lambda: (NOW - timedelta(days=1)).timestamp(),
             "quota": lambda: "CONTINUE", "backlog": lambda: [],
             "transcript": lambda _s: self.transcript,
             "ensure": lambda sid, tp, **kw: self.tmp / "pkg.md",
@@ -139,7 +140,10 @@ class DetectAndResumeTest(_Base):
     def test_dead_registry_row_counts_as_seen_alive(self):
         facts.record_start(SID, BORN.timestamp())
         self.row(8244, SID, STAMP, live=False)
-        self.assertEqual(self.patrol(), "resumed")
+        with mock.patch.object(park_announce, "announce"):
+            self.assertEqual(self.patrol(), "skipped:death_time_unknown",
+                             "登記檔殘留列沒有「最後看到它活著」的時刻 ⇒ 量不到，只通知不開窗")
+        self.assertEqual(self.calls, [])
 
     def test_never_seen_is_not_resumed(self):
         self.row(8244, SID, STAMP, entrypoint="sdk-cli", live=False)
@@ -164,11 +168,19 @@ class HumanCloseTest(_Base):
             self.assertEqual(self.patrol(), f"skipped:closed_by_human:{reason}")
         self.assertEqual(self.calls, [])
 
-    def test_other_reason_needs_a_reboot_to_count_as_accident(self):
+    def test_a_reboot_never_turns_a_human_close_into_an_accident(self):
+        """NMA（OI-20261229-003）：人自己關機時剛動過滑鼠，「重開機過＝意外」已刪。"""
         self.seen_then_died(end="other")
         self.assertEqual(self.patrol(), "skipped:closed_by_human:other")
         self.S["boot"] = (NOW - timedelta(minutes=2)).timestamp
-        self.assertEqual(self.patrol(), "resumed")
+        self.assertEqual(self.patrol(), "skipped:closed_by_human:other")
+        self.assertEqual(self.calls, [])
+
+    def test_unmeasured_idle_counts_as_human(self):
+        self.seen_then_died(end="other", idle=None)
+        with mock.patch.object(facts, "user_idle_seconds", return_value=None):
+            facts.record_end(SID, "other", (NOW - timedelta(minutes=9)).timestamp(), idle=None)
+        self.assertEqual(self.patrol(), "skipped:closed_by_human:other")
 
     def test_end_marker_of_an_older_incarnation_is_ignored(self):
         facts.record_end(SID, "prompt_input_exit", (BORN - timedelta(hours=1)).timestamp())
@@ -181,6 +193,51 @@ class HumanCloseTest(_Base):
     def test_without_start_record_the_hook_is_unproven(self):
         self.seen_then_died(started=False)
         self.assertEqual(self.patrol(), "skipped:end_hook_unproven")
+
+
+class OnlyAFreshDeathIsReopenedTest(_Base):
+    """NMA P6：只接回剛當掉的主視窗（45 分鐘內看過它活著、之後沒重開機）；否則只通知一次。"""
+
+    def _only_told(self, reason):
+        with mock.patch.object(park_announce, "announce") as said:
+            self.assertEqual([self.patrol(), self.patrol()], [f"skipped:{reason}"] * 2)
+        said.assert_called_once()
+        self.assertEqual(self.calls, [])
+
+    def test_a_death_older_than_45_minutes_is_only_told(self):
+        facts.record_start(SID, BORN.timestamp())
+        facts.observe(SID, [{"pid": 8244, "procStart": str(STAMP), "entrypoint": "cli"}],
+                      (NOW - timedelta(minutes=46)).timestamp())
+        self._only_told("stale_death")
+
+    def test_a_reboot_since_it_was_last_seen_is_only_told(self):
+        self.seen_then_died()
+        self.S["boot"] = (NOW - timedelta(minutes=2)).timestamp
+        self._only_told("rebooted")
+
+    def test_unknown_boot_time_is_only_told(self):
+        self.seen_then_died()
+        self.S["boot"] = lambda: None
+        self._only_told("boot_unknown")
+
+
+class ColdResumeCostTest(_Base):
+    def test_a_cold_and_big_session_goes_straight_to_a_new_window(self):
+        self.seen_then_died()
+        with mock.patch.object(lost_window, "_prefer_fresh", return_value=True), \
+                mock.patch.object(lost_window, "_fill_main_layer"):
+            self.assertEqual(self.patrol(), "resumed")
+        self.assertEqual([c[0] for c in self.calls], ["spawn"], "冷且划算就不續跑原視窗")
+
+    def test_the_formula_decides_from_the_real_transcript(self):
+        big = dict(self.assistant("tool_use"))
+        big["message"] = dict(big["message"], id="m1", model="claude-opus-5-6",
+                              usage={"input_tokens": 400_000, "output_tokens": 1})
+        self.write_transcript(big, minutes_ago=15)
+        with mock.patch("lib.sessionctl.cachestate.cache_state", return_value={"cold": True}):
+            self.assertTrue(lost_window._prefer_fresh(self.transcript, {}, NOW))
+        with mock.patch("lib.sessionctl.cachestate.cache_state", return_value={"cold": False}):
+            self.assertFalse(lost_window._prefer_fresh(self.transcript, {}, NOW))
 
 
 class NobodyElseAndUnfinishedTest(_Base):
