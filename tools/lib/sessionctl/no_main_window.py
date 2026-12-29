@@ -70,6 +70,17 @@ def resume_refusal(sid: str, *, S: dict | None = None) -> str | None:
     return None
 
 
+def refused_spawn(sid: str) -> bool:
+    """自動續開原 session 之前：人關的 ⇒ 印手動做法並回 True（`park_cli.spawn_resume` 用）。"""
+    from . import lost_window  # noqa: PLC0415
+
+    why = lost_window.human_closed(sid)
+    if why is None:
+        return False
+    print(f"❌ 不自動續跑：{why}。手動做法：在 repo 根執行 `claude -r {sid}`。", file=sys.stderr)
+    return True
+
+
 def park_refusal(sid: str, *, S: dict | None = None) -> tuple[str, str] | None:
     """park 到點能不能開接手視窗：能 ⇒ None；否則 `(標記終態, 原因)`。"""
     from . import lost_window  # noqa: PLC0415

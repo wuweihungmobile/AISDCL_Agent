@@ -1,8 +1,10 @@
 """no_main_agent 家族（OI-20261229-003）：沒有主 Agent 在，任何排程都不得自己起 `claude`。
 
-事故重放與停止：RV-NMA1 人關掉視窗後撞線、reset 已過 ⇒ 真的 `--sentinel-tick` 解除自己、不起 claude；
-RV-NMA2 park 待命中人關視窗 ⇒ park 一併取消、排程拆掉；RV-NMA3 `sessionctl stop` 之後排程器裡沒有東西、
-下一次巡邏也不重掛；RV-NMA4 視窗早就不在（無 SessionEnd）而撞線已過 reset ⇒ 交接＋解除。
+事故重放與停止：
+RV-NMA1 人關掉視窗後撞線、reset 已過 ⇒ 真的 `--sentinel-tick` 解除自己、不起 claude；
+RV-NMA2 park 待命中人關視窗 ⇒ park 一併取消、排程拆掉；
+RV-NMA3 `sessionctl stop` 之後排程器裡沒有東西、下一次巡邏也不重掛；
+RV-NMA4 視窗早就不在（無 SessionEnd）而撞線已過 reset ⇒ 交接＋解除。
 
 全部在工具副本沙盒、真排程器、沙盒 sid；逐字稿是本檔合成的（**不起任何真 claude**，假 claude 只當
 「有沒有人叫它」的偵測器）。收尾依完整沙盒 sid 拆排程。
@@ -78,7 +80,7 @@ def _hit_wall(transcript: Path) -> None:
 
 def _setup(ctx: CaseContext, sb: Sandbox) -> tuple[Path, Path]:
     install_tools(sb)
-    (sb.root / "home" / ".claude" / "sessions").mkdir(parents=True, exist_ok=True)  # 空登記檔＝沒視窗
+    (sb.root / "home" / ".claude" / "sessions").mkdir(parents=True, exist_ok=True)  # 沒視窗
     write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
     transcript = _synthetic_transcript(sb)
     ensure_fake_claude(sb)
@@ -107,7 +109,7 @@ def _assert_silent_and_gone(ctx: CaseContext, sb: Sandbox, event: str) -> None:
 
 @case("RV-NMA1", "no_main_agent", refs=("§4.5.17", "OI-20261229-003"), sched=True)
 def rv_nma1(ctx: CaseContext) -> None:
-    """事故重放：人關視窗 → 撞線且 reset 已過 → 真哨兵巡邏 ⇒ 解除自己、不起 claude、只留一份交接。"""
+    """事故重放：人關視窗 → 撞線且 reset 已過 → 真哨兵巡邏 ⇒ 解除、不起 claude、只留交接。"""
     sb = ctx.sandbox(probe_hooks=False)
     with park_cleanup(sb):
         transcript, plan = _setup(ctx, sb)

@@ -31,12 +31,16 @@ F, Q = costmodel.FRESH_COST_KEY, costmodel.VALUE_Q_KEY
 
 class FactoryTest(unittest.TestCase):
     def test_factory_values_and_sources(self) -> None:
-        """AT-SS-01：出廠 F＝480,000（實測中位 480,734 取整）、q＝1.0；臨界上下文＝480,000。
+        """AT-SS-01：出廠 F＝480,000（實測中位 480,734 取整）、q＝1.0、N＝46、c0＝107,095；
+        臨界上下文約 280,539（計後續讀取，OI-20261229-003 R7），`followup=0` 仍是 480,000。
         WHY：F4 的邊界數字是整個換窗政策的核心，漂移一格就改變誰被換新。"""
         self.assertEqual(costmodel.fresh_cost({}), 480_000)
         self.assertEqual(costmodel.value_q({}), 1.0)
         self.assertEqual(costmodel.fresh_total({}), 960_000)
-        self.assertEqual(costmodel.fresh_ctx_threshold({}), 480_000)
+        self.assertEqual(costmodel.followup_calls({}), 46)
+        self.assertEqual(costmodel.fresh_ctx_tokens({}), 107_095)
+        self.assertAlmostEqual(costmodel.fresh_ctx_threshold({}), 280_539.2, places=0)
+        self.assertEqual(costmodel.fresh_ctx_threshold({}, followup=0), 480_000)
 
     def test_weights_agree_with_keepwarm_and_the_census_units(self) -> None:
         """寫入係數（`W_CC1`／`W_CC5`）住 `tools/lib/sessionctl/costmodel.py` 係數表，
@@ -64,17 +68,32 @@ class FactoryTest(unittest.TestCase):
             self.assertFalse(hasattr(costmodel, name), name)
         self.assertTrue((_REPO / "tools" / "lib" / "sessionctl" / "hold.py").exists())
         names = {s.name for s in quota_policy_env.ENV_SPEC}
-        for key in ("AUTOSDD_SWITCH_FRESH_CTX_TOKENS", "AUTOSDD_SWITCH_MIN_REMAINING_TURNS"):
+        for key in ("AUTOSDD_SWITCH_MIN_REMAINING_TURNS",):
             self.assertNotIn(key, names, key)
 
 
+NO_FOLLOWUP = {costmodel.FOLLOWUP_CALLS_KEY: "0"}
+
+
 class F4Test(unittest.TestCase):
+    def test_accident_context_switches_once_followup_reads_count(self) -> None:
+        """R7：事故那次上下文 392,778（冷）——只算一次重寫會判續跑（舊式），計入後續 46 次呼叫
+        的多讀就判開新；真人打字觸發的轉送（followup=0）維持舊判。"""
+        self.assertTrue(costmodel.fresh_is_cheaper(392_778, cold=True, env={}))
+        self.assertFalse(costmodel.fresh_is_cheaper(392_778, cold=True, env={}, followup=0))
+        self.assertFalse(costmodel.fresh_is_cheaper(392_778, cold=False, env={}))
+
+    def test_small_context_always_resumes(self) -> None:
+        """c ≤ c0 ⇒ 數學上續跑不可能比開新貴。"""
+        self.assertFalse(costmodel.fresh_is_cheaper(107_095, cold=True, env={}))
+
     def test_boundary_equal_does_not_switch_one_more_does(self) -> None:
         """AT-SS-01／MU-03：冷、c=480,000 ⇒ 不換（相等）；480,001 ⇒ 換。WHY：嚴格大於——相等時兩邊
         一樣貴，保留上下文較有價值。寫成 `>=` 或把 `(1+q)` 漏乘（臨界腰斬成 240,000）都必紅。"""
-        self.assertFalse(costmodel.fresh_is_cheaper(480_000, cold=True, env={}))
-        self.assertTrue(costmodel.fresh_is_cheaper(480_001, cold=True, env={}))
-        self.assertFalse(costmodel.fresh_is_cheaper(240_001, cold=True, env={}),
+        env = NO_FOLLOWUP
+        self.assertFalse(costmodel.fresh_is_cheaper(480_000, cold=True, env=env))
+        self.assertTrue(costmodel.fresh_is_cheaper(480_001, cold=True, env=env))
+        self.assertFalse(costmodel.fresh_is_cheaper(240_001, cold=True, env=env),
                          "漏乘 (1+q) 的突變")
 
     def test_a_warm_cache_never_switches_however_big(self) -> None:
@@ -92,15 +111,15 @@ class F4Test(unittest.TestCase):
         q 越大越重視上下文（換得更少）；方向反了就是把掌舵者的偏好倒過來。"""
         for q, expect in ((0, 240_000), (1, 480_000), (2, 720_000)):
             with self.subTest(q=q):
-                env = {Q: str(q)}
+                env = {Q: str(q), **NO_FOLLOWUP}
                 self.assertEqual(costmodel.fresh_ctx_threshold(env), expect)
                 self.assertFalse(costmodel.fresh_is_cheaper(expect, cold=True, env=env))
                 self.assertTrue(costmodel.fresh_is_cheaper(expect + 1, cold=True, env=env))
 
     def test_fresh_cost_override_scales_the_threshold(self) -> None:
         """F 加倍 ⇒ 臨界加倍（接手越貴越不該換）；F 腰斬 ⇒ 臨界腰斬。"""
-        self.assertEqual(costmodel.fresh_ctx_threshold({F: "960000"}), 960_000)
-        self.assertEqual(costmodel.fresh_ctx_threshold({F: "240000"}), 240_000)
+        self.assertEqual(costmodel.fresh_ctx_threshold({F: "960000", **NO_FOLLOWUP}), 960_000)
+        self.assertEqual(costmodel.fresh_ctx_threshold({F: "240000", **NO_FOLLOWUP}), 240_000)
 
     def test_f4_applies_strictly_below_the_hard_line(self) -> None:
         """F4 臨界（480,000）必須低於硬線（850,000）：否則快取冷了之後 F4 永遠輪不到、硬線搶先，
@@ -109,9 +128,9 @@ class F4Test(unittest.TestCase):
         self.assertLess(costmodel.fresh_ctx_threshold({}), hard)
 
     def test_reason_text_carries_the_numbers(self) -> None:
-        """命中理由要讓人看懂為什麼：續跑重寫單位、換新單位、臨界各一個數字。"""
+        """命中理由要讓人看懂為什麼：換新單位、上下文、臨界各一個數字。"""
         text = costmodel.f4_reason(600_000, {})
-        for needle in ("F4", "1,200,000", "960,000", "600,000", "480,000"):
+        for needle in ("F4", "960,000", "600,000", "280,539"):
             self.assertIn(needle, text)
 
 
