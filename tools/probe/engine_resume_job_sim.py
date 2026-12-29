@@ -227,14 +227,24 @@ class TestSupersedeRemoveAndTheJobBody(_Case):
     def test_the_job_body_runs_the_engine_then_disarms_itself_and_marks_its_children(self) -> None:
         order, stub = [], _Stub()
         stub.disarm = lambda name: order.append(("disarm", name)) or 0
-        rc = self._run_job(datetime.now().astimezone() - timedelta(minutes=5), stub,
-                           lambda argv, **kw: order.append(("engine", argv, kw)) or
-                           subprocess.CompletedProcess(argv, 5))
+        with mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"}):
+            rc = self._run_job(datetime.now().astimezone() - timedelta(minutes=5), stub,
+                               lambda argv, **kw: order.append(("engine", argv, kw)) or
+                               subprocess.CompletedProcess(argv, 5))
         self.assertEqual(rc, 5, "引擎的 rc 必須原樣成為 job 的 rc")
         self.assertEqual([step[0] for step in order], ["engine", "disarm"], "必須跑完才自拆")
         argv, kw = order[0][1], order[0][2]
         self.assertEqual(argv[1:], ["-m", "autoclaude", str(self.pb)])
         self.assertEqual((kw["cwd"], kw["env"][erj.JOB_ENV]), (str(self.cwd), _JOB))
+
+    def test_without_a_main_agent_the_engine_never_starts_but_the_job_still_disarms(self) -> None:
+        # 沒有主 Agent 在，到點只通知（PRD §4.5.17；OI-20261229-003）
+        ran, stub = [], _Stub()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("AUTOSDD_HEADLESS_AUTOSTART", None)
+            self._run_job(datetime.now().astimezone() - timedelta(minutes=5), stub,
+                          lambda *a, **k: ran.append(a))
+        self.assertEqual((ran, stub.disarmed), ([], [_JOB]))
 
     def test_a_stale_fire_never_reruns_the_playbook_but_still_disarms(self) -> None:
         ran, stub = [], _Stub()

@@ -237,6 +237,20 @@ class QuotaVerdictWhyTest(unittest.TestCase):
 class TokenRefreshTest(_Sandbox):
     """C1 恢復：過期＋明示需要額度＋閂鎖放行才叫一次最小 `claude -p`；絕不碰憑證檔。"""
 
+    def setUp(self) -> None:
+        super().setUp()
+        opened = mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"})
+        opened.start()
+        self.addCleanup(opened.stop)
+
+    def test_without_a_main_agent_it_never_starts_claude_nor_takes_the_latch(self) -> None:
+        ran: list = []
+        with mock.patch.dict(os.environ):
+            os.environ.pop("AUTOSDD_HEADLESS_AUTOSTART")  # 出廠狀態（PRD §4.5.17）
+            self.assertFalse(self._refresh(T0, ran))
+        self.assertEqual(ran, [])
+        self.assertFalse((self.cache_dir / QTR.LATCH_NAME).exists(), "被門擋下不得消耗八小時一次的機會")
+
     def _refresh(self, now: float, ran: list, rc: int = 0, exe: str | None = "claude") -> bool:
         return QTR.refresh_once(now=now, which=lambda _n: exe,
                                 run=lambda argv, prompt: ran.append((argv, prompt)) or rc)

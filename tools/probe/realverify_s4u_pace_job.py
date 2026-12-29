@@ -40,6 +40,7 @@ def job_env(spec: dict, base: dict, *, rp: bool = False) -> dict:
     e["TEMP"] = e["TMP"] = e["TMPDIR"] = spec["rp_tmp" if rp else "tmp"]
     e["AUTOSDD_TRACE_DIR"] = spec["trace"]
     e["PYTHONUTF8"] = "1"
+    e["AUTOSDD_HEADLESS_AUTOSTART"] = "1"  # 驗的是放行後的鏈；claude 由 _claude_is_fake 確認是假的
     e.pop("AUTOSDD_QUOTA_TOKEN_REFRESH", None)  # 只有 read_pace 自己會設（無人消費端的明示旗標）
     if spec.get("cfg"):
         e["CLAUDE_CONFIG_DIR"] = spec["cfg"]

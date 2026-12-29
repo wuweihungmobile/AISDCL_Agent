@@ -16277,7 +16277,7 @@ class SimulationProbeSelftestTest(unittest.TestCase):
                ("pacing_simulator.py", ["--selftest"], "FAIL 0"),
                ("zero_token_telemetry_window.py", ["--selftest"], "自證：6/6"),
                ("two_project_fanout_probe.py", [], None),
-               ("engine_resume_job_sim.py", ["--selftest"], "自證：13/13"))
+               ("engine_resume_job_sim.py", ["--selftest"], "自證：14/14"))
 
     def test_each_simulation_probe_selftest_passes(self) -> None:
         for probe, flags, phrase in self._PROBES:  # 模擬器狀態住記憶體（逾 300 s＝又走回落盤）
