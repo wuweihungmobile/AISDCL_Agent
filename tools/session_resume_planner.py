@@ -1664,7 +1664,7 @@ def main(argv: list[str]) -> int:
             rc, moment = _register_and_record(out, state, at, RESUME_TICK, at_expr)
             if rc != 0: return rc  # noqa: E701 — 同上
             print(schedule_backend.select().credential_line(moment))
-            print("   ℹ️  醒來那一跑" + (("會自動續跑。" if not unattended_authz.headless_autostart_refusal() else "不起無人視窗，只巡邏與留交接。") if args.allow_resume else "只探測＋留痕。"))
+            print("   ℹ️  醒來那一跑" + (("會自動續跑。" if not unattended_authz.headless_autostart_refusal() else "不起無人視窗，只巡邏與留交接。") if args.allow_resume else "只探測＋留痕。"))  # noqa: E501
     return 0
 
 
