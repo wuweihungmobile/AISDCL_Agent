@@ -22,7 +22,14 @@ from ..sandbox import Sandbox
 from . import CaseContext
 from .prd_px_lib import ev, px
 from .prd_px_wake import events, fresh_quota, limit_text, reset_in
-from .sentinel import append_limit_event, arm, planner, task_name, tick
+from .sentinel import (
+    append_limit_event,
+    arm,
+    planner,
+    refused_by_default,
+    task_name,
+    tick,
+)
 from .sessionctl_park import (
     ProbeFailed,
     age_transcript,
@@ -121,7 +128,8 @@ def wake_chain(ctx: CaseContext, sb: Sandbox, *, claude: str, notify: bool) -> d
     # WHY（D-20）：通知開啟值只准關閉值進 job 環境；wake tick 會重排哨兵＝登記，帶 `AUTOSDD_DESKTOP_NOTIFY=1`
     # 對沙盒目標登記 ⇒ rc 2。重投需要通知開啟值，所以改由**不登記**的 junk tick 承擔（見下）。
     t0 = time.time()
-    r2 = tick(sb, plan, claude=claude, **base)
+    # OI-20261229-003：放行開關只放在這一跑 wake tick 的子行程環境（它重排出的排程不帶開關）
+    r2 = tick(sb, plan, claude=claude, **base, AUTOSDD_HEADLESS_AUTOSTART="1")
     stop.set()
     th.join(timeout=5)
     if notify:  # 重投：不登記的 junk tick（第一次投遞已入列，這一輪巡邏重投並寫 delivered 憑證）
@@ -147,7 +155,9 @@ def _after_ts(tp: Path, t: float) -> int:
 @px("RV-PX26", "S＋C＋R", ("resumed", "prepare_precheck", "notify_redelivered"), refs=("R112 REQ-W1/W3/W4/W5/W7",), long=True, sched=True, min_wall=270, designed=300)
 def px26(ctx: CaseContext) -> None:
     """施工圖 A5a（TCS:610）：撞線記錄（reset＝now＋3～4 分）→哨兵 arm_reset→到 reset＋skew 巡邏→探針→真 `claude -p -r --model haiku`；
-    第一次通知投遞失敗（無東西可救的 loud 告警 ⇒ 失投佇列，`AUTOSDD_DESKTOP_NOTIFY=1`），下一次巡邏重投並寫出 delivered 憑證。"""
+    第一次通知投遞失敗（無東西可救的 loud 告警 ⇒ 失投佇列，`AUTOSDD_DESKTOP_NOTIFY=1`），下一次巡邏重投並寫出 delivered 憑證。
+    OI-20261229-003：預設（不帶放行開關）到點的巡邏拒絕收場；喚醒鏈只在 wake tick 帶開關時走完。"""
+    ctx.evidence("RV-PX26 " + refused_by_default(ctx))
     sb, exe = _real_claude_sandbox(ctx)
     with park_cleanup(sb):
         o = wake_chain(ctx, sb, claude=exe, notify=True)
@@ -172,7 +182,9 @@ def px26(ctx: CaseContext) -> None:
 @px("RV-PX27", "S＋C", ("unattended_posture", "handback_visible", "relay_progress", "sentinel_rearmed"), refs=("R113 G1~G4",), long=True, sched=True, min_wall=270, designed=300)
 def px27(ctx: CaseContext) -> None:
     """施工圖 A6（TCS:611）：同 A26 的喚醒鏈。spawn 命令列含 `settings.unattended.json`；下一個真 `claude -p` 的 SessionStart 公告該 handback；
-    RELAY 狀態依序前進；fire 後新排程 NextRunTime 非空。"""
+    RELAY 狀態依序前進；fire 後新排程 NextRunTime 非空。
+    OI-20261229-003：預設（不帶放行開關）到點的巡邏拒絕收場；喚醒鏈只在 wake tick 帶開關時走完。"""
+    ctx.evidence("RV-PX27 " + refused_by_default(ctx))
     sb, exe = _real_claude_sandbox(ctx)
     with park_cleanup(sb):
         o = wake_chain(ctx, sb, claude=exe, notify=False)
@@ -203,11 +215,17 @@ def px27(ctx: CaseContext) -> None:
 @px("RV-PX18", "S＋P", ("route_fresh", "handback_written"), refs=("§8-10",), sched=True)
 def px18(ctx: CaseContext) -> None:
     """§8-10（TCS:602）：喚醒後 context 不可用 ⇒ FRESH。哨兵武裝、撞線（reset 已過），到點前把沙盒逐字稿改名（不可續），執行續航 Action
-    （`--resume-tick`）⇒ 痕跡選路 FRESH、handback 檔存在（FRESH 的真 `claude -p` 帶 handback 路徑，haiku）。"""
+    （`--resume-tick`）⇒ 痕跡選路 FRESH、handback 檔存在（FRESH 的真 `claude -p` 帶 handback 路徑，haiku）。
+    OI-20261229-003：預設（不帶放行開關）同一前提的 `--resume-tick` 拒絕收場；FRESH 只在開關打開時驗。"""
+
+    def _unresumable(tp: Path) -> None:
+        tp.rename(tp.with_suffix(".jsonl.renamed"))
+
+    ctx.evidence("RV-PX18 " + refused_by_default(ctx, "--resume-tick", before=_unresumable))
     sb, _exe = _real_claude_sandbox(ctx)
     hb = sb.root / "hb"
     hb.mkdir()
-    base = {**HAIKU, "AUTOSDD_HANDBACK_DIR": str(hb)}
+    base = {**HAIKU, "AUTOSDD_HANDBACK_DIR": str(hb), "AUTOSDD_HEADLESS_AUTOSTART": "1"}
     with park_cleanup(sb):
         tp = seed_session(ctx, sb)
         age_transcript(tp, 3 * 3600)

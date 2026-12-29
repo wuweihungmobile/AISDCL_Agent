@@ -192,7 +192,8 @@ def refused_by_default(ctx: CaseContext, verb: str = "--sentinel-tick", before=N
         if before:
             before(tp)
         write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
-        r = planner(sb, verb, "--plan", str(plan), "--task-name", task_name(sb), timeout=900)
+        r = planner(sb, verb, "--plan", str(plan), "--task-name", task_name(sb),
+                    "--claude", str(ensure_fake_claude(sb)), timeout=900)  # 被叫就會記帳的替身
         names = held_without_main(ctx, sb, r)
     return f"預設（不帶開關）{verb}：sentinel_no_main_window、替身 0 次、交接已寫、排程已拆；痕跡 {names}"  # noqa: E501
 

@@ -20,7 +20,16 @@ from pathlib import Path
 from ..sandbox import Sandbox
 from . import CaseContext
 from .prd_px_lib import ev, px
-from .sentinel import _env, append_limit_event, arm, log_events, planner, task_name, tick
+from .sentinel import (
+    _env,
+    append_limit_event,
+    arm,
+    log_events,
+    planner,
+    refused_by_default,
+    task_name,
+    tick,
+)
 from .sessionctl_park import (  # noqa: E501
     PY,
     age_transcript,
@@ -185,7 +194,9 @@ def px21(ctx: CaseContext) -> None:
 def px32(ctx: CaseContext) -> None:
     """§4.5.4（TCS:616）：週軸讀數 ≥ converge 一律 FRESH。兩變體（sandbox 額度快取週軸 50%，四錨點整組下修）：converge＝20
     （讀數在其上）⇒ 選路 FRESH 且痕跡理由含週軸；converge＝60（讀數在其下）⇒ 不因週軸改路（RESUME）。
-    被叫起的 `claude` 以 `--probe-command` 換成不做事的 .cmd（本案例只驗選路，不花真 claude）。"""
+    被叫起的 `claude` 以 `--probe-command` 換成不做事的 .cmd（本案例只驗選路，不花真 claude）。
+    OI-20261229-003：先驗預設（不帶放行開關）根本走不到選路；選路兩變體只在開關打開時比。"""
+    ctx.evidence("RV-PX32 " + refused_by_default(ctx))
     outs = {}
     for label, conv in (("above", "20"), ("below", "60")):
         sb = ctx.sandbox(probe_hooks=False)
@@ -193,7 +204,8 @@ def px32(ctx: CaseContext) -> None:
         shim = sb.root / "noop_claude.cmd"
         shim.write_text("@echo off\r\nexit /b 0\r\n", encoding="utf-8", newline="")
         keys = {"AUTOSDD_QUOTA_NOTICE_PCT": str(int(conv) - 10), "AUTOSDD_QUOTA_CONVERGE_PCT": conv,
-                "AUTOSDD_QUOTA_PREPARE_PCT": str(int(conv) + 20), "AUTOSDD_QUOTA_HALT_PCT": "100"}
+                "AUTOSDD_QUOTA_PREPARE_PCT": str(int(conv) + 20), "AUTOSDD_QUOTA_HALT_PCT": "100",
+                "AUTOSDD_HEADLESS_AUTOSTART": "1"}  # 只放在本案直接起的 tick 子行程環境
         with park_cleanup(sb):
             tp = seed_session(ctx, sb)
             age_transcript(tp, 3 * 3600)
