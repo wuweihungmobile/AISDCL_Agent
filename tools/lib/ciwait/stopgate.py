@@ -171,10 +171,11 @@ def stop_gate(now: float, fresh_min: float = CACHE_FRESH_MIN, *,
     unsure, work = _findings(now, fresh_min)
     facts = facts_line()
     if not unsure and not work:
-        if not facts or not remember or _told_lately(["facts"], now):
+        if not facts:
             return StopGate()
-        record("note", facts, now)
-        return StopGate(note=f"🟡 CI 修正卡在本機：{facts}")
+        if remember and not _told_lately(["facts"], now):
+            record("note", facts, now)
+        return StopGate(note=f"🟡 CI 修正卡在本機：{facts}")  # 不推回，但每次收工都看得見
     body = "\n".join(f"- {x}" for x in [*(text for _k, text in unsure), *work,
                                         *([facts] if facts else [])])
     text = (f"🔴 CI 非綠看板：\n{body}\n沒有無人修復窗口，由在線主控處理（自己修或派子代理）。"

@@ -260,6 +260,41 @@ class TestStopHookWiring(unittest.TestCase):
         self.assertEqual(doc.get("decision"), "block", done.stderr)
         self.assertIn("missing=77", doc["reason"])
 
+    def _ci_cache(self, **extra) -> None:
+        trace = self.tmp / "tr"
+        trace.mkdir(exist_ok=True)
+        body = {"at": time.time(), "rc": 0, "check": "CI_BOARD_CHECK=ok",
+                "red_gate": {"rc": 0, "work": []}, **extra}
+        (trace / "ci_board_cache.json").write_text(json.dumps(body), encoding="utf-8")
+
+    def _said(self, done) -> str:
+        self.assertEqual(done.returncode, 0, done.stderr)
+        doc = json.loads(done.stdout or "{}")
+        self.assertNotIn("decision", doc, "只出聲、不推回")
+        return doc.get("systemMessage", "")
+
+    def test_a_ci_note_is_shown_on_every_stop_without_pushing(self) -> None:
+        self._ci_cache(facts=["缺陷群沒進主控積壓：X"])
+        for _ in range(2):
+            self.assertIn("沒進主控積壓", self._said(self._run(claim="任務完成。")))
+
+    def test_the_second_unsure_stop_still_says_one_line(self) -> None:
+        self._ci_cache(rc=3, check="CI_BOARD_CHECK=unknown reason=讀不到")
+        first = json.loads(self._run(claim="任務完成。").stdout)
+        self.assertEqual(first["decision"], "block")
+        self.assertIn("判不出", self._said(self._run(claim="任務完成。")))
+
+    def test_a_non_pushing_branch_says_the_red_and_keeps_the_push(self) -> None:
+        self._ci_cache(rc=3, check="CI_BOARD_CHECK=unknown reason=讀不到")
+        asked = _transcript(self.tmp, [_user("做"), _assistant(ask=True), _assistant("任務完成。")])
+        for done in (self._run(claim="任務完成。", transcript=str(asked)),
+                     self._run(claim="任務完成。", active=True)):
+            self.assertIn("CI 非綠看板", self._said(done))
+        again = _transcript(self.tmp, [_user("做"), _assistant("任務完成。")])
+        done = self._run(claim="任務完成。", transcript=str(again))
+        self.assertEqual(json.loads(done.stdout)["decision"], "block",
+                         "前面只出聲的兩次不得用掉這一次推回")
+
     def test_the_second_stop_and_a_question_in_the_turn_are_silent(self) -> None:
         self.assertEqual(self._run(active=True).stdout, "")
         asked = _transcript(self.tmp, [_user("做"), _assistant(ask=True), _assistant(_INCIDENT)])

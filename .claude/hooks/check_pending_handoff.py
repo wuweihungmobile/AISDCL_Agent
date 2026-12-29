@@ -371,18 +371,47 @@ def _say(note: str) -> int:
     return 0
 
 
+def _join(*lines: str) -> str:
+    return "\n".join(filter(None, lines))
+
+
+def _ci_stop(remember: bool = False):
+    """CI 看板的收工判決（`stopgate.StopGate`）；`remember=False`＝只看、不佔掉那一次推回。"""
+    try:
+        if ciboard:
+            now = datetime.now(timezone.utc).timestamp()
+            return ciboard.stop_gate(now, remember=remember)
+    except Exception:  # noqa: BLE001 — fail-open
+        pass
+    return None
+
+
+def _ci_line(got=None) -> str:
+    """不推回時仍要看得見的一行（APD §21.12 七）：紅的首兩行或提示行，並留一列紀錄。"""
+    got = got or _ci_stop()
+    if got is None:
+        return ""
+    line = " ".join(got.block.splitlines()[:2])[:300] or got.note
+    if line:
+        try:
+            ciboard.stopgate.record("note", line, datetime.now(timezone.utc).timestamp())
+        except Exception:  # noqa: BLE001 — 紀錄寫不進去不影響出聲
+            pass
+    return line
+
+
 def main() -> int:
     try:
         if os.environ.get("AUTOSDD_HANDOFF_GUARD_OFF") or os.environ.get("AUTOSDD_UNATTENDED"):
-            return 0
+            return _say(_ci_line())
         payload = read_hook_payload()
         # 🔴 迴圈煞車：CC 只在「這一回合是 Stop hook 造成的續跑」時才給 True ⇒ 第二次一律放行。
         if payload.get("stop_hook_active"):
-            return 0
+            return _say(_ci_line())
         claim = str(payload.get("last_assistant_message") or "")
         transcript = str(payload.get("transcript_path") or "")
         if not claim or not transcript:
-            return 0
+            return _say(_ci_line())
         sid = str(payload.get("session_id") or "")
         # 已交棒（新視窗已 ack 或 spawn）的舊 session：收尾只寫「決定請到新視窗回答」，不推回
         # （R217 F7：推回會逼舊視窗再問一次，兩個視窗問同一件事）。判準單一家＝seal.handed_over。
@@ -394,7 +423,7 @@ def main() -> int:
 
             # DEF-200-703 D-5：本次 Stop 備援會開窗（與 sessionctl_guard 同一謂詞）＝視同已交棒
             if sid and (seal.handed_over(sid) is not None or sealhandover.will_launch(payload)):
-                return 0
+                return _say(_ci_line())
         except Exception:  # noqa: BLE001 — 判不出就照常判（fail-open 方向＝維持既有守衛）
             pass
         state = gate.load_state() if gate else None  # 只讀帳本、零子行程；讀不到＝None＝放行
@@ -402,24 +431,28 @@ def main() -> int:
         hits = pending_handoff_hits(claim)
         mid = midwork_hits(claim) if midwork and midwork.background_idle(payload) else []
         und = bool(state and state.undriven)
-        red = ciboard.gate_reason(datetime.now(timezone.utc).timestamp()) if ciboard else ""
+        peek = _ci_stop()  # 先只看：下面不推回的分支不得用掉那一次推回
+        red = peek.block if peek else ""
         if not hits and not mid and not und and not red:
-            return _say(note)
+            return _say(_join(note, _ci_line(peek)))
         mute = _quota_mute(payload)  # 只在「有東西要推」時才算（plan 讀額度，不是每次 Stop 都付）
         if mute == "wall":  # 牆中：三種推回全部不出（REQ-QW-15；牆中推回只會燒冷重寫）
-            return _say(note)
+            return _say(_join(note, _ci_line(peek)))
         tools = tools_this_turn(transcript)
         if ASK_TOOL in tools:
-            return _say(note)
+            return _say(_join(note, _ci_line(peek)))
         evidence = work_evidence(payload, tools) if (mid or und) else False
         mid = midwork_stop(payload, claim, tools, evidence) if mid else []
         oi = gate.stop_verdict(state, payload, os.environ, evidence=evidence) if und else ""
         if oi and mute == "quota":  # 準備帶：完成閘只出一行 systemMessage，不推回、不 mark_pushed
-            note, oi = "\n".join(filter(None, (note, oi.splitlines()[0][:200]))), ""
-        if red and mute == "quota":  # 無主紅同上：準備帶只出一行
-            note, red = "\n".join(filter(None, (note, red.splitlines()[0][:200]))), ""
+            note, oi = _join(note, oi.splitlines()[0][:200]), ""
+        if mute == "quota":  # 無主紅同上：準備帶只出聲、不推回
+            red, ci_note = "", _ci_line(peek)
+        else:  # 真的要判了才佔掉那一次推回
+            got = _ci_stop(remember=True)
+            red, ci_note = (got.block, got.note) if got else ("", "")
         if not hits and not mid and not oi and not red:
-            return _say(note)
+            return _say(_join(note, ci_note))
         if hits:
             _trace(hits, sid)
         if mid:
@@ -428,12 +461,12 @@ def main() -> int:
             gate.mark_pushed(sid)  # 供保溫閘讓路（同回合不再叫主控掛保溫）
         reason = "\n".join(part for part in (midwork.block_message(mid) if mid else "",
                                             handoff_reason(hits, payload) if hits else "",
-                                            oi, red, note) if part)
+                                            oi, red, note, ci_note) if part)
         doc = {"decision": "block", "reason": reason,
                "systemMessage": (system_headline(hits, payload) + "，"
                                  "、說要接著做卻沒有任何背景工作會叫醒主控，"
                                  "或 OIR 有未驅動的未結項、或 main 有無主紅 CI；已推回主控一次"
-                                 "（第二次 Stop 放行）。")}
+                                 "（第二次 Stop 放行）。" + (f"\n{ci_note}" if ci_note else ""))}
         sys.stdout.write(json.dumps(doc, ensure_ascii=True) + "\n")
         sys.stdout.flush()
         return 0
