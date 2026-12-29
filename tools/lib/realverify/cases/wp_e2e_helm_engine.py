@@ -7,13 +7,16 @@
 沙盒 `env.shared` 開 `OPENITEMS_HELM`；MiniMax 金鑰只寫進沙盒 `AutoClaude/.env` 且案例結束即刪（從不印出、不進證據）。
 WP32／33 的沙盒是 repo 副本（真 `tools/`＋引擎原始碼，RV-WP68 的 `_clone`），讓資料根＝程式根：引擎 evaluator `openitems check --run`
 真跑案例、帳列寫進副本帳本、驅動器讀得到（正式環境即此形態）。副本的 RV-L1 換成不掛 hook 的輕量版（副本沒有 `.venv` 載具）。
-WP31 用 `autoclaude-dry-run`（引擎 `--dry-run`：不起 claude／Brain，evaluator 照跑）。"""
+WP31 用 `autoclaude-dry-run`（引擎 `--dry-run`：不起 claude／Brain，evaluator 照跑）。
+OI-20261229-003：WP32～34 各有兩半。預設（不帶放行開關）驅動器被拒（項目 `convert` 成 `work`、原因 `no_main_agent`、引擎與 claude 都不起）；
+原斷言在開關打開的對照組驗。排程器起的 job 不繼承環境，開關不得寫進 job 引數或任何檔 ⇒ 拿排程器登記的 Action 引數、子行程帶環境直接跑。"""
 
 from __future__ import annotations
 
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -25,7 +28,7 @@ from ..driver import EnvMissing
 from ..sandbox import REPO, kill_tree, main_checkout_root, projects_dir, slug_of
 from . import CaseContext, case
 from .prd_px_lib import ev
-from .sessionctl_park import PY, axis, ps, run
+from .sessionctl_park import PY, axis, get_task, ps, run
 from .wp_e2e_cov import _clone
 from .wp_e2e_drive import (
     _attempts,
@@ -33,6 +36,7 @@ from .wp_e2e_drive import (
     _drive_setup,
     _events_of,
     _open_item,
+    _prefix_tasks,
     _run_driver,
     _wait_events,
     mark_human_present,
@@ -44,6 +48,7 @@ _WIN = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 # MiniMax-M2.7 列價假設（USD／百萬 token，輸入／輸出）；只供護欄推估（REQ-WP-112 門檻 50 美元）
 _PRICE_IN, _PRICE_OUT, _OUT_TOKENS_PER_CALL = 0.30, 1.20, 2000
 _GOAL_CALL_CAP = 5  # 單次引擎跑的 Brain 呼叫次數上界（goal 驗證／補完／演化）
+_SWITCH = {"AUTOSDD_HEADLESS_AUTOSTART": "1"}  # 只放進本案直接起的子行程環境
 
 
 def _ck_count() -> int:
@@ -195,6 +200,50 @@ def _trail(evs: list[dict]) -> str:
     return str([(e["ev"], e.get("result"), e.get("reason"), str(e.get("evidence") or e.get("detail") or "")[:120]) for e in evs])
 
 
+def _check_refused(ctx: CaseContext, sb, item: str) -> str:
+    """拒絕收場：讀到本案原因（`convert`／`no_main_agent`），沒有任何一步起過、引擎與 claude 0 次。"""
+    evs = _events_of(sb, item)
+    conv = [e for e in evs if e["ev"] == "convert"]
+    ctx.check(bool(conv) and conv[-1].get("kind") == "work" and "no_main_agent" in str(conv[-1].get("why")), f"應 convert(work, no_main_agent)：{conv} {_trail(evs)}")
+    ctx.check(not [e for e in evs if e["ev"] in ("start", "attempt", "close")], f"被拒的項目不得起跑、記次或結案：{_trail(evs)}")
+    ctx.check(not _transcripts(sb) and not _engine_log(sb) and not _engine_procs(sb), f"起了 claude／引擎：逐字稿 {_transcripts(sb)} 引擎 log {_engine_log(sb)[-300:]}")
+    return f"convert(work) why={conv[-1]['why'][:60]}；引擎 log／沙盒逐字稿／引擎行程皆 0"
+
+
+def _refused_on_schedule(ctx: CaseContext, sb, prefix: str, item: str) -> str:
+    """預設（不帶開關）：真排程到點叫起的 `run-driver` 被拒，一次性排程自拆。"""
+    _wait_events(sb, item, lambda e: _fresh_quota(sb) and any(x["ev"] in ("convert", "attempt") for x in e), timeout_s=420)
+    note = _check_refused(ctx, sb, item)
+    end = time.monotonic() + 30
+    while _prefix_tasks(prefix) and time.monotonic() < end:
+        time.sleep(2)
+    ctx.check(not _prefix_tasks(prefix), f"到點被拒後排程應自拆：{_prefix_tasks(prefix)}")
+    return f"預設（不帶開關）真排程到點：{note}；排程已自拆"
+
+
+def _fire_with_switch(ctx: CaseContext, sb, prefix: str, item: str, timeout_s: float = 900) -> str:
+    """開關對照組：取排程器登記的 Action 引數、撤掉該排程，子行程直接跑並帶放行開關；回子行程輸出。"""
+    task = [e for e in _events_of(sb, item) if e["ev"] == "drive"][-1]["task"]
+    registered = get_task(task)
+    ctx.check(registered is not None, f"排程器查不到待跑工作 {task}：{_trail(_events_of(sb, item))}")
+    args = [p.strip('"') for p in shlex.split(registered["arguments"], posix=False)]
+    ctx.check("run-driver" in args and task in args, f"Action 引數不是本項的 run-driver：{args}")
+    ctx.check(not _disarm_prefix(prefix), "撤不掉排程（到點的第二個行程會混進事件序）")
+    log = sb.root / f"driver_switch_{len(list(sb.root.glob('driver_switch_*.log'))) + 1}.log"
+    with log.open("w", encoding="utf-8") as out:
+        proc = subprocess.Popen([PY, *args], cwd=str(sb.root), env=sb.env(_SWITCH), stdout=out, stderr=subprocess.STDOUT, creationflags=_WIN)
+        try:
+            end = time.monotonic() + timeout_s
+            while proc.poll() is None and time.monotonic() < end:
+                _fresh_quota(sb)  # 快取 TTL 180 秒：跑動期間要持續刷新
+                time.sleep(5)
+            ctx.check(proc.poll() is not None, f"run-driver {timeout_s:.0f}s 未收尾：{_trail(_events_of(sb, item))}")
+        finally:
+            if proc.poll() is None:
+                kill_tree(proc)
+    return log.read_text(encoding="utf-8", errors="replace")
+
+
 @case("RV-WP31", "workprogress", refs=("E2E-WP-31", "REQ-WP-63"), sched=True, lease_minutes=30)
 def rv_wp31(ctx: CaseContext) -> None:
     """E2E-WP-31：`OPENITEMS_HELM=autoclaude-dry-run`，真 `run-driver` 生成 playbook 交真引擎 `--dry-run`：引擎 rc 0、evaluator（`openitems check --id`）過 ⇒ 項目 closed；
@@ -237,8 +286,10 @@ def rv_wp32(ctx: CaseContext) -> None:
     sb, prefix, key_file = _clone_setup(ctx)
     before_rows, before_ck = _pass_rows(sb, "RV-L1"), _ck_count()
     try:
+        ctx.evidence("RV-WP32 " + _refused_on_schedule(ctx, sb, prefix, _clone_open(ctx, sb, "RV-L1")))
         item = _clone_open(ctx, sb, "RV-L1")
-        evs = _wait_events(sb, item, lambda e: _fresh_quota(sb) and (any(x["ev"] in ("close", "escalate") for x in e) or bool(_attempts(e))), timeout_s=900)
+        _fire_with_switch(ctx, sb, prefix, item)
+        evs = _events_of(sb, item)
         att = _attempts(evs)
         if att and att[-1].get("result") == "deferred":
             raise EnvMissing(f"驅動器讓路（額度或忙）：{att[-1].get('reason')} {att[-1].get('detail')}")
@@ -271,8 +322,13 @@ def rv_wp33(ctx: CaseContext) -> None:
     sb, prefix, key_file = _clone_setup(ctx)
     before = _ck_count()
     try:
+        ctx.evidence("RV-WP33 " + _refused_on_schedule(ctx, sb, prefix, _clone_open(ctx, sb, "RV-OI1")))
         item = _clone_open(ctx, sb, "RV-OI1")
-        evs = _wait_events(sb, item, lambda e: _fresh_quota(sb) and (any(x["ev"] == "escalate" for x in e) or any(a.get("result") == "deferred" for a in _attempts(e))), timeout_s=1500)
+        for _ in range(2):  # 兩次嘗試各取當次登記的 Action（重排出的工作一樣不帶開關）
+            _fire_with_switch(ctx, sb, prefix, item)
+            evs = _events_of(sb, item)
+            if any(e["ev"] == "escalate" for e in evs) or any(a.get("result") == "deferred" for a in _attempts(evs)):
+                break
         att = _attempts(evs)
         if any(a.get("result") == "deferred" for a in att):
             raise EnvMissing(f"驅動器讓路（額度或忙）：{_trail(evs)}")
@@ -311,11 +367,18 @@ def rv_wp34(ctx: CaseContext) -> None:
     sb, prefix, key_file = _helm_setup(ctx, "autoclaude")
     proc = None
     try:
-        item = _open_item(sb, "auto", {"argv": [PY, "-c", "import time;time.sleep(90)"], "pass": "rc0"})
+        check = {"argv": [PY, "-c", "import time;time.sleep(90)"], "pass": "rc0"}
+        held = _open_item(sb, "auto", check)
+        held_task = [e for e in _events_of(sb, held) if e["ev"] == "drive"][-1]["task"]
+        _disarm_prefix(prefix)
+        out0 = _run_driver(sb, held, held_task)  # 預設：不帶開關
+        ctx.check(out0.returncode == 0 and "OPENITEMS_DRIVER=handed_to_main" in out0.stdout, f"預設應交主控：rc={out0.returncode} {out0.stdout[-300:]}{out0.stderr[-300:]}")
+        ctx.evidence("RV-WP34 預設（不帶開關）run-driver：handed_to_main；" + _check_refused(ctx, sb, held))
+        item = _open_item(sb, "auto", check)
         task = [e for e in _events_of(sb, item) if e["ev"] == "drive"][-1]["task"]
         _disarm_prefix(prefix)  # 手動跑驅動器：排程到點的第二個行程會混進事件序
         proc = subprocess.Popen([PY, CLI, "--root", str(sb.root), "--trace-dir", str(sb.root / "traces"), "run-driver", item, "--task", task],
-                                cwd=str(sb.root), env=sb.env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=_WIN)
+                                cwd=str(sb.root), env=sb.env(_SWITCH), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=_WIN)
         end = time.monotonic() + 420
         while time.monotonic() < end and proc.poll() is None and "H02" not in _engine_log(sb):
             time.sleep(1)
