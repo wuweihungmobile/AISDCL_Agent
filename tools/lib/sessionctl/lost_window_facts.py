@@ -121,15 +121,74 @@ def last_incarnation(sid: str, state: dict, rows: list[dict]) -> dict | None:
 
 
 def boot_time() -> float | None:
-    """本機開機時刻（epoch 秒）；只在 Windows 量得到，量不到回 None。"""
+    """**這次登入 Windows 的起點**（epoch 秒）：開機時刻與主控台登入工作階段的 LogonTime 取較晚者。
+
+    快速啟動的關機再開機不重置 `GetTickCount64`（它仍回上一次完整冷開機），只看它會認為沒重開過
+    ⇒ 哨兵自己開窗（QA-1 P1-2）。登出再登入也算新起點：舊視窗已隨登出消失。
+    任一來源量不到 ⇒ None（走 `boot_unknown`：只通知、不開窗），不退回只看其中一個。"""
     if sys.platform != "win32":
         return None
+    booted, logged_on = _tick_boot_time(), _console_logon_time()
+    if booted is None or logged_on is None:
+        return None
+    return max(booted, logged_on)
+
+
+def _tick_boot_time() -> float | None:
+    """`GetTickCount64` 推得的開機時刻（快速啟動下是上一次完整冷開機）。"""
     try:
         import ctypes  # noqa: PLC0415
 
         ticks = ctypes.windll.kernel32.GetTickCount64
         ticks.restype = ctypes.c_ulonglong
         return time.time() - ticks() / 1000.0
+    except (OSError, AttributeError):
+        return None
+
+
+def _wts_info_type():
+    """`WTSINFOW`（固定寬度型別；216 bytes）。"""
+    import ctypes  # noqa: PLC0415
+
+    dword, wchar, ticks = ctypes.c_uint32, ctypes.c_uint16, ctypes.c_int64
+
+    class WtsInfo(ctypes.Structure):
+        _fields_ = [("State", ctypes.c_int32), ("SessionId", dword), ("IncomingBytes", dword),
+                    ("OutgoingBytes", dword), ("IncomingFrames", dword),
+                    ("OutgoingFrames", dword), ("IncomingCompressedBytes", dword),
+                    ("OutgoingCompressedBytes", dword), ("WinStationName", wchar * 32),
+                    ("Domain", wchar * 17), ("UserName", wchar * 21), ("ConnectTime", ticks),
+                    ("DisconnectTime", ticks), ("LastInputTime", ticks), ("LogonTime", ticks),
+                    ("CurrentTime", ticks)]
+
+    return WtsInfo
+
+
+def _console_logon_time() -> float | None:
+    """目前主控台工作階段的登入時刻（免提權）；沒人登入、查不到、結構長度不符 ⇒ None。"""
+    try:
+        import ctypes  # noqa: PLC0415
+
+        dword, pointer = ctypes.c_uint32, ctypes.c_void_p
+        session_of = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId
+        session_of.restype = dword
+        api = ctypes.WinDLL("wtsapi32", use_last_error=True)
+        query = api.WTSQuerySessionInformationW
+        query.argtypes = [pointer, dword, ctypes.c_int, ctypes.POINTER(pointer),
+                          ctypes.POINTER(dword)]
+        api.WTSFreeMemory.argtypes = [pointer]
+        session, buf, size = session_of(), pointer(), dword()
+        if session == 0xFFFFFFFF or not query(None, session, 24,  # 24＝WTSSessionInfo
+                                              ctypes.byref(buf), ctypes.byref(size)):
+            return None
+        try:
+            kind = _wts_info_type()
+            if size.value < ctypes.sizeof(kind):
+                return None
+            logged_on = ctypes.cast(buf, ctypes.POINTER(kind)).contents.LogonTime
+        finally:
+            api.WTSFreeMemory(buf)
+        return (logged_on - FILETIME_EPOCH) / 1e7 if logged_on > 0 else None
     except (OSError, AttributeError):
         return None
 

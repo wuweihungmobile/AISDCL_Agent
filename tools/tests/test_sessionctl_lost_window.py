@@ -1,10 +1,13 @@
 """主控視窗意外消失的接回（PRD §4.5.16；OI-20261226-019）：登記目錄、逐字稿、狀態全用暫存夾具。"""
+import ctypes
 import json
 import os
+import re
+import subprocess
 import sys
 import unittest
 from _temp_scope import tempfile
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -221,6 +224,47 @@ class OnlyAFreshDeathIsReopenedTest(_Base):
         self.seen_then_died()
         self.S["boot"] = lambda: None
         self._only_told("boot_unknown")
+
+
+def _last_boot_event() -> float | None:
+    """系統事件記錄最近一次「開機」（Kernel-Boot 27；休眠喚醒 BootType 2 不算）；讀不到 ⇒ None。"""
+    query = ("*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and (EventID=27)]"
+             " and EventData[Data[@Name='BootType']!='2']]")
+    try:
+        out = subprocess.run(["wevtutil", "qe", "System", f"/q:{query}", "/c:1", "/rd:true",
+                              "/f:xml"], capture_output=True, encoding="utf-8", errors="replace",
+                             timeout=30, check=True).stdout
+        stamp = re.search(r"SystemTime=['\"]([0-9T:\-]+)", out).group(1)
+    except (OSError, subprocess.SubprocessError, AttributeError):
+        return None
+    return datetime.fromisoformat(stamp).replace(tzinfo=UTC).timestamp()
+
+
+class LogonBoundBootTimeTest(unittest.TestCase):
+    """快速啟動關機再開機不重置 GetTickCount64 ⇒ 開機起點要與主控台登入時刻取較晚者（P1-2）。"""
+
+    def boot(self, ticks, logon):
+        with mock.patch.object(sys, "platform", "win32"), \
+                mock.patch.object(facts, "_tick_boot_time", return_value=ticks), \
+                mock.patch.object(facts, "_console_logon_time", return_value=logon):
+            return facts.boot_time()
+
+    def test_the_later_of_the_two_sources_wins_and_one_missing_is_unknown(self):
+        self.assertEqual(self.boot(100.0, 900.0), 900.0)  # 快速啟動：登入晚於推得的開機
+        self.assertEqual(self.boot(900.0, 100.0), 900.0)
+        self.assertIsNone(self.boot(None, 900.0))
+        self.assertIsNone(self.boot(100.0, None))
+        self.assertEqual(ctypes.sizeof(facts._wts_info_type()), 216)
+
+    def test_the_real_call_is_not_earlier_than_the_last_logged_boot(self):
+        got = facts.boot_time()
+        if sys.platform != "win32":
+            self.assertIsNone(got)
+            return
+        event = _last_boot_event()
+        floor = facts._tick_boot_time() if event is None else event - 300
+        self.assertGreaterEqual(got, floor)
+        self.assertLessEqual(got, datetime.now().timestamp() + 1)
 
 
 class ColdResumeCostTest(_Base):
