@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -20,12 +19,13 @@ from lib import platform_utils
 
 from .. import fakeclaude
 from ..driver import EnvMissing
-from ..sandbox import REPO, Sandbox, real_autosdd
+from ..sandbox import Sandbox
 from . import CaseContext, case
 from .control_real import _REAL_TRACE, NEW_ACCT, OLD_ACCT, OWNER, regrant
 from .control_sched import run_nostd, sandbox_tick_argv, trace_events
 from .quotawall_park_window import MainWindows
 from .sentinel import _env, arm, grant_default
+from .sessionctl_handoff import install_sessionctl
 from .sessionctl_park import (
     PY,
     ctl,
@@ -169,38 +169,50 @@ def rv_ctl28(ctx: CaseContext) -> None:
 
 
 # ───────────────────────────────────────────────────────────── E2E-CTL-31
-@case("RV-CTL31", "control", refs=("E2E-CTL-31", "REQ-CTL-55", "MU-CTL-61", "MU-CTL-62"))
-def rv_ctl31(ctx: CaseContext) -> None:
-    """真逐字稿重放 FLK5 名冊訊息：406454ea 第 10288～10414 行＋subagent 檔＋封存包複本，經真 hook 入口（`sessionctl_guard.py` Stop）
-    輸出三段式、含「主控已停止並已記入交接包」與沙盒包路徑、不含「由主控決定」、無 block；抽掉包內 FLK5 字樣 ⇒ 改出「未記處置」句。"""
-    sb = ctx.sandbox(probe_hooks=False)
-    src_t = _PROJECTS / f"{OWNER}.jsonl"
-    src_sub = _PROJECTS / OWNER / "subagents"
-    src_pkg = real_autosdd("handoff", f"{OWNER}_20261126T154649Z")
-    for p in (src_t, src_sub / "agent-aee3d937b179d8639.jsonl", src_pkg.with_suffix(".md")):
-        if not p.is_file():
-            raise EnvMissing(f"真實素材不在本機：{p}")
-    with src_t.open(encoding="utf-8", errors="replace") as fh:
-        lines = [x for i, x in enumerate(fh, start=1) if 10288 <= i <= 10414]
-    ctx.check(len(lines) == 127, f"逐字稿第 10288～10414 行應 127 行，實得 {len(lines)}")
-    proj = sb.home / "projects" / "rvproj"
-    (proj / OWNER / "subagents").mkdir(parents=True)
-    (proj / f"{OWNER}.jsonl").write_text("".join(lines), encoding="utf-8", newline="\n")
-    for name in ("agent-aee3d937b179d8639.jsonl", "agent-aee3d937b179d8639.meta.json"):
-        shutil.copy2(src_sub / name, proj / OWNER / "subagents" / name)
-        os.utime(proj / OWNER / "subagents" / name)  # 時戳平移：被 TaskStop 的代理須在「剛 TaskStop」窗內（agentbrief.STOPPED_RECENT_SECONDS）
+def _write_flk5_sample(sb: Sandbox, proj: Path) -> Path:
+    """寫沙盒的合成素材：擁有者主逐字稿、被停代理（描述「FLK5 mac 修復」）、已封存交接包（主控層提到 FLK5）。"""
+    now = datetime.now().astimezone().isoformat()
+    aid = "aee3d937b179d8639"
+    note = f"<task-notification>\n<task-id>{aid}</task-id>\n<status>killed</status>\n</task-notification>"
+    rows = [
+        {"type": "user", "timestamp": now, "message": {"role": "user", "content": "mac 修復交給背景代理"}},
+        {"type": "assistant", "timestamp": now, "message": {"id": "msg_stop", "role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_stop", "name": "TaskStop", "input": {"task_id": aid}}],
+            "usage": {"input_tokens": 1000, "output_tokens": 10}}},
+        {"type": "queue-operation", "operation": "enqueue", "timestamp": now, "content": note},
+    ]
+    sub = proj / OWNER / "subagents"
+    sub.mkdir(parents=True)
+    (proj / f"{OWNER}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8", newline="\n")
+    agent = {"type": "assistant", "timestamp": now, "isSidechain": True, "message": {"id": "msg_a", "content": [], "usage": {"input_tokens": 1000, "output_tokens": 10}}}
+    (sub / f"agent-{aid}.jsonl").write_text(json.dumps(agent) + "\n", encoding="utf-8", newline="\n")
+    (sub / f"agent-{aid}.meta.json").write_text(json.dumps({"description": "FLK5 mac 修復", "model": "sonnet"}, ensure_ascii=False), encoding="utf-8", newline="\n")
     hdir = sb.home / "handoff"
     hdir.mkdir(exist_ok=True)
     pkg = hdir / f"{OWNER}_20261126T154649Z.md"
-    shutil.copy2(src_pkg.with_suffix(".md"), pkg)
-    shutil.copy2(src_pkg.with_suffix(".sealed"), pkg.with_suffix(".sealed"))
+    pkg.write_text(f"# 交接包 <!-- sessionctl-handoff sid={OWNER} at={now} -->\n\n## 機械層\n\n## 12. 背景代理\n- {aid}｜FLK5 mac 修復\n\n"
+                   "## 主控層\n\n## 未完成\n- FLK5 已 TaskStop、半成品已保全\n", encoding="utf-8", newline="\n")
+    pkg.with_suffix(".sealed").write_text(now + "\n", encoding="utf-8", newline="\n")
+    return pkg
+
+
+@case("RV-CTL31", "control", refs=("E2E-CTL-31", "REQ-CTL-55", "MU-CTL-61", "MU-CTL-62"))
+def rv_ctl31(ctx: CaseContext) -> None:
+    """FLK5 名冊訊息重放（凍結合成素材，形狀照 406454ea：真逐字稿與封存包會被保存期限清掉）：主逐字稿的
+    TaskStop 呼叫＋killed 通知＋subagent 檔＋封存包，經真 hook 入口（`sessionctl_guard.py` Stop）輸出三段式、
+    含「主控已停止並已記入交接包」與沙盒包路徑、不含「由主控決定」、無 block；抽掉包內 FLK5 字樣 ⇒ 改出「未記處置」句。"""
+    sb = ctx.sandbox(probe_hooks=False)
+    # hook 用沙盒副本：repo 本體的 Stop 會先讀真 OIR 積壓而推回（第七類停），蓋掉本案要驗的出聲
+    install_sessionctl(sb)
+    proj = sb.home / "projects" / "rvproj"
+    pkg = _write_flk5_sample(sb, proj)
     payload = json.dumps({"hook_event_name": "Stop", "session_id": OWNER, "transcript_path": str(proj / f"{OWNER}.jsonl"),
                           "cwd": str(sb.root), "stop_hook_active": False})
-    env = sb.env({"PYTHONDONTWRITEBYTECODE": "1", "AUTOSDD_SESSIONCTL_SESSION": "", "CLAUDE_PROJECT_DIR": str(REPO)})
-    hook = REPO / ".claude" / "hooks" / "sessionctl_guard.py"
+    env = sb.env({"PYTHONDONTWRITEBYTECODE": "1", "AUTOSDD_SESSIONCTL_SESSION": "", "CLAUDE_PROJECT_DIR": str(sb.root)})
+    hook = sb.root / ".claude" / "hooks" / "sessionctl_guard.py"
 
     def fire() -> dict:
-        r = subprocess.run([PY, str(hook)], input=payload, cwd=str(REPO), env=env, capture_output=True, timeout=180, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        r = subprocess.run([PY, str(hook)], input=payload, cwd=str(sb.root), env=env, capture_output=True, timeout=180, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         ctx.check(r.returncode == 0, f"hook rc={r.returncode} {r.stderr[-300:]}")
         try:
             return json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
