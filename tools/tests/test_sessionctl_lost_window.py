@@ -1,5 +1,6 @@
 """主控視窗意外消失的接回（PRD §4.5.16；OI-20261226-019）：登記目錄、逐字稿、狀態全用暫存夾具。"""
 import ctypes
+import io
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import unittest
 from _temp_scope import tempfile
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,13 +17,25 @@ from unittest import mock
 _TOOLS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_TOOLS / "lib"), str(_TOOLS)]
 
+import quota_escalation  # noqa: E402
+import quota_messages  # noqa: E402
+import quota_policy  # noqa: E402
+import quota_policy_env  # noqa: E402
+import relay_machine  # noqa: E402
+
+import session_resume_planner  # noqa: E402
 from lib.sessionctl import (  # noqa: E402
+    crashguard,
     handoff,
     lost_window,
     no_main_window,
+    oldwin_park,
+    park,
     park_announce,
+    park_chain,
     park_takeover,
     procstop,
+    side_effect_gate,
     statuscmd,
 )
 from lib.sessionctl import lost_window_facts as facts  # noqa: E402
@@ -673,6 +687,170 @@ class UnmeasurableIsNotAbsentTest(_NoMainBase):
     def test_windows_pid_alive_without_a_creation_time_is_unmeasurable(self):
         self.S.update(platform="win32", created_of=lambda _p: None)
         self.assertEqual(no_main_window.window_state(SID, S=self.S), no_main_window.UNKNOWN)
+
+
+class HumanCloseWiringTest(_NoMainBase):
+    """QA-1 P2-1：拿掉任一處「人關的就不再掛排程／開窗／講可以關窗」的接線，這裡要紅。
+    全部走真的呼叫路徑；排程器、開窗 runner 一律是替身。"""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(os.environ, {
+            "CLAUDE_CONFIG_DIR": str(self.tmp / "cfg"),
+            "AUTOSDD_QUOTA_CACHE_DIR": str(self.tmp / "quota"),
+            "AUTOSDD_SESSION_SWITCH_MODE": "auto", "AUTOSDD_UNATTENDED": "",
+            "AUTOSDD_SENTINEL_OFF": ""})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def close_now(self):
+        facts.record_start(SID, BORN.timestamp())
+        facts.record_end(SID, "prompt_input_exit", datetime.now().timestamp(), idle=1.0)
+
+    def patched(self, *targets):
+        for target, name, kwargs in targets:
+            patcher = mock.patch.object(target, name, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_both_spawn_sites_refuse_a_window_closed_after_the_park_check(self):
+        """R2c／R2d：關窗發生在 park 檢查之後（競態）⇒ 兩個開窗站點自己各查一次。"""
+        runner = mock.Mock(return_value=(1, "stub", None))
+        self.patched((handoff.build, "default_runner", {"new": runner}),
+                     (side_effect_gate, "check", {"return_value": None}),
+                     (no_main_window, "park_refusal", {"return_value": None}),
+                     (oldwin_park, "resume_gate",
+                      {"return_value": {"act": "go", "reason": ""}}))
+        self.close_now()
+        pkg = self.tmp / "handoff" / f"{SID}_20261226T000000Z.md"
+        pkg.parent.mkdir(exist_ok=True)
+        pkg.write_text("x", encoding="utf-8")
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            out = park_chain.run(SID, pkg, park.FIRE_RESUME, claude=None, env=os.environ,
+                                 S={"platform": "win32", "preflight": lambda *_a, **_k: []},
+                                 clock=lambda: NOW)
+        self.assertEqual(out.kind, "failed")
+        self.assertIn("不自動續跑：closed_by_human", err.getvalue())  # spawn_resume
+        self.assertIn("不自動另開視窗：closed_by_human", err.getvalue())  # handoff.spawn
+        self.assertEqual([c for c in runner.call_args_list if c.args[0][0] == "claude"], [])
+
+    def tick_planner(self, body):
+        self.planner.__dict__.update(
+            escalation=quota_escalation, SENTINEL_TICK="s", RESUME_TICK="r",
+            SENTINEL_INTERVAL_SECONDS=900, endurance_log_path=lambda _p: self.log,
+            _sentinel_tick=body, _resume_tick=body,
+            _register_and_record=lambda *a: (0, "x"))
+        keep = mock.patch.dict(quota_escalation.__dict__)
+        keep.start()
+        self.addCleanup(keep.stop)
+        return crashguard.planner_tick(
+            "sentinel-tick", SimpleNamespace(plan=str(self.plan), task_name=self.args.task_name),
+            self.planner)
+
+    def test_the_tick_entry_retires_before_the_body_runs(self):
+        """R2f（事故主路徑）。"""
+        self.close_now()
+        body = mock.Mock(return_value=0)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(self.tick_planner(body), 0)
+        body.assert_not_called()
+        self.assertIn(f"AutoSDD_Sentinel_{SID}", self.planner.removed)
+
+    def test_drift_self_heal_does_not_rearm_a_closed_session(self):
+        """R2e：tick 進行中才關窗，漂移自癒（第二條掛排程接縫）不得重掛。"""
+        backend = mock.Mock(list_jobs=mock.Mock(return_value=[]),
+                            arm=mock.Mock(return_value=(0, "cred")))
+        state = {"session_id": SID, "task_name": f"AutoSDD_Sentinel_{SID}", "state": "patrolling",
+                 "plan_path": str(self.plan)}
+
+        def heal(_args, close):
+            if close:
+                self.close_now()
+            quota_escalation._heal_armed_drift(state, NOW, 900.0, "s", self.log)
+            return 0
+
+        for close, armed in ((False, 1), (True, 0)):
+            with self.subTest(close=close), \
+                    mock.patch("schedule_backend.select", return_value=backend):
+                backend.arm.reset_mock()
+                self.assertEqual(self.tick_planner(lambda a, c=close: heal(a, c)), 0)
+                self.assertEqual(backend.arm.call_count, armed)
+
+    def relay(self, **patches):
+        """`settle_window`／`_rearm_after_stop` 的 planner 面一律換成替身。"""
+        seen = {name: mock.Mock(return_value=value) for name, value in (
+            ("_arm_sentinel", 0), ("_schtasks_remove", 0), ("write_relay", None),
+            ("append_log", None), ("_register_and_record", (1, "")))}
+        seen.update(patches)
+        self.patched(*[(session_resume_planner, k, {"new": v}) for k, v in seen.items()],
+                     (session_resume_planner.escalation, "alert", {"return_value": {}}),
+                     (relay_machine, "current_band", {"return_value": "free"}),
+                     (relay_machine, "_record_outcome", {}),
+                     (relay_machine, "resolve",
+                      {"return_value": {"next_state": relay_machine.STATE_RELAY_NEXT,
+                                        "relay_seq": 1}}),
+                     (relay_machine, "_resume_after_reserve",
+                      {"side_effect": lambda _s, _b, _n, out: (out, None)}))
+        return seen
+
+    def settle(self):
+        state = {"session_id": SID, "task_name": "T", "transcript": str(self.transcript)}
+        relay_machine.settle_window(SimpleNamespace(), state, self.plan, self.log, 0)
+        return state
+
+    def test_a_closed_window_stops_the_relay_without_a_next_tick(self):
+        """R5b（根因三）。"""
+        seen = self.relay()
+        self.close_now()
+        state = self.settle()
+        self.assertEqual(state.get("state"), "disarmed")
+        seen["_register_and_record"].assert_not_called()
+        seen["_arm_sentinel"].assert_not_called()
+        self.assertIn("relay_stopped_no_rearm",
+                      [c.args[1] for c in seen["append_log"].call_args_list])
+
+    def test_a_close_during_the_relay_registration_does_not_rearm_the_sentinel(self):
+        """R5c（根因三）：收尾途中才關窗，排下一窗失敗後的重掛哨兵要自己再查。"""
+        def register(*_a, **_k):
+            self.close_now()
+            return 1, ""
+
+        seen = self.relay(_register_and_record=mock.Mock(side_effect=register))
+        self.settle()
+        seen["_register_and_record"].assert_called_once()
+        seen["_arm_sentinel"].assert_not_called()
+
+    def test_register_and_record_refuses_to_schedule_a_closed_session(self):
+        """R5e：掛排程接縫。"""
+        register = mock.Mock(return_value=(0, "cred"))
+        backend = SimpleNamespace(list_jobs=lambda _p: [], credential_key="credential")
+        patcher = mock.patch("schedule_backend.select", return_value=backend)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.patched((session_resume_planner, "register_endurance", {"new": register}))
+        self.close_now()
+        got = session_resume_planner._register_and_record(
+            self.plan, {"session_id": SID, "task_name": f"AutoSDD_Sentinel_{SID}"}, NOW,
+            session_resume_planner.RESUME_TICK)
+        self.assertEqual(got, (0, relay_machine.DEFERRED_CREDENTIAL))
+        register.assert_not_called()
+
+    def test_every_weekly_stop_message_says_the_window_may_be_closed(self):
+        """R8：週停的三種訊息都帶「可以放心關掉視窗」；五小時停的不帶。"""
+        now = datetime.now().astimezone()
+        for kind, weekly in (("seven_day", True), ("five_hour", False)):
+            resets = (now + timedelta(days=3)).isoformat()
+            state = quota_policy.QuotaState(
+                (quota_policy.Axis(kind, 99.0, resets),), now.isoformat(), "test")
+            decision = quota_policy.decide(state, now, quota_policy_env.load_policy({})[0])
+            act = {"branch": quota_messages.QUOTA_BRANCH_NOTIFY, "plan": "P", "armed": False,
+                   "now": now, "kind": kind, "sentinel_off": False, "posix": False}
+            texts = (quota_messages.quota_prepare_message(decision, "P", now),
+                     quota_messages.quota_halt_message(decision, act))
+            for index, text in enumerate(texts):
+                with self.subTest(kind=kind, message=index):
+                    self.assertEqual("可以放心關掉視窗" in text, weekly)
 
 
 class StopMeansStopTest(_NoMainBase):
