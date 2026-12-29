@@ -5,6 +5,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import subprocess
 import sys
 import unittest
 from _temp_scope import tempfile
@@ -17,6 +19,7 @@ from unittest import mock
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
+from _platform_helpers import usable_bash_for_fixture  # noqa: E402
 from test_ciwait_board import B, FakeGitHub  # noqa: E402
 
 import ci_wait  # noqa: E402
@@ -571,7 +574,7 @@ class TestGuardWorkflows(unittest.TestCase):
         self.assertNotIn("if", job)
         runs = " ".join(s.get("run", "") for s in job["steps"])
         self.assertIn("tools/ci_wait.py --board-tick", runs)
-        self.assertIn("gh workflow run ci-red-relay.yml", runs)
+        self.assertIn("dispatch_workflow ci-red-relay.yml", runs)
         tick_env = next(s for s in job["steps"] if s.get("id") == "guard")["env"]
         self.assertIn("workflow_run.updated_at", tick_env["CI_GUARD_TRIGGER_AT"])
         relay = next(s for s in job["steps"] if "ci-red-relay" in s.get("run", ""))
@@ -586,7 +589,50 @@ class TestGuardWorkflows(unittest.TestCase):
         self.assertGreater(job["timeout-minutes"], 120)
         run = job["steps"][0]["run"]
         self.assertIn("GITHUB_RUN_ID", run)
-        self.assertIn("gh workflow run ci-red-guard.yml", run)
+        self.assertIn("dispatch_workflow ci-red-guard.yml", run)
+
+    def dispatchers(self) -> list[str]:
+        """每個步驟腳本裡 `dispatch_workflow` 的函式本體。"""
+        found = []
+        for doc in (self.guard, self.relay):
+            for job in doc["jobs"].values():
+                for step in job["steps"]:
+                    found += re.findall(r"^dispatch_workflow\(\) \{\n.*?^\}$", step.get("run", ""),
+                                        re.M | re.S)
+        return found
+
+    def test_every_dispatch_goes_through_the_same_retry(self):
+        bodies = self.dispatchers()
+        self.assertEqual(len(bodies), 2)
+        self.assertEqual(bodies[0], bodies[1])
+        command = re.compile(r"(^|\$\(|[;&|!]|\bthen|\bdo|\belse)\s*gh workflow run\b")
+        for name, doc in self.docs.items():
+            for job in doc["jobs"].values():
+                for step in job.get("steps", []):
+                    script = step.get("run", "").replace(bodies[0], "")
+                    bare = [x for x in script.splitlines()
+                            if not x.lstrip().startswith("#") and command.search(x)]
+                    self.assertEqual(bare, [], f"{name}：派發要走 dispatch_workflow")
+
+    def test_a_transient_dispatch_error_neither_breaks_the_chain_nor_goes_red(self):
+        """2026-12-29 run 52599412493：一次 HTTP 502 就讓接力鏈中斷、守護自己變紅。"""
+        bash = usable_bash_for_fixture()
+        self.assertIsNotNone(bash, "沒有可用的 bash")
+        body = self.dispatchers()[0]
+        for says, fails, rc, calls in (("HTTP 502: Bad Gateway", 2, 0, 3),
+                                       ("HTTP 503: unavailable", 9, 0, 5),
+                                       ("HTTP 404: Not Found", 9, 1, 1),
+                                       ("HTTP 403: Resource not accessible", 9, 1, 1),
+                                       ("could not find any workflows named x", 9, 1, 1),
+                                       ("HTTP 403: API rate limit exceeded", 9, 0, 1)):
+            with self.subTest(says=says), tempfile.TemporaryDirectory() as tmp:
+                script = (f"gh() {{ echo . >> calls; [ $(grep -c . calls) -gt {fails} ] && "
+                          f"return 0; echo '{says}'; return 1; }}\nsleep() {{ :; }}\n{body}\n"
+                          "dispatch_workflow x.yml --ref main\n")
+                got = subprocess.run([bash, "-e", "-c", script], cwd=tmp, capture_output=True,
+                                     text=True, encoding="utf-8", errors="replace", timeout=60)
+                self.assertEqual(got.returncode, rc, got.stdout + got.stderr)
+                self.assertEqual(len((Path(tmp) / "calls").read_text().split()), calls)
 
 
 class TestCli(unittest.TestCase):

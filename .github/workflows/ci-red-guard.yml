@@ -84,8 +84,20 @@ jobs:
           WAIT_SEC: ${{ steps.guard.outputs.next_wait_sec || '1800' }}
         run: |
           [ "$CI_BOARD_ENABLED" = "true" ] || exit 0
-          if ! out=$(gh workflow run ci-red-relay.yml --ref main -f wait_sec="$WAIT_SEC" 2>&1); then
-            echo "$out"
-            echo "$out" | grep -qi "rate limit" || exit 1
-            echo "API 額度用完：這次派不出接力，等排程那一趟"
-          fi
+          # 派發 workflow 的唯一入口（守護與接力同一段；鎖：tools/tests/test_ciwait_tick.py）。GitHub 端
+          # 暫時性錯誤退避重試（共等 220 秒），用盡只印警告、交給排程那一趟；權限、找不到（4xx）仍要紅。
+          dispatch_workflow() {
+            local out delay
+            for delay in 10 30 60 120 0; do
+              out=$(gh workflow run "$@" 2>&1) && return 0
+              echo "$out"
+              if echo "$out" | grep -qi "rate limit"; then
+                echo "::warning::API 額度用完：這次派不出去，等排程那一趟"
+                return 0
+              fi
+              echo "$out" | grep -qE "HTTP 5[0-9][0-9]|timeout|timed out|connection (reset|refused)|unexpected EOF|dial tcp" || return 1
+              [ "$delay" = 0 ] || sleep "$delay"
+            done
+            echo "::warning::派發連續失敗（GitHub 端暫時性錯誤），交給排程那一趟"
+          }
+          dispatch_workflow ci-red-relay.yml --ref main -f wait_sec="$WAIT_SEC"
