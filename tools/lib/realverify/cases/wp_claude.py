@@ -138,7 +138,9 @@ def rv_wb1(ctx: CaseContext) -> None:
     prompt = ("First call ToolSearch with query select:WebFetch,WebSearch so those tools are loaded. Then call, one call per step: "
               "WebSearch query alpha-example, WebSearch query bravo-example, WebFetch https://example.com (prompt: title). "
               "Then call the Agent tool exactly once (subagent_type general-purpose, prompt: reply ok). If any call is blocked or fails, do NOT retry; just continue with the next step. Then reply DONE.")
-    r = ctx.run_claude(sb, prompt, env_extra=env, timeout_s=230, extra_args=("--permission-mode", "bypassPermissions"))  # noqa: E501
+    # `--tools` 明列內建工具：harness 在某些版本不把 WebFetch 直接給主控、改派 `web-fetch` 子代理代讀（該 Agent 呼叫
+    # 會吃掉扇出名額，案例就驗到別的東西）；2026-12-30 RV-WB1 保留證據即此形態。
+    r = ctx.run_claude(sb, prompt, env_extra=env, timeout_s=230, extra_args=("--permission-mode", "bypassPermissions", "--tools=ToolSearch,WebFetch,WebSearch,Agent"))  # noqa: E501
     ctx.check(r.rc == 0 and not r.timed_out, f"回合 rc={r.rc} timed_out={r.timed_out} {r.stderr[:200]}")
     tr = ctx.transcript(sb)
     names = [n for _, n, _ in tool_uses(tr)]
