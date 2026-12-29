@@ -196,8 +196,10 @@ def rv_a1(ctx: CaseContext) -> None:
     # ── PRD §11.3 ③：SESSION_RESUME 不可用（逐字稿被刪）⇒ 自動降級 FRESH_SESSION_WITH_STATE 並完成任務 ──  # noqa: E501
     plan = sb.write_file(f"{sb.sid}_plan.md", "# 任務書\n## 3. 做這件事\n在目前工作目錄建立檔案 fresh_ok.txt，內容為 FRESH_OK。完成後寫 handback。\n")  # noqa: E501
     tpath.unlink()
-    rcode = ("import sys,json;sys.path.insert(0,sys.argv[1]);import os;from pathlib import Path;"
-             "from sessionctl import switch;r=switch.choose_resume_route(sys.argv[2],sys.argv[3],Path(sys.argv[4]),sys.argv[5]);"  # noqa: E501
+    # c701b5c7（2026-12-17）起 costmodel 經 `lib.claude_price_weights` 取價目，`tools/` 也要在 path 上  # noqa: E501
+    # （與 `sessionctl.py`／planner 的真實匯入路徑相同）。
+    rcode = ("import sys,json,os;sys.path[:0]=[os.path.dirname(sys.argv[1]),sys.argv[1]];from pathlib import Path;"  # noqa: E501
+             "from lib.sessionctl import switch;r=switch.choose_resume_route(sys.argv[2],sys.argv[3],Path(sys.argv[4]),sys.argv[5]);"  # noqa: E501
              "print(json.dumps(r))")
     route = _run_py(rcode, str(REPO / "tools" / "lib"), find_claude(), sb.sid, str(tpath), str(plan), env=sb.env({"AUTOSDD_MODEL_EFFORT": ""}))  # noqa: E501
     ctx.check(route.get("strategy") == "FRESH_SESSION_WITH_STATE" and "-r" not in (route.get("argv") or []),  # noqa: E501
