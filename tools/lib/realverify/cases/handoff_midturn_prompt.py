@@ -31,7 +31,8 @@ def rv_hc6(ctx: CaseContext) -> None:
     install_tools(sb)
     transcript = _synthetic_transcript(sb)
     opening, *rest = transcript.read_text(encoding="utf-8").splitlines()
-    rows = [json.dumps(dict(json.loads(opening), origin={"kind": "human"}), ensure_ascii=False), *rest]
+    head = json.dumps(dict(json.loads(opening), origin={"kind": "human"}), ensure_ascii=False)
+    rows = [head, *rest]
     transcript.write_text("\n".join(rows) + "\n" + _queued(sb.sid, _MID)
                           + _queued(sb.sid, "<task-notification>背景回報不算"),
                           encoding="utf-8", newline="\n")
