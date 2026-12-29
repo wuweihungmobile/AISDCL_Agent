@@ -21,6 +21,7 @@ import time
 from datetime import datetime
 
 from lib.claude_price_weights import read_weight
+from lib.sessionctl import costmodel
 
 from . import sections_wall as sw
 from .annotate import read_rate, units
@@ -315,11 +316,14 @@ def replay_p1(mains: list[dict], ping_min: float) -> dict:
 
 
 def replay_p3(mains: list[dict], f_cost: float, qs=(0.0, 0.5, 1.0)) -> list[dict]:
-    """P3 額度續跑選路（F4）：重寫 `W_CC1·c` vs 換新 `F(1+q)`；q＝品質損失係數。"""
+    """P3 額度續跑選路（F4）：臨界值直接取正式選路的 `costmodel.fresh_ctx_threshold`（含後續每次
+    呼叫的讀取），不另存一份公式；q＝品質損失係數。`net` 只算重寫那一次，是省下成本的下界。"""
     qr = [g for g in idle_gaps(mains) if g["cause"] == "quota_resume" and g["rew"]]
     out = []
     for q in qs:
-        fresh = [g for g in qr if W_CC1 * g["ctx"] > f_cost * (1 + q)]
+        line = costmodel.fresh_ctx_threshold({costmodel.FRESH_COST_KEY: str(f_cost),
+                                              costmodel.VALUE_Q_KEY: str(q)})
+        fresh = [g for g in qr if g["ctx"] > line]
         out.append({"q": q, "events": len(qr), "fresh": len(fresh),
                     "net": sum(W_CC1 * g["cc"] - f_cost for g in fresh)})
     return out

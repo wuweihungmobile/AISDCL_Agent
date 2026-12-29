@@ -221,15 +221,17 @@ class ReplayFormulaTest(unittest.TestCase):
         self.assertEqual((sk.n_star(400_000), sk.n_star(150_000), sk.n_star(30_000)), (9, 8, 5))
 
     def test_p3_fresh_decision_flips_exactly_at_the_f4_threshold(self) -> None:
-        """與 `costmodel.fresh_is_cheaper` 同一條邊界：W_CC1·c > F(1+q)，相等不換新。"""
+        """重放必須和正式選路用同一條臨界值，否則量測報告會替已經換掉的公式背書。392,778 是
+        2026-12-29 事故的上下文：舊公式（臨界 480,000）判續跑，新公式必須判換新。"""
         f = 480_000.0
-        grid = ((480_000, 1.0, 0), (480_001, 1.0, 1), (240_000, 0.0, 0), (240_001, 0.0, 1))
-        for ctx_, q, want in grid:
-            qr = _main("q", [_turn(0, cr=ctx_, inp=0), _turn(120, cc=ctx_, cause="quota_resume")])
-            fresh = sk.replay_p3([qr], f, qs=(q,))[0]["fresh"]
-            self.assertEqual(fresh, want, (ctx_, q))
-            self.assertEqual(costmodel.fresh_is_cheaper(ctx_, cold=True, env={
-                costmodel.FRESH_COST_KEY: "480000", costmodel.VALUE_Q_KEY: str(q)}), bool(want))
+        for q in (0.0, 1.0):
+            env = {costmodel.FRESH_COST_KEY: "480000", costmodel.VALUE_Q_KEY: str(q)}
+            edge = int(costmodel.fresh_ctx_threshold(env))
+            for ctx_, want in ((edge, 0), (edge + 1, 1), (392_778, 1)):
+                qr = _main("q", [_turn(0, cr=ctx_, inp=0),
+                                 _turn(120, cc=ctx_, cause="quota_resume")])
+                self.assertEqual(sk.replay_p3([qr], f, qs=(q,))[0]["fresh"], want, (ctx_, q))
+                self.assertEqual(costmodel.fresh_is_cheaper(ctx_, cold=True, env=env), bool(want))
 
     def test_p1_keepwarm_saves_when_the_gap_fits_inside_n_star_pings(self) -> None:
         """WHY：ski-rental 上限內回來，保溫總成本必低於整份重寫；回來得太晚（超過 n* 次）
