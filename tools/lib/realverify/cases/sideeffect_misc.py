@@ -143,6 +143,22 @@ def _char_subsequence(small: str, big: str) -> bool:
     return all(ch in it for ch in small)
 
 
+#: R217 之後、後續版本往舊行中間插入的「加註」（原文一字未動）：比對前先剝掉，三 hunk 上限只管 R217。
+#: 每一筆都要指得出版本；新版本再插一處而未登記 ⇒ 本案照紅。
+_LATER_INLINE_NOTES = (r"【v2\.1\.43 加註】.*?本註記原文不動。",)
+
+
+def _strip_later_notes(lines: list[str]) -> tuple[list[str], int]:
+    hits = 0
+    out = []
+    for line in lines:
+        for pat in _LATER_INLINE_NOTES:
+            line, n = re.subn(pat, "", line)
+            hits += n
+        out.append(line)
+    return out, hits
+
+
 def _prd_lost_lines(old: list[str], new: list[str]) -> tuple[list, int]:
     """AT-SE-34 判準：回（消失／被改寫且非新行字元子序列的舊行, 行內改動的舊行數）。"""
     matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
@@ -181,8 +197,11 @@ def rv_se14(ctx: CaseContext) -> None:
     ctx.check(sha is not None, "修憲前 blob（133c3a38）取不到：DES 附錄 A 指定的比對基準不存在於本 repo（歷史改寫？）")
     old = subprocess.run(["git", "show", f"{sha}:{prd}"], cwd=str(REPO), capture_output=True, check=True).stdout.decode("utf-8").splitlines()  # noqa: S603,S607
     new = (REPO / prd).read_text(encoding="utf-8").splitlines()
-    bad, inline = _prd_lost_lines(old, new)
-    ctx.check(not bad, f"PRD 修憲只准追加：修憲前這些行消失或被改寫（且不是新行的字元子序列）：{bad[:5]}")
+    bad, _ = _prd_lost_lines(old, new)  # 「舊行全在」仍比原樣
+    stripped, notes = _strip_later_notes(new)
+    ctx.check(notes == len(_LATER_INLINE_NOTES), f"後版加註登記表與 PRD 不符（命中 {notes}／{len(_LATER_INLINE_NOTES)}）：過時的登記要拿掉")
+    _, inline = _prd_lost_lines(old, stripped)
+    ctx.check(not bad,f"PRD 修憲只准追加：修憲前這些行消失或被改寫（且不是新行的字元子序列）：{bad[:5]}")
     ctx.check(inline <= 3, f"行內改動的舊行應 ≤3（R217 三 hunk）：{inline}")
     adds = sum(1 for tag, *_ in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes() if tag == "insert")
     # (2) REQ-SE-61
