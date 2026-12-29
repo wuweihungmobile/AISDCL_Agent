@@ -934,6 +934,11 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
         self.said.assert_called_once()
         self.alerts.assert_not_called()
 
+    def test_a_broken_notice_still_refuses_without_crashing(self):
+        self.said.side_effect = ModuleNotFoundError("context_budget_guard")
+        self.assertEqual(self.spawn(origin="stop_fallback"), no_main_window.RC_NO_MAIN_WINDOW)
+        self.runner.assert_not_called()
+
     def test_an_unmeasurable_window_is_refused_too(self):
         with mock.patch.object(claude_session_registry, "sessions_dir",
                                return_value=self.tmp / "missing"):

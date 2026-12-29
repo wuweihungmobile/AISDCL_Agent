@@ -195,8 +195,11 @@ def notify_stop_refused(sid: str, pkg, status: str, why: str, *, env=None, repo=
         return
     env = os.environ if env is None else env
     marker = {quotawall_schema.MK_DESKTOP_NOTIFY: str(env.get("AUTOSDD_DESKTOP_NOTIFY") or "")}
-    notify_park_refused(sid, pkg, marker, status, why, env=env, repo=repo, claude=claude,
-                        key=key, what="Stop 備援")
+    try:
+        notify_park_refused(sid, pkg, marker, status, why, env=env, repo=repo, claude=claude,
+                            key=key, what="Stop 備援")
+    except Exception as exc:  # noqa: BLE001 — 通知壞了不得讓「不開窗」變成崩潰
+        switch.trace("no_main_window_notify_failed", sid=sid, error=type(exc).__name__)
 
 
 def _noted(sid: str, key: str) -> bool:
