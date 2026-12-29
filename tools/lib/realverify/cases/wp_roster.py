@@ -1,20 +1,19 @@
 # ruff: noqa: E501
 # WHY：全檔以中文敘述斷言訊息，東亞寬字元計 2 欄、折行會切斷句意；E501 於本檔整體豁免。
-"""workprogress 家族（名冊真行程）：RV-T4（E2E-WP-07 真逐字稿重放：被 TaskStop 的代理不列）、
+"""workprogress 家族（名冊真行程）：RV-T4（E2E-WP-07 凍結合成素材重放：被 TaskStop 的代理不列）、
 RV-T5（E2E-WP-08 真 `claude -p` 長工具回合：擁有者以登記檔判活、結束後不再判活）。"""
 
 from __future__ import annotations
 
 import json
 import re
-import shutil
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 from lib.proc_tree import popen_into
 
-from ..driver import EnvMissing
-from ..sandbox import REPO, claude_home, projects_dir, slug_of
+from ..sandbox import REPO, claude_home, slug_of
 from . import CaseContext, case
 from .prd_px_lib import ev
 from .sessionctl_park import PY, run
@@ -39,12 +38,23 @@ print("A=" + json.dumps(sorted(procstop.alive_sids(procs or ()))))
 '''
 
 
-def _real_owner_dir() -> Path | None:
-    base = projects_dir()
-    for d in base.glob("*"):
-        if (d / f"{OWNER}.jsonl").is_file():
-            return d
-    return None
+def _write_owner(proj: Path) -> None:
+    """凍結合成素材（真逐字稿 05d1b770 會被保存期限清掉）：擁有者主逐字稿留 harness 形狀的 killed 通知
+    （`queue-operation`＋`<task-notification>`），其後墊超過 256 KB 的尾段把通知擠出尾端；被停代理的
+    meta 依 V-S4 實測沒有 `finished` 鍵。"""
+    now = datetime.now(UTC).isoformat()
+    note = (f"<task-notification>\n<task-id>{KILLED_AGENT}</task-id>\n<status>killed</status>\n"
+            "<summary>Agent was stopped by TaskStop</summary>\n</task-notification>")
+    rows = [{"type": "queue-operation", "operation": "enqueue", "timestamp": now, "content": note}]
+    filler = {"type": "assistant", "timestamp": now, "message": {"id": "msg_f", "content": [{"type": "text", "text": "x" * 4000}]}}
+    rows += [filler] * 100
+    (proj / f"{OWNER}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8", newline="\n")
+    sub = proj / OWNER / "subagents"
+    sub.mkdir(parents=True)
+    agent = {"type": "assistant", "timestamp": now, "isSidechain": True,
+             "message": {"id": "msg_a", "content": [], "usage": {"input_tokens": 1000, "output_tokens": 10}}}
+    (sub / f"agent-{KILLED_AGENT}.jsonl").write_text(json.dumps(agent) + "\n", encoding="utf-8", newline="\n")
+    (sub / f"agent-{KILLED_AGENT}.meta.json").write_text(json.dumps({"description": "rv stopped agent"}), encoding="utf-8", newline="\n")
 
 
 def _ids(sb, projects: Path, owner: str) -> list[str]:
@@ -60,18 +70,14 @@ def _ids(sb, projects: Path, owner: str) -> list[str]:
 
 @case("RV-T4", "workprogress", refs=("E2E-WP-07", "REQ-WP-40", "REQ-WP-01"))
 def rv_t4(ctx: CaseContext) -> None:
-    """真逐字稿重放：把本機真逐字稿 05d1b770 的主檔與其代理檔（含被 TaskStop 的 ab573c773ef06f035）複本放沙盒
-    projects 目錄，真呼叫 `roster.snapshot`：被 TaskStop 的代理不列（killed 通知在主逐字稿、被擠出尾端也要認）；對照組
-    移除主逐字稿複本 ⇒ 同一代理會被列出（證明排除靠的是主逐字稿裡的 killed 通知，不是別的原因）。"""
-    src = _real_owner_dir()
-    if src is None or not (src / OWNER / "subagents" / f"agent-{KILLED_AGENT}.jsonl").is_file():
-        raise EnvMissing(f"本機沒有真逐字稿 {OWNER}／代理 {KILLED_AGENT}（重放母體缺件，非綠）")
+    """凍結合成素材重放（形態＝事故逐字稿 05d1b770 的被 TaskStop 代理 ab573c773ef06f035）：放沙盒 projects 目錄，
+    真呼叫 `roster.snapshot`：被 TaskStop 的代理不列（killed 通知在主逐字稿、被擠出尾端也要認）；對照組
+    移除主逐字稿 ⇒ 同一代理會被列出（證明排除靠的是主逐字稿裡的 killed 通知，不是別的原因）。"""
     sb = ctx.sandbox(probe_hooks=False)
     proj = sb.root / "projects" / slug_of(sb.root)
-    (proj / OWNER / "subagents").mkdir(parents=True)
-    shutil.copy2(src / f"{OWNER}.jsonl", proj / f"{OWNER}.jsonl")
-    for f in (src / OWNER / "subagents").glob(f"agent-{KILLED_AGENT}.*"):
-        shutil.copy2(f, proj / OWNER / "subagents" / f.name)
+    proj.mkdir(parents=True)
+    _write_owner(proj)
+    ctx.check((proj / f"{OWNER}.jsonl").stat().st_size > 256 * 1024, "素材沒有把 killed 通知擠出尾端")
     ids = _ids(sb, sb.root / "projects", OWNER)
     ctx.check(KILLED_AGENT not in ids, f"被 TaskStop 的代理不該列出：{ids}")
     (proj / f"{OWNER}.jsonl").unlink()
