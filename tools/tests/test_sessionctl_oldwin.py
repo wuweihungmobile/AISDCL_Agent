@@ -797,6 +797,14 @@ class R217ParkGateTest(Base):
                 gate = oldwin_park.resume_gate(OLD, self.pkg, self.env, NOW, self.seams(api),
                                                stuck_close=stuck)
                 self.assertEqual((gate["act"], api.terminated), ("fork", []), (entry, stuck))
+        self.registry()  # 卡死的 cli 窗旁邊還開著 IDE 視窗：關了 cli 也不能同 sid 寫 ⇒ 不關
+        (self.dir / "sessions" / "7777.json").write_text(json.dumps(
+            {"pid": 7777, "sessionId": OLD, "procStart": FT, "entrypoint": "claude-vscode"}),
+            encoding="utf-8")
+        api = FakeApi(_tree())
+        gate = oldwin_park.resume_gate(OLD, self.pkg, self.env, NOW, self.seams(api),
+                                       stuck_close=True)
+        self.assertEqual((gate["act"], api.terminated), ("fork", []))
 
     def test_at_qw_47_the_22_42_incident_forks_instead_of_failing_on_image(self) -> None:
         """2026-11-20 22:42 重建：活 `cli` 窗、映像 `claude.exe.old.<ts>.<pid>`、F4＝RESUME ⇒ 不呼叫

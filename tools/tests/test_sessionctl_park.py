@@ -1120,8 +1120,9 @@ class WindowClosedDuringYieldTest(_JobFixture):
                          ("failed", "main_window_gone"))
         S = {"sessions_dir": self.tmp / "sessions", "platform": "win32", **self.extra_seams,
              "transcript": lambda _s: self.transcript}
-        park_takeover.on_patrol(SID, self.tmp / "sentinel.jsonl", env=self.env, S=S,
-                                clock=lambda: self.LATE)
+        self.assertEqual(marker["outcome"]["takeover"], "refused:main_window_gone")  # 接手旗
+        self.assertIsNone(park_takeover.on_patrol(
+            SID, self.tmp / "sentinel.jsonl", env=self.env, S=S, clock=lambda: self.LATE))
         self.assertEqual(self.said.call_count, 1, "哨兵接手不得重接、不得再通知一次")
 
     def test_a_window_that_stays_is_still_opened(self) -> None:
@@ -1139,6 +1140,13 @@ class WindowClosedDuringYieldTest(_JobFixture):
             out = park_chain.run(SID, self.pkg, park.FIRE_RESUME, claude=None, env=self.env, S=S,
                                  clock=lambda: self.LATE, stuck_close=True)
         self.assertEqual((out.kind, calls), ("fired", ["resume"]))
+        calls.clear()  # 同一條路，但人已經關了主視窗：`closed_by_us` 仍要查人關
+        lost_window_facts.record_end(SID, "prompt_input_exit", now=self.LATE.timestamp(), idle=1.0)
+        with mock.patch("lib.sessionctl.oldwin_park.resume_gate",
+                        return_value={"act": "go", "reason": "closed_old_window"}):
+            out = park_chain.run(SID, self.pkg, park.FIRE_RESUME, claude=None, env=self.env, S=S,
+                                 clock=lambda: self.LATE, stuck_close=True)
+        self.assertEqual((out.kind, out.status, calls), ("no_window", "cancelled", []))
 
 
 if __name__ == "__main__":

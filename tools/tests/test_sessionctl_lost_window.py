@@ -970,11 +970,14 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
 
     def test_a_window_lost_between_the_park_check_and_the_spawn_ends_as_no_window(self):
         gone = ("failed", "main_window_gone")
-        with mock.patch.object(no_main_window, "park_refusal", side_effect=[None, gone, gone]):
+        S = {"platform": "win32", "preflight": lambda *_a, **_k: [],
+             "resume": lambda *_a, **_k: 1}  # 第一路失敗；視窗在第二路（最後一路）開窗前不見
+        with mock.patch.object(no_main_window, "park_refusal", side_effect=[None, None, gone, gone]), \
+                mock.patch.object(oldwin_park, "resume_gate",
+                                  return_value={"act": "go", "reason": ""}):
             with redirect_stderr(io.StringIO()):
-                out = park_chain.run(SID, self.pkg, park.FIRE_FRESH, claude=None, env=os.environ,
-                                     S={"platform": "win32", "preflight": lambda *_a, **_k: []},
-                                     clock=lambda: NOW)
+                out = park_chain.run(SID, self.pkg, park.FIRE_RESUME, claude=None, env=os.environ,
+                                     S=S, clock=lambda: NOW)
         self.assertEqual((out.kind, out.reason, out.status), ("no_window", gone[1], gone[0]))
         self.runner.assert_not_called()
 

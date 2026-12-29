@@ -13091,6 +13091,7 @@ class QuotaGateIsWiredToTheBurnPathTest(unittest.TestCase):
         self.assertIn("halted", fresh)
         self.assertTrue(fresh.startswith("QUOTA_VERDICT=HALT_WEEKLY"), fresh.splitlines()[0])
         self.assertIn("kind=session", fresh, "快取新鮮卻沒印真實讀數")
+        self.assertIn("可以放心關掉視窗", fresh)  # OI-20261229-003：週停的 --pace 要講可以關窗
         _quota_cache(self.tmp, 96.0, age=600.0)
         with unittest.mock.patch.object(qg, "quota_meter", None):  # 補量不得打真端點（密閉）
             stale = RIO.pace_report(now=now, sid=sid)
