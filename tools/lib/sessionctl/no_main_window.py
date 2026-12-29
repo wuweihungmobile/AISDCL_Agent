@@ -88,15 +88,29 @@ def refused_spawn(sid: str) -> bool:
     return True
 
 
-def park_refusal(sid: str, *, S: dict | None = None) -> tuple[str, str] | None:
-    """park 到點能不能開接手視窗：能 ⇒ None；否則 `(標記終態, 原因)`。"""
+def park_refusal(sid: str, *, S: dict | None = None,
+                 closed_by_us: bool = False) -> tuple[str, str] | None:
+    """park 能不能開接手視窗：能 ⇒ None；否則 `(標記終態, 原因)`。`closed_by_us`＝呼叫端剛依
+    卡死處置自己關了舊窗，此時只查人關。"""
     from . import lost_window  # noqa: PLC0415
 
     if why := lost_window.human_closed(sid, S=S):
         return "cancelled", why
-    if not window_alive(sid, S=S):
+    if not closed_by_us and not window_alive(sid, S=S):
         return "failed", "main_window_gone"
     return None
+
+
+def close_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, attempts=None,
+                       env=None, notify=None, repo=None) -> None:
+    """park 到點／哨兵接手被拒的唯一收場：標記落終態（帶 `takeover`，哨兵不再重接、不重複通知）
+    ＋通知；零 spawn。"""
+    from . import park  # noqa: PLC0415
+
+    park.write_marker(dict(marker, status=status, outcome={
+        "at": datetime.now().astimezone().isoformat(), "event": why, "detail": "{}",
+        "attempts": list(attempts or []), "takeover": f"refused:{why}"}))
+    notify_park_refused(sid, pkg, marker, status, why, env=env, notify=notify, repo=repo)
 
 
 def notify_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, env=None,

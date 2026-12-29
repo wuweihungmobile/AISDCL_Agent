@@ -34,7 +34,18 @@ import quota_policy_env  # noqa: E402
 from _platform_helpers import fence_background_claude, no_claude_procs_child_env  # noqa: E402
 from test_sessionctl_handoff import FakeRoster, FakeRunner  # noqa: E402
 
-from lib.sessionctl import converge, handoff, park  # noqa: E402
+from lib.sessionctl import (  # noqa: E402
+    converge,
+    handoff,
+    lost_window_facts,
+    no_main_window,
+    park,
+    park_announce,
+    park_chain,
+    park_takeover,
+)
+
+_REAL_WINDOW_ALIVE = no_main_window.window_alive  # setUpModule 換掉之前先留真本
 
 SID = "798a7bf1-a991-4a08-8ab8-d0736296f823"
 NOW = datetime(2026, 11, 15, 19, 17, 15, tzinfo=UTC)
@@ -908,7 +919,7 @@ def _line(**rec) -> str:
     return json.dumps(rec, ensure_ascii=False)
 
 
-class JobTest(_CliFence):
+class _JobFixture(_CliFence):
     """tools/lib/sessionctl/park_cli.py：job 本體 `--fire`（AT-PK-57～64；W 兜底列略過）。
     WHY：到點時舊 session 可能已被人叫醒——先查有沒有人在動，只信對話記錄、不信檔案 mtime。"""
 
@@ -931,7 +942,7 @@ class JobTest(_CliFence):
             os.utime(self.transcript, (old, old))
 
     def fire(self, *, pkg=None, env=None, label=None):
-        def spawn(path):
+        def spawn(path, **_kw):
             self.spawned.append(path)
             return self.spawn_rc
         def resume(*_a, **_kw):  # 失敗鏈會試另一條路：兩條路都要有縫，絕不開真視窗
@@ -940,7 +951,7 @@ class JobTest(_CliFence):
         seams = {"backend": self.backend, "spawn": spawn, "resume": resume, "platform": "win32",
                  "preflight": lambda *_a, **_k: [], "transcript": lambda _s: self.transcript,
                  "sessions_dir": self.tmp / "sessions",
-                 "notify": lambda *_a: 0}
+                 "notify": lambda *_a: 0, **getattr(self, "extra_seams", {})}
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             rc = self.cli.run(["--session-id", SID, "--fire", "--job", label or self.label,
@@ -953,6 +964,11 @@ class JobTest(_CliFence):
 
     def skipped_reasons(self) -> list[str]:
         return [t["reason"] for t in self.traces() if t["event"] == "handoff_spawn_skipped"]
+
+
+
+class JobTest(_JobFixture):
+    """tools/lib/sessionctl/park_cli.py：job 本體 `--fire`（AT-PK-57～64）。"""
 
     def test_at_pk_57_58_a_live_driver_blocks_the_spawn(self) -> None:
         """park_cli.py：近 900 秒內有 assistant／human／auto-continuation 記錄 ⇒ 不 spawn、
@@ -1042,6 +1058,77 @@ class JobTest(_CliFence):
         self.records()
         self.assertEqual(self.fire(env={"AUTOSDD_UNATTENDED": "1"}), 4)
         self.assertEqual(self.spawned, [])
+
+class WindowClosedDuringYieldTest(_JobFixture):
+    """QA-1 P1-3：到點檢查之後、讓路觀察期內關窗，每次開窗前都要再問一次（真 `park --fire`）。"""
+
+    FT = 116444736000000000
+
+    def setUp(self) -> None:
+        super().setUp()
+        real = mock.patch.object(no_main_window, "window_alive", _REAL_WINDOW_ALIVE)
+        wake = mock.patch("lib.sessionctl.quotawall_schema.holder_wake",
+                          return_value=SimpleNamespace(wake_at=None))
+        self.said = mock.patch.object(park_announce, "announce").start()
+        real.start()
+        wake.start()
+        self.addCleanup(mock.patch.stopall)
+        self.records()
+        self.born = int((self.LATE - timedelta(hours=3)).timestamp() * 1e7) + self.FT
+        (self.tmp / "sessions").mkdir(exist_ok=True)
+        self.row = self.tmp / "sessions" / "4242.json"
+        self.row.write_text(json.dumps({"pid": 4242, "sessionId": SID, "procStart": self.born,
+                                        "entrypoint": "cli"}), encoding="utf-8")
+
+    def fire_observing(self, during) -> None:
+        """讓路觀察期第一次看主載具時執行 `during`，然後照常往下走。"""
+        def holder_live(_row):
+            during()
+            return False
+
+        self.extra_seams = {"created_of": lambda _p: self.born if self.row.exists() else None,
+                            "holder": lambda _s: {"pid": 1}, "holder_live": holder_live}
+        self.assertEqual(self.fire(), 0)
+
+    def test_a_human_close_during_observation_cancels_and_opens_nothing(self) -> None:
+        def close() -> None:
+            self.row.unlink()
+            lost_window_facts.record_end(SID, "other", now=self.LATE.timestamp(), idle=1.0)
+
+        self.fire_observing(close)
+        marker = park.read_marker(SID)
+        self.assertEqual((self.spawned, self.resumed), ([], []))
+        self.assertEqual((marker["status"], marker["outcome"]["event"]),
+                         ("cancelled", "closed_by_human:other"))
+        self.said.assert_not_called()
+
+    def test_a_killed_window_during_observation_fails_and_tells_once(self) -> None:
+        self.fire_observing(self.row.unlink)
+        marker = park.read_marker(SID)
+        self.assertEqual((self.spawned, self.resumed), ([], []))
+        self.assertEqual((marker["status"], marker["outcome"]["event"]),
+                         ("failed", "main_window_gone"))
+        S = {"sessions_dir": self.tmp / "sessions", "platform": "win32", **self.extra_seams,
+             "transcript": lambda _s: self.transcript}
+        park_takeover.on_patrol(SID, self.tmp / "sentinel.jsonl", env=self.env, S=S,
+                                clock=lambda: self.LATE)
+        self.assertEqual(self.said.call_count, 1, "哨兵接手不得重接、不得再通知一次")
+
+    def test_a_window_that_stays_is_still_opened(self) -> None:
+        self.fire_observing(lambda: None)
+        self.assertEqual(len(self.spawned) + len(self.resumed), 1)
+        self.assertEqual(park.read_marker(SID)["status"], "fired")
+
+    def test_a_stuck_window_closed_by_us_still_gets_its_successor(self) -> None:
+        self.row.unlink()
+        calls: list[str] = []
+        S = {"platform": "win32", "sessions_dir": self.tmp / "sessions",
+             "resume": lambda *_a, **_k: calls.append("resume") or 0}
+        with mock.patch("lib.sessionctl.oldwin_park.resume_gate",
+                        return_value={"act": "go", "reason": "closed_old_window"}):
+            out = park_chain.run(SID, self.pkg, park.FIRE_RESUME, claude=None, env=self.env, S=S,
+                                 clock=lambda: self.LATE, stuck_close=True)
+        self.assertEqual((out.kind, calls), ("fired", ["resume"]))
 
 
 if __name__ == "__main__":

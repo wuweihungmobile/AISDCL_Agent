@@ -240,7 +240,7 @@ class FireSiteTest(_SeFence):
         self.marker(pkg)
         rc, _err = self.fire(self.home, pkg, "--claude", exe)
         self.assertEqual((rc, park.read_marker(SID)["status"]), (0, "fired"))
-        self.assertEqual(self.spawn_calls, [{"claude": exe}])
+        self.assertEqual(self.spawn_calls, [{"origin": "park", "claude": exe}])
 
     def test_at_se_44_every_spawn_attempt_uses_the_same_claude(self) -> None:
         """park_cli.py::_cmd_fire：FRESH 路（handoff.spawn）與 RESUME 路（spawn_resume）都收到同一個
@@ -318,7 +318,7 @@ class FireSiteTest(_SeFence):
         self.assertEqual(self.names(), ["park_job_start", "park_route", "session_switch_spawning",
                                         "park_attempt", "park_spawned"])  # QW Q3 重釘
         self.assertEqual(park.read_marker(SID)["status"], "fired")
-        self.assertEqual(self.spawn_calls, [{}])
+        self.assertEqual(self.spawn_calls, [{"origin": "park"}])
 
 
 class SpawnSiteTest(_SeFence):

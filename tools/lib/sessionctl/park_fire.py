@@ -84,13 +84,15 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
         silent, woke_at = True, since - 15  # 觸發續跑的那則打字早於 `.resumed` 一瞬，要看得到
     from . import no_main_window  # noqa: PLC0415 — lazy
 
-    if (deny := no_main_window.park_refusal(sid, S=S)) is not None:  # NMA P4：原主視窗活著才開
-        status, why = deny
+    def refused(status: str, why: str, attempts=None) -> int:
         switch.trace("handoff_spawn_skipped", sid=sid, job=label, reason=why)
-        no_main_window.notify_park_refused(sid, pkg, marker, status, why, env=env,
-                                           notify=S.get("notify"),
-                                           repo=park_cli._REPO)  # noqa: SLF001
-        return finish(0, status, why)
+        no_main_window.close_park_refused(sid, pkg, marker, status, why, attempts=attempts,
+                                          env=env, notify=S.get("notify"),
+                                          repo=park_cli._REPO)  # noqa: SLF001
+        return finish(0)
+
+    if (deny := no_main_window.park_refusal(sid, S=S)) is not None:  # NMA P4：原主視窗活著才開
+        return refused(*deny)
     driver = transcript_activity.live_driver(transcript, now, after=woke_at)
     if driver is not None:
         return skip("live_driver", driver_kind=driver["kind"], driver_at=driver["timestamp"])
@@ -145,6 +147,8 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
         switch.trace("park_resumed_silent", sid=sid, job=label, pkg=str(pkg))
     out = park_chain.run(sid, pkg, route, claude=opts.claude, env=env, S=S, clock=clock,
                          stuck_close=stuck)
+    if out.kind == "no_window":
+        return refused(out.status, out.reason, out.attempts)
     if out.kind == "skipped":
         return skip(out.reason)
     if out.kind == "refused":  # spawn 站點 L1 拒絕＝終局，不算失敗、不走另一路

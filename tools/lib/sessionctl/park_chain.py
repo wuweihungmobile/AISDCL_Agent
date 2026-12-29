@@ -35,12 +35,13 @@ DONE_EVENT = {park.FIRE_RESUME: "park_resumed", park.FIRE_FRESH: "park_spawned"}
 
 
 class Outcome(NamedTuple):
-    """`kind`：fired｜failed｜refused｜skipped；`attempts`：逐筆實際值；`event`：成功時的終態痕跡名；
-    `reason`：skipped 的原因。"""
+    """`kind`：fired｜failed｜refused｜skipped｜no_window；`attempts`：逐筆實際值；`event`：成功時的終態痕跡名；
+    `reason`：skipped／no_window 的原因；`status`：no_window 時標記要落的終態。"""
     kind: str
     attempts: list
     event: str = ""
     reason: str = ""
+    status: str = ""
 
 
 def other_route(route: str) -> str:
@@ -109,7 +110,7 @@ def _preflight(S: dict, pkg) -> list[str]:
 def run(sid: str, pkg, first: str, *, claude: str | None, env, S: dict, clock,
         stuck_close: bool = False, flag_from_tick: bool = False) -> Outcome:
     """依序嘗試 `first` → 另一條；任一次成功即 `fired`。非 win32 不呼叫任何 spawn（S-14）。"""
-    from . import oldwin_park, park_cli  # noqa: PLC0415 — lazy：兩者反向呼叫本檔
+    from . import no_main_window, oldwin_park, park_cli  # noqa: PLC0415 — lazy：反向呼叫本檔
 
     attempts: list = []
     attempt = next_attempt(pkg)
@@ -119,6 +120,7 @@ def run(sid: str, pkg, first: str, *, claude: str | None, env, S: dict, clock,
     kw = {"claude": claude} if claude else {}
     if flag_from_tick:  # 只交給兩個開窗站點；選路、讓路、探針照舊看得到無人旗
         kw["flag_from_tick"] = True
+    closed_by_us = False  # 卡死舊窗是本鏈自己關的：之後「視窗不在」不算人走了
     for route in (first, other_route(first)):
         fork = False
         if route == park.FIRE_RESUME:
@@ -126,18 +128,22 @@ def run(sid: str, pkg, first: str, *, claude: str | None, env, S: dict, clock,
             if gate["act"] == "skip":
                 return Outcome("skipped", attempts, reason=gate["reason"])
             fork = gate["act"] == "fork"
+            closed_by_us = gate["reason"] == "closed_old_window"
         else:
             refused = _preflight(S, pkg)
             if refused:
                 _record(sid, attempts, attempt, route, False, None, "; ".join(refused), False)
                 attempt += 1
                 continue
+        # 每次開窗前再問一次（QA-1 P1-3）：到點那次檢查之後，讓路觀察期內人可能關了窗
+        if deny := no_main_window.park_refusal(sid, S=S, closed_by_us=closed_by_us):
+            return Outcome("no_window", attempts, reason=deny[1], status=deny[0])
         write_intent(sid, pkg, attempt, route, fork)
         if route == park.FIRE_RESUME:
             fn = S.get("resume") or park_cli.spawn_resume
             rc = fn(sid, pkg, env=env, **({"fork": True} if fork else {}), **kw)
         else:
-            rc = (S.get("spawn") or handoff.spawn)(pkg, **kw)
+            rc = (S.get("spawn") or handoff.spawn)(pkg, origin="park", **kw)  # 它自己也查人關
         if rc == sandbox_scope.RC_SIDEEFFECT_REFUSED:  # L1 拒絕＝終局：不算失敗、不走另一路
             write_failed(sid, pkg, attempt, route, fork, rc)
             _record(sid, attempts, attempt, route, True, rc, "sideeffect_refused", fork)

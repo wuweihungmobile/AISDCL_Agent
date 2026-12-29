@@ -409,7 +409,7 @@ class TakeoverTest(_Fence, unittest.TestCase):
     def test_at_qw_48_a_fresh_failure_is_taken_over_once_with_the_marker_claude(self) -> None:
         self.failed_marker(claude=FAKE_CLAUDE)
         self.assertEqual(self.tick(), "fired")
-        self.assertEqual(self.spawned, [{"claude": FAKE_CLAUDE}])
+        self.assertEqual(self.spawned, [{"origin": "park", "claude": FAKE_CLAUDE}])
         self.assertEqual(park.read_marker(SID)["status"], "fired")
         self.assertEqual(self.tick(), None, "已 fired 不再動作")
         self.assertIn("sentinel_park_takeover", [t["event"] for t in self.traces()])

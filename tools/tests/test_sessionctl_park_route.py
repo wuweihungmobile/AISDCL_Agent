@@ -136,7 +136,7 @@ class FireRoutingEndToEndTest(_CliFence, unittest.TestCase):
         os.utime(self.transcript, (old, old))
 
     def fire(self) -> int:
-        def spawn(path):
+        def spawn(path, **_kw):
             self.spawned.append(path)
             return self.rc["spawn"]
 
