@@ -12081,7 +12081,8 @@ class SentinelArmingCriterionTest(unittest.TestCase):
     # ── R84／C3-C：每一條「醒來之後」的路徑都必須處置掉自己的排程 ──────────────
     # 史料搬至 CrossPlatform_R189_SessionGate_Family_Lock_Audit_Evidence.md〈九-F〉§56。
     _TICK_DISPOSALS = ("_schtasks_remove", "_register_and_record", "_resume_tick",
-                       "_abort_and_unregister", "settle_window", "settle_superseded")
+                       "_abort_and_unregister", "settle_window", "settle_superseded",
+                       "hold_probe_without_main")
     #: 受判準約束的 tick 函式。兩支都要判：`_sentinel_tick` 的 probe 分支會交棒給
     #: `_resume_tick`，只判前者等於把一半的路徑交給運氣。
     _TICK_FUNCS = ("_sentinel_tick", "_resume_tick")
@@ -12203,6 +12204,23 @@ class SentinelArmingCriterionTest(unittest.TestCase):
                 f"（支配集合={sorted(dominators)}）⇒ `_TICK_DISPOSALS` 裡的 settle_window "
                 "只是好聽的名字，跨檔委派實際上沒有處置排程")
 
+    def test_the_hold_probe_delegate_really_disposes(self) -> None:
+        """OI-20261229-003：`hold_probe_without_main` 進了 `_TICK_DISPOSALS` ⇒ 釘住它每一條
+        非 `return None`（門開著、照舊流程）的路徑都處置排程：回巡邏（重掛）或收場（拆排程）。"""
+        src = (_REPO_ROOT / "tools" / "lib" / "sessionctl" / "no_main_window.py").read_text(
+            encoding="utf-8")
+        funcs = {n.name: n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef)}
+        wanted = {"hold_probe_without_main": {"_patrol_again", "retire"},
+                  "_patrol_again": {"_arm_sentinel"}, "retire": {"_schtasks_remove"}}
+        for name, disposals in wanted.items():
+            fn = funcs[name]
+            gate = {r.lineno for r in ast.walk(fn) if isinstance(r, ast.Return)
+                    and isinstance(r.value, ast.Constant) and r.value.value is None}
+            rets = [(ln, d) for ln, d in self._returns_with_dominators(fn) if ln not in gate]
+            self.assertTrue(rets, f"{name} 一個 return 都掃不到 ⇒ 判準空轉")
+            for lineno, dominators in rets:
+                self.assertTrue(dominators & disposals,
+                                f"{name} 第 {lineno} 行沒有處置排程（{sorted(dominators)}）")
     def test_the_settle_superseded_delegate_really_disposes(self) -> None:
         """sessionctl WP2：`settle_superseded`（`tools/lib/sessionctl/switch.py`）進了
         `_TICK_DISPOSALS` ⇒ 同 `settle_window` 判例，釘住它**自己**每一條 return 路徑真的先拆
