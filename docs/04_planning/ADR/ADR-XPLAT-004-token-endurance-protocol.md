@@ -1654,6 +1654,26 @@ AS-0a ∥ WP-SUP-M 與 AS-3 的 `handoff_build`／`handoff_check` 部分理論�
 上鎖：`test_platform_neutral_paths.py::TestNoUnverifiedTreeKill`；判準回歸：
 `test_realverify_se_leases.py::VerifiedTreeKillTest`。限制：掃描鎖只認 argv 字面，旗標藏在變數裡抓不到。
 
+### 2.27 沒有主 Agent 在，不得自己跑；關窗等重置、由人重開（2026-12-29；OI-20261229-003；上游＝PRD v2.1 §4.5.17）
+
+事故：週額度 12-26 23:57 用完，掌舵者 12-27 00:29 關掉視窗；12-29 21:38 開機後哨兵醒來，21:53 用 `claude -p -r` 把閒置 69 小時、約 41 萬 token 的舊 session 叫醒，11 分鐘燒掉五小時窗 21%，停掉後 4 秒又把自己排回來。
+
+根因：①同一次巡邏裡「意外中斷接回」已判出是人關的，「額度回來就續跑」卻不看這個判決——叫醒路有好幾條、各判各的；②冷快取選路只比「重寫一次」與「開新」，沒算續跑後每次呼叫都要多讀幾十萬 token；③`stop` 只砍 `claude`，它的父行程（哨兵 tick）收尾時又重掛。
+
+決定：兩道門，各只有一個家。
+- **G1 無人啟動**：`unattended_authz.headless_autostart_refusal`，預設拒絕。站點＝planner `_run_resume`、`ciwait/repair`、`selfimproving/patrolrun`、`openitems/driver_run`（引擎舵手與花 token 的檢查）、`engine_resume_job`、`quota_token_refresh`；靜態鎖對帳 `sandbox_scope.SITES`。放行開關只認行程環境，只給測試與真機案例；開著時仍要過 G2，且同 session 有活視窗就拒絕。
+- **G2 人關的**：`lost_window.human_closed(sid)`。掛在 `crashguard.planner_tick`（兩種 tick 的共同入口，先於提前恢復與 park 接手）、`park_fire`、`handoff.spawn`、`park_cli.spawn_resume`、兩條掛排程的接縫（planner 登記、`quota_escalation` 漂移自癒）與 `relay_machine.settle_window`。`sessionctl stop` 在砍行程之前先記「被指令停止」，重掛路徑因此自然不成立，不必另加旗標。
+
+自動開互動視窗的規則：原主視窗此刻活著才開；唯一例外＝剛當掉（最後看到它活著 ≤ 45 分鐘＝三個巡邏間隔、其後沒重開機、不是人關的）。
+
+選路（只在快取已冷、只用在自動路徑）：`(W＋N·r)·c ＞ F·(1＋q)＋N·r·c0` ⇒ 開新。W＝2.0（`W_CC1`）、r＝`read_weight(model)`（Opus／Sonnet 5.5～5.6＝0.05）、F＝480,000、q＝1.0（既有鍵）；N＝46（冷喚醒後的呼叫數中位，n＝13，樣本小、待補量）、c0＝107,095（新 session 首次呼叫上下文中位，n＝61），量於 2026-12-29 本專案逐字稿。臨界上下文由 480,000 降到約 280,500；本次事故 392,778 ⇒ 判開新。人在舊視窗打字時 N 取 0，維持原臨界：掌舵者要求重點是不讓快取過期，不得因為上下文大就換。
+
+開場接續：停工紀錄在**開新視窗當下**才產（`last_stop.py`＋既有機械層），不在關窗時留背景行程——人關了就什麼都不跑，而逐字稿與工作樹都在磁碟上，晚產不會少資料；斷電、當機來不及跑關窗 hook 時也一樣接得上。
+
+取代或收窄：§2.6（哨兵撞線後續跑）、§2.10～§2.12（探測續跑、雙駕駛、print 模式窗口）、§2.17（park 到點）、§2.26（重開機算意外、接回一律走原 session）中「主視窗不在仍起 claude」的部分；哨兵的零 token 巡邏、失效出聲與憑證紀律照舊。
+
+已否決：①只加 G1——排程仍每 15 分鐘空轉，且人關掉後仍會開互動視窗；②「人在電腦前才接回」——主視窗半夜當掉會停到天亮，而用工作管理員砍掉時人正在電腦前、這條件也擋不住，改用「剛當掉」的時限；③重置後由排程自動開互動視窗——掌舵者的用法是自己開，而且「關了又自己跑起來」正是這次的投訴；④關窗時就產停工紀錄——會在人關掉後留下背景行程。
+
 ## 3. 被否決的方案（各記為何否決）
 
 | 方案 | 出處 | 否決理由 |
