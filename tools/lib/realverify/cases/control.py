@@ -83,8 +83,10 @@ def rv_ctl32(ctx: CaseContext) -> None:
     r = run([PY, str(REPO / "tools" / "probe" / "waste_census.py"), "--supervision-metrics", "--since-days", "14",
              "--base", str(_HOME_PROJECTS)], cwd=REPO, env=_env(), timeout=600)
     ctx.check(r.returncode == 0, f"waste_census rc={r.returncode}\n{r.stdout[-300:]}{r.stderr[-300:]}")
-    line = next((x for x in r.stdout.splitlines() if "M-W1（修正" in x), "")
-    ctx.check(bool(line), f"輸出沒有 M-W1（修正）列：{r.stdout[-400:]}")
+    # 2026-12-06（77850f30，§2.21 D3）起「修正版」拆成 M-W1a（子代理口徑）與 M-W1b（背景 shell，參考）兩列
+    line = next((x for x in r.stdout.splitlines() if "M-W1a " in x), "")
+    ctx.check(bool(line), f"輸出沒有 M-W1a（修正版子代理口徑）列：{r.stdout[-400:]}")
+    ctx.check(any("M-W1b " in x for x in r.stdout.splitlines()), f"輸出沒有 M-W1b（背景 shell 參考）列：{r.stdout[-400:]}")
     ctx.check("agent" in r.stdout or "shell" in r.stdout or ">30" in line, "M-W1 修正列缺 agent／shell／>30 判讀")
     # 不變式用函式層對同一母體重算（CLI 只印摘要列）：agent.n + shell.n == n；agent.gt_30min 並入帳
     from lib.wastecensus import supervision as sv  # noqa: PLC0415
