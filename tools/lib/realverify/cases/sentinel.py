@@ -157,58 +157,77 @@ def rv_n2(ctx: CaseContext) -> None:
         ctx.evidence(f"RV-N2 patrol；重排 NextRunTime={t['next_run_time']}；痕跡 {sorted(ev)}")
 
 
-@case("RV-N3", "sentinel", refs=("§4.5.17", "OI-20261229-003"), sched=True)
-def rv_n3(ctx: CaseContext) -> None:
-    """沙盒逐字稿植入撞線記錄（reset 已過、沒有主視窗）⇒ tick 判 probe。兩半（OI-20261229-003）：
-    預設（不帶放行開關）不探測、不起 `claude`，留交接並解除哨兵（`sentinel_no_main_window`）；
-    開關打開的對照組＝原行為：探針通→route RESUME→`claude -p -r`（假 claude）續跑、逐字稿在撞線後有新記錄。"""  # noqa: E501
-    for opened in (False, True):
-        sb = ctx.sandbox(probe_hooks=False)
-        install_tools(sb)
-        write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
-        with park_cleanup(sb):
-            _n3_half(ctx, sb, opened)
-
-
-def _n3_half(ctx: CaseContext, sb: Sandbox, opened: bool) -> None:
-    tp = seed_session(ctx, sb)
+def seed_past_wall(ctx: CaseContext, sb: Sandbox) -> Path:
+    """沙盒 session（閒置 3 小時）尾端植入撞線記錄，reset 時刻已過 ⇒ 巡邏應判 probe。"""
     from .sessionctl_park import age_transcript
+    tp = seed_session(ctx, sb)
     age_transcript(tp, 3 * 3600)
     target = (datetime.now().astimezone() - timedelta(minutes=100)).replace(minute=0, second=0, microsecond=0)  # noqa: E501
     h12 = target.hour % 12 or 12
     append_limit_event(tp, target - timedelta(minutes=30), f"You've hit your session limit · resets {h12}{'am' if target.hour < 12 else 'pm'}")  # noqa: E501
-    plan = arm(ctx, sb, tp)
-    write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])  # 刷新 TTL
-    ensure_fake_claude(sb)
-    fakeclaude.configure(sb.home, "resume_ok" if opened else "fail", sleep=1, projdir=tp.parent)
-    switch = {"AUTOSDD_HEADLESS_AUTOSTART": "1"} if opened else {}
-    r = tick(sb, plan, AUTOSDD_MODEL_HELMSMAN="haiku", AUTOSDD_MODEL_SUBAGENT="haiku", **switch)
-    out = r.stdout + r.stderr
+    return tp
+
+
+def held_without_main(ctx: CaseContext, sb: Sandbox, r: subprocess.CompletedProcess) -> list[str]:
+    """沒有放行開關、沒有主視窗的收場（OI-20261229-003）：讀到拒絕痕跡、替身 0 次、交接已寫、排程已拆。"""  # noqa: E501
     evs = log_events(sb)
     names = [e["event"] for e in evs]
-    ctx.check("哨兵判定 probe" in r.stdout, f"應判 probe：\n{out[-700:]}")
-    calls = fakeclaude.calls(sb.home)
-    if not opened:
-        held = [e for e in evs if e["event"] == "sentinel_no_main_window"]
-        ctx.check(held and held[0].get("why") == "no_main_window", f"應讀到拒絕收場：{names}\n{out[-500:]}")  # noqa: E501
-        ctx.check(not ({"probed", "route_chosen", "resumed"} & set(names)), f"不該探測／續跑：{names}")  # noqa: E501
-        ctx.check(not calls, f"起了 claude：{calls}")
-        ctx.check(any(sb.home.rglob(f"{sb.sid}_no_main_window.md")), "沒有留交接")
-        ctx.check(get_task(task_name(sb)) is None, "哨兵排程沒有解除")
-        ctx.evidence(f"RV-N3 預設：sentinel_no_main_window、替身 0 次、交接已寫、排程已拆；痕跡 {names}")  # noqa: E501
-        return
-    probed = [e for e in evs if e["event"] == "probed"]
-    ctx.check(probed and probed[0].get("quota_open") is True, f"探針應回額度通：{probed}")
-    route = [e for e in evs if e["event"] == "route_chosen"]
-    ctx.check(route and route[0].get("strategy") == "SESSION_RESUME", f"選路應為 RESUME：{route}")
-    resumed = [e for e in evs if e["event"] == "resumed"]
-    ctx.check(resumed and resumed[0].get("rc") == 0, f"續跑應 rc 0：{resumed} 痕跡={names}\n{out[-500:]}")  # noqa: E501
-    resumes = [c for c in calls if "-r" in c["argv"] and sb.sid in c["argv"]]
-    ctx.check(len(resumes) == 1, f"應恰好一次 `-r <sid>`：{calls}")
-    after = tp.read_text(encoding="utf-8").count('"type":"fakeclaude"')
-    ctx.check(after >= 1, "續跑後沙盒逐字稿沒有撞線記錄之後的新記錄")
-    ctx.evidence(f"RV-N3 開關=1：probe→RESUME→resumed rc=0；替身 -r 一次、逐字稿新增 {after} 筆；痕跡 {names}")  # noqa: E501
+    held = [e for e in evs if e["event"] == "sentinel_no_main_window"]
+    ctx.check(bool(held) and held[0].get("why") == "no_main_window", f"應讀到拒絕收場：{names}\n{(r.stdout + r.stderr)[-500:]}")  # noqa: E501
+    ctx.check(not ({"probed", "route_chosen", "resumed"} & set(names)), f"不該探測／續跑：{names}")  # noqa: E501
+    ctx.check(not fakeclaude.calls(sb.home), f"起了 claude：{fakeclaude.calls(sb.home)}")
+    ctx.check(any(sb.home.rglob(f"{sb.sid}_no_main_window.md")), "沒有留交接")
+    ctx.check(get_task(task_name(sb)) is None, "哨兵排程沒有解除")
+    return names
 
+
+def refused_by_default(ctx: CaseContext, verb: str = "--sentinel-tick", before=None) -> str:
+    """撞線且 reset 已過的沙盒，不帶放行開關跑一次 `verb`（替身 claude）⇒ 拒絕收場。回證據句。
+    `before(tp)`＝跑 tick 之前對逐字稿做的事（例：改名成不可續）。"""
+    sb = ctx.sandbox(probe_hooks=False)
+    install_tools(sb)
+    with park_cleanup(sb):
+        tp = seed_past_wall(ctx, sb)
+        plan = arm(ctx, sb, tp)
+        if before:
+            before(tp)
+        write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
+        r = planner(sb, verb, "--plan", str(plan), "--task-name", task_name(sb), timeout=900)
+        names = held_without_main(ctx, sb, r)
+    return f"預設（不帶開關）{verb}：sentinel_no_main_window、替身 0 次、交接已寫、排程已拆；痕跡 {names}"  # noqa: E501
+
+
+@case("RV-N3", "sentinel", refs=("§4.5.17", "OI-20261229-003"), sched=True)
+def rv_n3(ctx: CaseContext) -> None:
+    """沙盒逐字稿植入撞線記錄（reset 已過、沒有主視窗）⇒ tick 判 probe。兩半（OI-20261229-003）：
+    預設（不帶放行開關）不探測、不起 `claude`，留交接並解除哨兵（`sentinel_no_main_window`）；
+    開關打開的對照組＝原行為：探針通→route RESUME→`claude -p -r`（假 claude）續跑、逐字稿有新記錄。"""  # noqa: E501
+    ctx.evidence("RV-N3 " + refused_by_default(ctx))
+    sb = ctx.sandbox(probe_hooks=False)
+    install_tools(sb)
+    with park_cleanup(sb):
+        tp = seed_past_wall(ctx, sb)
+        plan = arm(ctx, sb, tp)
+        write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])  # 刷新 TTL
+        fakeclaude.configure(sb.home, "resume_ok", sleep=1, projdir=tp.parent)
+        r = tick(sb, plan, AUTOSDD_MODEL_HELMSMAN="haiku", AUTOSDD_MODEL_SUBAGENT="haiku",
+                 AUTOSDD_HEADLESS_AUTOSTART="1")  # 只放在本子行程環境
+        out = r.stdout + r.stderr
+        evs = log_events(sb)
+        names = [e["event"] for e in evs]
+        ctx.check("哨兵判定 probe" in r.stdout, f"應判 probe：\n{out[-700:]}")
+        probed = [e for e in evs if e["event"] == "probed"]
+        ctx.check(probed and probed[0].get("quota_open") is True, f"探針應回額度通：{probed}")
+        route = [e for e in evs if e["event"] == "route_chosen"]
+        ctx.check(route and route[0].get("strategy") == "SESSION_RESUME", f"選路應為 RESUME：{route}")  # noqa: E501
+        resumed = [e for e in evs if e["event"] == "resumed"]
+        ctx.check(resumed and resumed[0].get("rc") == 0, f"續跑應 rc 0：{resumed} 痕跡={names}\n{out[-500:]}")  # noqa: E501
+        calls = fakeclaude.calls(sb.home)
+        resumes = [c for c in calls if "-r" in c["argv"] and sb.sid in c["argv"]]
+        ctx.check(len(resumes) == 1, f"應恰好一次 `-r <sid>`：{calls}")
+        after = tp.read_text(encoding="utf-8").count('"type":"fakeclaude"')
+        ctx.check(after >= 1, "續跑後沙盒逐字稿沒有撞線記錄之後的新記錄")
+        ctx.evidence(f"RV-N3 開關=1：probe→RESUME→resumed rc=0；替身 -r 一次、逐字稿新增 {after} 筆；痕跡 {names}")  # noqa: E501
 
 @case("RV-N4", "sentinel", refs=("V2",), sched=True)
 def rv_n4(ctx: CaseContext) -> None:
