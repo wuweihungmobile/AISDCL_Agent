@@ -87,7 +87,7 @@ def run(opts, sid: str, env, S: dict, clock, marker, label: str, pkg: Path, now:
     def refused(status: str, why: str, attempts=None) -> int:
         switch.trace("handoff_spawn_skipped", sid=sid, job=label, reason=why)
         no_main_window.close_park_refused(sid, pkg, marker, status, why, attempts=attempts,
-                                          env=env, notify=S.get("notify"),
+                                          env=env, notify=S.get("notify"), claude=opts.claude,
                                           repo=park_cli._REPO)  # noqa: SLF001
         return finish(0)
 

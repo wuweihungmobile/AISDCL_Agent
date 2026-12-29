@@ -129,7 +129,7 @@ def park_refusal(sid: str, *, S: dict | None = None,
 
 
 def close_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, attempts=None,
-                       env=None, notify=None, repo=None) -> None:
+                       env=None, notify=None, repo=None, claude: str | None = None) -> None:
     """park 到點／哨兵接手被拒的唯一收場：標記落終態（帶 `takeover`，哨兵不再重接、不重複通知）
     ＋通知；零 spawn。"""
     from . import park  # noqa: PLC0415
@@ -137,7 +137,8 @@ def close_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, at
     park.write_marker(dict(marker, status=status, outcome={
         "at": datetime.now().astimezone().isoformat(), "event": why, "detail": "{}",
         "attempts": list(attempts or []), "takeover": f"refused:{why}"}))
-    notify_park_refused(sid, pkg, marker, status, why, env=env, notify=notify, repo=repo)
+    notify_park_refused(sid, pkg, marker, status, why, env=env, notify=notify, repo=repo,
+                        claude=claude)
 
 
 def notify_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, env=None,
@@ -153,7 +154,8 @@ def notify_park_refused(sid: str, pkg, marker: dict, status: str, why: str, *, e
 
     seen = "量不到主控視窗在不在" if unknown else "主控視窗不在"
     park_announce.announce(
-        sid, pkg, marker, [], env=env, notify=notify, repo=repo, tail="park_no_main_window",
+        sid, pkg, marker, [], claude=claude, env=env, notify=notify, repo=repo,
+        tail="park_no_main_window",
         title=f"{what}：{seen}，沒有開接手視窗",
         body=(f"session {sid[:8]}：{seen}（{why}）；要接手請手動："
               f"python tools/sessionctl.py handoff --spawn {pkg}"),
@@ -195,6 +197,7 @@ def hold_probe_without_main(planner, args, state: dict, plan: Path, log: Path, *
     from . import lost_window  # noqa: PLC0415
 
     S = dict(S or {})
+    S.setdefault("claude", getattr(args, "probe_command", None))  # 通知站點過 L1 用
     sid = str(state.get("session_id") or "")
     raw = str(state.get("transcript") or "")
     transcript = Path(raw) if raw else planner.resolve_transcript(sid)
@@ -261,7 +264,8 @@ def _announce_absent(sid: str, transcript: Path, handback: Path | None, S: dict)
                                                              repo=repo)
         text = handback.read_text(encoding="utf-8") if handback else None
         park_announce.announce(
-            sid, pkg, {}, [], env=os.environ, notify=S.get("notify"), repo=repo,
+            sid, pkg, {}, [], claude=S.get("claude"), env=os.environ, notify=S.get("notify"),
+            repo=repo,
             tail=_HANDBACK_TAIL, handback_text=text and f"{text}交接包：{pkg}\n",
             title="主控視窗不在（不自動開窗）",
             body=f"session {sid[:8]} 撞線後額度回來了，但主視窗不在；要接手請手動開。")

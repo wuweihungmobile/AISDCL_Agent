@@ -121,7 +121,8 @@ def _chain(sid: str, marker: dict, pkg: Path, env, S: dict, clock, flag_from_tic
 
     def refused(status: str, why: str, attempts: list) -> str:
         no_main_window.close_park_refused(sid, pkg, marker, status, why, attempts=attempts,
-                                          env=env, notify=S.get("notify"), repo=_REPO)
+                                          env=env, notify=S.get("notify"), repo=_REPO,
+                                          claude=marker.get("claude"))
         return f"skipped:{why}"
 
     if (deny := no_main_window.park_refusal(sid, S=S)) is not None:  # NMA P4：原主視窗活著才開

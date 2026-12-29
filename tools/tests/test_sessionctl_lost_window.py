@@ -949,6 +949,25 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
         self.assertEqual(self.runner.call_count, 3)
         self.said.assert_not_called()
 
+    def test_every_notice_site_hands_the_claude_path_to_the_side_effect_gate(self):
+        """通知站點沒拿到 `claude` 時，沙盒裡會以預設 `claude` 被隔離擋下、通知驗不到。"""
+        transcript = self.transcript
+        no_main_window.close_park_refused(SID, self.pkg, {"fire_at": "x"}, "failed",
+                                          "main_window_gone", claude="sb-park")
+        self.seen_then_died()
+        self.agent()
+        lost_window.on_patrol(SID, self.log, env=dict(os.environ, AUTOSDD_SESSION_SWITCH_MODE="off"),
+                              S=self.S, clock=lambda: NOW, claude="sb-lost")
+        self.args.probe_command = "sb-hold"
+        with redirect_stdout(io.StringIO()):
+            no_main_window.hold_probe_without_main(
+                self.planner, self.args,
+                {"session_id": SID, "transcript": str(transcript), "reset_at": "r"},
+                self.plan, self.log, S=dict(self.S, quota=lambda: "CONTINUE",
+                                            clock=lambda: NOW + timedelta(days=1)))
+        self.assertEqual([c.kwargs["claude"] for c in self.said.call_args_list],
+                         ["sb-park", "sb-lost", "sb-hold"])
+
     def test_a_window_lost_between_the_park_check_and_the_spawn_ends_as_no_window(self):
         gone = ("failed", "main_window_gone")
         with mock.patch.object(no_main_window, "park_refusal", side_effect=[None, gone, gone]):

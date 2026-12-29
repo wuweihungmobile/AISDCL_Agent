@@ -955,7 +955,8 @@ class _JobFixture(_CliFence):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             rc = self.cli.run(["--session-id", SID, "--fire", "--job", label or self.label,
-                               "--pkg", str(pkg or self.pkg), "--fire-at", RESET.isoformat()],
+                               "--pkg", str(pkg or self.pkg), "--fire-at", RESET.isoformat(),
+                               *getattr(self, "extra_argv", [])],
                               env={**self.env, **(env or {})}, now=self.LATE, seams=seams)
         return rc
 
@@ -1110,7 +1111,9 @@ class WindowClosedDuringYieldTest(_JobFixture):
         self.said.assert_not_called()
 
     def test_a_killed_window_during_observation_fails_and_tells_once(self) -> None:
+        self.extra_argv = ["--claude", "sb-claude"]
         self.fire_observing(self.row.unlink)
+        self.assertEqual(self.said.call_args.kwargs["claude"], "sb-claude")  # 通知站點過 L1 要它
         marker = park.read_marker(SID)
         self.assertEqual((self.spawned, self.resumed), ([], []))
         self.assertEqual((marker["status"], marker["outcome"]["event"]),

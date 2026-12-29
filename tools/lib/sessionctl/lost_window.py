@@ -284,7 +284,8 @@ def _announce(sid: str, pkg, env, S: dict, title: str, body: str) -> None:
 
     marker = {quotawall_schema.MK_DESKTOP_NOTIFY: str(env.get("AUTOSDD_DESKTOP_NOTIFY") or "")}
     park_announce.announce(
-        sid, pkg, marker, [], env=env, notify=S.get("notify"), repo=S.get("repo") or _REPO,
+        sid, pkg, marker, [], claude=S.get("claude"), env=env, notify=S.get("notify"),
+        repo=S.get("repo") or _REPO,
         title=title, body=body, tail="lost_window",
         handback_text=f"## {title}\n{body}\n\n手動做法：在 repo 根執行 `claude -r {sid}`。\n")
 
@@ -411,6 +412,7 @@ def _run(sid: str, log, transcript: Path, env, S: dict, now: datetime, claude,
 
     # 哨兵自己補的無人旗標不是「無人窗口」：帶著它問積壓會永遠答沒有
     view = {k: v for k, v in env.items() if not (flag_from_tick and k == park.UNATTENDED_ENV)}
+    S = dict(S, claude=claude)  # `_announce` 的通知站點要用同一個執行檔過 L1
     f = gather(sid, transcript, view, now, S)
     if f.live:
         facts.observe(sid, f.live, now.timestamp())
