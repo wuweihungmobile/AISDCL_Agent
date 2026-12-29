@@ -132,8 +132,8 @@ def wake_chain(ctx: CaseContext, sb: Sandbox, *, claude: str, notify: bool) -> d
     r2 = tick(sb, plan, claude=claude, **base, AUTOSDD_HEADLESS_AUTOSTART="1")
     stop.set()
     th.join(timeout=5)
-    if notify:  # 重投：不登記的 junk tick（第一次投遞已入列，這一輪巡邏重投並寫 delivered 憑證）
-        planner(sb, "--sentinel-tick", "--plan", str(junk), "--task-name", "AutoSDD_Sentinel_junk", AUTOSDD_DESKTOP_NOTIFY="1", **base)
+    if notify:  # 重投要走真任務書的巡邏（junk tick 沒有任務書、走不到佇列重投）；這一跑的重掛會被 D-20 拒（rc 2），重投在重掛之前
+        tick(sb, plan, claude=claude, AUTOSDD_DESKTOP_NOTIFY="1", **base)
     out.update(r2=r2, spawn_cmds=seen, t0=t0)
     out["states"].append(("after_wake", relay_state(plan).get("state")))
     return out
