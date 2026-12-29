@@ -347,6 +347,8 @@
 | E2E-WP-41 | 74、75、20 | 真 `claude -p --model haiku --debug hooks` 於 repo 根 | `check_pending_handoff` Stop hook `success`；根 CLAUDE.md 守衛表宣稱↔註冊雙向鎖（`test_doc_loc_baseline_freshness_r60.py::TestR74…`、`TestR79…`）綠 |
 | E2E-WP-42 | 53、76、77、79、90 | （r3 改寫）真 repo：A8 後 `openitems list`，以及 E1② 後的結果帳 | A8 後：RV-LW3、RV-W6、RV-SK1、RV-SK2、RV-K2B、RV-OB4（due 2026-12-02）、RV-OB5（due 2026-11-30）、RV-KW6／KW7 都有 `drive` 憑證，排程器現查 NextRunTime 與事件一致（這只是中間狀態，不算通過）。**通過條件**：上列每個案例在結果帳的最近一次結果為 PASS，且 SK1／SK2 秒數 ≥ `MIN_WALL_SECONDS`、OB4／OB5 帳列時間 ≥ `due` |
 
+> 2026-12-29 OI-20261229-003 起：E2E-WP-32～34（RV-WP32～34）分兩半。預設（不帶 `AUTOSDD_HEADLESS_AUTOSTART=1`）`run-driver` 不起引擎與 claude，項目 `convert` 成 `work`（原因 `no_main_agent`）、一次性排程自拆；上列判準只在開關打開的對照組成立（排程器起的 job 不繼承環境：取排程器登記的 Action 引數、子行程帶環境直接跑）。
+
 ### 4.1 r3 新增 E2E（全部是 RealVerify 案例；id 依 REQ-WP-86）
 🔴 舊視窗關閉類（E2E-WP-52～54）的沙盒圍籬（r4 改寫，審查 P2-3：不寫死任何 sid）：案例開始與結束各取一次快照——①`~/.claude/sessions/*.json` 中**非本案例建立**的全部登記檔（`pid`、`sessionId`、`procStart`、`entrypoint`）；②全部 `claude.exe`／`node.exe` 行程（pid、建立時間）。「本案例建立」＝案例自己 spawn 的行程，或登記檔 `cwd` 在沙盒根之下。斷言：(a) 案例期間 `oldwin_close_intent`／`oldwin_closed` 記錄的每個終止目標都屬於本案例建立的集合；(b) 開始快照中非本案例的 `entrypoint=cli` 登記檔，結束時以相同 `pid`＋`procStart` 仍在；(c) 非本案例、結束時已消失的 `claude`／`node` 行程逐筆列入證據，且不得出現在 (a) 的目標記錄中。任一違反即案例 fail（(b) 違反時原因標「外部互動視窗在案例期間變動，須重跑」，不算綠）。`AUTOSDD_OLDWIN_QUIET_MINUTES` 只在沙盒行程環境內調小；排程前綴用 `trace_dir()/oldwin/task_prefix` 寫入的沙盒前綴。
 
@@ -588,6 +590,9 @@
 | D18 | §2.18 D3-4 冷窗轉送／已交棒告知 | 缺真機 | RV-F1～RV-F3、RV-F4（E2E-WP-62）、RV-UI1（E2E-WP-61） |
 | D19 | 半路停工判準 | 完備 | RV-P2 |
 | D20 | 散文交棒 Stop 守衛 | 完備 | RV-P1 |
+
+> 2026-12-29 OI-20261229-003 起：RV-N3 預設（不帶 `AUTOSDD_HEADLESS_AUTOSTART=1`）驗拒絕收場與交接；「撞線後續跑」只在開關打開的對照組成立。
+
 另：本檔全部 REQ-WP 也進母體，`e2e` 取 §4 該 REQ 所對應的 E2E-WP 案例（REQ-WP-86 的 id 規則）。
 
 ### 10.2 例外（4 條；只限掌舵者判準允許的兩類，`class` 非 normal）
@@ -676,6 +681,8 @@
 | B01 | §16.6 2026-10-10（PRD:2784）：CLI 家族判定 | RV-PX47 | P＋X | shim 依序回同家族較高 patch、新 minor | `patch_family_ok`：前者不 DRY_RUN、無通知；`new_minor_dryrun`：後者 DRY_RUN 且通知 |
 | B02 | §16.6 2026-10-11（PRD:2785）：env 跨機同步四層載入鏈 | RV-PX48 | P＋H | 沙盒四層（行程 env、`AutoClaude/.env`、根 `.env`、`env.shared`）放同一鍵不同值；真跑 `tools/lib/quota_policy.py --env-doctor` 與引擎設定載入；`AUTOSDD_UNATTENDED=1` 下真 hook 載具送一筆寫 `env.shared` 的 PreToolUse | `layer_order`：生效值依四層順序；`doctor_reports`：doctor 列出衝突鍵；`gov_protected`：寫 `env.shared` 被 hook 拒絕（rc 2） |
 | B03 | §16.6 2026-10-14（PRD:2786）：halt 標記辨識他 session 接手 | RV-PX49（r5：改 normal；全程 35 秒、無真實等待，原 long 宣告錯誤，REQ-WP-111） | S＋R | 沙盒 halt 標記，另一沙盒 session 逐字稿於標記後累積 ≥24 回合且 ≥600 s 活動，真哨兵巡邏 | `disarm_superseded`：`sentinel_decided` 理由含「接手」且 `cleared_halt=true`；`marker_removed`：halt 標記檔已移除 |
+
+> 2026-12-29 OI-20261229-003 起：A18（RV-PX18）、A26（RV-PX26）、A27（RV-PX27）、A32（RV-PX32）上列判準只在直接起的 tick 子行程帶 `AUTOSDD_HEADLESS_AUTOSTART=1` 時成立；各案另驗預設（不帶開關）拒絕收場：`sentinel_no_main_window`、替身 0 次、交接已寫、哨兵解除。
 
 **本附錄判準**：CI 鎖 (f) 逐列比對本表與案例模組（REQ-WP-100）；E2E-WP-66 要求每列最近一次有效結果為 PASS 且證據含本表的全部斷言鍵。標「long」者另依 REQ-WP-99 宣告 `MIN_WALL_SECONDS`／`DESIGNED_WAIT_SECONDS`，並只認驅動器跑完的帳列。
 

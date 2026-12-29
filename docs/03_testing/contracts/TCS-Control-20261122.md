@@ -586,3 +586,5 @@
 | REQ-CTL-70 | 字面漂移看得見 | `waste_census.py` 印「撞線記錄 N 筆、字面認得 M 筆」，M<N 出聲；不新增常駐 hook | 主工作樹真跑 |
 | REQ-CTL-71 | 等人回答的舊窗不關 | `waitingFor` 含 permission／input／request，或主檔有未配對 `tool_result` 的前景 `tool_use` ⇒ 不關（判定與 TOCTOU 重驗同步）；等額度自動續接仍可關 | `R217WalledSuccessorTest` |
 | REQ-CTL-72 | 撞牆收舊窗要重試、已交出的舊哨兵讓路 | 不成立走 `oldwin_sched` 重試（保留免 ack）；`walled_handover` 痕跡＋接班哨兵在 ⇒ 舊 sid 的 tick 自解除、`maybe_arm` 不重掛；同一舊窗有第二個撞牆接班者時，重試與讓路都認最後一次交棒開出的那個，較早者的巡邏不收窗、不回寫（OI-20261223-019） | `PatrolWallTest`、`R217WalledSuccessorTest`、`SentinelTickYieldsToSuccessorE2ETest` |
+
+> 2026-12-29 OI-20261229-003 起：RV-HC1 重置時刻過後分兩半。預設（不帶 `AUTOSDD_HEADLESS_AUTOSTART=1`、新窗已不在）不探測不續跑，留交接並解除哨兵；「到點探測並續跑」只在開關打開的對照組成立。
