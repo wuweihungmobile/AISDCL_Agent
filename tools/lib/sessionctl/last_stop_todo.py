@@ -69,7 +69,7 @@ def _git(repo: Path, *args: str, timeout: float = 10.0) -> list[str] | None:
 Tree = tuple[str, int | None, int | None]
 
 
-def _worktrees(repo: Path, budget: float = 1.2) -> list[Tree] | None:
+def _worktrees(repo: Path, budget: float = 0.9) -> list[Tree] | None:
     """`(工作樹名, 內容還沒進 main 的提交數, 未提交檔數)`；`None`＝時間內沒比完。
 
     提交數用 `git cherry`（比內容）：內容已換成別的提交進 main 的不算。兩個數都是 0 的樹不回。
@@ -96,17 +96,23 @@ def _worktrees(repo: Path, budget: float = 1.2) -> list[Tree] | None:
     def left() -> float:
         return deadline - time.monotonic()
 
-    def measure(row: list) -> Tree:
-        path, head, branch = row
-        status = _git(path, "status", "--porcelain", timeout=left())
-        commits: int | None = 0
-        if ahead.get(branch) != 0:  # 領先 0 筆的不必比內容
-            cherry = _git(repo, "cherry", "main", branch or head, timeout=left())
-            commits = None if cherry is None else sum(ln.startswith("+") for ln in cherry)
-        return path.name, commits, None if status is None else len(status)
+    def dirty(row: list) -> int | None:
+        status = _git(row[0], "status", "--porcelain", timeout=left())
+        return None if status is None else len(status)
 
-    with ThreadPoolExecutor(12) as pool:
-        rows = [r for r in pool.map(measure, trees) if r[1] != 0 or r[2] != 0]
+    def unmerged(row: list) -> int | None:
+        _path, head, branch = row
+        if ahead.get(branch) == 0:  # 領先 0 筆的不必比內容
+            return 0
+        cherry = _git(repo, "cherry", "main", branch or head, timeout=left())
+        return None if cherry is None else sum(ln.startswith("+") for ln in cherry)
+
+    with ThreadPoolExecutor(16) as pool:  # 先排完全部「未提交檔」再排內容比對：時間不夠先顧前者
+        uncommitted = [pool.submit(dirty, row) for row in trees]
+        compared = [pool.submit(unmerged, row) for row in trees]
+    rows = [(row[0].name, c.result(), d.result())
+            for row, c, d in zip(trees, compared, uncommitted, strict=True)]
+    rows = [r for r in rows if r[1] != 0 or r[2] != 0]
     return sorted(rows, key=lambda r: (-(r[1] or 0), -(r[2] or 0), r[0]))
 
 
