@@ -345,6 +345,16 @@
     "RV-CT10": {"family": "ctxthreshold", "refs": ["E2E-CT-10", "REQ-CT-09"], "wp": "OI-20261217-017"},
     "RV-CT11": {"family": "ctxthreshold", "refs": ["E2E-CT-11", "REQ-SS-12"], "wp": "OI-20261217-017"},
     "RV-CT12": {"family": "ctxthreshold", "refs": ["E2E-CT-12", "REQ-CT-04"], "wp": "OI-20261217-017"},
-    "RV-SE17": {"family": "sideeffect", "refs": ["E2E-SE-17", "REQ-SE-16", "REQ-SE-17", "REQ-SE-25"], "wp": "R218-B-S6"}
+    "RV-SE17": {"family": "sideeffect", "refs": ["E2E-SE-17", "REQ-SE-16", "REQ-SE-17", "REQ-SE-25"], "wp": "R218-B-S6"},
+    "RV-NMA1": {"family": "no_main_agent", "refs": ["§4.5.17", "OI-20261229-003"], "wp": "OI-20261229-003"},
+    "RV-NMA2": {"family": "no_main_agent", "refs": ["§4.5.17", "OI-20261229-003"], "wp": "OI-20261229-003"},
+    "RV-NMA3": {"family": "no_main_agent", "refs": ["§4.5.17", "OI-20261229-003"], "wp": "OI-20261229-003"},
+    "RV-NMA4": {"family": "no_main_agent", "refs": ["§4.5.17", "OI-20261229-003"], "wp": "OI-20261229-003"},
+    "RV-NMA5": {"family": "no_main_agent", "refs": ["§4.5.17", "OI-20261229-003"], "wp": "OI-20261229-003"},
+    "RV-NMA6": {"family": "no_main_agent", "refs": ["§4.5.17", "OI-20261229-003"], "wp": "OI-20261229-003"},
+    "RV-NMA-S1": {"family": "no_main_agent", "refs": [], "wp": "OI-20261229-003"},
+    "RV-NMA-S2": {"family": "no_main_agent", "refs": [], "wp": "OI-20261229-003"},
+    "RV-NMA-S3": {"family": "no_main_agent", "refs": [], "wp": "OI-20261229-003"},
+    "RV-NMA-S4": {"family": "no_main_agent", "refs": [], "wp": "OI-20261229-003"}
   }
 }

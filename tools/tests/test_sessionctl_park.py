@@ -987,6 +987,13 @@ class JobTest(_JobFixture):
                 self.assertNotIn(self.label, self.backend.jobs)
         self.assertEqual(set(self.skipped_reasons()), {"live_driver"})
 
+    def test_a_holder_row_without_a_wake_time_is_observed_not_a_crash(self) -> None:
+        """watch 的持有列沒有 `wake_at`（`holder.acquire` 不帶 extra）：park 到點不得崩潰。"""
+        self.records()
+        self.extra_seams = {"holder": lambda _s: {"pid": 1}, "holder_live": lambda _r: False}
+        self.assertEqual(self.fire(), 0)
+        self.assertEqual(len(self.spawned) + len(self.resumed), 1)
+
     def test_at_pk_59_synthetic_records_and_fresh_mtime_are_not_a_driver(self) -> None:
         """park_cli.py：只有 away_summary／cost-state／tool_result／合成限額記錄，且檔案 mtime
         剛剛才動 ⇒

@@ -110,6 +110,8 @@
 | AC-NMA-32 | 舊 sid resume／有提示且 rc 0 | 全新 sid／無此提示 | ctx 量不到／寫量不到 |
 | AC-NMA-33 | 進保留段／三要素齊 | 額度正常／不出現 | 重置時刻量不到／照實寫量不到 |
 | AC-NMA-34 | 開窗才產包／零呼叫 | 關窗當下沒有新行程、沒有新包 | 產包失敗／簡報仍印事實並說包沒產出 |
+| AC-NMA-35 | 快速啟動關機後重開機（`GetTickCount64` 不重置）／只通知、零開窗（起點＝開機時刻與主控台登入時刻取較晚者） | 同一次登入內被砍（45 分內）／開一個互動窗 | 任一時刻量不到／`boot_unknown`、只通知 |
+| AC-NMA-36 | park 到點通過檢查後、讓路觀察期內關窗／零啟動，人關 `cancelled`、被砍 `failed` 通知一次 | 觀察全程視窗活著／照常開 | 觀察中變量不到／不開、原因 `main_window_unmeasurable` |
 
 需求與端到端對應：見第 3 節「需求」欄；未列在該欄的 08→E2E-03／09，18→11，19→12，20→13，21→14，22→15，23→17，24→31，26→31，34→31。
 
@@ -160,6 +162,8 @@ token：下表**全部 0**（替身 claude；逐字稿用複本或合成），�
 | E2E-NMA-35 狀態列與耗時 | 30,31 | 同 31 ④ | `status`；hook 有無 last_stop 各量 5 次 | status 有同一行；中位差 ≤2 秒（附數字） | 真行程 | 2 分 |
 | E2E-NMA-36 `claude -r` 舊視窗 | 32 | 舊 sid、停 3 天、大 ctx | 以舊 sid、`source=resume` 跑 hook | 有停多久、ctx、快取已冷、建議開新；hook rc 0（不擋） | 真 hook | 1 分 |
 | E2E-NMA-37 停下前訊息 | 33 | 週額度進保留段／用完的讀數替身 | 真 hook／`sessionctl quotawall` 印訊息 | 含「可以放心關掉視窗」「重置時刻」「開新視窗會自動提示」；不含無條件的「重置後自動接續」 | 真行程 | 1 分 |
+| E2E-NMA-38 快速啟動重開機 | 14 | 沙盒 marker 有 `SessionStart` 無 `SessionEnd`；`seen_at`＝本次登入前 10 分；有未收尾 tool_use；時鐘＝登入後 6 分 | `lost_window.on_patrol`，用真的 `boot_time()` | `skipped:rebooted`；零開窗；通知一次 | 真機（RV-NMA5） | 1 分 |
+| E2E-NMA-39 讓路觀察中關窗 | 06 | 替身視窗活著且有主載具記錄；真排程器登記 park | 用排程 Action 原命令列起 `park --fire`，觀察中跑真 `SessionEnd` hook 並殺替身 | 標記 `cancelled`（`closed_by_human`）；替身 claude 零呼叫；park 排程查無 | 真排程＋真行程（RV-NMA6） | 4 分 |
 
 E2E-NMA-01 需要本機那份真逐字稿：讀不到要回 ENV_MISSING（不得判 PASS），也**不要把它 commit 進 fixtures**（含私人對話）。
 

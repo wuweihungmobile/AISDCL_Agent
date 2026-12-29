@@ -74,7 +74,8 @@ def decide(sid: str, marker: dict, env, S: dict, clock, find, after: float = 0.0
     """見模組說明。`S` 縫：`holder`（讀記錄）、`holder_live`（`is_live`）、`sleep`。"""
     sleep = S.get("sleep") or time.sleep
     row = (S.get("holder") or holder.read)(sid)
-    wake = quotawall_schema.holder_wake(row).wake_at if row is not None else None
+    plan = quotawall_schema.holder_wake(row)  # 沒有記錄／沒有 wake_at（watch 的持有列）⇒ None
+    wake = None if plan is None else plan.wake_at
     if row is None:
         return _branch_c(sid, marker, find, clock, sleep, S, after)
     if not (S.get("holder_live") or holder.is_live)(row):
