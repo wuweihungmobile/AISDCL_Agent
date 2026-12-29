@@ -355,7 +355,8 @@ def main(argv: list[str] | None = None) -> int:
     rc, cred = arm(pb, at, cwd=cwd, config=ns.config)
     print(("✅ " if rc == 0 else "") + cred)
     if rc == 0 and unattended_authz.headless_autostart_refusal() is not None:
-        print(f"⚠️ 到點只會通知，不會自己跑引擎（沒有主 Agent 不起無人回合）。{_manual_hint(pb, cwd, at)}")
+        print("⚠️ 到點只會通知，不會自己跑引擎（沒有主 Agent 不起無人回合）。"
+              + _manual_hint(pb, cwd, at))
     return rc
 
 

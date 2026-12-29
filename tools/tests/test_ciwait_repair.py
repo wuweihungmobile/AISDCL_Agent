@@ -79,7 +79,8 @@ class _Base(unittest.TestCase):
         self.tmp = Path(tmp.name)
         env = {"AUTOSDD_TRACE_DIR": str(self.tmp / "trace"), "CLAUDECODE": "1",
                "AUTOSDD_HANDBACK_DIR": str(self.tmp / "handback"),
-               "FAKE_CLAUDE_OUT": str(self.tmp / "claude.json")}
+               "FAKE_CLAUDE_OUT": str(self.tmp / "claude.json"),
+               "AUTOSDD_HEADLESS_AUTOSTART": "1"}  # 本檔驗的是放行後的窗口行為
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)

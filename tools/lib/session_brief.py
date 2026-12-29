@@ -604,7 +604,7 @@ def _si_cells(obj: dict) -> str:
     measuring = cell(obj["measure"], lambda m: sum(w["state"] == "measuring" for w in m["windows"]))
     over = cell(obj["capacity"], lambda c: "、".join(c["over_cap"]) or "無")
     return (f"事件 {len(obj['events_detected'])}｜運轉 {len(obj['open_runs'])}"
-            f"｜待決提案 {len(obj['pending_props'])}"
+            f"｜待決提案 {len(obj['pending_props'])}{session_brief_oi.si_waiting(obj)}"
             f"｜Console 待入帳 {cell(obj['console_pending'], lambda c: c['count'])}"
             f"｜量測窗 measuring={measuring}｜容量 over_cap={over}")
 
@@ -631,10 +631,6 @@ def si_status_line(root: Path | None = None, *,
                      "本簡報只偵測不自動開")
         else:
             guide = f"無事件（收尾前主控再跑一次 {_SI_MANUAL}）"
-        sched = obj.get("schedule") or {}
-        if (sched.get("last_skip") or {}).get("reason") == "no-main-agent" and not sched.get(
-                "ran_this_cell"):  # OI-20261229-003：巡邏不起無人視窗，到期的那一格交給主控
-            guide += "；🔴 本格排程到期未跑（不自動起無人視窗），由主控依 SOP 開運轉"
         return f"{_si_cells(obj)}；{guide}" + (f"（{missing} 個來源量不到）" if missing else "")
     except Exception as exc:  # noqa: BLE001 — 見檔頭 fail-open 紀律；不重試、不等待
         why = (str(exc).splitlines() or [""])[0][:80]

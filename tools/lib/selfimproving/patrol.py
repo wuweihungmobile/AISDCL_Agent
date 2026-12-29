@@ -238,7 +238,8 @@ def _inputs(ctx: Ctx, events: list[dict], exclude: str | None) -> sched.Inputs:
     problem = sched.spawn_problem(ctx.repo, which=ctx.deps.which, preflight=ctx.deps.preflight)
     refusal = unattended_authz.headless_autostart_refusal(ctx.environ)  # OI-20261229-003
     return sched.Inputs(
-        enabled=True, no_main_agent=refusal is not None, blackout=sched.in_blackout(ctx.now, p), quota_skip=verdict["skip"],
+        enabled=True, no_main_agent=refusal is not None,
+        blackout=sched.in_blackout(ctx.now, p), quota_skip=verdict["skip"],
         other_driver=not quiet, dirty=bool(dirty), run_open=bool(opened), spawn_problem=problem,
         details={"blackout": f"本機時分 {sched.local_hm(ctx.now)} 落在黑窗 "
                               f"{p['sched_blackout_local']}",

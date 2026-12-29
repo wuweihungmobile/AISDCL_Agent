@@ -144,7 +144,9 @@ class DriverTestCase(unittest.TestCase):
         self.clock = Clock()
         self.backend = FakeBackend()
         self.trace = self.root / "_trace"
-        patcher = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.trace)})
+        patcher = mock.patch.dict(os.environ, {
+            "AUTOSDD_TRACE_DIR": str(self.trace),
+            "AUTOSDD_HEADLESS_AUTOSTART": "1"})  # 本族驗的是放行後的驅動；預設值另有鎖
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(shutil.rmtree, self.root, True)

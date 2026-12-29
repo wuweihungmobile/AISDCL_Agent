@@ -491,8 +491,8 @@ def schedule(verb: str, backend: object, root: Path, now: datetime) -> tuple[int
         from lib import sched_isolation  # noqa: PLC0415
 
         if unattended_authz.headless_autostart_refusal() is not None:  # 只剩拒絕的排程不裝
-            return 2, ("CI_REPAIR_SCHEDULE=failed reason=no_main_agent（不起無人修復窗口；紅燈由在線"
-                       "主控處理，已裝的排程用 --board-dispatch-remove 卸除）")
+            return 2, ("CI_REPAIR_SCHEDULE=failed reason=no_main_agent（不起無人修復窗口；"
+                       "紅燈由在線主控處理，已裝的排程用 --board-dispatch-remove 卸除）")
 
         if denied := sched_isolation.register_gate(
                 root, os.environ, now, sched_isolation.jsonl_trace(), "ciwait.repair.schedule"):

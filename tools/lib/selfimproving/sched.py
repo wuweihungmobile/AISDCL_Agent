@@ -169,7 +169,8 @@ class Inputs:
 
 def decide_skip(inp: Inputs) -> str | None:
     """判序固定 disabled→no-main-agent→blackout→quota-band→other-driver→dirty-tree→run-open→
-    spawn-failed。`no-main-agent` 排第二：門關著時不管別的條件如何都不起，要讓主控看到「到期在等」。"""
+    spawn-failed。`no-main-agent` 排第二：門關著時不管別的條件如何都不起，
+    要讓主控看到「到期在等」。"""
     order = ((not inp.enabled, "disabled"), (inp.no_main_agent, "no-main-agent"),
              (inp.blackout, "blackout"),
              (inp.quota_skip, "quota-band"), (inp.other_driver, "other-driver"),

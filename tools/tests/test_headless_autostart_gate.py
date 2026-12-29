@@ -30,15 +30,15 @@ for _p in (str(_HERE), str(_REPO / "tools"), str(_REPO / "tools" / "lib")):
 
 import _selfimproving_fixtures as fx  # noqa: E402
 import _selfimproving_p4_fixtures as fx4  # noqa: E402
-import test_ciwait_repair as cr  # noqa: E402
-import test_openitems_drive as od  # noqa: E402
-import test_openitems_helm as oh  # noqa: E402
-
 import endurance_env  # noqa: E402
 import engine_resume_job as erj  # noqa: E402
 import quota_token_refresh  # noqa: E402
 import sandbox_scope  # noqa: E402
 import session_brief  # noqa: E402
+import test_ciwait_repair as cr  # noqa: E402
+import test_openitems_drive as od  # noqa: E402
+import test_openitems_helm as oh  # noqa: E402
+
 from lib.ciwait import localfacts, repair, stopgate  # noqa: E402
 from lib.openitems import drive  # noqa: E402
 

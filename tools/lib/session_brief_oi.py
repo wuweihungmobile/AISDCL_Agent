@@ -104,6 +104,15 @@ def ci_red_note(transcript: object, line: Callable[[], str] | None = None) -> st
     return f" {text}" if text else ""
 
 
+def si_waiting(obj: dict) -> str:
+    """OI-20261229-003：巡邏不起無人視窗；排程到期而本格沒跑時，開場簡報要讓主控看到。"""
+    sched = obj.get("schedule") or {}
+    last = sched.get("last_skip") or {}
+    if last.get("reason") != "no-main-agent" or sched.get("ran_this_cell"):
+        return ""
+    return "｜🔴 本格排程到期未跑（不起無人視窗），由主控依 SOP 開運轉"
+
+
 def ruling_snapshot(sid: str | None, transcript=None, model: str | None = None, now=None):
     """SessionStart 額度行的判決（QVD C10；只讀快取、零網路）：判準與取數住 `sessionctl/ruling_io`，
     簡報只呈現（`quota_ruling.brief_line`）。失敗往上拋，由 `session_brief.quota_line` 照實說。"""

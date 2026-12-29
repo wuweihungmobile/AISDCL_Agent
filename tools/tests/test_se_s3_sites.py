@@ -395,7 +395,8 @@ class SelfImprovingSiteTest(_Base):
             mock.patch.object(patrolrun, "stage_sources"),
             mock.patch.object(patrolrun, "compose", return_value="brief"),
             mock.patch.object(patrolrun, "child_env", return_value={}),
-            clean_env(AUTOSDD_TRACE_DIR=str(self.tmp)),
+            # 放行無人起動（預設拒絕，OI-20261229-003）：本族驗的是沙盒判準
+            clean_env(AUTOSDD_TRACE_DIR=str(self.tmp), AUTOSDD_HEADLESS_AUTOSTART="1"),
             mock.patch("sys.stderr"),
         ):
             return patrolrun.launch(ctx, "RUN-1", trigger="t", due_at="d")
