@@ -12,7 +12,7 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 
-from . import control, controlfacts, lost_window, procstop, roster
+from . import control, controlfacts, last_stop, lost_window, procstop, roster
 
 
 def _sid_of(args: Sequence[str], env: Mapping) -> str:
@@ -38,8 +38,9 @@ _UNMEASURED = "量不到"
 
 
 def lost_text(env: Mapping | None = None) -> str:
-    """行程已死但背景代理沒收尾的 session（PRD §4.5.16）；沒有就是空字串。"""
-    return "".join(f"{line}\n" for line in lost_window.status_lines(env))
+    """行程已死但背景代理沒收尾的 session（PRD §4.5.16）＋未接手的上次停工一行；沒有就是空字串。"""
+    lines = [*lost_window.status_lines(env), last_stop.status_line(env)]
+    return "".join(f"{line}\n" for line in lines if line)
 
 
 def _fmt(value) -> str:

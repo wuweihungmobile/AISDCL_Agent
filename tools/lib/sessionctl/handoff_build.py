@@ -159,7 +159,7 @@ def _quota_text(now: datetime, quota_fn, sid: str = "") -> str:
 def build_mechanical(session_id: str, transcript: Path | None, *, repo: Path, now: datetime,
                      runner=None, roster_mod=None, quota_fn=None, temp_root: Path | None = None,
                      platform_name: str = "", package: Path | None = None, oi_fn=None,
-                     chain_base: Path | None = None, env=None) -> str:
+                     chain_base: Path | None = None, env=None, extra=()) -> str:
     """交接包機械層全文（只含 `### ` 欄位，不含主控層）。`now` 須帶 offset。
     `package` 給了就在「最近真人提示」欄末指向全文 sidecar（該欄只留 3 則摘錄，全文在 sidecar）。
     第 13 欄的交接包目錄＝`chain_base`，缺則取 `package` 所在目錄（W4）；`oi_fn`＝OI 摘要注入縫；
@@ -198,5 +198,5 @@ def build_mechanical(session_id: str, transcript: Path | None, *, repo: Path, no
             sid, temp_root, handoff_pad.transcript_for(sid, transcript))),
         handoff_cols.col14(git), handoff_cols.col15(session_id, temp_root, transcript),
         handoff_cols.col16(env, session_id, now), handoff_cols.col17(transcript))
-    return "\n\n".join(f"### {i} {title}\n{text}"
-                       for i, (title, text) in enumerate(zip(MECH_HEADINGS, body), 1))
+    rows = [*zip(MECH_HEADINGS, body), *extra]  # `extra`＝附加欄 (標題, 內文)，接在固定欄之後
+    return "\n\n".join(f"### {i} {title}\n{text}" for i, (title, text) in enumerate(rows, 1))

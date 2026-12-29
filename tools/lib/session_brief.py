@@ -701,7 +701,7 @@ def sessionstart_brief(
         si_line = (si_status or si_status_line)()  # 與上同一個 stderr 吞噬區（DEF-200-344）
         oi_win = session_brief_oi.extra(sid, openitems, oldwin, ctl, raw, ci_red) \
             if session_brief_oi else ""
-    lead = windows_lead()  # 僅 Windows 非空；緊接標記、先於一切（POSIX 簡報逐字不變）
+    lead = (session_brief_oi.lead(payload) if session_brief_oi else "") + windows_lead()  # 停工在前
     return (f"[SDD-CTX-GUARD]{lead} 本 session 啟動時真實水位——context：{ctx}；額度：{quota}；"
            f"{statusline}。{_models_note(quota_gate)}"
            f"{verify_hint(feed=feed, quota=quota_file)}{rc2_clarify()}{_unattended_note()}"

@@ -6,6 +6,9 @@
 """
 from __future__ import annotations
 
+import contextlib
+import io
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -15,6 +18,27 @@ def _tools_on_path() -> None:
     tools = str(Path(__file__).resolve().parent.parent)
     if tools not in sys.path:
         sys.path.insert(0, tools)
+
+
+def lead(payload: dict) -> str:
+    """簡報最前面：上次停在哪（新開視窗）／重開舊視窗的成本提示（`claude -r`）。邏輯在
+    `sessionctl/last_stop`；壓縮後重注不說；任何失敗說「量不到」不靜默、不擋 SessionStart。"""
+    try:
+        source, raw = payload.get("source"), payload.get("transcript_path")
+        if source == "compact" or not isinstance(raw, str) or not raw.strip():
+            return ""
+        _tools_on_path()
+        with contextlib.redirect_stderr(io.StringIO()):
+            from lib.sessionctl import last_stop  # noqa: PLC0415
+
+            path = Path(raw)
+            if source == "resume":
+                return last_stop.resume_hint(path)
+            repo = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
+            return last_stop.block(path.parent, str(payload.get("session_id") or path.stem),
+                                   repo=Path(repo) if repo else None)
+    except Exception as exc:  # noqa: BLE001
+        return f"\n📌 上次停工資訊量不到（{type(exc).__name__}）。\n"
 
 
 def openitems_line() -> str:

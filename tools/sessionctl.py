@@ -2,7 +2,9 @@
 
 用法：python tools/sessionctl.py <子指令> [旗標]
   子指令：handoff|status|stop|advice|rush|park|watch|keepwarm|quota|quotawall|runlong|waitfor
-          |oldwin|switch-plan|hold
+          |oldwin|switch-plan|hold|last-stop
+  last-stop  同專案最近一個停下而沒人接手的主視窗：停工時刻／原因／沒做完的；產停工紀錄（交接包
+      機械層＋最後回覆全文）並印 ack 指令（lib/sessionctl/last_stop）
   hold --why "<≥8 字>" [--sid]｜--off｜--status
       宣告「本任務需要上下文」：只擋邊界成本換手 C 列，到下一則真人提示自動失效；無人窗口 rc 4
       （lib/sessionctl/hold）
@@ -113,6 +115,10 @@ def main(argv: list[str] | None = None) -> int:
         from lib.sessionctl import statuscmd
 
         return statuscmd.switch_plan_cli(rest)
+    if verb == "last-stop":  # OI-20261229-003：上次停在哪＋產停工紀錄（零 token）
+        from lib.sessionctl import last_stop
+
+        return last_stop.cli(rest)
     if verb == "oldwin":  # R217 §7.1：舊視窗有條件自動關閉的重試／回收入口
         from lib.sessionctl import crashguard, oldwin_sched
 
@@ -155,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         return longwait.cli_runlong(rest) if verb == "runlong" else longwait.cli_waitfor(rest)
     sys.stderr.write("sessionctl: 用法錯誤：子指令須為 "
                      "handoff／status／stop／advice／rush／park／watch／keepwarm／quota／quotawall／"
-                     "runlong／waitfor／oldwin／switch-plan／hold\n")
+                     "runlong／waitfor／oldwin／switch-plan／hold／last-stop\n")
     return _USAGE_RC
 
 
