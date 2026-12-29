@@ -696,6 +696,8 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 
 - `ci-red-guard.yml`：`workflow_run`（全分支、含成功）＋每小時 `schedule`＋`workflow_dispatch`；workflow 層 `concurrency: {group: ci-red-guard, queue: max}`；步驟層早退：`board.generated_at`（＝該趟開始取清單的時刻）晚於觸發 run 的完成時間 ⇒ 正常結束。`checkout` 不保留憑證。取證牆鐘 20 分、途中每 50 筆先存看板（沿用上一份清單時間）。上線開關：repository variable `CI_BOARD_ENABLED` 不是 `true` 就印明並成功結束（守護與接力皆然；預設關，合入不會開跑）。本趟發過動作或有在途 run（含剛改派的 dispatch）⇒ 15 分後回看；接力步驟 `always()`，趟失敗也排 30 分後回看。權限 `contents: write`、`actions: write`、`issues: write`、`checks: read`。
 - `ci-red-relay.yml`（新）：`workflow_dispatch(wait_sec)`，每 5 分鐘醒一次，看到更新的 relay run 即正常結束，到點則 dispatch 守護。不設併發組。同時至多一支在睡（重疊 ≤5 分）。
+
+> **2026-12-30 加註（OI-20261209-006）**：守護派接力與接力派守護共用一段有上限的退避重試（最多 5 次、共等 220 秒）：GitHub 端暫時性錯誤（5xx、逾時、斷線）用盡只印警告、該趟不因此變紅，交給排程那一趟；權限、找不到（4xx）仍要紅。任何 workflow 的 `gh workflow run` 派發都走這一段（靜態鎖）。
 - 額度（`GITHUB_TOKEN` 每小時 1000 次）：開趟先問 `rate_limit`，少於固定開銷（可能讀全量的趟次另加整份清單頁）加依待辦量的寫入預留就整趟不做（rc 0、印 `CI_BOARD_SKIP=quota`、接力睡到重置）；取證上限每趟 600 次呼叫且扣掉預留，超出者留 TRIAGE、下一趟續做；最後 20 次只給看板寫入；被速率限制擋下的呼叫不算失敗。
 - 清單：平時讀最近 3 頁加看板存量（發過重跑與在途者逐支重讀）；逐結論計數不等、有未取證的舊項、有比最近 3 頁更舊的 run 要整筆取證、有更舊的紅要比修復證明（清單外的綠看不到、水位會推過頭）、或滿 24 小時讀全量。舊紅的修復證明比對至多每小時一輪（`listing.OLDER_EVERY`，看板欄 `proof_at`）：一小時內不為它讀全量，別的原因讀了全量也不重查舊紅（水位原樣，下一輪仍看得到那些綠）。守護趟清單沒有本次 `GITHUB_RUN_ID`、⇒ `unknown` rc 3 且不更新看板。總數比上一版少超過 5% 時改讀全量。只要看板上有 run 不在清單裡（不看比例）就逐支查詢（一趟至多 `listing.GONE_CHECKS`、平均抽、次數不扣取證預算）：查到 404 的記 `deleted`；沒查到的留在看板、不得當成已刪、該趟也不排重跑（看板列數與 GitHub 計數不等會讓下一趟讀全量接著查）；任一支查得到、清單是空的、大減時對帳不符或查詢失敗 ⇒ `unknown`、看板不更新。
 - 看板母體只算 run；固定 Issue 與 `--board` 另印一行 main 最新提交 job 層的略過／取消數。
@@ -707,6 +709,8 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 - 固定 Issue（標籤 `ci-board`，常開、全綠時顯示 0 與時間）：`trust`、產生時間、非綠總數與三結論分列、各狀態數、逾期數、歷史積壓數、待判定與待修群數、偶發群、最久一筆（id、時長）、負責者、未終態逐筆（超過 60k 截斷，連到 `ci-board` 分支目錄頁並附解出全文的指令）。看板檔＝gzip 的 `board.json.gz`（上傳量約原文的十二分之一，本機頻寬小時原文整份寫不進去）。看全文：`git fetch origin ci-board && python -c "import gzip,subprocess,sys;sys.stdout.buffer.write(gzip.decompress(subprocess.check_output(['git','show','FETCH_HEAD:board.json.gz'])))" > board.json`。舊格式 `board.json` 仍讀得到：分支上還是舊檔時只有 GitHub Actions 能升級，本機照舊格式寫（雲端舊程式只認舊檔名，看不到會整份重建）。升級後舊檔名放極小的墓碑檔（schema 認不得），重跑舊提交的守護 run 會停下來而不重建。
 - 開窗簡報與 CLI 印同一行 `CI_BOARD=…`（不得只印「無無主紅」一類單一數字）。看板超過 6 小時未更新或讀不到 ⇒ 明說過期或讀不到（`--board` rc 1／3、`--group-status` rc 3）。本機對帳看到清單時間之後另有非綠未入板 ⇒ 簡報改印 `CI_BOARD=unknown`；超過 30 分（`local.UNLISTED_GRACE_MIN`）仍沒入板 ⇒ 對帳 rc 1、收工閘推回。
 - 收工關（Stop hook，只讀本機快取；`stopgate.py`）：有非綠沒有理由（十一）、對帳不符每次都推回。判不出（讀不到、不可信、快取逾 60 分、缺席或壞掉、開關沒開、判準模組載不進來）一律推回並叫背景對帳；同一原因 2 小時內不重複推回，但每次都有看得見的一行並記進 `ci_red_gate.jsonl`（推過的時刻記 `ci_board_gate.json`；`watch` 只問現況、不佔掉那一次）。第二次 Stop、無人窗口、逃生口、額度牆、已交棒的舊視窗不推回，同樣出聲留紀錄。`sessionctl watch` 對「快取不能用」先等背景對帳 10 分再叫醒；同一批紅（以 run 與第幾次嘗試為鍵，清單沒列出的也算）120 分內只叫醒一次，本機未推筆數之類的事實變了不算新事件（`stopgate.woke_keys`；OI-20261226-001）。
+
+> **2026-12-30 加註（OI-20261209-006）**：快取逾 60 分、看板過期、對帳不符或讀不到時，簡報一律印 `CI_BOARD=unknown`，離線者寫明「離線 N 小時，新紅還沒查」與查法；收工關「不推回」的每一條路（含提示行、額度牆、AskUserQuestion、第二次 Stop）都印看得見的一行，且不佔掉那一次推回。近 30 天守衛視窗之外前，逾 25 天仍未到終態的紅，簡報與收工關各點名一行（只出聲不擋）。
 - 量測（J5）：14 天非綠率＝窗內「曾經非綠」的 run／窗內建立的全部 run（以看板的 items＋resolved＋信號計，轉綠與刪除不會讓數字變好看）；cancelled 與 failure 分列；目標 <3%。指令 `ci_wait --board-rate` 印比率與分母。
 
 #### 八、失效模式
@@ -778,6 +782,8 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 - **舊看板接手**（`takeover.py`）：舊程式標的「已修好」（沒有證明欄、近 30 天）每趟排進重查，證得出就補證明、否則回到待修並寫缺什麼；舊「已根治」放回待判、照當時的修復提交重驗一次，不過就撤掉並留言。守衛版程式還沒寫過看板前舊標記一律先不擋（否則守衛自己那次推送就會擋死）；接手後給 24 小時，這段寬限不重來、不因重跑變短。等重跑的外部因素在接手那一趟也給這一次寬限（舊程式只挑最舊的先重跑，別支可能已等過頭）；新建或重建的看板沒有。固定 Issue 讀不到就不寫看板（不知道期限從哪裡算）。舊綠 run 沒有逐支列名，多數要等守衛上 main 後第一輪 CI 跑綠才自動結案。
 - **每一種擋下都附照貼就通的出路**（`exits.py`；鎖＝`test_ciwait_exits.py`：先真的擋住，再把印出來的指令原樣執行，然後真的放行）：改名的逐支印；一再復發的群寫明 main 綠不會自動解除；剛補發重跑而看板落後時照算在重跑，印「等守護下一趟，或在本機跑 `--board-tick`」；自家分支等核准印核准或收掉 PR；刻意造的紅印 `gh run delete`，由掌舵者執行。
 - **修正卡在本機**（`localfacts.py`；只列名、不改判決）：main 有滿 2 小時沒推的提交、帶 `CI-Fix` 的分支合不進去、派修排程不在。
+
+> **2026-12-30 加註（OI-20261209-006）**：「排隊排不到機器」（GitHub 扣著取消不了，或領不到機器）滿 24 小時，缺陷群進主控積壓；試跑分支上 GitHub 扣著排不進去的 run 滿重跑期限（30 天）即封存並寫明原因（不是修好）。看板快取全機共用，主工作樹超過 60 分沒做過「進積壓」就自己再查一次，linked worktree 的對帳不算。
 - **藏在綠裡的紅**：job 層 `continue-on-error` 的 workflow 記在 `model.HIDDEN_WORKFLOWS`，守護逐支查 job，紅的以結論 `job_failure` 入板、整支重跑；還有沒查過的 ⇒ 判不出。步驟層 `continue-on-error` 與 `|| true` 連 job 結論都蓋掉，只准出現在 `test_ci_hidden_red_lock.py` 的具名清單。
 - **已知的洞**：`git push --no-verify`、`AUTOCLAUDE_SKIP_HOOKS=1`、網頁上直接改 main 都不經本機守衛，要靠 GitHub 端規則；有看板分支寫入權的人仍能偽造判定紀錄；紅放到滿 30 天就只計數不擋（GitHub 已不准重跑）；`gh run delete` 刪掉的紅不擋，但末行帶 `deleted=<近 30 天筆數>`、每次列出編號；`CI-Fix` 宣告加上任一非 `.md` 檔即算「相關」（空提交與只改 `.md` 不收），內容對不對要靠審查；單行程或 `-q` 的 pytest 對 subTest **略過**只有分群行、沒有名字（只有 xdist `-v` 印具名行），外層仍列為通過（失敗的 subTest 有具名行，不受影響）。
 
