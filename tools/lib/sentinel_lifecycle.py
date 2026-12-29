@@ -672,8 +672,10 @@ TEMP_FENCE_ENV = ("TEMP", "TMP", "TMPDIR")
 #: 第六個變數：持久任務書目錄（`endurance_env.PLAN_DIR_ENV`，DEF-200-566）。hook 自動武裝與 planner
 #: CLI 同一個家（`plan_dir()`，跟 `$HOME` 走）之後，圍籬不指進隔離根的話，全套 in-process 跑的
 #: hook 路徑會把 fixture 任務書寫進開發者真實 `~/.autosdd/plans`。
+#: 第七個：交接目錄 `HANDBACK_DIR_ENV`（OI-20261229-003：收場路徑會寫機械層交接）。
 CACHE_FENCE_ENV = (quota_meter.CACHE_DIR_ENV, endurance_env.TRACE_DIR_ENV,
-                   endurance_env.PLAN_DIR_ENV, endurance_env.HANDOFF_DIR_ENV)
+                   endurance_env.PLAN_DIR_ENV, endurance_env.HANDOFF_DIR_ENV,
+                   endurance_env.HANDBACK_DIR_ENV)
 
 #: 隔離根前綴。刻意**不以 `autosdd_` 開頭**：`leak_fence` 的輔助訊號 glob 就是 `autosdd_*`，
 #: 隔離根自己不得被它算成「新增的洩漏」。
@@ -717,11 +719,9 @@ def fence_enter(parent: Path | None = None) -> dict:
     else:
         os.environ.update(dict.fromkeys(TEMP_FENCE_ENV + CACHE_FENCE_ENV, handle["root"].name))
         # 持久痕跡釘隔離根子目錄：免與 TEMP 同格，第二候選會讀到別支結局檔（複審鏡 A R-1）
-        traces = endurance_env.fence_trace_dir(handle["root"].name)
-        traces.mkdir(parents=True, exist_ok=True)
-        os.environ[endurance_env.TRACE_DIR_ENV] = str(traces)
-        os.environ[endurance_env.PLAN_DIR_ENV] = str(
-            endurance_env.fence_trace_dir(handle["root"].name, "plans"))  # 同上：不與 TEMP 同一格
+        pinned = endurance_env.fence_residences(handle["root"].name)
+        Path(pinned[endurance_env.TRACE_DIR_ENV]).mkdir(parents=True, exist_ok=True)
+        os.environ.update(pinned)
         tempfile.tempdir = handle["root"].name
     return handle
 
@@ -736,8 +736,7 @@ def fence_exit(handle: dict) -> None:
     root = handle["root"]
     if root is not None:
         want = {n: root.name for n in handle["saved"]}
-        want[endurance_env.TRACE_DIR_ENV] = str(endurance_env.fence_trace_dir(root.name))
-        want[endurance_env.PLAN_DIR_ENV] = str(endurance_env.fence_trace_dir(root.name, "plans"))
+        want.update(endurance_env.fence_residences(root.name))
         held = [(tempfile.tempdir, root.name),
                 *((os.environ.get(n), want[n]) for n in handle["saved"]
                   if os.environ.get(n) is not None)]  # 被測試清掉的變數不算亂序（複審鏡 A N-11）

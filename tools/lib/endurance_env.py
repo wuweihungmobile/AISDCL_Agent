@@ -127,6 +127,12 @@ def fence_trace_dir(root: Path | str, leaf: str = "traces") -> Path:
     return Path(root) / leaf
 
 
+def fence_residences(root: Path | str) -> dict[str, str]:
+    """圍籬要釘的持久居所：環境鍵 → 隔離根子目錄（不與 TEMP 同格；進出原語共用這一份）。"""
+    return {key: str(fence_trace_dir(root, leaf)) for key, leaf in (
+        (TRACE_DIR_ENV, "traces"), (PLAN_DIR_ENV, "plans"), (HANDBACK_DIR_ENV, "handback"))}
+
+
 def _durable_dir_status(env_var: str, parts: tuple[str, ...]) -> tuple[Path, bool]:
     override = os.environ.get(env_var, "").strip()
     want = Path(override) if override else Path.home().joinpath(*parts)

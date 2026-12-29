@@ -178,6 +178,39 @@ class ProcessScopeLeavesNothingBehindTest(unittest.TestCase):
             self.assertEqual(os.listdir(base), [])
 
 
+class HandbackResidenceIsIsolatedTest(unittest.TestCase):
+    """OI-20261229-003：收場路徑寫的機械層交接，單檔直跑與全套圍籬都不得落真實家目錄。"""
+
+    _PRINT = "import endurance_env as e; print(e.handback_dir_status()[0])"
+
+    def _run(self, code: str) -> list[str]:
+        with tempfile.TemporaryDirectory(prefix="hb_lock_") as base:
+            home, root = Path(base) / "home", Path(base) / "cfg"
+            home.mkdir()
+            env = {k: v for k, v in os.environ.items() if k != endurance_env.HANDBACK_DIR_ENV}
+            env.update({tr.TEST_TMP_ROOT_ENV: str(root), "HOME": str(home),
+                        "USERPROFILE": str(home)})
+            out = subprocess.run(  # noqa: S603
+                [sys.executable, "-c", code, str(_LIB), Path(base).anchor], env=env,
+                capture_output=True, encoding="utf-8", check=True, timeout=60,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.assertFalse((home / ".autosdd" / "handback").exists(), "寫進了家目錄")
+            return out.stdout.strip().splitlines()
+
+    def test_single_file_run_puts_handback_inside_the_process_scope(self) -> None:
+        scope, got = self._run(
+            "import os, sys, tempfile; sys.path.insert(0, sys.argv[1]); import temp_roots as t; "
+            "tempfile.tempdir = os.path.join(sys.argv[2], 'no-sandbox-here'); "
+            f"print(t.scope_process_tmp()); {self._PRINT}")
+        self.assertEqual(Path(got), Path(scope) / "handback")
+
+    def test_suite_fence_puts_handback_inside_the_fence_root(self) -> None:
+        root, got = self._run(
+            "import sys; sys.path.insert(0, sys.argv[1]); import sentinel_lifecycle as s; "
+            f"a = s.fence_enter(); print(a['root'].name); {self._PRINT}; s.fence_exit(a)")
+        self.assertEqual(Path(got), Path(root) / "handback")
+
+
 class TestFilesGoThroughTheSeamTest(unittest.TestCase):
     """tools/tests 取用 tempfile 一律經 `_temp_scope`；例外清單只降不升。"""
 

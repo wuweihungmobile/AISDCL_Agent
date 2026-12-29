@@ -72,17 +72,21 @@ def scope_process_tmp() -> Path | None:
 
     WHY：`AUTOSDD_TEST_TMP_ROOT` 原本只有全套 runner 套用，單檔直跑落在 %TEMP%；而測試自己的
     `rmtree(ignore_errors=True)` 在 Windows 刪不掉唯讀 git 物件又靜默吞掉，逐次累積殘渣。
+    另把 handback 居所指進小區（呼叫端沒顯式指定才補）：它跟 `$HOME` 走，單檔直跑時收場路徑會把
+    fixture 交接寫進開發者真實 `~/.autosdd/handback`（OI-20261229-003）。
     由各測試框架的共用載入點呼叫。已在圍籬或小區內（runner worker、子行程）回 None 不再套一層
     （巢狀只會加長路徑）。硬殺留下的小區由 `temp_gc` 依前綴回收。
     """
     if in_test_sandbox():
         return None
+    import endurance_env  # noqa: PLC0415 — 同 fence_parent
     import link_safe_remove  # noqa: PLC0415 — flat 載入面才需要（同 fence_parent）
 
     owner = os.getpid()
     scope = Path(tempfile.mkdtemp(prefix=SCOPE_PREFIX, dir=configured_tmp_root()))
     os.environ.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scope)))
     tempfile.tempdir = str(scope)
+    os.environ.setdefault(endurance_env.HANDBACK_DIR_ENV, str(scope / "handback"))
 
     def _drop() -> None:
         if os.getpid() != owner:  # fork 出的子行程不得代刪
