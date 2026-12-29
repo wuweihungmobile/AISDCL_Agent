@@ -14,7 +14,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ..driver import EnvMissing
@@ -44,18 +44,27 @@ def _drive(ctx: CaseContext, spec: dict) -> dict:
     return json.loads(line[len("RESULT="):])
 
 
-def _oracle() -> list[dict]:
-    """獨立神諭：不 import `ciwait`，直接數快照裡「已完成且非 success」的列。"""
+def _rows() -> list[dict]:
     with gzip.open(SNAPSHOT, "rt", encoding="utf-8") as fh:
         body = json.load(fh)
-    rows = [dict(zip(body["cols"], r, strict=True)) for r in body["rows"]]
-    return [r for r in rows if r["st"] == "completed" and r["con"] != "success"]
+    return [dict(zip(body["cols"], r, strict=True)) for r in body["rows"]]
+
+
+def _oracle() -> list[dict]:
+    """獨立神諭：不 import `ciwait`，直接數快照裡「已完成且非 success」的列。"""
+    return [r for r in _rows() if r["st"] == "completed" and r["con"] != "success"]
+
+
+def _stuck() -> list[dict]:
+    """神諭的另一半：排隊超過 6 小時的（看板自 v2.1.60 起也列；沒有結論，不進逐結論計數）。"""
+    limit = datetime.now(UTC) - timedelta(hours=6)
+    return [r for r in _rows() if r["st"] == "queued" and datetime.fromisoformat(r["up"].replace("Z", "+00:00")) < limit]
 
 
 @case("RV-AP-CI30", FAMILY, refs=("E2E-CI-30",))
 def ci30_full_history_replay_matches_oracle(ctx: CaseContext) -> None:
     """全歷史快照重放：看板逐筆 id 與獨立神諭差集為空。限制：沒有 jobs 錄製，只驗母體與可見，不驗取證。"""
-    want = {r["id"] for r in _oracle()}
+    want = {r["id"] for r in _oracle() + _stuck()}
     got = _drive(ctx, {"mode": "items", "snapshot": str(SNAPSHOT)})
     ids = set(got["ids"])
     ctx.evidence(f"oracle={len(want)} board={len(ids)} states={got['states']} {got['summary']}")
@@ -112,7 +121,7 @@ MUTANTS = (
     ("X5 缺陷群同步失敗不算失敗", "tick.py", 'misses.append(f"缺陷群同步失敗：{exc}")\n        else:\n            ok = False', 'misses.append(f"缺陷群同步失敗：{exc}")'),
     ("X6 重跑在途從看板消失", "tick.py", '    facts += [r for r in runs if r.status != "completed" and r.id in tracked]\n', ""),
     ("X7 永不派接力", "tick.py", "    if wait and not dry_run:", "    if False:"),
-    ("X8 attempt 變了不重新取證", "tick.py", "not old.evidence.collected or old.run.attempt != fact.attempt\n            or old.evidence.attempt not in (0, fact.attempt)", "not old.evidence.collected"),
+    ("X8 attempt 變了不重新取證", "lastrun.py", "old.evidence.collected and old.run.attempt == fact.attempt\n                and old.evidence.attempt in (0, fact.attempt))", "old.evidence.collected)"),
     ("X9 不可信看板也早退", "tick.py", "if old and old.trust.ok and finished", "if old and finished"),
     ("X10 看板過期門檻拿掉", "local.py", "return age if age > STALE_HOURS else 0.0", "return 0.0"),
     ("X11 寫入衝突不重算", "tick.py", "for _pass in range(2):", "for _pass in range(1):"),
@@ -134,12 +143,15 @@ def ci35_every_mutant_is_killed(ctx: CaseContext) -> None:
     suite = [sys.executable, "-m", "unittest", "-f", *_SUITE]
     base = _child(ctx, suite, root / "tools" / "tests")
     ctx.check(base.returncode == 0, f"未突變的複本就紅了，突變結果無意義：{base.stderr[-800:]}")
-    survived = []
+    survived, stale = [], []
     for name, rel, old, new in MUTANTS:
         path = root / "tools" / "lib" / "ciwait" / rel
         original = path.read_bytes()
         text = original.decode("utf-8").replace("\r\n", "\n")
-        ctx.check(text.count(old) == 1, f"{name}：錨點出現 {text.count(old)} 次（程式已改，突變表要跟著改）")
+        if text.count(old) != 1:  # 先把其餘的打完，最後一起判紅
+            stale.append(f"{name}（錨點出現 {text.count(old)} 次）")
+            ctx.evidence(f"{name}: STALE-ANCHOR")
+            continue
         path.write_bytes(text.replace(old, new).encode("utf-8"))
         try:
             proc = _child(ctx, suite, root / "tools" / "tests")
@@ -148,7 +160,7 @@ def ci35_every_mutant_is_killed(ctx: CaseContext) -> None:
         ctx.evidence(f"{name}: {'RED' if proc.returncode else 'SURVIVED'}")
         if proc.returncode == 0:
             survived.append(name)
-    ctx.check(not survived, f"存活突變：{survived}")
+    ctx.check(not survived and not stale, f"存活突變：{survived}；錨點失效（程式已改，突變表要跟著改）：{stale}")
 
 
 def _require_live() -> None:
