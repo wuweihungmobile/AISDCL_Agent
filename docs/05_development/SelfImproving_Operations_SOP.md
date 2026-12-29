@@ -22,6 +22,8 @@
 
 - 第六類＝排程巡邏到期（`si patrol` 的到期判定＝日曆格：`origin`（最近一次啟用或改週期）起每個週期一格，本格尚無 `run.open(f)` 即每心跳嘗試；啟用與週期由 `sched set` 或 Console 設定、預設停用；到期時依序判 `disabled`、`blackout`、`quota-band`、`other-driver`、`dirty-tree`、`run-open`、`spawn-failed`，任一成立只記一筆 `sched.skip`，全不成立才 `run-open --trigger f`；操作見〈巡邏與無人運轉（P4）〉）。
 
+  > **2026-12-29 加註（OI-20261229-003）**：巡邏到期**不再自己開運轉**，也不起無人窗口。到期只記一筆 `sched.skip reason=no-main-agent`；下次開 Claude 時，開場簡報會列「到期未跑」，由在線主控依本節開運轉。入帳、推進、到期判定（零 token 的部分）照舊每心跳跑。
+
 啟動條件**不是**版本號、覆蓋度、每 N 輪這類計數式觸發，也不是常駐行程（否定句：沒有版本號觸發、沒有覆蓋度觸發、沒有每 N 輪觸發、沒有常駐行程；日曆只以第六類的有界巡邏形態存在，不是任意日曆觸發）。
 
 事件偵測（`si status`）是唯讀指令：視窗開場那一次由 SessionStart 簡報機械代跑（`tools/lib/session_brief.py::si_status_line`；≤0.5 s〔2026-10-26 真機實測 0.2～0.4 s〕、零寫入、只出聲、不開迴圈），收尾那一次由主控手跑；不新增常駐行程，也不新增 hook 條目（掛在既有 `context_budget_guard.py` 的 SessionStart 簡報內）。人在場時有啟動事件由主控依本節第一至第五類判定後 `run-open`，簡報不代開；第六類（排程）由 `si patrol` 在無人時開運轉（人在場時 `other-driver` 判準會讓巡邏讓路）。

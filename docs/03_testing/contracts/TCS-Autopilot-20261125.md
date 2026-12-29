@@ -1053,6 +1053,8 @@ MU-CI-98 搶寫輸了判紅、存檔蓋掉別人的判定、判定列以外也�
 
 真跑案例＝`RV-AP-CI30`～`RV-AP-CI36`（`realverify/cases/autopilot_ci_board.py`）：30／31／33／34 離線重放（30 沒有 jobs 錄製、只驗母體；33 是併發組與 job 條件的靜態鎖，不是真推三次）；35 在 HEAD 複本上打 16 個突變；32／36 未設 `AUTOSDD_RV_CI_LIVE_WRITE=1` 一律判環境缺件。
 
+> **2026-12-29 加註（OI-20261229-003）**：沒有主 Agent 在，不起無人修復窗口。`--board-dispatch-install` 在預設值下回 rc 2 並印 `no_main_agent`，`--board-dispatch-remove` 照常；上表 E2E-CI-32 的「派修」與 E2E-CI-36 改由在線主控執行，RV-AP-CI36 在預設值下驗「安裝被拒」。
+
 E2E-CI-36 載具與步驟（真跑由主控做；前提：整合棒已合入、雲端看板 `trust.ok`）：
 1. 等看板上有一群真的待修紅超過 2 小時（**不為驗收造紅**，AC-CI-54i）。沒有待修的紅＝案例未驗，照實寫，不算過。
 2. `python tools/ci_wait.py --board-dispatch-install`，貼回讀的 `next=`（NextRunTime 值）。

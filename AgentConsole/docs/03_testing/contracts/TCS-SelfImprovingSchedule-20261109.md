@@ -478,7 +478,7 @@ Scenario: （FE）`overdue` 為 null 或缺席顯示量不到與原因；為 fal
 Scenario: （FE）`lastSkip` 非 null：顯示時間、原因、細節；顯示略過而非逾期
   Given `sched()` 的 `lastSkip` 為 `{at, reason: blackout, detail: d}`、`overdue` 為 false
   When 渲染
-  Then 略過區顯示 at、`blackout` 與 `d`；無逾期警示；七個合法 reason 值（disabled、blackout、quota-band、other-driver、dirty-tree、run-open、spawn-failed）逐一代入皆原樣顯示
+  Then 略過區顯示 at、`blackout` 與 `d`；無逾期警示；八個合法 reason 值（disabled、no-main-agent〔2026-12-29 新增，OI-20261229-003〕、blackout、quota-band、other-driver、dirty-tree、run-open、spawn-failed）逐一代入皆原樣顯示
   And 完成後在最後一則回覆逐字輸出驗收字樣 "[AT_OK_964_5_3]"
 ```
 ```gherkin

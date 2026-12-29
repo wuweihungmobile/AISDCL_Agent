@@ -139,7 +139,7 @@ describe("AT_964_5_3 lastSkip 非 null：顯示時間、原因、細節；顯示
     for (const part of [at, "blackout", "d-夾具"]) expect(value(banner, "banner", "lastSkip")).toContain(part);
     expect(within(banner).queryAllByRole("alert")).toHaveLength(0);
     view.unmount();
-    for (const reason of ["disabled", "blackout", "quota-band", "other-driver", "dirty-tree", "run-open", "spawn-failed"]) {
+    for (const reason of ["disabled", "no-main-agent", "blackout", "quota-band", "other-driver", "dirty-tree", "run-open", "spawn-failed"]) {
       const v = mount(sched({ lastSkip: { at, reason, detail: `細節-${reason}` } }));
       const root = await fields("panel");
       expect(value(root, "panel", "lastSkip"), reason).toContain(`｜${reason}｜`);
