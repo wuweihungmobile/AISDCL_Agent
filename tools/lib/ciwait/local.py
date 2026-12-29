@@ -31,7 +31,7 @@ from .backlog import (  # noqa: F401 — SCOPE／source_of 是本模組對外座
 )
 from .gate import STALE_HOURS
 from .ghio import Runner, parse_ts
-from .model import HIDDEN, TERMINAL, Board, Item, ReadError, RunFact
+from .model import HIDDEN, TERMINAL, Board, Item, ReadError, RunFact, outside
 from .stopgate import (  # noqa: F401 — 收工關住 `stopgate`；舊名是 hook／watch／測試的對外座標
     CACHE_FILE,
     CACHE_FRESH_MIN,
@@ -48,6 +48,8 @@ UNLISTED_GRACE_MIN = 30
 WOKE_FILE = "ci_board_woke.json"
 #: 收工推回與簡報至多列幾筆。
 SHOWN = 5
+#: 未結案的紅老過這麼多天就每次點名（滿 30 天守衛不再擋、GitHub 不准重跑，先講）。
+AGING_DAYS = 25
 
 
 # ---------------------------------------------------------------- 獨立對帳
@@ -123,6 +125,14 @@ def _compare(board: Board, run: Runner, now: datetime) -> tuple[int, str]:
                f"{f' hidden={masked}' if masked else ''}{detail}")
 
 
+def _aging(board: Board, now: datetime) -> str:
+    old = sorted(i.run.id for i in board.items
+                 if i.state not in TERMINAL and not outside(i.run)
+                 and now - i.run.created_at > timedelta(days=AGING_DAYS))
+    return (f"逾 {AGING_DAYS} 天仍未結案的紅 {len(old)} 筆（滿 30 天守衛就不再擋）：{_ids(old)}；"
+            "`ci_wait.py --board` 看逐筆、`--board-verdict` 下判定") if old else ""
+
+
 def check(run: Runner, now: datetime,
           facts: Callable[[], list[str]] = list) -> tuple[int, str]:
     """rc 0 一致｜1 不一致或看板過期｜3 讀不到／不可信。對帳與守衛判決（`gate.judge`）都寫快取。
@@ -143,7 +153,7 @@ def check(run: Runner, now: datetime,
         except ReadError as exc:  # 讀不到保留上一份清單（write_cache 只覆寫有給的鍵）
             print(f"BLOCKED 標籤讀不到：{exc}", file=sys.stderr)
         board = board_mod.apply_blocked(verdicts.apply(board), list(seen.get("blocked") or []))
-        seen |= {"summary": board_mod.summary_line(board, now),
+        seen |= {"summary": board_mod.summary_line(board, now), "aging": _aging(board, now),
                  "generated_at": board.generated_at.isoformat()}
     got = gate.evaluate("stop", run=run, now=now, loaded=board)
     work = [f"run {b.run}（{b.workflow}，{f'#{b.issue}' if b.issue else '未立單'}）沒有合理理由："
@@ -269,8 +279,8 @@ def brief_line(*, now: float | None = None) -> str:
     now = time.time() if now is None else now
     cache = stopgate.read_json(CACHE_FILE)
     age_min = (now - stopgate.number(cache.get("at"))) / 60
-    if age_min > CACHE_FRESH_MIN:
-        stopgate.refresh(now)
+    asked = (stopgate.refresh(now)
+             if age_min > CACHE_FRESH_MIN or stopgate.sync_owed(cache, now) else "")
     line = cache.get("summary")
     if not line:
         why = cache.get("check") or "尚無本機快取（背景查詢中）"
@@ -279,15 +289,22 @@ def brief_line(*, now: float | None = None) -> str:
     built = parse_ts(cache.get("generated_at"))
     if built is not None and now - built.timestamp() > STALE_HOURS * 3600:
         notes.append(f"⚠️ 看板已過期 {(now - built.timestamp()) / 3600:.0f} 小時（守護可能停擺）")
-    if " unlisted=" in str(cache.get("check")):  # 看板之後另有非綠：清單上的數字不算現況
+    unlisted = " unlisted=" in str(cache.get("check"))
+    offline = age_min > CACHE_FRESH_MIN
+    if unlisted or offline or notes or cache.get("rc") != 0:  # 不是現況的數字不得印成 ok
         line = str(line).replace("CI_BOARD=ok ", "CI_BOARD=unknown ", 1)
+    if unlisted:  # 看板之後另有非綠：清單上的數字不算現況
         notes.append(f"⚠️ 看板之後另有非綠未入板（守護可能停擺）：{cache.get('check')}")
     if cache.get("rc") == 1 and "missing=" in str(cache.get("check")):
         notes.append(f"⚠️ 獨立對帳不符：{cache.get('check')}")
     elif cache.get("rc") == 3:
         notes.append(f"⚠️ 最近一次讀不到或不可信，數字是上一份：{cache.get('check')}")
-    if age_min > CACHE_FRESH_MIN:
-        notes.append(f"（{age_min:.0f} 分前讀到）")
+    if offline:
+        doing = "背景正在查" if asked.startswith(("已派", "背景查詢已派出")) else asked
+        notes.append(f"⚠️ 本機離線 {age_min / 60:.0f} 小時，新紅還沒查，{doing}；"
+                     "結果看 `python tools/ci_wait.py --board`")
+    if aging := cache.get("aging"):
+        notes.append(f"🟡 {aging}")
     banner = board_mod.blocked_banner(list(cache.get("blocked") or []))
     return "；".join([x for x in (banner, line, *_late_fixes(now), *notes) if x])
 

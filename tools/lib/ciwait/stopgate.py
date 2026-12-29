@@ -25,6 +25,8 @@ STALE_HEAD = "看板快取"
 #: 哪個「判不出」原因何時推過；每一次出聲或推回的紀錄。
 GATE_FILE, TRACE_FILE = "ci_board_gate.json", "ci_red_gate.jsonl"
 _TOOLS = Path(__file__).resolve().parents[2]
+#: 本程式所在的工作樹。
+ROOT = _TOOLS.parent
 
 
 # ---------------------------------------------------------------- 快取
@@ -86,6 +88,12 @@ def refresh(now: float) -> str:
     return "已派背景查詢"
 
 
+def sync_owed(cache: dict, now: float) -> bool:
+    """看板快取全機共用，但「缺陷群進積壓」只有主工作樹能做：linked worktree 剛對過帳不算數。
+    主工作樹超過 `CACHE_FRESH_MIN` 分沒做過（`synced`，`localfacts.collect` 記）＝還要查一次。"""
+    return (ROOT / ".git").is_dir() and now - number(cache.get("synced")) > CACHE_FRESH_MIN * 60
+
+
 # ---------------------------------------------------------------- 收工關
 @dataclass(frozen=True)
 class StopGate:
@@ -111,6 +119,8 @@ def _findings(now: float, fresh_min: float) -> tuple[list[tuple[str, str]], list
         return [("missing", f"{STALE_HEAD}缺席或壞掉（{why}；{refresh(now)}）")], known
     unsure: list[tuple[str, str]] = []
     red, at = cache["red_gate"], number(cache.get("at"))
+    if now - at <= fresh_min * 60 and sync_owed(cache, now):
+        refresh(now)
     if now - at > fresh_min * 60:
         unsure.append(("stale", f"{STALE_HEAD}過期（上次對帳 "
                                 f"{datetime.fromtimestamp(at):%m-%d %H:%M}；{refresh(now)}）"))
@@ -129,6 +139,11 @@ def facts_line() -> str:
     return "；".join(map(str, facts)) if isinstance(facts, list) else ""
 
 
+def aging_line() -> str:
+    """快要掉出守衛視窗還沒結案的紅（`local.check` 算好；只出聲不擋）。"""
+    return str(read_json(CACHE_FILE).get("aging") or "")
+
+
 def woke_keys(text: str) -> set[str]:
     """`watch` 叫醒閂鎖的鍵：每一筆擋著的紅（run 與第幾次嘗試；推回文字沒列出的也算）、對帳缺的
     編號；其餘原因去掉數字。本機事實那一行不算：筆數與時刻一直變，拿整段文字當鍵會把同一批紅
@@ -136,9 +151,9 @@ def woke_keys(text: str) -> set[str]:
     red = read_json(CACHE_FILE).get("red_gate")
     ids = red.get("ids") if isinstance(red, dict) else None
     keys = {str(x) for x in (re.findall(r"\brun (\d+)", text) if ids is None else ids)}
-    facts = f"- {facts_line()}"
+    quiet = {f"- {facts_line()}", f"- {aging_line()}"}
     for line in text.splitlines():
-        if line != facts and not re.match(r"- (run|另有) \d+", line):
+        if line not in quiet and not re.match(r"- (run|另有) \d+", line):
             keys.update(re.findall(r"(?:missing|unlisted)=\S+", line)
                         or [re.sub(r"\d+", "#", line)])
     return keys
@@ -169,15 +184,14 @@ def stop_gate(now: float, fresh_min: float = CACHE_FRESH_MIN, *,
               remember: bool = True) -> StopGate:
     """收工關判決。`remember=False`＝只問現況：不佔掉那一次推回、不留紀錄（`watch` 用）。"""
     unsure, work = _findings(now, fresh_min)
-    facts = facts_line()
+    facts, aging = facts_line(), aging_line()
     if not unsure and not work:
-        if not facts:
-            return StopGate()
-        if remember and not _told_lately(["facts"], now):
-            record("note", facts, now)
-        return StopGate(note=f"🟡 CI 修正卡在本機：{facts}")  # 不推回，但每次收工都看得見
+        note = "；".join(f"🟡 {x}" for x in (facts and f"CI 修正卡在本機：{facts}", aging) if x)
+        if note and remember and not _told_lately(["facts"], now):
+            record("note", note, now)
+        return StopGate(note=note)  # 不推回，但每次收工都看得見
     body = "\n".join(f"- {x}" for x in [*(text for _k, text in unsure), *work,
-                                        *([facts] if facts else [])])
+                                        *(x for x in (facts, aging) if x)])
     text = (f"🔴 CI 非綠看板：\n{body}\n沒有無人修復窗口，由在線主控處理（自己修或派子代理）。"
             "出口：`python tools/ci_wait.py --board` 看逐筆；修好後 `python tools/ci_wait.py "
             "--board-check` 重判。")

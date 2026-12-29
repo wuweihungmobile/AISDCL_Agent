@@ -95,6 +95,8 @@ def backlog(root: Path, now: datetime, run: Runner) -> str:
 def collect(root: Path, now: datetime, backend: object,
             run: Runner = default_runner) -> list[str]:
     """`backend`＝本機排程後端（由 CLI 給）。"""
+    if (root / ".git").is_dir():  # 主工作樹做過了（`stopgate.sync_owed`）
+        stopgate.write_cache(synced=now.timestamp())
     repairfix.settle(stopgate.trace_dir(), lambda base, n: n in gate.claims(root, base, "main"))
     found = [unpushed(root, now), *unmerged(root, now, merge_trace())]
     try:

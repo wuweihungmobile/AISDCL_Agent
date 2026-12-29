@@ -16,7 +16,18 @@ from pathlib import Path
 from . import board as board_mod
 from . import repair, settle
 from .ghio import Runner
-from .model import E2E_PREFIX, E2E_WORKFLOW, TERMINAL, Board, Item, Policy, ReadError, State
+from .model import (
+    E2E_PREFIX,
+    E2E_WORKFLOW,
+    NOT_QUEUED,
+    TERMINAL,
+    Board,
+    Item,
+    Policy,
+    ReadError,
+    State,
+    outside,
+)
 
 _TOOLS = Path(__file__).resolve().parents[2]
 _DONE_STATES = ("closed", "retired")
@@ -37,6 +48,22 @@ REPEAT_SOURCE = "docs/02_architecture/Autopilot_Pipeline_Design.md#ci-board-repe
 
 def source_of(issue: int) -> str:
     return f"{_SOURCE_PREFIX}{issue}"
+
+
+#: 排不到機器滿這麼久就要有人負責（守護重跑變不出機器，`runs-on` 機型可能寫錯）。
+STARVED_AFTER = timedelta(hours=24)
+
+
+def _starved(board: Board, now: datetime) -> dict[int, list[Item]]:
+    """缺陷群裡有「排隊排不到機器」的紅：GitHub 扣著不放，或領不到機器滿 `STARVED_AFTER`。
+    它們停在 RERUN／BLOCKED，不算「待修」，沒有這條就沒有任何人的待辦。"""
+    def held(item: Item) -> bool:
+        stuck = item.run.status != "completed" and NOT_QUEUED in item.evidence.last_error
+        return ((stuck or item.evidence.category == "cloud-capacity") and not outside(item.run)
+                and now - item.first_seen > STARVED_AFTER)
+
+    return {m[0].evidence.issue: m for m in board_mod.defect_groups(board.items).values()
+            if m[0].evidence.issue and any(map(held, m))}
 
 
 def _oir(args: list[str], root: Path, run: Runner) -> str:
@@ -60,9 +87,9 @@ def _oir_rows(root: Path, run: Runner) -> list[dict]:
         raise ReadError(f"openitems list 讀不懂：{str(exc)[:120]}") from exc
 
 
-def _open(issue: int, members: list[Item], root: Path, run: Runner) -> str:
+def _open(issue: int, members: list[Item], root: Path, run: Runner, what: str = "修復") -> str:
     group = next((i.evidence.group for i in members if i.evidence.group), "") or "未命名群"
-    title = f"CI 缺陷群 #{issue} 修復：{board_mod.safe_text(group, 120)}"
+    title = f"CI 缺陷群 #{issue} {what}：{board_mod.safe_text(group, 120)}"
     return _open_item(title, source_of(issue), SCOPE, root, run)
 
 
@@ -129,11 +156,13 @@ def _sync_backlog(board: Board, root: Path, run: Runner, now: datetime,
     rows = _oir_rows(root, run)
     live = _live_rows(rows)
     opened = _open_repeats(board, rows, root, run, errors)
-    for issue, members in sorted(due.items()):
+    starved = {n: m for n, m in _starved(board, now).items() if n not in due}
+    for issue, members in sorted({**due, **starved}.items()):
         if source_of(issue) in live:
             continue
+        what = "排隊排不到機器（查 runs-on 機型）" if issue in starved else "修復"
         try:
-            live[source_of(issue)] = _open(issue, members, root, run)
+            live[source_of(issue)] = _open(issue, members, root, run, what)
             opened.append(live[source_of(issue)])
         except ReadError as exc:
             errors.append(f"#{issue} {exc}")

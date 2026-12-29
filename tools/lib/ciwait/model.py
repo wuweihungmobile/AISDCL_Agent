@@ -87,6 +87,10 @@ class RunFact:
     head_repo: str = ""         # 來源不是本 repo 時的 repo 全名（fork 的 PR）；本 repo 或不知道＝空
 
 
+#: GitHub 扣著排不進去、又滿重跑期限的試跑分支 run：沒有人能動它，封存時寫的原因。
+HELD_EXPIRED = "GitHub 扣著排不進去已滿重跑期限（取消與重跑都不受理）：到期封存，不是修好"
+
+
 def stuck_in_queue(run: RunFact, now: datetime) -> datetime | None:
     """排隊太久沒開始（不算有人在跑，也不會自己結束）就回到點的那一刻；其餘回 None。"""
     due = run.updated_at + QUEUE_DEAD

@@ -13,7 +13,9 @@ from datetime import datetime, timedelta
 from .model import (
     CANCEL_STUCK,
     E2E_PREFIX,
+    HELD_EXPIRED,
     NEVER_STARTED,
+    NOT_QUEUED,
     PREFLIGHT_PREFIX,
     SELF_WORKFLOWS,
     TERMINAL,
@@ -79,7 +81,7 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
     if ev.repeated and ev.category in NO_CODE:  # 不算重複發生（含舊看板記下的）
         ev = replace(ev, repeated=False, never_landed=True)
     if prior and prior.state in TERMINAL and prior.run.attempt == run.attempt \
-            and run.status == "completed":
+            and run.status == "completed" and prior.reason != HELD_EXPIRED:
         return replace(prior, run=run)
 
     first = prior.first_seen if prior else now
@@ -98,6 +100,11 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
             return item(State.ARCHIVED, "", "", "成因群已根治", None)
         return item(State.FIXING, f"issue#{ev.issue}" if ev.issue else MASTER,
                     "" if ev.issue else "open_group", reason, term_due)
+
+    if (run.status != "completed" and NOT_QUEUED in ev.last_error
+            and run.branch.startswith((PREFLIGHT_PREFIX, E2E_PREFIX))
+            and now - run.created_at >= timedelta(days=policy.rerun_window_days)):
+        return item(State.ARCHIVED, "", "", HELD_EXPIRED, None)
 
     if dead := stuck_in_queue(run, now):
         if ev.rerun_errors >= MAX_REJECTS:

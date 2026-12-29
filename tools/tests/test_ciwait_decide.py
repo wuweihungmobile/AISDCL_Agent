@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lib.ciwait.decide import MAX_RERUNS, decide, overdue, rerunnable  # noqa: E402
 from lib.ciwait.model import (  # noqa: E402
     CANCEL_STUCK,
+    HELD_EXPIRED,
     NONGREEN,
     TERMINAL,
     Evidence,
@@ -88,6 +89,24 @@ class DeadQueueTest(unittest.TestCase):
                 run = fact(status="queued", attempt=attempt, idle=timedelta(hours=9))
                 got = judge(run, ev(**extra))
                 self.assertEqual((got.state, got.action, got.run), (state, action, run))
+
+
+class HeldByGitHubTest(unittest.TestCase):
+    """GitHub 扣著排不進去的試跑紅：滿重跑期限就封存並寫原因，不掛成沒人負責（群 #15 兩筆）。"""
+
+    def test_an_expired_held_preflight_run_is_archived_with_the_reason(self):
+        held = ev("cloud-capacity", last_error="Cannot cancel a run that has not yet queued.")
+        for branch, age, archived in (("ci-preflight/abc", timedelta(days=31), True),
+                                      ("ci-preflight/abc", timedelta(days=29), False),
+                                      ("main", timedelta(days=31), False)):
+            with self.subTest(branch=branch, age=age):
+                run = replace(fact(attempt=3, age=age, status="queued"), branch=branch)
+                got = judge(run, held)
+                self.assertEqual(got.state is State.ARCHIVED, archived, got.reason)
+                self.assertEqual(got.reason == HELD_EXPIRED, archived, got.reason)
+        done = replace(run, branch="ci-preflight/abc", status="completed", conclusion="failure")
+        prior = replace(got, state=State.ARCHIVED, reason=HELD_EXPIRED, run=done)
+        self.assertIsNot(judge(done, held, prior).state, State.ARCHIVED, "跑完了就重新判")
 
 
 class TransitionTableTest(unittest.TestCase):

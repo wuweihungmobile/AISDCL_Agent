@@ -38,6 +38,7 @@ class _Env(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.tmp)})
         patch.start()
         self.addCleanup(patch.stop)
+        self.patch(stopgate, "ROOT", self.tmp)  # 主工作樹與否由各測試自己決定
 
     def patch(self, obj, name, value):
         p = mock.patch.object(obj, name, value)
@@ -419,6 +420,71 @@ class TestRedReachesTheMaster(_Env):
         self.patch(L, "is_real_session", lambda _t: True)
         self.patch(L, "brief_line", lambda: "Y")
         self.assertEqual(session_brief_oi.ci_red_note("t"), " Y")
+
+
+class TestNothingGoesQuiet(_Env):
+    """離線回來、快要掉出視窗、排不到機器、worktree 佔走快取：都要出聲（OI-20261209-006）。"""
+
+    def checked(self, items, now=NOW):
+        gh = FakeGitHub()
+        B.save(board(items, at=now), gh)
+        runs = [i.run for i in items]
+        counts = dict.fromkeys(NONGREEN, 0)
+        for r in runs:
+            if r.status == "completed":
+                counts[r.conclusion] += 1
+        self.patch(population, "count_by_conclusion", lambda _r: counts)
+        self.patch(population, "list_runs", lambda _r: runs)
+        self.patch(population, "_page", lambda n, _r: (len(runs), list(runs) if n == 1 else []))
+        self.live(runs)
+        L.check(gh, now)
+
+    def spawns(self):
+        calls = []
+        self.patch(stopgate.subprocess, "Popen", lambda argv, **kw: calls.append(argv))
+        self.patch(stopgate, "may_spawn", lambda: True)
+        return calls
+
+    def test_back_from_offline_says_unknown_and_the_next_stop_lists_the_new_red(self):
+        self.checked([])
+        calls = self.spawns()
+        later = NOW + timedelta(days=3)
+        brief = L.brief_line(now=later.timestamp())
+        self.assertNotIn("CI_BOARD=ok", brief)
+        for word in ("離線 72 小時", "新紅還沒查", "背景正在查", "--board"):
+            self.assertIn(word, brief)
+        self.assertEqual([a[-1] for a in calls], ["--board-check"])
+        self.checked([item(1, first_h=-48)], now=later)  # 派出去的那一支查完了
+        self.assertIn("run 1（", L.stop_gate(later.timestamp()).block)
+
+    def test_a_red_about_to_leave_the_window_is_named_every_time(self):
+        old = item(7, state=State.FIXING, owner="issue#1", issue=1, first_h=0.5)
+        old = replace(old, run=replace(old.run, created_at=NOW - timedelta(days=26)))
+        self.checked([old])
+        for _ in range(2):
+            self.assertIn("逾 25 天", L.brief_line(now=NOW.timestamp()))
+            got = L.stop_gate(NOW.timestamp())
+            self.assertIn("逾 25 天", got.block + got.note)
+
+    def test_a_worktree_check_does_not_stand_in_for_the_main_tree(self):
+        self.checked([item(1, first_h=0.5)])
+        calls = self.spawns()
+        (self.tmp / ".git").mkdir()  # 主工作樹；快取剛由別棵樹寫好
+        L.stop_gate(NOW.timestamp())
+        self.assertEqual([a[-1] for a in calls], ["--board-check"])
+        stopgate.write_cache(synced=NOW.timestamp())
+        (self.tmp / stopgate.MARK_FILE).unlink()
+        L.stop_gate(NOW.timestamp())
+        L.brief_line(now=NOW.timestamp())
+        self.assertEqual(len(calls), 1)
+
+    def test_a_group_with_no_machine_gets_an_owner(self):
+        held = item(1, state=State.RERUN, owner="guard", issue=15, first_h=30)
+        held = replace(held, evidence=replace(held.evidence, category="cloud-capacity"))
+        oir = _Oir(FakeGitHub())
+        L._sync_backlog(board([held]), self.tmp, oir, NOW, [])
+        opened = next(v for v in oir.verbs if v[0] == "open")
+        self.assertIn("排不到機器", opened[opened.index("--title") + 1])
 
 
 class TestDispatch(_Env):
