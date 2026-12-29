@@ -5,13 +5,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
-from ..driver import EnvMissing
-from ..sandbox import REPO, main_checkout_root, projects_dir, slug_of
+from ..sandbox import REPO
 from ..transcript import Transcript
 from . import CaseContext, case
 from .sessionctl_handoff import (
@@ -182,44 +182,43 @@ def rv_c4(ctx: CaseContext) -> None:
     ctx.evidence(f"RV-C4 甲 {sb.sid[:8]} 自續跑 無冷叫醒閘＋{last}；乙 {sb2.sid[:8]} {tr2.coords(gate[0])} 推回＋{last2}")  # noqa: E501
 
 
-def _census_base_args() -> list[str]:
-    """真事故逐字稿母體的 `--base`：在 git worktree 內跑時，母體住**主 checkout** 的專案目錄，
-    不是 worktree 路徑的 slug（否則重放找不到 290,000 事故而誤判紅＝載具問題）。
-    非 worktree ⇒ 不帶參數（行為與舊版逐位元組相同）；worktree 且母體目錄不存在 ⇒
-    明確報 `EnvMissing`（rc 2），**不默默 skip、不誤判成被測物壞掉**。"""
-    main = main_checkout_root()
-    if main == REPO:
-        return []
-    base = projects_dir() / slug_of(main)
-    if not base.is_dir():
-        raise EnvMissing(f"RV-C3 在 git worktree（{REPO}）內跑，事故逐字稿母體應在主 checkout 的專案目錄 {base}，但該目錄不存在")  # noqa: E501
-    return ["--base", str(base)]
+#: 事故 CR1（2026-11-14 20:52）的凍結合成母體：(sid, [(ISO 時間, 該回合上下文 tokens)])。
+#: WHY 合成：真逐字稿 680d8411 會被 Claude Code 依保存期限刪除，重放就失去母體；形態照原事故——
+#: 事故時刻上下文已過 29 萬（舊線擋得到）而離 85 萬尚遠（新線不再擋），另一支 session 一路長到
+#: 85 萬以上（新線的工作空間有得量）。
+_INCIDENT_SID = "680d8411-58ac-4adb-9e23-521f6a7bb557"
+_POPULATION = {
+    _INCIDENT_SID: [(f"2026-11-14T20:2{i}:00+08:00", ctx)
+                    for i, ctx in enumerate((260_000, 270_000, 280_000, 296_000))],
+    "c3000000-0000-4000-8000-000000000850": [
+        (f"2026-11-15T10:{i:02d}:00+08:00", 260_000 + i * 30_000) for i in range(21)],
+}
 
 
-#: 重放母體起點＝R216 裁決（2026-11-19）當時「近 14 天」窗的起點；含事故 CR1（11-14 20:52）。
-_WINDOW_FROM = datetime(2026, 11, 5, tzinfo=timezone(timedelta(hours=8)))
-
-
-def _census_since_days() -> str:
-    """重放窗固定從裁決當時的母體起點算到今天。WHY（DEF-200-691 RV-C2 棒）：原本寫死近 14 天，
-    12-05 起事故滑出窗 ⇒ `incident_blocked=None`、表格崩潰＝時間腐爛，不是被測物壞。事故逐字稿
-    被 Claude Code 依保存期限刪除 ⇒ `EnvMissing`（rc 2），不誤判成被測物壞掉。"""
-    if not (projects_dir() / slug_of(main_checkout_root()) / "680d8411-58ac-4adb-9e23-521f6a7bb557.jsonl").is_file():  # noqa: E501
-        raise EnvMissing("RV-C3 事故逐字稿 680d8411 已不在（Claude Code 保存期限），重放無母體")
-    return str((datetime.now(UTC) - _WINDOW_FROM).days + 1)
+def _write_population(base: Path) -> None:
+    base.mkdir(parents=True, exist_ok=True)
+    for sid, turns in _POPULATION.items():
+        rows = [{"type": "assistant", "timestamp": ts, "sessionId": sid,
+                 "message": {"id": f"msg_{i}", "role": "assistant", "content": [],
+                             "usage": {"input_tokens": 1, "cache_read_input_tokens": ctx - 1}}}
+                for i, (ts, ctx) in enumerate(turns)]
+        (base / f"{sid}.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8", newline="\n")
 
 
 @case("RV-C3", "sessionctl_converge", refs=("CR1", "DEF-200-621"))
 def rv_c3(ctx: CaseContext) -> None:
     """事故重放 CR1（2026-11-14 20:52）：大上下文＋無背景代理＋有交接包但沒 finalize ⇒ 結束回合被推回。
 
-    ① 真實事故逐字稿重放（`waste_census --replay-hard-ctx`，重放表要同時列出舊 29 萬與新硬線 85 萬；舊線擋得到事故、新線依裁決不再擋＝事故形態改由封存閘在硬線以上負責，見 RV-CM1）。
+    ① 事故形態的合成母體重放（`waste_census --replay-hard-ctx`，重放表要同時列出舊 29 萬與新硬線 85 萬；舊線擋得到事故、新線依裁決不再擋＝事故形態改由封存閘在硬線以上負責，見 RV-CM1）。
     ② 沙盒重演事故形態：先 `handoff --build`（只有骨架、未 finalize）、硬線下修 ⇒ Stop 推回「未封存」並指向該包。
     """  # noqa: E501
+    sb = ctx.sandbox()
+    population = sb.root / "c3_population"
+    _write_population(population)
     out = subprocess.run(  # noqa: S603
         [sys.executable, str(REPO / "tools" / "probe" / "waste_census.py"), "--replay-hard-ctx",
-         "--since-days", _census_since_days(), "--candidates", "290000,850000",
-         *_census_base_args()],
+         "--since-days", "1", "--candidates", "290000,850000", "--base", str(population)],
         cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=180, creationflags=_NOWIN)
     ctx.check(out.returncode == 0, f"waste_census 重放 rc={out.returncode}")
@@ -227,12 +226,8 @@ def rv_c3(ctx: CaseContext) -> None:
     ctx.check(bool(row) and row.split()[-1] == "True",
               f"重放工具對 290,000 沒擋到真實事故（incident_blocked 非 True，重放本身壞了）：{row!r}")  # noqa: E501
     new = next((ln for ln in out.stdout.splitlines() if re.match(r"\s*850,000\s", ln)), "")
-    # 保存期限刪掉了到 85 萬的 session：無資料，不是 PASS 也不是壞
-    if new and new.split()[2] == "None":
-        raise EnvMissing(f"重放母體已無 session 到 850,000（逐字稿保存期限）：{new!r}")
     ctx.check(bool(new) and new.split()[-1] == "False" and float(new.split()[2]) > float(row.split()[2]),  # noqa: E501
               f"出廠硬線 850,000 應不再擋該事故、且留給工作的空間（room_med）大於 29 萬線：{new!r} vs {row!r}")  # noqa: E501
-    sb = ctx.sandbox()
     install_sessionctl(sb)
     r0 = ctx.run_claude(sb, "Reply with exactly: RV_C3_WORK", env_extra=sc_env(sb))
     ctx.check(r0.rc == 0, f"首輪 rc={r0.rc}")
