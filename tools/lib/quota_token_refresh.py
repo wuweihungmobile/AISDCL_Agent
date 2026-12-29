@@ -23,6 +23,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import unattended_authz
+
 #: 呼叫端（無人消費端）明示「需要額度」的旗標；互動 hook 不設 ⇒ 不會在關鍵路徑上叫起 `claude -p`
 WANT_ENV = "AUTOSDD_QUOTA_TOKEN_REFRESH"
 LATCH_NAME = "autosdd_token_refresh.json"
@@ -66,8 +68,9 @@ def _run_claude(argv: list[str], prompt: str) -> int:
 
 def refresh_once(*, now: float | None = None, run: Callable[[list[str], str], int] | None = None,
                  which: Callable[[str], str | None] = shutil.which) -> bool:
-    """閂鎖放行時跑一次最小 `claude -p`；回「子行程 rc 0」。找不到 claude／逾時／例外＝False。"""
-    if not claim_latch(now):
+    """閂鎖放行時跑一次最小 `claude -p`；回「子行程 rc 0」。找不到 claude／逾時／例外＝False。
+    沒有主 Agent 在時不自己起 `claude`（`unattended_authz.headless_autostart_refusal`）。"""
+    if unattended_authz.headless_autostart_refusal() is not None or not claim_latch(now):
         return False
     exe = which("claude")
     if not exe:

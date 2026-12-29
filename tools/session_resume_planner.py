@@ -1159,6 +1159,7 @@ def choose_resume_route(claude: str, session_id: str, transcript: Path | None,
 def _run_resume(args, state: dict, log: Path) -> int | None:
     """額度回來且已授權時，真的把工作續跑起來（帶無人看管訊號）。"""
     sid = str(state.get("session_id") or ""); spawn_at = datetime.now().timestamp(); state["handback_verdict"], state["files_changed"], state["other_driver"] = "missing", 0, False  # noqa: E501,E702 — G2 後檢的 mtime 錨；v2.1.13 G3：本窗乾淨初值；DEF-200-565：`other_driver` 同為本窗事實（狀態塊跨窗持久，不得沿用上一窗的真值）
+    if (why := unattended_authz.headless_autostart_refusal()) is not None: append_log(log, "resume_refused_no_main_agent", why=why); state["route_strategy"] = STRATEGY_REFUSE; return 1  # noqa: E501,E701,E702 — 掌舵者 2026-12-29：沒有主 Agent 在不起無人視窗
     transcript = (Path(str(state["transcript"])) if state.get("transcript")
                   else resolve_transcript(sid) if sid else None)
     route = choose_resume_route(args.probe_command, sid, transcript,
