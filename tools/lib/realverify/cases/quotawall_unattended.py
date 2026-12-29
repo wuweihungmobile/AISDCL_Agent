@@ -3,7 +3,8 @@
 
 沙盒＝工具副本居所＋SE 假 claude（`mode=fresh_ok`）；排程走沙盒前綴、案例結束 `park_cleanup` 撤並確認 0 殘留。
 期望照 TCS §4 E2E-QW-25 原文：keepwarm `skip reason=unattended`；park rc 4；quotawall `stage=none reason=unattended`；
-planner 行為與既有 FRESH 路一致（痕跡事件名不變）。產品與期望不符＝如實 FAIL。
+planner 行為與既有 FRESH 路一致（痕跡事件名不變）。
+2026-12-29 OI-20261229-003 起：FRESH 路要行程環境帶 `AUTOSDD_HEADLESS_AUTOSTART=1` 才走得到；不帶＝拒絕收場。產品與期望不符＝如實 FAIL。
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from . import CaseContext, case
 from .prd_px_lib import ev
 from .prd_px_wake import fresh_quota, limit_text
 from .quotawall_plan import PLAN_RE, parse_plan
-from .sentinel import append_limit_event, arm, planner, task_name
+from .sentinel import append_limit_event, arm, held_without_main, planner, task_name
 from .sessionctl_park import park_cleanup
 from .sideeffect_lib import calls, new_box, sessionctl, synth_transcript
 
@@ -32,14 +33,20 @@ def _event_names(sb) -> list[str]:
                 continue
     return out
 
-def _resume_tick_once(ctx: CaseContext, sb, exe, tp, extra: dict) -> tuple[int, list[str], int]:
-    """撞線植入→真武裝哨兵→真 planner `--resume-tick` 一次（假 claude）；回 (rc, 痕跡事件名, 假 claude 呼叫數)。"""
+SWITCH = {"AUTOSDD_HEADLESS_AUTOSTART": "1"}  # 只放在直接起的子行程環境（OI-20261229-003）
+
+
+def _resume_tick_once(ctx: CaseContext, sb, exe, tp, extra: dict, check=None) -> tuple[int, list[str], int]:
+    """撞線植入→真武裝哨兵→真 planner `--resume-tick` 一次（假 claude）；回 (rc, 痕跡事件名, 假 claude 呼叫數)。
+    `check(ctx, sb, 完成的子行程)`＝排程被 `park_cleanup` 撤掉之前要驗的事。"""
     with park_cleanup(sb):
         target = (datetime.now().astimezone() - timedelta(minutes=100)).replace(minute=0, second=0, microsecond=0)
         append_limit_event(tp, target - timedelta(minutes=30), limit_text(target))
         plan_md = arm(ctx, sb, tp)
         fresh_quota(sb)
         pr = planner(sb, "--resume-tick", "--plan", str(plan_md), "--task-name", task_name(sb), "--claude", str(exe), timeout=300, **extra)
+        if check:
+            check(ctx, sb, pr)
         return pr.returncode, _event_names(sb), len(calls(sb))
 
 @case("RV-QW25", "quotawall", refs=("E2E-QW-25",), sched=True)
@@ -63,10 +70,18 @@ def rv_qw25(ctx: CaseContext) -> None:
     ctx.evidence(f"quotawall rc={r.returncode} {PLAN_RE.findall(r.stdout)[-1:]}")
     if plan.get("stage") != "none" or plan.get("reason") != "unattended":
         bad.append(f"quotawall 期望 `stage=none reason=unattended`、實得 {plan}（rc={r.returncode}）")
-    rc_u, names_u, calls_u = _resume_tick_once(ctx, sb, exe, tp, UNATTENDED)
+    # 預設（不帶放行開關）：不探測、不起 claude，交接＋解除（PRD §4.5.17）
+    rc_d, names_d, calls_d = _resume_tick_once(ctx, sb, exe, tp, UNATTENDED, check=held_without_main)
+    ctx.evidence(f"resume_tick 預設（不帶開關）rc={rc_d} events={names_d} fake_calls={calls_d}")
+    if rc_d != 0 or calls_d != 0:
+        bad.append(f"預設拒絕那一半應 rc 0、假 claude 0 次：rc={rc_d} calls={calls_d} {names_d}")
+    # 對照組（開關打開）：原本的 UNATTENDED vs 基準比對
+    sbu, exeu = new_box(ctx, mode="fresh_ok", sleep=1)
+    tpu = synth_transcript(sbu, ctx_tokens=None, age_s=3 * 3600)
+    rc_u, names_u, calls_u = _resume_tick_once(ctx, sbu, exeu, tpu, {**UNATTENDED, **SWITCH})
     sb2, exe2 = new_box(ctx, mode="fresh_ok", sleep=1)
     tp2 = synth_transcript(sb2, ctx_tokens=None, age_s=3 * 3600)
-    rc_b, names_b, calls_b = _resume_tick_once(ctx, sb2, exe2, tp2, {})
+    rc_b, names_b, calls_b = _resume_tick_once(ctx, sb2, exe2, tp2, SWITCH)
     ctx.evidence(f"resume_tick UNATTENDED rc={rc_u} events={names_u} fake_calls={calls_u}")
     ctx.evidence(f"resume_tick 基準（無 UNATTENDED，既有 FRESH 路）rc={rc_b} events={names_b} fake_calls={calls_b}")
     if (rc_u, names_u, calls_u) != (rc_b, names_b, calls_b):
@@ -74,4 +89,4 @@ def rv_qw25(ctx: CaseContext) -> None:
     if "route_chosen" not in names_u:
         bad.append(f"planner 痕跡缺 route_chosen：{names_u}")
     ctx.check(not bad, f"{len(bad)} 項與 TCS E2E-QW-25 期望不符：\n" + "\n".join(bad))
-    ev(ctx, "qw25_unattended", "keepwarm skip／park rc4／quotawall none／planner tick 事件名不變")
+    ev(ctx, "qw25_unattended", "keepwarm skip／park rc4／quotawall none／planner tick 預設拒絕；開關=1 時事件名不變")
