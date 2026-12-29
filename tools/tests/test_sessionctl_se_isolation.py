@@ -61,6 +61,15 @@ def _secs(moment: datetime) -> datetime:
     return datetime.fromisoformat(moment.isoformat(timespec="seconds"))
 
 
+def setUpModule() -> None:
+    """park 到點案例的前提是原主視窗還活著（NMA P4，OI-20261229-003；不在就不開的專測住
+    test_sessionctl_lost_window.py）。"""
+    from unittest import mock as _mock
+
+    alive = _mock.patch("lib.sessionctl.no_main_window.window_alive", return_value=True)
+    alive.start()
+    unittest.addModuleCleanup(alive.stop)
+
 class _FakeBackend:
     name = "schtasks"
 

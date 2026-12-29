@@ -33,6 +33,13 @@ _WHY_TEXT = {
 }
 
 
+def human_closed(sid: str) -> str | None:
+    """扁平檔（`relay_machine`、`quota_escalation`）經注入取用的「人關的」判準；本體不另抄。"""
+    from . import lost_window  # noqa: PLC0415
+
+    return lost_window.human_closed(sid)
+
+
 def retire_if_human_closed(planner, args, plan: Path, log: Path, *,
                            S: dict | None = None) -> int | None:
     """命中回 rc（已收乾淨）；沒事回 None。"""
@@ -137,7 +144,7 @@ def hold_probe_without_main(planner, args, state: dict, plan: Path, log: Path, *
     sid = str(state.get("session_id") or "")
     raw = str(state.get("transcript") or "")
     transcript = Path(raw) if raw else planner.resolve_transcript(sid)
-    now = datetime.now().astimezone()
+    now = (S.get("clock") or (lambda: datetime.now().astimezone()))()
     if transcript is not None and _present(planner, sid, transcript, now, S):
         return _patrol_again(planner, args, state, plan, log, transcript, EV_HELD)
     if (transcript is not None and transcript.is_file()

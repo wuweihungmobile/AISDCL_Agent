@@ -875,3 +875,4 @@
 | 2026-12-26T09:23:38Z | RV-LOST1 | pass | 1 | - | - | 52 | RV-LOST1 | a88d2b3edfaf7ce0 |
 | 2026-12-26T09:40:58Z | family=lost_window | pass | 3 | - | - | 119 | RV-LOST1,RV-LOST2,RV-LOST3 | 2a68fd7a84b20bb1 |
 | 2026-12-26T10:05:10Z | family=lost_window | pass | 3 | - | - | 118 | RV-LOST1,RV-LOST2,RV-LOST3 | 248c88cb9b32aca9 |
+| 2026-12-29T14:30:16Z | family=no_main_agent | fail | 4 | RV-NMA2 | RV-NMA1 事件 ['sentinel_armed', 'sentinel_closed_by_human']; 保留證據：C:\Users\wuwei\.autosdd\realverify_kept\RV-NMA2_20261229T222858 | 133 | RV-NMA1,RV-NMA2,RV-NMA3,RV-NMA4 | 6918b25b11c334ac |

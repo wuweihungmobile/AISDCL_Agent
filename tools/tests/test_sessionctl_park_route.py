@@ -31,6 +31,15 @@ LATE = NOW + timedelta(hours=1)
 _FACTORY_ENV = {costmodel.FRESH_COST_KEY: "480000", costmodel.VALUE_Q_KEY: "1"}
 
 
+def setUpModule() -> None:
+    """本檔驗的是 park 到點之後的邏輯，前提是原主視窗還活著（NMA P4，OI-20261229-003；
+    「視窗不在就不開」另有專測，住 test_sessionctl_lost_window.py）。"""
+    from unittest import mock as _mock
+
+    alive = _mock.patch("lib.sessionctl.no_main_window.window_alive", return_value=True)
+    alive.start()
+    unittest.addModuleCleanup(alive.stop)
+
 class FireRouteTest(unittest.TestCase):
     """tools/lib/sessionctl/park.py::fire_route：F4 在 park 到點的套用（純判準，無 I/O）。"""
 
@@ -51,9 +60,9 @@ class FireRouteTest(unittest.TestCase):
 
     def test_cold_cache_flips_exactly_at_the_f4_threshold(self) -> None:
         """與 `costmodel.fresh_is_cheaper` 同一條邊界（嚴格大於才換新）：
-        480,000 續跑、480,001 換新。"""
-        self.assertEqual(park.fire_route(480_000, True, _FACTORY_ENV)[0], park.FIRE_RESUME)
-        route, why = park.fire_route(480_001, True, _FACTORY_ENV)
+        280,539 續跑、280,540 換新（OI-20261229-003 R7：計入續跑後每次呼叫的多讀）。"""
+        self.assertEqual(park.fire_route(280_539, True, _FACTORY_ENV)[0], park.FIRE_RESUME)
+        route, why = park.fire_route(280_540, True, _FACTORY_ENV)
         self.assertEqual(route, park.FIRE_FRESH)
         self.assertIn("F4", why)
 

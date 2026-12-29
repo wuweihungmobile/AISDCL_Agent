@@ -130,7 +130,8 @@ def rv_nma2(ctx: CaseContext) -> None:
         transcript, plan = _setup(ctx, sb)
         _hook(ctx, sb, "SessionStart")
         pkg = make_package(ctx, sb)
-        parked = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(3600))
+        parked = ctl(sb, "park", "--session-id", sb.sid, "--pkg", str(pkg), "--at", iso_in(3600),
+                     "--next-est", "99")  # 沙盒額度很寬，顯式說下一棒放不下才掛得上
         ctx.check(parked.returncode == 0, f"park rc={parked.returncode} {parked.stderr[-300:]}")
         marker = read_marker(sb.sid, sb.home / "traces")
         ctx.check(marker is not None and marker["status"] == "armed", f"park 沒掛上：{marker}")

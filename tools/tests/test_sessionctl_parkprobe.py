@@ -79,6 +79,15 @@ def _keyed(state, key: str | None):
     return dataclasses.replace(state, account_key=key)
 
 
+def setUpModule() -> None:
+    """本檔驗的是 park 到點之後的邏輯，前提是原主視窗還活著（NMA P4，OI-20261229-003；
+    「視窗不在就不開」另有專測，住 test_sessionctl_lost_window.py）。"""
+    from unittest import mock as _mock
+
+    alive = _mock.patch("lib.sessionctl.no_main_window.window_alive", return_value=True)
+    alive.start()
+    unittest.addModuleCleanup(alive.stop)
+
 class EvaluateTest(_Fence, unittest.TestCase):
     """tools/lib/sessionctl/parkprobe.py::evaluate、park.py::recovered：提前恢復判準
     （AT-CTL-56／57；REQ-CTL-32／37；MU-CTL-30／31）。"""

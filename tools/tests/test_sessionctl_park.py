@@ -57,6 +57,15 @@ def _policy(prepare: float = 85.0) -> quota_policy.Policy:
     return quota_policy_env.load_policy({"AUTOSDD_QUOTA_PREPARE_PCT": str(prepare)})[0]
 
 
+def setUpModule() -> None:
+    """本檔驗的是 park 到點之後的邏輯，前提是原主視窗還活著（NMA P4，OI-20261229-003；
+    「視窗不在就不開」另有專測，住 test_sessionctl_lost_window.py）。"""
+    from unittest import mock as _mock
+
+    alive = _mock.patch("lib.sessionctl.no_main_window.window_alive", return_value=True)
+    alive.start()
+    unittest.addModuleCleanup(alive.stop)
+
 class RouteTest(unittest.TestCase):
     """tools/lib/sessionctl/park.py::park_route：H 路選路與拒絕條件（AT-PK-01～11；W 路各列略過）
     。"""

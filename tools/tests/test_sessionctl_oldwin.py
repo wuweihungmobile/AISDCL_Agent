@@ -90,6 +90,15 @@ def _done(tid: str) -> dict:
     }
 
 
+def setUpModule() -> None:
+    """本檔驗的是 park 到點之後的邏輯，前提是原主視窗還活著（NMA P4，OI-20261229-003；
+    「視窗不在就不開」另有專測，住 test_sessionctl_lost_window.py）。"""
+    from unittest import mock as _mock
+
+    alive = _mock.patch("lib.sessionctl.no_main_window.window_alive", return_value=True)
+    alive.start()
+    unittest.addModuleCleanup(alive.stop)
+
 class FakeApi:
     """假行程表：`procs[pid] = {created, image, ppid, alive}`。handle 綁在 open 當下那個行程物件上
     （模擬真 handle：之後 pid 被換成別的行程，handle 指的仍是原行程）。`hook` 在 snapshot 時觸發一次

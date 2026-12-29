@@ -172,6 +172,7 @@ def decide(i: Inputs) -> Decision:
     if now_switch is not None:
         return now_switch
     cold = i.cache == "cold" or i.account_changed  # D-CT-8：換帳號只把快取視為已冷
+    # F 列通往 forward（真人打字觸發）與預封存＝主控在線的路：不計後續讀取（followup=0，ADR §2.27）
     if cold and costmodel.fresh_is_cheaper(i.ctx, cold=True, env=i.env, followup=0):
         if i.sealed == control.SEAL_EFFECTIVE:
             return Decision(Action.SWITCH_NOW, "cold_fresh" + note, flags, "forward.py",

@@ -41,6 +41,15 @@ W32 = "win32"
 FAKE_CLAUDE = str(Path("x") / "fake")  # 平台中性的假執行檔路徑（不寫 POSIX 絕對路徑字面值）
 
 
+def setUpModule() -> None:
+    """本檔驗的是 park 到點之後的邏輯，前提是原主視窗還活著（NMA P4，OI-20261229-003；
+    「視窗不在就不開」另有專測，住 test_sessionctl_lost_window.py）。"""
+    from unittest import mock as _mock
+
+    alive = _mock.patch("lib.sessionctl.no_main_window.window_alive", return_value=True)
+    alive.start()
+    unittest.addModuleCleanup(alive.stop)
+
 class _Clock:
     """假時鐘：`sleep` 把時間往前推（觀察期不真的睡）。"""
 

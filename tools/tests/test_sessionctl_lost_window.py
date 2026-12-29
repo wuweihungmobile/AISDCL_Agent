@@ -15,8 +15,10 @@ sys.path[:0] = [str(_TOOLS / "lib"), str(_TOOLS)]
 from lib.sessionctl import (  # noqa: E402
     handoff,
     lost_window,
+    no_main_window,
     park_announce,
     park_takeover,
+    procstop,
     statuscmd,
 )
 from lib.sessionctl import lost_window_facts as facts  # noqa: E402
@@ -408,6 +410,196 @@ class WiringTest(_Base):
         self.assertEqual(lost_window.status_lines(os.environ, S=self.S, now=NOW), [])
         with mock.patch.object(lost_window, "status_lines", return_value=["lost: x"]):
             self.assertEqual(statuscmd.lost_text({}), "lost: x\n")
+
+
+class _FakePlanner:
+    """`no_main_window` 只用到 planner 的這幾個面；記下做過什麼。"""
+
+    PLAN_PREFIX, DEFAULT_TASK_NAME, SENTINEL_IDLE_SECONDS = "plan_", "AutoSDD_SessionResume", 21600
+
+    def __init__(self):
+        self.removed, self.armed, self.logged, self.written = [], [], [], []
+
+    def parse_relay(self, _text):
+        return {"session_id": SID, "task_name": f"AutoSDD_Sentinel_{SID}", "plan_path": "p"}
+
+    def _cleared_credentials(self):
+        return {}
+
+    def _write_relay_best_effort(self, _plan, state):
+        self.written.append(dict(state))
+
+    def _schtasks_remove(self, name):
+        self.removed.append(name)
+        return 0
+
+    def sentinel_task_name(self, sid):
+        return f"AutoSDD_Sentinel_{sid}"
+
+    def resume_task_name(self, sid):
+        return f"AutoSDD_SessionResume_{sid}"
+
+    def resolve_transcript(self, _sid):
+        return None
+
+    def append_log(self, _log, event, **fields):
+        self.logged.append((event, fields))
+
+    def _arm_sentinel(self, args, transcript, plan):
+        self.armed.append(str(transcript))
+        return 0
+
+
+class _NoMainBase(_Base):
+    def setUp(self):
+        super().setUp()
+        self.planner = _FakePlanner()
+        self.plan = self.tmp / f"plan_{SID}.md"
+        self.plan.write_text("x", encoding="utf-8")
+        self.args = SimpleNamespace(task_name=f"AutoSDD_Sentinel_{SID}")
+        for patcher in (mock.patch.dict(os.environ, {
+                "AUTOSDD_HANDBACK_DIR": str(self.tmp / "handback")}),
+                        mock.patch("schedule_backend.select", return_value=SimpleNamespace(
+                            list_jobs=lambda _p: [f"AutoSDD_Sentinel_{SID}",
+                                                  f"AutoSDD_Sentinel_{OTHER}"]))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def closed(self, reason="prompt_input_exit"):
+        facts.record_start(SID, BORN.timestamp())
+        facts.record_end(SID, reason, (NOW - timedelta(minutes=9)).timestamp(), idle=1.0)
+
+    def handback(self):
+        return self.tmp / "handback" / f"{SID}_no_main_window.md"
+
+
+class HumanClosedTest(_NoMainBase):
+    def test_the_trace_dir_alone_decides_and_a_live_window_wins(self):
+        """排程器起的行程可能看不到登記目錄：人關的判得出來；重開了（有活視窗）就不算。"""
+        self.closed()
+        self.S["sessions_dir"] = self.tmp / "missing"
+        self.assertEqual(lost_window.human_closed(SID, S=self.S),
+                         "closed_by_human:prompt_input_exit")
+        self.S["sessions_dir"] = self.reg
+        self.row(5, SID, STAMP)
+        self.assertIsNone(lost_window.human_closed(SID, S=self.S))
+
+    def test_stopped_by_command_is_a_human_close_but_a_bare_start_is_not(self):
+        facts.record_start(SID, BORN.timestamp())
+        self.assertIsNone(lost_window.human_closed(SID, S=self.S))
+        self.closed("stopped_by_command")
+        self.assertEqual(lost_window.human_closed(SID, S=self.S),
+                         "closed_by_human:stopped_by_command")
+
+
+class RetireTest(_NoMainBase):
+    def retire(self):
+        return no_main_window.retire_if_human_closed(
+            self.planner, self.args, self.plan, self.log, S=self.S)
+
+    def test_a_human_close_tears_down_this_sid_only_and_writes_one_handback(self):
+        self.closed("clear")  # `/clear`：同一視窗換了 session，新 sid 的排程不得受影響
+        self.assertEqual(self.retire(), 0)
+        self.assertEqual(set(self.planner.removed), {f"AutoSDD_Sentinel_{SID}"})
+        self.assertEqual(self.planner.written[-1]["state"], "disarmed")
+        self.assertEqual([e for e, _ in self.planner.logged], [no_main_window.EV_CLOSED])
+        first = self.handback().read_text(encoding="utf-8")
+        self.handback().with_suffix(".ack").write_text("ok", encoding="utf-8")
+        self.retire()
+        self.assertEqual(self.handback().read_text(encoding="utf-8"), first)
+        self.assertTrue(self.handback().with_suffix(".ack").exists(), "同一事件不得重新叫人")
+
+    def test_the_new_sids_park_survives_a_clear_of_the_old_one(self):
+        self.closed("resume")
+        markers = {SID: {"status": "armed", "jobs": []}, OTHER: {"status": "armed", "jobs": []}}
+        with mock.patch("lib.sessionctl.park.read_marker", side_effect=markers.get), \
+                mock.patch("lib.sessionctl.park_cli.cancel_marker", return_value=0) as cancel:
+            self.retire()
+        self.assertEqual([c.args[0] for c in cancel.call_args_list], [SID])
+
+    def test_not_closed_means_nothing_happens(self):
+        self.assertIsNone(self.retire())
+        self.assertEqual(self.planner.removed, [])
+
+
+class HeldProbeTest(_NoMainBase):
+    def hold(self, state=None):
+        state = state or {"session_id": SID, "transcript": str(self.transcript),
+                          "task_name": f"AutoSDD_Sentinel_{SID}"}
+        return no_main_window.hold_probe_without_main(
+            self.planner, self.args, state, self.plan, self.log, S=self.S)
+
+    def test_the_door_open_lets_the_probe_run(self):
+        with mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"}):
+            self.assertIsNone(self.hold())
+
+    def test_window_alive_goes_back_to_patrol_without_probing(self):
+        self.row(8244, SID, STAMP)
+        self.assertEqual(self.hold(), 0)
+        self.assertEqual(self.planner.armed, [str(self.transcript)])
+        self.assertFalse(self.handback().exists())
+
+    def test_window_gone_and_unrecoverable_retires_with_handback_and_one_notice(self):
+        with mock.patch.object(park_announce, "announce") as said:
+            self.assertEqual(self.hold(), 0)
+        self.assertEqual(self.planner.armed, [])
+        self.assertIn(f"AutoSDD_Sentinel_{SID}", self.planner.removed)
+        self.assertIn("claude -r", self.handback().read_text(encoding="utf-8"))
+        said.assert_called_once()
+
+    def test_a_death_still_within_reach_keeps_patrolling(self):
+        self.seen_then_died()
+        self.S.update(quota=lambda: "WAIT_RESET", clock=lambda: NOW)
+        self.assertEqual(self.hold(), 0)
+        self.assertEqual(self.planner.armed, [str(self.transcript)])
+
+
+class ResumeAndParkGateTest(_NoMainBase):
+    def test_resume_refusal_order_door_then_human_then_live_window(self):
+        with mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": ""}):
+            self.assertIsNotNone(no_main_window.resume_refusal(SID, S=self.S))
+        with mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"}):
+            self.assertIsNone(no_main_window.resume_refusal(SID, S=self.S))
+            self.row(8244, SID, STAMP)
+            self.assertIn("活視窗", no_main_window.resume_refusal(SID, S=self.S))
+            self.live_stamps.clear()
+            self.closed()
+            self.assertIn("closed_by_human", no_main_window.resume_refusal(SID, S=self.S))
+
+    def test_park_opens_only_with_a_living_main_window(self):
+        self.assertEqual(no_main_window.park_refusal(SID, S=self.S),
+                         ("failed", "main_window_gone"))
+        self.row(8244, SID, STAMP)
+        self.assertIsNone(no_main_window.park_refusal(SID, S=self.S))
+        self.live_stamps.clear()
+        self.closed()
+        self.assertEqual(no_main_window.park_refusal(SID, S=self.S),
+                         ("cancelled", "closed_by_human:prompt_input_exit"))
+
+
+class StopMeansStopTest(_NoMainBase):
+    def test_the_marker_is_written_before_the_kill_and_the_scheduler_is_reread(self):
+        order, left = [], [["AutoSDD_Sentinel_x"], []]
+        proc = {"pid": 7, "ppid": 3, "created": 100.0, "name": "claude.exe",
+                "cmd": f"claude -p -r {SID}"}
+        with mock.patch.object(procstop, "_kill", side_effect=lambda *a: order.append("kill") or 0):
+            rc = procstop.stop_window(
+                SID, procs=[proc], anchors=[100.0], platform_name="win32",
+                mark=lambda _s: order.append("mark"), pid_alive=lambda _p: False,
+                disarm=lambda _s: order.append("disarm") or 0, jobs=lambda _s: left.pop(0),
+                trace=lambda _r: None)
+        self.assertEqual(rc, 0)
+        self.assertEqual(order, ["mark", "kill", "disarm", "disarm"])
+
+    def test_a_schedule_that_will_not_go_away_is_rc_nonzero(self):
+        rc = procstop.stop_window(SID, procs=[], platform_name="win32", mark=lambda _s: None,
+                                  disarm=lambda _s: 0, jobs=lambda _s: ["AutoSDD_Sentinel_x"])
+        self.assertEqual(rc, 1)
+
+    def test_the_default_marker_makes_the_close_human(self):
+        procstop.stop_window(SID, procs=[], platform_name="win32", disarm=lambda _s: 0)
+        self.assertEqual(lost_window.human_closed(SID, S=self.S),
+                         "closed_by_human:stopped_by_command")
 
 
 if __name__ == "__main__":

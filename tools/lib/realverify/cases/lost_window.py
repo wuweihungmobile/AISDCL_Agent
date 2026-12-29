@@ -150,8 +150,10 @@ def rv_lost2(ctx: CaseContext) -> None:
     with park_cleanup(sb):
         _seen_then_killed(ctx, sb, "prompt_input_exit")
         ctx.check(not _resumes(sb), f"人關的被接回：{fakeclaude.calls(sb.home)}")
-        ctx.check(any(e.get("reason") == "closed_by_human:prompt_input_exit" for e in _trace(sb)),
-                  f"{_trace(sb)}")
+        # OI-20261229-003：判決在 tick 入口（哨兵整支收場），不再走到 lost_window 的跳過痕跡
+        logged = [ln for p in (sb.root / "tmp").glob(f"*{sb.sid}*.jsonl")
+                  for ln in p.read_text(encoding="utf-8").splitlines()]
+        ctx.check(any("sentinel_closed_by_human" in ln for ln in logged), f"{logged[-5:]}")
 
 
 @case("RV-LOST3", "lost_window", refs=("§4.5.16", "OI-20261226-019"), sched=True,

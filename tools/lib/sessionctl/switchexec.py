@@ -309,7 +309,7 @@ def on_worker_result(pkg, rc: int, origin: str | None) -> None:
 def preseal_text(payload: dict, sid: str, ctx: int, pings: int, star: int, env) -> str:
     """保溫帳已達 n* ∧ c > F4 臨界 ∧ 未封存 ⇒ 推回預封存；否則 `""`。hold／K=1 待決不推。"""
     try:
-        if ctx <= costmodel.fresh_ctx_threshold(env):
+        if ctx <= costmodel.fresh_ctx_threshold(env, followup=0):  # 主控在線：不計後續讀取
             return ""
         row = seal.latest_package(sid, env)
         raw = payload.get("transcript_path")
@@ -322,7 +322,7 @@ def preseal_text(payload: dict, sid: str, ctx: int, pings: int, star: int, env) 
             return ""
         switch.trace(EV_EXEC, sid=sid, point="keepwarm", outcome="preseal", ctx=ctx, pings=pings)
         return (f"預封存（Stop）：保溫帳已達上限（{pings}／{star} 次），上下文 {ctx:,} 已超過"
-                f" F4 臨界（{costmodel.fresh_ctx_threshold(env):,.0f}），"
+                f" F4 臨界（{costmodel.fresh_ctx_threshold(env, followup=0):,.0f}），"
                 "快取一冷續跑重寫比換新貴。"
                 f"請現在預封存：{_seal_steps(row['path'] if row else None)}。"
                 f"{_after_seal(env, row['path'] if row else None)}"

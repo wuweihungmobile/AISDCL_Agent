@@ -173,7 +173,8 @@ def rv_n3(ctx: CaseContext) -> None:
         append_limit_event(tp, ev_at, f"You've hit your session limit · resets {h12}{'am' if target.hour < 12 else 'pm'}")  # noqa: E501
         plan = arm(ctx, sb, tp)
         write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])  # 刷新 TTL
-        r = tick(sb, plan, AUTOSDD_MODEL_HELMSMAN="haiku", AUTOSDD_MODEL_SUBAGENT="haiku")
+        r = tick(sb, plan, AUTOSDD_MODEL_HELMSMAN="haiku", AUTOSDD_MODEL_SUBAGENT="haiku",
+                 AUTOSDD_HEADLESS_AUTOSTART="1")  # OI-20261229-003：本案例驗的就是無頭續跑
         out = r.stdout + r.stderr
         evs = log_events(sb)
         names = [e["event"] for e in evs]

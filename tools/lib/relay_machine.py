@@ -582,9 +582,7 @@ def _remove_unless_self(planner, state: dict) -> int | None:
 def _no_rearm_reason(sid: str) -> str | None:
     """不得掛排程／接力的原因；None＝照常。「人關的」（含 `sessionctl stop`）判準只有
     `lost_window.human_closed` 一個家。"""
-    from sessionctl import lost_window  # noqa: PLC0415
-
-    return lost_window.human_closed(sid)
+    return _planner().no_main_window.human_closed(sid)  # 本檔不 import sessionctl（AC-QV-10c）
 
 
 def _rearm_after_stop(planner, args, state: dict, plan: Path, log: Path) -> int:

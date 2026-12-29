@@ -407,7 +407,8 @@ class StopWindowTest(unittest.TestCase):
         """POSIX 列全部行程：命令列含 sid、建立時刻吻合的 tail／編輯器不是 claude ⇒ 不砍。"""
         rows = [_win_row(77, f"tail -f {SID}.jsonl", NOW, name="tail")]
         rc, kills, disarmed, traces, _e = self._stop(rows, [NOW.timestamp()])
-        self.assertEqual((rc, kills, disarmed, traces), (0, [], [], []))
+        # OI-20261229-003 R6：沒有要砍的行程，仍要拆本 sid 的排程（停就是停）
+        self.assertEqual((rc, kills, disarmed, traces), (0, [], [SID], []))
         ok, notes = procstop.verify(procstop._parse_windows(json.dumps(rows)), SID,
                                     [NOW.timestamp()])
         self.assertEqual((ok, notes), ([], []))
@@ -758,8 +759,9 @@ class PlannerWiringTest(unittest.TestCase):
         state = {"plan_path": str(self.plan), "session_id": "sid-w", "transcript": str(transcript)}
         done = type("D", (), {"returncode": 0, "stdout": "", "stderr": ""})()
         args = self.planner.build_parser().parse_args(["--probe-command", "claude"])
-        with unittest.mock.patch.object(self.planner.resume_cost, "five_hour_reading",
-                                        lambda gate, now=None: next(readings)), \
+        with unittest.mock.patch.dict(os.environ, {"AUTOSDD_HEADLESS_AUTOSTART": "1"}), \
+                unittest.mock.patch.object(self.planner.resume_cost, "five_hour_reading",
+                                           lambda gate, now=None: next(readings)), \
                 unittest.mock.patch.object(self.planner.subprocess, "run", lambda *a, **k: done), \
                 contextlib.redirect_stderr(io.StringIO()), \
                 contextlib.redirect_stdout(io.StringIO()):

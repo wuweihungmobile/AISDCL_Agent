@@ -75,6 +75,15 @@ def _no_refresh(_now):
     raise RuntimeError("測試：補量端點不可用")
 
 
+def setUpModule() -> None:
+    """本檔驗的是 park 到點之後的邏輯，前提是原主視窗還活著（NMA P4，OI-20261229-003；
+    「視窗不在就不開」另有專測，住 test_sessionctl_lost_window.py）。"""
+    from unittest import mock as _mock
+
+    alive = _mock.patch("lib.sessionctl.no_main_window.window_alive", return_value=True)
+    alive.start()
+    unittest.addModuleCleanup(alive.stop)
+
 class _Clock:
     def __init__(self, start: float, on_sleep=None) -> None:
         self.t, self.on_sleep, self.sleeps = start, on_sleep, 0

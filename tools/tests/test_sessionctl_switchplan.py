@@ -54,8 +54,8 @@ OTHER = "9f9f9f9f-aaaa-bbbb-cccc-eeeeeeeeeeee"
 HARD = switch.threshold(switch.HARD_CTX_KEY, {})[0]
 R2 = switch.threshold(switch.R2_KEY, {})[0]
 # F4 臨界之上、硬線之下的上下文（從 costmodel 現查，不寫死數字）
-BIG = int(costmodel.fresh_ctx_threshold() * 1.5)
-SMALL = int(costmodel.fresh_ctx_threshold() * 0.5)
+BIG = int(costmodel.fresh_ctx_threshold(followup=0) * 1.5)
+SMALL = int(costmodel.fresh_ctx_threshold(followup=0) * 0.5)
 _FULL_MAIN = "\n\n".join(f"{h}\n內容 {i}" for i, h in enumerate(handoff.SECTIONS))
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
 
@@ -311,7 +311,7 @@ class ConsistencyWithTheCurrentGatesTest(_GateFence):
             got = switchplan.decide(Inputs(ctx=ctx, hard=HARD, cache=cache, sealed=sealed,
                                            account_changed=changed))
             cold = cache == "cold" or changed
-            cheaper = costmodel.fresh_is_cheaper(ctx, cold=cold)
+            cheaper = costmodel.fresh_is_cheaper(ctx, cold=cold, followup=0)
             n += 1
             expect = ("cold_fresh" if sealed == control.SEAL_EFFECTIVE else "cold_unsealed"
                       ) if cheaper else "ok"

@@ -177,6 +177,7 @@ def planner_tick(entry: str, args, planner) -> int:
         from . import no_main_window  # noqa: PLC0415
 
         log = planner.endurance_log_path(plan)
+        planner.escalation.closed_check = no_main_window.human_closed  # 第二條掛排程接縫
         gone = no_main_window.retire_if_human_closed(planner, args, plan, log)
         return body(args) if gone is None else gone
 

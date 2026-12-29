@@ -133,11 +133,12 @@ class RouteTest(_Env):
         self.assertEqual(self.route()["strategy"], switch.STRATEGY_RESUME)
 
     def test_at_sc_02_f4_boundary_cold_480000_resumes_480001_goes_fresh(self) -> None:
-        """AT-SC-02／AT-SS-46：冷，480,000 ⇒ 不命中（相等不換）、480,001 ⇒ 只命中 F4、FRESH。"""
-        self.feed(480_000)
+        """AT-SC-02／AT-SS-46：冷，280,539 ⇒ 不命中、280,540 ⇒ 只命中 F4、FRESH
+        （OI-20261229-003 R7：臨界計入續跑後每次呼叫的多讀）。"""
+        self.feed(280_539)
         self.assertEqual(self.reasons()[0], [])
         self.assertEqual(self.route()["strategy"], switch.STRATEGY_RESUME)
-        self.feed(480_001)
+        self.feed(280_540)
         hits, _ = self.reasons()
         self.assertEqual([h[:2] for h in hits], ["F4"], hits)
         self.assertEqual(self.route()["strategy"], switch.STRATEGY_FRESH)
