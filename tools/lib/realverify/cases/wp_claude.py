@@ -126,9 +126,9 @@ def rv_pb1(ctx: CaseContext) -> None:
     ctx.notes.append("觀察：CLI 2.1.329 背景 shell 不受 PRINT_BG_WAIT_CEILING 管（見 docstring）；無人窗口若靠背景 shell 等待會無上限")  # noqa: E501
 
 
-#: 收斂帶、名額 2。剩餘時間要短：用得比時間快時配速床會把水位墊高成準備帶、名額剩 1，案例就驗到別的東西
+#: 收斂帶、名額 2（真額度程式量過）。剩太久會被配速床墊高成準備帶、名額剩 1；剩不到一小時則整個不准派。
 #: （2026-12-30 實例：65%、剩 200 分 ⇒ cap=1，harness 代讀網頁的那支代理先吃掉名額）。
-_CONVERGE_CAP2 = (72, 60)
+_CONVERGE_CAP2 = (72, 110)
 
 
 @case("RV-WB1", "workprogress", refs=("E2E-WP-15", "REQ-WP-50", "ADR-XPLAT-004-§2.16"))
