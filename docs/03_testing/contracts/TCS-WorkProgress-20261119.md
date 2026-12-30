@@ -347,6 +347,7 @@
 | E2E-WP-41 | 74、75、20 | 真 `claude -p --model haiku --debug hooks` 於 repo 根 | `check_pending_handoff` Stop hook `success`；根 CLAUDE.md 守衛表宣稱↔註冊雙向鎖（`test_doc_loc_baseline_freshness_r60.py::TestR74…`、`TestR79…`）綠 |
 | E2E-WP-42 | 53、76、77、79、90 | （r3 改寫）真 repo：A8 後 `openitems list`，以及 E1② 後的結果帳 | A8 後：RV-LW3、RV-W6、RV-SK1、RV-SK2、RV-K2B、RV-OB4（due 2026-12-02）、RV-OB5（due 2026-11-30）、RV-KW6／KW7 都有 `drive` 憑證，排程器現查 NextRunTime 與事件一致（這只是中間狀態，不算通過）。**通過條件**：上列每個案例在結果帳的最近一次結果為 PASS，且 SK1／SK2 秒數 ≥ `MIN_WALL_SECONDS`、OB4／OB5 帳列時間 ≥ `due` |
 
+> 2026-12-29 OI-20261229-003 起：E2E-WP-32～34（RV-WP32～34）分兩半。預設（不帶 `AUTOSDD_HEADLESS_AUTOSTART=1`）`run-driver` 不起引擎與 claude，項目 `convert` 成 `work`（原因 `no_main_agent`）、一次性排程自拆；上列判準只在開關打開的對照組成立（排程器起的 job 不繼承環境：取排程器登記的 Action 引數、子行程帶環境直接跑）。
 > 2026-12-29 OI-20261229-003 起（E2E-WP-16）：park 到點要原主視窗活著才開接手視窗，而同 sid 有活窗時 RESUME 一律 fork ⇒ 「原 sid 逐字稿新增記錄」改為「fork 出的新 sid 逐字稿（含原歷史）新增 user／assistant、原 sid 逐字稿位元組不變、命令列帶 `--fork-session`」。
 
 ### 4.1 r3 新增 E2E（全部是 RealVerify 案例；id 依 REQ-WP-86）

@@ -71,7 +71,7 @@ EXEMPT_PREFIXES = ("tools/lib/realverify/", "tools/probe/")
 EXEMPT_PARTS = {"tests", "node_modules", ".venv", "__pycache__"}
 SUFFIXES = {".py", ".ps1", ".sh"}
 BUILDERS = {"resume_argv", "fresh_argv", "probe_argv", "choose_resume_route"}
-GATE_CALLS = {"headless_autostart_refusal", "headless_refusal"}
+GATE_CALLS = {"headless_autostart_refusal", "headless_refusal", "resume_refusal"}
 SCRIPT_SPAWN = re.compile(
     r"""(?:^|[\s;&|(\["'])claude(?:\.cmd|\.exe)?["']?\s+(?:-p|-r|--print|--resume)\b"""
     r"""|-m\s+autoclaude\b""")
@@ -80,7 +80,8 @@ _P = "tools/lib/"
 _SDD = "AISDLC_SDD/LATEST/tools/arch_fitness/run_self_evolution"
 #: 會在沒人時走到的站點 → 必須含過門呼叫的檔（每一個都要有）。
 GATED = {
-    "tools/session_resume_planner.py": ("tools/session_resume_planner.py",),
+    "tools/session_resume_planner.py": (  # 經 no_main_window.resume_refusal，兩支都要真的呼叫
+        "tools/session_resume_planner.py", "tools/lib/sessionctl/no_main_window.py"),
     _P + "quota_token_refresh.py": (_P + "quota_token_refresh.py",),
     _P + "ciwait/repair.py": (_P + "ciwait/repair.py",),
     _P + "selfimproving/patrolrun.py": (_P + "selfimproving/patrolrun.py",
