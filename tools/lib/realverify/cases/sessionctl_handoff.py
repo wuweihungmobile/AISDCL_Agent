@@ -28,6 +28,7 @@ from pathlib import Path
 from lib.proc_tree import kill_matching
 
 from ..driver import EnvMissing
+from ..interactive import trusted_sandbox
 from ..sandbox import REPO, Sandbox
 from ..transcript import Transcript
 from . import CaseContext, case
@@ -360,12 +361,13 @@ def rv_h2(ctx: CaseContext) -> None:
 def rv_h3(ctx: CaseContext) -> None:
     """`--spawn`：真的開出互動視窗行程（命令列含交接包路徑）。
 
-    限制（掌舵者 2026-11-18 指示）：新沙盒目錄的互動 claude 會卡在資料夾信任對話框，不得改
-    使用者層設定繞過 ⇒ 不等新逐字稿／SessionStart；`--spawn` 因「未見逐字稿」回 rc 1 是預期。
+    限制（掌舵者 2026-11-18 指示）：不得改使用者層設定繞過信任框 ⇒ 用受信任沙盒，且不以新逐字稿／
+    SessionStart 為必要條件；`--spawn` 因「未見逐字稿」回 rc 1 也算預期。
     本案例整棒唯二會開真視窗的案例之一，視窗在 finally 依 pid＋命令列驗身分後 60 秒內收掉。
     """
-    sb = ctx.sandbox()
+    sb = trusted_sandbox(ctx)
     pkg = seal_session(ctx, sb)
+    ctx.grant_side_effects(sb, window=True)  # 副作用隔離預設拒絕；開窗用沙盒外的真 claude
     pids: list[int] = []
     try:
         rc, out, err = run_cli(sb, "handoff", "--spawn", str(pkg), timeout=90)

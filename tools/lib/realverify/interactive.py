@@ -59,7 +59,7 @@ TRUST_HOWTO = (
 
 #: 尚未改走本入口、但會開互動視窗的案例（`檔名::函式`）。runner 直接判 ENV、不執行，免得再跳框。
 #: 與 `find_bypasses()` 機械比對（InteractiveWindowEntryLockTest）：多列少列都紅。
-UNMIGRATED: frozenset[str] = frozenset({"sessionctl_handoff.py::rv_h3"})
+UNMIGRATED: frozenset[str] = frozenset()
 
 
 class NotTrusted(EnvMissing):
