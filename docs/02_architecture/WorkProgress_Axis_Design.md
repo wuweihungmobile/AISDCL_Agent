@@ -41,7 +41,7 @@
 | D-6 | long-runner（ADR-XPLAT-004 §2.14 G3、V-T1～T3，SA a12）**依設計退役** | R216 的子代理分段等待（`runlong`／`waitfor`＋長前景閘）已覆蓋「子代理 5 分鐘快取壽命」這個需求；`.claude/agents` 現查不存在，新增等於擴守衛面而無暴露證據（根 CLAUDE.md〈守衛面准入〉） |
 | D-7 | V-P6 的 `--pace-metrics`／`--replay-pace-floor`（SA a7）**實作**，不退役 | 它是量測（零 token、不接閘門），實作成本低；退役反而要動 ADR §2.15 的驗收定義 |
 | D-8 | owner 是否活著改讀 harness 的 `~/.claude/sessions/<pid>.json`（`sessionId`＋`procStart`），命令列只認旗標形態；`procStart` 比對法與降級路徑見 §7 DEF-02 | 當回合現查：`15660.json` 的 `sessionId`＝31ea79d4（現行 session），而 `procstop.sid_of` 從 pid 15660 命令列取到的是交接包路徑裡的舊 sid 05d1b770（SA §4.2）。此檔是 harness 內部格式，必須有降級路徑（PRD:33 的「內部」紀律）：讀不到時退回旗標形態，再退回「不判活」。r2 現查：`procStart`＝134395057212197555 與 .NET `Process.StartTime.ToFileTimeUtc()`（底層 GetProcessTimes）**逐位相等**；CIM `Win32_Process.CreationDate` 換算得 …550（DMTF 字串只到微秒，截掉 100ns 尾數）——故採 GetProcessTimes 全等，CIM 只作備援並帶容差 |
-| D-9 | AutoClaude 無人舵手**只推驗證類項目**（`auto` 列：有驗收指令者），不改文件、不 commit | 期 C 的文件改寫需要對話脈絡判斷（ARC §5 ④）；無人 commit／push 仍是 PRD §16.2 A7 的 ⏸ 掌舵者安全裁決，引擎只追加帳本列，由下一個有人窗口一併提交 |
+| D-9 | AutoClaude 無人舵手**只推驗證類項目**（`auto` 列：有驗收指令者），不改文件、不 commit | 期 C 的文件改寫需要對話脈絡判斷（ARC §5 ④）；無人 commit／push 已由掌舵者裁決不准（2026-12-30 親打『A7 不准』，PRD v2.1.65），引擎只追加帳本列，由下一個有人窗口一併提交 |
 | D-10 | 引擎預設啟用的判準是「DRY_RUN 後連續 3 次真跑成功」，不是 ARC M5 的「一週」 | 「一週」是日曆觸發，違反 §16.5 本意；次數判準是事件驅動 |
 | D-11（r3） | 只有 `interactive` 讓路計入 deferrals；`window_cap`、`quota`、`busy` 都不計，改以先進先出（FIFO）保證每窗先跑最舊的列 | 後三者是系統排隊或額度節流，不是該項的問題。舊稿每窗 2 次、`max_deferrals`＝6，A8 種下 30 列時約 30 小時內多數列只因排隊就被 escalate（審查 N-2） |
 | D-12（r3） | §11.1（6 小時）、§11.8（24 小時／4 次 reset）、V-K2 不再「等自然事件」，改成由驅動器主動跑完的案例（RV-SK1／RV-SK2 用真牆鐘＋真排程；RV-K2B 用 `quota_policy` 既有門檻鍵把帶別移到當下真實水位） | 掌舵者結案判準要求每條都要有 PASS 帳列，「已排程」不算。自然事件不保證會發生，等它就永遠結不了案 |
@@ -63,7 +63,7 @@
 | 排程 | `AutoClaude_Nightly` LastTaskResult 1、`AutoSDD_SI_Patrol` 0、本 session 哨兵 0 | D-4 不接 nightly |
 
 ### 0.5 待掌舵者決定
-無。期 B 的前置全部可由實作窗口自行補齊（沒有任何一項需要掌舵者付費或提供新憑證）；無人 commit／push（A7）維持 ⏸，本設計刻意不需要它（D-9）。
+無。期 B 的前置全部可由實作窗口自行補齊（沒有任何一項需要掌舵者付費或提供新憑證）；無人 commit／push（A7）已裁決不准（PRD v2.1.65），本設計刻意不需要它（D-9）。
 
 **本節判準**：§0.4 每一列可用 TCS E2E-WP-30 重跑得到相同結論；§0.3 每個代決都在附錄 A 或 TCS 有對應列。
 
