@@ -47,8 +47,8 @@ def _park_early(ctx: CaseContext, bad: list[str], sealed: bool) -> None:
     clock = _Clock()
     state = {"axes": (93.0, float(R1_S))}
     clock.fn = lambda _t: {"five_hour": (state["axes"][0], clock.reset_in(state["axes"][1]))}
-    write_quota(sb, [axis("five_hour", 93.0, clock.reset_in(float(R1_S)))])
     with ctx.sched_section():
+        write_quota(sb, [axis("five_hour", 93.0, clock.reset_in(float(R1_S)))])  # 拿到排程鎖後才寫：等鎖超過快取 TTL 會去讀真額度而判 CONTINUE
         r = sessionctl(sb, "park", "--session-id", sb.sid, "--note", "rv qw37 park early reset", "--pkg", str(pkg), "--claude", str(exe))
     ctx.check(r.returncode == 0, f"park rc={r.returncode} {r.stdout[-300:]} {r.stderr[-300:]}")
     ctx.check(pkg.with_suffix(".sealed").exists() is sealed, f"{d} park 之後封存戳期望 {sealed}")
