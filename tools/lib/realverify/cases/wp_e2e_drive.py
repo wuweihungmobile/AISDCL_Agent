@@ -247,6 +247,25 @@ def _attempts(evs: list[dict]) -> list[dict]:
     return [e for e in evs if e["ev"] == "attempt"]
 
 
+def _expect_handed_to_main(ctx: CaseContext, sb, item: str) -> None:
+    """OI-20261229-003 預設半：真排程觸發的 `run-driver` 不帶放行開關 ⇒ 花 token 的項目 `convert`（no_main_agent）、無 start／attempt。"""
+    evs = _wait_events(sb, item, lambda e: any(x["ev"] in ("convert", "start") for x in e))
+    conv = [e for e in evs if e["ev"] == "convert"]
+    ctx.check(bool(conv) and "no_main_agent" in str(conv[-1].get("why")) and not [e for e in evs if e["ev"] in ("start", "attempt")], f"真排程到點應被拒交主控：{evs}")
+    ev(ctx, "default_handed_to_main", "真排程觸發 run-driver：convert no_main_agent、無 start／attempt")
+
+
+def _run_registered_driver(ctx: CaseContext, sb, item: str, prefix: str) -> str:
+    """對照組載具：取該項最新 drive 在排程器登記的 Action 引數、撤掉排程，子行程帶放行開關直接跑完；回輸出。"""
+    task = [e for e in _events_of(sb, item) if e["ev"] == "drive"][-1]["task"]
+    registered = get_task(task)
+    ctx.check(registered is not None, f"排程器查不到待跑工作 {task}：{_events_of(sb, item)}")
+    args = [p.strip('"') for p in shlex.split(registered["arguments"], posix=False)]
+    ctx.check("run-driver" in args and task in args, f"Action 引數不是本項的 run-driver：{args}")
+    ctx.check(not _disarm_prefix(prefix), "撤不掉排程（到點的第二個行程會混進事件序）")
+    r = run([PY, *args], cwd=sb.root, env=sb.env({"AUTOSDD_HEADLESS_AUTOSTART": "1"}), timeout=600)
+    return r.stdout + r.stderr
+
 @case("RV-WP03", "workprogress", lease_minutes=30, refs=("E2E-WP-03",), sched=True)
 def rv_wp03(ctx: CaseContext) -> None:
     """E2E-WP-03：沙盒 OIR 一列 auto（check＝RV-L1），真排程觸發 `run-driver`。執行中取樣一次（`start` 已落、尚無 attempt）：
@@ -289,7 +308,9 @@ rv_wp03.CARRIER, rv_wp03.ASSERTS = "S＋R", ("driven_during_run", "close_cites_l
 
 @case("RV-WP04", "workprogress", lease_minutes=40, refs=("E2E-WP-04", "REQ-WP-05", "REQ-WP-15", "REQ-WP-103", "REQ-WP-104"), sched=True)
 def rv_wp04(ctx: CaseContext) -> None:
-    """E2E-WP-04 外層案例：沙盒 auto 列 check＝必敗夾具 RV-OI1（`role=fixture`），真排程兩次（重排間隔 3 分）：第 1 次 attempt(fail)＋新 drive；
+    """E2E-WP-04 外層案例：沙盒 auto 列 check＝必敗夾具 RV-OI1（`role=fixture`）。
+    OI-20261229-003 分兩半：預設（真排程觸發、不帶放行開關）花 token 的項目交主控、零起跑零記次零重排；
+    對照組（子行程帶 `AUTOSDD_HEADLESS_AUTOSTART=1` 跑排程器登記的同一組 Action 引數）兩次：第 1 次 attempt(fail)＋新 drive（排程器查得到）；
     第 2 次 escalated；之後真 `claude -p` 於沙盒的 SessionStart 簡報含該 id。外層成立即 PASS（內層夾具維持必敗）。"""
     if os.name != "nt":
         raise EnvMissing("真 schtasks 載具只在 Windows")
@@ -297,19 +318,26 @@ def rv_wp04(ctx: CaseContext) -> None:
     prefix = _drive_setup(ctx, sb)
     ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
     try:
+        held = _open_item(sb, "auto", {"realverify": "RV-OI1"})
+        _expect_handed_to_main(ctx, sb, held)
+        time.sleep(5)
+        ctx.check(not _prefix_tasks(prefix), f"交主控後不得重排、一次性排程應自刪：{_prefix_tasks(prefix)}")
+        write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])  # 對照組：沙盒冷額度快取不去問真端點
         item = _open_item(sb, "auto", {"realverify": "RV-OI1"})
-        # attempt 先落帳、之後才重排新 drive（driver_run 的 fail 路徑）：等兩者都在，免得讀到中間態
-        evs = _wait_events(sb, item, lambda e: len(_attempts(e)) >= 1 and sum(x["ev"] == "drive" for x in e) >= 2)
+        out = _run_registered_driver(ctx, sb, item, prefix)
+        evs = _events_of(sb, item)
         a1 = _attempts(evs)
-        ctx.check(a1 and a1[0].get("result") == "fail", f"第 1 次應 attempt(fail)：{[(e['ev'], e.get('result'), e.get('reason')) for e in evs]}")
+        ctx.check(a1 and a1[0].get("result") == "fail", f"第 1 次應 attempt(fail)：{[(e['ev'], e.get('result'), e.get('reason')) for e in evs]} {out[-300:]}")
         drives = [e for e in evs if e["ev"] == "drive"]
-        logs = " | ".join(p.read_text(encoding="utf-8", errors="replace")[-300:] for p in sb.home.rglob("driver_*.log"))
         ctx.check(len(drives) >= 2 and drives[-1]["task"] != drives[0]["task"],
-                  f"第 1 次失敗後應重排新 drive：{[d['task'] for d in drives]}；事件={[(e['ev'], e.get('result'), e.get('reason')) for e in evs]}；驅動器日誌={logs}")
+                  f"第 1 次失敗後應重排新 drive：{[d['task'] for d in drives]}；事件={[(e['ev'], e.get('result'), e.get('reason')) for e in evs]} {out[-300:]}")
+        live = _prefix_tasks(prefix)
+        ctx.check(bool(live.get(drives[-1]["task"])), f"排程器現查：重排的工作應存在且 NextRunTime 非空：{live}")
         ev(ctx, "first_fail_redrive", f"attempt#1 fail；新 drive {drives[-1]['task']}")
-        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "escalate" for x in e))
+        out = _run_registered_driver(ctx, sb, item, prefix)
+        evs = _events_of(sb, item)
         esc = [e for e in evs if e["ev"] == "escalate"]
-        ctx.check(len(_attempts(evs)) == 2 and esc, f"第 2 次失敗應 escalate：{[(e['ev'], e.get('result')) for e in evs]}")
+        ctx.check(len(_attempts(evs)) == 2 and esc, f"第 2 次失敗應 escalate：{[(e['ev'], e.get('result')) for e in evs]} {out[-300:]}")
         ev(ctx, "escalated", f"attempt×{len(_attempts(evs))} 後 escalate reason={esc[-1].get('reason')}")
         sb.add_repo_hook("SessionStart", ".claude/hooks/context_budget_guard.py")
         r = ctx.run_claude(sb, "Reply with exactly: ok", timeout_s=150)
@@ -320,7 +348,6 @@ def rv_wp04(ctx: CaseContext) -> None:
     finally:
         left = _disarm_prefix(prefix)
     ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
-
 
 rv_wp04.CARRIER, rv_wp04.ASSERTS = "S＋C＋R", ("first_fail_redrive", "escalated", "briefing_has_id")
 
