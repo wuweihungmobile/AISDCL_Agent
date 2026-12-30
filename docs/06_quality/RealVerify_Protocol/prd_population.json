@@ -54,7 +54,7 @@
     {"id": "A51", "prd": "§11.1 零 Token 遙測 6h 驗證", "class": "normal", "e2e": ["RV-SK1"], "why": "6 小時零 token 遙測（真牆鐘＋真哨兵）"},
     {"id": "A52", "prd": "§11.8 24h 端到端", "class": "normal", "e2e": ["RV-SK2"], "why": "24h／≥4 次撞線續跑（真牆鐘＋真哨兵＋haiku 續跑）"},
     {"id": "A53", "prd": "§13 使用條款人工檢核", "class": "human", "e2e": [], "why": "使用條款法務檢核"},
-    {"id": "A54", "prd": "施工圖 A7：R121 無人續跑受控 commit／push（擬 §4.5.11）", "class": "human", "e2e": [], "why": "無人 commit／push 安全裁決"},
+    {"id": "A54", "prd": "施工圖 A7：R121 無人續跑受控 commit／push（擬 §4.5.11）", "class": "decision_retired", "e2e": [], "why": "掌舵者 2026-12-30 親打「A7 不准」：無人時不准 commit／push，依設計不做（PRD 修訂表 v2.1.65）"},
     {"id": "B01", "prd": "§16.6 2026-10-10", "class": "normal", "e2e": ["RV-PX47"], "why": "CLI 版本比家族不比 patch"},
     {"id": "B02", "prd": "§16.6 2026-10-11", "class": "normal", "e2e": ["RV-PX48"], "why": "env.shared 四層載入＋post-merge 自動體檢"},
     {"id": "B03", "prd": "§16.6 2026-10-14", "class": "normal", "e2e": ["RV-PX49"], "why": "halt 標記遇他 session 接手自動 disarm"},

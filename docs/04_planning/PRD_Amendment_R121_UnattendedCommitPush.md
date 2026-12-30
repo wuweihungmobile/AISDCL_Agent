@@ -1,6 +1,6 @@
 # PRD 修訂案 R121：無人看管續跑的 commit／push 授權
 
-- **Status**：Proposed（待掌舵者核准生效＋四方複審；核准後落款版號由 PRD 修訂表次序決定）
+- **Status**：**不採用**（掌舵者 2026-12-30 親打「A7 不准」，sid `b212cefa-e91e-4ce5-8d2b-2354a1180461` 第 1822 行；PRD 修訂表 v2.1.65）。以下為當時提案原文，僅供追溯，不得據以實作
 - **日期**：2026-09-02
 - **提案人裁決依據**：`AutoSDD_Adjudication_Record_R121_AutoResume.md`（掌舵者 2026-09-02 選「全自動：連 commit/push 都自己來」）
 - **修訂標的**：PRD `docs/01_requirements/AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md` §4.5.4（喚醒指令授權面）與 §13（安全紅線）
