@@ -27,7 +27,7 @@ from pathlib import Path
 from lib.proc_tree import popen_into
 
 from ..driver import EnvMissing
-from ..sandbox import REPO, Sandbox
+from ..sandbox import REPO, Sandbox, main_checkout_root, projects_dir, slug_of
 from . import CaseContext, case
 from .quotawall_watch import EST_PP30, _rig
 from .sessionctl_watch import NO_QUOTA, SESSIONCTL, _check_verdict, _watch
@@ -372,7 +372,8 @@ def rv_ct07(ctx: CaseContext) -> None:
     ctx.evidence(f"RV-CT07 (a) 對照組 {len(old)} 支中位 {statistics.median(old):,.0f}→官方 "
                  f"{len(new)} 支中位 "
                  f"{statistics.median(new):,.0f}；(c) 快照 M-CT4 三列；(d) {last}")
-    rc, out, err = _census("--agent-rent-metrics", "--since-days", "14")
+    real = projects_dir() / slug_of(main_checkout_root())  # worktree 的路徑 slug 對不上真逐字稿目錄
+    rc, out, err = _census("--agent-rent-metrics", "--since-days", "14", "--base", str(real))
     if rc == 1 and "逐字稿目錄不存在" in err:
         raise EnvMissing("(b) 本機沒有此專案的真實逐字稿目錄：真 14 天母體半判 ENV（常態半已過）")
     m = re.search(r"越線 (\d+) 支；被停 (\d+)", out)
