@@ -101,10 +101,16 @@ def sub_rewrites(subs: list[dict]) -> tuple[list[dict], list[dict]]:
 
 
 # ───────────────────────────────────────────────────────────────────────── M-K1～M-K6
+def keepable(gap: dict) -> bool:
+    """保溫救得了的閒置：起因是人／通知／交卷等，且間隔中沒有額度牆（牆內保不了溫，那種重寫
+    歸 M-K7）。M-K1 與 P1 保溫重放共用。"""
+    return gap["cause"] in KEEPABLE and not gap["wall"]
+
+
 def m_k1(mains: list[dict]) -> dict:
     """主控「可保溫」閒置後重寫（起因人／通知／交卷／其他 user，間隔 ≥55 分）。基線 21 件。
     間隔中有額度牆者改歸 M-K7（`sections_wall.m_k7`），這裡不再重複計（MU-QW-11）。"""
-    hits = [g for g in idle_gaps(mains) if g["cause"] in KEEPABLE and g["rew"] and not g["wall"]]
+    hits = [g for g in idle_gaps(mains) if keepable(g) and g["rew"]]
     return {"count": len(hits), "tokens": sum(g["cc"] for g in hits),
             "units": sum(W_CC1 * g["cc"] for g in hits)}
 
@@ -303,7 +309,7 @@ def n_star(c: float, model=None) -> int:
 def replay_p1(mains: list[dict], ping_min: float) -> dict:
     """P1 主控保溫：可保溫子集在「放冷、回來整份重寫」基線 vs 動態 n* 保溫的加權單位。"""
     gaps = idle_gaps(mains)
-    kp = [g for g in gaps if g["cause"] in KEEPABLE]
+    kp = [g for g in gaps if keepable(g)]
     base = sum(W_CC1 * g["cc"] for g in kp)
     total = pings = missed = 0
     for g in kp:

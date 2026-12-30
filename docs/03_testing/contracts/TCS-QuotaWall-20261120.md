@@ -89,7 +89,7 @@
 ### 1.7 量測（Q5）
 | REQ | 內容 | DES | WP |
 |---|---|---|---|
-| REQ-QW-50 | M-K7 額度牆冷重寫（主控兩筆真 usage 間有牆 ①或② 且後一筆 `cache_creation ≥ 0.5×` 前一筆上下文）；不再計入 M-K1 | §15 | Q5 |
+| REQ-QW-50 | M-K7 額度牆冷重寫（主控兩筆真 usage 間有牆 ①或② 且後一筆 `cache_creation ≥ 0.5×` 前一筆上下文）；不再計入 M-K1，P1 保溫重放（`replay_p1`）的可保溫子集同樣排除（兩者共用 `sections_keep.keepable`） | §15 | Q5 |
 | REQ-QW-51 | M-K8：每 (sid, reset) 的 chain／single 次數、跨重置成功（reset 後首筆 `cache_read ≥ 0.9×` 上下文）、省下（`2c − Σp`）、備援觸發／讓路次數、牆前無觸發件數、靜音 Stop 次數 | §15 | Q5 |
 | REQ-QW-52 | `--calibrate-quotawall`：三鍵建議值；區間 <8 印「未校準」；不寫任何設定檔；同輸入兩次輸出逐位元組相同 | S-3、S-4 | Q5 |
 | REQ-QW-54 | 未校準 `ping_pp(c)＝0.5·max(1, p(c)/p(230,000))`；c ≤ 23 萬恆 0.5，之上隨 p(c) 線性放大 | S-3 | Q1 |

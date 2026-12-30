@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -32,14 +32,25 @@ _WALL = datetime(2026, 12, 26, 23, 57, 57, tzinfo=_TZ)
 _CLOSE = 1798302557.7663121
 _RESET = datetime(2026, 12, 29, 19, 0, tzinfo=_TZ)
 _HOOK = REPO / ".claude" / "hooks" / "context_budget_guard.py"
-_WRAPPER = """import runpy, sys
+_COST = "LAST_STOP_SECONDS="
+_WRAPPER = """import atexit, runpy, sys, time
 from datetime import datetime
-repo, stamp, hook, muted = sys.argv[1:5]
+repo, stamp, hook = sys.argv[1:4]
 sys.path[:0] = [repo + '/tools', repo + '/tools/lib', repo + '/.claude/hooks']
+began = time.perf_counter()
 from lib.sessionctl import last_stop
-if muted:  # 耗時對照組：同一場景只拿掉停工塊
-    import session_brief_oi
-    session_brief_oi.lead = lambda payload: ''
+import session_brief_oi
+cost, calls, real = [time.perf_counter() - began], [0], session_brief_oi._last_stop_texts
+def timed(*args):  # 只量停工功能自己（含匯入與它起的 git）：兩個行程的牆鐘差在忙機上量不出 2 秒
+    started = time.perf_counter()
+    try:
+        return real(*args)
+    finally:
+        cost.append(time.perf_counter() - started)
+        calls[0] += 1
+session_brief_oi._last_stop_texts = timed
+atexit.register(lambda: print('%s%.3f calls=%d' % ('LAST_STOP_SECONDS=', sum(cost), calls[0]),
+                              file=sys.__stderr__))
 if stamp:
     last_stop._clock = lambda now=None: datetime.fromisoformat(stamp)
 sys.argv = [hook]
@@ -106,27 +117,26 @@ def _project(sb: Sandbox) -> Path:
 
 def _start(ctx: CaseContext, sb: Sandbox, *, now: datetime | None = _NOW,
            source: str = "startup", transcript: Path | None = None,
-           muted: bool = False, shown: list | None = None) -> tuple[str, float]:
-    """跑一次真的 `SessionStart` hook；回（進模型的 `additionalContext`, 秒數）。"""
+           shown: list | None = None) -> tuple[str, float]:
+    """跑一次真的 `SessionStart` hook；回（進模型的 `additionalContext`, 停工功能自己花的秒數）。"""
     wrapper = sb.write_file("run_session_start.py", _WRAPPER)
     payload = {"session_id": sb.sid, "hook_event_name": "SessionStart", "source": source,
                "cwd": str(sb.root),
                "transcript_path": str(transcript or _project(sb) / f"{sb.sid}.jsonl")}
-    began = time.monotonic()
     done = subprocess.run(
-        [PY, str(wrapper), str(REPO), now.isoformat() if now else "", str(_HOOK),
-         "1" if muted else ""],
+        [PY, str(wrapper), str(REPO), now.isoformat() if now else "", str(_HOOK)],
         input=json.dumps(payload), text=True, encoding="utf-8", capture_output=True,
         env=_env(sb), cwd=str(sb.root), timeout=60, check=False)
-    spent = time.monotonic() - began
     ctx.check(done.returncode == 0, f"SessionStart hook rc={done.returncode} {done.stderr[-300:]}")
+    cost = re.search(rf"^{_COST}([\d.]+) calls=[1-9]", done.stderr, re.MULTILINE)
+    ctx.check(cost is not None, f"沒量到停工功能耗時（功能沒被呼叫？）：{done.stderr[-300:]!r}")
     rows = [json.loads(ln) for ln in done.stdout.splitlines() if ln.startswith("{")]
     text = "\n".join(str((r.get("hookSpecificOutput") or {}).get("additionalContext") or "")
                      for r in rows)
     ctx.check("[SDD-CTX-GUARD]" in text, f"簡報沒出現：{done.stdout[:300]!r}")
     if shown is not None:  # 畫面上給人看的 systemMessage
         shown.append("\n".join(str(r.get("systemMessage") or "") for r in rows))
-    return text, spent
+    return text, float(cost.group(1))
 
 
 def _block(text: str) -> str:
@@ -152,9 +162,7 @@ def rv_last_stop1(ctx: CaseContext) -> None:
     old = sandbox_mod.real_autosdd("handoff", _OLD_PKG)
     if old.is_file():
         shutil.copyfile(old, sb.home / "handoff" / _OLD_PKG)
-    _start(ctx, sb, muted=True)  # 暖機：第一次匯入要編譯，不算進對照
-    base_text, base = _start(ctx, sb, muted=True)
-    ctx.check(not _block(base_text), "對照組不該有停工塊")
+    _start(ctx, sb)  # 暖機：第一次匯入要編譯，不算本功能的開場成本
     shown: list[str] = []
     text, spent = _start(ctx, sb, shown=shown)
     ctx.evidence(f"systemMessage：{shown[0]}")
@@ -162,8 +170,8 @@ def rv_last_stop1(ctx: CaseContext) -> None:
               and "直接打「繼續」就會接著做。" in shown[0], f"畫面上沒有停工短版：{shown[0]!r}")
     block = _block(text)
     ctx.evidence(f"簡報停工塊：{block}")
-    ctx.evidence(f"hook 耗時 {spent:.2f}s（同場景拿掉停工塊 {base:.2f}s，差 {spent - base:.2f}s）")
-    ctx.check(spent - base <= 2.0, f"停工塊多花 {spent - base:.2f}s（上限 2s）")
+    ctx.evidence(f"停工功能自己花 {spent:.2f}s")
+    ctx.check(spent <= 2.0, f"停工塊多花 {spent:.2f}s（上限 2s）")
     needles = [_local(_WALL), "週額度用完", f"{_local(_RESET)} 已重置", "您關掉視窗",
                _local(datetime.fromtimestamp(_CLOSE).astimezone()), "2 天 21 小時", "沒做完",
                "half-done（1 筆未合入、1 個未提交檔）", "handoff --ack", "sessionctl.py last-stop"]
@@ -201,6 +209,9 @@ def rv_last_stop2(ctx: CaseContext) -> None:
     with _window(sb, ensure_fake_claude(sb), _SID):
         alive, _ = _start(ctx, sb)
     ctx.check(not _block(alive), f"舊視窗活著仍出現：{_block(alive)!r}")
+    closed, _ = _start(ctx, sb)  # 正對照：同一沙盒只差舊視窗關了；沒有它，功能整個壞掉也算過
+    ctx.check("週額度用完" in _block(closed), f"舊視窗關掉後應出現：{_block(closed)!r}")
+    ctx.evidence(f"舊視窗活著：無停工塊；關掉後：{_block(closed)[:160]}")
     hint, _ = _start(ctx, sb, source="resume", transcript=old)
     ctx.check("這是重開的舊視窗" in hint and "建議改開新視窗" in hint, f"缺成本提示：{hint[:400]}")
     old.unlink()

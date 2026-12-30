@@ -243,7 +243,19 @@ class ReplayFormulaTest(unittest.TestCase):
         late = _main("k", [_turn(0, cr=300_000), _turn(60 * 100, cc=300_000, cause="human")])
         self.assertEqual(sk.replay_p1([late], 45.0)["still_expired"], 1)
 
-    def test_s2_segmented_wait_replaces_the_rewrite_with_polls(self) -> None:
+    def test_p1_leaves_quota_wall_idles_out_like_m_k1(self) -> None:
+        """撞額度牆的閒置送不出保溫 ping；算進「可保溫」會把省下多少灌大，而且同一份母體的
+        M-K1 與 P1 重寫件數會對不起來。對照組＝同一段間隔、沒有牆，照算。"""
+        turns = [_turn(0, cr=300_000), _turn(100, cc=300_000, cause="human")]
+        walled = _main("w", turns)
+        walled["walls"] = [{"ts": turns[0]["ts_first"] + 60, "kind": "quota"}]
+        clear = _main("k", turns)
+        for mains, want in (([walled], 0), ([clear], 1), ([walled, clear], 1)):
+            got = sk.replay_p1(mains, 45.0)
+            self.assertEqual((got["keepable"], got["rewrites"], sk.m_k1(mains)["count"]),
+                             (want, want, want), [m["sid"] for m in mains])
+        self.assertEqual(sk.replay_p1([walled], 45.0)["saved"], 0)
+
         """S2：等待 9 分、每 4 分回來一次 ⇒ 2 段；成本＝2×(0.1c＋1500) 遠低於重寫 1.25c。"""
         turns = [_turn(0, cr=100_000, inp=0, tools=["PowerShell"]),
                  _turn(9, cc=100_000, cause="tool_result")]
