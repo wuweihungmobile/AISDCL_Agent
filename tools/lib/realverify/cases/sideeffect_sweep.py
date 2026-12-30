@@ -30,7 +30,6 @@ from .sideeffect_lib import (
     kill_if_same,
     kill_pid,
     kills_runners,
-    ledger_rows,
     new_box,
     pid_alive,
     plain_env,
@@ -63,20 +62,24 @@ def _realverify(*args: str, env: dict | None = None, timeout: int = 600):
 def rv_se02(ctx: CaseContext) -> None:
     """背景 `run --case RV-SE-SEED` 建受害者後被 `taskkill /F`：三支工作（帳上 RV 工作、產品 park 工作、未記帳的直登工作）、
     沙盒根、睡眠行程都還在；`sessionctl status` 印 `realverify 孤兒 n=1` 且**不撤**；再跑 `RV-SE-NOOP`：開頭列出 revoked 項，
-    之後三支工作／沙盒根／睡眠行程／projects slug 全撤、帳檔 closed；兩次 `sweep` 皆 clean。"""
-    info = wait_ready(ctx, spawn_runner(ctx, "RV-SE-SEED", {}))
+    之後三支工作／沙盒根／睡眠行程／projects slug 全撤、帳檔 closed；兩次 `sweep` 皆 clean。
+    全程私有家目錄與 TEMP（`_isolated_env`）：共用帳上，同機別的 run 開頭重放會先撤掉本案的孤兒，`n=1` 就量不到。"""
+    iso, iso_leases = _isolated_env(ctx)
+    env = {**plain_env(), **iso}
+    info = wait_ready(ctx, spawn_runner(ctx, "RV-SE-SEED", {}, env_extra=iso))
     kill_pid(int(info["pid"]))
     ctx.check(_wait_dead(int(info["pid"])), "SEED 主人行程殺不掉")
     tasks = [info["rv_task"], info["park_task"], info["unaccounted_task"]]
     for t in tasks:
         ctx.check(get_task(t) is not None, f"kill 後工作 {t} 應仍在（孤兒尚未被撤）")
     ctx.check(Path(info["root"]).is_dir() and pid_alive(int(info["sleeper_pid"])), "kill 後沙盒根與睡眠行程應仍在")
-    st = run([PY, str(REPO_TOOLS / "sessionctl.py"), "status"], cwd=REPO_TOOLS.parent, env=plain_env(), timeout=180)
-    last = [ln for ln in st.stdout.splitlines() if ln.strip()][-1]
-    ctx.check("realverify 孤兒 n=1" in last, f"status 末行應含 `realverify 孤兒 n=1`：{last!r}")
+    st = run([PY, str(REPO_TOOLS / "sessionctl.py"), "status"], cwd=REPO_TOOLS.parent, env=env, timeout=180)
+    # REQ-SE-36 只要求「增一行」；它後面另有帳號指紋行（R-4.1.7-6，aaf86422），故按行首找、恰一行
+    orphan = [ln for ln in st.stdout.splitlines() if ln.startswith("realverify 孤兒")]
+    ctx.check(orphan == ["realverify 孤兒 n=1"], f"status 應恰有一行 `realverify 孤兒 n=1`：{orphan} {st.stdout[-300:]!r}")
     for t in tasks:
         ctx.check(get_task(t) is not None, f"status 不得順手撤銷孤兒（MU-SE-14），但工作 {t} 不見了")
-    r = _realverify("run", "--case", "RV-SE-NOOP")
+    r = _realverify("run", "--case", "RV-SE-NOOP", env=env)
     lines = [ln for ln in r.stdout.splitlines() if ln.strip()]
     ctx.check(lines and lines[0].startswith("↩"), f"NOOP 輸出開頭應列出 revoked 項（↩ …）：{lines[:3]}")
     ctx.check(r.returncode == 0 and "REALVERIFY_VERDICT=pass" in r.stdout, f"RV-SE-NOOP 應 PASS：rc={r.returncode} {r.stdout[-300:]}")
@@ -86,10 +89,11 @@ def rv_se02(ctx: CaseContext) -> None:
     ctx.check(not Path(info["root"]).exists(), "NOOP 之後沙盒根應已不存在")
     ctx.check(_wait_dead(int(info["sleeper_pid"])), "NOOP 之後睡眠行程應已被撤（命令列含沙盒 sid ⇒ 驗得到身分才砍）")
     ctx.check(not Path(info["slug_dir"]).exists(), f"NOOP 之後 projects 沙盒 slug 應已不存在：{info['slug_dir']}")
-    rows = ledger_rows(info["run_id"])
+    rows = leases.read_rows(iso_leases / f"{info['run_id']}.jsonl")
     ctx.check(bool(rows) and rows[-1].get("kind") == "run" and rows[-1].get("state") == "closed", f"帳檔應 closed：{rows[-1:] }")
     for i in (1, 2):
-        ctx.check(sweep_clean(ctx) == "SWEEP_VERDICT=clean", f"第 {i} 次 sweep 應為 clean")
+        last = (_realverify("sweep", env=env).stdout.strip().splitlines() or [""])[-1]
+        ctx.check(last == "SWEEP_VERDICT=clean", f"第 {i} 次 sweep 應為 clean：{last!r}")
     ctx.evidence(f"kill→status n=1→NOOP 撤 {len(lines)} 行→三工作／根／睡眠行程／slug 全無→帳 closed→sweep×2 clean")
 
 
