@@ -806,6 +806,16 @@ class R217ParkGateTest(Base):
                                        stuck_close=True)
         self.assertEqual((gate["act"], api.terminated), ("fork", []))
 
+    def test_nma_a_window_that_cannot_be_measured_is_forked_not_resumed(self) -> None:
+        """登記列的 pid 還活著、卻取不到建立時刻＝判不出舊窗在不在。當成不在就會不帶 fork 續跑
+        同一個 sid，兩邊同寫一份對話；判不出一律 fork（換新 sid），而且不關任何東西。"""
+        self.marker()
+        api = FakeApi(_tree())
+        seams = self.seams(api, created_of=lambda pid: None, pid_alive=lambda pid: True)
+        for stuck in (False, True):
+            gate = oldwin_park.resume_gate(OLD, self.pkg, self.env, NOW, seams, stuck_close=stuck)
+            self.assertEqual((gate["act"], api.terminated), ("fork", []), stuck)
+
     def test_at_qw_47_the_22_42_incident_forks_instead_of_failing_on_image(self) -> None:
         """2026-11-20 22:42 重建：活 `cli` 窗、映像 `claude.exe.old.<ts>.<pid>`、F4＝RESUME ⇒ 不呼叫
         terminate、fork（不再因 image_not_allowed 失敗）。"""

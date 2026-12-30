@@ -165,6 +165,20 @@ class TestBriefAndGate(_Env):
         self.assertIn("nongreen=1", line)
         self.assertIn("讀不到", line)
 
+    def test_numbers_that_are_not_current_are_never_printed_as_ok(self):
+        """簡報那行是主控唯一一眼看到的結論：本機太久沒查（看板時戳再新也一樣），或最近一次讀不到，
+        上一份的 `ok` 不代表現在沒有紅——印成 ok 就沒有人會去查。"""
+        gh, _ = self.checked([])
+        self.assertTrue(L.brief_line(now=self.ts()).startswith("CI_BOARD=ok "))
+        late = self.ts(after_min=stopgate.CACHE_FRESH_MIN + 1)  # 看板本身還沒到過期時數
+        offline = L.brief_line(now=late)
+        self.assertNotIn("看板已過期", offline)
+        self.assertTrue(offline.startswith("CI_BOARD=unknown "), offline)
+        gh.fail = "git/ref"
+        L.check(gh, NOW)
+        unread = L.brief_line(now=self.ts())
+        self.assertTrue(unread.startswith("CI_BOARD=unknown "), unread)
+
     def test_mismatch_shows_in_brief_and_gate(self):
         self.checked([item(1)], runs=[fact(1), fact(2)])
         self.assertIn("對帳不符", L.brief_line(now=self.ts()))
@@ -487,6 +501,26 @@ class TestNothingGoesQuiet(_Env):
         self.assertIn("排不到機器", opened[opened.index("--title") + 1])
 
 
+    def test_a_group_still_queuing_within_a_day_is_not_filed(self):
+        """剛排不到機器多半自己會排到（守護會重跑）；一排隊就開單，主控積壓會被瞬時雜訊淹掉。"""
+        held = item(1, state=State.RERUN, owner="guard", issue=15, first_h=23)
+        held = replace(held, evidence=replace(held.evidence, category="cloud-capacity"))
+        oir = _Oir(FakeGitHub())
+        L._sync_backlog(board([held]), self.tmp, oir, NOW, [])
+        self.assertNotIn("open", [v[0] for v in oir.verbs])
+
+    def test_a_closed_red_is_not_named_as_about_to_leave_the_window(self):
+        """已修好／已歸檔的紅舊了是正常的；照樣點名，主控每次收工都被催一件做完的事，
+        真正快掉出視窗的那筆就淹在裡面。"""
+        def old(state):
+            row = item(7, state=state)
+            return replace(row, run=replace(row.run, created_at=NOW - timedelta(days=26)))
+
+        self.assertIn("逾 25 天", L._aging(board([old(State.FIXING)]), NOW))  # 對照：未結案要點名
+        for state in (State.FIXED, State.ARCHIVED):
+            self.assertEqual(L._aging(board([old(state)]), NOW), "", state)
+
+
 class TestDispatch(_Env):
     """守 `tools/lib/ciwait/local.py` 的派修。"""
 
@@ -631,6 +665,24 @@ class TestBoardProbe(unittest.TestCase):
             self.assertEqual(probe(), "🔴 x")
             self.assertEqual(probe(), "🔴 x", "沒叫醒（沒 settle）下一輪仍要判到")
             probe.settle()
+            self.assertIsNone(probe())
+
+    def test_a_red_growing_old_does_not_wake_the_master_again(self):
+        """「快掉出視窗」那行隨天數自己冒出來、筆數也會變；拿它當新事件，同一批紅會反覆叫醒
+        主控（每次叫醒都是一次冷重寫）。它照樣寫在推回文字裡，只是不當叫醒鍵。"""
+        def cache(**extra):
+            stopgate.write_json(L.CACHE_FILE, {
+                "at": L.time.time(), "rc": 0, **extra,
+                "red_gate": {"rc": 1, "work": ["run 11（wf，#1）沒有合理理由：尚未修好"]}})
+
+        with tempfile.TemporaryDirectory(prefix="ciboard_probe_aging_") as tmp, mock.patch.dict(
+                os.environ, {"AUTOSDD_TRACE_DIR": tmp}), mock.patch.object(L, "brief_line"):
+            probe = L.BoardProbe()
+            cache()
+            self.assertTrue(probe())
+            probe.settle()
+            cache(aging="逾 25 天仍未結案的紅 1 筆：11")
+            self.assertIn("逾 25 天", L.gate_reason(L.time.time(), remember=False))
             self.assertIsNone(probe())
 
     def test_the_latch_follows_the_red_runs_not_the_wording(self):

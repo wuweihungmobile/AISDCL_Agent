@@ -304,6 +304,40 @@ class TestStopHookWiring(unittest.TestCase):
         self.assertEqual(self._run(env={"AUTOSDD_HANDOFF_GUARD_OFF": "1"}).stdout, "")
         self.assertEqual(self._run(env={"AUTOSDD_UNATTENDED": "1"}).stdout, "")
 
+    def test_the_switch_and_unattended_still_show_the_ci_line(self) -> None:
+        # 關掉的是「推回」，不是「看得見」：無人窗口或關了本閘的人連紅燈都看不到，就沒有人會修
+        self._ci_cache(facts=["缺陷群沒進主控積壓：X"])
+        for switch in ("AUTOSDD_HANDOFF_GUARD_OFF", "AUTOSDD_UNATTENDED"):
+            with self.subTest(switch=switch):
+                self.assertIn("沒進主控積壓", self._said(self._run(env={switch: "1"})))
+
+    def test_the_quota_prep_band_says_the_red_in_one_line_without_pushing(self) -> None:
+        # 準備帶推回主控＝燒掉留給收尾的額度；紅燈照樣要看得見，但只佔一行、不擋收工
+        import contextlib  # noqa: PLC0415
+        import io  # noqa: PLC0415
+
+        self._ci_cache(red_gate={"rc": 1, "work": ["run 5（wf，#1）沒有合理理由：尚未修好"]})
+        hook = _load(_HOOK)
+        payload = {"hook_event_name": "Stop", "session_id": "sid-handoff",
+                   "last_assistant_message": "任務完成。", "transcript_path": str(self.transcript)}
+        env = {"CLAUDE_PROJECT_DIR": str(_hermetic_project_dir(self.tmp)),
+               **calm_quota_env(self.tmp), "AUTOSDD_TRACE_DIR": str(self.tmp / "tr")}
+        docs = {}
+        for mute in ("quota", ""):
+            out = io.StringIO()
+            with mock.patch.object(hook, "read_hook_payload", return_value=payload), \
+                    mock.patch.object(hook, "_quota_mute", return_value=mute), \
+                    mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+                os.environ.pop("AUTOSDD_UNATTENDED", None)
+                os.environ.pop("AUTOSDD_HANDOFF_GUARD_OFF", None)
+                self.assertEqual(hook.main(), 0)
+            docs[mute] = json.loads(out.getvalue() or "{}")
+        self.assertNotIn("decision", docs["quota"])
+        said = docs["quota"].get("systemMessage", "")
+        self.assertIn("CI 非綠看板", said)
+        self.assertNotIn("\n", said)
+        self.assertEqual(docs[""].get("decision"), "block", "對照：額度寬裕時同一份看板要推回")
+
     def test_a_missing_transcript_fails_open(self) -> None:
         done = self._run(transcript=str(self.tmp / "missing.jsonl"))
         self.assertEqual((done.returncode, done.stdout), (0, ""))
