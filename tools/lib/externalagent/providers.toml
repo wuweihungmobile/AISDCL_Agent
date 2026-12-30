@@ -67,19 +67,21 @@ cache_write = 1.0
 cache_read = 0.1
 output = 4.0
 
+# cap 依 2026-12-31 實測調高：主力型號一窗約 800 萬 units，S 件寫測試實際用到 12 萬；上限只用來擋空轉，
+# 不該讓正常的件做到一半被切掉（S 約一窗的 5%、M 13%、L 31%）。
 [sizes.S]                                        # est＝無歷史時的估計 units；cap＝本件硬上限
 est = 60000
-cap = 150000
+cap = 400000
 max_sec = 900
 
 [sizes.M]
-est = 150000
-cap = 350000
+est = 200000
+cap = 1000000
 max_sec = 1800
 
 [sizes.L]
-est = 350000
-cap = 700000
+est = 500000
+cap = 2500000
 max_sec = 3600
 
 [policy]

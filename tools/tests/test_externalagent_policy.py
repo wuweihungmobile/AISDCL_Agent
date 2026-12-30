@@ -102,12 +102,14 @@ class Case(unittest.TestCase):
         box = tempfile.TemporaryDirectory(prefix="ea_policy_", ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
         self.tmp = Path(box.name)
-        # 出廠的窗容量會隨實測校準；判準與佇列測試一律用固定值，不跟著動
+        # 出廠的窗容量與單件上限會隨實測校準；判準與佇列測試一律用固定值，不跟著動
         cfg = providers.load_config()
         real = cfg.providers["minimax"]
         models = {k: replace(m, window_units=464000) for k, m in real.models.items()}
-        self.cfg = replace(cfg, providers={**cfg.providers,
-                                           "minimax": replace(real, models=models)})
+        fixed = {"S": (60000, 150000), "M": (150000, 350000), "L": (350000, 700000)}
+        sizes = {k: replace(cfg.sizes[k], est=e, cap=c) for k, (e, c) in fixed.items()}
+        self.cfg = replace(cfg, sizes=sizes, providers={
+            **cfg.providers, "minimax": replace(real, models=models)})
         self.prov = self.cfg.providers["minimax"]
 
     def refused(self, reason: str, func, *args) -> None:
@@ -142,6 +144,15 @@ class ConfigTest(Case):
         for model in shipped.providers["minimax"].auto:
             window = shipped.providers["minimax"].models[model].window_units
             self.assertLess(shipped.sizes["S"].est * 100 / window, 3, model)
+
+    def test_shipped_caps_let_a_normal_item_finish(self):
+        """上限只用來擋空轉：太低會把正常的件切在一半（寫測試的小件實際用過 12 萬 units，
+        舊上限 15 萬只剩兩成餘裕）；太高則一件就能吃掉半個窗。"""
+        shipped = providers.load_config()
+        self.assertGreaterEqual(shipped.sizes["S"].cap, 2 * 120000)
+        for model in shipped.providers["minimax"].auto:
+            window = shipped.providers["minimax"].models[model].window_units
+            self.assertLess(shipped.sizes["L"].cap * 100 / window, 50, model)
 
     def test_extra_provider_from_toml_only(self):
         extra = ('\n[providers.other]\nhost = "api.other.test"\n'
