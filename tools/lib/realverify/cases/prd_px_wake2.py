@@ -219,7 +219,11 @@ def px18(ctx: CaseContext) -> None:
     OI-20261229-003：預設（不帶放行開關）同一前提的 `--resume-tick` 拒絕收場；FRESH 只在開關打開時驗。"""
 
     def _unresumable(tp: Path) -> None:
-        tp.rename(tp.with_suffix(".jsonl.renamed"))
+        """到點前把沙盒逐字稿改名：不可續。"""
+        try:
+            tp.rename(tp.with_suffix(".jsonl.renamed"))
+        except OSError as exc:  # Windows 上檔案被別的行程開著會 PermissionError：大聲失敗，不當成產品缺陷
+            ctx.check(False, f"沙盒逐字稿改名失敗（無法製造『不可續』前提）：{exc}")
 
     ctx.evidence("RV-PX18 " + refused_by_default(ctx, "--resume-tick", before=_unresumable))
     sb, _exe = _real_claude_sandbox(ctx)
@@ -232,10 +236,7 @@ def px18(ctx: CaseContext) -> None:
         target = (datetime.now().astimezone() - timedelta(minutes=100)).replace(minute=0, second=0, microsecond=0)
         append_limit_event(tp, target - timedelta(minutes=30), limit_text(target))
         plan = arm(ctx, sb, tp)
-        try:
-            tp.rename(tp.with_suffix(".jsonl.renamed"))  # 到點前改名：不可續
-        except OSError as exc:  # Windows 上檔案被別的行程開著會 PermissionError：大聲失敗，不當成產品缺陷
-            ctx.check(False, f"沙盒逐字稿改名失敗（無法製造『不可續』前提）：{exc}")
+        _unresumable(tp)
         fresh_quota(sb)
         r = planner(sb, "--resume-tick", "--plan", str(plan), "--task-name", task_name(sb), timeout=900, **base)
         evs = events(sb)
