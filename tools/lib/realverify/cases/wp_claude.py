@@ -10,6 +10,7 @@ import re
 import time
 from pathlib import Path
 
+from ..interactive import trusted_sandbox
 from ..sandbox import REPO
 from . import CaseContext, case
 from .prd_px_lib import ev
@@ -69,8 +70,10 @@ def rv_l3(ctx: CaseContext) -> None:
     ctx.check(bool(pre) and any("Agent" in t or "硬線" in t or "封存" in t or "交接" in t for t in pre), f"PreToolUse 沒有擋 Agent（無 `PreToolUse:<tool> hook error` 的 tool_result）：{pre[:2]}；工具={[n for _, n, _ in tool_uses(tr)]}")  # noqa: E501
     ev(ctx, "pretooluse_block_delivered", f"tool_result 含 `PreToolUse:Agent hook error` 守衛字樣 {pre[0][:80]!r}")
     # ③ UserPromptSubmit 轉送（冷窗＋大上下文）；視窗卡信任框不等，收掉即可
-    sb2 = ctx.sandbox()
+    sb2 = trusted_sandbox(ctx)
     pkg = seal_session(ctx, sb2)
+    # 副作用隔離（預設拒絕）：轉送要另開視窗接手（預設 claude 在沙盒外）⇒ 受信任沙盒＋身分檔 window=true
+    ctx.grant_side_effects(sb2, window=True)
     try:
         tp = ctx.transcript(sb2).path
         set_ctx(tp, 600_000)
