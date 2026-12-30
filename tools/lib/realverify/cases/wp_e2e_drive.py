@@ -267,10 +267,11 @@ def _switch_on_tasks(sb, prefix: str) -> None:
     rc, out = ps("$ErrorActionPreference='Stop'; "
                  f"Get-ScheduledTask -TaskName '{prefix}*' -ErrorAction SilentlyContinue | ForEach-Object {{ $a = $_.Actions[0]; "
                  "if ($a.Arguments -notlike '*headless_on.py*') { "
-                 f"$n = New-ScheduledTaskAction -Execute $a.Execute -Argument ('\"{lit}\" ' + $a.Arguments) -WorkingDirectory $a.WorkingDirectory; "
+                 f"$n = New-ScheduledTaskAction -Execute $a.Execute -Argument ('\"{lit}\" ' + $a.Arguments) -WorkingDirectory $a.WorkingDirectory; "  # no-window-ok: 沿用排程器已登記的同一支載具（$a.Execute），只在參數前插沙盒墊片；只碰沙盒前綴的工作
                  "Set-ScheduledTask -TaskName $_.TaskName -Action $n | Out-Null } }")
     if rc != 0:
         raise AssertionError(f"包裝排程 Action 失敗 rc={rc}：{out[-300:]}")
+
 
 def _expect_handed_to_main(ctx: CaseContext, sb, item: str) -> None:
     """OI-20261229-003 預設半：真排程觸發的 `run-driver` 不帶放行開關 ⇒ 花 token 的項目 `convert`（no_main_agent）、無 start／attempt。"""

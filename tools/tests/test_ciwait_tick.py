@@ -614,7 +614,7 @@ def dispatching(script: str) -> bool:
 
 
 class TestQuietWorkflows(unittest.TestCase):
-    """守護退回「每支 CI 完成就跑、睡覺等回看」會把 Actions 清單再淹沒（2026-12-30：97% 是守護）。"""
+    """守護退回「每支 CI 完成就跑、睡覺等回看」會再淹沒 Actions 清單（12-30：97% 是守護）。"""
 
     #: 准用的觸發事件；其他（check_run、repository_dispatch、issues、workflow_run…）都會讓一支
     #: workflow 被 CI 自己或別人的事件不斷叫起。真要例外就在 `EXTRA_TRIGGERS` 逐一列名並寫理由。
@@ -679,7 +679,8 @@ class TestQuietWorkflows(unittest.TestCase):
     def test_no_step_dispatches_a_workflow(self):
         for script in ('curl -X POST "$API/actions/workflows/x.yml/dispatches"',
                        "GH=gh; $GH workflow run x.yml", 'gh api -X POST "r/dispatches"',
-                       '["gh", "workflow", "run"]', "github.rest.actions.createWorkflowDispatch({})"):
+                       '["gh", "workflow", "run"]',
+                       "github.rest.actions.createWorkflowDispatch({})"):
             self.assertTrue(dispatching(script), script)
         self.assertFalse(dispatching("# gh workflow run x\necho workflow_run"))
         found = [(name, step_name) for name, step_name, script, step in self.steps()
@@ -695,7 +696,8 @@ class TestQuietWorkflows(unittest.TestCase):
     def test_no_step_waits_more_than_five_minutes(self):
         self.assertEqual(long_waits("sleep 600\nx; sleep 10m\nsleep $WAIT\n"),
                          ["sleep 600", "sleep 10m", "sleep $WAIT"])
-        self.assertEqual(long_waits("sleep 300\ntime.sleep(300)\nStart-Sleep -Milliseconds 250"), [])
+        short = "sleep 300\ntime.sleep(300)\nStart-Sleep -Milliseconds 250"
+        self.assertEqual(long_waits(short), [])
         for name, step_name, script, _step in self.steps():
             self.assertEqual(long_waits(script), [], f"{name}：{step_name}")
 

@@ -126,7 +126,7 @@ class ExitCodeTest(unittest.TestCase):
         self.assertIn("gh run view 1 --log-failed", w.lines[-2])
 
     def test_the_board_guard_and_the_retired_workflow_are_not_waited_for(self):
-        """看板自己的 workflow 不算進等待：算進去就可能等到逾時，真紅也沒人處理（2026-12-25 實況）。"""
+        """看板自己的 workflow 不算進等待：算進去會等到逾時，真紅沒人處理（2026-12-25 實況）。"""
         relay = r("ci-red-relay", "in_progress", None, rid=9)
         w = _World([[r("a"), r("ci-red-guard", conclusion="failure", rid=8), relay]])
         self.assertEqual(w.wait(grace_min=1), core.EXIT_PASS)
@@ -775,7 +775,7 @@ class SinceCommitDescendantTest(unittest.TestCase):
         self.assertIn("reason=fetch_failed", last)
 
     def test_board_watchers_named_by_an_old_item_do_not_block_closing(self):
-        """帳本只增、CI 項不准改條件：OI-20261225-004 點名了看板自己的 workflow，照等就可能永遠結不了案。
+        """帳本只增、CI 項不准改條件：OI-20261225-004 點名看板自己的 workflow，照等就永遠結不了案。
         真的 CI 還沒完成或紅照舊判；只點名它們時照舊可等。"""
         runs = {"A": [sr("A", S_)], "ci-red-relay": [sr("ci-red-relay", S_, None, 9)],
                 "ci-red-guard": [sr("ci-red-guard", S_, "failure", 8)]}
