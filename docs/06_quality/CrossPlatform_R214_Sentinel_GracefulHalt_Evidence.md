@@ -402,3 +402,52 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_selfimproving_schedule_gate.py 1225→1226
 
 逐檔差合計 +40；淨額 231759→231799，全額歸主軌，名冊 R214 列 103247→103287。
+
+## 重釘第二百零一列逐檔清單（OI-20261229-003、OI-20261230-001、OI-20261209-006 沒有主 Agent 在不起 claude、CI 守護安靜設計、停工接續與看板修正的回歸鎖）
+- _selfimproving_p2_fixtures.py 879→881
+- test_adr_xplat001_c1c2_lock.py 11177→11189
+- test_autopilot_cipreflight.py 229→228
+- test_autopilot_push.py 798→816
+- test_check_pending_handoff.py 499→568
+- test_ci_wait.py 858→884
+- test_ciwait_decide.py 319→338
+- test_ciwait_exits.py 2165→2178
+- test_ciwait_gate.py 754→755
+- test_ciwait_local.py 578→792
+- test_ciwait_quota.py 361→351
+- test_ciwait_recheck.py 972→1024
+- test_ciwait_repair.py 901→905
+- test_ciwait_takeover.py 528→530
+- test_ciwait_tick.py 1104→1443
+- test_context_budget_guard.py 16320→16369
+- test_headless_autostart_gate.py 新增 470
+- test_mac_endurance_r83.py 2398→2403
+- test_model_roles.py 821→827
+- test_openitems_drive.py 1510→1568
+- test_openitems_run_died.py 458→462
+- test_quota_unattended_detail_p4.py 342→357
+- test_realverify_lib.py 1299→1383
+- test_realverify_se_criteria.py 451→455
+- test_run_root_unittests.py 5681→5701
+- test_se_s3_sites.py 497→498
+- test_sentinel_tick_e2e_r145.py 696→710
+- test_sessionctl_costmodel.py 219→238
+- test_sessionctl_keepwarm_q2.py 1018→1027
+- test_sessionctl_last_stop.py 新增 441
+- test_sessionctl_lost_window.py 357→997
+- test_sessionctl_oldwin.py 1508→1547
+- test_sessionctl_othersession.py 368→377
+- test_sessionctl_park.py 1039→1153
+- test_sessionctl_park_q3.py 743→752
+- test_sessionctl_park_route.py 327→336
+- test_sessionctl_parkprobe.py 759→768
+- test_sessionctl_roster.py 1019→1021
+- test_sessionctl_se_isolation.py 698→707
+- test_sessionctl_seal.py 396→421
+- test_sessionctl_switch.py 596→597
+- test_temp_roots.py 380→413
+- test_tools_lib_package_import_boundary.py 245→246
+- test_waste_census_ctl.py 492→498
+- test_waste_census_keep.py 405→420
+- test_windowsapps_guard_cross_consistency.py 2166→2173
+逐檔差合計 +2887；淨額 231799→234686，全額歸主軌，名冊 R214 列 103287→106174。

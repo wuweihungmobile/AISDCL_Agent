@@ -621,7 +621,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_ps_engine.py": 83,
     "_quota_fence.py": 34,
     "_selfimproving_fixtures.py": 1727,
-    "_selfimproving_p2_fixtures.py": 879,
+    "_selfimproving_p2_fixtures.py": 881,
     "_selfimproving_p3_fixtures.py": 518,
     "_selfimproving_p4_fixtures.py": 336,
     "_selfimproving_p5_fixtures.py": 173,
@@ -629,18 +629,18 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "_selfimproving_p7_fixtures.py": 494,
     "_temp_scope.py": 25,
     "test_act_local_runner_image.py": 307,
-    "test_adr_xplat001_c1c2_lock.py": 11177,
+    "test_adr_xplat001_c1c2_lock.py": 11189,
     "test_apply_lock.py": 465,
     "test_archive_apply_locked.py": 102,
     "test_archive_defect_log.py": 4068,
     "test_autopilot_childenv.py": 182,
     "test_autopilot_cimap.py": 306,
-    "test_autopilot_cipreflight.py": 229,
+    "test_autopilot_cipreflight.py": 228,
     "test_autopilot_hooks.py": 262,
     "test_autopilot_merge.py": 2857,
     "test_autopilot_merge_failure_evidence.py": 162,
     "test_autopilot_nightly_backfill.py": 298,
-    "test_autopilot_push.py": 798,
+    "test_autopilot_push.py": 816,
     "test_autopilot_repin.py": 287,
     "test_bash32_compat.py": 973,
     "test_bash_probe_spec_contract.py": 863,
@@ -652,34 +652,34 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_check_defect_log_crossref.py": 3955,
     "test_check_gha_action_versions.py": 295,
     "test_check_hooks_liveness.py": 3857,
-    "test_check_pending_handoff.py": 499,
+    "test_check_pending_handoff.py": 568,
     "test_check_pytest_baseline_sites.py": 315,
     "test_check_script_parity.py": 2007,
     "test_check_wrapper_thinness.py": 1153,
     "test_ci_gate_xdist_allowlist.py": 631,
     "test_ci_hidden_red_lock.py": 110,
     "test_ci_paths_cover_root_consumers.py": 222,
-    "test_ci_wait.py": 858,
+    "test_ci_wait.py": 884,
     "test_ciwait_actuate.py": 705,
     "test_ciwait_board.py": 445,
     "test_ciwait_capacity.py": 707,
-    "test_ciwait_decide.py": 319,
+    "test_ciwait_decide.py": 338,
     "test_ciwait_evidence.py": 616,
-    "test_ciwait_exits.py": 2165,
+    "test_ciwait_exits.py": 2178,
     "test_ciwait_failures.py": 225,
-    "test_ciwait_gate.py": 754,
-    "test_ciwait_local.py": 578,
+    "test_ciwait_gate.py": 755,
+    "test_ciwait_local.py": 792,
     "test_ciwait_population.py": 239,
     "test_ciwait_proof.py": 528,
-    "test_ciwait_quota.py": 361,
-    "test_ciwait_recheck.py": 972,
-    "test_ciwait_repair.py": 901,
-    "test_ciwait_takeover.py": 528,
-    "test_ciwait_tick.py": 1104,
+    "test_ciwait_quota.py": 351,
+    "test_ciwait_recheck.py": 1024,
+    "test_ciwait_repair.py": 905,
+    "test_ciwait_takeover.py": 530,
+    "test_ciwait_tick.py": 1443,
     "test_claim_provenance_r86.py": 2006,
     "test_clean_venv_carrier.py": 281,
     "test_component_sanitizer_shared_layer_lock.py": 274,
-    "test_context_budget_guard.py": 16320,
+    "test_context_budget_guard.py": 16369,
     "test_context_window_parity.py": 325,
     "test_cpu_budget.py": 428,
     "test_ctxthreshold_agentdoc.py": 83,
@@ -699,16 +699,17 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_gha_action_versions.py": 733,
     "test_git_hooks_install_common.py": 483,
     "test_guard_line_taxonomy_r99.py": 148,
+    "test_headless_autostart_gate.py": 470,
     "test_hook_carrier_symlink.py": 153,
     "test_install_statusline.py": 446,
     "test_install_windows_nightly.py": 1397,
     "test_lease_owned_jobs.py": 113,
     "test_link_safe_remove.py": 238,
-    "test_mac_endurance_r83.py": 2398,
+    "test_mac_endurance_r83.py": 2403,
     "test_mac_readiness_r82.py": 626,
     "test_macos_smoke_skip_honesty.py": 221,
     "test_maturity_criteria_r79.py": 412,
-    "test_model_roles.py": 821,
+    "test_model_roles.py": 827,
     "test_negative_existence_claims_r82.py": 362,
     "test_nightly_interpreter_determinism.py": 749,
     "test_no_invalid_escape_sequences.py": 308,
@@ -716,12 +717,12 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_onboarding_parity_interlock.py": 233,
     "test_openitems_backlog.py": 134,
     "test_openitems_deferral_policy.py": 205,
-    "test_openitems_drive.py": 1510,
+    "test_openitems_drive.py": 1568,
     "test_openitems_gate.py": 730,
     "test_openitems_helm.py": 433,
     "test_openitems_ledger.py": 622,
     "test_openitems_marker_lock.py": 173,
-    "test_openitems_run_died.py": 458,
+    "test_openitems_run_died.py": 462,
     "test_openitems_scan.py": 119,
     "test_pace_quotawall_line_w11b2.py": 134,
     "test_platform_neutral_paths.py": 5920,
@@ -741,14 +742,14 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_quota_reserve.py": 293,
     "test_quota_rush.py": 488,
     "test_quota_short_window_w11b.py": 69,
-    "test_quota_unattended_detail_p4.py": 342,
+    "test_quota_unattended_detail_p4.py": 357,
     "test_realverify_coverage_freshness.py": 253,
     "test_realverify_kw8_w6_fixes.py": 232,
     "test_realverify_leases.py": 223,
-    "test_realverify_lib.py": 1299,
+    "test_realverify_lib.py": 1383,
     "test_realverify_prd_coverage.py": 715,
     "test_realverify_sched_acl_owner.py": 152,
-    "test_realverify_se_criteria.py": 451,
+    "test_realverify_se_criteria.py": 455,
     "test_realverify_se_leases.py": 1337,
     "test_realverify_se_locks.py": 874,
     "test_realverify_se_snapshot.py": 653,
@@ -760,14 +761,14 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_root_guard_known_model_r145.py": 240,
     "test_root_infra_parity.py": 460,
     "test_root_module_layout.py": 355,
-    "test_run_root_unittests.py": 5681,
+    "test_run_root_unittests.py": 5701,
     "test_sandbox_scope.py": 599,
     "test_sanitize_component_frozen_sdd_versions_lock.py": 309,
     "test_sched_isolation.py": 543,
     "test_schedule_capability_parity.py": 598,
     "test_script_scan_surface_ssot.py": 376,
     "test_sdd_hook_router_r158.py": 189,
-    "test_se_s3_sites.py": 497,
+    "test_se_s3_sites.py": 498,
     "test_selfimproving_backtest.py": 880,
     "test_selfimproving_capability.py": 799,
     "test_selfimproving_capacity_retire.py": 621,
@@ -801,7 +802,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_selfimproving_schedule_model.py": 627,
     "test_selfimproving_schedule_patrol.py": 805,
     "test_selfimproving_verify.py": 1148,
-    "test_sentinel_tick_e2e_r145.py": 696,
+    "test_sentinel_tick_e2e_r145.py": 710,
     "test_session_brief.py": 1570,
     "test_session_end_marker.py": 68,
     "test_sessionctl_ackevents.py": 241,
@@ -811,7 +812,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_sessionctl_cachegate.py": 298,
     "test_sessionctl_control.py": 446,
     "test_sessionctl_converge.py": 547,
-    "test_sessionctl_costmodel.py": 219,
+    "test_sessionctl_costmodel.py": 238,
     "test_sessionctl_crashguard.py": 345,
     "test_sessionctl_forward.py": 415,
     "test_sessionctl_handoff.py": 1354,
@@ -821,29 +822,30 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_sessionctl_hooks.py": 675,
     "test_sessionctl_idlework_shells.py": 224,
     "test_sessionctl_keepwarm.py": 769,
-    "test_sessionctl_keepwarm_q2.py": 1018,
+    "test_sessionctl_keepwarm_q2.py": 1027,
+    "test_sessionctl_last_stop.py": 441,
     "test_sessionctl_longwait.py": 409,
-    "test_sessionctl_lost_window.py": 357,
+    "test_sessionctl_lost_window.py": 997,
     "test_sessionctl_modelmix.py": 94,
-    "test_sessionctl_oldwin.py": 1508,
-    "test_sessionctl_othersession.py": 368,
-    "test_sessionctl_park.py": 1039,
-    "test_sessionctl_park_q3.py": 743,
-    "test_sessionctl_park_route.py": 327,
-    "test_sessionctl_parkprobe.py": 759,
+    "test_sessionctl_oldwin.py": 1547,
+    "test_sessionctl_othersession.py": 377,
+    "test_sessionctl_park.py": 1153,
+    "test_sessionctl_park_q3.py": 752,
+    "test_sessionctl_park_route.py": 336,
+    "test_sessionctl_parkprobe.py": 768,
     "test_sessionctl_premium.py": 190,
     "test_sessionctl_quota_fence.py": 86,
     "test_sessionctl_quotawall.py": 1175,
     "test_sessionctl_quotawall_q4.py": 511,
     "test_sessionctl_qv.py": 1890,
-    "test_sessionctl_roster.py": 1019,
-    "test_sessionctl_se_isolation.py": 698,
-    "test_sessionctl_seal.py": 396,
+    "test_sessionctl_roster.py": 1021,
+    "test_sessionctl_se_isolation.py": 707,
+    "test_sessionctl_seal.py": 421,
     "test_sessionctl_sealhandover.py": 437,
     "test_sessionctl_sentgc.py": 376,
     "test_sessionctl_sentinel_relay.py": 325,
     "test_sessionctl_supervise.py": 428,
-    "test_sessionctl_switch.py": 596,
+    "test_sessionctl_switch.py": 597,
     "test_sessionctl_switchexec.py": 413,
     "test_sessionctl_switchplan.py": 910,
     "test_sessionctl_visibility.py": 543,
@@ -859,13 +861,13 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_suite_lock_oi017.py": 308,
     "test_suite_shard.py": 938,
     "test_system_file_guard.py": 559,
-    "test_temp_roots.py": 380,
+    "test_temp_roots.py": 413,
     "test_tlc_runner_timeout.py": 315,
-    "test_tools_lib_package_import_boundary.py": 245,
+    "test_tools_lib_package_import_boundary.py": 246,
     "test_wake_chain_halt_r278.py": 1275,
-    "test_waste_census_ctl.py": 492,
+    "test_waste_census_ctl.py": 498,
     "test_waste_census_cuts_empty.py": 63,
-    "test_waste_census_keep.py": 405,
+    "test_waste_census_keep.py": 420,
     "test_waste_census_metrics.py": 717,
     "test_waste_census_snapshot_v2.py": 381,
     "test_waste_census_supervision.py": 336,
@@ -874,7 +876,7 @@ _FROZEN_GUARD_LINES: dict[str, int] = {
     "test_windows_nightly_anchor_parity.py": 119,
     "test_windows_smoke_heartbeat_doc_sync.py": 197,
     "test_windowsapps_guard_bash_parity.py": 1056,
-    "test_windowsapps_guard_cross_consistency.py": 2166,
+    "test_windowsapps_guard_cross_consistency.py": 2173,
     "test_workflow_permission_concurrency_lock.py": 1893,
     "test_workflow_schedule_sync.py": 305,
     "test_workflow_timeout_coverage.py": 158,
@@ -4247,6 +4249,12 @@ _GUARD_LINES_REPIN_LOG: tuple[tuple[str, int, int, int, str], ...] = (
      "第二百列（OI-20261226-021）："
      "全 repo 搜尋改用固定字串的回歸鎖，加本檔自身漂移，"
      "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
+    ("R214", 231799, 234686, +2887,  # round-label-ok quietguardrepin201
+     "[非淨減法輪][回歸鎖軌已滿，全額歸主軌，由 _REPIN_APPROVED_ROUND_OVERAGE 的R214 名冊列承接] "
+     "第二百零一列（OI-20261229-003、OI-20261230-001、OI-20261209-006）："
+     "沒有主 Agent 在不起 claude、CI 守護安靜設計、"
+     "停工接續與看板修正的回歸鎖，加本檔自身漂移，"
+     "逐檔清單見 CrossPlatform_R214_Sentinel_GracefulHalt_Evidence.md。"),
 )
 
 
@@ -4348,7 +4356,7 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "數字本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R213 標記行。"
     )),
-    "R214": (103287, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
+    "R214": (106174, (  # round-label-ok：主控依凍結常態規則裁定的一次性例外，非帳本追蹤輪號
         "主控依掌舵者授權（凍結常態規則 2026-10-20，sid d6dfce97-92bd-4d34-b7d3-73cf5feaa23d "
         "line 13；P2 TCS 已凍結，digest c2617409…，QA 三審 PASS）裁定本輪走一次性例外："
         "本筆熄滅的是款(10)[超出每輪上限]——主軌淨額全數為哨兵雙駕駛（DEF-200-564／565）"
@@ -4602,6 +4610,9 @@ _REPIN_APPROVED_ROUND_OVERAGE: dict[str, tuple[int, str]] = {
         "第二百列（sigreprepin200）+40＝103287。"
         "夜間完整測試在 Intel Mac 上真的紅過（run 51948430918）為證；"
         "主控依凍結常態規則准許重釘。"
+        "第二百零一列（quietguardrepin201）+2887＝106174。"
+        "掌舵者 2026-12-29 關窗後排程自己起 claude 燒掉額度、"
+        "2026-12-30 指令改掉洗版的守護為證；主控依凍結常態規則准許重釘。"
         "net_cap_for_round() 與 _REPIN_MAX_CONSECUTIVE_RISING_ROUNDS 的判準邏輯與門檻數字"
         "本輪一個字未動，本表只涵蓋本輪這一個精確主軌淨額，往後任何一輪照原判準阻擋。"
         "紀錄見 docs/06_quality/CrossPlatform_R145_Scan_Findings.md 尾端 R214 標記行。"
@@ -5675,10 +5686,10 @@ _GUARD_LINE_DRIFT_TOLERANCE = 0
 #: `_REPIN_LOG_MAX_UNFROZEN_TAIL` 尾端寬限窗口的設計全文搬至
 #: CrossPlatform_R97_Scan_Findings.md〈凍結前綴指紋設計 WHY〉節。兩個值皆由
 #: `--print-guard-lines` 印出。
-_REPIN_LOG_FROZEN_PREFIX_LEN = 547
+_REPIN_LOG_FROZEN_PREFIX_LEN = 548
 _REPIN_LOG_MAX_UNFROZEN_TAIL = 1
 _REPIN_LOG_HISTORY_SHA256 = (
-    "505738b4dfbdabdca6a81fb790822be316280ad2664f7daf05873aaa087fe551")
+    "07658b9efcf6840270ddedda3757db1913adf61771ad31a9a5a254f82e9ce2cf")
 
 
 def repin_log_history_digest(
@@ -6069,6 +6080,7 @@ _FROZEN_PREFIX_REWRITE_LEDGER: tuple[tuple[str, str, str, str], ...] = (
     ("R214", "f5f9e41fef1d", "19ede5530679", "DEF-200-586"),  # round-label-ok batchsevenledger198
     ("R214", "19ede5530679", "1d2feb6106df", "DEF-200-586"),  # round-label-ok batcheightledger199
     ("R214", "1d2feb6106df", "505738b4dfbd", "DEF-200-586"),  # round-label-ok sigrepledger200
+    ("R214", "505738b4dfbd", "07658b9efcf6", "DEF-200-586"),  # round-label-ok quietguardledger201
 )
 
 #: 本機制上線當下的指紋快照（**永不隨 `_REPIN_LOG_HISTORY_SHA256` 之後的異動而動**）。
