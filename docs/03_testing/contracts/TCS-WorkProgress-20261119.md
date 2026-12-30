@@ -747,3 +747,11 @@
 > - E2E-WP-05：沙盒額度快取放冷值，本機當下的真實用量不得讓觸發被延後。
 > - E2E-WP-59（V-K2）：沙盒額度快取放「當下真實的五小時讀數＋低的週用量」；四個門檻鍵對週窗一體適用，週用量高時會落停止帶而量不到準備帶。
 > - A33（RV-PX33）：90～95 s 不變；下限另以整段牆鐘（含 planner 啟動前置）≥90 s 佐證，shim 端只容 1 s 的 cmd 啟動時間。
+
+## 15. 追加 r8（母體漏收 PRD R- 編號與案例，2026-12-31；OI-20261217-005；只追加，不改既有條文）
+
+立案：母體只收 SA 矩陣與 REQ-WP／QW／SE，PRD v2.1 的 153 個 `R-` 編號有 152 個不在母體、163 個已登記案例沒有任何條目要求，對照表的「未覆蓋 0」因此不代表 PRD 全功能都有 E2E。本節擴充 REQ-WP-80（母體組成）與 REQ-WP-83（CI 鎖）。
+
+- **REQ-WP-80 增列（母體組成）**：PRD v2.1 出現的每個 `R-x.y-n` 各一列，`id`＝該編號；`e2e` 只填「真的在驗這一條」的案例，沒有就留空（該列為「未覆蓋」，鎖照紅，不另立白名單）。已登記而上列與矩陣／REQ 列都沒要求的案例，另立一列，`id`＝它在規格裡的 `E2E-…` 編號（沒有者用規格內的識別字），`e2e` 不得為空。
+- **REQ-WP-83 增列（兩道結構鎖）**：①`coverage_lock.source_problems`：PRD 出現的每個 `R-` 編號都是某條母體列的 `id`；解析不到任何一個也判紅。②`coverage_lock.case_demand_problems`：`cases.json` 每個案例（`role` 為 `fixture`／`selftest` 者除外）至少被一條母體列的 `e2e` 要求；`cases.json` 解析不到案例也判紅。
+- **驗收**：`test_realverify_prd_coverage.py` 的 `test_every_prd_r_id_needs_a_population_row`、`test_every_case_needs_an_entry_that_demands_it`（各拿掉一列即紅並指名）。

@@ -7,9 +7,41 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 332（normal 328、例外 4）｜**未覆蓋 0**｜**未 PASS 261**｜PASS 67
+條目 555（normal 551、例外 4）｜**未覆蓋 50**｜**未 PASS 405**｜PASS 96
 
-> 證據時效：過期 180 條（計未 PASS）。狀態「證據過期」＝PASS 帳列早於受測程式／案例的最後實質提交，重跑該案例即解。
+> 證據時效：過期 270 條（計未 PASS）。狀態「證據過期」＝PASS 帳列早於受測程式／案例的最後實質提交，重跑該案例即解。
+> 證據時效：RV-ACL1（PASS 2026-12-30T12:35:06Z）⇐ tools/lib/realverify/cases/sched_acl_owner.py 於 2026-12-30T23:00:26+08:00 改動
+> 證據時效：RV-AP-CI02（PASS 2026-12-30T11:03:20Z）⇐ tools/lib/autopilot/cifail.py 於 2026-12-30T23:00:27+08:00 改動
+> 證據時效：RV-AP-CI02B（PASS 2026-12-30T08:35:42Z）⇐ tools/lib/autopilot/cifail.py 於 2026-12-30T23:00:27+08:00 改動
+> 證據時效：RV-AP-CI04（PASS 2026-12-30T08:40:12Z）⇐ tools/lib/suite_shard.py 於 2026-12-31T05:19:22+08:00 改動
+> 證據時效：RV-AP-CI05（PASS 2026-12-29T20:22:29Z）⇐ tools/lib/autopilot/cifail.py 於 2026-12-30T23:00:27+08:00 改動
+> 證據時效：RV-AP-CI06（PASS 2026-12-30T11:02:57Z）⇐ tools/lib/suite_shard.py 於 2026-12-31T05:19:22+08:00 改動
+> 證據時效：RV-AP-CI07（PASS 2026-12-30T10:36:50Z）⇐ tools/lib/autopilot/cifail.py 於 2026-12-30T23:00:27+08:00 改動
+> 證據時效：RV-AP-CI23（PASS 2026-12-30T08:36:18Z）⇐ tools/lib/autopilot/cipreflight.py 於 2026-12-30T23:00:27+08:00 改動
+> 證據時效：RV-AP-CI35（PASS 2026-12-29T21:37:42Z）⇐ tools/ci_wait.py 於 2026-12-30T14:41:44+08:00 改動
+> 證據時效：RV-AP-MG01（PASS 2026-12-30T12:15:09Z）⇐ tools/lib/autopilot/repin.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS03（PASS 2026-12-30T08:58:05Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS04（PASS 2026-12-30T08:58:18Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS05（PASS 2026-12-30T09:01:24Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS06（PASS 2026-12-30T10:34:39Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS07（PASS 2026-12-30T09:02:29Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS08（PASS 2026-12-30T09:03:39Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS11（PASS 2026-12-30T09:04:16Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS12（PASS 2026-12-30T09:00:23Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS13（PASS 2026-12-30T08:48:36Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS14（PASS 2026-12-30T08:47:12Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS16（PASS 2026-12-30T09:00:02Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS18（PASS 2026-12-30T10:31:30Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS22（PASS 2026-12-30T08:44:06Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS23（PASS 2026-12-30T08:43:24Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS24（PASS 2026-12-30T08:42:09Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS25（PASS 2026-12-30T08:43:31Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS26（PASS 2026-12-30T08:46:30Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS27（PASS 2026-12-30T08:42:24Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS28（PASS 2026-12-30T08:42:28Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS29（PASS 2026-12-30T08:48:02Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS30（PASS 2026-12-30T08:56:01Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-AS31（PASS 2026-12-30T08:46:32Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-C1（PASS 2026-12-30T10:04:39Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-C2（PASS 2026-12-30T10:24:21Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-C3（PASS 2026-12-30T09:05:19Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
@@ -18,7 +50,24 @@
 > 證據時效：RV-CM2（PASS 2026-12-30T08:53:50Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-CM3（PASS 2026-12-30T08:45:07Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-CM4（PASS 2026-12-30T08:55:16Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CT01（PASS 2026-12-30T08:57:04Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CT02（PASS 2026-12-30T08:45:01Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CT03（PASS 2026-12-30T08:45:08Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CT04（PASS 2026-12-30T08:36:28Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CT06（PASS 2026-12-30T08:53:50Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CT08（PASS 2026-12-30T08:41:12Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CT10（PASS 2026-12-30T08:38:23Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-CT11（PASS 2026-12-30T08:36:28Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CT12（PASS 2026-12-30T08:43:30Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CTL25（PASS 2026-12-30T09:04:35Z）⇐ tools/lib/sandbox_scope.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CTL26（PASS 2026-12-30T11:11:07Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CTL27（PASS 2026-12-30T10:35:41Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CTL29（PASS 2026-12-30T13:08:53Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CTL30（PASS 2026-12-30T08:44:07Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CTL31（PASS 2026-12-30T08:38:52Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CTL32（PASS 2026-12-30T08:36:04Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CTL33（PASS 2026-12-30T08:36:04Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-CTL35（PASS 2026-12-30T07:47:48Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-F1（PASS 2026-12-30T09:05:22Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-F2（PASS 2026-12-30T09:06:13Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-F3（PASS 2026-12-30T09:07:20Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
@@ -27,6 +76,17 @@
 > 證據時效：RV-H3（PASS 2026-12-30T09:07:54Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-H4（PASS 2026-12-30T09:01:37Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-H5（PASS 2026-12-30T08:58:28Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-HC1（PASS 2026-12-30T10:49:27Z）⇐ tools/run_root_unittests.py 於 2026-12-31T03:11:18+08:00 改動
+> 證據時效：RV-HC2（PASS 2026-12-30T09:00:34Z）⇐ tools/run_root_unittests.py 於 2026-12-31T03:11:18+08:00 改動
+> 證據時效：RV-HC3（PASS 2026-12-30T10:47:46Z）⇐ tools/run_root_unittests.py 於 2026-12-31T03:11:18+08:00 改動
+> 證據時效：RV-HC4（PASS 2026-12-30T10:29:41Z）⇐ tools/run_root_unittests.py 於 2026-12-31T03:11:18+08:00 改動
+> 證據時效：RV-HC5（PASS 2026-12-30T10:30:04Z）⇐ tools/run_root_unittests.py 於 2026-12-31T03:11:18+08:00 改動
+> 證據時效：RV-HC6（PASS 2026-12-30T08:40:21Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-IW1（PASS 2026-12-30T08:39:20Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-IW2（PASS 2026-12-30T08:40:15Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-IW3（PASS 2026-12-30T08:39:29Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-IW4（PASS 2026-12-30T08:54:32Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-IW5（PASS 2026-12-30T08:40:31Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-K1（PASS 2026-12-30T08:59:11Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-K2（PASS 2026-12-30T05:42:28Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-K3（PASS 2026-12-30T08:46:35Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
@@ -35,12 +95,20 @@
 > 證據時效：RV-K6（PASS 2026-12-30T10:28:51Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-K7（PASS 2026-12-30T08:48:07Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-KW1（PASS 2026-12-30T10:30:59Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-KW2（PASS 2026-12-30T10:58:43Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-KW3（PASS 2026-12-30T08:40:39Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-KW4（PASS 2026-12-30T08:41:25Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-KW5（PASS 2026-12-30T08:47:34Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-KW6（PASS 2026-12-30T10:34:15Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-KW7（PASS 2026-12-30T10:04:26Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-KW8（PASS 2026-12-09T17:09:04Z）⇐ tools/lib/sessionctl/keepwarm_run.py 於 2026-12-26T12:48:42+08:00 改動
 > 證據時效：RV-L3（PASS 2026-12-30T10:26:35Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-LASTSTOP1（PASS 2026-12-30T09:06:18Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-LASTSTOP2（PASS 2026-12-30T08:39:43Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-LASTSTOP3（PASS 2026-12-30T08:39:01Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-LOST1（PASS 2026-12-30T10:21:27Z）⇐ tools/lib/sandbox_scope.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-LOST2（PASS 2026-12-30T10:05:03Z）⇐ tools/lib/sandbox_scope.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-LOST3（PASS 2026-12-30T09:07:53Z）⇐ tools/lib/sandbox_scope.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-LW1（PASS 2026-12-30T08:43:34Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-LW2（PASS 2026-12-30T08:38:26Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-LW3（PASS 2026-12-30T11:21:41Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
@@ -50,7 +118,26 @@
 > 證據時效：RV-N3（PASS 2026-12-30T09:09:35Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-N4（PASS 2026-12-30T09:05:10Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-N5（PASS 2026-12-30T10:28:04Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA-S1（PASS 2026-12-30T10:21:56Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
+> 證據時效：RV-NMA-S2（PASS 2026-12-30T10:11:16Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
+> 證據時效：RV-NMA-S3（PASS 2026-12-30T10:15:52Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
+> 證據時效：RV-NMA-S4（PASS 2026-12-30T08:40:41Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
+> 證據時效：RV-NMA1（PASS 2026-12-30T10:16:38Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA10（PASS 2026-12-30T10:07:41Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA11（PASS 2026-12-30T10:09:17Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA12（PASS 2026-12-30T10:15:52Z）⇐ tools/lib/sandbox_scope.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA13（PASS 2026-12-30T10:12:12Z）⇐ tools/lib/sessionctl/ruling_io.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA14（PASS 2026-12-30T08:54:49Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA2（PASS 2026-12-30T10:11:49Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA3（PASS 2026-12-30T10:16:20Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA4（PASS 2026-12-30T09:10:08Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA5（PASS 2026-12-30T08:37:42Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA6（PASS 2026-12-30T10:20:18Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA7（PASS 2026-12-30T10:06:38Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA8（PASS 2026-12-30T08:56:35Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-NMA9（PASS 2026-12-30T10:10:57Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-OB4（PASS 2026-12-25T15:58:26Z）⇐ tools/lib/realverify/cases/wp_ob4.py 於 2026-12-26T03:59:46+08:00 改動
+> 證據時效：RV-OW1（PASS 2026-12-30T09:02:12Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-PB1（PASS 2026-12-30T09:05:01Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-PR1（PASS 2026-12-30T09:08:54Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-PR2（PASS 2026-12-30T10:25:16Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
@@ -81,6 +168,8 @@
 > 證據時效：RV-QW17（PASS 2026-12-30T10:56:43Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-QW19（PASS 2026-12-30T02:55:57Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-QW25（PASS 2026-12-30T09:07:25Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-QW26（PASS 2026-12-30T08:53:50Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-QW27（PASS 2026-12-30T10:34:13Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-QW29（PASS 2026-12-30T10:33:38Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-QW31（PASS 2026-12-30T08:54:32Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-QW32（PASS 2026-12-30T10:50:15Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
@@ -94,6 +183,8 @@
 > 證據時效：RV-R2（PASS 2026-12-30T08:41:38Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-S1（PASS 2026-12-30T09:06:40Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-S2（PASS 2026-12-30T10:53:04Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-SA1（PASS 2026-12-30T08:47:09Z）⇐ .claude/agents/autosdd-specialist.md 於 2026-12-30T23:00:26+08:00 改動
+> 證據時效：RV-SE-NOOP（PASS 2026-12-30T11:33:25Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-SE02（PASS 2026-12-30T01:40:13Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
 > 證據時效：RV-SE04（PASS 2026-12-30T02:55:57Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
 > 證據時效：RV-SE05（PASS 2026-12-30T10:32:48Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
@@ -109,7 +200,10 @@
 > 證據時效：RV-SE16（PASS 2026-12-30T10:04:01Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
 > 證據時效：RV-SE17（PASS 2026-12-30T02:37:53Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
 > 證據時效：RV-SE18（PASS 2026-12-30T11:33:35Z）⇐ tools/realverify.py 於 2026-12-31T05:29:07+08:00 改動
+> 證據時效：RV-SUP07（PASS 2026-12-30T08:48:35Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-SUP08（PASS 2026-12-30T09:09:39Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-T1（PASS 2026-12-30T10:43:29Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-T2（PASS 2026-12-30T10:23:13Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-T3（PASS 2026-12-30T08:40:56Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-W1（PASS 2026-12-30T10:28:27Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
 > 證據時效：RV-W2（PASS 2026-12-30T08:55:15Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
@@ -705,3 +799,297 @@
 | REQ-SE-52 | TCS-SideEffectIsolation REQ-SE-52（PRD §16.6 2026-11-20 第二列） | RV-SE16 | 2026-12-30T10:04:01Z RV-SE16 | pass | 證據過期 |
 | REQ-SE-60 | TCS-SideEffectIsolation REQ-SE-60（PRD §16.6 2026-11-20 第二列） | RV-SE14 | 2026-12-30T08:35:44Z RV-SE14 | pass | 證據過期 |
 | REQ-SE-61 | TCS-SideEffectIsolation REQ-SE-61（PRD §16.6 2026-11-20 第二列） | RV-SE14 | 2026-12-30T08:35:44Z RV-SE14 | pass | 證據過期 |
+| R-4.1.5-1 | PRD §4.1.5 R-4.1.5-1 | RV-PX04 | 2026-12-30T08:36:34Z RV-PX04 | pass | PASS |
+|  |  | RV-PX16 | 2026-12-30T11:09:47Z RV-PX16 | pass |  |
+| R-4.1.5-2 | PRD §4.1.5 R-4.1.5-2 | — | — | — | 未覆蓋 |
+| R-4.1.6-1 | PRD §4.1.6 R-4.1.6-1 | RV-PX23 | 2026-12-30T08:59:46Z RV-PX23 | pass | 證據過期 |
+|  |  | RV-QW31 | 2026-12-30T08:54:32Z RV-QW31 | pass |  |
+| R-4.1.6-2 | PRD §4.1.6 R-4.1.6-2 | RV-QW36 | 2026-12-30T08:38:49Z RV-QW36 | pass | 證據過期 |
+|  |  | RV-QW11 | 2026-12-30T09:06:35Z RV-QW11 | pass |  |
+|  |  | RV-QW03 | 2026-12-30T10:27:05Z RV-QW03 | pass |  |
+| R-4.1.6-3 | PRD §4.1.6 R-4.1.6-3 | — | — | — | 未覆蓋 |
+| R-4.1.6-4 | PRD §4.1.6 R-4.1.6-4 | RV-QW11 | 2026-12-30T09:06:35Z RV-QW11 | pass | 證據過期 |
+| R-4.1.6-5 | PRD §4.1.6 R-4.1.6-5 | RV-K5 | 2026-12-30T10:29:15Z RV-K5 | pass | 證據過期 |
+|  |  | RV-K6 | 2026-12-30T10:28:51Z RV-K6 | pass |  |
+| R-4.1.6-6 | PRD §4.1.6 R-4.1.6-6 | — | — | — | 未覆蓋 |
+| R-4.1.6-7 | PRD §4.1.6 R-4.1.6-7 | — | — | — | 未覆蓋 |
+| R-4.1.6-8 | PRD §4.1.6 R-4.1.6-8 | — | — | — | 未覆蓋 |
+| R-4.1.7-1 | PRD §4.1.7 R-4.1.7-1 | — | — | — | 未覆蓋 |
+| R-4.1.7-2 | PRD §4.1.7 R-4.1.7-2 | — | — | — | 未覆蓋 |
+| R-4.1.7-3 | PRD §4.1.7 R-4.1.7-3 | RV-PX03 | 2026-12-30T10:56:25Z RV-PX03 | pass | PASS |
+| R-4.1.7-4 | PRD §4.1.7 R-4.1.7-4 | RV-CTL25 | 2026-12-30T09:04:35Z RV-CTL25 | pass | 證據過期 |
+|  |  | RV-CTL27 | 2026-12-30T10:35:41Z RV-CTL27 | pass |  |
+| R-4.1.7-5 | PRD §4.1.7 R-4.1.7-5 | — | — | — | 未覆蓋 |
+| R-4.1.7-6 | PRD §4.1.7 R-4.1.7-6 | — | — | — | 未覆蓋 |
+| R-4.1.7-7 | PRD §4.1.7 R-4.1.7-7 | — | — | — | 未覆蓋 |
+| R-4.5.6-1 | PRD §4.5.6 R-4.5.6-1 | — | — | — | 未覆蓋 |
+| R-4.5.6-2 | PRD §4.5.6 R-4.5.6-2 | RV-PX09 | 2026-12-30T10:27:12Z RV-PX09 | pass | 證據過期 |
+|  |  | RV-CTL26 | 2026-12-30T11:11:07Z RV-CTL26 | pass |  |
+| R-4.5.6-3 | PRD §4.5.6 R-4.5.6-3 | — | — | — | 未覆蓋 |
+| R-4.5.6-4 | PRD §4.5.6 R-4.5.6-4 | RV-PX09 | 2026-12-30T10:27:12Z RV-PX09 | pass | 證據過期 |
+| R-4.5.6-5 | PRD §4.5.6 R-4.5.6-5 | — | — | — | 未覆蓋 |
+| R-4.5.6-6 | PRD §4.5.6 R-4.5.6-6 | RV-K1 | 2026-12-30T08:59:11Z RV-K1 | pass | 證據過期 |
+|  |  | RV-PX09 | 2026-12-30T10:27:12Z RV-PX09 | pass |  |
+| R-4.5.7-1 | PRD §4.5.7 R-4.5.7-1 | RV-PX10 | 2026-12-30T08:55:42Z RV-PX10 | pass | 證據過期 |
+| R-4.5.7-2 | PRD §4.5.7 R-4.5.7-2 | RV-PX10 | 2026-12-30T08:55:42Z RV-PX10 | pass | 證據過期 |
+| R-4.5.7-3 | PRD §4.5.7 R-4.5.7-3 | RV-PX10 | 2026-12-30T08:55:42Z RV-PX10 | pass | 未PASS |
+|  |  | RV-QW15 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW15（跑的當下沒有活著的互動主視窗代跑）） |  |
+| R-4.5.7-4 | PRD §4.5.7 R-4.5.7-4 | RV-QW23 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW23（跑的當下沒有活著的互動主視窗代跑）） | 未PASS |
+|  |  | RV-QW38 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW38（跑的當下沒有活著的互動主視窗代跑）） |  |
+|  |  | RV-QW04 | 2026-12-30T09:09:43Z RV-QW04 | pass |  |
+| R-4.5.8-1 | PRD §4.5.8 R-4.5.8-1 | — | — | — | 未覆蓋 |
+| R-4.5.8-2 | PRD §4.5.8 R-4.5.8-2 | RV-PX11 | 2026-12-30T10:52:56Z RV-PX11 | pass | 證據過期 |
+| R-4.5.8-3 | PRD §4.5.8 R-4.5.8-3 | — | — | — | 未覆蓋 |
+| R-4.5.9-1 | PRD §4.5.9 R-4.5.9-1 | RV-PX12 | 2026-12-30T08:44:26Z RV-PX12 | pass | PASS |
+| R-4.5.9-2 | PRD §4.5.9 R-4.5.9-2 | — | — | — | 未覆蓋 |
+| R-4.5.9-3 | PRD §4.5.9 R-4.5.9-3 | — | — | — | 未覆蓋 |
+| R-4.5.9-4 | PRD §4.5.9 R-4.5.9-4 | RV-PX29 | 2026-12-30T08:57:29Z RV-PX29 | pass | PASS |
+| R-4.5.10-1 | PRD §4.5.10 R-4.5.10-1 | RV-PX33 | 2026-12-30T12:58:05Z RV-PX33 | pass | 證據過期 |
+| R-4.5.10-2 | PRD §4.5.10 R-4.5.10-2 | — | — | — | 未覆蓋 |
+| R-4.5.10-3 | PRD §4.5.10 R-4.5.10-3 | — | — | — | 未覆蓋 |
+| R-4.5.10-4 | PRD §4.5.10 R-4.5.10-4 | RV-PX09 | 2026-12-30T10:27:12Z RV-PX09 | pass | 證據過期 |
+| R-4.5.11-1 | PRD §4.5.11 R-4.5.11-1 | RV-QW07 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW07（跑的當下沒有活著的互動主視窗代跑）） | 未PASS |
+|  |  | RV-QW12 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW12（跑的當下沒有活著的互動主視窗代跑）） |  |
+|  |  | RV-QW13 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW13（跑的當下沒有活著的互動主視窗代跑）） |  |
+|  |  | RV-QW23 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW23（跑的當下沒有活著的互動主視窗代跑）） |  |
+|  |  | RV-QW25 | 2026-12-30T09:07:25Z RV-QW25 | pass |  |
+|  |  | RV-QW28 | — | fail（帳列失敗案例欄含此案例） |  |
+| R-4.5.11-2 | PRD §4.5.11 R-4.5.11-2 | RV-QW07 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW07（跑的當下沒有活著的互動主視窗代跑）） | 未PASS |
+|  |  | RV-QW08 | 2026-12-30T11:18:22Z RV-QW08 | pass |  |
+|  |  | RV-QW09 | 2026-12-30T02:03:02Z RV-QW09 | pass |  |
+|  |  | RV-QW37 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW37（跑的當下沒有活著的互動主視窗代跑）） |  |
+| R-4.5.11-3 | PRD §4.5.11 R-4.5.11-3 | RV-QW14 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW14（跑的當下沒有活著的互動主視窗代跑）） | 未PASS |
+|  |  | RV-QW22 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW22（跑的當下沒有活著的互動主視窗代跑）） |  |
+| R-4.5.11-4 | PRD §4.5.11 R-4.5.11-4 | RV-QW15 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW15（跑的當下沒有活著的互動主視窗代跑）） | 未PASS |
+|  |  | RV-QW28 | — | fail（帳列失敗案例欄含此案例） |  |
+| R-4.5.11-5 | PRD §4.5.11 R-4.5.11-5 | RV-QW07 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-QW07（跑的當下沒有活著的互動主視窗代跑）） | 未PASS |
+| R-4.5.11-6 | PRD §4.5.11 R-4.5.11-6 | RV-QW05 | 2026-12-30T11:07:17Z RV-QW05 | pass | 證據過期 |
+|  |  | RV-QW04 | 2026-12-30T09:09:43Z RV-QW04 | pass |  |
+| R-4.5.12-1 | PRD §4.5.12 R-4.5.12-1 | — | — | — | 未覆蓋 |
+| R-4.5.12-2 | PRD §4.5.12 R-4.5.12-2 | RV-HC2 | 2026-12-30T09:00:34Z RV-HC2 | pass | 證據過期 |
+|  |  | RV-HC4 | 2026-12-30T10:29:41Z RV-HC4 | pass |  |
+| R-4.5.12-3 | PRD §4.5.12 R-4.5.12-3 | — | — | — | 未覆蓋 |
+| R-4.5.12-4 | PRD §4.5.12 R-4.5.12-4 | — | — | — | 未覆蓋 |
+| R-4.5.12-5 | PRD §4.5.12 R-4.5.12-5 | — | — | — | 未覆蓋 |
+| R-4.5.13-1 | PRD §4.5.13 R-4.5.13-1 | RV-IW4 | 2026-12-30T08:54:32Z RV-IW4 | pass | 證據過期 |
+| R-4.5.13-2 | PRD §4.5.13 R-4.5.13-2 | — | — | — | 未覆蓋 |
+| R-4.5.13-3 | PRD §4.5.13 R-4.5.13-3 | RV-IW1 | 2026-12-30T08:39:20Z RV-IW1 | pass | 證據過期 |
+|  |  | RV-IW3 | 2026-12-30T08:39:29Z RV-IW3 | pass |  |
+| R-4.5.13-4 | PRD §4.5.13 R-4.5.13-4 | RV-IW2 | 2026-12-30T08:40:15Z RV-IW2 | pass | 證據過期 |
+|  |  | RV-IW5 | 2026-12-30T08:40:31Z RV-IW5 | pass |  |
+| R-4.5.13-5 | PRD §4.5.13 R-4.5.13-5 | RV-IW3 | 2026-12-30T08:39:29Z RV-IW3 | pass | 證據過期 |
+|  |  | RV-IW1 | 2026-12-30T08:39:20Z RV-IW1 | pass |  |
+| R-4.5.13-6 | PRD §4.5.13 R-4.5.13-6 | RV-IW6 | 2026-12-30T09:05:47Z RV-IW6 | pass | PASS |
+| R-4.5.13-7 | PRD §4.5.13 R-4.5.13-7 | — | — | — | 未覆蓋 |
+| R-4.5.14-1 | PRD §4.5.14 R-4.5.14-1 | RV-AP-CI02 | 2026-12-30T11:03:20Z RV-AP-CI02 | pass | 證據過期 |
+| R-4.5.14-2 | PRD §4.5.14 R-4.5.14-2 | RV-AP-CI02 | 2026-12-30T11:03:20Z RV-AP-CI02 | pass | 證據過期 |
+| R-4.5.14-3 | PRD §4.5.14 R-4.5.14-3 | RV-AP-CI04 | 2026-12-30T08:40:12Z RV-AP-CI04 | pass | 證據過期 |
+| R-4.5.14-4 | PRD §4.5.14 R-4.5.14-4 | RV-AP-CI05 | 2026-12-29T20:22:29Z RV-AP-CI05 | pass | 證據過期 |
+| R-4.5.14-5 | PRD §4.5.14 R-4.5.14-5 | RV-AP-CI06 | 2026-12-30T11:02:57Z RV-AP-CI06 | pass | 證據過期 |
+| R-4.5.14-6 | PRD §4.5.14 R-4.5.14-6 | RV-AP-CI07 | 2026-12-30T10:36:50Z RV-AP-CI07 | pass | 證據過期 |
+| R-4.5.14-7 | PRD §4.5.14 R-4.5.14-7 | RV-AP-CI08 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| R-4.5.14-8 | PRD §4.5.14 R-4.5.14-8 | — | — | — | 未覆蓋 |
+| R-4.5.14-9 | PRD §4.5.14 R-4.5.14-9 | RV-AP-PD01 | — | 無有效帳列 | 未PASS |
+|  |  | RV-AP-PD02 | — | 無有效帳列 |  |
+|  |  | RV-AP-PD05 | — | 無有效帳列 |  |
+| R-4.5.14-10 | PRD §4.5.14 R-4.5.14-10 | RV-AP-PD03 | — | 無有效帳列 | 未PASS |
+|  |  | RV-AP-PD04 | — | 無有效帳列 |  |
+| R-4.5.14-11 | PRD §4.5.14 R-4.5.14-11 | RV-AP-PD05 | — | 無有效帳列 | 未PASS |
+|  |  | RV-AP-PD06 | — | 無有效帳列 |  |
+| R-4.5.14-12 | PRD §4.5.14 R-4.5.14-12 | — | — | — | 未覆蓋 |
+| R-4.5.14-13 | PRD §4.5.14 R-4.5.14-13 | RV-AP-PD07 | — | 無有效帳列 | 未PASS |
+| R-4.5.14-14 | PRD §4.5.14 R-4.5.14-14 | — | — | — | 未覆蓋 |
+| R-4.5.14-15 | PRD §4.5.14 R-4.5.14-15 | — | — | — | 未覆蓋 |
+| R-4.5.14-16 | PRD §4.5.14 R-4.5.14-16 | — | — | — | 未覆蓋 |
+| R-4.5.14-17 | PRD §4.5.14 R-4.5.14-17 | — | — | — | 未覆蓋 |
+| R-4.5.14-18 | PRD §4.5.14 R-4.5.14-18 | — | — | — | 未覆蓋 |
+| R-4.5.14-19 | PRD §4.5.14 R-4.5.14-19 | — | — | — | 未覆蓋 |
+| R-4.5.14-20 | PRD §4.5.14 R-4.5.14-20 | — | — | — | 未覆蓋 |
+| R-4.5.14-21 | PRD §4.5.14 R-4.5.14-21 | — | — | — | 未覆蓋 |
+| R-4.5.14-22 | PRD §4.5.14 R-4.5.14-22 | — | — | — | 未覆蓋 |
+| R-4.5.14-23 | PRD §4.5.14 R-4.5.14-23 | — | — | — | 未覆蓋 |
+| R-4.5.14-24 | PRD §4.5.14 R-4.5.14-24 | RV-AP-CI23 | 2026-12-30T08:36:18Z RV-AP-CI23 | pass | 證據過期 |
+| R-4.5.14-25 | PRD §4.5.14 R-4.5.14-25 | — | — | — | 未覆蓋 |
+| R-4.5.14-26 | PRD §4.5.14 R-4.5.14-26 | — | — | — | 未覆蓋 |
+| R-4.5.14-27 | PRD §4.5.14 R-4.5.14-27 | — | — | — | 未覆蓋 |
+| R-4.5.14-28 | PRD §4.5.14 R-4.5.14-28 | — | — | — | 未覆蓋 |
+| R-4.5.14-29 | PRD §4.5.14 R-4.5.14-29 | — | — | — | 未覆蓋 |
+| R-4.5.14-30 | PRD §4.5.14 R-4.5.14-30 | — | — | — | 未覆蓋 |
+| R-4.5.14-31 | PRD §4.5.14 R-4.5.14-31 | RV-AP-CI34 | 2026-12-30T08:35:58Z RV-AP-CI34 | pass | PASS |
+| R-4.5.14-32 | PRD §4.5.14 R-4.5.14-32 | — | — | — | 未覆蓋 |
+| R-4.5.14-33 | PRD §4.5.14 R-4.5.14-33 | RV-AP-CI30 | 2026-12-30T08:35:52Z RV-AP-CI30 | pass | 證據過期 |
+|  |  | RV-AP-CI35 | 2026-12-29T21:37:42Z RV-AP-CI35 | pass |  |
+| R-4.5.14-34 | PRD §4.5.14 R-4.5.14-34 | RV-AP-CI31 | 2026-12-30T08:36:12Z RV-AP-CI31 | pass | PASS |
+| R-4.5.14-35 | PRD §4.5.14 R-4.5.14-35 | RV-AP-CI32 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| R-4.5.14-36 | PRD §4.5.14 R-4.5.14-36 | — | — | — | 未覆蓋 |
+| R-4.5.14-37 | PRD §4.5.14 R-4.5.14-37 | RV-AP-CI32 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+|  |  | RV-AP-CI36 | — | fail（帳列失敗案例欄含此案例） |  |
+| R-4.5.14-38 | PRD §4.5.14 R-4.5.14-38 | — | — | — | 未覆蓋 |
+| R-4.5.14-39 | PRD §4.5.14 R-4.5.14-39 | RV-AP-CI33 | 2026-12-30T08:35:50Z RV-AP-CI33 | pass | PASS |
+| R-4.5.14-40 | PRD §4.5.14 R-4.5.14-40 | — | — | — | 未覆蓋 |
+| R-4.5.14-41 | PRD §4.5.14 R-4.5.14-41 | RV-AP-CI02B | 2026-12-30T08:35:42Z RV-AP-CI02B | pass | 證據過期 |
+| R-4.5.14-42 | PRD §4.5.14 R-4.5.14-42 | — | — | — | 未覆蓋 |
+| R-4.5.14-43 | PRD §4.5.14 R-4.5.14-43 | RV-AP-CI36 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| R-4.5.15-1 | PRD §4.5.15 R-4.5.15-1 | RV-CT09 | 2026-12-30T08:36:03Z RV-CT09 | pass | 證據過期 |
+|  |  | RV-CT12 | 2026-12-30T08:43:30Z RV-CT12 | pass |  |
+| R-4.5.15-2 | PRD §4.5.15 R-4.5.15-2 | RV-CT07 | 2026-12-30T08:47:14Z RV-CT07 | pass | 證據過期 |
+|  |  | RV-CT09 | 2026-12-30T08:36:03Z RV-CT09 | pass |  |
+|  |  | RV-CT10 | 2026-12-30T08:38:23Z RV-CT10 | pass |  |
+| R-4.5.15-3 | PRD §4.5.15 R-4.5.15-3 | RV-CT01 | 2026-12-30T08:57:04Z RV-CT01 | pass | 證據過期 |
+|  |  | RV-CT02 | 2026-12-30T08:45:01Z RV-CT02 | pass |  |
+|  |  | RV-CT03 | 2026-12-30T08:45:08Z RV-CT03 | pass |  |
+|  |  | RV-CT06 | 2026-12-30T08:53:50Z RV-CT06 | pass |  |
+|  |  | RV-CT08 | 2026-12-30T08:41:12Z RV-CT08 | pass |  |
+| R-4.5.15-4 | PRD §4.5.15 R-4.5.15-4 | RV-CT04 | 2026-12-30T08:36:28Z RV-CT04 | pass | 證據過期 |
+|  |  | RV-M1 | 2026-12-30T09:08:42Z RV-M1 | pass |  |
+| R-4.5.15-5 | PRD §4.5.15 R-4.5.15-5 | RV-CT05 | 2026-12-30T08:36:26Z RV-CT05 | pass | PASS |
+| R-4.5.15-6 | PRD §4.5.15 R-4.5.15-6 | RV-CT08 | 2026-12-30T08:41:12Z RV-CT08 | pass | 證據過期 |
+|  |  | RV-CT07 | 2026-12-30T08:47:14Z RV-CT07 | pass |  |
+| R-4.5.15-7 | PRD §4.5.15 R-4.5.15-7 | RV-CT07 | 2026-12-30T08:47:14Z RV-CT07 | pass | PASS |
+| R-4.5.16-1 | PRD §4.5.16 R-4.5.16-1 | RV-LOST1 | 2026-12-30T10:21:27Z RV-LOST1 | pass | 證據過期 |
+|  |  | RV-NMA12 | 2026-12-30T10:15:52Z RV-NMA12 | pass |  |
+| R-4.5.16-2 | PRD §4.5.16 R-4.5.16-2 | RV-LOST2 | 2026-12-30T10:05:03Z RV-LOST2 | pass | 證據過期 |
+| R-4.5.16-3 | PRD §4.5.16 R-4.5.16-3 | RV-LOST3 | 2026-12-30T09:07:53Z RV-LOST3 | pass | 證據過期 |
+| R-4.5.16-4 | PRD §4.5.16 R-4.5.16-4 | RV-LOST1 | 2026-12-30T10:21:27Z RV-LOST1 | pass | 證據過期 |
+| R-4.5.16-5 | PRD §4.5.16 R-4.5.16-5 | RV-LOST1 | 2026-12-30T10:21:27Z RV-LOST1 | pass | 證據過期 |
+|  |  | RV-LOST2 | 2026-12-30T10:05:03Z RV-LOST2 | pass |  |
+|  |  | RV-LOST3 | 2026-12-30T09:07:53Z RV-LOST3 | pass |  |
+| R-4.5.17-1 | PRD §4.5.17 R-4.5.17-1 | RV-NMA-S1 | 2026-12-30T10:21:56Z RV-NMA-S1 | pass | 證據過期 |
+|  |  | RV-NMA-S2 | 2026-12-30T10:11:16Z RV-NMA-S2 | pass |  |
+|  |  | RV-NMA-S3 | 2026-12-30T10:15:52Z RV-NMA-S3 | pass |  |
+|  |  | RV-NMA9 | 2026-12-30T10:10:57Z RV-NMA9 | pass |  |
+| R-4.5.17-2 | PRD §4.5.17 R-4.5.17-2 | RV-NMA1 | 2026-12-30T10:16:38Z RV-NMA1 | pass | 證據過期 |
+|  |  | RV-NMA2 | 2026-12-30T10:11:49Z RV-NMA2 | pass |  |
+|  |  | RV-NMA8 | 2026-12-30T08:56:35Z RV-NMA8 | pass |  |
+|  |  | RV-NMA10 | 2026-12-30T10:07:41Z RV-NMA10 | pass |  |
+| R-4.5.17-3 | PRD §4.5.17 R-4.5.17-3 | RV-NMA5 | 2026-12-30T08:37:42Z RV-NMA5 | pass | 證據過期 |
+|  |  | RV-NMA6 | 2026-12-30T10:20:18Z RV-NMA6 | pass |  |
+|  |  | RV-NMA9 | 2026-12-30T10:10:57Z RV-NMA9 | pass |  |
+|  |  | RV-NMA12 | 2026-12-30T10:15:52Z RV-NMA12 | pass |  |
+| R-4.5.17-4 | PRD §4.5.17 R-4.5.17-4 | RV-NMA4 | 2026-12-30T09:10:08Z RV-NMA4 | pass | 證據過期 |
+|  |  | RV-NMA9 | 2026-12-30T10:10:57Z RV-NMA9 | pass |  |
+|  |  | RV-NMA14 | 2026-12-30T08:54:49Z RV-NMA14 | pass |  |
+| R-4.5.17-5 | PRD §4.5.17 R-4.5.17-5 | RV-NMA3 | 2026-12-30T10:16:20Z RV-NMA3 | pass | 證據過期 |
+|  |  | RV-NMA11 | 2026-12-30T10:09:17Z RV-NMA11 | pass |  |
+| R-4.5.17-6 | PRD §4.5.17 R-4.5.17-6 | RV-NMA12 | 2026-12-30T10:15:52Z RV-NMA12 | pass | 證據過期 |
+|  |  | RV-NMA13 | 2026-12-30T10:12:12Z RV-NMA13 | pass |  |
+| R-4.5.17-7 | PRD §4.5.17 R-4.5.17-7 | RV-NMA-S1 | 2026-12-30T10:21:56Z RV-NMA-S1 | pass | 證據過期 |
+|  |  | RV-NMA-S2 | 2026-12-30T10:11:16Z RV-NMA-S2 | pass |  |
+|  |  | RV-NMA-S3 | 2026-12-30T10:15:52Z RV-NMA-S3 | pass |  |
+|  |  | RV-NMA-S4 | 2026-12-30T08:40:41Z RV-NMA-S4 | pass |  |
+|  |  | RV-NMA13 | 2026-12-30T10:12:12Z RV-NMA13 | pass |  |
+| R-4.5.17-8 | PRD §4.5.17 R-4.5.17-8 | RV-NMA7 | 2026-12-30T10:06:38Z RV-NMA7 | pass | 證據過期 |
+|  |  | RV-NMA13 | 2026-12-30T10:12:12Z RV-NMA13 | pass |  |
+| R-4.5.17-9 | PRD §4.5.17 R-4.5.17-9 | RV-LASTSTOP1 | 2026-12-30T09:06:18Z RV-LASTSTOP1 | pass | 證據過期 |
+|  |  | RV-LASTSTOP2 | 2026-12-30T08:39:43Z RV-LASTSTOP2 | pass |  |
+|  |  | RV-LASTSTOP3 | 2026-12-30T08:39:01Z RV-LASTSTOP3 | pass |  |
+|  |  | RV-NMA7 | 2026-12-30T10:06:38Z RV-NMA7 | pass |  |
+| R-4.8-1 | PRD §4.8 R-4.8-1 | RV-EA04 | — | 無有效帳列 | 未PASS |
+|  |  | RV-EA01 | — | 無有效帳列 |  |
+| R-4.8-2 | PRD §4.8 R-4.8-2 | RV-EA02 | — | 無有效帳列 | 未PASS |
+|  |  | RV-EA17 | — | 無有效帳列 |  |
+|  |  | RV-EA22 | — | 無有效帳列 |  |
+| R-4.8-3 | PRD §4.8 R-4.8-3 | RV-EA03 | — | 無有效帳列 | 未PASS |
+| R-4.8-4 | PRD §4.8 R-4.8-4 | RV-EA04 | — | 無有效帳列 | 未PASS |
+| R-4.8-5 | PRD §4.8 R-4.8-5 | RV-EA05 | — | 無有效帳列 | 未PASS |
+| R-4.8-6 | PRD §4.8 R-4.8-6 | RV-EA05 | — | 無有效帳列 | 未PASS |
+|  |  | RV-EA03 | — | 無有效帳列 |  |
+| R-4.8-7 | PRD §4.8 R-4.8-7 | RV-EA06 | — | 無有效帳列 | 未PASS |
+|  |  | RV-EA18 | — | 無有效帳列 |  |
+| R-4.8-8 | PRD §4.8 R-4.8-8 | RV-EA07 | — | 無有效帳列 | 未PASS |
+| R-4.8-9 | PRD §4.8 R-4.8-9 | RV-EA08 | — | 無有效帳列 | 未PASS |
+| R-4.8-10 | PRD §4.8 R-4.8-10 | RV-EA09 | — | 無有效帳列 | 未PASS |
+| R-4.8-11 | PRD §4.8 R-4.8-11 | RV-EA07 | — | 無有效帳列 | 未PASS |
+| R-4.8-12 | PRD §4.8 R-4.8-12 | RV-EA10 | — | 無有效帳列 | 未PASS |
+| R-4.8-13 | PRD §4.8 R-4.8-13 | RV-EA11 | — | 無有效帳列 | 未PASS |
+| R-4.8-14 | PRD §4.8 R-4.8-14 | RV-EA12 | — | 無有效帳列 | 未PASS |
+| R-4.8-15 | PRD §4.8 R-4.8-15 | RV-EA12 | — | 無有效帳列 | 未PASS |
+| R-4.8-16 | PRD §4.8 R-4.8-16 | RV-EA13 | — | 無有效帳列 | 未PASS |
+| R-4.8-17 | PRD §4.8 R-4.8-17 | RV-EA12 | — | 無有效帳列 | 未PASS |
+| R-4.8-18 | PRD §4.8 R-4.8-18 | RV-EA14 | — | 無有效帳列 | 未PASS |
+| R-4.8-19 | PRD §4.8 R-4.8-19 | RV-EA14 | — | 無有效帳列 | 未PASS |
+| R-4.8-20 | PRD §4.8 R-4.8-20 | — | — | — | 未覆蓋 |
+| R-4.8-21 | PRD §4.8 R-4.8-21 | RV-EA14 | — | 無有效帳列 | 未PASS |
+| R-4.8-22 | PRD §4.8 R-4.8-22 | RV-EA15 | — | 無有效帳列 | 未PASS |
+| R-4.8-23 | PRD §4.8 R-4.8-23 | RV-EA15 | — | 無有效帳列 | 未PASS |
+| R-4.8-24 | PRD §4.8 R-4.8-24 | RV-EA16 | — | 無有效帳列 | 未PASS |
+| R-4.8-25 | PRD §4.8 R-4.8-25 | RV-EA18 | — | 無有效帳列 | 未PASS |
+| R-4.8-26 | PRD §4.8 R-4.8-26 | RV-EA19 | — | 無有效帳列 | 未PASS |
+| R-4.8-27 | PRD §4.8 R-4.8-27 | RV-EA20 | — | 無有效帳列 | 未PASS |
+| R-4.8-28 | PRD §4.8 R-4.8-28 | — | — | — | 未覆蓋 |
+| R-4.8-29 | PRD §4.8 R-4.8-29 | RV-EA17 | — | 無有效帳列 | 未PASS |
+| R-4.8-30 | PRD §4.8 R-4.8-30 | RV-EA21 | — | 無有效帳列 | 未PASS |
+| R-6.2-1 | PRD §6.2 R-6.2-1 | RV-PX29 | 2026-12-30T08:57:29Z RV-PX29 | pass | PASS |
+| R-6.2-2 | PRD §6.2 R-6.2-2 | RV-PX34 | 2026-12-30T08:43:56Z RV-PX34 | pass | PASS |
+| R-6.2-3 | PRD §6.2 R-6.2-3 | RV-PX13 | 2026-12-30T08:42:32Z RV-PX13 | pass | PASS |
+| V8 | TCS-WorkProgress 引用的 hook 實掛驗證 V8 | RV-L1 | 2026-12-30T08:37:34Z RV-L1 | pass | PASS |
+| V5-hooks | 驗證項 V5／V-W2／V-PK4 | RV-L2 | 2026-12-30T08:41:26Z RV-L2 | pass | PASS |
+| OI-20261210-001 | ADR-XPLAT-004 §2.23 | RV-SA1 | 2026-12-30T08:47:09Z RV-SA1 | pass | 證據過期 |
+| V6 | TCS-SessionCtl V6 | RV-T2 | 2026-12-30T10:23:13Z RV-T2 | pass | 證據過期 |
+| V-SS1 | TCS-SessionSwitch V-SS1 | RV-KW2 | 2026-12-30T10:58:43Z RV-KW2 | pass | 證據過期 |
+| E2E-SS-15 | TCS-SessionSwitch-CostModel E2E-SS-15（對應 DEF-200-622、623） | RV-KW7 | 2026-12-30T10:04:26Z RV-KW7 | pass | 證據過期 |
+| R218-F7 | QuotaWall D-I／DEF-OW-TASKSTOP | RV-OW1 | 2026-12-30T09:02:12Z RV-OW1 | pass | 證據過期 |
+| REQ-CTL-61 | TCS-Control REQ-CTL-61、66 | RV-HC1 | 2026-12-30T10:49:27Z RV-HC1 | pass | 證據過期 |
+| REQ-CTL-64 | TCS-Control REQ-CTL-64 | RV-HC3 | 2026-12-30T10:47:46Z RV-HC3 | pass | 證據過期 |
+| REQ-CTL-67 | TCS-Control REQ-CTL-67～69 | RV-HC5 | 2026-12-30T10:30:04Z RV-HC5 | pass | 證據過期 |
+| E2E-CTL-36 | TCS-Control E2E-CTL-36 | RV-HC6 | 2026-12-30T08:40:21Z RV-HC6 | pass | 證據過期 |
+| E2E-CTL-28 | TCS-Control E2E-CTL-28（對應 REQ-CTL-52） | RV-CTL28 | 2026-11-28T11:31:05Z RV-CTL28 | fail（帳列失敗案例欄含此案例） | 未PASS |
+| E2E-CTL-29 | TCS-Control E2E-CTL-29（對應 REQ-CTL-53） | RV-CTL29 | 2026-12-30T13:08:53Z RV-CTL29 | pass | 證據過期 |
+| E2E-CTL-30 | TCS-Control E2E-CTL-30（對應 REQ-CTL-54） | RV-CTL30 | 2026-12-30T08:44:07Z RV-CTL30 | pass | 證據過期 |
+| E2E-CTL-31 | TCS-Control E2E-CTL-31（對應 REQ-CTL-55） | RV-CTL31 | 2026-12-30T08:38:52Z RV-CTL31 | pass | 證據過期 |
+| E2E-CTL-32 | TCS-Control E2E-CTL-32（對應 REQ-CTL-56） | RV-CTL32 | 2026-12-30T08:36:04Z RV-CTL32 | pass | 證據過期 |
+| E2E-CTL-33 | TCS-Control E2E-CTL-33（對應 REQ-CTL-57） | RV-CTL33 | 2026-12-30T08:36:04Z RV-CTL33 | pass | 證據過期 |
+| E2E-CTL-34 | TCS-Control E2E-CTL-34（對應 REQ-CTL-58） | RV-CTL34 | — | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-CTL34（跑的當下沒有活著的互動主視窗代跑）） | 未PASS |
+| E2E-CTL-35 | TCS-Control E2E-CTL-35（對應 REQ-CTL-59） | RV-CTL35 | 2026-12-30T07:47:48Z RV-CTL35 | pass | 證據過期 |
+| E2E-SE-01 | TCS-SideEffectIsolation E2E-SE-01 | RV-SE-OWNER | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| E2E-SE-02 | TCS-SideEffectIsolation E2E-SE-02 | RV-SE-SEED | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+|  |  | RV-SE-NOOP | 2026-12-30T11:33:25Z RV-SE-NOOP | pass |  |
+| E2E-SE-13 | TCS-SideEffectIsolation E2E-SE-13 | RV-SE-LEAK | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| E2E-SE-18 | TCS-SideEffectIsolation E2E-SE-18 | RV-SE-LOCK | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| E2E-SE-17 | TCS-SideEffectIsolation E2E-SE-17 | RV-SE-FORK | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| DEF-200-681 | DEF-200-681 | RV-ACL1 | 2026-12-30T12:35:06Z RV-ACL1 | pass | 證據過期 |
+| E2E-AS-03 | TCS-AutoSwitch E2E-AS-03（對應 REQ-AS-02、REQ-AS-05） | RV-AS03 | 2026-12-30T08:58:05Z RV-AS03 | pass | 證據過期 |
+| E2E-AS-04 | TCS-AutoSwitch E2E-AS-04（對應 REQ-AS-06、REQ-AS-12） | RV-AS04 | 2026-12-30T08:58:18Z RV-AS04 | pass | 證據過期 |
+| E2E-AS-05 | TCS-AutoSwitch E2E-AS-05（對應 REQ-AS-07） | RV-AS05 | 2026-12-30T09:01:24Z RV-AS05 | pass | 證據過期 |
+| E2E-AS-06 | TCS-AutoSwitch E2E-AS-06（對應 REQ-AS-08） | RV-AS06 | 2026-12-30T10:34:39Z RV-AS06 | pass | 證據過期 |
+| E2E-AS-07 | TCS-AutoSwitch E2E-AS-07（對應 REQ-AS-04） | RV-AS07 | 2026-12-30T09:02:29Z RV-AS07 | pass | 證據過期 |
+| E2E-AS-08 | TCS-AutoSwitch E2E-AS-08（對應 REQ-AS-03、REQ-AS-04） | RV-AS08 | 2026-12-30T09:03:39Z RV-AS08 | pass | 證據過期 |
+| E2E-AS-11 | TCS-AutoSwitch E2E-AS-11（對應 REQ-AS-13） | RV-AS11 | 2026-12-30T09:04:16Z RV-AS11 | pass | 證據過期 |
+| E2E-AS-12 | TCS-AutoSwitch E2E-AS-12（對應 REQ-AS-09） | RV-AS12 | 2026-12-30T09:00:23Z RV-AS12 | pass | 證據過期 |
+| E2E-AS-13 | TCS-AutoSwitch E2E-AS-13（對應 REQ-AS-03、REQ-AS-10） | RV-AS13 | 2026-12-30T08:48:36Z RV-AS13 | pass | 證據過期 |
+| E2E-AS-14 | TCS-AutoSwitch E2E-AS-14（對應 REQ-AS-08） | RV-AS14 | 2026-12-30T08:47:12Z RV-AS14 | pass | 證據過期 |
+| E2E-AS-15 | TCS-AutoSwitch E2E-AS-15（對應 REQ-AS-05、REQ-AS-07、REQ-AS-13） | RV-AS15 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| E2E-AS-16 | TCS-AutoSwitch E2E-AS-16（對應 REQ-AS-10） | RV-AS16 | 2026-12-30T09:00:02Z RV-AS16 | pass | 證據過期 |
+| E2E-AS-17 | TCS-AutoSwitch E2E-AS-17（對應 REQ-AS-10） | RV-AS17 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| E2E-AS-18 | TCS-AutoSwitch E2E-AS-18（對應 REQ-AS-03、REQ-AS-05） | RV-AS18 | 2026-12-30T10:31:30Z RV-AS18 | pass | 證據過期 |
+| E2E-SUP-02 | TCS-AutoSwitch E2E-SUP-02（對應 REQ-SUP-02、REQ-SUP-03） | RV-SUP02 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| E2E-SUP-03 | TCS-AutoSwitch E2E-SUP-03（對應 REQ-SUP-02） | RV-SUP03 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
+| E2E-SUP-07 | TCS-AutoSwitch E2E-SUP-07（對應 REQ-SUP-05） | RV-SUP07 | 2026-12-30T08:48:35Z RV-SUP07 | pass | 證據過期 |
+| E2E-AS-01 | TCS-AutoSwitch E2E-AS-01（對應 REQ-AS-01） | RV-AS01 | 2026-12-30T07:54:04Z RV-AS01 | pass | PASS |
+| E2E-AS-02 | TCS-AutoSwitch E2E-AS-02（對應 REQ-AS-01） | RV-AS02 | 2026-12-30T07:54:04Z RV-AS02 | pass | PASS |
+| E2E-AS-09 | TCS-AutoSwitch E2E-AS-09（對應 REQ-AS-12） | RV-AS09 | 2026-12-30T07:55:27Z RV-AS09 | pass | PASS |
+| E2E-AS-10 | TCS-AutoSwitch E2E-AS-10（對應 REQ-AS-11） | RV-AS10 | 2026-12-30T07:54:12Z RV-AS10 | pass | PASS |
+| E2E-AS-19 | TCS-AutoSwitch E2E-AS-19（對應 REQ-AS-02） | RV-AS19 | 2026-12-30T07:54:22Z RV-AS19 | pass | PASS |
+| E2E-AS-20 | TCS-AutoSwitch E2E-AS-20（對應 REQ-AS-14） | RV-AS20 | 2026-12-30T07:54:35Z RV-AS20 | pass | PASS |
+| E2E-AS-21 | TCS-AutoSwitch E2E-AS-21（對應 REQ-AS-15） | RV-AS21 | 2026-12-30T07:54:13Z RV-AS21 | pass | PASS |
+| E2E-AS-22 | TCS-AutoSwitch E2E-AS-22（對應 REQ-AS-16） | RV-AS22 | 2026-12-30T08:44:06Z RV-AS22 | pass | 證據過期 |
+| E2E-AS-23 | TCS-AutoSwitch E2E-AS-23（對應 REQ-AS-16） | RV-AS23 | 2026-12-30T08:43:24Z RV-AS23 | pass | 證據過期 |
+| E2E-AS-24 | TCS-AutoSwitch E2E-AS-24（對應 REQ-AS-16） | RV-AS24 | 2026-12-30T08:42:09Z RV-AS24 | pass | 證據過期 |
+| E2E-AS-25 | TCS-AutoSwitch E2E-AS-25（對應 REQ-AS-16） | RV-AS25 | 2026-12-30T08:43:31Z RV-AS25 | pass | 證據過期 |
+| E2E-AS-26 | TCS-AutoSwitch E2E-AS-26（對應 REQ-AS-16） | RV-AS26 | 2026-12-30T08:46:30Z RV-AS26 | pass | 證據過期 |
+| E2E-AS-27 | TCS-AutoSwitch E2E-AS-27（對應 REQ-AS-16） | RV-AS27 | 2026-12-30T08:42:24Z RV-AS27 | pass | 證據過期 |
+| E2E-AS-28 | TCS-AutoSwitch E2E-AS-28（對應 REQ-AS-16） | RV-AS28 | 2026-12-30T08:42:28Z RV-AS28 | pass | 證據過期 |
+| E2E-AS-29 | TCS-AutoSwitch E2E-AS-29（對應 REQ-AS-16） | RV-AS29 | 2026-12-30T08:48:02Z RV-AS29 | pass | 證據過期 |
+| E2E-AS-30 | TCS-AutoSwitch E2E-AS-30（對應 REQ-AS-16、REQ-AS-17） | RV-AS30 | 2026-12-30T08:56:01Z RV-AS30 | pass | 證據過期 |
+| E2E-AS-31 | TCS-AutoSwitch E2E-AS-31（對應 REQ-AS-16、REQ-AS-10） | RV-AS31 | 2026-12-30T08:46:32Z RV-AS31 | pass | 證據過期 |
+| E2E-SUP-01 | TCS-AutoSwitch E2E-SUP-01（對應 REQ-SUP-01） | RV-SUP01 | 2026-12-30T07:54:22Z RV-SUP01 | pass | PASS |
+| E2E-SUP-04 | TCS-AutoSwitch E2E-SUP-04（對應 REQ-SUP-06） | RV-SUP04 | 2026-12-30T07:54:23Z RV-SUP04 | pass | PASS |
+| E2E-SUP-05 | TCS-AutoSwitch E2E-SUP-05（對應 REQ-SUP-05） | RV-SUP05 | 2026-12-30T07:54:14Z RV-SUP05 | pass | PASS |
+| E2E-SUP-06 | TCS-AutoSwitch E2E-SUP-06 | RV-SUP06 | 2026-12-30T07:54:53Z RV-SUP06 | pass | PASS |
+| E2E-SUP-08 | TCS-AutoSwitch E2E-SUP-08 | RV-SUP08 | 2026-12-30T09:09:39Z RV-SUP08 | pass | 證據過期 |
+| E2E-AP-MG-01 | TCS-Autopilot E2E-AP-MG-01（對應 AC-MG-01g、01j） | RV-AP-MG01 | 2026-12-30T12:15:09Z RV-AP-MG01 | pass | 證據過期 |
+| E2E-SFG-1 | TCS-SystemFileGuard E2E-SFG-1（對應 REQ-SFG-01、REQ-SFG-08） | RV-SFG1 | 2026-12-30T08:39:16Z RV-SFG1 | pass | PASS |
+| E2E-SFG-2 | TCS-SystemFileGuard E2E-SFG-2（對應 REQ-SFG-07） | RV-SFG2 | 2026-12-30T08:41:51Z RV-SFG2 | pass | PASS |
+| E2E-SFG-3 | TCS-SystemFileGuard E2E-SFG-3（對應 REQ-SFG-07） | RV-SFG3 | 2026-12-30T08:39:45Z RV-SFG3 | pass | PASS |
+| E2E-QW-26 | TCS-QuotaWall E2E-QW-26 | RV-QW26 | 2026-12-30T08:53:50Z RV-QW26 | pass | 證據過期 |
+| E2E-QW-27 | TCS-QuotaWall E2E-QW-27 | RV-QW27 | 2026-12-30T10:34:13Z RV-QW27 | pass | 證據過期 |
