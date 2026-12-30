@@ -4,8 +4,9 @@
   1. **同時跑的上限**：同時執行中的不超過 `workers` 個；用真排程的不超過 `sched` 個、
      會花額度的不超過 `quota` 個。三個名額各自獨立地擋；放不下就等有人結束，不得卡住。
   2. **失敗單獨重跑**：第一輪沒過的案例（含異常結束），全部跑完後**一次一個**單獨再跑一次，
-     以第二次為準（第一次失敗常只是被同批的別人干擾）。rc=2（環境缺件）不重跑；**偵測到洩漏的
-     也不重跑**：東西真的留在機器上，重跑過不等於沒發生，直接判失敗。
+     以第二次為準（第一次失敗常只是被同批的別人干擾）。rc=2（環境缺件）也重跑一次：同批的沙盒
+     一起問額度端點會被限流（429），「量不到額度」常是我們自己造成的。**偵測到洩漏的不重跑**：
+     東西真的留在機器上，重跑過不等於沒發生，直接判失敗。
   3. **有兩種案例單獨跑**（`SOLO_CASES`／`SOLO_FAMILIES`，等平行段結束後一次一個）：會再跑別的
      案例的，和別人同時跑等於疊好幾套；會跑真全套的（真 `git push`），會把整台機器的核心吃滿、害
      同時在跑的別人逾時。其中 RV-SE03 會把全部案例平行跑一遍、各自入帳，所以要補它時先跑它，再重新
@@ -198,10 +199,10 @@ def run(root: Path, items: list[Item], limits: Limits, *,
             if not running:
                 break  # 沒人可跑又沒人跑得完：不死鎖
             sleep(1.0)
-        # 一次一個：先跑該單獨跑的，再把失敗的重跑一次（環境缺件與洩漏不重跑）
+        # 一次一個：先跑該單獨跑的，再把沒過的重跑一次（洩漏不重跑）
         by_id = {i.id: i for i in items}
         todo = [(i, None) for i in items if i.solo]
-        todo += [(by_id[r.id], r) for r in results if r.rc not in _STATUS and r.reason != LEAK]
+        todo += [(by_id[r.id], r) for r in results if r.rc != 0 and r.reason != LEAK]
         for n, (item, first) in enumerate(todo, start=1):
             began = clock()
             alone_now.append(handle := start(item, True))

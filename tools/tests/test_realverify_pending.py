@@ -350,13 +350,22 @@ class PendingMainTest(unittest.TestCase):
         self.assertIn("table=failed", out)
         self.assertIn("git log rc=128", out)
 
-    def test_env_missing_is_rc2_without_rerun(self) -> None:
-        """為什麼這重要：環境缺件不是「壞掉」，重跑也補不回來（會白燒額度）。
+    def test_env_missing_twice_is_rc2(self) -> None:
+        """為什麼這重要：環境真的缺件不是「壞掉」，呼叫端要分得出來；也不能一直重跑。
         """
-        rc, out = self._run_main([pending.Item("e1", False, False, 10.0)], {"e1": 2})
+        rc, out = self._run_main([pending.Item("e", False, True, 10.0)], {"e": 2}, {"e": 2})
         self.assertEqual(rc, 2)
         self.assertIn("PENDING_VERDICT=env", out)
         self.assertIn("env=1", out)
+        self.assertEqual([e[2] for e in self.harness.events if e[0] == "start"], [False, True])
+
+    def test_env_missing_caused_by_the_batch_gets_a_second_chance(self) -> None:
+        """為什麼這重要：同批的沙盒一起問額度端點會被限流，「量不到額度」是我們自己造成的；
+        不給第二次機會，這種案例在平行段永遠拿不到通過紀錄（2026-12-31 RV-WP71）。
+        """
+        rc, out = self._run_main([pending.Item("e", False, True, 10.0)], {"e": 2}, {"e": 0})
+        self.assertEqual(rc, 0)
+        self.assertIn("interfered=1", out)
 
     def test_nothing_to_run_is_ok(self) -> None:
         """為什麼這重要：沒事可跑要算成功，否則 nightly 會天天紅。

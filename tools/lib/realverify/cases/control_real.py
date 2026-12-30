@@ -98,8 +98,10 @@ def online_sids() -> set[str]:
     return sids
 
 
-def sentinel_query(pattern: str) -> list[str]:
-    rc, out = ps(f"Get-ScheduledTask | Where-Object TaskName -like '{pattern}' | ForEach-Object {{ $i = $_ | Get-ScheduledTaskInfo; "
+def sentinel_query(pattern: str, *, real_only: bool = False) -> list[str]:
+    """`real_only`＝不列真機案例沙盒自己的哨兵（逐字稿或腳本路徑帶沙盒目錄名）：別的案例同時在跑時，它們來來去去不是真環境變了。"""
+    mine = " | Where-Object { \"$($_.Actions.Arguments) $($_.Actions.WorkingDirectory)\" -notmatch 'RealVerify[-_]sbx' }" if real_only else ""
+    rc, out = ps(f"Get-ScheduledTask | Where-Object TaskName -like '{pattern}'{mine} | ForEach-Object {{ $i = $_ | Get-ScheduledTaskInfo; "
                  "\"$($_.TaskName)|$($i.NextRunTime)|$($i.LastTaskResult)\" }")
     if rc != 0:  # 查不到不得當成「一支都沒有」：前後兩次都空，比對就永遠相等
         raise AssertionError(f"列不出排程 {pattern}：rc={rc} {out[:200]}")
@@ -119,7 +121,7 @@ def real_sentinels(sb: Sandbox, *, with_next: bool = False, live: set[str] | Non
     活著的真哨兵 NextRunTime 本來就每 15 分鐘前進，逐字比對 NextRunTime 會被它的正常巡邏誤判；
     殘骸（NextRunTime 空）被拆或被改會讓這一列變——那才是本案要守的性質。`with_next=True` 才列 NextRunTime|LastTaskResult 原值。
     前後兩次比對要傳同一個 `live`（`online_sids()` 在本案開頭取一次）。"""
-    return sentinel_rows(sentinel_query("AutoSDD_Sentinel_*"), sb.sid, online_sids() if live is None else live, with_next=with_next)
+    return sentinel_rows(sentinel_query("AutoSDD_Sentinel_*", real_only=True), sb.sid, online_sids() if live is None else live, with_next=with_next)
 
 
 @contextlib.contextmanager
