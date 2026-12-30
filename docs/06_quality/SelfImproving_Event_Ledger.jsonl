@@ -339,3 +339,10 @@
 {"seq":339,"t":"2026-12-26T03:00:11+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-25T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=CONTINUE acct=none win=none wk=none cap=2 measured_at=none expires_at=2026-12-26T03:03:05+08:00 vid=bf"}
 {"seq":340,"t":"2026-12-26T13:45:11+08:00","kind":"run.close","by":"patrol","run":"RUN-SI-023","no_event":true}
 {"seq":341,"t":"2026-12-26T21:00:07+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-26T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:00 落在黑窗 ['21:00-01:30']"}
+{"seq":342,"t":"2026-12-27T10:37:47+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-26T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=CONTINUE acct=none win=none wk=none cap=2 measured_at=none expires_at=2026-12-27T10:40:10+08:00 vid=bf"}
+{"seq":343,"t":"2026-12-27T21:00:04+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-27T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:00 落在黑窗 ['21:00-01:30']"}
+{"seq":344,"t":"2026-12-28T20:10:02+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-27T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=CONTINUE acct=none win=none wk=none cap=2 measured_at=none expires_at=2026-12-28T20:12:51+08:00 vid=bf"}
+{"seq":345,"t":"2026-12-28T21:09:53+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-28T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:09 落在黑窗 ['21:00-01:30']"}
+{"seq":346,"t":"2026-12-29T21:45:10+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-29T21:00:00+08:00","reason":"blackout","detail":"本機時分 21:45 落在黑窗 ['21:00-01:30']"}
+{"seq":347,"t":"2026-12-30T01:30:05+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-29T21:00:00+08:00","reason":"quota-band","detail":"額度帶 QUOTA_VERDICT=PARK acct=eaf5241f6fe2 win=2026-12-30T02:40:00+08:00 wk=none cap=0 measured_at=2026-12-30T01:30:03+08:"}
+{"seq":348,"t":"2026-12-30T02:45:05+08:00","kind":"sched.skip","by":"patrol","due_at":"2026-12-29T21:00:00+08:00","reason":"other-driver","detail":"近 30 分鐘內有對話記錄"}
