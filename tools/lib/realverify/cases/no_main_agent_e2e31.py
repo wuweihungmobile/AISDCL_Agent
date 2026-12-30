@@ -154,7 +154,7 @@ def rv_nma7(ctx: CaseContext) -> None:
     """E2E-NMA-31：週額度用完→關窗→各排程叫起→3 天後重開，全程零啟動且開場接得上。"""
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
-    write_excludes(sb.root, ("/home/", "/docs/"))
+    write_excludes(sb.root, ("/home/", "/docs/", "/legacy_ci.py", "/pb.yaml", "/run_session_start.py"))
     (sb.home / "handoff").mkdir(exist_ok=True)
     (sb.root / "home" / ".claude" / "sessions").mkdir(parents=True, exist_ok=True)
     shutil.copytree(REPO / "docs" / "06_quality", sb.root / "docs" / "06_quality",
@@ -226,10 +226,11 @@ def rv_nma7(ctx: CaseContext) -> None:
                    "沒做完", "last-stop", "handoff --ack"]
         missing = [n for n in needles if n not in block]
         ctx.check(not missing, f"④ 簡報缺 {missing}\n{block}")
-        out = ctl(sb, "last-stop", extra=ls._env(sb))
+        fresh = dict(ls._env(sb), CLAUDE_CODE_SESSION_ID=new_sid)  # 重開的是新視窗
+        out = ctl(sb, "last-stop", extra=fresh)
         ctx.check("LAST_STOP=found" in out.stdout, f"last-stop：{out.stdout[-300:]}{out.stderr[-300:]}")
         record = Path(out.stdout.split("停工紀錄：")[1].splitlines()[0])
-        acked = ctl(sb, "handoff", "--ack", str(record), extra=ls._env(sb))  # ⑤
+        acked = ctl(sb, "handoff", "--ack", str(record), extra=fresh)  # ⑤
         ctx.check(acked.returncode == 0, f"ack rc={acked.returncode} {acked.stderr[-200:]}")
         again = ls._block(_session_start(ctx, sb, str(uuid.uuid4()), later))  # ⑥
         ctx.check(not again, f"⑥ ack 後仍出現：{again!r}")
