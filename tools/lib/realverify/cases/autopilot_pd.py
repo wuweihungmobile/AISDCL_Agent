@@ -68,7 +68,9 @@ def judge_rate(rc: int, output: str, board_jobs: int | None) -> tuple[str, str]:
     total = sum(int(m.group(i)) for i in (1, 2, 3))
     if total != board_jobs:
         return "fail", f"三桶合計 {total} ≠ 看板現值的紅 job 數 {board_jobs}"
-    return "pass", f"{m.group(0)}（看板現值紅 job {board_jobs}）"
+    # 窗內零紅是我們要的狀態，不能因此判環境缺件；但只驗到「歸零對得上」，要在證據裡講明
+    weak = "；窗內沒有紅，對數字沒有鑑別力（鑑別力由 judge_rate 的單元測試負責）" if board_jobs == 0 else ""
+    return "pass", f"{m.group(0)}（看板現值紅 job {board_jobs}{weak}）"
 
 
 class _Push:

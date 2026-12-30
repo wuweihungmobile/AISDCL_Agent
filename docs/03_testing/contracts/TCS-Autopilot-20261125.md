@@ -52,7 +52,7 @@
 | REQ-AP-MG-03 | 驗證載具測的是合入樹：`.venv` 連結＋`PYTHONPATH`＋每次執行期自證（`carrier_leak`）＋三子樹紅綠自證；連結清理只刪連結；空間不足 `no_space`；機器本地狀態白名單帶入並逐筆驗雜湊、合入前快檢，紅才在主樹 HEAD 只重跑紅的模組判歸屬（本來就紅 ⇒ `carrier_divergence`，不算代理的紅；OI-20261209-006）；`.env` 不進 clone、以路徑覆寫唯讀讀主樹那一份，clone 不帶 `--local`、跨卷時空間檢查加計物件庫（v1.3，R-02） | APD §3.2 步 0／1／4.5／4.7／5／6；ADR-018 D1～D3、D5 | 待實作 |
 | REQ-AP-WT-01 | 代理 worktree 起點＝本地 HEAD（`worktree.baseRef: "head"`）；merge 記錄 `base_drift`；合入後殘留代理分支／worktree 普查 | APD §3.1；ADR-018 D4 | 待實作 |
 | REQ-AP-G1-01 | 帳本淨額棘輪：推送期逐 ref 比 pre-push stdin 的 `<local_sha>` 對 `<remote_sha>`（不讀工作樹）並阻斷；提交期只出聲 | APD §4.1 | 待實作 |
-| REQ-AP-G1-02 | 推送閘：淨額 > 0 ⇒ 產同輪修復任務書、前綴推送可達；判決非 `CONTINUE` 不推 | APD §4.2、§4.3 | 待實作 |
+| REQ-AP-G1-02 | 推送閘：淨額 > 0 ⇒ 產同輪修復任務書、前綴推送可達；判決 `PARK`／`HALT_WEEKLY`／判不出不推，其餘照推（2026-12-30 修訂，OI-20261230-003） | APD §4.2、§4.3 | 待實作 |
 | REQ-AP-G1-03 | `AUTOSDD_NET_RATCHET_OFF` 在 `CLAUDECODE` 或 `AUTOSDD_UNATTENDED` 下無效並出聲 | APD §5 | 待實作 |
 | REQ-AP-G1-04 | 提交／推送期治理閘逃生口族（`AUTOSDD_NET_RATCHET_OFF`、`AUTOSDD_SNAPSHOT_GATE_OFF`）一律經單一述詞 `human_escape.honored()`；族名直接環境讀取只准出現在該檔；族常數只增不減 | 主控代決 ②；APD §5；SelfImproving_Ledger_DB_PRD AC-LD-12-3 註記 | 待實作（快照閘本身未實作，見 §5 OI 需求） |
 | REQ-AP-ASK-01 | AskUserQuestion 類別閘：只放行 `[IRREVERSIBLE]`（必填系統與原因）、`[COST]`（必填服務與預估 > 50 美元；服務為 Claude／Anthropic 且 `billing=subscription_only` 擋）、`[K1]`（須寫「須掌舵者親打」、選項不含「核准」）；「要不要＋可代決動作」句型阻斷（不論標籤；v1.2：動作詞須為被問的對象＝疑問詞之後 12 字元內的複合動作詞，單詞「繼續」不收；阻斷訊息不得把不可復原或花錢的動作交給模型決定）；名詞不阻斷；無人窗口全擋；放行落 `ask_allowed` | R-4.5.12-3～5【v2.1.29 勘誤】；APD §7 | 待實作 |
@@ -570,7 +570,7 @@
 
 ### 9.4 工作包任務（給 Developer；鐵律七持有面已切；並行性依 APD §21.10，兩處修正見 U-4）
 
-共通「合入前守門」（每個 WP 的任務書逐字帶；代理自稱綠不可信，`python tools/autopilot.py merge --branch <分支>` 全套才現形）：①`tools/tests` 過長行棘輪（ruff 量**東亞字寬**，新測試行寬 ≤ 現行上限，中文行用 `ruff check` 實跑）；②護欄層行數棘輪重釘（`SPECIAL_FILES`、c1c2、`_TREE_FILE_FLOORS`、`MIN_TESTS`＋`sync_onboarding_baselines`）**只准收尾單人窗口（CLOSE）做**，並行包只回報建議值；③帳本（缺陷／OIR／RealVerify 結果）**只准 CLOSE 寫**，代理禁寫；缺陷號用暫號、帳本識別碼形字面不寫進程式註解；④新 `tools/lib` 檔與新目錄必須進 `windows-compat-ci.yml`／`macos-compat-ci.yml` 的 `paths`（`tools/lib/ciwait/**`、`tools/lib/failure_patterns.py`、`tools/lib/autopilot/**`、`tools/lib/openitems/**`、`tools/act/**`），同 commit 由 CLOSE 收；⑤新測試檔 docstring 指名受測模組（`tools/tests` 結構鎖）；⑥LOC 分級現查 `python AutoClaude/tools/check_loc_budget.py --json`（merge 477／carrier 429／pushgate 214／core 323／verbs 354 已高，新邏輯不進這些檔）；⑦只跑受影響測試檔（同機只准一套全套，OI-20261207-017）；⑧並行包不重釘、不寫帳本、不 git 操作（commit 由主控）。
+共通「合入前守門」（每個 WP 的任務書逐字帶；代理自稱綠不可信，`python tools/autopilot.py merge --branch <分支>` 全套才現形）：①`tools/tests` 過長行棘輪（ruff 量**東亞字寬**，新測試行寬 ≤ 現行上限，中文行用 `ruff check` 實跑）；②測試類別支數變少時提交訊息寫一行 `移除測試：<理由>`，`MIN_TESTS`、`_TREE_FILE_FLOORS`、ONBOARDING 由合入工具寫（2026-12-30 修訂，ADR-XPLAT-019；原文為人工重釘行數棘輪）；`SPECIAL_FILES` **只准收尾單人窗口（CLOSE）改**，並行包只回報建議值；③帳本（缺陷／OIR／RealVerify 結果）**只准 CLOSE 寫**，代理禁寫；缺陷號用暫號、帳本識別碼形字面不寫進程式註解；④新 `tools/lib` 檔與新目錄必須進 `windows-compat-ci.yml`／`macos-compat-ci.yml` 的 `paths`（`tools/lib/ciwait/**`、`tools/lib/failure_patterns.py`、`tools/lib/autopilot/**`、`tools/lib/openitems/**`、`tools/act/**`），同 commit 由 CLOSE 收；⑤新測試檔 docstring 指名受測模組（`tools/tests` 結構鎖）；⑥LOC 分級現查 `python AutoClaude/tools/check_loc_budget.py --json`（merge 477／carrier 429／pushgate 214／core 323／verbs 354 已高，新邏輯不進這些檔）；⑦只跑受影響測試檔（同機只准一套全套，OI-20261207-017）；⑧並行包不重釘、不寫帳本、不 git 操作（commit 由主控）。
 
 | WP | 動的檔 | 寫的測試檔 | 鎖持有面 | 並行 |
 |---|---|---|---|---|

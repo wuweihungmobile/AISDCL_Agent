@@ -208,12 +208,14 @@ def repin(clone: Path, env: Mapping[str, str], base: str) -> list[str]:
     after = testdelta.probe(clone, env, sys.executable)
     if not before or not after:
         return ["測試名收集失敗（探針無輸出）：不拿殘缺的數字寫檔"]
-    broken = [f"收集時模組載入失敗（{where}）：{e}"
-              for where, snap in (("main", before), ("候選", after)) for e in snap["errors"]]
-    if broken:
-        return broken
-    delta = testdelta.compare(before["ids"], after["ids"])
+    if after["errors"]:
+        return [f"收集時模組載入失敗（候選）：{e}" for e in after["errors"]]
     reason = testdelta.waiver(messages)
+    main_broken = [f"收集時模組載入失敗（main）：{e}" for e in before["errors"]]
+    if main_broken and not reason:
+        return [*main_broken, "main 上這幾支比不了支數；本批若就是來修它，提交訊息寫一行"
+                " `移除測試：<為什麼比不了、怎麼確認沒有少>` 後重跑"]
+    delta = testdelta.compare(before["ids"], after["ids"])
     unexplained = bool(delta.shrunk and not reason)
     problems = testdelta.blocked(delta) if unexplained else []
 
@@ -223,6 +225,7 @@ def repin(clone: Path, env: Mapping[str, str], base: str) -> list[str]:
             "skip 棘輪實測失敗（探針無輸出）：無法重釘 _TREE_FILE_FLOORS／_SITE_CLASS_CENSUS"
         )
     applied, missing = apply_skip(clone, data) if data else ([], [])
+    applied += main_broken  # 有交代才走到這裡；沒比到的模組照樣留在紀錄裡
     problems += missing
     old, lowered, why = apply_min_tests(
         clone, after["count"], may_lower=bool(delta.shrunk and reason))

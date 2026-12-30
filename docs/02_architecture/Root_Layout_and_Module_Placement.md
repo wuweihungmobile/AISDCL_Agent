@@ -31,7 +31,7 @@
 | 套件內 SQL 遷移資料目錄 | `tools/lib/<module>/sql/`（檔名 `V<NNN>__<slug>.sql`；資料目錄，不是子套件，不放 `__init__.py`） | **WHY**：遷移檔是資料不是程式；套件的能力登記鎖只掃套件根層 `*.py`，子套件會成鎖的盲區，資料目錄則不造成盲區。規則：檔名 `V<NNN>__<slug>.sql`、`UTF-8` 無 BOM、`LF` 行尾（根 `.gitattributes` 使 sha256 跨平台一致）；**只追加**：已發佈的檔不得改寫，改寫即讓執行器回 `MIGRATION-CHECKSUM`；**不含密碼**：連線憑證只走 `SI_DB_DSN` 與 `PGPASSFILE`；`sql/` 隨套件 glob（SelfImproving 為 `tools/lib/selfimproving/**`）一併列入 `non_evolvable_globs`，不另加 glob（改 `params.json` 即判準指紋變動） |
 | 指令入口 | `tools/<module>.py`（薄殼：argparse、stdio UTF-8、輸出格式；**不含判準**） | 指令字面 `python tools/<module>.py <verb>` 是對外契約，寫進 PRD／TCS／SOP 後不得因搬遷改變 |
 | 量測探針 | `tools/probe/<module>_*.py` | 不接閘門 rc；檔頭自述 |
-| 測試 | `tools/tests/test_<module>_*.py` | 進根層全套；新增即撞護欄層棘輪（見記憶 `guard-ratchet-repin-ritual`） |
+| 測試 | `tools/tests/test_<module>_*.py` | 進根層全套；支數與下限由合入工具比對、寫入，不用人工重釘；刪測試在提交訊息寫一行 `移除測試：<理由>`（ADR-XPLAT-019） |
 | PG 專屬契約測試（需真 PostgreSQL 的測試） | `tools/tests_pg/`（`tools/tests/` 的兄弟目錄；檔名 `test_<module>_<topic>.py`） | **WHY**：`tools/tests/` 是 `run_root_unittests` 的 discover 根——`SKIP-M6` 只在該根評、skip 政策與檔數下限皆以它為鍵，無 PG 的機器會把真 PG 測試全判成 skip；故 PG 測試住兄弟目錄、**不在 discover 根內**，由專屬 CI 工作以 `SI_TEST_PG_DSN` 連線執行，`SI_TEST_PG_REQUIRED=1` 時缺 DSN＝失敗而非略過。**代價**：仍受 LOC 分級管轄（只有名為 `tests` 的目錄豁免；落 `guardrail_cli`，單檔 ≤750 斷言行）與 ruff 全規則管轄（`tools/ruff.toml` 的 E501 豁免只涵蓋目錄名 `tests`，每行顯示寬度須 ≤100、CJK 算 2）；**不受**行數棘輪管轄（只數 `tools/tests/*.py`）、**不受** skip 政策管轄。**上限**：每階段 ≤4 檔，不計入 `tools/tests` 的每階段 ≤3 檔 |
 | 執行期協定資料（機器讀） | `docs/06_quality/<Module>_Protocol/`（`params.json`、指標副本 `metrics.md`…） | 先例：`FiveQuestion_Audit_Protocol/`、`SelfImproving_Protocol/` |
 | 帳本（人寫、機器驗） | `docs/06_quality/<Module>_<Kind>_Ledger.md`；超長原文附註檔 `docs/05_development/<Module>_<Kind>_Ledger_notes.md` | 列 ≤700 bytes、只追加（各帳本自己的 TCS 定） |

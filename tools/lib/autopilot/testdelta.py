@@ -20,7 +20,8 @@ _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FLOOR_MODULES = ("tools/tests/test_subprocess_encoding_hygiene.py",
                  "tools/tests/test_platform_neutral_paths.py")
 RECORD_PREFIX = "chore(autopilot): 合入紀錄 "
-WAIVER = re.compile(r"^移除測試[：:][ \t]*(\S.{9,}?)[ \t]*$", re.M)
+#: 理由以 `<` 開頭＝照抄 `blocked()` 印的佔位字串，不算交代。
+WAIVER = re.compile(r"^移除測試[：:][ \t]*((?!<)\S.{9,}?)[ \t]*$", re.M)
 _MARK = "TESTDELTA="
 
 _PROBE = r"""
@@ -112,9 +113,15 @@ def waiver(messages: str) -> str:
     return m.group(1) if m else ""
 
 
+def _said(row: tuple[str, int, int]) -> str:
+    cls, before, after = row
+    same = "（刪了自己的、又搬進別的，支數才沒變）" if before == after else ""
+    return f"{cls} {before}→{after}{same}"
+
+
 def blocked(delta: Delta) -> list[str]:
     return [
-        *[f"測試類別變少沒有交代：{k} {a}→{b}" for k, a, b in delta.shrunk],
+        *[f"測試類別變少沒有交代：{_said(row)}" for row in delta.shrunk],
         "補救：在該分支加一行交代後重跑——git commit --allow-empty -m "
         "\"test: 移除測試\" -m \"移除測試：<理由，至少 10 字>\"",
     ]
@@ -143,7 +150,7 @@ def record(delta: Delta, reason: str, before: int, after: int, numstat: str, mes
            f"（增 {delta.added} 減 {delta.removed}）（{ids}）"]
     if delta.shrunk:
         out += [f"移除測試：{reason}",
-                "變少的類別：" + "、".join(f"{k} {a}→{b}" for k, a, b in delta.shrunk)]
+                "變少的類別：" + "、".join(map(_said, delta.shrunk))]
     if changed:
         out.append("自動改的數字：" + "；".join(changed))
     return "\n".join(out)

@@ -172,9 +172,42 @@ class TestDeltaBlockTest(unittest.TestCase):
         self.assertTrue(any("移除測試：" in p and "git commit --allow-empty" in p for p in problems))
         self.assertEqual(w.min_tests(), 3, "沒交代不得往下改 MIN_TESTS")
 
-    def test_reason_shorter_than_ten_chars_does_not_count(self) -> None:
-        w = _World(self, _THREE, _TWO, messages=("移除測試：不要了",))
-        self.assertTrue(any("test_a.T 3→2" in p for p in w.repin()))
+    def test_too_short_or_copied_placeholder_is_not_a_reason(self) -> None:
+        for said in ("移除測試：不要了", "移除測試：<理由，至少 10 字>"):
+            with self.subTest(said):
+                w = _World(self, _THREE, _TWO, messages=(said,))
+                self.assertTrue(any("test_a.T 3→2" in p for p in w.repin()))
+
+    def test_failed_collection_on_either_side_blocks_and_moves_nothing(self) -> None:
+        """探針掛掉不是「零支」：哪一邊收不到都要擋，否則刪掉的測試會靜默通過（行數帳已退役）。"""
+        cand = {"test_a.py": _case_a("test_1", "test_2"), "test_b.py": _case_a("test_9")}
+        real = rp.testdelta.probe
+        for silent, side in enumerate(("main", "候選")):
+            with self.subTest(side):
+                w = _World(self, _THREE, cand)
+                head, seen = _git(w.c, "rev-parse", "HEAD"), []
+
+                def probe(*a, silent=silent, seen=seen, **kw):
+                    seen.append(1)
+                    return {} if len(seen) == silent + 1 else real(*a, **kw)
+
+                with mock.patch.object(rp.testdelta, "probe", probe):
+                    problems = w.repin()
+                self.assertTrue(any("收集失敗" in p for p in problems), problems)
+                self.assertEqual((_git(w.c, "rev-parse", "HEAD"), w.min_tests()), (head, 3))
+
+    def test_a_module_broken_on_main_needs_a_reason_and_is_recorded(self) -> None:
+        """main 上就載入不了的模組比不了支數：來修它的分支要有路走，但要交代、要留紀錄。"""
+        base = {**_THREE, "test_b.py": "import no_such_module_zz\n"}
+        cand = {"test_b.py": _case_a("test_9")}
+        w = _World(self, base, cand)
+        problems = w.repin()
+        self.assertTrue(any("（main）" in p and "test_b" in p for p in problems), problems)
+        self.assertEqual(w.min_tests(), 3)
+        w = _World(self, base, cand, messages=("移除測試：main 的 test_b 載入失敗，本批修好它",))
+        self.assertEqual(w.repin(), [])
+        self.assertEqual(w.min_tests(), 4)
+        self.assertIn("載入失敗（main）：test_b", w.last_message())
 
     def test_class_that_only_inherits_is_counted(self) -> None:
         base = {"test_a.py": _module(("Base", "unittest.TestCase", ["test_1", "test_2"]),
@@ -198,7 +231,7 @@ class TestDeltaBlockTest(unittest.TestCase):
                 "test_b.py": _module(("B", "unittest.TestCase", ["test_x"]))}
         w = _World(self, base, cand)
         problems = w.repin()
-        self.assertTrue(any("test_b.B" in p for p in problems), problems)
+        self.assertTrue(any("test_b.B 1→1（刪了自己的" in p for p in problems), problems)
 
 
 class TestDeltaPassTest(unittest.TestCase):

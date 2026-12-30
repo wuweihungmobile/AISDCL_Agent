@@ -66,6 +66,8 @@ class JudgeRateTest(unittest.TestCase):
         self.assertEqual(pd.judge_rate(1, self.LINE, 4)[0], "pass")  # 看板過期仍印量
         self.assertEqual(pd.judge_rate(0, self.LINE, 5)[0], "fail")  # 與看板現值對不上
         self.assertEqual(pd.judge_rate(0, "CI_PD m_pd1= days=14", 0)[0], "fail")
+        got = pd.judge_rate(0, "CI_PD m_pd1=0 m_pd2=0 unknown=0 days=14", 0)
+        self.assertEqual((got[0], "沒有鑑別力" in got[1]), ("pass", True), got)
         self.assertEqual(pd.judge_rate(3, "", None)[0], "env")
 
 
