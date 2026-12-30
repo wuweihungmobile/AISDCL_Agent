@@ -1437,6 +1437,8 @@ class MachineStateIsolationTest(unittest.TestCase):
         self.assertEqual(probe_wall_problem(0.0, 0.6, 90.55), "")  # shim 端 89.95 s
         for t_end in (80.6, 88.0, 97.0, 150.6):  # 逾時設錯，或被 shim 拖住
             self.assertNotEqual(probe_wall_problem(0.0, 0.5, t_end), "", t_end)
+        # 逾時被設成 85 秒，前置 6 秒剛好把整段撐過 90 秒：shim 端下限（90 − slack）必須擋下
+        self.assertNotEqual(probe_wall_problem(0.0, 6.0, 91.0), "")
 
 if __name__ == "__main__":
     unittest.main()
