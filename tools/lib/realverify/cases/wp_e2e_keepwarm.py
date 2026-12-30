@@ -39,6 +39,7 @@ from .wp_e2e_batch import _last
 from .wp_e2e_drive import (
     _disarm_prefix,
     _drive_setup,
+    _switch_on_tasks,
     _events_of,
     _open_and_drive,
     _prefix_tasks,
@@ -205,10 +206,15 @@ def rv_wp72(ctx: CaseContext) -> None:
         r = ctx.run_claude(sb, "Reply with exactly: RV_WP72_BUSY", timeout_s=150)
         ctx.check(r.rc == 0, f"主控回合 rc={r.rc}")
         mark_human_present(ctx, sb)
+        held, held_drv = _open_and_drive(sb)  # 預設（不帶放行開關）：交主控、不重排，下面 kick 仍只算 3 列
+        out0 = _run_driver(sb, held, held_drv["task"])
+        ctx.check("OPENITEMS_DRIVER=handed_to_main" in _last(out0.stdout), f"預設應交主控：{_last(out0.stdout)!r} {out0.stderr[-200:]}")
+        ctx.check(not [e for e in _events_of(sb, held) if e["ev"] in ("start", "attempt")], f"被拒的項目不得起跑或記次：{_events_of(sb, held)}")
+        ctx.evidence(f"RV-WP72 預設（不帶開關）：{_last(out0.stdout)}；無 start／attempt")
         items = []
         for _ in range(3):
             item, drv = _open_and_drive(sb)
-            out = _run_driver(sb, item, drv["task"])
+            out = _run_driver(sb, item, drv["task"], {"AUTOSDD_HEADLESS_AUTOSTART": "1"})  # 對照組
             last = _last(out.stdout)
             ctx.check(out.returncode == 0 and "OPENITEMS_DRIVER=deferred" in last and "reason=interactive" in last, f"{item} 應 deferred(interactive)：rc={out.returncode} {last!r}")
             items.append(item)
@@ -283,6 +289,11 @@ def _stub_site(ctx: CaseContext, sb, site: str) -> None:
     ctx.check(r.returncode == 0 and "kick=ok n=3" in r.stdout, f"{site} 呼叫點 kick 應成功：rc={r.returncode} {r.stdout[-200:]!r} {r.stderr[-200:]!r}")
 
 
+def _prefix_of(drives: dict) -> str:
+    """沙盒排程前綴（AutoSDD_OpenItemSbx_<8 碼>_），取自任一 drive 的工作名。"""
+    return re.match(r"AutoSDD_OpenItemSbx_[0-9a-f]{8}_", next(iter(drives.values()))["task"])[0]
+
+
 def _trigger_still_deferred(ctx: CaseContext, sb, items: list[str]) -> None:
     """(v)：等重排時刻真觸發。每個時槽前後保持「有真人在場」（真 `claude -p` 回合＋真人提示記錄），run-driver 觸發時仍讓路。"""
     drives = _latest_drives(sb, items)
@@ -291,6 +302,7 @@ def _trigger_still_deferred(ctx: CaseContext, sb, items: list[str]) -> None:
     base = {i: len([e for e in _events_of(sb, i) if e["ev"] == "attempt"]) for i in items}
     base_start = {i: sum(e["ev"] == "start" for e in _events_of(sb, i)) for i in items}
     base_drive = {i: sum(e["ev"] == "drive" for e in _events_of(sb, i)) for i in items}
+    _switch_on_tasks(sb, _prefix_of(drives))  # 對照組：到點觸發的 run-driver 打開放行開關
     while datetime.now().astimezone() < first - timedelta(seconds=75):
         time.sleep(15)
     r = ctx.run_claude(sb, "Reply with exactly: RV_WP72_ACTIVE", timeout_s=150)
