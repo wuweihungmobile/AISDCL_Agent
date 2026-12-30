@@ -120,7 +120,8 @@ class EngineResumeSiteTest(_Base):
         arm.assert_not_called()
         trace = (home / "traces" / erj.TRACE_NAME).read_text(encoding="utf-8").splitlines()
         refused = [json.loads(x) for x in trace if '"sideeffect_refused"' in x]
-        self.assertEqual(refused[0]["site"], "engine_resume_job.arm")
+        self.assertEqual((refused[0]["site"], refused[0]["reason"]),
+                         ("engine_resume_job.arm", "sandbox_no_lease"))
 
     def test_leased_sandbox_registers_with_expiry_and_job_env(self) -> None:
         home = self.sandbox()
@@ -335,6 +336,8 @@ class SelfImprovingSiteTest(_Base):
         self.assertNotEqual(rc, 0)
         self.assertIn("SCHED-SIDEEFFECT-REFUSED", text)
         run_argv.assert_not_called()
+        self.assertEqual([(r["site"], r["reason"]) for r in self.refused_rows(home)],
+                         [("selfimproving.sched_arm", "sandbox_no_lease")])
 
     def test_arm_sandbox_verdict_precedes_the_platform_carrier_verdict(self) -> None:
         """tools/lib/selfimproving/schedarm.py：L1 沙盒判準在站點首判，

@@ -271,6 +271,8 @@ class PlannerWiringTest(_Tmp):
         written = plan.read_text(encoding="utf-8").splitlines()
         self.assertFalse([ln for ln in written if "RELAY" in ln], "拒絕時不寫狀態塊")
         self.assertEqual(trace.call_args.args[0], "sideeffect_refused")
+        self.assertEqual((trace.call_args.kwargs["site"], trace.call_args.kwargs["reason"]),
+                         ("_register_and_record", "sandbox_no_lease"))
 
     def test_sentinel_tick_in_a_dead_sandbox_refuses_before_any_log_or_probe(self) -> None:
         home = _sandbox(self.tmp, lease_min=None)

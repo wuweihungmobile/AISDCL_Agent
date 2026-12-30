@@ -740,6 +740,8 @@ class SandboxLayoutTest(unittest.TestCase):
                 (ident["owner_pid"], ident["allow_until"], ident["sid"]),
                 (__import__("os").getpid(), None, sb.sid),
             )
+            self.assertTrue(ident["run_id"] and ident["created_at"])
+            self.assertIn("owner_started", ident)
             subprocess.run(
                 ["git", "add", "-A"],
                 cwd=str(sb.root),
@@ -826,6 +828,8 @@ class SandboxLayoutTest(unittest.TestCase):
         rows: list = []
         sb = self._trusted(rows)
         try:
+            self.assertEqual(self.porcelain(self.tmp / "host"), "", "寫身分檔後宿主工作樹不得變髒")
+            self.assertNotIn(sandbox_scope.IDENTITY_NAME, self.porcelain(sb.root))
             self.assertEqual(sb.root, sb.home / "wt")
             self.assertTrue((sb.home / sandbox_scope.IDENTITY_NAME).is_file())
             self.assertFalse(
@@ -893,6 +897,36 @@ class SandboxLayoutTest(unittest.TestCase):
         finally:
             sb.procs.clear()
             sb.cleanup()
+
+
+class TrustProbeLedgerTest(unittest.TestCase):
+    """AT-SE-30：真 prober 的 debug log（temp_file）與探針行程（process）先記帳後起行程、事後結清。"""
+
+    def test_probe_ledgers_the_debug_log_and_process_before_spawning(self):
+        rows_at_spawn: list = []
+        with tempfile.TemporaryDirectory() as dd, \
+                mock.patch.object(leases, "LEASE_DIR", Path(dd) / "L"):
+            def popen(argv, **_kw):
+                rows_at_spawn.extend(
+                    (r["kind"], r["state"])
+                    for r in leases.read_rows(next((Path(dd) / "L").glob("*.jsonl"))))
+                Path(argv[-1]).write_text(interactive.READY_MARK, encoding="utf-8")
+                return mock.Mock(**{"poll.return_value": None})
+
+            fake_os = mock.Mock(environ={})
+            fake_os.name = "nt"
+            with mock.patch.object(interactive, "os", fake_os), \
+                    mock.patch.object(interactive, "kill_tree"), \
+                    mock.patch.object(subprocess, "Popen", side_effect=popen):
+                verdict, _ = interactive.probe_ready(Path(dd), claude="x.exe")
+            after = [(r["kind"], r["state"])
+                     for r in leases.read_rows(next((Path(dd) / "L").glob("*.jsonl")))]
+        self.assertEqual(verdict, "ready")
+        self.assertIn(("temp_file", "intent"), rows_at_spawn)
+        self.assertIn(("process", "intent"), rows_at_spawn)
+        for kind in ("temp_file", "process"):
+            last = [state for k, state in after if k == kind][-1]
+            self.assertNotIn(last, ("intent", "made"), f"{kind} 應已結清：{after}")
 
 
 class KillTreeApiStaysTest(unittest.TestCase):

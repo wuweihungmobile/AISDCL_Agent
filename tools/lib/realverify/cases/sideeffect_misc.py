@@ -184,6 +184,21 @@ def _run_all_hits(name: str, text: str) -> list[str]:
     return hits
 
 
+def _se61_scan() -> tuple[list[Path], list[str]]:
+    """REQ-SE-61 範圍（workflows／SI／openitems／nightly／local_ci_gate）與其中的命中。"""
+    scope = [".github/workflows", "tools/lib/selfimproving", "tools/lib/openitems", "tools/openitems.py", "tools/run_local_nightly.ps1",
+             "tools/run_local_nightly.sh", "tools/install_windows_nightly.ps1"]
+    files: list[Path] = []
+    for rel in scope:
+        p = REPO / rel
+        files += sorted(x for x in p.rglob("*") if x.is_file() and "__pycache__" not in x.parts) if p.is_dir() else ([p] if p.is_file() else [])
+    files += sorted((REPO / "tools").glob("local_ci_gate*"))
+    hits: list[str] = []
+    for f in files:
+        hits += _run_all_hits(str(f.relative_to(REPO)), f.read_text(encoding="utf-8", errors="replace"))
+    return files, hits
+
+
 @case("RV-SE14", "sideeffect", refs=("E2E-SE-14",))
 @ends_with_sweep
 def rv_se14(ctx: CaseContext) -> None:
@@ -205,16 +220,7 @@ def rv_se14(ctx: CaseContext) -> None:
     ctx.check(inline <= 3, f"行內改動的舊行應 ≤3（R217 三 hunk）：{inline}")
     adds = sum(1 for tag, *_ in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes() if tag == "insert")
     # (2) REQ-SE-61
-    scope = [".github/workflows", "tools/lib/selfimproving", "tools/lib/openitems", "tools/openitems.py", "tools/run_local_nightly.ps1",
-             "tools/run_local_nightly.sh", "tools/install_windows_nightly.ps1"]
-    files: list[Path] = []
-    for rel in scope:
-        p = REPO / rel
-        files += sorted(x for x in p.rglob("*") if x.is_file()) if p.is_dir() else ([p] if p.is_file() else [])
-    files += sorted((REPO / "tools").glob("local_ci_gate*"))
-    hits = []
-    for f in files:
-        hits += _run_all_hits(str(f.relative_to(REPO)), f.read_text(encoding="utf-8", errors="replace"))
+    files, hits = _se61_scan()
     ctx.check(not hits, f"REQ-SE-61 範圍內不得出現同一呼叫含 realverify 與 --all：{hits[:5]}")
     ctx.evidence(f"PRD 對 {sha}：舊行全在（行內改動 {inline} 行）、新增段 {adds} 處；REQ-SE-61 範圍 {len(files)} 檔 0 筆")
     ctx.notes.append("誠實劃界：『新增行只落在附錄 A 五處＋豁免來源』無法逐段機械對映（PRD 另有其他並行修憲追加），本案例只判『修憲前每行不丟、次序不變』")

@@ -341,6 +341,11 @@ class ContractMutationTest(unittest.TestCase):
         self.assertTrue(misc._run_all_hits("x.sh", "realverify.py run --all --long\n"))
         self.assertEqual(misc._run_all_hits("x.py", 'run(["realverify.py", "sweep"])\n'), [])
 
+    def test_at_se_32_the_current_tree_has_no_hit(self) -> None:
+        files, hits = misc._se61_scan()
+        self.assertGreaterEqual(len(files), 30, "掃描面太小＝列舉壞了")
+        self.assertEqual(hits, [])
+
     def test_at_se_34_deleting_one_character_of_an_old_line_is_reported(self) -> None:
         old = ["alpha line", "beta line", "gamma line"]
         self.assertEqual(misc._prd_lost_lines(old, [*old, "appended"])[0], [])

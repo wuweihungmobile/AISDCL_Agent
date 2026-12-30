@@ -34,6 +34,7 @@ sys.path.insert(0, str(_ROOT / "tools"))
 sys.path.insert(0, str(_ROOT / "tools" / "lib"))
 
 import sandbox_scope  # noqa: E402
+import sched_isolation  # noqa: E402
 from test_sessionctl_handoff import FakeRoster, FakeRunner  # noqa: E402
 
 from lib.sessionctl import (  # noqa: E402
@@ -153,6 +154,7 @@ class FireSiteTest(_SeFence):
         self.spawn_calls: list[dict] = []
         self.resume_calls: list[dict] = []
         self.spawn_rc = self.resume_rc = 0
+        self.notified: list[tuple] = []
         self.transcript = self.tmp / f"{SID}.jsonl"
         stale = (_now() - timedelta(hours=5)).isoformat()
         self.transcript.write_text(json.dumps({"type": "assistant", "timestamp": stale,
@@ -168,7 +170,8 @@ class FireSiteTest(_SeFence):
             self.resume_calls.append(kw)
             return self.resume_rc
         seams = {"backend": self.backend, "spawn": spawn, "resume": resume, "platform": "win32",
-                 "sessions_dir": self.tmp / "sessions", "notify": lambda *_a: 0,
+                 "sessions_dir": self.tmp / "sessions",
+                 "notify": lambda *a: self.notified.append(a) or 0,
                  "transcript": lambda _s: self.transcript}
         err = io.StringIO()
         with mock.patch.object(park_cli, "_REPO", repo), contextlib.redirect_stderr(err), \
@@ -286,13 +289,18 @@ class FireSiteTest(_SeFence):
                 self.spawn_calls.clear()
                 self.resume_calls.clear()
                 self.spawn_rc = self.resume_rc = RC10
+                self.backend.disarmed.clear()
+                self.notified.clear()
                 chosen = (park.FIRE_RESUME, "t", 1) if route == "RESUME" else (
                     park.FIRE_FRESH, "t", None)
                 with mock.patch.object(park_cli, "_fire_route", return_value=chosen), \
+                        mock.patch("lib.quota_escalation.queue_notify") as queued, \
                         mock.patch.object(oldwin_park, "resume_gate",
                                           return_value={"act": "go", "reason": ""}):
                     rc, _e = self.fire(self.home, pkg, "--claude", exe)
                 self.assertEqual(rc, 0)
+                queued.assert_not_called()
+                self.assertEqual((self.notified, self.backend.disarmed), ([], [self.label]))
                 self.assertEqual(park.read_marker(SID)["status"], "refused")
                 self.assertEqual((len(self.spawn_calls), len(self.resume_calls)),
                                  (1, 0) if route == "FRESH" else (0, 1))
@@ -518,14 +526,25 @@ class RegisterSiteTest(_SeFence):
         be = mock.Mock(list_jobs=mock.Mock(return_value=[]), disarm=mock.Mock())
         env = {"AUTOSDD_TRACE_DIR": str(self.tdir)}
 
-        def retry(repo, package):
-            with mock.patch.object(oldwin_sched, "_REPO", repo), \
-                    contextlib.redirect_stderr(io.StringIO()):
-                return oldwin_sched.schedule_retry("oldsid12345", "newsid", package, when, env=env,
+        err = io.StringIO()
+
+        def retry(repo, package, extra=None):
+            with mock.patch.object(oldwin_sched, "_REPO", repo), contextlib.redirect_stderr(err):
+                return oldwin_sched.schedule_retry("oldsid12345", "newsid", package, when,
+                                                   env={**env, **(extra or {})},
                                                    arm=arm, backend=be)
         self.assertEqual(retry(self.home, pkg), (4, ""))
         self.assertEqual((calls, be.list_jobs.call_count, be.disarm.call_count), ([], 0, 0))
+        self.assertIn("sandbox_no_lease", err.getvalue())
+        self.assertEqual([(e["site"], e["reason"]) for e in self.events()
+                          if e["event"] == "sideeffect_refused"],
+                         [("oldwin_sched.schedule_retry", "sandbox_no_lease")])
         until = self.lease()
+        err.seek(0)
+        err.truncate()
+        self.assertEqual(retry(self.home, pkg, {"AUTOSDD_DESKTOP_NOTIFY": "1"}), (2, ""))
+        self.assertEqual(calls, [])
+        self.assertIn("AUTOSDD_DESKTOP_NOTIFY='1'", err.getvalue())
         self.assertEqual(retry(self.home, pkg)[0], 0)
         self.assertEqual(calls[0]["expire_at"], _secs(until))
         self.assertIn("--job-env", calls[0]["argv"])
@@ -547,10 +566,64 @@ class RegisterSiteTest(_SeFence):
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(oldwin_park._rearm(SID, pkg, when, env, _now(), S), "refused")
             self.assertEqual(self.armed, [])
+            self.lease(minutes=2)
+            self.assertEqual(oldwin_park._rearm(SID, pkg, when, env, _now(), S), "refused")
+            self.assertEqual(self.armed, [])
+            self.assertEqual([e["reason"] for e in self.events()
+                              if e["event"] == "sideeffect_refused"],
+                             ["sandbox_no_lease", "lease_shorter_than_fire"])
             self.lease()
             self.assertEqual(oldwin_park._rearm(SID, pkg, when, env, _now(), S), "ok")
         self.assertIsNotNone(self.armed[0]["expire_at"])
         self.assertIn("--job-env", self.armed[0]["argv"])
+
+    def test_at_se_40_renewing_the_lease_never_touches_the_registered_job(self) -> None:
+        """sandbox_scope.grant：續租只改身分檔——不起任何行程，已登記工作的自毀時刻無從改動。"""
+        self.lease(minutes=5)
+        boom = AssertionError("續租不得碰排程器")
+        with mock.patch.object(subprocess, "run", side_effect=boom), \
+                mock.patch.object(subprocess, "Popen", side_effect=boom), \
+                mock.patch.object(sandbox_scope, "proc_probe", return_value=(True, None)):
+            later = self.lease(minutes=25)
+            self.assertEqual(sandbox_scope.job_expiry(self.home, _now()), _secs(later))
+
+    def test_at_se_49_three_register_sites_times_four_environments(self) -> None:
+        """park／oldwin／SI 三個登記站點 × ①通知＝1 ②哨兵＝空 ③模式＝xyz ④無鍵：正式目標一律
+        登記成功且不帶 --job-env；沙盒目標 ①③ rc 2 不登記，②④ 放行、不帶壞值也不帶空哨兵旗標。"""
+        self.lease()
+        envs = (({"AUTOSDD_DESKTOP_NOTIFY": "1"}, "AUTOSDD_DESKTOP_NOTIFY"),
+                ({"AUTOSDD_SENTINEL_OFF": ""}, None),
+                ({"AUTOSDD_SESSION_SWITCH_MODE": "xyz"}, "AUTOSDD_SESSION_SWITCH_MODE"),
+                ({}, None))
+        when = (_now() + timedelta(minutes=5)).timestamp()
+        be = mock.Mock(list_jobs=mock.Mock(return_value=[]), disarm=mock.Mock())
+        for repo in (self.prod, self.home):
+            for env, bad in envs:
+                refused = bad if repo == self.home else None
+                base = {"AUTOSDD_TRACE_DIR": str(self.tdir)} if repo == self.home else {}
+                with self.subTest(repo=repo.name, env=env):
+                    before = len(self.armed)
+                    rc, err = self.park(repo, self.package(repo), env=env)
+                    self.assertEqual(rc, 2 if refused else 0, err)
+                    with mock.patch.object(oldwin_sched, "_REPO", repo), \
+                            contextlib.redirect_stderr(io.StringIO()):
+                        got = oldwin_sched.schedule_retry(
+                            "oldsid12345", "newsid", self.package(repo), when,
+                            env={**base, **env}, arm=self.arm, backend=be)
+                    self.assertEqual(got[0], 2 if refused else 0)
+                    with contextlib.redirect_stderr(io.StringIO()) as si_err:
+                        problem = sched_isolation.si_arm_problem(repo, env, None, False)
+                    if refused:
+                        self.assertEqual(len(self.armed), before)
+                        self.assertIn("rc=2", problem)
+                        self.assertIn(refused, si_err.getvalue())
+                        continue
+                    self.assertIsNone(problem)
+                    for job in self.armed[before:]:
+                        argv = " ".join(job["argv"])
+                        self.assertNotIn("AUTOSDD_SENTINEL_OFF=", argv)
+                        if repo == self.prod:
+                            self.assertNotIn("--job-env", argv)
 
 
 class RefusedReadEndTest(_SeFence):
