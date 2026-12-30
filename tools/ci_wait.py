@@ -16,8 +16,9 @@ sha=<完整 SHA> runs=<n> [mode=once] [branch=…] [green=…] [red=…]`
 `--timeout-min` 是硬上限，須小於背景工具自己的 timeout，讓本工具自己結束而不是被收掉。
 CI 非綠看板（REQ-AP-CI-40～53；`lib/ciwait/tick.py`）——任何狀態輸出都是 `CI_BOARD=` 那一行：
     --board-tick [--dry-run] [--budget N]   一趟（取證、缺陷群、重跑、寫看板與固定 Issue）；rc 0｜3
-    --board-refresh                         看板沒跟上（過期、漏紅、到點沒重跑）才派守護一趟、等至多
+    --board-refresh [--force]               看板沒跟上（過期、漏紅、到點沒重跑）才派守護一趟、等至多
                                             5 分，再印 `CI_BOARD=`；rc 同 --board；等到紅燈時自動做
+                                            --force＝自認沒落後也補（剛跑過仍不另派）
     --board [--recompute]                   讀看板（--recompute 重算不寫）；rc 0｜1 過期｜3
     --board-rate                            14 天非綠率與分母；rc 0｜1 過期｜3
     --board-check                           本機獨立對帳；rc 0｜1｜3
@@ -116,13 +117,14 @@ def _pre_push_line(state, now, days: int = 14) -> str:
     return "CI_PD " + " ".join(f"{k}={v}" for k, v in got.items()) + f" days={days}"
 
 
-def _refresh_board(say) -> None:  # noqa: ANN001
+def _refresh_board(say, force: bool = False) -> None:  # noqa: ANN001
     """看板沒跟上就補一趟（APD §21.12 十二 D3）；測試與 CI 環境不派。"""
     from datetime import datetime  # noqa: PLC0415
 
     from lib.ciwait import ghio, refresh, stopgate  # noqa: PLC0415
 
     refresh.ensure(ghio.default_runner, say=say, may_dispatch=stopgate.may_spawn(),
+                   force=force,
                    now=lambda: datetime.now().astimezone())
 
 
@@ -187,7 +189,7 @@ def _board(ns: argparse.Namespace) -> int | None:
         return tick.tick(run=run, now=now, dry_run=True, budget=0)
     else:
         if ns.board_refresh:
-            _refresh_board(lambda s: print(s, flush=True))
+            _refresh_board(lambda s: print(s, flush=True), ns.force)
             now = datetime.now().astimezone()
         rc, line = local.board_line(run, now)
     print(line)
@@ -221,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--board", action="store_true", help="印 CI_BOARD= 一行")
     ap.add_argument("--board-refresh", action="store_true",
                     help="看板沒跟上才派守護一趟（至多等 5 分），再印 CI_BOARD=")
+    ap.add_argument("--force", action="store_true",
+                    help="（--board-refresh）看板自認沒落後也補一趟")
     ap.add_argument("--recompute", action="store_true", help="（--board）自 GitHub 重算，不寫")
     ap.add_argument("--board-rate", action="store_true", help="14 天非綠率與分母")
     ap.add_argument("--board-check", action="store_true", help="本機獨立對帳")

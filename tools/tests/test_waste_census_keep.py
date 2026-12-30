@@ -256,6 +256,7 @@ class ReplayFormulaTest(unittest.TestCase):
                              (want, want, want), [m["sid"] for m in mains])
         self.assertEqual(sk.replay_p1([walled], 45.0)["saved"], 0)
 
+    def test_s2_segmented_wait_replaces_the_rewrite_with_polls(self) -> None:
         """S2：等待 9 分、每 4 分回來一次 ⇒ 2 段；成本＝2×(0.1c＋1500) 遠低於重寫 1.25c。"""
         turns = [_turn(0, cr=100_000, inp=0, tools=["PowerShell"]),
                  _turn(9, cc=100_000, cause="tool_result")]

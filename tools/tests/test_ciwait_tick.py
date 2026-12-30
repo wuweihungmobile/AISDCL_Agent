@@ -805,10 +805,10 @@ def guard_run(rid, status="completed", ago_min=60):
 class TestBoardRefresh(unittest.TestCase):
     """本機補一趟（D3）：看板沒跟上才派，全綠不派，10 分內跑過或正在跑不另派。"""
 
-    def ensure(self, hub, now=NOW, may_dispatch=True):
+    def ensure(self, hub, now=NOW, may_dispatch=True, force=False):
         said = []
         refresh.ensure(hub, say=said.append, may_dispatch=may_dispatch, now=lambda: now,
-                       sleep=lambda _s: None)
+                       sleep=lambda _s: None, force=force)
         return "\n".join(said)
 
     def boarded(self, *rows, **kw):
@@ -817,9 +817,11 @@ class TestBoardRefresh(unittest.TestCase):
         return hub
 
     def test_a_board_that_covers_everything_is_not_refreshed(self):
-        for rows in ((row(1, "success"),), (row(1, attempt=2), row(2, "success", age_h=1))):
+        for rows, hint in (((row(1, "success"),), ""),
+                           ((row(1, attempt=2), row(2, "success", age_h=1)), "--force")):
             hub = self.boarded(*rows)
-            self.assertEqual(self.ensure(hub), "")
+            said = self.ensure(hub)
+            self.assertEqual((hint in said, bool(said)), (True, bool(hint)), said)
             self.assertEqual(hub.dispatched, [])
 
     def test_a_stale_board_is_refreshed_even_when_green(self):
@@ -863,6 +865,46 @@ class TestBoardRefresh(unittest.TestCase):
                 hub.rows.append(extra)
                 said = self.ensure(hub, now=NOW + timedelta(hours=2))
                 self.assertEqual(len(hub.dispatched), expect, said)
+
+    def test_the_guards_own_finished_run_never_asks_for_another(self):
+        """守護的紅未結時，它自己剛跑完的那趟綠（起跑在看板之前、跑完在之後）不得再叫一趟：拿完成
+        時間比，就會每次推送都派、永遠補不完。"""
+        own = dict(workflow="ci-red-guard", event="schedule")
+        hub = self.boarded(row(1, attempt=2, **own))
+        self.assertNotIn(B.load(hub).items[0].state, (State.FIXED, State.ARCHIVED))
+        tail = row(9, "success", age_h=0.1, **own)
+        tail["updated_at"] = (NOW + timedelta(minutes=1)).isoformat()
+        hub.rows.append(tail)
+        said = self.ensure(hub, now=NOW + timedelta(minutes=30))
+        self.assertEqual(hub.dispatched, [], said)
+        self.assertIn("--force", said, "推不動時要講得出下一步")
+
+    def test_a_main_green_after_every_red_is_closed_sends_nothing(self):
+        """紅都結案了，之後每一支 main 綠都不該再派；改壞＝每次推送多一筆守護紀錄。"""
+        hub = self.boarded(row(1, attempt=2), row(2, "success", age_h=1))
+        board = B.load(hub)
+        board.items = [replace(i, state=State.FIXED) for i in board.items]
+        self.assertTrue(board.items and B.save(board, hub))
+        hub.rows.append(row(9, "success", age_h=-1))
+        said = self.ensure(hub, now=NOW + timedelta(hours=2))
+        self.assertEqual(hub.dispatched, [], said)
+
+    def test_an_unreadable_success_list_is_refreshed_not_waved_through(self):
+        """讀不到成功清單＝不知道有沒有漏，不得當成沒事放行。"""
+        hub = self.boarded(row(1, "success"))
+        hub.broken.add("status=success")
+        said = self.ensure(hub)
+        self.assertEqual(len(hub.dispatched), 1, said)
+        self.assertIn("成功清單讀不到", said)
+
+    def test_force_sends_one_tick_but_still_respects_a_recent_one(self):
+        """沒料到的卡住也要有出路；但 10 分內剛跑過仍不另派，`--force` 不得變成洗版的後門。"""
+        hub = self.boarded(row(1, "success"))
+        said = self.ensure(hub, force=True)
+        self.assertEqual(len(hub.dispatched), 1, said)
+        recent = self.boarded(row(1, "success"), last=guard_run(7, ago_min=5))
+        self.assertIn("不另派", self.ensure(recent, force=True))
+        self.assertEqual(recent.dispatched, [])
 
     def test_a_board_holding_a_deleted_run_is_refreshed(self):
         hub = self.boarded(row(1, attempt=2), row(2, "success", age_h=1))

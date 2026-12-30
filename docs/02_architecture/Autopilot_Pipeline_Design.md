@@ -752,7 +752,7 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 |---|---|
 | D1 | 退役 `ci-red-relay`（workflow 檔、派發步驟、`next_wait_sec` 輸出、`_next_wait` 與相關常數）。它的舊紀錄仍在，名字只留在 `model.RETIRED_WORKFLOW`：舊紅不重跑、不建議手動派、清理時一起清 |
 | D2 | 守護只剩 `schedule`（一天 4 次）與 `workflow_dispatch`；拿掉 `workflow_run` |
-| D3 | 單一入口 `python tools/ci_wait.py --board-refresh`（`ciwait/refresh.py`）：看板過期、不可信、沒收錄某筆紅、收錄的是舊一次執行、有一筆還沒取證、有到點沒做的重跑、有看板清單時間之後才完成的綠 run（main 上、與未結的紅同一支 workflow；或藏紅 workflow 而還沒查過 job 層）、或看板收著 GitHub 已沒有的非綠（紀錄被刪），才派一次守護、等它跑完（上限 5 分）、讀回看板印一行（rc 同 `--board`）；否則只讀。最近一趟 10 分內完成或正有一趟在跑就不另派。呼叫點：`autopilot push` 問推送關之前、`ci_wait` 等到紅時；收工關、`watch`、簡報只印這條指令、自己不派。沒有未結的紅、也沒有沒看過的藏紅綠 run 時一次都不派 |
+| D3 | 單一入口 `python tools/ci_wait.py --board-refresh`（`ciwait/refresh.py`）：看板過期、不可信、沒收錄某筆紅、收錄的是舊一次執行、有一筆還沒取證、有到點沒做的重跑、有看板清單時間之後才完成的綠 run（main 上、與未結的紅同一支 workflow；或藏紅 workflow 而還沒查過 job 層）、或看板收著 GitHub 已沒有的非綠（紀錄被刪），才派一次守護、等它跑完（上限 5 分）、讀回看板印一行（rc 同 `--board`）；否則只讀。最近一趟 10 分內完成或正有一趟在跑就不另派。呼叫點：`autopilot push` 問推送關之前、`ci_wait` 等到紅時；收工關、`watch`、簡報只印這條指令、自己不派。沒有未結的紅、也沒有沒看過的藏紅綠 run 時一次都不派。**複驗補充（2026-12-30）**：守護自己的綠以起跑時刻比（拿完成時間比會每趟都叫下一趟），所以守護自己的紅修好後要等下一趟排程，或 `--board-refresh --force` 立刻補；成功清單讀不到＝當成沒跟上去補 |
 | D4 | 原本靠 15 分回看的規則改由誰接手，見下表 |
 | D5 | `gate.STALE_HOURS` 6→14。推算：排程每 6 小時；GitHub 慣遲 5～7 小時，遲到量在相鄰兩趟間的變動約 2 小時；容許整趟被丟掉一次＝2×6＋2＝14。本機推送前一律先照 D3 判要不要補，這個門檻只決定「沒人補時何時判不出」 |
 | D6 | 靜態鎖（`test_ciwait_tick`）：任何 cron 每天觸發 ≤4 次；沒有 `workflow_run`；沒有 workflow 步驟派發 workflow（含 `curl`／`gh api` 打 `/dispatches`、`$GH` 這類變數形）；觸發事件只准 `push`／`pull_request`／`schedule`／`workflow_dispatch`（例外須在測試裡逐一列名）；沒有超過 5 分鐘的 `sleep`／等待 |

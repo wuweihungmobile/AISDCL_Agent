@@ -63,6 +63,8 @@ def _surplus(board: Board, run: Runner) -> str:
     計數，多了才逐筆比（與 `--board-check` 同一把尺）。"""
     listed = Counter(i.run.conclusion for i in board.items
                      if i.run.status == "completed" and i.run.conclusion != HIDDEN)
+    if not listed:
+        return ""
     counts = population.count_by_conclusion(run)
     if all(n <= counts.get(k, 0) for k, n in listed.items()):
         return ""
@@ -89,7 +91,11 @@ def behind(board: Board | None, run: Runner, now: datetime) -> str:
         due = gate.retry_due(item)
         if item.state is State.RERUN and due and now > due:
             return f"run {fact.id} 到點該重跑還沒有人做"
-    return _unseen_green(board, run, now) or _surplus(board, run)
+    try:
+        why = _unseen_green(board, run, now)
+    except ReadError as exc:  # 不知道有沒有漏：當成沒跟上去補，不放行
+        why = f"成功清單讀不到：{' '.join(str(exc).split())[:120]}"
+    return why or _surplus(board, run)
 
 
 def _latest(run: Runner) -> dict | None:
@@ -114,18 +120,21 @@ def _wait(run: Runner, floor: int, say: Callable[[str], object],
     say(f"守護 {WAIT_SEC // 60} 分內沒跑完，先讀現在的看板")
 
 
-def ensure(run: Runner, *, say: Callable[[str], object], may_dispatch: bool,
+def ensure(run: Runner, *, say: Callable[[str], object], may_dispatch: bool, force: bool = False,
            now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
            sleep: Callable[[float], None] = time.sleep) -> None:
-    """看板沒跟上就補一趟（派或等）；不回值，呼叫端接著讀看板。"""
+    """看板沒跟上就補一趟（派或等）；不回值，呼叫端接著讀看板。`force`＝自認沒落後也補（沒料到的卡住
+    也要有出路，例：守護自己的紅修好後還列著），剛跑過或正在跑照樣不另派。"""
     try:
         try:
             board = board_mod.load(run)
         except ReadError as exc:
             say(f"看板讀不到：{' '.join(str(exc).split())[:200]}")
             board = None
-        why = behind(board, run, now())
+        why = behind(board, run, now()) or ("主控指定補一趟" if force else "")
         if not why:
+            if any(i.state not in TERMINAL and not outside(i.run) for i in board.items):
+                say("看板已跟上 GitHub，仍有未結的紅；確定修好了卻還列著就加 `--force` 再補一趟")
             return
         if not may_dispatch:
             say(f"看板沒跟上（{why}）；本環境（測試／CI）不派守護")
