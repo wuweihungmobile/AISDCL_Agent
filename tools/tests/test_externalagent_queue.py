@@ -274,6 +274,7 @@ class ExamTest(Flow):
 
     def test_exam_questions_hidden_files_prove_the_bugs(self):
         """題目自洽：原始碼過不了隱藏檢查、改對了才過（在本機跑，不需容器）。"""
+        import py_compile
         import subprocess
         import sys
 
@@ -290,6 +291,10 @@ class ExamTest(Flow):
                 cmd = [sys.executable, "-B", "-m", "unittest", "-q"]
                 if qid == "E2":
                     (root / "test_money.py").write_text(MONEY_TEST, encoding="utf-8")
+                    # 覆驗先跑過一次測試、留下編譯快取；突變同長度又同一秒改寫，快取會被當成
+                    # 還有效（2026-12-31 兩個型號因此被誤判沒過）。這裡放一份永遠算有效的快取
+                    forever = py_compile.PycInvalidationMode.UNCHECKED_HASH
+                    py_compile.compile(str(root / "money.py"), invalidation_mode=forever)
                     cmd = [sys.executable, "-B", "mutcheck.py"]
                 else:
                     red = subprocess.run(cmd, cwd=root, capture_output=True)

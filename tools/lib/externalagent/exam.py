@@ -42,7 +42,9 @@ good = target.read_text(encoding="utf-8")
 
 
 def red():
-    return subprocess.run([sys.executable, "-B", "-m", "unittest", "-q", "test_money"]).returncode
+    # 突變同長度、同一秒改寫，舊的編譯快取會被當成有效：指到空的快取位置，逼它重讀原始碼
+    return subprocess.run([sys.executable, "-B", "-X", "pycache_prefix=no-cache-here",
+                           "-m", "unittest", "-q", "test_money"]).returncode
 
 
 if red() != 0:
