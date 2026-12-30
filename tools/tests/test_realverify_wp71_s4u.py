@@ -63,7 +63,7 @@ class PureJudgeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "autosdd_quota.json"
             self.assertIn("沒有可讀", m.cache_fresh_problem(f, trig))
-            for delta, ok in ((-5, False), (0, False), (3, True)):
+            for delta, ok in ((-5, False), (-1, False), (0, True), (3, True)):
                 at = (trig + timedelta(seconds=delta)).isoformat(timespec="seconds")
                 f.write_text(json.dumps({"measured_at": at}), encoding="utf-8")
                 self.assertEqual(m.cache_fresh_problem(f, trig) == "", ok, delta)
@@ -314,7 +314,7 @@ class CaseFlowTest(unittest.TestCase):
         self.skew = -3
         with self.assertRaises(CaseFail) as cm:
             self.run_case()
-        self.assertIn("不晚於觸發時刻", str(cm.exception))
+        self.assertIn("早於觸發時刻", str(cm.exception))
 
     def test_pct_mismatch_with_the_interactive_baseline_fails(self):
         self.pos_text = pace_text(s=20)

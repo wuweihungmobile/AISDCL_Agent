@@ -90,14 +90,17 @@ def judge_positive(s4u: str, inter: str, read: dict) -> tuple[list[str], float]:
 
 
 def cache_fresh_problem(cache_file: Path, trigger: datetime) -> str:
-    """S4U 自己補量的憑證：快取檔存在且 `measured_at` 晚於排程觸發時刻；否則回原因（空字串＝過）。"""
+    """S4U 自己補量的憑證：快取檔存在且 `measured_at` 不早於排程觸發時刻；否則回原因（空字串＝過）。
+
+    兩個時刻都只到秒：觸發後一秒內就量好＝同一秒，是正常的快，不是舊讀數（2026-12-30 提權真跑實例）；
+    快取子目錄在觸發前是空的，不會有別人先寫好的讀數。"""
     try:
         got = datetime.fromisoformat(str(json.loads(cache_file.read_text(encoding="utf-8")).get("measured_at")))
     except (OSError, ValueError):
         return f"S4U 的額度快取子目錄沒有可讀的 autosdd_quota.json：{cache_file}（讀數可能來自互動身分的快取＝假陽性）"
     if got.tzinfo is None:
         got = got.astimezone()
-    return "" if got > trigger else f"快取 measured_at={got.isoformat()} 不晚於觸發時刻 {trigger.isoformat()}"
+    return "" if got >= trigger else f"快取 measured_at={got.isoformat()} 早於觸發時刻 {trigger.isoformat()}"
 
 
 def judge_failure(detail: str, pace_text: str, read: dict, oi: dict, traces: dict[str, list[str]]) -> list[str]:
@@ -313,7 +316,7 @@ def rv_wp71(ctx: CaseContext) -> None:
         ev(ctx, "pos_pct_diff_pp", f"{worst:.2f}")
         fresh = cache_fresh_problem(Path(specs["pos"]["cache"]) / "autosdd_quota.json", triggers["pos"])
         ctx.check(not fresh, fresh)
-        ev(ctx, "pos_cache_fresh", f"measured_at>trigger={triggers['pos'].isoformat()}")
+        ev(ctx, "pos_cache_fresh", f"measured_at>=trigger={triggers['pos'].isoformat()}")
         # ── 失敗變體
         for name, detail, key in (("unreadable", "no-credentials", "unreadable_detail"),
                                   ("expired", "token-expired", "expired_detail")):
