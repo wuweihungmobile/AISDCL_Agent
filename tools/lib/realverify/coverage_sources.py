@@ -147,6 +147,13 @@ def _assert_keys(cell: str) -> frozenset[str]:
 
 
 # ------------------------------------------------------------------ PRD
+def prd_r_ids(root: Path = REPO) -> list[str]:
+    """PRD 內出現的全部 `R-x.y-n` 需求編號（依出現序、去重）。取全部出現處而非只取條首：有的條文
+    定義在引言區塊裡（R-4.5.7-4），認格式會漏。"""  # noqa: E501
+    text = (Path(root) / PRD_REL).read_text(encoding="utf-8")
+    return list(dict.fromkeys(re.findall(r"R-\d+(?:\.\d+)*-\d+", text)))
+
+
 def prd_matrix_ids(root: Path = REPO) -> list[str]:
     """§16.2 開頭「僅列矩陣 ID 供對帳」的 ✅ 矩陣 ID 清單。"""
     marker = "僅列矩陣 ID 供對帳："

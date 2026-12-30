@@ -15,7 +15,7 @@ from .sandbox import REPO
 
 def source_problems(root: Path = REPO) -> list[str]:
     """(a) PRD §16.2 表列／✅ ID 清單／§16.6 ✅ 列、TCS-SessionSwitch 的 REQ-SS、
-    TCS-QuotaWall 的 REQ-QW、TCS-SideEffectIsolation 的 REQ-SE、本檔 REQ-WP ⊆ 母體。
+    TCS-QuotaWall 的 REQ-QW、TCS-SideEffectIsolation 的 REQ-SE、本檔 REQ-WP、PRD 的 R- 編號 ⊆ 母體。
     新增來源條目卻沒有母體列（也就沒有 E2E）＝紅。"""  # noqa: E501
     pop = src.population(root)
     prds = [str(e.get("prd", "")) for e in pop]
@@ -27,6 +27,10 @@ def source_problems(root: Path = REPO) -> list[str]:
         if not items:
             out.append(f"{label}：解析不到任何條目（來源格式漂移？鎖不得靜默變空）")
         out += [f"{label}「{i}」沒有母體列（prd 座標不符）" for i in items if i not in prds]
+    rids = src.prd_r_ids(root)
+    if not rids:
+        out.append("PRD R- 編號：解析不到任何條目（來源格式漂移？鎖不得靜默變空）")
+    out += [f"PRD {r} 沒有母體列（母體 id 須等於它）" for r in rids if r not in ids]
     ss = src.tcs_req_ss(root)
     out += [f"TCS-SessionSwitch {r} 沒有母體列（任一條目的 prd 須含它）" for r in ss
             if not any(re.search(re.escape(r) + r"(?!\d)", p) for p in prds)]
@@ -38,6 +42,18 @@ def source_problems(root: Path = REPO) -> list[str]:
         out += [f"{label} {r} 沒有母體列（任一條目的 prd 須含它）" for r in reqs
                 if not any(re.search(re.escape(r) + r"(?!\d)", p) for p in prds)]
     return out
+
+
+def case_demand_problems(root: Path = REPO) -> list[str]:
+    """(i) `cases.json` 每個案例（`role` 為 `fixture`／`selftest` 者除外）至少被母體一個條目的 `e2e`
+    要求；沒人要求的案例過期或失敗都不會出現在對照表上。"""  # noqa: E501
+    known = src.cases_json(root)
+    if not known:
+        return ["cases.json 解析不到任何案例（格式漂移？鎖不得靜默變空）"]
+    need = {c for e in src.population(root) for c in e.get("e2e", [])}
+    return [f"案例 {c} 沒有任何母體條目要求（母體要有一列的 e2e 含它）"
+            for c, v in sorted(known.items())
+            if c not in need and src.case_role(v) not in ("fixture", "selftest")]
 
 
 def redirect_problems(root: Path = REPO) -> list[str]:

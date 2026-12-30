@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -81,6 +82,9 @@ class Locks(unittest.TestCase):
     def test_a_every_source_entry_has_a_population_row(self):
         self.assertEqual(coverage_lock.source_problems(ROOT), [])
 
+    def test_i_every_registered_case_is_demanded_by_an_entry(self):
+        self.assertEqual(coverage_lock.case_demand_problems(ROOT), [])
+
     def test_b_c_population_schema_and_whitelist(self):
         self.assertEqual([p for p in coverage.check_problems(ROOT) if "對照表" not in p], [])
 
@@ -112,9 +116,18 @@ class Locks(unittest.TestCase):
         self.assertEqual(
             {e["id"] for e in pop if e["class"] != "normal"}, {"C02", "C14", "A53", "A54"}
         )
-        want = (100 + len(coverage_sources.tcs_req_wp(ROOT))
-                + len(coverage_sources.tcs_req_qw(ROOT)) + len(coverage_sources.tcs_req_se(ROOT)))
-        self.assertEqual(len(pop), want)
+        # 固定來源（SA 矩陣 100 條、三份 TCS 的 REQ、PRD 的 R- 編號）之外的列，
+        # 只准是為了要求某個案例而立的（e2e 不得為空）
+        matrix = {e["id"] for e in pop if re.fullmatch(r"[ABCD]\d\d[a-z]?", e["id"])}
+        self.assertEqual(len(matrix), 100)
+        fixed = matrix | {
+            *coverage_sources.tcs_req_wp(ROOT), *coverage_sources.tcs_req_qw(ROOT),
+            *coverage_sources.tcs_req_se(ROOT), *coverage_sources.prd_r_ids(ROOT),
+        }
+        ids = [e["id"] for e in pop]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertLessEqual(fixed, set(ids))
+        self.assertEqual([e["id"] for e in pop if e["id"] not in fixed and not e["e2e"]], [])
 
 
 def _mini_root(
@@ -239,6 +252,41 @@ class Synthetic(unittest.TestCase):
             got = coverage_lock.source_problems(self.tmp)
             self.assertEqual(len(got), 1, got)
             self.assertIn(victim, got[0])
+
+    # OI-20261217-005：PRD 的每個 R- 編號都要有母體列；解析不到任何一個也要紅
+    def test_every_prd_r_id_needs_a_population_row(self):
+        for rel in (coverage_sources.PRD_REL, coverage_sources.POPULATION_REL,
+                    coverage_sources.TCS_WP_REL):
+            (self.tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, self.tmp / rel)
+        for glob in (coverage_sources.TCS_SS_GLOB, coverage_sources.TCS_QW_GLOB,
+                     coverage_sources.TCS_SE_GLOB):
+            for p in (ROOT / "docs" / "03_testing" / "contracts").glob(glob):
+                shutil.copyfile(p, self.tmp / "docs" / "03_testing" / "contracts" / p.name)
+        self.assertEqual(coverage_lock.source_problems(self.tmp), [])  # 對照組
+        pop_path = self.tmp / coverage_sources.POPULATION_REL
+        data = json.loads(pop_path.read_text(encoding="utf-8"))
+        victim = coverage_sources.prd_r_ids(ROOT)[-1]
+        data["entries"] = [e for e in data["entries"] if e["id"] != victim]
+        pop_path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(coverage_lock.source_problems(self.tmp),
+                         [f"PRD {victim} 沒有母體列（母體 id 須等於它）"])
+        prd = self.tmp / coverage_sources.PRD_REL
+        prd.write_text(prd.read_text(encoding="utf-8").replace("R-", "Q-"), encoding="utf-8")
+        self.assertIn("PRD R- 編號：解析不到任何條目（來源格式漂移？鎖不得靜默變空）",
+                      coverage_lock.source_problems(self.tmp))
+
+    # OI-20261217-005：已登記案例沒有任何條目要求 ⇒ 紅並指名；夾具除外
+    def test_every_case_needs_an_entry_that_demands_it(self):
+        cases = {"RV-A": {"refs": []}, "RV-B": {"refs": []},
+                 "RV-FIX": {"refs": [], "role": "fixture"}}
+        root = _mini_root(self.tmp / "ok", [_entry("X1", ["RV-A", "RV-B"])], cases)
+        self.assertEqual(coverage_lock.case_demand_problems(root), [])
+        root = _mini_root(self.tmp / "drop", [_entry("X1", ["RV-A"])], cases)
+        self.assertEqual(coverage_lock.case_demand_problems(root),
+                         ["案例 RV-B 沒有任何母體條目要求（母體要有一列的 e2e 含它）"])
+        root = _mini_root(self.tmp / "empty", [], {})
+        self.assertIn("解析不到任何案例", coverage_lock.case_demand_problems(root)[0])
 
     # AT-WP-80
     def test_at80_population_rules_name_the_entry(self):
