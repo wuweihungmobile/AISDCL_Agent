@@ -30,7 +30,7 @@ sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
 from lib import claude_price_weights  # noqa: E402
-from lib.realverify.cases import ctxthreshold as rv  # noqa: E402
+from lib.realverify.cases import ctxthreshold_census as rv  # noqa: E402
 from lib.wastecensus import (  # noqa: E402
     agent_rent,
     boundary_replay,
