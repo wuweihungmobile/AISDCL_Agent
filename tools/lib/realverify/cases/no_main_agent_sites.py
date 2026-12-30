@@ -83,9 +83,10 @@ def rv_nma_s1(ctx: CaseContext) -> None:
 def rv_nma_s2(ctx: CaseContext) -> None:
     """未結項驅動器到點、項目要花 token：改成 work 進主控積壓，沒有 start／attempt、排程自拆。"""
     sb, _exe = new_box(ctx)
-    write_excludes(sb.root, ("/docs/",))
+    write_excludes(sb.root, ("/docs/", "/env.shared"))
     shutil.copytree(REPO / _OI_PROTOCOL, sb.root / _OI_PROTOCOL)
     ctx.grant_side_effects(sb, minutes=30, window=False)
+    (sb.root / "env.shared").write_text("OPENITEMS_HELM=autoclaude\n", encoding="utf-8")  # E2E-NMA-13
     tool = str(sb.root / "tools" / "openitems.py")
     opened = run([PY, tool, "--root", str(sb.root), "open", "--title", "rv nma", "--source",
                   "docs/03_testing/contracts/TCS-SideEffectIsolation-20261120.md#E2E-SE-06", "--scope", "sandbox",

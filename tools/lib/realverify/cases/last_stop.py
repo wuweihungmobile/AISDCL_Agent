@@ -117,16 +117,18 @@ def _project(sb: Sandbox) -> Path:
 
 def _start(ctx: CaseContext, sb: Sandbox, *, now: datetime | None = _NOW,
            source: str = "startup", transcript: Path | None = None,
-           shown: list | None = None) -> tuple[str, float]:
+           shown: list | None = None, sid: str = "") -> tuple[str, float]:
     """跑一次真的 `SessionStart` hook；回（進模型的 `additionalContext`, 停工功能自己花的秒數）。"""
     wrapper = sb.write_file("run_session_start.py", _WRAPPER)
-    payload = {"session_id": sb.sid, "hook_event_name": "SessionStart", "source": source,
+    sid = sid or sb.sid
+    payload = {"session_id": sid, "hook_event_name": "SessionStart", "source": source,
                "cwd": str(sb.root),
-               "transcript_path": str(transcript or _project(sb) / f"{sb.sid}.jsonl")}
+               "transcript_path": str(transcript or _project(sb) / f"{sid}.jsonl")}
     done = subprocess.run(
         [PY, str(wrapper), str(REPO), now.isoformat() if now else "", str(_HOOK)],
         input=json.dumps(payload), text=True, encoding="utf-8", capture_output=True,
-        env=_env(sb), cwd=str(sb.root), timeout=60, check=False)
+        env=dict(_env(sb), CLAUDE_CODE_SESSION_ID=sid), cwd=str(sb.root), timeout=60,
+        check=False)
     ctx.check(done.returncode == 0, f"SessionStart hook rc={done.returncode} {done.stderr[-300:]}")
     cost = re.search(rf"^{_COST}([\d.]+) calls=[1-9]", done.stderr, re.MULTILINE)
     ctx.check(cost is not None, f"沒量到停工功能耗時（功能沒被呼叫？）：{done.stderr[-300:]!r}")
@@ -179,8 +181,12 @@ def rv_last_stop1(ctx: CaseContext) -> None:
         needles.append(_OLD_PKG)
     missing = [n for n in needles if n not in block]
     ctx.check(not missing, f"簡報缺：{missing}\n{block}")
-    later, _ = _start(ctx, sb, now=_NOW + timedelta(days=7))
-    ctx.check("週額度用完" in _block(later), f"隔 7 天應仍出現：{_block(later)!r}")
+    for _ in (1, 2):  # E2E-NMA-32：隔 7 天、沒 ack，兩個新 sid 都要看到
+        later, _cost = _start(ctx, sb, now=_NOW + timedelta(days=7), sid=str(uuid.uuid4()))
+        ctx.check("週額度用完" in _block(later), f"隔 7 天應仍出現：{_block(later)!r}")
+    costs = sorted(_start(ctx, sb)[1] for _ in range(5))  # E2E-NMA-35：中位數 ≤2 秒
+    ctx.evidence(f"停工功能 5 次耗時 {costs}（中位 {costs[2]:.2f}s）")
+    ctx.check(costs[2] <= 2.0, f"停工塊耗時中位 {costs[2]:.2f}s（上限 2s）")
     ctl = lambda *a: subprocess.run(  # noqa: E731
         [PY, str(REPO / "tools" / "sessionctl.py"), *a], cwd=str(sb.root), env=_env(sb),
         capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
@@ -199,6 +205,17 @@ def rv_last_stop1(ctx: CaseContext) -> None:
     ctx.check(not _block(after), f"ack 後不該再出現：{_block(after)!r}")
 
 
+def _another(sb: Sandbox, sid: str, at: datetime, entrypoint: str) -> None:
+    """同專案另一支逐字稿：關窗之後做過寫檔的工作（`entrypoint` 分互動／無人）。"""
+    row = {"type": "assistant", "timestamp": at.isoformat(), "sessionId": sid,
+           "cwd": str(sb.root), "entrypoint": entrypoint,
+           "message": {"role": "assistant", "content": [
+               {"type": "tool_use", "id": "t1", "name": "Edit", "input": {}}]}}
+    path = _project(sb) / f"{sid}.jsonl"
+    path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.utime(path, (at.timestamp(), at.timestamp()))
+
+
 @case("RV-LASTSTOP2", "last_stop", refs=("OI-20261229-003",), spends_quota=False)
 def rv_last_stop2(ctx: CaseContext) -> None:
     """舊視窗還活著 ⇒ 不出現；逐字稿打不開 ⇒ 說讀不到；`claude -r` 舊視窗 ⇒ 成本提示。"""
@@ -212,12 +229,29 @@ def rv_last_stop2(ctx: CaseContext) -> None:
     closed, _ = _start(ctx, sb)  # 正對照：同一沙盒只差舊視窗關了；沒有它，功能整個壞掉也算過
     ctx.check("週額度用完" in _block(closed), f"舊視窗關掉後應出現：{_block(closed)!r}")
     ctx.evidence(f"舊視窗活著：無停工塊；關掉後：{_block(closed)[:160]}")
+    later = datetime.fromtimestamp(_CLOSE, _TZ) + timedelta(days=1)
+    bot, human = f"bot-{uuid.uuid4().hex[:8]}", f"new-{uuid.uuid4().hex[:8]}"
+    _another(sb, bot, later, "sdk-cli")  # E2E-NMA-33(d)：只有無人視窗跑過 ⇒ 仍要顯示
+    shown_d = _block(_start(ctx, sb)[0])
+    ctx.check(_SID[:8] in shown_d, f"(d) 只有無人視窗跑過卻不顯示：{shown_d!r}")
+    _another(sb, human, later + timedelta(hours=1), "cli")  # (c)：別的互動 session 做過工作
+    shown_c = _block(_start(ctx, sb)[0])
+    ctx.check(_SID[:8] not in shown_c, f"(c) 已被接著做仍顯示舊的：{shown_c!r}")
+    for name in (bot, human):
+        (_project(sb) / f"{name}.jsonl").unlink()
     hint, _ = _start(ctx, sb, source="resume", transcript=old)
     ctx.check("這是重開的舊視窗" in hint and "建議改開新視窗" in hint, f"缺成本提示：{hint[:400]}")
+    cost = re.search(r"已停 .+?、上下文約 [\d,]+ token，快取已冷", hint)
+    ctx.check(cost is not None, f"缺停多久／ctx／快取已冷：{hint[:400]}")
+    ctx.evidence(f"(d) 仍顯示、(c) 不顯示；resume 提示：{cost.group(0)}")
     old.unlink()
     old.mkdir()  # 打不開的逐字稿
     bad, _ = _start(ctx, sb, now=None)
     ctx.check("讀不到" in bad, f"讀不到要講出來：{bad[:400]}")
+    status = subprocess.run([PY, str(REPO / "tools" / "sessionctl.py"), "status"],
+                            cwd=str(sb.root), env=_env(sb), capture_output=True, text=True,
+                            encoding="utf-8", timeout=120, check=False)
+    ctx.check("讀不到" in status.stdout, f"status 沒說讀不到：{status.stdout[:500]}")
 
 
 @case("RV-LASTSTOP3", "last_stop", refs=("OI-20261229-003",), spends_quota=True)
