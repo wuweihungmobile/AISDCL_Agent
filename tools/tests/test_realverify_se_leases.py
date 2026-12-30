@@ -355,6 +355,23 @@ class DiscoverTest(_Fake):
             {"AutoSDD_HandoffSpawn_a"},
         )
 
+    def test_a_live_lease_owner_protects_items_whose_home_is_already_gone(self):
+        """案例會故意刪掉自己的家目錄（RV-SE01 d）；同時在跑的別的 realverify 行程，開頭掃描
+        不得把它的排程與逐字稿目錄當孤兒撤掉。主人死了就照舊是孤兒。"""
+        gone = self.tmp / "AutoSDD_RealVerify_sbx_gone0008"
+        folder = self.tmp / "projects" / sandbox.slug_of(str(gone))
+        folder.mkdir(parents=True)
+        job = "AutoSDD_HandoffSpawn_gone"
+        self.sched_tasks[job] = f'pythonw "{gone}\\tools\\x.py"'
+        both = {("sched", job), ("project", str(folder))}
+        self.assertEqual({(f.kind, f.ident) for f in self.scan()}, both)
+        self.alive[100] = (True, STARTED)
+        self.put("run-live", "sched_job", job, pid=100)
+        self.put("run-live", "transcript_dir", folder, pid=100)
+        self.assertEqual(self.scan(), [])
+        self.alive[100] = (False, None)
+        self.assertEqual({(f.kind, f.ident) for f in self.scan()}, both)
+
     def test_job_env_pair_in_action_does_not_fake_a_dead_sandbox(self):
         # OI-20261216-009 鄰案（RV-WP47／56）：OIR 驅動器 Action 帶
         # `--job-env AUTOSDD_TRACE_DIR=<家>\traces`；`KEY=` 不得被吃進沙盒根

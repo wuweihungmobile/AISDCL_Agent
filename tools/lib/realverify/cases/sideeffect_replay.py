@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 from lib import sandbox_scope
 
-from .. import fakeclaude, sched
+from .. import fakeclaude, leases, sched
 from ..sandbox import REPO, projects_dir, slug_of
 from . import CaseContext, case
 from .quotawall_park_window import MainWindows
@@ -277,13 +277,16 @@ def _replay(ctx: CaseContext, wins: MainWindows) -> None:
     ctx.check(sum(1 for n in names(sb) if n == "park_attempt") == PARK_ATTEMPTS and "park_chain_failed" not in names(sb), f"(e3) park_attempt／失敗鏈不符：{names(sb)}")
     ctx.check(_attempted(events(sb)), f"(e3) park_attempt 應 attempted=true：{events(sb)}")
     ctx.check(not [n for n in names(sb) if n.startswith("sideeffect")], f"(e3) 不該有 sideeffect_*：{names(sb)}")
-    # (d) 家目錄被刪：沒有開窗（已由輪詢保證）、家目錄沒被重建、LastTaskResult≠0、下一次 sweep 撤掉該工作
+    # (d) 家目錄被刪：沒有開窗（已由輪詢保證）、家目錄沒被重建、LastTaskResult≠0；租約結清後的 sweep 撤掉該工作
     d = v["d"]
     res = task_result(d.label)
     ctx.check(res is not None and res["result"] != 0, f"(d) 家目錄被刪，job 應失敗（LastTaskResult≠0）：{res}")
     ctx.check(not d.sb.root.exists(), "(d) 沙盒家目錄不該被 job 重建")
+    kept = sweep_clean(ctx)  # 租約主人（本行程）還活著：別的行程掃孤兒不得動它，家目錄不在也一樣
+    ctx.check(get_task(d.label) is not None, f"(d) 主人還活著，別的行程的 sweep（{kept}）不該撤它的排程")
+    leases.settle("sched_job", d.label)
     first = sweep_clean(ctx)
-    ctx.check(get_task(d.label) is None, f"(d) 下一次 sweep（{first}）應撤掉該工作")
+    ctx.check(get_task(d.label) is None, f"(d) 租約結清後，下一次 sweep（{first}）應撤掉該工作")
     # (a) 主人行程留下的帳：sweep 已撤；確認 OWNER 的沙盒根不再存在
     ctx.check(not Path(v["a"]["root"]).exists(), "sweep 後主人行程的沙盒根應已撤")
     ctx.evidence("十二變體全過：(a)owner_dead (b)no_lease (c)root_mismatch (c′)target_missing (d)家被刪＋sweep (e1)RESUME×1 "

@@ -235,14 +235,29 @@ def sweep_projects(*, projects: Path | None = None, sessions: Path | None = None
     return out
 
 
+#: 發現式掃描的種類 → 租約帳上的種類。
+_LEASE_KIND = {"sched": "sched_job", "dir": "sandbox_root", "project": "transcript_dir"}
+
+
+def _spare_owned(found: list[Finding], now: datetime) -> list[Finding]:
+    """拿掉「租約帳上有可驗證存活主人」的項目。
+
+    特徵判死（家目錄不在、身分檔讀不到）只是推測：案例會故意刪掉自己的家目錄（RV-SE01 d），
+    這時同時在跑的別的 realverify 行程，開頭掃描不得把它的排程當孤兒撤掉。"""
+    owned = {k: {os.path.normcase(i) for i in leases.live_idents(now, _LEASE_KIND[k])}
+             for k in {f.kind for f in found}}
+    return [f for f in found if os.path.normcase(f.ident) not in owned[f.kind]]
+
+
 def scan(now: datetime | None = None, *, tmp_root: Path | None = None, projects: Path | None = None,
          sessions: Path | None = None) -> list[Finding]:
     """唯讀：列出發現式掃描會處置的項目；abandoned 之下者降為 `note`（D-11）。"""
     from .sandbox import projects_dir  # noqa: PLC0415 — lazy：sandbox 頂層 import leases
     t = now or datetime.now().astimezone()
     tmp = Path(tmp_root) if tmp_root is not None else Path(tempfile.gettempdir())
-    found = (_scan_sched(t) + _scan_dirs(t, tmp)
-             + _scan_projects(t, Path(projects) if projects is not None else projects_dir(), sessions, tmp))  # noqa: E501
+    base = Path(projects) if projects is not None else projects_dir()
+    found = _spare_owned(_scan_sched(t) + _scan_dirs(t, tmp)
+                         + _scan_projects(t, base, sessions, tmp), t)
     paths, jobs = leases.abandoned_paths(), leases.abandoned_jobs()
     return [Finding(f.kind, f.ident, f.why, "note")
             if (f.ident in jobs if f.kind == "sched" else _under_abandoned(f.ident, paths)) else f
