@@ -62,7 +62,9 @@ def _py(clone: Path, env: Mapping[str, str], *argv: str) -> subprocess.Completed
 def measure(clone: Path, env: Mapping[str, str]) -> dict:
     """clone 內重量 skip 兩個棘輪的實測值（掃描面＝tools/tests 等三棵樹，與全套前置掃描同源）。"""
     r = _py(clone, env, "-c", _PROBE, str(clone))
-    return json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout else {}
+    if r.returncode or not r.stdout.strip():
+        return {"failed": testdelta.why_failed(r)}
+    return json.loads(r.stdout.strip().splitlines()[-1])
 
 
 #: skip_tag_policy 內 LATEST 版 fsm_runtime/tests 樹在表裡的鍵是**變數**（不是字串字面）：
@@ -206,8 +208,9 @@ def repin(clone: Path, env: Mapping[str, str], base: str) -> list[str]:
     if _git(clone, "switch", "-q", branch).returncode != 0:
         return [f"收集後切不回 {branch}"]
     after = testdelta.probe(clone, env, sys.executable)
-    if not before or not after:
-        return ["測試名收集失敗（探針無輸出）：不拿殘缺的數字寫檔"]
+    for side, snap in (("main", before), ("候選", after)):
+        if "ids" not in snap:
+            return [f"測試名收集失敗（{side}；{snap.get('failed')}）：不拿殘缺的數字寫檔"]
     if after["errors"]:
         return [f"收集時模組載入失敗（候選）：{e}" for e in after["errors"]]
     reason = testdelta.waiver(messages)
@@ -220,11 +223,10 @@ def repin(clone: Path, env: Mapping[str, str], base: str) -> list[str]:
     problems = testdelta.blocked(delta) if unexplained else []
 
     data = measure(clone, env)
-    if not data:
-        problems.append(
-            "skip 棘輪實測失敗（探針無輸出）：無法重釘 _TREE_FILE_FLOORS／_SITE_CLASS_CENSUS"
-        )
-    applied, missing = apply_skip(clone, data) if data else ([], [])
+    if "files" not in data:
+        problems.append(f"skip 棘輪實測失敗（{data.get('failed')}）："
+                        "無法重釘 _TREE_FILE_FLOORS／_SITE_CLASS_CENSUS")
+    applied, missing = apply_skip(clone, data)
     applied += main_broken  # 有交代才走到這裡；沒比到的模組照樣留在紀錄裡
     problems += missing
     old, lowered, why = apply_min_tests(

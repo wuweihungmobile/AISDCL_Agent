@@ -53,7 +53,8 @@ class _World:
                        capture_output=True, creationflags=NOWIN)
         _git(self.main, "checkout", "-q", "-B", "main")
         snap = testdelta.probe(self.main, dict(os.environ), sys.executable, floors=False)
-        ctx.check(bool(snap) and not snap["errors"], f"起點收集失敗：{snap.get('errors')}")
+        ctx.check("ids" in snap and not snap["errors"],
+                  f"起點收集失敗：{snap.get('failed') or snap.get('errors')}")
         self.count = snap["count"]
         rp.apply_min_tests(self.main, self.count, may_lower=True)
         if _git(self.main, "status", "--porcelain", "--untracked-files=no"):

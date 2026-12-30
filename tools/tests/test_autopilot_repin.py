@@ -196,6 +196,15 @@ class TestDeltaBlockTest(unittest.TestCase):
                 self.assertTrue(any("收集失敗" in p for p in problems), problems)
                 self.assertEqual((_git(w.c, "rev-parse", "HEAD"), w.min_tests()), (head, 3))
 
+    def test_probe_crash_is_reported_with_its_cause(self) -> None:
+        """只說「沒輸出」查不下去（2026-12-30 Linux 腿紅，容器一刪什麼都不剩）：要帶 rc 與錯誤。"""
+        rel = td.FLOOR_MODULES[0]
+        w = _World(self, _THREE, {Path(rel).name: "def _scan_roots():\n    raise OSError('盤壞了')\n"})
+        problems = w.repin()
+        self.assertEqual(len(problems), 1, problems)
+        for needle in ("收集失敗", "候選", "rc=1", "盤壞了"):
+            self.assertIn(needle, problems[0])
+
     def test_a_module_broken_on_main_needs_a_reason_and_is_recorded(self) -> None:
         """main 上就載入不了的模組比不了支數：來修它的分支要有路走，但要交代、要留紀錄。"""
         base = {**_THREE, "test_b.py": "import no_such_module_zz\n"}
@@ -298,6 +307,21 @@ class ScanFloorTest(unittest.TestCase):
         self.assertIn("(a, True, 30),", src)
         self.assertEqual(changed, ["tools/tests/test_x.py[tools] 10→95"])
 
+    def test_clone_reached_through_a_link_is_measured(self) -> None:
+        """macOS 暫存根是連結（`/var`→`/private/var`）：掃描根是真路徑，兩邊要對得上。"""
+        d = _tmp(self)
+        rel = td.FLOOR_MODULES[0]
+        _write(d / "real", rel, "from pathlib import Path\n\n\ndef _scan_roots():\n"
+                                "    return [(Path(__file__).resolve().parents[2] / 'tools', 7)]\n")
+        if sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str(d / "real"), str(d / "link"))
+        else:
+            os.symlink(d / "real", d / "link")
+        snap = td.probe(d / "link", {**os.environ}, sys.executable)
+        self.assertEqual(snap.get("floors"), {rel: [["tools", 1, 7]]}, snap)
+
     def test_real_tables_are_located_and_counted(self) -> None:
         snap = td.probe(_REPO, {**os.environ}, sys.executable)
         for rel in td.FLOOR_MODULES:
@@ -384,10 +408,11 @@ class ApplyTest(unittest.TestCase):
         self.assertTrue(missing2, "無 latest 線索卻認得變數鍵＝regex 過寬")
 
     def test_failed_measurement_is_loud(self) -> None:
+        """迷你 repo 沒有 `windows_skip_tags`：真的量測必失敗，且要說出缺什麼。"""
         w = _World(self, _THREE, {})
-        with mock.patch.object(rp, "measure", return_value={}):
-            problems = rp.repin(w.c, {**os.environ, **_GENV}, w.base)
-        self.assertTrue(any("實測失敗" in p for p in problems), problems)
+        problems = rp.repin(w.c, {**os.environ, **_GENV}, w.base)
+        self.assertTrue(any("實測失敗（rc=1" in p and "windows_skip_tags" in p for p in problems),
+                        problems)
 
 
 class RealCloneE2ETest(unittest.TestCase):
@@ -410,7 +435,7 @@ class RealCloneE2ETest(unittest.TestCase):
         start = int(re.search(r"^MIN_TESTS = (\d+)", (clone / rp.RUNNER).read_text("utf-8"), re.M)[1])
         # 若本 worktree 還有未提交修改，clone 看不到——測試只依賴 HEAD 內容，自洽即可
         before = rp.measure(clone, env)
-        self.assertTrue(before and "tools/tests" in before["files"], before)
+        self.assertIn("tools/tests", before.get("files", {}), before)
         # DEF-200-673：LATEST 樹在表內的鍵是變數，每格都必須讀得到（讀不到＝任何 merge 都 blocked）
         latest = before["latest_tree"]
         self.assertIn(latest, before["census"])

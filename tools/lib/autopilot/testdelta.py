@@ -27,7 +27,7 @@ _MARK = "TESTDELTA="
 _PROBE = r"""
 import importlib, json, sys, unittest
 from pathlib import Path
-root = Path(sys.argv[1])
+root = Path(sys.argv[1]).resolve()  # 掃描根是真路徑；macOS 暫存根是連結，不解析就對不上
 tests = root / "tools" / "tests"
 sys.path[:0] = [str(root / "tools" / "lib"), str(root / "tools")]
 suite = unittest.TestLoader().discover(str(tests), pattern="test_*.py")
@@ -64,8 +64,14 @@ class Delta:
     removed: int
 
 
+def why_failed(r: subprocess.CompletedProcess) -> str:
+    """探針失敗的原因：rc＋輸出末 3 行（只說「沒輸出」的話，容器一刪就無從查起）。"""
+    tail = (r.stderr or r.stdout or "").strip().splitlines()[-3:]
+    return f"rc={r.returncode} {' | '.join(s.strip() for s in tail)[-600:]}".strip()
+
+
 def probe(clone: Path, env: Mapping[str, str], python: str, *, floors: bool = True) -> dict:
-    """收集 clone 當下的樹；失敗回 `{}`。不寫 .pyc（兩次收集之間切換分支，免讀到舊快取）。"""
+    """收集 clone 當下的樹；失敗回 `{"failed": 原因}`。不寫 .pyc（兩次收集之間會切換分支）。"""
     e = {**env, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1",
          "PYTHONPATH": str(clone)}
     r = subprocess.run(
@@ -73,7 +79,9 @@ def probe(clone: Path, env: Mapping[str, str], python: str, *, floors: bool = Tr
         cwd=clone, env=e, capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=600, creationflags=_NOWIN, check=False)
     lines = [ln for ln in r.stdout.splitlines() if ln.startswith(_MARK)]
-    return json.loads(lines[-1][len(_MARK):]) if r.returncode == 0 and lines else {}
+    if r.returncode or not lines:
+        return {"failed": why_failed(r)}
+    return json.loads(lines[-1][len(_MARK):])
 
 
 def _by_class(ids: list) -> dict[str, Counter]:
