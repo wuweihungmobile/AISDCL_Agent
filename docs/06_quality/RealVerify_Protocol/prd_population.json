@@ -202,6 +202,8 @@
     {"id": "REQ-WP-107", "prd": "TCS-WorkProgress REQ-WP-107", "class": "normal", "e2e": ["RV-WP70"], "why": "r5 OI-20261120-002 追加新項處置（E2E-WP-70,E2E-WP-42）"},
     {"id": "REQ-WP-108", "prd": "TCS-WorkProgress REQ-WP-108", "class": "normal", "e2e": ["RV-WP71"], "why": "r5 無人身分取額度 fail-closed（E2E-WP-71）"},
     {"id": "REQ-WP-109", "prd": "TCS-WorkProgress REQ-WP-109", "class": "normal", "e2e": ["RV-WP72"], "why": "r5 openitems kick（E2E-WP-72）"},
+    {"id": "REQ-WP-126", "prd": "TCS-WorkProgress REQ-WP-126", "class": "normal", "e2e": ["RV-WP74"], "why": "平行補跑 run --pending（E2E-WP-74）"},
+    {"id": "REQ-WP-127", "prd": "TCS-WorkProgress REQ-WP-127", "class": "normal", "e2e": ["RV-WP74"], "why": "同時跑的兩個前提：帳本鎖與排程名額（E2E-WP-74）"},
     {"id": "REQ-WP-110", "prd": "TCS-WorkProgress REQ-WP-110", "class": "normal", "e2e": ["RV-WP73"], "why": "r5 sched 鎖縮範圍（E2E-WP-73）"},
     {"id": "REQ-WP-111", "prd": "TCS-WorkProgress REQ-WP-111", "class": "normal", "e2e": ["RV-PX26", "RV-PX27", "RV-PX49", "RV-WP42"], "why": "r5 缺程式案例全做、long 宣告實證（E2E-WP-66,E2E-WP-42）"},
     {"id": "REQ-WP-112", "prd": "TCS-WorkProgress REQ-WP-112", "class": "normal", "e2e": ["RV-WP33", "RV-WP32"], "why": "r5 helm 成本護欄（E2E-WP-32,E2E-WP-33）"},

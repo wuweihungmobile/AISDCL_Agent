@@ -233,6 +233,7 @@
     "RV-WP71": {"family": "workprogress", "refs": ["E2E-WP-71", "REQ-WP-108"], "wp": "R217-E1"},
     "RV-WP72": {"family": "workprogress", "refs": ["E2E-WP-72", "REQ-WP-109"], "wp": "R217-E1"},
     "RV-WP73": {"family": "workprogress", "refs": ["E2E-WP-73", "REQ-WP-110"], "wp": "R217-E1"},
+    "RV-WP74": {"family": "workprogress", "refs": ["E2E-WP-74", "REQ-WP-126", "REQ-WP-127"], "wp": "OI-20261217-007"},
     "RV-T-soak": {"family": "workprogress", "refs": [], "wp": "R217-E1", "role": "fixture"},
     "RV-T-sched": {"family": "workprogress", "refs": [], "wp": "R217-E1", "role": "fixture"},
     "RV-ACL1": {"family": "sched_acl", "refs": ["DEF-200-681"], "wp": "DEF-200-681"},

@@ -18,6 +18,17 @@ docs/06_quality/CrossPlatform_R215_PendingVerification_Closure.md §4）。
 
 把檔放進 `tools/lib/realverify/cases/<family>.py` 即自動發現，不需改任何登記檔
 （`docs/06_quality/RealVerify_Protocol/cases.json` 只做「案例 id → V／AT／DEF」反查）。
+
+`tools/lib` 的扁平模組互相以頂層名匯入（例：`endurance_env` 匯入 `platform_utils`），所以套件在這裡
+把 `tools/lib` 補進 `sys.path`（只在缺席時 append，同 openitems／sessionctl）；放在某個子模組裡，
+能不能用就看誰先被匯入。
 """
 
 from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+_LIB = str(Path(__file__).resolve().parents[1])
+if _LIB not in sys.path:
+    sys.path.append(_LIB)
