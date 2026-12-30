@@ -128,9 +128,21 @@ class CaseWiringTest(unittest.TestCase):
             self._run(_listing(), [{**row, "sddl": S4U_BAD.sddl}])
         old = (now - timedelta(days=m.SAMPLE_MAX_AGE_DAYS + 1)).isoformat()
         for stale in ({**row, "at": old}, {**row, "self": "S-1-5-21-9"},
-                      {**row, "name": "AutoSDD_Other_x"}):
+                      {**row, "name": "SomeoneElse_x"}):
             with self.subTest(stale=stale), self.assertRaises(EnvMissing):
                 self._run(_listing(), [stale])
+
+    def test_any_autosdd_recorded_name_counts_and_installer_tasks_do_not(self):
+        """OI-20261129-001：範圍＝經 `grant_owner_ps` 登記的排程，不限哨兵；安裝器登記的不算。"""
+        row = {"at": datetime.now().astimezone().isoformat(), "name": "AutoSDD_RealVerify_acl_x",
+               "logon": 2, "self": SID, "sddl": S4U_OK.sddl}
+        self.assertIn("s4u_samples=1", self._run(_listing(), [row]).evidences)
+        patrol = m.Sample("AutoSDD_SI_Patrol", 2, f"O:{SID}D:(A;;FR;;;{SID})")
+        with self.assertRaises(EnvMissing):
+            self._run(_listing(patrol))
+        relay = m.Sample("AutoSDD_CIRepair_Dispatch", 2, S4U_BAD.sddl)
+        with self.assertRaises(CaseFail):
+            self._run(_listing(patrol, relay))
 
     def test_registration_script_records_only_s4u_or_ba_owned_tasks(self):
         script = m.sched_acl.grant_owner_ps("AutoSDD_Sentinel_x")

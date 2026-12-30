@@ -1212,6 +1212,21 @@ def stop_gate(now: float, fresh_min=60, *, remember=True) -> StopGate    # .bloc
 - (d) **backend 腿**（AT-CI-12-2 取「可行」支）：實測 Gradle 容器掛 docker.sock＋`host.docker.internal` 跑 Testcontainers，2583 測試、牆鐘 7 分 39 秒（輸出座標見 SD 報告 `ci_detect_gap_2b_report.md`）；`ct:agentconsole_backend` 保留，不登記 `none:no_local_toolchain`。本腿**執行期有網路**（Gradle 依賴；CI 同）且掛 docker.sock（容器可操作本機 Docker），故預設 `observe`（`AUTOSDD_BACKEND_LEG_MODE`），來源只以唯讀 tar 掛入。
 - (e) `autopilot.py linux-image build` 同時預建 Linux 與 engine-bridge 兩映像，末行 `LINUX_IMAGE_VERDICT=<s> tag=<t> engine_bridge=<s> engine_bridge_tag=<t>`；任一非 built／exists 則 rc 1。
 - (f) 對應測試（`tools/tests/test_autopilot_merge.py`）：`EngineBridgeLegTest`（AT-CI-12-1、MU-PD-9）、`BackendLegTest`（AT-CI-12-2）、`ContainerLegsAndUncoveredTest`（AT-CI-11-2／11-3、MU-PD-7／8）。
+
+### 10.6 SD 增修 2026-12-30：§10.3 七支案例落地（OI-20261210-023；只增不改，§10.3 原列不刪）
+
+案例檔 `tools/lib/realverify/cases/autopilot_pd{,_legs,_lib}.py`，家族 `autopilot-pd`；判決三態為純函式，單元層 `tools/tests/test_realverify_autopilot_pd.py`。與 §10.3 原列不同處如下（以現行程式為準）：
+
+| 原列 | 落地做法 | 理由 |
+|---|---|---|
+| PD1～3 | 真 `git push` 到拋棄式 bare remote（`<設定根>/pd/`），clone 基準＝本機 `main`；慢層照實跑，只沿用既有縫 `AUTOCLAUDE_PUSH_PYTEST_ARGS` 縮限 AutoClaude leg | 整合層沒有「只跑某一條 leg」的測試縫；分支上未重釘行數基線的新檔會讓根層全套紅 |
+| PD1 | 修復前版本＝反套 `41a31a87` 對 `sideeffect_lib.py` 的變更；遠端播種在壞版，推修好版＝放行面 | 兩面的變更集都恰為該檔 |
+| PD3 | 「macOS 專屬路徑」取 `tools/install_mac_nightly.sh` | macos-compat-ci 的 paths 與其他 workflow 大量重疊，沒有只觸發 macOS 的路徑；`**/*.sh` 只在 macos-compat-ci |
+| PD4～6 | 不跑整個 `autopilot merge`：獨立子行程呼叫 `container_legs.run_container_legs` | 整個 merge 會跑全套又推 GitHub 預跑 |
+| PD4 | 「`uncovered=0`」改為「容器腿單位（覆蓋表內有 `ct:*` 執行者者）不在 `uncovered_units`」；斷網改為 Dockerfile 追加 `RUN false` 讓建置失敗 | 現況有數個單位本來就沒有本機執行者（`none:*`）；壞 Dockerfile 是確定性的建置失敗，不必拔網路 |
+| PD5 | b80e3cea 已不在物件庫（改寫前的提交）；壞版＝反套 `1ed47f31` 對 `orchestrator.py` 的變更、保留現行回歸測試 | 同一修復的現存提交 |
+| PD6 | 不用 68829fc6 原樣當紅版：CI 42820053546 紅在 `AT_965_5_1`，已查明是迷你 Bridge 遲到寫入的競態（修復 `3a0d285d`，`Ciwait_History` 列 F05），本機重放不保證紅。壞版＝反套 `3a0d285d` 的 `minibridge/`、保留其回歸測試 `aRequestStillDelayed…`，紅在同一步驟（`gradlew clean build` 的 `:test`） | 「紅在指定測試」要可重現 |
+| PD7 | 「與 43 筆母體對得上」改為「`CI_PD` 三桶合計＝看板現值 14 天窗內 main 推送紅 job 數」 | GitHub 執行紀錄已過保存期、部分已刪除 |
 ### 10.4 修復不留後遺症三問：同 APD §22.6。
 
 > 2026-12-30 修訂（OI-20261229-003）：E2E-CI-30 神諭含排隊超過 6 小時的列。

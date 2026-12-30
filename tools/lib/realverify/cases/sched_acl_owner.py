@@ -1,11 +1,16 @@
 # ruff: noqa: E501
 # WHY：全檔以中文敘述斷言訊息，東亞寬字元計 2 欄、折行會切斷句意；E501 於本檔整體豁免。
-"""RV-ACL1（observe 型尾巴；DEF-200-681）：S4U 無人行程登記的哨兵排程，SDDL 含本人 SID 的 FA。
+"""RV-ACL1（observe 型尾巴；DEF-200-681）：S4U 身分經 `grant_owner_ps` 登記的排程，SDDL 含本人 FA。
 
 成因與修法見 `tools/lib/sched_acl.py`。單元層只驗得到補權限的腳本字串，`SetSecurityDescriptor`
-的**真寫入**要等下一次 S4U 無人窗（SI 巡邏）真的武裝哨兵才有樣本——本案例唯讀列舉那些樣本。
+的**真寫入**要有 S4U 身分行程（或提權視窗）經它登記才有樣本——本案例唯讀列舉那些樣本。
+樣本範圍（OI-20261129-001；2026-12-30 放寬）：要驗的是 `grant_owner_ps` 本身，與排程叫什麼名字
+無關（2026-12-29 起沒有主 Agent 就不起 claude，無人哨兵不再出現）。現存排程只認
+`GRANTED_PREFIXES`（目前經 `grant_owner_ps` 登記的前綴）；`AutoSDD_SI_Patrol` 這類由安裝器登記、
+不經該函式的不算——它有沒有 FA 與本函式無關。登記樣本檔只有 `grant_owner_ps` 會寫，故任何
+`AutoSDD_` 名稱都算。
 全程唯讀：只用 `Schedule.Service` COM 取 `GetSecurityDescriptor`，不建立、不刪除、不修改任何排程。
-無人行程的哨兵多半在事後列舉時已不存在，故另讀登記者當場寫下的樣本（`sched_acl.SAMPLE_FILE`）；
+無人行程登記的排程多半在事後列舉時已不存在，故另讀登記者當場寫下的樣本（`sched_acl.SAMPLE_FILE`）；
 非提權身分登記不了 S4U，無法自造樣本。
 
 判決三態（純函式 `judge`，AT 以假樣本密閉驗證）：
@@ -37,7 +42,12 @@ STALE_REMNANTS = frozenset({"AutoSDD_Sentinel_240bcfcd-577e-4322-8fc1-142f8bd00f
 
 #: `TASK_LOGON_S4U`（Task Scheduler 2.0 的 `Principal.LogonType` 列舉值）。
 LOGON_S4U = 2
-_PREFIX = "AutoSDD_Sentinel_"
+_PREFIX = "AutoSDD_"
+#: 經 `sched_acl.grant_owner_ps` 登記的前綴（依呼叫端 grep，新呼叫端要加進來）：哨兵與續航
+#: （`session_resume_planner`）、引擎續跑（`engine_resume_job`）、CI 派修（`openitems.schedcache`
+#: 僅週期工作）、真機案例 S4U 登記（`realverify.sched_s4u`）。
+GRANTED_PREFIXES = ("AutoSDD_Sentinel_", "AutoSDD_SessionResume", "AutoSDD_EngineResume_",
+                    "AutoSDD_CIRepair_Dispatch", "AutoSDD_RealVerify_")
 
 
 @dataclass(frozen=True)
@@ -77,7 +87,7 @@ def judge(samples: list[Sample], self_sid: str) -> tuple[str, str]:
     """回 `(pass|fail|env, 說明)`。純函式：不碰排程、不讀環境。"""
     pool = [s for s in samples if s.name not in STALE_REMNANTS and qualifies(s)]
     if not pool:
-        return "env", f"沒有任何 S4U／擁有者 BA 的 {_PREFIX}* 樣本（已排除殘骸 {len(STALE_REMNANTS)} 筆）；要等下一次無人行程武裝哨兵（當場記樣本），不得算 PASS"
+        return "env", f"沒有任何 S4U／擁有者 BA 的 {_PREFIX}* 樣本（已排除殘骸 {len(STALE_REMNANTS)} 筆）；要有 S4U 身分或提權視窗經 grant_owner_ps 登記（例：提權跑 RV-WP71），不得算 PASS"
     ace = f"(A;;FA;;;{self_sid})"
     bad = [s for s in pool if ace not in s.sddl]
     if bad:
@@ -107,7 +117,8 @@ def parse_listing(out: str) -> tuple[str, list[Sample]]:
             sid = ln[5:].strip()
         elif ln.startswith("TASK "):
             d = json.loads(ln[5:])
-            samples.append(Sample(str(d["name"]), int(d["logon"]), str(d["sddl"])))
+            if str(d["name"]).startswith(GRANTED_PREFIXES):
+                samples.append(Sample(str(d["name"]), int(d["logon"]), str(d["sddl"])))
     return sid, samples
 
 
