@@ -407,8 +407,9 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - _selfimproving_p2_fixtures.py 879→881
 - test_adr_xplat001_c1c2_lock.py 11177→11189
 - test_autopilot_cipreflight.py 229→228
+- test_autopilot_merge.py 2857→2865
 - test_autopilot_push.py 798→816
-- test_check_pending_handoff.py 499→568
+- test_check_pending_handoff.py 499→614
 - test_ci_wait.py 858→884
 - test_ciwait_decide.py 319→338
 - test_ciwait_exits.py 2165→2178
@@ -425,24 +426,29 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_model_roles.py 821→827
 - test_openitems_drive.py 1510→1568
 - test_openitems_run_died.py 458→462
-- test_quota_unattended_detail_p4.py 342→357
-- test_realverify_lib.py 1299→1383
-- test_realverify_se_criteria.py 451→455
+- test_quota_unattended_detail_p4.py 342→369
+- test_realverify_lib.py 1299→1399
+- test_realverify_se_criteria.py 451→460
+- test_realverify_se_leases.py 1337→1387
+- test_realverify_se_locks.py 874→948
+- test_realverify_se_snapshot.py 653→672
 - test_run_root_unittests.py 5681→5701
-- test_se_s3_sites.py 497→498
+- test_sched_isolation.py 543→545
+- test_se_s3_sites.py 497→508
 - test_sentinel_tick_e2e_r145.py 696→710
 - test_sessionctl_costmodel.py 219→238
-- test_sessionctl_keepwarm_q2.py 1018→1027
+- test_sessionctl_keepwarm_q2.py 1018→1219
 - test_sessionctl_last_stop.py 新增 446
-- test_sessionctl_lost_window.py 357→1001
-- test_sessionctl_oldwin.py 1508→1547
+- test_sessionctl_lost_window.py 357→1011
+- test_sessionctl_oldwin.py 1508→1560
 - test_sessionctl_othersession.py 368→377
 - test_sessionctl_park.py 1039→1153
-- test_sessionctl_park_q3.py 743→752
+- test_sessionctl_park_q3.py 743→830
 - test_sessionctl_park_route.py 327→336
 - test_sessionctl_parkprobe.py 759→768
+- test_sessionctl_quotawall_q4.py 511→562
 - test_sessionctl_roster.py 1019→1021
-- test_sessionctl_se_isolation.py 698→707
+- test_sessionctl_se_isolation.py 698→780
 - test_sessionctl_seal.py 396→421
 - test_sessionctl_switch.py 596→597
 - test_temp_roots.py 380→413
@@ -450,4 +456,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_waste_census_ctl.py 492→498
 - test_waste_census_keep.py 405→420
 - test_windowsapps_guard_cross_consistency.py 2166→2173
-逐檔差合計 +2896；淨額 231799→234695，全額歸主軌，名冊 R214 列 103287→106183。
+逐檔差合計 +3555；淨額 231799→235354，全額歸主軌，名冊 R214 列 103287→106842。

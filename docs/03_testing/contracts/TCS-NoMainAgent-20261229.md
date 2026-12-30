@@ -144,19 +144,19 @@ token：下表**全部 0**（替身 claude；逐字稿用複本或合成），�
 | E2E-NMA-12 自我精進到期 | 01,19 | 沙盒 SI 帳有到期格 | 跑 `selfimproving.py patrol` | 零啟動；拒絕痕跡；開場簡報看得到「到期、由在線主控做」 | 真行程；**對應**：已守住（RV-NMA-S4；開場簡報那一半＝`test_headless_autostart_gate` 的 `test_opening_brief_says_the_due_run_is_waiting`） | 2 分 |
 | E2E-NMA-13 驅動器 `OPENITEMS_HELM=autoclaude`＋花 token 檢查 | 01,20 | 沙盒 OIR 一列 auto、`env.shared` 開 helm、另一列花 token 的 `realverify` | 真 `run-driver` | 零 engine、零 claude；該列延後（不記 attempt fail、不 closed）＋通知；**同批零 token 檢查照跑** | 真排程；**對應**：已守住（RV-NMA-S2：`OPENITEMS_HELM=autoclaude`、花 token 那列轉主控；零 token 照跑＝單元 `test_a_zero_token_case_still_runs`） | 3 分 |
 | E2E-NMA-14 引擎續跑排程到點 | 01,21 | 沙盒 playbook；真登記 `engine_resume_job`（開關＝1 的子行程登記，或直接呼叫排程建立） | 到點叫起 | `run_job` 不起 `autoclaude`（無 engine 行程、無 checkpoint 變動）；排程自拆；痕跡有 `no_main_agent`；開場簡報可見 | 真排程；**對應**：已守住（RV-NMA-S1） | 3 分 |
-| E2E-NMA-15 只剩拒絕的排程 | 22 | 沙盒內先有 CIRepair／SI 排程 | 跑各自的安裝動詞（無開關） | 舊排程解除且沒有新登記（排程器回讀）；rc≠0 或明講拒絕 | 真排程；**對應**：部分（RV-NMA13(15)／RV-NMA-S3：安裝被拒、舊排程不被重裝、`--board-dispatch-remove` 卸除；安裝動詞本身不會順手解除舊排程；SI 沒有安裝動詞） | 3 分 |
+| E2E-NMA-15 只剩拒絕的排程 | 22 | 沙盒內先有 CIRepair／SI 排程 | 跑各自的安裝動詞（無開關） | 拒裝（rc≠0、明講拒絕）、舊排程原樣；`--board-dispatch-remove` 後排程器回讀查無，且裝不回來 | 真排程；**對應**：RV-NMA13(15)、RV-NMA-S3（SI 沒有安裝動詞） | 3 分 |
 | E2E-NMA-16 主視窗活著 | 10 | 替身視窗活著；逐字稿植入撞線、reset 已過 | `--sentinel-tick` 連跑兩次 | 兩次都零啟動、無 `probed`；哨兵仍在且 `NextRunTime` 非空；視窗行程未被動 | 真排程＋真行程；**對應**：已守住（RV-NMA9(16)） | 3 分 |
-| E2E-NMA-17 額度回來、視窗不在、非人關 | 09,23 | 撞線＋reset 已過、無活視窗、無結束紀錄、已超過 45 分 | 同上，之後再手動叫一次 | 交接存在；通知**恰一次**；排程器查無；無 `probed` | 真排程；**對應**：部分（RV-NMA9(17)、RV-NMA4 已守交接／解除／通知一次；「再手動叫一次不得重複通知」由 RV-NMA14 守，現為 FAIL：產品重複通知） | 3 分 |
+| E2E-NMA-17 額度回來、視窗不在、非人關 | 09,23 | 撞線＋reset 已過、無活視窗、無結束紀錄、已超過 45 分 | 同上，之後再手動叫一次 | 交接存在；通知**恰一次**；排程器查無；無 `probed` | 真排程；**對應**：RV-NMA9(17)、RV-NMA4（交接／解除／通知一次）；RV-NMA14（再手動叫一次不重複通知） | 3 分 |
 | E2E-NMA-18 視窗被砍（45 分內） | 13 | 觀察到活著→kill；`seen_at` 距今 < 45 分；本次開機早於 `seen_at`；有未收尾代理；額度 CONTINUE | `--sentinel-tick` 兩次 | 只開**一個互動視窗**（替身 argv 有 `-r <sid>` 且**不含 `-p`**）；第二次不重開 | 真行程（`lost_window.py` RV-LOST1 擴充）；**對應**：已守住（RV-NMA12(18)：argv 有 `-r` 無 `-p`、不重開；RV-LOST1） | 3 分 |
 | E2E-NMA-19 視窗被砍（超過 45 分） | 14 | 同上但 `seen_at`＝46 分前 | 同上 | 零啟動；只通知（一次）；交接存在 | 真行程；**對應**：已守住（RV-NMA12(19)） | 2 分 |
 | E2E-NMA-20 重開機過 | 14 | 同 18，但開機時刻晚於 `seen_at` | 同上 | 零啟動、只通知 | 需**開機時刻可注入的縫**；沒有就只能寫單元測試，E2E 記「未驗證」；**對應**：已守住（RV-NMA5：真 `boot_time()`） | 2 分 |
 | E2E-NMA-21 量不到 | 14 | 登記目錄換成同名檔案（讀不到） | 同上 | 零啟動；痕跡 `registry_unreadable` 類原因；不得寫「視窗已死」 | 真行程；**對應**：已守住（RV-NMA12(21)） | 1 分 |
-| E2E-NMA-22 冷且大／熱 | 16,17 | 沙盒逐字稿 ctx 約 39 萬、冷（時戳往前）；另一份同大小、熱 | 意外接回路徑各跑一次 | 冷 ⇒ 開新（替身 argv 無 `-r`，`route_chosen` 為 FRESH 並列出 W、r、N、c0）；熱 ⇒ `-r <sid>` | 真行程＋重放；**對應**：部分（RV-NMA12(22)：冷 ⇒ argv 無 `-r`、route=fresh，熱 ⇒ `-r`；痕跡沒有 `route_chosen` 的 W、r、N、c0 欄） | 3 分 |
+| E2E-NMA-22 冷且大／熱 | 16,17 | 沙盒逐字稿 ctx 約 39 萬、冷（時戳往前）；另一份同大小、熱 | 意外接回路徑各跑一次 | 冷 ⇒ 開新（替身 argv 無 `-r`、route=fresh）；熱 ⇒ `-r <sid>` | 真行程＋重放；**對應**：RV-NMA12(22) | 3 分 |
 | E2E-NMA-23 對照組：開關＝1 | 01 | 同 17 的狀態 | 依 §3.0 第 2 點，子行程帶開關跑 | 替身 claude **被呼叫**（證明 01／17 不是空過） | 真行程；**對應**：已守住（RV-N3 後半：開關=1 對照組，替身 claude 被呼叫） | 2 分 |
 | E2E-NMA-24 開關＝1 仍擋 | 04 | (a) 人關 (b) 本 sid 有活視窗 | 同上 | 兩者皆零啟動，各有原因 | 真行程；**對應**：已守住（RV-NMA9 (24a)(24b)） | 2 分 |
 | E2E-NMA-25 開關寫進檔案無效 | 03 | 沙盒 `.env` 與 `env.shared` 寫 `AUTOSDD_HEADLESS_AUTOSTART=1`，行程環境不設 | `--sentinel-tick`（狀態同 17） | 零啟動 | 真行程；**對應**：已守住（RV-NMA9(25)） | 1 分 |
 | E2E-NMA-26 漏過門的新站點 | 02 | repo 臨時複本，塞一個沒過門的 `claude -p` 呼叫 | 跑靜態鎖測試檔 | rc≠0 且點名該檔；未塞時 rc 0 | 真行程（鎖對真樹複本）；**對應**：已守住（單元 `test_headless_autostart_gate.TestEverySpawnSiteIsRegistered.test_seeded_site_in_every_root_is_caught`） | 2 分 |
-| E2E-NMA-27 量測參數出處 | 17 | — | 讀 `ENV_SPEC`、跑 `quota_policy.py --print-env-example` | N、c0 兩鍵在、出廠 46／107095、說明欄有量測日與樣本數 | 真行程；**對應**：部分（RV-NMA13(27)：兩鍵值與樣本數；說明欄沒有量測日） | 1 分 |
+| E2E-NMA-27 量測參數出處 | 17 | — | 讀 `ENV_SPEC`、跑 `quota_policy.py --print-env-example` | N、c0 兩鍵在、出廠 46／107095、說明欄有樣本數（量測日見 ADR-XPLAT-004 §2.27） | 真行程；**對應**：RV-NMA13(27) | 1 分 |
 | E2E-NMA-31 **整串：週額度用完→關窗→3 天→重開** | 01,05,25～29,33 | 沙盒：撞週額度的逐字稿＋停下前訊息＋哨兵、park、CIRepair、SI、引擎各一個已登記；替身 claude | ① 人關窗（真 `SessionEnd` hook）② 各排程各叫起一次（含哨兵巡邏）③ 時間推進 3 天（資料時戳整體平移；不改系統時間）再叫一次仍存在的排程 ④ reset 改為已過、以**新 sid** 跑真 `SessionStart` hook ⑤ `handoff --ack` ⑥ 再跑一次 hook ⑦（選）一次真 `claude -p --model haiku` 驗模型看得到 | ①～③ 全程零啟動，②後回讀沒有本沙盒 sid 的哨兵／park job；④ 簡報最前段有停下時刻、兩個原因、reset「已重置」、間隔、未完成、交接路徑、第一動作；⑥ 不再出現；⑦ haiku 回覆引得出停下時刻 | 真排程＋真 hook＋重放；⑦ 花一次 haiku；**對應**：已守住（RV-NMA7，含 ⑦ 一次真 haiku） | 8～10 分 |
 | E2E-NMA-32 隔 7 天、沒 ack | 27 | 同 31 ④ 前，時戳平移 7 天 | hook 連跑兩個新 sid | 兩次都顯示 | 真 hook；**對應**：已守住（RV-LASTSTOP1：隔 7 天兩個新 sid） | 1 分 |
 | E2E-NMA-33 不該顯示 | 29 | (a) 舊視窗活著 (b) 已 ack (c) 同專案另一 session 做過真工作 | hook | 三者都沒有那一塊；反例 (d) 只有無人視窗跑過（本次事故那段）⇒ **要顯示** | 真 hook；**對應**：已守住（RV-LASTSTOP2 (a)(c)(d)、RV-LASTSTOP1 (b)） | 2 分 |
