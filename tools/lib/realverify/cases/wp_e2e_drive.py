@@ -255,38 +255,56 @@ def _expect_handed_to_main(ctx: CaseContext, sb, item: str) -> None:
     ev(ctx, "default_handed_to_main", "真排程觸發 run-driver：convert no_main_agent、無 start／attempt")
 
 
-def _run_registered_driver(ctx: CaseContext, sb, item: str, prefix: str) -> str:
-    """對照組載具：取該項最新 drive 在排程器登記的 Action 引數、撤掉排程，子行程帶放行開關直接跑完；回輸出。"""
+def _registered_driver_argv(ctx: CaseContext, sb, item: str, prefix: str) -> list[str]:
+    """對照組載具：取該項最新 drive 在排程器登記的 Action 引數、撤掉排程；回子行程 argv。"""
     task = [e for e in _events_of(sb, item) if e["ev"] == "drive"][-1]["task"]
     registered = get_task(task)
     ctx.check(registered is not None, f"排程器查不到待跑工作 {task}：{_events_of(sb, item)}")
     args = [p.strip('"') for p in shlex.split(registered["arguments"], posix=False)]
     ctx.check("run-driver" in args and task in args, f"Action 引數不是本項的 run-driver：{args}")
     ctx.check(not _disarm_prefix(prefix), "撤不掉排程（到點的第二個行程會混進事件序）")
-    r = run([PY, *args], cwd=sb.root, env=sb.env({"AUTOSDD_HEADLESS_AUTOSTART": "1"}), timeout=600)
+    return [PY, *args]
+
+
+def _run_registered_driver(ctx: CaseContext, sb, item: str, prefix: str) -> str:
+    """子行程帶放行開關直接跑完登記的 `run-driver`；回輸出。"""
+    r = run(_registered_driver_argv(ctx, sb, item, prefix), cwd=sb.root, env=sb.env({"AUTOSDD_HEADLESS_AUTOSTART": "1"}), timeout=600)
     return r.stdout + r.stderr
 
 @case("RV-WP03", "workprogress", lease_minutes=30, refs=("E2E-WP-03",), sched=True)
 def rv_wp03(ctx: CaseContext) -> None:
-    """E2E-WP-03：沙盒 OIR 一列 auto（check＝RV-L1），真排程觸發 `run-driver`。執行中取樣一次（`start` 已落、尚無 attempt）：
-    排程器該工作 NextRunTime 為空、`openitems list` 仍判 driven；結束後帳本有 attempt(pass)＋close、證據引沙盒結果帳 RV-L1 pass 列、一次性排程已自刪。"""
+    """E2E-WP-03：沙盒 OIR 一列 auto（check＝RV-L1）。OI-20261229-003 分兩半：預設（真排程觸發、不帶放行開關）花 token 的項目交主控、一次性排程自刪；
+    對照組（子行程帶 `AUTOSDD_HEADLESS_AUTOSTART=1` 跑排程器登記的同一組 Action 引數）：執行中取樣一次（`start` 已落、尚無 attempt）
+    排程器無待跑的下次時間、`openitems list` 仍判 driven；結束後帳本有 attempt(pass)＋close、證據引沙盒結果帳 RV-L1 pass 列。"""
     if os.name != "nt":
         raise EnvMissing("真 schtasks 載具只在 Windows")
     sb = ctx.sandbox(probe_hooks=False)
     prefix = _drive_setup(ctx, sb)
     ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
     try:
+        held = _open_item(sb, "auto", {"realverify": "RV-L1"})
+        _expect_handed_to_main(ctx, sb, held)
+        time.sleep(5)
+        ctx.check(not _prefix_tasks(prefix), f"一次性排程應自刪：{_prefix_tasks(prefix)}")
+        ev(ctx, "task_self_deleted", "真排程觸發完成後前綴排程 0 殘留")
+        write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])  # 對照組：沙盒冷額度快取不去問真端點
         item = _open_item(sb, "auto", {"realverify": "RV-L1"})
-        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "start" for x in e) or bool(_attempts(e)))
-        if not _attempts(evs):  # 取樣窗：已 start、尚無 attempt
-            live = _prefix_tasks(prefix)
-            lst = oi(sb, "list").stdout
-            ctx.check(not any(live.values()) and re.search(re.escape(item) + r".*driven", lst) is not None and "undriven" not in lst.split(item)[-1].split("\n")[0],
-                      f"執行中應 NextRunTime 為空且 list 判 driven：{live} / {lst[-300:]}")
-            ev(ctx, "driven_during_run", f"start 已落、尚無 attempt 時取樣：排程 NextRunTime 為空、list 判 driven（{item}）")
-        else:
-            ev(ctx, "driven_during_run", f"驅動器在首次輪詢前已跑完（{item}）；取樣窗被錯過，僅憑帳本事件序判 driven→attempt")
-        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "close" for x in e))
+        argv = _registered_driver_argv(ctx, sb, item, prefix)
+        with (sb.root / "driver_switch.log").open("w", encoding="utf-8") as log:
+            proc = subprocess.Popen(argv, cwd=str(sb.root), env=sb.env({"AUTOSDD_HEADLESS_AUTOSTART": "1"}), stdout=log, stderr=subprocess.STDOUT, creationflags=_NOWIN)
+            try:
+                evs = _wait_events(sb, item, lambda e: any(x["ev"] == "start" for x in e) or bool(_attempts(e)), poll_s=0.3)
+                ctx.check(any(x["ev"] == "start" for x in evs) and not _attempts(evs), f"取樣窗（已 start、尚無 attempt）沒抓到：{evs}")
+                live = _prefix_tasks(prefix)
+                lst = oi(sb, "list").stdout
+                ctx.check(not any(live.values()) and re.search(re.escape(item) + r".*driven", lst) is not None and "undriven" not in lst.split(item)[-1].split("\n")[0],
+                          f"執行中應 NextRunTime 為空且 list 判 driven：{live} / {lst[-300:]}")
+                ev(ctx, "driven_during_run", f"start 已落、尚無 attempt 時取樣：排程 NextRunTime 為空、list 判 driven（{item}）")
+                proc.wait(timeout=600)
+            finally:
+                if proc.poll() is None:
+                    kill_pid_tree(proc.pid, proc_identity.created_filetime(proc.pid))
+        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "close" for x in e), timeout_s=60)
         att, closes = _attempts(evs), [e for e in evs if e["ev"] == "close"]
         ctx.check(att and att[-1].get("result") == "pass" and closes, f"應 attempt(pass)＋close：{[(e['ev'], e.get('result')) for e in evs]}（額度讓路時為 ENV，非功能失敗）")
         led = (sb.root / "docs" / "06_quality" / "RealVerify_Result_Ledger.md")
@@ -295,13 +313,9 @@ def rv_wp03(ctx: CaseContext) -> None:
         sandbox_row = led.is_file() and "RV-L1" in led.read_text(encoding="utf-8")
         ctx.check("RV-L1" in cited and (sandbox_row or "REALVERIFY_VERDICT=pass" in cited), f"close 證據應引 RV-L1 pass（沙盒帳列或內層 pass 判決）：{cited[:200]}")
         ev(ctx, "close_cites_ledger", f"close 證據引 RV-L1 帳列：{json.dumps(closes[-1].get('evidence', ''), ensure_ascii=False)[:160]}")
-        time.sleep(5)
-        ctx.check(not _prefix_tasks(prefix), f"一次性排程應自刪：{_prefix_tasks(prefix)}")
-        ev(ctx, "task_self_deleted", "觸發完成後前綴排程 0 殘留")
     finally:
         left = _disarm_prefix(prefix)
     ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
-
 
 rv_wp03.CARRIER, rv_wp03.ASSERTS = "S＋R", ("driven_during_run", "close_cites_ledger", "task_self_deleted")
 
