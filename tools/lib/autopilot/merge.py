@@ -134,7 +134,7 @@ def merge(
     base_at_dispatch: str | None = None,
     dry_run: bool = False,
     suite: SuiteFn | None = None,
-    repin: Callable[[Path, Mapping[str, str]], list[str]] | None = None,
+    repin: Callable[[Path, Mapping[str, str], str], list[str]] | None = None,
     venv_src: Path | None = None,
     tmp_root: Path | None = None,
     disk_free: int | None = None,
@@ -320,7 +320,7 @@ def _run(
     cg("update-ref", "refs/heads/autopilot-tip-sync", new_tip)
     cg("switch", "-q", "autopilot-tip-sync")
     if repin is not None:
-        problems = repin(clone, base_env)
+        problems = repin(clone, base_env, head)
         if problems:
             return done("repin_blocked", problems)
         # DEF-200-684：repin 提交在 autopilot-tip-sync 上、tip 已前進；範圍 stdin 須取重釘後的 tip，

@@ -1,11 +1,9 @@
-"""自動重釘（APD §3.2 步驟 4；REQ-AP-MG-01 AC-MG-01g `repin_blocked`）。
+"""合入自動記帳（APD §3.2 步驟 4；REQ-AP-MG-01 AC-MG-01g `repin_blocked`；ADR-XPLAT-019）。
 
-受測模組：`tools/lib/autopilot/repin.py`（改寫 `tools/lib/skip_tag_policy.py` 兩張表與
-c1c2 逐檔表）。
-意圖（Rule 9）：下限只准上修、普查照實測、淨額非 0 絕不偽造核准（回 problems）；
-還原任一修法對應 AT 轉紅（MU-RP-1 下限降級、MU-RP-2 淨額不擋；實打皆轉紅）。
-E2E：真 `git clone` 本 repo、植一個含 `self.skipTest` 的新測試檔，真跑 `--print-guard-lines`
-與真掃描探針，驗證 clone 內長出重釘提交且被改的值與重量一致。
+受測模組：`tools/lib/autopilot/repin.py`（改寫 `MIN_TESTS`／檔數下限／普查表／ONBOARDING §7）與
+`tools/lib/autopilot/testdelta.py`（收集測試名、比類別支數、找交代、組紀錄訊息）。
+意圖（Rule 9）：下限只准上修、普查照實測；測試類別變少而沒交代 ⇒ 擋下且點名，不靜默改數字。
+E2E：真 `git clone` 本 repo、植一個含 `self.skipTest` 的新測試檔，真跑探針與收集。
 """
 
 from __future__ import annotations
@@ -24,6 +22,7 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 from lib.autopilot import repin as rp  # noqa: E402
+from lib.autopilot import testdelta as td  # noqa: E402
 
 _GENV = {
     "GIT_AUTHOR_NAME": "t",
@@ -48,7 +47,14 @@ _POLICY = (
     "    },\n"
     "}\n"
 )
-_TABLE = '_FROZEN_GUARD_LINES: dict[str, int] = {\n    "a.py": 1,\n    "b.py": 2,\n}\n'
+#: 迷你 repo 的假 ONBOARDING 產生器：把當下的 MIN_TESTS 抄進 ONBOARDING.md（驗「先改數字再同步」）。
+_SYNC = (
+    "import pathlib, re\n"
+    "r = pathlib.Path(__file__).resolve().parents[1]\n"
+    "n = re.search(r'^MIN_TESTS = (\\d+)', (r / 'tools' / 'run_root_unittests.py')"
+    ".read_text(encoding='utf-8'), re.M).group(1)\n"
+    "(r / 'ONBOARDING.md').write_text(f'{n} tests OK\\n', encoding='utf-8', newline='\\n')\n"
+)
 
 
 def _tmp(case: unittest.TestCase) -> Path:
@@ -57,33 +63,213 @@ def _tmp(case: unittest.TestCase) -> Path:
     return d
 
 
-def _mini_clone(case: unittest.TestCase) -> Path:
-    c = _tmp(case)
-    (c / "tools" / "lib").mkdir(parents=True)
-    (c / "tools" / "tests").mkdir(parents=True)
-    (c / rp.SKIP_POLICY).write_text(_POLICY, encoding="utf-8")
-    (c / rp.C1C2).write_text("X = 1\n" + _TABLE + "Y = 2\n", encoding="utf-8")
-    env = {**os.environ, **_GENV}
-    for a in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "i")):
-        subprocess.run(["git", "-C", str(c), *a], check=True, env=env, capture_output=True)
-    return c
-
-
-def _commits(c: Path) -> int:
+def _git(c: Path, *args: str) -> str:
     r = subprocess.run(
-        ["git", "-C", str(c), "rev-list", "--count", "HEAD"],
+        ["git", "-C", str(c), *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
         env={**os.environ, **_GENV},
+        check=True,
     )
-    return int(r.stdout.strip())
+    return r.stdout.strip()
+
+
+def _write(c: Path, rel: str, text: str) -> None:
+    (c / rel).parent.mkdir(parents=True, exist_ok=True)
+    (c / rel).write_text(text, encoding="utf-8", newline="\n")
+
+
+def _mini_clone(case: unittest.TestCase) -> Path:
+    c = _tmp(case)
+    (c / "tools" / "lib").mkdir(parents=True)
+    (c / "tools" / "tests").mkdir(parents=True)
+    (c / rp.SKIP_POLICY).write_text(_POLICY, encoding="utf-8")
+    for a in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "i")):
+        _git(c, *a)
+    return c
+
+
+def _module(*classes: tuple[str, str, list[str]]) -> str:
+    """(類別名, 基底, 方法名清單) → 測試模組原始碼。"""
+    out = ["import unittest", ""]
+    for name, base, methods in classes:
+        out += ["", f"class {name}({base}):"]
+        out += [f"    def {m}(self):\n        pass" for m in methods] or ["    pass"]
+    return "\n".join(out) + "\n"
+
+
+def _case_a(*methods: str) -> str:
+    return _module(("T", "unittest.TestCase", list(methods)))
+
+
+class _World:
+    """迷你 repo：main（base）＋`autopilot-full-run`（代理提交）＋`autopilot-tip-sync`（待記帳）。"""
+
+    def __init__(self, case: unittest.TestCase, base: dict[str, str], cand: dict[str, str | None],
+                 messages: tuple[str, ...] = (), min_tests: int = 3) -> None:
+        self.c = _tmp(case)
+        _git(self.c, "init", "-q", "-b", "main")
+        _write(self.c, rp.SKIP_POLICY.as_posix(), _POLICY)
+        _write(self.c, "tools/sync_onboarding_baselines.py", _SYNC)
+        _write(self.c, "tools/run_root_unittests.py", f"MIN_TESTS = {min_tests}  # WHY\n")
+        _write(self.c, "ONBOARDING.md", f"{min_tests} tests OK\n")
+        for name, text in base.items():
+            _write(self.c, f"tools/tests/{name}", text)
+        _git(self.c, "add", "-A")
+        _git(self.c, "commit", "-q", "-m", "base")
+        self.base = _git(self.c, "rev-parse", "HEAD")
+        _git(self.c, "checkout", "-q", "-b", "autopilot-full-run")
+        for name, text in cand.items():
+            if text is None:
+                (self.c / "tools" / "tests" / name).unlink()
+            else:
+                _write(self.c, f"tools/tests/{name}", text)
+        _git(self.c, "add", "-A")
+        _git(self.c, "commit", "-q", "--allow-empty", "-m", "change (OI-20261207-005)")
+        for msg in messages:
+            _git(self.c, "commit", "-q", "--allow-empty", "-m", msg)
+        _git(self.c, "checkout", "-q", "-b", "autopilot-tip-sync")
+
+    def repin(self) -> list[str]:
+        data = {"files": {"tools/tests": 100}, "census": {}}
+        with mock.patch.object(rp, "measure", return_value=data):
+            return rp.repin(self.c, {**os.environ, **_GENV}, self.base)
+
+    def min_tests(self) -> int:
+        src = (self.c / "tools" / "run_root_unittests.py").read_text(encoding="utf-8")
+        return int(re.search(r"^MIN_TESTS = (\d+)", src, re.M).group(1))
+
+    def commits(self) -> int:
+        return _commits(self.c)
+
+    def last_message(self) -> str:
+        return _git(self.c, "log", "-1", "--format=%B")
+
+
+def _commits(c: Path) -> int:
+    return int(_git(c, "rev-list", "--count", "HEAD"))
 
 
 def _lines_with(path: Path, needle: str) -> list[str]:
     """逐行判定（不拿整份檔案當 haystack）：含 needle 的行；空清單＝該字樣不在檔內。"""
     return [ln for ln in path.read_text(encoding="utf-8").splitlines() if needle in ln]
+
+
+_THREE = {"test_a.py": _case_a("test_1", "test_2", "test_3")}
+_TWO = {"test_a.py": _case_a("test_1", "test_2")}
+_REASON = "移除測試：這支守的行為已經整個拿掉了"
+
+
+class TestDeltaBlockTest(unittest.TestCase):
+    """紅面：類別支數變少沒交代、繼承類別整個刪掉、收集時載入失敗。"""
+
+    def test_shrunk_class_without_reason_is_blocked_and_named(self) -> None:
+        w = _World(self, _THREE, _TWO)
+        problems = w.repin()
+        self.assertEqual(sum("test_a.T 3→2" in p for p in problems), 1, problems)
+        self.assertTrue(any("移除測試：" in p and "git commit --allow-empty" in p for p in problems))
+        self.assertEqual(w.min_tests(), 3, "沒交代不得往下改 MIN_TESTS")
+
+    def test_reason_shorter_than_ten_chars_does_not_count(self) -> None:
+        w = _World(self, _THREE, _TWO, messages=("移除測試：不要了",))
+        self.assertTrue(any("test_a.T 3→2" in p for p in w.repin()))
+
+    def test_class_that_only_inherits_is_counted(self) -> None:
+        base = {"test_a.py": _module(("Base", "unittest.TestCase", ["test_1", "test_2"]),
+                                     ("Sub", "Base", []))}
+        cand = {"test_a.py": _module(("Base", "unittest.TestCase", ["test_1", "test_2"]))}
+        w = _World(self, base, cand, min_tests=4)
+        self.assertTrue(any("test_a.Sub 2→0" in p for p in w.repin()))
+
+    def test_module_load_failure_blocks_and_writes_nothing(self) -> None:
+        w = _World(self, _THREE, {"test_b.py": "import no_such_module_zz\n"}, min_tests=3)
+        problems = w.repin()
+        self.assertTrue(any("載入失敗" in p and "test_b" in p for p in problems), problems)
+        self.assertEqual(w.min_tests(), 3)
+        self.assertEqual(w.commits(), 2)
+
+    def test_move_in_does_not_hide_a_deletion_in_the_same_class(self) -> None:
+        """B 收進一支搬來的、同時刪掉自己一支：B 支數沒變，但全體少一支，必須點名。"""
+        base = {"test_a.py": _module(("A", "unittest.TestCase", ["test_x", "test_y"])),
+                "test_b.py": _module(("B", "unittest.TestCase", ["test_z"]))}
+        cand = {"test_a.py": _module(("A", "unittest.TestCase", ["test_y"])),
+                "test_b.py": _module(("B", "unittest.TestCase", ["test_x"]))}
+        w = _World(self, base, cand)
+        problems = w.repin()
+        self.assertTrue(any("test_b.B" in p for p in problems), problems)
+
+
+class TestDeltaPassTest(unittest.TestCase):
+    """綠面：搬檔不算少、有交代就放行並留紀錄、數字寫實收、重跑不重複提交。"""
+
+    def test_method_moved_to_another_file_is_not_a_shrink(self) -> None:
+        base = {"test_a.py": _module(("A", "unittest.TestCase", ["test_1", "test_2", "test_3"]))}
+        cand = {"test_a.py": _module(("A", "unittest.TestCase", ["test_1"])),
+                "test_b.py": _module(("B", "unittest.TestCase", ["test_2", "test_3"]))}
+        w = _World(self, base, cand)
+        self.assertEqual(w.repin(), [])
+        self.assertEqual(w.min_tests(), 3)
+
+    def test_reason_lets_it_through_and_is_recorded(self) -> None:
+        w = _World(self, _THREE, _TWO, messages=(_REASON,))
+        self.assertEqual(w.repin(), [])
+        self.assertEqual(w.min_tests(), 2)
+        msg = w.last_message()
+        self.assertTrue(msg.startswith("chore(autopilot): 合入紀錄 "), msg)
+        for needle in (_REASON, "test_a.T 3→2", "測試 3→2（增 0 減 1）", "MIN_TESTS 3→2",
+                       "OI-20261207-005", "tools/tests +"):
+            self.assertIn(needle, msg)
+
+    def test_growth_writes_min_tests_and_onboarding_with_the_same_number(self) -> None:
+        w = _World(self, _THREE, {"test_a.py": _case_a("test_1", "test_2", "test_3", "test_4")})
+        self.assertEqual(w.repin(), [])
+        self.assertEqual(w.min_tests(), 4)
+        self.assertEqual((w.c / "ONBOARDING.md").read_text(encoding="utf-8"), "4 tests OK\n")
+        self.assertIn("# WHY", (w.c / "tools" / "run_root_unittests.py").read_text("utf-8"))
+
+    def test_rerun_makes_no_second_commit(self) -> None:
+        for cand, messages in (({"test_a.py": _case_a("test_1", "test_2", "test_3", "test_4")}, ()),
+                               (_TWO, (_REASON,))):
+            w = _World(self, _THREE, cand, messages=messages)
+            self.assertEqual(w.repin(), [])
+            n = w.commits()
+            self.assertEqual(w.repin(), [])
+            self.assertEqual(w.commits(), n)
+
+    def test_shrink_with_no_file_to_change_still_leaves_a_record(self) -> None:
+        """有類別變少但沒有數字要改：用空提交留紀錄。"""
+        base = {"test_a.py": _module(("A", "unittest.TestCase", ["test_1", "test_2"])),
+                "test_b.py": _module(("B", "unittest.TestCase", ["test_9"]))}
+        cand = {"test_a.py": _module(("A", "unittest.TestCase", ["test_1"])),
+                "test_b.py": _module(("B", "unittest.TestCase", ["test_9", "test_8"]))}
+        w = _World(self, base, cand, messages=(_REASON,))
+        n = w.commits()
+        self.assertEqual(w.repin(), [])
+        self.assertEqual(w.commits(), n + 1)
+        self.assertIn("test_a.A 2→1", w.last_message())
+
+
+class ScanFloorTest(unittest.TestCase):
+    """第 21 條兩張表：實測超過腐化上界才重釘（`suggested_floor`），帶內不動。"""
+
+    def test_only_rotten_floor_is_rewritten(self) -> None:
+        c = _tmp(self)
+        rel = "tools/tests/test_x.py"
+        _write(c, rel, "def _scan_roots():\n    a = 1\n    return [\n"
+                       "        (a / 'tools', 10),  # 註解\n        (a, True, 30),\n    ]\n")
+        changed = rp.apply_scan_floors(c, {rel: [["tools", 100, 10], ["x", 31, 30]]})
+        src = (c / rel).read_text(encoding="utf-8")
+        self.assertIn("(a / 'tools', 95),  # 註解", src)
+        self.assertIn("(a, True, 30),", src)
+        self.assertEqual(changed, ["tools/tests/test_x.py[tools] 10→95"])
+
+    def test_real_tables_are_located_and_counted(self) -> None:
+        snap = td.probe(_REPO, {**os.environ}, sys.executable)
+        for rel in td.FLOOR_MODULES:
+            src = (_REPO / rel).read_text(encoding="utf-8")
+            self.assertEqual(len(snap["floors"][rel]), len(rp.floor_nodes(src)), rel)
 
 
 class ApplyTest(unittest.TestCase):
@@ -164,71 +350,17 @@ class ApplyTest(unittest.TestCase):
         _, missing2 = rp.apply_skip(c, {**data, "latest_tree": None})
         self.assertTrue(missing2, "無 latest 線索卻認得變數鍵＝regex 過寬")
 
-    def test_guard_table_block_replaced_surgically(self) -> None:
-        c = _mini_clone(self)
-        new = (
-            "_FROZEN_GUARD_LINES: dict[str, int] = {\n"
-            '    "a.py": 1,\n    "b.py": 9,\n    "c.py": 3,\n}\n'
-        )
-        self.assertTrue(rp.apply_guard_table(c, new))
-        src = (c / rp.C1C2).read_text(encoding="utf-8")
-        self.assertTrue(src.startswith("X = 1\n") and src.endswith("Y = 2\n"))
-        self.assertIn('"c.py": 3', src)
-        self.assertFalse(rp.apply_guard_table(c, new))  # 冪等
-
-
-class RepinTest(unittest.TestCase):
-    def _patch(self, data, table):
-        return (
-            mock.patch.object(rp, "measure", return_value=data),
-            mock.patch.object(rp, "guard_table", return_value=table),
-        )
-
-    def test_net_zero_applies_and_commits(self) -> None:
-        c = _mini_clone(self)
-        block = '_FROZEN_GUARD_LINES: dict[str, int] = {\n    "a.py": 2,\n    "b.py": 1,\n}\n'
-        a, b = self._patch({"files": {"tools/tests": 200}, "census": {}}, (0, 2, block, 0))
-        with a, b:
-            problems = rp.repin(c, {})
-        self.assertEqual(problems, [])
-        self.assertEqual(_commits(c), 2)
-
-    def test_nonzero_net_never_forges_the_log_chain(self) -> None:
-        """MU-RP-2：淨額 ≠ 0 ⇒ 回 problems 並列出未涵蓋的鎖與 WHY（merge ⇒ repin_blocked）。"""
-        c = _mini_clone(self)
-        block = '_FROZEN_GUARD_LINES: dict[str, int] = {\n    "a.py": 50,\n    "b.py": 2,\n}\n'
-        a, b = self._patch({"files": {}, "census": {}}, (49, 1, block, 0))
-        with a, b:
-            problems = rp.repin(c, {})
-        self.assertTrue(any("+49" in p for p in problems))
-        self.assertGreaterEqual(sum("未涵蓋" in p for p in problems), len(rp.UNSUPPORTED))
-        self.assertEqual([], _lines_with(c / rp.C1C2, "_GUARD_LINES_REPIN_LOG"))
-
-    def test_nothing_to_pin_makes_no_commit(self) -> None:
-        """沒有任何可套值 ⇒ 不產空提交（git 自己也拒絕空提交，所以「永遠提交」是等價突變）。"""
-        c = _mini_clone(self)
-        a, b = self._patch({"files": {"tools/tests": 100}, "census": {}}, (0, 0, "", 0))
-        with a, b:
-            self.assertEqual(rp.repin(c, {}), [])
-        self.assertEqual(_commits(c), 1)
-
     def test_failed_measurement_is_loud(self) -> None:
-        c = _mini_clone(self)
-        a, b = self._patch({}, (0, 0, "", 0))
-        with a, b:
-            self.assertTrue(any("實測失敗" in p for p in rp.repin(c, {})))
-
-    def test_guard_lines_tool_failure_is_loud(self) -> None:
-        c = _mini_clone(self)
-        a, b = self._patch({"files": {}, "census": {}}, (0, 0, "", 2))
-        with a, b:
-            self.assertTrue(any("rc=2" in p for p in rp.repin(c, {})))
+        w = _World(self, _THREE, {})
+        with mock.patch.object(rp, "measure", return_value={}):
+            problems = rp.repin(w.c, {**os.environ, **_GENV}, w.base)
+        self.assertTrue(any("實測失敗" in p for p in problems), problems)
 
 
 class RealCloneE2ETest(unittest.TestCase):
-    """真 `git clone` 本 repo＋真探針＋真 `--print-guard-lines`（TCS 自動重釘 E2E）。"""
+    """真 `git clone` 本 repo＋真探針＋真收集（TCS 自動重釘 E2E）。"""
 
-    def test_planted_skip_site_is_repinned_and_committed(self) -> None:
+    def test_planted_skip_site_is_blocked_and_counts_are_synced(self) -> None:
         tmp = _tmp(self)
         clone = tmp / "c"
         env = {**os.environ, **_GENV}
@@ -241,6 +373,7 @@ class RealCloneE2ETest(unittest.TestCase):
             env=env,
         )
         self.assertEqual(r.returncode, 0, r.stderr[-300:])
+        base = _git(clone, "rev-parse", "HEAD")
         # 若本 worktree 還有未提交修改，clone 看不到——測試只依賴 HEAD 內容，自洽即可
         before = rp.measure(clone, env)
         self.assertTrue(before and "tools/tests" in before["files"], before)
@@ -251,36 +384,24 @@ class RealCloneE2ETest(unittest.TestCase):
         for key in before["census"][latest]:
             self.assertIsNotNone(rp._read_dict_value(src, latest, key, latest), key)
         self.assertIsNotNone(re.search(rf"^    {rp._key_pat(latest, latest)}: \d+,", src, re.M))
-        sample =clone / "tools" / "tests" / "test_zz_repin_sample.py"
-        sample.write_text(
-            "import unittest\n\n\nclass T(unittest.TestCase):\n"
-            "    def test_x(self) -> None:\n        self.skipTest('sample')\n",
-            encoding="utf-8",
-        )
-        subprocess.run(
-            ["git", "-C", str(clone), "add", "-A"], env=env, check=True, capture_output=True
-        )
-        subprocess.run(
-            ["git", "-C", str(clone), "commit", "-q", "-m", "plant"],
-            env=env,
-            check=True,
-            capture_output=True,
-        )
+        _write(clone, "tools/tests/test_zz_repin_sample.py",
+               "import unittest\n\n\nclass T(unittest.TestCase):\n"
+               "    def test_x(self) -> None:\n        self.skipTest('sample')\n")
+        _git(clone, "add", "-A")
+        _git(clone, "commit", "-q", "-m", "plant")
         after = rp.measure(clone, env)
         self.assertEqual(
             after["census"]["tools/tests"]["runtime-skipTest"],
             before["census"]["tools/tests"]["runtime-skipTest"] + 1,
         )
-        n0 = _commits(clone)
-        problems = rp.repin(clone, env)
-        self.assertEqual(_commits(clone), n0 + 1, "逐檔表重釘必須落成 clone 內的提交")
+        problems = rp.repin(clone, env, base)
         want = after["census"]["tools/tests"]["runtime-skipTest"]
         # 新增 skip 站點＝census 上升：不得被自動寫進棘輪，必須擋下並列出
         self.assertEqual([], _lines_with(clone / rp.SKIP_POLICY, f'"runtime-skipTest": {want},'))
         self.assertTrue(any("高於上限" in p for p in problems), problems)
-        table = (clone / rp.C1C2).read_text(encoding="utf-8")
-        self.assertIn('"test_zz_repin_sample.py"', table)  # 逐檔表長出新檔
-        self.assertTrue(any("淨額" in p for p in problems), problems)  # 新檔行數 ⇒ 淨額 ≠ 0 ⇒ 擋
+        count = td.probe(clone, env, sys.executable)["count"]
+        runner = clone / "tools" / "run_root_unittests.py"
+        self.assertEqual(1, len(_lines_with(runner, f"MIN_TESTS = {count}  ")), count)
 
 
 if __name__ == "__main__":

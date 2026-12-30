@@ -283,7 +283,7 @@ class MergeTest(unittest.TestCase):
         w = World(self)
         w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
         head = w.head()
-        res, suite = w.run(repin=lambda clone, env: ["淨額超過單輪上限"])
+        res, suite = w.run(repin=lambda clone, env, base: ["淨額超過單輪上限"])
         self.assertEqual((res.verdict, suite.calls, w.head()), ("repin_blocked", [], head))
 
     def test_base_drift_recorded(self) -> None:
@@ -654,7 +654,7 @@ class CarrierTest(unittest.TestCase):
         w.commit(w.agent(), {"agent.txt": "x\n"}, "agent work")
         seen: list[tuple[str, list[str]]] = []
 
-        def repin(clone, env):
+        def repin(clone, env, base):
             _write(Path(clone), "pinned.txt", "repinned\n")
             _git(Path(clone), "add", "-A")
             _git(Path(clone), "commit", "-q", "-m", "chore(autopilot): 自動重釘 t")
@@ -2673,7 +2673,7 @@ class CheckWorktreeE2ETest(unittest.TestCase):
         with mock.patch.object(precheck.temp_roots, "configured_tmp_root",
                                         return_value=str(tmp)):
             res = precheck.check_worktree(wt, home=w.home, workers=2, emit=lambda _s: None,
-                                          **{"repin_fn": lambda c, e: [], **kw})
+                                          **{"repin_fn": lambda c, e, b: [], **kw})
         return res, sorted(p.name for p in tmp.iterdir())
 
     def test_uncommitted_and_untracked_changes_are_checked(self) -> None:
@@ -2691,7 +2691,7 @@ class CheckWorktreeE2ETest(unittest.TestCase):
     def test_repin_refusal_is_red_like_merge(self) -> None:
         w = _precheck_world(self, {".gitignore": ".env\n.venv/\n"})
         (w.main / ".venv").mkdir()
-        res, _ = self._run(w, w.agent(), repin_fn=lambda c, e: ["護欄層淨額 +1"])
+        res, _ = self._run(w, w.agent(), repin_fn=lambda c, e, b: ["護欄層淨額 +1"])
         self.assertEqual(res.red_names(), ["repin"])
 
 

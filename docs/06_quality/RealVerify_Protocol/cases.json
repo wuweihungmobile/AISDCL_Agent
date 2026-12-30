@@ -290,6 +290,7 @@
     "RV-AP-CI34": {"family": "autopilot-ci", "refs": ["E2E-CI-34", "REQ-AP-CI-48"], "wp": "WP-CIW"},
     "RV-AP-CI35": {"family": "autopilot-ci", "refs": ["E2E-CI-35", "REQ-AP-CI-40"], "wp": "WP-CIW"},
     "RV-AP-CI36": {"family": "autopilot-ci", "refs": ["E2E-CI-36", "REQ-AP-CI-53"], "wp": "WP-CIW"},
+    "RV-AP-MG01": {"family": "autopilot-mg", "refs": ["AC-MG-01g", "AC-MG-01j"], "wp": "WP-AP"},
     "RV-SFG1": {"family": "system_file_guard", "refs": ["E2E-SFG-1", "REQ-SFG-01", "REQ-SFG-08"], "wp": "OI-20261210-011"},
     "RV-SFG2": {"family": "system_file_guard", "refs": ["E2E-SFG-2", "REQ-SFG-07"], "wp": "OI-20261210-011"},
     "RV-SFG3": {"family": "system_file_guard", "refs": ["E2E-SFG-3", "REQ-SFG-07"], "wp": "OI-20261210-011"},

@@ -425,7 +425,7 @@ def check_worktree(tree: Path, *, base: str | None = None, home: Path | None = N
     """`autopilot check`：與合入同構——暫存 clone 內先套自動重釘、再跑快檢。
 
     選「暫存副本重釘」而非「就地跑再註記」：自動重釘會改的值（`_TREE_FILE_FLOORS`、
-    `_FROZEN_GUARD_LINES` 等）在工作樹上必紅，就地跑分不出它與真紅；副本內先重釘，紅的就是
+    `MIN_TESTS` 等）在工作樹上必紅，就地跑分不出它與真紅；副本內先重釘，紅的就是
     合入時也會紅的。重釘擋下的格（需人為語意）記為 `repin` 紅，與合入的 `repin_blocked` 同判。"""
     tree = Path(tree)
     start = time.monotonic()
@@ -443,7 +443,7 @@ def check_worktree(tree: Path, *, base: str | None = None, home: Path | None = N
         why = _copy_worktree_state(tree, clone)
         if why:
             return CheckResult({}, time.monotonic() - start, [why])
-        problems = repin_fn(clone, os.environ)
+        problems = repin_fn(clone, os.environ, base)
         venv = cr.venv_source(main)
         if venv is None:
             return CheckResult({}, time.monotonic() - start, ["找不到可連結的主樹 .venv"])
