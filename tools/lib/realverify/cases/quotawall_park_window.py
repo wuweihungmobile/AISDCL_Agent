@@ -34,10 +34,10 @@ class MainWindows:
     def __enter__(self) -> MainWindows:
         return self
 
-    def open(self, sb: Sandbox, sid: str | None = None) -> int:
-        """起一支替身並登記成本沙盒 sid 的互動主視窗；回 pid。"""
+    def open(self, sb: Sandbox, sid: str | None = None, seconds: int = _STAND_IN_SECONDS) -> int:
+        """起一支替身並登記成本沙盒 sid 的互動主視窗；回 pid。`seconds`＝替身自滅上限（soak 長跑放寬）。"""
         exe = getattr(sys, "_base_executable", None) or sys.executable  # 不走 venv 啟動器（pid 要是本體）
-        proc = popen_into(sb.procs, [exe, "-c", f"import time; time.sleep({_STAND_IN_SECONDS})"],  # noqa: S603
+        proc = popen_into(sb.procs, [exe, "-c", f"import time; time.sleep({seconds})"],  # noqa: S603
                           cwd=str(sb.home), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL, creationflags=_NOWIN)
         born = created_filetime(proc.pid)

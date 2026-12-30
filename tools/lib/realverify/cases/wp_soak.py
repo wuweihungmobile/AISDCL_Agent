@@ -9,6 +9,7 @@ import contextlib
 import glob
 import json
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator
@@ -109,16 +110,49 @@ def soak_cleanup(ctx: CaseContext, sb: Sandbox) -> Iterator[None]:
             pass
 
 
-def real_log_events(sid: str) -> list[dict]:
-    """真排程觸發的哨兵行程環境是排程器的（真 TEMP）：稽核痕跡在真暫存目錄，檔名含沙盒 sid。"""
+def real_log_events(sb: Sandbox) -> list[dict]:
+    """哨兵稽核痕跡，兩處合讀：排程行程以自己的暫存目錄（真 TEMP）寫起訖；狀態塊的 `log_path` 是武裝當下
+    的沙盒暫存目錄，判定與「不探測」那幾列寫在那裡。只讀一處會漏掉探測與留守痕跡。"""
     out = []
-    for p in glob.glob(str(Path(tempfile.gettempdir()) / f"autosdd_resume_log_*{sid}*.jsonl")):
+    dirs = (Path(tempfile.gettempdir()), sb.root / "tmp")  # 後者＝`sentinel.planner` 武裝時給的 TEMP
+    for p in (p for d in dirs for p in glob.glob(str(d / f"autosdd_resume_log_*{sb.sid}*.jsonl"))):
         for ln in Path(p).read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 out.append(json.loads(ln))
             except ValueError:
                 pass
+    return sorted(out, key=lambda e: str(e.get("at")))
+
+
+_END_HOOK = ".claude/hooks/session_end_marker.py"
+
+
+def session_hook(ctx: CaseContext, sb: Sandbox, event: str, **extra) -> None:
+    """真跑沙盒副本的起訖 hook（SessionStart／SessionEnd），寫進沙盒痕跡目錄的視窗起訖紀錄。"""
+    env = dict(sb.env(), CLAUDE_PROJECT_DIR=str(sb.root), CLAUDE_CODE_ENTRYPOINT="cli")
+    payload = json.dumps({"session_id": sb.sid, "hook_event_name": event, **extra})
+    done = subprocess.run([sys.executable, str(sb.root / ".claude" / "hooks" / "_hook_launcher.py"), _END_HOOK],
+                          input=payload, text=True, encoding="utf-8", capture_output=True, env=env,
+                          cwd=str(sb.root), timeout=60, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    ctx.check(done.returncode == 0, f"{event} hook rc={done.returncode} {done.stderr[-200:]}")
+
+
+def events_since(sb: Sandbox, since: datetime, name: str) -> list[dict]:
+    """`since` 之後、名為 `name` 的哨兵痕跡（`at` 解析不出的列不算）。"""
+    out = []
+    for e in real_log_events(sb):
+        try:
+            at = datetime.fromisoformat(str(e.get("at")))
+        except ValueError:
+            continue
+        if e.get("event") == name and at >= since:
+            out.append(e)
     return out
+
+
+def notify_queue(sb: Sandbox) -> list:
+    path = sb.home / "traces" / "autosdd_notify_queue.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
 
 
 def touch_alive(tp: Path) -> None:

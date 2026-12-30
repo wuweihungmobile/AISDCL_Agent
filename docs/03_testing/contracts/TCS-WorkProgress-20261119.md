@@ -138,8 +138,8 @@
 | REQ-WP-84 | PASS 債棘輪：`coverage_params.json` 的 `pass_debt`＝目前沒有 PASS 的 `normal` 條目；測試要求實測集合 ⊆ `pass_debt`（只縮不增），重釘只准收尾單人窗口 | §15.4 | E1 |
 | REQ-WP-85 | R217 結案＝`realverify coverage --require-pass` rc 0：全部 `normal` 條目的每個 E2E 最近一次結果為 PASS 且符合 REQ-WP-82 的條件，`pass_debt` 為空；OIR `driven`／`escalated` 不算；不符 ⇒ rc 1 並列出條目 | §15.4 | E1 |
 | REQ-WP-86 | 本檔每個 E2E-WP-xx 都是一個 RealVerify 案例：已點名者沿用 id，其餘為 `RV-WPxx`（家族 `workprogress`）；`cases.json` 的 `refs` 必含 `E2E-WP-xx` | §15.3 | A6 |
-| REQ-WP-87 | RV-SK1（soak）：§11.1 6 小時零 token，沙盒真哨兵巡邏跑滿 6 小時（租約分段續，單段 60 分、不放寬上限；OI-20261120-004）；巡邏 tick ≥ 6h÷巡邏間隔−1、沙盒 spawn 的 `claude` 行程數＝0、無付費探針痕跡；`MIN_WALL_SECONDS`＝21,600 | §8-5 | A6 |
-| REQ-WP-88 | RV-SK2（soak）：§11.8 24 小時／4 次 reset，沙盒 session 每約 5 小時注入一筆真逐字稿格式的撞線記錄，真哨兵＋真 schtasks 在每次 reset 後 `claude -p -r` 續跑沙盒替身（沙盒目標不得呼叫真 claude，D-18；OI-20261120-005），等待期間沙盒額度檔每圈更新（探測不問真端點，不受它限流影響）；4 次都打到原 session 並寫出新行、每次距 reset ≤ 一個巡邏間隔；`MIN_WALL_SECONDS`＝86,400 | §8-5 | A6 |
+| REQ-WP-87 | RV-SK1（soak）：§11.1 6 小時零 token。OI-20261229-003（PRD R-4.5.17-4）：主視窗活著 ⇒ 不動它、照常零 token 巡邏，案例全程放一個替身主視窗以符合此前提（本列沒有撞線，不會走到「主視窗不在即解除」那條判定，該判定由 REQ-WP-88 驗）；沙盒真哨兵巡邏跑滿 6 小時（租約分段續，單段 60 分、不放寬上限；OI-20261120-004）；巡邏 tick ≥ 6h÷巡邏間隔−1、收尾時哨兵仍有下次執行時間、沙盒 spawn 的 `claude` 行程數＝0、無付費探針痕跡；`MIN_WALL_SECONDS`＝21,600 | §8-5 | A6 |
+| REQ-WP-88 | RV-SK2（soak）：§11.8 24 小時／4 次 reset。OI-20261229-003（PRD R-4.5.17-4）起額度回來也不得在沒有主 Agent 時自己起 `claude`，故行為是：沙盒 session 每約 5 小時注入一筆真逐字稿格式的撞線記錄，原主視窗（替身）活著期間，真哨兵＋真 schtasks 在每次 reset 後醒來（距 reset ≤ 一個巡邏間隔）、不起任何 `claude`（沙盒替身 0 次呼叫）、留「主視窗活著、不動它」痕跡且仍有下次執行時間；最後一段人關掉主視窗（SessionEnd）⇒ 一個巡邏間隔內哨兵自我解除、不起 `claude`、留交接、通知至多一次；`MIN_WALL_SECONDS`＝86,400 | §8-5 | A6 |
 | REQ-WP-89 | RV-K2B：V-K2，以 `quota_policy` 既有門檻鍵使真實讀數落在等效 95～99% 帶；真 hook 出聲一次、寫出可重啟點任務書、同一 reset 窗不重複 | §8-5 | A6 |
 | REQ-WP-90 | RV-OB4（E2E-SS-05，`due` 2026-12-02）、RV-OB5（V-PK5，`due` 2026-11-30）：observe 案例，到期跑 `waste_census --switch-metrics`／`--resume-metrics --since-days 14`，達標 PASS | §8-5 | A6、A8 |
 | REQ-WP-91 | RV-UI1：畫面可見（V-SS4／V-PK4／V5／V-W2／V-C2／V-F1 畫面半）。沙盒預植 trust 開真互動視窗，觸發 Stop 推回與 `systemMessage`；用 `PrintWindow` 擷取視窗，再用 `Windows.Media.Ocr` 比對守衛字樣；OCR 元件不可用 ⇒ rc 2（環境缺件，不算綠） | §8-2 | A6 |
@@ -361,8 +361,8 @@
 | E2E-WP-54 | 56、59 | 真行程：起一支無關的真 `python` sleeper，把它的 pid 寫進沙盒的 spawn 痕跡（`at` 早於其建立時間）與一份沙盒 sessions 目錄的假登記檔（`sessionId`＝沙盒 sid、`procStart` 故意差 1）；分別呼叫真 `handoff.spawn` 前置與真 `oldwin.close_if_eligible`（指向沙盒 sessions 目錄） | spawn 前置不因該痕跡拒絕；close 因 ① 不成立而不砍，sleeper 仍活、寫 `oldwin_close_refused` |
 | E2E-WP-55 | 27 | 沙盒 OIR 放一列 `attempt(fail, n=1)` 後無 `drive`（`a.ts`＝20 分前）；沙盒掛真 `check_pending_handoff.py`，真 `claude -p` 做一次寫檔回合 | 真 `openitems list` 判 undriven；Stop 被完成閘推回一次且訊息含該 id |
 | E2E-WP-56 | 28 | 沙盒 OIR 6 列 auto（check＝RV-L1），沙盒 params：`max_runs_per_window`＝2、`cap_window_minutes`＝6、`task_prefix` 用沙盒前綴；真 schtasks | 約 3 個窗內 6 列全 closed、0 列 escalated；依 `start` 事件時間排序的 id 順序＝排隊鍵順序；帳本 `deferrals` 全 0 |
-| E2E-WP-57 | 87、97 | RV-SK1（soak，6 小時），由 OIR 驅動器觸發；期間另有一般案例被驅動 | 斷言見 REQ-WP-87；soak 執行期間一般案例照常拿到名額（`driver.lock` 未被 soak 佔用）；帳列秒數 ≥ 21,600 |
-| E2E-WP-58 | 88、97 | RV-SK2（soak，24 小時），由 OIR 驅動器觸發 | 斷言見 REQ-WP-88；帳列秒數 ≥ 86,400 |
+| E2E-WP-57 | 87、97 | RV-SK1（soak，6 小時，主視窗活著；R-4.5.17-4），由 OIR 驅動器觸發；期間另有一般案例被驅動 | 斷言見 REQ-WP-87；soak 執行期間一般案例照常拿到名額（`driver.lock` 未被 soak 佔用）；帳列秒數 ≥ 21,600 |
+| E2E-WP-58 | 88、97 | RV-SK2（soak，24 小時，主視窗活著各週期＋最後人關；R-4.5.17-4），由 OIR 驅動器觸發 | 斷言見 REQ-WP-88；帳列秒數 ≥ 86,400 |
 | E2E-WP-59 | 89 | RV-K2B，由 OIR 驅動器觸發 | 斷言見 REQ-WP-89 |
 | E2E-WP-60 | 90 | RV-OB4、RV-OB5，到期由 OIR observe 驅動器觸發 | 達標 PASS；帳列時間 ≥ `due` |
 | E2E-WP-61 | 91、52 | RV-UI1 | 擷圖 OCR 含守衛字樣（Stop 推回與 `systemMessage` 各一）；截圖存證據目錄 |
