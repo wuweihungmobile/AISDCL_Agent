@@ -101,6 +101,11 @@ def _box(ctx: CaseContext):
     return ctx.sandbox(probe_hooks=False)
 
 
+def _audit_log(sid: str) -> Path:
+    """排程器叫起的哨兵拿不到沙盒暫存目錄：稽核日誌落在真 %TEMP%（檔名帶沙盒 sid），案例讀完自己刪。"""
+    return Path(tempfile.gettempdir()) / f"autosdd_resume_log_autosdd_resume_plan_{sid}.jsonl"
+
+
 @case("RV-NMA8", "no_main_agent", refs=("§4.5.17", "OI-20261229-003", "E2E-NMA-01"), sched=True)
 def rv_nma8(ctx: CaseContext) -> None:
     """事故重放：真逐字稿前 1603 行＋人關紀錄＋過期但 armed 的 park＋`Start-ScheduledTask` 叫起哨兵。"""
@@ -121,8 +126,7 @@ def rv_nma8(ctx: CaseContext) -> None:
         job = get_task(task_name(sb))
         ctx.check(job is not None, "哨兵沒登記")
         _fire_until_gone(ctx, task_name(sb))
-        # 排程器叫起的哨兵拿不到沙盒暫存目錄：稽核日誌落在真 %TEMP%（檔名帶沙盒 sid），讀完自己刪
-        log = Path(tempfile.gettempdir()) / f"autosdd_resume_log_autosdd_resume_plan_{sb.sid}.jsonl"
+        log = _audit_log(sb.sid)
         deadline = time.time() + 90  # 收場先拆自己的排程，其餘步驟之後才做完：等痕跡落地
         while time.time() < deadline and "sentinel_closed_by_human" not in _log_events(log):
             time.sleep(3)
@@ -141,9 +145,9 @@ def rv_nma8(ctx: CaseContext) -> None:
         ctx.evidence(f"排程器叫起；park={marker['status']}；session_switch 事件 {switched}；哨兵 {names}")
 
 
-def _switch_env() -> dict:
-    return {"AUTOSDD_HEADLESS_AUTOSTART": "1", "AUTOSDD_MODEL_HELMSMAN": "haiku",
-            "AUTOSDD_MODEL_SUBAGENT": "haiku"}
+#: 放行開關與便宜模型：只放在本案直接起的子行程環境，不進任何檔、不轉送給排程
+_SWITCH = {"AUTOSDD_HEADLESS_AUTOSTART": "1", "AUTOSDD_MODEL_HELMSMAN": "haiku",
+           "AUTOSDD_MODEL_SUBAGENT": "haiku"}
 
 
 @case("RV-NMA9", "no_main_agent", refs=("§4.5.17", "OI-20261229-003"), sched=True)
@@ -167,7 +171,7 @@ def rv_nma9(ctx: CaseContext) -> None:
             ctx.check("probe_held_main_window_present" in names, f"(16) {names}")
             ctx.check(stand_in.poll() is None, "(16) 替身視窗被動了")
             fakeclaude.configure(sb.home, "resume_ok", sleep=1, projdir=transcript.parent)
-            r = tick(sb, plan, **_home(sb), **_switch_env())
+            r = tick(sb, plan, **_home(sb), **_SWITCH)
             calls = fakeclaude.calls(sb.home)
             ctx.check(not [c for c in calls if "-r" in c["argv"]], f"(24b) 雙開：{calls}")
             refused = [e for e in log_events(sb) if e.get("event") == "resume_refused_no_main_agent"]
@@ -208,7 +212,7 @@ def rv_nma9(ctx: CaseContext) -> None:
         _hook(ctx, sb, "SessionStart")
         _hook(ctx, sb, "SessionEnd", reason="prompt_input_exit")
         _hit_wall(transcript)
-        r = tick(sb, plan, **_home(sb), **_switch_env())
+        r = tick(sb, plan, **_home(sb), **_SWITCH)
         ctx.check(r.returncode == 0, f"tick rc={r.returncode} {r.stderr[-300:]}")
         ctx.check("sentinel_closed_by_human" in _events(sb) and not fakeclaude.calls(sb.home),
                   f"(24a) {_events(sb)} {fakeclaude.calls(sb.home)}")
@@ -298,7 +302,7 @@ def rv_nma11(ctx: CaseContext) -> None:
             transcript, plan = _setup(ctx, sb)
             _hit_wall(transcript)
             fakeclaude.configure(sb.home, "resume_ok", sleep=40, projdir=transcript.parent)
-            env = sb.env({**_home(sb), **_switch_env()})
+            env = sb.env({**_home(sb), **_SWITCH})
             child = subprocess.Popen(
                 [PY, str(sb.root / PLANNER_REL), "--sentinel-tick", "--plan", str(plan),
                  "--task-name", task_name(sb), "--claude", str(ensure_fake_claude(sb))],
