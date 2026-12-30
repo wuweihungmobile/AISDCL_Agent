@@ -1,6 +1,6 @@
 """GitHub API 額度：數呼叫、快取、保留看板寫入、估這一趟最少要多少（APD §21.12 二；§9.13）。
 
-WHY：`GITHUB_TOKEN` 每小時 1000 次，首次匯入時取證、開 Issue、重跑與接力共用；舊版取完證才發現寫不
+WHY：`GITHUB_TOKEN` 每小時 1000 次，首次匯入時取證、開 Issue、重跑共用；舊版取完證才發現寫不
 回去，整趟白做、守護自己變紅。界線：
 - 開趟先問剩餘額度（`rate_limit` 本身不耗額度），不夠「固定開銷＋寫入預留」就整趟不做。
 - 取證之外的寫入照做，但最後 `SAVE_RESERVE` 次只給看板寫入（git data API）與固定 Issue。
@@ -14,7 +14,6 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
 
 from .ghio import Runner
 from .model import ReadError
@@ -45,22 +44,19 @@ class Meter:
         self.aside = 0                     # 不扣取證預算的呼叫（清單消失項的逐支查）
         self.clock, self.deadline = clock, None
         self.start: int | None = None      # 開趟時的剩餘額度（讀不到＝None，不做保留）
-        self.reset: datetime | None = None
         self.hit = False                   # 這一趟有呼叫被額度擋下
         self.labelled = False              # 缺陷群標籤本趟已建
         self.hold = ""                     # 非空＝清單不可信到連看板都不該更新
         self.unseen: set[int] = set()      # 清單沒有、這趟還沒查到的看板項（可能已刪）：不排重跑
 
     def remaining(self) -> int | None:
-        """問 `rate_limit`；讀不到回 None。順手記下重置時刻。"""
+        """問 `rate_limit`；讀不到回 None。"""
         try:
             rc, out, _err = self(["gh", "api", "rate_limit"])
             core = json.loads(out)["resources"]["core"] if rc == 0 else None
             left = int(core["remaining"])
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
             return None
-        if stamp := core.get("reset"):
-            self.reset = datetime.fromtimestamp(int(stamp), UTC)
         return left
 
     def __call__(self, argv: list[str]) -> tuple[int, str, str]:
@@ -93,9 +89,3 @@ def write_reserve(*, groups: int, reruns: int) -> int:
     return (SAVE_RESERVE + LABEL_CALLS + ISSUE_CALLS * min(groups, 20)
             + RERUN_CALLS * min(reruns, 14))
 
-
-def wait_for_reset(meter: Meter, now: datetime, fallback: int) -> int:
-    """睡到額度重置（加 30 秒餘裕）；沒讀到重置時刻用 `fallback`。"""
-    if meter.reset is None:
-        return fallback
-    return max(60, min(3700, int((meter.reset - now).total_seconds()) + 30))

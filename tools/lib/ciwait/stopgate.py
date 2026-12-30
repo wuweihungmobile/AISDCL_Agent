@@ -2,7 +2,8 @@
 
 收工關（Stop hook、`sessionctl watch`）只讀 `ci_wait --board-check` 寫下的快取、零 gh 呼叫；快取裡的
 判決由 `gate.judge` 算好，這裡只決定「推回、還是只出聲」：
-- 有非綠沒有理由、對帳不符：每次都推回。
+- 有非綠沒有理由、對帳不符：推回；同一 session 同一批紅推回一次後 `REWAKE_MIN` 分內只出聲，有新的
+  紅立刻再推回（APD §21.12 十二 D7）。
 - 判不出（讀不到、過期、開關沒開、這台機器沒有快取）：一律推回；同一原因 `REWAKE_MIN` 分內不重複
   推回，但**每次都有看得見的一行**，並記進 `ci_red_gate.jsonl`。沒有任何一條路徑是無聲放行。
 """
@@ -159,6 +160,29 @@ def woke_keys(text: str) -> set[str]:
     return keys
 
 
+def same_batch(last: dict, keys: set[str], now: float) -> bool:
+    """`last`＝上一次叫醒或推回的 `{at, keys}`：`REWAKE_MIN` 分內且沒有多出新的紅（`watch` 與收工關
+    共用的判準）。"""
+    return (now - number(last.get("at")) < REWAKE_MIN * 60
+            and keys <= set(last.get("keys") or ()))
+
+
+def _pushed_this_batch(session: str, text: str, now: float) -> bool:
+    """這個 session 剛為同一批紅推回過＝True；否則記下這一次。不知道 session 就照推。"""
+    if not session:
+        return False
+    body = read_json(GATE_FILE)
+    seen = body.get("sessions")
+    seen = {k: v for k, v in (seen.items() if isinstance(seen, dict) else ())
+            if isinstance(v, dict) and now - number(v.get("at")) < REWAKE_MIN * 60}
+    keys = woke_keys(text)
+    if session in seen and same_batch(seen[session], keys, now):
+        return True
+    write_json(GATE_FILE, {**body, "sessions": {**seen,
+                                                session: {"at": now, "keys": sorted(keys)}}})
+    return False
+
+
 def _told_lately(kinds: list[str], now: float) -> bool:
     """這些原因全都在 `REWAKE_MIN` 分內推過＝True；否則記下這一次。"""
     told = read_json(GATE_FILE).get("told")
@@ -166,7 +190,8 @@ def _told_lately(kinds: list[str], now: float) -> bool:
             if now - number(v) < REWAKE_MIN * 60}
     if all(k in told for k in kinds):
         return True
-    write_json(GATE_FILE, {"told": {**told, **dict.fromkeys(kinds, now)}})
+    write_json(GATE_FILE, {**read_json(GATE_FILE),
+                           "told": {**told, **dict.fromkeys(kinds, now)}})
     return False
 
 
@@ -181,8 +206,9 @@ def record(event: str, text: str, now: float) -> None:
 
 
 def stop_gate(now: float, fresh_min: float = CACHE_FRESH_MIN, *,
-              remember: bool = True) -> StopGate:
-    """收工關判決。`remember=False`＝只問現況：不佔掉那一次推回、不留紀錄（`watch` 用）。"""
+              remember: bool = True, session: str | None = None) -> StopGate:
+    """收工關判決。`remember=False`＝只問現況：不佔掉那一次推回、不留紀錄（`watch` 用）。
+    `session`＝收工的 session id（沒給取環境變數）；兩者皆無就不節流。"""
     unsure, work = _findings(now, fresh_min)
     facts, aging = facts_line(), aging_line()
     if not unsure and not work:
@@ -193,14 +219,21 @@ def stop_gate(now: float, fresh_min: float = CACHE_FRESH_MIN, *,
     body = "\n".join(f"- {x}" for x in [*(text for _k, text in unsure), *work,
                                         *(x for x in (facts, aging) if x)])
     text = (f"🔴 CI 非綠看板：\n{body}\n沒有無人修復窗口，由在線主控處理（自己修或派子代理）。"
-            "出口：`python tools/ci_wait.py --board` 看逐筆；修好後 `python tools/ci_wait.py "
-            "--board-check` 重判。")
+            "出口：`python tools/ci_wait.py --board-refresh`（看板沒跟上才補一趟）後用 `--board` 看"
+            "逐筆；修好後 `python tools/ci_wait.py --board-check` 重判。")
     if not remember:
         return StopGate(block=text)
     if not work and _told_lately([k for k, _t in unsure], now):
         note = f"🔴 CI 守衛判不出（不算通過）：{'；'.join(t for _k, t in unsure)}"
         record("note", note, now)
         return StopGate(note=note)
+    if work:
+        sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "") if session is None else session
+        batch = "\n".join([*(f"- {x}" for x in work), *(k for k, _t in unsure)])
+        if _pushed_this_batch(sid, batch, now):
+            note = f"🔴 CI 非綠同一批 {len(work)} 項已推回過（不再推回；有新的紅會再推）"
+            record("note", note, now)
+            return StopGate(note=note)
     record("block", text, now)
     return StopGate(block=text)
 

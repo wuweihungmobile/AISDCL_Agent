@@ -187,8 +187,9 @@ class TestJudge(unittest.TestCase):
         cases = {
             "看板不存在": None,
             "不可信": world([fine], ok=False, reason="x"),
-            "沒更新": world([fine], at=NOW - timedelta(hours=6.1)),
-            "連續讀寫": world([fine], missed_since=(NOW - timedelta(hours=7)).isoformat()),
+            "沒更新": world([fine], at=NOW - timedelta(hours=gate.STALE_HOURS + 0.1)),
+            "連續讀寫": world([fine], missed_since=(
+                NOW - timedelta(hours=gate.STALE_HOURS + 1)).isoformat()),
             "沒查過": world([fine], hidden_pending=1),
         }
         for word, state in cases.items():
@@ -414,7 +415,7 @@ class TestDeadQueue(unittest.TestCase):
                                updated_at=NOW - timedelta(hours=hours))
                 got = judge([red_one], [live])
                 self.assertEqual(got.rc, want)
-                self.assertTrue(all("--board-tick" in b.way for b in got.blocked), got.blocked)
+                self.assertTrue(all("--board-refresh" in b.way for b in got.blocked), got.blocked)
 
     def test_a_dead_queue_github_will_not_let_go_blocks_nobody(self):
         """真例 run 51351334085：GitHub 收下重跑沒排進去，取消、再按都回 409／403，誰都動不了。守護
@@ -431,7 +432,7 @@ class TestDeadQueue(unittest.TestCase):
                        updated_at=NOW - timedelta(hours=40))
         got = judge([real], [live])
         self.assertEqual(got.rc, gate.BLOCKED)
-        self.assertNotIn("--board-tick", got.blocked[0].way, "真失敗的路是修，不是等守護")
+        self.assertNotIn("--board-refresh", got.blocked[0].way, "真失敗的路是修，不是等守護")
 
 
 class TestLiveList(unittest.TestCase):

@@ -6,10 +6,8 @@ import io
 import json
 import os
 import re
-import subprocess
 import sys
 import unittest
-from _temp_scope import tempfile
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,7 +17,6 @@ from unittest import mock
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
-from _platform_helpers import usable_bash_for_fixture  # noqa: E402
 from test_ciwait_board import B, FakeGitHub  # noqa: E402
 
 import ci_wait  # noqa: E402
@@ -31,6 +28,8 @@ from lib.ciwait import (  # noqa: E402
     lastrun,
     local,
     neverstarted,
+    prune,
+    refresh,
     tick,
     verdicts,
 )
@@ -360,14 +359,6 @@ class TestTick(unittest.TestCase):
         self.assertEqual(state.items, [])
         self.assertEqual([(r["id"], r["how"]) for r in state.resolved], [(1, "green")])
 
-    def test_newer_board_than_trigger_exits_early(self):
-        hub = Hub(row(1))
-        go(hub)
-        before = len(hub.calls)
-        rc, lines = go(hub, trigger_at=(NOW - timedelta(hours=1)).isoformat())
-        self.assertEqual(rc, 0, lines)
-        self.assertFalse([c for c in hub.calls[before:] if "actions/runs" in " ".join(c)])
-
     def test_same_count_one_extra_one_missing_is_mismatch(self):
         """裁決 10：逐結論計數相等也要抓得到。"""
         hub = Hub(row(1))
@@ -558,8 +549,55 @@ class TestTimeGate(unittest.TestCase):
         self.assertNotEqual(self.category(listed, 1).category, "time-gate")
 
 
-class TestGuardWorkflows(unittest.TestCase):
-    """`workflow_run.workflows` 用 name；漏一支＝那支非綠要等每小時排程才處置。"""
+def cron_fires_per_day(cron: str) -> int:
+    """一條 cron 在有跑的日子裡觸發幾次（分×時；日／月／週欄只會讓它更少）。"""
+    def size(field: str, span: int) -> int:
+        hit: set[int] = set()
+        for part in field.split(","):
+            base, _slash, step = part.partition("/")
+            if base == "*":
+                lo, hi = 0, span - 1
+            elif "-" in base:
+                lo, hi = map(int, base.split("-"))
+            else:
+                lo = int(base)
+                hi = span - 1 if step else lo
+            hit.update(range(lo, hi + 1, int(step or 1)))
+        return len(hit)
+
+    minute, hour = cron.split()[:2]
+    return size(minute, 60) * size(hour, 24)
+
+
+def long_waits(script: str) -> list[str]:
+    """步驟腳本裡超過 5 分鐘、或看不出多久的等待。"""
+    found = []
+    shell = r"(?m)(?:^|[;&|]|\bdo\b|\bthen\b)\s*sleep\s+([^\s;)&|]+)"
+    for word in re.findall(shell, script):
+        unit = {"s": 1, "m": 60, "h": 3600, "d": 86400}.get(word[-1:], None)
+        number = word[:-1] if unit else word
+        if not number.replace(".", "", 1).isdigit() or float(number) * (unit or 1) > 300:
+            found.append(f"sleep {word}")
+    for word in re.findall(r"time\.sleep\(\s*([^)]*)\)", script):
+        if not word.replace(".", "", 1).isdigit() or float(word) > 300:
+            found.append(f"time.sleep({word})")
+    for unit, word in re.findall(r"Start-Sleep(?:\s+-(Seconds|Milliseconds))?\s+(\S+)", script):
+        if not word.isdigit() or int(word) > (300_000 if unit == "Milliseconds" else 300):
+            found.append(f"Start-Sleep {word}")
+    return found
+
+
+class TestQuietWorkflows(unittest.TestCase):
+    """守護退回「每支 CI 完成就跑、睡覺等回看」會把 Actions 清單再淹沒（2026-12-30：97% 是守護）。"""
+
+    #: 允許派發別支 workflow 的步驟（`(workflow, 步驟名)`）與理由；目前沒有任何一個。
+    DISPATCHING_STEPS: dict[tuple[str, str], str] = {}
+    #: tools/ 裡會派發 workflow 的地方與理由（本機或守護的 Python，不是步驟）。
+    DISPATCHING_CODE = {
+        "autopilot/cipreflight.py": "合入預跑：推暫存分支後派推送觸發不到的 workflow（本機）",
+        "ciwait/actuate.py": "守護改道重跑：同一支 macOS workflow 換機型",
+        "ciwait/refresh.py": "本機補一趟守護（看板沒跟上才派，10 分節流）",
+    }
 
     def setUp(self):
         import yaml  # noqa: PLC0415 — 零相依沙箱裡其餘測試照收
@@ -567,88 +605,237 @@ class TestGuardWorkflows(unittest.TestCase):
         folder = _HERE.parents[1] / ".github" / "workflows"
         self.docs = {p.stem: yaml.safe_load(p.read_text(encoding="utf-8"))
                      for p in folder.glob("*.yml")}
-        self.guard, self.relay = self.docs["ci-red-guard"], self.docs["ci-red-relay"]
+        self.guard = self.docs["ci-red-guard"]
 
     def on(self, doc):
-        return doc.get("on", doc.get(True))
+        got = doc.get("on", doc.get(True))
+        return got if isinstance(got, dict) else dict.fromkeys(
+            [got] if isinstance(got, str) else got)
 
-    def test_guard_lists_every_other_workflow(self):
-        want = sorted(d["name"] for n, d in self.docs.items()
-                      if n not in ("ci-red-guard", "ci-red-relay"))
-        run = self.on(self.guard)["workflow_run"]
-        self.assertEqual(sorted(run["workflows"]), want)
-        self.assertEqual(run["types"], ["completed"])
-        self.assertNotIn("branches", run, "非 main 的非綠也要即時處置")
-        self.assertRegex(self.on(self.guard)["schedule"][0]["cron"], r"^\d{1,2} \* \* \* \*$")
+    def steps(self):
+        for name, doc in self.docs.items():
+            for job in doc["jobs"].values():
+                for step in job.get("steps", []):
+                    script = step.get("run", "") + str((step.get("with") or {}).get("script", ""))
+                    yield name, step.get("name", step.get("uses", "")), script, step
 
-    def test_guard_runs_the_tick_and_dispatches_the_relay(self):
+    def test_guard_runs_four_times_a_day_or_on_demand(self):
+        on = self.on(self.guard)
+        self.assertEqual(sorted(on), ["schedule", "workflow_dispatch"])
+        self.assertEqual([cron_fires_per_day(x["cron"]) for x in on["schedule"]], [4])
         self.assertEqual(self.guard["permissions"], {
             "contents": "write", "actions": "write", "issues": "write", "checks": "read",
             "statuses": "read"})
         self.assertEqual(self.guard["concurrency"], {"group": "ci-red-guard", "queue": "max"})
         job = self.guard["jobs"]["guard"]
         self.assertNotIn("if", job)
-        runs = " ".join(s.get("run", "") for s in job["steps"])
-        self.assertIn("tools/ci_wait.py --board-tick", runs)
-        self.assertIn("dispatch_workflow ci-red-relay.yml", runs)
-        tick_env = next(s for s in job["steps"] if s.get("id") == "guard")["env"]
-        self.assertIn("workflow_run.updated_at", tick_env["CI_GUARD_TRIGGER_AT"])
-        relay = next(s for s in job["steps"] if "ci-red-relay" in s.get("run", ""))
-        self.assertIn("always()", relay["if"])
+        self.assertIn("tools/ci_wait.py --board-tick",
+                      " ".join(s.get("run", "") for s in job["steps"]))
         checkout = next(s for s in job["steps"] if "checkout" in s.get("uses", ""))
         self.assertIs(checkout["with"]["persist-credentials"], False)
 
-    def test_relay_never_cancels_and_is_bounded(self):
-        self.assertNotIn("concurrency", self.relay)
-        job = self.relay["jobs"]["relay"]
-        self.assertNotIn("concurrency", job)
-        self.assertGreater(job["timeout-minutes"], 120)
-        run = job["steps"][0]["run"]
-        self.assertIn("GITHUB_RUN_ID", run)
-        self.assertIn("dispatch_workflow ci-red-guard.yml", run)
-
-    def dispatchers(self) -> list[str]:
-        """每個步驟腳本裡 `dispatch_workflow` 的函式本體。"""
-        found = []
-        for doc in (self.guard, self.relay):
-            for job in doc["jobs"].values():
-                for step in job["steps"]:
-                    found += re.findall(r"^dispatch_workflow\(\) \{\n.*?^\}$", step.get("run", ""),
-                                        re.M | re.S)
-        return found
-
-    def test_every_dispatch_goes_through_the_same_retry(self):
-        bodies = self.dispatchers()
-        self.assertEqual(len(bodies), 2)
-        self.assertEqual(bodies[0], bodies[1])
-        command = re.compile(r"(^|\$\(|[;&|!]|\bthen|\bdo|\belse)\s*gh workflow run\b")
+    def test_no_schedule_fires_more_than_four_times_a_day(self):
+        self.assertEqual(cron_fires_per_day("23 * * * *"), 24)
+        self.assertEqual(cron_fires_per_day("*/15 1-2 * * *"), 8)
         for name, doc in self.docs.items():
-            for job in doc["jobs"].values():
-                for step in job.get("steps", []):
-                    script = step.get("run", "").replace(bodies[0], "")
-                    bare = [x for x in script.splitlines()
-                            if not x.lstrip().startswith("#") and command.search(x)]
-                    self.assertEqual(bare, [], f"{name}：派發要走 dispatch_workflow")
+            total = sum(cron_fires_per_day(x["cron"]) for x in self.on(doc).get("schedule") or [])
+            self.assertLessEqual(total, 4, f"{name}：每天觸發 {total} 次")
 
-    def test_a_transient_dispatch_error_neither_breaks_the_chain_nor_goes_red(self):
-        """2026-12-29 run 52599412493：一次 HTTP 502 就讓接力鏈中斷、守護自己變紅。"""
-        bash = usable_bash_for_fixture()
-        self.assertIsNotNone(bash, "沒有可用的 bash")
-        body = self.dispatchers()[0]
-        for says, fails, rc, calls in (("HTTP 502: Bad Gateway", 2, 0, 3),
-                                       ("HTTP 503: unavailable", 9, 0, 5),
-                                       ("HTTP 404: Not Found", 9, 1, 1),
-                                       ("HTTP 403: Resource not accessible", 9, 1, 1),
-                                       ("could not find any workflows named x", 9, 1, 1),
-                                       ("HTTP 403: API rate limit exceeded", 9, 0, 1)):
-            with self.subTest(says=says), tempfile.TemporaryDirectory() as tmp:
-                script = (f"gh() {{ echo . >> calls; [ $(grep -c . calls) -gt {fails} ] && "
-                          f"return 0; echo '{says}'; return 1; }}\nsleep() {{ :; }}\n{body}\n"
-                          "dispatch_workflow x.yml --ref main\n")
-                got = subprocess.run([bash, "-e", "-c", script], cwd=tmp, capture_output=True,
-                                     text=True, encoding="utf-8", errors="replace", timeout=60)
-                self.assertEqual(got.returncode, rc, got.stdout + got.stderr)
-                self.assertEqual(len((Path(tmp) / "calls").read_text(encoding="utf-8").split()), calls)
+    def test_no_workflow_is_triggered_by_another_completing(self):
+        for name, doc in self.docs.items():
+            self.assertNotIn("workflow_run", self.on(doc), name)
+
+    def test_no_step_dispatches_a_workflow(self):
+        command = re.compile(r"(?m)(?:^|\$\(|[;&|!]|\bthen\b|\bdo\b|\belse\b)\s*gh\s+"
+                             r"(?:workflow\s+run\b|api\b[^\n]*dispatches)|createWorkflowDispatch")
+        found = []
+        for name, step_name, script, step in self.steps():
+            code = "\n".join(x for x in script.splitlines() if not x.lstrip().startswith("#"))
+            if command.search(code) or "workflow-dispatch" in step.get("uses", ""):
+                found.append((name, step_name))
+        self.assertEqual(found, list(self.DISPATCHING_STEPS))
+
+    def test_the_code_that_dispatches_is_named(self):
+        lib = _HERE.parent / "lib"
+        mine = {p.relative_to(lib).as_posix() for p in lib.rglob("*.py")
+                if "realverify" not in p.parts
+                and re.search(r'"gh",\s*"workflow",\s*"run"', p.read_text(encoding="utf-8"))}
+        self.assertEqual(mine, set(self.DISPATCHING_CODE))
+
+    def test_no_step_waits_more_than_five_minutes(self):
+        self.assertEqual(long_waits("sleep 600\nx; sleep 10m\nsleep $WAIT\n"),
+                         ["sleep 600", "sleep 10m", "sleep $WAIT"])
+        self.assertEqual(long_waits("sleep 300\ntime.sleep(300)\nStart-Sleep -Milliseconds 250"), [])
+        for name, step_name, script, _step in self.steps():
+            self.assertEqual(long_waits(script), [], f"{name}：{step_name}")
+
+
+class TestPrune(unittest.TestCase):
+    """守護清自己的綠舊紀錄（D8）：只刪自己的、只刪 success、留最新 8 筆。"""
+
+    def mine(self, hub, **env):
+        said = []
+        with mock.patch.dict(os.environ, {"GITHUB_WORKFLOW": "ci-red-guard", **env}):
+            prune.sweep(tick.population.list_runs(hub), hub, said.append, sleep=lambda _s: None)
+        return said
+
+    def guards(self, count, first=100, conclusion="success", workflow="ci-red-guard"):
+        return [row(first + n, conclusion, workflow=workflow, event="schedule", age_h=1)
+                for n in range(count)]
+
+    def gone(self, hub):
+        return [int(p.rsplit("/", 1)[1]) for p in hub.deleted]
+
+    def test_only_old_successes_of_our_own_workflows_are_deleted(self):
+        hub = Hub(*self.guards(12), *self.guards(3, 50, workflow="ci-red-relay"),
+                  *self.guards(2, 60, "failure"), *self.guards(2, 70, "cancelled"),
+                  *self.guards(20, 500, workflow="root-infra-ci"),
+                  row(80, None, "in_progress", workflow="ci-red-guard", age_h=0))
+        self.mine(hub)
+        self.assertEqual(self.gone(hub), [50, 51, 52, 100, 101, 102, 103])
+
+    def test_the_newest_eight_stay(self):
+        hub = Hub(*self.guards(8))
+        self.mine(hub)
+        self.assertEqual(hub.deleted, [])
+
+    def test_at_most_fifty_a_tick_oldest_first_one_second_apart(self):
+        hub = Hub(*self.guards(80))
+        naps = []
+        with mock.patch.dict(os.environ, {"GITHUB_WORKFLOW": "ci-red-guard"}):
+            prune.sweep(tick.population.list_runs(hub), hub, lambda _s: None, sleep=naps.append)
+        self.assertEqual(self.gone(hub), list(range(100, 150)))
+        self.assertEqual(naps, [1.0] * 49)
+
+    def test_only_the_cloud_guard_deletes(self):
+        hub = Hub(*self.guards(12))
+        self.mine(hub, GITHUB_WORKFLOW="")
+        self.assertEqual(hub.deleted, [])
+
+    def test_a_tick_prunes_and_a_failed_delete_does_not_redden_it(self):
+        class Refused(Hub):
+            def __call__(self, argv):
+                if "DELETE" in argv:
+                    self.calls.append(argv)
+                    return 1, "", "gh: Resource not accessible (HTTP 403)"
+                return super().__call__(argv)
+
+        me = row(999, None, "in_progress", workflow="ci-red-guard", age_h=0)
+        for hub, deletes in ((Hub(*self.guards(12), me), 5), (Refused(*self.guards(12), me), 1)):
+            with mock.patch.dict(os.environ, {"GITHUB_WORKFLOW": "ci-red-guard",
+                                              "GITHUB_RUN_ID": "999"}):
+                rc, lines = go(hub, sleep=lambda _s: None)
+            self.assertEqual(rc, 0, lines)
+            self.assertEqual(len([c for c in hub.calls if "DELETE" in c]), deletes, lines)
+            self.assertEqual(any("清理舊紀錄停在" in x for x in lines), deletes == 1, lines)
+
+    def test_the_list_shrinking_after_a_prune_is_not_distrusted(self):
+        """刪掉的全是看板外的綠：總數大減，看板照樣可信（D8）。"""
+        old = [row(n, "success", workflow="ci-red-guard", age_h=30) for n in range(100, 200)]
+        hub = Hub(row(1), *old)
+        self.assertEqual(go(hub)[0], 0)
+        hub.rows = hub.rows[:1] + hub.rows[-8:]
+        rc, lines = go(hub, now=NOW + timedelta(hours=6))
+        self.assertEqual(rc, 0, lines)
+        self.assertTrue(B.load(hub).trust.ok, lines)
+        self.assertEqual(sorted(items(hub)), [1])
+
+
+class Guarded(Hub):
+    """Hub 之外再答 `gh run list --workflow ci-red-guard.yml`；派出去的那趟照 `finishes` 跑完。"""
+
+    def __init__(self, *rows, last=None, finishes=True):
+        super().__init__(*rows)
+        self.guard = [last] if last else []
+        self.finishes, self.listed = finishes, 0
+        self.dispatched: list[list[str]] = []
+
+    def __call__(self, argv):
+        if argv[1:3] == ["run", "list"]:
+            self.calls.append(argv)
+            self.listed += 1  # 第一次列出時照原狀態，之後才算跑完
+            if (self.guard and self.finishes and self.listed > 1
+                    and self.guard[0]["status"] != "completed"):
+                self.guard[0].update(status="completed", conclusion="success")
+            return 0, json.dumps(self.guard[:1]), ""
+        if argv[1:3] == ["workflow", "run"]:
+            self.dispatched.append(argv)
+            top = self.guard[0]["databaseId"] + 1 if self.guard else 1
+            self.guard = [guard_run(top, "queued", ago_min=0)]
+            return 0, "", ""
+        return super().__call__(argv)
+
+
+def guard_run(rid, status="completed", ago_min=60):
+    at = (NOW - timedelta(minutes=ago_min)).isoformat()
+    return {"databaseId": rid, "status": status, "conclusion": "success", "createdAt": at,
+            "updatedAt": at}
+
+
+class TestBoardRefresh(unittest.TestCase):
+    """本機補一趟（D3）：看板沒跟上才派，全綠不派，10 分內跑過或正在跑不另派。"""
+
+    def ensure(self, hub, now=NOW, may_dispatch=True):
+        said = []
+        refresh.ensure(hub, say=said.append, may_dispatch=may_dispatch, now=lambda: now,
+                       sleep=lambda _s: None)
+        return "\n".join(said)
+
+    def boarded(self, *rows, **kw):
+        hub = Guarded(*rows, **kw)
+        go(hub)
+        return hub
+
+    def test_a_board_that_covers_everything_is_not_refreshed(self):
+        for rows in ((row(1, "success"),), (row(1, attempt=2), row(2, "success", age_h=1))):
+            hub = self.boarded(*rows)
+            self.assertEqual(self.ensure(hub), "")
+            self.assertEqual(hub.dispatched, [])
+
+    def test_a_stale_board_is_refreshed_even_when_green(self):
+        hub = self.boarded(row(1, "success"), last=guard_run(7))
+        said = self.ensure(hub, now=NOW + timedelta(hours=gate.STALE_HOURS + 1))
+        self.assertEqual(hub.dispatched,
+                         [["gh", "workflow", "run", "ci-red-guard.yml", "--ref", "main"]], said)
+        self.assertIn("守護 run 8 跑完", said)
+
+    def test_an_unlisted_red_or_a_new_attempt_or_an_overdue_rerun_is_refreshed(self):
+        for name, change, later in (
+                ("unlisted", lambda h: h.rows.append(row(3, age_h=1)), 0),
+                ("attempt", lambda h: h.rows[0].update(run_attempt=2), 0),
+                ("overdue", lambda h: None, 3)):
+            with self.subTest(name):
+                hub = self.boarded(row(1))
+                change(hub)
+                said = self.ensure(hub, now=NOW + timedelta(hours=later))
+                self.assertEqual(len(hub.dispatched), 1, said)
+
+    def test_a_recent_or_running_tick_is_not_dispatched_again(self):
+        later = NOW + timedelta(hours=gate.STALE_HOURS + 1)
+        ago = int((later - NOW).total_seconds() // 60)
+        for name, last, word in (
+                ("recent", guard_run(7, ago_min=5 - ago), "不另派"),
+                ("running", guard_run(7, "in_progress", ago_min=5 - ago), "等它")):
+            with self.subTest(name):
+                hub = self.boarded(row(1, "success"), last=last)
+                said = self.ensure(hub, now=later)
+                self.assertEqual(hub.dispatched, [], said)
+                self.assertIn(word, said)
+
+    def test_a_run_stuck_for_hours_does_not_block_a_new_one(self):
+        hub = self.boarded(row(1, "success"), last=guard_run(7, "queued", ago_min=0),
+                           finishes=False)
+        said = self.ensure(hub, now=NOW + timedelta(hours=gate.STALE_HOURS + 1))
+        self.assertEqual(len(hub.dispatched), 1, said)
+        self.assertIn("分內沒跑完", said)
+
+    def test_tests_and_ci_never_dispatch_and_errors_only_speak(self):
+        hub = self.boarded(row(1, "success"))
+        later = NOW + timedelta(hours=gate.STALE_HOURS + 1)
+        self.assertIn("不派守護", self.ensure(hub, now=later, may_dispatch=False))
+        self.assertEqual(hub.dispatched, [])
+        down = lambda argv: (1, "", "gh: Server Error (HTTP 500)")  # noqa: E731
+        self.assertIn("補看板沒做成", self.ensure(down, now=later))
 
 
 class TestCli(unittest.TestCase):
@@ -683,15 +870,6 @@ def reruns(hub):
     return [c[3] for c in hub.calls if c[1:3] == ["run", "rerun"]]
 
 
-@contextlib.contextmanager
-def github_env(**extra):
-    """模擬 Actions 環境：回傳讀 `GITHUB_OUTPUT` 的函式。"""
-    with tempfile.TemporaryDirectory(prefix="ciwait_gh_output_") as folder:
-        out = Path(folder) / "out"
-        with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), **extra}):
-            yield lambda: out.read_text(encoding="utf-8").split() if out.is_file() else []
-
-
 class Refusing(Hub):
     """run 1 的重跑一律被 GitHub 拒絕。"""
 
@@ -707,7 +885,7 @@ class TestQaReruns(unittest.TestCase):
         """P1-5（QA R1：28 天、5 趟、重跑 0 次）。"""
         hub = Hub(row(1, workflow="ci-red-guard", event="schedule"),
                   row(9, None, status="in_progress", workflow="ci-red-guard", age_h=0))
-        with github_env(GITHUB_RUN_ID="9"):
+        with mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "9"}):
             go(hub)
         self.assertEqual(reruns(hub), ["1"])
 
@@ -726,17 +904,12 @@ class TestQaReruns(unittest.TestCase):
         self.assertEqual(rc, 0, lines)
         self.assertEqual(reruns(hub)[before:], ["2"], "被拒過的排到後面")
 
-    def test_anything_sent_or_in_flight_comes_back_in_fifteen_minutes(self):
-        """P1-6（QA R13：發出改道後沒有接力）。"""
-        with github_env() as written:
-            go(Hub(row(1)))
-            self.assertEqual(written(), ["next_wait_sec=900"])
+    def test_a_dispatched_run_in_flight_is_listed(self):
+        """P1-6（QA R13）：改道派出去的那支在看板的在途清單上。"""
         hub = Hub(row(1, attempt=2, age_h=0.1),
                   row(5, None, status="in_progress", event="workflow_dispatch",
                       workflow="macos-compat-ci", age_h=0))
-        with github_env() as written:
-            go(hub)
-            self.assertEqual(written(), ["next_wait_sec=900"])
+        go(hub)
         self.assertEqual(B.load(hub).in_flight, [5])
 
     def test_a_dead_queue_is_freed_and_the_old_macos_reds_move_again(self):
@@ -872,19 +1045,10 @@ class TestQaReruns(unittest.TestCase):
         got = items(hub)[9].evidence
         self.assertEqual((got.attempt, got.failed_tests), (2, ("tools/t.py::test_second",)))
 
-    def test_quiet_board_asks_for_no_relay(self):
-        hub = Hub(row(1, age_h=900))
-        with github_env() as written:
-            go(hub)
-            self.assertEqual(written(), [])
-
-    def test_failed_tick_still_asks_for_a_relay(self):
+    def test_a_tick_that_cannot_read_the_board_is_red(self):
         hub = Hub(row(1))
         hub.fail = "ref/heads"
-        with github_env() as written:
-            self.assertEqual(go(hub)[0], 3)
-            self.assertEqual(written(), ["next_wait_sec=1800"])
-
+        self.assertEqual(go(hub)[0], 3)
 
 def judged(issue):
     """人工判定寫進看板的那一筆改動（`--board-verdict` 只動判定列，不動看板時間）。"""
@@ -942,11 +1106,9 @@ class TestWriteRace(unittest.TestCase):
         self.assertEqual((rc, passes), (0, 2), lines)
         self.assertIn(gone, B.load(hub).resolved)
 
-    def test_losing_every_time_is_not_red_and_comes_back_in_a_minute(self):
+    def test_losing_every_time_is_not_red_and_leaves_the_board_time(self):
         """看板時間不動：真的一直寫不進去，過期後各關照擋。"""
-        with github_env() as written:
-            hub, rc, lines, passes = self.race(*map(judged, range(7, 40)))
-            self.assertEqual(written()[-1], "next_wait_sec=60")
+        hub, rc, lines, passes = self.race(*map(judged, range(7, 40)))
         self.assertEqual((rc, passes, B.load(hub).generated_at), (0, 2, NOW), lines)
         self.assertIn("看板沒寫進去", "\n".join(lines))
 
@@ -1105,7 +1267,7 @@ class TestQaSurvivingMutants(unittest.TestCase):
         go(hub, now=NOW + timedelta(hours=1))
         self.assertIn("test_new", " ".join(items(hub)[1].evidence.failed_tests))
 
-    def test_x9_an_untrusted_board_never_exits_early(self):
+    def test_x9_an_untrusted_board_is_recomputed_by_the_next_tick(self):
         class Denied(Hub):  # 5xx 算暫時、看板仍可信；憑證失效才會讓看板不可信
             denied = False
 
@@ -1120,7 +1282,7 @@ class TestQaSurvivingMutants(unittest.TestCase):
         go(hub, now=NOW + timedelta(hours=1))
         self.assertFalse(B.load(hub).trust.ok, "前提不成立，下面的斷言是空轉")
         hub.denied = False
-        go(hub, now=NOW + timedelta(hours=2), trigger_at=(NOW - timedelta(hours=1)).isoformat())
+        go(hub, now=NOW + timedelta(hours=2))
         self.assertTrue(B.load(hub).trust.ok)
 
     def test_x11_a_write_conflict_recomputes_once(self):

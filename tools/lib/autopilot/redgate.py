@@ -40,6 +40,21 @@ def ask(at: str, root: Path, tip: str, emit: Callable[[str], object], *, base: s
     return got.returncode if got.returncode in (PASS, BLOCKED) else UNKNOWN
 
 
+def refresh_board(root: Path, emit: Callable[[str], object]) -> None:
+    """問推送關之前補看板（`ci_wait --board-refresh`；不用補就只讀一行）。起不來不擋：守衛照判。"""
+    try:
+        got = subprocess.run([sys.executable, str(CLI), "--board-refresh"], cwd=root,
+                             capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=TIMEOUT_SECONDS, check=False, stdin=subprocess.DEVNULL,
+                             env={**os.environ, "PYTHONUTF8": "1"},
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError) as exc:
+        emit(f"看板沒補成：{type(exc).__name__}")
+        return
+    for line in (got.stdout + got.stderr).splitlines():
+        emit(line)
+
+
 def fix_targets(said: list[str]) -> tuple[str, ...]:
     """候選帶 `CI-Fix` 時預跑必須跑到的 `<workflow 檔>[@dispatch]`；沒有回空。"""
     hits = [m.group(1) for s in said if (m := _FIX_LINE.match(s))]

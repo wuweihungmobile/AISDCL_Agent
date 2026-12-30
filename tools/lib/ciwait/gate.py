@@ -66,8 +66,9 @@ from .quota import Meter
 
 PASS, BLOCKED, UNKNOWN = 0, 1, 3
 GATES = ("merge", "push", "stop", "cloud")
-#: 看板多久沒更新就不能拿來判。
-STALE_HOURS = 6
+#: 看板多久沒更新就不能拿來判。守護一天排 4 次、GitHub 慣遲 5～7 小時：容許整趟丟掉一次
+#: ＝2×6 小時＋遲到量的變動 2 小時（APD §21.12 十二 D5）。
+STALE_HOURS = 14
 #: 重跑到點後多久還沒動＝理由失效；非綠變動後看板多久還沒跟上＝證據過期。
 RERUN_SLACK, BOARD_LAG = timedelta(hours=1), timedelta(minutes=30)
 #: 排在同 workflow 別支後面（`yield`）的最多等這麼久：一直輪不到＝沒人管，出路是自己發一次重跑。
@@ -136,18 +137,22 @@ class Verdict:
 BLOCKED_EXIT = ("出口：`python tools/ci_wait.py --board` 看逐筆；修紅的提交帶 `CI-Fix: #<Issue>`，"
                 "`autopilot merge`／`push` 會先讓紅掉的 job 在這個提交上預跑，跑綠就放行"
                 "（多群紅時修其中一群就能往下走）。")
-UNKNOWN_EXIT = ("出口：確認 `gh auth status` 與網路；看板停擺就在本機跑 "
-                "`python tools/ci_wait.py --board-tick` 重建")
+UNKNOWN_EXIT = ("出口：確認 `gh auth status` 與網路；跑 `python tools/ci_wait.py --board-refresh` "
+                "補一趟（守護本身壞了才在本機跑 `--board-tick` 重建）")
 
 
 # ---------------------------------------------------------------- 理由
+def retry_due(item: Item) -> datetime | None:
+    """這筆重跑該在何時前做掉。首跑的紅：守護看到之後就該重跑，不是 GitHub 的 25 天。"""
+    return item.first_seen + RERUN_SLACK if item.run.attempt == 1 and item.action else item.due
+
+
 def _retrying(item: Item, now: datetime) -> tuple[Excuse | None, str]:
     """等重跑的外部因素：綠才算結束，到點沒重跑就失效。"""
     run, ev = item.run, item.evidence
     if ev.category not in takeover.EXTERNAL:
         return None, "重跑中但不是外部因素，結果出來前不算理由"
-    # 首跑的紅：期限是「守護看到之後就該重跑」，不是 GitHub 的 25 天
-    due = item.first_seen + RERUN_SLACK if run.attempt == 1 and item.action else item.due
+    due = retry_due(item)
     queued = item.reason == YIELD
     if due is None or now > due + (QUEUE_LIMIT if queued else RERUN_SLACK):
         return None, "排隊超過一天還沒輪到重跑" if queued else "外部因素但逾時沒有重跑"

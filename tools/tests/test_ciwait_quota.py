@@ -55,23 +55,13 @@ class Metered(World):
         return [c for c in self.calls if c[1:1 + len(head)] == list(head)]
 
 
-def output_of(hub, **kw):
-    with tempfile.TemporaryDirectory(prefix="ciboard_output_test_") as tmp:
-        target = Path(tmp) / "out"
-        target.write_text("", encoding="utf-8")
-        with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(target)}):
-            rc, lines = go(hub, **kw)
-        return rc, lines, target.read_text(encoding="utf-8")
-
-
 class TestQuota(unittest.TestCase):
-    def test_too_little_quota_does_nothing_and_sleeps_until_reset(self):
+    def test_too_little_quota_does_nothing_and_says_so(self):
         hub = Metered(row(1, age_h=900))
         hub.left = 30
-        rc, lines, out = output_of(hub)
+        rc, lines = go(hub)
         self.assertEqual((rc, hub.head, hub.issues), (0, None, []), lines)
         self.assertIn("CI_BOARD_SKIP=quota", "\n".join(lines))
-        self.assertEqual(out.strip(), "next_wait_sec=2430")
 
     def test_quota_taken_by_others_mid_tick_is_not_a_rejected_rerun(self):
         """換情境：開趟夠用，重跑那一刻額度被別的 workflow 用完。"""
@@ -84,11 +74,10 @@ class TestQuota(unittest.TestCase):
 
         hub = Drained(row(1, age_h=5))
         for k in range(4):
-            rc, lines, out = output_of(hub, now=at(k))
+            rc, lines = go(hub, now=at(k))
             self.assertEqual(rc, 0, lines)
         got = items(hub)[1]
         self.assertEqual((got.state, got.evidence.rerun_errors), (State.RERUN, 0), got.reason)
-        self.assertIn("next_wait_sec=", out)
 
     def test_the_board_is_saved_even_when_the_import_eats_the_quota(self):
         hub = Metered(*(row(n, age_h=900 + n) for n in range(1, 200)))
@@ -124,12 +113,13 @@ class TestQuota(unittest.TestCase):
         self.assertEqual(len(hub.defects()), 3)
         self.assertEqual(len(hub.made("label", "create", "ci-defect")), 1)
 
-    def test_exhausted_with_nothing_else_to_wait_for_still_relays(self):
+    def test_what_the_budget_left_out_is_taken_by_the_next_tick(self):
         hub = Metered(*(row(n, "skipped", age_h=900 + n) for n in range(1, 40)))
-        _rc, lines, out = output_of(hub, budget=30)
+        _rc, lines = go(hub, budget=30)
         self.assertIn("預算用完", "\n".join(lines))
-        self.assertIn("next_wait_sec=", out)
-
+        before = sum(i.evidence.collected for i in items(hub).values())
+        go(hub, now=at(6), budget=30)
+        self.assertGreater(sum(i.evidence.collected for i in items(hub).values()), before)
 
 class TestIncremental(unittest.TestCase):
     """P2-7：平時只讀最近幾頁加看板存量；數字對不上就當場全量。"""
@@ -257,7 +247,7 @@ class TestSwitch(unittest.TestCase):
     """上線開關：預設關閉，job 照樣成功（不得變成 skipped）。"""
 
     def test_every_script_step_returns_early_unless_enabled(self):
-        for name in ("ci-red-guard", "ci-red-relay"):
+        for name in ("ci-red-guard",):
             doc = yaml.safe_load((_WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
             (job,) = doc["jobs"].values()
             self.assertNotIn("if", job)
@@ -292,7 +282,7 @@ class TestSwitch(unittest.TestCase):
             self.assertEqual(log.read_text(encoding="utf-8").split("\n")[:2],
                              ["gh control", "python3 control"], "替身沒被解析到，下面的 0 不算數")
             log.unlink()
-            for name in ("ci-red-guard", "ci-red-relay"):
+            for name in ("ci-red-guard",):
                 doc = yaml.safe_load((_WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
                 (job,) = doc["jobs"].values()
                 for step in (s for s in job["steps"] if "run" in s):

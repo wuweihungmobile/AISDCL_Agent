@@ -10,11 +10,18 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from . import platforms, proof
-from .model import E2E_PREFIX, E2E_WORKFLOW, ONLY_ROOTED, Item, State
+from .model import (
+    E2E_PREFIX,
+    E2E_WORKFLOW,
+    ONLY_ROOTED,
+    RETIRED_WORKFLOW,
+    Item,
+    State,
+)
 
 _VERDICT = 'python tools/ci_wait.py --board-verdict {issue} rooted --proof "<修復提交>{more}"'
 #: 看板還沒跟上（沒列到、沒取證、證據是舊的那一次）。
-TICK = "等守護下一趟，或在本機跑 `python tools/ci_wait.py --board-tick`"
+TICK = "跑 `python tools/ci_wait.py --board-refresh`（看板沒跟上才派守護一趟）"
 #: 只在排程或手動時跑的紅：推上 main 不會觸發它。
 _BY_HAND = ("schedule", "workflow_dispatch")
 #: 手動派得到、會在那個平台逐支列名（根層套件與 AutoClaude 全套）的 workflow。
@@ -31,10 +38,9 @@ def workflow_file(item: Item) -> str:
 
 def dispatch(item: Item) -> str:
     """推送觸發不到的紅，修好之後要自己派哪一支；推送會觸發的回空字串。"""
-    if item.run.event not in _BY_HAND:
+    if item.run.event not in _BY_HAND or item.run.workflow == RETIRED_WORKFLOW:
         return ""
-    more = " -f wait_sec=60" if workflow_file(item) == "ci-red-relay.yml" else ""
-    return f"gh workflow run {workflow_file(item)} --ref main{more}"
+    return f"gh workflow run {workflow_file(item)} --ref main"
 
 
 def rerun(item: Item) -> str:

@@ -40,8 +40,8 @@ TITLE_TESTS_MAX = 3
 OI_TIMEOUT_SECONDS = 120
 #: `--no-wait` 剛推完時 run 還沒登記：最多查幾次、每次間隔秒數。
 NO_WAIT_TRIES, NO_WAIT_NAP_SEC = 7, 10
-#: 看板守護與接力（＝`ciwait.model.SELF_WORKFLOWS`，測試鎖相等）：跑在同一個 SHA 上，但不是這次
-#: 推送的 CI；接力一直在睡，列進 CI 項就永遠結不了案（OI-20261225-004）。
+#: 看板自己的 workflow，含已退役者（＝`ciwait.model.SELF_WORKFLOWS`，測試鎖相等）：跑在同一個
+#: SHA 上，但不是這次推送的 CI（OI-20261225-004）。
 BOARD_WORKFLOWS = frozenset({"ci-red-guard", "ci-red-relay"})
 _ID_PREFIX = "OI-"
 

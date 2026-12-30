@@ -43,8 +43,8 @@ from .stopgate import (  # noqa: F401 — 收工關住 `stopgate`；舊名是 ho
     stop_gate,
 )
 
-#: 看板清單時間之後的非綠超過這麼久還沒入板＝守護停擺（觸發到寫完一趟含取證在此之內）。
-UNLISTED_GRACE_MIN = 30
+#: 看板清單時間之後的非綠超過這麼久還沒入板＝守護停擺（一個排程週期含 GitHub 遲到）。
+UNLISTED_GRACE_MIN = STALE_HOURS * 60
 WOKE_FILE = "ci_board_woke.json"
 #: 收工推回與簡報至多列幾筆。
 SHOWN = 5
@@ -288,7 +288,8 @@ def brief_line(*, now: float | None = None) -> str:
     notes = []
     built = parse_ts(cache.get("generated_at"))
     if built is not None and now - built.timestamp() > STALE_HOURS * 3600:
-        notes.append(f"⚠️ 看板已過期 {(now - built.timestamp()) / 3600:.0f} 小時（守護可能停擺）")
+        notes.append(f"⚠️ 看板已過期 {(now - built.timestamp()) / 3600:.0f} 小時（守護可能停擺）；"
+                     "補一趟 `python tools/ci_wait.py --board-refresh`")
     unlisted = " unlisted=" in str(cache.get("check"))
     offline = age_min > CACHE_FRESH_MIN
     if unlisted or offline or notes or cache.get("rc") != 0:  # 不是現況的數字不得印成 ok
@@ -302,7 +303,7 @@ def brief_line(*, now: float | None = None) -> str:
     if offline:
         doing = "背景正在查" if asked.startswith(("已派", "背景查詢已派出")) else asked
         notes.append(f"⚠️ 本機離線 {age_min / 60:.0f} 小時，新紅還沒查，{doing}；"
-                     "結果看 `python tools/ci_wait.py --board`")
+                     "補一趟 `python tools/ci_wait.py --board-refresh`")
     if aging := cache.get("aging"):
         notes.append(f"🟡 {aging}")
     banner = board_mod.blocked_banner(list(cache.get("blocked") or []))
@@ -329,8 +330,7 @@ class BoardProbe:
             self.stale_since = None
         last = stopgate.read_json(WOKE_FILE)
         keys = stopgate.woke_keys(text)
-        if not text or (now - stopgate.number(last.get("at")) < REWAKE_MIN * 60
-                        and keys <= set(last.get("keys") or ())):
+        if not text or stopgate.same_batch(last, keys, now):
             return None
         self.pending, self.keys = text, keys
         return text

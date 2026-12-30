@@ -135,6 +135,7 @@ def push(
     emit: Callable[[str], object] | None = None,
     gate_fn: Callable[[Path, str, Callable[[str], object]], int] | None = None,
     preflight_fn: Callable | None = None,
+    refresh_fn: Callable[[Path, Callable[[str], object]], object] | None = None,
     no_wait: bool = False,
     nap: Callable[[float], object] = time.sleep,
 ) -> tuple[str, str]:
@@ -174,6 +175,9 @@ def push(
         target = prefix
     if remote_ref == "main":  # 只守 main：預跑分支正是用來證明「修好了」的，不能擋
         ask = gate_fn or partial(redgate.ask, "push")
+        refresh = refresh_fn or (None if gate_fn else redgate.refresh_board)
+        if refresh is not None and not dry_run:
+            refresh(main, emit or print)
         gate_rc = ask(main, target, emit or print)
         # 修紅的提交還沒在這個 SHA 上驗過（合入後又多了提交、或直接提交在 main）：先預跑再問一次
         if gate_rc == redgate.BLOCKED and preflight_fn is not None and not dry_run:

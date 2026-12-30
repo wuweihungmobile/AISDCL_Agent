@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -23,6 +24,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools" / "tests"))
 
 import _ciwait_replay as rp  # noqa: E402
 
+import ci_wait  # noqa: E402
 from lib.ciwait import core, failures, once  # noqa: E402
 
 FULL = "43b4b0f9" + "a" * 32
@@ -61,10 +63,10 @@ class _World:
             return 1, "", "HTTP 401"
         return 0, json.dumps(step), ""
 
-    def wait(self, **kw):
+    def wait(self, on_red=None, **kw):
         opts = core.Options(sha=FULL, **kw)
         return core.wait(opts, run=self.run, now=self.now, sleep=self.sleep, emit=self.lines.append,
-                         trace=self.traces.append)
+                         trace=self.traces.append, on_red=on_red)
 
 
 def r(name, status="completed", conclusion="success", rid=1, sha=FULL):
@@ -90,6 +92,30 @@ class ExitCodeTest(unittest.TestCase):
             want = f"CI_WAIT_VERDICT={verdict} sha={FULL} runs={len(script[0])}"
             self.assertEqual(w.lines[-1], want)
         self.assertEqual(sorted(seen), [0, 1, 2, 3])
+
+    def test_only_a_red_verdict_asks_for_a_board_refresh_before_the_last_line(self):
+        """看板只在等到紅燈時補一趟（全綠一次都不派）；末行仍是判決行。"""
+        for script, asked in (([[r("a")]], 0), ([[r("a", conclusion="failure")]], 1),
+                              ([[r("a", "in_progress", None)]], 0), ([[]], 0)):
+            world, seen = _World(script), []
+            world.wait(timeout_min=10, grace_min=2, on_red=lambda say: (seen.append(1),
+                                                                       say("補看板")))
+            self.assertEqual(len(seen), asked, script)
+            self.assertTrue(world.lines[-1].startswith("CI_WAIT_VERDICT="), world.lines[-1])
+            if asked:
+                self.assertIn("補看板", world.lines[-2])
+
+    def test_the_cli_wires_the_refresh_and_never_dispatches_from_tests(self):
+        from lib.ciwait import refresh
+
+        got = {}
+        with mock.patch.object(core, "wait", lambda _o, **kw: got.update(kw) or 1), \
+                mock.patch.object(core, "resolve_sha", lambda *_a: (FULL, "")):
+            self.assertEqual(ci_wait.main(["--commit", "HEAD"]), 1)
+        with mock.patch.object(refresh, "ensure") as ensure, \
+                mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": "x"}):
+            got["on_red"](print)
+        self.assertFalse(ensure.call_args.kwargs["may_dispatch"])
 
     def test_skipped_and_neutral_count_as_pass_but_cancelled_does_not(self):
         """GitHub 把 skipped／neutral 當通過；cancelled 是失敗（否則取消的 run 會被讀成綠）。"""

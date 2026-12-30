@@ -8,7 +8,7 @@ WHY：各步的判準各住各的模組，本檔只管順序與三條界線：
 - 守護有牆鐘上限：取證滿 `EVIDENCE_WALL_SEC` 就停、已取到的先存（途中每 `CHECKPOINT_EVERY` 筆
   也存一次），重跑與寫看板照做。
 - `dry_run` 一個字都不寫出去。
-- 開趟先問剩餘額度，不夠就整趟不做、接力睡到重置（`quota`）；額度擋下的不算失敗。
+- 開趟先問剩餘額度，不夠就整趟不做、下一趟再做（`quota`）；額度擋下的不算失敗。
 - 平時只讀最近幾頁加看板存量，逐結論對不上、有未取證的舊項、或距上次全量滿一天才全量讀。
 任何輸出的 CI 狀態只有 `CI_BOARD=` 這一行。
 """
@@ -32,6 +32,7 @@ from . import (
     missed,
     neverstarted,
     population,
+    prune,
     quota,
     settle,
     takeover,
@@ -47,7 +48,6 @@ from .model import (
     Policy,
     ReadError,
     RunFact,
-    State,
     Trust,
     stuck_in_queue,
 )
@@ -63,11 +63,6 @@ EVIDENCE_WALL_SEC, CHECKPOINT_EVERY = 20 * 60, 50
 PROBE_PER_TICK = 60
 #: 重跑被拒後同一趟改挑下一筆的回合數。
 EXECUTE_ROUNDS = 3
-#: 這一趟失敗時多久後仍要回看（接力鏈不得因一次失敗中斷）。
-FAILED_RECHECK_SEC = 1800
-#: 看板一直被別的寫入者搶先時多久後再來一趟。
-LOST_RACE_SEC = 60
-
 
 def _evidence_limit(meter: Meter, budget: int, reserve: int) -> int:
     """取證階段的累計呼叫上限；剩餘額度讀不到就不取證。"""
@@ -288,8 +283,8 @@ def compute(old: Board | None, meter: Meter, now: datetime, budget: int,
 
 
 def _rerun(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run: bool,
-           say: Callable[[str], None], misses: list[str]) -> tuple[int, int]:
-    """重跑／改派。被 GitHub 拒絕的記次數與原因、同一趟換下一筆。回 (已試幾支, 首次被拒幾支)。"""
+           say: Callable[[str], None], misses: list[str]) -> int:
+    """重跑／改派。被 GitHub 拒絕的記次數與原因、同一趟換下一筆。回首次被拒幾支。"""
     self_id = int(os.environ.get("GITHUB_RUN_ID") or 0)
     tried: set[int] = set()
     taken: set[str] = set()
@@ -323,12 +318,12 @@ def _rerun(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_r
                     evidence=replace(item.evidence, rerun_errors=times, last_error=why))
         if not errors:
             break
-    return len(tried), fresh_rejects
+    return fresh_rejects
 
 
 def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run: bool,
-         say: Callable[[str], None], misses: list[str]) -> tuple[bool, int]:
-    """缺陷群、偶發、重跑（就地更新 `state.items`）。回 (全部成功, 已試重跑數)；首次被拒算失敗。
+         say: Callable[[str], None], misses: list[str]) -> bool:
+    """缺陷群、偶發、重跑（就地更新 `state.items`）。回全部是否成功；首次被拒算失敗。
     暫時讀寫不到 GitHub 的記進 `misses`，不算失敗（下一趟補做；連續太久由 `tick` 判紅）。"""
     ok = True
     problems: list[str] = []
@@ -349,7 +344,7 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
             misses.append(f"缺陷群同步失敗：{exc}")
         else:
             ok = False
-    tried, rejected = _rerun(state, runs, meter, now, dry_run, say, misses)
+    rejected = _rerun(state, runs, meter, now, dry_run, say, misses)
     if dry_run:
         wanted = {i.evidence.group for i in state.items
                   if i.action == "open_group" and i.evidence.group}
@@ -358,72 +353,43 @@ def _act(state: Board, runs: list[RunFact], meter: Meter, now: datetime, dry_run
     for line in problems:
         say(line)
     misses += [p for p in problems if transient(p)]
-    return ok and not rejected and all(transient(p) for p in problems), tried
+    return ok and not rejected and all(transient(p) for p in problems)
 
-def _next_wait(state: Board, tried: int, now: datetime) -> int | None:
-    """下一次該回來看的秒數；None＝沒有要等的。本趟發過動作或有在途 run ⇒ 至多 15 分。"""
-    due = [i.due for i in state.items if i.state is State.RERUN and i.due and i.due > now]
-    wait = min(min(due) - now, timedelta(hours=2)) if due else None
-    if tried or state.in_flight or any(i.run.status != "completed" for i in state.items):
-        wait = min(wait or decide.RECHECK, decide.RECHECK)
-    return max(60, int(wait.total_seconds())) if wait else None
-
-def _output(**values: object) -> None:
-    target = os.environ.get("GITHUB_OUTPUT")
-    if target:
-        with open(target, "a", encoding="utf-8", newline="\n") as handle:
-            handle.writelines(f"{k}={v}\n" for k, v in values.items())
-
-
-def _defer(meter: Meter, now: datetime, dry_run: bool, say: Callable[[str], None],
-           left: int | None, need: int) -> int:
-    """額度不夠：整趟不做、rc 0、印明原因，接力睡到重置。"""
-    wait = quota.wait_for_reset(meter, now, FAILED_RECHECK_SEC)
-    say(f"CI_BOARD_SKIP=quota remaining={left} need={need} next={wait}s"
+def _defer(say: Callable[[str], None], left: int | None, need: int) -> int:
+    """額度不夠：整趟不做、rc 0、印明原因；下一趟再做。"""
+    say(f"CI_BOARD_SKIP=quota remaining={left} need={need}"
         "（API 額度不足，本趟不做事；看板維持上一版）")
-    if not dry_run:
-        _output(next_wait_sec=wait)
     return 0
 
 
 def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
-         trigger_at: str = "", say: Callable[[str], None] = print,
-         clock: Callable[[], float] = time.monotonic) -> int:
+         say: Callable[[str], None] = print, clock: Callable[[], float] = time.monotonic,
+         sleep: Callable[[float], None] = time.sleep) -> int:
     """一趟。rc 0＝可信且都寫成（有非綠也是 0）｜3＝不可信、讀寫失敗或有重跑首次被拒。"""
     meter = Meter(run, clock)
     started = clock()
-    tried = 0
     left = meter.remaining()
     meter.start = left
     if left is not None and left <= quota.SAVE_RESERVE + quota.BASE_OVERHEAD:
-        return _defer(meter, now, dry_run, say, left, quota.SAVE_RESERVE + quota.BASE_OVERHEAD)
-    lost = False
+        return _defer(say, left, quota.SAVE_RESERVE + quota.BASE_OVERHEAD)
     for _pass in range(2):
         try:
             old = board.load(meter)
         except ReadError as exc:
             if meter.hit:
-                return _defer(meter, now, dry_run, say, left, 0)
+                return _defer(say, left, 0)
             say(f"CI_BOARD=unknown reason=看板讀不到：{' '.join(str(exc).split())}"
                 "（本趟沒更新）")
-            if not dry_run:
-                _output(next_wait_sec=FAILED_RECHECK_SEC)
             return 0 if transient(exc) else 3
-        finished = parse_ts(trigger_at) if trigger_at else None
-        if old and old.trust.ok and finished and old.generated_at > finished:
-            say(f"看板已涵蓋觸發事件（{trigger_at}），本趟不重算")
-            say(board.summary_line(old, now))
-            return 0
         need = listing.minimum_quota(old, now)
         if left is not None and left < need:
-            return _defer(meter, now, dry_run, say, left, need)
+            return _defer(say, left, need)
         state, runs = compute(old, meter, now, budget, say, dry_run=dry_run,
                               deadline=started + EVIDENCE_WALL_SEC)
         misses: list[str] = [state.missed_why] if state.missed_why else []
         ok = state.trust.ok or bool(misses)
         if state.trust.ok and not misses:
-            ok, sent = _act(state, runs, meter, now, dry_run, say, misses)
-            tried += sent
+            ok = _act(state, runs, meter, now, dry_run, say, misses)
         overdue = missed.mark(state, old, misses, now)
         if meter.hold:
             say(board.summary_line(state, now))
@@ -431,7 +397,7 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
         if dry_run:
             break
         if meter.hit and not state.trust.ok:
-            return _defer(meter, now, dry_run, say, left, 0)
+            return _defer(say, left, 0)
         try:
             saved = verdicts.save_over(state, meter)
         except ReadError as exc:
@@ -448,27 +414,18 @@ def tick(*, run: Runner, now: datetime, dry_run: bool, budget: int = CALL_CAP,
                     ok = False
             for line in heard:
                 say(line)
+            prune.sweep(runs, meter, say, sleep=sleep)
             break
     else:  # 兩趟都搶輸不判紅（自己製造非綠）；看板時間不動，過期後各關照擋
-        lost = True
-        say("看板沒寫進去（別的寫入者一直先寫），1 分後再來一趟")
-    wait = _next_wait(state, tried, now) if state.trust.ok else None
-    if meter.hit:  # 額度擋下的部分下一趟補做：不算失敗，睡到重置
-        say("API 額度擋下了部分呼叫：本趟做到哪算哪，重置後補做")
+        say("看板沒寫進去（別的寫入者一直先寫），下一趟再來")
+    if meter.hit:  # 額度擋下的部分下一趟補做：不算失敗
+        say("API 額度擋下了部分呼叫：本趟做到哪算哪，下一趟補做")
         ok = state.trust.ok and all(map(transient, state.notes))
     if state.missed_why:
         say(f"本趟沒更新完（暫時讀寫不到 GitHub，自 {state.missed_since} 起）：{state.missed_why}")
     if overdue:
         say(f"已連續超過 {missed.LIMIT.total_seconds() / 3600:.0f} 小時，不再當暫時")
         ok = False
-    if not (ok and state.trust.ok) or state.missed_why:
-        wait = min(wait or FAILED_RECHECK_SEC, FAILED_RECHECK_SEC)
-    if lost:
-        wait = LOST_RACE_SEC
-    if meter.hit or meter.exhausted:  # 沒別的待辦也要接力，否則剩下的取證沒人叫
-        wait = max(wait or 0, quota.wait_for_reset(meter, now, FAILED_RECHECK_SEC))
-    if wait and not dry_run:
-        _output(next_wait_sec=wait)
     say(f"API 呼叫 {meter.calls} 次")
     rejected = sum(1 for i in state.items
                    if i.state not in TERMINAL and i.evidence.rerun_errors)

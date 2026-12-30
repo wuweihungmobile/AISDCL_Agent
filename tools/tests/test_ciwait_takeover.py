@@ -85,6 +85,8 @@ class Site(World):
             return 0, "", ""
         if argv[1:3] == ["workflow", "run"]:
             file = argv[3]
+            if file == "ci-red-guard.yml":  # 補一趟守護：收下就好，那一趟由呼叫端跑
+                return 0, "", ""
             like = next(r for r in self.rows if r["path"].endswith("/" + file))
             self.rows.append({**like, "id": 900, "event": "workflow_dispatch",
                               "head_branch": "main", "head_sha": self.line[-1],

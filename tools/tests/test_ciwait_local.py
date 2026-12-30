@@ -35,7 +35,8 @@ class _Env(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="ciboard_local_test_")
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        patch = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.tmp)})
+        patch = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.tmp),
+                                             "CLAUDE_CODE_SESSION_ID": ""})
         patch.start()
         self.addCleanup(patch.stop)
         self.patch(stopgate, "ROOT", self.tmp)  # 主工作樹與否由各測試自己決定
@@ -100,7 +101,8 @@ class TestCheck(_Env):
         self.assertEqual(L.check(gh, NOW)[0], 3)
 
     def test_stale_board_is_rc1(self):
-        gh = self.setup_github([item(1)], [fact(1)], at=NOW - timedelta(hours=7))
+        gh = self.setup_github([item(1)], [fact(1)],
+                               at=NOW - timedelta(hours=L.STALE_HOURS + 1))
         rc, line = L.check(gh, NOW)
         self.assertEqual(rc, 1, line)
         self.assertIn("stale", line)
@@ -152,9 +154,9 @@ class TestBriefAndGate(_Env):
         self.assertIn("讀不到", line)
 
     def test_stale_board_is_said_out_loud(self):
-        """看板超過 6 小時沒更新 ⇒ 簡報明說過期。"""
+        """看板超過 14 小時沒更新 ⇒ 簡報明說過期。"""
         self.checked([item(1)])
-        line = L.brief_line(now=self.ts(after_min=7 * 60))
+        line = L.brief_line(now=self.ts(after_min=(L.STALE_HOURS + 1) * 60))
         self.assertIn("看板已過期", line)
 
     def test_failed_refresh_keeps_last_list_and_marks_unreadable(self):
@@ -280,17 +282,19 @@ class TestBriefAndGate(_Env):
         self.assertEqual([a[-1] for a in calls], ["--board-check"])
 
     def test_a_stalled_guard_is_not_reported_ok(self):
-        """QA 3 之 P2-2：看板停住後出現的新紅，6 小時內簡報也不得說 ok。"""
+        """QA 3 之 P2-2：看板停住後出現的新紅，一個排程週期內簡報也不得說 ok。"""
         runs = [fact(1), fact(2, updated=NOW)]
         _gh, (rc, line) = self.checked([item(1)], runs=runs, now=NOW + timedelta(minutes=5))
         self.assertEqual(rc, 0, line)
         brief = L.brief_line(now=self.ts(5))
         self.assertNotIn("CI_BOARD=ok", brief)
         self.assertIn("未入板", brief)
-        _gh, (rc, line) = self.checked([item(1)], runs=runs, now=NOW + timedelta(minutes=40))
+        later = L.UNLISTED_GRACE_MIN + 10
+        _gh, (rc, line) = self.checked([item(1)], runs=runs,
+                                       now=NOW + timedelta(minutes=later))
         self.assertEqual(rc, 1, line)
         self.assertIn("unlisted=2", line)
-        self.assertIn("unlisted=2", L.gate_reason(self.ts(40)))
+        self.assertIn("unlisted=2", L.gate_reason(self.ts(later)))
 
     def spawns(self):
         calls = []
@@ -519,6 +523,55 @@ class TestNothingGoesQuiet(_Env):
         self.assertIn("逾 25 天", L._aging(board([old(State.FIXING)]), NOW))  # 對照：未結案要點名
         for state in (State.FIXED, State.ARCHIVED):
             self.assertEqual(L._aging(board([old(state)]), NOW), "", state)
+
+
+class TestSameBatchIsPushedOnce(_Env):
+    """收工關不重複推回同一批紅（D7；主控 2 小時內被同樣兩筆推回 7 次）。"""
+
+    def cache(self, *ids, at=NOW):
+        stopgate.write_cache(at=at.timestamp(), rc=0, check="CI_BOARD_CHECK=ok", red_gate={
+            "rc": 1 if ids else 0, "reason": "", "line": "", "ids": [f"{n}.1" for n in ids],
+            "work": [f"run {n}（w，未立單）沒有合理理由：看板沒列到" for n in ids]})
+
+    def stop(self, minute, sid="s1"):
+        now = NOW + timedelta(minutes=minute)
+        stopgate.write_cache(at=now.timestamp())
+        return L.stop_gate(now.timestamp(), session=sid)
+
+    def test_the_same_batch_is_pushed_once_then_only_said(self):
+        self.cache(1, 2)
+        self.assertIn("run 1（", self.stop(0).block)
+        again = self.stop(30)
+        self.assertEqual(again.block, "")
+        self.assertIn("已推回過", again.note)
+        self.cache(1)  # 少了一筆：沒有新的紅
+        self.assertEqual(self.stop(40).block, "")
+
+    def test_a_new_red_or_another_session_or_two_hours_pushes_again(self):
+        self.cache(1)
+        self.assertTrue(self.stop(0).block)
+        self.cache(1, 3)
+        self.assertIn("run 3（", self.stop(5).block, "有新的紅要重新推回")
+        self.assertTrue(self.stop(6, sid="s2").block, "別的 session 第一次照推")
+        self.assertEqual(self.stop(7).block, "")
+        self.assertTrue(self.stop(5 + stopgate.REWAKE_MIN).block)
+
+    def test_without_a_session_id_it_keeps_pushing_and_asking_takes_nothing(self):
+        self.cache(1)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": ""}):
+            self.assertTrue(self.stop(0, sid=None).block and self.stop(1, sid=None).block)
+        L.stop_gate((NOW + timedelta(minutes=2)).timestamp(), session="s9", remember=False)
+        self.assertTrue(self.stop(3, sid="s9").block, "只問現況不佔掉那一次推回")
+
+    def test_the_session_comes_from_the_environment_when_not_given(self):
+        self.cache(1)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "env-sid"}):
+            self.assertTrue(self.stop(0, sid=None).block)
+            self.assertEqual(self.stop(1, sid=None).block, "")
+
+    def test_the_exit_text_names_the_refresh_command(self):
+        self.cache(1)
+        self.assertIn("--board-refresh", self.stop(0).block)
 
 
 class TestDispatch(_Env):

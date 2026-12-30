@@ -4,34 +4,18 @@
 # run、逐筆判定、重跑／改道、缺陷群 Issue、寫 `ci-board` 分支與固定 Issue。有非綠不讓本 workflow
 # 變紅，只有讀寫 GitHub 失敗才紅。
 #
-# `workflows:` 填的是 workflow 的 `name:`；須涵蓋守護與接力以外的全部 workflow（接力完成再觸發
-# 守護會自己接自己）。鎖：tools/tests/test_ciwait_tick.py。
-# 併發放 workflow 層＋`queue: max`：任何事件都不互相取消；早退在程式內（看板較觸發事件新）。
+# 只有排程（一天 4 次）與手動派發兩種觸發（APD §21.12 十二）：本機推送前或等到紅燈時，看板沒收錄
+# 就自己派一趟（`ci_wait --board-refresh`）。不派發任何 workflow、不睡覺等回看。
+# 鎖：tools/tests/test_ciwait_tick.py。
+# 併發放 workflow 層＋`queue: max`：兩趟不互相取消。
 # 沒有任何 job／步驟外的 `if`：略過也是非綠。
 # 上線開關：repository variable `CI_BOARD_ENABLED` 不是 `true` 時什麼都不做、job 照樣成功（合入
 # 不會自動開跑）。
 name: ci-red-guard
 
 on:
-  workflow_run:
-    workflows:
-      - AutoClaude CI
-      - Mutation On-Change (token_guard)
-      - PG E2E (Labeled PR)
-      - agentconsole-ci
-      - aisdlc-sdd-ci
-      - arch-fitness
-      - artifact-cleanup
-      - ci-e2e-probe
-      - drift-daily
-      - fsm-chaos-nightly
-      - macos-compat-ci
-      - root-infra-ci
-      - shellcheck-ci
-      - windows-compat-ci
-    types: [completed]
   schedule:
-    - cron: "23 * * * *"
+    - cron: "23 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -65,40 +49,12 @@ jobs:
           sparse-checkout: tools
           persist-credentials: false
 
-      - name: 看板一趟（取證、缺陷群、重跑、固定 Issue）
-        id: guard
+      - name: 看板一趟（取證、缺陷群、重跑、固定 Issue、清掉自己的綠舊紀錄）
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PYTHONUTF8: "1"
-          CI_GUARD_TRIGGER_AT: ${{ github.event.workflow_run.updated_at }}
         run: |
           [ "$CI_BOARD_ENABLED" = "true" ] || exit 0
           python3 tools/ci_wait.py --board-tick
 
-      # `always()`：看板一趟失敗或逾時也要接力，否則接力鏈就此中斷（沒有輸出值時 30 分後回看）
-      - name: 有待回看的項目就派接力
-        if: always() && (steps.guard.outputs.next_wait_sec != '' || steps.guard.outcome != 'success')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          WAIT_SEC: ${{ steps.guard.outputs.next_wait_sec || '1800' }}
-        run: |
-          [ "$CI_BOARD_ENABLED" = "true" ] || exit 0
-          # 派發 workflow 的唯一入口（守護與接力同一段；鎖：tools/tests/test_ciwait_tick.py）。GitHub 端
-          # 暫時性錯誤退避重試（共等 220 秒），用盡只印警告、交給排程那一趟；權限、找不到（4xx）仍要紅。
-          dispatch_workflow() {
-            local out delay
-            for delay in 10 30 60 120 0; do
-              out=$(gh workflow run "$@" 2>&1) && return 0
-              echo "$out"
-              if echo "$out" | grep -qi "rate limit"; then
-                echo "::warning::API 額度用完：這次派不出去，等排程那一趟"
-                return 0
-              fi
-              echo "$out" | grep -qE "HTTP 5[0-9][0-9]|timeout|timed out|connection (reset|refused)|unexpected EOF|dial tcp" || return 1
-              [ "$delay" = 0 ] || sleep "$delay"
-            done
-            echo "::warning::派發連續失敗（GitHub 端暫時性錯誤），交給排程那一趟"
-          }
-          dispatch_workflow ci-red-relay.yml --ref main -f wait_sec="$WAIT_SEC"

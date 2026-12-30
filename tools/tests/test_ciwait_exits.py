@@ -13,6 +13,7 @@ import sys
 import types
 import unittest
 from _temp_scope import tempfile
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -43,7 +44,17 @@ from test_ciwait_takeover import (  # noqa: E402
     tick,
 )
 
-from lib.ciwait import candidate, exits, local, population, proof, rooted, verdicts  # noqa: E402
+from lib.ciwait import (  # noqa: E402
+    candidate,
+    exits,
+    local,
+    population,
+    proof,
+    refresh,
+    rooted,
+    stopgate,
+    verdicts,
+)
 from lib.ciwait.model import ONLY_ROOTED, State  # noqa: E402
 from lib.ciwait.tick import tick as tick_one  # noqa: E402
 
@@ -76,7 +87,10 @@ def run_as_printed(case, hub, hours, command, **fill):
         hub.clock = at(hours)
         return hub(argv)[0]
     case.assertEqual(argv[:2], ["python", "tools/ci_wait.py"])
-    return cli(hub, at(hours), *argv[2:])[0]
+    with mock.patch.object(stopgate, "may_spawn", lambda: "--board-refresh" in argv), \
+            mock.patch.object(refresh, "_latest", lambda _run: None), \
+            mock.patch.object(refresh, "_wait", lambda *_a: tick(hub, hours)):  # 派出去的那一趟
+        return cli(hub, at(hours), *argv[2:])[0]
 
 
 class Counted(Site):
@@ -130,7 +144,7 @@ class TestPrintedWayWorks(Printed):
         rc, out = gate(hub, 0)
         self.assertEqual(rc, 3)
         self.assertIn("沒更新", out)
-        command = next(c for c in re.findall(r"`([^`]+)`", out) if "--board-tick" in c)
+        command = next(c for c in re.findall(r"`([^`]+)`", out) if "--board-refresh" in c)
         self.assertEqual(run_as_printed(self, hub, 0.1, command), 0)
         self.passes(hub, 0.2)
 
@@ -1099,12 +1113,11 @@ class TestRootedProof(Printed):
             tick(hub, hours)
         self.assertEqual(gate(hub, 3.1)[1].count("出路："), 1)
 
-    def test_relay_reds_print_the_input_it_requires(self):
+    def test_reds_of_the_retired_workflow_are_not_sent_by_hand(self):
         hub = grown(red(1, event="workflow_dispatch", file="ci-red-relay.yml"))
         got = tick(hub, 0)[1]
-        self.assertEqual(exits.dispatch(got),
-                         "gh workflow run ci-red-relay.yml --ref main -f wait_sec=60")
-
+        got = replace(got, run=replace(got.run, workflow="ci-red-relay"))
+        self.assertEqual(exits.dispatch(got), "")
 
 class TestOnlyTheSamePlatformCounts(Printed):
     """S27c 規則一：在哪個平台紅就要那個平台的證據，自動結案也一樣。"""

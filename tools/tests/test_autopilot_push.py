@@ -359,6 +359,24 @@ class PushGateTest(unittest.TestCase):
             self.assertEqual(len(answers) - len(left), asked, (state, answers))
             self.assertEqual(ran, [("a.yml",)] if answers[0] == 1 else [], "判不出不是修紅能解的")
 
+    def test_the_board_is_refreshed_before_the_push_gate_is_asked(self) -> None:
+        """推 main 前先補看板再問守衛；非 main、乾跑不補；注入假守衛時不起真的補看板。"""
+        from lib.autopilot import redgate
+
+        for kw, want in (({}, ["refresh", "gate"]), ({"remote_ref": "ci-e2e/x"}, []),
+                         ({"dry_run": True}, ["gate"])):
+            r, _ = _push_world(self)
+            r.commit({"code.py": "x = 1\n"}, "work")
+            order: list[str] = []
+            self._push(r, gate_fn=lambda *_a, _o=order: _o.append("gate") or 0,
+                       refresh_fn=lambda *_a, _o=order: _o.append("refresh"), **kw)
+            self.assertEqual(order, want, kw)
+        r, _ = _push_world(self)
+        r.commit({"code.py": "x = 1\n"}, "work")
+        with mock.patch.object(redgate, "refresh_board") as real:
+            self._push(r, gate_fn=lambda *_a: 0)
+        real.assert_not_called()
+
     def test_the_default_push_gate_is_the_real_one(self) -> None:
         """不給縫時真的起 `ci_wait --red-gate push`；問不到 GitHub 就不推。"""
         r, _ = _push_world(self)

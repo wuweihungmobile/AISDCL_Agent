@@ -43,8 +43,6 @@ _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _TOOLS = Path(__file__).resolve().parents[2]
 VERDICT_PREFIX = "CI_WAIT_VERDICT="
 CAPACITY_REASONS = ("cloud_capacity_exhausted",)
-#: 必填輸入的 workflow 派發時要帶的值（其餘用該檔的預設）。
-DISPATCH_INPUTS = {"ci-red-relay.yml": ("wait_sec=60",)}
 #: 剛推的分支 GitHub 可能還查不到 ref：派發失敗隔幾秒再試，共試幾次。
 DISPATCH_TRIES, DISPATCH_GAP_SEC = 3, 20
 PUSH_TIMEOUT = 600
@@ -200,7 +198,6 @@ def fix_plan(root: Path, must: Iterable[str],
 # ---------------------------------------------------------------- 外部動作（可注入）
 def _dispatch(main: Path, file: str, branch: str) -> tuple[int, str]:
     argv = ["gh", "workflow", "run", file, "--ref", branch]
-    argv += [a for pair in DISPATCH_INPUTS.get(file, ()) for a in ("-f", pair)]
     try:
         p = subprocess.run(argv, cwd=main, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=120, creationflags=_NOWIN, check=False)

@@ -120,8 +120,7 @@ class WorkflowBranchLockTest(unittest.TestCase):
             self.assertTrue(cp.dispatchable(doc), f"{stem} 沒有 workflow_dispatch")
             needs = {k for k, v in ((cp._on(doc)["workflow_dispatch"] or {}).get("inputs") or {}
                                     ).items() if v.get("required") and "default" not in v}
-            given = {p.split("=")[0] for p in cp.DISPATCH_INPUTS.get(f"{stem}.yml", ())}
-            self.assertEqual(needs, given, f"{stem} 的必填輸入沒給值")
+            self.assertEqual(needs, set(), f"{stem} 有必填輸入：預跑派發不帶值")
             for jid, job in doc["jobs"].items():
                 if str(job.get("if")) != "failure()":
                     self.assertTrue(cimap._if_runs_on_push(job.get("if"), "workflow_dispatch"),

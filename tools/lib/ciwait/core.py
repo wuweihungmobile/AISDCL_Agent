@@ -66,8 +66,8 @@ MAX_CONSECUTIVE_QUERY_FAILURES = 5
 EARLY_JUDGE_TRIES = 3
 _SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 _JSON_FIELDS = "databaseId,workflowName,status,conclusion,headSha,headBranch,attempt,createdAt"
-#: 一個提交最多列幾筆 run（gh 自動分頁，真有那麼多筆才會多查）。看板守護與接力都跑在 main 頂端、
-#: 一天數十支；上限太小時真 CI 被擠出清單，會判成沒有 CI 或誤判綠。
+#: 一個提交最多列幾筆 run（gh 自動分頁，真有那麼多筆才會多查）。看板守護跑在 main 頂端；上限太小時
+#: 真 CI 被擠出清單，會判成沒有 CI 或誤判綠。
 RUNS_PER_COMMIT = "1000"
 
 #: 舊名（測試／外部引用）：持久痕跡寫入函式與 (run, attempt) 鍵。
@@ -114,8 +114,8 @@ def query_runs(sha: str, run: Runner) -> tuple[list[dict] | None, str, bool]:
 
 
 def watched(runs: list[dict], asked: Iterable[str]) -> dict[str, dict]:
-    """要等的 workflow → 最新一筆。看板守護與接力不算（除非點名）：接力會睡到下一趟才結束，
-    算進去就永遠「還沒跑完」（2026-12-25 推送後等到逾時，macOS 沒人重跑）。"""
+    """要等的 workflow → 最新一筆。看板自己的（含已退役者）不算（除非點名）：它不是這次推送的
+    CI，算進去會讓等待被它拖住（2026-12-25 推送後等到逾時，macOS 沒人重跑）。"""
     names = set(asked)
     return {n: r for n, r in latest_per_workflow(runs).items()
             if (n in names if names else n not in SELF_WORKFLOWS)}
@@ -214,12 +214,14 @@ def wait(opts: Options, *, run: Runner = default_runner,
          now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
          sleep: Callable[[float], None] | None = None,
          emit: Callable[[str], None] = print,
-         trace: Callable[[dict], None] = capacity.trace_to_file) -> int:
+         trace: Callable[[dict], None] = capacity.trace_to_file,
+         on_red: Callable[[Callable[[str], None]], None] | None = None) -> int:
     """阻塞到 CI 跑完或到截止時間；回結束碼（最後一行印 `CI_WAIT_VERDICT=…`）。
 
     外部因素（APD §6、§21.3，判準住 `capacity.py`）：排不到機器的那支跑完當下、外部服務錯誤的
     那幾支在全部完成後，`gh run rerun <id> --failed` 並繼續等（每支至多 `QUEUE_RERUN_MAX` 次、
-    跨行程計次）；其餘紅（真紅）不重跑，外部那幾支跑完後整體仍判 fail。"""
+    跨行程計次）；其餘紅（真紅）不重跑，外部那幾支跑完後整體仍判 fail。
+    判 fail 時在末行之前呼叫 `on_red(say)`（CLI 用來補一趟看板）。"""
     import time as _time
     sleep = sleep or _time.sleep
     start = now()
@@ -254,6 +256,8 @@ def wait(opts: Options, *, run: Runner = default_runner,
             rc, reason, category = EXIT_NO_RUNS, "failures_json_unwritable", ""
         elif rc == EXIT_FAIL and reason == "cloud_capacity_exhausted":
             category = category or "cloud-capacity"
+        if rc == EXIT_FAIL and on_red:
+            on_red(say)
         emit(format_verdict(
             VERDICTS[rc], sha=opts.sha, runs=len(cur), reason=reason, category=category,
             rerun=(f"{capacity.rerun_label(rules)}×{rounds}" if rounds and not reason else ""),

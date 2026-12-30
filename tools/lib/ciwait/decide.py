@@ -17,6 +17,7 @@ from .model import (
     NEVER_STARTED,
     NOT_QUEUED,
     PREFLIGHT_PREFIX,
+    RETIRED_WORKFLOW,
     SELF_WORKFLOWS,
     TERMINAL,
     Evidence,
@@ -38,7 +39,7 @@ NO_CODE = TRANSIENT - {"external"}
 _UNFIXABLE = frozenset({"cloud-capacity", "external"})
 #: 只重跑失敗 job 就夠的結論；其餘（取消、啟動失敗、過期…）整支重跑。
 _FAILED_ONLY = frozenset({"failure", "timed_out"})
-#: 重跑在途時多久回看一次。
+#: 重跑在途列寫在看板上的到期時刻（沒有人睡著等它，下一趟照讀）。
 RECHECK = timedelta(minutes=15)
 #: 非容量成因連續重跑超過這個次數仍紅就不再當暫時性（交給人修）。
 MAX_RERUNS = 3
@@ -173,7 +174,8 @@ def decide(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
                 return fixing(reason)
         return item(State.RERUN, GUARD, action, reason, due)
 
-    revives = ev.legacy_guard or (run.workflow in SELF_WORKFLOWS and not ev.collected)
+    revives = (ev.legacy_guard or run.workflow == RETIRED_WORKFLOW
+               or (run.workflow in SELF_WORKFLOWS and not ev.collected))
     if rerunnable(run, policy, now) and not revives:
         if run.attempt == 1:
             return rerun(_rerun_action(run), "還沒重跑過",

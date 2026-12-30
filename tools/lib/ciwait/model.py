@@ -10,8 +10,10 @@ NONGREEN = ("failure", "cancelled", "skipped", "timed_out", "startup_failure",
             "action_required", "neutral", "stale")
 #: 預跑暫存分支前綴（等待端＝第一線、看板守護＝後備）。
 PREFLIGHT_PREFIX = "ci-preflight/"
-#: 看板守護與接力；舊版重跑＝舊機制復活，所以取到證據前不重跑；等待推送的 CI 時也不算。
-SELF_WORKFLOWS = frozenset({"ci-red-guard", "ci-red-relay"})
+#: 已退役的 workflow（2026-12-30；GitHub 上舊紀錄仍在）：舊紅不重跑、清理時一起清。
+RETIRED_WORKFLOW = "ci-red-relay"
+#: 看板守護與已退役者；舊版重跑＝舊機制復活，所以取到證據前不重跑；等待推送的 CI 時也不算。
+SELF_WORKFLOWS = frozenset({"ci-red-guard", RETIRED_WORKFLOW})
 #: 刻意造紅的驗收分支：不重跑、不算重複發生、不派修，分支收掉即封存。
 E2E_PREFIX = "ci-e2e/"
 #: 紅燈探針 workflow：紅一律是刻意造的（含在 main 手動派的），不派修。
@@ -140,7 +142,7 @@ class Evidence:
     covered: bool = False       # 已查明：建立於判定前且不含修復提交（才可封存）
     recurred: bool = False      # 根治判定後復發
     repeated: bool = False      # 同成因在 2 支以上從未進 main 的提交上出現
-    legacy_guard: bool = False  # 舊版守護／接力的紅：重跑會復活舊機制
+    legacy_guard: bool = False  # 舊版守護的紅：重跑會復活舊機制
     reopened: bool = False      # 守衛接手時從舊看板帶過來、給一次寬限的（`takeover.deadline`）
     probed: int = 0             # 用第幾版判準問過「從沒開始跑」（`neverstarted.PROBE`）
     judged: int = 0             # 最新那次沒跑成，證據取自哪一次（0＝就是最新那次；`lastrun`）

@@ -104,8 +104,8 @@ def ci33_back_to_back_pushes_cannot_cancel_or_skip(ctx: CaseContext) -> None:
 
 @case("RV-AP-CI34", FAMILY, refs=("E2E-CI-34",))
 def ci34_stale_board_is_announced_locally(ctx: CaseContext) -> None:
-    """守護停擺超過 6 小時：本機 `--board` rc 1 且行尾帶 `stale=`；新鮮看板 rc 0（控制組）。"""
-    for age, rc, stale in ((0.1, 0, False), (7.0, 1, True)):
+    """守護停擺超過 14 小時：本機 `--board` rc 1 且行尾帶 `stale=`；新鮮看板 rc 0（控制組）。"""
+    for age, rc, stale in ((0.1, 0, False), (15.0, 1, True)):
         got = _drive(ctx, {"mode": "cli", "board_age_h": age, "argv": ["--board"]})
         ctx.evidence(f"age={age}h rc={got['rc']} {got['out'].strip()[-300:]}")
         ctx.check(got["rc"] == rc and ("stale=" in got["out"]) is stale, f"age={age}h 應 rc={rc} stale={stale}：{got}")
@@ -120,9 +120,9 @@ MUTANTS = (
     ("X4 一趟恆 rc 0", "tick.py", "return 0 if ok and (state.trust.ok or state.missed_why) else 3", "return 0"),
     ("X5 缺陷群同步失敗不算失敗", "tick.py", 'misses.append(f"缺陷群同步失敗：{exc}")\n        else:\n            ok = False', 'misses.append(f"缺陷群同步失敗：{exc}")'),
     ("X6 重跑在途從看板消失", "tick.py", '    facts += [r for r in runs if r.status != "completed" and r.id in tracked]\n', ""),
-    ("X7 永不派接力", "tick.py", "    if wait and not dry_run:", "    if False:"),
+    ("X7 守護不清舊紀錄", "tick.py", "            prune.sweep(runs, meter, say, sleep=sleep)\n", ""),
     ("X8 attempt 變了不重新取證", "lastrun.py", "old.evidence.collected and old.run.attempt == fact.attempt\n                and old.evidence.attempt in (0, fact.attempt))", "old.evidence.collected)"),
-    ("X9 不可信看板也早退", "tick.py", "if old and old.trust.ok and finished", "if old and finished"),
+    ("X9 看板沒收錄的紅也不補", "refresh.py", 'return f"看板沒收錄 run {fact.id}（{fact.workflow}）"', "continue"),
     ("X10 看板過期門檻拿掉", "local.py", "return age if age > STALE_HOURS else 0.0", "return 0.0"),
     ("X11 寫入衝突不重算", "tick.py", "for _pass in range(2):", "for _pass in range(1):"),
     ("X12 看板寫入例外當成功", "tick.py", "ok = ok and transient(exc)", "ok = ok"),
