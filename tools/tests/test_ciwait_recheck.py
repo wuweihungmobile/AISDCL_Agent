@@ -447,7 +447,7 @@ class TestRootedNeedsGreen(unittest.TestCase):
 
 
 class TestOldGuardIsNeverRevived(unittest.TestCase):
-    """P2-5：舊版守護／接力的紅不重跑、改待判定。"""
+    """P2-5：舊版守護與退役 workflow 的紅不重跑、改待判定。"""
 
     def check(self, hub, rid=1):
         for k in range(3):
@@ -466,7 +466,7 @@ class TestOldGuardIsNeverRevived(unittest.TestCase):
         self.check(hub)
 
     def test_an_old_relay_whose_contents_cannot_be_read_is_not_rerun(self):
-        """換情境：接力、且那一趟連舊檔都讀不到（未取證也不得重跑）。"""
+        """換情境：退役 workflow、且那一趟連舊檔都讀不到（未取證也不得重跑）。"""
         hub = World(row(1, workflow="ci-red-relay", event="workflow_dispatch", age_h=48,
                         sha="a" * 40))
         hub.unreadable = {"/contents/"}

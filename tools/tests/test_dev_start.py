@@ -3321,7 +3321,7 @@ class TestCiLiveness(DevStartTestCase):
                           "run 尚未跑完不得誤判為異常並 _warn")
 
     def test_the_sleeping_board_relay_cannot_hide_a_red_push(self):
-        """看板接力幾乎一直在執行中；不限定事件時最新一筆永遠是它，真紅會被說成「正常」。"""
+        """手動或排程觸發的看板 run 不限定事件就可能是最新一筆，真紅會被說成「正常」。"""
         dev_start.SUMMARY["sync"] = "已是最新（origin/main）"
         rows = [{"event": event, "status": status, "conclusion": conclusion,
                  "updatedAt": "2026-12-25T01:00:00Z", "workflowName": name}

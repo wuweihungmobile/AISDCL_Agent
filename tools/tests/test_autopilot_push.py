@@ -498,7 +498,7 @@ class CiPendingHandoffTest(_CiWorld):
         self.assertEqual(opened[0]["kind"], "auto")
 
     def test_the_boards_own_workflows_are_not_part_of_a_push(self) -> None:
-        """看板守護與接力也跑在這個 SHA 上，但不是這次推送的 CI；接力一直在睡，列進 CI 項就永遠
+        """看板自己的 workflow 也跑在這個 SHA 上，但不是這次推送的 CI；列進 CI 項就可能永遠
         結不了案（OI-20261225-004）。名單與 ciwait 相等（本套件不 import 它，靠這裡鎖）。"""
         from lib.ciwait.model import SELF_WORKFLOWS  # noqa: PLC0415
 
