@@ -14,6 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from _bounded_wait import run_bounded
+
 _TOOLS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_TOOLS / "lib"), str(_TOOLS)]
 
@@ -248,9 +250,9 @@ def _last_boot_event() -> float | None:
     query = ("*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and (EventID=27)]"
              " and EventData[Data[@Name='BootType']!='2']]")
     try:
-        out = subprocess.run(["wevtutil", "qe", "System", f"/q:{query}", "/c:1", "/rd:true",
-                              "/f:xml"], capture_output=True, encoding="utf-8", errors="replace",
-                             timeout=30, check=True).stdout
+        out = run_bounded(["wevtutil", "qe", "System", f"/q:{query}", "/c:1", "/rd:true",
+                           "/f:xml"], capture_output=True, encoding="utf-8", errors="replace",
+                          check=True).stdout
         stamp = re.search(r"SystemTime=['\"]([0-9T:\-]+)", out).group(1)
     except (OSError, subprocess.SubprocessError, AttributeError):
         return None
@@ -673,7 +675,8 @@ class UnmeasurableIsNotAbsentTest(_NoMainBase):
         said.assert_not_called()
         self.assertEqual(self.events(), [no_main_window.EV_UNKNOWN])
         self.assertFalse(self.handback().exists())
-        self.assertTrue(lost_window.still_recoverable(SID, self.transcript, os.environ, NOW, self.S))
+        self.assertTrue(
+            lost_window.still_recoverable(SID, self.transcript, os.environ, NOW, self.S))
         self.assertEqual(no_main_window.park_refusal(SID, S=self.S),
                          ("failed", "main_window_unmeasurable"))
         with mock.patch.object(park_announce, "announce") as said:
@@ -685,7 +688,8 @@ class UnmeasurableIsNotAbsentTest(_NoMainBase):
     def test_a_dead_pid_is_gone(self):
         self.S["pid_alive"] = lambda _p: False
         self.assertEqual(no_main_window.park_refusal(SID, S=self.S), ("failed", "main_window_gone"))
-        self.assertFalse(lost_window.still_recoverable(SID, self.transcript, os.environ, NOW, self.S))
+        self.assertFalse(
+            lost_window.still_recoverable(SID, self.transcript, os.environ, NOW, self.S))
 
     def test_windows_pid_alive_without_a_creation_time_is_unmeasurable(self):
         self.S.update(platform="win32", created_of=lambda _p: None)
@@ -961,7 +965,8 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
                                           "main_window_gone", claude="sb-park")
         self.seen_then_died()
         self.agent()
-        lost_window.on_patrol(SID, self.log, env=dict(os.environ, AUTOSDD_SESSION_SWITCH_MODE="off"),
+        lost_window.on_patrol(SID, self.log,
+                              env=dict(os.environ, AUTOSDD_SESSION_SWITCH_MODE="off"),
                               S=self.S, clock=lambda: NOW, claude="sb-lost")
         self.args.probe_command = "sb-hold"
         with redirect_stdout(io.StringIO()):
@@ -977,7 +982,8 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
         gone = ("failed", "main_window_gone")
         S = {"platform": "win32", "preflight": lambda *_a, **_k: [],
              "resume": lambda *_a, **_k: 1}  # 第一路失敗；視窗在第二路（最後一路）開窗前不見
-        with mock.patch.object(no_main_window, "park_refusal", side_effect=[None, None, gone, gone]), \
+        with mock.patch.object(no_main_window, "park_refusal",
+                               side_effect=[None, None, gone, gone]), \
                 mock.patch.object(oldwin_park, "resume_gate",
                                   return_value={"act": "go", "reason": ""}):
             with redirect_stderr(io.StringIO()):

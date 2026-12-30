@@ -249,7 +249,8 @@ class TokenRefreshTest(_Sandbox):
             os.environ.pop("AUTOSDD_HEADLESS_AUTOSTART")  # 出廠狀態（PRD §4.5.17）
             self.assertFalse(self._refresh(T0, ran))
         self.assertEqual(ran, [])
-        self.assertFalse((self.cache_dir / QTR.LATCH_NAME).exists(), "被門擋下不得消耗八小時一次的機會")
+        self.assertFalse((self.cache_dir / QTR.LATCH_NAME).exists(),
+                         "被門擋下不得消耗八小時一次的機會")
 
     def _refresh(self, now: float, ran: list, rc: int = 0, exe: str | None = "claude") -> bool:
         return QTR.refresh_once(now=now, which=lambda _n: exe,

@@ -274,7 +274,8 @@ class ReplayModeRefusalTest(unittest.TestCase):
             pkg = Path(tmp) / "p.md"
             pkg.write_text("x", encoding="utf-8")
             (Path(tmp) / "1.json").write_text(  # 開窗前要有活著的主視窗（NMA；QA-1 P1-3）
-                '{"pid": 1, "sessionId": "s1", "procStart": 1, "entrypoint": "cli"}', encoding="utf-8")
+                '{"pid": 1, "sessionId": "s1", "procStart": 1, "entrypoint": "cli"}',
+                encoding="utf-8")
             env = {"AUTOSDD_SESSION_SWITCH_MODE": "notify"}
             out = park_chain.run(
                 "s1", pkg, park.FIRE_RESUME, claude=None, env=env, clock=lib.now,

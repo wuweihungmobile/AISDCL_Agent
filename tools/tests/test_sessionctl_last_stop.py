@@ -15,9 +15,8 @@ from pathlib import Path
 from unittest import mock
 
 _TOOLS = Path(__file__).resolve().parents[1]
-for _p in (_TOOLS, _TOOLS / "lib"):
-    if str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
+sys.path.insert(0, str(_TOOLS))
+sys.path.insert(0, str(_TOOLS / "lib"))
 
 from lib.sessionctl import handoff, last_stop, last_stop_todo, oldwin  # noqa: E402
 from lib.sessionctl import lost_window_facts as facts  # noqa: E402
@@ -371,7 +370,8 @@ class ClipTest(unittest.TestCase):
         self.assertEqual(last_stop.clip(title), "PRD §11.1 六小時零 token 真牆鐘…")
 
     def test_breaks_at_punctuation(self) -> None:
-        got = last_stop.clip("第一段說明先把事情講清楚一點點，第二段說明繼續往下講很多很多字直到超過上限")
+        got = last_stop.clip(
+            "第一段說明先把事情講清楚一點點，第二段說明繼續往下講很多很多字直到超過上限")
         self.assertEqual(got, "第一段說明先把事情講清楚一點點…")
 
     def test_short_title_is_untouched(self) -> None:

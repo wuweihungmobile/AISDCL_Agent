@@ -24,9 +24,9 @@ from unittest import mock
 
 _HERE = Path(__file__).resolve().parent
 _REPO = _HERE.parents[1]
-for _p in (str(_HERE), str(_REPO / "tools"), str(_REPO / "tools" / "lib")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+sys.path.insert(0, str(_HERE))
+sys.path.insert(0, str(_REPO / "tools"))
+sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
 import _selfimproving_fixtures as fx  # noqa: E402
 import _selfimproving_p4_fixtures as fx4  # noqa: E402
@@ -242,11 +242,15 @@ class TestEverySpawnSiteIsRegistered(unittest.TestCase):
             path = _REPO / rel
             if path.is_file():
                 with self.subTest(rel=rel):
-                    self.assertNotIn(SWITCH, path.read_text(encoding="utf-8", errors="replace"))
+                    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                    # 逐行判定：註解裡提到開關名是合法引用，其他任何一行出現都算寫進設定。
+                    self.assertEqual(
+                        [ln for ln in lines
+                         if SWITCH in ln and not ln.lstrip().startswith(("#", "//"))], [])
 
 
 # ═══════════════════════════════ CI 自動修復 ══════════════════════════════════
-class TestCiRepair(cr._Base):
+class TestCiRepair(cr._Base, unittest.TestCase):
     def test_closed_gate_touches_nothing(self):
         asked = []
 
