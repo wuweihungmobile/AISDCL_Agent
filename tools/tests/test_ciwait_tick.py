@@ -600,9 +600,26 @@ def long_waits(script: str) -> list[str]:
     return found
 
 
+#: 步驟腳本裡看得出在派發 workflow 的字樣：`gh`（含 `$GH` 這種變數）workflow run、任何打
+#: `…/dispatches` 的呼叫（curl／gh api）、github-script 的 createWorkflowDispatch。
+_DISPATCH = re.compile(
+    r"(?m)(?:^|\$\(|[;&|!]|\bthen\b|\bdo\b|\belse\b)\s*(?:gh|\"?\$\{?\w+\}?\"?)\s+workflow\s+run\b"
+    r"|[\"']workflow[\"']\s*,\s*[\"']run[\"']|/dispatches\b|createWorkflowDispatch")
+
+
+def dispatching(script: str) -> bool:
+    """去掉整行註解後看有沒有派發字樣。"""
+    code = "\n".join(x for x in script.splitlines() if not x.lstrip().startswith("#"))
+    return bool(_DISPATCH.search(code))
+
+
 class TestQuietWorkflows(unittest.TestCase):
     """守護退回「每支 CI 完成就跑、睡覺等回看」會把 Actions 清單再淹沒（2026-12-30：97% 是守護）。"""
 
+    #: 准用的觸發事件；其他（check_run、repository_dispatch、issues、workflow_run…）都會讓一支
+    #: workflow 被 CI 自己或別人的事件不斷叫起。真要例外就在 `EXTRA_TRIGGERS` 逐一列名並寫理由。
+    TRIGGERS = frozenset({"push", "pull_request", "schedule", "workflow_dispatch"})
+    EXTRA_TRIGGERS: dict[tuple[str, str], str] = {}
     #: 允許派發別支 workflow 的步驟（`(workflow, 步驟名)`）與理由；目前沒有任何一個。
     DISPATCHING_STEPS: dict[tuple[str, str], str] = {}
     #: tools/ 裡會派發 workflow 的地方與理由（本機或守護的 Python，不是步驟）。
@@ -655,26 +672,26 @@ class TestQuietWorkflows(unittest.TestCase):
             self.assertLessEqual(total, 4, f"{name}：每天觸發 {total} 次")
 
     def test_no_workflow_is_triggered_by_another_completing(self):
-        for name, doc in self.docs.items():
-            self.assertNotIn("workflow_run", self.on(doc), name)
+        extra = [(name, event) for name, doc in self.docs.items()
+                 for event in self.on(doc) if event not in self.TRIGGERS]
+        self.assertEqual(extra, list(self.EXTRA_TRIGGERS))
 
     def test_no_step_dispatches_a_workflow(self):
-        command = re.compile(r"(?m)(?:^|\$\(|[;&|!]|\bthen\b|\bdo\b|\belse\b)\s*gh\s+"
-                             r"(?:workflow\s+run\b|api\b[^\n]*dispatches)|createWorkflowDispatch")
-        found = []
-        for name, step_name, script, step in self.steps():
-            code = "\n".join(x for x in script.splitlines() if not x.lstrip().startswith("#"))
-            if command.search(code) or "workflow-dispatch" in step.get("uses", ""):
-                found.append((name, step_name))
+        for script in ('curl -X POST "$API/actions/workflows/x.yml/dispatches"',
+                       "GH=gh; $GH workflow run x.yml", 'gh api -X POST "r/dispatches"',
+                       '["gh", "workflow", "run"]', "github.rest.actions.createWorkflowDispatch({})"):
+            self.assertTrue(dispatching(script), script)
+        self.assertFalse(dispatching("# gh workflow run x\necho workflow_run"))
+        found = [(name, step_name) for name, step_name, script, step in self.steps()
+                 if dispatching(script) or "workflow-dispatch" in step.get("uses", "")]
         self.assertEqual(found, list(self.DISPATCHING_STEPS))
 
     def test_the_code_that_dispatches_is_named(self):
         lib = _HERE.parent / "lib"
         mine = {p.relative_to(lib).as_posix() for p in lib.rglob("*.py")
-                if "realverify" not in p.parts
-                and re.search(r'"gh",\s*"workflow",\s*"run"', p.read_text(encoding="utf-8"))}
+                if "realverify" not in p.parts and re.search(
+                    r'"workflow",\s*"run"|/dispatches\b', p.read_text(encoding="utf-8"))}
         self.assertEqual(mine, set(self.DISPATCHING_CODE))
-
     def test_no_step_waits_more_than_five_minutes(self):
         self.assertEqual(long_waits("sleep 600\nx; sleep 10m\nsleep $WAIT\n"),
                          ["sleep 600", "sleep 10m", "sleep $WAIT"])
