@@ -42,8 +42,6 @@ import unittest
 import warnings
 from pathlib import Path
 
-import yaml
-
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _ARCH_FITNESS = _REPO_ROOT / ".github" / "workflows" / "aisdlc-sdd-arch-fitness.yml"
 _AUTOCLAUDE_CI = _REPO_ROOT / ".github" / "workflows" / "autoclaude-ci.yml"
@@ -1150,15 +1148,47 @@ def _eval_if(expr: str, env: dict[str, str]) -> bool | None:
     return None if tokens else value
 
 
+def _depth(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _nested(lines: list[str], key: str) -> list[str]:
+    """`key:` 底下的那幾行（縮排更深，或同縮排的清單項目）；沒有這個 key 回空清單。"""
+    for i, line in enumerate(lines):
+        if line.strip().partition(":")[0] == key:
+            deep = _depth(line)
+            return list(itertools.takewhile(
+                lambda x: _depth(x) > deep or (_depth(x) == deep and x.lstrip().startswith("- ")),
+                lines[i + 1:]))
+    return []
+
+
+def dispatch_inputs(text: str) -> dict[str, list[str] | None]:
+    """`workflow_dispatch.inputs`：名稱 → `choice` 的選項；不是 `choice` 者值為 None。
+
+    刻意不用 PyYAML：本檔要能在零相依環境載入，否則一起塌掉的測試會讓下限失去鑑別力
+    （`min_tests_margin.PREREQ_DEPENDENT_MODULES`）。"""
+    on = [re.sub(r"\s+#.*$", "", ln).rstrip() for ln in _block(text, "on")]
+    on = [ln for ln in on if ln.strip() and not ln.lstrip().startswith("#")]
+    inputs = _nested(_nested(on, "workflow_dispatch"), "inputs")
+    out: dict[str, list[str] | None] = {}
+    for name in [ln.strip().partition(":")[0] for ln in inputs if _depth(ln) == _depth(inputs[0])]:
+        spec = _nested(inputs, name)
+        fields = {k: v.strip() for k, _, v in (ln.strip().partition(":") for ln in spec)}
+        out[name] = None
+        if fields.get("type", "").strip("\"'") == "choice":
+            inline = fields.get("options", "").strip("[]")
+            raw = inline.split(",") if inline else [x.strip()[2:] for x in _nested(spec, "options")]
+            out[name] = [o.strip().strip("\"'") for o in raw]
+    return out
+
+
 def trigger_contexts(text: str) -> list[dict[str, str]]:
     """每個觸發事件一組求值環境；schedule 依每條 cron 各一組。手動派的 `choice` 輸入逐一展開每種
     組合（某個組合讓全部 job 略過＝整支 run 結論 skipped、被當通過）；其他事件的輸入是空字串。"""
-    doc = yaml.safe_load(text) or {}
-    on = doc.get("on", doc.get(True))
-    dispatch = (on.get("workflow_dispatch") if isinstance(on, dict) else None) or {}
-    inputs = dispatch.get("inputs") or {}
-    choices = [[(f"inputs.{name}", str(o)) for o in spec["options"]]
-               for name, spec in inputs.items() if (spec or {}).get("type") == "choice"]
+    inputs = dispatch_inputs(text)
+    choices = [[(f"inputs.{name}", o) for o in opts] for name, opts in inputs.items()
+               if opts is not None]
     blank = {f"inputs.{name}": "" for name in inputs}
     crons = re.findall(r"cron:\s*[\"']([^\"']+)[\"']", "\n".join(_block(text, "on")))
     out: list[dict[str, str]] = []
