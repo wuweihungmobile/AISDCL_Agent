@@ -410,9 +410,12 @@ def rv_k1(ctx: CaseContext) -> None:
 @case("RV-K2", "sessionctl_park", refs=("V-PK3",), sched=True)
 def rv_k2(ctx: CaseContext) -> None:
     """到點前沙盒 session 有人在動（真 `claude -p -r` 寫新對話記錄）⇒ job 跳過（live_driver）、不 spawn、自拆。"""  # noqa: E501
+    from .quotawall_park_window import MainWindows  # noqa: PLC0415 — lazy：該模組反向匯入本家族
+
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
-    with park_cleanup(sb):
+    with park_cleanup(sb), MainWindows() as wins:
+        wins.open(sb)  # 原主視窗要活著，到點才走得到 live_driver 判定（R-4.5.17-3）
         seed_session(ctx, sb)
         age_transcript(transcript_path(sb), 7200)  # 先老化：證明「跳過」是下一句話造成的、不是本來就老  # noqa: E501
         pkg = make_package(ctx, sb)
