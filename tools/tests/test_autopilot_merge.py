@@ -2688,6 +2688,19 @@ class CheckWorktreeE2ETest(unittest.TestCase):
         self.assertEqual((red.red_names(), left), ([SCAN], []), red.detail())
         self.assertEqual(_git(wt, "status", "--porcelain").split()[0], "??", "工作樹不被寫")
 
+    def test_a_branch_name_as_base_becomes_a_commit_before_the_clone(self) -> None:
+        """`--base main`：clone 裡沒有這個分支名；沒先解成提交，記帳就切不到基準（2026-12-30）。"""
+        w = _precheck_world(self, {".gitignore": ".env\n.venv/\n"})
+        (w.main / ".venv").mkdir()
+        want, name = (_git(w.main, "rev-parse", *a, "HEAD").strip() for a in ((), ("--abbrev-ref",)))
+        seen: list[str] = []
+        wt = w.agent()
+        self._run(w, wt, base=name, repin_fn=lambda c, e, b: seen.append(b) or [])
+        self.assertEqual(seen, [want])
+        res, _ = self._run(w, wt, base="no-such-ref")
+        self.assertTrue(res.red_names())
+        self.assertIn("--base", "".join(res.detail()))
+
     def test_repin_refusal_is_red_like_merge(self) -> None:
         w = _precheck_world(self, {".gitignore": ".env\n.venv/\n"})
         (w.main / ".venv").mkdir()

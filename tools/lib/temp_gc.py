@@ -40,6 +40,7 @@ PREFIXES = (
     "autopilot_ci_failures_", "ap_ci_preflight_", "autosdd_git_template_", "autosdd_probe_",
     "autosdd_realverify_probe_", "autosdd_schtasks_", "autosdd_spawnwatch_",
     "engine_resume_job_sim_", "openitems_drive_e2e_", "realverify_leases_e2e_", "rv_wp73_sync_",
+    "rv_ap_mg01_",
     "two_project_fanout_", "wakechain_e2e_",
     "ap_ci_failures_", "autosdd_rvprobe_",  # 2026-12-26 改名前的舊前綴：只認殘留
 )

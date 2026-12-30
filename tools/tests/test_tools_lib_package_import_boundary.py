@@ -29,7 +29,8 @@ _BASELINE: frozenset[tuple[str, str]] = frozenset()
 #: 具名單向例外的方向（來源路徑前綴 → 套件）；SSOT §2 函式庫列同文。
 #: ① wastecensus → sessionctl（OI-20261208-025 主控代決）：wastecensus 是量測工具，天生要重放
 #:    sessionctl 的判準（REQ-CTL-42：量測必須與實況同一份判準），複製判準會讓量測與實況漂移。
-#: ② realverify/cases → sessionctl／wastecensus／openitems（OI-20261208-018 主控裁決）：真機驗證
+#: ② realverify/cases → sessionctl／wastecensus／openitems（OI-20261208-018 主控裁決）、
+#:    autopilot／ciwait（OI-20261207-005、OI-20261210-023，2026-12-30 主控裁決，同一理由）：真機驗證
 #:    案例是被驗套件的載具，依賴被驗對象是本質；改走複本會讓「驗的不是產品那一份」。
 #:    只准 cases/ 這一層，realverify 載具本體（runner、sandbox、coverage…）不在例外內；
 #:    反向（被驗套件 → realverify）一律不准，否則成環（見 test_package_graph_has_no_cycle）。
@@ -38,6 +39,8 @@ _EXCEPTION_DIRECTIONS: frozenset[tuple[str, str]] = frozenset({
     ("realverify/cases/", "sessionctl"),
     ("realverify/cases/", "wastecensus"),
     ("realverify/cases/", "openitems"),
+    ("realverify/cases/", "autopilot"),
+    ("realverify/cases/", "ciwait"),
 })
 #: 例外表不是存量債：不隨棘輪消失，但每一列都必須真的存在（過期即紅）。
 _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset({
@@ -46,6 +49,10 @@ _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset({
     ("wastecensus/sections_ctl.py", "sessionctl"),
     ("wastecensus/sections_keep.py", "sessionctl"),
     ("wastecensus/sections_wall.py", "sessionctl"),
+    ("realverify/cases/autopilot_merge.py", "autopilot"),
+    ("realverify/cases/autopilot_pd.py", "ciwait"),
+    ("realverify/cases/autopilot_pd_legs.py", "autopilot"),
+    ("realverify/cases/autopilot_pd_lib.py", "autopilot"),
     ("realverify/cases/autoswitch_hand.py", "sessionctl"),
     ("realverify/cases/autoswitch_seal.py", "sessionctl"),
     ("realverify/cases/control.py", "sessionctl"),

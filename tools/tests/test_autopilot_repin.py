@@ -374,6 +374,7 @@ class RealCloneE2ETest(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, r.stderr[-300:])
         base = _git(clone, "rev-parse", "HEAD")
+        start = int(re.search(r"^MIN_TESTS = (\d+)", (clone / rp.RUNNER).read_text("utf-8"), re.M)[1])
         # 若本 worktree 還有未提交修改，clone 看不到——測試只依賴 HEAD 內容，自洽即可
         before = rp.measure(clone, env)
         self.assertTrue(before and "tools/tests" in before["files"], before)
@@ -384,7 +385,7 @@ class RealCloneE2ETest(unittest.TestCase):
         for key in before["census"][latest]:
             self.assertIsNotNone(rp._read_dict_value(src, latest, key, latest), key)
         self.assertIsNotNone(re.search(rf"^    {rp._key_pat(latest, latest)}: \d+,", src, re.M))
-        _write(clone, "tools/tests/test_zz_repin_sample.py",
+        _write(clone, "tools/tests/test_zz_" "repin_sample.py",  # 拆開寫：樹裡沒有這支檔
                "import unittest\n\n\nclass T(unittest.TestCase):\n"
                "    def test_x(self) -> None:\n        self.skipTest('sample')\n")
         _git(clone, "add", "-A")
@@ -401,7 +402,9 @@ class RealCloneE2ETest(unittest.TestCase):
         self.assertTrue(any("高於上限" in p for p in problems), problems)
         count = td.probe(clone, env, sys.executable)["count"]
         runner = clone / "tools" / "run_root_unittests.py"
-        self.assertEqual(1, len(_lines_with(runner, f"MIN_TESTS = {count}  ")), count)
+        # 本分支刪過測試、還沒合入時起點就高於實收：沒有類別變少便不得自動下修，維持原值
+        floor = max(count, start)
+        self.assertEqual(1, len(_lines_with(runner, f"MIN_TESTS = {floor}  ")), (count, start))
 
 
 if __name__ == "__main__":

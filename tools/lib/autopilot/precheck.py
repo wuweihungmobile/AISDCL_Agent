@@ -432,6 +432,10 @@ def check_worktree(tree: Path, *, base: str | None = None, home: Path | None = N
     main = cr.main_root(tree)
     head = cr.Git(tree).out("rev-parse", "HEAD")
     base = base or cr.Git(tree).out("merge-base", cr.Git(main).out("rev-parse", "HEAD"), head)
+    # 分支名只在來源樹有意義，clone 裡沒有同名分支：先解成提交再帶進去
+    base = cr.Git(tree).out("rev-parse", "--verify", "-q", f"{base}^{{commit}}")
+    if not base:
+        return CheckResult({}, time.monotonic() - start, ["比較基準解不成提交（--base）"])
     tmp = Path(temp_roots.configured_tmp_root())
     clone = tmp / cr.clone_dirname(uuid.uuid4().hex[:8])
     scratch = cr.scratch_dir(clone)
