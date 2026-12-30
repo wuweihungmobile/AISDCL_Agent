@@ -1,7 +1,12 @@
-"""真 schtasks 載具（Windows）：`AutoSDD_RealVerify_` 前綴、全域檔案鎖串行、必清、回讀
+"""真 schtasks 載具（Windows）：`AutoSDD_RealVerify_` 前綴、**多名額**全域檔案鎖、必清、回讀
 NextRunTime／Principal。
 
 非 Windows 呼叫一律 `EnvMissing`（結構上走不到＝rc 2，不 skip 成綠）。
+
+🔴 鎖是多名額的（真機案例要能同時跑）：名額數＝`REALVERIFY_SCHED_SLOTS`（預設 1）。第 1 個名額就是
+舊的 `LOCK_PATH`（舊版程式仍認得它），第 k 個是同目錄的 `<stem>.<k><suffix>`。鎖檔內容記
+`<pid> <建立時間>`：主人死了（pid 不存在）或 pid 被別人用了（建立時間對不上）才算棄鎖可回收；
+**放多久都不算棄鎖**（四個案例本來就跑超過 900 秒，舊的「過期就刪」會搶走別人的鎖）。
 """
 
 from __future__ import annotations
@@ -23,7 +28,13 @@ from lib.win_spawn import quiet_python
 PREFIX = sandbox_scope.NAME_PREFIX
 # 鎖檔沿用舊名：改名前後的版本並存時仍要互斥（磁碟上的狀態檔名不改）。
 LOCK_PATH = Path(tempfile.gettempdir()) / "AutoSDD_RV_sched.lock"
+#: 鎖檔解不出 pid 時（寫到一半、舊格式壞掉）才用的放置秒數判準。
 _LOCK_STALE_S = 900
+#: 同時可用的排程鎖名額數（環境變數）。
+SLOTS_ENV = "REALVERIFY_SCHED_SLOTS"
+#: 名額數的合法範圍（1～8）。
+SLOTS_MIN = 1
+SLOTS_MAX = 8
 
 
 class ProbeFailed(AssertionError):
@@ -75,31 +86,127 @@ def lock_timeout_s(timeout_s: float | None = None) -> float:
     return val
 
 
+def lock_slots() -> int:
+    """同時可用的排程鎖名額數（`REALVERIFY_SCHED_SLOTS`）：未設或空白＝1；1～8 的整數；
+    其他值 `ValueError`（fail loud——名額數算錯要讓人知道，不准默默退回 1 名額）。"""
+    raw = os.environ.get(SLOTS_ENV)
+    if raw is None or not raw.strip():
+        return 1
+    text = raw.strip()
+    try:
+        val = int(text)
+    except ValueError:
+        val = 0
+    if not SLOTS_MIN <= val <= SLOTS_MAX:
+        raise ValueError(f"{SLOTS_ENV} 必須是 {SLOTS_MIN}～{SLOTS_MAX} 的整數：{raw!r}")
+    return val
+
+
+def _slot_paths() -> list[Path]:
+    """名額清單：第 1 個就是 `LOCK_PATH`（舊版程式仍認得它），第 k 個（k≥2）是同目錄的
+    `<stem>.<k><suffix>`。每次呼叫都從現下的 `LOCK_PATH` 現算（測試會換掉它）。"""
+    paths = [LOCK_PATH]
+    for k in range(2, lock_slots() + 1):
+        paths.append(LOCK_PATH.with_name(f"{LOCK_PATH.stem}.{k}{LOCK_PATH.suffix}"))
+    return paths
+
+
+def _lock_payload() -> str:
+    """鎖檔內容：「<pid> <建立時間>」（建立時間取不到就只寫 pid）。"""
+    _alive, started = sandbox_scope.proc_probe(os.getpid())
+    return f"{os.getpid()} {started}" if started else str(os.getpid())
+
+
+def _abandoned(path: Path) -> bool:
+    """這把鎖的主人還在不在（True＝已死或 pid 被別人用了，可回收）。
+
+    內容解得出 pid ⇒ 以行程身分判活：`proc_probe` 說不在就是棄鎖；說在、但檔內建立時間與
+    那個行程現在的建立時間不同（pid 被回收後被別人用了）也是棄鎖。**其餘一律 False，不管
+    放了多久**——放太久不是死人的證據（四個案例本來就會跑超過 900 秒）。
+    內容解不出 pid（寫到一半、舊格式壞掉）才退回「放置超過 `_LOCK_STALE_S` 秒」；
+    檔案剛好消失 ⇒ False（沒有可搶的東西）。
+    """
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    parts = text.split()
+    pid = None
+    if parts:
+        try:
+            pid = int(parts[0])
+        except ValueError:
+            pid = None
+    if pid is not None and pid > 0:
+        alive, started = sandbox_scope.proc_probe(pid)
+        if not alive:
+            return True
+        recorded = parts[1] if len(parts) > 1 else ""
+        if recorded and started and recorded != started:
+            return True  # pid 被別人用了：這把鎖的主人是別人，不是檔內那個 pid
+        return False
+    try:
+        age = time.time() - path.stat().st_mtime
+    except OSError:
+        return False
+    return age > _LOCK_STALE_S
+
+
+def _release(path: Path, payload: str) -> None:
+    """刪掉自己那把鎖（內容不是自己寫的就不碰）。
+
+    Windows 上別的等待者正在讀鎖檔時，刪除會被拒，所以要重試到刪掉為止：留著不刪，
+    同一個行程接著跑下一案時會等自己等到逾時（主人還活著，誰都不會回收它）。"""
+    for _ in range(250):
+        try:
+            if path.read_text(encoding="utf-8", errors="replace").strip() == payload.strip():
+                path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            time.sleep(0.02)
+
+
 @contextlib.contextmanager
 def sched_lock(timeout_s: float | None = None) -> Iterator[None]:
-    """全域檔案鎖：真 schtasks 案例彼此串行（同一排程器命名空間）。
-    只包「改動排程」的區段（REQ-WP-110），soak 的長等待不得持鎖；`timeout_s=None` 走 `lock_timeout_s()`。"""  # noqa: E501
+    """多名額的全域檔案鎖：真 schtasks 案例彼此串行（同一排程器命名空間）。
+
+    依序試每個名額（`lock_slots()` 個），拿到任何一個就進去；全滿就每秒再試一輪，逾時丟
+    `TimeoutError`。主人已死（`_abandoned`）的名額會被回收後重試。
+    只包「改動排程」的區段（REQ-WP-110），soak 的長等待不得持鎖；`timeout_s=None` 走
+    `lock_timeout_s()`。"""  # noqa: E501
     timeout_s = lock_timeout_s(timeout_s)
     t0 = time.monotonic()
-    while True:
-        try:
-            fd = os.open(str(LOCK_PATH), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, str(os.getpid()).encode())
-            os.close(fd)
-            break
-        except FileExistsError:
-            with contextlib.suppress(OSError):
-                if time.time() - LOCK_PATH.stat().st_mtime > _LOCK_STALE_S:
-                    LOCK_PATH.unlink()
-                    continue
+    payload = _lock_payload()
+    held: Path | None = None
+    while held is None:
+        for path in _slot_paths():
+            for _try in range(3):  # 同一名額最多搶三次：搶不贏就換名額
+                try:
+                    fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                except FileExistsError:
+                    if not _abandoned(path):
+                        break  # 活人占著：換下一個名額
+                    with contextlib.suppress(OSError):
+                        path.unlink()
+                    continue  # 棄鎖：搶回來立刻再試同一個名額
+                try:
+                    os.write(fd, payload.encode("utf-8"))
+                finally:
+                    os.close(fd)
+                held = path
+                break
+            if held is not None:
+                break
+        if held is None:
             if time.monotonic() - t0 > timeout_s:
                 raise TimeoutError("等不到 schtasks 全域鎖") from None
             time.sleep(1.0)
     try:
         yield
     finally:
-        with contextlib.suppress(OSError):
-            LOCK_PATH.unlink()
+        _release(held, payload)
 
 
 _TASK_NAME_RE = re.compile(r"^AutoSDD_[A-Za-z0-9_.\-]+$")

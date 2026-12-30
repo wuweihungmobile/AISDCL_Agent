@@ -941,6 +941,196 @@ class SchedLockScopeTest(unittest.TestCase):
                     sched.lock_timeout_s()
 
 
+_LEDGER_WRITER_SRC = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, str(Path(sys.argv[1]) / "lib"))
+from lib.realverify import ledger
+led = Path(sys.argv[2])
+ev = "x" * 20000  # 每列證據 2 萬字元：寫入不是單次原子 append，沒有鎖必互相蓋掉
+for _ in range(10):
+    ledger.append_row("sel", "pass", 1, [], [ev], 1.0, led)
+"""
+
+
+class LedgerAppendLockTest(unittest.TestCase):
+    """tools/lib/realverify/ledger.py：`append_row` 整段必須在鎖內。
+
+    WHY：真機案例要能同時跑；Windows 上兩個行程同時附加會互相蓋掉對方的列（舊版沒有鎖，
+    連「建檔頭」與「重產對照表」都沒有互斥）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.ledger_path = self.root / "L.md"
+        # 鎖檔圍到測試暫存，不碰真家目錄（與 openitems 帳本的測試同做法）
+        env = mock.patch.dict("os.environ", {"AUTOSDD_TRACE_DIR": str(self.root / "_trace")})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def _rows(self) -> list[str]:
+        if not self.ledger_path.is_file():
+            return []
+        return [ln for ln in self.ledger_path.read_text(encoding="utf-8").splitlines()
+                if ln.startswith("| 20")]
+
+    def test_a_held_ledger_lock_holds_the_row_back_until_it_is_released(self):
+        """鎖在別人手上時帳本不得多一列；放開之後那一列才出現（沒有鎖＝兩列互相蓋掉）。"""
+        import threading  # noqa: PLC0415
+
+        from lib import apply_lock  # noqa: PLC0415
+
+        lock = ledger.lock_path_for(self.ledger_path)
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        done = threading.Event()
+        rows: list[str] = []
+
+        def writer():
+            rows.append(ledger.append_row("sel", "pass", 1, [], ["e"], 1.0, self.ledger_path))
+            done.set()
+
+        with apply_lock.acquire(lock, 30.0, 600.0):
+            t = threading.Thread(target=writer, daemon=True)
+            t.start()
+            # 時限即被測行為：等一秒確認「沒有」入帳；機器再慢也只會更沒入帳，不會假紅
+            self.assertFalse(done.wait(1.0), "鎖還在別人手上就入帳")  # 時限即被測行為：同上
+            self.assertEqual(self._rows(), [], "鎖還在別人手上時帳本不得多一列")
+        wait_until(done.is_set, "放開鎖後 append_row 應完成", producer=t)
+        self.assertEqual(len(self._rows()), 1)
+        self.assertEqual(len(rows), 1)
+
+    def test_four_processes_append_forty_rows_and_every_row_stays_trusted(self):
+        """4 個真行程各追加 10 列 ⇒ 剛好 40 列，且每列封印吻合（trusted）。
+
+        WHY：沒有鎖時 Windows 上行程互相蓋掉，列數會少於 40、封印也對不上。"""
+        from lib import rv_coverage_ledger  # noqa: PLC0415
+
+        env = dict(os.environ, AUTOSDD_TRACE_DIR=str(self.root / "_trace"))
+        procs = []
+        for _ in range(4):
+            procs.append(subprocess.Popen(  # noqa: S603
+                [sys.executable, "-c", _LEDGER_WRITER_SRC, str(_TOOLS), str(self.ledger_path)],
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8"))
+        for proc in procs:
+            wait_for_exit(proc)
+            err = proc.stderr.read()
+            proc.stderr.close()
+            self.assertEqual(proc.returncode, 0, err)
+        text = self.ledger_path.read_text(encoding="utf-8")
+        rows = rv_coverage_ledger.parse_ledger(text)
+        self.assertEqual(len(rows), 40, "四個行程各十列，剛好 40 列")
+        self.assertTrue(all(r.trusted for r in rows), "有列的封印不符＝列被蓋掉或撕裂")
+
+
+class SchedLockSlotsTest(unittest.TestCase):
+    """tools/lib/realverify/sched.py：多名額的排程鎖。
+
+    WHY：舊版是全機唯一一把鎖（真排程的案例只能一個一個跑）；而且鎖檔放超過 900 秒就被
+    當成「過期」刪掉——有四個案例本來就跑超過 900 秒，等於鎖被別人搶走。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        p = mock.patch.object(sched, "LOCK_PATH", Path(self._tmp.name) / "rv_sched.lock")
+        p.start()
+        self.addCleanup(p.stop)
+        e = mock.patch.dict("os.environ", {})
+        e.start()
+        self.addCleanup(e.stop)
+        os.environ.pop(sched.SLOTS_ENV, None)  # 名額數不得受外部環境影響
+
+    def test_without_the_env_var_there_is_one_slot_and_the_second_caller_is_refused(self):
+        """行為和以前一樣：沒設變數時第二個拿不到（逾時）。"""
+        self.assertEqual(sched.lock_slots(), 1)
+        with sched.sched_lock(timeout_s=2):
+            with self.assertRaises(TimeoutError):
+                with sched.sched_lock(timeout_s=1):
+                    pass
+
+    def test_two_slots_let_two_callers_in_and_the_third_one_times_out(self):
+        """設 2 ⇒ 兩個同時拿得到（不同名額）；第三個逾時。第 1 個名額仍是舊的 `LOCK_PATH`。"""
+        with mock.patch.dict("os.environ", {sched.SLOTS_ENV: "2"}):
+            self.assertEqual(sched.lock_slots(), 2)
+            paths = sched._slot_paths()  # noqa: SLF001
+            self.assertEqual(paths[0], sched.LOCK_PATH)
+            self.assertEqual(len(paths), 2)
+            self.assertEqual(paths[1].name, f"{sched.LOCK_PATH.stem}.2{sched.LOCK_PATH.suffix}")
+            with sched.sched_lock(timeout_s=2):
+                with sched.sched_lock(timeout_s=2):
+                    with self.assertRaises(TimeoutError):
+                        with sched.sched_lock(timeout_s=1):
+                            pass
+
+    def test_bad_slot_counts_are_refused_loudly(self):
+        """0／9／abc 一律 ValueError（訊息要點名變數與原值），不默默退回 1 名額。"""
+        for bad in ("0", "9", "abc"):
+            with self.subTest(bad=bad):
+                with mock.patch.dict("os.environ", {sched.SLOTS_ENV: bad}):
+                    with self.assertRaises(ValueError) as cm:
+                        sched.lock_slots()
+                    self.assertIn(sched.SLOTS_ENV, str(cm.exception))
+                    self.assertIn(bad, str(cm.exception))
+
+    def test_a_live_holder_is_never_stolen_no_matter_how_long_it_has_been(self):
+        """活人的鎖放兩小時也不搶：舊的「過期就刪」會把跑 900 秒以上的案例的鎖搶走。"""
+        lock = sched.LOCK_PATH
+        lock.write_text(str(os.getpid()), encoding="utf-8")
+        old = time.time() - 7200
+        os.utime(lock, (old, old))
+        with self.assertRaises(TimeoutError):
+            with sched.sched_lock(timeout_s=2):
+                pass
+        self.assertTrue(lock.is_file(), "活人的鎖被搶走了")
+        lock.unlink()
+
+    def test_a_dead_holder_is_reclaimed_at_once(self):
+        """主人已死 ⇒ 立刻回收（不必等 900 秒）；離開時要刪掉自己那把鎖。"""
+        from _platform_helpers import spawn_stdlib_sleeper  # noqa: PLC0415
+
+        proc = spawn_stdlib_sleeper(0.1)
+        wait_for_exit(proc)
+        proc.stdout.close()
+        sched.LOCK_PATH.write_text(str(proc.pid), encoding="utf-8")
+        with sched.sched_lock(timeout_s=5):
+            self.assertTrue(sched.LOCK_PATH.is_file(), "死人的鎖要能立刻搶到")
+        self.assertFalse(sched.LOCK_PATH.exists(), "離開時要刪掉自己那把鎖")
+
+    def test_release_retries_while_a_waiter_has_the_file_open(self):
+        """Windows 上等待者正在讀鎖檔時刪除會被拒；沒重試就會留下自己的鎖，同一個行程的
+        下一案會等自己等到逾時。"""
+        real, refused = Path.unlink, []
+
+        def unlink(path, *args, **kw):
+            if len(refused) < 2:
+                refused.append(path)
+                raise PermissionError(13, "別的行程正在讀")
+            return real(path, *args, **kw)
+
+        with mock.patch.object(Path, "unlink", unlink):
+            with sched.sched_lock(timeout_s=2):
+                pass
+        self.assertEqual(refused, [sched.LOCK_PATH] * 2)
+        self.assertFalse(sched.LOCK_PATH.exists(), "刪除被拒就放棄＝留下自己的鎖")
+
+    def test_a_reused_pid_is_treated_as_abandoned(self):
+        """pid 被別人用了（建立時間對不上）⇒ 視為棄鎖可搶。
+
+        WHY：pid 會被回收再利用；只看「pid 還活著」會把別人的鎖當成自己的。
+        `proc_probe` 用 mock 固定回傳值，各平台都跑得到這一支。"""
+        from lib import sandbox_scope  # noqa: PLC0415
+
+        started = "2026-12-30T00:00:00+00:00"
+        reused = "2020-01-01T00:00:00+00:00"
+        with mock.patch.object(sandbox_scope, "proc_probe", return_value=(True, started)):
+            sched.LOCK_PATH.write_text(f"{os.getpid()} {reused}", encoding="utf-8")
+            with sched.sched_lock(timeout_s=5):
+                self.assertTrue(sched.LOCK_PATH.is_file(), "pid 被重用的鎖要能搶到")
+        self.assertFalse(sched.LOCK_PATH.exists())
+
+
 _SOAK_SRC = """
 import os, sys, time
 sys.path.insert(0, sys.argv[1])
