@@ -226,6 +226,7 @@ class Base(unittest.TestCase):
             "platform_name": "win32",
             "created_of": lambda pid: FT,
             "roster_running": lambda *a, **k: [],
+            "children_of": lambda pid: [],  # 不給就會去查本機真行程表：PID 撞號或查詢逾時即紅
         }
         base.update(over)
         return base
