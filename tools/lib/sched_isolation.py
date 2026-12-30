@@ -27,6 +27,7 @@ from typing import NamedTuple
 
 import endurance_env
 import sandbox_scope
+import unattended_authz
 
 #: `jsonl_trace` 缺省落的痕跡檔名（站點自帶痕跡者不用它）。
 TRACE_NAME = "autosdd_sideeffect_refused.jsonl"
@@ -134,7 +135,11 @@ def jsonl_trace(path=None) -> Callable:
 def headless_refusal(repo_root, site: str, run: str, exe: str) -> str | None:
     """headless 站點（起 `claude -p` 前）首判：None＝放行；否則回說明字串。
 
-    說明＝`sideeffect-refused: rc=<n>`；執行檔一併判（`sandbox_real_exe`：沙盒不得用真 claude）。"""
+    說明＝`sideeffect-refused: rc=<n>`；執行檔一併判（`sandbox_real_exe`：沙盒不得用真 claude）。
+    先過「沒有主 Agent 就不起無人視窗」這道門（`unattended_authz.headless_autostart_refusal`）。"""
+    if (why := unattended_authz.headless_autostart_refusal()) is not None:
+        jsonl_trace()("headless_autostart_refused", site=site, run=run, reason=why)
+        return why
     rc = tick_gate(repo_root, site, run, jsonl_trace(), exe=exe)
     return None if rc is None else f"sideeffect-refused: rc={rc}"
 

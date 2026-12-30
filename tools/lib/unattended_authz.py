@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 #: 訊號本身。由 `tools/session_resume_planner.py` 的 `_run_resume()` 在 spawn 那一刻注入
 #: 子行程環境（hook 是那個 `claude` 行程的子行程 ⇒ 一路繼承得到，含子代理派工）。
@@ -60,6 +60,20 @@ RESUME_HARD_WALL_SECONDS = RESUME_BG_WAIT_CEILING_SECONDS + 30 * 60
 #: 改名的失效方向＝退回修前行為：上限不生效、標記認不出——fail-safe 是「多等」不是「誤殺」）。
 HARNESS_BG_WAIT_ENV = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
 HARNESS_BG_KILL_MARK = "Background tasks still running"
+
+#: 沒有主 Agent 在，任何自動路徑都不得自己起無人的 `claude`（掌舵者 2026-12-29 裁決，原文「沒有主
+#: Agent在, 請不要讓Subagent續跑, 這是嚴重的BUG」）。立案：12-27 00:29 人親手關掉視窗，12-29 21:53
+#: 額度哨兵仍以 `claude -p -r` 把 41 萬 token 的舊 session 叫醒，11 分鐘燒掉五小時窗 21%。
+#: 哨兵續跑、CI 自動修復、自我精進巡邏三處共用這一道門；預設拒絕，只有值為 `1` 才放行。
+HEADLESS_AUTOSTART_ENV = "AUTOSDD_HEADLESS_AUTOSTART"
+
+
+def headless_autostart_refusal(env: Mapping[str, str] | None = None) -> str | None:
+    """自動路徑起 `claude -p` 前必問：None＝放行，否則回拒絕原因（呼叫端留痕，不得 spawn）。"""
+    if str((os.environ if env is None else env).get(HEADLESS_AUTOSTART_ENV) or "").strip() == "1":
+        return None
+    return f"no_main_agent：沒有主 Agent 在，不自動起無人視窗（{HEADLESS_AUTOSTART_ENV} 未設為 1）"
+
 
 #: 會動到 git 歷史／把改動送出去的子指令。刻意**只有這兩個**：那一跑要做的事正是
 #: 「把狀態寫下來然後停」，擋到它讀 git、寫任務書、留稽核痕跡等於逼它什麼都不留就死掉。
