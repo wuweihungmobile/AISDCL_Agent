@@ -52,6 +52,7 @@ def t_b(ctx):
 
 t_b.KIND, t_b.MIN_WALL_SECONDS, t_b.DESIGNED_WAIT_SECONDS = "long", 54, 60
 t_b.ASSERTS, t_b.CARRIER = ("waits_seconds",), "R"
+t_b.SPENDS_CLAUDE_TOKENS = t_b.NEEDS_QUIET_WINDOW = False  # 零 token、只碰沙盒：驅動器照跑不交回主控（R-4.5.17-7）
 
 
 @case("RV-T-shell", "rvt_shell")
@@ -238,11 +239,15 @@ def rv_wp68(ctx: CaseContext) -> None:
     cfg = json.loads(pp.read_text(encoding="utf-8"))
     cfg.update(task_prefix=prefix, stagger_minutes=0, retry_backoff_minutes=3, busy_backoff_minutes=3)
     pp.write_text(json.dumps(cfg), encoding="utf-8", newline="\n")
+    # 完整重產（證據時效）要讀 git 歷史：沒有任何 commit 的沙盒 `git log` rc 128，③ 的驅動器重產會拋錯
+    for args in (["add", "-A"], ["commit", "-q", "-m", "rv baseline"]):
+        g = run(["git", "-c", "user.name=rv", "-c", "user.email=rv@example.invalid", *args], cwd=sb.root, env=sb.env(), timeout=120)
+        ctx.check(g.returncode == 0, f"沙盒基線 commit 失敗：{_tail(g)}")
 
     def check_ok(step: str, *, quick: bool = True) -> None:
         c = _rv(sb, "coverage", "--check")  # 快速版只准差在「未套用」（OI-20261224-005）
         ok = (c.returncode == 1 and "problems=1" in c.stdout and "未套用" in c.stdout) if quick else c.returncode == 0
-        ctx.check(ok, f"{step} coverage --check（quick={quick}）不符：rc={c.returncode} {_tail(c)}")
+        ctx.check(ok, f"{step} coverage --check（quick={quick}）不符：rc={c.returncode} {c.stdout[-600:]}")
 
     try:
         r1 = _rv(sb, "run", "--family", "rvt")
@@ -281,6 +286,7 @@ def rv_wp68(ctx: CaseContext) -> None:
         if "OPENITEMS_DRIVER=deferred" in last:
             raise EnvMissing(f"③驅動器讓路（額度或視窗忙）：{last}")
         ctx.check(rd.returncode == 0 and "OPENITEMS_DRIVER=pass" in last, f"③run-driver 應 pass：rc={rd.returncode} {last}")
+        ctx.check("coverage=failed" not in rd.stdout + rd.stderr, f"③驅動器重產對照表失敗：{last} {rd.stdout[-600:]} {rd.stderr[-600:]}")
         check_ok("③", quick=False)
         line = next(ln for ln in _table(sb).splitlines() if "RV-T-b" in ln)
         ctx.check("| PASS |" in _table(sb) and "pass" in line, f"③對照表應 PASS：{line}")
