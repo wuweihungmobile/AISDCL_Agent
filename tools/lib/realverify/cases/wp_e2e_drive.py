@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 from datetime import datetime, timedelta
@@ -20,7 +21,7 @@ from ..driver import EnvMissing
 from ..sandbox import REPO, projects_dir
 from . import CaseContext, case
 from .prd_px_lib import ev
-from .sessionctl_park import PY, run
+from .sessionctl_park import PY, axis, get_task, run, write_quota
 from .wp_e2e_batch import _last
 from .wp_oir import CLI, LEDGER_REL, oi, seed_docs
 
@@ -174,16 +175,27 @@ def rv_wp24(ctx: CaseContext) -> None:
     ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
 
 
-@case("RV-WP25", "workprogress", refs=("E2E-WP-25", "REQ-WP-13"), sched=True)
+@case("RV-WP25", "workprogress", refs=("E2E-WP-25", "REQ-WP-13"), sched=True, lease_minutes=300)
 def rv_wp25(ctx: CaseContext) -> None:
     """沙盒：真 `run-driver` 行程環境把額度收斂門檻設為 1（`AUTOSDD_QUOTA_CONVERGE_PCT=1`、NOTICE=0；`quota_policy` 既有鍵）⇒
-    `deferred(quota)`；重排時刻 ≥ 該行程觀測到的 reset（以同環境另跑 `--pace` 取短窗剩餘分鐘）。前綴排程 finally 全撤。"""
+    `deferred(quota)`；重排時刻 ≥ 該行程觀測到的 reset（以同環境另跑 `--pace` 取短窗剩餘分鐘）。前綴排程 finally 全撤。
+    OI-20261229-003：預設（不帶放行開關）花 token 的項目先交主控、不看額度；額度延後在開關打開的對照組驗。"""
     if os.name != "nt":
         raise EnvMissing("真 schtasks 載具只在 Windows")
     sb = ctx.sandbox(probe_hooks=False)
     prefix = _drive_setup(ctx, sb)
+    ctx.grant_side_effects(sb, window=False)  # drive 需沙盒租約；重排到 reset 後，租約要蓋得到五小時窗
     envx = {"AUTOSDD_QUOTA_CONVERGE_PCT": "1", "AUTOSDD_QUOTA_NOTICE_PCT": "0"}
     try:
+        held, held_drv = _open_and_drive(sb)
+        out0 = _run_driver(sb, held, held_drv["task"], envx)  # 預設：不帶開關
+        conv = [e for e in _events_of(sb, held) if e["ev"] == "convert"]
+        ctx.check("OPENITEMS_DRIVER=handed_to_main" in _last(out0.stdout) and bool(conv) and "no_main_agent" in str(conv[-1].get("why")), f"預設應交主控：{_last(out0.stdout)!r} {conv} {out0.stderr[-200:]}")  # noqa: E501
+        ctx.check(not [e for e in _events_of(sb, held) if e["ev"] in ("start", "attempt")], f"被拒的項目不得起跑或記次：{_events_of(sb, held)}")  # noqa: E501
+        ctx.evidence(f"RV-WP25 預設（不帶開關）：{_last(out0.stdout)}；convert no_main_agent、無 start／attempt")
+        envx["AUTOSDD_HEADLESS_AUTOSTART"] = "1"  # 對照組：原斷言
+        # 沙盒額度快取放一筆可重現的讀數（短窗剩 240 分）：沙盒冷快取會去問真端點，429 時量不到、本案就無從判
+        write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
         item, drv = _open_and_drive(sb)
         pace = run([PY, str(REPO / "tools" / "session_resume_planner.py"), "--pace"], cwd=REPO, env=sb.env(envx), timeout=120)
         mins = [float(x) for x in re.findall(r"kind=(?:session|five_hour) \d+% 剩 (\d+) 分鐘", pace.stdout)]
@@ -375,10 +387,29 @@ def rv_wp46(ctx: CaseContext) -> None:
     prefix = _drive_setup(ctx, sb)
     ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
     try:
+        # 預設（OI-20261229-003）：排程器起的 run-driver 不帶放行開關 ⇒ 花 token 的項目交主控、不起跑
+        held = _open_item(sb, "auto", {"realverify": "RV-OI1"})
+        hev = _wait_events(sb, held, lambda e: any(x["ev"] in ("convert", "start") for x in e))
+        conv = [e for e in hev if e["ev"] == "convert"]
+        ctx.check(bool(conv) and "no_main_agent" in str(conv[-1].get("why")) and not [e for e in hev if e["ev"] == "start"], f"真排程到點應被拒交主控：{hev}")
+        ev(ctx, "default_handed_to_main", "真排程觸發 run-driver：convert no_main_agent、無 start")
+        # 對照組：取排程器登記的 Action 引數、撤掉排程，子行程帶開關直接跑，再連樹砍
         item = _open_item(sb, "auto", {"realverify": "RV-OI1"})
-        evs = _wait_events(sb, item, lambda e: any(x["ev"] == "start" for x in e), poll_s=0.3)
+        task = [e for e in _events_of(sb, item) if e["ev"] == "drive"][-1]["task"]
+        registered = get_task(task)
+        ctx.check(registered is not None, f"排程器查不到待跑工作 {task}：{_events_of(sb, item)}")
+        args = [p.strip('"') for p in shlex.split(registered["arguments"], posix=False)]
+        ctx.check("run-driver" in args and task in args, f"Action 引數不是本項的 run-driver：{args}")
+        ctx.check(not _disarm_prefix(prefix), "撤不掉排程（到點的第二個行程會混進事件序）")
+        with (sb.root / "driver_switch.log").open("w", encoding="utf-8") as log:
+            proc = subprocess.Popen([PY, *args], cwd=str(sb.root), env=sb.env({"AUTOSDD_HEADLESS_AUTOSTART": "1"}), stdout=log, stderr=subprocess.STDOUT, creationflags=_NOWIN)
+            try:
+                evs = _wait_events(sb, item, lambda e: any(x["ev"] == "start" for x in e), poll_s=0.3)
+            finally:
+                if not any(x["ev"] == "start" for x in _events_of(sb, item)):
+                    proc.kill()
         starts = [e for e in evs if e["ev"] == "start"]
-        ctx.check(bool(starts), "排程器應已真觸發 run-driver（帳本有 start）")
+        ctx.check(bool(starts), "帶開關的 run-driver 應已起跑（帳本有 start）")
         pid = starts[-1].get("pid")
         ctx.check(isinstance(pid, int) and pid > 0, f"start 應帶 pid：{starts[-1]}")
         kill_pid_tree(pid, proc_identity.created_filetime(pid))
@@ -449,6 +480,7 @@ def rv_wp13(ctx: CaseContext) -> None:
     from .wp_lib import reads_of, wait_until  # noqa: PLC0415
 
     sb = interactive.trusted_sandbox(ctx, probe_hooks=False)
+    ctx.grant_side_effects(sb, window=True)  # 開真互動窗需沙盒租約（sandbox_no_lease，REQ-SE-03／50）
     pkg = seal_session(ctx, sb, announce=True)
     pids: list[int] = []
     try:
@@ -490,6 +522,7 @@ def rv_wp62(ctx: CaseContext) -> None:
     from .wp_lib import reads_of, wait_until  # noqa: PLC0415
 
     sb = interactive.trusted_sandbox(ctx, probe_hooks=False)
+    ctx.grant_side_effects(sb, window=True)  # 轉送開真互動窗需沙盒租約（sandbox_no_lease）
     pkg = seal_session(ctx, sb)
     pids: list[int] = []
     try:
