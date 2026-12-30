@@ -551,6 +551,37 @@ CENSUS_EXEMPT = {
 }
 
 
+#: 只找 `claude` 在不在、自己不執行它的函式（`(模組, 函式)` → WHY）。不屬 `SITES`。
+CLAUDE_PRESENCE_ONLY = {
+    ("lib.selfimproving.sched", "spawn_problem"): "SI 巡邏預檢：只回 claude-not-found，不起行程",
+    ("lib.ciwait.repair", "default_deps"): "deps 工廠只交出路徑；起行程在 _attempt（已是 SITE）",
+}
+
+
+def presence_lookups(files: list[tuple[str, Path]]) -> set[tuple[str, str]]:
+    """以 which 形查 `claude` 路徑的函式（`shutil.which("claude")`、`(which or _which)("claude")`）。"""
+    return {
+        (mod, fn.name)
+        for mod, p in files
+        for fn in ast.walk(_tree(p))
+        if isinstance(fn, ast.FunctionDef)
+        and any(
+            isinstance(n, ast.Call) and "which" in ast.unparse(n.func) and n.args
+            and interactive.yields_claude(n.args[0])
+            for n in ast.walk(fn)
+        )
+    }
+
+
+def presence_problems(found: set, registered: set, listed: dict) -> list[str]:
+    bad = [f"{k} 查 claude 路徑但不在 SITES 也不在 CLAUDE_PRESENCE_ONLY"
+           for k in sorted(found - registered - set(listed))]
+    bad += [f"{k} 沒有 WHY" for k, why in sorted(listed.items()) if not why.strip()]
+    bad += [f"{k} 過時（樹上已無此查找）" for k in sorted(set(listed) - found)]
+    bad += [f"{k} 同時列在 SITES" for k in sorted(set(listed) & registered)]
+    return bad
+
+
 class SitesCensusTest(unittest.TestCase):
     """REQ-SE-07／AT-SE-17：開窗／排程登記／claude 執行形態的產品函式都在 `SITES`；偵測器與
     `interactive.yields_claude` 同一物件。
@@ -580,6 +611,15 @@ class SitesCensusTest(unittest.TestCase):
             {"spawn", "spawn_resume"} <= {k[1] for k in found},
             "偵測器對已知開窗站點失明",
         )
+
+    def test_claude_presence_checks_are_listed_with_a_why(self):
+        found = presence_lookups(census_files(_REPO))
+        self.assertIn(("lib.selfimproving.sched", "spawn_problem"), found)
+        self.assertEqual(
+            presence_problems(found, self.registered(), CLAUDE_PRESENCE_ONLY), [])
+        key = ("m", "f")
+        self.assertEqual(len(presence_problems({key}, set(), {key: " "})), 1, "無 WHY 列要紅")
+        self.assertEqual(len(presence_problems({key}, set(), {})), 1, "未列的查找要紅")
 
     def test_every_registered_site_exists_in_source(self):
         for s in sandbox_scope.SITES:
