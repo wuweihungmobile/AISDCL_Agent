@@ -2043,6 +2043,11 @@ class TestNightlyOnlyCommands(unittest.TestCase):
         self.assertEqual(exits.merge_targets([f"{file}@dispatch:nightly"] * 2),
                          [f"{file}@dispatch:nightly"])
 
+    def test_the_nightly_anchor_advice_is_nightly_only(self):
+        import refresh_nightly_anchor  # noqa: PLC0415 — 只有這支測試要它
+
+        self.assertIn("macos-compat-ci.yml -f only=nightly", refresh_nightly_anchor.ADVICE_WRITE)
+
     def test_hand_runs_for_autoclaude_names_are_nightly_only(self):
         self.assertIn("only=nightly", exits.by_hand({"darwin"}, ("tests/test_a.py::test_a",)))
         self.assertNotIn("only=", exits.by_hand({"win32"}, ("tests/test_a.py::test_a",)))

@@ -69,7 +69,8 @@ ADVICE_COMMIT = (
 ADVICE_WRITE = (
     "處置：先跑 `python tools/refresh_nightly_anchor.py --write`（需 gh 已登入）；"
     f"若它回報無 completed run 或取樣 run 已逾 {NIGHTLY_MAX_AGE_DAYS} 天＝排程通道停擺，"
-    "先 `gh workflow run windows-compat-ci.yml`／`gh workflow run macos-compat-ci.yml` "
+    "先 `gh workflow run windows-compat-ci.yml`／"
+    "`gh workflow run macos-compat-ci.yml -f only=nightly` "
     "補跑、等 completed 後再 `--write`；寫好後把 ONBOARDING.md 納入下一個 commit"
     "（`--check-head` 驗的是 HEAD，只改工作樹不夠）")
 
