@@ -33,7 +33,8 @@ _MIN = 60.0
 _PROBE = _REPO / "tools" / "probe" / "waste_census.py"
 HARD = switch.threshold(switch.HARD_CTX_KEY, {})[0]
 R2 = switch.threshold(switch.R2_KEY, {})[0]
-BIG = int(costmodel.fresh_ctx_threshold() * 1.5)
+# F 列是主控在線的路（followup=0，ADR-XPLAT-004 §2.27）⇒ BIG 要跨過那一個臨界
+BIG = int(costmodel.fresh_ctx_threshold(followup=0) * 1.5)
 SMALL = int(costmodel.fresh_ctx_threshold() * 0.5)
 
 
@@ -343,6 +344,11 @@ class MC2to6Test(unittest.TestCase):
         packs = [{"sid": "aaaa", "sealed_at": _T0 + 5 * _MIN, "acker": None, "acked_at": None}]
         got = sc.m_c5(_pop([a, b, c, d], packs=packs))
         self.assertEqual(got, {"cold_returns": 3, "f4_fresh": 2, "f_prime": 1})
+        # 只跨過自動路徑臨界（計後續讀取）、沒跨過在線臨界的冷回：重放照正式選路，不判換新
+        mid = int((costmodel.fresh_ctx_threshold()
+                   + costmodel.fresh_ctx_threshold(followup=0)) / 2)
+        e = _main("eeee", [_turn(0, mid), _turn(120, mid)])
+        self.assertEqual(sc.m_c5(_pop([e]))["f4_fresh"], 0)
 
     def test_a_sealed_pack_followed_by_real_work_is_not_a_carrier(self) -> None:
         turns = [_turn(0, BIG), _turn(20, BIG, tools=["Edit"]), _turn(180, BIG)]
