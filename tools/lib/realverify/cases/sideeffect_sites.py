@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -22,7 +23,7 @@ from ..sandbox import REPO, projects_dir, slug_of, write_excludes
 from . import CaseContext, case
 from .sentinel import _env as sentinel_env
 from .sentinel import append_limit_event
-from .sessionctl_park import PY, ctl_env, get_task, ps, run, task_gone
+from .sessionctl_park import PY, axis, ctl_env, get_task, ps, run, task_gone, write_quota
 from .sideeffect_lib import (
     calls,
     control_dir,
@@ -38,6 +39,7 @@ from .sideeffect_lib import (
 )
 
 _AUTO = {"AUTOSDD_SESSION_SWITCH_MODE": "auto"}
+_NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _OI_PROTOCOL = Path("docs") / "06_quality" / "OpenItems_Protocol"
 
 
@@ -108,14 +110,40 @@ _SITE_NAMES = {"park": "park_cli._cmd_park", "oldwin": "oldwin_sched.schedule_re
                "engine": "engine_resume_job.arm", "openitems": "openitems.drive", "si": "selfimproving.sched_arm"}
 
 
+_SI_SEED = ("docs/06_quality/SelfImproving_Protocol", "docs/06_quality/SelfImproving_Observation_Ledger.md",
+            "docs/05_development/SelfImproving_Operations_SOP.md")
+_SI_EVENTS = "docs/06_quality/SelfImproving_Event_Ledger.jsonl"
+
+
+def _seed_si_due_run(root: Path) -> None:
+    """讓沙盒 `patrol` 有一個到期的運轉（才走得到 `patrolrun.launch`）：真 repo 的 SI 參數、任務書範本與事件帳本
+    前綴（到最後一筆啟用排程為止，之後沒有任何運轉）入沙盒並提交；黑窗清空，免得結果隨時刻而變。"""
+    for rel in _SI_SEED:
+        src, dst = REPO / rel, root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.is_dir():
+            shutil.copytree(src, dst, dirs_exist_ok=True)
+        else:
+            shutil.copy2(src, dst)
+    lines = (REPO / _SI_EVENTS).read_bytes().splitlines(keepends=True)
+    last = max(i for i, ln in enumerate(lines) if b'"kind":"sched.set"' in ln and b'"enabled":true' in ln)
+    (root / _SI_EVENTS).write_bytes(b"".join(lines[: last + 1]))
+    params = root / _SI_SEED[0] / "params.json"
+    body = json.loads(params.read_text(encoding="utf-8"))
+    body["sched_blackout_local"] = []
+    params.write_text(json.dumps(body, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    for args in (["add", "-f", *_SI_SEED, _SI_EVENTS], ["commit", "-q", "-m", "rv si seed"]):
+        subprocess.run(["git", *args], cwd=str(root), check=True, capture_output=True, creationflags=_NOWIN)  # noqa: S603,S607
+
+
 @case("RV-SE06", "sideeffect", refs=("E2E-SE-06",), sched=True)
 @ends_with_sweep
 def rv_se06(ctx: CaseContext) -> None:
     """(a) 沙盒無租約：六個登記站點（park／oldwin 重試／哨兵武裝／engine resume／openitems drive／SI sched arm）各被拒（stderr 帶站點與
     `sandbox_no_lease`、痕跡 `sideeffect_refused` 帶站點）、沒有新工作。(b) 有租約：除 SI（Windows 巡邏任務由安裝器註冊，帶不進
     job 環境／自毀 ⇒ 依產品設計 `sandbox_installer_no_job_env` 拒絕）外，五站點都登記成功，工作 XML 帶 `EndBoundary`、引數含 `--job-env`，
-    撤後查無。(c) headless 站點：`session_resume_planner.py --probe-quota` 三組（無租約＋沙盒替身／有租約＋家外替身／有租約＋沙盒替身）、
-    `selfimproving.py patrol` 前兩組。"""
+    撤後查無。(c) headless 站點：`session_resume_planner.py --probe-quota` 與 `selfimproving.py patrol` 各三組
+    （無租約＋沙盒替身／有租約＋家外替身／有租約＋沙盒替身）。patrol 第三組先種一個到期的運轉，放行開關只放在該子行程環境。"""
     sb, exe, pkg, tp = _setup(ctx)
     oid = _open_item(ctx, sb)
     d = control_dir(ctx)
@@ -177,10 +205,22 @@ def rv_se06(ctx: CaseContext) -> None:
     pr = {(str(x.get("site")), str(x.get("reason"))) for x in refused_rows(sb)}
     ctx.check(("selfimproving.patrol", "sandbox_no_lease") in pr and ("selfimproving.patrol", "sandbox_real_exe") in pr, f"(c) patrol 兩組痕跡應含 sandbox_no_lease／sandbox_real_exe：{sorted(pr)}")
     ctx.check(p1.returncode == 0 and p2.returncode == 0 and not fakeclaude.calls(out_home), f"(c) patrol 拒絕時 rc 0（SI 一次性語意）、家外替身 0 行：{p1.returncode} {p2.returncode}")
+    # patrol 組3：有租約＋沙盒替身 ⇒ 判準放行，巡邏走到 patrolrun.launch 並用 --claude 起替身恰 1 次
+    _seed_si_due_run(sb.root)
+    write_quota(sb, [axis("five_hour", 5, 120), axis("seven_day", 5, 5000)])
+    before_calls, before_refused = len(calls(sb)), len(refused_rows(sb))
+    p3 = run([PY, str(sb.root / "tools" / "selfimproving.py"), "patrol", "--claude", str(exe)], cwd=sb.root,
+             env=ctl_env(sb, extra={"AUTOSDD_HEADLESS_AUTOSTART": "1", "HTTPS_PROXY": "http://127.0.0.1:9"}), timeout=240)
+    end = time.monotonic() + 30
+    while time.monotonic() < end and len(calls(sb)) == before_calls:
+        time.sleep(1)
+    ctx.check(p3.returncode == 0 and " pid=" in p3.stdout, f"(c) patrol 組3 應起出運轉：rc={p3.returncode} {p3.stdout[-500:]} {p3.stderr[-300:]}")
+    ctx.check(len(calls(sb)) == before_calls + 1 and not fakeclaude.calls(out_home), f"(c) patrol 組3 沙盒替身應恰多 1 行、家外 0 行：{before_calls}→{len(calls(sb))}")
+    ctx.check(len(refused_rows(sb)) == before_refused, f"(c) patrol 組3 不該有 sideeffect_refused：{refused_rows(sb)[before_refused:]}")
     ctx.check(not window_problems([sb]), f"(c) 不得有真 claude 行程或視窗：{window_problems([sb])}")
     ctx.evidence("六站點：(a) 全拒（5 個 rc 4、SI rc≠0 帶 SCHED-SIDEEFFECT-REFUSED）；(b) 五支登記成功帶 EndBoundary＋--job-env、SI 因安裝器拒絕；"
-                 "(c) probe-quota 三組 rc10／rc10／放行且沙盒替身恰 1 行；patrol 兩組 sandbox_no_lease／sandbox_real_exe。"
-                 "誠實劃界：SI patrol 第三組（有租約＋沙盒替身會走到 patrolrun.launch）需要 SI 帳有已到期運轉，載具未種 SI 帳，未跑")
+                 "(c) probe-quota 三組 rc10／rc10／放行且沙盒替身恰 1 行；patrol 三組 sandbox_no_lease／sandbox_real_exe／"
+                 "走到 patrolrun.launch 起沙盒替身恰 1 行")
 
 
 @case("RV-SE07", "sideeffect", refs=("E2E-SE-07",), sched=True)
