@@ -16,6 +16,7 @@ from pathlib import Path
 from lib import sandbox_scope
 
 from . import CaseContext, case
+from .quotawall_park_window import MainWindows
 from .sessionctl_park import PY, ctl_env, get_task, ps, run, task_gone, tasks_like
 from .sideeffect_lib import (
     arm_park,
@@ -166,7 +167,9 @@ def rv_se05(ctx: CaseContext) -> None:
     spy = control_dir(ctx) / "spy_fire.py"
     fire_args = ["park", "--fire", "--job", armed.label, "--session-id", sb2.sid, "--pkg", str(armed.pkg), "--fire-at", armed.fire_at.isoformat(), "--claude", str(exe2)]
     spy.write_text(_SPY.format(tools=str(sb2.root / "tools"), home=str(sb2.home), args=fire_args), encoding="utf-8", newline="\n")
-    r2 = run([PY, str(spy)], cwd=sb2.root, env=ctl_env(sb2, extra=_AUTO), timeout=240)
+    with MainWindows() as wins:  # 原主視窗要活著，到點才走得到 spawn 站點（R-4.5.17-3）
+        wins.open(sb2)
+        r2 = run([PY, str(spy)], cwd=sb2.root, env=ctl_env(sb2, extra=_AUTO), timeout=240)
     ctx.check(r2.returncode == 0, f"(2) job rc 應為 0（終局拒絕不當失敗）：rc={r2.returncode} {r2.stderr[-400:]}")
     mk = marker_of(sb2)
     ctx.check(mk is not None and mk["status"] == "refused", f"(2) 標記應為 refused：{mk and mk['status']}")
