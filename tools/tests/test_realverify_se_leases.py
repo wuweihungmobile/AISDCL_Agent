@@ -40,10 +40,13 @@ if str(_TOOLS / "lib") not in sys.path:  # bootstrap_lock 以平鋪方式 import
 import bootstrap_lock  # noqa: E402
 
 from lib import proc_identity, proc_tree, sandbox_scope  # noqa: E402
+from lib.realverify import cases as rv_cases  # noqa: E402
 from lib.realverify import (  # noqa: E402  # noqa: E402
+    cli,
     leases,
     leases_discover,
     leases_undo,
+    runner,
     sandbox,
     sched,
 )
@@ -596,6 +599,53 @@ class AllSettledStillClosesTest(_Fake):
         before = len(rows)
         leases.revoke_run("r9")
         self.assertEqual(len(leases.read_rows(leases.LEASE_DIR / "r9.jsonl")), before)
+
+
+class BatchRefusalAndAbandonExitTest(_Fake):
+    """AT-SE-20／41：撤不掉的排程列 ⇒ 整批拒跑（rc 2、reason=orphans）；abandon 之後不再拒跑。"""
+
+    def _run(self) -> tuple[int, str, list]:
+        ran: list = []
+        case = rv_cases.Case("RV-T-orph", "fake", lambda _c: ran.append(1), (), False, False)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"AUTOSDD_HANDBACK_DIR": str(self.tmp / "hb")}), \
+                mock.patch("lib.quota_escalation.notify", return_value=0), \
+                mock.patch("lib.quota_escalation.queue_notify"), \
+                mock.patch.object(runner, "_take", return_value=None), \
+                mock.patch.object(leases_discover, "_scan_dirs", return_value=[]), \
+                contextlib.redirect_stdout(out):
+            rc = runner.run("t", [case], write_ledger=False)
+        return rc, out.getvalue(), ran
+
+    def test_unrevocable_job_refuses_the_batch_until_abandoned(self):
+        self.put("r1", "sched_job", "AutoSDD_RealVerify_stuck")
+        self.sched_tasks["AutoSDD_RealVerify_stuck"] = "a"
+        with mock.patch.object(sched, "remove", return_value=1):  # disarm 回非 0、工作仍在
+            rc, out, ran = self._run()
+            self.assertEqual((rc, ran), (2, []), out)
+            self.assertIn("REALVERIFY_VERDICT=fail reason=orphans", out.splitlines()[-1])
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.sweep(abandon="r1", why="短"), 2)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.sweep(abandon="r1", why="測試人工出口的理由"), 0)
+            rc, out, ran = self._run()
+        self.assertEqual(ran, [1], out)
+        self.assertNotIn("reason=orphans", out)
+
+    def test_abandoned_match_ignores_slash_and_case_form(self):
+        root = self.ours("AutoSDD_RealVerify_sbx_form0008")
+        spelled = str(root).replace(os.sep, "/")
+        if os.path.normcase("A") == os.path.normcase("a"):
+            spelled = spelled.upper()
+        self.put("r1", "sandbox_root", spelled)
+        leases.abandon("r1", "放棄這個沙盒根的帳")
+        with mock.patch.object(
+            leases_discover, "_scan_dirs",
+            return_value=[leases_discover.Finding("dir", str(root), "x")],
+        ):
+            found = leases_discover.scan(NOW, tmp_root=self.tmp, projects=self.tmp / "p",
+                                         sessions=self.tmp / "s")
+        self.assertEqual([f.action for f in found if f.kind == "dir"], ["note"])
 
 
 class DeadRegistryRowsTest(_Fake):

@@ -243,9 +243,10 @@ def scan(now: datetime | None = None, *, tmp_root: Path | None = None, projects:
     tmp = Path(tmp_root) if tmp_root is not None else Path(tempfile.gettempdir())
     found = (_scan_sched(t) + _scan_dirs(t, tmp)
              + _scan_projects(t, Path(projects) if projects is not None else projects_dir(), sessions, tmp))  # noqa: E501
-    abandoned = leases.abandoned_paths()
-    return [f if f.kind == "sched" or not _under_abandoned(f.ident, abandoned)
-            else Finding(f.kind, f.ident, f.why, "note") for f in found]
+    paths, jobs = leases.abandoned_paths(), leases.abandoned_jobs()
+    return [Finding(f.kind, f.ident, f.why, "note")
+            if (f.ident in jobs if f.kind == "sched" else _under_abandoned(f.ident, paths)) else f
+            for f in found]
 
 
 def apply(findings: list[Finding]) -> tuple[list[str], dict[str, str]]:

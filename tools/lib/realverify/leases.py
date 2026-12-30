@@ -427,6 +427,14 @@ def abandon(run_id: str, why: str) -> list[str]:
     return gone
 
 
+def abandoned_jobs() -> set[str]:
+    """全帳 `abandoned` 的排程工作名（發現式掃描見到它只記 note；REQ-SE-33 的「已 abandoned 的 ident」）。"""  # noqa: E501
+    if not LEASE_DIR.is_dir():
+        return set()
+    return {str(r["ident"]) for p in LEASE_DIR.glob("*.jsonl") for r in read_rows(p)
+            if r.get("state") == "abandoned" and r.get("kind") == "sched_job"}
+
+
 def abandoned_paths() -> set[str]:
     """全帳 `abandoned` 的路徑類 ident（正規化後；發現式掃描見到它或其子路徑只記 note）。"""
     out: set[str] = set()
