@@ -69,11 +69,21 @@ def _run_claude(argv: list[str], prompt: str) -> int:
 def refresh_once(*, now: float | None = None, run: Callable[[list[str], str], int] | None = None,
                  which: Callable[[str], str | None] = shutil.which) -> bool:
     """閂鎖放行時跑一次最小 `claude -p`；回「子行程 rc 0」。找不到 claude／逾時／例外＝False。
-    沒有主 Agent 在時不自己起 `claude`（`unattended_authz.headless_autostart_refusal`）。"""
-    if unattended_authz.headless_autostart_refusal() is not None or not claim_latch(now):
-        return False
+    沒有主 Agent 在時不自己起 `claude`（`unattended_authz.headless_autostart_refusal`）；
+    沙盒目標另過 `sched_isolation.headless_refusal`（REQ-SE-07／08）：本 checkout 與 cwd（子行程
+    工作目錄）各判一次。被任一道門擋下都不消耗閂鎖。"""
+    if unattended_authz.headless_autostart_refusal() is not None:
+        return False  # 先靜默擋：出廠狀態不留任何檔案（含痕跡）
     exe = which("claude")
     if not exe:
+        return False
+    import sched_isolation  # noqa: PLC0415 — 函式內匯入：不擴本模組的頂層匯入閉包
+
+    for root in (Path(__file__).resolve().parents[2], Path.cwd()):
+        if sched_isolation.headless_refusal(
+                root, "quota_token_refresh.refresh_once", "", exe) is not None:
+            return False
+    if not claim_latch(now):
         return False
     try:
         return (run or _run_claude)([exe, *ARGV_TAIL], "ok") == 0

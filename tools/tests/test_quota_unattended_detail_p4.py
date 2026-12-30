@@ -256,6 +256,18 @@ class TokenRefreshTest(_Sandbox):
         return QTR.refresh_once(now=now, which=lambda _n: exe,
                                 run=lambda argv, prompt: ran.append((argv, prompt)) or rc)
 
+    def test_leaseless_sandbox_never_starts_claude_nor_takes_the_latch(self) -> None:
+        """REQ-SE-07／08：cwd 是沒有租約的驗證沙盒 ⇒ 不起 `claude`、不消耗閂鎖。"""
+        home = self.cache_dir / "AutoSDD_RealVerify_sbx_token"
+        home.mkdir(parents=True)
+        ran: list = []
+        with mock.patch.object(QTR.Path, "cwd", return_value=home), \
+                mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.cache_dir)}), \
+                mock.patch("sys.stderr"):
+            self.assertFalse(self._refresh(T0, ran))
+        self.assertEqual(ran, [])
+        self.assertFalse((self.cache_dir / QTR.LATCH_NAME).exists())
+
     def test_runs_the_cheapest_haiku_print_call_and_not_with_bare(self) -> None:
         ran: list = []
         self.assertTrue(self._refresh(T0, ran))

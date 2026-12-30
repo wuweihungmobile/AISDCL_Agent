@@ -462,15 +462,22 @@ class PlannerClaudeFlagTest(unittest.TestCase):
 
 
 class SiteRegistryTest(unittest.TestCase):
-    """tools/lib/sandbox_scope.py::SITES 的非 sessionctl 列與原始碼對帳（AT-SE-07）。"""
+    """tools/lib/sandbox_scope.py::SITES 的非 sessionctl 列與原始碼對帳（AT-SE-07）。
+    sessionctl 列由 test_sessionctl_se_isolation 按模組前綴對帳；兩邊之外不得有列。"""
 
     _MINE = {"lib.engine_resume_job", "lib.openitems.drive", "lib.openitems.verbs",
              "lib.selfimproving.schedarm", "lib.selfimproving.patrolrun", "selfimproving",
-             "lib.quota_escalation"}
+             "lib.quota_escalation", "lib.quota_token_refresh", "lib.ciwait.repair",
+             "session_resume_planner"}
+
+    def test_no_registered_site_escapes_every_reconciliation(self) -> None:
+        orphans = [s for s in ss.SITES
+                   if s.module not in self._MINE and not s.module.startswith("lib.sessionctl.")]
+        self.assertEqual(orphans, [], "新站點沒有任何一份對帳：加進 _MINE 或 sessionctl 對帳")
 
     def test_each_registered_site_exists_and_calls_the_matching_gate(self) -> None:
         rows = [s for s in ss.SITES if s.module in self._MINE]
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), 16)
         gate_by_kind = {"register": {"register_gate", "si_arm_problem"},
                         "tick": {"tick_gate"}, "fire": {"tick_gate"},
                         "headless": {"tick_gate", "headless_refusal"},
