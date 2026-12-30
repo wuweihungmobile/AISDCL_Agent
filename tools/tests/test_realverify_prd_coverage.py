@@ -108,13 +108,25 @@ class Locks(unittest.TestCase):
                 [k for k, v in _MIN_WALL_FLOOR.items() if k in head and v < head[k]], []
             )
 
+    def test_known_gaps_only_shrink(self):
+        """補了案例卻沒從清單拿掉，清單就會替之後的缺口打掩護；清單外的空條目則一定要紅。"""
+        pop = [{"id": i, "class": "normal", "prd": "x", "why": "x", "e2e": e}
+               for i, e in (("R-1", []), ("R-2", ["RV-L1"]), ("R-3", []))]
+        with mock.patch.object(coverage_sources, "population", return_value=pop), \
+                mock.patch.object(coverage_sources, "params",
+                                  return_value={"uncovered_debt": ["R-1", "R-2", "R-9"]}):
+            left = [p.split()[0] for p in coverage_lock.gap_problems(ROOT)]
+            empty = [p for p in coverage.check_problems(ROOT) if "e2e 為空" in p]
+        self.assertEqual(left, ["R-2", "R-9"])
+        self.assertEqual([p.split("：")[0] for p in empty], ["R-3"])
+
     def test_pass_debt_ratchet(self):
         self.assertEqual(coverage_lock.pass_debt_problems(ROOT), [])
 
     def test_population_covers_exactly_the_whitelisted_exceptions(self):
         pop = coverage_sources.population(ROOT)
         self.assertEqual(
-            {e["id"] for e in pop if e["class"] != "normal"}, {"C02", "C14", "A53", "A54"}
+            {e["id"] for e in pop if e["class"] != "normal"}, {"C02", "C14", "A53", "A54", "E2E-AS-15", "E2E-AS-17"}
         )
         # 固定來源（SA 矩陣 100 條、三份 TCS 的 REQ、PRD 的 R- 編號）之外的列，
         # 只准是為了要求某個案例而立的（e2e 不得為空）

@@ -196,11 +196,21 @@ def long_decl_problems(root: Path = REPO, meta_of=None) -> list[str]:
     return out
 
 
+def gap_problems(root: Path = REPO) -> list[str]:
+    """已知未覆蓋清單（`uncovered_debt`）只縮不增：補了案例、或條目不在了，就要從清單拿掉，
+    否則它會一直替之後的缺口打掩護。"""
+    empty = {e["id"] for e in src.population(root)
+             if e.get("class") == "normal" and not e.get("e2e")}
+    return [f"{i} 已有案例或不在母體，請自 uncovered_debt 移除（只縮不增）"
+            for i in src.params(root).get("uncovered_debt", []) if i not in empty]
+
+
 def pass_debt_problems(root: Path = REPO) -> list[str]:
     """REQ-WP-84 棘輪：目前沒有 PASS 的 normal 條目 ⊆ `pass_debt`（只縮不增）。"""
     from . import coverage  # noqa: PLC0415
 
-    debt = set(src.params(root).get("pass_debt", []))
+    par = src.params(root)
+    debt = {*par.get("pass_debt", []), *par.get("uncovered_debt", [])}  # 沒有案例的當然沒有 PASS
     # 欠債鎖只看帳本：時效要 git 歷史，改一行產品碼就讓全表過期，不能拿來擋 CI
     now = {x["entry"]["id"] for x in coverage.not_pass(root, freshness=False)}
     return [f"{i} 失去 PASS（或新增條目未 PASS）但不在 pass_debt（債只縮不增，重釘只准收尾單人窗口）"  # noqa: E501

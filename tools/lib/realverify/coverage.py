@@ -145,7 +145,7 @@ def check_problems(root: Path = REPO) -> list[str]:
     """母體 schema、案例登記、TCS 的 E2E-WP 全數有案例、對照表新鮮。空 list＝一致。"""
     out: list[str] = []
     pop, par, known = src.population(root), src.params(root), src.cases_json(root)
-    white = par.get("whitelist", {})
+    white, gaps = par.get("whitelist", {}), par.get("uncovered_debt", [])
     ids = [e.get("id") for e in pop]
     out += [f"母體條目重複：{i}" for i in sorted({i for i in ids if ids.count(i) > 1})]
     for e in pop:
@@ -156,8 +156,8 @@ def check_problems(root: Path = REPO) -> list[str]:
             if not str(e.get(k, "")).strip():
                 out.append(f"{i}：缺 {k}")
         if e.get("class") == "normal":
-            if not e.get("e2e"):
-                out.append(f"{i}：normal 條目的 e2e 為空")
+            if not e.get("e2e") and i not in gaps:
+                out.append(f"{i}：normal 條目的 e2e 為空，也不在已知未覆蓋清單（uncovered_debt）")
             out += [f"{i}：e2e 的 {c} 不在 cases.json" for c in e.get("e2e", []) if c not in known]
         elif i not in white:
             out.append(f"{i}：非 normal（{e.get('class')}）卻不在 coverage_params.json 白名單")
@@ -165,7 +165,7 @@ def check_problems(root: Path = REPO) -> list[str]:
             for i in white if next((e for e in pop if e.get("id") == i), {}).get("class") != white[i].get("class")]  # noqa: E501
     refs = {r for v in known.values() for r in v.get("refs", [])}
     out += [f"{t} 沒有任何案例的 refs 含它（REQ-WP-86）" for t in src.tcs_e2e_rows(root) if t not in refs]  # noqa: E501
-    out += lock.fixture_problems(root) + lock.long_decl_problems(root)
+    out += lock.fixture_problems(root) + lock.long_decl_problems(root) + lock.gap_problems(root)
     out += cl.ledger_problems(root)
     table = Path(root) / src.TABLE_REL
     if not table.is_file():
