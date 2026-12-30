@@ -166,6 +166,13 @@ token：下表**全部 0**（替身 claude；逐字稿用複本或合成），�
 | E2E-NMA-37 停下前訊息 | 33 | 週額度進保留段／用完的讀數替身 | 真 hook／`sessionctl quotawall` 印訊息 | 含「可以放心關掉視窗」「重置時刻」「開新視窗會自動提示」；不含無條件的「重置後自動接續」 | 真行程 | 1 分 |
 | E2E-NMA-38 快速啟動重開機 | 14 | 沙盒 marker 有 `SessionStart` 無 `SessionEnd`；`seen_at`＝本次登入前 10 分；有未收尾 tool_use；時鐘＝登入後 6 分 | `lost_window.on_patrol`，用真的 `boot_time()` | `skipped:rebooted`；零開窗；通知一次 | 真機（RV-NMA5） | 1 分 |
 | E2E-NMA-39 讓路觀察中關窗 | 06 | 替身視窗活著且有主載具記錄；真排程器登記 park | 用排程 Action 原命令列起 `park --fire`，觀察中跑真 `SessionEnd` hook 並殺替身 | 標記 `cancelled`（`closed_by_human`）；替身 claude 零呼叫；park 排程查無 | 真排程＋真行程（RV-NMA6） | 4 分 |
+| E2E-NMA-40 引擎續跑工作到點 | 01,21 | 沙盒有租約；`engine_resume_job.py` 登記一支沙盒工作；假 claude | 登記後 `Start-ScheduledTask` 叫起 | 登記 rc 0 且說明只會通知；到點痕跡 `handed_to_main`、無 `job_done`；`autosdd_unattended_outcome.jsonl` 末列原因含 `-m autoclaude`；工作自拆；假 claude 0 次 | 真排程（RV-NMA-S1） | 3 分 |
+| E2E-NMA-41 未結項驅動器到點、項目要花 token | 01,20 | 沙盒 OIR 一列 auto（check＝`realverify` RV-L1）；有租約 | `drive` 後叫起排程 | 末事件 `convert`（`kind=work`）；無 `start`／`attempt`；排程自拆；假 claude 0 次 | 真排程（RV-NMA-S2） | 3 分 |
+| E2E-NMA-42 CI 派修排程安裝被拒 | 01,22 | 沙盒工具副本；有租約 | `ci_wait.py --board-dispatch-install` | rc≠0 且輸出含 `no_main_agent`；排程器沒有任何沙盒工作；假 claude 0 次；不打 GitHub | 真行程（RV-NMA-S3） | 1 分 |
+| E2E-NMA-43 自我精進巡邏到期 | 01,19 | 本 repo 帳本副本放沙盒；時刻取三天後 | `selfimproving.py patrol --dry-run` | rc 0；輸出含 `no-main-agent`、不含 `run-open`；假 claude 0 次 | 真行程（RV-NMA-S4） | 1 分 |
+| E2E-NMA-44 停工簡報（事故重放） | 25～27,30,31 | 沙盒放事故逐字稿前 1603 行、關窗 marker、舊交接包（本機有才放）、一棵有未合入提交與未提交檔的工作樹 | 真 `SessionStart` hook（時鐘由包裝腳本撥）、`sessionctl last-stop`／`status`／`handoff --ack` | 畫面短版與簡報停工塊含停下時刻、週額度用完、已重置、人關視窗、間隔、未合入工作樹、`handoff --ack`；停工功能自身 ≤2 秒；隔 7 天仍在；`last-stop` 產出的紀錄含第 18、19 欄；`status` 有 `last-stop:` 行；ack 後不再出現。讀不到事故逐字稿 ⇒ ENV | 真 hook＋重放（RV-LASTSTOP1） | 1 分 |
+| E2E-NMA-45 停工簡報：不該顯示、讀不到、重開舊視窗 | 28,29,32 | 同 44 的逐字稿與 marker | hook：(a) 舊視窗活著 (b) 關掉舊視窗後 (c) `source=resume` (d) 逐字稿換成打不開 | (a) 無停工塊；(b) 出現；(c) 提示是重開的舊視窗、建議改開新視窗；(d) 說「讀不到」，hook rc 0 | 真 hook（RV-LASTSTOP2） | 1 分 |
+| E2E-NMA-46 模型看得到停工簡報 | 25 | 沙盒掛真 `SessionStart` hook，種事故逐字稿與 marker | 一次真 `claude -p --model haiku`，請它抄出 📌 那一行 | 回覆含「上次停在」與「週額度」 | 真 `claude -p`（RV-LASTSTOP3） | 1 分 |
 
 E2E-NMA-01 需要本機那份真逐字稿：讀不到要回 ENV_MISSING（不得判 PASS），也**不要把它 commit 進 fixtures**（含私人對話）。
 
