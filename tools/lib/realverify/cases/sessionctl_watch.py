@@ -436,8 +436,8 @@ def rv_w5(ctx: CaseContext) -> None:
 # ───────────────────────────── RV-W6：保溫點（長案）─────────────────────────────
 @contextlib.contextmanager
 def _calm_quota_all_along(sb: Sandbox):
-    """長等待版的固定額度：每分鐘把同一筆讀數重蓋量測時刻。快取 180 秒就過期，過期後 watch 會去問真端點；
-    45 分內帳號只要碰到額度牆，本案就提早以 quota 結束（2026-12-31 RV-W6）。"""
+    """長等待版的固定額度：每分鐘把同一筆讀數重蓋量測時刻。快取 180 秒就過期，過期後 watch
+    會去問真端點；45 分內帳號只要碰到額度牆，本案就提早以 quota 結束（2026-12-31 RV-W6）。"""
     from .sessionctl_park import axis, write_quota  # noqa: PLC0415 — 沙盒快取寫入輔助（同一 SSOT）
 
     write_quota(sb, [axis("session", 5.0, 240), axis("weekly_all", 5.0, 6000)])
@@ -449,7 +449,8 @@ def _calm_quota_all_along(sb: Sandbox):
             body["measured_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
             fresh = path.with_suffix(".tmp")
             fresh.write_text(json.dumps(body), encoding="utf-8")
-            with contextlib.suppress(PermissionError):  # 讀的一方剛好開著：下一分鐘再蓋，離過期還有兩次機會
+            # 讀的一方剛好開著就下一分鐘再蓋，離過期還有兩次機會
+            with contextlib.suppress(PermissionError):
                 os.replace(fresh, path)
 
     keeper = threading.Thread(target=beat, daemon=True)
@@ -493,7 +494,7 @@ def rv_w6(ctx: CaseContext) -> None:
             stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         time.sleep(70)
         hb = _heartbeat(sb)
-        ctx.check(hb is not None, "watch 跑了 70 秒仍沒有心跳檔（trace_dir/watch/<sid>.<pid>.json）")
+        ctx.check(hb is not None, "watch 跑了 70 秒仍沒有心跳檔（trace_dir/watch/<sid>.<pid>.json）")  # noqa: E501
         kw_at = datetime.fromisoformat(hb["keepwarm_at"])
         ctx.check(abs(kw_at.timestamp() - (anchor + 45 * 60)) < 5, f"心跳 keepwarm_at 不是主控最後記錄＋45 分：{hb}")  # noqa: E501
         out, _ = proc.communicate(timeout=60 * 60)
