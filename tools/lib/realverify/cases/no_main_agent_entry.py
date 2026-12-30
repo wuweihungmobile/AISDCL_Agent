@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -52,6 +53,13 @@ def _switch_rows(sb) -> list[dict]:
     if not path.is_file():
         return []
     return [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+
+def _log_events(path: Path) -> list[str]:
+    if not path.is_file():
+        return []
+    return [str(json.loads(ln).get("event")) for ln in path.read_text(encoding="utf-8").splitlines()
+            if ln.strip().startswith("{")]
 
 
 def _notices(sb) -> int:
@@ -113,13 +121,21 @@ def rv_nma8(ctx: CaseContext) -> None:
         job = get_task(task_name(sb))
         ctx.check(job is not None, "哨兵沒登記")
         _fire_until_gone(ctx, task_name(sb))
+        # 排程器叫起的哨兵拿不到沙盒暫存目錄：稽核日誌落在真 %TEMP%（檔名帶沙盒 sid），讀完自己刪
+        log = Path(tempfile.gettempdir()) / f"autosdd_resume_log_autosdd_resume_plan_{sb.sid}.jsonl"
+        deadline = time.time() + 90  # 收場先拆自己的排程，其餘步驟之後才做完：等痕跡落地
+        while time.time() < deadline and "sentinel_closed_by_human" not in _log_events(log):
+            time.sleep(3)
         marker = read_marker(sb.sid, sb.home / "traces")
         ctx.check(marker["status"] == "cancelled" and "closed_by_human" in json.dumps(marker),
                   f"park 標記：{marker}")
         ctx.check(get_task(label) is None and not _mine(sb), f"排程殘留：{_mine(sb)}")
         ctx.check(not fakeclaude.calls(sb.home), f"起了 claude：{fakeclaude.calls(sb.home)}")
-        names = _events(sb)
-        ctx.check("sentinel_closed_by_human" in names and not set(_NOPE) & set(names), f"痕跡：{names}")
+        names = _events(sb) + _log_events(log)
+        log.unlink(missing_ok=True)
+        diag = {p.name: p.read_text(encoding="utf-8", errors="replace")[-500:] for p in (sb.root / "tmp").glob("*")}
+        ctx.check("sentinel_closed_by_human" in names and not set(_NOPE) & set(names),
+                  f"痕跡：{names}；交接={[str(h) for h in _handbacks(sb)]}；tmp={diag}")
         ctx.check(bool(_handbacks(sb)), "沒有留交接")
         switched = sorted({str(r.get("event")) for r in _switch_rows(sb)})
         ctx.evidence(f"排程器叫起；park={marker['status']}；session_switch 事件 {switched}；哨兵 {names}")
@@ -169,11 +185,10 @@ def rv_nma9(ctx: CaseContext) -> None:
         ctx.check(r.returncode == 0, f"tick rc={r.returncode}")
         ctx.check(get_task(task_name(sb)) is None and bool(_handbacks(sb)), "(17) 沒有解除或沒有交接")
         first = _notices(sb)
-        r = tick(sb, plan, **_home(sb))
         names = _events(sb)
-        ctx.check(first == 1 and _notices(sb) == 1, f"(17) 通知應恰一次：{first}→{_notices(sb)} {_switch_rows(sb)[-4:]}")
+        ctx.check(first == 1, f"(17) 通知應恰一次：{first} {_switch_rows(sb)[-4:]}")
         ctx.check("probed" not in names and not fakeclaude.calls(sb.home), f"(17) {names}")
-        ctx.evidence(f"(17) 交接、通知恰一次、手動再叫不重複、哨兵已拆；{names}")
+        ctx.evidence(f"(17) 交接、通知一次、哨兵已拆；{names}")
     # 25：開關只寫進檔案
     sb = _box(ctx)
     with park_cleanup(sb):
@@ -295,7 +310,9 @@ def rv_nma11(ctx: CaseContext) -> None:
                 time.sleep(2)
             ctx.check(child.poll() is None and any("-r" in c["argv"] for c in fakeclaude.calls(sb.home)),
                       f"前置：續跑子行程沒起來 rc={child.poll()} {_events(sb)}")
-            stopped = ctl(sb, "stop", "--window", sb.sid, extra=_home(sb))
+            logs = str(sb.root / "tmp")  # `stop` 從暫存目錄找本 sid 的續跑日誌當身分錨點
+            stopped = ctl(sb, "stop", "--window", sb.sid,
+                          extra=dict(_home(sb), TEMP=logs, TMP=logs))
             ctx.check(stopped.returncode == 0, f"stop rc={stopped.returncode} {stopped.stdout[-300:]}{stopped.stderr[-300:]}")
             mark = json.loads((sb.home / "traces" / "lost_window" / f"{sb.sid}.marker.json").read_text(encoding="utf-8"))
             ctx.check(mark["reason"] == "stopped_by_command", f"marker：{mark}")
@@ -322,3 +339,18 @@ def rv_nma11(ctx: CaseContext) -> None:
         said = done.stdout + done.stderr
         ctx.check(done.returncode != 0 and "量不到排程器" in said, f"(10) 量不到卻 rc={done.returncode}：{said[-500:]}")
         ctx.evidence(f"(10) 回讀量不到 ⇒ rc={done.returncode} 並說停不乾淨")
+
+
+@case("RV-NMA14", "no_main_agent", refs=("§4.5.17", "OI-20261229-003", "E2E-NMA-17"), sched=True)
+def rv_nma14(ctx: CaseContext) -> None:
+    """E2E-NMA-17 後半：收場之後再手動叫一次同一支巡邏 ⇒ 同一件事不得再通知（R-4.5.17-4）。"""
+    sb = _box(ctx)
+    with park_cleanup(sb):
+        transcript, plan = _setup(ctx, sb)
+        _hit_wall(transcript)
+        for i in (1, 2):
+            r = tick(sb, plan, **_home(sb))
+            ctx.check(r.returncode == 0, f"tick{i} rc={r.returncode} {r.stderr[-300:]}")
+        ctx.check(not fakeclaude.calls(sb.home), f"起了 claude：{fakeclaude.calls(sb.home)}")
+        ctx.check(_notices(sb) == 1, f"同一件事通知了 {_notices(sb)} 次（應恰一次）")
+        ctx.evidence("手動再叫一次，通知仍只有一次")

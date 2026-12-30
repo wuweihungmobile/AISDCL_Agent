@@ -3,7 +3,7 @@
 """no_main_agent 家族的排程拒絕與文字面（OI-20261229-003；E2E-NMA-11、15、27、37）。
 
 RV-NMA13 沙盒內真的裝一支舊版 CI 派修排程（改名，不碰真機那支）：派修判定預設零動作、安裝被拒且不重裝、
-卸除動詞拆得掉；另跑真的 `quota_policy.py --print-env-example` 與週停的 `quota_gate.py --pace`。
+卸除動詞拆得掉；另跑真的 `quota_policy.py --print-env-example` 與週停時的 `session_resume_planner.py --pace`。
 """
 from __future__ import annotations
 
@@ -25,8 +25,21 @@ from .sessionctl_park import (
     write_quota,
 )
 
+_HALT_MARK = """
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / "tools" / "lib"))
+import quota_gate
+now = datetime.now(timezone.utc).astimezone()
+quota_gate.write_halt_marker(sys.argv[2], {
+    "sid": sys.argv[2], "at": now.isoformat(), "band": "halt", "binding": "seven_day",
+    "reset_at": (now + timedelta(days=3)).isoformat()})
+"""
+
 _ATTEMPT = """
 import os, sys
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 root = Path(sys.argv[1])
@@ -86,7 +99,10 @@ def rv_nma13(ctx: CaseContext) -> None:
             ctx.check(len(at) == 1 and sample in lines[at[0] - 1], f"(27) {key}：{lines[at[0] - 1:at[0] + 1] if at else '查無'}")
         ctx.evidence("(27) 兩鍵出廠 46／107095，說明欄有樣本數")
         write_quota(sb, [axis("five_hour", 20, 240), axis("seven_day", 100, 3 * 1440)])
-        paced = run([PY, str(REPO / "tools" / "lib" / "quota_gate.py"), "--pace"], cwd=REPO, env=sb.env(), timeout=90)
+        env = dict(sb.env(), CLAUDE_CODE_SESSION_ID=sb.sid)
+        mark = run([PY, "-c", _HALT_MARK, str(sb.root), sb.sid], cwd=sb.root, env=env, timeout=60)
+        ctx.check(mark.returncode == 0, f"(37) 寫不進停止標記：{mark.stderr[-300:]}")
+        paced = run([PY, str(sb.root / "tools" / "session_resume_planner.py"), "--pace"], cwd=sb.root, env=env, timeout=120)
         said = paced.stdout
         for needle in ("可以放心關掉視窗", "重置時刻", "開場會自動提示"):
             ctx.check(needle in said, f"(37) 缺「{needle}」：{said[-600:]}")

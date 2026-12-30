@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .. import fakeclaude
 from .. import sandbox as sandbox_mod
+from ..sandbox import write_excludes
 from . import CaseContext, case
 from .lost_window import _home, _hook, _resumes, _trace, _window
 from .no_main_agent_entry import _notices
@@ -60,6 +61,7 @@ def _spawned(sb) -> list[dict]:
 def _scene(ctx: CaseContext, *, tokens: int = 1100, hot: bool = True, mode: str = "resume_ok"):
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
+    write_excludes(sb.root, ("/home/",))  # 假家目錄不算工作樹變更（開新視窗前置要乾淨）
     write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])
     transcript = _transcript(sb, tokens, hot)
     exe = ensure_fake_claude(sb)
