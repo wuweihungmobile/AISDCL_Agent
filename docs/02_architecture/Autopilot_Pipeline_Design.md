@@ -752,10 +752,10 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 |---|---|
 | D1 | 退役 `ci-red-relay`（workflow 檔、派發步驟、`next_wait_sec` 輸出、`_next_wait` 與相關常數）。它的舊紀錄仍在，名字只留在 `model.RETIRED_WORKFLOW`：舊紅不重跑、不建議手動派、清理時一起清 |
 | D2 | 守護只剩 `schedule`（一天 4 次）與 `workflow_dispatch`；拿掉 `workflow_run` |
-| D3 | 單一入口 `python tools/ci_wait.py --board-refresh`（`ciwait/refresh.py`）：看板過期、不可信、沒收錄某筆紅、收錄的是舊一次執行、有一筆還沒取證、或有到點沒做的重跑，才派一次守護、等它跑完（上限 5 分）、讀回看板印一行（rc 同 `--board`）；否則只讀。最近一趟 10 分內完成或正有一趟在跑就不另派。呼叫點：`autopilot push` 問推送關之前、`ci_wait` 等到紅時；收工關、`watch`、簡報只印這條指令、自己不派。全綠且看板新鮮時一次都不派 |
+| D3 | 單一入口 `python tools/ci_wait.py --board-refresh`（`ciwait/refresh.py`）：看板過期、不可信、沒收錄某筆紅、收錄的是舊一次執行、有一筆還沒取證、有到點沒做的重跑、有看板清單時間之後才完成的綠 run（main 上、與未結的紅同一支 workflow；或藏紅 workflow 而還沒查過 job 層）、或看板收著 GitHub 已沒有的非綠（紀錄被刪），才派一次守護、等它跑完（上限 5 分）、讀回看板印一行（rc 同 `--board`）；否則只讀。最近一趟 10 分內完成或正有一趟在跑就不另派。呼叫點：`autopilot push` 問推送關之前、`ci_wait` 等到紅時；收工關、`watch`、簡報只印這條指令、自己不派。沒有未結的紅、也沒有沒看過的藏紅綠 run 時一次都不派 |
 | D4 | 原本靠 15 分回看的規則改由誰接手，見下表 |
 | D5 | `gate.STALE_HOURS` 6→14。推算：排程每 6 小時；GitHub 慣遲 5～7 小時，遲到量在相鄰兩趟間的變動約 2 小時；容許整趟被丟掉一次＝2×6＋2＝14。本機推送前一律先照 D3 判要不要補，這個門檻只決定「沒人補時何時判不出」 |
-| D6 | 靜態鎖（`test_ciwait_tick`）：任何 cron 每天觸發 ≤4 次；沒有 `workflow_run`；沒有 workflow 步驟派發 workflow；沒有超過 5 分鐘的 `sleep`／等待 |
+| D6 | 靜態鎖（`test_ciwait_tick`）：任何 cron 每天觸發 ≤4 次；沒有 `workflow_run`；沒有 workflow 步驟派發 workflow（含 `curl`／`gh api` 打 `/dispatches`、`$GH` 這類變數形）；觸發事件只准 `push`／`pull_request`／`schedule`／`workflow_dispatch`（例外須在測試裡逐一列名）；沒有超過 5 分鐘的 `sleep`／等待 |
 | D7 | 收工關：同一 session、同一批紅（`stopgate.woke_keys`）推回一次後 120 分內只印一行；有新的紅才再推回。`watch` 的叫醒閂鎖與它共用 `stopgate.same_batch` |
 | D8 | 守護每趟收尾刪掉自己與舊接力「已完成 ∧ success」且不在最新 8 筆內的紀錄，至多 50 筆、逐筆間隔 1 秒（`ciwait/prune.py`）。非綠一律不刪；別的 workflow 不碰；刪除失敗只印一行。只在雲端守護（`GITHUB_WORKFLOW=ci-red-guard`）做，本機的一趟不刪 |
 
@@ -770,9 +770,15 @@ jobs／annotations／log／issue／git 祖先 ─► evidence ┤
 | 額度不足睡到重置 | 下一趟（6 小時大於重置週期 1 小時） |
 | 整趟失敗 30 分後回看 | 守護那一趟照舊變紅（看得見），下一趟重算；本機 D3 |
 | 取證預算用完、綠 run 還沒查完 job 層 | `hidden_pending`／不可信＝各關判不出；D3 補一趟 |
+| CI 一完成就比修復證明（main 轉綠解掉紅） | 下一趟排程；推送前看到清單時間之後的 main 綠（同 workflow、有未結的紅）＝D3 補一趟 |
+| CI 一完成就查綠 run 的 job 層 | 下一趟排程；推送前看到沒查過的藏紅 workflow 綠 run＝D3 補一趟 |
 
 代價（誠實列出）：沒人在線時，紅最晚要到下一趟排程（名目 6 小時；GitHub 遲到時約 13 小時）才重跑與入板；
-「run 綠、裡面有 job 紅」只有守護找得到，同樣最晚這麼久。兩者都會入板、固定 Issue 與守衛，沒有漏掉。
+「run 綠、裡面有 job 紅」與「修好了但看板還說沒修好」沒人在線時同樣最晚這麼久。兩者都會入板、固定
+Issue 與守衛，沒有漏掉。有人在線時（推送前、`ci_wait` 紅時）D3 當場補一趟：藏紅那一次推送仍照舊看板
+放行，補完入板後由守衛照標準寬限判。平常日的守護筆數＝排程 4 趟；沒有未結的紅時，只有「藏紅 workflow
+的綠 run 出現後、下一趟排程前有人推送」會多派（夜間兩支通常合為 1 趟；`token_guard` 突變與 PG E2E 依
+推送而定，10 分節流），只在推送關與有人在線時發生。
 非綠率（七）的分母含綠 run，但不含守護自己的 workflow，所以清掉守護的綠紀錄不改變比率。
 
 #### 十一、非綠守衛：每筆非綠都要有附證據的理由（REQ-AP-CI-54；掌舵者 2026-12-24「全綠, 非綠的部分, 都要合理的理由! 請QA嚴密把守! ==> 用程式機械式守衛」）
