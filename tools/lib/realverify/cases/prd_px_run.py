@@ -45,8 +45,9 @@ def halt_script(*lead: float) -> list[dict]:
 
 
 def dirty_pre(sb: Sandbox) -> str:
-    """基線 commit（`bin/` 以 .git/info/exclude 排除）＋一個 tracked 修改＋一個 untracked 新檔；回基線短 sha。"""  # noqa: E501
-    (sb.root / ".git" / "info" / "exclude").write_text("bin/\n", encoding="utf-8")
+    """基線 commit（`bin/`、`traces/` 以 .git/info/exclude 排除）＋一個 tracked 修改＋一個 untracked 新檔；回基線短 sha。"""  # noqa: E501
+    # `traces/` 是載具自己的：`sb.env()` 在引擎起跑時往沙盒家目錄（＝此 repo 根）播 CI 看板快取
+    (sb.root / ".git" / "info" / "exclude").write_text("bin/\ntraces/\n", encoding="utf-8")
     (sb.root / "a.txt").write_text("base\n", encoding="utf-8")
     sha = git_commit_all(sb)
     (sb.root / "a.txt").write_text("changed\n", encoding="utf-8")
