@@ -3,7 +3,7 @@
 """no_main_agent 家族的排程拒絕與文字面（OI-20261229-003；E2E-NMA-11、15、27、37）。
 
 RV-NMA13 沙盒內真的裝一支舊版 CI 派修排程（改名，不碰真機那支）：派修判定預設零動作、安裝被拒且不重裝、
-卸除動詞拆得掉；另跑真的 `quota_policy.py --print-env-example` 與週停時的 `session_resume_planner.py --pace`。
+卸除動詞拆得掉；另跑真的 `quota_policy.py --print-env-example` 與週停時的 `--pace` 全文（`ruling_io.pace_report`）。
 """
 from __future__ import annotations
 
@@ -29,12 +29,15 @@ _HALT_MARK = """
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-sys.path.insert(0, str(Path(sys.argv[1]) / "tools" / "lib"))
+root = Path(sys.argv[1])
+sys.path[:0] = [str(root / "tools" / "lib"), str(root / "tools")]
 import quota_gate
+from lib.sessionctl import ruling_io
 now = datetime.now(timezone.utc).astimezone()
 quota_gate.write_halt_marker(sys.argv[2], {
     "sid": sys.argv[2], "at": now.isoformat(), "band": "halt", "binding": "seven_day",
     "reset_at": (now + timedelta(days=3)).isoformat()})
+sys.stdout.buffer.write(ruling_io.pace_report(sid=sys.argv[2]).encode("utf-8"))
 """
 
 _ATTEMPT = """
@@ -101,9 +104,8 @@ def rv_nma13(ctx: CaseContext) -> None:
         write_quota(sb, [axis("five_hour", 20, 240), axis("seven_day", 100, 3 * 1440)])
         env = dict(sb.env(), CLAUDE_CODE_SESSION_ID=sb.sid)
         mark = run([PY, "-c", _HALT_MARK, str(sb.root), sb.sid], cwd=sb.root, env=env, timeout=60)
-        ctx.check(mark.returncode == 0, f"(37) 寫不進停止標記：{mark.stderr[-300:]}")
-        paced = run([PY, str(sb.root / "tools" / "session_resume_planner.py"), "--pace"], cwd=sb.root, env=env, timeout=120)
-        said = paced.stdout
+        ctx.check(mark.returncode == 0, f"(37) 印 --pace 全文失敗：{mark.stderr[-300:]}")
+        said = mark.stdout
         for needle in ("可以放心關掉視窗", "重置時刻", "開場會自動提示"):
             ctx.check(needle in said, f"(37) 缺「{needle}」：{said[-600:]}")
         ctx.check("重置後自動接續" not in said, f"(37) 含無條件的自動接續：{said[-600:]}")

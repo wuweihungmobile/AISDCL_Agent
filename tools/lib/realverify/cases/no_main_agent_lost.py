@@ -21,6 +21,7 @@ from .. import sandbox as sandbox_mod
 from ..sandbox import write_excludes
 from . import CaseContext, case
 from .lost_window import _home, _hook, _resumes, _trace, _window
+from .no_main_agent_e2e31 import _mine
 from .no_main_agent_entry import _notices
 from .sentinel import arm, grant_default, tick
 from .sessionctl_park import (
@@ -28,6 +29,7 @@ from .sessionctl_park import (
     ensure_fake_claude,
     install_tools,
     park_cleanup,
+    remove_tasks_like,
     write_quota,
 )
 
@@ -144,3 +146,6 @@ def rv_nma12(ctx: CaseContext) -> None:
             ctx.check(routes and str(routes[-1]).startswith("resume" if hot else "fresh"),
                       f"(22 hot={hot}) route：{routes}")
             ctx.evidence(f"(22 {'熱' if hot else '冷'}) route={routes[-1]} argv={argv[:2]}")
+            for name in _mine(sb):  # 開新視窗後產品替接手 session 武裝的哨兵也一併收掉
+                remove_tasks_like(name)
+            ctx.check(not _mine(sb), f"(22) 沙盒排程收不掉：{_mine(sb)}")
