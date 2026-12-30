@@ -559,7 +559,7 @@ CLAUDE_PRESENCE_ONLY = {
 
 
 def presence_lookups(files: list[tuple[str, Path]]) -> set[tuple[str, str]]:
-    """以 which 形查 `claude` 路徑的函式（`shutil.which("claude")`、`(which or _which)("claude")`）。"""
+    """以 which 形查 `claude` 路徑的函式（`shutil.which` 或 `(which or _which)`）。"""
     return {
         (mod, fn.name)
         for mod, p in files
@@ -900,7 +900,7 @@ class SandboxLayoutTest(unittest.TestCase):
 
 
 class TrustProbeLedgerTest(unittest.TestCase):
-    """AT-SE-30：真 prober 的 debug log（temp_file）與探針行程（process）先記帳後起行程、事後結清。"""
+    """AT-SE-30：真 prober 的 debug log 與探針行程都先記帳、後起行程，事後結清。"""
 
     def test_probe_ledgers_the_debug_log_and_process_before_spawning(self):
         rows_at_spawn: list = []

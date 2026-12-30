@@ -748,14 +748,13 @@ class ForkSpawnSuccessTest(_Fence, unittest.TestCase):
     def test_at_qw_72_a_rewrite_under_the_original_stem_is_not_a_fork(self) -> None:
         """AT-QW-72②。WHY：同名改寫不是新視窗；算成功就是零駕駛卻報成功。"""
         def rewrite() -> None:
-            tmp = self.proj / "swap.tmp"
-            tmp.write_text("{}\n{}\n{}\n", encoding="utf-8")
-            os.replace(tmp, self.orig)
+            self.orig.write_text("{}\n{}\n{}\n", encoding="utf-8")
 
         with mock.patch("sys.stderr"):
             self.assertNotEqual(self.spawn(fork=True, alive=True, during=rewrite), 0)
         self.assertEqual(self.mark_resumed.call_count, 0)
         self.assertIsNone(seal.handed_over(SID))
+
     def test_at_qw_72_a_new_uuid_transcript_is_a_handover_and_never_mark_resumed(self) -> None:
         fresh = "11111111-2222-3333-4444-555555555555"
         got = self.spawn(fork=True, alive=True, during=lambda: (self.proj / f"{fresh}.jsonl")
