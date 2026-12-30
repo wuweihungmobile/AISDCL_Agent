@@ -145,6 +145,14 @@ def one_run(rid: int, run: Runner) -> RunFact | None:
         raise
 
 
+def recent_success(run: Runner) -> list[RunFact]:
+    """最新一頁成功的 run（新建的在前）；本機補看板用它認「看板之後才完成的綠」。"""
+    rows = _api(f"{_RUNS}?status=success&per_page={PER_PAGE}", run).get("workflow_runs")
+    if not isinstance(rows, list):
+        raise ReadError("success 清單沒有 workflow_runs")
+    return [_fact(r) for r in rows]
+
+
 def fetch_recent(run: Runner, known: list[RunFact], reread: set[int], since: datetime,
                  older: Callable[[list[RunFact], datetime], bool] | None = None,
                  ) -> tuple[list[RunFact], Trust, int] | None:

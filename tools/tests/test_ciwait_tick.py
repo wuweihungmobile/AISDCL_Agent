@@ -823,6 +823,47 @@ class TestBoardRefresh(unittest.TestCase):
                 said = self.ensure(hub, now=NOW + timedelta(hours=later))
                 self.assertEqual(len(hub.dispatched), 1, said)
 
+    def test_a_main_green_after_the_board_is_compared_against_open_reds(self):
+        for name, extra, expect in (
+                ("main-green", row(9, "success", age_h=-1), 1),
+                ("other-branch", row(9, "success", age_h=-1, branch="x"), 0),
+                ("other-workflow", row(9, "success", age_h=-1, workflow="ci"), 0),
+                ("already-seen", row(9, "success", age_h=1), 0)):
+            with self.subTest(name):
+                hub = self.boarded(row(1, attempt=2))
+                hub.rows.append(extra)
+                said = self.ensure(hub, now=NOW + timedelta(hours=2))
+                self.assertEqual(len(hub.dispatched), expect, said)
+
+    def test_a_green_hiding_workflow_nobody_looked_into_is_refreshed(self):
+        nightly = dict(workflow="macos-compat-ci", event="schedule")
+        for name, extra, expect in (
+                ("unseen", row(9, "success", age_h=-1, **nightly), 1),
+                ("push-event", row(9, "success", age_h=-1, workflow="macos-compat-ci"), 0),
+                ("plain", row(9, "success", age_h=-1), 0)):
+            with self.subTest(name):
+                hub = self.boarded(row(1, "success"))
+                hub.rows.append(extra)
+                said = self.ensure(hub, now=NOW + timedelta(hours=2))
+                self.assertEqual(len(hub.dispatched), expect, said)
+
+    def test_a_board_holding_a_deleted_run_is_refreshed(self):
+        hub = self.boarded(row(1, attempt=2), row(2, "success", age_h=1))
+        del hub.rows[0]
+        said = self.ensure(hub)
+        self.assertEqual(len(hub.dispatched), 1, said)
+        self.assertIn("多收了", said)
+
+    def test_a_red_listed_without_evidence_is_refreshed(self):
+        hub = self.boarded(row(1, attempt=2))
+        board = B.load(hub)
+        board.items = [replace(i, state=State.TRIAGE, evidence=replace(i.evidence, collected=False))
+                       for i in board.items]
+        self.assertTrue(B.save(board, hub))
+        said = self.ensure(hub)
+        self.assertEqual(len(hub.dispatched), 1, said)
+        self.assertIn("還沒取證", said)
+
     def test_a_recent_or_running_tick_is_not_dispatched_again(self):
         later = NOW + timedelta(hours=gate.STALE_HOURS + 1)
         ago = int((later - NOW).total_seconds() // 60)

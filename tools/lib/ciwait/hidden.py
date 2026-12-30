@@ -20,7 +20,7 @@ KEEP_SEEN = 3000
 _BAD = frozenset({"failure", "timed_out", "cancelled"})
 
 
-def _watched(fact: RunFact) -> bool:
+def watched(fact: RunFact) -> bool:
     events = HIDDEN_WORKFLOWS.get(fact.workflow)
     return (events is not None and (not events or fact.event in events)
             and fact.status == "completed" and fact.conclusion == "success")
@@ -31,7 +31,7 @@ def scan(runs: list[RunFact], prior: dict[int, Item], seen: list[str], meter: Me
     """回 `(藏著紅的 run，結論改成 HIDDEN；查過的；還沒查的支數)`。讀不到的那支留給下一趟。"""
     floor = now - timedelta(days=Policy().rerun_window_days)
     done, found, pending = set(seen), [], 0
-    for fact in sorted((r for r in runs if _watched(r)), key=lambda f: -f.id):
+    for fact in sorted((r for r in runs if watched(r)), key=lambda f: -f.id):
         known = prior.get(fact.id)
         if known and known.run.conclusion == HIDDEN and known.run.attempt == fact.attempt:
             found.append(replace(fact, conclusion=HIDDEN))
