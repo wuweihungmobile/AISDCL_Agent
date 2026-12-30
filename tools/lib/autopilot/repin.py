@@ -242,7 +242,7 @@ def repin(clone: Path, env: Mapping[str, str], base: str) -> list[str]:
     if "ONBOARDING.md" in dirty:
         applied.append("ONBOARDING §7")
     recorded = _git(clone, "log", "-1", "--format=%s").stdout.startswith(testdelta.RECORD_PREFIX)
-    if dirty or (delta.shrunk and not problems and not recorded):
+    if dirty or ((delta.shrunk or main_broken) and not problems and not recorded):
         msg = testdelta.record(delta, reason, old, after["count"], numstat, messages, applied)
         _git(
             clone,

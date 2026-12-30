@@ -218,6 +218,17 @@ class TestDeltaBlockTest(unittest.TestCase):
         self.assertEqual(w.min_tests(), 4)
         self.assertIn("載入失敗（main）：test_b", w.last_message())
 
+    def test_a_module_broken_on_main_is_recorded_even_when_no_number_moves(self) -> None:
+        """修好後的實收數恰好等於現值：沒有檔案要改，「main 那支沒比到」仍要留一筆紀錄。"""
+        base = {**_THREE, "test_b.py": "import no_such_module_zz\n"}
+        w = _World(self, base, {"test_b.py": _case_a("test_9")}, min_tests=4,
+                   messages=("移除測試：main 的 test_b 載入失敗，本批修好它",))
+        self.assertEqual(w.repin(), [])
+        n = w.commits()
+        self.assertIn("載入失敗（main）：test_b", w.last_message())
+        self.assertEqual(w.repin(), [])
+        self.assertEqual(w.commits(), n, "重跑不重複提交")
+
     def test_class_that_only_inherits_is_counted(self) -> None:
         base = {"test_a.py": _module(("Base", "unittest.TestCase", ["test_1", "test_2"]),
                                      ("Sub", "Base", []))}
