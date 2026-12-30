@@ -28,7 +28,7 @@ from unittest import mock
 
 from _bounded_wait import communicate_bounded, join_bounded, wait_for_exit, wait_until
 from _bounded_wait import survivors as still_alive
-from _platform_helpers import descendant_pids
+from _platform_helpers import descendant_pids, stdlib_child_python
 
 _TOOLS = Path(__file__).resolve().parents[1]
 if str(_TOOLS) not in sys.path:
@@ -1386,7 +1386,7 @@ class VerifiedTreeKillTest(unittest.TestCase):
         """PowerShell 5.1 預設以 CP950 輸出，「功許蓋」的第二個位元組是反斜線 ⇒ JSON 曾解不開。"""
         mark = "功許蓋_rvlist"
         child = subprocess.Popen(
-            [sys.executable, "-c", "import time; time.sleep(60)", mark],
+            [stdlib_child_python(), "-c", "import time; time.sleep(60)", mark],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.addCleanup(child.wait)

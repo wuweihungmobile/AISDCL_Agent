@@ -128,10 +128,10 @@ _M1_HALVES: dict[str, tuple[tuple[str, ...], str]] = {
         ("UEP",),
         "少了它，M1 就不再要求那個自 R65 起連續為 0 的量被正式承認",
     ),
-    "護欄行數": (
-        ("_FROZEN_GUARD_LINES", "總量"),
-        "少了它，只要寫一段 ADR 宣告 UEP 為終態 M1 就翻成達標，而護欄層可以繼續每輪長"
-        "近兩千行——「護欄層停止自我增殖」這條判準會在護欄層根本沒有停止增殖時被滿足",
+    "護欄規模": (
+        ("最重片", "75%", "沒交代"),
+        "少了它，只要寫一段 ADR 宣告 UEP 為終態 M1 就翻成達標，而測試量可以拖垮 CI 或"
+        "悄悄變少——「護欄層停止自我增殖」這條判準會在兩件事都沒人看時被滿足（ADR-XPLAT-019）",
     ),
 }
 #: 合取標記：門檻必須明說兩半要**同時**成立。
@@ -160,7 +160,7 @@ def m1_threshold_problems(threshold: str) -> list[str]:
 
 
 class TestM1ThresholdIsAConjunction(unittest.TestCase):
-    """M1 的門檻必須同時要求 UEP 與護欄行數兩半（刪掉任一半即紅）。
+    """M1 的門檻必須同時要求 UEP 與護欄規模兩半（刪掉任一半即紅）。
 
     🔴 被守的缺陷（R79 四方複審 ARCH blocking）：M1 在**自己的 SSOT 裡**有兩個不等價
     定義——門檻欄只提 UEP／ADR，〈五個收斂條件〉第 1 條卻寫「鎖檔行數不再上升」。
@@ -169,13 +169,14 @@ class TestM1ThresholdIsAConjunction(unittest.TestCase):
     這條判準可以在護欄層根本沒有停止增殖的情況下被滿足。
 
     形狀刻意照抄本檔守 M5 的那兩支：釘**門檻的形狀**（哪一半必須被寫進去），
-    不釘任何當下的數字——數字一律現跑（`--print-guard-lines`）。
+    不釘任何當下的數字——數字一律現跑。第二半的量法 2026-12-30 改為分片負載與類別支數
+    （ADR-XPLAT-019）。
     """
 
     #: 本檔另外兩處會述及 M1 達標條件的地方。同一條判準在同一份 SSOT 裡分頭演化，
     #: 正是這一筆的本體，所以「三處講同一件事」也要有機械物，不能靠人記得一起改。
     _ECHO_ROWS = (
-        ("〈五個收斂條件〉第 1 條", "| 1 |", ("_FROZEN_GUARD_LINES", "總量")),
+        ("〈五個收斂條件〉第 1 條", "| 1 |", ("最重片", "75%", "沒交代")),
         ("〈現況總判〉M1 那一列", "| M1 |", ("護欄",)),
     )
 
@@ -214,8 +215,8 @@ class TestM1ThresholdIsAConjunction(unittest.TestCase):
                   "並把 _EXEMPT_PAIRS 凍成 shrink-only、不再列為「目標」")
         problems = m1_threshold_problems(before)
         self.assertTrue(
-            any("護欄行數" in problem for problem in problems),
-            f"掃描器認不出「整格沒提護欄行數」的原始缺陷形態 ⇒ 本鎖恆綠：{problems}",
+            any("護欄規模" in problem for problem in problems),
+            f"掃描器認不出「整格沒提護欄規模」的原始缺陷形態 ⇒ 本鎖恆綠：{problems}",
         )
         self.assertTrue(
             any(_M1_DISJUNCTION_MARK in problem for problem in problems),
@@ -225,7 +226,7 @@ class TestM1ThresholdIsAConjunction(unittest.TestCase):
     def test_a_conforming_threshold_is_green(self) -> None:
         """對照組：合格的門檻不得被判紅——否則本鎖只是「一律判紅」（同樣沒有鑑別力）。"""
         good = ("兩半必須同時成立（合取）。①UEP 半：§8.1 出現回執且 UEP 較現值少 1。"
-                "②護欄行數半：sum(_FROZEN_GUARD_LINES.values()) 這個總量連續三輪不上升")
+                "②護欄規模半：最重片實測不超過上限 75%，且沒有沒交代的測試變少")
         self.assertEqual(m1_threshold_problems(good), [])
 
     def test_the_other_two_statements_of_m1_say_the_same_thing(self) -> None:

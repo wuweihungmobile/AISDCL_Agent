@@ -32,15 +32,11 @@
 # 於 repo 根目錄（Windows 用 PowerShell，絕對路徑或 Push-Location 成對）
 python tools/check_defect_log_crossref.py --unresolved-count   # 未結數＋外部阻塞軌筆數
 python tools/check_archive_required.py                          # bytes 線
-python tools/tests/test_adr_xplat001_c1c2_lock.py --print-guard-lines  # 護欄層行數棘輪淨額
 python tools/session_resume_planner.py --pace                   # 可派 agent 數（每次派工前重查）
 ```
 
-另加兩項：工作樹乾淨確認（`git status`）＋ HEAD sha 記錄；護欄層棘輪的
-「連續上升輪數餘裕／一次性豁免名額」現查（R104 交接書 §1.4 的形態：
-`_REPIN_MAX_CONSECUTIVE_RISING_ROUNDS` 與 `_REPIN_APPROVED_ROUND_OVERAGE_MAX_ENTRIES`
-住 `tools/tests/test_adr_xplat001_c1c2_lock.py`，2026-08-25 實讀值為 2 與 1，
-且豁免名額當時已被 R101 用掉——**這格每輪必查，它直接決定本輪能不能淨增測試行數**）。
+另加一項：工作樹乾淨確認（`git status`）＋ HEAD sha 記錄。護欄層不再記行數帳
+（ADR-XPLAT-019）：某個測試類別支數變少時，提交訊息寫一行 `移除測試：<理由>` 即可。
 
 ---
 
@@ -305,7 +301,7 @@ run_root_unittests.py 759/759），鎖面跨三持有面，只能收尾單人窗
 - 四項：已驗證什麼（附輸出+rc）／還沒做什麼／下一步的確切指令／禁止事項
   （例：不准 `--no-verify`、不准 `AUTOCLAUDE_SKIP_HOOKS=1`）。
 - 附件一：帳本前後量測（未結 X→Y、新增/結案/淨額，`--unresolved-count` 前後兩次實跑）。
-- 附件二：護欄層淨額落款（`<!-- guard-total:R{N} -->` 註記，同輪多列合併）＋棘輪重釘清單。
+- 附件二：測試類別變少者的 `移除測試：` 理由清單（合入紀錄：`git log --grep 合入紀錄`）。
 - 附件三：輪內暫存清單的裁決結果逐筆列出（含「當場修掉未立列」者，供稽核）。
 
 ---

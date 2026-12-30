@@ -458,7 +458,7 @@ def report_floor_failure(
     if not placeholders:
         print(
             "   歸因：本次**沒有**任何模組載入失敗 ⇒ 這是真的大規模消失"
-            "（目錄改名／pattern 不符／路徑錯）；若為刻意刪減，提交訊息寫 `移除測試：<理由>` 後走 autopilot merge。",
+            "（目錄改名／pattern 不符／路徑錯）；若為刻意刪減，提交訊息寫 `移除測試：<理由>` 後走 autopilot merge（由它下修 MIN_TESTS）。",
             file=sys.stderr,
         )
         return

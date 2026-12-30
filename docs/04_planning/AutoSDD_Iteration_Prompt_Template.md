@@ -384,12 +384,8 @@ AutoClaude 驅動 AISDLC_SDD 做真實開發。
 `tools/check_handoff_carriers.py` 的掃描面，前瞻延後字樣仍一律不准寫）。
 🔴 **不得冠 `CrossPlatform_R<N>_` 前綴**：檔名鐘 `tools/check_defect_log_crossref.py::current_round()` 讀該前綴檔名的最大號，
 前進時喚醒的是 SC-10（ADR-XPLAT-002 §6 要有當前輪一列）、承接輪次判準與 parity 錨點上界。
-護欄棘輪的輪號到期義務（`_REPIN_NET_CAP_DUE_ROUND`／`_PHASE2_DUE_ROUND`，見 `tools/tests/test_adr_xplat001_c1c2_lock.py`）
-用的是**另一個鐘**＝重釘日誌的最大輪標籤（`live_repin_round()`）；只有追加標籤 ≥ 下一輪的重釘列才會喚醒它們。
-產品輪動到根層 `tools/tests/` 時有三條路：(a) 不碰（首選；守衛面依 R197「量、不挖」）；(b) **重釘列沿用最新標籤**
-（同輪第二列：淨額 ≤0 免逐檔 R 檔；>0 須依款(9) 指名一份既有 `CrossPlatform_R*_*.md` 當逐檔清單的家）——餘裕現查
-`repin_growth_problems`（該標籤 cap 減主軌、回歸鎖軌 cap），本節不寫數字；(c) 餘裕用盡才換新標籤＝開 R 輪並承擔其義務
-（兌現到期列＋Phase-2 列＋ADR-XPLAT-002 §6 一列＋governance_docs 登記）。
+護欄層行數帳與其輪號到期義務已退役（ADR-XPLAT-019）：產品輪動到根層 `tools/tests/` 不必記帳；某個測試類別
+支數變少時，提交訊息寫一行 `移除測試：<理由>`。
 
 ### 雲端對帳（做一次，不遞迴）
 push 後現查 `gh run list --commit <完整 sha>`，結論寫入本輪證據檔；終輪或系列最後一個 commit 以 GitHub run 紀錄為憑、不回填。

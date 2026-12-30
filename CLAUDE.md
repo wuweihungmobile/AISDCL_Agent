@@ -28,7 +28,7 @@ monorepo 根目錄（`AISDCL_Agent/`，各機器 checkout 路徑不同）＝**�
 
 - SSOT＝[docs/02_architecture/Root_Layout_and_Module_Placement.md](docs/02_architecture/Root_Layout_and_Module_Placement.md)（全 repo 目錄地圖、落點表、既有模組登記表、新模組檢查表）；本節只導航，不複寫規則。
 - 根層新模組一律：函式庫成套件 `tools/lib/<module>/`（兩支以上函式庫檔或已排定後續階段者，第一天就成套件）、指令入口薄殼 `tools/<module>.py`、探針 `tools/probe/<module>_*.py`、測試 `tools/tests/test_<module>_*.py`、執行期協定資料 `docs/06_quality/<Module>_Protocol/`、帳本 `docs/06_quality/<Module>_*_Ledger.md`、規格依編號制（PRD→01、TCS→03/contracts、SOP→05、審查／RTM→06）。
-- PRD §9 元件表**必附模組落點表**（照 SSOT §2 填）；落點對不上就先改 SSOT（含 WHY）再落檔。compat-ci `paths`、`non_evolvable_globs`、`tools/tests` 棘輪重釘、CI paths 覆蓋鎖在同一個 commit 收齊。
+- PRD §9 元件表**必附模組落點表**（照 SSOT §2 填）；落點對不上就先改 SSOT（含 WHY）再落檔。compat-ci `paths`、`non_evolvable_globs`、CI paths 覆蓋鎖在同一個 commit 收齊。
 - 子專案內的模組不往根層放（AutoClaude 走〈新增 Plugin 的 SOP〉、AISDLC_SDD 走 Rule 2、AgentConsole 走其 Architecture.md）；根層只放跨專案治理工具。
 - 首例：SelfImproving 於 2026-10-19 自 `tools/lib/si_*.py` 搬成 `tools/lib/selfimproving/`（入口 `tools/selfimproving.py` 不變）。
 
@@ -317,7 +317,7 @@ PowerShell 工具的 cwd **跨呼叫持續**。✅ 絕對路徑；✅ `Push-Loca
 1. **結案單線**：三本帳（缺陷／外部阻塞／結構性長債）的結案編修只准單一窗口做；並行包一律禁寫帳本。
 2. **修復棒串行**：動同一鎖持有面的修復包不得並行——前一棒收工且主控親驗後才派下一棒。
 3. **複審唯讀**：複審鏡全程唯讀＋禁自起背景長任務；審查期間主控不動工作樹（審查 agent 的背景子任務未確認全部結束前，視同審查窗口未關——同 session 實測：窗口誤判一次換來流程性 REJECT）。
-4. **收尾單人窗口**：淨減法（刪檔／合併鎖檔／`git rm`）與守衛線重釘儀式只准收尾單人窗口做。
+4. **收尾單人窗口**：淨減法（刪檔／合併鎖檔／`git rm`）只准收尾單人窗口做。
 
 🔴 **代理分支回主線一律走 `python tools/autopilot.py merge --branch <代理分支>`，不手工 merge／cherry-pick**（掌舵者 2026-11-25「真正的自動駕駛開發」；設計 `docs/02_architecture/Autopilot_Pipeline_Design.md` §3、ADR-XPLAT-018）。它在 repo 外獨立 clone 內 rebase 並跑與 pre-push 同款的全套，綠才 fast-forward 回主線；末行 `MERGE_VERDICT=`，紅就修分支後重跑（冪等）。為什麼不能只信代理交卷：代理自稱綠、卻沒跑到的守門（LOC 超限、tools/tests 過長行棘輪、帳本單列體積、缺陷號引用完整性）一律在這一步才現形——2026-11-29 同日四類全撞過。推送走 `python tools/autopilot.py push`（末行 `PUSH_VERDICT=`；推送範圍淨額棘輪逐 ref 判、帳本變更集中到尾端提交，設計 §4）；兩者從 linked worktree 執行時作用在主線工作樹。
 
@@ -373,7 +373,7 @@ python -m alembic upgrade head                                         # 🔴 �
 狀態機閉環：INIT → PRE_RUN_VALIDATE → EXECUTE(step) →（Token Guard：≥80% `/compact`、≥90% checkpoint）→ EVALUATE →（CORRECTION／ESCALATION → 自演化）→ DONE → GOAL_SYNTHESIS。
 
 - 架構約束以 `.importlinter` contract 機械強制（條數現查該檔）＋ LOC 分級政策：**分級表與絕對紅線唯一真相源＝`AutoClaude/tools/check_loc_budget.py`**（`LOC_TIERS`／`ABSOLUTE_LIMIT`），現查 `python AutoClaude/tools/check_loc_budget.py --json`；機械物＝`tools/tests/test_adr_xplat001_c1c2_lock.py::TestLocTierTableHasOnlyOneHome`。
-- 🔴 根層護欄層（`tools/` ＋ `.claude/hooks/`）另有**自己一套分級**（SSOT 同檔：`ROOT_TOOLS_TIERS`／`SPECIAL_FILES`／hub tier，hub 成員清單只縮不長）；`SPECIAL_FILES` 棘輪雙邊咬人（門檻明顯高於現值即阻塞並要求重釘為現值）。根層 `tools/tests/` 不受 LOC 分級管轄，但重釘要付代價（`tools/tests/test_adr_xplat001_c1c2_lock.py` 的 `repin_growth_problems()`：單輪淨額上限＋連續上升輪數上限，兩常數只准下修）。數字一律現查，本檔不複寫。
+- 🔴 根層護欄層（`tools/` ＋ `.claude/hooks/`）另有**自己一套分級**（SSOT 同檔：`ROOT_TOOLS_TIERS`／`SPECIAL_FILES`／hub tier，hub 成員清單只縮不長）；`SPECIAL_FILES` 棘輪雙邊咬人（門檻明顯高於現值即阻塞並要求重釘為現值）。根層 `tools/tests/` 不受 LOC 分級管轄、也不記行數帳（ADR-XPLAT-019）：某個測試類別支數變少時，提交訊息寫一行 `移除測試：<理由>`，`MIN_TESTS` 等數字由 `tools/autopilot.py merge` 寫。數字一律現查，本檔不複寫。
 
 ### 新增 Plugin 的 SOP
 

@@ -3749,6 +3749,17 @@ def collect_symbol_claims(repo_root: Path) -> list[tuple[str, str, str]]:
     return claims
 
 
+#: 退役名冊的家：ADR-XPLAT-019〈退役名冊〉表（第一欄反引號內的名稱或路徑）。
+_RETIRED_ROSTER_REL = "docs/04_planning/ADR/ADR-XPLAT-019-guard-line-ledger-retirement.md"
+
+
+def retired_names(repo_root: Path) -> frozenset[str]:
+    """退役名冊列出的符號與路徑：歷史文件仍可指名它們（不佔豁免額度、不改歷史文件）。"""
+    text = (repo_root / _RETIRED_ROSTER_REL).read_text(encoding="utf-8")
+    _, _, table = text.partition("\n## 退役名冊\n")
+    return frozenset(re.findall(r"^\| `([^`]+)` \|", table, re.M))
+
+
 def ghost_symbol_problems(
     claims: list[tuple[str, str, str]],
     index: frozenset[str],
@@ -3793,7 +3804,8 @@ class TestR78GhostSymbolClaims(unittest.TestCase):
         """主牙：引用面不得出現基線之外的幽靈符號。"""
         claims = collect_symbol_claims(_REPO_ROOT)
         problems = ghost_symbol_problems(
-            claims, python_symbol_index(_REPO_ROOT), _GHOST_SYMBOL_BASELINE)
+            claims, python_symbol_index(_REPO_ROOT),
+            _GHOST_SYMBOL_BASELINE | retired_names(_REPO_ROOT))
         self.assertEqual(problems, [], "發現幽靈符號：\n  " + "\n  ".join(problems))
 
     def test_the_baseline_is_not_stale(self) -> None:
@@ -4345,7 +4357,8 @@ class TestR81GhostPathClaims(unittest.TestCase):
     def test_no_ghost_path_claims(self) -> None:
         """主牙：引用面不得出現基線之外的幽靈路徑。"""
         problems = ghost_path_problems(
-            collect_path_claims(_REPO_ROOT), _REPO_ROOT, _GHOST_PATH_BASELINE)
+            collect_path_claims(_REPO_ROOT), _REPO_ROOT,
+            _GHOST_PATH_BASELINE | retired_names(_REPO_ROOT))
         self.assertEqual(problems, [], "發現幽靈路徑宣稱：\n  " + "\n  ".join(problems))
 
     def test_the_baseline_is_not_stale(self) -> None:

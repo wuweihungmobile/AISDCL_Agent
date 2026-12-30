@@ -683,7 +683,6 @@ on:
       - "tools/lib/harness_feed.py"
       - "tools/lib/quota_criteria.py"
       - "tools/lib/pace_contract.py"
-      - "tools/lib/guard_bucket_policy.py"
       # R98：本輪新建的六支根層 SSOT（失敗明細輪替／帳本陳舊度／額度 env 子系統／
       #      行事曆排程後端／哨兵武裝側／拋棄式 worktree 路徑判定）。漏列的代價逐字同
       #      DEF-101-042：只改該檔時其回歸鎖不會跑。🔴 本批是 R98 落地當輪漏登記、
@@ -1174,7 +1173,6 @@ on:
       - "tools/lib/harness_feed.py"
       - "tools/lib/quota_criteria.py"
       - "tools/lib/pace_contract.py"
-      - "tools/lib/guard_bucket_policy.py"
       # R98：本輪新建的六支根層 SSOT（失敗明細輪替／帳本陳舊度／額度 env 子系統／
       #      行事曆排程後端／哨兵武裝側／拋棄式 worktree 路徑判定）。漏列的代價逐字同
       #      DEF-101-042：只改該檔時其回歸鎖不會跑。🔴 本批是 R98 落地當輪漏登記、

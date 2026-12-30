@@ -49,7 +49,6 @@
    ```powershell
    python tools/check_defect_log_crossref.py --unresolved-count
    python tools/check_archive_required.py
-   python tools/tests/test_adr_xplat001_c1c2_lock.py --print-guard-lines
    python tools/session_resume_planner.py --pace
    ```
 4. 若要引用某個歷史裁決是否已生效：現查 `docs/04_planning/AutoSDD_Adjudication_*.md`
@@ -76,8 +75,8 @@
    （一次一筆，不平行）。每改完一批立刻跑一次
    `check_defect_log_crossref.py`（不帶參數）——某列超過 700 bytes 就當場
    刪減文字，**不要**塞進 grandfather／豁免清單。
-4. 全部改完：`check_archive_required.py` / `check_handoff_carriers.py` /
-   `--print-guard-lines` 皆 rc=0 → 全套 `python tools/run_root_unittests.py`
+4. 全部改完：`check_archive_required.py` / `check_handoff_carriers.py`
+   皆 rc=0 → 全套 `python tools/run_root_unittests.py`
    （背景跑，見下方 4）全綠才 commit。
 5. 寫交棒書前先過下方〈交棒書自查清單〉，避免自己製造新回歸。
 6. commit → 背景 push → 背景輪詢雲端 CI 到全部 completed，逐支查
