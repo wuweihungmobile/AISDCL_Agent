@@ -22,9 +22,9 @@
       "why": "法律判斷只能由人做；OIR 以 human 列承接（REQ-WP-78）"
     },
     "A54": {
-      "class": "human",
+      "class": "decision_retired",
       "coord": "PRD 施工圖 A7（TCS-WorkProgress §10.2）",
-      "why": "無人 commit／push 是掌舵者的安全裁決、不是待驗功能；OIR 以 k1 列承接（REQ-WP-78）"
+      "why": "掌舵者 2026-12-30 親打「A7 不准」：無人時不准 commit／push，依設計不做（PRD 修訂表 v2.1.65；OI-20261120-014 已退役）"
     }
   },
   "min_wall_seconds": {

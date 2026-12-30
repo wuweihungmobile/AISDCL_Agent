@@ -602,7 +602,7 @@
 | C02 | decision_retired | REQ-SS-02 軟線：掌舵者 2026-11-18 裁決「不設軟線、只留硬線」（`docs/02_architecture/SessionSwitch_CostModel_Design.md:16`、`:307` D-1）。沒有行為可驗 |
 | C14 | decision_retired | REQ-SS-14 hold 戳記：同日裁決「hold 整個不實作」（同檔 `:308` D-2） |
 | A53 | human | PRD §13 使用條款法務檢核（PRD:2710）：法律判斷，只能由人做；OIR 以 human 列承接（REQ-WP-78） |
-| A54 | human | 施工圖 A7 無人 commit／push（PRD:2718）：是掌舵者的安全裁決，不是待驗功能；OIR 以 k1 列承接（REQ-WP-78） |
+| A54 | decision_retired | 施工圖 A7 無人 commit／push：掌舵者 2026-12-30 親打「A7 不准」，依設計不做（PRD 修訂表 v2.1.65；原為 human、OIR 以 k1 列承接，該列已退役） |
 
 **覆蓋率**：100 條中 normal 96 條，每條都至少指定一個 E2E id（96／96＝100%）；例外 4 條，都在掌舵者判準允許的兩類內。新指定、待 A6 實作的案例：RV-PX01～49（r4：扣三處改指 PX17／PX19／PX37 為 46 個；PX08 改為自有案例）、RV-BC1、RV-SK1、RV-SK2、RV-SC3、RV-PP1、RV-F4、RV-UI1、RV-K2B、RV-OB4、RV-OB5，以及 §4 已列的 RV-KW8／KW9／IL1／H6／PB1／WB1／PR3／L3／T4／T5。
 
