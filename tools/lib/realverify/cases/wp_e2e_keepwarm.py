@@ -39,11 +39,11 @@ from .wp_e2e_batch import _last
 from .wp_e2e_drive import (
     _disarm_prefix,
     _drive_setup,
-    _switch_on_tasks,
     _events_of,
     _open_and_drive,
     _prefix_tasks,
     _run_driver,
+    _switch_on_tasks,
     mark_human_present,
 )
 from .wp_oir import oi
