@@ -961,7 +961,7 @@ class LedgerAppendLockTest(unittest.TestCase):
     連「建檔頭」與「重產對照表」都沒有互斥）。"""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory(prefix="rv_ledger_lock_")
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.ledger_path = self.root / "L.md"
@@ -1032,7 +1032,7 @@ class SchedLockSlotsTest(unittest.TestCase):
     當成「過期」刪掉——有四個案例本來就跑超過 900 秒，等於鎖被別人搶走。"""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory(prefix="rv_sched_slots_")
         self.addCleanup(self._tmp.cleanup)
         p = mock.patch.object(sched, "LOCK_PATH", Path(self._tmp.name) / "rv_sched.lock")
         p.start()

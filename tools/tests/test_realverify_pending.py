@@ -203,7 +203,7 @@ class PendingMainTest(unittest.TestCase):
     def _run_main(self, items, rc_map, alone_rc_map=None, table_error=None):
         harness = Harness(rc_map, alone_rc_map)
         buf = io.StringIO()
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(prefix="rv_pending_") as tmp:
             tmp_path = Path(tmp)
             with (mock.patch.object(pending, "choose", return_value=items),
                   mock.patch.object(pending, "spawn",
