@@ -87,7 +87,8 @@ def make_sandbox(prefix: str) -> tuple[Path, dict]:
     dest.parent.mkdir(parents=True)
     shutil.copyfile(_REPO / oi_params.PARAMS_REL, dest)
     cfg = json.loads(dest.read_text(encoding="utf-8"))
-    # stagger 1 分：三列同刻起跑會搶唯一的 driver.lock（後到者 deferred busy），看不到每窗名額判準
+    # stagger 1 分：三列同刻起跑會搶唯一的 driver.lock（後到者 deferred busy），
+    # 每窗名額判準就看不到了
     cfg.update(task_prefix=prefix, stagger_minutes=1, busy_backoff_minutes=1,
                retry_backoff_minutes=3, max_runs_per_window=2)
     dest.write_text(json.dumps(cfg), encoding="utf-8")
