@@ -50,6 +50,10 @@ def setUpModule() -> None:
     alive.start()
     unittest.addModuleCleanup(alive.stop)
 
+def park_chain_skip():
+    """失敗鏈替身的回傳：什麼都沒開。"""
+    return mock.Mock(kind="skipped", reason="test", attempts=[])
+
 class _Clock:
     """假時鐘：`sleep` 把時間往前推（觀察期不真的睡）。"""
 
@@ -140,6 +144,23 @@ class YieldTest(_Fence, unittest.TestCase):
         got = self.decide(None)
         self.assertEqual((got["act"], got["stuck"]), ("go", True))
 
+    def test_b_holder_gone_after_resume_and_a_driver_at_120s_is_primary_woke(self) -> None:
+        """AT-QW-64 B。WHY：主載具剛判 resume 就釋放 holder，接手的回合要時間才寫出第一筆；
+        觀察期內等到它就不得再開第二個駕駛。"""
+        rows = [self.row(-60), None]
+        seen: list = []
+        S = {"holder": lambda _sid: rows.pop(0) if len(rows) > 1 else None,
+             "holder_live": lambda _r: True, "sleep": self.clock.sleep}
+        _write_trace(self, "keepwarm_verdict", sid=SID, verdict="resume",
+                     at=(NOW + timedelta(seconds=1)).isoformat())
+
+        def driver(*_a, **_k):
+            seen.append(sum(self.clock.slept))
+            return {"kind": "ai", "timestamp": NOW.isoformat()} if seen[-1] >= 120 else None
+
+        with mock.patch("transcript_activity.live_driver", side_effect=driver):
+            got = park_yield.decide(SID, self.marker, {}, S, self.clock, lambda _s: None)
+        self.assertEqual((got["act"], got["reason"]), ("skip", "primary_woke"))
     def test_d_dead_or_never_mounted_goes_down(self) -> None:
         self.assertEqual(self.decide(self.row(300), live=False)["act"], "go")
         self.assertEqual(self.decide(None)["reason"], "no_primary")
@@ -429,16 +450,32 @@ class TakeoverTest(_Fence, unittest.TestCase):
         announce.assert_called_once()
         self.assertEqual(park.read_marker(SID)["outcome"]["takeover"], "failed_final")
 
+    def test_at_qw_69_a_refusal_during_takeover_ends_refused_not_failed_final(self) -> None:
+        """AT-QW-69③：接手時 spawn 站點回 L1 拒絕（RC10）＝終局 `refused`，不是失敗、不走另一路。"""
+        self.failed_marker()
+        self.rc = sandbox_scope.RC_SIDEEFFECT_REFUSED
+        with mock.patch("lib.sessionctl.park_announce.announce") as announce:
+            self.assertEqual(self.tick(), "refused")
+        announce.assert_not_called()
+        self.assertEqual(len(self.spawned), 1)
+        marker = park.read_marker(SID)
+        self.assertEqual((marker["status"], marker["outcome"]["takeover"]), ("refused", "refused"))
+
     def test_at_qw_74_expired_intent_without_a_new_transcript_fails_then_takes_over(self) -> None:
         park.write_marker(dict(_marker("H"), pkg=str(self.pkg)))
         old = (NOW - timedelta(seconds=quotawall_schema.SPAWN_INTENT_TTL_SEC + 30)).isoformat()
         _write_trace(self, quotawall_schema.EV_SPAWNING, sid=SID, handoff=str(self.pkg),
             route="FRESH",
                      fork=False, attempt=1, at=old)
-        with mock.patch("lib.sessionctl.park_announce.announce"):
+        with mock.patch("lib.sessionctl.park_announce.announce") as announce:
             self.assertEqual(self.tick(), "fired")
         names = [t["event"] for t in self.traces()]
         self.assertIn("park_intent_expired", names)
+        self.assertEqual(names.count(park_takeover.EV_TAKEOVER), 1)
+        announce.assert_called_once()  # handback＋佇列由 announce 落地
+        self.assertEqual(announce.call_args.args[3][-1]["reason"], "intent_expired")
+        self.assertEqual(park.read_marker(SID)["outcome"]["attempts"][0]["reason"],
+                         "intent_expired")
         self.assertEqual(len(self.spawned), 1)
 
     def test_at_qw_74_expired_intent_with_a_new_transcript_is_recovered(self) -> None:
@@ -708,6 +745,17 @@ class ForkSpawnSuccessTest(_Fence, unittest.TestCase):
         self.assertFalse([t for t in self.traces() if t["event"] == "session_switch_spawned"])
         self.assertIn("--fork-session", self.argvs[0])
 
+    def test_at_qw_72_a_rewrite_under_the_original_stem_is_not_a_fork(self) -> None:
+        """AT-QW-72②。WHY：同名改寫不是新視窗；算成功就是零駕駛卻報成功。"""
+        def rewrite() -> None:
+            tmp = self.proj / "swap.tmp"
+            tmp.write_text("{}\n{}\n{}\n", encoding="utf-8")
+            os.replace(tmp, self.orig)
+
+        with mock.patch("sys.stderr"):
+            self.assertNotEqual(self.spawn(fork=True, alive=True, during=rewrite), 0)
+        self.assertEqual(self.mark_resumed.call_count, 0)
+        self.assertIsNone(seal.handed_over(SID))
     def test_at_qw_72_a_new_uuid_transcript_is_a_handover_and_never_mark_resumed(self) -> None:
         fresh = "11111111-2222-3333-4444-555555555555"
         got = self.spawn(fork=True, alive=True, during=lambda: (self.proj / f"{fresh}.jsonl")
@@ -723,6 +771,37 @@ class ForkSpawnSuccessTest(_Fence, unittest.TestCase):
         self.assertNotIn("--fork-session", self.argvs[0])
         self.assertEqual(self.mark_resumed.call_count, 1)
 
+
+class FireStuckWindowConsentTest(_CliFence, unittest.TestCase):
+    """tools/lib/sessionctl/park_fire.py：關卡住的舊窗要登記時的同意（REQ-QW-33；AT-QW-43）。"""
+
+    LABEL = "AutoSDD_HandoffSpawn_798a7bf1_202611152002"
+
+    def fire(self, consent: bool) -> bool:
+        """到點時主載具判定卡住；回傳交給失敗鏈的 `stuck_close`。"""
+        self.backend.jobs.add(self.LABEL)
+        fields = quotawall_schema.marker_extra(NOW.timestamp(), "reset", NOW.timestamp() + 600,
+                                               consent, "")
+        park.write_marker(dict(_marker("H"), pkg=str(self.pkg), **fields))
+        seams = {"backend": self.backend, "platform": W32, "transcript": lambda _s: None,
+                 "alive": lambda _p: False}
+        env = dict(self.env, AUTOSDD_PARK_CLOSE_STUCK_WINDOW="1")  # job 環境的值不得算同意
+        stuck = {"act": "go", "reason": "", "stuck": True, "when": None}
+        with (mock.patch("lib.sessionctl.side_effect_gate.check", return_value=None),
+              mock.patch("transcript_activity.live_driver", return_value=None),
+              mock.patch("lib.sessionctl.park_cli._fire_route",
+                         return_value=(park.FIRE_FRESH, "t", None)),
+              mock.patch.object(park_yield, "decide", return_value=stuck),
+              mock.patch.object(park_chain, "run", return_value=park_chain_skip()) as chain):
+            self.cli.run(["--session-id", SID, "--fire", "--job", self.LABEL,
+                          "--pkg", str(self.pkg), "--fire-at", NOW.isoformat()],
+                         env=env, now=NOW, seams=seams)
+        chain.assert_called_once()
+        return chain.call_args.kwargs["stuck_close"]
+
+    def test_at_qw_43_a_stuck_window_is_closed_only_with_the_registered_consent(self) -> None:
+        self.assertIs(self.fire(False), False)
+        self.assertIs(self.fire(True), True)
 
 class FireL1RefusalNeverReadsThePrimaryTest(_CliFence, unittest.TestCase):
     """tools/lib/sessionctl/park_cli.py::_cmd_fire（AT-QW-69①）：L1 拒絕早於讀 holder、讓路、spawn；

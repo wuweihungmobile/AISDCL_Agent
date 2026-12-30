@@ -338,6 +338,52 @@ class TestStopHookWiring(unittest.TestCase):
         self.assertNotIn("\n", said)
         self.assertEqual(docs[""].get("decision"), "block", "對照：額度寬裕時同一份看板要推回")
 
+    def _in_process(self, mute: str, claim: str, *, undriven: bool = True):
+        """行程內跑 hook：靜音分類與 OIR 狀態由測試明給。回 (輸出 doc, mark_pushed 替身)。"""
+        import contextlib  # noqa: PLC0415
+        import io  # noqa: PLC0415
+
+        hook = _load(_HOOK)
+        payload = {"hook_event_name": "Stop", "session_id": "sid-handoff",
+                   "last_assistant_message": claim, "transcript_path": str(self.transcript)}
+        env = {"CLAUDE_PROJECT_DIR": str(_hermetic_project_dir(self.tmp)),
+               **calm_quota_env(self.tmp), "AUTOSDD_TRACE_DIR": str(self.tmp / "tr")}
+        rows = [{"id": "OI-1", "title": "沒人驅動的項", "kind": "work", "opened": "2026-01-01"}]
+        state = hook.gate.State(rows if undriven else [], [], 9, [])
+        out = io.StringIO()
+        with mock.patch.object(hook, "read_hook_payload", return_value=payload), \
+                mock.patch.object(hook, "_quota_mute", return_value=mute), \
+                mock.patch.object(hook, "work_evidence", return_value=True), \
+                mock.patch.object(hook.gate, "load_state", return_value=state), \
+                mock.patch.object(hook.gate, "mark_pushed") as pushed, \
+                mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+            os.environ.pop("AUTOSDD_UNATTENDED", None)
+            os.environ.pop("AUTOSDD_HANDOFF_GUARD_OFF", None)
+            self.assertEqual(hook.main(), 0)
+        return json.loads(out.getvalue() or "{}"), pushed
+
+    def test_the_quota_prep_band_turns_the_completion_gate_into_one_line(self) -> None:
+        # AT-QW-30：準備帶下完成閘只出一行 systemMessage；不推回，也不得記成「已推過」
+        doc, pushed = self._in_process("quota", "任務完成。")
+        self.assertNotIn("decision", doc)
+        self.assertIn("完成閘", doc.get("systemMessage", ""))
+        self.assertNotIn("\n", doc["systemMessage"])
+        self.assertEqual(pushed.call_count, 0)
+        doc, pushed = self._in_process("", "任務完成。")
+        self.assertEqual(doc.get("decision"), "block", "對照：額度寬裕時完成閘要推回")
+        self.assertEqual(pushed.call_count, 1)
+
+    def test_inside_the_quota_wall_none_of_the_three_pushbacks_fire(self) -> None:
+        # AT-QW-19：牆中三種推回（散文交棒、完成閘、無主紅 CI）同時成立也全部不出
+        self._ci_cache(red_gate={"rc": 1, "work": ["run 5（wf，#1）沒有合理理由：尚未修好"]})
+        doc, pushed = self._in_process("wall", _INCIDENT)
+        self.assertNotIn("decision", doc)
+        self.assertEqual(pushed.call_count, 0)
+        doc, pushed = self._in_process("", _INCIDENT)
+        self.assertEqual(doc.get("decision"), "block", "對照：同一輸入在牆外要推回")
+        for needle in ("AskUserQuestion", "完成閘", "run 5"):
+            self.assertIn(needle, doc["reason"])
+
     def test_a_missing_transcript_fails_open(self) -> None:
         done = self._run(transcript=str(self.tmp / "missing.jsonl"))
         self.assertEqual((done.returncode, done.stdout), (0, ""))

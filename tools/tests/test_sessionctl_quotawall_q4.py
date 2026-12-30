@@ -10,10 +10,12 @@ R218 QuotaWall Q4（含 W11a）守衛接線的驗收測試（TCS-QuotaWall AT-QW
 """
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import os
 import sys
+import types
 import unittest
 from _temp_scope import tempfile
 from datetime import UTC, datetime, timedelta
@@ -317,7 +319,18 @@ class StopSideTest(_Base):
             self.assertEqual(self.verdict(self.stop(tasks=[]), 60, env=injected, raw_env=injected),
                              "")
 
-    def test_at_qw_30_stop_hook_active_never_pushes(self) -> None:
+    def test_at_qw_18_seal_and_primary_gate_merge_into_one_and_watch_satisfies(self) -> None:
+        """AT-QW-18：封存閘同時成立 ⇒ 合併成一則、封存在主載具之前；running watch 視同有主載具。"""
+        watcher = {"id": "b2", "type": "shell", "status": "running",
+                   "command": f"python tools/sessionctl.py watch --sid {SID}"}
+        pk = self.with_park()
+        with pk[0], pk[1]:
+            self.assertEqual(self.verdict(self.stop(tasks=[watcher]), 60), "")
+            with mock.patch("lib.sessionctl.seal.stop_verdict", return_value="SEAL-GATE"):
+                why = self.verdict(self.stop(tasks=[]), 60)
+        self.assertTrue(why.startswith("SEAL-GATE\n\n"), why)
+        self.assertIn("主載具閘", why)
+    def test_stop_hook_active_never_pushes(self) -> None:
         """迴圈煞車：第二次 Stop（`stop_hook_active`）一律放行，額度類也不例外。"""
         self.assertEqual(self.verdict(self.stop(tasks=[], stop_hook_active=True), 93), "")
 
@@ -356,6 +369,40 @@ class StopSideTest(_Base):
             for _ in range(2):
                 self.assertIn("收尾還缺", self.verdict(self.stop(tasks=[KEEPWARM_SHELL]), 94))
 
+
+# ═══════════════════════════════════════════════════════════ Stop hook 接線（AT-QW-30）
+class StopHookYieldWiringTest(_Base):
+    """`.claude/hooks/sessionctl_guard.py` 的 OIR 讓路：準備帶不得設 `AUTOSDD_KEEPWARM_OFF`。"""
+
+    def run_hook(self, mute: str) -> tuple:
+        path = _REPO / ".claude" / "hooks" / "sessionctl_guard.py"
+        spec = importlib.util.spec_from_file_location("sc_guard_yield", path)
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        skip = types.SimpleNamespace(kind="skip")
+        with (mock.patch.object(guard, "read_hook_payload", return_value=self.stop(tasks=[])),
+              mock.patch.object(guard, "_backlog", return_value=None),
+              mock.patch.object(quotawall_guard, "mute", return_value=mute),
+              mock.patch("lib.openitems.gate.keepwarm_yields", return_value=True),
+              mock.patch("lib.sessionctl.switchexec.stop_fallback", return_value=skip),
+              mock.patch("lib.sessionctl.switchexec.stop_note", return_value=""),
+              mock.patch("lib.sessionctl.roster.stop_message", return_value=""),
+              mock.patch("lib.sessionctl.oldwin.take_unread_notice", return_value=""),
+              mock.patch("lib.sessionctl.oldwin.pending_manual_close", return_value=""),
+              mock.patch.object(converge, "stop_notice", return_value=""),
+              mock.patch.object(converge, "stop_verdict", return_value="") as verdict):
+            self.assertEqual(guard.main(), 0)
+        self.assertEqual(verdict.call_count, 1)
+        return verdict.call_args.args[1], verdict.call_args.kwargs["yield_oi"]
+
+    def test_at_qw_30_oir_yield_never_turns_keepwarm_off_in_the_quota_band(self) -> None:
+        """WHY：close 階段正需要掛主載具；OIR undriven 的讓路若照舊關保溫，就沒有人叫醒。"""
+        env, yielded = self.run_hook("quota")
+        self.assertNotIn("AUTOSDD_KEEPWARM_OFF", env)
+        self.assertFalse(yielded)
+        env, yielded = self.run_hook("")  # 對照：額度寬裕時照舊讓路
+        self.assertEqual(env.get("AUTOSDD_KEEPWARM_OFF"), "1")
+        self.assertTrue(yielded)
 
 # ═══════════════════════════════════════════════════════════ midwork（S-18）
 class MidworkPrimaryTest(_Base):
@@ -466,6 +513,10 @@ class ForwardStayAndFailureNoticeTest(_Base):
                 self.assertTrue(pkg.with_suffix(".resumed").exists())
                 self.assertFalse(pkg.with_suffix(".sealed").exists())
 
+                shell = {"id": "b9", "type": "shell", "status": "running",
+                         "command": "python tools/run_something.py"}
+                self.assertEqual(converge.stop_verdict(
+                    self.stop(tasks=[shell]), {}, **self.seams(50)), "", "冷叫醒閘不推")
 
 # ═══════════════════════════════════════════════════════════ 動詞與 status 列
 class VerbAndStatusTest(_Base):

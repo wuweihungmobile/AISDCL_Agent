@@ -231,20 +231,40 @@ class PlanLineTest(_Base):
                     self.assertEqual(plan["wake_at"], quotawall_schema.iso(reset + SKEW))
                 self.assertIsNone(holder.read(SID), "結束必須釋放保溫錨")
 
+    def test_at_qw_28_the_plan_line_is_flushed_before_the_first_sleep(self) -> None:
+        """REQ-QW-28。WHY：背景指令的輸出有緩衝；不 flush，主控整段睡眠期間讀不到首行憑證。"""
+        flushed: list = []
+        at_sleep: list = []
+
+        class _Out(io.StringIO):
+            def flush(inner) -> None:  # noqa: N805
+                flushed.append(inner.getvalue())
+
+        self.write(_asst(T0))
+        clock = _Clock(T0 + 1 * MIN, on_sleep=lambda _c: at_sleep.append(list(flushed)))
+        keepwarm.run(SID, self.path, t_kw_min=45, env=self.env, now_fn=clock.now,
+                     sleep_fn=clock.sleep, poll_sec=60.0, out=_Out(),
+                     read_quota=_const(93, T0 + 100 * MIN).read, refresh=_no_refresh,
+                     platform_name="win32")
+        self.assertTrue(at_sleep[0], "首次睡眠前一次 flush 都沒有")
+        self.assertIn("KEEPWARM_PLAN", at_sleep[0][-1])
     def test_chain_k_and_first_ping_follow_the_future_schedule_only(self) -> None:
         """REQ-QW-23／65、S-24。WHY：chain 只算未來還要付的 k 次；即使帳上已有 6 次歷史 ping，也不
         得因此改成 single 或 cap（歷史是沉沒成本）。第一個叫醒是錨點＋45 分的付費 ping，
         不是目標。"""
         reset = T0 + 100 * MIN
-        self.write(_asst(T0))
-        keepwarm_ledger.record_ping(SID, 6, 300_000, 9, keepwarm_ledger.human_mark(self.path),
-                              work=keepwarm_ledger.work_mark(self.path))
-        clock = _Clock(T0 + 1 * MIN)
-        _rc, out = self.run_kw(clock, _const(93, reset))
-        plan = _plan_line(out)
-        self.assertEqual((plan["mode"], plan["k"]), ("chain", "2"))
-        self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=ping k=7 n=9")
-        self.assertEqual(clock.t, T0 + 45 * MIN)
+        for history in (6, 9):  # 9＝已達 n*：歷史次數仍不得讓有目標的一輪退成 single／cap
+            with self.subTest(history=history):
+                self.write(_asst(T0))
+                keepwarm_ledger.record_ping(
+                    SID, history, 300_000, 9, keepwarm_ledger.human_mark(self.path),
+                    work=keepwarm_ledger.work_mark(self.path))
+                clock = _Clock(T0 + 1 * MIN)
+                _rc, out = self.run_kw(clock, _const(93, reset))
+                plan = _plan_line(out)
+                self.assertEqual((plan["mode"], plan["k"]), ("chain", "2"))
+                self.assertEqual(_verdict(out), f"KEEPWARM_VERDICT=ping k={history + 1} n=9")
+                self.assertEqual(clock.t, T0 + 45 * MIN)
 
     def test_no_park_skip_and_marker_does_not_stop_the_carrier(self) -> None:
         """REQ-QW-20、AT-QW-75。WHY：park 只是備援；armed 標記不得讓主載具不掛（舊行為＝park 一格
@@ -648,6 +668,23 @@ class WallAndDeferTest(_Base):
         self.assertEqual(wakes, {reset + SKEW, later + SKEW}, "defer 後 holder 的 wake_at 跟著改")
         self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
 
+    def test_a_defer_moves_the_reference_to_the_new_reset_at_100(self) -> None:
+        """REQ-QW-26、AT-QW-25⑤（MU-QW-38b）。WHY：延到新 reset 之後，提前重置要拿「新 reset、
+        100%」當參照；參照停在舊窗時，同一個新窗讀到 99 就被當成提前重置，主控早醒撞牆。"""
+        reset = T0 + 100 * MIN
+        later = reset + 40 * MIN
+        turn = reset + SKEW + 2 * MIN
+        quota = _Quota(lambda t: (99.5, reset) if t < reset + SKEW else
+                       ((100, later) if t < turn else
+                        ((99, later) if t < later + SKEW else (20, later + 300 * MIN))))
+        self.write(_asst(T0))
+        clock = _Clock(T0 + 1 * MIN)
+        _rc, out = self.run_kw(clock, quota)
+        self.assertIn("KEEPWARM_DEFER", out)
+        self.assertEqual(self.traces("keepwarm_early_reset"), [])
+        self.assertGreaterEqual(clock.t, later + SKEW)
+        self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
+
     def test_a_transcript_wall_with_a_fresh_new_window_resumes_on_the_target(self) -> None:
         """REQ-QW-26（逐字稿牆那格；E2E-QW-02 真跑暴露）。WHY：主鏈最後一筆是 `<synthetic>` 限額
         記錄時，牆要等主控續上才消失；到目標讀數已降到 20、reset 晚於目標＝伺服器已換新窗，若仍以
@@ -664,6 +701,88 @@ class WallAndDeferTest(_Base):
         self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
         self.assertAlmostEqual(clock.t, reset + SKEW, delta=60)
 
+    def test_a_full_reading_without_a_reset_resumes_on_the_original_target(self) -> None:
+        """AT-QW-25（100 但無 reset 那格）。WHY：沒有 reset 就不推算新時刻，照原目標叫醒。"""
+        reset = T0 + 100 * MIN
+        self.write(_asst(T0))
+        clock = _Clock(T0 + 1 * MIN)
+
+        def read(now: datetime):
+            full = now.timestamp() >= reset
+            axis = quota_policy.Axis("five_hour", 100 if full else 99.5,
+                                     None if full else _iso(reset))
+            return quota_policy.QuotaState((axis,), _iso(now.timestamp()), "test")
+
+        out = io.StringIO()
+        keepwarm.run(SID, self.path, t_kw_min=45, env=self.env, now_fn=clock.now,
+                     sleep_fn=clock.sleep, poll_sec=60.0, out=out, read_quota=read,
+                     refresh=_no_refresh, platform_name="win32")
+        self.assertEqual(_verdict(out.getvalue()), "KEEPWARM_VERDICT=resume")
+        self.assertEqual(self.traces("keepwarm_defer"), [])
+        self.assertAlmostEqual(clock.t, reset + SKEW, delta=60)
+
+    def test_at_qw_75_an_early_reset_of_a_park_target_voids_the_backup(self) -> None:
+        """AT-QW-75④。WHY：park 目標提前重置、原主人自己續跑後，備援憑證必須失效，否則到點時第二個
+        駕駛去動同一棵工作樹。"""
+        pkg = self.package(acked=False)
+        wake = T0 + 3 * 3600
+        now = datetime.now(UTC)
+        fire = (now + timedelta(hours=4)).isoformat()
+        marker = {"schema": park.SCHEMA, "sid": SID, "route": park.ROUTE_H, "status": "armed",
+                  "parked_at": now.isoformat(), "why": "測試：剩餘工作",
+                  "reset_at": fire, "fire_at": fire, "reason": "測試", "outcome": None,
+                  "axis": {"kind": "five_hour", "pct": 93.0},
+                  "valid_until": (now + timedelta(hours=9)).isoformat(), "pkg": str(pkg),
+                  "jobs": [{"role": "primary", "credential": "NextRunTime = x", "fire_at": fire,
+                            "label": "AutoSDD_HandoffSpawn_798a7bf1_202611152002"}],
+                  **quotawall_schema.marker_extra(wake, "reset", wake + 600, False, None)}
+        ok, why = park.write_marker(marker)
+        self.assertTrue(ok, why)
+        ref = wake - SKEW
+        quota = _Quota(lambda t: (93, ref) if t < T0 + 40 * MIN else (20, ref + 300 * MIN))
+        self.write(_asst(T0))
+        clock = _Clock(T0 + 1 * MIN)
+        _rc, out = self.run_kw(clock, quota)
+        self.assertEqual(_plan_line(out)["target_source"], "park")
+        self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
+        self.assertEqual(len(self.traces("keepwarm_early_reset")), 1)
+        self.assertEqual(self.ledger()["pings"], 0)
+        self.assertTrue(pkg.with_suffix(".resumed").exists())
+        self.assertFalse(park.credential_ok(park.read_marker(SID), datetime.now(UTC))[0])
+
+    def test_at_qw_76_the_wake_time_reading_is_refreshed_when_stale(self) -> None:
+        """AT-QW-76⑤。WHY：叫醒時刻拿陳舊快取判讀，提前重置與帳上讀數都會用舊數字。"""
+        reset = T0 + 400 * MIN
+        calls: list = []
+
+        def refresh(now: datetime):
+            calls.append(now.timestamp())
+            return _const(95, reset).read(now)
+
+        self.write(_asst(T0, ctx=200_000))
+        clock = _Clock(T0 + 1 * MIN)
+        out = io.StringIO()
+        keepwarm.run(SID, self.path, t_kw_min=45, env=self.env, now_fn=clock.now,
+                     sleep_fn=clock.sleep, poll_sec=60.0, out=out,
+                     read_quota=_Quota(lambda _t: (86, reset), age=300).read, refresh=refresh,
+                     platform_name="win32")
+        self.assertTrue(_verdict(out.getvalue()).startswith("KEEPWARM_VERDICT=ping"))
+        self.assertEqual((len(calls), calls[-1]), (2, clock.t), "啟動與叫醒各補量一次")
+        self.assertEqual(self.ledger()["last_ping_pct"], 95.0)
+
+    def test_at_qw_77_a_reading_older_than_the_reference_never_raises_it(self) -> None:
+        """AT-QW-77。WHY：早於參照的 99% 若抬高參照，之後任何讀數都像「已降」⇒ 誤判提前重置。"""
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        from lib.sessionctl import keepwarm_wake  # noqa: PLC0415
+
+        ref = (T0 + 100 * MIN, 89.0, T0)
+        for reading_at, want in ((T0 - 5 * MIN, 89.0), (T0 + 1 * MIN, 99.0)):
+            with self.subTest(older=reading_at < T0):
+                plan = SimpleNamespace(r=1.0, reset=T0 + 100 * MIN, reading_at=reading_at)
+                car = SimpleNamespace(plan=plan, early=True, ref=ref)
+                self.assertFalse(keepwarm_wake._check_early(car, T0 + 2 * MIN))
+                self.assertEqual(car.ref[1], want)
     def test_reading_unmeasurable_at_the_target_resumes_on_the_original_target(self) -> None:
         """REQ-QW-26（讀不到那格）。WHY：PRD §4.5.10 不猜時刻——讀不到就照原目標叫醒。"""
         reset = T0 + 100 * MIN
@@ -930,6 +1049,38 @@ class PingCostTest(_Base):
                 self.assertEqual(quotawall_schema.ping_costs(row), [])
                 self.assertEqual(self.traces("keepwarm_ping_cost"), [])
 
+    def test_a_v1_ledger_never_contributes_samples_even_in_the_new_shape(self) -> None:
+        """REQ-QW-75、MU-QW-65。WHY：舊版帳的樣本量自污染區間；欄位長得像新版也不得採信。"""
+        path = keepwarm_ledger.ledger_path(SID, write=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for schema, want in (("autosdd.keepwarm/1", []), (keepwarm_ledger.SCHEMA, [6.0])):
+            with self.subTest(schema):
+                path.write_text(json.dumps({"schema": schema, "sid": SID, "pings": 2,
+                                            "ping_costs": [{"pp": 6.0, "clean": True}]}),
+                                encoding="utf-8")
+                row = keepwarm_ledger.read_ledger(SID)
+                self.assertEqual((row["pings"], row["costs"]), (2, want))
+
+    def test_a_stale_reading_and_an_early_reset_leave_no_last_ping(self) -> None:
+        """AT-QW-80③⑥。WHY：陳舊讀數或換窗後留著上一筆，下一次的 Δ 就不是一次保溫的成本。"""
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        from lib.sessionctl import keepwarm_wake  # noqa: PLC0415
+
+        reset = T0 + 400 * MIN
+        stale = SimpleNamespace(r=17.0, reset=reset, stale=True)
+        row = {"last": (80.0, T0, 0), "last_n": 0, "last_reset": reset, "costs": [1.0]}
+        self.assertEqual(keepwarm_wake.ping_cost(SID, row, stale, T0 + 46 * MIN,
+                                                 live=lambda *_a: (0, True)),
+                         (None, [1.0], None))
+        self.write(_asst(T0, ctx=200_000))
+        self.run_kw(_Clock(T0 + 1 * MIN), _const(93, reset))
+        self.assertEqual(self.ledger()["last_ping_pct"], 93.0)
+        self.append(_asst(T0 + 46 * MIN, ctx=200_000))
+        renewed = _Quota(lambda t: (93, reset) if t < T0 + 60 * MIN else (20, reset + 300 * MIN))
+        _rc, out = self.run_kw(_Clock(T0 + 47 * MIN), renewed)
+        self.assertEqual(_verdict(out), "KEEPWARM_VERDICT=resume")
+        self.assertIsNone(self.ledger().get("last_ping_pct"))
     def test_only_the_latest_five_costs_are_kept(self) -> None:
         """AT-QW-80⑧。WHY：帳只留最近 5 筆，計畫取近 3 筆平均；無界成長會讓舊值壓住新情況。"""
         costs: list[float] = []
@@ -990,6 +1141,28 @@ class WatchCarrierTest(_Base):
         self.assertEqual(out.strip().splitlines()[-1].split()[0], "WATCH_VERDICT=keepwarm")
         self.assertEqual(w_clock.t, kw_clock.t)
 
+    def test_watch_and_keepwarm_give_the_same_sequence_of_wake_times(self) -> None:
+        """AT-QW-35。WHY：第一次相同、之後分岔一樣會讓主控在錯的時刻被叫醒。"""
+        reset = T0 + 100 * MIN
+        sequences = []
+        for carrier in ("keepwarm", "watch"):
+            self.setUp()
+            self._transcript()
+            self.path = self.tmp / f"{SID}.jsonl"
+            times, start = [], T0 + 1 * MIN
+            for _ in range(3):
+                clock = _Clock(start)
+                if carrier == "keepwarm":
+                    self.run_kw(clock, _const(93, reset))
+                else:
+                    self._watch(clock, _const(93, reset))
+                times.append(clock.t)
+                self.append(_asst(clock.t + 1))
+                start = clock.t + 2
+            sequences.append(times)
+        for kw_at, watch_at in zip(*sequences, strict=True):
+            self.assertAlmostEqual(kw_at, watch_at, delta=60)  # 一個輪詢步內
+        self.assertEqual(len(set(sequences[0])), 3)
     def test_watch_resume_that_cannot_record_says_the_backup_is_still_armed(self) -> None:
         """OI-20261224-006。WHY：watch 的 resume 路沒記成續跑時，主控若照做就與到點的備援同時動
         同一棵工作樹；必須講明備援仍在並給撤備援指令。"""
@@ -1022,6 +1195,25 @@ class WatchCarrierTest(_Base):
         self.assertEqual([r for r in self.traces("watch_verdict")
                           if r["verdict"] in ("keepwarm", "cap")], [])
 
+    def test_at_qw_34_a_stalled_agent_raises_nothing_until_the_wall_lifts(self) -> None:
+        """REQ-QW-18。WHY：牆中叫醒主控只會 429；名冊裡有停滯代理時，牆中仍只寫心跳，牆一解除
+        就照常判事件。"""
+        lifts = T0 + 10 * MIN
+        self._transcript()
+        clock = _Clock(T0 + 1 * MIN)
+        wall = _Quota(lambda t: (100 if t < lifts else 20, T0 + 200 * MIN))
+        agent = {"id": "a1", "type": "subagent", "last_at": _iso(T0 - 60 * MIN)}
+        out, beats = io.StringIO(), []
+        with mock.patch.object(watch, "write_heartbeat",
+                               side_effect=lambda *a: beats.append(a[3])):
+            watch.run(SID, watch.Cfg(), now_fn=clock.now, sleep_fn=clock.sleep, poll_sec=60.0,
+                      roster_fn=lambda: [agent], end_turn_fn=lambda _a: False,
+                      quota_fn=lambda: None, out=out, pid=os.getpid(), env=self.env,
+                      projects_dir=str(self.tmp), read_quota=wall.read, refresh=_no_refresh)
+        self.assertEqual(out.getvalue().strip().splitlines()[-1].split()[0],
+                         "WATCH_VERDICT=stall")
+        self.assertGreaterEqual(clock.t, lifts)
+        self.assertGreaterEqual(len([b for b in beats if b < lifts]), 3)
 
 if __name__ == "__main__":
     unittest.main()

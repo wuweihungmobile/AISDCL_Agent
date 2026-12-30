@@ -1454,6 +1454,19 @@ class R218F7AbandonIsNeverSilentTest(Base):
         self.assertEqual(oldwin.retry_count(self.pkg), 0)
         self.assertIn("請手動關閉舊視窗", oldwin.take_unread_notice(NEW))
 
+    def test_a_window_that_cannot_be_opened_degrades_the_same_way(self) -> None:
+        """AT-QW-50：`open_failed` 與 `image_not_allowed` 同處置（記降級、不重試、請人關）。"""
+        class _Locked(FakeApi):
+            def open(self, pid):
+                return None if pid == PID else super().open(pid)
+
+        res = oldwin.close_if_eligible(
+            OLD, NEW, self.pkg, api=_Locked(_tree()), self_pid=999, sleep=lambda s: None,
+            wait=0.2, **self.kw())
+        self.assertFalse(res["closed"])
+        self.assertIn("請手動關閉舊視窗", res["text"])
+        self.assertTrue(oldwin.events("oldwin_close_degraded"))
+        self.assertEqual(oldwin.retry_count(self.pkg), 0)
     def test_abandon_notice_names_pid_and_keeps_reminding_until_the_window_closes(self) -> None:
         self.write_transcript(OLD, [_human(self.human_minutes), _bg_call("toolu_bg", "sleep 99")])
         for _ in range(oldwin.MAX_TOTAL_RETRIES + 1):

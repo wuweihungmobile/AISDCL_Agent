@@ -1154,6 +1154,22 @@ class QuotaPreflightTest(unittest.TestCase):
         for stage in ("close", "wall"):
             self.assertEqual(self._imminent("CONTINUE", stage, 37.0), f"stage={stage}")
 
+    def test_short_window_reading_at_the_prepare_line_blocks_even_in_a_free_stage(self):
+        """AT-QW-94④：階段與判決都放行時，短窗原始讀數到準備門檻仍不得開燒額度案例。"""
+        env = quota_preflight.quota_gate.policy_env()
+        prepare = float(quota_preflight.quota_policy.load_policy(env)[0].prepare_pct)
+        for pct in (prepare, prepare + 5):
+            self.assertEqual(self._imminent("CONTINUE", "free", 100.0 - pct),
+                             f"short_window={pct:.0f}%>=prepare {prepare:.0f}%")
+        self.assertEqual(self._imminent("CONTINUE", "free", 100.0 - prepare + 1), "")
+
+    def test_an_unmeasurable_preflight_lets_the_case_run(self):
+        """AT-QW-94⑤：量不到（無輸出、子行程失敗、讀數壞值）一律放行。"""
+        for effect in ({"return_value": _qw_proc("", rc=1)}, {"side_effect": OSError("x")},
+                       {"return_value": _qw_proc("QUOTAWALL_PLAN=stage=none R=?\n")}):
+            with mock.patch.object(quota_preflight.subprocess, "run", **effect):
+                self.assertEqual(quota_preflight.imminent({}), "")
+
     def test_cases_that_spend_no_quota_still_run_in_a_blocked_batch(self):
         ran: list = []
         cases = [rv_cases.Case(cid, "fake", lambda ctx, c=cid: (ran.append(c), ctx.evidence("e")),
