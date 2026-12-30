@@ -11,10 +11,14 @@ skip，天花板永遠不會紅（失去「skip 變多」偵測）、M6 集合�
 呼叫與未分片時**同一組函式**判（`run_root_unittests.report_skip_census`／
 `report_windows_skip_tag_exemption_problems`），並先驗分片機制本身：缺片、切分摘要不符、
 各片測試集合有交集或聯集≠全集一律 rc=1。判準與 WHY 全文＝`tools/lib/suite_shard.py`。
+另加：彙總時把各片**實測**分鐘數與該平台 workflow 的 `timeout-minutes` 比，占比達 75% 就印
+`SHARD_BUDGET=warn` 與一行 GitHub 註記——**只警告、不影響 rc**（逼近上限不是壞掉，是「該加
+一片」的訊號；真的逾時時 GitHub 會取消該 job，事後才知道就來不及加片了）。
 rc：0 通過；1 判準不合格；2 用法錯誤。
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -25,6 +29,41 @@ import windows_skip_tags  # noqa: E402
 
 import _stdio_utf8  # noqa: E402,F401  # Windows 非 UTF-8 終端 print(✅/❌) 防崩潰保護
 import run_root_unittests as runner  # noqa: E402
+
+#: repo 根（`.github/workflows/` 的上層）——分片 workflow 的 `timeout-minutes` 從這裡讀。
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_WORKFLOW_DIR = _REPO_ROOT / ".github" / "workflows"
+
+
+def report_budget(directory: Path, platform: str) -> None:
+    """印各片**實測**分鐘數 vs 該平台 job 的上限；逼近就警告（**只警告、不影響 rc**）。
+
+    `platform` ＝分片實際跑的 OS（`win32`／`darwin`／`linux`），決定對照哪條 workflow 的
+    `timeout-minutes`（分片的機器與彙總的機器可以不同，故取自分片紀錄而非執行機）。
+    讀不到（`OSError`）或算不出（`ValueError`）時印 `SHARD_BUDGET=unknown` 與一行 GitHub
+    註記就收手：量不到不是壞掉，不該讓整個彙總 job 紅燈。
+    """
+    try:
+        if platform not in suite_shard.SHARD_WORKFLOWS:
+            raise ValueError(f"未知的分片平台：{platform!r}")
+        wf = _WORKFLOW_DIR / suite_shard.SHARD_WORKFLOWS[platform]
+        limit = suite_shard.job_limit_minutes(wf.read_text(encoding="utf-8"))
+        records = [json.loads(p.read_text(encoding="utf-8"))
+                   for p in sorted(Path(directory).glob("shard-*-of-*.json"))]
+        if not records:
+            raise ValueError(f"{directory} 內沒有 shard-*-of-*.json")
+        b = suite_shard.budget(records, limit)
+    except (OSError, ValueError) as exc:
+        reason = str(exc)
+        print(f"SHARD_BUDGET=unknown reason={reason}")
+        print(f"::warning title=分片時間量不到::{reason}")
+        return
+    print(f"SHARD_BUDGET={'warn' if b['warn'] else 'ok'} shard={b['heaviest']} "
+          f"minutes={b['minutes']} limit={b['limit']} pct={b['pct']}")
+    if b["warn"]:
+        print(f"::warning title=分片接近時間上限::最重的第 {b['heaviest']} 片實測 "
+              f"{b['minutes']} 分，占上限 {b['limit']} 分的 {b['pct']}%；"
+              "請把該 workflow 的 matrix.shard 加一片")
 
 
 def main(argv: list[str]) -> int:
@@ -47,6 +86,7 @@ def main(argv: list[str]) -> int:
         return 1
     print(f"✅ 分片機制自檢通過：{len(known_ids)} 支測試、各片無交集、聯集＝全集、"
           f"合併後實跑 {merged.testsRun} 支、skip {len(merged.skipped)} 支")
+    report_budget(Path(argv[0]), plat or sys.platform)
     census_rc = runner.report_skip_census(merged, runner._TESTS_DIR, platform=plat)
     exempt = runner.report_windows_skip_tag_exemption_problems(merged, known_ids=known_ids)
     return 1 if census_rc or exempt else 0

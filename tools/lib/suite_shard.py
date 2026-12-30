@@ -21,6 +21,11 @@ runner 內判）。
      負載加總一律用整數，避免跨單位浮點加總順序造成跨平台差異。
   ④ 種子沒有的單位：先看子鍵（類別級鍵）加總、再看母模組鍵按測試數比例分攤、最後用種子
      自己的「秒／測試」平均乘測試數（種子全空則 1.0）——全部由（單位集合、種子檔）決定。
+
+量測（實測分鐘）：種子推估的秒數只有上限、沒有人看**實際**跑了幾分鐘，等到真的超過
+GitHub 的 job 上限時那次 run 已被取消（事後才知道就來不及加片）。故每片跑完把實測秒數寫進
+紀錄（`seconds`），彙總時與該平台 job 的 `timeout-minutes` 比，到 `WARN_PCT`（75%）就印
+警告——**只警告、不讓 CI 變紅**（逼近上限不是壞掉，是「該加一片」的訊號）。
 """
 from __future__ import annotations
 
@@ -29,6 +34,7 @@ import json
 import os
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -51,6 +57,25 @@ SELFCHECK_HEADER_PREFIX = "❌ 分片機制自檢失敗"
 PROBLEM_LINE_PREFIX = "   - "
 #: 本次 `restrict()` 的結果（供 `record()` 寫紀錄）；`None`＝未分片或不是真實樹。
 _LAST: dict | None = None
+#: 分片**實測**分鐘數的提早警告線（占該平台 job 上限的百分比）。
+#: WHY 這條線是「提早提醒」而不是門檻：只有種子推估秒數有上限，沒有人看**實際**跑了幾分鐘，
+#: 等到真的超過 GitHub 的 job 上限時，那次 run 已被取消——事後才知道就來不及加片了。這裡在
+#: 75% 就出聲，讓人還能加一片（`matrix.shard` 加一項即可）；**只警告、不讓 CI 變紅**：
+#: 逼近上限不是壞掉，是「該加片了」的訊號。
+WARN_PCT = 75
+#: 分片平台（`sys.platform` 值）→ 該平台的分片 workflow 檔（`timeout-minutes` 的來源）。
+SHARD_WORKFLOWS: dict[str, str] = {
+    "win32": "windows-compat-ci.yml",
+    "darwin": "macos-compat-ci.yml",
+    "linux": "root-infra-ci.yml",
+}
+#: workflow 裡的 job 開頭行：縮排兩格、key 以冒號結尾。`on:` 底下的事件名也是這個形狀，
+#: 但事件名底下不會有 `AUTOSDD_TEST_SHARD`，故不會誤判（兩者都不影響取到的那一段）。
+_JOB_HEAD_RE = re.compile(r"^  [\w-]+:\s*$")
+#: 帶分片變數的那一行（縮排過、key 是 `AUTOSDD_TEST_SHARD`）；註解行不會命中（`#` 在 key 前）。
+_SHARD_ENV_RE = re.compile(r"^\s+AUTOSDD_TEST_SHARD:")
+#: job 層的 `timeout-minutes`（縮排四格；行尾可能有註解）。
+_TIMEOUT_RE = re.compile(r"^    timeout-minutes:\s*(\d+)")
 
 
 def parse(raw: str | None) -> tuple[int, int] | None:
@@ -156,7 +181,9 @@ def restrict(
     if not mine:
         raise ValueError(f"{ENV}={idx}/{total}：本片沒有任何測試（分片數超過派工單位數？）")
     _LAST = {"shard": [idx, total], "plan_sha": plan_digest(assignment),
-             "planned_ids": sorted(t.id() for t in mine)}
+             "planned_ids": sorted(t.id() for t in mine),
+             # 實測用：這一片真正開始跑的時刻（單調時鐘，不受系統時間調整影響）。
+             "started": time.monotonic()}
     print(f"[suite_shard] 本片 {idx}/{total}：{len(mine)}／{len(tests)} 支測試、"
           f"{sum(1 for v in assignment.values() if v == idx)}／{len(units)} 個派工單位"
           f"（plan_sha={_LAST['plan_sha']}）")
@@ -172,11 +199,83 @@ def record(ran: int, result: unittest.TestResult) -> int:
         # platform＝本片實際跑的 OS：彙總 job 可在別的 OS 跑，剖面鍵須取自紀錄（OI-20261217-029）
         body = dict(_LAST, tests_run=result.testsRun, platform=sys.platform,
                     skipped=[list(s) for s in skip_runtime_report.all_skips(result)])
+        # `started` 只是量測用的起點，不進 JSON（紀錄檔是跨機傳遞的產物，只留可解讀的欄位）；
+        # 換成「這一片實際跑了幾秒」——彙總時拿它跟平台上限比，逼近就提早警告。
+        started = body.pop("started", None)
+        body["seconds"] = (round(time.monotonic() - started, 1)
+                           if isinstance(started, (int, float)) and not isinstance(started, bool)
+                           else None)
         path = Path(out) / f"shard-{_LAST['shard'][0]}-of-{_LAST['shard'][1]}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
         print(f"[suite_shard] 分片紀錄已落檔：{path}")
     return ran
+
+
+def _shard_no(rec: dict) -> int:
+    """紀錄裡的片號（1 起算）；缺欄位時點名錯誤（要能點名「是哪一片」）。"""
+    shard = rec.get("shard")
+    if isinstance(shard, (list, tuple)) and shard:
+        return int(shard[0])
+    if isinstance(shard, int) and not isinstance(shard, bool):
+        return shard
+    raise ValueError(f"分片紀錄缺 shard 欄位（無法點名是哪一片）：{rec!r}")
+
+
+def budget(records: list[dict], limit_min: float) -> dict:
+    """各片**實測**秒數 vs 該平台 job 上限（分鐘）→ 最重片與占比。純函式。
+
+    `records` ＝各片落下的紀錄（每筆含 `shard` 與 `seconds`）。回
+    `{"heaviest": 片號, "minutes": 最重片分鐘, "limit": limit_min, "pct": 百分比,
+    "warn": pct >= WARN_PCT}`。任一片缺 `seconds` 或不是數字 ⇒ `ValueError`（點名片號）：
+    缺實測值**不能**當 0——那會把「量不到」說成「跑得很快」，正好掩掉要提醒的情況。
+    """
+    if not records:
+        raise ValueError("沒有任何分片紀錄")
+    if isinstance(limit_min, bool) or not isinstance(limit_min, (int, float)) or limit_min <= 0:
+        raise ValueError(f"時間上限必須是正數：{limit_min!r}")
+    best_sec: float | None = None
+    heaviest = 0
+    for rec in records:
+        no = _shard_no(rec)
+        secs = rec.get("seconds")
+        if isinstance(secs, bool) or not isinstance(secs, (int, float)):
+            raise ValueError(f"片 {no} 的紀錄缺 seconds 欄位或不是數字：{secs!r}")
+        if best_sec is None or secs > best_sec or (secs == best_sec and no < heaviest):
+            best_sec, heaviest = secs, no
+    minutes = round(best_sec / 60.0, 1)
+    pct = int(best_sec / 60.0 / limit_min * 100.0 + 0.5)  # 四捨五入到整數百分比
+    return {"heaviest": heaviest, "minutes": minutes, "limit": limit_min,
+            "pct": pct, "warn": pct >= WARN_PCT}
+
+
+def job_limit_minutes(workflow_text: str) -> int:
+    r"""從 workflow 文字取出「帶 `AUTOSDD_TEST_SHARD` 的那個 job」的 `timeout-minutes`。
+
+    不准用 PyYAML（彙總那台機器要能零相依跑這段判準），故以縮排解析：job 是縮排兩格、
+    以冒號結尾的行（`^  [\w-]+:\s*$`）；切成一段一段，找出含 `AUTOSDD_TEST_SHARD:` 的
+    那一段，再取段內縮排四格的 `timeout-minutes: <數字>`（行尾可能有註解）。找不到、
+    或找到不只一段 ⇒ `ValueError`（說明原因）：不只一段＝分片變數被設在不只一個 job
+    （某步於是悄悄只跑一片），上限也就無從判斷。
+    """
+    lines = workflow_text.splitlines()
+    heads = [i for i, ln in enumerate(lines) if _JOB_HEAD_RE.match(ln)]
+    segments: list[list[str]] = []
+    for idx, start in enumerate(heads):
+        end = heads[idx + 1] if idx + 1 < len(heads) else len(lines)
+        seg = lines[start:end]
+        if any(_SHARD_ENV_RE.match(ln) for ln in seg):
+            segments.append(seg)
+    if not segments:
+        raise ValueError("workflow 內找不到帶 AUTOSDD_TEST_SHARD 的 job（時間上限無從得知）")
+    if len(segments) > 1:
+        raise ValueError(f"workflow 內有 {len(segments)} 段帶 AUTOSDD_TEST_SHARD"
+                         "（分片變數應只在分片 job 設定）")
+    for ln in segments[0]:
+        m = _TIMEOUT_RE.match(ln)
+        if m:
+            return int(m.group(1))
+    raise ValueError("帶 AUTOSDD_TEST_SHARD 的 job 沒有 timeout-minutes")
 
 
 def judge(fn, empty, *args, **kwargs):

@@ -16,6 +16,7 @@ import re
 import shutil
 import sys
 import textwrap
+import time
 import unittest
 from _temp_scope import tempfile
 from pathlib import Path
@@ -303,7 +304,7 @@ class _RecordsMixin:
                          if self.assign[dispatch_granularity.dispatch_key(t)] == i)
             rec = {"shard": [i, 3], "plan_sha": self.sha, "planned_ids": ids,
                    "tests_run": len(ids), "skipped": [[ids[0], "[ENV-DISABLED] x"]],
-                   "platform": sys.platform}
+                   "platform": sys.platform, "seconds": 600.0}
             if mutate:
                 mutate(i, rec)
             (d / f"shard-{i}-of-3.json").write_text(json.dumps(rec), encoding="utf-8")
@@ -405,7 +406,8 @@ class MergeRecordsTest(_RecordsMixin, unittest.TestCase):
         """修前紅：紀錄沒有 platform，彙總只能拿執行機 `sys.platform` 當剖面鍵。"""
         d = self._dir()
         with mock.patch.object(S, "_LAST", {"shard": [1, 3], "plan_sha": "x",
-                                            "planned_ids": []}), \
+                                            "planned_ids": [],
+                                            "started": time.monotonic()}), \
                 mock.patch.dict(os.environ, {S.ENV_OUT: str(d)}), \
                 mock.patch.object(sys, "stdout", new=mock.MagicMock()):
             S.record(0, unittest.TestResult())
@@ -932,6 +934,138 @@ class ChildEnvTest(unittest.TestCase):
             self.assertNotIn(_ENV, child)
             self.assertNotIn(S.ENV_OUT, child)
             self.assertNotIn("AUTOSDD_PARALLEL_TESTS", child)
+
+
+class ShardBudgetTest(unittest.TestCase):
+    """分片**實測**分鐘 vs 該平台 job 上限：逼近就提早警告（**只警告、不讓 CI 變紅**）。
+
+    存在理由：種子檔推估的秒數有上限，但沒有人看**實際**跑了幾分鐘——等到真的超過
+    GitHub 的 job 上限，那次 run 已被取消，事後才知道就來不及加片了。故每片記下實測秒數，
+    彙總時與該平台 workflow 的 `timeout-minutes` 比，到 75% 就出聲。"""
+
+    _WF_DIR = _REAL.parents[1] / ".github" / "workflows"
+    #: 三條分片 workflow 與其分片 job 名（`timeout-minutes` 的真實出處）
+    _REAL_WORKFLOWS = (("windows-compat-ci.yml", "windows-unittests"),
+                       ("macos-compat-ci.yml", "macos-unittests"),
+                       ("root-infra-ci.yml", "root-infra-unittests"))
+
+    def test_budget_picks_the_heaviest_shard_and_warns_from_the_threshold(self) -> None:
+        """上限 20 分：890 秒（74%）不警告、900 秒（75%）警告。線畫在 75%——早太多是狼來鼻，
+        晚太多就來不及加片。回報的必須是**最重那一片的片號**（不是片數、不是平均值）。"""
+        recs = [{"shard": [1, 3], "seconds": 100.0},
+                {"shard": [2, 3], "seconds": 890.0},
+                {"shard": [3, 3], "seconds": 400.0}]
+        got = S.budget(recs, 20)
+        self.assertEqual(got["heaviest"], 2)
+        self.assertEqual(got["minutes"], 14.8)
+        self.assertEqual(got["limit"], 20)
+        self.assertEqual(got["pct"], 74)
+        self.assertFalse(got["warn"])
+        recs[1]["seconds"] = 900.0
+        over = S.budget(recs, 20)
+        self.assertEqual(over["pct"], 75)
+        self.assertEqual(over["heaviest"], 2)
+        self.assertTrue(over["warn"])
+
+    def test_a_record_without_seconds_names_the_shard_instead_of_pretending_zero(self) -> None:
+        """缺實測值**不能**當 0：那會把「量不到」說成「跑得很快」，正好掩掉要提醒的情況。
+        必須丟錯且**點名是哪一片**——不知道是哪一片，就沒有人知道該去看哪個 runner。"""
+        recs = [{"shard": [1, 3], "seconds": 10.0}, {"shard": [2, 3]}]
+        with self.assertRaises(ValueError) as ctx:
+            S.budget(recs, 20)
+        self.assertIn("2", str(ctx.exception))
+        recs[1]["seconds"] = "很久"
+        with self.assertRaises(ValueError) as ctx:
+            S.budget(recs, 20)
+        self.assertIn("2", str(ctx.exception))
+
+    def test_the_parsed_job_limit_matches_the_real_workflow_timeout(self) -> None:
+        """上限必須跟 workflow 裡的 `timeout-minutes` 一致：不一致 ⇒ 警告線畫在錯的地方
+        （太早＝狼來鼻、太晚＝事後才知道）。以 PyYAML 解析真檔對照（另一套獨立實作）。"""
+        import yaml
+
+        for name, job in self._REAL_WORKFLOWS:
+            with self.subTest(wf=name):
+                text = (self._WF_DIR / name).read_text(encoding="utf-8")
+                expected = yaml.safe_load(text)["jobs"][job]["timeout-minutes"]
+                self.assertEqual(S.job_limit_minutes(text), expected)
+        # 三條分片 workflow 都得在對照表裡（新增平台時別忘了登記，否則量不到就沒人知道）。
+        self.assertEqual(sorted(n for n, _ in self._REAL_WORKFLOWS),
+                         sorted(S.SHARD_WORKFLOWS.values()))
+
+    def test_a_workflow_without_the_shard_job_or_with_two_of_them_is_an_error(self) -> None:
+        """找不到分片 job（上限無從得知）或找到不只一段（分片變數被設在不只一個 job ⇒ 某步
+        悄悄只跑一片）都要丟錯，不能默默抓第一個 `timeout-minutes` 當答案。"""
+        none = "jobs:\n  other:\n    timeout-minutes: 10\n    steps:\n      - run: echo hi\n"
+        with self.assertRaises(ValueError):
+            S.job_limit_minutes(none)
+        two = ("jobs:\n  a:\n    timeout-minutes: 10\n    steps:\n      - env:\n"
+               "          AUTOSDD_TEST_SHARD: \"1/2\"\n  b:\n    timeout-minutes: 20\n"
+               "    steps:\n      - env:\n          AUTOSDD_TEST_SHARD: \"2/2\"\n")
+        with self.assertRaises(ValueError):
+            S.job_limit_minutes(two)
+        # 對照組：只有一段時要抓得到**那一段**的 timeout-minutes（不是檔裡第一個）。
+        one = ("jobs:\n  a:\n    timeout-minutes: 10\n    steps:\n      - env:\n"
+               "          AUTOSDD_TEST_SHARD: \"1/2\"\n")
+        self.assertEqual(S.job_limit_minutes(one), 10)
+
+    def test_record_writes_the_measured_seconds_and_not_the_start_mark(self) -> None:
+        """紀錄裡要有數字 `seconds`（實測）、**不得**有 `started`（那是量測用的起點，不是
+        跨機傳遞的資料）；缺了 `seconds`，彙總就量不到這一片實際跑了幾分鐘。"""
+        d = Path(tempfile.mkdtemp(prefix="shard_budget_"))
+        self.addCleanup(lambda: shutil.rmtree(d, ignore_errors=True))
+        with mock.patch.object(S, "_LAST", {"shard": [1, 3], "plan_sha": "x",
+                                            "planned_ids": [],
+                                            "started": time.monotonic()}), \
+                mock.patch.dict(os.environ, {S.ENV_OUT: str(d)}), \
+                mock.patch.object(sys, "stdout", new=mock.MagicMock()):
+            S.record(0, unittest.TestResult())
+        body = json.loads((d / "shard-1-of-3.json").read_text(encoding="utf-8"))
+        self.assertNotIn("started", body)
+        self.assertIsInstance(body["seconds"], float)
+        self.assertGreaterEqual(body["seconds"], 0.0)
+
+    def test_report_budget_warns_near_the_limit_and_survives_missing_data(self) -> None:
+        """逼近上限要出聲（`SHARD_BUDGET=warn` ＋ GitHub 註記）；量不到也要出聲但**不得丟
+        例外**（量不到不是壞掉，不該讓整個彙總 job 紅燈——這是提早提醒，不是門檻）。"""
+        import contextlib
+        import io
+
+        import shard_census
+
+        limit = S.job_limit_minutes(
+            (self._WF_DIR / S.SHARD_WORKFLOWS["linux"]).read_text(encoding="utf-8"))
+        d = Path(tempfile.mkdtemp(prefix="shard_budget_"))
+        self.addCleanup(lambda: shutil.rmtree(d, ignore_errors=True))
+
+        def write(records: list[dict]) -> None:
+            for rec in records:
+                (d / f"shard-{rec['shard'][0]}-of-{len(records)}.json").write_text(
+                    json.dumps(rec), encoding="utf-8")
+
+        def run() -> str:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                shard_census.report_budget(d, "linux")
+            return buf.getvalue()
+
+        write([{"shard": [1, 2], "seconds": limit * 60 * 0.7},
+               {"shard": [2, 2], "seconds": 10.0}])
+        quiet = run()
+        self.assertIn("SHARD_BUDGET=ok", quiet)
+        self.assertNotIn("::warning", quiet)
+
+        write([{"shard": [1, 2], "seconds": limit * 60},
+               {"shard": [2, 2], "seconds": 10.0}])
+        loud = run()
+        self.assertIn("SHARD_BUDGET=warn", loud)
+        self.assertIn("::warning title=分片接近時間上限::", loud)
+
+        # 缺 seconds：量不到 ⇒ unknown，而且**不丟例外**（rc 不受影響）。
+        write([{"shard": [1, 2]}, {"shard": [2, 2]}])
+        unknown = run()
+        self.assertIn("SHARD_BUDGET=unknown", unknown)
+        self.assertIn("::warning title=分片時間量不到::", unknown)
 
 
 if __name__ == "__main__":
