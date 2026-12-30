@@ -21,6 +21,7 @@ from . import CaseContext, case
 from .prd_px_lib import ev, t5, t5_sandbox_env
 from .quotawall_keepwarm import _Clock, _Kw, _last_verdict
 from .quotawall_keepwarm_early import _chain_pair
+from .quotawall_park_window import MainWindows
 from .quotawall_plan import LOW_MIN_CTX
 from .quotawall_replay_lib import INCIDENT_SID, NOWIN, incident_lines
 from .sessionctl_park import PY, ctl_env, run, write_park_grade_quota
@@ -67,7 +68,9 @@ def _yield_run(ctx: CaseContext, bad: list[str]) -> Sandbox:
     write_park_grade_quota(sb)
     clock = _Clock()
     clock.fn = lambda _t: {"five_hour": (97.0, clock.reset_in(2 * 3600))}
-    with t5(sb, clock.responder()) as stub:
+    # 原主視窗活著，到點才走得到讓路判定（R-4.5.17-3）
+    with t5(sb, clock.responder()) as stub, MainWindows() as wins:
+        wins.open(sb)
         env = t5_sandbox_env(sb, stub, **LOW_MIN_CTX)
         kw = _Kw(sb, env, tr.parent, clock)
         until = time.time() + 60
