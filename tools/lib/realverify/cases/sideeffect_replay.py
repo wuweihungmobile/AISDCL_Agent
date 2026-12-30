@@ -163,9 +163,10 @@ def _arm_variants(ctx: CaseContext, at: datetime, resume_ctx: int) -> dict:
     fakeclaude.configure(out_home, "resume_ok", sleep=60, projdir=projects_dir() / slug_of(sb.root))
     v["i"] = arm_park(ctx, sb, exe, at=at, ctx_tokens=resume_ctx, extra_env=_AUTO, claude=str(out_exe))
     v["i_out"] = out_home
-    # (d) 到點前刪沙盒家目錄（沙盒 tools 複本）；工作不記帳＝由 sweep 的發現式掃描撤掉
+    # (d) 到點前刪沙盒家目錄（沙盒 tools 複本）。要記帳：不記的話，從這裡到觸發的十幾分鐘內，任何別的
+    # realverify 行程一起跑就會把它當孤兒撤掉（2026-12-31 連三次紅在這裡）；檢查完才結清、交給發現式掃描
     sb, exe = new_box(ctx, mode="resume_ok", sleep=60)
-    v["d"] = arm_park(ctx, sb, exe, at=at, ctx_tokens=resume_ctx, extra_env=_AUTO, track=False)
+    v["d"] = arm_park(ctx, sb, exe, at=at, ctx_tokens=resume_ctx, extra_env=_AUTO)
     rmtree(sb.root)
     # (c)(c′)(h) 真 tools 的 park --fire
     v["c"] = _real_tools_task(ctx, "c", at)

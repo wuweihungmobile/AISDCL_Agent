@@ -1280,51 +1280,81 @@ class ParkBackupGraceCarrierTest(unittest.TestCase):
                 spawn_trace(sb, "forward_pass"), [{"event": "forward_pass", "cond": 5}])
 
 
-class Wp47CapCellAlignmentTest(unittest.TestCase):
-    """RV-WP47 的 4 列觸發跨約 6 分，須全落在同一個 60 分窗格；以產品真 `throttle.window` 驗證
-    對齊後當前格餘量恆 ≥ 觸發跨度（OI-20261216-009 鄰案，原約 10% 機率跨格界誤紅）。"""
+class DriverShimTest(unittest.TestCase):
+    """真排程觸發的驅動器不繼承測試行程的環境，靠墊片帶資料。帶錯了，RV-WP47／56 會隨帳號當下的額度變紅
+    （2026-12-30 RV-WP56 等了 73 分鐘才判失敗），或把同時在跑的別案的 RV-L1 算成自己的。"""
 
-    def test_every_reset_phase_ends_with_enough_room_in_the_cell(self):
+    def _run_shim(self, home: Path, via: str) -> tuple[dict, dict]:
+        from lib.realverify.cases import wp_e2e_drive  # noqa: PLC0415
+
+        (home / "traces").mkdir()
+        (home / "qcache").mkdir()
+        shim = home / "traces" / "headless_on.py"
+        shim.write_text(wp_e2e_drive._SWITCH_SHIM, encoding="utf-8")
+        reading = home / "qcache" / "autosdd_quota.json"
+        reading.write_text(json.dumps({"measured_at": "2026-01-01T00:00:00+08:00", "axes": [
+            {"kind": "five_hour", "pct": 5, "resets_at": "2026-01-01T04:00:00+08:00", "via": via}]}),
+            encoding="utf-8")
+        target = home / "driver.py"
+        target.write_text("import json, os, sys\nprint(json.dumps([dict(os.environ), sys.argv]))\n",
+                          encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if k != "AUTOSDD_QUOTA_CACHE_DIR"}
+        p = subprocess.run([sys.executable, str(shim), str(target), "run-driver"], env=env,
+                           capture_output=True, encoding="utf-8", timeout=60, check=True)
+        seen, argv = json.loads(p.stdout)
+        self.assertEqual(argv, [str(target), "run-driver"])
+        return seen, json.loads(reading.read_text(encoding="utf-8"))
+
+    def test_driver_gets_a_fresh_fixed_reading_and_a_caller_tag(self):
+        from datetime import datetime, timedelta  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory(prefix="rv_shim_") as d:
+            seen, body = self._run_shim(Path(d), "rv")
+            self.assertEqual(seen["AUTOSDD_QUOTA_CACHE_DIR"], str(Path(d) / "qcache"))
+            self.assertEqual(seen["REALVERIFY_CALLER"], Path(d).name)
+        age = datetime.now().astimezone() - datetime.fromisoformat(body["measured_at"])
+        self.assertLess(age, timedelta(minutes=2))  # 過了快取壽命就會去問真端點
+        self.assertEqual(body["axes"][0]["resets_at"], "2026-01-01T04:00:00+08:00")  # 錨點不得跟著動
+
+    def test_a_real_reading_is_never_restamped(self):
+        with tempfile.TemporaryDirectory(prefix="rv_shim_") as d:
+            seen, body = self._run_shim(Path(d), "endpoint")
+        self.assertNotIn("AUTOSDD_QUOTA_CACHE_DIR", seen)
+        self.assertTrue(body["measured_at"].startswith("2026-01-01"))
+
+    def test_four_triggers_share_one_cap_cell(self):
+        """RV-WP47 判「同一窗只真跑 2 列」：4 次觸發（0～12 分內）換了格，名額就重新算。
+        `--pace` 的剩餘分鐘是整數，錨點會有 1 分內的抖動，一併算進去。"""
         from datetime import datetime, timedelta  # noqa: PLC0415
 
         from lib.openitems import throttle  # noqa: PLC0415
-        from lib.realverify.cases import wp_e2e_sched as sched_cases  # noqa: PLC0415
+        from lib.realverify.cases import wp_e2e_sched  # noqa: PLC0415
 
-        now = datetime(2026, 12, 16, 12, 0).astimezone()
-        for tenth in range(1, 3000):  # 距 reset 0.1～300 分，每 0.1 分一格相位
-            reset_in = tenth / 10
-            wait = sched_cases.cell_wait_seconds(reset_in, 60)
-            if wait >= reset_in * 60:
-                continue  # 睡過真 reset：錨換了，由下一輪重量處理（見 test_realign_*）
-            later = now + timedelta(seconds=wait)
-            reset_at = now + timedelta(minutes=reset_in)
-            _start, end = throttle.window(later, reset_at, {"cap_window_minutes": 60})
-            room = (end - later).total_seconds() / 60
-            self.assertGreaterEqual(room, sched_cases.CELL_NEED_MIN, reset_in)
+        opened = datetime(2026, 12, 31, 12, 0).astimezone()
+        reset = opened + timedelta(minutes=wp_e2e_sched._QUOTA_RESET_MIN)
+        for sec in range(1, 12 * 60, 7):
+            now = opened + timedelta(seconds=sec)
+            anchor = now + timedelta(minutes=(reset - now) // timedelta(minutes=1))
+            start, _end = throttle.window(now, anchor, {"cap_window_minutes": 60})
+            self.assertLessEqual(start, opened, sec)
 
-    def test_realign_remeasures_after_sleeping_past_a_real_reset(self):
-        from lib.realverify.cases import wp_e2e_sched as sched_cases  # noqa: PLC0415
+    def test_rows_written_for_a_driver_name_their_caller(self):
+        with tempfile.TemporaryDirectory(prefix="rv_shim_") as d, \
+                mock.patch.dict(os.environ, {"REALVERIFY_CALLER": "sbx_abc"}):
+            led = Path(d) / "ledger.md"
+            runner.run("t", [runner.Case("RV-T-ok", "t", lambda ctx: None, (), False)], ledger_path=led)
+            self.assertIn("呼叫者=sbx_abc", led.read_text(encoding="utf-8").splitlines()[-1])
 
-        seen = iter([5.0, 200.0])  # 距 reset 5 分（餘量不足）→ 睡完重量，新錨 200 分 → 足夠
-        slept: list[float] = []
-        total = sched_cases._align_to_cap_cell(60, measure=lambda: next(seen), sleep=slept.append)
-        self.assertEqual(slept, [360.0])
-        self.assertEqual(total, 360.0)
 
-    def test_realign_gives_up_loudly_instead_of_letting_a_bad_phase_through(self):
-        from lib.realverify.cases import wp_e2e_sched as sched_cases  # noqa: PLC0415
-        from lib.realverify.driver import EnvMissing  # noqa: PLC0415
+class SmoothedCapReadingTest(unittest.TestCase):
+    def test_px06_reads_the_cap_after_smoothing(self):
+        """首行的 cap 是原始值、會跟著水位來回跳；讀錯行，緩升正常也會被判成抖動（2026-12-31 RV-PX06）。"""
+        from types import SimpleNamespace  # noqa: PLC0415
 
-        with self.assertRaises(EnvMissing):
-            sched_cases._align_to_cap_cell(60, measure=lambda: 5.0, sleep=lambda _s: None)
+        from lib.realverify.cases import prd_px_long  # noqa: PLC0415
 
-    def test_rolling_window_needs_no_wait_and_tiny_cell_is_refused(self):
-        from lib.realverify.cases import wp_e2e_sched as sched_cases  # noqa: PLC0415
-
-        self.assertEqual(sched_cases.cell_wait_seconds(None, 60), 0.0)
-        self.assertEqual(sched_cases.cell_wait_seconds(120.0, 60), 0.0)  # 整除＝整格
-        with self.assertRaises(ValueError):
-            sched_cases.cell_wait_seconds(30.0, 6)
+        out = "QUOTA_VERDICT=CONTINUE cap=8 mdl=opus\n現在可派 3 個 agent（硬上限 cap=4，本視窗已用 0 次）\n"
+        self.assertEqual(prd_px_long._cap(SimpleNamespace(stdout=out)), 4)
 
 
 class QuotaPreflightTest(unittest.TestCase):

@@ -23,7 +23,8 @@ def _rows(sb) -> list[dict]:
 
 
 def _cap(out) -> int | None:
-    m = re.search(r"cap=(\d+|None)", out.stdout)
+    # 首行 `QUOTA_VERDICT=… cap=` 是判決的原始值；緩升之後的上限在「硬上限 cap=」那一行
+    m = re.search(r"硬上限 cap=(\d+|None)", out.stdout)
     ctx_cap = m.group(1) if m else None
     return None if ctx_cap in (None, "None") else int(ctx_cap)
 

@@ -26,7 +26,7 @@ from ..sandbox import REPO
 from . import CaseContext, case
 from .prd_px_lib import ev
 from .sessionctl_oldwin import winapi
-from .sessionctl_park import PY, install_tools
+from .sessionctl_park import PY, axis, install_tools, write_quota
 from .wp_e2e_drive import (
     _disarm_prefix,
     _drive_setup,
@@ -36,7 +36,6 @@ from .wp_e2e_drive import (
     _prefix_tasks,
     _register_far_task,
     _switch_on_tasks,
-    oi_api,
 )
 from .wp_e2e_gate import _iso, _ledger_append
 from .wp_oir import CLI, LEDGER_REL
@@ -60,40 +59,12 @@ def _tune_params(sb, **overrides: object) -> None:
     path.write_text(json.dumps(cfg), encoding="utf-8", newline="\n")
 
 
-CELL_NEED_MIN = 12  # 4 列觸發（stagger 2 分：0／2／4／6 分）＋ 2 次真跑耗時 ＋ 餘裕，須全落在同一個 cap_window 格內
+_QUOTA_RESET_MIN = 240  # 60 與 6 的整數倍：開列當下就在 `throttle.window` 一格的起點，4 列觸發必落同一格
 
 
-def cell_wait_seconds(reset_in_min: float | None, span_min: int, need_min: int = CELL_NEED_MIN) -> float:
-    """OIR 每窗上限以 reset 為錨、每 `span_min` 分一格（`throttle.window`）。量到距 reset `reset_in_min` 分時，
-    當前格尚餘 `reset_in_min mod span`（整除＝整格）；餘量不足 `need_min` 就等到下一格起點後 1 分再開列，
-    使全部觸發必落同一格（不放寬斷言，只移動起跑點）；量不到 reset ＝滾動窗，無格界，不必等。"""
-    if span_min < need_min + 1:
-        raise ValueError(f"cap_window {span_min} 分裝不下 {need_min} 分觸發跨度")
-    if reset_in_min is None:
-        return 0.0
-    left = reset_in_min % span_min or span_min
-    return 0.0 if left >= need_min else (left + 1) * 60.0
-
-
-def _align_to_cap_cell(span_min: int, *, measure=None, sleep=time.sleep, max_rounds: int = 4) -> float:
-    """真量短窗 reset，餘量不足就睡到下一格起點後 1 分，**睡完重量**（睡過真 reset 時錨會換、格相位全變，
-    所以不能只量一次）；直到餘量足夠才回。回累計等待秒數（供證據）；`max_rounds` 輪仍不穩就拋 EnvMissing（不放行）。"""
-    if measure is None:
-        throttle = oi_api().throttle  # 經存量閘門取產品真 throttle（格錨與 `throttle.window` 同一真相；OI-20261216-006 根治前不另開越界）
-
-
-        def measure():
-            pace = throttle.read_pace(datetime.now().astimezone())
-            return pace.short_reset_min if pace.ok else None
-
-    total = 0.0
-    for _ in range(max_rounds):
-        wait = cell_wait_seconds(measure(), span_min)
-        if not wait:
-            return total
-        sleep(wait)
-        total += wait
-    raise EnvMissing(f"連續 {max_rounds} 輪仍對不齊 cap_window {span_min} 分格（短窗 reset 一直在變）：ENV，不放行")
+def _fix_quota(sb) -> None:
+    """驅動器改讀固定額度（短窗 5%）：本檔驗的是名額與排隊，不該隨帳號當下水位或端點 429 變紅。墊片每次起跑蓋上量測時刻。"""
+    write_quota(sb, [axis("five_hour", 5, _QUOTA_RESET_MIN), axis("seven_day", 5, 5 * 1440)])
 
 
 def _all_events(sb) -> list[dict]:
@@ -110,11 +81,11 @@ def _by_id(events: list[dict]) -> dict[str, list[dict]]:
     return out
 
 
-def _rl1_rows() -> int:
-    """真 RealVerify 帳裡含 RV-L1 的列數（內層被驅動案例每跑一次落一列）。"""
+def _rl1_rows(sb) -> int:
+    """真 RealVerify 帳裡由本沙盒的驅動器起的 RV-L1 列數（內層每跑一次落一列）；同時在跑的別案也會跑 RV-L1，只認 `呼叫者=`。"""
     if not LEDGER.is_file():
         return 0
-    return sum(1 for ln in LEDGER.read_text(encoding="utf-8", errors="replace").splitlines() if ln.startswith("|") and "RV-L1" in ln)
+    return sum(1 for ln in LEDGER.read_text(encoding="utf-8", errors="replace").splitlines() if "| RV-L1 |" in ln and f"呼叫者={sb.root.name}" in ln)
 
 
 def _real_driver_tasks() -> set[str]:
@@ -197,9 +168,7 @@ def rv_wp47(ctx: CaseContext) -> None:
     ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
     try:
         _expect_handed_to_main(ctx, sb, _open_item(sb, "auto", {"realverify": "RV-L1"}))
-        rows_before = _rl1_rows()
-        waited = _align_to_cap_cell(60)  # 4 列觸發必落同一個 60 分格（量到 reset 才有格界；餘量不足就等下一格起點）
-        ctx.evidence(f"cap_window 60 分格對齊：開列前等待 {waited:.0f} 秒（0＝當前格餘量已足 {CELL_NEED_MIN} 分或滾動窗）")
+        _fix_quota(sb)
         ids = [_open_item(sb, "auto", {"realverify": "RV-L1"}) for _ in range(4)]
         _switch_on_tasks(sb, prefix)
         live = _prefix_tasks(prefix)
@@ -227,12 +196,12 @@ def rv_wp47(ctx: CaseContext) -> None:
         ctx.check(peak <= 1, f"驅動器行程數取樣峰值應 ≤1（全域互斥鎖）：{peak}")
         ev(ctx, "single_driver", f"每 5 秒取樣驅動器行程數峰值＝{peak}（≤1）")
         ctx.check(len(closed) == 2 and len(capped) == 2 and not set(closed) & set(capped),
-                  f"窗內應真跑 2 列（close）、其餘 2 列 deferred(window_cap)：closed={closed} capped={capped}；事件={summary}（額度讀不到時為 deferred(quota)，屬 ENV）")
+                  f"窗內應真跑 2 列（close）、其餘 2 列 deferred(window_cap)：closed={closed} capped={capped}；事件={summary}")
         ctx.check(not any(e["ev"] == "escalate" for e in events), f"排隊不得 escalate：{summary}")
         ev(ctx, "window_cap_two_runs", f"窗內真跑 2 次（close {closed}）、其餘 deferred(window_cap)（{capped}）")
-        added = _rl1_rows() - rows_before
-        ctx.check(added == 2, f"RealVerify 帳含 RV-L1 的列只應多 2 列（被排除的 2 列沒有真跑）：+{added}")
-        ev(ctx, "ledger_two_rows", f"RealVerify 帳 RV-L1 列 {rows_before}→{rows_before + added}（+2）")
+        ran = _rl1_rows(sb)
+        ctx.check(ran == 2, f"RealVerify 帳裡本沙盒起的 RV-L1 應恰 2 列（被排除的 2 列沒有真跑）：{ran}")
+        ev(ctx, "ledger_two_rows", f"RealVerify 帳裡 `呼叫者={sb.root.name}` 的 RV-L1 列＝{ran}")
     finally:
         left = _disarm_prefix(prefix)
     ctx.check(not left, f"前綴 {prefix} 殘留排程：{left}")
@@ -340,6 +309,7 @@ def rv_wp56(ctx: CaseContext) -> None:
     ctx.grant_side_effects(sb, window=False)
     try:
         _expect_handed_to_main(ctx, sb, _open_item(sb, "auto", {"realverify": "RV-L1"}))
+        _fix_quota(sb)
         ids = []
         for _ in range(6):
             ids.append(_open_item(sb, "auto", {"realverify": "RV-L1"}))
@@ -355,7 +325,7 @@ def rv_wp56(ctx: CaseContext) -> None:
         per = _by_id(events)
         summary = {i: [(e["ev"], e.get("result"), e.get("reason")) for e in per.get(i, [])][-6:] for i in ids}
         ctx.check(not any(e["ev"] == "escalate" for e in events), f"排隊不得 escalate：{summary}")
-        ctx.check(all(any(e["ev"] == "close" for e in per.get(i, [])) for i in ids), f"6 列應全 closed：{summary}（額度讀不到時為 deferred(quota)，屬 ENV）")
+        ctx.check(all(any(e["ev"] == "close" for e in per.get(i, [])) for i in ids), f"6 列應全 closed：{summary}")
         ev(ctx, "all_closed_none_escalated", f"6 列全 closed、0 列 escalated；共 {sum(1 for e in events if e['ev'] == 'attempt' and e.get('reason') == 'window_cap')} 次 window_cap 排隊")
         start_order: list[str] = []
         for e in events:

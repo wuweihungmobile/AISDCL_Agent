@@ -239,6 +239,7 @@ def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_
     verdict = "pass" if not failed and not envs else ("env" if not failed else "fail")
     ev = [e for o in outs for e in o.evidence] + ([f"QUOTA-PREFLIGHT {wall}"] if wall else [])
     ev += [f"ENV-MISSING {','.join(envs)}"] if envs else []
+    ev += [f"呼叫者={who}"] if (who := os.environ.get("REALVERIFY_CALLER")) else []
     if write_ledger and outs:
         ledger.append_row(selection, verdict, len(outs), failed + envs, ev, time.monotonic() - t0, ledger_path,  # noqa: E501
                           executed=[o.case_id for o in outs], skipped=skipped or [])
