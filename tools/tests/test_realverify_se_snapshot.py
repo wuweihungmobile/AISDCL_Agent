@@ -268,6 +268,7 @@ class RunnerLeakVerdictTest(_Home):
 
         def fn(ctx):
             ctx.sandboxes.append(Sandbox.create(probe_hook=False))
+            ctx.sched_names.append("n")  # 沙盒清理自己也會撤租約：要有排在它之前的撤銷步，順序才有鑑別力
 
         with (
             mock.patch.object(
