@@ -15,11 +15,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from lib import platform_utils
-
 from .. import fakeclaude
-from ..driver import EnvMissing
-from ..sandbox import Sandbox
+from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
 from .control_real import _REAL_TRACE, NEW_ACCT, OLD_ACCT, OWNER, regrant
 from .control_sched import run_nostd, sandbox_tick_argv, trace_events
@@ -38,16 +35,15 @@ from .sessionctl_park import (
     tasks_like,
 )
 
-_PROJECTS = platform_utils.claude_home() / "projects" / "D--CursorProject-AISDCL-Agent"
+#: 「另一 session」的樣本＝repo 內凍結的真逐字稿。不讀本機的真逐字稿：Claude Code 約 30 天就清掉，原本用的 4290bf58 已經
+#: 不在，本案因此只會判環境缺件（2026-12-31）。
+_OTHER_SESSION = REPO / "tools" / "tests" / "fixtures" / "autoswitch" / "stop-origin-75c537aa" / "transcript.jsonl"
 
 # ───────────────────────────────────────────────────────────── E2E-CTL-28
 def _other_session_file(ctx: CaseContext, sb: Sandbox, tp: Path, *, human_only: bool) -> Path:
-    """4290bf58 逐字稿前段（記錄形狀逐字、時戳平移到「現在 −3 分」之後；窗口內最早一筆是 human）放進沙盒專案目錄當另一個 session。"""
-    src = _PROJECTS / "4290bf58-a5e9-4e64-b118-e9db87ca2af4.jsonl"
-    if not src.is_file():
-        raise EnvMissing("4290bf58 逐字稿不在本機")
+    """凍結的真逐字稿前段（記錄形狀逐字、時戳平移到「現在 −3 分」之後；窗口內最早一筆是 human）放進沙盒專案目錄當另一個 session。"""
     recs = []
-    for ln in src.read_text(encoding="utf-8", errors="replace").splitlines():
+    for ln in _OTHER_SESSION.read_text(encoding="utf-8").splitlines():
         try:
             d = json.loads(ln)
         except ValueError:
@@ -91,7 +87,7 @@ def _fire_argv(sb: Sandbox, mk: dict | None = None) -> list[str]:
 
 @case("RV-CTL28", "control", refs=("E2E-CTL-28", "REQ-CTL-52", "MU-CTL-56", "MU-CTL-57", "MU-CTL-72", "MU-CTL-73", "MU-CTL-76"), sched=True, lease_minutes=150)
 def rv_ctl28(ctx: CaseContext) -> None:
-    """另一 session（真 4290bf58 逐字稿前段、時戳平移）有 AI 回合 ⇒ `park --fire` 延後（真重排、NextRunTime 為證），用盡後終局 skip
+    """另一 session（repo 凍結的真逐字稿前段、時戳平移）有 AI 回合 ⇒ `park --fire` 延後（真重排、NextRunTime 為證），用盡後終局 skip
     並出聲；human-only 對照組照常 spawn；移除另一 session 的對照組照常 spawn。"""
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)

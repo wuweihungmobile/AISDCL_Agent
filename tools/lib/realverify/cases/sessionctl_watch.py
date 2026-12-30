@@ -10,7 +10,9 @@ watch` 子行程＋真逐字稿／真名冊檔。時間類條件只做兩件事�
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -432,6 +434,33 @@ def rv_w5(ctx: CaseContext) -> None:
 
 
 # ───────────────────────────── RV-W6：保溫點（長案）─────────────────────────────
+@contextlib.contextmanager
+def _calm_quota_all_along(sb: Sandbox):
+    """長等待版的固定額度：每分鐘把同一筆讀數重蓋量測時刻。快取 180 秒就過期，過期後 watch 會去問真端點；
+    45 分內帳號只要碰到額度牆，本案就提早以 quota 結束（2026-12-31 RV-W6）。"""
+    from .sessionctl_park import axis, write_quota  # noqa: PLC0415 — 沙盒快取寫入輔助（同一 SSOT）
+
+    write_quota(sb, [axis("session", 5.0, 240), axis("weekly_all", 5.0, 6000)])
+    path = sb.home / "qcache" / "autosdd_quota.json"
+    body, stop = json.loads(path.read_text(encoding="utf-8")), threading.Event()
+
+    def beat() -> None:
+        while not stop.wait(60):
+            body["measured_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            fresh = path.with_suffix(".tmp")
+            fresh.write_text(json.dumps(body), encoding="utf-8")
+            with contextlib.suppress(PermissionError):  # 讀的一方剛好開著：下一分鐘再蓋，離過期還有兩次機會
+                os.replace(fresh, path)
+
+    keeper = threading.Thread(target=beat, daemon=True)
+    keeper.start()
+    try:
+        yield {"AUTOSDD_QUOTA_CACHE_DIR": str(path.parent)}
+    finally:
+        stop.set()
+        keeper.join(5)
+
+
 @case("RV-W6", "sessionctl_watch", refs=("V-W3", "DEF-200-597"), long=True)
 def rv_w6(ctx: CaseContext) -> None:
     """V-W3：沒有任何事件時 watch 在保溫點（主控最後一筆帶 usage 的 assistant 記錄＋45 分鐘；R216 起不再是
@@ -456,17 +485,18 @@ def rv_w6(ctx: CaseContext) -> None:
     # 這是 2026-11-21 04:36 OI-002 驅動 fail 的真因（證據 realverify_kept/RV-W6_20261121T043616：
     # watch_verdict=idle agents=0）。本案測「保溫點叫醒」不是門檻，故把門檻下修到 1
     # （env 只准下修），不改產品判準。
-    proc_env = sb.env({**NO_QUOTA, "AUTOSDD_KEEPWARM_MIN_CTX_TOKENS": "1"})
-    proc = popen_into(sb.procs,  # noqa: S603
-        [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, "--poll-sec", "30"],  # noqa: E501
-        cwd=str(sb.root), env=proc_env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    time.sleep(70)
-    hb = _heartbeat(sb)
-    ctx.check(hb is not None, "watch 跑了 70 秒仍沒有心跳檔（trace_dir/watch/<sid>.<pid>.json）")
-    kw_at = datetime.fromisoformat(hb["keepwarm_at"])
-    ctx.check(abs(kw_at.timestamp() - (anchor + 45 * 60)) < 5, f"心跳 keepwarm_at 不是主控最後記錄＋45 分：{hb}")  # noqa: E501
-    out, _ = proc.communicate(timeout=60 * 60)
+    with _calm_quota_all_along(sb) as calm:
+        proc_env = sb.env({**NO_QUOTA, **calm, "AUTOSDD_KEEPWARM_MIN_CTX_TOKENS": "1"})
+        proc = popen_into(sb.procs,  # noqa: S603
+            [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, "--poll-sec", "30"],  # noqa: E501
+            cwd=str(sb.root), env=proc_env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        time.sleep(70)
+        hb = _heartbeat(sb)
+        ctx.check(hb is not None, "watch 跑了 70 秒仍沒有心跳檔（trace_dir/watch/<sid>.<pid>.json）")
+        kw_at = datetime.fromisoformat(hb["keepwarm_at"])
+        ctx.check(abs(kw_at.timestamp() - (anchor + 45 * 60)) < 5, f"心跳 keepwarm_at 不是主控最後記錄＋45 分：{hb}")  # noqa: E501
+        out, _ = proc.communicate(timeout=60 * 60)
     elapsed = time.monotonic() - t0
     text = out.decode("utf-8", errors="replace")
     last = [ln for ln in text.splitlines() if ln.startswith("WATCH_VERDICT=")][-1:]
@@ -498,7 +528,6 @@ def _heartbeat(sb: Sandbox) -> dict | None:
     案例不複製第二份檔名規則：目錄與檔名一律問 `watch.heartbeat_path`（在沙盒 trace 目錄的環境下解析），
     候選＝`<sid>.*.json` 內心跳本文 `pid` 欄能還原成「該檔名」者（自然排除 `.quota.json`／`.crons`／
     `.lock`），取 mtime 最新。pid 是 watch 子行程自己的（Windows venv 啟動器可能多一層，不能用 Popen.pid）。"""  # noqa: E501
-    import os  # noqa: PLC0415
     from unittest import mock  # noqa: PLC0415
 
     from lib.sessionctl import watch as _w  # noqa: PLC0415 — 產品心跳路徑的唯一解析處

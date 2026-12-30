@@ -363,12 +363,17 @@ def rv_qw02(ctx: CaseContext) -> None:
 
 
 # ═════════════════════════════════════════════════════════ E2E-QW-09（牆內 defer；(defer)＋500 兩個變體。(c)(d)(e) 見案例說明）
+#: 零點後幾秒重置。目標＝它＋s（120 秒）＝195 秒，要大於補量名額的壽命（180 秒，每窗只准量一次）：原本 60＋120 剛好等於 180，
+#: 起跑快一秒，到點時名額就還沒到期、量不到新讀數，案例便隨機變紅（2026-12-31 RV-QW09）。
+_SINGLE_RESET_S = 75.0
+
+
 def _single_variant(ctx: CaseContext, at_target, wait_s: float) -> dict:
-    """真 keepwarm（single，目標＝零點後 180 秒＝reset(60 秒)＋s）；零點後 150 秒起替身讀數由 `at_target(t, clock)` 給。回結果字典。"""
+    """真 keepwarm（single，目標＝零點後 `_SINGLE_RESET_S`＋s）；零點後 150 秒起替身讀數由 `at_target(t, clock)` 給。回結果字典。"""
     sb = ctx.sandbox(probe_hooks=False)
     tr = synth_transcript(sb, ctx_tokens=CTX_TOKENS, age_s=30)
     clock = _Clock()
-    clock.fn = lambda t: {"five_hour": (100.0, clock.reset_in(60.0))} if t < 150 else at_target(t, clock)
+    clock.fn = lambda t: {"five_hour": (100.0, clock.reset_in(_SINGLE_RESET_S))} if t < 150 else at_target(t, clock)
     with t5(sb, clock.responder()) as stub:
         env = t5_sandbox_env(sb, stub, **LOW_MIN_CTX)
         kw = _Kw(sb, env, tr.parent, clock)
@@ -376,13 +381,13 @@ def _single_variant(ctx: CaseContext, at_target, wait_s: float) -> dict:
         end_at = clock.since()
         kw.kill()
     out = kw.text()
-    return {"sb": sb, "ended": ended, "end_at": end_at, "out": out, "defer": kw.find("KEEPWARM_DEFER"), "target": 60.0 + SKEW_S,
+    return {"sb": sb, "ended": ended, "end_at": end_at, "out": out, "defer": kw.find("KEEPWARM_DEFER"), "target": _SINGLE_RESET_S + SKEW_S,
             "defer_traces": _traces(sb, "keepwarm_defer")}
 
 
 @case("RV-QW09", "quotawall", refs=("E2E-QW-09", "REQ-QW-26"))
 def rv_qw09(ctx: CaseContext) -> None:
-    """E2E-QW-09 前兩變體（真 keepwarm single，目標＝零點後 3 分）：(defer) 替身在目標時刻回 100％＋reset＝零點後 5 分 ⇒ `KEEPWARM_DEFER` 一行、
+    """E2E-QW-09 前兩變體（真 keepwarm single，目標＝零點後約 3 分）：(defer) 替身在目標時刻回 100％＋reset＝零點後 5 分 ⇒ `KEEPWARM_DEFER` 一行、
     痕跡 `keepwarm_defer`、在新 reset＋2 分才 `resume`；(500) 第二變體在目標時刻回 500 ⇒ 照原目標 `resume`、無 defer。
     (c) 提前重置與 (e) 反例見 `quotawall_keepwarm_early`（兩支真行程＝主控重掛；參數照 29(c)′ 先例）。(d) park 變體與 (e) 末段「原目標 resume」見 RV-QW37。"""
     bad: list[str] = []
