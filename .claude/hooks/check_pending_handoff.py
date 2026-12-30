@@ -375,12 +375,12 @@ def _join(*lines: str) -> str:
     return "\n".join(filter(None, lines))
 
 
-def _ci_stop(remember: bool = False):
+def _ci_stop(remember: bool = False, session: str = ""):
     """CI 看板的收工判決（`stopgate.StopGate`）；`remember=False`＝只看、不佔掉那一次推回。"""
     try:
         if ciboard:
             now = datetime.now(timezone.utc).timestamp()
-            return ciboard.stop_gate(now, remember=remember)
+            return ciboard.stop_gate(now, remember=remember, session=session or None)
     except Exception:  # noqa: BLE001 — fail-open
         pass
     return None
@@ -449,7 +449,7 @@ def main() -> int:
         if mute == "quota":  # 無主紅同上：準備帶只出聲、不推回
             red, ci_note = "", _ci_line(peek)
         else:  # 真的要判了才佔掉那一次推回
-            got = _ci_stop(remember=True)
+            got = _ci_stop(remember=True, session=sid)
             red, ci_note = (got.block, got.note) if got else ("", "")
         if not hits and not mid and not oi and not red:
             return _say(_join(note, ci_note))
