@@ -20,6 +20,7 @@ from lib import sandbox_scope
 from .. import fakeclaude, leases, sched
 from ..sandbox import projects_dir, real_autosdd, slug_of
 from . import CaseContext, case
+from .quotawall_park_window import MainWindows
 from .sentinel import _env as sentinel_env
 from .sentinel import log_events
 from .sessionctl_park import PY, ProbeFailed, ctl_env, get_task, ps, run
@@ -159,13 +160,16 @@ def _yield_rearm(ctx: CaseContext, resume_ctx: int, *, wake_min: int) -> str:
     sb, exe = new_box(ctx, mode="resume_ok", sleep=30)
     armed = arm_park(ctx, sb, exe, at=now() + timedelta(minutes=3), ctx_tokens=resume_ctx, extra_env=_AUTO)
     sleeper = subprocess.Popen([PY, "-c", "import time; time.sleep(600)", sb.sid], cwd=str(sb.root), creationflags=NOWIN)  # noqa: S603
+    wins = MainWindows()  # 原主視窗要活著，park 到點才走讓路／租約判定（R-4.5.17-3）
     try:
+        wins.open(sb)
         code = ("import time\nfrom lib.sessionctl import holder, quotawall_schema\n"
                 f"print(holder.acquire({sb.sid!r}, {sleeper.pid}, extra=quotawall_schema.holder_extra(time.time()+{wake_min * 60}, 'chain', 'park')))")
         r = product_call(sb, code)
         ctx.check(r.returncode == 0 and "True" in r.stdout, f"(b) 寫 holder 失敗 rc={r.returncode} {r.stdout[-200:]} {r.stderr[-300:]}")
         fire_now(ctx, armed.label)
     finally:
+        wins.__exit__()
         sleeper.kill()
         sleeper.wait(timeout=15)
     marker = marker_of(sb) or {}
@@ -188,10 +192,16 @@ def _yield_rearm(ctx: CaseContext, resume_ctx: int, *, wake_min: int) -> str:
 
 
 def _chain_and_takeover(ctx: CaseContext, resume_ctx: int) -> str:
+    with MainWindows() as wins:  # 失敗鏈與哨兵接手都要原主視窗活著（R-4.5.17-3）
+        return _chain_body(ctx, resume_ctx, wins)
+
+
+def _chain_body(ctx: CaseContext, resume_ctx: int, wins: MainWindows) -> str:
     """(c)(d-failed)(e)：同一個沙盒依序走失敗鏈、無租約巡邏、有租約接手。"""
     sb, exe = new_box(ctx, mode="fail", sleep=30)
     real_handback = real_autosdd("handback")
     before = {p.name for p in real_handback.iterdir()} if real_handback.is_dir() else set()
+    wins.open(sb)
     armed = arm_park(ctx, sb, exe, at=now() + timedelta(minutes=10), ctx_tokens=resume_ctx, extra_env=_AUTO)
     fire_now(ctx, armed.label)
     ev = names(sb)
@@ -210,16 +220,18 @@ def _chain_and_takeover(ctx: CaseContext, resume_ctx: int) -> str:
     rows = [x for x in refused_rows(sb) if "sentinel" in str(x.get("site"))]
     ctx.check(bool(rows) and rows[-1].get("reason") == "sandbox_no_lease", f"(d) 無租約哨兵巡邏應 sideeffect_refused site=sentinel：{refused_rows(sb)}")
     ctx.check(len(calls(sb)) == 2 and (marker_of(sb) or {}).get("status") == "failed", f"(d) 不得 spawn、標記仍 failed：{calls(sb)} {marker_of(sb)}")
-    # (e)：有租約＋替身改 resume_ok ⇒ 哨兵接手
+    # (e)：有租約＋替身改 fresh_ok（fork 形） ⇒ 哨兵接手
     ctx.check((marker_of(sb) or {}).get("claude") == str(exe), f"(e) 標記應記 claude 欄＝沙盒替身：{marker_of(sb)}")
-    fakeclaude.configure(sb.home, "resume_ok", sleep=60, projdir=projects_dir() / slug_of(sb.root))
+    # 原主視窗活著 ⇒ 接手走 --fork-session（假 claude 歸為 fresh 形），成功模式用 fresh_ok
+    fakeclaude.configure(sb.home, "fresh_ok", sleep=60, projdir=projects_dir() / slug_of(sb.root))
     ctx.grant_side_effects(sb, minutes=30, window=False)
     name = _arm_sentinel(ctx, sb, exe)
     fire_now(ctx, name)
     taken = [e for e in events(sb) if e.get("event") == "sentinel_park_takeover"]
     cs = calls(sb)[2:]
     ctx.check(bool(taken) and taken[-1].get("result") == "fired", f"(e) 哨兵應接手且 result=fired：{taken} {names(sb)}")
-    ctx.check(len(cs) == 1 and cs[0]["argv"][:2] == ["-r", sb.sid], f"(e) 接手應打到標記替身恰 1 次（-r <sid>）：{cs}")
+    ctx.check(len(cs) == 1 and cs[0]["argv"][:2] == ["-r", sb.sid] and "--fork-session" in cs[0]["argv"],
+              f"(e) 接手應打到標記替身恰 1 次（-r <sid> --fork-session）：{cs}")
     ctx.check((marker_of(sb) or {}).get("status") == "fired", f"(e) 標記應 fired：{marker_of(sb)}")
     ctx.check(not window_problems([sb]), f"(e) 不得有真 claude 行程或可見視窗：{window_problems([sb])}")
     return "(c) 兩路同一替身、park_chain_failed、handback 只在沙盒；(d) failed＋無租約被拒；(e) 哨兵接手打替身 1 次"
