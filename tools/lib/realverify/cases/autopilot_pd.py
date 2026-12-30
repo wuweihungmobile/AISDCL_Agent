@@ -25,8 +25,10 @@ from .wp_pp1 import git_bash
 SIDEEFFECT = "tools/lib/realverify/cases/sideeffect_lib.py"
 FIX_SHA = "41a31a87"  # sideeffect_lib 的 sys.path 解析修復（其前＝ba95b9fb 範圍的紅版本）
 SH_PROBE = "tools/install_mac_nightly.sh"  # macOS 專屬腳本（`**/*.sh` 只在 macos-compat-ci）
-AC_PYTEST_ARGS = "tests/test_version.py -q"  # AutoClaude 子 hook 的既有縮限縫（PD01 才會觸發那條 leg）
+AC_PYTEST_ARGS = "tests/test_evaluator.py -q"  # AutoClaude 子 hook 的既有縮限縫（PD01 才會觸發那條 leg）
 PUSH_TIMEOUT = 5400
+#: clone 的基準：合入閘驗過的樹。main 本身紅（合入中途）時 PD01 放行面必紅，可在驅動端改指已驗候選。
+BASE_REF = "refs/heads/main"
 
 #: 每個 push 案例的期望：(應被擋?, 輸出必含)
 EXPECT = {
@@ -77,9 +79,9 @@ class _Push:
             raise EnvMissing("找不到 Git Bash（pre-push 是 bash 腳本）")
         self.ctx = ctx
         self.box = Box()
-        main = run(["git", "-C", str(REPO), "rev-parse", "--verify", "refs/heads/main"])
+        main = run(["git", "-C", str(REPO), "rev-parse", "--verify", f"{BASE_REF}^{{commit}}"])
         if main.returncode != 0:
-            raise EnvMissing("本機沒有 main 分支可當基準")
+            raise EnvMissing(f"本機沒有 {BASE_REF} 可當基準")
         self.base = main.stdout.strip()
         self.clone = self.box.clone(self.base, venv=True)
 

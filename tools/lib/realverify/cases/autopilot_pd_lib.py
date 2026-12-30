@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
@@ -86,7 +87,10 @@ class Box:
         for c in self.clones:
             if c.exists() and not carrier.unlink_venv(c):
                 return  # 驗不到是不是連結就不遞迴刪（寧可留垃圾）
-        link_safe_remove.rmtree(self.root, ignore_errors=True)  # 唯讀的 .git 物件也要刪掉
+        try:  # 不可用 ignore_errors=True：那會略過唯讀 `.git` 物件的 chmod 重試，整包刪不掉
+            link_safe_remove.rmtree(self.root)
+        except OSError as e:
+            print(f"[rv-pd] 暫存沒刪乾淨：{self.root}（{e}）", file=sys.stderr)
 
 
 def reverse_hunks(clone: Path, sha: str, paths: tuple[str, ...]) -> None:
