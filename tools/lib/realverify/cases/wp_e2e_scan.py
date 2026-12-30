@@ -76,6 +76,12 @@ def _dry_run_writes(before: dict[Path, tuple[str, Counter]], opened_fams: set[st
     return bad
 
 
+def _opened_not_in_copy(opened, items) -> list[str]:
+    """回「產品回報開了、但複本帳裡沒有」的 id（排序）：守的是產品把列寫到真帳或別本帳、而不是寫進複本帳。"""
+    ids = {opened} if isinstance(opened, str) else set(opened)
+    return sorted(i for i in ids if i not in items)
+
+
 def _real_part(ctx: CaseContext, sb) -> tuple[int, int]:
     """真 repo 歷史的 dry-run：把真帳複本放進沙盒根、`git_time` 指向真 repo，真 registry 真掃；真帳不被本案寫入。
     手算讀的是**同一份複本**（開掃前拍的）：掃描要跑幾十秒，期間別的案例寫進真帳的 pass 不在產品看到的輸入裡。回（有 SOURCES 的家族數, 開列數）。"""
@@ -117,7 +123,10 @@ def _real_part(ctx: CaseContext, sb) -> tuple[int, int]:
         never = not any(r.selection == f"family={fam}" for r in rows) and not any(last)
         if t_src is not None and (any(t is not None and t_src > t for t in last) or (never and fam in declared)):
             candidates.add(fam)
-    opened_fams = {i["scope"].split(":", 1)[1] for i in fold(oi_ledger.read_events(oi_params.ledger_path(copy_root))[0], params, now).items.values() if i["id"] in opened}
+    after_items = fold(oi_ledger.read_events(oi_params.ledger_path(copy_root))[0], params, now).items
+    opened_fams = {i["scope"].split(":", 1)[1] for i in after_items.values() if i["id"] in opened}
+    missing = _opened_not_in_copy(opened, after_items)
+    ctx.check(not missing, f"產品說開了 {missing}，複本帳卻找不到：寫到別本帳了")
     ctx.check(opened_fams <= candidates, f"開列的家族不在手算候選內：開列 {sorted(opened_fams)} 候選 {sorted(candidates)}")
     ctx.check(bool(opened_fams or scoped) or not candidates, f"有手算候選卻一列都沒開、真帳也沒有家族列：{sorted(candidates)}")
     wrote = _dry_run_writes(before, opened_fams)

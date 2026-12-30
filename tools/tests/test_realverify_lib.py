@@ -1432,6 +1432,13 @@ class MachineStateIsolationTest(unittest.TestCase):
             params.write_text('{"x":1}', encoding="utf-8")
             self.assertEqual(len(scan._dry_run_writes(before, {"fam"})), 2)
 
+    def test_opened_not_in_copy_spots_ids_the_copy_ledger_lacks(self):
+        from lib.realverify.cases.wp_e2e_scan import _opened_not_in_copy  # noqa: PLC0415
+        items = {"RV-A": {"id": "RV-A"}}
+        self.assertEqual(_opened_not_in_copy({"RV-A", "RV-B"}, items), ["RV-B"])
+        self.assertEqual(_opened_not_in_copy({"RV-A"}, items), [])
+        self.assertEqual(_opened_not_in_copy([], items), [])
+
     def test_probe_wall_tolerates_shim_start_latency_but_not_a_wrong_timeout(self):
         from lib.realverify.cases.prd_px_wake3 import probe_wall_problem  # noqa: PLC0415
         self.assertEqual(probe_wall_problem(0.0, 0.6, 90.55), "")  # shim 端 89.95 s
