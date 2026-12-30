@@ -218,7 +218,9 @@ def _bg_supervision_run(ctx: CaseContext, kind: str, *, age_after_stop: bool = F
 
     WHY 命令內自帶 env：工具 shell 不一定繼承 claude 行程的自訂變數（同 RV-S2）；沙盒 settings 的
     `AUTOSDD_KEEPWARM_OFF` 只讓 hook 側保溫閘不介入，命令內把它清成空字串（falsy）才讓被測的 keepwarm 真的
-    保溫而非 skip。`--min 1` 讓它在一分鐘內自己結束，`claude -p` 才收得了尾。"""  # noqa: E501
+    保溫而非 skip。`--min 1` 讓它在一分鐘內自己結束，`claude -p` 才收得了尾。
+    WHY CLAUDE_PROJECT_DIR 指沙盒：保溫點會讀 `<CLAUDE_PROJECT_DIR 或本 repo>` 的 OIR 積壓，讀到本機真帳本的
+    可自主項就改判 `work`（第七類停），本案例驗的是保溫族判決，不得隨掌舵者帳本內容而變。"""  # noqa: E501
     sb = ctx.sandbox()
     r1 = ctx.run_claude(sb, "Reply with exactly: ok")
     ctx.check(r1.rc == 0, f"第一回合 rc={r1.rc} {r1.stderr[:200]}")
@@ -227,7 +229,8 @@ def _bg_supervision_run(ctx: CaseContext, kind: str, *, age_after_stop: bool = F
     sb.settings["env"] = {**sb.settings.get("env", {}), "AUTOSDD_KEEPWARM_OFF": "1"}
     sb.write_settings()
     env = ("$env:AUTOSDD_KEEPWARM_OFF=''; $env:AUTOSDD_KEEPWARM_MIN_CTX_TOKENS='1'; "
-           "$env:AUTOSDD_QUOTA_PREPARE_PCT='99'; $env:AUTOSDD_QUOTA_HALT_PCT='100'; ")
+           "$env:AUTOSDD_QUOTA_PREPARE_PCT='99'; $env:AUTOSDD_QUOTA_HALT_PCT='100'; "
+           f"$env:CLAUDE_PROJECT_DIR='{sb.root}'; ")
     tail = (f"keepwarm --sid {sb.sid} --projects-dir '{tr1.path.parent}' --min 1 --poll-sec 3"
             if kind == "keepwarm" else f"watch --sid {sb.sid} --stall-min 20 --poll-sec 3")  # noqa: E501
     cmd = f"{env}& '{sys.executable}' '{SESSIONCTL}' {tail}"
