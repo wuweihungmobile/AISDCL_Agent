@@ -10,6 +10,7 @@ import sys
 import threading
 import unittest
 from _temp_scope import tempfile
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -101,7 +102,12 @@ class Case(unittest.TestCase):
         box = tempfile.TemporaryDirectory(prefix="ea_policy_", ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
         self.tmp = Path(box.name)
-        self.cfg = providers.load_config()
+        # 出廠的窗容量會隨實測校準；判準與佇列測試一律用固定值，不跟著動
+        cfg = providers.load_config()
+        real = cfg.providers["minimax"]
+        models = {k: replace(m, window_units=464000) for k, m in real.models.items()}
+        self.cfg = replace(cfg, providers={**cfg.providers,
+                                           "minimax": replace(real, models=models)})
         self.prov = self.cfg.providers["minimax"]
 
     def refused(self, reason: str, func, *args) -> None:
@@ -129,6 +135,13 @@ class ConfigTest(Case):
     def test_auto_listing_unknown_model_is_bad_config(self):
         self.refused("bad_config", providers.load_config,
                      self.toml(f'auto = ["{M31}", "{M3}"]', 'auto = ["MiniMax-M9"]'))
+
+    def test_shipped_window_leaves_room_for_many_small_items(self):
+        """容量估太小，佇列會以為放不下而空等（起始值低估過 7～28 倍）。"""
+        shipped = providers.load_config()
+        for model in shipped.providers["minimax"].auto:
+            window = shipped.providers["minimax"].models[model].window_units
+            self.assertLess(shipped.sizes["S"].est * 100 / window, 3, model)
 
     def test_extra_provider_from_toml_only(self):
         extra = ('\n[providers.other]\nhost = "api.other.test"\n'

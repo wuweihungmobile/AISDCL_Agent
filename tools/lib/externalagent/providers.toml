@@ -11,13 +11,16 @@ auto = ["MiniMax-M3.1-Flash", "MiniMax-M3"]      # H11：有序；auto＝伺服�
 effort = "high"
 compact_window = 180000
 
+# window_units＝一個 5h 窗約等於多少 units。實測＝2026-12-31 入學考五題的 units ÷ 用掉的百分點，再取偏保守的值：
+# M3.1-Flash 13.1 萬/1%、M3 22.6 萬/3%、M2.7 20.7 萬/3%、M2.7-highspeed 25.3 萬/8%、M2.5 23.8 萬/3%、
+# M2.5-highspeed 20.8 萬/4%、DeepSeek-Flash 4.4 萬/1%。M4 沒重測，仍用 2026-12-30 四開燒光一窗的值。
 [providers.minimax.models."MiniMax-M3.1-Flash"]
 cli_suffix = "[1m]"
-window_units = 464000                            # 一個 5h 窗約等於多少 units（起始值＝M4 事故實測，未驗證；校準覆蓋）
+window_units = 8000000
 
 [providers.minimax.models."MiniMax-M3"]
 cli_suffix = "[1m]"
-window_units = 464000
+window_units = 6000000
 
 [providers.minimax.models."MiniMax-M4"]          # 不在 auto：要明寫 minimax:MiniMax-M4
 cli_suffix = "[1m]"
@@ -27,23 +30,23 @@ window_units = 464000
 # cli_suffix 空＝Claude Code 按 200k 看待；effort 沿用本供應商設定（是否生效未驗證，以實測為準）。
 [providers.minimax.models."MiniMax-M2.7"]
 cli_suffix = ""
-window_units = 464000
+window_units = 5500000
 
 [providers.minimax.models."MiniMax-M2.7-highspeed"]
 cli_suffix = ""
-window_units = 464000
+window_units = 2800000
 
 [providers.minimax.models."MiniMax-M2.5"]
 cli_suffix = ""
-window_units = 464000
+window_units = 6000000
 
 [providers.minimax.models."MiniMax-M2.5-highspeed"]
 cli_suffix = ""
-window_units = 464000
+window_units = 4000000
 
 [providers.minimax.models."DeepSeek-Flash"]      # 同一把金鑰的另一個模型族；不在 auto
 cli_suffix = ""
-window_units = 464000
+window_units = 3500000
 
 [providers.fake]                                 # 假後端：容器無網路、假金鑰，單元測試與 RV 用
 fake = true
