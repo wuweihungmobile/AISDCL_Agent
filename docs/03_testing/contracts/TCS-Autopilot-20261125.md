@@ -1044,7 +1044,7 @@ MU-CI-98 搶寫輸了判紅、存檔蓋掉別人的判定、判定列以外也�
 
 | E2E | 內容 | QA |
 |---|---|---|
-| E2E-CI-30 | 全歷史快照重放（3,291 筆凍結副本＋jobs 錄製）：獨立神諭 O（不 import `ciwait`）與看板逐筆差集為空；QA 抽 30 筆親驗 | C7-N1 |
+| E2E-CI-30 | 全歷史快照重放（3,291 筆凍結副本＋jobs 錄製）：獨立神諭 O（不 import `ciwait`）（非 success 的已完成列＋排隊超過 6 小時的列）與看板逐筆差集為空；QA 抽 30 筆親驗 | C7-N1 |
 | E2E-CI-31 | 真 GitHub `--board --recompute`：`total_count` 逐結論相等 | C1-P |
 | E2E-CI-32 | 真造紅（斷言失敗）＋暫存分支：自動出群、派修、轉綠、到終態；全程無人工腳本 | C3-P、C7-P |
 | E2E-CI-33 | 30 秒內連推 3 次：cancelled 0、skipped 0 | C4-N2 |
@@ -1212,3 +1212,5 @@ def stop_gate(now: float, fresh_min=60, *, remember=True) -> StopGate    # .bloc
 - (e) `autopilot.py linux-image build` 同時預建 Linux 與 engine-bridge 兩映像，末行 `LINUX_IMAGE_VERDICT=<s> tag=<t> engine_bridge=<s> engine_bridge_tag=<t>`；任一非 built／exists 則 rc 1。
 - (f) 對應測試（`tools/tests/test_autopilot_merge.py`）：`EngineBridgeLegTest`（AT-CI-12-1、MU-PD-9）、`BackendLegTest`（AT-CI-12-2）、`ContainerLegsAndUncoveredTest`（AT-CI-11-2／11-3、MU-PD-7／8）。
 ### 10.4 修復不留後遺症三問：同 APD §22.6。
+
+> 2026-12-30 修訂（OI-20261229-003）：E2E-CI-30 神諭含排隊超過 6 小時的列。

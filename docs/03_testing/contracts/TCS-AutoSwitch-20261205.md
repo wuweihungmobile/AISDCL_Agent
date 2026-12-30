@@ -114,7 +114,7 @@ E2E 載具用值：B＝1000（值域下限，合法）、F＝1000（既有下限
 
 | 編號 | 前置 | 預期（機械可判定） | 載具 | 覆蓋 |
 |---|---|---|---|---|
-| E2E-AS-22 75c537aa 重放 | 凍結 fixture `tools/tests/fixtures/autoswitch/stop-origin-75c537aa/transcript.jsonl`（去內容逐字稿，截到 10:03:59Z，保留時戳／型別／id／tool 名／usage）；`switch_due`＝`{"origin":"stop"}` 無 package；包骨架加 `.sealed`（戳 2026-12-06T18:03:27.652394+08:00）；Stop payload `background_tasks=[]` | `seal.effective` 回 `effective`；`execute` 回 spawn、`origin=stop`、痕跡 `switch_exec stop_fallback spawned origin=stop`＋`session_switch_spawning attempt=1`；**舊碼（`origin != dispatch` 即 PASS）同一 fixture 零痕跡＝紅** | 單元重放（`Replay75c537aaTest`）；沙盒真 hook＋真 worker＋替身＝RV-AS22 | REQ-AS-16 |
+| E2E-AS-22 75c537aa 重放 | 凍結 fixture `tools/tests/fixtures/autoswitch/stop-origin-75c537aa/transcript.jsonl`（去內容逐字稿，截到 10:03:59Z，保留時戳／型別／id／tool 名／usage）；`switch_due`＝`{"origin":"stop"}` 無 package；包骨架加 `.sealed`（戳 2026-12-06T18:03:27.652394+08:00）；Stop payload `background_tasks=[]` | `seal.effective` 回 `effective`；`execute` 回 spawn、`origin=stop`、痕跡 `switch_exec stop_fallback spawned origin=stop`＋`session_switch_spawning attempt=1`；**舊碼（`origin != dispatch` 即 PASS）同一 fixture 零痕跡＝紅** | 單元重放（`Replay75c537aaTest`）；沙盒真 hook＋真 worker＋替身＝RV-AS22（替身 spawn 那一步掛同 sid 的活原主視窗替身） | REQ-AS-16 |
 | E2E-AS-23 背景任務鏈 | 同 AS-22，payload 帶一筆 running shell | `skip why=bg_tasks`；之後 `background_tasks=[]` 的 active Stop ⇒ spawn | 單元（`test_after_the_background_task_ends_the_next_stop_spawns`） | REQ-AS-16 |
 | E2E-AS-24 已交棒不重複 | ①痕跡已有本包 `session_switch_spawned ok=True`；②TTL 內的意圖 | 皆 `skip why=handed_over`、launcher 不被呼叫；意圖先於 launcher 寫入 | 單元（`test_handed_over_package_is_skipped`、`test_execute_writes_the_intent_…`） | REQ-AS-16 |
 | E2E-AS-25 非 Windows | `platform_name=linux` | 非 active Stop 推回一次（含 `handoff --spawn` 與 `park --done`，不含「已代為開新視窗」）；active Stop 留痕 `skip platform` | 單元（`StuckTest`）；macOS CI 同一測試平台各一條；真機目視登記〔OI〕 | REQ-AS-16 |
@@ -156,3 +156,5 @@ E2E 載具用值：B＝1000（值域下限，合法）、F＝1000（既有下限
 - 2026-12-06 DEF-200-703（封存後無人 spawn，sid 75c537aa）：新增 REQ-AS-16／17、§2.1.1 E2E-AS-22～31；REQ-AS-07 的 dispatch 條件作廢、REQ-AS-10 就地註記；§1.1.1 矩陣「Stop 備援 spawn」欄＝依 REQ-AS-16 的通用判準（起點不限；封存後真人提示與 park 憑證另判），不再以「C 仍到期」為條件。
 
 - 2026-12-06 AutoSwitch 審查修補（QA 實作審 P3-5／9／10／12、RealVerify 實測）：E2E-AS-04／18／19⑦′／SUP-08 期望值依實作勘誤（見各列〔勘誤〕）；E2E-AS-21 第一案期望值 5a38b09b 起依 DEF-200-696 由「量不到＋FRESH」改為「走 F4、RESUME」（先前只有就地註記，無修訂紀錄，本行補，經 QA 實作審判可接受）；M-K5a／b 反事實口徑登記＝ADR-XPLAT-004 §2.20.5 末段（M-K5a 與 Architect 數字差距＝取樣窗口與時點不同，口徑一致，a＋b＝舊 M-K5 有測試鎖）。
+
+> 2026-12-30 修訂（OI-20261229-003）：RV-AS22 的 Stop 備援開窗以原主視窗活著為前提。

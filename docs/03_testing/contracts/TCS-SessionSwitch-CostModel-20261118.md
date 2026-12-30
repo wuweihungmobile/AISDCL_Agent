@@ -121,7 +121,7 @@
 | AT-SS-43 | PreToolUse Agent：ctx 850,000、**未出聲** | rc 2；849,999 ⇒ 放行 |
 | AT-SS-44 | `advise_once`：ctx 300,000 ⇒ 不出聲；達硬線 ⇒ 出聲（534,000 出聲與 hold 分支 **依掌舵者裁決不實作（2026-11-18，DES §11 D-1＝③ 不設軟線、D-2＝hold 不實作）**） | |
 | AT-SS-45 | **依掌舵者裁決不實作（2026-11-18，DES §11 D-1＝③ 不設軟線、D-2＝hold 不實作）** | |
-| AT-SS-46 | `fresh_reasons`：冷、c=479,999 ⇒ 無 F4 命中；480,001 ⇒ 命中；熱、c=800,000 ⇒ 不命中 | |
+| AT-SS-46 | `fresh_reasons`：`followup=0`（`AUTOSDD_SWITCH_FOLLOWUP_CALLS=0`；出廠值計後續讀取，臨界約 280,539）：冷、c=479,999 ⇒ 無 F4 命中；480,001 ⇒ 命中；熱、c=800,000 ⇒ 不命中 | |
 | AT-SS-47 | `fresh_reasons`：上次續跑寫入 150,000（舊 R3 命中情境）、c=170,000、冷 | 不命中；設了 R3 鍵 ⇒ notes 含「R3 已退役」 |
 | AT-SS-48 | 轉送：已封存、冷、c=400,000 | 放行＋`show` 含原因；c=600,000 ⇒ 轉送 |
 
@@ -137,7 +137,7 @@
 | AT-SS-65 | `keepwarm._same_reset`：差 0／299／300／-300 秒、301／-301／3600 秒、解析失敗 | 同窗／同窗／同窗／同窗；新窗／新窗／新窗；False（字面相同 True）；`RESET_JITTER_SECONDS==300` |
 | AT-SS-66 | R216 複審 P3-a：`mark_resumed` 遇自己 sid／別的 sid／舊格式（無 sid）的 `.ack`；原主人 `handoff --ack` 遇舊格式 `.ack` | 只刪自己 sid 的；別的 sid 與舊格式保留且 `handed_over` 仍為是（兩處判準一致）；`--ack` 印出舊 `.ack` 路徑與處置、無舊 ack 不印 |
 | AT-SS-67 | R216 複審 P3-b：SessionStart hook 以 payload `session_id`＝原主人／別人跑同一個交接包（`guard.main()` 實跑） | 原主人得「本 session 自己封存」、別人得「未接手的交接包」；hook 把 `sid` 突變成 `None` 時此測試紅（`test_context_budget_guard.py::HandbackSessionStartAnnounceTest`） |
-| AT-SS-68 | R216 複審 P3-c／RV-C3：RealVerify 案例判失敗／例外；通過；env 缺件；在 git worktree 內跑 RV-C3 | 失敗＝逐字稿＋hook 事件＋debug 日誌＋traces 複製到 `~/.autosdd/realverify_kept/<案例>_<時刻>/`、路徑印在失敗訊息與帳本證據、沙盒仍清掉；通過／env＝不留；worktree＝`--base` 指向主 checkout 專案目錄，不存在則 `EnvMissing`（rc 2，不默默 skip）；RV-C4 的 `claude -p` 回合關保溫閘（根因＝模型照推回掛 45 分鐘 keepwarm ⇒ `-p` 等背景行程至逾時）；逾時連子行程樹一併砍 |
+| AT-SS-68 | R216 複審 P3-c／RV-C3：RealVerify 案例判失敗／例外；通過；env 缺件；在 git worktree 內跑讀真逐字稿母體的案例 | 失敗＝逐字稿＋hook 事件＋debug 日誌＋traces 複製到 `~/.autosdd/realverify_kept/<案例>_<時刻>/`、路徑印在失敗訊息與帳本證據、沙盒仍清掉；通過／env＝不留；worktree＝`--base` 指向主 checkout 專案目錄，不存在則 `EnvMissing`（rc 2，不默默 skip）；RV-C3 用凍結合成母體、不讀本機逐字稿；RV-C4 的 `claude -p` 回合關保溫閘（根因＝模型照推回掛 45 分鐘 keepwarm ⇒ `-p` 等背景行程至逾時）；逾時連子行程樹一併砍 |
 
 ### 3.5c 監督／保溫的正常結果不得呈現成錯誤（DEF-200-622／623，掌舵者 2026-11-19 真機回報；`test_sessionctl_watch.py`、`_keepwarm.py`、`_longwait.py`、`_hooks.py`）
 
@@ -161,8 +161,8 @@
 
 | 功能 | E2E | 載具 | 斷言 | 不可達時的替代與未結標記 |
 |---|---|---|---|---|
-| F4／F3 判準與重放 | E2E-SS-01 | 真行程 `python tools/probe/waste_census.py --replay-switch --since-days 14`，讀本機真實逐字稿 | 印出 DES §7 各列；P1 改變決定件數、P3 FRESH 件數與 DES 同母體重跑一致（母體變動時只斷言公式一致：以同一份 `turns` 快照 JSON 重放兩次結果相同） | CI 無真逐字稿 ⇒ CI 跑快照 JSON（從真逐字稿抽出、去內容只留 usage／時間戳），本機跑全量。**已實作**：本機＝RealVerify RV-SC1（`--dump-population` 抽快照，斷言決定性、P3 與正式 F4 逐筆一致、M-K3／M-K4 與 S2／S1 事件數相等、快照無對話欄位）；CI 形態＝`test_waste_census_keep.py::SnapshotAndEntryPointTest` |
-| 校準 | E2E-SS-02 | 真行程 `--calibrate-switch`，讀真逐字稿＋真 `autosdd_resume_cost.jsonl` | F 建議值落在 p25～p75（DES §1.4） | 同上。**已實作**：RealVerify RV-SC2（F 分位序、n≥5、B 量級、真 resume_cost 列讀到；出廠 F 是否在實測 p25～p75 內寫進證據、不當失敗）；母體漂移故不寫死 DES 當日絕對數字 |
+| F4／F3 判準與重放 | E2E-SS-01 | 真行程 `python tools/probe/waste_census.py --replay-switch --since-days 14`，讀本機真實逐字稿 | 印出 DES §7 各列；P1 改變決定件數、P3 FRESH 件數與 DES 同母體重跑一致（母體變動時只斷言公式一致：以同一份 `turns` 快照 JSON 重放兩次結果相同） | CI 無真逐字稿 ⇒ CI 跑快照 JSON（從真逐字稿抽出、去內容只留 usage／時間戳），本機跑全量（主 checkout 近 14 天主控逐字稿不足 20 支 ⇒ 合成母體，證據寫明來源）。**已實作**：本機＝RealVerify RV-SC1（`--dump-population` 抽快照，斷言決定性、P3 與正式 F4 逐筆一致、M-K3／M-K4 與 S2／S1 事件數相等、快照無對話欄位）；CI 形態＝`test_waste_census_keep.py::SnapshotAndEntryPointTest` |
+| 校準 | E2E-SS-02 | 真行程 `--calibrate-switch`，讀真逐字稿（不足同 E2E-SS-01 改合成母體）＋真 `autosdd_resume_cost.jsonl` | F 建議值落在 p25～p75（DES §1.4） | 同上。**已實作**：RealVerify RV-SC2（F 分位序、n≥5、B 量級、真 resume_cost 列讀到；出廠 F 是否在實測 p25～p75 內寫進證據、不當失敗）；母體漂移故不寫死 DES 當日絕對數字 |
 | keepwarm 指令 | E2E-SS-03 | 真行程 `python tools/sessionctl.py keepwarm --sid X --projects-dir <tmp> --min 1`（`--min` 為正式 CLI 參數，下限 1、<15 出聲）；tmp 放**真實逐字稿截取**（usage 與時間戳原樣、內容去除） | 約 60 秒後 rc 0、末行 `KEEPWARM_VERDICT=ping`；期間另一行程追加 assistant 記錄 ⇒ 延後 | — |
 | keepwarm 真機效果（主前提） | E2E-SS-04 | 真 `claude -p --model haiku` 子行程三次：t0 建 session（上下文≥4,096 token 以啟用快取）、t0+45 分 `-r` 輕觸、t0+100 分 `-r` | 第三次 `cache_read ≥ 0.9×前一回合上下文`；對照組（不輕觸、t0+70 分）`cache_read < 0.1×`（兩者皆先扣除跨 session 共用的靜態系統提示前綴＝首回合 `cache_read`；對照另加 `cache_creation ≥ 0.5×` 專屬部分。WHY：2026-11-22 實測該前綴佔 43%，不扣則門檻結構上不可能成立，DEF-200-682） | 若 `-p` 模式的快取層不是 1h（以 usage 的 `ephemeral_1h_input_tokens` 判），改量 5m 版本（4 分輕觸 vs 7 分）並標「1h 層待互動真機 V-SS1」，**〔OI-20261120-003〕計未結** |
 | 閒置自動壓縮被擋 | E2E-SS-05 | 真逐字稿重放：`waste_census` M-K2 對上線後 14 天 | M-K2＝0 | 上線前不可達；上線 14 天後由 SI 巡邏或主控收尾跑一次（`python tools/probe/waste_census.py --switch-metrics --since-days 14`，看 M-K2 行），**〔OI-20261120-007〕計未結**直到跑過 |
@@ -173,8 +173,8 @@
 | hold | E2E-SS-10 | **依掌舵者裁決不實作（2026-11-18，DES §11 D-1＝③ 不設軟線、D-2＝hold 不實作）** | — | 不適用（無作用對象，不〔OI-20261120-021〕計未結） |
 | 收斂閘 HARD | E2E-SS-11 | 真 hook 行程 PreToolUse Agent，真逐字稿截取 ctx 850,000 | rc 2 | — |
 | 轉送 F4 | E2E-SS-12 | 真 hook 行程 UserPromptSubmit，真逐字稿截取＋已封存交接包；以 `AUTOSDD_SESSION_SWITCH_MODE=notify` 走條件 7 路（不 spawn）驗 F4 前段；spawn 本體沿用 TCS-SessionCtl 既有 E2E | c=400k 放行且 `systemMessage` 含原因；c=600k 達條件 7 | spawn 全路徑沿用既有 V-F1（未結照舊） |
-| 無人續跑選路 F4 | E2E-SS-13 | 真行程 `python tools/session_resume_planner.py` 的選路預演（既有 `--dry-run`／`--check` 類旗標；SD 現查）餵真逐字稿 | 冷＋c=170k ⇒ RESUME（舊 R3 判 FRESH） | 若 planner 無預演旗標，SD 不得新增測試專用旗標；改以真 `claude -p` 無人窗口一次（haiku、小上下文）驗，**〔OI-20261120-015〕計未結**直到跑過 |
-| park 選路（階段 3） | E2E-SS-14 | 真排程：`sessionctl park` 以 `--at <now+2 分>` 登記，真 schtasks 觸發 `park --fire` | c 小 ⇒ 以 `-r` 續原 sid（新逐字稿行附加於原檔）；c 大 ⇒ 開新 sid | macOS／Linux 只印手動指令（既有劃界）；Windows 實跑。**R216 WP-F 落地形態＝RealVerify RV-PR1／PR2**：真 schtasks 登記＋真行程跑 job 本體（`--fire`，`AUTOSDD_SESSION_SWITCH_MODE=notify` 擋下開窗這最後一步），驗 `park_route` 痕跡（c＝170,000⇒RESUME、600,000⇒FRESH）、`park_resume_failed`／`park_spawn_failed` 對應、handback、job 自拆、無 claude 行程；**「真的開出 `claude -r` 視窗並續寫原逐字稿」〔OI-20261120-009〕計未結（V-SS5，待掌舵者目視）** |
+| 無人續跑選路 F4 | E2E-SS-13 | 真行程 `python tools/session_resume_planner.py` 的選路預演（既有 `--dry-run`／`--check` 類旗標；SD 現查）餵真逐字稿 | 冷＋c=170k ⇒ RESUME（舊 R3 判 FRESH）；RV-CM3：出廠臨界 280,539⇒RESUME、280,540⇒FRESH，`AUTOSDD_SWITCH_FOLLOWUP_CALLS=0` 時 480,000／480,001 | 若 planner 無預演旗標，SD 不得新增測試專用旗標；改以真 `claude -p` 無人窗口一次（haiku、小上下文）驗，**〔OI-20261120-015〕計未結**直到跑過 |
+| park 選路（階段 3） | E2E-SS-14 | 原主視窗替身活著（不在 ⇒ 零選路零嘗試、`failed`／`main_window_gone`、寫交接、job 自拆）；真排程：`sessionctl park` 以 `--at <now+2 分>` 登記，真 schtasks 觸發 `park --fire` | c 小 ⇒ 以 `-r` 續原 sid（新逐字稿行附加於原檔）；c 大 ⇒ 開新 sid | macOS／Linux 只印手動指令（既有劃界）；Windows 實跑。**R216 WP-F 落地形態＝RealVerify RV-PR1／PR2**：真 schtasks 登記＋真行程跑 job 本體（`--fire`，`AUTOSDD_SESSION_SWITCH_MODE=notify` 擋下開窗這最後一步），驗 `park_route` 痕跡（c＝170,000⇒RESUME、600,000⇒FRESH）、`park_resume_failed`／`park_spawn_failed` 對應、handback、job 自拆、無 claude 行程；**「真的開出 `claude -r` 視窗並續寫原逐字稿」〔OI-20261120-009〕計未結（V-SS5，待掌舵者目視）** |
 | 同 session 自續跑不算交棒 | E2E-SS-15 | 真 CLI `handoff --ack`（`CLAUDE_CODE_SESSION_ID`＝原 sid／別的 sid）＋真 `claude -p`（haiku）背景 shell＋真 Stop hook＋真 `keepwarm --min 1`；**已實作**＝RealVerify RV-C4 | 甲（自續跑）：無冷叫醒閘、keepwarm 照 ping（rc 0、末行 ping）；乙（別的 sid，對照）：冷叫醒閘恰推回一次、`KEEPWARM_VERDICT=skip reason=handed_over`（rc 0） | park RESUME 開真互動視窗那一步仍〔OI-20261120-009〕待掌舵者目視 V-SS5（`spawn_resume` 成功後標記續跑由單元測試＋此案例的 CLI 路徑覆蓋） |
 
 ## 5. SD 工作包（鎖持有面；鐵律七：常數／史料／消費端不在同一持有面者不得並行）
@@ -238,3 +238,5 @@ QA 另驗：DES §7 重放數字以 E2E-SS-01 重跑（不得採信 DES 內數�
 ## 8. 禁止事項（SD／QA 任務書必帶）
 
 不准新增測試專用環境變數鉤；不准 skip；不准放寬既有守衛判準以讓新測試通過；不准 `--no-verify`；E2E 的真 `claude -p` 一律 `--model haiku` 且單案 token 上限寫進測試檔頭（預估：E2E-SS-04 約 3 萬、E2E-SS-08 約 5 萬）；並行包禁寫帳本、禁 git 寫入。
+
+> 2026-12-30 修訂（OI-20261229-003）：E2E-SS-14 以原主視窗活著為前提（兩半）；F4 出廠臨界約 280,539；E2E-SS-01／02 與 RV-C3 的母體來源更新。

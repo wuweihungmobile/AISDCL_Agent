@@ -608,3 +608,13 @@ E2E（RealVerify `quotawall` 家族，皆零 claude token）：
 | E2E | 原文 | 改為 | WHY（改後仍抓得到原事故） |
 |---|---|---|---|
 | `E2E-QW-23` | park job `handoff_spawn_skipped reason=live_driver`（且零 spawn） | keepwarm `resume` 後在沙盒逐字稿寫一個主控 AI 回合；`reason=resumed`（且零 spawn） | 原事故要防的是「有人在續工時又開一個」；續工的證據改為續跑之後的 AI 回合，零 spawn 照斷言 |
+
+## 15. r15 增補：park／planner 路徑以主視窗與放行開關為前提（2026-12-30；OI-20261229-003；只追加）
+
+依 PRD §4.5.17。本節補 §4 的 E2E-QW-19／20／25；其餘案例期望不變。
+
+| E2E | 現行期望 |
+|---|---|
+| `E2E-QW-19` | 讓路段掛活著的原主視窗替身，到點才走得到讓路判定（`park_yield_primary` 恰一列、M-K8 chain／single／yield 各 1） |
+| `E2E-QW-20` | 主 checkout 近 14 天主控逐字稿不足 20 支 ⇒ 用合成母體，證據寫明來源；其餘斷言不變 |
+| `E2E-QW-25` | keepwarm／park／`quotawall` 三項不變。planner `_resume_tick`：預設（開關未設）不起 `claude`、rc 0、寫交接並解除哨兵；對照組（只在該子行程環境設 `AUTOSDD_HEADLESS_AUTOSTART=1`）`AUTOSDD_UNATTENDED=1` 與不設兩次的 rc、痕跡事件名、假 claude 次數相同且含 `route_chosen` |
