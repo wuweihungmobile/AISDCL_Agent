@@ -10,6 +10,7 @@ TCS-SessionSwitch-CostModel REQ-SS-19、設計 §4.6）。
 """
 from __future__ import annotations
 
+import _temp_scope  # noqa: F401
 import io
 import json
 import os

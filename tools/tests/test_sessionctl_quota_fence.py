@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 import sys
 import unittest
 from _temp_scope import tempfile
@@ -21,6 +23,7 @@ sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import _quota_fence  # noqa: E402
 import quota_meter  # noqa: E402
 import quota_ruling  # noqa: E402
 import test_sessionctl_converge as converge_tests  # noqa: E402
@@ -80,6 +83,64 @@ class SwitchexecFenceTest(_ExternalWaitReset, switchexec_tests._Box, unittest.Te
 class SealhandoverFenceTest(_ExternalWaitReset, sealhandover_tests._Box, unittest.TestCase):
     def test_fence_overrides_the_external_quota(self) -> None:
         self.assert_calm()
+
+
+_PRELUDE = (
+    "import sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from _temp_scope import tempfile\n"
+    "import os, urllib.request\n"
+)
+
+
+class RealQuotaIsUnreachableTest(unittest.TestCase):
+    """OI-20261210-023：匯入 `_temp_scope` 的行程讀不到真實額度，漏網的那條路直接紅。"""
+
+    def _child(self, body: str, fake_home: str) -> subprocess.CompletedProcess[str]:
+        env = {k: v for k, v in os.environ.items() if k != _quota_fence.REAL_HOME_ENV}
+        env.update(HOME=fake_home, USERPROFILE=fake_home, PYTHONIOENCODING="utf-8")
+        return subprocess.run(
+            [sys.executable, "-c", _PRELUDE + body, str(Path(__file__).resolve().parent)],
+            env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60, check=False)
+
+    def test_this_process_points_away_from_the_real_cache(self) -> None:
+        real = Path(os.environ[_quota_fence.REAL_HOME_ENV]) / quota_meter.CACHE_NAME
+        self.assertNotEqual(quota_meter.cache_path(), real)
+        self.assertEqual(os.environ["https_proxy"], _quota_fence.DEAD_PROXY)
+        self.assertEqual(_quota_fence.CACHE_FILE, quota_meter.CACHE_NAME)
+        self.assertIn(_quota_fence.USAGE_PATH, quota_meter.USAGE_URL)
+
+    def test_reading_the_real_cache_is_red_even_behind_a_fail_open_except(self) -> None:
+        body = ("os.environ.pop('AUTOSDD_QUOTA_CACHE_DIR')\n"
+                "try:\n    open(os.path.join(os.path.expanduser('~'), 'autosdd_quota.json'))\n"
+                "except Exception:\n    pass\n")
+        with tempfile.TemporaryDirectory(prefix="qf-home-") as home:
+            proc = self._child(body, home)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("RealQuotaRead", proc.stderr)
+
+    def test_calling_the_real_endpoint_without_the_proxy_is_red(self) -> None:
+        body = ("del os.environ['https_proxy']\nos.environ.pop('HTTPS_PROXY', None)\n"
+                f"urllib.request.urlopen({quota_meter.USAGE_URL!r}, timeout=5)\n")
+        with tempfile.TemporaryDirectory(prefix="qf-home-") as home:
+            proc = self._child(body, home)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("RealQuotaRead", proc.stderr)
+
+    def test_every_test_file_that_uses_quota_code_imports_the_seam(self) -> None:
+        """新寫的測試碰到額度／sessionctl／哨兵／hook 卻沒匯入接縫＝沒有上面那三層。"""
+        names = r"(quota_|sessionctl|session_brief|context_budget_guard|sentinel)"
+        uses = re.compile(
+            rf"(?m)^\s*(?:from|import)\s+\S*{names}|[\"'](?:sessionctl|session_brief|"
+            r"context_budget_guard|session_resume_planner)\.py[\"']")
+        seam = re.compile(r"(?m)^\s*(?:from _temp_scope import|import _temp_scope)")
+        offenders = []
+        for path in sorted(Path(__file__).resolve().parent.glob("test_*.py")):
+            text = path.read_text(encoding="utf-8")
+            if uses.search(text) and not seam.search(text):
+                offenders.append(path.name)
+        self.assertEqual(offenders, [], "加上 `from _temp_scope import tempfile`")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import _temp_scope  # noqa: F401
 import ast
 import dataclasses
 import os

@@ -7009,31 +7009,8 @@ class NoWindowBehaviourTest(unittest.TestCase):
         刻意用 `python.exe` 不用 `pythonw.exe`（後者六旗標全 0 ⇒ 整條恆綠）。
         全文＝Resume 證據檔 §L-4.19。
         史料搬至 CrossPlatform_R189_SessionGate_Family_Lock_Audit_Evidence.md〈九-F〉§39。"""
-        watcher_script = self.tmp / "watch.ps1"
-        watcher_script.write_text(_LIVE_CONSOLE_WATCH_PS1, encoding="utf-8", newline="\n")
-        events_out, armed_out = self.tmp / "events.txt", self.tmp / "armed.txt"
-        watch_proc = subprocess.Popen(
-            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-File", str(watcher_script), str(events_out), str(armed_out), "60"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=guard.NO_WINDOW)
-        try:
-            # 監看器沒武裝＝偵測條件建不起來，下面的「0 筆事件」不能算數（DEF-200-419）
-            wait_until(armed_out.is_file, "監看器武裝", producer=watch_proc, interval=0.1)
-            cases = self._measure({"shipped": guard.NO_WINDOW, "none": 0})
-            time.sleep(2)  # 讓監看器有時間把 WMI 事件寫進檔案（事件是非同步遞送的）
-            self.assertIsNone(
-                watch_proc.poll(),
-                "監看器在量測結束前就已收工，0 筆事件不能算數（deadline 從腳本啟動就"
-                "開始算，不是從量測開始算）")
-        finally:
-            try:
-                watch_proc.terminate()
-                wait_for_exit(watch_proc)
-            except subprocess.TimeoutExpired:
-                watch_proc.kill()
-        events = (events_out.read_text(encoding="utf-8").splitlines()
-                 if events_out.is_file() else [])
+        events, cases = _persistent_console_events(
+            self, self.tmp, lambda: self._measure({"shipped": guard.NO_WINDOW, "none": 0}))
         self.assertEqual(
             cases["shipped"]["hwnd"], "0",
             f"帶了 guard.NO_WINDOW 的子行程仍有 console（{cases['shipped']}）⇒ 會彈視窗")
@@ -7043,7 +7020,7 @@ class NoWindowBehaviourTest(unittest.TestCase):
             "量不到這個缺陷，上一條斷言沒有鑑別力")
         self.assertFalse(
             events,
-            f"負對照（不帶 NO_WINDOW）觸發了 {len(events)} 筆 OpenConsole.exe／"
+            f"負對照（不帶 NO_WINDOW）連續 {len(events)} 次都有 OpenConsole.exe／"
             f"WindowsTerminal.exe 建立事件：{events}——STARTUPINFO(SW_HIDE) 對升級"
             "路徑的壓制失效了（此前只手動驗證過，DEF-200-396 補上自動化）。")
 
@@ -7110,6 +7087,48 @@ try {
 }
 '''
 
+#: 監看器看的是整台機器：別的程式剛好開主控台也會被記到。真缺陷每次都開，外人是偶爾一次
+#: ⇒ 量到事件就重跑，連續這麼多次都量到才算紅（任一次乾淨即證明受測路徑沒開窗）。
+_CONSOLE_ATTEMPTS = 3
+
+
+def _persistent_console_events(case, tmp: Path, spawn):
+    """監看下呼叫 `spawn()`；回 `(每次的事件清單, 最後一次 spawn 結果)`，有一次乾淨即回空清單。"""
+    script = tmp / "watch.ps1"
+    script.write_text(_LIVE_CONSOLE_WATCH_PS1, encoding="utf-8", newline="\n")
+    rounds: list[list[str]] = []
+    for attempt in range(_CONSOLE_ATTEMPTS):
+        events_out, armed_out = tmp / f"events{attempt}.txt", tmp / f"armed{attempt}.txt"
+        # 🔴 `Seconds`（deadline）從腳本啟動就開始算，給寬裕值；量測結束後核對 `poll()` 仍是
+        # `None` 才採信 0 筆事件（否則是監看器沒在看的空洞通過），再顯式 `terminate()`。
+        watch_proc = subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", str(script), str(events_out), str(armed_out), "60"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=guard.NO_WINDOW)
+        try:
+            # 監看器沒武裝＝偵測條件建不起來，「0 筆事件」不能算數（DEF-200-419）
+            wait_until(armed_out.is_file, "監看器武裝（偵測條件前提）",
+                       producer=watch_proc, interval=0.1)
+            result = spawn()
+            time.sleep(2)  # 讓監看器有時間把 WMI 事件寫進檔案（事件是非同步遞送的）
+            case.assertIsNone(
+                watch_proc.poll(),
+                "監看器在量測結束前就已收工，0 筆事件不能算數（deadline 從腳本啟動就"
+                "開始算，不是從量測開始算）")
+        finally:
+            try:
+                watch_proc.terminate()
+                wait_for_exit(watch_proc)
+            except subprocess.TimeoutExpired:
+                watch_proc.kill()
+        events = (events_out.read_text(encoding="utf-8").splitlines()
+                  if events_out.is_file() else [])
+        if not events:
+            return [], result
+        rounds.append(events)
+    return rounds, result
+
 
 @unittest.skipUnless(
     os.name == "nt",
@@ -7120,9 +7139,9 @@ class PlannerCheckIsConsoleFreeTest(unittest.TestCase):
     CrossPlatform_R212_WakeChain_EnvLayer_Evidence.md〈史料〉。
 
     🔴 誠實劃界（歸因方式）：用即時 WMI 事件訂閱（見 `_LIVE_CONSOLE_WATCH_PS1`），不是
-    嚴格的行程樹祖系比對——同一秒若剛好有人自己開一支新 Windows Terminal 分頁，會被
-    誤記成本測試觸發。這個誤判方向是保守的（寧可誤紅也不要誤綠）；紅字裡完整印出
-    建立事件的 `Name|PID|CommandLine` 供人工排除巧合。
+    嚴格的行程樹祖系比對——同一秒若剛好有別的程式開主控台，會被記到。所以紅字要求
+    連續 `_CONSOLE_ATTEMPTS` 次都量到（`_persistent_console_events`）；紅字裡完整印出
+    每次的 `Name|PID|CommandLine` 供人工排查。
     """
 
     def test_planner_check_does_not_spawn_a_visible_terminal(self) -> None:
@@ -7135,41 +7154,13 @@ class PlannerCheckIsConsoleFreeTest(unittest.TestCase):
         # （否則乾淨 CI 整支 skip）。
         # 史料搬至 CrossPlatform_R189_SessionGate_Family_Lock_Audit_Evidence.md〈九-F〉§42。
         transcript = _write_jsonl(tmp / "grow.jsonl", [1_000])
-        watcher_script = tmp / "watch.ps1"
-        watcher_script.write_text(_LIVE_CONSOLE_WATCH_PS1, encoding="utf-8", newline="\n")
-        events_out, armed_out = tmp / "events.txt", tmp / "armed.txt"
-        # 🔴 審查訂正：`Seconds`（deadline）從腳本啟動就開始算，不是從 `proc = subprocess.run(...)`
-        # 開始算——慢機器上量測還沒結束監看器已先收工，屆時「0 筆事件」是監看器沒在看，
-        # 不是真的沒觸發（空洞通過）。給寬裕值，量測結束後改主動核對 `poll()` 仍是 `None`
-        # 才採信 0 筆事件，再顯式 `terminate()`，測試總時間不因此變長。
-        watch_proc = subprocess.Popen(
-            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-File", str(watcher_script), str(events_out), str(armed_out), "60"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=guard.NO_WINDOW)
-        try:
-            wait_until(armed_out.is_file, "監看器武裝（偵測條件前提）",
-                       producer=watch_proc, interval=0.1)
-            proc = subprocess.run(
-                [str(pyw), str(_PLANNER), "--check", "--transcript", str(transcript)],
-                capture_output=True, encoding="utf-8", errors="replace", timeout=60,
-                check=False, creationflags=guard.NO_WINDOW)
-            time.sleep(2)  # 讓監看器有時間把 WMI 事件寫進檔案（事件是非同步遞送的）
-            self.assertIsNone(
-                watch_proc.poll(),
-                "監看器在量測結束前就已收工，0 筆事件不能算數（deadline 從腳本啟動就"
-                "開始算，不是從量測開始算）")
-        finally:
-            try:
-                watch_proc.terminate()
-                wait_for_exit(watch_proc)
-            except subprocess.TimeoutExpired:
-                watch_proc.kill()
-        events = (events_out.read_text(encoding="utf-8").splitlines()
-                 if events_out.is_file() else [])
+        events, proc = _persistent_console_events(self, tmp, lambda: subprocess.run(
+            [str(pyw), str(_PLANNER), "--check", "--transcript", str(transcript)],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+            check=False, creationflags=guard.NO_WINDOW))
         self.assertFalse(
             events,
-            f"`pythonw session_resume_planner.py --check` 觸發了 {len(events)} 筆 "
+            f"`pythonw session_resume_planner.py --check` 連續 {len(events)} 次都有 "
             f"OpenConsole.exe／WindowsTerminal.exe 建立事件：{events}——某個可達的 "
             f"subprocess spawn 缺 creationflags（rc={proc.returncode}；"
             f"stderr[:300]={(proc.stderr or '')[:300]!r}）")

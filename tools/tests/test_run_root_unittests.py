@@ -2276,7 +2276,15 @@ class ExecutionGapTest(unittest.TestCase):
 
 # 沿革已搬至 CrossPlatform_R122_Guard_Prose_Migration.md〈R68 零相依環境鑑別力鎖的立案與模擬手法〉。
 _ZERO_DEP_PROBE = '''\
-import json, sys
+import faulthandler, json, sys
+
+
+def _stage(name):
+    print("[probe] stage=" + name, file=sys.stderr, flush=True)
+
+
+# 快逾時前把各執行緒堆疊印到 stderr（親行程逾時時連同 stage 一起帶出，回答卡在哪一步）
+faulthandler.dump_traceback_later(float(sys.argv[4]))
 _blocked = set(json.loads(sys.argv[1]))
 
 
@@ -2289,8 +2297,10 @@ class _Blocker:
 
 sys.meta_path.insert(0, _Blocker())
 sys.path.insert(0, sys.argv[3])
+_stage("import-runner")
 import run_root_unittests as R
 
+_stage(sys.argv[2])
 if sys.argv[2] == "collect":
     # DEF-200-170：**只 discover、不執行任何測試**的收集面快照（秒級），回答「沙箱裡哪幾支
     # 模組塌了、各留幾支」——`min_tests_margin` 唯一的釘選面就靠它保鮮，不靠靜態猜測。
@@ -2302,7 +2312,9 @@ if sys.argv[2] == "main":
     sys.exit(R.main())
 # "floor"：刻意繞過 main() 的 fail-fast，直接叩下限守門本身——證明**即使**前置
 # 檢查被拿掉，下限層在零相依環境下仍然判紅（鑑別力不靠 fail-fast 撐著）。
-sys.exit(R.run_with_floor(R._TESTS_DIR, R.MIN_TESTS))
+_rc = R.run_with_floor(R._TESTS_DIR, R.MIN_TESTS)
+_stage("done")
+sys.exit(_rc)
 '''
 
 
@@ -2333,14 +2345,30 @@ def _zero_dep_probe_cached(
 ) -> subprocess.CompletedProcess[str]:
     tools_dir = str(Path(run_root_unittests.__file__).resolve().parent)
     child_env = _zero_dep_child_env()
-    with tempfile.TemporaryDirectory() as tmp:
+    # 輸出落檔而非管線：探針匯入期若生出長命孫行程，管線會被它握住，探針早已結束親行程卻
+    # 等到逾時。stdin 接空裝置：任何互動提示立即 EOF 而不是乾等。
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         probe = Path(tmp) / "zero_dep_probe.py"
         probe.write_text(_ZERO_DEP_PROBE, encoding="utf-8")
-        return subprocess.run(
-            [sys.executable, str(probe), json.dumps(list(blocked_key)), mode, tools_dir],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            cwd=tools_dir, timeout=_ZERO_DEP_PROBE_TIMEOUT, env=child_env,
-        )
+        out, err = Path(tmp) / "out.txt", Path(tmp) / "err.txt"
+        argv = [sys.executable, str(probe), json.dumps(list(blocked_key)), mode, tools_dir,
+                str(_ZERO_DEP_PROBE_TIMEOUT * 0.9)]
+
+        def read(path: Path) -> str:
+            return path.read_text(encoding="utf-8", errors="replace")
+
+        with out.open("wb") as fout, err.open("wb") as ferr:
+            try:
+                rc = subprocess.run(
+                    argv, stdin=subprocess.DEVNULL, stdout=fout, stderr=ferr, cwd=tools_dir,
+                    timeout=_ZERO_DEP_PROBE_TIMEOUT,
+                    env={**child_env, "PYTHONIOENCODING": "utf-8"}).returncode
+            except subprocess.TimeoutExpired as exc:
+                raise AssertionError(
+                    f"零相依探針（{mode}）{_ZERO_DEP_PROBE_TIMEOUT} 秒未結束；卡在哪一步見下"
+                    f"（stage＋堆疊）：\n{read(err)[-4000:]}\nstdout 尾：{read(out)[-500:]}"
+                ) from exc
+        return subprocess.CompletedProcess(argv, rc, read(out), read(err))
 
 
 class ZeroDepProbeForcesSequentialChildEnvTest(unittest.TestCase):

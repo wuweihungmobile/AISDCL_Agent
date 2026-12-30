@@ -1,6 +1,7 @@
 """sessionctl 模型平衡建議（TCS-SessionCtl AT-SC-81～84；ADR-XPLAT-004 §2.13.7 D8）。只出聲。"""
 from __future__ import annotations
 
+import _temp_scope  # noqa: F401
 import sys
 import unittest
 from datetime import UTC, datetime, timedelta

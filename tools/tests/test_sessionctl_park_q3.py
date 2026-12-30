@@ -10,6 +10,7 @@ WHY：2026-11-20 22:42 真事件——park 到點只試一條路、失敗即靜�
 """
 from __future__ import annotations
 
+import _temp_scope  # noqa: F401
 import json
 import os
 import sys

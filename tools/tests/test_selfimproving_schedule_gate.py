@@ -21,6 +21,8 @@ import subprocess
 import sys
 import types
 import unittest
+import uuid
+from _temp_scope import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -541,21 +543,29 @@ class TestOsCarrier(P4TestCase):
         engine = inst._ps_engine() if sys.platform == "win32" else None
         if engine is None:
             return  # 非 Windows 或無引擎：只走靜態判準（不 skip；安裝器 Windows 專屬）
-        listing = [engine, "-NoProfile", "-Command",
-                   "(Get-ScheduledTask -ErrorAction SilentlyContinue | ForEach-Object TaskName | "
-                   "Sort-Object) -join ','"]
-
-        def tasks() -> str:
-            return subprocess.run(listing, capture_output=True, encoding="utf-8", errors="replace",
-                                  check=False).stdout.strip()
-        before = tasks()
-        cp = subprocess.run([engine, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                             str(INSTALLER), "-WhatIf"], capture_output=True, encoding="utf-8",
-                            errors="replace", check=False)
+        # 只查「自己那幾個名字」：整機排程清單隨時被別的行程增刪。複本改用本次獨有的工作名稱
+        # （真名在本機多半早已登記，查不出 -WhatIf 有沒有重建），$ScriptDir 釘回真 tools 目錄。
+        probe = f"_WhatIfProbe_{uuid.uuid4().hex[:8]}"
+        patched, renamed = re.subn(r"(?m)^(\$(?:Smoke|Patrol)?TaskName = '[^']+)'",
+                                   lambda m: f"{m[1]}{probe}'", installer)
+        patched, rooted = re.subn(r"(?m)^\$ScriptDir = \$PSScriptRoot",
+                                  lambda _m: f"$ScriptDir = '{INSTALLER.parent}'", patched)
+        self.assertEqual((renamed, rooted), (3, 1), "安裝器字面已變，改寫式要跟改（不退回查真名）")
+        names = tuple(re.findall(r"TaskName = '([^']+)'", patched))
+        presence = inst.TestStatusExitCodeRuntime(
+            "test_status_exits_nonzero_when_tasks_absent")._task_presence
+        absent = ";".join(f"{n}=0" for n in names)
+        with tempfile.TemporaryDirectory(prefix="whatif-probe-") as tmp:
+            script = Path(tmp) / "install_windows_nightly_whatifprobe.ps1"
+            script.write_bytes(patched.encode("utf-8-sig"))
+            self.assertEqual(presence(names), absent)
+            cp = subprocess.run([engine, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                 str(script), "-WhatIf"], capture_output=True, encoding="utf-8",
+                                errors="replace", check=False)
         self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
-        for name in ("AutoClaude_Nightly", "AutoClaude_WindowsSmoke", "AutoSDD_SI_Patrol"):
+        for name in names:
             self.assertIn(name, cp.stdout)
-        self.assertEqual(tasks(), before)
+        self.assertEqual(presence(names), absent, "-WhatIf 把工作真的登記進排程器了")
 
     def test_AT_436_4_3_wrapper_script_key_surface(self):
         raw = TICK.read_bytes()

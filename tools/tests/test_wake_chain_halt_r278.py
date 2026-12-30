@@ -12,6 +12,7 @@ CrossPlatform_R151_Guard_Prose_Migration.md〈test_wake_chain_halt_r278.py 模�
           `arm_reset`／已過期時 `probe`；標記過期（session 已自行續跑）不再誤觸。"""
 from __future__ import annotations
 
+import _temp_scope  # noqa: F401
 import contextlib
 import inspect
 import io

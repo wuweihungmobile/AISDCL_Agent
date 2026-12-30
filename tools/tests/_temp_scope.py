@@ -1,7 +1,8 @@
 """暫存落點接縫：`from _temp_scope import tempfile` 取代 `import tempfile`。
 
-匯入即生效——單檔直跑、`-m unittest`、pytest、全套都一樣：暫存落設定根，行程結束整個清掉。
-名單鎖在 `test_temp_roots`。
+匯入即生效——單檔直跑、`-m unittest`、pytest、全套都一樣：暫存落設定根，行程結束整個清掉；
+真實額度快取與用量端點一併隔離（`_quota_fence.isolate_process_quota`）。名單鎖在 `test_temp_roots`
+與 `test_sessionctl_quota_fence`。
 """
 import sys
 import tempfile  # noqa: F401  # 供測試檔就地取用
@@ -10,8 +11,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import link_safe_remove  # noqa: E402
 import temp_roots  # noqa: E402
+from _quota_fence import isolate_process_quota  # noqa: E402
 
 temp_roots.scope_process_tmp()
+# 機器當下的真實額度不得牽動任何測試（OI-20261210-023）：落點緊接在暫存小區之後
+isolate_process_quota(tempfile.gettempdir())
 
 
 def drop_tree(path: str | Path) -> None:

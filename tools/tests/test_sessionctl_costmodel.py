@@ -11,6 +11,7 @@ REQ-SS-01／02／17、AT-SS-01／06／07、MU-01～03／20）。
 """
 from __future__ import annotations
 
+import _temp_scope  # noqa: F401
 import contextlib
 import io
 import math

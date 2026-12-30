@@ -27,6 +27,7 @@ sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
 import quota_policy  # noqa: E402
+from _quota_fence import calm_quota_env  # noqa: E402
 
 from lib.sessionctl import (  # noqa: E402
     converge,
@@ -88,7 +89,8 @@ class _Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         patcher = mock.patch.dict(os.environ, {"AUTOSDD_TRACE_DIR": str(self.tmp / "trace"),
-                                               "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff")})
+                                               "AUTOSDD_HANDOFF_DIR": str(self.tmp / "handoff"),
+                                               **calm_quota_env(self.tmp)})
         patcher.start()
         self.addCleanup(patcher.stop)
         for key in ("AUTOSDD_UNATTENDED", "AUTOSDD_QUOTAWALL_OFF", "AUTOSDD_SESSION_SWITCH_MODE",

@@ -1,6 +1,7 @@
 """AT-QW-92／MU-QW-60／61：`tools/lib/quota_short_window.py` 的 `pace_line` 短窗欄。"""
 from __future__ import annotations
 
+import _temp_scope  # noqa: F401
 import sys
 import unittest
 from datetime import UTC, datetime, timedelta

@@ -14,6 +14,7 @@ resume（假排程與假 spawn）。不碰真排程器、真 `~/.claude`、真 `
 """
 from __future__ import annotations
 
+import _temp_scope  # noqa: F401
 import argparse
 import dataclasses
 import json

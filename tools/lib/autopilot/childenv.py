@@ -81,6 +81,7 @@ TEST_KEYS: tuple[str, ...] = (
     "AUTOSDD_TEST_SHARD",
     "AUTOSDD_TEST_SHARD_OUT",
     "AUTOSDD_TEST_TMP_ROOT",
+    "AUTOSDD_TEST_REAL_HOME",  # `tools/tests/_quota_fence.py` 行程內自設自讀；不轉送
 )
 
 #: `TEST_KEYS` 中會傳給合入子行程者。分片鍵刻意不傳：本機合入不分片（CLAUDE.md〈分片規則〉），

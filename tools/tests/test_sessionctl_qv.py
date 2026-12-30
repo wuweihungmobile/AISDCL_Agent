@@ -980,7 +980,7 @@ class SingleHouseLockE2ETest(unittest.TestCase):
             shutil.copy2(path, root / "tools" / path.name)
         (root / "tools" / "tests").mkdir()
         for name in (Path(__file__).name, "_platform_helpers.py", "_bounded_wait.py",
-                     "_temp_scope.py"):  # 共用夾具
+                     "_temp_scope.py", "_quota_fence.py"):  # 共用夾具
             shutil.copy2(Path(__file__).parent / name, root / "tools" / "tests" / name)
         planted = root / "tools" / "lib" / "zz_private_peek.py"
         planted.write_text("import quota_gate\n\n\ndef peek(now):\n"
