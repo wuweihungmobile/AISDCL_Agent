@@ -185,19 +185,21 @@ def _imported_names(source: str) -> set[str]:
 def affected_tests(
     root: Path, changed: Sequence[str], limit: int | None = MAX_FILES
 ) -> tuple[list[str], bool]:
-    """變更檔清單 →（受影響的 `tools/tests/test_*.py`，已排序、至多 `limit`；是否截斷）。
-    `limit=None` 不截（合入前快檢 `precheck` 用）。
+    """變更檔清單 →（受影響的 `tools/tests/test_*.py`；是否截斷）。`limit=None` 不截（`precheck`）。
 
-    變更的測試檔直接入列（仍存在者）；變更的 `tools/lib`／`tools/` 模組 → import 它的測試檔。"""
+    改過的測試檔（仍存在者）排最前、一律入列；改過的 `tools/lib`／`tools/` 模組 → import 它的
+    測試檔，補到 `limit` 為止。WHY：剛寫的測試最可能綁死平台；照檔名排序截斷，`test_s*` 整批
+    沒在 Linux 跑過，到 GitHub 才紅（2026-12-30 預跑 52686057367：時區與平台共 4 支）。"""
     root = Path(root)
     tests_dir = root / TESTS_DIR
-    hit: set[str] = set()
+    direct: set[str] = set()
+    indirect: set[str] = set()
     wanted: list[tuple[list[str], bool]] = []
     for rel in changed:
         p = PurePosixPath(rel)
         if p.parent == TESTS_DIR and p.name.startswith("test_") and p.suffix == ".py":
             if (root / rel).is_file():
-                hit.add(rel)
+                direct.add(rel)
         else:
             cands, is_init = _candidates(rel)
             if cands:
@@ -211,9 +213,10 @@ def affected_tests(
                 for c in cands
                 for n in names
             ):
-                hit.add(f"{TESTS_DIR}/{path.name}")
-    ordered = sorted(hit)
-    return ordered[:limit], limit is not None and len(ordered) > limit
+                indirect.add(f"{TESTS_DIR}/{path.name}")
+    rest = sorted(indirect - direct)
+    room = len(rest) if limit is None else max(0, limit - len(direct))
+    return [*sorted(direct), *rest[:room]], len(rest) > room
 
 
 def changed_files(clone: Path, base: str, tip: str, runner: Runner | None = None) -> list[str]:

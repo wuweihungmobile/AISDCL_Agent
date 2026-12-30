@@ -1449,7 +1449,8 @@ class LinuxLegTest(unittest.TestCase):
     `RV-AP-CI06`（TCS §9.3／§9.8 T-16：依賴本機映像的測試不住 tools/tests，免新增 skip）。"""
 
     def test_affected_algorithm(self) -> None:
-        """AC-CI-06a：變更測試檔入列；變更模組 ⇒ import 它的測試檔（一層 AST）；>60 截斷。"""
+        """AC-CI-06a：變更測試檔入列；變更模組 ⇒ import 它的測試檔（一層 AST）；
+        間接的補到 60 為止，改過的測試檔一律跑（截掉就到 GitHub 才紅）。"""
         root = Path(tempfile.mkdtemp(prefix="ap_aff_"))
         self.addCleanup(drop_tree, root)
         tests = {
@@ -1481,6 +1482,13 @@ class LinuxLegTest(unittest.TestCase):
         files, capped = linuxleg.affected_tests(root, ["tools/lib/x.py"])
         self.assertEqual((len(files), capped), (60, True))
         self.assertEqual(files, sorted(files))
+        late = [f"tools/tests/test_z{i}.py" for i in range(3)]
+        for rel in late:
+            _write(root, rel, "import unrelated\n")
+        files, capped = linuxleg.affected_tests(root, ["tools/lib/x.py", *late])
+        self.assertEqual((files[:3], len(files), capped), (late, 60, True), "改過的排最前")
+        every = [f"tools/tests/test_n{i:02d}.py" for i in range(70)]
+        self.assertEqual(linuxleg.affected_tests(root, every), (every, False), "改過的不受上限")
 
     def test_skip_reasons_never_ok(self) -> None:
         """AC-CI-06b／MU-CI-24：每個前置不齊都 skip＋合法原因代號，絕不印 ok。"""
