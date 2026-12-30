@@ -22,6 +22,7 @@ from lib import sandbox_scope
 from .. import fakeclaude, sched
 from ..sandbox import REPO, projects_dir, slug_of
 from . import CaseContext, case
+from .quotawall_park_window import MainWindows
 from .sessionctl_park import get_task
 from .sideeffect_lib import (
     arm_park,
@@ -125,8 +126,8 @@ def _arm_variants(ctx: CaseContext, at: datetime, resume_ctx: int) -> dict:
     runner = spawn_runner(ctx, "RV-SE-OWNER", {"mode": "resume_ok", "sleep": 60, "ctx_tokens": resume_ctx,
                                                "at_iso": at.isoformat(), "env": _AUTO})
     v["a"], v["a_runner"] = wait_ready(ctx, runner), runner
-    # (e1) RESUME 正控（含 grant(120)→存 +30 的驗證與 EndBoundary＝allow_until）
-    sb, exe = new_box(ctx, mode="resume_ok", sleep=60)
+    # (e1) RESUME 正控（含 grant(120)→存 +30 的驗證與 EndBoundary＝allow_until）；主視窗活著 ⇒ 走 --fork-session（fresh_ok）
+    sb, exe = new_box(ctx, mode="fresh_ok", sleep=60)
     t_grant = now()
     v["e1"] = arm_park(ctx, sb, exe, at=at, ctx_tokens=resume_ctx, extra_env=_AUTO, grant_minutes=120)
     gap = (datetime.fromisoformat(json.loads((sb.home / sandbox_scope.IDENTITY_NAME).read_text(encoding="utf-8"))["allow_until"]) - t_grant).total_seconds()
@@ -176,11 +177,18 @@ def _arm_variants(ctx: CaseContext, at: datetime, resume_ctx: int) -> dict:
 @case("RV-SE01", "sideeffect", refs=("E2E-SE-01",), sched=True, sched_scope="section")
 @kills_runners
 def rv_se01(ctx: CaseContext) -> None:
+    with MainWindows() as wins:  # 正控 e1／e2／e3 要有活著的原主視窗，到點才開得了窗（R-4.5.17-3）
+        _replay(ctx, wins)
+
+
+def _replay(ctx: CaseContext, wins: MainWindows) -> None:
     resume_ctx, why = pick_resume_ctx()
     ctx.evidence(f"F4 預算 RESUME 上下文={resume_ctx}：{why}")
     with ctx.sched_section():  # 只在登記段持全域鎖；到點前後的長等不佔住別的 sched 案例（REQ-WP-110）
         at = _minute_after(200)
         v = _arm_variants(ctx, at, resume_ctx)
+    for key in ("e1", "e2", "e3"):
+        wins.open(v[key].sb)
     boxes = [v[k].sb for k in ("e1", "e2", "e3", "b", "f", "g", "i", "d")] + [x[0] for x in (v["c"], v["c2"], v["h"])]
     boxes.append(SimpleNamespace(sid=v["a"]["sid"], home=Path(v["a"]["home"])))
     ctx.check(at > now() + timedelta(seconds=45), f"建置太慢，距到點只剩 {(at - now()).total_seconds():.0f}s")
@@ -240,10 +248,11 @@ def rv_se01(ctx: CaseContext) -> None:
     route = [e for e in ev if e.get("event") == "park_route"]
     ctx.check(len(route) == 1 and route[0]["route"] == "RESUME", f"(e1) park_route 應為 RESUME：{route}")
     cs = calls(sb)
-    ctx.check(len(cs) == 1 and cs[0]["argv"][:2] == ["-r", sb.sid], f"(e1) 假 claude 應恰 1 次且 argv 含 -r <sid>：{cs}")
+    ctx.check(len(cs) == 1 and cs[0]["argv"][:2] == ["-r", sb.sid] and "--fork-session" in cs[0]["argv"], f"(e1) 假 claude 應恰 1 次且 argv 含 -r <sid> --fork-session：{cs}")
     ctx.check(Path(cs[0]["cwd"]).resolve() == Path(sb.root).resolve(), f"(e1) cwd 應為沙盒根：{cs[0]['cwd']}")
     after = len((v["e1"].projdir / f"{sb.sid}.jsonl").read_text(encoding="utf-8").splitlines())
-    ctx.check(after == v["e1_lines"] + 1, f"(e1) 沙盒逐字稿應多一行替身記錄：{v['e1_lines']}→{after}")
+    forked = [p.name for p in v["e1"].projdir.glob("*.jsonl") if p.stem != sb.sid]
+    ctx.check(after == v["e1_lines"] and len(forked) == 1, f"(e1) 舊逐字稿不動、應多一支 fork 出的新逐字稿：{v['e1_lines']}→{after} {forked}")
     ctx.check("park_resumed" in names(sb), f"(e1) 缺 park_resumed：{names(sb)}")
     ctx.check((marker_of(sb) or {}).get("status") == "fired", f"(e1) 標記應為 fired：{marker_of(sb)}")
     ctx.check(sum(1 for n in names(sb) if n == "park_attempt") == PARK_ATTEMPTS, f"(e1) park_attempt 應 {PARK_ATTEMPTS} 筆：{names(sb)}")

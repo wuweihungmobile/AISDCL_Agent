@@ -24,6 +24,7 @@ from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox, projects_dir, slug_of
 from . import CaseContext, case
 from .autoswitch_hand import quotawall_schema  # 套件邊界：經存量檔間接取用
+from .quotawall_park_window import MainWindows
 from .sessionctl_park import PY, get_task, install_tools, run, write_park_grade_quota
 from .sideeffect_lib import (
     NOWIN,
@@ -67,7 +68,7 @@ def _prod_box(ctx: CaseContext, tag: str, *, mode: str) -> SimpleNamespace:
 
 
 def _env(box: SimpleNamespace, extra: dict | None = None) -> dict:
-    return Sandbox.env(SimpleNamespace(home=box.home), extra)  # 7 居所指向 repo 之下、通知空、哨兵 1（與沙盒同一函式）
+    return Sandbox.env(SimpleNamespace(home=box.home, seed_clean_board=lambda: None), extra)  # 7 居所指向 repo 之下、通知空、哨兵 1（與沙盒同一函式）
 
 
 def _prepare(ctx: CaseContext, box: SimpleNamespace, ctx_tokens: int) -> Path:
@@ -92,9 +93,9 @@ def _leak_tokens(boxes) -> list[str]:
 
 def _action_shape(arguments: str, box: SimpleNamespace) -> str:
     """把一支 park 工作的 Action 引數去掉「本替身專屬值」與兩個開關 `--job-env`，供 (a)／(c) 逐字比。
-    (a) 帶 `SENTINEL_OFF=1`＋通知空值、(c) 兩者都不轉送（顯式空值與不允許值），故兩對都剝掉。"""
-    text = re.sub(r'\s*--job-env\s+"?AUTOSDD_(?:SENTINEL_OFF=1|DESKTOP_NOTIFY=)"?(?=\s|$)', "", arguments)
-    text = re.sub(r'(--(?:job|session-id|pkg|fire-at))\s+("[^"]*"|\S+)', r"\1 X", text)
+    (a) 帶 `SENTINEL_OFF=1`＋通知空值、(c) 兩者都不轉送（顯式空值與不允許值），故兩對都剝掉。旗標本身可能帶引號（排程引數逐項加引號）。"""
+    text = re.sub(r'\s*"?--job-env"?\s+"?AUTOSDD_(?:SENTINEL_OFF=1|DESKTOP_NOTIFY=)"?(?=\s|$)', "", arguments)
+    text = re.sub(r'"?(--(?:job|session-id|pkg|fire-at))"?\s+("[^"]*"|\S+)', r"\1 X", text)
     for value in (str(box.root), Path(box.root).as_posix()):
         text = re.sub(re.escape(value), "ROOT", text, flags=re.IGNORECASE)
     return " ".join(text.split())
@@ -141,15 +142,23 @@ def _check_sentinel_armed_then_remove(ctx: CaseContext, box: SimpleNamespace, la
 @kills_runners
 @ends_with_sweep
 def rv_se09(ctx: CaseContext) -> None:
-    """(a) 模式 notify（以 auto 登記後把工作 argv 改成 notify）、登記行程哨兵關：序列 park_job_start→park_route→模式拒絕、假 claude 0 次。
-    (b) 模式 auto、替身 resume_ok：RESUME 恰 1 次（argv 含 -r、cwd＝替身 repo）、park_resumed、park_attempt 恰 1 筆（QW Q3 起成功也記）、無失敗鏈；
+    """三個替身 repo 都掛活著的替身主視窗（OI-20261229-003）。
+    (a) 模式 notify（以 auto 登記後把工作 argv 改成 notify）、登記行程哨兵關：序列 park_job_start→park_route→模式拒絕、假 claude 0 次。
+    (b) 模式 auto、替身 fresh_ok（主視窗活著 ⇒ fork 形）：RESUME 恰 1 次（argv 含 -r --fork-session、cwd＝替身 repo）、park_resumed、park_attempt 恰 1 筆（QW Q3 起成功也記）、無失敗鏈；
     任何 FRESH 嘗試必被前置拒絕（repo 根有未追蹤檔）。(c) 登記行程另設 `AUTOSDD_DESKTOP_NOTIFY=1` 與顯式空 `AUTOSDD_SENTINEL_OFF=`：登記 rc 0、
     Arguments 不含這兩鍵、無 stderr（D-20：正式目標不得因不合法值而失敗）。三者工作 XML **無** EndBoundary、無 `sideeffect_*`。"""
+    with MainWindows() as wins:  # 三個替身 repo 都要有活著的原主視窗，到點才走得到模式閘／開窗（R-4.5.17-3）
+        _formal_targets(ctx, wins)
+
+
+def _formal_targets(ctx: CaseContext, wins: MainWindows) -> None:
     _guard_unit_tests(ctx)
     resume_ctx, _why = pick_resume_ctx()
     at = (now() + timedelta(seconds=170) + timedelta(minutes=1)).replace(second=0, microsecond=0)
-    a, b, c = (_prod_box(ctx, t, mode=m) for t, m in (("a", "resume_ok"), ("b", "resume_ok"), ("c", "resume_ok")))
+    a, b, c = (_prod_box(ctx, t, mode=m) for t, m in (("a", "resume_ok"), ("b", "fresh_ok"), ("c", "resume_ok")))  # (b) 走 fork 形
     ctx.extra_tokens += _leak_tokens((a, b, c))  # 先登記：之後任何一步失敗，快照仍抓得到外洩
+    for box in (a, b, c):
+        wins.open(SimpleNamespace(**vars(box), procs=[]))  # 替身行程由 MainWindows 自己收
     off = {"AUTOSDD_SENTINEL_OFF": "1"}
     pk_a, pk_b, pk_c = (_prepare(ctx, x, resume_ctx) for x in (a, b, c))
     la, last_a = _park(ctx, a, pk_a, at, {**_AUTO, **off})
@@ -184,7 +193,7 @@ def rv_se09(ctx: CaseContext) -> None:
     cs = calls(b)
     route = [e for e in events(b) if e.get("event") == "park_route"]
     ctx.check(len(route) == 1 and route[0]["route"] == "RESUME", f"(b) park_route 應為 RESUME：{route}")
-    ctx.check(len(cs) == 1 and cs[0]["argv"][:2] == ["-r", b.sid], f"(b) 假 claude 應恰 1 次且 argv 含 -r <sid>（出現不含 -r 的行＝FRESH 漏過前置拒絕）：{cs}")
+    ctx.check(len(cs) == 1 and cs[0]["argv"][:2] == ["-r", b.sid] and "--fork-session" in cs[0]["argv"], f"(b) 假 claude 應恰 1 次且 argv 含 -r <sid> --fork-session（出現不含 -r 的行＝FRESH 漏過前置拒絕）：{cs}")
     ctx.check(Path(cs[0]["cwd"]).resolve() == b.root.resolve() and "park_resumed" in ev, f"(b) cwd 應為替身 repo 且 park_resumed：{cs[0]['cwd']} {ev}")
     ctx.check(all(e.get("attempted") is True for e in events(b) if e.get("event") == "park_attempt"), f"(b) park_attempt 應 attempted=true：{events(b)}")
     ctx.check(sum(1 for n in ev if n == "park_attempt") == PARK_ATTEMPTS and "park_chain_failed" not in ev and not [n for n in ev if n.startswith("sideeffect")], f"(b) park_attempt／失敗鏈／sideeffect 不符：{ev}")
