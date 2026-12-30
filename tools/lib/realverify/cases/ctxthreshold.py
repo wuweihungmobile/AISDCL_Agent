@@ -323,12 +323,64 @@ def _strip_models(src: Path, dst: Path) -> None:
     dst.write_text(json.dumps(pop, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+#: E2E-CT-07(b)／(e) 的硬線字面：刻意不讀產品常數——案例要**獨立**數一次，產品常數被改動就會對不上。
+_CT07_HARD = 700_000
+
+
+def _count_hard_stops(base: Path, since_days: int = 14) -> int:
+    """自己從逐字稿數「上下文到過硬線的子代理」支數（不呼叫 wastecensus 任何函式）。母體同口徑：近
+    `since_days` 天有寫入的主控 session 其下的子代理檔；一次呼叫的上下文＝input＋cache_creation＋
+    cache_read（同一 message.id 分段寫多列，逐欄取最大）。"""
+    cutoff = time.time() - since_days * 86400
+    keys = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+    hits = 0
+    for main in base.glob("*.jsonl"):
+        if main.stat().st_mtime < cutoff:
+            continue
+        for agent in (base / main.stem / "subagents").glob("agent-*.jsonl"):
+            calls: dict[str, list[int]] = {}
+            body = agent.read_text(encoding="utf-8", errors="replace")
+            for n, line in enumerate(body.splitlines()):
+                try:
+                    rec = json.loads(line)
+                    msg = rec["message"]
+                    real = rec["type"] == "assistant" and msg.get("model") != "<synthetic>"
+                    if not (real and rec.get("timestamp")):
+                        continue
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+                use = msg.get("usage") or {}
+                mid = str(msg.get("id") or n)
+                top = calls.get(mid, [0, 0, 0])
+                calls[mid] = [max(a, use.get(k) or 0) for a, k in zip(top, keys, strict=True)]
+            hits += any(sum(v) >= _CT07_HARD for v in calls.values())
+    return hits
+
+
+def _two_sided_population(path: Path, stops: int) -> Path:
+    """合成子代理母體：`stops` 支到硬線（其餘不到）、全部完成、無 autocompact
+    ⇒ 判讀只剩 M-CT1 一項。"""
+    rows = []
+    for n in range(3):
+        over = n < stops
+        rows.append({"sid": "rv", "agent": f"a{n}", "model": OPUS, "calls": 3,
+                     "peak": _CT07_HARD if over else 50_000, "after_x": 0 if over else None,
+                     "after_hard": 0 if over else None, "outcome": "completed", "units": 1.0,
+                     "rent_units": 0.0, "autocompact": False, "takeover": False,
+                     "rebuild_units": None})
+    body = {"schema": "autosdd.wastecensus.agent_population/1", "since_days": 14,
+            "hard": _CT07_HARD, "x_old": 200_000, "agents": rows, "models": {}}
+    path.write_text(json.dumps(body), encoding="utf-8", newline="\n")
+    return path
+
+
 @case("RV-CT07", "ctxthreshold", refs=("E2E-CT-07", "REQ-CT-08", "REQ-CT-10", "REQ-CT-15"))
 def rv_ct07(ctx: CaseContext) -> None:
     """讀價係數重放（真 `waste_census`）。(a) 凍結主控母體 `--replay-switch-boundary`：去掉模型名的
     對照組（rc＝0.1）對出廠（0.05）⇒ 到期 session 數 ≤、到期點中位 ≥ 450,000 且高於對照；
-    (b) 真 14 天本機子代理母體 `--agent-rent-metrics`：越線／被停件數同量級、新判準 M-CT1 ≤ 1
-    （本機樣本不足或沒有逐字稿 ⇒ 判 ENV、不當 PASS）；(c) 凍結子代理母體 M-CT4 三列與快照期望一致；
+    (b) 真 14 天本機子代理母體 `--agent-rent-metrics`：工具報的到硬線件數＝案例獨立
+    從逐字稿數出的件數（本機樣本不足或沒有逐字稿 ⇒ 判 ENV、不當 PASS）；
+    (e) 合成母體 1／2 支到硬線分別印 ok／reopen；(c) 凍結子代理母體 M-CT4 三列與快照期望一致；
     (d) `--agent-rent-metrics --switch-metrics` 末行 `CT_OBSERVE_VERDICT=ok｜reopen` 且逐項帶
     判定。"""
     tmp = ctx.tmpdir("AutoSDD_RealVerify_ct07_")
@@ -372,19 +424,36 @@ def rv_ct07(ctx: CaseContext) -> None:
     ctx.evidence(f"RV-CT07 (a) 對照組 {len(old)} 支中位 {statistics.median(old):,.0f}→官方 "
                  f"{len(new)} 支中位 "
                  f"{statistics.median(new):,.0f}；(c) 快照 M-CT4 三列；(d) {last}")
-    real = projects_dir() / slug_of(main_checkout_root())  # worktree 的路徑 slug 對不上真逐字稿目錄
-    rc, out, err = _census("--agent-rent-metrics", "--since-days", "14", "--base", str(real))
-    if rc == 1 and "逐字稿目錄不存在" in err:
+    # (e) 合成母體兩側：硬線停 1 支 ⇒ ok；2 支 ⇒ reopen（判讀真的會分邊，不是恆 ok／恆 reopen）
+    for stops, want in ((1, "CT_OBSERVE_VERDICT=ok"), (2, "CT_OBSERVE_VERDICT=reopen")):
+        side = _two_sided_population(tmp / f"side{stops}.json", stops)
+        rc, out, err = _census("--agent-rent-metrics", "--agent-population", str(side), env=env)
+        lines = out.strip().splitlines()
+        ctx.check(rc == 0 and lines and lines[-1] == want,
+                  f"CT07(e) 硬線停 {stops} 支應印 {want}：rc={rc} {out[-600:]!r} {err[-200:]!r}")
+    real = projects_dir() / slug_of(main_checkout_root())  # worktree 的 slug 對不上真逐字稿目錄
+    if not real.is_dir():
         raise EnvMissing("(b) 本機沒有此專案的真實逐字稿目錄：真 14 天母體半判 ENV（常態半已過）")
+    for _ in range(3):  # 母體是活的：工具前後各自己數一次，兩次一致才拿來比
+        before = _count_hard_stops(real)
+        rc, out, err = _census("--agent-rent-metrics", "--since-days", "14", "--base", str(real))
+        after = _count_hard_stops(real)
+        if before == after:
+            break
+    else:
+        raise EnvMissing(f"(b) 量測期間母體持續變動（{before}→{after}），無法逐件對帳")
     m = re.search(r"越線 (\d+) 支；被停 (\d+)", out)
-    new_ct1 = re.search(r"M-CT1（新）＝(\d+)", out)
+    tool = re.search(r"硬線 ([\d,]+)＋.*?硬線停 (\d+) 支", out)
     if not m or int(m.group(1)) < 10:
         seen = m.group(1) if m else "無"
         raise EnvMissing(f"(b) 本機越線子代理樣本不足（{seen}）：判 ENV（常態半已過）")
-    ctx.check(new_ct1 is not None and int(new_ct1.group(1)) <= 1,
-              f"CT07(b) 新判準重放 M-CT1 應 ≤ 1：{new_ct1 and new_ct1.group(0)}")
-    ctx.evidence(f"RV-CT07 (b) 真 14 天越線 {m.group(1)} 支、舊線被停 {m.group(2)} 支、M-CT1(新)＝"
-                 f"{new_ct1.group(1)}")
+    ctx.check(tool is not None and tool.group(1) == f"{_CT07_HARD:,}",
+              f"CT07(b) 工具沒報硬線 {_CT07_HARD:,}：{out[-600:]!r}")
+    ctx.check(int(tool.group(2)) == before,
+              f"CT07(b) 到硬線件數對不上：案例自己數 {before}、工具報 {tool.group(2)}")
+    ctx.evidence(f"RV-CT07 (b) 真 14 天越線 {m.group(1)} 支、舊線被停 {m.group(2)} 支；"
+                 f"到硬線 {_CT07_HARD:,} 的件數案例獨立數＝工具＝{before}"
+                 "（營運數字，只對帳不設上限，REQ-CT-15）；(e) 1 支⇒ok、2 支⇒reopen")
 
 
 @case("RV-CT09", "ctxthreshold", refs=("E2E-CT-09", "REQ-CT-01", "REQ-CT-02", "REQ-CT-12"))
