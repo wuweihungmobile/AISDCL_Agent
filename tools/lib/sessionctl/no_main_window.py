@@ -29,6 +29,8 @@ EV_HELD = "probe_held_main_window_present"
 EV_UNKNOWN = "sentinel_main_window_unmeasurable"
 ALIVE, GONE, UNKNOWN = "alive", "gone", "unknown"  # `window_state` 的三態
 _HANDBACK_TAIL = "no_main_window"
+#: 通知成立時才補進交接檔的那一行；同一事件是否通知過以它為準（新事件會重寫交接檔，這行自然消失）。
+_PKG_LINE = "交接包："
 #: 不是真人下的 `--spawn`：開窗前原主視窗必須活著（NMA R-4.5.17-3）。
 AUTO_ORIGINS = ("stop_fallback", "park")
 RC_NO_MAIN_WINDOW = 11  # 與 `RC_SIDEEFFECT_REFUSED`＝10、`RC_RESIDENCE_MISSING`＝9 互異
@@ -277,19 +279,21 @@ def retire(planner, args, plan: Path, log: Path, sid: str, event: str, why: str,
 
 
 def _announce_absent(sid: str, transcript: Path, handback: Path | None, S: dict) -> None:
-    """機械層交接包＋佇列通知（同一事件只會走到一次：之後哨兵已拆）。通知沿用同一份交接檔
-    （不另寫第二份）。失敗不得擋收場。"""
+    """機械層交接包＋佇列通知。通知沿用同一份交接檔（不另寫第二份），並在檔尾補上交接包那一行：
+    那一行在＝這件事通知過了，收場後又被叫起也不再通知（R-4.5.17-4）。失敗不得擋收場。"""
     from . import handoff, lost_window, park_announce, switch  # noqa: PLC0415
 
     try:
+        text = handback.read_text(encoding="utf-8") if handback else ""
+        if _PKG_LINE in text:
+            return
         repo = S.get("repo") or lost_window._REPO  # noqa: SLF001
         pkg = (S.get("ensure") or handoff.ensure_mechanical)(sid, transcript, env=os.environ,
                                                              repo=repo)
-        text = handback.read_text(encoding="utf-8") if handback else None
         park_announce.announce(
             sid, pkg, {}, [], claude=S.get("claude"), env=os.environ, notify=S.get("notify"),
             repo=repo,
-            tail=_HANDBACK_TAIL, handback_text=text and f"{text}交接包：{pkg}\n",
+            tail=_HANDBACK_TAIL, handback_text=f"{text}{_PKG_LINE}{pkg}\n" if text else None,
             title="主控視窗不在（不自動開窗）",
             body=f"session {sid[:8]} 撞線後額度回來了，但主視窗不在；要接手請手動開。")
     except Exception as exc:  # noqa: BLE001

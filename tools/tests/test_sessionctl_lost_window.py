@@ -611,6 +611,16 @@ class HeldProbeTest(_NoMainBase):
         self.assertIn("claude -r", self.handback().read_text(encoding="utf-8"))
         said.assert_called_once()
 
+    def test_the_same_event_is_told_once_and_a_new_wall_is_told_again(self):
+        """R-4.5.17-4：收場後同一支巡邏又被叫起，不得再通知；換一次撞線才是新事件。"""
+        self.S.update(ensure=lambda *_a, **_k: self.tmp / "pkg.md", notify=lambda *_a: 0)
+        state = {"session_id": SID, "transcript": str(self.transcript)}
+        with mock.patch.object(side_effect_gate, "check", return_value=None), \
+                mock.patch.object(park_announce, "_enqueue") as queued:
+            for reset_at, told in (("r1", 1), ("r1", 1), ("r2", 2)):
+                self.hold({**state, "reset_at": reset_at})
+                self.assertEqual(queued.call_count, told, reset_at)
+
     def test_a_death_still_within_reach_keeps_patrolling(self):
         self.seen_then_died()
         self.S.update(quota=lambda: "WAIT_RESET", clock=lambda: NOW)
