@@ -31,7 +31,7 @@ from .backlog import (  # noqa: F401 — SCOPE／source_of 是本模組對外座
 )
 from .gate import STALE_HOURS
 from .ghio import Runner, parse_ts
-from .model import HIDDEN, TERMINAL, Board, Item, ReadError, RunFact, outside
+from .model import HIDDEN, SELF_WORKFLOWS, TERMINAL, Board, Item, ReadError, RunFact, outside
 from .stopgate import (  # noqa: F401 — 收工關住 `stopgate`；舊名是 hook／watch／測試的對外座標
     CACHE_FILE,
     CACHE_FRESH_MIN,
@@ -240,15 +240,19 @@ def rate_line(run: Runner, now: datetime, days: int = 14) -> tuple[int, str]:
             raise ReadError("沒有可信的看板")
         since = now - timedelta(days=days)
         window = [r for r in population.list_runs(run) if r.created_at >= since]
-        if not window:
+        own = {r.id for r in window if r.workflow in SELF_WORKFLOWS}
+        if len(window) == len(own):
             raise ReadError("窗內沒有任何 run")
+        since_id = min(r.id for r in window)
         got = nongreen_rate(state.items, state.resolved, state.signals,
-                            total_runs=len(window), since_id=min(r.id for r in window))
+                            total_runs=len(window) - len(own), since_id=since_id, own=own)
     except ReadError as exc:
         return 3, f"CI_BOARD_RATE=unknown reason={' '.join(str(exc).split())}"
     line = (f"CI_BOARD_RATE=ok rate={got['rate']:.1%} nongreen={got['nongreen']} "
             f"total={got['total']} failure={got['failure']} cancelled={got['cancelled']} "
             f"days={days} target=<3% met={'yes' if got['target_met'] else 'no'}")
+    if got["unattributed"]:  # 舊帳沒記 workflow：可能含守護自己的紀錄，隨 14 天窗淘汰
+        line += f" unattributed={got['unattributed']}"
     if age := _stale_hours(state, now):
         return 1, f"{line} stale={age:.1f}h"
     return 0, line
@@ -380,21 +384,31 @@ def dispatch(board: Board, *, root: Path, run: Runner, now: datetime,
 
 # ---------------------------------------------------------------- 量測
 def nongreen_rate(items: list[Item], resolved: list[dict], signals: list[dict], *,
-                  total_runs: int, since_id: int) -> dict:
+                  total_runs: int, since_id: int, own: set[int] = frozenset()) -> dict:
     """14 天非綠率（REQ-AP-CI-52）：窗內「曾經非綠」的 run／窗內建立的全部 run。
 
     `since_id`＝窗內建立的最小 run id（id 隨建立序遞增）、`total_runs`＝GitHub 清單上窗內建立的
     run 數。分子取 items∪resolved∪signals 的 run id，所以轉綠與刪除不會讓比率變好看；已刪除者
-    清單上查不到，分母補回。failure／cancelled 只能從仍在母體的 items 分列。"""
+    清單上查不到，分母補回。failure／cancelled 只能從仍在母體的 items 分列。
+
+    分子分母都不含守護自己（`SELF_WORKFLOWS`）：它的綠紀錄會被清掉，算進分母比率就被動升高。
+    `own`＝清單上屬守護的 run id（`total_runs` 已不含它們）。"""
+    mine = set(own) | {i.run.id for i in items if i.run.workflow in SELF_WORKFLOWS}
+    mine |= {int(r["id"]) for r in resolved if r.get("workflow") in SELF_WORKFLOWS}
+    mine |= {int(s["run"]) for s in signals
+             if str(s.get("key") or "").split("|")[0] in SELF_WORKFLOWS}
     inside = {i.run.id: i.run.conclusion for i in items
-              if i.run.status == "completed" and i.run.id >= since_id}
-    gone = [r for r in resolved if int(r["id"]) >= since_id]
+              if i.run.status == "completed" and i.run.id >= since_id and i.run.id not in mine}
+    gone = [r for r in resolved if int(r["id"]) >= since_id and int(r["id"]) not in mine]
     ever = set(inside) | {int(r["id"]) for r in gone} | {
-        int(s["run"]) for s in signals if int(s["run"]) >= since_id}
-    total = total_runs + len({int(r["id"]) for r in gone if r.get("how") == "deleted"})
+        int(s["run"]) for s in signals
+        if int(s["run"]) >= since_id and int(s["run"]) not in mine}
+    deleted = [r for r in gone if r.get("how") == "deleted"]
+    total = total_runs + len({int(r["id"]) for r in deleted})
     if total <= 0 or len(ever) > total:
         raise ReadError(f"分母不成立：total={total} 非綠={len(ever)}")
     tally = Counter(inside.values())
     return {"rate": len(ever) / total, "nongreen": len(ever), "total": total,
             "failure": tally["failure"], "cancelled": tally["cancelled"],
-            "target_met": len(ever) / total < 0.03}
+            "target_met": len(ever) / total < 0.03,
+            "unattributed": len({int(r["id"]) for r in deleted if not r.get("workflow")})}

@@ -71,6 +71,7 @@ def resolved(old: Board, runs: list[RunFact], now: datetime, still: set[int]) ->
         if (item.run.id, how) not in known:
             out.append({"id": item.run.id, "attempt": attempt, "how": how, "at": now.isoformat(),
                         "conclusion": item.run.conclusion, "sha": item.run.sha,
+                        "workflow": item.run.workflow,
                         "created_at": item.run.created_at.isoformat()})
     return out
 

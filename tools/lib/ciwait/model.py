@@ -194,7 +194,7 @@ class Board:
     trust: Trust
     items: list[Item]
     in_flight: list[int] = field(default_factory=list)
-    resolved: list[dict] = field(default_factory=list)   # {id, attempt, how: green|deleted, at}
+    resolved: list[dict] = field(default_factory=list)   # {id, attempt, how, at, workflow}
     signals: list[dict] = field(default_factory=list)    # {key, run, at}
     started_at: str = ""       # 看板首次上線的時刻（重建時取固定 Issue 的建立時刻；空＝不知道）
     rebuilt_at: str = ""       # 看板分支不見後重建的時刻（只是紀錄：期限不從這裡起算）

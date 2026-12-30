@@ -350,6 +350,19 @@ class TestTick(unittest.TestCase):
         hub.fail = "ref/heads"
         self.assertEqual(local.rate_line(hub, NOW)[0], 3)
 
+    def test_board_rate_ignores_the_guard_even_after_its_records_are_pruned(self):
+        real = [row(2, age_h=48), row(3, "success", age_h=47)]
+        for guard in ("ci-red-guard", "ci-red-relay"):
+            own = [row(4, "success", age_h=46, workflow=guard),
+                   row(5, age_h=45, workflow=guard)]
+            hub = Hub(*real, *own)
+            go(hub)
+            before = local.rate_line(hub, NOW)
+            self.assertIn("rate=50.0% nongreen=1 total=2", before[1])
+            hub.rows = list(real)  # 守護的綠紀錄與紅紀錄都從清單上消失
+            go(hub)
+            self.assertEqual(local.rate_line(hub, NOW), before)
+
     def test_turning_green_leaves_a_resolved_record(self):
         hub = Hub(row(1))
         go(hub)

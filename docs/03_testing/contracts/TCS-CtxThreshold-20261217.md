@@ -134,7 +134,7 @@
 
 > 計數說明：上表 AT 號含 `34b`／`34c` 兩個插入號與 AT-CT-35 的 14 天快照斷言；§8.3 以機械重數為準（交卷時 Developer 以實際測試名重數並回寫表頭，差異不得以刪 AT 補）。
 
-## 4. 真機 E2E（每個 REQ ≥1 個；RealVerify 家族 `ctxthreshold`，案例檔 `tools/lib/realverify/cases/ctxthreshold.py`，id `RV-CT01`～`RV-CT10`；`RV-CT11`、`RV-CT12` 住 `ctxthreshold_c.py`）
+## 4. 真機 E2E（每個 REQ ≥1 個；RealVerify 家族 `ctxthreshold`，案例檔 `tools/lib/realverify/cases/ctxthreshold.py`，id `RV-CT01`～`RV-CT10`；`RV-CT11`、`RV-CT12` 住 `ctxthreshold_c.py`；`RV-CT05`／`07`／`09` 住 `ctxthreshold_census.py`）
 
 **共通**
 - 全部真行程：`python tools/sessionctl.py watch …`、`python tools/probe/waste_census.py …`、真 PreToolUse hook 行程（`sessionctl_guard`，參考 `cases/sessionctl_gates.py:74` 的 SendMessage 案）；不 monkeypatch 被測模組、不改被測碼。

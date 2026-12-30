@@ -295,6 +295,7 @@ def delete_ephemeral(rid: int, *, run: Runner, now: datetime, reason: str,
         state.resolved.append({
             "id": rid, "attempt": int(row.get("run_attempt") or 1), "how": "deleted",
             "at": now.isoformat(), "conclusion": row["conclusion"], "sha": row["head_sha"],
+            "workflow": row.get("name"),
             "reason": reason})
         state.items = [i for i in state.items if i.run.id != rid]
         if not board.save(state, run):
