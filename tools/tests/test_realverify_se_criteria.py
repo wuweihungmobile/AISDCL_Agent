@@ -438,7 +438,8 @@ class Se18DelayedKillTest(unittest.TestCase):
                  "spawn_runner": mock.Mock(), "wait_ready": mock.Mock(return_value=info),
                  "_wait_dead": mock.Mock(return_value=True), "_realverify": realverify,
                  "real_autosdd": lambda name: root / name, "rmtree": mock.Mock(),
-                 "ledger_rows": mock.Mock(return_value=[{}]), "sweep_clean": mock.Mock()}
+                 "ledger_rows": mock.Mock(return_value=[{}]), "sweep_clean": mock.Mock(),
+                 "_isolated_env": mock.Mock(return_value=({}, root))}
         with mock.patch.multiple(sweep, **fakes), mock.patch.object(lib, "kill_pid", kill), \
                 mock.patch.object(lib.sandbox_scope, "proc_probe",
                                   side_effect=lambda pid: table[pid]):

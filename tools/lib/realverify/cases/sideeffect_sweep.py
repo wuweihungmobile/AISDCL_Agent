@@ -19,7 +19,7 @@ from lib import sandbox_scope
 
 from .. import leases
 from ..interactive import NotTrusted
-from ..sandbox import claude_home, real_autosdd
+from ..sandbox import autosdd_under, claude_home, real_autosdd
 from ..sweep_legacy import KNOWN_SIDS
 from . import CaseContext, case
 from .sessionctl_park import PY, get_task
@@ -131,7 +131,7 @@ def rv_se13(ctx: CaseContext) -> None:
 
 
 def _isolated_env(ctx: CaseContext) -> tuple[dict, Path]:
-    """本案故意造撤不掉的孤兒：子 runner 改用私有家目錄與私有 TEMP（租約帳 `~/.autosdd/realverify_leases`、沙盒根都在
+    """本案故意造撤不掉的孤兒：子 runner 改用私有家目錄與私有 TEMP（租約帳、沙盒根都在
     裡面）⇒ 同機別的 run 看不到它、不會代掃（清空 X 根、身分檔遺失）也不會因它整批拒跑。回 (env 覆寫, 私有帳目錄)。
     `CLAUDE_CONFIG_DIR` 仍指真設定目錄（額度前置檢查要讀憑證）。"""
     # 目錄名刻意短：沙盒根＋projects slug 兩層疊起來會超過 Windows 路徑上限（WinError 206）
@@ -140,7 +140,7 @@ def _isolated_env(ctx: CaseContext) -> tuple[dict, Path]:
     (iso / "t").mkdir(parents=True)
     env = {"USERPROFILE": str(iso), "HOME": str(iso), "TEMP": str(iso / "t"), "TMP": str(iso / "t"),
            "TMPDIR": str(iso / "t"), "CLAUDE_CONFIG_DIR": str(claude_home())}
-    return env, iso / ".autosdd" / "realverify_leases"
+    return env, autosdd_under(iso) / "realverify_leases"
 
 
 @case("RV-SE18", "sideeffect", refs=("E2E-SE-18",), sched=True)
@@ -171,7 +171,7 @@ def rv_se18(ctx: CaseContext) -> None:
     r2 = _realverify("sweep", "--abandon", info["run_id"], "--why", "E2E-SE-18 驗人工出口", env=henv)
     ctx.check(r2.returncode == 0 and "SWEEP_ABANDON" in r2.stdout, f"--abandon rc={r2.returncode} {r2.stdout[-300:]}")
     ctx.check(pid_alive(p1) and x_root.is_dir(), "abandon 不動行程與檔：P1 與 X 根都應仍在")
-    rows = leases.read_rows(iso_leases / f"{info['run_id']}.jsonl")
+    rows = ledger_rows(info["run_id"], iso_leases)
     ctx.check(rows[-1].get("kind") == "run" and rows[-1].get("state") == "closed", f"abandon 後帳應 closed：{rows[-1]}")
     r3 = _realverify("run", "--case", "RV-SE-NOOP", env=henv)
     ctx.check(r3.returncode == 0 and "REALVERIFY_VERDICT=pass" in r3.stdout, f"abandon 後第二次 NOOP 應 PASS：rc={r3.returncode} {r3.stdout[-400:]}")

@@ -472,8 +472,8 @@ def kills_runners(fn):
     return wrapper
 
 
-def ledger_rows(run_id: str) -> list[dict]:
-    return leases.read_rows(leases.LEASE_DIR / f"{run_id}.jsonl")
+def ledger_rows(run_id: str, lease_dir: Path | None = None) -> list[dict]:
+    return leases.read_rows((lease_dir or leases.LEASE_DIR) / f"{run_id}.jsonl")
 
 
 # ───────────────────────────────────────────────────────────── 帳／快照輔助（SE-03／11／13／18）
