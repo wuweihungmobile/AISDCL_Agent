@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+import external_agent_line
 import quota_gate as qg
 import quota_policy
 import quota_reserve
@@ -290,6 +291,7 @@ def pace_block(args, deps) -> int:
     print(deps.quota_reconcile.ledger_gap_line(), end="")
     print(deps.modelmix.pace_line(qg, guard.model_family(model) or None), end="")
     print(deps.quotawall_cli.pace_line(sid, aim), end="")
+    print(external_agent_line.line(), end="")
     if aim:
         print(deps.harness_feed.session_line(source, sid), file=sys.stderr)
         if (liveness := deps.sentinel_lifecycle.liveness_line(sid)):

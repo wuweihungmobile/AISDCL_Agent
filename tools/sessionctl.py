@@ -110,6 +110,9 @@ def main(argv: list[str] | None = None) -> int:
             from lib.sessionctl import acctswitch  # R-4.1.7-6：帳號指紋（只讀快取身分欄）
 
             sys.stdout.write(acctswitch.status_line() + "\n")
+            import external_agent_line  # PRD §4.8：外部模型代理一行（子行程，失敗降級一行）
+
+            sys.stdout.write(external_agent_line.line())
         return rc
     if verb == "switch-plan":  # W5（DES §7、REQ-CTL-30）：換手決策表的唯讀重現（零 token）
         from lib.sessionctl import statuscmd

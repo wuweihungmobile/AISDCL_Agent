@@ -2771,6 +2771,36 @@ class RedGateMergeTest(unittest.TestCase):
         with mock.patch.object(redgate, "ask", side_effect=[3, 0]):
             self.assertEqual(self._case().run()[0].verdict, "ok", "中途恢復就放行")
 
+    def _refused_by_external_gate(self, *patches) -> str:
+        """外部複審閘不放行 ⇒ 全套不跑、不 ff；回結果行。"""
+        for patch in (mock.patch.object(redgate, "ask", return_value=0), *patches):
+            patch.start()
+            self.addCleanup(patch.stop)
+        w = self._case()
+        before = w.head()
+        res, suite = w.run()
+        self.assertEqual((res.verdict, w.head(), len(suite.calls)), ("red", before, 0))
+        return res.line
+
+    def test_external_gate_blocks_the_merge_opening(self) -> None:
+        box = tempfile.TemporaryDirectory(prefix="ap_world_")
+        self.addCleanup(box.cleanup)
+        stub = Path(box.name) / "gate_stub.py"
+        seen = Path(box.name) / "argv.txt"
+        stub.write_text("import pathlib, sys\n"
+                        f"pathlib.Path({str(seen)!r}).write_text(' '.join(sys.argv[1:]), "
+                        "encoding='utf-8')\nsys.exit(1)\n", encoding="utf-8")
+        line = self._refused_by_external_gate(mock.patch.object(redgate, "EXTERNAL_GATE", stub))
+        self.assertIn("legs=ci_red_gate", line)
+        argv = seen.read_text(encoding="utf-8").split()
+        self.assertEqual((argv[0], argv[1], argv[3], argv[5]),
+                         ("gate", "--repo", "--base", "--tip"))
+
+    def test_external_gate_that_cannot_start_blocks(self) -> None:
+        broken = mock.Mock(executable="autosdd-no-such-python")
+        self.assertIn("legs=ci_red_gate",
+                      self._refused_by_external_gate(mock.patch.object(redgate, "sys", broken)))
+
     def test_the_last_look_is_at_the_commit_that_will_land(self) -> None:
         seen: list[tuple] = []
 

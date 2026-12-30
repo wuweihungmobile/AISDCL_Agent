@@ -254,6 +254,15 @@ ENV_SPEC: tuple[EnvVar, ...] = (
            "週保留段每剩一天保留的 pp（quota_reserve.py；0＝停用）", "policy"),
     EnvVar("AUTOSDD_QUOTA_RESERVE_MAX_PP", None, 12.0, "float", 0.0, 30.0,
            "週保留段保留量上限 pp（0＝停用）", "policy"),
+    # 外部模型代理（PRD §4.8）：消費端＝`externalagent/providers.settings()`（`attr=None`）。
+    EnvVar("AUTOSDD_EXTERNAL_ROUTE", None, "minimax:auto,claude:sonnet", "str", None, None,
+           "外部代理路由：依序的 供應商:型號；claude:* 代表改派 Claude 子代理", "policy"),
+    EnvVar("AUTOSDD_EXTERNAL_MAX_PARALLEL", None, 1, "int", 1.0, 4.0,
+           "外部代理同時在跑的件數上限", "policy"),
+    EnvVar("AUTOSDD_EXTERNAL_RESERVE_PCT", None, 5.0, "float", 0.0, 90.0,
+           "外部代理 5h／週額度保留百分比（不派進這一段）", "policy"),
+    EnvVar("AUTOSDD_EXTERNAL_REVIEW_BATCH", None, 5, "int", 1.0, 50.0,
+           "佇列攢滿幾件待複審就叫醒主控", "policy"),
     EnvVar("AUTOSDD_QUOTA_GUARD_OFF", None, "", "flag", None, None, "1 ⇒ 額度節流全關", "escape"),
     EnvVar("AUTOSDD_SENTINEL_OFF", None, "", "flag", None, None, "1 ⇒ 額度續航哨兵關掉", "escape"),
     EnvVar("AUTOSDD_CONTEXT_GUARD_OFF", None, "", "flag", None, None, "1 ⇒ context 阻斷關掉（**與上一個不同的東西**）", "escape"),  # noqa: E501

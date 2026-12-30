@@ -1,0 +1,14 @@
+# 外部模型工作者容器（ADR-XPLAT-020）：Linux 腿映像＋固定版本的 Claude Code。
+# 標籤 autosdd-extagent:<sha256(本檔＋BASE 標籤)[:12]>；缺映像由 container.ensure_image 自動建一次。
+ARG BASE
+FROM ${BASE}
+USER root
+ARG CLAUDE_VERSION=2.1.358
+RUN set -e; apt-get update -qq; apt-get install -y -qq --no-install-recommends curl ca-certificates ripgrep >/dev/null; \
+    install -d -m 0755 /opt/claude; \
+    HOME=/opt/claude bash -c "curl -fsSL https://claude.ai/install.sh | bash -s -- ${CLAUDE_VERSION}"; \
+    install -m 0755 "$(readlink -f /opt/claude/.local/bin/claude)" /usr/local/bin/claude; \
+    rm -rf /var/lib/apt/lists/* /opt/claude; \
+    install -d -o 1000 -g 1000 /work
+USER 1000:1000
+RUN claude --version

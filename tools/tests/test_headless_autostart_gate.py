@@ -71,7 +71,8 @@ EXEMPT_PREFIXES = ("tools/lib/realverify/", "tools/probe/")
 EXEMPT_PARTS = {"tests", "node_modules", ".venv", "__pycache__"}
 SUFFIXES = {".py", ".ps1", ".sh"}
 BUILDERS = {"resume_argv", "fresh_argv", "probe_argv", "choose_resume_route"}
-GATE_CALLS = {"headless_autostart_refusal", "headless_refusal", "resume_refusal"}
+GATE_CALLS = {"headless_autostart_refusal", "headless_refusal", "resume_refusal",
+              "main_agent_refusal"}  # 外部模型工作者：主控互動視窗在場才起（H9）
 SCRIPT_SPAWN = re.compile(
     r"""(?:^|[\s;&|(\["'])claude(?:\.cmd|\.exe)?["']?\s+(?:-p|-r|--print|--resume)\b"""
     r"""|-m\s+autoclaude\b""")
@@ -88,6 +89,7 @@ GATED = {
                                         _P + "selfimproving/patrol.py"),
     _P + "openitems/helm.py": (_P + "openitems/driver_run.py",),
     _P + "engine_resume_job.py": (_P + "engine_resume_job.py",),
+    _P + "externalagent/runner.py": (_P + "externalagent/runner.py",),
 }
 #: 開看得見的互動視窗（那就是主 Agent）：argv 不得帶 `-p`／`--print`。
 INTERACTIVE = {

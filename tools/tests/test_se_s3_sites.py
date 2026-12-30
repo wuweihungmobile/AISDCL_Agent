@@ -471,7 +471,7 @@ class SiteRegistryTest(unittest.TestCase):
     _MINE = {"lib.engine_resume_job", "lib.openitems.drive", "lib.openitems.verbs",
              "lib.selfimproving.schedarm", "lib.selfimproving.patrolrun", "selfimproving",
              "lib.quota_escalation", "lib.quota_token_refresh", "lib.ciwait.repair",
-             "session_resume_planner"}
+             "session_resume_planner", "lib.externalagent.runner"}
 
     def test_no_registered_site_escapes_every_reconciliation(self) -> None:
         orphans = [s for s in ss.SITES
@@ -480,7 +480,7 @@ class SiteRegistryTest(unittest.TestCase):
 
     def test_each_registered_site_exists_and_calls_the_matching_gate(self) -> None:
         rows = [s for s in ss.SITES if s.module in self._MINE]
-        self.assertEqual(len(rows), 16)
+        self.assertEqual(len(rows), 17)
         gate_by_kind = {"register": {"register_gate", "si_arm_problem"},
                         "tick": {"tick_gate"}, "fire": {"tick_gate"},
                         "headless": {"tick_gate", "headless_refusal"},

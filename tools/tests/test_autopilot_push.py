@@ -415,7 +415,8 @@ class PushGateTest(unittest.TestCase):
                     emit(line)
                 return _rc
             shown: list[str] = []
-            with mock.patch.object(redgate, "ask", ask):
+            with mock.patch.object(redgate, "ask", ask), \
+                    mock.patch.object(redgate, "external_problems", return_value=[]):
                 self.assertEqual(redgate.merge_opening(Path("."), "t", "b", shown.append), want)
             self.assertEqual(shown, [warn] if rc == 0 else [])
 

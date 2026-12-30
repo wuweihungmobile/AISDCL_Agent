@@ -1488,6 +1488,15 @@ _ZERO_GUARD_BARE_PY_SITES = {
         "非呼叫：`_text()` 的 `cmd = \"python tools/sessionctl.py\"` 只拼進封存交棒推回訊息的"
         "顯示用提示字串（給人／模型看），本檔不 spawn 它；同 `switchexec.py`"
     ),
+    "tools/lib/externalagent/container.py": (
+        "非呼叫（本機）：`python3` 是 `docker run … <映像>` 之後的容器內指令，不經本機 PATH 解析"
+    ),
+    "tools/lib/externalagent/exam.py": (
+        "非呼叫（本機）：考題的 `verify` 指令字串，寫進任務書後只在容器內由 bash 執行"
+    ),
+    "tools/lib/realverify/cases/external_agent_run.py": (
+        "非呼叫（本機）：假任務書的 `verify` 指令字串，只在容器內執行"
+    ),
     "tools/lib/realverify/cases/ctxthreshold_c.py": (
         "非呼叫：`WAIT` 只寫進合成逐字稿與 hook payload 的指令字串，本檔不 spawn 它；"
         "同 `quotawall_gates_stop.py`"

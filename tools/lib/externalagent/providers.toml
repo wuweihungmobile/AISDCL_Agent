@@ -1,0 +1,94 @@
+# 外部模型代理：供應商事實（非機密 SSOT）。金鑰不寫在這裡。新增一家走既有額度讀法者＝加一段 [providers.<名>]。
+[providers.minimax]
+host = "api.minimax.io"                         # base_url／quota_url／models_url 的主機必須等於它
+base_url = "https://api.minimax.io/anthropic"
+models_url = "https://api.minimax.io/anthropic/v1/models"
+key_env = "MINIMAX_API_KEY"                      # 環境變數；沒有才讀主樹 AutoClaude/.env 同名行
+key_prefix = "sk-cp-"                            # 前綴不符即拒絕（sk-api- 按量計費）
+quota = "minimax_token_plan"                     # minimax_token_plan｜file（假供應商）｜none（讀不到＝不派）
+quota_url = "https://api.minimax.io/backend/account/token_plan/remains_percent"
+auto = ["MiniMax-M3.1-Flash", "MiniMax-M3"]      # H11：有序；auto＝伺服器有列且實打通的第一個
+effort = "high"
+compact_window = 180000
+
+[providers.minimax.models."MiniMax-M3.1-Flash"]
+cli_suffix = "[1m]"
+window_units = 464000                            # 一個 5h 窗約等於多少 units（起始值＝M4 事故實測，未驗證；校準覆蓋）
+
+[providers.minimax.models."MiniMax-M3"]
+cli_suffix = "[1m]"
+window_units = 464000
+
+[providers.minimax.models."MiniMax-M4"]          # 不在 auto：要明寫 minimax:MiniMax-M4
+cli_suffix = "[1m]"
+window_units = 464000
+
+# M2.x（H21；不在 auto，要明寫全名）：MiniMax 模型頁與 API 相容頁都沒列上下文長度與 effort 支援，取保守值——
+# cli_suffix 空＝Claude Code 按 200k 看待；effort 沿用本供應商設定（是否生效未驗證，以實測為準）。
+[providers.minimax.models."MiniMax-M2.7"]
+cli_suffix = ""
+window_units = 464000
+
+[providers.minimax.models."MiniMax-M2.7-highspeed"]
+cli_suffix = ""
+window_units = 464000
+
+[providers.minimax.models."MiniMax-M2.5"]
+cli_suffix = ""
+window_units = 464000
+
+[providers.minimax.models."MiniMax-M2.5-highspeed"]
+cli_suffix = ""
+window_units = 464000
+
+[providers.minimax.models."DeepSeek-Flash"]      # 同一把金鑰的另一個模型族；不在 auto
+cli_suffix = ""
+window_units = 464000
+
+[providers.fake]                                 # 假後端：容器無網路、假金鑰，單元測試與 RV 用
+fake = true
+host = "127.0.0.1"
+base_url = "http://127.0.0.1:8089"
+quota = "file"                                   # AUTOSDD_EXTERNAL_FAKE_QUOTA 指的 json；沒設＝剩 100
+auto = ["fake-model"]
+effort = "high"
+compact_window = 180000
+
+[providers.fake.models."fake-model"]
+cli_suffix = ""
+window_units = 1000000
+
+[weights]                                        # units＝加權 token
+input = 1.0
+cache_write = 1.0
+cache_read = 0.1
+output = 4.0
+
+[sizes.S]                                        # est＝無歷史時的估計 units；cap＝本件硬上限
+est = 60000
+cap = 150000
+max_sec = 900
+
+[sizes.M]
+est = 150000
+cap = 350000
+max_sec = 1800
+
+[sizes.L]
+est = 350000
+cap = 700000
+max_sec = 3600
+
+[policy]
+# allow 與差異都不得碰（守衛面、合入與推送、治理文件、本功能自己）；尾端 "/"＝整個目錄
+forbidden = [
+  ".claude/", ".git", ".github/", "tools/git-hooks/", "tools/act/", "tools/autopilot.py", "tools/lib/autopilot/",
+  "tools/lib/sessionctl/", "tools/lib/externalagent/", "tools/external_agent.py", "tools/lib/external_agent_line.py",
+  "AutoClaude/tools/check_loc_budget.py", "docs/01_requirements/", "docs/06_quality/", "env.shared", ".env", "AutoClaude/.env",
+  "CLAUDE.md",
+]
+# 有改 .py 時在無網路容器內各跑一次；{py}＝改到的 .py（shell 引號）
+checks = [
+  "ruff check --no-cache {py}",
+  "python AutoClaude/tools/check_loc_budget.py",
+]

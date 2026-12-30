@@ -15,6 +15,9 @@ from pathlib import Path
 
 PASS, BLOCKED, UNKNOWN = 0, 1, 3
 CLI = Path(__file__).resolve().parents[2] / "ci_wait.py"
+# 外部模型代理的合入閘（PRD §4.8）：帶 External-Agent 尾行而沒有通過的複審就不准合。
+EXTERNAL_GATE = CLI.with_name("external_agent.py")
+EXTERNAL_GATE_TIMEOUT = 120
 TIMEOUT_SECONDS = 600
 #: 守衛印的「修紅宣告要驗哪幾支 workflow」（`gate.fix_workflows`）；`@dispatch`＝推送觸發不到。
 _FIX_LINE = re.compile(r"^CI_FIX_WORKFLOWS=(\S+)$")
@@ -61,10 +64,28 @@ def fix_targets(said: list[str]) -> tuple[str, ...]:
     return tuple(x for x in hits[-1].split(",") if x) if hits else ()
 
 
+def external_problems(main: Path, tip: str, base: str) -> list[str]:
+    """外部模型代理的提交有沒有過複審；回擋下的說明，空＝放行。起不來與非 0 一律擋。"""
+    argv = [sys.executable, str(EXTERNAL_GATE), "gate", "--repo", str(main), "--base", base,
+            "--tip", tip]
+    try:
+        got = subprocess.run(argv, cwd=main, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=EXTERNAL_GATE_TIMEOUT, check=False,
+                             stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUTF8": "1"},
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return ["外部複審閘：判不出"]
+    if got.returncode == 0:
+        return []
+    return (got.stdout + got.stderr).splitlines() or ["外部複審閘：判不出"]
+
+
 def merge_opening(main: Path, tip: str, base: str, emit: Callable[[str], object] = print,
                   ) -> tuple[list[str], dict[str, tuple[str, ...]]]:
     """合入開頭：`(擋下的說明, 給預跑的參數)`。判不出不在這裡擋（全套照跑，停在 ff 前）。
     放行時守衛的提醒（📣：最後要憑什麼放行、哪些紅會在合入期間過寬限）當場印，不等跑完才說。"""
+    if problems := external_problems(main, tip, base):
+        return problems, {}
     said: list[str] = []
     if ask("merge", main, tip, said.append, base=base, claim_only=True) == BLOCKED:
         return said or ["非綠守衛擋下"], {}

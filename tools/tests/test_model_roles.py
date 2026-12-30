@@ -757,6 +757,9 @@ class EffortReachesEveryWindowTest(_Sandbox):
 _NO_EFFORT = {
     "tools/lib/resume_route.py::probe_argv": "額度探針：只問通不通，拉高 effort 只燒額度",
     "tools/lib/quota_token_refresh.py::refresh_once": "權杖刷新的最小呼叫：同上",
+    "tools/lib/externalagent/runner.py::claude_argv":
+        "外部模型工作者：effort 由供應商設定經容器的 CLAUDE_CODE_EFFORT_LEVEL 給，不套主控的"
+        " AUTOSDD_MODEL_EFFORT",
 }
 _CARRIERS = ("effort_argv(", "_posture_argv(")
 

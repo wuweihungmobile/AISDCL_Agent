@@ -87,6 +87,8 @@ SITES: tuple[Site, ...] = (
     # CI 缺陷無人修復（REQ-AP-CI-53）：排程登記與起 `claude -p` 前的首判
     Site("lib.ciwait.repair", "schedule", "register"),
     Site("lib.ciwait.repair", "_attempt", "headless"),
+    # 外部模型工作者容器（PRD §4.8）：起容器（裡面跑 claude -p）前首判
+    Site("lib.externalagent.runner", "_start", "headless"),
 )
 
 
