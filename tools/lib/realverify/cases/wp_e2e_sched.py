@@ -30,10 +30,12 @@ from .sessionctl_park import PY, install_tools
 from .wp_e2e_drive import (
     _disarm_prefix,
     _drive_setup,
+    _expect_handed_to_main,
     _open_item,
     _prefix_next_runs,
     _prefix_tasks,
     _register_far_task,
+    _switch_on_tasks,
     oi_api,
 )
 from .wp_e2e_gate import _iso, _ledger_append
@@ -185,18 +187,21 @@ def _run_watched(argv: list[str], *, cwd, env: dict, stdin_text: str | None = No
 @case("RV-WP47", "workprogress", lease_minutes=60, refs=("E2E-WP-47", "REQ-WP-19"), sched=True)
 def rv_wp47(ctx: CaseContext) -> None:
     """沙盒 OIR 4 列 auto（check＝RV-L1）、`max_runs_per_window`＝2、`stagger_minutes`＝2，真 schtasks：4 個排程的 NextRunTime 兩兩相距 ≥stagger；
-    每 5 秒取樣驅動器行程數恆 ≤1；窗內真跑 2 次，其餘 2 列帳本為 deferred(window_cap)；RealVerify 帳只多 2 列。"""
+    每 5 秒取樣驅動器行程數恆 ≤1；窗內真跑 2 次，其餘 2 列帳本為 deferred(window_cap)；RealVerify 帳只多 2 列。
+    OI-20261229-003 分兩半：預設先開 1 列（不帶放行開關）到點交主控、不起跑；上述 4 列是對照組，排程 Action 打開開關後仍由排程器真觸發。"""
     _need_windows()
     sb = ctx.sandbox(probe_hooks=False)
     prefix = _drive_setup(ctx, sb)
     stagger = 2
     _tune_params(sb, stagger_minutes=stagger, max_runs_per_window=2, cap_window_minutes=60)
     ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
-    rows_before = _rl1_rows()
     try:
+        _expect_handed_to_main(ctx, sb, _open_item(sb, "auto", {"realverify": "RV-L1"}))
+        rows_before = _rl1_rows()
         waited = _align_to_cap_cell(60)  # 4 列觸發必落同一個 60 分格（量到 reset 才有格界；餘量不足就等下一格起點）
         ctx.evidence(f"cap_window 60 分格對齊：開列前等待 {waited:.0f} 秒（0＝當前格餘量已足 {CELL_NEED_MIN} 分或滾動窗）")
         ids = [_open_item(sb, "auto", {"realverify": "RV-L1"}) for _ in range(4)]
+        _switch_on_tasks(sb, prefix)
         live = _prefix_tasks(prefix)
         ctx.check(len(live) == 4 and all(live.values()), f"4 列 drive 後前綴應有 4 個帶 NextRunTime 的排程：{live}")
         times = _prefix_next_runs(prefix)
@@ -212,6 +217,7 @@ def rv_wp47(ctx: CaseContext) -> None:
             capped = [i for i in ids if any(e["ev"] == "attempt" and e.get("result") == "deferred" and e.get("reason") == "window_cap" for e in per.get(i, []))]
             if len(closed) >= 2 and len(capped) >= 2:
                 break
+            _switch_on_tasks(sb, prefix)  # 讓路／名額重排出的新工作同樣打開開關
             time.sleep(5)
         events = _all_events(sb)
         per = _by_id(events)
@@ -325,19 +331,25 @@ rv_wp48.CARRIER, rv_wp48.ASSERTS = "S＋R", ("list_verify_one_powershell", "hook
 @case("RV-WP56", "workprogress", lease_minutes=60, refs=("E2E-WP-56",), sched=True)
 def rv_wp56(ctx: CaseContext) -> None:
     """沙盒 OIR 6 列 auto（check＝RV-L1），`max_runs_per_window`＝2、`cap_window_minutes`＝6、`stagger_minutes`＝2，真 schtasks：
-    約 3 個窗內 6 列全 closed、0 列 escalated；依 `start` 事件先後的 id 順序＝排隊鍵 `(open.ts, id)` 順序；帳本 `deferrals`（interactive 讓路次數）全 0。"""
+    約 3 個窗內 6 列全 closed、0 列 escalated；依 `start` 事件先後的 id 順序＝排隊鍵 `(open.ts, id)` 順序；帳本 `deferrals`（interactive 讓路次數）全 0。
+    OI-20261229-003 分兩半：預設先開 1 列（不帶放行開關）到點交主控、不起跑；上述 6 列是對照組，排程 Action 打開開關後仍由排程器真觸發。"""
     _need_windows()
     sb = ctx.sandbox(probe_hooks=False)
     prefix = _drive_setup(ctx, sb)
     _tune_params(sb, stagger_minutes=2, max_runs_per_window=2, cap_window_minutes=6)
     ctx.grant_side_effects(sb, window=False)
     try:
-        ids = [_open_item(sb, "auto", {"realverify": "RV-L1"}) for _ in range(6)]
+        _expect_handed_to_main(ctx, sb, _open_item(sb, "auto", {"realverify": "RV-L1"}))
+        ids = []
+        for _ in range(6):
+            ids.append(_open_item(sb, "auto", {"realverify": "RV-L1"}))
+            _switch_on_tasks(sb, prefix)  # 逐列包裝：6 列開完前第一列可能已到點
         deadline = time.monotonic() + 45 * 60
         while time.monotonic() < deadline:
             per = _by_id(_all_events(sb))
             if all(any(e["ev"] == "close" for e in per.get(i, [])) for i in ids) or any(e["ev"] == "escalate" for evs in per.values() for e in evs):
                 break
+            _switch_on_tasks(sb, prefix)
             time.sleep(10)
         events = _all_events(sb)
         per = _by_id(events)

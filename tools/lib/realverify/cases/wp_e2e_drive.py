@@ -21,7 +21,7 @@ from ..driver import EnvMissing
 from ..sandbox import REPO, projects_dir
 from . import CaseContext, case
 from .prd_px_lib import ev
-from .sessionctl_park import PY, axis, get_task, run, write_quota
+from .sessionctl_park import PY, axis, get_task, ps, run, write_quota
 from .wp_e2e_batch import _last
 from .wp_oir import CLI, LEDGER_REL, oi, seed_docs
 
@@ -246,6 +246,31 @@ def _open_item(sb, kind: str, check: dict, extra: tuple[str, ...] = ()) -> str:
 def _attempts(evs: list[dict]) -> list[dict]:
     return [e for e in evs if e["ev"] == "attempt"]
 
+
+_SWITCH_SHIM = """import os
+import runpy
+import sys
+
+os.environ["AUTOSDD_HEADLESS_AUTOSTART"] = "1"
+sys.argv = sys.argv[1:]
+sys.path[0] = os.path.dirname(os.path.abspath(sys.argv[0]))
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def _switch_on_tasks(sb, prefix: str) -> None:
+    """對照組載具（排程器仍照原時刻真觸發）：前綴下尚未包裝的工作，Action 改為先經沙盒墊片設 `AUTOSDD_HEADLESS_AUTOSTART=1` 再跑原腳本。
+    排程行程不繼承測試行程的環境、`--job-env` 也不轉送該開關。重排出的新工作要再呼叫一次；已包裝者略過。"""
+    if not (shim := sb.root / "traces" / "headless_on.py").is_file():
+        sb.write_file("traces/headless_on.py", _SWITCH_SHIM)
+    lit = str(shim).replace("'", "''")
+    rc, out = ps("$ErrorActionPreference='Stop'; "
+                 f"Get-ScheduledTask -TaskName '{prefix}*' -ErrorAction SilentlyContinue | ForEach-Object {{ $a = $_.Actions[0]; "
+                 "if ($a.Arguments -notlike '*headless_on.py*') { "
+                 f"$n = New-ScheduledTaskAction -Execute $a.Execute -Argument ('\"{lit}\" ' + $a.Arguments) -WorkingDirectory $a.WorkingDirectory; "
+                 "Set-ScheduledTask -TaskName $_.TaskName -Action $n | Out-Null } }")
+    if rc != 0:
+        raise AssertionError(f"包裝排程 Action 失敗 rc={rc}：{out[-300:]}")
 
 def _expect_handed_to_main(ctx: CaseContext, sb, item: str) -> None:
     """OI-20261229-003 預設半：真排程觸發的 `run-driver` 不帶放行開關 ⇒ 花 token 的項目 `convert`（no_main_agent）、無 start／attempt。"""
