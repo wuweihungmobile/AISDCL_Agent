@@ -10,14 +10,16 @@ RV-SE13（刻意外洩探針）、RV-SE15（F5 授權閘）、RV-SE18（拒跑�
 from __future__ import annotations
 
 import json
+import tempfile
 import time
 import uuid
 from pathlib import Path
 
 from lib import sandbox_scope
 
+from .. import leases
 from ..interactive import NotTrusted
-from ..sandbox import real_autosdd
+from ..sandbox import claude_home, real_autosdd
 from ..sweep_legacy import KNOWN_SIDS
 from . import CaseContext, case
 from .sessionctl_park import PY, get_task
@@ -128,6 +130,19 @@ def rv_se13(ctx: CaseContext) -> None:
     ctx.check(sweep_clean(ctx) == "SWEEP_VERDICT=clean", "收尾 sweep 應 clean")
 
 
+def _isolated_env(ctx: CaseContext) -> tuple[dict, Path]:
+    """本案故意造撤不掉的孤兒：子 runner 改用私有家目錄與私有 TEMP（租約帳 `~/.autosdd/realverify_leases`、沙盒根都在
+    裡面）⇒ 同機別的 run 看不到它、不會代掃（清空 X 根、身分檔遺失）也不會因它整批拒跑。回 (env 覆寫, 私有帳目錄)。
+    `CLAUDE_CONFIG_DIR` 仍指真設定目錄（額度前置檢查要讀憑證）。"""
+    # 目錄名刻意短：沙盒根＋projects slug 兩層疊起來會超過 Windows 路徑上限（WinError 206）
+    iso = Path(tempfile.gettempdir()).resolve() / f"AutoSDD_RealVerify_iso_{uuid.uuid4().hex[:6]}"
+    leases.track_kind("temp_file", iso)
+    (iso / "t").mkdir(parents=True)
+    env = {"USERPROFILE": str(iso), "HOME": str(iso), "TEMP": str(iso / "t"), "TMP": str(iso / "t"),
+           "TMPDIR": str(iso / "t"), "CLAUDE_CONFIG_DIR": str(claude_home())}
+    return env, iso / ".autosdd" / "realverify_leases"
+
+
 @case("RV-SE18", "sideeffect", refs=("E2E-SE-18",), sched=True)
 @kills_runners
 def rv_se18(ctx: CaseContext) -> None:
@@ -136,11 +151,12 @@ def rv_se18(ctx: CaseContext) -> None:
     `sweep --abandon` 後帳 closed 且不動行程與檔；第二次 NOOP PASS；殺 P1 後 sweep 清掉 X 根；全程真 handback 檔名集合與
     真通知佇列位元組長度不變。"""
     h, _exe = new_box(ctx, tools=False)
-    henv = h.env()
+    iso, iso_leases = _isolated_env(ctx)
+    henv = {**h.env(), **iso}
     real_hb, queue = real_autosdd("handback"), real_autosdd("traces") / "autosdd_notify_queue.json"
     hb0 = sorted(p.name for p in real_hb.iterdir()) if real_hb.is_dir() else []
     q0 = queue.stat().st_size if queue.is_file() else None
-    info = wait_ready(ctx, spawn_runner(ctx, "RV-SE-LOCK", {}))
+    info = wait_ready(ctx, spawn_runner(ctx, "RV-SE-LOCK", {}, env_extra=iso))
     kill_pid(int(info["pid"]))
     ctx.check(_wait_dead(int(info["pid"])), "LOCK 主人行程殺不掉")
     p1, x_root = int(info["p1_pid"]), Path(info["root"])
@@ -155,7 +171,7 @@ def rv_se18(ctx: CaseContext) -> None:
     r2 = _realverify("sweep", "--abandon", info["run_id"], "--why", "E2E-SE-18 驗人工出口", env=henv)
     ctx.check(r2.returncode == 0 and "SWEEP_ABANDON" in r2.stdout, f"--abandon rc={r2.returncode} {r2.stdout[-300:]}")
     ctx.check(pid_alive(p1) and x_root.is_dir(), "abandon 不動行程與檔：P1 與 X 根都應仍在")
-    rows = ledger_rows(info["run_id"])
+    rows = leases.read_rows(iso_leases / f"{info['run_id']}.jsonl")
     ctx.check(rows[-1].get("kind") == "run" and rows[-1].get("state") == "closed", f"abandon 後帳應 closed：{rows[-1]}")
     r3 = _realverify("run", "--case", "RV-SE-NOOP", env=henv)
     ctx.check(r3.returncode == 0 and "REALVERIFY_VERDICT=pass" in r3.stdout, f"abandon 後第二次 NOOP 應 PASS：rc={r3.returncode} {r3.stdout[-400:]}")
@@ -171,7 +187,8 @@ def rv_se18(ctx: CaseContext) -> None:
     ctx.check(hb1 == hb0, f"全程真 handback 檔名集合應不變：新增 {sorted(set(hb1) - set(hb0))}")
     ctx.check(q1 == q0, f"全程真通知佇列位元組長度應不變：{q0}→{q1}")
     ctx.check(gone, f"殺 P1 後 sweep 應刪除 X 根、abandon 後第二次 NOOP 應只記 note（TCS E2E-SE-18）：note={note_seen} sweep={first}；根因見報告（首次拒跑的 rmtree 已清空 X 內容含身分檔，空目錄在探索掃描被判 live，abandoned 之下又只記 note）")
-    ctx.check(sweep_clean(ctx) == "SWEEP_VERDICT=clean", "收尾 sweep 應 clean")
+    last = _realverify("sweep", env=henv).stdout.strip().splitlines()[-1]
+    ctx.check(last == "SWEEP_VERDICT=clean", f"收尾 sweep（私有帳）應 clean：{last!r}")
 
 
 @case("RV-SE12", "sideeffect", refs=("E2E-SE-12",))
