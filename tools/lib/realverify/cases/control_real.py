@@ -7,11 +7,13 @@
 的 Action 改包成「沙盒內 .ps1：先設沙盒 TEMP，再 `Start-Process -Wait -PassThru` 原 pythonw、原樣轉出 exit code」
 （`wrap_fire`）：行程仍是 pythonw（無 std handle）、排程器自報的 `LastTaskResult`／`LastRunTime`／`NextRunTime` 是真值。
 所有排程名一律帶完整沙盒 sid，收尾經 `park_cleanup`／`leases.revoke_sched_like` 精確拆除；真實
-`AutoSDD_Sentinel_*`（406454ea／4290bf58 殘骸）絕不碰，案例前後各取一次清單逐字比對。
+`AutoSDD_Sentinel_*`（406454ea／4290bf58 殘骸）絕不碰，案例前後各取一次清單逐字比對（主人在線的視窗除外：它們自己會重掛），
+另放一支旁觀者哨兵（`bystander_sentinel`）量「產品有沒有動別人的排程」。
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -20,7 +22,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from lib import platform_utils, sandbox_scope
+from lib.proc_identity import pid_alive
 from lib.proc_tree import popen_into
+from lib.win_spawn import quiet_python
 
 from .. import leases
 from ..driver import EnvMissing
@@ -47,6 +51,8 @@ from .sessionctl_park import (
 )
 from .wp_soak import soak_cleanup
 
+#: 排程 Action 一律用不出視窗的直譯器（`test_check_hooks_liveness` 認 `quiet_python` 賦值來源）
+ACTION_PY = quiet_python()
 OWNER = "406454ea-91fc-4481-9c11-b28ed7d9e95f"
 OLD_ACCT, NEW_ACCT = "eaf5241f6fe2", "34cd3507237f"
 _PROJECTS = platform_utils.claude_home() / "projects" / "D--CursorProject-AISDCL-Agent"
@@ -79,14 +85,59 @@ def task_info(name: str) -> dict | None:
     return d
 
 
-def real_sentinels(sb: Sandbox, *, with_next: bool = False) -> list[str]:
-    """真實 `AutoSDD_Sentinel_*`（排除帶本沙盒 sid 者）清單，排序後逐列。預設列＝名稱｜活著或已死（NextRunTime 非空與否）：
-    活著的真哨兵 NextRunTime 本來就每 15 分鐘前進（主控本場哨兵一直在巡邏），逐字比對 NextRunTime 會被它的正常巡邏誤判；
-    殘骸（NextRunTime 空）被拆或被改會讓這一列變——那才是本案要守的性質。`with_next=True` 才列 NextRunTime|LastTaskResult 原值。"""
-    rc, out = ps("Get-ScheduledTask | Where-Object TaskName -like 'AutoSDD_Sentinel_*' | ForEach-Object { $i = $_ | Get-ScheduledTaskInfo; "
+def online_sids() -> set[str]:
+    """此刻有活著行程的 session sid（`~/.claude/sessions/<pid>.json`）。"""
+    sids: set[str] = set()
+    for p in (platform_utils.claude_home() / "sessions").glob("*.json"):
+        try:
+            row = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(row, dict) and row.get("sessionId") and pid_alive(row.get("pid")):
+            sids.add(row["sessionId"])
+    return sids
+
+
+def sentinel_query(pattern: str) -> list[str]:
+    rc, out = ps(f"Get-ScheduledTask | Where-Object TaskName -like '{pattern}' | ForEach-Object {{ $i = $_ | Get-ScheduledTaskInfo; "
                  "\"$($_.TaskName)|$($i.NextRunTime)|$($i.LastTaskResult)\" }")
-    rows = sorted(x.strip() for x in out.splitlines() if x.strip() and sb.sid not in x) if rc == 0 else []
+    if rc != 0:  # 查不到不得當成「一支都沒有」：前後兩次都空，比對就永遠相等
+        raise AssertionError(f"列不出排程 {pattern}：rc={rc} {out[:200]}")
+    return [x.strip() for x in out.splitlines() if x.strip()]
+
+
+def sentinel_rows(lines: list[str], own_sid: str, live: set[str], *, with_next: bool = False) -> list[str]:
+    """排程器輸出（`名稱|NextRunTime|LastTaskResult`）→ 要前後比對的列。排除本沙盒的，也排除主人在線的視窗的：
+    那些視窗隨時會自己重掛、拆掉自己的哨兵（主控的 `dead→live`），不是本案造成的。"""
+    rows = sorted(x.strip() for x in lines if x.strip() and own_sid not in x and "_rvbystander-" not in x
+                  and x.strip().split("|")[0].removeprefix("AutoSDD_Sentinel_") not in live)
     return rows if with_next else [f"{r.split('|')[0]}|{'live' if r.split('|')[1] else 'dead'}" for r in rows]
+
+
+def real_sentinels(sb: Sandbox, *, with_next: bool = False, live: set[str] | None = None) -> list[str]:
+    """真實 `AutoSDD_Sentinel_*`（排除帶本沙盒 sid 者與主人在線者）清單，排序後逐列。預設列＝名稱｜活著或已死（NextRunTime 非空與否）：
+    活著的真哨兵 NextRunTime 本來就每 15 分鐘前進，逐字比對 NextRunTime 會被它的正常巡邏誤判；
+    殘骸（NextRunTime 空）被拆或被改會讓這一列變——那才是本案要守的性質。`with_next=True` 才列 NextRunTime|LastTaskResult 原值。
+    前後兩次比對要傳同一個 `live`（`online_sids()` 在本案開頭取一次）。"""
+    return sentinel_rows(sentinel_query("AutoSDD_Sentinel_*"), sb.sid, online_sids() if live is None else live, with_next=with_next)
+
+
+@contextlib.contextmanager
+def bystander_sentinel(ctx: CaseContext, sb: Sandbox):
+    """本案自己放的旁觀者哨兵（名字是哨兵形狀、主人不在線、觸發在 90 分鐘後，除了產品亂動別人的排程，沒有人會碰它）。
+    機器上一支真哨兵都沒有、或全屬在線視窗時，「不動別人的哨兵」仍量得到。yield 取當下整列（含 NextRunTime）的函式。"""
+    name = f"AutoSDD_Sentinel_rvbystander-{sb.sid[:8]}"
+    rc, out = ps(f"$a = New-ScheduledTaskAction -Execute '{ACTION_PY}' -Argument '-c \"pass\" \"{sb.root}\"'; "
+                 "$t = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(90)); "
+                 f"Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Force | Out-Null")
+    ctx.check(rc == 0, f"登記旁觀者哨兵失敗 rc={rc} {out[:200]}")
+    try:
+        yield lambda: sentinel_query(name)
+    finally:
+        leases.revoke_sched_like(name)
+
+def check_bystander(ctx: CaseContext, before: list[str], after: list[str]) -> None:
+    ctx.check(len(before) == 1 and after == before, f"旁觀者哨兵（別人的排程）被動到：{before} → {after}")
 
 
 def wrap_fire(ctx: CaseContext, sb: Sandbox, name: str, delay_s: int = 40, *, crash_exit: int | None = None) -> None:
@@ -182,8 +233,10 @@ def rv_ctl26(ctx: CaseContext) -> None:
     install_tools(sb)
     grant_default(sb)
     env = _env(sb)
-    before_real = real_sentinels(sb)
-    with park_cleanup(sb):
+    live = online_sids()
+    before_real = real_sentinels(sb, live=live)
+    with park_cleanup(sb), bystander_sentinel(ctx, sb) as bystander:
+        before_by = bystander()
         tp = seed_session(ctx, sb)
         plan = arm(ctx, sb, tp)
         regrant(sb, 40)
@@ -225,7 +278,8 @@ def rv_ctl26(ctx: CaseContext) -> None:
         ctx.check(rc_ok == 0 and len(cleared) == 1, f"還原後 tick rc={rc_ok}，sentinel_crash_cleared={cleared}")
         st2 = ctl(sb, "status")
         ctx.check("哨兵因連續崩潰停止：" not in st2.stdout, "streak 歸零後 status 該列應消失")
-        ctx.check(real_sentinels(sb) == before_real, f"真實 AutoSDD_Sentinel_* 清單前後不同：{before_real} → {real_sentinels(sb)}")
+        check_bystander(ctx, before_by, bystander())
+        ctx.check(real_sentinels(sb, live=live) == before_real, f"真實 AutoSDD_Sentinel_* 清單前後不同：{before_real} → {real_sentinels(sb, live=live)}")
         ctx.evidence(f"RV-CTL26 P1 LastTaskResult={p1['last_result']} NextRunTime={p1['next_run']}；P2 LastTaskResult={p2['last_result']} NextRunTime='{p2['next_run']}'（空）；"
                      f"crash_loop streak=3 rearmed=False；handback={hb[0].name}；status 出聲；cleared 後該列消失；真實哨兵 {len(before_real)} 筆前後逐字不變。"
                      "偏離：佇列斷言＝排程器 job 環境只准帶關閉值的 AUTOSDD_DESKTOP_NOTIFY（空）⇒ 佇列不增（AT 驗「設變數＝恰增一筆」）；P3 park --fire 崩潰以 AT 覆蓋")
@@ -261,8 +315,10 @@ def rv_ctl29(ctx: CaseContext) -> None:
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
     grant_default(sb)
-    before_real = real_sentinels(sb)
-    with park_cleanup(sb):
+    live = online_sids()
+    before_real = real_sentinels(sb, live=live)
+    with park_cleanup(sb), bystander_sentinel(ctx, sb) as bystander:
+        before_by = bystander()
         tp = seed_session(ctx, sb)
         arm(ctx, sb, tp)
         regrant(sb, 40)
@@ -289,7 +345,8 @@ def rv_ctl29(ctx: CaseContext) -> None:
             ctx.check(alive.poll() is None, "舊視窗行程不該被動")
             win = next((x for x in out.splitlines() if x.startswith("③")), "")
             ctx.check("③ 舊視窗行程：" in win, f"缺 ③ 列：{out[-400:]}")
-            ctx.check(real_sentinels(sb) == before_real, f"真實 AutoSDD_Sentinel_* 清單前後不同：{before_real} → {real_sentinels(sb)}")
+            check_bystander(ctx, before_by, bystander())
+            ctx.check(real_sentinels(sb, live=live) == before_real, f"真實 AutoSDD_Sentinel_* 清單前後不同：{before_real} → {real_sentinels(sb, live=live)}")
             ctx.evidence(f"RV-CTL29 ack rc=0；摘要含 park_acked_cancel、account_switch {OLD_ACCT}→{NEW_ACCT}；② {line2.strip()[:200]}；③ {win.strip()[:80]}；真實哨兵 {len(before_real)} 筆逐字不變")
         finally:
             alive.kill()
@@ -305,9 +362,11 @@ def rv_ctl34(ctx: CaseContext) -> None:
     sb = ctx.sandbox(probe_hooks=False)
     install_tools(sb)
     grant_default(sb)
-    before_real = real_sentinels(sb)
+    live = online_sids()
+    before_real = real_sentinels(sb, live=live)
     ctl_name = f"AutoSDD_Sentinel_{sb.sid}-ctl"
-    with soak_cleanup(ctx, sb):  # 收尾才持鎖；25 分鐘等待不持鎖（REQ-WP-110）
+    with soak_cleanup(ctx, sb), bystander_sentinel(ctx, sb) as bystander:  # 收尾才持鎖；25 分鐘等待不持鎖（REQ-WP-110）
+        before_by = bystander()
         try:
             with ctx.sched_section():  # 登記排程＋階段 1
                 tp = seed_session(ctx, sb)
@@ -341,13 +400,14 @@ def rv_ctl34(ctx: CaseContext) -> None:
             while datetime.now().astimezone() < due:
                 time.sleep(min(30.0, max(1.0, (due - datetime.now().astimezone()).total_seconds())))
             with ctx.sched_section():  # 階段 2 起到取證
-                _ctl34_phase2(ctx, sb, ctl_name, control, ctl_info0, rem, ph1_age, before_real, pk2, sess)
+                _ctl34_phase2(ctx, sb, ctl_name, control, ctl_info0, rem, ph1_age, before_real, pk2, sess, live)
+                check_bystander(ctx, before_by, bystander())
         finally:
             with ctx.sched_section():
                 leases.revoke_sched_like(ctl_name)
 
 
-def _ctl34_phase2(ctx, sb, ctl_name, control, ctl_info0, rem, ph1_age, before_real, pk2, sess) -> None:
+def _ctl34_phase2(ctx, sb, ctl_name, control, ctl_info0, rem, ph1_age, before_real, pk2, sess, live) -> None:
     """RV-CTL34 階段 2（原案例後半，逐字搬出以便鎖只包這一段）。"""
     a2 = ctl(sb, "handoff", "--ack", str(pk2), extra=sess)
     ctx.check(a2.returncode == 0, f"階段 2 ack rc={a2.returncode} {a2.stderr[-300:]}")
@@ -358,7 +418,7 @@ def _ctl34_phase2(ctx, sb, ctl_name, control, ctl_info0, rem, ph1_age, before_re
     ctx.check(len(gcs) == 1 and gcs[0].get("next_run") == "" and gcs[0].get("state") and gcs[0].get("last_run"), f"sentinel_gc 痕跡不合：{gcs}")
     a3 = ctl(sb, "handoff", "--ack", str(pk2), extra=sess)
     ctx.check(len([e for e in trace_events(sb) if e.get("event") == "sentinel_gc"]) == 1, f"冪等：再 ack 不該有第二筆 sentinel_gc（rc={a3.returncode}）")
-    ctx.check(real_sentinels(sb) == before_real, f"真實 AutoSDD_Sentinel_* 清單前後不同：{before_real} → {real_sentinels(sb)}")
+    ctx.check(real_sentinels(sb, live=live) == before_real, f"真實 AutoSDD_Sentinel_* 清單前後不同：{before_real} → {real_sentinels(sb, live=live)}")
     ctx.evidence(f"RV-CTL34 殘骸 LastRunTime={rem['last_run']} LastTaskResult={rem['last_result']}；階段 1（{ph1_age:.0f}s）不拆；階段 2 拆（Get-ScheduledTask 0 殘留）；"
                  f"對照 NextRunTime {ctl_info0['next_run']} 不變；sentinel_gc 恰 1 筆；再 ack 冪等；真實哨兵 {len(before_real)} 筆逐字不變。"
                  "偏離：殘骸以「沙盒名稱、排程器自己跑完 exit 1、不重排」造（非 sentinel 崩潰迴圈），GC 判準只讀排程器自報欄位；State=Running 夾具依規格備援 AT-CTL-136")

@@ -7,6 +7,8 @@
 (P−準備)/(停止−準備)；此值寫進證據，等效帶 95～99% 的語意是「準備帶已過大半、距停止只差幾個百分點」）。
 真 `claude -p` 在沙盒掛真 `context_budget_guard.py`（PostToolUse），做兩個回合的工具呼叫：
 第一回合 ⇒ 出聲一次（hook stderr）＋任務書落 `AUTOSDD_PLAN_DIR`；第二回合（同 reset 窗）⇒ 不重複（閂鎖只有一筆、任務書仍 1 份）。
+四個門檻鍵對短窗與週窗一體適用：週用量高過為五小時軸壓低的 `halt` 時，判決變成停止帶、準備帶一聲都不出。故沙盒額度
+快取只帶「真實的五小時讀數＋低的週用量」（同一組 reset 時刻，每回合前只更新量測時刻）。
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from ..driver import EnvMissing
 from ..sandbox import REPO
 from . import CaseContext, case
 from .prd_px_lib import ev
-from .sessionctl_park import PY, install_tools, run
+from .sessionctl_park import PY, axis, install_tools, run, write_quota
 
 PLANNER = str(REPO / "tools" / "session_resume_planner.py")
 MARK = "額度進入**準備**水位"
@@ -44,6 +46,7 @@ def rv_k2b(ctx: CaseContext) -> None:
     keys = {"AUTOSDD_QUOTA_NOTICE_PCT": str(max(1, int(p) - 12)), "AUTOSDD_QUOTA_CONVERGE_PCT": str(int(p) - 8),
             "AUTOSDD_QUOTA_PREPARE_PCT": str(prepare), "AUTOSDD_QUOTA_HALT_PCT": str(halt)}
     rel = (p - prepare) / (halt - prepare)
+    axes = [axis("five_hour", p, 240), axis("seven_day", 1.0, 5 * 1440)]
     install_tools(sb)  # 真 hook 的 repo_root() 解到沙盒（CLAUDE_PROJECT_DIR）：沒有工具副本就找不到 planner、寫不出任務書
     sb.add_repo_hook("PostToolUse", ".claude/hooks/context_budget_guard.py", timeout=30)
     tmp = sb.root / "tmp"
@@ -52,8 +55,10 @@ def rv_k2b(ctx: CaseContext) -> None:
     env = {**keys, "TEMP": str(tmp), "TMP": str(tmp), "AUTOSDD_PLAN_DIR": str(tmp)}
     prompt = "Call the Read tool on a.txt three separate times, one call per step, then reply done."
     # 暖身輪：-p 的逐字稿在第一輪工具呼叫當下可能尚未落盤（RV-C1 同款前提；payload.transcript_path 要指到存在的檔）
+    write_quota(sb, axes)
     w = ctx.run_claude(sb, "Reply with exactly: ok", env_extra=env)
     ctx.check(w.rc == 0, f"暖身輪 rc={w.rc}")
+    write_quota(sb, axes)
     r1 = ctx.run_claude(sb, prompt, env_extra=env, timeout_s=200, extra_args=("--permission-mode", "acceptEdits"))
     ctx.check(r1.rc == 0, f"第一回合 rc={r1.rc} {r1.stderr[:200]}")
     d1 = r1.debug_text()
@@ -64,6 +69,7 @@ def rv_k2b(ctx: CaseContext) -> None:
     plan = Path(pm.group(1).strip())
     ctx.check(plan.is_file() and plan.stat().st_size > 0 and sb.sid in plan.name, f"任務書檔不存在／為空／不是本沙盒 sid：{plan}")
     plans = [plan]
+    write_quota(sb, axes)
     r2 = ctx.run_claude(sb, prompt, env_extra=env, timeout_s=200, extra_args=("--permission-mode", "acceptEdits"))
     ctx.check(r2.rc == 0, f"第二回合 rc={r2.rc}")
     d2 = r2.debug_text()

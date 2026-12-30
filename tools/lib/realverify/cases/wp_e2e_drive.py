@@ -416,6 +416,7 @@ def rv_wp05(ctx: CaseContext) -> None:
     sb = ctx.sandbox(probe_hooks=False)
     prefix = _drive_setup(ctx, sb)
     ctx.grant_side_effects(sb, window=False)  # 副作用隔離圍籬：drive 需沙盒租約（sandbox_no_lease）
+    write_quota(sb, [axis("five_hour", 5, 240), axis("seven_day", 5, 5 * 1440)])  # 本案驗觸發與收單；本機當下的真實用量不得讓它被延後
     try:
         due = (datetime.now().astimezone() - timedelta(minutes=1)).isoformat(timespec="seconds")
         check = {"argv": [PY, str(REPO / "tools" / "probe" / "waste_census.py"), "--switch-metrics", *base_args], "pass": "regex:."}

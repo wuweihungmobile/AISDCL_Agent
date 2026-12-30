@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import types
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -52,10 +53,34 @@ def _fake_registry(sources: tuple[str, ...]) -> dict:
     return {"RV-F1": types.SimpleNamespace(family="fam", fn=fn, long=False)}
 
 
+def _lines(path: Path) -> Counter:
+    return Counter(path.read_text(encoding="utf-8", errors="replace").splitlines()) if path.is_file() else Counter()
+
+
+def _dry_run_writes(before: dict[Path, tuple[str, Counter]], opened_fams: set[str]) -> list[str]:
+    """dry-run 後真帳上「本案自己寫的」痕跡。真帳同時有別的視窗／並行案例在追加（結果帳、OIR），
+    整檔雜湊相等會把別人的寫入算到本案頭上；本案的寫入只可能是：改掉或刪掉既有列、動到參數檔、
+    或替這次開列的家族在真 OIR 帳追加 `driver:stale-pass` 事件。"""
+    bad = []
+    for path, (sha, lines) in before.items():
+        if path.suffix == ".json":
+            if _sha(path) != sha:
+                bad.append(f"{path.name} 被改動")
+            continue
+        now_lines = _lines(path)
+        if lines - now_lines:
+            bad.append(f"{path.name} 既有列被改掉或刪掉")
+        for row in (now_lines - lines):
+            if '"driver:stale-pass"' in row and any(f'"realverify-family:{f}"' in row for f in opened_fams):
+                bad.append(f"{path.name} 多出本次 dry-run 的開列：{row[:160]}")
+    return bad
+
+
 def _real_part(ctx: CaseContext, sb) -> tuple[int, int]:
-    """真 repo 歷史的 dry-run：把真帳複本放進沙盒根、`git_time` 指向真 repo，真 registry 真掃；真帳逐位元不變。回（有 SOURCES 的家族數, 開列數）。"""
+    """真 repo 歷史的 dry-run：把真帳複本放進沙盒根、`git_time` 指向真 repo，真 registry 真掃；真帳不被本案寫入。
+    手算讀的是**同一份複本**（開掃前拍的）：掃描要跑幾十秒，期間別的案例寫進真帳的 pass 不在產品看到的輸入裡。回（有 SOURCES 的家族數, 開列數）。"""
     real_files = [REPO / oi_params.ledger_path(REPO).relative_to(REPO), REPO / cl.LEDGER_REL, REPO / _RV_PROTOCOL / "coverage_params.json", oi_params.params_path(REPO)]
-    before = {p: _sha(p) for p in real_files}
+    before = {p: (_sha(p), _lines(p)) for p in real_files}
     for p in real_files:
         if p.is_file():
             dst = sb.root / "realcopy" / p.relative_to(REPO)
@@ -68,31 +93,36 @@ def _real_part(ctx: CaseContext, sb) -> tuple[int, int]:
 
     registry = discover()
     now = datetime.now(UTC)
+    # 開掃前先取複本上的輸入（帳列與既有家族列）：stale_pass 會往複本的 OIR 帳追加
+    rows = [r for r in cl.load_rows(copy_root) if r.trusted and r.result == "pass"]
+    folded = fold(oi_ledger.read_events(oi_params.ledger_path(copy_root))[0], params, now).items
+    scoped = {i["scope"].split(":", 1)[1] for i in folded.values() if i["scope"].startswith("realverify-family:")}
     opened = drive.stale_pass(copy_root, params, now, git_time=lambda _r, s: drive._git_time(REPO, s))
     fams: dict[str, set[str]] = {}
     srcs: dict[str, set[str]] = {}
+    declared: set[str] = set()
     for cid, c in registry.items():
         fams.setdefault(c.family, set()).add(cid)
         srcs.setdefault(c.family, set()).update(s.partition("::")[0] for s in sources_of(c.fn))
+        if getattr(sys.modules.get(c.fn.__module__), "SOURCES", ()):
+            declared.add(c.family)
     srcs = {f: s for f, s in srcs.items() if s}
-    # 手算（不經 stale_pass）：原始 git log（含只改註解的提交，故是實質改動判準的超集）與各案例 pass 時間比較
-    rows = [r for r in cl.load_rows(REPO) if r.trusted and r.result == "pass"]
+    # 手算（不經 stale_pass）：原始 git log（含只改註解的提交，故是實質改動判準的超集）與各案例 pass 時間比較；
+    # 從沒 pass 過、但案例模組手寫 SOURCES 的家族，產品規則上也要開列
     candidates: set[str] = set()
     for fam, files in srcs.items():
         t_text = _git(REPO, "log", "-1", "--format=%cI", "--", *sorted(files))
         t_src = oi_ledger.parse_ts(t_text) if t_text else None
         last = [max((r.ts for r in rows if (cid in r.executed if r.executed is not None else r.selection == cid)), default=None) for cid in fams[fam]]
-        if t_src is not None and any(t is not None and t_src > t for t in last):
+        never = not any(r.selection == f"family={fam}" for r in rows) and not any(last)
+        if t_src is not None and (any(t is not None and t_src > t for t in last) or (never and fam in declared)):
             candidates.add(fam)
-    folded = fold(oi_ledger.read_events(oi_params.ledger_path(REPO))[0], params, now).items
-    scoped = {i["scope"].split(":", 1)[1] for i in folded.values() if i["scope"].startswith("realverify-family:")}
     opened_fams = {i["scope"].split(":", 1)[1] for i in fold(oi_ledger.read_events(oi_params.ledger_path(copy_root))[0], params, now).items.values() if i["id"] in opened}
     ctx.check(opened_fams <= candidates, f"開列的家族不在手算候選內：開列 {sorted(opened_fams)} 候選 {sorted(candidates)}")
     ctx.check(bool(opened_fams or scoped) or not candidates, f"有手算候選卻一列都沒開、真帳也沒有家族列：{sorted(candidates)}")
-    after = {p: _sha(p) for p in real_files}
-    ctx.check(after == before, "真帳（OIR／結果帳／參數檔）在 dry-run 後被改動")
+    wrote = _dry_run_writes(before, opened_fams)
+    ctx.check(not wrote, f"真帳（OIR／結果帳／參數檔）被 dry-run 寫到：{wrote}")
     return len(srcs), len(opened)
-
 
 @case("RV-WP23", "workprogress", refs=("E2E-WP-23",))
 def rv_wp23(ctx: CaseContext) -> None:

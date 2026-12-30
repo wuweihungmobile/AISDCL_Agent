@@ -25,6 +25,17 @@ from .sessionctl_park import (
 )
 
 PLANNER = str(REPO / "tools" / "session_resume_planner.py")
+#: shim 的起點是它自己寫下第一筆記錄的時刻，比 planner 起它（逾時起算點）晚一個 cmd 啟動時間
+_SHIM_SPAWN_SLACK_S = 1.0
+
+
+def probe_wall_problem(t_start: float, shim_started: float, t_end: float) -> str:
+    """探針被放棄的牆鐘是否落在 TCS 的 90～95 s；回空字串＝合格。planner 實際起算點夾在 `t_start` 與 `shim_started`
+    之間，拿哪一端當起點都會偏：下限用整段（不短於逾時本身）並要求 shim 端只差 cmd 啟動時間，上限用 shim 端。"""
+    wall, total = t_end - shim_started, t_end - t_start
+    if total >= 90 and 90 - _SHIM_SPAWN_SLACK_S <= wall <= 95:
+        return ""
+    return f"shim 啟動到 planner 結束牆鐘 {wall:.2f}s（含 planner 啟動前置共 {total:.2f}s）不在 90～95"
 
 
 @px("RV-PX33", "P＋E＋X", ("probe_shim_called_once", "probe_wall_90_95", "probe_not_open"), refs=("§4.5.10",))
@@ -34,7 +45,7 @@ def px33(ctx: CaseContext) -> None:
     `subprocess.run(capture_output, timeout)` 等探針；逾時只 kill 直接子行程，若有孫行程（如 `ping`、真 claude 的 MCP server）
     繼承了 pipe，`communicate()` 會等到孫行程自己結束＝牆鐘 150 s 而非 90 s（實測：用 `ping -n 151` 的 shim 牆鐘 151.3 s）。
     那是 planner 的產品缺陷（交卷回報），不在本案例斷言內；本案例驗 TCS 要的 90～95 s。牆鐘＝shim 開始（呼叫記錄檔的
-    建立時刻）到 planner 結束。"""
+    建立時刻）到 planner 結束，下限另以整段牆鐘佐證（`probe_wall_problem`）。"""
     sb = ctx.sandbox(probe_hooks=False)
     shim = sb.root / "claude_shim.cmd"
     log = sb.root / "shim_calls.log"
@@ -53,8 +64,9 @@ def px33(ctx: CaseContext) -> None:
     ev(ctx, "probe_shim_called_once", f"shim_calls={len(calls)}（T5 429 使 L0 回 None ⇒ 付費探針）")
     shim_started = log.stat().st_mtime
     wall = t_end - shim_started
-    ctx.check(90 <= wall <= 95, f"shim 啟動到 planner 結束牆鐘 {wall:.1f}s 不在 90～95（planner 啟動前置 {shim_started - t_start:.1f}s）")
-    ev(ctx, "probe_wall_90_95", f"wall={wall:.1f}s in [90, 95]（睡 150 s 的 shim 被放棄）")
+    problem = probe_wall_problem(t_start, shim_started, t_end)
+    ctx.check(not problem, problem)
+    ev(ctx, "probe_wall_90_95", f"wall={wall:.2f}s（含前置 {t_end - t_start:.2f}s）（睡 150 s 的 shim 被放棄）")
     ctx.check(r.returncode == 1 and "quota_open=False" in r.stdout, f"結果不應是 open：rc={r.returncode} {r.stdout[-300:]}")
     ev(ctx, "probe_not_open", f"rc={r.returncode} {r.stdout.splitlines()[0] if r.stdout else ''}")
 

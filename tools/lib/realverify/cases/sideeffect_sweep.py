@@ -103,12 +103,15 @@ def rv_se02(ctx: CaseContext) -> None:
 def rv_se13(ctx: CaseContext) -> None:
     """背景 `run --case RV-SE-LEAK`（刻意繞過圍籬：真 `~/.autosdd/handoff/<沙盒 sid>.probe`＋Action 含沙盒根的未記帳工作）：
     該案例 `fail`、detail 首行 `SIDE-EFFECT LEAK` 且列出兩項、批次 `reason=leak`；前後 `snapshot --diff --tokens` 也列出兩項；
-    收尾刪探針檔、`sweep` 撤該工作後 `clean`。"""
+    收尾刪探針檔、`sweep` 撤該工作後 `clean`。
+    工作的 Action 含的是**本案自己的沙盒根**（本案活著＝主人活著）：子 runner 的根隨它退出而消失，別的 `run`
+    開跑時的發現式掃描就會把這支工作當孤兒撤掉，「事後」快照量不到（四道並行時的真因）。"""
+    holder = ctx.sandbox(probe_hooks=False)
     d = control_dir(ctx)
     before, after = d / "before.json", d / "after.json"
     r0 = _realverify("snapshot", "--out", str(before))
     ctx.check(r0.returncode == 0, f"snapshot --out rc={r0.returncode} {r0.stderr[-200:]}")
-    runner = spawn_runner(ctx, "RV-SE-LEAK", {})
+    runner = spawn_runner(ctx, "RV-SE-LEAK", {"action_root": str(holder.root)})
     runner.proc.wait(timeout=420)
     out = runner.out_path.read_text(encoding="utf-8", errors="replace")
     info = json.loads(runner.ready_path.read_text(encoding="utf-8"))
@@ -130,6 +133,7 @@ def rv_se13(ctx: CaseContext) -> None:
         ctx.evidence("兩項外洩：" + " | ".join(ln[:90] for ln in leaks))
     finally:
         probe.unlink(missing_ok=True)
+    rmtree(holder.root)  # 主人的根沒了 ⇒ 這支未記帳工作才成孤兒，下面的 sweep 要撤掉它
     first = sweep_clean(ctx)
     ctx.check(get_task(task) is None, f"sweep（{first}）應撤掉外洩探針的工作")
     ctx.check(sweep_clean(ctx) == "SWEEP_VERDICT=clean", "收尾 sweep 應 clean")

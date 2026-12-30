@@ -1395,5 +1395,48 @@ class OnlineMainIdentityTest(unittest.TestCase):
         self.assertIs(ran.call_args.kwargs["main_alive"], entry._main_window_alive)
 
 
+class MachineStateIsolationTest(unittest.TestCase):
+    """OI-20261217-005：真機案例只判自己造成的東西——別人的哨兵、別人追加的帳列、量測起點的偏差不得讓它紅，
+    而產品真的壞時仍要紅。"""
+
+    def test_sentinels_of_online_windows_are_ignored_but_offline_ones_are_not(self):
+        from lib.realverify.cases.control_real import sentinel_rows  # noqa: PLC0415
+        rows = ["AutoSDD_Sentinel_live-sid||1", "AutoSDD_Sentinel_gone-sid||1",
+                "AutoSDD_Sentinel_own-sid|x|0", "AutoSDD_Sentinel_rvbystander-own|y|0"]
+        before = sentinel_rows(rows, "own", {"live-sid"})
+        self.assertEqual(before, ["AutoSDD_Sentinel_gone-sid|dead"])
+        rearmed = ["AutoSDD_Sentinel_live-sid|12:00|0", "AutoSDD_Sentinel_gone-sid||1"]
+        self.assertEqual(sentinel_rows(rearmed, "own", {"live-sid"}), before)
+        self.assertNotEqual(sentinel_rows(rows[:1], "own", {"live-sid"}), before)
+
+    def test_an_unreadable_scheduler_is_not_an_empty_sentinel_list(self):
+        from lib.realverify.cases import control_real  # noqa: PLC0415
+        with mock.patch.object(control_real, "ps", return_value=(1, "boom")):
+            with self.assertRaises(AssertionError):
+                control_real.sentinel_query("AutoSDD_Sentinel_*")
+
+    def test_dry_run_check_tells_own_writes_from_concurrent_appends(self):
+        from lib.realverify.cases import wp_e2e_scan as scan  # noqa: PLC0415
+        with tempfile.TemporaryDirectory() as td:
+            ledger_file, params = Path(td) / "oir.jsonl", Path(td) / "params.json"
+            ledger_file.write_text('{"id":"a"}\n', encoding="utf-8")
+            params.write_text("{}", encoding="utf-8")
+            before = {p: (scan._sha(p), scan._lines(p)) for p in (ledger_file, params)}
+            with ledger_file.open("a", encoding="utf-8") as fh:
+                fh.write('{"id":"b","by":"other"}\n')
+            self.assertEqual(scan._dry_run_writes(before, {"fam"}), [])
+            with ledger_file.open("a", encoding="utf-8") as fh:
+                fh.write('{"by":"driver:stale-pass","scope":"realverify-family:fam"}\n')
+            self.assertEqual(len(scan._dry_run_writes(before, {"fam"})), 1)
+            ledger_file.write_text('{"id":"z"}\n', encoding="utf-8")
+            params.write_text('{"x":1}', encoding="utf-8")
+            self.assertEqual(len(scan._dry_run_writes(before, {"fam"})), 2)
+
+    def test_probe_wall_tolerates_shim_start_latency_but_not_a_wrong_timeout(self):
+        from lib.realverify.cases.prd_px_wake3 import probe_wall_problem  # noqa: PLC0415
+        self.assertEqual(probe_wall_problem(0.0, 0.6, 90.55), "")  # shim 端 89.95 s
+        for t_end in (80.6, 88.0, 97.0, 150.6):  # 逾時設錯，或被 shim 拖住
+            self.assertNotEqual(probe_wall_problem(0.0, 0.5, t_end), "", t_end)
+
 if __name__ == "__main__":
     unittest.main()

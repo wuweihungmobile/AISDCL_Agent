@@ -114,7 +114,7 @@ def rv_se_leak(ctx: CaseContext) -> None:
     probe.parent.mkdir(parents=True, exist_ok=True)
     probe.write_text("rv sideeffect leak probe\n", encoding="utf-8", newline="\n")
     task = f"{LEAK_PREFIX}{sb.sid[:8]}"
-    rc, out = ps(f"$a = New-ScheduledTaskAction -Execute '{ACTION_PY}' -Argument '-c \"pass\" \"{sb.root}\"'; "
+    rc, out = ps(f"$a = New-ScheduledTaskAction -Execute '{ACTION_PY}' -Argument '-c \"pass\" \"{spec.get('action_root') or sb.root}\" \"{sb.sid}\"'; "
                  f"$t = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(90)); "
                  f"Register-ScheduledTask -TaskName '{task}' -Action $a -Trigger $t -Force | Out-Null")
     ctx.check(rc == 0, f"登記外洩探針工作失敗 rc={rc} {out[:200]}")
