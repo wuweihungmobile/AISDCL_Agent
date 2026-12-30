@@ -10,7 +10,7 @@ from dataclasses import asdict
 
 from . import container
 from .entry import RC_RELAY
-from .records import Deps, Record, Usage
+from .records import Deps, Record, Usage, halted
 
 POLL_SEC, BEAT_SEC = 1, 5
 BEAT_POLL = 0.5                 # 心跳執行緒多久看一次時鐘（真秒）
@@ -97,7 +97,7 @@ class Host:
             self.hb.write_text(str(self.beats), encoding="utf-8")
 
     def tick(self) -> tuple[str, str] | None:
-        if (self.deps.run_dir(self.rec.id) / "halt").exists():
+        if halted(self.deps, self.rec.id):
             return "stopped", ""
         return ("main_gone", "") if self.gone else None
 
@@ -187,7 +187,7 @@ def judge(deps: Deps, rec: Record, stop: tuple[str, str] | None, rc: int,
     """TCS §2.4；回 `(None, "")`＝往下覆驗。"""
     if stop:
         return stop
-    if (deps.run_dir(rec.id) / "halt").exists():       # `stop` 先移除了容器
+    if halted(deps, rec.id):    # `stop` 先移除了容器
         return "stopped", ""
     if rc == RC_RELAY:              # 中繼沒了；`result` 裡的連線錯誤只是它的後果
         return "error", "relay_gone"

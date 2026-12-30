@@ -22,7 +22,6 @@ def _done_recently(deps: Deps, provider: str, model: str) -> bool:
 def series(deps: Deps, cfg: Config, ops, models: list[str],
            wait_reset: bool = False) -> tuple[str, dict]:
     """依序考 `供應商:型號`；一天內考完的略過（中斷後重下同一道指令就接著考）。"""
-    (deps.home / "halt").unlink(missing_ok=True)
     done, skipped = 0, []
     for name in models:
         provider, _, model = name.partition(":")

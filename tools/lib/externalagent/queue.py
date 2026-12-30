@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from . import budget, checks, providers
-from .records import Config, Decision, Deps, Record, Refused, all_records, load, write_json
+from .records import Config, Decision, Deps, Record, Refused, all_records, halted, load, write_json
 
 #: 主控不在時 runner 拒絕的代號。
 _NO_MAIN = ("unattended", "no_session", "no_main_window", "main_gone")
@@ -74,7 +74,7 @@ class _Session:
         return self.ops.main_agent_refusal(self.deps, fake=bool(self.prov and self.prov.fake))
 
     def interrupted(self) -> str:
-        if (self.deps.home / "halt").exists():
+        if halted(self.deps):
             return "stopped"
         return "main_gone" if self.refusal() else ""
 
@@ -256,7 +256,6 @@ def run(deps: Deps, cfg: Config, ops, batch: int = 0) -> tuple[str, dict]:
     session = _Session(deps, cfg, ops, batch)
     try:
         with budget.admit_lock(deps, "queue.lock", wait=0):
-            (deps.home / "halt").unlink(missing_ok=True)
             word, reason = session.loop()
     except Refused as exc:
         word, reason = "refused", "queue_running" if exc.reason == "busy" else exc.reason

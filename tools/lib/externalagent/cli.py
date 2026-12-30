@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -60,7 +61,7 @@ def build_deps(env: dict | None = None) -> Deps:
     return Deps(home=Path(home), repo=main_root(Path.cwd()) or TOOL_ROOT, env=env, http=_http,
                 alive=proc_identity.same_process, token=proc_identity.start_token,
                 registry=claude_session_registry.registry_rows, worktree_root=worktree_root(),
-                emit=lambda text: print(text, flush=True))
+                emit=lambda text: print(text, flush=True), started=time.time())
 
 
 def _config(deps: Deps):
@@ -171,7 +172,6 @@ def _cmd_exam(deps: Deps, args) -> int:
         provider, _, model = args.model.partition(":")
         if provider not in cfg.providers:
             raise Refused("unknown_provider")
-        (deps.home / "halt").unlink(missing_ok=True)
         word, pairs = exam.run_exam(deps, cfg, runner, provider, model or "auto",
                                     only=args.only, wait_reset=args.wait_reset)
     return records.verdict(deps, word, **pairs)

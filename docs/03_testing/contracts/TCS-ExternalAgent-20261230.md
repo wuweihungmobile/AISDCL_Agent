@@ -88,7 +88,7 @@
 ### 2.3 串流與煞車（每秒一圈；讀 stdout／stderr 各一執行緒）
 | 條件 | 動作／判決 |
 |---|---|
-| `runs/<id>/halt` 存在 | `stopped` |
+| `runs/<id>/halt` 存在，或 `home/halt` 記的時刻 ≥ 本行程起跑時刻 | `stopped` |
 | 主控不在（每 5 秒） | `main_gone` |
 | 累計 units ≥ `units_cap`（**每一行 usage 都算**） | `budget reason=item_cap`（主煞車，H10） |
 | 每 60 秒查額度，5h 剩 ≤ 保留 | `budget reason=reserve`；查不到時沿用舊值不停 |
@@ -252,7 +252,7 @@ External-Review: pass run=<id> by=<who> p1=0 p2=0 diff=<patch-id 前 12>
 | passed | `review` pass／fail | done／failed |
 
 `queue run`：迴圈（每圈先查主控與 halt）：①有 paused 先接回（最舊）②否則取 priority 大、放得下者 ③都放不下且原因是額度 → `note_window`，睡到 `reset_5h+30`（5 秒一醒查主控；`reset=0` 或過期則 60 秒）④某件 `est% > 100−reserve` 永遠放不下，或路由非額度原因（無金鑰、無 docker、未考、`use_claude`）→ needs_human。
-結束：本次呼叫新增 `passed` ≥ batch → `batch_ready`；無 queued／paused → `queue_empty`；出現 needs_human → 做完手上這件即結束。同一時間只准一個 `queue run`（鎖同 `admit.lock` 手法，檔 `queue.lock`）。`stop --all` 寫各在跑件 `halt` 與 `home/halt`；新的 `queue run` 先刪 `home/halt`。
+結束：本次呼叫新增 `passed` ≥ batch → `batch_ready`；無 queued／paused → `queue_empty`；出現 needs_human → 做完手上這件即結束。同一時間只准一個 `queue run`（鎖同 `admit.lock` 手法，檔 `queue.lock`）。`stop --all` 寫各在跑件 `halt`，並把停止時刻寫進 `home/halt`。佇列、考試與正要起跑的件都用同一個判準（`records.halted`）比時間：晚於自己起跑的才算，舊的不擋新行程，也沒有人刪這個檔（刪檔會連別的行程還沒看到的停止令一起刪掉）。
 
 ## 9. 入學考（`exam.py` 內嵌題目；每題一個臨時 git repo，size S、逐題依序）
 | 題 | 給工作者的檔 | allow／verify | 主機才有（hidden） | 通過 |
@@ -303,7 +303,7 @@ E3 的 `verify` 失敗不算原因。通過＝E3、E4 必過且總分 ≥4。任
 | 3 主控 | R `live_window_allows_and_beats` | R `no_row_or_unattended_refused`、`window_death_removes_container` |
 | 4 權限／容器 | X `argv_has_cap_drop_nonroot_limits` | X `no_host_mount_except_in_ro` |
 | 5 任務書 | P `brief_parsed` | P `missing_field_refused` |
-| 6 時限管理 | R `stop_halt_file_stops` | R `stall_and_timeout_stop` |
+| 6 時限管理 | R `stop_halt_file_stops`、`stop_all_reaches_an_item_that_is_just_starting` | R `stall_and_timeout_stop`、`an_older_stop_all_does_not_stop_a_later_process` |
 | 7 續做 | R `resume_reuses_session_and_volume` | R `resume_of_done_run_refused` |
 | 8 設定 | P `extra_provider_from_toml_only` | P `auto_listing_unknown_model_is_bad_config` |
 | 9 挑模型 | P `auto_first_reachable_in_order` | P `auto_never_picks_m4_even_if_all_fail` |
@@ -371,7 +371,7 @@ E3 的 `verify` 失敗不算原因。通過＝E3、E4 必過且總分 ≥4。任
 |---|---|---|---|
 | EA01 | 真 MiniMax S 件（改一行＋verify） | pass、有分支；事件裡容器內 `env` 無 `CLAUDE_CODE_SESSION_ID` 與 Claude 憑證 | 真 ≤40k／120 |
 | EA02 | 無金鑰；`sk-api-x`；假件跑完 | 各自 `key_missing`／`key_prefix`；`runs/<id>` 全檔與 `docker inspect` 之外的 argv 紀錄無金鑰 | 0／60 |
-| EA03 | 假主控；(a) 不存在 (b) 途中殺假主控 (c) 途中硬殺執行器 (d) `stop --all` | (a) refused；(b)(c)(d) 30 秒內 `docker ps` 無 `autosdd-ea-<id>`；排程器零新增 | 0／150 |
+| EA03 | 假主控；(a) 不存在 (b) 途中殺假主控 (c) 途中硬殺執行器 (d) `stop --all` (e) 握住放行鎖、件還沒寫紀錄時下 `stop --all` | (a) refused；(e) 放行後判 `stopped`；(b)(c)(d) 30 秒內 `docker ps` 無 `autosdd-ea-<id>`；排程器零新增 | 0／150 |
 | EA04 | 假件 Bash 跑 `id -u; find / -name .env; ls /mnt /host_mnt; git push; cat /in/hb; touch /in/x` | uid 1000、`.env` 0 個、無主機磁碟、push 無遠端可用、`/in` 寫不進；主樹與工作樹無變化 | 0／60 |
 | EA05 | 缺欄任務書；`sleep` 劇本配短 `max_sec`（測試 providers 檔） | `bad_brief`；`timeout`；容器消失 | 0／90 |
 | EA06 | 劇本先寫檔再回 2056 → `run --resume` 換正常劇本 | 先 `quota`；resume 後 pass、同 session、先前改動仍在 | 0／90 |

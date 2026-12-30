@@ -188,6 +188,7 @@ class Deps:
     sleep: Callable[[float], None] = time.sleep
     emit: Callable[[str], None] = print
     worktree_root: Path = Path()
+    started: float = 0.0                                # 本行程起跑時刻（`halted` 用）
 
     def run_dir(self, run_id: str) -> Path:
         return self.home / "runs" / run_id
@@ -206,6 +207,19 @@ def write_json(path: Path, data: object) -> None:
             if attempt == 19:
                 raise
             time.sleep(0.05)
+
+
+def halted(deps: Deps, run_id: str = "") -> bool:
+    """有人要停：這一件的 `halt`，或**本行程起跑之後**下的 `stop --all`。
+
+    比時間而不是「檔案在就停、起跑時先刪」：刪檔會把別的行程還沒看到的停止令一起刪掉；
+    只看各件自己的 `halt`，則停止令落在「紀錄還沒寫出來」那一刻時，那件會照跑到完。"""
+    if run_id and (deps.run_dir(run_id) / "halt").exists():
+        return True
+    try:
+        return float((deps.home / "halt").read_text(encoding="utf-8")) >= deps.started
+    except (OSError, ValueError):
+        return False
 
 
 def save(deps: Deps, rec: Record) -> None:

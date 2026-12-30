@@ -190,6 +190,19 @@ class QueueTest(Flow):
         self.add("other")
         self.assertEqual(self.drain(Ops())[1]["reason"], "route")
 
+    def test_only_a_stop_issued_after_this_process_started_counts(self):
+        """比時間、不刪檔：舊停止令不擋新佇列；起跑之後才下的，一件都不再起。"""
+        halt = self.deps.home / "halt"
+        halt.parent.mkdir(parents=True, exist_ok=True)
+        self.deps.started = NOW
+        halt.write_text(repr(NOW - 1), encoding="utf-8")
+        self.add("a")
+        self.assertEqual(self.drain(Ops())[0], "queue_empty")
+        halt.write_text(repr(NOW), encoding="utf-8")
+        self.add("b")
+        ops = Ops()
+        self.assertEqual((self.drain(ops)[0], ops.log), ("stopped", []))
+
     def test_main_gone_stops_queue_and_keeps_items(self):
         self.add("a")
         ops = Ops()

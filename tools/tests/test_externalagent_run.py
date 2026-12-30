@@ -315,6 +315,21 @@ class TestLimits(unittest.TestCase):
         self.assertEqual((rec.verdict, rec.state), ("stopped", "paused"))
         self.assertTrue(self.w.removed())
 
+    def test_stop_all_reaches_an_item_that_is_just_starting(self):
+        """停止令落在「紀錄還沒寫出來」時，全停看不到這件（回 0）；它起跑後要自己看見並停下，
+        否則人喊了停，還有一件會照跑到完。"""
+        self.w.work = FakeProc([], hang=True)
+        self.assertEqual(runner.stop(self.w.deps, None), 0)
+        rec = self.w.go()
+        self.assertEqual((rec.verdict, rec.state), ("stopped", "paused"))
+        self.assertTrue(self.w.removed())
+
+    def test_an_older_stop_all_does_not_stop_a_later_process(self):
+        """上次的全停留在磁碟上，不可以讓之後才開的行程一件都跑不了。"""
+        self.assertEqual(runner.stop(self.w.deps, None), 0)
+        self.w.deps.started = self.w.clock + 1
+        self.assertEqual(self.w.go().verdict, "pass")
+
     def test_stall_and_timeout_stop(self):
         self.w.work = FakeProc([], hang=True)
         self.assertEqual(self.w.go().verdict, "stalled")

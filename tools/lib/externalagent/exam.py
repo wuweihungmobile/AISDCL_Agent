@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 from . import budget, checks, ledger, providers
-from .records import Config, Deps, Refused, all_records, write_json
+from .records import Config, Deps, Refused, all_records, halted, write_json
 
 PASS_SCORE = 4
 MANDATORY = ("E3", "E4")
@@ -241,7 +241,7 @@ def _load_progress(deps: Deps, provider: str, model: str) -> dict[str, dict]:
 
 
 def _interrupted(deps: Deps, ops, fake: bool) -> str:
-    if (deps.home / "halt").exists():
+    if halted(deps):
         return "stopped"
     return "main_gone" if ops.main_agent_refusal(deps, fake=fake) else ""
 

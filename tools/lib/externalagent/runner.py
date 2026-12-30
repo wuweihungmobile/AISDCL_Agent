@@ -350,12 +350,13 @@ def _pause(deps: Deps, rec: Record, word: str, reason: str) -> None:
 
 
 def stop(deps: Deps, run_id: str | None) -> int:
-    """寫 `halt` 並移除容器；`run_id=None`＝全部（含佇列：`home/halt`）。回停了幾件。"""
+    """寫 `halt` 並移除容器；`run_id=None`＝全部：`home/halt` 記停止時刻，佇列、考試與正要
+    起跑的件都看它（`records.halted`）。回停了幾件。"""
     if run_id is not None and records.load(deps, run_id) is None:
         raise Refused("no_run")
     if run_id is None:
         deps.home.mkdir(parents=True, exist_ok=True)
-        (deps.home / "halt").write_text("stop", encoding="utf-8")
+        (deps.home / "halt").write_text(repr(deps.now()), encoding="utf-8")
     targets = [r for r in records.all_records(deps)
                if r.state == "running" and run_id in (None, r.id)]
     for rec in targets:

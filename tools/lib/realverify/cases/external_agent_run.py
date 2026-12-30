@@ -224,6 +224,33 @@ def rv_ea02(ctx: CaseContext) -> None:
         ctx.evidence(f"key_missing／key_prefix 各自拒絕；run={run} 工作者只有假 token、全檔無金鑰")
 
 
+def _stop_while_starting(box: Box, brief: Path, ctx: CaseContext) -> None:
+    """停止令落在「紀錄還沒寫出來」的縫隙：握住放行鎖讓那件卡在起跑前，下 `stop --all`，再放開。"""
+    import proc_identity  # noqa: PLC0415 — tools/lib
+
+    lock, me = box.home / "admit.lock", os.getpid()
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(json.dumps({"pid": me, "token": proc_identity.start_token(me) or ""}), encoding="utf-8")
+    proc = box.spawn(brief)
+    try:
+        head = ""
+        while not head.startswith("決定"):
+            head = proc.stdout.readline()
+            ctx.check(bool(head), "還沒走到放行鎖就結束了")
+        word, pairs, out = box.cli("stop", "--all")
+        ctx.check((word, pairs.get("stopped")) == ("ok", "0"), f"縫隙沒做出來（全停看得到這件）：{out[-300:]}")
+        lock.unlink()
+        said = proc.communicate(timeout=120)[0]
+    finally:
+        lock.unlink(missing_ok=True)
+        if proc.poll() is None:
+            proc.kill()
+    word, pairs = _verdict(said)
+    ctx.check(word == "stopped", f"起跑中的件沒被停：{said[-500:]}")
+    ctx.check(not _names(pairs["run"]), "容器還在")
+    ctx.evidence("(起跑前的縫隙) 全停當下看不到這件，放行後它自己停下、沒留容器")
+
+
 @case("RV-EA03", "external_agent", refs=("§4.8", "OI-20261230-013", "§4.5.17"))
 def rv_ea03(ctx: CaseContext) -> None:
     """沒有主控＝拒絕；途中主控死、執行器被硬殺、`stop --all` ⇒ 30 秒內容器消失，排程器零新增。"""
@@ -234,6 +261,7 @@ def rv_ea03(ctx: CaseContext) -> None:
         slow = box.brief("slow", turns=[_report()], sleep=300)
         word, pairs, out = box.run_fake(slow, env={**box.env, "CLAUDE_CODE_SESSION_ID": "nobody"})
         ctx.check((word, pairs.get("reason")) == ("refused", "no_main_window"), out[-400:])
+        _stop_while_starting(box, slow, ctx)
         for how in ("stop", "kill_executor", "kill_main"):
             proc = box.spawn(slow)
             try:
