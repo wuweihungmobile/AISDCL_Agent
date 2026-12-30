@@ -414,8 +414,7 @@ def evaluate(at: str, *, run: Runner, now: datetime, root: Path | None = None, b
         trials, warned = _trials(board, live, got, now, at=at, run=once, tip=tip,
                                  need_green=need_green, said=set(said), earlier=earlier,
                                  docs=earlier and (lambda i: _only_docs(root, base, tip, 0, [i])))
-        wanted = sorted(set(must) | set(trials.workflows))
-        wanted = [w for w in wanted if f"{w}@dispatch" not in wanted]
+        wanted = exits.merge_targets([*must, *trials.workflows])
         proven, notes = [], [f"CI_FIX_WORKFLOWS={','.join(wanted)}"] if wanted else []
         notes += [*trials.notes, *warned]
         if got.rc != BLOCKED or not said:

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import datetime
 import fnmatch
+import itertools
 import json
 import os
 import re
@@ -40,6 +41,8 @@ import sys
 import unittest
 import warnings
 from pathlib import Path
+
+import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _ARCH_FITNESS = _REPO_ROOT / ".github" / "workflows" / "aisdlc-sdd-arch-fitness.yml"
@@ -1148,12 +1151,24 @@ def _eval_if(expr: str, env: dict[str, str]) -> bool | None:
 
 
 def trigger_contexts(text: str) -> list[dict[str, str]]:
-    """每個觸發事件一組求值環境；schedule 依每條 cron 各一組。"""
+    """每個觸發事件一組求值環境；schedule 依每條 cron 各一組。手動派的 `choice` 輸入逐一展開每種
+    組合（某個組合讓全部 job 略過＝整支 run 結論 skipped、被當通過）；其他事件的輸入是空字串。"""
+    doc = yaml.safe_load(text) or {}
+    on = doc.get("on", doc.get(True))
+    dispatch = (on.get("workflow_dispatch") if isinstance(on, dict) else None) or {}
+    inputs = dispatch.get("inputs") or {}
+    choices = [[(f"inputs.{name}", str(o)) for o in spec["options"]]
+               for name, spec in inputs.items() if (spec or {}).get("type") == "choice"]
+    blank = {f"inputs.{name}": "" for name in inputs}
     crons = re.findall(r"cron:\s*[\"']([^\"']+)[\"']", "\n".join(_block(text, "on")))
     out: list[dict[str, str]] = []
     for event in workflow_events(text):
         for cron in (crons if event == "schedule" else [""]):
-            out.append({"github.event_name": event, "github.event.schedule": cron})
+            base = {"github.event_name": event, "github.event.schedule": cron}
+            if event == "workflow_dispatch":
+                out += [{**base, **dict(picked)} for picked in itertools.product(*choices)]
+            else:
+                out.append({**base, **blank})
     return out
 
 

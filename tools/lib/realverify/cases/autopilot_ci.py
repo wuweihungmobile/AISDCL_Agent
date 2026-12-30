@@ -94,7 +94,7 @@ _FIELDS = "databaseId,workflowName,headSha,conclusion,status,createdAt"
 
 
 def _latest(sha: str) -> dict[str, dict]:
-    """該提交每支 workflow 最新一次（與 `ci_wait` 同一種取法）。"""
+    """該提交每支 workflow 最新一次（只拿來挑樣本；`ci_wait` 的判定另分推送與手動兩類）。"""
     out: dict[str, dict] = {}
     for row in sorted(_gh_json("run", "list", "--commit", sha, "--limit", "100", "--json", _FIELDS), key=lambda r: r["databaseId"]):
         out[row["workflowName"]] = row

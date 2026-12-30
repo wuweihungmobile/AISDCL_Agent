@@ -432,6 +432,8 @@
 - `reason` 代號封閉集：`queue_timeout_exhausted`、`cloud_capacity_exhausted`、`usage`、`fetch_failed`、`orphan_sha`、`query_failed`、`no_runs`、`failures_json_unwritable`；`category` 只在 rc 1 出現。`green=` 只在 rc 0／部分綠時列；`red=` 只在 rc 1。
 - `pending` 只由 `--once` 產生；`timeout` 只由 wait 產生。
 - wait 模式：本次等待中看過的 workflow（或它較新的 run）後來沒被列出＝清單不完整，算一次查詢失敗（連續達上限 ⇒ rc 3 `reason=query_failed`），不得據以判 pass／fail／no-runs（OI-20261223-021）。
+
+- 修訂（2026-12-30，OI-20261230-002；上表與上文不刪）：判定單位由「每支 workflow 最新一筆」改為「每支 workflow × 推送／手動（含排程）兩類各自」。兩類並存時手動那筆的顯示名是 `<w>@workflow_dispatch`（或 `@schedule`），`green=`／`red=` 照列；手動類裡沒被較新綠 run 蓋掉的舊紅另列 `<w>@<事件>#<run_id>`。`--workflow` 點名、`--expect` 計數與 `--failures-json` 的 `workflows[].name` 一律用原名。鎖：`CW::EachTriggerIsJudgedOnItsOwnTest`。
 - 未指定 `--workflow`／`--expect` 時不得只憑單次清單判 pass：wait 須連續兩次清單（workflow→run）相同且距開始已過 `--grace-min`（截止較短取截止）；`--once` 須最新一筆 run 的 `createdAt` 已滿 5 分鐘，否則（含缺 `createdAt`）回 `pending`；`--once` 帶 `--expect` 而支數不足亦回 `pending`。fail 判決不受影響。
 
 **`--failures-json` schema v1**（`tools/tests` 內以手寫驗證函式斷言，缺鍵／型別錯即紅）：

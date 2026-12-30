@@ -311,7 +311,8 @@ def _title(sha: str, cat: str, flows: list[str], tests_field: str) -> str:
 def _on_red(sha: str, o: CiOutcome, home: Path | None, ctx: CiContext, root: Path) -> Settled:
     cat, tests = o.category, _failed_tests(o)
     lister = ctx.workflows_fn or list_workflows
-    flows = [str(w["name"]) for w in _failed_workflows(o) if w.get("name")] or lister(root, sha)
+    flows = list(dict.fromkeys(str(w["name"]) for w in _failed_workflows(o)
+                               if w.get("name"))) or lister(root, sha)
     brief = outcome.write_brief(home, "fix", "CI 失敗", _brief_lines(sha, o, cat, tests))
     title = _title(sha, cat, flows, _tests_field(o, tests))
     oi_root = ctx.oi_root or root

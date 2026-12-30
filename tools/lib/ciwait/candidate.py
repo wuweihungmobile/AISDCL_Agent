@@ -210,11 +210,8 @@ def problem(members: list[Item], tip: str, run: Runner, moves: dict[str, str] | 
 
 def fix_workflows(board: Board, said: dict[int, dict[str, str]], now: datetime) -> list[str]:
     """修紅的提交預跑時必須跑到的 workflow 檔名（合入管線用）。寬限內的也算：全套跑完它就擋人了。
-    `@dispatch`＝紅來自排程或手動，那支 job 未必會被推送觸發，要另外派。"""
+    `@dispatch`＝紅來自排程或手動，那支 job 未必會被推送觸發，要另外派；`:nightly`＝只派夜間。"""
     floor = now - timedelta(days=Policy().rerun_window_days)
-    files: dict[str, bool] = {}
-    for i in board.items:
-        if i.evidence.issue in said and i.state not in TERMINAL and i.run.created_at >= floor:
-            file = _moved_to(i, said[i.evidence.issue])
-            files[file] = files.get(file, False) or bool(exits.dispatch(i))
-    return [f"{file}{'@dispatch' if by_hand else ''}" for file, by_hand in sorted(files.items())]
+    return exits.targets(
+        (_moved_to(i, said[i.evidence.issue]), i) for i in board.items
+        if i.evidence.issue in said and i.state not in TERMINAL and i.run.created_at >= floor)

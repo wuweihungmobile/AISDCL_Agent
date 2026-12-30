@@ -97,11 +97,14 @@ def collect(bad: dict[str, dict], run: Runner, *,
             capacity_runs: Iterable[str] = ()) -> list[WorkflowFailure]:
     """對每支非綠 run 逐失敗 job 抓 log，並判各 job／workflow 類別。
     `capacity_runs`＝經 `capacity` 判為容量取消的 workflow 名（其類別直接 `cloud-capacity`）。"""
-    cap = set(capacity_runs)
+    cap, cap_runs = set(capacity_runs), set()
     flows: list[WorkflowFailure] = []
     for name, r in sorted(bad.items()):
         rid, att = run_key(r)
-        wf = WorkflowFailure(name=name, run_id=rid, attempt=att,
+        if name in cap:
+            cap_runs.add(rid)
+        # `name` 是顯示鍵（可能帶事件後綴）；明細寫 workflow 原名，結案的 `--workflow` 用它
+        wf = WorkflowFailure(name=str(r.get("workflowName") or name), run_id=rid, attempt=att,
                              status=str(r.get("status")), conclusion=r.get("conclusion"))
         jobs = fetch_jobs(r, run)
         if jobs is None:
@@ -114,9 +117,9 @@ def collect(bad: dict[str, dict], run: Runner, *,
     for wf in flows:
         for j in wf.jobs:
             j.category = classify.classify_job(j.evidence, j.failed_tests, cross,
-                                               capacity=wf.name in cap)
+                                               capacity=wf.run_id in cap_runs)
         wf.category = classify.overall(j.category for j in wf.jobs) or (
-            "cloud-capacity" if wf.name in cap else "unknown")
+            "cloud-capacity" if wf.run_id in cap_runs else "unknown")
     return flows
 
 

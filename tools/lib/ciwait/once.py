@@ -1,12 +1,14 @@
 """`ci_wait --once`：單次查詢、不輪詢、不睡眠（REQ-AP-CI-02／05；OIR 驅動器每一跳呼叫的就是它）。
 
 兩種形態：
-- `--once --commit <rev>`：只看該提交的各 workflow 最新 run（等同 `wait` 的單次快照）。
+- `--once --commit <rev>`：只看該提交的各 workflow 最新 run（等同 `wait` 的單次快照；推送那次
+  與手動派那次各自判，見 `core.judged_runs`）。
   沒指定 `--workflow`／`--expect` 時沒有前一次清單可比：最新一筆 run 建立未滿寬限（或沒有
   `createdAt`）⇒ 全綠也只回 pending（剛推送的清單可能只有一部分）。
 - `--once --since-commit <rev> --branch <b> --workflow <w>…`（CI-05 的結案判準）：
   對每條 workflow w，取 `origin/<b>` 上「S 本身或其後代」且有 w 的 run 的**最新提交 X**，
-  看 X 上 w 最新 attempt。WHY 不是「S 本身綠」：S 紅之後修復的提交 X 才是綠的證據，
+  看 X 上 w 最新 attempt。X 是**推送與手動兩類各自**的最新提交（後面某個提交只手動派了一部分
+  而且綠，結不掉推送的紅）。WHY 不是「S 本身綠」：S 紅之後修復的提交 X 才是綠的證據，
   後代綠＝該紅已被修掉；**也不是**「最新提交每條 workflow 都綠」：`paths` 過濾會讓某些
   workflow 在最新提交根本沒跑，那不是紅。沒有後代 run ⇒ pending（不是紅）；X 綠但更新的
   Y 紅 ⇒ 紅（Y 才是最新）。多 workflow 逐條判、紅優先於 pending 優先於綠。
@@ -35,8 +37,10 @@ from .core import (
     EXIT_TIMEOUT,
     PASS_CONCLUSIONS,
     Options,
+    base_name,
     format_verdict,
-    latest_per_workflow,
+    judged_runs,
+    lane,
     query_runs,
     run_tokens,
     watched,
@@ -94,20 +98,29 @@ def _since_entries(opts: OnceOptions, run: Runner
         mine = [d for d in rows if descendant[d["headSha"]]]
         if not mine:
             continue
-        # 最新提交 X＝這些 run 中建立時間最新者（同刻取 run id 大者）；再取 X 上 w 的最新 run
-        newest = max(mine, key=lambda d: (parse_ts(d.get("createdAt")) or datetime.min.replace(
-            tzinfo=UTC), int(d.get("databaseId") or 0)))
-        at_x = [d for d in mine if d["headSha"] == newest["headSha"]]
-        row = latest_per_workflow([{**d, "workflowName": w} for d in at_x])[w]
-        entries[w] = (row, _state(row))
+        entries.update({n: (r, _state(r)) for n, r in judged_runs(_at_newest(w, mine),
+                                                                  run).items()})
     return entries, "", ""
+
+
+def _at_newest(workflow: str, rows: list[dict]) -> list[dict]:
+    """推送與手動兩類各取自己的最新提交 X（建立時間最新者，同刻取 run id 大者）上的全部 run。"""
+    out: list[dict] = []
+    for kind in ("push", "hand"):
+        part = [{**d, "workflowName": workflow} for d in rows if lane(d) == kind]
+        if part:
+            newest = max(part, key=lambda d: (parse_ts(d.get("createdAt"))
+                                              or datetime.min.replace(tzinfo=UTC),
+                                              int(d.get("databaseId") or 0)))
+            out += [d for d in part if d["headSha"] == newest["headSha"]]
+    return out
 
 
 def _commit_entries(opts: OnceOptions, run: Runner) -> tuple[dict[str, tuple[dict, str]], str, str]:
     runs, err, _fatal = query_runs(opts.sha, run)
     if runs is None:
         return {}, "query_failed", err
-    cur = watched(runs, opts.workflows)
+    cur = watched(runs, opts.workflows, run)
     if not cur:
         return {}, "no_runs", "查不到任何 run（這個提交沒有觸發 workflow、SHA 不對、或 gh 未登入）"
     return {n: (r, _state(r)) for n, r in cur.items()}, "", ""
@@ -115,8 +128,9 @@ def _commit_entries(opts: OnceOptions, run: Runner) -> tuple[dict[str, tuple[dic
 
 def _unsettled(opts: OnceOptions, entries: dict, now: datetime) -> str:
     """單次清單還不能判綠的原因；空字串＝可以。"""
-    if len(entries) < opts.expect:
-        return f"只有 {len(entries)} 支，少於 --expect {opts.expect}"
+    flows = {base_name(r) for r, _s in entries.values()}
+    if len(flows) < opts.expect:
+        return f"只有 {len(flows)} 支，少於 --expect {opts.expect}"
     if opts.workflows or opts.expect:
         return ""
     made = [parse_ts(r.get("createdAt")) for r, _s in entries.values()]
@@ -197,8 +211,9 @@ def run_once(opts: OnceOptions, *, run: Runner = default_runner,
                           reason=decision.exhausted_reason if exhausted else "",
                           entries=entries, bad=reds, capacity_names=decision.capacity_names(reds),
                           external=decision.external)
-    waiting = [w for w in (opts.workflows or entries) if w not in entries
-               or entries[w][1] == "pending"]
+    listed = {base_name(r) for r, _s in entries.values()}
+    waiting = [n for n, (_r, s) in entries.items() if s == "pending"]
+    waiting += [w for w in opts.workflows if w not in listed]
     if waiting:
         return finish(EXIT_TIMEOUT, f"尚未完成：{'、'.join(sorted(waiting))}", entries=entries)
     if why := _unsettled(opts, entries, now()):

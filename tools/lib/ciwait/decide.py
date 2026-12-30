@@ -70,7 +70,9 @@ def _retry(run: RunFact, ev: Evidence, policy: Policy, prior: Item | None,
     # 同一 attempt 已改道過就回到重跑：改道不改變這支 run 的 attempt，否則每一趟都會再派一次
     rerouted = (prior is not None and prior.action == "reroute"
                 and prior.run.attempt == run.attempt)
-    if (run.workflow in policy.macos_workflows and ev.category == "cloud-capacity"
+    # 改派只給手動派的 run：另派一支代替不了推送那次（`core.judged_runs`），推送紅要自己重跑
+    if (run.event == "workflow_dispatch" and run.workflow in policy.macos_workflows
+            and ev.category == "cloud-capacity"
             and ev.branch_tip and ev.capacity_streak >= policy.reroute_after and not rerouted):
         return "reroute", f"連續 {ev.capacity_streak} 次沒有機器，改派機型", due
     return _rerun_action(run), f"{ev.category}：退避到點重跑", due

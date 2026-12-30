@@ -1142,6 +1142,13 @@ on:
         type: choice
         options: [macos-latest, macos-15-intel, macos-26-intel]
         default: macos-latest
+      only:
+        # OI-20261230-002：推送已經在跑 smoke／分片，為夜間修復證明手動派整支會再多佔 5 個
+        # macOS 名額，把推送那次擠到配不到機器（407e756a run 52726896955 被取消）。
+        description: "nightly＝只跑夜間完整測試與它的提醒（推送已在跑的工作不重跑）；預設 all"
+        type: choice
+        options: [all, nightly]
+        default: all
 
 # 純驗證、不寫回 repo → 最小權限唯讀。
 permissions:
@@ -1150,7 +1157,7 @@ permissions:
 jobs:
   macos-smoke:
     name: macOS smoke（實際執行關鍵腳本，非僅語法解析）
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && inputs.only != 'nightly'
     # 容量改道（APD §21.12 三；OI-20261218-001）：第一次用 arm64（或 dispatch 指定的），重跑一律換 Intel
     runs-on: ${{github.run_attempt>1&&'macos-15-intel'||inputs.macos_runner||'macos-latest'}}
     timeout-minutes: 35
@@ -1560,7 +1567,7 @@ jobs:
 
   macos-unittests:
     name: macOS tools/tests 分片（跨 runner 平行；分片判準與 WHY＝tools/lib/suite_shard.py）
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && inputs.only != 'nightly'
     # 容量改道（APD §21.12 三；OI-20261218-001）：第一次用 arm64（或 dispatch 指定的），重跑一律換 Intel
     runs-on: ${{github.run_attempt>1&&'macos-15-intel'||inputs.macos_runner||'macos-latest'}}
     # OI-20261208-015（沿 DEF-200-593／677 同一套機制）：原本 macos-smoke 內的「tools/tests/」一步
@@ -1648,7 +1655,7 @@ jobs:
     # 被 job 層 concurrency 取消、分片紀錄不存在，彙總若照跑會判「缺片」而把舊 run 由 cancelled
     # 變 failure；matrix 的 `needs.<job>.result` 是聚合值，任一 leg 被取消即 'cancelled'。
     # 不削弱保護：某片測試失敗 ⇒ 聚合為 failure、彙總照跑（缺紀錄照樣判紅）。
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.macos-unittests.result != 'cancelled' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.only != 'nightly' && needs.macos-unittests.result != 'cancelled' }}
     needs: macos-unittests
     # WHY ubuntu-latest（OI-20261217-016）：本 job 只做收集＋合併 JSON 紀錄（shard_census.py 為純
     # Python、無 macOS 專屬依賴；Windows 版跑 windows-latest、root-infra 版跑 ubuntu-latest 可對照）。
@@ -1692,7 +1699,8 @@ jobs:
 
   macos-nightly-full:
     name: macOS nightly full suite（深度回歸，非阻斷）
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'macos-latest')
+    # only=nightly 時不看機型：否則配上改道標籤整支 run 一個 job 都不跑、結論 skipped 被當通過
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'macos-latest' || inputs.only == 'nightly'))
     # 重跑換 Intel（同 macos-smoke）：2026-12-21 起四次都排不到 arm64、滿 15 分被取消，再排同一種機器轉不了綠
     runs-on: ${{github.run_attempt>1&&'macos-15-intel'||inputs.macos_runner||'macos-latest'}}
     timeout-minutes: 60
@@ -1804,7 +1812,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10   # R14 QA-R14-RR-1：輕量 alert job（發 gh issue），補 timeout 防卡死燒滿 360 分鐘
     needs: macos-nightly-full
-    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'macos-latest'))
+    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'macos-latest' || inputs.only == 'nightly')))
     concurrency:
       # R13 CI-5：alert 改用獨立 group（原與 macos-nightly-full 共用同一把
       # macos-compat-ci-nightly-full）——GitHub job 層 concurrency 在

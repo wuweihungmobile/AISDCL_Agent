@@ -557,15 +557,15 @@ class RerouteWorkflowLockTest(unittest.TestCase):
 
 
 class ReplayGh:
-    """以 2026-12-23 真實 run（51396249438 三次、51411861597 兩次）的每次執行時長重放：誰在何時
-    要求重跑或改派，下一次就從那一刻起跑同樣久、得到同樣結果。"""
+    """以 2026-12-23 真實 run（51396249438）的每次執行時長重放：誰在何時要求重跑，下一次就從那
+    一刻起跑同樣久、得到同樣結果。當晚是另派一支手動 run 放行；手動派的現在代替不了推送那次
+    （OI-20261230-002），第 3 次改用當晚那支在 Intel 上跑綠的時長（重跑自動換 Intel）。"""
 
     ORIGINAL, DISPATCHED = 51396249438, 51411861597
     SHA, BRANCH = "66d8fc907779" + "0" * 28, "ci-preflight/66d8fc907779"
     #: (run, attempt) → (執行秒數, 結論)
     TRUTH = {(ORIGINAL, 1): (1291, "failure"), (ORIGINAL, 2): (1236, "failure"),
-             (ORIGINAL, 3): (932, "failure"), (DISPATCHED, 1): (1704, "failure"),
-             (DISPATCHED, 2): (1485, "success")}
+             (ORIGINAL, 3): (1485, "success")}
     T0 = datetime(2026, 12, 23, 17, 36, 22, tzinfo=UTC)
 
     def __init__(self):
@@ -597,7 +597,7 @@ class ReplayGh:
             return ok([{"databaseId": r["id"], "workflowName": MAC, "status": r["status"],
                         "conclusion": r["conclusion"], "headSha": self.SHA,
                         "headBranch": self.BRANCH, "attempt": r["run_attempt"],
-                        "createdAt": r["created_at"]} for r in rows])
+                        "event": r["event"], "createdAt": r["created_at"]} for r in rows])
         if argv[1:3] == ["run", "rerun"]:
             rid = int(argv[3])
             if self.now < self.runs[rid]["end"]:
@@ -674,8 +674,25 @@ class PreflightReplayTest(unittest.TestCase):
         # 舊做法昨晚 20:01:39 轉綠、下一次輪詢（60 秒內）放行
         self.assertLessEqual(hub.now, datetime(2026, 12, 23, 20, 3, tzinfo=UTC), hub.actions)
         self.assertEqual([what for _at, what in hub.actions],
-                         [f"rerun {hub.ORIGINAL}", f"rerun {hub.ORIGINAL}", "reroute",
-                          f"rerun {hub.DISPATCHED}"], hub.actions)
+                         [f"rerun {hub.ORIGINAL}"] * 2, hub.actions)
+
+
+class PushRunKeepsItsOwnRerunTest(unittest.TestCase):
+    """手動派的那次不能代替推送那次（OI-20261230-002）：推送紅照樣自己重跑、不另派。"""
+
+    def test_a_newer_hand_run_does_not_take_over_a_preflight_push_red(self):
+        red_push = fact(1, "cancelled", branch="ci-preflight/x", att=2)
+        items = [item(red_push)]
+        other = fact(2, "success", branch="ci-preflight/x", event="workflow_dispatch", age=4)
+        self.assertEqual([i.run.id for i in actuate.schedule(items, [red_push, other], NOW)], [1])
+
+    def test_a_push_red_without_machines_is_rerun_not_redispatched(self):
+        for event, action in (("push", "rerun_all"), ("workflow_dispatch", "reroute")):
+            run = fact(1, "cancelled", wf=MAC, sha=TIP, att=2, event=event)
+            starved = Evidence(collected=True, category="cloud-capacity", branch_tip=True,
+                               capacity_streak=2)
+            got = decide.decide(run, starved, Policy(), None, NOW + timedelta(days=1))
+            self.assertEqual(got.action, action, event)
 
 
 class QaScheduleTest(unittest.TestCase):

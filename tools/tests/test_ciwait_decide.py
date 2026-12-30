@@ -139,7 +139,8 @@ class TransitionTableTest(unittest.TestCase):
             self.check(judge(run, ev("cloud-capacity")), State.RERUN, "guard", "rerun_all")
 
     def test_row_3_macos_without_machines_is_rerouted_once_per_attempt(self):
-        run = fact(attempt=3, workflow="macos-compat-ci", idle=timedelta(hours=2))
+        run = replace(fact(attempt=3, workflow="macos-compat-ci", idle=timedelta(hours=2)),
+                      event="workflow_dispatch")  # 推送紅不改派：另派的代替不了它
         starved = ev("cloud-capacity", capacity_streak=2, branch_tip=True)
         first = judge(run, starved)
         self.check(first, State.RERUN, "guard", "reroute")

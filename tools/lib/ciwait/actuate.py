@@ -82,9 +82,11 @@ def _executable(item: Item) -> bool:
 
 
 def _handed_over(fact: RunFact, runs: list[RunFact]) -> bool:
-    """預跑分支上同 workflow、同提交已有較新的 run（改派）：舊的不再重跑，否則兩邊搶同一臺機器。"""
+    """預跑分支上同 workflow、同提交、同事件已有較新的 run：舊的不再重跑，否則兩邊搶同一臺機器。
+    手動派的那支代替不了推送那次（`core.judged_runs`），事件不同照樣重跑。"""
     return fact.branch.startswith(PREFLIGHT_PREFIX) and any(
-        r.id > fact.id and (r.workflow, r.sha, r.branch) == (fact.workflow, fact.sha, fact.branch)
+        r.id > fact.id and (r.workflow, r.sha, r.branch, r.event)
+        == (fact.workflow, fact.sha, fact.branch, fact.event)
         for r in runs)
 
 
@@ -231,7 +233,8 @@ def execute(items: list[Item], *, run: Runner, dry_run: bool,
 
 
 def preflight_retry(row: dict, *, run: Runner, now: datetime, say: Callable[[str], None]) -> bool:
-    """預跑分支上即時額度用完的容量紅：滿 15 分就改派或重跑（等待端是第一線、看板守護後備）。
+    """預跑分支上即時額度用完的容量紅：滿 15 分就重跑（等待端是第一線、看板守護後備）。
+    不另派：手動派的那支代替不了這一支；重跑本身就換機型（workflow 的 `runs-on`）。
     `row`＝`gh run list` 列。回 True＝已發動作或別人已經動了（繼續等）。"""
     rid, attempt = int(row.get("databaseId") or 0), int(row.get("attempt") or 1)
     try:
@@ -241,10 +244,6 @@ def preflight_retry(row: dict, *, run: Runner, now: datetime, say: Callable[[str
         if now - fact.updated_at < PREFLIGHT_WAIT:
             return False
         action = "rerun_failed" if fact.conclusion in ("failure", "timed_out") else "rerun_all"
-        # 已改派出去的那支（dispatch）不再改派，只重跑
-        if (fact.workflow in Policy().macos_workflows and fact.event != "workflow_dispatch"
-                and evidence.capacity_streak(fact, run) >= Policy().reroute_after):
-            action = "reroute"
     except ReadError as exc:
         say(f"預跑重跑查詢失敗 run={rid}：{exc}")
         return False

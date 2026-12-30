@@ -13,6 +13,7 @@ import sys
 import unittest
 from _temp_scope import tempfile
 from pathlib import Path
+from unittest import mock
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
@@ -168,6 +169,48 @@ class FixPreflightTest(unittest.TestCase):
         self.assertIn("--delete", [c for c in self.git.calls if c[:1] == ["push"]][-1])
         got = self.go(hand, ("demo-ci.yml",), dispatch=[(1, "ref 還沒看到"), (0, "")])
         self.assertEqual((got.state, len(self.sent)), ("green", 2))
+
+
+class NightlyOnlyDispatchTest(unittest.TestCase):
+    """為夜間 job 的修復另派的那次帶 `-f only=nightly`，不重跑推送已經在跑的工作（OI-20261230-002）。"""
+
+    HAND = WF.replace("on:\n", "on:\n  workflow_dispatch:\n")
+
+    def sent(self, must):
+        got = []
+        res = _run(_Git(["tools/x.py"]), _Ci([cp.CiResult(0)]), _tree(self.HAND),
+                   dispatch=lambda _main, *args: got.append(args) or (0, ""), must=must)
+        self.assertEqual(res.state, "green", res.detail)
+        return got
+
+    def test_the_mark_becomes_the_only_input(self):
+        branch = f"ci-preflight/{TIP[:12]}"
+        self.assertEqual(self.sent(("demo-ci.yml@dispatch:nightly",)),
+                         [("demo-ci.yml", branch, "nightly")])
+        self.assertEqual(self.sent(("demo-ci.yml@dispatch",)), [("demo-ci.yml", branch)])
+
+    def test_the_real_argv_carries_the_input(self):
+        seen = []
+
+        def fake(argv, **_kw):
+            seen.append(argv)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.object(cp.subprocess, "run", fake):
+            cp._dispatch(_REPO, "macos-compat-ci.yml", "b", "nightly")
+            cp._dispatch(_REPO, "macos-compat-ci.yml", "b")
+        self.assertEqual(seen[0][-2:], ["-f", "only=nightly"])
+        self.assertNotIn("-f", seen[1])
+
+    def test_only_nightly_runs_just_the_nightly_jobs(self):
+        doc = cp._workflow_docs(_REPO)["macos-compat-ci"]
+        spec = cp._on(doc)["workflow_dispatch"]["inputs"]["only"]
+        self.assertEqual((spec["options"], spec["default"]), (["all", "nightly"], "all"))
+        jobs = doc["jobs"]
+        for job in ("macos-smoke", "macos-unittests", "macos-unittests-census"):
+            self.assertIn("inputs.only != 'nightly'", jobs[job]["if"], job)
+            self.assertTrue(cimap._if_runs_on_push(jobs[job]["if"]), job)  # 推送照跑
+        for job in ("macos-nightly-full", "macos-nightly-alert"):
+            self.assertIn("|| inputs.only == 'nightly'", jobs[job]["if"], job)
 
 
 class RunTest(unittest.TestCase):

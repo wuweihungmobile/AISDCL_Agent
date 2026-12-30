@@ -27,6 +27,10 @@ _BY_HAND = ("schedule", "workflow_dispatch")
 #: 手動派得到、會在那個平台逐支列名（根層套件與 AutoClaude 全套）的 workflow。
 _HAND = {"darwin": "macos-compat-ci.yml", "win32": "windows-compat-ci.yml"}
 _WHERE = {file: system for system, file in _HAND.items()}
+#: 有 `only=nightly` 輸入的 workflow → 夜間工作的 job 名前綴。只紅在這些 job 時手動派只跑它們：
+#: 整支派會多佔 5 個 macOS 名額，把推送那次擠到配不到機器（OI-20261230-002）。
+_NIGHTLY_JOBS = {"macos-compat-ci.yml": "macOS nightly"}
+ONLY_NIGHTLY = " -f only=nightly"
 #: 整個檔起不來、步驟指令又非改不可時的路：另開一步逐支列名，綠 log 就看得到那個檔的每一支。
 _ADD_STEP = ("在同一支 job 加一步逐支列名跑那個檔（`run: python -m pytest {file} -rsfExXp "
              "--no-fold-skipped`，不帶 -k／-m，env 照修好的寫）")
@@ -36,11 +40,43 @@ def workflow_file(item: Item) -> str:
     return item.run.path.split("@")[0].rsplit("/", 1)[-1]
 
 
+def nightly_only(item: Item) -> bool:
+    """紅的 job 全是夜間工作（沒有任何 job 名＝不知道，整支派）。"""
+    prefix, jobs = _NIGHTLY_JOBS.get(workflow_file(item)), item.evidence.failed_jobs
+    return bool(prefix and jobs) and all(job.startswith(prefix) for job in jobs)
+
+
 def dispatch(item: Item) -> str:
     """推送觸發不到的紅，修好之後要自己派哪一支；推送會觸發的回空字串。"""
     if item.run.event not in _BY_HAND or item.run.workflow == RETIRED_WORKFLOW:
         return ""
-    return f"gh workflow run {workflow_file(item)} --ref main"
+    only = ONLY_NIGHTLY if nightly_only(item) else ""
+    return f"gh workflow run {workflow_file(item)} --ref main{only}"
+
+
+def merge_targets(targets: Iterable[str]) -> list[str]:
+    """同一支檔的多個 `<檔>[@dispatch[:nightly]]` 併成一個：全部只要夜間才帶 `:nightly`；
+    有任一要手動派就派，有別的紅就整支。"""
+    marks: dict[str, set[str]] = {}
+    for target in targets:
+        file, _at, mark = target.partition("@")
+        marks.setdefault(file, set()).add(mark)
+    out = []
+    for file, got in sorted(marks.items()):
+        if got == {""}:
+            out.append(file)
+        else:
+            out.append(f"{file}@dispatch:nightly" if got == {"dispatch:nightly"}
+                       else f"{file}@dispatch")
+    return out
+
+
+def targets(pairs: Iterable[tuple[str, Item]]) -> list[str]:
+    """`(workflow 檔, 看板項)` → 預跑必須跑到的 `<檔>[@dispatch[:nightly]]`。"""
+    return merge_targets(
+        file + (("@dispatch:nightly" if nightly_only(item) else "@dispatch")
+                if dispatch(item) else "")
+        for file, item in pairs)
 
 
 def rerun(item: Item) -> str:
@@ -58,7 +94,10 @@ def by_hand(systems: Iterable[str], names: Iterable[str]) -> str:
     names = tuple(names)
     if not names or not all(proof.root_suite(n) or n.startswith("tests/") for n in names):
         return ""
-    return "、".join(f"`gh workflow run {_HAND[s]} --ref main`"
+    # AutoClaude 全套在 macOS 上只由夜間工作跑；根層套件在推送那幾個分片，仍要整支
+    nightly = all(n.startswith("tests/") and not proof.root_suite(n) for n in names)
+    return "、".join(f"`gh workflow run {_HAND[s]} --ref main"
+                    f"{ONLY_NIGHTLY if nightly and _HAND[s] in _NIGHTLY_JOBS else ''}`"
                     for s in sorted(systems) if s in _HAND)
 
 

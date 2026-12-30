@@ -696,6 +696,108 @@ def sr(name, sha, conclusion="success", rid=1, created="2026-12-09T10:00:00Z", s
         "headSha": sha, "attempt": 1, "createdAt": created}
 
 
+#: 2026-12-30 事故的兩支 run（`407e756a`）：推送那次紅、之後手動派的那次綠（OI-20261230-002）。
+PUSH_RUN, HAND_RUN = 52726896955, 52727433654
+MACOS = "macos-compat-ci"
+NIGHTLY = "macOS nightly full suite（深度回歸，非阻斷）"
+SMOKE = "macOS smoke（實際執行關鍵腳本，非僅語法解析）"
+
+
+def _ev(rid, event, conclusion="success", status="completed", sha=FULL,
+        made="2026-12-30T10:03:00Z"):
+    return {"databaseId": rid, "workflowName": MACOS, "status": status, "event": event,
+            "conclusion": conclusion, "headSha": sha, "headBranch": "main", "createdAt": made}
+
+
+class _Jobs:
+    """gh 假件：`run list` 回固定清單；jobs API 回各 run 的 job（`{名: conclusion}`）。"""
+
+    def __init__(self, rows, jobs=None):
+        self.rows, self.jobs = rows, jobs or {}
+
+    def __call__(self, argv):
+        if argv[0] == "git":
+            return 0, FULL + "\n" if "rev-parse" in argv else "", ""
+        if argv[:3] == ["gh", "run", "list"]:
+            return 0, json.dumps(self.rows), ""
+        hit = re.search(r"/actions/runs/(\d+)/(?:attempts/\d+/)?jobs", argv[-1])
+        if hit and int(hit.group(1)) in self.jobs:
+            got = [{"id": n, "name": name, "conclusion": c}
+                   for n, (name, c) in enumerate(self.jobs[int(hit.group(1))].items(), 1)]
+            return 0, json.dumps({"total_count": len(got), "jobs": got}), ""
+        return 1, "", "HTTP 500"
+
+
+class EachTriggerIsJudgedOnItsOwnTest(unittest.TestCase):
+    """同一提交、同一支 workflow，推送那次與手動派那次各自判；任何一次沒綠就不算過。"""
+
+    def verdicts(self, gh):
+        """`(wait 的 rc, --once 的 rc, --once 末行)`。"""
+        start = clock = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+        waited, once_lines = [], []
+
+        def sleep(seconds):
+            nonlocal clock
+            clock += timedelta(seconds=seconds)
+        rc = core.wait(core.Options(sha=FULL, timeout_min=10, grace_min=0), run=gh,
+                       now=lambda: clock, sleep=sleep, emit=waited.append,
+                       trace=lambda _row: None)
+        self.assertLess(clock - start, timedelta(minutes=10), waited)
+        rc_once = once.run_once(once.OnceOptions(sha=FULL), run=gh, now=lambda: clock,
+                                emit=once_lines.append, trace=lambda _row: None)
+        return rc, rc_once, once_lines[-1]
+
+    def test_a_green_hand_run_does_not_cover_the_red_push_run(self):
+        gh = _Jobs([_ev(PUSH_RUN, "push", "failure"), _ev(HAND_RUN, "workflow_dispatch")])
+        rc, rc_once, last = self.verdicts(gh)
+        self.assertEqual((rc, rc_once), (core.EXIT_FAIL, core.EXIT_FAIL), last)
+        self.assertIn(f"={PUSH_RUN}@", last.split(" red=")[1])
+        self.assertIn(f"={HAND_RUN}@", last.split(" green=")[1].split(" ")[0])
+
+    def test_a_green_push_run_does_not_cover_the_red_hand_run(self):
+        gh = _Jobs([_ev(PUSH_RUN, "push"), _ev(HAND_RUN, "workflow_dispatch", "failure")])
+        rc, rc_once, last = self.verdicts(gh)
+        self.assertEqual((rc, rc_once), (core.EXIT_FAIL, core.EXIT_FAIL), last)
+        self.assertIn(f"={HAND_RUN}@", last.split(" red=")[1])
+
+    def test_a_full_redispatch_supersedes_the_older_red_one(self):
+        gh = _Jobs([_ev(1, "workflow_dispatch", "failure"), _ev(2, "workflow_dispatch")],
+                   {1: {SMOKE: "cancelled", NIGHTLY: "success"},
+                    2: {SMOKE: "success", NIGHTLY: "success"}})
+        self.assertEqual(self.verdicts(gh)[:2], (core.EXIT_PASS, core.EXIT_PASS))
+
+    def test_a_nightly_only_redispatch_does_not_supersede_a_red_smoke(self):
+        for case, newer, jobs in (
+                ("略過", "workflow_dispatch", {SMOKE: "skipped", NIGHTLY: "success"}),
+                ("排程只跑夜間", "schedule", {SMOKE: "skipped", NIGHTLY: "success"}),
+                ("job 清單讀不到", "workflow_dispatch", None)):
+            with self.subTest(case):
+                known = {1: {SMOKE: "cancelled", NIGHTLY: "success"}}
+                if jobs:
+                    known[2] = jobs
+                gh = _Jobs([_ev(1, "workflow_dispatch", "failure"), _ev(2, newer)], known)
+                self.assertEqual(self.verdicts(gh)[:2], (core.EXIT_FAIL, core.EXIT_FAIL))
+
+    def test_since_commit_judges_each_trigger_at_its_own_newest_commit(self):
+        """後面某個提交上只手動派夜間而且綠了，不能結掉推送那次的紅。"""
+        rows = [_ev(PUSH_RUN, "push", "failure"),
+                _ev(HAND_RUN, "workflow_dispatch", sha=OTHER, made="2026-12-30T11:00:00Z")]
+        lines = []
+        rc = once.run_once(
+            once.OnceOptions(sha=FULL, since=True, workflows=(MACOS,)), run=_Jobs(rows),
+            now=lambda: datetime(2026, 12, 30, 12, 0, tzinfo=UTC), emit=lines.append,
+            trace=lambda _row: None)
+        self.assertEqual(rc, core.EXIT_FAIL, lines)
+        self.assertIn(f"={PUSH_RUN}@", lines[-1].split(" red=")[1])
+
+    def test_failure_details_keep_the_plain_workflow_name(self):
+        """明細的 name 是結案用的 `--workflow` 名，不能帶事件後綴。"""
+        bad = {f"{MACOS}@workflow_dispatch": _ev(HAND_RUN, "workflow_dispatch", "failure")}
+        flows = failures.collect(bad, _Jobs([]),
+                                 capacity_runs=(f"{MACOS}@workflow_dispatch",))
+        self.assertEqual([(f.name, f.category) for f in flows], [(MACOS, "cloud-capacity")])
+
+
 class _SinceWorld:
     """假 git／gh：祖先關係表＋逐 workflow 的 run 清單；記下每次呼叫。"""
 

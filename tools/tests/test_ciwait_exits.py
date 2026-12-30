@@ -2016,6 +2016,38 @@ class TestTheWayAfterItLandedUnlisted(Scene):
         self.assertIn(self.WIN, exits.by_hand({"win32"}, (NAME,)))
 
 
+class TestNightlyOnlyCommands(unittest.TestCase):
+    """為夜間 job 印的派發指令只跑夜間（OI-20261230-002）；紅在 smoke 或分片照舊整支。"""
+
+    NIGHT = "macOS nightly full suite（深度回歸，非阻斷）"
+
+    def mac(self, *jobs, event="schedule"):
+        got = evidenced(workflow="macos-compat-ci", failed_jobs=jobs)
+        return replace(got, run=replace(got.run, event=event,
+                                        path=".github/workflows/macos-compat-ci.yml"))
+
+    def test_the_printed_command_follows_which_jobs_are_red(self):
+        base = "gh workflow run macos-compat-ci.yml --ref main"
+        self.assertEqual(exits.dispatch(self.mac(self.NIGHT)), f"{base} -f only=nightly")
+        for jobs in ((self.NIGHT, "macOS smoke"), ("macOS tools/tests 分片 (1)",), ()):
+            self.assertEqual(exits.dispatch(self.mac(*jobs)), base, jobs)
+
+    def test_preflight_targets_carry_the_mark_only_when_every_red_is_nightly(self):
+        night, smoke = self.mac(self.NIGHT), self.mac("macOS smoke", event="push")
+        file = "macos-compat-ci.yml"
+        self.assertEqual(exits.targets([(file, night)]), [f"{file}@dispatch:nightly"])
+        self.assertEqual(exits.targets([(file, night), (file, smoke)]), [f"{file}@dispatch"])
+        self.assertEqual(exits.targets([(file, smoke)]), [file])
+        self.assertEqual(exits.merge_targets([file, f"{file}@dispatch:nightly", "a.yml"]),
+                         ["a.yml", f"{file}@dispatch"])
+        self.assertEqual(exits.merge_targets([f"{file}@dispatch:nightly"] * 2),
+                         [f"{file}@dispatch:nightly"])
+
+    def test_hand_runs_for_autoclaude_names_are_nightly_only(self):
+        self.assertIn("only=nightly", exits.by_hand({"darwin"}, ("tests/test_a.py::test_a",)))
+        self.assertNotIn("only=", exits.by_hand({"win32"}, ("tests/test_a.py::test_a",)))
+
+
 class TestQaMutantsBite(Scene):
     """S32 P2-4：QA 那批存活的突變，各配一個會改變判決的情境。"""
 

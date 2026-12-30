@@ -31,7 +31,7 @@ class Trials:
     proven: tuple[int, ...] = ()          # 放行的 run
     ways: tuple[tuple[int, str], ...] = ()  # 證明不了的 run 與出路
     notes: tuple[str, ...] = ()
-    workflows: tuple[str, ...] = ()       # 預跑必須跑到的 `<檔>[@dispatch]`
+    workflows: tuple[str, ...] = ()  # 預跑必須跑到的 `<檔>[@dispatch[:nightly]]`
     left: tuple[int, ...] = ()            # 整群都是被丟下的試跑紅的那些 run
 
     def settled(self, members: list, moves: dict, need_green: bool) -> bool:
@@ -83,8 +83,7 @@ def eligible(board: Board, ids: tuple[int, ...], live: list[RunFact], run: Runne
 
 def workflows(items: list[Item]) -> tuple[str, ...]:
     """這幾筆要候選的試跑跑到哪幾支。"""
-    return tuple(sorted({f"{exits.workflow_file(i)}{'@dispatch' if exits.dispatch(i) else ''}"
-                         for i in items}))
+    return tuple(exits.targets((exits.workflow_file(i), i) for i in items))
 
 
 def _used(item: Item, at: str, run: Runner) -> str:

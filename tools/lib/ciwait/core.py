@@ -17,6 +17,10 @@ CI 約 20 分鐘全綠卻沒被偵測到，主控閒置 78 分鐘。根因兩層
   2 timeout  到截止時間仍有未完成（列出還在跑的）
   3 no-runs  查不到 run、查詢持續失敗、gh 缺席、SHA 解不出、usage 錯誤
 
+同一提交、同一支 workflow，推送觸發的那次與手動派／排程的那次**各自判**，任何一次沒綠就不算過
+（OI-20261230-002：推送紅、手動派綠曾被「只取最新」蓋成 pass）。同一類裡重派取最新一筆；但較新的
+那次只跑了一部分（例如只跑夜間），蓋不掉它沒跑的紅 job（`judged_runs`）。
+
 本次等待中看過的 workflow（或它較新的那筆 run）後來沒被列出＝查詢不完整（OI-20261223-021）：
 算一次查詢失敗，不據以判 pass／fail／no-runs。
 剛推送時清單可能只列出一部分 workflow：沒指定 `--workflow`／`--expect` 時，全綠要「連續兩次
@@ -47,7 +51,13 @@ from .capacity import (  # noqa: F401  # 舊介面（測試與外部引用）沿
     has_newer_run,
     queue_job,
 )
-from .ghio import CALL_TIMEOUT_SEC, Runner, default_runner, run_key  # noqa: F401
+from .ghio import (  # noqa: F401
+    CALL_TIMEOUT_SEC,
+    Runner,
+    default_runner,
+    fetch_jobs,
+    run_key,
+)
 from .model import SELF_WORKFLOWS
 
 EXIT_PASS, EXIT_FAIL, EXIT_TIMEOUT, EXIT_NO_RUNS = 0, 1, 2, 3
@@ -65,7 +75,10 @@ MAX_CONSECUTIVE_QUERY_FAILURES = 5
 #: 只判一次又會被一次讀取失敗永久跳過；用完的留到全部跑完照舊判。
 EARLY_JUDGE_TRIES = 3
 _SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
-_JSON_FIELDS = "databaseId,workflowName,status,conclusion,headSha,headBranch,attempt,createdAt"
+_JSON_FIELDS = ("databaseId,workflowName,status,conclusion,headSha,headBranch,attempt,"
+                "createdAt,event")
+#: 手動派與排程的事件歸同一類（互相重派可取代）；其餘（推送、PR、沒給事件）是另一類，兩類互不取代。
+HAND_EVENTS = frozenset({"workflow_dispatch", "schedule"})
 #: 一個提交最多列幾筆 run（gh 自動分頁，真有那麼多筆才會多查）。看板守護跑在 main 頂端；上限太小時
 #: 真 CI 被擠出清單，會判成沒有 CI 或誤判綠。
 RUNS_PER_COMMIT = "1000"
@@ -113,12 +126,58 @@ def query_runs(sha: str, run: Runner) -> tuple[list[dict] | None, str, bool]:
     return [d for d in data if isinstance(d, dict) and d.get("headSha") == sha], "", False
 
 
-def watched(runs: list[dict], asked: Iterable[str]) -> dict[str, dict]:
-    """要等的 workflow → 最新一筆。看板自己的（含已退役者）不算（除非點名）：它不是這次推送的
+def base_name(row: dict) -> str:
+    """run 的 workflow 名（`judged_runs` 的鍵可能帶事件後綴，點名比對一律用這個）。"""
+    return str(row.get("workflowName", "?"))
+
+
+def lane(row: dict) -> str:
+    """`hand`＝手動派或排程；`push`＝其餘。"""
+    return "hand" if row.get("event") in HAND_EVENTS else "push"
+
+
+def _rid(row: dict) -> int:
+    return int(row.get("databaseId") or 0)
+
+
+def _passed(row: dict) -> bool:
+    return row.get("status") == "completed" and row.get("conclusion") in PASS_CONCLUSIONS
+
+
+def _covers(newer: dict, older: dict, run: Runner) -> bool:
+    """`older` 沒過的 job，`newer` 是否全部跑綠。任一邊 job 清單讀不到＝蓋不掉。"""
+    old, new = fetch_jobs(older, run), fetch_jobs(newer, run)
+    if old is None or new is None:
+        return False
+    ran = {j.get("name") for j in new if j.get("conclusion") == "success"}
+    return all(j.get("name") in ran for j in old if j.get("conclusion") not in PASS_CONCLUSIONS)
+
+
+def judged_runs(runs: list[dict], run: Runner) -> dict[str, dict]:
+    """要逐一判的 run（鍵＝顯示名）。每支 workflow 的每一類各取最新一筆；手動類的最新一筆是綠的，
+    但沒跑到較舊那筆的紅 job，較舊那筆照樣列入。"""
+    lanes: dict[tuple[str, str], list[dict]] = {}
+    for r in runs:
+        lanes.setdefault((base_name(r), lane(r)), []).append(r)
+    out: dict[str, dict] = {}
+    for (name, kind), rows in lanes.items():
+        rows.sort(key=_rid, reverse=True)
+        top, split = rows[0], kind == "hand" and (name, "push") in lanes
+        out[f"{name}@{top.get('event')}" if split else name] = top
+        if kind == "hand" and _passed(top):
+            for old in rows[1:]:
+                if not _passed(old) and not _covers(top, old, run):
+                    out[f"{name}@{old.get('event')}#{_rid(old)}"] = old
+    return out
+
+
+def watched(runs: list[dict], asked: Iterable[str],
+            run: Runner = default_runner) -> dict[str, dict]:
+    """要等的 run（`judged_runs`）。看板自己的（含已退役者）不算（除非點名）：它不是這次推送的
     CI，算進去會讓等待被它拖住（2026-12-25 推送後等到逾時，macOS 沒人重跑）。"""
     names = set(asked)
-    return {n: r for n, r in latest_per_workflow(runs).items()
-            if (n in names if names else n not in SELF_WORKFLOWS)}
+    return judged_runs([r for r in runs if (base_name(r) in names if names
+                                            else base_name(r) not in SELF_WORKFLOWS)], run)
 
 
 def board_reds(runs: list[dict], waited: Iterable[str]) -> str:
@@ -130,12 +189,12 @@ def board_reds(runs: list[dict], waited: Iterable[str]) -> str:
 
 
 def latest_per_workflow(runs: list[dict]) -> dict[str, dict]:
-    """同一 workflow 對同一 SHA 有多筆（重跑）時取最新一筆（databaseId 最大）。"""
+    """每支 workflow 只取 databaseId 最大的一筆。只給看板自己工作的提示用；**不得**拿來判過不過
+    （它會讓手動派的綠蓋掉推送的紅，判定走 `judged_runs`）。"""
     best: dict[str, dict] = {}
     for r in runs:
-        name = str(r.get("workflowName", "?"))
-        rid = int(r.get("databaseId") or 0)
-        if name not in best or rid > int(best[name].get("databaseId") or 0):
+        name = base_name(r)
+        if name not in best or _rid(r) > _rid(best[name]):
             best[name] = r
     return best
 
@@ -181,10 +240,19 @@ class Options:
     branch: str = "main"
 
 
-def _vanished(seen: dict[str, int], cur: dict[str, dict]) -> list[str]:
+def _newest_ids(cur: dict[str, dict]) -> dict[tuple[str, str], int]:
+    """`(workflow, 類)` → 列出的最大 run id。"""
+    out: dict[tuple[str, str], int] = {}
+    for r in cur.values():
+        key = (base_name(r), lane(r))
+        out[key] = max(out.get(key, 0), _rid(r))
+    return out
+
+
+def _vanished(seen: dict[tuple[str, str], int], cur: dict[str, dict]) -> list[str]:
     """看過、這次卻沒列出（或只剩較舊 run）的 workflow 名。"""
-    return sorted(n for n, rid in seen.items()
-                  if n not in cur or int(cur[n].get("databaseId") or 0) < rid)
+    ids = _newest_ids(cur)
+    return sorted({k[0] for k, rid in seen.items() if ids.get(k, -1) < rid})
 
 
 def _summary(cur: dict[str, dict]) -> str:
@@ -229,7 +297,7 @@ def wait(opts: Options, *, run: Runner = default_runner,
     grace = timedelta(minutes=opts.grace_min)
     failures_seen = 0
     cur: dict[str, dict] = {}
-    seen: dict[str, int] = {}  # workflow → 本次等待中列出過的 run id（最新那筆）
+    seen: dict[tuple[str, str], int] = {}  # (workflow, 類) → 本次等待中列出過的最新 run id
     ledger = capacity.RerunLedger(None if trace is capacity.trace_to_file else trace)
     sent: Counter[int] = Counter()  # run id → 本次等待中發過幾次重跑
     judged: Counter[tuple[int, int]] = Counter()  # (run, attempt) → 提早判過幾次
@@ -269,7 +337,7 @@ def wait(opts: Options, *, run: Runner = default_runner,
         elapsed = now() - start
         listed: dict[str, dict] = {}
         if runs is not None:
-            listed = watched(runs, opts.workflows)
+            listed = watched(runs, opts.workflows, run)
             if gone := _vanished(seen, listed):
                 runs, err = None, f"清單不完整，看過的 workflow 沒列出：{'、'.join(gone)}"
         if runs is None:
@@ -282,17 +350,18 @@ def wait(opts: Options, *, run: Runner = default_runner,
         else:
             failures_seen = 0
             cur = listed
-            prev, seen = seen, {n: int(r.get("databaseId") or 0) for n, r in cur.items()}
-            missing = [w for w in opts.workflows if w not in cur]
-            short = max(0, opts.expect - len(cur)) if opts.expect else 0
+            prev, seen = seen, _newest_ids(cur)
+            flows = {base_name(r) for r in cur.values()}
+            missing = [w for w in opts.workflows if w not in flows]
+            short = max(0, opts.expect - len(flows)) if opts.expect else 0
             pending = {n: r for n, r in cur.items() if r.get("status") != "completed"}
             done = len(cur) - len(pending)
             say(f"完成 {done}/{len(cur)}：{_summary(cur) or '（尚無 run）'}"
-                f"{board_reds(runs, cur)}")
+                f"{board_reds(runs, flows)}")
             incomplete = bool(missing) or short > 0 or not cur
             if incomplete and elapsed >= grace:
                 why = (f"缺少指定 workflow：{'、'.join(missing)}" if missing
-                       else f"只有 {len(cur)} 支，少於 --expect {opts.expect}" if short
+                       else f"只有 {len(flows)} 支，少於 --expect {opts.expect}" if short
                        else "查不到任何 run：可能這個提交沒有觸發 workflow、SHA 不對、或 gh 未登入")
                 return finish(EXIT_NO_RUNS, f"超過寬限 {opts.grace_min:g} 分鐘仍不齊：{why}")
             if (incomplete or pending) and elapsed < deadline:

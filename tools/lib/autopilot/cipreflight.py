@@ -173,9 +173,10 @@ def preflight_workflows(root: Path, files: list[str]) -> tuple[list[str], list[s
 
 
 def fix_plan(root: Path, must: Iterable[str],
-             pushed: Iterable[str]) -> tuple[list[str], list[str], list[str]]:
-    """修紅要跑到的 workflow：`(要等的 name:, 要另外派的檔名, 跑不到的原因)`。`must` 每項是
-    `<檔>[@dispatch]`；`pushed`＝推送就會觸發的 `name:`，已涵蓋的不重派。"""
+             pushed: Iterable[str]) -> tuple[list[str], list[tuple[str, str]], list[str]]:
+    """修紅要跑到的 workflow：`(要等的 name:, 要另外派的 (檔名, only 輸入), 跑不到的原因)`。
+    `must` 每項是 `<檔>[@dispatch[:nightly]]`；`pushed`＝推送就會觸發的 `name:`，已涵蓋的不重派。
+    `:nightly`＝紅的只有夜間工作，手動派帶 `only=nightly`（不重跑推送已經在跑的那幾個）。"""
     docs = _workflow_docs(root)
     names, send, why = [], [], []
     for item in must:
@@ -189,15 +190,16 @@ def fix_plan(root: Path, must: Iterable[str],
         if name in pushed and not mark:
             continue
         if dispatchable(doc):
-            send.append(file)
+            send.append((file, "nightly" if mark.endswith(":nightly") else ""))
         else:
             why.append(f"{file} 沒有 workflow_dispatch：預跑分支上叫不動它")
     return names, send, why
 
 
 # ---------------------------------------------------------------- 外部動作（可注入）
-def _dispatch(main: Path, file: str, branch: str) -> tuple[int, str]:
-    argv = ["gh", "workflow", "run", file, "--ref", branch]
+def _dispatch(main: Path, file: str, branch: str, only: str = "") -> tuple[int, str]:
+    argv = ["gh", "workflow", "run", file, "--ref", branch,
+            *(["-f", f"only={only}"] if only else [])]
     try:
         p = subprocess.run(argv, cwd=main, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=120, creationflags=_NOWIN, check=False)
@@ -252,7 +254,7 @@ class Backend:
     """外部動作縫；預設＝真 git／真 `tools/ci_wait.py`。測試換成假的，絕不碰真 GitHub。"""
 
     git: Callable[..., tuple[int, str]] = _git
-    dispatch: Callable[[Path, str, str], tuple[int, str]] = _dispatch
+    dispatch: Callable[..., tuple[int, str]] = _dispatch
     ci_wait: Callable[[Path, list[str], Callable[[str], object]], CiResult] = _ci_wait
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
@@ -299,11 +301,11 @@ def _settle(sha: str, names: list[str], main: Path, be: Backend,
         res = nxt
 
 
-def _send(files: list[str], branch: str, main: Path, be: Backend) -> str:
+def _send(files: list[tuple[str, str]], branch: str, main: Path, be: Backend) -> str:
     """逐支派發；回失敗原因（空＝都派出去了）。"""
-    for file in files:
+    for file, only in files:
         for left in range(DISPATCH_TRIES - 1, -1, -1):
-            rc, out = be.dispatch(main, file, branch)
+            rc, out = be.dispatch(main, file, branch, *([only] if only else []))
             if rc == 0:
                 break
             if not left:
@@ -355,7 +357,7 @@ def run(clone: Path, head: str, new_tip: str, *, main: Path, backend: Backend | 
         be.git(main, "fetch", "-q", str(clone), new_tip)  # ci_wait 在主樹解 SHA
         because = f"觸及 CI 結構面：{', '.join(hits)}" if hits else "修紅的提交要先轉綠"
         emit(f"[ci-preflight] {branch} {because}；等 {', '.join(names)}"
-             + (f"（另派 {', '.join(send)}）" if send else ""))
+             + (f"（另派 {', '.join(f for f, _only in send)}）" if send else ""))
         if why := _send(send, branch, main, be):
             state, reason, res = "error", "ci_preflight_dispatch_failed", CiResult(3)
         else:
