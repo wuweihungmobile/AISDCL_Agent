@@ -9,14 +9,17 @@ import difflib
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from lib import proc_tree
 
 from .. import interactive, leases, snapshot
 from ..driver import EnvMissing
 from ..runner import select
 from ..sandbox import REPO, claude_home
 from . import CaseContext, case, discover
-from .sessionctl_park import PY, run
+from .sessionctl_park import PY
 from .sideeffect_lib import (
     batch_ledgers,
     control_dir,
@@ -48,8 +51,17 @@ def _rows_running_sideeffect(appended: str) -> list[str]:
     return bad
 
 
-def _child(*args: str, timeout: int):
-    return run([*_RV, *args], cwd=REPO, env=plain_env(), timeout=timeout)
+def _child(*args: str, timeout: int) -> subprocess.CompletedProcess:
+    """跑一個 realverify 子指令。逾時收整棵樹：平行跑時底下還有好幾個 `run --case`，只殺外層的話它們會繼續跑、繼續入帳。"""
+    argv = [*_RV, *args]
+    with subprocess.Popen(argv, cwd=REPO, env=plain_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # noqa: S603
+                          encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc_tree.kill_tree(proc)
+            raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
 def _claude_json_keys() -> list[str]:
@@ -64,7 +76,7 @@ def _batch_leak_check(ctx: CaseContext, label: str, out: str, before_snap: dict,
     hits = [i for i in items if i["token"]]
     ctx.check(not hits, f"{label}：整體 diff 含本批字樣項應為 0：{[snapshot.fmt(i) for i in hits[:5]]}")
     ctx.check("SIDE-EFFECT LEAK" not in out, f"{label}：任何案例 detail 都不該含 SIDE-EFFECT LEAK")
-    last = [ln for ln in out.splitlines() if ln.startswith("REALVERIFY_VERDICT=")]
+    last = [ln for ln in out.splitlines() if ln.startswith(("REALVERIFY_VERDICT=", "PENDING_VERDICT="))]
     ctx.check(bool(last) and "reason=leak" not in last[-1] and "reason=orphans" not in last[-1], f"{label}：判決不得因 leak／orphans 失敗：{last[-1:]}")
     ctx.check(before_snap["claude_json"] == after["claude_json"] == _claude_json_keys(), f"{label}：~/.claude.json 鍵名集合前後應相同")
     bad = unclosed_ledgers(batch_ledgers(before_ledgers))
@@ -104,7 +116,8 @@ def rv_se03(ctx: CaseContext) -> None:
     b, a = d / "before.json", d / "after.json"
     ctx.check(_child("snapshot", "--out", str(b), timeout=300).returncode == 0, "snapshot --out(before) 失敗")
     before_snap = snapshot.load(b)
-    r = _child("run", "--all", timeout=RUN_ALL_TIMEOUT_S)
+    # 平行跑：每案各自入帳，一次就同時更新全部案例的證據（REQ-WP-126）；串著跑要六小時以上
+    r = _child("run", "--all", "--workers", "6", "--sched-slots", "3", "--quota-slots", "3", timeout=RUN_ALL_TIMEOUT_S)
     out = r.stdout + r.stderr
     ctx.check(_child("snapshot", "--out", str(a), timeout=300).returncode == 0, "snapshot --out(after) 失敗")
     ids = re.findall(r"^\[(?:PASS|FAIL|ENV )\s*\] (RV-[A-Za-z0-9\-]+)", out, flags=re.M)
@@ -115,7 +128,7 @@ def rv_se03(ctx: CaseContext) -> None:
     bad_rows = _rows_running_sideeffect(ledger1[len(ledger0):])
     ctx.check(not bad_rows, f"結果帳本批不得有 sideeffect／sideeffect_selftest 列：{bad_rows[:3]}")
     _batch_leak_check(ctx, "run --all", out, before_snap, before_ledgers)
-    ctx.evidence(f"run --all rc={r.returncode}：{len(ids)} 案；" + (re.findall(r"^REALVERIFY_VERDICT=.*$", out, flags=re.M) or ["?"])[-1][:200])
+    ctx.evidence(f"run --all rc={r.returncode}：{len(set(ids))} 案；" + (re.findall(r"^PENDING_VERDICT=.*$", out, flags=re.M) or ["?"])[-1][:200])
     if r.returncode != 0:
         ctx.notes.append("run --all 本身非 0（非 leak／orphans）：" + "；".join(ln for ln in out.splitlines() if ln.startswith(("[FAIL", "[ENV")))[:600])
 
@@ -128,8 +141,10 @@ def rv_se11(ctx: CaseContext) -> None:
     before_ledgers = ledger_names()
     before_snap = snapshot.take()
     outs, problems = [], []
-    for fam in ("sessionctl_park", "sessionctl_parkroute", "sessionctl_watch", "sessionctl_keepwarm"):
-        r = _child("run", "--family", fam, timeout=5_400)
+    fams = ("sessionctl_park", "sessionctl_parkroute", "sessionctl_watch", "sessionctl_keepwarm")
+    with ThreadPoolExecutor(len(fams)) as pool:  # 四個家族互不相干，同時跑
+        runs = list(pool.map(lambda fam: _child("run", "--family", fam, timeout=5_400), fams))
+    for fam, r in zip(fams, runs, strict=True):
         out = r.stdout + r.stderr
         outs.append(out)
         if r.returncode != 0:

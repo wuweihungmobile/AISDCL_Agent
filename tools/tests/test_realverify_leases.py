@@ -172,6 +172,19 @@ class DiscoverSweepTest(_Base):
         self.assertEqual(leases.discover_sweep(NOW), ["AutoSDD_RealVerify_stray"])
         self.assertEqual(self.existing, {"AutoSDD_RealVerify_theirs"})
 
+    def test_a_task_registered_while_we_are_listing_is_kept(self):
+        """別的行程先記帳、再登記：列得到它的那一刻帳上一定有它。先讀帳再列，剛登記的就會被當殘留撤掉。"""
+        self.alive[4242] = (True, STARTED)
+
+        def listing():
+            self.put("other", "AutoSDD_RealVerify_new", "made")
+            self.existing.add("AutoSDD_RealVerify_new")
+            return sorted(self.existing)
+
+        with mock.patch.object(sched, "list_rv", side_effect=listing):
+            self.assertEqual(leases.discover_sweep(NOW), [])
+        self.assertEqual(self.existing, {"AutoSDD_RealVerify_new"})
+
     def test_own_run_leftover_is_reported_as_leak(self):
         self.alive[4242] = (True, STARTED)
         self.put("mine", "AutoSDD_RealVerify_left", "made")

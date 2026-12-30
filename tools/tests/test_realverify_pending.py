@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from lib.realverify import pending  # noqa: E402
+from lib.realverify import cases, pending  # noqa: E402
 
 
 def fake_sleep(_seconds: float) -> None:
@@ -181,6 +182,72 @@ class PendingRunTest(unittest.TestCase):
                               sleep=fake_sleep, clock=Clock(), out=lambda *a: None)
         self.assertEqual([(r.rc, r.alone) for r in results], [(0, True)])
 
+    def test_a_solo_case_goes_alone_after_the_rest(self) -> None:
+        """為什麼這重要：它自己會再起一整批、或把整台機器吃滿；和別人同時跑，別人會被拖到逾時。
+        """
+        items = [pending.Item("big", False, False, 99.0, solo=True),
+                 *[pending.Item(f"n{i}", False, False, 10.0) for i in range(4)]]
+        harness = Harness({}, alone_rc_map={"big": 1})
+        results = pending.run(ROOT, items, pending.Limits(3, 1, 1), start=harness.start,
+                              sleep=fake_sleep, clock=Clock(), out=lambda *a: None)
+        starts = [e for e in harness.events if e[0] == "start"]
+        self.assertEqual(starts[-1], ("start", "big", True))
+        self.assertEqual([e[1] for e in starts].count("big"), 1)  # 沒過也不再跑第二次
+        self.assertEqual(harness.max_alone_total, 1)
+        self.assertEqual([(r.rc, r.alone) for r in results if r.id == "big"], [(1, False)])
+
+    def test_started_cases_are_killed_when_starting_another_one_fails(self) -> None:
+        """為什麼這重要：起到一半出錯就丟下先起的，它們會在背後繼續跑、繼續入帳。
+        """
+        items = [pending.Item(f"i{i}", False, False, 10.0) for i in range(3)]
+        harness = Harness({})
+
+        def start(item, alone):
+            if len(harness.procs) == 2:
+                raise OSError("no more processes")
+            return harness.start(item, alone)
+
+        with self.assertRaises(OSError):
+            pending.run(ROOT, items, pending.Limits(3, 1, 1), start=start,
+                        sleep=fake_sleep, clock=Clock(), out=lambda *a: None)
+        self.assertEqual([p.killed for p in harness.procs], [True, True])
+
+    def test_a_leak_in_a_child_shows_up_in_the_batch_output(self) -> None:
+        """為什麼這重要：整批判準（RV-SE03）只看得到本指令的輸出；洩漏留在子行程 log 裡等於沒查。
+        """
+        with tempfile.TemporaryDirectory(prefix="rv_pending_") as tmp:
+            log = Path(tmp) / "x.log"
+            log.write_text("[FAIL] RV-X SIDE-EFFECT LEAK\n        detail: y\n"
+                           "REALVERIFY_VERDICT=fail reason=leak n=1 fail=['RV-X']\n", encoding="utf-8")
+            child = SimpleNamespace(poll=lambda: 1, log=log, kill=lambda: None)
+            said: list[str] = []
+            results = pending.run(ROOT, [pending.Item("RV-X", False, False, 1.0)],
+                                  pending.Limits(1, 1, 1), start=lambda *a: child,
+                                  sleep=fake_sleep, clock=Clock(), out=said.append)
+        self.assertIn("[FAIL] RV-X SIDE-EFFECT LEAK", said)
+        self.assertEqual(results[0].reason, "leak")
+
+    def test_a_leak_is_not_rerun_into_a_pass(self) -> None:
+        """為什麼這重要：洩漏是東西真的留在機器上，不是被同批干擾；重跑過就當沒事，整批就是假綠。
+        兩種寫法都要認：案例層的字樣、批次層只有判決行的 `reason=leak`（案例本身還印 [PASS]）。
+        """
+        verdict = "REALVERIFY_VERDICT=fail{} n=1 fail=['RV-X']\n"
+        for first in ("[FAIL] RV-X SIDE-EFFECT LEAK\n" + verdict.format(""),
+                      "[PASS] RV-X \n" + verdict.format(" reason=leak")):
+            with self.subTest(first=first), tempfile.TemporaryDirectory(prefix="rv_pending_") as tmp:
+                logs = {False: Path(tmp) / "x.log", True: Path(tmp) / "x.alone.log"}
+                logs[False].write_text(first, encoding="utf-8")
+                logs[True].write_text("[PASS] RV-X \n", encoding="utf-8")
+
+                def start(_item, alone, logs=logs):
+                    return SimpleNamespace(poll=lambda: 0 if alone else 1, log=logs[alone],
+                                           kill=lambda: None)
+
+                got = pending.run(ROOT, [pending.Item("RV-X", False, False, 1.0)],
+                                  pending.Limits(1, 1, 1), start=start, sleep=fake_sleep,
+                                  clock=Clock(), out=lambda *a: None)
+                self.assertEqual([(r.rc, r.alone, r.reason) for r in got], [(1, False, "leak")])
+
     def test_ctrl_c_kills_running_cases(self) -> None:
         """為什麼這重要：按 Ctrl-C 時沒砍掉的子行程會變孤兒，繼續燒額度、繼續改檔。
         """
@@ -200,12 +267,13 @@ class PendingRunTest(unittest.TestCase):
 class PendingMainTest(unittest.TestCase):
     """`main`：總表與 rc 的判定。"""
 
-    def _run_main(self, items, rc_map, alone_rc_map=None, table_error=None):
+    def _run_main(self, items, rc_map, alone_rc_map=None, table_error=None, again=None):
         harness = Harness(rc_map, alone_rc_map)
         buf = io.StringIO()
         with tempfile.TemporaryDirectory(prefix="rv_pending_") as tmp:
             tmp_path = Path(tmp)
-            with (mock.patch.object(pending, "choose", return_value=items),
+            with (mock.patch.object(pending, "choose", return_value=items,
+                                    side_effect=None if again is None else [items, again]),
                   mock.patch.object(pending, "spawn",
                                     side_effect=lambda r, i, lim, d, a: harness.start(i, a)),
                   mock.patch.object(pending.coverage, "write", side_effect=table_error,
@@ -215,6 +283,7 @@ class PendingMainTest(unittest.TestCase):
                   mock.patch.object(pending, "run", run_with_fakes()),
                   contextlib.redirect_stdout(buf)):
                 rc = pending.main(ROOT)
+        self.harness = harness
         return rc, buf.getvalue()
 
     def test_both_attempts_fail_is_fail(self) -> None:
@@ -226,6 +295,50 @@ class PendingMainTest(unittest.TestCase):
         self.assertIn("PENDING_VERDICT=fail", out)
         self.assertIn("fail=1", out)
         self.assertIn("interfered=0", out)
+
+    def test_the_full_sweep_goes_first_and_the_rest_is_chosen_again(self) -> None:
+        """為什麼這重要：RV-SE03 會把全部案例跑一遍並入帳；照原清單再跑就是整批白跑兩次。
+        """
+        sweep = pending.Item(pending.FULL_SWEEP, False, False, 9.0, solo=True)
+        rc, out = self._run_main([pending.Item("a", False, False, 1.0), sweep], {},
+                                 again=[sweep, pending.Item("b", False, False, 1.0)])
+        started = [e[1] for e in self.harness.events if e[0] == "start"]
+        self.assertEqual((rc, started), (0, [pending.FULL_SWEEP, "b"]))
+        self.assertIn("PENDING_VERDICT=ok n=2 pass=2", out)
+
+    def test_not_knowing_what_is_left_after_the_sweep_is_not_ok(self) -> None:
+        """為什麼這重要：全跑一遍之後判不出還剩誰要跑，總表要照出、但不能說全過。
+        """
+        sweep = pending.Item(pending.FULL_SWEEP, False, False, 9.0, solo=True)
+        rc, out = self._run_main([sweep], {}, again=RuntimeError("時效判不出來"))
+        self.assertEqual(rc, 2)
+        self.assertIn("時效判不出來", out)
+        self.assertIn("PENDING_VERDICT=env n=1 pass=1 fail=0 env=1", out)
+
+    def test_dry_run_never_runs_anything(self) -> None:
+        """為什麼這重要：`run --all --dry-run` 以前會真的開跑（幾小時、燒額度）；不支援的選法要擋下。
+        """
+        spec = importlib.util.spec_from_file_location("rv_entry_dry", ROOT / "tools" / "realverify.py")
+        entry = importlib.util.module_from_spec(spec)  # 套件同名，入口薄殼只能按路徑載
+        spec.loader.exec_module(entry)
+        for argv, want, listed in ((["--all"], 0, True), (["--pending", "--long"], 0, True),
+                                   (["--case", "RV-A"], 3, False), (["--family", "x"], 3, False)):
+            with (self.subTest(argv=argv), mock.patch.object(entry, "find_claude"),
+                  mock.patch.object(entry.runner, "main_run", return_value=0) as ran,
+                  mock.patch.object(entry.pending, "main", return_value=0) as main,
+                  contextlib.redirect_stdout(io.StringIO())):
+                self.assertEqual(entry.main(["run", *argv, "--dry-run"]), want)
+                ran.assert_not_called()
+                self.assertEqual([c.kwargs["dry_run"] for c in main.call_args_list],
+                                 [True] if listed else [])
+
+    def test_too_many_sched_slots_is_refused_up_front(self) -> None:
+        """為什麼這重要：子行程只收 1～8；入口不擋，每個用排程的案例都會報錯，又被最後的單獨重跑
+        蓋過去，看起來像全過。
+        """
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(pending.main(ROOT, sched=pending.SLOTS_MAX + 1), 3)
+        self.assertIn("名額上限", out.getvalue())
 
     def test_a_failed_table_rebuild_still_prints_the_verdict(self) -> None:
         """為什麼這重要：重產對照表丟例外時，跑了幾小時的判決不能跟著不見；也不能說全過。
@@ -277,15 +390,9 @@ class ImportTest(unittest.TestCase):
 class ChooseTest(unittest.TestCase):
     """`choose`：挑出該跑的案例。"""
 
-    CASES = {
-        "ok": SimpleNamespace(long=False, uses_sched=False, spends_quota=False),
-        "stale": SimpleNamespace(long=False, uses_sched=True, spends_quota=False),
-        "failed": SimpleNamespace(long=False, uses_sched=False, spends_quota=True),
-        "fresh": SimpleNamespace(long=False, uses_sched=False, spends_quota=False),
-        "missing": SimpleNamespace(long=False, uses_sched=False, spends_quota=False),
-        "longcase": SimpleNamespace(long=True, uses_sched=False, spends_quota=False),
-        "otherclass": SimpleNamespace(long=False, uses_sched=False, spends_quota=False),
-    }
+    CASES = {c: cases.Case(c, "x", None, long=c == "longcase", uses_sched=c == "stale",
+                           spends_quota=c == "failed")
+             for c in ("ok", "stale", "failed", "fresh", "missing", "longcase", "otherclass")}
     ENTRIES = [
         {"entry": {"id": "E1", "class": "normal",
                    "e2e": ["ok", "stale", "failed", "fresh", "missing", "longcase"]}},
@@ -331,6 +438,28 @@ class ChooseTest(unittest.TestCase):
         by_id = {i.id: i for i in self._choose(aged)}
         self.assertEqual(by_id["stale"].secs, 30.0)
         self.assertEqual(by_id["failed"].secs, pending.DEFAULT_SECS)
+
+    def test_every_is_the_run_all_list(self) -> None:
+        """為什麼這重要：平行跑只改「怎麼跑」；名單和 `run --all` 不同，整批證據就不是同一件事。
+        """
+        reg = {c: cases.Case(c, fam, None, long=long) for c, fam, long in (
+            ("RV-A", "x", False), ("RV-L", "x", True), ("RV-SE01", "sideeffect", False))}
+        with (mock.patch.object(pending, "discover", return_value=reg),
+              mock.patch.object(pending, "load_rows", return_value=[])):
+            self.assertEqual([i.id for i in pending.choose_all(ROOT)], ["RV-A"])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(pending.main(ROOT, every=True, long=True, dry_run=True), 0)
+        self.assertIn("RV-L ", out.getvalue())  # `--all --long --workers N` 不得默默丟掉長案
+
+    def test_real_suites_and_batches_are_marked_solo(self) -> None:
+        """為什麼這重要：名單對不上登記表（改名、改家族）時，真推送案例會默默回到平行段。
+        """
+        reg = cases.discover()
+        marked = {c for c in reg if pending._item(c, reg[c], []).solo}
+        self.assertLessEqual({"RV-SE03", "RV-SE11", "RV-AP-PD01", "RV-AP-PD02", "RV-AP-PD03"}, marked)
+        for family in pending.SOLO_FAMILIES:
+            self.assertTrue([c for c in reg.values() if c.family == family], family)
+        self.assertNotIn("RV-L1", marked)
 
     def test_unknown_freshness_raises(self) -> None:
         """為什麼這重要：判不出證據時效就不能說「不用跑」，那會漏驗還不自知。
