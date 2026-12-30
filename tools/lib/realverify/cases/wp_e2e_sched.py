@@ -431,6 +431,9 @@ def _spawn_fixture(case_id: str, sync_dir: Path, tag: str, *, hold: bool, lock_t
     env = {**os.environ, "PYTHONUTF8": "1", _ENV_SYNC_DIR: str(sync_dir), _ENV_TAG: tag}
     env.pop(sched.LOCK_TIMEOUT_ENV, None)
     env.pop(_ENV_HOLD, None)
+    # 全域排程鎖落在 TEMP：兩支夾具共用同一個私有 TEMP ⇒ 彼此照樣搶同一把鎖（本案要量的就是這個），
+    # 但不與同機別的 realverify 共用（別人持鎖時夾具會等到逾時，紅的不是被測物）
+    env["TEMP"] = env["TMP"] = env["TMPDIR"] = str(sync_dir)
     if hold:
         env[_ENV_HOLD] = "1"
     if lock_timeout_s is not None:
