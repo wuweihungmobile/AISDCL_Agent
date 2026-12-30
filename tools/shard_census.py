@@ -61,9 +61,11 @@ def report_budget(directory: Path, platform: str) -> None:
     print(f"SHARD_BUDGET={'warn' if b['warn'] else 'ok'} shard={b['heaviest']} "
           f"minutes={b['minutes']} limit={b['limit']} pct={b['pct']}")
     if b["warn"]:
+        # macOS 不能靠加片：GitHub 同時只給約 5 台，再多一片就排不到機器
+        todo = ("先看這次是不是重跑而改用較慢的 Intel；不是的話要減慢的測試，不要加片"
+                if platform == "darwin" else "請把該 workflow 的 matrix.shard 加一片")
         print(f"::warning title=分片接近時間上限::最重的第 {b['heaviest']} 片實測 "
-              f"{b['minutes']} 分，占上限 {b['limit']} 分的 {b['pct']}%；"
-              "請把該 workflow 的 matrix.shard 加一片")
+              f"{b['minutes']} 分，占上限 {b['limit']} 分的 {b['pct']}%；{todo}")
 
 
 def main(argv: list[str]) -> int:

@@ -1043,10 +1043,10 @@ class ShardBudgetTest(unittest.TestCase):
                 (d / f"shard-{rec['shard'][0]}-of-{len(records)}.json").write_text(
                     json.dumps(rec), encoding="utf-8")
 
-        def run() -> str:
+        def run(platform: str = "linux") -> str:
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                shard_census.report_budget(d, "linux")
+                shard_census.report_budget(d, platform)
             return buf.getvalue()
 
         write([{"shard": [1, 2], "seconds": limit * 60 * 0.7},
@@ -1060,6 +1060,10 @@ class ShardBudgetTest(unittest.TestCase):
         loud = run()
         self.assertIn("SHARD_BUDGET=warn", loud)
         self.assertIn("::warning title=分片接近時間上限::", loud)
+        self.assertIn("加一片", loud)
+        # macOS 照做「加一片」只會排不到機器，建議必須不同
+        write([{"shard": [1, 2], "seconds": 60 * 60.0}, {"shard": [2, 2], "seconds": 1.0}])
+        self.assertIn("不要加片", run("darwin"))
 
         # 缺 seconds：量不到 ⇒ unknown，而且**不丟例外**（rc 不受影響）。
         write([{"shard": [1, 2]}, {"shard": [2, 2]}])
