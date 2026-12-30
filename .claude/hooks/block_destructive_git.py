@@ -1474,7 +1474,7 @@ _GOV_EXACT = frozenset({
     "tools/lib/platform_utils.py", "tools/session_resume_planner.py",
     # R115／PRD_Amendment_R113_WakeChain_LastMile.md §3(a) L3：無頭窗口權限姿態  round-label-ok
     # 三層白名單的 L3（永遠禁止）新增二檔——前者是無人值守 settings 的載入面本身，
-    # 後者是護欄層淨額棘輪判準本身，改任一個都能直接改變「無人值守下的權限姿態」或
+    # 後者是護欄層自身的鎖檔，改任一個都能直接改變「無人值守下的權限姿態」或
     # 「守衛自身行為」，符合本清單既有收錄判準（見上方 R95 修復包 m4 論證）。動 hook
     # 檔＝治理面，故本次納管由收尾單人窗口執行（PRD 原文明列此二檔須同批入 `_GOV_EXACT`）。
     ".claude/settings.unattended.json",

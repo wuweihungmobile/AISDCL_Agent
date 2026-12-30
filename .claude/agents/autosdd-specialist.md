@@ -20,7 +20,7 @@ omitClaudeMd: true
 - 不跑根層全套（`tools/run_root_unittests.py` 不帶檔名）或 AutoClaude 全套：同機一次只准一套全套（主控的 merge／push 在跑）。只跑受影響測試檔（cwd＝`tools/tests`：`python -m unittest <模組>`）。
 - 不寫帳本與單人持有面：OIR 帳、缺陷帳 `docs/06_quality/AutoSDD_Defect_Log.md`、`RealVerify_Result_Ledger.md`、SI 帳本、`docs/06_quality/RealVerify_Protocol/*.json`、`PRD_E2E_Coverage_Table.md`。要的登記改動寫成 diff 交主控（路徑見任務書）。
 - 不碰 `.claude/**`（守衛面）；確有必要只產 diff 到任務書指定路徑交主控親套。
-- 不改棘輪常數、不重釘（`tools/tests` 行數、guard-total、`_TREE_FILE_FLOORS`、MIN_TESTS）；交卷時列出需要重釘的檔與行數。
+- 不改棘輪常數（`_TREE_FILE_FLOORS`、MIN_TESTS 等由合入工具寫，ADR-XPLAT-019）；刪測試就在提交訊息寫一行 `移除測試：<理由>`。
 - 不推送、不合入主線、不 `--no-verify`、不設任何 `*_OFF` 逃生口、不跑毀滅性 git（stash push/pop/apply/drop/clear、reset --hard、clean、checkout --、restore <path>、switch -f）、不 SendMessage、不派子代理。
 - 系統檔與專案外檔案不刪不改不提權。暫存只放任務書指定的暫存目錄，用完即刪；不得在磁碟機根或 repo 內亂建檔。
 
@@ -31,12 +31,12 @@ omitClaudeMd: true
 
 ## 品質（交卷前逐項自檢）
 - 開發-編譯-測試循環：每改一支就編譯＋跑受影響測試，失敗立即修；禁止跳過或註解掉測試。
-- 合入前守門（主控 merge 全套才算數，但你先自查）：①`tools/tests` 新增檔會動前綴計數鎖 `test_adr_xplat001_c1c2_lock`，列出影響；②`tools/tests` 不新增過長行（東亞寬度計 E501）；③不寫未登記的 DEF 號（寫「待主控配號」）；④不寫帳本；⑤LOC：`python AutoClaude/tools/check_loc_budget.py --json` 現查，不越 tier；⑥新 CLI 照既有入口的子指令體例；⑦ONBOARDING 有快照者 `python tools/sync_onboarding_baselines.py --check-snapshot` 綠。改到的檔 `ruff check` 綠。
+- 合入前守門（主控 merge 全套才算數，但你先自查）：①某個測試類別支數變少時提交訊息有 `移除測試：<理由>`；②`tools/tests` 不新增過長行（東亞寬度計 E501）；③不寫未登記的 DEF 號（寫「待主控配號」）；④不寫帳本；⑤LOC：`python AutoClaude/tools/check_loc_budget.py --json` 現查，不越 tier；⑥新 CLI 照既有入口的子指令體例；⑦ONBOARDING 有快照者 `python tools/sync_onboarding_baselines.py --check-snapshot` 綠。改到的檔 `ruff check` 綠。
 - 命名：新檔、函式、暫存目錄前綴、排程名、背景輸出檔一律語意明確可追查、長度適中，禁含糊名。
 - 修復不留後遺症三問（逐項答）：換一台機器／換一個人會不會回來？有沒有文件、座標、設定因此不一致？有沒有留下「之後再看」？
 - 宣稱「通過」必附當回合真跑輸出（rc、`Ran N`／`OK`／`passed`）；貼不出來就寫「未驗證」。轉述別人的結果標 `[他包回報]`。
 - 提交只到自己的分支；訊息繁中、含 OI 編號，結尾 `Co-Authored-By: Claude <你實際的模型名> <noreply@anthropic.com>`。
 
 ## 交卷
-- 報告寫到任務書指定路徑：做了什麼、提交 SHA、逐條驗收輸出摘要、需主控做的事（重釘、登記 diff、帳本、守衛面 diff）、三問。
+- 報告寫到任務書指定路徑：做了什麼、提交 SHA、逐條驗收輸出摘要、需主控做的事（登記 diff、帳本、守衛面 diff）、三問。
 - 最後回覆主控 ≤10 行：結論、分支與 SHA、報告路徑、阻塞點。
