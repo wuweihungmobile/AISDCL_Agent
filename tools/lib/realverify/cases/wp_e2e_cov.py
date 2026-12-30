@@ -10,12 +10,17 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import time
 import uuid
+
+from lib.proc_tree import popen_into
 
 from ..driver import EnvMissing
 from ..sandbox import REPO
 from . import CaseContext, case
 from .prd_px_lib import ev
+from .quotawall_park_window import MainWindows
 from .sessionctl_park import PY, run
 from .wp_oir import LEDGER_REL, seed_docs
 
@@ -39,11 +44,13 @@ t_a.ASSERTS, t_a.CARRIER = ("k",), "R"
 
 @case("RV-T-b", "rvt", long=True)
 def t_b(ctx):
-    time.sleep(5)
-    ev(ctx, "waits_seconds", "5")
+    (REPO / "traces").mkdir(exist_ok=True)
+    (REPO / "traces" / "tb.started").write_text("1", encoding="utf-8")
+    time.sleep(60)
+    ev(ctx, "waits_seconds", "60")
 
 
-t_b.KIND, t_b.MIN_WALL_SECONDS, t_b.DESIGNED_WAIT_SECONDS = "long", 4, 5
+t_b.KIND, t_b.MIN_WALL_SECONDS, t_b.DESIGNED_WAIT_SECONDS = "long", 54, 60
 t_b.ASSERTS, t_b.CARRIER = ("waits_seconds",), "R"
 
 
@@ -63,8 +70,34 @@ def _tail(p) -> str:
     return out[-1][:240] if out else ""
 
 
-def _rv(sb, *args: str, timeout: int = 280):
-    return run([PY, str(sb.root / "tools" / "realverify.py"), *args], cwd=sb.root, env={**os.environ, "PYTHONUTF8": "1"}, timeout=timeout)
+def _env(sid: str | None = None) -> dict:
+    """沙盒 `realverify` 的環境：外層的 session 身分一律拿掉（否則沙盒跑法會沾到真主控、被算成代跑）；給 `sid` 才是「這個互動視窗在跑」。"""
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "AUTOSDD_UNATTENDED")}
+    env["PYTHONUTF8"] = "1"
+    if sid:
+        env["CLAUDE_CODE_SESSION_ID"] = sid
+    return env
+
+
+def _rv(sb, *args: str, timeout: int = 280, sid: str | None = None):
+    return run([PY, str(sb.root / "tools" / "realverify.py"), *args], cwd=sb.root, env=_env(sid), timeout=timeout)
+
+
+def _run_tb_window_closed_midway(ctx: CaseContext, sb) -> int:
+    """替身主視窗在起跑時活著、RV-T-b 跑到一半關掉；回 `realverify run` 的 rc。"""
+    started = sb.root / "traces" / "tb.started"
+    started.unlink(missing_ok=True)
+    log = sb.root / "traces" / "tb_midway.log"
+    with log.open("wb") as out:
+        with MainWindows() as wins:
+            wins.open(sb)
+            proc = popen_into(sb.procs, [PY, str(sb.root / "tools" / "realverify.py"), "run", "--case", "RV-T-b", "--long"], cwd=str(sb.root),
+                              env=_env(sb.sid), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            deadline = time.monotonic() + 180
+            while not started.is_file() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.5)
+            ctx.check(started.is_file() and proc.poll() is None, "中途關視窗：RV-T-b 應已起跑且尚未結束")
+        return proc.wait(timeout=280)
 
 
 def _clone(sb, *, population: list[dict] | None = None) -> None:
@@ -82,7 +115,7 @@ def _clone(sb, *, population: list[dict] | None = None) -> None:
     ids = ["RV-T-a", "RV-T-b", "RV-T-shell"]
     sb.write_file(f"{prot}/prd_population.json", json.dumps({"entries": population or [{"id": "X1", "prd": "§X1", "class": "normal", "e2e": ids[:2], "why": "w"}]}))
     sb.write_file(f"{prot}/cases.json", json.dumps({"cases": {i: {"family": "rvt", "refs": []} for i in ids}}))
-    sb.write_file(f"{prot}/coverage_params.json", json.dumps({"whitelist": {}, "pass_debt": ["X1"], "min_wall_seconds": {"RV-T-b": 4}}))
+    sb.write_file(f"{prot}/coverage_params.json", json.dumps({"whitelist": {}, "pass_debt": ["X1"], "min_wall_seconds": {"RV-T-b": 54}}))
     sb.write_file(f"docs/03_testing/contracts/{_TCS}", "# stub\n")
 
 
@@ -187,7 +220,9 @@ rv_wp69.CARRIER, rv_wp69.ASSERTS = "R", ("shell_case_blocked_then_passes",)
 def rv_wp68(ctx: CaseContext) -> None:
     """沙盒副本（真 `tools/`＋替身家族 rvt：一般案例 RV-T-a、long 案例 RV-T-b〔MIN_WALL 4 秒、DESIGNED 5 秒〕）：
     ①真跑 `run --family rvt`（不帶 --long）⇒ 第 8 欄＝`RV-T-a；略過：RV-T-b(long)`、對照表 RV-T-b 無有效帳列；
-    ②互動行程直接 `run --case RV-T-b --long`（無 OIR）⇒ 秒數 ≥4 但對照表仍非 PASS（OIR 無對應 attempt）；
+    ②沒有活著的主視窗時直接 `run --case RV-T-b --long`（無 OIR）⇒ 秒數 ≥54 但對照表仍非 PASS（OIR 無對應 attempt、無 main_sid）；
+    ②b 放活著的替身主視窗、sid 指到它再跑 ⇒ 帳列帶 `main_sid:RV-T-b=<sid>`、對照表 pass（R-4.5.17-7 在線主控代跑）；
+    ②c 跑到一半關掉替身 ⇒ 帳列沒有 main_sid、對照表回到非 PASS；
     ③沙盒 OIR 立一列 auto 指向 RV-T-b、真 `drive`（沙盒前綴真排程）後真 `run-driver` 跑完 ⇒ 對照表 X1＝PASS；①② 表是快速版 ⇒ `coverage --check` 只報「未套用」一項，③ 驅動器完整重產後 rc 0。
     劃界：③ 用手動呼叫 `run-driver`（與 RV-WP24 等同法），排程自行觸發由 RV-WP02 覆蓋；時間縮短是替身案例的固定參數。"""
     if os.name != "nt":
@@ -217,9 +252,20 @@ def rv_wp68(ctx: CaseContext) -> None:
         check_ok("①")
         r2 = _rv(sb, "run", "--case", "RV-T-b", "--long")
         row = _last_row(sb)
-        ctx.check(r2.returncode == 0 and float(row[6]) >= 4, f"②帳列秒數應 ≥4：rc={r2.returncode} {row[6]} {_tail(r2)}")
+        ctx.check(r2.returncode == 0 and float(row[6]) >= 54, f"②帳列秒數應 ≥54：rc={r2.returncode} {row[6]} {_tail(r2)}")
         ctx.check("OIR 無對應" in next(ln for ln in _table(sb).splitlines() if "RV-T-b" in ln), "②對照表 RV-T-b 應因無 OIR 對帳而非 PASS")
         check_ok("②")
+        with MainWindows() as wins:
+            wins.open(sb)
+            rm = _rv(sb, "run", "--case", "RV-T-b", "--long", sid=sb.sid)
+        row, line = _last_row(sb), next(ln for ln in _table(sb).splitlines() if "RV-T-b" in ln)
+        counted = f"main_sid:RV-T-b={sb.sid}"
+        ctx.check(rm.returncode == 0 and counted in row[5] and "| pass |" in line, f"②b 在線主控代跑應算 pass：rc={rm.returncode} {row[5]!r} {line} {_tail(rm)}")
+        check_ok("②b")
+        rc_mid = _run_tb_window_closed_midway(ctx, sb)
+        row, line = _last_row(sb), next(ln for ln in _table(sb).splitlines() if "RV-T-b" in ln)
+        ctx.check(rc_mid == 0 and "main_sid:" not in row[5] and "| pass |" not in line and "main_sid:RV-T-b" in line, f"②c 中途關掉主視窗應不算：rc={rc_mid} {row[5]!r} {line}")
+        check_ok("②c")
         ctx.grant_side_effects(sb, window=False)  # drive 註冊沙盒前綴排程需要租約（預設拒絕，案例明示授與）
         cli = [PY, str(sb.root / "tools" / "openitems.py"), "--root", str(sb.root), "--trace-dir", str(sb.root / "traces")]
         env = sb.env()
@@ -238,7 +284,7 @@ def rv_wp68(ctx: CaseContext) -> None:
         check_ok("③", quick=False)
         line = next(ln for ln in _table(sb).splitlines() if "RV-T-b" in ln)
         ctx.check("| PASS |" in _table(sb) and "pass" in line, f"③對照表應 PASS：{line}")
-        ev(ctx, "executed_column_and_oir_reconcile", f"①第 8 欄 RV-T-a；略過：RV-T-b(long)；②無 OIR 非 PASS；③{last}、對照表 RV-T-b＝pass")
+        ev(ctx, "executed_column_and_oir_reconcile", f"①第 8 欄 RV-T-a；略過：RV-T-b(long)；②無主視窗且無 OIR 非 PASS；②b 替身主視窗代跑 pass；②c 中途關掉非 PASS；③{last}、對照表 RV-T-b＝pass")
     finally:
         left = _disarm_prefix(prefix)
         ctx.check(not left, f"沙盒前綴排程殘留：{left}")

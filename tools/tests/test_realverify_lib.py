@@ -7,6 +7,7 @@ runner rc 對映都要有可失敗的測試。
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -1293,6 +1294,89 @@ class QuotawallGroupMismatchTest(unittest.TestCase):
         self.assertEqual(quotawall_plan.group_mismatches(8, grp, _qw_proc(err=warn), 0, plan), [])
         self.assertEqual(len(quotawall_plan.group_mismatches(8, grp, _qw_proc(err=warn * 2), 0,
             plan)), 1)
+
+
+class OnlineMainIdentityTest(unittest.TestCase):
+    """R-4.5.17-7：long 案例起跑與結束兩次都量到同一個活著的互動主視窗，才寫 `main_sid:<id>`。"""
+
+    CID = "RV-T-main"
+
+    def run_one(self, probe, *, kind="long", env=None, body=None):
+        def ok(ctx):
+            ctx.evidence("k=v")
+
+        case = rv_cases.Case(self.CID, "fake", body or ok, (), kind == "long", False)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "sid-1", **(env or {})}), \
+                mock.patch.object(runner.coverage_sources, "case_meta",
+                                  return_value={"kind": kind}), \
+                mock.patch.object(runner, "_take", return_value=None):
+            if not env or "AUTOSDD_UNATTENDED" not in env:
+                os.environ.pop("AUTOSDD_UNATTENDED", None)
+            out = runner.run_case(case, probe)
+        return out, [e for e in out.evidence if e.startswith("main_sid:")]
+
+    def test_alive_at_both_ends_is_stamped(self):
+        probe = mock.Mock(return_value=True)
+        _, got = self.run_one(probe)
+        self.assertEqual(got, [f"main_sid:{self.CID}=sid-1"])
+        self.assertEqual(probe.call_args_list, [mock.call("sid-1")] * 2)
+
+    def test_gone_at_either_end_or_unmeasurable_is_not_stamped(self):
+        for name, seen in (("起跑時不在", [False, True]), ("結束時不在", [True, False]),
+                           ("量不到", OSError("x"))):
+            with self.subTest(name):
+                out, got = self.run_one(mock.Mock(side_effect=seen))
+                self.assertEqual((out.status, got), ("pass", []))
+                self.assertIn("MAIN-SID-ABSENT", " ".join(out.notes))
+
+    def test_unattended_or_no_probe_or_no_sid_is_not_stamped(self):
+        alive = mock.Mock(return_value=True)
+        for name, probe, env in (("無人視窗", alive, {"AUTOSDD_UNATTENDED": "1"}),
+                                 ("旗標空字串也算有設", alive, {"AUTOSDD_UNATTENDED": ""}),
+                                 ("沒有注入判準", None, None),
+                                 ("沒有 sid", alive, {"CLAUDE_CODE_SESSION_ID": ""})):
+            with self.subTest(name):
+                self.assertEqual(self.run_one(probe, env=env)[1], [])
+
+    def test_identity_changed_during_the_run_is_not_stamped(self):
+        def switch(ctx):
+            os.environ["CLAUDE_CODE_SESSION_ID"] = "sid-2"
+
+        self.assertEqual(self.run_one(mock.Mock(return_value=True), body=switch)[1], [])
+
+    def test_only_passing_long_cases_are_stamped(self):
+        alive = mock.Mock(return_value=True)
+        for kind in ("normal", "soak", "observe"):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.run_one(alive, kind=kind)[1], [])
+
+        def boom(ctx):
+            raise AssertionError("boom")
+
+        self.assertEqual(self.run_one(alive, body=boom)[1], [])
+
+    def test_a_case_cannot_forge_the_identity_key(self):
+        def forge(ctx):
+            ctx.evidence(f"note=x; main_sid:{self.CID}=fake")
+
+        out, _ = self.run_one(None, body=forge)
+        have = runner.rv_coverage_ledger.evidence_map("; ".join(out.evidence).split("; "))
+        self.assertNotIn(f"main_sid:{self.CID}", have)
+
+    def test_entry_injects_the_one_liveness_verdict(self):
+        spec = importlib.util.spec_from_file_location("rv_entry", _TOOLS / "realverify.py")
+        entry = importlib.util.module_from_spec(spec)  # 套件同名，入口薄殼只能按路徑載
+        spec.loader.exec_module(entry)
+
+        state = entry.no_main_window
+        for seen, want in ((state.ALIVE, True), (state.GONE, False), (state.UNKNOWN, False)):
+            with self.subTest(seen=seen), mock.patch.object(state, "window_state",
+                                                            return_value=seen):
+                self.assertIs(entry._main_window_alive("s"), want)
+        with mock.patch.object(entry.runner, "main_run", return_value=0) as ran, \
+                mock.patch.object(entry, "find_claude"):
+            entry.main(["run", "--case", self.CID])
+        self.assertIs(ran.call_args.kwargs["main_alive"], entry._main_window_alive)
 
 
 if __name__ == "__main__":

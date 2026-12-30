@@ -631,6 +631,8 @@ TCS 的每個 E2E-WP-xx 都是一個 RealVerify 案例：已點名案例者沿�
 | PASS 債棘輪 | `coverage_params.json` 的 `pass_debt`＝目前沒有 PASS（或最近一次結果不是 pass）的 `normal` 條目集合。測試要求實測集合 ⊆ `pass_debt`，所以只能縮小、不能新增。重釘只准收尾單人窗口做 |
 | R217 結案 | `realverify coverage --require-pass` rc 0：全部 `normal` 條目的每個 E2E，在結果帳裡最近一次結果都是 PASS，且符合 long／soak／observe 的條件；`pass_debt` 為空。escalated 的 OIR 列代表 R217 未結，不是例外。例外只有白名單 4 條 |
 
+【2026-12-30 修訂】上表「帳列判讀」列的條件②（與 OIR 對帳；「互動 session 手跑的 long 列結構上不算」）對 `long` 案例多一條等價路：帳列證據欄有 `main_sid:<案例 id>=<sid>`（在線互動主控代跑，`runner.py` 起跑前與結束時都以 `no_main_window.window_state` 量到活著、且非無人視窗）即免 OIR 對帳。原因：依 PRD R-4.5.17-7，沒有主 Agent 在不准任何東西自己起 claude，花額度的案例由驅動器交回在線主控；沿用原條件會讓這些案例永遠不可能算通過。其他條件不變，`soak`／`observe` 不適用。
+
 ### 15.5 空殼案例的防線（r4，D-15）
 - 宣告：RV-PX01～49、RV-WPxx 與 §8-2 列出的每個 R217 新案例，模組都要宣告 `CARRIER`（載具代號字串，取值見 TCS §10.3 代號表）與 `ASSERTS`（斷言鍵的 tuple，≥1 個）；被母體改指的既有案例（例：RV-A1 承接 A47／A48）同樣要補宣告，補之前 E1 鎖判它為空殼。
 - 執行期（`runner.py`）：案例以 `ctx.evidence(key, value)` 寫證據；案例回 pass 時，若 `ASSERTS` 中有任何鍵沒有寫出非空值 ⇒ 執行器把結果改判 fail，失敗原因 `assert_missing:<鍵>`。證據以 `鍵=值` 寫入帳列證據欄。所以只有 id、沒有斷言的案例拿不到 PASS。
@@ -643,6 +645,7 @@ TCS 的每個 E2E-WP-xx 都是一個 RealVerify 案例：已點名案例者沿�
 ### 15.6 夾具角色、外層案例與結案同源（r5；REQ-WP-103～107、111；Architect Q1、Q2、Q4）
 - **夾具角色（Q1）**：RV-OI1 結構上刻意必敗（驅動器面對必敗項目的行為才是被測物），不是任何 E2E 的載具。`cases.json` 案例物件新增可選欄 `"role":"fixture"`（缺省＝一般案例）。夾具 `refs` 必為空；夾具 id 不得出現在母體任何條目的 `e2e` 欄（`coverage.py::check_problems` 兩條鎖，AT-WP-96）。外層正面案例 RV-WP04／RV-WP46（期 A）與 RV-WP33（期 B）在沙盒 OIR 驅動 RV-OI1，並斷言 TCS §4 對 E2E-WP-04／46／33 寫定的行為，成立即 PASS；母體五條（REQ-WP-03／05／08／15／64）改指外層案例。WHY：舊登記把外層 E2E 接到內層夾具，結構上永遠拿不到 PASS；只移除而不加角色鎖，下一個夾具仍會被誤掛（會回來的修法）。`pass_debt` 不增不減。
 - **手跑不計入、結案同源（Q2）**：覆蓋判準（本節 §15.4）與 OI 結案原本是兩套實作（`rv_coverage_ledger` 對帳 OIR；`openitems/evidence.py::realverify_pass` 只看可信 pass 列、不看 ASSERTS／MIN_WALL／waits／OIR），而 `rv_coverage_ledger.py` 檔頭宣稱同源——不實。改為單一判讀入口 `rv_coverage_ledger.judge`，`realverify_pass` 委派之；驅動器判定自己這次執行時以 `attest=(start 事件)` 傳入，作為待寫 `attempt` 參與對帳。不帶 attest 的人工 `close` 遇 long／soak／observe 一律拒絕（訊息「此案例只能由驅動器結案」），normal 案例仍須 `judge` 通過。WHY：OIR 對帳證明的不只是牆鐘，還證明「無人驅動路徑真的跑通」（排程器觸發、讓路、額度閘、`AUTOSDD_UNATTENDED` 環境）；手跑只證明案例邏輯對。違背「AutoClaude 跑不完算 BUG」的做法（讓人工補位）否決。
+  【2026-12-30 修訂】上列「手跑不計入、結案同源」的結論依 PRD R-4.5.17-7 調整：要證明的路由「無人驅動路徑」換成「在線主控代跑」（無人驅動起 claude 這條路本來就不該存在）。`long` 案例在帳列帶 `main_sid:<案例 id>` 時計入覆蓋、人工 `close` 經 `judge` 放行；不帶者仍不算。`soak`／`observe` 照舊只認驅動器（它們零額度，仍由驅動器跑）。
 - **對帳驅動器身分（Q2）**：`oir_reconciles` 另要求 `attempt.by` 與 `start.by` 皆以 `driver:` 開頭、`start` 帶非空 `pid`／`proc_start`、同 `drive_seq` 的 `drive` 帶非空 `credential`。OIR jsonl 無封印——依〈守衛面准入〉「量、不挖」只登記理論洞（無偽造暴露證據），第 4 項只是低成本形態判準、不是防偽。
 - **OI-20261120-002（Q2）**：保留原 close（史料如實）；追加新 auto 項 `check={"realverify":"RV-W6"}` 交驅動器（PZ 寫入）。**前置驗證已查**：`verbs._do_open`／`ledger` 驗證層沒有「同案例已有 closed 項」的拒絕。
 - **long 宣告（Q4）**：標 long 必須有設計等待（`DESIGNED_WAIT_SECONDS ≥ 60`，CI 鎖 (i)）。RV-PX49（實測 35 秒、無 sleep）改 normal；RV-PX26／27（reset＋125 秒的真等待，實測 346／488 秒）維持 long，宣告 300／270。不得為繞過 OIR 而降級。

@@ -16,8 +16,9 @@ from datetime import datetime, timedelta
 from ..driver import EnvMissing
 from . import CaseContext, case
 from .prd_px_lib import ev
+from .quotawall_park_window import MainWindows
 from .sessionctl_park import PY, run
-from .wp_e2e_cov import _clone, _last_row, _rv, _table, _tail
+from .wp_e2e_cov import _clone, _last_row, _run_tb_window_closed_midway, _rv, _table, _tail
 from .wp_e2e_drive import _disarm_prefix, _events_of, _prefix_tasks, _wait_events
 from .wp_oir import LEDGER_REL, seed_docs
 
@@ -29,7 +30,7 @@ def _rescale(sb) -> None:
     """RV-WP68 的替身 long 案例是 5 秒版；本案例依 E2E-WP-70 用 MIN_WALL 120／DESIGNED 130。"""
     stub = sb.root / "tools" / "lib" / "realverify" / "cases" / "rvt_cov.py"
     text = stub.read_text(encoding="utf-8")
-    for old, new in (("time.sleep(5)", "time.sleep(130)"), ('"waits_seconds", "5"', '"waits_seconds", "130"'), ('"long", 4, 5', '"long", 120, 130')):
+    for old, new in (("time.sleep(60)", "time.sleep(130)"), ('"waits_seconds", "60"', '"waits_seconds", "130"'), ('"long", 54, 60', '"long", 120, 130')):
         assert old in text, f"rvt 替身漂移：{old}"
         text = text.replace(old, new)
     stub.write_text(text, encoding="utf-8", newline="\n")
@@ -80,8 +81,8 @@ def _rows(sb) -> list[dict]:
 
 @case("RV-WP70", "workprogress", refs=("E2E-WP-70", "REQ-WP-105", "REQ-WP-106", "REQ-WP-107"), sched=True, lease_minutes=60)
 def rv_wp70(ctx: CaseContext) -> None:
-    """① 互動手跑 RV-T-b ＋ 手寫完整 drive（真 `drive` 產生）／start／attempt 鏈、只讓 attempt.by=human ⇒ 對照表仍非 PASS（在沙盒副本拿掉 `by` 判準即轉 PASS＝證偽 MU-WP-38）；
-    ② 人工 `close` long 案例 rc≠0、訊息含「此案例只能由驅動器結案」、帳本無新 close；③ 舊 closed 項＋真 `open` 新 auto 列＋真排程 `run-driver` ⇒ PASS、start 帶 pid／proc_start、drive 帶 credential；
+    """① 沒有活著的主視窗時手跑 RV-T-b ＋ 手寫完整 drive（真 `drive` 產生）／start／attempt 鏈、只讓 attempt.by=human ⇒ 對照表仍非 PASS（在沙盒副本拿掉 `by` 判準即轉 PASS＝證偽 MU-WP-38）；
+    ② 那一列人工 `close` long 案例 rc≠0、訊息含「沒有晚於 open 的」、帳本無新 close；②b 活著的替身主視窗代跑 ⇒ `close` rc 0、對照表 pass（R6）；②c 中途關掉替身 ⇒ `close` 仍拒、對照表非 PASS；③ 舊 closed 項＋真 `open` 新 auto 列＋真排程 `run-driver` ⇒ PASS、start 帶 pid／proc_start、drive 帶 credential；
     另 normal 案例人工 `close` 成功；`git status` 只見三個驅動器自有路徑。"""
     if os.name != "nt":
         raise EnvMissing("真 schtasks 載具只在 Windows")
@@ -130,9 +131,25 @@ def rv_wp70(ctx: CaseContext) -> None:
         # ② 人工 close long 案例被拒
         closes = sum(1 for e in _rows(sb) if e["ev"] == "close")
         c = run([*cli, "close", item, "--by", "human"], cwd=sb.root, env=env, timeout=120)
-        ctx.check(c.returncode != 0 and "此案例只能由驅動器結案" in c.stdout + c.stderr, f"②人工 close 應被拒：rc={c.returncode} {_tail(c)}")
+        ctx.check(c.returncode != 0 and "沒有晚於 open 的" in c.stdout + c.stderr, f"②沒有主視窗代跑的列人工 close 應被拒：rc={c.returncode} {_tail(c)}")
         ctx.check(sum(1 for e in _rows(sb) if e["ev"] == "close") == closes, "②被拒的 close 不得寫帳本")
-        ev(ctx, "manual_close_rejected", f"rc={c.returncode} {_tail(c)[:120]}")
+        # ②b 在線主控代跑通過 ⇒ 人工結案成立
+        online = _open(ctx, sb, cli, env, "RV-T-b")
+        with MainWindows() as wins:
+            wins.open(sb)
+            rm = _rv(sb, "run", "--case", "RV-T-b", "--long", sid=sb.sid)
+        cm = run([*cli, "close", online, "--by", "human"], cwd=sb.root, env=env, timeout=120)
+        ctx.check(rm.returncode == 0 and cm.returncode == 0 and [e for e in _events_of(sb, online) if e["ev"] == "close"], f"②b 代跑通過應可結案：run={rm.returncode} close={cm.returncode} {_tail(cm)}")
+        line = _coverage(ctx, sb, "②b")
+        ctx.check(_passed(line), f"②b 對照表 RV-T-b 應 pass：{line}")
+        # ②c 中途關掉主視窗 ⇒ 不算、不得結案
+        cut = _open(ctx, sb, cli, env, "RV-T-b")
+        rc_mid = _run_tb_window_closed_midway(ctx, sb)
+        cc = run([*cli, "close", cut, "--by", "human"], cwd=sb.root, env=env, timeout=120)
+        ctx.check(rc_mid == 0 and cc.returncode != 0 and not [e for e in _events_of(sb, cut) if e["ev"] == "close"], f"②c 中途關掉應不得結案：run={rc_mid} close={cc.returncode} {_tail(cc)}")
+        line = _coverage(ctx, sb, "②c")
+        ctx.check(not _passed(line), f"②c 對照表 RV-T-b 應非 PASS：{line}")
+        ev(ctx, "manual_close_rejected", f"rc={c.returncode} {_tail(c)[:120]}；②b 代跑結案 rc={cm.returncode}；②c 中途關窗結案 rc={cc.returncode}")
         # ③ 舊 closed 項＋新列＋真排程
         old = _open(ctx, sb, cli, env, "RV-T-b")
         _append(sb, {"ev": "close", "id": old, "by": "human", "ts": _now(), "evidence": "rv 預置舊手跑結案"})

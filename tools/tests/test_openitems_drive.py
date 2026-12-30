@@ -902,6 +902,49 @@ class AttestJudgeTest(unittest.TestCase):
         self.assertEqual(got["result"], "fail")
 
 
+class OnlineMainRunJudgeTest(unittest.TestCase):
+    """R-4.5.17-7：long 由在線主控代跑（帳列帶 `main_sid:<id>`）免 OIR；其他條件不放寬。"""
+
+    KEY = f"{cl.main_sid_key('RV-X')}=sid-1"
+
+    def verdict(self, meta=LONG, **kw):
+        return cl.judge("RV-X", [_row(**{"evid": self.KEY, **kw})], meta, [])
+
+    def test_long_with_main_sid_passes_without_oir(self):
+        self.assertEqual(self.verdict()["result"], "pass")
+
+    def test_long_without_it_fails_and_says_why(self):
+        got = self.verdict(evid="-")
+        self.assertEqual(got["result"], "fail")
+        self.assertIn(cl.main_sid_key("RV-X"), got["reason"])
+
+    def test_another_cases_identity_does_not_count(self):
+        for evid in (f"{cl.main_sid_key('RV-Y')}=sid-1", "main_sid=sid-1",
+                     f"{cl.main_sid_key('RV-X')}= "):
+            with self.subTest(evid=evid):
+                self.assertEqual(self.verdict(evid=evid)["result"], "fail")
+
+    def test_soak_and_observe_still_need_the_driver(self):
+        for meta in ({**LONG, "kind": "soak"}, {**LONG, "kind": "observe"}):
+            with self.subTest(kind=meta["kind"]):
+                self.assertEqual(self.verdict(meta)["result"], "fail")
+
+    def test_other_conditions_are_unchanged(self):
+        self.assertIn("MIN_WALL", self.verdict(secs=599.0)["reason"])
+        self.assertIn("缺斷言鍵", self.verdict({**LONG, "asserts": ("k",)})["reason"])
+        self.assertIn("waited_short", self.verdict({**LONG, "designed": 60})["reason"])
+
+    def test_unsealed_or_tampered_row_does_not_count(self):
+        cells = [_stamp(700), "RV-X", "pass", "1", "-", self.KEY, "600", "RV-X"]
+        sealed = sealed_line(cells)
+        self.assertEqual(cl.judge("RV-X", cl.parse_ledger(sealed), LONG, [])["result"], "pass")
+        for name, text in (("手寫無封印", "| " + " | ".join(cells) + " |\n"),
+                           ("改過 sid", sealed.replace("sid-1", "sid-2"))):
+            with self.subTest(name):
+                self.assertEqual(cl.judge("RV-X", cl.parse_ledger(text), LONG, [])["result"],
+                                 "none")
+
+
 class SameSourceTest(unittest.TestCase):
     """AT-WP-99：`realverify_pass` 與 `coverage_ledger.judge` 同一判準（不得各自判讀）。"""
 
@@ -933,6 +976,7 @@ class SameSourceTest(unittest.TestCase):
                   {"result": "fail", "failed": "RV-X", "evid": "k=1"}, "fail"),
                  ("long 手跑", LONG, {}, "fail"),
                  ("long 驅動器", LONG, {"oir": _chain()}, "pass"),
+                 ("long 主控代跑", LONG, {"evid": f"{cl.main_sid_key('RV-X')}=s"}, "pass"),
                  ("soak 秒數不足", soak, {"secs": "100", "oir": _chain()}, "fail"),
                  ("soak 驅動器", soak, {"oir": _chain()}, "pass"),
                  ("observe 早於 due", early, {"oir": _chain()}, "fail"),
@@ -954,15 +998,15 @@ class SameSourceTest(unittest.TestCase):
 
 
 class ManualCloseTest(DriverTestCase):
-    """REQ-WP-105／AT-WP-98：人工 close 遇 long／soak／observe 一律拒；normal 仍須 judge 通過。"""
+    """REQ-WP-105／AT-WP-98：人工 close 遇 soak／observe 一律拒；long 與 normal 須 judge 通過。"""
 
     def close(self, item_id: str):
         a = types.SimpleNamespace(id=item_id, by="human", evidence=None, projects_dir=None,
                                   root=self.root)
         return verbs._do_close(a, self.params, self.clock())
 
-    def test_long_soak_observe_are_refused_and_ledger_gains_no_close(self):
-        for kind in ("long", "soak", "observe"):
+    def test_soak_observe_are_refused_and_ledger_gains_no_close(self):
+        for kind in ("soak", "observe"):
             with self.subTest(kind=kind):
                 item_id = self.open_item(check={"realverify": "RV-X"})
                 meta = {"kind": kind, "min_wall": 600, "asserts": ()}
@@ -981,6 +1025,16 @@ class ManualCloseTest(DriverTestCase):
                         encoding="utf-8")
         self.clock.t += timedelta(minutes=1)
         return item_id
+
+    def test_long_closes_only_on_an_online_main_run(self):
+        meta = {"kind": "long", "min_wall": 1, "designed": None, "asserts": ()}
+        with mock.patch.object(evidence.rv_case_catalog, "case_meta", return_value=meta):
+            bare = self._normal("-")
+            with self.assertRaises(verbs._CheckFailed):
+                self.close(bare)
+            self.assertEqual(self.evs(bare, "close"), [])
+            online = self._normal(f"{cl.main_sid_key('RV-X')}=s-1")
+            self.assertEqual(self.close(online)[0]["ev"], "close")
 
     def test_normal_case_with_trusted_pass_closes_and_missing_assert_is_refused(self):
         meta = {"kind": "normal", "asserts": ("k",)}
@@ -1049,8 +1103,8 @@ class LongCaseDriverTest(DriverTestCase):
 
 
 class ManualCloseRealProcessTest(unittest.TestCase):
-    """E2E-WP-70② 的真行程面：真 `openitems` 行程對真案例（RV-KW9 long／RV-SK1 soak／RV-OB4
-    observe）人工結案，一律 rc 2、訊息指名驅動器、帳本沒有 close。"""
+    """E2E-WP-70② 的真行程面：真 `openitems` 行程對真案例（RV-SK1 soak／RV-OB4 observe）人工
+    結案一律 rc 2、指名驅動器；RV-KW9 long 沒有代跑或驅動器的 pass 列也拒；帳本都沒有 close。"""
 
     def run_cli(self, *args: str):
         env = {**os.environ, "AUTOSDD_TRACE_DIR": str(self.root / "_trace")}
@@ -1062,7 +1116,9 @@ class ManualCloseRealProcessTest(unittest.TestCase):
     def test_real_process_refuses_manual_close_of_long_soak_observe(self):
         self.root = make_root()
         self.addCleanup(shutil.rmtree, self.root, True)
-        for case in ("RV-KW9", "RV-SK1", "RV-OB4"):
+        for case, rc, why in (("RV-KW9", 1, "沒有晚於 open 的"),
+                              ("RV-SK1", 2, "此案例只能由驅動器結案"),
+                              ("RV-OB4", 2, "此案例只能由驅動器結案")):
             with self.subTest(case=case):
                 opened = self.run_cli("open", "--title", "t", "--source", SRC, "--scope", "s",
                                       "--kind", "auto", "--check", json.dumps({"realverify": case}),
@@ -1070,8 +1126,8 @@ class ManualCloseRealProcessTest(unittest.TestCase):
                 self.assertEqual(opened.returncode, 0, opened.stderr)
                 item_id = opened.stdout.split()[1]
                 closed = self.run_cli("close", item_id, "--by", "human")
-                self.assertEqual(closed.returncode, 2, closed.stderr)
-                self.assertIn("此案例只能由驅動器結案", closed.stderr)
+                self.assertEqual(closed.returncode, rc, closed.stderr)
+                self.assertIn(why, closed.stdout + closed.stderr)
                 text = oi_params.ledger_path(self.root).read_text(encoding="utf-8")
                 self.assertNotIn('"ev":"close"', text.replace(" ", ""))
 

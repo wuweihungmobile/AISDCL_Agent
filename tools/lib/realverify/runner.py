@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -95,12 +97,36 @@ def _primary_error(exc: Exception) -> tuple[Exception, str]:
     return exc, ""
 
 
-def run_case(c: Case) -> Outcome:
+def _online_main_sid(main_alive: Callable[[str], bool] | None) -> str:
+    """此刻代跑的在線主控 sid；空字串＝不算（無人視窗、沒有 sid、主視窗不在或量不到）。
+    `main_alive` 由入口薄殼注入（判準在 `sessionctl.no_main_window`，本套件不跨套件 import）。"""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if main_alive is None or not sid or "AUTOSDD_UNATTENDED" in os.environ:
+        return ""
+    try:
+        return sid if main_alive(sid) else ""
+    except Exception:  # noqa: BLE001 - 量不到＝不算（fail-closed），不得改變案例判定
+        return ""
+
+
+def _stamp_main_sid(out: Outcome, started_by: str, ended_by: str) -> None:
+    """long 案例通過且起跑、結束兩次都是同一個在線主控 ⇒ 寫身分證據（帳列封印保護）。"""
+    if out.status != "pass" or coverage_sources.case_meta(out.case_id).get("kind") != "long":
+        return
+    if started_by and started_by == ended_by:
+        out.evidence.append(f"{rv_coverage_ledger.main_sid_key(out.case_id)}={started_by}")
+    else:
+        seen = f"start={'ok' if started_by else 'no'} end={'ok' if ended_by else 'no'}"
+        out.notes.append(f"MAIN-SID-ABSENT 起跑與結束未都量到活著的主視窗（{seen}）：不算代跑")
+
+
+def run_case(c: Case, main_alive: Callable[[str], bool] | None = None) -> Outcome:
     key = f"{c.fn.__module__.rsplit('.', 1)[-1]}.py::{c.fn.__name__}"
     if key in interactive.UNMIGRATED:  # R217 F5：未改走互動入口的開窗案例不跑（會跳信任框）
         return Outcome(c.id, "env", f"{key} 會開互動視窗卻未經 interactive.trusted_sandbox，拒跑以免跳信任框")  # noqa: E501
     ctx = CaseContext(c.id, lease_minutes=c.lease_minutes)
     before = _take()
+    started_by = _online_main_sid(main_alive)  # 起跑前查一次；結束時（下方）再查一次
     try:
         c.fn(ctx)  # 排程鎖不在這裡持有（REQ-WP-110）：短案例由 `@case` 包整案、soak 案例區段自包
         out = Outcome(c.id, "pass")
@@ -118,7 +144,11 @@ def run_case(c: Case) -> Outcome:
         except Exception as exc:  # noqa: BLE001 - 收尾拋例外照樣算殘留，不得蓋掉案例判定
             residue = [f"RESIDUE cleanup {type(exc).__name__}: {exc}"]
     after = _take()  # 一定在 `ctx.close()` 之後（MU-SE-12）：案例自己清掉的東西不算洩漏
-    out.evidence, out.notes, out.tokens = ctx.evidences, ctx.notes + residue, ctx.tokens()
+    ended_by = _online_main_sid(main_alive)
+    # 身分鍵只准本檔寫：案例自己的證據字串（含裡面以「; 」接出來的片段）不得冒充
+    reserved, shown = rv_coverage_ledger.MAIN_SID_PREFIX, "main_sid："
+    out.evidence = [e.replace(reserved, shown) for e in ctx.evidences]
+    out.notes, out.tokens = ctx.notes + residue, ctx.tokens()
     if out.status == "pass":  # REQ-WP-99／100：空殼案例與等待不足不得拿 PASS
         why = _runtime_problem(c, out.evidence)
         if why:
@@ -128,6 +158,7 @@ def run_case(c: Case) -> Outcome:
         out.status, out.detail = "fail", "清理後仍有殘留：" + "; ".join(residue)
     if before is None or after is None:
         out.notes.append("SNAPSHOT-UNAVAILABLE 快照量不到，本案未做洩漏比對")
+        _stamp_main_sid(out, started_by, ended_by)
         return out
     items = snapshot.diff(before, after, out.tokens)
     bad = snapshot.leaks(items)
@@ -138,6 +169,7 @@ def run_case(c: Case) -> Outcome:
         out.notes += [f"LEAK {ln}" for ln in lines]
     elif items:
         out.notes.append(f"SNAPSHOT-NOISE n={len(items)}（不含本案字樣，真環境同時有別人在動；不判）")  # noqa: E501
+    _stamp_main_sid(out, started_by, ended_by)
     return out
 
 
@@ -157,7 +189,8 @@ def _preflight() -> tuple[list[str], int | None]:
 
 
 def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_path: Path | None = None,  # noqa: E501
-        skipped: list[str] | None = None) -> int:
+        skipped: list[str] | None = None,
+        main_alive: Callable[[str], bool] | None = None) -> int:
     t0 = time.monotonic()
     head, refuse = _preflight()
     for ln in head:
@@ -172,7 +205,8 @@ def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_
     for c in cases:
         why = quota_preflight.imminent() if c.spends_quota else ""
         wall = wall or why
-        outs.append(Outcome(c.id, "env", f"QUOTA-PREFLIGHT {why}") if why else run_case(c))
+        outs.append(Outcome(c.id, "env", f"QUOTA-PREFLIGHT {why}") if why
+                    else run_case(c, main_alive))
     # 本批結束：收帳（依帳判斷，不動別的視窗〔主人存活〕的合法排程）；含真 schtasks 案例才額外掃殘
     uses_sched = any(c.uses_sched for c in cases)
     # 收帳（寫 closed）不論案例用不用排程都要做，否則不碰排程的家族（watch／keepwarm）帳不 closed
@@ -225,7 +259,8 @@ def list_cases() -> str:
     return "\n".join(lines)
 
 
-def main_run(case_id: str | None, family: str | None, all_: bool, long: bool) -> int:
+def main_run(case_id: str | None, family: str | None, all_: bool, long: bool,
+             main_alive: Callable[[str], bool] | None = None) -> int:
     cases = discover()
     chosen = select(cases, case_id=case_id, family=family, all_=all_, long=long)
     if not chosen:
@@ -234,4 +269,4 @@ def main_run(case_id: str | None, family: str | None, all_: bool, long: bool) ->
     sel = case_id or (f"family={family}" if family else "all") + (" +long" if long else "")
     everything = select(cases, case_id=case_id, family=family, all_=all_, long=True)
     skipped = [f"{c.id}(long)" for c in everything if c not in chosen]  # REQ-WP-99：被篩掉者標在帳列同欄  # noqa: E501
-    return run(sel, chosen, skipped=skipped)
+    return run(sel, chosen, skipped=skipped, main_alive=main_alive)

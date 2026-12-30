@@ -8,6 +8,9 @@
   3. PASS 還要：證據欄含該案例全部 `ASSERTS` 鍵；long／soak 秒數 ≥ `MIN_WALL_SECONDS`；long／soak／observe
      與 OIR 對帳（attempt(pass) 引此帳列、同 drive_seq 的 start 早於帳列時間減秒數、跨度 ≥ MIN_WALL；observe
      另須帳列時間 ≥ due）。不符者「不算 PASS」並記原因。
+     long 另有一條等價路（R-4.5.17-7：無人驅動不起 claude，花額度的案例由在線主控承接）：證據欄有
+     `main_sid:<案例 id>=<sid>`（`realverify/runner.py` 起跑前與結束時都量到該互動主視窗活著才寫）
+     即免 OIR 對帳；soak／observe 不適用。
   4. 最近一次結果取最晚的有效帳列。
   5. 帳列必須「可信」才參與判讀（P3-c 防手寫帳列）：第 9 欄封印＝`seal_of(前 8 欄)`，只有 `ledger.append_row`
      會產；凍結舊格式前 N 列（`coverage_params.json` 的 `ledger_legacy`：列數＋sha256）免封印但整段摘要
@@ -29,6 +32,8 @@ LEDGER_REL = Path("docs") / "06_quality" / "RealVerify_Result_Ledger.md"
 OIR_REL = Path("docs") / "06_quality" / "OpenItems_Event_Ledger.jsonl"
 _ID = r"RV-[\w-]+"
 SEAL_SALT = "rvseal1"
+#: 在線主控代跑的身分證據鍵前綴。整批帳列共用一個證據欄，鍵必須帶案例 id，一案的身分才不會借給別案。
+MAIN_SID_PREFIX = "main_sid:"
 
 
 def seal_of(cells: list[str]) -> str:
@@ -58,6 +63,10 @@ def waited_problem(have: dict[str, str], meta: dict) -> str:
     if not m or float(m.group(0)) < meta["designed"]:
         return f"waited_short:waits_seconds={have.get('waits_seconds', '缺')} < DESIGNED_WAIT_SECONDS={meta['designed']}"  # noqa: E501
     return ""
+
+
+def main_sid_key(cid: str) -> str:
+    return MAIN_SID_PREFIX + cid
 
 
 def parse_ts(text: object) -> datetime | None:
@@ -274,5 +283,10 @@ def _unqualified(cid: str, row: Row, meta: dict, oir: list[dict], attest: dict |
         due = parse_ts(meta.get("due")) if meta.get("due") else None
         if kind == "observe" and due is not None and row.ts < due:
             return f"帳列時間早於 due {meta['due']}"
-        return reconcile_problem(row, cid, float(meta.get("min_wall") or 0), oir, attest, now)
+        if kind == "long" and main_sid_key(cid) in have:
+            return ""
+        why = reconcile_problem(row, cid, float(meta.get("min_wall") or 0), oir, attest, now)
+        if why and kind == "long":
+            why += f"；證據欄也沒有 {main_sid_key(cid)}（跑的當下沒有活著的互動主視窗代跑）"
+        return why
     return ""

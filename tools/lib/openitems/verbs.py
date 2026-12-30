@@ -117,7 +117,7 @@ def _do_close(a, params, now) -> list[dict]:
         else:
             case = (item.get("check") or {}).get("realverify")
             kind = evidence.case_kind(case) if case else "normal"
-            if kind in ("long", "soak", "observe"):
+            if kind in ("soak", "observe"):  # long 交給 judge：在線主控代跑或驅動器對帳才算
                 raise oi_ledger.Reject([f"{case} 是 {kind} 案例："
                                         "此案例只能由驅動器結案（手跑不計入覆蓋）"])
             ok, proof = evidence.run_check(item, a.root, now)

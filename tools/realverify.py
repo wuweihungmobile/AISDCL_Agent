@@ -26,6 +26,12 @@ from pathlib import Path
 import _stdio_utf8  # noqa: F401  # stdout／stderr 強制 UTF-8 的唯一實作
 from lib.realverify import cli, coverage, runner
 from lib.realverify.driver import EnvMissing, find_claude
+from lib.sessionctl import no_main_window
+
+
+def _main_window_alive(sid: str) -> bool:
+    """組合層把「主視窗活著」的唯一判準注入 runner（lib 套件之間不互相 import）。"""
+    return no_main_window.window_state(sid) == no_main_window.ALIVE
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -77,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ENV] {e}")
         print("REALVERIFY_VERDICT=fail n=0 fail=['env-missing:claude']")
         return 2
-    return runner.main_run(a.case, a.family, a.all, a.long)
+    return runner.main_run(a.case, a.family, a.all, a.long, main_alive=_main_window_alive)
 
 
 if __name__ == "__main__":
