@@ -356,7 +356,7 @@ def stop(deps: Deps, run_id: str | None) -> int:
         raise Refused("no_run")
     if run_id is None:
         deps.home.mkdir(parents=True, exist_ok=True)
-        (deps.home / "halt").write_text(repr(deps.now()), encoding="utf-8")
+        records.write_json(deps.home / "halt", deps.now())  # 原子寫入：讀到寫一半的時刻會漏停
     targets = [r for r in records.all_records(deps)
                if r.state == "running" and run_id in (None, r.id)]
     for rec in targets:

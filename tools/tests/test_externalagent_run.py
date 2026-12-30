@@ -324,6 +324,18 @@ class TestLimits(unittest.TestCase):
         self.assertEqual((rec.verdict, rec.state), ("stopped", "paused"))
         self.assertTrue(self.w.removed())
 
+    def test_the_stop_all_time_appears_in_one_piece(self):
+        """讀到寫一半的停止時刻會解不出來、當成沒有停止令，那件就漏停。"""
+        seen, real = [], records.os.replace
+
+        def swap(src, dst):
+            seen.append((Path(dst).name, Path(dst).exists()))
+            real(src, dst)
+
+        with mock.patch.object(records.os, "replace", swap):
+            runner.stop(self.w.deps, None)
+        self.assertIn(("halt", False), seen)
+
     def test_an_older_stop_all_does_not_stop_a_later_process(self):
         """上次的全停留在磁碟上，不可以讓之後才開的行程一件都跑不了。"""
         self.assertEqual(runner.stop(self.w.deps, None), 0)
