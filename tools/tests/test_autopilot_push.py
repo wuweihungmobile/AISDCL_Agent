@@ -310,13 +310,17 @@ class PushGateTest(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn("HOOK-RED-LEG-XYZ", tail)
 
-    def test_no_push_unless_continue(self) -> None:
-        """AC-G1-02c：判決非 CONTINUE ⇒ 不推。"""
-        r, _ = _push_world(self)
-        r.commit({"code.py": "x = 1\n"}, "work")
-        (verdict, line), pushed, _ = self._push(r, action="PARK")
-        self.assertEqual((verdict, pushed), ("not_continue", []))
-        self.assertIn("action=PARK", line)
+    def test_a_push_stops_only_when_a_red_ci_could_not_be_fixed_in_time(self) -> None:
+        """AC-G1-02c：離重置還久（PARK／HALT_WEEKLY）或判不出 ⇒ 不推；不派新、等重置 ⇒ 照推。"""
+        for action, goes in (("PARK", False), ("HALT_WEEKLY", False), ("UNKNOWN", False),
+                             ("NODISPATCH", True), ("WAIT_RESET", True)):
+            with self.subTest(action):
+                r, _ = _push_world(self)
+                r.commit({"code.py": "x = 1\n"}, "work")
+                (verdict, line), pushed, _ = self._push(r, action=action)
+                self.assertEqual((verdict == "not_continue", bool(pushed)), (not goes, goes), line)
+                if not goes:
+                    self.assertIn(f"action={action}", line)
 
     def test_push_refuses_on_blocked_and_unknown(self) -> None:
         """AC-CI-54b：守衛 rc 1（沒理由）、rc 3（判不出）都不推；只守 main。"""

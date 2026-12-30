@@ -88,6 +88,13 @@ def prefix_for(g: cr.Git, head: str, base: str) -> str | None:
     return parent if parent and parent != base else None
 
 
+#: 這幾種判決照推（OI-20261230-003；APD §4 步 1）：推送本身不吃額度，
+#: 要防的只是「推了、CI 紅了卻沒額度修」。
+#: NODISPATCH＝不派新代理、主控自己的工作照做；WAIT_RESET＝等待上限內就重置，比一輪 CI 還早。
+#: PARK／HALT_WEEKLY（離重置還久）與 UNKNOWN（判不出）不推。
+PUSH_ACTIONS = ("CONTINUE", "NODISPATCH", "WAIT_RESET")
+
+
 def quota_action(root: Path) -> str:
     """`sessionctl quota --json` 的 `action`；取不到一律 `UNKNOWN`（不推）。"""
     import json
@@ -143,7 +150,7 @@ def push(
     `ci_fn` 回 `CiOutcome`（或舊式整數 rc）；CI 終態的處置（立案、末行）全在 `cifail.settle`。"""
     g = cr.Git(main)
     act = (quota_fn or quota_action)(main)
-    if act != "CONTINUE":
+    if act not in PUSH_ACTIONS:
         return "not_continue", outcome.line("PUSH", "not_continue", action=act)
     head = g.out("rev-parse", "HEAD")
     base = g.out("rev-parse", "--verify", "-q", f"origin/{remote_ref}") or ZERO

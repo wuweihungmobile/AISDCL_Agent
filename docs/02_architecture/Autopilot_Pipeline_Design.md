@@ -142,7 +142,7 @@ realverify 每入帳一列就同行程快速重產 `PRD_E2E_Coverage_Table.md`�
 python tools/autopilot.py push [--dry-run]
 ```
 
-1. 讀 `sessionctl quota --json` 判決：非 `CONTINUE` ⇒ 不推、依判決處置（QV 設計 §3.5／§3.6）。
+1. 讀 `sessionctl quota --json` 判決：`PARK`／`HALT_WEEKLY`／判不出 ⇒ 不推、依判決處置（QV 設計 §3.5／§3.6）；`CONTINUE`／`NODISPATCH`／`WAIT_RESET` 照推。WHY（2026-12-30 修訂，OI-20261230-003）：推送本身不吃額度，要防的是「推了、CI 紅了卻沒額度修」；`NODISPATCH` 明定主控自己的工作照做，`WAIT_RESET` 在等待上限內就重置、比一輪 CI 早。原判準（非 `CONTINUE` 一律不推）讓六支 CI 全綠的合入白等 65 分鐘。
 2. 乾跑 pre-push（§3.3；在主樹，因主樹即合入結果且有自己的 `.venv`）。紅 ⇒ 依 pre-push 失敗 leg 分類產修復任務書（`~/.autosdd/autopilot/fix-<ts>.md`：失敗 leg、末段輸出、涉及檔），末行 `PUSH_VERDICT=red brief=<路徑>`，主控派修復棒。
 3. 淨額 > 0（推送範圍）⇒ 對每筆新未結 DEF 產同輪修復任務書（帳本列＋證據檔座標）；末行 `PUSH_VERDICT=net_positive briefs=<n> prefix=<sha|none>`。
 4. 綠 ⇒ `git push origin <sha>:main` → 背景 `python tools/ci_wait.py --commit <完整 sha>` → `CI_WAIT_VERDICT=fail` 且非 `queue_timeout` ⇒ 產修復任務書。

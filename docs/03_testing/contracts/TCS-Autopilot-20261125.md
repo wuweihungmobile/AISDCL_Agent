@@ -164,7 +164,7 @@
 | AC-G1-01e | stdin 兩行（一行淨額 0、一行淨額 >0）⇒ 阻斷，訊息列出淨額 >0 那一 ref | `CR::PushRangeRatchetTest::test_multi_ref_stdin` |
 | AC-G1-02a | 尾端提交含新未結列 ⇒ `PUSH_VERDICT=net_positive prefix=<尾端父提交>`、產修復任務書 | `PS::PushGateTest::test_prefix_push_on_net_positive` |
 | AC-G1-02b | 修復提交把列轉 fixed ⇒ 整段可推 | `PS::PushGateTest::test_full_push_after_fix` |
-| AC-G1-02c | 判決非 `CONTINUE`（縫：假 `sessionctl quota --json`）⇒ 不推 | `PS::PushGateTest::test_no_push_unless_continue` |
+| AC-G1-02c | 判決 `PARK`／`HALT_WEEKLY`／判不出（縫：假 `sessionctl quota --json`）⇒ 不推；`NODISPATCH`／`WAIT_RESET` 照推（2026-12-30 修訂，OI-20261230-003） | `PS::PushGateTest::test_a_push_stops_only_when_a_red_ci_could_not_be_fixed_in_time` |
 | AC-G1-02d | prefix 計算：尾端提交不是帳本提交（帳本未剝離）⇒ `prefix=none` 並產任務書，不推任何一點 | `PS::PushGateTest::test_prefix_none_when_tail_not_ledger` |
 | AC-G1-03a | `CLAUDECODE=1`＋OFF ⇒ 照常判並出聲；`AUTOSDD_UNATTENDED`＋OFF 同；兩者皆無＋OFF ⇒ 依舊放行 | `CR::PushRangeRatchetTest::test_off_ignored_under_claudecode` |
 | AC-G1-04a | `human_escape.honored()` 對族內每一成員三態（人＋OFF ⇒ True；`CLAUDECODE`＋OFF ⇒ False 且回出聲句；未設 ⇒ False 無句）；`AUTOSDD_SNAPSHOT_GATE_OFF` 在族內 | `CR::HumanEscapeTest::test_honored_three_states` |

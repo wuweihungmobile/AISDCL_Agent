@@ -1382,6 +1382,20 @@ class VerifiedTreeKillTest(unittest.TestCase):
             self.assertEqual(leases_undo.revoke_process({"keys": ["claude"]})[0], "unverified")
         kill.assert_not_called()
 
+    def test_a_chinese_command_line_of_another_process_is_still_listed(self):
+        """PowerShell 5.1 預設以 CP950 輸出，「功許蓋」的第二個位元組是反斜線 ⇒ JSON 曾解不開。"""
+        mark = "功許蓋_rvlist"
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)", mark],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        got = {pid: cmd for pid, _name, cmd in leases_undo.list_procs()}
+        self.assertIn(child.pid, got)
+        if os.name == "nt":
+            self.assertIn(mark, got[child.pid])
+
 
 if __name__ == "__main__":
     unittest.main()

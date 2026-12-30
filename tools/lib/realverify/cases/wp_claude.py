@@ -126,6 +126,11 @@ def rv_pb1(ctx: CaseContext) -> None:
     ctx.notes.append("觀察：CLI 2.1.329 背景 shell 不受 PRINT_BG_WAIT_CEILING 管（見 docstring）；無人窗口若靠背景 shell 等待會無上限")  # noqa: E501
 
 
+#: 收斂帶、名額 2。剩餘時間要短：用得比時間快時配速床會把水位墊高成準備帶、名額剩 1，案例就驗到別的東西
+#: （2026-12-30 實例：65%、剩 200 分 ⇒ cap=1，harness 代讀網頁的那支代理先吃掉名額）。
+_CONVERGE_CAP2 = (72, 60)
+
+
 @case("RV-WB1", "workprogress", refs=("E2E-WP-15", "REQ-WP-50", "ADR-XPLAT-004-§2.16"))
 def rv_wb1(ctx: CaseContext) -> None:
     """沙盒掛真 `context_budget_guard.py`（PreToolUse）＋額度 converge 帶（cap 2）：真 `claude -p` 連續 WebFetch×2／
@@ -136,7 +141,7 @@ def rv_wb1(ctx: CaseContext) -> None:
     sb.add_repo_hook("PreToolUse", ".claude/hooks/context_budget_guard.py", matcher="Task|WebFetch|WebSearch|Agent|Workflow", timeout=30)  # noqa: E501
     tmp = sb.root / "tmp"
     tmp.mkdir()
-    write_quota(sb, [axis("five_hour", 65, 200)])
+    write_quota(sb, [axis("five_hour", *_CONVERGE_CAP2)])
     env = {"AUTOSDD_QUOTA_CACHE_DIR": str(sb.root / "qcache"), "TEMP": str(tmp), "TMP": str(tmp)}
     prompt = ("First call ToolSearch with query select:WebFetch,WebSearch so those tools are loaded. Then call, one call per step: "
               "WebSearch query alpha-example, WebSearch query bravo-example, WebFetch https://example.com (prompt: title). "
@@ -159,7 +164,7 @@ def rv_wb1(ctx: CaseContext) -> None:
     sb2.add_repo_hook("PreToolUse", ".claude/hooks/context_budget_guard.py", matcher="Task|WebFetch|WebSearch|Agent|Workflow", timeout=30)  # noqa: E501
     tmp2 = sb2.root / "tmp"
     tmp2.mkdir()
-    write_quota(sb2, [axis("five_hour", 65, 200)])
+    write_quota(sb2, [axis("five_hour", *_CONVERGE_CAP2)])
     env2 = {"AUTOSDD_QUOTA_CACHE_DIR": str(sb2.root / "qcache"), "TEMP": str(tmp2), "TMP": str(tmp2)}
     p2 = ("Call the Agent tool three times in sequence (each: subagent_type general-purpose, prompt: reply ok), "
           "one call per step. If any call is blocked or fails, do NOT retry; just continue with the next step. Then reply DONE.")
@@ -169,5 +174,6 @@ def rv_wb1(ctx: CaseContext) -> None:
     n_agent = [n for _, n, _ in tool_uses(t2)].count("Agent")
     thr2 = [t for _, t in pre_errors(t2) if "扇出" in t]
     ctx.check(n_agent >= 3 and bool(thr2), f"對照組連派 {n_agent} 次 Agent 應有 ≥1 次被扇出節流擋：{thr2[:1]}")
+    ctx.check("cap=2" in thr2[0], f"前提跑掉：假額度給出的名額不是 2：{thr2[0][:200]}")
     ev(ctx, "control_agent_throttled", f"連派 Agent {n_agent} 次、被擋 {len(thr2)} 次（cap=2）")
     _ = (Path, install_sessionctl)

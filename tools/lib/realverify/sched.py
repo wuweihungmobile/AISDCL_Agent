@@ -38,12 +38,17 @@ def rv_name(suffix: str) -> str:
     return name
 
 
+#: 5.1 的輸出預設走主控台字碼頁；繁中（CP950）「功、許、蓋」這類字的第二個位元組就是反斜線，
+#: 以 UTF-8 解會多出孤立的 `\`，別的行程命令列剛好帶這些字時 JSON 就解不開（2026-12-30 七案假紅）。
+_UTF8_OUT = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"
+
+
 def _ps(script: str, timeout: int = 60) -> tuple[int, str]:
     if os.name != "nt":
         from .driver import EnvMissing  # noqa: PLC0415 — lazy：driver→sandbox→leases→sched 會成環
         raise EnvMissing("真 schtasks 案例只在 Windows 可跑")
     exe = "powershell.exe" if os.name == "nt" else ""
-    enc = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    enc = base64.b64encode((_UTF8_OUT + script).encode("utf-16-le")).decode("ascii")
     pr = subprocess.run(  # noqa: S603
         [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc],  # noqa: E501
         capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # noqa: E501
