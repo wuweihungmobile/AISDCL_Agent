@@ -883,6 +883,8 @@ Issue 與守衛，沒有漏掉。有人在線時（推送前、`ci_wait` 紅時�
 
 **D-5 乾淨環境差 (d)：先證後修。** SD 第一步以兩種姿態在本機重現 22.2 (d) 的 6 筆失敗測試：① `childenv` 嚴格白名單＋暫時 `USERPROFILE`／`HOME`、無 `~/.autosdd`、PATH 去掉 `claude`；② `AUTOSDD_TEST_SHARD=i/N` 依 CI 片數逐片跑（分片後測試間相依）。重現成立的姿態才落為 merge 全套的固定姿態（①→擴 `childenv`；②→merge 全套改分片順序跑、或該測試修相依），並登記缺陷；兩者都不重現者入 22.2〈理論洞〉，附輸出。**不准**未證先加姿態（三問：會不會在另一台機器回來＝未證的修法必然會）。
 
+**D-5 結案（2026-12-31，OI-20261210-023）：改由 GitHub 預跑涵蓋，本機不再另造姿態。** 合入工具在推 main 之前，先把同一個候選提交推到 `ci-preflight/*` 分支跑 GitHub 上的 workflow（`tools/lib/autopilot/cipreflight.py`，§21.12），乾淨機器、分片順序、三個平台的差異都在那裡先現形，紅了不會進 main。原定兩種本機姿態只能近似其中一部分，而且每次合入多跑一套；因此不做。本機這一半的真機佐證＝`RV-AP-PD01`（依改動推出該跑哪一套，紅了就擋推送）、`RV-AP-PD03`（本機沒覆蓋的會明講）。再開的症狀：預跑全綠、推上 main 卻在乾淨環境類別變紅。
+
 **D-6 macOS 誠實劃界。** 本機無 mac 主機可自動驅動（launchd／BSD 差異不可容器化）；`macos-compat-ci` 各 job 在 `EXECUTORS` 為 `pp:*`（可跨平台部分）＋`none:macos_host_absent`，`UNCOVERED` 每次出聲；兜底＝§21 閉環。再開條件＝出現可遠端驅動的 mac 主機。
 
 **D-7 雙向一致鎖（機械物）。** `tools/tests/test_autopilot_cimap.py`：①每個 push 觸發、非 COE 的 job ∈ `EXECUTORS`（新 job 沒登記即紅）；②`EXECUTORS` 的每個鍵存在於 workflow（job 改名即紅）；③`none:*` 必帶封閉集原因與再開症狀；④pre-push 非註解行不得再出現 leg 用的手寫路徑 `case`（除前綴下限四條，逐字白名單）；⑤以凍結夾具（ba95b9fb 推送範圍的檔案清單、cf5f4e93、dd9f8c54）重放 `select`，斷言分別含 `pp:sdd_gate`、`ct:engine_bridge`、`pp:shellcheck`——三者皆為本節暴露證據的反事實。
