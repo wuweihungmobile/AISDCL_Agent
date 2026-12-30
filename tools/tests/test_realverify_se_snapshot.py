@@ -289,28 +289,46 @@ class RunnerLeakVerdictTest(_Home):
             self.assertEqual(self.run_fn(fn).status, "pass")
         self.assertEqual(order[0], "revoke", order)
 
-    def test_batch_layer_counts_only_token_hits_as_leak(self):
-        outs = {"n": 0}
-        snaps = [self.take()]
-
+    def run_batch(self, during_batch):
+        """跑一批一案；`during_batch` 在案例層比對之後、批次後快照之前執行（批次收帳那一步）。"""
         def case_fn(ctx):
             ctx.extra_tokens.append("SBXSID123")
 
-        with mock.patch.object(
-            leases_discover, "preflight", return_value=([], {})
+        def close_batch():
+            during_batch()
+            return []
+
+        buf = io.StringIO()
+        with (
+            mock.patch.object(leases_discover, "preflight", return_value=([], {})),
+            mock.patch.object(leases, "revoke_run", side_effect=close_batch),
+            redirect_stdout(buf),
         ):
-            (self.autosdd / "handoff").mkdir(exist_ok=True)
             rc = runner.run(
                 "t",
                 [rv_cases.Case("RV-T-b", "fake", case_fn, (), False, False)],
                 write_ledger=False,
             )
-            self.assertEqual(rc, 0)
-            (self.autosdd / "handback" / "unrelated.md").write_text(
-                "x", encoding="utf-8"
-            )
-            outs["n"] += len(snaps)
-        self.assertEqual(outs["n"], 1)
+        return rc, buf.getvalue()
+
+    def test_batch_layer_noise_written_during_the_batch_is_not_a_leak(self):
+        def noise():
+            self.sched["AutoSDD_OpenItem_OI-x"] = "python openitems.py"
+            (self.autosdd / "handback" / "unrelated.md").write_text("x", encoding="utf-8")
+
+        rc, out = self.run_batch(noise)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("批次 SNAPSHOT-NOISE", out)
+        self.assertIn("REALVERIFY_VERDICT=pass", out)
+
+    def test_batch_layer_file_with_a_batch_token_is_a_leak(self):
+        def leak():
+            name = f"{leases.current_run_id()}_left_behind.md"
+            (self.autosdd / "handback" / name).write_text("x", encoding="utf-8")
+
+        rc, out = self.run_batch(leak)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("REALVERIFY_VERDICT=fail reason=leak", out)
 
     def test_select_all_excludes_the_sideeffect_families(self):
         cases = {
