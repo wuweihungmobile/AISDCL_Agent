@@ -1,5 +1,6 @@
 """主控視窗意外消失的接回（PRD §4.5.16；OI-20261226-019）：登記目錄、逐字稿、狀態全用暫存夾具。"""
 import ctypes
+import functools
 import io
 import json
 import os
@@ -915,6 +916,8 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
         self.pkg = self.tmp / "handoff" / f"{SID}_20261226T000000Z.md"
         self.pkg.parent.mkdir(exist_ok=True)
         self.pkg.write_text("x", encoding="utf-8")
+        # 開窗只在 Windows：真的 `handoff.spawn` 注入平台，各平台都驗得到同一段邏輯
+        self.win_spawn = functools.partial(handoff.spawn, platform_name="win32")
 
     def spawn(self, **kw):
         with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
@@ -931,7 +934,8 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
 
     def test_the_stop_worker_notifies_exactly_once_across_retries(self):
         for _ in range(2):
-            with redirect_stderr(io.StringIO()):
+            with redirect_stderr(io.StringIO()), \
+                    mock.patch.object(handoff, "spawn", self.win_spawn):
                 self.assertEqual(handoff.cli(["--spawn", str(self.pkg), "--origin",
                                               "stop_fallback"]), no_main_window.RC_NO_MAIN_WINDOW)
         self.runner.assert_not_called()
@@ -980,7 +984,7 @@ class AutoSpawnNeedsMainWindowTest(_NoMainBase):
 
     def test_a_window_lost_between_the_park_check_and_the_spawn_ends_as_no_window(self):
         gone = ("failed", "main_window_gone")
-        S = {"platform": "win32", "preflight": lambda *_a, **_k: [],
+        S = {"platform": "win32", "preflight": lambda *_a, **_k: [], "spawn": self.win_spawn,
              "resume": lambda *_a, **_k: 1}  # 第一路失敗；視窗在第二路（最後一路）開窗前不見
         with mock.patch.object(no_main_window, "park_refusal",
                                side_effect=[None, None, gone, gone]), \

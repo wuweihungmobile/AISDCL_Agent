@@ -26,6 +26,11 @@ _WALL = datetime(2026, 12, 26, 23, 57, 57, tzinfo=_TZ)
 _CLOSE = datetime(2026, 12, 27, 0, 29, 17, tzinfo=_TZ)
 _RESET = datetime(2026, 12, 29, 19, 0, 0, tzinfo=_TZ)
 _NOW = datetime(2026, 12, 29, 22, 3, 0, tzinfo=_TZ)
+
+
+def _shown(when: datetime) -> str:
+    """簡報顯示看的人的當地時間；期望值也用這台機器的時區算（CI 是 UTC）。"""
+    return when.astimezone().strftime("%m-%d %H:%M")
 _OLD = "2d7cd9ee-20b1-4ac6-a4d1-741f4feaf92c"
 _NEW = "bcf0c677-ff2e-4a9c-9762-b20ee518545f"
 
@@ -120,7 +125,7 @@ class IncidentReplayTest(_Sandbox):
         self.write(_OLD, _incident_rows())
         self.mark_closed()
         text = self.brief()
-        for needle in ("12-26 23:57", "週額度用完", "12-29 19:00", "已重置", "12-27 00:29",
+        for needle in (_shown(_WALL), "週額度用完", _shown(_RESET), "已重置", _shown(_CLOSE),
                        "您關掉視窗", "2 天 21 小時", "未結 25 項", "OI-1 甲", "perf-test-clock",
                        "2 筆未合入", "5 個未提交檔", "handoff --ack", "sessionctl.py last-stop",
                        "不用等人重貼背景"):
@@ -389,7 +394,7 @@ class HumanFacingTest(_Sandbox):
             backlog=lambda r: (25, ["OI-1 甲"]), worktrees=lambda r: [("a", 1, 0), ("b", None, 0)])
         lines = short.splitlines()
         self.assertEqual(len(lines), 3, short)
-        for needle in ("12-26 23:57", "週額度用完", "您關掉視窗"):
+        for needle in (_shown(_WALL), "週額度用完", "您關掉視窗"):
             self.assertIn(needle, lines[0])
         self.assertEqual(lines[1], "沒做完：未結 25 項、1 棵工作樹有東西沒收、另有 1 棵待比對。")
         self.assertEqual(lines[2], "直接打「繼續」就會接著做。")

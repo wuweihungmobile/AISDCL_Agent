@@ -433,8 +433,8 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_sentinel_tick_e2e_r145.py 696→710
 - test_sessionctl_costmodel.py 219→238
 - test_sessionctl_keepwarm_q2.py 1018→1027
-- test_sessionctl_last_stop.py 新增 441
-- test_sessionctl_lost_window.py 357→997
+- test_sessionctl_last_stop.py 新增 446
+- test_sessionctl_lost_window.py 357→1001
 - test_sessionctl_oldwin.py 1508→1547
 - test_sessionctl_othersession.py 368→377
 - test_sessionctl_park.py 1039→1153
@@ -450,4 +450,4 @@ QA 的 17 個突變與本輪自擬 8 個實打全紅（最後一個為存活後�
 - test_waste_census_ctl.py 492→498
 - test_waste_census_keep.py 405→420
 - test_windowsapps_guard_cross_consistency.py 2166→2173
-逐檔差合計 +2887；淨額 231799→234686，全額歸主軌，名冊 R214 列 103287→106174。
+逐檔差合計 +2896；淨額 231799→234695，全額歸主軌，名冊 R214 列 103287→106183。
