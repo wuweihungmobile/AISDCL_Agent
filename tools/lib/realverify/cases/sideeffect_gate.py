@@ -24,6 +24,7 @@ from .sideeffect_lib import (
     control_dir,
     ends_with_sweep,
     endurance_env,
+    events,
     iso_at,
     lease_allow_until,
     marker_of,
@@ -174,7 +175,9 @@ def rv_se05(ctx: CaseContext) -> None:
     mk = marker_of(sb2)
     ctx.check(mk is not None and mk["status"] == "refused", f"(2) 標記應為 refused：{mk and mk['status']}")
     ev = names(sb2)
-    ctx.check(not [n for n in ev if n in ("park_resume_failed", "park_spawn_failed", "park_chain_failed", "park_attempt")], f"(2) 不得走失敗鏈／另一路：{ev}")
+    ctx.check(not [n for n in ev if n in ("park_resume_failed", "park_spawn_failed", "park_chain_failed")], f"(2) 不得走失敗鏈：{ev}")
+    tries = [(e.get("route"), e.get("reason")) for e in events(sb2) if e.get("event") == "park_attempt"]
+    ctx.check(len(tries) == 1 and tries[0][1] == "sideeffect_refused", f"(2) 只嘗試一次、不走另一路：{tries}")
     ref2 = refusal(sb2)
     ctx.check(ref2 is not None and ref2.get("site") in ("park_cli.spawn_resume", "handoff.spawn"), f"(2) 拒絕站點應為 spawn 站點：{ref2}")
     ctx.check(not calls(sb2) and not list((sb2.home / "handback").glob("*")), f"(2) 假 claude 0 次、無 handback：{calls(sb2)}")
