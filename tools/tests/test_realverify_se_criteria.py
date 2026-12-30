@@ -169,7 +169,7 @@ class ProdSnapshotTokenTest(unittest.TestCase):
             mock.patch.object(prod, "_guard_unit_tests"),
             mock.patch.object(prod, "pick_resume_ctx", return_value=(5000, "")),
             mock.patch.object(prod, "_prod_box", side_effect=boxes),
-            mock.patch.object(prod, "_prepare", side_effect=Stop),
+            mock.patch.object(prod.MainWindows, "open", side_effect=Stop),  # 第一個會失敗的步驟
         ):
             with self.assertRaises(Stop):
                 prod.rv_se09.__wrapped__(ctx)  # 剝掉 @case 外層
