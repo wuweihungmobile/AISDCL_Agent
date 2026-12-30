@@ -356,12 +356,6 @@ def on_patrol(sid: str, log, *, env=None, S: dict | None = None, clock=None, cla
     """哨兵每次巡邏呼叫一次；回結局字串。非 UUID 形狀的 sid／沒有逐字稿／任何例外 ⇒ None 或留痕。"""
     env, S = os.environ if env is None else env, dict(S or {})
     now = (clock or (lambda: datetime.now().astimezone()))()
-    # 緊急門（OI-20261229-003）：開著視窗就關機會被判成意外，下次開機哨兵便自己彈出互動視窗；
-    # 合入 nma-int 的 45 分鐘規則前一律不開。
-    import unattended_authz  # noqa: PLC0415
-    if (why := unattended_authz.headless_autostart_refusal(env)) is not None:
-        _trace(log, EV_SKIPPED, sid, reason=why)
-        return "skipped:no_main_agent"
     try:
         transcript = _transcript_of(sid, env, S)
         if transcript is None:

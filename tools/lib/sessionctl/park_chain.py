@@ -109,14 +109,9 @@ def _preflight(S: dict, pkg) -> list[str]:
 def run(sid: str, pkg, first: str, *, claude: str | None, env, S: dict, clock,
         stuck_close: bool = False, flag_from_tick: bool = False) -> Outcome:
     """依序嘗試 `first` → 另一條；任一次成功即 `fired`。非 win32 不呼叫任何 spawn（S-14）。"""
-    from . import oldwin_park, park_cli, procstop  # noqa: PLC0415 — lazy：前兩者反向呼叫本檔
+    from . import oldwin_park, park_cli  # noqa: PLC0415 — lazy：兩者反向呼叫本檔
 
     attempts: list = []
-    # 緊急門（OI-20261229-003）：原主視窗不在（人關了、關機過）就不自己開窗；合入 nma-int 後由
-    # `no_main_window.park_refusal` 接手。
-    live = (S.get("live_windows") or procstop.live_windows_of)(sid)
-    if not any(w.get("entrypoint") != "sdk-cli" for w in live):
-        return Outcome("skipped", attempts, reason="main_window_gone")
     attempt = next_attempt(pkg)
     if (S.get("platform") or sys.platform) != "win32":
         _record(sid, attempts, attempt, first, False, None, "platform_unsupported", False)
