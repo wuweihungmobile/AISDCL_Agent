@@ -271,6 +271,7 @@
     "RV-AS29": {"family": "autoswitch", "refs": ["E2E-AS-29", "REQ-AS-16"], "wp": "AS-22"},
     "RV-AS30": {"family": "autoswitch", "refs": ["E2E-AS-30", "REQ-AS-16", "REQ-AS-17"], "wp": "AS-22"},
     "RV-AS31": {"family": "autoswitch", "refs": ["E2E-AS-31", "REQ-AS-16", "REQ-AS-10"], "wp": "AS-22"},
+    "RV-AS32": {"family": "autoswitch", "refs": ["E2E-AS-32", "REQ-AS-02"], "wp": "AS-5"},
     "RV-SUP01": {"family": "autoswitch", "refs": ["E2E-SUP-01", "REQ-SUP-01"], "wp": "AS-5-replay"},
     "RV-SUP04": {"family": "autoswitch", "refs": ["E2E-SUP-04", "REQ-SUP-06"], "wp": "AS-5-replay"},
     "RV-SUP05": {"family": "autoswitch", "refs": ["E2E-SUP-05", "REQ-SUP-05"], "wp": "AS-5-replay"},

@@ -124,6 +124,7 @@ E2E 載具用值：B＝1000（值域下限，合法）、F＝1000（既有下限
 | E2E-AS-29 worker 失敗鏈 | launcher 回 None；或 worker rc≠0 | `launch_failed`／`worker_failed` ＋同 attempt 失敗列 ⇒ `seal._spawned` 立即回 False；第 3 次 `attempts_exhausted` | 單元（`test_a_failed_launch_…`、`test_a_failed_worker_frees_…`）；真 worker 失敗鏈＝RV-AS29（MAX_ATTEMPTS＝2，第 3 次起 attempts_exhausted）；RV-AS23～26／28／30／31 為同族真 hook 案例 | REQ-AS-16 |
 | E2E-AS-30 Stop 互斥／midwork | 已封存且符合條件、末句含「接下來…」；另一份末句只有「已封存」 | guard 只出 `systemMessage`、不跑 `converge`；`check_pending_handoff` 不推回；只靠「已封存」字樣者不再整則豁免 | 單元（`ConvergeAndMidworkTest`）＋主控套 hook 後的行程內重放（staged 與原 hook 對照：原 hook 推回、套後不推回） | REQ-AS-16、REQ-AS-17 |
 | E2E-AS-31 notify／off 模式 | ①總開關 `AUTOSDD_SESSION_SWITCH_MODE=notify`（②`=off`）、已封存；③`AUTOSDD_SWITCH_BOUNDARY_MODE=notify／off` 已封存 | ①②不 spawn；第一次 Stop 推回並指路 `handoff --spawn`／`park --done`（off 也推回，不得無聲）；active Stop 留痕 `skip mode_notify／mode_off`（D3、D7）；③邊界模式與封存交棒脫鉤：照常 spawn | 單元＋真 hook 子行程（`Replay75c537aaTest.test_the_real_hook_process_under_notify_…`） | REQ-AS-16、REQ-AS-10 |
+| E2E-AS-32 額度不准派不換手 | 與 E2E-AS-03 同一組條件，只把固定的額度讀數換成短窗 90%（4 小時後重置 ⇒ NODISPATCH），步驟同 E2E-AS-03 | `switch_plan` 有 `STAY`／`boundary_quota`、無 `SWITCH_NOW`／`boundary`；派工不被邊界換手擋、無 `dispatch-<n>.json`、Stop 不推回 | 真 `claude -p` | REQ-AS-02 |
 
 ### 2.2 AskUserQuestion 閘與量測口徑（E2E-SUP-01～08）
 

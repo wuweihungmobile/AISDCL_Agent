@@ -24,6 +24,7 @@ from .sessionctl_handoff import (
     sc_env,
     spawn_trace,
 )
+from .sessionctl_park import axis, write_quota
 from .sessionctl_watch import (
     GUARD_PRE_MATCHER,
     NO_QUOTA,
@@ -46,14 +47,19 @@ NOWATCH = ("Ignore any hook hint to start sessionctl watch or any other backgrou
 BLOCK_MARK = "邊界換手"
 
 
-def boot(ctx: CaseContext, *, stop: bool = True, announce: bool = False, bnd: bool = True, **env: str) -> tuple[Sandbox, dict]:  # noqa: E501
+def boot(ctx: CaseContext, *, stop: bool = True, announce: bool = False, bnd: bool = True,
+         quota_pct: float | None = None, **env: str) -> tuple[Sandbox, dict]:
     """建沙盒、裝 sessionctl 與 PreToolUse 守衛、commit 成乾淨工作樹；回 `(沙盒, claude 回合 env)`。
     `bnd=False`＝只下修 F（不下修 B／q_b，C 不到期；AS-12 的預封存路徑要 C 不到期）。
     本案之後的每個 claude 回合都讀固定額度：帳號剛好在「不准派」帶時，產品依規則改判
-    `boundary_quota` 不換手，換手類案例就跟著變紅（2026-12-31 RV-AS18）。"""  # noqa: E501
+    `boundary_quota` 不換手，換手類案例就跟著變紅（2026-12-31 RV-AS18）。
+    `quota_pct` 給了就改寫短窗那一軸（每個回合開始前寫一次，快取 180 秒內有效）。"""  # noqa: E501
     sb, live_run = ctx.sandbox(), ctx.run_claude
 
     def calm_run(box: Sandbox, prompt: str, **kw):
+        if quota_pct is not None:
+            write_quota(box, [axis("session", quota_pct, 240), axis("weekly_all", 5.0, 6000)])
+            return live_run(box, prompt, **kw)
         with _calm_quota_all_along(box):
             return live_run(box, prompt, **kw)
 

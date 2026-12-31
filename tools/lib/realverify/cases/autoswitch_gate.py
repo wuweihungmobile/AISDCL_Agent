@@ -64,6 +64,25 @@ def rv_as03(ctx: CaseContext) -> None:
     ctx.evidence(f"RV-AS03 {sb.sid[:8]} 阻斷 {len(errs)} 次；{side[0].name} prompt 逐字相符；plan={rows[-1].get('reason')}")  # noqa: E501
 
 
+@case("RV-AS32", "autoswitch", refs=("E2E-AS-32", "REQ-AS-02"))
+def rv_as32(ctx: CaseContext) -> None:
+    """與 RV-AS03 同一組條件，只把固定的額度讀數換成高水位（短窗 90%、4 小時後重置 ⇒ NODISPATCH）：
+    換手到期也不換：派工不擋、不落 dispatch 檔，`switch_plan` 寫 STAY／boundary_quota。"""
+    sb, env = boot(ctx, quota_pct=90.0)
+    tr = _go(ctx, sb, env, READ_AGENT, timeout=170)  # 額度快取 180 秒過期
+    ctx.check(bool(tool_uses(tr, "Agent")), "模型沒派 Agent：沒走到派工邊界（依賴模型行為，重跑）")
+    rows = plans(sb, sb.sid)
+    got = [(r.get("action"), r.get("reason")) for r in rows]
+    ctx.check(any(_is(r, "STAY", "boundary_quota") for r in rows),
+              f"switch_plan 沒有 STAY／boundary_quota：{got}")
+    ctx.check(not any(_is(r, "SWITCH_NOW", "boundary") for r in rows), f"不准派時仍判換手：{got}")
+    ctx.check(not hook_errors(tr), f"不准派時派工仍被邊界換手擋下：{hook_errors(tr)[:1]}")
+    left = sorted(p.name for p in handoff_dir(sb).glob("*.dispatch-*.json"))
+    ctx.check(not left, f"不准派時不得落派工原文檔：{left}")
+    ctx.check(not stop_pushes(tr), "不准派時 Stop 不得推回要換手")
+    ctx.evidence(f"RV-AS32 {sb.sid[:8]} 短窗 90%：plan={got}；Agent 未被邊界換手擋")
+
+
 @case("RV-AS04", "autoswitch", refs=("E2E-AS-04",))
 def rv_as04(ctx: CaseContext) -> None:
     """無在飛代理、C 到期：結束回合 ⇒ Stop 第一次被推回封存（含「邊界換手」）；finalize 後 `.sealed` 存在；

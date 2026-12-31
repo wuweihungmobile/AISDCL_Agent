@@ -541,6 +541,7 @@
     {"id": "E2E-AS-29", "prd": "TCS-AutoSwitch E2E-AS-29（對應 REQ-AS-16）", "class": "normal", "e2e": ["RV-AS29"], "why": "開窗 worker 失敗可重試有上限，用盡指路手動"},
     {"id": "E2E-AS-30", "prd": "TCS-AutoSwitch E2E-AS-30（對應 REQ-AS-16、REQ-AS-17）", "class": "normal", "e2e": ["RV-AS30"], "why": "要開窗時半途停工閘讓路，不開窗時照常推回"},
     {"id": "E2E-AS-31", "prd": "TCS-AutoSwitch E2E-AS-31（對應 REQ-AS-16、REQ-AS-10）", "class": "normal", "e2e": ["RV-AS31"], "why": "關閉自動換手時仍推回指路手動交棒、不得無聲"},
+    {"id": "E2E-AS-32", "prd": "TCS-AutoSwitch E2E-AS-32（對應 REQ-AS-02）", "class": "normal", "e2e": ["RV-AS32"], "why": "額度不准派的時候，換手到期也不換"},
     {"id": "E2E-SUP-01", "prd": "TCS-AutoSwitch E2E-SUP-01（對應 REQ-SUP-01）", "class": "normal", "e2e": ["RV-SUP01"], "why": "事故重放：在飛代理時詢問掌舵者被擋"},
     {"id": "E2E-SUP-04", "prd": "TCS-AutoSwitch E2E-SUP-04（對應 REQ-SUP-06）", "class": "normal", "e2e": ["RV-SUP04"], "why": "監督缺口指標與凍結金標一致（重放）"},
     {"id": "E2E-SUP-05", "prd": "TCS-AutoSwitch E2E-SUP-05（對應 REQ-SUP-05）", "class": "normal", "e2e": ["RV-SUP05"], "why": "有 watch 憑證的區間不算無人監督（重放）"},
