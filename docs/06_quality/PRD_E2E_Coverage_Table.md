@@ -113,7 +113,6 @@
 > 證據時效：RV-NMA5（PASS 2026-12-30T23:05:29Z）⇐ tools/lib/proc_tree.py 於 2026-12-31T09:53:09+08:00 改動
 > 證據時效：RV-NMA6（PASS 2026-12-30T22:48:32Z）⇐ tools/lib/proc_tree.py 於 2026-12-31T09:53:09+08:00 改動
 > 證據時效：RV-NMA7（PASS 2026-12-30T22:55:48Z）⇐ tools/lib/proc_tree.py 於 2026-12-31T09:53:09+08:00 改動
-> 證據時效：RV-NMA8（PASS 2026-12-30T22:58:09Z）⇐ tools/lib/realverify/cases/last_stop.py 於 2026-12-31T09:56:12+08:00 改動
 > 證據時效：RV-NMA9（PASS 2026-12-30T22:50:22Z）⇐ tools/lib/realverify/cases/last_stop.py 於 2026-12-31T09:56:12+08:00 改動
 > 證據時效：RV-OW1（PASS 2026-12-30T22:59:07Z）⇐ tools/lib/proc_tree.py 於 2026-12-31T09:53:09+08:00 改動
 > 證據時效：RV-PB1（PASS 2026-12-30T23:16:52Z）⇐ tools/lib/proc_tree.py 於 2026-12-31T09:53:09+08:00 改動
@@ -939,7 +938,7 @@
 |  |  | RV-NMA9 | 2026-12-30T22:50:22Z RV-NMA9 | pass |  |
 | R-4.5.17-2 | PRD §4.5.17 R-4.5.17-2 | RV-NMA1 | 2026-12-30T23:01:44Z RV-NMA1 | pass | 證據過期 |
 |  |  | RV-NMA2 | 2026-12-30T23:01:17Z RV-NMA2 | pass |  |
-|  |  | RV-NMA8 | 2026-12-30T22:58:09Z RV-NMA8 | pass |  |
+|  |  | RV-NMA8 | 2026-12-31T03:02:13Z RV-NMA8 | pass |  |
 |  |  | RV-NMA10 | 2026-12-30T22:52:17Z RV-NMA10 | pass |  |
 | R-4.5.17-3 | PRD §4.5.17 R-4.5.17-3 | RV-NMA5 | 2026-12-30T23:05:29Z RV-NMA5 | pass | 證據過期 |
 |  |  | RV-NMA6 | 2026-12-30T22:48:32Z RV-NMA6 | pass |  |

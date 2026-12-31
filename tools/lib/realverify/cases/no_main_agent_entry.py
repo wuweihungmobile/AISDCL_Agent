@@ -2,7 +2,7 @@
 # WHY：全檔以中文敘述斷言訊息，寬字元計 2 欄、折行會切斷句意。
 """no_main_agent 家族的各入口（OI-20261229-003；E2E-NMA-01、03、06～10、16、17、24、25）。
 
-RV-NMA8 事故重放（真逐字稿前段＋過期 park＋`Start-ScheduledTask` 叫起哨兵）。
+RV-NMA8 事故重放（事故逐字稿的凍結樣本＋過期 park＋`Start-ScheduledTask` 叫起哨兵）。
 RV-NMA9 主視窗活著／不在時的哨兵收場與放行開關（開關寫進檔案無效、人關與活視窗仍擋）。
 RV-NMA10 人關之後其餘入口（park 到點、哨兵內 parkearly／park_takeover、Stop 備援開窗）。
 RV-NMA11 `sessionctl stop`：續跑子行程在跑時下 stop、排程器量不到時不得宣稱停好。
@@ -108,17 +108,12 @@ def _audit_log(sid: str) -> Path:
 
 @case("RV-NMA8", "no_main_agent", refs=("§4.5.17", "OI-20261229-003", "E2E-NMA-01"), sched=True)
 def rv_nma8(ctx: CaseContext) -> None:
-    """事故重放：真逐字稿前 1603 行＋人關紀錄＋過期但 armed 的 park＋`Start-ScheduledTask` 叫起哨兵。"""
-    real = ls._real_transcript()  # 沒有這份就 ENV，不得判 PASS
+    """事故重放：事故逐字稿的凍結樣本＋人關紀錄＋過期但 armed 的 park＋`Start-ScheduledTask` 叫起哨兵。"""
     sb = _box(ctx)
     with park_cleanup(sb):
         _setup(ctx, sb)
         transcript = sb.home / "userhome" / ".claude" / "projects" / "nma-sandbox" / f"{sb.sid}.jsonl"
-        with real.open("r", encoding="utf-8", errors="replace") as src, transcript.open("w", encoding="utf-8", newline="\n") as dst:
-            for number, line in enumerate(src, 1):
-                dst.write(line.replace(ls._SID, sb.sid))
-                if number >= ls._LINES:
-                    break
+        transcript.write_bytes(ls._FIXTURE.read_bytes())  # 樣本不含 sid，認窗靠檔名
         _hook(ctx, sb, "SessionStart")
         label, _pkg = _park(ctx, sb)
         _edit_marker(sb, fire_at=(datetime.now().astimezone() - timedelta(hours=1)).isoformat())
