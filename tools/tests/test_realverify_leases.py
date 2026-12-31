@@ -8,6 +8,8 @@ WHY：DEF-200-632——代理被切斷時 `finally` 不會跑，真排程到點�
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import json
 import sys
 import unittest
@@ -220,6 +222,33 @@ class RunnerWiringTest(_Base):
                 mock.patch.object(leases, "discover_sweep", return_value=[
                     "AutoSDD_RealVerify_leak"]):
             self.assertEqual(runner.run("t", [self._case()], write_ledger=False), 1)
+
+    def _verdict_line(self, *, leaked=(), notes=()):
+        out = runner.Outcome("RV-T-s", "pass", notes=list(notes))
+        with mock.patch.object(leases_discover, "preflight", return_value=([], {})), \
+                mock.patch.object(runner, "_take", return_value=None), \
+                mock.patch.object(runner, "run_case", return_value=out), \
+                mock.patch.object(sched, "sched_lock", mock.MagicMock()), \
+                mock.patch.object(leases, "revoke_run", return_value=[]), \
+                mock.patch.object(leases, "discover_sweep", return_value=list(leaked)), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            runner.run("t", [self._case()], write_ledger=False)
+        return said.getvalue().splitlines()[-1]
+
+    def test_the_verdict_line_names_a_sched_leak(self):
+        line = self._verdict_line(leaked=["AutoSDD_RealVerify_leak"])
+        self.assertTrue(line.startswith("REALVERIFY_VERDICT=fail reason=sched_leak n=1 "), line)
+
+    def test_the_verdict_line_names_residue(self):
+        line = self._verdict_line(notes=["RESIDUE cleanup OSError: busy"])
+        self.assertIn(" reason=residue n=1 ", line)
+
+    def test_the_verdict_line_names_every_cause_in_order(self):
+        line = self._verdict_line(leaked=["x"], notes=["note", "RESIDUE y"])
+        self.assertIn(" reason=sched_leak reason=residue n=1 ", line)
+
+    def test_a_clean_batch_has_no_reason(self):
+        self.assertNotIn("reason=", self._verdict_line(notes=["SNAPSHOT-NOISE n=1"]))
 
     def test_cleanup_all_rv_is_gone_and_sched_remove_lives_only_in_leases(self):
         self.assertFalse(hasattr(sched, "cleanup_all_rv"))

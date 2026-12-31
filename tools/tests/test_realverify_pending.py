@@ -226,7 +226,7 @@ class PendingRunTest(unittest.TestCase):
                                   pending.Limits(1, 1, 1), start=lambda *a: child,
                                   sleep=fake_sleep, clock=Clock(), out=said.append)
         self.assertIn("[FAIL] RV-X SIDE-EFFECT LEAK", said)
-        self.assertEqual(results[0].reason, "leak")
+        self.assertEqual(results[0].reasons, ("leak",))
 
     def test_a_leak_is_not_rerun_into_a_pass(self) -> None:
         """為什麼這重要：洩漏是東西真的留在機器上，不是被同批干擾；重跑過就當沒事，整批就是假綠。
@@ -248,7 +248,8 @@ class PendingRunTest(unittest.TestCase):
                 got = pending.run(ROOT, [pending.Item("RV-X", False, False, 1.0)],
                                   pending.Limits(1, 1, 1), start=start, sleep=fake_sleep,
                                   clock=Clock(), out=lambda *a: None)
-                self.assertEqual([(r.rc, r.alone, r.reason) for r in got], [(1, False, "leak")])
+                self.assertEqual([(r.rc, r.alone, r.reasons) for r in got],
+                                 [(1, False, ("leak",))])
 
     def test_ctrl_c_kills_running_cases(self) -> None:
         """為什麼這重要：按 Ctrl-C 時沒砍掉的子行程會變孤兒，繼續燒額度、繼續改檔。
@@ -287,6 +288,53 @@ class PendingMainTest(unittest.TestCase):
                 rc = pending.main(ROOT)
         self.harness = harness
         return rc, buf.getvalue()
+
+    def _run_logs(self, first: str, second: str = "[PASS] RV-X \n"):
+        """一案兩次嘗試各給一份 log：第一次 rc=1，重跑 rc=0。回（rc, 末行, 起跑紀錄）。"""
+        starts: list[bool] = []
+        with tempfile.TemporaryDirectory(prefix="rv_pending_") as tmp:
+            logs = {False: Path(tmp) / "x.log", True: Path(tmp) / "x.alone.log"}
+            logs[False].write_text(first, encoding="utf-8")
+            logs[True].write_text(second, encoding="utf-8")
+
+            def spawn(_root, _item, _limits, _logdir, alone):
+                starts.append(alone)
+                return SimpleNamespace(poll=lambda: 0 if alone else 1, log=logs[alone],
+                                       kill=lambda: None)
+
+            with (mock.patch.object(pending, "choose",
+                                    return_value=[pending.Item("RV-X", False, False, 1.0)]),
+                  mock.patch.object(pending, "spawn", side_effect=spawn),
+                  mock.patch.object(pending.coverage, "write"),
+                  mock.patch.object(pending.endurance_env, "trace_dir", return_value=Path(tmp)),
+                  mock.patch.object(pending, "run", run_with_fakes()),
+                  contextlib.redirect_stdout(io.StringIO()) as buf):
+                rc = pending.main(ROOT)
+        return rc, buf.getvalue().splitlines()[-1], starts
+
+    def test_a_rerun_that_passes_keeps_the_first_reason(self) -> None:
+        """為什麼這重要：孤兒與殘留重跑過可以算通過，但發生過的事不能從總表消失。"""
+        for why in ("orphans", "residue"):
+            with self.subTest(why=why):
+                rc, last, starts = self._run_logs(
+                    f"REALVERIFY_VERDICT=fail reason={why} n=1 fail=['RV-X']\n")
+                self.assertEqual((rc, starts), (0, [False, True]))
+                self.assertIn(f"PENDING_VERDICT=ok reason={why} n=1 pass=1", last)
+
+    def test_a_sched_leak_is_not_rerun_into_a_pass(self) -> None:
+        """為什麼這重要：留在排程器裡的工作是真的洩漏，重跑過不等於沒發生。"""
+        rc, last, starts = self._run_logs(
+            "[PASS] RV-X \nREALVERIFY_VERDICT=fail reason=sched_leak n=1 fail=['x']\n")
+        self.assertEqual((rc, starts), (1, [False]))
+        self.assertIn("PENDING_VERDICT=fail reason=sched_leak n=1", last)
+
+    def test_every_reason_of_both_attempts_survives(self) -> None:
+        """為什麼這重要：只取第一個成因，後面的（可能是洩漏）就被蓋掉。"""
+        rc, last, _ = self._run_logs(
+            "REALVERIFY_VERDICT=fail reason=residue reason=orphans n=1 fail=['RV-X']\n",
+            "REALVERIFY_VERDICT=pass reason=other n=1 fail=[]\n")
+        self.assertEqual(rc, 0)
+        self.assertIn("PENDING_VERDICT=ok reason=orphans reason=other reason=residue n=1", last)
 
     def test_both_attempts_fail_is_fail(self) -> None:
         """為什麼這重要：兩次都失敗才是真的壞；rc 要讓呼叫端分得出來。

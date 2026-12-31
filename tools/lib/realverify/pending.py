@@ -5,8 +5,9 @@
      會花額度的不超過 `quota` 個。三個名額各自獨立地擋；放不下就等有人結束，不得卡住。
   2. **失敗單獨重跑**：第一輪沒過的案例（含異常結束），全部跑完後**一次一個**單獨再跑一次，
      以第二次為準（第一次失敗常只是被同批的別人干擾）。rc=2（環境缺件）也重跑一次：同批的沙盒
-     一起問額度端點會被限流（429），「量不到額度」常是我們自己造成的。**偵測到洩漏的不重跑**：
-     東西真的留在機器上，重跑過不等於沒發生，直接判失敗。
+     一起問額度端點會被限流（429），「量不到額度」常是我們自己造成的。**偵測到洩漏的不重跑**
+     （`leak`、`sched_leak`）：東西真的留在機器上，重跑過不等於沒發生，直接判失敗。其他成因
+     （`orphans`、`residue`）重跑通過算通過，但兩次的成因取聯集、留在最後的判決行。
   3. **有兩種案例單獨跑**（`SOLO_CASES`／`SOLO_FAMILIES`，等平行段結束後一次一個）：會再跑別的
      案例的，和別人同時跑等於疊好幾套；會跑真全套的（真 `git push`），會把整台機器的核心吃滿、害
      同時在跑的別人逾時。其中 RV-SE03 會把全部案例平行跑一遍、各自入帳，所以要補它時先跑它，再重新
@@ -44,6 +45,8 @@ SOLO_CASES = frozenset({FULL_SWEEP, "RV-SE11"})
 SOLO_FAMILIES = frozenset({"autopilot-pd"})
 #: 子行程回報的洩漏：案例層的字樣與批次層的 `reason=`。
 LEAK, LEAK_MARK = "leak", "SIDE-EFFECT LEAK"
+#: 這幾種成因不重跑（WHY 見檔頭第 2 條）。
+NO_RERUN = frozenset({LEAK, "sched_leak"})
 #: rc → 結果字（0 通過、1 失敗、2 環境缺件）。
 _STATUS = {0: "pass", 2: "env"}
 
@@ -71,7 +74,7 @@ class Result:
     secs: float
     log: Path
     alone: bool = False  # True＝這是單獨重跑的結果
-    reason: str = ""  # 子行程判決行的 `reason=`（leak／orphans）
+    reasons: tuple[str, ...] = ()  # 子行程回報的全部成因（排序、不重複；含重跑前那一次）
 
 
 # ------------------------------------------------------------------ 接縫（測試可替換）
@@ -177,9 +180,11 @@ def run(root: Path, items: list[Item], limits: Limits, *,
 
     def finish(item: Item, handle, began: float, alone: bool, label: str) -> Result:
         lines = _judgement(handle.log)
-        why = LEAK if any(LEAK_MARK in ln for ln in lines) else next(
-            (m[1] for ln in lines if (m := re.search(r" reason=(\w+)", ln))), "")
-        res = Result(item.id, handle.poll(), max(0.0, clock() - began), handle.log, alone, why)
+        why = {w for ln in lines for w in re.findall(r" reason=(\w+)", ln)}
+        if any(LEAK_MARK in ln for ln in lines):
+            why.add(LEAK)
+        res = Result(item.id, handle.poll(), max(0.0, clock() - began), handle.log, alone,
+                     tuple(sorted(why)))
         out(f"[{label}] {res.id} {_STATUS.get(res.rc, 'fail')} {res.secs:.1f}s")
         for ln in lines:
             out(ln)
@@ -202,7 +207,7 @@ def run(root: Path, items: list[Item], limits: Limits, *,
         # 一次一個：先跑該單獨跑的，再把沒過的重跑一次（洩漏不重跑）
         by_id = {i.id: i for i in items}
         todo = [(i, None) for i in items if i.solo]
-        todo += [(by_id[r.id], r) for r in results if r.rc != 0 and r.reason != LEAK]
+        todo += [(by_id[r.id], r) for r in results if r.rc != 0 and not NO_RERUN & set(r.reasons)]
         for n, (item, first) in enumerate(todo, start=1):
             began = clock()
             alone_now.append(handle := start(item, True))
@@ -213,6 +218,7 @@ def run(root: Path, items: list[Item], limits: Limits, *,
             if first is None:
                 results.append(res)
             else:
+                res.reasons = tuple(sorted({*first.reasons, *res.reasons}))
                 results[results.index(first)] = res
     except BaseException:  # 不只 Ctrl-C：起到一半出錯時，先起的也不能留在背後繼續跑
         for handle in [j[1] for j in running] + alone_now:
@@ -301,7 +307,7 @@ def main(root: Path = REPO, *, workers: int | None = None, sched: int | None = N
     wall = time.monotonic() - t0
     for res in results:
         if res.rc != 0:
-            how = "單獨重跑仍失敗" if res.alone else res.reason or "沒有重跑"
+            how = "單獨重跑仍失敗" if res.alone else "、".join(res.reasons) or "沒有重跑"
             print(f"✗ {res.id} {_STATUS.get(res.rc, 'fail')}（{how}） log={res.log}")
     table = "ok"
     try:
@@ -315,7 +321,7 @@ def main(root: Path = REPO, *, workers: int | None = None, sched: int | None = N
     n_fail = len(results) - n_pass - n_env
     n_env += unknown
     interfered = sum(1 for r in results if r.alone and r.rc == 0)
-    why = "".join(f" reason={r}" for r in sorted({r.reason for r in results if r.reason}))
+    why = "".join(f" reason={r}" for r in sorted({w for r in results for w in r.reasons}))
     verdict, rc = (("fail", 1) if n_fail or table != "ok"
                    else ("env", 2) if n_env else ("ok", 0))
     print(f"PENDING_VERDICT={verdict}{why} n={len(results)} pass={n_pass} fail={n_fail} "

@@ -215,14 +215,13 @@ def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_
         leaked += leases.discover_sweep(own_run_id=leases.current_run_id())
     failed = [o.case_id for o in outs if o.status == "fail"]
     envs = [o.case_id for o in outs if o.status == "env"]
-    reason = ""
+    bad = []
     batch_after = _take()
     if batch_before is not None and batch_after is not None:
         items = snapshot.diff(batch_before, batch_after, [t for o in outs for t in o.tokens])
         bad = snapshot.leaks(items)
         if bad:
             failed.append("leak:" + ";".join(snapshot.fmt(i) for i in bad[:5]))
-            reason = " reason=leak"
         elif items:
             print(f"note: 批次 SNAPSHOT-NOISE n={len(items)}（不含本批字樣，不判）")
     for o in outs:
@@ -236,6 +235,10 @@ def run(selection: str, cases: list[Case], *, write_ledger: bool = True, ledger_
             print(f"        note: {n}")
     if leaked:
         failed.append("sched-leak:" + ",".join(leaked))
+    # 成因要全部寫出（下游用 `\w+` 取字，所以用底線）：只寫一個，其餘就會被上層的重跑蓋掉
+    residue = any(n.startswith("RESIDUE") for o in outs for n in o.notes)
+    causes = (("leak", bad), ("sched_leak", leaked), ("residue", residue))
+    reason = "".join(f" reason={word}" for word, hit in causes if hit)
     verdict = "pass" if not failed and not envs else ("env" if not failed else "fail")
     ev = [e for o in outs for e in o.evidence] + ([f"QUOTA-PREFLIGHT {wall}"] if wall else [])
     ev += [f"ENV-MISSING {','.join(envs)}"] if envs else []
