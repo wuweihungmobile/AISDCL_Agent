@@ -1288,7 +1288,7 @@ class SandboxWindowIsMinimizedTest(unittest.TestCase):
 
     def test_only_a_sandbox_console_is_minimized(self):
         newcon = 0x10
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(prefix="ss_quietwin_") as tmp:
             sbx = Path(tmp) / "AutoSDD_RealVerify_sbx_unit" / "wt"
             real = Path(tmp) / "repo"
             sbx.mkdir(parents=True)
