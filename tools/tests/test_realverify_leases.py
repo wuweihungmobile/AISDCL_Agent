@@ -173,7 +173,8 @@ class DiscoverSweepTest(_Base):
         self.assertEqual(self.existing, {"AutoSDD_RealVerify_theirs"})
 
     def test_a_task_registered_while_we_are_listing_is_kept(self):
-        """別的行程先記帳、再登記：列得到它的那一刻帳上一定有它。先讀帳再列，剛登記的就會被當殘留撤掉。"""
+        """別的行程先記帳、再登記：列得到它的那一刻帳上一定有它。
+        先讀帳再列，剛登記的就會被當殘留撤掉。"""
         self.alive[4242] = (True, STARTED)
 
         def listing():
