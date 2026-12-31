@@ -16,6 +16,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import proc_tree
 import sandbox_scope
 import transcript_activity
 
@@ -41,7 +42,10 @@ def default_runner(argv, *, cwd=None, env=None, creationflags=0, wait=True):
     """預設 runner（測試一律注入假的）；失敗不拋，回 `(rc≠0, 錯誤文字, None)`。"""
     try:
         if not wait:
-            proc = subprocess.Popen(argv, cwd=cwd, env=env, creationflags=creationflags)
+            # 沙盒（真機驗證）開的新視窗一律最小化、不搶焦點；人真的換視窗時 `extra` 是空的
+            quiet = cwd and sandbox_scope.is_sandbox(cwd)
+            extra = proc_tree.quiet_window_kwargs() if quiet else {}
+            proc = subprocess.Popen(argv, cwd=cwd, env=env, creationflags=creationflags, **extra)
             return 0, "", proc.pid
         done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=60, check=False,

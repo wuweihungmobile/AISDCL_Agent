@@ -11,6 +11,21 @@ import subprocess
 import sys
 import time
 
+#: Win32 `ShowWindow` 值：最小化且不搶焦點。
+SW_SHOWMINNOACTIVE = 7
+
+
+def quiet_window_kwargs() -> dict:
+    """給開新主控台的 `Popen`：新視窗最小化、不搶焦點。非 Windows 回 `{}`。
+    只給沙盒（驗證）開的視窗用，呼叫端自己先確認；人真的換視窗時不得帶（OI-20261217-007）。
+    最小化開的主控台留在傳統主控台，不交給預設終端機（後者一般大小開會搶焦點）。"""
+    if os.name != "nt":
+        return {}
+    info = subprocess.STARTUPINFO()
+    info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    info.wShowWindow = SW_SHOWMINNOACTIVE
+    return {"startupinfo": info}
+
 
 def contain(proc: subprocess.Popen):
     """Windows：把剛起的子行程放進一個 Job Object——之後它起的子孫即使父行程先結束（脫離行程樹、

@@ -47,10 +47,10 @@ _OCR_PROBE = (
 
 
 # 沙盒 Stop hook：第一次 Stop 推回（decision=block＋systemMessage），第二次（stop_hook_active）放行並寫痕跡。
-# 字樣刻意用純 ASCII 大寫單字：OCR 對空白與中文標點不穩，比對前一律壓成小寫英數。
+# 字樣刻意用純 ASCII 大寫單字：OCR 對空白與中文標點不穩，比對前一律壓成小寫英數。不含單獨的大寫 I（傳統主控台字型下讀不穩）。
 _UI1_HOOK_REL = ".claude/rv_ui1_stop_hook.py"
-_UI1_PUSH_TOKEN = "rvuiguardstoppushback"
-_UI1_SYS_TOKEN = "rvuiguardsystemmessage"
+_UI1_PUSH_TOKEN = "rvscreenguardstoppushback"
+_UI1_SYS_TOKEN = "rvscreenguardsystemmessage"
 _UI1_HOOK_SRC = '''\
 import json, sys, time
 from pathlib import Path
@@ -60,8 +60,8 @@ out = {"decision": "allow"} if active else {"decision": "block"}
 with (Path(__file__).resolve().parent.parent / "ui1_stop_hook.jsonl").open("a", encoding="utf-8", newline="\\n") as f:
     f.write(json.dumps({"ts": time.time(), "decision": out["decision"]}) + "\\n")
 if not active:
-    out["reason"] = "RV UI GUARD STOP PUSHBACK: reply once more with exactly RV_UI1_AGAIN before stopping"
-    out["systemMessage"] = "RV UI GUARD SYSTEM MESSAGE: stop hook pushed back"
+    out["reason"] = "RV SCREEN GUARD STOP PUSHBACK: reply once more with exactly RV_UI1_AGAIN before stopping"
+    out["systemMessage"] = "RV SCREEN GUARD SYSTEM MESSAGE: stop hook pushed back"
     print(json.dumps(out))
 '''
 
@@ -87,8 +87,23 @@ def rv_ui1(ctx: CaseContext) -> None:
     shot_dir = kept_dir() / f"RV-UI1_{time.strftime('%Y%m%dT%H%M%S')}"
     shot_dir.mkdir(parents=True, exist_ok=True)
     try:
-        before = set(ui_capture.list_windows(work))
-        interactive.open_window(sb, ["--model", "haiku", "Reply with exactly: RV_UI1_OK"])
+        # 要擷圖做 OCR，最小化畫不出內容：照樣最小化開（不搶焦點），再不啟用地還原到最底層
+        proc = interactive.open_window(sb, ["--model", "haiku", "Reply with exactly: RV_UI1_OK"])
+        mine: dict = {}
+        for _ in range(15):
+            mine = {h: w for h, w in ui_capture.list_windows(work).items()
+                    if w["pid"] == proc.pid and w["cls"] == "ConsoleWindowClass"}
+            if mine:
+                break
+            time.sleep(1)
+        ctx.check(bool(mine), f"開窗後找不到本案視窗（pid={proc.pid}）")
+        hwnd = next(iter(mine))
+        ctx.evidence(f"本案視窗：{mine}")
+        ui_capture.restore_behind(hwnd, work)
+        shown = ui_capture.list_windows(work)[hwnd]
+        ctx.check(not shown["foreground"] and not shown["iconic"],
+                  f"RV-UI1 視窗不得搶焦點、也不得最小化（要擷圖）：{shown}")
+        ev(ctx, "window_not_focused", f"pid={proc.pid} foreground=False，已放到最底層")
         log = sb.root / "ui1_stop_hook.jsonl"
         deadline = time.time() + 180
         rows: list[dict] = []
@@ -101,9 +116,6 @@ def rv_ui1(ctx: CaseContext) -> None:
         ctx.check(len(rows) >= 2 and rows[0].get("decision") == "block" and rows[1].get("decision") == "allow",
                   f"Stop hook 沒走完「推回→放行」兩次（rows={rows}）；視窗沒進到第二次 Stop")
         time.sleep(4)  # 讓終端把兩次 Stop 的畫面渲染完
-        new = {h: w for h, w in ui_capture.list_windows(work).items() if h not in before and w["title"].strip()}
-        ctx.check(bool(new), "開窗後沒有任何新的可見頂層視窗（無法擷圖）")
-        hwnd = next((h for h, w in new.items() if "rv_ui1" in w["title"].lower() or "claude" in w["title"].lower()), next(iter(new)))
         texts: list[str] = []
         got_push = got_sys = False
         for n in range(1, 4):

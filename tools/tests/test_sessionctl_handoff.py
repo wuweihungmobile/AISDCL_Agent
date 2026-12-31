@@ -1277,6 +1277,32 @@ class RealRosterIntegrationTest(_Base):
         self.assertIn("鏈上的審查鏡", package.read_text(encoding="utf-8"))
 
 
+class SandboxWindowIsMinimizedTest(unittest.TestCase):
+    """沙盒開的新視窗最小化、不搶焦點；人真的換視窗時 Popen 參數一字不變（OI-20261217-007）。"""
+
+    def _popen_kwargs(self, cwd: Path, flags: int) -> dict:
+        with unittest.mock.patch.object(build.subprocess, "Popen") as popen:
+            popen.return_value.pid = 1
+            build.default_runner(["claude"], cwd=str(cwd), creationflags=flags, wait=False)
+        return popen.call_args.kwargs
+
+    def test_only_a_sandbox_console_is_minimized(self):
+        newcon = 0x10
+        with tempfile.TemporaryDirectory() as tmp:
+            sbx = Path(tmp) / "AutoSDD_RealVerify_sbx_unit" / "wt"
+            real = Path(tmp) / "repo"
+            sbx.mkdir(parents=True)
+            real.mkdir()
+            got = self._popen_kwargs(sbx, newcon)
+            if os.name == "nt":
+                self.assertEqual(got["startupinfo"].wShowWindow, 7)
+                self.assertTrue(got["startupinfo"].dwFlags & build.subprocess.STARTF_USESHOWWINDOW)
+            else:
+                self.assertNotIn("startupinfo", got)
+            self.assertEqual(sorted(self._popen_kwargs(real, newcon)),
+                             ["creationflags", "cwd", "env"])
+
+
 class SpawnTraceToStopIdentityTest(_Base):
     """`handoff.spawn` 留的痕跡 ↔ `procstop` 驗身分：痕跡要帶 sid、時間；驗不到就不砍。"""
 

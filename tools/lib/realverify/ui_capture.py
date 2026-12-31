@@ -25,6 +25,10 @@ public static class RvWin {
   public delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -39,10 +43,14 @@ public static class RvWin {
       var c = new StringBuilder(128); GetClassName(h, c, 128);
       uint pid; GetWindowThreadProcessId(h, out pid);
       RECT r; GetWindowRect(h, out r);
-      o.Add(h.ToInt64() + "\t" + pid + "\t" + c + "\t" + (r.R - r.L) + "x" + (r.B - r.T) + "\t" + t);
+      o.Add(h.ToInt64() + "\t" + pid + "\t" + c + "\t" + (r.R - r.L) + "x" + (r.B - r.T) + "\t" + (IsIconic(h) ? 1 : 0) + "\t" + (h == GetForegroundWindow() ? 1 : 0) + "\t" + t);
       return true; }, IntPtr.Zero);
     return o;
   }
+  // SW_SHOWNOACTIVATE 還原，再放 HWND_BOTTOM（SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE）
+  public static bool Behind(long hwnd) {
+    ShowWindow(new IntPtr(hwnd), 4);
+    return SetWindowPos(new IntPtr(hwnd), new IntPtr(1), 0, 0, 0, 0, 0x13); }
   public static string Shot(long hwnd, string path) {
     var h = new IntPtr(hwnd); RECT r; GetWindowRect(h, out r);
     int w = r.R - r.L, ht = r.B - r.T; if (w <= 0 || ht <= 0) return "EMPTY";
@@ -87,16 +95,24 @@ def _run_ps(script: str, workdir: Path, name: str, args: list[str], timeout: int
 
 
 def list_windows(workdir: Path) -> dict[int, dict]:
-    """目前全部可見頂層視窗：`{hwnd: {pid, cls, size, title}}`。"""
+    """目前全部可見頂層視窗：`{hwnd: {pid, cls, size, iconic, foreground, title}}`。"""
     r = _run_ps(_PS_COMMON + "[RvWin]::List() | ForEach-Object { $_ }\n", workdir, "ui_list.ps1", [])
     if r.returncode != 0:
         raise EnvMissing(f"列舉視窗失敗 rc={r.returncode} {r.stderr.strip()[:160]}")
     out: dict[int, dict] = {}
     for ln in r.stdout.splitlines():
-        parts = ln.split("\t", 4)
-        if len(parts) == 5 and parts[0].lstrip("-").isdigit():
-            out[int(parts[0])] = {"pid": int(parts[1]), "cls": parts[2], "size": parts[3], "title": parts[4]}
+        parts = ln.split("\t", 6)
+        if len(parts) == 7 and parts[0].lstrip("-").isdigit():
+            out[int(parts[0])] = {"pid": int(parts[1]), "cls": parts[2], "size": parts[3],
+                                  "iconic": parts[4] == "1", "foreground": parts[5] == "1", "title": parts[6]}
     return out
+
+
+def restore_behind(hwnd: int, workdir: Path) -> None:
+    """最小化的視窗還原到最底層、不啟用（最小化畫不出內容；PrintWindow 被蓋住也擷得到）。"""
+    r = _run_ps(_PS_COMMON + f"[RvWin]::Behind({hwnd})\n", workdir, "ui_behind.ps1", [])
+    if r.returncode != 0 or r.stdout.strip() != "True":
+        raise EnvMissing(f"SetWindowPos 失敗 rc={r.returncode} {r.stderr.strip()[:160]}")
 
 
 def screenshot(hwnd: int, png: Path, workdir: Path) -> str:

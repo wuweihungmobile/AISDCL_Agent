@@ -807,6 +807,18 @@ class TrustGateTest(_FakeCarrierMixin, unittest.TestCase):
         self.assertFalse(sb.root.exists())
         self.assertEqual(self._worktrees().count("worktree "), 1, "沙盒 worktree 應已移除")
 
+    def test_open_window_is_quiet_unless_asked_otherwise(self):
+        """沙盒互動視窗最小化、不搶焦點；隱藏主控台不帶（OI-20261217-007）。"""
+        sb = interactive.WorktreeSandbox(root=self.tmp, sid="unit", trust_verdict="ready")
+        for extra, want in (({}, 7), ({"visible": False}, None)):
+            with self.subTest(extra=extra), \
+                    mock.patch.object(interactive, "popen_into") as popen, \
+                    mock.patch.object(interactive.leases, "track_process"), \
+                    mock.patch.object(Sandbox, "env", return_value={}):
+                interactive.open_window(sb, ["hi"], claude="claude", **extra)
+            info = popen.call_args.kwargs.get("startupinfo")
+            self.assertEqual(info.wShowWindow if info else None, want if os.name == "nt" else None)
+
     def test_plain_sandbox_cannot_open_a_window(self):
         with self.assertRaises(interactive.NotTrusted):
             interactive.open_window(Sandbox(root=self.tmp), ["hi"])

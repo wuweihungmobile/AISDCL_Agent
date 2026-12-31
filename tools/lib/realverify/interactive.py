@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from lib.proc_tree import popen_into
+from lib.proc_tree import popen_into, quiet_window_kwargs
 
 from . import leases
 from .driver import EnvMissing, find_claude
@@ -225,14 +225,16 @@ def assert_trusted(sb: Sandbox) -> None:
 
 def open_window(sb: Sandbox, args: list[str], *, visible: bool = True,
                 env_extra: dict | None = None, claude: str | None = None) -> subprocess.Popen:
-    """realverify 內唯一允許起互動 claude 的地方；行程記進 `sb.procs`，清理時連樹砍。"""
+    """realverify 內唯一允許起互動 claude 的地方；行程記進 `sb.procs`，清理時連樹砍。
+    開出的視窗最小化、不搶焦點。"""
     assert_trusted(sb)
     if "-p" in args or "--print" in args:
         raise ValueError("`-p` 不是互動視窗，請用 driver.run_claude")
     leases.track_process([sb.sid, str(sb.home)])  # 視窗行程以沙盒 sid 為鍵：先登記後開（REQ-SE-52）
     proc = popen_into(sb.procs,  # noqa: S603
         [claude or find_claude(), *args], cwd=str(sb.root), env=sb.env(env_extra),
-        creationflags=_NEWCON if visible else _NOWIN)
+        creationflags=_NEWCON if visible else _NOWIN,
+        **(quiet_window_kwargs() if visible else {}))
     return proc
 
 

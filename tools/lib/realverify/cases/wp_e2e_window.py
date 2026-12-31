@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import time
 
+from ..driver import EnvMissing
 from . import CaseContext, case
 from .prd_px_lib import ev
 
@@ -17,6 +18,20 @@ def _new_window_transcript(sb, timeout_s: float = 240):
 
     p = wait_until(lambda: other_transcript(sb), timeout_s, 3.0)
     return Transcript(p, None) if p else None
+
+
+def _check_minimized(ctx, pids: list[int]) -> None:
+    """產品開出的視窗（行程號取自 spawn 痕跡）必須是最小化且不在前景（OI-20261217-007）。"""
+    from .. import ui_capture  # noqa: PLC0415
+
+    seen = ui_capture.list_windows(ctx.tmpdir("autosdd_realverify_probe_"))
+    wins = [w for w in seen.values() if w["pid"] in pids]
+    if not wins:  # 預設終端機不是傳統主控台時視窗屬於別的行程：量不到不算綠
+        raise EnvMissing(f"量不到 pid={pids} 的視窗，無法確認有沒有最小化")
+    ctx.evidence(f"新視窗量測 pid={pids}：{[(w['cls'], w['iconic'], w['foreground']) for w in wins]}")
+    ctx.check(all(w["iconic"] and not w["foreground"] for w in wins),
+              f"沙盒開的視窗沒有最小化（或搶了焦點）：{wins}")
+    ev(ctx, "window_minimized", f"pid={pids} iconic=True foreground=False")
 
 
 def _close_windows(sb, extra_pids=()) -> list[int]:
@@ -46,6 +61,7 @@ def rv_wp13(ctx: CaseContext) -> None:
         rows = spawn_trace(sb, "session_switch_spawned")
         ctx.check(bool(rows), f"沒有 session_switch_spawned 痕跡：rc={rc} {err[:300]}")
         pids = [int(x["pid"]) for x in rows if isinstance(x.get("pid"), int)]
+        _check_minimized(ctx, pids)
         tr = _new_window_transcript(sb)
         ctx.check(tr is not None, f"新視窗沒有在時限內產生自己的逐字稿（rc={rc} {err[:200]}）")
         ok = wait_until(lambda: reads_of(_reload(tr), pkg.name), 240, 5.0)
@@ -92,6 +108,7 @@ def rv_wp62(ctx: CaseContext) -> None:
         files = sorted(pkg.parent.glob(f"{pkg.stem}.forward-*.md"))
         ctx.check(len(files) == 1, f"原文應落檔 1 份：{files}")
         pids = [int(x["pid"]) for x in spawn_trace(sb, "session_switch_spawned") if isinstance(x.get("pid"), int)]
+        _check_minimized(ctx, pids)
         tr = _new_window_transcript(sb)
         ctx.check(tr is not None, "轉送開出的新視窗沒有在時限內產生自己的逐字稿")
         ok = wait_until(lambda: reads_of(_reload(tr), files[0].name), 240, 5.0)
