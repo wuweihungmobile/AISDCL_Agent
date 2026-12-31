@@ -12,8 +12,11 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+
+import claude_session_registry
 
 from lib.proc_tree import popen_into
 
@@ -145,10 +148,65 @@ def _fake_claude_path(sb: Sandbox) -> Path:
     return exe
 
 
+@contextmanager
+def _main_window(sb: Sandbox):
+    """替身「原主視窗」（PRD §4.5.17：到點先看它還在不在）。launchd 起的到點 job 只拿得到
+    `JOB_ENV_KEYS`，`HOME` 是使用者真家目錄，所以登記列寫在那裡的登記目錄、收尾即刪。
+    非 win32 判活＝登記列的 pid 活著且 `sessionId` 相符（`no_main_window.window_state`）。"""
+    proc = popen_into(sb.procs, [PY, "-c", "import time; time.sleep(1800)"], cwd=str(sb.root),
+                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL, creationflags=NOWIN)
+    reg = claude_session_registry.sessions_dir() / f"{proc.pid}.json"
+    try:
+        reg.parent.mkdir(parents=True, exist_ok=True)
+        reg.write_text(json.dumps({"pid": proc.pid, "sessionId": sb.sid, "entrypoint": "cli",
+                                   "cwd": str(sb.root)}), encoding="utf-8")
+        yield
+    finally:
+        reg.unlink(missing_ok=True)
+        proc.kill()
+        proc.wait(timeout=30)
+
+
+def _arm(ctx: CaseContext, drv: _Driver, pkg: Path, exe: Path) -> tuple[str, str]:
+    """真的 `park --at +4 分`；回 (排程標籤, 末行)。"""
+    at = datetime.now().astimezone() + timedelta(minutes=4)
+    r = drv.park(["park", "--session-id", drv.sb.sid, "--at", at.isoformat(timespec="seconds"),
+                  "--note", "realverify QW28", "--pkg", str(pkg), "--claude", str(exe)])
+    last = (r.stdout.strip().splitlines() or [""])[-1]
+    ctx.evidence(f"park rc={r.returncode} last={last!r} err={r.stderr[-300:]!r}")
+    ctx.check(r.returncode == 0 and last.startswith("PARK_VERDICT=armed"),
+              f"park 沒有武裝：rc={r.returncode} {last!r} {r.stderr[-400:]}")
+    label = marker_of(drv.sb)["jobs"][0]["label"]
+    ctx.check(label in drv.job_labels(), f"排程器查不到 {label}")
+    return label, last
+
+
+def _window_gone_control(ctx: CaseContext, drv: _Driver, exe: Path) -> None:
+    """對照：同一條路，只差原視窗已經不在 ⇒ `main_window_gone`、零嘗試、零 spawn。"""
+    sb = drv.sb
+    pkg = prep_pkg(ctx, sb, ctx_tokens=150_000)
+    with _main_window(sb):
+        label, _ = _arm(ctx, drv, pkg, exe)
+    before = len(events(sb))
+    ctx.evidence(f"control fire {drv.fire(label, datetime.fromisoformat(marker_of(sb)['fire_at']))}")
+    mk = marker_of(sb)
+    out = mk.get("outcome") or {}
+    names = [e.get("event") for e in events(sb)[before:]]
+    ctx.evidence(f"control status={mk['status']} outcome={out} events={names}")
+    ctx.check(mk["status"] == "failed" and out.get("event") == "main_window_gone",
+              f"視窗不在應收在 failed／main_window_gone：{mk['status']} {out}")
+    ctx.check(out.get("attempts") == [], f"視窗不在不得有任何嘗試：{out.get('attempts')}")
+    ctx.check(not (sb.root / "bin" / "claude_calls.log").exists()
+              and not {"park_spawned", "park_resumed", "park_chain_failed"} & set(names),
+              f"視窗不在不得有任何 spawn：{names}")
+
+
 @case("RV-QW28", "quotawall", refs=("E2E-QW-28", "REQ-QW-38", "REQ-QW-61"), lease_minutes=30)
 def rv_qw28(ctx: CaseContext) -> None:
-    """E2E-QW-28：park 末行與 keepwarm 首行 `backup=absent(platform)`；keepwarm 心跳 ≥2 行；keepwarm 被殺後到點 ⇒
-    attempts＝`platform_unsupported`、`status=failed`、handback／通知佇列寫入、零 spawn；`launchctl list` 沙盒前綴 0 殘留。"""
+    """E2E-QW-28：park 末行與 keepwarm 首行 `backup=absent(platform)`；keepwarm 心跳 ≥2 行；keepwarm 被殺後到點
+    （原視窗仍在）⇒ attempts＝`platform_unsupported`、`status=failed`、handback／通知佇列寫入、零 spawn；
+    `launchctl list` 沙盒前綴 0 殘留。對照：原視窗不在 ⇒ `main_window_gone`、零嘗試。"""
     fake = os.environ.get(FAKE_ENV) == "1"
     if sys.platform != "darwin" and not fake:
         raise EnvMissing("E2E-QW-28 只在 macOS 宿主可跑（DES §17 OI-d）；非 mac 自驗請設 AUTOSDD_RV_QW28_FAKE_LAUNCHCTL=1")
@@ -159,14 +217,21 @@ def rv_qw28(ctx: CaseContext) -> None:
     pkg = prep_pkg(ctx, sb, ctx_tokens=150_000)
     ctx.check(not tree_clean(sb), f"沙盒工作樹不乾淨：{tree_clean(sb)[:200]}")
     ctx.grant_side_effects(sb, minutes=30, window=False)
-    at = datetime.now().astimezone() + timedelta(minutes=4)
-    r = drv.park(["park", "--session-id", sb.sid, "--at", at.isoformat(timespec="seconds"), "--note", "realverify QW28", "--pkg", str(pkg), "--claude", str(exe)])
-    last = (r.stdout.strip().splitlines() or [""])[-1]
-    ctx.evidence(f"park rc={r.returncode} last={last!r} err={r.stderr[-300:]!r}")
-    ctx.check(r.returncode == 0, f"park rc={r.returncode}：{r.stderr[-400:]}")
-    ctx.check(last.startswith("PARK_VERDICT=armed") and "backup=absent(platform)" in last, f"park 末行缺 backup=absent(platform)：{last}")
-    label = marker_of(sb)["jobs"][0]["label"]
-    ctx.check(label in drv.job_labels(), f"排程器查不到 {label}")
+    with _main_window(sb):
+        _main_path(ctx, drv, pkg, exe)
+    _window_gone_control(ctx, drv, exe)
+    left = [ln for ln in drv.job_labels().splitlines() if sb.sid[:8] in ln]
+    ctx.check(not left, f"launchctl list 沙盒前綴殘留：{left}")
+    ev(ctx, "qw28_window_gone_control", "原視窗不在 ⇒ main_window_gone、零嘗試、零 spawn")
+    if fake:
+        raise EnvMissing("假 launchctl 自驗全項通過（platform_unsupported＋視窗不在對照、零 spawn）；"
+                         "非 mac 真機，不入 PASS（DES §17 OI-d）")
+
+
+def _main_path(ctx: CaseContext, drv: _Driver, pkg: Path, exe: Path) -> None:
+    sb = drv.sb
+    label, last = _arm(ctx, drv, pkg, exe)
+    ctx.check("backup=absent(platform)" in last, f"park 末行缺 backup=absent(platform)：{last}")
     tr = projects_dir() / slug_of(sb.root) / f"{sb.sid}.jsonl"
     log = sb.root / "bin" / "keepwarm.log"
     proc = drv.keepwarm(tr, log)
@@ -197,8 +262,4 @@ def rv_qw28(ctx: CaseContext) -> None:
     ctx.check(bool(queued), "通知佇列沒有本 sid 的列")
     calls = sb.root / "bin" / "claude_calls.log"
     ctx.check(not calls.exists() and not {"park_spawned", "park_resumed"} & set(names), f"不得有任何 spawn：{names}")
-    left = [ln for ln in drv.job_labels().splitlines() if sb.sid[:8] in ln]
-    ctx.check(not left, f"launchctl list 沙盒前綴殘留：{left}")
-    ev(ctx, "qw28_platform_unsupported", f"heartbeat={beats}；status=failed；handback={handbacks[0]}；零 spawn；排程 0 殘留")
-    if fake:
-        raise EnvMissing(f"假 launchctl 自驗全項通過（heartbeat={beats}、platform_unsupported、零 spawn）；非 mac 真機，不入 PASS（DES §17 OI-d）")
+    ev(ctx, "qw28_platform_unsupported", f"heartbeat={beats}；status=failed；handback={handbacks[0]}；零 spawn")
