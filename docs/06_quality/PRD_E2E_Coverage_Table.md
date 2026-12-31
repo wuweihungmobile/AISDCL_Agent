@@ -7,7 +7,7 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 551（normal 543、例外 8）｜**未覆蓋 50**｜**未 PASS 148**｜PASS 345
+條目 551（normal 543、例外 8）｜**未覆蓋 50**｜**未 PASS 147**｜PASS 346
 
 > 證據時效：過期 94 條（計未 PASS）。狀態「證據過期」＝PASS 帳列早於受測程式／案例的最後實質提交，重跑該案例即解。
 > 證據時效：RV-AP-PD07（PASS 2026-12-30T22:34:40Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
@@ -284,7 +284,7 @@
 | REQ-WP-43 | TCS-WorkProgress REQ-WP-43 | RV-WP27 | 2026-12-30T23:17:44Z RV-WP27 | pass | PASS |
 | REQ-WP-44 | TCS-WorkProgress REQ-WP-44 | RV-WP09 | 2026-12-30T08:37:06Z RV-WP09 | pass | PASS |
 | REQ-WP-45 | TCS-WorkProgress REQ-WP-45 | RV-KW8 | 2026-12-09T17:09:04Z RV-KW8 | fail（帳列失敗案例欄含此案例） | 未PASS |
-| REQ-WP-46 | TCS-WorkProgress REQ-WP-46 | RV-KW9 | — | 無有效帳列 | 未PASS |
+| REQ-WP-46 | TCS-WorkProgress REQ-WP-46 | RV-KW9 | 2026-12-31T01:15:22Z RV-KW9 | pass | PASS |
 | REQ-WP-47 | TCS-WorkProgress REQ-WP-47 | RV-IL1 | 2026-12-30T11:57:37Z RV-IL1 | pass | PASS |
 | REQ-WP-48 | TCS-WorkProgress REQ-WP-48 | RV-WP13 | 2026-12-30T23:14:17Z RV-WP13 | pass | PASS |
 | REQ-WP-49 | TCS-WorkProgress REQ-WP-49 | RV-PB1 | 2026-12-30T23:16:52Z RV-PB1 | pass | PASS |
