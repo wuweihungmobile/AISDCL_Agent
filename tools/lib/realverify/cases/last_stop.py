@@ -10,22 +10,22 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import sandbox as sandbox_mod
-from ..driver import EnvMissing
 from ..sandbox import REPO, Sandbox
 from . import CaseContext, case
 from .lost_window import _window
 from .sessionctl_park import PY, ensure_fake_claude
 
-_SID = "2d7cd9ee-20b1-4ac6-a4d1-741f4feaf92c"
+_SID = "1a570000-2026-4122-8000-000000000001"  # 樣本專用的虛構 sid
 _OLD_PKG = f"{_SID}_20261226T100412Z.md"
-_LINES = 1603  # 事故逐字稿：撞週額度牆與關窗之後、無人視窗續跑之前
+#: 事故逐字稿（撞週額度牆與關窗之後）的凍結樣本，只含停工功能讀的欄位；重做法見
+#: `tools/probe/last_stop_fixture.py`。
+_FIXTURE = REPO / "tools" / "tests" / "fixtures" / "last_stop" / "incident_tail.jsonl"
 _TZ = timezone(timedelta(hours=8))
 _NOW = datetime(2026, 12, 29, 22, 3, tzinfo=_TZ)
 _WALL = datetime(2026, 12, 26, 23, 57, 57, tzinfo=_TZ)
@@ -62,23 +62,18 @@ def _local(at: datetime) -> str:
     return at.astimezone().strftime("%m-%d %H:%M")
 
 
-def _real_transcript() -> Path:
-    path = (sandbox_mod.projects_dir() / sandbox_mod.slug_of(sandbox_mod.main_checkout_root())
-            / f"{_SID}.jsonl")
-    if not path.is_file():
-        raise EnvMissing(f"這台機器沒有事故逐字稿：{path}")
-    return path
-
-
 def _seed(path: Path) -> None:
-    """唯讀取真逐字稿前段寫成沙盒副本；mtime 設成關窗時刻（視窗之後沒人再寫）。"""
+    """把凍結樣本寫成沙盒副本；mtime 設成關窗時刻（視窗之後沒人再寫）。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with _real_transcript().open("rb") as src, path.open("wb") as dst:
-        for number, line in enumerate(src, 1):
-            dst.write(line)
-            if number >= _LINES:
-                break
+    path.write_bytes(_FIXTURE.read_bytes())
     os.utime(path, (_CLOSE, _CLOSE))
+
+
+def _old_package(sb: Sandbox) -> None:
+    """停工前舊視窗自己封的交接包：簡報要指得出它。"""
+    (sb.home / "handoff" / _OLD_PKG).write_text(
+        f"# 交接包 <!-- sessionctl-handoff sid={_SID} at=2026-12-26T18:04:12+08:00 -->\n",
+        encoding="utf-8")
 
 
 def _marker(sb: Sandbox, sid: str) -> None:
@@ -161,9 +156,7 @@ def rv_last_stop1(ctx: CaseContext) -> None:
     _unmerged_worktree(sb)
     _seed(_project(sb) / f"{_SID}.jsonl")
     _marker(sb, _SID)
-    old = sandbox_mod.real_autosdd("handoff", _OLD_PKG)
-    if old.is_file():
-        shutil.copyfile(old, sb.home / "handoff" / _OLD_PKG)
+    _old_package(sb)
     _start(ctx, sb)  # 暖機：第一次匯入要編譯，不算本功能的開場成本
     shown: list[str] = []
     text, spent = _start(ctx, sb, shown=shown)
@@ -176,9 +169,8 @@ def rv_last_stop1(ctx: CaseContext) -> None:
     ctx.check(spent <= 2.0, f"停工塊多花 {spent:.2f}s（上限 2s）")
     needles = [_local(_WALL), "週額度用完", f"{_local(_RESET)} 已重置", "您關掉視窗",
                _local(datetime.fromtimestamp(_CLOSE).astimezone()), "2 天 21 小時", "沒做完",
-               "half-done（1 筆未合入、1 個未提交檔）", "handoff --ack", "sessionctl.py last-stop"]
-    if old.is_file():
-        needles.append(_OLD_PKG)
+               "half-done（1 筆未合入、1 個未提交檔）", "handoff --ack", "sessionctl.py last-stop",
+               _OLD_PKG]
     missing = [n for n in needles if n not in block]
     ctx.check(not missing, f"簡報缺：{missing}\n{block}")
     for _ in (1, 2):  # E2E-NMA-32：隔 7 天、沒 ack，兩個新 sid 都要看到
