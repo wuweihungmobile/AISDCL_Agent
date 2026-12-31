@@ -19,6 +19,7 @@ PROTOCOL = Path("docs") / "06_quality" / "RealVerify_Protocol"
 POPULATION_REL = PROTOCOL / "prd_population.json"
 PARAMS_REL = PROTOCOL / "coverage_params.json"
 CASES_REL = PROTOCOL / "cases.json"
+LINK_AUDIT_REL = PROTOCOL / "link_audit.json"
 TABLE_REL = Path("docs") / "06_quality" / "PRD_E2E_Coverage_Table.md"
 PRD_REL = Path("docs") / "01_requirements" / "AutoClaude_Token_監控與喚醒機制_PRD_v2.1.md"
 TCS_WP_REL = Path("docs") / "03_testing" / "contracts" / "TCS-WorkProgress-20261119.md"
@@ -50,6 +51,13 @@ def params(root: Path = REPO) -> dict:
 
 def cases_json(root: Path = REPO) -> dict:
     return read_json(root, CASES_REL).get("cases", {})
+
+
+def link_audit(root: Path = REPO) -> list[dict]:
+    """需求↔案例的逐條核對紀錄（REQ-WP-80）。沒有檔案＝沒有任何紀錄。"""
+    if not (Path(root) / LINK_AUDIT_REL).is_file():
+        return []
+    return read_json(root, LINK_AUDIT_REL)["entries"]
 
 
 def case_role(entry: dict) -> str:

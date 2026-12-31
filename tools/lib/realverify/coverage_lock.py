@@ -205,6 +205,36 @@ def gap_problems(root: Path = REPO) -> list[str]:
             for i in src.params(root).get("uncovered_debt", []) if i not in empty]
 
 
+#: 核對結論：full 全驗到、partial 主要行為驗到但缺細項、wrong 主要行為沒驗到、unaudited 還沒核對
+LINK_VERDICTS = ("full", "partial", "wrong", "unaudited")
+
+
+def link_problems(root: Path = REPO) -> list[str]:
+    """REQ-WP-80 結構鎖：掛了案例的 `R-` 條目一定要有 `link_audit.json` 紀錄，紀錄核對的案例
+    要等於母體目前的 `e2e`（換了案例就得重新核對）；判 `wrong` 的條目不得繼續掛案例。"""
+    pop = {e.get("id"): e for e in src.population(root)}
+    audit = src.link_audit(root)
+    ids = [r.get("id") for r in audit]
+    out = [f"link_audit.json 重複：{i}" for i in sorted({i for i in ids if ids.count(i) > 1})]
+    out += [f"{i}：掛了案例卻沒有核對紀錄（link_audit.json）" for i, e in pop.items()
+            if str(i).startswith("R-") and e.get("e2e") and i not in ids]
+    for r in audit:
+        i, verdict, e2e = r.get("id"), r.get("verdict"), pop.get(r.get("id"), {}).get("e2e", [])
+        if i not in pop:
+            out.append(f"{i}：link_audit.json 有紀錄，母體卻沒有這一條")
+        if verdict not in LINK_VERDICTS:
+            out.append(f"{i}：核對結論不合法（{verdict}）")
+        if verdict == "wrong" and e2e:
+            out.append(f"{i}：判 wrong（主要行為沒驗到）不得留著 e2e；清空並列入缺口，或重新核對")
+        if verdict != "wrong" and e2e and sorted(r.get("cases", [])) != sorted(e2e):
+            out.append(f"{i}：核對時掛的案例 {r.get('cases')} 與母體 e2e {e2e} 不同，要重新核對")
+        if (verdict in ("partial", "wrong")) != bool(r.get("missing")):
+            out.append(f"{i}：missing 只有、且一定要出現在 partial／wrong（現為 {verdict}）")
+        if verdict != "unaudited" and not (r.get("by") and r.get("at")):
+            out.append(f"{i}：核對紀錄缺 by／at")
+    return out
+
+
 def pass_debt_problems(root: Path = REPO) -> list[str]:
     """REQ-WP-84 棘輪：目前沒有 PASS 的 normal 條目 ⊆ `pass_debt`（只縮不增）。"""
     from . import coverage  # noqa: PLC0415

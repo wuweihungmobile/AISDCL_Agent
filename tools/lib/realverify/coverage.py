@@ -34,6 +34,7 @@ HEADER = """# PRD 全功能 E2E 對照表
 
 
 _STALE = "證據過期"
+_UNAUDITED = "待核對"  # 案例過了，但沒有人逐條核對過它是否驗到條文（REQ-WP-80）
 _MARK = "> 證據時效"
 _QUICK_MARK = f"{_MARK}：未套用"
 QUICK_PROBLEM = "對照表帶「證據時效：未套用」標記（快速重產版，不可提交）：跑 coverage --write"
@@ -50,6 +51,7 @@ def _entry_rows(root: Path, freshness: bool = True) -> tuple[list[dict], dict[st
             if cid not in verdicts and cid in known:
                 verdicts[cid] = cl.judge(cid, rows, src.case_meta(cid), oir)
     aged = fresh.expired(root, verdicts) if freshness else ("ok", "", {})
+    audit = {r.get("id"): r for r in src.link_audit(root)}
     out = []
     for e in pop:
         ids = list(e.get("e2e", []))
@@ -61,7 +63,13 @@ def _entry_rows(root: Path, freshness: bool = True) -> tuple[list[dict], dict[st
             state = _STALE if any(i in aged[2] for i in ids) else "PASS"
         else:
             state = "未PASS"
-        out.append({"entry": e, "state": state})
+        link = audit.get(e["id"], {})
+        verdict = link.get("verdict")
+        if str(e["id"]).startswith("R-") and state in ("PASS", _STALE) \
+                and verdict not in ("full", "partial"):
+            state = _UNAUDITED
+        missing = len(link.get("missing", [])) if verdict == "partial" and ids else 0
+        out.append({"entry": e, "state": state, "missing": missing})
     return out, verdicts, aged
 
 
@@ -87,7 +95,7 @@ def unmark(table: str) -> str:
     hit = re.search(rf"^{_MARK}：過期 (\d+) 條", table, re.M)
     n = int(hit.group(1)) if hit else 0
     table = re.sub(rf"(?:^{_MARK}[^\n]*\n)+\n", "", table, flags=re.M)
-    table = re.sub(rf"\| {_STALE} \|$", "| PASS |", table, flags=re.M)
+    table = re.sub(rf"\| {_STALE}((?:（細項缺 \d+）)?) \|$", r"| PASS\1 |", table, flags=re.M)
     return re.sub(r"\*\*未 PASS (\d+)\*\*｜PASS (\d+)",
                   lambda m: f"**未 PASS {int(m[1]) - n}**｜PASS {int(m[2]) + n}", table, count=1)
 
@@ -98,12 +106,17 @@ def render(root: Path = REPO, *, freshness: bool = True) -> str:
     count["未PASS"] += sum(1 for x in entries if x["state"] == _STALE)
     exc = sum(1 for x in entries if x["state"].startswith("例外"))
     total = len(entries)
+    short = [x["missing"] for x in entries if x["missing"]]
+    unaudited = sum(1 for x in entries if x["state"] == _UNAUDITED)
     out = [HEADER,
            f"條目 {total}（normal {total - exc}、例外 {exc}）｜**未覆蓋 {count['未覆蓋']}**｜"
-           f"**未 PASS {count['未PASS']}**｜PASS {count['PASS']}\n",
+           f"**未 PASS {count['未PASS']}**｜PASS {count['PASS']}｜"
+           f"細項待補 {len(short)} 條 {sum(short)} 點｜{_UNAUDITED} {unaudited}\n",
            *_marks(entries, aged),
            "狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；"  # noqa: E501
-           "未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。\n",
+           "未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單；\n"
+           "待核對＝案例通過，但 `link_audit.json` 還沒核對它是否驗到條文（不算 PASS）；"
+           "細項缺 n＝主要行為驗到，另有 n 點沒驗（逐點見 `link_audit.json`）。\n",
            "| 條目 | PRD 座標 | E2E id | 最近一次 PASS 帳列 | 最近一次結果 | 狀態 |", "|---|---|---|---|---|---|"]  # noqa: E501
     known = src.cases_json(root)
     for x in entries:
@@ -118,6 +131,8 @@ def render(root: Path = REPO, *, freshness: bool = True) -> str:
                 last_pass = f"{lp.ts_text} {_cell(lp.selection)}" if lp else "—"
                 last = {"pass": "pass", "fail": f"fail（{v['reason']}）", "none": "無有效帳列"}[v["result"]]  # noqa: E501
             state = x["state"] if i == 0 else ""
+            if state and x["missing"]:
+                state += f"（細項缺 {x['missing']}）"
             out.append(f"| {e['id'] if i == 0 else ''} | {_cell(e['prd']) if i == 0 else ''} | {cid} | "  # noqa: E501
                        f"{last_pass} | {_cell(last)} | {state} |")
     return "\n".join(out) + "\n"
@@ -166,6 +181,7 @@ def check_problems(root: Path = REPO) -> list[str]:
     refs = {r for v in known.values() for r in v.get("refs", [])}
     out += [f"{t} 沒有任何案例的 refs 含它（REQ-WP-86）" for t in src.tcs_e2e_rows(root) if t not in refs]  # noqa: E501
     out += lock.fixture_problems(root) + lock.long_decl_problems(root) + lock.gap_problems(root)
+    out += lock.link_problems(root)
     out += cl.ledger_problems(root)
     table = Path(root) / src.TABLE_REL
     if not table.is_file():
@@ -219,6 +235,7 @@ def _tally(entries: list[dict]) -> dict[str, int]:
     st = [x["state"] for x in entries]
     return {"total": len(st), "uncovered": st.count("未覆蓋"), "not_pass": st.count("未PASS"),
             "stale": st.count(_STALE), "pass": st.count("PASS"),
+            "unaudited": st.count(_UNAUDITED),
             "exception": sum(1 for s in st if s.startswith("例外"))}
 
 
@@ -249,7 +266,7 @@ def main(*, write_: bool, check: bool, require_pass: bool, root: Path = REPO,
     entries, _, aged = _entry_rows(root)
     c = _tally(entries)
     line = (f"條目 {c['total']}：PASS {c['pass']}／未PASS {c['not_pass']}／證據過期 {c['stale']}／"
-            f"未覆蓋 {c['uncovered']}／例外 {c['exception']}")
+            f"未覆蓋 {c['uncovered']}／例外 {c['exception']}／{_UNAUDITED} {c['unaudited']}")
     unknown = aged[0] == "unknown"
     if unknown:
         print(f"✗ 證據時效無法判定：{aged[1]}")
@@ -258,7 +275,7 @@ def main(*, write_: bool, check: bool, require_pass: bool, root: Path = REPO,
         if (n := cl.untrusted_count(root)):
             print(f"note: 結果帳有 {n} 列沒有有效封印（手寫／改過；不計入判讀）")
         return 0
-    bad = [x for x in entries if x["state"] in _NOT_PASS]
+    bad = [x for x in entries if x["state"] in (*_NOT_PASS, _UNAUDITED)]
     for x in bad:
         print(f"✗ {x['entry']['id']} {x['state']}（{', '.join(x['entry'].get('e2e', [])) or '無 e2e'}）")  # noqa: E501
     debt = src.params(root).get("pass_debt", [])

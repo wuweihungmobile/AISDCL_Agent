@@ -69,6 +69,25 @@ _UNCOVERED_CENSUS = frozenset({
     "R-4.5.14-21", "R-4.5.14-22", "R-4.5.14-25", "R-4.5.14-27", "R-4.5.14-29", "R-4.5.14-35",
     "R-4.5.14-36", "R-4.5.14-38", "R-4.5.14-40", "R-4.5.14-42", "R-4.5.14-43", "R-4.5.15-5",
     "R-4.8-12", "R-4.8-20", "R-4.8-28",
+    # 2026-12-31 逐條核對（link_audit.json 判 wrong）查出的缺口
+    "R-4.1.7-3", "R-4.5.8-2", "R-4.5.12-2", "R-4.5.13-5", "R-4.8-13", "R-4.8-14",
+    "R-4.8-15", "R-4.8-16", "R-4.8-17", "R-4.8-18", "R-4.8-19", "R-4.8-21",
+    "R-4.8-22", "R-4.8-23", "R-4.8-25", "R-4.8-26", "R-4.8-27", "R-4.8-29",
+    "R-4.8-30", "R-4.5.16-5", "R-6.2-3",
+})
+
+#: 導入核對紀錄時還沒核對到的條目（2026-12-31）。只縮不增：新掛的案例要核對過才能進來。
+_UNAUDITED_CENSUS = frozenset({
+    "R-4.5.9-4", "R-4.5.10-1", "R-4.5.10-4", "R-4.5.11-2", "R-4.5.11-3",
+    "R-4.5.11-4", "R-4.5.11-5", "R-4.5.11-6", "R-4.5.14-1", "R-4.5.14-2",
+    "R-4.5.14-3", "R-4.5.14-4", "R-4.5.14-5", "R-4.5.14-6", "R-4.5.14-7",
+    "R-4.5.14-9", "R-4.5.14-10", "R-4.5.14-11", "R-4.5.14-24", "R-4.5.14-31",
+    "R-4.5.14-33", "R-4.5.14-34", "R-4.5.14-37", "R-4.5.14-39", "R-4.5.14-41",
+    "R-4.5.15-7", "R-4.5.16-1", "R-4.5.16-2", "R-4.5.16-3", "R-4.5.16-4",
+    "R-4.5.17-1", "R-4.5.17-3", "R-4.5.17-4", "R-4.5.17-5", "R-4.5.17-7",
+    "R-4.5.17-8", "R-4.5.17-9", "R-4.8-1", "R-4.8-2", "R-4.8-4",
+    "R-4.8-5", "R-4.8-6", "R-4.8-7", "R-4.8-8", "R-4.8-9",
+    "R-4.8-10", "R-4.8-11", "R-6.2-1", "R-6.2-2",
 })
 
 
@@ -137,6 +156,10 @@ class Locks(unittest.TestCase):
         """清單只准變小：把驗過的條目清空案例再塞進來，或新需求直接塞清單，都要紅。"""
         gaps = coverage_sources.params(ROOT).get("uncovered_debt", [])
         self.assertEqual(sorted(set(gaps) - _UNCOVERED_CENSUS), [])
+
+    def test_unaudited_links_only_shrink(self):
+        now = {r["id"] for r in coverage_sources.link_audit(ROOT) if r["verdict"] == "unaudited"}
+        self.assertEqual(sorted(now - _UNAUDITED_CENSUS), [])
 
     def test_pass_debt_ratchet(self):
         self.assertEqual(coverage_lock.pass_debt_problems(ROOT), [])
@@ -624,6 +647,66 @@ class Synthetic(unittest.TestCase):
 
 def _meta_of(table: dict):
     return lambda cid: table.get(cid, {})
+
+
+class LinkAudit(unittest.TestCase):
+    """需求與案例的對應要有逐條核對紀錄（REQ-WP-80；`link_audit.json`，OI-20261217-005）。"""
+
+    PASSED = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, "RV-A")
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="rvlink_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _root(self, e2e, record=None):
+        cases = {"RV-A": {"refs": []}, "RV-B": {"refs": []}}
+        root = _mini_root(self.tmp, [_entry("R-9.1-1", e2e)], cases, self.PASSED)
+        if record is not None:
+            full = {"id": "R-9.1-1", "cases": ["RV-A"], "by": "t", "at": "2026-12-31",
+                    "missing": [], **record}
+            (root / coverage_sources.PROTOCOL / "link_audit.json").write_text(
+                json.dumps({"entries": [full]}), encoding="utf-8")
+        coverage.write(root)
+        return root
+
+    def _table(self, root):
+        return (root / coverage_sources.TABLE_REL).read_text(encoding="utf-8")
+
+    def _require_pass(self, root):
+        with mock.patch("builtins.print"):
+            return coverage.main(write_=False, check=False, require_pass=True, root=root)
+
+    def test_link_new_r_entry_without_audit_record_is_red(self):
+        bad = coverage.check_problems(self._root(["RV-A"]))
+        self.assertTrue(any("R-9.1-1" in p and "沒有核對紀錄" in p for p in bad), bad)
+
+    def test_link_changed_cases_need_a_new_audit(self):
+        bad = coverage.check_problems(self._root(["RV-B"], {"verdict": "full"}))
+        self.assertTrue(any("R-9.1-1" in p and "重新核對" in p for p in bad), bad)
+
+    def test_link_unaudited_never_shows_pass(self):
+        root = self._root(["RV-A"], {"verdict": "unaudited"})
+        table = self._table(root)
+        self.assertIn("| 待核對 |", table)
+        self.assertIn("｜PASS 0｜細項待補 0 條 0 點｜待核對 1", table)
+        self.assertEqual(coverage.check_problems(root), [])
+        self.assertEqual(self._require_pass(root), 1)
+        # PASS 債只管案例有沒有過：待核對不必塞進 pass_debt
+        self.assertEqual(coverage_lock.pass_debt_problems(root), [])
+
+    def test_link_partial_shows_how_many_details_are_missing(self):
+        root = self._root(["RV-A"], {"verdict": "partial", "missing": ["甲", "乙"]})
+        table = self._table(root)
+        self.assertIn("| PASS（細項缺 2） |", table)
+        self.assertIn("｜PASS 1｜細項待補 1 條 2 點｜待核對 0", table)
+        self.assertEqual(self._require_pass(root), 0)
+        self.assertEqual(coverage.unmark("| 證據過期（細項缺 2） |"), "| PASS（細項缺 2） |")
+
+    def test_link_wrong_verdict_cannot_keep_cases(self):
+        root = self._root(["RV-A"], {"verdict": "wrong", "missing": ["主要行為沒驗"]})
+        bad = coverage.check_problems(root)
+        self.assertTrue(any("R-9.1-1" in p and "wrong" in p for p in bad), bad)
+        self.assertNotIn("| PASS |", self._table(root))
 
 
 class FixtureRolesAndLongDecl(unittest.TestCase):
