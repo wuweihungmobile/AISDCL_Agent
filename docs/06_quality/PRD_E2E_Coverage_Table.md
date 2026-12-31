@@ -7,9 +7,58 @@
 > 手改會被 `coverage --check` 與 CI 鎖 `tools/tests/test_realverify_prd_coverage.py` 擋下。
 
 
-條目 551（normal 543、例外 8）｜**未覆蓋 50**｜**未 PASS 55**｜PASS 438
+條目 551（normal 543、例外 8）｜**未覆蓋 50**｜**未 PASS 130**｜PASS 363
 
-> 證據時效：未套用（帳列追加時的快速重產；跑 coverage --write 套用）。
+> 證據時效：過期 75 條（計未 PASS）。狀態「證據過期」＝PASS 帳列早於受測程式／案例的最後實質提交，重跑該案例即解。
+> 證據時效：RV-AP-PD07（PASS 2026-12-30T22:34:40Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-AS03（PASS 2026-12-30T23:02:05Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS04（PASS 2026-12-30T23:01:26Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS05（PASS 2026-12-30T22:59:34Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS06（PASS 2026-12-30T22:56:16Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS07（PASS 2026-12-30T23:00:12Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS08（PASS 2026-12-30T22:57:49Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS11（PASS 2026-12-30T23:02:24Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS12（PASS 2026-12-30T22:56:22Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS13（PASS 2026-12-30T23:05:00Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS14（PASS 2026-12-30T23:03:02Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-AS16（PASS 2026-12-30T23:01:17Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-CTL26（PASS 2026-12-30T22:40:31Z）⇐ tools/lib/realverify/cases/control_real.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-CTL27（PASS 2026-12-30T22:54:33Z）⇐ tools/lib/realverify/cases/control_real_park.py 於 2026-12-31T06:56:04+08:00 改動
+> 證據時效：RV-CTL28（PASS 2026-12-30T22:53:18Z）⇐ tools/lib/realverify/cases/control_real_park.py 於 2026-12-31T06:56:04+08:00 改動
+> 證據時效：RV-CTL29（PASS 2026-12-30T22:42:35Z）⇐ tools/lib/realverify/cases/control_real.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-NMA-S1（PASS 2026-12-30T22:41:10Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-NMA-S2（PASS 2026-12-30T22:43:33Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-NMA-S3（PASS 2026-12-30T22:48:38Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-NMA-S4（PASS 2026-12-30T23:05:43Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-PX03（PASS 2026-12-30T10:56:25Z）⇐ tools/lib/realverify/cases/prd_px_long.py 於 2026-12-31T06:42:40+08:00 改動
+> 證據時效：RV-PX16（PASS 2026-12-30T11:09:47Z）⇐ tools/lib/realverify/cases/prd_px_long.py 於 2026-12-31T06:42:40+08:00 改動
+> 證據時效：RV-QW35（PASS 2026-12-30T10:39:05Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE-NOOP（PASS 2026-12-30T11:33:25Z）⇐ tools/sessionctl.py 於 2026-12-31T03:10:42+08:00 改動
+> 證據時效：RV-SE01（PASS 2026-12-30T22:30:08Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE02（PASS 2026-12-30T01:40:13Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE04（PASS 2026-12-30T02:55:57Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE05（PASS 2026-12-30T10:32:48Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE06（PASS 2026-12-30T10:37:51Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE07（PASS 2026-12-30T09:03:55Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE08（PASS 2026-12-30T08:55:15Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE09（PASS 2026-12-30T04:11:38Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE10（PASS 2026-12-30T02:22:28Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE12（PASS 2026-12-30T10:40:23Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE13（PASS 2026-12-30T13:07:30Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE14（PASS 2026-12-30T08:35:44Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE15（PASS 2026-12-30T08:38:17Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE16（PASS 2026-12-30T10:04:01Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE17（PASS 2026-12-30T02:37:53Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SE18（PASS 2026-12-30T11:33:35Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-SUP07（PASS 2026-12-30T23:05:22Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-SUP08（PASS 2026-12-30T23:00:01Z）⇐ tools/lib/realverify/cases/autoswitch_lib.py 於 2026-12-31T07:09:08+08:00 改動
+> 證據時效：RV-WP03（PASS 2026-12-30T22:18:50Z）⇐ tools/lib/realverify/cases/wp_e2e_drive.py 於 2026-12-31T06:42:40+08:00 改動
+> 證據時效：RV-WP23（PASS 2026-12-30T13:00:44Z）⇐ tools/lib/realverify/coverage_sources.py 於 2026-12-31T06:41:17+08:00 改動
+> 證據時效：RV-WP68（PASS 2026-12-30T07:50:50Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-WP69（PASS 2026-12-30T08:58:06Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-WP70（PASS 2026-12-26T00:07:50Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
+> 證據時效：RV-WP73（PASS 2026-12-30T11:01:17Z）⇐ tools/lib/realverify/cases/wp_e2e_sched.py 於 2026-12-31T06:42:40+08:00 改動
+> 證據時效：RV-WP74（PASS 2026-12-30T22:06:52Z）⇐ tools/realverify.py 於 2026-12-31T08:43:41+08:00 改動
 
 狀態：PASS＝該條目每個 E2E 最近一次有效結果皆 PASS；未PASS＝有案例但缺有效 PASS（含 planned）；未覆蓋＝`e2e` 為空或含 `cases.json` 沒有的 id；例外＝`coverage_params.json` 白名單。
 
@@ -17,7 +66,7 @@
 |---|---|---|---|---|---|
 | A01 | §4.1.1-T5 | RV-PX01 | 2026-12-30T08:37:40Z RV-PX01 | pass | PASS |
 | A02 | §4.1.3 | RV-PX02 | 2026-12-30T10:55:00Z RV-PX02 | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-PX02（跑的當下沒有活著的互動主視窗代跑）） | 未PASS |
-| A03 | §4.1.4 | RV-PX03 | 2026-12-30T10:56:25Z RV-PX03 | pass | PASS |
+| A03 | §4.1.4 | RV-PX03 | 2026-12-30T10:56:25Z RV-PX03 | pass | 證據過期 |
 | A04 | §4.1.5 | RV-PX04 | 2026-12-30T08:36:34Z RV-PX04 | pass | PASS |
 | A05 | §4.2.3a | RV-PX05 | 2026-12-30T08:36:47Z RV-PX05 | pass | PASS |
 | A06 | §4.2.4 | RV-PX06 | 2026-12-30T23:50:58Z RV-PX06 | pass | PASS |
@@ -30,7 +79,7 @@
 | A13 | §6.2-3 | RV-PX13 | 2026-12-30T08:42:32Z RV-PX13 | pass | PASS |
 | A14 | §8-1b | RV-PX14 | 2026-12-30T08:36:48Z RV-PX14 | pass | PASS |
 | A15 | §8-4 | RV-PX15 | 2026-12-30T09:03:28Z RV-PX15 | pass | PASS |
-| A16 | §8-6 | RV-PX16 | 2026-12-30T11:09:47Z RV-PX16 | pass | PASS |
+| A16 | §8-6 | RV-PX16 | 2026-12-30T11:09:47Z RV-PX16 | pass | 證據過期 |
 | A17 | §8-8 | RV-PX12 | 2026-12-30T08:44:26Z RV-PX12 | pass | PASS |
 | A18 | §8-10 | RV-PX18 | 2026-12-30T23:08:22Z RV-PX18 | pass | PASS |
 | A19 | §8-14 | RV-PX13 | 2026-12-30T08:42:32Z RV-PX13 | pass | PASS |
@@ -164,18 +213,18 @@
 | REQ-WP-01 | TCS-WorkProgress REQ-WP-01 | RV-T4 | 2026-12-30T08:35:54Z RV-T4 | pass | PASS |
 |  |  | RV-WP43 | 2026-12-30T08:40:05Z RV-WP43 | pass |  |
 | REQ-WP-02 | TCS-WorkProgress REQ-WP-02 | RV-WP50 | 2026-12-30T08:37:27Z RV-WP50 | pass | PASS |
-| REQ-WP-03 | TCS-WorkProgress REQ-WP-03 | RV-WP03 | 2026-12-30T22:18:50Z RV-WP03 | pass | PASS |
+| REQ-WP-03 | TCS-WorkProgress REQ-WP-03 | RV-WP03 | 2026-12-30T22:18:50Z RV-WP03 | pass | 證據過期 |
 |  |  | RV-WP46 | 2026-12-30T23:06:20Z RV-WP46 | pass |  |
 | REQ-WP-04 | TCS-WorkProgress REQ-WP-04 | RV-WP01 | 2026-12-30T23:19:47Z RV-WP01 | pass | PASS |
 | REQ-WP-05 | TCS-WorkProgress REQ-WP-05 | RV-WP04 | 2026-12-30T22:57:31Z RV-WP04 | pass | PASS |
 |  |  | RV-WP33 | 2026-12-30T22:53:04Z RV-WP33 | pass |  |
 | REQ-WP-06 | TCS-WorkProgress REQ-WP-06 | RV-WP50 | 2026-12-30T08:37:27Z RV-WP50 | pass | PASS |
 | REQ-WP-07 | TCS-WorkProgress REQ-WP-07 | RV-WP43 | 2026-12-30T08:40:05Z RV-WP43 | pass | PASS |
-| REQ-WP-08 | TCS-WorkProgress REQ-WP-08 | RV-WP03 | 2026-12-30T22:18:50Z RV-WP03 | pass | PASS |
+| REQ-WP-08 | TCS-WorkProgress REQ-WP-08 | RV-WP03 | 2026-12-30T22:18:50Z RV-WP03 | pass | 證據過期 |
 |  |  | RV-WP46 | 2026-12-30T23:06:20Z RV-WP46 | pass |  |
 | REQ-WP-09 | TCS-WorkProgress REQ-WP-09 | RV-WP49 | 2026-12-30T23:19:44Z RV-WP49 | pass | PASS |
 | REQ-WP-10 | TCS-WorkProgress REQ-WP-10 | RV-WP02 | 2026-12-30T23:02:45Z RV-WP02 | pass | PASS |
-| REQ-WP-11 | TCS-WorkProgress REQ-WP-11 | RV-WP03 | 2026-12-30T22:18:50Z RV-WP03 | pass | PASS |
+| REQ-WP-11 | TCS-WorkProgress REQ-WP-11 | RV-WP03 | 2026-12-30T22:18:50Z RV-WP03 | pass | 證據過期 |
 | REQ-WP-12 | TCS-WorkProgress REQ-WP-12 | RV-WP24 | 2026-12-30T23:12:56Z RV-WP24 | pass | PASS |
 | REQ-WP-13 | TCS-WorkProgress REQ-WP-13 | RV-WP25 | 2026-12-30T23:14:48Z RV-WP25 | pass | PASS |
 | REQ-WP-14 | TCS-WorkProgress REQ-WP-14 | RV-WP05 | 2026-12-30T23:22:16Z RV-WP05 | pass | PASS |
@@ -183,7 +232,7 @@
 |  |  | RV-WP21 | 2026-12-30T23:19:40Z RV-WP21 | pass |  |
 | REQ-WP-16 | TCS-WorkProgress REQ-WP-16 | RV-WP21 | 2026-12-30T23:19:40Z RV-WP21 | pass | PASS |
 |  |  | RV-WP44 | 2026-12-30T23:19:43Z RV-WP44 | pass |  |
-| REQ-WP-17 | TCS-WorkProgress REQ-WP-17 | RV-WP23 | 2026-12-30T13:00:44Z RV-WP23 | pass | PASS |
+| REQ-WP-17 | TCS-WorkProgress REQ-WP-17 | RV-WP23 | 2026-12-30T13:00:44Z RV-WP23 | pass | 證據過期 |
 | REQ-WP-18 | TCS-WorkProgress REQ-WP-18 | RV-WP02 | 2026-12-30T23:02:45Z RV-WP02 | pass | PASS |
 | REQ-WP-19 | TCS-WorkProgress REQ-WP-19 | RV-WP47 | 2026-12-30T22:40:18Z RV-WP47 | fail（帳列失敗案例欄含此案例） | 未PASS |
 | REQ-WP-20 | TCS-WorkProgress REQ-WP-20 | RV-WP06 | 2026-12-30T23:14:51Z RV-WP06 | pass | PASS |
@@ -320,7 +369,7 @@
 | REQ-WP-97 | TCS-WorkProgress REQ-WP-97 | RV-SK1 | — | fail（帳列失敗案例欄含此案例） | 未PASS |
 |  |  | RV-SK2 | — | fail（帳列失敗案例欄含此案例） |  |
 | REQ-WP-98 | TCS-WorkProgress REQ-WP-98 | RV-WP53 | 2026-12-30T22:55:47Z RV-WP53 | pass | PASS |
-| REQ-WP-99 | TCS-WorkProgress REQ-WP-99 | RV-WP68 | 2026-12-30T07:50:50Z RV-WP68 | pass | PASS |
+| REQ-WP-99 | TCS-WorkProgress REQ-WP-99 | RV-WP68 | 2026-12-30T07:50:50Z RV-WP68 | pass | 證據過期 |
 | REQ-WP-100 | TCS-WorkProgress REQ-WP-100 | RV-PX01 | 2026-12-30T08:37:40Z RV-PX01 | pass | 未PASS |
 |  |  | RV-PX02 | 2026-12-30T10:55:00Z RV-PX02 | fail（pass 列不算：OIR 無對應的 attempt(pass)（互動 session 手跑的 long／soak／observe 列不算）；證據欄也沒有 main_sid:RV-PX02（跑的當下沒有活著的互動主視窗代跑）） |  |
 |  |  | RV-PX03 | 2026-12-30T10:56:25Z RV-PX03 | pass |  |
@@ -374,21 +423,21 @@
 | REQ-WP-104 | TCS-WorkProgress REQ-WP-104 | RV-WP04 | 2026-12-30T22:57:31Z RV-WP04 | pass | PASS |
 |  |  | RV-WP46 | 2026-12-30T23:06:20Z RV-WP46 | pass |  |
 |  |  | RV-WP33 | 2026-12-30T22:53:04Z RV-WP33 | pass |  |
-| REQ-WP-105 | TCS-WorkProgress REQ-WP-105 | RV-WP70 | 2026-12-26T00:07:50Z RV-WP70 | pass | PASS |
-| REQ-WP-106 | TCS-WorkProgress REQ-WP-106 | RV-WP70 | 2026-12-26T00:07:50Z RV-WP70 | pass | PASS |
-| REQ-WP-107 | TCS-WorkProgress REQ-WP-107 | RV-WP70 | 2026-12-26T00:07:50Z RV-WP70 | pass | PASS |
+| REQ-WP-105 | TCS-WorkProgress REQ-WP-105 | RV-WP70 | 2026-12-26T00:07:50Z RV-WP70 | pass | 證據過期 |
+| REQ-WP-106 | TCS-WorkProgress REQ-WP-106 | RV-WP70 | 2026-12-26T00:07:50Z RV-WP70 | pass | 證據過期 |
+| REQ-WP-107 | TCS-WorkProgress REQ-WP-107 | RV-WP70 | 2026-12-26T00:07:50Z RV-WP70 | pass | 證據過期 |
 | REQ-WP-108 | TCS-WorkProgress REQ-WP-108 | RV-WP71 | 2026-12-30T12:32:48Z RV-WP71 | fail（帳列失敗案例欄含此案例） | 未PASS |
 | REQ-WP-109 | TCS-WorkProgress REQ-WP-109 | RV-WP72 | 2026-12-30T22:41:36Z RV-WP72 | pass | PASS |
-| REQ-WP-126 | TCS-WorkProgress REQ-WP-126 | RV-WP74 | 2026-12-30T22:06:52Z RV-WP74 | pass | PASS |
-| REQ-WP-127 | TCS-WorkProgress REQ-WP-127 | RV-WP74 | 2026-12-30T22:06:52Z RV-WP74 | pass | PASS |
-| REQ-WP-110 | TCS-WorkProgress REQ-WP-110 | RV-WP73 | 2026-12-30T11:01:17Z RV-WP73 | pass | PASS |
+| REQ-WP-126 | TCS-WorkProgress REQ-WP-126 | RV-WP74 | 2026-12-30T22:06:52Z RV-WP74 | pass | 證據過期 |
+| REQ-WP-127 | TCS-WorkProgress REQ-WP-127 | RV-WP74 | 2026-12-30T22:06:52Z RV-WP74 | pass | 證據過期 |
+| REQ-WP-110 | TCS-WorkProgress REQ-WP-110 | RV-WP73 | 2026-12-30T11:01:17Z RV-WP73 | pass | 證據過期 |
 | REQ-WP-111 | TCS-WorkProgress REQ-WP-111 | RV-PX26 | 2026-12-30T23:24:31Z RV-PX26 | pass | 未PASS |
 |  |  | RV-PX27 | 2026-12-30T23:31:18Z RV-PX27 | pass |  |
 |  |  | RV-PX49 | 2026-12-30T23:11:55Z RV-PX49 | pass |  |
 |  |  | RV-WP42 | — | fail（帳列失敗案例欄含此案例） |  |
 | REQ-WP-112 | TCS-WorkProgress REQ-WP-112 | RV-WP33 | 2026-12-30T22:53:04Z RV-WP33 | pass | PASS |
 |  |  | RV-WP32 | 2026-12-30T23:02:23Z RV-WP32 | pass |  |
-| REQ-WP-102 | TCS-WorkProgress REQ-WP-102 | RV-WP68 | 2026-12-30T07:50:50Z RV-WP68 | pass | PASS |
+| REQ-WP-102 | TCS-WorkProgress REQ-WP-102 | RV-WP68 | 2026-12-30T07:50:50Z RV-WP68 | pass | 證據過期 |
 | REQ-QW-01 | TCS-QuotaWall REQ-QW-01（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-31T00:46:21Z RV-QW01 | pass | PASS |
 | REQ-QW-02 | TCS-QuotaWall REQ-QW-02（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-31T00:46:21Z RV-QW01 | pass | PASS |
 | REQ-QW-03 | TCS-QuotaWall REQ-QW-03（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW01 | 2026-12-31T00:46:21Z RV-QW01 | pass | PASS |
@@ -487,8 +536,8 @@
 | REQ-QW-78 | TCS-QuotaWall REQ-QW-78（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW32 | 2026-12-31T00:50:51Z RV-QW32 | pass | PASS |
 |  |  | RV-QW36 | 2026-12-30T23:19:16Z RV-QW36 | pass |  |
 | REQ-QW-79 | TCS-QuotaWall REQ-QW-79（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW36 | 2026-12-30T23:19:16Z RV-QW36 | pass | PASS |
-| REQ-QW-80 | TCS-QuotaWall REQ-QW-80（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW35 | 2026-12-30T10:39:05Z RV-QW35 | pass | PASS |
-| REQ-QW-81 | TCS-QuotaWall REQ-QW-81（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW35 | 2026-12-30T10:39:05Z RV-QW35 | pass | PASS |
+| REQ-QW-80 | TCS-QuotaWall REQ-QW-80（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW35 | 2026-12-30T10:39:05Z RV-QW35 | pass | 證據過期 |
+| REQ-QW-81 | TCS-QuotaWall REQ-QW-81（PRD §16.6 2026-11-20／2026-11-23 列） | RV-QW35 | 2026-12-30T10:39:05Z RV-QW35 | pass | 證據過期 |
 | REQ-QW-90 | TCS-QuotaWall REQ-QW-90（PRD §16.6 2026-12-22 列） | RV-QW90 | 2026-12-30T23:17:59Z RV-QW90 | pass | PASS |
 | REQ-QW-91 | TCS-QuotaWall REQ-QW-91（PRD §16.6 2026-12-22 列） | RV-QW90 | 2026-12-30T23:17:59Z RV-QW90 | pass | PASS |
 | REQ-QW-92 | TCS-QuotaWall REQ-QW-92（PRD §16.6 2026-12-22 列） | RV-QW90 | 2026-12-30T23:17:59Z RV-QW90 | pass | PASS |
@@ -499,69 +548,69 @@
 | REQ-QW-97 | TCS-QuotaWall REQ-QW-97（PRD §16.6 2026-11-20 列） | RV-QW32 | 2026-12-31T00:50:51Z RV-QW32 | pass | PASS |
 | REQ-QW-98 | TCS-QuotaWall REQ-QW-98（PRD §16.6 2026-11-20 列） | RV-QW20 | 2026-12-30T07:54:53Z RV-QW20 | pass | PASS |
 | REQ-QW-99 | TCS-QuotaWall REQ-QW-99（PRD §16.6 2026-11-20 列） | RV-CT07 | 2026-12-30T08:47:14Z RV-CT07 | pass | PASS |
-| REQ-SE-01 | TCS-SideEffectIsolation REQ-SE-01（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-01 | TCS-SideEffectIsolation REQ-SE-01（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE16 | 2026-12-30T10:04:01Z RV-SE16 | pass |  |
-| REQ-SE-02 | TCS-SideEffectIsolation REQ-SE-02（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
-| REQ-SE-03 | TCS-SideEffectIsolation REQ-SE-03（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-02 | TCS-SideEffectIsolation REQ-SE-02（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
+| REQ-SE-03 | TCS-SideEffectIsolation REQ-SE-03（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE04 | 2026-12-30T02:55:57Z RV-SE04 | pass |  |
-| REQ-SE-04 | TCS-SideEffectIsolation REQ-SE-04（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
-| REQ-SE-05 | TCS-SideEffectIsolation REQ-SE-05（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
-| REQ-SE-06 | TCS-SideEffectIsolation REQ-SE-06（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-04 | TCS-SideEffectIsolation REQ-SE-04（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
+| REQ-SE-05 | TCS-SideEffectIsolation REQ-SE-05（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
+| REQ-SE-06 | TCS-SideEffectIsolation REQ-SE-06（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE04 | 2026-12-30T02:55:57Z RV-SE04 | pass |  |
-| REQ-SE-07 | TCS-SideEffectIsolation REQ-SE-07（PRD §16.6 2026-11-20 第二列） | RV-SE06 | 2026-12-30T10:37:51Z RV-SE06 | pass | PASS |
-| REQ-SE-08 | TCS-SideEffectIsolation REQ-SE-08（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-07 | TCS-SideEffectIsolation REQ-SE-07（PRD §16.6 2026-11-20 第二列） | RV-SE06 | 2026-12-30T10:37:51Z RV-SE06 | pass | 證據過期 |
+| REQ-SE-08 | TCS-SideEffectIsolation REQ-SE-08（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE06 | 2026-12-30T10:37:51Z RV-SE06 | pass |  |
-| REQ-SE-10 | TCS-SideEffectIsolation REQ-SE-10（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
-| REQ-SE-11 | TCS-SideEffectIsolation REQ-SE-11（PRD §16.6 2026-11-20 第二列） | RV-SE05 | 2026-12-30T10:32:48Z RV-SE05 | pass | PASS |
+| REQ-SE-10 | TCS-SideEffectIsolation REQ-SE-10（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
+| REQ-SE-11 | TCS-SideEffectIsolation REQ-SE-11（PRD §16.6 2026-11-20 第二列） | RV-SE05 | 2026-12-30T10:32:48Z RV-SE05 | pass | 證據過期 |
 |  |  | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass |  |
-| REQ-SE-12 | TCS-SideEffectIsolation REQ-SE-12（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-12 | TCS-SideEffectIsolation REQ-SE-12（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE04 | 2026-12-30T02:55:57Z RV-SE04 | pass |  |
 |  |  | RV-SE06 | 2026-12-30T10:37:51Z RV-SE06 | pass |  |
-| REQ-SE-13 | TCS-SideEffectIsolation REQ-SE-13（PRD §16.6 2026-11-20 第二列） | RV-SE07 | 2026-12-30T09:03:55Z RV-SE07 | pass | PASS |
-| REQ-SE-14 | TCS-SideEffectIsolation REQ-SE-14（PRD §16.6 2026-11-20 第二列） | RV-SE08 | 2026-12-30T08:55:15Z RV-SE08 | pass | PASS |
-| REQ-SE-15 | TCS-SideEffectIsolation REQ-SE-15（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-13 | TCS-SideEffectIsolation REQ-SE-13（PRD §16.6 2026-11-20 第二列） | RV-SE07 | 2026-12-30T09:03:55Z RV-SE07 | pass | 證據過期 |
+| REQ-SE-14 | TCS-SideEffectIsolation REQ-SE-14（PRD §16.6 2026-11-20 第二列） | RV-SE08 | 2026-12-30T08:55:15Z RV-SE08 | pass | 證據過期 |
+| REQ-SE-15 | TCS-SideEffectIsolation REQ-SE-15（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE09 | 2026-12-30T04:11:38Z RV-SE09 | pass |  |
-| REQ-SE-16 | TCS-SideEffectIsolation REQ-SE-16（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-16 | TCS-SideEffectIsolation REQ-SE-16（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE17 | 2026-12-30T02:37:53Z RV-SE17 | pass |  |
-| REQ-SE-17 | TCS-SideEffectIsolation REQ-SE-17（PRD §16.6 2026-11-20 第二列） | RV-SE17 | 2026-12-30T02:37:53Z RV-SE17 | pass | PASS |
-| REQ-SE-18 | TCS-SideEffectIsolation REQ-SE-18（PRD §16.6 2026-11-20 第二列） | RV-SE04 | 2026-12-30T02:55:57Z RV-SE04 | pass | PASS |
-| REQ-SE-20 | TCS-SideEffectIsolation REQ-SE-20（PRD §16.6 2026-11-20 第二列） | RV-SE10 | 2026-12-30T02:22:28Z RV-SE10 | pass | PASS |
-| REQ-SE-21 | TCS-SideEffectIsolation REQ-SE-21（PRD §16.6 2026-11-20 第二列） | RV-SE09 | 2026-12-30T04:11:38Z RV-SE09 | pass | PASS |
+| REQ-SE-17 | TCS-SideEffectIsolation REQ-SE-17（PRD §16.6 2026-11-20 第二列） | RV-SE17 | 2026-12-30T02:37:53Z RV-SE17 | pass | 證據過期 |
+| REQ-SE-18 | TCS-SideEffectIsolation REQ-SE-18（PRD §16.6 2026-11-20 第二列） | RV-SE04 | 2026-12-30T02:55:57Z RV-SE04 | pass | 證據過期 |
+| REQ-SE-20 | TCS-SideEffectIsolation REQ-SE-20（PRD §16.6 2026-11-20 第二列） | RV-SE10 | 2026-12-30T02:22:28Z RV-SE10 | pass | 證據過期 |
+| REQ-SE-21 | TCS-SideEffectIsolation REQ-SE-21（PRD §16.6 2026-11-20 第二列） | RV-SE09 | 2026-12-30T04:11:38Z RV-SE09 | pass | 證據過期 |
 |  |  | RV-SE10 | 2026-12-30T02:22:28Z RV-SE10 | pass |  |
-| REQ-SE-22 | TCS-SideEffectIsolation REQ-SE-22（PRD §16.6 2026-11-20 第二列） | RV-SE10 | 2026-12-30T02:22:28Z RV-SE10 | pass | PASS |
+| REQ-SE-22 | TCS-SideEffectIsolation REQ-SE-22（PRD §16.6 2026-11-20 第二列） | RV-SE10 | 2026-12-30T02:22:28Z RV-SE10 | pass | 證據過期 |
 | REQ-SE-23 | TCS-SideEffectIsolation REQ-SE-23（PRD §16.6 2026-11-20 第二列） | RV-SE03 | — | 無有效帳列 | 未PASS |
 |  |  | RV-SE11 | — | fail（帳列失敗案例欄含此案例） |  |
-| REQ-SE-24 | TCS-SideEffectIsolation REQ-SE-24（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-24 | TCS-SideEffectIsolation REQ-SE-24（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE10 | 2026-12-30T02:22:28Z RV-SE10 | pass |  |
-| REQ-SE-25 | TCS-SideEffectIsolation REQ-SE-25（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-25 | TCS-SideEffectIsolation REQ-SE-25（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE09 | 2026-12-30T04:11:38Z RV-SE09 | pass |  |
 |  |  | RV-SE17 | 2026-12-30T02:37:53Z RV-SE17 | pass |  |
-| REQ-SE-26 | TCS-SideEffectIsolation REQ-SE-26（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
-| REQ-SE-27 | TCS-SideEffectIsolation REQ-SE-27（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | PASS |
+| REQ-SE-26 | TCS-SideEffectIsolation REQ-SE-26（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
+| REQ-SE-27 | TCS-SideEffectIsolation REQ-SE-27（PRD §16.6 2026-11-20 第二列） | RV-SE01 | 2026-12-30T22:30:08Z RV-SE01 | pass | 證據過期 |
 |  |  | RV-SE09 | 2026-12-30T04:11:38Z RV-SE09 | pass |  |
-| REQ-SE-30 | TCS-SideEffectIsolation REQ-SE-30（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | PASS |
-| REQ-SE-31 | TCS-SideEffectIsolation REQ-SE-31（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | PASS |
+| REQ-SE-30 | TCS-SideEffectIsolation REQ-SE-30（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | 證據過期 |
+| REQ-SE-31 | TCS-SideEffectIsolation REQ-SE-31（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | 證據過期 |
 |  |  | RV-SE18 | 2026-12-30T11:33:35Z RV-SE18 | pass |  |
-| REQ-SE-32 | TCS-SideEffectIsolation REQ-SE-32（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | PASS |
+| REQ-SE-32 | TCS-SideEffectIsolation REQ-SE-32（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | 證據過期 |
 |  |  | RV-SE13 | 2026-12-30T13:07:30Z RV-SE13 | pass |  |
 | REQ-SE-33 | TCS-SideEffectIsolation REQ-SE-33（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | 未PASS |
 |  |  | RV-SE03 | — | 無有效帳列 |  |
 |  |  | RV-SE18 | 2026-12-30T11:33:35Z RV-SE18 | pass |  |
-| REQ-SE-34 | TCS-SideEffectIsolation REQ-SE-34（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | PASS |
-| REQ-SE-35 | TCS-SideEffectIsolation REQ-SE-35（PRD §16.6 2026-11-20 第二列） | RV-SE12 | 2026-12-30T10:40:23Z RV-SE12 | pass | PASS |
-| REQ-SE-36 | TCS-SideEffectIsolation REQ-SE-36（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | PASS |
-| REQ-SE-37 | TCS-SideEffectIsolation REQ-SE-37（PRD §16.6 2026-11-20 第二列） | RV-SE18 | 2026-12-30T11:33:35Z RV-SE18 | pass | PASS |
+| REQ-SE-34 | TCS-SideEffectIsolation REQ-SE-34（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | 證據過期 |
+| REQ-SE-35 | TCS-SideEffectIsolation REQ-SE-35（PRD §16.6 2026-11-20 第二列） | RV-SE12 | 2026-12-30T10:40:23Z RV-SE12 | pass | 證據過期 |
+| REQ-SE-36 | TCS-SideEffectIsolation REQ-SE-36（PRD §16.6 2026-11-20 第二列） | RV-SE02 | 2026-12-30T01:40:13Z RV-SE02 | pass | 證據過期 |
+| REQ-SE-37 | TCS-SideEffectIsolation REQ-SE-37（PRD §16.6 2026-11-20 第二列） | RV-SE18 | 2026-12-30T11:33:35Z RV-SE18 | pass | 證據過期 |
 | REQ-SE-38 | TCS-SideEffectIsolation REQ-SE-38（PRD §16.6 2026-11-20 第二列） | RV-SE03 | — | 無有效帳列 | 未PASS |
 | REQ-SE-40 | TCS-SideEffectIsolation REQ-SE-40（PRD §16.6 2026-11-20 第二列） | RV-SE03 | — | 無有效帳列 | 未PASS |
 | REQ-SE-41 | TCS-SideEffectIsolation REQ-SE-41（PRD §16.6 2026-11-20 第二列） | RV-SE03 | — | 無有效帳列 | 未PASS |
 |  |  | RV-SE13 | 2026-12-30T13:07:30Z RV-SE13 | pass |  |
-| REQ-SE-42 | TCS-SideEffectIsolation REQ-SE-42（PRD §16.6 2026-11-20 第二列） | RV-SE13 | 2026-12-30T13:07:30Z RV-SE13 | pass | PASS |
-| REQ-SE-50 | TCS-SideEffectIsolation REQ-SE-50（PRD §16.6 2026-11-20 第二列） | RV-SE15 | 2026-12-30T08:38:17Z RV-SE15 | pass | PASS |
+| REQ-SE-42 | TCS-SideEffectIsolation REQ-SE-42（PRD §16.6 2026-11-20 第二列） | RV-SE13 | 2026-12-30T13:07:30Z RV-SE13 | pass | 證據過期 |
+| REQ-SE-50 | TCS-SideEffectIsolation REQ-SE-50（PRD §16.6 2026-11-20 第二列） | RV-SE15 | 2026-12-30T08:38:17Z RV-SE15 | pass | 證據過期 |
 | REQ-SE-51 | TCS-SideEffectIsolation REQ-SE-51（PRD §16.6 2026-11-20 第二列） | RV-SE03 | — | 無有效帳列 | 未PASS |
-| REQ-SE-52 | TCS-SideEffectIsolation REQ-SE-52（PRD §16.6 2026-11-20 第二列） | RV-SE16 | 2026-12-30T10:04:01Z RV-SE16 | pass | PASS |
-| REQ-SE-60 | TCS-SideEffectIsolation REQ-SE-60（PRD §16.6 2026-11-20 第二列） | RV-SE14 | 2026-12-30T08:35:44Z RV-SE14 | pass | PASS |
-| REQ-SE-61 | TCS-SideEffectIsolation REQ-SE-61（PRD §16.6 2026-11-20 第二列） | RV-SE14 | 2026-12-30T08:35:44Z RV-SE14 | pass | PASS |
-| R-4.1.5-1 | PRD §4.1.5 R-4.1.5-1 | RV-PX04 | 2026-12-30T08:36:34Z RV-PX04 | pass | PASS |
+| REQ-SE-52 | TCS-SideEffectIsolation REQ-SE-52（PRD §16.6 2026-11-20 第二列） | RV-SE16 | 2026-12-30T10:04:01Z RV-SE16 | pass | 證據過期 |
+| REQ-SE-60 | TCS-SideEffectIsolation REQ-SE-60（PRD §16.6 2026-11-20 第二列） | RV-SE14 | 2026-12-30T08:35:44Z RV-SE14 | pass | 證據過期 |
+| REQ-SE-61 | TCS-SideEffectIsolation REQ-SE-61（PRD §16.6 2026-11-20 第二列） | RV-SE14 | 2026-12-30T08:35:44Z RV-SE14 | pass | 證據過期 |
+| R-4.1.5-1 | PRD §4.1.5 R-4.1.5-1 | RV-PX04 | 2026-12-30T08:36:34Z RV-PX04 | pass | 證據過期 |
 |  |  | RV-PX16 | 2026-12-30T11:09:47Z RV-PX16 | pass |  |
 | R-4.1.5-2 | PRD §4.1.5 R-4.1.5-2 | — | — | — | 未覆蓋 |
 | R-4.1.6-1 | PRD §4.1.6 R-4.1.6-1 | RV-PX23 | 2026-12-30T23:12:42Z RV-PX23 | pass | PASS |
@@ -578,14 +627,14 @@
 | R-4.1.6-8 | PRD §4.1.6 R-4.1.6-8 | — | — | — | 未覆蓋 |
 | R-4.1.7-1 | PRD §4.1.7 R-4.1.7-1 | — | — | — | 未覆蓋 |
 | R-4.1.7-2 | PRD §4.1.7 R-4.1.7-2 | — | — | — | 未覆蓋 |
-| R-4.1.7-3 | PRD §4.1.7 R-4.1.7-3 | RV-PX03 | 2026-12-30T10:56:25Z RV-PX03 | pass | PASS |
-| R-4.1.7-4 | PRD §4.1.7 R-4.1.7-4 | RV-CTL25 | 2026-12-30T23:02:40Z RV-CTL25 | pass | PASS |
+| R-4.1.7-3 | PRD §4.1.7 R-4.1.7-3 | RV-PX03 | 2026-12-30T10:56:25Z RV-PX03 | pass | 證據過期 |
+| R-4.1.7-4 | PRD §4.1.7 R-4.1.7-4 | RV-CTL25 | 2026-12-30T23:02:40Z RV-CTL25 | pass | 證據過期 |
 |  |  | RV-CTL27 | 2026-12-30T22:54:33Z RV-CTL27 | pass |  |
 | R-4.1.7-5 | PRD §4.1.7 R-4.1.7-5 | — | — | — | 未覆蓋 |
 | R-4.1.7-6 | PRD §4.1.7 R-4.1.7-6 | — | — | — | 未覆蓋 |
 | R-4.1.7-7 | PRD §4.1.7 R-4.1.7-7 | — | — | — | 未覆蓋 |
 | R-4.5.6-1 | PRD §4.5.6 R-4.5.6-1 | — | — | — | 未覆蓋 |
-| R-4.5.6-2 | PRD §4.5.6 R-4.5.6-2 | RV-PX09 | 2026-12-30T23:08:24Z RV-PX09 | pass | PASS |
+| R-4.5.6-2 | PRD §4.5.6 R-4.5.6-2 | RV-PX09 | 2026-12-30T23:08:24Z RV-PX09 | pass | 證據過期 |
 |  |  | RV-CTL26 | 2026-12-30T22:40:31Z RV-CTL26 | pass |  |
 | R-4.5.6-3 | PRD §4.5.6 R-4.5.6-3 | — | — | — | 未覆蓋 |
 | R-4.5.6-4 | PRD §4.5.6 R-4.5.6-4 | RV-PX09 | 2026-12-30T23:08:24Z RV-PX09 | pass | PASS |
@@ -659,7 +708,7 @@
 | R-4.5.14-11 | PRD §4.5.14 R-4.5.14-11 | RV-AP-PD05 | 2026-12-30T23:25:23Z RV-AP-PD05 | pass | PASS |
 |  |  | RV-AP-PD06 | 2026-12-31T00:07:33Z RV-AP-PD06 | pass |  |
 | R-4.5.14-12 | PRD §4.5.14 R-4.5.14-12 | — | — | — | 未覆蓋 |
-| R-4.5.14-13 | PRD §4.5.14 R-4.5.14-13 | RV-AP-PD07 | 2026-12-30T22:34:40Z RV-AP-PD07 | pass | PASS |
+| R-4.5.14-13 | PRD §4.5.14 R-4.5.14-13 | RV-AP-PD07 | 2026-12-30T22:34:40Z RV-AP-PD07 | pass | 證據過期 |
 | R-4.5.14-14 | PRD §4.5.14 R-4.5.14-14 | — | — | — | 未覆蓋 |
 | R-4.5.14-15 | PRD §4.5.14 R-4.5.14-15 | — | — | — | 未覆蓋 |
 | R-4.5.14-16 | PRD §4.5.14 R-4.5.14-16 | — | — | — | 未覆蓋 |
@@ -716,7 +765,7 @@
 | R-4.5.16-5 | PRD §4.5.16 R-4.5.16-5 | RV-LOST1 | 2026-12-30T22:44:59Z RV-LOST1 | pass | PASS |
 |  |  | RV-LOST2 | 2026-12-30T23:03:32Z RV-LOST2 | pass |  |
 |  |  | RV-LOST3 | 2026-12-30T22:58:33Z RV-LOST3 | pass |  |
-| R-4.5.17-1 | PRD §4.5.17 R-4.5.17-1 | RV-NMA-S1 | 2026-12-30T22:41:10Z RV-NMA-S1 | pass | PASS |
+| R-4.5.17-1 | PRD §4.5.17 R-4.5.17-1 | RV-NMA-S1 | 2026-12-30T22:41:10Z RV-NMA-S1 | pass | 證據過期 |
 |  |  | RV-NMA-S2 | 2026-12-30T22:43:33Z RV-NMA-S2 | pass |  |
 |  |  | RV-NMA-S3 | 2026-12-30T22:48:38Z RV-NMA-S3 | pass |  |
 |  |  | RV-NMA9 | 2026-12-30T22:50:22Z RV-NMA9 | pass |  |
@@ -735,7 +784,7 @@
 |  |  | RV-NMA11 | 2026-12-30T22:54:02Z RV-NMA11 | pass |  |
 | R-4.5.17-6 | PRD §4.5.17 R-4.5.17-6 | RV-NMA12 | 2026-12-30T22:47:51Z RV-NMA12 | pass | PASS |
 |  |  | RV-NMA13 | 2026-12-30T22:42:52Z RV-NMA13 | pass |  |
-| R-4.5.17-7 | PRD §4.5.17 R-4.5.17-7 | RV-NMA-S1 | 2026-12-30T22:41:10Z RV-NMA-S1 | pass | PASS |
+| R-4.5.17-7 | PRD §4.5.17 R-4.5.17-7 | RV-NMA-S1 | 2026-12-30T22:41:10Z RV-NMA-S1 | pass | 證據過期 |
 |  |  | RV-NMA-S2 | 2026-12-30T22:43:33Z RV-NMA-S2 | pass |  |
 |  |  | RV-NMA-S3 | 2026-12-30T22:48:38Z RV-NMA-S3 | pass |  |
 |  |  | RV-NMA-S4 | 2026-12-30T23:05:43Z RV-NMA-S4 | pass |  |
@@ -795,33 +844,33 @@
 | REQ-CTL-64 | TCS-Control REQ-CTL-64 | RV-HC3 | 2026-12-30T22:53:28Z RV-HC3 | pass | PASS |
 | REQ-CTL-67 | TCS-Control REQ-CTL-67～69 | RV-HC5 | 2026-12-30T22:55:27Z RV-HC5 | pass | PASS |
 | E2E-CTL-36 | TCS-Control E2E-CTL-36 | RV-HC6 | 2026-12-30T23:03:35Z RV-HC6 | pass | PASS |
-| E2E-CTL-28 | TCS-Control E2E-CTL-28（對應 REQ-CTL-52） | RV-CTL28 | 2026-12-30T22:53:18Z RV-CTL28 | pass | PASS |
-| E2E-CTL-29 | TCS-Control E2E-CTL-29（對應 REQ-CTL-53） | RV-CTL29 | 2026-12-30T22:42:35Z RV-CTL29 | pass | PASS |
+| E2E-CTL-28 | TCS-Control E2E-CTL-28（對應 REQ-CTL-52） | RV-CTL28 | 2026-12-30T22:53:18Z RV-CTL28 | pass | 證據過期 |
+| E2E-CTL-29 | TCS-Control E2E-CTL-29（對應 REQ-CTL-53） | RV-CTL29 | 2026-12-30T22:42:35Z RV-CTL29 | pass | 證據過期 |
 | E2E-CTL-30 | TCS-Control E2E-CTL-30（對應 REQ-CTL-54） | RV-CTL30 | 2026-12-30T23:03:51Z RV-CTL30 | pass | PASS |
 | E2E-CTL-31 | TCS-Control E2E-CTL-31（對應 REQ-CTL-55） | RV-CTL31 | 2026-12-30T23:05:40Z RV-CTL31 | pass | PASS |
 | E2E-CTL-32 | TCS-Control E2E-CTL-32（對應 REQ-CTL-56） | RV-CTL32 | 2026-12-30T23:05:56Z RV-CTL32 | pass | PASS |
 | E2E-CTL-33 | TCS-Control E2E-CTL-33（對應 REQ-CTL-57） | RV-CTL33 | 2026-12-30T23:06:03Z RV-CTL33 | pass | PASS |
 | E2E-CTL-34 | TCS-Control E2E-CTL-34（對應 REQ-CTL-58） | RV-CTL34 | 2026-12-30T23:35:59Z RV-CTL34 | pass | PASS |
 | E2E-CTL-35 | TCS-Control E2E-CTL-35（對應 REQ-CTL-59） | RV-CTL35 | 2026-12-30T22:55:32Z RV-CTL35 | pass | PASS |
-| E2E-SE-02 | TCS-SideEffectIsolation E2E-SE-02 | RV-SE-NOOP | 2026-12-30T11:33:25Z RV-SE-NOOP | pass | PASS |
+| E2E-SE-02 | TCS-SideEffectIsolation E2E-SE-02 | RV-SE-NOOP | 2026-12-30T11:33:25Z RV-SE-NOOP | pass | 證據過期 |
 | DEF-200-681 | DEF-200-681 | RV-ACL1 | 2026-12-30T23:06:13Z RV-ACL1 | pass | PASS |
-| E2E-AS-03 | TCS-AutoSwitch E2E-AS-03（對應 REQ-AS-02、REQ-AS-05） | RV-AS03 | 2026-12-30T23:02:05Z RV-AS03 | pass | PASS |
-| E2E-AS-04 | TCS-AutoSwitch E2E-AS-04（對應 REQ-AS-06、REQ-AS-12） | RV-AS04 | 2026-12-30T23:01:26Z RV-AS04 | pass | PASS |
-| E2E-AS-05 | TCS-AutoSwitch E2E-AS-05（對應 REQ-AS-07） | RV-AS05 | 2026-12-30T22:59:34Z RV-AS05 | pass | PASS |
-| E2E-AS-06 | TCS-AutoSwitch E2E-AS-06（對應 REQ-AS-08） | RV-AS06 | 2026-12-30T22:56:16Z RV-AS06 | pass | PASS |
-| E2E-AS-07 | TCS-AutoSwitch E2E-AS-07（對應 REQ-AS-04） | RV-AS07 | 2026-12-30T23:00:12Z RV-AS07 | pass | PASS |
-| E2E-AS-08 | TCS-AutoSwitch E2E-AS-08（對應 REQ-AS-03、REQ-AS-04） | RV-AS08 | 2026-12-30T22:57:49Z RV-AS08 | pass | PASS |
-| E2E-AS-11 | TCS-AutoSwitch E2E-AS-11（對應 REQ-AS-13） | RV-AS11 | 2026-12-30T23:02:24Z RV-AS11 | pass | PASS |
-| E2E-AS-12 | TCS-AutoSwitch E2E-AS-12（對應 REQ-AS-09） | RV-AS12 | 2026-12-30T22:56:22Z RV-AS12 | pass | PASS |
-| E2E-AS-13 | TCS-AutoSwitch E2E-AS-13（對應 REQ-AS-03、REQ-AS-10） | RV-AS13 | 2026-12-30T23:05:00Z RV-AS13 | pass | PASS |
-| E2E-AS-14 | TCS-AutoSwitch E2E-AS-14（對應 REQ-AS-08） | RV-AS14 | 2026-12-30T23:03:02Z RV-AS14 | pass | PASS |
+| E2E-AS-03 | TCS-AutoSwitch E2E-AS-03（對應 REQ-AS-02、REQ-AS-05） | RV-AS03 | 2026-12-30T23:02:05Z RV-AS03 | pass | 證據過期 |
+| E2E-AS-04 | TCS-AutoSwitch E2E-AS-04（對應 REQ-AS-06、REQ-AS-12） | RV-AS04 | 2026-12-30T23:01:26Z RV-AS04 | pass | 證據過期 |
+| E2E-AS-05 | TCS-AutoSwitch E2E-AS-05（對應 REQ-AS-07） | RV-AS05 | 2026-12-30T22:59:34Z RV-AS05 | pass | 證據過期 |
+| E2E-AS-06 | TCS-AutoSwitch E2E-AS-06（對應 REQ-AS-08） | RV-AS06 | 2026-12-30T22:56:16Z RV-AS06 | pass | 證據過期 |
+| E2E-AS-07 | TCS-AutoSwitch E2E-AS-07（對應 REQ-AS-04） | RV-AS07 | 2026-12-30T23:00:12Z RV-AS07 | pass | 證據過期 |
+| E2E-AS-08 | TCS-AutoSwitch E2E-AS-08（對應 REQ-AS-03、REQ-AS-04） | RV-AS08 | 2026-12-30T22:57:49Z RV-AS08 | pass | 證據過期 |
+| E2E-AS-11 | TCS-AutoSwitch E2E-AS-11（對應 REQ-AS-13） | RV-AS11 | 2026-12-30T23:02:24Z RV-AS11 | pass | 證據過期 |
+| E2E-AS-12 | TCS-AutoSwitch E2E-AS-12（對應 REQ-AS-09） | RV-AS12 | 2026-12-30T22:56:22Z RV-AS12 | pass | 證據過期 |
+| E2E-AS-13 | TCS-AutoSwitch E2E-AS-13（對應 REQ-AS-03、REQ-AS-10） | RV-AS13 | 2026-12-30T23:05:00Z RV-AS13 | pass | 證據過期 |
+| E2E-AS-14 | TCS-AutoSwitch E2E-AS-14（對應 REQ-AS-08） | RV-AS14 | 2026-12-30T23:03:02Z RV-AS14 | pass | 證據過期 |
 | E2E-AS-15 | TCS-AutoSwitch E2E-AS-15（對應 REQ-AS-05、REQ-AS-07、REQ-AS-13） | RV-AS15 | — | fail（帳列失敗案例欄含此案例） | 例外(human) |
-| E2E-AS-16 | TCS-AutoSwitch E2E-AS-16（對應 REQ-AS-10） | RV-AS16 | 2026-12-30T23:01:17Z RV-AS16 | pass | PASS |
+| E2E-AS-16 | TCS-AutoSwitch E2E-AS-16（對應 REQ-AS-10） | RV-AS16 | 2026-12-30T23:01:17Z RV-AS16 | pass | 證據過期 |
 | E2E-AS-17 | TCS-AutoSwitch E2E-AS-17（對應 REQ-AS-10） | RV-AS17 | — | fail（帳列失敗案例欄含此案例） | 例外(human) |
 | E2E-AS-18 | TCS-AutoSwitch E2E-AS-18（對應 REQ-AS-03、REQ-AS-05） | RV-AS18 | 2026-12-30T23:10:26Z RV-AS18 | pass | PASS |
 | E2E-SUP-02 | TCS-AutoSwitch E2E-SUP-02（對應 REQ-SUP-02、REQ-SUP-03） | RV-SUP02 | — | fail（帳列失敗案例欄含此案例） | 例外(human) |
 | E2E-SUP-03 | TCS-AutoSwitch E2E-SUP-03（對應 REQ-SUP-02） | RV-SUP03 | — | fail（帳列失敗案例欄含此案例） | 例外(human) |
-| E2E-SUP-07 | TCS-AutoSwitch E2E-SUP-07（對應 REQ-SUP-05） | RV-SUP07 | 2026-12-30T23:05:22Z RV-SUP07 | pass | PASS |
+| E2E-SUP-07 | TCS-AutoSwitch E2E-SUP-07（對應 REQ-SUP-05） | RV-SUP07 | 2026-12-30T23:05:22Z RV-SUP07 | pass | 證據過期 |
 | E2E-AS-01 | TCS-AutoSwitch E2E-AS-01（對應 REQ-AS-01） | RV-AS01 | 2026-12-30T07:54:04Z RV-AS01 | pass | PASS |
 | E2E-AS-02 | TCS-AutoSwitch E2E-AS-02（對應 REQ-AS-01） | RV-AS02 | 2026-12-30T07:54:04Z RV-AS02 | pass | PASS |
 | E2E-AS-09 | TCS-AutoSwitch E2E-AS-09（對應 REQ-AS-12） | RV-AS09 | 2026-12-30T07:55:27Z RV-AS09 | pass | PASS |
@@ -843,7 +892,7 @@
 | E2E-SUP-04 | TCS-AutoSwitch E2E-SUP-04（對應 REQ-SUP-06） | RV-SUP04 | 2026-12-30T07:54:23Z RV-SUP04 | pass | PASS |
 | E2E-SUP-05 | TCS-AutoSwitch E2E-SUP-05（對應 REQ-SUP-05） | RV-SUP05 | 2026-12-30T07:54:14Z RV-SUP05 | pass | PASS |
 | E2E-SUP-06 | TCS-AutoSwitch E2E-SUP-06 | RV-SUP06 | 2026-12-30T07:54:53Z RV-SUP06 | pass | PASS |
-| E2E-SUP-08 | TCS-AutoSwitch E2E-SUP-08 | RV-SUP08 | 2026-12-30T23:00:01Z RV-SUP08 | pass | PASS |
+| E2E-SUP-08 | TCS-AutoSwitch E2E-SUP-08 | RV-SUP08 | 2026-12-30T23:00:01Z RV-SUP08 | pass | 證據過期 |
 | E2E-AP-MG-01 | TCS-Autopilot E2E-AP-MG-01（對應 AC-MG-01g、01j） | RV-AP-MG01 | 2026-12-30T22:52:34Z RV-AP-MG01 | pass | PASS |
 | E2E-SFG-1 | TCS-SystemFileGuard E2E-SFG-1（對應 REQ-SFG-01、REQ-SFG-08） | RV-SFG1 | 2026-12-30T08:39:16Z RV-SFG1 | pass | PASS |
 | E2E-SFG-2 | TCS-SystemFileGuard E2E-SFG-2（對應 REQ-SFG-07） | RV-SFG2 | 2026-12-30T08:41:51Z RV-SFG2 | pass | PASS |

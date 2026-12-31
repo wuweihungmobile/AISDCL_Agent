@@ -20,6 +20,7 @@ from lib.proc_tree import popen_into
 from ..driver import EnvMissing
 from ..sandbox import REPO
 from . import CaseContext, case
+from .driver_task_shim import _switch_on_tasks
 from .prd_px_lib import ev
 from .sessionctl_keepwarm import LOW_CTX, _finish, _ledger, _sandbox_oir_root, _start_keepwarm
 from .sessionctl_park import age_transcript
@@ -43,7 +44,6 @@ from .wp_e2e_drive import (
     _open_and_drive,
     _prefix_tasks,
     _run_driver,
-    _switch_on_tasks,
     mark_human_present,
 )
 from .wp_oir import oi

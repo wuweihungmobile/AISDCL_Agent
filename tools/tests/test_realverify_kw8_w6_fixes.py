@@ -146,7 +146,8 @@ class ConnectorRaceStructuralTest(unittest.TestCase):
         長案會白白判失敗（2026-12-31 RV-KW8）。混著真連接器時仍要抓到。"""
         def delta(*names):
             return json.dumps({"type": "attachment", "attachment": {
-                "type": "deferred_tools_delta", "addedNames": ["CronCreate", *names], "removedNames": []}})
+                "type": "deferred_tools_delta",
+                "addedNames": ["CronCreate", *names], "removedNames": []}})
 
         mine, theirs = "mcp__claude-code-remote__list_events", "mcp__claude_ai_Gmail__authenticate"
         tr = _transcript([delta(mine), delta(mine, theirs)])

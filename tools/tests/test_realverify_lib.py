@@ -1281,20 +1281,20 @@ class ParkBackupGraceCarrierTest(unittest.TestCase):
 
 
 class DriverShimTest(unittest.TestCase):
-    """真排程觸發的驅動器不繼承測試行程的環境，靠墊片帶資料。帶錯了，RV-WP47／56 會隨帳號當下的額度變紅
-    （2026-12-30 RV-WP56 等了 73 分鐘才判失敗），或把同時在跑的別案的 RV-L1 算成自己的。"""
+    """真排程觸發的驅動器不繼承測試行程的環境，靠墊片帶資料。帶錯了，RV-WP47／56 會隨帳號
+    當下的額度變紅（2026-12-30 RV-WP56 等了 73 分鐘才判失敗），或把別案的 RV-L1 算成自己的。"""
 
     def _run_shim(self, home: Path, via: str) -> tuple[dict, dict]:
-        from lib.realverify.cases import wp_e2e_drive  # noqa: PLC0415
+        from lib.realverify.cases import driver_task_shim  # noqa: PLC0415
 
         (home / "traces").mkdir()
         (home / "qcache").mkdir()
         shim = home / "traces" / "headless_on.py"
-        shim.write_text(wp_e2e_drive._SWITCH_SHIM, encoding="utf-8")
+        shim.write_text(driver_task_shim._SWITCH_SHIM, encoding="utf-8")
         reading = home / "qcache" / "autosdd_quota.json"
         reading.write_text(json.dumps({"measured_at": "2026-01-01T00:00:00+08:00", "axes": [
-            {"kind": "five_hour", "pct": 5, "resets_at": "2026-01-01T04:00:00+08:00", "via": via}]}),
-            encoding="utf-8")
+            {"kind": "five_hour", "pct": 5, "via": via,
+             "resets_at": "2026-01-01T04:00:00+08:00"}]}), encoding="utf-8")
         target = home / "driver.py"
         target.write_text("import json, os, sys\nprint(json.dumps([dict(os.environ), sys.argv]))\n",
                           encoding="utf-8")
@@ -1314,7 +1314,8 @@ class DriverShimTest(unittest.TestCase):
             self.assertEqual(seen["REALVERIFY_CALLER"], Path(d).name)
         age = datetime.now().astimezone() - datetime.fromisoformat(body["measured_at"])
         self.assertLess(age, timedelta(minutes=2))  # 過了快取壽命就會去問真端點
-        self.assertEqual(body["axes"][0]["resets_at"], "2026-01-01T04:00:00+08:00")  # 錨點不得跟著動
+        # 重置時刻是窗格的錨點，不得跟著量測時刻動
+        self.assertEqual(body["axes"][0]["resets_at"], "2026-01-01T04:00:00+08:00")
 
     def test_a_real_reading_is_never_restamped(self):
         with tempfile.TemporaryDirectory(prefix="rv_shim_") as d:
@@ -1342,18 +1343,21 @@ class DriverShimTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="rv_shim_") as d, \
                 mock.patch.dict(os.environ, {"REALVERIFY_CALLER": "sbx_abc"}):
             led = Path(d) / "ledger.md"
-            runner.run("t", [runner.Case("RV-T-ok", "t", lambda ctx: None, (), False)], ledger_path=led)
+            case = runner.Case("RV-T-ok", "t", lambda ctx: None, (), False)
+            runner.run("t", [case], ledger_path=led)
             self.assertIn("呼叫者=sbx_abc", led.read_text(encoding="utf-8").splitlines()[-1])
 
 
 class SmoothedCapReadingTest(unittest.TestCase):
     def test_px06_reads_the_cap_after_smoothing(self):
-        """首行的 cap 是原始值、會跟著水位來回跳；讀錯行，緩升正常也會被判成抖動（2026-12-31 RV-PX06）。"""
+        """首行的 cap 是原始值、會跟著水位來回跳；讀錯行，緩升正常也會被判成抖動
+        （2026-12-31 RV-PX06）。"""
         from types import SimpleNamespace  # noqa: PLC0415
 
         from lib.realverify.cases import prd_px_long  # noqa: PLC0415
 
-        out = "QUOTA_VERDICT=CONTINUE cap=8 mdl=opus\n現在可派 3 個 agent（硬上限 cap=4，本視窗已用 0 次）\n"
+        out = ("QUOTA_VERDICT=CONTINUE cap=8 mdl=opus\n"
+               "現在可派 3 個 agent（硬上限 cap=4，本視窗已用 0 次）\n")
         self.assertEqual(prd_px_long._cap(SimpleNamespace(stdout=out)), 4)
 
 

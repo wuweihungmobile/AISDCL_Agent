@@ -449,9 +449,10 @@ def _calm_quota_all_along(sb: Sandbox):
             body["measured_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
             fresh = path.with_suffix(".tmp")
             fresh.write_text(json.dumps(body), encoding="utf-8")
-            # 讀的一方剛好開著就下一分鐘再蓋，離過期還有兩次機會
-            with contextlib.suppress(PermissionError):
+            try:
                 os.replace(fresh, path)
+            except PermissionError:
+                continue  # 讀的一方剛好開著：下一分鐘再蓋，離過期還有兩次機會
 
     keeper = threading.Thread(target=beat, daemon=True)
     keeper.start()

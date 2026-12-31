@@ -24,6 +24,7 @@ from ..driver import EnvMissing
 from ..ledger import LEDGER
 from ..sandbox import REPO
 from . import CaseContext, case
+from .driver_task_shim import _switch_on_tasks
 from .prd_px_lib import ev
 from .sessionctl_oldwin import winapi
 from .sessionctl_park import PY, axis, install_tools, write_quota
@@ -35,7 +36,6 @@ from .wp_e2e_drive import (
     _prefix_next_runs,
     _prefix_tasks,
     _register_far_task,
-    _switch_on_tasks,
 )
 from .wp_e2e_gate import _iso, _ledger_append
 from .wp_oir import CLI, LEDGER_REL

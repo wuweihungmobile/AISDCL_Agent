@@ -218,7 +218,8 @@ class PendingRunTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="rv_pending_") as tmp:
             log = Path(tmp) / "x.log"
             log.write_text("[FAIL] RV-X SIDE-EFFECT LEAK\n        detail: y\n"
-                           "REALVERIFY_VERDICT=fail reason=leak n=1 fail=['RV-X']\n", encoding="utf-8")
+                           "REALVERIFY_VERDICT=fail reason=leak n=1 fail=['RV-X']\n",
+                           encoding="utf-8")
             child = SimpleNamespace(poll=lambda: 1, log=log, kill=lambda: None)
             said: list[str] = []
             results = pending.run(ROOT, [pending.Item("RV-X", False, False, 1.0)],
@@ -234,7 +235,8 @@ class PendingRunTest(unittest.TestCase):
         verdict = "REALVERIFY_VERDICT=fail{} n=1 fail=['RV-X']\n"
         for first in ("[FAIL] RV-X SIDE-EFFECT LEAK\n" + verdict.format(""),
                       "[PASS] RV-X \n" + verdict.format(" reason=leak")):
-            with self.subTest(first=first), tempfile.TemporaryDirectory(prefix="rv_pending_") as tmp:
+            with (self.subTest(first=first),
+                  tempfile.TemporaryDirectory(prefix="rv_pending_") as tmp):
                 logs = {False: Path(tmp) / "x.log", True: Path(tmp) / "x.alone.log"}
                 logs[False].write_text(first, encoding="utf-8")
                 logs[True].write_text("[PASS] RV-X \n", encoding="utf-8")
@@ -316,9 +318,10 @@ class PendingMainTest(unittest.TestCase):
         self.assertIn("PENDING_VERDICT=env n=1 pass=1 fail=0 env=1", out)
 
     def test_dry_run_never_runs_anything(self) -> None:
-        """為什麼這重要：`run --all --dry-run` 以前會真的開跑（幾小時、燒額度）；不支援的選法要擋下。
+        """為什麼這重要：`run --all --dry-run` 以前會真的開跑（幾小時、燒額度）；不支援的要擋下。
         """
-        spec = importlib.util.spec_from_file_location("rv_entry_dry", ROOT / "tools" / "realverify.py")
+        path = ROOT / "tools" / "realverify.py"
+        spec = importlib.util.spec_from_file_location("rv_entry_dry", path)
         entry = importlib.util.module_from_spec(spec)  # 套件同名，入口薄殼只能按路徑載
         spec.loader.exec_module(entry)
         for argv, want, listed in ((["--all"], 0, True), (["--pending", "--long"], 0, True),
@@ -465,7 +468,7 @@ class ChooseTest(unittest.TestCase):
         """
         reg = cases.discover()
         marked = {c for c in reg if pending._item(c, reg[c], []).solo}
-        self.assertLessEqual({"RV-SE03", "RV-SE11", "RV-AP-PD01", "RV-AP-PD02", "RV-AP-PD03"}, marked)
+        self.assertLessEqual({"RV-SE03", "RV-SE11", *(f"RV-AP-PD0{n}" for n in (1, 2, 3))}, marked)
         for family in pending.SOLO_FAMILIES:
             self.assertTrue([c for c in reg.values() if c.family == family], family)
         self.assertNotIn("RV-L1", marked)
