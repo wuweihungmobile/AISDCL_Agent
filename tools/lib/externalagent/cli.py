@@ -77,7 +77,8 @@ def _cmd_run(deps: Deps, args) -> int:
     if args.resume:
         return _finish(deps, runner.resume(deps, cfg, args.resume, note=args.note))
     task = checks.parse_task(Path(args.brief).resolve())
-    why = runner.main_agent_refusal(deps, fake=args.route.startswith("fake:"))
+    prov = cfg.providers.get(args.route.partition(":")[0])   # auto／空白／查不到＝當真的
+    why = runner.main_agent_refusal(deps, fake=bool(prov and prov.fake))
     if why:                                    # 先看主控在不在：挑模型會打端點
         raise Refused(why)
     decision = budget.decide(deps, cfg, providers.settings(deps), task.size, task.task_type,

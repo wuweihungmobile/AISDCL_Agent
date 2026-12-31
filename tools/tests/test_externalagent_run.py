@@ -26,7 +26,7 @@ sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "lib"))
 
 from lib import externalagent  # noqa: E402
-from lib.externalagent import accept, providers, records, runner, supervise  # noqa: E402
+from lib.externalagent import accept, cli, providers, records, runner, supervise  # noqa: E402
 
 REAL_ENV = providers.container_env
 KEY = "sk-cp-UNITTEST-0123456789abcdef"  # secret-scan-ok: 測試假金鑰
@@ -240,6 +240,47 @@ class TestMainAgent(unittest.TestCase):
                            "AUTOSDD_EXTERNAL_FAKE_SESSIONS": str(folder)}
         self.assertEqual(runner.main_agent_refusal(self.w.deps), "no_main_window")
         self.assertIsNone(runner.main_agent_refusal(self.w.deps, fake=True))
+
+    def cli_run(self, route: str) -> list:
+        """真的走 `cli._cmd_run` 的主控檢查；回傳放行後交給挑模型那一步的 override。"""
+        folder = self.w.root / "sessions"
+        folder.mkdir(exist_ok=True)
+        (folder / "4242.json").write_text(json.dumps(
+            {"sessionId": SID, "pid": 4242, "entrypoint": "cli"}), encoding="utf-8")
+        custom = self.w.root / "providers.toml"
+        custom.write_text(
+            (Path(cli.__file__).parent / "providers.toml").read_text(encoding="utf-8")
+            + '\n[providers.other]\nfake = true\nhost = "127.0.0.1"\n'
+              'base_url = "http://127.0.0.1:8089"\nquota = "file"\nauto = ["m"]\n'
+              'effort = "high"\ncompact_window = 1\n[providers.other.models."m"]\n'
+              'cli_suffix = ""\nwindow_units = 1000\n', encoding="utf-8")
+        self.w.rows = []                                # 真的視窗登記是空的
+        self.w.deps.env = {"CLAUDE_CODE_SESSION_ID": SID,
+                           "AUTOSDD_EXTERNAL_FAKE_SESSIONS": str(folder),
+                           "AUTOSDD_EXTERNAL_PROVIDERS": str(custom)}
+        reached: list = []
+
+        def decide(*_a, override="", **_k):
+            reached.append(override)
+            raise records.Refused("stop_here")
+
+        args = cli.build_parser().parse_args(
+            ["run", "--brief", str(self.w.brief), "--route", route])
+        with mock.patch.object(cli.runner, "sweep"), \
+                mock.patch.object(cli.checks, "parse_task", return_value=self.w.task), \
+                mock.patch.object(cli.budget, "decide", decide), \
+                self.assertRaises(records.Refused) as ctx:
+            args.func(self.w.deps, args)
+        self.assertEqual(ctx.exception.reason, "stop_here" if reached else "no_main_window")
+        return reached
+
+    def test_cli_reads_fake_flag_from_config_not_the_name(self):
+        self.assertEqual(self.cli_run("other:m"), ["other:m"])
+
+    def test_cli_real_or_unknown_route_ignores_fake_sessions(self):
+        for route in ("minimax:MiniMax-M3", "auto", "", "nosuch:m"):
+            with self.subTest(route=route):
+                self.assertEqual(self.cli_run(route), [])
 
     def test_window_death_removes_container(self):
         self.w.work = FakeProc([], hang=True)
