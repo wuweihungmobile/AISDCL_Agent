@@ -77,7 +77,11 @@ def _batch_leak_check(ctx: CaseContext, label: str, out: str, before_snap: dict,
     ctx.check(not hits, f"{label}：整體 diff 含本批字樣項應為 0：{[snapshot.fmt(i) for i in hits[:5]]}")
     ctx.check("SIDE-EFFECT LEAK" not in out, f"{label}：任何案例 detail 都不該含 SIDE-EFFECT LEAK")
     last = [ln for ln in out.splitlines() if ln.startswith(("REALVERIFY_VERDICT=", "PENDING_VERDICT="))]
-    ctx.check(bool(last) and "reason=leak" not in last[-1] and "reason=orphans" not in last[-1], f"{label}：判決不得因 leak／orphans 失敗：{last[-1:]}")
+    # 每一條判決行都看：中途當掉或多段輸出接在一起時，末行可能是別人的乾淨判決
+    causes = {w for ln in last for w in re.findall(r" reason=(\w+)", ln)}
+    if "residue" in causes:  # 不直接紅（下面的帳檔檢查會抓還沒清掉的），但要留紀錄
+        ctx.evidence(f"{label}：判決帶 residue 成因：{[ln[:120] for ln in last if ' reason=residue' in ln][:3]}")
+    ctx.check(bool(last) and not causes & {"leak", "sched_leak", "orphans"}, f"{label}：判決不得因 leak／sched_leak／orphans 失敗：{sorted(causes)} {last[-1:]}")
     ctx.check(before_snap["claude_json"] == after["claude_json"] == _claude_json_keys(), f"{label}：~/.claude.json 鍵名集合前後應相同")
     bad = unclosed_ledgers(batch_ledgers(before_ledgers))
     ctx.check(not bad, f"{label}：本批所有帳檔都應 closed：{bad}")
@@ -109,7 +113,7 @@ def _run_all_coverage_problems(out: str, expected: list[str], spending: int) -> 
 @case("RV-SE03", "sideeffect", refs=("E2E-SE-03",))
 def rv_se03(ctx: CaseContext) -> None:
     """全批快照差異為空：`snapshot --out`→`run --all`（非 long；案例清單不含任何 `RV-SE*`、結果帳本批無 sideeffect 列）→`snapshot --out`→
-    `snapshot --diff --tokens`：含字樣項 0、`~/.claude.json` 鍵名不變、本批所有帳檔 closed、判決不因 leak／orphans 失敗。
+    `snapshot --diff --tokens`：含字樣項 0、`~/.claude.json` 鍵名不變、本批所有帳檔 closed、判決不因 leak／sched_leak／orphans 失敗。
     本案例會花真額度（既有案例的 `claude -p` haiku 呼叫）；耗時以分鐘計，請以 `sessionctl runlong` 分段等。"""
     d = control_dir(ctx)
     before_ledgers, ledger0 = ledger_names(), (LEDGER_MD.read_text(encoding="utf-8") if LEDGER_MD.is_file() else "")
@@ -120,6 +124,8 @@ def rv_se03(ctx: CaseContext) -> None:
     r = _child("run", "--all", "--workers", "6", "--sched-slots", "3", "--quota-slots", "3", timeout=RUN_ALL_TIMEOUT_S)
     out = r.stdout + r.stderr
     ctx.check(_child("snapshot", "--out", str(a), timeout=300).returncode == 0, "snapshot --out(after) 失敗")
+    # 洩漏要最先看：別的檢查先紅就走不到這裡，之後整批重跑通過，第一批的洩漏就沒人知道了
+    _batch_leak_check(ctx, "run --all", out, before_snap, before_ledgers)
     ids = re.findall(r"^\[(?:PASS|FAIL|ENV )\s*\] (RV-[A-Za-z0-9\-]+)", out, flags=re.M)
     ctx.check(bool(ids) and not [i for i in ids if i.startswith("RV-SE")], f"`run --all` 的案例清單不得含 RV-SE*（D-19）：{[i for i in ids if i.startswith('RV-SE')]}")
     short = _run_all_coverage_problems(out, *_expected_run_all())
@@ -127,10 +133,9 @@ def rv_se03(ctx: CaseContext) -> None:
     ledger1 = LEDGER_MD.read_text(encoding="utf-8") if LEDGER_MD.is_file() else ""
     bad_rows = _rows_running_sideeffect(ledger1[len(ledger0):])
     ctx.check(not bad_rows, f"結果帳本批不得有 sideeffect／sideeffect_selftest 列：{bad_rows[:3]}")
-    _batch_leak_check(ctx, "run --all", out, before_snap, before_ledgers)
     ctx.evidence(f"run --all rc={r.returncode}：{len(set(ids))} 案；" + (re.findall(r"^PENDING_VERDICT=.*$", out, flags=re.M) or ["?"])[-1][:200])
     if r.returncode != 0:
-        ctx.notes.append("run --all 本身非 0（非 leak／orphans）：" + "；".join(ln for ln in out.splitlines() if ln.startswith(("[FAIL", "[ENV")))[:600])
+        ctx.notes.append("run --all 本身非 0（非 leak／sched_leak／orphans）：" + "；".join(ln for ln in out.splitlines() if ln.startswith(("[FAIL", "[ENV")))[:600])
 
 
 @case("RV-SE11", "sideeffect", refs=("E2E-SE-11",))

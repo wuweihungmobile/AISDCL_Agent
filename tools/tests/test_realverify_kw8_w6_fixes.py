@@ -8,18 +8,22 @@ WHY：兩案例在真機各燒 45～100 分鐘才揭露「案例與產品／現�
 
 from __future__ import annotations
 
+import contextlib
 import json
+import subprocess
 import sys
 import unittest
 from _temp_scope import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 _TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_TOOLS))
 sys.path.insert(0, str(_TOOLS / "lib"))
 
 from lib.realverify.cases import sessionctl_watch as w6  # noqa: E402
+from lib.realverify.cases import sideeffect_misc as se  # noqa: E402
 from lib.realverify.cases import wp_kw8 as kw8  # noqa: E402
 
 # kept 證據 RV-KW8_20261122T160614：首回合 cache_read 17647；B 專屬部分約 23.2k 於 t0+70 分重寫。
@@ -238,6 +242,72 @@ class WaitAccountingTest(unittest.TestCase):
                 kw8.sleep_until(t0 + i * step, waits, t0 + (i - 1) * step)
                 clk.work(self.WORK)
         self.assertGreaterEqual(sum(waits), 4 * step)
+
+
+class _LeakCtx:
+    """`ctx` 的最小替身：`check` 不成立就丟（與真的同形），證據收進清單。"""
+
+    def __init__(self) -> None:
+        self.evidences: list[str] = []
+        self.notes: list[str] = []
+
+    def check(self, ok, msg: str) -> None:
+        if not ok:
+            raise AssertionError(msg)
+
+    def evidence(self, text: str) -> None:
+        self.evidences.append(text)
+
+
+_SNAP = {"claude_json": []}
+_CHILD_OK = "REALVERIFY_VERDICT=pass n=1 fail=[]\n"
+
+
+class Se03LeakCheckTest(unittest.TestCase):
+    """RV-SE03：整批重跑通過也不得蓋掉第一批的洩漏（假快照，不碰真機）。"""
+
+    def _fakes(self):
+        for target, name, value in (
+                (se.snapshot, "take", _SNAP), (se.snapshot, "diff", []),
+                (se, "new_run_tokens", []), (se, "_claude_json_keys", []),
+                (se, "batch_ledgers", []), (se, "unclosed_ledgers", [])):
+            p = mock.patch.object(target, name, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _check(self, out: str) -> _LeakCtx:
+        self._fakes()
+        ctx = _LeakCtx()
+        se._batch_leak_check(ctx, "run --all", out, _SNAP, set())
+        return ctx
+
+    def test_a_leak_word_in_the_verdict_is_red(self):
+        for why in ("leak", "sched_leak", "orphans"):
+            with self.subTest(why=why), self.assertRaisesRegex(AssertionError, "判決不得因"):
+                self._check(f"PENDING_VERDICT=ok reason=residue reason={why} n=1\n")
+
+    def test_an_earlier_child_verdict_with_a_sched_leak_is_red(self):
+        """多段輸出接在一起（RV-SE11）或整批中途當掉時，末行是別人的乾淨判決。"""
+        with self.assertRaisesRegex(AssertionError, "判決不得因"):
+            self._check("REALVERIFY_VERDICT=fail reason=sched_leak n=1 fail=['x']\n" + _CHILD_OK)
+
+    def test_residue_alone_is_not_red_but_is_recorded(self):
+        ctx = self._check("REALVERIFY_VERDICT=fail reason=residue n=1 fail=['x']\n" + _CHILD_OK)
+        self.assertIn("residue", "\n".join(ctx.evidences))
+
+    def test_a_leak_is_looked_at_before_missing_case_lines(self):
+        """缺判決行若先紅，洩漏檢查就沒跑到。"""
+        self._fakes()
+        out = ("[PASS] RV-A \nPENDING_VERDICT=fail reason=sched_leak n=1\n")
+        done = subprocess.CompletedProcess([], 0, out, "")
+        ctx = _LeakCtx()
+        with (mock.patch.object(se, "control_dir", return_value=Path("x")),
+              mock.patch.object(se, "ledger_names", return_value=set()),
+              mock.patch.object(se, "_child", return_value=done),
+              mock.patch.object(se.snapshot, "load", return_value=_SNAP),
+              mock.patch.object(se, "_expected_run_all", return_value=(["RV-A", "RV-B"], 0)),
+              self.assertRaisesRegex(AssertionError, "判決不得因")):
+            se.rv_se03(ctx)
 
 
 if __name__ == "__main__":
