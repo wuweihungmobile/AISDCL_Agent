@@ -385,8 +385,10 @@ def discover_sweep(now: datetime | None = None, *, dry_run: bool = False,
     """舊規則發現式掃描（未登記殘留）：`AutoSDD_RealVerify_*` 排程不在任何「主人存活」帳列內 ⇒ 撤。
     `own_run_id` 的帳列視為已收尾（批次結束時呼叫，仍在的就是漏清）。回被判為殘留的工作名
     （dry_run 時不撤）。沙盒／RVprod 擴充規則見 `leases_discover.scan`。"""
-    names = sched.list_rv()  # 先列排程再看誰還活著：反過來，兩步之間別的行程剛登記的會被當殘留撤掉
-    keep = live_idents(now)
+    # 列排程前後各看一次誰還活著、取聯集：列完之後才結帳的靠「前」、列的途中才登記的靠「後」
+    before = live_idents(now)
+    names = sched.list_rv()
+    keep = before | live_idents(now)
     if own_run_id:
         keep -= own_pending(own_run_id)
     gone: list[str] = []
