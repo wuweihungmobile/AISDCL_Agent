@@ -109,6 +109,16 @@ def sandbox_python(sb: Sandbox, env: dict, code: str, *args: str) -> str:
     return r.stdout.strip()
 
 
+def background_limits(ms: int) -> tuple[str, dict]:
+    """讓 `-p` 的背景指令活滿 `ms`：回 `(工具呼叫要帶的 timeout 值, 子行程 env)`。
+    背景指令另有自己的時限（CLI 2.1.356 起預設 10 分），`PRINT_BG_WAIT_CEILING` 管不到它
+    ⇒ 呼叫要帶 timeout，兩個 `BASH_*_TIMEOUT_MS` 上限也要一起放寬。"""
+    value = str(ms)
+    return value, dict.fromkeys(("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
+                                 "BASH_DEFAULT_BACKGROUND_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"),
+                                value)
+
+
 class LiveWindow:
     """沙盒 `claude.exe` 副本跑真 `claude -p` 長回合（背景睡眠），執行中改名為 `claude.exe.old.<ts>.<pid>`
     （自動更新改名的真實形態）。`register(home_sessions_dir, sid)` 以它的 pid／建立時刻寫 sessions 登記列。"""
@@ -122,17 +132,15 @@ class LiveWindow:
         write_excludes(sb.root, ("/bin_live/", "/live_window.log"))  # 工作樹須恆乾淨（D-23）
         exe = live / "claude.exe"
         shutil.copyfile(src, exe)
-        # 背景命令另有自己的時限（CLI 2.1.356 預設 10 分）：不放寬 ⇒ 睡眠被砍、`-p` 收尾結束，活窗在 park job
-        # 到點前就沒了（QW22 變體 B 的成因）。PRINT_BG_WAIT_CEILING 管不到它 ⇒ 呼叫要帶 timeout、上限要放寬。
-        ceiling = str((sleep_s + 600) * 1000)
+        # 不放寬 ⇒ 睡眠被砍、`-p` 收尾結束，活窗在 park job 到點前就沒了（QW22 變體 B 的成因）
+        ceiling, limits = background_limits((sleep_s + 600) * 1000)
         prompt = (f"Make exactly one tool call: the PowerShell tool with run_in_background=true, timeout={ceiling} "
                   f"and command 'Start-Sleep -Seconds {sleep_s}'. Then end your turn with the single word SLEEPING.")
         self.log = sb.root / "live_window.log"
         out = self.log.open("wb")
         self.sid = str(uuid.uuid4())
         argv = [str(exe), "-p", "--model", "haiku", "--session-id", self.sid, "--permission-mode", "bypassPermissions", prompt]
-        env = sb.env(dict.fromkeys(("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
-                                    "BASH_DEFAULT_BACKGROUND_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"), ceiling))
+        env = sb.env(limits)
         self.proc = popen_into(sb.procs, argv, cwd=str(sb.root), env=env, stdin=subprocess.DEVNULL,  # noqa: S603
                                      stdout=out, stderr=subprocess.STDOUT, creationflags=NOWIN)
         self._wait_tool_call(ctx, sb, ceiling)

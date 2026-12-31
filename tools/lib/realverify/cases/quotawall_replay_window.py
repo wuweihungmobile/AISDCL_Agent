@@ -19,7 +19,7 @@ from ..sandbox import REPO, Sandbox, projects_dir, slug_of
 from . import CaseContext, case
 from .prd_px_lib import T5Stub, ev, t5, t5_sandbox_env, usage_payload
 from .quotawall_plan import SESSIONCTL
-from .quotawall_replay_lib import LiveWindow
+from .quotawall_replay_lib import LiveWindow, background_limits
 from .sessionctl_oldwin import _events, _jsonl, _old_transcript
 from .sessionctl_park import PY, ps, run
 from .sessionctl_watch import BYPASS
@@ -90,15 +90,18 @@ def _bg_keepwarm_turn(ctx: CaseContext, sb: Sandbox, stub: T5Stub, keepwarm_args
             "AUTOSDD_HANDOFF_DIR", "AUTOSDD_KEEPWARM_MIN_CTX_TOKENS")
     exports = "".join(f"$env:{k}='{full[k]}'; " for k in keys) + f"$env:CLAUDE_PROJECT_DIR='{sb.root}'; "
     tr = projects_dir() / slug_of(sb.root) / f"{sb.sid}.jsonl"
+    ceiling, limits = background_limits(ceiling_ms)
     cmd = f"{exports}& '{sys.executable}' '{SESSIONCTL}' keepwarm --sid {sb.sid} --projects-dir '{tr.parent}' {keepwarm_args} *> '{sb.root / KEEPWARM_LOG}'"
-    prompt = ("Make exactly one tool call: the PowerShell tool with run_in_background=true and this exact command: "
-              f"{cmd}\nAfter it returns, end your turn immediately with the single word LAUNCHED. Never start any other "
+    prompt = (f"Make exactly one tool call: the PowerShell tool with run_in_background=true, timeout={ceiling} "
+              f"and this exact command: {cmd}\nAfter it returns, end your turn immediately with the single word LAUNCHED. Never start any other "
               "command. When the background command later finishes, reply with the single word DONE.")
     r = ctx.run_claude(sb, prompt, extra_args=BYPASS, timeout_s=timeout_s,
-                       env_extra={"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": str(ceiling_ms)})
+                       env_extra=limits)
     ctx.check(r.rc == 0 and not r.timed_out, f"claude -p rc={r.rc} timed_out={r.timed_out} {r.stderr[-300:]}")
     text = tr.read_text(encoding="utf-8", errors="replace")
     ctx.check('"run_in_background":true' in text.replace('": ', '":'), "模型沒有以 run_in_background 呼叫工具（依賴模型行為，重跑）")
+    if f'"timeout":{ceiling}' not in text.replace('": ', '":'):
+        raise EnvMissing("模型沒替背景指令帶 timeout（依賴模型行為，重跑）")
     log = sb.root / "traces" / "autosdd_session_switch.jsonl"
     rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines() if x.strip()] if log.is_file() else []
     return text, [str(x.get("verdict")) for x in rows if x.get("event") == "keepwarm_verdict"]
