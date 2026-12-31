@@ -178,14 +178,15 @@ rv_wp51.CARRIER, rv_wp51.ASSERTS = "R", ("lock_names_new_row",)
 
 @case("RV-WP67", "workprogress", refs=("E2E-WP-67", "REQ-WP-85"))
 def rv_wp67(ctx: CaseContext) -> None:
-    """真 repo：`python tools/realverify.py coverage --require-pass` rc 0；`PRD_E2E_Coverage_Table.md` 未覆蓋 0、未 PASS 0、例外恰 4 條（C02、C14、A53、A54）。
+    """真 repo：`python tools/realverify.py coverage --require-pass` rc 0；`PRD_E2E_Coverage_Table.md` 未覆蓋 0、未 PASS 0、例外條數＝白名單條數。
     R217 結案判準：在 PASS 債清空之前這個案例必然 fail（那正是它的用途——結案前不得有綠燈）。"""
     p = run([PY, str(REPO / "tools" / "realverify.py"), "coverage", "--require-pass"], cwd=REPO, env={**os.environ, "PYTHONUTF8": "1"}, timeout=200)
     ctx.check(p.returncode == 0, f"--require-pass 應 rc 0：rc={p.returncode} {_tail(p)}")
     head = next((ln for ln in _table_head().splitlines() if ln.startswith("條目")), "")
     ctx.check("未覆蓋 0" in head and "未 PASS 0" in head, f"對照表應未覆蓋 0、未 PASS 0：{head}")
     exc = sorted(re.findall(r"例外\((?:decision_retired|human)\)", _table_head(full=True)))
-    ctx.check(len(exc) == 4, f"例外應恰 4 條：{exc}")
+    white = json.loads((REPO / "docs/06_quality/RealVerify_Protocol/coverage_params.json").read_text(encoding="utf-8"))["whitelist"]
+    ctx.check(len(exc) == len(white), f"例外應恰為白名單的 {len(white)} 條：{len(exc)}")
     ev(ctx, "require_pass_rc0", f"{_tail(p)}；{head}")
 
 

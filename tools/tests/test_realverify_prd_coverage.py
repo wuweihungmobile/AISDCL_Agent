@@ -58,6 +58,19 @@ _MIN_WALL_FLOOR = {
     "RV-QW30": 2000,
 }
 
+#: 2026-12-31 普查時還沒有案例的條目。已驗過的條目不得把案例清空、改塞進未覆蓋清單來變綠；
+#: 真的查出新缺口要加名字時，在同一個提交寫明是哪一次稽核查到的。
+_UNCOVERED_CENSUS = frozenset({
+    "R-4.1.5-2", "R-4.1.6-3", "R-4.1.6-6", "R-4.1.6-7", "R-4.1.6-8", "R-4.1.7-1", "R-4.1.7-2",
+    "R-4.1.7-5", "R-4.1.7-6", "R-4.1.7-7", "R-4.5.6-1", "R-4.5.6-3", "R-4.5.6-4", "R-4.5.6-5",
+    "R-4.5.8-1", "R-4.5.8-3", "R-4.5.9-2", "R-4.5.9-3", "R-4.5.10-2", "R-4.5.10-3", "R-4.5.11-1",
+    "R-4.5.12-1", "R-4.5.12-3", "R-4.5.12-4", "R-4.5.12-5", "R-4.5.13-2", "R-4.5.14-8",
+    "R-4.5.14-14", "R-4.5.14-16", "R-4.5.14-17", "R-4.5.14-18", "R-4.5.14-19", "R-4.5.14-20",
+    "R-4.5.14-21", "R-4.5.14-22", "R-4.5.14-25", "R-4.5.14-27", "R-4.5.14-29", "R-4.5.14-35",
+    "R-4.5.14-36", "R-4.5.14-38", "R-4.5.14-40", "R-4.5.14-42", "R-4.5.14-43", "R-4.5.15-5",
+    "R-4.8-12", "R-4.8-20", "R-4.8-28",
+})
+
 
 def _head_params() -> dict | None:
     """git HEAD 版 `min_wall_seconds`；
@@ -120,6 +133,11 @@ class Locks(unittest.TestCase):
         self.assertEqual(left, ["R-2", "R-9"])
         self.assertEqual([p.split("：")[0] for p in empty], ["R-3"])
 
+    def test_known_gaps_stay_inside_the_census(self):
+        """清單只准變小：把驗過的條目清空案例再塞進來，或新需求直接塞清單，都要紅。"""
+        gaps = coverage_sources.params(ROOT).get("uncovered_debt", [])
+        self.assertEqual(sorted(set(gaps) - _UNCOVERED_CENSUS), [])
+
     def test_pass_debt_ratchet(self):
         self.assertEqual(coverage_lock.pass_debt_problems(ROOT), [])
 
@@ -127,7 +145,10 @@ class Locks(unittest.TestCase):
         pop = coverage_sources.population(ROOT)
         self.assertEqual(
             {e["id"] for e in pop if e["class"] != "normal"},
-            {"C02", "C14", "A53", "A54", "E2E-AS-15", "E2E-AS-17", "E2E-SUP-02", "E2E-SUP-03"}
+            {"C02", "C14", "A53", "A54", "E2E-AS-15", "E2E-AS-17", "E2E-SUP-02", "E2E-SUP-03",
+             # PRD 明文作廢或被後面的條文取代；R-4.5.14-12 是做事紀律，沒有產品行為可驗
+             "R-4.5.13-7", "R-4.5.14-12", "R-4.5.14-15", "R-4.5.14-23", "R-4.5.14-26",
+             "R-4.5.14-28", "R-4.5.14-30", "R-4.5.14-32"}
         )
         # 固定來源（SA 矩陣 100 條、三份 TCS 的 REQ、PRD 的 R- 編號）之外的列，
         # 只准是為了要求某個案例而立的（e2e 不得為空）
