@@ -9,6 +9,7 @@
   python tools/realverify.py snapshot --out <檔> | --diff <前> <後> [--tokens <檔>]   唯讀、rc 0
   python tools/realverify.py run --case RV-L1 | --family hooks | --all [--long]
   python tools/realverify.py run --pending [--workers N] [--sched-slots N] [--quota-slots N] [--dry-run]
+  python tools/realverify.py run --all --workers N    同一份名單改成平行跑
   python tools/realverify.py coverage [--write | --check | --require-pass]   PRD 全功能 E2E 對照表（rc 0／1）
 末行 `REALVERIFY_VERDICT=pass|fail [reason=orphans|leak] n=… fail=[…]`；rc
 0＝全過、1＝有失敗、2＝環境缺件或孤兒拒跑（如找不到 claude，不算綠）、3＝用法錯誤。
@@ -65,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--all", action="store_true")
     g.add_argument("--pending", action="store_true", help="平行補跑待驗案例，失敗的單獨重跑")
     rp.add_argument("--long", action="store_true", help="含長等案例")
-    rp.add_argument("--workers", type=int, default=None, help="同時跑的案例上限")
+    rp.add_argument("--workers", type=int, default=None, help="同時幾案；--all 給了它就平行跑")
     rp.add_argument("--sched-slots", type=int, default=None, help="同時用真排程的案例上限")
     rp.add_argument("--quota-slots", type=int, default=None, help="同時燒額度的案例上限")
     rp.add_argument("--dry-run", action="store_true", help="只列會跑哪些，不實跑")
@@ -83,18 +84,22 @@ def main(argv: list[str] | None = None) -> int:
         return cli.sweep(dry_run=a.dry_run, legacy=a.legacy, apply=a.apply, abandon=a.abandon, why=a.why)  # noqa: E501
     if a.verb == "snapshot":
         return cli.snapshot_cmd(out=a.out, diff=a.diff, tokens=a.tokens)
-    if a.pending and a.dry_run:
-        return pending.main(workers=a.workers, sched=a.sched_slots, quota=a.quota_slots,
-                            long=a.long, dry_run=True)
+    limits = {"workers": a.workers, "sched": a.sched_slots, "quota": a.quota_slots}
+    limited = any(v is not None for v in limits.values())
+    if (a.case or a.family) and (a.dry_run or limited):  # 不支援就擋下，不能默默變成真跑
+        print("✗ --dry-run 與名額上限只用在 --pending／--all")
+        return 3
+    if a.dry_run:
+        return pending.main(**limits, long=a.long, every=a.all, dry_run=True)
+    parallel = a.pending or limited
     try:
         find_claude()
     except EnvMissing as e:
         print(f"[ENV] {e}")
         print("REALVERIFY_VERDICT=fail n=0 fail=['env-missing:claude']")
         return 2
-    if a.pending:
-        return pending.main(workers=a.workers, sched=a.sched_slots, quota=a.quota_slots,
-                            long=a.long)
+    if parallel:
+        return pending.main(**limits, long=a.long, every=a.all)
     return runner.main_run(a.case, a.family, a.all, a.long, main_alive=_main_window_alive)
 
 
