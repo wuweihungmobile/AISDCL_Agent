@@ -310,5 +310,27 @@ class Se03LeakCheckTest(unittest.TestCase):
             se.rv_se03(ctx)
 
 
+class W6OirRootTest(unittest.TestCase):
+    def test_watch_reads_the_sandbox_backlog_not_the_repo_one(self):
+        """沒指定根目錄，watch 會讀到本 repo 的待辦清單、判 `work` 而不是 `keepwarm`。"""
+        class Stop(Exception):
+            pass
+
+        root = Path("sandbox-root")
+        sb = SimpleNamespace(root=root, sid="s", procs=None, env=lambda extra: dict(extra))
+        usage = SimpleNamespace(ts="2026-12-31T00:00:00Z",
+                                data={"type": "assistant", "message": {"usage": {}}})
+        ctx = _LeakCtx()
+        ctx.sandbox = lambda: sb
+        ctx.run_claude = lambda *a, **kw: SimpleNamespace(rc=0, stderr="")
+        ctx.transcript = lambda _sb: SimpleNamespace(recs=[usage])
+        with (mock.patch.object(w6, "_calm_quota_all_along",
+                                return_value=contextlib.nullcontext({})),
+              mock.patch.object(w6, "popen_into", side_effect=Stop) as popen,
+              self.assertRaises(Stop)):
+            w6.rv_w6(ctx)
+        self.assertEqual(popen.call_args.kwargs["env"].get("CLAUDE_PROJECT_DIR"), str(root))
+
+
 if __name__ == "__main__":
     unittest.main()

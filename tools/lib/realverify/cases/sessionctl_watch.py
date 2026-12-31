@@ -488,7 +488,10 @@ def rv_w6(ctx: CaseContext) -> None:
     # watch_verdict=idle agents=0）。本案測「保溫點叫醒」不是門檻，故把門檻下修到 1
     # （env 只准下修），不改產品判準。
     with _calm_quota_all_along(sb) as calm:
-        proc_env = sb.env({**NO_QUOTA, **calm, "AUTOSDD_KEEPWARM_MIN_CTX_TOKENS": "1"})
+        # WHY：沙盒 env 會丟掉 CLAUDE_PROJECT_DIR，watch 就退回讀本 repo 的待辦清單、判 work 而非
+        # keepwarm；釘在沙盒（同 sessionctl_keepwarm.py 的 _sandbox_oir_root，它 import 本檔）
+        proc_env = sb.env({**NO_QUOTA, **calm, "AUTOSDD_KEEPWARM_MIN_CTX_TOKENS": "1",
+                           "CLAUDE_PROJECT_DIR": str(sb.root)})
         proc = popen_into(sb.procs,  # noqa: S603
             [sys.executable, str(SESSIONCTL), "watch", "--sid", sb.sid, "--poll-sec", "30"],  # noqa: E501
             cwd=str(sb.root), env=proc_env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
