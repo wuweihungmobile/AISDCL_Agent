@@ -78,6 +78,8 @@ _UNCOVERED_CENSUS = frozenset({
     "R-4.5.14-9", "R-4.5.14-10", "R-4.5.14-11", "R-4.5.14-24", "R-4.5.14-31",
     "R-4.5.14-34", "R-4.5.14-37", "R-4.5.14-41", "R-4.5.16-1", "R-4.5.16-2",
     "R-4.5.16-3", "R-4.5.16-4", "R-6.2-2",
+    # 2026-12-31 QA 第四輪改判 wrong
+    "R-4.1.5-1", "R-4.1.6-1", "R-4.1.6-4", "R-4.1.6-5", "R-4.5.6-6", "R-4.8-3", "R-4.5.14-39",
 })
 
 #: 導入核對紀錄時還沒核對到的條目（2026-12-31）。只縮不增：新掛的案例要核對過才能進來。
@@ -87,6 +89,9 @@ _UNAUDITED_CENSUS = frozenset({
     "R-4.5.17-4", "R-4.5.17-5", "R-4.5.17-7", "R-4.5.17-8", "R-4.5.17-9",
     "R-4.8-1", "R-4.8-2", "R-4.8-4", "R-4.8-5", "R-4.8-6",
     "R-4.8-7", "R-4.8-8", "R-4.8-9", "R-4.8-10", "R-4.8-11",
+    # QA 第二輪抽驗沒有逐條覆核；第四輪抽 3 條全有缺，整批退回待核對
+    "R-4.1.7-4", "R-4.5.6-2", "R-4.5.7-2", "R-4.5.7-3", "R-4.5.13-3",
+    "R-4.5.14-13", "R-4.5.15-3", "R-4.5.17-2", "R-4.5.17-6",
 })
 
 
@@ -170,7 +175,7 @@ class Locks(unittest.TestCase):
             {"C02", "C14", "A53", "A54", "E2E-AS-15", "E2E-AS-17", "E2E-SUP-02", "E2E-SUP-03",
              # PRD 明文作廢或被後面的條文取代；R-4.5.14-12 是做事紀律，沒有產品行為可驗
              "R-4.5.13-7", "R-4.5.14-12", "R-4.5.14-15", "R-4.5.14-23", "R-4.5.14-26",
-             "R-4.5.14-28", "R-4.5.14-30", "R-4.5.14-32"}
+             "R-4.5.14-28", "R-4.5.14-30", "R-4.5.14-32", "R-6.2-1"}
         )
         # 固定來源（SA 矩陣 100 條、三份 TCS 的 REQ、PRD 的 R- 編號）之外的列，
         # 只准是為了要求某個案例而立的（e2e 不得為空）
@@ -661,7 +666,7 @@ class LinkAudit(unittest.TestCase):
         cases = {"RV-A": {"refs": []}, "RV-B": {"refs": []}}
         root = _mini_root(self.tmp, [_entry("R-9.1-1", e2e)], cases, self.GREEN_ROW)
         if record is not None:
-            full = {"id": "R-9.1-1", "cases": ["RV-A"], "by": "t", "at": "2026-12-31",
+            full = {"id": "R-9.1-1", "cases": ["RV-A"], "by": "QA 第1輪", "at": "2026-12-31",
                     "missing": [], **record}
             (root / coverage_sources.PROTOCOL / "link_audit.json").write_text(
                 json.dumps({"entries": [full]}), encoding="utf-8")
@@ -678,6 +683,16 @@ class LinkAudit(unittest.TestCase):
     def test_link_new_r_entry_without_audit_record_is_red(self):
         bad = coverage.check_problems(self._root(["RV-A"]))
         self.assertTrue(any("R-9.1-1" in p and "沒有核對紀錄" in p for p in bad), bad)
+
+    def test_link_audit_by_must_point_to_evidence(self):
+        """`by` 要指得到依據（外部稽核 run 編號或 QA 輪次），隨便填字不算核對過。"""
+        bad = coverage.check_problems(self._root(["RV-A"], {"verdict": "full", "by": "看過了"}))
+        self.assertTrue(any("R-9.1-1" in p and "依據" in p for p in bad), bad)
+        for by in ("稽核 20261231T100756-90f2", "QA 第四輪獨立審查"):
+            self.tmp = Path(tempfile.mkdtemp(prefix="rvlinkby_"))
+            self.addCleanup(shutil.rmtree, self.tmp, True)
+            root = self._root(["RV-A"], {"verdict": "full", "by": by})
+            self.assertEqual(coverage.check_problems(root), [], by)
 
     def test_link_changed_cases_need_a_new_audit(self):
         bad = coverage.check_problems(self._root(["RV-B"], {"verdict": "full"}))

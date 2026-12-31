@@ -207,6 +207,8 @@ def gap_problems(root: Path = REPO) -> list[str]:
 
 #: 核對結論：full 全驗到、partial 主要行為驗到但缺細項、wrong 主要行為沒驗到、unaudited 還沒核對
 LINK_VERDICTS = ("full", "partial", "wrong", "unaudited")
+#: 核對紀錄的依據：外部稽核的 run 編號，或獨立 QA 的輪次
+LINK_EVIDENCE = re.compile(r"\d{8}T\d{6}-[0-9a-f]{4}|QA 第[一二三四五六七八九十\d]+輪")
 
 
 def link_problems(root: Path = REPO) -> list[str]:
@@ -232,6 +234,8 @@ def link_problems(root: Path = REPO) -> list[str]:
             out.append(f"{i}：missing 只有、且一定要出現在 partial／wrong（現為 {verdict}）")
         if verdict != "unaudited" and not (r.get("by") and r.get("at")):
             out.append(f"{i}：核對紀錄缺 by／at")
+        elif verdict != "unaudited" and not LINK_EVIDENCE.search(str(r["by"])):
+            out.append(f"{i}：by 指不到依據（要含稽核 run 編號或 QA 第N輪）：{r['by']}")
     return out
 
 
