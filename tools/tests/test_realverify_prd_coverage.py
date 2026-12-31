@@ -651,7 +651,7 @@ def _meta_of(table: dict):
 class LinkAudit(unittest.TestCase):
     """需求與案例的對應要有逐條核對紀錄（REQ-WP-80；`link_audit.json`，OI-20261217-005）。"""
 
-    PASSED = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, "RV-A")
+    GREEN_ROW = _row("2026-11-20T01:00:00Z", "RV-A", "pass", "-", 5, "RV-A")
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="rvlink_"))
@@ -659,7 +659,7 @@ class LinkAudit(unittest.TestCase):
 
     def _root(self, e2e, record=None):
         cases = {"RV-A": {"refs": []}, "RV-B": {"refs": []}}
-        root = _mini_root(self.tmp, [_entry("R-9.1-1", e2e)], cases, self.PASSED)
+        root = _mini_root(self.tmp, [_entry("R-9.1-1", e2e)], cases, self.GREEN_ROW)
         if record is not None:
             full = {"id": "R-9.1-1", "cases": ["RV-A"], "by": "t", "at": "2026-12-31",
                     "missing": [], **record}
