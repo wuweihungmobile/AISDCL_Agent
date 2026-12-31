@@ -126,7 +126,8 @@ class Locks(unittest.TestCase):
     def test_population_covers_exactly_the_whitelisted_exceptions(self):
         pop = coverage_sources.population(ROOT)
         self.assertEqual(
-            {e["id"] for e in pop if e["class"] != "normal"}, {"C02", "C14", "A53", "A54", "E2E-AS-15", "E2E-AS-17"}
+            {e["id"] for e in pop if e["class"] != "normal"},
+            {"C02", "C14", "A53", "A54", "E2E-AS-15", "E2E-AS-17", "E2E-SUP-02", "E2E-SUP-03"}
         )
         # 固定來源（SA 矩陣 100 條、三份 TCS 的 REQ、PRD 的 R- 編號）之外的列，
         # 只准是為了要求某個案例而立的（e2e 不得為空）

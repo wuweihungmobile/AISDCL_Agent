@@ -21,6 +21,16 @@
       "coord": "PRD §13 使用條款人工檢核（TCS-WorkProgress §10.2）",
       "why": "法律判斷只能由人做；OIR 以 human 列承接（REQ-WP-78）"
     },
+    "E2E-SUP-02": {
+      "class": "human",
+      "coord": "TCS-AutoSwitch-20261205.md E2E-SUP-02；OI-20261206-001",
+      "why": "無畫面模式沒有提問工具，要在互動視窗目視；自動備援 RV-SUP02（真 hook 行程）通過後仍以環境缺件收尾"
+    },
+    "E2E-SUP-03": {
+      "class": "human",
+      "coord": "TCS-AutoSwitch-20261205.md E2E-SUP-03；OI-20261206-001",
+      "why": "無畫面模式沒有提問工具，要在互動視窗目視；自動備援 RV-SUP03（真 hook 行程）通過後仍以環境缺件收尾"
+    },
     "E2E-AS-15": {
       "class": "human",
       "coord": "TCS-AutoSwitch-20261205.md E2E-AS-15；OI-20261206-001",

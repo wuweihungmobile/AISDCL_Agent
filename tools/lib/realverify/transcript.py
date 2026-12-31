@@ -22,6 +22,10 @@ from .sandbox import projects_dir
 UPS_BLOCK_PREFIX = "UserPromptSubmit operation blocked by hook:"
 
 
+#: Claude Code 自帶的延遲工具，不是使用者的連接器。
+BUILTIN_MCP = "mcp__claude-code-remote__"
+
+
 @dataclass(frozen=True)
 class Rec:
     line: int  # 1-based 行號（座標用）
@@ -124,7 +128,8 @@ class Transcript:
 
     def connector_injections(self) -> list[Rec]:
         """claude.ai 連接器的工具／指示公告（`mcp_instructions_delta`，或名稱含 `mcp__` 的 `deferred_tools_delta`）。
-        內建延遲工具的 delta（無 `mcp__` 名）不算：那是每個 session 固定的。DEF-200-685：連接器賽跑
+        內建延遲工具的 delta 不算：那是每個 session 固定的——無 `mcp__` 名者，以及 Claude Code 自帶、
+        名字卻長得像連接器的 `BUILTIN_MCP`（2026-12-31 RV-KW8 誤判）。DEF-200-685：連接器賽跑
         使回合間多／少這類公告，前綴不穩；沙盒已關連接器，出現即環境破功。"""  # noqa: E501
         out = []
         for r in self.recs:
@@ -135,7 +140,8 @@ class Transcript:
                 out.append(r)
             elif a.get("type") == "deferred_tools_delta":
                 names = list(a.get("addedNames") or []) + list(a.get("removedNames") or [])
-                if any(str(n).startswith("mcp__") for n in names):
+                if any(str(n).startswith("mcp__") and not str(n).startswith(BUILTIN_MCP)
+                       for n in names):
                     out.append(r)
         return out
 

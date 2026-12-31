@@ -141,6 +141,17 @@ class ConnectorRaceStructuralTest(unittest.TestCase):
     def test_new_transcript_with_only_builtin_delta_is_green(self):
         self.assertEqual(_transcript([BUILTIN_DELTA]).connector_injections(), [])
 
+    def test_builtin_tool_named_like_a_connector_is_not_one(self):
+        """Claude Code 自帶的 `mcp__claude-code-remote__*` 每個 session 都有；算成連接器，100 分鐘的
+        長案會白白判失敗（2026-12-31 RV-KW8）。混著真連接器時仍要抓到。"""
+        def delta(*names):
+            return json.dumps({"type": "attachment", "attachment": {
+                "type": "deferred_tools_delta", "addedNames": ["CronCreate", *names], "removedNames": []}})
+
+        mine, theirs = "mcp__claude-code-remote__list_events", "mcp__claude_ai_Gmail__authenticate"
+        tr = _transcript([delta(mine), delta(mine, theirs)])
+        self.assertEqual([r.line for r in tr.connector_injections()], [2])
+
 
 class SandboxDisablesConnectorsTest(unittest.TestCase):
     """沙盒子行程環境關掉 claude.ai 連接器（2026-11-30 實測 debug log「Disabled via env」）。"""
